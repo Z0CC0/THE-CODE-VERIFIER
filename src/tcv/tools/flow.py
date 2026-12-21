@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import re
+import string
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -101,6 +102,9 @@ PARTIAL_CALLS = {"shlex.quote": {"shell"}, "pipes.quote": {"shell"}, "shlex.join
                  "os.path.basename": {"path"}, "werkzeug.utils.secure_filename": {"path"},
                  "urllib.parse.quote": {"path", "url", "shell"}, "json.dumps": {"code"}, "repr": {"code"}}
 VALIDATORS = {"isdigit", "isalpha", "isalnum", "isidentifier", "isnumeric", "isdecimal", "fullmatch", "is_relative_to"}
+# Symbols that, next to letters and digits, still leave a text harmless ("path" is in _safe_with).
+EXTRA_CHARS = {"shell": set("@+=:,./-_"), "sql": set("_."), "code": set("_"), "url": set("_-"), "deserialization": set()}
+ONE_CHAR = re.compile(r"(?:\[\^?(?:\\.|[^\]\\])+\]|\\[WD])\+?")
 MUTATORS = {"append", "add", "insert", "extend", "update", "setdefault", "put", "put_nowait", "appendleft"}
 SCALARS = {"int", "float", "bool", "Decimal", "datetime", "date", "UUID"}
 
@@ -201,6 +205,7 @@ class Module:
     tree: ast.Module
     package: bool
     imports: dict[str, str] = field(default_factory=dict)
+    texts: dict[str, str] = field(default_factory=dict)  # constant strings of the module
 
 
 @dataclass
@@ -256,6 +261,9 @@ class Analysis:
         return None
 
     def _collect(self, mod: Module) -> None:
+        for top in mod.tree.body:
+            if isinstance(top, ast.Assign) and isinstance(top.value, ast.Constant) and isinstance(top.value.value, str):
+                mod.texts.update({t.id: top.value.value for t in top.targets if isinstance(t, ast.Name)})
         for node in ast.walk(mod.tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
@@ -605,27 +613,38 @@ class Walker:
             self.absorb(container.value, v, env)
 
     # ------------------------------------------------------------- guards
-    def guards(self, test: ast.expr) -> tuple[dict[str, frozenset], dict[str, frozenset]]:
-        """Variables proven valid when the test is true / false."""
+    def guards(self, test: ast.expr, mixed: bool = False) -> tuple[dict[str, frozenset], dict[str, frozenset]]:
+        """Variables proven valid when the test is true / false.
+
+        `mixed`: the test is one of several alternatives, as in `c.isalnum() or c == "/"`,
+        so a single character may be one piece of a longer text.
+        """
         none: dict[str, frozenset] = {}
         if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-            yes, no = self.guards(test.operand)
+            yes, no = self.guards(test.operand, mixed)
             return no, yes
         if isinstance(test, ast.BoolOp):
-            parts = [self.guards(v) for v in test.values]
-            both: dict[str, frozenset] = {}
-            for p in parts:
-                both.update(p[0] if isinstance(test.op, ast.And) else p[1])
-            return (both, none) if isinstance(test.op, ast.And) else (none, both)
+            conj = isinstance(test.op, ast.And)
+            both: dict[str, frozenset] = {}  # every part holds: what each one proves
+            for v in test.values:
+                for n, kinds in self.guards(v, mixed)[0 if conj else 1].items():
+                    both[n] = both.get(n, frozenset()) | kinds
+            some = [self.guards(v, True)[1 if conj else 0] for v in test.values]  # one holds: what all prove
+            either = {n: frozenset.intersection(*(p[n] for p in some)) for n in some[0] if all(n in p for p in some)}
+            return (both, either) if conj else (either, both)
         if isinstance(test, ast.Compare) and len(test.ops) == 1:
             name = _checked(test.left)
             op, right = test.ops[0], test.comparators[0]
             constant = isinstance(right, ast.Constant) or _constant_list(right) or (_dotted(right) or "x").split(".")[-1].isupper()
-            if name and isinstance(op, (ast.In, ast.NotIn)) and not isinstance(right, ast.Constant):
-                found = {name: ALL}
+            if name and isinstance(op, (ast.In, ast.NotIn)):
+                chars = self.characters(right, mixed)
+                if chars is None and isinstance(right, ast.Constant):
+                    return none, none
+                found = {name: ALL if chars is None else _safe_with(chars)}
                 return (found, none) if isinstance(op, ast.In) else (none, found)
             if name and constant and isinstance(op, (ast.Eq, ast.NotEq)) and not _is_none(right):
-                found = {name: ALL}
+                one = right.value if isinstance(right, ast.Constant) else None
+                found = {name: _safe_with(one) if mixed and isinstance(one, str) and len(one) == 1 else ALL}
                 return (found, none) if isinstance(op, ast.Eq) else (none, found)
         if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute):
             attr = test.func.attr
@@ -633,9 +652,30 @@ class Walker:
                 names = [_checked(test.func.value), *(_checked(a) for a in test.args)]
                 kinds = frozenset({"path"}) if attr == "is_relative_to" else ALL
                 return {n: kinds for n in names if n}, none
-            if attr == "startswith" and (n := _checked(test.func.value)):
-                return {n: frozenset({"path", "url"})}, none
+            if attr == "startswith" and (start := _checked(test.func.value)):
+                return {start: frozenset({"path", "url"})}, none
         return none, none
+
+    def characters(self, e: ast.expr, mixed: bool) -> str | None:
+        """Characters accepted by `c in e`, when they are written in the code."""
+        if isinstance(e, ast.Constant):
+            return e.value if isinstance(e.value, str) else None
+        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
+            left, right = self.characters(e.left, mixed), self.characters(e.right, mixed)
+            return None if left is None or right is None else left + right
+        if isinstance(e, ast.Call) and _dotted(e.func) in ("set", "frozenset") and len(e.args) == 1:
+            return self.characters(e.args[0], mixed)
+        if mixed and isinstance(e, (ast.Tuple, ast.List, ast.Set)):
+            items = [x.value if isinstance(x, ast.Constant) else None for x in e.elts]
+            letters = [x for x in items if isinstance(x, str) and len(x) == 1]
+            return "".join(letters) if len(letters) == len(items) else None
+        name = _dotted(e) or ""
+        head, dot, rest = name.partition(".")
+        full = self.mod.imports.get(head, "") + dot + rest
+        if full.startswith("string."):
+            known = getattr(string, full.removeprefix("string."), None)
+            return known if isinstance(known, str) else None
+        return self.mod.texts.get(name)
 
     # -------------------------------------------------------- expressions
     def eval(self, e: ast.expr | None, env: Env) -> Value:
@@ -853,6 +893,10 @@ class Walker:
             return replace(args[0].plain(), keys=replace(args[0].plain(), items=(Value(), args[0].iterated())))
         if full == "dict" and not args:
             return replace(everything.plain(), keys=Value())
+        if full == "re.sub" and len(args) == 3 and not kwargs:
+            left = _left_by_sub(e.args[0], e.args[1])
+            if left is not None:
+                return args[2].plain().cleaned(_safe_with(left))
         out = join(a.plain() for a in (owner, *args, *kwargs.values()))
         if method == "format" and isinstance(e.func, ast.Attribute):
             out = self.composed(out, re.sub(r"\{[^}]*\}", " x ", _leading_text(e.func.value)))
@@ -960,6 +1004,26 @@ def _checked(e: ast.expr) -> str | None:
     if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr in ("lower", "upper", "strip"):
         e = e.func.value
     return e.id if isinstance(e, ast.Name) else None
+
+
+def _safe_with(chars: str) -> frozenset:
+    """Operations that are safe for a text made of letters, digits and these characters."""
+    extra = {c for c in chars if not c.isalnum()}
+    return frozenset(k for k, allowed in EXTRA_CHARS.items() if extra <= allowed) | (
+        frozenset() if extra & set("/\\:") else frozenset({"path"}))
+
+
+def _left_by_sub(pattern: ast.expr, new: ast.expr) -> str | None:
+    """Symbols that survive `re.sub("[^a-z]", "_", text)`; None if the pattern is not a set of characters."""
+    if not (isinstance(pattern, ast.Constant) and isinstance(new, ast.Constant)
+            and isinstance(pattern.value, str) and isinstance(new.value, str) and "\\" not in new.value
+            and ONE_CHAR.fullmatch(pattern.value)):
+        return None
+    try:
+        rx = re.compile(pattern.value)
+    except re.error:
+        return None
+    return new.value + "".join(c for c in map(chr, range(128)) if not c.isalnum() and not rx.search(c))
 
 
 def _constant_list(e: ast.expr) -> bool:

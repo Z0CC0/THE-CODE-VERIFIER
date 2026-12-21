@@ -34,7 +34,7 @@ PACKAGES: dict[str, dict[str, str]] = {
     "shellcheck": {WINGET: "koalaman.shellcheck", BREW: "shellcheck"},
     "cppcheck": {WINGET: "Cppcheck.Cppcheck", BREW: "cppcheck"},
     "golangci-lint": {WINGET: "GolangCI.golangci-lint", BREW: "golangci-lint"},
-    "hadolint": {BREW: "hadolint"},
+    "hadolint": {WINGET: "hadolint.hadolint", BREW: "hadolint"},
 }
 
 # Preferred manager order per platform.

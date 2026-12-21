@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess  # tcv: ignore[B404] serve a lanciare gli scanner; mai con shell=True
+import sysconfig
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,8 +18,19 @@ class ProcResult:
     timed_out: bool = False
 
 
+def python_script_dirs() -> list[str]:
+    """Folders where pip puts executables for the running Python.
+
+    They are often not on PATH: virtual environment not activated, or Python
+    installed on Windows without "Add Python to PATH".
+    """
+    dirs = [sysconfig.get_path("scripts"),
+            sysconfig.get_path("scripts", sysconfig.get_preferred_scheme("user"))]
+    return [d for d in dict.fromkeys(dirs) if d and os.path.isdir(d)]
+
+
 def which(*names: str) -> str | None:
-    """Return the first executable found on PATH.
+    """Return the first executable found on PATH, then among pip's scripts.
 
     shutil.which already handles Windows extensions (.exe, .cmd, .bat).
     """
@@ -26,6 +38,10 @@ def which(*names: str) -> str | None:
         found = shutil.which(name)
         if found:
             return found
+        for folder in python_script_dirs():
+            found = shutil.which(name, path=folder)
+            if found:
+                return found
     return None
 
 

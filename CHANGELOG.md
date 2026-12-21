@@ -9,6 +9,26 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.9] - 2026-12-21
+
+Prima verifica con gli scanner reali su Windows 11: semgrep, bandit, ruff, mypy,
+vulture e checkov.
+
+### Corretto
+- Gli strumenti installati con pip vengono trovati anche se la loro cartella non e' nel PATH
+  (ambiente virtuale non attivato, Python installato senza "Add Python to PATH"): prima
+  risultavano mancanti anche subito dopo `tcv setup`.
+- semgrep su Windows: il report veniva scritto con la codifica del sistema e un carattere
+  accentato bastava a far fallire lo strumento; ora viene richiesto in UTF-8.
+
+### Aggiunto
+- `tcv setup` installa hadolint su Windows con winget (`hadolint.hadolint`). Verificata
+  l'esistenza nel catalogo di tutti gli identificativi winget usati.
+
+### Modificato
+- Le Release vengono create sui tag gia' pubblicati con Git, senza bisogno del secret
+  `RELEASE_TOKEN`.
+
 ## [0.1.8] - 2026-12-21
 
 Commit: 7d3e831

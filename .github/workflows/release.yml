@@ -3,6 +3,8 @@ name: Release
 # Creates a GitHub Release (and its tag) for every version listed in
 # CHANGELOG.md that does not have one yet. Runs only after the CI workflow
 # has passed on main, so a failing build is never released.
+# Tags pushed with git beforehand are reused: creating a release on an existing
+# tag needs no extra permission, creating the tag here does (RELEASE_TOKEN).
 on:
   workflow_run:
     workflows: [CI]
@@ -58,7 +60,7 @@ jobs:
           import re
           current = re.search(r'^version = "([^"]+)"', open("pyproject.toml").read(), re.M).group(1)
           if os.environ.get("HAS_RELEASE_TOKEN") != "true":
-              print("::warning::secret RELEASE_TOKEN assente: la creazione dei tag potrebbe essere rifiutata")
+              print("::notice::secret RELEASE_TOKEN assente: pubblicare prima i tag con git push")
           existing = set(subprocess.run(
               ["gh", "release", "list", "--repo", repo, "--limit", "200", "--json", "tagName",
                "--jq", ".[].tagName"], capture_output=True, text=True, check=True).stdout.split())
@@ -66,19 +68,22 @@ jobs:
               tag = f"v{r['version']}"
               if tag in existing:
                   continue
+              tagged = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+                                      capture_output=True).returncode == 0
               target = r["commit"] or (head if r["version"] == current else None)
-              if not target:
+              if not target and not tagged:
                   print(f"{tag}: nessun commit indicato e non e' la versione corrente, saltato")
                   continue
-              if r["commit"]:
+              if r["commit"] and not tagged:
                   target = subprocess.run(["git", "rev-parse", r["commit"]], capture_output=True,
                                           text=True, check=True).stdout.strip()
               with open("notes.md", "w", encoding="utf-8") as fh:
                   fh.write(r["notes"] or tag)
               cmd = ["gh", "release", "create", tag, "--repo", repo, "--title", tag,
-                     "--notes-file", "notes.md", "--target", target]
+                     "--notes-file", "notes.md"]
+              cmd += ["--verify-tag"] if tagged else ["--target", target]
               if r["version"] != current:
                   cmd.append("--latest=false")
-              print("creo", tag, "su", target)
+              print("creo", tag, "su tag esistente" if tagged else f"su {target}")
               subprocess.run(cmd, check=True)
           EOF

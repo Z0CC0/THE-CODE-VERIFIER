@@ -15,7 +15,7 @@ class Trivy(Tool):
     description = "Vulnerabilita' note nelle dipendenze (SCA)"
     executables = ("trivy",)
     install = {
-        "windows": "binario da https://github.com/aquasecurity/trivy/releases (o: choco install trivy)",
+        "windows": "winget install AquaSecurity.Trivy",
         "macos": "brew install trivy",
         "linux": "https://trivy.dev (pacchetti apt/rpm o binario)",
     }

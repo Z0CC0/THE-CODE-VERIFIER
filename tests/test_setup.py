@@ -17,7 +17,7 @@ def test_plan_windows_uses_pip_then_winget(monkeypatch):
     steps = {s.tool: s for s in setup.plan()}
     assert steps["bandit"].manager == "pip" and steps["bandit"].command[0] == sys.executable
     assert steps["gitleaks"].manager == "winget" and "Gitleaks.Gitleaks" in steps["gitleaks"].command
-    assert not steps["hadolint"].automatic and not steps["opengrep"].automatic
+    assert steps["hadolint"].package == "hadolint.hadolint" and not steps["opengrep"].automatic
     assert "pysa" not in steps  # not supported on Windows
 
 

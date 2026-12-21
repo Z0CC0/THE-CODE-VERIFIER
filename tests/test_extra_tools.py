@@ -1,14 +1,16 @@
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 from tcv.dedup import deduplicate
+from tcv.config import Config
+from tcv.context import build_context
 from tcv.models import Category, Severity
+from tcv.runner import which
 from tcv.tools import extra
 from tcv.tools.complexity import function_complexities, severity_for
-from tcv.tools.semgrep import BUNDLED_RULES, parse as parse_semgrep
+from tcv.tools.semgrep import BUNDLED_RULES, Opengrep, parse as parse_semgrep
 
 
 def test_shellcheck(ctx):
@@ -130,7 +132,7 @@ def test_bundled_rule_ids_are_shortened(ctx):
     assert f.rule_id == "tcv-python-external-to-shell"
 
 
-@pytest.mark.skipif(not (shutil.which("opengrep") or shutil.which("semgrep")),
+@pytest.mark.skipif(not which("opengrep", "semgrep"),
                     reason="opengrep/semgrep non installato")
 def test_bundled_rules_on_real_engine(tmp_path):
     import subprocess
@@ -146,9 +148,42 @@ def test_bundled_rules_on_real_engine(tmp_path):
         "c.execute(f\"SELECT * FROM t WHERE s='{s}'\")\n"  # 9: flagged
         "c.execute('SELECT * FROM t WHERE s=?', (s,))\n",  # 10: not flagged
         encoding="utf-8")
-    exe = shutil.which("opengrep") or shutil.which("semgrep")
+    exe = which("opengrep", "semgrep")
     flags = ["--metrics=off"] if "semgrep" in Path(exe).name else []
     cp = subprocess.run([exe, "scan", "--json", "--quiet", *flags, "--config",
                          str(BUNDLED_RULES), str(tmp_path)], capture_output=True, text=True)
     lines = sorted(r["start"]["line"] for r in json.loads(cp.stdout)["results"])
     assert lines == [3, 9]
+
+
+def test_report_in_system_code_page_does_not_fail(ctx, tmp_path, monkeypatch):
+    # Seen on Windows with semgrep 1.190.0: the JSON was written in cp1252.
+    from tcv.runner import ProcResult
+    from tcv.tools import semgrep
+    seen = {}
+
+    def fake_run(cmd, cwd=None, timeout=0, env=None):
+        seen.update(env or {})
+        report = {"results": [{"check_id": "r", "path": "src/db.py", "start": {"line": 1},
+                               "extra": {"severity": "ERROR", "message": "perch\u00e9"}}]}
+        Path(cmd[cmd.index("--output") + 1]).write_bytes(
+            json.dumps(report, ensure_ascii=False).encode("cp1252"))
+        return ProcResult(0, "", "")
+
+    monkeypatch.setattr(semgrep, "run", fake_run)
+    findings, _ = Opengrep().scan("semgrep", ctx, Config(), tmp_path)
+    assert [f.rule_id for f in findings] == ["r"] and seen["PYTHONUTF8"] == "1"
+
+
+@pytest.mark.skipif(not which("opengrep", "semgrep"), reason="opengrep/semgrep non installato")
+def test_adapter_on_real_engine_with_non_ascii_source(tmp_path):
+    root, work = tmp_path / "p", tmp_path / "w"
+    root.mkdir()
+    work.mkdir()
+    (root / "a.py").write_text("import subprocess\ncmd = input('perch\u00e9 \u2192 ')\n"
+                               "subprocess.call(cmd, shell=True)  # \u00e8 \u2192\n", encoding="utf-8")
+    cfg = Config()
+    cfg.semgrep_config = [str(BUNDLED_RULES)]
+    cfg.bundled_rules = False
+    findings, _ = Opengrep().scan(which("opengrep", "semgrep"), build_context(root), cfg, work)
+    assert [f.line for f in findings] == [3]

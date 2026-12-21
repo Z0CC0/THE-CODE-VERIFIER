@@ -178,7 +178,7 @@ tcv verifica . --claude                # in piu' fa giudicare a Claude i risulta
 ### Tutti i progetti in un posto: `tcv progetti`
 
 ```
-tcv progetti aggiungi C:\progettiot          # una cartella
+tcv progetti aggiungi C:\progetti\bot          # una cartella
 tcv progetti aggiungi github:Z0CC0/THE-QUANT    # un repository GitHub (clonato da TCV)
 tcv progetti verifica --apri                    # verifica tutti e apre il cruscotto
 tcv progetti verifica THE-QUANT                 # solo uno

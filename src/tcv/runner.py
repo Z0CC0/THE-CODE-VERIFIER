@@ -1,0 +1,66 @@
+"""Cross-platform subprocess helpers."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass
+class ProcResult:
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+
+
+def which(*names: str) -> str | None:
+    """Return the first executable found on PATH.
+
+    shutil.which already handles Windows extensions (.exe, .cmd, .bat).
+    """
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
+        env: dict | None = None) -> ProcResult:
+    full_env = os.environ.copy()
+    # Make tools print UTF-8 on Windows consoles too.
+    full_env.setdefault("PYTHONIOENCODING", "utf-8")
+    full_env.setdefault("NO_COLOR", "1")
+    if env:
+        full_env.update(env)
+    try:
+        cp = subprocess.run(
+            cmd,
+            cwd=str(cwd) if cwd else None,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=full_env,
+            stdin=subprocess.DEVNULL,
+        )
+        return ProcResult(cp.returncode, cp.stdout or "", cp.stderr or "")
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout if isinstance(exc.stdout, str) else ""
+        err = exc.stderr if isinstance(exc.stderr, str) else ""
+        return ProcResult(-1, out, err, timed_out=True)
+    except OSError as exc:
+        return ProcResult(-1, "", str(exc))
+
+
+def first_line(text: str, limit: int = 300) -> str:
+    for line in text.splitlines():
+        line = line.strip()
+        if line:
+            return line[:limit]
+    return ""

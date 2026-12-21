@@ -1,7 +1,10 @@
-"""`tcv setup`: install missing scanners with the system package manager.
+"""`tcv setup`: install missing scanners.
 
-Package ids come from the package managers' public catalogues. Nothing is
-installed without an explicit confirmation (interactive prompt or --yes).
+Tools published as executables on GitHub are downloaded by THE CODE VERIFIER
+itself (tcv.download: official repository, SHA-256 checked, no administrator
+rights); the others come from pip, winget or brew. Package ids come from the
+package managers' public catalogues. Nothing is installed without an explicit
+confirmation (interactive prompt or --yes).
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ import subprocess  # tcv: ignore[B404] avvia i gestori di pacchetti; mai con she
 import sys
 from dataclasses import dataclass
 
+from tcv import download
 from tcv.runner import which
 from tcv.tools import all_tools
 from tcv.tools.base import current_os
@@ -18,6 +22,7 @@ from tcv.models import ToolState
 PIP = "pip"
 WINGET = "winget"
 BREW = "brew"
+DOWNLOAD = "scarica"
 
 # tool name -> {manager: package id}
 PACKAGES: dict[str, dict[str, str]] = {
@@ -43,7 +48,7 @@ PACKAGES: dict[str, dict[str, str]] = {
 }
 
 # Preferred manager order per platform.
-MANAGERS = {"windows": (PIP, WINGET), "macos": (PIP, BREW), "linux": (PIP, BREW)}
+MANAGERS = {"windows": (PIP, DOWNLOAD, WINGET), "macos": (PIP, DOWNLOAD, BREW), "linux": (PIP, DOWNLOAD, BREW)}
 
 
 @dataclass
@@ -60,6 +65,8 @@ class Step:
 
 
 def _command(manager: str, package: str) -> list[str] | None:
+    if manager == DOWNLOAD:
+        return ["scarica", package]  # done by tcv.download, not by a program
     if manager == PIP:
         return [sys.executable, "-m", "pip", "install", "--upgrade", package]
     exe = which(manager)
@@ -83,11 +90,13 @@ def plan(only: list[str] | None = None) -> list[Step]:
         state, _ = tool.availability()
         if state is not ToolState.MISSING:
             continue
-        pkgs = PACKAGES.get(tool.name, {})
+        pkgs = dict(PACKAGES.get(tool.name, {}))
+        if download.available(tool.name):
+            pkgs[DOWNLOAD] = f"github.com/{download.CATALOG[tool.name].repo}"
         step = Step(tool.name, None, None, None, tool.install_hint())
         for manager in MANAGERS[os_name]:
             if manager in pkgs:
-                cmd = _command(manager, pkgs[manager])
+                cmd = _command(manager, tool.name if manager == DOWNLOAD else pkgs[manager])
                 if cmd:
                     step = Step(tool.name, manager, pkgs[manager], cmd, tool.install_hint())
                     break
@@ -120,7 +129,19 @@ def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
         if not assume_yes and not _ask(f"Installare {s.tool} con {s.manager} ({s.package})?"):
             results[s.tool] = "saltato"
             continue
+        if s.manager == DOWNLOAD:
+            results[s.tool] = _download(s.tool)
+            continue
         print(f"\n$ {shown}", flush=True)
         code = runner(s.command)
         results[s.tool] = "installato" if code == 0 else f"errore (codice {code})"
     return results
+
+
+def _download(tool: str) -> str:
+    print(f"\nScarico {tool} da github.com/{download.CATALOG[tool].repo} ...", flush=True)
+    try:
+        info = download.install(tool)
+    except download.DownloadError as exc:
+        return f"errore: {exc}"
+    return f"scaricato {info['versione']} (impronta controllata) in {info['percorso']}"

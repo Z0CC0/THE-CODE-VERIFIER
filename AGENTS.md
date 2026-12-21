@@ -44,6 +44,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n`
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
 | `impostazioni.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
 | `strumenti.elenco stato=missing` | cosa manca e come installarlo |
+| `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
 | `risultati.esporta formati=md,sarif` | riscrive il report in altri formati senza rifare la scansione |
 
 ## Uno script `run`
@@ -80,8 +81,10 @@ si scrive niente e non si stampa niente.
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
 - `verdetti.automatici` manda il codice ad Anthropic e costa: prima `stima=true`; serve il pacchetto `anthropic`
   (`pip install "the-code-verifier[ai]"`) e `ANTHROPIC_API_KEY`. Con `--dry-run` l'API viene chiamata comunque.
-- **Non sono comandi** (serve una persona): installare gli strumenti (`tcv setup` chiede conferma per ognuno) e
-  guardare `tcv-report/report.html` nel browser.
+- `strumenti.scarica` scarica programmi che poi TCV esegue: chiedere prima alla persona. Controlla l'impronta di
+  GitHub e non serve essere amministratore; con `--dry-run` scarica e controlla senza installare.
+- **Non sono comandi** (serve una persona): installare gli strumenti di sistema (`tcv setup` con winget, brew o pip
+  chiede conferma per ognuno) e guardare `tcv-report/report.html` nel browser.
 
 ### Domande sui dati (`py`)
 

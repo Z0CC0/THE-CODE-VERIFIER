@@ -42,6 +42,12 @@ def which(*names: str) -> str | None:
             found = shutil.which(name, path=folder)
             if found:
                 return found
+    from tcv.download import find  # strumenti scaricati da TCV stesso (tcv setup)
+
+    for name in names:
+        found = find(name)
+        if found:
+            return found
     return None
 
 

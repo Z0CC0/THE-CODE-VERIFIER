@@ -12,7 +12,7 @@ Nasce da un problema concreto: un report con 7.671 segnalazioni e voto di sicure
 | Lo stesso problema riportato da piu' tool | Unisce i duplicati (stessa posizione + stesso CWE) |
 | Un tool che non riesce a girare produce "errori" | Un fallimento del tool e' riportato come **copertura incompleta**, mai come difetto (es. `clippy` su un crate solo-Windows aperto dal Mac) |
 | Voto basato sul numero di segnalazioni | Voto pesato sulla gravita'; lo stile non tocca il punteggio di sicurezza |
-| Analisi riga per riga, senza sapere da dove arrivano i dati | Usa Opengrep con taint analysis tra funzioni e, se configurato, Pysa |
+| Analisi riga per riga, senza sapere da dove arrivano i dati | Segue i dati esterni tra funzioni, classi e file Python (`flow`, incluso) e mostra il percorso; con Opengrep anche negli altri linguaggi |
 
 Nessun risultato viene nascosto: i soppressi restano nel report con la motivazione.
 
@@ -38,6 +38,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `checkov` | Infrastruttura come codice (Terraform, Kubernetes, Docker, CI) | `pip install checkov` |
 | `hadolint` | Dockerfile | Windows: `winget install hadolint.hadolint` - macOS: `brew install hadolint` |
 | `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
+| `flow` | Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose | incluso |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
@@ -45,6 +46,23 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
 `tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
+
+### Percorso dei dati (`flow`)
+
+Non richiede programmi esterni. Un dato entra in un file, passa per funzioni e classi di altri file e finisce in un comando: ogni riga da sola sembra innocua, il percorso intero no. Il report lo mostra passo per passo.
+
+La gravita' dipende da chi controlla il dato:
+
+| Dove finisce | Richieste web, messaggi in chat | Risposte di rete | Utente, argomenti, ambiente |
+|---|---|---|---|
+| Comando di sistema, `eval`, pickle o YAML non sicuro | critica | alta | media |
+| Testo di una query SQL | alta | alta | media |
+| Percorso di un file | alta | media | non segnalato |
+| Indirizzo da contattare | media | - | - |
+
+Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`.
+
+Limiti: solo Python; non segue le chiamate decise durante l'esecuzione (`getattr`, callback) ne' gli elementi modificati attraverso un secondo nome. Un risultato e' un percorso possibile, da confermare in revisione.
 
 ### Regole incluse
 

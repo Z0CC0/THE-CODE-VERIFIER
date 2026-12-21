@@ -94,6 +94,7 @@ class Finding:
     package: str | None = None              # dependency findings: affected package
     aliases: list[str] = field(default_factory=list)  # other ids (CVE/GHSA/PYSEC)
     snippet: list[list] = field(default_factory=list)  # [[line_no, text], ...]
+    trace: list[list] = field(default_factory=list)  # [[path, line, text], ...] from origin to danger
     fingerprint: str | None = None          # stable id across scans
     baseline: str | None = None             # "new" / "existing" when compared
     review: dict | None = None              # verdict from an assisted review

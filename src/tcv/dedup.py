@@ -36,6 +36,7 @@ def _merge(keep: Finding, new: Finding) -> Finding:
     for c in loser.cwe:
         if c not in winner.cwe:
             winner.cwe.append(c)
+    winner.trace = winner.trace or loser.trace
     for a in [loser.rule_id, *loser.aliases]:
         if a != winner.rule_id and a not in winner.aliases and winner.category is Category.DEPENDENCY:
             winner.aliases.append(a)

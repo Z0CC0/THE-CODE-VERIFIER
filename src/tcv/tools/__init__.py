@@ -6,6 +6,7 @@ from tcv.tools.dependencies import Dependencies
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
 from tcv.tools.gitleaks import Gitleaks
+from tcv.tools.flow import Flow
 from tcv.tools.logic import Logic
 from tcv.tools.tests_runner import Tests
 from tcv.tools.pysa import Pysa
@@ -25,7 +26,7 @@ def all_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        Secrets(), SupplyChain(), Dependencies(), Complexity(), Logic(),
+        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(),
         # project test suite (opt-in)
         Tests(),
     ]

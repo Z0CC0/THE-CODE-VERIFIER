@@ -11,7 +11,8 @@ from tcv.tools.base import Tool, ToolFailure
 
 # Only rules that point at probable defects. Pure style (line length,
 # import order...) is deliberately left out: it is not what this tool is for.
-SELECT = "F,E9,B,PLE,ASYNC"
+# DTZ: naive datetimes; S110/S112: errors silently swallowed; RUF006: lost asyncio tasks.
+SELECT = "F,E9,B,PLE,ASYNC,DTZ,S110,S112,RUF006"
 
 # Severity for probable bugs, by rule prefix (longest prefix wins).
 _BUG_SEVERITY = {
@@ -22,6 +23,10 @@ _BUG_SEVERITY = {
     "B": Severity.LOW,
     "F": Severity.LOW,
     "ASYNC": Severity.MEDIUM,
+    "S110": Severity.MEDIUM,  # try/except/pass: failures disappear silently
+    "S112": Severity.MEDIUM,
+    "RUF006": Severity.MEDIUM,
+    "DTZ": Severity.LOW,
 }
 
 

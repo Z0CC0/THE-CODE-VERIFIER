@@ -37,6 +37,8 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `hadolint` | Dockerfile | Windows: `scoop install hadolint` - macOS: `brew install hadolint` |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
+| `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
+| `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
 `tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
 
@@ -99,6 +101,26 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `review.md` | documento per la revisione assistita (vedi sotto) |
 
 Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
+
+### Errori di logica
+
+L'analisi statica classica cerca vulnerabilita'; gli errori di logica richiedono altro. THE CODE VERIFIER combina:
+
+| Controllo | Esempio di errore trovato |
+|---|---|
+| `logic` | `s.strip()` su una riga da sola (non fa nulla), `if prezzo == 0.1`, `orders.remove(o)` dentro `for o in orders` |
+| `ruff` (regole aggiunte) | `except: pass` che nasconde i fallimenti, `datetime.now()` senza fuso orario, task asyncio persi |
+| `tests` (opzionale) | test che falliscono; funzioni complesse che nessun test esegue mai |
+
+`tests` esegue la suite del progetto: e' **disattivato di default** perche' i test eseguono il codice (per un bot di trading possono contattare broker o API). Per abilitarlo:
+
+```toml
+[tests]
+enabled = true
+command = ["pytest", "-q", "tests/unit"]   # facoltativo, default: pytest -q
+```
+
+Usa il Python del progetto (`.venv`, `venv` o `env` se presenti) e, se installato, `coverage` per sapere quali funzioni non vengono mai eseguite.
 
 ### Revisione assistita
 

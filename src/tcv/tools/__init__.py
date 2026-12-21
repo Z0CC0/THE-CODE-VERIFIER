@@ -5,6 +5,8 @@ from tcv.tools.complexity import Complexity
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
 from tcv.tools.gitleaks import Gitleaks
+from tcv.tools.logic import Logic
+from tcv.tools.tests_runner import Tests
 from tcv.tools.pysa import Pysa
 from tcv.tools.ruff import Ruff
 from tcv.tools.semgrep import Opengrep
@@ -20,7 +22,9 @@ def all_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        SupplyChain(), Complexity(),
+        SupplyChain(), Complexity(), Logic(),
+        # project test suite (opt-in)
+        Tests(),
     ]
 
 

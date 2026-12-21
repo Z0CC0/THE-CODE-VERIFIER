@@ -163,12 +163,19 @@ def join(values: Iterable[Value]) -> Value:
             out.labels[origin] = (clean, trace) if old is None else (clean & old[0], old[1])
         out.cls = out.cls or v.cls
         out.sql = out.sql or v.sql
-    known = [v for v in values if v.labels or v.items or v.keys]
-    if known and all(v.items and len(v.items) == len(known[0].items or ()) for v in known):
-        out.items = tuple(join(x) for x in zip(*(v.items or () for v in known), strict=True))
-    if known and all(v.keys for v in known):
-        out.keys = join(v.keys for v in known if v.keys)
+    out.items, out.keys = _join_shapes([v for v in values if v.labels or v.items or v.keys])
     return out
+
+
+def _join_shapes(known: list[Value]) -> tuple[tuple[Value, ...] | None, Value | None]:
+    """Element-by-element tuples and dict keys survive a join only if every value has them."""
+    if not known:
+        return None, None
+    items = None
+    if all(v.items and len(v.items) == len(known[0].items or ()) for v in known):
+        items = tuple(join(x) for x in zip(*(v.items or () for v in known), strict=True))
+    keys = join(v.keys for v in known if v.keys) if all(v.keys for v in known) else None
+    return items, keys
 
 
 @dataclass
@@ -264,22 +271,31 @@ class Analysis:
         for top in mod.tree.body:
             if isinstance(top, ast.Assign) and isinstance(top.value, ast.Constant) and isinstance(top.value.value, str):
                 mod.texts.update({t.id: top.value.value for t in top.targets if isinstance(t, ast.Name)})
+        self._imports(mod)
+        self._definitions(mod)
+
+    def _imports(self, mod: Module) -> None:
         for node in ast.walk(mod.tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
                     target = a.name if a.asname else a.name.split(".")[0]
                     mod.imports[a.asname or target] = self._find_module(target, mod) or target
             elif isinstance(node, ast.ImportFrom):
-                base = node.module or ""
-                if node.level:
-                    parts = mod.name.split(".")
-                    parts = parts[:len(parts) - node.level + (1 if mod.package else 0)]
-                    base = ".".join([*parts, *([base] if base else [])])
-                else:
-                    base = self._find_module(base, mod) or base
+                base = self._from_base(node, mod)
                 for a in node.names:
                     mod.imports[a.asname or a.name] = f"{base}.{a.name}" if base else a.name
 
+    def _from_base(self, node: ast.ImportFrom, mod: Module) -> str:
+        """The module of `from X import y`, relative imports (`from ..x`) resolved."""
+        base = node.module or ""
+        if not node.level:
+            return self._find_module(base, mod) or base
+        parts = mod.name.split(".")
+        parts = parts[:len(parts) - node.level + (1 if mod.package else 0)]
+        return ".".join([*parts, *([base] if base else [])])
+
+    def _definitions(self, mod: Module) -> None:
+        """Every function and class of the module, nested ones included."""
         def visit(body, prefix, cls, outer):
             for node in body:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -437,30 +453,36 @@ class Walker:
     def function(self) -> None:
         fn = self.fn
         assert fn is not None
-        env: Env = {}
-        web, safe = self._route(fn.node)
-        args = fn.node.args
-        static = any(_dotted(d) == "staticmethod" for d in fn.node.decorator_list)
-        positional = [*args.posonlyargs, *args.args]
-        defaults = dict(zip([a.arg for a in reversed(positional)], reversed(args.defaults), strict=False))
-        for i, a in enumerate([*positional, *args.kwonlyargs, *(x for x in (args.vararg, args.kwarg) if x)]):
-            cls = self.an.class_of(a.annotation, self.mod)
-            if i == 0 and fn.cls and not static and positional:
-                env[a.arg] = Value(cls=fn.cls)
-                continue
-            if _dotted(a.annotation) and (_dotted(a.annotation) or "").split(".")[-1] in SCALARS:
-                env[a.arg] = Value()
-                continue
-            v = Value({Param(a.arg): (frozenset(), ())}, cls)
-            injected = isinstance(defaults.get(a.arg), ast.Call)  # FastAPI Depends(...)
-            if web and a.arg not in safe and not injected:
-                src = Source("web", f"parametro '{a.arg}' della richiesta web", self.mod.path, a.lineno)
-                v.labels[src] = (frozenset(), ())
-            env[a.arg] = v
-        self.block(fn.node.body, env)
+        self.block(fn.node.body, self._parameters(fn))
         if self.summary.key() != fn.summary.key():
             fn.summary = self.summary
             self.an.changed.add(("function", fn.qual))
+
+    def _parameters(self, fn: Function) -> Env:
+        """The value of every parameter when the function starts."""
+        env: Env = {}
+        web, safe = self._route(fn.node)
+        args = fn.node.args
+        static = _decorated(fn.node, "staticmethod")
+        positional = [*args.posonlyargs, *args.args]
+        defaults = dict(zip([a.arg for a in reversed(positional)], reversed(args.defaults), strict=False))
+        for i, a in enumerate([*positional, *args.kwonlyargs, *(x for x in (args.vararg, args.kwarg) if x)]):
+            if i == 0 and fn.cls and not static and positional:
+                env[a.arg] = Value(cls=fn.cls)
+                continue
+            injected = isinstance(defaults.get(a.arg), ast.Call)  # FastAPI Depends(...)
+            env[a.arg] = self._parameter(a, web and a.arg not in safe and not injected)
+        return env
+
+    def _parameter(self, a: ast.arg, from_web: bool) -> Value:
+        annotation = _dotted(a.annotation)
+        if annotation and annotation.split(".")[-1] in SCALARS:
+            return Value()
+        v = Value({Param(a.arg): (frozenset(), ())}, self.an.class_of(a.annotation, self.mod))
+        if from_web:
+            src = Source("web", f"parametro '{a.arg}' della richiesta web", self.mod.path, a.lineno)
+            v.labels[src] = (frozenset(), ())
+        return v
 
     def _route(self, node) -> tuple[bool, set[str]]:
         for d in node.decorator_list:
@@ -478,80 +500,103 @@ class Walker:
         return env
 
     def stmt(self, s: ast.stmt, env: Env) -> Env | None:
-        if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            return env
-        if isinstance(s, ast.ClassDef):
-            self.block([x for x in s.body if not isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))], dict(env))
-        elif isinstance(s, ast.Assign):
-            v = self.eval(s.value, env)
-            for t in s.targets:
-                self.assign(t, v, env, s.value)
-        elif isinstance(s, ast.AnnAssign):
-            v = self.eval(s.value, env) if s.value else Value()
-            v = replace(v, cls=v.cls or self.an.class_of(s.annotation, self.mod))
-            self.assign(s.target, v, env, s.value)
-        elif isinstance(s, ast.AugAssign):
-            self.assign(s.target, join([self.eval(s.target, env), self.eval(s.value, env)]), env)
-        elif isinstance(s, ast.Return):
-            v = self.eval(s.value, env) if s.value else Value()
-            self.summary.returns = join([self.summary.returns, v])
+        """The variables after the statement; None if the code stops here (return, raise...)."""
+        handler = _STATEMENTS.get(type(s))
+        return handler(self, s, env) if handler else env
+
+    def _s_skip(self, s, env: Env) -> Env | None:
+        return env  # functions are walked on their own
+
+    def _s_class(self, s: ast.ClassDef, env: Env) -> Env | None:
+        self.block([x for x in s.body if not isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))], dict(env))
+        return env
+
+    def _s_assign(self, s: ast.Assign, env: Env) -> Env | None:
+        v = self.eval(s.value, env)
+        for t in s.targets:
+            self.assign(t, v, env, s.value)
+        return env
+
+    def _s_annassign(self, s: ast.AnnAssign, env: Env) -> Env | None:
+        v = self.eval(s.value, env) if s.value else Value()
+        v = replace(v, cls=v.cls or self.an.class_of(s.annotation, self.mod))
+        self.assign(s.target, v, env, s.value)
+        return env
+
+    def _s_augassign(self, s: ast.AugAssign, env: Env) -> Env | None:
+        self.assign(s.target, join([self.eval(s.target, env), self.eval(s.value, env)]), env)
+        return env
+
+    def _s_return(self, s: ast.Return, env: Env) -> Env | None:
+        v = self.eval(s.value, env) if s.value else Value()
+        self.summary.returns = join([self.summary.returns, v])
+        return None
+
+    def _s_raise(self, s: ast.Raise, env: Env) -> Env | None:
+        for x in (s.exc, s.cause):
+            self.eval(x, env)
+        return None
+
+    def _s_jump(self, s, env: Env) -> Env | None:  # break, continue
+        if self.loops:
+            self.loops[-1].append(dict(env))
+        return None
+
+    def _s_if(self, s: ast.If, env: Env) -> Env | None:
+        self.eval(s.test, env)
+        yes, no = self.guards(s.test)
+        return _merge_env([self.block(s.body, _apply(env, yes)), self.block(s.orelse, _apply(env, no))])
+
+    def _s_with(self, s, env: Env) -> Env | None:
+        for item in s.items:
+            v = self.eval(item.context_expr, env)
+            if item.optional_vars:
+                self.assign(item.optional_vars, v, env)
+        return self.block(s.body, env)
+
+    def _s_try(self, s, env: Env) -> Env | None:
+        before = dict(env)
+        after = self.block(s.body, env)
+        start = _merge_env([before, after]) or before
+        ends = [self.block(s.orelse, after) if after is not None else None]
+        ends += [self.block(h.body, dict(start)) for h in s.handlers]
+        end = _merge_env(ends)
+        if end is None:
+            self.block(s.finalbody, start)
             return None
-        elif isinstance(s, ast.Raise):
-            for x in (s.exc, s.cause):
-                self.eval(x, env)
+        return self.block(s.finalbody, end)
+
+    def _s_match(self, s: ast.Match, env: Env) -> Env | None:
+        subject = self.eval(s.subject, env)
+        branches: list[Env | None] = [dict(env)]
+        for case in s.cases:
+            inner = dict(env)
+            for p in ast.walk(case.pattern):
+                name = getattr(p, "name", None) or getattr(p, "rest", None)
+                if isinstance(name, str):
+                    inner[name] = subject
+            self.eval(case.guard, inner)
+            branches.append(self.block(case.body, inner))
+        return _merge_env(branches)
+
+    def _s_global(self, s: ast.Global, env: Env) -> Env | None:
+        self.global_names |= set(s.names)
+        return env
+
+    def _s_assert(self, s: ast.Assert, env: Env) -> Env | None:
+        self.eval(s.test, env)
+        return _apply(env, self.guards(s.test)[0])
+
+    def _s_delete(self, s: ast.Delete, env: Env) -> Env | None:
+        for t in s.targets:
+            if isinstance(t, ast.Name):
+                env.pop(t.id, None)
+        return env
+
+    def _s_expr(self, s: ast.Expr, env: Env) -> Env | None:
+        self.eval(s.value, env)
+        if _dotted(s.value) in EXITS and isinstance(s.value, ast.Call):
             return None
-        elif isinstance(s, (ast.Break, ast.Continue)):
-            if self.loops:
-                self.loops[-1].append(dict(env))
-            return None
-        elif isinstance(s, ast.If):
-            self.eval(s.test, env)
-            yes, no = self.guards(s.test)
-            return _merge_env([self.block(s.body, _apply(env, yes)), self.block(s.orelse, _apply(env, no))])
-        elif isinstance(s, (ast.For, ast.AsyncFor, ast.While)):
-            return self.loop(s, env)
-        elif isinstance(s, (ast.With, ast.AsyncWith)):
-            for item in s.items:
-                v = self.eval(item.context_expr, env)
-                if item.optional_vars:
-                    self.assign(item.optional_vars, v, env)
-            return self.block(s.body, env)
-        elif isinstance(s, (ast.Try, ast.TryStar)):
-            before = dict(env)
-            after = self.block(s.body, env)
-            start = _merge_env([before, after]) or before
-            ends = [self.block(s.orelse, after) if after is not None else None]
-            ends += [self.block(h.body, dict(start)) for h in s.handlers]
-            end = _merge_env(ends)
-            if end is None:
-                self.block(s.finalbody, start)
-                return None
-            return self.block(s.finalbody, end)
-        elif isinstance(s, ast.Match):
-            subject = self.eval(s.subject, env)
-            branches: list[Env | None] = [dict(env)]
-            for case in s.cases:
-                inner = dict(env)
-                for p in ast.walk(case.pattern):
-                    name = getattr(p, "name", None) or getattr(p, "rest", None)
-                    if isinstance(name, str):
-                        inner[name] = subject
-                self.eval(case.guard, inner)
-                branches.append(self.block(case.body, inner))
-            return _merge_env(branches)
-        elif isinstance(s, ast.Global):
-            self.global_names |= set(s.names)
-        elif isinstance(s, ast.Assert):
-            self.eval(s.test, env)
-            return _apply(env, self.guards(s.test)[0])
-        elif isinstance(s, ast.Delete):
-            for t in s.targets:
-                if isinstance(t, ast.Name):
-                    env.pop(t.id, None)
-        elif isinstance(s, ast.Expr):
-            self.eval(s.value, env)
-            if _dotted(s.value) in ("sys.exit", "exit", "quit", "os._exit") and isinstance(s.value, ast.Call):
-                return None
         return env
 
     def loop(self, s, env: Env) -> Env | None:
@@ -573,19 +618,23 @@ class Walker:
             if self.fn is None or target.id in self.global_names:
                 self.an.merge_into(self.an.globals, f"{self.mod.name}.{target.id}", v)
         elif isinstance(target, (ast.Tuple, ast.List)):
-            parts = value.elts if isinstance(value, (ast.Tuple, ast.List)) else []
-            exact = len(parts) == len(target.elts) and not any(isinstance(x, ast.Starred) for x in (*parts, *target.elts))
-            values = [self.eval(p, env) for p in parts] if exact else [v.iterated()] * len(target.elts)
-            if not exact and v.items and len(v.items) == len(target.elts):
-                values = list(v.items)
-            for t, x in zip(target.elts, values, strict=True):
-                self.assign(t, x, env)
+            self._assign_many(target, v, env, value)
         elif isinstance(target, ast.Starred):
             self.assign(target.value, v, env)
         elif isinstance(target, ast.Attribute):
             self.store_attr(target, v, env)
         elif isinstance(target, ast.Subscript):
             self.absorb(target.value, v, env, self.eval(target.slice, env))
+
+    def _assign_many(self, target: ast.Tuple | ast.List, v: Value, env: Env, value: ast.expr | None) -> None:
+        """`a, b = ...`: element by element when the shapes match."""
+        parts = value.elts if isinstance(value, (ast.Tuple, ast.List)) else []
+        exact = len(parts) == len(target.elts) and not any(isinstance(x, ast.Starred) for x in (*parts, *target.elts))
+        values = [self.eval(p, env) for p in parts] if exact else [v.iterated()] * len(target.elts)
+        if not exact and v.items and len(v.items) == len(target.elts):
+            values = list(v.items)
+        for t, x in zip(target.elts, values, strict=True):
+            self.assign(t, x, env)
 
     def store_attr(self, target: ast.Attribute, v: Value, env: Env) -> None:
         owner = self.eval(target.value, env)
@@ -619,42 +668,54 @@ class Walker:
         `mixed`: the test is one of several alternatives, as in `c.isalnum() or c == "/"`,
         so a single character may be one piece of a longer text.
         """
-        none: dict[str, frozenset] = {}
         if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
             yes, no = self.guards(test.operand, mixed)
             return no, yes
         if isinstance(test, ast.BoolOp):
-            conj = isinstance(test.op, ast.And)
-            both: dict[str, frozenset] = {}  # every part holds: what each one proves
-            for v in test.values:
-                for n, kinds in self.guards(v, mixed)[0 if conj else 1].items():
-                    both[n] = both.get(n, frozenset()) | kinds
-            some = [self.guards(v, True)[1 if conj else 0] for v in test.values]  # one holds: what all prove
-            either = {n: frozenset.intersection(*(p[n] for p in some)) for n in some[0] if all(n in p for p in some)}
-            return (both, either) if conj else (either, both)
+            return self._guards_bool(test, mixed)
+        found = None
         if isinstance(test, ast.Compare) and len(test.ops) == 1:
-            name = _checked(test.left)
-            op, right = test.ops[0], test.comparators[0]
-            constant = isinstance(right, ast.Constant) or _constant_list(right) or (_dotted(right) or "x").split(".")[-1].isupper()
-            if name and isinstance(op, (ast.In, ast.NotIn)):
-                chars = self.characters(right, mixed)
-                if chars is None and isinstance(right, ast.Constant):
-                    return none, none
-                found = {name: ALL if chars is None else _safe_with(chars)}
-                return (found, none) if isinstance(op, ast.In) else (none, found)
-            if name and constant and isinstance(op, (ast.Eq, ast.NotEq)) and not _is_none(right):
-                one = right.value if isinstance(right, ast.Constant) else None
-                found = {name: _safe_with(one) if mixed and isinstance(one, str) and len(one) == 1 else ALL}
-                return (found, none) if isinstance(op, ast.Eq) else (none, found)
-        if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute):
-            attr = test.func.attr
-            if attr in VALIDATORS or (attr == "match" and test.args):
-                names = [_checked(test.func.value), *(_checked(a) for a in test.args)]
-                kinds = frozenset({"path"}) if attr == "is_relative_to" else ALL
-                return {n: kinds for n in names if n}, none
-            if attr == "startswith" and (start := _checked(test.func.value)):
-                return {start: frozenset({"path", "url"})}, none
-        return none, none
+            found = self._guards_compare(test, mixed)
+        elif isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute):
+            found = self._guards_call(test, test.func)
+        return found or ({}, {})
+
+    def _guards_bool(self, test: ast.BoolOp, mixed: bool):
+        conj = isinstance(test.op, ast.And)
+        both: dict[str, frozenset] = {}  # every part holds: what each one proves
+        for v in test.values:
+            for n, kinds in self.guards(v, mixed)[0 if conj else 1].items():
+                both[n] = both.get(n, frozenset()) | kinds
+        some = [self.guards(v, True)[1 if conj else 0] for v in test.values]  # one holds: what all prove
+        either = {n: frozenset.intersection(*(p[n] for p in some)) for n in some[0] if all(n in p for p in some)}
+        return (both, either) if conj else (either, both)
+
+    def _guards_compare(self, test: ast.Compare, mixed: bool):
+        name = _checked(test.left)
+        if not name:
+            return None
+        op, right = test.ops[0], test.comparators[0]
+        if isinstance(op, (ast.In, ast.NotIn)):
+            chars = self.characters(right, mixed)
+            if chars is None and isinstance(right, ast.Constant):
+                return {}, {}
+            found = {name: ALL if chars is None else _safe_with(chars)}
+            return (found, {}) if isinstance(op, ast.In) else ({}, found)
+        if isinstance(op, (ast.Eq, ast.NotEq)) and _is_constant(right) and not _is_none(right):
+            one = right.value if isinstance(right, ast.Constant) else None
+            found = {name: _safe_with(one) if mixed and isinstance(one, str) and len(one) == 1 else ALL}
+            return (found, {}) if isinstance(op, ast.Eq) else ({}, found)
+        return None
+
+    def _guards_call(self, test: ast.Call, func: ast.Attribute):
+        attr = func.attr
+        if attr in VALIDATORS or (attr == "match" and test.args):
+            names = [_checked(func.value), *(_checked(a) for a in test.args)]
+            kinds = frozenset({"path"}) if attr == "is_relative_to" else ALL
+            return {n: kinds for n in names if n}, {}
+        if attr == "startswith" and (start := _checked(func.value)):
+            return {start: frozenset({"path", "url"})}, {}
+        return None
 
     def characters(self, e: ast.expr, mixed: bool) -> str | None:
         """Characters accepted by `c in e`, when they are written in the code."""
@@ -666,9 +727,11 @@ class Walker:
         if isinstance(e, ast.Call) and _dotted(e.func) in ("set", "frozenset") and len(e.args) == 1:
             return self.characters(e.args[0], mixed)
         if mixed and isinstance(e, (ast.Tuple, ast.List, ast.Set)):
-            items = [x.value if isinstance(x, ast.Constant) else None for x in e.elts]
-            letters = [x for x in items if isinstance(x, str) and len(x) == 1]
-            return "".join(letters) if len(letters) == len(items) else None
+            return _letters(e)
+        return self._named_characters(e)
+
+    def _named_characters(self, e: ast.expr) -> str | None:
+        """`string.ascii_letters` or a constant of the module."""
         name = _dotted(e) or ""
         head, dot, rest = name.partition(".")
         full = self.mod.imports.get(head, "") + dot + rest
@@ -679,73 +742,89 @@ class Walker:
 
     # -------------------------------------------------------- expressions
     def eval(self, e: ast.expr | None, env: Env) -> Value:
-        if e is None or isinstance(e, ast.Lambda):
+        if e is None:
             return Value()
-        if isinstance(e, ast.Constant):
-            return Value(sql=isinstance(e.value, str) and bool(SQL_TEXT.search(e.value)))
-        if isinstance(e, ast.Name):
-            return self.name(e, env)
-        if isinstance(e, ast.Attribute):
-            return self.attribute(e, env)
-        if isinstance(e, ast.Call):
-            return self.call(e, env)
-        if isinstance(e, ast.JoinedStr):
-            v = join(self.eval(x.value if isinstance(x, ast.FormattedValue) else x, env).plain() for x in e.values)
-            text = "".join(str(x.value) if isinstance(x, ast.Constant) else " x " for x in e.values)
-            return self.composed(v, text)
-        if isinstance(e, ast.BinOp):
-            v = join([self.eval(e.left, env).plain(), self.eval(e.right, env).plain()])
-            return self.composed(v, _leading_text(e.left)) if isinstance(e.op, (ast.Add, ast.Mod)) else v
-        if isinstance(e, (ast.Compare, ast.UnaryOp)):
-            for x in ast.iter_child_nodes(e):
-                if isinstance(x, ast.expr):
-                    self.eval(x, env)
-            return Value()
-        if isinstance(e, ast.IfExp):
-            self.eval(e.test, env)
-            yes, no = self.guards(e.test)
-            return join([self.eval(e.body, _apply(env, yes)), self.eval(e.orelse, _apply(env, no))])
-        if isinstance(e, ast.NamedExpr):
-            v = self.eval(e.value, env)
-            self.assign(e.target, v, env)
-            return v
-        if isinstance(e, ast.Subscript):
-            if _dotted(e.value) == "sys.argv" and isinstance(e.slice, ast.Constant) and e.slice.value == 0:
-                return Value()
-            self.eval(e.slice, env)
-            v = self.eval(e.value, env)
-            i = e.slice.value if isinstance(e.slice, ast.Constant) else None
-            if v.items and isinstance(i, int) and i < len(v.items):
-                return v.items[i]
-            return Value(v.labels, sql=v.sql)
-        if isinstance(e, ast.Tuple) and e.elts and not any(isinstance(x, ast.Starred) for x in e.elts):
-            items = tuple(self.eval(x, env) for x in e.elts)
-            return replace(join(Value(x.plain().labels, sql=x.sql) for x in items), items=items)
-        if isinstance(e, (ast.List, ast.Set)):  # same shape for every element: ((name, value), (name, value))
-            return replace(join(self.eval(x, env) for x in e.elts), cls=None)
-        if isinstance(e, ast.Dict):
-            spread = [self.eval(x, env) for k, x in zip(e.keys, e.values, strict=True) if k is None]
-            v = join([self.eval(x, env).plain() for k, x in zip(e.keys, e.values, strict=True) if k is not None])
-            v = Value(join([v, *(Value(x.labels) for x in spread)]).labels, sql=v.sql)
-            v.keys = join([*(self.eval(k, env).plain() for k in e.keys if k), *(x.keys or Value(x.labels) for x in spread)])
-            return v
-        if isinstance(e, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
-            inner = dict(env)
-            for g in e.generators:
-                self.assign(g.target, self.eval(g.iter, inner).iterated(), inner)
-                for test in g.ifs:
-                    self.eval(test, inner)
-                    inner = _apply(inner, self.guards(test)[0])
-            if isinstance(e, ast.DictComp):
-                return replace(self.eval(e.value, inner).plain(), keys=self.eval(e.key, inner).plain())
-            return self.eval(e.elt, inner)
-        if isinstance(e, (ast.Yield, ast.YieldFrom)):
-            v = self.eval(e.value, env)
-            self.summary.returns = join([self.summary.returns, v])
-            return Value()
-        if isinstance(e, (ast.Await, ast.Starred)):
-            return self.eval(e.value, env)
+        handler = _EXPRESSIONS.get(type(e))
+        return handler(self, e, env) if handler else self._e_children(e, env)
+
+    def _e_children(self, e: ast.expr, env: Env) -> Value:
         return join([self.eval(x, env) for x in ast.iter_child_nodes(e) if isinstance(x, ast.expr)])
+
+    def _e_nothing(self, e, env: Env) -> Value:  # lambda: walked only if called (it is not)
+        return Value()
+
+    def _e_constant(self, e: ast.Constant, env: Env) -> Value:
+        return Value(sql=isinstance(e.value, str) and bool(SQL_TEXT.search(e.value)))
+
+    def _e_joined(self, e: ast.JoinedStr, env: Env) -> Value:
+        v = join(self.eval(x.value if isinstance(x, ast.FormattedValue) else x, env).plain() for x in e.values)
+        text = "".join(str(x.value) if isinstance(x, ast.Constant) else " x " for x in e.values)
+        return self.composed(v, text)
+
+    def _e_binop(self, e: ast.BinOp, env: Env) -> Value:
+        v = join([self.eval(e.left, env).plain(), self.eval(e.right, env).plain()])
+        return self.composed(v, _leading_text(e.left)) if isinstance(e.op, (ast.Add, ast.Mod)) else v
+
+    def _e_test(self, e, env: Env) -> Value:  # comparisons and `not x`: a boolean, no text
+        for x in ast.iter_child_nodes(e):
+            if isinstance(x, ast.expr):
+                self.eval(x, env)
+        return Value()
+
+    def _e_ifexp(self, e: ast.IfExp, env: Env) -> Value:
+        self.eval(e.test, env)
+        yes, no = self.guards(e.test)
+        return join([self.eval(e.body, _apply(env, yes)), self.eval(e.orelse, _apply(env, no))])
+
+    def _e_named(self, e: ast.NamedExpr, env: Env) -> Value:
+        v = self.eval(e.value, env)
+        self.assign(e.target, v, env)
+        return v
+
+    def _e_subscript(self, e: ast.Subscript, env: Env) -> Value:
+        if _dotted(e.value) == "sys.argv" and isinstance(e.slice, ast.Constant) and e.slice.value == 0:
+            return Value()
+        self.eval(e.slice, env)
+        v = self.eval(e.value, env)
+        i = e.slice.value if isinstance(e.slice, ast.Constant) else None
+        if v.items and isinstance(i, int) and i < len(v.items):
+            return v.items[i]
+        return Value(v.labels, sql=v.sql)
+
+    def _e_tuple(self, e: ast.Tuple, env: Env) -> Value:
+        if not e.elts or any(isinstance(x, ast.Starred) for x in e.elts):
+            return self._e_children(e, env)
+        items = tuple(self.eval(x, env) for x in e.elts)
+        return replace(join(Value(x.plain().labels, sql=x.sql) for x in items), items=items)
+
+    def _e_collection(self, e, env: Env) -> Value:  # same shape for every element: ((name, value), (name, value))
+        return replace(join(self.eval(x, env) for x in e.elts), cls=None)
+
+    def _e_dict(self, e: ast.Dict, env: Env) -> Value:
+        spread = [self.eval(x, env) for k, x in zip(e.keys, e.values, strict=True) if k is None]
+        v = join([self.eval(x, env).plain() for k, x in zip(e.keys, e.values, strict=True) if k is not None])
+        v = Value(join([v, *(Value(x.labels) for x in spread)]).labels, sql=v.sql)
+        v.keys = join([*(self.eval(k, env).plain() for k in e.keys if k), *(x.keys or Value(x.labels) for x in spread)])
+        return v
+
+    def _e_comprehension(self, e, env: Env) -> Value:
+        inner = dict(env)
+        for g in e.generators:
+            self.assign(g.target, self.eval(g.iter, inner).iterated(), inner)
+            for test in g.ifs:
+                self.eval(test, inner)
+                inner = _apply(inner, self.guards(test)[0])
+        if isinstance(e, ast.DictComp):
+            return replace(self.eval(e.value, inner).plain(), keys=self.eval(e.key, inner).plain())
+        return self.eval(e.elt, inner)
+
+    def _e_yield(self, e, env: Env) -> Value:
+        v = self.eval(e.value, env)
+        self.summary.returns = join([self.summary.returns, v])
+        return Value()
+
+    def _e_inner(self, e, env: Env) -> Value:  # await x, *x
+        return self.eval(e.value, env)
 
     def composed(self, v: Value, text: str) -> Value:
         if SQL_TEXT.search(text):
@@ -787,6 +866,22 @@ class Walker:
 
     def attribute(self, e: ast.Attribute, env: Env) -> Value:
         full = self.resolve(e, env)
+        known = self._attribute_source(e, full)
+        if known is not None:
+            return known
+        base = self.eval(e.value, env)
+        if e.attr in CLEAN_ATTRS:
+            return Value()
+        if base.cls:
+            return self._instance_attribute(e, base)
+        self.reads.add(("global", full or ""))
+        if full and full in self.an.globals:
+            return self.an.globals[full]
+        out = replace(base, cls=None)
+        return out.cleaned({"path"}) if e.attr in ("name", "stem", "suffix") else out
+
+    def _attribute_source(self, e: ast.Attribute, full: str | None) -> Value | None:
+        """sys.argv, os.environ, request.args, message.text: data from outside."""
         if full in LOCAL_VALUES:
             what = "argomenti del comando" if full == "sys.argv" else "variabile d'ambiente"
             return self.source("local", what if full != "sys.stdin" else "testo in ingresso", e)
@@ -795,25 +890,20 @@ class Walker:
             return self.source("web", f"richiesta web ({text})", e)
         if CHAT.search(text):
             return self.source("web", f"messaggio ricevuto ({text})", e)
-        base = self.eval(e.value, env)
-        if e.attr in CLEAN_ATTRS:
-            return Value()
-        if base.cls:
-            cls = base.cls
-            seen: list[Value] = []
-            for name in self._lineage(cls):
-                self.reads.add(("attr", name, e.attr))
-                if (name, e.attr) in self.an.attrs:
-                    seen.append(self.an.attrs[(name, e.attr)])
-            prop = self.an.method(cls, e.attr)
-            if prop and any((_dotted(d) or "").endswith("property") for d in prop.node.decorator_list):
-                seen.append(self.apply(prop, e, [base], {}))
-            return join([*seen, Value(base.labels)]) if base.labels else join(seen)
-        self.reads.add(("global", full or ""))
-        if full and full in self.an.globals:
-            return self.an.globals[full]
-        out = replace(base, cls=None)
-        return out.cleaned({"path"}) if e.attr in ("name", "stem", "suffix") else out
+        return None
+
+    def _instance_attribute(self, e: ast.Attribute, base: Value) -> Value:
+        """An attribute of an object of a project class: what was stored there, or a property."""
+        cls = base.cls or ""
+        seen: list[Value] = []
+        for name in self._lineage(cls):
+            self.reads.add(("attr", name, e.attr))
+            if (name, e.attr) in self.an.attrs:
+                seen.append(self.an.attrs[(name, e.attr)])
+        prop = self.an.method(cls, e.attr)
+        if prop and any((_dotted(d) or "").endswith("property") for d in prop.node.decorator_list):
+            seen.append(self.apply(prop, e, [base], {}))
+        return join([*seen, Value(base.labels)]) if base.labels else join(seen)
 
     def _lineage(self, cls: str) -> list[str]:
         out: list[str] = []
@@ -834,100 +924,109 @@ class Walker:
         args = [self.eval(a, env) for a in e.args]
         kwargs = {k.arg: self.eval(k.value, env) for k in e.keywords}
         method = e.func.attr if isinstance(e.func, ast.Attribute) else ""
-
-        # code of the project: use what is known about it
-        fn = self.an.functions.get(full or "")
-        if full in self.an.classes:
-            init = self.an.method(full, "__init__")
-            made = Value(cls=full)
-            if init:
-                self.apply(init, e, [made, *args], kwargs)
-                return made
-            return replace(join(a.plain() for a in (*args, *kwargs.values())), cls=full)  # dataclass, pydantic model
-        if fn and fn.cls and not any(_dotted(d) == "staticmethod" for d in fn.node.decorator_list):
-            is_cls = any(_dotted(d) == "classmethod" for d in fn.node.decorator_list)
-            return self.apply(fn, e, [Value(cls=fn.cls), *args] if is_cls else args, kwargs)
-        if fn:
-            return self.apply(fn, e, args, kwargs)
-        if method and isinstance(e.func, ast.Attribute):
-            cls = owner.cls
-            if isinstance(e.func.value, ast.Call) and _dotted(e.func.value) == "super" and self.fn and self.fn.cls:
-                bases = self._lineage(self.fn.cls)[1:]
-                cls = bases[0] if bases else None
-                owner = Value(cls=self.fn.cls)
-            fn = self.an.method(cls, method)
-            if fn:
-                static = any(_dotted(d) == "staticmethod" for d in fn.node.decorator_list)
-                return self.apply(fn, e, args if static else [owner, *args], kwargs)
-
+        known = self._project_call(e, full, method, owner, args, kwargs)  # code of the project
+        if known is not None:
+            return known
         full = full or ""
         self.check_sinks(e, full, method, owner, args, kwargs, env)
-        everything = join([owner, *args, *kwargs.values()])
-        if NET_CALLS.fullmatch(full):
-            return self.source("net", f"risposta di rete ({full})", e)
-        if method in ("recv", "recvfrom", "recv_json", "receive_text", "receive_json"):
-            return self.source("net", "dati ricevuti dalla rete", e)
-        if full in LOCAL_CALLS:
-            return self.source("local", "variabile d'ambiente" if "env" in full else "testo scritto dall'utente", e)
-        if method in ("parse_args", "parse_known_args"):
-            return self.source("local", "argomenti del comando", e)
+        return self._source_call(e, full, method) or self._library_call(e, full, method, owner, args, kwargs, env)
+
+    def _library_call(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+                      kwargs: dict[str | None, Value], env: Env) -> Value:
+        """A call outside the project: what its result still carries of the arguments."""
         if full in CLEAN_CALLS or method in CLEAN_METHODS or (not method and full in SCALARS):
             return Value()
         if method in MUTATORS and isinstance(e.func, ast.Attribute):
-            added = [*args[1:], *kwargs.values()] if method == "setdefault" else [*args, *kwargs.values()]
-            self.absorb(e.func.value, replace(join(a.plain() for a in added), keys=args[0].keys if args else None), env,
-                        args[0] if method == "setdefault" and args else None)
-        if method in ("get", "pop", "setdefault") and args:  # the key chooses, it is not in the result
-            return join([Value(owner.labels, sql=owner.sql), *(a.plain() for a in args[1:])])
-        if method == "items" and not args and owner.keys:
-            return Value(owner.labels, items=None, keys=replace(owner.plain(), items=(owner.keys, Value(owner.labels))))
-        if method == "keys" and owner.keys:
-            return owner.keys
-        if method == "values" and owner.keys:
-            return Value(owner.labels, sql=owner.sql)
-        if full in ("sorted", "list", "set", "reversed", "iter", "frozenset") and args:
-            return args[0].iterated()
-        if full == "zip" and len(args) > 1:
-            return replace(everything.plain(), keys=replace(everything.plain(), items=tuple(a.iterated() for a in args)))
-        if full == "enumerate" and args:
-            return replace(args[0].plain(), keys=replace(args[0].plain(), items=(Value(), args[0].iterated())))
-        if full == "dict" and not args:
-            return replace(everything.plain(), keys=Value())
-        if full == "re.sub" and len(args) == 3 and not kwargs:
-            left = _left_by_sub(e.args[0], e.args[1])
-            if left is not None:
-                return args[2].plain().cleaned(_safe_with(left))
+            self._mutate(e.func, method, args, kwargs, env)
+        shaped = self._container_call(e, full, method, owner, args, kwargs)
+        if shaped is not None:
+            return shaped
         out = join(a.plain() for a in (owner, *args, *kwargs.values()))
         if method == "format" and isinstance(e.func, ast.Attribute):
             out = self.composed(out, re.sub(r"\{[^}]*\}", " x ", _leading_text(e.func.value)))
         return out.cleaned(PARTIAL_CALLS[full]) if full in PARTIAL_CALLS else out
 
+    def _project_call(self, e: ast.Call, full: str | None, method: str, owner: Value, args: list[Value],
+                      kwargs: dict[str | None, Value]) -> Value | None:
+        """A class, function or method of the project: use what is known about it."""
+        if full in self.an.classes:
+            return self._construct(e, full or "", args, kwargs)
+        fn = self.an.functions.get(full or "")
+        if fn and fn.cls and not _decorated(fn.node, "staticmethod"):
+            is_cls = _decorated(fn.node, "classmethod")
+            return self.apply(fn, e, [Value(cls=fn.cls), *args] if is_cls else args, kwargs)
+        if fn:
+            return self.apply(fn, e, args, kwargs)
+        if method and isinstance(e.func, ast.Attribute):
+            return self._method_call(e, e.func, method, owner, args, kwargs)
+        return None
+
+    def _construct(self, e: ast.Call, cls: str, args: list[Value], kwargs: dict[str | None, Value]) -> Value:
+        init = self.an.method(cls, "__init__")
+        made = Value(cls=cls)
+        if init:
+            self.apply(init, e, [made, *args], kwargs)
+            return made
+        return replace(join(a.plain() for a in (*args, *kwargs.values())), cls=cls)  # dataclass, pydantic model
+
+    def _method_call(self, e: ast.Call, func: ast.Attribute, method: str, owner: Value, args: list[Value],
+                     kwargs: dict[str | None, Value]) -> Value | None:
+        cls = owner.cls
+        if isinstance(func.value, ast.Call) and _dotted(func.value) == "super" and self.fn and self.fn.cls:
+            bases = self._lineage(self.fn.cls)[1:]
+            cls = bases[0] if bases else None
+            owner = Value(cls=self.fn.cls)
+        fn = self.an.method(cls, method)
+        if not fn:
+            return None
+        return self.apply(fn, e, args if _decorated(fn.node, "staticmethod") else [owner, *args], kwargs)
+
+    def _source_call(self, e: ast.Call, full: str, method: str) -> Value | None:
+        """Calls whose result comes from outside: the network, the user, the environment."""
+        if NET_CALLS.fullmatch(full):
+            return self.source("net", f"risposta di rete ({full})", e)
+        if method in RECEIVE:
+            return self.source("net", "dati ricevuti dalla rete", e)
+        if full in LOCAL_CALLS:
+            return self.source("local", "variabile d'ambiente" if "env" in full else "testo scritto dall'utente", e)
+        if method in ("parse_args", "parse_known_args"):
+            return self.source("local", "argomenti del comando", e)
+        return None
+
+    def _mutate(self, func: ast.Attribute, method: str, args: list[Value], kwargs: dict[str | None, Value],
+                env: Env) -> None:
+        """`x.append(v)`, `d.update(...)`: the container now holds the arguments."""
+        added = [*args[1:], *kwargs.values()] if method == "setdefault" else [*args, *kwargs.values()]
+        self.absorb(func.value, replace(join(a.plain() for a in added), keys=args[0].keys if args else None), env,
+                    args[0] if method == "setdefault" and args else None)
+
+    def _container_call(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+                        kwargs: dict[str | None, Value]) -> Value | None:
+        """Methods and builtins that move values between containers without changing them."""
+        if method in ("get", "pop", "setdefault") and args:  # the key chooses, it is not in the result
+            return join([Value(owner.labels, sql=owner.sql), *(a.plain() for a in args[1:])])
+        if owner.keys and method in ("items", "keys", "values"):
+            view = _dict_view(method, owner, args)
+            if view is not None:
+                return view
+        return _builtin_call(e, full, owner, args, kwargs)
+
     def apply(self, fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None, Value]) -> Value:
         """Effect of calling a project function, from its summary."""
         self.reads.add(("function", fn.qual))
-        a = fn.node.args
-        names = [x.arg for x in (*a.posonlyargs, *a.args)]
-        bound: dict[str, Value] = {}
-        nodes = e.args if isinstance(e, ast.Call) else []
-        offset = len(args) - len(nodes)
-        for i, v in enumerate(args):
-            starred = i >= offset and isinstance(nodes[i - offset], ast.Starred)
-            targets = names[i:] if starred else names[i:i + 1]
-            if not targets and a.vararg:
-                targets = [a.vararg.arg]
-            for t in targets:
-                bound[t] = join([bound[t], v]) if t in bound else v
-        for k, v in kwargs.items():
-            targets = [k] if k in fn.params else [a.kwarg.arg] if a.kwarg else []
-            if k is None:
-                targets = [p for p in fn.params if p not in bound]
-            for t in targets:
-                bound[t] = join([bound[t], v]) if t in bound else v
+        bound = _bind(fn, e, args, kwargs)
         step = (self.mod.path, e.lineno, f"passa a {fn.node.name}()")
         for (param, kind, path, line), tail in fn.summary.sinks.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
                 if kind not in clean:
                     self.sink(o, kind, path, line, _cut((*trace, step, *tail)))
+        self._apply_stores(fn, bound, step)
+        out = self.returned(fn.summary.returns, bound, step, (self.mod.path, e.lineno, f"restituito da {fn.node.name}()"))
+        out.cls = out.cls or self.an.class_of(fn.node.returns, fn.module)
+        return out
+
+    def _apply_stores(self, fn: Function, bound: dict[str, Value], step: Step) -> None:
+        """The function stores its parameters in attributes: the passed values go there."""
         for (param, cls, attr), safe in fn.summary.stores.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
                 if isinstance(o, Source):
@@ -935,9 +1034,6 @@ class Walker:
                 else:
                     key = (o.name, cls, attr)
                     self.summary.stores[key] = self.summary.stores.get(key, ALL) & (clean | safe)
-        out = self.returned(fn.summary.returns, bound, step, (self.mod.path, e.lineno, f"restituito da {fn.node.name}()"))
-        out.cls = out.cls or self.an.class_of(fn.node.returns, fn.module)
-        return out
 
     def returned(self, v: Value, bound: dict[str, Value], step: Step, back: Step) -> Value:
         """A returned value, with the parameters replaced by what was passed."""
@@ -960,31 +1056,151 @@ class Walker:
     def check_sinks(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
                     kwargs: dict[str | None, Value], env: Env) -> None:
         first = args[0] if args else next(iter(kwargs.values()), Value())
-        found: list[tuple[str, Value]] = []
-        if full in SHELL_ALWAYS or method == "exec_command":
-            found.append(("shell", first))
-        elif full in SHELL_MAYBE:
-            shell = next((k.value for k in e.keywords if k.arg == "shell"), None)
-            if isinstance(shell, ast.Constant) and shell.value or _runs_shell(e):
-                found.append(("shell", first))
-        elif full in CODE or method == "from_string":
-            found.append(("code", first))
-        elif full in DESERIALIZE or (full == "yaml.load" and not _safe_loader(e)):
-            found.append(("deserialization", first))
-        elif full in PATHS:
-            found.append(("path", first))
-        elif method in PATH_METHODS and not args[1:] and owner.labels:
-            found.append(("path", owner))
-        elif full in SQL_CALLS or (method in SQL_METHODS and (
-                first.sql or SQL_NAMES.search((_dotted(getattr(e.func, "value", None)) or "").split(".")[-1]))):
-            found.append(("sql", first))
-        elif NET_CALLS.fullmatch(full):
-            url = args[1] if full.endswith(".request") and len(args) > 1 else kwargs.get("url", first)
-            found.append(("url", url))
-        for kind, value in found:
-            for o, (clean, trace) in value.labels.items():
-                if kind not in clean:
-                    self.sink(o, kind, self.mod.path, e.lineno, trace)
+        found = _sink_of(e, full, method, owner, args, kwargs, first)
+        if found is None:
+            return
+        kind, value = found
+        for o, (clean, trace) in value.labels.items():
+            if kind not in clean:
+                self.sink(o, kind, self.mod.path, e.lineno, trace)
+
+
+EXITS = ("sys.exit", "exit", "quit", "os._exit")
+RECEIVE = ("recv", "recvfrom", "recv_json", "receive_text", "receive_json")
+
+_STATEMENTS = {
+    ast.FunctionDef: Walker._s_skip, ast.AsyncFunctionDef: Walker._s_skip, ast.ClassDef: Walker._s_class,
+    ast.Assign: Walker._s_assign, ast.AnnAssign: Walker._s_annassign, ast.AugAssign: Walker._s_augassign,
+    ast.Return: Walker._s_return, ast.Raise: Walker._s_raise, ast.Break: Walker._s_jump, ast.Continue: Walker._s_jump,
+    ast.If: Walker._s_if, ast.For: Walker.loop, ast.AsyncFor: Walker.loop, ast.While: Walker.loop,
+    ast.With: Walker._s_with, ast.AsyncWith: Walker._s_with, ast.Try: Walker._s_try, ast.TryStar: Walker._s_try,
+    ast.Match: Walker._s_match, ast.Global: Walker._s_global, ast.Assert: Walker._s_assert,
+    ast.Delete: Walker._s_delete, ast.Expr: Walker._s_expr,
+}
+_EXPRESSIONS = {
+    ast.Lambda: Walker._e_nothing, ast.Constant: Walker._e_constant, ast.Name: Walker.name,
+    ast.Attribute: Walker.attribute, ast.Call: Walker.call, ast.JoinedStr: Walker._e_joined,
+    ast.BinOp: Walker._e_binop, ast.Compare: Walker._e_test, ast.UnaryOp: Walker._e_test,
+    ast.IfExp: Walker._e_ifexp, ast.NamedExpr: Walker._e_named, ast.Subscript: Walker._e_subscript,
+    ast.Tuple: Walker._e_tuple, ast.List: Walker._e_collection, ast.Set: Walker._e_collection,
+    ast.Dict: Walker._e_dict, ast.ListComp: Walker._e_comprehension, ast.SetComp: Walker._e_comprehension,
+    ast.GeneratorExp: Walker._e_comprehension, ast.DictComp: Walker._e_comprehension,
+    ast.Yield: Walker._e_yield, ast.YieldFrom: Walker._e_yield, ast.Await: Walker._e_inner,
+    ast.Starred: Walker._e_inner,
+}
+
+
+def _decorated(node, name: str) -> bool:
+    return any(_dotted(d) == name for d in node.decorator_list)
+
+
+def _bind(fn: Function, e: ast.expr, args: list[Value], kwargs: dict[str | None, Value]) -> dict[str, Value]:
+    """Parameter name -> value passed, for positional, *args, keyword and **kwargs arguments."""
+    a = fn.node.args
+    names = [x.arg for x in (*a.posonlyargs, *a.args)]
+    bound: dict[str, Value] = {}
+
+    def add(targets: list[str], v: Value) -> None:
+        for t in targets:
+            bound[t] = join([bound[t], v]) if t in bound else v
+
+    nodes = e.args if isinstance(e, ast.Call) else []
+    offset = len(args) - len(nodes)
+    for i, v in enumerate(args):
+        starred = i >= offset and isinstance(nodes[i - offset], ast.Starred)
+        targets = names[i:] if starred else names[i:i + 1]
+        add(targets or ([a.vararg.arg] if a.vararg else []), v)
+    for k, v in kwargs.items():
+        if k is None:
+            add([p for p in fn.params if p not in bound], v)
+        else:
+            add([k] if k in fn.params else [a.kwarg.arg] if a.kwarg else [], v)
+    return bound
+
+
+def _dict_view(method: str, owner: Value, args: list[Value]) -> Value | None:
+    """d.items(), d.keys(), d.values() of a dict whose keys are known apart from the values."""
+    if method == "items":
+        if args:
+            return None
+        keys = owner.keys or Value()  # the caller checked that the keys are known
+        return Value(owner.labels, items=None, keys=replace(owner.plain(), items=(keys, Value(owner.labels))))
+    if method == "keys":
+        return owner.keys
+    return Value(owner.labels, sql=owner.sql)
+
+
+def _builtin_call(e: ast.Call, full: str, owner: Value, args: list[Value],
+                  kwargs: dict[str | None, Value]) -> Value | None:
+    """sorted, list, zip, enumerate, dict and re.sub keep track of what they move."""
+    if full in ("sorted", "list", "set", "reversed", "iter", "frozenset") and args:
+        return args[0].iterated()
+    if full == "zip" and len(args) > 1:
+        everything = join([owner, *args, *kwargs.values()])
+        return replace(everything.plain(), keys=replace(everything.plain(), items=tuple(a.iterated() for a in args)))
+    if full == "enumerate" and args:
+        return replace(args[0].plain(), keys=replace(args[0].plain(), items=(Value(), args[0].iterated())))
+    if full == "dict" and not args:
+        return replace(join([owner, *args, *kwargs.values()]).plain(), keys=Value())
+    if full == "re.sub" and len(args) == 3 and not kwargs:
+        left = _left_by_sub(e.args[0], e.args[1])
+        if left is not None:
+            return args[2].plain().cleaned(_safe_with(left))
+    return None
+
+
+def _sink_of(e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+             kwargs: dict[str | None, Value], first: Value) -> tuple[str, Value] | None:
+    """The dangerous operation this call performs, and the value that reaches it."""
+    if full in SHELL_MAYBE:  # subprocess.run & co.: a shell only with shell=True or ["bash", "-c", ...]
+        return ("shell", first) if _shell_call(e) else None
+    return _exec_sink(e, full, method, first) or _data_sink(e, full, method, owner, args, kwargs, first)
+
+
+def _exec_sink(e: ast.Call, full: str, method: str, first: Value) -> tuple[str, Value] | None:
+    """Operations that run the data: a shell, Python code, a deserialization."""
+    if full in SHELL_ALWAYS or method == "exec_command":
+        return "shell", first
+    if full in CODE or method == "from_string":
+        return "code", first
+    if full in DESERIALIZE or (full == "yaml.load" and not _safe_loader(e)):
+        return "deserialization", first
+    return None
+
+
+def _data_sink(e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+               kwargs: dict[str | None, Value], first: Value) -> tuple[str, Value] | None:
+    """Operations where the data chooses a file, a query or an address."""
+    if full in PATHS:
+        return "path", first
+    if method in PATH_METHODS and not args[1:] and owner.labels:
+        return "path", owner
+    if full in SQL_CALLS or (method in SQL_METHODS and (first.sql or _sql_object(e))):
+        return "sql", first
+    if NET_CALLS.fullmatch(full):
+        return "url", args[1] if full.endswith(".request") and len(args) > 1 else kwargs.get("url", first)
+    return None
+
+
+def _letters(e: ast.Tuple | ast.List | ast.Set) -> str | None:
+    """`c in ("-", "_")`: the characters, if every element is one character."""
+    items = [x.value if isinstance(x, ast.Constant) else None for x in e.elts]
+    letters = [x for x in items if isinstance(x, str) and len(x) == 1]
+    return "".join(letters) if len(letters) == len(items) else None
+
+
+def _shell_call(e: ast.Call) -> bool:
+    shell = next((k.value for k in e.keywords if k.arg == "shell"), None)
+    return bool(isinstance(shell, ast.Constant) and shell.value or _runs_shell(e))
+
+
+def _sql_object(e: ast.Call) -> bool:
+    return bool(SQL_NAMES.search((_dotted(getattr(e.func, "value", None)) or "").split(".")[-1]))
+
+
+def _is_constant(e: ast.expr) -> bool:
+    """A literal, a tuple of literals or an UPPER_CASE name."""
+    return isinstance(e, ast.Constant) or _constant_list(e) or (_dotted(e) or "x").split(".")[-1].isupper()
 
 
 def _cut(trace: tuple[Step, ...]) -> tuple[Step, ...]:

@@ -130,6 +130,33 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def cmd_setup(args) -> int:
+    from tcv.setup import execute, plan
+
+    steps = plan(_split(args.only))
+    if not steps:
+        print("Tutti gli strumenti applicabili a questo sistema sono gia' installati.")
+        return 0
+    auto = [s for s in steps if s.automatic]
+    manual = [s for s in steps if not s.automatic]
+    print(f"Sistema: {current_os()} - strumenti mancanti: {len(steps)}\n")
+    for s in auto:
+        print(f"  {s.tool:<14} {s.manager}: {s.package}")
+    for s in manual:
+        print(f"  {s.tool:<14} manuale: {s.manual_hint}")
+    if not auto:
+        return 0
+    print()
+    results = execute(steps, assume_yes=args.yes, dry_run=args.dry_run)
+    print("\nEsito:")
+    for tool, outcome in results.items():
+        print(f"  {tool:<14} {outcome}")
+    if any(o == "installato" for o in results.values()):
+        print("\nSe un programma risulta ancora mancante, chiudere e riaprire il terminale "
+              "(il PATH si aggiorna solo nelle nuove finestre), poi: tcv tools")
+    return 1 if any(o.startswith("errore") for o in results.values()) else 0
+
+
 def cmd_init(args) -> int:
     from tcv.config import CONFIG_FILENAME, TEMPLATE
 
@@ -192,6 +219,12 @@ def build_parser() -> argparse.ArgumentParser:
     ra.add_argument("verdicts", help="file JSON con la lista 'reviews'")
     ra.add_argument("--project", default=".", help="cartella del progetto (default: .)")
     ra.set_defaults(func=cmd_review_apply)
+
+    st = sub.add_parser("setup", help="installa gli strumenti mancanti (chiede conferma per ognuno)")
+    st.add_argument("--only", help="solo questi strumenti, es. gitleaks,trivy")
+    st.add_argument("--yes", action="store_true", help="installa senza chiedere conferma")
+    st.add_argument("--dry-run", action="store_true", help="mostra i comandi senza eseguirli")
+    st.set_defaults(func=cmd_setup)
 
     i = sub.add_parser("init", help="crea un .tcv.toml di esempio nel progetto")
     i.add_argument("path", nargs="?", default=".")

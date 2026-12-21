@@ -6,6 +6,7 @@ present: there, a missing tool is a failure.
 """
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -26,6 +27,24 @@ ESLINT_CONFIG = "module.exports = [{ files: ['**/*.js'], rules: { 'no-undef': 'e
 RUST = "pub fn area(r: f64) -> f64 {\n    3.14 * r * r\n}\n"
 GO = 'package main\n\nimport "os"\n\nfunc main() {\n\tos.Remove("x")\n}\n'
 PY_FLOW = ("import os\n\n\ndef run(cmd):\n    os.system(cmd)\n\n\ndef main():\n    run(input())\n")
+
+JAVA_PMD = ("public class A {\n    public void f() {\n        try {\n            Integer.parseInt(\"1\");\n"
+            "        } catch (NumberFormatException e) {\n        }\n    }\n}\n")
+JAVA_NPE = "package x;\n\npublic class B {\n    public int f() {\n        String s = null;\n        return s.length();\n    }\n}\n"
+PSALM_XML = ('<?xml version="1.0"?>\n<psalm errorLevel="1" findUnusedCode="false">\n'
+             '    <projectFiles><directory name="src"/></projectFiles>\n</psalm>\n')
+RAILS = {
+    "Gemfile": 'source "https://rubygems.org"\ngem "rails"\n',
+    "config/routes.rb": 'Rails.application.routes.draw do\n  get "users" => "users#index"\nend\n',
+    "app/models/user.rb": "class User < ApplicationRecord\nend\n",
+    "app/controllers/application_controller.rb": "class ApplicationController < ActionController::Base\nend\n",
+    "app/controllers/users_controller.rb": ("class UsersController < ApplicationController\n  def index\n"
+                                            "    @users = User.where(\"name = '#{params[:name]}'\")\n  end\nend\n"),
+}
+CSPROJ = ('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n'
+          "    <TargetFramework>{TFM}</TargetFramework>\n  </PropertyGroup>\n</Project>\n")
+CSHARP = ("using System.Security.Cryptography;\n\npublic static class A\n{\n"
+          "    public static byte[] H(byte[] d) => SHA1.HashData(d);\n}\n")
 
 # tool -> (files, expected rule, expected path, expected line or None)
 CASES = {
@@ -49,6 +68,16 @@ CASES = {
     "opengrep": ({"a.py": PY_FLOW}, "tcv-python-external-to-shell", "a.py", 5),
     "trivy": ({"requirements.txt": "jinja2==2.10\n"}, "CVE-2019-10906", "requirements.txt", None),
     "osv-scanner": ({"requirements.txt": "jinja2==2.10\n"}, None, "requirements.txt", None),
+    "pmd": ({"src/main/java/A.java": JAVA_PMD}, "EmptyCatchBlock", "src/main/java/A.java", None),
+    "spotbugs": ({"src/main/java/x/B.java": JAVA_NPE}, None, "src/main/java/x/B.java", 6),
+    "phpstan": ({"src/a.php": "<?php\nfunction f(int $n): int { return $n; }\necho f(\"x\");\n"},
+                "argument.type", "src/a.php", 3),
+    "psalm": ({"psalm.xml": PSALM_XML, "composer.json": '{"name": "t/t", "require": {}}\n',
+               "vendor/autoload.php": "<?php\n",
+               "src/a.php": "<?php\nfunction f(): int { return \"x\"; }\n"}, "InvalidReturnStatement", "src/a.php", 2),
+    "rubocop": ({"a.rb": "def f(x)\n  eval(x)\nend\n"}, "Security/Eval", "a.rb", 2),
+    "brakeman": (RAILS, "SQL", "app/controllers/users_controller.rb", 3),
+    "dotnet": ({"App.csproj": CSPROJ, "A.cs": CSHARP}, "CA5350", "A.cs", 5),
     "pip-audit": ({"requirements.txt": "jinja2==2.10\n"}, None, "requirements.txt", None),
 }
 
@@ -59,6 +88,26 @@ def _project(root: Path, files: dict) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
     return root
+
+
+# Commands run in the project before the scan (their output is part of the project).
+PREPARE = {"spotbugs": [["javac", "-g", "-d", "target/classes", "src/main/java/x/B.java"]]}
+
+
+def _prepare(name: str, root: Path) -> None:
+    for cmd in PREPARE.get(name, []):
+        if not shutil.which(cmd[0]):
+            pytest.fail(f"{cmd[0]} serve per preparare il caso {name}") if name in REQUIRED else \
+                pytest.skip(f"{cmd[0]} non installato")
+        subprocess.run([shutil.which(cmd[0]), *cmd[1:]], cwd=root, check=True, capture_output=True)
+
+
+def _files(name: str) -> dict:
+    files = dict(CASES[name][0])
+    if name == "dotnet":  # the newest SDK installed decides the target framework
+        major = subprocess.run(["dotnet", "--version"], capture_output=True, text=True).stdout.split(".")[0]
+        files["App.csproj"] = files["App.csproj"].replace("{TFM}", f"net{major}.0")
+    return files
 
 
 def _need(name: str):
@@ -79,9 +128,10 @@ def test_real_tool_finds_known_defect(name, tmp_path):
     _need(name)
     if name == "opengrep" and "opengrep" not in Path(TOOLS[name].executable()).name:
         pytest.skip("semgrep non segue i dati tra funzioni")
-    files, rule, path, line = CASES[name]
-    root, work = _project(tmp_path / "p", files), tmp_path / "w"
+    _files_, rule, path, line = CASES[name]
+    root, work = _project(tmp_path / "p", _files(name)), tmp_path / "w"
     work.mkdir()
+    _prepare(name, root)
     before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if "__pycache__" not in p.parts)
     run = TOOLS[name].execute(build_context(root), _config(), work)
     assert run.state is ToolState.OK, run.detail

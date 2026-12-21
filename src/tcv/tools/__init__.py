@@ -10,7 +10,7 @@ from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, 
                              PipAudit, ShellCheck)
 from tcv.tools.flow import Flow
 from tcv.tools.gitleaks import Gitleaks
-from tcv.tools.languages import (PMD, Brakeman, DotnetFormat, Flawfinder, PHPStan, Psalm, RuboCop,
+from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psalm, RuboCop,
                                  SpotBugs)
 from tcv.tools.logic import Logic
 from tcv.tools.pysa import Pysa
@@ -36,7 +36,7 @@ def builtin_tools() -> list[Tool]:
         # code (SAST)
         Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Vulture(), Clippy(), ESLint(), Cppcheck(),
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
-        Brakeman(), DotnetFormat(),
+        Brakeman(), Dotnet(),
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in

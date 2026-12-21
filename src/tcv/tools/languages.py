@@ -298,8 +298,15 @@ class Psalm(Tool):
         self._local = _project_bin(ctx, "vendor", "bin", "psalm")
         if not ctx.has_language("php"):
             return False, "nessun file PHP"
-        if not any((ctx.root / n).is_file() for n in ("psalm.xml", "psalm.xml.dist")):
+        config = next((ctx.root / n for n in ("psalm.xml", "psalm.xml.dist") if (ctx.root / n).is_file()), None)
+        if config is None:
             return False, "il progetto non ha psalm.xml (crearlo con: psalm --init)"
+        try:
+            autoloader = "autoloader=" in config.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            autoloader = False
+        if not autoloader and not (ctx.root / "vendor" / "autoload.php").is_file():
+            return False, "manca vendor/autoload.php: eseguire prima 'composer install'"
         return True, ""
 
     def executable(self):
@@ -489,19 +496,25 @@ def parse_flawfinder(text: str, ctx: ProjectContext) -> list[Finding]:
     return out
 
 
-# ------------------------------------------------------------ dotnet format
+# ------------------------------------------------------------------ .NET
 _DOTNET_DIAG = re.compile(
-    r"^(?P<file>.+?)\((?P<line>\d+),(?P<col>\d+)\): (?P<sev>error|warning|info) (?P<rule>[A-Z]+\d+): "
+    r"^(?P<file>.+?)\((?P<line>\d+),(?P<col>\d+)\): (?P<sev>error|warning|info) (?P<rule>[A-Za-z]+\d+): "
     r"(?P<msg>.*?)(?: \[[^\]]+\])?$")
+# Not about the code: restore, MSBuild and SDK problems.
+_DOTNET_TOOLING = ("NU", "MSB", "NETSDK", "CS2001", "CS0006")
+# Security and reliability rule sets of the .NET analyzers; style and naming stay off.
+_DOTNET_PROPS = ["-p:EnableNETAnalyzers=true", "-p:AnalysisModeSecurity=All",
+                 "-p:AnalysisModeReliability=Recommended", "-p:TreatWarningsAsErrors=false"]
 
 
-class DotnetFormat(Tool):
-    name = "dotnet-format"
-    description = "C#/.NET: analizzatori Roslyn (affidabilita' e sicurezza, senza lo stile)"
+class Dotnet(Tool):
+    name = "dotnet"
+    description = "C#/.NET: compilazione con gli analizzatori di sicurezza e affidabilita' (senza lo stile)"
     executables = ("dotnet",)
-    runs_project_code = True  # MSBuild evaluates the project files and their targets
+    runs_project_code = True  # MSBuild targets, source generators and analyzers of the project
     license = "MIT"
-    install = {"any": ".NET SDK da https://dotnet.microsoft.com/download"}
+    install = {"windows": "winget install Microsoft.DotNet.SDK.8", "macos": "brew install --cask dotnet-sdk",
+               "any": ".NET SDK da https://dotnet.microsoft.com/download"}
 
     def _projects(self, ctx):
         return ctx.markers.get("dotnet", [])
@@ -513,17 +526,22 @@ class DotnetFormat(Tool):
         projects = self._projects(ctx)
         sln = [p for p in projects if p.endswith(".sln")]
         out, failures = [], []
-        for proj in sln or projects:
-            res = run([exe, "format", "analyzers", proj, "--verify-no-changes", "--no-restore",
-                       "--severity", "warn", "--verbosity", "quiet"], cwd=ctx.root, timeout=cfg.timeout)
+        for i, proj in enumerate(sln or projects):
+            # --artifacts-path: bin/ and obj/ go to the work folder, the project stays untouched
+            res = run([exe, "build", proj, "--artifacts-path", str(workdir / f"artifacts{i}"), "-nologo",
+                       "-v:q", *_DOTNET_PROPS], cwd=ctx.root, timeout=cfg.timeout,
+                      env={"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"})
             if res.timed_out:
                 raise ToolFailure("timeout")
-            found = parse_dotnet(res.stdout + "\n" + res.stderr, ctx)
-            if res.returncode not in (0, 2) and not found:
-                failures.append(f"{proj}: {first_line(res.stderr) or first_line(res.stdout) or res.returncode}")
+            text = res.stdout + "\n" + res.stderr
+            found = parse_dotnet(text, ctx)
+            if res.returncode != 0 and not any(f.rule_id.startswith("CS") for f in found):
+                tooling = [m.group("rule") + ": " + m.group("msg") for m in map(_DOTNET_DIAG.match, text.splitlines())
+                           if m and m.group("rule").startswith(_DOTNET_TOOLING)]
+                failures.append(f"{proj}: {tooling[0] if tooling else first_line(res.stderr) or res.returncode}")
             out += found
         if failures and not out:
-            raise ToolFailure("; ".join(failures)[:300] + " (serve 'dotnet restore' prima)")
+            raise ToolFailure("; ".join(failures)[:300])
         return out, "; ".join(failures)[:300]
 
 
@@ -534,18 +552,21 @@ def parse_dotnet(text: str, ctx: ProjectContext) -> list[Finding]:
         if not m:
             continue
         rule = m.group("rule")
-        if rule.startswith("IDE"):  # code style
+        if rule.startswith("IDE") or rule.startswith(_DOTNET_TOOLING):  # style, or not about the code
             continue
         key = (m.group("file"), m.group("line"), rule)
-        if key in seen:
+        if key in seen:  # MSBuild repeats warnings in the summary
             continue
         seen.add(key)
-        sec = rule.startswith(("CA2100", "CA3", "CA5"))
         base = {"error": Severity.MEDIUM, "warning": Severity.LOW, "info": Severity.INFO}[m.group("sev")]
+        if rule.startswith(("CA2100", "CA3", "CA5")):
+            sev, cat = max(base, Severity.MEDIUM, key=lambda s: s.rank), Category.SECURITY
+        elif rule.startswith("CA1"):  # design, naming, globalization, performance
+            sev, cat = base.lowered(), Category.QUALITY
+        else:  # CS compiler errors, CA2xxx reliability, third-party analyzers
+            sev, cat = base, Category.BUG
         out.append(Finding(
-            tool="dotnet-format", rule_id=rule, message=m.group("msg"),
-            severity=max(base, Severity.MEDIUM, key=lambda s: s.rank) if sec else base,
-            category=Category.SECURITY if sec else Category.BUG,
+            tool="dotnet", rule_id=rule, message=m.group("msg"), severity=sev, category=cat,
             path=ctx.rel(m.group("file")), line=int(m.group("line")),
         ))
     return out

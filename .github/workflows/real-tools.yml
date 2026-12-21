@@ -10,6 +10,11 @@ on:
     paths: ["src/tcv/tools/**", "src/tcv/setup.py", "src/tcv/runner.py", "src/tcv/rules/**",
             "tests/test_real_tools.py", ".github/workflows/real-tools.yml"]
   workflow_dispatch:
+    inputs:
+      solo_linux:
+        description: "Solo Linux (senza Windows e macOS)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +29,7 @@ jobs:
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
-      TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,flawfinder,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit
+      TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,flawfinder,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit,pmd,spotbugs,phpstan,psalm,rubocop,brakeman,dotnet
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -32,7 +37,7 @@ jobs:
           python-version: "3.12"
       - name: Install scanners
         run: |
-          mkdir -p "$HOME/bin" && echo "$HOME/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/bin" "$HOME/opt" && echo "$HOME/bin" >> "$GITHUB_PATH"
           get() { gh release download --repo "$1" --pattern "$2" --output "$3" --clobber; }
           get gitleaks/gitleaks '*_linux_x64.tar.gz' /tmp/gitleaks.tgz && tar -xzf /tmp/gitleaks.tgz -C "$HOME/bin" gitleaks &
           get aquasecurity/trivy '*_Linux-64bit.tar.gz' /tmp/trivy.tgz && tar -xzf /tmp/trivy.tgz -C "$HOME/bin" trivy &
@@ -40,12 +45,19 @@ jobs:
           get google/osv-scanner 'osv-scanner_linux_amd64' "$HOME/bin/osv-scanner" &
           get hadolint/hadolint 'hadolint-linux-x86_64' "$HOME/bin/hadolint" &
           get opengrep/opengrep 'opengrep_linux_x86' "$HOME/bin/opengrep" &
+          get pmd/pmd 'pmd-dist-*-bin.zip' /tmp/pmd.zip && unzip -q /tmp/pmd.zip -d "$HOME/opt" &
+          get spotbugs/spotbugs 'spotbugs-*.tgz' /tmp/spotbugs.tgz && tar -xzf /tmp/spotbugs.tgz -C "$HOME/opt" &
+          get phpstan/phpstan 'phpstan.phar' "$HOME/bin/phpstan" &
+          get vimeo/psalm 'psalm.phar' "$HOME/bin/psalm" &
+          sudo gem install --silent --no-document rubocop brakeman &
           npm install --global --silent eslint &
           python -m pip install --quiet -e ".[dev,scanners]" checkov pip-audit flawfinder &
           (sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck shellcheck) &
           wait
           chmod +x "$HOME"/bin/*
-          ls "$HOME/bin"
+          for d in "$HOME"/opt/*/bin; do chmod +x "$d"/*; echo "$d" >> "$GITHUB_PATH"; done
+          ls "$HOME/bin" "$HOME"/opt
+          java -version 2>&1 | head -1; php --version | head -1; ruby --version; dotnet --version
       - run: tcv tools
       - name: Real scanners
         shell: bash
@@ -59,7 +71,7 @@ jobs:
           { echo '```'; tcv tools | grep -E ' (OK|MISSING|SKIPPED) ' || true; tail -c 60000 result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   setup:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/ci/')
+    if: (github.event_name == 'workflow_dispatch' && !inputs.solo_linux) || startsWith(github.ref, 'refs/heads/ci/')
     strategy:
       fail-fast: false
       matrix:

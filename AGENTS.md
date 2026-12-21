@@ -74,7 +74,7 @@ si scrive niente e non si stampa niente.
 - **Trappole di Windows**: PowerShell rompe le virgolette passate a un `.cmd`, e cmd.exe interpreta `& | < > ^ %` anche
   dentro `nome=valore`. Per liste, oggetti e valori con quei caratteri usare `--params-file` o uno script `run`.
 - `scansioni.esegui` lancia gli strumenti installati: può durare minuti. `non_fidato=true` per un progetto scaricato:
-  salta gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet-format, test).
+  salta gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet, test).
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
 - **Non sono comandi** (serve una persona): installare gli strumenti (`tcv setup` chiede conferma per ognuno) e
   guardare `tcv-report/report.html` nel browser.

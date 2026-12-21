@@ -22,7 +22,12 @@ from tcv.tools.complexity import function_spans
 UNTESTED_MIN_COMPLEXITY = 5
 
 
-def project_python(root: Path) -> str:
+def project_python(root: Path, untrusted: bool = False) -> str:
+    """The interpreter of the project's virtual environment, if there is one.
+
+    Not for an untrusted project: its .venv could hold any program."""
+    if untrusted:
+        return sys.executable
     for venv in (".venv", "venv", "env"):
         for rel in ("Scripts/python.exe", "bin/python"):
             cand = root / venv / rel
@@ -45,7 +50,9 @@ class Tests(Tool):
 
     _enabled = False
 
-    def execute(self, ctx, cfg, workdir):
+    runs_project_code = True
+
+    def execute(self, ctx, cfg, workdir, cache=None):
         # applicable() does not receive the config: remember the switch first.
         self._enabled = cfg.tests_enabled
         return super().execute(ctx, cfg, workdir)

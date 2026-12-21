@@ -75,6 +75,17 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
         return ProcResult(-1, "", str(exc))
 
 
+def safe_arg(value: object, what: str = "valore") -> str:
+    """Check a value from the configuration before it becomes a command-line
+    argument: a value starting with '-' would be read by the tool as an option."""
+    s = str(value)
+    if not s or "\x00" in s:
+        raise ValueError(f"{what}: valore vuoto o con caratteri non validi")
+    if s.startswith("-"):
+        raise ValueError(f"{what}: {s!r} non puo' cominciare con '-'")
+    return s
+
+
 def first_line(text: str, limit: int = 300) -> str:
     for line in text.splitlines():
         line = line.strip()

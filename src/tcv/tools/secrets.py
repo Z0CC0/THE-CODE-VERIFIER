@@ -124,6 +124,7 @@ class Secrets(Tool):
     name = "secrets"
     description = "Interno: password, chiavi e token scritti nei file (senza la storia Git)"
     builtin = True
+    cacheable = True
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out: list[Finding] = []

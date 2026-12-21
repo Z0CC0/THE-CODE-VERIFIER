@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tcv.engine import ScanResult
 from tcv.models import Severity, ToolState
+from tcv.scoring import by_priority, priority
 
 _SEV_COLOR = {
     "critical": "#7f1d1d", "high": "#b91c1c", "medium": "#b45309",
@@ -20,8 +21,27 @@ _STATE_LABEL = {
 
 
 def write_json(result: ScanResult, path: Path) -> Path:
-    path.write_text(json.dumps(result.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+    _atomic_write(path, json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
     return path
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """Write to a temporary file and rename: a report is never left half written."""
+    import os
+    import tempfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _score_color(score: int) -> str:
@@ -34,7 +54,7 @@ def render_html(result: ScanResult) -> str:
 
     tool_rows = "".join(
         f"<tr class='st-{r.state.value}'><td>{escape(r.name)}</td>"
-        f"<td>{_STATE_LABEL[r.state]}</td><td>{len(r.findings)}</td>"
+        f"<td>{_STATE_LABEL[r.state]}</td><td>{r.found}</td>"
         f"<td>{escape(r.version or '')}</td><td>{escape(r.detail)}</td></tr>"
         for r in result.runs
     )
@@ -73,11 +93,18 @@ def render_html(result: ScanResult) -> str:
 
     rows = "".join(finding_row(f) for f in sorted(
         result.findings,
-        key=lambda f: (f.status.value, -f.severity.rank, f.path or "", f.line or 0),
+        key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0),
     ))
     gaps = "".join(f"<li>{escape(g)}</li>" for g in d["coverage_gaps"])
     gaps_html = (f"<div class='warn'><b>Copertura incompleta</b><ul>{gaps}</ul></div>"
                  if gaps else "")
+    warns = "".join(f"<li>{escape(w)}</li>" for w in d.get("warnings") or [])
+    if warns:
+        gaps_html += f"<div class='warn'><b>Avvisi</b><ul>{warns}</ul></div>"
+    if d["project"].get("untrusted"):
+        gaps_html += ("<div class='warn'><b>Progetto non fidato</b>: saltati gli strumenti che eseguono "
+                      "codice del progetto.</div>")
+    infra = ", ".join(sorted((d["project"].get("stack") or {}).get("infrastructure", {}))) or "-"
     base_html = ""
     if result.baseline:
         b = result.baseline
@@ -98,6 +125,7 @@ def render_html(result: ScanResult) -> str:
     return f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
 <title>THE CODE VERIFIER - {escape(result.root.name)}</title>
 <style>
 body{{font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;color:#111;background:#f6f7f9}}
@@ -124,7 +152,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 </style></head><body><main>
 <h1>THE CODE VERIFIER &ndash; {escape(result.root.name)}</h1>
 <div class="muted">{escape(d['started'])} &middot; {escape(d['platform'])} &middot; v{escape(d['version'])}
- &middot; {d['project']['files']} file &middot; linguaggi: {escape(langs)}</div>
+ &middot; {d['project']['files']} file &middot; linguaggi: {escape(langs)} &middot; infrastruttura: {escape(infra)}</div>
 <div class="cards">
  <div class="card"><span class="muted">Sicurezza</span><b style="color:{_score_color(s.security)}">{s.security}/100</b></div>
  <div class="card"><span class="muted">Probabili difetti</span><b style="color:{_score_color(s.quality)}">{s.quality}/100</b></div>
@@ -167,7 +195,7 @@ apply();
 
 
 def write_html(result: ScanResult, path: Path) -> Path:
-    path.write_text(render_html(result), encoding="utf-8")
+    _atomic_write(path, render_html(result))
     return path
 
 
@@ -188,7 +216,7 @@ def render_markdown(result: ScanResult, limit: int = 25) -> str:
     gaps = result.coverage_gaps()
     if gaps:
         lines += ["**Copertura incompleta:**", ""] + [f"- {g}" for g in gaps] + [""]
-    active = sorted(result.active, key=lambda f: (-f.severity.rank, f.path or "", f.line or 0))
+    active = by_priority(result.active)
     if active:
         lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
         for f in active[:limit]:
@@ -204,5 +232,5 @@ def render_markdown(result: ScanResult, limit: int = 25) -> str:
 
 
 def write_markdown(result: ScanResult, path: Path) -> Path:
-    path.write_text(render_markdown(result), encoding="utf-8")
+    _atomic_write(path, render_markdown(result))
     return path

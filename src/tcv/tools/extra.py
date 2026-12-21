@@ -57,6 +57,7 @@ class ShellCheck(Tool):
     name = "shellcheck"
     description = "Script sh/bash: errori e problemi di quoting"
     executables = ("shellcheck",)
+    cacheable = True
     install = {"windows": "winget install koalaman.shellcheck", "macos": "brew install shellcheck",
                "linux": "apt install shellcheck"}
 
@@ -91,6 +92,7 @@ class Hadolint(Tool):
     name = "hadolint"
     description = "Dockerfile: buone pratiche e sicurezza"
     executables = ("hadolint",)
+    cacheable = True
     install = {"windows": "winget install hadolint.hadolint", "macos": "brew install hadolint",
                "linux": "binario da https://github.com/hadolint/hadolint/releases"}
 
@@ -141,15 +143,14 @@ class Checkov(Tool):
         return first_line(res.stdout, 80) or None
 
     def applicable(self, ctx):
-        iac = _files(ctx, lambda f: f.endswith(".tf") or PurePosixPath(f).name == "Dockerfile"
-                     or f.startswith(".github/workflows/") or "k8s" in f or "helm" in f)
+        iac = ctx.iac or _files(ctx, lambda f: "k8s" in f or "helm" in f)
         return bool(iac), "nessun file di infrastruttura"
 
     def scan(self, exe, ctx, cfg, workdir):
         cmd = [*self._command(exe), "-d", ".", "-o", "json", "--quiet", "--compact", "--soft-fail"]
         for e in cfg.exclude:
             cmd += ["--skip-path", e.rstrip("/")]
-        res = run(cmd, cwd=ctx.root, timeout=1800)
+        res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
         return parse_checkov(res.stdout, ctx), ""
 
@@ -186,7 +187,7 @@ class OsvScanner(Tool):
         # v2 syntax first, then v1.
         for cmd in ([exe, "scan", "source", "-r", "--format", "json", "--output", str(out_file), "."],
                     [exe, "-r", "--format", "json", "--output", str(out_file), "."]):
-            res = run(cmd, cwd=ctx.root, timeout=1800)
+            res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
             if res.timed_out:
                 raise ToolFailure("timeout")
             # 0 = clean, 1 = vulnerabilities found, 128 = no packages found
@@ -252,7 +253,7 @@ class PipAudit(Tool):
     def scan(self, exe, ctx, cfg, workdir):
         out = []
         for req in self._targets(ctx):
-            res = run([exe, "-r", req, "-f", "json", "--progress-spinner", "off"], cwd=ctx.root, timeout=1800)
+            res = run([exe, "-r", req, "-f", "json", "--progress-spinner", "off"], cwd=ctx.root, timeout=cfg.timeout)
             _check(res)
             start = res.stdout.find("{")
             out += parse_pip_audit(res.stdout[start:] if start >= 0 else "", ctx, req)
@@ -272,6 +273,7 @@ def parse_pip_audit(text, ctx, req):
                 tool="pip-audit", rule_id=v.get("id", "?"), message=msg,
                 severity=Severity.MEDIUM, category=Category.DEPENDENCY, path=req,
                 package=d.get("name"), aliases=list(v.get("aliases") or []),
+                fixed_in=fixes[0] if fixes else None,
             ))
     return out
 
@@ -287,6 +289,7 @@ class ESLint(Tool):
     description = "JavaScript/TypeScript con la configurazione ESLint del progetto"
     executables = ("eslint",)
     install = {"any": "npm install --save-dev eslint (nel progetto)"}
+    runs_project_code = True  # eslint.config.js and plugins are code of the project
 
     def executable(self):
         return getattr(self, "_local", None) or which("eslint")
@@ -303,7 +306,7 @@ class ESLint(Tool):
         return True, ""
 
     def scan(self, exe, ctx, cfg, workdir):
-        res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=1800)
+        res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
         return parse_eslint(res.stdout, ctx), ""
 
@@ -337,6 +340,7 @@ class Cppcheck(Tool):
     name = "cppcheck"
     description = "C/C++: comportamenti indefiniti, errori di memoria"
     executables = ("cppcheck",)
+    cacheable = True
     install = {"windows": "winget install Cppcheck.Cppcheck", "macos": "brew install cppcheck",
                "linux": "apt install cppcheck"}
 
@@ -354,7 +358,7 @@ class Cppcheck(Tool):
                "--quiet", "--inline-suppr"]
         for e in cfg.exclude:
             cmd += ["-i", e.rstrip("/")]
-        res = run(cmd + ["."], cwd=ctx.root, timeout=1800)
+        res = run(cmd + ["."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res, ok_codes=(0,), output=res.stderr[max(res.stderr.find("<?xml"), 0):] if "<?xml" in res.stderr else "")
         return parse_cppcheck(res.stderr, ctx), ""
 
@@ -404,7 +408,7 @@ class GolangciLint(Tool):
         v2 = bool(re.search(r"version v?2\.", ver))
         cmd = [exe, "run", "--output.json.path=stdout", "--show-stats=false"] if v2 else \
               [exe, "run", "--out-format", "json"]
-        res = run(cmd + ["./..."], cwd=ctx.root, timeout=1800)
+        res = run(cmd + ["./..."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
         start = res.stdout.find("{")
         return parse_golangci(res.stdout[start:] if start >= 0 else "", ctx), ""

@@ -20,19 +20,30 @@ class Trivy(Tool):
         "linux": "https://trivy.dev (pacchetti apt/rpm o binario)",
     }
 
+    def _misconfig(self, ctx: ProjectContext, cfg: Config) -> bool:
+        """Infrastructure checks: on request, or to fill the gap when checkov is missing."""
+        if cfg.trivy_misconfig != "auto":
+            return cfg.trivy_misconfig == "on"
+        if not ctx.iac:
+            return False
+        from tcv.tools.extra import Checkov
+        return Checkov().executable() is None
+
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out_file = workdir / "trivy.json"
-        cmd = [exe, "fs", "--scanners", "vuln", "--format", "json",
+        misconfig = self._misconfig(ctx, cfg)
+        cmd = [exe, "fs", "--scanners", "vuln,misconfig" if misconfig else "vuln", "--format", "json",
                "--output", str(out_file), "--quiet"]
         for e in cfg.exclude:
             cmd += ["--skip-dirs", e.rstrip("/")]
         cmd.append(".")
-        res = run(cmd, cwd=ctx.root, timeout=1800)
+        res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
         if res.timed_out:
             raise ToolFailure("timeout")
         if res.returncode != 0 or not out_file.exists():
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
-        return parse(out_file.read_text(encoding="utf-8"), ctx), ""
+        detail = "anche infrastruttura (checkov non installato)" if misconfig and cfg.trivy_misconfig == "auto"             else ("anche infrastruttura" if misconfig else "")
+        return parse(out_file.read_text(encoding="utf-8"), ctx), detail
 
 
 def parse(text: str, ctx: ProjectContext) -> list[Finding]:
@@ -57,6 +68,23 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
                 path=target,
                 cwe=[c for c in (v.get("CweIDs") or []) if str(c).startswith("CWE-")],
                 package=v.get("PkgName"),
+                fixed_in=fixed or None,
                 aliases=list(v.get("VendorIDs") or []),
+            ))
+        for m in result.get("Misconfigurations") or []:
+            if str(m.get("Status", "FAIL")).upper() != "FAIL":
+                continue
+            cause = m.get("CauseMetadata") or {}
+            msg = m.get("Title") or m.get("Message") or m.get("ID", "?")
+            if m.get("Resolution"):
+                msg += f" - {m['Resolution']}"
+            out.append(Finding(
+                tool="trivy",
+                rule_id=m.get("AVDID") or m.get("ID", "?"),
+                message=msg,
+                severity=Severity.parse(m.get("Severity")),
+                category=Category.SECURITY,
+                path=target,
+                line=cause.get("StartLine") or None,
             ))
     return out

@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
-      TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit
+      TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,flawfinder,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -41,7 +41,7 @@ jobs:
           get hadolint/hadolint 'hadolint-linux-x86_64' "$HOME/bin/hadolint" &
           get opengrep/opengrep 'opengrep_linux_x86' "$HOME/bin/opengrep" &
           npm install --global --silent eslint &
-          python -m pip install --quiet -e ".[dev,scanners]" checkov pip-audit &
+          python -m pip install --quiet -e ".[dev,scanners]" checkov pip-audit flawfinder &
           (sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck shellcheck) &
           wait
           chmod +x "$HOME"/bin/*

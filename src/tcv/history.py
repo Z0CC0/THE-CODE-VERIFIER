@@ -148,6 +148,9 @@ def _delta(cur, prev, higher_is_better: bool = False) -> str:
 
 
 def render_dashboard(project: str, entries: list[dict]) -> str:
+    # Lines written by older versions may lack some fields.
+    entries = [{"active": 0, "suppressed": 0, "pending_review": 0, "quality": 100, **e}
+               for e in entries if isinstance(e, dict) and e.get("date") and "security" in e]
     if not entries:
         body = "<p>Nessuna scansione registrata: eseguire prima <code>tcv scan</code>.</p>"
     else:

@@ -26,6 +26,9 @@ inputs:
   python-version:
     description: Versione di Python
     default: "3.12"
+  untrusted:
+    description: "Progetto non fidato (es. pull request da fork): non esegue strumenti che lanciano codice del progetto e ignora [tests] in .tcv.toml"
+    default: "false"
   comment-on-pr:
     description: Pubblica o aggiorna un commento con il riepilogo nelle pull request (richiede pull-requests write)
     default: "true"
@@ -73,11 +76,13 @@ runs:
         TCV_FORMATS: ${{ inputs.formats }}
         TCV_ONLY: ${{ inputs.only }}
         TCV_SKIP: ${{ inputs.skip }}
+        UNTRUSTED: ${{ inputs.untrusted }}
       run: |
         out="${RUNNER_TEMP}/tcv-report"
         args=(scan "$TCV_PATH" --out "$out" --format "$TCV_FORMATS" --no-history)
         [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
         [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
+        [ "$UNTRUSTED" = "true" ] && args+=(--untrusted)
         set +e
         tcv "${args[@]}"
         code=$?

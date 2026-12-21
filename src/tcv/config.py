@@ -1,5 +1,7 @@
 """Optional per-project configuration, read from `.tcv.toml` in the scanned folder.
 
+Precedence: defaults < `.tcv.toml` < environment variables (`TCV_*`) < command line.
+
 Example:
 
     [scan]
@@ -21,27 +23,66 @@ Example:
     rule = "B608"
     path = "src/db.py"
     reason = "column names come from a fixed allow-list; values use ? placeholders"
+
+Unknown sections and keys do not stop the scan: they are listed as warnings
+(a typo such as `fail_ob` would otherwise be silently ignored).
 """
 
 from __future__ import annotations
 
+import difflib
 import fnmatch
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Mapping
 
 CONFIG_FILENAME = ".tcv.toml"
 SEVERITIES = ("critical", "high", "medium", "low", "info")
+MAX_CONFIG_BYTES = 1024 * 1024
+
+# Every section and key understood by load_config. Anything else is a warning.
+KNOWN_KEYS: dict[str, set[str]] = {
+    "scan": {"exclude", "disable", "timeout", "jobs", "untrusted"},
+    "semgrep": {"config", "bundled_rules"},
+    "gate": {"fail_on", "only_new", "fail_on_tool_error"},
+    "complexity": {"threshold"},
+    "types": {"check_untyped"},
+    "dependencies": {"online"},
+    "tests": {"enabled", "command", "timeout"},
+    "cache": {"enabled", "ttl_hours", "directory"},
+    "trivy": {"misconfig"},
+    "phpstan": {"level"},
+    "flawfinder": {"minlevel"},
+    "spotbugs": {"classes", "findsecbugs_jar"},
+    "suppress": {"rule", "reason", "path", "tool"},
+}
+
+# Environment variables: name -> (description, kind). Empty values are ignored.
+ENV_VARS = {
+    "TCV_FAIL_ON": ("soglia del gate: critical, high, medium, low, info o none", "severity"),
+    "TCV_ONLY_NEW": ("con --baseline il gate considera solo i problemi nuovi", "bool"),
+    "TCV_FAIL_ON_TOOL_ERROR": ("esce con codice 3 se uno strumento fallisce", "bool"),
+    "TCV_JOBS": ("strumenti eseguiti in parallelo", "int"),
+    "TCV_TIMEOUT": ("secondi massimi per ogni strumento", "int"),
+    "TCV_CACHE": ("riusa i risultati degli strumenti se il progetto non e' cambiato", "bool"),
+    "TCV_UNTRUSTED": ("progetto non fidato: non esegue il codice del progetto", "bool"),
+    "TCV_EXCLUDE": ("cartelle o glob in piu' da escludere, separati da virgola", "list"),
+    "TCV_DISABLE": ("strumenti in piu' da non eseguire, separati da virgola", "list"),
+}
 
 
 TEMPLATE = """# Configurazione di THE CODE VERIFIER per questo progetto.
-# Tutte le sezioni sono facoltative.
+# Tutte le sezioni sono facoltative. Una chiave sconosciuta viene segnalata, non bloccata.
 
 [scan]
 # Cartelle (con / finale) o glob da non analizzare.
 exclude = []
 # Strumenti da non eseguire, es. ["ruff", "checkov"]. Elenco completo: tcv tools
 disable = []
+# Secondi massimi per ogni strumento.
+# timeout = 1800
 
 [semgrep]
 # Regole Opengrep/Semgrep aggiuntive (registry o file locali). Default: ["p/default"]
@@ -54,6 +95,8 @@ bundled_rules = true
 # fail_on = "high"
 # Con --baseline, considera solo i problemi nuovi.
 only_new = false
+# Esce con codice 3 se uno strumento non riesce a girare (copertura incompleta).
+fail_on_tool_error = false
 
 [complexity]
 # Funzioni Python con complessita' ciclomatica superiore vengono segnalate.
@@ -66,6 +109,11 @@ check_untyped = true
 [dependencies]
 # Interroga PyPI e npm per trovare pacchetti abbandonati, ritirati o deprecati (richiede rete).
 online = false
+
+[cache]
+# Riusa i risultati degli strumenti se nessun file del progetto e' cambiato.
+enabled = false
+# ttl_hours = 24
 
 [tests]
 # Esegue i test del progetto (pytest) con la copertura: test falliti e funzioni
@@ -88,8 +136,11 @@ class Suppression:
     rule: str
     reason: str
     path: str | None = None  # glob, relative to project root
+    tool: str | None = None  # only findings of this tool
 
-    def matches(self, rule_id: str, path: str | None) -> bool:
+    def matches(self, rule_id: str, path: str | None, tool: str | None = None) -> bool:
+        if self.tool and tool and self.tool.lower() != tool.lower():
+            return False
         if not (rule_id == self.rule or rule_id.endswith("." + self.rule)):
             return False
         if self.path is None:
@@ -105,6 +156,7 @@ class Config:
     suppressions: list[Suppression] = field(default_factory=list)
     gate_fail_on: str | None = None
     gate_only_new: bool = False
+    gate_fail_on_tool_error: bool = False
     complexity_threshold: int = 15
     types_check_untyped: bool = True
     deps_online: bool = False
@@ -112,15 +164,121 @@ class Config:
     tests_command: list[str] = field(default_factory=list)
     tests_timeout: int = 1800
     bundled_rules: bool = True
+    timeout: int = 1800
+    jobs: int | None = None
+    untrusted: bool = False
+    cache_enabled: bool = False
+    cache_ttl_hours: float = 24.0
+    cache_dir: str | None = None
+    trivy_misconfig: str = "auto"          # auto: only when checkov is not installed
+    phpstan_level: int = 5
+    flawfinder_minlevel: int = 2
+    spotbugs_classes: list[str] = field(default_factory=list)
+    spotbugs_plugin: str | None = None
     source: Path | None = None
+    warnings: list[str] = field(default_factory=list)
+
+    def effective(self) -> dict:
+        """The configuration actually used, for `tcv config` and the report."""
+        return {
+            "file": str(self.source) if self.source else None,
+            "scan": {"exclude": self.exclude, "disable": self.disable, "timeout": self.timeout,
+                     "jobs": self.jobs, "untrusted": self.untrusted},
+            "semgrep": {"config": self.semgrep_config, "bundled_rules": self.bundled_rules},
+            "gate": {"fail_on": self.gate_fail_on, "only_new": self.gate_only_new,
+                     "fail_on_tool_error": self.gate_fail_on_tool_error},
+            "complexity": {"threshold": self.complexity_threshold},
+            "types": {"check_untyped": self.types_check_untyped},
+            "dependencies": {"online": self.deps_online},
+            "tests": {"enabled": self.tests_enabled, "command": self.tests_command,
+                      "timeout": self.tests_timeout},
+            "cache": {"enabled": self.cache_enabled, "ttl_hours": self.cache_ttl_hours,
+                      "directory": self.cache_dir},
+            "trivy": {"misconfig": self.trivy_misconfig},
+            "phpstan": {"level": self.phpstan_level},
+            "flawfinder": {"minlevel": self.flawfinder_minlevel},
+            "spotbugs": {"classes": self.spotbugs_classes, "findsecbugs_jar": self.spotbugs_plugin},
+            "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason}
+                         for s in self.suppressions],
+            "warnings": self.warnings,
+        }
 
 
-def load_config(root: Path) -> Config:
-    path = root / CONFIG_FILENAME
-    if not path.is_file():
-        return Config()
+def _suggest(word: str, options) -> str:
+    near = difflib.get_close_matches(word, sorted(options), n=1)
+    return f" (forse '{near[0]}'?)" if near else ""
+
+
+def _unknown_keys(data: dict) -> list[str]:
+    out = []
+    for section, body in data.items():
+        if section not in KNOWN_KEYS:
+            out.append(f"{CONFIG_FILENAME}: sezione sconosciuta [{section}], ignorata"
+                       + _suggest(section, KNOWN_KEYS))
+            continue
+        items = body if isinstance(body, list) else [body]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for key in item:
+                if key not in KNOWN_KEYS[section]:
+                    out.append(f"{CONFIG_FILENAME}: chiave sconosciuta [{section}].{key}, ignorata"
+                               + _suggest(key, KNOWN_KEYS[section]))
+    return out
+
+
+def _int(value, what: str, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"{what} deve essere un numero intero tra {lo} e {hi}")
+    try:
+        n = int(value)
+    except ValueError:
+        raise ValueError(f"{what} deve essere un numero intero tra {lo} e {hi}") from None
+    if not lo <= n <= hi:
+        raise ValueError(f"{what} deve essere un numero intero tra {lo} e {hi}")
+    return n
+
+
+def _str_list(value, what: str) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError(f"{what} deve essere una lista di testi")
+    return list(value)
+
+
+def read_toml(path: Path) -> dict:
+    if path.stat().st_size > MAX_CONFIG_BYTES:
+        raise ValueError(f"{path.name}: file troppo grande")
     with path.open("rb") as fh:
-        data = tomllib.load(fh)
+        try:
+            return tomllib.load(fh)
+        except tomllib.TOMLDecodeError as exc:
+            raise ValueError(f"{path.name} non valido: {exc}") from exc
+
+
+def load_config(root: Path, untrusted: bool = False,
+                env: Mapping[str, str] | None = None) -> Config:
+    """Read `.tcv.toml`, then apply the TCV_* environment variables.
+
+    With `untrusted` the settings that would run code or write outside the
+    project are ignored (and listed in the warnings): a downloaded project
+    could otherwise run any command through `[tests] command`.
+    """
+    path = root / CONFIG_FILENAME
+    data = read_toml(path) if path.is_file() else {}
+    cfg = _from_dict(data)
+    if path.is_file():
+        cfg.source = path
+    apply_env(cfg, os.environ if env is None else env)
+    if untrusted:
+        cfg.untrusted = True
+    if cfg.untrusted:
+        restrict_untrusted(cfg)
+    return cfg
+
+
+def _from_dict(data: dict) -> Config:
     scan = data.get("scan", {})
     semgrep = data.get("semgrep", {})
     gate = data.get("gate", {})
@@ -128,6 +286,11 @@ def load_config(root: Path) -> Config:
     tests = data.get("tests", {})
     types = data.get("types", {})
     deps = data.get("dependencies", {})
+    cache = data.get("cache", {})
+    trivy = data.get("trivy", {})
+    phpstan = data.get("phpstan", {})
+    flaw = data.get("flawfinder", {})
+    spot = data.get("spotbugs", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
         tests_cmd = tests_cmd.split()
@@ -136,26 +299,94 @@ def load_config(root: Path) -> Config:
         raise ValueError(f"{CONFIG_FILENAME}: [gate].fail_on deve essere uno tra {', '.join(SEVERITIES)}")
     sups = []
     for item in data.get("suppress", []):
-        if "rule" not in item or "reason" not in item:
-            raise ValueError(
-                f"{CONFIG_FILENAME}: each [[suppress]] needs 'rule' and 'reason'"
-            )
-        sups.append(
-            Suppression(rule=item["rule"], reason=item["reason"], path=item.get("path"))
-        )
+        if not isinstance(item, dict) or "rule" not in item or not str(item.get("reason", "")).strip():
+            raise ValueError(f"{CONFIG_FILENAME}: ogni [[suppress]] richiede 'rule' e 'reason'")
+        sups.append(Suppression(rule=str(item["rule"]), reason=str(item["reason"]),
+                                path=item.get("path"), tool=item.get("tool")))
+    misconfig = trivy.get("misconfig", "auto")
+    if misconfig not in ("auto", True, False):
+        raise ValueError(f"{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false")
+    jobs = scan.get("jobs")
     return Config(
-        exclude=list(scan.get("exclude", [])),
-        disable=[d.lower() for d in scan.get("disable", [])],
-        semgrep_config=list(semgrep.get("config", [])),
+        exclude=_str_list(scan.get("exclude", []), "[scan].exclude"),
+        disable=[d.lower() for d in _str_list(scan.get("disable", []), "[scan].disable")],
+        semgrep_config=_str_list(semgrep.get("config", []), "[semgrep].config"),
         bundled_rules=bool(semgrep.get("bundled_rules", True)),
         suppressions=sups,
         gate_fail_on=fail_on,
         gate_only_new=bool(gate.get("only_new", False)),
-        complexity_threshold=int(complexity.get("threshold", 15)),
+        gate_fail_on_tool_error=bool(gate.get("fail_on_tool_error", False)),
+        complexity_threshold=_int(complexity.get("threshold", 15), "[complexity].threshold", 1, 1000),
         types_check_untyped=bool(types.get("check_untyped", True)),
         deps_online=bool(deps.get("online", False)),
         tests_enabled=bool(tests.get("enabled", False)),
         tests_command=list(tests_cmd),
-        tests_timeout=int(tests.get("timeout", 1800)),
-        source=path,
+        tests_timeout=_int(tests.get("timeout", 1800), "[tests].timeout", 1, 86400),
+        timeout=_int(scan.get("timeout", 1800), "[scan].timeout", 10, 86400),
+        jobs=_int(jobs, "[scan].jobs", 1, 64) if jobs is not None else None,
+        untrusted=bool(scan.get("untrusted", False)),
+        cache_enabled=bool(cache.get("enabled", False)),
+        cache_ttl_hours=float(_int(cache.get("ttl_hours", 24), "[cache].ttl_hours", 1, 720)),
+        cache_dir=cache.get("directory") or None,
+        trivy_misconfig="auto" if misconfig == "auto" else ("on" if misconfig else "off"),
+        phpstan_level=_int(phpstan.get("level", 5), "[phpstan].level", 0, 10),
+        flawfinder_minlevel=_int(flaw.get("minlevel", 2), "[flawfinder].minlevel", 0, 5),
+        spotbugs_classes=_str_list(spot.get("classes", []), "[spotbugs].classes"),
+        spotbugs_plugin=spot.get("findsecbugs_jar") or None,
+        warnings=_unknown_keys(data),
     )
+
+
+def _truthy(name: str, value: str) -> bool:
+    v = value.strip().lower()
+    if v in ("1", "true", "yes", "on", "si"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name}: valore non valido {value!r} (usare true o false)")
+
+
+def apply_env(cfg: Config, env: Mapping[str, str]) -> None:
+    """TCV_* variables override `.tcv.toml`. Empty values count as unset."""
+    def get(name: str) -> str | None:
+        v = env.get(name)
+        return v.strip() if v and v.strip() else None
+
+    if (v := get("TCV_FAIL_ON")) is not None:
+        v = v.lower()
+        if v != "none" and v not in SEVERITIES:
+            raise ValueError(f"TCV_FAIL_ON: valore non valido {v!r} "
+                             f"(usare {', '.join(SEVERITIES)} o none)")
+        cfg.gate_fail_on = None if v == "none" else v
+    if (v := get("TCV_ONLY_NEW")) is not None:
+        cfg.gate_only_new = _truthy("TCV_ONLY_NEW", v)
+    if (v := get("TCV_FAIL_ON_TOOL_ERROR")) is not None:
+        cfg.gate_fail_on_tool_error = _truthy("TCV_FAIL_ON_TOOL_ERROR", v)
+    if (v := get("TCV_JOBS")) is not None:
+        cfg.jobs = _int(v, "TCV_JOBS", 1, 64)
+    if (v := get("TCV_TIMEOUT")) is not None:
+        cfg.timeout = _int(v, "TCV_TIMEOUT", 10, 86400)
+    if (v := get("TCV_CACHE")) is not None:
+        cfg.cache_enabled = _truthy("TCV_CACHE", v)
+    if (v := get("TCV_UNTRUSTED")) is not None:
+        cfg.untrusted = cfg.untrusted or _truthy("TCV_UNTRUSTED", v)
+    if (v := get("TCV_EXCLUDE")) is not None:
+        cfg.exclude += [e.strip() for e in v.split(",") if e.strip()]
+    if (v := get("TCV_DISABLE")) is not None:
+        cfg.disable += [e.strip().lower() for e in v.split(",") if e.strip()]
+
+
+def restrict_untrusted(cfg: Config) -> None:
+    ignored = []
+    if cfg.tests_enabled or cfg.tests_command:
+        ignored.append("[tests]")
+        cfg.tests_enabled, cfg.tests_command = False, []
+    if cfg.spotbugs_plugin:
+        ignored.append("[spotbugs].findsecbugs_jar")
+        cfg.spotbugs_plugin = None
+    if cfg.cache_dir:
+        ignored.append("[cache].directory")
+        cfg.cache_dir = None
+    if ignored:
+        cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice "
+                            f"o scrivono fuori dal progetto ({', '.join(ignored)})")

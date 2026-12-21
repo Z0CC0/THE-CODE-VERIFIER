@@ -60,6 +60,7 @@ class Clippy(Tool):
     name = "clippy"
     description = "Linter Rust (cargo clippy), consapevole della piattaforma"
     executables = ("cargo",)
+    runs_project_code = True  # build.rs and procedural macros run during the build
     install = {"any": "installa Rust da https://rustup.rs, poi: rustup component add clippy"}
 
     def applicable(self, ctx: ProjectContext):
@@ -82,7 +83,7 @@ class Clippy(Tool):
                 res = run([exe, "clippy", "--manifest-path", str(ctx.root / manifest),
                            "--message-format=json", "--quiet",
                            "--target-dir", str(workdir / "cargo-target")],
-                          cwd=ctx.root, timeout=1800)
+                          cwd=ctx.root, timeout=cfg.timeout)
             finally:
                 if not had_lock and lock.exists():
                     lock.unlink()

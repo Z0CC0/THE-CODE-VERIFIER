@@ -39,6 +39,8 @@ CASES = {
     "eslint": ({"eslint.config.js": ESLINT_CONFIG, "a.js": "nonDefinita();\n"}, "no-undef", "a.js", 1),
     "cppcheck": ({"a.c": "int main(void) {\n    int a[2];\n    a[5] = 1;\n    return a[5];\n}\n"},
                  "arrayIndexOutOfBounds", "a.c", 3),
+    "flawfinder": ({"a.c": "#include <string.h>\nvoid f(char *s) {\n    char b[4];\n    strcpy(b, s);\n}\n"},
+                   "FF1001", "a.c", 4),
     "golangci-lint": ({"go.mod": "module x\n\ngo 1.21\n", "main.go": GO}, "errcheck", "main.go", 6),
     "shellcheck": ({"a.sh": "#!/bin/sh\nrm $1\n"}, "SC2086", "a.sh", 2),
     "gitleaks": ({"conf.py": f'github_token = "{FAKE_TOKEN}"\n'}, "github-pat", "conf.py", 1),

@@ -104,7 +104,9 @@ def apply_reviews(findings: list[Finding], reviews: dict[str, dict]) -> int:
 def render_review_document(result, src) -> str:
     """Markdown packet for a reviewer. Only active, not yet reviewed findings."""
     pending = [f for f in result.active if not f.review]
-    pending.sort(key=lambda f: (-f.severity.rank, f.path or "", f.line or 0))
+    from tcv.scoring import priority
+
+    pending.sort(key=lambda f: (-priority(f), f.path or "", f.line or 0))
     lines = [
         f"# Revisione - {result.root.name}",
         "",

@@ -17,10 +17,12 @@ from tcv.context import ProjectContext, build_context
 from tcv.dedup import deduplicate
 from tcv.enrich import SourceCache, apply_inline_suppressions, assign_fingerprints, attach_snippets
 from tcv.filters import triage
+from tcv.models import SECURITY_CATEGORIES, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
-from tcv.models import Finding, Status, ToolRun, ToolState
-from tcv.scoring import Scores, compute
+from tcv.scoring import Scores, by_priority, compute, priority
 from tcv.tools import Tool, all_tools
+
+REPORT_SCHEMA = 1
 
 
 @dataclass
@@ -36,6 +38,9 @@ class ScanResult:
     reviews_applied: int = 0
     source: object = None  # SourceCache, used by the review document
     platform: str = field(default_factory=lambda: f"{platform.system()} {platform.machine()}")
+    warnings: list[str] = field(default_factory=list)
+    cache_hits: int = 0
+    saved: dict | None = None  # the report this result was read from (`tcv report`)
 
     @property
     def active(self) -> list[Finding]:
@@ -46,6 +51,8 @@ class ScanResult:
         return [f for f in self.findings if f.status is Status.SUPPRESSED]
 
     def coverage_gaps(self) -> list[str]:
+        if self.saved is not None:
+            return list(self.saved.get("coverage_gaps", []))
         gaps = []
         for r in self.runs:
             if r.state is ToolState.FAILED:
@@ -54,9 +61,17 @@ class ScanResult:
                 gaps.append(f"{r.name}: non installato")
         return gaps
 
+    def failed_tools(self) -> list[ToolRun]:
+        return [r for r in self.runs if r.state is ToolState.FAILED]
+
     def to_dict(self) -> dict:
+        findings = [f.to_dict() for f in sorted(
+            self.findings, key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0))]
+        if self.saved is not None:
+            return {**self.saved, "findings": findings}
         ctx = self.context
         return {
+            "schema": REPORT_SCHEMA,
             "tool": "THE CODE VERIFIER",
             "version": __version__,
             "started": self.started,
@@ -65,30 +80,56 @@ class ScanResult:
             "project": {
                 "files": len(ctx.files),
                 "languages": ctx.languages,
+                "stack": ctx.stack(),
                 "python_imports_detected": sorted(ctx.python_imports)[:200],
                 "git_repo": ctx.is_git_repo,
                 "config": str(ctx.root / ".tcv.toml") if self.config.source else None,
+                "untrusted": self.config.untrusted,
             },
             "scores": self.scores.to_dict(),
             "baseline": self.baseline.to_dict() if self.baseline else None,
             "coverage_gaps": self.coverage_gaps(),
+            "warnings": self.warnings,
             "tools": [r.to_dict() for r in self.runs],
             "summary": {
                 "active": len(self.active),
                 "suppressed": len(self.suppressed),
                 "reviews_applied": self.reviews_applied,
                 "pending_review": sum(1 for f in self.active if not f.review),
+                "cache_hits": self.cache_hits,
             },
-            "findings": [f.to_dict() for f in sorted(
-                self.findings,
-                key=lambda f: (f.status.value, -f.severity.rank, f.path or "", f.line or 0),
-            )],
+            "findings": findings,
             "limits": [
                 "L'analisi statica non trova errori di logica (es. ordini rifiutati, "
                 "calcoli sbagliati): servono test che eseguono il programma.",
                 "Il punteggio e' indicativo e dipende dagli strumenti effettivamente eseguiti.",
             ],
         }
+
+    @classmethod
+    def from_report(cls, data: dict) -> "ScanResult":
+        """Rebuild a result from report.json, to write it again in other formats."""
+        if "findings" not in data or "scores" not in data:
+            raise ValueError("non e' un report di THE CODE VERIFIER")
+        if int(data.get("schema", 1)) > REPORT_SCHEMA:
+            raise ValueError("report scritto da una versione piu' nuova di THE CODE VERIFIER")
+        root = Path(data.get("root") or ".")
+        proj = data.get("project") or {}
+        ctx = ProjectContext(root=root, languages=dict(proj.get("languages") or {}),
+                             is_git_repo=bool(proj.get("git_repo")))
+        s = data["scores"]
+        scores = Scores(int(s["security"]), int(s["quality"]), float(s.get("security_weight", 0)),
+                        float(s.get("quality_weight", 0)))
+        runs = [ToolRun(r["name"], ToolState(r["state"]), r.get("detail", ""), [], float(r.get("duration_s", 0)),
+                        r.get("version"), count=int(r.get("findings", 0))) for r in data.get("tools", [])]
+        b = data.get("baseline")
+        diff = BaselineDiff(b["source"], b.get("new", 0), b.get("existing", 0),
+                            list(b.get("resolved_findings", []))) if b else None
+        summary = data.get("summary") or {}
+        return cls(root, data.get("started", ""), ctx, Config(), runs,
+                   [Finding.from_dict(f) for f in data["findings"]], scores, diff,
+                   reviews_applied=int(summary.get("reviews_applied", 0)), source=SourceCache(ctx),
+                   platform=data.get("platform", ""), warnings=list(data.get("warnings", [])), saved=data)
 
 
 def select_tools(only: list[str] | None, skip: list[str] | None) -> list[Tool]:
@@ -109,25 +150,51 @@ def default_jobs() -> int:
 
 
 def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = None,
-         progress=None, jobs: int | None = None, baseline_path: Path | None = None) -> ScanResult:
+         progress=None, jobs: int | None = None, baseline_path: Path | None = None,
+         untrusted: bool = False, cache: bool | None = None, timeout: int | None = None,
+         cfg: Config | None = None) -> ScanResult:
+    """Run the tools and post-process the findings.
+
+    Settings: defaults < .tcv.toml < TCV_* variables < the arguments given here.
+    """
     root = root.resolve()
     if not root.is_dir():
         raise ValueError(f"cartella non trovata: {root}")
-    cfg = load_config(root)
+    cfg = cfg or load_config(root, untrusted=untrusted)
+    if untrusted and not cfg.untrusted:
+        from tcv.config import restrict_untrusted
+        cfg.untrusted = True
+        restrict_untrusted(cfg)
+    if cache is not None:
+        cfg.cache_enabled = cache
+    if timeout is not None:
+        cfg.timeout = timeout
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     tools = select_tools(only, skip)
+    warnings = list(cfg.warnings)
+    known = {t.name for t in all_tools()}
+    for name in cfg.disable:
+        if name not in known:
+            warnings.append(f"[scan].disable: strumento sconosciuto {name!r}")
+    result_cache = None
+    if cfg.cache_enabled:
+        from tcv.cache import ResultCache
+        try:
+            result_cache = ResultCache.open(ctx, cfg)
+        except (OSError, ValueError) as exc:
+            warnings.append(f"cache non usata: {exc}")
     with tempfile.TemporaryDirectory(prefix="tcv-") as tmp:
         def job(tool: Tool) -> ToolRun:
             workdir = Path(tmp) / tool.name
             workdir.mkdir(exist_ok=True)
-            run_ = tool.execute(ctx, cfg, workdir)
+            run_ = tool.execute(ctx, cfg, workdir, cache=result_cache)
             if progress:
                 progress(tool.name, run_)
             return run_
 
-        with ThreadPoolExecutor(max_workers=jobs or default_jobs()) as pool:
+        with ThreadPoolExecutor(max_workers=jobs or cfg.jobs or default_jobs()) as pool:
             runs = list(pool.map(job, tools))
 
     src = SourceCache(ctx)
@@ -139,15 +206,14 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     assign_fingerprints(findings, src)
     applied = apply_reviews(findings, load_reviews(root))
     diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
-    return ScanResult(root, started, ctx, cfg, runs, findings, compute(findings), diff,
-                      reviews_applied=applied, source=src)
+    return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,
+                      reviews_applied=applied, source=src, warnings=warnings,
+                      cache_hits=result_cache.hits if result_cache else 0)
 
 
 def gate_failures(result: ScanResult, fail_on: str | None, only_new: bool) -> list[Finding]:
     """Active security findings at or above `fail_on` (only new ones if requested)."""
-    from tcv.models import SECURITY_CATEGORIES, Severity
-
-    if not fail_on:
+    if not fail_on or fail_on == "none":
         return []
     threshold = Severity(fail_on)
     hits = [f for f in result.active

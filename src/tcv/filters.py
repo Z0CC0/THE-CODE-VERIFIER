@@ -54,7 +54,7 @@ def _source_line(ctx: ProjectContext, f: Finding) -> str:
 def apply_config_suppressions(findings: list[Finding], cfg: Config) -> None:
     for f in findings:
         for s in cfg.suppressions:
-            if s.matches(f.rule_id, f.path):
+            if s.matches(f.rule_id, f.path, f.tool):
                 f.suppress(f"regola soppressa in .tcv.toml: {s.reason}")
                 break
 

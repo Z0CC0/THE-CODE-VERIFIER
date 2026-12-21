@@ -1,3 +1,6 @@
+import re
+from importlib.metadata import entry_points
+
 from tcv.tools.bandit import Bandit
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
@@ -5,31 +8,75 @@ from tcv.tools.complexity import Complexity
 from tcv.tools.dependencies import Dependencies
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
-from tcv.tools.gitleaks import Gitleaks
 from tcv.tools.flow import Flow
+from tcv.tools.gitleaks import Gitleaks
+from tcv.tools.languages import (PMD, Brakeman, DotnetFormat, Flawfinder, PHPStan, Psalm, RuboCop,
+                                 SpotBugs)
 from tcv.tools.logic import Logic
-from tcv.tools.tests_runner import Tests
 from tcv.tools.pysa import Pysa
 from tcv.tools.pytypes import Mypy, Vulture
 from tcv.tools.ruff import Ruff
 from tcv.tools.secrets import Secrets
 from tcv.tools.semgrep import Opengrep
+from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
+from tcv.tools.tests_runner import Tests
 from tcv.tools.trivy import Trivy
 
+PLUGIN_GROUP = "tcv.tools"
+_NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
 
-def all_tools() -> list[Tool]:
+
+class PluginError(Exception):
+    """An installed plugin does not provide a valid tool."""
+
+
+def builtin_tools() -> list[Tool]:
     return [
         # code (SAST)
-        Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Vulture(), Clippy(), ESLint(), Cppcheck(), GolangciLint(),
-        ShellCheck(),
+        Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Vulture(), Clippy(), ESLint(), Cppcheck(),
+        Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
+        Brakeman(), DotnetFormat(),
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(),
+        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Supabase(),
         # project test suite (opt-in)
         Tests(),
     ]
 
 
-__all__ = ["Tool", "ToolFailure", "all_tools"]
+def plugin_tools(taken: set[str]) -> list[Tool]:
+    """Tools from installed packages that declare the `tcv.tools` entry point.
+
+    A plugin is Python code that runs inside THE CODE VERIFIER: install only
+    plugins you trust. In pyproject.toml of the plugin:
+
+        [project.entry-points."tcv.tools"]
+        mytool = "my_package.module:MyTool"
+    """
+    out = []
+    for point in sorted(entry_points(group=PLUGIN_GROUP), key=lambda p: p.name):
+        try:
+            loaded = point.load()
+            tool = loaded() if isinstance(loaded, type) else loaded
+        except Exception as exc:
+            raise PluginError(f"plugin {point.name!r}: non caricabile ({exc})") from exc
+        if not isinstance(tool, Tool):
+            raise PluginError(f"plugin {point.name!r}: deve fornire una sottoclasse di tcv.tools.Tool")
+        if not _NAME.fullmatch(tool.name or ""):
+            raise PluginError(f"plugin {point.name!r}: nome non valido {tool.name!r} "
+                              "(minuscole, cifre e trattini)")
+        if tool.name in taken:
+            raise PluginError(f"plugin {point.name!r}: il nome {tool.name!r} e' gia' usato")
+        taken.add(tool.name)
+        out.append(tool)
+    return out
+
+
+def all_tools() -> list[Tool]:
+    tools = builtin_tools()
+    return tools + plugin_tools({t.name for t in tools})
+
+
+__all__ = ["PluginError", "Tool", "ToolFailure", "all_tools", "builtin_tools"]

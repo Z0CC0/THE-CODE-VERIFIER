@@ -41,6 +41,7 @@ class Ruff(Tool):
     name = "ruff"
     description = "Linter Python, limitato ai probabili difetti (non lo stile)"
     executables = ("ruff",)
+    cacheable = True
     install = {"any": "pip install ruff"}
 
     def applicable(self, ctx: ProjectContext):

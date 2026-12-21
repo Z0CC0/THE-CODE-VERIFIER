@@ -1,0 +1,43 @@
+# Changelog
+
+Numerazione: `0.1.1 ... 0.1.9 -> 0.2.1 ... 0.2.9 -> ... -> 0.9.9 -> 1.1.0`
+(l'ultima cifra va da 1 a 9; dopo il 9 sale quella centrale e l'ultima riparte da 1;
+dopo X.9.9 sale la prima e si riparte da X+1.1.0). Calcolo automatico:
+`python scripts/bump_version.py`.
+
+Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la CI
+ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
+senza, viene usato il commit del push.
+
+## [0.1.1] - 2026-12-21
+
+### Aggiunto
+- Esecuzione degli strumenti in parallelo (`--jobs`, default fino a 4).
+- Soppressioni nel codice: `# tcv: ignore[regola] motivo`, motivo obbligatorio.
+- Confronto con una scansione precedente (`--baseline`): nuovi / gia presenti / risolti,
+  resistente agli spostamenti di riga; `--only-new` per bloccare solo i problemi nuovi.
+- Output SARIF 2.1.0 e riepilogo Markdown (`--format json,html,sarif,md`).
+- Codice attorno a ogni risultato nel report (mai per i segreti).
+- Regole Opengrep/Semgrep incluse: taint su Python verso shell, eval/exec/pickle/yaml,
+  testo SQL, percorsi di file; richieste senza timeout; TLS disattivato.
+- Complessita' ciclomatica delle funzioni Python (strumento interno).
+- Nuovi strumenti: shellcheck, hadolint, checkov, osv-scanner, pip-audit, eslint,
+  cppcheck, golangci-lint.
+- Unione delle stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit.
+- Sezione `[gate]` e `[complexity]` in `.tcv.toml`; comando `tcv init`.
+- Release automatiche da questo file e script `scripts/bump_version.py`.
+
+### Corretto
+- clippy non lascia piu' un `Cargo.lock` nel progetto analizzato.
+- Gli strumenti non pertinenti vengono saltati prima di controllare se sono installati.
+
+## [0.1.0] - 2026-12-21
+
+Commit: d2fb216
+
+### Aggiunto
+- Prima versione: orchestratore di opengrep/semgrep, pysa, bandit, ruff, clippy,
+  gitleaks, trivy e controlli interni sulla supply chain.
+- Filtri di contesto (regole per librerie non usate, assert nei test, hash deboli),
+  deduplica tra strumenti, punteggio pesato sulla gravita', report JSON e HTML.
+- CI su Linux, Windows e macOS.

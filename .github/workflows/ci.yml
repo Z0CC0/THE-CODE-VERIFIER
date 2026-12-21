@@ -32,7 +32,12 @@ jobs:
       - name: Tool discovery
         run: tcv tools
       - name: Self-scan (pip-installable scanners only)
-        run: tcv scan . --only bandit,ruff,supplychain --out tcv-report --quiet
+        run: tcv scan . --only bandit,ruff,supplychain,complexity --format json,html,sarif,md --out tcv-report --quiet
+      - name: Bundled rules against a real engine (Linux only)
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install semgrep
+          python -m pytest -q tests/test_extra_tools.py -k real_engine
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4

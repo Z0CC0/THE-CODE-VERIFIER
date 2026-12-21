@@ -57,7 +57,7 @@ _SEVERITY_RANK = {
 class Category(str, Enum):
     SECURITY = "security"        # code-level vulnerability (SAST)
     DEPENDENCY = "dependency"    # known vulnerable library (SCA)
-    SECRET = "secret"            # hard-coded credential
+    SECRET = "secret"  # tcv: ignore[B105] nome della categoria, non una password
     SUPPLY_CHAIN = "supply-chain"
     BUG = "bug"                  # likely defect, not security
     QUALITY = "quality"          # style / maintainability
@@ -91,6 +91,11 @@ class Finding:
     notes: list[str] = field(default_factory=list)
     also_reported_by: list[str] = field(default_factory=list)
     original_severity: Severity | None = None
+    package: str | None = None              # dependency findings: affected package
+    aliases: list[str] = field(default_factory=list)  # other ids (CVE/GHSA/PYSEC)
+    snippet: list[list] = field(default_factory=list)  # [[line_no, text], ...]
+    fingerprint: str | None = None          # stable id across scans
+    baseline: str | None = None             # "new" / "existing" when compared
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED

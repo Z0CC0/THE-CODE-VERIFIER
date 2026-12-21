@@ -8,6 +8,14 @@ Example:
 
     [semgrep]
     config = ["p/python", "rules/our-rules.yml"]
+    bundled_rules = true   # also run the rules shipped with THE CODE VERIFIER
+
+    [gate]
+    fail_on = "high"     # severity that makes `tcv scan` exit with code 1
+    only_new = true      # with --baseline, consider only findings not in the baseline
+
+    [complexity]
+    threshold = 15       # cyclomatic complexity above which a function is reported
 
     [[suppress]]
     rule = "B608"
@@ -23,6 +31,40 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CONFIG_FILENAME = ".tcv.toml"
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+
+
+TEMPLATE = """# Configurazione di THE CODE VERIFIER per questo progetto.
+# Tutte le sezioni sono facoltative.
+
+[scan]
+# Cartelle (con / finale) o glob da non analizzare.
+exclude = []
+# Strumenti da non eseguire, es. ["ruff", "checkov"]. Elenco completo: tcv tools
+disable = []
+
+[semgrep]
+# Regole Opengrep/Semgrep aggiuntive (registry o file locali). Default: ["p/default"]
+# config = ["p/python", "regole/nostre.yml"]
+# Regole incluse in THE CODE VERIFIER (taint su Python).
+bundled_rules = true
+
+[gate]
+# Gravita' che fa terminare `tcv scan` con codice 1 (utile in CI): critical, high, medium, low, info
+# fail_on = "high"
+# Con --baseline, considera solo i problemi nuovi.
+only_new = false
+
+[complexity]
+# Funzioni Python con complessita' ciclomatica superiore vengono segnalate.
+threshold = 15
+
+# Esempio di soppressione: il motivo e' obbligatorio e compare nel report.
+# [[suppress]]
+# rule = "B608"
+# path = "src/db.py"
+# reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
+"""
 
 
 @dataclass
@@ -45,6 +87,10 @@ class Config:
     disable: list[str] = field(default_factory=list)
     semgrep_config: list[str] = field(default_factory=list)
     suppressions: list[Suppression] = field(default_factory=list)
+    gate_fail_on: str | None = None
+    gate_only_new: bool = False
+    complexity_threshold: int = 15
+    bundled_rules: bool = True
     source: Path | None = None
 
 
@@ -56,6 +102,11 @@ def load_config(root: Path) -> Config:
         data = tomllib.load(fh)
     scan = data.get("scan", {})
     semgrep = data.get("semgrep", {})
+    gate = data.get("gate", {})
+    complexity = data.get("complexity", {})
+    fail_on = gate.get("fail_on")
+    if fail_on is not None and fail_on not in SEVERITIES:
+        raise ValueError(f"{CONFIG_FILENAME}: [gate].fail_on deve essere uno tra {', '.join(SEVERITIES)}")
     sups = []
     for item in data.get("suppress", []):
         if "rule" not in item or "reason" not in item:
@@ -69,6 +120,10 @@ def load_config(root: Path) -> Config:
         exclude=list(scan.get("exclude", [])),
         disable=[d.lower() for d in scan.get("disable", [])],
         semgrep_config=list(semgrep.get("config", [])),
+        bundled_rules=bool(semgrep.get("bundled_rules", True)),
         suppressions=sups,
+        gate_fail_on=fail_on,
+        gate_only_new=bool(gate.get("only_new", False)),
+        complexity_threshold=int(complexity.get("threshold", 15)),
         source=path,
     )

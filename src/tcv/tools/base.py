@@ -68,14 +68,15 @@ class Tool(ABC):
     def execute(self, ctx: ProjectContext, cfg: Config, workdir: Path) -> ToolRun:
         if self.name in cfg.disable:
             return ToolRun(self.name, ToolState.SKIPPED, "disattivato in .tcv.toml")
-        state, detail = self.availability()
-        if state is not ToolState.OK:
-            return ToolRun(self.name, state, detail)
         ok, reason = self.applicable(ctx)
         if not ok:
             return ToolRun(self.name, ToolState.SKIPPED, reason)
+        state, detail = self.availability()
+        if state is not ToolState.OK:
+            return ToolRun(self.name, state, detail)
         exe = self.executable()
-        assert exe is not None
+        if exe is None:
+            return ToolRun(self.name, ToolState.MISSING, self.install_hint())
         start = time.monotonic()
         try:
             findings, detail = self.scan(exe, ctx, cfg, workdir)

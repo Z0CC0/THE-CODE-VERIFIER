@@ -74,10 +74,18 @@ class Clippy(Tool):
             constraints = platform_constraints(read(manifest))
             if constraints:
                 notes.append(f"{manifest}: codice specifico per {', '.join(sorted(constraints))}")
-            res = run([exe, "clippy", "--manifest-path", str(ctx.root / manifest),
-                       "--message-format=json", "--quiet",
-                       "--target-dir", str(workdir / "cargo-target")],
-                      cwd=ctx.root, timeout=1800)
+            # cargo writes Cargo.lock next to the manifest when it is missing:
+            # remove it afterwards so the scan leaves the project untouched.
+            lock = (ctx.root / manifest).parent / "Cargo.lock"
+            had_lock = lock.exists()
+            try:
+                res = run([exe, "clippy", "--manifest-path", str(ctx.root / manifest),
+                           "--message-format=json", "--quiet",
+                           "--target-dir", str(workdir / "cargo-target")],
+                          cwd=ctx.root, timeout=1800)
+            finally:
+                if not had_lock and lock.exists():
+                    lock.unlink()
             if res.timed_out:
                 failures.append(f"{manifest}: timeout")
                 continue

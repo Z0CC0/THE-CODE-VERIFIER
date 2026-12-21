@@ -1,0 +1,154 @@
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from tcv.dedup import deduplicate
+from tcv.models import Category, Severity
+from tcv.tools import extra
+from tcv.tools.complexity import function_complexities, severity_for
+from tcv.tools.semgrep import BUNDLED_RULES, parse as parse_semgrep
+
+
+def test_shellcheck(ctx):
+    out = json.dumps({"comments": [{"file": "run.sh", "line": 3, "level": "warning",
+                                    "code": 2086, "message": "Double quote"}]})
+    [f] = extra.parse_shellcheck(out, ctx)
+    assert f.rule_id == "SC2086" and f.cwe == ["CWE-78"] and f.severity is Severity.MEDIUM
+
+
+def test_hadolint(ctx):
+    [f] = extra.parse_hadolint(json.dumps([{"file": "Dockerfile", "line": 1, "code": "DL3006",
+                                            "level": "warning", "message": "tag"}]), ctx)
+    assert f.rule_id == "DL3006" and f.category is Category.SUPPLY_CHAIN
+
+
+def test_checkov_list_and_dict(ctx):
+    rep = {"results": {"failed_checks": [{"check_id": "CKV_AWS_1", "check_name": "x",
+                                          "file_path": "/main.tf", "file_line_range": [4, 9],
+                                          "severity": None}]}}
+    for payload in (rep, [rep]):
+        [f] = extra.parse_checkov(json.dumps(payload), ctx)
+        assert f.path == "main.tf" and f.line == 4 and f.severity is Severity.MEDIUM
+
+
+def test_osv(ctx):
+    out = json.dumps({"results": [{"source": {"path": str(ctx.root / "requirements.txt")},
+        "packages": [{"package": {"name": "requests", "version": "2.0"},
+                      "vulnerabilities": [{"id": "GHSA-x", "aliases": ["CVE-2024-1", "PYSEC-1"],
+                                           "summary": "bad"}],
+                      "groups": [{"ids": ["GHSA-x", "PYSEC-1"], "max_severity": "7.5"}]}]}]})
+    [f] = extra.parse_osv(out, ctx)
+    assert f.rule_id == "GHSA-x" and f.severity is Severity.HIGH and "CVE-2024-1" in f.aliases
+    assert f.package == "requests" and f.path == "requirements.txt"
+
+
+def test_pip_audit(ctx):
+    out = json.dumps({"dependencies": [{"name": "requests", "version": "2.0", "vulns": [
+        {"id": "PYSEC-1", "fix_versions": ["2.32"], "aliases": ["CVE-2024-1"], "description": "d"}]},
+        {"name": "ok", "version": "1", "vulns": []}]})
+    [f] = extra.parse_pip_audit(out, ctx, "requirements.txt")
+    assert f.package == "requests" and "2.32" in f.message
+
+
+def test_dependency_dedup_across_tools(ctx):
+    osv = extra.parse_osv(json.dumps({"results": [{"source": {"path": "requirements.txt"},
+        "packages": [{"package": {"name": "requests", "version": "2.0"},
+                      "vulnerabilities": [{"id": "GHSA-x", "aliases": ["CVE-2024-1"]}],
+                      "groups": [{"ids": ["GHSA-x"], "max_severity": "9.8"}]}]}]}), ctx)
+    pa = extra.parse_pip_audit(json.dumps({"dependencies": [{"name": "Requests", "version": "2.0",
+        "vulns": [{"id": "PYSEC-1", "aliases": ["CVE-2024-1"]}]}]}), ctx, "requirements.txt")
+    out = deduplicate(osv + pa)
+    assert len(out) == 1 and out[0].tool == "osv-scanner" and out[0].also_reported_by == ["pip-audit"]
+
+
+def test_eslint(ctx):
+    out = json.dumps([{"filePath": str(ctx.root / "a.js"), "messages": [
+        {"ruleId": "no-eval", "severity": 2, "message": "eval", "line": 2},
+        {"ruleId": "no-unused-vars", "severity": 1, "message": "x", "line": 3}]}])
+    a, b = extra.parse_eslint(out, ctx)
+    assert a.category is Category.SECURITY and a.severity is Severity.MEDIUM
+    assert b.category is Category.BUG and b.path == "a.js"
+
+
+def test_cppcheck(ctx):
+    xml = ('noise\n<?xml version="1.0"?><results version="2"><errors>'
+           '<error id="nullPointer" severity="error" msg="Null" cwe="476">'
+           '<location file="a.c" line="7"/></error>'
+           '<error id="missingInclude" severity="information" msg="i"/></errors></results>')
+    [f] = extra.parse_cppcheck(xml, ctx)
+    assert f.cwe == ["CWE-476"] and f.line == 7 and f.severity is Severity.HIGH
+
+
+def test_golangci(ctx):
+    out = json.dumps({"Issues": [{"FromLinter": "gosec", "Text": "G101", "Pos": {"Filename": "a.go", "Line": 3}},
+                                 {"FromLinter": "errcheck", "Text": "e", "Pos": {"Filename": "a.go", "Line": 4}}]})
+    a, b = extra.parse_golangci(out, ctx)
+    assert a.category is Category.SECURITY and b.category is Category.BUG
+
+
+def test_complexity():
+    src = '''
+def simple(x):
+    return x
+
+def busy(a, b):
+    if a and b or a:
+        for i in range(3):
+            if i:
+                pass
+    elif b:
+        while a:
+            a -= 1
+    try:
+        pass
+    except ValueError:
+        pass
+    return [x for x in a if x]
+
+class K:
+    def m(self):
+        def inner():
+            if 1:
+                pass
+        return inner
+'''
+    got = {name: score for name, _, score in function_complexities(src)}
+    assert got["simple"] == 1
+    assert got["busy"] == 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2  # if, boolop(3 values), for, if, elif, while, except, comp+if
+    assert got["K.m"] == 1 and got["K.m.inner"] == 2
+    assert severity_for(16, 15) is Severity.LOW and severity_for(45, 15) is Severity.HIGH
+
+
+def test_bundled_rule_ids_are_shortened(ctx):
+    out = json.dumps({"results": [{"check_id": "home.x.src.tcv.rules.tcv-python-external-to-shell",
+                                   "path": "a.py", "start": {"line": 1},
+                                   "extra": {"severity": "ERROR", "message": "m",
+                                             "metadata": {"cwe": ["CWE-78: x"]}}}]})
+    [f], _ = parse_semgrep(out, ctx)
+    assert f.rule_id == "tcv-python-external-to-shell"
+
+
+@pytest.mark.skipif(not (shutil.which("opengrep") or shutil.which("semgrep")),
+                    reason="opengrep/semgrep non installato")
+def test_bundled_rules_on_real_engine(tmp_path):
+    import subprocess
+    (tmp_path / "a.py").write_text(
+        "import os, subprocess, sqlite3\n"
+        "cmd = input()\n"
+        "subprocess.call(cmd, shell=True)\n"           # 3: flagged
+        "subprocess.call(['ls', cmd])\n"               # 4: not flagged
+        "n = int(os.getenv('N'))\n"
+        "c = sqlite3.connect('x')\n"
+        "c.execute(f'SELECT * FROM t LIMIT {n}')\n"    # 7: sanitized by int()
+        "s = os.getenv('S')\n"
+        "c.execute(f\"SELECT * FROM t WHERE s='{s}'\")\n"  # 9: flagged
+        "c.execute('SELECT * FROM t WHERE s=?', (s,))\n",  # 10: not flagged
+        encoding="utf-8")
+    exe = shutil.which("opengrep") or shutil.which("semgrep")
+    flags = ["--metrics=off"] if "semgrep" in Path(exe).name else []
+    cp = subprocess.run([exe, "scan", "--json", "--quiet", *flags, "--config",
+                         str(BUNDLED_RULES), str(tmp_path)], capture_output=True, text=True)
+    lines = sorted(r["start"]["line"] for r in json.loads(cp.stdout)["results"])
+    assert lines == [3, 9]

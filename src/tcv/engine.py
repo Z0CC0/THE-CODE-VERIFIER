@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import os
 import platform
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from tcv import __version__
+from tcv.baseline import BaselineDiff, compare, load_report
 from tcv.config import Config, load_config
 from tcv.context import ProjectContext, build_context
 from tcv.dedup import deduplicate
+from tcv.enrich import SourceCache, apply_inline_suppressions, assign_fingerprints, attach_snippets
 from tcv.filters import triage
 from tcv.models import Finding, Status, ToolRun, ToolState
 from tcv.scoring import Scores, compute
@@ -27,6 +31,7 @@ class ScanResult:
     runs: list[ToolRun]
     findings: list[Finding]
     scores: Scores
+    baseline: BaselineDiff | None = None
     platform: str = field(default_factory=lambda: f"{platform.system()} {platform.machine()}")
 
     @property
@@ -62,6 +67,7 @@ class ScanResult:
                 "config": str(ctx.root / ".tcv.toml") if self.config.source else None,
             },
             "scores": self.scores.to_dict(),
+            "baseline": self.baseline.to_dict() if self.baseline else None,
             "coverage_gaps": self.coverage_gaps(),
             "tools": [r.to_dict() for r in self.runs],
             "summary": {
@@ -93,21 +99,52 @@ def select_tools(only: list[str] | None, skip: list[str] | None) -> list[Tool]:
     return tools
 
 
+def default_jobs() -> int:
+    return max(1, min(4, (os.cpu_count() or 2)))
+
+
 def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = None,
-         progress=None) -> ScanResult:
+         progress=None, jobs: int | None = None, baseline_path: Path | None = None) -> ScanResult:
     root = root.resolve()
     if not root.is_dir():
         raise ValueError(f"cartella non trovata: {root}")
     cfg = load_config(root)
+    baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    runs: list[ToolRun] = []
+    tools = select_tools(only, skip)
     with tempfile.TemporaryDirectory(prefix="tcv-") as tmp:
-        for tool in select_tools(only, skip):
+        def job(tool: Tool) -> ToolRun:
+            workdir = Path(tmp) / tool.name
+            workdir.mkdir(exist_ok=True)
+            run_ = tool.execute(ctx, cfg, workdir)
             if progress:
-                progress(tool.name)
-            runs.append(tool.execute(ctx, cfg, Path(tmp)))
+                progress(tool.name, run_)
+            return run_
+
+        with ThreadPoolExecutor(max_workers=jobs or default_jobs()) as pool:
+            runs = list(pool.map(job, tools))
+
+    src = SourceCache(ctx)
     findings = [f for r in runs for f in r.findings]
     findings = triage(findings, ctx, cfg)
+    apply_inline_suppressions(findings, src)
     findings = deduplicate(findings)
-    return ScanResult(root, started, ctx, cfg, runs, findings, compute(findings))
+    attach_snippets(findings, src)
+    assign_fingerprints(findings, src)
+    diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
+    return ScanResult(root, started, ctx, cfg, runs, findings, compute(findings), diff)
+
+
+def gate_failures(result: ScanResult, fail_on: str | None, only_new: bool) -> list[Finding]:
+    """Active security findings at or above `fail_on` (only new ones if requested)."""
+    from tcv.models import SECURITY_CATEGORIES, Severity
+
+    if not fail_on:
+        return []
+    threshold = Severity(fail_on)
+    hits = [f for f in result.active
+            if f.category in SECURITY_CATEGORIES and f.severity.rank >= threshold.rank]
+    if only_new and result.baseline is not None:
+        hits = [f for f in hits if f.baseline == "new"]
+    return hits

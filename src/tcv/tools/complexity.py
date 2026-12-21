@@ -1,0 +1,97 @@
+"""Built-in cyclomatic complexity for Python (no external tool).
+
+Complexity = 1 + number of decision points (if/elif, loops, except,
+boolean operators, conditional expressions, comprehension filters,
+match cases, assert). Functions above the threshold are hard to test and
+to review, which is where logic errors hide.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+from tcv.config import Config
+from tcv.context import ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.tools.base import Tool
+
+
+def _own_nodes(func: ast.AST):
+    """Walk a function without descending into nested functions/classes."""
+    stack = list(ast.iter_child_nodes(func))
+    while stack:
+        n = stack.pop()
+        yield n
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            stack.extend(ast.iter_child_nodes(n))
+
+
+def function_complexities(source: str) -> list[tuple[str, int, int]]:
+    """Return (qualified name, line, complexity) for every function."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return []
+    out = []
+
+    def visit(node, prefix=""):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                name = f"{prefix}{child.name}"
+                score = 1
+                for n in _own_nodes(child):
+                    if isinstance(n, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.IfExp,
+                                      ast.ExceptHandler, ast.Assert, ast.match_case)):
+                        score += 1
+                    elif isinstance(n, ast.BoolOp):
+                        score += len(n.values) - 1
+                    elif isinstance(n, ast.comprehension):
+                        score += 1 + len(n.ifs)
+                out.append((name, child.lineno, score))
+                visit(child, f"{name}.")
+            elif isinstance(child, ast.ClassDef):
+                visit(child, f"{prefix}{child.name}.")
+            else:
+                visit(child, prefix)
+
+    visit(tree)
+    return out
+
+
+def severity_for(score: int, threshold: int) -> Severity:
+    if score >= threshold * 3:
+        return Severity.HIGH
+    if score >= threshold * 2:
+        return Severity.MEDIUM
+    return Severity.LOW
+
+
+class Complexity(Tool):
+    name = "complexity"
+    description = "Interno: complessita' ciclomatica delle funzioni Python"
+    builtin = True
+
+    def applicable(self, ctx):
+        return ctx.has_language("python"), "nessun file Python"
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        out = []
+        limit = cfg.complexity_threshold
+        for rel in ctx.files:
+            if not rel.endswith((".py", ".pyw")) or ctx.is_test_path(rel):
+                continue
+            try:
+                text = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for name, line, score in function_complexities(text):
+                if score > limit:
+                    out.append(Finding(
+                        tool="complexity", rule_id="high-complexity",
+                        message=f"'{name}' ha complessita' {score} (soglia {limit}): "
+                                f"difficile da testare e da verificare, dividerla in parti",
+                        severity=severity_for(score, limit), category=Category.QUALITY,
+                        path=rel, line=line,
+                    ))
+        return out, f"soglia {limit}"

@@ -1,0 +1,136 @@
+# Taint rules shipped with THE CODE VERIFIER.
+# Sources: data that comes from outside the program (user, command line,
+# environment, network responses, files). Sinks: operations where that data
+# can execute code or alter a query.
+rules:
+  - id: tcv-python-external-to-shell
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Dati esterni arrivano a un comando di shell. Un valore controllato da
+      fuori puo' eseguire comandi arbitrari.
+    metadata:
+      category: security
+      cwe: ["CWE-78: OS Command Injection"]
+      confidence: MEDIUM
+    pattern-sources: &sources
+      - pattern: input(...)
+      - pattern: sys.argv
+      - pattern: os.environ[...]
+      - pattern: os.environ.get(...)
+      - pattern: os.getenv(...)
+      - pattern: requests.$METHOD(...).json()
+      - pattern: requests.$METHOD(...).text
+      - pattern: requests.$METHOD(...).content
+      - pattern: $SOCK.recv(...)
+      - pattern: json.loads($SOCK.recv(...))
+    pattern-sanitizers: &sanitizers
+      - pattern: shlex.quote(...)
+      - pattern: int(...)
+      - pattern: float(...)
+      - pattern: bool(...)
+    pattern-sinks:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+      - patterns:
+          - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+          - focus-metavariable: $CMD
+
+  - id: tcv-python-external-to-code-execution
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Dati esterni arrivano a eval/exec o a una deserializzazione non sicura
+      (pickle, marshal, yaml.load senza SafeLoader). Puo' eseguire codice.
+    metadata:
+      category: security
+      cwe: ["CWE-94: Code Injection", "CWE-502: Deserialization of Untrusted Data"]
+      confidence: MEDIUM
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - pattern: eval(...)
+      - pattern: exec(...)
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: marshal.loads(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+
+  - id: tcv-python-external-to-sql-text
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Dati esterni finiscono dentro il TESTO di una query SQL. Passarli come
+      parametri (? o %s) invece di comporli nella stringa.
+    metadata:
+      category: security
+      cwe: ["CWE-89: SQL Injection"]
+      confidence: MEDIUM
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.executemany($Q, ...)
+              - pattern: $DB.executescript($Q)
+          - focus-metavariable: $Q
+
+  - id: tcv-python-external-to-path
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Dati esterni usati come percorso di file. Controllare che non possano
+      uscire dalla cartella prevista (../).
+    metadata:
+      category: security
+      cwe: ["CWE-22: Path Traversal"]
+      confidence: LOW
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: os.path.basename(...)
+      - pattern: int(...)
+    pattern-sinks:
+      - pattern: open($P, ...)
+      - pattern: os.remove($P)
+      - pattern: shutil.rmtree($P, ...)
+
+  - id: tcv-python-requests-no-timeout
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Richiesta di rete senza timeout: se il server non risponde il programma
+      resta bloccato (critico per bot e servizi che girano senza sorveglianza).
+    metadata:
+      category: security
+      cwe: ["CWE-400: Uncontrolled Resource Consumption"]
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: requests.$M(...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(get|post|put|patch|delete|head|request)$
+      - pattern-not: requests.$M(..., timeout=$T, ...)
+
+  - id: tcv-python-verify-false
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Verifica del certificato TLS disattivata: le comunicazioni possono essere
+      intercettate o alterate.
+    metadata:
+      category: security
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      confidence: HIGH
+    pattern-either:
+      - pattern: requests.$M(..., verify=False, ...)
+      - pattern: httpx.$M(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)

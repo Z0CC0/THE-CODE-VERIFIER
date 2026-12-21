@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
+import subprocess  # tcv: ignore[B404] serve a lanciare gli scanner; mai con shell=True
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +38,7 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
     if env:
         full_env.update(env)
     try:
+        # tcv: ignore[B603] comando come lista di argomenti, senza shell
         cp = subprocess.run(
             cmd,
             cwd=str(cwd) if cwd else None,

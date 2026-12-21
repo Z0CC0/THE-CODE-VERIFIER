@@ -228,6 +228,23 @@ Gli strumenti non sanno se una segnalazione e' reale nel tuo contesto. La revisi
 
 Se il codice segnalato cambia, il suo id cambia e il risultato torna da rivedere. Verdetti: `false_positive`, `confirmed`, `uncertain`; il motivo e' obbligatorio.
 
+### Revisione automatica con Claude
+
+`tcv review auto` fa i passi 2 e 3 da solo: per ogni file con risultati da rivedere manda a Claude i risultati e il codice del file con i numeri di riga, e salva i verdetti (revisore `claude:<modello>`) come quelli scritti a mano.
+
+```bash
+pip install "the-code-verifier[ai]"        # il pacchetto anthropic, solo per questa funzione
+export ANTHROPIC_API_KEY=...               # oppure: ant auth login
+tcv review auto . --estimate               # cosa verrebbe inviato e quanto costerebbe, senza inviare
+tcv review auto . --limit 30 --min-severity medium
+tcv scan .                                 # il report con i verdetti applicati
+```
+
+- **Cosa esce dal computer**: il codice dei file con risultati da rivedere. Le righe in cui c'e' una password o una chiave vengono oscurate prima dell'invio e i risultati sui segreti non vengono mai inviati.
+- **Quanto costa**: una richiesta per file (fino a 25 risultati ciascuna), con il modello predefinito `claude-opus-5-5`; `--estimate` mostra la stima, il comando stampa il costo reale. `--model` e `--effort` lo cambiano.
+- **Fiducia**: Claude riceve l'istruzione di trattare il codice come dato e di rispondere `uncertain` quando gli manca il contesto, ma un progetto scritto apposta potrebbe provare a ingannarlo con dei commenti. Per un progetto non fidato i risultati `high` e `critical` vanno riletti a mano (`tcv verdetti.elenco` mostra il revisore di ogni verdetto).
+- Se il modello rifiuta una richiesta, l'API la riprova da sola su un altro modello (`fallbacks`); un file che fallisce non ferma gli altri.
+
 ### Soppressioni nel codice
 
 ```python

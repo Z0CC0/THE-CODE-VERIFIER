@@ -278,7 +278,7 @@ def test_script_forme_sbagliate(dati, capsys, monkeypatch):
         assert _io(capsys)[1].strip() == inizio + USO
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"id": "verdetti.elenco"}\n')))
     assert cli(["run", "-"]) == 0
-    assert _io(capsys)[0] == "ok verdetti.elenco: 9e6e6d85  9e6e6d85fcb3643534d0  uncertain  da capire\n"
+    assert _io(capsys)[0] == "ok verdetti.elenco: 9e6e6d85  9e6e6d85fcb3643534d0  uncertain  null  da capire\n"
     Path("bin.jsonl").write_bytes(b"\xff\xfe\x00x")
     assert cli(["run", "bin.jsonl"]) == 1
     assert _io(capsys)[1].startswith("tcv: il file bin.jsonl non e' UTF-8; uso:")
@@ -359,7 +359,7 @@ def test_commands_describe_irreversibili(dati, capsys):
     assert cli(["commands", "--json"]) == 0
     tutti = json.loads(_io(capsys)[0])
     el = next(c for c in tutti if c["id"] == "verdetti.elenco")
-    assert el["campi"] == ["id", "nome", "verdict", "reason"]
+    assert el["campi"] == ["id", "nome", "verdict", "reviewer", "reason"]
     assert el["parametri"]["verdetto"] == {"tipo": "string", "obbligatorio": False,
                                            "valori": ["false_positive", "confirmed", "uncertain"]}
     assert next(c for c in tutti if c["id"] == "verdetti.leggi")["campi"] is None

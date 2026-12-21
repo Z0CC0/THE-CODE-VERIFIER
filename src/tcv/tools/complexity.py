@@ -84,7 +84,7 @@ class Complexity(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out = []
         limit = cfg.complexity_threshold
-        for rel in ctx.files:
+        for rel in ctx.scan_files:
             if not rel.endswith((".py", ".pyw")) or ctx.is_test_path(rel):
                 continue
             try:

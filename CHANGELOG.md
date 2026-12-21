@@ -10,6 +10,29 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.1] - 2026-12-21
+
+### In breve
+
+THE CODE VERIFIER puo' guardare solo cio' che e' cambiato: le modifiche non ancora committate, un ramo rispetto a main o il prossimo commit.
+
+- **Analisi**: `--changed` (modifiche non committate), `--changed origin/main` (tutto cio' che il ramo ha cambiato) e `--staged` (il prossimo commit).
+- **Analisi**: restano i risultati nei file cambiati e quelli il cui percorso dei dati passa da un file cambiato; gli strumenti che i file cambiati non riguardano vengono saltati.
+- **Git**: l'hook prima del commit controlla solo i file del commit, quindi e' piu' veloce.
+- **CI**: l'azione GitHub ha l'input `changed` per controllare solo i file di una pull request.
+- **AI**: `scansioni.esegui` ha `cambiati` e `in_stage`.
+
+### Aggiunto
+- `git_changed()` in `context.py`: `git diff --relative` dal punto in cui il ramo si e' separato (merge-base), piu'
+  i file nuovi non ancora aggiunti; i file cancellati non contano. Funziona anche da una sottocartella del repository.
+- `relevant()` negli strumenti: dipendenze solo se cambia un file di dipendenze, infrastruttura solo se cambia un file
+  di infrastruttura, gli altri secondo i linguaggi dei file cambiati.
+
+### Modificato
+- Una scansione parziale non entra nello storico; il confronto con un report precedente considera solo i file
+  cambiati, cosi' i risultati negli altri file non risultano «risolti».
+- Report HTML e Markdown dicono quando la scansione e' parziale; `report.json` ha il campo `changed`.
+
 ## [0.2.9] - 2026-12-21
 
 ### In breve

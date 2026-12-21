@@ -127,6 +127,10 @@ class Dependencies(Tool):
         return bool(ctx.lockfiles or ctx.requirement_files or any(
             f.endswith(("package.json", "go.mod")) for f in ctx.files)), "nessun file di dipendenze"
 
+    def relevant(self, ctx):
+        from tcv.tools.extra import dependency_files
+        return ctx.touches(dependency_files(ctx))
+
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         deps = collect(ctx)
         notes = fill_licenses(deps, ctx, project_python(ctx.root, cfg.untrusted))

@@ -128,7 +128,7 @@ class Secrets(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out: list[Finding] = []
-        for rel in ctx.files:
+        for rel in ctx.scan_files:
             name = PurePosixPath(rel).name
             ext = PurePosixPath(rel).suffix.lower()
             if ext in SKIP_EXT or name in LOCKFILES or ".min." in name:

@@ -13,7 +13,7 @@ from pathlib import Path
 from tcv import __version__
 from tcv.baseline import BaselineDiff, compare, load_report
 from tcv.config import Config, load_config
-from tcv.context import ProjectContext, build_context
+from tcv.context import ProjectContext, build_context, git_changed
 from tcv.dedup import deduplicate
 from tcv.enrich import SourceCache, apply_inline_suppressions, assign_fingerprints, attach_snippets
 from tcv.filters import triage
@@ -41,6 +41,7 @@ class ScanResult:
     warnings: list[str] = field(default_factory=list)
     cache_hits: int = 0
     saved: dict | None = None  # the report this result was read from (`tcv report`)
+    changed: dict | None = None  # --changed / --staged: {"base", "files"}
 
     @property
     def active(self) -> list[Finding]:
@@ -88,6 +89,7 @@ class ScanResult:
             },
             "scores": self.scores.to_dict(),
             "baseline": self.baseline.to_dict() if self.baseline else None,
+            "changed": self.changed,
             "coverage_gaps": self.coverage_gaps(),
             "warnings": self.warnings,
             "tools": [r.to_dict() for r in self.runs],
@@ -129,7 +131,8 @@ class ScanResult:
         return cls(root, data.get("started", ""), ctx, Config(), runs,
                    [Finding.from_dict(f) for f in data["findings"]], scores, diff,
                    reviews_applied=int(summary.get("reviews_applied", 0)), source=SourceCache(ctx),
-                   platform=data.get("platform", ""), warnings=list(data.get("warnings", [])), saved=data)
+                   platform=data.get("platform", ""), warnings=list(data.get("warnings", [])), saved=data,
+                   changed=data.get("changed"))
 
 
 def select_tools(only: list[str] | None, skip: list[str] | None) -> list[Tool]:
@@ -152,10 +155,13 @@ def default_jobs() -> int:
 def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = None,
          progress=None, jobs: int | None = None, baseline_path: Path | None = None,
          untrusted: bool = False, cache: bool | None = None, timeout: int | None = None,
-         cfg: Config | None = None) -> ScanResult:
+         cfg: Config | None = None, changed: str | None = None, staged: bool = False) -> ScanResult:
     """Run the tools and post-process the findings.
 
     Settings: defaults < .tcv.toml < TCV_* variables < the arguments given here.
+    With `changed` (a Git reference, "HEAD" for uncommitted work) or `staged`
+    only findings in the changed files are kept, and tools that the changed
+    files cannot concern are skipped.
     """
     root = root.resolve()
     if not root.is_dir():
@@ -171,6 +177,11 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         cfg.timeout = timeout
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
+    if changed or staged:
+        ctx.limit_to(git_changed(root, changed, staged), "stage" if staged else changed)
+        if baseline_data:
+            baseline_data = {**baseline_data, "findings": [
+                f for f in baseline_data.get("findings", []) if f.get("path") in ctx.changed]}
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     tools = select_tools(only, skip)
     warnings = list(cfg.warnings)
@@ -202,13 +213,24 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     findings = triage(findings, ctx, cfg)
     apply_inline_suppressions(findings, src)
     findings = deduplicate(findings)
+    if ctx.changed is not None:
+        findings = [f for f in findings if touches_changed(f, ctx.changed)]
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
     applied = apply_reviews(findings, load_reviews(root))
     diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
+    info = {"base": ctx.changed_base, "files": len(ctx.scan_files)} if ctx.changed is not None else None
     return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,
                       reviews_applied=applied, source=src, warnings=warnings,
-                      cache_hits=result_cache.hits if result_cache else 0)
+                      cache_hits=result_cache.hits if result_cache else 0, changed=info)
+
+
+def touches_changed(f: Finding, changed: set[str]) -> bool:
+    """A finding counts if it is in a changed file, or if its data path passes
+    through one (the bug is in unchanged code, but the change made it reachable)."""
+    if f.path is None:
+        return True
+    return f.path in changed or any(step and step[0] in changed for step in f.trace)
 
 
 def gate_failures(result: ScanResult, fail_on: str | None, only_new: bool) -> list[Finding]:

@@ -134,7 +134,7 @@ class Logic(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out = []
-        for rel in ctx.files:
+        for rel in ctx.scan_files:
             if not rel.endswith((".py", ".pyw")):
                 continue
             try:

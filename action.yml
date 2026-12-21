@@ -26,6 +26,9 @@ inputs:
   python-version:
     description: Versione di Python
     default: "3.12"
+  changed:
+    description: "Solo i file cambiati rispetto a questo riferimento Git, es. ${{ github.event.pull_request.base.sha }} (serve actions/checkout con fetch-depth: 0). Vuoto = tutto il progetto"
+    default: ""
   untrusted:
     description: "Progetto non fidato (es. pull request da fork): non esegue strumenti che lanciano codice del progetto e ignora [tests] in .tcv.toml"
     default: "false"
@@ -77,12 +80,14 @@ runs:
         TCV_ONLY: ${{ inputs.only }}
         TCV_SKIP: ${{ inputs.skip }}
         UNTRUSTED: ${{ inputs.untrusted }}
+        TCV_CHANGED: ${{ inputs.changed }}
       run: |
         out="${RUNNER_TEMP}/tcv-report"
         args=(scan "$TCV_PATH" --out "$out" --format "$TCV_FORMATS" --no-history)
         [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
         [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
         [ "$UNTRUSTED" = "true" ] && args+=(--untrusted)
+        [ -n "$TCV_CHANGED" ] && args+=(--changed "$TCV_CHANGED")
         set +e
         tcv "${args[@]}"
         code=$?

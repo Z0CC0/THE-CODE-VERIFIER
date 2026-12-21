@@ -145,11 +145,16 @@ tcv scan . --format json,html,sarif,md # formati del report
 tcv scan . --baseline vecchio/report.json          # segna nuovi / gia presenti / risolti
 tcv scan . --baseline vecchio/report.json --fail-on high --only-new   # blocca solo i problemi nuovi
 tcv scan C:\scaricati\progetto --untrusted     # progetto non fidato: non esegue il suo codice
+tcv scan . --changed                   # solo i file con modifiche non ancora committate
+tcv scan . --changed origin/main       # solo cio' che il ramo ha cambiato (pull request)
+tcv scan . --staged                    # solo i file del prossimo commit (lo usa l'hook Git)
 tcv scan . --cache                     # riusa i risultati se nessun file e' cambiato
 tcv scan . --fail-on-tool-error        # esce con 3 se uno strumento non riesce a girare
 tcv report tcv-report/report.json --format md,sarif   # riscrive il report senza rifare la scansione
 tcv config .                           # configurazione effettiva e chiavi sconosciute in .tcv.toml
 ```
+
+Con `--changed` o `--staged` restano solo i risultati nei file cambiati (e quelli il cui percorso dei dati passa da un file cambiato), e gli strumenti che quei file non riguardano vengono saltati: cambiare solo un README non lancia bandit ne' trivy. Gli strumenti che servono girano comunque su tutto il progetto, perche' molti problemi dipendono da altri file; una scansione parziale non entra nello storico. Nell'azione GitHub: `changed: ${{ github.event.pull_request.base.sha }}` con `actions/checkout` e `fetch-depth: 0`.
 
 Codici di uscita di `tcv scan`: `0` riuscito, `1` soglia superata, `2` uso o configurazione sbagliati, `3` uno strumento e' fallito (solo con `--fail-on-tool-error` o `[gate] fail_on_tool_error = true`).
 

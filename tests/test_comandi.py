@@ -75,6 +75,8 @@ def dati(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TCV_DATA", str(d))
     _niente_rete(tmp_path, monkeypatch)
+    from tcv import progetti  # un progetto nell'elenco (cartella locale: niente rete)
+    progetti.scrivi_elenco([progetti.nuovo(str(d), nome="THE-QUANT")])
     return d
 
 
@@ -455,7 +457,7 @@ def test_inspect(dati, capsys):
     assert len(json.loads(_io(capsys)[0])) == 3  # --full vince (regola 77)
     assert cli(["inspect"]) == 0
     radice = json.loads(_io(capsys)[0])
-    assert list(radice) == ["risultati", "verdetti", "scansioni", "strumenti", "impostazioni"]
+    assert list(radice) == ["risultati", "verdetti", "scansioni", "strumenti", "progetti", "impostazioni"]
 
 
 def test_parametri_da_file_e_json(dati, capsys):
@@ -490,6 +492,7 @@ def test_stato(dati, capsys):
     from tcv import __version__
     assert _io(capsys)[0].splitlines() == [
         f"tcv {__version__}", "risultati: 3", "verdetti: 1", "scansioni: 1", f"strumenti: {len(carica(dati).lista('strumenti'))}",
+        "progetti: 1",
         "impostazioni: soglia=none solo_nuovi=false escludi=[] disattiva=[] cache=false timeout=1800",
         "ultimo evento: 0"]
     assert cli(["stato", "--json"]) == 0

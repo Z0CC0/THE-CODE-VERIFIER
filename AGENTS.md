@@ -44,6 +44,8 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n`
 | `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere; con `stima=true` dice solo cosa manderebbe e quanto costa |
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
 | `impostazioni.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
+| `progetti.elenco` / `progetti.verifica` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`dati.cruscotto`) |
+| `progetti.aggiungi sorgente=github:Z0CC0/THE-QUANT` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
 | `strumenti.elenco stato=missing` | cosa manca e come installarlo |
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
 | `correzioni.elenco` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, versioni dei requisiti, digest delle immagini); elenco prima, poi applica |
@@ -126,6 +128,9 @@ cartella corrente.
 | `.tcv-history.jsonl` | una riga per scansione (area `scansioni`) |
 | `.tcv.toml` | impostazioni e soppressioni |
 | `eventi.jsonl` | registro degli eventi (ultime 1000 righe) |
+
+Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
+`%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto e ai cloni.
 
 ## Scelte di questo programma
 

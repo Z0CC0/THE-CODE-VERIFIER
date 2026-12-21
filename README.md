@@ -175,6 +175,18 @@ tcv verifica . --claude                # in piu' fa giudicare a Claude i risulta
 
 `tcv verifica` controlla quali strumenti servirebbero a questo progetto e mancano e propone di installarli (scaricati da TCV quando si puo'). Poi analizza il progetto, confronta con la verifica precedente (nuovi e risolti), scrive `tcv-report/` (HTML, Markdown, `review.md`) e stampa i problemi da guardare per primi. Con `--claude` aggiunge la revisione automatica e riscrive il report con i verdetti. Esce con 1 se la soglia `[gate] fail_on` di `.tcv.toml` e' superata.
 
+### Tutti i progetti in un posto: `tcv progetti`
+
+```
+tcv progetti aggiungi C:\progettiot          # una cartella
+tcv progetti aggiungi github:Z0CC0/THE-QUANT    # un repository GitHub (clonato da TCV)
+tcv progetti verifica --apri                    # verifica tutti e apre il cruscotto
+tcv progetti verifica THE-QUANT                 # solo uno
+tcv progetti elenco                             # dal piu' a rischio
+```
+
+L'elenco e' di TCV, non di un progetto: sta in `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti` (o `TCV_PROGETTI_DIR`). Un repository GitHub viene clonato li' con il git del computer e aggiornato prima di ogni verifica. Per ogni progetto `tcv progetti verifica` fa cio' che fa `tcv verifica` (confronto con la volta prima, report in `tcv-report/`, storico), poi scrive `cruscotto.html`: un progetto per riga, prima i piu' a rischio, con punteggi, problemi gravi, nuovi, da rivedere, l'esito del controllo della guida, l'andamento delle ultime verifiche e il link al report. `--untrusted` all'aggiunta per i progetti di cui non ci si fida.
+
 ### Correzioni automatiche: `tcv fix`
 
 ```

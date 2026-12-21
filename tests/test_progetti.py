@@ -1,0 +1,94 @@
+"""Tutti i progetti in un posto: elenco, verifica di tutti, cruscotto."""
+
+import json
+import subprocess
+
+import pytest
+
+from tcv import progetti
+from tcv.cli import main
+from tcv.comandi import ErroreComando, carica, commit, esegui
+
+
+@pytest.fixture
+def due(tmp_path):
+    out = []
+    for nome, req in (("alfa", "flask\n"), ("beta", "flask==3.1.0\n")):
+        d = tmp_path / nome
+        d.mkdir()
+        (d / "requirements.txt").write_text(req, encoding="utf-8")
+        (d / "app.py").write_text("import os\nos.system(input())\n", encoding="utf-8")
+        out.append(d)
+    return out
+
+
+def test_add_list_remove(due, tmp_path):
+    ctx = carica(tmp_path)
+    res = esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0])})
+    assert res["testo"].startswith('aggiunto ') and res["testo"].endswith(f'"alfa" {due[0]}')
+    esegui(ctx, "progetti.aggiungi", {"sorgente": "github:Z0CC0/THE-QUANT", "non_fidato": True})
+    with pytest.raises(ErroreComando, match="un progetto non ancora nell'elenco"):
+        esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0]).upper()})
+    with pytest.raises(ErroreComando, match="una cartella che esiste o github:proprietario/nome"):
+        esegui(ctx, "progetti.aggiungi", {"sorgente": "github:solo-un-nome"})
+    assert not progetti.file_elenco().exists()
+    commit(ctx)
+    data = json.loads(progetti.file_elenco().read_text(encoding="utf-8"))
+    assert data["schema"] == 1 and [p["nome"] for p in data["progetti"]] == ["alfa", "THE-QUANT"]
+    quant = data["progetti"][1]
+    assert quant["non_fidato"] and quant["percorso"].replace("\\", "/").endswith("cloni/Z0CC0__THE-QUANT")
+    ctx = carica(due[1])  # l'elenco e' lo stesso da qualunque cartella
+    assert esegui(ctx, "progetti.elenco", {})["testo"].splitlines()[0].split("  ")[1] == "alfa"
+    esegui(ctx, "progetti.togli", {"progetto": "the-quant"})
+    commit(ctx)
+    assert [p["nome"] for p in progetti.carica()[0]] == ["alfa"]
+
+
+def test_verify_all_and_dashboard(due, tmp_path, capsys):
+    for d in due:
+        assert main(["progetti", "aggiungi", str(d)]) == 0
+    capsys.readouterr()
+    assert main(["progetti", "verifica"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("verificati 2 progetti alfa=") and "Cruscotto:" in out
+    for d in due:
+        assert (d / "tcv-report" / "report.html").exists() and (d / ".tcv-history.jsonl").exists()
+    html = (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")
+    assert "Content-Security-Policy" in html and "<b>alfa</b>" in html and "<b>beta</b>" in html
+    righe = esegui(carica(tmp_path), "progetti.elenco", {})["dati"]
+    assert {r["nome"] for r in righe} == {"alfa", "beta"} and all(r["sicurezza"] is not None for r in righe)
+    assert main(["progetti", "verifica", "beta"]) == 0
+    assert "verificati 1 progetti beta=" in capsys.readouterr().out
+    assert len((due[1] / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_github_clone_and_update(tmp_path, monkeypatch):
+    sorgente = tmp_path / "remoto"
+    sorgente.mkdir()
+    (sorgente / "a.py").write_text("x = 1\n", encoding="utf-8")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q", "-b", "main", str(sorgente)], check=True)
+    subprocess.run([*git, "-C", str(sorgente), "add", "."], check=True)
+    subprocess.run([*git, "-C", str(sorgente), "commit", "-qm", "x"], check=True)
+    pr = progetti.nuovo("github:prova/remoto")
+    reale = progetti.run
+
+    def finto(cmd, **kw):  # github.com -> la cartella locale
+        return reale([str(sorgente) if str(c).startswith("https://github.com/") else c for c in cmd], **kw)
+
+    monkeypatch.setattr(progetti, "run", finto)
+    assert progetti.aggiorna_clone(pr) == "clonato"
+    (sorgente / "b.py").write_text("y = 2\n", encoding="utf-8")
+    subprocess.run([*git, "-C", str(sorgente), "add", "."], check=True)
+    subprocess.run([*git, "-C", str(sorgente), "commit", "-qm", "y"], check=True)
+    assert progetti.aggiorna_clone(pr) == "aggiornato"
+    assert (progetti.cartella() / "cloni" / "prova__remoto" / "b.py").exists()
+
+
+def test_newer_list_is_not_touched(tmp_path):
+    progetti.file_elenco().parent.mkdir(parents=True, exist_ok=True)
+    progetti.file_elenco().write_text('{"schema": 9, "progetti": []}', encoding="utf-8")
+    ctx = carica(tmp_path)
+    assert str(progetti.file_elenco()) in ctx.saltati
+    with pytest.raises(ErroreComando, match="scritto da una versione più nuova; non si tocca"):
+        esegui(ctx, "progetti.aggiungi", {"sorgente": str(tmp_path)})

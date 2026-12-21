@@ -10,6 +10,24 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.7] - 2026-12-22
+
+### In breve
+
+C'e' un'immagine Docker con THE CODE VERIFIER e tutti gli strumenti dentro: un solo download, gli stessi risultati su ogni computer e nella CI.
+
+- **Installazione**: `docker run --rm -v "$PWD:/progetto" ghcr.io/z0cc0/the-code-verifier verifica /progetto`.
+- **Installazione**: l'immagine contiene Python, Java, PHP, Ruby, Node, Go, Rust e .NET con tutti gli strumenti di `tcv tools`; viene ricostruita, controllata e pubblicata a ogni versione.
+- **Installazione**: TCV ora scarica da solo anche PMD, SpotBugs (se c'e' Java), PHPStan e Psalm (se c'e' PHP).
+
+### Aggiunto
+- `Dockerfile`, `.dockerignore` e il workflow `docker.yml`: costruisce l'immagine, controlla che ogni strumento risulti
+  installato, verifica questo repository con l'immagine e, su un tag di versione, la pubblica su ghcr.io.
+- Nel catalogo di `download.py`: pmd, spotbugs, phpstan, psalm, con il programma che li fa girare (`needs`).
+
+### Modificato
+- `download.py` sceglie su Windows il lanciatore `.bat`/`.cmd` dei programmi Java.
+
 ## [0.3.6] - 2026-12-22
 
 ### In breve

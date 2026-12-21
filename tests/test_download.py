@@ -126,3 +126,25 @@ def test_dry_run_leaves_nothing(monkeypatch, tmp_path, cartella, capsys):
     (tmp_path / "p").mkdir()
     assert main(["strumenti.scarica", "strumenti=gitleaks", "--dry-run", "--data", str(tmp_path / "p")]) == 0
     assert download.find("gitleaks") is None and list(cartella.glob("*")) == []
+
+
+def test_java_tools_need_java_and_pick_the_right_launcher(monkeypatch):
+    monkeypatch.setattr(download.shutil, "which", lambda name: None)
+    assert not download.available("pmd")
+    monkeypatch.setattr(download.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert download.available("pmd") and not download.available("phpstan")  # phar: non su Windows
+    data = _zip({"pmd-bin-9.9.9/bin/pmd": b"#!/bin/sh", "pmd-bin-9.9.9/bin/pmd.bat": b"@echo off",
+                 "pmd-bin-9.9.9/lib/pmd.jar": b"x"})
+    FintoGitHub(monkeypatch, "pmd", "pmd-dist-9.9.9-bin.zip", data)
+    exe = download.install("pmd")["percorso"]
+    import sys
+    assert exe.endswith("pmd.bat" if sys.platform.startswith("win") else "pmd")
+
+
+def test_phar_tools_not_on_windows(monkeypatch):
+    monkeypatch.setattr(download.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert not download.available("phpstan")  # system() e' windows in questi collaudi
+    monkeypatch.setattr(download, "system", lambda: ("linux", "x64"))
+    FintoGitHub(monkeypatch, "phpstan", "phpstan.phar", b"#!/usr/bin/env php")
+    assert download.install("phpstan")["percorso"].endswith("phpstan.phar")
+    assert download.find("phpstan").endswith("phpstan.phar")

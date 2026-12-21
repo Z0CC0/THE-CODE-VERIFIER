@@ -134,6 +134,17 @@ python -m pip install ".[scanners]"
 
 Su macOS il comando puo' chiamarsi `python3`.
 
+### Oppure: l'immagine Docker con tutto dentro
+
+Un solo download, gli stessi strumenti su ogni computer e nella CI (serve Docker):
+
+```
+docker run --rm -v "%cd%:/progetto" ghcr.io/z0cc0/the-code-verifier verifica /progetto --no-installa
+docker run --rm -v "$PWD:/progetto" ghcr.io/z0cc0/the-code-verifier scan /progetto
+```
+
+La prima riga e' per il Prompt dei comandi di Windows, la seconda per macOS, Linux e PowerShell (`${PWD}`). Contiene Python, Java, PHP, Ruby, Node, Go, Rust, .NET e tutti gli strumenti di `tcv tools`; gli strumenti pubblicati su GitHub li scarica TCV stesso, con l'impronta controllata. Viene ricostruita e pubblicata a ogni versione (`:latest` e `:<versione>`). Il repository e' privato, quindi anche l'immagine: prima `docker login ghcr.io` con un token GitHub che abbia `read:packages`.
+
 ### Installare gli strumenti: `tcv setup`
 
 ```
@@ -143,7 +154,7 @@ tcv setup --yes       # installa tutto senza chiedere
 tcv setup --only gitleaks,trivy
 ```
 
-Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, e se Java o PHP ci sono anche pmd, spotbugs, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
 
 - solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
 - solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;

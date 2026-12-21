@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.8] - 2026-12-22
+
+### In breve
+
+THE CODE VERIFIER controlla se un programma rispetta la GUIDA del sistema dei comandi, provandolo da fuori come farebbe un'AI.
+
+- **Analisi**: nuovo strumento `guida`: controlla AGENTS.md (le sette parti in ordine), i rimandi da CLAUDE.md e README.md, i lanciatori e `.gitattributes`.
+- **Analisi**: poi lancia il comando da terminale del programma su una cartella di dati vuota e provvisoria e controlla `commands`, ogni `describe`, `stato`, `eventi`, `inspect`, i messaggi d'errore E1, E2, E3, E8, E9 e le uscite `--json`.
+- **Analisi**: i testi esatti si controllano nei programmi in italiano; per gli altri (come THE MACRO, in inglese) solo i formati che non dipendono dalla lingua.
+- **Questo progetto**: THE CODE VERIFIER supera tutti i 27 controlli.
+
+### Aggiunto
+- `src/tcv/tools/guida.py` e i collaudi `tests/test_guida.py` (questo progetto, un programma che sbaglia, un programma
+  in inglese). Lo strumento esegue il programma, quindi viene saltato con `--untrusted`.
+
 ## [0.3.7] - 2026-12-22
 
 ### In breve

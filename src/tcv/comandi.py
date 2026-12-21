@@ -1,17 +1,17 @@
 """Il registro dei comandi di THE CODE VERIFIER (sistema dei comandi, vedi AGENTS.md).
 
 Il registro non conosce la riga di comando: `comandi_cli.py` lo usa per i
-sette verbi, e i sottocomandi classici (`tcv init`, `tcv hook`, `tcv review
-apply`) chiamano gli stessi comandi.
+verbi, `leggi.py` per le domande sui dati, e i sottocomandi classici
+(`tcv init`, `tcv hook`, `tcv review apply`) chiamano gli stessi comandi.
 
 La cartella dei dati e' quella del progetto analizzato. Lo stato sta nei file
 che THE CODE VERIFIER usa gia':
-- `tcv-report/report.json`  -> area `risultati`
+- `tcv-report/report.json`  -> area `risultati` (si scrive solo con una scansione)
 - `.tcv-reviews.json`       -> area `verdetti`
 - `.tcv-history.jsonl`      -> area `scansioni`
-- `.tcv.toml`               -> `impostazioni` (e le sotto-cose `soppressioni`)
+- `.tcv.toml`               -> `impostazioni` (sotto-cose: `soppressioni`)
 - gli strumenti installati  -> area `strumenti` (sola lettura)
-- `tcv-report/eventi.jsonl` -> il registro degli eventi
+- `eventi.jsonl`            -> il registro degli eventi
 
 I comandi lavorano sullo stato in memoria e segnano cosa scrivere; solo
 `commit` tocca il disco.
@@ -19,6 +19,7 @@ I comandi lavorano sullo stato in memoria e segnano cosa scrivere; solo
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -35,7 +36,7 @@ PROGRAMMA = "tcv"
 SCHEMA_VERDETTI = 1
 SCHEMA_REPORT = 1
 REPORT_DIR = "tcv-report"
-EVENTI = f"{REPORT_DIR}/eventi.jsonl"
+EVENTI = "eventi.jsonl"
 MAX_EVENTI = 1000
 LIMITE = 20
 
@@ -43,8 +44,10 @@ TIPI_BASE = ("string", "integer", "number", "boolean", "object", "list")
 RIFERIMENTI = {"risultato": "risultati", "verdetto": "verdetti", "scansione": "scansioni",
                "strumento": "strumenti"}
 AREE = ("risultati", "verdetti", "scansioni", "strumenti")
-NON_COMANDI = ("installare gli strumenti (tcv setup: usa winget, brew o pip e chiede conferma per ognuno)",
-               "guardare il report nel browser (tcv-report/report.html)")
+NON_COMANDI = [
+    ("installare gli strumenti", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
+    ("guardare il report", "tcv-report/report.html si apre nel browser"),
+]
 
 
 class ErroreComando(Exception):
@@ -53,6 +56,53 @@ class ErroreComando(Exception):
     def __init__(self, messaggio: str, parametro: str | None = None):
         super().__init__(messaggio)
         self.parametro = parametro
+
+
+# ------------------------------------------------------------------- testi
+def valore_testo(v) -> str:
+    """Un valore in un testo su una riga (regola 59)."""
+    if isinstance(v, str):
+        if v == "":
+            return "-"
+        if "\n" in v or "\r" in v:
+            return json.dumps(v, ensure_ascii=False)
+        return v
+    return json.dumps(v, ensure_ascii=False)
+
+
+def elenco(voci) -> str:
+    """Le liste nei messaggi (regola 9)."""
+    voci = [str(v) for v in voci]
+    if not voci:
+        return "niente"
+    return ", ".join(voci[:20]) + (", …" if len(voci) > 20 else "")
+
+
+def _json(v) -> str:
+    return json.dumps(v, ensure_ascii=False)
+
+
+def proietta(voce: dict, campi: list[str]) -> dict:
+    return {c: voce.get(c) for c in campi}
+
+
+def riga_voce(voce: dict, campi: list[str]) -> str:
+    """Una voce di una lista: i campi separati da due spazi, l'id corto."""
+    parti = []
+    for c in campi:
+        v = voce.get(c)
+        parti.append(v[:8] if c == "id" and isinstance(v, str) else valore_testo(v))
+    return "  ".join(parti)
+
+
+def testo_lista(voci: list[dict], campi: list[str]) -> str:
+    return "\n".join(riga_voce(v, campi) for v in voci) if voci else "niente"
+
+
+def testo_cosa(cosa: dict) -> str:
+    """Una cosa sola: una riga `campo: valore` per campo, l'id intero."""
+    righe = [f"{k}: {valore_testo(v)}" for k, v in cosa.items() if k != "schema" and not k.startswith("_")]
+    return "\n".join(righe) if righe else "niente"
 
 
 # ------------------------------------------------------------------ registro
@@ -66,19 +116,34 @@ class Comando:
     lettura: bool = False
     irreversibile: bool = False
     note: str = ""
+    campi: list[str] | None = None
 
     def descrizione(self) -> dict:
-        return {"id": self.id, "sommario": self.sommario, "parametri": self.parametri,
+        parametri = {}
+        for nome, spec in self.parametri.items():
+            d = {"tipo": spec["tipo"], "obbligatorio": bool(spec.get("obbligatorio"))}
+            if "valori" in spec:
+                d["valori"] = list(spec["valori"])
+            if "aiuto" in spec:
+                d["aiuto"] = spec["aiuto"]
+            parametri[nome] = d
+        return {"id": self.id, "sommario": self.sommario, "parametri": parametri,
                 "esempio": self.esempio, "lettura": self.lettura,
-                "irreversibile": self.irreversibile, "note": self.note}
+                "irreversibile": self.irreversibile, "note": self.note, "campi": self.campi}
+
+    @property
+    def chiave(self) -> str:
+        """La chiave che identifica una voce (regola 15)."""
+        return "id" if not self.campi or "id" in self.campi else self.campi[0]
 
 
 REGISTRO: dict[str, Comando] = {}
 
 
 def definisci(id: str, *, sommario: str, parametri: dict, esempio: dict, esegui: Callable,
-              lettura: bool = False, irreversibile: bool = False, note: str = "") -> None:
-    REGISTRO[id] = Comando(id, sommario, parametri, esempio, esegui, lettura, irreversibile, note)
+              lettura: bool = False, irreversibile: bool = False, note: str = "",
+              campi: list[str] | None = None) -> None:
+    REGISTRO[id] = Comando(id, sommario, parametri, esempio, esegui, lettura, irreversibile, note, campi)
 
 
 # ------------------------------------------------------------------ contesto
@@ -86,20 +151,23 @@ def definisci(id: str, *, sommario: str, parametri: dict, esempio: dict, esegui:
 class Contesto:
     dati: Path
     stato: dict
-    originali: dict[str, str | None] = field(default_factory=dict)  # file di stato come letti
-    file_nuovi: list[tuple[str, Callable]] = field(default_factory=list)  # (descrizione, scrivi(ctx))
-    cancella: list[tuple[str, str]] = field(default_factory=list)          # (tipo, percorso)
-    eventi: list[dict] = field(default_factory=list)
+    originali: dict = field(default_factory=dict)        # dati come letti, per sapere se cambiano
+    file_nuovi: list = field(default_factory=list)       # funzioni scrivi(ctx) -> [percorsi]
+    cancella: list = field(default_factory=list)         # (tipo, percorso)
+    eventi: list = field(default_factory=list)
     ultimo: str | None = None
-    saltati: list[str] = field(default_factory=list)  # file scritti da una versione piu' nuova
-    report: dict | None = None                          # report.json come letto
+    saltati: list[str] = field(default_factory=list)     # file scritti da una versione piu' nuova
+    rotti: dict[str, str] = field(default_factory=dict)  # file che non si leggono -> errore
+    report: dict | None = None                           # report.json come letto
+    forza_toml: bool = False
     _strumenti: list | None = None
 
     def lista(self, area: str) -> list[dict]:
         if area == "strumenti":
             if self._strumenti is None:
                 from tcv.cli import tool_rows
-                self._strumenti = [{"id": r["name"], "nome": r["name"], **r} for r in tool_rows()]
+                self._strumenti = [{"id": r["name"], "nome": r["name"],
+                                    **{k: v for k, v in r.items() if k != "name"}} for r in tool_rows()]
             return self._strumenti
         return self.stato[area]
 
@@ -110,23 +178,40 @@ class Contesto:
 def _leggi(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8-sig")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
+
+
+def _schema_nuovo(data, conosciuto: int) -> bool:
+    """Regola 47: senza schema vale 1; uno schema non numerico e' una versione piu' nuova."""
+    s = data.get("schema", 1) if isinstance(data, dict) else 1
+    if isinstance(s, bool) or not isinstance(s, (int, float)):
+        return True
+    return s > conosciuto
+
+
+class ErroreDati(Exception):
+    """La cartella dei dati non c'e'."""
 
 
 def carica(dati: Path) -> Contesto:
     """Legge lo stato dalla cartella dei dati (il progetto)."""
     dati = Path(dati).resolve()
     if not dati.is_dir():
-        raise ErroreComando(f"{PROGRAMMA}: cartella dei dati non trovata: {dati}")
+        raise ErroreDati(str(dati))
     ctx = Contesto(dati, {})
-    for rel in (".tcv-reviews.json", ".tcv.toml", ".tcv-history.jsonl", f"{REPORT_DIR}/report.json"):
-        ctx.originali[rel] = _leggi(dati / rel)
     ctx.stato["risultati"] = _carica_risultati(ctx)
     ctx.stato["verdetti"] = _carica_verdetti(ctx)
     ctx.stato["scansioni"] = _carica_scansioni(ctx)
-    ctx.stato["toml"] = ctx.originali[".tcv.toml"] or ""
-    ctx.stato["impostazioni"] = _impostazioni(ctx, ctx.stato["toml"])
+    testo = _leggi(dati / ".tcv.toml")
+    ctx.originali[".tcv.toml"] = testo
+    ctx.stato["toml"] = testo or ""
+    try:
+        ctx.stato["impostazioni"] = _impostazioni(ctx, ctx.stato["toml"])
+    except ValueError as exc:
+        ctx.rotti[".tcv.toml"] = str(exc)
+        ctx.stato["impostazioni"] = _impostazioni(ctx, "")
+        ctx.stato["impostazioni"]["avvisi"].insert(0, f".tcv.toml non si legge: {exc}")
     return ctx
 
 
@@ -135,40 +220,48 @@ def _etichetta(f: dict) -> str:
     return f"{f.get('tool')}/{f.get('rule_id')} {loc}"
 
 
+def voce_risultato(f: dict) -> dict:
+    return {"id": f["fingerprint"], "nome": _etichetta(f),
+            **{k: v for k, v in f.items() if k != "fingerprint"}}
+
+
 def _carica_risultati(ctx: Contesto) -> list[dict]:
-    text = ctx.originali[f"{REPORT_DIR}/report.json"]
-    if not text:
-        return []
+    text = _leggi(ctx.dati / REPORT_DIR / "report.json")
     try:
-        data = json.loads(text)
+        data = json.loads(text) if text else None
     except json.JSONDecodeError:
+        data = None  # un file che non si legge vale come assente
+    if not isinstance(data, dict):
         return []
-    if int(data.get("schema", 1)) > SCHEMA_REPORT:
+    if _schema_nuovo(data, SCHEMA_REPORT):
         ctx.saltati.append(f"{REPORT_DIR}/report.json")
         return []
     ctx.report = data
-    out = []
-    for f in data.get("findings", []):
-        if f.get("fingerprint"):
-            out.append({"id": f["fingerprint"], "nome": _etichetta(f), **f})
-    return out
+    return [voce_risultato(f) for f in data.get("findings", []) if f.get("fingerprint")]
+
+
+_CAMPI_VERDETTO = ("verdict", "reason", "severity", "fix", "reviewer", "date")
 
 
 def _carica_verdetti(ctx: Contesto) -> list[dict]:
-    text = ctx.originali[".tcv-reviews.json"]
-    if not text:
-        return []
+    text = _leggi(ctx.dati / ".tcv-reviews.json")
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ErroreComando(f"{PROGRAMMA}: .tcv-reviews.json non valido: {exc}") from None
-    if int(data.get("schema", 1)) > SCHEMA_VERDETTI:
+        data = json.loads(text) if text else None
+    except json.JSONDecodeError:
+        data = None
+    ctx.originali[".tcv-reviews.json"] = None
+    if not isinstance(data, dict):
+        return []
+    if _schema_nuovo(data, SCHEMA_VERDETTI):
         ctx.saltati.append(".tcv-reviews.json")
         return []
     out = []
     for r in data.get("reviews", []):
-        if r.get("fingerprint"):
-            out.append({"id": r["fingerprint"], "nome": r.get("label") or r["fingerprint"], **r})
+        if isinstance(r, dict) and r.get("fingerprint"):
+            voce = {"id": r["fingerprint"], "nome": r.get("label") or r["fingerprint"]}
+            voce.update({k: r.get(k) for k in _CAMPI_VERDETTO})
+            out.append(voce)
+    ctx.originali[".tcv-reviews.json"] = copy.deepcopy(out)
     return out
 
 
@@ -178,16 +271,17 @@ def _id_scansione(entry: dict) -> str:
 
 
 def _carica_scansioni(ctx: Contesto) -> list[dict]:
-    text = ctx.originali[".tcv-history.jsonl"]
+    text = _leggi(ctx.dati / ".tcv-history.jsonl")
     out = []
     for line in (text or "").splitlines():
         try:
             e = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(e, dict):
-            out.append({"id": _id_scansione(e), "nome": e.get("date", "?"), **e})
-    return sorted(out, key=lambda e: e.get("date", ""))
+        if isinstance(e, dict) and e.get("date"):
+            out.append({"id": _id_scansione(e), "nome": e["date"], **e})
+    ctx.originali[".tcv-history.jsonl"] = copy.deepcopy(out) if text is not None else None
+    return out
 
 
 # Impostazioni modificabili: nome del parametro -> (sezione, chiave, specifica)
@@ -212,20 +306,25 @@ IMPOSTAZIONI = {
 STATO_IMPOSTAZIONI = ("soglia", "solo_nuovi", "escludi", "disattiva", "cache", "timeout")
 
 
-def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
+def _config(toml_text: str):
     from tcv.config import _from_dict
-    from tcv.hooks import MARKER
     from tcv.toml_edit import parse
 
     try:
-        data = parse(toml_text) if toml_text else {}
-        cfg = _from_dict(data)
-    except (ValueError, Exception) as exc:  # tomllib.TOMLDecodeError is a ValueError
-        raise ErroreComando(f"{PROGRAMMA}: .tcv.toml non valido: {exc}") from None
-    eff = cfg.effective()
+        return _from_dict(parse(toml_text) if toml_text else {})
+    except ValueError:
+        raise
+    except Exception as exc:  # tomllib.TOMLDecodeError e' un ValueError; altro = valore sbagliato
+        raise ValueError(str(exc)) from None
+
+
+def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
+    from tcv.hooks import MARKER
+
+    eff = _config(toml_text).effective()
     valori = {}
     for nome, (sez, chiave, _spec) in IMPOSTAZIONI.items():
-        v = eff[sez][chiave] if sez in eff and chiave in eff[sez] else None
+        v = eff[sez][chiave]
         valori[nome] = "none" if nome == "soglia" and v is None else v
     hook = ctx.dati / ".git" / "hooks" / "pre-commit"
     testo = _leggi(hook) or ""
@@ -233,9 +332,9 @@ def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
     return {
         "file": bool(toml_text),
         **valori,
-        "soppressioni": [{"id": i, "posizione": i, "regola": s.rule, "percorso": s.path, "strumento": s.tool,
-                          "motivo": s.reason} for i, s in enumerate(cfg.suppressions)],
-        "avvisi": cfg.warnings,
+        "soppressioni": [{"posizione": i, "regola": s["rule"], "percorso": s["path"], "strumento": s["tool"],
+                          "motivo": s["reason"]} for i, s in enumerate(eff["suppress"])],
+        "avvisi": list(eff["warnings"]),
         "hook": {"git": (ctx.dati / ".git").is_dir(), "installato": MARKER in testo,
                  "soglia": m.group(1) if MARKER in testo and m else None,
                  "altro_hook": bool(testo) and MARKER not in testo},
@@ -243,94 +342,109 @@ def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
 
 
 # ------------------------------------------------------------ parametri
-def _json(v) -> str:
-    return json.dumps(v, ensure_ascii=False)
-
-
 def _va_bene(spec: dict) -> str:
-    if spec.get("valori"):
-        return ", ".join(spec["valori"])
-    tipo = spec["tipo"]
-    if tipo in RIFERIMENTI:
-        return f"un {tipo} (id, nome, inizio dell'id o $last)"
-    return {"string": "un testo", "integer": "un numero intero", "number": "un numero",
-            "boolean": "true o false", "object": "un oggetto JSON", "list": "una lista JSON"}[tipo]
+    """Cosa va bene per un parametro: l'elenco dei valori o il nome del tipo (regola 10)."""
+    return ", ".join(spec["valori"]) if spec.get("valori") else spec["tipo"]
 
 
 _BOOL = {"true": True, "false": False, "on": True, "off": False, "yes": True, "no": False,
-         "si": True, "1": True, "0": False}
+         "si": True, "sì": True, "1": True, "0": False}
 
 
-def converti(cid: str, nome: str, spec: dict, valore, da_terminale: bool):
+def _converti(cid: str, nome: str, spec: dict, valore, da_terminale: bool):
+    """Passo 4 di 2.4: dal testo del terminale o dal tipo JSON al tipo dichiarato."""
     tipo = spec["tipo"]
 
     def errore():
-        return ErroreComando(f"{cid}: {nome}: dato {_json(valore)}, va bene: {_va_bene(spec)}", nome)
+        return ErroreComando(f"{cid}: {nome}: dato {_json(valore)}, va bene: {tipo}", nome)
 
     if da_terminale and tipo == "object" and isinstance(valore, dict):
         return valore  # costruito con nome.chiave=valore
-    out: object
     if da_terminale:
         s = str(valore)
         if tipo == "string" or tipo in RIFERIMENTI:
-            out = s
-        elif tipo == "integer":
+            return s
+        if tipo == "integer":
             if not re.fullmatch(r"[+-]?\d+", s):
                 raise errore()
-            out = int(s)
-        elif tipo == "number":
-            if not re.fullmatch(r"[+-]?(\d+(\.\d*)?|\.\d+)", s):
+            return int(s)
+        if tipo == "number":
+            if re.fullmatch(r"[+-]?\d+", s):
+                return int(s)
+            if not re.fullmatch(r"[+-]?\d+\.\d+", s):
                 raise errore()
-            out = float(s)
-        elif tipo == "boolean":
+            return float(s)
+        if tipo == "boolean":
             if s.lower() not in _BOOL:
                 raise errore()
-            out = _BOOL[s.lower()]
-        else:
-            try:
-                out = json.loads(s)
-            except json.JSONDecodeError:
-                raise errore() from None
-            if (tipo == "object") != isinstance(out, dict) or (tipo == "list" and not isinstance(out, list)):
-                raise errore()
-    else:
-        ok = {
-            "string": isinstance(valore, str),
-            "integer": isinstance(valore, int) and not isinstance(valore, bool),
-            "number": isinstance(valore, (int, float)) and not isinstance(valore, bool),
-            "boolean": isinstance(valore, bool),
-            "object": isinstance(valore, dict),
-            "list": isinstance(valore, list),
-        }.get(tipo, isinstance(valore, str))
-        if not ok:
+            return _BOOL[s.lower()]
+        try:
+            out = json.loads(s)
+        except json.JSONDecodeError:
+            raise errore() from None
+        if not isinstance(out, dict if tipo == "object" else list):
             raise errore()
-        out = float(valore) if tipo == "number" else valore
-    if spec.get("valori"):
-        for v in spec["valori"]:
-            if str(out).lower() == v.lower():
-                return v
+        return out
+    if tipo == "string" or tipo in RIFERIMENTI:
+        if not isinstance(valore, str):
+            raise errore()
+        return valore
+    if tipo == "integer":
+        if isinstance(valore, bool) or not isinstance(valore, (int, float)) or valore != int(valore):
+            raise errore()
+        return int(valore)
+    if tipo == "number":
+        if isinstance(valore, bool) or not isinstance(valore, (int, float)):
+            raise errore()
+        return valore
+    if tipo == "boolean":
+        if not isinstance(valore, bool):
+            raise errore()
+        return valore
+    if not isinstance(valore, dict if tipo == "object" else list):
         raise errore()
-    return out
+    return valore
 
 
 def controlla(cid: str, params: dict, da_terminale: bool | set = False) -> dict:
-    """`da_terminale`: True (tutti), False (nessuno) o l'insieme dei nomi scritti come nome=valore."""
+    """Il controllo comune di 2.4, nell'ordine della regola 31: E1, tutti gli E2,
+    tutti gli E3, le conversioni, i `valori`. Si riporta il primo errore.
+
+    `da_terminale`: True (tutti), False (nessuno) o l'insieme dei nomi scritti come nome=valore.
+    """
     cmd = REGISTRO.get(cid)
     if cmd is None:
         raise ErroreComando(f"{cid}: comando sconosciuto; vedi «commands»")
+    term = (lambda n: n in da_terminale) if isinstance(da_terminale, set) else (lambda n: bool(da_terminale))
     for nome in params:
         if nome not in cmd.parametri:
-            accettati = ", ".join(cmd.parametri) or "nessun parametro"
-            raise ErroreComando(f"{cid}: {nome}: parametro sconosciuto; va bene: {accettati}", nome)
+            raise ErroreComando(f"{cid}: {nome}: parametro sconosciuto; va bene: {elenco(cmd.parametri)}", nome)
+    presenti = {n: v for n, v in params.items() if not (v is None and not term(n))}  # null = mancante
     for nome, spec in cmd.parametri.items():
-        if spec.get("obbligatorio") and nome not in params:
+        if spec.get("obbligatorio") and nome not in presenti:
             raise ErroreComando(f"{cid}: {nome}: dato niente, va bene: {_va_bene(spec)}", nome)
-    term = (lambda n: n in da_terminale) if isinstance(da_terminale, set) else (lambda n: bool(da_terminale))
-    return {nome: converti(cid, nome, cmd.parametri[nome], v, term(nome)) for nome, v in params.items()}
+    valori = {}
+    for nome, spec in cmd.parametri.items():
+        if nome in presenti:
+            valori[nome] = _converti(cid, nome, spec, presenti[nome], term(nome))
+    for nome, spec in cmd.parametri.items():
+        if nome in valori and spec.get("valori"):
+            for v in spec["valori"]:
+                if str(valori[nome]).lower() == v.lower():
+                    valori[nome] = v
+                    break
+            else:
+                raise ErroreComando(f"{cid}: {nome}: dato {_json(presenti[nome])}, va bene: {elenco(spec['valori'])}",
+                                    nome)
+    return valori
+
+
+def _corti(cose: list[dict]) -> str:
+    return elenco(f'{c["id"][:8]} "{c.get("nome", "")}"' for c in cose)
 
 
 def risolvi(ctx: Contesto, cid: str, nome: str, tipo: str, valore: str) -> dict:
-    """Riferimento: $last, id intero, nome, inizio dell'id (almeno 4 caratteri)."""
+    """Riferimento (2.5): $last, id intero, nome, inizio dell'id (almeno 4 caratteri)."""
     cose = ctx.lista(RIFERIMENTI[tipo])
     v = str(valore)
     if v == "$last":
@@ -340,15 +454,13 @@ def risolvi(ctx: Contesto, cid: str, nome: str, tipo: str, valore: str) -> dict:
         if not trovate:
             trovate = [c for c in cose if str(c.get("nome", "")).lower() == v.lower()]
         if not trovate and len(v) >= 4:
-            trovate = [c for c in cose if c["id"].startswith(v)]
+            trovate = [c for c in cose if c["id"].lower().startswith(v.lower())]
     if len(trovate) == 1:
         return trovate[0]
     if len(trovate) > 1:
-        elenco = ", ".join(f'{c["id"][:8]} "{c.get("nome", "")}"' for c in trovate[:20])
-        raise ErroreComando(f"{cid}: {nome}: dato {_json(valore)}, corrisponde a {len(trovate)}: {elenco}; usa l'id",
-                            nome)
-    elenco = ", ".join(f'{c["id"][:8]} "{c.get("nome", "")}"' for c in cose[:20]) or "nessuna"
-    raise ErroreComando(f"{cid}: {nome}: dato {_json(valore)}, va bene: una di queste: {elenco}", nome)
+        raise ErroreComando(f"{cid}: {nome}: dato {_json(valore)}, corrisponde a {len(trovate)}: "
+                            f"{_corti(trovate)}; usa l'id", nome)
+    raise ErroreComando(f"{cid}: {nome}: dato {_json(valore)}, va bene: una di queste: {_corti(cose)}", nome)
 
 
 def esegui(ctx: Contesto, cid: str, params: dict, da_terminale: bool | set = False) -> dict:
@@ -385,28 +497,32 @@ def _scrivi(path: Path, testo: str) -> None:
         raise
 
 
-def _testo_verdetti(ctx: Contesto) -> str | None:
-    if not ctx.stato["verdetti"] and ctx.originali[".tcv-reviews.json"] is None:
-        return None
-    reviews = [{k: v for k, v in r.items() if k not in ("id", "nome")}
-               for r in sorted(ctx.stato["verdetti"], key=lambda r: r["id"])]
+def _verdetti_su_disco(ctx: Contesto) -> str:
+    reviews = []
+    for r in ctx.stato["verdetti"]:
+        voce = {"fingerprint": r["id"], **{k: r.get(k) for k in _CAMPI_VERDETTO}}
+        if r.get("nome") and r["nome"] != r["id"]:
+            voce["label"] = r["nome"]
+        reviews.append(voce)
     return json.dumps({"schema": SCHEMA_VERDETTI, "version": 1, "reviews": reviews},
                       indent=2, ensure_ascii=False) + "\n"
 
 
-def _testo_storico(ctx: Contesto) -> str | None:
-    if not ctx.stato["scansioni"] and ctx.originali[".tcv-history.jsonl"] is None:
-        return None
+def _storico_su_disco(ctx: Contesto) -> str:
     return "".join(json.dumps({k: v for k, v in e.items() if k not in ("id", "nome")}, ensure_ascii=False) + "\n"
                    for e in ctx.stato["scansioni"])
 
 
-def _stato_su_disco(ctx: Contesto) -> dict[str, str | None]:
-    return {
-        ".tcv-reviews.json": _testo_verdetti(ctx),
-        ".tcv.toml": ctx.stato["toml"] or None,
-        ".tcv-history.jsonl": _testo_storico(ctx),
-    }
+def _toml_cambiato(ctx: Contesto) -> bool:
+    nuovo, prima = ctx.stato["toml"], ctx.originali[".tcv.toml"]
+    if prima is not None:
+        return nuovo != prima
+    if not nuovo:
+        return False
+    if ctx.forza_toml:
+        return True
+    # un file che manca vale come impostazioni di partenza: si crea solo se diverse (regola 23)
+    return _config(nuovo).effective() | {"file": None} != _config("").effective()
 
 
 def commit(ctx: Contesto) -> list[str]:
@@ -414,18 +530,22 @@ def commit(ctx: Contesto) -> list[str]:
     cancellazioni, eventi. Restituisce i file scritti."""
     scritti: list[str] = []
     # 1. file nuovi (report, grafico, hook): calcolati adesso, dallo stato finale
-    for _descr, scrivi in ctx.file_nuovi:
-        out = scrivi(ctx)
-        scritti += [str(p) for p in (out or [])]
-    # 2. lo stato, solo i file il cui contenuto cambia
-    for rel, testo in _stato_su_disco(ctx).items():
-        if testo is None or testo == ctx.originali.get(rel):
-            continue
-        if rel == ".tcv-reviews.json" and ".tcv-reviews.json" in ctx.saltati:
-            continue  # mai toccare un file di una versione piu' nuova
-        _scrivi(ctx.dati / rel, testo)
-        ctx.originali[rel] = testo
-        scritti.append(str(ctx.dati / rel))
+    for scrivi in ctx.file_nuovi:
+        scritti += [str(p) for p in (scrivi(ctx) or [])]
+    # 2. lo stato: solo i file i cui dati cambiano
+    verdetti = [dict(r) for r in ctx.stato["verdetti"]]
+    if ".tcv-reviews.json" not in ctx.saltati and verdetti != (ctx.originali[".tcv-reviews.json"] or []):
+        _scrivi(ctx.dati / ".tcv-reviews.json", _verdetti_su_disco(ctx))
+        ctx.originali[".tcv-reviews.json"] = copy.deepcopy(verdetti)
+        scritti.append(str(ctx.dati / ".tcv-reviews.json"))
+    if ctx.stato["scansioni"] != (ctx.originali[".tcv-history.jsonl"] or []):
+        _scrivi(ctx.dati / ".tcv-history.jsonl", _storico_su_disco(ctx))
+        ctx.originali[".tcv-history.jsonl"] = copy.deepcopy(ctx.stato["scansioni"])
+        scritti.append(str(ctx.dati / ".tcv-history.jsonl"))
+    if _toml_cambiato(ctx):
+        _scrivi(ctx.dati / ".tcv.toml", ctx.stato["toml"])
+        ctx.originali[".tcv.toml"] = ctx.stato["toml"]
+        scritti.append(str(ctx.dati / ".tcv.toml"))
     # 3. le cancellazioni, se lo stato finale non usa piu' la cosa
     for tipo, rel in ctx.cancella:
         if tipo == "hook" and not ctx.stato["impostazioni"]["hook"]["installato"]:
@@ -434,7 +554,7 @@ def commit(ctx: Contesto) -> list[str]:
             if MARKER in (_leggi(path) or ""):
                 path.unlink()
                 scritti.append(str(path))
-    # 4. gli eventi
+    # 4. gli eventi, con lo stesso momento per tutti (regola 48)
     if ctx.eventi:
         path = ctx.dati / EVENTI
         righe = (_leggi(path) or "").splitlines()
@@ -444,7 +564,7 @@ def commit(ctx: Contesto) -> list[str]:
             n += 1
             righe.append(json.dumps({"n": n, "quando": quando, **e}, ensure_ascii=False))
         _scrivi(path, "\n".join(righe[-MAX_EVENTI:]) + "\n")
-    ctx.file_nuovi, ctx.cancella, ctx.eventi = [], [], []
+    ctx.file_nuovi, ctx.cancella, ctx.eventi, ctx.forza_toml = [], [], [], False
     return scritti
 
 
@@ -461,22 +581,31 @@ def leggi_eventi(dati: Path) -> list[dict]:
     out = []
     for riga in (_leggi(Path(dati) / EVENTI) or "").splitlines():
         try:
-            out.append(json.loads(riga))
+            e = json.loads(riga)
         except json.JSONDecodeError:
             continue
+        if isinstance(e, dict) and isinstance(e.get("n"), int):
+            out.append(e)
     return out
 
 
-# ------------------------------------------------------------- comandi
+# ------------------------------------------------------------- letture
 _SEV = ["critical", "high", "medium", "low", "info"]
 _RANK = {s: 4 - i for i, s in enumerate(_SEV)}
+CAMPI_RISULTATI = ["id", "nome", "severity", "category", "status", "baseline", "message"]
+CAMPI_VERDETTI = ["id", "nome", "verdict", "reason"]
+CAMPI_SCANSIONI = ["id", "nome", "security", "quality", "active", "suppressed", "new", "resolved"]
+CAMPI_STRUMENTI = ["id", "nome", "state", "description"]
+CAMPI_SOPPRESSIONI = ["posizione", "regola", "percorso", "strumento", "motivo"]
 
 
-def _riga_risultato(f: dict) -> str:
-    stato = "" if f.get("status") == "active" else " soppresso"
-    nuovo = " nuovo" if f.get("baseline") == "new" else ""
-    msg = " ".join(str(f.get("message", "")).split())
-    return f"{f['id'][:8]}  [{f.get('severity')}{nuovo}{stato}] {f['nome']}  {msg[:100]}"
+def _lista(voci: list[dict], campi: list[str]) -> dict:
+    dati = [proietta(v, campi) for v in voci]
+    return {"testo": testo_lista(dati, campi), "dati": dati}
+
+
+def _cosa(cosa: dict) -> dict:
+    return {"testo": testo_cosa(cosa), "dati": cosa, "ids": [cosa["id"]]}
 
 
 def _risultati_elenco(ctx, p):
@@ -495,108 +624,98 @@ def _risultati_elenco(ctx, p):
         cose = [f for f in cose if f.get("baseline") == "new"]
     if p.get("da_rivedere"):
         cose = [f for f in cose if f.get("status") == "active" and not f.get("review")]
-    return {"testo": [_riga_risultato(f) for f in cose], "dati": cose}
+    return _lista(cose, CAMPI_RISULTATI)
 
 
 def _risultati_leggi(ctx, p):
-    f = p["risultato"]
-    righe = [f"{f['id']}  {f['nome']}", f"gravita': {f.get('severity')}  categoria: {f.get('category')}  "
-             f"stato: {f.get('status')}", f"descrizione: {f.get('message')}"]
-    righe += [f"nota: {n}" for n in f.get("notes") or []]
-    if f.get("trace"):
-        righe.append("percorso dei dati:")
-        righe += [f"  {i}. {pp}:{ln} {t}" for i, (pp, ln, t) in enumerate(f["trace"], 1)]
-    for n, t in f.get("snippet") or []:
-        righe.append(f"{'>' if n == f.get('line') else ' '}{n:>5}  {t}")
-    return {"testo": "\n".join(righe), "dati": f, "ids": [f["id"]]}
+    return _cosa(p["risultato"])
 
 
 def _risultati_esporta(ctx, p):
-    if ctx.report is None:
-        raise ErroreComando("risultati.esporta: nessun report: eseguire prima «scansioni.esegui»")
     from tcv.cli import FORMATS, _formats
+
+    ammessi = [f for f in FORMATS if f != "sbom"]
     try:
         formati = _formats(p.get("formati"), ["html", "md"])
     except ValueError:
+        formati = None
+    if formati is None or "sbom" in formati:
         raise ErroreComando(f"risultati.esporta: formati: dato {_json(p.get('formati'))}, va bene: "
-                            f"{', '.join(f for f in FORMATS if f != 'sbom')}", "formati") from None
-    if "sbom" in formati:
-        raise ErroreComando(f"risultati.esporta: formati: dato {_json(p.get('formati'))}, va bene: "
-                            "json, html, sarif, md, review, dashboard (sbom richiede una scansione)", "formati")
+                            f"{elenco(ammessi)}", "formati")
+    if ctx.report is None:
+        return {"testo": "esportato niente: nessuna scansione (prima «scansioni.esegui»)",
+                "dati": {"file": []}}
 
     def scrivi(c):
         from tcv.cli import write_outputs
         from tcv.engine import ScanResult
         return write_outputs(ScanResult.from_report(c.report), c.dati / REPORT_DIR, formati)
 
-    ctx.file_nuovi.append(("report", scrivi))
-    return {"testo": f"esportati risultati {', '.join(formati)} in {REPORT_DIR}/"}
+    ctx.file_nuovi.append(scrivi)
+    file = [f"{REPORT_DIR}/{_NOMI_FILE[f]}" for f in formati]
+    return {"testo": f"esportati risultati {', '.join(formati)} in {REPORT_DIR}/", "dati": {"file": file}}
+
+
+_NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md",
+              "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html"}
 
 
 def _scansioni_esegui(ctx, p):
+    from tcv.cli import FORMATS, _formats
     from tcv.engine import scan
     from tcv.history import entry_for
+    from tcv.tools import all_tools
 
     try:
-        formati = ["json"] + [f for f in (p.get("formati") or "html").split(",") if f.strip() and f != "json"]
-        from tcv.cli import _formats
-        formati = _formats(",".join(formati), ["json"])
-    except ValueError as exc:
-        raise ErroreComando(f"scansioni.esegui: formati: dato {_json(p.get('formati'))}, va bene: {exc}",
-                            "formati") from None
+        formati = _formats(",".join(["json", p.get("formati") or "html"]), ["json"])
+    except ValueError:
+        raise ErroreComando(f"scansioni.esegui: formati: dato {_json(p.get('formati'))}, va bene: "
+                            f"{elenco(FORMATS)}", "formati") from None
+    formati = list(dict.fromkeys(formati))
+    nomi = [t.name for t in all_tools()]
     split = lambda v: [x.strip().lower() for x in v.split(",") if x.strip()] if v else None
+    for chiave in ("strumenti", "salta"):
+        sconosciuti = [n for n in split(p.get(chiave)) or [] if n not in nomi]
+        if sconosciuti:
+            raise ErroreComando(f"scansioni.esegui: {chiave}: dato {_json(p[chiave])}, va bene: {elenco(nomi)}",
+                                chiave)
     base = ctx.dati / REPORT_DIR / "report.json" if p.get("confronta") and ctx.report is not None else None
     try:
         result = scan(ctx.dati, only=split(p.get("strumenti")), skip=split(p.get("salta")),
                       baseline_path=base, untrusted=bool(p.get("non_fidato")), cache=p.get("cache"))
     except ValueError as exc:
-        chi = "strumenti" if "strumento sconosciuto" in str(exc) else None
-        valore = p.get("strumenti") if chi else None
-        if chi:
-            raise ErroreComando(f"scansioni.esegui: strumenti: dato {_json(valore)}, va bene: "
-                                f"{str(exc).split('disponibili: ')[-1].rstrip(')')}", chi) from None
-        raise ErroreComando(f"scansioni.esegui: {exc}") from None
+        raise ErroreComando(f"scansioni.esegui: --data: dato {_json(str(ctx.dati))}, va bene: "
+                            f"un progetto con un .tcv.toml valido ({exc})", "--data") from None
     voce = entry_for(result, __version__)
     voce = {"id": _id_scansione(voce), "nome": voce["date"], **voce}
     if p.get("storico", True):
         ctx.stato["scansioni"].append(voce)
     data = result.to_dict()
     ctx.report = data
-    ctx.stato["risultati"] = [{"id": f["fingerprint"], "nome": _etichetta(f), **f}
-                              for f in data["findings"] if f.get("fingerprint")]
+    ctx.stato["risultati"] = [voce_risultato(f) for f in data["findings"] if f.get("fingerprint")]
 
     def scrivi(c):
         from tcv.cli import write_outputs
         return write_outputs(result, c.dati / REPORT_DIR, formati)
 
-    ctx.file_nuovi.append(("report", scrivi))
+    ctx.file_nuovi.append(scrivi)
     ctx.ultimo = voce["id"]
     s = result.scores
-    testo = (f'eseguita {voce["id"][:8]} "{voce["nome"]}" sicurezza {s.security}/100 difetti {s.quality}/100 '
-             f"attivi {len(result.active)} soppressi {len(result.suppressed)}")
+    testo = (f'eseguita {voce["id"][:8]} "{voce["nome"]}" sicurezza={s.security} difetti={s.quality} '
+             f"attivi={len(result.active)} soppressi={len(result.suppressed)}")
     if result.baseline:
-        testo += f" nuovi {result.baseline.new} risolti {len(result.baseline.resolved)}"
+        testo += f" nuovi={result.baseline.new} risolti={len(result.baseline.resolved)}"
     if result.coverage_gaps():
-        testo += f" strumenti mancanti o falliti {len(result.coverage_gaps())}"
-    return {"testo": testo, "ids": [voce["id"]], "dati": {k: data[k] for k in
-                                                          ("scores", "summary", "coverage_gaps", "baseline")}}
+        testo += f" strumenti_mancanti_o_falliti={len(result.coverage_gaps())}"
+    return {"testo": testo, "ids": [voce["id"]], "dati": voce}
 
 
 def _scansioni_elenco(ctx, p):
-    cose = list(reversed(ctx.lista("scansioni")))
-    righe = [f"{e['id'][:8]}  {e['nome']}  sicurezza {e.get('security')}/100 difetti {e.get('quality')}/100 "
-             f"attivi {e.get('active')}" for e in cose]
-    return {"testo": righe, "dati": cose}
+    return _lista(ctx.lista("scansioni"), CAMPI_SCANSIONI)
 
 
 def _scansioni_leggi(ctx, p):
-    e = p["scansione"]
-    righe = [f"{e['id']}  {e['nome']}  versione {e.get('tcv_version')}  commit {e.get('commit') or '-'}",
-             f"sicurezza {e.get('security')}/100  difetti {e.get('quality')}/100  attivi {e.get('active')}  "
-             f"soppressi {e.get('suppressed')}  da rivedere {e.get('pending_review')}",
-             "per gravita': " + " ".join(f"{k}={v}" for k, v in (e.get("by_severity") or {}).items()),
-             "strumenti: " + ", ".join(e.get("tools_ok") or [])]
-    return {"testo": "\n".join(righe), "dati": e, "ids": [e["id"]]}
+    return _cosa(p["scansione"])
 
 
 def _scansioni_grafico(ctx, p):
@@ -607,26 +726,20 @@ def _scansioni_grafico(ctx, p):
         _scrivi(path, render_dashboard(c.dati.name, entries))
         return [path]
 
-    ctx.file_nuovi.append(("grafico", scrivi))
-    return {"testo": f"creato grafico {REPORT_DIR}/dashboard.html con {len(ctx.stato['scansioni'])} scansioni"}
+    ctx.file_nuovi.append(scrivi)
+    return {"testo": f"creato grafico {REPORT_DIR}/dashboard.html scansioni={len(ctx.stato['scansioni'])}",
+            "dati": {"file": f"{REPORT_DIR}/dashboard.html"}}
 
 
 def _verdetti_elenco(ctx, p):
     cose = ctx.lista("verdetti")
     if p.get("verdetto"):
         cose = [r for r in cose if r.get("verdict") == p["verdetto"]]
-    righe = [f"{r['id'][:8]}  {r.get('verdict')}  {r['nome']}  {str(r.get('reason', ''))[:80]}" for r in cose]
-    return {"testo": righe, "dati": cose}
+    return _lista(cose, CAMPI_VERDETTI)
 
 
 def _verdetti_leggi(ctx, p):
-    r = p["verdetto"]
-    righe = [f"{r['id']}  {r['nome']}", f"verdetto: {r.get('verdict')}", f"motivo: {r.get('reason')}"]
-    for chiave, etichetta in (("severity", "gravita'"), ("fix", "correzione"), ("reviewer", "revisore"),
-                              ("date", "data")):
-        if r.get(chiave):
-            righe.append(f"{etichetta}: {r[chiave]}")
-    return {"testo": "\n".join(righe), "dati": r, "ids": [r["id"]]}
+    return _cosa(p["verdetto"])
 
 
 def _controlla_verdetti(ctx, cid):
@@ -634,23 +747,20 @@ def _controlla_verdetti(ctx, cid):
         raise ErroreComando(f"{cid}: .tcv-reviews.json: scritto da una versione più nuova; non si tocca")
 
 
-def _salva_verdetto(ctx, v: dict, etichetta: str | None) -> bool:
-    """Aggiunge o sostituisce. True se era nuovo."""
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    voce = {k: v.get(k) for k in ("fingerprint", "verdict", "reason", "severity", "fix", "reviewer")}
-    voce["date"] = now
-    if etichetta:
-        voce["label"] = etichetta
-    voce = {"id": voce["fingerprint"], "nome": etichetta or voce["fingerprint"], **voce}
+def _salva_verdetto(ctx, v: dict, etichetta: str | None) -> tuple[dict, bool]:
+    """Aggiunge o sostituisce. Restituisce la voce e True se era nuova."""
+    voce = {"id": v["fingerprint"], "nome": etichetta or v["fingerprint"]}
+    voce.update({k: v.get(k) for k in _CAMPI_VERDETTO})
+    voce["date"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     lista = ctx.stato["verdetti"]
     for i, r in enumerate(lista):
         if r["id"] == voce["id"]:
-            if not etichetta and r.get("label"):
-                voce["label"] = voce["nome"] = r["label"]
+            if not etichetta:
+                voce["nome"] = r["nome"]
             lista[i] = voce
-            return False
+            return voce, False
     lista.append(voce)
-    return True
+    return voce, True
 
 
 def _verdetti_aggiungi(ctx, p):
@@ -658,14 +768,14 @@ def _verdetti_aggiungi(ctx, p):
     f = p["risultato"]
     motivo = p["motivo"].strip()
     if not motivo:
-        raise ErroreComando(f"verdetti.aggiungi: motivo: dato {_json(p['motivo'])}, va bene: un testo non vuoto",
+        raise ErroreComando(f"verdetti.aggiungi: motivo: dato {_json(p['motivo'])}, va bene: un motivo non vuoto",
                             "motivo")
-    nuovo = _salva_verdetto(ctx, {"fingerprint": f["id"], "verdict": p["verdetto"], "reason": motivo,
-                                  "severity": p.get("gravita"), "fix": p.get("correzione"),
-                                  "reviewer": p.get("revisore")}, f["nome"])
+    voce, nuovo = _salva_verdetto(ctx, {"fingerprint": f["id"], "verdict": p["verdetto"], "reason": motivo,
+                                        "severity": p.get("gravita"), "fix": p.get("correzione"),
+                                        "reviewer": p.get("revisore")}, f["nome"])
     ctx.ultimo = f["id"]
     fatto = "aggiunto" if nuovo else "cambiato"
-    return {"testo": f'{fatto} verdetto {f["id"][:8]} "{f["nome"]}" {p["verdetto"]}', "ids": [f["id"]]}
+    return {"testo": f'{fatto} {f["id"][:8]} "{f["nome"]}" {p["verdetto"]}', "ids": [f["id"]], "dati": voce}
 
 
 def _verdetti_importa(ctx, p):
@@ -677,19 +787,19 @@ def _verdetti_importa(ctx, p):
         path = Path.cwd() / path
     try:
         verdicts = validate_verdicts(json.loads(path.read_text(encoding="utf-8-sig")))
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        raise ErroreComando(f"verdetti.importa: file: dato {_json(p['file'])}, va bene: un file JSON di "
-                            f"verdetti valido ({exc})", "file") from None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        raise ErroreComando(f"verdetti.importa: file: dato {_json(p['file'])}, va bene: un file JSON di verdetti "
+                            "(formato di review.md)", "file") from None
     nomi = {f["id"]: f["nome"] for f in ctx.lista("risultati")}
-    nuovi = 0
-    ids = []
+    voci, nuovi = [], 0
     for v in verdicts:
-        nuovi += _salva_verdetto(ctx, v, nomi.get(v["fingerprint"]))
-        ids.append(v["fingerprint"])
-    if ids:
-        ctx.ultimo = ids[-1]
-    return {"testo": f"importati {len(verdicts)} verdetti da {p['file']}: {nuovi} nuovi, "
-                     f"{len(verdicts) - nuovi} cambiati", "ids": ids}
+        voce, nuovo = _salva_verdetto(ctx, v, nomi.get(v["fingerprint"]))
+        voci.append(voce)
+        nuovi += nuovo
+    if voci:
+        ctx.ultimo = voci[-1]["id"]
+    return {"testo": f"importati verdetti {p['file']} nuovi={nuovi} cambiati={len(voci) - nuovi}",
+            "ids": [v["id"] for v in voci], "dati": voci}
 
 
 def _verdetti_elimina(ctx, p):
@@ -698,64 +808,48 @@ def _verdetti_elimina(ctx, p):
     ctx.stato["verdetti"] = [x for x in ctx.stato["verdetti"] if x["id"] != r["id"]]
     if ctx.ultimo == r["id"]:
         ctx.ultimo = None
-    return {"testo": f'eliminato verdetto {r["id"][:8]} "{r["nome"]}"', "ids": [r["id"]]}
+    return {"testo": f'eliminato {r["id"][:8]} "{r["nome"]}"', "ids": [r["id"]], "dati": {"id": r["id"]}}
 
 
 def _strumenti_elenco(ctx, p):
     cose = ctx.lista("strumenti")
     if p.get("stato"):
         cose = [t for t in cose if t["state"] == p["stato"]]
-    righe = [f"{t['id']:<14} {t['state']:<8} {t['description']}" for t in cose]
-    return {"testo": righe, "dati": cose}
+    return _lista(cose, CAMPI_STRUMENTI)
 
 
 def _strumenti_leggi(ctx, p):
-    t = p["strumento"]
-    righe = [f"{t['id']}: {t['description']}", f"stato: {t['state']}"]
-    if t.get("executable"):
-        righe.append(f"programma: {t['executable']}")
-    if t.get("install"):
-        righe.append(f"installa: {t['install']}")
-    if t.get("note"):
-        righe.append(f"nota: {t['note']}")
-    if t.get("runs_project_code"):
-        righe.append("esegue codice del progetto: saltato con non_fidato=true")
-    if t.get("license"):
-        righe.append(f"licenza: {t['license']}")
-    return {"testo": "\n".join(righe), "dati": t, "ids": [t["id"]]}
+    return _cosa(p["strumento"])
 
 
 def _impostazioni_leggi(ctx, p):
     imp = ctx.stato["impostazioni"]
-    righe = [f"file .tcv.toml: {'si' if imp['file'] else 'no (valori predefiniti)'}"]
-    righe += [f"{k} = {_json(imp[k])}" for k in IMPOSTAZIONI]
-    righe.append(f"soppressioni: {len(imp['soppressioni'])}")
-    h = imp["hook"]
-    righe.append("hook: " + (f"installato, soglia {h['soglia']}" if h["installato"]
-                             else "un altro hook pre-commit" if h["altro_hook"] else "non installato"))
-    righe += [f"avviso: {a}" for a in imp["avvisi"]]
-    return {"testo": "\n".join(righe), "dati": imp}
+    return {"testo": testo_cosa(imp), "dati": imp}
+
+
+def _controlla_toml(ctx, cid):
+    if ".tcv.toml" in ctx.rotti:
+        raise ErroreComando(f"{cid}: .tcv.toml: non si legge ({ctx.rotti['.tcv.toml']}); va corretto a mano")
 
 
 def _rileggi_toml(ctx, cid: str, testo: str) -> None:
-    from tcv.toml_edit import parse
     try:
-        parse(testo)
         ctx.stato["impostazioni"] = _impostazioni(ctx, testo)
-    except ErroreComando as exc:
-        raise ErroreComando(f"{cid}: {str(exc).split(': ', 1)[-1]}") from None
-    except Exception as exc:
+    except ValueError as exc:
         raise ErroreComando(f"{cid}: .tcv.toml non valido dopo la modifica: {exc}") from None
     ctx.stato["toml"] = testo
 
 
 def _impostazioni_crea(ctx, p):
     from tcv.config import TEMPLATE
+
     if ctx.stato["toml"] and not p.get("sovrascrivi"):
-        raise ErroreComando("impostazioni.crea: sovrascrivi: dato niente, va bene: true (.tcv.toml esiste gia')",
+        raise ErroreComando("impostazioni.crea: sovrascrivi: dato niente, va bene: true (.tcv.toml esiste già)",
                             "sovrascrivi")
     _rileggi_toml(ctx, "impostazioni.crea", TEMPLATE)
-    return {"testo": "creato .tcv.toml con i valori predefiniti commentati"}
+    ctx.rotti.pop(".tcv.toml", None)
+    ctx.forza_toml = True
+    return {"testo": "creato .tcv.toml con i valori predefiniti commentati", "dati": ctx.stato["impostazioni"]}
 
 
 def _impostazioni_cambia(ctx, p):
@@ -763,10 +857,9 @@ def _impostazioni_cambia(ctx, p):
     from tcv.toml_edit import set_value, unset_value
     from tcv.tools import all_tools
 
-    if not p:
-        return {"testo": "cambiate impostazioni: niente da cambiare"}
+    _controlla_toml(ctx, "impostazioni.cambia")
     testo = ctx.stato["toml"] or TEMPLATE
-    nomi_strumenti = {t.name for t in all_tools()}
+    nomi_strumenti = [t.name for t in all_tools()]
     for nome, valore in p.items():
         sez, chiave, spec = IMPOSTAZIONI[nome]
         if spec["tipo"] == "list" and not all(isinstance(v, str) for v in valore):
@@ -776,7 +869,7 @@ def _impostazioni_cambia(ctx, p):
             sconosciuti = [v for v in valore if v.lower() not in nomi_strumenti]
             if sconosciuti:
                 raise ErroreComando(f"impostazioni.cambia: disattiva: dato {_json(valore)}, va bene: "
-                                    f"nomi di strumenti: {', '.join(sorted(nomi_strumenti))}", nome)
+                                    f"{elenco(nomi_strumenti)}", nome)
             valore = [v.lower() for v in valore]
         if nome == "timeout" and not 10 <= valore <= 86400:
             raise ErroreComando(f"impostazioni.cambia: timeout: dato {valore}, va bene: da 10 a 86400", nome)
@@ -785,48 +878,46 @@ def _impostazioni_cambia(ctx, p):
                                 nome)
         testo = unset_value(testo, sez, chiave) if nome == "soglia" and valore == "none" \
             else set_value(testo, sez, chiave, valore)
-    _rileggi_toml(ctx, "impostazioni.cambia", testo)
-    dettagli = " ".join(f"{k}={_json(v) if not isinstance(v, str) else v}" for k, v in p.items())
-    return {"testo": f"cambiate impostazioni {dettagli}"}
+    if p:
+        _rileggi_toml(ctx, "impostazioni.cambia", testo)
+    dettagli = " ".join(f"{k}={valore_testo(v)}" for k, v in p.items())
+    return {"testo": f"cambiate impostazioni {dettagli}".rstrip(), "dati": ctx.stato["impostazioni"]}
 
 
 def _soppressioni_elenco(ctx, p):
-    cose = ctx.stato["impostazioni"]["soppressioni"]
-    righe = [f"{s['posizione']}  {s['regola']}" + (f" in {s['percorso']}" if s["percorso"] else "")
-             + (f" ({s['strumento']})" if s["strumento"] else "") + f"  {s['motivo']}" for s in cose]
-    return {"testo": righe, "dati": cose}
+    return _lista(ctx.stato["impostazioni"]["soppressioni"], CAMPI_SOPPRESSIONI)
 
 
 def _soppressioni_aggiungi(ctx, p):
     from tcv.config import TEMPLATE
     from tcv.toml_edit import append_table
 
-    if not p["motivo"].strip():
-        raise ErroreComando(f"soppressioni.aggiungi: motivo: dato {_json(p['motivo'])}, va bene: un testo non vuoto",
-                            "motivo")
-    if not p["regola"].strip():
-        raise ErroreComando(f"soppressioni.aggiungi: regola: dato {_json(p['regola'])}, va bene: un id di regola, "
-                            "es. B608", "regola")
+    _controlla_toml(ctx, "soppressioni.aggiungi")
+    for nome in ("regola", "motivo"):
+        if not p[nome].strip():
+            raise ErroreComando(f"soppressioni.aggiungi: {nome}: dato {_json(p[nome])}, va bene: un testo non vuoto",
+                                nome)
     testo = append_table(ctx.stato["toml"] or TEMPLATE, "suppress",
                          {"rule": p["regola"].strip(), "path": p.get("percorso"), "tool": p.get("strumento"),
                           "reason": p["motivo"].strip()})
     _rileggi_toml(ctx, "soppressioni.aggiungi", testo)
     pos = len(ctx.stato["impostazioni"]["soppressioni"]) - 1
-    dove = f" in {p['percorso']}" if p.get("percorso") else ""
-    return {"testo": f"aggiunta soppressione {pos} {p['regola']}{dove}"}
+    dove = f" percorso={p['percorso']}" if p.get("percorso") else ""
+    return {"testo": f"aggiunta soppressione {pos} {p['regola'].strip()}{dove}", "dati": ctx.stato["impostazioni"]}
 
 
 def _soppressioni_elimina(ctx, p):
     from tcv.toml_edit import remove_table
 
+    _controlla_toml(ctx, "soppressioni.elimina")
     cose = ctx.stato["impostazioni"]["soppressioni"]
     pos = p["posizione"]
     if not 0 <= pos < len(cose):
-        va = f"da 0 a {len(cose) - 1}" if cose else "nessuna soppressione presente"
+        va = f"da 0 a {len(cose) - 1}" if cose else "niente"
         raise ErroreComando(f"soppressioni.elimina: posizione: dato {pos}, va bene: {va}", "posizione")
     regola = cose[pos]["regola"]
     _rileggi_toml(ctx, "soppressioni.elimina", remove_table(ctx.stato["toml"], "suppress", pos))
-    return {"testo": f"eliminata soppressione {pos} {regola}"}
+    return {"testo": f"eliminata soppressione {pos} {regola}", "dati": ctx.stato["impostazioni"]}
 
 
 def _hook_installa(ctx, p):
@@ -834,9 +925,10 @@ def _hook_installa(ctx, p):
 
     h = ctx.stato["impostazioni"]["hook"]
     if not h["git"]:
-        raise ErroreComando(f"impostazioni.installa_hook: {ctx.dati} non e' un repository Git")
+        raise ErroreComando(f"impostazioni.installa_hook: --data: dato {_json(str(ctx.dati))}, va bene: "
+                            "un repository Git", "--data")
     if h["altro_hook"] and not p.get("forza"):
-        raise ErroreComando("impostazioni.installa_hook: forza: dato niente, va bene: true (esiste gia' un hook "
+        raise ErroreComando("impostazioni.installa_hook: forza: dato niente, va bene: true (esiste già un hook "
                             "pre-commit non creato da THE CODE VERIFIER)", "forza")
     soglia = p.get("soglia", "high")
     h.update(installato=True, soglia=soglia, altro_hook=False)
@@ -850,23 +942,23 @@ def _hook_installa(ctx, p):
             path.chmod(path.stat().st_mode | 0o111)
         return [path]
 
-    ctx.file_nuovi.append(("hook", scrivi))
-    return {"testo": f"installato hook pre-commit soglia={soglia}"}
+    ctx.file_nuovi.append(scrivi)
+    return {"testo": f"installato hook pre-commit soglia={soglia}", "dati": ctx.stato["impostazioni"]}
 
 
 def _hook_rimuovi(ctx, p):
     h = ctx.stato["impostazioni"]["hook"]
-    if not h["installato"]:
-        return {"testo": "rimosso hook pre-commit: niente da rimuovere"}
-    h.update(installato=False, soglia=None)
-    ctx.cancella.append(("hook", ".git/hooks/pre-commit"))
-    return {"testo": "rimosso hook pre-commit"}
+    if h["installato"]:
+        h.update(installato=False, soglia=None)
+        ctx.cancella.append(("hook", ".git/hooks/pre-commit"))
+        return {"testo": "rimosso hook pre-commit", "dati": ctx.stato["impostazioni"]}
+    return {"testo": "rimosso hook pre-commit: niente da rimuovere", "dati": ctx.stato["impostazioni"]}
 
 
 # ----------------------------------------------------------- definizioni
-_REF = lambda tipo, aiuto: {"tipo": tipo, "obbligatorio": True, "aiuto": aiuto}
-_CAMPI_RISULTATI = ("campi: id, nome, tool, rule_id, message, severity, category, path, line, cwe, status, "
-                    "notes, also_reported_by, fixed_in, baseline, review, trace, snippet, fingerprint")
+def _ref(tipo: str, aiuto: str) -> dict:
+    return {"tipo": tipo, "obbligatorio": True, "aiuto": aiuto}
+
 
 definisci("risultati.elenco", sommario="i risultati dell'ultima scansione, dal piu' urgente",
           parametri={
@@ -879,15 +971,16 @@ definisci("risultati.elenco", sommario="i risultati dell'ultima scansione, dal p
               "nuovi": {"tipo": "boolean", "aiuto": "solo i nuovi rispetto al confronto"},
               "da_rivedere": {"tipo": "boolean", "aiuto": "solo gli attivi senza verdetto"},
           },
-          esempio={"gravita": "medium"}, esegui=_risultati_elenco, lettura=True, note=_CAMPI_RISULTATI)
+          esempio={"gravita": "medium"}, esegui=_risultati_elenco, lettura=True, campi=CAMPI_RISULTATI,
+          note="nome = strumento/regola percorso:riga. Per tutti i campi: risultati.leggi; per le domande: tcv py")
 definisci("risultati.leggi", sommario="un risultato con codice attorno, note e percorso dei dati",
-          parametri={"risultato": _REF("risultato", "id, nome (strumento/regola percorso:riga) o inizio dell'id")},
-          esempio={"risultato": "9e6e6d85"}, esegui=_risultati_leggi, lettura=True, note=_CAMPI_RISULTATI)
+          parametri={"risultato": _ref("risultato", "id, nome (strumento/regola percorso:riga) o inizio dell'id")},
+          esempio={"risultato": "9e6e6d85"}, esegui=_risultati_leggi, lettura=True)
 definisci("risultati.esporta", sommario="riscrive il report dell'ultima scansione in altri formati",
           parametri={"formati": {"tipo": "string", "aiuto": "separati da virgola: html, md, sarif, review, json, "
                                                             "dashboard (default: html,md)"}},
           esempio={"formati": "md,sarif"}, esegui=_risultati_esporta,
-          note=f"scrive in {REPORT_DIR}/; non rifa' la scansione")
+          note=f"scrive in {REPORT_DIR}/; non rifà la scansione")
 definisci("scansioni.esegui", sommario="analizza il progetto e salva report, risultati e storico",
           parametri={
               "strumenti": {"tipo": "string", "aiuto": "solo questi, separati da virgola (default: tutti)"},
@@ -900,38 +993,37 @@ definisci("scansioni.esegui", sommario="analizza il progetto e salva report, ris
               "storico": {"tipo": "boolean", "aiuto": "registra in .tcv-history.jsonl (default: true)"},
           },
           esempio={"strumenti": "supplychain,secrets", "confronta": True}, esegui=_scansioni_esegui,
-          note="Lancia gli strumenti installati: puo' durare minuti. Con --dry-run analizza e non scrive niente. "
-               "$last diventa la scansione nuova.")
-definisci("scansioni.elenco", sommario="le scansioni registrate, dalla piu' recente",
-          parametri={}, esempio={}, esegui=_scansioni_elenco, lettura=True,
-          note="campi: id, nome, date, tcv_version, commit, security, quality, active, suppressed, by_severity, "
-               "security_by_severity, by_category, top_rules, tools_ok, coverage_gaps, pending_review, new, resolved")
+          note="Lancia gli strumenti installati: può durare minuti. Con --dry-run analizza e non scrive niente. "
+               "Nello stesso script $last è la scansione nuova.")
+definisci("scansioni.elenco", sommario="le scansioni registrate, dalla piu' vecchia",
+          parametri={}, esempio={}, esegui=_scansioni_elenco, lettura=True, campi=CAMPI_SCANSIONI,
+          note="nome = data della scansione (UTC)")
 definisci("scansioni.leggi", sommario="una scansione registrata: punteggi e conteggi",
-          parametri={"scansione": _REF("scansione", "id, data (nome) o inizio dell'id")},
+          parametri={"scansione": _ref("scansione", "id, data (nome) o inizio dell'id")},
           esempio={"scansione": "2026-12-21T09:00:00+00:00"}, esegui=_scansioni_leggi, lettura=True)
 definisci("scansioni.grafico", sommario="crea il grafico dell'andamento delle scansioni",
           parametri={}, esempio={}, esegui=_scansioni_grafico, note=f"scrive {REPORT_DIR}/dashboard.html")
 definisci("verdetti.elenco", sommario="i verdetti della revisione salvati nel progetto",
           parametri={"verdetto": {"tipo": "string", "valori": ["false_positive", "confirmed", "uncertain"]}},
-          esempio={}, esegui=_verdetti_elenco, lettura=True,
-          note="campi: id, nome, fingerprint, verdict, reason, severity, fix, reviewer, date, label")
+          esempio={}, esegui=_verdetti_elenco, lettura=True, campi=CAMPI_VERDETTI,
+          note="l'id di un verdetto e' l'id del risultato giudicato")
 definisci("verdetti.leggi", sommario="un verdetto con motivo e correzione",
-          parametri={"verdetto": _REF("verdetto", "id (impronta del risultato), nome o inizio dell'id")},
+          parametri={"verdetto": _ref("verdetto", "id (quello del risultato), nome o inizio dell'id")},
           esempio={"verdetto": "9e6e6d85"}, esegui=_verdetti_leggi, lettura=True)
 definisci("verdetti.aggiungi", sommario="decide se un risultato e' un problema reale; vale finche' il codice non cambia",
           parametri={
-              "risultato": _REF("risultato", "il risultato da giudicare"),
+              "risultato": _ref("risultato", "il risultato da giudicare"),
               "verdetto": {"tipo": "string", "obbligatorio": True,
                            "valori": ["false_positive", "confirmed", "uncertain"]},
-              "motivo": {"tipo": "string", "obbligatorio": True, "aiuto": "perche' (obbligatorio)"},
-              "gravita": {"tipo": "string", "valori": _SEV, "aiuto": "gravita' corretta, se diversa"},
+              "motivo": {"tipo": "string", "obbligatorio": True, "aiuto": "perché (obbligatorio)"},
+              "gravita": {"tipo": "string", "valori": _SEV, "aiuto": "gravità corretta, se diversa"},
               "correzione": {"tipo": "string", "aiuto": "correzione proposta"},
               "revisore": {"tipo": "string", "aiuto": "chi ha deciso"},
           },
           esempio={"risultato": "9e6e6d85", "verdetto": "false_positive",
                    "motivo": "la colonna viene da un elenco fisso"},
           esegui=_verdetti_aggiungi,
-          note="Un verdetto gia' presente per lo stesso risultato viene sostituito. Si vede nel report dalla "
+          note="Un verdetto già presente per lo stesso risultato viene sostituito. Si vede nel report dalla "
                "scansione successiva.")
 definisci("verdetti.importa", sommario="salva i verdetti di un file JSON (formato di review.md)",
           parametri={"file": {"tipo": "string", "obbligatorio": True,
@@ -939,15 +1031,13 @@ definisci("verdetti.importa", sommario="salva i verdetti di un file JSON (format
           esempio={"file": "verdetti.json"}, esegui=_verdetti_importa,
           note='Formato: {"reviews": [{"fingerprint", "verdict", "reason", "severity"?, "fix"?}]}')
 definisci("verdetti.elimina", sommario="toglie un verdetto: il risultato torna da rivedere",
-          parametri={"verdetto": _REF("verdetto", "il verdetto da togliere")},
+          parametri={"verdetto": _ref("verdetto", "il verdetto da togliere")},
           esempio={"verdetto": "9e6e6d85"}, esegui=_verdetti_elimina, irreversibile=True)
 definisci("strumenti.elenco", sommario="gli strumenti di analisi e se sono installati",
           parametri={"stato": {"tipo": "string", "valori": ["ok", "missing", "skipped"]}},
-          esempio={"stato": "missing"}, esegui=_strumenti_elenco, lettura=True,
-          note="campi: id, nome, name, state, description, executable, install, note, runs_project_code, "
-               "cacheable, builtin, license")
+          esempio={"stato": "missing"}, esegui=_strumenti_elenco, lettura=True, campi=CAMPI_STRUMENTI)
 definisci("strumenti.leggi", sommario="uno strumento: stato, programma, come installarlo",
-          parametri={"strumento": _REF("strumento", "nome, es. bandit")},
+          parametri={"strumento": _ref("strumento", "nome, es. bandit")},
           esempio={"strumento": "supplychain"}, esegui=_strumenti_leggi, lettura=True)
 definisci("impostazioni.leggi", sommario="le impostazioni del progetto (.tcv.toml) e lo stato dell'hook Git",
           parametri={}, esempio={}, esegui=_impostazioni_leggi, lettura=True)
@@ -957,14 +1047,20 @@ definisci("impostazioni.crea", sommario="crea .tcv.toml con tutti i valori prede
 definisci("impostazioni.cambia", sommario="cambia una o piu' impostazioni di .tcv.toml (i commenti restano)",
           parametri={nome: spec for nome, (_s, _k, spec) in IMPOSTAZIONI.items()},
           esempio={"soglia": "high", "escludi": ["vendor/"]}, esegui=_impostazioni_cambia,
-          note="Liste: escludi='[\"vendor/\"]' oppure --params-file. Crea .tcv.toml se manca.")
+          note="Crea .tcv.toml se manca e i valori sono diversi da quelli predefiniti.")
+definisci("impostazioni.installa_hook", sommario="hook Git che blocca i commit con nuovi problemi di sicurezza",
+          parametri={"soglia": {"tipo": "string", "valori": _SEV, "aiuto": "default: high"},
+                     "forza": {"tipo": "boolean", "aiuto": "sostituisce un hook pre-commit di altri"}},
+          esempio={"soglia": "high"}, esegui=_hook_installa,
+          note="Scrive .git/hooks/pre-commit. Saltarlo una volta: git commit --no-verify")
+definisci("impostazioni.rimuovi_hook", sommario="toglie l'hook Git di THE CODE VERIFIER",
+          parametri={}, esempio={}, esegui=_hook_rimuovi)
 definisci("soppressioni.elenco", sommario="le soppressioni [[suppress]] di .tcv.toml, con la posizione",
-          parametri={}, esempio={}, esegui=_soppressioni_elenco, lettura=True,
-          note="campi: id, posizione, regola, percorso, strumento, motivo (id = posizione)")
+          parametri={}, esempio={}, esegui=_soppressioni_elenco, lettura=True, campi=CAMPI_SOPPRESSIONI)
 definisci("soppressioni.aggiungi", sommario="nasconde una regola (in un percorso) con il motivo, che resta nel report",
           parametri={
               "regola": {"tipo": "string", "obbligatorio": True, "aiuto": "id della regola, es. B608"},
-              "motivo": {"tipo": "string", "obbligatorio": True, "aiuto": "perche' non e' un problema"},
+              "motivo": {"tipo": "string", "obbligatorio": True, "aiuto": "perché non è un problema"},
               "percorso": {"tipo": "string", "aiuto": "glob relativo al progetto, es. src/db.py"},
               "strumento": {"tipo": "string", "aiuto": "solo per questo strumento"},
           },
@@ -973,13 +1069,6 @@ definisci("soppressioni.aggiungi", sommario="nasconde una regola (in un percorso
 definisci("soppressioni.elimina", sommario="toglie una soppressione da .tcv.toml",
           parametri={"posizione": {"tipo": "integer", "obbligatorio": True, "aiuto": "da soppressioni.elenco"}},
           esempio={"posizione": 0}, esegui=_soppressioni_elimina, irreversibile=True)
-definisci("impostazioni.installa_hook", sommario="hook Git che blocca i commit con nuovi problemi di sicurezza",
-          parametri={"soglia": {"tipo": "string", "valori": _SEV, "aiuto": "default: high"},
-                     "forza": {"tipo": "boolean", "aiuto": "sostituisce un hook pre-commit di altri"}},
-          esempio={"soglia": "high"}, esegui=_hook_installa,
-          note="Scrive .git/hooks/pre-commit. Saltarlo una volta: git commit --no-verify")
-definisci("impostazioni.rimuovi_hook", sommario="toglie l'hook Git di THE CODE VERIFIER",
-          parametri={}, esempio={}, esegui=_hook_rimuovi)
 
 
 # ----------------------------------------------------------------- stato
@@ -991,16 +1080,16 @@ def riassunto(ctx: Contesto) -> dict:
         "aree": {a: len(ctx.lista(a)) for a in AREE},
         "impostazioni": {k: imp[k] for k in STATO_IMPOSTAZIONI},
         "saltati": list(ctx.saltati),
+        "motore": None,
         "ultimo_evento": _ultimo_evento((_leggi(ctx.dati / EVENTI) or "").splitlines()),
     }
 
 
 def righe_stato(ctx: Contesto) -> list[str]:
     r = riassunto(ctx)
-    righe = [f"{r['programma']} {r['versione']}"]
+    righe = [f"{r['programma']} {r['versione'] or '-'}"]
     righe += [f"{a}: {n}" for a, n in r["aree"].items()]
-    righe.append("impostazioni: " + " ".join(
-        f"{k}={v if isinstance(v, str) else _json(v)}" for k, v in r["impostazioni"].items()))
+    righe.append("impostazioni: " + " ".join(f"{k}={valore_testo(v)}" for k, v in r["impostazioni"].items()))
     if r["saltati"]:
         righe.append(f"saltati, scritti da una versione più nuova: {', '.join(r['saltati'])}")
     righe.append(f"ultimo evento: {r['ultimo_evento']}")

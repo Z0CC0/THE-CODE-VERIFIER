@@ -1,5 +1,3 @@
-import json
-
 from tcv.cli import main
 from tcv.history import HISTORY_FILENAME, load, render_dashboard
 

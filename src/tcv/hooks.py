@@ -2,8 +2,8 @@
 
 `tcv hook install` (command `impostazioni.installa_hook`) writes
 `.git/hooks/pre-commit`. The hook runs only the
-fast tools and compares with the last saved report, so it blocks only on
-problems introduced by the commit.
+fast tools on the files of the commit (--staged) and compares with the last
+saved report, so it blocks only on problems introduced by the commit.
 """
 
 from __future__ import annotations
@@ -23,10 +23,10 @@ def hook_script(fail_on: str, tools: str) -> str:
 # Saltare una volta: git commit --no-verify
 BASE="tcv-report/report.json"
 if [ -f "$BASE" ]; then
-  "{python}" -m tcv scan . --only {tools} --format json --out .git/tcv-hook --quiet --no-history \\
+  "{python}" -m tcv scan . --only {tools} --format json --out .git/tcv-hook --quiet --no-history --staged \\
     --baseline "$BASE" --fail-on {fail_on} --only-new
 else
-  "{python}" -m tcv scan . --only {tools} --format json --out .git/tcv-hook --quiet --no-history \\
+  "{python}" -m tcv scan . --only {tools} --format json --out .git/tcv-hook --quiet --no-history --staged \\
     --fail-on {fail_on}
 fi
 status=$?

@@ -64,6 +64,10 @@ class Tool(ABC):
     def applicable(self, ctx: ProjectContext) -> tuple[bool, str]:
         return True, ""
 
+    def relevant(self, ctx: ProjectContext) -> bool:
+        """With --changed: can the changed files produce findings for this tool?"""
+        return True
+
     def cache_options(self, cfg: Config) -> dict:
         """Settings that change this tool's output (part of the cache key)."""
         return {}
@@ -84,7 +88,11 @@ class Tool(ABC):
             return ToolRun(self.name, ToolState.SKIPPED,
                            "progetto non fidato: questo strumento esegue codice del progetto")
         ok, reason = self.applicable(ctx)
+        if ok and ctx.changed is not None and not self.relevant(ctx):
+            ok, reason = False, "nessun file cambiato che lo riguardi"
         if not ok:
+            if ctx.changed is not None and reason and "cambiat" not in reason:
+                reason += " tra i file cambiati"
             return ToolRun(self.name, ToolState.SKIPPED, reason)
         state, detail = self.availability()
         if state is not ToolState.OK:

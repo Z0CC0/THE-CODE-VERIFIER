@@ -101,6 +101,11 @@ def render_html(result: ScanResult) -> str:
     warns = "".join(f"<li>{escape(w)}</li>" for w in d.get("warnings") or [])
     if warns:
         gaps_html += f"<div class='warn'><b>Avvisi</b><ul>{warns}</ul></div>"
+    if d.get("changed"):
+        base = d["changed"]["base"]
+        quali = "nell'area di stage" if base == "stage" else f"cambiati rispetto a {escape(str(base))}"
+        gaps_html += (f"<div class='warn'><b>Scansione parziale</b>: solo i file {quali} "
+                      f"({d['changed']['files']}).</div>")
     if d["project"].get("untrusted"):
         gaps_html += ("<div class='warn'><b>Progetto non fidato</b>: saltati gli strumenti che eseguono "
                       "codice del progetto.</div>")
@@ -213,6 +218,10 @@ def render_markdown(result: ScanResult, limit: int = 25) -> str:
         b = result.baseline
         lines += [f"Rispetto alla scansione precedente: **{b.new} nuovi**, {b.existing} gia presenti, "
                   f"{len(b.resolved)} risolti.", ""]
+    if result.changed:
+        base = result.changed["base"]
+        quali = "nell'area di stage" if base == "stage" else f"cambiati rispetto a `{base}`"
+        lines += [f"Scansione parziale: solo i file {quali} ({result.changed['files']}).", ""]
     gaps = result.coverage_gaps()
     if gaps:
         lines += ["**Copertura incompleta:**", ""] + [f"- {g}" for g in gaps] + [""]

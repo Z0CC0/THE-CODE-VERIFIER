@@ -42,7 +42,7 @@ class SupplyChain(Tool):
         read = lambda rel: (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
         out: list[Finding] = []
         compose = set(ctx.iac.get("compose", []))
-        for rel in ctx.files:
+        for rel in ctx.scan_files:
             name = PurePosixPath(rel).name
             if name.startswith("requirements") and name.endswith(".txt"):
                 out += check_requirements(rel, read(rel))

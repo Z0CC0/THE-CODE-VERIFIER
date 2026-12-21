@@ -488,7 +488,7 @@ class Supabase(Tool):
             if text:
                 out += check_sql(rel, text, state)
         out += finish_sql(state)
-        for rel in ctx.files:
+        for rel in ctx.scan_files:
             name = PurePosixPath(rel).name
             if name == "config.toml" and "supabase" in rel.lower():
                 out += check_config(rel, _read(ctx.root / rel))

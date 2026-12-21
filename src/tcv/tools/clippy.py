@@ -66,6 +66,9 @@ class Clippy(Tool):
     def applicable(self, ctx: ProjectContext):
         return (bool(ctx.cargo_manifests), "nessun Cargo.toml")
 
+    def relevant(self, ctx: ProjectContext):
+        return ctx.has_language("rust") or ctx.touches(ctx.cargo_manifests)
+
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         read = lambda rel: (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
         findings: list[Finding] = []

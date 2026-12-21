@@ -76,9 +76,35 @@ class ProjectContext:
     excluded: list[str] = field(default_factory=list)
     markers: dict[str, list[str]] = field(default_factory=dict)  # ecosystem -> build files
     iac: dict[str, list[str]] = field(default_factory=dict)      # technology -> files
+    changed: set[str] | None = None        # --changed / --staged: only these files count
+    changed_base: str | None = None
+    changed_languages: dict[str, int] = field(default_factory=dict)
 
     def has_language(self, lang: str) -> bool:
+        """Is there a file in this language? With --changed: among the changed files."""
+        if self.changed is not None:
+            return self.changed_languages.get(lang, 0) > 0
         return self.languages.get(lang, 0) > 0
+
+    @property
+    def scan_files(self) -> list[str]:
+        """The files a per-file check should read: all, or only the changed ones."""
+        if self.changed is None:
+            return self.files
+        return [f for f in self.files if f in self.changed]
+
+    def touches(self, paths) -> bool:
+        """Without --changed always True; with it, True if one of `paths` changed."""
+        return self.changed is None or any(p in self.changed for p in paths)
+
+    def limit_to(self, changed: set[str], base: str) -> None:
+        self.changed = set(changed)
+        self.changed_base = base
+        self.changed_languages = {}
+        for f in self.scan_files:
+            lang = LANGUAGE_BY_EXT.get(os.path.splitext(f)[1].lower())
+            if lang:
+                self.changed_languages[lang] = self.changed_languages.get(lang, 0) + 1
 
     def has_marker(self, name: str) -> bool:
         return bool(self.markers.get(name))
@@ -194,6 +220,42 @@ def build_context(root: Path, exclude: list[str] | None = None,
                 except OSError:
                     pass
     return ctx
+
+
+def git_changed(root: Path, ref: str | None = "HEAD", staged: bool = False) -> set[str]:
+    """Files changed in the working tree, relative to `root`.
+
+    - staged: only what is in the index (what the next commit contains);
+    - ref "HEAD": changes not committed yet, untracked files included;
+    - another ref (a branch, a commit): everything changed since the point where
+      the current branch left it (merge-base), untracked files included.
+    Deleted files are not listed: there is nothing left to analyse.
+    """
+    from tcv.runner import first_line, run, safe_arg, which
+
+    git = which("git")
+    if not git:
+        raise ValueError("--changed e --staged richiedono git installato")
+
+    def g(*args: str) -> list[str]:
+        res = run([git, "-c", "core.quotepath=off", *args], cwd=root, timeout=120)
+        if res.returncode != 0:
+            raise ValueError(f"git {args[0]}: {first_line(res.stderr) or res.returncode}")
+        return [p for p in res.stdout.split("\0") if p]
+
+    inside = run([git, "rev-parse", "--is-inside-work-tree"], cwd=root, timeout=60)
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        raise ValueError(f"{root} non e' dentro un repository Git: --changed e --staged non si possono usare")
+    if staged:
+        return set(g("diff", "--cached", "--name-only", "--relative", "--diff-filter=ACMR", "-z"))
+    base = safe_arg(ref or "HEAD", "--changed")
+    if base != "HEAD":
+        mb = run([git, "merge-base", base, "HEAD"], cwd=root, timeout=60)
+        if mb.returncode != 0 or not mb.stdout.strip():
+            raise ValueError(f"--changed: riferimento Git sconosciuto o senza storia comune con HEAD: {base}")
+        base = mb.stdout.strip()
+    files = set(g("diff", "--name-only", "--relative", "--diff-filter=ACMR", "-z", base, "--"))
+    return files | set(g("ls-files", "--others", "--exclude-standard", "-z"))
 
 
 def _sniff(path: Path) -> str:

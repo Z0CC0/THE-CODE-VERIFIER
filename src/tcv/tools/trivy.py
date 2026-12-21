@@ -20,6 +20,10 @@ class Trivy(Tool):
         "linux": "https://trivy.dev (pacchetti apt/rpm o binario)",
     }
 
+    def relevant(self, ctx):
+        from tcv.tools.extra import dependency_files
+        return ctx.touches(dependency_files(ctx) + [f for files in ctx.iac.values() for f in files])
+
     def _misconfig(self, ctx: ProjectContext, cfg: Config) -> bool:
         """Infrastructure checks: on request, or to fill the gap when checkov is missing."""
         if cfg.trivy_misconfig != "auto":

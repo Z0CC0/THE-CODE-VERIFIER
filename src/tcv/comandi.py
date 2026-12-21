@@ -682,13 +682,17 @@ def _scansioni_esegui(ctx, p):
     base = ctx.dati / REPORT_DIR / "report.json" if p.get("confronta") and ctx.report is not None else None
     try:
         result = scan(ctx.dati, only=split(p.get("strumenti")), skip=split(p.get("salta")),
-                      baseline_path=base, untrusted=bool(p.get("non_fidato")), cache=p.get("cache"))
+                      baseline_path=base, untrusted=bool(p.get("non_fidato")), cache=p.get("cache"),
+                      changed=p.get("cambiati"), staged=bool(p.get("in_stage")))
     except ValueError as exc:
+        if p.get("cambiati") or p.get("in_stage"):
+            chi = "cambiati" if p.get("cambiati") else "in_stage"
+            raise ErroreComando(f"scansioni.esegui: {chi}: dato {_json(p[chi])}, va bene: {exc}", chi) from None
         raise ErroreComando(f"scansioni.esegui: --data: dato {_json(str(ctx.dati))}, va bene: "
                             f"un progetto con un .tcv.toml valido ({exc})", "--data") from None
     voce = entry_for(result, __version__)
     voce = {"id": _id_scansione(voce), "nome": voce["date"], **voce}
-    if p.get("storico", True):
+    if p.get("storico", True) and result.changed is None:  # una scansione parziale non entra nello storico
         ctx.stato["scansioni"].append(voce)
     data = result.to_dict()
     ctx.report = data
@@ -1034,10 +1038,14 @@ definisci("scansioni.esegui", sommario="analizza il progetto e salva report, ris
               "non_fidato": {"tipo": "boolean", "aiuto": "salta gli strumenti che eseguono codice del progetto"},
               "cache": {"tipo": "boolean", "aiuto": "riusa i risultati se nessun file e' cambiato"},
               "storico": {"tipo": "boolean", "aiuto": "registra in .tcv-history.jsonl (default: true)"},
+              "cambiati": {"tipo": "string", "aiuto": "solo i file cambiati rispetto a questo riferimento Git "
+                                                      "(HEAD = modifiche non committate, origin/main = il ramo)"},
+              "in_stage": {"tipo": "boolean", "aiuto": "solo i file nell'area di stage (il prossimo commit)"},
           },
           esempio={"strumenti": "supplychain,secrets", "confronta": True}, esegui=_scansioni_esegui,
           note="Lancia gli strumenti installati: può durare minuti. Con --dry-run analizza e non scrive niente. "
-               "Nello stesso script $last è la scansione nuova.")
+               "Nello stesso script $last è la scansione nuova. Con cambiati o in_stage la scansione è "
+               "parziale: i risultati sostituiscono quelli salvati e non entra nello storico.")
 definisci("scansioni.elenco", sommario="le scansioni registrate, dalla piu' vecchia",
           parametri={}, esempio={}, esegui=_scansioni_elenco, lettura=True, campi=CAMPI_SCANSIONI,
           note="nome = data della scansione (UTC)")

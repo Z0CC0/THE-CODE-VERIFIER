@@ -153,12 +153,16 @@ def cmd_scan(args) -> int:
     try:
         result = scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
                       jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
-                      untrusted=args.untrusted, cache=args.cache, timeout=args.timeout)
+                      untrusted=args.untrusted, cache=args.cache, timeout=args.timeout,
+                      changed=args.changed, staged=args.staged)
     except ValueError as exc:
         print(f"errore: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
-    if not args.no_history:
+    if result.changed is not None:
+        quali = "nell'area di stage" if args.staged else f"cambiati rispetto a {args.changed}"
+        print(f"Solo i file {quali}: {result.changed['files']} (storico non aggiornato: scansione parziale)")
+    elif not args.no_history:
         from tcv.history import append, entry_for
         append(result.root, entry_for(result, __version__))
     written = write_outputs(result, out_dir, formats)
@@ -373,6 +377,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="con --baseline, --fail-on considera solo i risultati nuovi")
     s.add_argument("--fail-on-tool-error", action="store_true",
                    help="esci con codice 3 se uno strumento non riesce a girare")
+    which = s.add_mutually_exclusive_group()
+    which.add_argument("--changed", nargs="?", const="HEAD", metavar="RIF",
+                       help="solo i file cambiati: senza valore le modifiche non ancora committate, con un ramo o "
+                            "un commit (es. origin/main) tutto cio' che e' cambiato da li'")
+    which.add_argument("--staged", action="store_true",
+                       help="solo i file nell'area di stage (quelli del prossimo commit)")
     s.add_argument("--untrusted", action="store_true",
                    help="progetto non fidato: non esegue strumenti che lanciano codice del progetto e "
                         "ignora [tests] in .tcv.toml")

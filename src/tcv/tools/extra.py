@@ -49,7 +49,12 @@ def _check(res, ok_codes=(0, 1), output: str | None = None):
 
 
 def _files(ctx: ProjectContext, pred) -> list[str]:
-    return [f for f in ctx.files if pred(f)]
+    return [f for f in ctx.scan_files if pred(f)]
+
+
+def dependency_files(ctx) -> list[str]:
+    names = ("package.json", "go.mod", "Cargo.toml", "composer.json", "Gemfile", "pom.xml", "build.gradle")
+    return ctx.lockfiles + ctx.requirement_files + [f for f in ctx.files if PurePosixPath(f).name in names]
 
 
 # --------------------------------------------------------------- shellcheck
@@ -143,8 +148,12 @@ class Checkov(Tool):
         return first_line(res.stdout, 80) or None
 
     def applicable(self, ctx):
-        iac = ctx.iac or _files(ctx, lambda f: "k8s" in f or "helm" in f)
+        iac = ctx.iac or [f for f in ctx.files if "k8s" in f or "helm" in f]
         return bool(iac), "nessun file di infrastruttura"
+
+    def relevant(self, ctx):
+        return ctx.touches([f for files in ctx.iac.values() for f in files]) or bool(
+            _files(ctx, lambda f: "k8s" in f or "helm" in f))
 
     def scan(self, exe, ctx, cfg, workdir):
         cmd = [*self._command(exe), "-d", ".", "-o", "json", "--quiet", "--compact", "--soft-fail"]
@@ -181,6 +190,9 @@ class OsvScanner(Tool):
 
     def applicable(self, ctx):
         return bool(ctx.lockfiles or ctx.requirement_files), "nessun file di dipendenze"
+
+    def relevant(self, ctx):
+        return ctx.touches(dependency_files(ctx))
 
     def scan(self, exe, ctx, cfg, workdir):
         out_file = workdir / "osv.json"
@@ -249,6 +261,9 @@ class PipAudit(Tool):
 
     def applicable(self, ctx):
         return bool(self._targets(ctx)), "nessun requirements*.txt"
+
+    def relevant(self, ctx):
+        return ctx.touches(self._targets(ctx))
 
     def scan(self, exe, ctx, cfg, workdir):
         out = []
@@ -402,6 +417,9 @@ class GolangciLint(Tool):
 
     def applicable(self, ctx):
         return any(PurePosixPath(f).name == "go.mod" for f in ctx.files), "nessun go.mod"
+
+    def relevant(self, ctx):
+        return ctx.has_language("go") or ctx.touches([f for f in ctx.files if f.endswith(("go.mod", "go.sum"))])
 
     def scan(self, exe, ctx, cfg, workdir):
         ver = self.version(exe) or ""

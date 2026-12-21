@@ -458,7 +458,7 @@ class Flawfinder(Tool):
         return {"minlevel": cfg.flawfinder_minlevel}
 
     def scan(self, exe, ctx, cfg, workdir):
-        files = [f for f in ctx.files if f.lower().endswith(_C_EXT)]
+        files = [f for f in ctx.scan_files if f.lower().endswith(_C_EXT)]
         out = []
         for i in range(0, len(files), 200):  # stay below the command-line length limit
             res = run([exe, "--sarif", "--falsepositive", "--minlevel", str(cfg.flawfinder_minlevel),

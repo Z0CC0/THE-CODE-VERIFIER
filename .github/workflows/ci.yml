@@ -21,8 +21,8 @@ jobs:
           - { os: windows-latest, python: "3.12" }
           - { os: macos-latest,   python: "3.12" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Install
@@ -40,7 +40,7 @@ jobs:
           python -m pytest -q tests/test_extra_tools.py -k real_engine
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: tcv-report-${{ matrix.os }}-py${{ matrix.python }}
           path: tcv-report/
@@ -50,7 +50,7 @@ jobs:
     name: action (uses ./)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Run the composite action on this repository
         id: tcv
         uses: ./

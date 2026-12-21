@@ -191,7 +191,7 @@ jobs:
   tcv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: Z0CC0/THE-CODE-VERIFIER@main
         with:
           fail-on: high              # facoltativo: fa fallire il job
@@ -271,7 +271,7 @@ python -m pip install -e ".[dev,scanners]"
 python -m pytest
 ```
 
-La CI esegue i test su Linux, Windows e macOS a ogni push.
+La CI esegue i test su Linux, Windows e macOS a ogni push. Il workflow "Strumenti reali" installa gli scanner sulle macchine di GitHub e verifica che ognuno trovi un difetto noto: parte quando cambia un adattatore e si puo' avviare a mano da *Actions > Strumenti reali > Run workflow*. Non coperto: Pysa.
 
 ## Prossimi passi previsti
 

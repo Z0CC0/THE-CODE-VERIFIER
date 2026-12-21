@@ -187,3 +187,41 @@ def test_adapter_on_real_engine_with_non_ascii_source(tmp_path):
     cfg.bundled_rules = False
     findings, _ = Opengrep().scan(which("opengrep", "semgrep"), build_context(root), cfg, work)
     assert [f.line for f in findings] == [3]
+
+
+def test_crash_with_exit_code_1_is_a_failure(ctx, tmp_path, monkeypatch):
+    # checkov.cmd on Windows: traceback, exit code 1, empty output.
+    from tcv.runner import ProcResult
+    from tcv.tools.base import ToolFailure
+    crash = ProcResult(1, "", "Traceback (most recent call last):\n  File x\nModuleNotFoundError: No module named 'checkov'\n")
+    monkeypatch.setattr(extra, "run", lambda *a, **k: crash)
+    for tool in (extra.Checkov, extra.ShellCheck, extra.Hadolint, extra.Cppcheck, extra.ESLint):
+        with pytest.raises(ToolFailure, match="No module named 'checkov'"):
+            tool().scan("x", ctx, Config(), tmp_path)
+
+
+def test_checkov_on_windows_uses_its_python(tmp_path):
+    exe = tmp_path / "Scripts" / "checkov.cmd"
+    exe.parent.mkdir()
+    assert extra.Checkov._command(str(exe)) == [str(exe)]
+    (tmp_path / "python.exe").write_bytes(b"")
+    assert extra.Checkov._command(str(exe)) == [str(tmp_path / "python.exe"), "-m", "checkov.main"]
+
+
+def test_cppcheck_skips_a_broken_copy(tmp_path, monkeypatch):
+    # A copy without std.cfg comes first on PATH; the installed one is not on PATH.
+    from tcv.runner import ProcResult
+    good = tmp_path / "Cppcheck" / "cppcheck.exe"
+    good.parent.mkdir()
+    good.write_bytes(b"")
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    monkeypatch.setattr(extra, "current_os", lambda: "windows")
+    monkeypatch.setattr(extra, "which", lambda *n: "rotto/cppcheck")
+    monkeypatch.setattr(extra, "run", lambda cmd, **k: ProcResult(int("rotto" in cmd[0]), "", ""))
+    extra._cppcheck_works.cache_clear()
+    try:
+        assert extra.Cppcheck().executable() == str(good)
+        good.unlink()
+        assert extra.Cppcheck().executable() is None
+    finally:
+        extra._cppcheck_works.cache_clear()

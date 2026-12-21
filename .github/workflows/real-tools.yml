@@ -1,0 +1,97 @@
+name: Strumenti reali
+
+# Installs every external scanner on GitHub's machines and checks that the
+# adapters read their real output (tests/test_real_tools.py). Linux runs when an
+# adapter changes; Windows and macOS, which cost more minutes, on ci/** branches
+# and on request. They install through `tcv setup`, so that is verified too.
+on:
+  push:
+    branches: [main, "ci/**"]
+    paths: ["src/tcv/tools/**", "src/tcv/setup.py", "src/tcv/runner.py", "src/tcv/rules/**",
+            "tests/test_real_tools.py", ".github/workflows/real-tools.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install scanners
+        run: |
+          mkdir -p "$HOME/bin" && echo "$HOME/bin" >> "$GITHUB_PATH"
+          get() { gh release download --repo "$1" --pattern "$2" --output "$3" --clobber; }
+          get gitleaks/gitleaks '*_linux_x64.tar.gz' /tmp/gitleaks.tgz && tar -xzf /tmp/gitleaks.tgz -C "$HOME/bin" gitleaks &
+          get aquasecurity/trivy '*_Linux-64bit.tar.gz' /tmp/trivy.tgz && tar -xzf /tmp/trivy.tgz -C "$HOME/bin" trivy &
+          get golangci/golangci-lint '*-linux-amd64.tar.gz' /tmp/gcl.tgz && tar -xzf /tmp/gcl.tgz -C "$HOME/bin" --strip-components=1 --wildcards '*/golangci-lint' &
+          get google/osv-scanner 'osv-scanner_linux_amd64' "$HOME/bin/osv-scanner" &
+          get hadolint/hadolint 'hadolint-linux-x86_64' "$HOME/bin/hadolint" &
+          get opengrep/opengrep 'opengrep_linux_x86' "$HOME/bin/opengrep" &
+          npm install --global --silent eslint &
+          python -m pip install --quiet -e ".[dev,scanners]" checkov pip-audit &
+          (sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck shellcheck) &
+          wait
+          chmod +x "$HOME"/bin/*
+          ls "$HOME/bin"
+      - run: tcv tools
+      - name: Real scanners
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest -q -rsf --tb=short tests/test_real_tools.py 2>&1 | tee result.txt
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          { echo '```'; tcv tools | grep -E ' (OK|MISSING|SKIPPED) ' || true; tail -c 60000 result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  setup:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/ci/')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, tools: "bandit,ruff,mypy,vulture,clippy,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit" }
+          - { os: macos-latest, tools: "bandit,ruff,mypy,vulture,clippy,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      TCV_REAL_TOOLS: ${{ matrix.tools }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet -e ".[dev]"
+      - run: tcv setup --yes
+      - name: Tool discovery in a new shell
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            $p = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $p -split ';' | Where-Object { $_ -and ($env:Path -split ';') -notcontains $_ } | Add-Content $env:GITHUB_PATH
+          }
+      - run: tcv tools
+      - name: Real scanners
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest -q -rsf --tb=short tests/test_real_tools.py 2>&1 | tee result.txt
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          { echo '```'; tcv tools | grep -E ' (OK|MISSING|SKIPPED) ' || true; tail -c 60000 result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

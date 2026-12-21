@@ -90,7 +90,9 @@ class Clippy(Tool):
                 failures.append(f"{manifest}: timeout")
                 continue
             lints, compile_errors, build_ok = parse(res.stdout, ctx)
-            if not build_ok or compile_errors:
+            # Deny-by-default lints (the most serious ones) make the build fail
+            # too: only a failure without lints means "does not compile here".
+            if compile_errors or (not build_ok and not lints):
                 why = compile_errors[0] if compile_errors else "build fallita"
                 hint = ""
                 if constraints and current_os() not in constraints:
@@ -126,6 +128,8 @@ def parse(stdout: str, ctx: ProjectContext) -> tuple[list[Finding], list[str], b
         level = m.get("level")
         code = ((m.get("code") or {}).get("code")) or ""
         text = m.get("message", "")
+        if level == "error" and not code and text.startswith("aborting due to"):
+            continue  # summary line of the errors already listed
         if level == "error" and not code.startswith("clippy::"):
             errors.append(text)
             continue

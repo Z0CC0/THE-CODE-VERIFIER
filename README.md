@@ -32,11 +32,11 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
 | `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
 | `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report) | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
-| `trivy` | Vulnerabilita' note nelle dipendenze | macOS: `brew install trivy` - Windows: [releases](https://github.com/aquasecurity/trivy/releases) |
+| `trivy` | Vulnerabilita' note nelle dipendenze | macOS: `brew install trivy` - Windows: `winget install AquaSecurity.Trivy` |
 | `osv-scanner` | Vulnerabilita' note (database OSV) | Windows: `winget install Google.OSVScanner` - macOS: `brew install osv-scanner` |
 | `pip-audit` | Vulnerabilita' note nei pacchetti Python | `pip install pip-audit` |
 | `checkov` | Infrastruttura come codice (Terraform, Kubernetes, Docker, CI) | `pip install checkov` |
-| `hadolint` | Dockerfile | Windows: `scoop install hadolint` - macOS: `brew install hadolint` |
+| `hadolint` | Dockerfile | Windows: `winget install hadolint.hadolint` - macOS: `brew install hadolint` |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
@@ -79,7 +79,7 @@ tcv setup --yes       # installa tutto senza chiedere
 tcv setup --only gitleaks,trivy
 ```
 
-Usa `pip` per gli strumenti Python, `winget` su Windows e `brew` su macOS. Quelli senza un pacchetto disponibile (es. Opengrep, hadolint su Windows) vengono indicati con il link per l'installazione manuale. Dopo l'installazione puo' servire riaprire il terminale.
+Usa `pip` per gli strumenti Python, `winget` su Windows e `brew` su macOS. Quelli senza un pacchetto disponibile (es. Opengrep) vengono indicati con il link per l'installazione manuale. Dopo l'installazione puo' servire riaprire il terminale.
 
 ## Uso
 

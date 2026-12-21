@@ -48,13 +48,14 @@ class Opengrep(Tool):
         for e in sorted(DEFAULT_EXCLUDED_DIRS) + cfg.exclude:
             cmd += ["--exclude", e.rstrip("/")]
         cmd.append(".")
-        res = run(cmd, cwd=ctx.root, timeout=1800)
+        # On Windows semgrep writes the report in the system code page, not UTF-8.
+        res = run(cmd, cwd=ctx.root, timeout=1800, env={"PYTHONUTF8": "1"})
         if res.timed_out:
             raise ToolFailure("timeout")
         # 0 = no findings, 1 = findings; >1 = error.
         if res.returncode not in (0, 1) or not out_file.exists():
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
-        return parse(out_file.read_text(encoding="utf-8"), ctx)
+        return parse(out_file.read_text(encoding="utf-8", errors="replace"), ctx)
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         registry = cfg.semgrep_config or DEFAULT_CONFIG

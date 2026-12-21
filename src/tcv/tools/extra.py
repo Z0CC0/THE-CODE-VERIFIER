@@ -78,7 +78,7 @@ class Hadolint(Tool):
     name = "hadolint"
     description = "Dockerfile: buone pratiche e sicurezza"
     executables = ("hadolint",)
-    install = {"windows": "scoop install hadolint", "macos": "brew install hadolint",
+    install = {"windows": "winget install hadolint.hadolint", "macos": "brew install hadolint",
                "linux": "binario da https://github.com/hadolint/hadolint/releases"}
 
     def _targets(self, ctx):

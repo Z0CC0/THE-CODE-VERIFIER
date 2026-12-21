@@ -1,10 +1,10 @@
 import json
-import shutil
 
 import pytest
 
 from tcv.cli import main
 from tcv.models import Category, Severity
+from tcv.runner import which
 from tcv.tools.pytypes import parse_mypy, parse_vulture
 
 
@@ -31,7 +31,7 @@ def test_parse_vulture(ctx):
     assert b.rule_id == "unused-function" and b.severity is Severity.INFO
 
 
-@pytest.mark.skipif(not shutil.which("mypy"), reason="mypy non installato")
+@pytest.mark.skipif(not which("mypy"), reason="mypy non installato")
 def test_mypy_finds_cross_file_errors(tmp_path):
     (tmp_path / "b.py").write_text("def price(symbol: str) -> float:\n    return 1.0\n", encoding="utf-8")
     (tmp_path / "a.py").write_text("from b import price\n\ndef call():\n    return price('XAU', 2)\n",

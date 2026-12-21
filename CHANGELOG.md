@@ -10,6 +10,36 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.2] - 2026-12-21
+
+### In breve
+
+Gli adattatori sono stati provati con sedici scanner veri su Linux, macOS e Windows: quattro difetti trovati e corretti.
+
+- **Collaudi**: ogni scanner viene installato sulle macchine di GitHub e deve trovare un difetto noto.
+- **Corretto**: clippy scartava gli errori più gravi, scambiandoli per un progetto che non compila.
+- **Corretto**: su Windows checkov non partiva quasi mai e il report lo dava per riuscito.
+- **Corretto**: su Windows una copia incompleta di cppcheck nascondeva quella buona.
+- **Corretto**: uno strumento che si interrompe senza scrivere nulla ora risulta fallito, non pulito.
+
+### Aggiunto
+- `tests/test_real_tools.py` e workflow "Strumenti reali": per ogni scanner un progetto minimo con
+  un difetto noto; controllati regola, file, riga, versione e che la scansione non lasci file nel
+  progetto. In piu': gitleaks sulla storia Git, unione dei doppioni tra trivy, osv-scanner e
+  pip-audit. Su Windows e macOS l'installazione passa da `tcv setup`, provato cosi' anche lui.
+
+### Corretto
+- `clippy`: i lint "deny" fanno fallire la build e venivano scartati come errore di compilazione.
+- `checkov` su Windows: `checkov.cmd` funziona solo se i file .py sono associati al Python giusto;
+  ora viene chiamato direttamente quel Python.
+- `cppcheck` su Windows: scartata la copia senza cartella `cfg`; cercato anche in
+  `Programmi\Cppcheck`, che l'installazione non aggiunge al PATH.
+- shellcheck, hadolint, checkov, eslint, cppcheck: codice di uscita 1 senza report non vale piu'
+  "nessun problema". Di un errore Python viene mostrata la riga utile.
+
+### Modificato
+- Azioni GitHub aggiornate (checkout v5, setup-python v6, upload-artifact v5).
+
 ## [0.2.1] - 2026-12-21
 
 ### In breve
@@ -41,9 +71,6 @@ Prima prova con gli scanner veri su Windows: due difetti trovati e corretti.
 - **Corretto**: su Windows semgrep falliva appena un file conteneva una lettera accentata.
 - **Strumenti**: `tcv setup` installa anche hadolint su Windows.
 - **Release**: nascono dai tag pubblicati con Git, senza token da creare.
-
-Prima verifica con gli scanner reali su Windows 11: semgrep, bandit, ruff, mypy,
-vulture e checkov.
 
 ### Corretto
 - Gli strumenti installati con pip vengono trovati anche se la loro cartella non e' nel PATH

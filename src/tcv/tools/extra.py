@@ -1,21 +1,23 @@
 """Additional scanner adapters.
 
-Output formats were implemented from the tools' documented JSON/XML
-reporters. Parsers are covered by unit tests with representative samples;
-behaviour against every tool version is not guaranteed.
+Parsers are covered by unit tests with representative samples and, in the
+"Strumenti reali" workflow, by the real tools (tests/test_real_tools.py).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import xml.etree.ElementTree as ET  # tcv: ignore[B405] legge solo l'XML prodotto da cppcheck in locale
-from pathlib import PurePosixPath
+from functools import lru_cache
+from pathlib import Path, PurePosixPath
 
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
-from tcv.tools.base import Tool, ToolFailure
+from tcv.tools.base import Tool, ToolFailure, current_os
 
 
 def _load_json(text: str, default):
@@ -28,11 +30,22 @@ def _load_json(text: str, default):
         raise ToolFailure(f"output non JSON: {exc}") from exc
 
 
-def _check(res, ok_codes=(0, 1)):
+def _why(res) -> str:
+    """The useful line of an error: for a Python traceback it is the last one."""
+    lines = [x for x in (res.stderr or res.stdout).splitlines() if x.strip()]
+    if any(x.startswith("Traceback") for x in lines):
+        return lines[-1].strip()[:300]
+    return first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}"
+
+
+def _check(res, ok_codes=(0, 1), output: str | None = None):
+    """Raise unless the tool completed. Exit code 1 means "findings" for most
+    tools but also "crashed": all of them print a report even when it is empty,
+    so no report means the tool did not run."""
     if res.timed_out:
         raise ToolFailure("timeout")
-    if res.returncode not in ok_codes:
-        raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
+    if res.returncode not in ok_codes or not (res.stdout if output is None else output).strip():
+        raise ToolFailure(_why(res))
 
 
 def _files(ctx: ProjectContext, pred) -> list[str]:
@@ -112,13 +125,28 @@ class Checkov(Tool):
     executables = ("checkov",)
     install = {"any": "pip install checkov"}
 
+    @staticmethod
+    def _command(exe: str) -> list[str]:
+        """On Windows pip installs checkov.cmd, which only works when .py files
+        are associated with the right Python: call that Python directly."""
+        folder = Path(exe).parent
+        if exe.lower().endswith(".cmd"):
+            for python in (folder / "python.exe", folder.parent / "python.exe"):
+                if python.exists():
+                    return [str(python), "-m", "checkov.main"]
+        return [exe]
+
+    def version(self, exe):
+        res = run([*self._command(exe), "--version"], timeout=60)
+        return first_line(res.stdout, 80) or None
+
     def applicable(self, ctx):
         iac = _files(ctx, lambda f: f.endswith(".tf") or PurePosixPath(f).name == "Dockerfile"
                      or f.startswith(".github/workflows/") or "k8s" in f or "helm" in f)
         return bool(iac), "nessun file di infrastruttura"
 
     def scan(self, exe, ctx, cfg, workdir):
-        cmd = [exe, "-d", ".", "-o", "json", "--quiet", "--compact", "--soft-fail"]
+        cmd = [*self._command(exe), "-d", ".", "-o", "json", "--quiet", "--compact", "--soft-fail"]
         for e in cfg.exclude:
             cmd += ["--skip-path", e.rstrip("/")]
         res = run(cmd, cwd=ctx.root, timeout=1800)
@@ -296,12 +324,27 @@ def parse_eslint(text, ctx):
 
 
 # ----------------------------------------------------------------- cppcheck
+@lru_cache
+def _cppcheck_works(exe: str) -> bool:
+    """False for a copy without its "cfg" folder (bundled with other programs):
+    it answers --version but cannot analyse anything."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "a.c").write_text("int a;\n", encoding="utf-8")
+        return run([exe, "--quiet", "a.c"], cwd=Path(tmp), timeout=60).returncode == 0
+
+
 class Cppcheck(Tool):
     name = "cppcheck"
     description = "C/C++: comportamenti indefiniti, errori di memoria"
     executables = ("cppcheck",)
     install = {"windows": "winget install Cppcheck.Cppcheck", "macos": "brew install cppcheck",
                "linux": "apt install cppcheck"}
+
+    def executable(self):
+        # The Windows installer does not add its folder to PATH.
+        installed = Path(os.environ.get("ProgramFiles", "")) / "Cppcheck" / "cppcheck.exe"
+        candidates = [which("cppcheck"), str(installed) if current_os() == "windows" and installed.is_file() else None]
+        return next((c for c in candidates if c and _cppcheck_works(c)), None)
 
     def applicable(self, ctx):
         return ctx.has_language("c") or ctx.has_language("cpp"), "nessun file C/C++"
@@ -312,7 +355,7 @@ class Cppcheck(Tool):
         for e in cfg.exclude:
             cmd += ["-i", e.rstrip("/")]
         res = run(cmd + ["."], cwd=ctx.root, timeout=1800)
-        _check(res, ok_codes=(0,))
+        _check(res, ok_codes=(0,), output=res.stderr[max(res.stderr.find("<?xml"), 0):] if "<?xml" in res.stderr else "")
         return parse_cppcheck(res.stderr, ctx), ""
 
 

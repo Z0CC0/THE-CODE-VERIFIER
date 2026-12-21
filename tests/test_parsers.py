@@ -99,6 +99,17 @@ def test_clippy_compile_error_is_not_a_finding(ctx):
     assert findings == [] and errors and not ok
 
 
+def test_clippy_deny_lints_fail_the_build_but_are_findings(ctx):
+    lines = "\n".join([
+        _msg(level="error", message="approximate value of PI", code={"code": "clippy::approx_constant"},
+             spans=[{"file_name": "src/lib.rs", "line_start": 2, "is_primary": True}]),
+        _msg(level="error", message="aborting due to 1 previous error", code=None, spans=[]),
+        json.dumps({"reason": "build-finished", "success": False}),
+    ])
+    findings, errors, ok = clippy.parse(lines, ctx)
+    assert [f.rule_id for f in findings] == ["clippy::approx_constant"] and not errors and not ok
+
+
 def test_clippy_platform_constraints():
     toml = "[target.'cfg(windows)'.dependencies]\nx = '1'\n[target.'cfg(target_os = \"macos\")'.dependencies]\n"
     assert clippy.platform_constraints(toml) == {"windows", "macos"}

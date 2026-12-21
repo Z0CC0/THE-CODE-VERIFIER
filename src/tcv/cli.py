@@ -210,6 +210,61 @@ def cmd_scan(args) -> int:
     return EXIT_OK
 
 
+def _ask_once():
+    """Una sola domanda per tutti gli strumenti, poi la stessa risposta per ognuno."""
+    from tcv.setup import _ask
+    risposta: list[bool] = []
+
+    def conferma(domanda: str) -> bool:
+        if not risposta:
+            risposta.append(_ask("Installare gli strumenti mancanti utili a questo progetto?"))
+        return risposta[0]
+    return conferma
+
+
+def cmd_verifica(args) -> int:
+    from tcv.engine import gate_failures
+    from tcv.verifica import verifica
+
+    root = Path(args.path)
+    if not root.is_dir():
+        print(f"errore: cartella non trovata: {root}", file=sys.stderr)
+        return EXIT_USAGE
+    print(f"Verifica di {root.resolve()}" + ("  (progetto non fidato)" if args.untrusted else ""))
+    conferma = (lambda q: True) if args.yes else _ask_once()
+    try:
+        esito = verifica(root, installa_mancanti=not args.no_installa, conferma=conferma, claude=args.claude,
+                         limite_claude=args.limit, untrusted=args.untrusted,
+                         progress=lambda name, r: print(f"  - {name:<14} {r.state.value}", flush=True))
+    except ValueError as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    for tool, come in esito.installati.items():
+        print(f"  {tool}: {come}")
+    if esito.mancanti:
+        print(f"\nStrumenti utili non installati: {', '.join(esito.mancanti)} (tcv setup per installarli)")
+    result = esito.result
+    s = result.scores
+    print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100   "
+          f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}")
+    if result.baseline:
+        b = result.baseline
+        print(f"Rispetto alla verifica precedente: {b.new} nuovi, {len(b.resolved)} risolti")
+    if esito.revisione:
+        print(f"Claude: {esito.revisione}")
+    pending = sum(1 for f in result.active if not f.review)
+    if pending and not args.claude:
+        print(f"Da rivedere: {pending} (tcv review auto per chiederlo a Claude, oppure tcv-report/review.md)")
+    print_top(result, args.top)
+    print("\nReport: " + str(esito.report[1] if len(esito.report) > 1 else esito.report[0]))
+    cfg = result.config
+    hits = gate_failures(result, cfg.gate_fail_on, cfg.gate_only_new)
+    if hits:
+        print(f"\n{len(hits)} risultati di sicurezza >= {cfg.gate_fail_on}: esito NEGATIVO")
+        return EXIT_GATE
+    return EXIT_OK
+
+
 def cmd_report(args) -> int:
     from tcv.engine import ScanResult
 
@@ -399,6 +454,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
     s.set_defaults(func=cmd_scan)
 
+    v = sub.add_parser("verifica", help="tutto in un comando: strumenti mancanti, scansione, confronto, "
+                                        "revisione con Claude (con --claude) e i problemi da guardare")
+    v.add_argument("path", nargs="?", default=".")
+    v.add_argument("--yes", action="store_true", help="installa gli strumenti mancanti senza chiedere")
+    v.add_argument("--no-installa", action="store_true", help="non proporre di installare gli strumenti mancanti")
+    v.add_argument("--claude", action="store_true",
+                   help="fa giudicare a Claude i risultati da rivedere (codice inviato ad Anthropic, costa)")
+    v.add_argument("--limit", type=int, default=30, help="con --claude: risultati al massimo (default 30)")
+    v.add_argument("--untrusted", action="store_true", help="progetto non fidato: non esegue il suo codice")
+    v.add_argument("--top", type=int, default=10, help="problemi da mostrare (default 10)")
+    v.set_defaults(func=cmd_verifica)
+
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
     rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
@@ -460,7 +527,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "report", "config", "review", "setup", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

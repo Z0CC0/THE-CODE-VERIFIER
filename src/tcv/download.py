@@ -213,7 +213,10 @@ def _extract(data: bytes, name: str, dest: Path) -> None:
             for member in t.getmembers():
                 if not _inside(dest, dest / member.name) or member.issym() or member.islnk():
                     raise DownloadError(f"archivio con un elemento non ammesso: {member.name}")
-            t.extractall(dest, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(dest)  # tcv: ignore[B202]
+            if hasattr(tarfile, "data_filter"):  # Python 3.11.4+: il filtro della libreria in piu' al controllo
+                t.extractall(dest, filter="data")  # tcv: ignore[B202] membri controllati sopra
+            else:
+                t.extractall(dest)  # tcv: ignore[B202] membri controllati sopra: niente percorsi fuori ne' collegamenti
     else:  # eseguibile semplice
         (dest / PurePosixPath(name).name).write_bytes(data)
 

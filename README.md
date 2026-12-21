@@ -153,6 +153,18 @@ Per gli altri usa `pip` (strumenti Python), `winget` su Windows e `brew` su macO
 
 ## Uso
 
+Il modo piu' semplice: un comando che fa tutto.
+
+```
+tcv verifica C:\percorso\progetto      # strumenti mancanti, scansione, confronto, problemi da guardare
+tcv verifica . --yes                   # installa senza chiedere gli strumenti utili che mancano
+tcv verifica . --claude                # in piu' fa giudicare a Claude i risultati da rivedere (costa)
+```
+
+`tcv verifica` controlla quali strumenti servirebbero a questo progetto e mancano e propone di installarli (scaricati da TCV quando si puo'). Poi analizza il progetto, confronta con la verifica precedente (nuovi e risolti), scrive `tcv-report/` (HTML, Markdown, `review.md`) e stampa i problemi da guardare per primi. Con `--claude` aggiunge la revisione automatica e riscrive il report con i verdetti. Esce con 1 se la soglia `[gate] fail_on` di `.tcv.toml` e' superata.
+
+Tutti i comandi:
+
 ```
 tcv tools                              # strumenti disponibili
 tcv init                               # crea un .tcv.toml commentato nel progetto

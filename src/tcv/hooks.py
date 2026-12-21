@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 MARKER = "# installed by the-code-verifier"
-FAST_TOOLS = "opengrep,bandit,ruff,gitleaks,supplychain,logic"
+FAST_TOOLS = "opengrep,bandit,ruff,gitleaks,secrets,supplychain,logic"
 
 
 def hook_script(fail_on: str, tools: str) -> str:

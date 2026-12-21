@@ -10,6 +10,23 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.3] - 2026-12-21
+
+### In breve
+
+Password, chiavi e token nel codice si trovano anche senza installare nulla.
+
+- **Sicurezza**: riconosciuti quindici formati, tra cui AWS, GitHub, Telegram, Discord, Stripe, Google e password negli indirizzi.
+- **Sicurezza**: segnalati anche i valori casuali assegnati a nomi come `password` o `api_key`; ignorati esempi e segnaposto.
+- **Sicurezza**: il segreto non entra mai nel report; nei file esclusi da Git la gravità scende a informazione.
+- **Git**: il controllo prima del commit ora comprende anche i segreti.
+- **Limiti noti**: legge i file attuali; per la storia di Git serve ancora gitleaks.
+
+### Aggiunto
+- Strumento interno `secrets`: formati noti (gravita' alta) e assegnazioni generiche con misura
+  della casualita' (gravita' media). Stesso CWE di gitleaks, quindi i doppioni vengono uniti.
+- `secrets` tra gli strumenti di `tcv hook`.
+
 ## [0.2.2] - 2026-12-21
 
 ### In breve

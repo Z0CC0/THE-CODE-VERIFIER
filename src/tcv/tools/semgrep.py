@@ -12,7 +12,7 @@ from pathlib import Path
 from tcv.config import Config
 from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
-from tcv.runner import first_line, run
+from tcv.runner import first_line, run, safe_arg
 from tcv.tools.base import Tool, ToolFailure
 
 # Default rulesets when .tcv.toml does not specify [semgrep].config.
@@ -44,12 +44,12 @@ class Opengrep(Tool):
         else:
             cmd.append("--metrics=off")
         for c in configs:
-            cmd += ["--config", c]
+            cmd += ["--config", safe_arg(c, "[semgrep].config")]
         for e in sorted(DEFAULT_EXCLUDED_DIRS) + cfg.exclude:
             cmd += ["--exclude", e.rstrip("/")]
         cmd.append(".")
         # On Windows semgrep writes the report in the system code page, not UTF-8.
-        res = run(cmd, cwd=ctx.root, timeout=1800, env={"PYTHONUTF8": "1"})
+        res = run(cmd, cwd=ctx.root, timeout=cfg.timeout, env={"PYTHONUTF8": "1"})
         if res.timed_out:
             raise ToolFailure("timeout")
         # 0 = no findings, 1 = findings; >1 = error.

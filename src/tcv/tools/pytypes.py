@@ -36,12 +36,16 @@ class Mypy(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         cmd = [exe, ".", "-O", "json", "--no-error-summary", "--show-error-codes",
                "--ignore-missing-imports", "--cache-dir", str(workdir / "mypy-cache"),
-               "--python-executable", project_python(ctx.root),
+               "--python-executable", project_python(ctx.root, cfg.untrusted),
                "--exclude", "|".join(re.escape(d) for d in sorted(DEFAULT_EXCLUDED_DIRS)
                                      + [e.rstrip("/") for e in cfg.exclude])]
         if cfg.types_check_untyped:
             cmd.append("--check-untyped-defs")
-        res = run(cmd, cwd=ctx.root, timeout=1800)
+        if cfg.untrusted:  # mypy plugins named in the project's config are Python code
+            empty = workdir / "mypy.ini"
+            empty.write_text("[mypy]\n", encoding="utf-8")
+            cmd += ["--config-file", str(empty)]
+        res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
         if res.timed_out:
             raise ToolFailure("timeout")
         if res.returncode not in (0, 1):
@@ -93,7 +97,7 @@ class Vulture(Tool):
         excludes = ",".join(f"*/{d}/*" for d in sorted(DEFAULT_EXCLUDED_DIRS)) + "," + \
                    ",".join(e.rstrip("/") for e in cfg.exclude)
         res = run([exe, ".", "--min-confidence", "60", "--exclude", excludes.strip(",")],
-                  cwd=ctx.root, timeout=900)
+                  cwd=ctx.root, timeout=cfg.timeout)
         if res.timed_out:
             raise ToolFailure("timeout")
         # 0 = nothing, 3 = dead code found; 1/2 = errors

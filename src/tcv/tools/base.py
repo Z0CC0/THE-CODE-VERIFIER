@@ -31,6 +31,14 @@ class Tool(ABC):
     # Platforms where the tool does not run natively.
     unsupported_os: tuple[str, ...] = ()
     builtin: bool = False
+    # The tool loads or runs code of the scanned project (build scripts, config
+    # files written in a programming language, plugins, the test suite).
+    # Skipped with --untrusted.
+    runs_project_code: bool = False
+    # Same input, same tool version -> same output (no network, no database
+    # updated on its own): the result can be reused by the cache.
+    cacheable: bool = False
+    license: str = ""
 
     def executable(self) -> str | None:
         if self.builtin:
@@ -56,6 +64,10 @@ class Tool(ABC):
     def applicable(self, ctx: ProjectContext) -> tuple[bool, str]:
         return True, ""
 
+    def cache_options(self, cfg: Config) -> dict:
+        """Settings that change this tool's output (part of the cache key)."""
+        return {}
+
     @abstractmethod
     def scan(self, exe: str, ctx: ProjectContext, cfg: Config,
              workdir: Path) -> tuple[list[Finding], str]:
@@ -65,9 +77,12 @@ class Tool(ABC):
         be turned into findings.
         """
 
-    def execute(self, ctx: ProjectContext, cfg: Config, workdir: Path) -> ToolRun:
+    def execute(self, ctx: ProjectContext, cfg: Config, workdir: Path, cache=None) -> ToolRun:
         if self.name in cfg.disable:
             return ToolRun(self.name, ToolState.SKIPPED, "disattivato in .tcv.toml")
+        if cfg.untrusted and self.runs_project_code:
+            return ToolRun(self.name, ToolState.SKIPPED,
+                           "progetto non fidato: questo strumento esegue codice del progetto")
         ok, reason = self.applicable(ctx)
         if not ok:
             return ToolRun(self.name, ToolState.SKIPPED, reason)
@@ -78,21 +93,38 @@ class Tool(ABC):
         if exe is None:
             return ToolRun(self.name, ToolState.MISSING, self.install_hint())
         start = time.monotonic()
+        version = self.version(exe)
+        key = None
+        if cache is not None and self.cacheable:
+            key = cache.key(self.name, version, exe, self.cache_options(cfg))
+            hit = cache.get(key)
+            if hit is not None:
+                findings, detail = hit
+                return ToolRun(self.name, ToolState.OK, _join(detail, "dalla cache"), findings,
+                               time.monotonic() - start, version)
         try:
             findings, detail = self.scan(exe, ctx, cfg, workdir)
             state = ToolState.OK
         except ToolFailure as exc:
             findings, detail, state = [], str(exc), ToolState.FAILED
+        except ValueError as exc:  # invalid setting for this tool
+            findings, detail, state = [], f"configurazione non valida: {exc}", ToolState.FAILED
         except Exception as exc:  # adapter bug: report it, never crash the scan
             findings, detail, state = [], f"errore interno dell'adattatore: {exc!r}", ToolState.FAILED
+        if key is not None and state is ToolState.OK:
+            cache.put(key, findings, detail)
         return ToolRun(
             name=self.name,
             state=state,
             detail=detail,
             findings=findings,
             duration_s=time.monotonic() - start,
-            version=self.version(exe),
+            version=version,
         )
+
+
+def _join(*parts: str) -> str:
+    return "; ".join(p for p in parts if p)
 
 
 class ToolFailure(Exception):

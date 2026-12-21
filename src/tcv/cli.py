@@ -1,16 +1,26 @@
-"""Command line interface: `tcv tools` and `tcv scan`."""
+"""Command line interface.
+
+Two ways in, one code:
+- the classic subcommands for people and CI: `tcv scan`, `tcv tools`, `tcv report`...
+- the command system for an AI (see AGENTS.md): `tcv stato`, `tcv commands`,
+  `tcv describe <comando>`, `tcv <area.azione> nome=valore`, `tcv run <file>`...
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 from tcv import __version__
 from tcv.models import Severity, ToolState
-from tcv.tools import all_tools
 from tcv.tools.base import current_os
+
+# Exit codes of `tcv scan`.
+EXIT_OK, EXIT_GATE, EXIT_USAGE, EXIT_TOOL_ERROR = 0, 1, 2, 3
+FAIL_ON_CHOICES = [v.value for v in Severity] + ["none"]
 
 
 def _split(value: str | None) -> list[str] | None:
@@ -26,7 +36,9 @@ def _configure_stdout() -> None:
             pass
 
 
-def cmd_tools(args) -> int:
+def tool_rows() -> list[dict]:
+    from tcv.tools import all_tools
+
     rows = []
     for t in all_tools():
         state, detail = t.availability()
@@ -38,54 +50,98 @@ def cmd_tools(args) -> int:
             "executable": exe,
             "install": t.install_hint() if state is ToolState.MISSING else "",
             "note": detail if state is ToolState.SKIPPED else "",
+            "runs_project_code": t.runs_project_code,
+            "cacheable": t.cacheable,
+            "builtin": t.builtin,
+            "license": t.license,
         })
+    return rows
+
+
+def cmd_tools(args) -> int:
+    rows = tool_rows()
     if args.json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
         return 0
     print(f"THE CODE VERIFIER {__version__} - sistema: {current_os()}\n")
     for r in rows:
-        print(f"{r['name']:<12} {r['state'].upper():<8} {r['description']}")
+        print(f"{r['name']:<14} {r['state'].upper():<8} {r['description']}")
         if r["install"]:
-            print(f"{'':<21} installa: {r['install']}")
+            print(f"{'':<23} installa: {r['install']}")
         if r["note"]:
-            print(f"{'':<21} nota: {r['note']}")
+            print(f"{'':<23} nota: {r['note']}")
+        if r["runs_project_code"]:
+            print(f"{'':<23} esegue codice del progetto: saltato con --untrusted")
     return 0
 
 
 FORMATS = ("json", "html", "sarif", "md", "review", "sbom", "dashboard")
+FILE_NAMES = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md",
+              "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html"}
 
 
-def cmd_scan(args) -> int:
-    from tcv.engine import gate_failures, scan
-    from tcv.report import write_html, write_json, write_markdown
+def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
+    """Write the requested report files. Shared by `tcv scan`, `tcv report`
+    and the command `scansioni.esegui`."""
+    from tcv.report import _atomic_write, write_html, write_json, write_markdown
     from tcv.review import render_review_document
     from tcv.sarif import write_sarif
 
     def write_sbom_file(result, path):
-        from tcv import __version__ as v
         from tcv.deps import collect, fill_licenses, write_sbom
         from tcv.tools.tests_runner import project_python
 
         deps = collect(result.context)
-        fill_licenses(deps, result.context, project_python(result.root))
-        return write_sbom(path, deps, result.root.name, v, result.started)
+        fill_licenses(deps, result.context, project_python(result.root, result.config.untrusted))
+        return write_sbom(path, deps, result.root.name, __version__, result.started)
 
     def write_dash(result, path):
         from tcv.history import write_dashboard
         return write_dashboard(result.root, path)
 
     def write_review(result, path):
-        path.write_text(render_review_document(result, result.source), encoding="utf-8")
+        _atomic_write(path, render_review_document(result, result.source))
         return path
+
+    writers = {"json": write_json, "html": write_html, "sarif": write_sarif, "md": write_markdown,
+               "review": write_review, "sbom": write_sbom_file, "dashboard": write_dash}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return [writers[fmt](result, out_dir / FILE_NAMES[fmt]) for fmt in formats]
+
+
+def _formats(value: str | None, default: list[str]) -> list[str]:
+    formats = _split(value) or list(default)
+    bad = [f for f in formats if f not in FORMATS]
+    if bad:
+        raise ValueError(f"formato sconosciuto {', '.join(bad)} (disponibili: {', '.join(FORMATS)})")
+    return formats
+
+
+def print_top(result, limit: int) -> None:
+    from tcv.scoring import by_priority
+
+    active = by_priority(result.active)
+    if not active or limit <= 0:
+        return
+    print(f"\nDa guardare per primi ({min(limit, len(active))} di {len(active)}):")
+    for f in active[:limit]:
+        loc = f"{f.path}:{f.line}" if f.line else (f.path or "-")
+        new = " nuovo" if f.baseline == "new" else ""
+        msg = " ".join(f.message.split())
+        print(f"  [{f.severity.value}{new}] {loc}  {f.tool}/{f.rule_id}")
+        print(f"      {msg[:150]}{'...' if len(msg) > 150 else ''}")
+
+
+def cmd_scan(args) -> int:
+    from tcv.engine import gate_failures, scan
 
     root = Path(args.path)
     out_dir = Path(args.out) if args.out else root / "tcv-report"
-    formats = _split(args.format) or ["json", "html"]
-    bad = [f for f in formats if f not in FORMATS]
-    if bad:
-        print(f"errore: formato sconosciuto {', '.join(bad)} (disponibili: {', '.join(FORMATS)})",
-              file=sys.stderr)
-        return 2
+    try:
+        formats = _formats(args.format, ["json", "html"])
+    except ValueError as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     if "json" not in formats:
         formats.insert(0, "json")  # always kept: it is the baseline for the next scan
 
@@ -94,38 +150,33 @@ def cmd_scan(args) -> int:
             print(f"  - {name:<14} {run_.state.value}", flush=True)
 
     if not args.quiet:
-        print(f"Scansione di {root.resolve()}")
+        print(f"Scansione di {root.resolve()}" + ("  (progetto non fidato)" if args.untrusted else ""))
     try:
         result = scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
-                      jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None)
+                      jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
+                      untrusted=args.untrusted, cache=args.cache, timeout=args.timeout)
     except ValueError as exc:
         print(f"errore: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     if not args.no_history:
-        from tcv import __version__ as v
         from tcv.history import append, entry_for
-        append(result.root, entry_for(result, v))
-    written = []
-    writers = {"json": (write_json, "report.json"), "html": (write_html, "report.html"),
-               "sarif": (write_sarif, "report.sarif"), "md": (write_markdown, "report.md"),
-               "review": (write_review, "review.md"),
-               "sbom": (write_sbom_file, "sbom.cdx.json"),
-               "dashboard": (write_dash, "dashboard.html")}
-    for fmt in formats:
-        fn, name = writers[fmt]
-        written.append(fn(result, out_dir / name))
+        append(result.root, entry_for(result, __version__))
+    written = write_outputs(result, out_dir, formats)
 
     s = result.scores
     print()
     for r in result.runs:
         if r.state is ToolState.SKIPPED and not args.verbose:
             continue
-        line = f"  {r.name:<14} {r.state.value:<8} {len(r.findings):>5} risultati"
+        line = f"  {r.name:<14} {r.state.value:<8} {r.found:>5} risultati"
         if r.state in (ToolState.FAILED, ToolState.MISSING) and r.detail:
             line += f"  ({r.detail[:120]})"
+        elif r.detail and "dalla cache" in r.detail:
+            line += "  (dalla cache)"
         print(line)
+    for w in result.warnings:
+        print(f"Avviso: {w}")
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100")
     print(f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}")
     if result.reviews_applied or "review" in formats:
@@ -137,16 +188,70 @@ def cmd_scan(args) -> int:
     gaps = result.coverage_gaps()
     if gaps:
         print(f"Attenzione: copertura incompleta ({len(gaps)} strumenti non installati o falliti)")
+    if not args.quiet:
+        print_top(result, args.top)
     print("\nReport: " + "\n        ".join(str(w) for w in written))
 
-    fail_on = args.fail_on or result.config.gate_fail_on
-    only_new = args.only_new or result.config.gate_only_new
+    cfg = result.config
+    fail_on = args.fail_on or cfg.gate_fail_on
+    only_new = args.only_new or cfg.gate_only_new
     hits = gate_failures(result, fail_on, only_new)
     if hits:
         scope = "nuovi " if only_new and result.baseline else ""
         print(f"\n{len(hits)} risultati di sicurezza {scope}>= {fail_on}: esito NEGATIVO")
-        return 1
-    return 0
+        return EXIT_GATE
+    if (args.fail_on_tool_error or cfg.gate_fail_on_tool_error) and result.failed_tools():
+        names = ", ".join(r.name for r in result.failed_tools())
+        print(f"\nStrumenti falliti: {names}: esito NEGATIVO (copertura incompleta)")
+        return EXIT_TOOL_ERROR
+    return EXIT_OK
+
+
+def cmd_report(args) -> int:
+    from tcv.engine import ScanResult
+
+    src = Path(args.input)
+    try:
+        formats = _formats(args.format, ["html", "md"])
+        data = json.loads(src.read_text(encoding="utf-8"))
+        result = ScanResult.from_report(data)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if "sbom" in formats:
+        print("errore: sbom richiede una scansione (legge le dipendenze dai file)", file=sys.stderr)
+        return EXIT_USAGE
+    out_dir = Path(args.out) if args.out else src.parent
+    written = write_outputs(result, out_dir, formats)
+    print("Report: " + "\n        ".join(str(w) for w in written))
+    return EXIT_OK
+
+
+def cmd_config(args) -> int:
+    from tcv.config import ENV_VARS, load_config
+
+    try:
+        cfg = load_config(Path(args.path).resolve(), untrusted=args.untrusted)
+    except ValueError as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    data = cfg.effective()
+    if args.json:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    else:
+        print(f"File: {data['file'] or '(nessun .tcv.toml: valori predefiniti)'}")
+        for section, values in data.items():
+            if section in ("file", "warnings", "suppress"):
+                continue
+            print(f"[{section}]")
+            for k, v in values.items():
+                print(f"  {k} = {json.dumps(v, ensure_ascii=False)}")
+        print(f"[[suppress]]: {len(data['suppress'])} regole")
+        for w in data["warnings"]:
+            print(f"Avviso: {w}")
+        print("\nVariabili d'ambiente (prevalgono sul file): "
+              + ", ".join(sorted(ENV_VARS)))
+    return 1 if args.strict and data["warnings"] else 0
 
 
 def cmd_setup(args) -> int:
@@ -187,55 +292,55 @@ def cmd_dashboard(args) -> int:
     return 0
 
 
-def cmd_hook(args) -> int:
-    from tcv.hooks import install, uninstall
+def _registry_command(command: str, params: dict, data: Path) -> int:
+    """Run one command of the registry and commit it: the classic subcommands
+    that change data go through the same code as the AI commands."""
+    from tcv.comandi import ErroreComando, carica, commit, esegui
 
-    root = Path(args.path)
-    if args.hook_command == "uninstall":
-        print("hook rimosso" if uninstall(root) else "nessun hook di THE CODE VERIFIER da rimuovere")
-        return 0
     try:
-        path = install(root, fail_on=args.fail_on, force=args.force)
-    except ValueError as exc:
+        ctx = carica(data)
+        res = esegui(ctx, command, params)
+        commit(ctx)
+    except ErroreComando as exc:
         print(f"errore: {exc}", file=sys.stderr)
-        return 2
-    print(f"Installato {path}: blocca i commit con nuovi problemi di sicurezza >= {args.fail_on}.")
-    print("Per confrontare solo i problemi nuovi, tenere un report in tcv-report/report.json (tcv scan .).")
+        return EXIT_USAGE
+    print(res["testo"])
     return 0
 
 
+def cmd_hook(args) -> int:
+    root = Path(args.path)
+    if args.hook_command == "uninstall":
+        return _registry_command("impostazioni.rimuovi_hook", {}, root)
+    code = _registry_command("impostazioni.installa_hook", {"soglia": args.fail_on, "forza": args.force}, root)
+    if code == 0:
+        print("Per confrontare solo i problemi nuovi, tenere un report in tcv-report/report.json (tcv scan .).")
+    return code
+
+
 def cmd_init(args) -> int:
-    from tcv.config import CONFIG_FILENAME, TEMPLATE
+    from tcv.config import CONFIG_FILENAME
 
     target = Path(args.path) / CONFIG_FILENAME
     if target.exists() and not args.force:
         print(f"{target} esiste gia (usa --force per sovrascriverlo)", file=sys.stderr)
-        return 2
-    target.write_text(TEMPLATE, encoding="utf-8")
-    print(f"Creato {target}")
-    return 0
+        return EXIT_USAGE
+    return _registry_command("impostazioni.crea", {"sovrascrivi": bool(args.force)}, Path(args.path))
 
 
 def cmd_review_apply(args) -> int:
-    from tcv.review import REVIEWS_FILENAME, store_verdicts, validate_verdicts
-
-    try:
-        data = json.loads(Path(args.verdicts).read_text(encoding="utf-8"))
-        verdicts = validate_verdicts(data)
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        print(f"errore: {exc}", file=sys.stderr)
-        return 2
-    root = Path(args.project)
-    added, updated = store_verdicts(root, verdicts)
-    print(f"{root / REVIEWS_FILENAME}: {added} verdetti aggiunti, {updated} aggiornati")
-    print("Rilanciare `tcv scan` per vedere il report con i verdetti applicati.")
-    return 0
+    code = _registry_command("verdetti.importa", {"file": str(Path(args.verdicts).resolve())},
+                             Path(args.project))
+    if code == 0:
+        print("Rilanciare `tcv scan` per vedere il report con i verdetti applicati.")
+    return code
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tcv",
-        description="THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto.",
+        description="THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto. "
+                    "Per un'AI: tcv stato, tcv commands (vedi AGENTS.md).",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
@@ -251,16 +356,40 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--skip", help="salta questi strumenti")
     s.add_argument("--format", help=f"formati separati da virgola: {', '.join(FORMATS)} (default: json,html)")
     s.add_argument("--baseline", help="report.json di una scansione precedente: segna nuovi/risolti")
-    s.add_argument("--fail-on", choices=[v.value for v in Severity],
+    s.add_argument("--fail-on", choices=FAIL_ON_CHOICES,
                    help="esci con codice 1 se ci sono risultati di sicurezza di questa gravita' o superiore")
     s.add_argument("--only-new", action="store_true",
                    help="con --baseline, --fail-on considera solo i risultati nuovi")
+    s.add_argument("--fail-on-tool-error", action="store_true",
+                   help="esci con codice 3 se uno strumento non riesce a girare")
+    s.add_argument("--untrusted", action="store_true",
+                   help="progetto non fidato: non esegue strumenti che lanciano codice del progetto e "
+                        "ignora [tests] in .tcv.toml")
+    cache = s.add_mutually_exclusive_group()
+    cache.add_argument("--cache", dest="cache", action="store_true", default=None,
+                       help="riusa i risultati degli strumenti se nessun file e' cambiato")
+    cache.add_argument("--no-cache", dest="cache", action="store_false")
+    s.add_argument("--timeout", type=int, help="secondi massimi per ogni strumento (default 1800)")
     s.add_argument("--jobs", type=int, help="strumenti eseguiti in parallelo (default: fino a 4)")
+    s.add_argument("--top", type=int, default=10, help="risultati da mostrare nel terminale (default 10)")
     s.add_argument("--no-history", action="store_true",
                    help="non registrare questa scansione in .tcv-history.jsonl")
     s.add_argument("--quiet", action="store_true")
     s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
     s.set_defaults(func=cmd_scan)
+
+    rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
+    rp.add_argument("input", help="report.json")
+    rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
+    rp.add_argument("--out", help="cartella di output (default: quella del report.json)")
+    rp.set_defaults(func=cmd_report)
+
+    c = sub.add_parser("config", help="mostra la configurazione effettiva e le chiavi sconosciute")
+    c.add_argument("path", nargs="?", default=".")
+    c.add_argument("--json", action="store_true")
+    c.add_argument("--untrusted", action="store_true")
+    c.add_argument("--strict", action="store_true", help="esci con codice 1 se ci sono avvisi")
+    c.set_defaults(func=cmd_config)
 
     r = sub.add_parser("review", help="revisione assistita dei risultati")
     rsub = r.add_subparsers(dest="review_command", required=True)
@@ -298,8 +427,29 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+VERBS = ("commands", "describe", "exec", "run", "inspect", "stato", "eventi")
+_COMMAND_ID = re.compile(r"^[a-z]+\.[a-z_]+$")
+
+
+def _is_command_system(argv: list[str]) -> bool:
+    """The first word that is not an option decides: a verb or an `area.azione`."""
+    for i, a in enumerate(argv):
+        if a in ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file"):
+            continue
+        if a.startswith("-"):
+            continue
+        if i > 0 and argv[i - 1] in ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file"):
+            continue
+        return a in VERBS or bool(_COMMAND_ID.match(a))
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_stdout()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if _is_command_system(argv):
+        from tcv.comandi_cli import main as comandi_main
+        return comandi_main(argv)
     args = build_parser().parse_args(argv)
     return args.func(args)
 

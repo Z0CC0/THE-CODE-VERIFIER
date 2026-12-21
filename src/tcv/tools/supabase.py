@@ -1,0 +1,530 @@
+"""Built-in Supabase / PostgreSQL checks on the files of the project.
+
+The rules come from SupabaseCheck (the live assessment module of CodeGuard),
+rewritten to work offline on what is in the repository: the SQL migrations,
+`supabase/config.toml` and the code that ends up in the browser. Nothing is
+contacted. A finding is a configuration the project *writes*; the live
+database may differ (changes made from the dashboard are not in the files).
+
+Rule ids keep SupabaseCheck's numbering (SB-DB-001...), so the same problem
+has the same name in both tools.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from tcv.config import Config
+from tcv.context import ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.tools.base import Tool
+
+MAX_BYTES = 2_000_000
+API_ROLES = {"anon", "public", "authenticated"}
+EXPOSED_SCHEMAS = {"public"}
+_FRONTEND_EXT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".html", ".htm"}
+_SERVER_PARTS = {"server", "api", "backend", "functions", "supabase", "scripts", "lambda", "workers",
+                 "tests", "test", "__tests__", "migrations"}
+_SECRET_FILES_EXT = _FRONTEND_EXT | {".env", ".json", ".py", ".toml", ".yml", ".yaml", ".txt", ".md"}
+
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{20,}")
+_SB_SECRET = re.compile(r"\b(sb_secret_[A-Za-z0-9_-]{20,})")
+_SB_PAT = re.compile(r"\b(sbp_[0-9a-f]{40})\b")
+_PUBLIC_ENV = re.compile(r"\b((?:NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY)_\w*"
+                         r"(?:SERVICE_ROLE|SERVICE_KEY|SECRET_KEY)\w*)")
+
+
+def _finding(rule, msg, sev, path, line=None, cat=Category.SECURITY, cwe=None, conf="medium"):
+    return Finding(tool="supabase", rule_id=rule, message=msg, severity=sev, category=cat,
+                   path=path, line=line, cwe=cwe or [], confidence=conf)
+
+
+# ------------------------------------------------------------------ SQL text
+def mask_sql(text: str) -> str:
+    """Same length as `text`, with comments, strings and $$ bodies blanked
+    (newlines kept), so that keywords and ';' are found only in real SQL."""
+    out = list(text)
+    i, n = 0, len(text)
+
+    def blank(a: int, b: int) -> None:
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    while i < n:
+        c = text[i]
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            blank(i, j)
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            blank(i, j)
+            i = j
+        elif c == "'":
+            j = i + 1
+            while j < n:
+                if text[j] == "'" and text.startswith("''", j):
+                    j += 2
+                    continue
+                if text[j] == "'":
+                    break
+                j += 1
+            blank(i + 1, j)
+            i = j + 1
+        elif c == "$":
+            m = re.match(r"\$([A-Za-z_]\w*)?\$", text[i:])
+            if not m:
+                i += 1
+                continue
+            tag = m.group(0)
+            j = text.find(tag, i + len(tag))
+            j = n if j < 0 else j
+            blank(i + len(tag), j)
+            i = j + len(tag)
+        else:
+            i += 1
+    return "".join(out)
+
+
+@dataclass
+class Statement:
+    sql: str       # original text
+    masked: str    # same span with strings/comments/bodies blanked
+    line: int
+
+
+def statements(text: str) -> list[Statement]:
+    masked = mask_sql(text)
+    out: list[Statement] = []
+    start = 0
+    for m in re.finditer(";", masked):
+        _add(out, text, masked, start, m.start())
+        start = m.end()
+    _add(out, text, masked, start, len(text))
+    return out
+
+
+def _add(out, text, masked, a, b):
+    chunk = masked[a:b]
+    stripped = chunk.lstrip()
+    if not stripped.strip():
+        return
+    lead = len(chunk) - len(stripped)
+    a += lead
+    out.append(Statement(text[a:b], masked[a:b], text.count("\n", 0, a) + 1))
+
+
+def _name(raw: str) -> tuple[str, str]:
+    parts = [p.strip('"').lower() for p in raw.strip().split(".")]
+    return (parts[0], parts[1]) if len(parts) > 1 else ("public", parts[0])
+
+
+def _parens(st: Statement, keyword: str) -> str | None:
+    """Content of `<keyword> ( ... )` with balanced parentheses, from the original text."""
+    m = re.search(rf"\b{keyword}\s*\(", st.masked, re.I)
+    if not m:
+        return None
+    depth, i = 1, m.end()
+    while i < len(st.masked) and depth:
+        if st.masked[i] == "(":
+            depth += 1
+        elif st.masked[i] == ")":
+            depth -= 1
+        i += 1
+    return st.sql[m.end():i - 1]
+
+
+def _is_true(expr: str | None) -> bool:
+    if expr is None:
+        return False
+    e = re.sub(r"[\s()]", "", expr).lower()
+    return e in ("true", "1=1", "'t'", "true::boolean")
+
+
+# ------------------------------------------------------------------ the rules
+@dataclass
+class _Table:
+    path: str
+    line: int
+    rls: bool = False
+    rls_off_at: tuple[str, int] | None = None
+
+
+@dataclass
+class SqlState:
+    tables: dict[tuple[str, str], _Table] = field(default_factory=dict)
+    definer: dict[str, tuple[str, int]] = field(default_factory=dict)  # public SECURITY DEFINER functions
+    revoked: set[str] = field(default_factory=set)
+
+
+_RE = {k: re.compile(v, re.I | re.S) for k, v in {
+    "create_table": r"^\s*create\s+(?:(?:global\s+|local\s+)?(?:temporary|temp|unlogged)\s+)?table\s+"
+                    r"(?:if\s+not\s+exists\s+)?([\w.\"]+)",
+    "rls": r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.\"]+)\s+(enable|disable|force|no\s+force)"
+           r"\s+row\s+level\s+security",
+    "drop_table": r"^\s*drop\s+table\s+(?:if\s+exists\s+)?([\w.\",\s]+?)(?:\s+cascade|\s+restrict)?\s*$",
+    "policy": r"^\s*create\s+policy\s+(\"[^\"]+\"|\S+)\s+on\s+([\w.\"]+)(.*)$",
+    "function": r"^\s*create\s+(?:or\s+replace\s+)?function\s+([\w.\"]+)\s*\(",
+    "view": r"^\s*create\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+([\w.\"]+)(.*?)\bas\b",
+    "default_acl": r"^\s*alter\s+default\s+privileges\b.*\bgrant\b.*\bto\s+([\w\s,\"]+)",
+    "role": r"^\s*(?:create|alter)\s+role\s+(\"[^\"]+\"|\w+)\b.*\b(superuser|bypassrls)\b",
+    "revoke_fn": r"^\s*revoke\s+(?:all|execute)\b.*\bon\s+(?:function|all\s+functions\s+in\s+schema)\s+"
+                 r"([\w.\"]+)",
+    "bucket": r"^\s*insert\s+into\s+storage\.buckets\s*\(([^)]*)\)\s*values\s*(.*)$",
+}.items()}
+
+
+def _roles(rest: str) -> set[str]:
+    m = re.search(r"\bto\s+(.+?)(?=\busing\b|\bwith\s+check\b|$)", rest, re.I | re.S)
+    if not m:
+        return {"public"}
+    return {r.strip().strip('"').lower() for r in m.group(1).split(",") if r.strip()}
+
+
+def check_sql(rel: str, text: str, state: SqlState) -> list[Finding]:
+    out: list[Finding] = []
+    for st in statements(text):
+        m = _RE["create_table"].match(st.masked)
+        if m:
+            key = _name(m.group(1))
+            state.tables[key] = _Table(rel, st.line)
+            continue
+        m = _RE["rls"].match(st.masked)
+        if m:
+            key = _name(m.group(1))
+            t = state.tables.setdefault(key, _Table(rel, st.line))
+            action = m.group(2).lower()
+            if action in ("enable", "force"):
+                t.rls, t.rls_off_at = True, None
+            elif action == "disable":
+                t.rls, t.rls_off_at = False, (rel, st.line)
+            continue
+        m = _RE["drop_table"].match(st.masked)
+        if m:
+            for raw in m.group(1).split(","):
+                state.tables.pop(_name(raw), None)
+            continue
+        m = _RE["policy"].match(st.masked)
+        if m:
+            out += _check_policy(rel, st, m.group(1).strip('"'), _name(m.group(2)), m.group(3))
+            continue
+        m = _RE["function"].match(st.masked)
+        if m:
+            out += _check_function(rel, st, _name(m.group(1)), state)
+            continue
+        m = _RE["view"].match(st.masked)
+        if m:
+            out += _check_view(rel, st, _name(m.group(1)), m.group(2))
+            continue
+        m = _RE["default_acl"].match(st.masked)
+        if m and "anon" in {r.strip().strip('"').lower() for r in m.group(1).split(",")}:
+            out.append(_finding(
+                "SB-DB-008", "Privilegi predefiniti concessi ad anon: ogni nuova tabella o funzione sara' "
+                "accessibile senza login finche' RLS non la protegge", Severity.LOW, rel, st.line, cwe=["CWE-276"]))
+            continue
+        m = _RE["role"].match(st.masked)
+        if m:
+            out.append(_finding(
+                "SB-DB-009", f"Il ruolo {m.group(1)} riceve {m.group(2).upper()}: scavalca RLS su tutte le tabelle",
+                Severity.MEDIUM, rel, st.line, cwe=["CWE-269"]))
+            continue
+        m = _RE["revoke_fn"].match(st.masked)
+        if m and re.search(r"\bfrom\b[^;]*\b(anon|public|authenticated)\b", st.masked, re.I):
+            state.revoked.add(_name(m.group(1))[1])
+            continue
+        m = _RE["bucket"].match(st.masked)
+        if m:
+            out += _check_bucket(rel, st, m)
+    return out
+
+
+def _check_policy(rel, st, name, table, rest) -> list[Finding]:
+    out = []
+    cmd_m = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", rest, re.I)
+    cmd = cmd_m.group(1).lower() if cmd_m else "all"
+    restrictive = re.search(r"\bas\s+restrictive\b", rest, re.I) is not None
+    roles = _roles(rest)
+    using, check = _parens(st, "using"), _parens(st, r"with\s+check")
+    public = bool(roles & {"anon", "public"})
+    if table == ("storage", "objects"):
+        expr = (check or using or "") if cmd in ("insert", "update", "all") else (using or "")
+        if cmd != "select" and public and not restrictive and ("bucket_id" not in expr.lower() or _is_true(expr)):
+            out.append(_finding(
+                "SB-STO-003", f"La policy \"{name}\" su storage.objects permette a chi non ha fatto login di "
+                f"caricare, sostituire o cancellare file ({cmd})", Severity.HIGH, rel, st.line, cwe=["CWE-284"]))
+        if cmd in ("select", "all") and not restrictive and "bucket_id" not in (using or "").lower():
+            out.append(_finding(
+                "SB-STO-004", f"La policy \"{name}\" su storage.objects non indica bucket_id: vale per tutti i "
+                "bucket, anche quelli creati dopo", Severity.MEDIUM if public else Severity.LOW,
+                rel, st.line, cwe=["CWE-284"]))
+        return out
+    if restrictive or not (roles & API_ROLES):
+        return out
+    always = _is_true(using) if cmd in ("select", "delete") else (_is_true(check) or _is_true(using))
+    if always:
+        who = "chiunque, anche senza login" if public else "qualsiasi utente registrato"
+        write = cmd in ("insert", "update", "delete", "all")
+        sev = Severity.HIGH if public else (Severity.MEDIUM if write else Severity.LOW)
+        out.append(_finding(
+            "SB-DB-003", f"La policy \"{name}\" su {table[0]}.{table[1]} e' sempre vera ({cmd}): {who} "
+            "puo' farlo su tutte le righe. Limitarla con auth.uid()", sev, rel, st.line, cwe=["CWE-284"],
+            conf="high"))
+    meta = (using or "") + " " + (check or "")
+    if re.search(r"user_metadata|raw_user_meta_data", meta, re.I):
+        out.append(_finding(
+            "SB-DB-004", f"La policy \"{name}\" su {table[0]}.{table[1]} si fida di user_metadata, che ogni "
+            "utente puo' modificare da se': usare app_metadata o una tabella dei ruoli", Severity.HIGH,
+            rel, st.line, cwe=["CWE-639"], conf="high"))
+    return out
+
+
+def _check_function(rel, st, name, state: SqlState) -> list[Finding]:
+    if not re.search(r"\bsecurity\s+definer\b", st.masked, re.I):
+        return []
+    out = []
+    full = f"{name[0]}.{name[1]}"
+    if not re.search(r"\bset\s+search_path\b", st.masked, re.I):
+        out.append(_finding(
+            "SB-DB-006", f"La funzione SECURITY DEFINER {full} non fissa search_path: chi puo' creare oggetti "
+            "in uno schema del percorso puo' farle eseguire il proprio codice con i privilegi del proprietario. "
+            "Aggiungere SET search_path = ''", Severity.MEDIUM, rel, st.line, cwe=["CWE-426"]))
+    if name[0] in EXPOSED_SCHEMAS:
+        state.definer[name[1]] = (rel, st.line)
+    return out
+
+
+def _check_view(rel, st, name, options) -> list[Finding]:
+    if name[0] not in EXPOSED_SCHEMAS:
+        return []
+    out = []
+    invoker = re.search(r"security_invoker\s*=?\s*(true|on|1|yes)", options, re.I)
+    if re.search(r"\bauth\s*\.\s*users\b", st.masked, re.I):
+        out.append(_finding(
+            "SB-DB-010", f"La vista {name[0]}.{name[1]} legge auth.users ed e' nello schema esposto dalle API: "
+            "email e dati degli utenti possono diventare leggibili", Severity.HIGH, rel, st.line,
+            cwe=["CWE-200"], conf="high"))
+    if not invoker:
+        out.append(_finding(
+            "SB-DB-007", f"La vista {name[0]}.{name[1]} gira con i permessi del proprietario e scavalca RLS "
+            "delle tabelle che legge: aggiungere WITH (security_invoker = true)", Severity.MEDIUM, rel, st.line,
+            cwe=["CWE-863"]))
+    return out
+
+
+def _split_top(text: str) -> list[str]:
+    parts, depth, cur = [], 0, ""
+    for ch in text:
+        if ch == "(":
+            depth += 1
+            if depth == 1:
+                continue
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                parts.append(cur)
+                cur = ""
+                continue
+        if depth >= 1:
+            cur += ch
+    return parts
+
+
+def _check_bucket(rel, st, m) -> list[Finding]:
+    cols = [c.strip().strip('"').lower() for c in m.group(1).split(",")]
+    if "public" not in cols:
+        return []
+    idx = cols.index("public")
+    vals_start = st.masked.lower().find("values")
+    out = []
+    for group in _split_top(st.sql[vals_start + 6:]):
+        values = [v.strip() for v in group.split(",")]
+        if idx < len(values) and values[idx].lower() in ("true", "'true'", "'t'"):
+            bucket = values[cols.index("id")] if "id" in cols and cols.index("id") < len(values) else "?"
+            out.append(_finding(
+                "SB-STO-001", f"Bucket pubblico {bucket}: chi conosce o indovina il percorso puo' scaricare i file "
+                "senza login. Usare un bucket privato e URL firmati se i file non sono pubblici",
+                Severity.LOW, rel, st.line, cwe=["CWE-552"]))
+    return out
+
+
+def finish_sql(state: SqlState) -> list[Finding]:
+    out = []
+    for (schema, table), t in state.tables.items():
+        if schema not in EXPOSED_SCHEMAS or t.rls:
+            continue
+        where, line = t.rls_off_at or (t.path, t.line)
+        what = "RLS disattivata" if t.rls_off_at else "senza RLS"
+        out.append(_finding(
+            "SB-DB-001", f"Tabella {schema}.{table} {what}: le API di Supabase la espongono e chiunque abbia "
+            "la chiave pubblica (anon) puo' leggerla e modificarla. Aggiungere ALTER TABLE ... ENABLE ROW LEVEL "
+            "SECURITY e le policy", Severity.HIGH, where, line, cwe=["CWE-284"], conf="high"))
+    for fn, (path, line) in state.definer.items():
+        if fn in state.revoked:
+            continue
+        out.append(_finding(
+            "SB-DB-005", f"La funzione SECURITY DEFINER public.{fn} si puo' chiamare dalle API (/rest/v1/rpc) "
+            "e ignora RLS: deve controllare da se' chi la chiama, oppure REVOKE EXECUTE ... FROM anon, "
+            "authenticated", Severity.MEDIUM, path, line, cwe=["CWE-285"]))
+    return out
+
+
+# ------------------------------------------------------------ config.toml
+def check_config(rel: str, text: str) -> list[Finding]:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return []
+    out = []
+    auth = data.get("auth") or {}
+    lines = text.splitlines()
+
+    def line_of(key: str) -> int | None:
+        return next((i for i, ln in enumerate(lines, 1) if re.match(rf"\s*{key}\s*=", ln)), None)
+
+    expiry = auth.get("jwt_expiry")
+    if isinstance(expiry, int) and expiry > 7 * 86400:
+        out.append(_finding("SB-AUTH-005", f"Token di accesso validi {expiry // 86400} giorni: un token rubato "
+                            "resta utile a lungo (consigliato: 1 ora)", Severity.LOW, rel, line_of("jwt_expiry"),
+                            cwe=["CWE-613"]))
+    if auth.get("enable_refresh_token_rotation") is False:
+        out.append(_finding("SB-AUTH-006", "Rotazione dei refresh token disattivata: un token rubato si puo' "
+                            "riusare senza limiti", Severity.LOW, rel, line_of("enable_refresh_token_rotation"),
+                            cwe=["CWE-613"]))
+    for url in auth.get("additional_redirect_urls") or []:
+        if "*" in str(url) and not re.search(r"//(localhost|127\.0\.0\.1)", str(url)):
+            out.append(_finding("SB-AUTH-004", f"Indirizzo di ritorno con * dopo il login ({url}): un sito "
+                                "che corrisponde al modello puo' ricevere i token", Severity.MEDIUM, rel,
+                                line_of("additional_redirect_urls"), cwe=["CWE-601"]))
+    for fname, fcfg in (data.get("functions") or {}).items():
+        if isinstance(fcfg, dict) and fcfg.get("verify_jwt") is False:
+            out.append(_finding("SB-EDGE-001", f"La Edge Function {fname} accetta chiamate senza JWT: deve "
+                                "verificare da se' chi la chiama (va bene per i webhook firmati)", Severity.LOW,
+                                rel, line_of("verify_jwt"), cwe=["CWE-306"]))
+    return out
+
+
+# ------------------------------------------------------------------- keys
+def _jwt_role(payload_b64: str) -> str | None:
+    try:
+        raw = base64.urlsafe_b64decode(payload_b64 + "=" * (-len(payload_b64) % 4))
+        data = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return data.get("role") if isinstance(data, dict) else None
+
+
+def is_frontend(rel: str) -> bool:
+    p = PurePosixPath(rel)
+    if p.suffix.lower() not in _FRONTEND_EXT:
+        return False
+    if any(part.lower() in _SERVER_PARTS for part in p.parts[:-1]):
+        return False
+    return not re.search(r"(\.server\.|\.config\.|server\.[jt]s$|route\.[jt]s$)", p.name)
+
+
+def check_keys(rel: str, text: str) -> list[Finding]:
+    out = []
+    front = is_frontend(rel)
+    env = PurePosixPath(rel).name.startswith(".env")
+    for n, line in enumerate(text.splitlines(), 1):
+        if len(line) > 5000:
+            continue
+        for m in _JWT.finditer(line):
+            if _jwt_role(m.group(1)) == "service_role":
+                out.append(_key_finding("SB-KEY-001", "chiave service_role di Supabase", rel, n, front))
+        if _SB_SECRET.search(line):
+            out.append(_key_finding("SB-KEY-001", "chiave segreta di Supabase (sb_secret_)", rel, n, front))
+        if _SB_PAT.search(line):
+            out.append(_key_finding("SB-KEY-003", "token di accesso all'account Supabase (sbp_)", rel, n, front))
+        pub = _PUBLIC_ENV.search(line)
+        if pub and (front or env):
+            out.append(_finding(
+                "SB-KEY-002", f"La variabile {pub.group(1)} ha un prefisso che la inserisce nel codice mandato al "
+                "browser, ma il nome indica una chiave segreta: chi apre il sito la legge e scavalca RLS",
+                Severity.CRITICAL, rel, n, cat=Category.SECRET, cwe=["CWE-200"], conf="high"))
+    return out
+
+
+def _key_finding(rule, label, rel, line, front) -> Finding:
+    if front:
+        return _finding(rule, f"{label} nel codice che arriva al browser: chiunque apra il sito puo' leggere, "
+                        "modificare e cancellare tutti i dati. Sostituirla subito e tenerla solo sul server",
+                        Severity.CRITICAL, rel, line, cat=Category.SECRET, cwe=["CWE-798"], conf="high")
+    return _finding(rule, f"{label} scritta nel file: scavalca RLS. Spostarla in una variabile d'ambiente del "
+                    "server e sostituirla", Severity.HIGH, rel, line, cat=Category.SECRET, cwe=["CWE-798"],
+                    conf="high")
+
+
+# ------------------------------------------------------------------- tool
+class Supabase(Tool):
+    name = "supabase"
+    description = ("Interno: Supabase/PostgreSQL dai file del progetto (RLS, policy, funzioni SECURITY DEFINER, "
+                   "viste, bucket, chiavi service_role nel codice del browser)")
+    builtin = True
+    cacheable = True
+
+    def _sql(self, ctx):
+        return sorted(f for f in ctx.files if f.lower().endswith(".sql"))
+
+    def applicable(self, ctx: ProjectContext):
+        # RLS matters only where an API exposes the tables: a SQLite schema or a
+        # plain PostgreSQL behind a server would only produce noise.
+        return uses_supabase(ctx), "il progetto non usa Supabase"
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        out: list[Finding] = []
+        state = SqlState()
+        sql = self._sql(ctx)
+        for rel in sql:  # migrations are named by date: path order is apply order
+            text = _read(ctx.root / rel)
+            if text:
+                out += check_sql(rel, text, state)
+        out += finish_sql(state)
+        for rel in ctx.files:
+            name = PurePosixPath(rel).name
+            if name == "config.toml" and "supabase" in rel.lower():
+                out += check_config(rel, _read(ctx.root / rel))
+            ext = PurePosixPath(rel).suffix.lower()
+            if ext in _SECRET_FILES_EXT or name.startswith(".env"):
+                if ".min." in name or name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
+                    continue
+                text = _read(ctx.root / rel)
+                if text and ("eyJ" in text or "sb_secret_" in text or "sbp_" in text or "_SERVICE" in text
+                             or "SECRET_KEY" in text):
+                    out += check_keys(rel, text)
+        return out, f"{len(sql)} file SQL; solo i file del progetto, il database reale puo' essere diverso"
+
+
+_DEP_FILES = {"package.json", "pyproject.toml", "pubspec.yaml", "go.mod", "Cargo.toml", "Gemfile",
+              "composer.json", "deno.json", "import_map.json"}
+
+
+def uses_supabase(ctx: ProjectContext) -> bool:
+    if any("supabase" in PurePosixPath(f).parts[:-1] for f in ctx.files):
+        return True
+    for rel in ctx.files:
+        name = PurePosixPath(rel).name
+        if name in _DEP_FILES or (name.startswith("requirements") and name.endswith(".txt")):
+            if "supabase" in _read(ctx.root / rel).lower():
+                return True
+    return False
+
+
+def _read(path: Path) -> str:
+    try:
+        if path.stat().st_size > MAX_BYTES:
+            return ""
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    if b"\0" in raw[:4096]:
+        return ""
+    return raw.decode("utf-8", errors="replace")

@@ -14,6 +14,7 @@ class Bandit(Tool):
     name = "bandit"
     description = "SAST per Python (pattern su singole istruzioni)"
     executables = ("bandit",)
+    cacheable = True
     install = {"any": "pip install bandit"}
 
     def applicable(self, ctx: ProjectContext):

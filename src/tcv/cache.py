@@ -1,0 +1,143 @@
+"""Result cache: reuse a tool's findings when nothing it reads has changed.
+
+Opt-in (`--cache`, `[cache] enabled = true` or `TCV_CACHE=1`). Only tools
+marked `cacheable` use it: local and deterministic, no rule feeds or
+vulnerability databases that update on their own.
+
+The key covers the content of every analysed file, the tool and its version,
+the settings that change its output and the version of THE CODE VERIFIER.
+The cache lives outside the project, so a scan never writes into the code it
+analyses, and a cached result never leaves the computer.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from tcv import __version__
+from tcv.context import ProjectContext
+from tcv.models import Finding
+
+SCHEMA = 1
+MAX_ENTRY_BYTES = 50 * 1024 * 1024
+MAX_HASHED_FILE = 5 * 1024 * 1024  # bigger files: size and modification time only
+_ENTRY = re.compile(r"[0-9a-f]{64}\.json")
+
+
+def default_cache_dir() -> Path:
+    if sys.platform.startswith("win"):
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return base / "THE-CODE-VERIFIER" / "cache"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "THE-CODE-VERIFIER"
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "the-code-verifier"
+
+
+def project_fingerprint(ctx: ProjectContext, extra: dict | None = None) -> str:
+    """Hash of the analysed files (names and content) plus the project settings."""
+    digest = hashlib.sha256()
+    digest.update(json.dumps(extra or {}, sort_keys=True, default=str).encode())
+    for rel in ctx.files:
+        path = ctx.root / rel
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        digest.update(b"F\0" + rel.encode("utf-8", "surrogateescape") + b"\0")
+        digest.update(f"{info.st_size}\0".encode())
+        if info.st_size > MAX_HASHED_FILE:
+            digest.update(f"{info.st_mtime_ns}\0".encode())
+            continue
+        try:
+            with path.open("rb") as fh:
+                for block in iter(lambda: fh.read(1024 * 1024), b""):
+                    digest.update(block)
+        except OSError:
+            digest.update(b"?")
+    return digest.hexdigest()
+
+
+class ResultCache:
+    def __init__(self, directory: Path, ttl_hours: float, project_hash: str):
+        self.directory = directory
+        self.ttl = ttl_hours * 3600
+        self.project_hash = project_hash
+        self.hits = 0
+
+    @classmethod
+    def open(cls, ctx: ProjectContext, cfg) -> "ResultCache":
+        directory = Path(cfg.cache_dir).expanduser() if cfg.cache_dir else default_cache_dir()
+        if not directory.is_absolute():
+            directory = ctx.root / directory
+        directory = directory.resolve()
+        root = ctx.root.resolve()
+        if directory == root or root in directory.parents:
+            raise ValueError("[cache].directory deve stare fuori dal progetto analizzato")
+        settings = {"exclude": cfg.exclude, "suppress": len(cfg.suppressions)}
+        return cls(directory, cfg.cache_ttl_hours, project_fingerprint(ctx, settings))
+
+    def key(self, tool: str, version: str | None, exe: str, options: dict) -> str:
+        data = {"tcv": __version__, "tool": tool, "version": version, "exe": exe,
+                "options": options, "project": self.project_hash}
+        return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+
+    def _path(self, key: str) -> Path:
+        return self.directory / f"{key}.json"
+
+    def get(self, key: str) -> tuple[list[Finding], str] | None:
+        path = self._path(key)
+        try:
+            info = path.lstat()
+        except OSError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_ENTRY_BYTES:
+            return None
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if payload.get("schema") != SCHEMA or payload.get("key") != key:
+                return None
+            saved = float(payload["saved_at"])
+            if saved > time.time() + 60 or time.time() - saved >= self.ttl:
+                return None
+            findings = [Finding.from_dict(d) for d in payload["findings"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None  # a broken entry is a miss, never an error
+        self.hits += 1
+        return findings, str(payload.get("detail", ""))
+
+    def put(self, key: str, findings: list[Finding], detail: str) -> None:
+        try:
+            if self.directory.is_symlink():
+                return
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self._prune()
+            text = json.dumps({"schema": SCHEMA, "key": key, "saved_at": time.time(),
+                               "detail": detail, "findings": [f.to_dict() for f in findings]},
+                              ensure_ascii=False)
+            if len(text.encode("utf-8")) > MAX_ENTRY_BYTES:
+                return
+            fd, tmp = tempfile.mkstemp(dir=self.directory, prefix=".tcv-", suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.replace(tmp, self._path(key))
+        except OSError:
+            pass  # the cache is an optimisation: never fail a scan because of it
+
+    def _prune(self) -> None:
+        cutoff = time.time() - self.ttl
+        for path in self.directory.iterdir():
+            if not _ENTRY.fullmatch(path.name):
+                continue
+            try:
+                if path.lstat().st_mtime < cutoff:
+                    path.unlink()
+            except OSError:
+                continue

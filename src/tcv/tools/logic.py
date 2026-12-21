@@ -127,6 +127,7 @@ class Logic(Tool):
     name = "logic"
     description = "Interno: errori di logica Python (risultati scartati, float ==, modifiche durante i cicli)"
     builtin = True
+    cacheable = True
 
     def applicable(self, ctx):
         return ctx.has_language("python"), "nessun file Python"

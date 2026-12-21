@@ -47,6 +47,36 @@ def _score(weight: float) -> int:
     return round(100 / (1 + weight / HALF_POINT))
 
 
+def priority(f: Finding) -> float:
+    """Higher = to look at first. Orders every report and the terminal summary.
+
+    Severity dominates; within the same severity a finding goes up when it is
+    a secret, a vulnerable dependency with a fix available, confirmed by more
+    tools or by a review, backed by a data path, new, or high-confidence.
+    """
+    p = f.severity.rank * 10.0
+    if f.category in SECURITY_CATEGORIES:
+        p += 2
+    if f.category is Category.SECRET:
+        p += 5
+    if f.fixed_in:
+        p += 4
+    if f.review and f.review.get("verdict") == "confirmed":
+        p += 8
+    if f.trace:
+        p += 3
+    if f.baseline == "new":
+        p += 3
+    if (f.confidence or "").lower() == "high":
+        p += 2
+    p += 1.5 * min(len(f.also_reported_by), 3)
+    return p
+
+
+def by_priority(findings: list[Finding]) -> list[Finding]:
+    return sorted(findings, key=lambda f: (-priority(f), f.path or "", f.line or 0, f.rule_id))
+
+
 def compute(findings: list[Finding]) -> Scores:
     sec = qual = 0.0
     for f in findings:

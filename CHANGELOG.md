@@ -10,6 +10,47 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.6] - 2026-12-21
+
+### In breve
+
+THE CODE VERIFIER prende il meglio di CodeGuard Scanner: nuovi linguaggi, controlli Supabase, progetti non fidati e un sistema di comandi pensato per un'AI.
+
+- **Analisi**: Java (PMD, SpotBugs), PHP (PHPStan, Psalm con il percorso dei dati), Ruby (RuboCop, Brakeman), C# (dotnet format) e Flawfinder per C/C++.
+- **Supabase**: tabelle senza RLS, policy sempre vere, funzioni SECURITY DEFINER, viste che scavalcano RLS, bucket pubblici e chiavi service_role nel codice del browser, dai file del progetto e senza rete.
+- **Sicurezza**: `--untrusted` per i progetti scaricati: salta gli strumenti che eseguono codice del progetto e ignora `[tests]` di `.tcv.toml`.
+- **Report**: risultati in ordine di urgenza, i primi dieci nel terminale, `tcv report` riscrive un report senza rifare la scansione, avvisi per le chiavi sbagliate in `.tcv.toml`.
+- **AI**: `tcv stato`, `tcv commands` e 22 comandi con nome per scansionare, rivedere, sopprimere e configurare (vedi `AGENTS.md`).
+- **Corretto**: le build Docker a piu' stadi (`FROM builder`) non vengono piu' segnalate come immagini non fissate.
+
+### Aggiunto
+- Strumenti `pmd`, `spotbugs`, `phpstan`, `psalm`, `rubocop`, `brakeman`, `flawfinder`, `dotnet-format` (adattatori
+  presi da CodeGuard: solo difetti e sicurezza, niente stile; percorsi SpotBugs ricondotti ai file del progetto;
+  percorso dei dati di Psalm nel campo `trace`).
+- Strumento interno `supabase`: regole di SupabaseCheck (SB-DB-001...SB-KEY-003) applicate alle migrazioni SQL,
+  a `supabase/config.toml` e al codice del frontend; parte solo se il progetto usa Supabase.
+- `--untrusted` / `TCV_UNTRUSTED` / `[scan] untrusted`; ogni strumento dichiara se esegue codice del progetto.
+- Cache dei risultati (`--cache`, `[cache]`, `TCV_CACHE`) fuori dal progetto, solo per gli strumenti deterministici.
+- Variabili d'ambiente `TCV_FAIL_ON`, `TCV_ONLY_NEW`, `TCV_FAIL_ON_TOOL_ERROR`, `TCV_JOBS`, `TCV_TIMEOUT`,
+  `TCV_CACHE`, `TCV_UNTRUSTED`, `TCV_EXCLUDE`, `TCV_DISABLE`; precedenza: file < ambiente < riga di comando.
+- `tcv report`, `tcv config [--strict]`, `--timeout`, `--top`, `--fail-on-tool-error` (uscita 3), `--fail-on none`.
+- Rilevamento dell'infrastruttura (Docker, compose, Terraform, Kubernetes, CloudFormation, Ansible, Helm, CI) e
+  dei file di build; `trivy` controlla anche l'infrastruttura quando checkov non e' installato.
+- Plugin: un pacchetto installato puo' aggiungere strumenti con l'entry point `tcv.tools`.
+- Supply chain: lockfile mancanti anche per Composer, Bundler, Go, Pipfile e Poetry; immagini non fissate nei
+  file compose.
+- Sistema dei comandi: registro `comandi.py`, verbi `commands`, `describe`, `exec`, `run`, `inspect`, `stato`,
+  `eventi`, lanciatori `tcv.cmd` e `tcv.sh`, `AGENTS.md`.
+
+### Modificato
+- Ordine dei risultati in ogni report per priorita': gravita', poi segreti, dipendenze con correzione disponibile,
+  verdetti confermati, percorso dei dati, novita', conferma da piu' strumenti.
+- `tcv init`, `tcv hook` e `tcv review apply` passano dagli stessi comandi del registro (e scrivono un evento).
+- Report HTML con Content-Security-Policy; report scritti in modo atomico; `report.json` ha `schema`.
+- `.tcv-reviews.json` ha `schema`; un file scritto da una versione piu' nuova non viene toccato.
+- `mypy` e `dependencies` non lanciano il Python dell'ambiente virtuale di un progetto non fidato.
+- L'hook Git controlla anche `supabase`.
+
 ## [0.2.5] - 2026-12-21
 
 ### In breve

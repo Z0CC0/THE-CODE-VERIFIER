@@ -1079,6 +1079,7 @@ class Flow(Tool):
     name = "flow"
     description = "Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose"
     builtin = True
+    cacheable = True
 
     def applicable(self, ctx):
         return ctx.has_language("python"), "nessun file Python"

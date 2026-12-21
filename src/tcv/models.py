@@ -92,6 +92,7 @@ class Finding:
     also_reported_by: list[str] = field(default_factory=list)
     original_severity: Severity | None = None
     package: str | None = None              # dependency findings: affected package
+    fixed_in: str | None = None             # dependency findings: first version with the fix
     aliases: list[str] = field(default_factory=list)  # other ids (CVE/GHSA/PYSEC)
     snippet: list[list] = field(default_factory=list)  # [[line_no, text], ...]
     trace: list[list] = field(default_factory=list)  # [[path, line, text], ...] from origin to danger
@@ -119,6 +120,18 @@ class Finding:
         )
         return d
 
+    @classmethod
+    def from_dict(cls, d: dict) -> "Finding":
+        """Inverse of to_dict (used by the cache and by `tcv report`)."""
+        known = set(cls.__dataclass_fields__)
+        data = {k: v for k, v in d.items() if k in known}
+        data["severity"] = Severity.parse(d.get("severity"), Severity.INFO)
+        data["category"] = Category(d.get("category", Category.BUG.value))
+        data["status"] = Status(d.get("status", Status.ACTIVE.value))
+        orig = d.get("original_severity")
+        data["original_severity"] = Severity.parse(orig) if orig else None
+        return cls(**data)
+
 
 class ToolState(str, Enum):
     OK = "ok"                # ran and produced a usable result
@@ -135,13 +148,18 @@ class ToolRun:
     findings: list[Finding] = field(default_factory=list)
     duration_s: float = 0.0
     version: str | None = None
+    count: int | None = None  # findings count when read back from a report
+
+    @property
+    def found(self) -> int:
+        return self.count if self.count is not None else len(self.findings)
 
     def to_dict(self) -> dict:
         return {
             "name": self.name,
             "state": self.state.value,
             "detail": self.detail,
-            "findings": len(self.findings),
+            "findings": self.found,
             "duration_s": round(self.duration_s, 2),
             "version": self.version,
         }

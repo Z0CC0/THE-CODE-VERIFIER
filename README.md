@@ -2,6 +2,8 @@
 
 Orchestratore di analisi statica. Lancia piu' scanner, poi **filtra il rumore usando il contesto del progetto** e produce un report con un punteggio pesato sulla gravita'.
 
+Per comandarlo da un'AI (scansioni, risultati, verdetti, impostazioni senza aprire report): vedi [AGENTS.md](AGENTS.md), si comincia con `tcv stato`.
+
 Nasce da un problema concreto: un report con 7.671 segnalazioni e voto di sicurezza 3/100, in cui quasi nulla era un problema reale. Le cause:
 
 | Problema dei report "grezzi" | Cosa fa THE CODE VERIFIER |
@@ -12,7 +14,9 @@ Nasce da un problema concreto: un report con 7.671 segnalazioni e voto di sicure
 | Lo stesso problema riportato da piu' tool | Unisce i duplicati (stessa posizione + stesso CWE) |
 | Un tool che non riesce a girare produce "errori" | Un fallimento del tool e' riportato come **copertura incompleta**, mai come difetto (es. `clippy` su un crate solo-Windows aperto dal Mac) |
 | Voto basato sul numero di segnalazioni | Voto pesato sulla gravita'; lo stile non tocca il punteggio di sicurezza |
-| Analisi riga per riga, senza sapere da dove arrivano i dati | Segue i dati esterni tra funzioni, classi e file Python (`flow`, incluso) e mostra il percorso; con Opengrep anche negli altri linguaggi |
+| Analisi riga per riga, senza sapere da dove arrivano i dati | Segue i dati esterni tra funzioni, classi e file Python (`flow`, incluso) e mostra il percorso; con Opengrep anche negli altri linguaggi, con Psalm in PHP |
+| Centinaia di righe nello stesso ordine | Ordina per urgenza: gravita', poi segreti, dipendenze con correzione disponibile, problemi confermati in revisione, nuovi |
+| Analizzare un progetto scaricato puo' eseguirne il codice (build script, configurazioni, test) | `--untrusted` salta gli strumenti che eseguono codice del progetto e ignora `[tests]` di `.tcv.toml` |
 
 Nessun risultato viene nascosto: i soppressi restano nel report con la motivazione.
 
@@ -29,21 +33,32 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `clippy` | Linter Rust, consapevole della piattaforma | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
 | `eslint` | JS/TS, solo se il progetto ha una configurazione ESLint | `npm install --save-dev eslint` |
 | `cppcheck` | C/C++ | Windows: `winget install Cppcheck.Cppcheck` - macOS: `brew install cppcheck` |
+| `flawfinder` | C/C++: funzioni di libreria rischiose (`strcpy`, `sprintf`, `system`), falsi positivi probabili esclusi | `pip install flawfinder` |
+| `pmd` | Java: errori probabili, concorrenza, sicurezza (senza le regole di stile) | macOS: `brew install pmd` - altrove: [pmd.github.io](https://pmd.github.io) (richiede Java) |
+| `spotbugs` | Java compilato (`target/classes`, `build/classes`); con Find Security Bugs anche le vulnerabilita' | macOS: `brew install spotbugs` - altrove: [spotbugs.github.io](https://spotbugs.github.io) |
+| `phpstan` | PHP: errori di tipo, chiamate a metodi e classi inesistenti | `composer global require phpstan/phpstan` |
+| `psalm` | PHP: tipi e percorso dei dati esterni fino ai punti pericolosi (serve `psalm.xml`) | `composer global require vimeo/psalm` |
+| `rubocop` | Ruby: solo i reparti Lint e Security | `gem install rubocop` |
+| `brakeman` | Ruby on Rails: SQL injection, XSS, redirect (licenza non OSI: verificarla per l'uso commerciale) | `gem install brakeman` |
+| `dotnet-format` | C#/.NET: analizzatori Roslyn di affidabilita' e sicurezza (serve `dotnet restore`) | [.NET SDK](https://dotnet.microsoft.com/download) |
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
 | `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
 | `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report) | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
-| `trivy` | Vulnerabilita' note nelle dipendenze | macOS: `brew install trivy` - Windows: `winget install AquaSecurity.Trivy` |
+| `trivy` | Vulnerabilita' note nelle dipendenze; anche l'infrastruttura quando checkov non e' installato | macOS: `brew install trivy` - Windows: `winget install AquaSecurity.Trivy` |
 | `osv-scanner` | Vulnerabilita' note (database OSV) | Windows: `winget install Google.OSVScanner` - macOS: `brew install osv-scanner` |
 | `pip-audit` | Vulnerabilita' note nei pacchetti Python | `pip install pip-audit` |
 | `checkov` | Infrastruttura come codice (Terraform, Kubernetes, Docker, CI) | `pip install checkov` |
 | `hadolint` | Dockerfile | Windows: `winget install hadolint.hadolint` - macOS: `brew install hadolint` |
 | `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
 | `flow` | Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose | incluso |
-| `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
+| `supabase` | Interno: tabelle senza RLS, policy sempre vere, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser (vedi sotto) | incluso |
+| `supplychain` | Interno: versioni non fissate, lockfile mancanti (npm, Cargo, Composer, Bundler, Go, Pipfile, Poetry), azioni CI e immagini Docker o compose non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
+
+Gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet-format, tests) sono segnati in `tcv tools` e saltati con `--untrusted`. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
 
 `tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
 
@@ -65,6 +80,23 @@ Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.pa
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
 
 Limiti: solo Python; non segue le chiamate decise durante l'esecuzione (`getattr`, callback) ne' gli elementi modificati attraverso un secondo nome. Un risultato e' un percorso possibile, da confermare in revisione.
+
+### Supabase (`supabase`)
+
+Parte solo se il progetto usa Supabase (cartella `supabase/` o la libreria tra le dipendenze). Le regole vengono da SupabaseCheck, il modulo di CodeGuard che controlla un progetto Supabase dal vivo; qui lavorano sui file, senza rete e senza chiavi:
+
+| Regola | Cosa trova | Dove |
+|---|---|---|
+| SB-DB-001 | tabella dello schema `public` senza RLS (o con RLS disattivata dopo) | migrazioni SQL, in ordine |
+| SB-DB-003 | policy sempre vera (`using (true)`) per anon o per ogni utente registrato | |
+| SB-DB-004 | policy che si fida di `user_metadata`, modificabile dall'utente | |
+| SB-DB-005, 006 | funzione SECURITY DEFINER chiamabile dalle API o senza `search_path` fisso | |
+| SB-DB-007, 010 | vista che scavalca RLS (manca `security_invoker`) o che espone `auth.users` | |
+| SB-STO-001, 003, 004 | bucket pubblico; policy di storage che permette di scrivere senza login o vale per tutti i bucket | |
+| SB-AUTH-004, 005, 006, SB-EDGE-001 | indirizzi di ritorno con `*`, token troppo lunghi, rotazione disattivata, Edge Function senza JWT | `supabase/config.toml` |
+| SB-KEY-001, 002, 003 | chiave service_role o segreta: **critica** nel codice che arriva al browser; variabile `NEXT_PUBLIC_..._SERVICE_ROLE` | tutto il codice |
+
+Il risultato descrive cio' che il progetto *scrive*: le modifiche fatte dalla dashboard di Supabase non sono nei file.
 
 ### Regole incluse
 
@@ -112,7 +144,16 @@ tcv scan . --only bandit,gitleaks      # solo alcuni strumenti
 tcv scan . --format json,html,sarif,md # formati del report
 tcv scan . --baseline vecchio/report.json          # segna nuovi / gia presenti / risolti
 tcv scan . --baseline vecchio/report.json --fail-on high --only-new   # blocca solo i problemi nuovi
+tcv scan C:\scaricati\progetto --untrusted     # progetto non fidato: non esegue il suo codice
+tcv scan . --cache                     # riusa i risultati se nessun file e' cambiato
+tcv scan . --fail-on-tool-error        # esce con 3 se uno strumento non riesce a girare
+tcv report tcv-report/report.json --format md,sarif   # riscrive il report senza rifare la scansione
+tcv config .                           # configurazione effettiva e chiavi sconosciute in .tcv.toml
 ```
+
+Codici di uscita di `tcv scan`: `0` riuscito, `1` soglia superata, `2` uso o configurazione sbagliati, `3` uno strumento e' fallito (solo con `--fail-on-tool-error` o `[gate] fail_on_tool_error = true`).
+
+Nel terminale compaiono i dieci risultati da guardare per primi (`--top N` per cambiare il numero). In tutti i report i risultati sono in ordine di urgenza: gravita', poi segreti, dipendenze con una versione corretta disponibile, problemi confermati in revisione, percorso dei dati, nuovi, segnalati da piu' strumenti.
 
 Il report finisce in `<progetto>/tcv-report/`:
 
@@ -258,7 +299,32 @@ path = "src/db.py"
 reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
 ```
 
-Ogni soppressione richiede un `reason`, che compare nel report.
+Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento.
+
+Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
+
+### Variabili d'ambiente
+
+Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto non conta.
+
+| Variabile | Effetto |
+|---|---|
+| `TCV_FAIL_ON` | soglia del gate (`critical` ... `info`, oppure `none`) |
+| `TCV_ONLY_NEW`, `TCV_FAIL_ON_TOOL_ERROR`, `TCV_CACHE`, `TCV_UNTRUSTED` | `true` / `false` |
+| `TCV_JOBS`, `TCV_TIMEOUT` | strumenti in parallelo, secondi massimi per strumento |
+| `TCV_EXCLUDE`, `TCV_DISABLE` | cartelle e strumenti in piu', separati da virgola |
+
+### Progetti non fidati (`--untrusted`)
+
+Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build script, ESLint e RuboCop caricano configurazioni scritte in un linguaggio di programmazione, PHPStan e Psalm i bootstrap e i plugin, `dotnet format` i target MSBuild, `tests` la suite. E `.tcv.toml` stesso, se il progetto non e' tuo, potrebbe chiedere di eseguire un comando qualsiasi con `[tests] command`. Con `--untrusted` (o `TCV_UNTRUSTED=1`, o l'input `untrusted: true` dell'azione GitHub):
+
+- gli strumenti che eseguono codice del progetto vengono saltati, con il motivo;
+- `[tests]`, `[spotbugs] findsecbugs_jar` e `[cache] directory` di `.tcv.toml` vengono ignorati;
+- mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.
+
+### Cache (`--cache`)
+
+Se nessun file del progetto e' cambiato, gli strumenti locali e deterministici (bandit, ruff, shellcheck, cppcheck, pmd, spotbugs, phpstan, psalm, rubocop, brakeman, flawfinder e gli interni) riusano il risultato precedente. Trivy, Opengrep, osv-scanner e pip-audit no: i loro database e le regole cambiano da soli. La cache sta fuori dal progetto (`%LOCALAPPDATA%\THE-CODE-VERIFIER\cache` su Windows, `~/Library/Caches` su macOS, `~/.cache` su Linux), scade dopo 24 ore e non e' mai un errore: una voce rovinata conta come assente.
 
 ### Pysa (opzionale)
 

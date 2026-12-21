@@ -35,6 +35,11 @@ PACKAGES: dict[str, dict[str, str]] = {
     "cppcheck": {WINGET: "Cppcheck.Cppcheck", BREW: "cppcheck"},
     "golangci-lint": {WINGET: "GolangCI.golangci-lint", BREW: "golangci-lint"},
     "hadolint": {WINGET: "hadolint.hadolint", BREW: "hadolint"},
+    "flawfinder": {PIP: "flawfinder"},
+    "pmd": {BREW: "pmd"},
+    "spotbugs": {BREW: "spotbugs"},
+    "phpstan": {BREW: "phpstan"},
+    "brakeman": {BREW: "brakeman"},
 }
 
 # Preferred manager order per platform.

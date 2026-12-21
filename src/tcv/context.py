@@ -43,9 +43,24 @@ _IMPORT_RE = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", r
 
 LOCKFILES = {
     "poetry.lock", "Pipfile.lock", "uv.lock", "pdm.lock",
-    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb",
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "npm-shrinkwrap.json",
     "Cargo.lock", "go.sum", "composer.lock", "Gemfile.lock",
 }
+
+# Build files that tell which ecosystems a project uses (lower-case names).
+MARKERS = {
+    "pom.xml": "maven", "build.gradle": "gradle", "build.gradle.kts": "gradle",
+    "composer.json": "composer", "gemfile": "bundler", "go.mod": "go",
+    "cargo.toml": "cargo", "package.json": "npm", "pyproject.toml": "python",
+}
+MARKER_SUFFIXES = {".csproj": "dotnet", ".sln": "dotnet", ".fsproj": "dotnet"}
+
+# Infrastructure as code. The kind of a YAML file is read from its first bytes.
+_SNIFF_BYTES = 8192
+_K8S_API = re.compile(r"^apiVersion:\s*\S+", re.M)
+_K8S_KIND = re.compile(r"^kind:\s*\S+", re.M)
+_ANSIBLE_PLAY = re.compile(r"^-\s+(hosts|import_playbook):\s*\S+", re.M)
+_COMPOSE = re.compile(r"^(docker-)?compose(\.[\w.-]+)?\.ya?ml$")
 
 
 @dataclass
@@ -59,9 +74,22 @@ class ProjectContext:
     lockfiles: list[str] = field(default_factory=list)
     is_git_repo: bool = False
     excluded: list[str] = field(default_factory=list)
+    markers: dict[str, list[str]] = field(default_factory=dict)  # ecosystem -> build files
+    iac: dict[str, list[str]] = field(default_factory=dict)      # technology -> files
 
     def has_language(self, lang: str) -> bool:
         return self.languages.get(lang, 0) > 0
+
+    def has_marker(self, name: str) -> bool:
+        return bool(self.markers.get(name))
+
+    def stack(self) -> dict:
+        """What the project is made of, as shown in the reports."""
+        return {
+            "languages": dict(sorted(self.languages.items(), key=lambda kv: -kv[1])),
+            "build": {k: v[:5] for k, v in sorted(self.markers.items())},
+            "infrastructure": {k: v[:5] for k, v in sorted(self.iac.items())},
+        }
 
     def imports_module(self, name: str) -> bool:
         return name.lower() in self.python_imports
@@ -152,6 +180,11 @@ def build_context(root: Path, exclude: list[str] | None = None,
                 "pyproject.toml", "Pipfile", "setup.py", "setup.cfg"
             ):
                 ctx.requirement_files.append(rel)
+            lower = name.lower()
+            marker = MARKERS.get(lower) or MARKER_SUFFIXES.get(ext)
+            if marker:
+                ctx.markers.setdefault(marker, []).append(rel)
+            _classify_iac(ctx, Path(dirpath) / name, rel, lower, ext)
             if lang == "python":
                 full = Path(dirpath) / name
                 try:
@@ -161,3 +194,44 @@ def build_context(root: Path, exclude: list[str] | None = None,
                 except OSError:
                     pass
     return ctx
+
+
+def _sniff(path: Path) -> str:
+    try:
+        if path.stat().st_size > 1_000_000:
+            return ""
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            return fh.read(_SNIFF_BYTES)
+    except OSError:
+        return ""
+
+
+def _classify_iac(ctx: ProjectContext, full: Path, rel: str, lower: str, ext: str) -> None:
+    def add(tech: str) -> None:
+        ctx.iac.setdefault(tech, []).append(rel)
+
+    if lower in ("dockerfile", "containerfile") or lower.startswith("dockerfile.") or ext == ".dockerfile":
+        add("docker")
+    elif _COMPOSE.match(lower):
+        add("compose")
+    elif ext in (".tf", ".tfvars"):
+        add("terraform")
+    elif ext == ".bicep":
+        add("bicep")
+    elif lower == ".gitlab-ci.yml":
+        add("gitlab_ci")
+    elif lower == "chart.yaml":
+        add("helm")
+    elif ext in (".yml", ".yaml"):
+        if rel.startswith(".github/workflows/"):
+            add("github_actions")
+            return
+        head = _sniff(full)
+        if not head:
+            return
+        if "AWSTemplateFormatVersion" in head or ("Resources:" in head and "AWS::" in head):
+            add("cloudformation")
+        elif _K8S_API.search(head) and _K8S_KIND.search(head):
+            add("kubernetes")
+        elif _ANSIBLE_PLAY.search(head):
+            add("ansible")

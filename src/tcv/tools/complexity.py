@@ -76,6 +76,7 @@ class Complexity(Tool):
     name = "complexity"
     description = "Interno: complessita' ciclomatica delle funzioni Python"
     builtin = True
+    cacheable = True
 
     def applicable(self, ctx):
         return ctx.has_language("python"), "nessun file Python"

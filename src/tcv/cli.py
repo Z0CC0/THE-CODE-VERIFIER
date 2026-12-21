@@ -52,7 +52,7 @@ def cmd_tools(args) -> int:
     return 0
 
 
-FORMATS = ("json", "html", "sarif", "md", "review", "sbom")
+FORMATS = ("json", "html", "sarif", "md", "review", "sbom", "dashboard")
 
 
 def cmd_scan(args) -> int:
@@ -69,6 +69,10 @@ def cmd_scan(args) -> int:
         deps = collect(result.context)
         fill_licenses(deps, result.context, project_python(result.root))
         return write_sbom(path, deps, result.root.name, v, result.started)
+
+    def write_dash(result, path):
+        from tcv.history import write_dashboard
+        return write_dashboard(result.root, path)
 
     def write_review(result, path):
         path.write_text(render_review_document(result, result.source), encoding="utf-8")
@@ -99,11 +103,16 @@ def cmd_scan(args) -> int:
         return 2
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    if not args.no_history:
+        from tcv import __version__ as v
+        from tcv.history import append, entry_for
+        append(result.root, entry_for(result, v))
     written = []
     writers = {"json": (write_json, "report.json"), "html": (write_html, "report.html"),
                "sarif": (write_sarif, "report.sarif"), "md": (write_markdown, "report.md"),
                "review": (write_review, "review.md"),
-               "sbom": (write_sbom_file, "sbom.cdx.json")}
+               "sbom": (write_sbom_file, "sbom.cdx.json"),
+               "dashboard": (write_dash, "dashboard.html")}
     for fmt in formats:
         fn, name = writers[fmt]
         written.append(fn(result, out_dir / name))
@@ -167,6 +176,17 @@ def cmd_setup(args) -> int:
     return 1 if any(o.startswith("errore") for o in results.values()) else 0
 
 
+def cmd_dashboard(args) -> int:
+    from tcv.history import load, write_dashboard
+
+    root = Path(args.path)
+    out = Path(args.out) if args.out else root / "tcv-report"
+    out.mkdir(parents=True, exist_ok=True)
+    path = write_dashboard(root.resolve(), out / "dashboard.html")
+    print(f"{len(load(root))} scansioni - {path}")
+    return 0
+
+
 def cmd_init(args) -> int:
     from tcv.config import CONFIG_FILENAME, TEMPLATE
 
@@ -219,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--only-new", action="store_true",
                    help="con --baseline, --fail-on considera solo i risultati nuovi")
     s.add_argument("--jobs", type=int, help="strumenti eseguiti in parallelo (default: fino a 4)")
+    s.add_argument("--no-history", action="store_true",
+                   help="non registrare questa scansione in .tcv-history.jsonl")
     s.add_argument("--quiet", action="store_true")
     s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
     s.set_defaults(func=cmd_scan)
@@ -235,6 +257,11 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--yes", action="store_true", help="installa senza chiedere conferma")
     st.add_argument("--dry-run", action="store_true", help="mostra i comandi senza eseguirli")
     st.set_defaults(func=cmd_setup)
+
+    d = sub.add_parser("dashboard", help="grafico dell'andamento delle scansioni registrate")
+    d.add_argument("path", nargs="?", default=".")
+    d.add_argument("--out", help="cartella di output (default: <path>/tcv-report)")
+    d.set_defaults(func=cmd_dashboard)
 
     i = sub.add_parser("init", help="crea un .tcv.toml di esempio nel progetto")
     i.add_argument("path", nargs="?", default=".")

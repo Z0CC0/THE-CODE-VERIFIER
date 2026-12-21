@@ -9,7 +9,20 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.6] - 2026-12-21
+
+### Aggiunto
+- Strumento interno `dependencies`: legge manifest e lockfile Python, npm, Cargo e Go;
+  segnala licenze copyleft (GPL, AGPL, SSPL, LGPL, MPL, EPL) e non commerciali, nomi a una
+  lettera da pacchetti molto diffusi (typosquatting).
+- Controllo online opzionale (`[dependencies] online = true`): pacchetti senza nuove versioni
+  da oltre 2 anni, versioni ritirate su PyPI, pacchetti deprecati su npm.
+- `--format sbom`: inventario delle dipendenze in CycloneDX 1.5 (`sbom.cdx.json`) con
+  versione, licenza e origine.
+
 ## [0.1.5] - 2026-12-21
+
+Commit: 5a513b8
 
 ### Aggiunto
 - `mypy`: controllo dei tipi su tutto il progetto Python, anche nelle funzioni senza

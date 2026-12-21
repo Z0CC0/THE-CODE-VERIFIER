@@ -39,6 +39,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `hadolint` | Dockerfile | Windows: `scoop install hadolint` - macOS: `brew install hadolint` |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
+| `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
@@ -101,8 +102,22 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code |
 | `report.md` | riepilogo da incollare in una pull request o in una nota |
 | `review.md` | documento per la revisione assistita (vedi sotto) |
+| `sbom.cdx.json` | elenco di tutte le dipendenze con versione e licenza (CycloneDX 1.5), con `--format sbom` |
 
 Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
+
+### Dipendenze e licenze
+
+Lo strumento `dependencies` legge `requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `package-lock.json`, `Cargo.lock` e `go.mod`, e segnala:
+
+| Controllo | Perche' conta |
+|---|---|
+| Licenze GPL/AGPL/SSPL | se il programma viene venduto o distribuito, possono obbligare a pubblicarne il codice |
+| Licenze non commerciali | vietano la vendita |
+| Nomi a una lettera da un pacchetto famoso (`reqests`) | errore di battitura o pacchetto malevolo |
+| Pacchetti senza versioni da oltre 2 anni, versioni ritirate, pacchetti deprecati | solo con `[dependencies] online = true` (interroga PyPI e npm) |
+
+Le licenze Python vengono lette dai pacchetti installati nel Python del progetto: quelli non installati risultano "licenza sconosciuta" nei dettagli dello strumento. `--format sbom` produce l'inventario completo in formato CycloneDX.
 
 ### Errori di logica
 
@@ -110,6 +125,7 @@ L'analisi statica classica cerca vulnerabilita'; gli errori di logica richiedono
 
 | Controllo | Esempio di errore trovato |
 |---|---|
+| `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | `s.strip()` su una riga da sola (non fa nulla), `if prezzo == 0.1`, `orders.remove(o)` dentro `for o in orders` |
 | `ruff` (regole aggiunte) | `except: pass` che nasconde i fallimenti, `datetime.now()` senza fuso orario, task asyncio persi |
 | `tests` (opzionale) | test che falliscono; funzioni complesse che nessun test esegue mai |

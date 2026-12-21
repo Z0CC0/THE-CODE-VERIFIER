@@ -1,0 +1,140 @@
+"""Common data model shared by every scanner adapter."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from enum import Enum
+
+
+class Severity(str, Enum):
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+    INFO = "info"
+
+    @property
+    def rank(self) -> int:
+        return _SEVERITY_RANK[self]
+
+    def lowered(self, steps: int = 1) -> "Severity":
+        order = list(_SEVERITY_RANK)
+        idx = min(order.index(self) + steps, len(order) - 1)
+        return order[idx]
+
+    @classmethod
+    def parse(cls, value: str | None, default: "Severity" = None) -> "Severity":
+        if value is None:
+            return default or cls.MEDIUM
+        v = str(value).strip().lower()
+        aliases = {
+            "error": cls.HIGH,
+            "warning": cls.MEDIUM,
+            "warn": cls.MEDIUM,
+            "note": cls.LOW,
+            "unknown": cls.MEDIUM,
+            "negligible": cls.INFO,
+            "none": cls.INFO,
+        }
+        if v in aliases:
+            return aliases[v]
+        try:
+            return cls(v)
+        except ValueError:
+            return default or cls.MEDIUM
+
+
+# Ordered from most to least severe.
+_SEVERITY_RANK = {
+    Severity.CRITICAL: 4,
+    Severity.HIGH: 3,
+    Severity.MEDIUM: 2,
+    Severity.LOW: 1,
+    Severity.INFO: 0,
+}
+
+
+class Category(str, Enum):
+    SECURITY = "security"        # code-level vulnerability (SAST)
+    DEPENDENCY = "dependency"    # known vulnerable library (SCA)
+    SECRET = "secret"            # hard-coded credential
+    SUPPLY_CHAIN = "supply-chain"
+    BUG = "bug"                  # likely defect, not security
+    QUALITY = "quality"          # style / maintainability
+
+
+SECURITY_CATEGORIES = {
+    Category.SECURITY,
+    Category.DEPENDENCY,
+    Category.SECRET,
+    Category.SUPPLY_CHAIN,
+}
+
+
+class Status(str, Enum):
+    ACTIVE = "active"
+    SUPPRESSED = "suppressed"
+
+
+@dataclass
+class Finding:
+    tool: str
+    rule_id: str
+    message: str
+    severity: Severity
+    category: Category
+    path: str | None = None
+    line: int | None = None
+    cwe: list[str] = field(default_factory=list)
+    confidence: str | None = None
+    status: Status = Status.ACTIVE
+    notes: list[str] = field(default_factory=list)
+    also_reported_by: list[str] = field(default_factory=list)
+    original_severity: Severity | None = None
+
+    def suppress(self, reason: str) -> None:
+        self.status = Status.SUPPRESSED
+        self.notes.append(f"Soppresso: {reason}")
+
+    def downgrade(self, reason: str, steps: int = 1) -> None:
+        if self.original_severity is None:
+            self.original_severity = self.severity
+        self.severity = self.severity.lowered(steps)
+        self.notes.append(f"Gravita' ridotta: {reason}")
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["severity"] = self.severity.value
+        d["category"] = self.category.value
+        d["status"] = self.status.value
+        d["original_severity"] = (
+            self.original_severity.value if self.original_severity else None
+        )
+        return d
+
+
+class ToolState(str, Enum):
+    OK = "ok"                # ran and produced a usable result
+    MISSING = "missing"      # executable not found
+    SKIPPED = "skipped"      # not applicable / disabled / unsupported platform
+    FAILED = "failed"        # ran but the tool itself failed (NOT findings)
+
+
+@dataclass
+class ToolRun:
+    name: str
+    state: ToolState
+    detail: str = ""
+    findings: list[Finding] = field(default_factory=list)
+    duration_s: float = 0.0
+    version: str | None = None
+
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "state": self.state.value,
+            "detail": self.detail,
+            "findings": len(self.findings),
+            "duration_s": round(self.duration_s, 2),
+            "version": self.version,
+        }

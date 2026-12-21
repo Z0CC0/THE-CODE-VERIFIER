@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from tcv.config import Config
+from tcv.context import ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.runner import first_line, run
+from tcv.tools.base import Tool, ToolFailure
+
+
+class Trivy(Tool):
+    name = "trivy"
+    description = "Vulnerabilita' note nelle dipendenze (SCA)"
+    executables = ("trivy",)
+    install = {
+        "windows": "binario da https://github.com/aquasecurity/trivy/releases (o: choco install trivy)",
+        "macos": "brew install trivy",
+        "linux": "https://trivy.dev (pacchetti apt/rpm o binario)",
+    }
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        out_file = workdir / "trivy.json"
+        cmd = [exe, "fs", "--scanners", "vuln", "--format", "json",
+               "--output", str(out_file), "--quiet"]
+        for e in cfg.exclude:
+            cmd += ["--skip-dirs", e.rstrip("/")]
+        cmd.append(".")
+        res = run(cmd, cwd=ctx.root, timeout=1800)
+        if res.timed_out:
+            raise ToolFailure("timeout")
+        if res.returncode != 0 or not out_file.exists():
+            raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
+        return parse(out_file.read_text(encoding="utf-8"), ctx), ""
+
+
+def parse(text: str, ctx: ProjectContext) -> list[Finding]:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ToolFailure(f"output non JSON: {exc}") from exc
+    out = []
+    for result in data.get("Results") or []:
+        target = ctx.rel(result.get("Target"))
+        for v in result.get("Vulnerabilities") or []:
+            fixed = v.get("FixedVersion")
+            msg = (f"{v.get('PkgName')} {v.get('InstalledVersion')}: "
+                   f"{v.get('Title') or v.get('VulnerabilityID')}")
+            msg += f" (corretto in {fixed})" if fixed else " (nessuna versione corretta)"
+            out.append(Finding(
+                tool="trivy",
+                rule_id=v.get("VulnerabilityID", "?"),
+                message=msg,
+                severity=Severity.parse(v.get("Severity")),
+                category=Category.DEPENDENCY,
+                path=target,
+                cwe=[c for c in (v.get("CweIDs") or []) if str(c).startswith("CWE-")],
+            ))
+    return out

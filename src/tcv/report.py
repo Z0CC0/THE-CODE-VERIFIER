@@ -1,0 +1,134 @@
+"""JSON and self-contained HTML reports."""
+
+from __future__ import annotations
+
+import json
+from html import escape
+from pathlib import Path
+
+from tcv.engine import ScanResult
+from tcv.models import Severity, ToolState
+
+_SEV_COLOR = {
+    "critical": "#7f1d1d", "high": "#b91c1c", "medium": "#b45309",
+    "low": "#4b5563", "info": "#6b7280",
+}
+_STATE_LABEL = {
+    ToolState.OK: "eseguito", ToolState.MISSING: "non installato",
+    ToolState.SKIPPED: "saltato", ToolState.FAILED: "FALLITO",
+}
+
+
+def write_json(result: ScanResult, path: Path) -> Path:
+    path.write_text(json.dumps(result.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def _score_color(score: int) -> str:
+    return "#15803d" if score >= 80 else "#b45309" if score >= 50 else "#b91c1c"
+
+
+def render_html(result: ScanResult) -> str:
+    d = result.to_dict()
+    s = result.scores
+
+    tool_rows = "".join(
+        f"<tr class='st-{r.state.value}'><td>{escape(r.name)}</td>"
+        f"<td>{_STATE_LABEL[r.state]}</td><td>{len(r.findings)}</td>"
+        f"<td>{escape(r.version or '')}</td><td>{escape(r.detail)}</td></tr>"
+        for r in result.runs
+    )
+
+    def finding_row(f) -> str:
+        loc = escape(f.path or "-") + (f":{f.line}" if f.line else "")
+        sev = f.severity.value
+        orig = (f" <span class='muted'>(era {f.original_severity.value})</span>"
+                if f.original_severity else "")
+        also = (f"<div class='muted'>anche da: {escape(', '.join(f.also_reported_by))}</div>"
+                if f.also_reported_by else "")
+        notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in f.notes)
+        cwe = escape(", ".join(f.cwe))
+        return (
+            f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}'>"
+            f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
+            f"<td>{escape(f.category.value)}</td><td class='mono'>{loc}</td>"
+            f"<td>{escape(f.message)}{notes}{also}</td>"
+            f"<td class='mono'>{escape(f.tool)}<br>{escape(f.rule_id)}<br>{cwe}</td></tr>"
+        )
+
+    rows = "".join(finding_row(f) for f in sorted(
+        result.findings,
+        key=lambda f: (f.status.value, -f.severity.rank, f.path or "", f.line or 0),
+    ))
+    gaps = "".join(f"<li>{escape(g)}</li>" for g in d["coverage_gaps"])
+    gaps_html = (f"<div class='warn'><b>Copertura incompleta</b><ul>{gaps}</ul></div>"
+                 if gaps else "")
+    limits = "".join(f"<li>{escape(x)}</li>" for x in d["limits"])
+    langs = ", ".join(f"{k} ({v})" for k, v in sorted(d["project"]["languages"].items(),
+                                                      key=lambda kv: -kv[1])) or "-"
+    sev_opts = "".join(f"<option value='{v.value}'>{v.value}</option>" for v in Severity)
+
+    return f"""<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE CODE VERIFIER - {escape(result.root.name)}</title>
+<style>
+body{{font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;color:#111;background:#f6f7f9}}
+main{{max-width:1200px;margin:0 auto;padding:24px}}
+h1{{font-size:20px;margin:0 0 4px}} h2{{font-size:16px;margin:28px 0 8px}}
+.muted{{color:#6b7280;font-size:12px}} .mono{{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}}
+.cards{{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}}
+.card{{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;min-width:150px}}
+.card b{{font-size:26px;display:block}}
+table{{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e7eb}}
+th,td{{text-align:left;padding:6px 8px;border-bottom:1px solid #eef0f3;vertical-align:top}}
+th{{background:#f1f3f6;font-weight:600}}
+.sev{{color:#fff;border-radius:4px;padding:1px 6px;font-size:12px}}
+.note{{font-size:12px;color:#374151;background:#f3f4f6;border-radius:4px;padding:2px 6px;margin-top:4px}}
+tr[data-status=suppressed]{{opacity:.55}}
+.st-failed td{{color:#b91c1c;font-weight:600}} .st-missing td,.st-skipped td{{color:#6b7280}}
+.warn{{background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 16px;margin-top:16px}}
+.filters{{display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}}
+</style></head><body><main>
+<h1>THE CODE VERIFIER &ndash; {escape(result.root.name)}</h1>
+<div class="muted">{escape(d['started'])} &middot; {escape(d['platform'])} &middot; v{escape(d['version'])}
+ &middot; {d['project']['files']} file &middot; linguaggi: {escape(langs)}</div>
+<div class="cards">
+ <div class="card"><span class="muted">Sicurezza</span><b style="color:{_score_color(s.security)}">{s.security}/100</b></div>
+ <div class="card"><span class="muted">Probabili difetti</span><b style="color:{_score_color(s.quality)}">{s.quality}/100</b></div>
+ <div class="card"><span class="muted">Risultati attivi</span><b>{d['summary']['active']}</b></div>
+ <div class="card"><span class="muted">Soppressi con motivo</span><b>{d['summary']['suppressed']}</b></div>
+</div>
+<div class="muted" style="margin-top:6px">Punteggio: {escape(d['scores']['formula'])}</div>
+{gaps_html}
+<h2>Strumenti</h2>
+<table><tr><th>Strumento</th><th>Stato</th><th>Risultati</th><th>Versione</th><th>Dettagli</th></tr>{tool_rows}</table>
+<h2>Risultati</h2>
+<div class="filters">
+ <label><input type="checkbox" id="showSup"> mostra soppressi</label>
+ <label>gravita' minima <select id="minSev"><option value="">tutte</option>{sev_opts}</select></label>
+</div>
+<table id="f"><tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>{rows}</table>
+<h2>Limiti</h2><ul>{limits}</ul>
+</main>
+<script>
+const rank={{critical:4,high:3,medium:2,low:1,info:0}};
+function apply(){{
+ const sup=document.getElementById('showSup').checked;
+ const min=document.getElementById('minSev').value;
+ document.querySelectorAll('#f tr[data-status]').forEach(tr=>{{
+  let ok=sup||tr.dataset.status==='active';
+  if(min) ok=ok&&rank[tr.dataset.sev]>=rank[min];
+  tr.style.display=ok?'':'none';
+ }});
+}}
+document.getElementById('showSup').onchange=apply;
+document.getElementById('minSev').onchange=apply;
+apply();
+</script></body></html>
+"""
+
+
+def write_html(result: ScanResult, path: Path) -> Path:
+    path.write_text(render_html(result), encoding="utf-8")
+    return path

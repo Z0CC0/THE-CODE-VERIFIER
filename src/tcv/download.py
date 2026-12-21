@@ -45,6 +45,14 @@ class Source:
     repo: str
     assets: dict[tuple[str, str], str]   # (sistema, architettura) -> regex del nome del file
     binary: str                           # nome dell'eseguibile, senza .exe
+    needs: str | None = None              # programma che serve per farlo girare (java, php)
+
+
+SYSTEMS = [(o, a) for o in ("windows", "linux", "macos") for a in ("x64", "arm64")]
+
+
+def _everywhere(pattern: str, systems=SYSTEMS) -> dict[tuple[str, str], str]:
+    return {s: pattern for s in systems}
 
 
 CATALOG: dict[str, Source] = {
@@ -97,6 +105,16 @@ CATALOG: dict[str, Source] = {
         ("macos", "x64"): r"golangci-lint-[\d.]+-darwin-amd64\.tar\.gz",
         ("macos", "arm64"): r"golangci-lint-[\d.]+-darwin-arm64\.tar\.gz",
     }, "golangci-lint"),
+    # Programmi Java e PHP: lo stesso file per ogni sistema, servono Java o PHP installati.
+    "pmd": Source("pmd/pmd", _everywhere(r"pmd-dist-[\d.]+-bin\.zip"), "pmd", needs="java"),
+    "spotbugs": Source("spotbugs/spotbugs", {
+        **_everywhere(r"spotbugs-[\d.]+\.tgz"),
+        **_everywhere(r"spotbugs-[\d.]+\.zip", [("windows", "x64"), ("windows", "arm64")]),
+    }, "spotbugs", needs="java"),
+    "phpstan": Source("phpstan/phpstan", _everywhere(r"phpstan\.phar", [s for s in SYSTEMS if s[0] != "windows"]),
+                      "phpstan.phar", needs="php"),
+    "psalm": Source("vimeo/psalm", _everywhere(r"psalm\.phar", [s for s in SYSTEMS if s[0] != "windows"]),
+                    "psalm.phar", needs="php"),
 }
 
 
@@ -128,9 +146,9 @@ def tools_dir() -> Path:
 
 
 def available(tool: str) -> bool:
-    """Lo strumento si puo' scaricare per questo computer."""
+    """Lo strumento si puo' scaricare per questo computer (e il programma che lo fa girare c'e')."""
     source = CATALOG.get(tool)
-    return bool(source and system() in source.assets)
+    return bool(source and system() in source.assets and (not source.needs or shutil.which(source.needs)))
 
 
 def _manifest() -> dict:
@@ -222,11 +240,15 @@ def _extract(data: bytes, name: str, dest: Path) -> None:
 
 
 def _executable(dest: Path, binary: str, asset: str) -> Path:
-    names = {binary, f"{binary}.exe", PurePosixPath(asset).name}
-    found = sorted((p for p in dest.rglob("*") if p.is_file() and p.name in names), key=lambda p: len(p.parts))
-    if not found:
+    """L'eseguibile nell'archivio; su Windows prima .exe, .bat e .cmd, altrove il nome senza estensione."""
+    windows = [f"{binary}.exe", f"{binary}.bat", f"{binary}.cmd"]
+    names = [*windows, binary] if sys.platform.startswith("win") else [binary, *windows]
+    names.append(PurePosixPath(asset).name)
+    files = [p for p in dest.rglob("*") if p.is_file()]
+    exe = next((min(found, key=lambda p: len(p.parts)) for name in names
+                if (found := [p for p in files if p.name == name])), None)
+    if exe is None:
         raise DownloadError(f"nell'archivio non c'e' {binary}")
-    exe = found[0]
     if not sys.platform.startswith("win"):
         exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return exe

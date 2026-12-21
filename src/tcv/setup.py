@@ -25,6 +25,8 @@ PACKAGES: dict[str, dict[str, str]] = {
     "ruff": {PIP: "ruff"},
     "pip-audit": {PIP: "pip-audit"},
     "checkov": {PIP: "checkov"},
+    "mypy": {PIP: "mypy"},
+    "vulture": {PIP: "vulture"},
     "pysa": {PIP: "pyre-check"},
     "gitleaks": {WINGET: "Gitleaks.Gitleaks", BREW: "gitleaks"},
     "trivy": {WINGET: "AquaSecurity.Trivy", BREW: "trivy"},

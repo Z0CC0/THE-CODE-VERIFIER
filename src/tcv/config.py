@@ -59,6 +59,10 @@ only_new = false
 # Funzioni Python con complessita' ciclomatica superiore vengono segnalate.
 threshold = 15
 
+[types]
+# mypy controlla anche le funzioni senza annotazioni di tipo (piu' errori trovati).
+check_untyped = true
+
 [tests]
 # Esegue i test del progetto (pytest) con la copertura: test falliti e funzioni
 # complesse mai eseguite dai test diventano risultati. ATTENZIONE: i test eseguono
@@ -98,6 +102,7 @@ class Config:
     gate_fail_on: str | None = None
     gate_only_new: bool = False
     complexity_threshold: int = 15
+    types_check_untyped: bool = True
     tests_enabled: bool = False
     tests_command: list[str] = field(default_factory=list)
     tests_timeout: int = 1800
@@ -116,6 +121,7 @@ def load_config(root: Path) -> Config:
     gate = data.get("gate", {})
     complexity = data.get("complexity", {})
     tests = data.get("tests", {})
+    types = data.get("types", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
         tests_cmd = tests_cmd.split()
@@ -140,6 +146,7 @@ def load_config(root: Path) -> Config:
         gate_fail_on=fail_on,
         gate_only_new=bool(gate.get("only_new", False)),
         complexity_threshold=int(complexity.get("threshold", 15)),
+        types_check_untyped=bool(types.get("check_untyped", True)),
         tests_enabled=bool(tests.get("enabled", False)),
         tests_command=list(tests_cmd),
         tests_timeout=int(tests.get("timeout", 1800)),

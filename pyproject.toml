@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "the-code-verifier"
-version = "0.1.4"
+version = "0.1.5"
 description = "Orchestratore di analisi statica: lancia piu' scanner, filtra il rumore con il contesto del progetto e produce un report pesato sulla gravita'."
 readme = "README.md"
 license = { text = "MIT" }
@@ -14,7 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 # Python-based scanners that can be installed with pip in the same environment.
-scanners = ["bandit>=1.7", "ruff>=0.5"]
+scanners = ["bandit>=1.7", "ruff>=0.5", "mypy>=1.11", "vulture>=2.10"]
 dev = ["pytest>=8", "coverage>=7"]
 
 [project.scripts]

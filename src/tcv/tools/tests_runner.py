@@ -37,14 +37,17 @@ class Tests(Tool):
     builtin = True
 
     def applicable(self, ctx: ProjectContext):
-        return False, "disattivato: abilitare [tests] enabled = true in .tcv.toml"
+        if not self._enabled:
+            return False, "disattivato: abilitare [tests] enabled = true in .tcv.toml"
+        if not any(ctx.is_test_path(f) for f in ctx.files):
+            return False, "nessun file di test trovato"
+        return True, ""
+
+    _enabled = False
 
     def execute(self, ctx, cfg, workdir):
-        # applicable() needs the config: decide here.
-        if cfg.tests_enabled and any(ctx.is_test_path(f) for f in ctx.files):
-            self.applicable = lambda _ctx: (True, "")
-        elif cfg.tests_enabled:
-            self.applicable = lambda _ctx: (False, "nessun file di test trovato")
+        # applicable() does not receive the config: remember the switch first.
+        self._enabled = cfg.tests_enabled
         return super().execute(ctx, cfg, workdir)
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):

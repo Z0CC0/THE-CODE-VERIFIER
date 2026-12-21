@@ -9,7 +9,24 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.5] - 2026-12-21
+
+### Aggiunto
+- `mypy`: controllo dei tipi su tutto il progetto Python, anche nelle funzioni senza
+  annotazioni (`[types] check_untyped`); trova errori tra file diversi (funzioni chiamate
+  con argomenti sbagliati, valori che possono essere None usati come numeri o oggetti).
+  Usa il Python del progetto per trovare le librerie installate.
+- `vulture`: codice irraggiungibile (gravita' media) e funzioni o classi mai usate
+  (informativo, non pesa sul punteggio).
+- `tcv setup` installa anche mypy e vulture.
+
+### Note
+- Pysa resta sperimentale: in prova le chiamate non venivano risolte e non produceva
+  risultati; non viene configurato in automatico.
+
 ## [0.1.4] - 2026-12-21
+
+Commit: fcb90f3
 
 ### Aggiunto
 - Strumento interno `logic`: risultati di funzioni pure scartati (`s.strip()` da solo),
@@ -21,12 +38,16 @@ senza, viene usato il commit del push.
 
 ## [0.1.3] - 2026-12-21
 
+Commit: 20027ef
+
 ### Aggiunto
 - `tcv setup`: installa gli strumenti mancanti con pip, winget (Windows) o brew (macOS),
   chiedendo conferma per ognuno; opzioni `--yes`, `--dry-run`, `--only`. Gli strumenti
   senza pacchetto disponibile vengono indicati con il link per l'installazione manuale.
 
 ## [0.1.2] - 2026-12-21
+
+Commit: 4cddee1
 
 ### Aggiunto
 - Revisione assistita: `tcv scan --format review` produce `review.md` con ogni risultato
@@ -37,6 +58,8 @@ senza, viene usato il commit del push.
   report HTML, JSON e SARIF mostrano il verdetto, il riepilogo indica i risultati da rivedere.
 
 ## [0.1.1] - 2026-12-21
+
+Commit: b750b60
 
 ### Aggiunto
 - Esecuzione degli strumenti in parallelo (`--jobs`, default fino a 4).

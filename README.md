@@ -21,9 +21,11 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | Nome | Ruolo | Installazione |
 |---|---|---|
 | `opengrep` | SAST multi-linguaggio con taint tra funzioni (`--taint-intrafile`) + regole incluse. Se manca usa `semgrep` CE | [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
-| `pysa` | Taint analysis Python tra funzioni e file (sperimentale) | `pip install pyre-check` (Windows: solo WSL) |
+| `pysa` | Taint analysis Python tra funzioni e file (sperimentale: non verificato, richiede configurazione manuale) | `pip install pyre-check` (Windows: solo WSL) |
 | `bandit` | SAST Python | `pip install bandit` |
 | `ruff` | Solo probabili difetti Python (non lo stile) | `pip install ruff` |
+| `mypy` | Controllo dei tipi su tutto il progetto: errori tra file diversi, valori `None` usati come numeri | `pip install mypy` |
+| `vulture` | Codice irraggiungibile e funzioni mai usate | `pip install vulture` |
 | `clippy` | Linter Rust, consapevole della piattaforma | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
 | `eslint` | JS/TS, solo se il progetto ha una configurazione ESLint | `npm install --save-dev eslint` |
 | `cppcheck` | C/C++ | Windows: `winget install Cppcheck.Cppcheck` - macOS: `brew install cppcheck` |

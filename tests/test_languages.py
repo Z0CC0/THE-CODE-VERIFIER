@@ -107,10 +107,22 @@ def test_dotnet_skips_style(tmp_path):
 def test_new_tools_registered_and_flags():
     from tcv.tools import all_tools
     tools = {t.name: t for t in all_tools()}
-    for name in ("pmd", "spotbugs", "phpstan", "psalm", "rubocop", "brakeman", "flawfinder", "dotnet-format",
+    for name in ("pmd", "spotbugs", "phpstan", "psalm", "rubocop", "brakeman", "flawfinder", "dotnet",
                  "supabase"):
         assert name in tools
-    for name in ("clippy", "eslint", "phpstan", "psalm", "rubocop", "dotnet-format", "tests"):
+    for name in ("clippy", "eslint", "phpstan", "psalm", "rubocop", "dotnet", "tests"):
         assert tools[name].runs_project_code, name
     for name in ("trivy", "opengrep", "osv-scanner", "pip-audit", "dependencies", "gitleaks"):
         assert not tools[name].cacheable, name  # databases or rules that change on their own
+
+
+def test_psalm_needs_composer_autoloader(tmp_path):
+    from tcv.tools.languages import Psalm
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.php").write_text("<?php\n", encoding="utf-8")
+    (tmp_path / "psalm.xml").write_text("<psalm/>", encoding="utf-8")
+    ok, why = Psalm().applicable(build_context(tmp_path))
+    assert not ok and "composer install" in why
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "autoload.php").write_text("<?php\n", encoding="utf-8")
+    assert Psalm().applicable(build_context(tmp_path))[0]

@@ -40,7 +40,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `psalm` | PHP: tipi e percorso dei dati esterni fino ai punti pericolosi (serve `psalm.xml`) | `composer global require vimeo/psalm` |
 | `rubocop` | Ruby: solo i reparti Lint e Security | `gem install rubocop` |
 | `brakeman` | Ruby on Rails: SQL injection, XSS, redirect (licenza non OSI: verificarla per l'uso commerciale) | `gem install brakeman` |
-| `dotnet-format` | C#/.NET: analizzatori Roslyn di affidabilita' e sicurezza (serve `dotnet restore`) | [.NET SDK](https://dotnet.microsoft.com/download) |
+| `dotnet` | C#/.NET: compila con gli analizzatori di sicurezza e affidabilita' (senza lo stile); i file di compilazione vanno fuori dal progetto | [.NET SDK](https://dotnet.microsoft.com/download) 8 o successivo |
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
 | `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
 | `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report) | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
@@ -58,7 +58,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
-Gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet-format, tests) sono segnati in `tcv tools` e saltati con `--untrusted`. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
+Gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet, tests) sono segnati in `tcv tools` e saltati con `--untrusted`. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
 
 `tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
 
@@ -316,7 +316,7 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 
 ### Progetti non fidati (`--untrusted`)
 
-Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build script, ESLint e RuboCop caricano configurazioni scritte in un linguaggio di programmazione, PHPStan e Psalm i bootstrap e i plugin, `dotnet format` i target MSBuild, `tests` la suite. E `.tcv.toml` stesso, se il progetto non e' tuo, potrebbe chiedere di eseguire un comando qualsiasi con `[tests] command`. Con `--untrusted` (o `TCV_UNTRUSTED=1`, o l'input `untrusted: true` dell'azione GitHub):
+Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build script, ESLint e RuboCop caricano configurazioni scritte in un linguaggio di programmazione, PHPStan e Psalm i bootstrap e i plugin, `dotnet build` i target MSBuild e i generatori di codice, `tests` la suite. E `.tcv.toml` stesso, se il progetto non e' tuo, potrebbe chiedere di eseguire un comando qualsiasi con `[tests] command`. Con `--untrusted` (o `TCV_UNTRUSTED=1`, o l'input `untrusted: true` dell'azione GitHub):
 
 - gli strumenti che eseguono codice del progetto vengono saltati, con il motivo;
 - `[tests]`, `[spotbugs] findsecbugs_jar` e `[cache] directory` di `.tcv.toml` vengono ignorati;

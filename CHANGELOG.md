@@ -10,6 +10,23 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.8] - 2026-12-21
+
+### In breve
+
+Gli adattatori per Java, PHP, Ruby e .NET sono ora provati con i programmi veri, e quello per .NET trova davvero i problemi di sicurezza.
+
+- **Analisi**: il collaudo «Strumenti reali» installa PMD, SpotBugs, PHPStan, Psalm, RuboCop, Brakeman e il .NET SDK su GitHub e controlla che ognuno trovi un difetto noto.
+- **Analisi**: lo strumento `dotnet-format` diventa `dotnet`: compila il progetto con gli analizzatori di sicurezza e affidabilità, che prima restavano muti (dotnet format mostra solo cio' che sa correggere da solo).
+- **Analisi**: Psalm senza `vendor/autoload.php` viene saltato con il motivo («eseguire prima composer install») invece di risultare fallito.
+
+### Modificato
+- `dotnet`: `dotnet build --artifacts-path` nella cartella di lavoro (nessun file nel progetto), con
+  `AnalysisModeSecurity=All` e `AnalysisModeReliability=Recommended`; regole CA1xxx come qualita', CA2100/CA3xxx/CA5xxx
+  come sicurezza, errori del compilatore come difetti; i problemi di restore e MSBuild non diventano risultati.
+- Il collaudo con gli strumenti reali puo' preparare il progetto (compilazione Java per SpotBugs) e si puo' lanciare
+  solo su Linux (`solo_linux`).
+
 ## [0.2.7] - 2026-12-21
 
 ### In breve

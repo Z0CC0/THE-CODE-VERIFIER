@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.5] - 2026-12-21
+
+### In breve
+
+Il percorso dei dati non segnala più i nomi già ripuliti carattere per carattere.
+
+- **Analisi**: riconosciute le pulizie che tengono solo lettere, numeri e pochi simboli, scritte con `isalnum`, con un elenco di caratteri o con `re.sub`.
+- **Analisi**: conta quali simboli restano. Se passano `/`, `\` o `:` il percorso di file resta segnalato; un trattino va bene in un nome, non in una query SQL.
+- **Analisi**: capite anche le condizioni con più alternative (`or`), prima ignorate.
+- **Limiti noti**: gli elenchi di caratteri vietati, invece che ammessi, vengono riconosciuti solo con `re.sub`.
+
+### Modificato
+- `flow`: i controlli uniti da `or` valgono per cio' che tutte le alternative garantiscono; gli elenchi di
+  caratteri si leggono da stringhe, costanti del modulo e `string.*`.
+
 ## [0.2.4] - 2026-12-21
 
 ### In breve

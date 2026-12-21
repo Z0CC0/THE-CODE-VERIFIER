@@ -188,3 +188,42 @@ def test_reports_show_the_path(tmp_path):
     assert [x["location"]["physicalLocation"]["region"]["startLine"] for x in flow] == [8, 8, 5]
     assert "percorso dei dati" in (out / "report.html").read_text(encoding="utf-8")
     assert "passa a go()" in (out / "review.md").read_text(encoding="utf-8")
+
+
+WEB = "from flask import request\nimport re, os, string, sqlite3\nSAFE = '_-'\nLOOSE = '_-/.'\nx = request.args['x']\n"
+
+
+@pytest.mark.parametrize("clean", [
+    "''.join(c if (c.isalnum() or c in '_-') else '_' for c in x)[:56] + '.txt'",
+    "''.join('_' if not (c.isalnum() or c in SAFE) else c for c in x)",
+    "''.join('_' if not c.isalnum() and c not in '_-' else c for c in x)",
+    "''.join(c for c in x if c.isalnum() or c == '_' or c in ('-', '.'))",
+    "''.join(c for c in x if c in string.ascii_letters + string.digits + '_')",
+    "re.sub(r'[^\\w-]', '_', x)",
+    "re.sub(r'\\W+', '', x)",
+])
+def test_cleaning_one_character_at_a_time(clean):
+    assert run(a=WEB + f"open({clean})\n") == []
+
+
+@pytest.mark.parametrize("dirty", [
+    "''.join(c if (c.isalnum() or c in './') else '_' for c in x)",
+    "''.join(c if (c.isalnum() or c in LOOSE) else '_' for c in x)",
+    "''.join(c if (c.isalnum() or c == '/') else '_' for c in x)",
+    "''.join(c if (c.isalnum() or c in ('/', '.')) else '_' for c in x)",
+    "''.join(c if (c.isalnum() or True) else '_' for c in x)",
+    "''.join(c for c in x if c in string.printable)",
+    "''.join('_' if c.isalnum() or c in '_-' else c for c in x)",
+    "re.sub(r'[^\\w/.]', '_', x)",
+    "re.sub(r'[^\\w]', '/', x)",
+    "re.sub(r'\\.\\./', '', x)",
+    "re.sub(r'[ab]c', '', x)",
+])
+def test_cleaning_that_lets_paths_through(dirty):
+    assert [k for k, *_ in run(a=WEB + f"open({dirty})\n")] == ["path"]
+
+
+def test_cleaning_depends_on_the_operation():
+    # a dash is harmless in a file name, but "--" starts a comment in SQL
+    code = WEB + "n = re.sub(r'[^\\w-]', '', x)\nopen(n)\nos.system('ls ' + n)\ncur.execute('select a from t where b=' + n)\n"
+    assert [k for k, *_ in run(a=code)] == ["sql"]

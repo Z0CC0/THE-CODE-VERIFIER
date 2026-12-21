@@ -956,6 +956,54 @@ def _strumenti_scarica(ctx, p):
                                     "impronta": i["impronta"]} for n, i, _ in pronti], "errori": errori}}
 
 
+REGOLE_CORREGGIBILI = ["unpinned-action", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image"]
+CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
+
+
+def _proposte(ctx, cid: str, p) -> tuple[list, list[str]]:
+    from tcv import correzioni
+
+    regole = [x.strip() for x in (p.get("regole") or "").split(",") if x.strip()]
+    if any(r not in REGOLE_CORREGGIBILI for r in regole):
+        raise ErroreComando(f"{cid}: regole: dato {_json(p['regole'])}, va bene: {elenco(REGOLE_CORREGGIBILI)}", "regole")
+    return correzioni.proponi(ctx.dati, getattr(ctx, "risolutori", None), set(regole) or None)
+
+
+def _correzioni_elenco(ctx, p):
+    proposte, note = _proposte(ctx, "correzioni.elenco", p)
+    out = _lista([c.to_dict() for c in proposte], CAMPI_CORREZIONI)
+    if note:
+        out["testo"] += "\n" + "\n".join(f"non corretto: {n}" for n in note)
+    return out
+
+
+def _correzioni_applica(ctx, p):
+    from tcv import correzioni
+
+    proposte, note = _proposte(ctx, "correzioni.applica", p)
+    scelte = p.get("correzioni", "tutte").strip()
+    if scelte != "tutte":
+        ids = [x.strip() for x in scelte.split(",") if x.strip()]
+        trovate = {c.id: c for c in proposte}
+        mancanti = [i for i in ids if i not in trovate]
+        if mancanti or not ids:
+            raise ErroreComando(f"correzioni.applica: correzioni: dato {_json(scelte)}, va bene: tutte, "
+                                f"{elenco(trovate)}", "correzioni")
+        proposte = [trovate[i] for i in ids]
+    nuovi = correzioni.testi_nuovi(ctx.dati, proposte)
+
+    def scrivi(c):
+        return [c.dati / f for f in correzioni.applica(c.dati, proposte)]
+
+    if nuovi:
+        ctx.file_nuovi.append(scrivi)
+    testo = f"applicate {len(proposte)} correzioni in {len(nuovi)} file"
+    if note:
+        testo += f" non_corretti={len(note)}"
+    return {"testo": testo, "ids": [c.id for c in proposte],
+            "dati": {"correzioni": [c.to_dict() for c in proposte], "file": sorted(nuovi), "non_corretti": note}}
+
+
 def _impostazioni_leggi(ctx, p):
     imp = ctx.stato["impostazioni"]
     return {"testo": testo_cosa(imp), "dati": imp}
@@ -1210,6 +1258,19 @@ definisci("strumenti.scarica", sommario="scarica da GitHub gli strumenti ufficia
           note="Scarica programmi che poi THE CODE VERIFIER esegue: chiedere prima alla persona. Solo dai "
                "repository ufficiali, con l'impronta SHA-256 di GitHub controllata; senza permessi di "
                "amministratore. Con --dry-run scarica e controlla ma non installa.")
+definisci("correzioni.elenco", sommario="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker",
+          parametri={"regole": {"tipo": "string", "aiuto": "solo queste, separate da virgola: "
+                                                          + ", ".join(REGOLE_CORREGGIBILI)}},
+          esempio={}, esegui=_correzioni_elenco, lettura=True, campi=CAMPI_CORREZIONI,
+          note="Interroga GitHub (git ls-remote) e Docker Hub: serve la rete. Le righe che non si possono "
+               "correggere sono elencate dopo la lista come «non corretto».")
+definisci("correzioni.applica", sommario="applica le correzioni automatiche ai file del progetto",
+          parametri={"correzioni": {"tipo": "string", "aiuto": "tutte (default) o gli id di correzioni.elenco, "
+                                                               "separati da virgola"},
+                     "regole": {"tipo": "string", "aiuto": "solo queste regole"}},
+          esempio={"correzioni": "tutte"}, esegui=_correzioni_applica,
+          note="Modifica i file del progetto (azioni bloccate a uno SHA, versioni fissate, digest delle immagini): "
+               "provare prima con --dry-run o correzioni.elenco. Una riga cambiata nel frattempo viene saltata.")
 definisci("impostazioni.leggi", sommario="le impostazioni del progetto (.tcv.toml) e lo stato dell'hook Git",
           parametri={}, esempio={}, esegui=_impostazioni_leggi, lettura=True)
 definisci("impostazioni.crea", sommario="crea .tcv.toml con tutti i valori predefiniti commentati",

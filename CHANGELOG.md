@@ -10,6 +10,24 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.6] - 2026-12-22
+
+### In breve
+
+`tcv fix` corregge da solo i problemi che hanno una sola soluzione sicura, dopo aver mostrato le modifiche.
+
+- **Correzioni**: azioni GitHub bloccate allo SHA del commit a cui il tag punta oggi, con il tag in un commento.
+- **Correzioni**: requisiti Python senza versione fissati alla versione installata nell'ambiente del progetto, mai una versione inventata.
+- **Correzioni**: immagini Docker Hub senza tag o con `latest` fissate al digest di oggi.
+- **Supply chain**: controllati anche gli `action.yml` delle azioni composite, non solo i workflow.
+- **AI**: nuovi comandi `correzioni.elenco` e `correzioni.applica`.
+- **Questo progetto**: le sue azioni GitHub sono ora bloccate allo SHA, con `tcv fix`.
+
+### Aggiunto
+- `src/tcv/correzioni.py` e il sottocomando `tcv fix` (`--dry-run`, `--yes`, `--only`): `git ls-remote` per i tag,
+  il registro di Docker Hub per i digest, l'ambiente virtuale del progetto per le versioni. Le righe cambiate nel
+  frattempo vengono saltate e i file mantengono i loro a capo.
+
 ## [0.3.5] - 2026-12-22
 
 ### In breve

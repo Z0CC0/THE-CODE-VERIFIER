@@ -163,6 +163,22 @@ tcv verifica . --claude                # in piu' fa giudicare a Claude i risulta
 
 `tcv verifica` controlla quali strumenti servirebbero a questo progetto e mancano e propone di installarli (scaricati da TCV quando si puo'). Poi analizza il progetto, confronta con la verifica precedente (nuovi e risolti), scrive `tcv-report/` (HTML, Markdown, `review.md`) e stampa i problemi da guardare per primi. Con `--claude` aggiunge la revisione automatica e riscrive il report con i verdetti. Esce con 1 se la soglia `[gate] fail_on` di `.tcv.toml` e' superata.
 
+### Correzioni automatiche: `tcv fix`
+
+```
+tcv fix . --dry-run                    # mostra le modifiche, non tocca niente
+tcv fix .                              # mostra le modifiche e chiede conferma
+tcv fix . --yes --only unpinned-action # solo le azioni GitHub, senza chiedere
+```
+
+Corregge da solo cio' che ha una sola soluzione sicura:
+
+- azioni GitHub (`uses: actions/checkout@v5`, nei workflow e negli `action.yml`) -> lo SHA del commit a cui il tag punta oggi, con il tag in un commento: stesso codice, ma non cambia piu' da solo;
+- requisiti Python senza versione (`flask`) -> la versione installata nell'ambiente virtuale del progetto (nessuna versione inventata: senza ambiente il requisito resta com'e');
+- immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il digest di oggi.
+
+Serve la rete (GitHub con `git ls-remote`, Docker Hub). Cio' che non si puo' correggere viene elencato e lasciato com'e'; una riga cambiata nel frattempo viene saltata; i file mantengono i loro a capo.
+
 Tutti i comandi:
 
 ```

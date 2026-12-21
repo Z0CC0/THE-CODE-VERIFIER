@@ -46,7 +46,7 @@ class SupplyChain(Tool):
             name = PurePosixPath(rel).name
             if name.startswith("requirements") and name.endswith(".txt"):
                 out += check_requirements(rel, read(rel))
-            elif rel.startswith(".github/workflows/") and name.endswith((".yml", ".yaml")):
+            elif is_workflow(rel):
                 out += check_workflow(rel, read(rel))
             elif name == "Dockerfile" or name.endswith(".Dockerfile") or name.startswith("Dockerfile."):
                 out += check_dockerfile(rel, read(rel))
@@ -54,6 +54,13 @@ class SupplyChain(Tool):
                 out += check_compose(rel, read(rel))
         out += check_lockfiles(ctx)
         return out, ""
+
+
+def is_workflow(rel: str) -> bool:
+    """A GitHub Actions workflow, or the action.yml of a composite action."""
+    name = PurePosixPath(rel).name
+    return (rel.startswith(".github/workflows/") and name.endswith((".yml", ".yaml"))) or name in ("action.yml",
+                                                                                                    "action.yaml")
 
 
 def check_requirements(rel: str, text: str) -> list[Finding]:

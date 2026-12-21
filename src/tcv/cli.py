@@ -265,6 +265,33 @@ def cmd_verifica(args) -> int:
     return EXIT_OK
 
 
+def cmd_fix(args) -> int:
+    from tcv.correzioni import applica, diff, proponi
+    from tcv.setup import _ask
+
+    root = Path(args.path).resolve()
+    if not root.is_dir():
+        print(f"errore: cartella non trovata: {root}", file=sys.stderr)
+        return EXIT_USAGE
+    correzioni, note = proponi(root, regole=set(_split(args.only) or []) or None)
+    for n in note:
+        print(f"Non corretto: {n}")
+    if not correzioni:
+        print("Niente da correggere automaticamente.")
+        return EXIT_OK
+    print(diff(root, correzioni))
+    files = sorted({c.file for c in correzioni})
+    print(f"\n{len(correzioni)} correzioni in {len(files)} file.")
+    if args.dry_run:
+        return EXIT_OK
+    if not args.yes and not _ask("Applicare le correzioni?"):
+        print("Niente modificato.")
+        return EXIT_OK
+    scritti = applica(root, correzioni)
+    print("Modificati: " + ", ".join(scritti))
+    return EXIT_OK
+
+
 def cmd_report(args) -> int:
     from tcv.engine import ScanResult
 
@@ -466,6 +493,15 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--top", type=int, default=10, help="problemi da mostrare (default 10)")
     v.set_defaults(func=cmd_verifica)
 
+    fx = sub.add_parser("fix", help="corregge da solo cio' che ha una sola soluzione sicura (azioni GitHub, "
+                                    "requisiti e immagini Docker senza versione), dopo aver mostrato le modifiche")
+    fx.add_argument("path", nargs="?", default=".")
+    fx.add_argument("--only", help="solo queste regole: unpinned-action, unpinned-requirement, unpinned-base-image, "
+                                   "unpinned-compose-image")
+    fx.add_argument("--yes", action="store_true", help="applica senza chiedere")
+    fx.add_argument("--dry-run", action="store_true", help="mostra le modifiche e non tocca niente")
+    fx.set_defaults(func=cmd_fix)
+
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
     rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
@@ -527,7 +563,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "report", "config", "review", "setup", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

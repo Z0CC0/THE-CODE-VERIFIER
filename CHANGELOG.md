@@ -9,7 +9,19 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.7] - 2026-12-21
+
+### Aggiunto
+- Storico: ogni scansione aggiunge una riga a `.tcv-history.jsonl` (punteggi, risultati per
+  gravita' e categoria, commit Git, strumenti eseguiti, risultati da rivedere);
+  `--no-history` per escluderla.
+- Dashboard `dashboard.html` (`tcv dashboard` o `--format dashboard`): grafici SVG
+  dell'andamento, variazioni rispetto alla scansione precedente, regole piu' frequenti.
+  Nessuna risorsa esterna.
+
 ## [0.1.6] - 2026-12-21
+
+Commit: 557a00b
 
 ### Aggiunto
 - Strumento interno `dependencies`: legge manifest e lockfile Python, npm, Cargo e Go;

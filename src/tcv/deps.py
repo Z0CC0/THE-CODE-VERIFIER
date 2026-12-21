@@ -208,7 +208,7 @@ POPULAR = {
              "django", "fastapi", "sqlalchemy", "scipy", "matplotlib", "pillow", "pytest",
              "aiohttp", "websockets", "httpx", "beautifulsoup4", "lxml", "selenium", "tqdm",
              "colorama", "psutil", "pyjwt", "paramiko", "redis", "pymongo", "psycopg2",
-             "openai", "anthropic", "torch", "tensorflow", "scikit-learn", "ccxt", "metatrader5",
+             "openai", "torch", "tensorflow", "scikit-learn", "ccxt", "metatrader5",
              "yfinance", "ta-lib", "python-binance", "websocket-client", "pytz", "tzdata",
              "requests-oauthlib", "protobuf", "grpcio", "rich", "loguru", "orjson", "ujson"],
     "npm": ["react", "react-dom", "lodash", "express", "axios", "chalk", "commander", "debug",

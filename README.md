@@ -102,9 +102,14 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code |
 | `report.md` | riepilogo da incollare in una pull request o in una nota |
 | `review.md` | documento per la revisione assistita (vedi sotto) |
+| `dashboard.html` | andamento di punteggi e risultati tra le scansioni, con `--format dashboard` o `tcv dashboard` |
 | `sbom.cdx.json` | elenco di tutte le dipendenze con versione e licenza (CycloneDX 1.5), con `--format sbom` |
 
 Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
+
+### Andamento nel tempo
+
+Ogni `tcv scan` aggiunge una riga a `.tcv-history.jsonl` nel progetto (punteggi, risultati per gravita', commit Git, strumenti eseguiti). `tcv dashboard` o `--format dashboard` produce `dashboard.html`: grafici dei punteggi e dei risultati per gravita', variazioni rispetto alla scansione precedente, regole piu' frequenti. Il file e' autonomo e si apre anche senza connessione. `--no-history` esclude una scansione dallo storico. Tenere `.tcv-history.jsonl` nel repository permette di conservare lo storico tra computer diversi.
 
 ### Dipendenze e licenze
 

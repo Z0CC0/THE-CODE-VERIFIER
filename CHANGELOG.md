@@ -10,6 +10,32 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.7] - 2026-12-21
+
+### In breve
+
+Il sistema dei comandi ora segue la guida alla lettera, e un'AI puo' fare domande su migliaia di risultati con SQL senza leggerli tutti.
+
+- **AI**: `tcv py domanda.py` esegue uno script con le viste `risultati`, `percorsi`, `verdetti`, `scansioni` e `strumenti` in sola lettura; nella conversazione entra solo cio' che lo script stampa.
+- **AI**: uscite `--json` su una riga, letture con i campi in colonna, errori con i nomi dei tipi, controlli nell'ordine della guida.
+- **AI**: il registro degli eventi passa da `tcv-report/eventi.jsonl` a `eventi.jsonl` nella cartella del progetto.
+- **Corretto**: un file dei verdetti senza `schema` non viene piu' riscritto quando cambia solo un'impostazione.
+
+### Aggiunto
+- `src/tcv/leggi.py` (libreria di lettura) e il verbo `py <file|->`; descrizione delle viste in `AGENTS.md`.
+- Campo `campi` nel registro e in `commands --json`; `stato --json` con `motore`.
+
+### Modificato
+- Regole di dettaglio della guida (2.24): `--opzione=valore` non si accetta; opzioni al posto sbagliato con il
+  messaggio `non vale per`; E4 sui numeri di `--limite` e `--dopo`; `null` da JSON vale come mancante; `integer`
+  accetta `3.0`; `si`/`sì` valgono vero; un riferimento per inizio dell'id non bada alle maiuscole; `inspect` trova
+  i nomi che contengono punti, nasconde le chiavi interne ed esce compatto con `--json`; uno script `run` si legge
+  ed esegue una riga alla volta e non stampa niente se sbaglia; dopo sole letture non si scrive niente.
+- Un `.tcv.toml` che manca si crea solo se le impostazioni sono diverse da quelle predefinite; uno schema non numerico
+  vale come versione piu' nuova; un file JSON rotto vale come assente.
+- `dati` delle azioni: la cosa dopo il comando (`{"id"}` per una cancellazione, tutte le impostazioni per le
+  impostazioni); `NON_COMANDI` con nome e motivo.
+
 ## [0.2.6] - 2026-12-21
 
 ### In breve

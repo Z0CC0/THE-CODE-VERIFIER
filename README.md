@@ -2,7 +2,7 @@
 
 Orchestratore di analisi statica. Lancia piu' scanner, poi **filtra il rumore usando il contesto del progetto** e produce un report con un punteggio pesato sulla gravita'.
 
-Per comandarlo da un'AI (scansioni, risultati, verdetti, impostazioni senza aprire report): vedi [AGENTS.md](AGENTS.md), si comincia con `tcv stato`.
+Per comandarlo da un'AI (scansioni, risultati, verdetti, impostazioni senza aprire report): vedi [AGENTS.md](AGENTS.md), si comincia con `tcv stato`. Per le domande su migliaia di risultati c'e' `tcv py`: uno script con SQL in sola lettura, e nella conversazione entra solo la risposta.
 
 Nasce da un problema concreto: un report con 7.671 segnalazioni e voto di sicurezza 3/100, in cui quasi nulla era un problema reale. Le cause:
 

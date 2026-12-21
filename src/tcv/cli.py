@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -427,21 +426,26 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-VERBS = ("commands", "describe", "exec", "run", "inspect", "stato", "eventi")
-_COMMAND_ID = re.compile(r"^[a-z]+\.[a-z_]+$")
+CLASSIC = ("tools", "scan", "report", "config", "review", "setup", "dashboard", "hook", "init")
+_WITH_VALUE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 
 def _is_command_system(argv: list[str]) -> bool:
-    """The first word that is not an option decides: a verb or an `area.azione`."""
-    for i, a in enumerate(argv):
-        if a in ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file"):
+    """The first word that is not an option (or an option's value) decides:
+    a classic subcommand goes to argparse, anything else to the command system
+    (a verb, an `area.azione`, or an error in the command system's format)."""
+    skip = False
+    for a in argv:
+        if skip:
+            skip = False
+            continue
+        if a in _WITH_VALUE:
+            skip = True
             continue
         if a.startswith("-"):
             continue
-        if i > 0 and argv[i - 1] in ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file"):
-            continue
-        return a in VERBS or bool(_COMMAND_ID.match(a))
-    return False
+        return a not in CLASSIC
+    return any(a.split("=")[0] in _WITH_VALUE + ("--json", "--dry-run", "--full") for a in argv)
 
 
 def main(argv: list[str] | None = None) -> int:

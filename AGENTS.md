@@ -39,6 +39,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n`
 | `risultati.leggi risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
 | `verdetti.importa file=verdetti.json` | salva molti verdetti in una volta (formato di `review.md`) |
+| `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere; con `stima=true` dice solo cosa manderebbe e quanto costa |
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
 | `impostazioni.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
 | `strumenti.elenco stato=missing` | cosa manca e come installarlo |
@@ -76,6 +77,8 @@ si scrive niente e non si stampa niente.
 - `scansioni.esegui` lancia gli strumenti installati: può durare minuti. `non_fidato=true` per un progetto scaricato:
   salta gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet, test).
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
+- `verdetti.automatici` manda il codice ad Anthropic e costa: prima `stima=true`; serve il pacchetto `anthropic`
+  (`pip install "the-code-verifier[ai]"`) e `ANTHROPIC_API_KEY`. Con `--dry-run` l'API viene chiamata comunque.
 - **Non sono comandi** (serve una persona): installare gli strumenti (`tcv setup` chiede conferma per ognuno) e
   guardare `tcv-report/report.html` nel browser.
 

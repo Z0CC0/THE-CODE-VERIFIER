@@ -335,6 +335,18 @@ def cmd_review_apply(args) -> int:
     return code
 
 
+def cmd_review_auto(args) -> int:
+    params = {"limite": args.limit, "gravita": args.min_severity, "sforzo": args.effort,
+              "paralleli": args.jobs, "stima": args.estimate}
+    for chiave, valore in (("strumento", args.tool), ("percorso", args.path_prefix), ("modello", args.model)):
+        if valore:
+            params[chiave] = valore
+    code = _registry_command("verdetti.automatici", params, Path(args.project))
+    if code == 0 and not args.estimate:
+        print("Rilanciare `tcv scan` (o `tcv report tcv-report/report.json`) per vedere i verdetti nel report.")
+    return code
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tcv",
@@ -396,6 +408,18 @@ def build_parser() -> argparse.ArgumentParser:
     ra.add_argument("verdicts", help="file JSON con la lista 'reviews'")
     ra.add_argument("--project", default=".", help="cartella del progetto (default: .)")
     ra.set_defaults(func=cmd_review_apply)
+    rv = rsub.add_parser("auto", help="chiede a Claude un verdetto per i risultati da rivedere (codice inviato "
+                                      "ad Anthropic; serve ANTHROPIC_API_KEY)")
+    rv.add_argument("project", nargs="?", default=".", help="cartella del progetto (default: .)")
+    rv.add_argument("--limit", type=int, default=30, help="risultati al massimo, dai piu' urgenti (0 = tutti)")
+    rv.add_argument("--min-severity", default="low", choices=[v.value for v in Severity])
+    rv.add_argument("--tool", help="solo i risultati di questo strumento")
+    rv.add_argument("--path-prefix", help="solo i file che cominciano cosi', es. src/")
+    rv.add_argument("--model", help="modello Claude (default claude-opus-5-5)")
+    rv.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
+    rv.add_argument("--jobs", type=int, default=4, help="richieste contemporanee")
+    rv.add_argument("--estimate", action="store_true", help="mostra cosa verrebbe inviato e il costo stimato")
+    rv.set_defaults(func=cmd_review_auto)
 
     st = sub.add_parser("setup", help="installa gli strumenti mancanti (chiede conferma per ognuno)")
     st.add_argument("--only", help="solo questi strumenti, es. gitleaks,trivy")

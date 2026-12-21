@@ -10,6 +10,28 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.9] - 2026-12-21
+
+### In breve
+
+THE CODE VERIFIER puo' chiedere a Claude se ogni risultato e' un problema reale, e salva il verdetto come una revisione scritta a mano.
+
+- **Revisione**: `tcv review auto` (o il comando `verdetti.automatici`) manda a Claude i risultati da rivedere con il codice del file e salva verdetto, motivo, gravita' corretta e correzione proposta.
+- **Revisione**: `--estimate` mostra cosa verrebbe inviato e quanto costerebbe, senza inviare niente; alla fine stampa il costo reale.
+- **Sicurezza**: le righe con password o chiavi vengono oscurate prima dell'invio e i risultati sui segreti non escono mai dal computer.
+- **Revisione**: l'elenco dei verdetti mostra chi li ha dati (`claude:<modello>` o la persona).
+- **Limiti noti**: serve il pacchetto `anthropic` (`pip install "the-code-verifier[ai]"`) e una chiave API; collaudato con un client finto, non ancora contro l'API vera.
+
+### Aggiunto
+- `src/tcv/autoreview.py`: una richiesta per file (fino a 25 risultati), file lunghi mandati a finestre attorno ai
+  risultati, risposta in JSON con schema fisso (structured outputs), modello predefinito `claude-opus-5-5` con
+  sforzo `high`, `fallbacks` lato server se il modello rifiuta, cache del prompt di sistema, richieste in parallelo,
+  un file che fallisce non ferma gli altri.
+- Extra `ai` in `pyproject.toml`.
+
+### Modificato
+- `verdetti.elenco` ha il campo `reviewer`.
+
 ## [0.2.8] - 2026-12-21
 
 ### In breve

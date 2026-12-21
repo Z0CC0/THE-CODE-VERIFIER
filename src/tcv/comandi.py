@@ -593,7 +593,7 @@ def leggi_eventi(dati: Path) -> list[dict]:
 _SEV = ["critical", "high", "medium", "low", "info"]
 _RANK = {s: 4 - i for i, s in enumerate(_SEV)}
 CAMPI_RISULTATI = ["id", "nome", "severity", "category", "status", "baseline", "message"]
-CAMPI_VERDETTI = ["id", "nome", "verdict", "reason"]
+CAMPI_VERDETTI = ["id", "nome", "verdict", "reviewer", "reason"]
 CAMPI_SCANSIONI = ["id", "nome", "security", "quality", "active", "suppressed", "new", "resolved"]
 CAMPI_STRUMENTI = ["id", "nome", "state", "description"]
 CAMPI_SOPPRESSIONI = ["posizione", "regola", "percorso", "strumento", "motivo"]
@@ -800,6 +800,49 @@ def _verdetti_importa(ctx, p):
         ctx.ultimo = voci[-1]["id"]
     return {"testo": f"importati verdetti {p['file']} nuovi={nuovi} cambiati={len(voci) - nuovi}",
             "ids": [v["id"] for v in voci], "dati": voci}
+
+
+def _verdetti_automatici(ctx, p):
+    from tcv import autoreview
+
+    _controlla_verdetti(ctx, "verdetti.automatici")
+    if ctx.report is None:
+        return {"testo": "giudicati niente: nessuna scansione (prima «scansioni.esegui»)", "dati": {"verdetti": []}}
+    for nome, lo, hi in (("limite", 0, 500), ("paralleli", 1, 16)):
+        if nome in p and not lo <= p[nome] <= hi:
+            raise ErroreComando(f"verdetti.automatici: {nome}: dato {p[nome]}, va bene: da {lo} a {hi}", nome)
+    modello = p.get("modello") or autoreview.MODELLO
+    scelti = autoreview.da_rivedere(ctx.lista("risultati"), ctx.lista("verdetti"), p.get("gravita", "low"),
+                                    p.get("strumento"), p.get("percorso"), p.get("limite", 30))
+    lotti = autoreview.lotti(ctx.dati, scelti)
+    if p.get("stima"):
+        s = autoreview.stima(lotti, modello)
+        costo = f" costo_stimato=${s['costo_stimato_usd']}" if s["costo_stimato_usd"] is not None else ""
+        return {"testo": f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello}"
+                         f"{costo}: niente inviato", "dati": s}
+    try:
+        esito = autoreview.esegui(lotti, modello, p.get("sforzo", autoreview.SFORZO), p.get("paralleli", 4),
+                                  client=_CLIENT_AI)
+    except autoreview.ErroreRevisione as exc:
+        raise ErroreComando(f"verdetti.automatici: {exc}") from None
+    nomi = {f["id"]: f["nome"] for f in ctx.lista("risultati")}
+    voci = []
+    for v in esito.verdetti:
+        voce, _ = _salva_verdetto(ctx, {**v, "reviewer": f"claude:{modello}"}, nomi.get(v["fingerprint"]))
+        voci.append(voce)
+    if voci:
+        ctx.ultimo = voci[-1]["id"]
+    conta = {k: sum(1 for v in voci if v["verdict"] == k) for k in ("false_positive", "confirmed", "uncertain")}
+    costo = esito.costo(modello)
+    testo = (f"giudicati {len(voci)} risultati " + " ".join(f"{k}={n}" for k, n in conta.items())
+             + f" richieste={esito.lotti} token={esito.token_in + esito.token_cache}/{esito.token_out}"
+             + (f" costo=${costo:.2f}" if costo is not None else "")
+             + (f" errori={len(esito.errori)}" if esito.errori else ""))
+    return {"testo": testo, "ids": [v["id"] for v in voci],
+            "dati": {"verdetti": voci, "errori": esito.errori, "costo_usd": costo}}
+
+
+_CLIENT_AI = None  # i collaudi mettono qui un client finto
 
 
 def _verdetti_elimina(ctx, p):
@@ -1030,6 +1073,23 @@ definisci("verdetti.importa", sommario="salva i verdetti di un file JSON (format
                               "aiuto": "percorso del file, relativo alla cartella da cui si lancia"}},
           esempio={"file": "verdetti.json"}, esegui=_verdetti_importa,
           note='Formato: {"reviews": [{"fingerprint", "verdict", "reason", "severity"?, "fix"?}]}')
+definisci("verdetti.automatici", sommario="chiede a Claude un verdetto per i risultati ancora da rivedere",
+          parametri={
+              "limite": {"tipo": "integer", "aiuto": "risultati al massimo, dai piu' urgenti (default 30, 0 = tutti)"},
+              "gravita": {"tipo": "string", "valori": _SEV, "aiuto": "gravita' minima (default low)"},
+              "strumento": {"tipo": "string", "aiuto": "solo i risultati di questo strumento"},
+              "percorso": {"tipo": "string", "aiuto": "solo i file che cominciano cosi', es. src/"},
+              "modello": {"tipo": "string", "aiuto": "default claude-opus-5-5"},
+              "sforzo": {"tipo": "string", "valori": ["low", "medium", "high", "xhigh", "max"],
+                         "aiuto": "quanto ragiona il modello (default high)"},
+              "paralleli": {"tipo": "integer", "aiuto": "richieste contemporanee (default 4)"},
+              "stima": {"tipo": "boolean", "aiuto": "dice cosa manderebbe e quanto costerebbe, senza inviare niente"},
+          },
+          esempio={"limite": 10, "stima": True}, esegui=_verdetti_automatici,
+          note="Manda a Anthropic il codice dei file con risultati da rivedere (righe con segreti oscurate, "
+               "risultati sui segreti esclusi) e costa: provare prima con stima=true. Serve il pacchetto "
+               "anthropic (pip install \"the-code-verifier[ai]\") e ANTHROPIC_API_KEY. --dry-run chiama comunque "
+               "l'API ma non salva i verdetti.")
 definisci("verdetti.elimina", sommario="toglie un verdetto: il risultato torna da rivedere",
           parametri={"verdetto": _ref("verdetto", "il verdetto da togliere")},
           esempio={"verdetto": "9e6e6d85"}, esegui=_verdetti_elimina, irreversibile=True)

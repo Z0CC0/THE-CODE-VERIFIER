@@ -54,6 +54,10 @@ def render_html(result: ScanResult) -> str:
                 f"<span class='{'hl' if n == f.line else ''}'>{n:>5}  {escape(t)}</span>\n"
                 for n, t in f.snippet)
             snippet = f"<details><summary>codice</summary><pre>{code}</pre></details>"
+        if f.trace:
+            steps = "".join(f"<li><span class='mono'>{escape(str(p))}:{ln}</span> {escape(text)}</li>"
+                            for p, ln, text in f.trace)
+            snippet = f"<details><summary>percorso dei dati</summary><ol>{steps}</ol></details>" + snippet
         rv = ""
         if f.review:
             rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>"

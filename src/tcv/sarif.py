@@ -41,6 +41,11 @@ def to_sarif(result: ScanResult) -> dict:
             if f.line:
                 loc["region"] = {"startLine": f.line}
             res["locations"] = [{"physicalLocation": loc}]
+        if f.trace:
+            res["codeFlows"] = [{"threadFlows": [{"locations": [
+                {"location": {"physicalLocation": {
+                    "artifactLocation": {"uri": p, "uriBaseId": "%SRCROOT%"}, "region": {"startLine": line}},
+                    "message": {"text": text}}} for p, line, text in f.trace]}]}]
         if f.status is Status.SUPPRESSED:
             res["suppressions"] = [{"kind": "external",
                                     "justification": "; ".join(f.notes)[:1000]}]

@@ -10,6 +10,27 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.2.4] - 2026-12-21
+
+### In breve
+
+THE CODE VERIFIER segue da solo i dati esterni attraverso funzioni, classi e file Python, fino al punto in cui diventano pericolosi.
+
+- **Analisi**: dalle richieste web, dai messaggi in chat, dalla rete e dall'utente fino a comandi, `eval`, pickle, SQL, file e indirizzi.
+- **Analisi**: la gravità dipende da chi controlla il dato; i controlli già presenti nel codice vengono riconosciuti.
+- **Report**: ogni risultato mostra il percorso completo, passo per passo; in SARIF lo mostra anche GitHub.
+- **Git**: compreso nel controllo prima del commit.
+- **Limiti noti**: solo Python; le chiamate decise durante l'esecuzione non vengono seguite.
+
+### Aggiunto
+- Strumento interno `flow`: per ogni funzione calcola quali parametri raggiungono un'operazione
+  pericolosa, il valore restituito o un attributo, e ripete finche' nulla cambia; segue importazioni,
+  riesportazioni, ereditarieta', tuple e dizionari. Non richiede programmi esterni.
+- Campo `trace` nei risultati, mostrato in HTML, `review.md`, JSON e SARIF (`codeFlows`).
+
+### Modificato
+- Unendo due doppioni si conserva il percorso dei dati, da qualunque strumento arrivi.
+
 ## [0.2.3] - 2026-12-21
 
 ### In breve

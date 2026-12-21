@@ -147,6 +147,9 @@ def render_review_document(result, src) -> str:
             lines.append(f"- segnalato anche da: {', '.join(f.also_reported_by)}")
         for n in f.notes:
             lines.append(f"- nota: {n}")
+        if f.trace:
+            lines.append("- percorso dei dati:")
+            lines += [f"  {n}. `{p}:{ln}` {text}" for n, (p, ln, text) in enumerate(f.trace, 1)]
         lines.append("")
         code = _context(f, src)
         if code:

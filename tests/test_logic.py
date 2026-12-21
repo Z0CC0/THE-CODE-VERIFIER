@@ -44,6 +44,16 @@ def test_mutation_while_iterating():
             del d[k]
     """)
     assert got == [("mutated-while-iterating", 4), ("mutated-while-iterating", 8)]
+    assert rules("""
+        for o in orders:
+            if o.done:
+                orders.remove(o)
+                break
+        for k in d:
+            if k == wanted:
+                del d[k]
+                return
+    """) == []
 
 
 def test_tests_runner_end_to_end(tmp_path):

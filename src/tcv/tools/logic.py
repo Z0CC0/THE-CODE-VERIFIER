@@ -51,6 +51,20 @@ def _has_inplace_true(call: ast.Call) -> bool:
                for k in call.keywords)
 
 
+def _leaves_loop_after(loop: ast.AST, line: int) -> bool:
+    """True when the statement at `line` is followed by break/return/raise in
+    its own block: the loop never continues on the modified collection."""
+    for node in ast.walk(loop):
+        for block in (getattr(node, name, None) for name in ("body", "orelse", "finalbody")):
+            if not isinstance(block, list):
+                continue
+            for i, stmt in enumerate(block):
+                if (stmt.lineno <= line <= (stmt.end_lineno or stmt.lineno)
+                        and not hasattr(stmt, "body")):
+                    return any(isinstance(s, (ast.Break, ast.Return, ast.Raise)) for s in block[i:])
+    return False
+
+
 def check_source(source: str) -> list[tuple[str, int, str, Severity]]:
     try:
         tree = ast.parse(source)
@@ -92,14 +106,16 @@ def check_source(source: str) -> list[tuple[str, int, str, Severity]]:
                 continue
             for inner in ast.walk(node):
                 if (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
-                        and inner.func.attr in MUTATORS and _name(inner.func.value) == target):
+                        and inner.func.attr in MUTATORS and _name(inner.func.value) == target
+                        and not _leaves_loop_after(node, inner.lineno)):
                     out.append(("mutated-while-iterating", inner.lineno,
                                 f"'{target}' viene modificato mentre lo si scorre con for: "
                                 "elementi saltati o errori (scorrere una copia: list(...))",
                                 Severity.MEDIUM))
                     break
                 if (isinstance(inner, ast.Delete) and any(
-                        isinstance(t, ast.Subscript) and _name(t.value) == target for t in inner.targets)):
+                        isinstance(t, ast.Subscript) and _name(t.value) == target for t in inner.targets)
+                        and not _leaves_loop_after(node, inner.lineno)):
                     out.append(("mutated-while-iterating", inner.lineno,
                                 f"elementi di '{target}' cancellati mentre lo si scorre con for",
                                 Severity.MEDIUM))

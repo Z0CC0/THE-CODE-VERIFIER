@@ -5,11 +5,42 @@ Numerazione: `0.1.1 ... 0.1.9 -> 0.2.1 ... 0.2.9 -> ... -> 0.9.9 -> 1.1.0`
 dopo X.9.9 sale la prima e si riparte da X+1.1.0). Calcolo automatico:
 `python scripts/bump_version.py`.
 
-Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la CI
-ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
-senza, viene usato il commit del push.
+Ogni voce comincia con `### In breve`: una frase e pochi punti, ognuno con la sua area.
+Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su `main`
+(`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
+insieme al commit.
+
+## [0.2.1] - 2026-12-21
+
+### In breve
+
+Le Release si leggono in pochi secondi: una frase, pochi punti e il collegamento al dettaglio.
+
+- **Release**: riscritte in questa forma anche le dieci già uscite.
+- **Release**: seguono il CHANGELOG da sole, anche quando una descrizione viene corretta.
+- **Corretto**: togliere un elemento da una lista e uscire subito dal ciclo non è più segnalato come errore.
+
+### Modificato
+- `scripts/release_notes.py --publish` crea le Release mancanti e aggiorna quelle diverse dal
+  CHANGELOG; sostituisce il codice che stava dentro `release.yml`.
+- Un test controlla che ogni versione abbia la sua parte breve.
+
+### Corretto
+- Strumento `logic`: `mutated-while-iterating` non segnala piu' `lista.remove(x)` seguito da
+  `break` o `return`, che e' un uso corretto.
 
 ## [0.1.9] - 2026-12-21
+
+Commit: 55ef845
+
+### In breve
+
+Prima prova con gli scanner veri su Windows: due difetti trovati e corretti.
+
+- **Corretto**: gli strumenti installati con pip vengono trovati anche fuori dal PATH; prima risultavano mancanti subito dopo `tcv setup`.
+- **Corretto**: su Windows semgrep falliva appena un file conteneva una lettera accentata.
+- **Strumenti**: `tcv setup` installa anche hadolint su Windows.
+- **Release**: nascono dai tag pubblicati con Git, senza token da creare.
 
 Prima verifica con gli scanner reali su Windows 11: semgrep, bandit, ruff, mypy,
 vulture e checkov.
@@ -33,6 +64,14 @@ vulture e checkov.
 
 Commit: 7d3e831
 
+### In breve
+
+THE CODE VERIFIER si usa anche dentro gli altri repository, nelle pull request e prima di ogni commit.
+
+- **GitHub**: azione riutilizzabile con riepilogo, commento sulla pull request, errori sulle righe del codice e soglia che blocca.
+- **Git**: `tcv hook install` ferma i commit che introducono nuovi problemi di sicurezza.
+- **Git**: hook pronto anche per il framework pre-commit.
+
 ### Aggiunto
 - Azione GitHub (`action.yml`) riutilizzabile negli altri repository: installazione,
   scansione, riepilogo nel workflow, commento aggiornato sulle pull request, report come
@@ -46,6 +85,13 @@ Commit: 7d3e831
 
 Commit: 61c0468
 
+### In breve
+
+L'andamento del progetto nel tempo, in una pagina sola.
+
+- **Storico**: ogni scansione aggiunge una riga con punteggi, risultati per gravità e commit.
+- **Report**: `tcv dashboard` disegna i grafici e le variazioni; un file solo, che si apre senza connessione.
+
 ### Aggiunto
 - Storico: ogni scansione aggiunge una riga a `.tcv-history.jsonl` (punteggi, risultati per
   gravita' e categoria, commit Git, strumenti eseguiti, risultati da rivedere);
@@ -57,6 +103,15 @@ Commit: 61c0468
 ## [0.1.6] - 2026-12-21
 
 Commit: 557a00b
+
+### In breve
+
+Le dipendenze sotto controllo: licenze, nomi sospetti e inventario completo.
+
+- **Dipendenze**: segnalate le licenze che possono obbligare a pubblicare il codice o vietano la vendita.
+- **Sicurezza**: segnalati i pacchetti con un nome a una lettera da uno famoso.
+- **Dipendenze**: controllo online facoltativo di pacchetti abbandonati, ritirati o deprecati.
+- **Report**: inventario in formato CycloneDX con `--format sbom`.
 
 ### Aggiunto
 - Strumento interno `dependencies`: legge manifest e lockfile Python, npm, Cargo e Go;
@@ -70,6 +125,14 @@ Commit: 557a00b
 ## [0.1.5] - 2026-12-21
 
 Commit: 5a513b8
+
+### In breve
+
+Il codice Python letto tutto insieme: errori tra file diversi e codice morto.
+
+- **Analisi**: mypy trova le chiamate con argomenti sbagliati da un altro file e i valori `None` usati come numeri.
+- **Analisi**: vulture trova il codice irraggiungibile e le funzioni mai usate.
+- **Limiti noti**: Pysa resta sperimentale, in prova non trovava nulla.
 
 ### Aggiunto
 - `mypy`: controllo dei tipi su tutto il progetto Python, anche nelle funzioni senza
@@ -88,6 +151,14 @@ Commit: 5a513b8
 
 Commit: fcb90f3
 
+### In breve
+
+Arrivano i controlli sugli errori di logica, quelli che gli scanner di sicurezza non vedono.
+
+- **Analisi**: risultati scartati per errore, confronti esatti tra decimali, liste modificate mentre si scorrono.
+- **Analisi**: errori nascosti da `except: pass`, date senza fuso orario, task asyncio persi.
+- **Test**: a richiesta esegue la suite del progetto e segnala le funzioni complesse mai provate.
+
 ### Aggiunto
 - Strumento interno `logic`: risultati di funzioni pure scartati (`s.strip()` da solo),
   confronti esatti con numeri decimali, collezioni modificate mentre si scorrono.
@@ -100,6 +171,13 @@ Commit: fcb90f3
 
 Commit: 20027ef
 
+### In breve
+
+Gli strumenti mancanti si installano con un comando.
+
+- **Strumenti**: `tcv setup` usa pip, winget o brew e chiede conferma per ognuno.
+- **Strumenti**: `--dry-run` mostra i comandi senza eseguirli; per chi non ha un pacchetto c'è il collegamento.
+
 ### Aggiunto
 - `tcv setup`: installa gli strumenti mancanti con pip, winget (Windows) o brew (macOS),
   chiedendo conferma per ognuno; opzioni `--yes`, `--dry-run`, `--only`. Gli strumenti
@@ -108,6 +186,14 @@ Commit: 20027ef
 ## [0.1.2] - 2026-12-21
 
 Commit: 4cddee1
+
+### In breve
+
+I risultati si rivedono una volta sola: il verdetto vale finché il codice non cambia.
+
+- **Revisione**: `review.md` elenca ogni risultato con il codice attorno, pronto da giudicare.
+- **Revisione**: i falsi positivi restano soppressi col motivo, i confermati mostrano la correzione proposta.
+- **Report**: indicato quanti risultati restano da rivedere.
 
 ### Aggiunto
 - Revisione assistita: `tcv scan --format review` produce `review.md` con ogni risultato
@@ -120,6 +206,17 @@ Commit: 4cddee1
 ## [0.1.1] - 2026-12-21
 
 Commit: b750b60
+
+### In breve
+
+Da raccoglitore di scanner a strumento completo: più veloce, con otto strumenti nuovi e il confronto tra scansioni.
+
+- **Motore**: strumenti eseguiti in parallelo; confronto con una scansione precedente, anche se il codice si è spostato.
+- **Strumenti**: aggiunti shellcheck, hadolint, checkov, osv-scanner, pip-audit, eslint, cppcheck e golangci-lint.
+- **Sicurezza**: regole incluse che seguono i dati esterni fino a shell, `eval`, SQL e file.
+- **Report**: formati SARIF e Markdown, codice attorno a ogni risultato.
+- **Configurazione**: soppressioni nel codice con motivo obbligatorio, soglie in `.tcv.toml`, comando `tcv init`.
+- **Corretto**: clippy lasciava un `Cargo.lock` nel progetto analizzato.
 
 ### Aggiunto
 - Esecuzione degli strumenti in parallelo (`--jobs`, default fino a 4).
@@ -144,6 +241,14 @@ Commit: b750b60
 ## [0.1.0] - 2026-12-21
 
 Commit: d2fb216
+
+### In breve
+
+Prima versione: lancia più scanner, toglie il rumore guardando il progetto e dà un voto pesato sulla gravità.
+
+- **Motore**: opengrep o semgrep, pysa, bandit, ruff, clippy, gitleaks, trivy e controlli interni.
+- **Motore**: soppresse col motivo le regole per librerie non usate, gli assert nei test e gli hash non di sicurezza.
+- **Report**: HTML e JSON, senza doppioni tra strumenti.
 
 ### Aggiunto
 - Prima versione: orchestratore di opengrep/semgrep, pysa, bandit, ruff, clippy,

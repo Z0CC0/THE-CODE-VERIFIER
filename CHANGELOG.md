@@ -10,6 +10,24 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.2] - 2026-12-22
+
+### In breve
+
+Il percorso dei dati esterni ora si segue anche in JavaScript e TypeScript, con le regole incluse per Opengrep.
+
+- **Analisi**: sette regole per JS/TS: dalle richieste HTTP, dalla barra degli indirizzi e dalla riga di comando fino a shell, eval, query SQL, file, HTML della pagina, redirect e richieste del server.
+- **Analisi**: con Opengrep il dato viene seguito tra le funzioni dello stesso file; il report mostra il percorso passo per passo quando Opengrep lo fornisce.
+- **Corretto**: l'azione GitHub della 0.3.1 non si caricava (un'espressione nella descrizione dell'input `changed`).
+- **Limiti noti**: niente percorso tra file diversi in JS/TS; con Semgrep CE solo dentro una funzione.
+
+### Aggiunto
+- `src/tcv/rules/javascript-taint.yml`: CWE-78, 94, 89, 22, 79, 601, 918; `execFile`/`spawn` con lista di argomenti,
+  query con parametri, `textContent`, `DOMPurify.sanitize`, `parseInt` e `Number` non vengono segnalati.
+- `--dataflow-traces` nel comando di Opengrep e lettura di `dataflow_trace` nel campo `trace` dei risultati.
+- Collaudi: le regole JS/TS su Semgrep vero in CI e su Opengrep vero tra due funzioni ("Strumenti reali"); un
+  collaudo che vieta le espressioni `${{ }}` nelle descrizioni di `action.yml`.
+
 ## [0.3.1] - 2026-12-21
 
 ### In breve

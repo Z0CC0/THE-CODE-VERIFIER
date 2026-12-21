@@ -38,7 +38,7 @@ class Opengrep(Tool):
         if out_file.exists():
             out_file.unlink()
         cmd = [exe, "scan", "--json", "--output", str(out_file), "--quiet",
-               "--disable-version-check"]
+               "--disable-version-check", "--dataflow-traces"]
         if self.is_opengrep(exe):
             cmd.append("--taint-intrafile")
         else:
@@ -91,6 +91,42 @@ def _cwe(meta: dict) -> list[str]:
     return out
 
 
+_TRACE_KEYS = ("taint_source", "intermediate_vars", "taint_sink")
+
+
+def _points(node, out: list) -> None:
+    """(location, content) pairs of a dataflow trace, in order. The format nests
+    CliLoc / CliCall variants: walk it without depending on the exact shape."""
+    if isinstance(node, dict):
+        if isinstance(node.get("location"), dict) and "content" in node:
+            out.append((node["location"], node["content"]))
+            return
+        for v in node.values():
+            _points(v, out)
+    elif isinstance(node, list):
+        if len(node) == 2 and isinstance(node[0], dict) and "path" in node[0] and isinstance(node[1], str):
+            out.append((node[0], node[1]))
+            return
+        for v in node:
+            _points(v, out)
+
+
+def trace_of(extra: dict, ctx: ProjectContext) -> list:
+    """The data path of a taint finding (Opengrep --dataflow-traces), as [path, line, text] steps."""
+    dt = extra.get("dataflow_trace")
+    if not isinstance(dt, dict):
+        return []
+    pairs: list = []
+    for key in _TRACE_KEYS:
+        _points(dt.get(key), pairs)
+    out: list = []
+    for loc, content in pairs:
+        step = [ctx.rel(loc.get("path")), (loc.get("start") or {}).get("line"), " ".join(str(content).split())[:200]]
+        if step[1] and (not out or out[-1] != step):
+            out.append(step)
+    return out[:12]
+
+
 def parse(text: str, ctx: ProjectContext) -> tuple[list[Finding], int]:
     try:
         data = json.loads(text)
@@ -117,5 +153,6 @@ def parse(text: str, ctx: ProjectContext) -> tuple[list[Finding], int]:
             line=(r.get("start") or {}).get("line"),
             cwe=cwe,
             confidence=(str(meta.get("confidence", "")).lower() or None),
+            trace=trace_of(extra, ctx),
         ))
     return out, len(data.get("errors", []))

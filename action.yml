@@ -27,7 +27,7 @@ inputs:
     description: Versione di Python
     default: "3.12"
   changed:
-    description: "Solo i file cambiati rispetto a questo riferimento Git, es. ${{ github.event.pull_request.base.sha }} (serve actions/checkout con fetch-depth: 0). Vuoto = tutto il progetto"
+    description: "Solo i file cambiati rispetto a questo riferimento Git, es. lo SHA di base della pull request, github.event.pull_request.base.sha (serve actions/checkout con fetch-depth: 0). Vuoto = tutto il progetto"
     default: ""
   untrusted:
     description: "Progetto non fidato (es. pull request da fork): non esegue strumenti che lanciano codice del progetto e ignora [tests] in .tcv.toml"

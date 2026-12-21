@@ -14,7 +14,7 @@ Nasce da un problema concreto: un report con 7.671 segnalazioni e voto di sicure
 | Lo stesso problema riportato da piu' tool | Unisce i duplicati (stessa posizione + stesso CWE) |
 | Un tool che non riesce a girare produce "errori" | Un fallimento del tool e' riportato come **copertura incompleta**, mai come difetto (es. `clippy` su un crate solo-Windows aperto dal Mac) |
 | Voto basato sul numero di segnalazioni | Voto pesato sulla gravita'; lo stile non tocca il punteggio di sicurezza |
-| Analisi riga per riga, senza sapere da dove arrivano i dati | Segue i dati esterni tra funzioni, classi e file Python (`flow`, incluso) e mostra il percorso; con Opengrep anche negli altri linguaggi, con Psalm in PHP |
+| Analisi riga per riga, senza sapere da dove arrivano i dati | Segue i dati esterni tra funzioni, classi e file Python (`flow`, incluso) e mostra il percorso; con Opengrep anche in JavaScript/TypeScript (regole incluse), con Psalm in PHP |
 | Centinaia di righe nello stesso ordine | Ordina per urgenza: gravita', poi segreti, dipendenze con correzione disponibile, problemi confermati in revisione, nuovi |
 | Analizzare un progetto scaricato puo' eseguirne il codice (build script, configurazioni, test) | `--untrusted` salta gli strumenti che eseguono codice del progetto e ignora `[tests]` di `.tcv.toml` |
 
@@ -79,7 +79,7 @@ Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.pa
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
 
-Limiti: solo Python; non segue le chiamate decise durante l'esecuzione (`getattr`, callback) ne' gli elementi modificati attraverso un secondo nome. Un risultato e' un percorso possibile, da confermare in revisione.
+Limiti: solo Python (per JavaScript/TypeScript ci sono le regole incluse per Opengrep, sotto); non segue le chiamate decise durante l'esecuzione (`getattr`, callback) ne' gli elementi modificati attraverso un secondo nome. Un risultato e' un percorso possibile, da confermare in revisione.
 
 ### Supabase (`supabase`)
 
@@ -108,6 +108,17 @@ Il risultato descrive cio' che il progetto *scrive*: le modifiche fatte dalla da
 - percorsi di file (CWE-22)
 
 Piu' due controlli semplici: richieste di rete senza `timeout` e verifica TLS disattivata. `int()`, `float()`, `shlex.quote()` sono considerati sanificanti. Con Opengrep il percorso viene seguito anche attraverso le funzioni dello stesso file.
+
+`src/tcv/rules/javascript-taint.yml` fa lo stesso per JavaScript e TypeScript. Le sorgenti sono le richieste HTTP (`req.query`, `req.body`, `req.params`, header e cookie in Express, Koa e simili), la barra degli indirizzi del browser (`location.search`, `location.hash`, `document.URL`), la riga di comando e l'ambiente. Il percorso arriva fino a:
+
+- comandi di shell con `child_process` (CWE-78); `execFile` e `spawn` con una lista di argomenti non vengono segnalati
+- `eval`, `new Function`, `vm` e `setTimeout` con una stringa (CWE-94)
+- testo di una query SQL (CWE-89); i parametri (`?`, `$1`) non vengono segnalati
+- percorsi di file in `fs` e `res.sendFile` (CWE-22)
+- HTML della pagina: `innerHTML`, `document.write`, `insertAdjacentHTML` (CWE-79); `textContent` e `DOMPurify.sanitize` no
+- redirect (CWE-601) e indirizzi contattati dal server (SSRF, CWE-918)
+
+`parseInt`, `Number` e simili sono considerati sanificanti. Con Opengrep il dato viene seguito tra le funzioni dello stesso file e il report mostra il percorso passo per passo; con Semgrep CE solo dentro una funzione.
 
 ## Installazione
 

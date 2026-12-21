@@ -1,0 +1,248 @@
+# Taint rules for JavaScript and TypeScript shipped with THE CODE VERIFIER.
+# Sources: data that comes from outside the program (HTTP requests in Express,
+# Koa, Next.js and similar, the browser address bar, the command line, the
+# environment). Sinks: operations where that data can run commands or code,
+# change a query, reach a file, inject HTML, redirect the user or choose the
+# server to contact. With Opengrep (--taint-intrafile) the data is followed
+# through functions of the same file; with Semgrep CE within one function.
+rules:
+  - id: tcv-js-external-to-shell
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Dati esterni arrivano a un comando di shell: chi li controlla puo' eseguire
+      comandi. Usare execFile/spawn con una lista di argomenti, senza shell.
+    metadata:
+      category: security
+      cwe: ["CWE-78: OS Command Injection"]
+      confidence: MEDIUM
+    pattern-sources: &sources
+      - pattern: req.query
+      - pattern: req.body
+      - pattern: req.params
+      - pattern: req.headers
+      - pattern: req.cookies
+      - pattern: req.url
+      - pattern: req.originalUrl
+      - pattern: request.query
+      - pattern: request.body
+      - pattern: request.params
+      - pattern: ctx.request.body
+      - pattern: ctx.query
+      - pattern: ctx.params
+      - pattern: $SEARCH.searchParams
+      - pattern: location.search
+      - pattern: location.hash
+      - pattern: location.href
+      - pattern: window.location.search
+      - pattern: window.location.hash
+      - pattern: document.location
+      - pattern: document.URL
+      - pattern: document.referrer
+      - pattern: process.argv
+      - pattern: process.env
+    pattern-sanitizers: &sanitizers
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Boolean(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.exec($CMD, ...)
+              - pattern: $CP.execSync($CMD, ...)
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(child_process|childProcess|cp|proc)$
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+          - pattern-inside: |
+              $X = require('child_process')
+              ...
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+          - pattern-inside: |
+              import { ... } from 'child_process'
+              ...
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern-either:
+              - pattern: "$CP.spawn($CMD, $ARGS, {..., shell: true, ...})"
+              - pattern: "spawn($CMD, $ARGS, {..., shell: true, ...})"
+          - focus-metavariable: $CMD
+
+  - id: tcv-js-external-to-code
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Dati esterni vengono eseguiti come codice (eval, new Function, vm):
+      chi li controlla puo' fare qualunque cosa.
+    metadata:
+      category: security
+      cwe: ["CWE-94: Code Injection"]
+      confidence: MEDIUM
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: Function(...)
+      - pattern: vm.runInNewContext(...)
+      - pattern: vm.runInThisContext(...)
+      - pattern: vm.runInContext(...)
+      - patterns:
+          - pattern-either:
+              - pattern: setTimeout($CODE, ...)
+              - pattern: setInterval($CODE, ...)
+          - focus-metavariable: $CODE
+
+  - id: tcv-js-external-to-sql-text
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Dati esterni finiscono nel TESTO di una query SQL. Passarli come
+      parametri (?, $1 o :nome) invece di comporli nella stringa.
+    metadata:
+      category: security
+      cwe: ["CWE-89: SQL Injection"]
+      confidence: MEDIUM
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.raw($Q, ...)
+              - pattern: $DB.$queryRawUnsafe($Q, ...)
+              - pattern: $DB.$executeRawUnsafe($Q, ...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)(db|database|conn|connection|client|pool|knex|sequelize|prisma|sql|mysql|pg|tx|trx)$
+          - focus-metavariable: $Q
+
+  - id: tcv-js-external-to-path
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Dati esterni diventano un percorso di file: con ../ si esce dalla cartella
+      prevista. Controllare il percorso risolto (path.resolve) prima di usarlo.
+    metadata:
+      category: security
+      cwe: ["CWE-22: Path Traversal"]
+      confidence: MEDIUM
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: parseInt(...)
+      - pattern: Number(...)
+      - pattern: path.basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.$F($P, ...)
+              - pattern: fsp.$F($P, ...)
+              - pattern: fs.promises.$F($P, ...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(readFile|readFileSync|createReadStream|writeFile|writeFileSync|createWriteStream|appendFile|appendFileSync|unlink|unlinkSync|rm|rmSync|readdir|readdirSync|open|openSync)$
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: res.sendFile($P, ...)
+          - focus-metavariable: $P
+
+  - id: tcv-js-external-to-html
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Dati esterni entrano nell'HTML della pagina (innerHTML, document.write,
+      dangerouslySetInnerHTML): possono eseguire script nel browser di chi la apre.
+      Usare textContent o ripulire l'HTML (DOMPurify.sanitize).
+    metadata:
+      category: security
+      cwe: ["CWE-79: Cross-site Scripting"]
+      confidence: MEDIUM
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: sanitizeHtml(...)
+      - pattern: escapeHtml(...)
+      - pattern: encodeURIComponent(...)
+      - pattern: parseInt(...)
+      - pattern: Number(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $H
+              - pattern: $EL.outerHTML = $H
+          - focus-metavariable: $H
+      - pattern: document.write(...)
+      - pattern: document.writeln(...)
+      - patterns:
+          - pattern: $EL.insertAdjacentHTML($POS, $H)
+          - focus-metavariable: $H
+
+  - id: tcv-js-external-to-redirect
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Dati esterni decidono dove viene mandato l'utente (redirect): il sito puo'
+      essere usato per portare le persone su pagine di phishing. Accettare solo
+      percorsi interni o un elenco di indirizzi.
+    metadata:
+      category: security
+      cwe: ["CWE-601: Open Redirect"]
+      confidence: MEDIUM
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: res.redirect($URL)
+              - pattern: res.redirect($STATUS, $URL)
+              - pattern: ctx.redirect($URL)
+          - focus-metavariable: $URL
+
+  - id: tcv-js-external-to-request
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Dati esterni decidono l'indirizzo che il server contatta: puo' essere usato
+      per raggiungere la rete interna o i metadati del cloud (SSRF).
+    metadata:
+      category: security
+      cwe: ["CWE-918: Server-Side Request Forgery"]
+      confidence: MEDIUM
+    pattern-sources:
+      - pattern: req.query
+      - pattern: req.body
+      - pattern: req.params
+      - pattern: request.query
+      - pattern: request.body
+      - pattern: ctx.request.body
+      - pattern: ctx.query
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: axios.$M($URL, ...)
+              - pattern: got($URL, ...)
+              - pattern: http.get($URL, ...)
+              - pattern: https.get($URL, ...)
+              - pattern: http.request($URL, ...)
+              - pattern: https.request($URL, ...)
+          - focus-metavariable: $URL

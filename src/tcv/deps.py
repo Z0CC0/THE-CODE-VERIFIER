@@ -1,0 +1,273 @@
+"""Dependency inventory: read manifests and lockfiles, find licenses.
+
+Supported: requirements*.txt, pyproject.toml ([project] dependencies),
+poetry.lock, uv.lock, Pipfile.lock, package-lock.json, Cargo.lock, go.mod.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from tcv.context import ProjectContext
+from tcv.runner import run
+
+
+@dataclass
+class Dependency:
+    name: str
+    version: str | None
+    ecosystem: str          # pypi, npm, cargo, golang
+    source: str             # manifest/lockfile it was read from
+    licenses: list[str] = field(default_factory=list)
+    direct: bool = True
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.ecosystem, normalise(self.name, self.ecosystem))
+
+    @property
+    def purl(self) -> str:
+        v = f"@{self.version}" if self.version else ""
+        return f"pkg:{self.ecosystem}/{self.name}{v}"
+
+
+def normalise(name: str, ecosystem: str) -> str:
+    if ecosystem == "pypi":
+        return re.sub(r"[-_.]+", "-", name).lower()
+    return name.lower()
+
+
+_REQ_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:(==|===|>=|<=|~=|>|<|!=)\s*([^\s,;#]+))?")
+
+
+def parse_requirement(line: str) -> tuple[str, str | None] | None:
+    line = line.split("#")[0].strip()
+    if not line or line.startswith(("-", "git+", "http")) or "://" in line:
+        return None
+    m = _REQ_RE.match(line)
+    if not m:
+        return None
+    version = m.group(3) if m.group(2) in ("==", "===") else None
+    return m.group(1), version
+
+
+def _read(ctx: ProjectContext, rel: str) -> str:
+    return (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+
+
+def collect(ctx: ProjectContext) -> list[Dependency]:
+    deps: dict[tuple, Dependency] = {}
+
+    def add(d: Dependency) -> None:
+        cur = deps.get(d.key)
+        if cur is None:
+            deps[d.key] = d
+            return
+        # lockfiles carry exact versions: prefer them over manifests
+        keep, other = (d, cur) if (d.version and not cur.version) else (cur, d)
+        keep.direct = keep.direct or other.direct
+        keep.licenses = keep.licenses or other.licenses
+        deps[d.key] = keep
+
+    for rel in ctx.files:
+        name = PurePosixPath(rel).name
+        try:
+            if name.startswith("requirements") and name.endswith(".txt"):
+                for line in _read(ctx, rel).splitlines():
+                    r = parse_requirement(line)
+                    if r:
+                        add(Dependency(r[0], r[1], "pypi", rel))
+            elif name == "pyproject.toml":
+                data = tomllib.loads(_read(ctx, rel))
+                for spec in (data.get("project") or {}).get("dependencies", []):
+                    r = parse_requirement(spec)
+                    if r:
+                        add(Dependency(r[0], r[1], "pypi", rel))
+            elif name in ("poetry.lock", "uv.lock"):
+                for p in tomllib.loads(_read(ctx, rel)).get("package", []):
+                    add(Dependency(p["name"], p.get("version"), "pypi", rel, direct=False))
+            elif name == "Pipfile.lock":
+                data = json.loads(_read(ctx, rel))
+                for section in ("default", "develop"):
+                    for pkg, info in (data.get(section) or {}).items():
+                        add(Dependency(pkg, (info.get("version") or "").lstrip("=") or None,
+                                       "pypi", rel, direct=False))
+            elif name == "package-lock.json":
+                data = json.loads(_read(ctx, rel))
+                for path, info in (data.get("packages") or {}).items():
+                    if not path or "node_modules/" not in path:
+                        continue
+                    pkg = path.rsplit("node_modules/", 1)[1]
+                    lic = info.get("license")
+                    add(Dependency(pkg, info.get("version"), "npm", rel,
+                                   [lic] if isinstance(lic, str) else [], direct=not info.get("dev", False)))
+            elif name == "Cargo.lock":
+                for p in tomllib.loads(_read(ctx, rel)).get("package", []):
+                    if "source" in p:  # skip the workspace's own crates
+                        add(Dependency(p["name"], p.get("version"), "cargo", rel, direct=False))
+            elif name == "go.mod":
+                for m in re.finditer(r"^\s*(?:require\s+)?([\w.\-/]+\.[\w.\-/]+)\s+(v[\w.\-+]+)",
+                                     _read(ctx, rel), re.M):
+                    add(Dependency(m.group(1), m.group(2), "golang", rel))
+        except (ValueError, KeyError, tomllib.TOMLDecodeError, OSError):
+            continue
+    return sorted(deps.values(), key=lambda d: (d.ecosystem, d.key[1]))
+
+
+# --------------------------------------------------------------- licenses
+_PY_LICENSES = r"""
+import json, sys
+from importlib import metadata
+out = {}
+for dist in metadata.distributions():
+    md = dist.metadata
+    name = md.get("Name")
+    if not name:
+        continue
+    lic = md.get("License-Expression") or ""
+    if not lic:
+        raw = (md.get("License") or "").strip()
+        if raw and len(raw) < 80 and "\n" not in raw:
+            lic = raw
+    classifiers = [c.split(" :: ")[-1] for c in (md.get_all("Classifier") or [])
+                   if c.startswith("License ::")]
+    out[name.lower().replace("_", "-").replace(".", "-")] = [x for x in [lic, *classifiers] if x]
+print(json.dumps(out))
+"""
+
+
+def fill_licenses(deps: list[Dependency], ctx: ProjectContext, python: str) -> list[str]:
+    """Add license info from installed packages. Returns notes about what was not possible."""
+    notes = []
+    py = [d for d in deps if d.ecosystem == "pypi" and not d.licenses]
+    if py:
+        res = run([python, "-c", _PY_LICENSES], cwd=ctx.root, timeout=120)
+        try:
+            installed = json.loads(res.stdout or "{}")
+        except json.JSONDecodeError:
+            installed = {}
+        missing = 0
+        for d in py:
+            lic = installed.get(d.key[1])
+            if lic:
+                d.licenses = sorted(set(lic))
+            else:
+                missing += 1
+        if missing:
+            notes.append(f"{missing} pacchetti Python non installati in {python}: licenza sconosciuta")
+    nm = ctx.root / "node_modules"
+    for d in deps:
+        if d.ecosystem == "npm" and not d.licenses and nm.is_dir():
+            pj = nm / d.name / "package.json"
+            try:
+                lic = json.loads(pj.read_text(encoding="utf-8")).get("license")
+                if isinstance(lic, str):
+                    d.licenses = [lic]
+            except (OSError, json.JSONDecodeError):
+                pass
+    return notes
+
+
+# SPDX-ish markers. Order matters: AGPL before GPL, LGPL before GPL.
+_COPYLEFT = [
+    ("agpl", "AGPL", "strong"), ("affero", "AGPL", "strong"),
+    ("lgpl", "LGPL", "weak"), ("lesser general public", "LGPL", "weak"),
+    ("gpl", "GPL", "strong"), ("general public license", "GPL", "strong"),
+    ("mpl", "MPL", "weak"), ("mozilla public", "MPL", "weak"),
+    ("epl", "EPL", "weak"), ("eclipse public", "EPL", "weak"),
+    ("sspl", "SSPL", "strong"), ("cc-by-nc", "CC-BY-NC", "noncommercial"),
+    ("non-commercial", "non commerciale", "noncommercial"),
+]
+
+
+def classify_license(licenses: list[str]) -> tuple[str, str] | None:
+    """Return (family, kind) for copyleft / non-commercial licenses, else None.
+
+    When a package offers several licenses (e.g. "MIT OR GPL-3.0"), a
+    permissive option wins."""
+    text = " | ".join(licenses).lower()
+    if not text:
+        return None
+    if " or " in text and any(p in text for p in ("mit", "apache", "bsd", "isc")):
+        return None
+    for marker, family, kind in _COPYLEFT:
+        if re.search(rf"\b{re.escape(marker)}", text):
+            return family, kind
+    return None
+
+
+# ---------------------------------------------------------------- typosquat
+POPULAR = {
+    "pypi": ["requests", "numpy", "pandas", "urllib3", "setuptools", "certifi", "idna", "boto3",
+             "botocore", "python-dateutil", "pyyaml", "six", "typing-extensions", "cryptography",
+             "charset-normalizer", "packaging", "jinja2", "pydantic", "attrs", "click", "flask",
+             "django", "fastapi", "sqlalchemy", "scipy", "matplotlib", "pillow", "pytest",
+             "aiohttp", "websockets", "httpx", "beautifulsoup4", "lxml", "selenium", "tqdm",
+             "colorama", "psutil", "pyjwt", "paramiko", "redis", "pymongo", "psycopg2",
+             "openai", "anthropic", "torch", "tensorflow", "scikit-learn", "ccxt", "metatrader5",
+             "yfinance", "ta-lib", "python-binance", "websocket-client", "pytz", "tzdata",
+             "requests-oauthlib", "protobuf", "grpcio", "rich", "loguru", "orjson", "ujson"],
+    "npm": ["react", "react-dom", "lodash", "express", "axios", "chalk", "commander", "debug",
+            "typescript", "webpack", "vite", "electron", "next", "vue", "moment", "dayjs",
+            "uuid", "dotenv", "ws", "socket.io", "jsonwebtoken", "bcrypt", "mongoose", "pg",
+            "redis", "eslint", "prettier", "jest", "mocha", "cross-env", "node-fetch", "yargs"],
+}
+
+
+def _distance(a: str, b: str) -> int:
+    if abs(len(a) - len(b)) > 1:
+        return 2
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def typosquat_of(dep: Dependency) -> str | None:
+    """Popular package this name is one edit away from (and not equal to)."""
+    name = dep.key[1]
+    for pop in POPULAR.get(dep.ecosystem, []):
+        pop_n = normalise(pop, dep.ecosystem)
+        if name != pop_n and len(name) >= 4 and _distance(name, pop_n) == 1:
+            return pop
+    return None
+
+
+# ------------------------------------------------------------------- SBOM
+def to_cyclonedx(deps: list[Dependency], project_name: str, version: str, timestamp: str) -> dict:
+    components = []
+    for d in deps:
+        comp = {"type": "library", "name": d.name, "purl": d.purl,
+                "properties": [{"name": "tcv:source", "value": d.source},
+                               {"name": "tcv:direct", "value": str(d.direct).lower()}]}
+        if d.version:
+            comp["version"] = d.version
+        if d.licenses:
+            comp["licenses"] = [{"license": {"name": lic}} for lic in d.licenses]
+        components.append(comp)
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "metadata": {
+            "timestamp": timestamp,
+            "tools": {"components": [{"type": "application", "name": "THE CODE VERIFIER",
+                                      "version": version}]},
+            "component": {"type": "application", "name": project_name},
+        },
+        "components": components,
+    }
+
+
+def write_sbom(path: Path, deps: list[Dependency], project_name: str, version: str,
+               timestamp: str) -> Path:
+    path.write_text(json.dumps(to_cyclonedx(deps, project_name, version, timestamp), indent=2,
+                               ensure_ascii=False), encoding="utf-8")
+    return path

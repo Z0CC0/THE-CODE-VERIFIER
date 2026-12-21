@@ -63,6 +63,10 @@ threshold = 15
 # mypy controlla anche le funzioni senza annotazioni di tipo (piu' errori trovati).
 check_untyped = true
 
+[dependencies]
+# Interroga PyPI e npm per trovare pacchetti abbandonati, ritirati o deprecati (richiede rete).
+online = false
+
 [tests]
 # Esegue i test del progetto (pytest) con la copertura: test falliti e funzioni
 # complesse mai eseguite dai test diventano risultati. ATTENZIONE: i test eseguono
@@ -103,6 +107,7 @@ class Config:
     gate_only_new: bool = False
     complexity_threshold: int = 15
     types_check_untyped: bool = True
+    deps_online: bool = False
     tests_enabled: bool = False
     tests_command: list[str] = field(default_factory=list)
     tests_timeout: int = 1800
@@ -122,6 +127,7 @@ def load_config(root: Path) -> Config:
     complexity = data.get("complexity", {})
     tests = data.get("tests", {})
     types = data.get("types", {})
+    deps = data.get("dependencies", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
         tests_cmd = tests_cmd.split()
@@ -147,6 +153,7 @@ def load_config(root: Path) -> Config:
         gate_only_new=bool(gate.get("only_new", False)),
         complexity_threshold=int(complexity.get("threshold", 15)),
         types_check_untyped=bool(types.get("check_untyped", True)),
+        deps_online=bool(deps.get("online", False)),
         tests_enabled=bool(tests.get("enabled", False)),
         tests_command=list(tests_cmd),
         tests_timeout=int(tests.get("timeout", 1800)),

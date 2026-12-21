@@ -52,7 +52,7 @@ def cmd_tools(args) -> int:
     return 0
 
 
-FORMATS = ("json", "html", "sarif", "md", "review")
+FORMATS = ("json", "html", "sarif", "md", "review", "sbom")
 
 
 def cmd_scan(args) -> int:
@@ -60,6 +60,15 @@ def cmd_scan(args) -> int:
     from tcv.report import write_html, write_json, write_markdown
     from tcv.review import render_review_document
     from tcv.sarif import write_sarif
+
+    def write_sbom_file(result, path):
+        from tcv import __version__ as v
+        from tcv.deps import collect, fill_licenses, write_sbom
+        from tcv.tools.tests_runner import project_python
+
+        deps = collect(result.context)
+        fill_licenses(deps, result.context, project_python(result.root))
+        return write_sbom(path, deps, result.root.name, v, result.started)
 
     def write_review(result, path):
         path.write_text(render_review_document(result, result.source), encoding="utf-8")
@@ -93,7 +102,8 @@ def cmd_scan(args) -> int:
     written = []
     writers = {"json": (write_json, "report.json"), "html": (write_html, "report.html"),
                "sarif": (write_sarif, "report.sarif"), "md": (write_markdown, "report.md"),
-               "review": (write_review, "review.md")}
+               "review": (write_review, "review.md"),
+               "sbom": (write_sbom_file, "sbom.cdx.json")}
     for fmt in formats:
         fn, name = writers[fmt]
         written.append(fn(result, out_dir / name))

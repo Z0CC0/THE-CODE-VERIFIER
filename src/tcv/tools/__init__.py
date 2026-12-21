@@ -2,6 +2,7 @@ from tcv.tools.bandit import Bandit
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
 from tcv.tools.complexity import Complexity
+from tcv.tools.dependencies import Dependencies
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
 from tcv.tools.gitleaks import Gitleaks
@@ -23,7 +24,7 @@ def all_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        SupplyChain(), Complexity(), Logic(),
+        SupplyChain(), Dependencies(), Complexity(), Logic(),
         # project test suite (opt-in)
         Tests(),
     ]

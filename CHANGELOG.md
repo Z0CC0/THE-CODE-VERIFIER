@@ -10,6 +10,25 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.9] - 2026-12-22
+
+### In breve
+
+THE CODE VERIFIER segue tutti i tuoi progetti: un elenco, una verifica di tutti con un comando e un cruscotto unico.
+
+- **Progetti**: `tcv progetti aggiungi` accetta una cartella o `github:proprietario/nome`; i repository GitHub vengono clonati da TCV e aggiornati prima di ogni verifica.
+- **Progetti**: `tcv progetti verifica` verifica tutti (o uno), confrontando ognuno con la volta prima, e scrive il cruscotto HTML.
+- **Cruscotto**: un progetto per riga, prima i piu' a rischio: punteggi, problemi gravi, nuovi, da rivedere, controllo della guida, andamento e link al report.
+- **AI**: nuova area `progetti` (`elenco`, `leggi`, `aggiungi`, `togli`, `verifica`, `cruscotto`).
+
+### Aggiunto
+- `src/tcv/progetti.py`: elenco con `schema` nella cartella di TCV (`TCV_PROGETTI_DIR`), cloni con il git del computer,
+  riassunto dai report di ogni progetto, cruscotto HTML senza script esterni e con Content-Security-Policy.
+- Il sottocomando `tcv progetti` (`elenco`, `aggiungi`, `togli`, `verifica [--apri]`, `cruscotto [--apri]`).
+
+### Modificato
+- `stato` e `inspect` mostrano anche l'area `progetti`; i collaudi non toccano mai l'elenco vero.
+
 ## [0.3.8] - 2026-12-22
 
 ### In breve

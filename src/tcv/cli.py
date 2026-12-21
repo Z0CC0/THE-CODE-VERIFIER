@@ -292,6 +292,35 @@ def cmd_fix(args) -> int:
     return EXIT_OK
 
 
+def cmd_progetti(args) -> int:
+    """`tcv progetti ...`: le stesse operazioni dei comandi progetti.*, per le persone."""
+    import webbrowser
+
+    from tcv import progetti
+
+    azione = args.progetti_command
+    if azione == "elenco":
+        return _registry_command("progetti.elenco", {}, Path.cwd())
+    if azione == "aggiungi":
+        params = {"sorgente": args.sorgente, "non_fidato": args.untrusted}
+        if args.nome:
+            params["nome"] = args.nome
+        return _registry_command("progetti.aggiungi", params, Path.cwd())
+    if azione == "togli":
+        return _registry_command("progetti.togli", {"progetto": args.progetto}, Path.cwd())
+    if azione == "verifica":
+        params = {"progetto": args.progetto} if args.progetto else {}
+        code = _registry_command("progetti.verifica", params, Path.cwd())
+    else:
+        code = _registry_command("progetti.cruscotto", {}, Path.cwd())
+    path = progetti.cartella() / "cruscotto.html"
+    if code == 0:
+        print(f"Cruscotto: {path}")
+        if args.apri:
+            webbrowser.open(path.as_uri())
+    return code
+
+
 def cmd_report(args) -> int:
     from tcv.engine import ScanResult
 
@@ -502,6 +531,25 @@ def build_parser() -> argparse.ArgumentParser:
     fx.add_argument("--dry-run", action="store_true", help="mostra le modifiche e non tocca niente")
     fx.set_defaults(func=cmd_fix)
 
+    pg = sub.add_parser("progetti", help="tutti i progetti in un posto: elenco, verifica di tutti, cruscotto")
+    pgs = pg.add_subparsers(dest="progetti_command", required=True)
+    pgs.add_parser("elenco", help="i progetti seguiti, dal piu' a rischio").set_defaults(func=cmd_progetti)
+    pa = pgs.add_parser("aggiungi", help="aggiunge una cartella o github:proprietario/nome")
+    pa.add_argument("sorgente")
+    pa.add_argument("--nome")
+    pa.add_argument("--untrusted", action="store_true", help="verificalo senza eseguire il suo codice")
+    pa.set_defaults(func=cmd_progetti)
+    pt = pgs.add_parser("togli", help="toglie un progetto dall'elenco (i file restano)")
+    pt.add_argument("progetto")
+    pt.set_defaults(func=cmd_progetti)
+    for nome, aiuto in (("verifica", "verifica tutti i progetti (o uno) e aggiorna il cruscotto"),
+                        ("cruscotto", "riscrive il cruscotto dai report che ci sono")):
+        px = pgs.add_parser(nome, help=aiuto)
+        if nome == "verifica":
+            px.add_argument("progetto", nargs="?")
+        px.add_argument("--apri", action="store_true", help="apre il cruscotto nel browser")
+        px.set_defaults(func=cmd_progetti)
+
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
     rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
@@ -563,7 +611,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "report", "config", "review", "setup", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

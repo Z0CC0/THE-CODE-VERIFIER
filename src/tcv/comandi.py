@@ -42,8 +42,8 @@ LIMITE = 20
 
 TIPI_BASE = ("string", "integer", "number", "boolean", "object", "list")
 RIFERIMENTI = {"risultato": "risultati", "verdetto": "verdetti", "scansione": "scansioni",
-               "strumento": "strumenti"}
-AREE = ("risultati", "verdetti", "scansioni", "strumenti")
+               "strumento": "strumenti", "progetto": "progetti"}
+AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti")
 NON_COMANDI = [
     ("installare gli strumenti di sistema", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
     ("guardare il report", "tcv-report/report.html si apre nel browser"),
@@ -205,6 +205,12 @@ def carica(dati: Path) -> Contesto:
     ctx.stato["risultati"] = _carica_risultati(ctx)
     ctx.stato["verdetti"] = _carica_verdetti(ctx)
     ctx.stato["scansioni"] = _carica_scansioni(ctx)
+    from tcv import progetti
+    elenco_progetti, saltato = progetti.carica()  # globale: nella cartella di TCV, non nel progetto
+    ctx.stato["progetti"] = elenco_progetti
+    ctx.originali["progetti"] = copy.deepcopy(elenco_progetti)
+    if saltato:
+        ctx.saltati.append(str(progetti.file_elenco()))
     testo = _leggi(dati / ".tcv.toml")
     ctx.originali[".tcv.toml"] = testo
     ctx.stato["toml"] = testo or ""
@@ -548,6 +554,10 @@ def commit(ctx: Contesto) -> list[str]:
         _scrivi(ctx.dati / ".tcv.toml", ctx.stato["toml"])
         ctx.originali[".tcv.toml"] = ctx.stato["toml"]
         scritti.append(str(ctx.dati / ".tcv.toml"))
+    if ctx.stato["progetti"] != ctx.originali["progetti"]:
+        from tcv import progetti
+        scritti.append(str(progetti.scrivi_elenco(ctx.stato["progetti"])))
+        ctx.originali["progetti"] = copy.deepcopy(ctx.stato["progetti"])
     # 3. le cancellazioni, se lo stato finale non usa piu' la cosa
     for tipo, rel in ctx.cancella:
         if tipo == "hook" and not ctx.stato["impostazioni"]["hook"]["installato"]:
@@ -607,6 +617,110 @@ CAMPI_RISULTATI = ["id", "nome", "severity", "category", "status", "baseline", "
 CAMPI_VERDETTI = ["id", "nome", "verdict", "reviewer", "reason"]
 CAMPI_SCANSIONI = ["id", "nome", "security", "quality", "active", "suppressed", "new", "resolved"]
 CAMPI_STRUMENTI = ["id", "nome", "state", "description"]
+CAMPI_PROGETTI = ["id", "nome", "sorgente", "sicurezza", "gravi", "verificato"]
+
+
+def _con_riassunto(pr: dict) -> dict:
+    from tcv import progetti
+    return {**pr, **progetti.riassunto(Path(pr["percorso"]))}
+
+
+def _progetti_elenco(ctx, p):
+    return _lista([_con_riassunto(pr) for pr in ctx.lista("progetti")], CAMPI_PROGETTI)
+
+
+def _progetti_leggi(ctx, p):
+    return _cosa(_con_riassunto(p["progetto"]))
+
+
+def _controlla_progetti(ctx, cid):
+    from tcv import progetti
+    if str(progetti.file_elenco()) in ctx.saltati:
+        raise ErroreComando(f"{cid}: {progetti.file_elenco().name}: scritto da una versione più nuova; non si tocca")
+
+
+def _progetti_aggiungi(ctx, p):
+    from tcv import progetti
+
+    _controlla_progetti(ctx, "progetti.aggiungi")
+    try:
+        nuovo = progetti.nuovo(p["sorgente"], p.get("nome"), bool(p.get("non_fidato")))
+    except ValueError:
+        raise ErroreComando(f"progetti.aggiungi: sorgente: dato {_json(p['sorgente'])}, va bene: una cartella che "
+                            "esiste o github:proprietario/nome", "sorgente") from None
+    if any(x["id"] == nuovo["id"] for x in ctx.stato["progetti"]):
+        raise ErroreComando(f"progetti.aggiungi: sorgente: dato {_json(p['sorgente'])}, va bene: un progetto non "
+                            "ancora nell'elenco", "sorgente")
+    ctx.stato["progetti"].append(nuovo)
+    ctx.ultimo = nuovo["id"]
+    return {"testo": f'aggiunto {nuovo["id"][:8]} "{nuovo["nome"]}" {nuovo["sorgente"]}', "ids": [nuovo["id"]],
+            "dati": nuovo}
+
+
+def _progetti_togli(ctx, p):
+    _controlla_progetti(ctx, "progetti.togli")
+    pr = p["progetto"]
+    ctx.stato["progetti"] = [x for x in ctx.stato["progetti"] if x["id"] != pr["id"]]
+    if ctx.ultimo == pr["id"]:
+        ctx.ultimo = None
+    return {"testo": f'tolto {pr["id"][:8]} "{pr["nome"]}" (i suoi file restano)', "ids": [pr["id"]],
+            "dati": {"id": pr["id"]}}
+
+
+def _progetti_verifica(ctx, p):
+    from tcv import progetti
+    from tcv.engine import scan
+
+    scelti = [p["progetto"]] if p.get("progetto") else list(ctx.lista("progetti"))
+    fatti: list[tuple[dict, object, str | None]] = []
+    for pr in scelti:  # analisi ora (i cloni GitHub si aggiornano qui), report scritti da commit
+        try:
+            progetti.aggiorna_clone(pr)
+            root = Path(pr["percorso"])
+            base = root / REPORT_DIR / "report.json"
+            fatti.append((pr, scan(root, baseline_path=base if base.is_file() else None,
+                                   untrusted=bool(pr.get("non_fidato"))), None))
+        except (RuntimeError, ValueError, OSError) as exc:
+            fatti.append((pr, None, str(exc)))
+
+    def scrivi(c):
+        from tcv.cli import write_outputs
+        from tcv.history import append, entry_for
+        from tcv.verifica import FORMATI
+        out, errori = [], {}
+        for pr, result, errore in fatti:
+            if result is None:
+                errori[pr["id"]] = errore
+                continue
+            out += write_outputs(result, Path(pr["percorso"]) / REPORT_DIR, FORMATI)
+            append(result.root, entry_for(result, __version__))
+        righe = {x["id"]: {**progetti.riassunto(Path(x["percorso"])),
+                           **({"errore": errori[x["id"]]} if x["id"] in errori else {})} for x in c.stato["progetti"]}
+        out.append(progetti.scrivi_cruscotto(c.stato["progetti"], righe))
+        return out
+
+    ctx.file_nuovi.append(scrivi)
+    parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else "errore") for pr, r, _ in fatti]
+    errori = [f"{pr['nome']}: {e}" for pr, _, e in fatti if e]
+    testo = f"verificati {sum(1 for _, r, _ in fatti if r is not None)} progetti " + (" ".join(parti) or "niente")
+    return {"testo": testo + (f" errori={len(errori)}" if errori else ""), "ids": [pr["id"] for pr, _, _ in fatti],
+            "dati": {"progetti": [{"id": pr["id"], "nome": pr["nome"],
+                                   "sicurezza": r.scores.security if r is not None else None,
+                                   "difetti": r.scores.quality if r is not None else None, "errore": e}
+                                  for pr, r, e in fatti],
+                     "cruscotto": str(progetti.cartella() / "cruscotto.html")}}
+
+
+def _progetti_cruscotto(ctx, p):
+    from tcv import progetti
+
+    def scrivi(c):
+        righe = {x["id"]: progetti.riassunto(Path(x["percorso"])) for x in c.stato["progetti"]}
+        return [progetti.scrivi_cruscotto(c.stato["progetti"], righe)]
+
+    ctx.file_nuovi.append(scrivi)
+    path = progetti.cartella() / "cruscotto.html"
+    return {"testo": f"creato cruscotto {path} progetti={len(ctx.stato['progetti'])}", "dati": {"file": str(path)}}
 CAMPI_SOPPRESSIONI = ["posizione", "regola", "percorso", "strumento", "motivo"]
 
 
@@ -1271,6 +1385,32 @@ definisci("correzioni.applica", sommario="applica le correzioni automatiche ai f
           esempio={"correzioni": "tutte"}, esegui=_correzioni_applica,
           note="Modifica i file del progetto (azioni bloccate a uno SHA, versioni fissate, digest delle immagini): "
                "provare prima con --dry-run o correzioni.elenco. Una riga cambiata nel frattempo viene saltata.")
+definisci("progetti.elenco", sommario="i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica",
+          parametri={}, esempio={}, esegui=_progetti_elenco, lettura=True, campi=CAMPI_PROGETTI,
+          note="L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "
+               "gravi = problemi di sicurezza critical o high attivi.")
+definisci("progetti.leggi", sommario="un progetto: dove sta e i numeri della sua ultima verifica",
+          parametri={"progetto": _ref("progetto", "id, nome o inizio dell'id")},
+          esempio={"progetto": "THE-QUANT"}, esegui=_progetti_leggi, lettura=True)
+definisci("progetti.aggiungi", sommario="aggiunge un progetto: una cartella o un repository GitHub",
+          parametri={"sorgente": {"tipo": "string", "obbligatorio": True,
+                                  "aiuto": "percorso di una cartella oppure github:proprietario/nome"},
+                     "nome": {"tipo": "string", "aiuto": "nome da mostrare (default: quello della cartella)"},
+                     "non_fidato": {"tipo": "boolean", "aiuto": "verificato senza eseguire il suo codice"}},
+          esempio={"sorgente": "github:Z0CC0/THE-QUANT"}, esegui=_progetti_aggiungi,
+          note="Un repository GitHub viene clonato nella cartella di TCV alla prima verifica, con il git del "
+               "computer e le sue credenziali.")
+definisci("progetti.togli", sommario="toglie un progetto dall'elenco (i suoi file e i report restano)",
+          parametri={"progetto": _ref("progetto", "il progetto da togliere")},
+          esempio={"progetto": "THE-QUANT"}, esegui=_progetti_togli)
+definisci("progetti.verifica", sommario="verifica tutti i progetti (o uno) e aggiorna il cruscotto",
+          parametri={"progetto": {"tipo": "progetto", "aiuto": "solo questo (default: tutti)"}},
+          esempio={}, esegui=_progetti_verifica,
+          note="Per ogni progetto: aggiorna il clone se e' su GitHub, analizza confrontando con la volta prima, "
+               "scrive il suo tcv-report/ e lo storico, poi il cruscotto. Lancia gli strumenti: puo' durare "
+               "minuti per progetto. Il cruscotto: dati.cruscotto.")
+definisci("progetti.cruscotto", sommario="riscrive il cruscotto HTML dei progetti dai report che ci sono, senza analizzare",
+          parametri={}, esempio={}, esegui=_progetti_cruscotto)
 definisci("impostazioni.leggi", sommario="le impostazioni del progetto (.tcv.toml) e lo stato dell'hook Git",
           parametri={}, esempio={}, esegui=_impostazioni_leggi, lettura=True)
 definisci("impostazioni.crea", sommario="crea .tcv.toml con tutti i valori predefiniti commentati",

@@ -10,6 +10,28 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.4] - 2026-12-22
+
+### In breve
+
+THE CODE VERIFIER scarica da solo gli strumenti che mancano, senza gestori di pacchetti e senza permessi di amministratore.
+
+- **Installazione**: `tcv setup` scarica gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck e golangci-lint dal loro repository ufficiale su GitHub.
+- **Sicurezza**: ogni file viene controllato con l'impronta SHA-256 che GitHub pubblica; un file diverso viene buttato. Gli archivi non possono scrivere fuori dalla loro cartella.
+- **Installazione**: i programmi vanno in una cartella di TCV e TCV li trova da solo, senza toccare il PATH.
+- **AI**: nuovo comando `strumenti.scarica` (con `--dry-run` scarica e controlla senza installare).
+
+### Aggiunto
+- `src/tcv/download.py`: catalogo dei repository, scelta del file per sistema e architettura (Windows, Linux,
+  macOS; x64 e arm64), controllo dell'impronta, estrazione sicura di zip e tar, manifesto `strumenti.json`.
+- `TCV_TOOLS_DIR` per scegliere la cartella degli strumenti.
+- Collaudo su GitHub: su una macchina pulita `tcv setup` scarica gli strumenti e i collaudi con i programmi veri li
+  usano (Linux a ogni modifica, Windows su richiesta).
+
+### Modificato
+- `tcv setup` preferisce lo scaricamento a winget e brew quando lo strumento lo permette.
+- I collaudi non scaricano mai programmi veri e non scrivono nella cartella degli strumenti dell'utente.
+
 ## [0.3.3] - 2026-12-22
 
 ### In breve

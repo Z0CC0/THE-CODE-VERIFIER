@@ -10,7 +10,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, carica,
+from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, abbandona, carica,
                          commit, esegui, leggi_eventi, riassunto, righe_stato, testo_lista,
                          valore_testo)
 
@@ -241,12 +241,15 @@ def v_exec(opz, args, js, cid, coppie):
     limite = _numero(opz, "--limite", cid)
     params, term = _parametri(opz, coppie)
     ctx = _carica(opz)
-    res = esegui(ctx, cid, params, term)
-    if c.lettura:
-        _mostra_lettura(c, res, opz, js, LIMITE if limite is None else limite)
-        return
-    if not opz.get("--dry-run"):
-        commit(ctx)
+    try:
+        res = esegui(ctx, cid, params, term)
+        if c.lettura:
+            _mostra_lettura(c, res, opz, js, LIMITE if limite is None else limite)
+            return
+        if not opz.get("--dry-run"):
+            commit(ctx)
+    finally:
+        abbandona(ctx)
     if js:
         print(_compatto({"id": cid, "ok": True, "ids": res["ids"], "dati": res["dati"], "testo": _testo(res)}))
     else:
@@ -269,6 +272,13 @@ def _apri_script(sorgente: str) -> str:
 def v_run(opz, args, js):
     testo = _apri_script(args[0])
     ctx = _carica(opz)
+    try:
+        _esegui_script(ctx, testo, opz, js)
+    finally:
+        abbandona(ctx)
+
+
+def _esegui_script(ctx, testo: str, opz, js) -> None:
     risultati, scrive = [], False
     for n, riga in enumerate(testo.splitlines(), 1):  # una alla volta, dall'alto (regola 63)
         s = riga.strip()

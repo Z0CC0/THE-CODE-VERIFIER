@@ -74,7 +74,23 @@ def dati(tmp_path, monkeypatch):
         {"fingerprint": FP_B, "verdict": "confirmed", "reason": "il valore arriva dall'utente"}]}), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TCV_DATA", str(d))
+    _niente_rete(tmp_path, monkeypatch)
     return d
+
+
+def _niente_rete(tmp_path, monkeypatch):
+    """strumenti.scarica nei collaudi: una cartella provvisoria e un download finto, mai la rete."""
+    from tcv import download
+    monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path / "strumenti"))
+
+    def finto(tool):
+        staging = tmp_path / "strumenti" / f".{tool}-prova"
+        staging.mkdir(parents=True, exist_ok=True)
+        (staging / f"{download.CATALOG[tool].binary}.exe").write_bytes(b"MZ")
+        return {"versione": "v1.0.0", "file": f"{tool}.zip", "url": "https://github.com/x", "impronta": "00"}, staging
+
+    monkeypatch.setattr(download, "fetch", finto)
+    monkeypatch.setattr(download, "available", lambda tool: tool in download.CATALOG)
 
 
 def _istantanea(d: Path) -> dict:
@@ -355,7 +371,7 @@ def test_commands_describe_irreversibili(dati, capsys):
     assert cli(["commands"]) == 0
     out = _io(capsys)[0].splitlines()
     assert "!verdetti.elimina  toglie un verdetto: il risultato torna da rivedere" in out
-    assert out[-1] == "Non sono comandi (serve una persona): installare gli strumenti, guardare il report"
+    assert out[-1] == "Non sono comandi (serve una persona): installare gli strumenti di sistema, guardare il report"
     assert cli(["commands", "--json"]) == 0
     tutti = json.loads(_io(capsys)[0])
     el = next(c for c in tutti if c["id"] == "verdetti.elenco")

@@ -1,0 +1,285 @@
+"""Strumenti scaricati da THE CODE VERIFIER stesso.
+
+Per i programmi che pubblicano un eseguibile su GitHub, `tcv setup` puo'
+scaricare l'ultima versione ufficiale in una cartella di THE CODE VERIFIER,
+senza gestori di pacchetti e senza permessi di amministratore:
+
+- solo dai repository scritti qui sotto (mai da un indirizzo letto altrove);
+- solo file che GitHub accompagna con l'impronta SHA-256 (`digest`), che viene
+  ricontrollata dopo lo scaricamento: un file diverso viene buttato;
+- gli archivi si estraggono senza uscire dalla cartella dello strumento.
+
+La cartella: TCV_TOOLS_DIR se impostata, altrimenti
+%LOCALAPPDATA%\\THE-CODE-VERIFIER\\strumenti (Windows),
+~/Library/Application Support/THE-CODE-VERIFIER/strumenti (macOS),
+~/.local/share/the-code-verifier/strumenti (Linux).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import stat
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from tcv import __version__
+
+API = "https://api.github.com/repos/{repo}/releases/latest"
+MAX_BYTES = 400 * 1024 * 1024
+MANIFEST = "strumenti.json"
+
+
+@dataclass(frozen=True)
+class Source:
+    repo: str
+    assets: dict[tuple[str, str], str]   # (sistema, architettura) -> regex del nome del file
+    binary: str                           # nome dell'eseguibile, senza .exe
+
+
+CATALOG: dict[str, Source] = {
+    "gitleaks": Source("gitleaks/gitleaks", {
+        ("windows", "x64"): r"gitleaks_[\d.]+_windows_x64\.zip",
+        ("linux", "x64"): r"gitleaks_[\d.]+_linux_x64\.tar\.gz",
+        ("linux", "arm64"): r"gitleaks_[\d.]+_linux_arm64\.tar\.gz",
+        ("macos", "x64"): r"gitleaks_[\d.]+_darwin_x64\.tar\.gz",
+        ("macos", "arm64"): r"gitleaks_[\d.]+_darwin_arm64\.tar\.gz",
+    }, "gitleaks"),
+    "trivy": Source("aquasecurity/trivy", {
+        ("windows", "x64"): r"trivy_[\d.]+_windows-64bit\.zip",
+        ("linux", "x64"): r"trivy_[\d.]+_Linux-64bit\.tar\.gz",
+        ("linux", "arm64"): r"trivy_[\d.]+_Linux-ARM64\.tar\.gz",
+        ("macos", "x64"): r"trivy_[\d.]+_macOS-64bit\.tar\.gz",
+        ("macos", "arm64"): r"trivy_[\d.]+_macOS-ARM64\.tar\.gz",
+    }, "trivy"),
+    "osv-scanner": Source("google/osv-scanner", {
+        ("windows", "x64"): r"osv-scanner_windows_amd64\.exe",
+        ("linux", "x64"): r"osv-scanner_linux_amd64",
+        ("linux", "arm64"): r"osv-scanner_linux_arm64",
+        ("macos", "x64"): r"osv-scanner_darwin_amd64",
+        ("macos", "arm64"): r"osv-scanner_darwin_arm64",
+    }, "osv-scanner"),
+    "hadolint": Source("hadolint/hadolint", {
+        ("windows", "x64"): r"hadolint-[Ww]indows-x86_64\.exe",
+        ("linux", "x64"): r"hadolint-[Ll]inux-x86_64",
+        ("linux", "arm64"): r"hadolint-[Ll]inux-arm64",
+        ("macos", "x64"): r"hadolint-(?:[Mm]ac[Oo][Ss]|[Dd]arwin)-x86_64",
+        ("macos", "arm64"): r"hadolint-(?:[Mm]ac[Oo][Ss]|[Dd]arwin)-arm64",
+    }, "hadolint"),
+    "opengrep": Source("opengrep/opengrep", {
+        ("windows", "x64"): r"opengrep_windows_x86\.zip",
+        ("linux", "x64"): r"opengrep_linux_x86",
+        ("linux", "arm64"): r"opengrep_linux_aarch64",
+        ("macos", "x64"): r"opengrep_osx_x86",
+        ("macos", "arm64"): r"opengrep_osx_arm64",
+    }, "opengrep"),
+    "shellcheck": Source("koalaman/shellcheck", {
+        ("windows", "x64"): r"shellcheck-v[\d.]+\.zip",
+        ("linux", "x64"): r"shellcheck-v[\d.]+\.linux\.x86_64\.tar\.gz",
+        ("linux", "arm64"): r"shellcheck-v[\d.]+\.linux\.aarch64\.tar\.gz",
+        ("macos", "x64"): r"shellcheck-v[\d.]+\.darwin\.x86_64\.tar\.gz",
+        ("macos", "arm64"): r"shellcheck-v[\d.]+\.darwin\.aarch64\.tar\.gz",
+    }, "shellcheck"),
+    "golangci-lint": Source("golangci/golangci-lint", {
+        ("windows", "x64"): r"golangci-lint-[\d.]+-windows-amd64\.zip",
+        ("linux", "x64"): r"golangci-lint-[\d.]+-linux-amd64\.tar\.gz",
+        ("linux", "arm64"): r"golangci-lint-[\d.]+-linux-arm64\.tar\.gz",
+        ("macos", "x64"): r"golangci-lint-[\d.]+-darwin-amd64\.tar\.gz",
+        ("macos", "arm64"): r"golangci-lint-[\d.]+-darwin-arm64\.tar\.gz",
+    }, "golangci-lint"),
+}
+
+
+class DownloadError(Exception):
+    """Lo strumento non si puo' scaricare (rete, file mancante, impronta diversa)."""
+
+
+def system() -> tuple[str, str]:
+    if sys.platform.startswith("win"):
+        os_name = "windows"
+    elif sys.platform == "darwin":
+        os_name = "macos"
+    else:
+        os_name = "linux"
+    machine = platform.machine().lower()
+    arch = "arm64" if machine in ("arm64", "aarch64") else "x64" if machine in ("x86_64", "amd64", "x64") else machine
+    return os_name, arch
+
+
+def tools_dir() -> Path:
+    if os.environ.get("TCV_TOOLS_DIR"):
+        return Path(os.environ["TCV_TOOLS_DIR"]).expanduser()
+    if sys.platform.startswith("win"):
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return base / "THE-CODE-VERIFIER" / "strumenti"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "THE-CODE-VERIFIER" / "strumenti"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "the-code-verifier" / "strumenti"
+
+
+def available(tool: str) -> bool:
+    """Lo strumento si puo' scaricare per questo computer."""
+    source = CATALOG.get(tool)
+    return bool(source and system() in source.assets)
+
+
+def _manifest() -> dict:
+    try:
+        return json.loads((tools_dir() / MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def installed() -> dict:
+    """Strumento -> {versione, percorso, ...} di quelli scaricati e ancora presenti."""
+    return {k: v for k, v in _manifest().items() if isinstance(v, dict) and Path(v.get("percorso", "")).is_file()}
+
+
+def find(name: str) -> str | None:
+    """Il percorso di un eseguibile scaricato, per nome (es. 'gitleaks')."""
+    for tool, info in installed().items():
+        if name in (tool, CATALOG[tool].binary if tool in CATALOG else tool):
+            return info["percorso"]
+    return None
+
+
+# ------------------------------------------------------------------ rete
+def _get(url: str, accept: str = "application/octet-stream") -> bytes:
+    headers = {"User-Agent": f"the-code-verifier/{__version__}", "Accept": accept}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
+    if not url.startswith("https://"):
+        raise DownloadError(f"indirizzo non https rifiutato: {url}")
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:  # tcv: ignore[B310] solo https, indirizzi fissi
+            data = resp.read(MAX_BYTES + 1)
+    except OSError as exc:
+        raise DownloadError(f"rete: {exc}") from None
+    if len(data) > MAX_BYTES:
+        raise DownloadError("file troppo grande")
+    return data
+
+
+def latest(tool: str) -> dict:
+    """L'ultima versione pubblicata: {versione, file, url, impronta}."""
+    source = CATALOG[tool]
+    pattern = source.assets.get(system())
+    if pattern is None:
+        raise DownloadError(f"{tool}: nessun file ufficiale per {'/'.join(system())}")
+    try:
+        release = json.loads(_get(API.format(repo=source.repo), "application/vnd.github+json"))
+    except ValueError:
+        raise DownloadError(f"{tool}: risposta di GitHub non valida") from None
+    for asset in release.get("assets", []):
+        if re.fullmatch(pattern, str(asset.get("name", ""))):
+            digest = str(asset.get("digest") or "")
+            if not digest.startswith("sha256:"):
+                raise DownloadError(f"{tool}: GitHub non fornisce l'impronta di {asset['name']}: non scaricato")
+            url = str(asset.get("browser_download_url", ""))
+            if not url.startswith(f"https://github.com/{source.repo}/releases/download/"):
+                raise DownloadError(f"{tool}: indirizzo inatteso {url}")
+            return {"versione": release.get("tag_name", "?"), "file": asset["name"], "url": url,
+                    "impronta": digest.removeprefix("sha256:")}
+    raise DownloadError(f"{tool}: nessun file {pattern} nell'ultima versione di {source.repo}")
+
+
+# ------------------------------------------------------------- archivi
+def _inside(base: Path, target: Path) -> bool:
+    base, target = base.resolve(), target.resolve()
+    return target == base or base in target.parents
+
+
+def _extract(data: bytes, name: str, dest: Path) -> None:
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for member in z.namelist():
+                if not _inside(dest, dest / member):
+                    raise DownloadError(f"archivio con un percorso fuori posto: {member}")
+            z.extractall(dest)  # tcv: ignore[B202] percorsi controllati sopra
+    elif name.endswith((".tar.gz", ".tgz", ".tar.xz")):
+        with tarfile.open(fileobj=io.BytesIO(data)) as t:
+            for member in t.getmembers():
+                if not _inside(dest, dest / member.name) or member.issym() or member.islnk():
+                    raise DownloadError(f"archivio con un elemento non ammesso: {member.name}")
+            t.extractall(dest, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(dest)  # tcv: ignore[B202]
+    else:  # eseguibile semplice
+        (dest / PurePosixPath(name).name).write_bytes(data)
+
+
+def _executable(dest: Path, binary: str, asset: str) -> Path:
+    names = {binary, f"{binary}.exe", PurePosixPath(asset).name}
+    found = sorted((p for p in dest.rglob("*") if p.is_file() and p.name in names), key=lambda p: len(p.parts))
+    if not found:
+        raise DownloadError(f"nell'archivio non c'e' {binary}")
+    exe = found[0]
+    if not sys.platform.startswith("win"):
+        exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return exe
+
+
+def fetch(tool: str) -> tuple[dict, Path]:
+    """Scarica, controlla l'impronta ed estrae in una cartella provvisoria (nulla e' ancora installato)."""
+    if tool not in CATALOG:
+        raise DownloadError(f"{tool}: non e' tra gli strumenti che TCV sa scaricare")
+    info = latest(tool)
+    data = _get(info["url"])
+    found = hashlib.sha256(data).hexdigest()
+    if found != info["impronta"]:
+        raise DownloadError(f"{tool}: impronta diversa da quella pubblicata (atteso {info['impronta'][:12]}, "
+                            f"scaricato {found[:12]}): file scartato")
+    root = tools_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{tool}-", dir=root))
+    try:
+        _extract(data, info["file"], tmp)
+        _executable(tmp, CATALOG[tool].binary, info["file"])
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return info, tmp
+
+
+def discard(staging: Path) -> None:
+    shutil.rmtree(staging, ignore_errors=True)
+
+
+def install(tool: str) -> dict:
+    """Scarica e installa. Restituisce cio' che e' stato scritto nel manifesto."""
+    info, staging = fetch(tool)
+    return place(tool, info, staging)
+
+
+def place(tool: str, info: dict, staging: Path) -> dict:
+    """Mette al suo posto cio' che fetch() ha preparato e aggiorna il manifesto."""
+    root = tools_dir()
+    final = root / tool
+    if final.exists():
+        shutil.rmtree(final)
+    staging.rename(final)
+    exe = _executable(final, CATALOG[tool].binary, info["file"])
+    manifest = _manifest()
+    manifest[tool] = {**info, "percorso": str(exe)}
+    (root / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return manifest[tool]
+
+
+def remove(tool: str) -> bool:
+    manifest = _manifest()
+    if tool not in manifest:
+        return False
+    shutil.rmtree(tools_dir() / tool, ignore_errors=True)
+    del manifest[tool]
+    (tools_dir() / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return True

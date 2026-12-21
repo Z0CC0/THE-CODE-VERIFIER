@@ -45,7 +45,7 @@ RIFERIMENTI = {"risultato": "risultati", "verdetto": "verdetti", "scansione": "s
                "strumento": "strumenti"}
 AREE = ("risultati", "verdetti", "scansioni", "strumenti")
 NON_COMANDI = [
-    ("installare gli strumenti", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
+    ("installare gli strumenti di sistema", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
     ("guardare il report", "tcv-report/report.html si apre nel browser"),
 ]
 
@@ -160,6 +160,7 @@ class Contesto:
     rotti: dict[str, str] = field(default_factory=dict)  # file che non si leggono -> errore
     report: dict | None = None                           # report.json come letto
     forza_toml: bool = False
+    scarti: list = field(default_factory=list)            # cartelle provvisorie da buttare se non c'e' commit
     _strumenti: list | None = None
 
     def lista(self, area: str) -> list[dict]:
@@ -565,7 +566,16 @@ def commit(ctx: Contesto) -> list[str]:
             righe.append(json.dumps({"n": n, "quando": quando, **e}, ensure_ascii=False))
         _scrivi(path, "\n".join(righe[-MAX_EVENTI:]) + "\n")
     ctx.file_nuovi, ctx.cancella, ctx.eventi, ctx.forza_toml = [], [], [], False
+    abbandona(ctx)  # cartelle provvisorie gia' spostate: resta solo cio' che non e' servito
     return scritti
+
+
+def abbandona(ctx: Contesto) -> None:
+    """Senza commit (errore, --dry-run): butta cio' che era stato preparato fuori dallo stato."""
+    from tcv.download import discard
+    for cartella in ctx.scarti:
+        discard(cartella)
+    ctx.scarti = []
 
 
 def _ultimo_evento(righe: list[str]) -> int:
@@ -869,6 +879,40 @@ def _strumenti_leggi(ctx, p):
     return _cosa(p["strumento"])
 
 
+def _strumenti_scarica(ctx, p):
+    from tcv import download
+
+    nomi = list(dict.fromkeys(x.strip().lower() for x in p["strumenti"].split(",") if x.strip()))
+    ammessi = sorted(n for n in download.CATALOG if download.available(n))
+    if not nomi or any(n not in ammessi for n in nomi):
+        raise ErroreComando(f"strumenti.scarica: strumenti: dato {_json(p['strumenti'])}, va bene: {elenco(ammessi)}",
+                            "strumenti")
+    pronti, errori = [], []
+    for n in nomi:  # scaricati e controllati ora, installati da commit
+        try:
+            info, staging = download.fetch(n)
+        except download.DownloadError as exc:
+            errori.append(str(exc))
+            continue
+        pronti.append((n, info, staging))
+
+    def scrivi(c):
+        out = []
+        for n, info, staging in pronti:
+            out.append(Path(download.place(n, info, staging)["percorso"]))
+        c._strumenti = None
+        return out
+
+    ctx.file_nuovi.append(scrivi)
+    ctx.scarti += [s for _, _, s in pronti]
+    fatti = " ".join(f"{n}={i['versione']}" for n, i, _ in pronti) or "niente"
+    testo = f"scaricati strumenti {fatti}" + (f" errori={len(errori)}" if errori else "")
+    return {"testo": testo,
+            "ids": [n for n, _, _ in pronti],
+            "dati": {"scaricati": [{"strumento": n, "versione": i["versione"], "file": i["file"],
+                                    "impronta": i["impronta"]} for n, i, _ in pronti], "errori": errori}}
+
+
 def _impostazioni_leggi(ctx, p):
     imp = ctx.stato["impostazioni"]
     return {"testo": testo_cosa(imp), "dati": imp}
@@ -1107,6 +1151,13 @@ definisci("strumenti.elenco", sommario="gli strumenti di analisi e se sono insta
 definisci("strumenti.leggi", sommario="uno strumento: stato, programma, come installarlo",
           parametri={"strumento": _ref("strumento", "nome, es. bandit")},
           esempio={"strumento": "supplychain"}, esegui=_strumenti_leggi, lettura=True)
+definisci("strumenti.scarica", sommario="scarica da GitHub gli strumenti ufficiali e li installa nella cartella di TCV",
+          parametri={"strumenti": {"tipo": "string", "obbligatorio": True,
+                                   "aiuto": "nomi separati da virgola, es. gitleaks,trivy"}},
+          esempio={"strumenti": "gitleaks"}, esegui=_strumenti_scarica,
+          note="Scarica programmi che poi THE CODE VERIFIER esegue: chiedere prima alla persona. Solo dai "
+               "repository ufficiali, con l'impronta SHA-256 di GitHub controllata; senza permessi di "
+               "amministratore. Con --dry-run scarica e controlla ma non installa.")
 definisci("impostazioni.leggi", sommario="le impostazioni del progetto (.tcv.toml) e lo stato dell'hook Git",
           parametri={}, esempio={}, esegui=_impostazioni_leggi, lettura=True)
 definisci("impostazioni.crea", sommario="crea .tcv.toml con tutti i valori predefiniti commentati",

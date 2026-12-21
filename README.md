@@ -143,7 +143,13 @@ tcv setup --yes       # installa tutto senza chiedere
 tcv setup --only gitleaks,trivy
 ```
 
-Usa `pip` per gli strumenti Python, `winget` su Windows e `brew` su macOS. Quelli senza un pacchetto disponibile (es. Opengrep) vengono indicati con il link per l'installazione manuale. Dopo l'installazione puo' servire riaprire il terminale.
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+
+- solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
+- solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;
+- nella cartella `%LOCALAPPDATA%\THE-CODE-VERIFIER\strumenti` (Windows), `~/Library/Application Support/THE-CODE-VERIFIER/strumenti` (macOS) o `~/.local/share/the-code-verifier/strumenti` (Linux), oppure in `TCV_TOOLS_DIR`. TCV li trova da solo, senza toccare il PATH.
+
+Per gli altri usa `pip` (strumenti Python), `winget` su Windows e `brew` su macOS; quelli senza un pacchetto disponibile vengono indicati con il link per l'installazione manuale.
 
 ## Uso
 

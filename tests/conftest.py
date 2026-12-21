@@ -29,3 +29,18 @@ def project(tmp_path: Path):
 @pytest.fixture
 def ctx(project):
     return build_context(project)
+
+
+@pytest.fixture(autouse=True)
+def _niente_scaricamenti(tmp_path_factory, monkeypatch):
+    """Nessun collaudo scarica programmi veri o scrive nella cartella degli strumenti dell'utente.
+    La CI che prova lo scaricamento vero imposta TCV_TOOLS_DIR e TCV_DOWNLOAD_TESTS=1."""
+    import os
+
+    from tcv import download
+    if not os.environ.get("TCV_TOOLS_DIR"):
+        monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path_factory.mktemp("strumenti")))
+    if not os.environ.get("TCV_DOWNLOAD_TESTS"):
+        def vietato(url, accept=""):
+            raise download.DownloadError(f"collaudo: rete vietata ({url})")
+        monkeypatch.setattr(download, "_get", vietato)

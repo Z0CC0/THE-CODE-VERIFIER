@@ -70,6 +70,35 @@ jobs:
         run: |
           { echo '```'; tcv tools | grep -E ' (OK|MISSING|SKIPPED) ' || true; tail -c 60000 result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+  scaricati:
+    # The tools that THE CODE VERIFIER downloads by itself (tcv setup -> tcv.download), on a clean machine.
+    # Linux at every run; Windows when the workflow is started by hand.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+    name: scaricati da TCV (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TCV_DOWNLOAD_TESTS: "1"
+      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet -e ".[dev]"
+      - name: Cartella degli strumenti
+        shell: bash
+        run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
+      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint
+      - run: tcv tools
+      - name: Gli strumenti scaricati funzionano
+        shell: bash
+        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck"
+
   setup:
     if: (github.event_name == 'workflow_dispatch' && !inputs.solo_linux) || startsWith(github.ref, 'refs/heads/ci/')
     strategy:

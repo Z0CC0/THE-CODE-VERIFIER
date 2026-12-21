@@ -29,6 +29,11 @@ def _own_nodes(func: ast.AST):
 
 def function_complexities(source: str) -> list[tuple[str, int, int]]:
     """Return (qualified name, line, complexity) for every function."""
+    return [(n, line, score) for n, line, _end, score in function_spans(source)]
+
+
+def function_spans(source: str) -> list[tuple[str, int, int, int]]:
+    """Return (qualified name, first line, last line, complexity) for every function."""
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
@@ -48,7 +53,7 @@ def function_complexities(source: str) -> list[tuple[str, int, int]]:
                         score += len(n.values) - 1
                     elif isinstance(n, ast.comprehension):
                         score += 1 + len(n.ifs)
-                out.append((name, child.lineno, score))
+                out.append((name, child.lineno, child.end_lineno or child.lineno, score))
                 visit(child, f"{name}.")
             elif isinstance(child, ast.ClassDef):
                 visit(child, f"{prefix}{child.name}.")

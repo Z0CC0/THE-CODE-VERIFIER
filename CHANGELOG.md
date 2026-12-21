@@ -9,6 +9,16 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.4] - 2026-12-21
+
+### Aggiunto
+- Strumento interno `logic`: risultati di funzioni pure scartati (`s.strip()` da solo),
+  confronti esatti con numeri decimali, collezioni modificate mentre si scorrono.
+- Regole ruff aggiuntive: `try/except/pass` e `continue` silenziosi, datetime senza fuso
+  orario, task asyncio non conservati.
+- Strumento `tests` (opzionale, `[tests] enabled = true`): esegue la suite del progetto con
+  pytest e coverage; test falliti e funzioni complesse mai eseguite dai test diventano risultati.
+
 ## [0.1.3] - 2026-12-21
 
 ### Aggiunto

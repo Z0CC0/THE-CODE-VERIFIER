@@ -1,0 +1,130 @@
+"""Built-in checks for common Python logic errors that linters miss.
+
+- result-discarded: the return value of a pure function/method is thrown
+  away (`s.strip()` on its own line does nothing: strings are immutable).
+- float-equality: `==`/`!=` against a float literal (rounding makes it
+  unreliable: use a tolerance, math.isclose or Decimal for money).
+- mutated-while-iterating: a list/dict/set is modified inside a `for` loop
+  over the same object.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+from tcv.config import Config
+from tcv.context import ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.tools.base import Tool
+
+PURE_METHODS = {
+    "strip", "lstrip", "rstrip", "replace", "lower", "upper", "title", "capitalize",
+    "casefold", "swapcase", "zfill", "center", "ljust", "rjust", "removeprefix",
+    "removesuffix", "split", "rsplit", "splitlines", "join", "format", "encode", "decode",
+    "expandtabs", "translate", "partition", "rpartition",
+    "astype", "round", "abs", "fillna", "dropna", "drop_duplicates", "sort_values",
+    "reset_index",  # pandas: return a new object unless inplace=True
+}
+# Same names with side effects elsewhere: only flag them when the call shape
+# matches the pure version (str.replace(old, new), sep.join(items)).
+MIN_ARGS = {"replace": 2, "join": 1}
+SIDE_EFFECT_MODULES = {"os", "shutil", "pathlib", "subprocess", "threading"}
+# int()/float()/str() alone are a common validation idiom: not included.
+PURE_FUNCTIONS = {"sorted", "reversed", "round", "abs", "min", "max", "sum", "len", "map",
+                  "filter"}
+MUTATORS = {"append", "remove", "pop", "insert", "clear", "extend", "add", "discard",
+            "update", "popitem", "setdefault"}
+
+
+def _name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        base = _name(node.value)
+        return f"{base}.{node.attr}" if base else None
+    return None
+
+
+def _has_inplace_true(call: ast.Call) -> bool:
+    return any(k.arg == "inplace" and isinstance(k.value, ast.Constant) and k.value.value is True
+               for k in call.keywords)
+
+
+def check_source(source: str) -> list[tuple[str, int, str, Severity]]:
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return []
+    out = []
+    for node in ast.walk(tree):
+        # 1. discarded results
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            call = node.value
+            f = call.func
+            if (isinstance(f, ast.Attribute) and f.attr in PURE_METHODS
+                    and not _has_inplace_true(call)
+                    and len(call.args) >= MIN_ARGS.get(f.attr, 0)
+                    and (_name(f.value) or "").split(".")[0] not in SIDE_EFFECT_MODULES):
+                out.append(("result-discarded", node.lineno,
+                            f"il risultato di .{f.attr}() viene scartato: la chiamata non modifica "
+                            "l'oggetto originale (assegnare il risultato)", Severity.MEDIUM))
+            elif isinstance(f, ast.Name) and f.id in PURE_FUNCTIONS:
+                out.append(("result-discarded", node.lineno,
+                            f"il risultato di {f.id}() viene scartato: la riga non ha effetto",
+                            Severity.MEDIUM))
+        # 2. float equality
+        if isinstance(node, ast.Compare):
+            operands = [node.left, *node.comparators]
+            for op, left, right in zip(node.ops, operands, operands[1:], strict=False):
+                if isinstance(op, (ast.Eq, ast.NotEq)) and any(
+                    isinstance(x, ast.Constant) and isinstance(x.value, float) for x in (left, right)
+                ):
+                    out.append(("float-equality", node.lineno,
+                                "confronto esatto con un numero decimale: gli arrotondamenti lo "
+                                "rendono inaffidabile (usare una tolleranza, math.isclose o Decimal)",
+                                Severity.LOW))
+                    break
+        # 3. mutation while iterating
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            target = _name(node.iter)
+            if not target:
+                continue
+            for inner in ast.walk(node):
+                if (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+                        and inner.func.attr in MUTATORS and _name(inner.func.value) == target):
+                    out.append(("mutated-while-iterating", inner.lineno,
+                                f"'{target}' viene modificato mentre lo si scorre con for: "
+                                "elementi saltati o errori (scorrere una copia: list(...))",
+                                Severity.MEDIUM))
+                    break
+                if (isinstance(inner, ast.Delete) and any(
+                        isinstance(t, ast.Subscript) and _name(t.value) == target for t in inner.targets)):
+                    out.append(("mutated-while-iterating", inner.lineno,
+                                f"elementi di '{target}' cancellati mentre lo si scorre con for",
+                                Severity.MEDIUM))
+                    break
+    return out
+
+
+class Logic(Tool):
+    name = "logic"
+    description = "Interno: errori di logica Python (risultati scartati, float ==, modifiche durante i cicli)"
+    builtin = True
+
+    def applicable(self, ctx):
+        return ctx.has_language("python"), "nessun file Python"
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        out = []
+        for rel in ctx.files:
+            if not rel.endswith((".py", ".pyw")):
+                continue
+            try:
+                text = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for rule, line, msg, sev in check_source(text):
+                out.append(Finding(tool="logic", rule_id=rule, message=msg, severity=sev,
+                                   category=Category.BUG, path=rel, line=line))
+        return out, ""

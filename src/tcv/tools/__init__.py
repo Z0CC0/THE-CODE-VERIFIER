@@ -1,6 +1,9 @@
 from tcv.tools.bandit import Bandit
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
+from tcv.tools.complexity import Complexity
+from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
+                             PipAudit, ShellCheck)
 from tcv.tools.gitleaks import Gitleaks
 from tcv.tools.pysa import Pysa
 from tcv.tools.ruff import Ruff
@@ -10,7 +13,15 @@ from tcv.tools.trivy import Trivy
 
 
 def all_tools() -> list[Tool]:
-    return [Opengrep(), Pysa(), Bandit(), Ruff(), Clippy(), Gitleaks(), Trivy(), SupplyChain()]
+    return [
+        # code (SAST)
+        Opengrep(), Pysa(), Bandit(), Ruff(), Clippy(), ESLint(), Cppcheck(), GolangciLint(),
+        ShellCheck(),
+        # secrets, dependencies, infrastructure
+        Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
+        # built-in
+        SupplyChain(), Complexity(),
+    ]
 
 
 __all__ = ["Tool", "ToolFailure", "all_tools"]

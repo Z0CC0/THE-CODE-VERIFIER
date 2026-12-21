@@ -56,5 +56,7 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
                 category=Category.DEPENDENCY,
                 path=target,
                 cwe=[c for c in (v.get("CweIDs") or []) if str(c).startswith("CWE-")],
+                package=v.get("PkgName"),
+                aliases=list(v.get("VendorIDs") or []),
             ))
     return out

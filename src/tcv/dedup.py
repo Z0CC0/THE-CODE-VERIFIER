@@ -6,10 +6,22 @@ and either share at least one CWE, or come from the same tool and rule.
 
 from __future__ import annotations
 
-from tcv.models import Finding, Status
+from tcv.models import Category, Finding, Status
+
+
+def _dep_ids(f: Finding) -> set[str]:
+    return {f.rule_id.upper(), *(x.upper() for x in f.aliases)}
+
+
+def _same_dependency(a: Finding, b: Finding) -> bool:
+    return (a.category is Category.DEPENDENCY and b.category is Category.DEPENDENCY
+            and (a.package or "").lower() == (b.package or "").lower()
+            and bool(_dep_ids(a) & _dep_ids(b)))
 
 
 def _same(a: Finding, b: Finding) -> bool:
+    if _same_dependency(a, b):
+        return True
     if (a.path, a.line) != (b.path, b.line):
         return False
     if a.cwe and b.cwe:
@@ -24,6 +36,9 @@ def _merge(keep: Finding, new: Finding) -> Finding:
     for c in loser.cwe:
         if c not in winner.cwe:
             winner.cwe.append(c)
+    for a in [loser.rule_id, *loser.aliases]:
+        if a != winner.rule_id and a not in winner.aliases and winner.category is Category.DEPENDENCY:
+            winner.aliases.append(a)
     return winner
 
 
@@ -32,10 +47,10 @@ def deduplicate(findings: list[Finding]) -> list[Finding]:
     order: list[tuple] = []
     passthrough: list[Finding] = []
     for f in findings:
-        if f.status is Status.SUPPRESSED or f.path is None:
+        if f.status is Status.SUPPRESSED or (f.path is None and f.category is not Category.DEPENDENCY):
             passthrough.append(f)
             continue
-        k = (f.path, f.line)
+        k = ("dep", (f.package or "").lower()) if f.category is Category.DEPENDENCY else (f.path, f.line)
         bucket = buckets.setdefault(k, [])
         if not bucket:
             order.append(k)

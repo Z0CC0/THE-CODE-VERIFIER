@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from tcv import __version__
-from tcv.models import SECURITY_CATEGORIES, Severity, ToolState
+from tcv.models import Severity, ToolState
 from tcv.tools import all_tools
 from tcv.tools.base import current_os
 
@@ -52,46 +52,84 @@ def cmd_tools(args) -> int:
     return 0
 
 
+FORMATS = ("json", "html", "sarif", "md")
+
+
 def cmd_scan(args) -> int:
-    from tcv.engine import scan
-    from tcv.report import write_html, write_json
+    from tcv.engine import gate_failures, scan
+    from tcv.report import write_html, write_json, write_markdown
+    from tcv.sarif import write_sarif
 
     root = Path(args.path)
     out_dir = Path(args.out) if args.out else root / "tcv-report"
-    progress = None if args.quiet else (lambda name: print(f"  - {name} ...", flush=True))
+    formats = _split(args.format) or ["json", "html"]
+    bad = [f for f in formats if f not in FORMATS]
+    if bad:
+        print(f"errore: formato sconosciuto {', '.join(bad)} (disponibili: {', '.join(FORMATS)})",
+              file=sys.stderr)
+        return 2
+    if "json" not in formats:
+        formats.insert(0, "json")  # always kept: it is the baseline for the next scan
+
+    def progress(name, run_):
+        if not args.quiet:
+            print(f"  - {name:<14} {run_.state.value}", flush=True)
+
     if not args.quiet:
         print(f"Scansione di {root.resolve()}")
     try:
-        result = scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress)
+        result = scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
+                      jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None)
     except ValueError as exc:
         print(f"errore: {exc}", file=sys.stderr)
         return 2
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    json_path = write_json(result, out_dir / "report.json")
-    html_path = None if args.no_html else write_html(result, out_dir / "report.html")
+    written = []
+    writers = {"json": (write_json, "report.json"), "html": (write_html, "report.html"),
+               "sarif": (write_sarif, "report.sarif"), "md": (write_markdown, "report.md")}
+    for fmt in formats:
+        fn, name = writers[fmt]
+        written.append(fn(result, out_dir / name))
 
     s = result.scores
     print()
     for r in result.runs:
-        line = f"  {r.name:<12} {r.state.value:<8} {len(r.findings):>5} risultati"
+        if r.state is ToolState.SKIPPED and not args.verbose:
+            continue
+        line = f"  {r.name:<14} {r.state.value:<8} {len(r.findings):>5} risultati"
         if r.state in (ToolState.FAILED, ToolState.MISSING) and r.detail:
             line += f"  ({r.detail[:120]})"
         print(line)
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100")
     print(f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}")
+    if result.baseline:
+        b = result.baseline
+        print(f"Rispetto al confronto: {b.new} nuovi, {b.existing} gia presenti, {len(b.resolved)} risolti")
     gaps = result.coverage_gaps()
     if gaps:
-        print(f"Attenzione: copertura incompleta ({len(gaps)} strumenti non eseguiti o falliti)")
-    print(f"\nReport: {json_path}" + (f"\n        {html_path}" if html_path else ""))
+        print(f"Attenzione: copertura incompleta ({len(gaps)} strumenti non installati o falliti)")
+    print("\nReport: " + "\n        ".join(str(w) for w in written))
 
-    if args.fail_on:
-        threshold = Severity(args.fail_on)
-        hit = [f for f in result.active
-               if f.category in SECURITY_CATEGORIES and f.severity.rank >= threshold.rank]
-        if hit:
-            print(f"\n{len(hit)} risultati di sicurezza >= {threshold.value}: esito NEGATIVO")
-            return 1
+    fail_on = args.fail_on or result.config.gate_fail_on
+    only_new = args.only_new or result.config.gate_only_new
+    hits = gate_failures(result, fail_on, only_new)
+    if hits:
+        scope = "nuovi " if only_new and result.baseline else ""
+        print(f"\n{len(hits)} risultati di sicurezza {scope}>= {fail_on}: esito NEGATIVO")
+        return 1
+    return 0
+
+
+def cmd_init(args) -> int:
+    from tcv.config import CONFIG_FILENAME, TEMPLATE
+
+    target = Path(args.path) / CONFIG_FILENAME
+    if target.exists() and not args.force:
+        print(f"{target} esiste gia (usa --force per sovrascriverlo)", file=sys.stderr)
+        return 2
+    target.write_text(TEMPLATE, encoding="utf-8")
+    print(f"Creato {target}")
     return 0
 
 
@@ -112,11 +150,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", help="cartella del report (default: <path>/tcv-report)")
     s.add_argument("--only", help="esegui solo questi strumenti, es. bandit,gitleaks")
     s.add_argument("--skip", help="salta questi strumenti")
+    s.add_argument("--format", help=f"formati separati da virgola: {', '.join(FORMATS)} (default: json,html)")
+    s.add_argument("--baseline", help="report.json di una scansione precedente: segna nuovi/risolti")
     s.add_argument("--fail-on", choices=[v.value for v in Severity],
                    help="esci con codice 1 se ci sono risultati di sicurezza di questa gravita' o superiore")
-    s.add_argument("--no-html", action="store_true")
+    s.add_argument("--only-new", action="store_true",
+                   help="con --baseline, --fail-on considera solo i risultati nuovi")
+    s.add_argument("--jobs", type=int, help="strumenti eseguiti in parallelo (default: fino a 4)")
     s.add_argument("--quiet", action="store_true")
+    s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
     s.set_defaults(func=cmd_scan)
+
+    i = sub.add_parser("init", help="crea un .tcv.toml di esempio nel progetto")
+    i.add_argument("path", nargs="?", default=".")
+    i.add_argument("--force", action="store_true")
+    i.set_defaults(func=cmd_init)
     return p
 
 

@@ -18,6 +18,7 @@ from tcv.tools.base import Tool, ToolFailure
 # Default rulesets when .tcv.toml does not specify [semgrep].config.
 # NOTE: registry rulesets need network access on first run.
 DEFAULT_CONFIG = ["p/default"]
+BUNDLED_RULES = Path(__file__).resolve().parent.parent / "rules"
 
 
 class Opengrep(Tool):
@@ -32,9 +33,10 @@ class Opengrep(Tool):
     def is_opengrep(self, exe: str) -> bool:
         return "opengrep" in Path(exe).name.lower()
 
-    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
-        configs = cfg.semgrep_config or DEFAULT_CONFIG
+    def _run(self, exe, ctx, cfg, workdir, configs):
         out_file = workdir / "opengrep.json"
+        if out_file.exists():
+            out_file.unlink()
         cmd = [exe, "scan", "--json", "--output", str(out_file), "--quiet",
                "--disable-version-check"]
         if self.is_opengrep(exe):
@@ -52,12 +54,28 @@ class Opengrep(Tool):
         # 0 = no findings, 1 = findings; >1 = error.
         if res.returncode not in (0, 1) or not out_file.exists():
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
-        findings, errors = parse(out_file.read_text(encoding="utf-8"), ctx)
-        engine = "opengrep + taint-intrafile" if self.is_opengrep(exe) else "semgrep CE (senza taint tra funzioni)"
-        detail = f"{engine}; regole: {', '.join(configs)}"
+        return parse(out_file.read_text(encoding="utf-8"), ctx)
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        registry = cfg.semgrep_config or DEFAULT_CONFIG
+        bundled = [str(BUNDLED_RULES)] if cfg.bundled_rules and BUNDLED_RULES.is_dir() else []
+        notes = []
+        try:
+            findings, errors = self._run(exe, ctx, cfg, workdir, registry + bundled)
+            used = registry + (["regole incluse"] if bundled else [])
+        except ToolFailure as exc:
+            if not bundled:
+                raise
+            # Registry rules need network: fall back to the bundled ones.
+            findings, errors = self._run(exe, ctx, cfg, workdir, bundled)
+            used = ["regole incluse"]
+            notes.append(f"regole {', '.join(registry)} non disponibili ({exc}); usate solo quelle incluse")
+        engine = ("opengrep + taint-intrafile" if self.is_opengrep(exe)
+                  else "semgrep CE (senza taint tra funzioni)")
+        detail = f"{engine}; regole: {', '.join(used)}"
         if errors:
             detail += f"; {errors} errori di parsing su singoli file"
-        return findings, detail
+        return findings, "; ".join([detail, *notes])
 
 
 def _cwe(meta: dict) -> list[str]:
@@ -84,9 +102,13 @@ def parse(text: str, ctx: ProjectContext) -> tuple[list[Finding], int]:
         cwe = _cwe(meta)
         category_meta = str(meta.get("category", "")).lower()
         category = Category.SECURITY if (cwe or category_meta == "security") else Category.BUG
+        check_id = r.get("check_id", "?")
+        # Bundled rules arrive as "<path.parts>.tcv-python-..."; keep the short id.
+        if ".tcv-" in check_id:
+            check_id = check_id[check_id.index(".tcv-") + 1:]
         out.append(Finding(
             tool="opengrep",
-            rule_id=r.get("check_id", "?"),
+            rule_id=check_id,
             message=" ".join(str(extra.get("message", "")).split()),
             severity=Severity.parse(extra.get("severity")),
             category=category,

@@ -48,11 +48,19 @@ def render_html(result: ScanResult) -> str:
                 if f.also_reported_by else "")
         notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in f.notes)
         cwe = escape(", ".join(f.cwe))
+        snippet = ""
+        if f.snippet:
+            code = "".join(
+                f"<span class='{'hl' if n == f.line else ''}'>{n:>5}  {escape(t)}</span>\n"
+                for n, t in f.snippet)
+            snippet = f"<details><summary>codice</summary><pre>{code}</pre></details>"
+        badge = (f" <span class='badge {f.baseline}'>{'nuovo' if f.baseline == 'new' else 'gia presente'}</span>"
+                 if f.baseline else "")
         return (
-            f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}'>"
+            f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
             f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
             f"<td>{escape(f.category.value)}</td><td class='mono'>{loc}</td>"
-            f"<td>{escape(f.message)}{notes}{also}</td>"
+            f"<td>{escape(f.message)}{badge}{notes}{also}{snippet}</td>"
             f"<td class='mono'>{escape(f.tool)}<br>{escape(f.rule_id)}<br>{cwe}</td></tr>"
         )
 
@@ -63,6 +71,18 @@ def render_html(result: ScanResult) -> str:
     gaps = "".join(f"<li>{escape(g)}</li>" for g in d["coverage_gaps"])
     gaps_html = (f"<div class='warn'><b>Copertura incompleta</b><ul>{gaps}</ul></div>"
                  if gaps else "")
+    base_html = ""
+    if result.baseline:
+        b = result.baseline
+        res_rows = "".join(
+            f"<li class='mono'>{escape(str(r.get('severity')))} {escape(str(r.get('tool')))}/"
+            f"{escape(str(r.get('rule_id')))} {escape(str(r.get('path')))}:{r.get('line') or ''}</li>"
+            for r in b.resolved[:200])
+        base_html = (f"<h2>Confronto con la scansione precedente</h2>"
+                     f"<div class='muted'>{escape(b.source)}</div>"
+                     f"<p><b>{b.new}</b> nuovi &middot; <b>{b.existing}</b> gia presenti &middot; "
+                     f"<b>{len(b.resolved)}</b> risolti</p>"
+                     + (f"<details><summary>risolti</summary><ul>{res_rows}</ul></details>" if res_rows else ""))
     limits = "".join(f"<li>{escape(x)}</li>" for x in d["limits"])
     langs = ", ".join(f"{k} ({v})" for k, v in sorted(d["project"]["languages"].items(),
                                                       key=lambda kv: -kv[1])) or "-"
@@ -88,6 +108,10 @@ th{{background:#f1f3f6;font-weight:600}}
 tr[data-status=suppressed]{{opacity:.55}}
 .st-failed td{{color:#b91c1c;font-weight:600}} .st-missing td,.st-skipped td{{color:#6b7280}}
 .warn{{background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 16px;margin-top:16px}}
+pre{{background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;overflow:auto;font-size:12px;margin:4px 0}}
+pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
+.badge{{font-size:11px;border-radius:4px;padding:0 5px;margin-left:4px;background:#e5e7eb}}
+.badge.new{{background:#fee2e2;color:#991b1b}}
 .filters{{display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}}
 </style></head><body><main>
 <h1>THE CODE VERIFIER &ndash; {escape(result.root.name)}</h1>
@@ -101,11 +125,13 @@ tr[data-status=suppressed]{{opacity:.55}}
 </div>
 <div class="muted" style="margin-top:6px">Punteggio: {escape(d['scores']['formula'])}</div>
 {gaps_html}
+{base_html}
 <h2>Strumenti</h2>
 <table><tr><th>Strumento</th><th>Stato</th><th>Risultati</th><th>Versione</th><th>Dettagli</th></tr>{tool_rows}</table>
 <h2>Risultati</h2>
 <div class="filters">
  <label><input type="checkbox" id="showSup"> mostra soppressi</label>
+ <label><input type="checkbox" id="onlyNew"> solo nuovi</label>
  <label>gravita' minima <select id="minSev"><option value="">tutte</option>{sev_opts}</select></label>
 </div>
 <table id="f"><tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>{rows}</table>
@@ -116,14 +142,17 @@ const rank={{critical:4,high:3,medium:2,low:1,info:0}};
 function apply(){{
  const sup=document.getElementById('showSup').checked;
  const min=document.getElementById('minSev').value;
+ const onlyNew=document.getElementById('onlyNew').checked;
  document.querySelectorAll('#f tr[data-status]').forEach(tr=>{{
   let ok=sup||tr.dataset.status==='active';
   if(min) ok=ok&&rank[tr.dataset.sev]>=rank[min];
+  if(onlyNew) ok=ok&&tr.dataset.base==='new';
   tr.style.display=ok?'':'none';
  }});
 }}
 document.getElementById('showSup').onchange=apply;
 document.getElementById('minSev').onchange=apply;
+document.getElementById('onlyNew').onchange=apply;
 apply();
 </script></body></html>
 """
@@ -131,4 +160,41 @@ apply();
 
 def write_html(result: ScanResult, path: Path) -> Path:
     path.write_text(render_html(result), encoding="utf-8")
+    return path
+
+
+def render_markdown(result: ScanResult, limit: int = 25) -> str:
+    s = result.scores
+    lines = [
+        f"## THE CODE VERIFIER - {result.root.name}",
+        "",
+        "| Sicurezza | Probabili difetti | Attivi | Soppressi |",
+        "|---|---|---|---|",
+        f"| **{s.security}/100** | **{s.quality}/100** | {len(result.active)} | {len(result.suppressed)} |",
+        "",
+    ]
+    if result.baseline:
+        b = result.baseline
+        lines += [f"Rispetto alla scansione precedente: **{b.new} nuovi**, {b.existing} gia presenti, "
+                  f"{len(b.resolved)} risolti.", ""]
+    gaps = result.coverage_gaps()
+    if gaps:
+        lines += ["**Copertura incompleta:**", ""] + [f"- {g}" for g in gaps] + [""]
+    active = sorted(result.active, key=lambda f: (-f.severity.rank, f.path or "", f.line or 0))
+    if active:
+        lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
+        for f in active[:limit]:
+            loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
+            new = " (nuovo)" if f.baseline == "new" else ""
+            msg = f.message.replace("|", "\\|")[:160]
+            lines.append(f"| {f.severity.value}{new} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
+        if len(active) > limit:
+            lines.append(f"\n... e altri {len(active) - limit} (vedi report.html)")
+    else:
+        lines.append("Nessun risultato attivo.")
+    return "\n".join(lines) + "\n"
+
+
+def write_markdown(result: ScanResult, path: Path) -> Path:
+    path.write_text(render_markdown(result), encoding="utf-8")
     return path

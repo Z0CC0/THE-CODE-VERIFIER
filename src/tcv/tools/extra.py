@@ -1,0 +1,383 @@
+"""Additional scanner adapters.
+
+Output formats were implemented from the tools' documented JSON/XML
+reporters. Parsers are covered by unit tests with representative samples;
+behaviour against every tool version is not guaranteed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET  # tcv: ignore[B405] legge solo l'XML prodotto da cppcheck in locale
+from pathlib import PurePosixPath
+
+from tcv.context import ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.runner import first_line, run, which
+from tcv.tools.base import Tool, ToolFailure
+
+
+def _load_json(text: str, default):
+    text = (text or "").strip()
+    if not text:
+        return default
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ToolFailure(f"output non JSON: {exc}") from exc
+
+
+def _check(res, ok_codes=(0, 1)):
+    if res.timed_out:
+        raise ToolFailure("timeout")
+    if res.returncode not in ok_codes:
+        raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
+
+
+def _files(ctx: ProjectContext, pred) -> list[str]:
+    return [f for f in ctx.files if pred(f)]
+
+
+# --------------------------------------------------------------- shellcheck
+class ShellCheck(Tool):
+    name = "shellcheck"
+    description = "Script sh/bash: errori e problemi di quoting"
+    executables = ("shellcheck",)
+    install = {"windows": "winget install koalaman.shellcheck", "macos": "brew install shellcheck",
+               "linux": "apt install shellcheck"}
+
+    def applicable(self, ctx):
+        return bool(self._targets(ctx)), "nessuno script shell"
+
+    def _targets(self, ctx):
+        return _files(ctx, lambda f: f.endswith((".sh", ".bash")))
+
+    def scan(self, exe, ctx, cfg, workdir):
+        res = run([exe, "-f", "json1", *self._targets(ctx)], cwd=ctx.root)
+        _check(res)
+        return parse_shellcheck(res.stdout, ctx), ""
+
+
+_SC_SEV = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "info": Severity.LOW, "style": Severity.INFO}
+
+
+def parse_shellcheck(text, ctx):
+    data = _load_json(text, {"comments": []})
+    comments = data.get("comments", data) if isinstance(data, dict) else data
+    return [Finding(
+        tool="shellcheck", rule_id=f"SC{c.get('code')}", message=c.get("message", ""),
+        severity=_SC_SEV.get(c.get("level"), Severity.LOW), category=Category.BUG,
+        path=ctx.rel(c.get("file")), line=c.get("line"),
+        cwe=["CWE-78"] if c.get("code") in (2086, 2046, 2091) else [],
+    ) for c in comments]
+
+
+# ----------------------------------------------------------------- hadolint
+class Hadolint(Tool):
+    name = "hadolint"
+    description = "Dockerfile: buone pratiche e sicurezza"
+    executables = ("hadolint",)
+    install = {"windows": "scoop install hadolint", "macos": "brew install hadolint",
+               "linux": "binario da https://github.com/hadolint/hadolint/releases"}
+
+    def _targets(self, ctx):
+        return _files(ctx, lambda f: PurePosixPath(f).name == "Dockerfile" or f.endswith(".Dockerfile"))
+
+    def applicable(self, ctx):
+        return bool(self._targets(ctx)), "nessun Dockerfile"
+
+    def scan(self, exe, ctx, cfg, workdir):
+        res = run([exe, "-f", "json", "--no-fail", *self._targets(ctx)], cwd=ctx.root)
+        _check(res)
+        return parse_hadolint(res.stdout, ctx), ""
+
+
+def parse_hadolint(text, ctx):
+    sev = {"error": Severity.MEDIUM, "warning": Severity.LOW, "info": Severity.INFO, "style": Severity.INFO}
+    return [Finding(
+        tool="hadolint", rule_id=r.get("code", "?"), message=r.get("message", ""),
+        severity=sev.get(r.get("level"), Severity.LOW), category=Category.SUPPLY_CHAIN,
+        path=ctx.rel(r.get("file")), line=r.get("line"),
+    ) for r in _load_json(text, [])]
+
+
+# ------------------------------------------------------------------ checkov
+_IAC_EXT = (".tf", ".tfvars", ".yaml", ".yml", ".json", ".bicep")
+
+
+class Checkov(Tool):
+    name = "checkov"
+    description = "Infrastruttura come codice: Terraform, Kubernetes, Docker, CI"
+    executables = ("checkov",)
+    install = {"any": "pip install checkov"}
+
+    def applicable(self, ctx):
+        iac = _files(ctx, lambda f: f.endswith(".tf") or PurePosixPath(f).name == "Dockerfile"
+                     or f.startswith(".github/workflows/") or "k8s" in f or "helm" in f)
+        return bool(iac), "nessun file di infrastruttura"
+
+    def scan(self, exe, ctx, cfg, workdir):
+        cmd = [exe, "-d", ".", "-o", "json", "--quiet", "--compact", "--soft-fail"]
+        for e in cfg.exclude:
+            cmd += ["--skip-path", e.rstrip("/")]
+        res = run(cmd, cwd=ctx.root, timeout=1800)
+        _check(res)
+        return parse_checkov(res.stdout, ctx), ""
+
+
+def parse_checkov(text, ctx):
+    data = _load_json(text, [])
+    reports = data if isinstance(data, list) else [data]
+    out = []
+    for rep in reports:
+        for c in (rep.get("results") or {}).get("failed_checks", []):
+            rng = c.get("file_line_range") or [None]
+            out.append(Finding(
+                tool="checkov", rule_id=c.get("check_id", "?"), message=c.get("check_name", ""),
+                severity=Severity.parse(c.get("severity"), Severity.MEDIUM),
+                category=Category.SECURITY,
+                path=ctx.rel(str(c.get("file_path", "")).lstrip("/")) or None, line=rng[0],
+            ))
+    return out
+
+
+# -------------------------------------------------------------- osv-scanner
+class OsvScanner(Tool):
+    name = "osv-scanner"
+    description = "Vulnerabilita' note nelle dipendenze (database OSV di Google)"
+    executables = ("osv-scanner",)
+    install = {"windows": "winget install Google.OSVScanner", "macos": "brew install osv-scanner",
+               "linux": "binario da https://github.com/google/osv-scanner/releases"}
+
+    def applicable(self, ctx):
+        return bool(ctx.lockfiles or ctx.requirement_files), "nessun file di dipendenze"
+
+    def scan(self, exe, ctx, cfg, workdir):
+        out_file = workdir / "osv.json"
+        # v2 syntax first, then v1.
+        for cmd in ([exe, "scan", "source", "-r", "--format", "json", "--output", str(out_file), "."],
+                    [exe, "-r", "--format", "json", "--output", str(out_file), "."]):
+            res = run(cmd, cwd=ctx.root, timeout=1800)
+            if res.timed_out:
+                raise ToolFailure("timeout")
+            # 0 = clean, 1 = vulnerabilities found, 128 = no packages found
+            if res.returncode == 128:
+                return [], "nessun pacchetto riconosciuto"
+            if res.returncode in (0, 1) and out_file.exists():
+                return parse_osv(out_file.read_text(encoding="utf-8"), ctx), ""
+        raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
+
+
+def _cvss_to_sev(score) -> Severity:
+    try:
+        s = float(score)
+    except (TypeError, ValueError):
+        return Severity.parse(score, Severity.MEDIUM)
+    if s >= 9:
+        return Severity.CRITICAL
+    if s >= 7:
+        return Severity.HIGH
+    if s >= 4:
+        return Severity.MEDIUM
+    return Severity.LOW if s > 0 else Severity.INFO
+
+
+def parse_osv(text, ctx):
+    data = _load_json(text, {})
+    out = []
+    for res in data.get("results") or []:
+        path = ctx.rel((res.get("source") or {}).get("path"))
+        for pkg in res.get("packages") or []:
+            info = pkg.get("package") or {}
+            vulns = {v.get("id"): v for v in pkg.get("vulnerabilities") or []}
+            groups = pkg.get("groups") or [{"ids": [i]} for i in vulns]
+            for g in groups:
+                ids = g.get("ids") or []
+                main = next((i for i in ids if i.startswith("GHSA")), ids[0] if ids else "?")
+                v = vulns.get(main) or next((vulns[i] for i in ids if i in vulns), {})
+                aliases = sorted(set(ids) | set(v.get("aliases") or []))
+                out.append(Finding(
+                    tool="osv-scanner", rule_id=main,
+                    message=f"{info.get('name')} {info.get('version')}: {v.get('summary') or main}",
+                    severity=_cvss_to_sev(g.get("max_severity") or (v.get("database_specific") or {}).get("severity")),
+                    category=Category.DEPENDENCY, path=path,
+                    package=info.get("name"), aliases=[a for a in aliases if a != main],
+                ))
+    return out
+
+
+# ---------------------------------------------------------------- pip-audit
+class PipAudit(Tool):
+    name = "pip-audit"
+    description = "Vulnerabilita' note nei pacchetti Python (database PyPA)"
+    executables = ("pip-audit",)
+    install = {"any": "pip install pip-audit"}
+
+    def _targets(self, ctx):
+        return [r for r in ctx.requirement_files
+                if PurePosixPath(r).name.startswith("requirements") and r.endswith(".txt")]
+
+    def applicable(self, ctx):
+        return bool(self._targets(ctx)), "nessun requirements*.txt"
+
+    def scan(self, exe, ctx, cfg, workdir):
+        out = []
+        for req in self._targets(ctx):
+            res = run([exe, "-r", req, "-f", "json", "--progress-spinner", "off"], cwd=ctx.root, timeout=1800)
+            _check(res)
+            start = res.stdout.find("{")
+            out += parse_pip_audit(res.stdout[start:] if start >= 0 else "", ctx, req)
+        return out, "risolve le dipendenze: richiede rete"
+
+
+def parse_pip_audit(text, ctx, req):
+    data = _load_json(text, {})
+    deps = data.get("dependencies", data) if isinstance(data, dict) else data
+    out = []
+    for d in deps or []:
+        for v in d.get("vulns") or []:
+            fixes = v.get("fix_versions") or []
+            msg = f"{d.get('name')} {d.get('version')}: {(v.get('description') or v.get('id'))[:200]}"
+            msg += f" (corretto in {', '.join(fixes)})" if fixes else " (nessuna versione corretta)"
+            out.append(Finding(
+                tool="pip-audit", rule_id=v.get("id", "?"), message=msg,
+                severity=Severity.MEDIUM, category=Category.DEPENDENCY, path=req,
+                package=d.get("name"), aliases=list(v.get("aliases") or []),
+            ))
+    return out
+
+
+# ------------------------------------------------------------------- eslint
+_ESLINT_CONFIGS = ("eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts",
+                   ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml",
+                   ".eslintrc.yaml")
+
+
+class ESLint(Tool):
+    name = "eslint"
+    description = "JavaScript/TypeScript con la configurazione ESLint del progetto"
+    executables = ("eslint",)
+    install = {"any": "npm install --save-dev eslint (nel progetto)"}
+
+    def executable(self):
+        return getattr(self, "_local", None) or which("eslint")
+
+    def applicable(self, ctx):
+        if not (ctx.has_language("javascript") or ctx.has_language("typescript")):
+            return False, "nessun file JS/TS"
+        if not any((ctx.root / c).exists() for c in _ESLINT_CONFIGS):
+            return False, "il progetto non ha una configurazione ESLint"
+        local = ctx.root / "node_modules" / ".bin" / "eslint"
+        for cand in (local, local.with_suffix(".cmd")):
+            if cand.exists():
+                self._local = str(cand)
+        return True, ""
+
+    def scan(self, exe, ctx, cfg, workdir):
+        res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=1800)
+        _check(res)
+        return parse_eslint(res.stdout, ctx), ""
+
+
+def parse_eslint(text, ctx):
+    out = []
+    for f in _load_json(text, []):
+        for m in f.get("messages", []):
+            rid = m.get("ruleId") or "parse-error"
+            sec = rid.startswith(("security/", "no-eval", "no-implied-eval", "no-new-func"))
+            out.append(Finding(
+                tool="eslint", rule_id=rid, message=m.get("message", ""),
+                severity=Severity.MEDIUM if m.get("severity") == 2 else Severity.LOW,
+                category=Category.SECURITY if sec else Category.BUG,
+                path=ctx.rel(f.get("filePath")), line=m.get("line"),
+            ))
+    return out
+
+
+# ----------------------------------------------------------------- cppcheck
+class Cppcheck(Tool):
+    name = "cppcheck"
+    description = "C/C++: comportamenti indefiniti, errori di memoria"
+    executables = ("cppcheck",)
+    install = {"windows": "winget install Cppcheck.Cppcheck", "macos": "brew install cppcheck",
+               "linux": "apt install cppcheck"}
+
+    def applicable(self, ctx):
+        return ctx.has_language("c") or ctx.has_language("cpp"), "nessun file C/C++"
+
+    def scan(self, exe, ctx, cfg, workdir):
+        cmd = [exe, "--enable=warning,portability,performance", "--xml", "--xml-version=2",
+               "--quiet", "--inline-suppr"]
+        for e in cfg.exclude:
+            cmd += ["-i", e.rstrip("/")]
+        res = run(cmd + ["."], cwd=ctx.root, timeout=1800)
+        _check(res, ok_codes=(0,))
+        return parse_cppcheck(res.stderr, ctx), ""
+
+
+_CPP_SEV = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "portability": Severity.LOW,
+            "performance": Severity.LOW, "style": Severity.INFO, "information": Severity.INFO}
+
+
+def parse_cppcheck(xml_text, ctx):
+    start = xml_text.find("<?xml")
+    if start < 0:
+        return []
+    try:
+        # tcv: ignore[B314] XML generato da cppcheck sul computer locale, non ricevuto dall'esterno
+        root = ET.fromstring(xml_text[start:])
+    except ET.ParseError as exc:
+        raise ToolFailure(f"output XML non valido: {exc}") from exc
+    out = []
+    for err in root.iter("error"):
+        if err.get("severity") == "information":
+            continue
+        loc = err.find("location")
+        cwe = err.get("cwe")
+        out.append(Finding(
+            tool="cppcheck", rule_id=err.get("id", "?"), message=err.get("msg", ""),
+            severity=_CPP_SEV.get(err.get("severity"), Severity.LOW), category=Category.BUG,
+            path=ctx.rel(loc.get("file")) if loc is not None else None,
+            line=int(loc.get("line")) if loc is not None and loc.get("line") else None,
+            cwe=[f"CWE-{cwe}"] if cwe else [],
+        ))
+    return out
+
+
+# ------------------------------------------------------------ golangci-lint
+class GolangciLint(Tool):
+    name = "golangci-lint"
+    description = "Go: linter standard + gosec per la sicurezza"
+    executables = ("golangci-lint",)
+    install = {"windows": "winget install GolangCI.golangci-lint", "macos": "brew install golangci-lint",
+               "linux": "https://golangci-lint.run/welcome/install/"}
+
+    def applicable(self, ctx):
+        return any(PurePosixPath(f).name == "go.mod" for f in ctx.files), "nessun go.mod"
+
+    def scan(self, exe, ctx, cfg, workdir):
+        ver = self.version(exe) or ""
+        v2 = bool(re.search(r"version v?2\.", ver))
+        cmd = [exe, "run", "--output.json.path=stdout", "--show-stats=false"] if v2 else \
+              [exe, "run", "--out-format", "json"]
+        res = run(cmd + ["./..."], cwd=ctx.root, timeout=1800)
+        _check(res)
+        start = res.stdout.find("{")
+        return parse_golangci(res.stdout[start:] if start >= 0 else "", ctx), ""
+
+
+def parse_golangci(text, ctx):
+    data = _load_json(text, {})
+    out = []
+    for i in data.get("Issues") or []:
+        linter = i.get("FromLinter", "")
+        pos = i.get("Pos") or {}
+        sec = linter == "gosec"
+        out.append(Finding(
+            tool="golangci-lint", rule_id=f"{linter}", message=i.get("Text", ""),
+            severity=Severity.MEDIUM if sec else Severity.LOW,
+            category=Category.SECURITY if sec else Category.BUG,
+            path=ctx.rel(pos.get("Filename")), line=pos.get("Line"),
+        ))
+    return out

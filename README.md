@@ -20,16 +20,36 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 
 | Nome | Ruolo | Installazione |
 |---|---|---|
-| `opengrep` | SAST multi-linguaggio, taint tra funzioni (`--taint-intrafile`). Se manca usa `semgrep` CE | binario da [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
+| `opengrep` | SAST multi-linguaggio con taint tra funzioni (`--taint-intrafile`) + regole incluse. Se manca usa `semgrep` CE | [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
 | `pysa` | Taint analysis Python tra funzioni e file (sperimentale) | `pip install pyre-check` (Windows: solo WSL) |
 | `bandit` | SAST Python | `pip install bandit` |
 | `ruff` | Solo probabili difetti Python (non lo stile) | `pip install ruff` |
 | `clippy` | Linter Rust, consapevole della piattaforma | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
+| `eslint` | JS/TS, solo se il progetto ha una configurazione ESLint | `npm install --save-dev eslint` |
+| `cppcheck` | C/C++ | Windows: `winget install Cppcheck.Cppcheck` - macOS: `brew install cppcheck` |
+| `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
+| `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
 | `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report) | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
 | `trivy` | Vulnerabilita' note nelle dipendenze | macOS: `brew install trivy` - Windows: [releases](https://github.com/aquasecurity/trivy/releases) |
+| `osv-scanner` | Vulnerabilita' note (database OSV) | Windows: `winget install Google.OSVScanner` - macOS: `brew install osv-scanner` |
+| `pip-audit` | Vulnerabilita' note nei pacchetti Python | `pip install pip-audit` |
+| `checkov` | Infrastruttura come codice (Terraform, Kubernetes, Docker, CI) | `pip install checkov` |
+| `hadolint` | Dockerfile | Windows: `scoop install hadolint` - macOS: `brew install hadolint` |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
+| `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 
-`tcv tools` mostra cosa e' installato e come installare il resto.
+`tcv tools` mostra cosa e' installato e come installare il resto. Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
+
+### Regole incluse
+
+`src/tcv/rules/python-taint.yml` segue i dati che arrivano da fuori (input, argomenti, variabili d'ambiente, risposte di rete, socket) fino a:
+
+- comandi di shell (CWE-78)
+- `eval`/`exec`, `pickle`, `yaml.load` non sicuro (CWE-94, CWE-502)
+- testo di una query SQL (CWE-89); i parametri `?`/`%s` non vengono segnalati
+- percorsi di file (CWE-22)
+
+Piu' due controlli semplici: richieste di rete senza `timeout` e verifica TLS disattivata. `int()`, `float()`, `shlex.quote()` sono considerati sanificanti. Con Opengrep il percorso viene seguito anche attraverso le funzioni dello stesso file.
 
 ## Installazione
 
@@ -48,13 +68,33 @@ Su macOS il comando puo' chiamarsi `python3`.
 ## Uso
 
 ```
-tcv tools                          # strumenti disponibili
-tcv scan C:\percorso\progetto      # analizza una cartella
-tcv scan . --only bandit,gitleaks  # solo alcuni strumenti
-tcv scan . --fail-on high          # esce con codice 1 se ci sono problemi di sicurezza >= high (utile in CI)
+tcv tools                              # strumenti disponibili
+tcv init                               # crea un .tcv.toml commentato nel progetto
+tcv scan C:\percorso\progetto          # analizza una cartella
+tcv scan . --only bandit,gitleaks      # solo alcuni strumenti
+tcv scan . --format json,html,sarif,md # formati del report
+tcv scan . --baseline vecchio/report.json          # segna nuovi / gia presenti / risolti
+tcv scan . --baseline vecchio/report.json --fail-on high --only-new   # blocca solo i problemi nuovi
 ```
 
-Il report finisce in `<progetto>/tcv-report/`: `report.html` (da aprire nel browser) e `report.json`.
+Il report finisce in `<progetto>/tcv-report/`:
+
+| File | Uso |
+|---|---|
+| `report.html` | da aprire nel browser: filtri, codice attorno a ogni risultato, confronto |
+| `report.json` | dati completi; serve anche come `--baseline` per la scansione successiva |
+| `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code |
+| `report.md` | riepilogo da incollare in una pull request o in una nota |
+
+Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
+
+### Soppressioni nel codice
+
+```python
+sql = f"SELECT {col} FROM t WHERE id = ?"  # tcv: ignore[B608] colonne da elenco fisso, valori parametrizzati
+```
+
+Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato.
 
 ## Configurazione per progetto (`.tcv.toml`)
 
@@ -67,6 +107,13 @@ disable = ["ruff"]                 # strumenti da non eseguire
 
 [semgrep]
 config = ["p/python", "regole/nostre.yml"]   # regole Opengrep/Semgrep (default: p/default)
+
+[gate]
+fail_on = "high"   # tcv scan esce con codice 1 se ci sono problemi di sicurezza >= high
+only_new = true    # con --baseline, solo quelli nuovi
+
+[complexity]
+threshold = 15
 
 [[suppress]]
 rule = "B608"
@@ -112,6 +159,5 @@ La CI esegue i test su Linux, Windows e macOS a ogni push.
 
 ## Prossimi passi previsti
 
-- Revisione dei risultati con Claude (lettura del codice attorno a ogni segnalazione)
+- Revisione assistita dei risultati (lettura del codice attorno a ogni segnalazione)
 - Regole Opengrep specifiche per i progetti (sorgenti e punti pericolosi propri)
-- Confronto tra due scansioni (nuovi / risolti)

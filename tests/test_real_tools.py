@@ -174,3 +174,24 @@ def test_real_dependency_scanners_are_merged(tmp_path):
             & {x.upper() for x in [f.rule_id, *f.aliases]}]
     assert len(hits) == 1, [(f.tool, f.rule_id, f.aliases) for f in hits]
     assert {hits[0].tool, *hits[0].also_reported_by} == set(names)
+
+
+JS_ACROSS_FUNCTIONS = ("const { exec } = require('child_process');\n"
+                       "function runIt(cmd) {\n"
+                       "  exec('ls ' + cmd);\n"
+                       "}\n"
+                       "app.get('/a', (req, res) => { runIt(req.query.name); });\n")
+
+
+def test_real_opengrep_follows_javascript_across_functions(tmp_path):
+    """Opengrep with --taint-intrafile follows the data from the route to the helper."""
+    _need("opengrep")
+    if "opengrep" not in Path(TOOLS["opengrep"].executable()).name:
+        pytest.skip("semgrep segue i dati solo dentro una funzione")
+    root, work = _project(tmp_path / "p", {"app.js": JS_ACROSS_FUNCTIONS}), tmp_path / "w"
+    work.mkdir()
+    run = TOOLS["opengrep"].execute(build_context(root), _config(), work)
+    assert run.state is ToolState.OK, run.detail
+    hits = [f for f in run.findings if f.rule_id == "tcv-js-external-to-shell"]
+    assert [f.line for f in hits] == [3], [(f.rule_id, f.line) for f in run.findings]
+    print("percorso dei dati:", hits[0].trace)  # nel log della CI: mostra se Opengrep lo fornisce

@@ -225,3 +225,63 @@ def test_cppcheck_skips_a_broken_copy(tmp_path, monkeypatch):
         assert extra.Cppcheck().executable() is None
     finally:
         extra._cppcheck_works.cache_clear()
+
+
+JS_APP = """const express = require('express');
+const { exec, execFile } = require('child_process');
+const fs = require('fs');
+const app = express();
+app.get('/a', (req, res) => {
+  const name = req.query.name;
+  exec(`git log ${name}`);
+  execFile('git', ['log', name]);
+  const id = parseInt(req.params.id);
+  db.query('SELECT * FROM t WHERE id = ' + id);
+  db.query('SELECT * FROM u WHERE n = ' + req.body.n);
+  db.query('SELECT * FROM u WHERE n = ?', [req.body.n]);
+  fs.readFile('/data/' + req.query.f, () => {});
+  res.redirect(req.query.next);
+  fetch(req.body.url);
+  eval(req.body.code);
+  /x/.exec(req.query.q);
+});
+"""
+TS_PAGE = """const q: string = location.search;
+const el = document.getElementById('x') as HTMLElement;
+el.innerHTML = q;
+el.textContent = q;
+el.innerHTML = DOMPurify.sanitize(q);
+document.write(location.hash);
+"""
+
+
+@pytest.mark.skipif(not which("opengrep", "semgrep"), reason="opengrep/semgrep non installato")
+def test_bundled_js_rules_on_real_engine(tmp_path):
+    import subprocess
+    (tmp_path / "app.js").write_text(JS_APP, encoding="utf-8")
+    (tmp_path / "page.ts").write_text(TS_PAGE, encoding="utf-8")
+    exe = which("opengrep", "semgrep")
+    flags = ["--metrics=off"] if "semgrep" in Path(exe).name else []
+    cp = subprocess.run([exe, "scan", "--json", "--quiet", *flags, "--config",
+                         str(BUNDLED_RULES / "javascript-taint.yml"), str(tmp_path)],
+                        capture_output=True, text=True, encoding="utf-8")
+    found = sorted((Path(r["path"]).name, r["start"]["line"], r["check_id"].rsplit(".", 1)[-1])
+                   for r in json.loads(cp.stdout)["results"])
+    assert found == [("app.js", 7, "tcv-js-external-to-shell"), ("app.js", 11, "tcv-js-external-to-sql-text"),
+                     ("app.js", 13, "tcv-js-external-to-path"), ("app.js", 14, "tcv-js-external-to-redirect"),
+                     ("app.js", 15, "tcv-js-external-to-request"), ("app.js", 16, "tcv-js-external-to-code"),
+                     ("page.ts", 3, "tcv-js-external-to-html"), ("page.ts", 6, "tcv-js-external-to-html")]
+
+
+def test_dataflow_trace_becomes_the_data_path(ctx):
+    from tcv.tools.semgrep import parse
+    loc = lambda line: {"path": str(ctx.root / "src" / "db.py"), "start": {"line": line, "col": 1}}  # noqa: E731
+    report = {"results": [{"check_id": "x.tcv-js-external-to-shell", "path": "src/db.py", "start": {"line": 9},
+                           "extra": {"message": "m", "severity": "ERROR", "metadata": {"category": "security"},
+                                     "dataflow_trace": {
+                                         "taint_source": ["CliLoc", [loc(2), "req.query"]],
+                                         "intermediate_vars": [{"location": loc(5), "content": "name"}],
+                                         "taint_sink": ["CliCall", [[loc(9), "exec(cmd)"], [], ["CliLoc", [loc(9), "exec(cmd)"]]]],
+                                     }}}]}
+    (f,), _ = parse(json.dumps(report), ctx)
+    assert f.trace == [["src/db.py", 2, "req.query"], ["src/db.py", 5, "name"], ["src/db.py", 9, "exec(cmd)"]]

@@ -1,0 +1,159 @@
+"""Built-in secret scanner: works without installing anything.
+
+It covers the files on disk, not the Git history (gitleaks does). Two levels:
+
+- known formats (cloud keys, bot tokens, private keys...): a precise pattern,
+  reported as high;
+- generic assignments (`password = "..."`): reported as medium, only when the
+  value looks random and is not a placeholder.
+
+The secret never enters the report: only its kind and position. A file ignored
+by Git (e.g. `.env`) is where secrets should be, so it is reported as info.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from pathlib import Path, PurePosixPath
+
+from tcv.config import Config
+from tcv.context import LOCKFILES, ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.runner import run, which
+from tcv.tools.base import Tool
+
+MAX_BYTES = 1_000_000
+MAX_LINE = 2_000  # longer lines are minified code or data
+SKIP_EXT = {
+    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".bmp", ".pdf", ".zip", ".gz", ".xz", ".7z", ".tar",
+    ".exe", ".dll", ".so", ".dylib", ".ex4", ".ex5", ".whl", ".pyc", ".woff", ".woff2", ".ttf", ".otf",
+    ".mp3", ".mp4", ".wav", ".db", ".sqlite", ".parquet", ".npy", ".npz", ".pkl", ".svg", ".map",
+}
+
+_B64 = r"[A-Za-z0-9_\-]"
+# (rule id, what it is, cheap text that must be on the line, pattern)
+KNOWN: list[tuple[str, str, str, re.Pattern]] = [
+    ("private-key", "chiave privata", "PRIVATE KEY",
+     re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----")),
+    ("aws-access-key", "chiave di accesso AWS", "A",
+     re.compile(r"\b((?:AKIA|ASIA)[A-Z2-7]{16})\b")),
+    ("github-token", "token GitHub", "gh", re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{36,})\b")),
+    ("github-token", "token GitHub", "github_pat_", re.compile(r"\b(github_pat_[A-Za-z0-9_]{60,})\b")),
+    ("gitlab-token", "token GitLab", "glpat-", re.compile(rf"\b(glpat-{_B64}{{20,}})")),
+    ("slack-token", "token Slack", "xox", re.compile(r"\b(xox[abeoprs]-[A-Za-z0-9-]{20,})")),
+    ("slack-webhook", "webhook Slack", "hooks.slack.com",
+     re.compile(r"(https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,})")),
+    ("discord-webhook", "webhook Discord", "/api/webhooks/",
+     re.compile(rf"(https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d{{17,20}}/{_B64}{{60,}})")),
+    ("telegram-bot-token", "token di un bot Telegram", ":AA", re.compile(rf"(?<!\d)(\d{{8,10}}:AA{_B64}{{33}})(?![\w-])")),
+    ("stripe-key", "chiave Stripe di produzione", "k_live_", re.compile(r"\b([rs]k_live_[A-Za-z0-9]{20,})\b")),
+    ("google-api-key", "chiave API Google", "AIza", re.compile(rf"\b(AIza{_B64}{{35}})(?![\w-])")),
+    ("ai-service-key", "chiave di un servizio IA", "sk-",
+     re.compile(rf"(?<![\w-])(sk-(?:[a-z]+\d*-)+{_B64}{{40,}}|sk-[A-Za-z0-9]{{48}})(?![\w-])")),
+    ("sendgrid-key", "chiave SendGrid", "SG.", re.compile(rf"\b(SG\.{_B64}{{22}}\.{_B64}{{43}})(?![\w-])")),
+    ("npm-token", "token npm", "npm_", re.compile(r"\b(npm_[A-Za-z0-9]{36})\b")),
+    ("pypi-token", "token PyPI", "pypi-", re.compile(rf"\b(pypi-AgE{_B64}{{50,}})")),
+    ("password-in-url", "password dentro un indirizzo", "://",
+     re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s:/@\"'<>{}$%]+:([^\s:/@\"'<>{}$%]{6,})@[\w.\-]+", re.I)),
+]
+
+_GENERIC = re.compile(
+    r"""(?P<name>[\w.\-]*(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\w\-]*)
+        ["']?\]?\s*(?::\s*\w+\s*)?(?:=|:|=>)\s*
+        (?:[rbuRBU]{0,2}(?P<q>["'])(?P<quoted>[^"'\s]{8,200})(?P=q)|(?P<bare>[^\s"'#;,(){}\[\]]{16,200})\s*(?:[;\#].*)?$)""",
+    re.I | re.X)
+_BARE_VALUES = (".env", ".ini", ".cfg", ".conf", ".properties", ".yml", ".yaml", ".toml")
+_PLACEHOLDER = re.compile(
+    r"example|esempio|sample|changeme|change[_-]me|placeholder|dummy|fake|mock|test|your|tuo|tua|insert|inserisci|"
+    r"redacted|xxx|\*\*\*|\.\.\.|<|\$\{|\{\{|%\(|1234567|abcdef|password|secret|token", re.I)
+# Names that end like this hold a reference to a secret, not the secret.
+_NOT_A_SECRET = re.compile(r"(?:name|path|file|url|uri|type|field|header|prefix|env|var|id|label|len|length|ttl|regex|pattern)$", re.I)
+
+
+def entropy(text: str) -> float:
+    """Shannon entropy in bits per character (random base64 is above 4)."""
+    n = len(text)
+    return -sum(c / n * math.log2(c / n) for c in Counter(text).values()) if n else 0.0
+
+
+def looks_random(value: str) -> bool:
+    if _PLACEHOLDER.search(value) or not re.search(r"\d", value) or not re.search(r"[A-Za-z]", value):
+        return False
+    if re.fullmatch(r"[\w.\-]+\.\w{1,5}|[a-z]+(?:[_\-./:][a-z0-9]+)+|v?\d+(?:\.\d+)+.*", value):
+        return False  # file name, dotted or dashed identifier, version
+    return entropy(value) >= (3.0 if len(value) < 16 else 3.4)
+
+
+def check_line(line: str, bare_values: bool = False) -> tuple[str, str, Severity] | None:
+    """(rule, what it is, severity) of the secret on this line, if any."""
+    for rule, label, hint, pattern in KNOWN:
+        if hint not in line:
+            continue
+        m = pattern.search(line)
+        if not m:
+            continue
+        value = m.group(1) if pattern.groups else ""
+        if rule == "password-in-url":
+            if _PLACEHOLDER.search(value) or value.lower() in ("postgres", "pass", "admin", "user", "root"):
+                continue
+            return rule, label, Severity.HIGH
+        if value and (re.search(r"EXAMPLE|(.)\1{7}", value) or entropy(value) < 3.0):
+            continue  # documentation samples such as AKIAIOSFODNN7EXAMPLE
+        return rule, label, Severity.HIGH
+    for m in _GENERIC.finditer(line):
+        value = m.group("quoted") or (m.group("bare") if bare_values else None)
+        if value and not _NOT_A_SECRET.search(m.group("name")) and looks_random(value):
+            return "generic-secret", f"valore riservato in '{m.group('name')}'", Severity.MEDIUM
+    return None
+
+
+def _git_ignored(ctx: ProjectContext, paths: list[str]) -> set[str]:
+    git = which("git")
+    if not (ctx.is_git_repo and git and paths):
+        return set()
+    out: set[str] = set()
+    for i in range(0, len(paths), 100):  # command line length limit on Windows
+        res = run([git, "-c", "core.quotepath=off", "check-ignore", "--", *paths[i:i + 100]], cwd=ctx.root, timeout=60)
+        out |= {p.strip().strip('"') for p in res.stdout.splitlines()}
+    return out
+
+
+class Secrets(Tool):
+    name = "secrets"
+    description = "Interno: password, chiavi e token scritti nei file (senza la storia Git)"
+    builtin = True
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        out: list[Finding] = []
+        for rel in ctx.files:
+            name = PurePosixPath(rel).name
+            ext = PurePosixPath(rel).suffix.lower()
+            if ext in SKIP_EXT or name in LOCKFILES or ".min." in name:
+                continue
+            full = ctx.root / rel
+            try:
+                if full.stat().st_size > MAX_BYTES:
+                    continue
+                raw = full.read_bytes()
+            except OSError:
+                continue
+            if b"\0" in raw[:4096]:
+                continue  # binary
+            bare = name.startswith(".env") or ext in _BARE_VALUES
+            for n, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
+                hit = check_line(line, bare) if len(line) <= MAX_LINE else None
+                if hit:
+                    rule, label, sev = hit
+                    out.append(Finding(
+                        tool=self.name, rule_id=rule, severity=sev, category=Category.SECRET, path=rel, line=n,
+                        message=f"{label} nel file: chi legge il codice puo' usarla. Spostarla in una variabile "
+                                "d'ambiente e sostituirla, perche' va considerata gia' nota",
+                        cwe=["CWE-798"], confidence="high" if sev is Severity.HIGH else "medium"))
+        ignored = _git_ignored(ctx, sorted({f.path for f in out if f.path}))
+        for f in out:
+            if f.path in ignored:
+                f.original_severity, f.severity = f.severity, Severity.INFO
+                f.notes.append("Gravita' ridotta: il file e' ignorato da Git, quindi non viene pubblicato")
+        return out, "solo i file attuali: per la storia Git serve gitleaks" if ctx.is_git_repo else ""

@@ -37,6 +37,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `pip-audit` | Vulnerabilita' note nei pacchetti Python | `pip install pip-audit` |
 | `checkov` | Infrastruttura come codice (Terraform, Kubernetes, Docker, CI) | `pip install checkov` |
 | `hadolint` | Dockerfile | Windows: `winget install hadolint.hadolint` - macOS: `brew install hadolint` |
+| `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |

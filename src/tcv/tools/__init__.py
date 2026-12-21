@@ -11,6 +11,7 @@ from tcv.tools.tests_runner import Tests
 from tcv.tools.pysa import Pysa
 from tcv.tools.pytypes import Mypy, Vulture
 from tcv.tools.ruff import Ruff
+from tcv.tools.secrets import Secrets
 from tcv.tools.semgrep import Opengrep
 from tcv.tools.supplychain import SupplyChain
 from tcv.tools.trivy import Trivy
@@ -24,7 +25,7 @@ def all_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        SupplyChain(), Dependencies(), Complexity(), Logic(),
+        Secrets(), SupplyChain(), Dependencies(), Complexity(), Logic(),
         # project test suite (opt-in)
         Tests(),
     ]

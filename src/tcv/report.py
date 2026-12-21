@@ -54,7 +54,10 @@ def render_html(result: ScanResult) -> str:
                 f"<span class='{'hl' if n == f.line else ''}'>{n:>5}  {escape(t)}</span>\n"
                 for n, t in f.snippet)
             snippet = f"<details><summary>codice</summary><pre>{code}</pre></details>"
-        badge = (f" <span class='badge {f.baseline}'>{'nuovo' if f.baseline == 'new' else 'gia presente'}</span>"
+        rv = ""
+        if f.review:
+            rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>"
+        badge = rv + (f" <span class='badge {f.baseline}'>{'nuovo' if f.baseline == 'new' else 'gia presente'}</span>"
                  if f.baseline else "")
         return (
             f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
@@ -112,6 +115,7 @@ pre{{background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;overflow:aut
 pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 .badge{{font-size:11px;border-radius:4px;padding:0 5px;margin-left:4px;background:#e5e7eb}}
 .badge.new{{background:#fee2e2;color:#991b1b}}
+.badge.rv{{background:#dbeafe;color:#1e3a8a}}
 .filters{{display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}}
 </style></head><body><main>
 <h1>THE CODE VERIFIER &ndash; {escape(result.root.name)}</h1>

@@ -34,7 +34,7 @@ def to_sarif(result: ScanResult) -> dict:
             "message": {"text": f.message + ("\n" + "\n".join(f.notes) if f.notes else "")},
             "partialFingerprints": {"tcv/v1": f.fingerprint or ""},
             "properties": {"severity": f.severity.value, "category": f.category.value,
-                           "alsoReportedBy": f.also_reported_by},
+                           "alsoReportedBy": f.also_reported_by, "review": f.review},
         }
         if f.path:
             loc = {"artifactLocation": {"uri": f.path, "uriBaseId": "%SRCROOT%"}}

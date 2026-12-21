@@ -52,13 +52,18 @@ def cmd_tools(args) -> int:
     return 0
 
 
-FORMATS = ("json", "html", "sarif", "md")
+FORMATS = ("json", "html", "sarif", "md", "review")
 
 
 def cmd_scan(args) -> int:
     from tcv.engine import gate_failures, scan
     from tcv.report import write_html, write_json, write_markdown
+    from tcv.review import render_review_document
     from tcv.sarif import write_sarif
+
+    def write_review(result, path):
+        path.write_text(render_review_document(result, result.source), encoding="utf-8")
+        return path
 
     root = Path(args.path)
     out_dir = Path(args.out) if args.out else root / "tcv-report"
@@ -87,7 +92,8 @@ def cmd_scan(args) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     writers = {"json": (write_json, "report.json"), "html": (write_html, "report.html"),
-               "sarif": (write_sarif, "report.sarif"), "md": (write_markdown, "report.md")}
+               "sarif": (write_sarif, "report.sarif"), "md": (write_markdown, "report.md"),
+               "review": (write_review, "review.md")}
     for fmt in formats:
         fn, name = writers[fmt]
         written.append(fn(result, out_dir / name))
@@ -103,6 +109,9 @@ def cmd_scan(args) -> int:
         print(line)
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100")
     print(f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}")
+    if result.reviews_applied or "review" in formats:
+        pending = sum(1 for f in result.active if not f.review)
+        print(f"Revisione: {result.reviews_applied} verdetti applicati, {pending} risultati da rivedere")
     if result.baseline:
         b = result.baseline
         print(f"Rispetto al confronto: {b.new} nuovi, {b.existing} gia presenti, {len(b.resolved)} risolti")
@@ -133,6 +142,22 @@ def cmd_init(args) -> int:
     return 0
 
 
+def cmd_review_apply(args) -> int:
+    from tcv.review import REVIEWS_FILENAME, store_verdicts, validate_verdicts
+
+    try:
+        data = json.loads(Path(args.verdicts).read_text(encoding="utf-8"))
+        verdicts = validate_verdicts(data)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return 2
+    root = Path(args.project)
+    added, updated = store_verdicts(root, verdicts)
+    print(f"{root / REVIEWS_FILENAME}: {added} verdetti aggiunti, {updated} aggiornati")
+    print("Rilanciare `tcv scan` per vedere il report con i verdetti applicati.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tcv",
@@ -160,6 +185,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--quiet", action="store_true")
     s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
     s.set_defaults(func=cmd_scan)
+
+    r = sub.add_parser("review", help="revisione assistita dei risultati")
+    rsub = r.add_subparsers(dest="review_command", required=True)
+    ra = rsub.add_parser("apply", help="salva nel progetto i verdetti di un file JSON")
+    ra.add_argument("verdicts", help="file JSON con la lista 'reviews'")
+    ra.add_argument("--project", default=".", help="cartella del progetto (default: .)")
+    ra.set_defaults(func=cmd_review_apply)
 
     i = sub.add_parser("init", help="crea un .tcv.toml di esempio nel progetto")
     i.add_argument("path", nargs="?", default=".")

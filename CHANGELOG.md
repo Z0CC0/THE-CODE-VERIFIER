@@ -9,6 +9,16 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.2] - 2026-12-21
+
+### Aggiunto
+- Revisione assistita: `tcv scan --format review` produce `review.md` con ogni risultato
+  da rivedere, il suo id e il codice attorno; `tcv review apply <verdetti.json>` salva i
+  verdetti (`false_positive`, `confirmed`, `uncertain`, motivo obbligatorio, gravita' e
+  correzione facoltative) in `.tcv-reviews.json`.
+- Le scansioni successive applicano i verdetti finche' il codice segnalato non cambia;
+  report HTML, JSON e SARIF mostrano il verdetto, il riepilogo indica i risultati da rivedere.
+
 ## [0.1.1] - 2026-12-21
 
 ### Aggiunto

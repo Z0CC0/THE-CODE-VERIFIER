@@ -17,6 +17,7 @@ from tcv.context import ProjectContext, build_context
 from tcv.dedup import deduplicate
 from tcv.enrich import SourceCache, apply_inline_suppressions, assign_fingerprints, attach_snippets
 from tcv.filters import triage
+from tcv.review import apply_reviews, load_reviews
 from tcv.models import Finding, Status, ToolRun, ToolState
 from tcv.scoring import Scores, compute
 from tcv.tools import Tool, all_tools
@@ -32,6 +33,8 @@ class ScanResult:
     findings: list[Finding]
     scores: Scores
     baseline: BaselineDiff | None = None
+    reviews_applied: int = 0
+    source: object = None  # SourceCache, used by the review document
     platform: str = field(default_factory=lambda: f"{platform.system()} {platform.machine()}")
 
     @property
@@ -73,6 +76,8 @@ class ScanResult:
             "summary": {
                 "active": len(self.active),
                 "suppressed": len(self.suppressed),
+                "reviews_applied": self.reviews_applied,
+                "pending_review": sum(1 for f in self.active if not f.review),
             },
             "findings": [f.to_dict() for f in sorted(
                 self.findings,
@@ -132,8 +137,10 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     findings = deduplicate(findings)
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
+    applied = apply_reviews(findings, load_reviews(root))
     diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
-    return ScanResult(root, started, ctx, cfg, runs, findings, compute(findings), diff)
+    return ScanResult(root, started, ctx, cfg, runs, findings, compute(findings), diff,
+                      reviews_applied=applied, source=src)
 
 
 def gate_failures(result: ScanResult, fail_on: str | None, only_new: bool) -> list[Finding]:

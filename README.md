@@ -85,8 +85,31 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `report.json` | dati completi; serve anche come `--baseline` per la scansione successiva |
 | `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code |
 | `report.md` | riepilogo da incollare in una pull request o in una nota |
+| `review.md` | documento per la revisione assistita (vedi sotto) |
 
 Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
+
+### Revisione assistita
+
+Gli strumenti non sanno se una segnalazione e' reale nel tuo contesto. La revisione serve a deciderlo una volta, in modo che resti valida finche' il codice non cambia.
+
+1. `tcv scan . --format json,html,review` produce anche `review.md`: ogni risultato da rivedere con il suo id, il codice attorno e il formato della risposta.
+2. Una persona o un assistente IA lo legge e scrive i verdetti in un file JSON:
+
+```json
+{"reviews": [
+  {"fingerprint": "9e6e6d85fcb3643534d0", "verdict": "false_positive",
+   "reason": "col e' verificato contro l'elenco fisso ALLOWED; il valore passa come ?"},
+  {"fingerprint": "2f6e1bb3742adc6631b2", "verdict": "confirmed", "severity": "high",
+   "reason": "la variabile d'ambiente entra nel testo della query",
+   "fix": "conn.execute(\"SELECT ... WHERE s = ?\", (sym,))"}
+]}
+```
+
+3. `tcv review apply verdetti.json` li salva in `.tcv-reviews.json` nel progetto (da tenere nel repository).
+4. Dalla scansione successiva i falsi positivi sono soppressi con il motivo, i confermati mostrano la correzione proposta e il report indica quanti risultati restano da rivedere.
+
+Se il codice segnalato cambia, il suo id cambia e il risultato torna da rivedere. Verdetti: `false_positive`, `confirmed`, `uncertain`; il motivo e' obbligatorio.
 
 ### Soppressioni nel codice
 
@@ -159,5 +182,4 @@ La CI esegue i test su Linux, Windows e macOS a ogni push.
 
 ## Prossimi passi previsti
 
-- Revisione assistita dei risultati (lettura del codice attorno a ogni segnalazione)
 - Regole Opengrep specifiche per i progetti (sorgenti e punti pericolosi propri)

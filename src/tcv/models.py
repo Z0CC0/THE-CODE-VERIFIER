@@ -96,6 +96,7 @@ class Finding:
     snippet: list[list] = field(default_factory=list)  # [[line_no, text], ...]
     fingerprint: str | None = None          # stable id across scans
     baseline: str | None = None             # "new" / "existing" when compared
+    review: dict | None = None              # verdict from an assisted review
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED

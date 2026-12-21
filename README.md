@@ -175,6 +175,44 @@ sql = f"SELECT {col} FROM t WHERE id = ?"  # tcv: ignore[B608] colonne da elenco
 
 Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato.
 
+## Integrazione con GitHub e Git
+
+### Azione per i workflow
+
+Nei tuoi altri repository:
+
+```yaml
+# .github/workflows/tcv.yml
+name: Verifica codice
+on: [push, pull_request]
+permissions:
+  contents: read
+  pull-requests: write   # per il commento sulle pull request
+jobs:
+  tcv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Z0CC0/THE-CODE-VERIFIER@main
+        with:
+          fail-on: high              # facoltativo: fa fallire il job
+          extra-tools: semgrep,pip-audit
+```
+
+Fa: installazione, scansione, riepilogo nella pagina del workflow, commento aggiornato sulla pull request, report come artifact, errori annotati sulle righe del codice. Uscite: `security`, `quality`, `active`, `report-dir`.
+
+Poiche' questo repository e' privato, gli altri repository possono usare l'azione solo dopo aver abilitato in questo repository: Settings > Actions > General > Access > "Accessible from repositories owned by the user".
+
+### Hook prima del commit
+
+```
+tcv hook install              # blocca i commit con nuovi problemi di sicurezza >= high
+tcv hook install --fail-on medium
+tcv hook uninstall
+```
+
+Usa solo gli strumenti veloci. Se esiste `tcv-report/report.json`, blocca solo i problemi **nuovi** rispetto a quel report. Per saltarlo una volta: `git commit --no-verify`. In alternativa e' disponibile l'hook per il framework pre-commit (`id: tcv`).
+
 ## Configurazione per progetto (`.tcv.toml`)
 
 File opzionale nella cartella del progetto analizzato:

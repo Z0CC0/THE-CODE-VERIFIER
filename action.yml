@@ -1,0 +1,142 @@
+name: THE CODE VERIFIER
+description: Analisi statica con filtro del rumore basato sul contesto, punteggio pesato e report.
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Cartella da analizzare
+    default: "."
+  fail-on:
+    description: "Gravita' che fa fallire il job (critical, high, medium, low, info). Vuoto = mai"
+    default: ""
+  formats:
+    description: Formati del report
+    default: "json,html,sarif,md,review"
+  only:
+    description: Esegui solo questi strumenti (separati da virgola). Vuoto = tutti quelli disponibili
+    default: ""
+  skip:
+    description: Salta questi strumenti
+    default: ""
+  extra-tools:
+    description: "Strumenti Python da installare con pip prima della scansione (es. semgrep,pip-audit,checkov)"
+    default: "semgrep"
+  python-version:
+    description: Versione di Python
+    default: "3.12"
+  comment-on-pr:
+    description: Pubblica o aggiorna un commento con il riepilogo nelle pull request (richiede pull-requests write)
+    default: "true"
+  upload-artifact:
+    description: Carica la cartella del report come artifact
+    default: "true"
+
+outputs:
+  security:
+    description: Punteggio di sicurezza (0-100)
+    value: ${{ steps.scan.outputs.security }}
+  quality:
+    description: Punteggio dei probabili difetti (0-100)
+    value: ${{ steps.scan.outputs.quality }}
+  active:
+    description: Numero di risultati attivi
+    value: ${{ steps.scan.outputs.active }}
+  report-dir:
+    description: Cartella del report
+    value: ${{ steps.scan.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Installa THE CODE VERIFIER
+      shell: bash
+      env:
+        EXTRA: ${{ inputs.extra-tools }}
+      run: |
+        python -m pip install --quiet "${{ github.action_path }}[scanners]"
+        if [ -n "$EXTRA" ]; then
+          python -m pip install --quiet $(echo "$EXTRA" | tr ',' ' ')
+        fi
+
+    - name: Scansione
+      id: scan
+      shell: bash
+      env:
+        TCV_PATH: ${{ inputs.path }}
+        TCV_FAIL_ON: ${{ inputs.fail-on }}
+        TCV_FORMATS: ${{ inputs.formats }}
+        TCV_ONLY: ${{ inputs.only }}
+        TCV_SKIP: ${{ inputs.skip }}
+      run: |
+        out="${RUNNER_TEMP}/tcv-report"
+        args=(scan "$TCV_PATH" --out "$out" --format "$TCV_FORMATS" --no-history)
+        [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
+        [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
+        set +e
+        tcv "${args[@]}"
+        code=$?
+        set -e
+        python - "$out/report.json" >> "$GITHUB_OUTPUT" <<'EOF'
+        import json, sys
+        d = json.load(open(sys.argv[1], encoding="utf-8"))
+        print(f"security={d['scores']['security']}")
+        print(f"quality={d['scores']['quality']}")
+        print(f"active={d['summary']['active']}")
+        EOF
+        echo "report-dir=$out" >> "$GITHUB_OUTPUT"
+        if [ -f "$out/report.md" ]; then cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ "$code" -gt 1 ]; then exit "$code"; fi
+
+    - name: Commento sulla pull request
+      if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && hashFiles(format('{0}/tcv-report/report.md', runner.temp)) != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+        REPORT: ${{ steps.scan.outputs.report-dir }}/report.md
+      run: |
+        marker="<!-- tcv-report -->"
+        body="$(printf '%s\n%s' "$marker" "$(cat "$REPORT")")"
+        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+             --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
+        else
+          gh api "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+        fi
+
+    - name: Carica il report
+      if: inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: tcv-report
+        path: ${{ steps.scan.outputs.report-dir }}
+        retention-days: 14
+
+    - name: Soglia
+      if: inputs.fail-on != ''
+      shell: bash
+      env:
+        TCV_FAIL_ON: ${{ inputs.fail-on }}
+        REPORT: ${{ steps.scan.outputs.report-dir }}/report.json
+      run: |
+        python - "$REPORT" "$TCV_FAIL_ON" <<'EOF'
+        import json, sys
+        rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+        d = json.load(open(sys.argv[1], encoding="utf-8"))
+        sec = {"security", "dependency", "secret", "supply-chain"}
+        hits = [f for f in d["findings"] if f["status"] == "active" and f["category"] in sec
+                and rank[f["severity"]] >= rank[sys.argv[2]]]
+        if hits:
+            print(f"::error::{len(hits)} risultati di sicurezza >= {sys.argv[2]}")
+            for f in hits[:20]:
+                print(f"::error file={f['path']},line={f['line'] or 1}::{f['tool']}/{f['rule_id']}: {f['message'][:200]}")
+            sys.exit(1)
+        EOF

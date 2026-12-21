@@ -10,6 +10,7 @@ from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, 
                              PipAudit, ShellCheck)
 from tcv.tools.flow import Flow
 from tcv.tools.gitleaks import Gitleaks
+from tcv.tools.guida import Guida
 from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psalm, RuboCop,
                                  SpotBugs)
 from tcv.tools.logic import Logic
@@ -40,7 +41,7 @@ def builtin_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Supabase(),
+        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),
     ]

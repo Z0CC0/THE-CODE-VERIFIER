@@ -51,6 +51,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `hadolint` | Dockerfile | Windows: `winget install hadolint.hadolint` - macOS: `brew install hadolint` |
 | `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
 | `flow` | Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose | incluso |
+| `guida` | Interno: il programma rispetta il sistema dei comandi? Controlla `AGENTS.md`, i lanciatori `<nome>.cmd`/`<nome>.sh`, `.gitattributes`, e poi lancia il comando da terminale su dati provvisori: `commands`, `describe`, `stato`, `eventi`, `inspect`, i messaggi d'errore e `--json`. Parte solo nei progetti con il sistema dei comandi; esegue il programma, quindi non con `--untrusted` | incluso |
 | `supabase` | Interno: tabelle senza RLS, policy sempre vere, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser (vedi sotto) | incluso |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti (npm, Cargo, Composer, Bundler, Go, Pipfile, Poetry), azioni CI e immagini Docker o compose non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |

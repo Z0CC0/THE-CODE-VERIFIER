@@ -46,6 +46,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n`
 | `impostazioni.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
 | `strumenti.elenco stato=missing` | cosa manca e come installarlo |
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
+| `correzioni.elenco` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, versioni dei requisiti, digest delle immagini); elenco prima, poi applica |
 | `risultati.esporta formati=md,sarif` | riscrive il report in altri formati senza rifare la scansione |
 
 ## Uno script `run`

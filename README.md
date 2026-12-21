@@ -130,7 +130,6 @@ L'analisi statica classica cerca vulnerabilita'; gli errori di logica richiedono
 
 | Controllo | Esempio di errore trovato |
 |---|---|
-| `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | `s.strip()` su una riga da sola (non fa nulla), `if prezzo == 0.1`, `orders.remove(o)` dentro `for o in orders` |
 | `ruff` (regole aggiunte) | `except: pass` che nasconde i fallimenti, `datetime.now()` senza fuso orario, task asyncio persi |
 | `tests` (opzionale) | test che falliscono; funzioni complesse che nessun test esegue mai |

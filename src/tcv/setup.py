@@ -1,0 +1,119 @@
+"""`tcv setup`: install missing scanners with the system package manager.
+
+Package ids come from the package managers' public catalogues. Nothing is
+installed without an explicit confirmation (interactive prompt or --yes).
+"""
+
+from __future__ import annotations
+
+import subprocess  # tcv: ignore[B404] avvia i gestori di pacchetti; mai con shell=True
+import sys
+from dataclasses import dataclass
+
+from tcv.runner import which
+from tcv.tools import all_tools
+from tcv.tools.base import current_os
+from tcv.models import ToolState
+
+PIP = "pip"
+WINGET = "winget"
+BREW = "brew"
+
+# tool name -> {manager: package id}
+PACKAGES: dict[str, dict[str, str]] = {
+    "bandit": {PIP: "bandit"},
+    "ruff": {PIP: "ruff"},
+    "pip-audit": {PIP: "pip-audit"},
+    "checkov": {PIP: "checkov"},
+    "pysa": {PIP: "pyre-check"},
+    "gitleaks": {WINGET: "Gitleaks.Gitleaks", BREW: "gitleaks"},
+    "trivy": {WINGET: "AquaSecurity.Trivy", BREW: "trivy"},
+    "osv-scanner": {WINGET: "Google.OSVScanner", BREW: "osv-scanner"},
+    "shellcheck": {WINGET: "koalaman.shellcheck", BREW: "shellcheck"},
+    "cppcheck": {WINGET: "Cppcheck.Cppcheck", BREW: "cppcheck"},
+    "golangci-lint": {WINGET: "GolangCI.golangci-lint", BREW: "golangci-lint"},
+    "hadolint": {BREW: "hadolint"},
+}
+
+# Preferred manager order per platform.
+MANAGERS = {"windows": (PIP, WINGET), "macos": (PIP, BREW), "linux": (PIP, BREW)}
+
+
+@dataclass
+class Step:
+    tool: str
+    manager: str | None
+    package: str | None
+    command: list[str] | None
+    manual_hint: str = ""
+
+    @property
+    def automatic(self) -> bool:
+        return self.command is not None
+
+
+def _command(manager: str, package: str) -> list[str] | None:
+    if manager == PIP:
+        return [sys.executable, "-m", "pip", "install", "--upgrade", package]
+    exe = which(manager)
+    if not exe:
+        return None
+    if manager == WINGET:
+        return [exe, "install", "--id", package, "--exact", "--silent",
+                "--accept-package-agreements", "--accept-source-agreements"]
+    if manager == BREW:
+        return [exe, "install", package]
+    return None
+
+
+def plan(only: list[str] | None = None) -> list[Step]:
+    """Steps for every missing tool (or only the requested ones)."""
+    os_name = current_os()
+    steps = []
+    for tool in all_tools():
+        if only and tool.name not in only:
+            continue
+        state, _ = tool.availability()
+        if state is not ToolState.MISSING:
+            continue
+        pkgs = PACKAGES.get(tool.name, {})
+        step = Step(tool.name, None, None, None, tool.install_hint())
+        for manager in MANAGERS[os_name]:
+            if manager in pkgs:
+                cmd = _command(manager, pkgs[manager])
+                if cmd:
+                    step = Step(tool.name, manager, pkgs[manager], cmd, tool.install_hint())
+                    break
+        if tool.name == "pysa" and os_name == "windows":
+            continue  # not supported natively
+        steps.append(step)
+    return steps
+
+
+def _ask(question: str) -> bool:
+    try:
+        return input(f"{question} [s/N] ").strip().lower() in ("s", "si", "y", "yes")
+    except EOFError:
+        return False
+
+
+def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
+            runner=None) -> dict[str, str]:
+    """Run the installation steps. Returns tool -> outcome."""
+    runner = runner or (lambda cmd: subprocess.run(cmd, check=False).returncode)  # tcv: ignore[B603] lista di argomenti, senza shell
+    results: dict[str, str] = {}
+    for s in steps:
+        if not s.automatic:
+            results[s.tool] = "manuale"
+            continue
+        shown = " ".join(s.command)
+        if dry_run:
+            results[s.tool] = f"da eseguire: {shown}"
+            continue
+        if not assume_yes and not _ask(f"Installare {s.tool} con {s.manager} ({s.package})?"):
+            results[s.tool] = "saltato"
+            continue
+        print(f"\n$ {shown}", flush=True)
+        code = runner(s.command)
+        results[s.tool] = "installato" if code == 0 else f"errore (codice {code})"
+    return results

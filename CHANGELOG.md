@@ -9,6 +9,13 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.3] - 2026-12-21
+
+### Aggiunto
+- `tcv setup`: installa gli strumenti mancanti con pip, winget (Windows) o brew (macOS),
+  chiedendo conferma per ognuno; opzioni `--yes`, `--dry-run`, `--only`. Gli strumenti
+  senza pacchetto disponibile vengono indicati con il link per l'installazione manuale.
+
 ## [0.1.2] - 2026-12-21
 
 ### Aggiunto

@@ -38,7 +38,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 
-`tcv tools` mostra cosa e' installato e come installare il resto. Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
+`tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
 
 ### Regole incluse
 
@@ -64,6 +64,17 @@ python -m pip install ".[scanners]"
 ```
 
 Su macOS il comando puo' chiamarsi `python3`.
+
+### Installare gli strumenti: `tcv setup`
+
+```
+tcv setup             # elenca i mancanti e chiede conferma per ognuno
+tcv setup --dry-run   # mostra solo i comandi
+tcv setup --yes       # installa tutto senza chiedere
+tcv setup --only gitleaks,trivy
+```
+
+Usa `pip` per gli strumenti Python, `winget` su Windows e `brew` su macOS. Quelli senza un pacchetto disponibile (es. Opengrep, hadolint su Windows) vengono indicati con il link per l'installazione manuale. Dopo l'installazione puo' servire riaprire il terminale.
 
 ## Uso
 

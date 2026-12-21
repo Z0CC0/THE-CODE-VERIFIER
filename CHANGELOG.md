@@ -9,7 +9,20 @@ Ogni voce `## [X.Y.Z]` di questo file diventa una Release su GitHub dopo che la 
 ha passato i collaudi su `main` (workflow `release.yml`). La riga `Commit:` facoltativa indica il commit da etichettare;
 senza, viene usato il commit del push.
 
+## [0.1.8] - 2026-12-21
+
+### Aggiunto
+- Azione GitHub (`action.yml`) riutilizzabile negli altri repository: installazione,
+  scansione, riepilogo nel workflow, commento aggiornato sulle pull request, report come
+  artifact, annotazioni sulle righe e soglia di blocco; uscite `security`, `quality`,
+  `active`, `report-dir`. Verificata nella CI di questo repository.
+- `tcv hook install|uninstall`: hook Git pre-commit che blocca i commit con nuovi problemi
+  di sicurezza, confrontando con l'ultimo report salvato.
+- Hook per il framework pre-commit (`.pre-commit-hooks.yaml`).
+
 ## [0.1.7] - 2026-12-21
+
+Commit: 61c0468
 
 ### Aggiunto
 - Storico: ogni scansione aggiunge una riga a `.tcv-history.jsonl` (punteggi, risultati per

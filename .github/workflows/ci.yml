@@ -45,3 +45,22 @@ jobs:
           name: tcv-report-${{ matrix.os }}-py${{ matrix.python }}
           path: tcv-report/
           retention-days: 7
+
+  action:
+    name: action (uses ./)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the composite action on this repository
+        id: tcv
+        uses: ./
+        with:
+          only: bandit,ruff,supplychain,logic,complexity,dependencies,opengrep
+          extra-tools: semgrep
+          comment-on-pr: "false"
+          upload-artifact: "false"
+      - name: Check outputs
+        run: |
+          echo "security=${{ steps.tcv.outputs.security }} quality=${{ steps.tcv.outputs.quality }}"
+          test -n "${{ steps.tcv.outputs.security }}"
+          test -f "${{ steps.tcv.outputs.report-dir }}/report.sarif"

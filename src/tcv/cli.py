@@ -187,6 +187,23 @@ def cmd_dashboard(args) -> int:
     return 0
 
 
+def cmd_hook(args) -> int:
+    from tcv.hooks import install, uninstall
+
+    root = Path(args.path)
+    if args.hook_command == "uninstall":
+        print("hook rimosso" if uninstall(root) else "nessun hook di THE CODE VERIFIER da rimuovere")
+        return 0
+    try:
+        path = install(root, fail_on=args.fail_on, force=args.force)
+    except ValueError as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return 2
+    print(f"Installato {path}: blocca i commit con nuovi problemi di sicurezza >= {args.fail_on}.")
+    print("Per confrontare solo i problemi nuovi, tenere un report in tcv-report/report.json (tcv scan .).")
+    return 0
+
+
 def cmd_init(args) -> int:
     from tcv.config import CONFIG_FILENAME, TEMPLATE
 
@@ -262,6 +279,17 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("path", nargs="?", default=".")
     d.add_argument("--out", help="cartella di output (default: <path>/tcv-report)")
     d.set_defaults(func=cmd_dashboard)
+
+    h = sub.add_parser("hook", help="hook Git che blocca i commit con nuovi problemi di sicurezza")
+    hsub = h.add_subparsers(dest="hook_command", required=True)
+    hi = hsub.add_parser("install")
+    hi.add_argument("path", nargs="?", default=".")
+    hi.add_argument("--fail-on", default="high", choices=[v.value for v in Severity])
+    hi.add_argument("--force", action="store_true", help="sostituisce un hook pre-commit esistente")
+    hi.set_defaults(func=cmd_hook)
+    hu = hsub.add_parser("uninstall")
+    hu.add_argument("path", nargs="?", default=".")
+    hu.set_defaults(func=cmd_hook)
 
     i = sub.add_parser("init", help="crea un .tcv.toml di esempio nel progetto")
     i.add_argument("path", nargs="?", default=".")

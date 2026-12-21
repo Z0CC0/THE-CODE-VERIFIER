@@ -1,0 +1,8 @@
+- id: tcv
+  name: THE CODE VERIFIER
+  description: Blocca il commit se ci sono problemi di sicurezza di gravita' alta o superiore
+  entry: tcv scan . --only opengrep,bandit,ruff,gitleaks,supplychain,logic --format json --out .git/tcv-hook --quiet --no-history --fail-on high
+  language: python
+  additional_dependencies: ["bandit>=1.7", "ruff>=0.5"]
+  pass_filenames: false
+  always_run: true

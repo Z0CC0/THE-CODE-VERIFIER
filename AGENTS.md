@@ -34,6 +34,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n`
 
 | Comando | A cosa serve |
 |---|---|
+| `scansioni.verifica` | il giro completo: analizza confrontando con la volta prima, dice i 10 risultati da guardare e gli strumenti utili che mancano (`claude=true` per i verdetti di Claude) |
 | `scansioni.esegui strumenti=... confronta=true` | analizza il progetto; scrive report, risultati e storico |
 | `scansioni.esegui cambiati=HEAD` | solo i file con modifiche non committate (`cambiati=origin/main` per un ramo, `in_stage=true` per il prossimo commit) |
 | `risultati.elenco gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |

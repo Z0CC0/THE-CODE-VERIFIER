@@ -10,6 +10,25 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.5] - 2026-12-22
+
+### In breve
+
+`tcv verifica` fa tutto in un comando: strumenti che mancano, scansione, confronto con la volta prima, verdetti di Claude se richiesti e i problemi da guardare.
+
+- **Uso**: trova gli strumenti utili a quel progetto che mancano e propone di installarli (una sola domanda, o `--yes`).
+- **Uso**: analizza confrontando con il report precedente, scrive HTML, Markdown e `review.md`, registra lo storico e stampa i 10 problemi piu' urgenti.
+- **Uso**: con `--claude` fa giudicare i risultati da rivedere e riscrive il report con i verdetti.
+- **AI**: nuovo comando `scansioni.verifica`, con gli strumenti che mancano e i 10 risultati piu' urgenti nei dati.
+
+### Aggiunto
+- `src/tcv/verifica.py` e il sottocomando `tcv verifica` (`--yes`, `--no-installa`, `--claude`, `--limit`,
+  `--untrusted`, `--top`).
+
+### Modificato
+- `scansioni.esegui`: i verdetti dati nello stesso script entrano nel report scritto alla fine.
+- `download.py`: estrazione dei tar scritta in due rami leggibili, con il motivo della soppressione di bandit.
+
 ## [0.3.4] - 2026-12-22
 
 ### In breve

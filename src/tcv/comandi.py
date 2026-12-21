@@ -160,6 +160,7 @@ class Contesto:
     rotti: dict[str, str] = field(default_factory=dict)  # file che non si leggono -> errore
     report: dict | None = None                           # report.json come letto
     forza_toml: bool = False
+    ultima_scansione: object = None                       # ScanResult dell'ultima scansione di questo contesto
     scarti: list = field(default_factory=list)            # cartelle provvisorie da buttare se non c'e' commit
     _strumenti: list | None = None
 
@@ -710,18 +711,60 @@ def _scansioni_esegui(ctx, p):
 
     def scrivi(c):
         from tcv.cli import write_outputs
+        _applica_verdetti(c, result)  # anche quelli dati dopo, nello stesso script
         return write_outputs(result, c.dati / REPORT_DIR, formati)
 
     ctx.file_nuovi.append(scrivi)
     ctx.ultimo = voce["id"]
+    ctx.ultima_scansione = result
+    return {"testo": f'eseguita {voce["id"][:8]} "{voce["nome"]}" ' + _punteggi(result), "ids": [voce["id"]],
+            "dati": voce}
+
+
+def _punteggi(result) -> str:
     s = result.scores
-    testo = (f'eseguita {voce["id"][:8]} "{voce["nome"]}" sicurezza={s.security} difetti={s.quality} '
-             f"attivi={len(result.active)} soppressi={len(result.suppressed)}")
+    testo = f"sicurezza={s.security} difetti={s.quality} attivi={len(result.active)} soppressi={len(result.suppressed)}"
     if result.baseline:
         testo += f" nuovi={result.baseline.new} risolti={len(result.baseline.resolved)}"
     if result.coverage_gaps():
         testo += f" strumenti_mancanti_o_falliti={len(result.coverage_gaps())}"
-    return {"testo": testo, "ids": [voce["id"]], "dati": voce}
+    return testo
+
+
+def _applica_verdetti(ctx, result) -> None:
+    """I verdetti salvati nello stato entrano nei risultati non ancora giudicati di una scansione."""
+    from tcv.review import apply_reviews
+    from tcv.scoring import by_priority, compute
+
+    nuovi = apply_reviews([f for f in result.findings if not f.review], {v["id"]: v for v in ctx.stato["verdetti"]})
+    if nuovi:
+        result.reviews_applied += nuovi
+        result.findings = by_priority(result.findings)
+        result.scores = compute(result.findings)
+
+
+def _scansioni_verifica(ctx, p):
+    from tcv import verifica
+
+    res = _scansioni_esegui(ctx, {"confronta": True, "formati": "html,md,review",
+                                  "non_fidato": bool(p.get("non_fidato"))})
+    result = ctx.ultima_scansione
+    parti = [f'verificato {res["ids"][0][:8]} "{res["dati"]["nome"]}"']
+    if p.get("claude"):
+        rv = _verdetti_automatici(ctx, {"limite": p.get("limite_claude", 30)})
+        _applica_verdetti(ctx, result)
+        parti.append(_punteggi(result) + f" claude: {rv['testo']}")
+    else:
+        parti.append(_punteggi(result))
+    mancanti = verifica.utili_mancanti(ctx.dati)
+    if mancanti:
+        parti.append(f"mancano: {','.join(mancanti)}")
+    from tcv.scoring import by_priority
+    top = [voce_risultato(f.to_dict()) for f in by_priority(result.active)[:10] if f.fingerprint]
+    parti.append("da_guardare: " + (", ".join(f'{f["id"][:8]} "{f["nome"]}"' for f in top[:3]) or "niente"))
+    return {"testo": " ".join(parti), "ids": res["ids"],
+            "dati": {"scansione": res["dati"], "mancanti": mancanti,
+                     "da_guardare": [proietta(f, CAMPI_RISULTATI) for f in top]}}
 
 
 def _scansioni_elenco(ctx, p):
@@ -1090,6 +1133,15 @@ definisci("scansioni.esegui", sommario="analizza il progetto e salva report, ris
           note="Lancia gli strumenti installati: può durare minuti. Con --dry-run analizza e non scrive niente. "
                "Nello stesso script $last è la scansione nuova. Con cambiati o in_stage la scansione è "
                "parziale: i risultati sostituiscono quelli salvati e non entra nello storico.")
+definisci("scansioni.verifica", sommario="analizza confrontando con la volta prima e dice cosa guardare e cosa manca",
+          parametri={
+              "claude": {"tipo": "boolean", "aiuto": "fa giudicare a Claude i risultati da rivedere (costa)"},
+              "limite_claude": {"tipo": "integer", "aiuto": "con claude: risultati al massimo (default 30)"},
+              "non_fidato": {"tipo": "boolean", "aiuto": "salta gli strumenti che eseguono codice del progetto"},
+          },
+          esempio={}, esegui=_scansioni_verifica,
+          note="Come scansioni.esegui con confronta=true e i formati html, md e review, piu' gli strumenti utili "
+               "che mancano (si scaricano con strumenti.scarica) e i 10 risultati piu' urgenti in dati.da_guardare.")
 definisci("scansioni.elenco", sommario="le scansioni registrate, dalla piu' vecchia",
           parametri={}, esempio={}, esegui=_scansioni_elenco, lettura=True, campi=CAMPI_SCANSIONI,
           note="nome = data della scansione (UTC)")

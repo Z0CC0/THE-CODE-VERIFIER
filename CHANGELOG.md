@@ -11,6 +11,8 @@ senza, viene usato il commit del push.
 
 ## [0.1.8] - 2026-12-21
 
+Commit: 7d3e831
+
 ### Aggiunto
 - Azione GitHub (`action.yml`) riutilizzabile negli altri repository: installazione,
   scansione, riepilogo nel workflow, commento aggiornato sulle pull request, report come

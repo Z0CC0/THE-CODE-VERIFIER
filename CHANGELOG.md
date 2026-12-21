@@ -10,6 +10,22 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.3.3] - 2026-12-22
+
+### In breve
+
+L'analisi del percorso dei dati (`flow`) e' stata riscritta in parti piccole, senza cambiare cosa trova.
+
+- **Codice**: le funzioni piu' complesse di `flow.py` (fino a 70 rami) sono divise in passi con un nome; nessuna supera piu' la soglia di 15.
+- **Verifica**: su 295 file Python (questo progetto e altri) prima e dopo danno gli stessi 16 risultati e lo stesso riassunto per ognuna delle 1589 funzioni.
+
+### Modificato
+- `Walker.stmt` ed `Walker.eval` scelgono il gestore dal tipo del nodo (tabelle `_STATEMENTS`, `_EXPRESSIONS`)
+  invece di una lunga catena di `isinstance`.
+- `Walker.call` separa codice del progetto, sorgenti di dati esterni, funzioni di libreria e contenitori;
+  `check_sinks` usa `_sink_of`, diviso tra operazioni che eseguono il dato e operazioni che scelgono file, query o
+  indirizzi; `guards`, `apply`, `attribute`, `join` e la raccolta degli import sono divisi allo stesso modo.
+
 ## [0.3.2] - 2026-12-22
 
 ### In breve

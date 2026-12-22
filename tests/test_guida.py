@@ -61,3 +61,108 @@ def test_english_programs_are_not_held_to_italian_titles(tmp_path):
     (tmp_path / "AGENTS.md").write_text("# THE X for agents\n\n## Where to start\n\nstato, commands, describe\n",
                                         encoding="utf-8")
     assert not [f for f in controlla_file(tmp_path, "x") if f.rule_id == "guida-agents"]
+
+
+MOTORE_PY = r'''import json, sys
+a = [x for x in sys.argv[1:] if x != "--data" and not x.startswith(("C:", "/")) and "dati" not in x]
+USO = "uso: prova commands | describe <comando> | [exec] <comando> nome=valore … | run <file|-> | " \
+      "inspect <percorso> | stato | eventi | py <file|->"
+CMD = [
+    {"id": "archivio.leggi", "sommario": "dove stanno i dati", "parametri": {}, "esempio": {}},
+    {"id": "righe.elenco", "sommario": "le righe", "parametri": {}, "esempio": {}},
+    {"id": "righe.leggi", "sommario": "una riga", "esempio": {"riga": "1"},
+     "parametri": {"riga": {"tipo": "string", "obbligatorio": True}}},
+    {"id": "bot.leggi", "sommario": "un bot", "esempio": {"bot": "1"},
+     "parametri": {"bot": {"tipo": "string", "obbligatorio": True}}},
+    {"id": "lavori.elenco", "sommario": "i lavori", "parametri": {}, "esempio": {}},
+    {"id": "lavori.leggi", "sommario": "un lavoro", "esempio": {"lavoro": "1"},
+     "parametri": {"lavoro": {"tipo": "lavoro", "obbligatorio": True}}},
+    {"id": "calcoli.leggi", "sommario": "un calcolo, che e' un lavoro", "esempio": {"lavoro": "1"},
+     "parametri": {"lavoro": {"tipo": "lavoro", "obbligatorio": True}}},
+]
+for c in CMD:
+    c.update(lettura=True, irreversibile=False, note="", campi=[])
+CMD.append({"id": "segni.cambia", "sommario": "segna una riga", "esempio": {"riga": "1"}, "lettura": False,
+            "parametri": {"riga": {"tipo": "string", "obbligatorio": True}}, "irreversibile": False, "note": "",
+            "campi": []})
+def e8(cosa):
+    if "--json" in a:
+        print(json.dumps({"ok": False, "errore": f"prova: {cosa}; {USO}", "riga": None, "parametro": None}),
+              file=sys.stderr)
+    else:
+        print(f"prova: {cosa}; {USO}", file=sys.stderr)
+    sys.exit(1)
+v = a[0] if a else ""
+if v == "commands" and "--json" in a:
+    print(json.dumps(CMD))
+elif v == "commands":
+    for c in CMD:
+        print(f"{c['id']}  {c['sommario']}")
+    print("Non sono comandi (serve una persona): niente")
+elif v == "describe":
+    c = next(c for c in CMD if c["id"] == a[1])
+    print(f"{c['id']}: {c['sommario']}")
+    print(f"esempio: prova exec {c['id']}" + "".join(f" {k}={x}" for k, x in c["esempio"].items()))
+elif v == "eventi":
+    pass
+elif v == "exec" and a[1] == "cosa.inventata":
+    print("cosa.inventata: comando sconosciuto; vedi «commands»", file=sys.stderr)
+    sys.exit(1)
+elif v == "stato" and "--dopo" in a:
+    e8("--dopo non vale per stato")
+elif v == "exec" and a[1] == "segni.cambia" and "--data" in sys.argv:
+    e8("--data non vale per segni.cambia: il motore acceso usa la sua cartella dei dati")
+elif v == "exec" and a[1] == "segni.cambia":
+    nomi = [x.split("=")[0] for x in a[2:] if "=" in x]
+    strani = [n for n in nomi if n != "riga"]
+    if strani:
+        print(f"segni.cambia: {strani[0]}: parametro sconosciuto; va bene: riga", file=sys.stderr)
+    else:
+        print("segni.cambia: riga: dato niente, va bene: string", file=sys.stderr)
+    sys.exit(1)
+elif v in ("stato", "inspect", "exec", "run"):
+    e8("il motore è spento: avvialo con AVVIA")
+else:
+    e8(f"verbo sconosciuto «{v}»")
+'''
+
+
+def test_engine_program_with_the_engine_off(tmp_path):
+    """2.20: a motore spento stato e inspect non si provano; py dopo i sette verbi e un'area senza id vanno bene."""
+    (tmp_path / "AGENTS.md").write_text("# Prova\n\n## Da dove si comincia\n\nstato, commands, describe\n\n"
+                                        "## Cosa sapere\n", encoding="utf-8")
+    (tmp_path / "prova.py").write_text(MOTORE_PY, encoding="utf-8")
+    (tmp_path / "prova.cmd").write_text('@echo off\r\nrem prova dalla riga di comando, senza finestra\r\n'
+                                        '"%PROVA_PYTHON%" "%~dp0prova.py" %*\r\n', encoding="utf-8", newline="")
+    (tmp_path / "prova.sh").write_text('#!/bin/sh\n# prova dalla riga di comando, senza finestra\n'
+                                       'exec "$PROVA_PYTHON" "$(dirname "$0")/prova.py" "$@"\n', encoding="utf-8",
+                                       newline="")
+    findings, detail = _scan(tmp_path)
+    terminale = [f for f in findings if f.path == f"prova.{'cmd' if sys.platform.startswith('win') else 'sh'}"]
+    # archivio.leggi senza parametri e' una cosa sola (niente elenco); bot.leggi vuole un id: l'elenco serve
+    assert sorted((f.rule_id, f.severity.value, f.message[:40]) for f in terminale) == [
+        ("guida-letture", "low", "2.2: c'e' bot.leggi ma manca bot.elenco"),
+        ("guida-motore", "info", "2.20: stato, stato --json e inspect non ")], \
+        [(f.rule_id, f.message) for f in terminale]
+    assert "controlli sul terminale" in detail
+
+
+def test_e8_and_engine_messages():
+    from tcv.tools.guida import e8_ok, motore_spento, uso
+    base = f"quant: manca il verbo; {uso('quant')}"
+    assert e8_ok("quant", base) and e8_ok("quant", base + " | py <file|->")
+    assert not e8_ok("quant", base + " e altro") and not e8_ok("quant", "manca il verbo; " + uso("quant"))
+    assert not e8_ok("quant", f"quant: manca il verbo; uso: quant commands")
+    assert motore_spento("quant", 1, "quant: il motore è spento: avvialo con AVVIA APP; " + uso("quant"))
+    assert motore_spento("x", 1, "x: the engine is off; start it")
+    assert not motore_spento("quant", 1, "quant: manca il verbo; " + uso("quant"))
+    assert not motore_spento("quant", 0, "quant: il motore è spento")
+
+
+def test_file_level_problems_of_one_tool_stay_separate():
+    from tcv.dedup import deduplicate
+    from tcv.models import Category, Finding, Severity
+    def f(msg):
+        return Finding(tool="guida", rule_id="guida-letture", message=msg, severity=Severity.LOW,
+                       category=Category.QUALITY, path="quant.cmd")
+    assert len(deduplicate([f("manca a.elenco"), f("manca b.elenco"), f("manca a.elenco")])) == 2

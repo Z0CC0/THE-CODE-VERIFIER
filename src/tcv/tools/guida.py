@@ -11,6 +11,10 @@ I messaggi e i titoli seguono la lingua del programma (2.1): i testi esatti si
 controllano nei programmi in italiano; negli altri solo i formati che non
 dipendono dalla lingua.
 
+Programmi con un motore sempre acceso (2.20): se `stato` risponde che il
+motore e' spento, `stato`, `stato --json` e `inspect` non si possono provare e
+lo strumento lo dice con un avviso informativo invece di segnarli come errori.
+
 Lancia il programma, quindi esegue codice del progetto: con --untrusted non
 parte.
 """
@@ -18,6 +22,7 @@ parte.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -51,6 +56,24 @@ ITALIANO = re.compile(r"cosa sapere|da dove si comincia|scelte di questo program
 def uso(nome: str) -> str:
     return (f"uso: {nome} commands | describe <comando> | [exec] <comando> nome=valore … | run <file|-> | "
             f"inspect <percorso> | stato | eventi")
+
+
+# dopo i sette verbi il programma puo' elencare i suoi (2.21: «py <file|->»)
+_ALTRI_VERBI = re.compile(r"(?: \| [a-z]+(?: <[^>]*>)?)*")
+
+
+def e8_ok(nome: str, riga: str) -> bool:
+    """La riga e' un E8 (2.9): «<nome>: <cosa non va>; uso: …», con eventuali verbi in piu' in fondo."""
+    if not riga.startswith(f"{nome}: ") or f"; {uso(nome)}" not in riga:
+        return False
+    return bool(_ALTRI_VERBI.fullmatch(riga.split(f"; {uso(nome)}", 1)[1]))
+
+
+def motore_spento(nome: str, codice: int, err: str) -> bool:
+    """2.20: il programma ha un motore e il motore e' spento (E8 che lo dice)."""
+    riga = _ultima(err).lower()
+    return codice == 1 and riga.startswith(f"{nome}: ") and bool(
+        re.search(r"motore[^;]*\b(spento|non (e'|è) acceso|non risponde)|engine[^;]*\b(off|not running)", riga))
 
 
 def lanciatori(root: Path) -> list[str]:
@@ -191,9 +214,9 @@ def controlla_terminale(t: Terminale) -> tuple[list[Finding], int]:
     lista = _commands_json(t, k, righe, it)
     if lista is None:
         return k.problemi, k.fatti
-    _stato(t, k, it)
+    acceso = _stato(t, k, it)
     if it:
-        _testi_italiani(t, k, lista, righe)
+        _testi_italiani(t, k, lista, righe, acceso)
     else:
         c, o, e = t("exec", "cosa.inventata")
         k.ok(c == 1 and _ultima(e).startswith("cosa.inventata: "), "guida-errori",
@@ -227,14 +250,40 @@ def _commands_json(t: Terminale, k: Controlli, righe: list[str], it: bool) -> li
         aree = {i.split(".")[0] for i in ids}
         if "impostazioni" in aree:
             k.ok("impostazioni.leggi" in ids, "guida-letture", "2.2: manca impostazioni.leggi")
+        per_id = {str(x.get("id")): x for x in lista}
         for area in sorted(aree - {"impostazioni"}):
-            if f"{area}.leggi" in ids:
+            leggi = per_id.get(f"{area}.leggi")
+            parametri = leggi.get("parametri") if leggi else None
+            # un'area con id si legge indicando quale cosa; senza parametri obbligatori e' una cosa sola,
+            # come le impostazioni, e non ha un elenco
+            rif = [s.get("tipo") for s in (parametri or {}).values() if isinstance(s, dict) and s.get("obbligatorio")]
+            # ...e se il riferimento e' a un'altra area (calcoli.leggi lavoro=<n>), l'elenco e' quello dell'altra
+            propria = [x for x in rif if x in TIPI or _stessa_area(str(x), area)]
+            if propria:
                 k.ok(f"{area}.elenco" in ids, "guida-letture", f"2.2: c'e' {area}.leggi ma manca {area}.elenco")
     return lista
 
 
-def _stato(t: Terminale, k: Controlli, it: bool) -> None:
+def _stessa_area(tipo: str, area: str) -> bool:
+    """Il tipo di riferimento indica questa area? («riga» per righe, «nota» per note, «lavoro» non per calcoli)"""
+    n = len(os.path.commonprefix([tipo.lower(), area.lower()]))
+    return n >= min(3, len(tipo), len(area))
+
+
+def _stato(t: Terminale, k: Controlli, it: bool) -> bool:
+    """Controlla stato, eventi e inspect. Restituisce False se il motore e' spento (2.20)."""
     c, o, e = t("stato")
+    if c != 0 and not motore_spento(t.nome, c, e):
+        c2, o2, e2 = t("stato", dati=False)  # un motore acceso puo' rifiutare --data (2.20)
+        if motore_spento(t.nome, c2, e2):
+            c, o, e = c2, o2, e2
+    if motore_spento(t.nome, c, e):
+        k.problemi.append(_f("guida-motore", "2.20: stato, stato --json e inspect non controllati: il programma ha "
+                             "un motore e risponde che e' spento; da ricontrollare con il motore acceso",
+                             t.lanciatore.name, Severity.INFO))
+        c, o, e = t("eventi")
+        k.ok(c == 0 and o.strip() == "", "guida-eventi", "2.24.19: eventi su dati vuoti: nessuna riga, uscita 0")
+        return False
     rs = o.strip().splitlines()
     k.ok(c == 0 and 0 < len(rs) <= 10 and rs[0].startswith(f"{t.nome} "), "guida-stato",
          f"2.12: stato deve dare al massimo 10 righe, la prima «{t.nome} <versione>»", Severity.MEDIUM)
@@ -256,9 +305,10 @@ def _stato(t: Terminale, k: Controlli, it: bool) -> None:
     except ValueError:
         radice = None
     k.ok(c == 0 and isinstance(radice, dict), "guida-inspect", "2.16: inspect senza percorso deve dare tutto lo stato")
+    return True
 
 
-def _testi_italiani(t: Terminale, k: Controlli, lista: list[dict], righe: list[str]) -> None:
+def _testi_italiani(t: Terminale, k: Controlli, lista: list[dict], righe: list[str], acceso: bool = True) -> None:
     k.ok(righe[-1].startswith("Non sono comandi (serve una persona): "), "guida-commands",
          "2.10: l'ultima riga di commands deve essere «Non sono comandi (serve una persona): …»")
     male = []
@@ -275,8 +325,9 @@ def _testi_italiani(t: Terminale, k: Controlli, lista: list[dict], righe: list[s
     k.ok(c == 1 and _ultima(e) == "cosa.inventata: comando sconosciuto; vedi «commands»", "guida-errori",
          f"2.9 E1: atteso «cosa.inventata: comando sconosciuto; vedi «commands»», dato {_ultima(e)[:120]!r}")
     c, o, e = t("verbo_inventato")
-    k.ok(c == 1 and _ultima(e).startswith(f"{t.nome}: ") and _ultima(e).endswith(uso(t.nome)), "guida-errori",
-         f"2.9 E8: atteso «{t.nome}: <cosa non va>; {uso(t.nome)}»")
+    k.ok(c == 1 and e8_ok(t.nome, _ultima(e)), "guida-errori",
+         f"2.9 E8: atteso «{t.nome}: <cosa non va>; {uso(t.nome)}» (dopo, solo altri verbi come «| py <file|->»), "
+         f"dato {_ultima(e)[:160]!r}")
     c, o, e = t("--json", "verbo_inventato")
     try:
         err = json.loads(_ultima(e))
@@ -285,9 +336,10 @@ def _testi_italiani(t: Terminale, k: Controlli, lista: list[dict], righe: list[s
     k.ok(c == 1 and isinstance(err, dict) and set(err) == {"ok", "errore", "riga", "parametro"}
          and err.get("ok") is False, "guida-json", "2.9: con --json l'errore va su stderr come "
          "{ok, errore, riga, parametro}")
-    c, o, e = t("inspect", "cosa_che_non_c_e")
-    k.ok(c == 1 and _ultima(e).startswith("inspect: cosa_che_non_c_e: niente «cosa_che_non_c_e» qui; c'è: "),
-         "guida-errori", "2.9 E9: inspect di un percorso sbagliato")
+    if acceso:
+        c, o, e = t("inspect", "cosa_che_non_c_e")
+        k.ok(c == 1 and _ultima(e).startswith("inspect: cosa_che_non_c_e: niente «cosa_che_non_c_e» qui; c'è: "),
+             "guida-errori", "2.9 E9: inspect di un percorso sbagliato")
     c, o, e = t("stato", "--dopo", "1")
     k.ok(c == 1 and " non vale per " in _ultima(e), "guida-errori",
          "2.24.3: un'opzione al posto sbagliato e' E8 «<opzione> non vale per <verbo>»")
@@ -303,10 +355,14 @@ def _parametri(t: Terminale, k: Controlli, lista: list[dict]) -> None:
                    for s in x["parametri"].values()):
             continue
         cid = x["id"]
+        dati = True
         c, o, e = t("exec", cid, "--dry-run")
+        if c == 1 and e8_ok(t.nome, _ultima(e)) and "--data non vale" in _ultima(e):
+            dati = False  # 2.20: il motore usa la sua cartella; con --dry-run non si scrive niente
+            c, o, e = t("exec", cid, "--dry-run", dati=False)
         k.ok(c == 1 and re.fullmatch(rf"{re.escape(cid)}: \S+: dato niente, va bene: .+", _ultima(e)), "guida-errori",
              f"2.9 E3: {cid} senza parametri obbligatori, dato {_ultima(e)[:120]!r}")
-        c, o, e = t("exec", cid, "parametro_inventato=1", "--dry-run")
+        c, o, e = t("exec", cid, "parametro_inventato=1", "--dry-run", dati=dati)
         k.ok(c == 1 and _ultima(e).startswith(f"{cid}: parametro_inventato: parametro sconosciuto; va bene: "),
              "guida-errori", f"2.9 E2: {cid} con un parametro sconosciuto, dato {_ultima(e)[:120]!r}")
         return

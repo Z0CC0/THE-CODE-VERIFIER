@@ -10,6 +10,20 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.2] - 2026-12-22
+
+### In breve
+
+Il cruscotto dei progetti dice quanto vale ogni punteggio: un 100/100 senza gli strumenti adatti non viene piu' scambiato per «sicuro».
+
+- **Progetti**: nuova colonna «copertura»: linguaggi che nessuno strumento di TCV analizza (Swift, Kotlin, MQL, Dart...) e strumenti utili non installati.
+- **Progetti**: `tcv progetti elenco` e il comando `progetti.elenco` sono davvero in ordine dal piu' a rischio, come il cruscotto.
+- **Corretto**: su Linux due cartelle che differiscono solo per le maiuscole erano considerate lo stesso progetto.
+- **Corretto**: la CI di 0.3.9 e 0.4.1 era rossa su Linux, quindi le loro release su GitHub non erano state create; ora vengono create insieme a questa.
+
+### Modificato
+- Riconosciuti i file Swift, Kotlin, Dart, Scala e Lua (`ANALYZED_LANGUAGES` dice quali linguaggi hanno un analizzatore).
+
 ## [0.4.1] - 2026-12-22
 
 ### In breve

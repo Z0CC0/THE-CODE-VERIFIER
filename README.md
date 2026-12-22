@@ -59,6 +59,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
+| `mql` | Interno: Expert Advisor di MetaTrader 4 e 5 (`.mq4`, `.mq5`, `.mqh`), che nessuno strumento pubblico analizza: ordini il cui esito non si guarda (`OrderSend`, `OrderClose`, `trade.Buy`, `PositionClose`, `PositionModify`...), posizioni aperte con stop loss 0, ordini senza magic number, `Sleep()` dentro `OnTick`, `==` tra prezzi, `#import` di DLL. Legge anche i file UTF-16 di MetaEditor; commenti e testi tra virgolette non contano | incluso |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
 Gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet, tests) sono segnati in `tcv tools` e saltati con `--untrusted`. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).

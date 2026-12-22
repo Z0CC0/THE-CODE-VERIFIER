@@ -15,6 +15,7 @@ from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psa
                                  SpotBugs)
 from tcv.tools.logic import Logic
 from tcv.tools.mobile import Detekt, SwiftLint
+from tcv.tools.mql import Mql
 from tcv.tools.pysa import Pysa
 from tcv.tools.pytypes import Mypy, Vulture
 from tcv.tools.ruff import Ruff
@@ -42,7 +43,7 @@ def builtin_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Supabase(), Guida(),
+        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),
     ]

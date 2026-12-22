@@ -11,6 +11,12 @@ from tcv.cli import main
 from tcv.comandi import ErroreComando, carica, commit, esegui
 
 
+@pytest.fixture(autouse=True)
+def _altrove(tmp_path, monkeypatch):
+    """I sottocomandi `tcv progetti` usano la cartella corrente come --data: mai quella del repository."""
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture
 def due(tmp_path):
     out = []
@@ -26,7 +32,7 @@ def due(tmp_path):
 def test_add_list_remove(due, tmp_path):
     ctx = carica(tmp_path)
     res = esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0])})
-    assert res["testo"].startswith('aggiunto ') and res["testo"].endswith(f'"alfa" {due[0]}')
+    assert res["text"].startswith('aggiunto ') and res["text"].endswith(f'"alfa" {due[0]}')
     esegui(ctx, "progetti.aggiungi", {"sorgente": "github:Z0CC0/THE-QUANT", "non_fidato": True})
     with pytest.raises(ErroreComando, match="un progetto non ancora nell'elenco"):
         esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0])})
@@ -42,7 +48,7 @@ def test_add_list_remove(due, tmp_path):
     quant = data["progetti"][1]
     assert quant["non_fidato"] and quant["percorso"].replace("\\", "/").endswith("cloni/Z0CC0__THE-QUANT")
     ctx = carica(due[1])  # l'elenco e' lo stesso da qualunque cartella
-    assert esegui(ctx, "progetti.elenco", {})["testo"].splitlines()[0].split("  ")[1] == "alfa"
+    assert esegui(ctx, "progetti.list", {})["text"].splitlines()[0].split("  ")[1] == "alfa"
     esegui(ctx, "progetti.togli", {"progetto": "the-quant"})
     commit(ctx)
     assert [p["nome"] for p in progetti.carica()[0]] == ["alfa"]
@@ -59,7 +65,7 @@ def test_verify_all_and_dashboard(due, tmp_path, capsys):
         assert (d / "tcv-report" / "report.html").exists() and (d / ".tcv-history.jsonl").exists()
     html = (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")
     assert "Content-Security-Policy" in html and "<b>alfa</b>" in html and "<b>beta</b>" in html
-    righe = esegui(carica(tmp_path), "progetti.elenco", {})["dati"]
+    righe = esegui(carica(tmp_path), "progetti.list", {})["data"]
     assert {r["nome"] for r in righe} == {"alfa", "beta"} and all(r["sicurezza"] is not None for r in righe)
     assert [r["sicurezza"] for r in righe] == sorted(r["sicurezza"] for r in righe)  # dal piu' a rischio
     assert all(r["copertura"] for r in righe) and "Copertura" in html
@@ -96,7 +102,7 @@ def test_newer_list_is_not_touched(tmp_path):
     progetti.file_elenco().write_text('{"schema": 9, "progetti": []}', encoding="utf-8")
     ctx = carica(tmp_path)
     assert str(progetti.file_elenco()) in ctx.saltati
-    with pytest.raises(ErroreComando, match="scritto da una versione più nuova; non si tocca"):
+    with pytest.raises(ErroreComando, match="written by a newer version; left untouched"):
         esegui(ctx, "progetti.aggiungi", {"sorgente": str(tmp_path)})
 
 

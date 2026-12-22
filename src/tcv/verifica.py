@@ -95,4 +95,4 @@ def _claude(root: Path, result, limite: int) -> str:
     result.reviews_applied += apply_reviews(result.findings, load_reviews(root))
     result.findings = by_priority(result.findings)
     result.scores = compute(result.findings)
-    return res["testo"]
+    return res["text"]

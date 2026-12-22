@@ -83,18 +83,18 @@ def test_cli_dry_run_then_yes(progetto, capsys):
 
 def test_commands(progetto, monkeypatch):
     ctx = carica(progetto)
-    lista = esegui(ctx, "correzioni.elenco", {"regole": "unpinned-requirement"})
-    assert [d["riga"] for d in lista["dati"]] == [1, 2] and "non corretto:" in lista["testo"]
-    primo = lista["dati"][0]["id"]
+    lista = esegui(ctx, "correzioni.list", {"regole": "unpinned-requirement"})
+    assert [d["riga"] for d in lista["data"]] == [1, 2] and "non corretto:" in lista["text"]
+    primo = lista["data"][0]["id"]
     res = esegui(ctx, "correzioni.applica", {"correzioni": primo})
-    assert res["testo"] == "applicate 1 correzioni in 1 file non_corretti=3"
+    assert res["text"] == "applicate 1 correzioni in 1 file non_corretti=3"
     assert (progetto / "requirements.txt").read_bytes().startswith(b"flask\r\n")  # non prima del commit
     commit(ctx)
     assert (progetto / "requirements.txt").read_bytes().startswith(b"flask==3.1.0\r\nrequests[socks] ;")
-    with pytest.raises(ErroreComando, match='correzioni: dato "nope", va bene: tutte, '):
+    with pytest.raises(ErroreComando, match='correzioni: given "nope", accepted: tutte, '):
         esegui(carica(progetto), "correzioni.applica", {"correzioni": "nope"})
-    with pytest.raises(ErroreComando, match="regole: dato \"x\""):
-        esegui(carica(progetto), "correzioni.elenco", {"regole": "x"})
+    with pytest.raises(ErroreComando, match="regole: given \"x\""):
+        esegui(carica(progetto), "correzioni.list", {"regole": "x"})
 
 
 def test_composite_action_is_checked(tmp_path):

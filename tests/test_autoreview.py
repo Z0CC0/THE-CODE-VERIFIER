@@ -71,8 +71,8 @@ def finto(monkeypatch):
 def test_manda_solo_cio_che_serve(progetto, finto):
     ctx = carica(progetto)
     res = esegui(ctx, "verdetti.automatici", {"gravita": "low"})
-    assert res["testo"].startswith("giudicati 2 risultati false_positive=2 confirmed=0 uncertain=0 richieste=2")
-    assert "costo=$0.02" in res["testo"]  # 2 x (1000 x 4 + 200 x 20 + 500 x 0.2) / 1e6
+    assert res["text"].startswith("giudicati 2 risultati false_positive=2 confirmed=0 uncertain=0 richieste=2")
+    assert "costo=$0.02" in res["text"]  # 2 x (1000 x 4 + 200 x 20 + 500 x 0.2) / 1e6
     inviati = "\n".join(r["messages"][0]["content"] for r in finto.richieste)
     assert SEGRETO not in inviati and "[riga oscurata: contiene un segreto]" in inviati
     assert "github-pat" not in inviati and "B101" not in inviati  # segreti e gravita' info esclusi
@@ -88,15 +88,15 @@ def test_manda_solo_cio_che_serve(progetto, finto):
     assert all(v["reviewer"] == "claude:claude-opus-5-5" and v["verdict"] == "false_positive" for v in salvati)
     # alla seconda volta sono gia' giudicati: non si rimanda niente
     finto.richieste.clear()
-    assert esegui(carica(progetto), "verdetti.automatici", {})["testo"].startswith("giudicati 0 risultati")
+    assert esegui(carica(progetto), "verdetti.automatici", {})["text"].startswith("giudicati 0 risultati")
     assert finto.richieste == []
 
 
 def test_stima_non_invia(progetto, finto):
     res = esegui(carica(progetto), "verdetti.automatici", {"stima": True, "modello": "claude-sonnet-5-5"})
-    assert res["testo"].startswith("stimato invio di 2 risultati in 2 richieste a claude-sonnet-5-5")
-    assert res["testo"].endswith("niente inviato") and finto.richieste == []
-    assert res["dati"]["file"] == 2
+    assert res["text"].startswith("stimato invio di 2 risultati in 2 richieste a claude-sonnet-5-5")
+    assert res["text"].endswith("niente inviato") and finto.richieste == []
+    assert res["data"]["file"] == 2
 
 
 def test_verdetti_validati(progetto, monkeypatch):
@@ -108,15 +108,15 @@ def test_verdetti_validati(progetto, monkeypatch):
         ]}
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientFinto(risposta))
     res = esegui(carica(progetto), "verdetti.automatici", {"strumento": "bandit", "percorso": "src/db"})
-    assert res["testo"].startswith("giudicati 1 risultati false_positive=0 confirmed=1")
-    v = res["dati"]["verdetti"][0]
+    assert res["text"].startswith("giudicati 1 risultati false_positive=0 confirmed=1")
+    v = res["data"]["verdetti"][0]
     assert v["severity"] == "critical" and v["fix"] == "usare i parametri ?"
 
 
 def test_rifiuto_e_errori(progetto, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientFinto(stop="refusal"))
     res = esegui(carica(progetto), "verdetti.automatici", {})
-    assert "errori=2" in res["testo"] and "rifiutato" in res["dati"]["errori"][0]
+    assert "errori=2" in res["text"] and "rifiutato" in res["data"]["errori"][0]
 
 
 def test_senza_pacchetto_o_credenziali(progetto, monkeypatch):
@@ -134,7 +134,7 @@ def test_senza_pacchetto_o_credenziali(progetto, monkeypatch):
 
 
 def test_parametri(progetto, finto):
-    with pytest.raises(ErroreComando, match="paralleli: dato 99, va bene: da 1 a 16"):
+    with pytest.raises(ErroreComando, match="paralleli: given 99, accepted: da 1 a 16"):
         esegui(carica(progetto), "verdetti.automatici", {"paralleli": 99})
 
 

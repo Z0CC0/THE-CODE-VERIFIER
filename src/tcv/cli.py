@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -309,7 +310,7 @@ def cmd_progetti(args) -> int:
 
     azione = args.progetti_command
     if azione == "elenco":
-        return _registry_command("progetti.elenco", {}, Path.cwd())
+        return _registry_command("progetti.list", {}, Path.cwd())
     if azione == "aggiungi":
         params = {"sorgente": args.sorgente, "non_fidato": args.untrusted}
         if args.nome:
@@ -354,7 +355,7 @@ def cmd_claude(args) -> int:
 def cmd_ci(args) -> int:
     root = Path(args.path).resolve()
     if args.ci_command == "leggi":
-        return _registry_command("ci.leggi", {}, root)
+        return _registry_command("ci.mostra", {}, root)
     params = {"fail_on": args.fail_on} if args.fail_on else {}
     code = _registry_command("ci.installa", params, root)
     if code == 0:
@@ -459,15 +460,15 @@ def _registry_command(command: str, params: dict, data: Path) -> int:
     except ErroreComando as exc:
         print(f"errore: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    print(res["testo"])
+    print(res["text"])
     return 0
 
 
 def cmd_hook(args) -> int:
     root = Path(args.path)
     if args.hook_command == "uninstall":
-        return _registry_command("impostazioni.rimuovi_hook", {}, root)
-    code = _registry_command("impostazioni.installa_hook", {"soglia": args.fail_on, "forza": args.force}, root)
+        return _registry_command("settings.rimuovi_hook", {}, root)
+    code = _registry_command("settings.installa_hook", {"soglia": args.fail_on, "forza": args.force}, root)
     if code == 0:
         print("Per confrontare solo i problemi nuovi, tenere un report in tcv-report/report.json (tcv scan .).")
     return code
@@ -480,7 +481,7 @@ def cmd_init(args) -> int:
     if target.exists() and not args.force:
         print(f"{target} esiste gia (usa --force per sovrascriverlo)", file=sys.stderr)
         return EXIT_USAGE
-    return _registry_command("impostazioni.crea", {"sovrascrivi": bool(args.force)}, Path(args.path))
+    return _registry_command("settings.crea", {"sovrascrivi": bool(args.force)}, Path(args.path))
 
 
 def cmd_review_apply(args) -> int:
@@ -670,7 +671,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "report", "config", "review", "setup", "dashboard", "hook", "init")
-_WITH_VALUE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
+_WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 
 def _is_command_system(argv: list[str]) -> bool:
@@ -694,7 +695,9 @@ def _is_command_system(argv: list[str]) -> bool:
 def main(argv: list[str] | None = None) -> int:
     _configure_stdout()
     argv = list(sys.argv[1:] if argv is None else argv)
-    if _is_command_system(argv):
+    # Regola 140 di THE COMMAND: dal lanciatore (che imposta TCV_TERMINALE), senza argomenti e' E8;
+    # `tcv` installato con pip, senza argomenti, mostra l'aiuto di sempre.
+    if _is_command_system(argv) or (not argv and os.environ.get("TCV_TERMINALE")):
         from tcv.comandi_cli import main as comandi_main
         return comandi_main(argv)
     args = build_parser().parse_args(argv)

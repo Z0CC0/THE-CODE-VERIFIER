@@ -181,7 +181,7 @@ def _comandi(percorso: Path, r: dict) -> list[str]:
     if utili:
         out.append(f"tcv setup --only {','.join(utili)}")
     if r.get("da_rivedere"):
-        out.append(f"tcv risultati.elenco da_rivedere=true --data {dove}   (o in Claude Code: «verifica e correggi»)")
+        out.append(f"tcv risultati.list da_rivedere=true --data {dove}   (o in Claude Code: «verifica e correggi»)")
     return out
 
 

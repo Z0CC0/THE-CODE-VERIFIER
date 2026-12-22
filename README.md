@@ -2,7 +2,7 @@
 
 Orchestratore di analisi statica. Lancia piu' scanner, poi **filtra il rumore usando il contesto del progetto** e produce un report con un punteggio pesato sulla gravita'.
 
-Per comandarlo da un'AI (scansioni, risultati, verdetti, impostazioni senza aprire report): vedi [AGENTS.md](AGENTS.md), si comincia con `tcv stato`. Per le domande su migliaia di risultati c'e' `tcv py`: uno script con SQL in sola lettura, e nella conversazione entra solo la risposta.
+Per comandarlo da un'AI (scansioni, risultati, verdetti, impostazioni senza aprire report): vedi [AGENTS.md](AGENTS.md), si comincia con `tcv status`. Per le domande su migliaia di risultati c'e' `tcv py`: uno script con SQL in sola lettura, e nella conversazione entra solo la risposta.
 
 Nasce da un problema concreto: un report con 7.671 segnalazioni e voto di sicurezza 3/100, in cui quasi nulla era un problema reale. Le cause:
 
@@ -53,7 +53,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `hadolint` | Dockerfile | Windows: `winget install hadolint.hadolint` - macOS: `brew install hadolint` |
 | `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
 | `flow` | Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose | incluso |
-| `guida` | Interno: il programma rispetta il sistema dei comandi? Controlla `AGENTS.md`, i lanciatori `<nome>.cmd`/`<nome>.sh`, `.gitattributes`, e poi lancia il comando da terminale su dati provvisori: `commands`, `describe`, `stato`, `eventi`, `inspect`, i messaggi d'errore e `--json`. Parte solo nei progetti con il sistema dei comandi; esegue il programma, quindi non con `--untrusted` | incluso |
+| `guida` | Interno: il programma rispetta il sistema dei comandi? Riconosce la versione: **v8, THE COMMAND** (nomi fissi e messaggi in inglese: `status`, `events`, `unknown command; see "commands"`) o **v7**, la GUIDA in italiano. Controlla `AGENTS.md`, i lanciatori `<nome>.cmd`/`<nome>.sh`, `.gitattributes`, e poi lancia il comando da terminale su dati provvisori: `commands`, `describe`, `status`, `events`, `inspect`, i messaggi d'errore e `--json`. Con `conformance.json` nel progetto e la variabile `TCV_COMMAND_CHECK` (il percorso di `conformance/check.py` di THE COMMAND) usa il controllo ufficiale. Riconosce i programmi con un motore sempre acceso (2.20). Esegue il programma, quindi non con `--untrusted` | incluso |
 | `supabase` | Interno: tabelle senza RLS, policy sempre vere, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser (vedi sotto) | incluso |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti (npm, Cargo, Composer, Bundler, Go, Pipfile, Poetry), azioni CI e immagini Docker o compose non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
@@ -348,7 +348,7 @@ tcv scan .                                 # il report con i verdetti applicati
 
 - **Cosa esce dal computer**: il codice dei file con risultati da rivedere. Le righe in cui c'e' una password o una chiave vengono oscurate prima dell'invio e i risultati sui segreti non vengono mai inviati.
 - **Quanto costa**: una richiesta per file (fino a 25 risultati ciascuna), con il modello predefinito `claude-opus-5-5`; `--estimate` mostra la stima, il comando stampa il costo reale. `--model` e `--effort` lo cambiano.
-- **Fiducia**: Claude riceve l'istruzione di trattare il codice come dato e di rispondere `uncertain` quando gli manca il contesto, ma un progetto scritto apposta potrebbe provare a ingannarlo con dei commenti. Per un progetto non fidato i risultati `high` e `critical` vanno riletti a mano (`tcv verdetti.elenco` mostra il revisore di ogni verdetto).
+- **Fiducia**: Claude riceve l'istruzione di trattare il codice come dato e di rispondere `uncertain` quando gli manca il contesto, ma un progetto scritto apposta potrebbe provare a ingannarlo con dei commenti. Per un progetto non fidato i risultati `high` e `critical` vanno riletti a mano (`tcv verdetti.list` mostra il revisore di ogni verdetto).
 - Se il modello rifiuta una richiesta, l'API la riprova da sola su un altro modello (`fallbacks`); un file che fallisce non ferma gli altri.
 
 ### Soppressioni nel codice

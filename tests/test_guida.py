@@ -166,3 +166,29 @@ def test_file_level_problems_of_one_tool_stay_separate():
         return Finding(tool="guida", rule_id="guida-letture", message=msg, severity=Severity.LOW,
                        category=Category.QUALITY, path="quant.cmd")
     assert len(deduplicate([f("manca a.elenco"), f("manca b.elenco"), f("manca a.elenco")])) == 2
+
+
+def test_v8_program_is_checked_with_english_texts(tmp_path):
+    """Un programma v8 (THE COMMAND): l'ultima riga di commands in inglese fa controllare i testi della v8."""
+    from tcv.tools.guida import TESTI, e8_ok, uso
+    assert e8_ok("notes", f"notes: no verb; {uso('notes', 8)}", 8)
+    assert e8_ok("notes", f"notes: no verb; {uso('notes', 8)} | py <file|->")
+    assert not e8_ok("notes", f"notes: no verb; {uso('notes', 7)}", 8)
+    assert TESTI[8]["e1"] == 'cosa.inventata: unknown command; see "commands"'
+    (tmp_path / "AGENTS.md").write_text("# X\n\n## Where to start\n\nstatus, commands, describe\n\n## Good to know\n",
+                                        encoding="utf-8")
+    trovati = [f.message for f in controlla_file(tmp_path, "x")]
+    assert "2.18: AGENTS.md non ha la parte «the seven verbs»" in trovati
+
+
+def test_this_project_passes_the_official_checker_when_available(monkeypatch):
+    """Con TCV_COMMAND_CHECK si usa il controllo ufficiale di THE COMMAND (se e' su questo computer)."""
+    import os
+    check = os.environ.get("TCV_COMMAND_CHECK") or str(Path.home() / "Desktop" / "HUB" / "3. APP" / "CLAUDE" /
+                                                         "THE HUB" / "THE COMMAND" / "conformance" / "check.py")
+    if not Path(check).is_file():
+        import pytest
+        pytest.skip("THE COMMAND non e' su questo computer")
+    monkeypatch.setenv("TCV_COMMAND_CHECK", check)
+    findings, detail = _scan(ROOT)
+    assert [(f.rule_id, f.message) for f in findings] == [] and "controllo ufficiale di THE COMMAND" in detail

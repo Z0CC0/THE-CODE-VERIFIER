@@ -119,3 +119,63 @@ def test_supplychain_checks():
     assert len(wf) == 1 and "checkout@v4" in wf[0].message
     df = check_dockerfile("Dockerfile", "FROM python\nFROM node:20\nFROM scratch\nFROM alpine:latest AS x\n")
     assert [f.line for f in df] == [1, 4]
+
+
+# ------------------------------------------------- meno rumore (0.4.5)
+def _ctx_with(tmp_path, files):
+    from tcv.context import build_context
+    for rel, text in files.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    return build_context(tmp_path)
+
+
+def test_tests_do_not_count_but_secrets_do(ctx):
+    bug = F(tool="ruff", rule_id="F405", category=Category.BUG, path="engine/collaudi/test_a.py", severity=Severity.LOW)
+    sec = F(tool="gitleaks", rule_id="k", category=Category.SECRET, path="tests/test_k.py", severity=Severity.HIGH)
+    prod = F(tool="ruff", rule_id="F405", category=Category.BUG, path="engine/a.py", severity=Severity.LOW)
+    triage([bug, sec, prod], ctx, Config())
+    assert bug.in_test and sec.in_test and not prod.in_test
+    s = compute([bug, sec, prod])
+    assert s.in_tests == 1 and s.quality_weight == 0.5 and s.security_weight == 10.0
+    assert s.to_dict()["in_collaudi"] == 1
+
+
+def test_ruff_and_bandit_twins_merge():
+    a = F(tool="ruff", rule_id="S110", path="a.py", line=3, severity=Severity.MEDIUM, category=Category.BUG)
+    b = F(tool="bandit", rule_id="B110", path="a.py", line=3, severity=Severity.LOW, cwe=["CWE-703"])
+    out = deduplicate([a, b])
+    assert len(out) == 1 and out[0].also_reported_by
+
+
+def test_known_false_positive_patterns(tmp_path):
+    ctx = _ctx_with(tmp_path, {
+        "net.py": ('import urllib.request\nAPI = "http://127.0.0.1:8731"\n\n'
+                   'def a(p):\n    req = urllib.request.Request(API + p)\n    return urllib.request.urlopen(req)\n\n'
+                   'def b():\n    url = ("https://example.org/x"\n           "?y=1")\n'
+                   '    return urllib.request.urlopen(url)\n\n'
+                   'def c(u):\n    return urllib.request.urlopen(u)\n'),
+        "db.py": ('def f(cx, ids, cols):\n    segni = ",".join("?" * len(ids))\n'
+                  '    cx.execute(f"DELETE FROM t WHERE id IN ({segni})", ids)\n'
+                  '    cx.execute(f"SELECT {cols} FROM t")\n'),
+        "err.py": ('def f():\n    try:\n        g()\n    except Exception:  # se manca, pazienza\n        pass\n'
+                   '    try:\n        g()\n    except Exception:\n        pass\n'),
+    })
+    url_locale = F(rule_id="B310", path="net.py", line=6)
+    url_fisso = F(rule_id="B310", path="net.py", line=11)
+    url_libero = F(rule_id="B310", path="net.py", line=14)
+    sql_segni = F(rule_id="B608", path="db.py", line=3, cwe=["CWE-89"])
+    sql_colonne = F(rule_id="B608", path="db.py", line=4, cwe=["CWE-89"])
+    muto_spiegato = F(tool="ruff", rule_id="S110", path="err.py", line=4, category=Category.BUG)
+    muto = F(tool="ruff", rule_id="S110", path="err.py", line=8, category=Category.BUG)
+    sub = F(rule_id="B603", path="net.py", line=1, severity=Severity.LOW)
+    tutti = [url_locale, url_fisso, url_libero, sql_segni, sql_colonne, muto_spiegato, muto, sub]
+    triage(tutti, ctx, Config())
+    assert url_locale.status is Status.SUPPRESSED and "locale" in url_locale.notes[-1]
+    assert url_fisso.status is Status.SUPPRESSED and "file://" in url_fisso.notes[-1]
+    assert url_libero.status is Status.ACTIVE and url_libero.severity is Severity.MEDIUM
+    assert sql_segni.severity is Severity.LOW and "parametri" in sql_segni.notes[-1]
+    assert sql_colonne.severity is Severity.MEDIUM and not sql_colonne.notes
+    assert muto_spiegato.severity is Severity.INFO and muto.severity is Severity.MEDIUM
+    assert sub.severity is Severity.INFO and "lista" in sub.notes[-1]

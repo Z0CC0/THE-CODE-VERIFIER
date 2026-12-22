@@ -6,6 +6,8 @@ and either share at least one CWE, or come from the same tool and rule.
 
 from __future__ import annotations
 
+import re
+
 from tcv.models import Category, Finding, Status
 
 
@@ -19,6 +21,15 @@ def _same_dependency(a: Finding, b: Finding) -> bool:
             and bool(_dep_ids(a) & _dep_ids(b)))
 
 
+_BANDIT = re.compile(r"^[SB](\d{3})$")
+
+
+def _bandit_rule(f: Finding) -> str | None:
+    """ruff ripete le regole di bandit con la S al posto della B (S110 = B110)."""
+    m = _BANDIT.match(f.rule_id) if f.tool in ("ruff", "bandit") else None
+    return f"B{m.group(1)}" if m else None
+
+
 def _same(a: Finding, b: Finding) -> bool:
     if _same_dependency(a, b):
         return True
@@ -26,6 +37,8 @@ def _same(a: Finding, b: Finding) -> bool:
         return False
     if a.line is None and a.tool == b.tool and a.message != b.message:
         return False  # avvisi sul file intero dello stesso strumento: problemi diversi (es. guida)
+    if _bandit_rule(a) and _bandit_rule(a) == _bandit_rule(b):
+        return True
     if a.cwe and b.cwe:
         return bool(set(a.cwe) & set(b.cwe))
     return (a.tool, a.rule_id) == (b.tool, b.rule_id)

@@ -39,7 +39,7 @@ LANGUAGE_BY_EXT = {
 ANALYZED_LANGUAGES = {"python", "rust", "javascript", "typescript", "go", "java", "c", "cpp", "csharp", "php", "ruby",
                       "shell"}
 
-_TEST_DIR_NAMES = {"tests", "test", "testing", "__tests__", "spec"}
+_TEST_DIR_NAMES = {"tests", "test", "testing", "__tests__", "spec", "collaudi", "collaudo"}
 _TEST_FILE_RE = re.compile(
     r"(^test_.*\.py$|.*_test\.py$|^conftest\.py$|.*\.(test|spec)\.[jt]sx?$|.*_test\.go$)"
 )

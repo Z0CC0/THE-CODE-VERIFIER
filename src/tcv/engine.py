@@ -121,7 +121,7 @@ class ScanResult:
                              is_git_repo=bool(proj.get("git_repo")))
         s = data["scores"]
         scores = Scores(int(s["security"]), int(s["quality"]), float(s.get("security_weight", 0)),
-                        float(s.get("quality_weight", 0)))
+                        float(s.get("quality_weight", 0)), int(s.get("in_collaudi", 0)))
         runs = [ToolRun(r["name"], ToolState(r["state"]), r.get("detail", ""), [], float(r.get("duration_s", 0)),
                         r.get("version"), count=int(r.get("findings", 0))) for r in data.get("tools", [])]
         b = data.get("baseline")

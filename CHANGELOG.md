@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.6] - 2026-12-23
+
+### In breve
+
+I segreti che non lo sono non abbassano piu' la sicurezza: la chiave pubblica di Google Traduttore in THE-CORD (dal codice di Vencord) non e' piu' un problema grave.
+
+- **Segreti**: le chiavi pubbliche note si riconoscono dall'impronta SHA-256 (la chiave non e' scritta in TCV) e si sopprimono con il motivo.
+- **Segreti**: una chiave di Google nella configurazione web di Firebase (`apiKey`) scende a low, con la nota di cosa controllare.
+- **Corretto**: il collaudo di `tcv setup` su Windows aspettava cppcheck da winget; dalla 0.5.5 si scarica dal `.msi` ufficiale.
+
 ## [0.5.5] - 2026-12-22
 
 ### In breve

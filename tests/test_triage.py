@@ -200,3 +200,23 @@ def test_mypy_softer_without_its_configuration(tmp_path):
     g = F(tool="mypy", rule_id="arg-type", category=Category.BUG, path="a.py", severity=Severity.MEDIUM)
     triage([g], build_context(tmp_path), Config())
     assert g.severity is Severity.MEDIUM
+
+
+def test_known_public_keys_and_firebase_web_config(tmp_path):
+    chiave = "AIza" + "SyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA"  # la chiave pubblica di Google Traduttore (gtx)
+    altra = "AIza" + "Sy" + "A" * 33
+    ctx = _ctx_with(tmp_path, {
+        "translate.ts": f'const url = "https://translate-pa.googleapis.com/v1/translate?key={chiave}";\n',
+        "fb.js": f'const firebaseConfig = {{\n  apiKey: "{altra}",\n  authDomain: "x.firebaseapp.com",\n}};\n',
+        "server.py": f'GOOGLE_KEY = "{altra}"\n',
+    })
+    pubblica = F(tool="gitleaks", rule_id="gcp-api-key", category=Category.SECRET, path="translate.ts", line=1,
+                 severity=Severity.HIGH)
+    firebase = F(tool="gitleaks", rule_id="gcp-api-key", category=Category.SECRET, path="fb.js", line=2,
+                 severity=Severity.HIGH)
+    vera = F(tool="gitleaks", rule_id="gcp-api-key", category=Category.SECRET, path="server.py", line=1,
+             severity=Severity.HIGH)
+    triage([pubblica, firebase, vera], ctx, Config())
+    assert pubblica.status is Status.SUPPRESSED and "Google Traduttore" in pubblica.notes[-1]
+    assert firebase.status is Status.ACTIVE and firebase.severity is Severity.LOW and "Firebase" in firebase.notes[-1]
+    assert vera.status is Status.ACTIVE and vera.severity is Severity.HIGH

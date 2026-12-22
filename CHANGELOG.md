@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.3] - 2026-12-22
+
+### In breve
+
+THE CODE VERIFIER analizza gli Expert Advisor di MetaTrader (MQL4 e MQL5), i programmi che muovono soldi veri e che nessuno strumento pubblico controlla.
+
+- **Analisi**: nuovo strumento interno `mql`: ordini il cui esito non si guarda (se il broker li rifiuta, l'EA non lo sa), posizioni aperte con stop loss 0, ordini senza magic number, `Sleep()` dentro `OnTick`, `==` tra prezzi, `#import` di DLL.
+- **Analisi**: sui 14 EA di THE-QUANT trova 49 punti (39 esiti ignorati, 9 posizioni senza stop loss, 1 confronto tra prezzi); quelli guardati a mano sono veri.
+- **Copertura**: MQL non e' piu' tra i linguaggi «non analizzati» del cruscotto.
+
 ## [0.5.2] - 2026-12-22
 
 ### In breve

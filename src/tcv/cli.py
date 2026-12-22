@@ -282,16 +282,23 @@ def cmd_fix(args) -> int:
         print("Niente da correggere automaticamente.")
         return EXIT_OK
     print(diff(root, correzioni))
-    files = sorted({c.file for c in correzioni})
-    print(f"\n{len(correzioni)} correzioni in {len(files)} file.")
+    files = sorted({c.file for c in correzioni if not c.comando})
+    comandi = sum(1 for c in correzioni if c.comando)
+    print(f"\n{len(correzioni) - comandi} correzioni in {len(files)} file"
+          + (f", poi {comandi} comandi che aggiornano i lockfile." if comandi else "."))
     if args.dry_run:
         return EXIT_OK
     if not args.yes and not _ask("Applicare le correzioni?"):
         print("Niente modificato.")
         return EXIT_OK
     scritti = applica(root, correzioni)
-    print("Modificati: " + ", ".join(scritti))
-    return EXIT_OK
+    if scritti:
+        print("Modificati: " + ", ".join(scritti))
+    from tcv.correzioni import esegui_comandi
+    esiti = esegui_comandi(root, correzioni)
+    for e in esiti:
+        print(f"Comando: {e}")
+    return EXIT_USAGE if any(": errore " in e for e in esiti) else EXIT_OK
 
 
 def cmd_progetti(args) -> int:

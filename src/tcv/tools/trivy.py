@@ -50,6 +50,15 @@ class Trivy(Tool):
         return parse(out_file.read_text(encoding="utf-8"), ctx), detail
 
 
+def _prima_dopo(fixed: str | None, installed: str | None) -> str | None:
+    """trivy elenca le versioni corrette di piu' linee ("1.26.19, 2.2.2"): la prima dopo quella installata."""
+    from tcv.correzioni_dipendenze import numeri
+
+    scelte = [x.strip() for x in (fixed or "").split(",") if x.strip()]
+    dopo = [x for x in scelte if numeri(x) > numeri(installed or "")]
+    return min(dopo, key=numeri) if dopo else (scelte[0] if scelte else None)
+
+
 def parse(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text)
@@ -72,7 +81,8 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
                 path=target,
                 cwe=[c for c in (v.get("CweIDs") or []) if str(c).startswith("CWE-")],
                 package=v.get("PkgName"),
-                fixed_in=fixed or None,
+                version=v.get("InstalledVersion"),
+                fixed_in=_prima_dopo(fixed, v.get("InstalledVersion")),
                 aliases=list(v.get("VendorIDs") or []),
             ))
         for m in result.get("Misconfigurations") or []:

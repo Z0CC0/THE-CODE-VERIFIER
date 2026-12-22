@@ -224,6 +224,26 @@ def _cvss_to_sev(score) -> Severity:
     return Severity.LOW if s > 0 else Severity.INFO
 
 
+def _numeri(v: str) -> tuple[int, ...]:
+    from tcv.correzioni_dipendenze import numeri
+    return numeri(v)
+
+
+def _osv_fixed(vulns: list[dict], name: str, version: str) -> str | None:
+    """La prima versione corretta dopo quella installata, dagli intervalli `affected` dei record OSV."""
+    cur = _numeri(version)
+    fixed = []
+    for v in vulns:
+        for a in v.get("affected") or []:
+            if ((a.get("package") or {}).get("name") or "").lower() != (name or "").lower():
+                continue
+            for r in a.get("ranges") or []:
+                for e in r.get("events") or []:
+                    if e.get("fixed") and _numeri(e["fixed"]) > cur:
+                        fixed.append(e["fixed"])
+    return min(fixed, key=_numeri) if fixed else None
+
+
 def parse_osv(text, ctx):
     data = _load_json(text, {})
     out = []
@@ -238,13 +258,25 @@ def parse_osv(text, ctx):
                 main = next((i for i in ids if i.startswith("GHSA")), ids[0] if ids else "?")
                 v = vulns.get(main) or next((vulns[i] for i in ids if i in vulns), {})
                 aliases = sorted(set(ids) | set(v.get("aliases") or []))
-                out.append(Finding(
-                    tool="osv-scanner", rule_id=main,
-                    message=f"{info.get('name')} {info.get('version')}: {v.get('summary') or main}",
+                gruppo = [vulns[i] for i in ids if i in vulns] or [v]
+                fixed = _osv_fixed(gruppo, info.get("name"), str(info.get("version") or ""))
+                specifici = [v.get("database_specific") or {}, *((a.get("database_specific") or {})
+                                                                  for a in v.get("affected") or [])]
+                avviso = next((str(d.get("informational")).lower() for d in specifici
+                               if isinstance(d, dict) and d.get("informational")), "")  # RUSTSEC: in affected[]
+                msg = f"{info.get('name')} {info.get('version')}: {v.get('summary') or main}"
+                msg += f" (corretto in {fixed})" if fixed else ""
+                f = Finding(
+                    tool="osv-scanner", rule_id=main, message=msg,
                     severity=_cvss_to_sev(g.get("max_severity") or (v.get("database_specific") or {}).get("severity")),
                     category=Category.DEPENDENCY, path=path,
-                    package=info.get("name"), aliases=[a for a in aliases if a != main],
-                ))
+                    package=info.get("name"), version=info.get("version"), fixed_in=fixed,
+                    aliases=[a for a in aliases if a != main],
+                )
+                if avviso == "unmaintained" and f.severity.rank > Severity.LOW.rank:
+                    f.downgrade("non e' una vulnerabilita': la libreria non e' piu' mantenuta (da sostituire quando "
+                                "capita)", steps=f.severity.rank - Severity.LOW.rank)
+                out.append(f)
     return out
 
 
@@ -287,7 +319,7 @@ def parse_pip_audit(text, ctx, req):
             out.append(Finding(
                 tool="pip-audit", rule_id=v.get("id", "?"), message=msg,
                 severity=Severity.MEDIUM, category=Category.DEPENDENCY, path=req,
-                package=d.get("name"), aliases=list(v.get("aliases") or []),
+                package=d.get("name"), version=d.get("version"), aliases=list(v.get("aliases") or []),
                 fixed_in=fixes[0] if fixes else None,
             ))
     return out

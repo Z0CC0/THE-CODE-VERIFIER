@@ -5,7 +5,9 @@
 - requisiti Python senza versione (`flask`) -> la versione installata nell'ambiente del
   progetto, se c'e' (nessuna versione inventata);
 - immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il
-  digest dell'immagine di oggi (`python:latest@sha256:...`).
+  digest dell'immagine di oggi (`python:latest@sha256:...`);
+- dipendenze vulnerabili con una versione corretta nella stessa linea (vedi
+  `correzioni_dipendenze`): requisiti fissati, overrides di pnpm/npm, `cargo update --precise`.
 
 Nulla viene scritto senza conferma: prima si mostrano le modifiche. Servono la rete
 (GitHub, Docker Hub) e git; cio' che non si puo' risolvere viene detto e lasciato com'e'.
@@ -46,14 +48,22 @@ class Correzione:
     dopo: str
     regola: str
     motivo: str
+    comando: list[str] | None = None   # un comando da lanciare dopo i file (aggiorna un lockfile), riga 0
+    cartella: str = ""                 # dove lanciarlo, relativa al progetto
 
     @property
     def id(self) -> str:
-        return hashlib.sha1(f"{self.file}:{self.riga}:{self.prima}".encode(), usedforsecurity=False).hexdigest()[:12]
+        chi = " ".join(self.comando) if self.comando else self.prima
+        return hashlib.sha1(f"{self.file}:{self.riga}:{chi}".encode(), usedforsecurity=False).hexdigest()[:12]
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "file": self.file, "riga": self.riga, "regola": self.regola, "prima": self.prima,
-                "dopo": self.dopo, "motivo": self.motivo}
+        d = {"id": self.id, "file": self.file, "riga": self.riga, "regola": self.regola, "prima": self.prima,
+             "dopo": self.dopo, "motivo": self.motivo}
+        if self.comando:
+            d.update(prima="", dopo="$ " + " ".join(self.comando), comando=self.comando, cartella=self.cartella)
+        elif self.riga == 0:
+            d.update(prima="(file intero)", dopo="(file intero, vedi --dry-run)")
+        return d
 
 
 # --------------------------------------------------------------- risolutori
@@ -81,6 +91,14 @@ class Risolutori:
         if image not in self._digest:
             self._digest[image] = _hub_digest(image)
         return self._digest[image]
+
+    def vulnerabilita(self) -> list:
+        """Le dipendenze vulnerabili del progetto, chieste oggi a osv-scanner, trivy e pip-audit."""
+        from tcv.engine import scan
+        from tcv.models import Category, Status
+
+        res = scan(self.root, only=["osv-scanner", "trivy", "pip-audit"], cache=False)
+        return [f for f in res.findings if f.category is Category.DEPENDENCY and f.status is Status.ACTIVE]
 
 
 def _norm(name: str) -> str:
@@ -168,6 +186,12 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
             out += _immagini(rel, _righe(root / rel), risolutori, note, _FROM, "unpinned-base-image")
         elif rel in ctx.iac.get("compose", []) and vuole("unpinned-compose-image"):
             out += _immagini(rel, _righe(root / rel), risolutori, note, _IMAGE, "unpinned-compose-image")
+    if vuole("vulnerable-dependency"):
+        from tcv import correzioni_dipendenze
+
+        dip, note_dip = correzioni_dipendenze.proponi(root, risolutori.vulnerabilita(), Correzione, _righe)
+        out += dip
+        note += note_dip
     return out, note
 
 
@@ -245,33 +269,57 @@ def _immagini(rel, righe, ris: Risolutori, note, pattern, regola) -> list[Correz
 # ----------------------------------------------------------------- uso
 def diff(root: Path, correzioni: list[Correzione]) -> str:
     righe = []
-    for file in sorted({c.file for c in correzioni}):
-        prima = _righe(root / file)
-        dopo = list(prima)
-        for c in correzioni:
-            if c.file == file and 0 < c.riga <= len(dopo) and dopo[c.riga - 1] == c.prima:
-                dopo[c.riga - 1] = c.dopo
-        righe += difflib.unified_diff(prima, dopo, f"a/{file}", f"b/{file}", lineterm="")
+    nuovi = testi_nuovi(root, correzioni)
+    for file in sorted(nuovi):
+        righe += difflib.unified_diff(_righe(root / file), nuovi[file].splitlines(), f"a/{file}", f"b/{file}",
+                                      lineterm="")
+    for c in correzioni:
+        if c.comando:
+            dove = f" (in {c.cartella})" if c.cartella else ""
+            righe.append(f"$ {' '.join(c.comando)}{dove}   # {c.motivo}")
     return "\n".join(righe)
 
 
 def testi_nuovi(root: Path, correzioni: list[Correzione]) -> dict[str, str]:
     """File -> nuovo contenuto. Una correzione la cui riga e' cambiata nel frattempo si salta."""
     out: dict[str, str] = {}
-    for file in sorted({c.file for c in correzioni}):
+    for file in sorted({c.file for c in correzioni if not c.comando}):
         path = root / file
         raw = path.read_bytes()
         crlf = b"\r\n" in raw
         testo = raw.decode("utf-8")
+        intero = next((c for c in correzioni if c.file == file and c.riga == 0 and not c.comando), None)
+        if intero is not None:  # il file intero (un JSON riscritto)
+            if testo.replace("\r\n", "\n") == intero.prima.replace("\r\n", "\n"):
+                nuovo = intero.dopo.replace("\r\n", "\n")
+                out[file] = nuovo.replace("\n", "\r\n") if crlf else nuovo
+            continue
         righe = testo.splitlines()
         for c in correzioni:
             if c.file == file and 0 < c.riga <= len(righe) and righe[c.riga - 1] == c.prima:
-                righe[c.riga - 1] = c.dopo
+                righe[c.riga - 1] = c.dopo.replace("\n", "\r\n") if crlf else c.dopo
         nuovo = ("\r\n" if crlf else "\n").join(righe) + ("\r\n" if crlf else "\n") if testo.endswith(("\n", "\r")) \
             else ("\r\n" if crlf else "\n").join(righe)
         if nuovo != testo:
             out[file] = nuovo
     return out
+
+
+def esegui_comandi(root: Path, correzioni: list[Correzione]) -> list[str]:
+    """Lancia i comandi delle correzioni (dopo applica). Restituisce una riga di esito per comando."""
+    esiti = []
+    for c in correzioni:
+        if not c.comando:
+            continue
+        exe = which(c.comando[0])
+        mostra = " ".join(c.comando)
+        if not exe:
+            esiti.append(f"da lanciare a mano (manca {c.comando[0]}): {mostra}")
+            continue
+        res = run([exe, *c.comando[1:]], cwd=root / c.cartella if c.cartella else root, timeout=900)
+        esiti.append(f"{mostra}: " + ("fatto" if res.returncode == 0 else
+                                       f"errore {res.returncode}: {(res.stderr or res.stdout).strip()[-300:]}"))
+    return esiti
 
 
 def applica(root: Path, correzioni: list[Correzione]) -> list[str]:

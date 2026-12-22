@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.6] - 2026-12-22
+
+### In breve
+
+`tcv fix` aggiorna da solo le dipendenze vulnerabili quando c'e' una correzione sicura, e ogni avviso dice a quale versione passare.
+
+- **Correzioni**: nuova regola `vulnerable-dependency`: requisiti Python fissati con `==`, overrides di pnpm e npm solo per le versioni colpite, `cargo update --precise`; poi il lockfile si aggiorna senza eseguire gli script dei pacchetti.
+- **Correzioni**: mai un salto di versione principale (puo' cambiare l'API): viene elencato da fare a mano.
+- **Analisi**: gli avvisi di osv-scanner dicono la versione corretta («corretto in 8.23.0»), presa dagli intervalli del database; con trivy, la prima versione corretta dopo quella installata.
+- **Analisi**: gli avvisi RUSTSEC «libreria non piu' mantenuta» non sono vulnerabilita': scendono a low con la spiegazione.
+
+### Aggiunto
+- `src/tcv/correzioni_dipendenze.py`; `version` (versione installata) negli avvisi delle dipendenze.
+- `correzioni.applica` restituisce in `dati.comandi` i comandi che aggiornano i lockfile; `tcv fix --yes` li lancia.
+
 ## [0.4.5] - 2026-12-22
 
 ### In breve

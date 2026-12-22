@@ -37,7 +37,7 @@ LANGUAGE_BY_EXT = {
 }
 # Linguaggi per cui THE CODE VERIFIER ha almeno un analizzatore dedicato (gli altri sono solo riconosciuti).
 ANALYZED_LANGUAGES = {"python", "rust", "javascript", "typescript", "go", "java", "c", "cpp", "csharp", "php", "ruby",
-                      "shell"}
+                      "shell", "swift", "kotlin"}
 
 _TEST_DIR_NAMES = {"tests", "test", "testing", "__tests__", "spec", "collaudi", "collaudo"}
 _TEST_FILE_RE = re.compile(

@@ -18,6 +18,7 @@ RUN apt-get update \
       git ca-certificates curl \
       cppcheck \
       default-jre-headless \
+      libxml2 libcurl4 \
       php-cli php-xml php-mbstring \
       ruby ruby-dev build-essential \
       nodejs npm \
@@ -41,7 +42,7 @@ RUN pip install --no-cache-dir ".[scanners,ai]" checkov pip-audit flawfinder
 # Gli strumenti pubblicati su GitHub: li scarica TCV, controllando l'impronta di ogni file.
 RUN --mount=type=secret,id=github_token \
     GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
-    tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,pmd,spotbugs,phpstan,psalm \
+    tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,pmd,spotbugs,phpstan,psalm,swiftlint,detekt \
  && chmod -R a+rX /opt/tcv/strumenti
 RUN gem install --no-document rubocop brakeman && npm install --global --no-fund --no-audit eslint
 

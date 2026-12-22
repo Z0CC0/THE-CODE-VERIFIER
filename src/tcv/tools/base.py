@@ -39,6 +39,8 @@ class Tool(ABC):
     # updated on its own): the result can be reused by the cache.
     cacheable: bool = False
     license: str = ""
+    # Programs the tool needs to run (golangci-lint calls go, phpstan is a PHP script, PMD runs on Java).
+    needs: tuple[str, ...] = ()
 
     def executable(self) -> str | None:
         if self.builtin:
@@ -59,6 +61,9 @@ class Tool(ABC):
             return ToolState.SKIPPED, f"non supportato su {current_os()}"
         if self.executable() is None:
             return ToolState.MISSING, self.install_hint()
+        manca = [n for n in self.needs if not which(n)]
+        if manca:
+            return ToolState.MISSING, f"c'e' ma per funzionare serve {', '.join(manca)}"
         return ToolState.OK, ""
 
     def applicable(self, ctx: ProjectContext) -> tuple[bool, str]:

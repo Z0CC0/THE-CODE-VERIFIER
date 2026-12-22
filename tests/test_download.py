@@ -116,7 +116,7 @@ def test_command_downloads_only_on_commit(monkeypatch, tmp_path, cartella):
     assert res["testo"] == "scaricati strumenti gitleaks=v9.9.9" and download.find("gitleaks") is None
     commit(ctx)
     assert download.find("gitleaks") and not any(p.name.startswith(".") for p in cartella.glob("*"))
-    with pytest.raises(ErroreComando, match='strumenti: dato "bandit", va bene: gitleaks, golangci-lint,'):
+    with pytest.raises(ErroreComando, match='strumenti: dato "bandit", va bene: gitleaks, '):
         esegui(carica(progetto), "strumenti.scarica", {"strumenti": "bandit"})
 
 
@@ -148,3 +148,29 @@ def test_phar_tools_not_on_windows(monkeypatch):
     FintoGitHub(monkeypatch, "phpstan", "phpstan.phar", b"#!/usr/bin/env php")
     assert download.install("phpstan")["percorso"].endswith("phpstan.phar")
     assert download.find("phpstan").endswith("phpstan.phar")
+
+
+def test_detekt_comes_from_the_newest_release_with_a_digest(monkeypatch):
+    """La 1.23 stabile non ha l'impronta: si prende la piu' recente (anche di prova) che ce l'ha."""
+    monkeypatch.setattr(download, "system", lambda: ("linux", "x64"))
+    monkeypatch.setattr(download.shutil, "which", lambda name: f"/usr/bin/{name}")
+    data = b"PK finto jar"
+    jar = "detekt-cli-2.0.0-alpha.8-all.jar"
+    url = f"https://github.com/detekt/detekt/releases/download/v2.0.0-alpha.8/{jar}"
+    elenco = [{"tag_name": "v2.0.0-alpha.8", "prerelease": True, "assets": [
+        {"name": jar, "browser_download_url": url, "digest": "sha256:" + hashlib.sha256(data).hexdigest()}]},
+        {"tag_name": "v1.23.8", "assets": [{"name": "detekt-cli-1.23.8-all.jar", "browser_download_url": "x"}]}]
+    chiesti = []
+
+    def get(u, accept="application/octet-stream"):
+        chiesti.append(u)
+        return json.dumps(elenco).encode() if u.startswith("https://api.github.com/") else data
+    monkeypatch.setattr(download, "_get", get)
+    info = download.install("detekt")
+    assert info["versione"] == "v2.0.0-alpha.8" and info["percorso"].endswith(jar)
+    assert chiesti[0] == "https://api.github.com/repos/detekt/detekt/releases?per_page=10"
+    assert download.find("detekt").endswith(jar)
+
+
+def test_swiftlint_is_not_downloaded_on_windows():
+    assert not download.available("swiftlint")  # system() e' windows in questi collaudi

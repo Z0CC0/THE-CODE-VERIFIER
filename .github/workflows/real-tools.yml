@@ -83,7 +83,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TCV_DOWNLOAD_TESTS: "1"
-      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint
+      # SwiftLint: su Windows vuole la toolchain di Swift, su Ubuntu 26.04 manca libxml2.so.2; si prova su macOS
+      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -93,11 +94,11 @@ jobs:
       - name: Cartella degli strumenti
         shell: bash
         run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
-      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint
+      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt
       - run: tcv tools
       - name: Gli strumenti scaricati funzionano
         shell: bash
-        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck"
+        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt"
 
   setup:
     if: (github.event_name == 'workflow_dispatch' && !inputs.solo_linux) || startsWith(github.ref, 'refs/heads/ci/')
@@ -106,10 +107,12 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, tools: "bandit,ruff,mypy,vulture,clippy,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit" }
-          - { os: macos-latest, tools: "bandit,ruff,mypy,vulture,clippy,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit" }
+          # sulle macchine macOS di GitHub non c'e' Go: golangci-lint resta «manca Go», com'e' giusto
+          - { os: macos-latest, tools: "bandit,ruff,mypy,vulture,clippy,cppcheck,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit,swiftlint" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
+      GH_TOKEN: ${{ github.token }}   # senza, le macchine macOS di GitHub finiscono le richieste anonime all'API
       TCV_REAL_TOOLS: ${{ matrix.tools }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -117,7 +120,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --quiet -e ".[dev]"
+      - name: Cartella degli strumenti
+        shell: bash
+        run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
       - run: tcv setup --yes
+        # un gestore di pacchetti che sbaglia (brakeman con brew) non ferma la prova: decide TCV_REAL_TOOLS
+        continue-on-error: true
       - name: Tool discovery in a new shell
         shell: pwsh
         run: |

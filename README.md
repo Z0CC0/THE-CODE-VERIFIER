@@ -40,6 +40,8 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `psalm` | PHP: tipi e percorso dei dati esterni fino ai punti pericolosi (serve `psalm.xml`) | `composer global require vimeo/psalm` |
 | `rubocop` | Ruby: solo i reparti Lint e Security | `gem install rubocop` |
 | `brakeman` | Ruby on Rails: SQL injection, XSS, redirect (licenza non OSI: verificarla per l'uso commerciale) | `gem install brakeman` |
+| `swiftlint` | Swift: crash probabili (`as!`, `try!`, `!`), delegate forti (cicli di riferimenti), condizioni e chiavi doppie; solo 23 regole di difetti, niente stile | macOS e Linux: `tcv setup --only swiftlint`; Windows: serve la toolchain di Swift, oppure l'immagine Docker |
+| `detekt` | Kotlin: probabili difetti, eccezioni, coroutine (le serie di stile, nomi e complessita' non partono) | `tcv setup --only detekt` (serve Java; scarica la 2.x perche' la 1.23 non ha l'impronta pubblicata) |
 | `dotnet` | C#/.NET: compila con gli analizzatori di sicurezza e affidabilita' (senza lo stile); i file di compilazione vanno fuori dal progetto | [.NET SDK](https://dotnet.microsoft.com/download) 8 o successivo |
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
 | `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
@@ -155,7 +157,7 @@ tcv setup --yes       # installa tutto senza chiedere
 tcv setup --only gitleaks,trivy
 ```
 
-Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, e se Java o PHP ci sono anche pmd, spotbugs, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
 
 - solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
 - solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;

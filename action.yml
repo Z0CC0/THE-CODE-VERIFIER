@@ -38,6 +38,12 @@ inputs:
   upload-artifact:
     description: Carica la cartella del report come artifact
     default: "true"
+  setup:
+    description: "Strumenti che TCV scarica da solo prima della scansione (impronta controllata). Vuoto = nessuno"
+    default: "gitleaks,trivy,osv-scanner,opengrep,shellcheck,hadolint"
+  sarif:
+    description: "Carica i risultati nella scheda Security di GitHub (code scanning; nei repository privati serve GitHub Code Security, se manca il passo non ferma il job)"
+    default: "true"
 
 outputs:
   security:
@@ -69,6 +75,16 @@ runs:
         if [ -n "$EXTRA" ]; then
           python -m pip install --quiet $(echo "$EXTRA" | tr ',' ' ')
         fi
+
+    - name: Strumenti scaricati da TCV
+      if: inputs.setup != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SETUP: ${{ inputs.setup }}
+      run: |
+        echo "TCV_TOOLS_DIR=${RUNNER_TEMP}/tcv-strumenti" >> "$GITHUB_ENV"
+        TCV_TOOLS_DIR="${RUNNER_TEMP}/tcv-strumenti" tcv setup --yes --only "$SETUP" || echo "::warning::alcuni strumenti non scaricati: la copertura sara' parziale"
 
     - name: Scansione
       id: scan
@@ -121,6 +137,14 @@ runs:
         else
           gh api "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
         fi
+
+    - name: Risultati nella scheda Security
+      if: inputs.sarif == 'true' && hashFiles(format('{0}/tcv-report/report.sarif', runner.temp)) != ''
+      continue-on-error: true   # repository privato senza Code Security: il report resta nel riepilogo e nell'artifact
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+      with:
+        sarif_file: ${{ steps.scan.outputs.report-dir }}/report.sarif
+        category: the-code-verifier
 
     - name: Carica il report
       if: inputs.upload-artifact == 'true'

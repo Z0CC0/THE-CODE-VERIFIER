@@ -10,6 +10,18 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.9] - 2026-12-22
+
+### In breve
+
+TCV entra nella CI di GitHub dei tuoi progetti con un comando: `tcv ci installa`.
+
+- **CI**: scrive `.github/workflows/tcv.yml`: a ogni push e pull request controlla i file cambiati, ogni lunedi' tutto il progetto, a mano quando si vuole; l'azione e' bloccata allo SHA della versione di TCV.
+- **CI**: l'azione di TCV scarica da sola gitleaks, trivy, osv-scanner, opengrep, shellcheck e hadolint prima della scansione (input `setup`).
+- **CI**: i risultati vanno nella scheda Security di GitHub dove c'e' (input `sarif`); nei repository privati senza Code Security quel passo non ferma il job.
+- **AI**: comandi `ci.installa` (con `fail_on`) e `ci.leggi`; la skill per Claude Code sa farlo.
+- **Corretto**: `tcv fix` non resta mai in attesa di una password quando chiede a GitHub lo SHA di un tag di un repository privato.
+
 ## [0.4.8] - 2026-12-22
 
 ### In breve

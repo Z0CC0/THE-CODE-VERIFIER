@@ -44,6 +44,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n`
 | `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere; con `stima=true` dice solo cosa manderebbe e quanto costa |
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
 | `impostazioni.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
+| `ci.installa fail_on=critical` / `ci.leggi` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit) |
 | `progetti.elenco` / `progetti.verifica` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`dati.cruscotto`) |
 | `progetti.aggiungi sorgente=github:Z0CC0/THE-QUANT` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
 | `strumenti.elenco stato=missing` | cosa manca e come installarlo |

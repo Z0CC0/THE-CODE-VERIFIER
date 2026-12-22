@@ -143,6 +143,45 @@ def riassunto(percorso: Path) -> dict:
         out["andamento"] = [json.loads(r).get("security") for r in righe[-12:] if r.strip()]
     except (OSError, ValueError):
         out["andamento"] = []
+    vals = [v for v in out["andamento"] if isinstance(v, (int, float))]
+    out["cambio_sicurezza"] = vals[-1] - vals[-2] if len(vals) >= 2 else None
+    out["risolti"] = len((data.get("baseline") or {}).get("resolved_findings") or [])
+    contano = [f for f in attivi if not (f.get("in_test") and f.get("category") not in _SEMPRE)]
+    out["primi"] = [{"gravita": f.get("severity"), "file": f.get("path"), "riga": f.get("line"),
+                     "strumento": f.get("tool"), "regola": f.get("rule_id"),
+                     "messaggio": " ".join(str(f.get("message") or "").split())[:140]}
+                    for f in contano[:3]]  # il report e' gia' in ordine di priorita'
+    out["correggibili"] = sum(1 for f in contano if _correggibile(f))
+    out["comandi"] = _comandi(percorso, out)
+    return out
+
+
+_SEMPRE = {"secret", "dependency", "supply-chain"}  # contano anche nei collaudi (vedi scoring)
+_CORREGGIBILI = {"unpinned-action", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image"}
+
+
+def _correggibile(f: dict) -> bool:
+    """tcv fix lo sistema da solo? (le regole di correzioni.py, e le dipendenze con una correzione compatibile)"""
+    if f.get("rule_id") in _CORREGGIBILI:
+        return True
+    if f.get("category") == "dependency" and f.get("fixed_in") and f.get("version"):
+        from tcv.correzioni_dipendenze import ramo
+        return ramo(f["fixed_in"]) == ramo(f["version"])
+    return False
+
+
+def _comandi(percorso: Path, r: dict) -> list[str]:
+    """Cosa lanciare per sistemare, in ordine: prima cio' che fa da solo."""
+    dove = f'"{percorso}"'
+    out = []
+    if r.get("correggibili"):
+        n = r["correggibili"]
+        out.append(f"tcv fix {dove} --dry-run   (poi --yes: {n} correzion{'e sicura' if n == 1 else 'i sicure'})")
+    utili = [m for m in r.get("mancanti") or [] if m not in ("tests", "guida")]
+    if utili:
+        out.append(f"tcv setup --only {','.join(utili)}")
+    if r.get("da_rivedere"):
+        out.append(f"tcv risultati.elenco da_rivedere=true --data {dove}   (o in Claude Code: «verifica e correggi»)")
     return out
 
 
@@ -203,6 +242,8 @@ def cruscotto(progetti: list[dict], righe: dict[str, dict]) -> str:
             + (f"<td class='err'>{escape(r['errore'])}</td>" if r.get("errore") else "<td></td>")
             + "</tr>")
     adesso = datetime.now(timezone.utc).isoformat(timespec="minutes").replace("T", " ")
+    dettagli = "".join(_dettaglio(p, righe.get(p["id"], {}), i < 3) for i, p in enumerate(
+        sorted(progetti, key=lambda p: (*ordine(righe.get(p["id"], {})), p["nome"].lower()))))
     return f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
@@ -211,6 +252,10 @@ def cruscotto(progetti: list[dict], righe: dict[str, dict]) -> str:
 body{{font-family:system-ui,Segoe UI,sans-serif;margin:24px;color:#111}}
 table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #e5e7eb;padding:8px;text-align:left;
 vertical-align:middle}}th{{background:#f9fafb;font-size:13px}}small{{color:#6b7280}}.err{{color:#dc2626;font-size:12px}}
+details{{border:1px solid #e5e7eb;border-radius:8px;margin:10px 0;padding:8px 14px}}summary{{cursor:pointer}}
+code{{background:#f3f4f6;padding:2px 6px;border-radius:4px;font-size:13px;display:inline-block;margin:2px 0}}
+.sev-critical,.sev-high{{color:#dc2626;font-weight:600}}.sev-medium{{color:#b45309}}.sev-low,.sev-info{{color:#6b7280}}
+li{{margin:4px 0}}
 </style></head><body>
 <h1>Cruscotto dei progetti</h1>
 <p>{len(progetti)} progetti &middot; aggiornato {adesso} UTC &middot; THE CODE VERIFIER {__version__}.
@@ -221,8 +266,50 @@ adatti a quei linguaggi sono stati eseguiti; «mancano» = strumenti utili non i
 <th>Attivi</th><th>Nuovi</th><th>Da rivedere</th><th>Guida</th><th>Copertura</th><th>Andamento</th><th>Report</th>
 <th></th></tr>
 {''.join(corpo) or "<tr><td colspan='13'>Nessun progetto: tcv progetti aggiungi &lt;cartella o github:proprietario/nome&gt;</td></tr>"}
-</table></body></html>
+</table>
+<h2>Progetto per progetto</h2>
+<p>Cosa e' cambiato dall'ultima verifica, i problemi da guardare per primi (quelli che contano nel punteggio, in
+ordine di priorita') e i comandi per sistemarli. Aperti i tre piu' a rischio.</p>
+{dettagli}
+</body></html>
 """
+
+
+def per_progetto(p: dict, r: dict) -> dict:
+    """I comandi di un progetto GitHub puntano alla propria copia: quella di TCV si azzera a ogni verifica."""
+    if not str(p.get("sorgente", "")).startswith("github:") or not r.get("comandi"):
+        return r
+    copia = f"<la tua copia di {p['sorgente'].split('/', 1)[-1]}>"
+    comandi = [c.replace(f'"{p["percorso"]}"', copia) for c in r["comandi"]]
+    return {**r, "comandi": [f"tcv verifica {copia} --no-installa", *comandi]}
+
+
+def _dettaglio(p: dict, r: dict, aperto: bool) -> str:
+    r = per_progetto(p, r)
+    if r.get("verificato") is None:
+        return (f"<details><summary><b>{escape(p['nome'])}</b> &middot; mai verificato</summary>"
+                f"<p><code>tcv progetti verifica {escape(p['nome'])}</code></p></details>")
+    cambio = r.get("cambio_sicurezza")
+    freccia = "" if cambio in (None, 0) else (f" ({'+' if cambio > 0 else ''}{cambio})")
+    novita = []
+    if r.get("nuovi") is not None:
+        novita.append(f"{r['nuovi']} nuovi")
+    if r.get("risolti"):
+        novita.append(f"{r['risolti']} risolti")
+    testa = (f"<b>{escape(p['nome'])}</b> &middot; sicurezza <b style='color:{_colore(r.get('sicurezza'))}'>"
+             f"{r.get('sicurezza', '-')}</b>{freccia} &middot; difetti {r.get('difetti', '-')}"
+             + (f" &middot; {', '.join(novita)} dall'ultima verifica" if novita else ""))
+    primi = "".join(
+        f"<li><span class='sev-{escape(str(x['gravita']))}'>{escape(str(x['gravita']))}</span> "
+        f"<code>{escape(str(x['file'] or '-'))}{':' + str(x['riga']) if x.get('riga') else ''}</code> "
+        f"{escape(x['messaggio'])} <small>({escape(str(x['strumento']))} {escape(str(x['regola']))})</small></li>"
+        for x in r.get("primi") or [])
+    comandi = "".join(f"<li><code>{escape(c)}</code></li>" for c in r.get("comandi") or [])
+    corpo = (f"<p><b>Da guardare per primi</b></p><ol>{primi}</ol>" if primi else "<p>Niente che conti nel punteggio.</p>")
+    corpo += f"<p><b>Per sistemare</b></p><ul>{comandi}</ul>" if comandi else ""
+    if r.get("errore"):
+        corpo += f"<p class='err'>Ultima verifica non riuscita: {escape(r['errore'])}</p>"
+    return f"<details{' open' if aperto else ''}><summary>{testa}</summary>{corpo}</details>"
 
 
 def scrivi_cruscotto(progetti: list[dict], righe: dict[str, dict]) -> Path:

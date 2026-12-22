@@ -108,3 +108,18 @@ def test_score_100_without_tools_is_flagged():
     assert progetti.copertura({"verificato": "x", "linguaggi": ["c", "swift"], "senza_strumenti": ["swift"],
                                "mancanti": ["cppcheck"]}) == "non analizzati: swift; mancano: cppcheck"
     assert progetti.ordine({"sicurezza": None}) < progetti.ordine({"sicurezza": 0})
+
+
+def test_dashboard_details_first_problems_and_commands(due, tmp_path):
+    for d in due:
+        assert main(["progetti", "aggiungi", str(d)]) == 0
+    assert main(["progetti", "verifica"]) == 0
+    r = progetti.riassunto(due[0])
+    assert len(r["primi"]) <= 3 and all({"gravita", "file", "riga", "messaggio"} <= set(x) for x in r["primi"])
+    assert r["primi"] and r["comandi"] and r["risolti"] == 0 and r["cambio_sicurezza"] is None
+    html = (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")
+    assert html.count("<details open>") == 2 and "Da guardare per primi" in html and "Per sistemare" in html
+    gh = {"sorgente": "github:Z0CC0/X", "percorso": str(due[0])}
+    adattato = progetti.per_progetto(gh, r)
+    assert adattato["comandi"][0] == "tcv verifica <la tua copia di X> --no-installa"
+    assert all(str(due[0]) not in c for c in adattato["comandi"])

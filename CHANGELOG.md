@@ -10,6 +10,22 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.7] - 2026-12-22
+
+### In breve
+
+THE CODE VERIFIER analizza anche Swift (SwiftLint) e Kotlin (detekt): solo i difetti, non lo stile.
+
+- **Analisi**: `swiftlint`: 23 regole di difetti (`as!`, `try!`, delegate forti, condizioni e chiavi doppie, errori persi nei Task); la configurazione la scrive TCV.
+- **Analisi**: `detekt`: le serie potential-bugs, exceptions, coroutines, performance ed empty-blocks.
+- **Installazione**: `tcv setup` scarica SwiftLint su macOS e Linux e detekt dove c'e' Java, con l'impronta controllata; l'immagine Docker li ha tutti e due.
+- **Installazione**: su Windows SwiftLint vuole la toolchain di Swift: TCV lo dice invece di scaricare un programma che non parte; i file Swift si analizzano con l'immagine Docker o dal Mac.
+- **Corretto**: nella CI il job che prova `tcv setup` su Windows e macOS non vedeva gli strumenti scaricati da TCV.
+- **Corretto**: golangci-lint senza Go, phpstan e psalm senza PHP, PMD, SpotBugs e detekt senza Java risultano «manca: serve go/php/java» invece di fallire a meta' scansione; `tcv setup` non scarica golangci-lint dove Go non c'e'.
+
+### Modificato
+- I linguaggi Swift e Kotlin non sono piu' «non analizzati» nella copertura del cruscotto.
+
 ## [0.4.6] - 2026-12-22
 
 ### In breve

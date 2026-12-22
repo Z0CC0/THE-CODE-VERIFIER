@@ -75,6 +75,7 @@ _PMD_SEV = {"1": Severity.HIGH, "2": Severity.MEDIUM, "3": Severity.LOW, "4": Se
 
 class PMD(Tool):
     name = "pmd"
+    needs = ("java",)
     description = "Java: errori probabili, concorrenza, sicurezza (senza lo stile)"
     executables = ("pmd",)
     cacheable = True
@@ -140,6 +141,7 @@ class SpotBugs(Tool):
     name = "spotbugs"
     description = "Java compilato: difetti e, con Find Security Bugs, vulnerabilita'"
     executables = ("spotbugs",)
+    needs = ("java",)
     version_args = ("-version",)
     cacheable = True
     license = "LGPL-2.1"
@@ -243,6 +245,7 @@ class PHPStan(Tool):
     name = "phpstan"
     description = "PHP: errori di tipo e chiamate a cose inesistenti"
     executables = ("phpstan",)
+    needs = ("php",)
     runs_project_code = True  # loads phpstan.neon, bootstrap files and extensions of the project
     cacheable = True
     license = "MIT"
@@ -289,6 +292,7 @@ class Psalm(Tool):
     name = "psalm"
     description = "PHP: tipi e percorso dei dati esterni (taint) fino ai punti pericolosi"
     executables = ("psalm",)
+    needs = ("php",)
     runs_project_code = True  # loads psalm.xml and its plugins
     cacheable = True
     license = "MIT"

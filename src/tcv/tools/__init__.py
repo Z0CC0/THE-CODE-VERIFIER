@@ -14,6 +14,7 @@ from tcv.tools.guida import Guida
 from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psalm, RuboCop,
                                  SpotBugs)
 from tcv.tools.logic import Logic
+from tcv.tools.mobile import Detekt, SwiftLint
 from tcv.tools.pysa import Pysa
 from tcv.tools.pytypes import Mypy, Vulture
 from tcv.tools.ruff import Ruff
@@ -37,7 +38,7 @@ def builtin_tools() -> list[Tool]:
         # code (SAST)
         Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Vulture(), Clippy(), ESLint(), Cppcheck(),
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
-        Brakeman(), Dotnet(),
+        Brakeman(), Dotnet(), SwiftLint(), Detekt(),
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in

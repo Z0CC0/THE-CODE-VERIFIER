@@ -79,6 +79,9 @@ CASES = {
     "brakeman": (RAILS, "SQL", "app/controllers/users_controller.rb", 3),
     "dotnet": ({"App.csproj": CSPROJ, "A.cs": CSHARP}, "CA5350", "A.cs", 5),
     "pip-audit": ({"requirements.txt": "jinja2==2.10\n"}, None, "requirements.txt", None),
+    "swiftlint": ({"a.swift": "let a: Any = 1\nlet b = a as! Int\n"}, "force_cast", "a.swift", 2),
+    # senza classpath detekt salta le regole che vogliono i tipi (UnsafeCallOnNullableType): una che non li vuole
+    "detekt": ({"src/a.kt": "fun f() {\n    System.gc()\n}\n"}, "ExplicitGarbageCollectionCall", "src/a.kt", 2),
 }
 
 

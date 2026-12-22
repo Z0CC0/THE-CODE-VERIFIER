@@ -46,6 +46,7 @@ class Source:
     assets: dict[tuple[str, str], str]   # (sistema, architettura) -> regex del nome del file
     binary: str                           # nome dell'eseguibile, senza .exe
     needs: str | None = None              # programma che serve per farlo girare (java, php)
+    prerelease: bool = False              # anche le versioni di prova (detekt: la stabile non ha l'impronta)
 
 
 SYSTEMS = [(o, a) for o in ("windows", "linux", "macos") for a in ("x64", "arm64")]
@@ -104,7 +105,7 @@ CATALOG: dict[str, Source] = {
         ("linux", "arm64"): r"golangci-lint-[\d.]+-linux-arm64\.tar\.gz",
         ("macos", "x64"): r"golangci-lint-[\d.]+-darwin-amd64\.tar\.gz",
         ("macos", "arm64"): r"golangci-lint-[\d.]+-darwin-arm64\.tar\.gz",
-    }, "golangci-lint"),
+    }, "golangci-lint", needs="go"),
     # Programmi Java e PHP: lo stesso file per ogni sistema, servono Java o PHP installati.
     "pmd": Source("pmd/pmd", _everywhere(r"pmd-dist-[\d.]+-bin\.zip"), "pmd", needs="java"),
     "spotbugs": Source("spotbugs/spotbugs", {
@@ -115,6 +116,16 @@ CATALOG: dict[str, Source] = {
                       "phpstan.phar", needs="php"),
     "psalm": Source("vimeo/psalm", _everywhere(r"psalm\.phar", [s for s in SYSTEMS if s[0] != "windows"]),
                     "psalm.phar", needs="php"),
+    # su Windows SwiftLint vuole la toolchain di Swift (sourcekitdInProc.dll): il binario da solo non parte
+    "swiftlint": Source("realm/SwiftLint", {
+        ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
+        ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",
+        ("macos", "x64"): r"portable_swiftlint\.zip",
+        ("macos", "arm64"): r"portable_swiftlint\.zip",
+    }, "swiftlint"),
+    # la 1.23 (stabile) e' stata pubblicata senza impronta: si usa la 2.x, che ce l'ha
+    "detekt": Source("detekt/detekt", _everywhere(r"detekt-cli-[\d.]+(?:-[a-z]+\.\d+)?-all\.jar"), "detekt",
+                     needs="java", prerelease=True),
 }
 
 
@@ -206,7 +217,13 @@ def latest(tool: str) -> dict:
     if pattern is None:
         raise DownloadError(f"{tool}: nessun file ufficiale per {'/'.join(system())}")
     try:
-        release = json.loads(_get(API.format(repo=source.repo), "application/vnd.github+json"))
+        if source.prerelease:  # la piu' recente, anche di prova, che ha il file
+            elenco = json.loads(_get(API.format(repo=source.repo).replace("/latest", "?per_page=10"),
+                                     "application/vnd.github+json"))
+            release = next((r for r in elenco if not r.get("draft") and any(
+                re.fullmatch(pattern, str(a.get("name", ""))) for a in r.get("assets", []))), {})
+        else:
+            release = json.loads(_get(API.format(repo=source.repo), "application/vnd.github+json"))
     except ValueError:
         raise DownloadError(f"{tool}: risposta di GitHub non valida") from None
     for asset in release.get("assets", []):

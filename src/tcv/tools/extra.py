@@ -444,6 +444,7 @@ class GolangciLint(Tool):
     name = "golangci-lint"
     description = "Go: linter standard + gosec per la sicurezza"
     executables = ("golangci-lint",)
+    needs = ("go",)
     install = {"windows": "winget install GolangCI.golangci-lint", "macos": "brew install golangci-lint",
                "linux": "https://golangci-lint.run/welcome/install/"}
 

@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.4] - 2026-12-22
+
+### In breve
+
+Il punteggio dei probabili difetti diventa onesto: la stessa regola ripetuta centinaia di volte non lo schiaccia piu' a 1/100. Su THE-QUANT passa da 1 a 11, su THE CODE VERIFIER da 11 a 33; la sicurezza non cambia.
+
+- **Punteggio**: nei probabili difetti una regola pesa al massimo come i suoi 5 risultati peggiori; tutti restano nel report.
+- **Punteggio**: la sicurezza conta ancora ogni risultato per intero.
+- **Analisi**: se il progetto non configura mypy, i suoi avvisi scendono di un gradino, con la nota del perche'.
+
 ## [0.5.3] - 2026-12-22
 
 ### In breve

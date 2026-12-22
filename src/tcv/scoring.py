@@ -11,6 +11,11 @@ where W is the sum of the weights of ACTIVE findings. W = 20 gives 50/100
 Findings in test code are listed but do not count: a test that compares floats
 or imports with * says nothing about the program. Secrets, vulnerable
 dependencies and supply-chain problems count wherever they are.
+
+In the probable-defects score one rule weighs at most as much as its 5 worst
+findings: three hundred type errors of the same kind say one thing (the project
+does not use type hints), not three hundred. Every finding is still listed. The
+security score keeps every finding at full weight.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ WEIGHTS = {
     Severity.INFO: 0.0,
 }
 HALF_POINT = 20.0
+SAME_RULE_CAP = 5  # in the quality score a rule counts at most as its 5 worst findings
 
 
 # categories that count even in test code
@@ -55,7 +61,8 @@ class Scores:
             "in_collaudi": self.in_tests,
             "formula": "100 / (1 + W/20), W = somma dei pesi dei risultati attivi "
                        "(critical 25, high 10, medium 3, low 0.5, info 0); quelli nei collaudi non contano, "
-                       "salvo segreti e dipendenze",
+                       "salvo segreti e dipendenze; nei probabili difetti una regola pesa al massimo come i "
+                       f"suoi {SAME_RULE_CAP} risultati peggiori",
         }
 
 
@@ -94,8 +101,9 @@ def by_priority(findings: list[Finding]) -> list[Finding]:
 
 
 def compute(findings: list[Finding]) -> Scores:
-    sec = qual = 0.0
+    sec = 0.0
     in_tests = 0
+    per_rule: dict[tuple[str, str], list[float]] = {}
     for f in findings:
         if f.status is not Status.ACTIVE:
             continue
@@ -106,5 +114,6 @@ def compute(findings: list[Finding]) -> Scores:
         if f.category in SECURITY_CATEGORIES:
             sec += w
         elif f.category in (Category.BUG, Category.QUALITY):
-            qual += w
+            per_rule.setdefault((f.tool, f.rule_id), []).append(w)
+    qual = sum(sum(sorted(ws, reverse=True)[:SAME_RULE_CAP]) for ws in per_rule.values())
     return Scores(_score(sec), _score(qual), sec, qual, in_tests)

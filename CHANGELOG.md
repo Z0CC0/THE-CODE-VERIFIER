@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.5] - 2026-12-22
+
+### In breve
+
+TCV scarica da solo anche cppcheck su Windows: il codice C e C++ non resta piu' scoperto per un installatore da lanciare a mano.
+
+- **Installazione**: cppcheck esiste per Windows solo come installatore `.msi`; TCV lo scarica con l'impronta controllata e ne estrae i file (`msiexec /a`), senza installarlo nel sistema e senza permessi di amministratore.
+- **Installazione**: il nuovo indirizzo del progetto (cppcheck-opensource/cppcheck).
+- **Corretto**: l'estrazione avviene nella cartella temporanea di sistema, perche' msiexec non vede le cartelle che un'app impacchettata (come l'app di Claude) virtualizza.
+
 ## [0.5.4] - 2026-12-22
 
 ### In breve

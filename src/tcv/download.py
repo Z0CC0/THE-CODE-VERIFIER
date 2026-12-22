@@ -117,6 +117,8 @@ CATALOG: dict[str, Source] = {
     "psalm": Source("vimeo/psalm", _everywhere(r"psalm\.phar", [s for s in SYSTEMS if s[0] != "windows"]),
                     "psalm.phar", needs="php"),
     # su Windows SwiftLint vuole la toolchain di Swift (sourcekitdInProc.dll): il binario da solo non parte
+    # cppcheck pubblica per Windows solo l'installatore .msi: TCV ne estrae i file (msiexec /a), senza installarlo
+    "cppcheck": Source("cppcheck-opensource/cppcheck", {("windows", "x64"): r"cppcheck-[\d.]+-x64-Setup\.msi"}, "cppcheck"),
     "swiftlint": Source("realm/SwiftLint", {
         ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
         ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",
@@ -261,8 +263,40 @@ def _extract(data: bytes, name: str, dest: Path) -> None:
                 t.extractall(dest, filter="data")  # tcv: ignore[B202] membri controllati sopra
             else:
                 t.extractall(dest)  # tcv: ignore[B202] membri controllati sopra: niente percorsi fuori ne' collegamenti
+    elif name.endswith(".msi"):
+        _estrai_msi(data, dest)
     else:  # eseguibile semplice
         (dest / PurePosixPath(name).name).write_bytes(data)
+
+
+def _estrai_msi(data: bytes, dest: Path) -> None:
+    """Un installatore Windows: msiexec /a ne copia i file in una cartella (installazione amministrativa),
+    senza installare il programma, senza registro e senza permessi di amministratore."""
+    import subprocess  # tcv: ignore[B404] solo msiexec, con argomenti fissi
+
+    msiexec = shutil.which("msiexec")
+    if not msiexec:
+        raise DownloadError("per estrarre un .msi serve msiexec (Windows)")
+    # Tutto nella cartella temporanea di sistema: msiexec e' un servizio di Windows e non vede le cartelle che
+    # un'app impacchettata (MSIX) virtualizza, come AppData\Local; e non estrae nella cartella del pacchetto.
+    cartella = Path(tempfile.mkdtemp(prefix="tcv-msi-"))
+    pacchetto, uscita = cartella / "pacchetto.msi", cartella / "file"
+    uscita.mkdir()
+    pacchetto.write_bytes(data)
+    try:
+        try:
+            res = subprocess.run([msiexec, "/a", str(pacchetto), "/qn", f"TARGETDIR={uscita}"],  # tcv: ignore[B603] lista, senza shell
+                                 capture_output=True, timeout=600, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise DownloadError(f"msiexec: {exc}") from None
+        if res.returncode != 0:
+            raise DownloadError(f"msiexec /a non riuscito (codice {res.returncode})")
+        for p in uscita.rglob("*"):  # nessun file fuori dalla cartella (collegamenti compresi)
+            if p.is_symlink() or not _inside(uscita, p):
+                raise DownloadError(f"archivio con un percorso fuori posto: {p}")
+        shutil.copytree(uscita, dest, dirs_exist_ok=True)
+    finally:
+        shutil.rmtree(cartella, ignore_errors=True)
 
 
 def _executable(dest: Path, binary: str, asset: str) -> Path:

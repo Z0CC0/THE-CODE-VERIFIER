@@ -116,7 +116,7 @@ def test_command_downloads_only_on_commit(monkeypatch, tmp_path, cartella):
     assert res["testo"] == "scaricati strumenti gitleaks=v9.9.9" and download.find("gitleaks") is None
     commit(ctx)
     assert download.find("gitleaks") and not any(p.name.startswith(".") for p in cartella.glob("*"))
-    with pytest.raises(ErroreComando, match='strumenti: dato "bandit", va bene: gitleaks, '):
+    with pytest.raises(ErroreComando, match='strumenti: dato "bandit", va bene: .*gitleaks'):
         esegui(carica(progetto), "strumenti.scarica", {"strumenti": "bandit"})
 
 

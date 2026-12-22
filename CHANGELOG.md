@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.8] - 2026-12-22
+
+### In breve
+
+Il cruscotto dei progetti dice cosa fare: per ogni progetto cosa e' cambiato, i tre problemi da guardare per primi e i comandi per sistemarli.
+
+- **Cruscotto**: una scheda per progetto (aperte le tre piu' a rischio) con la variazione della sicurezza dall'ultima verifica e i problemi nuovi e risolti.
+- **Cruscotto**: i tre problemi da guardare per primi, solo tra quelli che contano nel punteggio, con file, riga e strumento.
+- **Cruscotto**: i comandi per sistemare: `tcv fix` quando ci sono correzioni sicure (con quante), `tcv setup` per gli strumenti che mancano, la revisione dei risultati; per i progetti GitHub puntano alla propria copia.
+- **AI**: `progetti.leggi` e `progetti.elenco --json` hanno `primi`, `comandi`, `correggibili`, `risolti` e `cambio_sicurezza`.
+
 ## [0.4.7] - 2026-12-22
 
 ### In breve

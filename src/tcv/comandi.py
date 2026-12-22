@@ -622,7 +622,7 @@ CAMPI_PROGETTI = ["id", "nome", "sicurezza", "gravi", "copertura", "verificato"]
 
 def _con_riassunto(pr: dict) -> dict:
     from tcv import progetti
-    r = progetti.riassunto(Path(pr["percorso"]))
+    r = progetti.per_progetto(pr, progetti.riassunto(Path(pr["percorso"])))
     return {**pr, **r, "copertura": progetti.copertura(r)}
 
 

@@ -41,3 +41,21 @@ def test_mypy_finds_cross_file_errors(tmp_path):
     data = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert data["tools"][0]["state"] == "ok", data["tools"][0]
     assert any(f["rule_id"] == "call-arg" and f["path"] == "a.py" for f in data["findings"])
+
+
+def test_mypy_tests_imported_as_package(tmp_path):
+    """tests/ senza __init__.py e un test che importa `tests.x`: mypy trova il file due volte."""
+    if not which("mypy"):
+        pytest.skip("mypy non installato")
+    (tmp_path / "src" / "pkg").mkdir(parents=True)
+    (tmp_path / "src" / "pkg" / "__init__.py").write_text("def f() -> int:\n    return 1\n", encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("X: int = 1\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_b.py").write_text(
+        "from tests.test_a import X\nfrom pkg import f\n\nY: str = X\nZ: str = f()\n", encoding="utf-8")
+    out = tmp_path / "r"
+    main(["scan", str(tmp_path), "--only", "mypy", "--out", str(out), "--quiet", "--format", "json"])
+    data = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert data["tools"][0]["state"] == "ok", data["tools"][0]
+    errori = {(f["path"], f["line"]) for f in data["findings"] if f["tool"] == "mypy"}
+    assert {("tests/test_b.py", 4), ("tests/test_b.py", 5)} <= errori  # anche pkg da src/ e' risolto

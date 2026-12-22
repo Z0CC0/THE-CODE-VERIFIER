@@ -10,6 +10,20 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.3] - 2026-12-22
+
+### In breve
+
+`tcv setup` installa checkov e pyre-check in un ambiente tutto loro: non cambiano piu' i pacchetti dell'ambiente in cui gira THE CODE VERIFIER.
+
+- **Installazione**: prima checkov, installato accanto a TCV, declassava pacchetti comuni (per esempio `packaging`) e rompeva altri programmi dello stesso Python, come pytest.
+- **Installazione**: ora va in `<cartella degli strumenti>/checkov/venv` e TCV lo trova li' da solo; `--dry-run` mostra dove.
+- **Corretto**: mypy si fermava («file trovato due volte con nomi diversi») nei progetti in cui un test importa un altro test come `tests.x`, come THE CODE VERIFIER stesso: ora riprova con i nomi dei moduli presi dai percorsi (e `src/` come radice) e il controllo dei tipi viene fatto.
+
+### Modificato
+- `setup.py`: nuovo modo di installazione `pip a parte` (ambiente virtuale per strumento), usato per checkov e pyre-check.
+- `download.find` trova anche gli eseguibili negli ambienti degli strumenti, mai il loro Python.
+
 ## [0.4.2] - 2026-12-22
 
 ### In breve

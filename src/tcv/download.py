@@ -164,10 +164,19 @@ def installed() -> dict:
 
 
 def find(name: str) -> str | None:
-    """Il percorso di un eseguibile scaricato, per nome (es. 'gitleaks')."""
+    """Il percorso di un eseguibile scaricato (es. 'gitleaks') o installato da `tcv setup` in un
+    ambiente virtuale solo suo (es. 'checkov', in <strumenti>/checkov/venv)."""
     for tool, info in installed().items():
         if name in (tool, CATALOG[tool].binary if tool in CATALOG else tool):
             return info["percorso"]
+    if name.lower().startswith("python"):
+        return None  # mai il Python di un ambiente di uno strumento
+    root = tools_dir()
+    for venv in sorted(root.glob("*/venv")) if root.is_dir() else []:
+        for folder in ("Scripts", "bin"):
+            found = shutil.which(name, path=str(venv / folder))
+            if found:
+                return found
     return None
 
 

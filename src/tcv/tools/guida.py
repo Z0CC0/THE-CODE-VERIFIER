@@ -242,6 +242,7 @@ class Controlli:
     def __init__(self, t: Terminale):
         self.t, self.fatti, self.problemi = t, 0, []
         self.versione: int | None = None
+        self.aree_stato: list[str] | None = None  # le aree contate da status --json (regola 146)
 
     def ok(self, cond, rule: str, msg: str, sev: Severity = Severity.LOW) -> bool:
         self.fatti += 1
@@ -268,6 +269,8 @@ def controlla_terminale(t: Terminale) -> tuple[list[Finding], int]:
     if lista is None:
         return k.problemi, k.fatti
     acceso = _stato(t, k, versione)
+    if versione == 8 and k.aree_stato is not None:
+        _letture_v8(k, {str(x.get("id")) for x in lista})
     if versione:
         _testi_esatti(t, k, lista, righe, acceso, versione)
     else:
@@ -307,7 +310,9 @@ def _commands_json(t: Terminale, k: Controlli, righe: list[str], versione: int |
         if imp in aree:
             k.ok(f"{imp}.{leggi_}" in ids, "guida-letture", f"2.2: manca {imp}.{leggi_}")
         per_id = {str(x.get("id")): x for x in lista}
-        for area in sorted(aree - {imp}):
+        # v8, regola 146: le aree con id sono quelle che status conta (si controllano dopo, in _letture_v8);
+        # le altre aree possono essere cose sole con il solo .read. Nella v7 si deduce dai parametri di .leggi.
+        for area in sorted(aree - {imp}) if versione == 7 else []:
             leggi = per_id.get(f"{area}.{leggi_}")
             parametri = leggi.get(P) if leggi else None
             # un'area con id si legge indicando quale cosa; senza parametri obbligatori e' una cosa sola,
@@ -319,6 +324,14 @@ def _commands_json(t: Terminale, k: Controlli, righe: list[str], versione: int |
                 k.ok(f"{area}.{elenco}" in ids, "guida-letture",
                      f"2.2: c'e' {area}.{leggi_} ma manca {area}.{elenco}")
     return lista
+
+
+def _letture_v8(k: Controlli, ids: set[str]) -> None:
+    """Regola 146 della v8: ogni area contata da status ha <area>.list e <area>.read."""
+    for area in k.aree_stato or []:
+        manca = [f"{area}.{a}" for a in ("list", "read") if f"{area}.{a}" not in ids]
+        k.ok(not manca, "guida-letture", f"2.2/146: status conta l'area {area}, che deve avere list e read: "
+             f"manca {', '.join(manca)}")
 
 
 def _stessa_area(tipo: str, area: str) -> bool:
@@ -356,6 +369,11 @@ def _stato(t: Terminale, k: Controlli, versione: int | None) -> bool:
             chiavi = []
         k.ok(chiavi == v["stato_json"], "guida-json", f"2.24.18: {st} --json deve avere le chiavi "
              f"{', '.join(v['stato_json'])}")
+        try:
+            aree = json.loads(o).get("areas" if versione == 8 else "aree")
+        except (ValueError, TypeError, AttributeError):
+            aree = None
+        k.aree_stato = list(aree) if isinstance(aree, dict) else None
     c, o, e = t(ev)
     k.ok(c == 0 and o.strip() == "", "guida-eventi", f"2.24.19: {ev} su dati vuoti: nessuna riga, uscita 0")
     c, o, e = t("inspect")

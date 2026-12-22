@@ -10,6 +10,15 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.2] - 2026-12-22
+
+### In breve
+
+Lo strumento `guida` segue la regola 146 di THE COMMAND: nei programmi v8 chiede `list` e `read` esattamente per le aree che `status` conta; le altre possono essere una cosa sola con il solo `read`, come `settings`.
+
+- **Analisi**: per i programmi v8 le letture obbligatorie si controllano sulle aree di `status --json`, non piu' deducendole dai parametri di `<area>.read` (quella regola resta per i programmi v7).
+- **Comandi**: in TCV `ci.mostra` resta il nome della lettura del workflow; `ci.read` e `ci.leggi` funzionano come sinonimi.
+
 ## [0.5.1] - 2026-12-22
 
 ### In breve

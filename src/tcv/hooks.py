@@ -1,6 +1,6 @@
 """Git pre-commit hook: block a commit when new security problems appear.
 
-`tcv hook install` (command `impostazioni.installa_hook`) writes
+`tcv hook install` (command `settings.installa_hook`) writes
 `.git/hooks/pre-commit`. The hook runs only the
 fast tools on the files of the commit (--staged) and compares with the last
 saved report, so it blocks only on problems introduced by the commit.

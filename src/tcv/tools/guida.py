@@ -1,15 +1,20 @@
 """Strumento interno `guida`: il programma rispetta il sistema dei comandi?
 
-Controlla, da fuori, un programma fatto seguendo la GUIDA del sistema dei
-comandi (versione 7): la pagina per l'AI, i lanciatori, e poi il comando da
-terminale vero, lanciato su una cartella di dati vuota e provvisoria:
-`commands`, `describe` di ogni comando, `stato`, `eventi`, `inspect`, i
-messaggi d'errore e l'uscita `--json`. Non conosce i comandi del programma:
-prova solo cio' che vale per tutti.
+Controlla, da fuori, un programma fatto seguendo il sistema dei comandi: la
+pagina per l'AI, i lanciatori, e poi il comando da terminale vero, lanciato su
+una cartella di dati vuota e provvisoria: `commands`, `describe` di ogni
+comando, `status`/`stato`, `events`/`eventi`, `inspect`, i messaggi d'errore e
+l'uscita `--json`. Non conosce i comandi del programma: prova solo cio' che vale
+per tutti.
 
-I messaggi e i titoli seguono la lingua del programma (2.1): i testi esatti si
-controllano nei programmi in italiano; negli altri solo i formati che non
-dipendono dalla lingua.
+Due versioni della specifica:
+- **v8, THE COMMAND**: i nomi fissi e i messaggi sono in inglese (`status`,
+  `events`, `unknown command; see "commands"`...). Se il progetto ha
+  `conformance.json` e la variabile `TCV_COMMAND_CHECK` indica il controllo
+  ufficiale (`conformance/check.py` di THE COMMAND), si usa quello.
+- **v7, la GUIDA in italiano**: i testi esatti si controllano nei programmi in
+  italiano; negli altri solo i formati che non dipendono dalla lingua.
+La versione si riconosce dall'ultima riga di `commands`.
 
 Programmi con un motore sempre acceso (2.20): se `stato` risponde che il
 motore e' spento, `stato`, `stato --json` e `inspect` non si possono provare e
@@ -39,8 +44,33 @@ from tcv.tools.base import Tool
 ID = re.compile(r"^[a-z]+\.[a-z_]+$")
 RIGA_COMANDO = re.compile(r"^!?[a-z]+\.[a-z_]+  \S")
 TIPI = {"string", "integer", "number", "boolean", "object", "list"}
-CHIAVI_COMANDO = {"id", "sommario", "parametri", "esempio", "lettura", "irreversibile", "note", "campi"}
-CHIAVI_STATO = ["programma", "versione", "aree", "impostazioni", "saltati", "motore", "ultimo_evento"]
+# I testi fissi delle due versioni della specifica (v7: GUIDA in italiano; v8: THE COMMAND, in inglese).
+TESTI = {
+    7: {"non_comandi": "Non sono comandi (serve una persona): ",
+        "e1": "cosa.inventata: comando sconosciuto; vedi «commands»",
+        "e2": ": parametro_inventato: parametro sconosciuto; va bene: ", "e3": r": \S+: dato niente, va bene: .+",
+        "e9": "inspect: cosa_che_non_c_e: niente «cosa_che_non_c_e» qui; c'è: ",
+        "non_vale": " non vale per ", "annulla": "non si può annullare", "esempio": "esempio: ",
+        "ultimo": r"ultimo evento: \d+", "ultimo_testo": "ultimo evento: <n>", "status": "stato", "events": "eventi",
+        "after": "--dopo", "list": "elenco", "read": "leggi", "settings": "impostazioni",
+        "errore_json": {"ok", "errore", "riga", "parametro"},
+        "chiavi": {"id", "sommario", "parametri", "esempio", "lettura", "irreversibile", "note", "campi"},
+        "stato_json": ["programma", "versione", "aree", "impostazioni", "saltati", "motore", "ultimo_evento"],
+        "summary": "sommario", "params": "parametri", "example": "esempio", "read_key": "lettura",
+        "irreversible": "irreversibile", "required": "obbligatorio", "type": "tipo"},
+    8: {"non_comandi": "Not commands (a person is needed): ",
+        "e1": 'cosa.inventata: unknown command; see "commands"',
+        "e2": ": parametro_inventato: unknown parameter; accepted: ", "e3": r": \S+: given nothing, accepted: .+",
+        "e9": 'inspect: cosa_che_non_c_e: no "cosa_che_non_c_e" here; there is: ',
+        "non_vale": " does not apply to ", "annulla": "cannot be undone", "esempio": "example: ",
+        "ultimo": r"last event: \d+", "ultimo_testo": "last event: <n>", "status": "status", "events": "events",
+        "after": "--after", "list": "list", "read": "read", "settings": "settings",
+        "errore_json": {"ok", "error", "line", "param"},
+        "chiavi": {"id", "summary", "params", "example", "read", "irreversible", "notes", "fields"},
+        "stato_json": ["program", "version", "areas", "settings", "skipped", "engine", "last_event"],
+        "summary": "summary", "params": "params", "example": "example", "read_key": "read",
+        "irreversible": "irreversible", "required": "required", "type": "type"},
+}
 PARTI = [  # 2.18, nell'ordine
     ("da dove si comincia", r"da dove si comincia|dove si comincia|come si comincia"),
     ("i sette verbi", r"verbi"),
@@ -50,10 +80,23 @@ PARTI = [  # 2.18, nell'ordine
     ("dove sta lo stato", r"dove sta lo stato|stato su disco|dove stanno i dati"),
     ("scelte di questo programma", r"scelte di questo programma"),
 ]
+PARTI_EN = [  # 2.18 della v8, programmi in inglese
+    ("where to start", r"where to start"),
+    ("the seven verbs", r"verbs"),
+    ("the commands that do most of the work", r"commands"),
+    ("a run script", r"script|\brun\b"),
+    ("good to know", r"good to know"),
+    ("where the state lives", r"where the state lives"),
+    ("choices of this program", r"choices of this program"),
+]
 ITALIANO = re.compile(r"cosa sapere|da dove si comincia|scelte di questo programma")
+INGLESE = re.compile(r"good to know|choices of this program")  # titoli della v8: «where to start» da solo no
 
 
-def uso(nome: str) -> str:
+def uso(nome: str, versione: int = 7) -> str:
+    if versione == 8:
+        return (f"usage: {nome} commands | describe <command> | [exec] <command> name=value … | run <file|-> | "
+                f"inspect <path> | status | events")
     return (f"uso: {nome} commands | describe <comando> | [exec] <comando> nome=valore … | run <file|-> | "
             f"inspect <percorso> | stato | eventi")
 
@@ -62,11 +105,16 @@ def uso(nome: str) -> str:
 _ALTRI_VERBI = re.compile(r"(?: \| [a-z]+(?: <[^>]*>)?)*")
 
 
-def e8_ok(nome: str, riga: str) -> bool:
-    """La riga e' un E8 (2.9): «<nome>: <cosa non va>; uso: …», con eventuali verbi in piu' in fondo."""
-    if not riga.startswith(f"{nome}: ") or f"; {uso(nome)}" not in riga:
+def e8_ok(nome: str, riga: str, versione: int | None = None) -> bool:
+    """La riga e' un E8 (2.9): «<nome>: <cosa non va>; uso: …» (v7) o «…; usage: …» (v8), con eventuali verbi
+    in piu' in fondo. Senza versione va bene l'una o l'altra."""
+    if not riga.startswith(f"{nome}: "):
         return False
-    return bool(_ALTRI_VERBI.fullmatch(riga.split(f"; {uso(nome)}", 1)[1]))
+    for v in ([versione] if versione else [7, 8]):
+        u = f"; {uso(nome, v)}"
+        if u in riga and _ALTRI_VERBI.fullmatch(riga.split(u, 1)[1]):
+            return True
+    return False
 
 
 def motore_spento(nome: str, codice: int, err: str) -> bool:
@@ -102,15 +150,16 @@ def controlla_file(root: Path, nome: str) -> list[Finding]:
     testo = agents.read_text(encoding="utf-8", errors="replace")
     titoli = [t.lower() for t in re.findall(r"^#{2,3}\s+(.+)$", testo, re.M)]
     italiano = any(ITALIANO.search(t) for t in titoli)
+    inglese = not italiano and any(INGLESE.search(t) for t in titoli)
     out: list[Finding] = []
-    if italiano:
-        out += _parti(titoli)
+    if italiano or inglese:
+        out += _parti(titoli, PARTI if italiano else PARTI_EN)
         if not re.search(rf"\b{re.escape(nome.upper())}_DATA\b", testo) or "--data" not in testo:
             out.append(_f("guida-agents", f"2.18: AGENTS.md deve dire dove sta lo stato, con --data e "
                           f"{nome.upper()}_DATA", "AGENTS.md"))
-    if not all(v in testo for v in ("stato", "commands", "describe")):
-        out.append(_f("guida-agents", "2.18: AGENTS.md deve dire di cominciare da stato, poi commands, poi describe",
-                      "AGENTS.md"))
+    if not all(v in testo for v in ("commands", "describe")) or not ("status" in testo or "stato" in testo):
+        out.append(_f("guida-agents", "2.18: AGENTS.md deve dire di cominciare da status (stato nella v7), poi "
+                      "commands, poi describe", "AGENTS.md"))
     for altro in ("CLAUDE.md", "README.md"):
         p = root / altro
         if not p.is_file() or "AGENTS.md" not in p.read_text(encoding="utf-8", errors="replace"):
@@ -119,9 +168,9 @@ def controlla_file(root: Path, nome: str) -> list[Finding]:
     return out
 
 
-def _parti(titoli: list[str]) -> list[Finding]:
+def _parti(titoli: list[str], parti=PARTI) -> list[Finding]:
     out, pos = [], -1
-    for nome_parte, schema in PARTI:
+    for nome_parte, schema in parti:
         trovati = [i for i, t in enumerate(titoli) if re.search(schema, t)]
         dopo = [i for i in trovati if i > pos]
         if not trovati:
@@ -192,6 +241,7 @@ class Controlli:
 
     def __init__(self, t: Terminale):
         self.t, self.fatti, self.problemi = t, 0, []
+        self.versione: int | None = None
 
     def ok(self, cond, rule: str, msg: str, sev: Severity = Severity.LOW) -> bool:
         self.fatti += 1
@@ -208,15 +258,18 @@ def controlla_terminale(t: Terminale) -> tuple[list[Finding], int]:
     if not k.ok(c == 0 and righe, "guida-commands", f"2.10: «{t.nome} commands» non risponde (uscita {c}): "
                 f"{_ultima(e)[:160]}", Severity.HIGH):
         return k.problemi, k.fatti
-    it = righe[-1].startswith("Non sono comandi")  # i messaggi seguono la lingua del programma (2.1)
+    # v8: «Not commands…»; v7 in italiano: «Non sono comandi…»; altrimenti una v7 in un'altra lingua
+    versione = 8 if righe[-1].startswith(TESTI[8]["non_comandi"]) else (
+        7 if righe[-1].startswith("Non sono comandi") else None)
+    k.versione = versione
     cattive = [r for r in righe[:-1] if not RIGA_COMANDO.match(r)]
     k.ok(not cattive, "guida-commands", f"2.10: righe di commands non nella forma «<!>id  <sommario>»: {cattive[:2]}")
-    lista = _commands_json(t, k, righe, it)
+    lista = _commands_json(t, k, righe, versione)
     if lista is None:
         return k.problemi, k.fatti
-    acceso = _stato(t, k, it)
-    if it:
-        _testi_italiani(t, k, lista, righe, acceso)
+    acceso = _stato(t, k, versione)
+    if versione:
+        _testi_esatti(t, k, lista, righe, acceso, versione)
     else:
         c, o, e = t("exec", "cosa.inventata")
         k.ok(c == 1 and _ultima(e).startswith("cosa.inventata: "), "guida-errori",
@@ -224,7 +277,7 @@ def controlla_terminale(t: Terminale) -> tuple[list[Finding], int]:
     return k.problemi, k.fatti
 
 
-def _commands_json(t: Terminale, k: Controlli, righe: list[str], it: bool) -> list[dict] | None:
+def _commands_json(t: Terminale, k: Controlli, righe: list[str], versione: int | None) -> list[dict] | None:
     c, o, e = t("commands", "--json", dati=False)
     try:
         lista = json.loads(o)
@@ -236,31 +289,35 @@ def _commands_json(t: Terminale, k: Controlli, righe: list[str], it: bool) -> li
     ids = [str(x.get("id")) for x in lista]
     k.ok(all(ID.match(i) for i in ids), "guida-nomi",
          f"2.2: nomi non nella forma area.azione: {[i for i in ids if not ID.match(i)][:3]}")
-    if it:
-        senza = [x.get("id") for x in lista if not CHIAVI_COMANDO <= set(x)]
-        k.ok(not senza, "guida-json", f"2.10: in commands --json mancano chiavi ({', '.join(sorted(CHIAVI_COMANDO))}) "
+    if versione:
+        v = TESTI[versione]
+        chiavi = v["chiavi"]
+        senza = [x.get("id") for x in lista if not chiavi <= set(x)]
+        k.ok(not senza, "guida-json", f"2.10: in commands --json mancano chiavi ({', '.join(sorted(chiavi))}) "
              f"in: {senza[:3]}")
-        monchi = [x["id"] for x in lista if isinstance(x.get("parametri"), dict) and isinstance(x.get("esempio"), dict)
-                  and any(isinstance(s, dict) and s.get("obbligatorio") and n not in x["esempio"]
-                          for n, s in x["parametri"].items())]
+        P, E, O = v["params"], v["example"], v["required"]
+        monchi = [x["id"] for x in lista if isinstance(x.get(P), dict) and isinstance(x.get(E), dict)
+                  and any(isinstance(s, dict) and s.get(O) and n not in x[E] for n, s in x[P].items())]
         k.ok(not monchi, "guida-esempi", f"2.3: esempi senza tutti i parametri obbligatori: {monchi[:3]}")
-        irreversibili = {x["id"] for x in lista if x.get("irreversibile")}
+        irreversibili = {x["id"] for x in lista if x.get(v["irreversible"])}
         k.ok(irreversibili == {r[1:].split("  ")[0] for r in righe if r.startswith("!")}, "guida-commands",
              "2.7: i comandi con ! in commands devono essere quelli irreversibili")
         aree = {i.split(".")[0] for i in ids}
-        if "impostazioni" in aree:
-            k.ok("impostazioni.leggi" in ids, "guida-letture", "2.2: manca impostazioni.leggi")
+        imp, elenco, leggi_ = v["settings"], v["list"], v["read"]
+        if imp in aree:
+            k.ok(f"{imp}.{leggi_}" in ids, "guida-letture", f"2.2: manca {imp}.{leggi_}")
         per_id = {str(x.get("id")): x for x in lista}
-        for area in sorted(aree - {"impostazioni"}):
-            leggi = per_id.get(f"{area}.leggi")
-            parametri = leggi.get("parametri") if leggi else None
+        for area in sorted(aree - {imp}):
+            leggi = per_id.get(f"{area}.{leggi_}")
+            parametri = leggi.get(P) if leggi else None
             # un'area con id si legge indicando quale cosa; senza parametri obbligatori e' una cosa sola,
             # come le impostazioni, e non ha un elenco
-            rif = [s.get("tipo") for s in (parametri or {}).values() if isinstance(s, dict) and s.get("obbligatorio")]
+            rif = [s.get(v["type"]) for s in (parametri or {}).values() if isinstance(s, dict) and s.get(O)]
             # ...e se il riferimento e' a un'altra area (calcoli.leggi lavoro=<n>), l'elenco e' quello dell'altra
             propria = [x for x in rif if x in TIPI or _stessa_area(str(x), area)]
             if propria:
-                k.ok(f"{area}.elenco" in ids, "guida-letture", f"2.2: c'e' {area}.leggi ma manca {area}.elenco")
+                k.ok(f"{area}.{elenco}" in ids, "guida-letture",
+                     f"2.2: c'e' {area}.{leggi_} ma manca {area}.{elenco}")
     return lista
 
 
@@ -270,35 +327,37 @@ def _stessa_area(tipo: str, area: str) -> bool:
     return n >= min(3, len(tipo), len(area))
 
 
-def _stato(t: Terminale, k: Controlli, it: bool) -> bool:
-    """Controlla stato, eventi e inspect. Restituisce False se il motore e' spento (2.20)."""
-    c, o, e = t("stato")
+def _stato(t: Terminale, k: Controlli, versione: int | None) -> bool:
+    """Controlla status/stato, events/eventi e inspect. Restituisce False se il motore e' spento (2.20)."""
+    v = TESTI[versione or 7]
+    st, ev = v["status"], v["events"]
+    c, o, e = t(st)
     if c != 0 and not motore_spento(t.nome, c, e):
-        c2, o2, e2 = t("stato", dati=False)  # un motore acceso puo' rifiutare --data (2.20)
+        c2, o2, e2 = t(st, dati=False)  # un motore acceso puo' rifiutare --data (2.20)
         if motore_spento(t.nome, c2, e2):
             c, o, e = c2, o2, e2
     if motore_spento(t.nome, c, e):
-        k.problemi.append(_f("guida-motore", "2.20: stato, stato --json e inspect non controllati: il programma ha "
+        k.problemi.append(_f("guida-motore", f"2.20: {st}, {st} --json e inspect non controllati: il programma ha "
                              "un motore e risponde che e' spento; da ricontrollare con il motore acceso",
                              t.lanciatore.name, Severity.INFO))
-        c, o, e = t("eventi")
-        k.ok(c == 0 and o.strip() == "", "guida-eventi", "2.24.19: eventi su dati vuoti: nessuna riga, uscita 0")
+        c, o, e = t(ev)
+        k.ok(c == 0 and o.strip() == "", "guida-eventi", f"2.24.19: {ev} su dati vuoti: nessuna riga, uscita 0")
         return False
     rs = o.strip().splitlines()
     k.ok(c == 0 and 0 < len(rs) <= 10 and rs[0].startswith(f"{t.nome} "), "guida-stato",
-         f"2.12: stato deve dare al massimo 10 righe, la prima «{t.nome} <versione>»", Severity.MEDIUM)
-    if it:
-        k.ok(bool(rs) and re.fullmatch(r"ultimo evento: \d+", rs[-1]), "guida-stato",
-             "2.12: l'ultima riga di stato deve essere «ultimo evento: <n>»")
-        c, o, e = t("stato", "--json")
+         f"2.12: {st} deve dare al massimo 10 righe, la prima «{t.nome} <versione>»", Severity.MEDIUM)
+    if versione:
+        k.ok(bool(rs) and re.fullmatch(v["ultimo"], rs[-1]), "guida-stato",
+             f"2.12: l'ultima riga di {st} deve essere «{v['ultimo_testo']}»")
+        c, o, e = t(st, "--json")
         try:
             chiavi = list(json.loads(o))
         except (ValueError, TypeError):
             chiavi = []
-        k.ok(chiavi == CHIAVI_STATO, "guida-json", f"2.24.18: stato --json deve avere le chiavi "
-             f"{', '.join(CHIAVI_STATO)}")
-    c, o, e = t("eventi")
-    k.ok(c == 0 and o.strip() == "", "guida-eventi", "2.24.19: eventi su dati vuoti: nessuna riga, uscita 0")
+        k.ok(chiavi == v["stato_json"], "guida-json", f"2.24.18: {st} --json deve avere le chiavi "
+             f"{', '.join(v['stato_json'])}")
+    c, o, e = t(ev)
+    k.ok(c == 0 and o.strip() == "", "guida-eventi", f"2.24.19: {ev} su dati vuoti: nessuna riga, uscita 0")
     c, o, e = t("inspect")
     try:
         radice = json.loads(o)
@@ -308,64 +367,88 @@ def _stato(t: Terminale, k: Controlli, it: bool) -> bool:
     return True
 
 
-def _testi_italiani(t: Terminale, k: Controlli, lista: list[dict], righe: list[str], acceso: bool = True) -> None:
-    k.ok(righe[-1].startswith("Non sono comandi (serve una persona): "), "guida-commands",
-         "2.10: l'ultima riga di commands deve essere «Non sono comandi (serve una persona): …»")
+def _testi_esatti(t: Terminale, k: Controlli, lista: list[dict], righe: list[str], acceso: bool,
+                  versione: int) -> None:
+    v = TESTI[versione]
+    k.ok(righe[-1].startswith(v["non_comandi"]), "guida-commands",
+         f"2.10: l'ultima riga di commands deve essere «{v['non_comandi']}…»")
     male = []
     for x in lista[:60]:
         c, o, e = t("describe", x["id"], dati=False)
         rr = o.splitlines()
-        if (c != 0 or not rr or rr[0] != f"{x['id']}: {x.get('sommario')}"
-                or not rr[-1].startswith(f"esempio: {t.nome} exec {x['id']}")
-                or ("non si può annullare" in rr) != bool(x.get("irreversibile"))
+        if (c != 0 or not rr or rr[0] != f"{x['id']}: {x.get(v['summary'])}"
+                or not rr[-1].startswith(f"{v['esempio']}{t.nome} exec {x['id']}")
+                or (v["annulla"] in rr) != bool(x.get(v["irreversible"]))
                 or any(r != r.rstrip() for r in rr)):
             male.append(x["id"])
     k.ok(not male, "guida-describe", f"2.10/2.24.5: describe non nella forma attesa per: {male[:3]}")
     c, o, e = t("exec", "cosa.inventata")
-    k.ok(c == 1 and _ultima(e) == "cosa.inventata: comando sconosciuto; vedi «commands»", "guida-errori",
-         f"2.9 E1: atteso «cosa.inventata: comando sconosciuto; vedi «commands»», dato {_ultima(e)[:120]!r}")
+    k.ok(c == 1 and _ultima(e) == v["e1"], "guida-errori",
+         f"2.9 E1: atteso «{v['e1']}», dato {_ultima(e)[:120]!r}")
     c, o, e = t("verbo_inventato")
-    k.ok(c == 1 and e8_ok(t.nome, _ultima(e)), "guida-errori",
-         f"2.9 E8: atteso «{t.nome}: <cosa non va>; {uso(t.nome)}» (dopo, solo altri verbi come «| py <file|->»), "
-         f"dato {_ultima(e)[:160]!r}")
+    k.ok(c == 1 and e8_ok(t.nome, _ultima(e), versione), "guida-errori",
+         f"2.9 E8: atteso «{t.nome}: <cosa non va>; {uso(t.nome, versione)}» (dopo, solo altri verbi come "
+         f"«| py <file|->»), dato {_ultima(e)[:160]!r}")
     c, o, e = t("--json", "verbo_inventato")
     try:
         err = json.loads(_ultima(e))
     except ValueError:
         err = {}
-    k.ok(c == 1 and isinstance(err, dict) and set(err) == {"ok", "errore", "riga", "parametro"}
-         and err.get("ok") is False, "guida-json", "2.9: con --json l'errore va su stderr come "
-         "{ok, errore, riga, parametro}")
+    chiavi_err = v["errore_json"]
+    k.ok(c == 1 and isinstance(err, dict) and set(err) == chiavi_err and err.get("ok") is False, "guida-json",
+         f"2.9: con --json l'errore va su stderr come {{{', '.join(sorted(chiavi_err))}}}")
     if acceso:
         c, o, e = t("inspect", "cosa_che_non_c_e")
-        k.ok(c == 1 and _ultima(e).startswith("inspect: cosa_che_non_c_e: niente «cosa_che_non_c_e» qui; c'è: "),
-             "guida-errori", "2.9 E9: inspect di un percorso sbagliato")
-    c, o, e = t("stato", "--dopo", "1")
-    k.ok(c == 1 and " non vale per " in _ultima(e), "guida-errori",
-         "2.24.3: un'opzione al posto sbagliato e' E8 «<opzione> non vale per <verbo>»")
-    _parametri(t, k, lista)
+        k.ok(c == 1 and _ultima(e).startswith(v["e9"]), "guida-errori", "2.9 E9: inspect di un percorso sbagliato")
+    c, o, e = t(v["status"], v["after"], "1")
+    k.ok(c == 1 and v["non_vale"] in _ultima(e), "guida-errori",
+         f"2.24.3: un'opzione al posto sbagliato e' E8 «<opzione>{v['non_vale']}<verbo>»")
+    _parametri(t, k, lista, versione)
 
 
-def _parametri(t: Terminale, k: Controlli, lista: list[dict]) -> None:
+def _parametri(t: Terminale, k: Controlli, lista: list[dict], versione: int = 7) -> None:
     """E2 ed E3 su un'azione che ha un parametro obbligatorio (con --dry-run: niente scritto)."""
+    v = TESTI[versione]
+    P, O, T = v["params"], v["required"], v["type"]
     for x in lista:
-        if x.get("lettura") or not isinstance(x.get("parametri"), dict):
+        if x.get(v["read_key"]) or not isinstance(x.get(P), dict):
             continue
-        if not any(isinstance(s, dict) and s.get("obbligatorio") and s.get("tipo") in TIPI
-                   for s in x["parametri"].values()):
+        if not any(isinstance(s, dict) and s.get(O) and s.get(T) in TIPI for s in x[P].values()):
             continue
         cid = x["id"]
         dati = True
         c, o, e = t("exec", cid, "--dry-run")
-        if c == 1 and e8_ok(t.nome, _ultima(e)) and "--data non vale" in _ultima(e):
+        if c == 1 and e8_ok(t.nome, _ultima(e)) and ("--data" + v["non_vale"]).rstrip() in _ultima(e):
             dati = False  # 2.20: il motore usa la sua cartella; con --dry-run non si scrive niente
             c, o, e = t("exec", cid, "--dry-run", dati=False)
-        k.ok(c == 1 and re.fullmatch(rf"{re.escape(cid)}: \S+: dato niente, va bene: .+", _ultima(e)), "guida-errori",
+        k.ok(c == 1 and re.fullmatch(re.escape(cid) + v["e3"], _ultima(e)), "guida-errori",
              f"2.9 E3: {cid} senza parametri obbligatori, dato {_ultima(e)[:120]!r}")
         c, o, e = t("exec", cid, "parametro_inventato=1", "--dry-run", dati=dati)
-        k.ok(c == 1 and _ultima(e).startswith(f"{cid}: parametro_inventato: parametro sconosciuto; va bene: "),
+        k.ok(c == 1 and _ultima(e).startswith(cid + v["e2"]),
              "guida-errori", f"2.9 E2: {cid} con un parametro sconosciuto, dato {_ultima(e)[:120]!r}")
         return
+
+
+# ---------------------------------------------------- controllo ufficiale
+def ufficiale_di_the_command(root: Path, nome: str, timeout: int) -> tuple[list[Finding], str] | None:
+    """Il controllo da fuori di THE COMMAND (`conformance/check.py`), se il progetto ha `conformance.json` e la
+    variabile TCV_COMMAND_CHECK dice dov'e'. Ogni riga «NO …» diventa un problema. None = non c'e'."""
+    check = os.environ.get("TCV_COMMAND_CHECK")
+    if not check or not Path(check).is_file() or not (root / "conformance.json").is_file():
+        return None
+    res = run([sys.executable, check, str(root)], cwd=root, timeout=timeout,
+              env={f"{nome.upper()}_PYTHON": sys.executable})
+    righe = (res.stdout or "").splitlines()
+    out = []
+    for r in righe:
+        if r.startswith("NO "):
+            testo, _, perche = r[3:].strip().partition("  <- ")
+            out.append(_f("guida-v8", f"{testo}" + (f": {perche[:200]}" if perche else ""), "conformance.json"))
+    sintesi = next((r.strip() for r in reversed(righe) if re.fullmatch(r"\s*\d+/\d+ OK\s*", r)), None)
+    if sintesi is None:
+        return [_f("guida-v8", f"il controllo di THE COMMAND non ha finito (uscita {res.returncode}): "
+                   f"{_ultima(res.stderr)[:200]}", "conformance.json", Severity.MEDIUM)], "non finito"
+    return out, sintesi
 
 
 # ------------------------------------------------------------------ tool
@@ -392,6 +475,10 @@ class Guida(Tool):
                           Severity.MEDIUM))
             return out, "solo i file: nessun lanciatore da provare"
         out += controlla_lanciatori(ctx.root, nome, ctx)
+        ufficiale = ufficiale_di_the_command(ctx.root, nome, min(cfg.timeout, 900))
+        if ufficiale is not None:
+            trovati, sintesi = ufficiale
+            return out + trovati, f"programma «{nome}»: controllo ufficiale di THE COMMAND, {sintesi}"
         t_dir = tempfile.mkdtemp(prefix="tcv-guida-")
         try:
             dati = Path(t_dir) / "dati"

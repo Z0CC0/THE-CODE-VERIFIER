@@ -5,7 +5,7 @@ toglie il rumore usando il contesto del progetto e dà un punteggio pesato sulla
 
 ## Da dove si comincia
 
-1. `.\tcv.cmd stato --data <progetto>`: quanti risultati, verdetti e scansioni ci sono, le impostazioni, l'ultimo evento.
+1. `.\tcv.cmd status --data <progetto>`: quanti risultati, verdetti e scansioni ci sono, le impostazioni, l'ultimo evento.
 2. `.\tcv.cmd commands`: l'elenco dei comandi (con `!` quelli che non si possono annullare).
 3. `.\tcv.cmd describe <comando>`: parametri, valori ammessi, un esempio pronto da copiare.
 
@@ -17,17 +17,17 @@ Dalla cartella di questo repository (`tcv` se il pacchetto è installato con pip
 |---|---|
 | `commands` | `.\tcv.cmd commands` |
 | `describe` | `.\tcv.cmd describe verdetti.aggiungi` |
-| `exec` (si può omettere) | `.\tcv.cmd risultati.elenco gravita=high --data C:\progetti\bot` |
+| `exec` (si può omettere) | `.\tcv.cmd risultati.list gravita=high --data C:\progetti\bot` |
 | `run` | `.\tcv.cmd run passi.jsonl --data C:\progetti\bot` |
 | `inspect` | `.\tcv.cmd inspect risultati.9e6e6d85.message --data C:\progetti\bot` |
-| `stato` | `.\tcv.cmd stato --data C:\progetti\bot` |
-| `eventi` | `.\tcv.cmd eventi --dopo 12 --data C:\progetti\bot` |
+| `status` | `.\tcv.cmd status --data C:\progetti\bot` |
+| `events` | `.\tcv.cmd events --after 12 --data C:\progetti\bot` |
 
 Su Mac e Linux: `./tcv.sh <verbo> ...` (stessi argomenti).
 
 In più, per le **domande sui dati**: `.\tcv.cmd py domanda.py --data C:\progetti\bot` (sotto, «Domande sui dati»).
 
-Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n` (0 = tutte), `--dopo n`, `--full`,
+Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n` (0 = tutte), `--after n`, `--full`,
 `--params '<json>'`, `--params-file <file>`. Uscita `0` riuscito, `1` qualsiasi errore (messaggio su stderr).
 
 ## I comandi che fanno il grosso del lavoro
@@ -37,19 +37,19 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--campi a,b`, `--limite n`
 | `scansioni.verifica` | il giro completo: analizza confrontando con la volta prima, dice i 10 risultati da guardare e gli strumenti utili che mancano (`claude=true` per i verdetti di Claude) |
 | `scansioni.esegui strumenti=... confronta=true` | analizza il progetto; scrive report, risultati e storico |
 | `scansioni.esegui cambiati=HEAD` | solo i file con modifiche non committate (`cambiati=origin/main` per un ramo, `in_stage=true` per il prossimo commit) |
-| `risultati.elenco gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |
-| `risultati.leggi risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
+| `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |
+| `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
 | `verdetti.importa file=verdetti.json` | salva molti verdetti in una volta (formato di `review.md`) |
 | `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere; con `stima=true` dice solo cosa manderebbe e quanto costa |
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
-| `impostazioni.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
-| `ci.installa fail_on=critical` / `ci.leggi` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit) |
-| `progetti.elenco` / `progetti.verifica` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`dati.cruscotto`) |
+| `settings.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
+| `ci.installa fail_on=critical` / `ci.mostra` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit) |
+| `progetti.list` / `progetti.verifica` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`data.cruscotto`) |
 | `progetti.aggiungi sorgente=github:Z0CC0/THE-QUANT` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
-| `strumenti.elenco stato=missing` | cosa manca e come installarlo |
+| `strumenti.list stato=missing` | cosa manca e come installarlo |
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
-| `correzioni.elenco` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, versioni dei requisiti, digest delle immagini); elenco prima, poi applica |
+| `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, versioni dei requisiti, digest delle immagini); elenco prima, poi applica |
 | `risultati.esporta formati=md,sarif` | riscrive il report in altri formati senza rifare la scansione |
 
 ## Uno script `run`
@@ -60,19 +60,24 @@ si scrive niente e non si stampa niente.
 ```jsonl
 # scansione veloce, poi il risultato peggiore marcato come falso positivo
 {"id": "scansioni.esegui", "params": {"strumenti": "bandit,secrets,flow,supplychain", "confronta": true}}
-{"id": "risultati.elenco", "params": {"gravita": "high"}}
+{"id": "risultati.list", "params": {"gravita": "high"}}
 {"id": "verdetti.aggiungi", "params": {"risultato": "9e6e6d85", "verdetto": "false_positive", "motivo": "colonne da un elenco fisso"}}
-{"id": "verdetti.leggi", "params": {"verdetto": "$last"}}
+{"id": "verdetti.read", "params": {"verdetto": "$last"}}
 {"id": "scansioni.grafico"}
 ```
 
 ## Cosa sapere
 
-- **Formati**: le letture di una lista danno una riga per voce, i campi di `campi` separati da due spazi, l'id corto
+- **Sistema dei comandi**: segue THE COMMAND, guida v8. I nomi fissi sono in inglese (verbi `status` ed
+  `events`, opzioni `--fields`, `--limit`, `--after`, letture `<area>.list` e `<area>.read`, area `settings`,
+  messaggi d'errore e chiavi JSON); quelli della v7 (`stato`, `eventi`, `--campi`, `--limite`, `--dopo`,
+  `<area>.elenco`, `<area>.leggi`, `impostazioni.*`) funzionano ancora come sinonimi, ma TCV non li stampa.
+- **Formati**: le letture di una lista danno una riga per voce, i campi di `fields` separati da due spazi, l'id corto
   (8 caratteri); una cosa sola dà `campo: valore` per riga con l'id intero. Le liste mostrano 20 voci e poi
-  `(N voci, M mostrate; --limite per cambiare)`. `--campi` vale per le letture di una lista, `inspect` su una lista
-  di oggetti ed `eventi`, e tiene sempre la chiave (`id`, `posizione` per le soppressioni, `n` per gli eventi).
-  Con `--json` ogni uscita è un JSON su una riga.
+  `(N items, M shown; --limit to change)`. `--fields` vale per le letture di una lista, `inspect` su una lista
+  di oggetti ed `events`, e tiene sempre la chiave (`id`, `posizione` per le soppressioni, `n` per gli eventi).
+  Con `--json` ogni uscita è un JSON compatto su una riga (`{"id","ok","ids","data","text"}`; gli errori
+  `{"ok":false,"error","line","param"}`).
 - **Riferimenti**: un `risultato`/`verdetto`/`scansione`/`strumento` si indica con l'id, il nome (senza badare alle
   maiuscole), l'inizio dell'id (almeno 4 caratteri) o `$last`.
 - **`$last` vale solo dentro `run`**: è l'ultima cosa creata o cambiata nello stesso script. Ogni `exec` è un processo
@@ -128,7 +133,7 @@ cartella corrente.
 | `.tcv-reviews.json` | verdetti (area `verdetti`) |
 | `.tcv-history.jsonl` | una riga per scansione (area `scansioni`) |
 | `.tcv.toml` | impostazioni e soppressioni |
-| `eventi.jsonl` | registro degli eventi (ultime 1000 righe) |
+| `events.jsonl` | registro degli eventi (ultime 1000 righe; un vecchio `eventi.jsonl` si converte alla prima scrittura) |
 
 Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
 `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto e ai cloni.
@@ -136,6 +141,8 @@ Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, n
 ## Scelte di questo programma
 
 THE CODE VERIFIER non ha una finestra: i sottocomandi classici (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`)
-restano per le persone e la CI, e quelli che cambiano dati passano dagli stessi comandi del registro. In più: i
+restano per le persone e la CI, e quelli che cambiano dati passano dagli stessi comandi del registro. Il controllo
+da fuori di THE COMMAND (`conformance/check.py`) trova in `conformance.json` solo il nome del programma: nessuna
+area di TCV si crea dal terminale su una cartella vuota (i risultati nascono da una scansione). In più: i
 comandi che cambiano le impostazioni rifiutano un `.tcv.toml` che non si legge (va corretto a mano, oppure
-`impostazioni.crea sovrascrivi=true`), invece di riscriverlo da capo.
+`settings.crea sovrascrivi=true`), invece di riscriverlo da capo.

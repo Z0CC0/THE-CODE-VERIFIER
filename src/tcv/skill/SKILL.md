@@ -42,8 +42,8 @@ Se mancano strumenti utili, chiedi se installarli (`tcv setup --dry-run` mostra 
    (azioni GitHub bloccate allo SHA, versioni dei requisiti, digest delle immagini Docker).
 3. Revisione: **sei tu il revisore**, senza API e senza costi. Prendi i risultati da rivedere, dal piu' urgente:
    ```
-   tcv risultati.elenco da_rivedere=true --limite 20 --data <progetto>
-   tcv risultati.leggi risultato=<id> --data <progetto>
+   tcv risultati.list da_rivedere=true --limit 20 --data <progetto>
+   tcv risultati.read risultato=<id> --data <progetto>
    ```
    Apri il file e il codice attorno, segui da dove arrivano i dati, poi registra il verdetto (motivo obbligatorio):
    ```
@@ -94,5 +94,5 @@ viste `risultati`, `percorsi`, `verdetti`, `scansioni` in sola lettura (dettagli
 - Un progetto scaricato o di altri: aggiungi `--untrusted` (non esegue il suo codice).
 - `tcv verifica --claude`, `tcv review auto` e `verdetti.automatici` mandano il codice ad Anthropic e costano: qui non
   servono (il revisore sei tu); usali solo se l'utente lo chiede.
-- Uscite lunghe: `--json`, `--campi a,b`, `--limite n`.
+- Uscite lunghe: `--json`, `--fields a,b`, `--limit n`.
 - In PowerShell `$last` va tra apici singoli; liste e oggetti meglio con `--params-file`.

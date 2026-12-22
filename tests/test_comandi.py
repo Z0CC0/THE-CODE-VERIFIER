@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FP_A = "9e6e6d85fcb3643534d0"
 FP_B = "9e6e1111aaaabbbbcccc"
 FP_S = "1234567890abcdef1234"
-USO = ("uso: tcv commands | describe <comando> | [exec] <comando> nome=valore … | run <file|-> | "
-       "inspect <percorso> | stato | eventi")
+USO = ("usage: tcv commands | describe <command> | [exec] <command> name=value … | run <file|-> | "
+       "inspect <path> | status | events | py <file|->")
 
 
 def _finding(fp, tool, rule, path, line, sev="high", cat="security", status="active"):
@@ -38,7 +38,7 @@ def _finding(fp, tool, rule, path, line, sev="high", cat="security", status="act
 def dati(tmp_path, monkeypatch):
     """Dati di prova (regola 28): `dati/` e' il progetto, accanto i file usati dagli esempi.
     Ogni collaudo ne ha una copia nuova; la cartella corrente e' quella che contiene `dati/`."""
-    d = tmp_path / "dati"
+    d = tmp_path / "data"
     (d / ".git" / "hooks").mkdir(parents=True)
     (d / "src").mkdir()
     (d / "src" / "db.py").write_text("import sqlite3\nq = f'SELECT {c} FROM t'\n", encoding="utf-8")
@@ -109,15 +109,15 @@ def test_registro_si_descrive():
     tipi = set(TIPI_BASE) | set(RIFERIMENTI)
     for cid, c in REGISTRO.items():
         assert re.fullmatch(r"[a-z]+\.[a-z_]+", cid), cid
-        assert c.sommario and isinstance(c.parametri, dict) and isinstance(c.esempio, dict), cid
-        for nome, spec in c.parametri.items():
-            assert spec["tipo"] in tipi, (cid, nome)
-        assert set(c.esempio) <= set(c.parametri), cid
-        assert {n for n, s in c.parametri.items() if s.get("obbligatorio")} <= set(c.esempio), cid
-        assert (c.campi is None) or (c.lettura and c.campi), cid
+        assert c.summary and isinstance(c.params, dict) and isinstance(c.example, dict), cid
+        for nome, spec in c.params.items():
+            assert spec["type"] in tipi, (cid, nome)
+        assert set(c.example) <= set(c.params), cid
+        assert {n for n, s in c.params.items() if s.get("required")} <= set(c.example), cid
+        assert (c.fields is None) or (c.read and c.fields), cid
     for area in ("risultati", "verdetti", "scansioni", "strumenti"):
-        assert REGISTRO[f"{area}.elenco"].lettura and REGISTRO[f"{area}.leggi"].lettura
-    assert REGISTRO["impostazioni.leggi"].lettura and REGISTRO["soppressioni.elenco"].lettura
+        assert REGISTRO[f"{area}.list"].read and REGISTRO[f"{area}.read"].read
+    assert REGISTRO["settings.read"].read and REGISTRO["soppressioni.list"].read
 
 
 # 2. ogni esempio funziona, su una copia nuova dei dati di prova
@@ -131,27 +131,27 @@ def test_ogni_esempio_funziona(dati, cid, capsys):
 def test_errori_esatti(dati):
     ctx = carica(dati)
     casi = [
-        ("nope.x", {}, False, "nope.x: comando sconosciuto; vedi «commands»"),
-        ("verdetti.elimina", {"x": 1, "y": 2}, False, "verdetti.elimina: x: parametro sconosciuto; va bene: verdetto"),
-        ("scansioni.elenco", {"x": 1}, False, "scansioni.elenco: x: parametro sconosciuto; va bene: niente"),
+        ("nope.x", {}, False, 'nope.x: unknown command; see "commands"'),
+        ("verdetti.elimina", {"x": 1, "y": 2}, False, "verdetti.elimina: x: unknown parameter; accepted: verdetto"),
+        ("scansioni.list", {"x": 1}, False, "scansioni.list: x: unknown parameter; accepted: nothing"),
         ("verdetti.aggiungi", {"risultato": FP_A, "verdetto": "confirmed"}, False,
-         "verdetti.aggiungi: motivo: dato niente, va bene: string"),
+         "verdetti.aggiungi: motivo: given nothing, accepted: string"),
         ("verdetti.aggiungi", {"verdetto": "boh"}, False,
-         "verdetti.aggiungi: risultato: dato niente, va bene: risultato"),
+         "verdetti.aggiungi: risultato: given nothing, accepted: risultato"),
         ("verdetti.aggiungi", {"risultato": FP_A, "verdetto": "boh", "motivo": "m"}, False,
-         'verdetti.aggiungi: verdetto: dato "boh", va bene: false_positive, confirmed, uncertain'),
+         'verdetti.aggiungi: verdetto: given "boh", accepted: false_positive, confirmed, uncertain'),
         ("soppressioni.elimina", {"posizione": "uno"}, True,
-         'soppressioni.elimina: posizione: dato "uno", va bene: integer'),
+         'soppressioni.elimina: posizione: given "uno", accepted: integer'),
         ("soppressioni.elimina", {"posizione": "3"}, False,
-         'soppressioni.elimina: posizione: dato "3", va bene: integer'),
+         'soppressioni.elimina: posizione: given "3", accepted: integer'),
         ("soppressioni.elimina", {"posizione": 1.5}, False,
-         "soppressioni.elimina: posizione: dato 1.5, va bene: integer"),
+         "soppressioni.elimina: posizione: given 1.5, accepted: integer"),
         ("soppressioni.elimina", {"posizione": 7}, False,
-         "soppressioni.elimina: posizione: dato 7, va bene: da 0 a 0"),
-        ("impostazioni.cambia", {"solo_nuovi": 1}, False,
-         "impostazioni.cambia: solo_nuovi: dato 1, va bene: boolean"),
+         "soppressioni.elimina: posizione: given 7, accepted: 0 to 0"),
+        ("settings.cambia", {"solo_nuovi": 1}, False,
+         "settings.cambia: solo_nuovi: given 1, accepted: boolean"),
         ("verdetti.aggiungi", {"risultato": FP_A, "verdetto": "confirmed", "motivo": None}, False,
-         "verdetti.aggiungi: motivo: dato niente, va bene: string"),  # regola 6: null = mancante
+         "verdetti.aggiungi: motivo: given nothing, accepted: string"),  # regola 6: null = mancante
     ]
     for cid, params, term, atteso in casi:
         with pytest.raises(ErroreComando) as exc:
@@ -162,62 +162,62 @@ def test_errori_esatti(dati):
 def test_ordine_dei_controlli(dati):
     """Regola 31: E2, poi E3, poi i tipi, poi i valori, poi i rifiuti."""
     ctx = carica(dati)
-    with pytest.raises(ErroreComando, match="x: parametro sconosciuto"):
+    with pytest.raises(ErroreComando, match="x: unknown parameter"):
         esegui(ctx, "verdetti.aggiungi", {"verdetto": "boh", "x": 1})
-    with pytest.raises(ErroreComando, match="gravita: dato 3, va bene: string"):  # tipo prima dei valori
+    with pytest.raises(ErroreComando, match="gravita: given 3, accepted: string"):  # tipo prima dei valori
         esegui(ctx, "verdetti.aggiungi", {"risultato": FP_A, "verdetto": "boh", "motivo": "m", "gravita": 3})
-    with pytest.raises(ErroreComando, match="verdetto: dato \"boh\""):  # valori prima dei riferimenti
+    with pytest.raises(ErroreComando, match="verdetto: given \"boh\""):  # valori prima dei riferimenti
         esegui(ctx, "verdetti.aggiungi", {"risultato": "zzzz", "verdetto": "boh", "motivo": "m"})
 
 
 def test_conversioni(dati):
     ctx = carica(dati)
-    res = esegui(ctx, "impostazioni.cambia", {"solo_nuovi": "Sì", "timeout": "+60", "escludi": '["vendor/"]'},
+    res = esegui(ctx, "settings.cambia", {"solo_nuovi": "Sì", "timeout": "+60", "escludi": '["vendor/"]'},
                  da_terminale=True)
-    assert res["testo"] == 'cambiate impostazioni solo_nuovi=true escludi=["vendor/"] timeout=60'
-    with pytest.raises(ErroreComando, match='dato "forse", va bene: boolean'):
-        esegui(ctx, "impostazioni.cambia", {"solo_nuovi": "forse"}, da_terminale=True)
-    assert esegui(ctx, "impostazioni.cambia", {"timeout": 90.0})["testo"] == "cambiate impostazioni timeout=90"
+    assert res["text"] == 'cambiate impostazioni solo_nuovi=true escludi=["vendor/"] timeout=60'
+    with pytest.raises(ErroreComando, match='given "forse", accepted: boolean'):
+        esegui(ctx, "settings.cambia", {"solo_nuovi": "forse"}, da_terminale=True)
+    assert esegui(ctx, "settings.cambia", {"timeout": 90.0})["text"] == "cambiate impostazioni timeout=90"
     esegui(ctx, "verdetti.aggiungi", {"risultato": FP_B, "verdetto": "CONFIRMED", "motivo": "m"})
     assert next(v for v in ctx.stato["verdetti"] if v["id"] == FP_B)["verdict"] == "confirmed"
-    with pytest.raises(ErroreComando, match="titolo|dato true, va bene: boolean|va bene: string"):
+    with pytest.raises(ErroreComando, match="given true, accepted: string"):
         esegui(ctx, "verdetti.aggiungi", {"risultato": FP_A, "verdetto": "confirmed", "motivo": True})
     assert esegui(ctx, "verdetti.aggiungi", {"risultato": FP_A, "verdetto": "confirmed", "motivo": "true"},
-                  da_terminale=True)["dati"]["reason"] == "true"  # string: come scritto
+                  da_terminale=True)["data"]["reason"] == "true"  # string: come scritto
 
 
 # 4. riferimenti
 def test_riferimenti(dati):
     ctx = carica(dati)
-    assert esegui(ctx, "risultati.leggi", {"risultato": FP_A})["ids"] == [FP_A]
-    assert esegui(ctx, "risultati.leggi", {"risultato": "BANDIT/B608 src/db.py:2"})["ids"] == [FP_A]
-    assert esegui(ctx, "risultati.leggi", {"risultato": "9E6E6D"})["ids"] == [FP_A]  # regola 62
+    assert esegui(ctx, "risultati.read", {"risultato": FP_A})["ids"] == [FP_A]
+    assert esegui(ctx, "risultati.read", {"risultato": "BANDIT/B608 src/db.py:2"})["ids"] == [FP_A]
+    assert esegui(ctx, "risultati.read", {"risultato": "9E6E6D"})["ids"] == [FP_A]  # regola 62
     with pytest.raises(ErroreComando) as e6:
-        esegui(ctx, "risultati.leggi", {"risultato": "9e6e"})
-    assert str(e6.value) == ('risultati.leggi: risultato: dato "9e6e", corrisponde a 2: '
-                             '9e6e6d85 "bandit/B608 src/db.py:2", 9e6e1111 "opengrep/sqli src/db.py:3"; usa l\'id')
+        esegui(ctx, "risultati.read", {"risultato": "9e6e"})
+    assert str(e6.value) == ('risultati.read: risultato: given "9e6e", matches 2: '
+                             '9e6e6d85 "bandit/B608 src/db.py:2", 9e6e1111 "opengrep/sqli src/db.py:3"; use the id')
     with pytest.raises(ErroreComando) as e5:
-        esegui(ctx, "risultati.leggi", {"risultato": "zzz"})
-    assert str(e5.value) == ('risultati.leggi: risultato: dato "zzz", va bene: una di queste: '
+        esegui(ctx, "risultati.read", {"risultato": "zzz"})
+    assert str(e5.value) == ('risultati.read: risultato: given "zzz", accepted: one of these: '
                              '9e6e6d85 "bandit/B608 src/db.py:2", 9e6e1111 "opengrep/sqli src/db.py:3", '
                              '12345678 "bandit/B101 tests/t.py:1"')
-    with pytest.raises(ErroreComando, match='dato "\\$last", va bene: una di queste'):
-        esegui(ctx, "verdetti.leggi", {"verdetto": "$last"})
+    with pytest.raises(ErroreComando, match='given "\\$last", accepted: one of these'):
+        esegui(ctx, "verdetti.read", {"verdetto": "$last"})
     esegui(ctx, "verdetti.aggiungi", {"risultato": FP_B, "verdetto": "confirmed", "motivo": "m"})
-    assert esegui(ctx, "verdetti.leggi", {"verdetto": "$last"})["ids"] == [FP_B]
+    assert esegui(ctx, "verdetti.read", {"verdetto": "$last"})["ids"] == [FP_B]
     esegui(ctx, "verdetti.elimina", {"verdetto": FP_A})
-    assert esegui(ctx, "verdetti.leggi", {"verdetto": "$last"})["ids"] == [FP_B]  # regola 42
+    assert esegui(ctx, "verdetti.read", {"verdetto": "$last"})["ids"] == [FP_B]  # regola 42
     esegui(ctx, "verdetti.elimina", {"verdetto": "$last"})
     with pytest.raises(ErroreComando):
-        esegui(ctx, "verdetti.leggi", {"verdetto": "$last"})
+        esegui(ctx, "verdetti.read", {"verdetto": "$last"})
     esegui(ctx, "verdetti.aggiungi", {"risultato": FP_B, "verdetto": "confirmed", "motivo": "m"})
-    esegui(ctx, "impostazioni.cambia", {"soglia": "low"})
+    esegui(ctx, "settings.cambia", {"soglia": "low"})
     assert ctx.ultimo == FP_B  # le impostazioni non toccano $last (regola 11)
 
 
 def test_exec_dollar_last_da_terminale(dati, capsys):
-    assert cli(["verdetti.leggi", "verdetto=$last"]) == 1
-    assert _io(capsys)[1].startswith('verdetti.leggi: verdetto: dato "$last", va bene: una di queste: 9e6e6d85')
+    assert cli(["verdetti.read", "verdetto=$last"]) == 1
+    assert _io(capsys)[1].startswith('verdetti.read: verdetto: given "$last", accepted: one of these: 9e6e6d85')
 
 
 # 5. niente su disco prima di commit; dopo, si rilegge uguale; un secondo commit non scrive
@@ -226,7 +226,7 @@ def test_prima_in_memoria_poi_su_disco(dati):
     ctx = carica(dati)
     esegui(ctx, "verdetti.aggiungi", {"risultato": FP_B, "verdetto": "false_positive", "motivo": "costante"})
     esegui(ctx, "soppressioni.aggiungi", {"regola": "B608", "motivo": "colonne fisse"})
-    esegui(ctx, "impostazioni.cambia", {"soglia": "high"})
+    esegui(ctx, "settings.cambia", {"soglia": "high"})
     assert _istantanea(dati) == prima
     assert commit(ctx)
     toml = (dati / ".tcv.toml").read_text(encoding="utf-8")
@@ -245,17 +245,17 @@ def test_scrive_solo_cio_che_cambia(dati, tmp_path):
     un .tcv.toml che manca si crea solo se diverso dai valori predefiniti."""
     prima = (dati / ".tcv-reviews.json").read_bytes()
     ctx = carica(dati)
-    esegui(ctx, "impostazioni.cambia", {"soglia": "low"})
+    esegui(ctx, "settings.cambia", {"soglia": "low"})
     commit(ctx)
     assert (dati / ".tcv-reviews.json").read_bytes() == prima
     vuota = tmp_path / "vuota"
     vuota.mkdir()
     ctx = carica(vuota)
-    esegui(ctx, "impostazioni.cambia", {"solo_nuovi": False})
+    esegui(ctx, "settings.cambia", {"solo_nuovi": False})
     commit(ctx)
-    assert not (vuota / ".tcv.toml").exists() and (vuota / "eventi.jsonl").exists()  # regola 24
+    assert not (vuota / ".tcv.toml").exists() and (vuota / "events.jsonl").exists()  # regola 24
     ctx = carica(vuota)
-    esegui(ctx, "impostazioni.cambia", {"solo_nuovi": True})
+    esegui(ctx, "settings.cambia", {"solo_nuovi": True})
     commit(ctx)
     assert "only_new = true" in (vuota / ".tcv.toml").read_text(encoding="utf-8")
 
@@ -274,44 +274,44 @@ def test_script_tutto_o_niente(dati, capsys):
     prima = _istantanea(dati)
     assert cli(["run", str(script)]) == 1
     out, err = _io(capsys)
-    assert out == "" and err.strip() == "riga 4: soppressioni.elimina: posizione: dato 9, va bene: da 0 a 0"
+    assert out == "" and err.strip() == "line 4: soppressioni.elimina: posizione: given 9, accepted: 0 to 0"
     assert _istantanea(dati) == prima
     assert cli(["run", str(script), "--json"]) == 1
     err = json.loads(_io(capsys)[1])
-    assert err == {"ok": False, "errore": "riga 4: soppressioni.elimina: posizione: dato 9, va bene: da 0 a 0",
-                   "riga": 4, "parametro": "posizione"}
+    assert err == {"ok": False, "error": "line 4: soppressioni.elimina: posizione: given 9, accepted: 0 to 0",
+                   "line": 4, "param": "posizione"}
     assert cli(["verdetti.aggiungi", f"risultato={FP_B}", "verdetto=confirmed", "motivo=x", "--dry-run"]) == 0
     assert _istantanea(dati) == prima
 
 
 def test_script_forme_sbagliate(dati, capsys, monkeypatch):
     import io
-    casi = [('\ufeff{"id": "verdetti.elenco", "parametri": {}}', "riga 1: tcv: chiave sconosciuta «parametri»; "),
-            ('{"id": "verdetti.elenco", "params": null}', "riga 1: tcv: «params» deve essere un oggetto; "),
-            ('{"params": {}}', 'riga 1: tcv: ogni riga e\' {"id": ..., "params": {...}}; '),
-            ("\n\nnon json", "riga 3: tcv: la riga non e' JSON; ")]
+    casi = [('\ufeff{"id": "verdetti.list", "parametri": {}}', "line 1: tcv: chiave sconosciuta «parametri»; "),
+            ('{"id": "verdetti.list", "params": null}', "line 1: tcv: «params» deve essere un oggetto; "),
+            ('{"params": {}}', 'line 1: tcv: ogni riga e\' {"id": ..., "params": {...}}; '),
+            ("\n\nnon json", "line 3: tcv: la riga non e' JSON; ")]
     for testo, inizio in casi:
         Path("s.jsonl").write_text(testo, encoding="utf-8")
         assert cli(["run", "s.jsonl"]) == 1
         assert _io(capsys)[1].strip() == inizio + USO
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"id": "verdetti.elenco"}\n')))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"id": "verdetti.list"}\n')))
     assert cli(["run", "-"]) == 0
-    assert _io(capsys)[0] == "ok verdetti.elenco: 9e6e6d85  9e6e6d85fcb3643534d0  uncertain  null  da capire\n"
+    assert _io(capsys)[0] == "ok verdetti.list: 9e6e6d85  9e6e6d85fcb3643534d0  uncertain  null  da capire\n"
     Path("bin.jsonl").write_bytes(b"\xff\xfe\x00x")
     assert cli(["run", "bin.jsonl"]) == 1
-    assert _io(capsys)[1].startswith("tcv: il file bin.jsonl non e' UTF-8; uso:")
+    assert _io(capsys)[1].startswith("tcv: il file bin.jsonl non e' UTF-8; usage:")
 
 
 # 7. togli e rimetti la stessa cosa nello stesso script: resta
 def test_togli_e_rimetti(dati):
     ctx = carica(dati)
-    esegui(ctx, "impostazioni.installa_hook", {"soglia": "medium"})
+    esegui(ctx, "settings.installa_hook", {"soglia": "medium"})
     commit(ctx)
     hook = dati / ".git" / "hooks" / "pre-commit"
     assert MARKER in hook.read_text(encoding="utf-8")
     ctx = carica(dati)
-    esegui(ctx, "impostazioni.rimuovi_hook", {})
-    esegui(ctx, "impostazioni.installa_hook", {"soglia": "high"})
+    esegui(ctx, "settings.rimuovi_hook", {})
+    esegui(ctx, "settings.installa_hook", {"soglia": "high"})
     commit(ctx)
     assert "--fail-on high" in hook.read_text(encoding="utf-8")
     ctx = carica(dati)
@@ -330,14 +330,14 @@ def test_versione_piu_nuova(dati, capsys, schema):
     assert ctx.stato["verdetti"] == [] and ctx.saltati == [".tcv-reviews.json"]
     with pytest.raises(ErroreComando) as exc:
         esegui(ctx, "verdetti.aggiungi", {"risultato": FP_A, "verdetto": "confirmed", "motivo": "m"})
-    assert str(exc.value) == "verdetti.aggiungi: .tcv-reviews.json: scritto da una versione più nuova; non si tocca"
-    assert cli(["stato", "--json"]) == 0
+    assert str(exc.value) == "verdetti.aggiungi: .tcv-reviews.json: written by a newer version; left untouched"
+    assert cli(["status", "--json"]) == 0
     out, err = _io(capsys)
-    assert json.loads(out)["saltati"] == [".tcv-reviews.json"]
-    assert err.strip() == "saltati, scritti da una versione più nuova: .tcv-reviews.json"  # testo anche con --json
-    assert cli(["stato"]) == 0
-    assert "saltati, scritti da una versione più nuova: .tcv-reviews.json" in _io(capsys)[0]
-    assert cli(["eventi"]) == 0 and _io(capsys)[1] == ""  # eventi non carica lo stato (regola 55)
+    assert json.loads(out)["skipped"] == [".tcv-reviews.json"]
+    assert err.strip() == "skipped, written by a newer version: .tcv-reviews.json"  # testo anche con --json
+    assert cli(["status"]) == 0
+    assert "skipped, written by a newer version: .tcv-reviews.json" in _io(capsys)[0]
+    assert cli(["events"]) == 0 and _io(capsys)[1] == ""  # eventi non carica lo stato (regola 55)
     assert (dati / ".tcv-reviews.json").read_text(encoding="utf-8") == nuovo
 
 
@@ -348,85 +348,85 @@ def test_json_rotto_vale_assente(dati):
 
 # 12. eventi
 def test_eventi(dati, capsys):
-    assert cli(["eventi"]) == 0 and _io(capsys) == ("", "")
-    assert cli(["impostazioni.cambia", "soglia=low"]) == 0
-    assert cli(["verdetti.elenco"]) == 0  # una lettura non e' un evento
+    assert cli(["events"]) == 0 and _io(capsys) == ("", "")
+    assert cli(["settings.cambia", "soglia=low"]) == 0
+    assert cli(["verdetti.list"]) == 0  # una lettura non e' un evento
     _io(capsys)
-    assert cli(["eventi", "--json"]) == 0
+    assert cli(["events", "--json"]) == 0
     ev = json.loads(_io(capsys)[0])
-    assert [e["n"] for e in ev] == [1] and list(ev[0]) == ["n", "quando", "comando", "ids", "testo"]
-    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", ev[0]["quando"])
-    assert (dati / "eventi.jsonl").exists()
-    assert cli(["impostazioni.cambia", "soglia=high"]) == 0
+    assert [e["n"] for e in ev] == [1] and list(ev[0]) == ["n", "when", "command", "ids", "text"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", ev[0]["when"])
+    assert (dati / "events.jsonl").exists()
+    assert cli(["settings.cambia", "soglia=high"]) == 0
     _io(capsys)
-    assert cli(["eventi", "--dopo", "1"]) == 0
+    assert cli(["events", "--after", "1"]) == 0
     righe = _io(capsys)[0].splitlines()
-    assert len(righe) == 1 and re.fullmatch(r"2  \S+  impostazioni\.cambia  cambiate impostazioni soglia=high",
+    assert len(righe) == 1 and re.fullmatch(r"2  \S+  settings\.cambia  cambiate impostazioni soglia=high",
                                             righe[0])
-    assert cli(["eventi", "--campi", "testo,comando"]) == 0
-    assert _io(capsys)[0].splitlines()[0] == "1  cambiate impostazioni soglia=low  impostazioni.cambia"
-    assert cli(["eventi", "--dopo", "x"]) == 1
-    assert _io(capsys)[1].strip() == 'eventi: --dopo: dato "x", va bene: un intero da 0 in su'
+    assert cli(["events", "--fields", "text,command"]) == 0
+    assert _io(capsys)[0].splitlines()[0] == "1  cambiate impostazioni soglia=low  settings.cambia"
+    assert cli(["events", "--after", "x"]) == 1
+    assert _io(capsys)[1].strip() == 'events: --after: given "x", accepted: an integer from 0 up'
 
 
 def test_commands_describe_irreversibili(dati, capsys):
     assert cli(["commands"]) == 0
     out = _io(capsys)[0].splitlines()
     assert "!verdetti.elimina  toglie un verdetto: il risultato torna da rivedere" in out
-    assert out[-1] == "Non sono comandi (serve una persona): installare gli strumenti di sistema, guardare il report"
+    assert out[-1] == "Not commands (a person is needed): installare gli strumenti di sistema, guardare il report"
     assert cli(["commands", "--json"]) == 0
     tutti = json.loads(_io(capsys)[0])
-    el = next(c for c in tutti if c["id"] == "verdetti.elenco")
-    assert el["campi"] == ["id", "nome", "verdict", "reviewer", "reason"]
-    assert el["parametri"]["verdetto"] == {"tipo": "string", "obbligatorio": False,
-                                           "valori": ["false_positive", "confirmed", "uncertain"]}
-    assert next(c for c in tutti if c["id"] == "verdetti.leggi")["campi"] is None
+    el = next(c for c in tutti if c["id"] == "verdetti.list")
+    assert el["fields"] == ["id", "nome", "verdict", "reviewer", "reason"]
+    assert el["params"]["verdetto"] == {"type": "string", "required": False,
+                                           "values": ["false_positive", "confirmed", "uncertain"]}
+    assert next(c for c in tutti if c["id"] == "verdetti.read")["fields"] is None
     assert cli(["describe", "verdetti.elimina"]) == 0
     desc = _io(capsys)[0].splitlines()
     assert desc[:3] == ["verdetti.elimina: toglie un verdetto: il risultato torna da rivedere",
-                        "non si può annullare", "  verdetto*  verdetto  il verdetto da togliere"]
-    assert desc[-1] == "esempio: tcv exec verdetti.elimina verdetto=9e6e6d85"
+                        "cannot be undone", "  verdetto*  verdetto  il verdetto da togliere"]
+    assert desc[-1] == "example: tcv exec verdetti.elimina verdetto=9e6e6d85"
     assert all(r == r.rstrip() for r in desc)
     assert cli(["describe", "verdetti.aggiungi"]) == 0
-    assert _io(capsys)[0].splitlines()[-1] == ('esempio: tcv exec verdetti.aggiungi risultato=9e6e6d85 '
+    assert _io(capsys)[0].splitlines()[-1] == ('example: tcv exec verdetti.aggiungi risultato=9e6e6d85 '
                                                'verdetto=false_positive motivo="la colonna viene da un elenco fisso"')
-    assert cli(["describe", "nope.x"]) == 1 and _io(capsys)[1].strip() == "nope.x: comando sconosciuto; vedi «commands»"
+    assert cli(["describe", "nope.x"]) == 1 and _io(capsys)[1].strip() == 'nope.x: unknown command; see "commands"'
     assert cli(["verdetti.elimina", "verdetto=9e6e6d85"]) == 0
-    assert _io(capsys)[0].strip() == 'eliminato 9e6e6d85 "9e6e6d85fcb3643534d0", non si può annullare'
+    assert _io(capsys)[0].strip() == 'eliminato 9e6e6d85 "9e6e6d85fcb3643534d0", cannot be undone'
 
 
 def test_letture(dati, capsys):
-    assert cli(["risultati.elenco", "stato=tutti", "--limite", "1"]) == 0
+    assert cli(["risultati.list", "stato=tutti", "--limit", "1"]) == 0
     assert _io(capsys)[0].splitlines() == [
         "9e6e6d85  bandit/B608 src/db.py:2  high  security  active  null  B608 in src/db.py",
-        "(3 voci, 1 mostrate; --limite per cambiare)"]
-    assert cli(["risultati.elenco", "--campi", "message, severity,,severity", "--json"]) == 0
+        "(3 items, 1 shown; --limit to change)"]
+    assert cli(["risultati.list", "--fields", "message, severity,,severity", "--json"]) == 0
     out = json.loads(_io(capsys)[0])
-    assert [list(x) for x in out["dati"]] == [["id", "severity", "message"]] * 2  # ordine di campi (regola 58)
-    assert out["testo"].splitlines()[0] == "9e6e6d85  high  B608 in src/db.py"
-    assert cli(["risultati.elenco", "--campi", "nonesiste"]) == 1
-    assert _io(capsys)[1].strip() == ('risultati.elenco: --campi: dato "nonesiste", va bene: '
+    assert [list(x) for x in out["data"]] == [["id", "severity", "message"]] * 2  # ordine di campi (regola 58)
+    assert out["text"].splitlines()[0] == "9e6e6d85  high  B608 in src/db.py"
+    assert cli(["risultati.list", "--fields", "nonesiste"]) == 1
+    assert _io(capsys)[1].strip() == ('risultati.list: --fields: given "nonesiste", accepted: '
                                       'id, nome, severity, category, status, baseline, message')
-    assert cli(["risultati.elenco", "--limite", "1", "--json"]) == 0
+    assert cli(["risultati.list", "--limit", "1", "--json"]) == 0
     out, err = _io(capsys)
-    assert len(json.loads(out)["dati"]) == 1 and "(2 voci, 1 mostrate" in err  # regola 17
+    assert len(json.loads(out)["data"]) == 1 and "(2 items, 1 shown" in err  # regola 17
     assert "\n" not in out.strip()  # regola 74: JSON su una riga
-    assert cli(["risultati.leggi", f"risultato={FP_B}", "--limite", "1"]) == 0  # regola 67
+    assert cli(["risultati.read", f"risultato={FP_B}", "--limit", "1"]) == 0  # regola 67
     testo = _io(capsys)[0].splitlines()
     assert testo[0] == f"id: {FP_B}" and testo[1] == "nome: opengrep/sqli src/db.py:3"
     assert 'trace: [["src/db.py", 1, "input()"], ["src/db.py", 3, "execute"]]' in testo
     assert "confidence: null" in testo
-    assert cli(["verdetti.elenco", "verdetto=confirmed"]) == 0 and _io(capsys)[0] == "niente\n"
-    assert cli(["soppressioni.elenco", "--campi", "motivo"]) == 0
+    assert cli(["verdetti.list", "verdetto=confirmed"]) == 0 and _io(capsys)[0] == "nothing\n"
+    assert cli(["soppressioni.list", "--fields", "motivo"]) == 0
     assert _io(capsys)[0] == "0  assert nei test\n"  # la chiave delle sotto-cose e' la prima di campi
-    for argv, dove in ((["risultati.leggi", f"risultato={FP_A}", "--campi", "x"], "risultati.leggi"),
-                       (["impostazioni.leggi", "--campi", "x"], "impostazioni.leggi"),
-                       (["impostazioni.cambia", "soglia=low", "--limite", "2"], "impostazioni.cambia"),
-                       (["stato", "--dopo", "1"], "stato"), (["inspect", "--dry-run"], "inspect"),
+    for argv, dove in ((["risultati.read", f"risultato={FP_A}", "--fields", "x"], "risultati.read"),
+                       (["settings.read", "--fields", "x"], "settings.read"),
+                       (["settings.cambia", "soglia=low", "--limit", "2"], "settings.cambia"),
+                       (["status", "--after", "1"], "status"), (["inspect", "--dry-run"], "inspect"),
                        (["run", "x", "--params", "{}"], "run")):
         assert cli(argv) == 1
         opzione = next(a for a in argv if a.startswith("--"))
-        assert _io(capsys)[1].strip() == f"tcv: {opzione} non vale per {dove}; {USO}", argv
+        assert _io(capsys)[1].strip() == f"tcv: {opzione} does not apply to {dove}; {USO}", argv
 
 
 def test_inspect(dati, capsys):
@@ -434,86 +434,86 @@ def test_inspect(dati, capsys):
     assert _io(capsys)[0].strip() == '"high"'
     assert cli(["inspect", "risultati.bandit/B608 src/db.py:2.line"]) == 0  # punti dentro il nome (regola 20)
     assert _io(capsys)[0].strip() == "2"
-    assert cli(["inspect", "impostazioni.soppressioni.0.regola"]) == 0
+    assert cli(["inspect", "settings.soppressioni.0.regola"]) == 0
     assert _io(capsys)[0].strip() == '"B101"'
-    assert cli(["inspect", "impostazioni.nulla"]) == 1
-    assert _io(capsys)[1].startswith("inspect: impostazioni.nulla: niente «nulla» qui; c'è: file, soglia, ")
+    assert cli(["inspect", "settings.nulla"]) == 1
+    assert _io(capsys)[1].startswith('inspect: settings.nulla: no "nulla" here; there is: file, soglia, ')
     assert cli(["inspect", "verdetti.5"]) == 1
-    assert _io(capsys)[1].strip() == "inspect: verdetti.5: niente «5» qui; c'è: posizioni da 0 a 0"
+    assert _io(capsys)[1].strip() == 'inspect: verdetti.5: no "5" here; there is: positions 0 to 0'
     assert cli(["inspect", "risultati.$last"]) == 1
-    assert _io(capsys)[1].strip() == "inspect: risultati.$last: niente «$last» qui; c'è: posizioni da 0 a 2"
-    assert cli(["inspect", "impostazioni.soglia.x"]) == 1
-    assert _io(capsys)[1].strip() == "inspect: impostazioni.soglia.x: niente «x» qui; c'è: niente"
+    assert _io(capsys)[1].strip() == 'inspect: risultati.$last: no "$last" here; there is: positions 0 to 2'
+    assert cli(["inspect", "settings.soglia.x"]) == 1
+    assert _io(capsys)[1].strip() == 'inspect: settings.soglia.x: no "x" here; there is: nothing'
     assert cli(["inspect", "risultati.9e6e"]) == 1
-    assert _io(capsys)[1].startswith('inspect: risultati.9e6e: dato "9e6e", corrisponde a 2: 9e6e6d85 "bandit/B608')
-    assert cli(["inspect", "risultati", "--campi", "severity", "--json"]) == 0
+    assert _io(capsys)[1].startswith('inspect: risultati.9e6e: given "9e6e", matches 2: 9e6e6d85 "bandit/B608')
+    assert cli(["inspect", "risultati", "--fields", "severity", "--json"]) == 0
     out, err = _io(capsys)
     assert json.loads(out) == [{"id": FP_A, "severity": "high"}, {"id": FP_B, "severity": "medium"},
                                {"id": FP_S, "severity": "low"}] and err == ""
-    assert cli(["inspect", "verdetti", "--campi", "x"]) == 1
-    assert _io(capsys)[1].startswith('inspect: --campi: dato "x", va bene: id, nome, verdict,')
-    assert cli(["inspect", "impostazioni", "--campi", "x"]) == 1
-    assert cli(["inspect", "risultati", "--limite", "1", "--full"]) == 0
+    assert cli(["inspect", "verdetti", "--fields", "x"]) == 1
+    assert _io(capsys)[1].startswith('inspect: --fields: given "x", accepted: id, nome, verdict,')
+    assert cli(["inspect", "settings", "--fields", "x"]) == 1
+    assert cli(["inspect", "risultati", "--limit", "1", "--full"]) == 0
     assert len(json.loads(_io(capsys)[0])) == 3  # --full vince (regola 77)
     assert cli(["inspect"]) == 0
     radice = json.loads(_io(capsys)[0])
-    assert list(radice) == ["risultati", "verdetti", "scansioni", "strumenti", "progetti", "impostazioni"]
+    assert list(radice) == ["risultati", "verdetti", "scansioni", "strumenti", "progetti", "settings"]
 
 
 def test_parametri_da_file_e_json(dati, capsys):
     Path("p.json").write_text('{"escludi": ["vendor/"], "soglia": "low"}', encoding="utf-8")
-    assert cli(["impostazioni.cambia", "--params-file", "p.json", "--params", '{"soglia": "medium"}',
+    assert cli(["settings.cambia", "--params-file", "p.json", "--params", '{"soglia": "medium"}',
                 "soglia=high", "--json"]) == 0
     out = json.loads(_io(capsys)[0])
-    assert out["ok"] is True and out["id"] == "impostazioni.cambia" and out["dati"]["soglia"] == "high"
-    assert out["testo"] == 'cambiate impostazioni soglia=high escludi=["vendor/"]'
+    assert out["ok"] is True and out["id"] == "settings.cambia" and out["data"]["soglia"] == "high"
+    assert out["text"] == 'cambiate impostazioni soglia=high escludi=["vendor/"]'
     assert carica(dati).stato["impostazioni"]["escludi"] == ["vendor/"]
-    assert cli(["impostazioni.cambia", "x=1", "--json"]) == 1
+    assert cli(["settings.cambia", "x=1", "--json"]) == 1
     err = json.loads(_io(capsys)[1])
-    assert err == {"ok": False, "errore": err["errore"], "riga": None, "parametro": "x"}
-    assert err["errore"].startswith("impostazioni.cambia: x: parametro sconosciuto; va bene: soglia, solo_nuovi, ")
+    assert err == {"ok": False, "error": err["error"], "line": None, "param": "x"}
+    assert err["error"].startswith("settings.cambia: x: unknown parameter; accepted: soglia, solo_nuovi, ")
 
 
 def test_uso_sbagliato(dati, capsys):
     casi = [(["bah"], "verbo sconosciuto «bah»"), (["describe"], "«describe» vuole un comando"),
-            (["stato", "x"], "«stato» non vuole argomenti, dato x"), (["--colore", "stato"], "opzione sconosciuta --colore"),
-            (["stato", "--data"], "manca il valore di --data"), (["--limite=3", "eventi"], "--limite vuole il valore dopo uno spazio, non dopo «=»"),
-            (["verdetti.elenco", "boh"], "argomento senza «=»: boh"), (["run"], "«run» vuole un file di comandi (o -)"),
-            (["verdetti.elenco", "--params", "{x"], "--params non e' JSON")]
+            (["status", "x"], "«status» non vuole argomenti, dato x"), (["--colore", "status"], "opzione sconosciuta --colore"),
+            (["status", "--data"], "manca il valore di --data"), (["--limit=3", "events"], "--limit vuole il valore dopo uno spazio, non dopo «=»"),
+            (["verdetti.list", "boh"], "argomento senza «=»: boh"), (["run"], "«run» vuole un file di comandi (o -)"),
+            (["verdetti.list", "--params", "{x"], "--params non e' JSON")]
     for argv, cosa in casi:
         assert cli(argv) == 1, argv
         assert _io(capsys)[1].strip() == f"tcv: {cosa}; {USO}", argv
     assert cli(["--json", "bah"]) == 1
-    assert json.loads(_io(capsys)[1])["errore"] == f"tcv: verbo sconosciuto «bah»; {USO}"  # regola 76
+    assert json.loads(_io(capsys)[1])["error"] == f"tcv: verbo sconosciuto «bah»; {USO}"  # regola 76
 
 
 def test_stato(dati, capsys):
-    assert cli(["stato"]) == 0
+    assert cli(["status"]) == 0
     from tcv import __version__
     assert _io(capsys)[0].splitlines() == [
         f"tcv {__version__}", "risultati: 3", "verdetti: 1", "scansioni: 1", f"strumenti: {len(carica(dati).lista('strumenti'))}",
         "progetti: 1",
-        "impostazioni: soglia=none solo_nuovi=false escludi=[] disattiva=[] cache=false timeout=1800",
-        "ultimo evento: 0"]
-    assert cli(["stato", "--json"]) == 0
-    assert list(json.loads(_io(capsys)[0])) == ["programma", "versione", "aree", "impostazioni", "saltati",
-                                                "motore", "ultimo_evento"]
+        "settings: soglia=none solo_nuovi=false escludi=[] disattiva=[] cache=false timeout=1800",
+        "last event: 0"]
+    assert cli(["status", "--json"]) == 0
+    assert list(json.loads(_io(capsys)[0])) == ["program", "version", "areas", "settings", "skipped",
+                                                "engine", "last_event"]
 
 
 def test_scansione_e_grafico_in_uno_script(dati, capsys):
     Path("s.jsonl").write_text("\n".join(json.dumps(x) for x in [
         {"id": "scansioni.esegui", "params": {"strumenti": "supplychain", "formati": "md"}},
-        {"id": "scansioni.leggi", "params": {"scansione": "$last"}},
+        {"id": "scansioni.read", "params": {"scansione": "$last"}},
         {"id": "scansioni.grafico"},
     ]), encoding="utf-8")
     assert cli(["run", "s.jsonl"]) == 0
     out = _io(capsys)[0].splitlines()
-    assert out[0].startswith("ok scansioni.esegui: eseguita ") and out[1].startswith("ok scansioni.leggi: id: ")
+    assert out[0].startswith("ok scansioni.esegui: eseguita ") and out[1].startswith("ok scansioni.read: id: ")
     assert (dati / "tcv-report" / "report.md").exists() and (dati / "tcv-report" / "dashboard.html").exists()
     assert len(carica(dati).stato["scansioni"]) == 2
     assert "unpinned-requirement" in (dati / "tcv-report" / "report.json").read_text(encoding="utf-8")
     assert cli(["scansioni.esegui", "strumenti=nope"]) == 1
-    assert _io(capsys)[1].startswith('scansioni.esegui: strumenti: dato "nope", va bene: opengrep, pysa, ')
+    assert _io(capsys)[1].startswith('scansioni.esegui: strumenti: given "nope", accepted: opengrep, pysa, ')
 
 
 def test_code_mode(dati, capsys):
@@ -532,8 +532,8 @@ def test_code_mode(dati, capsys):
         "no", "no", "no"]
     Path("rotto.py").write_text("1/0\n", encoding="utf-8")
     assert cli(["py", "rotto.py"]) == 1 and "ZeroDivisionError" in _io(capsys)[1]
-    assert cli(["py", "q.py", "--limite", "2"]) == 1
-    assert _io(capsys)[1].strip() == f"tcv: --limite non vale per py; {USO}"
+    assert cli(["py", "q.py", "--limit", "2"]) == 1
+    assert _io(capsys)[1].strip() == f"tcv: --limit does not apply to py; {USO}"
 
 
 # 11. il terminale come processo vero, con i lanciatori
@@ -554,18 +554,18 @@ def _lanciatore(args, cwd, data=None, sh=False):
 def test_terminale_processo_vero(dati, tmp_path):
     altrove = tmp_path / "altrove"
     altrove.mkdir()
-    r = _lanciatore(["stato", "--data", str(dati)], altrove)
+    r = _lanciatore(["status", "--data", str(dati)], altrove)
     assert r.returncode == 0 and r.stdout.splitlines()[1:4] == ["risultati: 3", "verdetti: 1", "scansioni: 1"]
-    r = _lanciatore(["stato", "--json"], altrove, data=dati)
-    assert json.loads(r.stdout)["aree"]["risultati"] == 3
+    r = _lanciatore(["status", "--json"], altrove, data=dati)
+    assert json.loads(r.stdout)["areas"]["risultati"] == 3
     r = _lanciatore(["commands", "--json"], altrove)
     assert {c["id"] for c in json.loads(r.stdout)} == set(REGISTRO)
-    r = _lanciatore(["describe", "risultati.leggi", "--json"], altrove)
-    assert json.loads(r.stdout)["parametri"]["risultato"]["tipo"] == "risultato"
-    r = _lanciatore(["exec", "risultati.elenco", "--data", str(dati), "--limite", "1", "--campi", "nome", "--json"],
+    r = _lanciatore(["describe", "risultati.read", "--json"], altrove)
+    assert json.loads(r.stdout)["params"]["risultato"]["type"] == "risultato"
+    r = _lanciatore(["exec", "risultati.list", "--data", str(dati), "--limit", "1", "--fields", "nome", "--json"],
                     altrove)
-    assert r.returncode == 0 and json.loads(r.stdout)["dati"] == [{"id": FP_A, "nome": "bandit/B608 src/db.py:2"}]
-    assert r.stderr.strip() == "(2 voci, 1 mostrate; --limite per cambiare)"
+    assert r.returncode == 0 and json.loads(r.stdout)["data"] == [{"id": FP_A, "nome": "bandit/B608 src/db.py:2"}]
+    assert r.stderr.strip() == "(2 items, 1 shown; --limit to change)"
     r = _lanciatore(["verdetti.aggiungi", f"risultato={FP_B}", "verdetto=confirmed", "motivo=vero problema",
                      "--data", str(dati), "--dry-run"], altrove)
     assert r.returncode == 0 and r.stdout.strip() == f'aggiunto {FP_B[:8]} "opengrep/sqli src/db.py:3" confirmed'
@@ -573,13 +573,13 @@ def test_terminale_processo_vero(dati, tmp_path):
     r = _lanciatore(["inspect", "verdetti.0.verdict", "--data", str(dati)], altrove)
     assert r.stdout.strip() == '"uncertain"'
     script = altrove / "s.jsonl"
-    script.write_text(json.dumps({"id": "verdetti.elenco"}) + "\n", encoding="utf-8")
+    script.write_text(json.dumps({"id": "verdetti.list"}) + "\n", encoding="utf-8")
     r = _lanciatore(["run", str(script), "--data", str(dati), "--json"], altrove)
     assert json.loads(r.stdout)[0]["ok"] is True
-    r = _lanciatore(["eventi", "--data", str(dati)], altrove)
+    r = _lanciatore(["events", "--data", str(dati)], altrove)
     assert r.returncode == 0 and r.stdout == ""
     r = _lanciatore(["exec", "nope.x", "--data", str(dati)], altrove)
-    assert r.returncode == 1 and r.stderr.strip() == "nope.x: comando sconosciuto; vedi «commands»"
+    assert r.returncode == 1 and r.stderr.strip() == 'nope.x: unknown command; see "commands"'
 
 
 def test_lanciatori_letti_e_sh(dati, tmp_path):
@@ -590,9 +590,9 @@ def test_lanciatori_letti_e_sh(dati, tmp_path):
     assert sh.startswith("#!/bin/sh\n") and 'exec "$PY" -m tcv.cli "$@"' in sh and "\r" not in sh
     if not shutil.which("sh"):
         pytest.skip("sh non disponibile")
-    r = _lanciatore(["stato", "--json"], tmp_path, data=dati, sh=True)
+    r = _lanciatore(["status", "--json"], tmp_path, data=dati, sh=True)
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout)["aree"]["verdetti"] == 1
+    assert json.loads(r.stdout)["areas"]["verdetti"] == 1
 
 
 def test_sottocomandi_classici_usano_il_registro(dati, capsys):
@@ -600,5 +600,5 @@ def test_sottocomandi_classici_usano_il_registro(dati, capsys):
     assert main(["review", "apply", "verdetti.json", "--project", str(dati)]) == 0
     assert "importati verdetti" in _io(capsys)[0]
     assert len(carica(dati).stato["verdetti"]) == 2
-    assert any(e["comando"] == "verdetti.importa" for e in
-               [json.loads(x) for x in (dati / "eventi.jsonl").read_text(encoding="utf-8").splitlines()])
+    assert any(e["command"] == "verdetti.importa" for e in
+               [json.loads(x) for x in (dati / "events.jsonl").read_text(encoding="utf-8").splitlines()])

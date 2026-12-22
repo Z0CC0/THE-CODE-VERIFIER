@@ -10,3 +10,4 @@ dist/
 tcv-report/
 .tcv-history.jsonl
 eventi.jsonl
+events.jsonl

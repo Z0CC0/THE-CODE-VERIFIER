@@ -1,5 +1,6 @@
-"""I verbi del sistema dei comandi: commands, describe, exec, run, inspect,
-stato, eventi, piu' `py` per le domande sui dati (vedi AGENTS.md).
+"""I verbi del sistema dei comandi (THE COMMAND, guida v8): commands, describe, exec, run, inspect,
+status, events, piu' `py` per le domande sui dati (vedi AGENTS.md).
+I nomi della guida v7 (stato, eventi, --campi, --limite, --dopo) restano come sinonimi.
 Si arriva qui da `tcv.cli.main`."""
 
 from __future__ import annotations
@@ -11,17 +12,19 @@ import traceback
 from pathlib import Path
 
 from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, abbandona, carica,
-                         commit, esegui, leggi_eventi, riassunto, righe_stato, testo_lista,
+                         commit, esegui, id_comando, leggi_eventi, riassunto, righe_stato, testo_lista,
                          valore_testo)
 
-VERBI = ("commands", "describe", "exec", "run", "inspect", "stato", "eventi", "py")
-CON_VALORE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
+VERBI = ("commands", "describe", "exec", "run", "inspect", "status", "events", "py")
+VERBI_V7 = {"stato": "status", "eventi": "events"}
+CON_VALORE = ("--data", "--fields", "--limit", "--after", "--params", "--params-file")
+OPZIONI_V7 = {"--campi": "--fields", "--limite": "--limit", "--dopo": "--after"}
 SENZA_VALORE = ("--json", "--dry-run", "--full")
-USO = (f"uso: {PROGRAMMA} commands | describe <comando> | [exec] <comando> nome=valore … | run <file|-> | "
-       f"inspect <percorso> | stato | eventi")
+USO = (f"usage: {PROGRAMMA} commands | describe <command> | [exec] <command> name=value … | run <file|-> | "
+       f"inspect <path> | status | events | py <file|->")
 # Dove vale ogni opzione (regola 3); "lettura" = un comando di lettura.
-DOVE = {"--campi": {"lettura", "inspect", "eventi"}, "--limite": {"lettura", "inspect", "eventi"},
-        "--dopo": {"eventi"}, "--full": {"inspect"}, "--dry-run": {"exec", "run"},
+DOVE = {"--fields": {"lettura", "inspect", "events"}, "--limit": {"lettura", "inspect", "events"},
+        "--after": {"events"}, "--full": {"inspect"}, "--dry-run": {"exec", "run"},
         "--params": {"exec"}, "--params-file": {"exec"}}
 
 
@@ -33,7 +36,7 @@ class Errore(Exception):
 
 def e8(cosa: str, riga: int | None = None) -> Errore:
     testo = f"{PROGRAMMA}: {cosa}; {USO}"
-    return Errore(f"riga {riga}: {testo}" if riga else testo, riga)
+    return Errore(f"line {riga}: {testo}" if riga else testo, riga)
 
 
 def _compatto(v) -> str:
@@ -54,6 +57,7 @@ def analizza(argv: list[str]) -> tuple[dict, list[str], list[str]]:
     while i < len(argv):
         a = argv[i]
         if a.startswith("--"):
+            a = OPZIONI_V7.get(a, a)
             if "=" in a:
                 raise e8(f"{a.split('=', 1)[0]} vuole il valore dopo uno spazio, non dopo «=»")
             if a in SENZA_VALORE:
@@ -77,17 +81,16 @@ def _numero(opz: dict, nome: str, dove: str) -> int | None:
         return None
     v = opz[nome]
     if not v.isdigit():
-        raise Errore(f"{dove}: {nome}: dato {json.dumps(v, ensure_ascii=False)}, va bene: un intero da 0 in su",
-                     parametro=nome)
+        raise Errore(f"{dove}: {nome}: given {_compatto(v)}, accepted: an integer from 0 up", parametro=nome)
     return int(v)
 
 
 def _campi_chiesti(opz: dict) -> list[str] | None:
-    if "--campi" not in opz:
+    if "--fields" not in opz:
         return None
     out: list[str] = []
-    for c in opz["--campi"].split(","):
-        c = c.strip()
+    for c in opz["--fields"].split(","):
+        c = c.strip(" ")  # regola 81: solo lo spazio U+0020
         if c and c not in out:
             out.append(c)
     return out
@@ -95,11 +98,11 @@ def _campi_chiesti(opz: dict) -> list[str] | None:
 
 def _filtra_campi(voci: list[dict], chiesti: list[str], ordine: list[str], chiave: str,
                   dove: str) -> tuple[list[dict], list[str]]:
-    """--campi: tiene la chiave e i campi chiesti, nell'ordine dei campi (regola 58)."""
+    """--fields: tiene la chiave e i campi chiesti, nell'ordine dei campi (regola 58)."""
     for c in chiesti:
         if c not in ordine:
-            raise Errore(f"{dove}: --campi: dato {json.dumps(c, ensure_ascii=False)}, va bene: "
-                         f"{', '.join(ordine)}", parametro="--campi")
+            raise Errore(f"{dove}: --fields: given {_compatto(c)}, accepted: {', '.join(ordine)}",
+                         parametro="--fields")
     tieni = [chiave] + [c for c in ordine if c in chiesti and c != chiave]
     return [{k: v.get(k) for k in tieni} for v in voci], tieni
 
@@ -108,7 +111,7 @@ def _taglia(voci: list, limite: int, dall_ultimo: bool = False) -> tuple[list, s
     if limite == 0 or len(voci) <= limite:
         return voci, None
     scelte = voci[-limite:] if dall_ultimo else voci[:limite]
-    return scelte, f"({len(voci)} voci, {len(scelte)} mostrate; --limite per cambiare)"
+    return scelte, f"({len(voci)} items, {len(scelte)} shown; --limit to change)"
 
 
 def _parametri(opz: dict, coppie: list[str]) -> tuple[dict, set]:
@@ -155,15 +158,15 @@ def _carica(opz: dict):
     try:
         ctx = carica(Path(cartella))
     except ErroreDati:
-        raise Errore(f"{PROGRAMMA}: --data: dato {json.dumps(cartella, ensure_ascii=False)}, va bene: "
-                     "una cartella che esiste", parametro="--data") from None
+        raise Errore(f"{PROGRAMMA}: --data: given {_compatto(cartella)}, accepted: una cartella che esiste",
+                     parametro="--data") from None
     if ctx.saltati:
-        print(f"saltati, scritti da una versione più nuova: {', '.join(ctx.saltati)}", file=sys.stderr)
+        print(f"skipped, written by a newer version: {', '.join(ctx.saltati)}", file=sys.stderr)
     return ctx
 
 
 def _testo(res: dict) -> str:
-    return str(res["testo"])
+    return str(res["text"])
 
 
 # ------------------------------------------------------------------- verbi
@@ -173,61 +176,63 @@ def v_commands(opz, args, js):
         print(_compatto([c.descrizione() for c in comandi]))
         return
     for c in comandi:
-        print(f"{'!' if c.irreversibile else ''}{c.id}  {c.sommario}")
-    print(f"Non sono comandi (serve una persona): {', '.join(n for n, _ in NON_COMANDI)}")
+        print(f"{'!' if c.irreversible else ''}{c.id}  {c.summary}")
+    print(f"Not commands (a person is needed): {', '.join(n for n, _ in NON_COMANDI)}")
 
 
 def esempio(c) -> str:
     """Regola 5: nome=valore; con spazi tra virgolette doppie; liste e oggetti in --params."""
     parti, complessi = [PROGRAMMA, "exec", c.id], {}
-    for k, v in c.esempio.items():
+    for k, v in c.example.items():
         if isinstance(v, (list, dict)):
             complessi[k] = v
         elif isinstance(v, bool):
             parti.append(f"{k}={'true' if v else 'false'}")
         elif isinstance(v, str) and (v == "" or any(ch.isspace() for ch in v)):
             parti.append(f'{k}="{v}"')
-        else:
+        elif isinstance(v, str):
             parti.append(f"{k}={v}")
+        else:
+            parti.append(f"{k}={_compatto(v)}")
     if complessi:
-        parti.append(f"--params '{json.dumps(complessi, ensure_ascii=False)}'")
+        parti.append(f"--params '{_compatto(complessi)}'")
     return " ".join(parti)
 
 
 def v_describe(opz, args, js):
-    c = REGISTRO[args[0]]
+    c = REGISTRO[id_comando(args[0])]
     if js:
         print(_compatto(c.descrizione()))
         return
-    righe = [f"{c.id}: {c.sommario}"]
-    if c.irreversibile:
-        righe.append("non si può annullare")
-    for nome, spec in c.parametri.items():
-        tipo = ", ".join(spec["valori"]) if spec.get("valori") else spec["tipo"]
-        righe.append(f"  {nome}{'*' if spec.get('obbligatorio') else ''}  {tipo}  {spec.get('aiuto', '')}".rstrip())
-    if c.note:
-        righe.append(c.note)
-    righe.append(f"esempio: {esempio(c)}")
+    righe = [f"{c.id}: {c.summary}"]
+    if c.irreversible:
+        righe.append("cannot be undone")
+    for nome, spec in c.params.items():
+        tipo = ", ".join(spec["values"]) if spec.get("values") else spec["type"]
+        righe.append(f"  {nome}{'*' if spec.get('required') else ''}  {tipo}  {spec.get('help', '')}".rstrip())
+    if c.notes:
+        righe.append(c.notes)
+    righe.append(f"example: {esempio(c)}")
     print("\n".join(r.rstrip() for r in righe))
 
 
 def _mostra_lettura(c, res, opz, js, limite):
     """Una lettura: lista (con campi) o cosa sola."""
-    dati = res["dati"]
-    if c.campi is None or not isinstance(dati, list):
+    dati = res["data"]
+    if c.fields is None or not isinstance(dati, list):
         if js:
-            print(_compatto({"id": c.id, "ok": True, "ids": res["ids"], "dati": dati, "testo": _testo(res)}))
+            print(_compatto({"id": c.id, "ok": True, "ids": res["ids"], "data": dati, "text": _testo(res)}))
         else:
             print(_testo(res))
         return
-    campi = list(c.campi)
+    campi = list(c.fields)
     chiesti = _campi_chiesti(opz)
     if chiesti is not None:
         dati, campi = _filtra_campi(dati, chiesti, campi, c.chiave, c.id)
     dati, nota = _taglia(dati, limite)
     testo = testo_lista(dati, campi)
     if js:
-        print(_compatto({"id": c.id, "ok": True, "ids": res["ids"], "dati": dati, "testo": testo}))
+        print(_compatto({"id": c.id, "ok": True, "ids": res["ids"], "data": dati, "text": testo}))
         if nota:
             print(nota, file=sys.stderr)
         return
@@ -238,12 +243,12 @@ def _mostra_lettura(c, res, opz, js, limite):
 
 def v_exec(opz, args, js, cid, coppie):
     c = REGISTRO[cid]
-    limite = _numero(opz, "--limite", cid)
+    limite = _numero(opz, "--limit", cid)
     params, term = _parametri(opz, coppie)
     ctx = _carica(opz)
     try:
         res = esegui(ctx, cid, params, term)
-        if c.lettura:
+        if c.read:
             _mostra_lettura(c, res, opz, js, LIMITE if limite is None else limite)
             return
         if not opz.get("--dry-run"):
@@ -251,7 +256,7 @@ def v_exec(opz, args, js, cid, coppie):
     finally:
         abbandona(ctx)
     if js:
-        print(_compatto({"id": cid, "ok": True, "ids": res["ids"], "dati": res["dati"], "testo": _testo(res)}))
+        print(_compatto({"id": cid, "ok": True, "ids": res["ids"], "data": res["data"], "text": _testo(res)}))
     else:
         print(_testo(res))
 
@@ -300,13 +305,14 @@ def _esegui_script(ctx, testo: str, opz, js) -> None:
         try:
             res = esegui(ctx, cid, params, False)
         except ErroreComando as exc:
-            raise Errore(f"riga {n}: {exc}", n, exc.parametro) from None
-        scrive = scrive or not REGISTRO[cid].lettura
+            raise Errore(f"line {n}: {exc}", n, exc.parametro) from None
+        cid = id_comando(cid)
+        scrive = scrive or not REGISTRO[cid].read
         risultati.append((cid, res))
     if scrive and not opz.get("--dry-run"):
         commit(ctx)
     if js:
-        print(_compatto([{"id": cid, "ok": True, "ids": r["ids"], "dati": r["dati"], "testo": _testo(r)}
+        print(_compatto([{"id": cid, "ok": True, "ids": r["ids"], "data": r["data"], "text": _testo(r)}
                          for cid, r in risultati]))
         return
     for cid, r in risultati:
@@ -327,10 +333,10 @@ def _pulisci(v):
 
 def _c_e(valore) -> str:
     if isinstance(valore, dict):
-        return ", ".join(list(valore)[:20]) + (", …" if len(valore) > 20 else "") if valore else "niente"
+        return ", ".join(list(valore)[:20]) + (", …" if len(valore) > 20 else "") if valore else "nothing"
     if isinstance(valore, list):
-        return f"posizioni da 0 a {len(valore) - 1}" if valore else "niente"
-    return "niente"
+        return f"positions 0 to {len(valore) - 1}" if valore else "nothing"
+    return "nothing"
 
 
 def _passo(valore, pezzo: str, percorso: str):
@@ -353,7 +359,7 @@ def _passo(valore, pezzo: str, percorso: str):
         if len(trovate) > 1:
             voci = ", ".join(f'{str(v["id"])[:8]} "{v.get("nome", "")}"' for v in trovate[:20])
             voci += ", …" if len(trovate) > 20 else ""
-            raise Errore(f'inspect: {percorso}: dato "{pezzo}", corrisponde a {len(trovate)}: {voci}; usa l\'id')
+            raise Errore(f'inspect: {percorso}: given "{pezzo}", matches {len(trovate)}: {voci}; use the id')
         return (True, trovate[0]) if trovate else (False, None)
     trovate = [v for v in valore if isinstance(v, str) and v.lower() == pezzo.lower()]
     return (True, trovate[0]) if trovate else (False, None)
@@ -371,12 +377,12 @@ def naviga(radice, percorso: str):
                 valore, i = trovato, j
                 break
         else:
-            raise Errore(f"inspect: {percorso}: niente «{pezzi[i]}» qui; c'è: {_c_e(valore)}")
+            raise Errore(f'inspect: {percorso}: no "{pezzi[i]}" here; there is: {_c_e(valore)}')
     return valore
 
 
 def v_inspect(opz, args, js):
-    limite = _numero(opz, "--limite", "inspect")
+    limite = _numero(opz, "--limit", "inspect")
     ctx = _carica(opz)
     valore = _pulisci(naviga(ctx.radice(), args[0] if args else ""))
     chiesti = _campi_chiesti(opz)
@@ -384,7 +390,7 @@ def v_inspect(opz, args, js):
     if isinstance(valore, list):
         if chiesti is not None:
             if valore and not all(isinstance(v, dict) for v in valore):
-                raise e8("--campi non vale per inspect di una lista di valori semplici")
+                raise e8("--fields does not apply to inspect di una lista di valori semplici")
             if valore:
                 ordine = list(valore[0])
                 chiave = "id" if "id" in ordine else ordine[0]
@@ -393,13 +399,13 @@ def v_inspect(opz, args, js):
         limite = 0 if opz.get("--full") else (LIMITE if limite is None else limite)
         valore, nota = _taglia(valore, limite)
     elif chiesti is not None:
-        raise e8("--campi non vale per inspect di un valore che non e' una lista")
+        raise e8("--fields does not apply to inspect di un valore che non e' una lista")
     _stampa(valore, js)
     if nota:
         print(nota, file=sys.stderr)
 
 
-def v_stato(opz, args, js):
+def v_status(opz, args, js):
     ctx = _carica(opz)
     if js:
         print(_compatto(riassunto(ctx)))
@@ -407,12 +413,12 @@ def v_stato(opz, args, js):
         print("\n".join(righe_stato(ctx)))
 
 
-CAMPI_EVENTI = ["n", "quando", "comando", "ids", "testo"]
+CAMPI_EVENTI = ["n", "when", "command", "ids", "text"]
 
 
-def v_eventi(opz, args, js):
-    limite = _numero(opz, "--limite", "eventi")
-    dopo = _numero(opz, "--dopo", "eventi")
+def v_events(opz, args, js):
+    limite = _numero(opz, "--limit", "events")
+    dopo = _numero(opz, "--after", "events")
     limite = LIMITE if limite is None else limite
     eventi = leggi_eventi(Path(opz.get("--data") or os.environ.get("TCV_DATA") or "."))
     if dopo is not None:
@@ -423,8 +429,8 @@ def v_eventi(opz, args, js):
     if chiesti is not None:
         for c in chiesti:
             if c not in CAMPI_EVENTI:
-                raise Errore(f"eventi: --campi: dato {json.dumps(c, ensure_ascii=False)}, va bene: "
-                             f"{', '.join(CAMPI_EVENTI)}", parametro="--campi")
+                raise Errore(f"events: --fields: given {_compatto(c)}, accepted: {', '.join(CAMPI_EVENTI)}",
+                             parametro="--fields")
         tieni = ["n"] + [c for c in chiesti if c != "n"]  # l'ordine chiesto (regola 58)
         eventi = [{k: e.get(k) for k in tieni} for e in eventi]
     if js:
@@ -436,7 +442,8 @@ def v_eventi(opz, args, js):
         if chiesti is not None:
             print("  ".join(valore_testo(v) for v in e.values()))
         else:
-            print(f"{e['n']}  {e.get('quando')}  {e.get('comando')}  {valore_testo(e.get('testo', ''))}")
+            print(f"{e['n']}  {valore_testo(e.get('when'))}  {valore_testo(e.get('command'))}  "
+                  f"{valore_testo(e.get('text'))}")
     if nota:
         print(nota)
 
@@ -448,8 +455,8 @@ def v_py(opz, args, js):
     testo = _apri_script(args[0])
     cartella = opz.get("--data") or os.environ.get("TCV_DATA") or "."
     if not Path(cartella).is_dir():
-        raise Errore(f"{PROGRAMMA}: --data: dato {json.dumps(cartella, ensure_ascii=False)}, va bene: "
-                     "una cartella che esiste", parametro="--data")
+        raise Errore(f"{PROGRAMMA}: --data: given {_compatto(cartella)}, accepted: una cartella che esiste",
+                     parametro="--data")
     leggi.apri(Path(cartella))
     ambiente = {"__name__": "__main__"}
     exec("from tcv.leggi import *", ambiente)  # tcv: ignore[B102] code mode: lo script e' dell'AI che lo lancia
@@ -469,8 +476,8 @@ class _ScriptFallito(Exception):
 
 
 # ---------------------------------------------------------------- ingresso
-ARGOMENTI = {"commands": (0, 0), "describe": (1, 1), "run": (1, 1), "inspect": (0, 1), "stato": (0, 0),
-             "eventi": (0, 0), "py": (1, 1)}
+ARGOMENTI = {"commands": (0, 0), "describe": (1, 1), "run": (1, 1), "inspect": (0, 1), "status": (0, 0),
+             "events": (0, 0), "py": (1, 1)}
 USO_VERBO = {"describe": "«describe» vuole un comando", "run": "«run» vuole un file di comandi (o -)",
              "inspect": "«inspect» vuole al massimo un percorso", "py": "«py» vuole uno script Python (o -)"}
 
@@ -479,7 +486,7 @@ def _decidi(pos: list[str]):
     """Passo 2 della regola 31: verbo o comando, numero di argomenti, E1."""
     if not pos:
         raise e8("manca il verbo")
-    primo = pos[0]
+    primo = VERBI_V7.get(pos[0], pos[0])
     if "." in primo:
         verbo, cid, resto = "exec", primo, pos[1:]
     elif primo not in VERBI:
@@ -493,11 +500,12 @@ def _decidi(pos: list[str]):
         lo, hi = ARGOMENTI[verbo]
         if not lo <= len(resto) <= hi:
             raise e8(USO_VERBO.get(verbo, f"«{verbo}» non vuole argomenti, dato {resto[0] if resto else ''}"))
-        if verbo == "describe" and resto[0] not in REGISTRO:
-            raise Errore(f"{resto[0]}: comando sconosciuto; vedi «commands»")
+        if verbo == "describe" and id_comando(resto[0]) not in REGISTRO:
+            raise Errore(f'{resto[0]}: unknown command; see "commands"')
         return verbo, cid, resto
-    if cid not in REGISTRO:
-        raise Errore(f"{cid}: comando sconosciuto; vedi «commands»")
+    if id_comando(cid) not in REGISTRO:
+        raise Errore(f'{cid}: unknown command; see "commands"')
+    cid = id_comando(cid)
     for a in resto:
         if "=" not in a or a.startswith("="):
             raise e8(f"argomento senza «=»: {a}")
@@ -506,19 +514,19 @@ def _decidi(pos: list[str]):
 
 def _controlla_posto(ordine: list[str], verbo: str, cid: str | None) -> None:
     """Passo 3 della regola 31: opzioni al posto sbagliato."""
-    c = REGISTRO.get(cid) if cid else None
+    c = REGISTRO.get(id_comando(cid)) if cid else None
     dove = cid or verbo
     for o in ordine:
         if o in ("--json", "--data"):
             continue
         if verbo == "py":
-            raise e8(f"{o} non vale per {dove}")
+            raise e8(f"{o} does not apply to {dove}")
         posti = DOVE[o]
-        ok = verbo in posti or (verbo == "exec" and c is not None and c.lettura and "lettura" in posti)
-        if o == "--campi" and ok and verbo == "exec" and (c is None or c.campi is None):
+        ok = verbo in posti or (verbo == "exec" and c is not None and c.read and "lettura" in posti)
+        if o == "--fields" and ok and verbo == "exec" and (c is None or c.fields is None):
             ok = False  # regola 32: solo le letture che danno una lista
         if not ok:
-            raise e8(f"{o} non vale per {dove}")
+            raise e8(f"{o} does not apply to {dove}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -550,12 +558,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 VERBI_FN = {"commands": v_commands, "describe": v_describe, "run": v_run, "inspect": v_inspect,
-            "stato": v_stato, "eventi": v_eventi, "py": v_py}
+            "status": v_status, "events": v_events, "py": v_py}
 
 
 def _errore(msg: str, riga, parametro, js: bool) -> None:
     if js:
-        print(_compatto({"ok": False, "errore": msg, "riga": riga, "parametro": parametro}), file=sys.stderr)
+        print(_compatto({"ok": False, "error": msg, "line": riga, "param": parametro}), file=sys.stderr)
     else:
         print(msg, file=sys.stderr)
 

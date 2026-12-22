@@ -10,6 +10,25 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.1] - 2026-12-22
+
+### In breve
+
+THE CODE VERIFIER segue THE COMMAND, la guida v8 del sistema dei comandi: i nomi fissi e i messaggi sono in inglese, il controllo ufficiale di THE COMMAND da' 62/62 OK. I nomi della v7 funzionano ancora.
+
+- **Comandi**: verbi `status` ed `events`, opzioni `--fields`, `--limit`, `--after`, letture `<area>.list` e `<area>.read`, area `settings` (`settings.read`, `settings.cambia`...).
+- **Comandi**: messaggi d'errore E1-E10 in inglese (`unknown command; see "commands"`, `given ..., accepted: ...`), chiavi JSON `text`, `data`, `error`, `line`, `param`, `summary`, `params`...; ogni JSON compatto.
+- **Comandi**: il registro degli eventi diventa `events.jsonl` (un vecchio `eventi.jsonl` si converte alla prima scrittura); `status --json` ha le chiavi `program`, `version`, `areas`, `settings`, `skipped`, `engine`, `last_event`.
+- **Comandi**: `stato`, `eventi`, `--campi`, `--limite`, `--dopo`, `<area>.elenco`, `<area>.leggi` e `impostazioni.*` restano come sinonimi; TCV non li stampa piu'.
+- **Comandi**: `ci.leggi` della 0.4.9 diventa `ci.mostra` (il vecchio nome funziona).
+- **Analisi**: lo strumento `guida` riconosce i programmi v8 (testi in inglese) e v7 (GUIDA in italiano); con `conformance.json` e `TCV_COMMAND_CHECK` usa il controllo ufficiale di THE COMMAND.
+
+### Aggiunto
+- `conformance.json` (solo `program`: nessuna area di TCV si crea dal terminale su una cartella vuota).
+
+### Modificato
+- I lanciatori hanno la riga di commento della v8 e impostano `TCV_TERMINALE`: lanciati senza argomenti danno l'errore E8 (regola 140); `tcv` installato con pip, senza argomenti, mostra ancora l'aiuto.
+
 ## [0.4.9] - 2026-12-22
 
 ### In breve

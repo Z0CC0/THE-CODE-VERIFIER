@@ -44,5 +44,5 @@ def test_tag_when_the_sha_cannot_be_asked(tmp_path):
     ctx.risolutori = type("Nessuno", (Finti,), {"sha_del_tag": lambda self, r, t: None})(tmp_path)
     res = esegui(ctx, "ci.installa", {})
     commit(ctx)
-    assert "non trovato con git" in res["testo"]
+    assert "non trovato con git" in res["text"]
     assert f"uses: {ci.REPO}@v{__version__}" in (tmp_path / ci.PERCORSO).read_text(encoding="utf-8")

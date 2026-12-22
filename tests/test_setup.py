@@ -29,7 +29,7 @@ def test_plan_prefers_download_without_admin(monkeypatch):
     steps = {s.tool: s for s in setup.plan()}
     assert steps["gitleaks"].manager == "scarica" and steps["gitleaks"].package == "github.com/gitleaks/gitleaks"
     assert steps["opengrep"].automatic and steps["opengrep"].command == ["scarica", "opengrep"]
-    assert steps["cppcheck"].manager == "winget" and steps["bandit"].manager == "pip"
+    assert steps["cppcheck"].manager == "scarica" and steps["bandit"].manager == "pip"  # dal .msi ufficiale
 
 
 def test_execute_download_step(monkeypatch):

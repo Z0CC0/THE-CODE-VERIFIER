@@ -174,3 +174,20 @@ def test_detekt_comes_from_the_newest_release_with_a_digest(monkeypatch):
 
 def test_swiftlint_is_not_downloaded_on_windows():
     assert not download.available("swiftlint")  # system() e' windows in questi collaudi
+
+
+def test_cppcheck_msi_is_extracted_not_installed(monkeypatch):
+    """Su Windows cppcheck c'e' solo come .msi: TCV ne estrae i file (msiexec /a) e trova cppcheck.exe."""
+    chiamate = []
+
+    def finto_msi(data, dest):
+        chiamate.append(data)
+        (dest / "PFiles" / "Cppcheck").mkdir(parents=True)
+        (dest / "PFiles" / "Cppcheck" / "cppcheck.exe").write_bytes(b"MZ")
+        (dest / "PFiles" / "Cppcheck" / "cfg").mkdir()
+    monkeypatch.setattr(download, "_estrai_msi", finto_msi)
+    FintoGitHub(monkeypatch, "cppcheck", "cppcheck-9.9.9-x64-Setup.msi", b"MSI finto")
+    exe = download.install("cppcheck")["percorso"]
+    assert chiamate == [b"MSI finto"] and exe.replace("\\", "/").endswith("PFiles/Cppcheck/cppcheck.exe")
+    monkeypatch.setattr(download, "system", lambda: ("linux", "x64"))
+    assert not download.available("cppcheck")  # su Linux e macOS: apt o brew

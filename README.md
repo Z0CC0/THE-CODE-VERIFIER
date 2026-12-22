@@ -191,7 +191,7 @@ tcv verifica . --claude                # in piu' fa giudicare a Claude i risulta
 ### Nella CI di GitHub dei tuoi progetti: `tcv ci installa`
 
 ```
-tcv ci installa C:\progettiot                 # scrive .github/workflows/tcv.yml
+tcv ci installa C:\progetti\bot                 # scrive .github/workflows/tcv.yml
 tcv ci installa . --fail-on critical             # il job fallisce con un problema critical
 tcv ci leggi .                                   # c'e'? di che versione?
 ```

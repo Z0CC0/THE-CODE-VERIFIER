@@ -27,6 +27,13 @@ jobs:
         run: |
           echo "IMG=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/the-code-verifier" >> "$GITHUB_ENV"
           echo "VER=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')" >> "$GITHUB_ENV"
+      - name: Spazio su disco
+        # l'immagine ha Go, .NET, Rust, Java, Swift e Kotlin: sul runner servono i GB che occupano i suoi SDK
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache \
+            /usr/local/share/boost /usr/share/swift "$AGENT_TOOLSDIRECTORY" || true
+          docker system prune -af > /dev/null || true
+          df -h /
       - name: Build
         run: DOCKER_BUILDKIT=1 docker build --secret id=github_token,env=GH_TOKEN -t "$IMG:$VER" -t "$IMG:latest" .
       - name: Tutti gli strumenti ci sono

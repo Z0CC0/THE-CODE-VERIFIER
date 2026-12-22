@@ -192,3 +192,13 @@ def test_this_project_passes_the_official_checker_when_available(monkeypatch):
     monkeypatch.setenv("TCV_COMMAND_CHECK", check)
     findings, detail = _scan(ROOT)
     assert [(f.rule_id, f.message) for f in findings] == [] and "controllo ufficiale di THE COMMAND" in detail
+
+
+def test_rule_146_areas_counted_by_status_need_list_and_read():
+    """v8: le aree che status conta hanno list e read; una cosa sola (archivio) ha il solo read."""
+    from tcv.tools.guida import Controlli, _letture_v8
+    k = Controlli(type("T", (), {"lanciatore": Path("x.cmd")})())
+    k.aree_stato = ["note", "lavori"]
+    _letture_v8(k, {"note.list", "note.read", "lavori.read", "archivio.read", "settings.read"})
+    assert [f.message for f in k.problemi] == [
+        "2.2/146: status conta l'area lavori, che deve avere list e read: manca lavori.list"]

@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.1] - 2026-12-22
+
+### In breve
+
+THE CODE VERIFIER si usa da Claude Code chiedendo a voce: «verifica il progetto», «verifica e correggi», «controlla tutti i miei progetti».
+
+- **Claude Code**: dopo il download, `installa-per-claude.cmd` (o `tcv claude installa`) installa la skill `the-code-verifier` nelle skill dell'utente, con scritto dove sta TCV su quel computer.
+- **Claude Code**: la skill dice a Claude quali comandi usare per ogni richiesta; per «verifica e correggi» Claude fa la revisione da se', senza API e senza costi, registra i verdetti, corregge il codice e riverifica.
+- **Claude Code**: se la cartella di TCV si sposta o manca, la skill dice dove cercarla e come scaricarla.
+
+### Aggiunto
+- `src/tcv/skill/SKILL.md` (nel pacchetto), `src/tcv/claude.py`, il sottocomando `tcv claude` (`installa`, `togli`,
+  `mostra`) e `installa-per-claude.cmd`. Non sovrascrive una skill con lo stesso nome che non sia di TCV.
+- Collaudo che ogni comando citato nella skill esista davvero.
+
 ## [0.3.9] - 2026-12-22
 
 ### In breve

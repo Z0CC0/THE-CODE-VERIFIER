@@ -33,7 +33,11 @@ LANGUAGE_BY_EXT = {
     ".rb": "ruby",
     ".sh": "shell", ".bash": "shell",
     ".mq4": "mql", ".mq5": "mql", ".mqh": "mql",
+    ".swift": "swift", ".kt": "kotlin", ".kts": "kotlin", ".dart": "dart", ".scala": "scala", ".lua": "lua",
 }
+# Linguaggi per cui THE CODE VERIFIER ha almeno un analizzatore dedicato (gli altri sono solo riconosciuti).
+ANALYZED_LANGUAGES = {"python", "rust", "javascript", "typescript", "go", "java", "c", "cpp", "csharp", "php", "ruby",
+                      "shell"}
 
 _TEST_DIR_NAMES = {"tests", "test", "testing", "__tests__", "spec"}
 _TEST_FILE_RE = re.compile(

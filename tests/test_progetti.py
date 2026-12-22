@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 
 import pytest
 
@@ -28,7 +29,10 @@ def test_add_list_remove(due, tmp_path):
     assert res["testo"].startswith('aggiunto ') and res["testo"].endswith(f'"alfa" {due[0]}')
     esegui(ctx, "progetti.aggiungi", {"sorgente": "github:Z0CC0/THE-QUANT", "non_fidato": True})
     with pytest.raises(ErroreComando, match="un progetto non ancora nell'elenco"):
-        esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0]).upper()})
+        esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0])})
+    if sys.platform.startswith("win"):  # stessa cartella scritta con altre maiuscole
+        with pytest.raises(ErroreComando, match="un progetto non ancora nell'elenco"):
+            esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0]).upper()})
     with pytest.raises(ErroreComando, match="una cartella che esiste o github:proprietario/nome"):
         esegui(ctx, "progetti.aggiungi", {"sorgente": "github:solo-un-nome"})
     assert not progetti.file_elenco().exists()
@@ -57,6 +61,8 @@ def test_verify_all_and_dashboard(due, tmp_path, capsys):
     assert "Content-Security-Policy" in html and "<b>alfa</b>" in html and "<b>beta</b>" in html
     righe = esegui(carica(tmp_path), "progetti.elenco", {})["dati"]
     assert {r["nome"] for r in righe} == {"alfa", "beta"} and all(r["sicurezza"] is not None for r in righe)
+    assert [r["sicurezza"] for r in righe] == sorted(r["sicurezza"] for r in righe)  # dal piu' a rischio
+    assert all(r["copertura"] for r in righe) and "Copertura" in html
     assert main(["progetti", "verifica", "beta"]) == 0
     assert "verificati 1 progetti beta=" in capsys.readouterr().out
     assert len((due[1] / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()) == 2
@@ -92,3 +98,13 @@ def test_newer_list_is_not_touched(tmp_path):
     assert str(progetti.file_elenco()) in ctx.saltati
     with pytest.raises(ErroreComando, match="scritto da una versione più nuova; non si tocca"):
         esegui(ctx, "progetti.aggiungi", {"sorgente": str(tmp_path)})
+
+
+def test_score_100_without_tools_is_flagged():
+    assert progetti.copertura({"verificato": None}) == "-"
+    assert progetti.copertura({"verificato": "x", "linguaggi": []}) == "nessun codice riconosciuto"
+    assert progetti.copertura({"verificato": "x", "linguaggi": ["rust"], "mancanti": ["clippy"]}) == "mancano: clippy"
+    assert progetti.copertura({"verificato": "x", "linguaggi": ["python"], "mancanti": [], "strumenti": 9}) == "9 strumenti"
+    assert progetti.copertura({"verificato": "x", "linguaggi": ["c", "swift"], "senza_strumenti": ["swift"],
+                               "mancanti": ["cppcheck"]}) == "non analizzati: swift; mancano: cppcheck"
+    assert progetti.ordine({"sicurezza": None}) < progetti.ordine({"sicurezza": 0})

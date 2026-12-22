@@ -23,6 +23,7 @@ from html import escape
 from pathlib import Path
 
 from tcv import __version__
+from tcv.context import ANALYZED_LANGUAGES
 from tcv.runner import first_line, run, which
 
 SCHEMA = 1
@@ -82,7 +83,9 @@ def nuovo(sorgente: str, nome: str | None = None, non_fidato: bool = False) -> d
         p = Path(sorgente).expanduser().resolve()
         if not p.is_dir():
             raise ValueError("non e' una cartella che esiste ne' github:proprietario/nome")
-        percorso, nome, chiave = p, nome or p.name, str(p).lower()
+        # Windows e macOS non distinguono le maiuscole nei percorsi, Linux si'
+        chiave = str(p).lower() if sys.platform.startswith("win") or sys.platform == "darwin" else str(p)
+        percorso, nome = p, nome or p.name
     return {"id": hashlib.sha1(chiave.encode(), usedforsecurity=False).hexdigest()[:12], "nome": nome,
             "sorgente": f"github:{m.group('repo')}" if m else str(percorso), "percorso": str(percorso),
             "non_fidato": bool(non_fidato), "aggiunto": datetime.now(timezone.utc).isoformat(timespec="seconds")}
@@ -123,8 +126,11 @@ def riassunto(percorso: Path) -> dict:
                 and f.get("category") in ("security", "secret", "dependency", "supply-chain"))
     guida = [f for f in attivi if f.get("tool") == "guida"]
     guida_run = next((t for t in data.get("tools", []) if t.get("name") == "guida"), None)
+    eseguiti = [t["name"] for t in data.get("tools", []) if t.get("state") == "ok"]
     out.update({
         "verificato": data.get("started"), "versione_tcv": data.get("version"),
+        "strumenti": len(eseguiti), "linguaggi": sorted((data.get("project") or {}).get("languages") or {}),
+        "senza_strumenti": sorted(set((data.get("project") or {}).get("languages") or {}) - ANALYZED_LANGUAGES),
         "sicurezza": data.get("scores", {}).get("security"), "difetti": data.get("scores", {}).get("quality"),
         "attivi": len(attivi), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
         "da_rivedere": sum(1 for f in attivi if not f.get("review")),
@@ -147,6 +153,26 @@ def _colore(v) -> str:
     return "#16a34a" if v >= 80 else "#f59e0b" if v >= 50 else "#dc2626"
 
 
+def copertura(r: dict) -> str:
+    """Quanto vale il punteggio: 100 senza strumenti adatti non vuol dire «sicuro»."""
+    if r.get("verificato") is None:
+        return "-"
+    if not r.get("linguaggi"):
+        return "nessun codice riconosciuto"
+    parti = []
+    if r.get("senza_strumenti"):
+        parti.append("non analizzati: " + ", ".join(r["senza_strumenti"]))
+    if r.get("mancanti"):
+        parti.append("mancano: " + ", ".join(r["mancanti"][:4]) + (" …" if len(r["mancanti"]) > 4 else ""))
+    return "; ".join(parti) or f"{r.get('strumenti', 0)} strumenti"
+
+
+def ordine(r: dict) -> tuple:
+    """Prima i piu' a rischio: punteggio di sicurezza basso, poi molti problemi gravi."""
+    s = r.get("sicurezza")
+    return (s if isinstance(s, (int, float)) else -1, -(r.get("gravi") or 0))
+
+
 def _linea(valori: list) -> str:
     vals = [v for v in valori if isinstance(v, (int, float))]
     if len(vals) < 2:
@@ -160,7 +186,7 @@ def _linea(valori: list) -> str:
 def cruscotto(progetti: list[dict], righe: dict[str, dict]) -> str:
     """Una pagina HTML sola, senza script esterni: un progetto per riga."""
     corpo = []
-    for p in sorted(progetti, key=lambda p: (righe.get(p["id"], {}).get("sicurezza") or 0, p["nome"].lower())):
+    for p in sorted(progetti, key=lambda p: (*ordine(righe.get(p["id"], {})), p["nome"].lower())):
         r = righe.get(p["id"], {})
         report = r.get("report")
         link = f"<a href='{escape(Path(report).as_uri())}'>report</a>" if report and Path(report).is_file() else "-"
@@ -173,7 +199,7 @@ def cruscotto(progetti: list[dict], righe: dict[str, dict]) -> str:
             f"<td style='color:{_colore(r.get('difetti'))}'>{r.get('difetti', '-')}</td>"
             f"<td>{r.get('gravi', '-')}</td><td>{r.get('attivi', '-')}</td>"
             f"<td>{'-' if r.get('nuovi') is None else r['nuovi']}</td><td>{r.get('da_rivedere', '-')}</td>"
-            f"<td>{guida}</td><td>{_linea(r.get('andamento', []))}</td><td>{link}</td>"
+            f"<td>{guida}</td><td>{escape(copertura(r))}</td><td>{_linea(r.get('andamento', []))}</td><td>{link}</td>"
             + (f"<td class='err'>{escape(r['errore'])}</td>" if r.get("errore") else "<td></td>")
             + "</tr>")
     adesso = datetime.now(timezone.utc).isoformat(timespec="minutes").replace("T", " ")
@@ -189,10 +215,12 @@ vertical-align:middle}}th{{background:#f9fafb;font-size:13px}}small{{color:#6b72
 <h1>Cruscotto dei progetti</h1>
 <p>{len(progetti)} progetti &middot; aggiornato {adesso} UTC &middot; THE CODE VERIFIER {__version__}.
 Prima i progetti con il punteggio di sicurezza piu' basso. <i>Gravi</i>: problemi di sicurezza critical o high attivi.
-<i>Guida</i>: controllo del sistema dei comandi.</p>
+<i>Guida</i>: controllo del sistema dei comandi. <i>Copertura</i>: un punteggio alto vale solo se gli strumenti
+adatti a quei linguaggi sono stati eseguiti; «mancano» = strumenti utili non installati (tcv setup).</p>
 <table><tr><th>Progetto</th><th>Ultima verifica (UTC)</th><th>Sicurezza</th><th>Difetti</th><th>Gravi</th>
-<th>Attivi</th><th>Nuovi</th><th>Da rivedere</th><th>Guida</th><th>Andamento</th><th>Report</th><th></th></tr>
-{''.join(corpo) or "<tr><td colspan='12'>Nessun progetto: tcv progetti aggiungi &lt;cartella o github:proprietario/nome&gt;</td></tr>"}
+<th>Attivi</th><th>Nuovi</th><th>Da rivedere</th><th>Guida</th><th>Copertura</th><th>Andamento</th><th>Report</th>
+<th></th></tr>
+{''.join(corpo) or "<tr><td colspan='13'>Nessun progetto: tcv progetti aggiungi &lt;cartella o github:proprietario/nome&gt;</td></tr>"}
 </table></body></html>
 """
 

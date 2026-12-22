@@ -617,16 +617,20 @@ CAMPI_RISULTATI = ["id", "nome", "severity", "category", "status", "baseline", "
 CAMPI_VERDETTI = ["id", "nome", "verdict", "reviewer", "reason"]
 CAMPI_SCANSIONI = ["id", "nome", "security", "quality", "active", "suppressed", "new", "resolved"]
 CAMPI_STRUMENTI = ["id", "nome", "state", "description"]
-CAMPI_PROGETTI = ["id", "nome", "sorgente", "sicurezza", "gravi", "verificato"]
+CAMPI_PROGETTI = ["id", "nome", "sicurezza", "gravi", "copertura", "verificato"]
 
 
 def _con_riassunto(pr: dict) -> dict:
     from tcv import progetti
-    return {**pr, **progetti.riassunto(Path(pr["percorso"]))}
+    r = progetti.riassunto(Path(pr["percorso"]))
+    return {**pr, **r, "copertura": progetti.copertura(r)}
 
 
 def _progetti_elenco(ctx, p):
-    return _lista([_con_riassunto(pr) for pr in ctx.lista("progetti")], CAMPI_PROGETTI)
+    from tcv import progetti
+    righe = sorted((_con_riassunto(pr) for pr in ctx.lista("progetti")),
+                   key=lambda r: (*progetti.ordine(r), r["nome"].lower()))
+    return _lista(righe, CAMPI_PROGETTI)
 
 
 def _progetti_leggi(ctx, p):

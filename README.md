@@ -210,9 +210,16 @@ Corregge da solo cio' che ha una sola soluzione sicura:
 
 - azioni GitHub (`uses: actions/checkout@v5`, nei workflow e negli `action.yml`) -> lo SHA del commit a cui il tag punta oggi, con il tag in un commento: stesso codice, ma non cambia piu' da solo;
 - requisiti Python senza versione (`flask`) -> la versione installata nell'ambiente virtuale del progetto (nessuna versione inventata: senza ambiente il requisito resta com'e');
-- immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il digest di oggi.
+- immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il digest di oggi;
+- **dipendenze vulnerabili** (`--only vulnerable-dependency`), chieste a osv-scanner, trivy e pip-audit, quando c'e' una versione corretta nella stessa linea (stessa versione principale; per le 0.x la stessa minore):
+  - `requirements*.txt` con `nome==versione` -> la versione corretta;
+  - pnpm -> un `overrides` in `pnpm-workspace.yaml` (o in `package.json`) che tocca solo le versioni colpite (`"ws@>=8.0.0 <8.23.0": "^8.23.0"`), poi `pnpm install --lockfile-only --ignore-scripts`;
+  - npm -> lo stesso negli `overrides` di `package.json`, poi `npm install --package-lock-only --ignore-scripts`;
+  - Cargo -> `cargo update -p nome@versione --precise <corretta>`.
 
-Serve la rete (GitHub con `git ls-remote`, Docker Hub). Cio' che non si puo' correggere viene elencato e lasciato com'e'; una riga cambiata nel frattempo viene saltata; i file mantengono i loro a capo.
+  I comandi aggiornano solo il lockfile e non eseguono gli script dei pacchetti; `tcv fix --yes` li lancia se il programma c'e', se no dice di lanciarli. Un salto di versione principale (jszip 2 -> 3) non si fa da solo: puo' cambiare l'API, quindi viene elencato. Gli avvisi RUSTSEC «non piu' mantenuta» non sono vulnerabilita' e scendono a low.
+
+Serve la rete (GitHub con `git ls-remote`, Docker Hub, i database delle vulnerabilita'). Cio' che non si puo' correggere viene elencato e lasciato com'e'; una riga cambiata nel frattempo viene saltata; i file mantengono i loro a capo.
 
 Tutti i comandi:
 

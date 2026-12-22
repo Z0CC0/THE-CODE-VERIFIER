@@ -1074,7 +1074,8 @@ def _strumenti_scarica(ctx, p):
                                     "impronta": i["impronta"]} for n, i, _ in pronti], "errori": errori}}
 
 
-REGOLE_CORREGGIBILI = ["unpinned-action", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image"]
+REGOLE_CORREGGIBILI = ["unpinned-action", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
+                       "vulnerable-dependency"]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
 
 
@@ -1115,11 +1116,15 @@ def _correzioni_applica(ctx, p):
 
     if nuovi:
         ctx.file_nuovi.append(scrivi)
-    testo = f"applicate {len(proposte)} correzioni in {len(nuovi)} file"
+    comandi = [{"comando": c.comando, "cartella": c.cartella} for c in proposte if c.comando]
+    testo = f"applicate {len(proposte) - len(comandi)} correzioni in {len(nuovi)} file"
     if note:
         testo += f" non_corretti={len(note)}"
+    for c in comandi:
+        testo += "\nda lanciare" + (f" in {c['cartella']}" if c["cartella"] else "") + ": " + " ".join(c["comando"])
     return {"testo": testo, "ids": [c.id for c in proposte],
-            "dati": {"correzioni": [c.to_dict() for c in proposte], "file": sorted(nuovi), "non_corretti": note}}
+            "dati": {"correzioni": [c.to_dict() for c in proposte], "file": sorted(nuovi), "non_corretti": note,
+                     "comandi": comandi}}
 
 
 def _impostazioni_leggi(ctx, p):
@@ -1376,7 +1381,8 @@ definisci("strumenti.scarica", sommario="scarica da GitHub gli strumenti ufficia
           note="Scarica programmi che poi THE CODE VERIFIER esegue: chiedere prima alla persona. Solo dai "
                "repository ufficiali, con l'impronta SHA-256 di GitHub controllata; senza permessi di "
                "amministratore. Con --dry-run scarica e controlla ma non installa.")
-definisci("correzioni.elenco", sommario="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker",
+definisci("correzioni.elenco", sommario="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker, "
+                                         "dipendenze vulnerabili",
           parametri={"regole": {"tipo": "string", "aiuto": "solo queste, separate da virgola: "
                                                           + ", ".join(REGOLE_CORREGGIBILI)}},
           esempio={}, esegui=_correzioni_elenco, lettura=True, campi=CAMPI_CORREZIONI,
@@ -1387,8 +1393,10 @@ definisci("correzioni.applica", sommario="applica le correzioni automatiche ai f
                                                                "separati da virgola"},
                      "regole": {"tipo": "string", "aiuto": "solo queste regole"}},
           esempio={"correzioni": "tutte"}, esegui=_correzioni_applica,
-          note="Modifica i file del progetto (azioni bloccate a uno SHA, versioni fissate, digest delle immagini): "
-               "provare prima con --dry-run o correzioni.elenco. Una riga cambiata nel frattempo viene saltata.")
+          note="Modifica i file del progetto (azioni bloccate a uno SHA, versioni fissate, digest delle immagini, "
+               "overrides delle dipendenze vulnerabili): provare prima con --dry-run o correzioni.elenco. Una riga "
+               "cambiata nel frattempo viene saltata. I comandi che aggiornano i lockfile (pnpm, npm, cargo) non "
+               "si lanciano da qui: sono in dati.comandi e nel testo («da lanciare»); tcv fix --yes li lancia.")
 definisci("progetti.elenco", sommario="i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica",
           parametri={}, esempio={}, esegui=_progetti_elenco, lettura=True, campi=CAMPI_PROGETTI,
           note="L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "

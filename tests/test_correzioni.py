@@ -25,6 +25,9 @@ class Finti(correzioni.Risolutori):
     def digest_immagine(self, image):
         return DIGEST if not image.startswith("ghcr.io") else None
 
+    def vulnerabilita(self):
+        return list(getattr(self, "vulnerabili", []))
+
 
 @pytest.fixture
 def progetto(tmp_path, monkeypatch):
@@ -100,3 +103,86 @@ def test_composite_action_is_checked(tmp_path):
     (tmp_path / "action.yml").write_text("runs:\n  steps:\n    - uses: actions/setup-python@v6\n", encoding="utf-8")
     findings, _ = SupplyChain().scan(None, build_context(tmp_path), None, tmp_path)
     assert [(f.rule_id, f.path, f.line) for f in findings] == [("unpinned-action", "action.yml", 3)]
+
+
+# ------------------------------------------------ dipendenze vulnerabili (0.4.6)
+def _dip(pkg, ver, fixed, path, sev=None, rid="GHSA-x"):
+    from tcv.models import Category, Finding, Severity
+    return Finding(tool="osv-scanner", rule_id=rid, message=f"{pkg} {ver}: x", severity=sev or Severity.HIGH,
+                   category=Category.DEPENDENCY, path=path, package=pkg, version=ver, fixed_in=fixed)
+
+
+def test_versions_and_lines():
+    from tcv.correzioni_dipendenze import base_del_ramo, numeri, ramo
+    assert numeri("v1.2.3-rc1") == (1, 2, 3) and numeri("11.0.10") > numeri("11.0.8")
+    assert ramo("8.22.0") == (8,) and ramo("0.4.46") == (0, 4) and base_del_ramo("0.4.46") == "0.4.0"
+
+
+def test_dependency_fixes(tmp_path, monkeypatch, capsys):
+    (tmp_path / "requirements.txt").write_bytes(b"flask==3.1.0\nrequests>=2\n")
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+    (web / "pnpm-workspace.yaml").write_bytes(b"packages:\r\n  - packages/*\r\noverrides:\r\n"
+                                              b'    "@types/x": "1.0.0"\r\n')
+    npm = tmp_path / "npm"
+    npm.mkdir()
+    (npm / "package-lock.json").write_text("{}\n", encoding="utf-8")
+    (npm / "package.json").write_bytes(b'{\n    "name": "n",\n    "version": "1.0.0"\n}\n')
+    (tmp_path / "Cargo.lock").write_text("# lock\n", encoding="utf-8")
+    finti = Finti(tmp_path)
+    finti.vulnerabili = [
+        _dip("flask", "3.1.0", "3.1.1", "requirements.txt"),
+        _dip("requests", "2.31.0", "2.32.4", "requirements.txt"),
+        _dip("ws", "8.22.0", "8.23.0", "web/pnpm-lock.yaml"),
+        _dip("ws", "8.22.0", "8.23.1", "web/pnpm-lock.yaml", rid="GHSA-y"),
+        _dip("css-what", "7.0.0", "8.1.0", "web/pnpm-lock.yaml"),
+        _dip("semver", "7.7.1", "7.8.6", "npm/package-lock.json"),
+        _dip("chrono", "0.4.45", "0.4.47", "Cargo.lock"),
+        _dip("bincode", "2.0.1", None, "Cargo.lock"),
+    ]
+    monkeypatch.setattr(correzioni, "Risolutori", lambda root: finti)
+    proposte, note = correzioni.proponi(tmp_path, regole={"vulnerable-dependency"})
+    testi = correzioni.testi_nuovi(tmp_path, proposte)
+    assert testi["requirements.txt"] == "flask==3.1.1\nrequests>=2\n"
+    assert testi["web/pnpm-workspace.yaml"] == ('packages:\r\n  - packages/*\r\noverrides:\r\n'
+                                                '    "ws@>=8.0.0 <8.23.1": "^8.23.1"\r\n    "@types/x": "1.0.0"\r\n')
+    assert '"semver@>=7.0.0 <7.8.6": "^7.8.6"' in testi["npm/package.json"]
+    assert testi["npm/package.json"].startswith('{\n    "name": "n"')
+    comandi = [(c.cartella, c.comando) for c in proposte if c.comando]
+    assert ("web", ["pnpm", "install", "--lockfile-only", "--ignore-scripts"]) in comandi
+    assert ("npm", ["npm", "install", "--package-lock-only", "--ignore-scripts"]) in comandi
+    assert ("", ["cargo", "update", "-p", "chrono@0.4.45", "--precise", "0.4.47"]) in comandi
+    testo_note = "\n".join(note)
+    assert "css-what 7.0.0 -> 8.1.0: cambia la versione principale" in testo_note
+    assert "requests 2.31.0: non e' fissata con ==" in testo_note
+    assert "bincode 2.0.1: nessuna versione corretta" in testo_note
+    d = correzioni.diff(tmp_path, proposte)
+    assert "+flask==3.1.1" in d and "$ cargo update -p chrono@0.4.45 --precise 0.4.47" in d
+    # tcv fix --yes: i file si scrivono, i comandi senza il loro programma si dicono
+    monkeypatch.setattr(correzioni, "which", lambda name: None)
+    assert main(["fix", str(tmp_path), "--yes", "--only", "vulnerable-dependency"]) == 0
+    out = capsys.readouterr().out
+    assert "Comando: da lanciare a mano (manca pnpm): pnpm install --lockfile-only --ignore-scripts" in out
+    assert (tmp_path / "requirements.txt").read_text(encoding="utf-8").startswith("flask==3.1.1")
+    assert b'"ws@>=8.0.0 <8.23.1": "^8.23.1"\r\n' in (web / "pnpm-workspace.yaml").read_bytes()
+
+
+def test_osv_fixed_version_and_unmaintained(ctx):
+    import json as _json
+    from tcv.models import Severity
+    from tcv.tools.extra import parse_osv
+    rec = {"id": "GHSA-a", "summary": "DoS", "affected": [{"package": {"name": "ws"}, "ranges": [
+        {"type": "SEMVER", "events": [{"introduced": "8.0.0"}, {"fixed": "8.23.0"}]},
+        {"type": "SEMVER", "events": [{"introduced": "7.0.0"}, {"fixed": "7.5.10"}]}]}]}
+    old = {"id": "RUSTSEC-1", "summary": "unmaintained",  # come RUSTSEC: l'informazione sta in affected[]
+           "affected": [{"package": {"name": "bincode"}, "ranges": [{"events": [{"introduced": "0"}]}],
+                         "database_specific": {"informational": "unmaintained"}}]}
+    data = {"results": [{"source": {"path": str(ctx.root / "pnpm-lock.yaml")}, "packages": [
+        {"package": {"name": "ws", "version": "8.22.0"}, "vulnerabilities": [rec],
+         "groups": [{"ids": ["GHSA-a"], "max_severity": "7.5"}]},
+        {"package": {"name": "bincode", "version": "2.0.1"}, "vulnerabilities": [old],
+         "groups": [{"ids": ["RUSTSEC-1"], "max_severity": ""}]}]}]}
+    ws, bincode = parse_osv(_json.dumps(data), ctx)
+    assert ws.fixed_in == "8.23.0" and ws.version == "8.22.0" and ws.message.endswith("(corretto in 8.23.0)")
+    assert bincode.fixed_in is None and bincode.severity is Severity.LOW and "non e' una vulnerabilita'" in bincode.notes[0]

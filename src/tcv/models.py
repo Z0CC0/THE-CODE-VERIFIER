@@ -92,6 +92,7 @@ class Finding:
     also_reported_by: list[str] = field(default_factory=list)
     original_severity: Severity | None = None
     package: str | None = None              # dependency findings: affected package
+    version: str | None = None              # dependency findings: installed version
     fixed_in: str | None = None             # dependency findings: first version with the fix
     aliases: list[str] = field(default_factory=list)  # other ids (CVE/GHSA/PYSEC)
     snippet: list[list] = field(default_factory=list)  # [[line_no, text], ...]

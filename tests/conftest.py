@@ -41,6 +41,7 @@ def _niente_scaricamenti(tmp_path_factory, monkeypatch):
     if not os.environ.get("TCV_TOOLS_DIR"):
         monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path_factory.mktemp("strumenti")))
     monkeypatch.setenv("TCV_PROGETTI_DIR", str(tmp_path_factory.mktemp("progetti")))  # mai l'elenco vero
+    monkeypatch.setenv("TCV_SKILLS_DIR", str(tmp_path_factory.mktemp("skills")))  # mai le skill vere
     if not os.environ.get("TCV_DOWNLOAD_TESTS"):
         def vietato(url, accept=""):
             raise download.DownloadError(f"collaudo: rete vietata ({url})")

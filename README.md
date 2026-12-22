@@ -163,6 +163,17 @@ Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scann
 
 Per gli altri usa `pip` (strumenti Python), `winget` su Windows e `brew` su macOS; quelli senza un pacchetto disponibile vengono indicati con il link per l'installazione manuale.
 
+## Usarlo con Claude Code
+
+Dopo aver scaricato il repository (anche sul Desktop), una volta sola: doppio clic su `installa-per-claude.cmd` (Windows) oppure `./tcv.sh claude installa` (macOS, Linux). Installa la skill `the-code-verifier` nelle skill di Claude Code dell'utente, con scritto dove sta TCV su questo computer. Da quel momento, in qualunque sessione, basta chiedere:
+
+- «verifica il progetto C:\progetti\bot» → `tcv verifica`, poi il riassunto e i problemi da guardare;
+- «verifica e correggi questo progetto» → verifica, correzioni automatiche sicure (`tcv fix`), revisione dei risultati fatta da Claude stesso (senza API e senza costi: i verdetti vanno in `.tcv-reviews.json`), correzione nel codice dei problemi confermati e nuova verifica;
+- «controlla tutti i miei progetti» → `tcv progetti verifica` e il cruscotto;
+- «rispetta il sistema dei comandi?» → lo strumento `guida`.
+
+Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie.
+
 ## Uso
 
 Il modo piu' semplice: un comando che fa tutto.

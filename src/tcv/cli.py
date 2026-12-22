@@ -321,6 +321,27 @@ def cmd_progetti(args) -> int:
     return code
 
 
+def cmd_claude(args) -> int:
+    from tcv import claude
+
+    if args.claude_command == "mostra":
+        print(claude.testo())
+        return EXIT_OK
+    if args.claude_command == "togli":
+        tolta = claude.togli()
+        print(f"Tolta la skill da {tolta}" if tolta else "Nessuna skill di THE CODE VERIFIER da togliere.")
+        return EXIT_OK
+    try:
+        dest = claude.installa()
+    except ValueError as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    print(f"Skill installata: {dest}")
+    print("Dalla prossima sessione di Claude Code basta chiedere, per esempio: «verifica il progetto C:\\progetti\\bot»,")
+    print("«verifica e correggi questo progetto», «controlla tutti i miei progetti».")
+    return EXIT_OK
+
+
 def cmd_report(args) -> int:
     from tcv.engine import ScanResult
 
@@ -550,6 +571,12 @@ def build_parser() -> argparse.ArgumentParser:
         px.add_argument("--apri", action="store_true", help="apre il cruscotto nel browser")
         px.set_defaults(func=cmd_progetti)
 
+    cl = sub.add_parser("claude", help="rende TCV usabile da Claude Code in ogni sessione (skill the-code-verifier)")
+    cls = cl.add_subparsers(dest="claude_command", required=True)
+    cls.add_parser("installa", help="copia la skill nelle skill di Claude Code dell'utente").set_defaults(func=cmd_claude)
+    cls.add_parser("togli", help="toglie la skill").set_defaults(func=cmd_claude)
+    cls.add_parser("mostra", help="stampa la skill che verrebbe installata").set_defaults(func=cmd_claude)
+
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
     rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
@@ -611,7 +638,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "report", "config", "review", "setup", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

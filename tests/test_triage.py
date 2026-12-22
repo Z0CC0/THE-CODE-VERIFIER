@@ -179,3 +179,24 @@ def test_known_false_positive_patterns(tmp_path):
     assert sql_colonne.severity is Severity.MEDIUM and not sql_colonne.notes
     assert muto_spiegato.severity is Severity.INFO and muto.severity is Severity.MEDIUM
     assert sub.severity is Severity.INFO and "lista" in sub.notes[-1]
+
+
+def test_one_rule_weighs_at_most_five_findings_in_quality():
+    bugs = [F(tool="mypy", rule_id="arg-type", category=Category.BUG, line=i, severity=Severity.MEDIUM)
+            for i in range(300)]
+    other = F(tool="ruff", rule_id="B023", category=Category.BUG, severity=Severity.LOW)
+    sec = [F(rule_id="B608", line=i, severity=Severity.MEDIUM) for i in range(10)]
+    s = compute([*bugs, other, *sec])
+    assert s.quality_weight == 5 * 3 + 0.5 and s.security_weight == 30  # la sicurezza resta piena
+
+
+def test_mypy_softer_without_its_configuration(tmp_path):
+    from tcv.context import build_context
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    f = F(tool="mypy", rule_id="arg-type", category=Category.BUG, path="a.py", severity=Severity.MEDIUM)
+    triage([f], build_context(tmp_path), Config())
+    assert f.severity is Severity.LOW and "non configura mypy" in f.notes[-1]
+    (tmp_path / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
+    g = F(tool="mypy", rule_id="arg-type", category=Category.BUG, path="a.py", severity=Severity.MEDIUM)
+    triage([g], build_context(tmp_path), Config())
+    assert g.severity is Severity.MEDIUM

@@ -469,6 +469,8 @@ W = somma dei pesi dei risultati attivi: critical 25, high 10, medium 3, low 0.5
 
 Due problemi "high" danno 50/100. Mille note "low" soppresse non contano nulla. Il punteggio di sicurezza e quello dei probabili difetti sono separati.
 
+Nei **probabili difetti** una regola pesa al massimo come i suoi 5 risultati peggiori: trecento errori di tipo uguali dicono una cosa sola (il progetto non usa i tipi), non trecento. Si vedono tutti nel report. La sicurezza conta invece ogni risultato per intero. Se il progetto non configura mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), i suoi avvisi scendono di un gradino: sono indizi, non difetti dichiarati.
+
 Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`…, file `test_*.py`, `*.test.js`…) restano nel report ma **non contano**: un collaudo che confronta decimali o importa con `*` non dice niente del programma. Contano comunque i segreti, le dipendenze vulnerabili e la catena di fornitura. Il report dice quanti sono ("Nei collaudi").
 
 ### Falsi positivi riconosciuti da soli

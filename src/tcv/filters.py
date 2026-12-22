@@ -247,6 +247,28 @@ def explain_known_patterns(findings: list[Finding], ctx: ProjectContext) -> None
                         steps=f.severity.rank - Severity.INFO.rank)
 
 
+def _usa_mypy(ctx: ProjectContext) -> bool:
+    """Il progetto dichiara di controllare i tipi con mypy (una configurazione di mypy)."""
+    if (ctx.root / "mypy.ini").is_file() or (ctx.root / ".mypy.ini").is_file():
+        return True
+    for nome, sezione in (("setup.cfg", "[mypy"), ("pyproject.toml", "[tool.mypy")):
+        try:
+            if sezione in (ctx.root / nome).read_text(encoding="utf-8", errors="replace"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def soften_mypy_without_config(findings: list[Finding], ctx: ProjectContext) -> None:
+    """In un progetto che non usa mypy i suoi avvisi sono suggerimenti sui tipi, non difetti dichiarati."""
+    mypy = [f for f in findings if f.tool == "mypy" and f.status is Status.ACTIVE and f.severity.rank > 1]
+    if mypy and not _usa_mypy(ctx):
+        for f in mypy:
+            f.downgrade("il progetto non configura mypy (mypy.ini, [tool.mypy]): un errore di tipo qui e' un "
+                        "indizio, non un difetto dichiarato")
+
+
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg)
     mark_tests(findings, ctx)
@@ -254,5 +276,6 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     suppress_framework_mismatch(findings, ctx)
     review_weak_hashes(findings, ctx)
     explain_known_patterns(findings, ctx)
+    soften_mypy_without_config(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

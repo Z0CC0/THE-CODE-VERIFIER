@@ -109,8 +109,9 @@ def _ls_remote(repo: str, tag: str) -> str | None:
     git = which("git")
     if not git or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or tag.startswith("-"):
         return None
+    # mai una richiesta di password: un repository privato senza credenziali da' None, non si blocca
     res = run([git, "ls-remote", f"https://github.com/{repo}.git", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}",
-               f"refs/heads/{tag}"], timeout=60)
+               f"refs/heads/{tag}"], timeout=60, env={"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
     if res.returncode != 0:
         return None
     refs = dict(reversed(line.split("\t")) for line in res.stdout.splitlines() if "\t" in line)

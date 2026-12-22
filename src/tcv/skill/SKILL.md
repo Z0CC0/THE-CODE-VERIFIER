@@ -66,6 +66,15 @@ tcv progetti verifica --apri
 `tcv progetti aggiungi <cartella>` o `tcv progetti aggiungi github:Z0CC0/<nome>` per aggiungerne uno. Riferisci i
 progetti piu' a rischio (prima riga del cruscotto) e il percorso del cruscotto.
 
+### «Metti TCV nella CI di questo progetto»
+
+```
+tcv ci installa <progetto>
+```
+
+Scrive `.github/workflows/tcv.yml`; poi chiedi se fare commit e push (sono passi dell'utente). Funziona solo nei
+repository GitHub privati dello stesso proprietario di TCV e consuma minuti di GitHub Actions: dillo.
+
 ### «Rispetta il sistema dei comandi?»
 
 ```

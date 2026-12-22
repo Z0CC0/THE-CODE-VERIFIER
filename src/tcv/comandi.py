@@ -1088,6 +1088,33 @@ def _proposte(ctx, cid: str, p) -> tuple[list, list[str]]:
     return correzioni.proponi(ctx.dati, getattr(ctx, "risolutori", None), set(regole) or None)
 
 
+def _ci_leggi(ctx, p):
+    from tcv import ci
+    s = ci.stato(ctx.dati)
+    if not s["installato"]:
+        testo = f"{s['file']}: " + ("c'e' ma non e' di TCV" if (ctx.dati / s["file"]).is_file() else "non c'e'")
+    else:
+        testo = f"{s['file']}: TCV {s['versione']}" + ("" if s["aggiornato"] else f" (questa e' la {__version__}: "
+                                                                                     "ci.installa per aggiornarlo)")
+    return {"testo": testo, "dati": s}
+
+
+def _ci_installa(ctx, p):
+    from tcv import ci, correzioni
+    soglia = p.get("fail_on") or ""
+    try:
+        ci.controlla(ctx.dati, soglia)
+    except FileExistsError as exc:
+        raise ErroreComando(f"ci.installa: {exc}") from None
+    ris = getattr(ctx, "risolutori", None) or correzioni.Risolutori(ctx.dati)
+    sha = ris.sha_del_tag(ci.REPO, f"v{__version__}")
+    contenuto = ci.testo(sha, soglia)
+    ctx.file_nuovi.append(lambda c: [ci.scrivi(c.dati, contenuto)])
+    nota = "" if sha else f" (tag v{__version__} non trovato con git: azione indicata per tag)"
+    return {"testo": f"scritto {ci.PERCORSO} con {ci.riferimento(sha)}{nota}",
+            "dati": {"file": ci.PERCORSO, "azione": ci.riferimento(sha), "fail_on": soglia}}
+
+
 def _correzioni_elenco(ctx, p):
     proposte, note = _proposte(ctx, "correzioni.elenco", p)
     out = _lista([c.to_dict() for c in proposte], CAMPI_CORREZIONI)
@@ -1381,6 +1408,16 @@ definisci("strumenti.scarica", sommario="scarica da GitHub gli strumenti ufficia
           note="Scarica programmi che poi THE CODE VERIFIER esegue: chiedere prima alla persona. Solo dai "
                "repository ufficiali, con l'impronta SHA-256 di GitHub controllata; senza permessi di "
                "amministratore. Con --dry-run scarica e controlla ma non installa.")
+definisci("ci.leggi", sommario="se il progetto ha il controllo di TCV nella CI di GitHub, e di che versione",
+          parametri={}, esempio={}, esegui=_ci_leggi, lettura=True)
+definisci("ci.installa", sommario="mette TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)",
+          parametri={"fail_on": {"tipo": "string", "valori": ["critical", "high", "medium", "low"],
+                                 "aiuto": "gravita' di sicurezza che fa fallire il job (default: mai)"}},
+          esempio={}, esegui=_ci_installa,
+          note="A ogni push e pull request controlla i file cambiati, ogni lunedi' tutto il progetto. L'azione e' "
+               "bloccata allo SHA della versione di TCV (serve git con accesso al repository di TCV, che e' "
+               "privato: funziona solo nei repository privati dello stesso proprietario). Il file poi va messo "
+               "nel repository con un commit. Sostituisce solo un tcv.yml scritto da TCV.")
 definisci("correzioni.elenco", sommario="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker, "
                                          "dipendenze vulnerabili",
           parametri={"regole": {"tipo": "string", "aiuto": "solo queste, separate da virgola: "

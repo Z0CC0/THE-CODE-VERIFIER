@@ -351,6 +351,17 @@ def cmd_claude(args) -> int:
     return EXIT_OK
 
 
+def cmd_ci(args) -> int:
+    root = Path(args.path).resolve()
+    if args.ci_command == "leggi":
+        return _registry_command("ci.leggi", {}, root)
+    params = {"fail_on": args.fail_on} if args.fail_on else {}
+    code = _registry_command("ci.installa", params, root)
+    if code == 0:
+        print("Ora: git add .github/workflows/tcv.yml && git commit -m \"CI: THE CODE VERIFIER\" && git push")
+    return code
+
+
 def cmd_report(args) -> int:
     from tcv.engine import ScanResult
 
@@ -586,6 +597,17 @@ def build_parser() -> argparse.ArgumentParser:
     cls.add_parser("togli", help="toglie la skill").set_defaults(func=cmd_claude)
     cls.add_parser("mostra", help="stampa la skill che verrebbe installata").set_defaults(func=cmd_claude)
 
+    ci_p = sub.add_parser("ci", help="TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)")
+    cis = ci_p.add_subparsers(dest="ci_command", required=True)
+    ci_i = cis.add_parser("installa", help="scrive o aggiorna .github/workflows/tcv.yml")
+    ci_i.add_argument("path", nargs="?", default=".")
+    ci_i.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
+                      help="gravita' di sicurezza che fa fallire il job (default: mai)")
+    ci_i.set_defaults(func=cmd_ci)
+    ci_l = cis.add_parser("leggi", help="dice se c'e' e di che versione e'")
+    ci_l.add_argument("path", nargs="?", default=".")
+    ci_l.set_defaults(func=cmd_ci)
+
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
     rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
@@ -647,7 +669,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "report", "config", "review", "setup", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

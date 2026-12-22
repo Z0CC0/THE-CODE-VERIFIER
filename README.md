@@ -188,6 +188,18 @@ tcv verifica . --claude                # in piu' fa giudicare a Claude i risulta
 
 `tcv verifica` controlla quali strumenti servirebbero a questo progetto e mancano e propone di installarli (scaricati da TCV quando si puo'). Poi analizza il progetto, confronta con la verifica precedente (nuovi e risolti), scrive `tcv-report/` (HTML, Markdown, `review.md`) e stampa i problemi da guardare per primi. Con `--claude` aggiunge la revisione automatica e riscrive il report con i verdetti. Esce con 1 se la soglia `[gate] fail_on` di `.tcv.toml` e' superata.
 
+### Nella CI di GitHub dei tuoi progetti: `tcv ci installa`
+
+```
+tcv ci installa C:\progettiot                 # scrive .github/workflows/tcv.yml
+tcv ci installa . --fail-on critical             # il job fallisce con un problema critical
+tcv ci leggi .                                   # c'e'? di che versione?
+```
+
+Poi il file va nel repository con un commit. A ogni push e pull request TCV controlla i file cambiati, ogni lunedi' tutto il progetto (per le vulnerabilita' pubblicate nel frattempo), e a mano quando si vuole. Il riepilogo va nella pagina del job e in un commento della pull request, il report completo nell'artifact `tcv-report`, i risultati nella scheda **Security** se il repository la ha (pubblico, o privato con GitHub Code Security: se manca, quel passo non ferma il job). Prima della scansione l'azione scarica da sola gitleaks, trivy, osv-scanner, opengrep, shellcheck e hadolint, con l'impronta controllata. L'azione e' bloccata allo SHA del commit della versione di TCV.
+
+Il repository di TCV e' privato: l'azione la possono usare solo i **repository privati** dello stesso proprietario (impostazione «Accessible from repositories owned by the user», gia' attiva). Ogni esecuzione consuma minuti di GitHub Actions del piano (circa 3-6 minuti; i controlli dei push guardano solo i file cambiati).
+
 ### Tutti i progetti in un posto: `tcv progetti`
 
 ```

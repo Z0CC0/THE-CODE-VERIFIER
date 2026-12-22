@@ -10,6 +10,22 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.4] - 2026-12-22
+
+### In breve
+
+Il controllo `guida` non segna piu' come errori le scelte che la GUIDA permette ai programmi con un motore sempre acceso (2.20), e non nasconde piu' problemi diversi dello stesso tipo. Provato su THE-QUANT: da 6 avvisi (4 sbagliati) a 1 vero e una nota.
+
+- **Analisi**: a motore spento `stato`, `stato --json` e `inspect` non si possono provare: ora e' un avviso informativo («da ricontrollare con il motore acceso») invece di tre errori.
+- **Analisi**: il messaggio E8 puo' elencare altri verbi dopo i sette, come `| py <file|->` (2.21).
+- **Analisi**: `<area>.elenco` si chiede solo per le aree con id; non per una cosa sola come l'archivio, ne' quando `leggi` indica una cosa di un'altra area (`calcoli.leggi lavoro=<n>`, elencati da `lavori.elenco`).
+- **Analisi**: se il programma rifiuta `--data` per `exec` (2.20), E2 ed E3 si provano senza, sempre con `--dry-run`.
+- **Corretto**: piu' avvisi dello stesso strumento e della stessa regola sullo stesso file, ma diversi, venivano fusi in uno: ora restano tutti.
+
+### Modificato
+- `guida.py`: `e8_ok`, `motore_spento`, regola 2.2 per le aree con id; nuova regola informativa `guida-motore`.
+- `dedup.py`: gli avvisi sul file intero (senza riga) dello stesso strumento si fondono solo se il messaggio e' uguale.
+
 ## [0.4.3] - 2026-12-22
 
 ### In breve

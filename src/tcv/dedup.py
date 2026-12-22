@@ -24,6 +24,8 @@ def _same(a: Finding, b: Finding) -> bool:
         return True
     if (a.path, a.line) != (b.path, b.line):
         return False
+    if a.line is None and a.tool == b.tool and a.message != b.message:
+        return False  # avvisi sul file intero dello stesso strumento: problemi diversi (es. guida)
     if a.cwe and b.cwe:
         return bool(set(a.cwe) & set(b.cwe))
     return (a.tool, a.rule_id) == (b.tool, b.rule_id)

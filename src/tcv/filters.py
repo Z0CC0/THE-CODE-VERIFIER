@@ -269,6 +269,38 @@ def soften_mypy_without_config(findings: list[Finding], ctx: ProjectContext) -> 
                         "indizio, non un difetto dichiarato")
 
 
+# Chiavi che stanno nel codice pubblico di un servizio e non sono segreti: si riconoscono dall'impronta SHA-256
+# (cosi' la chiave non e' scritta qui), con il perche'.
+CHIAVI_PUBBLICHE = {
+    "83f395c814a1d173ddd06db410984fe2dc36f4f393c5e6eddd6db93f69cc1182":
+        "la chiave pubblica di Google Traduttore per il web (client gtx), nel codice open source di Vencord e "
+        "di molte estensioni",
+}
+_CHIAVE_GOOGLE = re.compile(r"AIza[0-9A-Za-z_\-]{35}")
+
+
+def explain_public_keys(findings: list[Finding], ctx: ProjectContext) -> None:
+    """Segreti che non lo sono: chiavi pubbliche note, e le chiavi di Google nella configurazione web di Firebase."""
+    import hashlib
+
+    for f in findings:
+        if f.status is Status.SUPPRESSED or f.category is not Category.SECRET or not f.path or not f.line:
+            continue
+        righe = _file_lines(ctx, f)
+        if not 0 < f.line <= len(righe):
+            continue
+        chiavi = _CHIAVE_GOOGLE.findall(righe[f.line - 1])
+        note = [CHIAVI_PUBBLICHE.get(hashlib.sha256(k.encode()).hexdigest()) for k in chiavi]
+        if note and all(note):
+            f.suppress(f"{note[0]}: e' nel codice di tutti i client di quel servizio, non e' un segreto")
+        elif chiavi and re.search(r"\bapiKey\b", righe[f.line - 1]) and re.search(
+                r"firebase", " ".join(righe[max(0, f.line - 12):f.line + 3]), re.I):
+            if f.severity.rank > Severity.LOW.rank:
+                f.downgrade("configurazione web di Firebase: la chiave API e' pubblica per natura (la usa il "
+                            "browser); conta che le regole di Firebase e le limitazioni della chiave siano strette",
+                            steps=f.severity.rank - Severity.LOW.rank)
+
+
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg)
     mark_tests(findings, ctx)
@@ -277,5 +309,6 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     review_weak_hashes(findings, ctx)
     explain_known_patterns(findings, ctx)
     soften_mypy_without_config(findings, ctx)
+    explain_public_keys(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

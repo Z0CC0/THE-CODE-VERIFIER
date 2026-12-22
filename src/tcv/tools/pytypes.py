@@ -8,6 +8,7 @@ another file, a value that may be None used as a number, a missing attribute.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -46,6 +47,12 @@ class Mypy(Tool):
             empty.write_text("[mypy]\n", encoding="utf-8")
             cmd += ["--config-file", str(empty)]
         res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
+        if res.returncode == 2 and "found twice under different module names" in res.stdout + res.stderr:
+            # tests/ senza __init__.py importati anche come tests.x: nomi dei moduli dai percorsi,
+            # con src/ come radice se il progetto la usa
+            radici = [d for d in ("src",) if (ctx.root / d).is_dir()]
+            res = run([*cmd, "--explicit-package-bases"], cwd=ctx.root, timeout=cfg.timeout,
+                      env={"MYPYPATH": os.pathsep.join(radici)} if radici else None)
         if res.timed_out:
             raise ToolFailure("timeout")
         if res.returncode not in (0, 1):

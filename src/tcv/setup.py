@@ -2,7 +2,9 @@
 
 Tools published as executables on GitHub are downloaded by THE CODE VERIFIER
 itself (tcv.download: official repository, SHA-256 checked, no administrator
-rights); the others come from pip, winget or brew. Package ids come from the
+rights); the others come from pip, winget or brew. Python tools with many pinned
+dependencies (checkov, pyre-check) get a virtual environment of their own in the
+tools folder ("pip a parte"), so they never change the environment TCV runs in. Package ids come from the
 package managers' public catalogues. Nothing is installed without an explicit
 confirmation (interactive prompt or --yes).
 """
@@ -20,6 +22,7 @@ from tcv.tools.base import current_os
 from tcv.models import ToolState
 
 PIP = "pip"
+PIP_APARTE = "pip a parte"  # in un ambiente virtuale solo suo, nella cartella degli strumenti
 WINGET = "winget"
 BREW = "brew"
 DOWNLOAD = "scarica"
@@ -29,10 +32,10 @@ PACKAGES: dict[str, dict[str, str]] = {
     "bandit": {PIP: "bandit"},
     "ruff": {PIP: "ruff"},
     "pip-audit": {PIP: "pip-audit"},
-    "checkov": {PIP: "checkov"},
+    "checkov": {PIP_APARTE: "checkov"},
     "mypy": {PIP: "mypy"},
     "vulture": {PIP: "vulture"},
-    "pysa": {PIP: "pyre-check"},
+    "pysa": {PIP_APARTE: "pyre-check"},
     "gitleaks": {WINGET: "Gitleaks.Gitleaks", BREW: "gitleaks"},
     "trivy": {WINGET: "AquaSecurity.Trivy", BREW: "trivy"},
     "osv-scanner": {WINGET: "Google.OSVScanner", BREW: "osv-scanner"},
@@ -48,7 +51,16 @@ PACKAGES: dict[str, dict[str, str]] = {
 }
 
 # Preferred manager order per platform.
-MANAGERS = {"windows": (PIP, DOWNLOAD, WINGET), "macos": (PIP, DOWNLOAD, BREW), "linux": (PIP, DOWNLOAD, BREW)}
+MANAGERS = {"windows": (PIP, PIP_APARTE, DOWNLOAD, WINGET), "macos": (PIP, PIP_APARTE, DOWNLOAD, BREW),
+            "linux": (PIP, PIP_APARTE, DOWNLOAD, BREW)}
+
+
+def venv_dir(tool: str):
+    return download.tools_dir() / tool / "venv"
+
+
+def _venv_python(venv) -> str:
+    return str(venv / ("Scripts/python.exe" if sys.platform.startswith("win") else "bin/python"))
 
 
 @dataclass
@@ -69,6 +81,8 @@ def _command(manager: str, package: str) -> list[str] | None:
         return ["scarica", package]  # done by tcv.download, not by a program
     if manager == PIP:
         return [sys.executable, "-m", "pip", "install", "--upgrade", package]
+    if manager == PIP_APARTE:
+        return ["pip", "install", package, "in", "<ambiente>"]  # fatto da _pip_aparte, che sa la cartella
     exe = which(manager)
     if not exe:
         return None
@@ -97,6 +111,8 @@ def plan(only: list[str] | None = None) -> list[Step]:
         for manager in MANAGERS[os_name]:
             if manager in pkgs:
                 cmd = _command(manager, tool.name if manager == DOWNLOAD else pkgs[manager])
+                if cmd and manager == PIP_APARTE:
+                    cmd[-1] = str(venv_dir(tool.name))
                 if cmd:
                     step = Step(tool.name, manager, pkgs[manager], cmd, tool.install_hint())
                     break
@@ -132,10 +148,25 @@ def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
         if s.manager == DOWNLOAD:
             results[s.tool] = _download(s.tool)
             continue
+        if s.manager == PIP_APARTE:
+            results[s.tool] = _pip_aparte(s.tool, s.package, runner)
+            continue
         print(f"\n$ {shown}", flush=True)
         code = runner(s.command)
         results[s.tool] = "installato" if code == 0 else f"errore (codice {code})"
     return results
+
+
+def _pip_aparte(tool: str, package: str, runner) -> str:
+    """Ambiente virtuale solo per questo strumento, poi pip install li' dentro."""
+    venv = venv_dir(tool)
+    for cmd in ([sys.executable, "-m", "venv", str(venv)],
+                [_venv_python(venv), "-m", "pip", "install", "--upgrade", "--disable-pip-version-check", package]):
+        print(f"\n$ {' '.join(cmd)}", flush=True)
+        code = runner(cmd)
+        if code != 0:
+            return f"errore (codice {code})"
+    return f"installato a parte in {venv}"
 
 
 def _download(tool: str) -> str:

@@ -70,3 +70,32 @@ def test_execute_asks_and_respects_no(monkeypatch):
     _fake_env(monkeypatch, "macos", {"brew"}, {"trivy"})
     monkeypatch.setattr("builtins.input", lambda _: "n")
     assert setup.execute(setup.plan(), runner=lambda cmd: 0)["trivy"] == "saltato"
+
+
+def test_heavy_pip_tools_get_their_own_environment(monkeypatch):
+    """checkov fissa versioni vecchie di pacchetti comuni: mai nell'ambiente di TCV."""
+    _fake_env(monkeypatch, "windows", set(), {"checkov", "bandit"})
+    steps = {s.tool: s for s in setup.plan()}
+    assert steps["checkov"].manager == "pip a parte" and steps["bandit"].manager == "pip"
+    venv = setup.venv_dir("checkov")
+    assert steps["checkov"].command[-1] == str(venv)
+    assert setup.execute([steps["checkov"]], dry_run=True)["checkov"] == f"da eseguire: pip install checkov in {venv}"
+    calls = []
+    res = setup.execute([steps["checkov"]], assume_yes=True, runner=lambda cmd: calls.append(cmd) or 0)
+    assert res["checkov"] == f"installato a parte in {venv}"
+    assert calls[0] == [sys.executable, "-m", "venv", str(venv)]
+    assert calls[1][0].startswith(str(venv)) and calls[1][-1] == "checkov" and sys.executable not in calls[1]
+    assert setup.execute([steps["checkov"]], assume_yes=True, runner=lambda cmd: 2)["checkov"] == "errore (codice 2)"
+
+
+def test_tool_in_its_own_environment_is_found():
+    import os
+    from tcv import download
+    bindir = setup.venv_dir("checkov") / ("Scripts" if sys.platform.startswith("win") else "bin")
+    bindir.mkdir(parents=True)
+    exe = bindir / ("checkov.exe" if sys.platform.startswith("win") else "checkov")
+    exe.write_text("", encoding="utf-8")
+    os.chmod(exe, 0o755)
+    (bindir / exe.name.replace("checkov", "python")).write_text("", encoding="utf-8")
+    assert download.find("checkov").lower() == str(exe).lower()
+    assert download.find("python") is None and download.find("trivy") is None

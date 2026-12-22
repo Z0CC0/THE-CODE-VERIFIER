@@ -447,6 +447,21 @@ W = somma dei pesi dei risultati attivi: critical 25, high 10, medium 3, low 0.5
 
 Due problemi "high" danno 50/100. Mille note "low" soppresse non contano nulla. Il punteggio di sicurezza e quello dei probabili difetti sono separati.
 
+Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`…, file `test_*.py`, `*.test.js`…) restano nel report ma **non contano**: un collaudo che confronta decimali o importa con `*` non dice niente del programma. Contano comunque i segreti, le dipendenze vulnerabili e la catena di fornitura. Il report dice quanti sono ("Nei collaudi").
+
+### Falsi positivi riconosciuti da soli
+
+Ogni caso lascia una nota nel risultato, che resta nel report:
+
+| Avviso | Cosa fa TCV | Perche' |
+|---|---|---|
+| lo stesso avviso da ruff (`S110`) e da bandit (`B110`) | uno solo, "anche da" l'altro | e' la stessa regola |
+| `B404`, `B603`, `B607` (subprocess) | gravita' info | importare subprocess o chiamarlo con una lista, senza shell, non e' un problema; il PATH lo e' solo se altri possono cambiarlo |
+| `B310` e urllib dinamico | soppresso | se l'indirizzo e' scritto nel codice: locale (127.0.0.1, localhost) o con lo schema http/https fisso; TCV segue la variabile o la costante fino a quattro passi indietro, senza indovinare |
+| `B608` e SQL composto | un gradino in meno | se i valori passano come parametri (`?`, `%s`, `:nome`, anche in una variabile messa poco sopra); resta da controllare che i nomi di colonna non vengano da fuori |
+| `except: pass` / `continue` con un commento accanto | gravita' info | l'errore e' ignorato di proposito e il motivo e' scritto |
+| http verso 127.0.0.1 o localhost | soppresso | i dati non escono dal computer |
+
 ## Limiti
 
 - L'analisi statica non vede gli errori di logica (calcoli sbagliati, ordini rifiutati, condizioni di mercato non gestite): servono test che eseguono il programma.

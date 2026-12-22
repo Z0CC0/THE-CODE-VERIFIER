@@ -181,7 +181,8 @@ def cmd_scan(args) -> int:
     for w in result.warnings:
         print(f"Avviso: {w}")
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100")
-    print(f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}")
+    print(f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"
+          + (f"   Nei collaudi (non contano): {s.in_tests}" if s.in_tests else ""))
     if result.reviews_applied or "review" in formats:
         pending = sum(1 for f in result.active if not f.review)
         print(f"Revisione: {result.reviews_applied} verdetti applicati, {pending} risultati da rivedere")
@@ -246,7 +247,8 @@ def cmd_verifica(args) -> int:
     result = esito.result
     s = result.scores
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100   "
-          f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}")
+          f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"
+          + (f"   Nei collaudi (non contano): {s.in_tests}" if s.in_tests else ""))
     if result.baseline:
         b = result.baseline
         print(f"Rispetto alla verifica precedente: {b.new} nuovi, {len(b.resolved)} risolti")

@@ -10,6 +10,23 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.4.5] - 2026-12-22
+
+### In breve
+
+Meno rumore: gli avvisi nei collaudi non abbassano piu' i punteggi, e TCV riconosce da solo i falsi positivi piu' comuni, spiegando sempre perche'. Su THE-QUANT la sicurezza passa da 6 a 14 senza nascondere niente di vero.
+
+- **Punteggio**: gli avvisi nei collaudi restano nel report ma non contano (contano sempre segreti, dipendenze e catena di fornitura); il report dice quanti sono.
+- **Punteggio**: le cartelle `collaudi` e `collaudo` sono riconosciute come codice di test.
+- **Analisi**: lo stesso avviso di ruff e di bandit (S110 e B110, S608 e B608…) conta una volta.
+- **Analisi**: subprocess con una lista senza shell, `import subprocess` e il PATH diventano note informative.
+- **Analisi**: `urlopen` verso un indirizzo scritto nel codice (locale, o con http/https fisso) non e' piu' un avviso; TCV segue la variabile o la costante fino a quattro passi indietro.
+- **Analisi**: le query SQL che passano i valori come parametri scendono di un gradino, con la nota di cosa resta da controllare.
+- **Analisi**: `except: pass` con il motivo scritto accanto diventa una nota informativa.
+
+### Aggiunto
+- `in_test` in ogni risultato del report e `in_collaudi` nei punteggi.
+
 ## [0.4.4] - 2026-12-22
 
 ### In breve

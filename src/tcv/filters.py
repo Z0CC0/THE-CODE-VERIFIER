@@ -105,10 +105,154 @@ def downgrade_in_tests(findings: list[Finding], ctx: ProjectContext) -> None:
             f.downgrade("si trova in codice di test, non in produzione")
 
 
+def mark_tests(findings: list[Finding], ctx: ProjectContext) -> None:
+    for f in findings:
+        f.in_test = ctx.is_test_path(f.path)
+
+
+# ------------------------------------------------- schemi noti di falsi positivi
+# Ogni regola spiega perche' nella nota del risultato: niente sparisce in silenzio.
+_SUBPROCESS_INFO = {
+    "B404": "importare subprocess non e' un problema: conta come lo si chiama",
+    "B603": "comando passato come lista, senza shell: gli argomenti non passano dalla shell",
+    "B607": "il programma si cerca nel PATH: e' un rischio solo se altri possono cambiare il PATH",
+}
+_LOCALE = re.compile(r"""["'f]?["']?(https?://)(127\.0\.0\.1|localhost|\[::1\])\b""", re.I)
+_PLACEHOLDER = re.compile(r"""\?|%s|%\(\w+\)s|(?<![:\w]):[a-z_]\w*""", re.I)
+_URL_RULES = {"B310", "S310"}
+_SQL_RULES = {"B608", "S608"}
+_PASS_RULES = {"B110", "S110", "B112", "S112"}
+
+
+def _norm(f: Finding) -> str:
+    """S110 di ruff e B110 di bandit sono la stessa regola."""
+    return "B" + f.rule_id[1:] if f.tool == "ruff" and re.fullmatch(r"S\d{3}", f.rule_id) else f.rule_id
+
+
+def _window(ctx: ProjectContext, f: Finding, after: int = 4) -> list[str]:
+    if not f.path or not f.line:
+        return []
+    try:
+        lines = (ctx.root / f.path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    return lines[f.line - 1:f.line + after]
+
+
+def _file_lines(ctx: ProjectContext, f: Finding) -> list[str]:
+    try:
+        return (ctx.root / f.path).read_text(encoding="utf-8", errors="replace").splitlines() if f.path else []
+    except OSError:
+        return []
+
+
+def _assigned(lines: list[str], before: int, name: str, back: int = 15) -> str | None:
+    """Il lato destro dell'ultima assegnazione `name = ...` nelle righe prima (con le due seguenti)."""
+    for i in range(before - 2, max(before - 2 - back, -1), -1):
+        m = re.match(rf"\s*{re.escape(name)}\s*=(?!=)\s*(.*)$", lines[i])
+        if m:
+            return " ".join([m.group(1), *lines[i + 1:i + 3]])
+    return None
+
+
+def _constant(lines: list[str], name: str) -> str | None:
+    """Il valore di una costante del modulo (`NOME = ...` a inizio riga)."""
+    for r in lines:
+        m = re.match(rf"{re.escape(name)}\s*(?::[^=]+)?=(?!=)\s*(.+)$", r)
+        if m:
+            return m.group(1)
+    return None
+
+
+_LITERAL_URL = re.compile(r"""^\(?\s*(?:[rfbu]{0,2})["']([a-z]+)://""", re.I)
+
+
+def _url_origin(ctx: ProjectContext, f: Finding) -> str | None:
+    """Da dove viene l'indirizzo aperto: "locale", "fisso" (schema http/https scritto nel codice) o None.
+
+    Segue il primo argomento di urlopen/Request indietro di qualche passo (una variabile assegnata
+    poco sopra, una costante del file), senza indovinare: se non arriva a un testo scritto nel codice, None.
+    """
+    lines = _file_lines(ctx, f)
+    if not f.line or f.line > len(lines) or "urlopen(" not in lines[f.line - 1]:
+        return None
+    expr: str | None = lines[f.line - 1].split("urlopen(", 1)[1]
+    for _ in range(4):
+        if expr is None:
+            return None
+        expr = expr.strip()
+        for pre in ("urllib.request.Request(", "request.Request(", "Request("):
+            if expr.startswith(pre):
+                expr = expr[len(pre):].strip()
+                break
+        m = _LITERAL_URL.match(expr)
+        if m:
+            if m.group(1).lower() not in ("http", "https"):
+                return None
+            return "locale" if _LOCALE.search(expr.split(",")[0]) else "fisso"
+        nome = re.match(r"\(?\s*([A-Za-z_]\w*)", expr)
+        if not nome:
+            return None
+        n = nome.group(1)
+        expr = _constant(lines, n) if n.isupper() else _assigned(lines, f.line, n)
+    return None
+
+
+def _sql_with_placeholders(ctx: ProjectContext, f: Finding) -> bool:
+    """I valori passano come parametri: nella query ci sono segnaposto (?, %s, :nome), scritti li' o in
+    una variabile messa poco sopra (segni = ",".join("?" * n))."""
+    testo = " ".join(_window(ctx, f))
+    stringhe = re.findall(r"""(?:[rfbu]{0,2})("[^"]*"|'[^']*')""", testo, re.I)
+    if any(_PLACEHOLDER.search(s) for s in stringhe):
+        return True
+    lines = _file_lines(ctx, f)
+    for nome in set(re.findall(r"\{([A-Za-z_]\w*)\}", testo)):
+        rhs = _assigned(lines, f.line or 0, nome, back=30)
+        if rhs and any(re.search(r"\?|%s", s) for s in re.findall(r"""("[^"]*"|'[^']*')""", rhs)):
+            return True
+    return False
+
+
+def _commented_except(ctx: ProjectContext, f: Finding) -> bool:
+    """Errore ignorato con il motivo scritto accanto (un commento su except o su pass/continue)."""
+    righe = _window(ctx, f, after=2)
+    blocco = []
+    for r in righe:
+        blocco.append(r)
+        if re.match(r"\s*(pass|continue)\b", r):
+            break
+    return any("#" in r.split('"')[0].split("'")[0] for r in blocco)
+
+
+def explain_known_patterns(findings: list[Finding], ctx: ProjectContext) -> None:
+    for f in findings:
+        if f.status is Status.SUPPRESSED or f.tool not in ("bandit", "ruff", "opengrep"):
+            continue
+        rule = _norm(f)
+        rid = f.rule_id.lower()
+        if rule in _SUBPROCESS_INFO and f.severity.rank > Severity.INFO.rank:
+            f.downgrade(_SUBPROCESS_INFO[rule], steps=f.severity.rank - Severity.INFO.rank)
+        elif "insecure-request" in rid and _LOCALE.search(" ".join(_window(ctx, f, after=1))):
+            f.suppress("http senza s verso 127.0.0.1 / localhost: i dati non escono dal computer")
+        elif (rule in _URL_RULES or "urllib" in rid) and (origine := _url_origin(ctx, f)):
+            f.suppress("l'indirizzo e' locale (127.0.0.1 / localhost): non lo sceglie chi sta fuori"
+                       if origine == "locale" else
+                       "l'indirizzo e' scritto nel codice con lo schema http/https: non puo' diventare file://")
+        elif (rule in _SQL_RULES or "formatted-sql" in rid or "sql-injection" in rid) \
+                and f.severity.rank > Severity.LOW.rank and _sql_with_placeholders(ctx, f):
+            f.downgrade("i valori passano come parametri (?, %s); nel testo della query restano solo pezzi "
+                        "come nomi di colonna o elenchi di segnaposto: va controllato che non vengano da fuori")
+        elif rule in _PASS_RULES and f.severity.rank > Severity.INFO.rank and _commented_except(ctx, f):
+            f.downgrade("errore ignorato di proposito, con il motivo scritto accanto",
+                        steps=f.severity.rank - Severity.INFO.rank)
+
+
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg)
+    mark_tests(findings, ctx)
     suppress_asserts_in_tests(findings, ctx)
     suppress_framework_mismatch(findings, ctx)
     review_weak_hashes(findings, ctx)
+    explain_known_patterns(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

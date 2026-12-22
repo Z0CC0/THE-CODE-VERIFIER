@@ -163,6 +163,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
  <div class="card"><span class="muted">Probabili difetti</span><b style="color:{_score_color(s.quality)}">{s.quality}/100</b></div>
  <div class="card"><span class="muted">Risultati attivi</span><b>{d['summary']['active']}</b></div>
  <div class="card"><span class="muted">Soppressi con motivo</span><b>{d['summary']['suppressed']}</b></div>
+ <div class="card"><span class="muted">Nei collaudi (non contano)</span><b>{s.in_tests}</b></div>
 </div>
 <div class="muted" style="margin-top:6px">Punteggio: {escape(d['scores']['formula'])}</div>
 {gaps_html}
@@ -209,9 +210,9 @@ def render_markdown(result: ScanResult, limit: int = 25) -> str:
     lines = [
         f"## THE CODE VERIFIER - {result.root.name}",
         "",
-        "| Sicurezza | Probabili difetti | Attivi | Soppressi |",
-        "|---|---|---|---|",
-        f"| **{s.security}/100** | **{s.quality}/100** | {len(result.active)} | {len(result.suppressed)} |",
+        "| Sicurezza | Probabili difetti | Attivi | Soppressi | Nei collaudi (non contano) |",
+        "|---|---|---|---|---|",
+        f"| **{s.security}/100** | **{s.quality}/100** | {len(result.active)} | {len(result.suppressed)} | {s.in_tests} |",
         "",
     ]
     if result.baseline:

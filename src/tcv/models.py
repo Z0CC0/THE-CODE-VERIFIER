@@ -99,6 +99,7 @@ class Finding:
     fingerprint: str | None = None          # stable id across scans
     baseline: str | None = None             # "new" / "existing" when compared
     review: dict | None = None              # verdict from an assisted review
+    in_test: bool = False                   # in test code: shown, but not counted in the scores (see scoring)
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED

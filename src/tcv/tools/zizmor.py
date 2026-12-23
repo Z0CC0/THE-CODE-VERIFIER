@@ -50,7 +50,7 @@ def parse_zizmor(text: str, ctx: ProjectContext) -> list[Finding]:
         if str(det.get("confidence", "")).lower() == "low" and sev.rank > Severity.INFO.rank:
             sev = sev.lowered(1)  # zizmor stesso non ne e' sicuro
         locs = x.get("locations") or []
-        loc = next((l for l in locs if (l.get("symbolic") or {}).get("kind") == "Primary"), locs[0] if locs else {})
+        loc: dict = next((l for l in locs if (l.get("symbolic") or {}).get("kind") == "Primary"), locs[0] if locs else {})
         sym, conc = loc.get("symbolic") or {}, (loc.get("concrete") or {}).get("location") or {}
         chiave = (sym.get("key") or {})
         percorso = (chiave.get("Local") or {}).get("verbatim_path") or (chiave.get("Local") or {}).get("given_path")

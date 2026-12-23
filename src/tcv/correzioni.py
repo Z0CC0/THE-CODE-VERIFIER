@@ -117,7 +117,11 @@ def _ls_remote(repo: str, tag: str) -> str | None:
                f"refs/heads/{tag}"], timeout=60, env={"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
     if res.returncode != 0:
         return None
-    refs = dict(reversed(line.split("\t")) for line in res.stdout.splitlines() if "\t" in line)
+    refs: dict[str, str] = {}
+    for line in res.stdout.splitlines():
+        if "\t" in line:
+            sha_riga, ref = line.split("\t", 1)
+            refs[ref] = sha_riga
     sha = refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}") or refs.get(f"refs/heads/{tag}")
     return sha if sha and _SHA.match(sha) else None
 
@@ -342,7 +346,7 @@ def _immagini(rel, righe, ris: Risolutori, note, pattern, regola) -> list[Correz
 
 # ----------------------------------------------------------------- uso
 def diff(root: Path, correzioni: list[Correzione]) -> str:
-    righe = []
+    righe: list[str] = []
     nuovi = testi_nuovi(root, correzioni)
     for file in sorted(nuovi):
         righe += difflib.unified_diff(_righe(root / file), nuovi[file].splitlines(), f"a/{file}", f"b/{file}",

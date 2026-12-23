@@ -334,3 +334,15 @@ def test_python_patterns_sql_names_xml_imports_and_cli_paths(tmp_path):
     assert xml.severity is Severity.LOW and "3.7.1" in xml.notes[-1]
     assert imp.severity is Severity.INFO and imp2.severity is Severity.MEDIUM
     assert cli.severity is Severity.INFO and web.severity is Severity.MEDIUM
+
+
+def test_python_compatibility_rules_follow_the_declared_version(tmp_path):
+    rid = "python.lang.compatibility.python36.python36-compatibility-Popen1"
+    con = _ctx_with(tmp_path / "a", {"pyproject.toml": '[project]\nrequires-python = ">=3.11"\n', "x.py": "x\n"})
+    senza = _ctx_with(tmp_path / "b", {"x.py": "x\n"})
+    f1 = F(tool="opengrep", rule_id=rid, path="x.py", line=1, severity=Severity.HIGH, category=Category.BUG)
+    f2 = F(tool="opengrep", rule_id=rid, path="x.py", line=1, severity=Severity.HIGH, category=Category.BUG)
+    triage([f1], con, Config())
+    triage([f2], senza, Config())
+    assert f1.status is Status.SUPPRESSED and "3.11" in f1.notes[-1]
+    assert f2.status is Status.ACTIVE and f2.severity is Severity.INFO

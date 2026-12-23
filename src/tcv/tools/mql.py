@@ -71,7 +71,8 @@ def pulito(testo: str) -> str:
 
 def argomenti(codice: str, aperta: int) -> tuple[list[str], int]:
     """Gli argomenti di una chiamata (la parentesi aperta e' in `aperta`) e la posizione dopo la chiusa."""
-    livello, inizio, args = 0, aperta + 1, []
+    livello, inizio = 0, aperta + 1
+    args: list[str] = []
     for j in range(aperta, len(codice)):
         ch = codice[j]
         if ch in "([{":
@@ -168,7 +169,8 @@ def analizza(rel: str, testo: str) -> list[Finding]:
                   "aperti a mano o da altri EA", m.start(), Severity.LOW)
     if mql5 and re.search(r"\bCTrade\b", codice) and "SetExpertMagicNumber" not in codice \
             and re.search(r"\.\s*(Buy|Sell|PositionOpen|OrderOpen)\s*\(", codice):
-        pos = re.search(r"\bCTrade\b", codice).start()
+        trovato = re.search(r"\bCTrade\b", codice)
+        pos = trovato.start() if trovato else 0
         f("mql-magic-zero", "CTrade senza SetExpertMagicNumber: le posizioni hanno magic 0 e l'EA non le "
           "distingue da quelle aperte a mano o da altri EA", pos, Severity.LOW)
     corpo = _corpo(codice, "OnTick")

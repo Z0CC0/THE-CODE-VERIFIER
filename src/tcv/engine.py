@@ -178,10 +178,10 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
     if changed or staged:
-        ctx.limit_to(git_changed(root, changed, staged), "stage" if staged else changed)
+        ctx.limit_to(git_changed(root, changed, staged), "stage" if staged else (changed or ""))
         if baseline_data:
             baseline_data = {**baseline_data, "findings": [
-                f for f in baseline_data.get("findings", []) if f.get("path") in ctx.changed]}
+                f for f in baseline_data.get("findings", []) if f.get("path") in (ctx.changed or set())]}
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     tools = select_tools(only, skip)
     warnings = list(cfg.warnings)

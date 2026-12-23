@@ -31,7 +31,7 @@ def _configure_stdout() -> None:
     # Windows consoles default to a legacy code page.
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
+            getattr(stream, "reconfigure")(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
 
@@ -252,6 +252,7 @@ def cmd_verifica(args) -> int:
         for nome, come in mano.items():
             print(f"{nome}: qui non si installa da solo; {come}".rstrip("; "))
     result = esito.result
+    assert result is not None  # verifica() lo riempie sempre
     s = result.scores
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100   "
           f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"

@@ -89,9 +89,9 @@ def online_findings(deps: list[Dependency], now: datetime, fetch=_fetch_json) ->
                     message=f"{d.name} {d.version} e' stata ritirata dagli autori"
                             + (f": {reason}" if reason else ""),
                     severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
-            times = [_parse_time(f.get("upload_time_iso_8601", "")) for v in releases.values() for f in v]
-            times = [t for t in times if t]
-            last = max(times) if times else None
+            tempi = [_parse_time(f.get("upload_time_iso_8601", "")) for v in releases.values() for f in v]
+            validi = [t for t in tempi if t is not None]
+            last = max(validi) if validi else None
         elif d.ecosystem == "npm":
             data = fetch(f"https://registry.npmjs.org/{d.name}")
             if not data:
@@ -103,10 +103,10 @@ def online_findings(deps: list[Dependency], now: datetime, fetch=_fetch_json) ->
                     message=f"{d.name} e' dichiarato deprecato dagli autori",
                     severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
             # "modified" changes with any metadata edit: use the latest version publish date.
-            stamps = [_parse_time(v) for k, v in (data.get("time") or {}).items()
-                      if k not in ("created", "modified")]
-            stamps = [t for t in stamps if t]
-            last = max(stamps) if stamps else None
+            date = [_parse_time(v) for k, v in (data.get("time") or {}).items()
+                    if k not in ("created", "modified")]
+            buone = [t for t in date if t is not None]
+            last = max(buone) if buone else None
         else:
             continue
         if last and (now - last).days > ABANDONED_DAYS:

@@ -178,7 +178,7 @@ def da_rivedere(risultati: list[dict], verdetti: list[dict], gravita: str = "low
     giudicati = {v["id"] for v in verdetti}
     scelti = [f for f in risultati
               if f.get("status") == "active" and f["id"] not in giudicati and not f.get("review")
-              and f.get("category") != "secret" and _RANGO.get(f.get("severity"), 0) >= _RANGO[gravita]
+              and f.get("category") != "secret" and _RANGO.get(str(f.get("severity")), 0) >= _RANGO[gravita]
               and (not strumento or f.get("tool") == strumento)
               and (not percorso or str(f.get("path") or "").startswith(percorso.replace("\\", "/")))]
     return scelti[:limite] if limite else scelti  # l'ordine del report e' gia' per urgenza

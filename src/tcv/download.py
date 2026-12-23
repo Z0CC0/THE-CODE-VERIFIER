@@ -236,7 +236,7 @@ def latest(tool: str) -> dict:
         if source.prerelease:  # la piu' recente, anche di prova, che ha il file
             elenco = json.loads(_get(API.format(repo=source.repo).replace("/latest", "?per_page=10"),
                                      "application/vnd.github+json"))
-            release = next((r for r in elenco if not r.get("draft") and any(
+            release: dict = next((r for r in elenco if not r.get("draft") and any(
                 re.fullmatch(pattern, str(a.get("name", ""))) for a in r.get("assets", []))), {})
         else:
             release = json.loads(_get(API.format(repo=source.repo), "application/vnd.github+json"))
@@ -271,9 +271,9 @@ def _extract(data: bytes, name: str, dest: Path) -> None:
     elif name.endswith((".tar.gz", ".tgz", ".tar.xz")):
         # tcv: ignore[B202] ogni membro e' controllato qui sotto (niente percorsi fuori ne' collegamenti), poi filter="data"
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
-            for member in t.getmembers():
-                if not _inside(dest, dest / member.name) or member.issym() or member.islnk():
-                    raise DownloadError(f"archivio con un elemento non ammesso: {member.name}")
+            for voce in t.getmembers():
+                if not _inside(dest, dest / voce.name) or voce.issym() or voce.islnk():
+                    raise DownloadError(f"archivio con un elemento non ammesso: {voce.name}")
             if hasattr(tarfile, "data_filter"):  # Python 3.11.4+: il filtro della libreria in piu' al controllo
                 t.extractall(dest, filter="data")  # tcv: ignore[B202] membri controllati sopra
             else:

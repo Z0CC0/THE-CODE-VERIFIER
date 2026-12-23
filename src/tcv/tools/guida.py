@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from tcv.config import Config
 from tcv.context import ProjectContext
@@ -45,7 +46,7 @@ ID = re.compile(r"^[a-z]+\.[a-z_]+$")
 RIGA_COMANDO = re.compile(r"^!?[a-z]+\.[a-z_]+  \S")
 TIPI = {"string", "integer", "number", "boolean", "object", "list"}
 # I testi fissi delle due versioni della specifica (v7: GUIDA in italiano; v8: THE COMMAND, in inglese).
-TESTI = {
+TESTI: dict[int, dict[str, Any]] = {
     7: {"non_comandi": "Non sono comandi (serve una persona): ",
         "e1": "cosa.inventata: comando sconosciuto; vedi «commands»",
         "e2": ": parametro_inventato: parametro sconosciuto; va bene: ", "e3": r": \S+: dato niente, va bene: .+",
@@ -240,7 +241,8 @@ class Controlli:
     """Conta i controlli fatti e raccoglie quelli che non passano."""
 
     def __init__(self, t: Terminale):
-        self.t, self.fatti, self.problemi = t, 0, []
+        self.t, self.fatti = t, 0
+        self.problemi: list[Finding] = []
         self.versione: int | None = None
         self.aree_stato: list[str] | None = None  # le aree contate da status --json (regola 146)
 

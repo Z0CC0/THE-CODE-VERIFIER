@@ -50,6 +50,7 @@ class Correzione:
     motivo: str
     comando: list[str] | None = None   # un comando da lanciare dopo i file (aggiorna un lockfile), riga 0
     cartella: str = ""                 # dove lanciarlo, relativa al progetto
+    dopo_la_riga: bool = False         # `dopo` si aggiunge dopo la riga `riga` (che deve essere ancora `prima`)
 
     @property
     def id(self) -> str:
@@ -63,6 +64,8 @@ class Correzione:
             d.update(prima="", dopo="$ " + " ".join(self.comando), comando=self.comando, cartella=self.cartella)
         elif self.riga == 0:
             d.update(prima="(file intero)", dopo="(file intero, vedi --dry-run)")
+        elif self.dopo_la_riga:
+            d.update(prima=f"(dopo la riga {self.riga}) {self.prima.strip()}", dopo=self.dopo)
         return d
 
 
@@ -178,8 +181,11 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
     note: list[str] = []
     for rel in ctx.scan_files:
         name = Path(rel).name
-        if is_workflow(rel) and vuole("unpinned-action"):
-            out += _azioni(rel, _righe(root / rel), risolutori, note)
+        if is_workflow(rel):
+            if vuole("unpinned-action"):
+                out += _azioni(rel, _righe(root / rel), risolutori, note)
+            if vuole("checkout-token"):
+                out += _checkout_token(rel, _righe(root / rel), note)
         elif name.startswith("requirements") and name.endswith(".txt") and vuole("unpinned-requirement"):
             out += _requisiti(rel, _righe(root / rel), risolutori, note)
         elif (name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")) \
@@ -194,6 +200,73 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
         out += dip
         note += note_dip
     return out, note
+
+
+_CHECKOUT = re.compile(r"^(?P<ind>\s*)(?P<dash>-\s+)?uses:\s*['\"]?actions/checkout@")
+# Segni che un job usa le credenziali di git dopo il checkout: li' il token deve restare.
+_USA_GIT = re.compile(r"\bgit\s+(?:push|commit|tag|remote|fetch|pull|submodule)\b|create-pull-request|git-auto-commit"
+                      r"|add-and-commit|github-push-action|semantic-release|changesets/action|release-please"
+                      r"|peaceiris/actions-gh-pages|JamesIves/github-pages-deploy|ad-m/github-push", re.I)
+
+
+def _blocchi_job(righe: list[str]) -> list[tuple[int, int]]:
+    """(inizio, fine) dei job di un workflow, righe contate da 0; il file intero se non c'e' `jobs:`."""
+    jobs = next((i for i, r in enumerate(righe) if re.match(r"^jobs:\s*(?:#.*)?$", r)), None)
+    if jobs is None:
+        return [(0, len(righe))]
+    rientro = None
+    inizi = []
+    for i in range(jobs + 1, len(righe)):
+        r = righe[i]
+        if not r.strip() or r.lstrip().startswith("#"):
+            continue
+        ind = len(r) - len(r.lstrip())
+        if ind == 0:
+            break
+        if rientro is None:
+            rientro = ind
+        if ind == rientro and re.match(r"^\s*[\w.-]+:\s*(?:#.*)?$", r):
+            inizi.append(i)
+    fine_jobs = next((i for i in range(jobs + 1, len(righe)) if righe[i].strip() and not righe[i][0].isspace()
+                      and not righe[i].lstrip().startswith("#")), len(righe))
+    return [(a, inizi[k + 1] if k + 1 < len(inizi) else fine_jobs) for k, a in enumerate(inizi)]
+
+
+def _checkout_token(rel: str, righe: list[str], note: list[str]) -> list[Correzione]:
+    """actions/checkout senza `persist-credentials: false`: il token di GitHub resta nella cartella per tutti i
+    passi dopo (zizmor: artipacked). Si aggiunge, ma solo nei job che non usano git con le credenziali."""
+    out = []
+    for inizio, fine in _blocchi_job(righe):
+        corpo = "\n".join(righe[inizio:fine])
+        for i in range(inizio, fine):
+            m = _CHECKOUT.match(righe[i])
+            if not m:
+                continue
+            chiave = len(m.group("ind")) + (len(m.group("dash")) if m.group("dash") else 0)
+            # le righe del passo: quelle dopo con rientro almeno pari alle sue chiavi (il passo dopo comincia piu' a sinistra)
+            passo_fine = i + 1
+            while passo_fine < fine and (not righe[passo_fine].strip()
+                                         or len(righe[passo_fine]) - len(righe[passo_fine].lstrip()) >= chiave):
+                passo_fine += 1
+            passo = "\n".join(righe[i:passo_fine])
+            if re.search(r"persist-credentials\s*:", passo) or re.search(r"^\s*token\s*:", passo, re.M):
+                continue
+            if _USA_GIT.search(corpo):
+                note.append(f"{rel}:{i + 1}: actions/checkout tiene il token, ma il job usa git (push, commit...): "
+                            "lasciato com'e'")
+                continue
+            sp = " " * chiave
+            con = next((k for k in range(i + 1, passo_fine) if re.match(rf"^{sp}with:\s*(?:#.*)?$", righe[k])), None)
+            if con is not None:
+                out.append(Correzione(rel, con + 1, righe[con], f"{sp}  persist-credentials: false", "checkout-token",
+                                      "il token di GitHub non resta nella cartella per i passi dopo (nessun push nel job)",
+                                      dopo_la_riga=True))
+            else:
+                out.append(Correzione(rel, i + 1, righe[i], f"{sp}with:\n{sp}  persist-credentials: false",
+                                      "checkout-token",
+                                      "il token di GitHub non resta nella cartella per i passi dopo (nessun push nel job)",
+                                      dopo_la_riga=True))
+    return out
 
 
 def _righe(path: Path) -> list[str]:
@@ -295,10 +368,15 @@ def testi_nuovi(root: Path, correzioni: list[Correzione]) -> dict[str, str]:
                 nuovo = intero.dopo.replace("\r\n", "\n")
                 out[file] = nuovo.replace("\n", "\r\n") if crlf else nuovo
             continue
-        righe = testo.splitlines()
+        originali = testo.splitlines()
+        righe = list(originali)
         for c in correzioni:
-            if c.file == file and 0 < c.riga <= len(righe) and righe[c.riga - 1] == c.prima:
+            if c.file == file and not c.dopo_la_riga and 0 < c.riga <= len(righe) and originali[c.riga - 1] == c.prima:
                 righe[c.riga - 1] = c.dopo.replace("\n", "\r\n") if crlf else c.dopo
+        # le aggiunte dopo una riga, dal fondo: i numeri delle righe sopra non cambiano
+        for c in sorted((c for c in correzioni if c.file == file and c.dopo_la_riga), key=lambda c: -c.riga):
+            if 0 < c.riga <= len(originali) and originali[c.riga - 1] == c.prima:
+                righe.insert(c.riga, c.dopo.replace("\n", "\r\n") if crlf else c.dopo)
         nuovo = ("\r\n" if crlf else "\n").join(righe) + ("\r\n" if crlf else "\n") if testo.endswith(("\n", "\r")) \
             else ("\r\n" if crlf else "\n").join(righe)
         if nuovo != testo:

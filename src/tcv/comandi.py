@@ -1115,7 +1115,7 @@ def _strumenti_scarica(ctx, p):
                                     "impronta": i["impronta"]} for n, i, _ in pronti], "errori": errori}}
 
 
-REGOLE_CORREGGIBILI = ["unpinned-action", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
+REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
                        "vulnerable-dependency"]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
 

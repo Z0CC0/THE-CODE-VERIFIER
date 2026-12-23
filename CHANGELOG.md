@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.8] - 2026-12-23
+
+### In breve
+
+`tcv fix` toglie il token di GitHub dai checkout dei workflow: aggiunge `persist-credentials: false` ad `actions/checkout`, ma solo nei job che non fanno push con git.
+
+- **Correzioni**: nuova regola `checkout-token`; nei job che usano git con le credenziali (`git push`, `git commit`, azioni che pubblicano) la correzione non si fa e viene elencata.
+- **Correzioni**: si combina con `unpinned-action` sullo stesso passo (prima lo SHA, poi la riga aggiunta); le correzioni che aggiungono righe si applicano dal fondo, cosi' le altre restano al loro posto.
+- **Cruscotto**: l'avviso artipacked di zizmor conta tra le correzioni sicure.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (Windows); la release su GitHub uscira' quando la CI tornera' a girare.
+
 ## [0.6.7] - 2026-12-23
 
 ### In breve

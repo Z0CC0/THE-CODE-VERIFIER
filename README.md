@@ -229,6 +229,7 @@ Corregge da solo cio' che ha una sola soluzione sicura:
 - azioni GitHub (`uses: actions/checkout@v5`, nei workflow e negli `action.yml`) -> lo SHA del commit a cui il tag punta oggi, con il tag in un commento: stesso codice, ma non cambia piu' da solo;
 - requisiti Python senza versione (`flask`) -> la versione installata nell'ambiente virtuale del progetto (nessuna versione inventata: senza ambiente il requisito resta com'e');
 - immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il digest di oggi;
+- `actions/checkout` senza `persist-credentials: false` (`--only checkout-token`) -> lo aggiunge, cosi' il token di GitHub non resta nella cartella per i passi dopo; non nei job che usano git con le credenziali (`git push`, `git commit`, azioni che pubblicano), che vengono elencati;
 - **dipendenze vulnerabili** (`--only vulnerable-dependency`), chieste a osv-scanner, trivy e pip-audit, quando c'e' una versione corretta nella stessa linea (stessa versione principale; per le 0.x la stessa minore):
   - `requirements*.txt` con `nome==versione` -> la versione corretta;
   - pnpm -> un `overrides` in `pnpm-workspace.yaml` (o in `package.json`) che tocca solo le versioni colpite (`"ws@>=8.0.0 <8.23.0": "^8.23.0"`), poi `pnpm install --lockfile-only --ignore-scripts`;

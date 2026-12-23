@@ -216,3 +216,22 @@ def test_never_talks_to_a_real_engine(tmp_path):
     assert t.avvia_motore() == "manca " + ("quant-engine.cmd" if t.windows else "quant-engine.sh")
     senza = Terminale(tmp_path / "x", "notes", tmp_path / "d", 30)
     assert senza.env["NOTES_PORT"] == str(senza.porta) and not senza.motore_cfg
+
+
+def test_silent_engine_does_not_hang(tmp_path):
+    """Un motore che non stampa niente e non si chiude: TCV smette di aspettare, non resta bloccato."""
+    import sys
+    import time
+    from tcv.tools import guida
+    (tmp_path / "conformance.json").write_text('{"program": "muto", "engine": {"launcher": "muto-engine", '
+                                              '"ready": "muto engine on"}}', encoding="utf-8")
+    script = tmp_path / "muto.py"
+    script.write_text("import time\ntime.sleep(120)\n", encoding="utf-8")
+    if sys.platform.startswith("win"):
+        (tmp_path / "muto-engine.cmd").write_text(f'@echo off\r\n"{sys.executable}" "{script}"\r\n', encoding="utf-8")
+    else:
+        (tmp_path / "muto-engine.sh").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}"\n', encoding="utf-8")
+    t = guida.Terminale(tmp_path, "muto", tmp_path / "d", 30)
+    inizio = time.monotonic()
+    perche = t.avvia_motore(attesa=3)
+    assert perche and "non e' partito" in perche and time.monotonic() - inizio < 30 and not t.ha_motore

@@ -256,7 +256,7 @@ def parse_osv(text, ctx):
             for g in groups:
                 ids = g.get("ids") or []
                 main = next((i for i in ids if i.startswith("GHSA")), ids[0] if ids else "?")
-                v = vulns.get(main) or next((vulns[i] for i in ids if i in vulns), {})
+                v: dict = vulns.get(main) or next((vulns[i] for i in ids if i in vulns), {})
                 aliases = sorted(set(ids) | set(v.get("aliases") or []))
                 gruppo = [vulns[i] for i in ids if i in vulns] or [v]
                 fixed = _osv_fixed(gruppo, info.get("name"), str(info.get("version") or ""))
@@ -364,7 +364,12 @@ class ESLint(Tool):
             res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=cfg.timeout)
             _check(res)
             return parse_eslint(res.stdout, ctx), ""
-        cmd = [which("eslint") or exe, "-f", "json", "-c", str(TCV_ESLINT), "--no-warn-ignored"]
+        eseguibile = which("eslint") or exe
+        versione = run([eseguibile, "--version"], timeout=60).stdout.strip().lstrip("v")
+        if versione[:1].isdigit() and int(versione.split(".")[0]) < 9:
+            raise ToolFailure(f"le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): "
+                              "npm install --global eslint@latest")
+        cmd = [eseguibile, "-f", "json", "-c", str(TCV_ESLINT), "--no-warn-ignored"]
         for e in cfg.exclude:
             cmd += ["--ignore-pattern", safe_arg(e.rstrip("/") + ("/**" if e.endswith("/") else ""), "[scan].exclude")]
         res = run([*cmd, "."], cwd=ctx.root, timeout=cfg.timeout)
@@ -452,9 +457,9 @@ def parse_cppcheck(xml_text, ctx):
         cwe = err.get("cwe")
         out.append(Finding(
             tool="cppcheck", rule_id=err.get("id", "?"), message=err.get("msg", ""),
-            severity=_CPP_SEV.get(err.get("severity"), Severity.LOW), category=Category.BUG,
+            severity=_CPP_SEV.get(err.get("severity") or "", Severity.LOW), category=Category.BUG,
             path=ctx.rel(loc.get("file")) if loc is not None else None,
-            line=int(loc.get("line")) if loc is not None and loc.get("line") else None,
+            line=int(loc.get("line") or 0) if loc is not None and loc.get("line") else None,
             cwe=[f"CWE-{cwe}"] if cwe else [],
         ))
     return out

@@ -246,12 +246,12 @@ class Terminale:
             self.env[var] = str(self.porta)
         if self.motore_cfg.get("data_env"):
             self.env[str(self.motore_cfg["data_env"])] = str(dati)
-        self._motore = None
+        self._motore: subprocess.Popen | None = None
 
     def _base(self, lanciatore: Path) -> list[str]:
         return ["cmd", "/c", str(lanciatore)] if self.windows else [shutil.which("sh") or "/bin/sh", str(lanciatore)]
 
-    def avvia_motore(self) -> str | None:
+    def avvia_motore(self, attesa: float = 45) -> str | None:
         """Avvia il motore di prova (conformance.json, chiave engine). None se e' partito, se no il perche'."""
         nome = self.motore_cfg.get("launcher")
         if not nome:
@@ -266,12 +266,28 @@ class Terminale:
             self._base(lanciatore), cwd=self.root, env={**os.environ, **self.env}, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
             start_new_session=not self.windows)
-        fine = time.monotonic() + 45
+        # Le righe si leggono in un thread: una lettura diretta resterebbe bloccata per sempre se il motore non
+        # stampa niente e non si chiude.
+        import queue
+        import threading
+        righe: queue.Queue[str] = queue.Queue()
+        uscita = self._motore.stdout
+
+        def leggi() -> None:
+            for riga in uscita or []:
+                righe.put(riga)
+            righe.put("")
+
+        threading.Thread(target=leggi, daemon=True).start()
+        fine = time.monotonic() + attesa
         while time.monotonic() < fine:
-            riga = self._motore.stdout.readline() if self._motore.stdout else ""
+            try:
+                riga = righe.get(timeout=max(0.1, fine - time.monotonic()))
+            except queue.Empty:
+                break
             if riga.startswith(pronto):
                 return None
-            if not riga and self._motore.poll() is not None:
+            if not riga:  # il motore si e' chiuso
                 break
         self.ferma_motore()
         return "il motore di prova non e' partito (mancano le sue librerie, o non stampa la riga di pronto)"

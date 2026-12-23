@@ -236,6 +236,8 @@ Corregge da solo cio' che ha una sola soluzione sicura:
   - npm -> lo stesso negli `overrides` di `package.json`, poi `npm install --package-lock-only --ignore-scripts`;
   - Cargo -> `cargo update -p nome@versione --precise <corretta>`.
 
+  Per un salto di versione principale TCV dice anche da dove arriva il pacchetto: «jszip 2.7.0 arriva da zip-local (zip-local > jszip): si sistema aggiornando zip-local» (letto da pnpm-lock.yaml, package-lock.json o Cargo.lock). La stessa catena compare nelle note di ogni avviso delle dipendenze.
+
   I comandi aggiornano solo il lockfile e non eseguono gli script dei pacchetti; `tcv fix --yes` li lancia se il programma c'e', se no dice di lanciarli. Un salto di versione principale (jszip 2 -> 3) non si fa da solo: puo' cambiare l'API, quindi viene elencato. Gli avvisi RUSTSEC «non piu' mantenuta» non sono vulnerabilita' e scendono a low.
 
 Serve la rete (GitHub con `git ls-remote`, Docker Hub, i database delle vulnerabilita'). Cio' che non si puo' correggere viene elencato e lasciato com'e'; una riga cambiata nel frattempo viene saltata; i file mantengono i loro a capo.

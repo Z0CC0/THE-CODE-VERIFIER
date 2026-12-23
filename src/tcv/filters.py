@@ -513,6 +513,18 @@ def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> Non
                             steps=f.severity.rank)
 
 
+def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> None:
+    """Per le dipendenze vulnerabili: da quale dipendenza diretta arrivano (si aggiorna quella)."""
+    from tcv.catene import catena, spiega_catena
+
+    for f in findings:
+        if f.category is not Category.DEPENDENCY or not (f.package and f.version and f.path):
+            continue
+        c = catena(ctx.root / f.path, f.package, f.version)
+        if c:
+            f.notes.append(f"Catena: {spiega_catena(c)}")
+
+
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg)
     mark_tests(findings, ctx)
@@ -526,5 +538,6 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_child_process_without_shell(findings, ctx)
     explain_generated(findings, ctx)
     explain_python_patterns(findings, ctx)
+    explain_dependency_chain(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

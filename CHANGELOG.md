@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.9] - 2026-12-23
+
+### In breve
+
+Il cruscotto e `tcv verifica` propongono `tcv setup` solo per gli strumenti che si installano davvero su questo computer; per gli altri dicono come si fa (SwiftLint su Windows vuole la toolchain di Swift, oppure l'immagine Docker).
+
+- **Cruscotto**: la copertura distingue «mancano» (si installano con `tcv setup`), «qui non si installano» e «non riusciti» (lo strumento c'era ma e' fallito: il motivo e' nel report).
+- **Cruscotto**: i comandi per sistemare non propongono piu' un `tcv setup` che non puo' funzionare.
+- **AI**: `progetti.read` ha `installabili`, `a_mano` (strumento -> come installarlo) e `falliti`.
+
 ## [0.5.8] - 2026-12-23
 
 ### In breve

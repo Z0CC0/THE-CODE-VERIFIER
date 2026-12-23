@@ -244,7 +244,13 @@ def cmd_verifica(args) -> int:
     for tool, come in esito.installati.items():
         print(f"  {tool}: {come}")
     if esito.mancanti:
-        print(f"\nStrumenti utili non installati: {', '.join(esito.mancanti)} (tcv setup per installarli)")
+        from tcv import setup
+        _, mano = setup.come_installare(esito.mancanti)
+        auto = [n for n in esito.mancanti if n not in mano]
+        if auto:
+            print(f"\nStrumenti utili non installati: {', '.join(auto)} (tcv setup --only {','.join(auto)})")
+        for nome, come in mano.items():
+            print(f"{nome}: qui non si installa da solo; {come}".rstrip("; "))
     result = esito.result
     s = result.scores
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100   "

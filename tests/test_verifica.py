@@ -33,7 +33,7 @@ def test_missing_tools_are_offered_only_if_useful(project, monkeypatch, capsys):
     assert chiesti == [(["bandit", "trivy"], True)]
     assert "trivy: scaricato v1" in out
     assert main(["verifica", str(project), "--no-installa"]) == 0
-    assert "Strumenti utili non installati: bandit, trivy" in capsys.readouterr().out
+    assert "Strumenti utili non installati: bandit, trivy (tcv setup --only bandit,trivy)" in capsys.readouterr().out
     assert len(chiesti) == 1
 
 

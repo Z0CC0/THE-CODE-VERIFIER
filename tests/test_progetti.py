@@ -1,6 +1,7 @@
 """Tutti i progetti in un posto: elenco, verifica di tutti, cruscotto."""
 
 import json
+from pathlib import Path
 import subprocess
 import sys
 
@@ -109,10 +110,10 @@ def test_newer_list_is_not_touched(tmp_path):
 def test_score_100_without_tools_is_flagged():
     assert progetti.copertura({"verificato": None}) == "-"
     assert progetti.copertura({"verificato": "x", "linguaggi": []}) == "nessun codice riconosciuto"
-    assert progetti.copertura({"verificato": "x", "linguaggi": ["rust"], "mancanti": ["clippy"]}) == "mancano: clippy"
+    assert progetti.copertura({"verificato": "x", "linguaggi": ["rust"], "installabili": ["clippy"]}) == "mancano: clippy"
     assert progetti.copertura({"verificato": "x", "linguaggi": ["python"], "mancanti": [], "strumenti": 9}) == "9 strumenti"
     assert progetti.copertura({"verificato": "x", "linguaggi": ["c", "swift"], "senza_strumenti": ["swift"],
-                               "mancanti": ["cppcheck"]}) == "non analizzati: swift; mancano: cppcheck"
+                               "installabili": ["cppcheck"]}) == "non analizzati: swift; mancano: cppcheck"
     assert progetti.ordine({"sicurezza": None}) < progetti.ordine({"sicurezza": 0})
 
 
@@ -129,3 +130,20 @@ def test_dashboard_details_first_problems_and_commands(due, tmp_path):
     adattato = progetti.per_progetto(gh, r)
     assert adattato["comandi"][0] == "tcv verifica <la tua copia di X> --no-installa"
     assert all(str(due[0]) not in c for c in adattato["comandi"])
+
+
+def test_missing_tools_split_by_what_this_computer_can_install(monkeypatch):
+    """Il cruscotto propone tcv setup solo per cio' che si installa qui; il resto con il modo di farlo."""
+    from tcv import setup
+    passi = [setup.Step("gitleaks", "scarica", "github.com/x", ["scarica", "gitleaks"]),
+             setup.Step("swiftlint", None, None, None, "serve la toolchain di Swift")]
+    monkeypatch.setattr(setup, "plan", lambda nomi=None: [s for s in passi if not nomi or s.tool in nomi])
+    assert setup.come_installare(["gitleaks", "swiftlint", "pysa"]) == (
+        ["gitleaks"], {"swiftlint": "serve la toolchain di Swift"})
+    r = {"verificato": "x", "linguaggi": ["swift"], "installabili": ["gitleaks"],
+         "a_mano": {"swiftlint": "serve la toolchain di Swift"}, "falliti": ["mypy"]}
+    assert progetti.copertura(r) == "mancano: gitleaks; qui non si installano: swiftlint; non riusciti: mypy"
+    comandi = progetti._comandi(Path("p"), r)
+    assert comandi[0] == "tcv setup --only gitleaks"
+    assert comandi[1] == "swiftlint: qui non si installa da solo; serve la toolchain di Swift"
+    assert comandi[2].startswith("non riusciti nell'ultima verifica: mypy")

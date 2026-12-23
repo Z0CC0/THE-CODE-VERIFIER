@@ -135,7 +135,8 @@ def riassunto(percorso: Path) -> dict:
         "attivi": len(attivi), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
         "da_rivedere": sum(1 for f in attivi if not f.get("review")),
         "guida": None if not guida_run or guida_run.get("state") != "ok" else len(guida),
-        "mancanti": [t["name"] for t in data.get("tools", []) if t.get("state") in ("missing", "failed")],
+        "mancanti": [t["name"] for t in data.get("tools", []) if t.get("state") == "missing"],
+        "falliti": [t["name"] for t in data.get("tools", []) if t.get("state") == "failed"],
         "report": str(percorso / "tcv-report" / "report.html"),
     })
     try:
@@ -152,6 +153,9 @@ def riassunto(percorso: Path) -> dict:
                      "messaggio": " ".join(str(f.get("message") or "").split())[:140]}
                     for f in contano[:3]]  # il report e' gia' in ordine di priorita'
     out["correggibili"] = sum(1 for f in contano if _correggibile(f))
+    from tcv import setup
+    out["installabili"], out["a_mano"] = setup.come_installare(
+        [m for m in out["mancanti"] if m not in ("tests", "guida")])
     out["comandi"] = _comandi(percorso, out)
     return out
 
@@ -177,9 +181,13 @@ def _comandi(percorso: Path, r: dict) -> list[str]:
     if r.get("correggibili"):
         n = r["correggibili"]
         out.append(f"tcv fix {dove} --dry-run   (poi --yes: {n} correzion{'e sicura' if n == 1 else 'i sicure'})")
-    utili = [m for m in r.get("mancanti") or [] if m not in ("tests", "guida")]
-    if utili:
-        out.append(f"tcv setup --only {','.join(utili)}")
+    if r.get("installabili"):
+        out.append(f"tcv setup --only {','.join(r['installabili'])}")
+    for nome, come in (r.get("a_mano") or {}).items():
+        out.append(f"{nome}: qui non si installa da solo; {come}".rstrip("; "))
+    if r.get("falliti"):
+        out.append(f"non riusciti nell'ultima verifica: {', '.join(r['falliti'])} (il motivo e' nel report, "
+                   "sezione strumenti)")
     if r.get("da_rivedere"):
         out.append(f"tcv risultati.list da_rivedere=true --data {dove}   (o in Claude Code: «verifica e correggi»)")
     return out
@@ -201,8 +209,13 @@ def copertura(r: dict) -> str:
     parti = []
     if r.get("senza_strumenti"):
         parti.append("non analizzati: " + ", ".join(r["senza_strumenti"]))
-    if r.get("mancanti"):
-        parti.append("mancano: " + ", ".join(r["mancanti"][:4]) + (" …" if len(r["mancanti"]) > 4 else ""))
+    if r.get("installabili"):
+        n = r["installabili"]
+        parti.append("mancano: " + ", ".join(n[:4]) + (" …" if len(n) > 4 else ""))
+    if r.get("a_mano"):
+        parti.append("qui non si installano: " + ", ".join(r["a_mano"]))
+    if r.get("falliti"):
+        parti.append("non riusciti: " + ", ".join(r["falliti"]))
     return "; ".join(parti) or f"{r.get('strumenti', 0)} strumenti"
 
 

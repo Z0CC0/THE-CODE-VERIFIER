@@ -122,6 +122,16 @@ def plan(only: list[str] | None = None) -> list[Step]:
     return steps
 
 
+def come_installare(nomi: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Dei nomi dati (strumenti mancanti): quelli che `tcv setup` installa da solo su questo computer, e per
+    gli altri come si fa a mano (SwiftLint su Windows vuole la toolchain di Swift). I nomi gia' installati o
+    che qui non hanno senso (pysa su Windows) non compaiono."""
+    passi = {s.tool: s for s in plan(nomi)} if nomi else {}
+    auto = [n for n in nomi if n in passi and passi[n].automatic]
+    mano = {n: passi[n].manual_hint for n in nomi if n in passi and not passi[n].automatic}
+    return auto, mano
+
+
 def _ask(question: str) -> bool:
     try:
         return input(f"{question} [s/N] ").strip().lower() in ("s", "si", "y", "yes")

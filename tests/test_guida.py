@@ -202,3 +202,17 @@ def test_rule_146_areas_counted_by_status_need_list_and_read():
     _letture_v8(k, {"note.list", "note.read", "lavori.read", "archivio.read", "settings.read"})
     assert [f.message for f in k.problemi] == [
         "2.2/146: status conta l'area lavori, che deve avere list e read: manca lavori.list"]
+
+
+def test_never_talks_to_a_real_engine(tmp_path):
+    """La porta del motore punta sempre a una porta libera: <NOME>_PORT e quella di conformance.json."""
+    from tcv.tools.guida import Terminale
+    (tmp_path / "conformance.json").write_text(
+        '{"program": "quant", "engine": {"launcher": "quant-engine", "port_env": "QUANT_PORTA", '
+        '"data_env": "QUANT_DATA", "ready": "quant engine on"}}', encoding="utf-8")
+    t = Terminale(tmp_path, "quant", tmp_path / "dati", 30)
+    assert t.env["QUANT_PORTA"] == t.env["QUANT_PORT"] == str(t.porta) and t.porta > 1024
+    assert t.env["QUANT_DATA"] == str(tmp_path / "dati")
+    assert t.avvia_motore() == "manca " + ("quant-engine.cmd" if t.windows else "quant-engine.sh")
+    senza = Terminale(tmp_path / "x", "notes", tmp_path / "d", 30)
+    assert senza.env["NOTES_PORT"] == str(senza.porta) and not senza.motore_cfg

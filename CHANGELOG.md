@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.3] - 2026-12-24
+
+### In breve
+
+Il cruscotto dice quali dipendenze dirette aggiornare a mano e perche': su THE-CORD «aggiornare zip-local (porta jszip 2.7.0), svgo (porta domutils 3.2.2), eslint-plugin-path-alias (porta decode-uri-component 0.2.2)».
+
+- **Cruscotto**: tra i comandi per sistemare, le dipendenze dirette che portano un pacchetto vulnerabile corretto solo in una versione principale nuova (quelle che `tcv fix` non fa da solo), dalla piu' grave, con i pacchetti che portano.
+- **AI**: `progetti.read` ha `aggiornare_a_mano` (dipendenza diretta, pacchetti vulnerabili, gravita').
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.2] - 2026-12-24
 
 ### In breve

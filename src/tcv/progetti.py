@@ -156,6 +156,7 @@ def riassunto(percorso: Path) -> dict:
     from tcv import setup
     out["installabili"], out["a_mano"] = setup.come_installare(
         [m for m in out["mancanti"] if m not in ("tests", "guida")])
+    out["aggiornare_a_mano"] = _da_aggiornare(attivi)
     out["comandi"] = _comandi(percorso, out)
     return out
 
@@ -175,6 +176,35 @@ def _correggibile(f: dict) -> bool:
     return False
 
 
+_GRAVI = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+
+
+def _da_aggiornare(attivi: list[dict]) -> list[dict]:
+    """Le dipendenze dirette da aggiornare a mano: quelle che portano un pacchetto vulnerabile la cui correzione
+    cambia la versione principale (tcv fix non la fa da solo). Dalla nota «Catena» dell'avviso."""
+    import re
+
+    from tcv.correzioni_dipendenze import ramo
+    per: dict[str, dict] = {}
+    for f in attivi:
+        if f.get("category") != "dependency" or not (f.get("version") and f.get("fixed_in")):
+            continue
+        if ramo(f["fixed_in"]) == ramo(f["version"]):
+            continue  # la corregge tcv fix
+        nota = next((n for n in f.get("notes") or [] if n.startswith("Catena: ")), "")
+        m = re.search(r"si sistema aggiornando (\S+)$", nota)
+        chi = m.group(1) if m else (f.get("package") if "dipendenza diretta" in nota else None)
+        if not chi:
+            continue
+        voce = per.setdefault(chi, {"aggiorna": chi, "porta": [], "gravita": "info"})
+        cosa = f"{f.get('package')} {f.get('version')}"
+        if cosa not in voce["porta"]:
+            voce["porta"].append(cosa)
+        if _GRAVI.get(f.get("severity"), 0) > _GRAVI.get(voce["gravita"], 0):
+            voce["gravita"] = f.get("severity")
+    return sorted(per.values(), key=lambda v: (-_GRAVI.get(v["gravita"], 0), v["aggiorna"]))
+
+
 def _comandi(percorso: Path, r: dict) -> list[str]:
     """Cosa lanciare per sistemare, in ordine: prima cio' che fa da solo."""
     dove = f'"{percorso}"'
@@ -182,6 +212,9 @@ def _comandi(percorso: Path, r: dict) -> list[str]:
     if r.get("correggibili"):
         n = r["correggibili"]
         out.append(f"tcv fix {dove} --dry-run   (poi --yes: {n} correzion{'e sicura' if n == 1 else 'i sicure'})")
+    for v in (r.get("aggiornare_a_mano") or [])[:5]:
+        out.append(f"aggiornare a mano {v['aggiorna']}: porta {', '.join(v['porta'][:3])} ({v['gravita']}), "
+                   "corretto solo in una versione principale nuova; cercare una versione che lo usi, poi i test")
     if r.get("installabili"):
         out.append(f"tcv setup --only {','.join(r['installabili'])}")
     for nome, come in (r.get("a_mano") or {}).items():

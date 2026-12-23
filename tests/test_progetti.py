@@ -147,3 +147,19 @@ def test_missing_tools_split_by_what_this_computer_can_install(monkeypatch):
     assert comandi[0] == "tcv setup --only gitleaks"
     assert comandi[1] == "swiftlint: qui non si installa da solo; serve la toolchain di Swift"
     assert comandi[2].startswith("non riusciti nell'ultima verifica: mypy")
+
+
+def test_direct_dependencies_to_upgrade_by_hand():
+    def f(pkg, ver, fixed, nota, sev="high"):
+        return {"category": "dependency", "package": pkg, "version": ver, "fixed_in": fixed, "severity": sev,
+                "notes": [nota]}
+    attivi = [f("jszip", "2.7.0", "3.8.0", "Catena: arriva da zip-local@0.3.5 (...): si sistema aggiornando zip-local"),
+              f("jszip", "2.7.0", "3.8.0", "Catena: arriva da zip-local@0.3.5 (...): si sistema aggiornando zip-local",
+                "medium"),
+              f("ws", "8.1.0", "8.23.0", "Catena: arriva da x@1.0.0 (...): si sistema aggiornando x"),  # tcv fix
+              f("lodash", "3.0.0", "4.17.21", "Catena: lodash@3.0.0 e' una dipendenza diretta del progetto", "low")]
+    assert progetti._da_aggiornare(attivi) == [
+        {"aggiorna": "zip-local", "porta": ["jszip 2.7.0"], "gravita": "high"},
+        {"aggiorna": "lodash", "porta": ["lodash 3.0.0"], "gravita": "low"}]
+    comandi = progetti._comandi(Path("p"), {"aggiornare_a_mano": progetti._da_aggiornare(attivi)})
+    assert comandi[0].startswith("aggiornare a mano zip-local: porta jszip 2.7.0 (high)")

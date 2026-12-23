@@ -39,7 +39,10 @@ Se mancano strumenti utili, chiedi se installarli (`tcv setup --dry-run` mostra 
 
 1. `tcv verifica <progetto> --no-installa`.
 2. Correzioni automatiche sicure: `tcv fix <progetto> --dry-run`, mostra il diff, poi `tcv fix <progetto> --yes`
-   (azioni GitHub bloccate allo SHA, versioni dei requisiti, digest delle immagini Docker).
+   (azioni GitHub bloccate allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti,
+   digest delle immagini Docker, dipendenze vulnerabili nella stessa versione principale). Le righe «Non corretto»
+   dicono cosa resta a mano: per un salto di versione principale dicono anche da quale dipendenza diretta arriva il
+   pacchetto («si sistema aggiornando svgo»). Riferiscile all'utente; non aggiornare a mano senza il suo si'.
 3. Revisione: **sei tu il revisore**, senza API e senza costi. Prendi i risultati da rivedere, dal piu' urgente:
    ```
    tcv risultati.list da_rivedere=true --limit 20 --data <progetto>
@@ -64,7 +67,10 @@ tcv progetti verifica --apri
 ```
 
 `tcv progetti aggiungi <cartella>` o `tcv progetti aggiungi github:Z0CC0/<nome>` per aggiungerne uno. Riferisci i
-progetti piu' a rischio (prima riga del cruscotto) e il percorso del cruscotto.
+progetti piu' a rischio (prima riga del cruscotto) e il percorso del cruscotto. Per un progetto,
+`tcv progetti.read progetto=<nome> --json` da' in `data.comandi` cosa fare (correzioni sicure, dipendenze dirette da
+aggiornare a mano in `aggiornare_a_mano`, workflow di TCV vecchio in `ci_vecchia`, strumenti da installare); per i
+progetti GitHub i comandi vanno lanciati sulla copia dell'utente, non su quella di TCV.
 
 ### «Metti TCV nella CI di questo progetto»
 
@@ -81,7 +87,17 @@ repository GitHub privati dello stesso proprietario di TCV e consuma minuti di G
 tcv scan <progetto> --only guida --format json,md --no-history
 ```
 
-Poi leggi i problemi in `tcv-report/report.md`: ognuno cita la sezione della GUIDA (es. 2.18).
+Poi leggi i problemi in `tcv-report/report.md`: ognuno cita la sezione della guida (THE COMMAND v8, o la GUIDA v7
+per i programmi in italiano). Con `TCV_COMMAND_CHECK=<percorso di conformance/check.py>` usa il controllo ufficiale di
+THE COMMAND. Per i programmi con un motore TCV non tocca mai quello acceso della persona: usa una porta sua e, se
+`conformance.json` lo descrive, un motore di prova su dati provvisori.
+
+### Cosa sa leggere
+
+Oltre al codice sorgente (Python, JS/TS, Rust, Go, C/C++, Java, Kotlin, Swift, C#, PHP, Ruby, shell, MQL degli Expert
+Advisor) TCV legge i programmi compilati nel progetto (`binari`: protezioni, firma, funzioni pericolose; `capa`: il
+codice macchina, file fino a 10 MB) e i workflow di GitHub Actions (`zizmor`). Il codice generato o minificato e i
+falsi allarmi noti scendono a info con il perche' nelle note: leggi le note prima di giudicare un risultato.
 
 ### Domande sui risultati
 

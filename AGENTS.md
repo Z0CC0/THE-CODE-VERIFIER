@@ -49,7 +49,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `progetti.aggiungi sorgente=github:Z0CC0/THE-QUANT` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
 | `strumenti.list stato=missing` | cosa manca e come installarlo |
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
-| `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, versioni dei requisiti, digest delle immagini); elenco prima, poi applica |
+| `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti, digest delle immagini, dipendenze vulnerabili nella stessa versione principale); elenco prima, poi applica; `data.non_corretti` dice cosa resta a mano e da quale dipendenza diretta arriva |
 | `risultati.esporta formati=md,sarif` | riscrive il report in altri formati senza rifare la scansione |
 
 ## Uno script `run`

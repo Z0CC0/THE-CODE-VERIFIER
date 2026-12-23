@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.6] - 2026-12-24
+
+### In breve
+
+La skill per Claude Code e AGENTS.md raccontano le novita' degli ultimi giri: cosa corregge `tcv fix`, cosa resta a mano e da dove arriva, i comandi del cruscotto per ogni progetto, i programmi compilati, i workflow, il motore di prova.
+
+- **AI**: la skill spiega le righe «Non corretto» di `tcv fix` (con la dipendenza diretta da aggiornare), `progetti.read` (`comandi`, `aggiornare_a_mano`, `ci_vecchia`), cosa sa leggere TCV e che le note spiegano perche' un risultato e' sceso a info.
+- **AI**: AGENTS.md elenca tutte le correzioni automatiche e `data.non_corretti`.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.5] - 2026-12-24
 
 ### In breve

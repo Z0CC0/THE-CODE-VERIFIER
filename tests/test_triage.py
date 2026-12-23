@@ -221,3 +221,26 @@ def test_known_public_keys_and_firebase_web_config(tmp_path):
     assert pubblica.status is Status.SUPPRESSED and "Google Traduttore" in pubblica.notes[-1]
     assert firebase.status is Status.ACTIVE and firebase.severity is Severity.LOW and "Firebase" in firebase.notes[-1]
     assert vera.status is Status.ACTIVE and vera.severity is Severity.HIGH
+
+
+def test_js_rules_that_need_outside_input(tmp_path):
+    """path.join / RegExp con una variabile: info in uno script senza ingressi dalla rete, restano in un server."""
+    ctx = _ctx_with(tmp_path, {
+        "hook.mjs": "import path from 'node:path';\nconst root = process.cwd();\n"
+                    "const p = path.join(root, name);\nconst re = new RegExp(`^${k}:`);\n",
+        "server.js": "const app = express();\napp.get('/f', (req, res) => {\n"
+                     "  res.sendFile(path.join(base, req.query.f));\n});\n",
+        "lsp.mjs": "const s = String(x).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst re = new RegExp(s);\n",
+    })
+    rid = "javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal"
+    rx = "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp"
+    locale = F(tool="opengrep", rule_id=rid, path="hook.mjs", line=3, severity=Severity.MEDIUM)
+    regexp = F(tool="opengrep", rule_id=rx, path="hook.mjs", line=4, severity=Severity.MEDIUM)
+    argv = F(tool="opengrep", rule_id="tcv-js-external-to-path", path="hook.mjs", line=3, severity=Severity.MEDIUM)
+    server = F(tool="opengrep", rule_id=rid, path="server.js", line=3, severity=Severity.MEDIUM)
+    escape = F(tool="opengrep", rule_id=rx, path="lsp.mjs", line=2, severity=Severity.MEDIUM)
+    triage([locale, regexp, argv, server, escape], ctx, Config())
+    assert locale.severity is regexp.severity is argv.severity is Severity.INFO
+    assert "nessun ingresso dalla rete" in locale.notes[-1] and "terminale" in argv.notes[-1]
+    assert server.severity is Severity.MEDIUM
+    assert escape.severity is Severity.INFO and "escape" in escape.notes[-1]

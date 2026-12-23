@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.8] - 2026-12-23
+
+### In breve
+
+Nei progetti JavaScript le regole generiche di Semgrep non schiacciano piu' la sicurezza degli script locali: ATLAS-max passa da 8 a 32, ATLAS da 11 a 49, THE-CORD da 11 a 18, senza nascondere niente.
+
+- **Analisi**: `path.join`/`path.resolve`, `new RegExp` e i nomi di file con una variabile scendono a info quando il file non riceve niente dalla rete (nessun server o richiesta HTTP, `fetch`, indirizzo della pagina, messaggi tra finestre, IPC di Electron): li sceglie chi lancia il programma.
+- **Analisi**: lo stesso per la regola di TCV sui percorsi da dati esterni, quando i dati possono venire solo dal terminale o dall'ambiente.
+- **Analisi**: `new RegExp` su un testo passato per l'escape dei caratteri speciali scende a info ovunque.
+- I file che ricevono dati dalla rete restano com'erano; tutti gli avvisi restano nel report, con il perche'.
+
 ## [0.5.7] - 2026-12-23
 
 ### In breve

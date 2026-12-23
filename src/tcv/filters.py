@@ -301,6 +301,51 @@ def explain_public_keys(findings: list[Finding], ctx: ProjectContext) -> None:
                             steps=f.severity.rank - Severity.LOW.rank)
 
 
+_JS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
+# Cio' che porta dentro un file JavaScript dati scelti da altri: un server o una richiesta HTTP, l'indirizzo
+# della pagina, i messaggi tra finestre, l'IPC di Electron, i dati scaricati.
+_INGRESSI_RETE = re.compile(
+    r"\b(?:req|request)\s*\.\s*(?:query|body|params|headers|cookies|url|originalUrl|path|files?)\b"
+    r"|\bctx\s*\.\s*(?:request|query|params)\b"
+    r"|\bcreateServer\s*\(|\bexpress\s*\(|\bfastify\s*\(|\bnew\s+Koa\b|\bnew\s+Hono\b|\bWebSocketServer\b"
+    r"|\b(?:app|router|server|fastify)\s*\.\s*(?:get|post|put|patch|delete|all|use|route|register)\s*\("
+    r"|\b(?:location|document)\s*\.\s*(?:search|hash|href|URL|referrer|pathname)\b|\bsearchParams\b"
+    r"|addEventListener\s*\(\s*['\"]message|\.onmessage\b|\bipcMain\s*\.\s*(?:on|handle)\b"
+    r"|\bfetch\s*\(|\baxios\b|\bgot\s*\(|\bhttps?\s*\.\s*(?:get|request)\s*\(|\bnew\s+WebSocket\s*\("
+    r"|\bexport\s+(?:async\s+)?function\s+(?:GET|POST|PUT|PATCH|DELETE|loader|action)\b|\bNextRequest\b")
+# Regole di Semgrep che descrivono un rischio solo se chi sta fuori sceglie il valore (percorso, espressione)
+_SOLO_CON_INGRESSI = ("path-join-resolve-traversal", "detect-non-literal-regexp", "detect-non-literal-fs-filename")
+_ESCAPE_REGEXP = re.compile(r"\$&|escapeReg|escape_?regex|escapeStringRegexp|escapeRegExp", re.I)
+
+
+def explain_local_js(findings: list[Finding], ctx: ProjectContext) -> None:
+    """JavaScript/TypeScript: le regole che vogliono un valore scelto da altri, in un file che non riceve niente
+    dalla rete (uno script, un hook, uno strumento da terminale), scendono a info con il perche'."""
+    ingressi: dict[str, bool] = {}
+    for f in findings:
+        if f.status is Status.SUPPRESSED or not f.path or not f.path.lower().endswith(_JS):
+            continue
+        rid = f.rule_id.lower()
+        generica = rid.endswith(_SOLO_CON_INGRESSI) and f.tool == "opengrep"
+        propria = rid == "tcv-js-external-to-path"
+        if not (generica or propria) or f.severity is Severity.INFO:
+            continue
+        righe = _file_lines(ctx, f)
+        if rid.endswith("detect-non-literal-regexp") and f.line and _ESCAPE_REGEXP.search(
+                "\n".join(righe[max(0, f.line - 4):f.line])):
+            f.downgrade("il testo passa per l'escape dei caratteri speciali prima di diventare un'espressione "
+                        "regolare", steps=f.severity.rank)
+            continue
+        if f.path not in ingressi:
+            ingressi[f.path] = bool(_INGRESSI_RETE.search("\n".join(righe)))
+        if ingressi[f.path]:
+            continue
+        perche = ("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma"
+                  if propria else "regola di revisione di Semgrep: il valore non lo sceglie chi sta fuori")
+        f.downgrade(f"{perche}; nel file non c'e' nessun ingresso dalla rete (server o richieste HTTP, fetch, "
+                    "indirizzo della pagina, messaggi, IPC di Electron)", steps=f.severity.rank)
+
+
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg)
     mark_tests(findings, ctx)
@@ -310,5 +355,6 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_known_patterns(findings, ctx)
     soften_mypy_without_config(findings, ctx)
     explain_public_keys(findings, ctx)
+    explain_local_js(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

@@ -485,6 +485,8 @@ Ogni caso lascia una nota nel risultato, che resta nel report:
 | `B608` e SQL composto | un gradino in meno | se i valori passano come parametri (`?`, `%s`, `:nome`, anche in una variabile messa poco sopra); resta da controllare che i nomi di colonna non vengano da fuori |
 | `except: pass` / `continue` con un commento accanto | gravita' info | l'errore e' ignorato di proposito e il motivo e' scritto |
 | http verso 127.0.0.1 o localhost | soppresso | i dati non escono dal computer |
+| JavaScript/TypeScript: `path.join`, `new RegExp` o un percorso dal terminale con una variabile, in un file senza ingressi dalla rete (nessun server o richiesta HTTP, `fetch`, indirizzo della pagina, messaggi tra finestre, IPC di Electron) | info | in uno script, un hook o uno strumento da terminale il valore lo sceglie chi lancia il programma, non chi sta fuori |
+| `new RegExp` su un testo passato per l'escape dei caratteri speciali (`'\\$&'`, `escapeRegExp`) | info | l'espressione non si puo' manipolare |
 | una chiave pubblica nota (per ora: quella di Google Traduttore usata da Vencord) | soppresso | sta nel codice pubblico di tutti i client di quel servizio; TCV la riconosce dall'impronta SHA-256, cosi' la chiave non e' scritta in TCV |
 | una chiave di Google in `apiKey` della configurazione web di Firebase | gravita' low | e' pubblica per natura (la usa il browser): contano le regole di Firebase e le limitazioni della chiave |
 

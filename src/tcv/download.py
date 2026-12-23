@@ -119,6 +119,13 @@ CATALOG: dict[str, Source] = {
     # su Windows SwiftLint vuole la toolchain di Swift (sourcekitdInProc.dll): il binario da solo non parte
     # cppcheck pubblica per Windows solo l'installatore .msi: TCV ne estrae i file (msiexec /a), senza installarlo
     "cppcheck": Source("cppcheck-opensource/cppcheck", {("windows", "x64"): r"cppcheck-[\d.]+-x64-Setup\.msi"}, "cppcheck"),
+    "capa": Source("mandiant/capa", {
+        ("windows", "x64"): r"capa-v[\d.]+-windows\.zip",
+        ("linux", "x64"): r"capa-v[\d.]+-linux\.zip",
+        ("linux", "arm64"): r"capa-v[\d.]+-linux-arm64\.zip",
+        ("macos", "x64"): r"capa-v[\d.]+-macos\.zip",
+        ("macos", "arm64"): r"capa-v[\d.]+-macos-arm64\.zip",
+    }, "capa"),
     "swiftlint": Source("realm/SwiftLint", {
         ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
         ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",

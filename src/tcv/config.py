@@ -55,6 +55,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "trivy": {"misconfig"},
     "phpstan": {"level"},
     "flawfinder": {"minlevel"},
+    "capa": {"max_mb"},
     "spotbugs": {"classes", "findsecbugs_jar"},
     "suppress": {"rule", "reason", "path", "tool"},
 }
@@ -173,6 +174,7 @@ class Config:
     trivy_misconfig: str = "auto"          # auto: only when checkov is not installed
     phpstan_level: int = 5
     flawfinder_minlevel: int = 2
+    capa_max_mb: int = 10                  # capa legge il codice macchina: lento sui file grandi
     spotbugs_classes: list[str] = field(default_factory=list)
     spotbugs_plugin: str | None = None
     source: Path | None = None
@@ -197,6 +199,7 @@ class Config:
             "trivy": {"misconfig": self.trivy_misconfig},
             "phpstan": {"level": self.phpstan_level},
             "flawfinder": {"minlevel": self.flawfinder_minlevel},
+            "capa": {"max_mb": self.capa_max_mb},
             "spotbugs": {"classes": self.spotbugs_classes, "findsecbugs_jar": self.spotbugs_plugin},
             "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason}
                          for s in self.suppressions],
@@ -290,6 +293,7 @@ def _from_dict(data: dict) -> Config:
     trivy = data.get("trivy", {})
     phpstan = data.get("phpstan", {})
     flaw = data.get("flawfinder", {})
+    capa = data.get("capa", {})
     spot = data.get("spotbugs", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
@@ -331,6 +335,7 @@ def _from_dict(data: dict) -> Config:
         trivy_misconfig="auto" if misconfig == "auto" else ("on" if misconfig else "off"),
         phpstan_level=_int(phpstan.get("level", 5), "[phpstan].level", 0, 10),
         flawfinder_minlevel=_int(flaw.get("minlevel", 2), "[flawfinder].minlevel", 0, 5),
+        capa_max_mb=_int(capa.get("max_mb", 10), "[capa].max_mb", 1, 1000),
         spotbugs_classes=_str_list(spot.get("classes", []), "[spotbugs].classes"),
         spotbugs_plugin=spot.get("findsecbugs_jar") or None,
         warnings=_unknown_keys(data),

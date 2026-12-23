@@ -393,8 +393,12 @@ class Cppcheck(Tool):
 
     def executable(self):
         # The Windows installer does not add its folder to PATH.
+        # Una copia nel PATH senza la cartella cfg (Strawberry Perl ne ha una) non deve nascondere quella
+        # scaricata da TCV ne' quella installata.
+        from tcv.download import find
         installed = Path(os.environ.get("ProgramFiles", "")) / "Cppcheck" / "cppcheck.exe"
-        candidates = [which("cppcheck"), str(installed) if current_os() == "windows" and installed.is_file() else None]
+        candidates = [which("cppcheck"), find("cppcheck"),
+                      str(installed) if current_os() == "windows" and installed.is_file() else None]
         return next((c for c in candidates if c and _cppcheck_works(c)), None)
 
     def applicable(self, ctx):

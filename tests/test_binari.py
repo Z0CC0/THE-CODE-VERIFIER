@@ -149,3 +149,46 @@ def test_binary_saved_in_git_with_source_next_to_it(tmp_path):
     assert detail == "1 programmi compilati letti"
     assert [(f.rule_id, f.path) for f in findings] == [("binario-nel-repository", "app/x.exe")]
     assert "Cargo.toml" in findings[0].message
+
+
+CAPA_JSON = {"meta": {"version": "10.0.0"}, "rules": {
+    "inject shellcode using CreateRemoteThread": {"meta": {"namespace": "host-interaction/process/inject",
+                                                            "attack": [{"id": "T1055"}]}},
+    "write process memory": {"meta": {"namespace": "host-interaction/process/inject"}},
+    "log keystrokes via polling": {"meta": {"namespace": "collection/keylog", "attack": [{"id": "T1056.001"}]}},
+    "check for debugger via API": {"meta": {"namespace": "anti-analysis/anti-debugging/debugger-detection"}},
+    "reference analysis tools strings": {"meta": {"namespace": "anti-analysis"}},
+    "parse PE header": {"meta": {"namespace": "load-code/pe"}},
+    "contain loop": {"meta": {"lib": True}},
+}}
+
+
+def test_parse_capa_keeps_security_capabilities():
+    import json as _json
+    from tcv.tools.capa import parse_capa
+    out = {f.rule_id: f for f in parse_capa(_json.dumps(CAPA_JSON), "bin/x.dll")}
+    assert set(out) == {"capa-iniezione", "capa-tasti", "capa-anti-debug"}
+    assert out["capa-iniezione"].severity is Severity.MEDIUM and "T1055" in out["capa-iniezione"].message
+    assert "write process memory" in out["capa-iniezione"].message and out["capa-iniezione"].path == "bin/x.dll"
+    assert out["capa-anti-debug"].severity is Severity.INFO
+
+
+def test_capa_skips_large_files_and_says_so(tmp_path, monkeypatch):
+    from tcv.config import Config
+    from tcv.context import build_context
+    from tcv.runner import ProcResult
+    from tcv.tools import capa
+    (tmp_path / "piccolo.dll").write_bytes(pe({"kernel32.dll": ["Sleep"]}, dll=True))
+    (tmp_path / "grande.exe").write_bytes(pe({"kernel32.dll": ["Sleep"]}) + b"\0" * (2 * 1024 * 1024))
+    (tmp_path / "finto.dll").write_bytes(b"non e' un programma")
+    lanciati = []
+
+    def finto_run(cmd, **kw):
+        lanciati.append(cmd[-1])
+        import json as _json
+        return ProcResult(0, _json.dumps(CAPA_JSON), "", False)
+    monkeypatch.setattr(capa, "run", finto_run)
+    findings, detail = capa.Capa().scan("capa", build_context(tmp_path), Config(capa_max_mb=1), tmp_path)
+    assert [p.replace("\\", "/").rsplit("/", 1)[-1] for p in lanciati] == ["piccolo.dll"]
+    assert detail.startswith("1 programmi letti; saltati (oltre [capa].max_mb = 1") and "grande.exe (2 MB)" in detail
+    assert {f.rule_id for f in findings} == {"capa-iniezione", "capa-tasti", "capa-anti-debug"}

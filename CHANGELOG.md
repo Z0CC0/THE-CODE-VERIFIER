@@ -10,11 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
-## [0.6.0] - 2026-12-23
+## [0.6.1] - 2026-12-23
 
 ### In breve
 
-THE CODE VERIFIER legge anche i programmi compilati che stanno nei progetti (.exe, .dll, .so): protezioni, firma, capacita' pericolose, segreti nascosti dentro, senza eseguirli e senza dipendenze.
+THE CODE VERIFIER legge anche i programmi compilati che stanno nei progetti (.exe, .dll, .so): le intestazioni con un lettore suo (protezioni, firma, capacita' pericolose, segreti nascosti dentro) e il codice macchina con capa di Mandiant, senza eseguirli.
+
+- **Analisi**: nuovo strumento `capa` (Mandiant), scaricato da TCV con l'impronta controllata: riconosce iniezione in altri processi, codice caricato in memoria, registrazione dei tasti, avvio automatico, anti-analisi, cancellazione dei backup; una voce per tipo e per file, con le regole e le tecniche ATT&CK.
+- **Analisi**: capa e' lento sui file grandi (piu' di 10 minuti per un programma Go da 20 MB): oltre `[capa] max_mb` (10 MB, da `.tcv.toml`) il file si salta e il dettaglio dello strumento lo dice.
+- **Corretto**: allo scadere del tempo TCV fermava solo il programma lanciato, non i suoi figli: con gli eseguibili che ripartono in un processo figlio (capa, altri fatti con PyInstaller) il figlio restava acceso e TCV aspettava per sempre. Ora si ferma tutto il gruppo di processi, anche con Ctrl+C.
+- **Corretto**: su Windows una copia di cppcheck nel PATH che non funziona (quella di Strawberry Perl) nascondeva quella scaricata da TCV.
+- **Versione**: la 0.6.0 e' stata numerata a mano e non rispetta lo schema delle versioni di TCV (la CI l'ha fermata, la release su GitHub non e' uscita): le stesse modifiche sono qui.
 
 - **Analisi**: nuovo strumento interno `binari`, con un lettore PE (Windows) ed ELF (Linux) scritto in TCV: intestazioni, sezioni, funzioni di sistema importate, testi dentro il file.
 - **Analisi**: protezioni spente (ASLR e DEP/NX medium; CFG, PIE, RELRO low o info) e `.exe` senza firma digitale.

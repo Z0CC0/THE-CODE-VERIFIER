@@ -13,7 +13,8 @@ from tcv.tools.base import Tool
 
 _REQ_SKIP = re.compile(r"^\s*(#|-r|-c|--|-e|$)")
 _PINNED = re.compile(r"===?\s*[\w.*+!-]+")
-_USES = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)", re.M)
+_USES = re.compile(r"^[ \t]*-?[ \t]*uses:[ \t]*([^\s#]+)", re.M)  # [ \t]: \s andrebbe a capo e sbaglierebbe la riga
+_UFFICIALI = ("actions/", "github/")  # le azioni di GitHub stesso
 _SHA = re.compile(r"@[0-9a-f]{40}$")
 # FROM [--platform=...] image [AS name]
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", re.M | re.I)
@@ -86,11 +87,16 @@ def check_workflow(rel: str, text: str) -> list[Finding]:
         if ref.startswith("./") or ref.startswith("docker://"):
             continue
         if not _SHA.search(ref):
-            line = text.count("\n", 0, m.start()) + 1
+            line = text.count("\n", 0, m.start(1)) + 1
+            ufficiale = ref.lower().startswith(_UFFICIALI)
             out.append(Finding(
                 tool="supplychain", rule_id="unpinned-action",
-                message=f"Azione CI non bloccata a uno SHA: {ref}",
-                severity=Severity.LOW, category=Category.SUPPLY_CHAIN,
+                message=(f"Azione CI non bloccata a uno SHA: {ref}"
+                         + (" (azione di GitHub stesso)" if ufficiale else
+                            ": chi controlla quel repository puo' cambiare il codice che gira nella tua CI, "
+                            "con i suoi segreti (come tj-actions/changed-files nel 2025)")
+                         + "; tcv fix la blocca allo SHA di oggi"),
+                severity=Severity.LOW if ufficiale else Severity.MEDIUM, category=Category.SUPPLY_CHAIN,
                 path=rel, line=line, cwe=["CWE-829", "CWE-1357"],
             ))
     return out

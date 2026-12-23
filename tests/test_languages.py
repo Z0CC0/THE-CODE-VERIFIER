@@ -110,7 +110,8 @@ def test_new_tools_registered_and_flags():
     for name in ("pmd", "spotbugs", "phpstan", "psalm", "rubocop", "brakeman", "flawfinder", "dotnet",
                  "supabase"):
         assert name in tools
-    for name in ("clippy", "eslint", "phpstan", "psalm", "rubocop", "dotnet", "tests"):
+    # eslint no: con --untrusted usa le regole di TCV invece della configurazione del progetto
+    for name in ("clippy", "phpstan", "psalm", "rubocop", "dotnet", "tests"):
         assert tools[name].runs_project_code, name
     for name in ("trivy", "opengrep", "osv-scanner", "pip-audit", "dependencies", "gitleaks"):
         assert not tools[name].cacheable, name  # databases or rules that change on their own
@@ -136,3 +137,38 @@ def test_cppcheck_downloaded_copy_wins_over_a_broken_one_on_path(monkeypatch):
     monkeypatch.setattr(download, "find", lambda n: "C:/tcv/strumenti/cppcheck/cppcheck.exe")
     monkeypatch.setattr(extra, "_cppcheck_works", lambda exe: "strumenti" in exe)
     assert extra.Cppcheck().executable() == "C:/tcv/strumenti/cppcheck/cppcheck.exe"
+
+
+def test_eslint_uses_tcv_rules_without_a_project_config_or_when_untrusted(tmp_path, monkeypatch):
+    import json as _json
+    from tcv.config import Config
+    from tcv.context import build_context
+    from tcv.runner import ProcResult
+    from tcv.tools import extra
+    lanciati = []
+
+    def finto_run(cmd, **kw):
+        lanciati.append(cmd)
+        return ProcResult(0, _json.dumps([{"filePath": str(tmp_path / "a.mjs"), "messages": [
+            {"ruleId": "no-dupe-keys", "severity": 2, "message": "Duplicate key 'a'.", "line": 1},
+            {"ruleId": None, "fatal": True, "severity": 2, "message": "Parsing error", "line": 3}]}]), "")
+    monkeypatch.setattr(extra, "run", finto_run)
+    monkeypatch.setattr(extra, "which", lambda *n: "eslint")
+    (tmp_path / "a.mjs").write_text("const o = {a: 1, a: 2};\n", encoding="utf-8")
+    t = extra.ESLint()
+    ctx = build_context(tmp_path)
+    assert t.applicable(ctx)[0]
+    findings, detail = t.scan("eslint", ctx, Config(), tmp_path)
+    assert "-c" in lanciati[-1] and lanciati[-1][lanciati[-1].index("-c") + 1].endswith("eslint-difetti.mjs")
+    assert [(f.rule_id, f.line) for f in findings] == [("no-dupe-keys", 1)] and "regole di difetti di TCV" in detail
+    (tmp_path / "eslint.config.js").write_text("export default [];\n", encoding="utf-8")
+    ctx = build_context(tmp_path)
+    t.applicable(ctx)
+    t.scan("eslint", ctx, Config(), tmp_path)
+    assert "-c" not in lanciati[-1]                       # la configurazione del progetto
+    t.scan("eslint", ctx, Config(untrusted=True), tmp_path)
+    assert "-c" in lanciati[-1]                           # progetto non fidato: le regole di TCV
+    solo_ts = tmp_path / "ts"
+    solo_ts.mkdir()
+    (solo_ts / "a.ts").write_text("export const a = 1;\n", encoding="utf-8")
+    assert not t.applicable(build_context(solo_ts))[0]

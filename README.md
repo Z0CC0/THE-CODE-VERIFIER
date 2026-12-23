@@ -31,7 +31,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `mypy` | Controllo dei tipi su tutto il progetto: errori tra file diversi, valori `None` usati come numeri | `pip install mypy` |
 | `vulture` | Codice irraggiungibile e funzioni mai usate | `pip install vulture` |
 | `clippy` | Linter Rust, consapevole della piattaforma | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
-| `eslint` | JS/TS, solo se il progetto ha una configurazione ESLint | `npm install --save-dev eslint` |
+| `eslint` | JavaScript/TypeScript: con la configurazione ESLint del progetto; se il progetto non ne ha una (o non e' fidato), con le regole di difetti di TCV (`src/tcv/rules/eslint-difetti.mjs`: chiavi doppie, `typeof` sbagliati, `NaN` confrontato, `finally` che inghiotte gli errori, codice irraggiungibile... niente stile) sui file JavaScript | `tcv setup --only eslint` (npm, senza script) |
 | `cppcheck` | C/C++ | Windows: `winget install Cppcheck.Cppcheck` - macOS: `brew install cppcheck` |
 | `flawfinder` | C/C++: funzioni di libreria rischiose (`strcpy`, `sprintf`, `system`), falsi positivi probabili esclusi | `pip install flawfinder` |
 | `pmd` | Java: errori probabili, concorrenza, sicurezza (senza le regole di stile) | macOS: `brew install pmd` - altrove: [pmd.github.io](https://pmd.github.io) (richiede Java) |
@@ -65,7 +65,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `zizmor` | Workflow di GitHub Actions ([zizmor](https://docs.zizmor.sh)): testi scelti da altri dentro i comandi (`${{ github.event.issue.title }}` in un `run:`), trigger pericolosi (`pull_request_target`, `workflow_run`), permessi piu' larghi del necessario, il token lasciato nella cartella da `actions/checkout`, cache avvelenabili. Con `GH_TOKEN` anche i controlli online (azioni con vulnerabilita' note, commit estranei al repository dell'azione) | `tcv setup --only zizmor` |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
-Gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet, tests) sono segnati in `tcv tools` e saltati con `--untrusted`. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
+Gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, tests) sono segnati in `tcv tools` e saltati con `--untrusted`; eslint con `--untrusted` ignora la configurazione del progetto (che e' codice) e usa le regole di difetti di TCV. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
 
 `tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
 

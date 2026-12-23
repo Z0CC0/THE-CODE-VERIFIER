@@ -10,6 +10,18 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.0] - 2026-12-23
+
+### In breve
+
+THE CODE VERIFIER legge anche i programmi compilati che stanno nei progetti (.exe, .dll, .so): protezioni, firma, capacita' pericolose, segreti nascosti dentro, senza eseguirli e senza dipendenze.
+
+- **Analisi**: nuovo strumento interno `binari`, con un lettore PE (Windows) ed ELF (Linux) scritto in TCV: intestazioni, sezioni, funzioni di sistema importate, testi dentro il file.
+- **Analisi**: protezioni spente (ASLR e DEP/NX medium; CFG, PIE, RELRO low o info) e `.exe` senza firma digitale.
+- **Analisi**: funzioni che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema, scaricare ed eseguire programmi; file compressi o offuscati (UPX, Themida, VMProtect...); token e chiavi dentro il file (senza riportarne il valore).
+- **Catena di fornitura**: un programma compilato salvato in git; se il sorgente e' accanto (Cargo.toml, CMakeLists.txt, progetto Visual Studio...) TCV consiglia di costruirlo nella CI e pubblicarlo come release.
+- **Effetto**: su THE-QUANT segnala `desktop/THE QUANT.exe`, salvato in git accanto al suo Cargo.toml, senza firma e senza CFG.
+
 ## [0.5.9] - 2026-12-23
 
 ### In breve

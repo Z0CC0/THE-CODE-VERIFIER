@@ -2,6 +2,7 @@ import re
 from importlib.metadata import entry_points
 
 from tcv.tools.bandit import Bandit
+from tcv.tools.binari import Binari
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
 from tcv.tools.complexity import Complexity
@@ -43,7 +44,7 @@ def builtin_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Supabase(), Guida(),
+        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),
     ]

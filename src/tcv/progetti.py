@@ -200,7 +200,7 @@ def _da_aggiornare(attivi: list[dict]) -> list[dict]:
         cosa = f"{f.get('package')} {f.get('version')}"
         if cosa not in voce["porta"]:
             voce["porta"].append(cosa)
-        if _GRAVI.get(f.get("severity"), 0) > _GRAVI.get(voce["gravita"], 0):
+        if _GRAVI.get(str(f.get("severity")), 0) > _GRAVI.get(voce["gravita"], 0):
             voce["gravita"] = f.get("severity")
     return sorted(per.values(), key=lambda v: (-_GRAVI.get(v["gravita"], 0), v["aggiorna"]))
 

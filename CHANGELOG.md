@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.4] - 2026-12-24
+
+### In breve
+
+Tre difetti nelle novita' degli ultimi giri, trovati rileggendo il codice: il motore di prova poteva bloccare TCV per sempre, ESLint 8 falliva con un messaggio incomprensibile, e restavano alcuni errori di tipo.
+
+- **Corretto**: un motore di prova che non stampa niente e non si chiude bloccava la verifica per sempre (la lettura della riga di pronto non scadeva mai); ora si legge in un thread e dopo 45 secondi si va avanti.
+- **Corretto**: le regole ESLint di TCV vogliono ESLint 9 o piu'; con ESLint 8 ora lo strumento lo dice con il comando per aggiornarlo, invece di fallire su un'opzione sconosciuta.
+- **TCV su se stesso**: corretti gli errori di tipo rimasti nelle parti nuove (motore di prova, cppcheck, osv, cruscotto).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.3] - 2026-12-24
 
 ### In breve

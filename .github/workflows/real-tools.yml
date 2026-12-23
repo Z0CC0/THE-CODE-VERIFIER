@@ -32,6 +32,8 @@ jobs:
       TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,flawfinder,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit,pmd,spotbugs,phpstan,psalm,rubocop,brakeman,dotnet
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false   # il token non resta nella cartella per i passi dopo
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
@@ -50,6 +52,7 @@ jobs:
           get phpstan/phpstan 'phpstan.phar' "$HOME/bin/phpstan" &
           get vimeo/psalm 'psalm.phar' "$HOME/bin/psalm" &
           sudo gem install --silent --no-document rubocop brakeman &
+          # tcv: ignore[adhoc-packages] qui si provano apposta le ultime versioni degli scanner
           npm install --global --silent eslint &
           python -m pip install --quiet -e ".[dev,scanners]" checkov pip-audit flawfinder &
           (sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck shellcheck) &
@@ -84,9 +87,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TCV_DOWNLOAD_TESTS: "1"
       # SwiftLint: su Windows vuole la toolchain di Swift, su Ubuntu 26.04 manca libxml2.so.2; si prova su macOS
-      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt,capa
+      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt,capa,zizmor
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false   # il token non resta nella cartella per i passi dopo
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
@@ -94,11 +99,11 @@ jobs:
       - name: Cartella degli strumenti
         shell: bash
         run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
-      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt,capa
+      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt,capa,zizmor
       - run: tcv tools
       - name: Gli strumenti scaricati funzionano
         shell: bash
-        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa"
+        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa or zizmor"
 
   setup:
     if: (github.event_name == 'workflow_dispatch' && !inputs.solo_linux) || startsWith(github.ref, 'refs/heads/ci/')
@@ -116,6 +121,8 @@ jobs:
       TCV_REAL_TOOLS: ${{ matrix.tools }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false   # il token non resta nella cartella per i passi dopo
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"

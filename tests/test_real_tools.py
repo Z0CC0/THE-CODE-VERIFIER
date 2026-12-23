@@ -47,6 +47,9 @@ CSPROJ = ('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <OutputType
 CSHARP = ("using System.Security.Cryptography;\n\npublic static class A\n{\n"
           "    public static byte[] H(byte[] d) => SHA1.HashData(d);\n}\n")
 
+ZIZMOR_WF = ("on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+             "      - run: echo \"${{ github.event.issue.title }}\"\n")
+
 # tool -> (files, expected rule, expected path, expected line or None)
 CASES = {
     "bandit": ({"a.py": "import pickle\npickle.loads(b'')\n"}, "B301", "a.py", 2),
@@ -80,6 +83,7 @@ CASES = {
     "brakeman": (RAILS, "SQL", "app/controllers/users_controller.rb", 3),
     "dotnet": ({"App.csproj": CSPROJ, "A.cs": CSHARP}, "CA5350", "A.cs", 5),
     "pip-audit": ({"requirements.txt": "jinja2==2.10\n"}, None, "requirements.txt", None),
+    "zizmor": ({".github/workflows/a.yml": ZIZMOR_WF}, "template-injection", ".github/workflows/a.yml", 6),
     "swiftlint": ({"a.swift": "let a: Any = 1\nlet b = a as! Int\n"}, "force_cast", "a.swift", 2),
     # senza classpath detekt salta le regole che vogliono i tipi (UnsafeCallOnNullableType): una che non li vuole
     "detekt": ({"src/a.kt": "fun f() {\n    System.gc()\n}\n"}, "ExplicitGarbageCollectionCall", "src/a.kt", 2),

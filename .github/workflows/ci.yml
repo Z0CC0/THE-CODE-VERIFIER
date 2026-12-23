@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/**"]   # ci/**: le prove prima di una release, su tutti i sistemi
   pull_request:
 
 permissions:
@@ -22,6 +22,8 @@ jobs:
           - { os: macos-latest,   python: "3.12" }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false   # il token non resta nella cartella per i passi dopo
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
@@ -51,16 +53,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false   # il token non resta nella cartella per i passi dopo
       - name: Run the composite action on this repository
         id: tcv
-        uses: ./
+        uses: ./  # tcv: ignore[self-repository] si prova proprio l'azione di questo commit
         with:
           only: bandit,ruff,supplychain,logic,complexity,dependencies,opengrep
           extra-tools: semgrep
           comment-on-pr: "false"
           upload-artifact: "false"
       - name: Check outputs
+        env:
+          SECURITY: ${{ steps.tcv.outputs.security }}
+          QUALITY: ${{ steps.tcv.outputs.quality }}
+          REPORT_DIR: ${{ steps.tcv.outputs.report-dir }}
         run: |
-          echo "security=${{ steps.tcv.outputs.security }} quality=${{ steps.tcv.outputs.quality }}"
-          test -n "${{ steps.tcv.outputs.security }}"
-          test -f "${{ steps.tcv.outputs.report-dir }}/report.sarif"
+          echo "security=$SECURITY quality=$QUALITY"
+          test -n "$SECURITY"
+          test -f "$REPORT_DIR/report.sarif"

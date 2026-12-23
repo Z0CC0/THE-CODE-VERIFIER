@@ -60,6 +60,7 @@ jobs:
       - uses: {CHECKOUT}
         with:
           fetch-depth: 0
+          persist-credentials: false   # il token non resta nella cartella mentre gira l'analisi
       - uses: {riferimento(sha)}
         with:
           # pull request: i file cambiati rispetto alla base; push: rispetto al push prima; il resto: tutto

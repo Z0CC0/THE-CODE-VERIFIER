@@ -23,6 +23,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false   # il token non resta nella cartella per i passi dopo
       - name: Nome dell'immagine
         run: |
           echo "IMG=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/the-code-verifier" >> "$GITHUB_ENV"

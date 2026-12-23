@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.2] - 2026-12-24
+
+### In breve
+
+Lo strumento `guida` non puo' piu' raggiungere il motore vero di un programma: su THE-QUANT parlava con il motore acceso sul PC (con i dati veri) e ne usciva con 5 falsi allarmi. Ora usa sempre una porta libera e, se il programma descrive il suo motore, ne avvia uno di prova su dati provvisori.
+
+- **Sicurezza**: per i programmi con un motore sempre acceso la variabile della porta (`<NOME>_PORT` e quella di `conformance.json`) punta a una porta libera: i controlli non arrivano mai al motore della persona. Erano letture e prove con `--dry-run`, ma non dovevano toccarlo.
+- **Analisi**: con `conformance.json` (chiave `engine`) `guida` avvia un motore di prova sulla porta libera e sui dati provvisori, fa i controlli e lo ferma; se non parte (mancano le sue librerie) lo dice e controlla cio' che si puo' a motore spento.
+- **Effetto**: su THE-QUANT i 5 problemi di `status` e `inspect` erano falsi; resta l'avviso informativo «motore spento».
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.1] - 2026-12-24
 
 ### In breve

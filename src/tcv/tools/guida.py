@@ -215,18 +215,79 @@ def controlla_lanciatori(root: Path, nome: str, ctx: ProjectContext) -> list[Fin
 
 
 # -------------------------------------------------------------- dinamico
+def _porta_libera() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
 class Terminale:
-    """Il comando da terminale del programma, lanciato come processo vero su dati provvisori."""
+    """Il comando da terminale del programma, lanciato come processo vero su dati provvisori.
+
+    Un programma con un motore sempre acceso (2.20) non deve mai raggiungere il motore vero della persona: la
+    variabile della porta (<NOME>_PORT e quella dichiarata in conformance.json) punta sempre a una porta libera.
+    Se conformance.json descrive il motore, se ne avvia uno di prova su quella porta e sui dati provvisori."""
 
     def __init__(self, root: Path, nome: str, dati: Path, timeout: int):
         self.root, self.nome, self.dati, self.timeout = root, nome, dati, timeout
         self.windows = sys.platform.startswith("win")
         self.lanciatore = root / (f"{nome}.cmd" if self.windows else f"{nome}.sh")
-        self.base = ["cmd", "/c", str(self.lanciatore)] if self.windows else [shutil.which("sh") or "/bin/sh",
-                                                                               str(self.lanciatore)]
+        self.base = self._base(self.lanciatore)
         self.env = {f"{nome.upper()}_PYTHON": sys.executable, f"{nome.upper()}_DATA": str(dati)}
+        self.motore_cfg: dict = {}
+        try:
+            cfg = json.loads((root / "conformance.json").read_text(encoding="utf-8"))
+            self.motore_cfg = cfg.get("engine") or {} if isinstance(cfg, dict) else {}
+        except (OSError, ValueError):
+            pass
+        self.porta = _porta_libera()
+        for var in {f"{nome.upper()}_PORT", str(self.motore_cfg.get("port_env") or f"{nome.upper()}_PORT")}:
+            self.env[var] = str(self.porta)
+        if self.motore_cfg.get("data_env"):
+            self.env[str(self.motore_cfg["data_env"])] = str(dati)
+        self._motore = None
+
+    def _base(self, lanciatore: Path) -> list[str]:
+        return ["cmd", "/c", str(lanciatore)] if self.windows else [shutil.which("sh") or "/bin/sh", str(lanciatore)]
+
+    def avvia_motore(self) -> str | None:
+        """Avvia il motore di prova (conformance.json, chiave engine). None se e' partito, se no il perche'."""
+        nome = self.motore_cfg.get("launcher")
+        if not nome:
+            return "conformance.json non descrive il motore"
+        lanciatore = self.root / (f"{nome}.cmd" if self.windows else f"{nome}.sh")
+        if not lanciatore.is_file():
+            return f"manca {lanciatore.name}"
+        import os
+        import time
+        pronto = str(self.motore_cfg.get("ready") or f"{self.nome} engine on")
+        self._motore = subprocess.Popen(  # tcv: ignore[B603] il lanciatore del programma verificato, lista senza shell
+            self._base(lanciatore), cwd=self.root, env={**os.environ, **self.env}, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+            start_new_session=not self.windows)
+        fine = time.monotonic() + 45
+        while time.monotonic() < fine:
+            riga = self._motore.stdout.readline() if self._motore.stdout else ""
+            if riga.startswith(pronto):
+                return None
+            if not riga and self._motore.poll() is not None:
+                break
+        self.ferma_motore()
+        return "il motore di prova non e' partito (mancano le sue librerie, o non stampa la riga di pronto)"
+
+    def ferma_motore(self) -> None:
+        if self._motore is not None:
+            from tcv.runner import _ferma_tutto
+            _ferma_tutto(self._motore)
+            self._motore = None
+
+    @property
+    def ha_motore(self) -> bool:
+        return self._motore is not None
 
     def __call__(self, *args: str, dati: bool = True) -> tuple[int, str, str]:
+        dati = dati and not self.ha_motore  # con un motore la cartella e' la sua (2.20, regola 88)
         argv = [*self.base, *args, *(["--data", str(self.dati)] if dati else [])]
         res = run(argv, cwd=self.root, timeout=self.timeout, env=self.env)
         return res.returncode, res.stdout, res.stderr
@@ -506,12 +567,18 @@ class Guida(Tool):
             t = Terminale(ctx.root, nome, dati, min(cfg.timeout, 120))
             if not t.lanciatore.is_file():
                 return out, f"solo i file: manca {t.lanciatore.name}"
+            motore = ""
+            if t.motore_cfg:
+                perche = t.avvia_motore()
+                motore = "; motore di prova acceso" if perche is None else f"; motore: {perche}"
             try:
                 trovati, fatti = controlla_terminale(t)
             except subprocess.SubprocessError as exc:
                 trovati, fatti = [_f("guida-commands", f"il lanciatore non parte: {exc}", t.lanciatore.name,
                                      Severity.HIGH)], 0
+            finally:
+                t.ferma_motore()
         finally:
             shutil.rmtree(t_dir, ignore_errors=True)
         out += trovati
-        return out, f"programma «{nome}»: {fatti} controlli sul terminale, su dati provvisori"
+        return out, f"programma «{nome}»: {fatti} controlli sul terminale, su dati provvisori{motore}"

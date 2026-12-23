@@ -152,7 +152,7 @@ def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
         if not s.automatic:
             results[s.tool] = "manuale"
             continue
-        shown = " ".join(s.command)
+        shown = " ".join(s.command or [])
         if dry_run:
             results[s.tool] = f"da eseguire: {shown}"
             continue
@@ -163,7 +163,7 @@ def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
             results[s.tool] = _download(s.tool)
             continue
         if s.manager == PIP_APARTE:
-            results[s.tool] = _pip_aparte(s.tool, s.package, runner)
+            results[s.tool] = _pip_aparte(s.tool, s.package or s.tool, runner)
             continue
         print(f"\n$ {shown}", flush=True)
         code = runner(s.command)

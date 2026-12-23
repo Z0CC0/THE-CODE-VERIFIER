@@ -95,7 +95,8 @@ class Capa(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         limite = cfg.capa_max_mb * 1024 * 1024
-        candidati, grandi = [], []
+        candidati: list[tuple[str, int]] = []
+        grandi: list[tuple[str, int]] = []
         for rel in ctx.scan_files:
             if not rel.lower().endswith(ESTENSIONI):
                 continue

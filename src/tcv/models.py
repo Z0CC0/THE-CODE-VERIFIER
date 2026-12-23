@@ -23,7 +23,7 @@ class Severity(str, Enum):
         return order[idx]
 
     @classmethod
-    def parse(cls, value: str | None, default: "Severity" = None) -> "Severity":
+    def parse(cls, value: str | None, default: "Severity | None" = None) -> "Severity":
         if value is None:
             return default or cls.MEDIUM
         v = str(value).strip().lower()

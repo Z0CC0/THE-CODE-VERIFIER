@@ -505,12 +505,50 @@ def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> Non
         elif rid in ("tcv-python-external-to-path", "external-to-path"):
             if f.path not in rete:
                 rete[f.path] = bool(_RETE_PY.search("\n".join(_file_lines(ctx, f))))
-            fonte = " ".join(str(s.get("text") or "") for s in (f.trace or [])[:1] if isinstance(s, dict)).lower()
+            fonte = " ".join(str(s[2]) for s in (f.trace or [])[:1] if isinstance(s, (list, tuple)) and len(s) > 2).lower()
             da_rete = rete[f.path] or bool(fonte and not re.search(r"argv|argparse|environ|getenv|input\(", fonte))
             if not da_rete:
                 f.downgrade("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma; nel "
                             "file non c'e' nessun ingresso dalla rete (server web, richieste, socket)",
                             steps=f.severity.rank)
+
+
+_COMPAT = re.compile(r"\.compatibility\.python(\d)(\d+)\.")
+
+
+def _python_richiesto(ctx: ProjectContext) -> tuple[int, int] | None:
+    """La versione minima di Python dichiarata dal progetto (pyproject, setup.cfg, setup.py, .python-version)."""
+    fonti = [("pyproject.toml", r"requires-python\s*=\s*[\"']\s*>=?\s*(\d+)\.(\d+)"),
+             ("setup.cfg", r"python_requires\s*=\s*>=?\s*(\d+)\.(\d+)"),
+             ("setup.py", r"python_requires\s*=\s*[\"']>=?\s*(\d+)\.(\d+)"),
+             (".python-version", r"^\s*(\d+)\.(\d+)"), ("runtime.txt", r"python-(\d+)\.(\d+)")]
+    for nome, schema in fonti:
+        try:
+            m = re.search(schema, (ctx.root / nome).read_text(encoding="utf-8", errors="replace"), re.M)
+        except OSError:
+            continue
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    return None
+
+
+def explain_python_compatibility(findings: list[Finding], ctx: ProjectContext) -> None:
+    """Le regole «compatibility.python36/37» dicono che una funzione non c'e' in un Python vecchio: contano solo se
+    il progetto deve girare su quel Python. Con una versione minima piu' recente si sopprimono, senza scendono a
+    info (Python 3.7 non e' piu' mantenuto dal 2023)."""
+    richiesto = None
+    for f in findings:
+        m = _COMPAT.search(f.rule_id) if f.status is not Status.SUPPRESSED else None
+        if not m:
+            continue
+        vecchio = (int(m.group(1)), int(m.group(2)))
+        richiesto = richiesto or _python_richiesto(ctx) or (0, 0)
+        if richiesto > vecchio:
+            f.suppress(f"il progetto richiede Python {richiesto[0]}.{richiesto[1]} o piu', la regola riguarda "
+                       f"Python {vecchio[0]}.{vecchio[1]}")
+        elif f.severity is not Severity.INFO:
+            f.downgrade(f"riguarda solo Python {vecchio[0]}.{vecchio[1]}, non piu' mantenuto; il progetto non "
+                        "dichiara la versione minima (requires-python)", steps=f.severity.rank)
 
 
 def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> None:
@@ -539,5 +577,6 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_generated(findings, ctx)
     explain_python_patterns(findings, ctx)
     explain_dependency_chain(findings, ctx)
+    explain_python_compatibility(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

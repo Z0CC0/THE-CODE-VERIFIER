@@ -503,6 +503,7 @@ def _decidi(pos: list[str]):
         if verbo == "describe" and id_comando(resto[0]) not in REGISTRO:
             raise Errore(f'{resto[0]}: unknown command; see "commands"')
         return verbo, cid, resto
+    cid = cid or ""
     if id_comando(cid) not in REGISTRO:
         raise Errore(f'{cid}: unknown command; see "commands"')
     cid = id_comando(cid)

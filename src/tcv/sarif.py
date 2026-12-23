@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from tcv import __version__
 from tcv.engine import ScanResult
@@ -28,7 +29,7 @@ def to_sarif(result: ScanResult) -> dict:
                 "shortDescription": {"text": f"{f.tool}: {f.rule_id}"},
                 "properties": {"tags": tags, "security-severity": _SCORE[f.severity]},
             }
-        res = {
+        res: dict[str, Any] = {
             "ruleId": rid,
             "level": _LEVEL[f.severity],
             "message": {"text": f.message + ("\n" + "\n".join(f.notes) if f.notes else "")},
@@ -37,7 +38,7 @@ def to_sarif(result: ScanResult) -> dict:
                            "alsoReportedBy": f.also_reported_by, "review": f.review},
         }
         if f.path:
-            loc = {"artifactLocation": {"uri": f.path, "uriBaseId": "%SRCROOT%"}}
+            loc: dict[str, Any] = {"artifactLocation": {"uri": f.path, "uriBaseId": "%SRCROOT%"}}
             if f.line:
                 loc["region"] = {"startLine": f.line}
             res["locations"] = [{"physicalLocation": loc}]

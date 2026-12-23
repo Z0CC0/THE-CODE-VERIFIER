@@ -113,7 +113,7 @@ def parse_junit(text: str, ctx: ProjectContext) -> list[Finding]:
                 continue
             path = case.get("file")
             if not path and case.get("classname"):
-                path = case.get("classname").replace(".", "/") + ".py"
+                path = str(case.get("classname")).replace(".", "/") + ".py"
             msg = (el.get("message") or (el.text or "").strip().splitlines()[-1:] or [""])
             msg = msg if isinstance(msg, str) else msg[0]
             out.append(Finding(
@@ -121,7 +121,7 @@ def parse_junit(text: str, ctx: ProjectContext) -> list[Finding]:
                 message=f"test {'fallito' if kind == 'failure' else 'in errore'}: {case.get('name')}: {msg[:300]}",
                 severity=Severity.HIGH, category=Category.BUG,
                 path=ctx.rel(path) if path else None,
-                line=int(case.get("line")) + 1 if case.get("line", "").isdigit() else None,
+                line=int(case.get("line") or 0) + 1 if (case.get("line") or "").isdigit() else None,
             ))
     return out
 

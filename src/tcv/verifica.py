@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -20,10 +22,13 @@ from tcv.models import ToolState
 REPORT_DIR = "tcv-report"
 FORMATI = ["json", "html", "md", "review"]
 
+if TYPE_CHECKING:
+    from tcv.engine import ScanResult
+
 
 @dataclass
 class Esito:
-    result: object = None                                  # ScanResult
+    result: "ScanResult | None" = None
     mancanti: list[str] = field(default_factory=list)      # utili e non installati
     installati: dict[str, str] = field(default_factory=dict)  # strumento -> esito dell'installazione
     revisione: str | None = None                           # testo del comando verdetti.automatici

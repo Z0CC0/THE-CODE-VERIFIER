@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import subprocess  # tcv: ignore[B404] serve a lanciare gli scanner; mai con shell=True
 import sysconfig
 from dataclasses import dataclass
@@ -96,7 +97,7 @@ def _ferma_tutto(proc: subprocess.Popen) -> None:
     aperte le uscite e fa aspettare TCV per sempre."""
     if proc.poll() is not None:
         return
-    if os.name == "nt":
+    if sys.platform == "win32":
         taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
         # tcv: ignore[B603] percorso e argomenti fissi
         subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=60, check=False)

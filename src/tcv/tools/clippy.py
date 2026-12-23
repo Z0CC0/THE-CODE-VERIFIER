@@ -145,7 +145,7 @@ def parse(stdout: str, ctx: ProjectContext) -> tuple[list[Finding], list[str], b
             tool="clippy",
             rule_id=code,
             message=text,
-            severity=_LINT_SEVERITY.get(group, Severity.HIGH if level == "error" else Severity.LOW),
+            severity=_LINT_SEVERITY.get(group or "", Severity.HIGH if level == "error" else Severity.LOW),
             category=Category.BUG,
             path=ctx.rel(span.get("file_name")) if span else None,
             line=span.get("line_start") if span else None,

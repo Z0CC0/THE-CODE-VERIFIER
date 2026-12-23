@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.1] - 2026-12-24
+
+### In breve
+
+Le regole di compatibilita' con Python 3.6 e 3.7 non contano piu' nei progetti che richiedono un Python recente, e il codice di TCV non ha piu' errori di tipo (erano 59): uno era un difetto vero. Su TCV stesso i probabili difetti passano da 24 a 48.
+
+- **Analisi**: le regole `compatibility.python36/37` si sopprimono quando il progetto dichiara una versione minima piu' recente (requires-python, python_requires, .python-version, runtime.txt); senza dichiarazione scendono a info. Su TCV pesavano 30 nei probabili difetti.
+- **Corretto**: il riconoscimento dei percorsi «dal terminale» (0.6.7) leggeva la traccia come un dizionario e non vedeva mai da dove venivano i dati.
+- **TCV su se stesso**: mypy non trova piu' errori (variabili riusate con tipi diversi, valori che possono mancare, un percorso solo per Windows riconosciuto come tale).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.6.9] - 2026-12-23
 
 ### In breve

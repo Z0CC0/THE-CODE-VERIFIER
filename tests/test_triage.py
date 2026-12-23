@@ -298,3 +298,39 @@ def test_generated_and_vendored_code(tmp_path):
     triage([ev, sec, mano], ctx, Config())
     assert ev.severity is Severity.INFO and "alla fonte" in ev.notes[-1]
     assert sec.severity is Severity.HIGH and mano.severity is Severity.MEDIUM
+
+
+def test_python_patterns_sql_names_xml_imports_and_cli_paths(tmp_path):
+    ctx = _ctx_with(tmp_path, {
+        "db.py": ("TABELLE = ('a', 'b')\n"
+                  "def conti(cx):\n"
+                  "    for t in TABELLE:\n"
+                  "        cx.execute(f'SELECT COUNT(*) FROM {t}')\n"
+                  "    nuove = {'x': 1, 'y': 2}\n"
+                  "    for tab, n in nuove.items():\n"
+                  "        cx.execute(f'PRAGMA table_info({tab})')\n"
+                  "    colonne = [r[0] for r in cx.execute('select 1')]\n"
+                  "    for c in colonne:\n"
+                  "        cx.execute(f'ALTER TABLE z ADD COLUMN {c}')\n"
+                  "    cx.execute(f'SELECT * FROM {nome_utente}')\n"),
+        "xml_.py": "import xml.etree.ElementTree as ET\nET.fromstring(dati)\n",
+        "imp.py": "import importlib\nm = importlib.import_module(f'engine.collaudi.test_{n}')\n"
+                  "z = importlib.import_module(nome)\n",
+        "cli.py": "import sys\nopen(sys.argv[1]).read()\n",
+        "web.py": "from flask import request\nopen(request.args['f']).read()\n",
+    })
+    sql = "python.lang.security.audit.formatted-sql-query.formatted-sql-query"
+    fs = {n: F(tool="opengrep", rule_id=sql, path="db.py", line=n, severity=Severity.MEDIUM) for n in (4, 7, 10, 11)}
+    xml = F(tool="bandit", rule_id="B314", path="xml_.py", line=2, severity=Severity.MEDIUM)
+    imp = F(tool="opengrep", rule_id="python.lang.security.audit.non-literal-import.non-literal-import", path="imp.py",
+            line=2, severity=Severity.MEDIUM)
+    imp2 = F(tool="opengrep", rule_id="python.lang.security.audit.non-literal-import.non-literal-import", path="imp.py",
+             line=3, severity=Severity.MEDIUM)
+    cli = F(tool="opengrep", rule_id="tcv-python-external-to-path", path="cli.py", line=2, severity=Severity.MEDIUM)
+    web = F(tool="opengrep", rule_id="tcv-python-external-to-path", path="web.py", line=2, severity=Severity.MEDIUM)
+    triage([*fs.values(), xml, imp, imp2, cli, web], ctx, Config())
+    assert fs[4].severity is fs[7].severity is Severity.INFO and "TABELLE" in fs[4].notes[-1]
+    assert fs[10].severity is fs[11].severity is Severity.MEDIUM   # dai dati o da chi chiama: restano
+    assert xml.severity is Severity.LOW and "3.7.1" in xml.notes[-1]
+    assert imp.severity is Severity.INFO and imp2.severity is Severity.MEDIUM
+    assert cli.severity is Severity.INFO and web.severity is Severity.MEDIUM

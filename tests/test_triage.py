@@ -346,3 +346,23 @@ def test_python_compatibility_rules_follow_the_declared_version(tmp_path):
     triage([f2], senza, Config())
     assert f1.status is Status.SUPPRESSED and "3.11" in f1.notes[-1]
     assert f2.status is Status.ACTIVE and f2.severity is Severity.INFO
+
+
+def test_sensitive_files_saved_in_git(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("git"):
+        pytest.skip("serve git")
+    from tcv.context import build_context
+    from tcv.tools.secrets import file_sensibili
+    for nome, testo in {".env": "X=1\n", ".env.example": "X=\n", "chiavi/id_rsa": "x\n", "app.keystore": "x",
+                        ".npmrc": "registry=https://r\n", "web/.npmrc": "//r/:_authToken=abc\n",
+                        "README.md": "ciao\n"}.items():
+        p = tmp_path / nome
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(testo, encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    trovati = sorted(f.path for f in file_sensibili(build_context(tmp_path)))
+    assert trovati == [".env", "app.keystore", "chiavi/id_rsa", "web/.npmrc"]

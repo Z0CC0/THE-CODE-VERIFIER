@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.5.7] - 2026-12-23
+
+### In breve
+
+Le azioni GitHub non bloccate a uno SHA sono un avviso solo, alla riga giusta, e `tcv fix` le corregge tutte: prima la stessa azione era contata due volte e risultava non correggibile.
+
+- **Corretto**: con una riga vuota prima di `uses:` il controllo interno indicava la riga sbagliata, e la regola di Semgrep sulla stessa azione restava come avviso separato.
+- **Analisi**: quando Semgrep e TCV segnalano la stessa azione vince la regola di TCV, gravita' compresa: e' quella che `tcv fix` corregge, e il cruscotto la conta tra le correzioni sicure.
+- **Analisi**: un'azione di terzi non bloccata pesa medium (chi controlla quel repository puo' cambiare il codice che gira nella CI, con i suoi segreti); una di GitHub stesso (`actions/`, `github/`) resta low.
+
 ## [0.5.6] - 2026-12-23
 
 ### In breve

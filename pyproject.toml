@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "the-code-verifier"
-version = "0.5.6"
+version = "0.5.7"
 description = "Orchestratore di analisi statica: lancia piu' scanner, filtra il rumore con il contesto del progetto e produce un report pesato sulla gravita'."
 readme = "README.md"
 license = { text = "MIT" }

@@ -186,3 +186,17 @@ def test_osv_fixed_version_and_unmaintained(ctx):
     ws, bincode = parse_osv(_json.dumps(data), ctx)
     assert ws.fixed_in == "8.23.0" and ws.version == "8.22.0" and ws.message.endswith("(corretto in 8.23.0)")
     assert bincode.fixed_in is None and bincode.severity is Severity.LOW and "non e' una vulnerabilita'" in bincode.notes[0]
+
+
+def test_action_line_after_blank_line_and_owner_severity(tmp_path):
+    """Una riga vuota prima di uses: non sposta la riga; le azioni di terzi pesano piu' di quelle di GitHub."""
+    from tcv.context import build_context
+    from tcv.models import Severity
+    from tcv.tools.supplychain import SupplyChain
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "ci.yml").write_text("jobs:\n  a:\n    steps:\n\n      - uses: actions/checkout@v5\n\n"
+                               "      - uses: pnpm/action-setup@v4\n      - name: x\n        uses: ./locale\n",
+                               encoding="utf-8")
+    findings, _ = SupplyChain().scan(None, build_context(tmp_path), None, tmp_path)
+    assert [(f.line, f.severity) for f in findings] == [(5, Severity.LOW), (7, Severity.MEDIUM)]

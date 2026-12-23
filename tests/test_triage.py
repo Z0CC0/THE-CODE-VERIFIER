@@ -92,8 +92,9 @@ def test_dedup_overlapping_cwe_lists_and_same_rule():
     d = F(tool="ruff", rule_id="F401", cwe=[])
     out = deduplicate([a, b, c, d])
     assert len(out) == 2
-    assert out[0].tool == "opengrep" and out[0].also_reported_by == ["supplychain"]
-    assert "CWE-829" in out[0].cwe
+    # la regola di TCV vince, gravita' compresa: la corregge tcv fix e sa se l'azione e' di GitHub o di terzi
+    assert out[0].tool == "supplychain" and out[0].also_reported_by == ["opengrep"]
+    assert out[0].severity is Severity.LOW and "CWE-353" in out[0].cwe
 
 
 def test_score_ignores_suppressed_and_weights_severity():

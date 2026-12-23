@@ -44,8 +44,17 @@ def _same(a: Finding, b: Finding) -> bool:
     return (a.tool, a.rule_id) == (b.tool, b.rule_id)
 
 
+# Regole di TCV che a parita' di problema vincono sulle altre, gravita' compresa: le corregge `tcv fix`
+# e la gravita' tiene conto di cio' che gli altri strumenti non sanno (azione di GitHub o di terzi).
+_DI_TCV = {("supplychain", "unpinned-action"), ("supplychain", "unpinned-base-image"),
+           ("supplychain", "unpinned-compose-image")}
+
+
 def _merge(keep: Finding, new: Finding) -> Finding:
-    winner, loser = (new, keep) if new.severity.rank > keep.severity.rank else (keep, new)
+    if ((new.tool, new.rule_id) in _DI_TCV) != ((keep.tool, keep.rule_id) in _DI_TCV):
+        winner, loser = (new, keep) if (new.tool, new.rule_id) in _DI_TCV else (keep, new)
+    else:
+        winner, loser = (new, keep) if new.severity.rank > keep.severity.rank else (keep, new)
     tools = {*winner.also_reported_by, *loser.also_reported_by, loser.tool} - {winner.tool}
     winner.also_reported_by = sorted(tools)
     for c in loser.cwe:

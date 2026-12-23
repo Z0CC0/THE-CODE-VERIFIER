@@ -133,7 +133,10 @@ def test_broken_files_never_raise():
     for rotto in (b"MZ", b"MZ" + b"\xff" * 100, vero[:1000], b"\x7fELF\x02\x01" + b"\0" * 10, b"testo"):
         assert analizza("x.exe", rotto) == [] or all(f.rule_id for f in analizza("x.exe", rotto))
     b = leggi(vero)
-    assert b.formato in ("pe", "elf") and b.bit == 64 and not b.errore and b.importazioni
+    if vero[:2] == b"MZ" or vero[:4] == b"\x7fELF":
+        assert b.formato in ("pe", "elf") and b.bit == 64 and not b.errore and b.importazioni
+    else:  # macOS: Mach-O, che TCV non legge
+        assert b.formato == "" and "non riconosciuto" in b.errore
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="serve git")

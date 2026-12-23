@@ -1,0 +1,93 @@
+"""zizmor: la sicurezza dei workflow di GitHub Actions.
+
+Trova cio' che gli altri strumenti non vedono nei workflow: testi scelti da altri dentro i
+comandi (`${{ github.event.issue.title }}` in un `run:`), trigger pericolosi
+(`pull_request_target`, `workflow_run`), permessi piu' larghi del necessario, il token
+lasciato nella cartella dopo `actions/checkout`, cache avvelenabili, azioni non bloccate.
+Con GH_TOKEN (o GITHUB_TOKEN) fa anche i controlli che chiedono a GitHub (azioni con
+vulnerabilita' note, commit che non stanno nel repository dell'azione); senza, solo quelli locali.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path, PurePosixPath
+
+from tcv.config import Config
+from tcv.context import ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.runner import first_line, run
+from tcv.tools.base import Tool, ToolFailure
+
+_GRAVITA = {"informational": Severity.INFO, "unknown": Severity.INFO, "low": Severity.LOW,
+            "medium": Severity.MEDIUM, "high": Severity.HIGH}
+_CATENA = {"unpinned-uses", "unpinned-images", "adhoc-packages", "impostor-commit", "ref-confusion",
+           "known-vulnerable-actions", "stale-action-refs", "forbidden-uses", "ref-version-mismatch"}
+_CWE = {"unpinned-uses": ["CWE-829", "CWE-1357"], "template-injection": ["CWE-94"], "artipacked": ["CWE-522"],
+        "excessive-permissions": ["CWE-250"], "dangerous-triggers": ["CWE-829"], "cache-poisoning": ["CWE-349"],
+        "github-env": ["CWE-94"], "known-vulnerable-actions": ["CWE-1395"], "impostor-commit": ["CWE-829"],
+        "hardcoded-container-credentials": ["CWE-798"], "secrets-inherit": ["CWE-250"]}
+
+
+def _workflow(f: str) -> bool:
+    p = PurePosixPath(f)
+    return (f.startswith(".github/workflows/") and p.suffix in (".yml", ".yaml")) or p.name in (
+        "action.yml", "action.yaml", "dependabot.yml", "dependabot.yaml")
+
+
+def parse_zizmor(text: str, ctx: ProjectContext) -> list[Finding]:
+    try:
+        data = json.loads(text or "[]")
+    except json.JSONDecodeError as exc:
+        raise ToolFailure(f"output non JSON: {exc}") from exc
+    out = []
+    for x in data or []:
+        if x.get("ignored"):
+            continue
+        det = x.get("determinations") or {}
+        sev = _GRAVITA.get(str(det.get("severity", "")).lower(), Severity.LOW)
+        if str(det.get("confidence", "")).lower() == "low" and sev.rank > Severity.INFO.rank:
+            sev = sev.lowered(1)  # zizmor stesso non ne e' sicuro
+        locs = x.get("locations") or []
+        loc = next((l for l in locs if (l.get("symbolic") or {}).get("kind") == "Primary"), locs[0] if locs else {})
+        sym, conc = loc.get("symbolic") or {}, (loc.get("concrete") or {}).get("location") or {}
+        chiave = (sym.get("key") or {})
+        percorso = (chiave.get("Local") or {}).get("verbatim_path") or (chiave.get("Local") or {}).get("given_path")
+        rel = ctx.rel(str(ctx.root / str(percorso).replace("\\", "/"))) if percorso else None
+        riga = (conc.get("start_point") or {}).get("row")
+        ident = str(x.get("ident") or "?")
+        nota = sym.get("annotation") or ""
+        out.append(Finding(tool="zizmor", rule_id=ident,
+                           message=f"{x.get('desc') or ident}" + (f": {nota}" if nota else ""),
+                           severity=sev, category=Category.SUPPLY_CHAIN if ident in _CATENA else Category.SECURITY,
+                           path=rel, line=riga + 1 if isinstance(riga, int) else None, cwe=list(_CWE.get(ident, []))))
+    return out
+
+
+class Zizmor(Tool):
+    name = "zizmor"
+    description = "Workflow di GitHub Actions: comandi con testi scelti da altri, trigger pericolosi, permessi, token"
+    executables = ("zizmor",)
+    license = "MIT"
+    install = {"any": "tcv setup --only zizmor (oppure pip install zizmor)"}
+
+    def applicable(self, ctx: ProjectContext):
+        return any(_workflow(f) for f in ctx.files), "nessun workflow di GitHub Actions"
+
+    def relevant(self, ctx: ProjectContext) -> bool:
+        return ctx.touches([f for f in ctx.files if _workflow(f)])
+
+    def version(self, exe):
+        res = run([exe, "--version"], timeout=60)
+        return first_line(res.stdout, 40) or None
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        cmd = [exe, "--format", "json", "--no-exit-codes", "--no-progress"] + ([] if token else ["--offline"])
+        res = run([*cmd, "."], cwd=ctx.root, timeout=min(cfg.timeout, 600))
+        if res.timed_out:
+            raise ToolFailure("timeout")
+        if res.returncode != 0 or not res.stdout.strip().startswith("["):
+            raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
+        return parse_zizmor(res.stdout, ctx), "con i controlli online (GH_TOKEN)" if token else "solo controlli locali"

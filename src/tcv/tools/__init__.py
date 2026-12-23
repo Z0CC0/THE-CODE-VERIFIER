@@ -27,6 +27,7 @@ from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
 from tcv.tools.tests_runner import Tests
 from tcv.tools.trivy import Trivy
+from tcv.tools.zizmor import Zizmor
 
 PLUGIN_GROUP = "tcv.tools"
 _NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
@@ -43,7 +44,7 @@ def builtin_tools() -> list[Tool]:
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
         Brakeman(), Dotnet(), SwiftLint(), Detekt(),
         # secrets, dependencies, infrastructure
-        Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(),
+        Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(),
         # built-in
         Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Supabase(), Guida(),
         # project test suite (opt-in)

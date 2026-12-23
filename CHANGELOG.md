@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.5] - 2026-12-23
+
+### In breve
+
+THE CODE VERIFIER controlla la sicurezza dei workflow di GitHub Actions con zizmor, e i workflow di TCV stesso non lasciano piu' il token di GitHub nella cartella mentre girano gli altri passi.
+
+- **Analisi**: nuovo strumento `zizmor`, scaricato da TCV con l'impronta controllata: testi scelti da altri dentro i comandi, trigger pericolosi, permessi larghi, token lasciati da `actions/checkout`, cache avvelenabili; con `GH_TOKEN` anche le azioni con vulnerabilita' note.
+- **Analisi**: zizmor e la regola di TCV sulle azioni non bloccate si uniscono in un avviso solo, che `tcv fix` corregge.
+- **CI dei progetti**: il workflow scritto da `tcv ci installa` usa `persist-credentials: false`.
+- **Sicurezza di TCV**: tutti i `actions/checkout` dei workflow di TCV hanno `persist-credentials: false`; i valori dei passi precedenti arrivano ai comandi come variabili d'ambiente; i casi voluti (azione provata su se stessa, `workflow_run` con il controllo del push) hanno il commento con il motivo.
+
 ## [0.6.4] - 2026-12-23
 
 ### In breve

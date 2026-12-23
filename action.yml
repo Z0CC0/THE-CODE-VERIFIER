@@ -82,6 +82,7 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         SETUP: ${{ inputs.setup }}
+      # tcv: ignore[github-env] il valore scritto viene da RUNNER_TEMP del runner, non da chi apre una pull request
       run: |
         echo "TCV_TOOLS_DIR=${RUNNER_TEMP}/tcv-strumenti" >> "$GITHUB_ENV"
         TCV_TOOLS_DIR="${RUNNER_TEMP}/tcv-strumenti" tcv setup --yes --only "$SETUP" || echo "::warning::alcuni strumenti non scaricati: la copertura sara' parziale"

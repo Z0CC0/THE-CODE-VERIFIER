@@ -126,6 +126,13 @@ CATALOG: dict[str, Source] = {
         ("macos", "x64"): r"capa-v[\d.]+-macos\.zip",
         ("macos", "arm64"): r"capa-v[\d.]+-macos-arm64\.zip",
     }, "capa"),
+    "zizmor": Source("zizmorcore/zizmor", {
+        ("windows", "x64"): r"zizmor-x86_64-pc-windows-msvc\.zip",
+        ("linux", "x64"): r"zizmor-x86_64-unknown-linux-gnu\.tar\.gz",
+        ("linux", "arm64"): r"zizmor-aarch64-unknown-linux-gnu\.tar\.gz",
+        ("macos", "x64"): r"zizmor-x86_64-apple-darwin\.tar\.gz",
+        ("macos", "arm64"): r"zizmor-aarch64-apple-darwin\.tar\.gz",
+    }, "zizmor"),
     "swiftlint": Source("realm/SwiftLint", {
         ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
         ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",

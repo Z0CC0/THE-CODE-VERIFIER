@@ -244,3 +244,33 @@ def test_js_rules_that_need_outside_input(tmp_path):
     assert "nessun ingresso dalla rete" in locale.notes[-1] and "terminale" in argv.notes[-1]
     assert server.severity is Severity.MEDIUM
     assert escape.severity is Severity.INFO and "escape" in escape.notes[-1]
+
+
+def test_inline_ignore_covers_the_same_problem_from_other_tools(tmp_path):
+    """Un commento per B102 vale anche per exec-detected di Opengrep e per S102 di ruff sulla stessa riga."""
+    from tcv.enrich import SourceCache, apply_inline_suppressions
+    from tcv.context import build_context
+    (tmp_path / "a.py").write_text("exec(codice)  # tcv: ignore[B102] lo script e' di chi lancia tcv\n"
+                                   "\nexec(altro)\n", encoding="utf-8")
+    ctx = build_context(tmp_path)
+    og = F(tool="opengrep", rule_id="python.lang.security.audit.exec-detected.exec-detected", path="a.py", line=1)
+    ruff = F(tool="ruff", rule_id="S102", path="a.py", line=1)
+    pickle = F(tool="opengrep", rule_id="python.lang.security.deserialization.pickle.avoid-pickle", path="a.py",
+               line=1)
+    altra = F(tool="opengrep", rule_id="python.lang.security.audit.exec-detected.exec-detected", path="a.py", line=3)
+    apply_inline_suppressions([og, ruff, pickle, altra], SourceCache(ctx))
+    assert og.status is ruff.status is Status.SUPPRESSED
+    assert pickle.status is altra.status is Status.ACTIVE
+
+
+def test_js_spawn_without_shell_is_not_command_injection(tmp_path):
+    ctx = _ctx_with(tmp_path, {"a.mjs": "const r = spawnSync(file, ['--version'], { encoding: 'utf8' });\n"
+                                        "const c = spawn(cmd, args, {\n  shell: true,\n});\n"
+                                        "exec(comando);\n"})
+    rid = "javascript.lang.security.detect-child-process.detect-child-process"
+    lista = F(tool="opengrep", rule_id=rid, path="a.mjs", line=1, severity=Severity.HIGH)
+    shell = F(tool="opengrep", rule_id=rid, path="a.mjs", line=2, severity=Severity.HIGH)
+    ex = F(tool="opengrep", rule_id=rid, path="a.mjs", line=5, severity=Severity.HIGH)
+    triage([lista, shell, ex], ctx, Config())
+    assert lista.severity is Severity.INFO and "senza shell" in lista.notes[-1]
+    assert shell.severity is ex.severity is Severity.HIGH

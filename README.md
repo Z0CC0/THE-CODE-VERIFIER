@@ -360,7 +360,7 @@ tcv scan .                                 # il report con i verdetti applicati
 sql = f"SELECT {col} FROM t WHERE id = ?"  # tcv: ignore[B608] colonne da elenco fisso, valori parametrizzati
 ```
 
-Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato.
+Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. Vale anche per lo stesso problema segnalato da un altro strumento sulla stessa riga: `B608` copre `S608` di ruff e `formatted-sql-query` di Opengrep, `B102` copre `exec-detected`, `B310` copre `dynamic-urllib-use-detected`, e cosi' via (l'elenco e' `EQUIVALENTI` in `src/tcv/enrich.py`). **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato.
 
 ## Integrazione con GitHub e Git
 
@@ -489,6 +489,7 @@ Ogni caso lascia una nota nel risultato, che resta nel report:
 | http verso 127.0.0.1 o localhost | soppresso | i dati non escono dal computer |
 | JavaScript/TypeScript: `path.join`, `new RegExp` o un percorso dal terminale con una variabile, in un file senza ingressi dalla rete (nessun server o richiesta HTTP, `fetch`, indirizzo della pagina, messaggi tra finestre, IPC di Electron) | info | in uno script, un hook o uno strumento da terminale il valore lo sceglie chi lancia il programma, non chi sta fuori |
 | `new RegExp` su un testo passato per l'escape dei caratteri speciali (`'\\$&'`, `escapeRegExp`) | info | l'espressione non si puo' manipolare |
+| JavaScript: `spawn`/`execFile` con gli argomenti in una lista e senza `shell: true` | info | niente iniezione di comandi, come `subprocess` con una lista in Python |
 | una chiave pubblica nota (per ora: quella di Google Traduttore usata da Vencord) | soppresso | sta nel codice pubblico di tutti i client di quel servizio; TCV la riconosce dall'impronta SHA-256, cosi' la chiave non e' scritta in TCV |
 | una chiave di Google in `apiKey` della configurazione web di Firebase | gravita' low | e' pubblica per natura (la usa il browser): contano le regole di Firebase e le limitazioni della chiave |
 

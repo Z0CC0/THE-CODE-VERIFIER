@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.3] - 2026-12-23
+
+### In breve
+
+Un commento `tcv: ignore` con il motivo vale anche quando lo stesso problema lo segnala un altro strumento, e `spawn` senza shell non e' piu' un'iniezione di comandi. Su THE CODE VERIFIER stesso la sicurezza passa da 29 a 77, su ATLAS-max da 32 a 47; e il workflow delle release di TCV ha una falla in meno.
+
+- **Soppressioni**: `tcv: ignore[B608]` copre anche `S608` di ruff e `formatted-sql-query` di Opengrep sulla stessa riga (e `B102`/`exec-detected`, `B310`/`dynamic-urllib-use-detected`, `B202`/`tarfile-extractall-traversal`...), e viceversa.
+- **Analisi**: in JavaScript `spawn`/`spawnSync`/`execFile`/`fork` con gli argomenti in una lista e senza `shell: true` scendono a info, come `subprocess` con una lista in Python.
+- **Sicurezza di TCV**: il workflow Release (`workflow_run`) gira solo dopo una CI riuscita su un push di questo repository; prima bastava una pull request da un fork con un ramo chiamato main per far girare il suo codice con il permesso di scrivere.
+- **TCV su se stesso**: i punti SQL e di estrazione degli archivi, gia' sicuri, hanno il commento con il motivo; `.tcv.toml` spiega le tre regole di checkov che non si applicano.
+
 ## [0.6.2] - 2026-12-23
 
 ### In breve

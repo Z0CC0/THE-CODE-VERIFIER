@@ -26,6 +26,7 @@ PIP_APARTE = "pip a parte"  # in un ambiente virtuale solo suo, nella cartella d
 WINGET = "winget"
 BREW = "brew"
 DOWNLOAD = "scarica"
+NPM = "npm"  # npm install --global, senza eseguire gli script dei pacchetti
 
 # tool name -> {manager: package id}
 PACKAGES: dict[str, dict[str, str]] = {
@@ -48,11 +49,12 @@ PACKAGES: dict[str, dict[str, str]] = {
     "spotbugs": {BREW: "spotbugs"},
     "phpstan": {BREW: "phpstan"},
     "brakeman": {BREW: "brakeman"},
+    "eslint": {NPM: "eslint"},
 }
 
 # Preferred manager order per platform.
-MANAGERS = {"windows": (PIP, PIP_APARTE, DOWNLOAD, WINGET), "macos": (PIP, PIP_APARTE, DOWNLOAD, BREW),
-            "linux": (PIP, PIP_APARTE, DOWNLOAD, BREW)}
+MANAGERS = {"windows": (PIP, PIP_APARTE, DOWNLOAD, WINGET, NPM), "macos": (PIP, PIP_APARTE, DOWNLOAD, BREW, NPM),
+            "linux": (PIP, PIP_APARTE, DOWNLOAD, BREW, NPM)}
 
 
 def venv_dir(tool: str):
@@ -91,6 +93,8 @@ def _command(manager: str, package: str) -> list[str] | None:
                 "--accept-package-agreements", "--accept-source-agreements"]
     if manager == BREW:
         return [exe, "install", package]
+    if manager == NPM:
+        return [exe, "install", "--global", "--ignore-scripts", "--no-fund", "--no-audit", package]
     return None
 
 

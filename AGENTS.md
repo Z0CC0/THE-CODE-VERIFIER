@@ -87,7 +87,8 @@ si scrive niente e non si stampa niente.
 - **Trappole di Windows**: PowerShell rompe le virgolette passate a un `.cmd`, e cmd.exe interpreta `& | < > ^ %` anche
   dentro `nome=valore`. Per liste, oggetti e valori con quei caratteri usare `--params-file` o uno script `run`.
 - `scansioni.esegui` lancia gli strumenti installati: può durare minuti. `non_fidato=true` per un progetto scaricato:
-  salta gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet, test).
+  salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test); eslint usa
+  allora le regole di TCV invece della configurazione del progetto.
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
 - `verdetti.automatici` manda il codice ad Anthropic e costa: prima `stima=true`; serve il pacchetto `anthropic`
   (`pip install "the-code-verifier[ai]"`) e `ANTHROPIC_API_KEY`. Con `--dry-run` l'API viene chiamata comunque.

@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.6] - 2026-12-23
+
+### In breve
+
+I progetti JavaScript senza una configurazione ESLint non risultano piu' «100 nei difetti» solo perche' nessuno li controllava: TCV usa le sue regole di difetti (chiavi doppie, `typeof` sbagliati, codice irraggiungibile...), senza stile.
+
+- **Analisi**: ESLint con la configurazione del progetto quando c'e'; altrimenti con `src/tcv/rules/eslint-difetti.mjs`, sui file JavaScript (per TypeScript serve il parser del progetto).
+- **Sicurezza**: con `--untrusted` ESLint non viene piu' saltato: ignora la configurazione del progetto (che e' codice) e usa quella di TCV.
+- **Installazione**: `tcv setup --only eslint` lo installa con npm (`--global --ignore-scripts`, senza permessi di amministratore).
+- **Effetto**: su ATLAS-max trova due `switch` che cadono nel caso dopo; ATLAS e THE-CORD restano puliti, ora con il controllo fatto davvero.
+
 ## [0.6.5] - 2026-12-23
 
 ### In breve

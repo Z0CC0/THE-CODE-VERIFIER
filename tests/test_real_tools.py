@@ -218,3 +218,13 @@ def test_real_capa_reads_a_program(tmp_path):
     run = TOOLS["capa"].execute(build_context(root), _config(), work)
     assert run.state is ToolState.OK, run.detail
     assert run.detail.startswith("1 programmi letti") and run.version
+
+
+def test_real_eslint_with_tcv_rules(tmp_path):
+    """ESLint vero senza la configurazione del progetto: le regole di difetti di TCV trovano una chiave doppia."""
+    _need("eslint")
+    root, work = _project(tmp_path / "p", {"a.mjs": "export const o = { a: 1, a: 2 };\n"}), tmp_path / "w"
+    work.mkdir()
+    run = TOOLS["eslint"].execute(build_context(root), _config(), work)
+    assert run.state is ToolState.OK, run.detail
+    assert [(f.rule_id, f.path, f.line) for f in run.findings] == [("no-dupe-keys", "a.mjs", 1)]

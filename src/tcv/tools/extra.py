@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
-from tcv.runner import first_line, run, which
+from tcv.runner import first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
 
 
@@ -331,12 +331,17 @@ _ESLINT_CONFIGS = ("eslint.config.js", "eslint.config.mjs", "eslint.config.cjs",
                    ".eslintrc.yaml")
 
 
+TCV_ESLINT = Path(__file__).resolve().parent.parent / "rules" / "eslint-difetti.mjs"
+_JS_PURO = (".js", ".mjs", ".cjs", ".jsx")
+
+
 class ESLint(Tool):
     name = "eslint"
-    description = "JavaScript/TypeScript con la configurazione ESLint del progetto"
+    description = ("JavaScript/TypeScript: con la configurazione ESLint del progetto, o con le regole di difetti "
+                   "di TCV se il progetto non ne ha una (o non e' fidato)")
     executables = ("eslint",)
-    install = {"any": "npm install --save-dev eslint (nel progetto)"}
-    runs_project_code = True  # eslint.config.js and plugins are code of the project
+    install = {"any": "tcv setup --only eslint (npm install --global eslint), oppure nel progetto"}
+    # La configurazione del progetto e' codice del progetto: con --untrusted si usa quella di TCV (scan).
 
     def executable(self):
         return getattr(self, "_local", None) or which("eslint")
@@ -344,8 +349,9 @@ class ESLint(Tool):
     def applicable(self, ctx):
         if not (ctx.has_language("javascript") or ctx.has_language("typescript")):
             return False, "nessun file JS/TS"
-        if not any((ctx.root / c).exists() for c in _ESLINT_CONFIGS):
-            return False, "il progetto non ha una configurazione ESLint"
+        self._propria = any((ctx.root / c).exists() for c in _ESLINT_CONFIGS)
+        if not self._propria and not any(f.lower().endswith(_JS_PURO) for f in ctx.files):
+            return False, "solo TypeScript e nessuna configurazione ESLint (serve typescript-eslint del progetto)"
         local = ctx.root / "node_modules" / ".bin" / "eslint"
         for cand in (local, local.with_suffix(".cmd")):
             if cand.exists():
@@ -353,15 +359,26 @@ class ESLint(Tool):
         return True, ""
 
     def scan(self, exe, ctx, cfg, workdir):
-        res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=cfg.timeout)
+        propria = getattr(self, "_propria", False) and not cfg.untrusted
+        if propria:
+            res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=cfg.timeout)
+            _check(res)
+            return parse_eslint(res.stdout, ctx), ""
+        cmd = [which("eslint") or exe, "-f", "json", "-c", str(TCV_ESLINT), "--no-warn-ignored"]
+        for e in cfg.exclude:
+            cmd += ["--ignore-pattern", safe_arg(e.rstrip("/") + ("/**" if e.endswith("/") else ""), "[scan].exclude")]
+        res = run([*cmd, "."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
-        return parse_eslint(res.stdout, ctx), ""
+        perche = "progetto non fidato" if getattr(self, "_propria", False) else "il progetto non ha una configurazione"
+        return parse_eslint(res.stdout, ctx, solo_regole=True), f"regole di difetti di TCV ({perche}; solo JavaScript)"
 
 
-def parse_eslint(text, ctx):
+def parse_eslint(text, ctx, solo_regole=False):
     out = []
     for f in _load_json(text, []):
         for m in f.get("messages", []):
+            if solo_regole and not m.get("ruleId"):
+                continue  # con le regole di TCV un file che non si legge (TypeScript in un .js, JSX strano) non conta
             rid = m.get("ruleId") or "parse-error"
             sec = rid.startswith(("security/", "no-eval", "no-implied-eval", "no-new-func"))
             out.append(Finding(

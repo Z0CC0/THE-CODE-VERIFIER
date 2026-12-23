@@ -70,8 +70,10 @@ def proponi(root: Path, findings: list[Finding], Correzione, righe_di) -> tuple[
     per_file: dict[str, list[tuple[str, str, str, list[str]]]] = {}
     for (lock, pkg), (cur, tgt, ids) in sorted(voluti.items()):
         if ramo(tgt) != ramo(cur):
+            from tcv.catene import catena, spiega_catena
+            c = catena(root / lock, pkg, cur)
             note.append(f"{lock}: {pkg} {cur} -> {tgt}: cambia la versione principale (puo' cambiare l'API): "
-                        "da fare a mano")
+                        "da fare a mano" + (f"; {spiega_catena(c)}" if c else ""))
             continue
         per_file.setdefault(lock, []).append((pkg, cur, tgt, ids))
     for lock, voci in per_file.items():

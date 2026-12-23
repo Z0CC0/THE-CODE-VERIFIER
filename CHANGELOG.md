@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.9] - 2026-12-23
+
+### In breve
+
+Per ogni dipendenza vulnerabile TCV dice da quale dipendenza diretta arriva: su THE-CORD jszip arriva da zip-local, domutils da svgo, decode-uri-component da eslint-plugin-path-alias. Cosi' si sa cosa aggiornare a mano quando la correzione non si puo' fare da sola.
+
+- **Dipendenze**: nuovo `src/tcv/catene.py`: la catena piu' corta dalla dipendenza diretta al pacchetto, letta da pnpm-lock.yaml (v6-v9), package-lock.json (v2-v3) e Cargo.lock, senza dipendenze esterne.
+- **Dipendenze**: la catena compare nelle note di ogni avviso delle dipendenze e nelle note di `tcv fix` sui salti di versione principale.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.6.8] - 2026-12-23
 
 ### In breve

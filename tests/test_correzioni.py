@@ -48,7 +48,7 @@ def progetto(tmp_path, monkeypatch):
 
 def test_proposals_and_notes(progetto):
     prop, note = correzioni.proponi(progetto)
-    dopo = {(c.file, c.riga): c.dopo for c in prop}
+    dopo = {(c.file, c.riga): c.dopo for c in prop if not c.dopo_la_riga}  # le aggiunte del checkout a parte
     assert dopo[(".github/workflows/ci.yml", 4)] == f"      - uses: actions/checkout@{SHA} # v5"
     assert dopo[(".github/workflows/ci.yml", 5)] == f"      - uses: actions/checkout@{SHA}  # gia' commentato"
     assert dopo[("requirements.txt", 1)] == "flask==3.1.0"
@@ -200,3 +200,23 @@ def test_action_line_after_blank_line_and_owner_severity(tmp_path):
                                encoding="utf-8")
     findings, _ = SupplyChain().scan(None, build_context(tmp_path), None, tmp_path)
     assert [(f.line, f.severity) for f in findings] == [(5, Severity.LOW), (7, Severity.MEDIUM)]
+
+
+def test_checkout_token_only_where_git_is_not_used(tmp_path):
+    from tcv import correzioni
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "ci.yml").write_bytes(
+        b"jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v5\n      - run: pytest\n"
+        b"  docs:\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n"
+        b"  push:\n    steps:\n      - uses: actions/checkout@v5\n      - run: git push origin HEAD\n"
+        b"  gia:\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          persist-credentials: false\n")
+    proposte, note = correzioni.proponi(tmp_path, regole={"checkout-token"})
+    assert [(c.riga, c.dopo) for c in proposte] == [
+        (4, "        with:\n          persist-credentials: false"), (9, "          persist-credentials: false")]
+    assert any("il job usa git" in n and ":13:" in n for n in note)
+    nuovo = correzioni.testi_nuovi(tmp_path, proposte)[".github/workflows/ci.yml"]
+    assert nuovo.splitlines()[3:6] == ["      - uses: actions/checkout@v5", "        with:",
+                                       "          persist-credentials: false"]
+    assert nuovo.splitlines()[10:13] == ["        with:", "          persist-credentials: false",
+                                         "          fetch-depth: 0"]

@@ -420,6 +420,99 @@ def explain_generated(findings: list[Finding], ctx: ProjectContext) -> None:
                         steps=f.severity.rank)
 
 
+# ------------------------------------------------------------ Python: quattro casi riconosciuti
+_SQL_INTERPOLATI = re.compile(r"\{([A-Za-z_]\w*)\}")
+_COSTANTE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+_TRIPLE = ('"' * 3, "'" * 3)
+
+
+def _istruzione(righe: list[str], riga: int, massimo: int = 12) -> str:
+    """Il testo dell'istruzione che comincia alla riga data (fino a parentesi e virgolette triple chiuse)."""
+    testo, livello, triple = "", 0, False
+    for r in righe[riga - 1:riga - 1 + massimo]:
+        testo += r + "\n"
+        if (r.count(_TRIPLE[0]) + r.count(_TRIPLE[1])) % 2 == 1:
+            triple = not triple
+        livello += r.count("(") + r.count("[") - r.count(")") - r.count("]")
+        if livello <= 0 and not triple:
+            break
+    return testo
+
+
+def _nome_fisso(righe: list[str], riga: int, nome: str) -> str | None:
+    """Da dove viene `nome`, se da un elenco fisso: un ciclo su una costante o su un elenco scritto li',
+    o un controllo `if nome not in (...)` poco sopra."""
+    n = re.escape(nome)
+    for r in reversed(righe[max(0, riga - 16):riga]):
+        m = re.search(rf"\bfor\s+\(?\s*{n}\b(?:\s*,\s*\w+)?\s*\)?\s+in\s+(.+?):\s*(?:#.*)?$", r)
+        if m:
+            sorgente = m.group(1).strip()
+            base = re.sub(r"\.(?:items|keys|values)\(\)$", "", sorgente)
+            if _COSTANTE.match(base.split(".")[-1]) or re.match(r"^[\(\[\{]\s*[\"'\d].*[\)\]\}]$", base):
+                return f"{nome} da {sorgente}"
+            # un elenco scritto a mano: comincia con un testo o un numero (non una comprensione da altri dati)
+            scritta = re.compile(rf"^\s*{re.escape(base)}\s*=\s*[\{{\[\(]\s*(?:[\"']|\d|$)")
+            if any(scritta.search(x) for x in righe[max(0, riga - 30):riga]):
+                return f"{nome} da {base}, scritto poco sopra"
+            return None
+        if re.search(rf"\bif\s+{n}\s+not\s+in\s+[\(\[\{{]", r):
+            return f"{nome} controllato su un elenco"
+    return None
+
+
+def _sql_identificatori_fissi(ctx: ProjectContext, f: Finding) -> str | None:
+    righe = _file_lines(ctx, f)
+    if not f.line or not 0 < f.line <= len(righe):
+        return None
+    testo = _istruzione(righe, f.line)
+    nomi = sorted(set(_SQL_INTERPOLATI.findall(testo)))
+    if not nomi:
+        return None
+    origini = [_nome_fisso(righe, f.line, n) for n in nomi]
+    return "; ".join(o for o in origini if o) if all(origini) else None
+
+
+_XML_REGOLE = {"B313", "B314", "B317", "B318", "B319"}
+_RETE_PY = re.compile(
+    r"\b(?:flask|fastapi|django|starlette|aiohttp|tornado|bottle|uvicorn|socketserver|websockets?)\b"
+    r"|\bhttp\.server\b|BaseHTTPRequestHandler|\brequest\.(?:args|form|json|data|files|values|query_params|GET|POST)\b"
+    r"|\bsocket\.socket\b|\brequests\.(?:get|post|put|request)\b|\burlopen\s*\(|\bhttpx\b")
+
+
+def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> None:
+    rete: dict[str, bool] = {}
+    for f in findings:
+        if (f.status is Status.SUPPRESSED or not f.path or not f.path.endswith((".py", ".pyw"))
+                or f.severity is Severity.INFO):
+            continue
+        rule, rid = _norm(f), f.rule_id.lower()
+        if rule in _SQL_RULES or rid.endswith("formatted-sql-query"):
+            origine = _sql_identificatori_fissi(ctx, f)
+            if origine:
+                f.downgrade(f"i nomi messi nella query vengono da elenchi fissi ({origine}): chi sta fuori non li "
+                            "sceglie", steps=f.severity.rank)
+        elif rule in _XML_REGOLE or rid.endswith(("use-defused-xml", "use-defused-xml-parse")):
+            if f.severity.rank > Severity.LOW.rank:
+                f.downgrade("dal Python 3.7.1 ElementTree, minidom e sax non risolvono le entita' esterne (XXE) e con "
+                            "expat 2.4.1+ resistono al «billion laughs»; defusedxml serve solo con Python vecchi",
+                            steps=f.severity.rank - Severity.LOW.rank)
+        elif rid.endswith("non-literal-import"):
+            righe = _file_lines(ctx, f)
+            riga = righe[f.line - 1] if f.line and 0 < f.line <= len(righe) else ""
+            if re.search(r"import_module\(\s*f?[\"'](?:\{__name__\}|\{__package__\}|[A-Za-z_][\w.]*)\.", riga):
+                f.downgrade("si importano solo moduli dentro il pacchetto stesso (prefisso fisso)",
+                            steps=f.severity.rank)
+        elif rid in ("tcv-python-external-to-path", "external-to-path"):
+            if f.path not in rete:
+                rete[f.path] = bool(_RETE_PY.search("\n".join(_file_lines(ctx, f))))
+            fonte = " ".join(str(s.get("text") or "") for s in (f.trace or [])[:1] if isinstance(s, dict)).lower()
+            da_rete = rete[f.path] or bool(fonte and not re.search(r"argv|argparse|environ|getenv|input\(", fonte))
+            if not da_rete:
+                f.downgrade("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma; nel "
+                            "file non c'e' nessun ingresso dalla rete (server web, richieste, socket)",
+                            steps=f.severity.rank)
+
+
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg)
     mark_tests(findings, ctx)
@@ -432,5 +525,6 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_local_js(findings, ctx)
     explain_child_process_without_shell(findings, ctx)
     explain_generated(findings, ctx)
+    explain_python_patterns(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

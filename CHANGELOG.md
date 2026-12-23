@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.7] - 2026-12-23
+
+### In breve
+
+TCV riconosce quattro casi Python che erano falsi allarmi: SQL con nomi da un elenco fisso, ElementTree nel Python moderno, import dentro il proprio pacchetto, percorsi dal terminale negli script. Su THE-QUANT la sicurezza passa da 16 a 19.
+
+- **Analisi**: B608 e formatted-sql-query scendono a info quando ogni nome messo nella query viene da un ciclo su una costante (`for t in TABELLE`), da un elenco o dizionario scritto a mano poco sopra o da un controllo `if x not in (...)`; un elenco costruito da altri dati non basta.
+- **Analisi**: ElementTree, minidom e sax (B313-B319, use-defused-xml) scendono a low: dal Python 3.7.1 non risolvono le entita' esterne.
+- **Analisi**: `importlib.import_module` con un prefisso fisso del pacchetto e i percorsi da `sys.argv`/ambiente in file senza ingressi dalla rete scendono a info.
+
 ## [0.6.6] - 2026-12-23
 
 ### In breve

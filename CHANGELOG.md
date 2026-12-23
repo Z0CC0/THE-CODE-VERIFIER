@@ -10,6 +10,14 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.6.2] - 2026-12-23
+
+### In breve
+
+Stesso contenuto della 0.6.1 (programmi compilati letti da TCV e da capa), con un collaudo corretto: sul Mac l'interprete Python e' un file Mach-O e il collaudo lo dava per PE o ELF, cosi' la CI aveva fermato la release.
+
+- **Corretto**: il collaudo dei file rovinati accetta che sul Mac il programma di prova non sia ne' PE ne' ELF (TCV non legge Mach-O e lo dice).
+
 ## [0.6.1] - 2026-12-23
 
 ### In breve

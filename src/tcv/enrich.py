@@ -42,6 +42,30 @@ class SourceCache:
         return lines[n - 1]
 
 
+# Lo stesso problema ha nomi diversi in strumenti diversi: un commento per la regola di bandit vale anche per
+# quella di ruff (S al posto di B) e per quella di Opengrep/Semgrep sulla stessa riga, e viceversa.
+EQUIVALENTI: list[set[str]] = [
+    {"b102", "exec-detected", "exec-use"},
+    {"b307", "eval-detected", "eval-use"},
+    {"b310", "dynamic-urllib-use-detected"},
+    {"b202", "tarfile-extractall-traversal"},
+    {"b608", "formatted-sql-query", "sqlalchemy-execute-raw-query", "tainted-sql-string"},
+    {"b301", "b403", "avoid-pickle", "avoid-cpickle"},
+    {"b602", "b605", "subprocess-shell-true", "dangerous-system-call", "dangerous-subprocess-use"},
+    {"b324", "b303", "insecure-hash-algorithm-md5", "insecure-hash-algorithm-sha1", "md5-used-as-password"},
+    {"b506", "avoid-pyyaml-load"},
+    {"b113", "request-without-timeout"},
+]
+
+
+def _nome(rid: str) -> str:
+    """b102 per B102, S102 e per le regole di Opengrep l'ultimo pezzo dell'id (python.lang...exec-detected)."""
+    rid = rid.lower()
+    if len(rid) == 4 and rid[0] in "bs" and rid[1:].isdigit():
+        return "b" + rid[1:]
+    return rid.rsplit(".", 1)[-1]
+
+
 def _rule_matches(token: str, f: Finding) -> bool:
     token = token.strip()
     if not token:
@@ -50,8 +74,11 @@ def _rule_matches(token: str, f: Finding) -> bool:
         return True
     t = token.lower()
     rid = f.rule_id.lower()
-    return (rid == t or rid.endswith("." + t) or t in (c.lower() for c in f.cwe)
-            or t == f"{f.tool}:{rid}" or t == f.tool)
+    if (rid == t or rid.endswith("." + t) or t in (c.lower() for c in f.cwe)
+            or t == f"{f.tool}:{rid}" or t == f.tool):
+        return True
+    a, b = _nome(t), _nome(rid)
+    return a == b or any(a in gruppo and b in gruppo for gruppo in EQUIVALENTI)
 
 
 def apply_inline_suppressions(findings: list[Finding], src: SourceCache) -> None:

@@ -262,6 +262,7 @@ def _extract(data: bytes, name: str, dest: Path) -> None:
                     raise DownloadError(f"archivio con un percorso fuori posto: {member}")
             z.extractall(dest)  # tcv: ignore[B202] percorsi controllati sopra
     elif name.endswith((".tar.gz", ".tgz", ".tar.xz")):
+        # tcv: ignore[B202] ogni membro e' controllato qui sotto (niente percorsi fuori ne' collegamenti), poi filter="data"
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
             for member in t.getmembers():
                 if not _inside(dest, dest / member.name) or member.issym() or member.islnk():

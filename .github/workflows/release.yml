@@ -20,10 +20,16 @@ concurrency:
 
 jobs:
   release:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # Solo dopo una CI riuscita su un push in questo repository: un workflow_run puo' partire anche dalla pull
+    # request di un fork con un ramo chiamato main, e il suo codice non deve girare con il permesso di scrivere.
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # tcv: ignore[workflow-run-target-code-checkout] la condizione del job ammette solo i push di questo repository
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0

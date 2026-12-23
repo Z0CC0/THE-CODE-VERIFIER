@@ -346,6 +346,32 @@ def explain_local_js(findings: list[Finding], ctx: ProjectContext) -> None:
                     "indirizzo della pagina, messaggi, IPC di Electron)", steps=f.severity.rank)
 
 
+_SENZA_SHELL = re.compile(r"\b(?:spawn|spawnSync|execFile|execFileSync|fork)\s*\(")
+
+
+def explain_child_process_without_shell(findings: list[Finding], ctx: ProjectContext) -> None:
+    """JavaScript: spawn/execFile con gli argomenti in una lista e senza shell non permettono di iniettare comandi
+    (come subprocess con una lista in Python); resta da sapere quale programma si lancia."""
+    for f in findings:
+        if (f.status is Status.SUPPRESSED or f.tool != "opengrep" or not f.line
+                or not f.rule_id.lower().endswith("detect-child-process") or f.severity is Severity.INFO):
+            continue
+        righe = _file_lines(ctx, f)
+        testo = "\n".join(righe[f.line - 1:f.line + 12])
+        m = _SENZA_SHELL.search(righe[f.line - 1] if 0 < f.line <= len(righe) else "")
+        if not m:
+            continue
+        livello, fine = 0, len(testo)
+        for j in range(m.end() - 1, len(testo)):  # fino alla parentesi che chiude la chiamata
+            livello += {"(": 1, ")": -1}.get(testo[j], 0)
+            if livello == 0:
+                fine = j
+                break
+        if not re.search(r"\bshell\s*:\s*(?!false\b)", testo[m.start():fine]):
+            f.downgrade("spawn/execFile con gli argomenti in una lista e senza shell: niente iniezione di comandi "
+                        "(resta da controllare quale programma si lancia)", steps=f.severity.rank)
+
+
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg)
     mark_tests(findings, ctx)
@@ -356,5 +382,6 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     soften_mypy_without_config(findings, ctx)
     explain_public_keys(findings, ctx)
     explain_local_js(findings, ctx)
+    explain_child_process_without_shell(findings, ctx)
     downgrade_in_tests(findings, ctx)
     return findings

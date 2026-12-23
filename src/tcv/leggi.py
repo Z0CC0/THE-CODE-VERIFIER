@@ -119,6 +119,7 @@ def _connessione() -> sqlite3.Connection:
             t.get("name"), t.get("state"), t.get("findings"), t.get("duration_s"), t.get("version"), t.get("detail")))
     for nome, testo in VISTE.items():
         conn.execute(testo)
+        # tcv: ignore[B608] nome viene dall'elenco fisso VISTE, non da chi chiama
         _COLONNE[nome] = [r[1] for r in conn.execute(f"pragma table_info({nome})")]
     conn.commit()
     conn.execute("pragma query_only = on")
@@ -192,6 +193,7 @@ def risultati(gravita: str | None = None, strumento: str | None = None, percorso
     if percorso:
         dove.append("percorso like ?")
         par.append(percorso.replace("\\", "/") + "%")
+    # tcv: ignore[B608] colonne fisse scritte qui sopra, i valori passano come ? in par
     q = "select * from risultati" + (" where " + " and ".join(dove) if dove else "")
     q += " order by priorita desc, percorso, riga"
     if limite:
@@ -221,6 +223,7 @@ def conteggi(per: str = "gravita", solo_attivi: bool = True) -> dict:
     if per not in ("gravita", "strumento", "categoria", "percorso", "regola", "verdetto", "stato", "novita"):
         raise ValueError("per: gravita, strumento, categoria, percorso, regola, verdetto, stato o novita")
     dove = " where stato = 'active'" if solo_attivi else ""
+    # tcv: ignore[B608] per e' controllato sull'elenco delle colonne qui sopra
     righe = sql(f"select {per} as k, count(*) as n from risultati{dove} group by {per} "  # noqa: S608
                 "order by n desc, k")
     return {r["k"]: r["n"] for r in righe}

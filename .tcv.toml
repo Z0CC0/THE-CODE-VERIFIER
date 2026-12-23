@@ -1,0 +1,16 @@
+# Configurazione di THE CODE VERIFIER per il suo stesso repository.
+
+[[suppress]]
+rule = "CKV_GHA_7"
+path = ".github/workflows/real-tools.yml"
+reason = "l'unico input di workflow_dispatch (solo_linux) sceglie su quali sistemi provare, non cambia cio' che si costruisce"
+
+[[suppress]]
+rule = "CKV_DOCKER_2"
+path = "Dockerfile"
+reason = "l'immagine e' uno strumento da terminale che parte e finisce, non un servizio da sorvegliare con HEALTHCHECK"
+
+[[suppress]]
+rule = "CKV_DOCKER_3"
+path = "Dockerfile"
+reason = "l'immagine scrive il report nella cartella montata (/progetto): con un utente fisso fallirebbe sui permessi; chi vuole un utente non root usa docker run --user"

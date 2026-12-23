@@ -2,7 +2,7 @@ name: Strumenti reali
 
 # Installs every external scanner on GitHub's machines and checks that the
 # adapters read their real output (tests/test_real_tools.py). Linux runs when an
-# adapter changes; Windows and macOS, which cost more minutes, on ci/** branches
+# adapter changes; Windows and macOS, which cost more minutes, only when started by hand
 # and on request. They install through `tcv setup`, so that is verified too.
 on:
   push:
@@ -106,7 +106,8 @@ jobs:
         run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa or zizmor"
 
   setup:
-    if: (github.event_name == 'workflow_dispatch' && !inputs.solo_linux) || startsWith(github.ref, 'refs/heads/ci/')
+    # Windows e macOS solo a mano (Run workflow): costano 2 e 10 volte i minuti di Linux
+    if: github.event_name == 'workflow_dispatch' && !inputs.solo_linux
     strategy:
       fail-fast: false
       matrix:

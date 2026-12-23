@@ -126,3 +126,13 @@ def test_psalm_needs_composer_autoloader(tmp_path):
     (tmp_path / "vendor").mkdir()
     (tmp_path / "vendor" / "autoload.php").write_text("<?php\n", encoding="utf-8")
     assert Psalm().applicable(build_context(tmp_path))[0]
+
+
+def test_cppcheck_downloaded_copy_wins_over_a_broken_one_on_path(monkeypatch):
+    """Strawberry Perl mette nel PATH un cppcheck senza cfg: TCV deve usare quello che ha scaricato."""
+    from tcv import download
+    from tcv.tools import extra
+    monkeypatch.setattr(extra, "which", lambda *n: "C:/strawberry/c/bin/cppcheck.exe")
+    monkeypatch.setattr(download, "find", lambda n: "C:/tcv/strumenti/cppcheck/cppcheck.exe")
+    monkeypatch.setattr(extra, "_cppcheck_works", lambda exe: "strumenti" in exe)
+    assert extra.Cppcheck().executable() == "C:/tcv/strumenti/cppcheck/cppcheck.exe"

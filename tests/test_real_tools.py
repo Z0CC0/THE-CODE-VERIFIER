@@ -6,6 +6,7 @@ present: there, a missing tool is a failure.
 """
 
 import os
+import sys
 import shutil
 import subprocess
 from pathlib import Path
@@ -198,3 +199,18 @@ def test_real_opengrep_follows_javascript_across_functions(tmp_path):
     hits = [f for f in run.findings if f.rule_id == "tcv-js-external-to-shell"]
     assert [f.line for f in hits] == [3], [(f.rule_id, f.line) for f in run.findings]
     print("percorso dei dati:", hits[0].trace)  # nel log della CI: mostra se Opengrep lo fornisce
+
+
+def test_real_capa_reads_a_program(tmp_path):
+    """capa vero su un programma piccolo del sistema: parte, risponde in JSON, la versione si riconosce."""
+    _need("capa")
+    sorgente = shutil.which("true") or os.path.realpath(getattr(sys, "_base_executable", sys.executable))
+    if open(sorgente, "rb").read(4)[:2] != b"MZ" and open(sorgente, "rb").read(4) != b"\x7fELF":
+        pytest.skip("nessun programma PE o ELF piccolo su questo sistema (macOS usa Mach-O)")
+    root, work = tmp_path / "p", tmp_path / "w"
+    root.mkdir()
+    work.mkdir()
+    shutil.copy(sorgente, root / ("prog.exe" if sorgente.lower().endswith(".exe") else "prog.so"))
+    run = TOOLS["capa"].execute(build_context(root), _config(), work)
+    assert run.state is ToolState.OK, run.detail
+    assert run.detail.startswith("1 programmi letti") and run.version

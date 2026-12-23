@@ -61,6 +61,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
 | `mql` | Interno: Expert Advisor di MetaTrader 4 e 5 (`.mq4`, `.mq5`, `.mqh`), che nessuno strumento pubblico analizza: ordini il cui esito non si guarda (`OrderSend`, `OrderClose`, `trade.Buy`, `PositionClose`, `PositionModify`...), posizioni aperte con stop loss 0, ordini senza magic number, `Sleep()` dentro `OnTick`, `==` tra prezzi, `#import` di DLL. Legge anche i file UTF-16 di MetaEditor; commenti e testi tra virgolette non contano | incluso |
 | `binari` | Interno: i programmi compilati nel progetto (`.exe`, `.dll`, `.so`, `.node`...), letti dalle intestazioni senza eseguirli e senza dipendenze: protezioni spente (ASLR, DEP/NX; CFG, PIE, RELRO), `.exe` senza firma digitale, funzioni di sistema che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema o scaricare ed eseguire programmi, file compressi o offuscati (UPX, Themida, VMProtect), token e chiavi dentro il file, programmi salvati in git invece che costruiti nella CI | incluso |
+| `capa` | Programmi compilati: [capa](https://github.com/mandiant/capa) di Mandiant legge il codice macchina (PE, ELF, .NET) e riconosce cosa sa fare: iniezione in altri processi, codice caricato in memoria, registrazione dei tasti, avvio automatico, anti-analisi, cancellazione dei backup. Una voce per tipo e per file, con le regole che la provano e le tecniche ATT&CK. E' lento sui file grandi: oltre `[capa] max_mb` (10 MB) il file si salta e lo si dice | `tcv setup --only capa` |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
 Gli strumenti che eseguono codice del progetto (clippy, eslint, phpstan, psalm, rubocop, dotnet, tests) sono segnati in `tcv tools` e saltati con `--untrusted`. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
@@ -159,7 +160,7 @@ tcv setup --yes       # installa tutto senza chiedere
 tcv setup --only gitleaks,trivy
 ```
 
-Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
 
 - solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
 - solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;

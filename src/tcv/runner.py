@@ -61,24 +61,53 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
         full_env.update(env)
     try:
         # tcv: ignore[B603] comando come lista di argomenti, senza shell
-        cp = subprocess.run(
+        proc = subprocess.Popen(
             cmd,
             cwd=str(cwd) if cwd else None,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
             env=full_env,
             stdin=subprocess.DEVNULL,
+            start_new_session=os.name != "nt",  # un gruppo di processi suo: allo scadere si ferma tutto
         )
-        return ProcResult(cp.returncode, cp.stdout or "", cp.stderr or "")
-    except subprocess.TimeoutExpired as exc:
-        out = exc.stdout if isinstance(exc.stdout, str) else ""
-        err = exc.stderr if isinstance(exc.stderr, str) else ""
-        return ProcResult(-1, out, err, timed_out=True)
     except OSError as exc:
         return ProcResult(-1, "", str(exc))
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return ProcResult(proc.returncode, out or "", err or "")
+    except subprocess.TimeoutExpired:
+        _ferma_tutto(proc)
+        try:
+            out, err = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            out = err = ""
+        return ProcResult(-1, out or "", err or "", timed_out=True)
+    except BaseException:  # Ctrl+C o un errore: nessun processo resta acceso
+        _ferma_tutto(proc)
+        raise
+
+
+def _ferma_tutto(proc: subprocess.Popen) -> None:
+    """Ferma il processo e i suoi figli. Serve per i programmi che ne lanciano altri (gli eseguibili PyInstaller
+    come capa ripartono in un processo figlio): fermare solo il primo lascerebbe acceso il figlio, che tiene
+    aperte le uscite e fa aspettare TCV per sempre."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        # tcv: ignore[B603] percorso e argomenti fissi
+        subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=60, check=False)
+    else:
+        import signal
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if proc.poll() is None:
+        proc.kill()
 
 
 def safe_arg(value: object, what: str = "valore") -> str:

@@ -3,6 +3,7 @@ from importlib.metadata import entry_points
 
 from tcv.tools.bandit import Bandit
 from tcv.tools.binari import Binari
+from tcv.tools.capa import Capa
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
 from tcv.tools.complexity import Complexity
@@ -42,7 +43,7 @@ def builtin_tools() -> list[Tool]:
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
         Brakeman(), Dotnet(), SwiftLint(), Detekt(),
         # secrets, dependencies, infrastructure
-        Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(),
+        Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(),
         # built-in
         Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Supabase(), Guida(),
         # project test suite (opt-in)

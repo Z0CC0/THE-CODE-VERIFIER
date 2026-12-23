@@ -65,3 +65,18 @@ def test_init(tmp_path):
     assert main(["init", str(tmp_path)]) == 2
     cfg = load_config(tmp_path)
     assert cfg.bundled_rules and cfg.complexity_threshold == 15
+
+
+def test_timeout_stops_the_children_too(tmp_path):
+    """Un programma che lancia un figlio (come gli eseguibili PyInstaller): allo scadere si ferma tutto e TCV
+    non resta ad aspettare le uscite tenute aperte dal figlio."""
+    import sys
+    import time
+    from tcv.runner import run
+    padre = tmp_path / "padre.py"
+    padre.write_text("import subprocess, sys, time\n"
+                     "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                     "time.sleep(60)\n", encoding="utf-8")
+    inizio = time.monotonic()
+    res = run([sys.executable, str(padre)], timeout=2)
+    assert res.timed_out and time.monotonic() - inizio < 30

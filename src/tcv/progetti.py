@@ -157,6 +157,9 @@ def riassunto(percorso: Path) -> dict:
     out["installabili"], out["a_mano"] = setup.come_installare(
         [m for m in out["mancanti"] if m not in ("tests", "guida")])
     out["aggiornare_a_mano"] = _da_aggiornare(attivi)
+    from tcv import ci
+    stato_ci = ci.stato(percorso)
+    out["ci_vecchia"] = stato_ci.get("versione") if stato_ci.get("di_tcv") and not stato_ci.get("aggiornato") else None
     out["comandi"] = _comandi(percorso, out)
     return out
 
@@ -215,6 +218,9 @@ def _comandi(percorso: Path, r: dict) -> list[str]:
     for v in (r.get("aggiornare_a_mano") or [])[:5]:
         out.append(f"aggiornare a mano {v['aggiorna']}: porta {', '.join(v['porta'][:3])} ({v['gravita']}), "
                    "corretto solo in una versione principale nuova; cercare una versione che lo usi, poi i test")
+    if r.get("ci_vecchia"):
+        out.append(f"tcv ci installa {dove}   (il workflow di TCV nella CI e' della {r['ci_vecchia']}: lo aggiorna, "
+                   "poi un commit)")
     if r.get("installabili"):
         out.append(f"tcv setup --only {','.join(r['installabili'])}")
     for nome, come in (r.get("a_mano") or {}).items():

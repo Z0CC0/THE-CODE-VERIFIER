@@ -120,6 +120,45 @@ def _git_ignored(ctx: ProjectContext, paths: list[str]) -> set[str]:
     return out
 
 
+# File che non dovrebbero mai stare in un repository, qualunque cosa contengano.
+_SENSIBILI = re.compile(
+    r"(?:^|/)(?:\.env(?:\.(?!example$|sample$|template$|dist$|defaults?$|schema$)[\w-]+)?"
+    r"|id_(?:rsa|dsa|ecdsa|ed25519)|[^/]+\.(?:p12|pfx|jks|keystore|kdbx|ppk)"
+    r"|\.git-credentials|\.netrc|_netrc|credentials\.json|service[-_]?account[^/]*\.json)$", re.I)
+_CREDENZIALI_IN = re.compile(r"(?:^|/)(?:\.npmrc|\.pypirc)$", re.I)
+_TOKEN_IN = re.compile(r"_authToken\s*=\s*\S|^\s*password\s*[=:]\s*\S", re.I | re.M)
+
+
+def _in_git(ctx: ProjectContext) -> list[str]:
+    git = which("git")
+    if not (ctx.is_git_repo and git):
+        return []
+    res = run([git, "-c", "core.quotepath=off", "ls-files", "-z"], cwd=ctx.root, timeout=60)
+    return [p for p in res.stdout.split("\0") if p] if res.returncode == 0 else []
+
+
+def file_sensibili(ctx: ProjectContext) -> list[Finding]:
+    """File salvati in git che di solito contengono segreti: .env, chiavi private, keystore, credenziali."""
+    out = []
+    for rel in _in_git(ctx):
+        motivo = None
+        if _SENSIBILI.search(rel):
+            motivo = "di solito contiene password, chiavi o token"
+        elif _CREDENZIALI_IN.search(rel):
+            try:
+                if _TOKEN_IN.search((ctx.root / rel).read_text(encoding="utf-8", errors="replace")):
+                    motivo = "contiene un token o una password del registro dei pacchetti"
+            except OSError:
+                continue
+        if motivo:
+            out.append(Finding(
+                tool="secrets", rule_id="file-sensibile", severity=Severity.HIGH, category=Category.SECRET, path=rel,
+                message=f"{PurePosixPath(rel).name} e' salvato nel repository e {motivo}: toglierlo da git "
+                        "(git rm --cached), aggiungerlo a .gitignore e cambiare le credenziali, che restano nella storia",
+                cwe=["CWE-538"], confidence="medium"))
+    return out
+
+
 class Secrets(Tool):
     name = "secrets"
     description = "Interno: password, chiavi e token scritti nei file (senza la storia Git)"
@@ -157,4 +196,5 @@ class Secrets(Tool):
             if f.path in ignored:
                 f.original_severity, f.severity = f.severity, Severity.INFO
                 f.notes.append("Gravita' ridotta: il file e' ignorato da Git, quindi non viene pubblicato")
+        out += file_sensibili(ctx)
         return out, "solo i file attuali: per la storia Git serve gitleaks" if ctx.is_git_repo else ""

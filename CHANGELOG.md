@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.5] - 2026-12-24
+
+### In breve
+
+TCV segnala i file sensibili salvati in git (`.env`, chiavi private, keystore, credenziali) anche quando il contenuto non somiglia a un token, e il cruscotto dice quando il workflow di TCV nella CI di un progetto e' vecchio (THE-QUANT e' alla 0.4.9).
+
+- **Segreti**: nuova regola `file-sensibile` (high) per i file salvati in git che di solito contengono segreti: `.env` (non `.env.example`), `id_rsa` e simili, `.p12`, `.pfx`, `.jks`, `.keystore`, `.kdbx`, `.ppk`, `.git-credentials`, `.netrc`, `credentials.json`; `.npmrc` e `.pypirc` solo se hanno un token o una password.
+- **Cruscotto**: tra i comandi per sistemare, `tcv ci installa` quando il workflow scritto da TCV e' di una versione precedente.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.4] - 2026-12-24
 
 ### In breve

@@ -49,6 +49,7 @@ AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti")
 NON_COMANDI = [
     ("installare gli strumenti di sistema", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
     ("guardare il report", "tcv-report/report.html si apre nel browser"),
+    ("usare la finestra", "tcv finestra la apre per una persona; i suoi bottoni lanciano questi stessi comandi"),
 ]
 
 
@@ -665,7 +666,8 @@ CAMPI_PROGETTI = ["id", "nome", "sicurezza", "gravi", "copertura", "verificato"]
 def _con_riassunto(pr: dict) -> dict:
     from tcv import progetti
     r = progetti.per_progetto(pr, progetti.riassunto(progetti.dati(pr), Path(pr["percorso"])))
-    return {**pr, **r, "copertura": progetti.copertura(r)}
+    # dati: la cartella da dare a --data per i suoi risultati, verdetti e scansioni (la finestra la usa)
+    return {**pr, **r, "copertura": progetti.copertura(r), "dati": str(progetti.dati(pr))}
 
 
 def _progetti_elenco(ctx, p):
@@ -730,8 +732,11 @@ def _progetti_verifica(ctx, p):
             base = progetti.dati(pr) / REPORT_DIR / "report.json"
             copia = progetti.copia_locale(root) if progetti.in_rete(root) else None
             try:
-                fatti.append((pr, scan(copia or root, baseline_path=base if base.is_file() else None,
-                                       untrusted=bool(pr.get("non_fidato"))), None))
+                result = scan(copia or root, baseline_path=base if base.is_file() else None,
+                              untrusted=bool(pr.get("non_fidato")))
+                if progetti.dati(pr).resolve() != root.resolve():
+                    _applica_verdetti_di(progetti.dati(pr), result)
+                fatti.append((pr, result, None))
             finally:
                 if copia:
                     shutil.rmtree(copia, ignore_errors=True)
@@ -923,10 +928,24 @@ def _punteggi(result) -> str:
 
 def _applica_verdetti(ctx, result) -> None:
     """I verdetti salvati nello stato entrano nei risultati non ancora giudicati di una scansione."""
+    _applica_verdetti_da(result, {v["id"]: v for v in ctx.stato["verdetti"]})
+
+
+def _applica_verdetti_di(cartella: Path, result) -> None:
+    """Per un progetto con i report fuori dalla sua cartella: i verdetti salvati accanto ai report (dove li
+    scrivono `verdetti.aggiungi --data <dati>` e la finestra) valgono alla verifica successiva."""
+    from tcv.review import load_reviews
+    try:
+        _applica_verdetti_da(result, load_reviews(cartella))
+    except ValueError:
+        pass  # un .tcv-reviews.json rotto vale come assente, come nelle letture
+
+
+def _applica_verdetti_da(result, verdetti: dict) -> None:
     from tcv.review import apply_reviews
     from tcv.scoring import by_priority, compute
 
-    nuovi = apply_reviews([f for f in result.findings if not f.review], {v["id"]: v for v in ctx.stato["verdetti"]})
+    nuovi = apply_reviews([f for f in result.findings if not f.review], verdetti)
     if nuovi:
         result.reviews_applied += nuovi
         result.findings = by_priority(result.findings)
@@ -1542,7 +1561,9 @@ definisci("progetti.list", summary="i progetti seguiti da TCV, dal piu' a rischi
                "gravi = problemi di sicurezza critical o high attivi.")
 definisci("progetti.read", summary="un progetto: dove sta e i numeri della sua ultima verifica",
           params={"progetto": _ref("progetto", "id, nome o inizio dell'id")},
-          example={"progetto": "THE-QUANT"}, run=_progetti_leggi, read=True)
+          example={"progetto": "THE-QUANT"}, run=_progetti_leggi, read=True,
+          notes="dati = la cartella da dare a --data per i suoi risultati, verdetti e scansioni (per una cartella "
+               "con i report fuori e' nella cartella di TCV; impostazioni e correzioni vogliono invece percorso).")
 definisci("progetti.aggiungi", summary="aggiunge un progetto: una cartella o un repository GitHub",
           params={"sorgente": {"type": "string", "required": True,
                                   "help": "percorso di una cartella oppure github:proprietario/nome"},

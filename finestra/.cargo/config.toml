@@ -1,0 +1,7 @@
+# Come si costruisce la finestra di Windows: lo stesso file della finestra di THE QUANT.
+# CONTROL FLOW GUARD: prima di ogni salto indiretto Windows controlla che la destinazione sia l'inizio
+# di una funzione del programma (lo strumento `binari` di TCV lo cerca negli eseguibili).
+# Vale solo per Windows a 64 bit con gli strumenti di Visual Studio. Con la variabile RUSTFLAGS
+# nell'ambiente, cargo usa quella al posto di queste opzioni.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "control-flow-guard"]

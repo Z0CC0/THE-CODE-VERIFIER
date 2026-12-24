@@ -1,0 +1,92 @@
+// LE ICONE DEL MENU, disegnate come quelle di THE QUANT (`desktop/ui/icone.slint`): su 24 punti,
+// tratto 1,7, estremi e giunture tonde, del colore chiesto. L'ingranaggio e' lo stesso tracciato.
+
+component Tratto inherits Path {
+    in property <length> misura: 20px;
+    in property <color> colore;
+    width: self.misura;
+    height: self.misura;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: self.colore;
+    stroke-width: 1.7px * (self.misura / 24px);
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+}
+
+/// CRUSCOTTO: quattro riquadri.
+export component IconaCruscotto inherits Rectangle {
+    in property <color> colore;
+    width: 20px;
+    height: 20px;
+    Tratto { colore: root.colore; commands: "M4 4h6.5v6.5H4z M13.5 4H20v6.5h-6.5z M4 13.5h6.5V20H4z M13.5 13.5H20V20h-6.5z"; }
+}
+
+/// VERIFICA: una freccia in cerchio; la punta lampeggia a scatti quando una verifica e' in corso.
+export component IconaVerifica inherits Rectangle {
+    in property <color> colore;
+    in property <bool> lavora;
+    property <int> passo;
+    width: 20px;
+    height: 20px;
+    Timer {
+        interval: 150ms;
+        running: root.lavora;
+        triggered => { root.passo = Math.mod(root.passo + 1, 8); }
+    }
+    Tratto {
+        colore: root.colore;
+        commands: "M20 12a8 8 0 1 1-2.34-5.66";
+    }
+    // la punta della freccia si accende e si spegne a scatti mentre lavora
+    Tratto {
+        colore: root.colore;
+        opacity: !root.lavora ? 1 : root.passo < 4 ? 1 : 0.25;
+        commands: "M20 4.5v5h-5";
+    }
+}
+
+/// RISULTATI: un elenco puntato.
+export component IconaRisultati inherits Rectangle {
+    in property <color> colore;
+    width: 20px;
+    height: 20px;
+    Tratto { colore: root.colore; commands: "M9 6h11 M9 12h11 M9 18h11 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01"; }
+}
+
+/// CORREZIONI: la spunta.
+export component IconaCorrezioni inherits Rectangle {
+    in property <color> colore;
+    width: 20px;
+    height: 20px;
+    Tratto { colore: root.colore; commands: "M4.5 12.5l4.5 4.5L19.5 6.5"; }
+}
+
+/// IMPOSTAZIONI: l'ingranaggio di THE QUANT.
+export component IconaImpostazioni inherits Rectangle {
+    in property <color> colore;
+    width: 16px;
+    height: 16px;
+    Tratto {
+        misura: 16px;
+        colore: root.colore;
+        commands: "M12 8.8a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0 -6.4z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z";
+    }
+}
+
+/// I TRE SEGNI dei tasti della finestra (riduci, allarga, ripristina, chiudi), dieci punti di lato.
+export component SegnoFinestra inherits Path {
+    in property <string> quale;
+    width: 10px;
+    height: 10px;
+    viewbox-width: 10;
+    viewbox-height: 10;
+    stroke: #ffffff;
+    stroke-width: 1px;
+    fill: transparent;
+    commands: self.quale == "riduci" ? "M0 5.5h10"
+        : self.quale == "allarga" ? "M0.5 0.5h9v9h-9z"
+        : self.quale == "ripristina" ? "M0.5 2.5h7v7h-7z M2.5 2.5v-2h7v7h-2"
+        : "M0.5 0.5l9 9 M9.5 0.5l-9 9";
+}

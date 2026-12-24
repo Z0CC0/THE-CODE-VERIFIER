@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import sys
 import subprocess  # tcv: ignore[B404] serve a lanciare gli scanner; mai con shell=True
+import sys
 import sysconfig
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -24,7 +24,7 @@ _NOME_SEGRETO = re.compile(
     r"|(?:_KEY|_PASS|_PWD|_DSN|_AUTH|_HEADERS)$|(?:^|_)PAT$|(?:^|_)DATABASE_UR[LI]$|(?:^|_)DB_UR[LI]$|^AWS_")
 # Un indirizzo con utente e password (postgres://utente:password@host, https://x:token@registro) e' un segreto
 # qualunque sia il nome della variabile.
-_URL_CON_PASSWORD = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/\s:@]*:[^/\s@]+@", re.I)
+_URL_CON_PASSWORD = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/\s:@]*:[^/\s@]+@", re.IGNORECASE)
 # Servono a far funzionare gli strumenti e non si tolgono mai, anche quando il valore ha una password (proxy).
 SEMPRE = frozenset({
     "PATH", "PATHEXT", "HOME", "USERPROFILE", "USERNAME", "USER", "LOGNAME", "TEMP", "TMP", "TMPDIR", "SYSTEMROOT",
@@ -35,7 +35,7 @@ SEMPRE = frozenset({
     "SSH_ASKPASS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "PYTHONIOENCODING",
     "NO_COLOR",
 })
-GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")  # per gh, per git con l'aiuto delle credenziali di gh, per zizmor online
+SEGRETI_GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")  # per gh, per git con l'aiuto delle credenziali di gh, per zizmor online
 _passa_sempre: frozenset[str] = frozenset()  # [ambiente] passa del progetto, impostato da imposta_passa
 
 
@@ -53,7 +53,9 @@ def valore_da_segreto(valore: str) -> bool:
         return False
     if _URL_CON_PASSWORD.match(valore.strip()):
         return True
-    from tcv.tools.secrets import check_line  # qui: secrets usa run, importarlo in cima farebbe un giro
+    from tcv.tools.secrets import (
+        check_line,  # qui: secrets usa run, importarlo in cima farebbe un giro
+    )
     trovato = check_line(valore)
     return bool(trovato and trovato[0] != "generic-secret")
 
@@ -77,6 +79,12 @@ def imposta_passa(nomi: Iterable[str]) -> None:
     """Le variabili che la persona fa passare a tutti gli strumenti ([ambiente] passa in .tcv.toml)."""
     global _passa_sempre
     _passa_sempre = frozenset(n.upper() for n in nomi)
+
+
+def chiesti(nomi: Iterable[str]) -> dict[str, str]:
+    """Le variabili `nomi` che ci sono, con il loro valore: da dare a `run(env=...)` a un programma che ne ha
+    bisogno (stesso effetto di `segreti=`)."""
+    return {n: os.environ[n] for n in nomi if n in os.environ}
 
 
 def ambiente_pulito(segreti: Iterable[str] = (), base: Mapping[str, str] | None = None) -> dict[str, str]:

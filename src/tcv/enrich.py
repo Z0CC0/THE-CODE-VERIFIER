@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 
 from tcv.context import ProjectContext
-from tcv.models import Category, Finding, Status
+from tcv.models import Category, Finding, Severity, Status
 
 # `# tcv: ignore[B608] reason`, `// tcv: ignore[rule1, rule2] reason`, `tcv: ignore[*] reason`
 INLINE_RE = re.compile(r"tcv:\s*ignore\[([^\]]+)\]\s*[:\-]?\s*(.*)", re.I)
@@ -84,22 +84,38 @@ def _rule_matches(token: str, f: Finding) -> bool:
     return a == b or any(a in gruppo and b in gruppo for gruppo in EQUIVALENTI)
 
 
-def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=None) -> None:
+def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=None, fidato=None,
+                               in_scadenza: list | None = None) -> int:
     """A directive on the finding's line or on the line just above it. `(fino al 2027-03-31)` or
-    `(fino alla 2.0)` in the reason makes it expire."""
-    from tcv.scadenze import da_commento, scaduta
+    `(fino alla 2.0)` in the reason makes it expire. `fidato(path, riga)`: per un progetto non fidato, il commento
+    vale solo se c'era gia' nel ramo di destinazione (una pull request non puo' nascondere i propri problemi).
+    I commenti che scadono entro pochi giorni finiscono in `in_scadenza`. Restituisce i commenti non considerati."""
+    from datetime import date
+
+    from tcv.scadenze import da_commento, entro, scaduta
+    ignorati = 0
     for f in findings:
         if f.status is Status.SUPPRESSED or not f.line:
             continue
         for n in (f.line, f.line - 1):
-            m = INLINE_RE.search(src.line(f.path, n))
+            testo = src.line(f.path, n)
+            m = INLINE_RE.search(testo)
             if not m:
                 continue
             if not any(_rule_matches(tok, f) for tok in m.group(1).split(",")):
                 continue
+            if fidato is not None and not fidato(f.path, testo):
+                ignorati += 1
+                f.notes.append(f"Commento tcv: ignore alla riga {n} non considerato: progetto non fidato e commento "
+                               "non presente nel ramo di destinazione")
+                break
             reason = m.group(2).strip().rstrip("*/").strip()
             scadenza = da_commento(reason) if reason else None
             passata = scaduta(scadenza, root) if scadenza and root is not None else None
+            vicina = entro(scadenza, date.today()) if scadenza and not passata else None
+            if vicina and in_scadenza is not None:
+                in_scadenza.append({"cosa": "commento", "scade": vicina, "regola": f"{f.tool}/{f.rule_id}",
+                                    "percorso": f.path, "riga": n, "motivo": reason})
             if passata:
                 f.notes.append(f"Commento tcv: ignore alla riga {n} {passata}: l'avviso e' tornato")
             elif reason:
@@ -110,6 +126,41 @@ def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=No
                     "(il motivo e' obbligatorio)"
                 )
             break
+    return ignorati
+
+
+def _regola_uguale(chiave: str, f: Finding) -> bool:
+    """Una chiave di [severita]: `strumento/regola`, `regola` (di qualunque strumento) o `strumento/*`."""
+    strumento, _, regola = chiave.rpartition("/")
+    strumenti = {f.tool.lower()} | {a.split("/")[0].lower() for a in f.also_reported_by}
+    if strumento and strumento.lower() not in strumenti:
+        return False
+    if regola == "*":
+        return bool(strumento)
+    r, rid = regola.lower(), f.rule_id.lower()
+    return rid == r or rid.endswith("." + r) or _nome(r) == _nome(rid)
+
+
+def applica_severita(findings: list[Finding], regole: dict[str, str]) -> int:
+    """[severita] di .tcv.toml: la gravita' scelta dalla persona per una regola, con una nota nel risultato. Vince
+    la chiave piu' precisa (strumento/regola su regola su strumento/*). Restituisce i risultati cambiati."""
+    if not regole:
+        return 0
+    ordine = sorted(regole, key=lambda k: (k.endswith("/*"), "/" not in k))
+    cambiati = 0
+    for f in findings:
+        chiave = next((k for k in ordine if _regola_uguale(k, f)), None)
+        if chiave is None:
+            continue
+        nuova = Severity(regole[chiave])
+        if nuova is f.severity:
+            continue
+        if f.original_severity is None:
+            f.original_severity = f.severity
+        f.notes.append(f"Gravita' cambiata da .tcv.toml ([severita] \"{chiave}\"): {f.severity.value} -> {nuova.value}")
+        f.severity = nuova
+        cambiati += 1
+    return cambiati
 
 
 def attach_snippets(findings: list[Finding], src: SourceCache) -> None:

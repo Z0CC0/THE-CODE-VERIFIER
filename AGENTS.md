@@ -148,9 +148,9 @@ del percorso dei dati), `peggiori(n)`, `conteggi(per)`, `file_piu_colpiti(n)`, `
 
 | Vista | Colonne |
 |---|---|
-| `risultati` | `id` (impronta), `strumento`, `regola`, `gravita` (critical…info), `rango` (4…0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, existing o null senza confronto), `cwe` (separati da virgola), `anche_da` (altri strumenti che lo segnalano), `corretto_in` (versione con la correzione), `pacchetto`, `confidenza`, `priorita` (ordine di urgenza dei report), `note`, `verdetto` (false_positive, confirmed, uncertain o null), `passi` (lunghezza del percorso dei dati) |
+| `risultati` | `id` (impronta), `strumento`, `regola`, `gravita` (critical…info), `rango` (4…0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, tornato, existing o null senza confronto), `cwe` (separati da virgola), `anche_da` (altri strumenti che lo segnalano), `corretto_in` (versione con la correzione), `pacchetto`, `confidenza`, `priorita` (ordine di urgenza dei report), `note`, `verdetto` (false_positive, confirmed, uncertain o null), `passi` (lunghezza del percorso dei dati), `prima_vista` (giorno della prima comparsa), `scade_sla` (giorno in cui esce dallo SLA, null se non ha SLA) |
 | `percorsi` | `risultato` (id), `passo` (da 1), `percorso`, `riga`, `testo`: il percorso dei dati esterni fino al punto pericoloso |
-| `verdetti` | `id` (quello del risultato), `nome`, `verdetto`, `motivo`, `gravita`, `correzione`, `revisore`, `data` |
+| `verdetti` | `id` (quello del risultato), `nome`, `verdetto`, `motivo`, `gravita`, `correzione`, `revisore`, `data`, `scade` (data o versione fino a cui vale, o null) |
 | `scansioni` | `id`, `data` (UTC), `versione`, `commit_git`, `sicurezza` e `difetti` (0-100), `attivi`, `soppressi`, `nuovi`, `risolti`, `da_rivedere`, `critici`, `alti`, `medi`, `bassi`, `info` |
 | `strumenti` | gli strumenti dell'ultima scansione: `nome`, `stato` (ok, missing, failed, skipped), `risultati`, `durata_s`, `versione`, `dettaglio` |
 

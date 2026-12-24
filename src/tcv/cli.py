@@ -143,7 +143,7 @@ def print_top(result, limit: int) -> None:
     print(f"\nDa guardare per primi ({min(limit, len(active))} di {len(active)}):")
     for f in active[:limit]:
         loc = f"{f.path}:{f.line}" if f.line else (f.path or "-")
-        new = " nuovo" if f.baseline == "new" else ""
+        new = {"new": " nuovo", "tornato": " tornato"}.get(f.baseline or "", "")
         msg = " ".join(f.message.split())
         print(f"  [{f.severity.value}{new}] {loc}  {f.tool}/{f.rule_id}")
         print(f"      {msg[:150]}{'...' if len(msg) > 150 else ''}")
@@ -163,6 +163,13 @@ def cmd_scan(args) -> int:
         return EXIT_USAGE
     if "json" not in formats:
         formats.insert(0, "json")  # always kept: it is the baseline for the next scan
+    richiesti = _split(getattr(args, "require", None)) or []
+    try:
+        from tcv.engine import select_tools
+        select_tools(richiesti, None)  # nomi sconosciuti: errore prima di cominciare
+    except ValueError as exc:
+        print(f"errore: --require: {exc}", file=sys.stderr)
+        return EXIT_USAGE
 
     def progress(name, run_):
         if not args.quiet:
@@ -175,7 +182,8 @@ def cmd_scan(args) -> int:
                       jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
                       untrusted=args.untrusted, cache=args.cache, timeout=args.timeout,
                       changed=args.changed, staged=args.staged, files=_elenco_file(args.files),
-                      verifica_segreti=args.verifica_segreti, immagini=_lista(args.immagini))
+                      verifica_segreti=args.verifica_segreti, immagini=_lista(args.immagini),
+                      config_base=getattr(args, "config_base", None))
     except (ValueError, OSError) as exc:
         print(f"errore: {exc}", file=sys.stderr)
         return EXIT_USAGE
@@ -211,7 +219,8 @@ def cmd_scan(args) -> int:
         print(f"Revisione: {result.reviews_applied} verdetti applicati, {pending} risultati da rivedere")
     if result.baseline:
         b = result.baseline
-        print(f"Rispetto al confronto: {b.new} nuovi, {b.existing} gia presenti, {len(b.resolved)} risolti")
+        print(f"Rispetto al confronto: {b.new} nuovi, " + (f"{b.returned} tornati, " if b.returned else "")
+              + f"{b.existing} gia presenti, {len(b.resolved)} risolti")
     gaps = result.coverage_gaps()
     if gaps:
         print(f"Attenzione: copertura incompleta ({len(gaps)} strumenti non installati o falliti)")
@@ -227,6 +236,19 @@ def cmd_scan(args) -> int:
         scope = "nuovi " if only_new and result.baseline else ""
         print(f"\n{len(hits)} risultati di sicurezza {scope}>= {fail_on}: esito NEGATIVO")
         return EXIT_GATE
+    from tcv import eta
+    fuori = eta.fuori_sla(result.active) if (getattr(args, "fail_on_sla", False) or cfg.gate_fail_on_sla) else []
+    if fuori:
+        print(f"\n{len(fuori)} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO")
+        for f in fuori[:5]:
+            print(f"  [{f.severity.value}] {f.path or '-'}:{f.line or ''} {f.tool}/{f.rule_id}: "
+                  f"{eta.frase_sla(f.scade_sla)}")
+        return EXIT_GATE
+    from tcv.non_fidati import requisiti_mancanti
+    mancanti = requisiti_mancanti(result.runs, richiesti or cfg.gate_require)
+    if mancanti:
+        print("\nStrumenti richiesti che non hanno girato: " + "; ".join(mancanti) + ": esito NEGATIVO")
+        return EXIT_TOOL_ERROR
     if (args.fail_on_tool_error or cfg.gate_fail_on_tool_error) and result.failed_tools():
         names = ", ".join(r.name for r in result.failed_tools())
         print(f"\nStrumenti falliti: {names}: esito NEGATIVO (copertura incompleta)")
@@ -385,7 +407,8 @@ def cmd_verifica(args) -> int:
           + (f"   Collaudi, esempi, codice morto (non contano): {s.in_tests}" if s.in_tests else ""))
     if result.baseline:
         b = result.baseline
-        print(f"Rispetto alla verifica precedente: {b.new} nuovi, {len(b.resolved)} risolti")
+        print(f"Rispetto alla verifica precedente: {b.new} nuovi, " + (f"{b.returned} tornati, " if b.returned else "")
+              + f"{len(b.resolved)} risolti")
     if esito.revisione:
         print(f"Claude: {esito.revisione}")
     pending = sum(1 for f in result.active if not f.review)
@@ -397,6 +420,11 @@ def cmd_verifica(args) -> int:
     hits = gate_failures(result, cfg.gate_fail_on, cfg.gate_only_new)
     if hits:
         print(f"\n{len(hits)} risultati di sicurezza >= {cfg.gate_fail_on}: esito NEGATIVO")
+        return EXIT_GATE
+    from tcv import eta
+    fuori = eta.fuori_sla(result.active) if cfg.gate_fail_on_sla else []
+    if fuori:
+        print(f"\n{len(fuori)} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO")
         return EXIT_GATE
     return EXIT_OK
 
@@ -625,11 +653,13 @@ def cmd_config(args) -> int:
     else:
         print(f"File: {data['file'] or '(nessun .tcv.toml: valori predefiniti)'}")
         for section, values in data.items():
-            if section in ("file", "warnings", "suppress", "plugin"):
+            if section in ("file", "warnings", "suppress", "plugin", "basi"):
                 continue
             print(f"[{section}]")
             for k, v in values.items():
                 print(f"  {k} = {json.dumps(v, ensure_ascii=False)}")
+        if len(data["basi"]) > 1 or (data["basi"] and not data["file"]):
+            print("Letti, dal piu' generale: " + " -> ".join(data["basi"]))
         print(f"[[suppress]]: {len(data['suppress'])} regole")
         for d in data["plugin"]:
             print(f"[[plugin]] {d['nome']}: {' '.join(d['comando'])} ({d['formato']})"
@@ -858,6 +888,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="con --baseline, --fail-on considera solo i risultati nuovi")
     s.add_argument("--fail-on-tool-error", action="store_true",
                    help="esci con codice 3 se uno strumento non riesce a girare")
+    s.add_argument("--fail-on-sla", action="store_true",
+                   help="esci con codice 1 se un problema di sicurezza e' oltre la sua scadenza ([sla] in .tcv.toml)")
+    s.add_argument("--require", metavar="STRUMENTI",
+                   help="esci con codice 3 se uno di questi strumenti (separati da virgola) non gira davvero: "
+                        "mancante, fallito o saltato")
+    s.add_argument("--config-base", metavar="RIF_O_FILE",
+                   help="con --untrusted: la configurazione, i commenti tcv: ignore e i verdetti validi vengono da "
+                        "questo riferimento git (es. il ramo di destinazione) o da questo file .tcv.toml")
     which = s.add_mutually_exclusive_group()
     which.add_argument("--changed", nargs="?", const="HEAD", metavar="RIF",
                        help="solo i file cambiati: senza valore le modifiche non ancora committate, con un ramo o "
@@ -867,8 +905,9 @@ def build_parser() -> argparse.ArgumentParser:
     which.add_argument("--files", metavar="ELENCO",
                        help="solo questi file: separati da virgola, oppure @file con un percorso per riga")
     s.add_argument("--untrusted", action="store_true",
-                   help="progetto non fidato: non esegue strumenti che lanciano codice del progetto e "
-                        "ignora [tests] in .tcv.toml")
+                   help="progetto non fidato: non esegue strumenti che lanciano codice del progetto; configurazione, "
+                        "commenti tcv: ignore e verdetti dal ramo di destinazione (--config-base o --changed), non "
+                        "da quelli del repository")
     s.add_argument("--verifica-segreti", action="store_true",
                    help="trufflehog chiede ai servizi se i segreti trovati funzionano ancora (manda loro i "
                         "segreti; mai con --untrusted)")

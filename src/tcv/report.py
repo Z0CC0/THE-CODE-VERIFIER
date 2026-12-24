@@ -131,16 +131,23 @@ def render_html(result: ScanResult) -> str:
         rv = ""
         if f.review:
             rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>"
-        badge = rv + (f" <span class='badge {f.baseline}'>{'nuovo' if f.baseline == 'new' else 'gia presente'}</span>"
-                 if f.baseline else "")
+        novita = {"new": "nuovo", "tornato": "tornato"}.get(f.baseline or "", "gia presente")
+        badge = rv + (f" <span class='badge {escape(f.baseline)}'>{novita}</span>" if f.baseline else "")
+        if f.scade_sla and f.status.value == "active":
+            frase = frase_sla(f.scade_sla, oggi)
+            badge += f" <span class='badge {'sla-fuori' if 'fuori' in frase else 'sla'}'>{escape(frase)}</span>"
+        eta_html = (f"<div class='muted'>visto la prima volta il {escape(f.prima_vista)}</div>"
+                    if f.prima_vista and f.prima_vista != oggi else "")
         return (
             f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
             f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
             f"<td>{escape(f.category.value)}</td><td class='mono'>{loc}</td>"
-            f"<td>{escape(f.message)}{badge}{notes}{also}{snippet}</td>"
+            f"<td>{escape(f.message)}{badge}{eta_html}{notes}{also}{snippet}</td>"
             f"<td class='mono'>{escape(f.tool)}<br>{escape(f.rule_id)}<br>{cwe}</td></tr>"
         )
 
+    from tcv.eta import frase_sla, giorno
+    oggi = giorno(result.started) if result.started else None
     pagine_usate: dict[str, dict] = {}
     rows = "".join(finding_row(f) for f in sorted(
         result.findings,
@@ -160,6 +167,7 @@ def render_html(result: ScanResult) -> str:
     if d["project"].get("untrusted"):
         gaps_html += ("<div class='warn'><b>Progetto non fidato</b>: saltati gli strumenti che eseguono "
                       "codice del progetto.</div>")
+    gaps_html += _scadenze_html(result)
     infra = ", ".join(sorted((d["project"].get("stack") or {}).get("infrastructure", {}))) or "-"
     base_html = ""
     if result.baseline:
@@ -169,9 +177,10 @@ def render_html(result: ScanResult) -> str:
             f"{escape(str(r.get('rule_id')))} {escape(str(r.get('path')))}:{r.get('line') or ''}</li>"
             for r in b.resolved[:200])
         base_html = (f"<h2>Confronto con la scansione precedente</h2>"
-                     f"<div class='muted'>{escape(b.source)}</div>"
-                     f"<p><b>{b.new}</b> nuovi &middot; <b>{b.existing}</b> gia presenti &middot; "
-                     f"<b>{len(b.resolved)}</b> risolti</p>"
+                     f"<div class='muted'>{escape(b.source if not result.senza_percorsi else Path(b.source).name)}</div>"
+                     f"<p><b>{b.new}</b> nuovi &middot; "
+                     + (f"<b>{b.returned}</b> tornati (c'erano, erano spariti) &middot; " if b.returned else "")
+                     + f"<b>{b.existing}</b> gia presenti &middot; <b>{len(b.resolved)}</b> risolti</p>"
                      + (f"<details><summary>risolti</summary><ul>{res_rows}</ul></details>" if res_rows else ""))
     limits = "".join(f"<li>{escape(x)}</li>" for x in d["limits"])
     regole_html = ""
@@ -208,7 +217,8 @@ tr[data-status=suppressed]{{opacity:.55}}
 pre{{background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;overflow:auto;font-size:12px;margin:4px 0}}
 pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 .badge{{font-size:11px;border-radius:4px;padding:0 5px;margin-left:4px;background:#e5e7eb}}
-.badge.new{{background:#fee2e2;color:#991b1b}}
+.badge.new,.badge.tornato{{background:#fee2e2;color:#991b1b}}
+.badge.sla{{background:#fef3c7;color:#92400e}} .badge.sla-fuori{{background:#7f1d1d;color:#fff}}
 .badge.rv{{background:#dbeafe;color:#1e3a8a}}
 .filters{{display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}}
 {CSS}
@@ -256,7 +266,7 @@ function apply(){{
  document.querySelectorAll('#f tr[data-status]').forEach(tr=>{{
   let ok=sup||tr.dataset.status==='active';
   if(min) ok=ok&&rank[tr.dataset.sev]>=rank[min];
-  if(onlyNew) ok=ok&&tr.dataset.base==='new';
+  if(onlyNew) ok=ok&&(tr.dataset.base==='new'||tr.dataset.base==='tornato');
   tr.style.display=ok?'':'none';
  }});
 }}
@@ -281,6 +291,23 @@ document.querySelectorAll('.trace').forEach(t=>{{
 """
 
 
+def _scadenze_html(result: ScanResult) -> str:
+    """Cio' che scade a breve (soppressioni, commenti tcv: ignore, verdetti) e i problemi fuori SLA."""
+    from tcv import scadenze
+    parti = ""
+    voci = [scadenze.frase(v) for v in scadenze.ordina(result.in_scadenza)]
+    if voci:
+        parti += ("<div class='warn'><b>Scadono entro 10 giorni</b> (poi l'avviso torna)<ul>"
+                  + "".join(f"<li>{escape(v)}</li>" for v in voci) + "</ul></div>")
+    sla = result.sla or {}
+    if sla.get("fuori") or sla.get("entro_7_giorni"):
+        giorni = ", ".join(f"{k} {v}" for k, v in (sla.get("giorni") or {}).items())
+        parti += (f"<div class='warn'><b>Scadenze per gravita' (SLA)</b>: {sla.get('fuori', 0)} problemi di "
+                  f"sicurezza oltre la scadenza, {sla.get('entro_7_giorni', 0)} scadono entro 7 giorni "
+                  f"<span class='muted'>(giorni dalla prima comparsa: {escape(giorni)})</span></div>")
+    return parti
+
+
 def write_html(result: ScanResult, path: Path) -> Path:
     _atomic_write(path, render_html(result))
     return path
@@ -300,8 +327,9 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
     ]
     if result.baseline:
         b = result.baseline
-        lines += [f"Rispetto alla scansione precedente: **{b.new} nuovi**, {b.existing} gia presenti, "
-                  f"{len(b.resolved)} risolti.", ""]
+        lines += [f"Rispetto alla scansione precedente: **{b.new} nuovi**, "
+                  + (f"**{b.returned} tornati**, " if b.returned else "")
+                  + f"{b.existing} gia presenti, {len(b.resolved)} risolti.", ""]
     if result.changed:
         base = result.changed["base"]
         quali = "nell'area di stage" if base == "stage" else f"cambiati rispetto a `{base}`"
@@ -311,8 +339,8 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
         lines += ["**Copertura incompleta:**", ""] + [f"- {g}" for g in gaps] + [""]
     active = by_priority(result.active)
     if solo_nuovi and result.baseline:
-        gia = len([f for f in active if f.baseline != "new"])
-        active = [f for f in active if f.baseline == "new"]
+        gia = len([f for f in active if f.baseline not in ("new", "tornato")])
+        active = [f for f in active if f.baseline in ("new", "tornato")]
         lines += [f"**Problemi nuovi in questa modifica: {len(active)}**"
                   + (f" ({gia} gia' presenti nei file toccati non sono elencati: sono nel report completo)" if gia
                      else ""), ""]
@@ -323,7 +351,10 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
         lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
         for f in active[:limit]:
             loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
-            new = " (nuovo)" if f.baseline == "new" else ""
+            new = {"new": " (nuovo)", "tornato": " (tornato)"}.get(f.baseline or "", "")
+            if f.scade_sla:
+                from tcv.eta import frase_sla
+                new += f" ({frase_sla(f.scade_sla)})" if frase_sla(f.scade_sla).startswith("fuori") else ""
             msg = f.message.replace("|", "\\|")[:160]
             lines.append(f"| {f.severity.value}{new} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
         if len(active) > limit:

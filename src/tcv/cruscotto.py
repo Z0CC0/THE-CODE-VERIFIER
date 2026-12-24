@@ -212,16 +212,22 @@ def _voce_cambio(x: dict) -> str:
     """Un progetto in «cosa e' cambiato da ieri»: punteggi, nuovi (i primi cinque con dove sono) e risolti."""
     parti = ["aggiunto all'elenco"] if x["nuovo_progetto"] else []
     parti += _differenza("sicurezza", x["sicurezza"], True) + _differenza("difetti", x["difetti"])
-    gravi = [y for y in x["nuovi"] if y["gravita"] in ("critical", "high")]
+    tornati = x.get("tornati") or []
+    gravi = [y for y in x["nuovi"] + tornati if y["gravita"] in ("critical", "high")]
+    if tornati:
+        parti.append(f"<b>{len(tornati)} tornati</b>")
     if x["nuovi"]:
-        parti.append(f"<b>{len(x['nuovi'])} nuovi</b>" + (f" ({len(gravi)} gravi)" if gravi else ""))
+        parti.append(f"<b>{len(x['nuovi'])} nuovi</b>")
+    if gravi:
+        parti[-1] += f" ({len(gravi)} gravi)"
     if x["risolti"]:
         parti.append(f"{len(x['risolti'])} risolti")
     dettagli = "".join(
         f"<li><span class='sev-{escape(str(y['gravita']))}'>{escape(str(y['gravita']))}</span> "
-        f"<code>{escape(str(y['file'] or '-'))}{':' + str(y['riga']) if y.get('riga') else ''}</code> "
+        + ("<b>tornato</b> " if y.get("novita") == "tornato" else "")
+        + f"<code>{escape(str(y['file'] or '-'))}{':' + str(y['riga']) if y.get('riga') else ''}</code> "
         f"{escape(str(y['messaggio']))} <small>({escape(str(y['strumento']))} {escape(str(y['regola']))})</small></li>"
-        for y in x["nuovi"][:5])
+        for y in (tornati + x["nuovi"])[:5])
     return (f"<li data-pid='{escape(x['id'], quote=True)}'><b>{escape(str(x['nome']))}</b>: "
             f"{', '.join(parti) or 'cambiato'}" + (f"<ul>{dettagli}</ul>" if dettagli else "") + "</li>")
 
@@ -309,13 +315,17 @@ def _scheda(p: dict, r: dict, famiglia: str, novita: bool, aperta: bool, grafico
 
 
 def _carte(righe: dict[str, dict], cambi: dict) -> str:
-    """I quattro numeri in cima: sicurezza media, gravi attivi, nuovi da ieri, progetti con novita'."""
+    """I numeri in cima: sicurezza media, gravi attivi, nuovi da ieri, progetti con novita' e, se ce ne sono, i
+    problemi di sicurezza fuori SLA."""
     verificati = [r["sicurezza"] for r in righe.values() if isinstance(r.get("sicurezza"), (int, float))]
     media = round(sum(verificati) / len(verificati)) if verificati else "-"
     gravi = sum(int(r.get("gravi") or 0) for r in righe.values())
     nuovi_ieri = "-" if cambi["senza_confronto"] else sum(len(x["nuovi"]) for x in cambi["progetti"])
-    carte = (("Sicurezza media", media), ("Problemi gravi attivi", gravi), ("Nuovi da ieri", nuovi_ieri),
-             ("Progetti con novit&agrave;", len(cambi["progetti"])))
+    carte: tuple = (("Sicurezza media", media), ("Problemi gravi attivi", gravi), ("Nuovi da ieri", nuovi_ieri),
+                    ("Progetti con novit&agrave;", len(cambi["progetti"])))
+    fuori = sum(int(r.get("fuori_sla") or 0) for r in righe.values())
+    if fuori:  # solo quando c'e' qualcosa: con gli SLA spenti o rispettati la carta non serve
+        carte += (("Fuori SLA", fuori),)
     return "\n".join(f' <div class="carta"><span>{nome}</span><b>{valore}</b></div>' for nome, valore in carte)
 
 

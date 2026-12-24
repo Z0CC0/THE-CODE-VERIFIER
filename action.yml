@@ -30,8 +30,11 @@ inputs:
     description: "Solo i file cambiati rispetto a questo riferimento Git, es. lo SHA di base della pull request, github.event.pull_request.base.sha (serve actions/checkout con fetch-depth: 0). Vuoto = tutto il progetto"
     default: ""
   untrusted:
-    description: "Progetto non fidato (es. pull request da fork): non esegue strumenti che lanciano codice del progetto e ignora [tests] in .tcv.toml"
+    description: "Progetto non fidato (es. pull request da fork): non esegue strumenti che lanciano codice del progetto; .tcv.toml, verdetti e commenti tcv: ignore valgono solo come sono nel ramo di destinazione (changed), non come li cambia la pull request"
     default: "false"
+  require:
+    description: "Strumenti che devono girare per forza, separati da virgola (es. gitleaks,zizmor): se uno manca o fallisce la scansione esce con 3 e il job fallisce"
+    default: ""
   comment-on-pr:
     description: Pubblica o aggiorna un commento con il riepilogo nelle pull request (richiede pull-requests write)
     default: "true"
@@ -117,7 +120,8 @@ runs:
         args=(scan "$base/$TCV_PATH" --out "${RUNNER_TEMP}/tcv-base-report" --format json --no-history --files "@$elenco")
         [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
         [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
-        [ "$UNTRUSTED" = "true" ] && args+=(--untrusted)
+        # nella base la configurazione fidata e' quella della base stessa (HEAD della copia di lavoro)
+        [ "$UNTRUSTED" = "true" ] && args+=(--untrusted --config-base HEAD)
         tcv "${args[@]}" > /dev/null || true
         git worktree remove --force "$base" || true
 
@@ -132,13 +136,17 @@ runs:
         TCV_SKIP: ${{ inputs.skip }}
         UNTRUSTED: ${{ inputs.untrusted }}
         TCV_CHANGED: ${{ inputs.changed }}
+        TCV_REQUIRE: ${{ inputs.require }}
       run: |
         out="${RUNNER_TEMP}/tcv-report"
         args=(scan "$TCV_PATH" --out "$out" --format "$TCV_FORMATS" --no-history)
         [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
         [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
         [ "$UNTRUSTED" = "true" ] && args+=(--untrusted)
+        # non fidato: .tcv.toml, verdetti e commenti tcv: ignore come sono nel ramo di destinazione
+        [ "$UNTRUSTED" = "true" ] && [ -n "$TCV_CHANGED" ] && args+=(--config-base "$TCV_CHANGED")
         [ -n "$TCV_CHANGED" ] && args+=(--changed "$TCV_CHANGED")
+        [ -n "$TCV_REQUIRE" ] && args+=(--require "$TCV_REQUIRE")
         [ -f "${RUNNER_TEMP}/tcv-base-report/report.json" ] && args+=(--baseline "${RUNNER_TEMP}/tcv-base-report/report.json")
         set +e
         tcv "${args[@]}"

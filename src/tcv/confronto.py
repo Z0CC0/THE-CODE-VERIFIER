@@ -124,7 +124,7 @@ def confronta(progetto: Path, prima: str, dopo: str = "HEAD", strumenti: list[st
         _rimuovi(lavoro)
     b = c.risultato_dopo.baseline
     from tcv.scoring import by_priority
-    c.nuovi = [f.to_dict() for f in by_priority(c.risultato_dopo.active) if f.baseline == "new"]
+    c.nuovi = [f.to_dict() for f in by_priority(c.risultato_dopo.active) if f.baseline in ("new", "tornato")]
     c.risolti = list(b.resolved) if b else []
     c.uguali = b.existing if b else 0
     return c

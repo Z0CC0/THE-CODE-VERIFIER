@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess  # nosec B404 - solo git con argomenti fissi
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -78,3 +78,61 @@ def scaduta(valore: str, root: Path, oggi: date | None = None) -> str | None:
 def da_commento(motivo: str) -> str | None:
     m = _IN_COMMENTO.search(motivo)
     return m.group("val") if m else None
+
+
+GIORNI_VICINI = 10
+
+
+def entro(valore: str | None, oggi: date, giorni: int = GIORNI_VICINI) -> str | None:
+    """La data (AAAA-MM-GG) se `valore` e' una data tra oggi e fra `giorni` giorni, altrimenti None (anche per una
+    versione: non si sa quando arriva)."""
+    d = data(valore or "")
+    if d is not None and oggi <= d <= oggi + timedelta(days=giorni):
+        return d.isoformat()
+    return None
+
+
+def soppressioni_vicine(cfg, oggi: date | None = None, giorni: int = GIORNI_VICINI) -> list[dict]:
+    """Le [[suppress]] di .tcv.toml che scadono entro `giorni` giorni."""
+    oggi = oggi or date.today()
+    out = []
+    for s in cfg.suppressions:
+        d = entro(s.scade, oggi, giorni)
+        if d:
+            out.append({"cosa": "soppressione", "scade": d, "regola": s.rule, "percorso": s.path, "motivo": s.reason})
+    return out
+
+
+def verdetti_vicini(verdetti: dict[str, dict], oggi: date | None = None, giorni: int = GIORNI_VICINI) -> list[dict]:
+    """I verdetti con una scadenza (`scade`) entro `giorni` giorni."""
+    oggi = oggi or date.today()
+    out = []
+    for fp, v in verdetti.items():
+        d = entro(v.get("scade"), oggi, giorni)
+        if d:
+            out.append({"cosa": "verdetto", "scade": d, "id": fp, "verdetto": v.get("verdict"),
+                        "motivo": v.get("reason")})
+    return out
+
+
+def ordina(voci: list[dict], oggi: date | None = None) -> list[dict]:
+    """Dalla piu' vicina, con i giorni che mancano."""
+    oggi = oggi or date.today()
+    out = []
+    for v in sorted(voci, key=lambda x: str(x.get("scade"))):
+        d = data(str(v.get("scade")))
+        if d is not None:
+            out.append({**v, "giorni": (d - oggi).days})
+    return out
+
+
+def frase(v: dict) -> str:
+    """Una riga per una cosa in scadenza."""
+    quando = "oggi" if v.get("giorni") == 0 else f"tra {v.get('giorni')} giorni"
+    if v.get("cosa") == "verdetto":
+        cosa = f"verdetto {v.get('verdetto')} su {str(v.get('id'))[:8]}"
+    elif v.get("cosa") == "commento":
+        cosa = f"commento tcv: ignore[{v.get('regola')}] in {v.get('percorso')}:{v.get('riga')}"
+    else:
+        cosa = f"soppressione {v.get('regola')}" + (f" in {v.get('percorso')}" if v.get("percorso") else "")
+    return f"{cosa} scade il {v.get('scade')} ({quando}): {v.get('motivo') or ''}".rstrip(": ")

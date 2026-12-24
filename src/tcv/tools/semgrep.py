@@ -43,6 +43,8 @@ class Opengrep(Tool):
             cmd.append("--taint-intrafile")
         else:
             cmd.append("--metrics=off")
+        if cfg.untrusted:  # un commento nosemgrep aggiunto da una pull request non nasconde il problema
+            cmd.append("--disable-nosem")
         for c in configs:
             cmd += ["--config", safe_arg(c, "[semgrep].config")]
         for e in sorted(DEFAULT_EXCLUDED_DIRS) + cfg.exclude:

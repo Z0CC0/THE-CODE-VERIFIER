@@ -1,0 +1,56 @@
+"""Gruppo 13: cose prese dai progetti simili (dipendenze, controlli, gestione dei risultati, correzioni)."""
+import json
+
+import pytest
+
+from tcv.config import Config
+from tcv.context import build_context
+from tcv.models import Category, Severity
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    (tmp_path / "package-lock.json").write_text("{}", encoding="utf-8")
+    return build_context(tmp_path)
+
+
+def _osv(ctx, pacchetto, gruppi, vulns):
+    return json.dumps({"results": [{"source": {"path": str(ctx.root / "package-lock.json")}, "packages": [{
+        "package": {"name": pacchetto, "version": "1.0.0", "ecosystem": "npm"},
+        "vulnerabilities": vulns, "groups": gruppi}]}]})
+
+
+def test_osv_v2_funzione_mai_chiamata_e_poco_importante(ctx):
+    from tcv.tools.extra import parse_osv
+    vulns = [{"id": "GHSA-a", "summary": "x", "affected": []}, {"id": "GHSA-b", "summary": "y", "affected": []}]
+    gruppi = [{"ids": ["GHSA-a"], "max_severity": "8.1", "experimental_analysis": {"GHSA-a": {"called": False}}},
+              {"ids": ["GHSA-b"], "max_severity": "7.5",
+               "experimental_analysis": {"GHSA-b": {"called": True, "unimportant": True}}}]
+    a, b = parse_osv(_osv(ctx, "lodash", gruppi, vulns), ctx)
+    assert a.severity is Severity.LOW and "mai chiamata" in a.notes[-1]
+    assert b.severity is Severity.LOW and "unimportant" in b.notes[-1]
+
+
+def test_osv_pacchetto_malevolo_critico_senza_sconti(ctx, tmp_path):
+    from tcv.filters import triage
+    from tcv.tools.extra import parse_osv
+    mal = [{"id": "MAL-2026-4616", "summary": "Malicious code in muaddib-scanner (npm)",
+            "affected": [{"package": {"name": "muaddib-scanner", "ecosystem": "npm"}, "versions": ["1.0.0"],
+                          "database_specific": {"cwes": [{"cweId": "CWE-506"}]}}]}]
+    cwe = [{"id": "GHSA-c", "summary": "embedded malware", "database_specific": {"cwe_ids": ["CWE-506"]},
+            "affected": []}]
+    f, g = (parse_osv(_osv(ctx, "muaddib-scanner", [{"ids": ["MAL-2026-4616"], "max_severity": "",
+                                                       "experimental_analysis": {"MAL-2026-4616": {"called": False}}}],
+                           mal), ctx)
+            + parse_osv(_osv(ctx, "altro", [{"ids": ["GHSA-c"], "max_severity": "5.0"}], cwe), ctx))
+    for x in (f, g):
+        assert x.severity is Severity.CRITICAL and x.category is Category.SUPPLY_CHAIN and x.fixed_in is None
+        assert "MALEVOLO" in x.message
+    # anche se fosse una dipendenza di sviluppo mai importata: resta critico
+    (tmp_path / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+        "": {"devDependencies": {"muaddib-scanner": "1.0.0"}},
+        "node_modules/muaddib-scanner": {"version": "1.0.0", "dev": True}}}), encoding="utf-8")
+    triage([f], build_context(tmp_path), Config())
+    assert f.severity is Severity.CRITICAL and not f.notes
+    from tcv.correzioni_dipendenze import obiettivi
+    assert obiettivi([f]) == ({}, [])

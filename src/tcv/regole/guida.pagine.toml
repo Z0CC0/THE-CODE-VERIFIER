@@ -1,0 +1,415 @@
+# Pagine delle regole di guida (strumento interno di TCV: il programma rispetta il sistema dei comandi?).
+# I numeri nei messaggi (2.9, 2.18...) sono i paragrafi della specifica del sistema dei comandi.
+# Formato: vedi src/tcv/pagine.py.
+
+[guida-agents]
+titolo = "AGENTS.md manca o non ha le parti richieste"
+significa = """
+Nella radice del programma manca AGENTS.md, oppure non ha le parti che la specifica chiede, nell'ordine
+giusto: da dove si comincia, i sette verbi, i comandi principali, uno script run, cosa sapere, dove sta lo
+stato (con --data e la variabile <NOME>_DATA), le scelte del programma.
+"""
+perche = """
+AGENTS.md e' la pagina da cui un'AI comincia a usare il programma. Se manca o e' incompleta, l'AI deve
+indovinare: legge il codice, prova comandi a caso, sbaglia la cartella dei dati e spende tempo e token.
+"""
+correggi = """
+Scrivere AGENTS.md nella lingua del programma con le parti in quell'ordine (in un programma in inglese i
+titoli sono «Where to start», «Good to know», «Where the state lives», «Choices of this program»). Il
+messaggio dice quale parte manca o e' fuori posto.
+"""
+linguaggio = "testo"
+sbagliato = '''
+# Note
+Programma per prendere appunti. Per usarlo leggere il codice.
+'''
+corretto = '''
+## Da dove si comincia
+`notes status`, poi `notes commands`, poi `notes describe <comando>`.
+## I sette verbi
+## I comandi che fanno il grosso del lavoro
+## Uno script run
+## Cosa sapere
+## Dove sta lo stato: `--data <cartella>` o la variabile `NOTES_DATA`
+## Scelte di questo programma
+'''
+
+[guida-rimandi]
+titolo = "CLAUDE.md o README.md non rimandano ad AGENTS.md"
+significa = """
+CLAUDE.md o README.md nella radice mancano, oppure non hanno una riga che rimanda ad AGENTS.md.
+"""
+perche = """
+Molte AI leggono per primo CLAUDE.md o README.md, non AGENTS.md: senza il rimando non trovano la pagina
+scritta per loro e si arrangiano da sole.
+"""
+correggi = """
+Aggiungere a entrambi i file una riga che dice di leggere AGENTS.md. L'elenco dei comandi non va copiato
+li': sta solo in AGENTS.md e nel comando commands.
+"""
+linguaggio = "testo"
+sbagliato = '''
+# Note
+Programma per prendere appunti.
+'''
+corretto = '''
+# Note
+Programma per prendere appunti.
+
+Per usarlo da terminale o con un'AI: leggere AGENTS.md.
+'''
+
+[guida-lanciatori]
+titolo = "Lanciatori assenti o scritti male"
+significa = """
+Nella radice mancano i lanciatori <nome>.cmd (Windows) e <nome>.sh (macOS e Linux), oppure non sono nella
+forma richiesta: il .cmd deve passare %* (e, per Python, accettare <NOME>_PYTHON), il .sh deve cominciare
+con #!/bin/sh, avere a capo LF, passare "$@" ed essere eseguibile in git; .gitattributes deve fissare gli a
+capo dei due file.
+"""
+perche = """
+I lanciatori sono l'unico modo in cui un'AI e i controlli avviano il programma. Se non passano gli
+argomenti, se hanno gli a capo sbagliati o se il .sh non e' eseguibile, il comando non parte o riceve
+argomenti sbagliati, e su un altro sistema non funziona affatto.
+"""
+correggi = """
+Copiare i lanciatori della specifica e adattare il nome. In .gitattributes mettere «*.cmd text eol=crlf» e
+«*.sh text eol=lf»; rendere eseguibile il .sh anche da Windows con git update-index --chmod=+x <nome>.sh.
+"""
+linguaggio = "testo"
+sbagliato = '''
+@echo off
+python -m notes.cli
+'''
+corretto = '''
+@echo off
+rem NOTES from the command line, without a window:  notes commands
+setlocal
+set "PYTHONPATH=%~dp0;%PYTHONPATH%"
+set PYTHONUTF8=1
+if defined NOTES_PYTHON (set "PY=%NOTES_PYTHON%") else (set "PY=python")
+"%PY%" -m notes.cli %*
+exit /b %ERRORLEVEL%
+'''
+
+[guida-commands]
+titolo = "Il comando commands non risponde come dovrebbe"
+significa = """
+Il verbo commands non parte, oppure le sue righe non sono nella forma «<!>id  <sommario>» (due spazi), l'ultima
+riga non e' quella dei «Not commands», o il ! davanti non corrisponde ai comandi irreversibili.
+"""
+perche = """
+commands e' l'elenco da cui un'AI scopre cosa puo' fare. Se la forma cambia l'AI lo legge male; se il ! manca
+su un comando che cancella, l'AI non sa che non si puo' annullare e non lo prova prima con --dry-run.
+"""
+correggi = """
+Una riga per comando: un ! davanti se e' irreversibile, l'id, due spazi, il sommario. In fondo la riga
+«Not commands (a person is needed): ...» con cio' che resta da fare a una persona. Il messaggio dice quale
+parte non va.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes commands
+notes.create - crea una nota
+notes.delete - cancella una nota
+'''
+corretto = '''
+$ notes commands
+notes.create  crea una nota
+!notes.delete  cancella una nota
+notes.list  elenca le note
+notes.read  legge una nota
+Not commands (a person is needed): scegliere il tema della finestra
+'''
+
+[guida-json]
+titolo = "Uscita --json non nella forma richiesta"
+significa = """
+Un'uscita con --json non e' come la specifica la chiede: commands --json non da' una lista, il JSON va su piu'
+righe, mancano chiavi (id, summary, params, example...), status --json non ha le chiavi nell'ordine fisso, o
+con --json un errore non va su stderr come {"ok":false,"error":...,"line":...,"param":...}.
+"""
+perche = """
+Le uscite --json sono quelle che un'AI o uno script leggono senza interpretare il testo. Una chiave che manca
+o ha un altro nome rompe chi le legge, in silenzio o con un errore difficile da capire.
+"""
+correggi = """
+Scrivere ogni uscita --json su una sola riga, con esattamente le chiavi della specifica (regola 84). Il messaggio
+dice quale uscita e quali chiavi.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes status --json
+{
+  "programma": "notes",
+  "versione": "1.0"
+}
+'''
+corretto = '''
+$ notes status --json
+{"program":"notes","version":"1.0","areas":{"notes":3},"settings":{},"skipped":[],"engine":null,"last_event":12}
+'''
+
+[guida-nomi]
+titolo = "Nomi dei comandi non nella forma area.azione"
+significa = """
+Uno o piu' comandi hanno un id che non e' nella forma area.azione: solo lettere minuscole senza accenti,
+un punto, e _ se serve (per esempio notes.create).
+"""
+perche = """
+Un'AI trova e combina i comandi proprio grazie a quella forma: dall'area capisce su cosa lavora, dall'azione
+cosa fa. Nomi diversi (maiuscole, trattini, senza area) si sbagliano facilmente e non si possono scrivere
+negli script come gli altri.
+"""
+correggi = """
+Rinominare i comandi in area.azione, minuscolo, con _ al posto di trattini e spazi.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes commands
+CreaNota  crea una nota
+!notes.delete-all  cancella tutte le note
+'''
+corretto = '''
+$ notes commands
+notes.create  crea una nota
+!notes.delete_all  cancella tutte le note
+'''
+
+[guida-esempi]
+titolo = "Esempio di un comando senza i parametri obbligatori"
+significa = """
+In commands --json l'esempio di un comando non contiene tutti i parametri obbligatori.
+"""
+perche = """
+Un'AI copia l'esempio per provare il comando: se manca un parametro obbligatorio il primo tentativo fallisce
+sempre, e l'AI deve capire da sola cosa aggiungere.
+"""
+correggi = """
+Nell'esempio di ogni comando mettere almeno tutti i parametri obbligatori, con valori verosimili.
+"""
+linguaggio = "json"
+sbagliato = '''
+{"id": "notes.create", "params": {"title": {"type": "string", "required": true}}, "example": {}}
+'''
+corretto = '''
+{"id": "notes.create", "params": {"title": {"type": "string", "required": true}}, "example": {"title": "Spesa"}}
+'''
+
+[guida-letture]
+titolo = "Mancano i comandi di lettura obbligatori"
+significa = """
+Manca un comando di lettura che la specifica chiede: per ogni area contata da status servono <area>.list e
+<area>.read; per le impostazioni settings.read.
+"""
+perche = """
+Senza list e read un'AI non puo' vedere cosa c'e' prima di cambiarlo: deve tirare a indovinare gli id o
+leggere i file dei dati a mano, saltando i controlli del programma.
+"""
+correggi = """
+Aggiungere i comandi che il messaggio indica: <area>.list che elenca, <area>.read che legge un elemento
+indicato per id o per nome.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes commands
+notes.create  crea una nota
+notes.read  legge una nota
+'''
+corretto = '''
+$ notes commands
+notes.create  crea una nota
+notes.list  elenca le note
+notes.read  legge una nota
+'''
+
+[guida-motore]
+titolo = "Status non controllato: il motore del programma e' spento"
+significa = """
+Il programma ha un motore sempre acceso (un processo in background) e status risponde che il motore e'
+spento: status, status --json e inspect non si sono potuti provare. E' un avviso informativo, non un errore
+del programma.
+"""
+perche = """
+Una parte dei controlli non e' stata fatta: se in quelle uscite c'e' un problema, questo controllo non lo
+vede. Per sicurezza TCV non usa mai il motore vero della persona (punta la porta a una libera), quindi
+accenderlo a mano non basta.
+"""
+correggi = """
+Descrivere il motore in conformance.json, alla chiave engine (lanciatore, variabile della porta, variabile
+dei dati, riga che stampa quando e' pronto): TCV allora ne accende uno di prova su dati provvisori e fa anche
+questi controlli.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes status
+notes: the engine is off: start it with notes-engine; usage: notes commands | ...
+'''
+corretto = '''
+conformance.json, accanto alle altre chiavi:
+"engine": {"launcher": "notes-engine", "port_env": "NOTES_PORT",
+           "data_env": "NOTES_DATA", "ready": "notes engine on"}
+'''
+
+[guida-eventi]
+titolo = "events su dati vuoti non risponde come dovrebbe"
+significa = """
+Su una cartella di dati nuova e vuota, events (eventi nella versione in italiano) deve uscire con codice 0 e
+non stampare niente; il programma invece stampa qualcosa o esce con un errore.
+"""
+perche = """
+Un'AI usa events per sapere cosa e' cambiato. Una riga di testo al posto del vuoto viene letta come un evento,
+un errore fa credere che il programma sia rotto.
+"""
+correggi = """
+Senza eventi, events non stampa niente ed esce con 0. Il messaggio di cortesia («nessun evento») non va
+messo.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes events --data <cartella vuota>
+nessun evento
+'''
+corretto = '''
+$ notes events --data <cartella vuota>
+$ echo $?
+0
+'''
+
+[guida-stato]
+titolo = "status non nella forma richiesta"
+significa = """
+L'uscita di status (stato nella versione in italiano) non rispetta la forma: al massimo 10 righe, la prima
+«<nome> <versione>», l'ultima «last event: <n>».
+"""
+perche = """
+status e' il primo comando che un'AI lancia: da li' capisce che programma e', quanti elementi ci sono e da
+quale evento ripartire. Se la forma cambia, l'AI non trova quelle informazioni.
+"""
+correggi = """
+In ordine: «<nome> <versione>», una riga per area con il conteggio, le impostazioni, il motore se c'e', e per
+ultima «last event: <n>» (0 se non ci sono eventi).
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes status
+Note: 3 note salvate
+Tutto a posto!
+'''
+corretto = '''
+$ notes status
+notes 1.0
+notes: 3
+settings: color=GREEN
+last event: 12
+'''
+
+[guida-inspect]
+titolo = "inspect senza percorso non da' tutto lo stato"
+significa = """
+inspect lanciato senza percorso non esce con 0 o non stampa un oggetto JSON con tutto lo stato del programma.
+"""
+perche = """
+inspect senza percorso e' il modo in cui un'AI vede in un colpo solo com'e' fatto lo stato, per poi chiedere
+solo il pezzo che le serve. Se da' errore, l'AI deve andare a leggere i file dei dati a mano.
+"""
+correggi = """
+Senza percorso, inspect stampa la radice dello stato: un oggetto con una chiave per area piu' settings,
+in JSON rientrato.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes inspect
+notes: inspect: missing path; usage: notes commands | ...
+'''
+corretto = '''
+$ notes inspect
+{
+  "notes": [],
+  "settings": {"color": "GREEN"}
+}
+'''
+
+[guida-describe]
+titolo = "describe non nella forma richiesta"
+significa = """
+Per uno o piu' comandi l'uscita di describe non e' nella forma attesa: la prima riga deve essere
+«id: sommario», l'ultima «example: <nome> exec <id> ...», la riga «cannot be undone» deve esserci solo per i
+comandi irreversibili, e nessuna riga deve finire con spazi.
+"""
+perche = """
+Un'AI legge describe prima di usare un comando: da li' prende i parametri e copia l'esempio. Se la forma
+cambia, l'AI non trova l'esempio o non sa che il comando non si puo' annullare.
+"""
+correggi = """
+Seguire la forma della specifica: «id: sommario», «cannot be undone» se irreversibile, una riga per parametro
+(«  nome*  tipo  aiuto», * se obbligatorio), le note, e in fondo l'esempio pronto da copiare.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes describe notes.delete
+Cancella una nota.
+Parametri: note
+'''
+corretto = '''
+$ notes describe notes.delete
+notes.delete: cancella una nota
+cannot be undone
+  note*  reference  la nota da cancellare
+example: notes exec notes.delete note=3f9c2d1a
+'''
+
+[guida-errori]
+titolo = "Messaggio d'errore non nella forma esatta"
+significa = """
+Un errore provato apposta (comando sconosciuto, parametro sconosciuto, parametro obbligatorio mancante, verbo
+sbagliato, percorso di inspect sbagliato, opzione al posto sbagliato) non da' uscita 1 o non ha il testo esatto
+della specifica (E1, E2, E3, E8, E9).
+"""
+perche = """
+I messaggi d'errore sono scritti per l'AI: hanno sempre il comando davanti e dicono cosa va bene, cosi' l'AI
+si corregge da sola al tentativo dopo. Un messaggio generico la costringe a indovinare; un'uscita 0 su un
+errore le fa credere che il comando sia riuscito.
+"""
+correggi = """
+Usare i testi esatti della specifica, su una riga di stderr, con uscita 1. Il messaggio dice quale errore e
+cosa e' arrivato al posto del testo atteso.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ notes exec cosa.inventata
+Errore: comando non trovato!
+'''
+corretto = '''
+$ notes exec cosa.inventata
+cosa.inventata: unknown command; see "commands"
+'''
+
+[guida-v8]
+titolo = "Il controllo ufficiale del sistema dei comandi non passa"
+significa = """
+Il progetto ha conformance.json e TCV ha usato il controllo ufficiale del sistema dei comandi
+(conformance/check.py, indicato dalla variabile TCV_COMMAND_CHECK). Una sua riga dice NO: il messaggio
+riporta il controllo e cosa ha trovato. Se il controllo non arriva in fondo, il messaggio lo dice.
+"""
+perche = """
+Il controllo ufficiale e' la misura del lavoro finito: ogni NO e' una regola della specifica non rispettata,
+che un'AI che usa il programma prima o poi incontra.
+"""
+correggi = """
+Sistemare il punto indicato e rilanciare il controllo finche' ogni riga dice OK. Se non arriva in fondo, di
+solito il programma non parte: provare a mano il lanciatore con commands.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ python conformance/check.py .
+OK  commands: exit 0, nothing on stderr
+NO  E1: exact text (2.9)  <- Errore: comando non trovato
+41/42 OK
+'''
+corretto = '''
+$ python conformance/check.py .
+OK  commands: exit 0, nothing on stderr
+OK  E1: exact text (2.9)
+42/42 OK
+'''

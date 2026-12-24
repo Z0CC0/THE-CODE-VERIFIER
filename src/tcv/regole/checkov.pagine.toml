@@ -1,0 +1,71 @@
+# Pagine delle regole di checkov (configurazioni dell'infrastruttura: Dockerfile, Kubernetes, Terraform, workflow
+# di GitHub Actions). Formato: vedi src/tcv/pagine.py.
+
+["*"]
+titolo = "Configurazione dell'infrastruttura poco sicura"
+significa = """
+checkov controlla i file che descrivono l'infrastruttura (Dockerfile, Kubernetes, Terraform, docker-compose,
+workflow di GitHub Actions) e qui ha trovato un'impostazione che va contro una buona pratica di sicurezza.
+Il messaggio (in inglese) dice cosa assicurare, per esempio «Ensure that a user for the container has been
+created».
+"""
+perche = """
+Queste impostazioni decidono cosa puo' fare chi entra da una falla: un container che gira come
+amministratore (root), una porta aperta a tutti o permessi larghi trasformano un piccolo problema in un accesso
+completo.
+"""
+correggi = """
+Leggere il messaggio, che dice la condizione da rispettare, e cambiare l'impostazione nella riga indicata.
+Se nel progetto quella regola non ha senso (per esempio un Dockerfile usato solo per i collaudi), ignorare il
+risultato con una soppressione motivata (tcv soppressioni.aggiungi).
+"""
+linguaggio = "dockerfile"
+sbagliato = '''
+FROM python:3.13-slim
+COPY . /app
+CMD ["python", "/app/main.py"]
+'''
+corretto = '''
+FROM python:3.13-slim
+COPY . /app
+RUN useradd --create-home app
+USER app
+HEALTHCHECK CMD python -c "print('ok')"
+CMD ["python", "/app/main.py"]
+'''
+
+[CKV2_GHA_1]
+titolo = "Permessi di scrittura su tutto per l'intero workflow"
+significa = """
+In cima al workflow di GitHub Actions c'e' permissions: write-all (il token puo' scrivere su tutto), oppure
+manca proprio il blocco permissions:, e allora valgono i permessi predefiniti del repository, che possono
+essere di scrittura su tutto.
+"""
+perche = """
+Il token di GitHub e' disponibile a ogni passo di ogni job. Se un passo viene compromesso (un'azione di terzi,
+una dipendenza installata durante la build), chi lo controlla puo' usare la scrittura per cambiare il codice,
+creare release o pubblicare pacchetti a nome del progetto.
+"""
+correggi = """
+In cima al workflow scrivere permissions: con la sola lettura (contents: read) e dare i permessi di scrittura
+dentro il job che ne ha bisogno, solo quelli che usa. Se il blocco manca del tutto, tcv fix lo scrive da solo
+nei casi comuni (vedi zizmor/excessive-permissions); un write-all va cambiato a mano.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+permissions: write-all
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps: [{ run: ./pubblica.sh }]
+'''
+corretto = '''
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps: [{ run: ./pubblica.sh }]
+'''

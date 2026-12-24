@@ -1,0 +1,484 @@
+# Pagine delle regole di supabase (strumento interno di TCV: Supabase e PostgreSQL letti dai file del progetto,
+# cioe' migrazioni SQL, supabase/config.toml e codice che arriva al browser). Gli id seguono la numerazione di
+# SupabaseCheck. Formato: vedi src/tcv/pagine.py.
+
+[SB-DB-001]
+titolo = "Tabella esposta dalle API senza RLS"
+significa = """
+Una tabella dello schema public viene creata (o le viene tolta la Row Level Security) e nelle migrazioni non
+c'e' nessun ALTER TABLE ... ENABLE ROW LEVEL SECURITY.
+"""
+perche = """
+Supabase espone in automatico le tabelle di public attraverso le sue API. Senza RLS chiunque abbia la chiave
+pubblica (anon), che sta nel codice del sito e quindi la vede chiunque, puo' leggere, modificare e cancellare
+tutte le righe della tabella, anche quelle degli altri utenti.
+"""
+correggi = """
+Attivare la RLS sulla tabella e scrivere le policy che dicono chi puo' fare cosa (di solito: ognuno solo le
+proprie righe, con auth.uid()). Con la RLS attiva e nessuna policy, le API non vedono niente: e' il punto di
+partenza sicuro. TCV legge solo i file: se la RLS e' stata attivata dal pannello di Supabase, scriverla anche
+in una migrazione.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create table public.note (
+  id bigint generated always as identity primary key,
+  utente uuid not null references auth.users,
+  testo text
+);
+'''
+corretto = '''
+create table public.note (
+  id bigint generated always as identity primary key,
+  utente uuid not null references auth.users,
+  testo text
+);
+alter table public.note enable row level security;
+create policy "le proprie note" on public.note for all to authenticated
+  using (utente = auth.uid()) with check (utente = auth.uid());
+'''
+
+[SB-DB-003]
+titolo = "Policy RLS sempre vera"
+significa = """
+Una policy di una tabella esposta dalle API ha come condizione true (o 1=1): vale per tutte le righe, per tutti
+i ruoli a cui si applica.
+"""
+perche = """
+La policy apre la tabella invece di proteggerla. Se vale per anon o public, chiunque, anche senza login, puo'
+fare quell'operazione su tutte le righe; se vale per authenticated, basta registrarsi. Per una scrittura
+(insert, update, delete) vuol dire che un utente qualsiasi cambia o cancella i dati degli altri.
+"""
+correggi = """
+Limitare la condizione a cio' che appartiene all'utente, di solito confrontando una colonna con auth.uid(),
+sia in using sia in with check. Se la tabella e' davvero pubblica in sola lettura (gli articoli di un blog),
+una policy select sempre vera va bene: ignorarla con una soppressione motivata. Per le scritture mai.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create policy "modifica" on public.note for update to authenticated using (true);
+'''
+corretto = '''
+create policy "modifica le proprie" on public.note for update to authenticated
+  using (utente = auth.uid()) with check (utente = auth.uid());
+'''
+
+[SB-DB-004]
+titolo = "Policy che si fida di user_metadata"
+significa = """
+Una policy decide i permessi leggendo user_metadata (o raw_user_meta_data), per esempio un campo «ruolo».
+"""
+perche = """
+user_metadata lo puo' cambiare ogni utente da se', con una chiamata del client di Supabase: basta scriverci
+«ruolo: admin» per avere i permessi da amministratore.
+"""
+correggi = """
+Tenere ruoli e permessi in app_metadata, che si cambia solo dal server con la chiave service_role, oppure in
+una tabella dei ruoli protetta da RLS che gli utenti non possono modificare.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create policy "solo admin" on public.ordini for delete to authenticated
+  using ((auth.jwt() -> 'user_metadata' ->> 'ruolo') = 'admin');
+'''
+corretto = '''
+create policy "solo admin" on public.ordini for delete to authenticated
+  using ((auth.jwt() -> 'app_metadata' ->> 'ruolo') = 'admin');
+'''
+
+[SB-DB-005]
+titolo = "Funzione SECURITY DEFINER chiamabile dalle API"
+significa = """
+Una funzione dello schema public e' SECURITY DEFINER (gira con i permessi di chi l'ha creata) e nelle
+migrazioni non c'e' un REVOKE EXECUTE che la tolga ad anon e authenticated.
+"""
+perche = """
+Supabase espone le funzioni di public come chiamate /rest/v1/rpc. Una funzione SECURITY DEFINER ignora la RLS:
+se non controlla da se' chi la chiama, chiunque abbia la chiave pubblica puo' farle fare cio' che fa, su tutte
+le righe (per esempio azzerare i punti di tutti i giocatori).
+"""
+correggi = """
+Se la funzione serve solo al server o ai trigger, toglierle il permesso di esecuzione per public, anon e
+authenticated, oppure spostarla in uno schema non esposto. Se deve essere chiamata dagli utenti, controllare
+all'inizio chi la chiama (auth.uid()) e fare solo cio' che quell'utente puo' fare.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create function public.azzera_punti() returns void
+language sql security definer set search_path = ''
+as $$ update public.giocatori set punti = 0; $$;
+'''
+corretto = '''
+create function public.azzera_punti() returns void
+language sql security definer set search_path = ''
+as $$ update public.giocatori set punti = 0; $$;
+revoke execute on function public.azzera_punti from public, anon, authenticated;
+'''
+
+[SB-DB-006]
+titolo = "Funzione SECURITY DEFINER senza search_path fisso"
+significa = """
+Una funzione SECURITY DEFINER non imposta search_path: i nomi senza schema che usa vengono cercati negli schemi
+del percorso di chi la chiama.
+"""
+perche = """
+Chi puo' creare oggetti in uno schema di quel percorso puo' preparare una tabella o una funzione con lo stesso
+nome di una usata dentro la funzione: la funzione usa la sua, e il codice di quella persona gira con i
+permessi del proprietario della funzione, di solito altissimi.
+"""
+correggi = """
+Aggiungere SET search_path = '' alla funzione e scrivere ogni nome con il suo schema (public.tabella,
+auth.users).
+"""
+linguaggio = "sql"
+sbagliato = '''
+create function public.conta_utenti() returns bigint
+language sql security definer
+as $$ select count(*) from auth.users; $$;
+'''
+corretto = '''
+create function public.conta_utenti() returns bigint
+language sql security definer set search_path = ''
+as $$ select count(*) from auth.users; $$;
+'''
+
+[SB-DB-007]
+titolo = "Vista che scavalca la RLS"
+significa = """
+Una vista dello schema public non ha security_invoker = true: legge le tabelle con i permessi di chi l'ha
+creata, non di chi la interroga.
+"""
+perche = """
+La vista e' esposta dalle API come una tabella, ma le policy RLS delle tabelle che legge non valgono: un
+utente vede attraverso la vista anche le righe degli altri che la tabella gli nasconderebbe.
+"""
+correggi = """
+Creare la vista con WITH (security_invoker = true): cosi' valgono le policy di chi la interroga (serve
+PostgreSQL 15 o piu' recente, come nei progetti Supabase attuali). In alternativa, spostare la vista in uno
+schema non esposto.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create view public.note_recenti as
+  select * from public.note where creata > now() - interval '7 days';
+'''
+corretto = '''
+create view public.note_recenti with (security_invoker = true) as
+  select * from public.note where creata > now() - interval '7 days';
+'''
+
+[SB-DB-008]
+titolo = "Privilegi predefiniti dati ad anon"
+significa = """
+Una migrazione usa ALTER DEFAULT PRIVILEGES ... GRANT ... TO anon: ogni tabella o funzione creata d'ora in poi
+in quello schema sara' accessibile al ruolo di chi non ha fatto login.
+"""
+perche = """
+Basta poi creare una tabella e dimenticarsi la RLS perche' sia leggibile (o modificabile) da chiunque visiti il
+sito. Il permesso arriva da solo, senza che nessuno lo decida tabella per tabella.
+"""
+correggi = """
+Togliere quella riga e dare ad anon solo cio' che serve, tabella per tabella, sulle tabelle pensate per chi
+non ha fatto login. In ogni caso attivare la RLS su ogni tabella nuova: e' quella la vera protezione.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter default privileges in schema public grant all on tables to anon;
+'''
+corretto = '''
+grant select on public.articoli to anon;   -- solo le tabelle pensate per chi non ha fatto login
+'''
+
+[SB-DB-009]
+titolo = "Ruolo con SUPERUSER o BYPASSRLS"
+significa = """
+Una migrazione crea o modifica un ruolo del database dandogli SUPERUSER o BYPASSRLS.
+"""
+perche = """
+Quel ruolo ignora la RLS su tutte le tabelle: chi ne ottiene le credenziali (da un file di configurazione,
+da un servizio violato) legge e modifica tutti i dati di tutti gli utenti. Con SUPERUSER puo' anche cambiare
+il database stesso.
+"""
+correggi = """
+Dare al ruolo solo i permessi sulle tabelle che usa, e una policy RLS per quel ruolo che dica cosa puo'
+vedere.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create role servizio_report login bypassrls;
+'''
+corretto = '''
+create role servizio_report login;
+grant select on public.vendite to servizio_report;
+create policy "report legge le vendite" on public.vendite for select to servizio_report using (true);
+'''
+
+[SB-DB-010]
+titolo = "Vista esposta che legge auth.users"
+significa = """
+Una vista dello schema public legge dalla tabella auth.users, dove Supabase tiene email, telefono e dati di
+accesso degli utenti.
+"""
+perche = """
+Le viste di public sono esposte dalle API e di solito girano con i permessi del proprietario: email e dati
+di tutti gli utenti possono diventare leggibili a chiunque abbia la chiave pubblica.
+"""
+correggi = """
+Non esporre auth.users. Creare una tabella public.profili con solo i campi che servono (riempita da un
+trigger quando un utente si registra), protetta da RLS.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create view public.profili as
+  select id, email, raw_user_meta_data from auth.users;
+'''
+corretto = '''
+create table public.profili (
+  id uuid primary key references auth.users on delete cascade,
+  nome text
+);
+alter table public.profili enable row level security;
+create policy "il proprio profilo" on public.profili for select to authenticated using (id = auth.uid());
+'''
+
+[SB-STO-001]
+titolo = "Bucket di Storage pubblico"
+significa = """
+Una migrazione crea un bucket di Supabase Storage con public = true.
+"""
+perche = """
+I file di un bucket pubblico si scaricano senza login da chiunque conosca o indovini il percorso, e i
+percorsi finiscono facilmente in pagine, email e registri. Per fatture, documenti o foto private vuol dire
+che sono di fatto pubblici.
+"""
+correggi = """
+Se i file non sono pensati per tutti, rendere il bucket privato e dare l'accesso con URL firmati a tempo
+(createSignedUrl) o con policy su storage.objects. Per file davvero pubblici (immagini dei prodotti, avatar)
+un bucket pubblico va bene: ignorare il risultato con una soppressione motivata.
+"""
+linguaggio = "sql"
+sbagliato = '''
+insert into storage.buckets (id, name, public) values ('fatture', 'fatture', true);
+'''
+corretto = '''
+insert into storage.buckets (id, name, public) values ('fatture', 'fatture', false);
+'''
+
+[SB-STO-003]
+titolo = "Chi non ha fatto login puo' caricare o cancellare file"
+significa = """
+Una policy su storage.objects permette ad anon o public di inserire, sostituire o cancellare file, senza
+limitarla a un bucket preciso (bucket_id) o con una condizione sempre vera.
+"""
+perche = """
+Chiunque, senza account, puo' riempire lo Storage di file (pagati da chi possiede il progetto), sostituire
+quelli esistenti con altri (anche malevoli) o cancellarli.
+"""
+correggi = """
+Permettere le scritture solo agli utenti autenticati, solo in un bucket preciso e, di solito, solo nella
+propria cartella (il primo pezzo del percorso uguale a auth.uid()).
+"""
+linguaggio = "sql"
+sbagliato = '''
+create policy "caricamenti" on storage.objects for insert to anon with check (true);
+'''
+corretto = '''
+create policy "caricamenti nella propria cartella" on storage.objects for insert to authenticated
+  with check (bucket_id = 'documenti' and (storage.foldername(name))[1] = auth.uid()::text);
+'''
+
+[SB-STO-004]
+titolo = "Policy di Storage valida per tutti i bucket"
+significa = """
+Una policy di lettura (select o all) su storage.objects non indica bucket_id: vale per tutti i bucket del
+progetto.
+"""
+perche = """
+La policy vale anche per bucket creati dopo, magari pensati per file piu' riservati: chi poteva leggere le
+immagini del profilo potra' leggere anche le fatture, senza che nessuno l'abbia deciso.
+"""
+correggi = """
+Aggiungere alla condizione bucket_id = 'nome-del-bucket', una policy per bucket.
+"""
+linguaggio = "sql"
+sbagliato = '''
+create policy "lettura" on storage.objects for select to authenticated
+  using ((storage.foldername(name))[1] = auth.uid()::text);
+'''
+corretto = '''
+create policy "lettura" on storage.objects for select to authenticated
+  using (bucket_id = 'documenti' and (storage.foldername(name))[1] = auth.uid()::text);
+'''
+
+[SB-AUTH-004]
+titolo = "Indirizzo di ritorno dopo il login con *"
+significa = """
+In supabase/config.toml, additional_redirect_urls contiene un indirizzo con * che non e' localhost: Supabase
+accetta di rimandare dopo il login a qualsiasi indirizzo che corrisponde al modello.
+"""
+perche = """
+Dopo il login Supabase manda l'utente a quell'indirizzo con i suoi token. Se il modello e' largo (per esempio
+tutti i sottodomini di un servizio di hosting dove chiunque puo' aprire un sito), un sito di qualcun altro
+puo' ricevere i token e entrare nell'account.
+"""
+correggi = """
+Elencare gli indirizzi esatti del proprio sito. Il * va bene solo per localhost durante lo sviluppo.
+"""
+linguaggio = "toml"
+sbagliato = '''
+[auth]
+additional_redirect_urls = ["https://*.vercel.app/**"]
+'''
+corretto = '''
+[auth]
+additional_redirect_urls = ["https://www.example.com/auth/callback", "http://localhost:3000/**"]
+'''
+
+[SB-AUTH-005]
+titolo = "Token di accesso validi troppo a lungo"
+significa = """
+In supabase/config.toml, jwt_expiry e' piu' di 7 giorni: il token di accesso di un utente resta valido per
+tutto quel tempo.
+"""
+perche = """
+Un token rubato (da un computer condiviso, da un registro, da un'estensione del browser) permette di agire
+come quell'utente finche' non scade, anche se l'utente esce o cambia password.
+"""
+correggi = """
+Tenere jwt_expiry basso, di solito un'ora (3600 secondi): la sessione si rinnova da sola con il refresh
+token, l'utente non se ne accorge.
+"""
+linguaggio = "toml"
+sbagliato = '''
+[auth]
+jwt_expiry = 2592000   # 30 giorni
+'''
+corretto = '''
+[auth]
+jwt_expiry = 3600      # 1 ora: la sessione si rinnova da sola
+'''
+
+[SB-AUTH-006]
+titolo = "Rotazione dei refresh token spenta"
+significa = """
+In supabase/config.toml, enable_refresh_token_rotation e' false: lo stesso refresh token si puo' usare piu'
+volte.
+"""
+perche = """
+Il refresh token serve a ottenere nuovi token di accesso. Senza rotazione, uno rubato si puo' riusare senza
+limiti; con la rotazione ogni uso ne crea uno nuovo e il furto si scopre appena lo usano in due.
+"""
+correggi = """
+Rimettere enable_refresh_token_rotation = true (il valore predefinito).
+"""
+linguaggio = "toml"
+sbagliato = '''
+[auth]
+enable_refresh_token_rotation = false
+'''
+corretto = '''
+[auth]
+enable_refresh_token_rotation = true
+'''
+
+[SB-EDGE-001]
+titolo = "Edge Function che accetta chiamate senza login"
+significa = """
+In supabase/config.toml una Edge Function ha verify_jwt = false: Supabase la esegue anche per chi non manda
+un token valido.
+"""
+perche = """
+Chiunque conosca l'indirizzo puo' chiamare la funzione: se manda email, scrive nel database o usa un servizio
+a pagamento, lo fa per chiunque, anche migliaia di volte.
+"""
+correggi = """
+Rimettere verify_jwt = true. Per i webhook di servizi esterni (Stripe, GitHub) il token non c'e' e
+verify_jwt = false e' giusto: allora la funzione deve controllare la firma del webhook, e il risultato si
+puo' ignorare con una soppressione motivata.
+"""
+linguaggio = "toml"
+sbagliato = '''
+[functions.invia-email]
+verify_jwt = false
+'''
+corretto = '''
+[functions.invia-email]
+verify_jwt = true
+'''
+
+[SB-KEY-001]
+titolo = "Chiave segreta di Supabase scritta in un file"
+significa = """
+In un file del progetto c'e' la chiave service_role di Supabase (un JWT con ruolo service_role) o una chiave
+segreta sb_secret_. Se il file finisce nel codice mandato al browser la gravita' e' massima.
+"""
+perche = """
+Quella chiave scavalca la RLS: chi la ha puo' leggere, modificare e cancellare tutti i dati di tutti gli
+utenti. Nel codice del browser la vede chiunque apra il sito; in un file del repository la vede chiunque
+abbia il repository, e resta nella storia di git anche dopo averla tolta.
+"""
+correggi = """
+Generare subito una chiave nuova dal pannello di Supabase e disattivare quella vecchia: va considerata nota.
+Poi tenere la chiave segreta solo sul server, in una variabile d'ambiente; nel browser usare la chiave
+pubblica (anon o sb_publishable_), che con la RLS attiva e' fatta per stare li'.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const supabase = createClient(
+  "https://abcd.supabase.co",
+  "eyJhbGciOi...la-chiave-service_role..."
+)
+'''
+corretto = '''
+const supabase = createClient(
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_ANON_KEY   // la chiave pubblica: con la RLS attiva va bene nel browser
+)
+'''
+
+[SB-KEY-002]
+titolo = "Chiave segreta in una variabile che finisce nel browser"
+significa = """
+Una variabile d'ambiente ha un prefisso che la inserisce nel codice mandato al browser (NEXT_PUBLIC_, VITE_,
+REACT_APP_, EXPO_PUBLIC_...) ma il nome dice che contiene una chiave segreta (SERVICE_ROLE, SECRET_KEY...).
+"""
+perche = """
+Gli strumenti di build copiano nel codice del sito il valore di ogni variabile con quel prefisso: chiunque
+apra il sito puo' leggere la chiave e, se e' la service_role, scavalcare la RLS e accedere a tutti i dati.
+"""
+correggi = """
+Togliere il prefisso pubblico e usare la chiave solo nel codice del server. Se la versione con il prefisso e'
+gia' stata pubblicata, generare una chiave nuova dal pannello di Supabase.
+"""
+linguaggio = "shell"
+sbagliato = '''
+NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=...
+'''
+corretto = '''
+NEXT_PUBLIC_SUPABASE_ANON_KEY=...      # pubblica: va bene nel browser
+SUPABASE_SERVICE_ROLE_KEY=...          # segreta: senza prefisso, la legge solo il server
+'''
+
+[SB-KEY-003]
+titolo = "Token dell'account Supabase scritto in un file"
+significa = """
+In un file del progetto c'e' un token di accesso personale di Supabase (comincia con sbp_), quello che usa la
+riga di comando di Supabase.
+"""
+perche = """
+Quel token non vale per un solo progetto: da' accesso all'account, quindi a tutti i progetti, con i permessi
+di chi l'ha creato (cambiare impostazioni, leggere le chiavi, cancellare progetti).
+"""
+correggi = """
+Revocare il token dalla pagina dei token di accesso dell'account Supabase e crearne uno nuovo. Poi non
+scriverlo piu' nei file: sul proprio computer basta supabase login; nella CI va messo tra i segreti (per
+esempio secrets.SUPABASE_ACCESS_TOKEN su GitHub).
+"""
+linguaggio = "shell"
+sbagliato = '''
+SUPABASE_ACCESS_TOKEN=sbp_...   # scritto in un file del progetto
+'''
+corretto = '''
+# il token resta fuori dal progetto: lo salva la riga di comando di Supabase
+supabase login
+'''

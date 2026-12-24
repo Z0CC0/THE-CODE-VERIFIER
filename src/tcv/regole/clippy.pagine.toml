@@ -1,0 +1,232 @@
+# Pagine delle regole di clippy (linter di Rust).
+# Formato: vedi src/tcv/pagine.py. L'id e' il nome del lint come lo scrive clippy (clippy::nome).
+
+["*"]
+titolo = "Avviso di clippy sul codice Rust"
+significa = """
+clippy, il controllo ufficiale di Rust, ha trovato uno schema che di solito e' un errore o che si puo' scrivere in
+modo piu' semplice. Il nome dopo clippy:: dice quale; il messaggio spesso contiene gia' la correzione proposta.
+"""
+perche = """
+Gli avvisi dei gruppi correctness e suspicious indicano probabili errori; quelli dei gruppi style e complexity
+indicano codice piu' difficile da leggere del necessario, che funziona ma si sbaglia piu' facilmente quando lo si
+cambia.
+"""
+correggi = """
+Applicare la correzione indicata nel messaggio; molte si applicano da sole con cargo clippy --fix. Se lo schema e'
+voluto, aggiungere #[allow(clippy::nome)] sulla funzione con un commento che spiega perche'.
+"""
+
+["clippy::type_complexity"]
+titolo = "Tipo troppo complicato da leggere"
+significa = """
+Una funzione, un campo o una variabile usa un tipo molto annidato (per esempio un Vec di Box di funzioni che
+ricevono una HashMap di Vec).
+"""
+perche = """
+Non e' un errore del programma, ma un tipo cosi' e' difficile da leggere e da cambiare: ogni volta che compare va
+riscritto uguale, e un errore di battitura produce messaggi del compilatore lunghissimi.
+"""
+correggi = """
+Dare un nome alle parti del tipo con type (type Gestore = Box<dyn Fn(Indice) -> Esito>;) e usare quel nome.
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn gestori() -> Vec<Box<dyn Fn(HashMap<String, Vec<(u32, Option<String>)>>) -> Result<Vec<String>, String>>> {
+    Vec::new()
+}
+'''
+corretto = '''
+type Indice = HashMap<String, Vec<(u32, Option<String>)>>;
+type Gestore = Box<dyn Fn(Indice) -> Result<Vec<String>, String>>;
+
+fn gestori() -> Vec<Gestore> {
+    Vec::new()
+}
+'''
+
+["clippy::redundant_guards"]
+titolo = "Condizione del match che si puo' scrivere nel modello"
+significa = """
+Un ramo di match ha una condizione if che confronta con un valore fisso (Some(n) if n == 0), che si puo' scrivere
+direttamente nel modello del ramo (Some(0)).
+"""
+perche = """
+Non cambia il risultato, ma allunga il match e rende meno evidente quali casi sono coperti.
+"""
+correggi = """
+Spostare il valore nel modello del ramo e togliere la condizione.
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn descrivi(x: Option<i32>) -> &'static str {
+    match x {
+        Some(n) if n == 0 => "zero",
+        Some(_) => "altro",
+        None => "niente",
+    }
+}
+'''
+corretto = '''
+fn descrivi(x: Option<i32>) -> &'static str {
+    match x {
+        Some(0) => "zero",
+        Some(_) => "altro",
+        None => "niente",
+    }
+}
+'''
+
+["clippy::neg_cmp_op_on_partial_ord"]
+titolo = "Confronto negato su numeri decimali (!(a < b))"
+significa = """
+Il codice nega un confronto fra valori che non sempre si possono confrontare, tipicamente numeri f32 o f64
+(!(a < b)).
+"""
+perche = """
+Con i numeri decimali esiste NaN (un valore "non numero") che non e' ne' minore ne' maggiore di niente: !(a < b)
+non equivale ad a >= b, e chi rilegge o modifica il codice cade facilmente nell'errore.
+"""
+correggi = """
+Scrivere esplicitamente cosa si vuole: a >= b se con NaN il risultato deve essere falso, oppure partial_cmp per
+decidere a parte il caso NaN.
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn non_sotto(a: f64, b: f64) -> bool {
+    !(a < b)
+}
+'''
+corretto = '''
+fn non_sotto(a: f64, b: f64) -> bool {
+    a.partial_cmp(&b) != Some(std::cmp::Ordering::Less)
+}
+'''
+
+["clippy::redundant_closure"]
+titolo = "Closure che chiama soltanto un'altra funzione"
+significa = """
+Il codice passa una closure che si limita a chiamare una funzione con lo stesso argomento (|x| funzione(x)),
+invece di passare direttamente la funzione.
+"""
+perche = """
+Non e' un errore: e' solo codice in piu' da leggere.
+"""
+correggi = """
+Passare direttamente il nome della funzione (.map(String::from)).
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn in_stringhe(parole: &[&str]) -> Vec<String> {
+    parole.iter().copied().map(|p| String::from(p)).collect()
+}
+'''
+corretto = '''
+fn in_stringhe(parole: &[&str]) -> Vec<String> {
+    parole.iter().copied().map(String::from).collect()
+}
+'''
+
+["clippy::filter_next"]
+titolo = "filter(...).next() invece di find(...)"
+significa = """
+Il codice cerca il primo elemento che rispetta una condizione con .filter(...).next(), o l'ultimo con
+.filter(...).next_back().
+"""
+perche = """
+Non e' un errore, ma find (e rfind per l'ultimo) dice la stessa cosa in modo piu' diretto.
+"""
+correggi = """
+Usare .find(...) al posto di .filter(...).next(), e .rfind(...) al posto di .filter(...).next_back().
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn primo_pari(numeri: &[i32]) -> Option<&i32> {
+    numeri.iter().filter(|n| *n % 2 == 0).next()
+}
+'''
+corretto = '''
+fn primo_pari(numeri: &[i32]) -> Option<&i32> {
+    numeri.iter().find(|n| *n % 2 == 0)
+}
+'''
+
+["clippy::manual_clamp"]
+titolo = "Limiti minimo e massimo scritti a mano invece di clamp"
+significa = """
+Il codice tiene un valore fra un minimo e un massimo con degli if o con max().min(), invece di usare clamp.
+"""
+perche = """
+Non e' un errore, ma clamp e' piu' chiaro e non si sbaglia l'ordine dei limiti. Attenzione: clamp si ferma con un
+errore (panic) se il minimo e' maggiore del massimo, e con i numeri decimali tratta NaN in modo diverso dagli if.
+"""
+correggi = """
+Usare valore.clamp(minimo, massimo).
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn percentuale(v: i32) -> i32 {
+    if v > 100 {
+        100
+    } else if v < 0 {
+        0
+    } else {
+        v
+    }
+}
+'''
+corretto = '''
+fn percentuale(v: i32) -> i32 {
+    v.clamp(0, 100)
+}
+'''
+
+["clippy::some_filter"]
+titolo = "Some(x).filter(...) invece di then_some"
+significa = """
+Il codice crea Some(valore) e poi lo filtra con una condizione che non dipende dal valore
+(Some(x).filter(|_| condizione)).
+"""
+perche = """
+Non e' un errore, ma condizione.then_some(valore) dice la stessa cosa in modo piu' diretto.
+"""
+correggi = """
+Scrivere condizione.then_some(valore).
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn prezzo_se_aperto(aperto: bool, prezzo: f64) -> Option<f64> {
+    Some(prezzo).filter(|_| aperto)
+}
+'''
+corretto = '''
+fn prezzo_se_aperto(aperto: bool, prezzo: f64) -> Option<f64> {
+    aperto.then_some(prezzo)
+}
+'''
+
+["clippy::let_unit_value"]
+titolo = "Variabile che contiene () (niente)"
+significa = """
+Il codice assegna a una variabile il risultato di una funzione che non restituisce niente (in Rust il tipo ()).
+"""
+perche = """
+La variabile non contiene niente di utile: spesso vuol dire che ci si aspettava un risultato dalla funzione e
+invece non c'e'.
+"""
+correggi = """
+Chiamare la funzione senza let.
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn svuota(dati: &mut Vec<u8>) {
+    let fatto = dati.clear();
+    println!("{fatto:?}");
+}
+'''
+corretto = '''
+fn svuota(dati: &mut Vec<u8>) {
+    dati.clear();
+    println!("svuotato");
+}
+'''

@@ -1,0 +1,960 @@
+# Pagine delle regole di Opengrep: quelle del registro pubblico che compaiono piu' spesso e quelle di TCV
+# (src/tcv/rules/*.yml, id tcv-python-* e tcv-js-*). Formato: vedi src/tcv/pagine.py.
+# Le chiavi hanno dei punti: vanno tra virgolette. Per segnare una riga basta l'ultima parte dell'id
+# (# tcv: ignore[formatted-sql-query] seguito dal motivo).
+
+["*"]
+titolo = "Schema rischioso trovato da Opengrep"
+significa = """
+Opengrep ha trovato nel codice uno schema che di solito indica un problema di sicurezza o un difetto. Le regole
+vengono dal registro pubblico (l'id dice linguaggio, argomento e nome, per esempio python.lang.security...) o sono
+quelle di TCV (id che iniziano con tcv-). Il messaggio spiega cosa ha visto.
+"""
+perche = """
+Le regole con "audit" nell'id segnalano punti da rileggere, non errori sicuri: Opengrep non sempre sa se un valore
+arriva davvero da fuori. Quelle che seguono il dato (taint) partono da un'origine esterna (una richiesta, un input,
+la rete) e arrivano a un'operazione pericolosa: in quel caso il risultato puo' mostrare anche il percorso del dato.
+"""
+correggi = """
+Leggere il messaggio e controllare se il valore puo' davvero arrivare da fuori. Se si', correggere come indica il
+messaggio (di solito: parametri invece di testo unito, liste di argomenti invece della shell, controlli sui
+percorsi). Se no, segnare la riga con il motivo (# tcv: ignore[ultima parte dell'id] seguito dal motivo).
+"""
+
+# ================================================================== regole di TCV: Python
+
+["tcv-python-external-to-shell"]
+titolo = "Dati esterni dentro un comando di shell (Python)"
+significa = """
+Un dato che arriva da fuori (input(), la riga di comando, una variabile d'ambiente, una risposta di rete, un
+socket) finisce in un comando eseguito dalla shell: os.system, os.popen o subprocess con shell=True.
+"""
+perche = """
+La shell interpreta i caratteri speciali: chi sceglie quel dato puo' aggiungere altri comandi (con ; & | e simili)
+e farli eseguire con i permessi del programma (command injection). La regola considera esterni anche la riga di
+comando e le variabili d'ambiente: se il programma lo avvii solo tu il rischio e' minore, ma il comando si rompe
+comunque con un valore che contiene spazi o virgolette.
+"""
+correggi = """
+Usare subprocess.run con una lista di argomenti, senza shell: il dato arriva al programma come un solo argomento,
+senza interpretazioni. Se la shell serve davvero, proteggere il dato con shlex.quote (su Linux e macOS).
+"""
+linguaggio = "python"
+sbagliato = '''
+host = input("Indirizzo da controllare: ")
+os.system(f"ping -c 1 {host}")
+'''
+corretto = '''
+host = input("Indirizzo da controllare: ")
+subprocess.run(["ping", "-c", "1", host], check=True)
+'''
+
+["tcv-python-external-to-code-execution"]
+titolo = "Dati esterni eseguiti come codice o riletti con pickle (Python)"
+significa = """
+Un dato che arriva da fuori finisce in eval o exec, oppure in una lettura che puo' eseguire codice: pickle.load,
+pickle.loads, marshal.loads, yaml.load senza SafeLoader.
+"""
+perche = """
+Chi sceglie quel dato puo' far eseguire al programma qualunque cosa: leggere e cancellare file, installare
+programmi, rubare chiavi e password.
+"""
+correggi = """
+Per i dati usare formati che contengono solo dati: json.loads, yaml.safe_load, ast.literal_eval per valori
+scritti in stile Python. Non usare mai eval, exec o pickle su dati ricevuti da fuori.
+"""
+linguaggio = "python"
+sbagliato = '''
+dati = requests.get(URL, timeout=10).content
+stato = pickle.loads(dati)
+'''
+corretto = '''
+dati = requests.get(URL, timeout=10).content
+stato = json.loads(dati)
+'''
+
+["tcv-python-external-to-sql-text"]
+titolo = "Dati esterni dentro il testo di una query SQL (Python)"
+significa = """
+Un dato che arriva da fuori finisce nel testo della query passata a execute (o executemany, executescript),
+invece che nei parametri.
+"""
+perche = """
+Chi sceglie quel dato puo' scrivere un pezzo di SQL che il database esegue: leggere tabelle intere, cambiare o
+cancellare dati (SQL injection).
+"""
+correggi = """
+Lasciare fisso il testo della query, con ? o %s (secondo la libreria) al posto dei valori, e passare i valori nel
+secondo argomento di execute.
+"""
+linguaggio = "python"
+sbagliato = '''
+nome = sys.argv[1]
+cur.execute(f"SELECT * FROM clienti WHERE nome = '{nome}'")
+'''
+corretto = '''
+nome = sys.argv[1]
+cur.execute("SELECT * FROM clienti WHERE nome = ?", (nome,))
+'''
+
+["tcv-python-external-to-path"]
+titolo = "Dati esterni usati come percorso di file (Python)"
+significa = """
+Un dato che arriva da fuori (input(), la riga di comando, una variabile d'ambiente, una risposta di rete) finisce
+senza controlli nel percorso di un file aperto (open) o cancellato (os.remove, shutil.rmtree).
+"""
+perche = """
+Con ../ nel valore si esce dalla cartella prevista: si possono leggere file riservati, sovrascriverli o cancellare
+cartelle intere (path traversal). La regola considera esterni anche la riga di comando e le variabili d'ambiente:
+se il programma lo avvii solo tu, quei valori li scegli tu e il risultato si puo' ignorare con il motivo.
+"""
+correggi = """
+Se serve solo un nome di file, tenere solo il nome con os.path.basename. Se servono sottocartelle, risolvere il
+percorso (Path.resolve) e controllare che resti dentro la cartella base (is_relative_to) prima di usarlo.
+"""
+linguaggio = "python"
+sbagliato = '''
+nome = input("File da aprire: ")
+with open(os.path.join(CARTELLA, nome)) as f:
+    testo = f.read()
+'''
+corretto = '''
+nome = os.path.basename(input("File da aprire: "))
+with open(os.path.join(CARTELLA, nome)) as f:
+    testo = f.read()
+'''
+
+["tcv-python-requests-no-timeout"]
+titolo = "Richiesta di rete senza tempo massimo (timeout)"
+significa = """
+Il codice fa una richiesta con requests (get, post, put...) senza l'argomento timeout. E' lo stesso controllo di
+B113 di bandit.
+"""
+perche = """
+Senza timeout, se il server non risponde la richiesta aspetta per sempre: il programma resta bloccato, e un bot o
+un servizio che gira senza sorveglianza smette di funzionare senza dare errori.
+"""
+correggi = """
+Aggiungere sempre timeout= con un numero di secondi adatto (per esempio 10, o di piu' per i download grandi).
+"""
+linguaggio = "python"
+sbagliato = '''
+risposta = requests.get(url)
+'''
+corretto = '''
+risposta = requests.get(url, timeout=10)
+'''
+
+["tcv-python-verify-false"]
+titolo = "Controllo del certificato TLS spento (Python)"
+significa = """
+Il codice fa una richiesta con verify=False (requests, httpx) o crea un contesto SSL che non controlla i
+certificati (ssl._create_unverified_context).
+"""
+perche = """
+Il certificato e' cio' che dimostra che dall'altra parte c'e' davvero il server giusto. Senza controllo, chi si
+mette in mezzo alla connessione (un Wi-Fi pubblico, una rete compromessa) puo' fingersi il server, leggere e
+cambiare tutto: password, token, dati scaricati.
+"""
+correggi = """
+Togliere verify=False. Se il server usa un certificato fatto in casa, passare il file di quel certificato
+(verify="certificato-server.pem") invece di spegnere il controllo.
+"""
+linguaggio = "python"
+sbagliato = '''
+risposta = httpx.get(url, verify=False)
+'''
+corretto = '''
+risposta = httpx.get(url)
+'''
+
+# ================================================================== regole di TCV: JavaScript e TypeScript
+
+["tcv-js-external-to-shell"]
+titolo = "Dati esterni dentro un comando di shell (JavaScript)"
+significa = """
+Un dato che arriva da fuori (una richiesta HTTP, l'indirizzo della pagina, la riga di comando, le variabili
+d'ambiente) finisce in un comando eseguito dalla shell: child_process.exec, execSync, o spawn con shell: true.
+"""
+perche = """
+La shell interpreta i caratteri speciali: chi sceglie quel dato puo' aggiungere altri comandi (con ; & | e simili)
+e farli eseguire con i permessi del programma (command injection).
+"""
+correggi = """
+Usare execFile o spawn senza shell, con il programma fisso e il dato come elemento della lista degli argomenti.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/ping", (req, res) => {
+  child_process.exec("ping -c 1 " + req.query.host, (err, out) => res.send(out));
+});
+'''
+corretto = '''
+app.get("/ping", (req, res) => {
+  child_process.execFile("ping", ["-c", "1", req.query.host], (err, out) => res.send(out));
+});
+'''
+
+["tcv-js-external-to-code"]
+titolo = "Dati esterni eseguiti come codice (JavaScript)"
+significa = """
+Un dato che arriva da fuori finisce in eval, new Function, nel modulo vm, oppure in setTimeout o setInterval come
+testo.
+"""
+perche = """
+Chi sceglie il dato puo' eseguire qualunque codice: nel browser con la sessione di chi usa la pagina, in Node o
+in Electron con l'accesso a file e programmi del computer.
+"""
+correggi = """
+Per leggere dati usare JSON.parse; per scegliere un'azione per nome usare un oggetto che associa nomi a funzioni
+gia' scritte.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const filtro = new URLSearchParams(location.search).get("filtro");
+const risultato = eval(filtro);
+'''
+corretto = '''
+const filtro = new URLSearchParams(location.search).get("filtro");
+const risultato = JSON.parse(filtro);
+'''
+
+["tcv-js-external-to-sql-text"]
+titolo = "Dati esterni dentro il testo di una query SQL (JavaScript)"
+significa = """
+Un dato che arriva da fuori (di solito da una richiesta HTTP) finisce nel testo di una query (query, execute, raw,
+queryRawUnsafe...) invece che nei parametri.
+"""
+perche = """
+Chi sceglie quel dato puo' scrivere un pezzo di SQL che il database esegue: leggere tabelle intere, cambiare o
+cancellare dati (SQL injection).
+"""
+correggi = """
+Lasciare fisso il testo della query, con ? (MySQL, SQLite), $1 (PostgreSQL) o :nome al posto dei valori, e
+passare i valori a parte. Con Prisma usare $queryRaw con il template invece di $queryRawUnsafe.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/cliente", async (req, res) => {
+  const righe = await db.query(`SELECT * FROM clienti WHERE id = ${req.query.id}`);
+  res.json(righe);
+});
+'''
+corretto = '''
+app.get("/cliente", async (req, res) => {
+  const righe = await db.query("SELECT * FROM clienti WHERE id = ?", [req.query.id]);
+  res.json(righe);
+});
+'''
+
+["tcv-js-external-to-path"]
+titolo = "Dati esterni usati come percorso di file (JavaScript)"
+significa = """
+Un dato che arriva da fuori (una richiesta HTTP, l'indirizzo della pagina, la riga di comando, una variabile
+d'ambiente) finisce senza controlli nel percorso di un file letto, scritto o cancellato (fs.readFile,
+fs.writeFile, fs.rm, res.sendFile...).
+"""
+perche = """
+Con ../ nel valore si esce dalla cartella prevista: chi lo sceglie puo' leggere file riservati (configurazioni,
+chiavi) o sovrascriverne e cancellarne altri (path traversal). La regola considera esterni anche la riga di
+comando e le variabili d'ambiente: se il programma lo avvii solo tu, quei valori li scegli tu e il risultato si
+puo' ignorare con il motivo.
+"""
+correggi = """
+Se serve solo un nome di file, tenere solo il nome con path.basename. Se servono sottocartelle, risolvere il
+percorso con path.resolve e controllare, prima di usarlo, che inizi con la cartella base seguita da path.sep.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/file", (req, res) => {
+  res.sendFile(path.join(CARTELLA, req.query.nome));
+});
+'''
+corretto = '''
+app.get("/file", (req, res) => {
+  res.sendFile(path.join(CARTELLA, path.basename(req.query.nome)));
+});
+'''
+
+["tcv-js-external-to-html"]
+titolo = "Dati esterni inseriti nell'HTML della pagina"
+significa = """
+Un dato che arriva da fuori (l'indirizzo della pagina, una richiesta) viene inserito nella pagina come HTML:
+innerHTML, outerHTML, insertAdjacentHTML, document.write.
+"""
+perche = """
+Se il dato contiene un tag come <img onerror=...> o <script>, il browser lo esegue: chi prepara il link puo' far
+girare il suo codice nella pagina di chi lo apre, con la sua sessione (cross-site scripting, XSS). In Electron,
+con impostazioni deboli, puo' arrivare a eseguire programmi sul computer.
+"""
+correggi = """
+Per inserire testo usare textContent, che non interpreta l'HTML. Se serve davvero HTML ricevuto da fuori,
+ripulirlo prima con DOMPurify.sanitize.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const nome = new URLSearchParams(location.search).get("nome");
+document.getElementById("saluto").innerHTML = "Ciao " + nome;
+'''
+corretto = '''
+const nome = new URLSearchParams(location.search).get("nome");
+document.getElementById("saluto").textContent = "Ciao " + nome;
+'''
+
+["tcv-js-external-to-redirect"]
+titolo = "Dati esterni decidono dove viene mandato l'utente (redirect)"
+significa = """
+Un dato che arriva da fuori (di solito un parametro dell'indirizzo, come ?prossima=...) decide l'indirizzo di un
+redirect (res.redirect, ctx.redirect).
+"""
+perche = """
+Chi prepara un link sul tuo sito puo' farlo finire su un sito suo (open redirect): la persona vede il tuo
+indirizzo, si fida e arriva su una pagina di phishing identica alla tua.
+"""
+correggi = """
+Accettare solo destinazioni interne conosciute, scelte da un elenco; per tutto il resto mandare alla pagina
+principale.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/accesso-fatto", (req, res) => {
+  res.redirect(req.query.prossima);
+});
+'''
+corretto = '''
+app.get("/accesso-fatto", (req, res) => {
+  let destinazione = "/";
+  if (req.query.prossima === "profilo") destinazione = "/profilo";
+  res.redirect(destinazione);
+});
+'''
+
+["tcv-js-external-to-request"]
+titolo = "Dati esterni decidono l'indirizzo che il server contatta (SSRF)"
+significa = """
+Un dato che arriva da una richiesta HTTP (req.query, req.body...) decide l'indirizzo che il server contatta con
+fetch, axios, got o http.get.
+"""
+perche = """
+Chi manda la richiesta puo' far contattare al server indirizzi che dall'esterno non raggiungerebbe: servizi della
+rete interna, pannelli di amministrazione, i metadati del cloud che contengono le chiavi del server
+(server-side request forgery, SSRF).
+"""
+correggi = """
+Tenere fisso l'indirizzo del servizio e lasciar scegliere all'utente solo un valore controllato (un numero, una
+voce di un elenco). Se l'indirizzo deve essere libero, accettare solo gli host di un elenco, controllati dopo aver
+letto l'indirizzo con new URL().
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/prodotto", async (req, res) => {
+  const dati = await fetch(req.query.indirizzo);
+  res.json(await dati.json());
+});
+'''
+corretto = '''
+app.get("/prodotto", async (req, res) => {
+  const id = Number(req.query.id);
+  const dati = await fetch(`https://api.negozio.example/prodotti/${id}`);
+  res.json(await dati.json());
+});
+'''
+
+# ================================================================== registro pubblico: JavaScript e TypeScript
+
+["javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal"]
+titolo = "Percorso di file costruito con un parametro (path.join, path.resolve)"
+significa = """
+Un parametro di una funzione finisce in path.join o path.resolve per costruire il percorso di un file. Opengrep
+tratta ogni parametro come se potesse arrivare da fuori.
+"""
+perche = """
+Se il valore arriva davvero da fuori (una richiesta, un messaggio, un file ricevuto) e contiene ../, il percorso
+esce dalla cartella prevista: si possono leggere o sovrascrivere file qualsiasi (path traversal). Spesso pero' e'
+un falso allarme: in un programma da riga di comando o in un'app Electron i parametri sono quasi sempre percorsi
+decisi dal programma stesso.
+"""
+correggi = """
+Se il valore deve essere solo un nome di file, tenerne solo il nome con path.basename. Se puo' contenere
+sottocartelle, risolvere il percorso e controllare che resti dentro la cartella base (startsWith(base +
+path.sep)). Se il parametro non arriva mai da fuori, segnare la riga con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function leggiAllegato(nome) {
+  return fs.readFileSync(path.join(CARTELLA_ALLEGATI, nome));
+}
+'''
+corretto = '''
+function leggiAllegato(nome) {
+  const base = path.resolve(CARTELLA_ALLEGATI);
+  // tcv: ignore[path-join-resolve-traversal] il risultato viene controllato sotto
+  const pieno = path.resolve(base, nome);
+  if (!pieno.startsWith(base + path.sep)) throw new Error("percorso non permesso");
+  return fs.readFileSync(pieno);
+}
+'''
+
+["javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp"]
+titolo = "Espressione regolare costruita da un valore variabile"
+significa = """
+Il codice crea una RegExp a partire da un valore non scritto nel codice (per esempio un parametro di funzione).
+"""
+perche = """
+Se il valore arriva da fuori, chi lo sceglie puo' scrivere un'espressione che impiega un tempo enorme a
+confrontarsi con un testo: il programma resta bloccato con il processore al massimo (ReDoS, blocco per
+espressione regolare). Inoltre i caratteri speciali nel valore (. * + ( e altri) cambiano il significato della
+ricerca. Se il valore e' interno al programma, e' un falso allarme.
+"""
+correggi = """
+Per cercare un testo semplice usare includes, startsWith o indexOf invece di una RegExp. Se serve davvero una
+RegExp con dentro un testo esterno, proteggerne prima i caratteri speciali; se il valore e' interno, segnare la
+riga con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function contiene(testo, parola) {
+  return new RegExp(parola, "i").test(testo);
+}
+'''
+corretto = '''
+function contiene(testo, parola) {
+  return testo.toLowerCase().includes(parola.toLowerCase());
+}
+'''
+
+["javascript.lang.security.audit.unsafe-formatstring.unsafe-formatstring"]
+titolo = "Testo variabile nel formato di console.log o util.format"
+significa = """
+Il primo argomento di console.log, util.format o simili (il "formato", dove %s, %d e %o vengono sostituiti dagli
+argomenti successivi) e' costruito unendo un testo variabile.
+"""
+perche = """
+Se il testo variabile contiene %s o %d, viene preso per un segnaposto: il messaggio esce scombinato, i valori
+finiscono nei posti sbagliati, e chi controlla quel testo puo' falsificare cio' che si legge nel log. Il rischio e'
+basso: non esegue codice.
+"""
+correggi = """
+Tenere fisso il formato e passare i valori come argomenti separati.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+console.log("Errore per " + utente + ": %s", errore);
+'''
+corretto = '''
+console.log("Errore per %s: %s", utente, errore);
+'''
+
+["javascript.lang.security.detect-child-process.detect-child-process"]
+titolo = "Comando avviato con un parametro di funzione (child_process)"
+significa = """
+Un parametro di una funzione finisce come comando in child_process (exec, execSync, spawn...). Opengrep tratta
+ogni parametro come se potesse arrivare da fuori.
+"""
+perche = """
+Se il valore arriva davvero da fuori, chi lo sceglie decide quale programma viene eseguito; con exec, che passa
+dalla shell, puo' anche aggiungere altri comandi con ; o &&. Se la funzione riceve solo comandi decisi dal
+programma, e' un falso allarme.
+"""
+correggi = """
+Tenere fisso il programma da avviare e passare i dati solo come argomenti, con execFile o spawn senza shell. Se
+il parametro non arriva mai da fuori, segnare la riga con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function comprimi(file) {
+  return child_process.execSync("zip archivio.zip " + file);
+}
+'''
+corretto = '''
+function comprimi(file) {
+  return child_process.execFileSync("zip", ["archivio.zip", file]);
+}
+'''
+
+["javascript.lang.security.audit.spawn-shell-true.spawn-shell-true"]
+titolo = "spawn con l'opzione shell attiva"
+significa = """
+Il codice avvia un programma con spawn (o una funzione simile) passando shell: true o un valore variabile per
+shell: il comando passa dalla shell del sistema (cmd.exe o sh).
+"""
+perche = """
+Con la shell i caratteri speciali negli argomenti (; & | > e altri) vengono interpretati: se un argomento contiene
+dati arrivati da fuori, chi li sceglie puo' eseguire altri comandi. Su Windows pero' i programmi .cmd e .bat (come
+npm e npx) dalle versioni recenti di Node si possono avviare solo con la shell: se comando e argomenti sono fissi,
+il rischio e' basso.
+"""
+correggi = """
+Togliere l'opzione shell e passare programma e argomenti separati. Se la shell serve (un .cmd su Windows),
+assicurarsi che negli argomenti non finiscano dati esterni e segnare la riga con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+spawn("git", ["log", ramo], { shell: true });
+'''
+corretto = '''
+spawn("git", ["log", ramo]);
+'''
+
+["javascript.browser.security.eval-detected.eval-detected"]
+titolo = "eval con un valore variabile"
+significa = """
+Il codice usa eval() con un testo che non e' scritto nel codice.
+"""
+perche = """
+eval esegue il testo come JavaScript: se contiene dati arrivati da fuori (un parametro dell'indirizzo, una
+risposta di rete, un messaggio), chi li sceglie puo' far eseguire qualunque codice nella pagina o nel programma.
+"""
+correggi = """
+Per leggere dati usare JSON.parse; per scegliere un'azione per nome usare un oggetto che associa nomi a funzioni.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const dati = eval("(" + risposta + ")");
+'''
+corretto = '''
+const dati = JSON.parse(risposta);
+'''
+
+["javascript.lang.security.audit.incomplete-sanitization.incomplete-sanitization"]
+titolo = "replace che sostituisce solo la prima volta"
+significa = """
+Il codice usa .replace() con un testo (non con un'espressione regolare con la g finale) per togliere o sostituire
+dei caratteri: in questo modo cambia solo la prima occorrenza.
+"""
+perche = """
+Se il carattere compare piu' volte, le altre restano: un filtro che doveva togliere tutti gli apici o tutti i <
+lascia passare il secondo. Se lo scopo era proteggere (HTML, comandi, percorsi), la protezione e' bucata.
+"""
+correggi = """
+Usare replaceAll, oppure un'espressione regolare con la g finale. Per proteggere HTML o comandi meglio usare gli
+strumenti fatti apposta (textContent, liste di argomenti) invece di sostituzioni a mano.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const pulito = testo.replace("'", "");
+'''
+corretto = '''
+const pulito = testo.replaceAll("'", "");
+'''
+
+["javascript.browser.security.insufficient-postmessage-origin-validation.insufficient-postmessage-origin-validation"]
+titolo = "Messaggi postMessage accettati da qualunque sito"
+significa = """
+Il codice ascolta i messaggi fra finestre (addEventListener("message", ...)) senza controllare da quale sito
+arrivano (event.origin).
+"""
+perche = """
+Qualunque pagina che riesce ad aprire la tua (in un iframe o in una finestra) puo' mandarle messaggi: se il
+gestore esegue azioni o mostra il contenuto ricevuto, chi attacca puo' comandarla da un altro sito. In Electron
+vale lo stesso per i contenuti web caricati nella finestra.
+"""
+correggi = """
+All'inizio del gestore confrontare event.origin con l'indirizzo atteso e ignorare tutto il resto; poi trattare
+comunque event.data come un dato non fidato.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+window.addEventListener("message", (event) => {
+  esegui(event.data.comando);
+});
+'''
+corretto = '''
+window.addEventListener("message", (event) => {
+  if (event.origin !== "https://app.esempio.it") {
+    return;
+  }
+  esegui(event.data.comando);
+});
+'''
+
+["javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop"]
+titolo = "Oggetto attraversato con chiavi variabili (prototype pollution)"
+significa = """
+Dentro un ciclo il codice scende in un oggetto usando chiavi variabili (obj = obj[chiave]) per poi assegnare un
+valore: e' lo schema tipico delle funzioni che impostano valori annidati come "a.b.c".
+"""
+perche = """
+Se le chiavi arrivano da fuori, una chiave come __proto__ o constructor fa scrivere nel prototipo comune a tutti
+gli oggetti (prototype pollution): il valore compare all'improvviso in ogni oggetto del programma e puo' cambiare
+controlli sui permessi o, in certi casi, portare all'esecuzione di codice.
+"""
+correggi = """
+Rifiutare le chiavi __proto__, constructor e prototype, oppure usare una Map o oggetti creati con
+Object.create(null), che non hanno prototipo. Fatto il controllo, segnare la riga con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function imposta(obj, chiavi, valore) {
+  for (const k of chiavi.slice(0, -1)) {
+    if (!obj[k]) obj[k] = {};
+    obj = obj[k];
+  }
+  obj[chiavi.at(-1)] = valore;
+}
+'''
+corretto = '''
+function imposta(obj, chiavi, valore) {
+  if (chiavi.some((k) => ["__proto__", "constructor", "prototype"].includes(k))) throw new Error("chiave vietata");
+  for (const k of chiavi.slice(0, -1)) {
+    if (!obj[k]) obj[k] = {};
+    obj = obj[k]; // tcv: ignore[prototype-pollution-loop] chiavi pericolose rifiutate sopra
+  }
+  obj[chiavi.at(-1)] = valore;
+}
+'''
+
+["javascript.lang.security.insecure-object-assign.insecure-object-assign"]
+titolo = "Object.assign con dati ricevuti da fuori"
+significa = """
+Il codice copia in un oggetto, con Object.assign, tutti i campi di un oggetto ricevuto da fuori (per esempio il
+risultato di JSON.parse sul corpo di una richiesta).
+"""
+perche = """
+Vengono copiati tutti i campi che chi invia ha deciso di mettere, anche quelli che non dovrebbe poter cambiare:
+per esempio ruolo: "admin" o un prezzo (mass assignment). E i campi ricevuti possono finire in una risposta,
+mostrando dati che non dovrebbero uscire.
+"""
+correggi = """
+Copiare solo i campi previsti, uno per uno o da un elenco fisso, convertendoli al tipo giusto.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+Object.assign(utente, JSON.parse(corpo));
+'''
+corretto = '''
+const dati = JSON.parse(corpo);
+utente.nome = String(dati.nome);
+utente.email = String(dati.email);
+'''
+
+["typescript.react.security.react-insecure-request.react-insecure-request"]
+titolo = "Richiesta in http:// (non cifrata) da un'app React"
+significa = """
+Il codice fa una richiesta (fetch, axios) a un indirizzo che inizia con http:// invece di https://.
+"""
+perche = """
+Con http i dati viaggiano in chiaro: chi e' sulla stessa rete puo' leggerli e cambiarli, token e password
+compresi. In piu' una pagina servita in https non puo' fare richieste in http: il browser le blocca. Per un
+server di sviluppo su localhost e' un falso allarme.
+"""
+correggi = """
+Usare https://. Per indirizzi locali usati solo durante lo sviluppo, leggerli da una variabile di configurazione o
+segnare la riga con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const risposta = await fetch("http://api.esempio.it/ordini");
+'''
+corretto = '''
+const risposta = await fetch("https://api.esempio.it/ordini");
+'''
+
+["problem-based-packs.insecure-transport.js-node.using-http-server.using-http-server"]
+titolo = "Server web in http (non cifrato)"
+significa = """
+Il codice crea un server con il modulo http di Node (http.createServer) invece che con https.
+"""
+perche = """
+Chi e' sulla stessa rete puo' leggere e cambiare cio' che passa, password e cookie compresi. Per un server
+raggiungibile solo dal proprio computer (un'app Electron, un pannello locale, un server di sviluppo) o che sta
+dietro un proxy che fa gia' https, e' un falso allarme.
+"""
+correggi = """
+Per un server raggiungibile da altri usare https (https.createServer con certificato e chiave) o metterlo dietro
+un proxy che fa https. Per un server locale metterlo in ascolto solo su 127.0.0.1 e segnare la riga con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const server = http.createServer(gestisci);
+server.listen(8080);
+'''
+corretto = '''
+const server = https.createServer({ key: chiave, cert: certificato }, gestisci);
+server.listen(8443);
+'''
+
+["problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification"]
+titolo = "Controllo dei certificati spento in Node (NODE_TLS_REJECT_UNAUTHORIZED)"
+significa = """
+Il codice imposta la variabile NODE_TLS_REJECT_UNAUTHORIZED a 0: Node smette di controllare i certificati delle
+connessioni https.
+"""
+perche = """
+Senza controllo, chi si mette in mezzo alla connessione puo' fingersi il server e leggere o cambiare tutto:
+password, token, dati. Con la variabile d'ambiente vale per tutte le connessioni del programma, non solo per
+quella che dava problemi.
+"""
+correggi = """
+Togliere l'impostazione (e non usare nemmeno rejectUnauthorized: false). Se un server usa un certificato fatto in
+casa, passare quel certificato solo per quella connessione, con l'opzione ca.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+'''
+corretto = '''
+https.get(url, { ca: fs.readFileSync("certificato-server.pem") }, gestisci);
+'''
+
+["package_managers.pnpm.pnpm-block-exotic-sub-dependencies.pnpm-block-exotic-sub-dependencies"]
+titolo = "pnpm accetta dipendenze indirette da fonti non controllate"
+significa = """
+La configurazione di pnpm non ha blockExoticSubdeps: true. Senza, una dipendenza indiretta (una libreria
+richiesta da un'altra libreria) puo' essere scaricata da un repository git o da un indirizzo qualsiasi invece che
+dal registro npm.
+"""
+perche = """
+Le dipendenze prese da git o da un indirizzo non passano dai controlli del registro e possono cambiare senza che
+cambi la versione: e' una strada usata negli attacchi alla catena di fornitura (supply chain), in cui una libreria
+compromessa porta con se' codice malevolo.
+"""
+correggi = """
+Aggiungere blockExoticSubdeps: true in pnpm-workspace.yaml (serve una versione recente di pnpm). Le dipendenze
+dirette del progetto restano libere: il blocco vale solo per quelle indirette.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# pnpm-workspace.yaml
+packages:
+  - "app"
+'''
+corretto = '''
+# pnpm-workspace.yaml
+packages:
+  - "app"
+blockExoticSubdeps: true
+'''
+
+# ================================================================== registro pubblico: Python
+
+["python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query"]
+titolo = "Query SQL costruita come testo ed eseguita con SQLAlchemy"
+significa = """
+Il codice esegue con SQLAlchemy (execute) una query il cui testo e' costruito unendo pezzi (con +, %, format o una
+f-string).
+"""
+perche = """
+Se uno dei pezzi arriva da fuori, chi lo sceglie puo' scrivere un pezzo di SQL che il database esegue: leggere
+tabelle intere, cambiare o cancellare dati (SQL injection).
+"""
+correggi = """
+Scrivere la query con text() e parametri con nome (:cliente), passando i valori a parte; oppure usare le query di
+SQLAlchemy (select, where). I nomi di tabelle e colonne non si possono passare come parametri: sceglierli da un
+elenco fisso.
+"""
+linguaggio = "python"
+sbagliato = '''
+risultato = sessione.execute(f"SELECT * FROM ordini WHERE cliente = '{cliente}'")
+'''
+corretto = '''
+risultato = sessione.execute(text("SELECT * FROM ordini WHERE cliente = :cliente"), {"cliente": cliente})
+'''
+
+["python.lang.security.audit.formatted-sql-query.formatted-sql-query"]
+titolo = "Query SQL composta come testo"
+significa = """
+Il codice esegue una query SQL (execute) il cui testo e' composto con %, format o una f-string.
+"""
+perche = """
+Se uno dei valori inseriti arriva da fuori, chi lo sceglie puo' scrivere un pezzo di SQL che il database esegue:
+leggere tabelle intere, cambiare o cancellare dati (SQL injection).
+"""
+correggi = """
+Scrivere la query con dei segnaposto (? o %s, secondo la libreria) e passare i valori a parte. I nomi di tabelle e
+colonne non si possono passare come parametri: sceglierli da un elenco fisso.
+"""
+linguaggio = "python"
+sbagliato = '''
+cur.execute("SELECT * FROM utenti WHERE nome = '%s'" % nome)
+'''
+corretto = '''
+cur.execute("SELECT * FROM utenti WHERE nome = ?", (nome,))
+'''
+
+["python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected"]
+titolo = "urllib usato con un indirizzo variabile"
+significa = """
+Il codice apre con urllib un indirizzo che non e' scritto nel codice (una variabile).
+"""
+perche = """
+urllib accetta anche indirizzi file://: se l'indirizzo arriva da fuori, chi lo sceglie puo' far leggere al
+programma un file del computer invece di una pagina web, e magari farselo mostrare o inviare. Con indirizzi
+scelti dal programma stesso e' un falso allarme.
+"""
+correggi = """
+Controllare che lo schema sia http o https prima di aprire l'indirizzo, poi segnare la riga con il motivo: lo
+stesso commento vale anche per B310 di bandit sulla stessa riga. In alternativa usare requests o httpx, che
+accettano solo http e https.
+"""
+linguaggio = "python"
+sbagliato = '''
+with urllib.request.urlopen(url) as risposta:
+    dati = risposta.read()
+'''
+corretto = '''
+if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+    raise ValueError("sono permessi solo indirizzi http e https")
+with urllib.request.urlopen(url, timeout=10) as risposta:  # tcv: ignore[B310] schema controllato sopra
+    dati = risposta.read()
+'''
+
+["python.lang.security.audit.insecure-transport.urllib.insecure-urlopen.insecure-urlopen"]
+titolo = "Indirizzo http:// (non cifrato) aperto con urllib"
+significa = """
+Il codice apre con urllib.request.urlopen un indirizzo che inizia con http:// invece di https://.
+"""
+perche = """
+Con http i dati viaggiano in chiaro: chi e' sulla stessa rete (un Wi-Fi pubblico, una rete aziendale) puo'
+leggerli e cambiarli, per esempio sostituire un file scaricato o una risposta. Per indirizzi locali (127.0.0.1,
+localhost) e' un falso allarme.
+"""
+correggi = """
+Usare https:// (quasi tutti i servizi lo supportano). Per un servizio sul proprio computer, segnare la riga con il
+motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+risposta = urllib.request.urlopen("http://api.esempio.it/dati")
+'''
+corretto = '''
+risposta = urllib.request.urlopen("https://api.esempio.it/dati")
+'''
+
+["python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object"]
+titolo = "Richiesta urllib preparata per un indirizzo http:// (non cifrato)"
+significa = """
+Il codice prepara una richiesta con urllib.request.Request verso un indirizzo che inizia con http://.
+"""
+perche = """
+Con http i dati viaggiano in chiaro: chi e' sulla stessa rete puo' leggerli e cambiarli, comprese password e
+token inviati nella richiesta. Per indirizzi locali (127.0.0.1, localhost) e' un falso allarme.
+"""
+correggi = """
+Usare https://. Per un servizio sul proprio computer, segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+richiesta = urllib.request.Request("http://api.esempio.it/ordini", data=corpo)
+'''
+corretto = '''
+richiesta = urllib.request.Request("https://api.esempio.it/ordini", data=corpo)
+'''
+
+["python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1"]
+titolo = "Hash SHA1 usato dove potrebbe servire sicurezza"
+significa = """
+Il codice calcola un hash SHA1 (hashlib.sha1 o simili).
+"""
+perche = """
+Per SHA1 si sanno costruire due contenuti diversi con la stessa impronta (collisione): per firme, controlli contro
+modifiche volute o password non e' piu' sicuro. Per usi che non riguardano la sicurezza (identificare un file in
+una cache, compatibilita' con un formato esistente) va bene, e li' e' un falso allarme.
+"""
+correggi = """
+Per la sicurezza usare hashlib.sha256 o superiore; per le password hashlib.scrypt o una libreria apposta (argon2,
+bcrypt). Se SHA1 serve solo come etichetta, segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+firma = hashlib.sha1(contenuto).hexdigest()
+'''
+corretto = '''
+firma = hashlib.sha256(contenuto).hexdigest()
+'''
+
+["python.lang.security.deserialization.pickle.avoid-pickle"]
+titolo = "Uso di pickle (rileggere puo' eseguire codice)"
+significa = """
+Il codice usa pickle (load, loads, dump o dumps) per salvare o rileggere oggetti Python. La regola segnala anche il
+salvataggio, che da solo non e' pericoloso: conta chi puo' fornire o modificare i file che poi vengono riletti.
+"""
+perche = """
+Un file pickle non contiene solo dati: rileggerlo puo' eseguire codice scelto da chi l'ha creato. Un file pickle
+scaricato, ricevuto o modificabile da altri puo' fare qualunque cosa sul computer.
+"""
+correggi = """
+Per dati semplici usare json (o csv). Se pickle serve davvero (una cache propria, un modello), rileggere solo file
+creati dal programma stesso e segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+with open("stato.pkl", "rb") as f:
+    stato = pickle.load(f)
+'''
+corretto = '''
+with open("stato.json", encoding="utf-8") as f:
+    stato = json.load(f)
+'''
+
+["python.lang.security.audit.non-literal-import.non-literal-import"]
+titolo = "Modulo importato con un nome variabile"
+significa = """
+Il codice importa un modulo con importlib.import_module (o __import__) usando un nome che non e' scritto nel
+codice.
+"""
+perche = """
+Importare un modulo esegue il suo codice: se il nome arriva da fuori, chi lo sceglie puo' far caricare un modulo
+qualsiasi fra quelli installati o, se puo' mettere file nella cartella del programma, un modulo suo. Se i nomi
+vengono da un elenco fisso del programma (plugin, esportatori), e' un falso allarme.
+"""
+correggi = """
+Accettare solo nomi di un elenco fisso, controllandolo prima dell'import, poi segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+modulo = importlib.import_module(f"esportatori.{formato}")
+'''
+corretto = '''
+if formato not in {"csv", "json", "xlsx"}:
+    raise ValueError(f"formato sconosciuto: {formato}")
+modulo = importlib.import_module(f"esportatori.{formato}")  # tcv: ignore[non-literal-import] nome da un elenco fisso
+'''
+
+["python.lang.security.audit.exec-detected.exec-detected"]
+titolo = "Uso di exec"
+significa = """
+Il codice usa exec(), che esegue come codice Python un testo costruito mentre il programma gira.
+"""
+perche = """
+Se una parte del testo arriva da fuori, chi la scrive puo' far eseguire qualunque cosa al programma: leggere o
+cancellare file, scaricare altri programmi. Anche quando il testo e' interno, exec rende il codice difficile da
+leggere e da controllare.
+"""
+correggi = """
+Quasi sempre si puo' fare a meno di exec: un dizionario che associa nomi a funzioni, getattr su un oggetto
+preciso, json o ast.literal_eval per leggere dati. Lo stesso commento # tcv: ignore[B102] con il motivo vale anche
+per bandit sulla stessa riga.
+"""
+linguaggio = "python"
+sbagliato = '''
+exec(f"{azione}()")
+'''
+corretto = '''
+AZIONI = {"salva": salva, "esporta": esporta}
+AZIONI[azione]()
+'''
+
+["python.lang.compatibility.python36.python36-compatibility-Popen1"]
+titolo = "Compatibilita' con Python 3.5: argomenti errors ed encoding di Popen"
+significa = """
+Il codice passa a subprocess.Popen l'argomento errors (regola Popen1) o encoding (regola Popen2), che esistono solo
+da Python 3.6.
+"""
+perche = """
+Solo con Python 3.5 o precedente il programma si fermerebbe con un errore. Python 3.5 non riceve piu'
+aggiornamenti dal 2020: se il progetto usa una versione recente, e' un falso allarme.
+"""
+correggi = """
+Niente da correggere se il progetto richiede Python 3.6 o successivo (dichiararlo con requires-python in
+pyproject.toml aiuta chi legge). Segnare la riga con il motivo, o sopprimere la regola per tutto il progetto.
+"""
+linguaggio = "python"
+sbagliato = '''
+processo = subprocess.Popen(comando, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+'''
+corretto = '''
+# tcv: ignore[python36-compatibility-Popen1,python36-compatibility-Popen2] il progetto richiede Python 3.10 o successivo
+processo = subprocess.Popen(comando, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+'''
+anche = ["opengrep/python.lang.compatibility.python36.python36-compatibility-Popen2"]

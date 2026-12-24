@@ -1,0 +1,822 @@
+# Pagine delle regole di ruff (probabili difetti nel codice Python).
+# Formato: vedi src/tcv/pagine.py. Le regole S di ruff (sicurezza) sono le stesse di bandit e stanno in
+# bandit.toml, collegate con `anche`: qui non hanno una pagina propria.
+
+# ------------------------------------------------------------------ nomi e import (F)
+
+[F405]
+titolo = "Nome che forse arriva da un import con *"
+significa = """
+Il file usa un nome (una funzione, una variabile, una classe) che non e' definito nel file e potrebbe arrivare
+da un from modulo import *. Ruff non puo' sapere se c'e' davvero, e lo segnala a ogni uso.
+"""
+perche = """
+Con import * non si vede da dove arriva un nome: se il modulo cambia o il nome viene rinominato, il programma si
+ferma solo quando arriva a quella riga (NameError), e due moduli con nomi uguali si coprono a vicenda senza
+avviso. Se il nome esiste davvero il programma funziona: e' un problema di chiarezza piu' che un difetto sicuro.
+"""
+correggi = """
+Sostituire import * con l'elenco dei nomi usati (from modulo import a, b, c). Correggendo l'import spariscono
+insieme tutte le segnalazioni di quel file.
+"""
+linguaggio = "python"
+sbagliato = '''
+from verifiche import *
+
+risultato = verifica(dati)
+'''
+corretto = '''
+from verifiche import verifica
+
+risultato = verifica(dati)
+'''
+
+[F401]
+titolo = "Import mai usato"
+significa = """
+Il file importa un modulo o un nome che poi non usa mai.
+"""
+perche = """
+Di solito e' un resto di codice cambiato: rallenta l'avvio, confonde chi legge e a volte nasconde un errore (si
+voleva usare quel nome e invece se ne usa un altro). In un __init__.py pero' gli import servono spesso a rendere
+disponibili i nomi a chi usa il pacchetto: li' non e' un errore.
+"""
+correggi = """
+Togliere l'import. Se serve a riesportare il nome (in __init__.py), elencarlo in __all__ oppure scriverlo come
+from modulo import nome as nome. Se l'import serve per un effetto collaterale (per esempio registra qualcosa),
+lasciarlo e segnarlo con il motivo (# tcv: ignore[F401] seguito dal motivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+import json
+import os
+
+print(json.dumps({"ok": True}))
+'''
+corretto = '''
+import json
+
+print(json.dumps({"ok": True}))
+'''
+
+[F541]
+titolo = "f-string senza valori dentro"
+significa = """
+Una stringa ha la f davanti (f"...") ma non contiene nessun valore tra graffe.
+"""
+perche = """
+Spesso vuol dire che ci si e' dimenticati di inserire il valore: il messaggio esce con il solo testo fisso invece
+del dato che doveva mostrare. Se non manca niente, la f e' solo inutile.
+"""
+correggi = """
+Se manca un valore, aggiungerlo tra graffe; altrimenti togliere la f.
+"""
+linguaggio = "python"
+sbagliato = '''
+log.info(f"File salvato")
+'''
+corretto = '''
+log.info(f"File salvato: {percorso}")
+'''
+
+[F821]
+titolo = "Nome non definito"
+significa = """
+Il codice usa un nome (variabile, funzione, classe) che in quel punto non esiste: mai definito, scritto male, o
+importato solo in un altro file.
+"""
+perche = """
+Quando il programma arriva a quella riga si ferma con NameError. Se la riga e' in un ramo raro (la gestione di un
+errore, un'opzione poco usata) il problema compare solo li', magari dopo mesi.
+"""
+correggi = """
+Correggere il nome scritto male, aggiungere l'import mancante o definire il nome. Se il nome serve solo nelle
+annotazioni di tipo, importarlo sotto if TYPE_CHECKING: oppure scrivere l'annotazione tra virgolette.
+"""
+linguaggio = "python"
+sbagliato = '''
+def totale(prezzi):
+    return sum(prezi)
+'''
+corretto = '''
+def totale(prezzi):
+    return sum(prezzi)
+'''
+
+[F841]
+titolo = "Variabile assegnata e mai usata"
+significa = """
+Una variabile locale riceve un valore che poi non viene mai letto.
+"""
+perche = """
+Spesso e' un errore: si calcola un valore e poi per sbaglio se ne usa un altro, oppure il risultato di una
+funzione viene messo da parte e dimenticato. Altre volte e' solo un resto di codice cambiato.
+"""
+correggi = """
+Usare la variabile dove serviva, oppure toglierla. Se la funzione va chiamata ma il suo risultato non serve,
+chiamarla senza assegnare.
+"""
+linguaggio = "python"
+sbagliato = '''
+def salva(dati):
+    pulito = dati.strip()
+    scrivi(dati)
+'''
+corretto = '''
+def salva(dati):
+    pulito = dati.strip()
+    scrivi(pulito)
+'''
+
+[F811]
+titolo = "Nome ridefinito prima di essere usato"
+significa = """
+Una funzione, una classe o un import viene definito una seconda volta con lo stesso nome, senza che la prima
+versione sia mai stata usata.
+"""
+perche = """
+Vince l'ultima definizione e la prima sparisce in silenzio. Capita copiando una funzione per modificarla e
+dimenticando di rinominarla: una delle due non gira mai. Con i collaudi e' insidioso: di due test con lo stesso
+nome ne viene eseguito uno solo.
+"""
+correggi = """
+Rinominare una delle due definizioni, oppure togliere quella che non serve.
+"""
+linguaggio = "python"
+sbagliato = '''
+def test_salvataggio():
+    ...
+
+
+def test_salvataggio():
+    ...
+'''
+corretto = '''
+def test_salvataggio():
+    ...
+
+
+def test_salvataggio_file_vuoto():
+    ...
+'''
+
+[F632]
+titolo = "Confronto con is su un valore scritto nel codice"
+significa = """
+Il codice usa is o is not per confrontare con una stringa, un numero o una tupla scritti nel codice.
+"""
+perche = """
+is controlla se sono lo stesso oggetto in memoria, non se hanno lo stesso valore. A volte funziona per caso
+(Python riusa alcuni oggetti) e a volte no, secondo la versione o il modo in cui il valore e' stato creato: un
+difetto che compare e scompare. Python stesso lo segnala con un SyntaxWarning.
+"""
+correggi = """
+Usare == e !=. is va usato solo con None, True e False.
+"""
+linguaggio = "python"
+sbagliato = '''
+if stato is "pronto":
+    avvia()
+'''
+corretto = '''
+if stato == "pronto":
+    avvia()
+'''
+
+# ------------------------------------------------------------------ trappole comuni (B, flake8-bugbear)
+
+[B905]
+titolo = "zip() senza strict="
+significa = """
+Il codice usa zip() per scorrere insieme due o piu' liste senza dire cosa fare se hanno lunghezze diverse.
+"""
+perche = """
+zip si ferma in silenzio alla lista piu' corta: se una lista ha un elemento in meno (un dato mancante, un errore
+a monte), gli ultimi elementi delle altre spariscono senza nessun avviso e i conti risultano sbagliati.
+"""
+correggi = """
+Aggiungere strict=True (Python 3.10 o successivo): se le lunghezze sono diverse, zip solleva un errore. Se le
+lunghezze diverse sono volute, scrivere strict=False per dirlo in modo esplicito.
+"""
+linguaggio = "python"
+sbagliato = '''
+for nome, prezzo in zip(nomi, prezzi):
+    print(nome, prezzo)
+'''
+corretto = '''
+for nome, prezzo in zip(nomi, prezzi, strict=True):
+    print(nome, prezzo)
+'''
+
+[B008]
+titolo = "Funzione chiamata nel valore predefinito di un parametro"
+significa = """
+Un parametro ha come valore predefinito il risultato di una chiamata di funzione (per esempio datetime.now() o
+un oggetto creato al momento).
+"""
+perche = """
+Python calcola il valore predefinito una volta sola, quando definisce la funzione, non a ogni chiamata:
+datetime.now() resta l'ora in cui e' partito il programma, e un oggetto creato li' viene condiviso da tutte le
+chiamate. Con FastAPI pero' Body(), Query() e Depends() nei parametri sono il modo previsto di scrivere: li' e'
+un falso allarme.
+"""
+correggi = """
+Mettere None come predefinito e calcolare il valore dentro la funzione. Con FastAPI scrivere il parametro con
+Annotated (dati: Annotated[Modello, Body()]), che e' lo stile consigliato da FastAPI e che ruff non segnala.
+"""
+linguaggio = "python"
+sbagliato = '''
+def registra(evento, quando=datetime.now(timezone.utc)):
+    salva(evento, quando)
+'''
+corretto = '''
+def registra(evento, quando=None):
+    salva(evento, quando or datetime.now(timezone.utc))
+'''
+
+[B904]
+titolo = "Eccezione sollevata dentro except senza from"
+significa = """
+Dentro un blocco except il codice solleva una nuova eccezione senza collegarla a quella originale.
+"""
+perche = """
+Il messaggio d'errore finale dice "During handling of the above exception, another exception occurred", come se
+ci fosse stato un secondo guasto mentre si gestiva il primo: chi legge fatica a capire qual e' la causa vera. Con
+from la causa resta attaccata in modo chiaro.
+"""
+correggi = """
+Scrivere raise NuovaEccezione(...) from err per conservare la causa, oppure from None se la causa originale non
+interessa.
+"""
+linguaggio = "python"
+sbagliato = '''
+try:
+    porta = int(testo)
+except ValueError:
+    raise ConfigurazioneErrata(f"porta non valida: {testo}")
+'''
+corretto = '''
+try:
+    porta = int(testo)
+except ValueError as err:
+    raise ConfigurazioneErrata(f"porta non valida: {testo}") from err
+'''
+
+[B023]
+titolo = "Funzione creata in un ciclo che usa la variabile del ciclo"
+significa = """
+Dentro un ciclo si crea una funzione (lambda o def) che usa la variabile del ciclo senza fissarne il valore.
+"""
+perche = """
+La funzione legge la variabile quando viene chiamata, non quando viene creata: se la si chiama dopo il ciclo
+(pulsanti, callback, thread), tutte vedono l'ultimo valore. Per esempio dieci pulsanti che aprono tutti l'ultimo
+file.
+"""
+correggi = """
+Fissare il valore passandolo come parametro con valore predefinito (lambda p=p: ...) oppure con functools.partial.
+"""
+linguaggio = "python"
+sbagliato = '''
+for p in percorsi:
+    pulsanti.append(lambda: apri(p))
+'''
+corretto = '''
+for p in percorsi:
+    pulsanti.append(lambda p=p: apri(p))
+'''
+
+[B007]
+titolo = "Variabile del ciclo non usata"
+significa = """
+Il ciclo for dichiara una variabile che poi non usa mai dentro il ciclo.
+"""
+perche = """
+A volte e' voluto (ripetere una cosa n volte), ma spesso vuol dire che dentro il ciclo si usa per sbaglio
+un'altra variabile, e si elabora sempre lo stesso elemento.
+"""
+correggi = """
+Se la variabile serve, usarla. Se non serve, chiamarla _ (o con un nome che inizia con _) per dire che e' voluto.
+"""
+linguaggio = "python"
+sbagliato = '''
+for simbolo in simboli:
+    scarica(simbolo_corrente)
+'''
+corretto = '''
+for simbolo in simboli:
+    scarica(simbolo)
+'''
+
+[B006]
+titolo = "Lista o dizionario come valore predefinito di un parametro"
+significa = """
+Un parametro ha come valore predefinito un oggetto modificabile: una lista [], un dizionario {} o un set.
+"""
+perche = """
+Il valore predefinito viene creato una volta sola e condiviso da tutte le chiamate: se la funzione lo modifica,
+la modifica resta per le chiamate successive. La seconda chiamata trova gia' gli elementi aggiunti dalla prima.
+"""
+correggi = """
+Usare None come predefinito e creare la lista dentro la funzione.
+"""
+linguaggio = "python"
+sbagliato = '''
+def aggiungi(elemento, lista=[]):
+    lista.append(elemento)
+    return lista
+'''
+corretto = '''
+def aggiungi(elemento, lista=None):
+    if lista is None:
+        lista = []
+    lista.append(elemento)
+    return lista
+'''
+
+[B017]
+titolo = "Collaudo che accetta un'eccezione qualsiasi"
+significa = """
+Un collaudo usa pytest.raises(Exception) o assertRaises(Exception): passa con qualunque errore.
+"""
+perche = """
+Il collaudo passa anche se il codice fallisce per un motivo diverso da quello previsto (un errore di battitura,
+un AttributeError), quindi non controlla davvero niente.
+"""
+correggi = """
+Indicare l'eccezione precisa che ci si aspetta (ValueError, KeyError...) ed eventualmente il messaggio con match=.
+"""
+linguaggio = "python"
+sbagliato = '''
+with pytest.raises(Exception):
+    leggi_porta("abc")
+'''
+corretto = '''
+with pytest.raises(ValueError, match="porta"):
+    leggi_porta("abc")
+'''
+
+[B018]
+titolo = "Espressione che non fa niente"
+significa = """
+Una riga contiene un'espressione il cui risultato viene buttato via: un nome da solo, un attributo letto senza
+usarlo, un valore scritto e basta.
+"""
+perche = """
+Di solito e' una svista: una chiamata a cui mancano le parentesi (la funzione non viene eseguita), o una riga
+lasciata a meta'.
+"""
+correggi = """
+Correggere la riga in cio' che si voleva: una chiamata con le parentesi, un'assegnazione, un assert. Se la riga
+non serve, toglierla.
+"""
+linguaggio = "python"
+sbagliato = '''
+finestra.chiudi
+'''
+corretto = '''
+finestra.chiudi()
+'''
+
+[B020]
+titolo = "Variabile del ciclo con lo stesso nome della lista"
+significa = """
+Il ciclo usa come variabile lo stesso nome della lista che sta scorrendo (for x in x).
+"""
+perche = """
+Dopo il ciclo quel nome non indica piu' la lista ma il suo ultimo elemento: il codice che viene dopo lavora sul
+dato sbagliato.
+"""
+correggi = """
+Dare alla variabile un nome diverso (per esempio al singolare).
+"""
+linguaggio = "python"
+sbagliato = '''
+for ordini in ordini:
+    invia(ordini)
+'''
+corretto = '''
+for ordine in ordini:
+    invia(ordine)
+'''
+
+# ------------------------------------------------------------------ confronti ed except (E)
+
+[E722]
+titolo = "except senza tipo di errore"
+significa = """
+Un blocco except non dice quale errore prende (except: da solo).
+"""
+perche = """
+Prende proprio tutto, compresi Ctrl+C (KeyboardInterrupt) e la richiesta di chiusura (SystemExit): il programma
+non si ferma piu' quando glielo si chiede, e gli errori di programmazione vengono nascosti insieme a quelli
+previsti.
+"""
+correggi = """
+Indicare l'errore previsto (except OSError:) o almeno scrivere except Exception:, che lascia passare Ctrl+C e la
+chiusura.
+"""
+linguaggio = "python"
+sbagliato = '''
+try:
+    dati = leggi()
+except:
+    dati = None
+'''
+corretto = '''
+try:
+    dati = leggi()
+except OSError:
+    dati = None
+'''
+
+[E711]
+titolo = "Confronto con None fatto con == o !="
+significa = """
+Il codice confronta con None usando == o != invece di is o is not.
+"""
+perche = """
+== puo' essere ridefinito da una classe (i DataFrame di pandas e gli array di numpy lo fanno elemento per
+elemento) e dare risultati inattesi; is None controlla sempre e solo se il valore e' davvero None.
+"""
+correggi = """
+Scrivere is None e is not None. Attenzione con pandas: per filtrare una colonna servono .isna() e .notna(), non is.
+"""
+linguaggio = "python"
+sbagliato = '''
+if risultato == None:
+    riprova()
+'''
+corretto = '''
+if risultato is None:
+    riprova()
+'''
+
+[E712]
+titolo = "Confronto con True o False fatto con =="
+significa = """
+Il codice scrive == True, == False, != True o simili.
+"""
+perche = """
+Non e' quasi mai cio' che si intende: 1 == True e' vero, "si" == True e' falso, e il confronto nasconde i valori
+che non sono booleani. Con pandas invece (df[df.attivo == True]) e' il modo giusto di filtrare: li' e' un falso
+allarme.
+"""
+correggi = """
+Scrivere semplicemente if attivo: oppure if not attivo:. Se serve proprio distinguere True da altri valori, usare
+is True.
+"""
+linguaggio = "python"
+sbagliato = '''
+if attivo == True:
+    avvia()
+'''
+corretto = '''
+if attivo:
+    avvia()
+'''
+
+# ------------------------------------------------------------------ errori certi (PLE, da pylint)
+
+[PLE1206]
+titolo = "Messaggio di log con meno valori dei segnaposto"
+significa = """
+Una chiamata di log (logging.info, warning, error...) ha nel messaggio piu' segnaposto %s dei valori che riceve.
+"""
+perche = """
+Quando quella riga viene eseguita, logging non riesce a comporre il messaggio: al suo posto stampa un errore
+("--- Logging error ---") e l'informazione si perde, proprio quando serviva.
+"""
+correggi = """
+Passare un valore per ogni %s, nello stesso ordine.
+"""
+linguaggio = "python"
+sbagliato = '''
+logging.warning("salto %s: %s", nome)
+'''
+corretto = '''
+logging.warning("salto %s: %s", nome, errore)
+'''
+
+[PLE1205]
+titolo = "Messaggio di log con piu' valori dei segnaposto"
+significa = """
+Una chiamata di log riceve piu' valori dei segnaposto %s che ci sono nel messaggio.
+"""
+perche = """
+logging non riesce a comporre il messaggio e stampa un errore al suo posto, oppure un dato non compare. Capita
+scrivendo il log come se fosse print, con i valori separati da virgole.
+"""
+correggi = """
+Aggiungere un %s per ogni valore, oppure togliere i valori in piu'.
+"""
+linguaggio = "python"
+sbagliato = '''
+logging.info("ordine inviato", numero)
+'''
+corretto = '''
+logging.info("ordine inviato: %s", numero)
+'''
+
+[PLE1142]
+titolo = "await fuori da una funzione async"
+significa = """
+Il codice usa await dentro una funzione normale (def) invece che dentro una async def.
+"""
+perche = """
+Python non riesce nemmeno a caricare il file: errore di sintassi ("'await' outside async function") appena il
+modulo viene importato.
+"""
+correggi = """
+Rendere la funzione async def (e chiamarla a sua volta con await), oppure, da codice normale, avviare la
+coroutine con asyncio.run(...).
+"""
+linguaggio = "python"
+sbagliato = '''
+def scarica(url):
+    return await client.get(url)
+'''
+corretto = '''
+async def scarica(url):
+    return await client.get(url)
+'''
+
+[PLE2502]
+titolo = "Caratteri invisibili che cambiano la direzione del testo"
+significa = """
+Il file contiene caratteri Unicode di controllo della direzione del testo (quelli che servono per l'arabo o
+l'ebraico), invisibili nell'editor.
+"""
+perche = """
+Questi caratteri possono far apparire il codice diverso da come Python lo legge davvero: una riga che sembra un
+commento puo' essere codice, un controllo che sembra fatto puo' essere saltato (attacco "Trojan Source"). In un
+file di codice non c'e' quasi mai un motivo legittimo per averli.
+"""
+correggi = """
+Togliere quei caratteri, usando un editor che rende visibili i caratteri speciali. Se servono davvero dentro un
+testo, scriverli con il loro codice (per esempio \\u202e) invece che con il carattere vero.
+"""
+linguaggio = "python"
+corretto = '''
+etichetta = "\u202e" + testo   # il carattere scritto con il suo codice, visibile
+'''
+
+# ------------------------------------------------------------------ date e fusi orari (DTZ)
+
+[DTZ005]
+titolo = "datetime.now() senza fuso orario"
+significa = """
+Il codice prende l'ora attuale con datetime.now() senza fuso orario: ottiene un'ora "ingenua" (naive), che non
+dice a quale fuso si riferisce.
+"""
+perche = """
+Un'ora senza fuso e' ambigua: confrontata con l'ora di un server, di un broker o di un'API (di solito in UTC) da'
+differenze sbagliate di una o due ore, e due volte l'anno il cambio dell'ora legale crea un'ora che si ripete o
+che manca. Se il programma mostra solo l'ora locale a chi lo usa, sullo stesso computer, non e' un problema.
+"""
+correggi = """
+Usare datetime.now(timezone.utc) per le ore da salvare, confrontare o inviare, e convertirle all'ora locale solo
+per mostrarle (con .astimezone()).
+"""
+linguaggio = "python"
+sbagliato = '''
+adesso = datetime.now()
+'''
+corretto = '''
+adesso = datetime.now(timezone.utc)
+'''
+
+[DTZ001]
+titolo = "Data e ora costruite senza fuso orario"
+significa = """
+Il codice crea una data e ora con datetime(anno, mese, giorno, ...) senza tzinfo.
+"""
+perche = """
+Un'ora senza fuso e' ambigua. Confrontarla con un'ora che il fuso ce l'ha fa fermare il programma (TypeError:
+can't compare offset-naive and offset-aware datetimes); se tutte e due sono senza fuso ma pensate in fusi
+diversi, il risultato e' sbagliato di qualche ora senza nessun errore.
+"""
+correggi = """
+Aggiungere tzinfo=timezone.utc, o il fuso giusto con zoneinfo (tzinfo=ZoneInfo("Europe/Rome")).
+"""
+linguaggio = "python"
+sbagliato = '''
+apertura = datetime(2026, 3, 30, 9, 0)
+'''
+corretto = '''
+apertura = datetime(2026, 3, 30, 9, 0, tzinfo=ZoneInfo("Europe/Rome"))
+'''
+
+[DTZ006]
+titolo = "Timestamp convertito senza fuso orario"
+significa = """
+Il codice converte un timestamp (i secondi dal 1970) in data e ora con datetime.fromtimestamp() senza tz.
+"""
+perche = """
+Il risultato e' nell'ora locale del computer, senza dirlo: lo stesso timestamp diventa un'ora diversa su un PC
+in un altro fuso o su un server in UTC, e i confronti con le ore di altre fonti sbagliano di ore.
+"""
+correggi = """
+Passare tz=timezone.utc, e convertire all'ora locale solo per mostrarla.
+"""
+linguaggio = "python"
+sbagliato = '''
+quando = datetime.fromtimestamp(ts)
+'''
+corretto = '''
+quando = datetime.fromtimestamp(ts, tz=timezone.utc)
+'''
+
+[DTZ007]
+titolo = "Data letta da un testo senza fuso orario"
+significa = """
+Il codice legge una data da un testo con datetime.strptime() e un formato senza %z: ottiene un'ora senza fuso.
+"""
+perche = """
+Un'ora senza fuso e' ambigua: confrontata con ore di altre fonti, o attraverso il cambio dell'ora legale, da'
+differenze sbagliate di una o due ore.
+"""
+correggi = """
+Se il testo contiene il fuso, aggiungere %z al formato; altrimenti dire qual e' con .replace(tzinfo=timezone.utc)
+(o con il fuso giusto).
+"""
+linguaggio = "python"
+sbagliato = '''
+quando = datetime.strptime(testo, "%Y-%m-%d %H:%M")
+'''
+corretto = '''
+quando = datetime.strptime(testo, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+'''
+
+[DTZ011]
+titolo = "date.today() senza fuso orario"
+significa = """
+Il codice usa date.today(), che da' la data di oggi secondo il fuso orario del computer.
+"""
+perche = """
+Vicino alla mezzanotte, o su un server in UTC, "oggi" puo' essere ancora ieri o gia' domani rispetto ai dati che
+si stanno elaborando (sessioni di borsa, scadenze, file divisi per giorno). Per un programma che mostra la data a
+chi lo usa, sul suo computer, va bene.
+"""
+correggi = """
+Prendere la data da un'ora con il fuso esplicito: datetime.now(timezone.utc).date(), oppure
+datetime.now(ZoneInfo("Europe/Rome")).date() se conta la data italiana.
+"""
+linguaggio = "python"
+sbagliato = '''
+oggi = date.today()
+'''
+corretto = '''
+oggi = datetime.now(timezone.utc).date()
+'''
+
+# ------------------------------------------------------------------ RUF e async
+
+[RUF012]
+titolo = "Lista o dizionario condiviso da tutte le istanze di una classe"
+significa = """
+Una classe ha come attributo una lista, un dizionario o un set scritto direttamente nel corpo della classe, senza
+l'annotazione ClassVar.
+"""
+perche = """
+Quell'oggetto e' uno solo per tutta la classe ed e' condiviso da tutte le istanze: aggiungere un elemento da un
+oggetto lo fa comparire in tutti gli altri. Se e' voluto (una tabella costante, un registro comune) va detto; se
+no e' un difetto.
+"""
+correggi = """
+Se ogni istanza deve avere il suo, crearlo in __init__ (self.articoli = []). Se e' davvero condiviso, annotarlo
+con ClassVar (articoli: ClassVar[list[str]] = []), cosi' chi legge lo sa.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Carrello:
+    articoli: list[str] = []
+'''
+corretto = '''
+class Carrello:
+    def __init__(self) -> None:
+        self.articoli: list[str] = []
+'''
+
+[RUF006]
+titolo = "Attivita' asyncio avviata e non conservata"
+significa = """
+Il codice avvia un'attivita' in background con asyncio.create_task (o ensure_future) senza conservare il task che
+restituisce.
+"""
+perche = """
+asyncio tiene solo un riferimento debole alle attivita': se nessuno conserva il task, Python puo' eliminarlo
+dalla memoria a meta' lavoro, senza errori. Il lavoro (un invio, un salvataggio) a volte non viene finito, in
+modo casuale.
+"""
+correggi = """
+Conservare il task in un insieme e toglierlo quando finisce (add_done_callback), oppure usare asyncio.TaskGroup
+(Python 3.11 o successivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+asyncio.create_task(invia_notifica(utente))
+'''
+corretto = '''
+compito = asyncio.create_task(invia_notifica(utente))
+in_corso.add(compito)
+compito.add_done_callback(in_corso.discard)
+'''
+
+[ASYNC251]
+titolo = "time.sleep dentro una funzione async"
+significa = """
+Una funzione async def chiama time.sleep().
+"""
+perche = """
+time.sleep ferma tutto il programma, non solo quella funzione: per quei secondi nessun'altra attivita' async va
+avanti. Un bot Discord o Telegram smette di rispondere, i timer saltano, le connessioni scadono.
+"""
+correggi = """
+Usare await asyncio.sleep(secondi), che aspetta lasciando lavorare il resto del programma.
+"""
+linguaggio = "python"
+sbagliato = '''
+async def riprova():
+    time.sleep(5)
+    await invia()
+'''
+corretto = '''
+async def riprova():
+    await asyncio.sleep(5)
+    await invia()
+'''
+
+[ASYNC210]
+titolo = "Richiesta HTTP bloccante dentro una funzione async"
+significa = """
+Una funzione async def fa una richiesta HTTP con una libreria che blocca (requests, urllib, httpx senza async).
+"""
+perche = """
+Mentre aspetta la risposta, tutto il programma e' fermo: in un bot o in un server async ogni richiesta lenta
+blocca tutte le altre attivita'.
+"""
+correggi = """
+Usare una libreria async (httpx.AsyncClient, aiohttp) con await, oppure spostare la chiamata in un thread con
+await asyncio.to_thread(...).
+"""
+linguaggio = "python"
+sbagliato = '''
+async def meteo(citta):
+    return requests.get(URL, params={"q": citta}, timeout=10).json()
+'''
+corretto = '''
+async def meteo(citta):
+    risposta = await asyncio.to_thread(requests.get, URL, params={"q": citta}, timeout=10)
+    return risposta.json()
+'''
+
+# ------------------------------------------------------------------ file che non si legge
+
+[syntax-error]
+titolo = "Il file non si legge: errore di sintassi"
+significa = """
+Ruff non riesce a leggere il file come codice Python: c'e' un errore di sintassi (una parentesi non chiusa, i due
+punti mancanti, un'indentazione sbagliata), oppure il file usa una sintassi di una versione di Python piu' nuova
+di quella indicata per il progetto.
+"""
+perche = """
+Python non riesce a caricare quel file: il programma si ferma appena prova a importarlo, e nessun altro controllo
+riesce ad analizzarlo.
+"""
+correggi = """
+Aprire il file alla riga indicata e correggere la sintassi (spesso l'errore vero e' sulla riga prima). Se il file
+volutamente non e' Python (un modello con segnaposto, un esempio), escluderlo con [scan] exclude in .tcv.toml.
+"""
+linguaggio = "python"
+sbagliato = '''
+def saluta(nome)
+    print(f"ciao {nome}")
+'''
+corretto = '''
+def saluta(nome):
+    print(f"ciao {nome}")
+'''
+# Le versioni recenti di ruff chiamano lo stesso risultato invalid-syntax.
+anche = ["ruff/invalid-syntax"]
+
+[B009]
+titolo = "getattr con un nome fisso"
+significa = """
+Il codice usa getattr(oggetto, "nome") con un nome scritto direttamente, che e' la stessa cosa di oggetto.nome
+ma piu' difficile da leggere.
+"""
+perche = """
+Non e' un errore, ma nasconde l'attributo agli strumenti che controllano il codice (controllo dei tipi,
+rinomina automatica, ricerca degli usi): se il nome cambia, getattr si rompe solo quando il programma gira.
+"""
+correggi = """
+Scrivere oggetto.nome. getattr serve quando il nome e' in una variabile, o con un valore di riserva:
+getattr(oggetto, "nome", None).
+"""
+linguaggio = "python"
+sbagliato = '''
+valore = getattr(config, "timeout")
+'''
+corretto = '''
+valore = config.timeout
+'''

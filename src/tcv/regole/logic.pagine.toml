@@ -1,0 +1,88 @@
+# Pagine delle regole di logic (strumento interno: errori di logica nel codice Python che i linter non vedono).
+# Formato: vedi src/tcv/pagine.py.
+
+[result-discarded]
+titolo = "Il risultato di una chiamata viene buttato via"
+significa = """
+Una riga chiama una funzione o un metodo che restituisce un valore nuovo senza cambiare l'originale (strip,
+replace, lower, join, sorted, i metodi di pandas come dropna o fillna senza inplace=True), ma il risultato non
+viene salvato da nessuna parte.
+"""
+perche = """
+I testi in Python non si possono modificare: testo.strip() crea un testo nuovo e, se non lo si assegna, la riga
+non fa niente. Chi scrive il codice crede di aver pulito o ordinato i dati, e il programma continua con quelli
+vecchi.
+"""
+correggi = """
+Assegnare il risultato (alla stessa variabile o a una nuova). Se la riga serviva solo a provare la chiamata,
+toglierla. Puo' scattare a vuoto su un oggetto tuo con un metodo che ha lo stesso nome ma cambia l'oggetto: in
+quel caso nasconderlo con una soppressione motivata.
+"""
+linguaggio = "python"
+sbagliato = '''
+testo = "  ciao  "
+testo.strip()
+print(testo)  # stampa ancora gli spazi
+'''
+corretto = '''
+testo = "  ciao  "
+testo = testo.strip()
+print(testo)
+'''
+
+[float-equality]
+titolo = "Confronto esatto con un numero decimale"
+significa = """
+Il codice confronta con == o != un valore e un numero decimale scritto nel codice (0.3, 1.5, 0.0).
+"""
+perche = """
+I numeri decimali del computer sono approssimati: 0.1 + 0.2 vale 0.30000000000000004, quindi 0.1 + 0.2 == 0.3 e'
+falso. Un confronto esatto su un valore calcolato puo' fallire anche quando "dovrebbe" essere vero, e il
+programma prende la strada sbagliata (un prezzo, una soglia, un livello di stop).
+"""
+correggi = """
+Per i valori calcolati usare una tolleranza: math.isclose(a, b) o abs(a - b) < 1e-9. Per i soldi usare Decimal.
+Se il valore non e' calcolato ma assegnato cosi' com'e' (per esempio un'impostazione che vale 0.0 quando e'
+spenta), il confronto esatto funziona e si puo' nascondere il risultato con una soppressione motivata.
+"""
+linguaggio = "python"
+sbagliato = '''
+totale = 0.1 + 0.2
+if totale == 0.3:
+    print("giusto")  # non viene mai stampato
+'''
+corretto = '''
+import math
+
+totale = 0.1 + 0.2
+if math.isclose(totale, 0.3):
+    print("giusto")
+'''
+
+[mutated-while-iterating]
+titolo = "Lista modificata mentre la si scorre"
+significa = """
+Dentro un ciclo for su una lista, un dizionario o un insieme, il codice aggiunge o toglie elementi dallo stesso
+oggetto (append, remove, pop, del...).
+"""
+perche = """
+Togliendo elementi da una lista mentre la si scorre, Python salta l'elemento che viene subito dopo: alcuni
+elementi non vengono mai controllati. Con un dizionario o un insieme il programma si ferma con un errore
+(RuntimeError). Il risultato sembra giusto sui dati di prova e sbaglia sugli altri.
+"""
+correggi = """
+Scorrere una copia (for x in list(numeri)) oppure costruire una lista nuova con solo gli elementi da tenere.
+"""
+linguaggio = "python"
+sbagliato = '''
+numeri = [-1, -2, 3]
+for x in numeri:
+    if x < 0:
+        numeri.remove(x)
+print(numeri)  # [-2, 3]: il -2 e' stato saltato
+'''
+corretto = '''
+numeri = [-1, -2, 3]
+numeri = [x for x in numeri if x >= 0]
+print(numeri)  # [3]
+'''

@@ -162,3 +162,47 @@ const chiave = crypto.scryptSync(password, sale, 32);
 const iv = crypto.randomBytes(12);
 const cifrario = crypto.createCipheriv("aes-256-gcm", chiave, iv);
 '''
+
+[cripto-tls-spento]
+titolo = "Controllo dei certificati spento (Node)"
+significa = """
+Il codice passa rejectUnauthorized: false (o strictSSL: false, o un checkServerIdentity che non controlla
+nulla) a una connessione https o tls, oppure imposta NODE_TLS_REJECT_UNAUTHORIZED a 0, che spegne il controllo
+per tutto il programma.
+"""
+perche = """
+Il certificato garantisce di parlare con il server giusto. Senza controllo, chi sta in mezzo alla rete si finge
+il server e legge o cambia tutto: password, token, dati. Spesso l'opzione resta dopo una prova su un server
+locale e finisce nella versione distribuita.
+"""
+correggi = """
+Togliere l'opzione. Se un server usa un certificato fatto in casa, passarlo solo per quella connessione con
+l'opzione ca. Se la richiesta serve solo a vedere se il server risponde e non manda dati, si puo' tenere
+scrivendo il perche' e segnare il risultato come accettato nella revisione.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+https.get(url, { rejectUnauthorized: false }, gestisci)
+'''
+corretto = '''
+https.get(url, { ca: fs.readFileSync("certificato-server.pem") }, gestisci)
+'''
+
+[cripto-tls-vecchio]
+titolo = "Connessione con un protocollo vecchio (Node)"
+significa = """
+Il codice imposta secureProtocol a SSLv3 o TLS 1.0/1.1, oppure minVersion a TLSv1 o TLSv1.1.
+"""
+perche = """
+Quei protocolli hanno difetti noti che permettono a chi sta in mezzo alla rete di decifrare parte del traffico.
+"""
+correggi = """
+Togliere l'opzione (Node usa TLS 1.2 come minimo) o impostare minVersion: "TLSv1.2".
+"""
+linguaggio = "javascript"
+sbagliato = '''
+tls.connect({ host, port: 443, minVersion: "TLSv1" })
+'''
+corretto = '''
+tls.connect({ host, port: 443, minVersion: "TLSv1.2" })
+'''

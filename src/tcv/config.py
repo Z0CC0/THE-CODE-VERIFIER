@@ -33,6 +33,7 @@ from __future__ import annotations
 import difflib
 import fnmatch
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,7 +53,8 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "dependencies": {"online", "licenze_online"},
     "tests": {"enabled", "command", "timeout"},
     "cache": {"enabled", "ttl_hours", "directory"},
-    "trivy": {"misconfig"},
+    "trivy": {"misconfig", "immagini"},
+    "trufflehog": {"enabled"},
     "phpstan": {"level"},
     "flawfinder": {"minlevel"},
     "capa": {"max_mb"},
@@ -115,6 +117,16 @@ check_untyped = true
 online = false
 # Licenze dei pacchetti non installati, chieste a deps.dev (solo nomi e versioni, come fa osv-scanner).
 # licenze_online = true
+
+[trufflehog]
+# Segreti verificati: trufflehog chiede ai servizi (GitHub, AWS, Slack...) se i segreti trovati funzionano
+# ancora. Manda loro i segreti: spento per impostazione predefinita, mai con --untrusted.
+# enabled = true
+
+[trivy]
+# Immagini Docker gia' costruite da analizzare con trivy image (pacchetti del sistema e delle librerie
+# dentro l'immagine). Serve Docker; senza, TCV lo dice e va avanti.
+# immagini = ["mia-app:latest"]
 
 [cache]
 # Riusa i risultati degli strumenti se nessun file del progetto e' cambiato (la chiave copre il contenuto di
@@ -180,6 +192,8 @@ class Config:
     cache_ttl_hours: float = 24.0
     cache_dir: str | None = None
     trivy_misconfig: str = "auto"          # auto: only when checkov is not installed
+    trivy_immagini: list[str] = field(default_factory=list)  # immagini Docker costruite da analizzare (trivy image)
+    trufflehog_enabled: bool = False       # segreti verificati: chiede ai servizi se funzionano ancora
     phpstan_level: int = 5
     flawfinder_minlevel: int = 2
     capa_max_mb: int = 10                  # capa legge il codice macchina: lento sui file grandi
@@ -205,7 +219,8 @@ class Config:
                       "timeout": self.tests_timeout},
             "cache": {"enabled": self.cache_enabled, "ttl_hours": self.cache_ttl_hours,
                       "directory": self.cache_dir},
-            "trivy": {"misconfig": self.trivy_misconfig},
+            "trivy": {"misconfig": self.trivy_misconfig, "immagini": self.trivy_immagini},
+            "trufflehog": {"enabled": self.trufflehog_enabled},
             "phpstan": {"level": self.phpstan_level},
             "flawfinder": {"minlevel": self.flawfinder_minlevel},
             "capa": {"max_mb": self.capa_max_mb},
@@ -260,6 +275,16 @@ def _str_list(value, what: str) -> list[str]:
     return list(value)
 
 
+def _immagini(value, what: str) -> list[str]:
+    """Nomi di immagini Docker (nome:tag, registro/nome@sha256:...): niente spazi e niente '-' all'inizio, perche'
+    diventano argomenti della riga di comando."""
+    nomi = _str_list(value, what)
+    for n in nomi:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}", n):
+            raise ValueError(f"{what}: {n!r} non e' il nome di un'immagine Docker")
+    return nomi
+
+
 def read_toml(path: Path) -> dict:
     if path.stat().st_size > MAX_CONFIG_BYTES:
         raise ValueError(f"{path.name}: file troppo grande")
@@ -304,6 +329,7 @@ def _from_dict(data: dict) -> Config:
     phpstan = data.get("phpstan", {})
     flaw = data.get("flawfinder", {})
     capa = data.get("capa", {})
+    truffle = data.get("trufflehog", {})
     ts = data.get("typescript", {})
     spot = data.get("spotbugs", {})
     tests_cmd = tests.get("command", [])
@@ -347,6 +373,8 @@ def _from_dict(data: dict) -> Config:
         cache_ttl_hours=float(_int(cache.get("ttl_hours", 24), "[cache].ttl_hours", 1, 720)),
         cache_dir=cache.get("directory") or None,
         trivy_misconfig="auto" if misconfig == "auto" else ("on" if misconfig else "off"),
+        trivy_immagini=_immagini(trivy.get("immagini", []), "[trivy].immagini"),
+        trufflehog_enabled=bool(truffle.get("enabled", False)),
         phpstan_level=_int(phpstan.get("level", 5), "[phpstan].level", 0, 10),
         flawfinder_minlevel=_int(flaw.get("minlevel", 2), "[flawfinder].minlevel", 0, 5),
         capa_max_mb=_int(capa.get("max_mb", 10), "[capa].max_mb", 1, 1000),
@@ -410,6 +438,12 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.cache_dir:
         ignored.append("[cache].directory")
         cfg.cache_dir = None
+    if cfg.trufflehog_enabled:  # manderebbe ai servizi i segreti trovati in un progetto di altri
+        ignored.append("[trufflehog].enabled")
+        cfg.trufflehog_enabled = False
+    if cfg.trivy_immagini:      # nomi scelti dal progetto: trivy li cercherebbe in Docker o in un registro
+        ignored.append("[trivy].immagini")
+        cfg.trivy_immagini = []
     if ignored:
-        cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice "
-                            f"o scrivono fuori dal progetto ({', '.join(ignored)})")
+        cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
+                            f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")

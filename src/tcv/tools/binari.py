@@ -1,8 +1,13 @@
-"""Strumento interno `binari`: i programmi compilati nel progetto (.exe, .dll, .so, .node...).
+"""Strumento interno `binari`: i programmi compilati nel progetto (.exe, .dll, .so, .dylib, .node...,
+e i file senza estensione che dai primi byte sono programmi).
 
 Legge le intestazioni con `tcv.binari` (niente si esegue) e segnala:
-- binario-protezioni: ASLR o DEP/NX spenti (medium); CFG, RELRO o PIE mancanti (low/info);
-- binario-non-firmato: un .exe senza firma digitale (non si puo' verificare chi l'ha fatto);
+- binario-protezioni: ASLR o DEP/NX spenti, PIE spento in un eseguibile Mach-O (medium); CFG, RELRO o PIE
+  mancanti (low/info);
+- binario-non-firmato: un .exe o un eseguibile Mach-O senza firma digitale (non si puo' verificare chi
+  l'ha fatto); firmato solo ad-hoc su macOS (info);
+- binario-percorso-scrivibile: un Mach-O che cerca librerie (LC_RPATH, LC_LOAD_DYLIB) in cartelle che
+  altri possono scrivere o in percorsi relativi (dylib hijacking);
 - binario-iniezione / binario-tasti / binario-scarica-esegue: funzioni di sistema importate
   che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema,
   scaricare ed eseguire programmi (da verificare che servano davvero);
@@ -20,14 +25,15 @@ from __future__ import annotations
 import re
 from pathlib import Path, PurePosixPath
 
-from tcv.binari import leggi, testi
+from tcv.binari import formato, leggi, testi
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
 
-ESTENSIONI = (".exe", ".dll", ".sys", ".ocx", ".cpl", ".scr", ".so", ".node", ".pyd")
+ESTENSIONI = (".exe", ".dll", ".sys", ".ocx", ".cpl", ".scr", ".so", ".node", ".pyd", ".dylib")
+MAX_SENZA_ESTENSIONE = 2000  # file senza estensione di cui si guardano i primi byte
 MAX_BYTES = 300_000_000
 MAX_FILE = 200
 
@@ -41,6 +47,13 @@ _RETE = {"InternetOpenUrlA", "InternetOpenUrlW", "InternetReadFile", "WinHttpRea
          "HttpOpenRequestW", "WinHttpOpenRequest", *_SCARICA}
 _ESEGUE = {"WinExec", "ShellExecuteA", "ShellExecuteW", "ShellExecuteExA", "ShellExecuteExW", "CreateProcessA",
            "CreateProcessW"}
+# macOS: scrivere nella memoria di un altro processo e avviarvi un thread
+_MAC_PORTA = {"task_for_pid"}
+_MAC_SCRIVE = {"mach_vm_write", "vm_write"}
+_MAC_THREAD = {"thread_create_running", "thread_create"}
+# Cartelle dove chiunque scrive (gravi) o dove scrive l'utente senza essere amministratore (Homebrew).
+_SCRIVIBILI_TUTTI = ("/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/", "/users/shared/")  # tcv: ignore[B108] cartelle da riconoscere, non usate
+_SCRIVIBILI_UTENTE = ("/usr/local/", "/opt/homebrew/")
 _IMPACCHETTATI = {"upx0": "UPX", "upx1": "UPX", ".aspack": "ASPack", ".adata": "ASPack", ".themida": "Themida",
                   ".winlice": "Themida", ".vmp0": "VMProtect", ".vmp1": "VMProtect", ".enigma1": "Enigma",
                   ".mpress1": "MPRESS", ".petite": "Petite", ".nsp0": "NsPack", ".packed": "?"}
@@ -51,16 +64,32 @@ def _f(rel: str, regola: str, msg: str, sev: Severity, cat: Category = Category.
                    cwe=list(cwe or []))
 
 
-def analizza(rel: str, dati: bytes) -> list[Finding]:
+def _percorso_scrivibile(percorso: str) -> str | None:
+    """"tutti", "utente" o None: chi puo' mettere una libreria in quel percorso (Mach-O)."""
+    if percorso.startswith("@") or not percorso:
+        return None  # @executable_path, @loader_path, @rpath: dentro il pacchetto dell'app
+    if not percorso.startswith("/"):
+        return "tutti"  # relativo: si cerca dalla cartella in cui il programma viene avviato
+    basso = percorso.lower().rstrip("/") + "/"
+    if basso.startswith(_SCRIVIBILI_TUTTI):
+        return "tutti"
+    if basso.startswith(_SCRIVIBILI_UTENTE):
+        return "utente"
+    return None
+
+
+def analizza(rel: str, dati: bytes, dentro: str = "") -> list[Finding]:
+    """I risultati di un programma; `dentro` dice dove sta se e' dentro un archivio (es. "Payload/App.app/App")."""
     b = leggi(dati)
     if not b.formato:
         return []
     out: list[Finding] = []
-    chi = f"{'libreria' if b.tipo == 'libreria' else 'programma'} {b.formato.upper()} a {b.bit} bit" + (
-        " (.NET)" if b.dotnet else "")
+    nome_formato = "Mach-O" if b.formato == "macho" else b.formato.upper()
+    chi = f"{'libreria' if b.tipo == 'libreria' else 'programma'} {nome_formato} a {b.bit} bit" + (
+        " (.NET)" if b.dotnet else "") + (f" ({dentro})" if dentro else "")
     spente = [n for n, attiva in b.protezioni.items() if not attiva]
     if spente:
-        gravi = [n for n in spente if n in ("ASLR", "DEP", "NX")]
+        gravi = [n for n in spente if n in ("ASLR", "DEP", "NX") or (n == "PIE" and b.formato == "macho")]
         sev = Severity.MEDIUM if gravi else (Severity.LOW if b.formato == "elf" else Severity.INFO)
         out.append(_f(rel, "binario-protezioni", f"{chi}: protezioni spente: {', '.join(spente)}"
                       + (" (gli attacchi alla memoria diventano piu' facili: si attivano con le opzioni del "
@@ -73,8 +102,35 @@ def analizza(rel: str, dati: bytes) -> list[Finding]:
         out.append(_f(rel, "binario-non-firmato", f"{chi} senza firma digitale: chi lo scarica non puo' "
                       "verificare chi l'ha fatto e Windows lo segnala (SmartScreen)", Severity.LOW,
                       cwe=["CWE-347"]))
+    if b.formato == "macho" and b.tipo == "eseguibile":
+        if not b.firmato:
+            out.append(_f(rel, "binario-non-firmato", f"{chi} senza firma: sui Mac con Apple Silicon non parte "
+                          "nemmeno, e chi lo scarica non puo' verificare chi l'ha fatto", Severity.LOW,
+                          cwe=["CWE-347"]))
+        elif b.firma_adhoc:
+            out.append(_f(rel, "binario-non-firmato", f"{chi} firmato solo ad-hoc (senza certificato di uno "
+                          "sviluppatore): macOS lo blocca se viene scaricato da internet (Gatekeeper)",
+                          Severity.INFO, cwe=["CWE-347"]))
+    if b.formato == "macho":
+        scrivibili = [(p, _percorso_scrivibile(p)) for p in [*b.rpath, *b.librerie]]
+        scrivibili = [(p, chi_scrive) for p, chi_scrive in scrivibili if chi_scrive]
+        if scrivibili:
+            tutti = [p for p, c in scrivibili if c == "tutti"]
+            elenco_p = ", ".join(p for p, _ in scrivibili[:4]) + (" ..." if len(scrivibili) > 4 else "")
+            out.append(_f(rel, "binario-percorso-scrivibile",
+                          f"{chi} cerca librerie in {elenco_p}: "
+                          + ("cartelle che chiunque puo' scrivere, o percorsi relativi alla cartella da cui parte, "
+                             "quindi un altro programma puo' mettere li' una libreria che verra' caricata al posto "
+                             "di quella vera (dylib hijacking)" if tutti else
+                             "cartelle che l'utente scrive senza essere amministratore (Homebrew): un programma "
+                             "dell'utente puo' sostituire la libreria. Meglio @rpath dentro l'app"),
+                          Severity.MEDIUM if tutti else Severity.LOW, cwe=["CWE-426"]))
     fn = b.funzioni
-    if not b.dotnet:
+    if b.formato == "macho" and fn & _MAC_PORTA and fn & _MAC_SCRIVE and fn & _MAC_THREAD:
+        out.append(_f(rel, "binario-iniezione", f"{chi}: puo' scrivere nella memoria di altri processi e "
+                      f"avviarvi codice ({', '.join(sorted(fn & (_MAC_PORTA | _MAC_SCRIVE | _MAC_THREAD)))}): "
+                      "da verificare che serva", Severity.MEDIUM, cwe=["CWE-506"]))
+    if not b.dotnet and b.formato != "macho":
         if (fn & _INIEZIONE_A == _INIEZIONE_A and fn & _INIEZIONE_B) or {"ptrace", "process_vm_writev"} <= fn:
             usate = sorted((fn & (_INIEZIONE_A | _INIEZIONE_B)) or {"ptrace", "process_vm_writev"})
             out.append(_f(rel, "binario-iniezione", f"{chi}: puo' scrivere nella memoria di altri processi e "
@@ -108,6 +164,14 @@ def analizza(rel: str, dati: bytes) -> list[Finding]:
     return out
 
 
+def _candidati(files: list[str]) -> list[str]:
+    """I file con l'estensione di un programma, piu' quelli senza estensione (un eseguibile di Linux o di
+    macOS di solito non ne ha), che si riconoscono poi dai primi byte."""
+    con = [f for f in files if f.lower().endswith(ESTENSIONI)]
+    senza = [f for f in files if "." not in PurePosixPath(f).name][:MAX_SENZA_ESTENSIONE]
+    return con + senza
+
+
 def _in_git(ctx: ProjectContext, file: list[str]) -> set[str]:
     git = which("git")
     if not (ctx.is_git_repo and git and file):
@@ -129,31 +193,38 @@ def _sorgente_accanto(ctx: ProjectContext, rel: str) -> str | None:
 
 class Binari(Tool):
     name = "binari"
-    description = ("Interno: programmi compilati nel progetto (.exe, .dll, .so): protezioni, firma, capacita' "
-                   "pericolose, impacchettati, segreti dentro, binari salvati in git")
+    description = ("Interno: programmi compilati nel progetto (Windows, Linux, macOS; .exe, .dll, .so, .dylib e "
+                   "senza estensione): protezioni, firma, capacita' pericolose, librerie da cartelle scrivibili, "
+                   "impacchettati, segreti dentro, binari salvati in git")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith(ESTENSIONI) for f in ctx.files), "nessun programma compilato (.exe, .dll, .so...)"
+        return bool(_candidati(ctx.files)), "nessun programma compilato (.exe, .dll, .so, .dylib...)"
 
     def relevant(self, ctx: ProjectContext) -> bool:
-        return ctx.touches([f for f in ctx.files if f.lower().endswith(ESTENSIONI)])
+        return ctx.touches(_candidati(ctx.files))
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
-        file = [f for f in ctx.scan_files if f.lower().endswith(ESTENSIONI)][:MAX_FILE]
         out: list[Finding] = []
-        letti = 0
-        for rel in file:
+        letti, file = 0, list[str]()
+        for rel in _candidati(ctx.scan_files):
+            if len(file) >= MAX_FILE:
+                break
             p = ctx.root / rel
             try:
                 if p.stat().st_size > MAX_BYTES:
                     continue
+                if not rel.lower().endswith(ESTENSIONI):  # senza estensione: prima i primi byte
+                    with p.open("rb") as fh:
+                        if not formato(fh.read(8)):
+                            continue
                 dati = p.read_bytes()
             except OSError:
                 continue
-            if dati[:2] == b"MZ" or dati[:4] == b"\x7fELF":
+            if formato(dati):
                 letti += 1
+                file.append(rel)
                 out += analizza(rel, dati)
         for rel in sorted(_in_git(ctx, file)):
             accanto = _sorgente_accanto(ctx, rel)

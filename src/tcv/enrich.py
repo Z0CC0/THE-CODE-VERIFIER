@@ -113,6 +113,7 @@ def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=No
 
 
 def attach_snippets(findings: list[Finding], src: SourceCache) -> None:
+    from tcv.tools.secrets import maschera, valori_nudi
     for f in findings:
         # Never copy code around a secret into the report.
         if f.category is Category.SECRET or not f.line:
@@ -122,7 +123,29 @@ def attach_snippets(findings: list[Finding], src: SourceCache) -> None:
             continue
         lo = max(1, f.line - SNIPPET_CONTEXT)
         hi = min(len(lines), f.line + SNIPPET_CONTEXT)
-        f.snippet = [[n, lines[n - 1][:MAX_LINE_CHARS]] for n in range(lo, hi + 1)]
+        nudi = valori_nudi(f.path)
+        # una chiave nella riga accanto a un altro risultato: coperta come in un risultato di tipo segreto
+        f.snippet = [[n, maschera(lines[n - 1][:MAX_LINE_CHARS], nudi)] for n in range(lo, hi + 1)]
+
+
+def ripulisci(findings: list[Finding]) -> int:
+    """Copre i segreti nei testi che finiscono nei report: messaggio, note, passi del percorso dei dati (alcuni
+    strumenti ci copiano la riga di codice). Restituisce quanti testi sono cambiati."""
+    from tcv.tools.secrets import maschera
+    cambiati = 0
+    for f in findings:
+        nuovo = maschera(f.message)
+        if nuovo != f.message:
+            f.message, cambiati = nuovo, cambiati + 1
+        note = [maschera(n) for n in f.notes]
+        if note != f.notes:
+            f.notes, cambiati = note, cambiati + 1
+        for passo in f.trace:
+            if len(passo) >= 3 and isinstance(passo[2], str):
+                testo = maschera(passo[2])
+                if testo != passo[2]:
+                    passo[2], cambiati = testo, cambiati + 1
+    return cambiati
 
 
 def _topic(f: Finding) -> str:

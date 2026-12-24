@@ -62,7 +62,9 @@ def contesto(root: Path | None, percorso: str | None, riga: int | None, attorno:
     except (OSError, ValueError):
         return []
     da, a = max(1, riga - attorno), min(len(righe), riga + attorno)
-    return [(n, righe[n - 1]) for n in range(da, a + 1)]
+    from tcv.tools.secrets import maschera, valori_nudi
+    nudi = valori_nudi(percorso)
+    return [(n, maschera(righe[n - 1], nudi)) for n in range(da, a + 1)]
 
 
 def ruolo_passo(i: int, n: int) -> str:

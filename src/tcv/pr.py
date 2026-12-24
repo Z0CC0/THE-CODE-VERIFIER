@@ -11,7 +11,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from tcv.runner import run, which
+from tcv.runner import GITHUB, run, which
 
 
 class ErrorePR(Exception):
@@ -22,7 +22,8 @@ def _git(root: Path, *args: str, timeout: int = 300):
     git = which("git")
     if not git:
         raise ErrorePR("git non trovato")
-    return run([git, *args], cwd=root, timeout=timeout, env={"GIT_TERMINAL_PROMPT": "0"})
+    # GH_TOKEN e GITHUB_TOKEN: per il push, se git usa le credenziali di gh
+    return run([git, *args], cwd=root, timeout=timeout, env={"GIT_TERMINAL_PROMPT": "0"}, segreti=GITHUB)
 
 
 def controlla(root: Path) -> str:
@@ -69,7 +70,8 @@ def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh
         esiti.append(f"ramo {ramo} inviato a origin")
         gh = gh if gh is not None else which("gh")
         if gh:
-            res = run([gh, "pr", "create", "--head", ramo, "--title", titolo, "--body", corpo], cwd=root, timeout=300)
+            res = run([gh, "pr", "create", "--head", ramo, "--title", titolo, "--body", corpo], cwd=root, timeout=300,
+                      segreti=GITHUB)
             if res.returncode == 0:
                 esiti.append(f"pull request: {res.stdout.strip().splitlines()[-1] if res.stdout.strip() else 'aperta'}")
                 return esiti

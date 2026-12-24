@@ -25,7 +25,7 @@ from pathlib import Path
 
 from tcv import __version__
 from tcv.context import ANALYZED_LANGUAGES
-from tcv.runner import first_line, run, which
+from tcv.runner import GITHUB, first_line, run, which
 
 SCHEMA = 1
 GITHUB = re.compile(r"^github:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$")
@@ -178,7 +178,7 @@ def aggiorna_clone(progetto: dict) -> str:
         if locale != "false":
             run([git, "config", "--local", "core.autocrlf", "false"], cwd=dest, timeout=60)
         for args in (["fetch", "--quiet", "--depth", "50", "origin"], ["reset", "--quiet", "--hard", "FETCH_HEAD"]):
-            res = run([git, *args], cwd=dest, timeout=600)
+            res = run([git, *args], cwd=dest, timeout=600, segreti=GITHUB)  # repository privati con gh
             if res.returncode != 0:
                 raise RuntimeError(f"git {args[0]}: {first_line(res.stderr) or res.returncode}")
         if locale != "false":
@@ -191,7 +191,7 @@ def aggiorna_clone(progetto: dict) -> str:
     vicino = clone_locale(m.group("repo"))
     riferimento = ["--reference-if-able", str(vicino), "--dissociate"] if vicino else []
     res = run([git, "clone", "--quiet", "--depth", "50", "-c", "core.autocrlf=false", *riferimento, url, str(dest)],
-              timeout=900)
+              timeout=900, segreti=GITHUB)
     if res.returncode != 0:
         raise RuntimeError(f"git clone: {first_line(res.stderr) or res.returncode}")
     return "clonato"

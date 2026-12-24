@@ -65,7 +65,8 @@ class Lychee(Tool):
             base.append("--offline")
         out: list[Finding] = []
         for i in range(0, len(file), 200):  # la riga di comando di Windows ha un limite
-            res = run([*base, *file[i:i + 200]], cwd=ctx.root, timeout=cfg.timeout)
+            res = run([*base, *file[i:i + 200]], cwd=ctx.root, timeout=cfg.timeout,
+                      segreti=("GITHUB_TOKEN",) if online else ())  # lychee lo usa solo verso github.com
             if res.timed_out:
                 raise ToolFailure("timeout")
             # 0 tutto bene, 2 link rotti; 1 errore, 3 configurazione sbagliata

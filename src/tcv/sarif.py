@@ -63,7 +63,8 @@ def to_sarif(result: ScanResult) -> dict:
                 "informationUri": "https://github.com/Z0CC0/THE-CODE-VERIFIER",
                 "rules": list(rules.values()),
             }},
-            "originalUriBaseIds": {"%SRCROOT%": {"uri": result.root.as_uri() + "/"}},
+            **({} if result.senza_percorsi else
+               {"originalUriBaseIds": {"%SRCROOT%": {"uri": result.root.resolve().as_uri() + "/"}}}),
             "results": results,
         }],
     }

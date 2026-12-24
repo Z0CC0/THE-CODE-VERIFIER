@@ -168,6 +168,8 @@ def _context(f: Finding, src) -> str:
     lines = src.lines(f.path)
     if not lines:
         return ""
+    from tcv.tools.secrets import maschera, valori_nudi
+    nudi = valori_nudi(f.path)
     lo, hi = max(1, f.line - REVIEW_CONTEXT), min(len(lines), f.line + REVIEW_CONTEXT)
-    return "\n".join(f"{'>' if n == f.line else ' '}{n:>5}  {lines[n - 1][:300]}"
+    return "\n".join(f"{'>' if n == f.line else ' '}{n:>5}  {maschera(lines[n - 1][:300], nudi)}"
                      for n in range(lo, hi + 1))

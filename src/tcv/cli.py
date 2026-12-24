@@ -1041,7 +1041,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
-    rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
+    rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard, vex (default: html,md)")
     rp.add_argument("--out", help="cartella di output (default: quella del report.json)")
     rp.set_defaults(func=cmd_report)
 

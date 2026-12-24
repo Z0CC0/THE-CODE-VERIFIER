@@ -370,7 +370,8 @@ def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
         "file": bool(toml_text),
         **valori,
         "soppressioni": [{"posizione": i, "regola": s["rule"], "percorso": s["path"], "strumento": s["tool"],
-                          "motivo": s["reason"]} for i, s in enumerate(eff["suppress"])],
+                          "motivo": s["reason"], "fino_alla_correzione": bool(s.get("fino_alla_correzione"))}
+                         for i, s in enumerate(eff["suppress"])],
         "avvisi": list(eff["warnings"]),
         "hook": {"git": (ctx.dati / ".git").is_dir(), "installato": MARKER in testo,
                  "soglia": m.group(1) if MARKER in testo and m else None,
@@ -1774,7 +1775,8 @@ def _soppressioni_aggiungi(ctx, p):
                                 nome)
     testo = append_table(ctx.stato["toml"] or TEMPLATE, "suppress",
                          {"rule": p["regola"].strip(), "path": p.get("percorso"), "tool": p.get("strumento"),
-                          "reason": p["motivo"].strip()})
+                          "reason": p["motivo"].strip(),
+                          "fino_alla_correzione": True if p.get("fino_alla_correzione") else None})
     _rileggi_toml(ctx, "soppressioni.aggiungi", testo)
     pos = len(ctx.stato["impostazioni"]["soppressioni"]) - 1
     dove = f" percorso={p['percorso']}" if p.get("percorso") else ""
@@ -2164,6 +2166,8 @@ definisci("soppressioni.aggiungi", summary="nasconde una regola (in un percorso)
               "motivo": {"type": "string", "required": True, "help": "perché non è un problema"},
               "percorso": {"type": "string", "help": "glob relativo al progetto, es. src/db.py"},
               "strumento": {"type": "string", "help": "solo per questo strumento"},
+              "fino_alla_correzione": {"type": "boolean", "help": "dipendenze: la soppressione decade da sola "
+                                                                 "quando esce una versione corretta"},
           },
           example={"regola": "B608", "percorso": "src/db.py", "motivo": "colonne da un elenco fisso"},
           run=_soppressioni_aggiungi)

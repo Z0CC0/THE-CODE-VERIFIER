@@ -108,7 +108,10 @@ def test_untrusted_spegne_online_delle_dipendenze(tmp_path):
 def test_engine_chiede_minacce_solo_online(tmp_path, monkeypatch):
     from tcv import engine, minacce
     chiamate = []
-    monkeypatch.setattr(minacce, "applica", lambda fs, rete=True: chiamate.append(len(fs)) or [])
+    def finta(fs, rete=True):
+        chiamate.append(len(fs))
+        return []
+    monkeypatch.setattr(minacce, "applica", finta)
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     engine.scan(tmp_path, only=["secrets"], cfg=Config(), cache=False)
     assert chiamate == []
@@ -178,7 +181,8 @@ def test_rust_funzione_colpita_mai_nominata(tmp_path):
     ctx = build_context(tmp_path)
     (g,) = parse_osv(_osv(ctx, "Cargo.lock", "mio", "0.8.0", "crates.io", [v]), ctx)
     assert g.severity is Severity.HIGH                    # nominata: resta
-    v2 = {**v, "affected": [{**v["affected"][0], "package": {"name": "tokio"}}]}
+    v2 = {"id": "RUSTSEC-1", "summary": "x", "affected": [{"package": {"name": "tokio"}, "ecosystem_specific": {
+        "affects": {"functions": ["mio::net::NamedPipe::connect"]}}}]}
     (tmp_path / "src/main.rs").write_text("fn main() {}\n", encoding="utf-8")
     ctx = build_context(tmp_path)
     (h,) = parse_osv(_osv(ctx, "Cargo.lock", "tokio", "1.0.0", "crates.io", [v2]), ctx)
@@ -205,8 +209,10 @@ def test_stato_pypi_quarantena_e_archiviato():
     from tcv.tools.dependencies import _stato_pypi
     d = Dependency("pacco", "1.0", "pypi", "requirements.txt")
     q = _stato_pypi(d, {"status": "quarantined"})
+    assert q is not None
     assert q.rule_id == "pacchetto-in-quarantena" and q.severity is Severity.CRITICAL and q.cwe == ["CWE-506"]
     a = _stato_pypi(d, {"status": "archived", "status_reason": "finito"})
+    assert a is not None
     assert a.rule_id == "progetto-archiviato" and a.severity is Severity.MEDIUM and "finito" in a.message
     assert _stato_pypi(d, {"status": "active"}) is None
 
@@ -238,7 +244,7 @@ def test_depsdev_simili_tollera_i_404(monkeypatch, tmp_path):
             return {"packages": [{"packageKey": {"system": "NPM", "name": "lodash"}}]}
         if "lodash" in percorso:
             return {"downloads30Days": "900000"}
-        raise urllib.error.HTTPError(percorso, 404, "no", None, None)
+        raise urllib.error.URLError(f"404 {percorso}")
     monkeypatch.setattr(depsdev, "_get", get)
     s = depsdev.simili("npm", "loadash")
     assert s["simili"] == [["lodash", 900000]] and s["scaricamenti"] is None
@@ -346,7 +352,7 @@ def test_eccezione_pnpm_per_le_correzioni_appena_uscite():
     adesso = datetime.now(timezone.utc)
     uscita = {"giovane": adesso - timedelta(days=1), "vecchio": adesso - timedelta(days=30)}
     note: list[str] = []
-    voci = [("giovane", "1.0.0", "1.0.1", []), ("vecchio", "2.0.0", "2.0.1", [])]
+    voci: list[tuple[str, str, str, list[str]]] = [("giovane", "1.0.0", "1.0.1", []), ("vecchio", "2.0.0", "2.0.1", [])]
     (c,) = eccezioni_attesa("pnpm-workspace.yaml", righe, voci, Correzione, note,
                             pubblicata=lambda p, v: uscita[p])
     assert c.dopo == 'minimumReleaseAgeExclude:\n  - "giovane@1.0.1"' and "giovane@1.0.1" in note[0]
@@ -470,7 +476,7 @@ def test_dedup_tiene_epss_e_kev():
     b = _dip("CVE-2024-1", kev="2024-02-02")
     b.tool = "trivy"
     (u,) = deduplicate([a, b])
-    assert u.epss == 0.3 and u.kev == "2024-02-02"
+    assert u.epss == pytest.approx(0.3) and u.kev == "2024-02-02"
 
 
 def test_suppression_ha_i_campi_nuovi():
@@ -482,7 +488,7 @@ def test_suppression_ha_i_campi_nuovi():
 @pytest.fixture
 def servizi_finti(monkeypatch):
     from tcv import controllo, depsdev
-    risposte = {"osv": [], "info": {}, "simili": {}, "progetti": {}}
+    risposte: dict = {"osv": [], "info": {}, "simili": {}, "progetti": {}}
     monkeypatch.setattr(controllo, "_osv", lambda eco, nome, ver: risposte["osv"])
     monkeypatch.setattr(depsdev, "informazioni", lambda pacchetti, rete=True: {
         depsdev.chiave(*pacchetti[0]): risposte["info"]} if risposte["info"] else {})
@@ -511,7 +517,7 @@ def test_controllo_verdetti(servizi_finti):
     servizi_finti["info"] = {"published": vecchia, "project": "github.com/a/b"}
     servizi_finti["progetti"] = {"github.com/a/b": {"punteggio": 8.0, "mantenuto": 10}}
     r = controlla("npm:buono@1.0")
-    assert r["verdetto"] == "ok" and r["motivi"] == [] and r["scorecard"] == 8.0
+    assert r["verdetto"] == "ok" and r["motivi"] == [] and r["scorecard"] == pytest.approx(8.0)
     servizi_finti["osv"] = [{"id": "GHSA-1", "summary": "x"}]
     servizi_finti["info"]["published"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
     r = controlla("npm:giovane")
@@ -546,3 +552,16 @@ def test_controllo_osv_non_raggiunto(servizi_finti, monkeypatch):
     monkeypatch.setattr(controllo, "_osv", lambda *a: (_ for _ in ()).throw(OSError("giu'")))
     r = controllo.controlla("npm:x@1.0")
     assert r["osv"] is False and any("OSV non raggiunto" in n for n in r["note"])
+
+
+def test_soppressioni_aggiungi_fino_alla_correzione(tmp_path):
+    from tcv.comandi import carica, commit, esegui
+    ctx = carica(tmp_path)
+    esegui(ctx, "soppressioni.aggiungi", {"regola": "GHSA-x", "motivo": "nessuna correzione",
+                                          "fino_alla_correzione": True})
+    esegui(ctx, "soppressioni.aggiungi", {"regola": "B608", "motivo": "colonne fisse"})
+    assert commit(ctx)
+    toml = (tmp_path / ".tcv.toml").read_text(encoding="utf-8")
+    assert toml.splitlines().count("fino_alla_correzione = true") == 1
+    s = carica(tmp_path).stato["impostazioni"]["soppressioni"]
+    assert [x["fino_alla_correzione"] for x in s] == [True, False]

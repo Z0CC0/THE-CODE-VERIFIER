@@ -456,11 +456,14 @@ def cmd_fix_ai(args, root: Path) -> int:
                   "(prima `tcv review auto`, oppure --risultati <id>).")
             return EXIT_OK
         print(s["text"].replace(": niente inviato", ""))
-        print("Il codice di quei file va ad Anthropic (righe con segreti oscurate).")
+        locale = str(s["data"].get("modello", "")).startswith("locale:")
+        print("Il codice di quei file resta sul PC: lo legge il modello locale." if locale else
+              "Il codice di quei file va ad Anthropic (righe con segreti oscurate).")
         if args.dry_run:
             print("Niente inviato (--dry-run).")
             return EXIT_OK
-        if not args.yes and not _ask("Chiedere le correzioni a Claude?"):
+        chi = "al modello locale" if locale else "a Claude"
+        if not args.yes and not _ask(f"Chiedere le correzioni {chi}?"):
             print("Niente inviato.")
             return EXIT_OK
         res = esegui(ctx, "correzioni.proponi_ai", params)

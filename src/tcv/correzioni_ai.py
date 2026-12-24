@@ -217,6 +217,10 @@ def applica_modifiche(testo: str, modifiche: list[dict]) -> str:
             senza = _NUMERO.sub("", vecchio)
             if nuovo.count(senza) == 1:
                 vecchio, sostituto, volte = senza, _NUMERO.sub("", sostituto), 1
+        if volte == 0:  # un modello piccolo sbaglia spesso il rientro o gli spazi in fondo alle righe
+            trovato = _righe_simili(nuovo, vecchio, sostituto)
+            if trovato:
+                vecchio, sostituto, volte = *trovato, 1
         if volte != 1:
             raise ValueError(f"modifica {n}: il pezzo da sostituire " +
                              ("non c'e' nel file" if volte == 0 else f"compare {volte} volte"))
@@ -224,6 +228,30 @@ def applica_modifiche(testo: str, modifiche: list[dict]) -> str:
     if nuovo == testo.replace("\r\n", "\n"):
         raise ValueError("le modifiche non cambiano niente")
     return nuovo.replace("\n", "\r\n") if crlf else nuovo
+
+
+def _righe_simili(testo: str, vecchio: str, sostituto: str) -> tuple[str, str] | None:
+    """Il pezzo del file uguale a `vecchio` a meno del rientro e degli spazi in fondo alle righe, se compare una
+    volta sola; il sostituto riprende il rientro del file. None se non c'e' o se ce n'e' piu' d'uno."""
+    cercate = [r.strip() for r in vecchio.strip("\n").split("\n")]
+    if not any(cercate):
+        return None
+    righe = testo.split("\n")
+    k = len(cercate)
+    inizi = [i for i in range(len(righe) - k + 1) if [r.strip() for r in righe[i:i + k]] == cercate]
+    if len(inizi) != 1:
+        return None
+    i = inizi[0]
+    originale = "\n".join(righe[i:i + k])
+    rientro_file = righe[i][:len(righe[i]) - len(righe[i].lstrip())]
+    prima = vecchio.strip("\n").split("\n")[0]
+    rientro_modello = prima[:len(prima) - len(prima.lstrip())]
+    nuove = []
+    for r in sostituto.strip("\n").split("\n"):
+        if r.startswith(rientro_modello):
+            r = r[len(rientro_modello):]
+        nuove.append(rientro_file + r if r.strip() else r)
+    return originale, "\n".join(nuove)
 
 
 def _sha(testo: str) -> str:

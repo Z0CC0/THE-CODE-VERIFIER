@@ -81,3 +81,13 @@ def test_import_della_libreria_accanto_agli_altri(tmp_path):
     f = _File(tmp_path, "a.py", testo, None, [])
     nuovo = f.con_riga_in_cima("import math", testo)
     assert nuovo.splitlines()[1:4] == ["import json", "import os", "import math"]
+
+
+def test_modifiche_ai_con_rientro_sbagliato():
+    from tcv.correzioni_ai import applica_modifiche
+    f = "def f():\n    if x:\n        a = 1\n    return a\n"
+    assert applica_modifiche(f, [{"vecchio": "if x:\n    a = 1", "nuovo": "if x:\n    a = 2"}]) == \
+        "def f():\n    if x:\n        a = 2\n    return a\n"
+    doppio = "    a = 1\nb\n    a = 1\n"
+    with pytest.raises(ValueError, match="non c'e'"):
+        applica_modifiche(doppio, [{"vecchio": "a = 1 ", "nuovo": "a = 2"}])

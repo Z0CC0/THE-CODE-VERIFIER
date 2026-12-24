@@ -204,3 +204,35 @@ def login():
         dopo = "/"
     return redirect(dopo)
 '''
+
+[external-to-html]
+titolo = "Dati esterni in una pagina HTML senza escape (XSS)"
+significa = """
+Un valore che arriva da una richiesta web finisce in una pagina HTML scritta a mano: HTMLResponse di FastAPI e
+Starlette, Response o make_response di Flask, HttpResponse di Django (quando non dicono un altro tipo), Markup
+e mark_safe, oppure una route Flask che restituisce un testo con dell'HTML (return f"<h1>{nome}</h1>"). Valgono
+come protezione html.escape, markupsafe.escape, escape di Django, bleach.clean e simili.
+"""
+perche = """
+Se il valore contiene <script>, il browser lo esegue come parte della pagina: chi manda un link con quel
+valore fa girare il suo codice nel browser di chi lo apre, con i suoi cookie e la sua sessione (XSS riflesso).
+Markup e mark_safe dicono al template che il testo e' gia' sicuro e saltano l'escape automatico.
+"""
+correggi = """
+Usare un template (render_template, TemplateResponse, render) che mette l'escape da solo, oppure passare il
+valore a html.escape (o markupsafe.escape) prima di metterlo nell'HTML. Markup e mark_safe solo su testi scritti
+nel codice, mai su dati della richiesta.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.get("/ciao")
+def ciao():
+    return f"<h1>Ciao {request.args.get('nome', '')}</h1>"
+'''
+corretto = '''
+from markupsafe import escape
+
+@app.get("/ciao")
+def ciao():
+    return f"<h1>Ciao {escape(request.args.get('nome', ''))}</h1>"
+'''

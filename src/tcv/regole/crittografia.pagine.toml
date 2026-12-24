@@ -225,12 +225,14 @@ Buffer, controllando prima che abbiano la stessa lunghezza (altrimenti lancia un
 """
 linguaggio = "python"
 sbagliato = '''
-atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
-if request.headers["X-Signature"] != atteso:
-    return Response(status_code=401)
+def webhook(request):
+    atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
+    if request.headers["X-Signature"] != atteso:
+        return Response(status_code=401)
 '''
 corretto = '''
-atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
-if not hmac.compare_digest(request.headers.get("X-Signature", ""), atteso):
-    return Response(status_code=401)
+def webhook(request):
+    atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(request.headers.get("X-Signature", ""), atteso):
+        return Response(status_code=401)
 '''

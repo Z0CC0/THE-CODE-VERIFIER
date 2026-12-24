@@ -14,7 +14,8 @@ import os
 import sys
 from pathlib import Path
 
-from tcv import __version__
+from tcv import __version__, lingua
+from tcv.lingua import LINGUE, tr
 from tcv.models import Severity, ToolState
 from tcv.tools.base import current_os
 
@@ -990,6 +991,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "Per un'AI: tcv stato, tcv commands (vedi AGENTS.md).",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument("--lang", choices=LINGUE, help=tr("lingua dei messaggi: it (predefinita) o en; "
+                                                     "anche TCV_LANG o [generale] lingua nel .tcv.toml"))
     sub = p.add_subparsers(dest="command", required=True)
 
     t = sub.add_parser("tools", help="mostra gli strumenti installati e come installare i mancanti")
@@ -1338,6 +1341,14 @@ def _is_command_system(argv: list[str]) -> bool:
 def main(argv: list[str] | None = None) -> int:
     _configure_stdout()
     argv = list(sys.argv[1:] if argv is None else argv)
+    lingua.imposta(None)
+    lingua.imposta_da_config(None)
+    try:
+        argv = lingua.da_argv(argv)
+    except ValueError as exc:
+        print(f"tcv: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    lingua.da_cartella(os.getcwd())
     # Regola 140 di THE COMMAND: dal lanciatore (che imposta TCV_TERMINALE), senza argomenti e' E8;
     # `tcv` installato con pip, senza argomenti, mostra l'aiuto di sempre.
     if _is_command_system(argv) or (not argv and os.environ.get("TCV_TERMINALE")):

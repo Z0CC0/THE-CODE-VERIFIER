@@ -501,9 +501,18 @@ def cmd_fix(args) -> int:
         except pr.ErrorePR as exc:
             print(f"errore: {exc}", file=sys.stderr)
             return EXIT_USAGE
-    correzioni, note = proponi(root, regole=set(_split(args.only) or []) or None)
+    tutte, note = proponi(root, regole=set(_split(args.only) or []) or None, untrusted=args.untrusted)
     for n in note:
         print(f"Non corretto: {n}")
+    correzioni = [c for c in tutte if c.sicura]
+    da_scegliere = [c for c in tutte if not c.sicura]
+    if da_scegliere:
+        print("\nDa scegliere una per una (cambiano cio' che il codice fa in qualche caso, non si applicano da qui):")
+        for c in da_scegliere:
+            print(f"# {c.id} {c.regola} {c.file}:{c.riga}: {c.motivo}")
+            print(diff(root, [c]))
+        solo = f" regole={','.join(_split(args.only) or [])}" if args.only else ""
+        print(f"Per applicarne una: tcv exec correzioni.applica correzioni=<id>{solo} --data {root}\n")
     if not correzioni:
         print("Niente da correggere automaticamente.")
         return EXIT_OK
@@ -1004,7 +1013,9 @@ def build_parser() -> argparse.ArgumentParser:
     fx.add_argument("--limit", type=int, default=5, help="con --ai: problemi al massimo (default 5)")
     fx.add_argument("--collaudi", action="store_true",
                     help="con --ai: lancia i collaudi del progetto nella copia, prima e dopo ogni correzione")
-    fx.add_argument("--untrusted", action="store_true", help="con --ai: nella prova non esegue codice del progetto")
+    fx.add_argument("--untrusted", action="store_true",
+                    help="progetto non fidato: niente correzioni che eseguono il suo codice (clippy, eslint con la sua "
+                         "configurazione); con --ai la prova non esegue codice del progetto")
     fx.add_argument("--model", help="con --ai: modello Claude (default claude-opus-5-6)")
     fx.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="con --ai: default high")
     fx.set_defaults(func=cmd_fix)

@@ -29,6 +29,7 @@ export function avvia(comando: string, argomenti: readonly string[], cwd: string
   let annullato = false;
   const suWindows = process.platform === "win32";
 
+  // tcv: ignore[detect-child-process] spawn senza shell, con gli argomenti in un elenco: niente da interpretare
   const figlio = spawn(comando, [...argomenti], {
     cwd,
     shell: false,

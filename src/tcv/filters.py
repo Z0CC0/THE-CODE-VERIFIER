@@ -273,12 +273,16 @@ def _usa_mypy(ctx: ProjectContext) -> bool:
 
 
 def soften_mypy_without_config(findings: list[Finding], ctx: ProjectContext) -> None:
-    """In un progetto che non usa mypy i suoi avvisi sono suggerimenti sui tipi, non difetti dichiarati."""
-    mypy = [f for f in findings if f.tool == "mypy" and f.status is Status.ACTIVE and f.severity.rank > 1]
-    if mypy and not _usa_mypy(ctx):
-        for f in mypy:
-            f.downgrade("il progetto non configura mypy (mypy.ini, [tool.mypy]): un errore di tipo qui e' un "
-                        "indizio, non un difetto dichiarato")
+    """In un progetto che non usa mypy (o pyright) i suoi avvisi sono suggerimenti sui tipi, non difetti dichiarati."""
+    from tcv.tools.pytypes import usa_pyright
+
+    for strumento, usa, dove in (("mypy", lambda: _usa_mypy(ctx), "mypy.ini, [tool.mypy]"),
+                                 ("pyright", lambda: usa_pyright(ctx.root), "pyrightconfig.json, [tool.pyright]")):
+        trovati = [f for f in findings if f.tool == strumento and f.status is Status.ACTIVE and f.severity.rank > 1]
+        if trovati and not usa():
+            for f in trovati:
+                f.downgrade(f"il progetto non configura {strumento} ({dove}): un errore di tipo qui e' un "
+                            "indizio, non un difetto dichiarato")
 
 
 # Chiavi che stanno nel codice pubblico di un servizio e non sono segreti: si riconoscono dall'impronta SHA-256

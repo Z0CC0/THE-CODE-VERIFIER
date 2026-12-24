@@ -10,6 +10,7 @@ from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
 from tcv.tools.complexity import Complexity
 from tcv.tools.configurazioni import Configurazioni
+from tcv.tools.copertura import Copertura
 from tcv.tools.crittografia import Crittografia
 from tcv.tools.csharp import CSharp
 from tcv.tools.electron import Electron
@@ -25,21 +26,25 @@ from tcv.tools.kubelinter import KubeLinter
 from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psalm, RuboCop,
                                  SpotBugs)
 from tcv.tools.logic import Logic
+from tcv.tools.lychee import Lychee
 from tcv.tools.mobile import Detekt, SwiftLint
 from tcv.tools.mql import Mql
+from tcv.tools.mutazioni import Mutazioni
 from tcv.tools.powershell import PowerShell, PSScriptAnalyzer
 from tcv.tools.pysa import Pysa
 from tcv.tools.redos import Redos
-from tcv.tools.pytypes import Mypy, Vulture
+from tcv.tools.pytypes import Mypy, Pyright, Vulture
 from tcv.tools.ruff import Ruff
 from tcv.tools.rust import Rust
 from tcv.tools.server import ServerAperti
 from tcv.tools.secrets import Secrets
 from tcv.tools.semgrep import Opengrep
+from tcv.tools.squawk import Squawk
 from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
 from tcv.tools.tauri import Tauri
 from tcv.tools.tests_runner import Tests
+from tcv.tools.todo import Todo
 from tcv.tools.trading import Trading
 from tcv.tools.trivy import Trivy, TrivyImmagini
 from tcv.tools.trufflehog import Trufflehog
@@ -58,9 +63,10 @@ class PluginError(Exception):
 def builtin_tools() -> list[Tool]:
     return [
         # code (SAST)
-        Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Vulture(), Clippy(), ESLint(), Cppcheck(),
+        Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Pyright(), Vulture(), Clippy(), ESLint(), Cppcheck(),
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
-        Brakeman(), Dotnet(), SwiftLint(), Detekt(), Tsc(), Jscpd(), Actionlint(), PSScriptAnalyzer(),
+        Brakeman(), Dotnet(), SwiftLint(), Detekt(), Tsc(), Jscpd(), Actionlint(), PSScriptAnalyzer(), Squawk(),
+        Lychee(),
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(), KubeLinter(),
         # on request: they contact services (secrets sent to be verified) or need Docker
@@ -68,9 +74,9 @@ def builtin_tools() -> list[Tool]:
         # built-in
         Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
         Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(), Discord(),
-        Web(), Crittografia(), Guida(), Archivi(),
+        Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(),
         # project test suite (opt-in)
-        Tests(),
+        Tests(), Mutazioni(),
     ]
 
 

@@ -53,6 +53,7 @@ PACKAGES: dict[str, dict[str, str]] = {
     "eslint": {NPM_APARTE: "eslint typescript-eslint typescript@~6.0.0", NPM: "eslint"},  # niente < : npm.cmd passa da cmd.exe
     "tsc": {NPM_APARTE: "typescript@6"},
     "jscpd": {NPM_APARTE: "jscpd"},
+    "pyright": {NPM_APARTE: "pyright"},
 }
 
 # Preferred manager order per platform.

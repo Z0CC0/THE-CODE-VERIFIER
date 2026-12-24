@@ -196,6 +196,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     if immagini:
         from tcv.config import _immagini
         cfg.trivy_immagini = _immagini(immagini, "--immagini")
+    cfg.richiesti = set(only or [])  # chiesti per nome: partono anche quelli spenti di default (pyright, mutazioni)
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
     if changed or staged or files is not None:

@@ -908,6 +908,24 @@ app.post("/fisso", (req, res) => {
 });
 """,
     },
+    "campi_e_virgolette": {
+        "cli.mjs": """import { record } from './rec.mjs';
+import { spawnSync } from 'node:child_process';
+const argv = process.argv.slice(2);
+function main(a) { return record({ out: a[0], hz: Number(a[1]) }); }
+main(argv);
+const exe = argv[2];
+spawnSync('powershell', ['-Command', `Get-Process | Where-Object { $_.Path -eq '${exe.replace(/'/g, "''")}' }`]);
+spawnSync('powershell', ['-Command', `echo '${exe}'`]);
+""",
+        "rec.mjs": """import { spawn } from 'node:child_process';
+const P = (hz) => `loop ${hz}`;
+export function record({ out, hz = 60 }) {
+  spawn('powershell', ['-Command', P(hz)]);
+  spawn('powershell', ['-Command', P(out)]);
+}
+""",
+    },
 }
 
 
@@ -930,6 +948,16 @@ def test_flow_js_messaggi_discord():
 
 def test_flow_js_prototype_pollution():
     assert _flow_js("prototipo") == [("prototype", 7, "high"), ("prototype", 24, "high")]
+
+
+def test_flow_js_campi_destrutturati_e_virgolette_raddoppiate():
+    """Un campo destrutturato non porta i dati degli altri campi; ' -> '' protegge il testo fra '...'."""
+    from tcv.tools import flow_js
+    salvati = json.loads(ALBERI_G13B.read_text(encoding="utf-8"))["campi_e_virgolette"]
+    assert salvati["impronta"] == _impronta_casi(CASI_FLOW_JS["campi_e_virgolette"])
+    trovati, _ = flow_js.analyze(salvati["alberi"], flow_js.Resolver(salvati["alberi"], {}))
+    # restano: il campo out (dati esterni) e echo '${exe}'; spariscono il campo hz (un numero) e ' -> ''
+    assert sorted((f.path, f.line) for f in trovati) == [("cli.mjs", 8), ("rec.mjs", 5)]
 
 
 def _leggi_alberi(cartella: Path, sorgenti: dict[str, str]) -> dict[str, dict]:

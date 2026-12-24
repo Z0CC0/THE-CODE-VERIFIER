@@ -812,7 +812,7 @@ class Walker:
         env: Env = {}
         self._this(fn, env)
         for i, p in enumerate(fn.params[:MAX_PARAMS]):
-            v = Value() if _safe_param(p) else Value({Param(str(i)): (frozenset(), ())})
+            v = Value() if _safe_param(p) else _param_value(p, i)
             self.bind_param(p, join([v, self.seed(fn.fid, i)]), env)
         env["arguments"] = join(env.get(_param_name(p) or "", Value()) for p in fn.params)
         self.block(fn.body, env, hoist=True)
@@ -2410,6 +2410,8 @@ class Walker:
                     "structuredClone", "JSON.parse", "Object.fromEntries", "Array.from", "Array.of"):
             return join(a.plain() for a in args)
         if method in ("replace", "replaceAll") and owner is not None and len(e[3]) == 2:
+            if _quote_doubled(e[3][0], e[3][1]):  # ' -> '' : testo protetto dentro '...' (SQL, PowerShell)
+                return owner.plain().cleaned({"sql", "shell"})
             left = _left_by_replace(e[3][0], e[3][1])
             if left is not None:
                 return owner.plain().cleaned(safe_with(left))
@@ -2513,7 +2515,27 @@ def _bind(fn: Function, args: list[Value], spread_at: int | None) -> dict[str, V
             bound[str(i)] = args[i]
         elif spread_at is not None and args:
             bound[str(i)] = args[-1]
+        given = bound.get(str(i))
+        for k in _opat_keys(p) if given is not None else ():  # function f({ a, b }): ogni campo per conto suo
+            bound[f"{i}.{k}"] = given.props[k] if given.props and k in given.props else given
     return bound
+
+
+def _opat_keys(p: Node) -> list[str]:
+    """I nomi dei campi di un parametro scritto come oggetto destrutturato (`{ a, b = 1 }`), senza il resto."""
+    while p and p[0] in ("def", "tsprop"):
+        p = p[2]
+    if not p or p[0] != "opat":
+        return []
+    return [prop[1] for prop in p[2] if prop and prop[0] != "rest" and isinstance(prop[1], str)]
+
+
+def _param_value(p: Node, i: int) -> Value:
+    """Il valore di un parametro nel riassunto: Param(i), e per un oggetto destrutturato un Param per ogni campo,
+    cosi' un campo che arriva a un'operazione pericolosa non trascina gli altri campi dell'oggetto passato."""
+    keys = _opat_keys(p)
+    props = {k: Value({Param(f"{i}.{k}"): (frozenset(), ())}) for k in keys} if keys else None
+    return Value({Param(str(i)): (frozenset(), ())}, props=props)
 
 
 def _leading_text(node: Node) -> str:
@@ -2543,6 +2565,20 @@ def _anchored_kinds(pattern: str) -> frozenset:
     """`/^[a-z0-9_-]+$/.test(x)`: the characters the pattern lets through, if it covers the whole text."""
     chars = anchored_chars(pattern)
     return safe_with(chars) if chars else frozenset()
+
+
+def _quote_doubled(pattern: Node, new: Node) -> bool:
+    """`x.replace(/'/g, "''")` o `x.replaceAll('"', '""')`: ogni virgoletta raddoppiata, il modo di SQL e di
+    PowerShell di mettere un testo qualsiasi fra virgolette dello stesso tipo."""
+    if pattern and pattern[0] == "re":
+        if "g" not in pattern[3] or pattern[2] not in ("'", '"', "\\'", '\\"'):
+            return False
+        char = pattern[2][-1]
+    else:
+        char = _text(pattern)
+        if char not in ("'", '"'):
+            return False
+    return _text(new) == char * 2
 
 
 def _left_by_replace(pattern: Node, new: Node) -> str | None:

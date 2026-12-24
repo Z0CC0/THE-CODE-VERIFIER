@@ -1,0 +1,330 @@
+# Pagine delle regole di tauri (strumento interno: le impostazioni di sicurezza delle app Tauri, versione 1 e 2).
+# Formato: vedi src/tcv/pagine.py.
+# In Tauri la finestra mostra una pagina web e la pagina parla con il computer attraverso le API e i comandi che
+# la configurazione le concede: allowlist in tauri.conf.json (v1), capability in src-tauri/capabilities/ o in
+# tauri.conf.json (v2). Se nella pagina finisce uno script estraneo (un testo mostrato come HTML, un pacchetto
+# npm compromesso, un sito remoto caricato nella finestra), quello script ha gli stessi permessi.
+
+[tauri-allowlist-tutto]
+titolo = "La pagina puo' usare tutte le API di Tauri"
+significa = """
+Nella configurazione di Tauri 1 l'allowlist ha "all": true: la pagina dell'app puo' chiamare ogni API di Tauri
+(file, comandi della shell, rete, finestre, appunti, dialoghi), anche quelle che l'app non usa.
+"""
+perche = """
+I permessi di Tauri sono il confine tra la pagina e il computer. Con all: true il confine non c'e': uno script
+che riesce a girare nella pagina legge e scrive file, avvia programmi e manda dati in rete, tutto con i permessi
+di chi usa l'app.
+"""
+correggi = """
+Togliere "all": true e abilitare solo le API che l'app usa davvero, ognuna con lo scope piu' stretto possibile
+(per i file le cartelle dell'app, come $APPDATA). Tauri 2 non ha piu' l'allowlist: passando alla versione 2 i
+permessi si scrivono nelle capability, uno per uno.
+"""
+linguaggio = "json"
+sbagliato = '''
+"tauri": {
+  "allowlist": { "all": true }
+}
+'''
+corretto = '''
+"tauri": {
+  "allowlist": {
+    "dialog": { "open": true },
+    "fs": { "readFile": true, "scope": ["$APPDATA/**"] }
+  }
+}
+'''
+
+[tauri-fs-scope]
+titolo = "La pagina raggiunge tutti i file dell'utente"
+significa = """
+I permessi sui file arrivano a tutto il disco o a tutta la cartella dell'utente: uno scope come **, /**, C:/**,
+$HOME/** (Tauri 1, o una capability di Tauri 2 con uno scope cosi'), oppure un permesso fs con "home" nel nome
+(per esempio fs:allow-home-read-recursive). Gravita' alta se la pagina puo' anche scrivere, cancellare o
+rinominare file, media se puo' solo leggere.
+"""
+perche = """
+Nella cartella dell'utente ci sono le chiavi SSH, i documenti, i dati salvati dei browser, i file di
+configurazione con le password. Uno script finito nella pagina li legge e li manda fuori; se puo' scrivere, li
+cambia o li cancella.
+"""
+correggi = """
+Limitare lo scope alle cartelle dell'app ($APPDATA, $APPCONFIG, $APPLOCALDATA...) o al file preciso che serve.
+Se la persona deve scegliere un file qualsiasi, farlo scegliere con il dialogo di sistema (plugin dialog):
+il file scelto viene aggiunto allo scope solo per quella volta.
+"""
+linguaggio = "json"
+sbagliato = '''
+{
+  "identifier": "main",
+  "windows": ["main"],
+  "permissions": ["core:default", "fs:allow-home-read-recursive", "fs:allow-write-text-file"]
+}
+'''
+corretto = '''
+{
+  "identifier": "main",
+  "windows": ["main"],
+  "permissions": ["core:default", "fs:allow-appdata-read-recursive", "fs:allow-write-text-file"]
+}
+'''
+
+[tauri-asset-scope]
+titolo = "Il protocollo asset legge qualsiasi file"
+significa = """
+Il protocollo asset (gli indirizzi asset:// con cui la pagina mostra immagini e file locali) e' attivo con uno
+scope che copre tutto il disco o tutta la cartella dell'utente (**, $HOME/**...).
+"""
+perche = """
+Con un indirizzo asset:// la pagina carica qualunque file dentro lo scope, senza chiedere niente: uno script
+estraneo puo' leggere cosi' documenti e file di configurazione dell'utente e mandarli fuori.
+"""
+correggi = """
+Restringere lo scope alla cartella dove l'app tiene i file da mostrare (per esempio $APPDATA/immagini/**). Se il
+protocollo asset non serve, spegnerlo.
+"""
+linguaggio = "json"
+sbagliato = '''
+"security": {
+  "assetProtocol": { "enable": true, "scope": ["**"] }
+}
+'''
+corretto = '''
+"security": {
+  "assetProtocol": { "enable": true, "scope": ["$APPDATA/immagini/**"] }
+}
+'''
+
+[tauri-shell]
+titolo = "Un comando della shell accetta argomenti liberi dalla pagina"
+significa = """
+La configurazione permette alla pagina di avviare un programma (allowlist shell in Tauri 1, permessi
+shell:allow-execute o shell:allow-spawn in Tauri 2) e gli argomenti li sceglie la pagina: "args": true, oppure
+un validator che accetta tutto (.*, .+, \\S+...). Gravita' alta se il programma e' un interprete (cmd,
+powershell, sh, bash, python, node...), media per gli altri programmi. I sidecar (programmi inclusi nell'app)
+non contano.
+"""
+perche = """
+Con un interprete e argomenti liberi la pagina esegue qualsiasi comando sul computer: basta che uno script
+estraneo arrivi nella pagina. Con un altro programma la pagina decide cosa fargli fare (quali file aprire,
+dove scrivere, a quali server collegarsi).
+"""
+correggi = """
+Fissare gli argomenti nella configurazione, oppure lasciare liberi solo i pezzi che devono cambiare, ciascuno
+con un validator stretto (per esempio solo un numero, o solo un nome fatto di lettere). Per operazioni
+complesse e' meglio scrivere un comando Rust (#[tauri::command]) che controlla i dati e fa solo quella cosa.
+"""
+linguaggio = "json"
+sbagliato = '''
+{
+  "identifier": "shell:allow-execute",
+  "allow": [{ "name": "esegui", "cmd": "powershell", "args": true }]
+}
+'''
+corretto = '''
+{
+  "identifier": "shell:allow-execute",
+  "allow": [{ "name": "ultimi-commit", "cmd": "git",
+              "args": ["log", "-n", { "validator": "^[0-9]{1,3}$" }] }]
+}
+'''
+
+[tauri-shell-open]
+titolo = "shell.open accetta qualsiasi indirizzo"
+significa = """
+In Tauri 1 l'opzione shell.open e' un'espressione regolare che accetta tutto (.*) o che comprende i file
+locali (file:). shell.open apre un indirizzo con il programma predefinito del sistema.
+"""
+perche = """
+Con true, Tauri apre solo indirizzi http, https, mailto e tel. Con un'espressione larga la pagina puo' aprire
+file locali o indirizzi con protocolli particolari che avviano programmi del sistema: uno script estraneo lo usa
+per lanciare un programma sul computer.
+"""
+correggi = """
+Rimettere "open": true (solo http, https, mailto, tel), oppure un'espressione che accetta solo gli indirizzi che
+servono (per esempio ^https://).
+"""
+linguaggio = "json"
+sbagliato = '''
+"shell": { "open": ".*" }
+'''
+corretto = '''
+"shell": { "open": true }
+'''
+
+[tauri-http-scope]
+titolo = "La pagina puo' chiamare qualsiasi sito"
+significa = """
+Le richieste http di Tauri (allowlist http in Tauri 1, permessi http: in Tauri 2) hanno uno scope che accetta
+qualsiasi indirizzo: *, https://*, https://** e simili.
+"""
+perche = """
+Le richieste fatte con l'API http di Tauri partono dal programma, non dal browser, quindi non hanno i limiti
+del browser (CORS). Con uno scope cosi' uno script estraneo nella pagina puo' mandare a un suo server tutti i
+dati dell'app, o usare il computer per chiamare servizi della rete locale.
+"""
+correggi = """
+Elencare nello scope solo i server che l'app usa davvero, con l'indirizzo completo (https://api.miosito.it/*).
+"""
+linguaggio = "json"
+sbagliato = '''
+{
+  "identifier": "http:default",
+  "allow": [{ "url": "https://*" }]
+}
+'''
+corretto = '''
+{
+  "identifier": "http:default",
+  "allow": [{ "url": "https://api.miosito.it/*" }]
+}
+'''
+
+[tauri-remoto]
+titolo = "Pagine di un sito remoto ricevono i permessi dell'app"
+significa = """
+La configurazione da' a pagine caricate da internet il permesso di chiamare i comandi dell'app: in Tauri 1
+dangerousRemoteDomainIpcAccess o dangerousRemoteUrlIpcAccess (gravita' alta se c'e' anche enableTauriAPI), in
+Tauri 2 una capability con remote.urls (gravita' alta se gli indirizzi contengono * o se la capability ha
+permessi forti come fs, shell, process, http).
+"""
+perche = """
+Chi controlla quel sito, o riesce a inserirvi uno script (un XSS, una libreria compromessa caricata dal sito,
+un dominio scaduto e ricomprato da altri), usa i permessi dell'app sul computer di chi la usa: legge file,
+avvia programmi, manda dati fuori.
+"""
+correggi = """
+Non dare permessi alle pagine remote. L'app mostra le sue pagine locali, e i dati del sito li prende con
+richieste di rete verso un elenco preciso di indirizzi. Se una pagina remota deve davvero comunicare con l'app,
+darle solo permessi innocui, con l'indirizzo esatto (niente *), e controllare nel codice Rust ogni dato che
+arriva.
+"""
+linguaggio = "json"
+sbagliato = '''
+{
+  "identifier": "remoto",
+  "remote": { "urls": ["https://*.miosito.it"] },
+  "windows": ["main"],
+  "permissions": ["fs:default", "shell:allow-open"]
+}
+'''
+corretto = '''
+{
+  "identifier": "main",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
+'''
+
+[tauri-global-tauri]
+titolo = "Le API di Tauri sono a disposizione di ogni script della pagina"
+significa = """
+La configurazione ha withGlobalTauri: true (build.withGlobalTauri in Tauri 1, app.withGlobalTauri in Tauri 2):
+Tauri mette le sue API nell'oggetto globale window.__TAURI__.
+"""
+perche = """
+Un oggetto globale lo vede qualunque script della pagina, anche uno iniettato o arrivato con una libreria
+compromessa: trova subito le API pronte da usare. Da solo non apre permessi nuovi, ma rende piu' facile usare
+quelli che ci sono.
+"""
+correggi = """
+Togliere withGlobalTauri e importare le API dal pacchetto @tauri-apps/api nel codice dell'app: cosi' le usa
+solo il codice che le importa.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+// tauri.conf.json: "app": { "withGlobalTauri": true }
+const { invoke } = window.__TAURI__.core;
+await invoke("salva", { testo });
+'''
+corretto = '''
+// tauri.conf.json: senza withGlobalTauri
+import { invoke } from "@tauri-apps/api/core";
+await invoke("salva", { testo });
+'''
+
+[tauri-csp-modifica]
+titolo = "Tauri non rafforza piu' la CSP della pagina"
+significa = """
+La configurazione ha dangerousDisableAssetCspModification: Tauri non aggiunge piu' alla Content Security Policy
+i nonce e gli hash degli script e degli stili dell'app (con true per tutto, con un elenco per le voci indicate).
+Gravita' media se riguarda gli script, bassa se riguarda solo altre voci (per esempio gli stili).
+"""
+perche = """
+Di solito Tauri scrive nella CSP l'impronta di ogni script dell'app, cosi' uno script aggiunto da altri non
+parte. Spegnendo questa modifica, la CSP deve permettere gli script in altro modo (spesso con 'unsafe-inline'),
+e uno script inserito nella pagina gira.
+"""
+correggi = """
+Togliere dangerousDisableAssetCspModification. Se serviva per una libreria che inserisce stili da sola, limitarlo
+a style-src (elenco ["style-src"]) e lasciare intatti gli script.
+"""
+linguaggio = "json"
+sbagliato = '''
+"security": {
+  "csp": "default-src 'self'",
+  "dangerousDisableAssetCspModification": true
+}
+'''
+corretto = '''
+"security": {
+  "csp": "default-src 'self'",
+  "dangerousDisableAssetCspModification": ["style-src"]
+}
+'''
+
+[tauri-csp]
+titolo = "Nessuna Content Security Policy per le pagine dell'app"
+significa = """
+Nella configurazione di Tauri la CSP (security.csp) manca o vale null. La CSP e' l'elenco di cio' che la pagina
+puo' caricare ed eseguire. Gravita' media se l'app da' alla pagina permessi forti (file, shell, processi, http)
+o usa withGlobalTauri, bassa altrimenti; informativa se le finestre caricano solo siti esterni, perche' la CSP
+di Tauri vale per le pagine dell'app.
+"""
+perche = """
+Senza CSP uno script che finisce nella pagina (un messaggio o un file mostrato come HTML, un pacchetto npm
+compromesso) gira senza limiti e puo' caricare altro codice da internet. In un'app Tauri quello script usa anche
+i permessi che l'app concede alla pagina.
+"""
+correggi = """
+Impostare una CSP stretta, partendo da quella suggerita dalla documentazione di Tauri e aggiungendo solo cio'
+che serve davvero (i server da chiamare in connect-src, le immagini in img-src). Tauri aggiunge da solo le
+impronte degli script dell'app.
+"""
+linguaggio = "json"
+sbagliato = '''
+"app": {
+  "security": { "csp": null }
+}
+'''
+corretto = '''
+"app": {
+  "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
+}
+'''
+
+[tauri-devtools]
+titolo = "Strumenti di sviluppo attivi nella versione distribuita"
+significa = """
+Nel Cargo.toml dell'app la dipendenza tauri ha la feature "devtools": gli strumenti di sviluppo della finestra
+(la console, l'ispezione della pagina) restano disponibili anche nella versione costruita per chi usa l'app.
+"""
+perche = """
+Dagli strumenti di sviluppo chiunque usi il programma puo' chiamare i comandi dell'app con i dati che vuole,
+leggere cio' che la pagina tiene in memoria (token, dati di altri) e cambiare il comportamento della pagina.
+Nelle build di sviluppo Tauri li apre comunque: la feature serve solo a tenerli anche in quelle di rilascio.
+"""
+correggi = """
+Togliere la feature devtools. Se servono per indagare un problema in una versione distribuita, attivarla solo
+in una build apposta (per esempio dietro una feature del progetto), mai in quella pubblicata.
+"""
+linguaggio = "toml"
+sbagliato = '''
+[dependencies]
+tauri = { version = "2", features = ["devtools"] }
+'''
+corretto = '''
+[dependencies]
+tauri = { version = "2", features = [] }
+'''

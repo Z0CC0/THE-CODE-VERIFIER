@@ -1,0 +1,126 @@
+# Pagine delle regole di lychee (link rotti nella documentazione Markdown). Formato: vedi src/tcv/pagine.py.
+# Gli id non sono quelli di lychee: TCV divide i link rotti in quattro gruppi (_classifica in
+# src/tcv/tools/lychee.py). Di default TCV controlla solo i link locali, senza rete: file e cartelle del
+# progetto e ancore verso i titoli, anche nello stesso file. Con [links] online = true controlla anche gli
+# indirizzi internet (mai con --untrusted). I link relativi verso le pagine del sito GitHub (../../issues)
+# non vengono segnalati, e lychee non guarda i link scritti dentro il codice (tra apici inversi o nei blocchi).
+
+[link-esterno-rotto]
+titolo = "Link verso internet che non funziona"
+significa = """
+Un link della documentazione verso un indirizzo internet (https://...) non risponde come dovrebbe: una pagina
+che non esiste piu' (404), un server che non risponde, un nome di dominio che non esiste. Il messaggio riporta
+lo stato ricevuto da lychee.
+
+TCV controlla questi link solo se nella configurazione c'e' [links] online = true (e mai con --untrusted): di
+default non fa richieste in rete e guarda solo i link verso i file del progetto.
+"""
+perche = """
+Chi legge e clicca trova una pagina di errore invece della spiegazione promessa, e la documentazione sembra
+abbandonata. Quando un dominio scade puo' essere ricomprato da altri: il link porta allora su un sito che non
+c'entra niente, a volte truffaldino.
+"""
+correggi = """
+Aprire il link a mano. Se la pagina si e' spostata, mettere l'indirizzo nuovo; se e' sparita, linkare una copia
+(per esempio su web.archive.org) o togliere il link. Un indirizzo d'esempio che non deve essere aperto va
+scritto come codice, tra apici inversi: lychee non lo controlla.
+
+Alcuni siti rifiutano le richieste automatiche (stato 403 o 429) o vogliono un login, mentre dal browser
+funzionano. In quel caso, o se il sito era fermo solo per un momento, il risultato e' un falso allarme:
+soppressione motivata (tcv soppressioni.aggiungi).
+"""
+linguaggio = "testo"
+sbagliato = '''
+<!-- la pagina v1 e' stata tolta dal sito: risponde 404 -->
+Le opzioni sono spiegate nella [documentazione](https://example.com/docs/v1/opzioni).
+'''
+corretto = '''
+Le opzioni sono spiegate nella [documentazione](https://example.com/docs/v2/opzioni).
+'''
+
+[ancora-rotta]
+titolo = "Link a un titolo che non c'e'"
+significa = """
+Un link porta a un punto preciso di un file Markdown, indicato dalla parte dopo # (l'ancora): #installazione
+nello stesso file, oppure guida.md#configurazione in un altro. Nel file di arrivo nessun titolo corrisponde a
+quell'ancora: probabilmente il titolo e' stato rinominato o tolto.
+"""
+perche = """
+Il link si apre ma resta in cima alla pagina, e chi legge non trova la sezione promessa. Succede spesso dopo
+aver cambiato una parola in un titolo: i link costruiti sul titolo vecchio smettono di funzionare senza che
+nessuno se ne accorga.
+"""
+correggi = """
+Scrivere l'ancora come la costruisce GitHub dal titolo: tutto minuscolo, gli spazi diventano trattini, la
+punteggiatura (parentesi, punti, virgole, punti di domanda, apostrofi) si toglie; lettere accentate, trattini e
+trattini bassi restano. "## Come si installa (Windows)" diventa #come-si-installa-windows. Se due titoli sono
+uguali, il secondo diventa #titolo-1, il terzo #titolo-2. Oppure rimettere il titolo com'era.
+
+Il modo piu' rapido per avere l'ancora giusta: aprire il file su GitHub e copiare il link del titolo (il
+simbolo che compare passandoci sopra con il mouse).
+"""
+linguaggio = "testo"
+sbagliato = '''
+## Come si installa (Windows)
+
+Prima di cominciare leggi [l'installazione](#installazione).
+'''
+corretto = '''
+## Come si installa (Windows)
+
+Prima di cominciare leggi [l'installazione](#come-si-installa-windows).
+'''
+
+[file-mancante]
+titolo = "Link a un file che non c'e'"
+significa = """
+Un link (o un'immagine) della documentazione porta a un file o a una cartella del progetto che non esiste:
+probabilmente e' stato spostato, rinominato o cancellato, oppure il percorso e' scritto male.
+"""
+perche = """
+Chi clicca trova una pagina di errore (su GitHub) o niente (sul proprio computer), e un'immagine mancante lascia
+un buco nella pagina. Una guida che rimanda a file spariti fa perdere tempo proprio a chi sta cercando di
+capire.
+"""
+correggi = """
+Correggere il percorso o rimettere il file. Attenzione: un percorso relativo parte dalla cartella del file che
+contiene il link, non dalla cartella principale del progetto. Da docs/guida.md, il CHANGELOG.md della cartella
+principale si raggiunge con ../CHANGELOG.md. Un percorso che comincia con / parte invece dalla cartella
+principale del progetto.
+"""
+linguaggio = "testo"
+sbagliato = '''
+<!-- in docs/guida.md: il percorso parte da docs/, dove CHANGELOG.md non c'e' -->
+Le modifiche di ogni versione sono nel [registro](CHANGELOG.md).
+'''
+corretto = '''
+<!-- in docs/guida.md: si risale di una cartella -->
+Le modifiche di ogni versione sono nel [registro](../CHANGELOG.md).
+'''
+
+[link-locale-rotto]
+titolo = "Link locale che lychee non riesce a controllare"
+significa = """
+Un link verso un file del progetto non funziona per un motivo diverso da "file che non c'e'" o "titolo che non
+c'e'": il messaggio riporta l'errore di lychee. Per esempio un link a una cartella quando il file lychee.toml
+del progetto chiede un file indice (index_files) che la cartella non ha, un percorso che non si riesce a
+trasformare in un indirizzo, o un file che non si riesce a leggere.
+"""
+perche = """
+Come per gli altri link rotti: chi legge clicca e non arriva dove il testo promette, oppure il controllo non
+riesce a dire se il link funziona.
+"""
+correggi = """
+Leggere l'errore di lychee nel messaggio e aprire il link a mano. Per una cartella, linkare direttamente il file
+da mostrare (cartella/README.md) oppure aggiungere il file indice che lychee.toml chiede. Se il link funziona
+davvero (si apre su GitHub e sul computer) ed e' lychee a non capirlo, soppressione motivata (tcv
+soppressioni.aggiungi).
+"""
+linguaggio = "testo"
+sbagliato = '''
+<!-- lychee.toml del progetto: index_files = ["index.md"]; la cartella esempi/ non ha index.md -->
+Gli esempi sono nella [cartella esempi](esempi/).
+'''
+corretto = '''
+Gli esempi sono nella [cartella esempi](esempi/README.md).
+'''

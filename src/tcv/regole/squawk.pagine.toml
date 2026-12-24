@@ -1,0 +1,592 @@
+# Pagine delle regole di squawk (migrazioni SQL di PostgreSQL che bloccano il database). Formato: vedi
+# src/tcv/pagine.py.
+# "Bloccare una tabella": mentre l'istruzione lavora, PostgreSQL non lascia scrivere (o neanche leggere) quella
+# tabella agli altri, e le richieste del programma in produzione restano in attesa. Su una tabella piccola dura
+# un attimo, su una con milioni di righe anche minuti. TCV riporta solo le regole di squawk elencate qui (non
+# quelle di stile, prefer-*), non riporta i blocchi su una tabella creata nello stesso file (e' vuota) e salta
+# i file che si capisce essere di SQLite o MySQL. Cancellazioni e cambi di nome sono avvisi informativi.
+# squawk legge i file senza collegarsi al database e, se non gli si dice altro, considera PostgreSQL 15.
+
+[require-concurrent-index-creation]
+titolo = "Indice creato senza CONCURRENTLY"
+significa = """
+Una migrazione crea un indice (CREATE INDEX o CREATE UNIQUE INDEX) su una tabella che esiste gia', senza
+l'opzione CONCURRENTLY.
+"""
+perche = """
+Per costruire l'indice PostgreSQL legge tutta la tabella e intanto non lascia scrivere nessuno: inserimenti,
+modifiche e cancellazioni del programma in produzione restano in attesa (le letture continuano). Su una tabella
+grande l'attesa dura minuti, e per chi usa il sito e' come se fosse fermo.
+"""
+correggi = """
+Aggiungere CONCURRENTLY: l'indice si costruisce piu' lentamente, ma le scritture continuano. CONCURRENTLY non
+funziona dentro una transazione: molti strumenti di migrazione eseguono ogni file in una transazione, quindi
+mettere l'istruzione in un file da sola o usare l'opzione dello strumento che la esegue fuori transazione (vedi
+ban-concurrent-index-creation-in-transaction). Se la costruzione si interrompe a meta' resta un indice non
+valido: cancellarlo con DROP INDEX CONCURRENTLY e rifarlo.
+
+Su una tabella piccola (poche migliaia di righe) il blocco dura un attimo e si puo' lasciare con una
+soppressione motivata (tcv soppressioni.aggiungi, oppure il commento -- tcv: ignore[nome-regola] seguito dal
+motivo, sulla riga dell'istruzione o su quella sopra).
+"""
+linguaggio = "sql"
+sbagliato = '''
+create index ordini_cliente_idx on ordini (cliente_id);
+'''
+corretto = '''
+create index concurrently ordini_cliente_idx on ordini (cliente_id);
+'''
+
+[require-concurrent-index-deletion]
+titolo = "Indice cancellato senza CONCURRENTLY"
+significa = """
+Una migrazione cancella un indice con DROP INDEX, senza l'opzione CONCURRENTLY.
+"""
+perche = """
+DROP INDEX prende il blocco piu' forte sulla tabella dell'indice: finche' non ha finito nessuno puo' leggere ne'
+scrivere. La cancellazione in se' e' veloce, ma prima deve aspettare che finiscano le query gia' in corso sulla
+tabella, e intanto anche quelle nuove si mettono in coda dietro di lei: basta una query lenta per fermare il
+sito.
+"""
+correggi = """
+Usare DROP INDEX CONCURRENTLY: aspetta le query in corso senza bloccare le altre. Ha qualche limite: un indice
+alla volta, niente CASCADE e, come CREATE INDEX CONCURRENTLY, non funziona dentro una transazione.
+"""
+linguaggio = "sql"
+sbagliato = '''
+drop index ordini_cliente_idx;
+'''
+corretto = '''
+drop index concurrently ordini_cliente_idx;
+'''
+
+[require-concurrent-reindex]
+titolo = "REINDEX senza CONCURRENTLY"
+significa = """
+Una migrazione ricostruisce un indice, o tutti gli indici di una tabella, con REINDEX senza l'opzione
+CONCURRENTLY.
+"""
+perche = """
+Mentre ricostruisce, REINDEX blocca la tabella: le scritture, e le letture che passano da quell'indice, restano
+in attesa finche' non ha finito. Su una tabella grande sono minuti di programma fermo.
+"""
+correggi = """
+Aggiungere CONCURRENTLY (da PostgreSQL 12): costruisce un indice nuovo accanto al vecchio e li scambia alla
+fine, mentre la tabella resta usabile. E' piu' lento, per qualche tempo occupa piu' spazio su disco e non
+funziona dentro una transazione.
+"""
+linguaggio = "sql"
+sbagliato = '''
+reindex index ordini_cliente_idx;
+'''
+corretto = '''
+reindex index concurrently ordini_cliente_idx;
+'''
+
+[require-concurrent-partition-detach]
+titolo = "Partizione staccata senza CONCURRENTLY"
+significa = """
+Una migrazione stacca una partizione da una tabella partizionata (ALTER TABLE ... DETACH PARTITION) senza
+CONCURRENTLY. Una tabella partizionata e' divisa in pezzi, le partizioni: per esempio una per ogni anno.
+"""
+perche = """
+Senza CONCURRENTLY PostgreSQL blocca la tabella intera, tutte le partizioni, in lettura e in scrittura, finche'
+l'operazione non e' finita; e prima di cominciare aspetta le query in corso, mentre quelle nuove si mettono in
+coda.
+"""
+correggi = """
+Aggiungere CONCURRENTLY (da PostgreSQL 14): la tabella resta usabile mentre la partizione si stacca. Non
+funziona dentro una transazione, e nemmeno se la tabella ha una partizione predefinita (DEFAULT).
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table misure detach partition misure_2023;
+'''
+corretto = '''
+alter table misure detach partition misure_2023 concurrently;
+'''
+
+[constraint-missing-not-valid]
+titolo = "Vincolo nuovo controllato subito su tutta la tabella"
+significa = """
+Una migrazione aggiunge un vincolo (un CHECK o una chiave esterna) a una tabella che esiste gia', senza NOT
+VALID; oppure lo aggiunge NOT VALID ma lo convalida (VALIDATE CONSTRAINT) nella stessa transazione.
+"""
+perche = """
+Senza NOT VALID PostgreSQL controlla subito tutte le righe gia' presenti e intanto tiene ferme le scritture
+sulla tabella (con un CHECK anche le letture). Convalidare nella stessa transazione non cambia niente: il blocco
+preso aggiungendo il vincolo dura fino alla fine della transazione, quindi il controllo avviene ancora a tabella
+bloccata.
+"""
+correggi = """
+Due passi, in due migrazioni. Prima ADD CONSTRAINT ... NOT VALID: e' immediato e il vincolo vale da subito per
+le righe nuove e per quelle modificate. Poi, in una migrazione successiva, VALIDATE CONSTRAINT: controlla le
+righe vecchie con un blocco leggero che lascia leggere e scrivere. Se qualche riga vecchia non rispetta il
+vincolo la convalida fallisce: sistemarla prima.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table ordini add constraint quantita_positiva check (quantita > 0);
+'''
+corretto = '''
+-- migrazione 1
+alter table ordini add constraint quantita_positiva check (quantita > 0) not valid;
+
+-- migrazione 2 (un altro file, eseguito dopo)
+alter table ordini validate constraint quantita_positiva;
+'''
+
+[adding-foreign-key-constraint]
+titolo = "Chiave esterna aggiunta senza NOT VALID"
+significa = """
+Una migrazione aggiunge una chiave esterna (FOREIGN KEY ... REFERENCES: ogni valore della colonna deve esistere
+in un'altra tabella) a una tabella che esiste gia', senza NOT VALID; oppure aggiunge una colonna con
+REFERENCES.
+"""
+perche = """
+PostgreSQL controlla tutte le righe e intanto blocca le scritture su tutte e due le tabelle: quella che riceve
+la chiave e quella a cui punta. Per esempio, mentre controlla ordini verso clienti non si possono ne' creare
+ordini ne' registrare clienti nuovi.
+"""
+correggi = """
+Aggiungere la chiave NOT VALID (immediato: vale subito per le righe nuove) e convalidarla con VALIDATE
+CONSTRAINT in una seconda migrazione, con un blocco leggero che lascia leggere e scrivere. Per una colonna nuova:
+prima la colonna senza REFERENCES, poi la chiave NOT VALID, poi la convalida. Le chiavi su una tabella creata
+nello stesso file TCV non le segnala: la tabella e' vuota.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table ordini add constraint ordini_cliente_fk foreign key (cliente_id) references clienti (id);
+'''
+corretto = '''
+-- migrazione 1
+alter table ordini add constraint ordini_cliente_fk
+  foreign key (cliente_id) references clienti (id) not valid;
+
+-- migrazione 2 (un altro file, eseguito dopo)
+alter table ordini validate constraint ordini_cliente_fk;
+'''
+
+[adding-field-with-default]
+titolo = "Colonna nuova con un valore predefinito calcolato"
+significa = """
+Una migrazione aggiunge a una tabella che esiste gia' una colonna il cui valore predefinito (DEFAULT) cambia da
+riga a riga, come gen_random_uuid() o random(); oppure una colonna serial o bigserial, o una colonna calcolata e
+salvata (GENERATED ... STORED).
+"""
+perche = """
+PostgreSQL deve scrivere un valore diverso in ogni riga gia' presente: riscrive tutta la tabella e intanto la
+tiene bloccata del tutto, anche in lettura. Un valore fisso (DEFAULT 0, DEFAULT 'attivo', DEFAULT now()) invece
+non riscrive niente, da PostgreSQL 11 in poi.
+"""
+correggi = """
+Aggiungere la colonna senza DEFAULT, poi impostare il valore predefinito con ALTER COLUMN ... SET DEFAULT (vale
+solo per le righe nuove, nessuna riscrittura), poi riempire le righe vecchie con UPDATE a blocchi di qualche
+migliaio di righe. Se la colonna deve essere NOT NULL, aggiungerlo alla fine come spiega
+adding-not-nullable-field.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table ordini add column codice uuid default gen_random_uuid();
+'''
+corretto = '''
+alter table ordini add column codice uuid;
+alter table ordini alter column codice set default gen_random_uuid();
+-- poi le righe vecchie, a blocchi:
+-- update ordini set codice = gen_random_uuid() where codice is null and id between 1 and 10000;
+'''
+
+[changing-column-type]
+titolo = "Cambio del tipo di una colonna"
+significa = """
+Una migrazione cambia il tipo di una colonna (ALTER COLUMN ... TYPE), per esempio da integer a bigint o da text
+a integer.
+"""
+perche = """
+Quasi sempre PostgreSQL deve riscrivere tutta la tabella e ricostruire gli indici della colonna, tenendola
+bloccata del tutto: niente letture ne' scritture finche' non ha finito. In piu' il codice gia' in uso puo' non
+capire i valori del tipo nuovo.
+"""
+correggi = """
+Per una tabella grande: aggiungere una colonna nuova con il tipo giusto, far scrivere al codice in tutte e due,
+copiare i valori vecchi a blocchi, spostare il codice sulla colonna nuova e togliere la vecchia solo alla fine.
+
+Alcuni cambi non riscrivono la tabella (da varchar a text, da varchar(50) a varchar(100)): squawk li segnala lo
+stesso, e li' basta una soppressione motivata. Lo stesso vale per una tabella piccola, dove il blocco dura poco.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table ordini alter column quantita type bigint;
+'''
+corretto = '''
+-- migrazione 1: la colonna nuova accanto alla vecchia
+alter table ordini add column quantita_grande bigint;
+-- poi il codice scrive in tutte e due e le righe vecchie si copiano a blocchi:
+-- update ordini set quantita_grande = quantita where id between 1 and 10000;
+'''
+
+[adding-not-nullable-field]
+titolo = "SET NOT NULL controllato su tutta la tabella"
+significa = """
+Una migrazione rende obbligatoria una colonna che esiste gia', con ALTER COLUMN ... SET NOT NULL.
+"""
+perche = """
+Prima PostgreSQL controlla che nessuna riga abbia la colonna vuota (NULL): legge tutta la tabella e intanto la
+tiene bloccata del tutto, anche in lettura. Se trova anche un solo valore vuoto la migrazione fallisce. E il
+codice gia' in uso che lascia vuota la colonna comincia a ricevere errori.
+"""
+correggi = """
+Aggiungere prima un vincolo CHECK (colonna IS NOT NULL) NOT VALID: e' immediato e vale subito per le righe
+nuove. Riempire i valori vuoti delle righe vecchie. In una migrazione successiva convalidare il vincolo con
+VALIDATE CONSTRAINT (blocco leggero) e poi dare SET NOT NULL: da PostgreSQL 12 il controllo di tutta la tabella
+viene saltato, perche' il vincolo convalidato lo garantisce gia'. squawk riconosce questo schema se il nome del
+vincolo contiene il nome della colonna.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table clienti alter column email set not null;
+'''
+corretto = '''
+-- migrazione 1
+alter table clienti add constraint clienti_email_not_null check (email is not null) not valid;
+
+-- migrazione 2, dopo aver riempito le email vuote
+alter table clienti validate constraint clienti_email_not_null;
+alter table clienti alter column email set not null;
+'''
+
+[adding-serial-primary-key-field]
+titolo = "Chiave primaria aggiunta a una tabella esistente"
+significa = """
+Una migrazione aggiunge una chiave primaria a una tabella che esiste gia': ADD PRIMARY KEY, oppure una colonna
+nuova con PRIMARY KEY (spesso id serial primary key).
+"""
+perche = """
+Per la chiave PostgreSQL costruisce un indice leggendo tutta la tabella, e intanto la tiene bloccata del tutto,
+anche in lettura. Con una colonna serial nuova deve anche scrivere un numero in ogni riga, cioe' riscrivere la
+tabella.
+"""
+correggi = """
+Costruire prima l'indice con CREATE UNIQUE INDEX CONCURRENTLY (le scritture continuano), poi, in una migrazione
+successiva, trasformarlo in chiave primaria con ADD CONSTRAINT ... PRIMARY KEY USING INDEX: cambia solo la
+descrizione della tabella ed e' immediato. Le colonne della chiave devono essere gia' NOT NULL, altrimenti
+PostgreSQL le controlla riga per riga (vedi adding-not-nullable-field).
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table ordini add primary key (id);
+'''
+corretto = '''
+create unique index concurrently ordini_pkey_idx on ordini (id);
+
+-- migrazione successiva
+alter table ordini add constraint ordini_pkey primary key using index ordini_pkey_idx;
+'''
+
+[disallowed-unique-constraint]
+titolo = "Vincolo UNIQUE aggiunto bloccando la tabella"
+significa = """
+Una migrazione aggiunge un vincolo UNIQUE (valori tutti diversi) a una tabella che esiste gia', con ADD
+CONSTRAINT ... UNIQUE, oppure aggiunge una colonna con UNIQUE.
+"""
+perche = """
+Per il vincolo PostgreSQL costruisce un indice leggendo tutta la tabella, e intanto la tiene bloccata del
+tutto, in lettura e in scrittura.
+"""
+correggi = """
+Costruire prima l'indice con CREATE UNIQUE INDEX CONCURRENTLY (le scritture continuano), poi, in una migrazione
+successiva, collegarlo al vincolo con ADD CONSTRAINT ... UNIQUE USING INDEX, che e' immediato. Per una colonna
+nuova: prima la colonna senza UNIQUE, poi questi due passi. Se ci sono gia' valori doppi la costruzione
+dell'indice fallisce e lascia un indice non valido da cancellare: togliere prima i doppioni.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table clienti add constraint clienti_email_unica unique (email);
+'''
+corretto = '''
+create unique index concurrently clienti_email_unica on clienti (email);
+
+-- migrazione successiva
+alter table clienti add constraint clienti_email_unica unique using index clienti_email_unica;
+'''
+
+[adding-required-field]
+titolo = "Colonna obbligatoria senza valore predefinito"
+significa = """
+Una migrazione aggiunge a una tabella che esiste gia' una colonna NOT NULL senza un valore predefinito
+(DEFAULT).
+"""
+perche = """
+Se la tabella ha gia' delle righe la migrazione fallisce subito: le righe vecchie non hanno un valore per la
+colonna nuova. E anche quando passa (tabella vuota), il codice gia' in uso, che inserisce righe senza sapere
+della colonna nuova, riceve un errore a ogni inserimento.
+"""
+correggi = """
+Dare un valore predefinito fisso (DEFAULT false, DEFAULT 'IT'): da PostgreSQL 11 non riscrive la tabella e la
+colonna resta NOT NULL. Se un valore predefinito sensato non esiste, aggiungere la colonna senza NOT NULL,
+aggiornare il codice perche' la riempia, riempire le righe vecchie e solo alla fine rendere la colonna
+obbligatoria (vedi adding-not-nullable-field). Le colonne aggiunte a una tabella creata nello stesso file TCV
+non le segnala.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table clienti add column paese text not null;
+'''
+corretto = '''
+alter table clienti add column paese text not null default 'IT';
+'''
+
+[ban-concurrent-index-creation-in-transaction]
+titolo = "CREATE INDEX CONCURRENTLY dentro una transazione"
+significa = """
+La migrazione apre una transazione (BEGIN ... COMMIT) e dentro crea un indice con CONCURRENTLY. squawk lo vede
+quando BEGIN e' scritto nel file, oppure quando il progetto gli dice (assume_in_transaction = true nel file
+.squawk.toml) che lo strumento di migrazione esegue gia' ogni file in una transazione.
+"""
+perche = """
+PostgreSQL non permette CONCURRENTLY dentro una transazione: l'istruzione fallisce con un errore e la
+migrazione si ferma a meta', o viene annullata tutta.
+"""
+correggi = """
+Togliere BEGIN e COMMIT intorno a CREATE INDEX CONCURRENTLY, oppure chiudere la transazione (COMMIT) prima di
+creare l'indice. Se lo strumento di migrazione mette da solo ogni file in una transazione, mettere l'indice in
+un file da solo o usare l'opzione dello strumento per eseguirlo fuori transazione. Lo stesso vale per DROP
+INDEX, REINDEX e DETACH PARTITION con CONCURRENTLY.
+"""
+linguaggio = "sql"
+sbagliato = '''
+begin;
+create index concurrently ordini_cliente_idx on ordini (cliente_id);
+commit;
+'''
+corretto = '''
+create index concurrently ordini_cliente_idx on ordini (cliente_id);
+'''
+
+[transaction-nesting]
+titolo = "BEGIN o COMMIT di troppo nella migrazione"
+significa = """
+Nella migrazione le istruzioni di transazione (BEGIN, START TRANSACTION, COMMIT, ROLLBACK, END) sono una
+dentro l'altra: per esempio una BEGIN mentre una transazione e' gia' aperta. Se il progetto dice a squawk
+(assume_in_transaction = true nel file .squawk.toml) che lo strumento di migrazione esegue gia' ogni file in
+una transazione, basta una BEGIN o una COMMIT nel file.
+"""
+perche = """
+PostgreSQL non ha transazioni una dentro l'altra: la seconda BEGIN viene ignorata con un avviso, e la prima
+COMMIT chiude tutto. Le istruzioni che vengono dopo non sono piu' protette: se una fallisce, quelle prima restano
+applicate e il database resta a meta' strada. Lo stesso succede quando il file chiude con COMMIT la transazione
+aperta dallo strumento di migrazione.
+"""
+correggi = """
+Tenere una sola coppia BEGIN ... COMMIT per file, oppure nessuna se lo strumento di migrazione apre gia' la
+transazione da se'.
+"""
+linguaggio = "sql"
+sbagliato = '''
+begin;
+alter table ordini add column nota text;
+begin;
+alter table clienti add column nota text;
+commit;
+commit;
+'''
+corretto = '''
+begin;
+alter table ordini add column nota text;
+alter table clienti add column nota text;
+commit;
+'''
+
+[ban-uncommitted-transaction]
+titolo = "Transazione aperta e mai chiusa"
+significa = """
+La migrazione apre una transazione con BEGIN e non la chiude con COMMIT.
+"""
+perche = """
+Lo strumento di migrazione finisce senza errori, ma quando la connessione si chiude PostgreSQL annulla tutto
+cio' che la transazione conteneva: la migrazione sembra applicata e invece non ha cambiato niente.
+"""
+correggi = """
+Aggiungere COMMIT alla fine; oppure togliere BEGIN, se lo strumento di migrazione apre gia' la transazione da
+se'.
+"""
+linguaggio = "sql"
+sbagliato = '''
+begin;
+alter table ordini add column nota text;
+'''
+corretto = '''
+begin;
+alter table ordini add column nota text;
+commit;
+'''
+
+[ban-truncate-cascade]
+titolo = "TRUNCATE ... CASCADE svuota anche le tabelle collegate"
+significa = """
+Una migrazione svuota una tabella con TRUNCATE ... CASCADE.
+"""
+perche = """
+CASCADE svuota anche tutte le tabelle che hanno una chiave esterna verso quella, poi quelle che puntano a
+queste, e cosi' via a catena. Svuotare clienti con CASCADE cancella anche tutti gli ordini e le righe degli
+ordini, senza che il comando le nomini. Una volta confermato, si torna indietro solo con un backup.
+"""
+correggi = """
+Togliere CASCADE e scrivere tutte le tabelle da svuotare (TRUNCATE a, b, c). Se un'altra tabella punta ancora a
+una di quelle, PostgreSQL rifiuta il comando con un errore invece di svuotarla senza dirlo: e' proprio cio' che
+si vuole.
+"""
+linguaggio = "sql"
+sbagliato = '''
+truncate clienti cascade;
+'''
+corretto = '''
+truncate righe_ordine, ordini, clienti;
+'''
+
+[renaming-column]
+titolo = "Colonna rinominata"
+significa = """
+Una migrazione cambia il nome di una colonna (RENAME COLUMN). E' un avviso informativo: spesso il cambio e'
+voluto.
+"""
+perche = """
+Il codice gia' in uso cerca ancora il nome vecchio e riceve un errore finche' non viene aggiornato. Durante un
+aggiornamento c'e' sempre un momento in cui la migrazione e' gia' fatta e la versione vecchia del programma
+gira ancora; e altri programmi o report che leggono la tabella si rompono senza preavviso.
+"""
+correggi = """
+Se il programma non e' ancora in produzione, o si puo' fermare durante l'aggiornamento, va bene cosi':
+soppressione motivata. Altrimenti in piu' passi: aggiungere la colonna col nome nuovo, far scrivere al codice
+in tutte e due, copiare i valori, spostare il codice sul nome nuovo e togliere la vecchia solo quando nessuno la
+usa piu'. Oppure lasciare il nome nel database e cambiarlo solo nel codice: gli ORM permettono di dare a un
+campo un nome diverso da quello della colonna.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table clienti rename column telefono to cellulare;
+'''
+corretto = '''
+-- migrazione 1: il nome nuovo accanto al vecchio (su una tabella grande, update a blocchi)
+alter table clienti add column cellulare text;
+update clienti set cellulare = telefono;
+-- quando nessun codice usa piu' telefono, una migrazione successiva la toglie
+'''
+
+[renaming-table]
+titolo = "Tabella rinominata"
+significa = """
+Una migrazione cambia il nome di una tabella (ALTER TABLE ... RENAME TO). E' un avviso informativo: spesso il
+cambio e' voluto.
+"""
+perche = """
+Il codice gia' in uso cerca la tabella col nome vecchio e riceve un errore finche' non viene aggiornato,
+compresa la versione del programma che gira ancora mentre la migrazione viene applicata.
+"""
+correggi = """
+Se nessun programma in produzione usa la tabella, va bene cosi': soppressione motivata. Altrimenti dare il nome
+nuovo come vista sulla tabella vecchia: una vista semplice (SELECT * da una sola tabella) accetta anche
+inserimenti e modifiche, quindi il nome vecchio e quello nuovo funzionano tutti e due. Spostare il codice sul
+nome nuovo e rinominare davvero solo alla fine.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table clienti rename to anagrafica;
+'''
+corretto = '''
+-- il nome nuovo arriva come vista: per ora funzionano tutti e due
+create view anagrafica as select * from clienti;
+'''
+
+[ban-drop-column]
+titolo = "Colonna cancellata"
+significa = """
+Una migrazione cancella una colonna (DROP COLUMN). E' un avviso informativo: spesso e' voluto.
+"""
+perche = """
+I dati della colonna si perdono (si recuperano solo da un backup), e il codice che la usa ancora riceve un
+errore, compresa la versione del programma che gira mentre la migrazione viene applicata.
+"""
+correggi = """
+Prima togliere la colonna dal codice e pubblicare quella versione; solo dopo cancellarla, in una migrazione
+successiva. Se i dati possono servire, copiarli prima altrove. Fatto questo, chiudere il risultato con una
+soppressione motivata, come nell'esempio.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table clienti drop column fax;
+'''
+corretto = '''
+-- tcv: ignore[ban-drop-column] fax non e' piu' usato dal codice dalla versione 2.3
+alter table clienti drop column fax;
+'''
+
+[ban-drop-table]
+titolo = "Tabella cancellata"
+significa = """
+Una migrazione cancella una tabella (DROP TABLE). E' un avviso informativo: spesso e' voluto.
+"""
+perche = """
+Tutti i dati della tabella si perdono (si recuperano solo da un backup), e il codice che la usa ancora riceve
+errori.
+"""
+correggi = """
+Controllare che nessun codice usi piu' la tabella e che i dati non servano, oppure copiarli prima altrove.
+Fatto questo, chiudere il risultato con una soppressione motivata, come nell'esempio.
+"""
+linguaggio = "sql"
+sbagliato = '''
+drop table vecchi_ordini;
+'''
+corretto = '''
+-- tcv: ignore[ban-drop-table] sostituita da ordini nella 2.0, i dati sono gia' stati copiati
+drop table vecchi_ordini;
+'''
+
+[ban-drop-database]
+titolo = "Database cancellato da una migrazione"
+significa = """
+Una migrazione contiene DROP DATABASE.
+"""
+perche = """
+Cancella il database intero, con tutte le tabelle e tutti i dati. Le migrazioni partono da sole a ogni
+aggiornamento, a volte anche sul server vero: un nome sbagliato o un collegamento al database sbagliato
+costano tutto.
+"""
+correggi = """
+Togliere DROP DATABASE dalle migrazioni: un database si cancella a mano, controllando prima a quale server si e'
+collegati. Se il file e' uno script che rifa' solo il database locale di prova, chiudere il risultato con una
+soppressione motivata.
+"""
+linguaggio = "sql"
+sbagliato = '''
+drop database negozio;
+'''
+corretto = '''
+-- niente DROP DATABASE nelle migrazioni: il database di prova si cancella a mano
+-- (dropdb negozio_prova), dopo aver controllato a quale server si e' collegati
+'''
+
+[ban-drop-not-null]
+titolo = "La colonna torna ad accettare valori vuoti"
+significa = """
+Una migrazione toglie NOT NULL a una colonna (ALTER COLUMN ... DROP NOT NULL): da adesso la colonna puo'
+restare vuota (NULL). E' un avviso informativo.
+"""
+perche = """
+Il codice che legge la colonna, comprese le funzioni scritte nel database, puo' dare per scontato che ci sia
+sempre un valore: davanti a un NULL fa calcoli sbagliati o si ferma con un errore.
+"""
+correggi = """
+Prima controllare che il codice sappia gestire il valore vuoto, oppure usare al posto di NULL un valore
+speciale che vuol dire "mancante". Fatto questo, chiudere il risultato con una soppressione motivata, come
+nell'esempio.
+"""
+linguaggio = "sql"
+sbagliato = '''
+alter table ordini alter column consegna drop not null;
+'''
+corretto = '''
+-- tcv: ignore[ban-drop-not-null] il codice gestisce gia' le consegne senza data (versione 3.1)
+alter table ordini alter column consegna drop not null;
+'''

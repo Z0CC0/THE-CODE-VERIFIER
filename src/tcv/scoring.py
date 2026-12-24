@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tcv.dedup import CONTROLLI_TIPI, famiglia_tipo
-from tcv.models import SECURITY_CATEGORIES, Category, Finding, Severity, Status
+from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status
 
 WEIGHTS = {
     Severity.CRITICAL: 25.0,
@@ -98,7 +98,7 @@ def priority(f: Finding) -> float:
         p += 8
     if f.trace:
         p += 3
-    if f.baseline == "new":
+    if f.baseline in NUOVI:  # anche un problema tornato
         p += 3
     if f.fiducia == "alta" or (f.fiducia is None and (f.confidence or "").lower() == "high"):
         p += 2

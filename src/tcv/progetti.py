@@ -25,7 +25,7 @@ from pathlib import Path
 
 from tcv import __version__
 from tcv.context import ANALYZED_LANGUAGES
-from tcv.runner import first_line, run, which
+from tcv.runner import SEGRETI_GITHUB, first_line, run, which
 
 SCHEMA = 1
 GITHUB = re.compile(r"^github:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$")
@@ -178,7 +178,7 @@ def aggiorna_clone(progetto: dict) -> str:
         if locale != "false":
             run([git, "config", "--local", "core.autocrlf", "false"], cwd=dest, timeout=60)
         for args in (["fetch", "--quiet", "--depth", "50", "origin"], ["reset", "--quiet", "--hard", "FETCH_HEAD"]):
-            res = run([git, *args], cwd=dest, timeout=600)
+            res = run([git, *args], cwd=dest, timeout=600, segreti=SEGRETI_GITHUB)  # repository privati con gh
             if res.returncode != 0:
                 raise RuntimeError(f"git {args[0]}: {first_line(res.stderr) or res.returncode}")
         if locale != "false":
@@ -191,7 +191,7 @@ def aggiorna_clone(progetto: dict) -> str:
     vicino = clone_locale(m.group("repo"))
     riferimento = ["--reference-if-able", str(vicino), "--dissociate"] if vicino else []
     res = run([git, "clone", "--quiet", "--depth", "50", "-c", "core.autocrlf=false", *riferimento, url, str(dest)],
-              timeout=900)
+              timeout=900, segreti=SEGRETI_GITHUB)
     if res.returncode != 0:
         raise RuntimeError(f"git clone: {first_line(res.stderr) or res.returncode}")
     return "clonato"
@@ -359,6 +359,12 @@ def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
     vals = [v for v in out["andamento"] if isinstance(v, (int, float))]
     out["cambio_sicurezza"] = vals[-1] - vals[-2] if len(vals) >= 2 else None
     out["risolti"] = len((data.get("baseline") or {}).get("resolved_findings") or [])
+    out["tornati"] = (data.get("baseline") or {}).get("returned") or 0
+    sla = data.get("sla") if isinstance(data.get("sla"), dict) else {}
+    out["fuori_sla"] = int(sla.get("fuori") or 0)
+    out["entro_7_giorni_sla"] = int(sla.get("entro_7_giorni") or 0)
+    out["avvisa_sla"] = sla.get("avvisa", True) is not False
+    out["in_scadenza"] = len(data.get("in_scadenza") or [])
     contano = [f for f in attivi if not (f.get("in_test") and f.get("category") not in _SEMPRE)]
     out["primi"] = [{"gravita": f.get("severity"), "file": f.get("path"), "riga": f.get("line"),
                      "strumento": f.get("tool"), "regola": f.get("rule_id"),
@@ -505,6 +511,8 @@ def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
         novita.append(f"{r['nuovi']} nuovi")
     if r.get("risolti"):
         novita.append(f"{r['risolti']} risolti")
+    if r.get("tornati"):
+        novita.append(f"{r['tornati']} tornati")
     testa = (f"<b>{escape(p['nome'])}</b> &middot; sicurezza <b style='color:{_colore(r.get('sicurezza'))}'>"
              f"{r.get('sicurezza', '-')}</b>{freccia} &middot; difetti {r.get('difetti', '-')}"
              + (f" &middot; {', '.join(novita)} dall'ultima verifica" if novita else ""))
@@ -516,6 +524,16 @@ def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
     comandi = "".join(f"<li><code>{escape(c)}</code></li>" for c in r.get("comandi") or [])
     corpo = (f"<p><b>Da guardare per primi</b></p><ol>{primi}</ol>" if primi else "<p>Niente che conti nel punteggio.</p>")
     corpo += f"<p><b>Per sistemare</b></p><ul>{comandi}</ul>" if comandi else ""
+    scadenze = []
+    if r.get("fuori_sla"):
+        scadenze.append(f"<b>{r['fuori_sla']} problemi di sicurezza fuori SLA</b> (oltre i giorni di [sla] dalla "
+                        "prima comparsa)")
+    if r.get("entro_7_giorni_sla"):
+        scadenze.append(f"{r['entro_7_giorni_sla']} escono dallo SLA entro 7 giorni")
+    if r.get("in_scadenza"):
+        scadenze.append(f"{r['in_scadenza']} soppressioni, commenti o verdetti scadono entro 10 giorni "
+                        "(riquadro nel report)")
+    corpo += f"<p class='sla'>{' &middot; '.join(scadenze)}</p>" if scadenze else ""
     if r.get("errore"):
         corpo += f"<p class='err'>Ultima verifica non riuscita: {escape(r['errore'])}</p>"
     return f"<details{' open' if aperto else ''}><summary>{testa}</summary>{grafico}{corpo}</details>"

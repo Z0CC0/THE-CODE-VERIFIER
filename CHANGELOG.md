@@ -10,6 +10,24 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.7] - 2026-12-24
+
+### In breve
+
+Gestione dei risultati e sicurezza di TCV stesso, con idee prese dai progetti simili: eta' e scadenze dei problemi, pull request non fidate che non possono nascondere i propri problemi, segreti nella storia valutati per quanto sono esposti, prova delle API dal vivo.
+
+- **Ambiente degli strumenti**: i programmi lanciati da TCV (collaudi del progetto, `build.rs`, configurazioni ESLint, plugin) non ricevono piu' le variabili con nome o valore da segreto; ognuno riceve per nome solo le sue (`GH_TOKEN` per gh e git, `TRIVY_*` per trivy); per i collaudi c'e' `[ambiente] passa`, mai con `--untrusted`.
+- **Report ripuliti**: i segreti sono coperti in estratti, messaggi, note e passi del percorso dei dati, in ogni formato (prima solo nei risultati di tipo segreto); `--senza-percorsi` toglie i percorsi assoluti dai report da dare ad altri.
+- **Eta' e scadenze (SLA)**: ogni risultato ha il giorno della prima comparsa; `[sla]` (7/30/90/180 giorni per gravita') con "scade il" o "fuori SLA da N giorni" in report e cruscotto, `fail_on_sla` nel gate, avviso Telegram il giorno prima, tempo medio di correzione nel rapporto settimanale.
+- **Problemi tornati**: un problema risolto che ricompare e' "tornato", con la stessa priorita' dei nuovi e la sua sezione.
+- **Scadenze vicine**: soppressioni, commenti `tcv: ignore` e verdetti che scadono entro 10 giorni in `status`, report e cruscotto; `verdetti.aggiungi scade=`.
+- **Configurazione**: `[severita]` per cambiare la gravita' di una regola; `extends` per partire da una configurazione comune.
+- **Pull request non fidate**: con `--untrusted` il `.tcv.toml`, i commenti e i verdetti del repository valgono solo come sono nel ramo di destinazione (`--config-base`), `nosec`/`noqa`/`nosemgrep` sono ignorati, `--require` fa fallire se uno strumento richiesto non gira (anche nell'azione GitHub).
+- **Segreti nella storia Git**: per ogni segreto, in quali rami sta, se e' gia' sul remoto, se e' ancora nel codice, le date; gravita' e consiglio di conseguenza ("riscrivi la storia prima del push" oppure "revoca la chiave"). Corretto anche un difetto: un segreto trovato in un commit vecchio ma ancora nel file prende la riga di adesso, cosi' il commento `tcv: ignore` accanto vale anche se il file e' cambiato sopra.
+- **SARIF**: ogni regola porta la sua pagina in Markdown e `helpUri`; `security-severity` solo per le regole di sicurezza.
+- **Prova delle API**: `tcv api` / `scansioni.api` con Schemathesis su un'API gia' avviata, dal suo schema OpenAPI (errori 500, risposte fuori schema, rotte senza autenticazione); solo su richiesta, mai con `--untrusted`.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (857 verdi).
+
 ## [0.9.6] - 2026-12-24
 
 ### In breve
@@ -23,7 +41,7 @@ Dipendenze e catena di fornitura, con idee prese dai progetti simili: TCV dice q
 - **Catena di fornitura**: lockfile con pacchetti presi fuori dal registro o senza integrita', `--extra-index-url`; regola `dipendenze-senza-attesa` (npm, pnpm, uv, bun, Dependabot) con correzione automatica a 7 giorni che non blocca le versioni corrette appena uscite; il `dependabot.yml` scritto da TCV ha il `cooldown`.
 - **Report**: un aggiornamento per pacchetto ("tar 7.5.24: 22 avvisi, aggiornare a 8.0.2 li chiude tutti"), anche con `risultati.list raggruppa=true`; eccezioni di `osv-scanner.toml` e `fino_alla_correzione` nelle soppressioni; esportazione OpenVEX (`--format vex`) da passare a `trivy --vex`.
 - **Non fatto**: il controllo della salute del repository GitHub (SECURITY.md, aggiornamenti automatici, collaudi in CI) darebbe 3-4 avvisi su ogni progetto: lasciato fuori.
-- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (783 verdi).
 
 ## [0.9.5] - 2026-12-24
 

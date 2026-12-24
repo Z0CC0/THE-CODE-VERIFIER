@@ -141,7 +141,7 @@ class Dati:
                 continue
             if a.get("verdetto") and (f["_verdetto"] or "nessuno") != a["verdetto"]:
                 continue
-            if a.get("solo_nuovi") and f.get("baseline") != "new":
+            if a.get("solo_nuovi") and f.get("baseline") not in ("new", "tornato"):
                 continue
             out.append(f)
         return out
@@ -157,7 +157,7 @@ def _riga(f: dict) -> dict:
             "regola": f"{f.get('tool')}/{f.get('rule_id')}",
             "posizione": (f.get("path") or "-") + (f":{f['line']}" if f.get("line") else ""),
             "messaggio": _pulito(" ".join(str(f.get("message") or "").split()))[:240],
-            "verdetto": f["_verdetto"], "nuovo": f.get("baseline") == "new", "nei_collaudi": bool(f.get("in_test"))}
+            "verdetto": f["_verdetto"], "nuovo": f.get("baseline") in ("new", "tornato"), "nei_collaudi": bool(f.get("in_test"))}
 
 
 def _chiave(f: dict, per: str) -> str:

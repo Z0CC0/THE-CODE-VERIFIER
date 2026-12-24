@@ -113,7 +113,8 @@ class Tool(ABC):
         version = self.version(exe)
         key = None
         if cache is not None and self.cacheable:
-            key = cache.key(self.name, version, exe, self.cache_options(cfg))
+            # con --untrusted alcuni strumenti ignorano i commenti di soppressione: risultati diversi
+            key = cache.key(self.name, version, exe, {**self.cache_options(cfg), "non_fidato": cfg.untrusted})
             hit = cache.get(key)
             if hit is not None:
                 findings, detail = hit

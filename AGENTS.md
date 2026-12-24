@@ -39,8 +39,9 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `scansioni.esegui cambiati=HEAD` | solo i file con modifiche non committate (`cambiati=origin/main` per un ramo, `in_stage=true` per il prossimo commit) |
 | `scansioni.dast indirizzo=http://localhost:3000` | prova dal vivo un sito proprio con ZAP baseline (passiva, serve Docker); gli avvisi entrano nel report. `mostra=true` scrive solo il comando |
 | `scansioni.fuzz funzione=pacchetto.modulo:funzione secondi=60` | prova una funzione Python che legge dati con atheris (esegue il codice del progetto; non su Windows, mai con un progetto non fidato) |
-| `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi; `raggruppa=true` mette gli avvisi della stessa versione di un pacchetto in una voce sola, con la versione che li chiude tutti |
-| `dipendenze.controlla pacchetto=npm:lodash@4.17.21` | prima di installare un pacchetto: vulnerabilità e malware (OSV), età della versione, Scorecard, nomi simili (deps.dev); `data.verdetto` = no, attenzione o ok, `data.motivi` il perché. Manda solo nome e versione del pacchetto |
+| `scansioni.api schema=http://127.0.0.1:8000/openapi.json` | prova un'API gia' avviata dal suo schema OpenAPI con Schemathesis (le richieste possono scrivere dati: solo app proprie in prova; `remoto=true` per un indirizzo che non e' localhost; mai con un progetto non fidato) |
+| `risultati.list gravita=medium da_rivedere=true` | i risultati dal piÃ¹ urgente; filtri per strumento, categoria, percorso, nuovi; `raggruppa=true` mette gli avvisi della stessa versione di un pacchetto in una voce sola, con la versione che li chiude tutti |
+| `dipendenze.controlla pacchetto=npm:lodash@4.17.21` | prima di installare un pacchetto: vulnerabilitÃ  e malware (OSV), etÃ  della versione, Scorecard, nomi simili (deps.dev); `data.verdetto` = no, attenzione o ok, `data.motivi` il perchÃ©. Manda solo nome e versione del pacchetto |
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `risultati.spiega risultato=<id>` | lo stesso risultato spiegato in italiano semplice (senza AI): codice, percorso dei dati a parole, perché è un problema, come correggerlo; da mostrare alla persona così com'è |
 | `regole.list strumento=bandit cerca=pickle` / `regole.read regola=bandit/B608` | le pagine delle regole (dati di TCV, 648): cosa significa, perché, come correggere, esempio sbagliato e corretto; `anche` = le regole di altri strumenti uguali (ruff/S608) |
@@ -109,8 +110,12 @@ si scrive niente e non si stampa niente.
 - `scansioni.esegui verifica_segreti=true` fa chiedere a trufflehog ai servizi (GitHub, AWS, Slack...) se i segreti
   trovati funzionano ancora: li manda a quei servizi, quindi chiedere prima alla persona; con `non_fidato=true` non
   si fa. `immagini=mia-app:latest` analizza con `trivy image` immagini Docker già costruite (senza Docker lo dice).
-- `scansioni.dast` e `scansioni.fuzz` fanno girare qualcosa (un container, il codice del progetto): solo quando la
-  persona lo chiede. Senza Docker o su Windows rispondono con un errore che dice cosa serve.
+- `scansioni.dast`, `scansioni.fuzz` e `scansioni.api` fanno girare qualcosa (un container, il codice del progetto,
+  richieste a un'API in funzione): solo quando la persona lo chiede, e per `scansioni.api` dopo aver chiesto se l'API
+  all'indirizzo e' una sua app in prova. Senza Docker, su Windows o senza Schemathesis rispondono con un errore che
+  dice cosa serve.
+- `tcv status` puo' scrivere su stderr una nota con le soppressioni, i commenti `tcv: ignore` e i verdetti che
+  scadono entro 10 giorni; `verdetti.aggiungi scade=AAAA-MM-GG` mette una scadenza a un verdetto.
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
 - `verdetti.automatici`, `verdetti.triage`, `risultati.chiedi` e `correzioni.proponi_ai` mandano codice o dati ad
   Anthropic e costano: prima `stima=true`; serve il pacchetto `anthropic` (`pip install "the-code-verifier[ai]"`) e
@@ -149,9 +154,9 @@ del percorso dei dati), `peggiori(n)`, `conteggi(per)`, `file_piu_colpiti(n)`, `
 
 | Vista | Colonne |
 |---|---|
-| `risultati` | `id` (impronta), `strumento`, `regola`, `gravita` (critical…info), `rango` (4…0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, existing o null senza confronto), `cwe` (separati da virgola), `anche_da` (altri strumenti che lo segnalano), `corretto_in` (versione con la correzione), `pacchetto`, `confidenza`, `priorita` (ordine di urgenza dei report), `note`, `verdetto` (false_positive, confirmed, uncertain o null), `passi` (lunghezza del percorso dei dati), `epss` (dipendenze: probabilita' di attacco nei prossimi 30 giorni, 0-1, solo con `[dependencies] online`), `kev` (dipendenze: data di ingresso nel catalogo CISA KEV delle vulnerabilita' gia' sfruttate, o null) |
+| `risultati` | `id` (impronta), `strumento`, `regola`, `gravita` (criticalâ€¦info), `rango` (4â€¦0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, tornato, existing o null senza confronto), `cwe` (separati da virgola), `anche_da` (altri strumenti che lo segnalano), `corretto_in` (versione con la correzione), `pacchetto`, `confidenza`, `priorita` (ordine di urgenza dei report), `note`, `verdetto` (false_positive, confirmed, uncertain o null), `passi` (lunghezza del percorso dei dati), `epss` (dipendenze: probabilita' di attacco nei prossimi 30 giorni, 0-1, solo con `[dependencies] online`), `kev` (dipendenze: data di ingresso nel catalogo CISA KEV delle vulnerabilita' gia' sfruttate, o null), `prima_vista` (giorno della prima comparsa), `scade_sla` (giorno in cui esce dallo SLA, null se non ha SLA) |
 | `percorsi` | `risultato` (id), `passo` (da 1), `percorso`, `riga`, `testo`: il percorso dei dati esterni fino al punto pericoloso |
-| `verdetti` | `id` (quello del risultato), `nome`, `verdetto`, `motivo`, `gravita`, `correzione`, `revisore`, `data` |
+| `verdetti` | `id` (quello del risultato), `nome`, `verdetto`, `motivo`, `gravita`, `correzione`, `revisore`, `data`, `scade` (data o versione fino a cui vale, o null) |
 | `scansioni` | `id`, `data` (UTC), `versione`, `commit_git`, `sicurezza` e `difetti` (0-100), `attivi`, `soppressi`, `nuovi`, `risolti`, `da_rivedere`, `critici`, `alti`, `medi`, `bassi`, `info` |
 | `strumenti` | gli strumenti dell'ultima scansione: `nome`, `stato` (ok, missing, failed, skipped), `risultati`, `durata_s`, `versione`, `dettaglio` |
 

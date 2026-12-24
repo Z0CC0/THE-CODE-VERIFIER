@@ -1,4 +1,10 @@
-"""SARIF 2.1.0 output (GitHub code scanning, VS Code SARIF viewer, ...)."""
+"""SARIF 2.1.0 output (GitHub code scanning, VS Code SARIF viewer, ...).
+
+Ogni regola porta la sua pagina (`help`, in testo e in Markdown: cosa significa, perche' e' un problema, come
+correggerla, gli esempi), il link al file delle pagine (`helpUri`) e, solo per le regole di sicurezza, il tag
+`security` e `security-severity` (la gravita' piu' alta tra i suoi risultati): GitHub ordina e filtra gli avvisi di
+code scanning con questi due campi.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +14,41 @@ from typing import Any
 
 from tcv import __version__
 from tcv.engine import ScanResult
-from tcv.models import Severity, Status
+from tcv.models import SECURITY_CATEGORIES, Severity, Status
 
 _LEVEL = {Severity.CRITICAL: "error", Severity.HIGH: "error", Severity.MEDIUM: "warning",
           Severity.LOW: "note", Severity.INFO: "note"}
 _SCORE = {Severity.CRITICAL: "9.5", Severity.HIGH: "8.0", Severity.MEDIUM: "5.5",
           Severity.LOW: "3.0", Severity.INFO: "0.0"}
+_PAGINE_URI = "https://github.com/Z0CC0/THE-CODE-VERIFIER/blob/main/src/tcv/regole/{strumento}.pagine.toml"
+_FENCE = {"testo": "", "csharp": "csharp", "mql": "cpp", "dockerfile": "dockerfile"}
+
+
+def _markdown(p: dict) -> str:
+    """La pagina della regola in Markdown (GitHub la mostra accanto all'avviso)."""
+    righe = [f"**{p['titolo']}**", "", "**Cosa significa**", "", p["significa"], "",
+             "**Perche' e' un problema**", "", p["perche"], "", "**Come correggerlo**", "", p["correggi"]]
+    for titolo, chiave in (("Sbagliato", "sbagliato"), ("Corretto", "corretto")):
+        if p.get(chiave):
+            fence = "````" if "```" in p[chiave] else "```"
+            righe += ["", f"**{titolo}**", "", fence + _FENCE.get(p["linguaggio"], p["linguaggio"]), p[chiave], fence]
+    if p.get("anche"):
+        righe += ["", "Vale anche per: " + ", ".join(f"`{a}`" for a in p["anche"])]
+    return "\n".join(righe)
+
+
+def _regola(f) -> dict:
+    from tcv import pagine
+    rid = f"{f.tool}/{f.rule_id}"
+    regola: dict[str, Any] = {"id": rid, "name": f.rule_id, "shortDescription": {"text": f"{f.tool}: {f.rule_id}"},
+                              "properties": {"tags": [*f.cwe, f.category.value]}}
+    p = pagine.trova(f.tool, f.rule_id)
+    if p:
+        regola["shortDescription"] = {"text": p["titolo"]}
+        regola["fullDescription"] = {"text": p["significa"]}
+        regola["help"] = {"text": pagine.testo(p), "markdown": _markdown(p)}
+        regola["helpUri"] = _PAGINE_URI.format(strumento=p["strumento"])
+    return regola
 
 
 def to_sarif(result: ScanResult) -> dict:
@@ -22,13 +57,13 @@ def to_sarif(result: ScanResult) -> dict:
     for f in result.findings:
         rid = f"{f.tool}/{f.rule_id}"
         if rid not in rules:
-            tags = [c for c in f.cwe] + [f.category.value]
-            rules[rid] = {
-                "id": rid,
-                "name": f.rule_id,
-                "shortDescription": {"text": f"{f.tool}: {f.rule_id}"},
-                "properties": {"tags": tags, "security-severity": _SCORE[f.severity]},
-            }
+            rules[rid] = _regola(f)
+        if f.category in SECURITY_CATEGORIES:  # la gravita' piu' alta tra i risultati della regola
+            prop = rules[rid]["properties"]
+            if "security" not in prop["tags"]:
+                prop["tags"].append("security")
+            if float(_SCORE[f.severity]) > float(prop.get("security-severity", "-1")):
+                prop["security-severity"] = _SCORE[f.severity]
         res: dict[str, Any] = {
             "ruleId": rid,
             "level": _LEVEL[f.severity],
@@ -51,7 +86,7 @@ def to_sarif(result: ScanResult) -> dict:
             res["suppressions"] = [{"kind": "external",
                                     "justification": "; ".join(f.notes)[:1000]}]
         if f.baseline:
-            res["baselineState"] = "new" if f.baseline == "new" else "unchanged"
+            res["baselineState"] = "new" if f.baseline in ("new", "tornato") else "unchanged"
         results.append(res)
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -63,7 +98,8 @@ def to_sarif(result: ScanResult) -> dict:
                 "informationUri": "https://github.com/Z0CC0/THE-CODE-VERIFIER",
                 "rules": list(rules.values()),
             }},
-            "originalUriBaseIds": {"%SRCROOT%": {"uri": result.root.as_uri() + "/"}},
+            **({} if result.senza_percorsi else
+               {"originalUriBaseIds": {"%SRCROOT%": {"uri": result.root.resolve().as_uri() + "/"}}}),
             "results": results,
         }],
     }

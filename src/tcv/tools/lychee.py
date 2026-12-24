@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlparse
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
-from tcv.runner import first_line, run
+from tcv.runner import chiesti, first_line, run
 from tcv.tools.base import Tool, ToolFailure
 
 _DOCUMENTI = (".md", ".markdown")
@@ -65,7 +65,9 @@ class Lychee(Tool):
             base.append("--offline")
         out: list[Finding] = []
         for i in range(0, len(file), 200):  # la riga di comando di Windows ha un limite
-            res = run([*base, *file[i:i + 200]], cwd=ctx.root, timeout=cfg.timeout)
+            # GITHUB_TOKEN: lychee lo usa solo verso github.com, e solo con la rete accesa
+            res = run([*base, *file[i:i + 200]], cwd=ctx.root, timeout=cfg.timeout,
+                      env=chiesti(("GITHUB_TOKEN",)) if online else None)
             if res.timed_out:
                 raise ToolFailure("timeout")
             # 0 tutto bene, 2 link rotti; 1 errore, 3 configurazione sbagliata

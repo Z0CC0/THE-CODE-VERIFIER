@@ -286,7 +286,7 @@ def test_segreti_righe_lunghe_veloci():
     for _ in range(50):
         assert check_line("x" * 1990, True) is None
     assert time.time() - inizio < 2
-    assert check_line('api_key = "Zq8f3kLm9Xw2Rt7Yp4Bv"')[0] == "generic-secret"  # tcv: ignore[generic-api-key] valore finto del collaudo
+    assert check_line('api_key = "Zq8f3kLm9Xw2Rt7Yp4Bv"')[0] == "generic-secret"  # tcv: ignore[generic-api-key,generic-secret] valore finto del collaudo
 
 
 def test_web_riconosce_i_controlli_scritti_in_italiano(tmp_path):

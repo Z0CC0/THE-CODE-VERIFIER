@@ -529,7 +529,12 @@ categoria = "quality"
     from tcv.engine import scan
     r = scan(con_debug, only=["debug-sarif"], cache=False)
     assert [(f.rule_id, f.severity.value, f.category.value) for f in r.findings] == [("pdb", "medium", "quality")]
-    r = scan(con_debug, only=["debug-sarif"], cache=False, untrusted=True)
+    # non fidato: il .tcv.toml del progetto non si usa (dalla 0.9.6), quindi il plugin non c'e' nemmeno
+    with pytest.raises(ValueError, match="debug-sarif"):
+        scan(con_debug, only=["debug-sarif"], cache=False, untrusted=True)
+    # e anche da una configurazione fidata (--config-base) un plugin con --untrusted non parte
+    r = scan(con_debug, only=["debug-sarif"], cache=False, untrusted=True,
+             config_base=str(con_debug / ".tcv.toml"))
     assert r.runs[0].state.value == "skipped" and "non fidato" in r.runs[0].detail and r.findings == []
     assert any("[[plugin]]" in w for w in r.warnings)
 

@@ -130,6 +130,8 @@ class Ruff(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         base = [exe, "check", ".", "--output-format", "json", "--no-cache", "--exit-zero"]
+        if cfg.untrusted:  # ne' i # noqa ne' la configurazione di ruff del progetto (per-file-ignores, exclude)
+            base += ["--ignore-noqa", "--isolated"]
         for e in cfg.exclude:
             base += ["--extend-exclude", e.rstrip("/")]
         res = run([*base, "--select", SELECT], cwd=ctx.root)

@@ -54,3 +54,20 @@ def test_osv_pacchetto_malevolo_critico_senza_sconti(ctx, tmp_path):
     assert f.severity is Severity.CRITICAL and not f.notes
     from tcv.correzioni_dipendenze import obiettivi
     assert obiettivi([f]) == ({}, [])
+
+
+def test_gitleaks_segreto_della_storia_alla_riga_di_adesso(tmp_path):
+    """Un segreto trovato in un commit vecchio ma ancora nel file prende la riga di adesso: cosi' il commento
+    tcv: ignore scritto accanto vale anche quando il file e' cambiato sopra."""
+    from tcv.enrich import SourceCache, apply_inline_suppressions
+    from tcv.models import Finding, Status
+    from tcv.tools.gitleaks import esposizione
+    (tmp_path / "a.py").write_text("x = 1\n\nK = 'Zq8f3kLm9Xw2'  # tcv: ignore[generic-api-key] finto\n",
+                                   encoding="utf-8")
+    ctx = build_context(tmp_path)
+    f = Finding(tool="gitleaks", rule_id="generic-api-key", message="m", severity=Severity.HIGH,
+                category=Category.SECRET, path="a.py", line=10)
+    esposizione([f], [{"File": "a.py", "Secret": "Zq8f3kLm9Xw2", "Commit": ""}], ctx)
+    assert f.line == 3
+    apply_inline_suppressions([f], SourceCache(ctx), tmp_path)
+    assert f.status is Status.SUPPRESSED

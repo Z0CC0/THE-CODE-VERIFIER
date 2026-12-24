@@ -31,6 +31,8 @@ from pathlib import Path
 from typing import Callable
 
 from tcv import __version__
+from tcv import correzioni_sicurezza as _correzioni_sicurezza
+from tcv import correzioni_strumenti as _correzioni_strumenti
 
 PROGRAMMA = "tcv"
 SCHEMA_VERDETTI = 1
@@ -1419,7 +1421,9 @@ def _strumenti_scarica(ctx, p):
 REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato", "installazione-senza-versione",
                        "template-injection", "permessi-workflow", "timeout-mancante", "yaml-load", "shell-fisso",
                        "usedforsecurity", "file-sensibili", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
-                       "vulnerable-dependency"]
+                       "vulnerable-dependency", *_correzioni_sicurezza.REGOLE,
+                       *(r for r in _correzioni_sicurezza.REGOLE_JS if r not in _correzioni_sicurezza.REGOLE),
+                       *_correzioni_strumenti.REGOLE]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
 
 
@@ -1429,7 +1433,8 @@ def _proposte(ctx, cid: str, p) -> tuple[list, list[str]]:
     regole = [x.strip() for x in (p.get("regole") or "").split(",") if x.strip()]
     if any(r not in REGOLE_CORREGGIBILI for r in regole):
         raise ErroreComando(f"{cid}: regole: given {_json(p['regole'])}, accepted: {elenco(REGOLE_CORREGGIBILI)}", "regole")
-    return correzioni.proponi(ctx.dati, getattr(ctx, "risolutori", None), set(regole) or None)
+    return correzioni.proponi(ctx.dati, getattr(ctx, "risolutori", None), set(regole) or None,
+                              untrusted=bool(p.get("non_fidato")))
 
 
 def _ci_leggi(ctx, p):
@@ -1501,6 +1506,7 @@ def _correzioni_applica(ctx, p):
 
     proposte, note = _proposte(ctx, "correzioni.applica", p)
     scelte = p.get("correzioni", "tutte").strip()
+    da_scegliere: list = []
     if scelte != "tutte":
         ids = [x.strip() for x in scelte.split(",") if x.strip()]
         trovate = {c.id: c for c in proposte}
@@ -1509,6 +1515,9 @@ def _correzioni_applica(ctx, p):
             raise ErroreComando(f"correzioni.applica: correzioni: given {_json(scelte)}, accepted: tutte, "
                                 f"{elenco(trovate)}", "correzioni")
         proposte = [trovate[i] for i in ids]
+    else:  # quelle che cambiano cio' che il codice fa in qualche caso solo scelte una per una
+        da_scegliere = [c for c in proposte if not c.sicura]
+        proposte = [c for c in proposte if c.sicura]
     nuovi = correzioni.testi_nuovi(ctx.dati, proposte)
 
     def scrivi(c):
@@ -1520,11 +1529,17 @@ def _correzioni_applica(ctx, p):
     testo = f"applicate {len(proposte) - len(comandi)} correzioni in {len(nuovi)} file"
     if note:
         testo += f" non_corretti={len(note)}"
+    if da_scegliere:
+        testo += f" da_scegliere={len(da_scegliere)}"
     for c in comandi:
         testo += "\nda lanciare" + (f" in {c['cartella']}" if c["cartella"] else "") + ": " + " ".join(c["command"])
+    if da_scegliere:
+        testo += ("\nda scegliere una per una (cambiano cio' che il codice fa in qualche caso), con correzioni=<id>: "
+                  + ", ".join(f"{c.id} ({c.regola} {c.file}:{c.riga})" for c in da_scegliere[:10])
+                  + (f" e altre {len(da_scegliere) - 10}" if len(da_scegliere) > 10 else ""))
     return {"text": testo, "ids": [c.id for c in proposte],
             "data": {"correzioni": [c.to_dict() for c in proposte], "file": sorted(nuovi), "non_corretti": note,
-                     "comandi": comandi}}
+                     "comandi": comandi, "da_scegliere": [c.to_dict() for c in da_scegliere]}}
 
 
 CAMPI_CORREZIONI_AI = ["id", "file", "corregge", "collaudi", "spiegazione"]
@@ -1998,14 +2013,18 @@ definisci("ci.dependabot", summary="scrive .github/dependabot.yml per gli ecosis
 definisci("correzioni.list", summary="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker, "
                                          "dipendenze vulnerabili",
           params={"regole": {"type": "string", "help": "solo queste, separate da virgola: "
-                                                          + ", ".join(REGOLE_CORREGGIBILI)}},
+                                                          + ", ".join(REGOLE_CORREGGIBILI)},
+                  "non_fidato": {"type": "boolean", "help": "progetto non fidato: niente correzioni che eseguono "
+                                                            "codice del progetto (clippy, eslint)"}},
           example={}, run=_correzioni_elenco, read=True, fields=CAMPI_CORREZIONI,
           notes="Interroga GitHub (git ls-remote) e Docker Hub: serve la rete. Le righe che non si possono "
                "correggere sono elencate dopo la lista come «non corretto».")
 definisci("correzioni.applica", summary="applica le correzioni automatiche ai file del progetto",
           params={"correzioni": {"type": "string", "help": "tutte (default) o gli id di correzioni.list, "
                                                                "separati da virgola"},
-                     "regole": {"type": "string", "help": "solo queste regole"}},
+                     "regole": {"type": "string", "help": "solo queste regole"},
+                     "non_fidato": {"type": "boolean", "help": "progetto non fidato: niente correzioni che eseguono "
+                                                               "codice del progetto (clippy, eslint)"}},
           example={"correzioni": "tutte"}, run=_correzioni_applica,
           notes="Modifica i file del progetto (azioni bloccate a uno SHA, versioni fissate, digest delle immagini, "
                "overrides delle dipendenze vulnerabili): provare prima con --dry-run o correzioni.list. Una riga "

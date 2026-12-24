@@ -15,6 +15,7 @@ from tcv.tools.dependencies import Dependencies
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
 from tcv.tools.flow import Flow
+from tcv.tools.flow_js import FlowJS
 from tcv.tools.gitleaks import Gitleaks
 from tcv.tools.guida import Guida
 from tcv.tools.jscpd import Jscpd
@@ -56,7 +57,7 @@ def builtin_tools() -> list[Tool]:
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
+        Secrets(), Flow(), FlowJS(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
         Electron(), PowerShell(), CSharp(), Trading(), Rust(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),

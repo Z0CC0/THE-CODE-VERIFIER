@@ -89,8 +89,10 @@ si scrive niente e non si stampa niente.
 - **Trappole di Windows**: PowerShell rompe le virgolette passate a un `.cmd`, e cmd.exe interpreta `& | < > ^ %` anche
   dentro `nome=valore`. Per liste, oggetti e valori con quei caratteri usare `--params-file` o uno script `run`.
 - `scansioni.esegui` lancia gli strumenti installati: può durare minuti. `non_fidato=true` per un progetto scaricato:
-  salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test); eslint usa
-  allora le regole di TCV invece della configurazione del progetto.
+  salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test, mutazioni);
+  eslint usa allora le regole di TCV invece della configurazione del progetto. `pyright` e `mutazioni` sono spenti di
+  default e partono solo chiesti per nome (`strumenti=pyright`, `strumenti=mutazioni`) o dalle impostazioni
+  (`pyright=true`, `mutazioni=true`); `mutazioni` esegue i collaudi centinaia di volte: chiedere prima alla persona.
 - `scansioni.esegui verifica_segreti=true` fa chiedere a trufflehog ai servizi (GitHub, AWS, Slack...) se i segreti
   trovati funzionano ancora: li manda a quei servizi, quindi chiedere prima alla persona; con `non_fidato=true` non
   si fa. `immagini=mia-app:latest` analizza con `trivy image` immagini Docker già costruite (senza Docker lo dice).

@@ -49,9 +49,12 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "semgrep": {"config", "bundled_rules"},
     "gate": {"fail_on", "only_new", "fail_on_tool_error"},
     "complexity": {"threshold"},
-    "types": {"check_untyped"},
+    "types": {"check_untyped", "pyright"},
     "dependencies": {"online", "licenze_online"},
     "tests": {"enabled", "command", "timeout"},
+    "mutation": {"enabled", "timeout"},
+    "links": {"online"},
+    "todo": {"days"},
     "cache": {"enabled", "ttl_hours", "directory"},
     "trivy": {"misconfig", "immagini"},
     "trufflehog": {"enabled"},
@@ -111,6 +114,8 @@ threshold = 15
 [types]
 # mypy controlla anche le funzioni senza annotazioni di tipo (piu' errori trovati).
 check_untyped = true
+# pyright (vede errori che mypy non vede) anche se il progetto non lo configura (pyrightconfig.json, [tool.pyright]).
+# pyright = false
 
 [dependencies]
 # Interroga PyPI e npm per trovare pacchetti abbandonati, ritirati o deprecati (richiede rete).
@@ -141,6 +146,20 @@ enabled = true
 enabled = false
 # command = ["pytest", "-q", "tests/unit"]   # default: pytest -q
 # timeout = 1800
+
+[mutation]
+# Mutation testing (mutmut per Python, Stryker per JavaScript/TypeScript): cambia il codice a piccoli passi e
+# guarda se i collaudi se ne accorgono. Esegue i collaudi del progetto tante volte: lento, e solo se sicuri.
+enabled = false
+# timeout = 3600
+
+[links]
+# lychee controlla anche i link verso internet nella documentazione (senza: solo file e ancore locali).
+online = false
+
+[todo]
+# TODO, FIXME, XXX e HACK piu' vecchi di questi giorni (data da git blame) vengono segnalati.
+days = 180
 
 # Esempio di soppressione: il motivo e' obbligatorio e compare nel report.
 # [[suppress]]
@@ -184,6 +203,11 @@ class Config:
     tests_enabled: bool = False
     tests_command: list[str] = field(default_factory=list)
     tests_timeout: int = 1800
+    types_pyright: bool = False            # pyright anche se il progetto non lo configura
+    mutation_enabled: bool = False         # mutmut / Stryker: eseguono i collaudi del progetto
+    mutation_timeout: int = 3600
+    links_online: bool = False             # lychee anche sui link verso internet
+    todo_days: int = 180                   # eta' oltre la quale un TODO/FIXME viene segnalato
     bundled_rules: bool = True
     timeout: int = 1800
     jobs: int | None = None
@@ -202,6 +226,8 @@ class Config:
     spotbugs_plugin: str | None = None
     source: Path | None = None
     warnings: list[str] = field(default_factory=list)
+    # Strumenti chiesti per nome (--only, strumenti=...): quelli spenti di default partono lo stesso.
+    richiesti: set[str] = field(default_factory=set)
 
     def effective(self) -> dict:
         """The configuration actually used, for `tcv config` and the report."""
@@ -213,10 +239,13 @@ class Config:
             "gate": {"fail_on": self.gate_fail_on, "only_new": self.gate_only_new,
                      "fail_on_tool_error": self.gate_fail_on_tool_error},
             "complexity": {"threshold": self.complexity_threshold},
-            "types": {"check_untyped": self.types_check_untyped},
+            "types": {"check_untyped": self.types_check_untyped, "pyright": self.types_pyright},
             "dependencies": {"online": self.deps_online, "licenze_online": self.licenze_online},
             "tests": {"enabled": self.tests_enabled, "command": self.tests_command,
                       "timeout": self.tests_timeout},
+            "mutation": {"enabled": self.mutation_enabled, "timeout": self.mutation_timeout},
+            "links": {"online": self.links_online},
+            "todo": {"days": self.todo_days},
             "cache": {"enabled": self.cache_enabled, "ttl_hours": self.cache_ttl_hours,
                       "directory": self.cache_dir},
             "trivy": {"misconfig": self.trivy_misconfig, "immagini": self.trivy_immagini},
@@ -332,6 +361,9 @@ def _from_dict(data: dict) -> Config:
     truffle = data.get("trufflehog", {})
     ts = data.get("typescript", {})
     spot = data.get("spotbugs", {})
+    mutation = data.get("mutation", {})
+    links = data.get("links", {})
+    todo = data.get("todo", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
         tests_cmd = tests_cmd.split()
@@ -361,6 +393,11 @@ def _from_dict(data: dict) -> Config:
         gate_fail_on_tool_error=bool(gate.get("fail_on_tool_error", False)),
         complexity_threshold=_int(complexity.get("threshold", 15), "[complexity].threshold", 1, 1000),
         types_check_untyped=bool(types.get("check_untyped", True)),
+        types_pyright=bool(types.get("pyright", False)),
+        mutation_enabled=bool(mutation.get("enabled", False)),
+        mutation_timeout=_int(mutation.get("timeout", 3600), "[mutation].timeout", 60, 86400),
+        links_online=bool(links.get("online", False)),
+        todo_days=_int(todo.get("days", 180), "[todo].days", 1, 36500),
         deps_online=bool(deps.get("online", False)),
         licenze_online=bool(deps.get("licenze_online", True)),
         tests_enabled=bool(tests.get("enabled", False)),
@@ -444,6 +481,12 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.trivy_immagini:      # nomi scelti dal progetto: trivy li cercherebbe in Docker o in un registro
         ignored.append("[trivy].immagini")
         cfg.trivy_immagini = []
+    if cfg.mutation_enabled:
+        ignored.append("[mutation]")
+        cfg.mutation_enabled = False
+    if cfg.links_online:
+        ignored.append("[links].online")
+        cfg.links_online = False
     if ignored:
         cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
                             f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")

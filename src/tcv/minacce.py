@@ -72,10 +72,8 @@ def cve_di(f: Finding) -> list[str]:
     return sorted({x.upper() for x in [f.rule_id, *f.aliases] if x and CVE.match(x)})
 
 
-def epss(cve: list[str], rete: bool = True) -> dict[str, float]:
-    """CVE -> probabilita' EPSS. Quelle che EPSS non conosce, o se la rete manca, non ci sono."""
-    cache = _leggi("epss.json")
-    adesso = time.time()
+def _epss_in_cache(cve: list[str], cache: dict, adesso: float) -> tuple[dict[str, float], list[str]]:
+    """Dalla cache: (le probabilita' ancora valide, le CVE da chiedere)."""
     out: dict[str, float] = {}
     mancanti = []
     for c in sorted({x.upper() for x in cve if CVE.match(x)}):
@@ -85,23 +83,43 @@ def epss(cve: list[str], rete: bool = True) -> dict[str, float]:
                 out[c] = float(voce["p"])
         else:
             mancanti.append(c)
+    return out, mancanti
+
+
+def _epss_lette(risposta: dict) -> dict[str, float]:
+    """CVE -> probabilita' da una risposta di EPSS; le voci illeggibili si saltano."""
+    trovate: dict[str, float] = {}
+    for r in risposta.get("data") or []:
+        try:
+            trovate[str(r.get("cve", "")).upper()] = float(r.get("epss"))
+        except (TypeError, ValueError):
+            continue
+    return trovate
+
+
+def _epss_dalla_rete(mancanti: list[str], cache: dict, adesso: float, out: dict[str, float]) -> None:
+    """Chiede le CVE mancanti a gruppi; mette le risposte in `out` e in `cache`. Alla prima richiesta fallita si
+    ferma."""
+    for i in range(0, len(mancanti), PER_RICHIESTA):
+        gruppo = mancanti[i:i + PER_RICHIESTA]
+        try:
+            risposta = _get(f"{URL_EPSS}?{urllib.parse.urlencode({'cve': ','.join(gruppo)})}", 5_000_000)
+        except (OSError, ValueError):
+            break
+        trovate = _epss_lette(risposta)
+        for c in gruppo:  # anche quelle sconosciute: non si richiedono per 24 ore
+            cache[c] = {"t": adesso, "p": trovate.get(c)}
+            if c in trovate:
+                out[c] = trovate[c]
+
+
+def epss(cve: list[str], rete: bool = True) -> dict[str, float]:
+    """CVE -> probabilita' EPSS. Quelle che EPSS non conosce, o se la rete manca, non ci sono."""
+    cache = _leggi("epss.json")
+    adesso = time.time()
+    out, mancanti = _epss_in_cache(cve, cache, adesso)
     if mancanti and rete:
-        for i in range(0, len(mancanti), PER_RICHIESTA):
-            gruppo = mancanti[i:i + PER_RICHIESTA]
-            try:
-                risposta = _get(f"{URL_EPSS}?{urllib.parse.urlencode({'cve': ','.join(gruppo)})}", 5_000_000)
-            except (OSError, ValueError):
-                break
-            trovate: dict[str, float] = {}
-            for r in risposta.get("data") or []:
-                try:
-                    trovate[str(r.get("cve", "")).upper()] = float(r.get("epss"))
-                except (TypeError, ValueError):
-                    continue
-            for c in gruppo:  # anche quelle sconosciute: non si richiedono per 24 ore
-                cache[c] = {"t": adesso, "p": trovate.get(c)}
-                if c in trovate:
-                    out[c] = trovate[c]
+        _epss_dalla_rete(mancanti, cache, adesso, out)
         _scrivi("epss.json", cache)
     return out
 
@@ -158,6 +176,30 @@ def _alza(f: Finding, minimo: Severity, perche: str) -> None:
     f.notes.append(f"Gravita' alzata a {nuova.value}: {perche}")
 
 
+def _segna_kev(f: Finding, nel_kev: list[dict]) -> None:
+    """Data di ingresso nel KEV, nota e gravita' almeno high per un risultato gia' sfruttato."""
+    voce = min(nel_kev, key=lambda v: v.get("data") or "9999")
+    f.kev = voce.get("data") or "si'"
+    nota = f"Gia' sfruttata davvero (catalogo CISA KEV, dal {f.kev})"
+    if any(v.get("ransomware") for v in nel_kev):
+        nota += ", usata anche dai ransomware"
+    f.notes.append(nota + ": da aggiornare per prima")
+    _alza(f, Severity.HIGH, "la vulnerabilita' e' gia' stata usata in attacchi veri (catalogo CISA KEV)")
+
+
+def _segna(f: Finding, probabilita: dict[str, float], catalogo: dict[str, dict]) -> None:
+    """EPSS (la piu' alta fra le CVE del risultato) e KEV in un risultato, con le note."""
+    cve = cve_di(f)
+    valori = [probabilita[c] for c in cve if c in probabilita]
+    f.epss = max(valori) if valori else None
+    nel_kev = [catalogo[c] for c in cve if c in catalogo]
+    if nel_kev:
+        _segna_kev(f, nel_kev)
+    if f.epss is not None and f.epss >= EPSS_ALTO:
+        f.notes.append(f"Probabilita' di un attacco nei prossimi 30 giorni: {percentuale(f.epss)} "
+                       "(EPSS di FIRST): sale nell'ordine")
+
+
 def applica(findings: list[Finding], rete: bool = True) -> list[str]:
     """Scrive epss e kev nei risultati delle dipendenze, con le note e la gravita' per il KEV. Restituisce gli
     avvisi da mostrare (fonti non raggiunte)."""
@@ -171,19 +213,5 @@ def applica(findings: list[Finding], rete: bool = True) -> list[str]:
     if not catalogo:
         avvisi.append("catalogo CISA KEV non raggiunto: le vulnerabilita' gia' sfruttate non sono segnate")
     for f in dipendenze:
-        cve = cve_di(f)
-        valori = [probabilita[c] for c in cve if c in probabilita]
-        f.epss = max(valori) if valori else None
-        nel_kev = [catalogo[c] for c in cve if c in catalogo]
-        if nel_kev:
-            voce = min(nel_kev, key=lambda v: v.get("data") or "9999")
-            f.kev = voce.get("data") or "si'"
-            nota = f"Gia' sfruttata davvero (catalogo CISA KEV, dal {f.kev})"
-            if any(v.get("ransomware") for v in nel_kev):
-                nota += ", usata anche dai ransomware"
-            f.notes.append(nota + ": da aggiornare per prima")
-            _alza(f, Severity.HIGH, "la vulnerabilita' e' gia' stata usata in attacchi veri (catalogo CISA KEV)")
-        if f.epss is not None and f.epss >= EPSS_ALTO:
-            f.notes.append(f"Probabilita' di un attacco nei prossimi 30 giorni: {percentuale(f.epss)} "
-                           "(EPSS di FIRST): sale nell'ordine")
+        _segna(f, probabilita, catalogo)
     return avvisi

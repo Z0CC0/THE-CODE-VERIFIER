@@ -78,6 +78,36 @@ def _score(weight: float) -> int:
     return round(100 / (1 + weight / HALF_POINT))
 
 
+def _spinta_fiducia(f: Finding) -> float:
+    if f.fiducia == "alta" or (f.fiducia is None and (f.confidence or "").lower() == "high"):
+        return 2
+    return -2 if f.fiducia == "bassa" else 0
+
+
+def _con_minacce(f: Finding, p: float) -> float:
+    """Dipendenze: gia' sfruttata davvero (CISA KEV) o probabile bersaglio (EPSS di FIRST), vedi tcv.minacce. Le
+    somme nello stesso ordine di sempre: il risultato e' identico fino all'ultima cifra."""
+    if f.kev:
+        p += 6
+    if f.epss is not None:
+        if f.epss >= 0.10:
+            p += 3 + 2 * min(f.epss, 1.0)
+        elif f.epss < 0.01 and not f.kev:
+            p -= 1.5
+    return p
+
+
+# (condizione, punti): le spinte di `priority` che non dipendono da altro
+_SPINTE = (
+    (lambda f: f.category in SECURITY_CATEGORIES, 2),
+    (lambda f: f.category is Category.SECRET, 5),
+    (lambda f: bool(f.fixed_in), 4),
+    (lambda f: bool(f.review) and f.review.get("verdict") == "confirmed", 8),
+    (lambda f: bool(f.trace), 3),
+    (lambda f: f.baseline in NUOVI, 3),  # anche un problema tornato
+)
+
+
 def priority(f: Finding) -> float:
     """Higher = to look at first. Orders every report and the terminal summary.
 
@@ -88,32 +118,13 @@ def priority(f: Finding) -> float:
     10%) goes up, one with EPSS under 1% goes down a little.
     """
     p = f.severity.rank * 10.0
-    if f.category in SECURITY_CATEGORIES:
-        p += 2
-    if f.category is Category.SECRET:
-        p += 5
-    if f.fixed_in:
-        p += 4
-    if f.review and f.review.get("verdict") == "confirmed":
-        p += 8
-    if f.trace:
-        p += 3
-    if f.baseline in NUOVI:  # anche un problema tornato
-        p += 3
-    if f.fiducia == "alta" or (f.fiducia is None and (f.confidence or "").lower() == "high"):
-        p += 2
-    elif f.fiducia == "bassa":
-        p -= 2
+    for condizione, punti in _SPINTE:
+        if condizione(f):
+            p += punti
+    p += _spinta_fiducia(f)
     if f.esposizione == "rete":
         p += 2
-    # dipendenze: gia' sfruttata davvero (CISA KEV) o probabile bersaglio (EPSS di FIRST), vedi tcv.minacce
-    if f.kev:
-        p += 6
-    if f.epss is not None:
-        if f.epss >= 0.10:
-            p += 3 + 2 * min(f.epss, 1.0)
-        elif f.epss < 0.01 and not f.kev:
-            p -= 1.5
+    p = _con_minacce(f, p)
     p += 1.5 * min(len(f.also_reported_by), 3)
     return p
 

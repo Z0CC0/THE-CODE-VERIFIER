@@ -354,6 +354,27 @@ def comando_api(exe: str, schema: str, indirizzo: str | None, esempi: int, carte
 _PUNTO_ST = re.compile(r"^- (ST\d{3}) (.+)$", re.M)
 
 
+def _risultati_api(errore, operazione: str, dove: str, visti: dict[tuple[str, str], Finding]) -> None:
+    """I risultati di un fallimento di Schemathesis su un'operazione, uno per regola nuova, messi in `visti`."""
+    testo = errore.text or ""
+    stato = re.search(r"Received: (\d{3})", testo) or re.search(r"^\[(\d{3})\]", testo, re.M)
+    riproduci = re.search(r"^\s*(curl .+)$", testo, re.M)
+    punti = _PUNTO_ST.findall(testo) or [("", _pulito(errore.get("message") or "fallimento", 80))]
+    regole = [classifica_api(c, t) for c, t in punti]
+    for (codice, titolo), regola in zip(punti, regole, strict=True):
+        if (operazione, regola) in visti:
+            continue
+        if regola == "api-difforme-dallo-schema" and "api-errore-server" in regole:
+            continue  # lo stato 500 non documentato e' lo stesso errore del server: uno basta
+        sev, cat = REGOLE_API[regola]
+        msg = (f"{titolo.strip()}{' (' + codice + ')' if codice else ''} su {operazione} di {dove}"
+               + (f": risposta {stato.group(1)}" if stato else ""))
+        f = Finding(tool="api", rule_id=regola, message=msg, severity=sev, category=cat)
+        if riproduci:
+            f.notes.append("Per riprodurlo: " + _pulito(riproduci.group(1), 400))
+        visti[(operazione, regola)] = f
+
+
 def parse_api(xml_testo: str, dove: str) -> list[Finding]:
     """Il rapporto JUnit di Schemathesis: un risultato per operazione e regola, con come riprodurlo."""
     import xml.etree.ElementTree as ET  # tcv: ignore[B405] rapporto scritto da Schemathesis nella cartella provvisoria
@@ -366,23 +387,7 @@ def parse_api(xml_testo: str, dove: str) -> list[Finding]:
     for caso in radice.iter("testcase"):
         operazione = caso.get("name") or "?"
         for errore in [*caso.iter("failure"), *caso.iter("error")]:
-            testo = errore.text or ""
-            stato = re.search(r"Received: (\d{3})", testo) or re.search(r"^\[(\d{3})\]", testo, re.M)
-            riproduci = re.search(r"^\s*(curl .+)$", testo, re.M)
-            punti = _PUNTO_ST.findall(testo) or [("", _pulito(errore.get("message") or "fallimento", 80))]
-            regole = [classifica_api(c, t) for c, t in punti]
-            for (codice, titolo), regola in zip(punti, regole, strict=True):
-                if (operazione, regola) in visti:
-                    continue
-                if regola == "api-difforme-dallo-schema" and "api-errore-server" in regole:
-                    continue  # lo stato 500 non documentato e' lo stesso errore del server: uno basta
-                sev, cat = REGOLE_API[regola]
-                msg = (f"{titolo.strip()}{' (' + codice + ')' if codice else ''} su {operazione} di {dove}"
-                       + (f": risposta {stato.group(1)}" if stato else ""))
-                f = Finding(tool="api", rule_id=regola, message=msg, severity=sev, category=cat)
-                if riproduci:
-                    f.notes.append("Per riprodurlo: " + _pulito(riproduci.group(1), 400))
-                visti[(operazione, regola)] = f
+            _risultati_api(errore, operazione, dove, visti)
     return list(visti.values())
 
 

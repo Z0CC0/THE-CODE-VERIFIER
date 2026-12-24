@@ -801,22 +801,25 @@ def _cosa(cosa: dict) -> dict:
     return {"text": testo_cosa(cosa), "data": cosa, "ids": [cosa["id"]]}
 
 
+# i filtri di risultati.list, nell'ordine: parametro -> tiene(risultato, valore)
+_FILTRI_RISULTATI = (
+    ("gravita", lambda f, v: _RANK.get(f.get("severity"), 0) >= _RANK[v]),
+    ("strumento", lambda f, v: str(f.get("tool", "")).lower() == v.lower()),
+    ("categoria", lambda f, v: str(f.get("category", "")).lower() == v.lower()),
+    ("percorso", lambda f, v: str(f.get("path") or "").startswith(v.replace("\\", "/"))),
+    ("nuovi", lambda f, v: f.get("baseline") in ("new", "tornato")),
+    ("da_rivedere", lambda f, v: f.get("status") == "active" and not f.get("review")),
+)
+
+
 def _risultati_elenco(ctx, p):
     cose = ctx.lista("risultati")
     stato = p.get("stato", "attivi")
     if stato != "tutti":
         cose = [f for f in cose if (f.get("status") == "active") == (stato == "attivi")]
-    if p.get("gravita"):
-        cose = [f for f in cose if _RANK.get(f.get("severity"), 0) >= _RANK[p["gravita"]]]
-    for chiave, campo in (("strumento", "tool"), ("categoria", "category")):
+    for chiave, tiene in _FILTRI_RISULTATI:
         if p.get(chiave):
-            cose = [f for f in cose if str(f.get(campo, "")).lower() == p[chiave].lower()]
-    if p.get("percorso"):
-        cose = [f for f in cose if str(f.get("path") or "").startswith(p["percorso"].replace("\\", "/"))]
-    if p.get("nuovi"):
-        cose = [f for f in cose if f.get("baseline") in ("new", "tornato")]
-    if p.get("da_rivedere"):
-        cose = [f for f in cose if f.get("status") == "active" and not f.get("review")]
+            cose = [f for f in cose if tiene(f, p[chiave])]
     if p.get("raggruppa"):
         cose = _per_pacchetto(cose)
     return _lista(cose, CAMPI_RISULTATI)
@@ -1428,9 +1431,7 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
     _controlla_verdetti(ctx, cid)
     if ctx.report is None:
         return {"text": "giudicati niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"verdetti": []}}
-    for nome, lo, hi in (("limite", 0, 500), ("paralleli", 1, 16), ("attendi", 0, 1440)):
-        if nome in p and not lo <= p[nome] <= hi:
-            raise ErroreComando(f"{cid}: {nome}: given {p[nome]}, accepted: da {lo} a {hi}", nome)
+    _controlla_intervalli(cid, p, (("limite", 0, 500), ("paralleli", 1, 16), ("attendi", 0, 1440)))
     modello, client, locale = _fornitore_ai(ctx, cid, p, autoreview.MODELLO)
     giro = _GiroAI(cid, modello)
     sforzo = p.get("sforzo", autoreview.SFORZO)
@@ -1440,11 +1441,9 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
         giro.parti.append("modello locale: niente Batch API, chiesto subito")
     solo_stima = bool(p.get("stima") or ctx.prova)
     pendente = _stato_batch(ctx)
-    in_attesa: set[str] = set()
-    if pendente and not solo_stima:  # prima si ritira cio' che e' gia' stato pagato
-        in_attesa = _ritira_lotto(ctx, giro, pendente, p.get("attendi", 0) if batch else 0)
-        if in_attesa and batch:  # un lotto alla volta
-            return giro.risultato()
+    in_attesa = _ritira_pendente(ctx, giro, pendente, p, solo_stima, batch)
+    if in_attesa and batch:  # un lotto alla volta
+        return giro.risultato()
     risultati = ctx.lista("risultati")
     scelti = autoreview.da_rivedere(risultati, ctx.lista("verdetti"), p.get("gravita", autoreview.GRAVITA_MINIMA),
                                     p.get("strumento"), p.get("percorso"), p.get("limite", 30), nuovi=nuovi,
@@ -1454,20 +1453,41 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
     senza_confronto = nuovi and not any(f.get("baseline") for f in risultati)
     if solo_stima:
         return _stima_ai(lotti, giro.modello, sforzo, batch, not p.get("stima"), senza_confronto, pendente)
+    _chiedi_verdetti(ctx, p, giro, lotti, len(scelti), sforzo, batch, nuovi, locale, client)
+    if senza_confronto and scelti:
+        giro.parti.append("nessun confronto con la scansione prima: contano tutti come nuovi")
+    return giro.risultato()
+
+
+def _controlla_intervalli(cid: str, p, intervalli) -> None:
+    """I parametri numerici dentro i loro limiti: (nome, minimo, massimo), nell'ordine."""
+    for nome, lo, hi in intervalli:
+        if nome in p and not lo <= p[nome] <= hi:
+            raise ErroreComando(f"{cid}: {nome}: given {p[nome]}, accepted: da {lo} a {hi}", nome)
+
+
+def _ritira_pendente(ctx, giro: _GiroAI, pendente: dict | None, p, solo_stima: bool, batch: bool) -> set[str]:
+    """Prima si ritira cio' che e' gia' stato pagato (non con una stima): gli id ancora in attesa."""
+    if not pendente or solo_stima:
+        return set()
+    return _ritira_lotto(ctx, giro, pendente, p.get("attendi", 0) if batch else 0)
+
+
+def _chiedi_verdetti(ctx, p, giro: _GiroAI, lotti, n_scelti: int, sforzo: str, batch: bool, nuovi: bool,
+                     locale: bool, client) -> None:
+    """I lotti con la Batch API, o subito; niente da mandare: una riga che lo dice."""
+    from tcv import autoreview
     if batch and lotti:
-        _manda_lotto(ctx, giro, lotti, len(scelti), sforzo, p.get("attendi", 0))
+        _manda_lotto(ctx, giro, lotti, n_scelti, sforzo, p.get("attendi", 0))
     elif not batch:
         try:  # il server locale serve una richiesta alla volta: in parallelo scadrebbero i tempi
             esito = autoreview.esegui(lotti, giro.modello, sforzo, p.get("paralleli", 1 if locale else 4),
                                       client=client)
         except autoreview.ErroreRevisione as exc:
-            raise ErroreComando(f"{cid}: {exc}") from None
+            raise ErroreComando(f"{giro.cid}: {exc}") from None
         giro.aggiungi(ctx, esito, giro.modello, "giudicati")
     elif not giro.parti:
         giro.parti.append("inviato niente: nessun risultato da rivedere" + (" tra i nuovi" if nuovi else ""))
-    if senza_confronto and scelti:
-        giro.parti.append("nessun confronto con la scansione prima: contano tutti come nuovi")
-    return giro.risultato()
 
 
 def _togli(path: Path) -> bool:
@@ -1626,19 +1646,7 @@ def _correzioni_applica(ctx, p):
     from tcv import correzioni
 
     proposte, note = _proposte(ctx, "correzioni.applica", p)
-    scelte = p.get("correzioni", "tutte").strip()
-    da_scegliere: list = []
-    if scelte != "tutte":
-        ids = [x.strip() for x in scelte.split(",") if x.strip()]
-        trovate = {c.id: c for c in proposte}
-        mancanti = [i for i in ids if i not in trovate]
-        if mancanti or not ids:
-            raise ErroreComando(f"correzioni.applica: correzioni: given {_json(scelte)}, accepted: tutte, "
-                                f"{elenco(trovate)}", "correzioni")
-        proposte = [trovate[i] for i in ids]
-    else:  # quelle che cambiano cio' che il codice fa in qualche caso solo scelte una per una
-        da_scegliere = [c for c in proposte if not c.sicura]
-        proposte = [c for c in proposte if c.sicura]
+    proposte, da_scegliere = _correzioni_scelte(proposte, p.get("correzioni", "tutte").strip())
     nuovi = correzioni.testi_nuovi(ctx.dati, proposte)
 
     def scrivi(c):
@@ -1647,6 +1655,25 @@ def _correzioni_applica(ctx, p):
     if nuovi:
         ctx.file_nuovi.append(scrivi)
     comandi = [{"command": c.comando, "cartella": c.cartella} for c in proposte if c.comando]
+    return {"text": _testo_applicate(proposte, nuovi, note, comandi, da_scegliere), "ids": [c.id for c in proposte],
+            "data": {"correzioni": [c.to_dict() for c in proposte], "file": sorted(nuovi), "non_corretti": note,
+                     "comandi": comandi, "da_scegliere": [c.to_dict() for c in da_scegliere]}}
+
+
+def _correzioni_scelte(proposte: list, scelte: str) -> tuple[list, list]:
+    """(da applicare, da scegliere una per una): con «tutte» solo le sicure, le altre si applicano solo per id."""
+    if scelte == "tutte":  # quelle che cambiano cio' che il codice fa in qualche caso solo scelte una per una
+        return [c for c in proposte if c.sicura], [c for c in proposte if not c.sicura]
+    ids = [x.strip() for x in scelte.split(",") if x.strip()]
+    trovate = {c.id: c for c in proposte}
+    mancanti = [i for i in ids if i not in trovate]
+    if mancanti or not ids:
+        raise ErroreComando(f"correzioni.applica: correzioni: given {_json(scelte)}, accepted: tutte, "
+                            f"{elenco(trovate)}", "correzioni")
+    return [trovate[i] for i in ids], []
+
+
+def _testo_applicate(proposte: list, nuovi, note: list[str], comandi: list[dict], da_scegliere: list) -> str:
     testo = f"applicate {len(proposte) - len(comandi)} correzioni in {len(nuovi)} file"
     if note:
         testo += f" non_corretti={len(note)}"
@@ -1658,9 +1685,7 @@ def _correzioni_applica(ctx, p):
         testo += ("\nda scegliere una per una (cambiano cio' che il codice fa in qualche caso), con correzioni=<id>: "
                   + ", ".join(f"{c.id} ({c.regola} {c.file}:{c.riga})" for c in da_scegliere[:10])
                   + (f" e altre {len(da_scegliere) - 10}" if len(da_scegliere) > 10 else ""))
-    return {"text": testo, "ids": [c.id for c in proposte],
-            "data": {"correzioni": [c.to_dict() for c in proposte], "file": sorted(nuovi), "non_corretti": note,
-                     "comandi": comandi, "da_scegliere": [c.to_dict() for c in da_scegliere]}}
+    return testo
 
 
 CAMPI_CORREZIONI_AI = ["id", "file", "corregge", "collaudi", "spiegazione"]
@@ -1684,20 +1709,13 @@ def _voce_ai(v: dict) -> dict:
 
 
 def _correzioni_proponi_ai(ctx, p):
-    from tcv import autoreview, correzioni_ai
+    from tcv import correzioni_ai
 
     if ctx.report is None:
         return {"text": "proposto niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"proposte": []}}
-    if "limite" in p and not 0 <= p["limite"] <= 50:
-        raise ErroreComando(f"correzioni.proponi_ai: limite: given {p['limite']}, accepted: da 0 a 50", "limite")
-    if "tentativi" in p and not 1 <= p["tentativi"] <= correzioni_ai.TENTATIVI:
-        raise ErroreComando(f"correzioni.proponi_ai: tentativi: given {p['tentativi']}, accepted: da 1 a "
-                            f"{correzioni_ai.TENTATIVI}", "tentativi")
+    _controlla_intervalli("correzioni.proponi_ai", p, (("limite", 0, 50), ("tentativi", 1, correzioni_ai.TENTATIVI)))
     tentativi = p.get("tentativi", correzioni_ai.TENTATIVI)
-    ids = [x.strip().lower() for x in (p.get("risultati") or "").split(",") if x.strip()] or None
-    if ids and any(len(i) < 4 for i in ids):
-        raise ErroreComando("correzioni.proponi_ai: risultati: given " + _json(p["risultati"]) + ", accepted: id dei "
-                            "risultati (almeno 4 caratteri), separati da virgola", "risultati")
+    ids = _ids_da_correggere(p)
     modello, client, locale = _fornitore_ai(ctx, "correzioni.proponi_ai", p, correzioni_ai.MODELLO)
     sforzo = p.get("sforzo", correzioni_ai.SFORZO)
     risultati = ctx.lista("risultati")
@@ -1708,12 +1726,7 @@ def _correzioni_proponi_ai(ctx, p):
                             "risultati attivi con file e riga, non segreti ne' dipendenze (risultati.list)",
                             "risultati")
     if p.get("stima") or ctx.prova:
-        s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti), modello, sforzo, tentativi)
-        perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
-        massimo = (f" (fino a {autoreview.dollari(s['costo_massimo_usd'])} se ogni correzione va riprovata "
-                   f"{tentativi - 1} volte)") if tentativi > 1 and s.get("costo_massimo_usd") else ""
-        return {"text": f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello} "
-                        f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}{massimo}: {perche}", "data": s}
+        return _stima_correzioni_ai(ctx, p, scelti, modello, sforzo, tentativi)
     if not scelti:
         return {"text": "proposto niente: nessun problema confermato o grave da correggere (prima "
                         "verdetti.automatici, oppure risultati=<id>)", "data": {"proposte": [], "scartate": []}}
@@ -1723,6 +1736,35 @@ def _correzioni_proponi_ai(ctx, p):
                                       client=client, paralleli=1 if locale else 4, tentativi=tentativi)
     except correzioni_ai.ErroreCorrezione as exc:
         raise ErroreComando(f"correzioni.proponi_ai: {exc}") from None
+    _salva_proposte_ai(ctx, esito, risultati)
+    costo = esito.uso.costo(modello)
+    return {"text": _testo_proposte_ai(esito, costo), "ids": [v["id"] for v in esito.proposte],
+            "data": {"proposte": esito.proposte, "scartate": esito.scartate, "note": esito.note,
+                     "costo_usd": round(costo, 4) if costo is not None else None}}
+
+
+def _ids_da_correggere(p) -> list[str] | None:
+    """risultati=<id>,<id>: gli id scelti (almeno 4 caratteri), None se non dati."""
+    ids = [x.strip().lower() for x in (p.get("risultati") or "").split(",") if x.strip()] or None
+    if ids and any(len(i) < 4 for i in ids):
+        raise ErroreComando("correzioni.proponi_ai: risultati: given " + _json(p["risultati"]) + ", accepted: id dei "
+                            "risultati (almeno 4 caratteri), separati da virgola", "risultati")
+    return ids
+
+
+def _stima_correzioni_ai(ctx, p, scelti, modello: str, sforzo: str, tentativi: int) -> dict:
+    from tcv import autoreview, correzioni_ai
+    s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti), modello, sforzo, tentativi)
+    perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
+    massimo = (f" (fino a {autoreview.dollari(s['costo_massimo_usd'])} se ogni correzione va riprovata "
+               f"{tentativi - 1} volte)") if tentativi > 1 and s.get("costo_massimo_usd") else ""
+    return {"text": f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello} "
+                    f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}{massimo}: {perche}", "data": s}
+
+
+def _salva_proposte_ai(ctx, esito, risultati: list[dict]) -> None:
+    """I nomi dei risultati nelle proposte; il file delle proposte scritto (o tolto se non ce ne sono) al commit."""
+    from tcv import correzioni_ai
     stato_file = ctx.dati / REPORT_DIR / correzioni_ai.STATO
     nomi = {f["id"]: f.get("nome") for f in risultati}
     for prop in esito.proposte:
@@ -1736,7 +1778,10 @@ def _correzioni_proponi_ai(ctx, p):
             return [stato_file]
         return [stato_file] if _togli(stato_file) else []
     ctx.file_nuovi.append(scrivi)
-    costo = esito.uso.costo(modello)
+
+
+def _testo_proposte_ai(esito, costo) -> str:
+    from tcv import autoreview
     righe = [f"proposte {len(esito.proposte)} correzioni provate, scartate {len(esito.scartate)} "
              f"richieste={esito.uso.lotti} {esito.uso.token_testo()} costo={autoreview.dollari(costo)}"]
     righe += [f"proposta {v['id']} {v['file']}: corregge {_voce_ai(v)['corregge']} (collaudi: "
@@ -1746,9 +1791,7 @@ def _correzioni_proponi_ai(ctx, p):
     righe += esito.note
     if esito.proposte:
         righe.append("applicarle con correzioni.applica_ai (o tcv fix --ai), dopo aver letto il diff")
-    return {"text": "\n".join(righe), "ids": [v["id"] for v in esito.proposte],
-            "data": {"proposte": esito.proposte, "scartate": esito.scartate, "note": esito.note,
-                     "costo_usd": round(costo, 4) if costo is not None else None}}
+    return "\n".join(righe)
 
 
 def _correzioni_elenco_ai(ctx, p):
@@ -1758,16 +1801,7 @@ def _correzioni_elenco_ai(ctx, p):
 def _correzioni_applica_ai(ctx, p):
     from tcv import correzioni, correzioni_ai
 
-    proposte = _correzioni_ai_salvate(ctx)
-    scelte = (p.get("correzioni") or "tutte").strip()
-    if scelte != "tutte":
-        ids = [x.strip() for x in scelte.split(",") if x.strip()]
-        trovate = {v["id"]: v for v in proposte}
-        if not ids or any(i not in trovate for i in ids):
-            raise ErroreComando(f"correzioni.applica_ai: correzioni: given {_json(scelte)}, accepted: tutte, "
-                                f"{elenco(trovate) if trovate else 'nessuna proposta (prima correzioni.proponi_ai)'}",
-                                "correzioni")
-        proposte = [trovate[i] for i in ids]
+    proposte = _proposte_ai_scelte(_correzioni_ai_salvate(ctx), (p.get("correzioni") or "tutte").strip())
     nuovi, note = correzioni_ai.testi_nuovi(ctx.dati, proposte)
     fatte = [v for v in proposte if v["file"] in nuovi]
     if nuovi:
@@ -1786,6 +1820,24 @@ def _correzioni_applica_ai(ctx, p):
                 _togli(stato_file)
             return [*scritti, stato_file]
         ctx.file_nuovi.append(scrivi)
+    return {"text": _testo_applicate_ai(fatte, nuovi, note), "ids": [v["id"] for v in fatte],
+            "data": {"correzioni": [_voce_ai(v) for v in fatte], "file": sorted(nuovi), "saltate": note}}
+
+
+def _proposte_ai_scelte(proposte: list[dict], scelte: str) -> list[dict]:
+    """Le proposte salvate da applicare: tutte, o quelle con gli id dati (errore se un id non c'e')."""
+    if scelte == "tutte":
+        return proposte
+    ids = [x.strip() for x in scelte.split(",") if x.strip()]
+    trovate = {v["id"]: v for v in proposte}
+    if not ids or any(i not in trovate for i in ids):
+        raise ErroreComando(f"correzioni.applica_ai: correzioni: given {_json(scelte)}, accepted: tutte, "
+                            f"{elenco(trovate) if trovate else 'nessuna proposta (prima correzioni.proponi_ai)'}",
+                            "correzioni")
+    return [trovate[i] for i in ids]
+
+
+def _testo_applicate_ai(fatte: list[dict], nuovi, note: list[str]) -> str:
     autori = sorted({"del modello locale" if str(v.get("modello") or "").startswith("locale:") else "di Claude"
                      for v in fatte}) or ["di Claude"]
     testo = f"applicate {len(fatte)} correzioni {' e '.join(autori)} in {len(nuovi)} file"
@@ -1793,8 +1845,7 @@ def _correzioni_applica_ai(ctx, p):
         testo += "\n" + "\n".join(f"saltata: {n}" for n in note)
     if fatte:
         testo += "\nrilanciare scansioni.esegui per vedere i risultati aggiornati"
-    return {"text": testo, "ids": [v["id"] for v in fatte],
-            "data": {"correzioni": [_voce_ai(v) for v in fatte], "file": sorted(nuovi), "saltate": note}}
+    return testo
 
 
 def _impostazioni_leggi(ctx, p):

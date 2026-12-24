@@ -71,6 +71,21 @@ def informazioni(pacchetti: list[tuple[str, str, str]], rete: bool = True) -> di
     conosce, o se la rete manca, semplicemente non ci sono."""
     cache = _leggi_cache()
     adesso = time.time()
+    out, mancanti = _versioni_in_cache(pacchetti, cache, adesso)
+    if mancanti and rete:
+        for i in range(0, len(mancanti), PER_RICHIESTA):
+            gruppo = mancanti[i:i + PER_RICHIESTA]
+            corpo: dict = {"requests": [{"versionKey": {"system": SISTEMI[e], "name": n, "version": v}}
+                                        for e, n, v in gruppo]}
+            for risposta in _pagine(_post, corpo):
+                _leggi_versioni(risposta, adesso, cache, out)
+        _scrivi_cache(cache)
+    return out
+
+
+def _versioni_in_cache(pacchetti: list[tuple[str, str, str]], cache: dict,
+                       adesso: float) -> tuple[dict[str, dict], list[tuple[str, str, str]]]:
+    """Le voci ancora valide della cache, e i pacchetti da chiedere (solo ecosistemi noti, con la versione)."""
     out: dict[str, dict] = {}
     mancanti = []
     for eco, nome, ver in pacchetti:
@@ -82,36 +97,41 @@ def informazioni(pacchetti: list[tuple[str, str, str]], rete: bool = True) -> di
             out[k] = voce
         else:
             mancanti.append((eco, nome, ver))
-    if mancanti and rete:
-        for i in range(0, len(mancanti), PER_RICHIESTA):
-            gruppo = mancanti[i:i + PER_RICHIESTA]
-            corpo: dict = {"requests": [{"versionKey": {"system": SISTEMI[e], "name": n, "version": v}}
-                                        for e, n, v in gruppo]}
-            for _ in range(20):  # pagine
-                try:
-                    risposta = _post(corpo)
-                except (OSError, ValueError):
-                    break
-                for r in risposta.get("responses") or []:
-                    vk = (r.get("request") or {}).get("versionKey") or {}
-                    sistema = next((e for e, s in SISTEMI.items() if s == vk.get("system")), None)
-                    v = r.get("version") or {}
-                    if not sistema or not v:
-                        continue
-                    stato = v.get("projectStatus") or {}
-                    voce = {"t": adesso, "v": VERSIONE, "licenses": list(v.get("licenses") or []),
-                            "deprecated": bool(v.get("isDeprecated")), "published": v.get("publishedAt"),
-                            "provenance": bool(v.get("slsaProvenances") or v.get("attestations")),
-                            "status": str(stato.get("status") or "").lower() or None,
-                            "status_reason": str(stato.get("reason") or "")[:300] or None,
-                            "project": _repository(v.get("relatedProjects") or [])}
-                    k = chiave(sistema, str(vk.get("name")), str(vk.get("version")))
-                    cache[k] = out[k] = voce
-                if not risposta.get("nextPageToken"):
-                    break
-                corpo["pageToken"] = risposta["nextPageToken"]
-        _scrivi_cache(cache)
-    return out
+    return out, mancanti
+
+
+def _pagine(manda, corpo: dict):
+    """Le risposte di una richiesta a pagine (al massimo 20); si ferma senza errore se la rete manca."""
+    for _ in range(20):  # pagine
+        try:
+            risposta = manda(corpo)
+        except (OSError, ValueError):
+            return
+        yield risposta
+        if not risposta.get("nextPageToken"):
+            return
+        corpo["pageToken"] = risposta["nextPageToken"]
+
+
+def _leggi_versioni(risposta: dict, adesso: float, cache: dict, out: dict) -> None:
+    for r in risposta.get("responses") or []:
+        vk = (r.get("request") or {}).get("versionKey") or {}
+        sistema = next((e for e, s in SISTEMI.items() if s == vk.get("system")), None)
+        v = r.get("version") or {}
+        if not sistema or not v:
+            continue
+        k = chiave(sistema, str(vk.get("name")), str(vk.get("version")))
+        cache[k] = out[k] = _voce_versione(v, adesso)
+
+
+def _voce_versione(v: dict, adesso: float) -> dict:
+    stato = v.get("projectStatus") or {}
+    return {"t": adesso, "v": VERSIONE, "licenses": list(v.get("licenses") or []),
+            "deprecated": bool(v.get("isDeprecated")), "published": v.get("publishedAt"),
+            "provenance": bool(v.get("slsaProvenances") or v.get("attestations")),
+            "status": str(stato.get("status") or "").lower() or None,
+            "status_reason": str(stato.get("reason") or "")[:300] or None,
+            "project": _repository(v.get("relatedProjects") or [])}
 
 
 def _repository(collegati: list) -> str | None:
@@ -172,25 +192,21 @@ def progetti(ids: list[str], rete: bool = True) -> dict[str, dict]:
     if mancanti and rete:
         for i in range(0, len(mancanti), PER_RICHIESTA):
             corpo: dict = {"requests": [{"projectKey": {"id": pid}} for pid in mancanti[i:i + PER_RICHIESTA]]}
-            for _ in range(20):
-                try:
-                    risposta = _post_a("projectbatch", corpo)
-                except (OSError, ValueError):
-                    break
-                for r in risposta.get("responses") or []:
-                    pid = str(((r.get("request") or {}).get("projectKey") or {}).get("id") or "")
-                    sc = (r.get("project") or {}).get("scorecard") or {}
-                    controlli = {str(c.get("name")): c.get("score") for c in sc.get("checks") or []
-                                 if isinstance(c, dict)}
-                    voce = {"t": adesso, "punteggio": sc.get("overallScore"), "mantenuto": controlli.get("Maintained"),
-                            "data": sc.get("date")}
-                    if pid:
-                        cache[pid] = out[pid] = voce
-                if not risposta.get("nextPageToken"):
-                    break
-                corpo["pageToken"] = risposta["nextPageToken"]
+            for risposta in _pagine(lambda c: _post_a("projectbatch", c), corpo):
+                _leggi_progetti(risposta, adesso, cache, out)
         _scrivi_file("depsdev-progetti.json", cache)
     return out
+
+
+def _leggi_progetti(risposta: dict, adesso: float, cache: dict, out: dict) -> None:
+    for r in risposta.get("responses") or []:
+        pid = str(((r.get("request") or {}).get("projectKey") or {}).get("id") or "")
+        sc = (r.get("project") or {}).get("scorecard") or {}
+        controlli = {str(c.get("name")): c.get("score") for c in sc.get("checks") or [] if isinstance(c, dict)}
+        voce = {"t": adesso, "punteggio": sc.get("overallScore"), "mantenuto": controlli.get("Maintained"),
+                "data": sc.get("date")}
+        if pid:
+            cache[pid] = out[pid] = voce
 
 
 def _post_a(metodo: str, corpo: dict) -> dict:

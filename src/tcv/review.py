@@ -35,34 +35,42 @@ def load_reviews(root: Path) -> dict[str, dict]:
     return {r["fingerprint"]: r for r in data.get("reviews", []) if r.get("fingerprint")}
 
 
+def _campi_obbligatori(i: int, r: dict) -> tuple:
+    """Impronta, verdetto e motivo di un verdetto; ValueError col numero del verdetto se uno manca o non vale."""
+    fp, verdict, reason = r.get("fingerprint"), r.get("verdict"), (r.get("reason") or "").strip()
+    if not fp:
+        raise ValueError(f"verdetto {i}: manca 'fingerprint'")
+    if verdict not in VERDICTS:
+        raise ValueError(f"verdetto {i}: 'verdict' deve essere uno tra {', '.join(VERDICTS)}")
+    if not reason:
+        raise ValueError(f"verdetto {i}: 'reason' e' obbligatorio")
+    return fp, verdict, reason
+
+
+def _verdetto_valido(i: int, r) -> dict:
+    """Un verdetto del file controllato e ripulito; ValueError col numero del verdetto se non vale."""
+    if not isinstance(r, dict):
+        raise ValueError(f"verdetto {i}: deve essere un oggetto")
+    fp, verdict, reason = _campi_obbligatori(i, r)
+    sev = r.get("severity")
+    if sev is not None and sev not in {s.value for s in Severity}:
+        raise ValueError(f"verdetto {i}: 'severity' non valida: {sev}")
+    scade = r.get("scade")
+    if scade is not None and not valida_scadenza(scade):
+        raise ValueError(f"verdetto {i}: 'scade' deve essere una data AAAA-MM-GG o una versione (es. 2.0)")
+    return {
+        "fingerprint": fp, "verdict": verdict, "reason": reason,
+        "severity": sev, "fix": (r.get("fix") or "").strip() or None,
+        "reviewer": (r.get("reviewer") or "").strip() or None,
+        "scade": str(scade) if scade is not None else None,
+    }
+
+
 def validate_verdicts(data: dict) -> list[dict]:
     items = data.get("reviews") if isinstance(data, dict) else data
     if not isinstance(items, list):
         raise ValueError("il file dei verdetti deve contenere una lista 'reviews'")
-    out = []
-    for i, r in enumerate(items, 1):
-        if not isinstance(r, dict):
-            raise ValueError(f"verdetto {i}: deve essere un oggetto")
-        fp, verdict, reason = r.get("fingerprint"), r.get("verdict"), (r.get("reason") or "").strip()
-        if not fp:
-            raise ValueError(f"verdetto {i}: manca 'fingerprint'")
-        if verdict not in VERDICTS:
-            raise ValueError(f"verdetto {i}: 'verdict' deve essere uno tra {', '.join(VERDICTS)}")
-        if not reason:
-            raise ValueError(f"verdetto {i}: 'reason' e' obbligatorio")
-        sev = r.get("severity")
-        if sev is not None and sev not in {s.value for s in Severity}:
-            raise ValueError(f"verdetto {i}: 'severity' non valida: {sev}")
-        scade = r.get("scade")
-        if scade is not None and not valida_scadenza(scade):
-            raise ValueError(f"verdetto {i}: 'scade' deve essere una data AAAA-MM-GG o una versione (es. 2.0)")
-        out.append({
-            "fingerprint": fp, "verdict": verdict, "reason": reason,
-            "severity": sev, "fix": (r.get("fix") or "").strip() or None,
-            "reviewer": (r.get("reviewer") or "").strip() or None,
-            "scade": str(scade) if scade is not None else None,
-        })
-    return out
+    return [_verdetto_valido(i, r) for i, r in enumerate(items, 1)]
 
 
 def valida_scadenza(valore) -> bool:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from tcv.config import Config
@@ -165,7 +166,8 @@ class TrivyImmagini(Tool):
         for i, immagine in enumerate(self._immagini):
             file = workdir / f"immagine-{i}.json"
             res = run([exe, "image", "--image-src", "docker", "--scanners", "vuln", "--format", "json",
-                       "--output", str(file), "--quiet", immagine], cwd=ctx.root, timeout=cfg.timeout)
+                       "--output", str(file), "--quiet", immagine], cwd=ctx.root, timeout=cfg.timeout,
+                      segreti=[k for k in os.environ if k.upper().startswith("TRIVY_")])  # registri privati
             if res.timed_out:
                 errori.append(f"{immagine}: timeout")
             elif res.returncode != 0 or not file.exists():

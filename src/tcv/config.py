@@ -65,6 +65,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "spotbugs": {"classes", "findsecbugs_jar"},
     "suppress": {"rule", "reason", "path", "tool", "scade", "expires", "fino_alla_versione", "until_version"},
     # strumenti esterni dichiarati (vedi PLUGIN.md); le chiavi le controlla tcv.plugin
+    "ambiente": {"passa"},
     "plugin": {"nome", "descrizione", "comando", "formato", "uscita", "quando", "categoria", "gravita", "timeout",
                "codici_ok", "esegue_codice_del_progetto", "cache", "installa"},
 }
@@ -164,6 +165,12 @@ online = false
 # TODO, FIXME, XXX e HACK piu' vecchi di questi giorni (data da git blame) vengono segnalati.
 days = 180
 
+[ambiente]
+# Gli strumenti lanciati (e i collaudi, i build.rs, i plugin) non ricevono le variabili con nomi da segreto
+# (*TOKEN*, *SECRET*, *PASSWORD*, *_KEY, AWS_*, DATABASE_URL...). Quelle che servono ai collaudi del progetto
+# si nominano qui; mai con --untrusted.
+# passa = ["DATABASE_URL"]
+
 # Esempio di soppressione: il motivo e' obbligatorio e compare nel report.
 # [[suppress]]
 # rule = "B608"
@@ -228,6 +235,7 @@ class Config:
     spotbugs_classes: list[str] = field(default_factory=list)
     spotbugs_plugin: str | None = None
     plugin: list = field(default_factory=list)  # [[plugin]]: tcv.plugin.Dichiarazione, solo se il progetto e' fidato
+    ambiente_passa: list[str] = field(default_factory=list)  # variabili segrete da far arrivare agli strumenti
     source: Path | None = None
     warnings: list[str] = field(default_factory=list)
     # Strumenti chiesti per nome (--only, strumenti=...): quelli spenti di default partono lo stesso.
@@ -262,6 +270,7 @@ class Config:
             "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason, "scade": s.scade}
                          for s in self.suppressions],
             "plugin": [{"nome": d.nome, "comando": d.comando, "formato": d.formato} for d in self.plugin],
+            "ambiente": {"passa": self.ambiente_passa},
             "warnings": self.warnings,
         }
 
@@ -428,8 +437,17 @@ def _from_dict(data: dict) -> Config:
         spotbugs_classes=_str_list(spot.get("classes", []), "[spotbugs].classes"),
         spotbugs_plugin=spot.get("findsecbugs_jar") or None,
         plugin=_plugin(data.get("plugin")),
+        ambiente_passa=_nomi_variabili(data.get("ambiente", {}).get("passa", []), "[ambiente].passa"),
         warnings=[w for w in _unknown_keys(data) if not w.startswith(f"{CONFIG_FILENAME}: chiave sconosciuta [plugin]")],
     )
+
+
+def _nomi_variabili(value, what: str) -> list[str]:
+    nomi = _str_list(value, what)
+    for n in nomi:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", n):
+            raise ValueError(f"{what}: {n!r} non e' il nome di una variabile d'ambiente")
+    return nomi
 
 
 def _plugin(voci) -> list:
@@ -505,6 +523,9 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.links_online:
         ignored.append("[links].online")
         cfg.links_online = False
+    if cfg.ambiente_passa:  # darebbe i segreti della persona al codice di altri
+        ignored.append("[ambiente].passa")
+        cfg.ambiente_passa = []
     if ignored:
         cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
                             f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")

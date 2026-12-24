@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
-from tcv.runner import first_line, run
+from tcv.runner import GITHUB, first_line, run
 from tcv.tools.base import Tool, ToolFailure
 
 _GRAVITA = {"informational": Severity.INFO, "unknown": Severity.INFO, "low": Severity.LOW,
@@ -98,7 +98,7 @@ class Zizmor(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         cmd = [exe, "--format", "json", "--no-exit-codes", "--no-progress"] + ([] if token else ["--offline"])
-        res = run([*cmd, "."], cwd=ctx.root, timeout=min(cfg.timeout, 600))
+        res = run([*cmd, "."], cwd=ctx.root, timeout=min(cfg.timeout, 600), segreti=GITHUB if token else ())
         if res.timed_out:
             raise ToolFailure("timeout")
         if res.returncode != 0 or not res.stdout.strip().startswith("["):

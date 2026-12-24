@@ -15,7 +15,7 @@ from tcv.baseline import BaselineDiff, compare, load_report
 from tcv.config import Config, load_config
 from tcv.context import ProjectContext, build_context, git_changed
 from tcv.dedup import deduplicate
-from tcv.enrich import SourceCache, apply_inline_suppressions, assign_fingerprints, attach_snippets
+from tcv.enrich import SourceCache, apply_inline_suppressions, assign_fingerprints, attach_snippets, ripulisci
 from tcv.filters import triage
 from tcv.models import SECURITY_CATEGORIES, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
@@ -42,6 +42,7 @@ class ScanResult:
     cache_hits: int = 0
     saved: dict | None = None  # the report this result was read from (`tcv report`)
     changed: dict | None = None  # --changed / --staged: {"base", "files"}
+    senza_percorsi: bool = False  # report da condividere: niente percorsi assoluti (cartella, configurazione)
 
     @property
     def active(self) -> list[Finding]:
@@ -69,7 +70,25 @@ class ScanResult:
         findings = [f.to_dict() for f in sorted(
             self.findings, key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0))]
         if self.saved is not None:
-            return {**self.saved, "findings": findings}
+            return self._condivisibile({**self.saved, "findings": findings})
+        return self._condivisibile(self._dati(findings))
+
+    def _condivisibile(self, d: dict) -> dict:
+        """Con senza_percorsi i percorsi assoluti (la cartella del progetto, il file di configurazione, il report di
+        confronto) diventano nomi: il report si puo' dare ad altri senza dire come sono fatte le cartelle."""
+        if not self.senza_percorsi:
+            return d
+        d = {**d, "root": Path(str(d.get("root") or self.root)).name}
+        if isinstance(d.get("project"), dict) and d["project"].get("config"):
+            d["project"] = {**d["project"], "config": Path(str(d["project"]["config"])).name}
+        if isinstance(d.get("baseline"), dict) and d["baseline"].get("source"):
+            d["baseline"] = {**d["baseline"], "source": Path(str(d["baseline"]["source"])).name}
+        cartella = str(self.root)
+        d["warnings"] = [str(w).replace(cartella, d["root"]) for w in d.get("warnings") or []]
+        d["coverage_gaps"] = [str(w).replace(cartella, d["root"]) for w in d.get("coverage_gaps") or []]
+        return d
+
+    def _dati(self, findings: list[dict]) -> dict:
         ctx = self.context
         return {
             "schema": REPORT_SCHEMA,
@@ -109,13 +128,14 @@ class ScanResult:
         }
 
     @classmethod
-    def from_report(cls, data: dict) -> "ScanResult":
-        """Rebuild a result from report.json, to write it again in other formats."""
+    def from_report(cls, data: dict, root: Path | None = None) -> "ScanResult":
+        """Rebuild a result from report.json, to write it again in other formats. `root`: la cartella del
+        progetto, se si sa (un report scritto con senza_percorsi ha solo il nome)."""
         if "findings" not in data or "scores" not in data:
             raise ValueError("non e' un report di THE CODE VERIFIER")
         if int(data.get("schema", 1)) > REPORT_SCHEMA:
             raise ValueError("report scritto da una versione piu' nuova di THE CODE VERIFIER")
-        root = Path(data.get("root") or ".")
+        root = root or Path(data.get("root") or ".")
         proj = data.get("project") or {}
         ctx = ProjectContext(root=root, languages=dict(proj.get("languages") or {}),
                              is_git_repo=bool(proj.get("git_repo")))
@@ -183,6 +203,8 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         from tcv.config import restrict_untrusted
         cfg.untrusted = True
         restrict_untrusted(cfg)
+    from tcv.runner import imposta_passa
+    imposta_passa(cfg.ambiente_passa)  # le variabili segrete che la persona fa arrivare agli strumenti
     if cache is not None:
         cfg.cache_enabled = cache
     if timeout is not None:
@@ -242,6 +264,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         findings = [f for f in findings if touches_changed(f, ctx.changed)]
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
+    ripulisci(findings)
     applied = apply_reviews(findings, load_reviews(root))
     from tcv.precisione import applica_condivisi, calcola_fiducia
     applica_condivisi(findings, src, root.resolve().name)

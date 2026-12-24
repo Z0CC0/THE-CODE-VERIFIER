@@ -187,6 +187,7 @@ def cmd_scan(args) -> int:
     elif not args.no_history:
         from tcv.history import append, entry_for
         append(result.root, entry_for(result, __version__))
+    result.senza_percorsi = bool(getattr(args, "senza_percorsi", False))
     written = write_outputs(result, out_dir, formats)
 
     s = result.scores
@@ -883,6 +884,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--top", type=int, default=10, help="risultati da mostrare nel terminale (default 10)")
     s.add_argument("--no-history", action="store_true",
                    help="non registrare questa scansione in .tcv-history.jsonl")
+    s.add_argument("--senza-percorsi", action="store_true",
+                   help="report da dare ad altri: senza i percorsi assoluti delle cartelle (root in report.json, "
+                        "originalUriBaseIds nel SARIF)")
     s.add_argument("--quiet", action="store_true")
     s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
     s.add_argument("--watch", action="store_true",

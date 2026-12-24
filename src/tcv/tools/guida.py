@@ -259,11 +259,12 @@ class Terminale:
         lanciatore = self.root / (f"{nome}.cmd" if self.windows else f"{nome}.sh")
         if not lanciatore.is_file():
             return f"manca {lanciatore.name}"
-        import os
         import time
+
+        from tcv.runner import ambiente_pulito
         pronto = str(self.motore_cfg.get("ready") or f"{self.nome} engine on")
         self._motore = subprocess.Popen(  # tcv: ignore[B603] il lanciatore del programma verificato, lista senza shell
-            self._base(lanciatore), cwd=self.root, env={**os.environ, **self.env}, stdout=subprocess.PIPE,
+            self._base(lanciatore), cwd=self.root, env={**ambiente_pulito(), **self.env}, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
             start_new_session=not self.windows)
         # Le righe si leggono in un thread: una lettura diretta resterebbe bloccata per sempre se il motore non

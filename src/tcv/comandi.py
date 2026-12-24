@@ -875,14 +875,18 @@ def _risultati_esporta(ctx, p):
         return {"text": "esportato niente: nessuna scansione (prima «scansioni.esegui»)",
                 "data": {"file": []}}
 
+    cartella = f"{REPORT_DIR}/condividi" if p.get("senza_percorsi") else REPORT_DIR
+
     def scrivi(c):
         from tcv.cli import write_outputs
         from tcv.engine import ScanResult
-        return write_outputs(ScanResult.from_report(c.report), c.dati / REPORT_DIR, formati)
+        result = ScanResult.from_report(c.report, root=c.dati)
+        result.senza_percorsi = bool(p.get("senza_percorsi"))
+        return write_outputs(result, c.dati / cartella, formati)
 
     ctx.file_nuovi.append(scrivi)
-    file = [f"{REPORT_DIR}/{_NOMI_FILE[f]}" for f in formati]
-    return {"text": f"esportati risultati {', '.join(formati)} in {REPORT_DIR}/", "data": {"file": file}}
+    file = [f"{cartella}/{_NOMI_FILE[f]}" for f in formati]
+    return {"text": f"esportati risultati {', '.join(formati)} in {cartella}/", "data": {"file": file}}
 
 
 _NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md", "pr": "report-pr.md",
@@ -1016,7 +1020,7 @@ def _dinamica_nel_report(ctx, cid: str, run_, findings, caso, testo: str) -> dic
     def scrivi(c):
         from tcv.cli import write_outputs
         from tcv.engine import ScanResult
-        out = write_outputs(ScanResult.from_report(c.report), c.dati / REPORT_DIR, ["json", "html"])
+        out = write_outputs(ScanResult.from_report(c.report, root=c.dati), c.dati / REPORT_DIR, ["json", "html"])
         if caso:
             path = c.dati / REPORT_DIR / "fuzz" / Path(caso[0]).name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1815,9 +1819,13 @@ definisci("risultati.attestato", summary="attestato di verifica da stampare per 
                "con le versioni, impronte SHA-256 di report.json e sbom.cdx.json; si stampa o si salva in PDF")
 definisci("risultati.esporta", summary="riscrive il report dell'ultima scansione in altri formati",
           params={"formati": {"type": "string", "help": "separati da virgola: html, md, sarif, review, json, "
-                                                            "dashboard (default: html,md)"}},
+                                                            "dashboard (default: html,md)"},
+                  "senza_percorsi": {"type": "boolean",
+                                     "help": "da dare ad altri: senza i percorsi assoluti delle cartelle, in "
+                                             f"{REPORT_DIR}/condividi/"}},
           example={"formati": "md,sarif"}, run=_risultati_esporta,
-          notes=f"scrive in {REPORT_DIR}/; non rifà la scansione")
+          notes=f"scrive in {REPORT_DIR}/; non rifà la scansione. I segreti negli estratti di codice e nei messaggi "
+                "sono gia' coperti in ogni report.")
 definisci("risultati.chiedi", summary="una domanda in italiano sui risultati, con la risposta di Claude",
           params={"domanda": {"type": "string", "required": True,
                               "help": "es. quali problemi gravi ci sono nei file di rete?"},

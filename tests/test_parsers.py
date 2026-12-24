@@ -120,3 +120,14 @@ def test_clippy_workspace_members_skipped():
              "crates/a/Cargo.toml": "[package]\nname='a'",
              "other/Cargo.toml": "[package]\nname='o'"}
     assert clippy.top_level_manifests(list(files), files.get) == ["Cargo.toml", "other/Cargo.toml"]
+
+
+def test_shellcheck_unsupported_shell_is_not_a_defect(ctx):
+    import json as _json
+    from tcv.models import Severity
+    from tcv.tools.extra import parse_shellcheck
+    out = parse_shellcheck(_json.dumps({"comments": [
+        {"file": "a.sh", "line": 1, "code": 1071, "level": "error", "message": "ShellCheck only supports sh/bash"},
+        {"file": "b.sh", "line": 2, "code": 2086, "level": "info", "message": "Double quote"}]}), ctx)
+    assert [(f.rule_id, f.severity) for f in out] == [("SC1071", Severity.INFO), ("SC2086", Severity.LOW)]
+    assert "non e' stato controllato" in out[0].message

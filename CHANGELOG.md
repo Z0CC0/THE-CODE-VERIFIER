@@ -14,9 +14,10 @@ insieme al commit.
 
 ### In breve
 
-Le copie dei progetti GitHub fatte da TCV su Windows non cambiano piu' gli a capo dei file: con `core.autocrlf` gli script `.sh` arrivavano con gli a capo di Windows e shellcheck segnalava ogni riga. Su THE-PC i probabili difetti tornano da 17 a 100.
+Le copie dei progetti GitHub fatte da TCV su Windows non cambiano piu' gli a capo dei file: con `core.autocrlf` gli script `.sh` arrivavano con gli a capo di Windows e shellcheck segnalava ogni riga. E uno script per zsh, che shellcheck non sa leggere, non e' piu' un difetto grave. Su THE-PC i probabili difetti tornano da 17 a quasi 100.
 
 - **Corretto**: le copie si fanno con `core.autocrlf=false`; quelle gia' fatte si sistemano alla prossima verifica (impostazione locale, poi i file riscritti dall'indice ricostruito).
+- **Corretto**: SC1071 e SC1008 di shellcheck (shell non supportata, come zsh) diventano info «script non controllato» invece di un difetto high.
 - **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
 
 ## [0.7.6] - 2026-12-24

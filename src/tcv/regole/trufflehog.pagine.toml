@@ -1,0 +1,276 @@
+# Pagine delle regole di trufflehog (segreti verificati: chiavi e token che funzionano ancora).
+# Formato: vedi src/tcv/pagine.py. L'id e' "segreto-attivo-" + il DetectorName di trufflehog in minuscolo, con i
+# caratteri che non sono lettere o cifre sostituiti da "-" (Github -> segreto-attivo-github). I nomi delle pagine
+# per servizio vengono dall'enum DetectorType di trufflehog (proto/detector_type.proto). Gli esempi usano
+# segnaposto, mai valori con la forma di un segreto vero.
+
+["*"]
+titolo = "Segreto che funziona ancora"
+significa = """
+trufflehog ha trovato un segreto (una chiave, un token, una password) nei file del progetto o nella storia di
+git, e lo ha provato presso il servizio a cui appartiene: funziona ancora. L'id dice il servizio
+(segreto-attivo-github, segreto-attivo-aws...); il messaggio dice dove sta e, se e' in un commit passato,
+quale. TCV riporta solo i segreti verificati, sempre come critical, e il valore non entra mai nel report.
+"""
+perche = """
+Chiunque abbia, o abbia avuto, accesso al codice puo' usare quel segreto al posto tuo: consumare credito a
+pagamento, leggere o cancellare dati, pubblicare a tuo nome. Programmi automatici cercano di continuo segreti
+nei repository pubblici.
+
+Toglierlo dal file non basta: resta nella storia di git e in ogni copia gia' fatta (cloni, fork, backup), e
+si recupera con un comando. Per questo la prima cosa da fare non e' cancellarlo, ma renderlo inutile.
+"""
+correggi = """
+Primo, subito: revocare il segreto nel pannello del servizio, o generarne uno nuovo che invalida il vecchio.
+E' l'unica correzione vera. Se il messaggio contiene un link "Come si revoca", e' la guida per quel servizio.
+Poi controllare nel servizio se qualcuno l'ha usato (registro degli accessi, consumi, fatture).
+
+Secondo: mettere il segreto nuovo in una variabile d'ambiente o in un file escluso da git (un .env scritto nel
+.gitignore), mai nel codice. Togliere il vecchio dal file; se il repository e' condiviso o pubblico si puo'
+anche riscrivere la storia (git filter-repo), sapendo che le copie gia' scaricate restano.
+
+Terzo, perche' non ricapiti: un controllo dei segreti prima di ogni commit (per esempio gitleaks come hook
+pre-commit) e ogni tanto tcv scan --verifica-segreti. Lasciarlo non va mai bene, a parte una chiave fatta
+apposta per essere pubblica: allora soppressione con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+client = Servizio(api_key="<chiave vera>")
+'''
+corretto = '''
+import os
+
+client = Servizio(api_key=os.environ["SERVIZIO_API_KEY"])
+'''
+
+[segreto-attivo-github]
+titolo = "Token di GitHub che funziona ancora"
+significa = """
+Un token di GitHub (inizia con ghp_, gho_, ghu_, ghs_, ghr_ o github_pat_, oppure del vecchio formato di 40
+caratteri) e' nel progetto e funziona ancora.
+"""
+perche = """
+Con il token si agisce come il suo proprietario, nei limiti dei permessi del token: leggere i repository
+privati, inviare codice, cambiare le impostazioni, a volte pubblicare pacchetti o lanciare i workflow.
+"""
+correggi = """
+Su GitHub: Settings, Developer settings, Personal access tokens: eliminare il token (fine-grained o classic).
+Se e' il token di un'app OAuth (gho_), revocare l'accesso da Settings, Applications, Authorized OAuth Apps.
+Poi controllare il Security log del profilo (e l'audit log dell'organizzazione) per vedere se e' stato usato.
+Nei workflow di GitHub Actions usare il GITHUB_TOKEN automatico o i Secrets del repository invece di un token
+scritto nei file.
+"""
+linguaggio = "python"
+sbagliato = '''
+GITHUB_TOKEN = "<token vero>"
+'''
+corretto = '''
+import os
+
+GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]
+'''
+
+[segreto-attivo-aws]
+titolo = "Chiave di accesso AWS che funziona ancora"
+significa = """
+Una chiave di accesso AWS (l'identificativo, di solito inizia con AKIA, e la sua chiave segreta) e' nel
+progetto e funziona ancora.
+"""
+perche = """
+Con la chiave si usa l'account AWS con i permessi di quell'utente: leggere o cancellare dati (S3, database),
+avviare macchine a tuo carico (il caso piu' comune: server per minare criptovalute, fatture altissime in
+poche ore).
+"""
+correggi = """
+Nella console AWS: IAM, Users, l'utente della chiave, Security credentials, Access keys: prima Deactivate,
+poi Delete, e crearne una nuova. Controllare in CloudTrail (Event history) cosa e' stato fatto con quella
+chiave e nella fatturazione se ci sono costi inattesi. Se e' una chiave dell'utente root, eliminarla e
+usare utenti IAM o ruoli. Sui server AWS preferire i ruoli (niente chiavi nei file).
+"""
+linguaggio = "python"
+sbagliato = '''
+import boto3
+
+s3 = boto3.client("s3", aws_access_key_id="<id>", aws_secret_access_key="<chiave>")
+'''
+corretto = '''
+import boto3
+
+s3 = boto3.client("s3")  # credenziali da variabili d'ambiente, profilo o ruolo
+'''
+
+[segreto-attivo-slack]
+titolo = "Token di Slack che funziona ancora"
+significa = """
+Un token di Slack (inizia con xoxb- per un bot, xoxp- per un utente, xoxa- o xoxr-) e' nel progetto e
+funziona ancora.
+"""
+perche = """
+Con il token si leggono e si scrivono messaggi negli spazi di lavoro dove l'app e' installata, nei limiti dei
+suoi permessi: conversazioni interne, file condivisi, messaggi falsi ai colleghi a nome dell'app o
+dell'utente.
+"""
+correggi = """
+Nella pagina dell'app su api.slack.com/apps, sezione OAuth & Permissions, revocare i token, poi reinstallare
+l'app per averne uno nuovo. In alternativa il metodo auth.revoke dell'API di Slack, chiamato con quel token,
+lo invalida.
+"""
+
+[segreto-attivo-slackwebhook]
+titolo = "Webhook di Slack che funziona ancora"
+significa = """
+L'indirizzo di un webhook di Slack (https://hooks.slack.com/services/...) e' nel progetto e funziona ancora.
+Chi ha l'indirizzo puo' mandare messaggi in quel canale.
+"""
+perche = """
+Chiunque puo' scrivere nel canale a nome dell'integrazione: messaggi falsi o link di phishing che i colleghi
+tendono a credere, perche' arrivano da uno strumento interno.
+"""
+correggi = """
+Nella pagina dell'app su api.slack.com/apps, sezione Incoming Webhooks, togliere quell'indirizzo e crearne
+uno nuovo. Tenerlo in una variabile d'ambiente o nei segreti della CI, non nel codice.
+"""
+
+[segreto-attivo-stripe]
+titolo = "Chiave segreta Stripe che funziona ancora"
+significa = """
+Una chiave segreta Stripe di produzione (sk_live_ o rk_live_) e' nel progetto e funziona ancora.
+"""
+perche = """
+Con la chiave si usa l'account Stripe con i permessi della chiave: leggere i dati dei clienti e dei
+pagamenti, fare rimborsi, creare addebiti. Sono soldi e dati personali dei clienti.
+"""
+correggi = """
+Nella dashboard di Stripe: Developers, API keys, "Roll key" sulla chiave (si sceglie se la vecchia smette di
+funzionare subito o dopo un po'). Controllare in Developers, Logs le richieste fatte con quella chiave. Nel
+codice che gira nel browser o nelle app va solo la chiave pubblicabile (pk_), mai quella segreta.
+"""
+
+[segreto-attivo-openai]
+titolo = "Chiave API di OpenAI che funziona ancora"
+significa = """
+Una chiave API di OpenAI (inizia con sk- e contiene T3BlbkFJ) e' nel progetto e funziona ancora.
+"""
+perche = """
+Chi la trova usa i modelli a tuo carico: consumi che possono arrivare in fretta al limite di spesa
+dell'account, e accesso ai file e agli assistenti salvati nel progetto.
+"""
+correggi = """
+Sulla piattaforma di OpenAI (platform.openai.com), pagina API keys: revocare la chiave e crearne una nuova.
+Controllare i consumi nella pagina Usage e impostare un limite di spesa.
+"""
+
+[segreto-attivo-anthropic]
+titolo = "Chiave API di Anthropic che funziona ancora"
+significa = """
+Una chiave API di Anthropic (inizia con sk-ant-api03- o, per le chiavi di amministrazione, sk-ant-admin01-)
+e' nel progetto e funziona ancora.
+"""
+perche = """
+Chi la trova usa i modelli Claude a tuo carico, fino al limite di spesa dell'organizzazione. Una chiave di
+amministrazione permette anche di gestire l'organizzazione: membri e altre chiavi.
+"""
+correggi = """
+Nella console di Anthropic, pagina delle API key: disattivare o eliminare la chiave e crearne una nuova.
+Controllare i consumi e impostare limiti di spesa.
+"""
+
+[segreto-attivo-discordbottoken]
+titolo = "Token di un bot Discord che funziona ancora"
+significa = """
+Il token di un bot Discord e' nel progetto e funziona ancora.
+"""
+perche = """
+Con il token si controlla il bot: legge i messaggi e scrive nei server dove e' presente e, se ha i permessi,
+espelle o banna membri, cancella canali, manda link a tutti.
+"""
+correggi = """
+Nel Discord Developer Portal: Applications, l'applicazione del bot, pagina Bot, "Reset Token". Il vecchio
+smette subito di funzionare; il bot va riavviato con quello nuovo, letto da una variabile d'ambiente.
+"""
+
+[segreto-attivo-discordwebhook]
+titolo = "Webhook di Discord che funziona ancora"
+significa = """
+L'indirizzo di un webhook di Discord (https://discord.com/api/webhooks/...) e' nel progetto e funziona
+ancora. Chi ha l'indirizzo puo' scrivere in quel canale.
+"""
+perche = """
+Chiunque puo' mandare messaggi nel canale a nome del webhook (link di phishing, spam) o cancellare il
+webhook.
+"""
+correggi = """
+In Discord: impostazioni del server (o del canale), Integrazioni, Webhook: eliminare il webhook e crearne uno
+nuovo, da tenere fuori dal codice.
+"""
+
+[segreto-attivo-telegrambottoken]
+titolo = "Token di un bot Telegram che funziona ancora"
+significa = """
+Il token di un bot Telegram (numero, due punti, 35 caratteri) e' nel progetto e funziona ancora.
+"""
+perche = """
+Con il token si controlla il bot: si leggono i messaggi che gli utenti gli mandano e si scrive a loro e nei
+gruppi a nome del bot.
+"""
+correggi = """
+In Telegram, nella chat con @BotFather: comando /revoke, scegliere il bot. BotFather da' un token nuovo e il
+vecchio smette di funzionare. Il bot va riavviato con quello nuovo, letto da una variabile d'ambiente.
+"""
+
+[segreto-attivo-gitlab]
+titolo = "Token di GitLab che funziona ancora"
+significa = """
+Un token di accesso di GitLab (inizia con glpat-) e' nel progetto e funziona ancora.
+"""
+perche = """
+Con il token si agisce come il suo proprietario, nei limiti dei permessi del token: leggere i repository
+privati, inviare codice, cambiare le pipeline.
+"""
+correggi = """
+In GitLab: dal proprio profilo (Edit profile, Access tokens), revocare il token. Se e' un token di
+progetto o di gruppo, si revoca in Settings, Access tokens di quel progetto o gruppo.
+"""
+
+[segreto-attivo-huggingface]
+titolo = "Token di Hugging Face che funziona ancora"
+significa = """
+Un token di Hugging Face (inizia con hf_ o api_org_) e' nel progetto e funziona ancora.
+"""
+perche = """
+Con il token si leggono i modelli e i dataset privati e, se ha il permesso di scrittura, si pubblicano
+versioni modificate a tuo nome: chi le scarica si fida di te.
+"""
+correggi = """
+Su huggingface.co: Settings, Access Tokens: invalidare o eliminare il token e crearne uno nuovo, con solo i
+permessi che servono (lettura, se basta).
+"""
+
+[segreto-attivo-npmtoken]
+titolo = "Token di npm che funziona ancora"
+significa = """
+Un token di accesso a npm e' nel progetto e funziona ancora.
+"""
+perche = """
+Con un token che puo' pubblicare, chi lo trova pubblica una versione modificata dei tuoi pacchetti: chi li
+installa esegue il suo codice. E' uno dei modi piu' comuni di attaccare molti progetti insieme.
+"""
+correggi = """
+Su npmjs.com: Access Tokens, eliminare il token (o da terminale npm token revoke seguito dall'id). Poi
+controllare che non siano uscite versioni dei pacchetti che non hai pubblicato tu.
+"""
+
+[segreto-attivo-pypi]
+titolo = "Token di PyPI che funziona ancora"
+significa = """
+Un token API di PyPI (inizia con pypi-) e' nel progetto e funziona ancora.
+"""
+perche = """
+Con il token si pubblicano nuove versioni dei tuoi pacchetti Python: chi le installa esegue il codice di chi
+ha trovato il token.
+"""
+correggi = """
+Su pypi.org: Account settings, API tokens: eliminare il token. Controllare nella pagina dei progetti che non
+ci siano versioni che non hai pubblicato tu. Per pubblicare dalla CI preferire la pubblicazione fidata
+(trusted publishing), che non usa token fissi.
+"""

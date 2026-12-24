@@ -1,0 +1,351 @@
+# Pagine delle regole di flow-js (strumento interno: segue i dati che arrivano da fuori, nel codice JavaScript e
+# TypeScript, tra funzioni, callback e file, fino a un'operazione pericolosa). Formato: vedi src/tcv/pagine.py.
+# Chi controlla i dati decide la gravita' (tabella SEVERITY in src/tcv/tools/flow_js.py):
+# - web: chiunque. Richieste a un server Express, Koa, Fastify o Next.js (req.query, req.body, req.params,
+#   header, cookie; GET e POST di app/**/route.ts, pages/api, getServerSideProps), messaggi da un socket.
+# - page: chi costruisce l'indirizzo della pagina o le manda un messaggio (location.search, location.hash,
+#   document.referrer, window.name, postMessage, useSearchParams); in Electron l'indirizzo che la pagina vuole
+#   aprire (setWindowOpenHandler, will-navigate).
+# - ipc: la pagina mostrata da una finestra Electron: messaggi a ipcMain.handle e ipcMain.on, funzioni esposte
+#   dal preload con contextBridge. Un XSS nella pagina arriva cosi' al processo principale.
+# - net: il server contattato (risposte di fetch, axios, got, http.get, WebSocket).
+# - local: chi avvia il programma (process.argv, process.env, testo scritto nel terminale).
+# L'analisi e' approssimata: un controllo che non riconosce lascia un falso allarme; il percorso dei dati e' nel
+# risultato, passo per passo.
+
+[external-to-shell]
+titolo = "Dati esterni arrivano a un comando di sistema"
+significa = """
+Un valore che arriva da fuori finisce in un comando eseguito dalla shell: exec o execSync di child_process,
+shelljs.exec, execa.command, oppure spawn, execFile ed execa con shell: true o con sh -c / cmd /c.
+
+La gravita' dipende da chi controlla il valore: critica se arriva da una richiesta web; alta se arriva
+dall'indirizzo della pagina, da un messaggio IPC di Electron o dalla risposta di un server; media se arriva da
+chi avvia il programma (argomenti, variabili d'ambiente).
+"""
+perche = """
+La shell interpreta caratteri come ; | & e $( ): chi sceglie il valore puo' aggiungere un comando suo (command
+injection). Un nome di file come "foto.png; rm -rf ~" fa eseguire anche la cancellazione, con i permessi del
+programma.
+"""
+correggi = """
+Usare execFile o spawn con il nome del programma e una lista di argomenti, senza shell: true: ogni argomento
+arriva al programma cosi' com'e', senza che una shell lo interpreti. Meglio ancora controllare il valore con un
+elenco di valori ammessi. Se il valore arriva solo da chi avvia il programma (gravita' media) e il programma gira
+sul suo computer, puo' essere accettabile: soppressione motivata (// tcv: ignore[external-to-shell] seguito dal
+motivo).
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const { exec } = require("child_process");
+
+app.get("/anteprima", (req, res) => {
+  exec(`convert ${req.query.file} anteprima.png`, () => res.send("fatto"));
+});
+'''
+corretto = '''
+const { execFile } = require("child_process");
+
+app.get("/anteprima", (req, res) => {
+  execFile("convert", [req.query.file, "anteprima.png"], () => res.send("fatto"));
+});
+'''
+
+[external-to-code]
+titolo = "Dati esterni eseguiti come codice JavaScript"
+significa = """
+Un valore che arriva da fuori viene eseguito come codice: eval, new Function, setTimeout o setInterval con un
+testo invece di una funzione, le funzioni di vm (runInNewContext, Script...) o executeJavaScript di una
+finestra Electron.
+
+La gravita' e' critica se il valore arriva da una richiesta web; alta se arriva dall'indirizzo della pagina, da
+un messaggio IPC o dalla risposta di un server; media se arriva da chi avvia il programma.
+"""
+perche = """
+Chi sceglie il valore scrive codice che il programma esegue: su un server legge file e chiavi, avvia comandi,
+cancella dati; in una pagina agisce con la sessione di chi la sta usando. vm non protegge: il codice eseguito
+con vm puo' uscirne e arrivare a tutto il programma.
+"""
+correggi = """
+Non eseguire mai testo che arriva da fuori. Per leggere dati usare JSON.parse; per scegliere un'operazione, un
+oggetto che collega i nomi ammessi alle funzioni; per le formule, una piccola funzione che riconosce solo le
+operazioni permesse. A setTimeout e setInterval passare sempre una funzione, non un testo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.post("/calcola", (req, res) => {
+  const risultato = eval(req.body.espressione);
+  res.json({ risultato });
+});
+'''
+corretto = '''
+const OPERAZIONI = { somma: (a, b) => a + b, prodotto: (a, b) => a * b };
+
+app.post("/calcola", (req, res) => {
+  const { operazione, a, b } = req.body;
+  if (!Object.hasOwn(OPERAZIONI, operazione)) return res.status(400).end();
+  res.json({ risultato: OPERAZIONI[operazione](Number(a), Number(b)) });
+});
+'''
+
+[external-to-module]
+titolo = "Dati esterni decidono quale modulo caricare"
+significa = """
+Un valore che arriva da fuori decide il file caricato con require() o import(), per esempio
+require("./plugin/" + nome).
+
+La gravita' e' critica se il valore arriva da una richiesta web; alta se arriva dall'indirizzo della pagina, da
+un messaggio IPC o dalla risposta di un server. Non viene segnalato se arriva da chi avvia il programma:
+scegliere all'avvio quale modulo caricare e' normale.
+"""
+perche = """
+require e import eseguono il file che caricano. Con ../ chi sceglie il valore esce dalla cartella prevista e fa
+eseguire un file qualunque del disco (per esempio uno che e' riuscito a caricare come "immagine"), o un modulo
+del programma che non doveva essere raggiungibile.
+"""
+correggi = """
+Scegliere il modulo da un elenco fisso: una Map (o un oggetto) che collega i nomi ammessi ai moduli, caricati
+con require scritto per intero. Il valore ricevuto serve solo a cercare nell'elenco; se non c'e', rispondere
+con un errore.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/esporta/:formato", (req, res) => {
+  const esportatore = require("./esportatori/" + req.params.formato);
+  res.send(esportatore.esporta());
+});
+'''
+corretto = '''
+const ESPORTATORI = new Map([
+  ["csv", require("./esportatori/csv")],
+  ["pdf", require("./esportatori/pdf")],
+]);
+
+app.get("/esporta/:formato", (req, res) => {
+  const esportatore = ESPORTATORI.get(req.params.formato);
+  if (!esportatore) return res.status(404).end();
+  res.send(esportatore.esporta());
+});
+'''
+
+[external-to-sql]
+titolo = "Dati esterni dentro il testo di una query SQL"
+significa = """
+Un valore che arriva da fuori viene attaccato al testo di una query SQL (con + o dentro un template
+`...${valore}...`) che poi viene eseguita: query, execute o raw del client del database, $queryRawUnsafe ed
+$executeRawUnsafe di Prisma, whereRaw e simili di Knex, sequelize.query.
+
+La gravita' e' alta se il valore arriva da una richiesta web, dall'indirizzo della pagina, da un messaggio IPC
+o dalla risposta di un server; media se arriva da chi avvia il programma.
+"""
+perche = """
+Chi sceglie il valore puo' chiudere il testo e aggiungere SQL suo (SQL injection): leggere tabelle intere,
+cambiare o cancellare dati. Per esempio un nome come ' OR '1'='1 fa restituire tutti gli utenti.
+"""
+correggi = """
+Scrivere la query con i segnaposto della libreria ($1 per pg, ? per mysql2 e sqlite, :nome dove previsto) e
+passare i valori a parte: il database li tratta sempre come dati, mai come comandi. Con Prisma usare $queryRaw
+con il template (i valori diventano parametri) o Prisma.sql. I nomi di tabelle e colonne non si possono passare
+cosi': sceglierli da un elenco fisso.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/utenti", async (req, res) => {
+  const { rows } = await db.query(`SELECT * FROM utenti WHERE nome = '${req.query.nome}'`);
+  res.json(rows);
+});
+'''
+corretto = '''
+app.get("/utenti", async (req, res) => {
+  const { rows } = await db.query("SELECT * FROM utenti WHERE nome = $1", [req.query.nome]);
+  res.json(rows);
+});
+'''
+
+[external-to-path]
+titolo = "Dati esterni diventano un percorso di file"
+significa = """
+Un valore che arriva da fuori viene usato per leggere, scrivere, cancellare o elencare file e cartelle con fs
+(readFile, writeFile, unlink, readdir, createReadStream...) o per mandare un file con res.sendFile e
+res.download.
+
+La gravita' e' alta se il valore arriva da una richiesta web; media se arriva dall'indirizzo della pagina, da
+un messaggio IPC o dalla risposta di un server. Non viene segnalato se arriva da chi avvia il programma: aprire
+il file che chiede e' normale.
+"""
+perche = """
+Con ../ nel nome si esce dalla cartella prevista (path traversal): chi sceglie il valore puo' leggere file
+riservati (configurazioni, chiavi, il file .env) o scrivere e cancellare file in altri posti del disco.
+"""
+correggi = """
+Risolvere il percorso completo con path.resolve() e controllare con startsWith che cominci ancora con la
+cartella prevista seguita dal separatore (path.sep), oppure tenere solo il nome del file con path.basename.
+Meglio ancora scegliere il file da un elenco o da un identificativo, senza usare il nome ricevuto.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const fs = require("fs");
+const path = require("path");
+
+app.get("/documento", (req, res) => {
+  const percorso = path.join(__dirname, "documenti", req.query.nome);
+  fs.readFile(percorso, (err, dati) => res.send(dati));
+});
+'''
+corretto = '''
+const fs = require("fs");
+const path = require("path");
+const BASE = path.resolve(__dirname, "documenti");
+
+app.get("/documento", (req, res) => {
+  const percorso = path.resolve(BASE, req.query.nome);
+  if (!percorso.startsWith(BASE + path.sep)) return res.status(400).end();
+  fs.readFile(percorso, (err, dati) => res.send(dati));
+});
+'''
+
+[external-to-url]
+titolo = "Dati esterni decidono l'indirizzo che il server contatta"
+significa = """
+Un valore che arriva da una richiesta web decide l'indirizzo che il programma contatta con fetch, axios, got,
+http.get, un WebSocket e simili.
+
+La gravita' e' media, e viene segnalato solo quando il valore arriva dal web: un indirizzo scelto da chi avvia
+il programma, o dalla pagina per il proprio browser, non da' accesso a niente di nuovo.
+"""
+perche = """
+Chi sceglie il valore fa fare al tuo server richieste dove vuole lui (SSRF): verso la rete interna, verso
+servizi raggiungibili solo dal server (pannelli di amministrazione, database, i dati riservati delle macchine
+cloud a 169.254.169.254), e legge le risposte.
+"""
+correggi = """
+Leggere l'indirizzo con new URL() e accettarlo solo se il nome del server (hostname) e' in un elenco di server
+noti; oppure costruire l'indirizzo con una parte fissa completa (https://api.example.com/...) e prendere da
+fuori solo il pezzo variabile. Non basta controllare che cominci con https://.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/anteprima", async (req, res) => {
+  const risposta = await fetch(req.query.url);
+  res.send(await risposta.text());
+});
+'''
+corretto = '''
+app.get("/anteprima", async (req, res) => {
+  const indirizzo = new URL(req.query.url);
+  if (indirizzo.hostname !== "api.example.com") return res.status(400).end();
+  const risposta = await fetch(indirizzo);
+  res.send(await risposta.text());
+});
+'''
+
+[external-to-redirect]
+titolo = "Dati esterni decidono dove viene mandato chi apre la pagina"
+significa = """
+Un valore che arriva da fuori diventa l'indirizzo di un redirect: res.redirect, ctx.redirect,
+NextResponse.redirect, redirect() di next/navigation, l'intestazione Location; nel browser location.href,
+location.assign, location.replace, window.open.
+
+La gravita' e' media; viene segnalato quando il valore arriva da una richiesta web o dall'indirizzo della
+pagina (o da postMessage).
+"""
+perche = """
+Il link sembra del tuo sito ma porta altrove (redirect aperto): un indirizzo come
+https://tuosito.it/login?next=https://sito-falso.it manda chi ha appena fatto il login su una copia del sito che
+chiede di nuovo la password, e chi riceve il link si fida perche' l'indirizzo comincia col nome giusto. Nel
+browser un indirizzo javascript: esegue anche codice nella pagina.
+"""
+correggi = """
+Accettare solo indirizzi noti: un elenco fisso di pagine, oppure un percorso interno che comincia con una sola
+/ (non //, e non /\\, che i browser leggono come un altro sito); altrimenti mandare alla pagina iniziale.
+
+TCV riconosce come sicuri un elenco fisso (includes), un indirizzo che comincia con una parte fissa
+("/ordini/" + id) e il controllo del nome del server con new URL(). Un controllo diverso, anche se giusto, puo'
+lasciare un falso allarme da chiudere con una soppressione motivata.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/dopo-login", (req, res) => {
+  res.redirect(req.query.next);
+});
+'''
+corretto = '''
+const PAGINE = ["/", "/profilo", "/ordini"];
+
+app.get("/dopo-login", (req, res) => {
+  const dopo = req.query.next;
+  res.redirect(PAGINE.includes(dopo) ? dopo : "/");
+});
+'''
+
+[external-to-html]
+titolo = "Dati esterni entrano nell'HTML della pagina"
+significa = """
+Un valore che arriva da fuori finisce nell'HTML: innerHTML, outerHTML, insertAdjacentHTML, document.write,
+dangerouslySetInnerHTML di React, .html() di jQuery, oppure un testo con tag HTML mandato dal server con
+res.send.
+
+La gravita' e' alta se il valore arriva da una richiesta web o dall'indirizzo della pagina (o da postMessage);
+media se arriva dalla risposta di un server contattato.
+"""
+perche = """
+Il valore puo' contenere HTML con uno script, per esempio <img src=x onerror="...">, che il browser esegue
+nella pagina di chi la apre (XSS): legge i suoi dati e fa operazioni a suo nome, con la sua sessione. Basta
+fargli aprire un link preparato.
+"""
+correggi = """
+Per mostrare un testo usare textContent (in React basta scrivere {valore}). Se serve davvero HTML, ripulirlo
+prima con DOMPurify.sanitize. Sul server, fare l'escape del valore (il pacchetto escape-html) o usare un motore
+di modelli che lo fa da solo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const parametri = new URLSearchParams(location.search);
+document.getElementById("saluto").innerHTML = "Ciao " + parametri.get("nome");
+'''
+corretto = '''
+const parametri = new URLSearchParams(location.search);
+document.getElementById("saluto").textContent = "Ciao " + parametri.get("nome");
+'''
+
+[external-to-external]
+titolo = "Dati esterni aperti con il programma di sistema"
+significa = """
+In un'app Electron (o in Node con il pacchetto open) un valore che arriva da fuori viene aperto con il programma
+predefinito del sistema (shell.openExternal, shell.openPath, il pacchetto open) o caricato in una finestra con
+loadURL.
+
+La gravita' e' alta se il valore arriva da una richiesta web, dalla pagina (per esempio l'indirizzo di un link
+che la pagina vuole aprire, in setWindowOpenHandler) o da un messaggio IPC; media se arriva dalla risposta di un
+server.
+"""
+perche = """
+openExternal non apre solo pagine web: con file:// avvia un programma che sta sul disco, e con altri protocolli
+(smb:, ms-msdt:, search-ms:...) apre app di sistema che hanno avuto falle note. Se la pagina dell'app mostra
+contenuti esterni o ha un XSS, chi la controlla avvia programmi sul computer di chi usa l'app. Con loadURL un
+sito estraneo finisce dentro la finestra dell'app.
+"""
+correggi = """
+Leggere l'indirizzo con new URL() e aprirlo solo se il protocollo e' "https:" (o pochi altri scelti, come
+"mailto:"), meglio ancora solo verso siti noti. Con openPath aprire solo file scelti dall'utente con una
+finestra di dialogo, o dentro una cartella prevista. In setWindowOpenHandler restituire sempre
+{ action: "deny" } e aprire fuori solo cio' che passa il controllo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const { shell } = require("electron");
+
+win.webContents.setWindowOpenHandler(({ url }) => {
+  shell.openExternal(url);
+  return { action: "deny" };
+});
+'''
+corretto = '''
+const { shell } = require("electron");
+
+win.webContents.setWindowOpenHandler(({ url }) => {
+  const { protocol } = new URL(url);
+  if (protocol === "https:") shell.openExternal(url);
+  return { action: "deny" };
+});
+'''

@@ -482,3 +482,68 @@ corretto = '''
 # il token resta fuori dal progetto: lo salva la riga di comando di Supabase
 supabase login
 '''
+
+[SB-KEY-004]
+titolo = "Codice del browser che usa la chiave service_role"
+significa = """
+Un file che finisce nel browser usa una variabile della chiave service_role
+(process.env.SUPABASE_SERVICE_ROLE_KEY, import.meta.env.SERVICE_KEY...) o chiama supabase.auth.admin, che
+funziona solo con quella chiave. TCV considera codice del browser i file con "use client" e, nelle app
+solo-browser (Vite, React, Vue, Expo...), i file fuori dalle cartelle del server.
+"""
+perche = """
+Le possibilita' sono due, e sono entrambe sbagliate. O la variabile nel browser e' vuota, e le chiamate admin non
+funzionano. Oppure il bundler la inserisce davvero nel codice della pagina: allora chiunque apra il sito legge la
+chiave service_role, che scavalca la RLS e da' accesso a tutti i dati di tutti gli utenti.
+"""
+correggi = """
+Spostare le operazioni che richiedono la chiave service_role sul server: una API route, una server action, una
+Edge Function di Supabase. La pagina chiama quel codice, che controlla chi e' l'utente e fa solo l'operazione
+consentita. Nel browser va solo la chiave pubblica (anon o sb_publishable_). Se la chiave e' gia' finita in un
+sito pubblicato, generarne una nuova dal pannello di Supabase.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+"use client";
+const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY);
+await admin.auth.admin.deleteUser(id);
+'''
+corretto = '''
+// app/api/utenti/[id]/route.js: gira solo sul server
+export async function DELETE(req, { params }) {
+  const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  await admin.auth.admin.deleteUser(params.id);  // dopo aver controllato che chi chiama sia un amministratore
+}
+'''
+
+[SB-KEY-005]
+titolo = "La configurazione di build mette la chiave service_role nel browser"
+significa = """
+Il file di configurazione del bundler inserisce nel codice mandato al browser una variabile della chiave
+service_role: next.config con quella variabile nel campo env (gravita' massima), vite.config con quella
+variabile in define (massima), oppure vite.config con un envPrefix vuoto o "SUPABASE_" (alta), che fa entrare nel
+browser tutte le variabili che iniziano cosi', compresa SUPABASE_SERVICE_ROLE_KEY se c'e'.
+"""
+perche = """
+Il campo env di Next e define di Vite scrivono il valore della variabile dentro i file JavaScript del sito:
+chiunque lo apra puo' leggere la chiave service_role, che scavalca la RLS e permette di leggere, modificare e
+cancellare tutti i dati.
+"""
+correggi = """
+Togliere la variabile da env o da define e lasciare a envPrefix il valore predefinito (VITE_). La chiave
+service_role si legge con process.env solo nel codice del server. Se un sito con la chiave e' gia' stato
+pubblicato, generare subito una chiave nuova dal pannello di Supabase.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+// next.config.js
+module.exports = {
+  env: { SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY },
+};
+'''
+corretto = '''
+// next.config.js: nessuna chiave segreta in env; il server la legge da process.env
+module.exports = {
+  env: { NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL },
+};
+'''

@@ -230,3 +230,208 @@ fn svuota(dati: &mut Vec<u8>) {
     println!("svuotato");
 }
 '''
+
+# ------------------------------------------------------------------ punti di crash (CRASH_LINTS)
+# clippy di solito non li segnala (sono nel gruppo "restriction"): TCV li accende apposta con -W.
+
+["clippy::unwrap_used"]
+titolo = "unwrap(): crash se il valore manca"
+significa = """
+Il codice usa .unwrap() su un Option o un Result (o .unwrap_err() su un Result): prende il valore dando per
+scontato che ci sia. Se invece c'e' None, o un errore (Err), il programma va in crash (panic).
+
+Clippy di solito non segnala unwrap: TCV accende questo controllo apposta. Non segnala pero' i casi che non
+possono fermare chi usa il programma: i collaudi (TCV non li compila: niente #[cfg(test)] ne' cartella tests),
+gli script build.rs (un crash li' ferma la compilazione, non il programma), il codice generato durante la
+compilazione o delle librerie esterne. E salta i casi innocui che riconosce dalla parte di riga evidenziata:
+.lock().unwrap() (e read() o write()), che fallisce solo se un altro thread e' gia' andato in crash tenendo il
+lock; un testo fisso o una COSTANTE convertiti con parse ("8080".parse().unwrap()), che o funzionano sempre o
+mai e si vede alla prima prova; Regex::new con l'espressione scritta nel codice; l'avvio di Tauri nel main
+(tauri::Builder, tauri::generate_context!).
+"""
+perche = """
+Un crash ferma il programma di colpo (o il thread in cui succede), senza salvare e con un messaggio poco utile a
+chi lo usa ("called `Option::unwrap()` on a `None` value"). Succede proprio nei casi rari: un file che manca, una
+rete che non risponde, un dato scritto male.
+"""
+correggi = """
+Gestire il caso mancante: con ? passare l'errore a chi chiama (la funzione deve restituire un Result), con match
+o if let decidere cosa fare, con unwrap_or, unwrap_or_default o unwrap_or_else dare un valore di riserva.
+Sostituire unwrap con expect non basta: anche expect e' segnalato (clippy::expect_used).
+
+Se il valore c'e' sempre per come e' scritto il codice, segnare la riga con il motivo
+(// tcv: ignore[clippy::unwrap_used] seguito dal motivo, sulla riga stessa o su quella sopra), oppure mettere
+#[allow(clippy::unwrap_used)] sulla funzione con un commento che spiega perche'.
+"""
+linguaggio = "rust"
+sbagliato = '''
+use std::fs;
+
+fn leggi_porta(percorso: &str) -> u16 {
+    let testo = fs::read_to_string(percorso).unwrap();
+    testo.trim().parse().unwrap()
+}
+'''
+corretto = '''
+use std::fs;
+
+fn leggi_porta(percorso: &str) -> Result<u16, String> {
+    let testo = fs::read_to_string(percorso).map_err(|e| format!("{percorso}: {e}"))?;
+    testo.trim().parse().map_err(|e| format!("porta non valida in {percorso}: {e}"))
+}
+'''
+
+["clippy::expect_used"]
+titolo = "expect(): crash con un messaggio se il valore manca"
+significa = """
+Il codice usa .expect("messaggio") su un Option o un Result (o .expect_err() su un Result): come unwrap, prende il
+valore dando per scontato che ci sia, e se c'e' None o un errore (Err) il programma va in crash mostrando quel
+messaggio.
+
+Valgono le stesse esclusioni di unwrap: TCV non compila i collaudi, non segnala build.rs, il codice generato
+durante la compilazione o delle librerie esterne, e salta i casi innocui riconosciuti dalla riga
+(.lock().expect(...), un testo fisso o una COSTANTE convertiti con parse, Regex::new con l'espressione scritta
+nel codice, l'avvio di Tauri).
+"""
+perche = """
+Il messaggio aiuta a capire cosa e' successo, ma il programma si ferma lo stesso: chi lo usa perde il lavoro non
+salvato, un servizio smette di rispondere. Il crash arriva nei casi rari che durante le prove non si vedono (un
+dato mancante, un file illeggibile).
+"""
+correggi = """
+Gestire il caso mancante: restituire un errore con ? (ok_or_else trasforma un Option in un Result con il
+messaggio), oppure decidere un comportamento con match o un valore di riserva con unwrap_or.
+
+expect va bene quando il valore non puo' mancare per come e' fatto il programma e il messaggio dice perche': in
+quel caso segnare la riga con il motivo (// tcv: ignore[clippy::expect_used] seguito dal motivo), oppure
+#[allow(clippy::expect_used)] sulla funzione con un commento.
+"""
+linguaggio = "rust"
+sbagliato = '''
+use std::collections::HashMap;
+
+fn prezzo(listino: &HashMap<String, f64>, codice: &str) -> f64 {
+    *listino.get(codice).expect("codice non nel listino")
+}
+'''
+corretto = '''
+use std::collections::HashMap;
+
+fn prezzo(listino: &HashMap<String, f64>, codice: &str) -> Result<f64, String> {
+    listino.get(codice).copied().ok_or_else(|| format!("codice {codice} non nel listino"))
+}
+'''
+
+["clippy::panic"]
+titolo = "panic! nel codice del programma"
+significa = """
+Il codice del programma chiama panic!: quando ci arriva si ferma di colpo con quel messaggio. Il controllo guarda
+solo panic! scritto esplicitamente: assert!, unreachable!, unwrap e gli indici fuori dai limiti non rientrano in
+questa regola.
+
+TCV non compila i collaudi (li' panic! va bene) e non segnala gli script build.rs ne' il codice generato durante
+la compilazione o delle librerie esterne.
+"""
+perche = """
+panic! ferma il programma (o il thread in cui succede) senza dare modo di salvare, di riprovare o di mostrare un
+messaggio comprensibile. Spesso sta in un ramo "impossibile" che invece, con un dato inatteso, capita davvero.
+"""
+correggi = """
+Restituire un errore (Err) e lasciare che chi chiama decida cosa fare: mostrarlo, scriverlo nel log, riprovare.
+Anche main puo' restituire un Result: in caso di errore il programma lo stampa ed esce con un codice d'errore,
+senza crash.
+
+Se arrivare li' vuol dire un errore di programmazione e andare avanti sarebbe peggio, il panic! e' accettabile:
+segnare la riga con il motivo (// tcv: ignore[clippy::panic] seguito dal motivo).
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn sconto(categoria: &str) -> f64 {
+    match categoria {
+        "oro" => 0.2,
+        "argento" => 0.1,
+        altra => panic!("categoria sconosciuta: {altra}"),
+    }
+}
+'''
+corretto = '''
+fn sconto(categoria: &str) -> Result<f64, String> {
+    match categoria {
+        "oro" => Ok(0.2),
+        "argento" => Ok(0.1),
+        altra => Err(format!("categoria sconosciuta: {altra}")),
+    }
+}
+'''
+
+["clippy::todo"]
+titolo = "todo!() lasciato nel codice"
+significa = """
+Il codice contiene todo!(), il segnaposto di Rust per una parte ancora da scrivere: compila, ma se il programma
+ci arriva va in crash con "not yet implemented".
+
+TCV non compila i collaudi e non segnala gli script build.rs ne' il codice generato durante la compilazione o
+delle librerie esterne.
+"""
+perche = """
+Il compilatore accetta todo!() al posto di qualunque valore, quindi il programma si costruisce senza errori anche
+se manca un pezzo: il crash arriva solo quando chi lo usa passa di li' (un formato di file, un'opzione di menu,
+un caso raro), magari molto tempo dopo.
+"""
+correggi = """
+Scrivere il codice che manca. Se quel caso per ora non e' previsto, restituire un errore (Err) che il resto del
+programma puo' gestire o mostrare, invece di andare in crash.
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn esporta(formato: &str, righe: &[String]) -> String {
+    match formato {
+        "csv" => righe.join("\n"),
+        "json" => todo!(),
+        _ => String::new(),
+    }
+}
+'''
+corretto = '''
+fn esporta(formato: &str, righe: &[String]) -> Result<String, String> {
+    match formato {
+        "csv" => Ok(righe.join("\n")),
+        altro => Err(format!("formato {altro} non ancora supportato")),
+    }
+}
+'''
+
+["clippy::unimplemented"]
+titolo = "unimplemented!() lasciato nel codice"
+significa = """
+Il codice contiene unimplemented!(), che vuol dire "questa parte non e' fatta": compila, ma se il programma ci
+arriva va in crash con "not implemented". Si trova spesso nei metodi di un trait che un tipo non supporta.
+
+TCV non compila i collaudi e non segnala gli script build.rs ne' il codice generato durante la compilazione o
+delle librerie esterne.
+"""
+perche = """
+Il compilatore obbliga a scrivere tutti i metodi di un trait, e unimplemented!() li fa compilare anche quando
+mancano: il metodo sembra non servire finche' una parte del programma, o una libreria, lo chiama davvero. A quel
+punto il programma si ferma di colpo.
+"""
+correggi = """
+Scrivere il metodo, oppure restituire un errore (Err) o un valore neutro che dica a chi chiama che l'operazione
+non e' disponibile. Se il trait e' del progetto, si puo' dare al metodo un comportamento predefinito nel trait
+stesso.
+"""
+linguaggio = "rust"
+sbagliato = '''
+impl Archivio for SoloLettura {
+    fn cancella(&mut self, _chiave: &str) -> Result<(), String> {
+        unimplemented!()
+    }
+}
+'''
+corretto = '''
+impl Archivio for SoloLettura {
+    fn cancella(&mut self, chiave: &str) -> Result<(), String> {
+        Err(format!("archivio in sola lettura: impossibile cancellare {chiave}"))
+    }
+}
+'''

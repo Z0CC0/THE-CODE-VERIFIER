@@ -146,7 +146,18 @@ def _is_true(expr: str | None) -> bool:
     if expr is None:
         return False
     e = re.sub(r"[\s()]", "", expr).lower()
-    return e in ("true", "1=1", "'t'", "true::boolean")
+    return e in ("true", "1=1", "'t'", "true::boolean", "'true'::boolean", "'true'")
+
+
+def _solo_login(expr: str | None) -> bool:
+    """La condizione guarda solo che l'utente abbia fatto login, non quali righe sono sue:
+    `auth.role() = 'authenticated'`, `auth.uid() is not null`, `auth.jwt() is not null`."""
+    if expr is None:
+        return False
+    e = re.sub(r"[\s()]", "", expr).lower().replace('"', "")
+    e = re.sub(r"\bselect", "", e)
+    return e in ("auth.role='authenticated'", "'authenticated'=auth.role", "auth.uidisnotnull", "auth.jwtisnotnull",
+                 "auth.role<>'anon'", "auth.role!='anon'", "notauth.uidisnull")
 
 
 # ------------------------------------------------------------------ the rules
@@ -163,6 +174,7 @@ class SqlState:
     tables: dict[tuple[str, str], _Table] = field(default_factory=dict)
     definer: dict[str, tuple[str, int]] = field(default_factory=dict)  # public SECURITY DEFINER functions
     revoked: set[str] = field(default_factory=set)
+    policies: dict[tuple, str] = field(default_factory=dict)  # (tabella, nome) -> testo dopo ON, per ALTER POLICY
 
 
 _RE = {k: re.compile(v, re.I | re.S) for k, v in {
@@ -172,6 +184,7 @@ _RE = {k: re.compile(v, re.I | re.S) for k, v in {
            r"\s+row\s+level\s+security",
     "drop_table": r"^\s*drop\s+table\s+(?:if\s+exists\s+)?([\w.\",\s]+?)(?:\s+cascade|\s+restrict)?\s*$",
     "policy": r"^\s*create\s+policy\s+(\"[^\"]+\"|\S+)\s+on\s+([\w.\"]+)(.*)$",
+    "alter_policy": r"^\s*alter\s+policy\s+(\"[^\"]+\"|\S+)\s+on\s+([\w.\"]+)(?!\s+rename\b)(.*)$",
     "function": r"^\s*create\s+(?:or\s+replace\s+)?function\s+([\w.\"]+)\s*\(",
     "view": r"^\s*create\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+([\w.\"]+)(.*?)\bas\b",
     "default_acl": r"^\s*alter\s+default\s+privileges\b.*\bgrant\b.*\bto\s+([\w\s,\"]+)",
@@ -214,7 +227,18 @@ def check_sql(rel: str, text: str, state: SqlState) -> list[Finding]:
             continue
         m = _RE["policy"].match(st.masked)
         if m:
+            state.policies[(_name(m.group(2)), m.group(1).strip('"'))] = m.group(3)
             out += _check_policy(rel, st, m.group(1).strip('"'), _name(m.group(2)), m.group(3))
+            continue
+        m = _RE["alter_policy"].match(st.masked)
+        if m:
+            # ALTER POLICY cambia ruoli o condizioni: comando e ruoli mancanti restano quelli della CREATE POLICY
+            prima = state.policies.get((_name(m.group(2)), m.group(1).strip('"')), "")
+            cmd = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", prima, re.I)
+            ruoli = "" if re.search(r"\bto\b", m.group(3), re.I) else (
+                re.search(r"\bto\s+.+?(?=\busing\b|\bwith\s+check\b|$)", prima, re.I | re.S) or [""])[0]
+            resto = f" {cmd.group(0) if cmd else ''} {ruoli} {m.group(3)}"
+            out += _check_policy(rel, st, m.group(1).strip('"'), _name(m.group(2)), resto)
             continue
         m = _RE["function"].match(st.masked)
         if m:
@@ -269,6 +293,13 @@ def _check_policy(rel, st, name, table, rest) -> list[Finding]:
     if restrictive or not (roles & API_ROLES):
         return out
     always = _is_true(using) if cmd in ("select", "delete") else (_is_true(check) or _is_true(using))
+    login = _solo_login(using) if cmd in ("select", "delete") else (_solo_login(check) or
+                                                                   (check is None and _solo_login(using)))
+    if login and not always and cmd in ("update", "delete", "all"):
+        out.append(_finding(
+            "SB-DB-003", f"La policy \"{name}\" su {table[0]}.{table[1]} controlla solo che l'utente abbia fatto login "
+            f"({cmd}): qualsiasi utente registrato puo' farlo anche sulle righe degli altri. Confrontare la riga con "
+            "auth.uid() (per esempio owner = auth.uid())", Severity.MEDIUM, rel, st.line, cwe=["CWE-639", "CWE-284"]))
     if always:
         who = "chiunque, anche senza login" if public else "qualsiasi utente registrato"
         write = cmd in ("insert", "update", "delete", "all")
@@ -453,6 +484,69 @@ def check_keys(rel: str, text: str) -> list[Finding]:
     return out
 
 
+_ENV_SERVIZIO = re.compile(r"\b(?:process\.env|import\.meta\.env|Deno\.env\.get\(\s*['\"])\.?\[?['\"]?"
+                           r"((?!(?:NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY)_)\w*"
+                           r"(?:SERVICE_ROLE|SERVICE_KEY|SUPABASE_SECRET)\w*)")
+_ADMIN = re.compile(r"\.auth\.admin\.\w+\s*\(")
+_SSR = {"next", "nuxt", "@sveltejs/kit", "astro", "@remix-run/react", "@remix-run/node", "solid-start",
+        "@solidjs/start", "@analogjs/platform", "gatsby", "@builder.io/qwik-city", "@tanstack/start"}
+_SPA = {"vite", "react-scripts", "@vue/cli-service", "parcel", "@angular/core", "webpack", "expo", "react-native"}
+
+
+def _usa_client(text: str) -> bool:
+    return bool(re.match(r"\s*(?:/\*[\s\S]*?\*/\s*|//[^\n]*\n\s*)*['\"]use client['\"]", text))
+
+
+def check_browser(rel: str, text: str, spa: bool) -> list[Finding]:
+    """Una variabile della chiave service_role, o le funzioni admin che la richiedono, nel codice che va nel browser:
+    un file con "use client", o il codice di un'app solo-browser (Vite, React, Vue) fuori dalle cartelle del server."""
+    if not (_usa_client(text) or (spa and is_frontend(rel))):
+        return []
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        m = _ENV_SERVIZIO.search(line)
+        if m:
+            out.append(_finding(
+                "SB-KEY-004", f"Il codice che va nel browser usa {m.group(1)}: o la variabile e' vuota (e il client "
+                "admin non funziona) o il bundler la inserisce nella pagina e chiunque la legge e scavalca RLS. Le "
+                "operazioni con la chiave service_role vanno sul server (API route, Edge Function)", Severity.HIGH,
+                rel, n, cat=Category.SECRET, cwe=["CWE-200", "CWE-602"], conf="medium"))
+        elif _ADMIN.search(line):
+            out.append(_finding(
+                "SB-KEY-004", "Il codice che va nel browser chiama supabase.auth.admin, che funziona solo con la chiave "
+                "service_role: quella chiave sta nella pagina, o la chiamata fallisce. Spostarla sul server",
+                Severity.HIGH, rel, n, cwe=["CWE-602"], conf="medium"))
+    return out
+
+
+def check_build_config(rel: str, text: str) -> list[Finding]:
+    """next.config / vite.config che mettono nel bundle una variabile della chiave service_role."""
+    name = PurePosixPath(rel).name
+    out = []
+    if name.startswith("next.config."):
+        blocco = re.search(r"\benv\s*:\s*\{([^}]*)\}", text)
+        if blocco and re.search(r"SERVICE_ROLE|SERVICE_KEY|SUPABASE_SECRET", blocco.group(1)):
+            out.append(_finding(
+                "SB-KEY-005", "next.config mette nel campo env una variabile della chiave service_role: Next la scrive "
+                "dentro il JavaScript mandato al browser, dove chiunque la legge e scavalca RLS",
+                Severity.CRITICAL, rel, text.count("\n", 0, blocco.start()) + 1, cat=Category.SECRET,
+                cwe=["CWE-200"], conf="high"))
+    elif name.startswith("vite.config."):
+        blocco = re.search(r"\bdefine\s*:\s*\{([^}]*)\}", text)
+        if blocco and re.search(r"SERVICE_ROLE|SERVICE_KEY|SUPABASE_SECRET", blocco.group(1)):
+            out.append(_finding(
+                "SB-KEY-005", "vite.config inserisce con define una variabile della chiave service_role nel codice "
+                "del browser: chiunque apra il sito la legge e scavalca RLS", Severity.CRITICAL, rel,
+                text.count("\n", 0, blocco.start()) + 1, cat=Category.SECRET, cwe=["CWE-200"], conf="high"))
+        prefisso = re.search(r"\benvPrefix\s*:\s*(\[[^\]]*\]|['\"][^'\"]*['\"])", text)
+        if prefisso and re.search(r"['\"](?:SUPABASE_?|)['\"]", prefisso.group(1)):
+            out.append(_finding(
+                "SB-KEY-005", f"vite.config con envPrefix {prefisso.group(1)}: tutte le variabili che iniziano cosi', "
+                "compresa SUPABASE_SERVICE_ROLE_KEY se c'e', finiscono nel codice del browser", Severity.HIGH, rel,
+                text.count("\n", 0, prefisso.start()) + 1, cat=Category.SECRET, cwe=["CWE-200"], conf="medium"))
+    return out
+
+
 def _key_finding(rule, label, rel, line, front) -> Finding:
     if front:
         return _finding(rule, f"{label} nel codice che arriva al browser: chiunque apra il sito puo' leggere, "
@@ -488,8 +582,15 @@ class Supabase(Tool):
             if text:
                 out += check_sql(rel, text, state)
         out += finish_sql(state)
+        spa = _solo_browser(ctx)
         for rel in ctx.scan_files:
             name = PurePosixPath(rel).name
+            if name.startswith(("next.config.", "vite.config.")):
+                out += check_build_config(rel, _read(ctx.root / rel))
+            elif PurePosixPath(rel).suffix.lower() in _FRONTEND_EXT:
+                text = _read(ctx.root / rel)
+                if text and (_ENV_SERVIZIO.search(text) or _ADMIN.search(text)):
+                    out += check_browser(rel, text, spa)
             if name == "config.toml" and "supabase" in rel.lower():
                 out += check_config(rel, _read(ctx.root / rel))
             ext = PurePosixPath(rel).suffix.lower()
@@ -505,6 +606,18 @@ class Supabase(Tool):
 
 _DEP_FILES = {"package.json", "pyproject.toml", "pubspec.yaml", "go.mod", "Cargo.toml", "Gemfile",
               "composer.json", "deno.json", "import_map.json"}
+
+
+def _solo_browser(ctx: ProjectContext) -> bool:
+    """Un'app che gira solo nel browser (Vite, React, Vue...) senza un framework con il server (Next, Nuxt...)."""
+    try:
+        pkg = json.loads((ctx.root / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(pkg, dict):
+        return False
+    dip = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+    return bool(set(dip) & _SPA) and not (set(dip) & _SSR)
 
 
 def uses_supabase(ctx: ProjectContext) -> bool:

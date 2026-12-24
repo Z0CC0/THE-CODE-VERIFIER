@@ -31,7 +31,7 @@ from tcv.tools.base import Tool
 
 MAX_ROUNDS = 12
 MAX_TRACE = 12
-KINDS = ("shell", "code", "deserialization", "sql", "path", "url")
+KINDS = ("shell", "code", "deserialization", "sql", "path", "url", "redirect")
 ALL = frozenset(KINDS)
 
 # Who controls the data: "web" anyone (requests, chat messages), "net" the
@@ -43,9 +43,10 @@ SEVERITY = {
     "sql": {"web": Severity.HIGH, "net": Severity.HIGH, "local": Severity.MEDIUM},
     "path": {"web": Severity.HIGH, "net": Severity.MEDIUM},  # local: opening the file you ask for is normal
     "url": {"web": Severity.MEDIUM},
+    "redirect": {"web": Severity.MEDIUM},
 }
 CWE = {"shell": "CWE-78", "code": "CWE-94", "deserialization": "CWE-502", "sql": "CWE-89",
-       "path": "CWE-22", "url": "CWE-918"}
+       "path": "CWE-22", "url": "CWE-918", "redirect": "CWE-601"}
 MESSAGE = {
     "shell": "arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare una lista di "
              "argomenti senza shell=True, oppure shlex.quote",
@@ -55,6 +56,8 @@ MESSAGE = {
     "path": "diventano un percorso di file: con ../ si esce dalla cartella prevista. Controllare con "
             "is_relative_to dopo resolve()",
     "url": "decidono l'indirizzo da contattare: il server puo' essere usato per raggiungere la rete interna",
+    "redirect": "decidono dove viene mandato l'utente (redirect aperto): un link al sito porta le persone su una "
+                "pagina di phishing. Accettare solo percorsi interni (una sola / iniziale) o un elenco di indirizzi",
 }
 
 HTTP = r"(?:requests|httpx)(?:\.(?:Session|session|Client))?\.(?:get|post|put|patch|delete|head|options|request)"
@@ -80,6 +83,9 @@ PATHS = {"open", "io.open", "os.open", "os.remove", "os.unlink", "os.rename", "o
 PATH_METHODS = {"open", "read_text", "read_bytes", "write_text", "write_bytes", "unlink", "rmdir", "mkdir", "iterdir"}
 SQL_METHODS = {"execute", "executemany", "executescript"}
 SQL_CALLS = {"pandas.read_sql", "pandas.read_sql_query"}
+REDIRECTS = {"flask.redirect", "werkzeug.utils.redirect", "django.shortcuts.redirect", "django.http.HttpResponseRedirect",
+             "django.http.HttpResponsePermanentRedirect", "django.http.response.HttpResponseRedirect",
+             "fastapi.responses.RedirectResponse", "starlette.responses.RedirectResponse", "quart.redirect"}
 SQL_TEXT = re.compile(r"\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from|drop\s+table|create\s+table"
                       r"|alter\s+table|where\s.+=|pragma)\b", re.I | re.S)
 SQL_NAMES = re.compile(r"(?:^|_)(?:cur|cursor|conn|connection|con|db|database|session|engine|sqlite)$", re.I)
@@ -100,10 +106,15 @@ CLEAN_METHODS = {
 CLEAN_ATTRS = {"status_code", "ok", "elapsed", "returncode", "size", "shape"}
 PARTIAL_CALLS = {"shlex.quote": {"shell"}, "pipes.quote": {"shell"}, "shlex.join": {"shell"},
                  "os.path.basename": {"path"}, "werkzeug.utils.secure_filename": {"path"},
-                 "urllib.parse.quote": {"path", "url", "shell"}, "json.dumps": {"code"}, "repr": {"code"}}
+                 "urllib.parse.quote": {"path", "url", "shell"}, "json.dumps": {"code"}, "repr": {"code"},
+                 "flask.url_for": {"redirect"}, "django.urls.reverse": {"redirect"},
+                 "django.shortcuts.resolve_url": {"redirect"}}
+# Functions whose name says they check an address before a redirect (is_safe_url, url_has_allowed_host_and_scheme).
+VALIDATOR_NAME = re.compile(r"(?i)safe|allowed|trusted|valid_(?:url|redirect|next)|whitelist|ammess|consentit")
 VALIDATORS = {"isdigit", "isalpha", "isalnum", "isidentifier", "isnumeric", "isdecimal", "fullmatch", "is_relative_to"}
 # Symbols that, next to letters and digits, still leave a text harmless ("path" is in _safe_with).
-EXTRA_CHARS = {"shell": set("@+=:,./-_"), "sql": set("_."), "code": set("_"), "url": set("_-"), "deserialization": set()}
+EXTRA_CHARS = {"shell": set("@+=:,./-_"), "sql": set("_."), "code": set("_"), "url": set("_-"), "deserialization": set(),
+               "redirect": set("_-")}
 ONE_CHAR = re.compile(r"(?:\[\^?(?:\\.|[^\]\\])+\]|\\[WD])\+?")
 MUTATORS = {"append", "add", "insert", "extend", "update", "setdefault", "put", "put_nowait", "appendleft"}
 SCALARS = {"int", "float", "bool", "Decimal", "datetime", "date", "UUID"}
@@ -678,6 +689,9 @@ class Walker:
             found = self._guards_compare(test, mixed)
         elif isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute):
             found = self._guards_call(test, test.func)
+        elif isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.args \
+                and VALIDATOR_NAME.search(test.func.id):  # is_safe_url(dest), url_has_allowed_host_and_scheme(...)
+            found = {n: frozenset({"redirect", "url"}) for n in map(_checked, test.args) if n}, {}
         return found or ({}, {})
 
     def _guards_bool(self, test: ast.BoolOp, mixed: bool):
@@ -714,7 +728,10 @@ class Walker:
             kinds = frozenset({"path"}) if attr == "is_relative_to" else ALL
             return {n: kinds for n in names if n}, {}
         if attr == "startswith" and (start := _checked(func.value)):
-            return {start: frozenset({"path", "url"})}, {}
+            return {start: frozenset({"path", "url", "redirect"})}, {}
+        if VALIDATOR_NAME.search(attr) and test.args:
+            names = [_checked(a) for a in test.args]
+            return {n: frozenset({"redirect", "url"}) for n in names if n}, {}
         return None
 
     def characters(self, e: ast.expr, mixed: bool) -> str | None:
@@ -830,7 +847,7 @@ class Walker:
         if SQL_TEXT.search(text):
             v = replace(v, sql=True)
         if re.match(r"https?://[^/\s]+/", text) and " x " not in text.split("/")[2]:
-            v = v.cleaned({"url"})  # the host is fixed
+            v = v.cleaned({"url", "redirect"})  # the host is fixed
         return v
 
     def name(self, e: ast.Name, env: Env) -> Value:
@@ -1179,6 +1196,8 @@ def _data_sink(e: ast.Call, full: str, method: str, owner: Value, args: list[Val
         return "sql", first
     if NET_CALLS.fullmatch(full):
         return "url", args[1] if full.endswith(".request") and len(args) > 1 else kwargs.get("url", first)
+    if full in REDIRECTS:
+        return "redirect", kwargs.get("url", kwargs.get("to", first))
     return None
 
 

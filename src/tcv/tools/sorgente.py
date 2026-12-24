@@ -1,0 +1,261 @@
+"""Aiuti comuni per gli strumenti interni che leggono il codice senza eseguirlo.
+
+JavaScript/TypeScript: i commenti tolti lasciando righe e colonne al loro posto (i testi tra
+virgolette restano: servono indirizzi, nomi di algoritmi, chiavi), gli argomenti di una chiamata
+con le parentesi bilanciate. Python: il nome completo di una chiamata con gli alias degli import,
+il valore scritto nel codice dietro un nome.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+JS_EXT = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx")
+PY_EXT = (".py", ".pyw")
+MAX_BYTES = 2_000_000
+# Dopo questi caratteri (o parole) una `/` apre un'espressione regolare, non una divisione.
+_PRIMA_DI_REGEX = set("(,=:[!&|?{};+-*%<>~^")
+_PAROLE_PRIMA_DI_REGEX = ("return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await")
+_INTERESSANTE = re.compile(r"['\"`/]")
+# Il resto di una stringa fino alle virgolette che la chiudono (o all'a capo, tranne che per `...`).
+_FINE_STRINGA = {q: re.compile(rf"(?:\\.|[^\\{q}{nl}])*(?:{q}|\n|$)", re.S)
+                 for q, nl in (("'", "\\n"), ('"', "\\n"), ("`", ""))}
+
+
+def leggi(path: Path) -> str:
+    """Il testo del file, oppure "" se e' troppo grande, binario o illeggibile."""
+    try:
+        if path.stat().st_size > MAX_BYTES:
+            return ""
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    if b"\0" in raw[:4096]:
+        return ""
+    return raw.decode("utf-8", errors="replace")
+
+
+def riga(testo: str, pos: int) -> int:
+    return testo.count("\n", 0, pos) + 1
+
+
+def _fine_stringa(testo: str, i: int) -> int:
+    """`testo[i]` apre una stringa (' " `): la posizione dopo quella che la chiude."""
+    q, n = testo[i], len(testo)
+    m = _FINE_STRINGA[q].match(testo, i + 1)
+    return min(m.end() if m else n, n)
+
+
+def _apre_regex(testo: str, i: int) -> bool:
+    k = i - 1
+    while k >= 0 and testo[k] in " \t\r\n":
+        k -= 1
+    if k < 0 or testo[k] in _PRIMA_DI_REGEX:
+        return True
+    m = re.search(r"([A-Za-z_$]\w*)$", testo[max(0, k - 12):k + 1])
+    return bool(m and m.group(1) in _PAROLE_PRIMA_DI_REGEX)
+
+
+def _fine_regex(testo: str, i: int) -> int:
+    j, n, classe = i + 1, len(testo), False
+    while j < n and testo[j] != "\n":
+        c = testo[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "[":
+            classe = True
+        elif c == "]":
+            classe = False
+        elif c == "/" and not classe:
+            return j + 1
+        j += 1
+    return i + 1  # non era un'espressione regolare: si va avanti di un carattere
+
+
+def js_senza_commenti(testo: str) -> str:
+    """Stessa lunghezza di `testo`, con i commenti // e /* */ sostituiti da spazi (gli a capo restano)."""
+    out = list(testo)
+    i, n = 0, len(testo)
+    while i < n:
+        m = _INTERESSANTE.search(testo, i)
+        if not m:
+            break
+        i = m.start()
+        c = testo[i]
+        if c in "'\"`":
+            i = _fine_stringa(testo, i)
+        elif testo.startswith("//", i):
+            j = testo.find("\n", i)
+            j = n if j < 0 else j
+            out[i:j] = " " * (j - i)
+            i = j
+        elif testo.startswith("/*", i):
+            j = testo.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out[i:j] = ["\n" if ch == "\n" else " " for ch in testo[i:j]]
+            i = j
+        elif c == "/" and _apre_regex(testo, i):
+            i = _fine_regex(testo, i)
+        else:
+            i += 1
+    return "".join(out)
+
+
+def argomenti(codice: str, aperta: int) -> tuple[list[str], int]:
+    """Gli argomenti di una chiamata JavaScript (in `aperta` c'e' la parentesi) e la posizione dopo la chiusa.
+
+    Le virgole e le parentesi dentro i testi tra virgolette non contano.
+    """
+    livello, inizio, j, n = 0, aperta + 1, aperta, len(codice)
+    args: list[str] = []
+    while j < n:
+        ch = codice[j]
+        if ch in "'\"`":
+            j = _fine_stringa(codice, j)
+            continue
+        if ch in "([{":
+            livello += 1
+        elif ch in ")]}":
+            livello -= 1
+            if livello == 0:
+                ultimo = codice[inizio:j].strip()
+                if ultimo or args:
+                    args.append(ultimo)
+                return args, j + 1
+        elif ch == "," and livello == 1:
+            args.append(codice[inizio:j].strip())
+            inizio = j + 1
+        j += 1
+    return args, n
+
+
+def stringa_js(espr: str) -> str | None:
+    """Il valore di un testo JavaScript scritto per intero ('...', "...", `...` senza ${}), altrimenti None."""
+    e = espr.strip()
+    if len(e) >= 2 and e[0] == e[-1] and e[0] in "'\"`" and (e[0] != "`" or "${" not in e):
+        return e[1:-1]
+    return None
+
+
+def costanti_js(codice: str) -> dict[str, str]:
+    """Le costanti con un valore scritto nel codice: `const NOME = '...'` (o `Buffer.from('...')`)."""
+    out: dict[str, str] = {}
+    for m in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w.<>\[\]| ]+)?=\s*", codice):
+        resto = codice[m.end():m.end() + 300]
+        v = re.match(r"(?:Buffer\.from\(\s*|new TextEncoder\(\)\.encode\(\s*)?(['\"`])((?:\\.|(?!\1).)*)\1", resto)
+        if v and "${" not in v.group(2):
+            out[m.group(1)] = v.group(2)
+    return out
+
+
+# --------------------------------------------------------------------------- Python
+def file_codice(ctx) -> list[str]:
+    """I file Python e JavaScript/TypeScript del progetto."""
+    return [f for f in ctx.files if f.lower().endswith(PY_EXT + JS_EXT)]
+
+
+def sorgenti(root: Path, files, interessa_py: re.Pattern, interessa_js: re.Pattern):
+    """I file Python e JavaScript/TypeScript che contengono una delle parole cercate, come (rel, testo, albero):
+    l'albero e' None per JavaScript; i file Python che non si leggono come Python si saltano."""
+    for rel in files:
+        low = rel.lower()
+        if not low.endswith(PY_EXT + JS_EXT) or low.endswith((".min.js", ".d.ts")):
+            continue
+        testo = leggi(root / rel)
+        py = low.endswith(PY_EXT)
+        if not testo or not (interessa_py if py else interessa_js).search(testo):
+            continue
+        if not py:
+            yield rel, testo, None
+            continue
+        try:
+            yield rel, testo, ast.parse(testo)
+        except (SyntaxError, ValueError, RecursionError):
+            continue
+
+
+def py_alias(albero: ast.Module) -> dict[str, str]:
+    """Nome locale -> nome completo, dagli import del modulo (`from jose import jwt` -> jwt: jose.jwt)."""
+    out: dict[str, str] = {}
+    for nodo in ast.walk(albero):
+        if isinstance(nodo, ast.Import):
+            for a in nodo.names:
+                out[(a.asname or a.name).split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+        elif isinstance(nodo, ast.ImportFrom) and (nodo.module or nodo.level):
+            base = "." * nodo.level + (f"{nodo.module}." if nodo.module else "")  # relativi: ".routes.users"
+            for a in nodo.names:
+                out[a.asname or a.name] = f"{base}{a.name}"
+    return out
+
+
+def py_nome(nodo: ast.AST | None) -> str | None:
+    """`a.b.c` di un nome o di un attributo, altrimenti None."""
+    parti = []
+    while isinstance(nodo, ast.Attribute):
+        parti.append(nodo.attr)
+        nodo = nodo.value
+    if isinstance(nodo, ast.Name):
+        parti.append(nodo.id)
+        return ".".join(reversed(parti))
+    return None
+
+
+def py_completo(nodo: ast.AST | None, alias: dict[str, str]) -> str | None:
+    """Il nome completo di cio' che si chiama, con gli alias degli import risolti."""
+    nome = py_nome(nodo)
+    if not nome:
+        return None
+    testa, _, resto = nome.partition(".")
+    base = alias.get(testa, testa)
+    return f"{base}.{resto}" if resto else base
+
+
+def py_kw(chiamata: ast.Call, nome: str) -> ast.expr | None:
+    return next((k.value for k in chiamata.keywords if k.arg == nome), None)
+
+
+def py_assegnazioni(albero: ast.Module) -> dict[str, list[ast.expr]]:
+    """Nome -> valori assegnati in tutto il modulo (per capire se dietro un nome c'e' un testo fisso)."""
+    out: dict[str, list[ast.expr]] = {}
+    for nodo in ast.walk(albero):
+        if isinstance(nodo, ast.Assign):
+            for t in nodo.targets:
+                if isinstance(t, ast.Name):
+                    out.setdefault(t.id, []).append(nodo.value)
+        elif isinstance(nodo, ast.AnnAssign) and isinstance(nodo.target, ast.Name) and nodo.value is not None:
+            out.setdefault(nodo.target.id, []).append(nodo.value)
+    return out
+
+
+def py_fisso(nodo: ast.expr | None, assegnati: dict[str, list[ast.expr]], passi: int = 3) -> bytes | str | None:
+    """Il testo scritto nel codice dietro un'espressione: costante, `"..".encode()`, `b"\\0" * 16`,
+    `bytes(16)`, o un nome assegnato una sola volta a una di queste. None se viene da altrove."""
+    if nodo is None or passi < 0:
+        return None
+    if isinstance(nodo, ast.Constant) and isinstance(nodo.value, (str, bytes)):
+        return nodo.value
+    if isinstance(nodo, ast.Call):
+        f = py_nome(nodo.func) or ""
+        if f.endswith(".encode") and isinstance(nodo.func, ast.Attribute):
+            v = py_fisso(nodo.func.value, assegnati, passi - 1)
+            return v.encode() if isinstance(v, str) else None
+        if f in ("bytes", "bytearray") and len(nodo.args) == 1 and isinstance(nodo.args[0], ast.Constant) \
+                and isinstance(nodo.args[0].value, int):
+            return bytes(min(nodo.args[0].value, 64))
+        if f in ("bytes.fromhex", "binascii.unhexlify", "base64.b64decode") and nodo.args:
+            v = py_fisso(nodo.args[0], assegnati, passi - 1)
+            return v if isinstance(v, (str, bytes)) else None
+        return None
+    if isinstance(nodo, ast.BinOp) and isinstance(nodo.op, ast.Mult):
+        v = py_fisso(nodo.left, assegnati, passi - 1)
+        if v is not None and isinstance(nodo.right, ast.Constant) and isinstance(nodo.right.value, int):
+            return v * min(nodo.right.value, 64)
+        return None
+    if isinstance(nodo, ast.Name):
+        valori = assegnati.get(nodo.id) or []
+        if len(valori) == 1:
+            return py_fisso(valori[0], assegnati, passi - 1)
+    return None

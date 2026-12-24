@@ -207,6 +207,9 @@ class _Progetto:
     modelli_float: dict[str, tuple[str, int, list[str]]] = field(default_factory=dict)
     modelli_figli: dict[str, set[str]] = field(default_factory=dict)  # modello -> modelli usati nei suoi campi
     modelli_ricevuti: set[str] = field(default_factory=set)
+    # risposta-segreto: modelli con campi password, hash o chiavi private, e i modelli che le route restituiscono
+    modelli_segreti: dict[str, tuple[str, int, list[str]]] = field(default_factory=dict)
+    modelli_risposta: list[tuple[str, str, int, str]] = field(default_factory=list)  # (modello, file, riga, route)
 
 
 def _dipendenze_auth(n: ast.AST | None, alias, funzioni_auth: set[str]) -> bool:
@@ -517,6 +520,8 @@ def analizza_py(rel: str, testo: str, albero: ast.Module, prog: _Progetto | None
     _django_produzione(rel, albero, modulo, prog)
     _py_rotte(rel, albero, alias, prog)
     out += _numeri_py(rel, albero, alias, prog)
+    if any(v.startswith("rest_framework") for v in alias.values()):
+        out += _serializzatori_drf(rel, albero)
     return out
 
 
@@ -579,6 +584,7 @@ def _modelli_pydantic(rel: str, albero: ast.Module, alias: dict[str, str], prog:
         basi_modello.add(nodo.name)
         protetto = False
         campi: list[str] = []
+        segreti: list[str] = []
         figli: set[str] = set()
         for st in nodo.body:
             if isinstance(st, ast.Assign) and any(py_nome(t) == "model_config" for t in st.targets) \
@@ -593,9 +599,100 @@ def _modelli_pydantic(rel: str, albero: ast.Module, alias: dict[str, str], prog:
                 valore = st.value
                 if _annotazione_float(st.annotation) and not (isinstance(valore, ast.Call) and _ha_no_nan(valore)):
                     campi.append(st.target.id)
+                if _campo_segreto(st.target.id) and not _nomi_in(st.annotation) & {"SecretStr", "SecretBytes"} \
+                        and not (isinstance(valore, ast.Call) and _escluso(valore)):
+                    segreti.append(st.target.id)
         prog.modelli_figli[nodo.name] = figli | (basi - {"BaseModel", "SQLModel"})
+        if segreti:
+            prog.modelli_segreti[nodo.name] = (rel, nodo.lineno, segreti)
         if campi and not protetto:
             prog.modelli_float[nodo.name] = (rel, nodo.lineno, campi)
+
+
+# ======================================================== risposta-segreto (Python)
+# Un modello restituito da una route con un campo password o hash finisce intero nel JSON della risposta.
+_CAMPO_SEGRETO = re.compile(r"(?:^|_)(?:password|passwd|pwd|passphrase|salt|otp_secret|totp_secret|mfa_secret|"
+                            r"secret_key|private_key|client_secret|api_secret|signing_key)(?:$|_)")
+_CAMPO_INNOCUO = re.compile(r"(?:^|_)(?:changed|set|updated|expires?|expiry|expired|reset|required|policy|length|min|"
+                            r"max|has|is|last|at|date|ok|valid|strength|hint|confirm|confirmation|enabled|needs|"
+                            r"must|login|auth|type|method|algorithm|rounds|version)(?:$|_)")
+
+
+def _campo_segreto(nome: str) -> bool:
+    n = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", nome).lower()
+    return bool(_CAMPO_SEGRETO.search(n)) and not _CAMPO_INNOCUO.search(n)
+
+
+def _escluso(valore: ast.Call) -> bool:
+    """Field(exclude=True) o Field(..., repr=False, exclude=True): il campo non va nella risposta."""
+    return any(k.arg == "exclude" and isinstance(k.value, ast.Constant) and k.value.value is True
+               for k in valore.keywords)
+
+
+def _risposte_py(albero: ast.Module, rel: str, prog: _Progetto) -> None:
+    """I modelli che le route FastAPI restituiscono: response_model=..., o il tipo di ritorno se manca."""
+    for fn in _rotte_numeri(albero):
+        modello: ast.AST | None = fn.returns
+        for dec in fn.decorator_list:
+            if isinstance(dec, ast.Call):
+                for k in dec.keywords:
+                    if k.arg == "response_model":
+                        modello = k.value
+        if modello is None or (isinstance(modello, ast.Constant) and modello.value is None):
+            continue
+        for nome in sorted(_nomi_in(modello) - {"list", "List", "Optional", "dict", "Dict", "Union", "Sequence"}):
+            prog.modelli_risposta.append((nome, rel, fn.lineno, fn.name))
+
+
+def _serializzatori_drf(rel: str, albero: ast.Module) -> list[Finding]:
+    """ModelSerializer di Django REST Framework con fields = "__all__" sul modello degli utenti: c'e' anche la
+    password (l'hash), che finisce in ogni risposta."""
+    out = []
+    for nodo in ast.walk(albero):
+        if not (isinstance(nodo, ast.ClassDef) and any((py_nome(b) or "").endswith("ModelSerializer")
+                                                       for b in nodo.bases)):
+            continue
+        meta = next((x for x in nodo.body if isinstance(x, ast.ClassDef) and x.name == "Meta"), None)
+        if meta is None:
+            continue
+        valori = {py_nome(t): st.value for st in meta.body if isinstance(st, ast.Assign) for t in st.targets}
+        modello = ast.unparse(valori["model"]) if "model" in valori else ""
+        tutti = isinstance(valori.get("fields"), ast.Constant) and getattr(valori["fields"], "value", None) == "__all__"
+        if not (tutti and re.search(r"(?:^|\.)\w*User$|get_user_model\(\)", modello)):
+            continue
+        if "exclude" in valori or "password" in ast.unparse(valori.get("extra_kwargs", ast.Constant(""))):
+            continue
+        out.append(Finding(tool="web", rule_id="risposta-segreto", severity=Severity.MEDIUM, category=Category.SECURITY,
+                           path=rel, line=nodo.lineno, cwe=["CWE-200", "CWE-359"], fiducia="alta",
+                           message=f"{nodo.name} serializza tutti i campi di {modello} (fields = \"__all__\"), compresa "
+                                   "la password (l'hash): finisce nelle risposte dell'API e si puo' provare a "
+                                   "indovinarla fuori linea. Elencare i campi da mostrare, o mettere "
+                                   "exclude = [\"password\"]"))
+    return out
+
+
+def _risposte_conclusioni(prog: _Progetto) -> list[Finding]:
+    """Le route che restituiscono un modello con un campo password o hash (anche ereditato o annidato)."""
+    out, visti = [], set()
+    for nome, rel, riga_, route in prog.modelli_risposta:
+        dentro, da_fare, trovati = set(), [nome], []
+        while da_fare:
+            m = da_fare.pop()
+            if m not in dentro:
+                dentro.add(m)
+                if m in prog.modelli_segreti:
+                    trovati += prog.modelli_segreti[m][2]
+                da_fare += prog.modelli_figli.get(m, ())
+        if trovati and (rel, riga_) not in visti:
+            visti.add((rel, riga_))
+            campi = ", ".join(sorted(set(trovati))[:4])
+            out.append(Finding(tool="web", rule_id="risposta-segreto", severity=Severity.MEDIUM,
+                               category=Category.SECURITY, path=rel, line=riga_, cwe=["CWE-200", "CWE-359"],
+                               fiducia="alta",
+                               message=f"la route {route} restituisce il modello {nome}, che ha il campo {campi}: "
+                                       "finisce nel JSON della risposta. Usare un modello di risposta senza quel "
+                                       "campo, o Field(exclude=True)"))
+    return out
 
 
 def _rotte_numeri(albero: ast.Module) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -644,6 +741,8 @@ def _numeri_py(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Proge
     usa_fastapi, usa_flask = _quadri_importati(alias)
     if not (usa_fastapi or usa_flask or any(v.split(".")[0] in ("starlette", "django") for v in alias.values())):
         return []
+    if usa_fastapi:
+        _risposte_py(albero, rel, prog)
     out: list[Finding] = []
     funzioni = {n.name: n for n in albero.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
     da_vedere: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, set[str]]] = []
@@ -1160,7 +1259,7 @@ def _conclusioni_quadro(quadro: str, gruppi: dict[tuple[str, str, str], list[Rot
 
 def conclusioni(prog: _Progetto) -> list[Finding]:
     """Cio' che si decide guardando tutto il progetto: route senza controllo, Django senza cookie sicuri."""
-    out = _django_senza_secure(prog) + _numeri_conclusioni(prog)
+    out = _django_senza_secure(prog) + _numeri_conclusioni(prog) + _risposte_conclusioni(prog)
     gruppi = _gruppi_di_rotte(prog)
     for quadro in ("fastapi", "flask", "express"):
         out += _conclusioni_quadro(quadro, gruppi)
@@ -1168,7 +1267,7 @@ def conclusioni(prog: _Progetto) -> list[Finding]:
 
 
 _INTERESSA_PY = re.compile(r"flask|fastapi|starlette|django|jwt|jose|set_cookie|SESSION_|CORS|Access-Control|pydantic"
-                          r"|sqlmodel")
+                          r"|sqlmodel|rest_framework")
 _INTERESSA_JS = re.compile(r"express|cors|cookie|jsonwebtoken|redirect|Access-Control|session|Router|location")
 
 
@@ -1177,7 +1276,7 @@ class Web(Tool):
     description = ("Interno: server web (Express, Flask, FastAPI, Django): CORS aperto con le credenziali, cookie e "
                    "sessioni insicuri, redirect aperti, JWT non verificati o con chiavi nel codice, route che "
                    "modificano dati senza il controllo dell'utente, numeri decimali della richiesta che accettano "
-                   "nan e inf")
+                   "nan e inf, password e hash restituiti nelle risposte")
     builtin = True
     cacheable = True
 

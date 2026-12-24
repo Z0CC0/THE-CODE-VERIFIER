@@ -735,6 +735,64 @@ logging.info("pw %s", password)
                    ("web.js", 5), ("web.js", 7)]
 
 
+# ------------------------------------------------------------------ risposte con segreti (punto 16)
+def test_risposta_segreto(tmp_path):
+    _scrivi(tmp_path, {"modelli.py": """from pydantic import BaseModel, Field, SecretStr
+class Base(BaseModel):
+    email: str
+class UtenteDB(Base):
+    hashed_password: str
+class UtenteOut(Base):
+    password_changed_at: str
+class Profilo(BaseModel):
+    utente: UtenteDB
+class Nascosto(Base):
+    password: str = Field(exclude=True)
+class Segreto(Base):
+    password: SecretStr
+class Token(BaseModel):
+    access_token: str
+""", "api.py": """from fastapi import FastAPI
+from modelli import UtenteDB, UtenteOut, Profilo, Nascosto, Segreto, Token
+app = FastAPI()
+@app.get("/a", response_model=UtenteDB)
+def a(): ...
+@app.get("/b", response_model=list[UtenteOut])
+def b(): ...
+@app.get("/c")
+def c() -> Profilo: ...
+@app.get("/d", response_model=Nascosto)
+def d(): ...
+@app.get("/e", response_model=Segreto)
+def e(): ...
+@app.post("/login", response_model=Token)
+def login(): ...
+@app.get("/f", response_model=None)
+def f() -> UtenteDB: ...
+""", "drf.py": """from rest_framework import serializers
+from django.contrib.auth import get_user_model
+class Tutto(serializers.ModelSerializer):
+    class Meta:
+        model = get_user_model()
+        fields = "__all__"
+class Scelti(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["id", "email"]
+class Escluso(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = "__all__"
+        extra_kwargs = {"password": {"write_only": True}}
+class Ordine(serializers.ModelSerializer):
+    class Meta:
+        model = Ordine
+        fields = "__all__"
+"""})
+    out = sorted((f.path, f.line) for f in _lancia("web", tmp_path) if f.rule_id == "risposta-segreto")
+    assert out == [("api.py", 5), ("api.py", 9), ("drf.py", 3)]
+
+
 # ------------------------------------------------------------------ eslint: no-unsanitized (punto 11)
 def test_eslint_plugin_html(tmp_path, monkeypatch):
     from tcv import pagine, setup

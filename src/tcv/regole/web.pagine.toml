@@ -382,3 +382,53 @@ def proiezione(corpo: dict = Body(default={})):
         raise HTTPException(400, "capitale deve essere un numero positivo")
     return calcola(capitale)
 '''
+
+[risposta-segreto]
+titolo = "Password o hash restituiti nella risposta dell'API"
+significa = """
+Una route FastAPI restituisce un modello (response_model o tipo di ritorno) che ha un campo password, hash della
+password, salt o chiave privata, anche ereditato o dentro un altro modello; oppure un ModelSerializer di Django
+REST Framework mostra tutti i campi (fields = "__all__") del modello degli utenti.
+"""
+perche = """
+Il campo finisce nel JSON che arriva al browser, ai log dei proxy e a chiunque chiami l'API. Un hash della
+password si puo' provare a indovinare fuori linea, senza limiti di tentativi; una password o una chiave in
+chiaro si usa subito.
+"""
+correggi = """
+Usare per la risposta un modello separato che ha solo i campi da mostrare (UserOut senza la password), oppure
+Field(exclude=True) sul campo, oppure il tipo SecretStr. In Django REST Framework elencare i campi in fields, o
+mettere exclude = ["password"].
+"""
+linguaggio = "python"
+sbagliato = '''
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class Utente(BaseModel):
+    email: str
+    hashed_password: str
+
+
+@app.get("/utenti/{uid}", response_model=Utente)
+def leggi(uid: int):
+    return carica_utente(uid)
+'''
+corretto = '''
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class UtenteOut(BaseModel):
+    email: str
+
+
+@app.get("/utenti/{uid}", response_model=UtenteOut)
+def leggi(uid: int):
+    return carica_utente(uid)
+'''

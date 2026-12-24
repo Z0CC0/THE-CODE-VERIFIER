@@ -1223,12 +1223,12 @@ def test_g2_cambi_opengrep_casi_limite(tmp_path):
     note: list[str] = []
     dati = {"results": [r("manca.py", 0, 1, "x"), r("a.py", 1, 2, "z"),  # a meta' della e accentata
                         r("b.py", 4, 5, "1"),  # uguale a prima
-                        r("c.py", 0, 1, "Y"),  # offset 0: diventa -1 e si salta
+                        r("c.py", 0, 1, "Y"),  # offset 0: un inizio valido
                         r("c.py", 4, 5, "3"), r("fuori.py", 0, 1, "x"), {"path": "c.py", "check_id": None,
                                                                          "extra": {"fix": "q"}}]}
     cambi = _G2_S.cambi_opengrep(tmp_path, _g2_ctx(tmp_path), dati, note)
     _g2_fisso([(c.rel, c.nuovo, c.regola, c.motivo, c.sicura) for c in cambi],
-              "[('c.py', 'y = 3\\n', 'opengrep/uno', 'opengrep uno: m', False)]")
+              "[('c.py', 'Y = 3\\n', 'opengrep/uno', 'opengrep uno: m', False)]")
     assert note == [] and _G2_S.cambi_opengrep(tmp_path, _g2_ctx(tmp_path), None, note) == []
 
 

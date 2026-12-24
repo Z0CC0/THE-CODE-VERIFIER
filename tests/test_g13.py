@@ -99,3 +99,8 @@ def test_prova_api_solo_lettura(tmp_path):
     cmd = dinamica.comando_api("st", "http://127.0.0.1:8000/openapi.json", None, 5, Path("x"), solo_lettura=True)
     assert cmd[-2:] == ["--include-method", "GET"]
     assert "--include-method" not in dinamica.comando_api("st", "http://127.0.0.1:8000/openapi.json", None, 5, Path("x"))
+
+
+def test_osv_record_con_database_specific_strano():
+    from tcv.tools.extra import _osv_malevolo
+    assert _osv_malevolo(["GHSA-x"], [{"database_specific": "testo", "affected": [{"database_specific": None}, "x"]}]) is False

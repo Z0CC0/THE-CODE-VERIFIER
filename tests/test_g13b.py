@@ -504,3 +504,62 @@ def interno():
     assert [(p, r) for p, r, _ in out] == [("api.py", 12), ("api.py", 20), ("modelli.py", 3), ("modelli.py", 6)]
     assert "minimo" in next(m for p, r, m in out if r == 12) and "massimo" not in next(m for p, r, m in out if r == 12)
     assert "2 in calcola" in next(m for p, r, m in out if r == 20)
+
+
+# ------------------------------------------------------------------ XSS in Python (punto 7)
+def test_flow_html(tmp_path):
+    _scrivi(tmp_path, {
+        "app.py": """from flask import Flask, request, make_response, Response, render_template
+from markupsafe import Markup, escape
+import json
+app = Flask(__name__)
+
+@app.get("/a")
+def a():
+    return f"<h1>Ciao {request.args.get('nome')}</h1>"
+
+@app.get("/b")
+def b():
+    return f"<h1>Ciao {escape(request.args.get('nome'))}</h1>"
+
+@app.get("/c")
+def c():
+    return make_response("<p>" + request.args["q"])
+
+@app.get("/d")
+def d():
+    return Response(json.dumps({"q": request.args["q"]}), mimetype="application/json")
+
+@app.get("/e")
+def e():
+    return render_template("x.html", q=request.args["q"])
+
+@app.get("/f")
+def f():
+    return Markup(request.args["q"])
+
+@app.get("/h")
+def h():
+    n = int(request.args["n"])
+    return f"<p>{n}</p>"
+""",
+        "api.py": """from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+import html
+app = FastAPI()
+
+@app.get("/x")
+def x(nome: str):
+    return HTMLResponse(f"<h1>{nome}</h1>")
+
+@app.get("/y")
+def y(nome: str):
+    return HTMLResponse(content=f"<h1>{html.escape(nome)}</h1>")
+
+@app.get("/z")
+def z(nome: str):
+    return f"<h1>{nome}</h1>"
+""",
+    })
+    out = sorted((f.path, f.line) for f in _lancia("flow", tmp_path) if f.rule_id == "external-to-html")
+    assert out == [("api.py", 8), ("app.py", 8), ("app.py", 16), ("app.py", 28)]

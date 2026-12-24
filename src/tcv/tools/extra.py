@@ -209,8 +209,10 @@ class OsvScanner(Tool):
 
     def scan(self, exe, ctx, cfg, workdir):
         out_file = workdir / "osv.json"
-        # v2 syntax first, then v1.
-        for cmd in ([exe, "scan", "source", "-r", "--format", "json", "--output", str(out_file), "."],
+        # v2 recente (--output-file, --all-vulns: anche le funzioni mai chiamate, che TCV mostra a low con il
+        # perche'), poi le v2 piu' vecchie e la v1.
+        for cmd in ([exe, "scan", "source", "-r", "--all-vulns", "--format", "json", "--output-file", str(out_file), "."],
+                    [exe, "scan", "source", "-r", "--format", "json", "--output", str(out_file), "."],
                     [exe, "-r", "--format", "json", "--output", str(out_file), "."]):
             res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
             if res.timed_out:
@@ -220,6 +222,7 @@ class OsvScanner(Tool):
                 return [], "nessun pacchetto riconosciuto"
             if res.returncode in (0, 1) and out_file.exists():
                 return parse_osv(out_file.read_text(encoding="utf-8"), ctx), ""
+            out_file.unlink(missing_ok=True)
         raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
 
 
@@ -267,11 +270,18 @@ def _osv_avviso(v: dict) -> str:
 
 def _osv_riduci(f: Finding, g: dict, ids: list, avviso: str) -> None:
     """Gravita' fino a low se la funzione vulnerabile non e' mai chiamata o se e' solo un avviso di abbandono."""
-    analisi = g.get("experimentalAnalysis") or {}
-    if analisi and all(not (analisi.get(i) or {}).get("called", True) for i in ids if i in analisi) \
-            and f.severity.rank > Severity.LOW.rank:
-        f.downgrade("osv-scanner ha seguito le chiamate: la funzione vulnerabile non viene mai chiamata "
-                    "dal codice", steps=f.severity.rank - Severity.LOW.rank)
+    if f.category is Category.SUPPLY_CHAIN:      # pacchetto malevolo: nessuno sconto
+        return
+    # osv-scanner 2.x scrive experimental_analysis, la 1.x experimentalAnalysis.
+    analisi = g.get("experimental_analysis") or g.get("experimentalAnalysis") or {}
+    voci = [analisi[i] or {} for i in ids if i in analisi]
+    if voci and f.severity.rank > Severity.LOW.rank:
+        if all(not v.get("called", True) for v in voci):
+            f.downgrade("osv-scanner ha seguito le chiamate: la funzione vulnerabile non viene mai chiamata "
+                        "dal codice", steps=f.severity.rank - Severity.LOW.rank)
+        elif all(v.get("unimportant") for v in voci):
+            f.downgrade("la distribuzione la giudica poco importante (unimportant)",
+                        steps=f.severity.rank - Severity.LOW.rank)
     if avviso == "unmaintained" and f.severity.rank > Severity.LOW.rank:
         f.downgrade("non e' una vulnerabilita': la libreria non e' piu' mantenuta (da sostituire quando "
                     "capita)", steps=f.severity.rank - Severity.LOW.rank)
@@ -282,6 +292,25 @@ def _osv_principale(ids: list, vulns: dict) -> tuple[str, dict]:
     main = next((i for i in ids if i.startswith("GHSA")), ids[0] if ids else "?")
     v: dict = vulns.get(main) or next((vulns[i] for i in ids if i in vulns), {})
     return main, v
+
+
+def _osv_malevolo(ids: list, gruppo: list[dict]) -> bool:
+    """Pacchetto malevolo: id MAL- (OpenSSF malicious-packages) o CWE-506 (codice malevolo incorporato)."""
+    if any(str(i).startswith("MAL-") for i in ids):
+        return True
+    for v in gruppo:
+        specifici = [v.get("database_specific") or {}, *((a.get("database_specific") or {})
+                                                          for a in v.get("affected") or [])]
+        for d in specifici:
+            cwe = [*(d.get("cwe_ids") or []), *((c or {}).get("cweId") for c in d.get("cwes") or [])]
+            if "CWE-506" in cwe:
+                return True
+    return False
+
+
+MALEVOLO = ("pacchetto MALEVOLO: va tolto subito. Chi l'ha installato puo' aver gia' eseguito il suo codice "
+            "(script di installazione): considerare compromessi i computer dove e' stato installato, cambiare "
+            "password e chiavi usate li', e controllare che non ritorni con un aggiornamento")
 
 
 def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
@@ -301,6 +330,9 @@ def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
         package=info.get("name"), version=info.get("version"), fixed_in=fixed,
         aliases=[a for a in aliases if a != main],
     )
+    if _osv_malevolo(ids, gruppo):
+        f.severity, f.category, f.fixed_in = Severity.CRITICAL, Category.SUPPLY_CHAIN, None
+        f.message = f"{info.get('name')} {info.get('version')}: {MALEVOLO} ({main})"
     _osv_riduci(f, g, ids, avviso)
     return f
 

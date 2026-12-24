@@ -44,8 +44,8 @@ def obiettivi(findings: list[Finding]) -> tuple[dict[tuple[str, str], tuple[str,
     out: dict[tuple[str, str], tuple[str, str, list[str]]] = {}
     senza: dict[tuple[str, str], str] = {}
     for f in findings:
-        if not (f.package and f.version and f.path):
-            continue
+        if not (f.package and f.version and f.path) or f.category.value == "supply-chain":
+            continue  # un pacchetto malevolo si toglie, non si aggiorna
         if not f.fixed_in or numeri(f.fixed_in) <= numeri(f.version):
             if f.severity.rank >= 2:  # medium o piu': vale la pena dirlo
                 senza[(f.path, f.package)] = (f"{f.path}: {f.package} {f.version}: nessuna versione corretta "

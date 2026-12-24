@@ -42,7 +42,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `risultati.spiega risultato=<id>` | lo stesso risultato spiegato in italiano semplice (senza AI): codice, percorso dei dati a parole, perché è un problema, come correggerlo; da mostrare alla persona così com'è |
-| `regole.list strumento=bandit cerca=pickle` / `regole.read regola=bandit/B608` | le pagine delle regole (dati di TCV, 410): cosa significa, perché, come correggere, esempio sbagliato e corretto; `anche` = le regole di altri strumenti uguali (ruff/S608) |
+| `regole.list strumento=bandit cerca=pickle` / `regole.read regola=bandit/B608` | le pagine delle regole (dati di TCV, 648): cosa significa, perché, come correggere, esempio sbagliato e corretto; `anche` = le regole di altri strumenti uguali (ruff/S608) |
 | `scansioni.confronta prima=v0.8.3 dopo=v0.8.4 strumenti=bandit,secrets` | verifica due versioni (tag, commit, ramo o cartella) in cloni provvisori e dice cosa è peggiorato e cosa migliorato; scrive `tcv-report/confronto.*`; lancia gli strumenti due volte |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
 | `verdetti.importa file=verdetti.json` | salva molti verdetti in una volta (formato di `review.md`) |

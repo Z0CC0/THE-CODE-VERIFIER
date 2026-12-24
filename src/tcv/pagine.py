@@ -125,7 +125,20 @@ def trova(strumento: str | None, regola: str | None) -> dict | None:
             return p
     if minuscole in _alias():
         return pagine[_alias()[minuscole]]
-    return pagine.get(f"{strumento}/*")
+    generica = pagine.get(f"{strumento}/*")
+    if generica is None and strumento and strumento in _nomi_dei_plugin():
+        return pagine.get("plugin/*")
+    return generica
+
+
+def _nomi_dei_plugin() -> set[str]:
+    """I nomi degli strumenti aggiunti come plugin (cartella dei plugin e [[plugin]] del progetto in corso)."""
+    from tcv import plugin
+    try:
+        nomi = {d.nome for d in plugin.dalla_cartella() if isinstance(d, plugin.Dichiarazione)}
+        return nomi | {d.nome for d in plugin.del_progetto()[1]}
+    except (OSError, ValueError):
+        return set()
 
 
 def cerca(valore: str) -> list[dict]:

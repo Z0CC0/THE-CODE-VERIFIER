@@ -1,0 +1,36 @@
+# Pagina generica per i risultati degli strumenti aggiunti come plugin (PLUGIN.md): il nome dello strumento e le
+# sue regole le sceglie chi scrive il plugin, quindi una sola pagina che dice dove guardare. Formato: vedi
+# src/tcv/pagine.py.
+
+["*"]
+titolo = "Avviso di uno strumento aggiunto come plugin"
+significa = """
+Il risultato viene da uno strumento che non fa parte di TCV: qualcuno l'ha aggiunto con un file TOML nella cartella
+dei plugin di TCV o con [[plugin]] in .tcv.toml (vedi PLUGIN.md). TCV lo lancia, legge cio' che scrive (SARIF o
+JSON semplice) e lo mette nel report come gli altri risultati. Il nome della regola e il messaggio sono quelli
+dello strumento.
+"""
+perche = """
+Quanto conta lo decide lo strumento: la gravita' e la categoria vengono dal suo output o dalla dichiarazione del
+plugin (gravita, categoria). TCV non conosce le sue regole, quindi non sa riconoscerne i falsi positivi da solo:
+per questo un verdetto o una soppressione motivata sono il modo di dire che un avviso non vale.
+"""
+correggi = """
+Leggere la documentazione dello strumento per quella regola (il nome dello strumento e la regola sono nel
+risultato) e correggere il codice come dice. Se l'avviso non si applica, sopprimerlo con il motivo
+(tcv: ignore[regola] motivo, o [[suppress]] in .tcv.toml con tool = "<nome del plugin>"). Se il plugin
+segnala troppo, si restringe dove gira con quando = [...] nella sua dichiarazione.
+"""
+linguaggio = "toml"
+sbagliato = '''
+[[plugin]]
+nome = "mio-linter"
+comando = ["mio-linter", "--sarif", "."]
+'''
+corretto = '''
+[[plugin]]
+nome = "mio-linter"
+comando = ["mio-linter", "--sarif", "."]
+quando = ["src/**/*.py"]     # solo dove serve
+gravita = "low"              # se lo strumento non la dice
+'''

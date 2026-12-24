@@ -149,3 +149,62 @@ def test_flow_abort_di_flask_chiude_il_ramo(tmp_path):
         "@app.route('/b')\ndef b():\n    return redirect(request.args.get('next', '/'))\n", encoding="utf-8")
     res = scan(tmp_path, only=["flow"], cache=False)
     assert [(f.rule_id, f.line) for f in res.findings] == [("external-to-redirect", 13)]
+
+
+_REDIRECT = '''from flask import Flask, abort, redirect, request
+app = Flask(__name__)
+
+@app.route("/a")
+def solo_radice():
+    dopo = request.args.get("next", "/")
+    if not dopo.startswith("/"):
+        abort(400)
+    return redirect(dopo)
+
+@app.route("/b")
+def completo():
+    dopo = request.args.get("next", "/")
+    if not dopo.startswith("/") or dopo.startswith(("//", "/\\\\")):
+        abort(400)
+    return redirect(dopo)
+
+@app.route("/c")
+def con_and():
+    dopo = request.args.get("next", "/")
+    if dopo.startswith("/") and not dopo.startswith("//"):
+        return redirect(dopo)
+    return redirect("/")
+
+@app.route("/d")
+def due_passi():
+    dopo = request.args.get("next", "/")
+    if not dopo.startswith("/"):
+        dopo = "/"
+    if dopo.startswith("//"):
+        dopo = "/"
+    return redirect(dopo)
+
+@app.route("/e")
+def cartella_fissa():
+    dopo = request.args.get("next", "")
+    if not dopo.startswith("/ordini/"):
+        abort(400)
+    return redirect(dopo)
+
+@app.route("/f")
+def solo_doppia():
+    dopo = request.args.get("next", "")
+    if dopo.startswith("//"):
+        abort(400)
+    return redirect(dopo)
+'''
+
+
+def test_flow_redirect_vuole_radice_e_non_doppia(tmp_path):
+    from tcv.engine import scan
+    (tmp_path / "app.py").write_text(_REDIRECT, encoding="utf-8")
+    res = scan(tmp_path, only=["flow"], cache=False)
+    righe = _REDIRECT.splitlines()
+    funzioni = sorted(next(r.split("def ")[1].split("(")[0] for r in reversed(righe[:f.line]) if r.startswith("def "))
+                      for f in res.findings if f.rule_id == "external-to-redirect")
+    assert funzioni == ["solo_doppia", "solo_radice"]

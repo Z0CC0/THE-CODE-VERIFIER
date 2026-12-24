@@ -382,6 +382,13 @@ def test_flow_redirect_python():
             nxt = request.args.get("next", "")
             if not nxt.startswith("/"):
                 nxt = "/"
+            return redirect(nxt)              # "//altro-sito" comincia con "/": non basta
+
+        @app.route("/a2")
+        def a2():
+            nxt = request.args.get("next", "")
+            if not nxt.startswith("/") or nxt.startswith("//"):
+                nxt = "/"
             return redirect(nxt)
 
         @app.route("/b")
@@ -397,7 +404,8 @@ def test_flow_redirect_python():
     out, _ = analyze({"app.py": src})
     assert [(f.rule_id, f.line, f.severity, f.cwe) for f in out] == [
         ("external-to-redirect", 9, Severity.MEDIUM, ["CWE-601"]),
-        ("external-to-redirect", 26, Severity.MEDIUM, ["CWE-601"])]
+        ("external-to-redirect", 16, Severity.MEDIUM, ["CWE-601"]),
+        ("external-to-redirect", 33, Severity.MEDIUM, ["CWE-601"])]
 
 
 # ------------------------------------------------------------- 24 crittografia

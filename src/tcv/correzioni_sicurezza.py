@@ -21,10 +21,11 @@ Python:
 - `jwt-senza-firma` (web, web-jwt-non-verificato): `jwt.decode(t, k, algorithms=[...], options={"verify_signature":
   False})` -> firma verificata. Solo se la chiave e gli algoritmi ci sono gia'. Non sicura.
 - `send-file-percorso` (flow, external-to-path): `send_file(f"dir/{nome}")` -> `send_from_directory("dir", nome)`,
-  solo sulle righe segnalate. Non sicura.
+  solo sulle righe segnalate, tutte in una correzione. Non sicura.
 - `certificato-non-controllato` (bandit B501): `verify=False` si elenca e basta (spesso e' voluto per un server
   locale).
-- `debugger-dimenticato` (ruff T100): `breakpoint()`, `pdb.set_trace()` tolti. Sicura.
+- `debugger-dimenticato` (ruff T100): `breakpoint()`, `pdb.set_trace()` tolti (con l'`import pdb` che resta senza
+  usi; `pass` dove il blocco resterebbe vuoto). Sicura.
 - `dataclass-mutabile` (ruff RUF008): `x: list = []` in una dataclass -> `field(default_factory=list)`. Sicura.
 - `lock-inutile` (ruff PLW2101): `with threading.Lock():` -> un lock creato una volta a livello di modulo. Non
   sicura (ora protegge davvero: le chiamate si aspettano).
@@ -39,12 +40,25 @@ JavaScript/TypeScript:
   lunghezza prima, solo se il file usa gia' il modulo crypto di Node. Non sicura.
 
 Una correzione che deve cambiare due punti lontani del file (un import in cima, un lock a livello di modulo)
-diventa una correzione del file intero, cosi' non si applica mai a meta'.
+diventa una correzione del file intero, cosi' non si applica mai a meta'; due di queste della stessa regola
+(due campi Pydantic che chiedono tutti e due `Field`) diventano una, con l'import scritto una volta. Le righe su
+cui chi ha scritto il codice ha gia' deciso (`tcv: ignore`, `# nosec`, `# noqa`, `eslint-disable-line` e
+`eslint-disable-next-line`, senza codici o con quello della regola) non si toccano e non hanno note. Un file si
+legge (ast.parse) solo se contiene le parole che servono a qualche correzione; un caso imprevisto in una correzione
+diventa una nota e non ferma le altre.
+
+Non fatte perche' nessuna regola di TCV le segnala: `tarfile.extract` e `shutil.unpack_archive` senza filtro
+(bandit B202 guarda solo extractall), lxml senza parser sicuro (bandit 1.9 non ha piu' B320/B410),
+`ssl.SSLContext(PROTOCOL_TLSv1)` (B502 solo per ssl_version= di wrap_socket), ruamel `typ="unsafe"`, `open()`
+senza with, `asyncio.Task(c())`, `math.isclose(a, 0)`. `hasattr(o, "__call__")` lo segnala ruff (B004), che ha
+gia' la sua correzione.
 """
 
 from __future__ import annotations
 
 import ast
+import difflib
+import itertools
 import re
 import tomllib
 from pathlib import Path
@@ -72,10 +86,12 @@ class _File:
         self.inizi = [0]
         for r in self.righe:
             self.inizi.append(self.inizi[-1] + len(r) + 1)
+        self.nodi = list(ast.walk(self.albero))   # una volta sola: ogni correzione li scorre
         self.padri: dict[int, ast.AST] = {}
-        for n in ast.walk(self.albero):
+        for n in self.nodi:
             for figlio in ast.iter_child_nodes(n):
                 self.padri[id(figlio)] = n
+        self._chiamate: list[tuple[ast.Call, str]] | None = None
         self.out: list = []
 
     # --------------------------------------------------------------- posizioni e testi
@@ -104,12 +120,15 @@ class _File:
         return self.padri.get(id(n))
 
     def nota(self, riga: int | None, testo: str) -> None:
+        regola = re.split(r"[ :(]", testo, maxsplit=1)[0]
+        if riga and 0 < riga <= len(self.righe) and _deciso(self.righe[riga - 1], regola):
+            return  # riga gia' decisa da chi ha scritto il codice: niente da dire
         self.note.append(f"{self.rel}:{riga}: {testo}" if riga else f"{self.rel}: {testo}")
 
-    def chiamate(self):
-        for n in ast.walk(self.albero):
-            if isinstance(n, ast.Call):
-                yield n, py_completo(n.func, self.alias) or ""
+    def chiamate(self) -> list[tuple[ast.Call, str]]:
+        if self._chiamate is None:
+            self._chiamate = [(n, py_completo(n.func, self.alias) or "") for n in self.nodi if isinstance(n, ast.Call)]
+        return self._chiamate
 
     def modulo(self, nome: str) -> str | None:
         """Il nome locale con cui e' importato il modulo `nome` (`import numpy as np` -> np), o None."""
@@ -184,12 +203,87 @@ class _File:
             self.nota(riga, f"{regola}: la correzione romperebbe il file, da sistemare a mano")
             return False
         pezzi = da_testi(self.rel, self.testo, nuovo, regola, motivo, sicura=sicura)
+        if any(_deciso(self.righe[i], regola) for p in pezzi if p.riga > 0
+               for i in range(p.riga - 1, min(p.riga - 1 + max(p.righe, 1), len(self.righe)))):
+            return False  # chi ha scritto il codice ha gia' deciso su quella riga (tcv: ignore, nosec, noqa)
         if len(pezzi) > 1:
+            # due correzioni della stessa regola che aggiungono lo stesso import diventano una: separate, la
+            # seconda non si potrebbe applicare dopo la prima (il file intero e' cambiato)
+            for i, c in enumerate(self.out):
+                if c.riga == 0 and c.regola == regola:
+                    unito = _unisci(self.testo, c.dopo, nuovo)
+                    if unito is not None and _si_legge(unito):
+                        self.out[i] = self.Correzione(self.rel, 0, self.testo, unito, regola, c.motivo,
+                                                      sicura=c.sicura and sicura)
+                        return True
             pezzi = [self.Correzione(self.rel, 0, self.testo, nuovo, regola, motivo, sicura=sicura)]
         for p in pezzi:
             p.righe = max(p.righe, 1)
         self.out += pezzi
         return True
+
+
+def _si_legge(testo: str) -> bool:
+    try:
+        ast.parse(testo)
+    except SyntaxError:
+        return False
+    return True
+
+
+def _unisci(base: str, a: str, b: str) -> str | None:
+    """I cambi di `a` e di `b`, fatti tutti e due sul testo `base`, messi insieme; None se toccano le stesse righe.
+    Un import che aggiungono tutti e due si scrive una volta sola, anche quando difflib l'ha unito a un cambio
+    vicino."""
+    righe = base.splitlines(keepends=True)
+
+    def cambi(nuovo: str) -> list[tuple[int, int, tuple[str, ...]]]:
+        nr = nuovo.splitlines(keepends=True)
+        return [(i1, i2, tuple(nr[j1:j2])) for tag, i1, i2, j1, j2 in
+                difflib.SequenceMatcher(None, righe, nr, autojunk=False).get_opcodes() if tag != "equal"]
+
+    tutti = sorted(set(cambi(a)) | set(cambi(b)))
+
+    def dentro_un_altro(p: tuple[int, int, tuple[str, ...]]) -> bool:
+        i, _, nuove = p
+        return any(q != p and len(q[2]) > len(nuove) and (q[0] == i and q[2][:len(nuove)] == nuove
+                                                           or q[1] == i and q[2][-len(nuove):] == nuove)
+                   for q in tutti)
+
+    tenuti = [p for p in tutti if not (p[0] == p[1] and dentro_un_altro(p))]
+    for (i1, i2, _), (k1, k2, _) in itertools.pairwise(tenuti):
+        if k1 < i2 or i1 == i2 == k1 == k2:
+            return None
+    out = list(righe)
+    for i1, i2, nuove in reversed(tenuti):
+        out[i1:i2] = nuove
+    return "".join(out)
+
+
+# I codici delle regole (bandit, ruff, TCV) legate a ogni correzione: un noqa, nosec o tcv: ignore con uno di questi
+# codici sulla riga la ferma; senza codici la ferma sempre.
+_CODICI = {"confronto-non-costante": ("confronto-non-costante",), "tar-senza-filtro": ("B202", "S202"),
+           "random-per-segreti": ("B311", "S311", "cripto-random-segreto"), "mktemp": ("B306", "S306"),
+           "jinja2-autoescape": ("B701", "S701"), "cookie-insicuro": ("web-cookie",),
+           "jwt-senza-firma": ("web-jwt-non-verificato",), "send-file-percorso": ("external-to-path",),
+           "sql-concatenato": ("B608", "S608"), "debugger-dimenticato": ("T100",), "dataclass-mutabile": ("RUF008",),
+           "lock-inutile": ("PLW2101",), "confronto-nan": ("PLW0177",), "numero-nan": ("numero-nan",)}
+_DECISO = re.compile(r"(?:tcv:\s*ignore|#\s*nosec|#\s*noqa|eslint-disable-line)\b(?:\s*\[([^\]]*)\]|:?[ \t]*"
+                     r"((?:[A-Za-z][\w-]*\d|[a-z]+(?:-[a-z]+)+)(?:[ \t]*,[ \t]*(?:[A-Za-z][\w-]*\d|[a-z]+(?:-[a-z]+)+))*))?",
+                     re.IGNORECASE)
+
+
+def _deciso(riga: str, regola: str) -> bool:
+    """La riga dice gia' che il caso e' stato guardato: `tcv: ignore`, `# nosec`, `# noqa` (anche nella forma con
+    i codici: allora conta solo se c'e' il codice della regola legata alla correzione, o il nome della correzione)."""
+    for m in _DECISO.finditer(riga):
+        codici = m.group(1) or m.group(2)
+        if not codici:
+            return True
+        elenco = {c.strip().upper() for c in codici.split(",")}
+        if elenco & {c.upper() for c in (*_CODICI.get(regola, ()), regola)}:
+            return True
+    return False
 
 
 def _aggiungi_argomenti(f: _File, c: ast.Call, argomenti: str) -> tuple[int, int, str] | None:
@@ -231,7 +325,7 @@ _CONTESTI_SENZA_PARENTESI = (ast.If, ast.While, ast.Assert, ast.Return, ast.Assi
 
 def _confronto_costante(f: _File, risultati: list[dict]) -> None:
     for riga in _per_riga(risultati, "confronto-non-costante"):
-        candidati = [n for n in ast.walk(f.albero) if isinstance(n, ast.Compare) and n.lineno == riga
+        candidati = [n for n in f.nodi if isinstance(n, ast.Compare) and n.lineno == riga
                      and len(n.ops) == 1 and isinstance(n.ops[0], (ast.Eq, ast.NotEq))
                      and not any(isinstance(x, ast.Constant) and not isinstance(x.value, (str, bytes))
                                  for x in (n.left, n.comparators[0]))]
@@ -269,7 +363,7 @@ def versione_python_minima(root: Path) -> tuple[int, int, int] | None:
         pass
     try:
         cfg = (root / "setup.cfg").read_text(encoding="utf-8", errors="replace")
-        m = re.search(r"^\s*python_requires\s*=\s*(.+)$", cfg, re.M)
+        m = re.search(r"^\s*python_requires\s*=\s*(.+)$", cfg, re.MULTILINE)
         testi.append(m.group(1) if m else "")
     except OSError:
         pass
@@ -306,7 +400,7 @@ def _nomi_tarfile(f: _File) -> set[str]:
         return isinstance(v, ast.Call) and (py_completo(v.func, f.alias) or "") in (
             "tarfile.open", "tarfile.TarFile", "tarfile.TarFile.open", "tarfile.TarFile.taropen")
 
-    for n in ast.walk(f.albero):
+    for n in f.nodi:
         if isinstance(n, (ast.With, ast.AsyncWith)):
             for item in n.items:
                 if isinstance(item.optional_vars, ast.Name):
@@ -358,9 +452,10 @@ _RANDOM = {"random", "randint", "randrange", "choice", "choices", "sample", "get
 
 
 def _random_segreti(f: _File) -> None:
-    from tcv.tools.crittografia import analizza_py
+    # solo la parte di `crittografia` che guarda random (analizza_py guarderebbe anche cifrari e hash)
+    from tcv.tools.crittografia import _random_py
 
-    righe = {x.line for x in analizza_py(f.rel, f.testo, f.albero) if x.rule_id == "cripto-random-segreto"}
+    righe = {x.line for x in _random_py(f.rel, f.albero, f.alias) if x.rule_id == "cripto-random-segreto"}
     if not righe:
         return
     segreti = f.modulo("secrets")
@@ -506,6 +601,11 @@ def _jwt(f: _File) -> None:
 
 def _send_file(f: _File, risultati: list[dict]) -> None:
     righe = {int(r["line"]) for r in risultati if r.get("rule_id") == "external-to-path" and r.get("line")}
+    flask = f.modulo("flask")
+    funzione = f"{flask}.send_from_directory" if flask else (f.importato("flask.send_from_directory")
+                                                             or "send_from_directory")
+    cambi: list[tuple[int, int, str]] = []
+    prima_riga = 0
     for c, nome in f.chiamate():
         if c.lineno not in righe or nome != "flask.send_file" or not c.args or not _senza_kwargs(c):
             continue
@@ -522,20 +622,21 @@ def _send_file(f: _File, risultati: list[dict]) -> None:
             f.nota(c.lineno, "send-file-percorso: percorso non nella forma \"cartella/{nome}\", usare "
                              "send_from_directory a mano")
             continue
-        flask = f.modulo("flask")
-        funzione = f"{flask}.send_from_directory" if flask else (f.importato("flask.send_from_directory")
-                                                                 or "send_from_directory")
         resto = [f.src(a) for a in c.args[1:]] + [f"{k.arg}={f.src(k.value)}" for k in c.keywords]
-        testo_chiamata = f"{funzione}({', '.join([repr(cartella), f.src(dato), *resto])})"
-        nuovo = f.sostituito([(f.inizio(c), f.fine(c), testo_chiamata)])
-        if not flask and not f.importato("flask.send_from_directory"):
-            nuovo = f.con_nome_importato("flask", "send_from_directory", nuovo)  # type: ignore[assignment]
-            if nuovo is None:
-                f.nota(c.lineno, "send-file-percorso: import di flask non riconosciuto, da sistemare a mano")
-                continue
-        f.proponi(nuovo, "send-file-percorso", "flow (external-to-path): con un nome come ../../.env si scarica "
-                  "qualunque file del server; send_from_directory rifiuta i nomi che escono dalla cartella "
-                  "(risponde 404)", sicura=False, riga=c.lineno)
+        cambi.append((f.inizio(c), f.fine(c), f"{funzione}({', '.join([repr(cartella), f.src(dato), *resto])})"))
+        prima_riga = min(prima_riga or c.lineno, c.lineno)
+    if not cambi:
+        return
+    # tutte le chiamate del file in una correzione: l'import serve una volta sola
+    nuovo = f.sostituito(cambi)
+    if not flask and not f.importato("flask.send_from_directory"):
+        nuovo = f.con_nome_importato("flask", "send_from_directory", nuovo)  # type: ignore[assignment]
+        if nuovo is None:
+            f.nota(prima_riga, "send-file-percorso: import di flask non riconosciuto, da sistemare a mano")
+            return
+    f.proponi(nuovo, "send-file-percorso", "flow (external-to-path): con un nome come ../../.env si scarica "
+              "qualunque file del server; send_from_directory rifiuta i nomi che escono dalla cartella "
+              "(risponde 404)", sicura=False, riga=prima_riga)
 
 
 def _certificato(f: _File) -> None:
@@ -553,16 +654,20 @@ _MODULI_DEBUGGER = {"pdb", "ipdb", "pudb"}
 
 
 def _debugger(f: _File) -> None:
+    """Tutte le chiamate al debugger del file in una correzione sola; l'import del debugger che resta senza usi
+    se ne va con loro (se no ruff segnalerebbe un import inutile)."""
     per_riga: dict[int, list[ast.stmt]] = {}
-    for n in ast.walk(f.albero):
+    for n in f.nodi:
         if isinstance(n, ast.stmt):
             for r in range(n.lineno, (n.end_lineno or n.lineno) + 1):
                 per_riga.setdefault(r, []).append(n)
     usi: dict[str, int] = {}
-    for n in ast.walk(f.albero):
+    for n in f.nodi:
         if isinstance(n, ast.Name):
             usi[n.id] = usi.get(n.id, 0) + 1
-    for n in ast.walk(f.albero):
+    tolte: list[ast.stmt] = []
+    prima_riga = None
+    for n in f.nodi:
         if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)):
             continue
         nome = py_completo(n.value.func, f.alias) or ""
@@ -573,23 +678,39 @@ def _debugger(f: _File) -> None:
                       if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.If, ast.For,
                                             ast.While, ast.With, ast.Try, ast.AsyncFor, ast.AsyncWith))}
         altri = [s for s in sulla_riga.values() if s is not n]
-        # `import pdb; pdb.set_trace()`: si toglie la riga intera se il modulo non serve altrove
-        da_togliere = all(isinstance(s, ast.Import) and all(a.name in _MODULI_DEBUGGER and
-                                                            usi.get(a.asname or a.name, 0) <= 1 for a in s.names)
-                          for s in altri)
-        if not da_togliere:
+        if altri:  # `import pdb; pdb.set_trace()` o altro codice sulla stessa riga: a mano
             f.nota(r1, "debugger-dimenticato: la chiamata divide la riga con altro codice, toglierla a mano")
             continue
+        tolte.append(n)
+        prima_riga = min(prima_riga or r1, r1)
+    if not tolte:
+        return
+    # gli usi del debugger che se ne vanno: `pdb.set_trace()` usa il nome pdb una volta
+    via: dict[str, int] = {}
+    for n in tolte:
+        for x in ast.walk(n):
+            if isinstance(x, ast.Name):
+                via[x.id] = via.get(x.id, 0) + 1
+    import_inutili = [st for st in f.albero.body if isinstance(st, ast.Import) and len(st.names) == 1
+                      and st.names[0].name in _MODULI_DEBUGGER and st.lineno == st.end_lineno
+                      and len(per_riga.get(st.lineno, [])) == 1
+                      and usi.get(st.names[0].asname or st.names[0].name, 0) == via.get(st.names[0].asname
+                                                                                         or st.names[0].name, 0)]
+    via_tutte = {id(x) for x in [*tolte, *import_inutili]}
+    cambi = []
+    for n in [*tolte, *import_inutili]:
+        r1, r2 = n.lineno, n.end_lineno or n.lineno
         padre = f.padre(n)
         blocco = next((getattr(padre, campo) for campo in ("body", "orelse", "finalbody")
                        if isinstance(getattr(padre, campo, None), list) and n in getattr(padre, campo)), None)
-        a, b = f.inizi[r1 - 1], f.inizi[r2]
         ind = re.match(r"\s*", f.righe[r1 - 1]).group(0)  # type: ignore[union-attr]
-        restano = [s for s in (blocco or []) if s is not n and not any(s is x for x in altri)]
-        sostituto = f"{ind}pass\n" if blocco is not None and not restano else ""
-        f.proponi(f.sostituito([(a, b, sostituto)]), "debugger-dimenticato",
-                  f"ruff T100: {nome.split('.')[-1]}() ferma il programma ad aspettare chi lo guida da tastiera (un "
-                  "servizio o un programma senza console resta bloccato)", sicura=True, riga=r1)
+        primo_tolto = blocco is not None and next(s for s in blocco if id(s) in via_tutte) is n
+        vuoto = blocco is not None and not isinstance(padre, ast.Module) and all(id(s) in via_tutte for s in blocco)
+        cambi.append((f.inizi[r1 - 1], f.inizi[r2], f"{ind}pass\n" if vuoto and primo_tolto else ""))
+    nomi = sorted({(py_completo(n.value.func, f.alias) or "").split(".")[-1] + "()" for n in tolte})  # type: ignore[attr-defined]
+    f.proponi(f.sostituito(cambi), "debugger-dimenticato",
+              f"ruff T100: {', '.join(nomi)} ferma il programma ad aspettare chi lo guida da tastiera (un servizio o "
+              "un programma senza console resta bloccato)", sicura=True, riga=prima_riga)
 
 
 def _e_dataclass(f: _File, classe: ast.ClassDef) -> bool:
@@ -601,12 +722,13 @@ def _e_dataclass(f: _File, classe: ast.ClassDef) -> bool:
 
 
 def _dataclass(f: _File) -> None:
-    for classe in ast.walk(f.albero):
+    for classe in f.nodi:
         if not isinstance(classe, ast.ClassDef) or not _e_dataclass(f, classe):
             continue
         cambi = []
         for st in classe.body:
-            if not isinstance(st, ast.AnnAssign) or st.value is None or "ClassVar" in f.src(st.annotation):
+            if not isinstance(st, ast.AnnAssign) or st.value is None or "ClassVar" in f.src(st.annotation) \
+                    or "InitVar" in f.src(st.annotation):  # un InitVar non accetta default_factory
                 continue
             v = st.value
             vuoto = {ast.List: "list", ast.Dict: "dict", ast.Set: "set"}
@@ -638,16 +760,18 @@ def _dataclass(f: _File) -> None:
 def _lock(f: _File) -> None:
     cambi = []
     righe_nuove = []
-    usati = {n.id for n in ast.walk(f.albero) if isinstance(n, ast.Name)}
-    for n in ast.walk(f.albero):
+    usati = {n.id for n in f.nodi if isinstance(n, ast.Name)}
+    for n in f.nodi:
         if not isinstance(n, (ast.With, ast.AsyncWith)):
             continue
         for item in n.items:
             c = item.context_expr
-            nome = py_completo(c.func, f.alias) if isinstance(c, ast.Call) else None
-            if nome not in ("threading.Lock", "threading.RLock") or c.args or c.keywords:  # type: ignore[union-attr]
+            if not isinstance(c, ast.Call):
                 continue
-            locale = f.src(c.func)  # type: ignore[union-attr]
+            nome = py_completo(c.func, f.alias)
+            if nome not in ("threading.Lock", "threading.RLock") or c.args or c.keywords:
+                continue
+            locale = f.src(c.func)
             if "." not in locale and not any(isinstance(s, ast.ImportFrom) and any((a.asname or a.name) == locale
                                                                                   for a in s.names)
                                              for s in f.albero.body):
@@ -691,7 +815,7 @@ def _nan(f: _File, x: ast.AST) -> str | None:
 
 
 def _confronto_nan(f: _File) -> None:
-    for n in ast.walk(f.albero):
+    for n in f.nodi:
         if not (isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], (ast.Eq, ast.NotEq))):
             continue
         a, b = n.left, n.comparators[0]
@@ -711,7 +835,7 @@ def _confronto_nan(f: _File) -> None:
 
 
 # ===================================================================== 6. SQL parametrizzato
-_SQL = re.compile(r"^\s*(?:select|insert|update|delete|with|replace)\b", re.I)
+_SQL = re.compile(r"^\s*(?:select|insert|update|delete|with|replace)\b", re.IGNORECASE)
 _DRIVER_PUNTO = {"sqlite3": "?", "psycopg2": "%s", "psycopg": "%s", "pymysql": "%s", "MySQLdb": "%s",
                  "mysql": "%s", "mysql.connector": "%s"}
 
@@ -723,10 +847,10 @@ def _pezzi_sql(f: _File, arg: ast.AST) -> list[str | ast.expr] | None:
         for v in arg.values:
             if isinstance(v, ast.Constant) and isinstance(v.value, str):
                 out.append(v.value)
-            elif isinstance(v, ast.FormattedValue) and v.conversion == -1 and v.format_spec is None:
-                out.append(v.value)
-            else:
+                continue
+            if not (isinstance(v, ast.FormattedValue) and v.conversion == -1 and v.format_spec is None):
                 return None
+            out.append(v.value)
         return out
     if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add):
         sinistra, destra = _pezzi_sql(f, arg.left), _pezzi_sql(f, arg.right)
@@ -753,7 +877,7 @@ def _pezzi_sql(f: _File, arg: ast.AST) -> list[str | ast.expr] | None:
 def _query_con_segnaposti(pezzi: list[str | ast.expr], segno) -> tuple[str, list[ast.expr]] | None:
     """La query con un segnaposto al posto di ogni valore '...' e i valori, o None se un valore non sta da solo
     tra apici (allora potrebbe essere il nome di una tabella o un pezzo di query)."""
-    testo, valori = "", []
+    testo, valori = "", list[ast.expr]()
     for i, p in enumerate(pezzi):
         if isinstance(p, str):
             testo += p
@@ -777,8 +901,9 @@ def _sql(f: _File) -> None:
         arg = c.args[0]
         testo_sql = isinstance(arg, ast.Call) and (py_completo(arg.func, f.alias) or "") in (
             "sqlalchemy.text", "sqlalchemy.sql.text", "sqlalchemy.sql.expression.text")
-        sorgente = arg.args[0] if testo_sql and len(arg.args) == 1 else arg  # type: ignore[union-attr]
-        if isinstance(sorgente, ast.Constant) or (testo_sql and len(arg.args) != 1):  # type: ignore[union-attr]
+        chiamata_text = arg if isinstance(arg, ast.Call) and testo_sql else None
+        sorgente = chiamata_text.args[0] if chiamata_text is not None and len(chiamata_text.args) == 1 else arg
+        if isinstance(sorgente, ast.Constant) or (chiamata_text is not None and len(chiamata_text.args) != 1):
             continue
         pezzi = _pezzi_sql(f, sorgente)
         if not pezzi or not any(not isinstance(p, str) for p in pezzi):
@@ -818,7 +943,7 @@ def _sql(f: _File) -> None:
         if testo_sql:
             nomi = re.findall(r":(\w+)", query)
             parametri = "{" + ", ".join(f'"{n}": {f.src(v)}' for n, v in zip(nomi, valori, strict=True)) + "}"
-            nuova_arg = f"{f.src(arg.func)}({letterale})"  # type: ignore[union-attr]
+            nuova_arg = f"{f.src(chiamata_text.func)}({letterale})" if chiamata_text is not None else letterale
         else:
             parametri = "(" + ", ".join(f.src(v) for v in valori) + ("," if len(valori) == 1 else "") + ")"
             nuova_arg = letterale
@@ -837,7 +962,7 @@ def _pydantic_1(root: Path) -> bool:
             testo = (root / nome).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if re.search(r"pydantic['\"]?\s*(?:\[[^\]]*\])?\s*(?:==|~=|<=?|\^)\s*['\"]?1\.", testo, re.I) or \
+        if re.search(r"pydantic['\"]?\s*(?:\[[^\]]*\])?\s*(?:==|~=|<=?|\^)\s*['\"]?1\.", testo, re.IGNORECASE) or \
                 re.search(r'name\s*=\s*"pydantic"\s*\n\s*version\s*=\s*"1\.', testo):
             return True
     return False
@@ -845,7 +970,7 @@ def _pydantic_1(root: Path) -> bool:
 
 def _numero_nan(f: _File, risultati: list[dict]) -> None:
     for riga in _per_riga(risultati, "numero-nan"):
-        stmt = next((n for n in ast.walk(f.albero) if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.lineno == riga),
+        stmt = next((n for n in f.nodi if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.lineno == riga),
                     None)
         classe = next((p for p in _antenati(f, stmt) if isinstance(p, ast.ClassDef)), None) if stmt else None
         if isinstance(stmt, ast.AnnAssign) and classe is not None and isinstance(stmt.target, ast.Name) \
@@ -871,7 +996,8 @@ def _numero_nan(f: _File, risultati: list[dict]) -> None:
                       "controlli (nan > 0 e nan < 0 sono entrambi falsi) e rovinano i calcoli; ora si rifiutano",
                       sicura=False, riga=riga)
             continue
-        f.nota(riga, "numero-nan: float() dentro un'espressione, aggiungere a mano il controllo con math.isfinite")
+        f.nota(riga, "numero-nan: non e' un `nome = float(...)` su una riga ne' un campo float di Pydantic, "
+                     "aggiungere a mano il controllo con math.isfinite")
 
 
 def _campo_pydantic(f: _File, stmt: ast.AnnAssign, riga: int) -> None:
@@ -884,11 +1010,14 @@ def _campo_pydantic(f: _File, stmt: ast.AnnAssign, riga: int) -> None:
             f.nota(riga, "numero-nan: con Pydantic 1 usare confloat(allow_inf_nan=False) a mano")
             return
         nome = f.importato("pydantic.confloat") or (f"{f.modulo('pydantic')}.confloat" if f.modulo("pydantic")
-                                                    else "confloat")
+                                                    else None)
+        da_importare = "confloat" if nome is None else None
+        nome = nome or "confloat"
         nuovo = f.sostituito([(f.inizio(stmt.annotation), f.fine(stmt.annotation), f"{nome}(allow_inf_nan=False)")])
-        mancante = "confloat"
     else:
-        nome = f.importato("pydantic.Field") or (f"{f.modulo('pydantic')}.Field" if f.modulo("pydantic") else "Field")
+        nome = f.importato("pydantic.Field") or (f"{f.modulo('pydantic')}.Field" if f.modulo("pydantic") else None)
+        da_importare = "Field" if nome is None else None
+        nome = nome or "Field"
         v = stmt.value
         if isinstance(v, ast.Call) and (py_completo(v.func, f.alias) or "") == "pydantic.Field":
             if py_kw(v, "allow_inf_nan") is not None:
@@ -898,51 +1027,71 @@ def _campo_pydantic(f: _File, stmt: ast.AnnAssign, riga: int) -> None:
                 f.nota(riga, "numero-nan: Field su piu' righe, aggiungere allow_inf_nan=False a mano")
                 return
             nuovo = f.sostituito([cambio])
-            nome = f.src(v.func)
+            da_importare = None  # Field c'e' gia', con il suo nome
         elif v is None:
             fine = f.fine(stmt.annotation)
             nuovo = f.testo[:fine] + f" = {nome}(allow_inf_nan=False)" + f.testo[fine:]
         else:
             nuovo = f.sostituito([(f.inizio(v), f.fine(v), f"{nome}({f.src(v)}, allow_inf_nan=False)")])
-        mancante = "Field"
-    if nome == mancante:  # da importare
-        nuovo = f.con_nome_importato("pydantic", mancante, nuovo)  # type: ignore[assignment]
+    if da_importare:
+        nuovo = f.con_nome_importato("pydantic", da_importare, nuovo)  # type: ignore[assignment]
         if nuovo is None:
             f.nota(riga, "numero-nan: import di pydantic non riconosciuto, da sistemare a mano")
             return
     f.proponi(nuovo, "numero-nan", "numero-nan: un campo float accetta anche nan e inf dal JSON, che passano tutti i "
-              "controlli e rovinano i calcoli; allow_inf_nan=False li rifiuta con un errore di validazione",
-              sicura=False, riga=riga)
+              "controlli e rovinano i calcoli; allow_inf_nan=False li rifiuta con un errore di validazione"
+              + (" (confloat con allow_inf_nan serve Pydantic 1.10 o successiva)" if da_importare == "confloat"
+                 or "confloat" in nome else ""), sicura=False, riga=riga)
 
 
 # ===================================================================== punto d'ingresso
+_VERIFY = re.compile(r"\bverify\s*=\s*False\b")
+_LOCK = re.compile(r"\bR?Lock\s*\(")
+_NAN = re.compile(r"\bnan\b", re.IGNORECASE)  # np.nan, math.nan, float("nan"), "NaN"; non "finanza"
+
+
+def _segnalata(regola: str):
+    return lambda testo, risultati: any(r.get("rule_id") == regola for r in risultati)
+
+
+# regola -> (parole che il file deve contenere perche' valga la pena leggerlo, correzione). Le parole sono un filtro
+# veloce prima di ast.parse: la maggior parte dei file non ne contiene nessuna.
+_PASSI = (
+    ("confronto-non-costante", _segnalata("confronto-non-costante"), lambda f, r: _confronto_costante(f, r)),
+    ("tar-senza-filtro", lambda t, r: "extractall" in t, lambda f, r: _tar(f)),
+    ("random-per-segreti", lambda t, r: "random" in t, lambda f, r: _random_segreti(f)),
+    ("mktemp", lambda t, r: "mktemp" in t, lambda f, r: _mktemp(f)),
+    ("jinja2-autoescape", lambda t, r: "jinja2" in t and "Environment" in t, lambda f, r: _jinja2(f)),
+    ("cookie-insicuro", lambda t, r: "set_cookie" in t, lambda f, r: _cookie(f)),
+    ("jwt-senza-firma", lambda t, r: "jwt" in t and "decode" in t, lambda f, r: _jwt(f)),
+    ("send-file-percorso", lambda t, r: "send_file" in t and any(x.get("rule_id") == "external-to-path" for x in r),
+     lambda f, r: _send_file(f, r)),
+    ("certificato-non-controllato", lambda t, r: _VERIFY.search(t) is not None, lambda f, r: _certificato(f)),
+    ("debugger-dimenticato", lambda t, r: "breakpoint" in t or "set_trace" in t, lambda f, r: _debugger(f)),
+    ("dataclass-mutabile", lambda t, r: "dataclass" in t, lambda f, r: _dataclass(f)),
+    ("lock-inutile", lambda t, r: _LOCK.search(t) is not None, lambda f, r: _lock(f)),
+    ("confronto-nan", lambda t, r: _NAN.search(t) is not None, lambda f, r: _confronto_nan(f)),
+    ("sql-concatenato", lambda t, r: "execute" in t, lambda f, r: _sql(f)),
+    ("numero-nan", _segnalata("numero-nan"), lambda f, r: _numero_nan(f, r)),
+)
+
+
 def python(root: Path, rel: str, testo: str, Correzione, note: list[str], vuole, risultati: list[dict]) -> list:
     """Le correzioni del file Python `rel` (testo di oggi `testo`). `risultati` sono i risultati attivi
     dell'ultima scansione su questo file (dict del report: tool, rule_id, line, ...), vuoti senza scansione."""
+    passi = [(regola, passo) for regola, serve, passo in _PASSI if vuole(regola) and serve(testo, risultati)]
+    if not passi:
+        return []
     try:
         f = _File(root, rel, testo, Correzione, note)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
-    passi = (
-        ("confronto-non-costante", lambda: _confronto_costante(f, risultati)),
-        ("tar-senza-filtro", lambda: _tar(f)),
-        ("random-per-segreti", lambda: _random_segreti(f)),
-        ("mktemp", lambda: _mktemp(f)),
-        ("jinja2-autoescape", lambda: _jinja2(f)),
-        ("cookie-insicuro", lambda: _cookie(f)),
-        ("jwt-senza-firma", lambda: _jwt(f)),
-        ("send-file-percorso", lambda: _send_file(f, risultati)),
-        ("certificato-non-controllato", lambda: _certificato(f)),
-        ("debugger-dimenticato", lambda: _debugger(f)),
-        ("dataclass-mutabile", lambda: _dataclass(f)),
-        ("lock-inutile", lambda: _lock(f)),
-        ("confronto-nan", lambda: _confronto_nan(f)),
-        ("sql-concatenato", lambda: _sql(f)),
-        ("numero-nan", lambda: _numero_nan(f, risultati)),
-    )
     for regola, passo in passi:
-        if vuole(regola):
-            passo()
+        try:
+            passo(f, risultati)
+        except (ValueError, IndexError, KeyError, AttributeError, TypeError, RecursionError) as exc:
+            # un caso che la correzione non conosce non deve fermare `tcv fix` sugli altri file
+            f.nota(None, f"{regola}: caso non previsto ({exc.__class__.__name__}), da guardare a mano")
     return f.out
 
 
@@ -979,6 +1128,10 @@ def javascript(root: Path, rel: str, testo: str, Correzione, note: list[str], vu
                         "da sistemare a mano")
             continue
         testo_riga = righe[riga - 1]
+        sopra = righe[riga - 2] if riga > 1 else ""
+        if _deciso(testo_riga, "confronto-non-costante") or "eslint-disable-next-line" in sopra and _deciso(
+                sopra.replace("eslint-disable-next-line", "eslint-disable-line"), "confronto-non-costante"):
+            continue  # chi ha scritto il codice ha gia' deciso su questa riga
         trovati = list(_UGUALE_JS.finditer(testo_riga))
         operatori = re.findall(r"[=!]==?(?![=>])", re.sub(r"[<>]=|=>", "", testo_riga))
         if len(trovati) != 1 or len(operatori) != 1:
@@ -993,6 +1146,8 @@ def javascript(root: Path, rel: str, testo: str, Correzione, note: list[str], vu
                 f"Buffer.byteLength({b}) && {funzione}(Buffer.from({a}), Buffer.from({b})))")
         if op.startswith("!"):
             espr = "!" + espr
+        elif testo_riga[:m.start()].rstrip().endswith("(") and testo_riga[m.end():].lstrip().startswith(")"):
+            espr = espr[1:-1]  # gia' tra parentesi: `if (a === b)`
         nuova = testo_riga[:m.start()] + espr + testo_riga[m.end():]
         righe_nuove = [*righe[:riga - 1], nuova, *righe[riga:]]
         out += da_testi(rel, normale, "\n".join(righe_nuove), "confronto-non-costante",

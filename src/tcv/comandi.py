@@ -850,6 +850,13 @@ def _risultati_chiedi(ctx, p):
         perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
         return {"text": f"stimata domanda a {modello}: di solito {s['richieste_tipiche']} richieste, "
                         f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}: {perche}", "data": s}
+    try:  # chi ha scelto il modello sul PC non vuole che i dati escano: le domande sanno farle solo con Claude
+        locale = autoreview.fornitore_locale(ctx.dati) is not None
+    except autoreview.ErroreRevisione as exc:
+        raise ErroreComando(f"risultati.chiedi: {exc}") from None
+    if locale:
+        raise ErroreComando("risultati.chiedi: con [ai] fornitore = \"locale\" (o TCV_AI_FORNITORE=locale) le domande "
+                            "non si fanno: usano gli strumenti di Claude e manderebbero i dati ad Anthropic")
     try:
         r = chiedi.chiedi(chiedi.Dati(ctx), p["domanda"], modello, sforzo, client=_CLIENT_AI)
     except chiedi.ErroreDomanda as exc:
@@ -1239,10 +1246,12 @@ class _GiroAI:
 
 def _fornitore_ai(ctx, cid: str, p, predefinito: str) -> tuple[str, object, bool]:
     """(modello, client, locale): il modello locale se scelto in .tcv.toml o nell'ambiente ([ai] fornitore,
-    TCV_AI_FORNITORE), altrimenti Claude. `modello=` cambia il modello dell'uno o dell'altro."""
+    TCV_AI_FORNITORE), altrimenti Claude. `modello=` cambia il modello dell'uno o dell'altro. Un progetto non
+    fidato (non_fidato=true, o l'ultima scansione fatta cosi') non sceglie un server fuori da questo PC."""
     from tcv import autoreview
+    non_fidato = bool(p.get("non_fidato")) or bool(((ctx.report or {}).get("project") or {}).get("untrusted"))
     try:
-        loc = autoreview.fornitore_locale(ctx.dati, bool(p.get("non_fidato")))
+        loc = autoreview.fornitore_locale(ctx.dati, non_fidato)
     except autoreview.ErroreRevisione as exc:
         raise ErroreComando(f"{cid}: {exc}") from None
     if loc is None:

@@ -63,7 +63,7 @@ def test_csharp_rules():
           'private async void Button_Click(object sender, RoutedEventArgs e) { }\n'
           'var r = LeggiAsync().Result;\n'
           'try { x(); } catch { }\n'
-          '[DllImport("pdh.dll")] static extern int A();\n'
+          '[DllImport("terze.dll")] static extern int A();\n'
           '[DllImport("kernel32.dll")] static extern int B();\n'
           'var h = LoadLibrary("plugin.dll");\n')
     trovati = sorted((f.rule_id, f.line) for f in analizza("a.cs", cs))
@@ -128,3 +128,23 @@ def test_network_folder_is_copied_without_excluded_dirs(tmp_path):
     finally:
         import shutil
         shutil.rmtree(copia, ignore_errors=True)
+
+
+def test_certificate_from_report(tmp_path):
+    import json
+    from tcv import attestato
+    d = tmp_path / "tcv-report"
+    d.mkdir()
+    (d / "report.json").write_text(json.dumps({
+        "started": "2026-12-24T10:00:00+00:00", "version": "0.8.2", "scores": {"security": 91, "quality": 80},
+        "tools": [{"name": "bandit", "state": "ok", "version": "1.8"}, {"name": "x", "state": "missing"}],
+        "findings": [{"status": "active", "severity": "high", "category": "security", "tool": "bandit",
+                      "path": "a.py", "line": 3, "message": "exec <b>"},
+                     {"status": "active", "severity": "high", "category": "security", "tool": "bandit",
+                      "path": "tests/t.py", "line": 1, "message": "nei collaudi", "in_test": True}]}), encoding="utf-8")
+    testo = attestato.crea(d, "Bot <1>")
+    assert "Bot &lt;1&gt;" in testo and "91/100" in testo and "exec &lt;b&gt;" in testo and "nei collaudi" not in testo
+    assert "bandit</td><td>1.8" in testo and len(testo.split("report.json (SHA-256): <code>")[1].split("<")[0]) == 64
+    import pytest
+    with pytest.raises(ValueError):
+        attestato.crea(tmp_path / "nessuno")

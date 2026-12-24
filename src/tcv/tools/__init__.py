@@ -33,6 +33,7 @@ from tcv.tools.semgrep import Opengrep
 from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
 from tcv.tools.tests_runner import Tests
+from tcv.tools.trading import Trading
 from tcv.tools.trivy import Trivy
 from tcv.tools.typescript import Tsc
 from tcv.tools.zizmor import Zizmor
@@ -55,7 +56,7 @@ def builtin_tools() -> list[Tool]:
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(),
         # built-in
         Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
-        Electron(), PowerShell(), CSharp(), Supabase(), Guida(),
+        Electron(), PowerShell(), CSharp(), Trading(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),
     ]

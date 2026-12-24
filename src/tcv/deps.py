@@ -105,6 +105,13 @@ def collect(ctx: ProjectContext) -> list[Dependency]:
                     lic = info.get("license")
                     add(Dependency(pkg, info.get("version"), "npm", rel,
                                    [lic] if isinstance(lic, str) else [], direct=not info.get("dev", False)))
+            elif name == "pnpm-lock.yaml":
+                from tcv.catene import _pnpm
+                grafo, dirette = _pnpm(_read(ctx, rel))
+                for nodo in sorted(set(grafo) | {x for figli in grafo.values() for x in figli}):
+                    pkg, _, ver = nodo.rpartition("@")
+                    if pkg:
+                        add(Dependency(pkg, ver, "npm", rel, direct=nodo in dirette))
             elif name == "Cargo.lock":
                 for p in tomllib.loads(_read(ctx, rel)).get("package", []):
                     if "source" in p:  # skip the workspace's own crates
@@ -170,6 +177,22 @@ def fill_licenses(deps: list[Dependency], ctx: ProjectContext, python: str) -> l
             except (OSError, json.JSONDecodeError):
                 pass
     return notes
+
+
+def fill_licenses_online(deps: list[Dependency]) -> int:
+    """Licenze da deps.dev per i pacchetti che non le hanno ancora. Restituisce quanti ne ha completati."""
+    from tcv import depsdev
+    senza = [d for d in deps if not d.licenses and d.version and d.ecosystem in depsdev.SISTEMI]
+    if not senza:
+        return 0
+    info = depsdev.informazioni([(d.ecosystem, d.name, d.version or "") for d in senza])
+    fatti = 0
+    for d in senza:
+        voce = info.get(depsdev.chiave(d.ecosystem, d.name, d.version or ""))
+        if voce and voce.get("licenses"):
+            d.licenses = list(voce["licenses"])
+            fatti += 1
+    return fatti
 
 
 # SPDX-ish markers. Order matters: AGPL before GPL, LGPL before GPL.

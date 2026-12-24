@@ -182,11 +182,73 @@ def analizza(rel: str, testo: str) -> list[Finding]:
         f("mql-confronto-prezzi", "== o != tra prezzi (double): due prezzi «uguali» possono differire di poco; "
           "confrontare con una tolleranza (es. MathAbs(a-b) < _Point/2) o con NormalizeDouble",
           m.start(), Severity.LOW)
+    out += _regole_di_file(codice, rel, f)
     for m in re.finditer(r"#import\s+\"([^\"]+\.dll)\"", testo, re.I):
         f("mql-dll", f"#import di {m.group(1)}: l'EA esegue codice nativo fuori da MetaTrader (serve "
           "«Allow DLL imports»): fidarsi solo di DLL di cui si ha il sorgente", m.start(), Severity.LOW,
           Category.SECURITY)
     return out
+
+
+_APRE = re.compile(r"(?:\.\s*(?:Buy|Sell|PositionOpen|OrderOpen|BuyLimit|SellLimit|BuyStop|SellStop)|\bOrderSend)\s*\(")
+_MARGINE = re.compile(r"OrderCalcMargin|AccountFreeMargin|ACCOUNT_MARGIN_FREE|ACCOUNT_FREEMARGIN|CheckMoneyForTrade"
+                      r"|FreeMarginCheck|MarginCheck|AccountFreeMarginCheck|CheckVolumeValue")
+_STOP = re.compile(r"SYMBOL_TRADE_STOPS_LEVEL|MODE_STOPLEVEL|StopsLevel|SYMBOL_TRADE_FREEZE_LEVEL")
+_PERMESSO = re.compile(r"IsTradeAllowed|TERMINAL_TRADE_ALLOWED|MQL_TRADE_ALLOWED|ACCOUNT_TRADE_ALLOWED|IsTradeContextBusy"
+                       r"|ACCOUNT_TRADE_EXPERT")
+
+
+def _blocchi(codice: str, parola: str) -> list[tuple[int, int]]:
+    """Dove stanno i corpi dei cicli `parola(...) { ... }`."""
+    out = []
+    for m in re.finditer(rf"\b{parola}\s*\(", codice):
+        _, fine = argomenti(codice, m.end() - 1)
+        graffa = re.match(r"\s*\{", codice[fine:])
+        if not graffa:
+            continue
+        inizio = fine + graffa.end() - 1
+        livello = 0
+        for j in range(inizio, len(codice)):
+            livello += {"{": 1, "}": -1}.get(codice[j], 0)
+            if livello == 0:
+                out.append((inizio, j))
+                break
+    return out
+
+
+def _regole_di_file(codice: str, rel: str, f) -> list:
+    """Regole che guardano l'EA intero: si segnalano una volta, al primo ordine che apre una posizione."""
+    primo = _APRE.search(codice)
+    if not primo:
+        return []
+    pos = primo.start()
+    if not _MARGINE.search(codice):
+        f("mql-senza-controllo-margine", "l'EA apre posizioni senza controllare il margine libero "
+          "(OrderCalcMargin / AccountFreeMarginCheck): con un lotto troppo grande il broker rifiuta, o peggio "
+          "lo accetta e una perdita porta alla chiusura forzata", pos, Severity.LOW)
+    if not _STOP.search(codice) and re.search(r"(?:sl|stop|tp|take)\w*\s*=", codice, re.I):
+        f("mql-livello-stop", "stop loss e take profit senza confronto con il livello minimo del broker "
+          "(SYMBOL_TRADE_STOPS_LEVEL): se sono troppo vicini al prezzo l'ordine viene rifiutato", pos, Severity.INFO)
+    if not _PERMESSO.search(codice):
+        f("mql-trading-permesso", "l'EA non controlla che il trading sia permesso (TERMINAL_TRADE_ALLOWED / "
+          "IsTradeAllowed): con il trading automatico spento gli ordini falliscono uno dopo l'altro", pos,
+          Severity.INFO)
+    for m in re.finditer(r"\bOrderSend\s*\(", codice):
+        args, _ = argomenti(codice, m.end() - 1)
+        if len(args) > 4 and re.fullmatch(r"\d+", args[4].strip()) and int(args[4]) > 100:
+            f("mql-slittamento", f"slittamento di {args[4].strip()} punti: l'ordine passa anche a un prezzo molto "
+              "lontano da quello voluto", m.start(), Severity.LOW)
+    for m in re.finditer(r"SetDeviationInPoints\s*\(\s*(\d+)\s*\)", codice):
+        if int(m.group(1)) > 100:
+            f("mql-slittamento", f"deviazione di {m.group(1)} punti: l'ordine passa anche a un prezzo molto "
+              "lontano da quello voluto", m.start(), Severity.LOW)
+    for inizio, fine in _blocchi(codice, "while"):
+        corpo = codice[inizio:fine]
+        a = _APRE.search(corpo)
+        if a and not re.search(r"\b(?:break|return)\b", corpo):
+            f("mql-ordini-in-ciclo", "un ordine che apre posizioni dentro un while senza break: se la condizione non "
+              "cambia l'EA apre una posizione dopo l'altra", inizio + a.start(), Severity.MEDIUM)
+    return []
 
 
 class Mql(Tool):

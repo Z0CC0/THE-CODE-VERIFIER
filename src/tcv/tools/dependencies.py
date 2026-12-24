@@ -134,6 +134,11 @@ class Dependencies(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         deps = collect(ctx)
         notes = fill_licenses(deps, ctx, project_python(ctx.root, cfg.untrusted))
+        if cfg.licenze_online:
+            from tcv.deps import fill_licenses_online
+            online = fill_licenses_online(deps)
+            if online:
+                notes.append(f"licenze di {online} pacchetti da deps.dev")
         findings = _license_findings(deps) + _typosquat_findings(deps)
         known = sum(1 for d in deps if d.licenses)
         detail = [f"{len(deps)} dipendenze, licenza nota per {known}"]

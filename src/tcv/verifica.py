@@ -20,7 +20,7 @@ from tcv.context import build_context
 from tcv.models import ToolState
 
 REPORT_DIR = "tcv-report"
-FORMATI = ["json", "html", "md", "review"]
+FORMATI = ["json", "html", "md", "review", "sbom"]
 
 if TYPE_CHECKING:
     from tcv.engine import ScanResult

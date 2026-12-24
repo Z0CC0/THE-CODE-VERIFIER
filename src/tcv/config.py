@@ -49,7 +49,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "gate": {"fail_on", "only_new", "fail_on_tool_error"},
     "complexity": {"threshold"},
     "types": {"check_untyped"},
-    "dependencies": {"online"},
+    "dependencies": {"online", "licenze_online"},
     "tests": {"enabled", "command", "timeout"},
     "cache": {"enabled", "ttl_hours", "directory"},
     "trivy": {"misconfig"},
@@ -113,6 +113,8 @@ check_untyped = true
 [dependencies]
 # Interroga PyPI e npm per trovare pacchetti abbandonati, ritirati o deprecati (richiede rete).
 online = false
+# Licenze dei pacchetti non installati, chieste a deps.dev (solo nomi e versioni, come fa osv-scanner).
+# licenze_online = true
 
 [cache]
 # Riusa i risultati degli strumenti se nessun file del progetto e' cambiato (la chiave copre il contenuto di
@@ -165,6 +167,7 @@ class Config:
     complexity_threshold: int = 15
     types_check_untyped: bool = True
     deps_online: bool = False
+    licenze_online: bool = True            # licenze da deps.dev per i pacchetti non installati
     tests_enabled: bool = False
     tests_command: list[str] = field(default_factory=list)
     tests_timeout: int = 1800
@@ -196,7 +199,7 @@ class Config:
                      "fail_on_tool_error": self.gate_fail_on_tool_error},
             "complexity": {"threshold": self.complexity_threshold},
             "types": {"check_untyped": self.types_check_untyped},
-            "dependencies": {"online": self.deps_online},
+            "dependencies": {"online": self.deps_online, "licenze_online": self.licenze_online},
             "tests": {"enabled": self.tests_enabled, "command": self.tests_command,
                       "timeout": self.tests_timeout},
             "cache": {"enabled": self.cache_enabled, "ttl_hours": self.cache_ttl_hours,
@@ -330,6 +333,7 @@ def _from_dict(data: dict) -> Config:
         complexity_threshold=_int(complexity.get("threshold", 15), "[complexity].threshold", 1, 1000),
         types_check_untyped=bool(types.get("check_untyped", True)),
         deps_online=bool(deps.get("online", False)),
+        licenze_online=bool(deps.get("licenze_online", True)),
         tests_enabled=bool(tests.get("enabled", False)),
         tests_command=list(tests_cmd),
         tests_timeout=_int(tests.get("timeout", 1800), "[tests].timeout", 1, 86400),

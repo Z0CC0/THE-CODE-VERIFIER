@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.2] - 2026-12-24
+
+### In breve
+
+Gruppo 4 del piano: trading, licenze, SBOM e attestato. Piu' controlli sugli Expert Advisor e i nuovi controlli sui bot Python, la correzione automatica degli ordini MQL senza controllo dell'esito, le licenze di tutte le dipendenze da deps.dev, la SBOM a ogni verifica e un attestato di verifica da dare a chi riceve il programma.
+
+- **MQL** (27): per ogni EA, controllo del margine, del livello minimo degli stop e del trading permesso; slittamento oltre 100 punti; ordini in un `while` senza uscita. Su THE-QUANT: 12 EA senza controllo del margine.
+- **Bot Python** (28): nuovo strumento interno `trading`: ordini senza controllo dell'esito, `order_send` senza `retcode`, credenziali del broker nel codice.
+- **Correzioni** (62): `tcv fix --only mql-esito-ignorato` aggiunge `if(!...) Print(...)` con il codice d'errore del broker agli ordini su una riga sola.
+- **Licenze** (12): le licenze dei pacchetti non installati vengono da deps.dev (una richiesta per tutti, cache di 30 giorni); i lockfile pnpm ora si leggono. Su THE-CORD 278 licenze su 278.
+- **SBOM** (13): `tcv verifica` e il cruscotto scrivono `sbom.cdx.json` a ogni verifica.
+- **Attestato** (72): nuovo `tcv attestato` (e `risultati.attestato`): una pagina da stampare con punteggi, problemi aperti, strumenti, impronte SHA-256 di report e SBOM.
+- **Corretto**: pdh.dll e altre DLL di sistema non sono piu' segnalate come caricate per nome.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.8.1] - 2026-12-24
 
 ### In breve

@@ -1786,7 +1786,9 @@ def _correzioni_applica_ai(ctx, p):
                 _togli(stato_file)
             return [*scritti, stato_file]
         ctx.file_nuovi.append(scrivi)
-    testo = f"applicate {len(fatte)} correzioni di Claude in {len(nuovi)} file"
+    autori = sorted({"del modello locale" if str(v.get("modello") or "").startswith("locale:") else "di Claude"
+                     for v in fatte}) or ["di Claude"]
+    testo = f"applicate {len(fatte)} correzioni {' e '.join(autori)} in {len(nuovi)} file"
     if note:
         testo += "\n" + "\n".join(f"saltata: {n}" for n in note)
     if fatte:

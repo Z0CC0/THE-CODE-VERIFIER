@@ -102,13 +102,23 @@ def aggiorna_clone(progetto: dict) -> str:
     dest = Path(progetto["percorso"])
     url = f"https://github.com/{m.group('repo')}.git"
     if (dest / ".git").is_dir():
+        # I file come sono nel repository: con core.autocrlf (predefinito su Windows) gli script .sh avrebbero gli
+        # a capo di Windows e shellcheck segnalerebbe ogni riga, anche se nel repository sono giusti.
+        locale = run([git, "config", "--local", "--get", "core.autocrlf"], cwd=dest, timeout=60).stdout.strip()
+        if locale != "false":
+            run([git, "config", "--local", "core.autocrlf", "false"], cwd=dest, timeout=60)
         for args in (["fetch", "--quiet", "--depth", "50", "origin"], ["reset", "--quiet", "--hard", "FETCH_HEAD"]):
             res = run([git, *args], cwd=dest, timeout=600)
             if res.returncode != 0:
                 raise RuntimeError(f"git {args[0]}: {first_line(res.stderr) or res.returncode}")
+        if locale != "false":
+            # riscrive i file gia' scaricati con gli a capo del repository: senza l'indice git li considera da
+            # rifare (checkout-index --force non basta, perche' li crede gia' aggiornati)
+            (dest / ".git" / "index").unlink(missing_ok=True)
+            run([git, "reset", "--quiet", "--hard", "HEAD"], cwd=dest, timeout=600)
         return "aggiornato"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    res = run([git, "clone", "--quiet", "--depth", "50", url, str(dest)], timeout=900)
+    res = run([git, "clone", "--quiet", "--depth", "50", "-c", "core.autocrlf=false", url, str(dest)], timeout=900)
     if res.returncode != 0:
         raise RuntimeError(f"git clone: {first_line(res.stderr) or res.returncode}")
     return "clonato"

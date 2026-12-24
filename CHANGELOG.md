@@ -10,6 +10,15 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.7] - 2026-12-24
+
+### In breve
+
+Le copie dei progetti GitHub fatte da TCV su Windows non cambiano piu' gli a capo dei file: con `core.autocrlf` gli script `.sh` arrivavano con gli a capo di Windows e shellcheck segnalava ogni riga. Su THE-PC i probabili difetti tornano da 17 a 100.
+
+- **Corretto**: le copie si fanno con `core.autocrlf=false`; quelle gia' fatte si sistemano alla prossima verifica (impostazione locale, poi i file riscritti dall'indice ricostruito).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.6] - 2026-12-24
 
 ### In breve

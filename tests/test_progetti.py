@@ -163,3 +163,35 @@ def test_direct_dependencies_to_upgrade_by_hand():
         {"aggiorna": "lodash", "porta": ["lodash 3.0.0"], "gravita": "low"}]
     comandi = progetti._comandi(Path("p"), {"aggiornare_a_mano": progetti._da_aggiornare(attivi)})
     assert comandi[0].startswith("aggiornare a mano zip-local: porta jszip 2.7.0 (high)")
+
+
+def test_clone_keeps_repository_line_endings(tmp_path, monkeypatch):
+    """Su Windows core.autocrlf mette gli a capo CRLF negli script: le copie di TCV tengono quelli del repository."""
+    import shutil
+    import subprocess
+    if not shutil.which("git"):
+        pytest.skip("serve git")
+    origine = tmp_path / "origine"
+    origine.mkdir()
+    (origine / "a.sh").write_bytes(b"#!/bin/sh\necho ciao\n")
+    g = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*g, "init", "-q"], cwd=origine, check=True)
+    subprocess.run([*g, "add", "-A"], cwd=origine, check=True)
+    subprocess.run([*g, "commit", "-q", "-m", "x"], cwd=origine, check=True)
+    copia = tmp_path / "copia"
+    subprocess.run(["git", "-c", "core.autocrlf=true", "clone", "-q", str(origine), str(copia)], check=True)
+    subprocess.run(["git", "config", "core.autocrlf", "true"], cwd=copia, check=True)
+    (copia / "a.sh").write_bytes(b"#!/bin/sh\r\necho ciao\r\n")  # come lo lascerebbe autocrlf
+    subprocess.run(["git", "update-index", "--refresh", "-q"], cwd=copia)
+    monkeypatch.setattr(progetti, "GITHUB", __import__("re").compile(r"^github:(?P<repo>.+)$"))
+    real_run = progetti.run
+
+    def finto(cmd, **kw):  # la rete non c'e': fetch e reset finiscono su HEAD
+        if cmd[1:2] == ["fetch"]:
+            return real_run(["git", "status"], **kw)
+        if cmd[1:3] == ["reset", "--quiet"] and cmd[-1] == "FETCH_HEAD":
+            return real_run([*cmd[:-1], "HEAD"], **kw)
+        return real_run(cmd, **kw)
+    monkeypatch.setattr(progetti, "run", finto)
+    assert progetti.aggiorna_clone({"sorgente": "github:x/y", "percorso": str(copia)}) == "aggiornato"
+    assert (copia / "a.sh").read_bytes() == b"#!/bin/sh\necho ciao\n"

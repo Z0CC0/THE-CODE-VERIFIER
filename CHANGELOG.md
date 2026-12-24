@@ -10,6 +10,19 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.1] - 2026-12-24
+
+### In breve
+
+Gruppo 7 del piano, seconda parte: il percorso dei dati arriva in JavaScript/TypeScript e riconosce i framework Python che tengono i dati al sicuro. In piu' i primi collaudi del punto 100 sulle parti di TCV meno coperte.
+
+- **Percorso dei dati JS/TS** (3): nuovo strumento `flow-js`: segue i dati da Express, Koa, Fastify, Next.js, dalla finestra di Electron (IPC e preload), dalla pagina, dalla rete e dalla riga di comando, attraverso funzioni, callback, classi e file (`require`, `import`, alias di `tsconfig.json`), fino a shell, eval, SQL (Prisma `*Unsafe` compreso), percorsi, redirect, indirizzi contattati, HTML e programmi esterni. Il lettore @babel/parser (versione fissata, senza script) si installa con `tcv setup --only flow-js`; senza Node lo strumento viene saltato con il motivo.
+- **Framework sicuri** (8): `flow` riconosce l'ORM di Django e `raw()`/`extra()` con i parametri a parte, `select()` e `text()` con `:nome`/`bindparams` di SQLAlchemy, i campi tipizzati e validati di Pydantic, e `Query()`/`Body()` di FastAPI come dati della richiesta. Restano segnalati `text()`, `raw()` e `RawSQL` composti con i dati, `EmailStr` e `model_construct()`.
+- **Regole incluse** (8): la regola SQL per opengrep non segnala piu' `select()` e `bindparams()` di SQLAlchemy (2 falsi positivi in meno) e segnala `text()`, `literal_column()` e `Model.objects.raw()` composti con i dati (5 su 5).
+- **Sui progetti veri**: THE-CORD 7 risultati in 4 secondi, tutti giusti (6 hanno una sola causa in `rivela/native.ts`: la cartella scelta dalla pagina non e' limitata); THE PC (Windows) nessuno, e su una copia con 4 gestori IPC pericolosi aggiunti li trova tutti; THE-QUANT da 7 a 11 percorsi in Python (i 4 nuovi sono parametri `Body(...)` prima scambiati per `Depends`).
+- **Collaudi di TCV** (100, prima parte): scaricamento degli strumenti dal 68 all'89% di righe coperte, libreria di lettura dal 65 al 95%, tsc dal 59 all'83%; copertura complessiva di TCV misurata all'87%.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (645 verdi).
+
 ## [0.8.9] - 2026-12-24
 
 ### In breve

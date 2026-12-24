@@ -472,7 +472,8 @@ def cmd_fix(args) -> int:
         for c in da_scegliere:
             print(f"# {c.id} {c.regola} {c.file}:{c.riga}: {c.motivo}")
             print(diff(root, [c]))
-        print(f"Per applicarne una: tcv exec correzioni.applica correzioni=<id> --data {root}\n")
+        solo = f" regole={','.join(_split(args.only) or [])}" if args.only else ""
+        print(f"Per applicarne una: tcv exec correzioni.applica correzioni=<id>{solo} --data {root}\n")
     if not correzioni:
         print("Niente da correggere automaticamente.")
         return EXIT_OK

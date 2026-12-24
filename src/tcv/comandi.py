@@ -1456,7 +1456,7 @@ REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato"
                        "vulnerable-dependency", *_correzioni_sicurezza.REGOLE,
                        *(r for r in _correzioni_sicurezza.REGOLE_JS if r not in _correzioni_sicurezza.REGOLE),
                        *_correzioni_strumenti.REGOLE]
-CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
+CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "sicura", "prima", "dopo"]
 
 
 def _proposte(ctx, cid: str, p) -> tuple[list, list[str]]:
@@ -2054,14 +2054,17 @@ definisci("ci.dependabot", summary="scrive .github/dependabot.yml per gli ecosis
           notes="Ogni settimana Dependabot apre pull request con le versioni nuove (minori e correzioni raggruppate). "
                "Sostituisce solo un dependabot.yml scritto da TCV; poi il file va messo nel repository con un commit.")
 definisci("correzioni.list", summary="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker, "
-                                         "dipendenze vulnerabili",
+                                         "dipendenze vulnerabili, codice, e quelle degli strumenti (ruff, zizmor...)",
           params={"regole": {"type": "string", "help": "solo queste, separate da virgola: "
                                                           + ", ".join(REGOLE_CORREGGIBILI)},
                   "non_fidato": {"type": "boolean", "help": "progetto non fidato: niente correzioni che eseguono "
                                                             "codice del progetto (clippy, eslint)"}},
           example={}, run=_correzioni_elenco, read=True, fields=CAMPI_CORREZIONI,
           notes="Interroga GitHub (git ls-remote) e Docker Hub: serve la rete. Le righe che non si possono "
-               "correggere sono elencate dopo la lista come «non corretto».")
+               "correggere sono elencate dopo la lista come «non corretto». sicura=false: cambia cio' che il codice "
+               "fa in qualche caso, si applica solo per id. Le correzioni degli strumenti (ruff, zizmor, eslint, "
+               "shellcheck, psscriptanalyzer) sono provate in una copia; opengrep e clippy solo chiesti in regole, "
+               "clippy mai con non_fidato.")
 definisci("correzioni.applica", summary="applica le correzioni automatiche ai file del progetto",
           params={"correzioni": {"type": "string", "help": "tutte (default) o gli id di correzioni.list, "
                                                                "separati da virgola"},

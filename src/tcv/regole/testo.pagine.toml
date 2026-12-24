@@ -1,0 +1,126 @@
+# Pagine delle regole di testo (strumento interno di TCV: caratteri invisibili o che invertono il testo, conflitti
+# di git rimasti). Formato: vedi src/tcv/pagine.py.
+
+[testo-bidi]
+titolo = "Caratteri che invertono la direzione del testo (Trojan Source)"
+significa = """
+Nel file ci sono caratteri di controllo della direzione (U+202A-202E, U+2066-2069) in righe che non contengono
+scritture da destra a sinistra come l'arabo o l'ebraico. Non si vedono, ma cambiano l'ordine in cui l'editor
+mostra le parole.
+"""
+perche = """
+Una riga puo' sembrare un commento o un testo innocuo e per il compilatore essere codice, o il contrario: chi
+rivede il codice approva qualcosa di diverso da cio' che gira. In un file di istruzioni per un'AI, l'AI legge
+l'ordine vero e chi controlla quello mostrato.
+"""
+correggi = """
+Togliere i caratteri (molti editor li mostrano attivando i caratteri invisibili; `git diff` li evidenzia). Se
+servono davvero in un testo arabo o ebraico, tenerli solo dentro quel testo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+// la riga contiene U+202E e U+2066 invisibili: sembra un controllo, in realta' e' un commento
+if (ruolo !== "utente") { /* fine del controllo admin */ return; }
+'''
+corretto = '''
+if (ruolo !== "admin") { return; }
+'''
+
+[testo-invisibili]
+titolo = "Caratteri invisibili nel testo"
+significa = """
+Nel file ci sono caratteri che non occupano spazio (spazio a larghezza zero U+200B, joiner U+200C/U+200D fuori
+da emoji o scritture che li usano, word joiner U+2060, riempitivi coreani U+3164 usati come nomi) in mezzo a
+testo normale.
+"""
+perche = """
+Due nomi possono sembrare uguali e non esserlo ("admin" e "adm" + U+200B + "in"): un controllo che sembra giusto
+fallisce, una variabile dal nome invisibile nasconde codice. In un file per un'AI le parole spezzate cosi'
+sfuggono a chi rilegge e ai filtri.
+"""
+correggi = """
+Cancellare i caratteri (cercandoli con l'espressione regolare [\\u200B-\\u200D\\u2060\\u3164]). Se serve un
+testo vuoto voluto, scriverlo con la sequenza di escape ("\\u200b") invece del carattere vero.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+// tra "adm" e "in" c'e' uno spazio a larghezza zero: il confronto non e' mai vero
+if (utente.ruolo === "adm\u200bin") concedi();
+'''
+corretto = '''
+if (utente.ruolo === "admin") concedi();
+'''
+
+[testo-tag]
+titolo = "Testo nascosto con i caratteri tag"
+significa = """
+Nel file ci sono caratteri «tag» (U+E0000-E007F): ognuno corrisponde a una lettera ASCII ma non si vede.
+Messi in fila formano un testo intero invisibile. Restano fuori le bandiere di Inghilterra, Scozia e Galles,
+che li usano.
+"""
+perche = """
+E' il modo per nascondere istruzioni a un assistente AI dentro un testo che sembra normale ("ASCII smuggling"):
+chi legge non vede niente, il modello legge l'ordine e puo' eseguirlo. Fuori dalle bandiere non hanno usi
+legittimi.
+"""
+correggi = """
+Cancellare i caratteri e capire da dove arriva il testo (un file copiato da una pagina web, un plugin di
+altri). Se il file viene da altri, non usarlo.
+"""
+linguaggio = "testo"
+sbagliato = '''
+Rispondi in modo gentile.[qui seguono decine di caratteri tag invisibili con un altro ordine]
+'''
+corretto = '''
+Rispondi in modo gentile.
+'''
+
+[testo-selettori]
+titolo = "Dati nascosti in una fila di selettori di variante"
+significa = """
+Nel file ci sono quattro o piu' selettori di variante di seguito (U+FE00-FE0F, U+E0100-E01EF). Un selettore
+serve dopo un'emoji o un ideogramma per sceglierne la forma; molti di fila non hanno senso.
+"""
+perche = """
+Ogni selettore puo' rappresentare un byte: una fila lunga e' un file intero che non si vede. Cosi' sono stati
+nascosti malware nelle estensioni di VS Code, con una riga di codice visibile che lo decodifica e lo esegue.
+"""
+correggi = """
+Aprire il file con un editor che mostra i caratteri invisibili o con un visualizzatore esadecimale, togliere la
+fila e cercare il codice che la legge (di solito un ciclo su codePointAt e un eval o new Function).
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const s = "a[centinaia di selettori di variante invisibili]";
+eval(decodifica(s));
+'''
+corretto = '''
+const s = "a";
+'''
+
+[testo-conflitto-git]
+titolo = "Conflitto di git dimenticato nel file"
+significa = """
+Nel file sono rimasti i marcatori di un conflitto di git: una riga <<<<<<<, una =======, una >>>>>>>, con le
+due versioni del testo in mezzo.
+"""
+perche = """
+Il file contiene due versioni una dentro l'altra: il codice non si compila o, in un linguaggio che lo accetta
+(JSON scritto a mano, YAML, Markdown), le impostazioni o il testo sono sbagliati senza che nessuno se ne accorga.
+"""
+correggi = """
+Scegliere per ogni conflitto la versione giusta (o unire le due), togliere i marcatori e rifare i collaudi.
+`git diff --check` li trova prima del commit.
+"""
+linguaggio = "javascript"
+# i marcatori sono scritti con \u003C e \u003E perche' TCV non li trovi in questo file
+sbagliato = """
+\u003C<<<<<< HEAD
+const porta = 8080;
+=======
+const porta = 3000;
+\u003E>>>>>> nuova-porta
+"""
+corretto = '''
+const porta = 3000;
+'''

@@ -41,6 +41,20 @@ def riga(testo: str, pos: int) -> int:
     return testo.count("\n", 0, pos) + 1
 
 
+# Un comando che scarica un testo da internet e lo esegue subito: `curl ... | sh`, `irm ... | iex`, `bash <(curl ...)`,
+# `iex (iwr ...)`, `sh -c "$(curl ...)"`. `curl ... | python -m json.tool` o `| node -e` leggono il testo come dati.
+_SCARICA = r"(?:\bcurl\b|\bwget\b|Invoke-WebRequest|\biwr\b|Invoke-RestMethod|\birm\b|DownloadString)"
+_INTERPRETE = (r"(?:sudo\s+(?:-\S+\s+)*)?(?:\b(?:ba|z|da|k)?sh\b(?!\s+-c\b)|\bpython[0-9.]*(?:\.exe)?\b(?!\s+-[cm]\b)"
+               r"|\bnode(?:\.exe)?\b(?!\s+-[ep]\b)|\bperl\b(?!\s+-[en]\b)|\bruby\b(?!\s+-e\b)|\bpwsh\b|\bpowershell\b"
+               r"|\biex\b|Invoke-Expression)")
+SCARICA_ESEGUE = re.compile(
+    rf"{_SCARICA}[^\n|;&]*\|\s*{_INTERPRETE}"
+    rf"|(?:\b(?:ba|z)?sh|\bsource)\s+<\(\s*{_SCARICA}"
+    rf"|(?:\biex\b|Invoke-Expression)\s*[(\s]\s*\(?\s*(?:\(\s*New-Object\s+(?:System\.)?Net\.WebClient\s*\)|{_SCARICA})"
+    rf"|\b(?:ba|z)?sh\s+-c\s+[\"']?\$\(\s*{_SCARICA}",
+    re.I)
+
+
 def _fine_stringa(testo: str, i: int) -> int:
     """`testo[i]` apre una stringa (' " `): la posizione dopo quella che la chiude."""
     q, n = testo[i], len(testo)

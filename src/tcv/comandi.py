@@ -179,6 +179,7 @@ class Contesto:
     forza_toml: bool = False
     ultima_scansione: object = None                       # ScanResult dell'ultima scansione di questo contesto
     scarti: list = field(default_factory=list)            # cartelle provvisorie da buttare se non c'e' commit
+    prova: bool = False                                   # --dry-run: niente chiamate a pagamento (Claude)
     _strumenti: list | None = None
 
     def lista(self, area: str) -> list[dict]:
@@ -832,6 +833,30 @@ def _risultati_attestato(ctx, p):
     return {"text": f"scritto attestato {REPORT_DIR}/attestato.html", "data": {"file": f"{REPORT_DIR}/attestato.html"}}
 
 
+def _risultati_chiedi(ctx, p):
+    from tcv import autoreview, chiedi
+
+    modello = p.get("modello") or chiedi.MODELLO
+    sforzo = p.get("sforzo") or chiedi.SFORZO
+    if ctx.report is None:
+        return {"text": "risposto niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"risposta": None}}
+    if p.get("stima") or ctx.prova:
+        s = chiedi.stima(p["domanda"], modello, sforzo)
+        perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
+        return {"text": f"stimata domanda a {modello}: di solito {s['richieste_tipiche']} richieste, "
+                        f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}: {perche}", "data": s}
+    try:
+        r = chiedi.chiedi(chiedi.Dati(ctx), p["domanda"], modello, sforzo, client=_CLIENT_AI)
+    except chiedi.ErroreDomanda as exc:
+        raise ErroreComando(f"risultati.chiedi: {exc}") from None
+    costo = r.uso.costo(modello)
+    coda = (f"(Claude {modello}: richieste={r.giri} strumenti={len(r.strumenti)} {r.uso.token_testo()} "
+            f"costo={autoreview.dollari(costo)})")
+    return {"text": f"{r.testo or '(nessuna risposta)'}\n{coda}",
+            "data": {"risposta": r.testo, "richieste": r.giri, "strumenti": r.strumenti,
+                     "costo_usd": round(costo, 4) if costo is not None else None}}
+
+
 def _risultati_esporta(ctx, p):
     from tcv.cli import FORMATS, _formats
 
@@ -1049,29 +1074,17 @@ def _verdetti_importa(ctx, p):
             "ids": [v["id"] for v in voci], "data": voci}
 
 
-def _verdetti_automatici(ctx, p):
+def _stato_batch(ctx) -> dict | None:
     from tcv import autoreview
-
-    _controlla_verdetti(ctx, "verdetti.automatici")
-    if ctx.report is None:
-        return {"text": "giudicati niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"verdetti": []}}
-    for nome, lo, hi in (("limite", 0, 500), ("paralleli", 1, 16)):
-        if nome in p and not lo <= p[nome] <= hi:
-            raise ErroreComando(f"verdetti.automatici: {nome}: given {p[nome]}, accepted: da {lo} a {hi}", nome)
-    modello = p.get("modello") or autoreview.MODELLO
-    scelti = autoreview.da_rivedere(ctx.lista("risultati"), ctx.lista("verdetti"), p.get("gravita", "low"),
-                                    p.get("strumento"), p.get("percorso"), p.get("limite", 30))
-    lotti = autoreview.lotti(ctx.dati, scelti)
-    if p.get("stima"):
-        s = autoreview.stima(lotti, modello)
-        costo = f" costo_stimato=${s['costo_stimato_usd']}" if s["costo_stimato_usd"] is not None else ""
-        return {"text": f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello}"
-                         f"{costo}: niente inviato", "data": s}
+    testo = _leggi(ctx.dati / REPORT_DIR / autoreview.STATO_BATCH)
     try:
-        esito = autoreview.esegui(lotti, modello, p.get("sforzo", autoreview.SFORZO), p.get("paralleli", 4),
-                                  client=_CLIENT_AI)
-    except autoreview.ErroreRevisione as exc:
-        raise ErroreComando(f"verdetti.automatici: {exc}") from None
+        stato = json.loads(testo) if testo else None
+    except json.JSONDecodeError:
+        return None
+    return stato if isinstance(stato, dict) and stato.get("id") and isinstance(stato.get("lotti"), dict) else None
+
+
+def _salva_esito(ctx, esito, modello: str) -> list[dict]:
     nomi = {f["id"]: f["nome"] for f in ctx.lista("risultati")}
     voci = []
     for v in esito.verdetti:
@@ -1079,14 +1092,167 @@ def _verdetti_automatici(ctx, p):
         voci.append(voce)
     if voci:
         ctx.ultimo = voci[-1]["id"]
-    conta = {k: sum(1 for v in voci if v["verdict"] == k) for k in ("false_positive", "confirmed", "uncertain")}
-    costo = esito.costo(modello)
-    testo = (f"giudicati {len(voci)} risultati " + " ".join(f"{k}={n}" for k, n in conta.items())
-             + f" richieste={esito.lotti} token={esito.token_in + esito.token_cache}/{esito.token_out}"
-             + (f" costo=${costo:.2f}" if costo is not None else "")
-             + (f" errori={len(esito.errori)}" if esito.errori else ""))
-    return {"text": testo, "ids": [v["id"] for v in voci],
-            "data": {"verdetti": voci, "errori": esito.errori, "costo_usd": costo}}
+    return voci
+
+
+def _conta_verdetti(voci: list[dict]) -> str:
+    return " ".join(f"{k}={sum(1 for v in voci if v['verdict'] == k)}"
+                    for k in ("false_positive", "confirmed", "uncertain"))
+
+
+@dataclass
+class _GiroAI:
+    """Cio' che si accumula in un giro di verdetti.automatici: righe del testo, verdetti, errori, costo."""
+    cid: str
+    modello: str
+    parti: list = field(default_factory=list)
+    voci: list = field(default_factory=list)
+    errori: list = field(default_factory=list)
+    costo: float = 0.0
+    batch: dict = field(default_factory=dict)
+
+    def aggiungi(self, ctx, esito, modello: str, come: str) -> None:
+        from tcv import autoreview
+        voci = _salva_esito(ctx, esito, modello)
+        self.voci += voci
+        self.errori += esito.errori
+        costo = esito.costo(modello)
+        self.costo += costo or 0.0
+        self.parti.append(f"{come} {len(voci)} risultati {_conta_verdetti(voci)} richieste={esito.lotti} "
+                          f"{esito.token_testo()}" + (f" costo={autoreview.dollari(costo)}" if costo is not None else "")
+                          + (f" errori={len(esito.errori)}" if esito.errori else ""))
+
+    def risultato(self) -> dict:
+        return {"text": "; ".join(self.parti), "ids": [v["id"] for v in self.voci],
+                "data": {"verdetti": self.voci, "errori": self.errori,
+                         "costo_usd": round(self.costo, 4) if self.voci or self.costo else None,
+                         "batch": self.batch or None}}
+
+
+def _ritira_lotto(ctx, giro: _GiroAI, pendente: dict, attendi: int) -> set[str]:
+    """Ritira il lotto della Batch API in sospeso, se e' finito. Restituisce i risultati ancora in attesa."""
+    from tcv import autoreview
+    try:
+        come, esito, conteggi = autoreview.aspetta_batch(pendente, attendi, _CLIENT_AI)
+    except autoreview.ErroreRevisione as exc:
+        raise ErroreComando(f"{giro.cid}: {exc}") from None
+    giro.batch = {"id": pendente["id"], "stato": come, "conteggi": conteggi}
+    if come == "in_corso":
+        fatte = sum(v for k, v in conteggi.items() if k != "processing")
+        giro.parti.append(f"lotto {pendente['id']} ancora in corso ({fatte} di {fatte + conteggi.get('processing', 0)} "
+                          "richieste fatte): rilanciare piu' tardi per ritirare i verdetti")
+        return {r["id"] for lt in pendente["lotti"].values() for r in lt.get("risultati", [])}
+    stato_file = ctx.dati / REPORT_DIR / autoreview.STATO_BATCH
+    ctx.file_nuovi.append(lambda c: [stato_file] if _togli(stato_file) else [])
+    if come == "perso":
+        giro.parti.append(f"lotto {pendente['id']} non piu' disponibile (risultati tenuti 29 giorni): "
+                          "i suoi risultati tornano da rivedere")
+    elif esito is not None:
+        giro.aggiungi(ctx, esito, pendente.get("modello") or giro.modello, f"ritirati dal lotto {pendente['id']}")
+    return set()
+
+
+def _stima_ai(lotti, modello: str, sforzo: str, batch: bool, prova: bool, senza_confronto: bool,
+              pendente: dict | None) -> dict:
+    from tcv import autoreview
+    s = autoreview.stima(lotti, modello, sforzo, batch)
+    costo = (f" costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}"
+             f" (subito {autoreview.dollari(s['costo_subito_usd'])}, Batch API "
+             f"{autoreview.dollari(s['costo_batch_usd'])})") if s["costo_stimato_usd"] is not None else ""
+    testo = (f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello}"
+             f"{' con la Batch API' if batch else ''}{costo}"
+             + (" (nessun confronto: contano tutti come nuovi)" if senza_confronto else "")
+             + (": niente inviato (--dry-run)" if prova else ": niente inviato"))
+    if pendente:
+        testo += f"; lotto {pendente['id']} in sospeso, non controllato"
+    return {"text": testo, "data": {**s, "lotto_in_sospeso": pendente["id"] if pendente else None}}
+
+
+def _manda_lotto(ctx, giro: _GiroAI, lotti, n_risultati: int, sforzo: str, attendi: int) -> None:
+    """Manda i lotti alla Batch API; con `attendi` aspetta e ritira, altrimenti ricorda il lotto su disco."""
+    from tcv import autoreview
+    try:
+        nuovo = autoreview.invia_batch(lotti, giro.modello, sforzo, _CLIENT_AI)
+    except autoreview.ErroreRevisione as exc:
+        raise ErroreComando(f"{giro.cid}: {exc}") from None
+    come, esito = "in_corso", None
+    conteggi: dict = {}
+    if attendi:
+        try:
+            come, esito, conteggi = autoreview.aspetta_batch(nuovo, attendi, _CLIENT_AI)
+        except autoreview.ErroreRevisione as exc:
+            giro.errori.append(str(exc))
+    giro.batch = {"id": nuovo["id"], "stato": "ritirato" if come == "finito" else "inviato",
+                  "richieste": len(lotti), "conteggi": conteggi}
+    if come == "finito" and esito is not None:
+        giro.aggiungi(ctx, esito, giro.modello, "giudicati con la Batch API")
+        return
+    stato_file = ctx.dati / REPORT_DIR / autoreview.STATO_BATCH
+    testo_stato = json.dumps(nuovo, ensure_ascii=False, indent=2) + "\n"
+
+    def scrivi(c):
+        _scrivi(stato_file, testo_stato)
+        return [stato_file]
+    ctx.file_nuovi.append(scrivi)
+    costo = autoreview.stima(lotti, giro.modello, sforzo, True)["costo_batch_usd"]
+    giro.parti.append(f"inviati a Claude con la Batch API (meta' prezzo) {n_risultati} risultati in {len(lotti)} "
+                      f"richieste: lotto {nuovo['id']}, costo_stimato={autoreview.dollari(costo)}; le risposte "
+                      "arrivano di solito entro un'ora (al massimo 24): rilanciare lo stesso comando per ritirare "
+                      "i verdetti")
+
+
+def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool = False, batch: bool = False):
+    from tcv import autoreview
+
+    _controlla_verdetti(ctx, cid)
+    if ctx.report is None:
+        return {"text": "giudicati niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"verdetti": []}}
+    for nome, lo, hi in (("limite", 0, 500), ("paralleli", 1, 16), ("attendi", 0, 1440)):
+        if nome in p and not lo <= p[nome] <= hi:
+            raise ErroreComando(f"{cid}: {nome}: given {p[nome]}, accepted: da {lo} a {hi}", nome)
+    giro = _GiroAI(cid, p.get("modello") or autoreview.MODELLO)
+    sforzo = p.get("sforzo", autoreview.SFORZO)
+    batch, nuovi = p.get("batch", batch), p.get("nuovi", nuovi)
+    solo_stima = bool(p.get("stima") or ctx.prova)
+    pendente = _stato_batch(ctx)
+    in_attesa: set[str] = set()
+    if pendente and not solo_stima:  # prima si ritira cio' che e' gia' stato pagato
+        in_attesa = _ritira_lotto(ctx, giro, pendente, p.get("attendi", 0) if batch else 0)
+        if in_attesa and batch:  # un lotto alla volta
+            return giro.risultato()
+    risultati = ctx.lista("risultati")
+    scelti = autoreview.da_rivedere(risultati, ctx.lista("verdetti"), p.get("gravita", autoreview.GRAVITA_MINIMA),
+                                    p.get("strumento"), p.get("percorso"), p.get("limite", 30), nuovi=nuovi,
+                                    escludi=in_attesa)
+    lotti = autoreview.lotti(ctx.dati, scelti)
+    senza_confronto = nuovi and not any(f.get("baseline") for f in risultati)
+    if solo_stima:
+        return _stima_ai(lotti, giro.modello, sforzo, batch, not p.get("stima"), senza_confronto, pendente)
+    if batch and lotti:
+        _manda_lotto(ctx, giro, lotti, len(scelti), sforzo, p.get("attendi", 0))
+    elif not batch:
+        try:
+            esito = autoreview.esegui(lotti, giro.modello, sforzo, p.get("paralleli", 4), client=_CLIENT_AI)
+        except autoreview.ErroreRevisione as exc:
+            raise ErroreComando(f"{cid}: {exc}") from None
+        giro.aggiungi(ctx, esito, giro.modello, "giudicati")
+    elif not giro.parti:
+        giro.parti.append("inviato niente: nessun risultato da rivedere" + (" tra i nuovi" if nuovi else ""))
+    if senza_confronto and scelti:
+        giro.parti.append("nessun confronto con la scansione prima: contano tutti come nuovi")
+    return giro.risultato()
+
+
+def _togli(path: Path) -> bool:
+    try:
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def _verdetti_triage(ctx, p):
+    return _verdetti_automatici(ctx, p, "verdetti.triage", nuovi=True, batch=True)
 
 
 _CLIENT_AI = None  # i collaudi mettono qui un client finto
@@ -1257,6 +1423,131 @@ def _correzioni_applica(ctx, p):
                      "comandi": comandi}}
 
 
+CAMPI_CORREZIONI_AI = ["id", "file", "corregge", "collaudi", "spiegazione"]
+
+
+def _correzioni_ai_salvate(ctx) -> list[dict]:
+    from tcv import correzioni_ai
+    testo = _leggi(ctx.dati / REPORT_DIR / correzioni_ai.STATO)
+    try:
+        dati = json.loads(testo) if testo else {}
+    except json.JSONDecodeError:
+        return []
+    voci = dati.get("proposte") if isinstance(dati, dict) else None
+    return [v for v in voci or [] if isinstance(v, dict) and v.get("id") and v.get("file")]
+
+
+def _voce_ai(v: dict) -> dict:
+    corretti = [r for r in v.get("risultati") or [] if r.get("corretto")]
+    return {**v, "corregge": ", ".join(f"{r.get('regola')} riga {r.get('riga')}" for r in corretti),
+            "collaudi": (v.get("verifica") or {}).get("collaudi")}
+
+
+def _correzioni_proponi_ai(ctx, p):
+    from tcv import autoreview, correzioni_ai
+
+    if ctx.report is None:
+        return {"text": "proposto niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"proposte": []}}
+    if "limite" in p and not 0 <= p["limite"] <= 50:
+        raise ErroreComando(f"correzioni.proponi_ai: limite: given {p['limite']}, accepted: da 0 a 50", "limite")
+    ids = [x.strip().lower() for x in (p.get("risultati") or "").split(",") if x.strip()] or None
+    if ids and any(len(i) < 4 for i in ids):
+        raise ErroreComando("correzioni.proponi_ai: risultati: given " + _json(p["risultati"]) + ", accepted: id dei "
+                            "risultati (almeno 4 caratteri), separati da virgola", "risultati")
+    modello = p.get("modello") or correzioni_ai.MODELLO
+    sforzo = p.get("sforzo", correzioni_ai.SFORZO)
+    risultati = ctx.lista("risultati")
+    scelti = correzioni_ai.da_correggere(risultati, ctx.lista("verdetti"), p.get("limite", correzioni_ai.LIMITE),
+                                         p.get("percorso"), p.get("strumento"), ids)
+    if ids and not scelti:
+        raise ErroreComando(f"correzioni.proponi_ai: risultati: given {_json(p['risultati'])}, accepted: id di "
+                            "risultati attivi con file e riga, non segreti ne' dipendenze (risultati.list)",
+                            "risultati")
+    if p.get("stima") or ctx.prova:
+        s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti), modello, sforzo)
+        perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
+        return {"text": f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello} "
+                        f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}: {perche}", "data": s}
+    if not scelti:
+        return {"text": "proposto niente: nessun problema confermato o grave da correggere (prima "
+                        "verdetti.automatici, oppure risultati=<id>)", "data": {"proposte": [], "scartate": []}}
+    try:
+        esito = correzioni_ai.proponi(ctx.dati, scelti, risultati, modello, sforzo,
+                                      untrusted=bool(p.get("non_fidato")), collaudi=bool(p.get("collaudi")),
+                                      client=_CLIENT_AI)
+    except correzioni_ai.ErroreCorrezione as exc:
+        raise ErroreComando(f"correzioni.proponi_ai: {exc}") from None
+    stato_file = ctx.dati / REPORT_DIR / correzioni_ai.STATO
+    nomi = {f["id"]: f.get("nome") for f in risultati}
+    for prop in esito.proposte:
+        for r in prop["risultati"]:
+            r["nome"] = r.get("nome") or nomi.get(r["id"])
+    testo_stato = json.dumps({"proposte": esito.proposte}, ensure_ascii=False, indent=2) + "\n"
+
+    def scrivi(c, testo_stato=testo_stato):
+        if esito.proposte:
+            _scrivi(stato_file, testo_stato)
+            return [stato_file]
+        return [stato_file] if _togli(stato_file) else []
+    ctx.file_nuovi.append(scrivi)
+    costo = esito.uso.costo(modello)
+    righe = [f"proposte {len(esito.proposte)} correzioni provate, scartate {len(esito.scartate)} "
+             f"richieste={esito.uso.lotti} {esito.uso.token_testo()} costo={autoreview.dollari(costo)}"]
+    righe += [f"proposta {v['id']} {v['file']}: corregge {_voce_ai(v)['corregge']} (collaudi: "
+              f"{v['verifica']['collaudi']})" for v in esito.proposte]
+    righe += [f"scartata {v['file']}: {v['motivo']}" for v in esito.scartate]
+    righe += esito.note
+    if esito.proposte:
+        righe.append("applicarle con correzioni.applica_ai (o tcv fix --ai), dopo aver letto il diff")
+    return {"text": "\n".join(righe), "ids": [v["id"] for v in esito.proposte],
+            "data": {"proposte": esito.proposte, "scartate": esito.scartate, "note": esito.note,
+                     "costo_usd": round(costo, 4) if costo is not None else None}}
+
+
+def _correzioni_elenco_ai(ctx, p):
+    return _lista([_voce_ai(v) for v in _correzioni_ai_salvate(ctx)], CAMPI_CORREZIONI_AI)
+
+
+def _correzioni_applica_ai(ctx, p):
+    from tcv import correzioni, correzioni_ai
+
+    proposte = _correzioni_ai_salvate(ctx)
+    scelte = (p.get("correzioni") or "tutte").strip()
+    if scelte != "tutte":
+        ids = [x.strip() for x in scelte.split(",") if x.strip()]
+        trovate = {v["id"]: v for v in proposte}
+        if not ids or any(i not in trovate for i in ids):
+            raise ErroreComando(f"correzioni.applica_ai: correzioni: given {_json(scelte)}, accepted: tutte, "
+                                f"{elenco(trovate) if trovate else 'nessuna proposta (prima correzioni.proponi_ai)'}",
+                                "correzioni")
+        proposte = [trovate[i] for i in ids]
+    nuovi, note = correzioni_ai.testi_nuovi(ctx.dati, proposte)
+    fatte = [v for v in proposte if v["file"] in nuovi]
+    if nuovi:
+        def scrivi(c, nuovi=nuovi):
+            scelte_c = []
+            for file, testo in nuovi.items():
+                path = correzioni._nel_progetto(c.dati, file)
+                attuale = path.read_bytes().decode("utf-8") if path and path.is_file() else ""
+                scelte_c.append(correzioni.Correzione(file, 0, attuale, testo, "claude", "correzione provata"))
+            scritti = [c.dati / f for f in correzioni.applica(c.dati, scelte_c)]
+            rimaste = [v for v in _correzioni_ai_salvate(c) if v["id"] not in {x["id"] for x in fatte}]
+            stato_file = c.dati / REPORT_DIR / correzioni_ai.STATO
+            if rimaste:
+                _scrivi(stato_file, json.dumps({"proposte": rimaste}, ensure_ascii=False, indent=2) + "\n")
+            else:
+                _togli(stato_file)
+            return [*scritti, stato_file]
+        ctx.file_nuovi.append(scrivi)
+    testo = f"applicate {len(fatte)} correzioni di Claude in {len(nuovi)} file"
+    if note:
+        testo += "\n" + "\n".join(f"saltata: {n}" for n in note)
+    if fatte:
+        testo += "\nrilanciare scansioni.esegui per vedere i risultati aggiornati"
+    return {"text": testo, "ids": [v["id"] for v in fatte],
+            "data": {"correzioni": [_voce_ai(v) for v in fatte], "file": sorted(nuovi), "saltate": note}}
+
+
 def _impostazioni_leggi(ctx, p):
     imp = ctx.stato["impostazioni"]
     return {"text": testo_cosa(imp), "data": imp}
@@ -1421,6 +1712,20 @@ definisci("risultati.esporta", summary="riscrive il report dell'ultima scansione
                                                             "dashboard (default: html,md)"}},
           example={"formati": "md,sarif"}, run=_risultati_esporta,
           notes=f"scrive in {REPORT_DIR}/; non rifà la scansione")
+definisci("risultati.chiedi", summary="una domanda in italiano sui risultati, con la risposta di Claude",
+          params={"domanda": {"type": "string", "required": True,
+                              "help": "es. quali problemi gravi ci sono nei file di rete?"},
+                  "modello": {"type": "string", "help": "default claude-opus-5-6"},
+                  "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
+                             "help": "quanto ragiona il modello (default medium)"},
+                  "stima": {"type": "boolean", "help": "dice quanto costerebbe, senza inviare niente"}},
+          example={"domanda": "quali problemi gravi ci sono nei file di rete?", "stima": True}, run=_risultati_chiedi,
+          read=True,
+          notes="Claude non riceve il report intero: cerca cio' che gli serve con funzioni che girano qui (cerca e "
+               "conta i risultati con dei filtri, legge un risultato, il riassunto, SQL in sola lettura). Ad "
+               "Anthropic vanno la domanda, i messaggi, i percorsi e poche righe di codice attorno ai risultati "
+               "(mai quelle dei segreti, righe con chiavi oscurate). Costa: provare prima con stima=true; con "
+               "--dry-run non chiama l'API. Serve il pacchetto anthropic e ANTHROPIC_API_KEY.")
 definisci("scansioni.esegui", summary="analizza il progetto e salva report, risultati e storico",
           params={
               "strumenti": {"type": "string", "help": "solo questi, separati da virgola (default: tutti)"},
@@ -1483,23 +1788,36 @@ definisci("verdetti.importa", summary="salva i verdetti di un file JSON (formato
                               "help": "percorso del file, relativo alla cartella da cui si lancia"}},
           example={"file": "verdetti.json"}, run=_verdetti_importa,
           notes='Formato: {"reviews": [{"fingerprint", "verdict", "reason", "severity"?, "fix"?}]}')
+_PARAMETRI_AI = {
+    "limite": {"type": "integer", "help": "risultati al massimo, dai piu' urgenti (default 30, 0 = tutti)"},
+    "gravita": {"type": "string", "values": _SEV, "help": "gravita' minima (default medium)"},
+    "strumento": {"type": "string", "help": "solo i risultati di questo strumento"},
+    "percorso": {"type": "string", "help": "solo i file che cominciano cosi', es. src/"},
+    "nuovi": {"type": "boolean", "help": "solo i risultati nuovi rispetto alla scansione prima"},
+    "batch": {"type": "boolean", "help": "con la Batch API: meta' prezzo, risposte entro 24 ore (si ritirano "
+                                         "rilanciando il comando)"},
+    "attendi": {"type": "integer", "help": "con batch: minuti massimi da aspettare le risposte (default 0)"},
+    "modello": {"type": "string", "help": "default claude-opus-5-6"},
+    "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
+               "help": "quanto ragiona il modello (default high)"},
+    "paralleli": {"type": "integer", "help": "richieste contemporanee senza batch (default 4)"},
+    "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare niente"},
+}
+_NOTE_AI = ("Manda a Anthropic il codice dei file con risultati da rivedere (righe con segreti oscurate, risultati "
+            "sui segreti esclusi) e costa: provare prima con stima=true. Serve il pacchetto anthropic (pip install "
+            "\"the-code-verifier[ai]\") e ANTHROPIC_API_KEY. Con --dry-run non chiama l'API: dice solo cosa "
+            "manderebbe. Un lotto della Batch API in sospeso (tcv-report/claude-batch.json) si ritira per primo; "
+            "finche' e' in corso non se ne manda un altro.")
 definisci("verdetti.automatici", summary="chiede a Claude un verdetto per i risultati ancora da rivedere",
-          params={
-              "limite": {"type": "integer", "help": "risultati al massimo, dai piu' urgenti (default 30, 0 = tutti)"},
-              "gravita": {"type": "string", "values": _SEV, "help": "gravita' minima (default low)"},
-              "strumento": {"type": "string", "help": "solo i risultati di questo strumento"},
-              "percorso": {"type": "string", "help": "solo i file che cominciano cosi', es. src/"},
-              "modello": {"type": "string", "help": "default claude-opus-5-5"},
-              "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
-                         "help": "quanto ragiona il modello (default high)"},
-              "paralleli": {"type": "integer", "help": "richieste contemporanee (default 4)"},
-              "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare niente"},
-          },
-          example={"limite": 10, "stima": True}, run=_verdetti_automatici,
-          notes="Manda a Anthropic il codice dei file con risultati da rivedere (righe con segreti oscurate, "
-               "risultati sui segreti esclusi) e costa: provare prima con stima=true. Serve il pacchetto "
-               "anthropic (pip install \"the-code-verifier[ai]\") e ANTHROPIC_API_KEY. --dry-run chiama comunque "
-               "l'API ma non salva i verdetti.")
+          params=_PARAMETRI_AI, example={"limite": 10, "stima": True}, run=_verdetti_automatici, notes=_NOTE_AI)
+definisci("verdetti.triage", summary="fa giudicare a Claude, nel modo piu' economico, i risultati nuovi "
+                                     "dell'ultima scansione",
+          params={k: v for k, v in _PARAMETRI_AI.items() if k not in ("nuovi", "paralleli")},
+          example={"stima": True}, run=_verdetti_triage,
+          notes="Per la verifica pianificata, dopo scansioni.esegui confronta=true: come verdetti.automatici con "
+               "nuovi=true e batch=true (default; batch=false per la risposta subito), gravita' minima medium. "
+               "Senza un confronto con la scansione prima contano tutti come nuovi. Da Python: "
+               "tcv.autoreview.triage(cartella). " + _NOTE_AI)
 definisci("verdetti.elimina", summary="toglie un verdetto: il risultato torna da rivedere",
           params={"verdetto": _ref("verdetto", "il verdetto da togliere")},
           example={"verdetto": "9e6e6d85"}, run=_verdetti_elimina, irreversible=True)
@@ -1550,6 +1868,37 @@ definisci("correzioni.applica", summary="applica le correzioni automatiche ai fi
                "overrides delle dipendenze vulnerabili): provare prima con --dry-run o correzioni.list. Una riga "
                "cambiata nel frattempo viene saltata. I comandi che aggiornano i lockfile (pnpm, npm, cargo) non "
                "si lanciano da qui: sono in dati.comandi e nel testo («da lanciare»); tcv fix --yes li lancia.")
+definisci("correzioni.proponi_ai", summary="fa scrivere a Claude le correzioni dei problemi confermati o gravi e "
+                                             "propone solo quelle che passano la prova",
+          params={"risultati": {"type": "string", "help": "solo questi risultati: id o inizio dell'id, separati da "
+                                                           "virgola (default: confermati, poi critical e high)"},
+                  "limite": {"type": "integer", "help": "problemi al massimo, dai piu' urgenti (default 5)"},
+                  "percorso": {"type": "string", "help": "solo i file che cominciano cosi', es. src/"},
+                  "strumento": {"type": "string", "help": "solo i risultati di questo strumento"},
+                  "collaudi": {"type": "boolean", "help": "lancia i collaudi del progetto nella copia, prima e dopo "
+                                                          "(mai con non_fidato)"},
+                  "non_fidato": {"type": "boolean", "help": "nella prova non esegue codice del progetto"},
+                  "modello": {"type": "string", "help": "default claude-opus-5-6"},
+                  "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
+                             "help": "quanto ragiona il modello (default high)"},
+                  "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare"}},
+          example={"limite": 3, "stima": True}, run=_correzioni_proponi_ai,
+          notes="Manda a Anthropic il codice dei file da correggere (righe con segreti oscurate) e costa: provare "
+               "prima con stima=true; con --dry-run non chiama l'API. Ogni correzione si prova in una copia "
+               "provvisoria del progetto (la cartella vera non si tocca): il file si riverifica con gli strumenti "
+               "che avevano segnalato il problema e con quelli di base; passa solo se il problema sparisce, non ne "
+               "compaiono altri e, con collaudi=true o [tests] enabled = true, i collaudi passano. Le proposte "
+               "stanno in tcv-report/correzioni-ai.json e si applicano con correzioni.applica_ai. Segreti e "
+               "dipendenze non si mandano (hanno le loro correzioni).")
+definisci("correzioni.list_ai", summary="le correzioni di Claude provate e in attesa di conferma",
+          params={}, example={}, run=_correzioni_elenco_ai, read=True, fields=CAMPI_CORREZIONI_AI,
+          notes="Il diff di ognuna e' in dati[].diff (o in tcv-report/correzioni-ai.json).")
+definisci("correzioni.applica_ai", summary="applica ai file del progetto le correzioni di Claude gia' provate",
+          params={"correzioni": {"type": "string", "help": "tutte (default) o gli id di correzioni.list_ai, "
+                                                           "separati da virgola"}},
+          example={"correzioni": "tutte"}, run=_correzioni_applica_ai,
+          notes="Una correzione si applica solo se il file e' identico a quando e' stata provata; altrimenti si "
+               "salta (rilanciare correzioni.proponi_ai). Provare prima con --dry-run.")
 definisci("progetti.list", summary="i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica",
           params={}, example={}, run=_progetti_elenco, read=True, fields=CAMPI_PROGETTI,
           notes="L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "

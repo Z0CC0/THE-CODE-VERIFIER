@@ -1,0 +1,148 @@
+{
+  "name": "the-code-verifier",
+  "displayName": "THE CODE VERIFIER",
+  "description": "Mostra nell'editor gli avvisi di THE CODE VERIFIER (tcv): sicurezza, segreti, dipendenze e probabili difetti.",
+  "version": "0.1.0",
+  "publisher": "z0cc0",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Z0CC0/THE-CODE-VERIFIER.git",
+    "directory": "vscode"
+  },
+  "engines": {
+    "vscode": "^1.120.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "keywords": [
+    "tcv",
+    "security",
+    "sicurezza",
+    "python",
+    "sast"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In uno spazio di lavoro non fidato TCV gira sempre con --untrusted (nessuno strumento esegue codice del progetto) e le impostazioni tcv.comando, tcv.argomenti e tcv.nonFidato della cartella vengono ignorate.",
+      "restrictedConfigurations": [
+        "tcv.comando",
+        "tcv.argomenti",
+        "tcv.nonFidato"
+      ]
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "tcv.verificaFile",
+        "title": "verifica il file aperto",
+        "category": "TCV"
+      },
+      {
+        "command": "tcv.verificaCambiati",
+        "title": "verifica i file cambiati",
+        "category": "TCV"
+      },
+      {
+        "command": "tcv.togliAvvisi",
+        "title": "togli gli avvisi",
+        "category": "TCV"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "tcv.verificaFile",
+          "when": "resourceScheme == file"
+        },
+        {
+          "command": "tcv.verificaCambiati",
+          "when": "workspaceFolderCount > 0"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "THE CODE VERIFIER",
+      "properties": {
+        "tcv.alSalvataggio": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Verifica ogni file quando lo salvi. Gli avvisi di quel file vengono sostituiti da quelli nuovi; un salvataggio nuovo annulla la verifica precedente ancora in corso."
+        },
+        "tcv.comando": {
+          "type": "string",
+          "default": "tcv",
+          "scope": "machine-overridable",
+          "markdownDescription": "Il programma da lanciare: `tcv` (quello installato con pip, se è nel PATH) oppure il percorso di un python, es. `C:\\percorso\\.venv\\Scripts\\python.exe`, insieme a `tcv.argomenti` = `[\"-m\", \"tcv\"]`. Viene avviato senza shell: uno script `.cmd` o `.bat` non funziona, usa il python."
+        },
+        "tcv.argomenti": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "markdownDescription": "Argomenti messi prima di `scan`. Con `tcv.comando` che punta a un python: `[\"-m\", \"tcv\"]`."
+        },
+        "tcv.strumenti": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Strumenti da eseguire, separati da virgola (passati a `--only`). Vuoto: tutti quelli che TCV trova adatti. Limitarli rende la verifica al salvataggio molto più veloce, es. `secrets,flow,bandit,ruff,supplychain`. L'elenco completo lo dà `tcv tools`."
+        },
+        "tcv.nonFidato": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "markdownDescription": "Tratta il progetto come non fidato (`--untrusted`): TCV non esegue gli strumenti che lanciano codice del progetto (build, test, plugin di configurazione). In uno spazio di lavoro che VS Code considera non fidato vale sempre."
+        },
+        "tcv.gravitaMinima": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "enumDescriptions": [
+            "Solo gli avvisi critici",
+            "Critici e alti",
+            "Da medio in su",
+            "Da basso in su",
+            "Tutti, anche le semplici informazioni (mostrate come suggerimenti)"
+          ],
+          "default": "low",
+          "scope": "resource",
+          "markdownDescription": "Gravità minima degli avvisi da mostrare. critical e high diventano errori, medium avvisi, low informazioni, info suggerimenti. Vale dalla verifica successiva."
+        },
+        "tcv.barraDiStato": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Mostra nella barra di stato il numero di avvisi di TCV (clic: pannello Problemi)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compila": "tsc -p .",
+    "collaudo": "tsc -p . && node --test \"out/test/*.test.js\"",
+    "pacchetto": "vsce package --no-dependencies",
+    "vscode:prepublish": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/vscode": "1.120.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "^7.1.2"
+  }
+}

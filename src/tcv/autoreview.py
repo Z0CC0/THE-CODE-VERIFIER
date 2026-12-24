@@ -11,23 +11,43 @@ in cui lo scanner dei segreti riconosce una password o una chiave vengono
 oscurate prima dell'invio, e i risultati della categoria `secret` non vengono
 mai mandati. Serve il pacchetto `anthropic` (`pip install the-code-verifier[ai]`)
 e una credenziale Anthropic (ANTHROPIC_API_KEY o `ant auth login`).
+
+Per spendere meno:
+- di default solo i risultati critical, high e medium (`gravita`);
+- la parte fissa del prompt (istruzioni e schema) e' in cache: dalla seconda richiesta costa il 5%
+  del prezzo d'ingresso; il codice di un file diviso in piu' richieste va in cache anche lui;
+- con la Batch API (`batch`) le richieste costano la meta', ma le risposte arrivano dopo (di solito
+  entro un'ora, al massimo 24): il lotto inviato si ricorda in `tcv-report/claude-batch.json` e lo
+  stesso comando, rilanciato, ritira i verdetti;
+- `stima` dice prima quanto costerebbe, subito e con la Batch API.
 """
 
 from __future__ import annotations
 
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-MODELLO = "claude-opus-5-5"
+MODELLO = "claude-opus-5-6"
 SFORZO = "high"
+GRAVITA_MINIMA = "medium"   # di default solo critical, high e medium
 MAX_RIGHE_INTERE = 1500     # file piu' lunghi: finestre attorno ai risultati
 FINESTRA = 40
 MAX_PER_FILE = 25           # risultati per richiesta
-# Prezzi per milione di token (ingresso, uscita, lettura dalla cache), per la stima del costo.
-PREZZI = {"claude-opus-5-5": (4.0, 20.0, 0.20), "claude-sonnet-5-5": (2.0, 10.0, 0.10),
-          "claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-fable-5-2": (8.0, 40.0, 0.20)}
+# Dollari per milione di token: ingresso, uscita, lettura dalla cache, scrittura nella cache (5 minuti).
+# Dalla pagina dei prezzi di Anthropic (platform.claude.com/docs/en/about-claude/pricing), dicembre 2026.
+PREZZI = {"claude-opus-5-6": (4.0, 20.0, 0.20, 5.0), "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0),
+          "claude-sonnet-5-6": (2.0, 10.0, 0.10, 2.50), "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.50),
+          "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125), "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0)}
+SCONTO_BATCH = 0.5          # la Batch API costa la meta' su ogni token, cache compresa
+# Token di ragionamento per richiesta (si pagano come uscita), per la stima: non misurati, variano col codice.
+RAGIONAMENTO = {"low": 300, "medium": 1000, "high": 2000, "xhigh": 4000, "max": 8000}
+STATO_BATCH = "claude-batch.json"   # in tcv-report/: il lotto inviato alla Batch API e non ancora ritirato
+ATTESA_TRA_CONTROLLI = 30           # secondi tra un controllo e l'altro di un lotto che si aspetta
+CACHE = {"type": "ephemeral"}
 VERDETTI = ("false_positive", "confirmed", "uncertain")
 GRAVITA = ("critical", "high", "medium", "low", "info")
 
@@ -93,9 +113,21 @@ class Lotto:
     risultati: list[dict]
     codice: str = ""
     nota: str = ""
+    condiviso: bool = False   # il file e' diviso in piu' richieste: il suo codice va in cache
 
-    def testo(self) -> str:
-        righe = [f"File: {self.path or '(nessun file)'}", "", "Risultati da giudicare:"]
+    def intestazione(self) -> str:
+        """Il file e il suo codice: viene prima dei risultati, cosi' i lotti dello stesso file hanno lo stesso
+        inizio e la cache lo riusa."""
+        righe = [f"File: {self.path or '(nessun file)'}"]
+        if self.codice:
+            lingua = _LINGUA.get(PurePosixPath(self.path or "").suffix.lower(), "")
+            righe += ["", f"Codice (numeri di riga a sinistra){self.nota}:", f"```{lingua}", self.codice, "```"]
+        elif self.path:
+            righe += ["", "Il codice del file non e' disponibile."]
+        return "\n".join(righe)
+
+    def elenco(self) -> str:
+        righe = ["Risultati da giudicare:"]
         for i, f in enumerate(self.risultati, 1):
             dove = f"riga {f['line']}" if f.get("line") else "senza riga"
             cwe = f", {', '.join(f['cwe'])}" if f.get("cwe") else ""
@@ -109,12 +141,17 @@ class Lotto:
             if f.get("trace"):
                 passi = " -> ".join(f"{p}:{ln} {t}" for p, ln, t in f["trace"])
                 righe.append(f"     percorso dei dati: {passi}")
-        if self.codice:
-            lingua = _LINGUA.get(PurePosixPath(self.path or "").suffix.lower(), "")
-            righe += ["", f"Codice (numeri di riga a sinistra){self.nota}:", f"```{lingua}", self.codice, "```"]
-        elif self.path:
-            righe += ["", "Il codice del file non e' disponibile."]
         return "\n".join(righe)
+
+    def testo(self) -> str:
+        return self.intestazione() + "\n\n" + self.elenco()
+
+    def contenuto(self):
+        """Il contenuto del messaggio: un testo, o due blocchi con il codice in cache se il file e' condiviso."""
+        if not self.condiviso:
+            return self.testo()
+        return [{"type": "text", "text": self.intestazione(), "cache_control": CACHE},
+                {"type": "text", "text": self.elenco()}]
 
 
 @dataclass
@@ -122,15 +159,36 @@ class Esito:
     verdetti: list[dict] = field(default_factory=list)   # {fingerprint, verdict, reason, severity, fix}
     errori: list[str] = field(default_factory=list)
     lotti: int = 0
-    token_in: int = 0
+    token_in: int = 0        # ingresso a prezzo pieno
     token_out: int = 0
-    token_cache: int = 0
+    token_cache: int = 0     # letti dalla cache
+    token_scritti: int = 0   # scritti nella cache
+    batch: bool = False
+
+    def aggiungi_uso(self, uso) -> None:
+        if uso is None:
+            return
+        self.token_in += getattr(uso, "input_tokens", 0) or 0
+        self.token_scritti += getattr(uso, "cache_creation_input_tokens", 0) or 0
+        self.token_out += getattr(uso, "output_tokens", 0) or 0
+        self.token_cache += getattr(uso, "cache_read_input_tokens", 0) or 0
 
     def costo(self, modello: str) -> float | None:
         p = PREZZI.get(modello)
         if not p:
             return None
-        return (self.token_in * p[0] + self.token_out * p[1] + self.token_cache * p[2]) / 1_000_000
+        pieno = (self.token_in * p[0] + self.token_out * p[1] + self.token_cache * p[2]
+                 + self.token_scritti * p[3]) / 1_000_000
+        return pieno * (SCONTO_BATCH if self.batch else 1)
+
+    def token_testo(self) -> str:
+        return f"token={self.token_in + self.token_cache + self.token_scritti}/{self.token_out}"
+
+
+def dollari(valore: float | None) -> str:
+    if valore is None:
+        return "?"
+    return f"${valore:.4f}" if 0 < valore < 0.01 else f"${valore:.2f}"
 
 
 def _oscura(righe: list[str], nome: str) -> list[str]:
@@ -172,15 +230,19 @@ def codice_del_file(root: Path, path: str, righe_utili: list[int]) -> tuple[str,
 _RANGO = {g: 4 - i for i, g in enumerate(GRAVITA)}
 
 
-def da_rivedere(risultati: list[dict], verdetti: list[dict], gravita: str = "low", strumento: str | None = None,
-                percorso: str | None = None, limite: int = 30) -> list[dict]:
-    """I risultati attivi senza verdetto, dal piu' urgente; mai quelli sui segreti."""
-    giudicati = {v["id"] for v in verdetti}
+def da_rivedere(risultati: list[dict], verdetti: list[dict], gravita: str = GRAVITA_MINIMA,
+                strumento: str | None = None, percorso: str | None = None, limite: int = 30,
+                nuovi: bool = False, escludi: set[str] | None = None) -> list[dict]:
+    """I risultati attivi senza verdetto, dal piu' urgente; mai quelli sui segreti. Con `nuovi` solo quelli
+    nuovi rispetto al confronto (se il report non ha un confronto contano tutti come nuovi)."""
+    giudicati = {v["id"] for v in verdetti} | (escludi or set())
+    con_confronto = any(f.get("baseline") for f in risultati)
     scelti = [f for f in risultati
               if f.get("status") == "active" and f["id"] not in giudicati and not f.get("review")
               and f.get("category") != "secret" and _RANGO.get(str(f.get("severity")), 0) >= _RANGO[gravita]
               and (not strumento or f.get("tool") == strumento)
-              and (not percorso or str(f.get("path") or "").startswith(percorso.replace("\\", "/")))]
+              and (not percorso or str(f.get("path") or "").startswith(percorso.replace("\\", "/")))
+              and (not nuovi or not con_confronto or f.get("baseline") == "new")]
     return scelti[:limite] if limite else scelti  # l'ordine del report e' gia' per urgenza
 
 
@@ -190,23 +252,37 @@ def lotti(root: Path, scelti: list[dict]) -> list[Lotto]:
         per_file.setdefault(f.get("path"), []).append(f)
     out = []
     for path, gruppo in per_file.items():
+        condiviso = len(gruppo) > MAX_PER_FILE
         for i in range(0, len(gruppo), MAX_PER_FILE):
             parte = gruppo[i:i + MAX_PER_FILE]
-            codice, nota = codice_del_file(root, path, [f["line"] for f in parte if f.get("line")]) \
-                if path else ("", "")
-            out.append(Lotto(path, parte, codice, nota))
+            # con piu' lotti per file il codice e' lo stesso per tutti (finestre attorno a tutti i risultati)
+            righe_utili = [f["line"] for f in (gruppo if condiviso else parte) if f.get("line")]
+            codice, nota = codice_del_file(root, path, righe_utili) if path else ("", "")
+            out.append(Lotto(path, parte, codice, nota, condiviso=condiviso and bool(codice)))
     return out
 
 
-def stima(lotti_: list[Lotto], modello: str) -> dict:
-    caratteri = len(SISTEMA) * len(lotti_) + sum(len(lt.testo()) for lt in lotti_)
-    token_in = caratteri // 3  # stima grossolana; il conteggio vero lo fa l'API
-    token_out = 250 * sum(len(lt.risultati) for lt in lotti_)
+def _token(testo: str) -> int:
+    return len(testo) // 3  # stima grossolana; il conteggio vero lo fa l'API
+
+
+def stima(lotti_: list[Lotto], modello: str, sforzo: str = SFORZO, batch: bool = False) -> dict:
+    """Quanto costerebbe, senza mandare niente: la parte fissa del prompt si scrive in cache una volta e poi si
+    legge; il ragionamento del modello si paga come uscita."""
+    n = len(lotti_)
+    fisso = _token(SISTEMA + json.dumps(SCHEMA))
+    variabile = sum(_token(lt.testo()) for lt in lotti_)
+    risultati = sum(len(lt.risultati) for lt in lotti_)
+    token_out = 250 * risultati + RAGIONAMENTO.get(sforzo, 2000) * n
     p = PREZZI.get(modello)
-    costo = round((token_in * p[0] + token_out * p[1]) / 1_000_000, 2) if p else None
-    return {"richieste": len(lotti_), "risultati": sum(len(lt.risultati) for lt in lotti_),
-            "file": len({lt.path for lt in lotti_}), "token_ingresso_stimati": token_in,
-            "token_uscita_stimati": token_out, "costo_stimato_usd": costo}
+    costi: dict[str, float | None] = {"costo_stimato_usd": None, "costo_subito_usd": None, "costo_batch_usd": None}
+    if p and n:
+        subito = (fisso * p[3] + fisso * (n - 1) * p[2] + variabile * p[0] + token_out * p[1]) / 1_000_000
+        costi = {"costo_stimato_usd": round(subito * (SCONTO_BATCH if batch else 1), 4),
+                 "costo_subito_usd": round(subito, 4), "costo_batch_usd": round(subito * SCONTO_BATCH, 4)}
+    return {"richieste": n, "risultati": risultati, "file": len({lt.path for lt in lotti_}),
+            "token_ingresso_stimati": fisso * n + variabile, "token_uscita_stimati": token_out,
+            "modello": modello, "sforzo": sforzo, "batch": batch, **costi}
 
 
 def client_anthropic():
@@ -220,28 +296,50 @@ def client_anthropic():
         raise ErroreRevisione(f"credenziali Anthropic mancanti: impostare ANTHROPIC_API_KEY ({exc})") from None
 
 
-def _chiedi(client, modello: str, sforzo: str, lotto: Lotto) -> tuple[list[dict], object]:
-    risposta = client.beta.messages.create(
-        model=modello,
-        max_tokens=16000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",  # se il modello rifiuta, l'API riprova da sola su un altro modello
-        system=[{"type": "text", "text": SISTEMA, "cache_control": {"type": "ephemeral"}}],
-        output_config={"effort": sforzo, "format": {"type": "json_schema", "schema": SCHEMA}},
-        messages=[{"role": "user", "content": lotto.testo()}],
-    )
-    if risposta.stop_reason == "refusal":
-        raise RuntimeError("Claude ha rifiutato la richiesta")
-    if risposta.stop_reason == "max_tokens":
-        raise RuntimeError("risposta troppo lunga, interrotta")
-    testo = next((b.text for b in risposta.content if getattr(b, "type", "") == "text"), "")
+def errori_api():
+    """(fatali, di passaggio): le eccezioni dell'SDK che fermano tutto e quelle che fanno saltare una richiesta.
+    Vuote senza il pacchetto (il client finto dei collaudi)."""
     try:
-        dati = json.loads(testo)
+        import anthropic
+    except ImportError:
+        return (), ()
+    return ((anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError),
+            (anthropic.APIStatusError, anthropic.APIConnectionError))
+
+
+def richiesta(lotto: Lotto, modello: str, sforzo: str) -> dict:
+    """I parametri di una richiesta: uguali per la chiamata diretta e per la Batch API."""
+    return {
+        "model": modello,
+        "max_tokens": 16000,
+        "system": [{"type": "text", "text": SISTEMA, "cache_control": CACHE}],
+        "output_config": {"effort": sforzo, "format": {"type": "json_schema", "schema": SCHEMA}},
+        "messages": [{"role": "user", "content": lotto.contenuto()}],
+    }
+
+
+def testo_risposta(messaggio) -> str:
+    """Il JSON della risposta (l'ultimo blocco di testo), o un errore se la risposta non e' usabile."""
+    stop = getattr(messaggio, "stop_reason", None)
+    if stop == "refusal":
+        raise RuntimeError("Claude ha rifiutato la richiesta")
+    if stop == "max_tokens":
+        raise RuntimeError("risposta troppo lunga, interrotta")
+    if stop == "schema_enforcement_failed":
+        raise RuntimeError("risposta fuori dallo schema, scartata")
+    return next((b.text for b in reversed(list(getattr(messaggio, "content", None) or []))
+                 if getattr(b, "type", "") == "text"), "")
+
+
+def verdetti_dalla_risposta(messaggio, risultati: list[dict]) -> list[dict]:
+    """I verdetti validi di una risposta; `risultati` sono quelli del lotto, nell'ordine di R1, R2..."""
+    try:
+        dati = json.loads(testo_risposta(messaggio))
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"risposta non JSON ({exc})") from None
-    per_id = {f"R{i}": f for i, f in enumerate(lotto.risultati, 1)}
+    per_id = {f"R{i}": f for i, f in enumerate(risultati, 1)}
     out = []
-    for v in dati.get("verdetti", []):
+    for v in dati.get("verdetti", []) if isinstance(dati, dict) else []:
         f = per_id.pop(str(v.get("id")), None)
         if f is None or v.get("verdetto") not in VERDETTI or not str(v.get("motivo", "")).strip():
             continue
@@ -249,23 +347,28 @@ def _chiedi(client, modello: str, sforzo: str, lotto: Lotto) -> tuple[list[dict]
         out.append({"fingerprint": f["id"], "verdict": v["verdetto"], "reason": v["motivo"].strip(),
                     "severity": grav if grav in GRAVITA and grav != f.get("severity") else None,
                     "fix": (v.get("correzione") or "").strip() or None})
-    return out, getattr(risposta, "usage", None)
+    return out
+
+
+def _chiedi(client, modello: str, sforzo: str, lotto: Lotto) -> tuple[list[dict], object]:
+    risposta = client.beta.messages.create(
+        **richiesta(lotto, modello, sforzo),
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",  # se il modello rifiuta, l'API riprova da sola su un altro modello
+    )
+    return verdetti_dalla_risposta(risposta, lotto.risultati), getattr(risposta, "usage", None)
 
 
 def esegui(lotti_: list[Lotto], modello: str = MODELLO, sforzo: str = SFORZO, paralleli: int = 4,
            client=None) -> Esito:
-    """Una richiesta per lotto, `paralleli` alla volta. Un lotto che fallisce non ferma gli altri;
-    credenziali sbagliate o modello inesistente fermano tutto."""
+    """Una richiesta per lotto, `paralleli` file alla volta (i lotti dello stesso file uno dopo l'altro, cosi'
+    il secondo legge il codice dalla cache). Un lotto che fallisce non ferma gli altri; credenziali sbagliate o
+    modello inesistente fermano tutto."""
     esito = Esito(lotti=len(lotti_))
     if not lotti_:
         return esito
     client = client or client_anthropic()
-    try:
-        import anthropic
-        fatali: tuple = (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError)
-        api: tuple = (anthropic.APIStatusError, anthropic.APIConnectionError)
-    except ImportError:  # un client finto nei collaudi
-        fatali, api = (), ()
+    fatali, api = errori_api()
 
     def uno(lotto: Lotto):
         try:
@@ -277,21 +380,117 @@ def esegui(lotti_: list[Lotto], modello: str = MODELLO, sforzo: str = SFORZO, pa
         except RuntimeError as exc:
             return lotto, [], None, f"{lotto.path}: {exc}"
 
+    gruppi: dict[str | None, list[Lotto]] = {}
+    for lotto in lotti_:
+        gruppi.setdefault(lotto.path, []).append(lotto)
     try:
-        with ThreadPoolExecutor(max_workers=max(1, min(paralleli, len(lotti_)))) as pool:
-            for lotto, verdetti, uso, errore in pool.map(uno, lotti_):
-                esito.verdetti += verdetti
-                if errore:
-                    esito.errori.append(errore)
-                elif len(verdetti) < len(lotto.risultati):
-                    esito.errori.append(f"{lotto.path}: {len(lotto.risultati) - len(verdetti)} risultati senza "
-                                        "verdetto valido")
-                if uso is not None:
-                    esito.token_in += (getattr(uso, "input_tokens", 0) or 0) + \
-                        (getattr(uso, "cache_creation_input_tokens", 0) or 0)
-                    esito.token_out += getattr(uso, "output_tokens", 0) or 0
-                    esito.token_cache += getattr(uso, "cache_read_input_tokens", 0) or 0
+        with ThreadPoolExecutor(max_workers=max(1, min(paralleli, len(gruppi)))) as pool:
+            for risposte in pool.map(lambda g: [uno(lt) for lt in g], gruppi.values()):
+                for lotto, verdetti, uso, errore in risposte:
+                    esito.verdetti += verdetti
+                    if errore:
+                        esito.errori.append(errore)
+                    elif len(verdetti) < len(lotto.risultati):
+                        esito.errori.append(f"{lotto.path}: {len(lotto.risultati) - len(verdetti)} risultati senza "
+                                            "verdetto valido")
+                    esito.aggiungi_uso(uso)
     except fatali as exc:
         raise ErroreRevisione(f"l'API Anthropic rifiuta la richiesta ({exc.__class__.__name__}): controllare "
                               f"ANTHROPIC_API_KEY e il modello {modello}") from None
     return esito
+
+
+# ------------------------------------------------------------------ Batch API
+def _id_lotto(n: int) -> str:
+    return f"lotto-{n:04d}"
+
+
+def invia_batch(lotti_: list[Lotto], modello: str = MODELLO, sforzo: str = SFORZO, client=None) -> dict:
+    """Manda i lotti alla Batch API (meta' prezzo, risposta entro 24 ore). Restituisce lo stato da ricordare per
+    ritirare i verdetti: id del lotto e, per ogni richiesta, i risultati nell'ordine R1, R2..."""
+    client = client or client_anthropic()
+    fatali, api = errori_api()
+    richieste = [{"custom_id": _id_lotto(n), "params": richiesta(lt, modello, sforzo)}
+                 for n, lt in enumerate(lotti_, 1)]
+    try:
+        batch = client.messages.batches.create(requests=richieste)
+    except fatali as exc:
+        raise ErroreRevisione(f"l'API Anthropic rifiuta il lotto ({exc.__class__.__name__}): controllare "
+                              f"ANTHROPIC_API_KEY e il modello {modello}") from None
+    except api as exc:
+        raise ErroreRevisione(f"lotto non inviato: errore dell'API ({exc.__class__.__name__}: "
+                              f"{str(exc)[:160]})") from None
+    return {"id": batch.id, "modello": modello, "sforzo": sforzo,
+            "inviato": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "lotti": {_id_lotto(n): {"path": lt.path,
+                                     "risultati": [{"id": f["id"], "severity": f.get("severity")}
+                                                   for f in lt.risultati]}
+                      for n, lt in enumerate(lotti_, 1)}}
+
+
+def controlla_batch(stato: dict, client=None) -> tuple[str, Esito | None, dict]:
+    """('in_corso' | 'finito' | 'perso', esito, conteggi). Un lotto finito si ritira tutto: i verdetti validi,
+    gli errori delle richieste non riuscite, i token (a meta' prezzo)."""
+    client = client or client_anthropic()
+    fatali, api = errori_api()
+    try:
+        batch = client.messages.batches.retrieve(stato["id"])
+    except fatali as exc:
+        if exc.__class__.__name__ == "NotFoundError":  # risultati tenuti 29 giorni, poi spariscono
+            return "perso", None, {}
+        raise ErroreRevisione(f"l'API Anthropic rifiuta la richiesta ({exc.__class__.__name__}): controllare "
+                              "ANTHROPIC_API_KEY") from None
+    except api as exc:
+        raise ErroreRevisione(f"stato del lotto non letto: errore dell'API ({exc.__class__.__name__}: "
+                              f"{str(exc)[:160]})") from None
+    conteggi = {k: getattr(batch.request_counts, k, 0) or 0
+                for k in ("processing", "succeeded", "errored", "canceled", "expired")}
+    if batch.processing_status != "ended":
+        return "in_corso", None, conteggi
+    esito = Esito(lotti=len(stato["lotti"]), batch=True)
+    visti = set()
+    for r in client.messages.batches.results(stato["id"]):
+        info = stato["lotti"].get(r.custom_id)
+        if info is None:
+            continue
+        visti.add(r.custom_id)
+        dove = info.get("path") or "(nessun file)"
+        if r.result.type != "succeeded":
+            errore = getattr(getattr(getattr(r.result, "error", None), "error", None), "message", "") or ""
+            esito.errori.append(f"{dove}: richiesta {r.result.type}" + (f" ({errore[:160]})" if errore else ""))
+            continue
+        messaggio = r.result.message
+        esito.aggiungi_uso(getattr(messaggio, "usage", None))
+        try:
+            verdetti = verdetti_dalla_risposta(messaggio, info["risultati"])
+        except RuntimeError as exc:
+            esito.errori.append(f"{dove}: {exc}")
+            continue
+        esito.verdetti += verdetti
+        if len(verdetti) < len(info["risultati"]):
+            esito.errori.append(f"{dove}: {len(info['risultati']) - len(verdetti)} risultati senza verdetto valido")
+    for cid in sorted(set(stato["lotti"]) - visti):
+        esito.errori.append(f"{stato['lotti'][cid].get('path') or '(nessun file)'}: nessuna risposta nel lotto")
+    return "finito", esito, conteggi
+
+
+def aspetta_batch(stato: dict, minuti: int, client=None) -> tuple[str, Esito | None, dict]:
+    """Controlla il lotto ogni ATTESA_TRA_CONTROLLI secondi finche' finisce o passano `minuti`."""
+    limite = time.monotonic() + minuti * 60
+    while True:
+        esito = controlla_batch(stato, client)
+        if esito[0] != "in_corso" or time.monotonic() >= limite:
+            return esito
+        time.sleep(min(ATTESA_TRA_CONTROLLI, max(1.0, limite - time.monotonic())))
+
+
+def triage(dati: Path, **parametri) -> dict:
+    """La revisione economica dei risultati nuovi dopo una verifica (per la verifica pianificata): comando
+    `verdetti.triage` sul progetto `dati`, salvato su disco. `parametri` come quelli del comando (batch,
+    attendi, gravita, limite, modello, sforzo, stima). Restituisce {"text", "ids", "data"}."""
+    from tcv.comandi import carica, commit, esegui as esegui_comando
+
+    ctx = carica(Path(dati))
+    res = esegui_comando(ctx, "verdetti.triage", parametri)
+    commit(ctx)
+    return res

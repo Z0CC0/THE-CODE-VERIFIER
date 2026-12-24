@@ -41,7 +41,10 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
 | `verdetti.importa file=verdetti.json` | salva molti verdetti in una volta (formato di `review.md`) |
-| `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere; con `stima=true` dice solo cosa manderebbe e quanto costa |
+| `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere (di default critical, high e medium); con `stima=true` dice solo cosa manderebbe e quanto costa, subito e con la Batch API; `batch=true` costa la meta' e risponde entro 24 ore (rilanciare lo stesso comando per ritirare i verdetti) |
+| `verdetti.triage` | dopo `scansioni.esegui confronta=true`: Claude giudica solo i risultati nuovi, con la Batch API (`attendi=30` aspetta fino a 30 minuti); da Python `tcv.autoreview.triage(cartella)` |
+| `risultati.chiedi domanda="quali problemi gravi ci sono nei file di rete?"` | una domanda in italiano sui risultati: Claude cerca nei dati con funzioni locali (non riceve il report intero) e risponde citando file, riga e id |
+| `correzioni.proponi_ai limite=3` / `correzioni.list_ai` / `correzioni.applica_ai correzioni=<id>` | correzioni scritte da Claude per i problemi confermati o gravi, provate in una copia provvisoria del progetto (il problema deve sparire, nessuno nuovo, con `collaudi=true` i collaudi devono passare); solo quelle che passano diventano proposte con il diff, da applicare dopo |
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
 | `settings.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
 | `ci.installa fail_on=critical runner=self-hosted riutilizzabile=true` / `ci.mostra` / `ci.dependabot` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit); `ci.dependabot` scrive `.github/dependabot.yml` |
@@ -90,8 +93,14 @@ si scrive niente e non si stampa niente.
   salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test); eslint usa
   allora le regole di TCV invece della configurazione del progetto.
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
-- `verdetti.automatici` manda il codice ad Anthropic e costa: prima `stima=true`; serve il pacchetto `anthropic`
-  (`pip install "the-code-verifier[ai]"`) e `ANTHROPIC_API_KEY`. Con `--dry-run` l'API viene chiamata comunque.
+- `verdetti.automatici`, `verdetti.triage`, `risultati.chiedi` e `correzioni.proponi_ai` mandano codice o dati ad
+  Anthropic e costano: prima `stima=true`; serve il pacchetto `anthropic` (`pip install "the-code-verifier[ai]"`) e
+  una credenziale (`ant auth login` o `ANTHROPIC_API_KEY`). Con `--dry-run` non chiamano l'API: dicono solo cosa
+  manderebbero e quanto costerebbe. Il modello predefinito `claude-opus-5-6` richiede la conservazione dei dati
+  per 30 giorni (con zero data retention: `modello=claude-opus-5-5`). Un lotto della Batch API in sospeso sta in
+  `tcv-report/claude-batch.json`; le correzioni provate in `tcv-report/correzioni-ai.json`.
+- Strumenti in più senza toccare il codice: un file TOML nella cartella dei plugin di TCV o `[[plugin]]` in
+  `.tcv.toml` (solo progetti fidati), con un comando che scrive SARIF o un JSON semplice. Guida in `PLUGIN.md`.
 - `strumenti.scarica` scarica programmi che poi TCV esegue: chiedere prima alla persona. Controlla l'impronta di
   GitHub e non serve essere amministratore; con `--dry-run` scarica e controlla senza installare.
 - **Non sono comandi** (serve una persona): installare gli strumenti di sistema (`tcv setup` con winget, brew o pip
@@ -135,6 +144,8 @@ cartella corrente.
 | `.tcv-history.jsonl` | una riga per scansione (area `scansioni`) |
 | `.tcv.toml` | impostazioni e soppressioni |
 | `events.jsonl` | registro degli eventi (ultime 1000 righe; un vecchio `eventi.jsonl` si converte alla prima scrittura) |
+| `tcv-report/claude-batch.json` | il lotto inviato alla Batch API e non ancora ritirato (`verdetti.automatici batch=true`, `verdetti.triage`) |
+| `tcv-report/correzioni-ai.json` | le correzioni di Claude provate e in attesa di conferma (area `correzioni`, `*_ai`) |
 
 Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
 `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto e ai cloni.

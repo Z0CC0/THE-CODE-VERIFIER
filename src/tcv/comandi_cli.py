@@ -162,6 +162,7 @@ def _carica(opz: dict):
                      parametro="--data") from None
     if ctx.saltati:
         print(f"skipped, written by a newer version: {', '.join(ctx.saltati)}", file=sys.stderr)
+    ctx.prova = bool(opz.get("--dry-run"))
     return ctx
 
 

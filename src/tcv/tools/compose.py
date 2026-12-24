@@ -64,54 +64,96 @@ def _porta_pubblicata(voce: str) -> tuple[str | None, str | None]:
     return None, None  # solo la porta del contenitore: Docker ne sceglie una a caso, sempre su tutte le interfacce
 
 
+_HOST = {"network_mode": "la rete", "pid": "i processi", "ipc": "la memoria condivisa", "userns_mode": "gli utenti",
+         "uts": "il nome del computer"}
+_CAPACITA_PERICOLOSE = ("ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "DAC_READ_SEARCH")
+
+
+def _voci(nome: str, chiave: str | None, valore: str, trattino: bool) -> list[str]:
+    """Le voci di una lista del servizio: scritta in riga (cap_add: [a, b]) o una per riga con il trattino."""
+    return _lista_in_riga(valore) if chiave == nome else [valore] if trattino else []
+
+
+def _cap_add(out: list[Finding], rel: str, n: int, servizio: str, chiave: str | None, valore: str,
+             trattino: bool) -> None:
+    for cap in _voci("cap_add", chiave, valore, trattino):
+        if cap.upper().removeprefix("CAP_") in _CAPACITA_PERICOLOSE:
+            out.append(_f("capacita", f"il servizio {servizio} aggiunge la capacita' {cap}: con questa il "
+                          "contenitore puo' uscire verso il computer che lo ospita", rel, n,
+                          Severity.HIGH if cap.upper() in ("ALL", "SYS_ADMIN") else Severity.MEDIUM, "CWE-250"))
+
+
+def _security_opt(out: list[Finding], rel: str, n: int, servizio: str, chiave: str | None, valore: str,
+                  trattino: bool) -> None:
+    for opz in _voci("security_opt", chiave, valore, trattino):
+        if re.match(r"(?i)(?:seccomp|apparmor|label)[:=]\s*(?:unconfined|disable)", opz) or \
+                re.match(r"(?i)no-new-privileges[:=]\s*false", opz):
+            out.append(_f("senza-protezioni", f"il servizio {servizio} toglie una protezione del kernel "
+                          f"({opz}): un difetto nel contenitore arriva piu' facilmente al computer", rel, n,
+                          Severity.MEDIUM, "CWE-693"))
+
+
+def _volumi(out: list[Finding], rel: str, n: int, servizio: str, chiave: str | None, valore: str,
+            trattino: bool) -> None:
+    sorgente = valore.split(":")[0] if (trattino and not chiave) else valore if chiave == "source" else ""
+    if re.search(r"(?:^|/)docker\.sock$|^//\./pipe/docker_engine$", sorgente):
+        out.append(_f("socket-docker", f"il servizio {servizio} monta il socket di Docker ({sorgente}): chi "
+                      "comanda il contenitore comanda Docker, quindi tutto il computer", rel, n,
+                      Severity.HIGH, "CWE-250"))
+
+
+def _porte(out: list[Finding], lunghe: list[tuple[str, dict[str, tuple[int, str]]]], rel: str, n: int,
+           servizio: str, chiave: str | None, valore: str, trattino: bool) -> None:
+    if trattino and not chiave:
+        ip, porta = _porta_pubblicata(valore)
+        _porta_db(out, rel, n, servizio, ip, porta)
+    elif chiave:
+        if trattino or not lunghe or lunghe[-1][0] != servizio:
+            lunghe.append((servizio, {}))  # "- target: 5432" comincia una porta scritta per esteso
+        lunghe[-1][1][chiave] = (n, valore)
+
+
+def _impostazione_host(out: list[Finding], rel: str, n: int, servizio: str, chiave: str | None,
+                       valore: str) -> bool:
+    """privileged: true e network_mode/pid/ipc/userns_mode/uts: host scritti direttamente nel servizio."""
+    if chiave == "privileged" and valore.lower() in ("true", "yes"):
+        out.append(_f("privilegiato", f"il servizio {servizio} gira con privileged: true: il contenitore vede tutti "
+                      "i dispositivi e puo' prendere il controllo del computer che lo ospita", rel, n,
+                      Severity.HIGH, "CWE-250"))
+        return True
+    if chiave in _HOST and valore.lower() == "host":
+        out.append(_f("host", f"il servizio {servizio} usa {chiave}: host, quindi condivide {_HOST[chiave]} del "
+                      "computer che lo ospita invece di averne di suoi", rel, n,
+                      Severity.MEDIUM if chiave in ("network_mode", "pid") else Severity.LOW, "CWE-653"))
+        return True
+    return False
+
+
+_CAMPI_LISTA = {"cap_add": _cap_add, "security_opt": _security_opt, "volumes": _volumi}
+
+
+def _riga_servizio(out: list[Finding], lunghe: list[tuple[str, dict[str, tuple[int, str]]]], rel: str, n: int,
+                   percorso: tuple[str, ...], chiave: str | None, valore: str, trattino: bool) -> None:
+    servizio = percorso[1]
+    dove = percorso[2:]  # dentro il servizio
+    campo = dove[0] if dove else chiave
+    if not dove and _impostazione_host(out, rel, n, servizio, chiave, valore):
+        return
+    if campo in _CAMPI_LISTA:
+        _CAMPI_LISTA[campo](out, rel, n, servizio, chiave, valore, trattino)
+    elif campo == "ports":
+        _porte(out, lunghe, rel, n, servizio, chiave, valore, trattino)
+    elif campo == "environment":
+        _ambiente(out, rel, n, servizio, chiave, valore, trattino, len(dove))
+
+
 def analizza(rel: str, testo: str) -> list[Finding]:
     out: list[Finding] = []
     lunghe: list[tuple[str, dict[str, tuple[int, str]]]] = []  # porte scritte per esteso: (servizio, campi)
     for n, percorso, chiave, valore, trattino in righe_yaml(testo):
         if len(percorso) < 2 or percorso[0] != "services":
             continue
-        servizio = percorso[1]
-        dove = percorso[2:]  # dentro il servizio
-        campo = dove[0] if dove else chiave
-        if not dove and chiave == "privileged" and valore.lower() in ("true", "yes"):
-            out.append(_f("privilegiato", f"il servizio {servizio} gira con privileged: true: il contenitore vede tutti "
-                          "i dispositivi e puo' prendere il controllo del computer che lo ospita", rel, n,
-                          Severity.HIGH, "CWE-250"))
-        elif not dove and chiave in ("network_mode", "pid", "ipc", "userns_mode", "uts") and valore.lower() == "host":
-            cosa = {"network_mode": "la rete", "pid": "i processi", "ipc": "la memoria condivisa",
-                    "userns_mode": "gli utenti", "uts": "il nome del computer"}[chiave]
-            out.append(_f("host", f"il servizio {servizio} usa {chiave}: host, quindi condivide {cosa} del computer che "
-                          "lo ospita invece di averne di suoi", rel, n,
-                          Severity.MEDIUM if chiave in ("network_mode", "pid") else Severity.LOW, "CWE-653"))
-        elif campo == "cap_add":
-            for cap in (_lista_in_riga(valore) if chiave == "cap_add" else [valore] if trattino else []):
-                if cap.upper().removeprefix("CAP_") in ("ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "DAC_READ_SEARCH"):
-                    out.append(_f("capacita", f"il servizio {servizio} aggiunge la capacita' {cap}: con questa il "
-                                  "contenitore puo' uscire verso il computer che lo ospita", rel, n,
-                                  Severity.HIGH if cap.upper() in ("ALL", "SYS_ADMIN") else Severity.MEDIUM, "CWE-250"))
-        elif campo == "security_opt":
-            for opz in (_lista_in_riga(valore) if chiave == "security_opt" else [valore] if trattino else []):
-                if re.match(r"(?i)(?:seccomp|apparmor|label)[:=]\s*(?:unconfined|disable)", opz) or \
-                        re.match(r"(?i)no-new-privileges[:=]\s*false", opz):
-                    out.append(_f("senza-protezioni", f"il servizio {servizio} toglie una protezione del kernel "
-                                  f"({opz}): un difetto nel contenitore arriva piu' facilmente al computer", rel, n,
-                                  Severity.MEDIUM, "CWE-693"))
-        elif campo == "volumes":
-            sorgente = valore.split(":")[0] if (trattino and not chiave) else valore if chiave == "source" else ""
-            if re.search(r"(?:^|/)docker\.sock$|^//\./pipe/docker_engine$", sorgente):
-                out.append(_f("socket-docker", f"il servizio {servizio} monta il socket di Docker ({sorgente}): chi "
-                              "comanda il contenitore comanda Docker, quindi tutto il computer", rel, n,
-                              Severity.HIGH, "CWE-250"))
-        elif campo == "ports":
-            if trattino and not chiave:
-                ip, porta = _porta_pubblicata(valore)
-                _porta_db(out, rel, n, servizio, ip, porta)
-            elif chiave:
-                if trattino or not lunghe or lunghe[-1][0] != servizio:
-                    lunghe.append((servizio, {}))  # "- target: 5432" comincia una porta scritta per esteso
-                lunghe[-1][1][chiave] = (n, valore)
-        elif campo == "environment":
-            _ambiente(out, rel, n, servizio, chiave, valore, trattino, len(dove))
+        _riga_servizio(out, lunghe, rel, n, percorso, chiave, valore, trattino)
     for servizio, campi in lunghe:
         if "published" in campi:
             n, porta = campi["published"]

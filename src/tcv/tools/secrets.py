@@ -134,17 +134,8 @@ def maschera(testo: str, bare_values: bool = False) -> str:
         return testo
     if _CORPO_PEM.match(testo):
         return MASCHERA
-    pezzi: list[tuple[int, int, int, str]] = []  # (inizio, prima i formati noti, fine, al posto di)
-    for rule, _label, hint, pattern in KNOWN:
-        if hint not in testo or not pattern.groups:
-            continue
-        for m in pattern.finditer(testo):
-            if _vero_noto(rule, m.group(1)):
-                pezzi.append((m.start(1), 0, m.end(1), MASCHERA if rule == "password-in-url" else _copri(m.group(1))))
-    for m in _GENERIC.finditer(testo):
-        gruppo = "quoted" if m.group("quoted") else ("bare" if bare_values and m.group("bare") else None)
-        if gruppo and not _NOT_A_SECRET.search(m.group("name")) and looks_random(m.group(gruppo)):
-            pezzi.append((m.start(gruppo), 1, m.end(gruppo), MASCHERA))
+    # (inizio, prima i formati noti, fine, al posto di)
+    pezzi = _pezzi_noti(testo) + _pezzi_generici(testo, bare_values)
     if not pezzi:
         return testo
     out, fine = [], 0
@@ -154,6 +145,28 @@ def maschera(testo: str, bare_values: bool = False) -> str:
         out += [testo[fine:a], nuovo]
         fine = b
     return "".join(out) + testo[fine:]
+
+
+def _pezzi_noti(testo: str) -> list[tuple[int, int, int, str]]:
+    """I token di un formato noto da coprire in `testo`: se ne lascia vedere l'inizio."""
+    pezzi: list[tuple[int, int, int, str]] = []
+    for rule, _label, hint, pattern in KNOWN:
+        if hint not in testo or not pattern.groups:
+            continue
+        for m in pattern.finditer(testo):
+            if _vero_noto(rule, m.group(1)):
+                pezzi.append((m.start(1), 0, m.end(1), MASCHERA if rule == "password-in-url" else _copri(m.group(1))))
+    return pezzi
+
+
+def _pezzi_generici(testo: str, bare_values: bool) -> list[tuple[int, int, int, str]]:
+    """I valori assegnati a un nome da segreto che sembrano casuali (anche senza virgolette con `bare_values`)."""
+    pezzi: list[tuple[int, int, int, str]] = []
+    for m in _GENERIC.finditer(testo):
+        gruppo = "quoted" if m.group("quoted") else ("bare" if bare_values and m.group("bare") else None)
+        if gruppo and not _NOT_A_SECRET.search(m.group("name")) and looks_random(m.group(gruppo)):
+            pezzi.append((m.start(gruppo), 1, m.end(gruppo), MASCHERA))
+    return pezzi
 
 
 def valori_nudi(path: str | None) -> bool:

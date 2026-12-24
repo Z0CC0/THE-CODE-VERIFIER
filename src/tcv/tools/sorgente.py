@@ -302,9 +302,7 @@ def righe_yaml(testo: str):
     while i < len(righe):
         n, riga = i + 1, righe[i].replace("\t", "  ")
         i += 1
-        if not riga.strip() or riga.lstrip().startswith("#") or riga.strip() in ("---", "..."):
-            continue
-        m = _RIGA_YAML.match(riga)
+        m = None if _riga_vuota_yaml(riga) else _RIGA_YAML.match(riga)
         if not m:
             continue
         rientro = len(m.group("rientro"))
@@ -315,14 +313,24 @@ def righe_yaml(testo: str):
             pila.pop()
         grezzo = m.group("valore").strip()
         if _BLOCCO_YAML.match(re.sub(r"\s+#.*$", "", grezzo)):
-            contenuto = []
-            while i < len(righe) and (not righe[i].strip() or len(righe[i]) - len(righe[i].lstrip(" ")) > livello):
-                contenuto.append(righe[i])
-                i += 1
-            minimo = min((len(r) - len(r.lstrip(" ")) for r in contenuto if r.strip()), default=0)
-            valore = "\n".join(r[minimo:] for r in contenuto).rstrip("\n")
+            valore, i = _blocco_yaml(righe, i, livello)
         else:
             valore = pulito_yaml(grezzo)
         yield n, tuple(k for _, k in pila), chiave, valore, trattino
         if chiave is not None:
             pila.append((livello, chiave))
+
+
+def _riga_vuota_yaml(riga: str) -> bool:
+    """Riga vuota, commento o separatore di documenti (--- e ...)."""
+    return not riga.strip() or riga.lstrip().startswith("#") or riga.strip() in ("---", "...")
+
+
+def _blocco_yaml(righe: list[str], i: int, livello: int) -> tuple[str, int]:
+    """Il testo su piu' righe (chiave: |) che comincia alla riga `i`, senza il rientro comune, e la riga dopo."""
+    contenuto = []
+    while i < len(righe) and (not righe[i].strip() or len(righe[i]) - len(righe[i].lstrip(" ")) > livello):
+        contenuto.append(righe[i])
+        i += 1
+    minimo = min((len(r) - len(r.lstrip(" ")) for r in contenuto if r.strip()), default=0)
+    return "\n".join(r[minimo:] for r in contenuto).rstrip("\n"), i

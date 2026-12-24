@@ -133,6 +133,55 @@ def _corpo(codice: str, nome: str) -> tuple[int, int] | None:
     return m.end(), len(codice)
 
 
+def _non_di_trading(codice: str, m: re.Match) -> bool:
+    """La chiamata trovata non e' una funzione di trading di MetaTrader."""
+    oggetto, nome = m.group(1), m.group(2)
+    if oggetto is None and nome not in MQL4 and nome != "OrderSend":
+        return True  # Buy(...) senza oggetto: una funzione dell'EA, non di CTrade
+    if oggetto is not None and nome in MQL4 and nome not in CTRADE:
+        return True
+    return bool(re.search(r"\b(bool|int|double|void|ulong|long)\s+$", codice[:m.start()]))  # la definizione
+
+
+def _chiamata_di_trading(codice: str, m: re.Match, mql5: bool, f) -> None:
+    oggetto, nome = m.group(1), m.group(2)
+    args, fine = argomenti(codice, m.end() - 1)
+    chi = f"{oggetto}.{nome}" if oggetto else nome
+    if _esito_ignorato(codice, m.start(), fine):
+        f("mql-esito-ignorato", f"{chi}(...): l'esito non si guarda; se il broker rifiuta l'ordine "
+          "(prezzo cambiato, margine, mercato chiuso) l'EA non lo sa: controllare il risultato "
+          "(e ResultRetcode()/GetLastError())", m.start(), Severity.MEDIUM)
+    mql4_nudo = nome == "OrderSend" and oggetto is None
+    pos_sl = (MQL4 if oggetto is None else CTRADE).get(nome)
+    if nome in APRONO and pos_sl is not None and not (mql4_nudo and mql5):
+        sl = args[pos_sl] if len(args) > pos_sl else "0"
+        if _ZERO.match(sl):
+            f("mql-senza-stop-loss", f"{chi}(...) apre una posizione con stop loss 0: puo' perdere senza "
+              "limite finche' qualcos'altro (un trailing, una modifica) non lo mette", m.start(), Severity.MEDIUM)
+    if mql4_nudo and not mql5:
+        magic = args[8] if len(args) > 8 else "0"
+        if _ZERO.match(magic):
+            f("mql-magic-zero", "OrderSend senza magic number: l'EA non distingue i suoi ordini da quelli "
+              "aperti a mano o da altri EA", m.start(), Severity.LOW)
+
+
+def _ctrade_senza_magic(codice: str, mql5: bool, f) -> None:
+    if mql5 and re.search(r"\bCTrade\b", codice) and "SetExpertMagicNumber" not in codice \
+            and re.search(r"\.\s*(Buy|Sell|PositionOpen|OrderOpen)\s*\(", codice):
+        trovato = re.search(r"\bCTrade\b", codice)
+        pos = trovato.start() if trovato else 0
+        f("mql-magic-zero", "CTrade senza SetExpertMagicNumber: le posizioni hanno magic 0 e l'EA non le "
+          "distingue da quelle aperte a mano o da altri EA", pos, Severity.LOW)
+
+
+def _sleep_in_ontick(codice: str, f) -> None:
+    corpo = _corpo(codice, "OnTick")
+    if corpo:
+        for m in re.finditer(r"\bSleep\s*\(", codice[corpo[0]:corpo[1]]):
+            f("mql-sleep-ontick", "Sleep() dentro OnTick: l'EA si ferma e i tick che arrivano intanto si perdono",
+              corpo[0] + m.start(), Severity.LOW)
+
+
 def analizza(rel: str, testo: str) -> list[Finding]:
     codice = pulito(testo)
     mql5 = rel.lower().endswith(".mq5") or "CTrade" in codice
@@ -143,41 +192,10 @@ def analizza(rel: str, testo: str) -> list[Finding]:
                            line=_riga(codice, pos)))
 
     for m in _CHIAMATA.finditer(codice):
-        oggetto, nome = m.group(1), m.group(2)
-        if oggetto is None and nome not in MQL4 and nome != "OrderSend":
-            continue  # Buy(...) senza oggetto: una funzione dell'EA, non di CTrade
-        if oggetto is not None and nome in MQL4 and nome not in CTRADE:
-            continue
-        if re.search(r"\b(bool|int|double|void|ulong|long)\s+$", codice[:m.start()]):
-            continue  # la definizione di una funzione con quel nome
-        args, fine = argomenti(codice, m.end() - 1)
-        chi = f"{oggetto}.{nome}" if oggetto else nome
-        if _esito_ignorato(codice, m.start(), fine):
-            f("mql-esito-ignorato", f"{chi}(...): l'esito non si guarda; se il broker rifiuta l'ordine "
-              "(prezzo cambiato, margine, mercato chiuso) l'EA non lo sa: controllare il risultato "
-              "(e ResultRetcode()/GetLastError())", m.start(), Severity.MEDIUM)
-        pos_sl = (MQL4 if oggetto is None else CTRADE).get(nome)
-        if nome in APRONO and pos_sl is not None and not (nome == "OrderSend" and oggetto is None and mql5):
-            sl = args[pos_sl] if len(args) > pos_sl else "0"
-            if _ZERO.match(sl):
-                f("mql-senza-stop-loss", f"{chi}(...) apre una posizione con stop loss 0: puo' perdere senza "
-                  "limite finche' qualcos'altro (un trailing, una modifica) non lo mette", m.start(), Severity.MEDIUM)
-        if nome == "OrderSend" and oggetto is None and not mql5:
-            magic = args[8] if len(args) > 8 else "0"
-            if _ZERO.match(magic):
-                f("mql-magic-zero", "OrderSend senza magic number: l'EA non distingue i suoi ordini da quelli "
-                  "aperti a mano o da altri EA", m.start(), Severity.LOW)
-    if mql5 and re.search(r"\bCTrade\b", codice) and "SetExpertMagicNumber" not in codice \
-            and re.search(r"\.\s*(Buy|Sell|PositionOpen|OrderOpen)\s*\(", codice):
-        trovato = re.search(r"\bCTrade\b", codice)
-        pos = trovato.start() if trovato else 0
-        f("mql-magic-zero", "CTrade senza SetExpertMagicNumber: le posizioni hanno magic 0 e l'EA non le "
-          "distingue da quelle aperte a mano o da altri EA", pos, Severity.LOW)
-    corpo = _corpo(codice, "OnTick")
-    if corpo:
-        for m in re.finditer(r"\bSleep\s*\(", codice[corpo[0]:corpo[1]]):
-            f("mql-sleep-ontick", "Sleep() dentro OnTick: l'EA si ferma e i tick che arrivano intanto si perdono",
-              corpo[0] + m.start(), Severity.LOW)
+        if not _non_di_trading(codice, m):
+            _chiamata_di_trading(codice, m, mql5, f)
+    _ctrade_senza_magic(codice, mql5, f)
+    _sleep_in_ontick(codice, f)
     for m in _CONFRONTO.finditer(codice):
         f("mql-confronto-prezzi", "== o != tra prezzi (double): due prezzi «uguali» possono differire di poco; "
           "confrontare con una tolleranza (es. MathAbs(a-b) < _Point/2) o con NormalizeDouble",

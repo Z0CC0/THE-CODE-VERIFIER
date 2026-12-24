@@ -87,6 +87,41 @@ def da_salvare(impronte: dict[str, dict], findings: list) -> dict[str, dict]:
     return {k: v for k, v in impronte.items() if k not in presenti}
 
 
+def _data_del_risultato(f: Finding, v: dict | None, oggi: str, confronto: bool) -> int:
+    """Mette `prima_vista` in un risultato dalla sua voce precedente `v`; un nuovo gia' visto e poi sparito diventa
+    «tornato» (con `confronto`). Restituisce 1 se e' tornato, altrimenti 0."""
+    if v and not v.get("sparito") and v.get("prima"):
+        f.prima_vista = str(v["prima"])
+        return 0
+    f.prima_vista = oggi
+    if v and v.get("sparito") and confronto and f.status is Status.ACTIVE and f.baseline == "new":
+        f.baseline = "tornato"
+        f.notes.append(f"Tornato: c'era dal {v.get('prima') or '?'}, era sparito il {v['sparito']}")
+        return 1
+    return 0
+
+
+def _voce_assente(v: dict, oggi: str, limite: date, strumenti_ok: set[str], cambiati: set[str] | None) -> dict | None:
+    """La voce di un'impronta che non e' tra i risultati: sparita oggi se lo strumento ha girato sul suo file,
+    com'era se no; None se era sparita da prima del `limite` (si dimentica)."""
+    if not v.get("sparito"):
+        fuori = (cambiati is not None and v.get("file") not in cambiati) or v.get("strumento") not in strumenti_ok
+        return v if fuori else {**v, "sparito": oggi}
+    if (_data(v["sparito"]) or limite) < limite:
+        return None
+    return v
+
+
+def _taglia_impronte(nuove: dict[str, dict]) -> dict[str, dict]:
+    """Oltre MAX_IMPRONTE: prima quelle che ci sono, poi le sparite piu' di recente."""
+    if len(nuove) <= MAX_IMPRONTE:
+        return nuove
+    attuali = [kv for kv in nuove.items() if not kv[1].get("sparito")]
+    sparite = sorted((kv for kv in nuove.items() if kv[1].get("sparito")), key=lambda kv: str(kv[1]["sparito"]),
+                     reverse=True)
+    return dict((attuali + sparite)[:MAX_IMPRONTE])
+
+
 def aggiorna(findings: list[Finding], precedente: dict | None, oggi: str, strumenti_ok: set[str],
              cambiati: set[str] | None = None, confronto: bool = False) -> tuple[dict[str, dict], int]:
     """Mette `prima_vista` nei risultati e restituisce (impronte del nuovo report, quanti sono tornati). Con
@@ -97,33 +132,16 @@ def aggiorna(findings: list[Finding], precedente: dict | None, oggi: str, strume
     for f in findings:
         if not f.fingerprint:
             continue
-        v = vecchie.get(f.fingerprint)
-        if v and not v.get("sparito") and v.get("prima"):
-            f.prima_vista = str(v["prima"])
-        else:
-            f.prima_vista = oggi
-            if v and v.get("sparito") and confronto and f.status is Status.ACTIVE and f.baseline == "new":
-                f.baseline = "tornato"
-                tornati += 1
-                f.notes.append(f"Tornato: c'era dal {v.get('prima') or '?'}, era sparito il {v['sparito']}")
+        tornati += _data_del_risultato(f, vecchie.get(f.fingerprint), oggi, confronto)
         nuove[f.fingerprint] = _voce(f, f.prima_vista)
     limite = (_data(oggi) or oggi_locale()) - timedelta(days=GIORNI_SPARITI)
     for fp, v in vecchie.items():
         if fp in nuove:
             continue
-        if not v.get("sparito"):
-            fuori = (cambiati is not None and v.get("file") not in cambiati) or v.get("strumento") not in strumenti_ok
-            if not fuori:
-                v = {**v, "sparito": oggi}
-        elif (_data(v["sparito"]) or limite) < limite:
-            continue
-        nuove[fp] = v
-    if len(nuove) > MAX_IMPRONTE:  # prima quelle che ci sono, poi le sparite piu' di recente
-        attuali = [kv for kv in nuove.items() if not kv[1].get("sparito")]
-        sparite = sorted((kv for kv in nuove.items() if kv[1].get("sparito")), key=lambda kv: str(kv[1]["sparito"]),
-                         reverse=True)
-        nuove = dict((attuali + sparite)[:MAX_IMPRONTE])
-    return nuove, tornati
+        voce = _voce_assente(v, oggi, limite, strumenti_ok, cambiati)
+        if voce is not None:
+            nuove[fp] = voce
+    return _taglia_impronte(nuove), tornati
 
 
 # ---------------------------------------------------------------- SLA

@@ -427,6 +427,25 @@ def _solo_json(testo: str) -> str:
     return m.group(1) if m else testo
 
 
+_TIPI_SEMPLICI = {
+    "string": lambda v: isinstance(v, str),
+    "boolean": lambda v: isinstance(v, bool),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+}
+
+
+def _rispetta_oggetto(valore, schema: dict) -> bool:
+    if not isinstance(valore, dict):
+        return False
+    prop = schema.get("properties") or {}
+    if any(k not in valore for k in schema.get("required") or []):
+        return False
+    if schema.get("additionalProperties") is False and any(k not in prop for k in valore):
+        return False
+    return all(rispetta_schema(valore[k], prop[k]) for k in valore if k in prop)
+
+
 def rispetta_schema(valore, schema: dict) -> bool:
     """Un controllo dello schema JSON quanto basta per quelli di TCV (oggetti, liste, testi, enum, booleani,
     numeri): il server locale puo' non vincolare la risposta come fa l'API di Anthropic."""
@@ -434,25 +453,11 @@ def rispetta_schema(valore, schema: dict) -> bool:
     if "enum" in schema and valore not in schema["enum"]:
         return False
     if tipo == "object":
-        if not isinstance(valore, dict):
-            return False
-        prop = schema.get("properties") or {}
-        if any(k not in valore for k in schema.get("required") or []):
-            return False
-        if schema.get("additionalProperties") is False and any(k not in prop for k in valore):
-            return False
-        return all(rispetta_schema(valore[k], prop[k]) for k in valore if k in prop)
+        return _rispetta_oggetto(valore, schema)
     if tipo == "array":
         return isinstance(valore, list) and all(rispetta_schema(x, schema.get("items") or {}) for x in valore)
-    if tipo == "string":
-        return isinstance(valore, str)
-    if tipo == "boolean":
-        return isinstance(valore, bool)
-    if tipo == "integer":
-        return isinstance(valore, int) and not isinstance(valore, bool)
-    if tipo == "number":
-        return isinstance(valore, (int, float)) and not isinstance(valore, bool)
-    return True
+    controllo = _TIPI_SEMPLICI.get(tipo) if isinstance(tipo, str) else None
+    return controllo(valore) if controllo else True
 
 
 class ClientLocale:
@@ -490,20 +495,16 @@ class ClientLocale:
                                         "json_schema": {"name": "risposta", "strict": True, "schema": schema}}
         return corpo, schema
 
-    def create(self, **kw):
-        corpo, schema = self.corpo(kw)
-        url = f"{self.indirizzo}/chat/completions"
-        req = urllib.request.Request(url, data=json.dumps(corpo).encode("utf-8"), method="POST",
-                                     headers={"Content-Type": "application/json"})
+    def _chiedi(self, req: urllib.request.Request):
+        """La risposta del server, letta come JSON; gli errori di rete diventano ErroreLocale o LocaleSpento."""
         try:
-            dati = json.loads(self._invia(req))
+            return json.loads(self._invia(req))
         except urllib.error.HTTPError as exc:
             dettaglio = exc.read(400).decode("utf-8", errors="replace") if exc.fp else ""
             raise ErroreLocale(f"il modello locale risponde con l'errore {exc.code}: {dettaglio.strip()[:200]}") \
                 from None
         except urllib.error.URLError as exc:
-            if isinstance(exc.reason, (ConnectionRefusedError, ConnectionResetError)) \
-                    or "refused" in str(exc.reason).lower() or "rifiut" in str(exc.reason).lower():
+            if _rifiutata(exc.reason):
                 raise LocaleSpento(f"il modello locale non risponde su {self.indirizzo}: avviare il server "
                                    "(llama-server) e riprovare") from None
             raise ErroreLocale(f"modello locale non raggiunto ({exc.reason})") from None
@@ -511,21 +512,37 @@ class ClientLocale:
             raise ErroreLocale(f"il modello locale non ha risposto entro {self.timeout} s ({exc})") from None
         except ValueError as exc:
             raise ErroreLocale(f"risposta del modello locale non JSON ({exc})") from None
+
+    def create(self, **kw):
+        corpo, schema = self.corpo(kw)
+        url = f"{self.indirizzo}/chat/completions"
+        req = urllib.request.Request(url, data=json.dumps(corpo).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        dati = self._chiedi(req)
         scelta = ((dati.get("choices") or [{}])[0] if isinstance(dati, dict) else {}) or {}
         testo = _solo_json(str((scelta.get("message") or {}).get("content") or ""))
         stop = "max_tokens" if scelta.get("finish_reason") == "length" else "end_turn"
-        if schema and stop == "end_turn":
-            try:
-                valido = rispetta_schema(json.loads(testo), schema)
-            except ValueError:
-                valido = False
-            if not valido:
-                stop = "schema_enforcement_failed"
+        if schema and stop == "end_turn" and not _testo_rispetta(testo, schema):
+            stop = "schema_enforcement_failed"
         uso = dati.get("usage") or {} if isinstance(dati, dict) else {}
         return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(type="text", text=testo)],
                                usage=SimpleNamespace(input_tokens=int(uso.get("prompt_tokens") or 0),
                                                      output_tokens=int(uso.get("completion_tokens") or 0),
                                                      cache_creation_input_tokens=0, cache_read_input_tokens=0))
+
+
+def _rifiutata(motivo) -> bool:
+    """La connessione rifiutata o chiusa: il server locale non e' acceso."""
+    return isinstance(motivo, (ConnectionRefusedError, ConnectionResetError)) \
+        or "refused" in str(motivo).lower() or "rifiut" in str(motivo).lower()
+
+
+def _testo_rispetta(testo: str, schema: dict) -> bool:
+    """Il testo e' JSON e rispetta lo schema."""
+    try:
+        return rispetta_schema(json.loads(testo), schema)
+    except ValueError:
+        return False
 
 
 def richiesta(lotto: Lotto, modello: str, sforzo: str) -> dict:
@@ -552,6 +569,20 @@ def testo_risposta(messaggio) -> str:
                  if getattr(b, "type", "") == "text"), "")
 
 
+def _verdetto_e_motivo(v: dict) -> tuple[str, str]:
+    """Verdetto e motivo, confrontati con la domanda a parte sul falso positivo: un falso positivo non certo, o un
+    verdetto che la contraddice, diventa «uncertain»."""
+    verdetto, motivo = v["verdetto"], v["motivo"].strip()
+    fp = v.get("falso_positivo")
+    if fp is None:  # le risposte di prima (un lotto vecchio della Batch API) non hanno la domanda a parte
+        return verdetto, motivo
+    if verdetto == "false_positive" and fp != "certo":
+        return "uncertain", f"possibile falso positivo, ma non certo ({fp}): {motivo}"
+    if verdetto != "false_positive" and fp == "certo":
+        return "uncertain", f"risposta contraddittoria (verdetto {v['verdetto']}, ma falso positivo certo): {motivo}"
+    return verdetto, motivo
+
+
 def verdetti_dalla_risposta(messaggio, risultati: list[dict]) -> list[dict]:
     """I verdetti validi di una risposta; `risultati` sono quelli del lotto, nell'ordine di R1, R2..."""
     try:
@@ -565,14 +596,7 @@ def verdetti_dalla_risposta(messaggio, risultati: list[dict]) -> list[dict]:
         if f is None or v.get("verdetto") not in VERDETTI or not str(v.get("motivo", "")).strip():
             continue
         grav = v.get("gravita")
-        verdetto, motivo = v["verdetto"], v["motivo"].strip()
-        fp = v.get("falso_positivo")
-        if fp is not None:  # le risposte di prima (un lotto vecchio della Batch API) non hanno la domanda a parte
-            if verdetto == "false_positive" and fp != "certo":
-                verdetto, motivo = "uncertain", f"possibile falso positivo, ma non certo ({fp}): {motivo}"
-            elif verdetto != "false_positive" and fp == "certo":
-                verdetto, motivo = "uncertain", f"risposta contraddittoria (verdetto {v['verdetto']}, ma falso " \
-                                                f"positivo certo): {motivo}"
+        verdetto, motivo = _verdetto_e_motivo(v)
         out.append({"fingerprint": f["id"], "verdict": verdetto, "reason": motivo,
                     "severity": grav if grav in GRAVITA and grav != f.get("severity") else None,
                     "fix": (v.get("correzione") or "").strip() or None})

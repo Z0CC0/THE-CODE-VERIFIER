@@ -189,15 +189,19 @@ def _ordina(problemi_: list[dict]) -> list[dict]:
     return sorted(problemi_, key=lambda x: (-_RANGO.get(str(x["gravita"]), 0), str(x["file"]), x["riga"] or 0))
 
 
+def _prima_e_dopo(prima: dict | None, dopo: dict, chiave: str) -> list:
+    return [(prima or {}).get(chiave), dopo.get(chiave)]
+
+
 def cambi_progetto(prima: dict | None, dopo: dict) -> dict:
     """Cosa e' cambiato in un progetto tra due voci di istantanea."""
     dp = dopo.get("problemi") or {}
     pp = (prima or {}).get("problemi") or {} if prima is not None else dp  # progetto appena aggiunto: niente di nuovo
     comparsi = [_problema(fp, v) for fp, v in dp.items() if fp not in pp]
     return {"nome": dopo.get("nome"), "famiglia": dopo.get("famiglia"),
-            "sicurezza": [(prima or {}).get("sicurezza"), dopo.get("sicurezza")],
-            "difetti": [(prima or {}).get("difetti"), dopo.get("difetti")],
-            "gravi": [(prima or {}).get("gravi"), dopo.get("gravi")],
+            "sicurezza": _prima_e_dopo(prima, dopo, "sicurezza"),
+            "difetti": _prima_e_dopo(prima, dopo, "difetti"),
+            "gravi": _prima_e_dopo(prima, dopo, "gravi"),
             "nuovi": _ordina([x for x in comparsi if x["novita"] != "tornato"]),
             "tornati": _ordina([x for x in comparsi if x["novita"] == "tornato"]),
             "risolti": _ordina([_problema(fp, v) for fp, v in pp.items() if fp not in dp]),
@@ -407,6 +411,13 @@ def testo_avviso_sla(scadono: dict[str, list[dict]], snap: dict, oggi: date) -> 
     return "\n".join(righe)
 
 
+def _da_avvisare_sla(snap: dict, oggi: date, registro: dict) -> dict[str, list[dict]]:
+    """Per progetto, i problemi in uscita dallo SLA non ancora avvisati per la stessa scadenza."""
+    scadono = {pid: [x for x in lista if registro.get(f"{pid}:{x['impronta']}") != x["scade_sla"]]
+               for pid, lista in in_uscita_dallo_sla(snap, oggi).items()}
+    return {pid: lista for pid, lista in scadono.items() if lista}
+
+
 def avvisa_sla(snap: dict, quando: datetime | None = None) -> dict:
     """Se la notifica su Telegram e' configurata, avvisa il giorno prima dei problemi che escono dallo SLA. Ogni
     problema una volta sola per scadenza (registro `progetti/sla_avvisati.json`)."""
@@ -416,9 +427,7 @@ def avvisa_sla(snap: dict, quando: datetime | None = None) -> dict:
     oggi = giorno_locale(quando)
     registro = (_leggi_json(file_avvisi_sla()) or {}).get("avvisati") or {}
     registro = {k: v for k, v in registro.items() if str(v) >= oggi.isoformat()}  # le scadenze passate si scordano
-    scadono = {pid: [x for x in lista if registro.get(f"{pid}:{x['impronta']}") != x["scade_sla"]]
-               for pid, lista in in_uscita_dallo_sla(snap, oggi).items()}
-    scadono = {pid: lista for pid, lista in scadono.items() if lista}
+    scadono = _da_avvisare_sla(snap, oggi, registro)
     n = sum(len(v) for v in scadono.values())
     if not n:
         esito = {"inviato": False, "problemi": 0, "motivo": "nessun problema esce dallo SLA entro domani"}
@@ -514,27 +523,36 @@ def frase_tempi(tempi: dict[str, list[int]]) -> str:
     return ", ".join(parti)
 
 
+def _righe_della_settimana(prima: dict | None, media: int | None, gravi: int, c: dict) -> list[str]:
+    """Sicurezza media, problemi gravi e (col confronto) nuovi, risolti e tornati in settimana."""
+    if c["senza_confronto"]:
+        return [f"sicurezza media {media}", f"problemi gravi attivi {gravi}"]
+    nuovi = sum(len(x["nuovi"]) for x in c["progetti"])
+    risolti = sum(len(x["risolti"]) for x in c["progetti"])
+    tornati = sum(len(x.get("tornati") or []) for x in c["progetti"])
+    return [f"sicurezza media {_freccia([_media(((prima or {}).get('progetti') or {}).values()), media])}",
+            f"problemi gravi attivi {gravi}",
+            f"problemi di sicurezza nuovi in settimana: {nuovi}, risolti: {risolti}"
+            + (f", tornati dopo essere stati corretti: {tornati}" if tornati else "")]
+
+
+def _quanti_fuori_sla(voci: dict) -> int:
+    """I problemi delle voci di istantanea con la scadenza SLA gia' passata."""
+    return sum(1 for v in voci.values() for x in (v.get("problemi") or {}).values()
+               if len(x) > 8 and x[8] and str(x[8]) < giorno_locale().isoformat())
+
+
 def _in_breve(doc: Documento, elenco: list[dict], prima: dict | None, dopo: dict, c: dict,
               tempi: dict[str, list[int]] | None = None) -> None:
     voci = dopo["progetti"]
     righe = [f"{len(voci)} progetti verificati su {len(elenco)} seguiti"]
     media = _media(voci.values())
     gravi = sum(int(v.get("gravi") or 0) for v in voci.values())
-    if c["senza_confronto"]:
-        righe += [f"sicurezza media {media}", f"problemi gravi attivi {gravi}"]
-    else:
-        nuovi = sum(len(x["nuovi"]) for x in c["progetti"])
-        risolti = sum(len(x["risolti"]) for x in c["progetti"])
-        tornati = sum(len(x.get("tornati") or []) for x in c["progetti"])
-        righe += [f"sicurezza media {_freccia([_media(((prima or {}).get('progetti') or {}).values()), media])}",
-                  f"problemi gravi attivi {gravi}",
-                  f"problemi di sicurezza nuovi in settimana: {nuovi}, risolti: {risolti}"
-                  + (f", tornati dopo essere stati corretti: {tornati}" if tornati else "")]
+    righe += _righe_della_settimana(prima, media, gravi, c)
     if tempi and frase_tempi(tempi):
         righe.append("tempo medio di correzione (problemi di sicurezza spariti in settimana, tra parentesi quanti): "
                      + frase_tempi(tempi))
-    fuori = sum(1 for v in voci.values() for x in (v.get("problemi") or {}).values()
-                if len(x) > 8 and x[8] and str(x[8]) < giorno_locale().isoformat())
+    fuori = _quanti_fuori_sla(voci)
     if fuori:
         righe.append(f"problemi di sicurezza fuori SLA: {fuori}")
     doc.h2("In breve")

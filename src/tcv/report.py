@@ -97,64 +97,64 @@ def _score_color(score: int) -> str:
     return "#15803d" if score >= 80 else "#b45309" if score >= 50 else "#b91c1c"
 
 
-def render_html(result: ScanResult) -> str:
-    d = result.to_dict()
-    s = result.scores
+_NOVITA = {"new": "nuovo", "tornato": "tornato"}
 
-    tool_rows = "".join(
-        f"<tr class='st-{r.state.value}'><td>{escape(r.name)}</td>"
-        f"<td>{_STATE_LABEL[r.state]}</td><td>{r.found}</td>"
-        f"<td>{escape(r.version or '')}</td><td>{escape(r.detail)}</td></tr>"
-        for r in result.runs
+
+def _codice_html(f, root, pagine_usate: dict[str, dict]) -> str:
+    """Il codice del risultato, il percorso dei dati e il collegamento alla pagina della regola (che entra in
+    `pagine_usate`)."""
+    snippet = ""
+    if f.snippet:
+        snippet = ("<details><summary>codice</summary>"
+                   + blocco([str(t) for _, t in f.snippet], linguaggio(f.path), [int(n) for n, _ in f.snippet],
+                            f.line) + "</details>")
+    if f.trace:
+        snippet = _percorso_html(root, f.trace) + snippet
+    pagina = trova(f.tool, f.rule_id)
+    if pagina:
+        pagine_usate[pagina["id"]] = pagina
+        snippet += f"<div class='muted'><a href='#{ancora(pagina)}'>cos'&egrave; questa regola e come si corregge</a></div>"
+    return snippet
+
+
+def _badge_html(f, oggi) -> str:
+    """Revisione, novita' rispetto al confronto, minacce e scadenza SLA di un risultato."""
+    from tcv.eta import frase_sla
+    rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>" if f.review else ""
+    novita = _NOVITA.get(f.baseline or "", "gia presente")
+    badge = rv + (f" <span class='badge {escape(f.baseline)}'>{novita}</span>" if f.baseline else "") \
+        + _badge_minacce(f)
+    if f.scade_sla and f.status.value == "active":
+        frase = frase_sla(f.scade_sla, oggi)
+        badge += f" <span class='badge {'sla-fuori' if 'fuori' in frase else 'sla'}'>{escape(frase)}</span>"
+    return badge
+
+
+def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict]) -> str:
+    """La riga della tabella dei risultati per un risultato."""
+    loc = escape(f.path or "-") + (f":{f.line}" if f.line else "")
+    sev = f.severity.value
+    orig = (f" <span class='muted'>(era {f.original_severity.value})</span>"
+            if f.original_severity else "")
+    also = (f"<div class='muted'>anche da: {escape(', '.join(f.also_reported_by))}</div>"
+            if f.also_reported_by else "")
+    notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in f.notes)
+    cwe = escape(", ".join(f.cwe))
+    snippet = _codice_html(f, root, pagine_usate)
+    badge = _badge_html(f, oggi)
+    eta_html = (f"<div class='muted'>visto la prima volta il {escape(f.prima_vista)}</div>"
+                if f.prima_vista and f.prima_vista != oggi else "")
+    return (
+        f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
+        f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
+        f"<td>{escape(f.category.value)}</td><td class='mono'>{loc}</td>"
+        f"<td>{escape(f.message)}{badge}{eta_html}{notes}{also}{snippet}</td>"
+        f"<td class='mono'>{escape(f.tool)}<br>{escape(f.rule_id)}<br>{cwe}</td></tr>"
     )
 
-    def finding_row(f) -> str:
-        loc = escape(f.path or "-") + (f":{f.line}" if f.line else "")
-        sev = f.severity.value
-        orig = (f" <span class='muted'>(era {f.original_severity.value})</span>"
-                if f.original_severity else "")
-        also = (f"<div class='muted'>anche da: {escape(', '.join(f.also_reported_by))}</div>"
-                if f.also_reported_by else "")
-        notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in f.notes)
-        cwe = escape(", ".join(f.cwe))
-        snippet = ""
-        if f.snippet:
-            snippet = ("<details><summary>codice</summary>"
-                       + blocco([str(t) for _, t in f.snippet], linguaggio(f.path), [int(n) for n, _ in f.snippet],
-                                f.line) + "</details>")
-        if f.trace:
-            snippet = _percorso_html(result.root, f.trace) + snippet
-        pagina = trova(f.tool, f.rule_id)
-        if pagina:
-            pagine_usate[pagina["id"]] = pagina
-            snippet += f"<div class='muted'><a href='#{ancora(pagina)}'>cos'&egrave; questa regola e come si corregge</a></div>"
-        rv = ""
-        if f.review:
-            rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>"
-        novita = {"new": "nuovo", "tornato": "tornato"}.get(f.baseline or "", "gia presente")
-        badge = rv + (f" <span class='badge {escape(f.baseline)}'>{novita}</span>" if f.baseline else "") \
-            + _badge_minacce(f)
-        if f.scade_sla and f.status.value == "active":
-            frase = frase_sla(f.scade_sla, oggi)
-            badge += f" <span class='badge {'sla-fuori' if 'fuori' in frase else 'sla'}'>{escape(frase)}</span>"
-        eta_html = (f"<div class='muted'>visto la prima volta il {escape(f.prima_vista)}</div>"
-                    if f.prima_vista and f.prima_vista != oggi else "")
-        return (
-            f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
-            f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
-            f"<td>{escape(f.category.value)}</td><td class='mono'>{loc}</td>"
-            f"<td>{escape(f.message)}{badge}{eta_html}{notes}{also}{snippet}</td>"
-            f"<td class='mono'>{escape(f.tool)}<br>{escape(f.rule_id)}<br>{cwe}</td></tr>"
-        )
 
-    from tcv.eta import frase_sla, giorno
-    oggi = giorno(result.started) if result.started else None
-    pagine_usate: dict[str, dict] = {}
-    gruppi_html = _gruppi_html(result.findings)
-    rows = "".join(finding_row(f) for f in sorted(
-        result.findings,
-        key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0),
-    ))
+def _avvisi_html(result: ScanResult, d: dict) -> str:
+    """I riquadri in cima: copertura incompleta, avvisi, scansione parziale, progetto non fidato, scadenze."""
     gaps = "".join(f"<li>{escape(g)}</li>" for g in d["coverage_gaps"])
     gaps_html = (f"<div class='warn'><b>Copertura incompleta</b><ul>{gaps}</ul></div>"
                  if gaps else "")
@@ -169,28 +169,60 @@ def render_html(result: ScanResult) -> str:
     if d["project"].get("untrusted"):
         gaps_html += ("<div class='warn'><b>Progetto non fidato</b>: saltati gli strumenti che eseguono "
                       "codice del progetto.</div>")
-    gaps_html += _scadenze_html(result)
+    return gaps_html + _scadenze_html(result)
+
+
+def _confronto_html(result: ScanResult) -> str:
+    """Il confronto con la scansione precedente, se c'e'."""
+    if not result.baseline:
+        return ""
+    b = result.baseline
+    res_rows = "".join(
+        f"<li class='mono'>{escape(str(r.get('severity')))} {escape(str(r.get('tool')))}/"
+        f"{escape(str(r.get('rule_id')))} {escape(str(r.get('path')))}:{r.get('line') or ''}</li>"
+        for r in b.resolved[:200])
+    return (f"<h2>Confronto con la scansione precedente</h2>"
+            f"<div class='muted'>{escape(b.source if not result.senza_percorsi else Path(b.source).name)}</div>"
+            f"<p><b>{b.new}</b> nuovi &middot; "
+            + (f"<b>{b.returned}</b> tornati (c'erano, erano spariti) &middot; " if b.returned else "")
+            + f"<b>{b.existing}</b> gia presenti &middot; <b>{len(b.resolved)}</b> risolti</p>"
+            + (f"<details><summary>risolti</summary><ul>{res_rows}</ul></details>" if res_rows else ""))
+
+
+def _regole_html(pagine_usate: dict[str, dict]) -> str:
+    """Le pagine delle regole citate nel report."""
+    if not pagine_usate:
+        return ""
+    return ("<h2>Le regole di questo report</h2><p class='muted'>Cosa significa ogni regola, perch&eacute; "
+            "&egrave; un problema e come si corregge (anche da terminale: <code>tcv regola &lt;id&gt;</code>; "
+            "un risultato spiegato con il suo codice: <code>tcv spiega &lt;id&gt;</code>).</p>"
+            + "".join(pagina_html(pg) for pg in pagine_usate.values()))
+
+
+def render_html(result: ScanResult) -> str:
+    d = result.to_dict()
+    s = result.scores
+
+    tool_rows = "".join(
+        f"<tr class='st-{r.state.value}'><td>{escape(r.name)}</td>"
+        f"<td>{_STATE_LABEL[r.state]}</td><td>{r.found}</td>"
+        f"<td>{escape(r.version or '')}</td><td>{escape(r.detail)}</td></tr>"
+        for r in result.runs
+    )
+
+    from tcv.eta import giorno
+    oggi = giorno(result.started) if result.started else None
+    pagine_usate: dict[str, dict] = {}
+    gruppi_html = _gruppi_html(result.findings)
+    rows = "".join(_riga_risultato(f, result.root, oggi, pagine_usate) for f in sorted(
+        result.findings,
+        key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0),
+    ))
+    gaps_html = _avvisi_html(result, d)
     infra = ", ".join(sorted((d["project"].get("stack") or {}).get("infrastructure", {}))) or "-"
-    base_html = ""
-    if result.baseline:
-        b = result.baseline
-        res_rows = "".join(
-            f"<li class='mono'>{escape(str(r.get('severity')))} {escape(str(r.get('tool')))}/"
-            f"{escape(str(r.get('rule_id')))} {escape(str(r.get('path')))}:{r.get('line') or ''}</li>"
-            for r in b.resolved[:200])
-        base_html = (f"<h2>Confronto con la scansione precedente</h2>"
-                     f"<div class='muted'>{escape(b.source if not result.senza_percorsi else Path(b.source).name)}</div>"
-                     f"<p><b>{b.new}</b> nuovi &middot; "
-                     + (f"<b>{b.returned}</b> tornati (c'erano, erano spariti) &middot; " if b.returned else "")
-                     + f"<b>{b.existing}</b> gia presenti &middot; <b>{len(b.resolved)}</b> risolti</p>"
-                     + (f"<details><summary>risolti</summary><ul>{res_rows}</ul></details>" if res_rows else ""))
+    base_html = _confronto_html(result)
     limits = "".join(f"<li>{escape(x)}</li>" for x in d["limits"])
-    regole_html = ""
-    if pagine_usate:
-        regole_html = ("<h2>Le regole di questo report</h2><p class='muted'>Cosa significa ogni regola, perch&eacute; "
-                       "&egrave; un problema e come si corregge (anche da terminale: <code>tcv regola &lt;id&gt;</code>; "
-                       "un risultato spiegato con il suo codice: <code>tcv spiega &lt;id&gt;</code>).</p>"
-                       + "".join(pagina_html(pg) for pg in pagine_usate.values()))
+    regole_html = _regole_html(pagine_usate)
     langs = ", ".join(f"{k} ({v})" for k, v in sorted(d["project"]["languages"].items(),
                                                       key=lambda kv: -kv[1])) or "-"
     sev_opts = "".join(f"<option value='{v.value}'>{v.value}</option>" for v in Severity)
@@ -351,9 +383,8 @@ def write_html(result: ScanResult, path: Path) -> Path:
     return path
 
 
-def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = False) -> str:
-    """Il riepilogo in Markdown. Con `solo_nuovi` e un confronto (`--baseline`), la tabella elenca solo i problemi
-    nuovi: e' il testo del commento nelle pull request."""
+def _intestazione_markdown(result: ScanResult) -> list[str]:
+    """Punteggi, confronto, scansione parziale e copertura incompleta, in Markdown."""
     s = result.scores
     lines = [
         f"## THE CODE VERIFIER - {result.root.name}",
@@ -375,6 +406,43 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
     gaps = result.coverage_gaps()
     if gaps:
         lines += ["**Copertura incompleta:**", ""] + [f"- {g}" for g in gaps] + [""]
+    return lines
+
+
+_NOVITA_MD = {"new": " (nuovo)", "tornato": " (tornato)"}
+
+
+def _segni_markdown(f) -> str:
+    """Cio' che segue la gravita' nella tabella: nuovo o tornato, KEV, EPSS dal 10%, fuori SLA."""
+    new = _NOVITA_MD.get(f.baseline or "", "")
+    if f.kev:
+        new += " (gia' sfruttata, CISA KEV)"
+    if f.epss is not None and f.epss >= 0.10:
+        from tcv.minacce import percentuale
+        new += f" (EPSS {percentuale(f.epss)})"
+    if f.scade_sla:
+        from tcv.eta import frase_sla
+        new += f" ({frase_sla(f.scade_sla)})" if frase_sla(f.scade_sla).startswith("fuori") else ""
+    return new
+
+
+def _tabella_markdown(active: list, limit: int) -> list[str]:
+    """I gruppi delle dipendenze e la tabella dei primi `limit` risultati."""
+    lines = gruppi_markdown(active)
+    lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
+    for f in active[:limit]:
+        loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
+        msg = f.message.replace("|", "\\|")[:160]
+        lines.append(f"| {f.severity.value}{_segni_markdown(f)} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
+    if len(active) > limit:
+        lines.append(f"\n... e altri {len(active) - limit} (vedi report.html)")
+    return lines
+
+
+def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = False) -> str:
+    """Il riepilogo in Markdown. Con `solo_nuovi` e un confronto (`--baseline`), la tabella elenca solo i problemi
+    nuovi: e' il testo del commento nelle pull request."""
+    lines = _intestazione_markdown(result)
     active = by_priority(result.active)
     if solo_nuovi and result.baseline:
         gia = len([f for f in active if f.baseline not in ("new", "tornato")])
@@ -386,23 +454,7 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
             lines.append("Nessun problema nuovo.")
             return "\n".join(lines) + "\n"
     if active:
-        lines += gruppi_markdown(active)
-        lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
-        for f in active[:limit]:
-            loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
-            new = {"new": " (nuovo)", "tornato": " (tornato)"}.get(f.baseline or "", "")
-            if f.kev:
-                new += " (gia' sfruttata, CISA KEV)"
-            if f.epss is not None and f.epss >= 0.10:
-                from tcv.minacce import percentuale
-                new += f" (EPSS {percentuale(f.epss)})"
-            if f.scade_sla:
-                from tcv.eta import frase_sla
-                new += f" ({frase_sla(f.scade_sla)})" if frase_sla(f.scade_sla).startswith("fuori") else ""
-            msg = f.message.replace("|", "\\|")[:160]
-            lines.append(f"| {f.severity.value}{new} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
-        if len(active) > limit:
-            lines.append(f"\n... e altri {len(active) - limit} (vedi report.html)")
+        lines += _tabella_markdown(active, limit)
     else:
         lines.append("Nessun risultato attivo.")
     return "\n".join(lines) + "\n"

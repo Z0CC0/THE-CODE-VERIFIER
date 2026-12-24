@@ -51,6 +51,43 @@ def _regola(f) -> dict:
     return regola
 
 
+def _segna_sicurezza(regola: dict, f) -> None:
+    """Il tag `security` e la gravita' piu' alta tra i risultati di sicurezza della regola."""
+    prop = regola["properties"]
+    if "security" not in prop["tags"]:
+        prop["tags"].append("security")
+    if float(_SCORE[f.severity]) > float(prop.get("security-severity", "-1")):
+        prop["security-severity"] = _SCORE[f.severity]
+
+
+def _risultato(f, rid: str) -> dict[str, Any]:
+    """Un risultato SARIF: messaggio, posizione, percorso dei dati, soppressione e stato rispetto al confronto."""
+    res: dict[str, Any] = {
+        "ruleId": rid,
+        "level": _LEVEL[f.severity],
+        "message": {"text": f.message + ("\n" + "\n".join(f.notes) if f.notes else "")},
+        "partialFingerprints": {"tcv/v1": f.fingerprint or ""},
+        "properties": {"severity": f.severity.value, "category": f.category.value,
+                       "alsoReportedBy": f.also_reported_by, "review": f.review},
+    }
+    if f.path:
+        loc: dict[str, Any] = {"artifactLocation": {"uri": f.path, "uriBaseId": "%SRCROOT%"}}
+        if f.line:
+            loc["region"] = {"startLine": f.line}
+        res["locations"] = [{"physicalLocation": loc}]
+    if f.trace:
+        res["codeFlows"] = [{"threadFlows": [{"locations": [
+            {"location": {"physicalLocation": {
+                "artifactLocation": {"uri": p, "uriBaseId": "%SRCROOT%"}, "region": {"startLine": line}},
+                "message": {"text": text}}} for p, line, text in f.trace]}]}]
+    if f.status is Status.SUPPRESSED:
+        res["suppressions"] = [{"kind": "external",
+                                "justification": "; ".join(f.notes)[:1000]}]
+    if f.baseline:
+        res["baselineState"] = "new" if f.baseline in ("new", "tornato") else "unchanged"
+    return res
+
+
 def to_sarif(result: ScanResult) -> dict:
     rules: dict[str, dict] = {}
     results = []
@@ -59,35 +96,8 @@ def to_sarif(result: ScanResult) -> dict:
         if rid not in rules:
             rules[rid] = _regola(f)
         if f.category in SECURITY_CATEGORIES:  # la gravita' piu' alta tra i risultati della regola
-            prop = rules[rid]["properties"]
-            if "security" not in prop["tags"]:
-                prop["tags"].append("security")
-            if float(_SCORE[f.severity]) > float(prop.get("security-severity", "-1")):
-                prop["security-severity"] = _SCORE[f.severity]
-        res: dict[str, Any] = {
-            "ruleId": rid,
-            "level": _LEVEL[f.severity],
-            "message": {"text": f.message + ("\n" + "\n".join(f.notes) if f.notes else "")},
-            "partialFingerprints": {"tcv/v1": f.fingerprint or ""},
-            "properties": {"severity": f.severity.value, "category": f.category.value,
-                           "alsoReportedBy": f.also_reported_by, "review": f.review},
-        }
-        if f.path:
-            loc: dict[str, Any] = {"artifactLocation": {"uri": f.path, "uriBaseId": "%SRCROOT%"}}
-            if f.line:
-                loc["region"] = {"startLine": f.line}
-            res["locations"] = [{"physicalLocation": loc}]
-        if f.trace:
-            res["codeFlows"] = [{"threadFlows": [{"locations": [
-                {"location": {"physicalLocation": {
-                    "artifactLocation": {"uri": p, "uriBaseId": "%SRCROOT%"}, "region": {"startLine": line}},
-                    "message": {"text": text}}} for p, line, text in f.trace]}]}]
-        if f.status is Status.SUPPRESSED:
-            res["suppressions"] = [{"kind": "external",
-                                    "justification": "; ".join(f.notes)[:1000]}]
-        if f.baseline:
-            res["baselineState"] = "new" if f.baseline in ("new", "tornato") else "unchanged"
-        results.append(res)
+            _segna_sicurezza(rules[rid], f)
+        results.append(_risultato(f, rid))
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",

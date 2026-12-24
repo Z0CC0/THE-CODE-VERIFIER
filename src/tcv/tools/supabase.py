@@ -205,116 +205,169 @@ def _roles(rest: str) -> set[str]:
 def check_sql(rel: str, text: str, state: SqlState) -> list[Finding]:
     out: list[Finding] = []
     for st in statements(text):
-        m = _RE["create_table"].match(st.masked)
-        if m:
-            key = _name(m.group(1))
-            state.tables[key] = _Table(rel, st.line)
-            continue
-        m = _RE["rls"].match(st.masked)
-        if m:
-            key = _name(m.group(1))
-            t = state.tables.setdefault(key, _Table(rel, st.line))
-            action = m.group(2).lower()
-            if action in ("enable", "force"):
-                t.rls, t.rls_off_at = True, None
-            elif action == "disable":
-                t.rls, t.rls_off_at = False, (rel, st.line)
-            continue
-        m = _RE["drop_table"].match(st.masked)
-        if m:
-            for raw in m.group(1).split(","):
-                state.tables.pop(_name(raw), None)
-            continue
-        m = _RE["policy"].match(st.masked)
-        if m:
-            state.policies[(_name(m.group(2)), m.group(1).strip('"'))] = m.group(3)
-            out += _check_policy(rel, st, m.group(1).strip('"'), _name(m.group(2)), m.group(3))
-            continue
-        m = _RE["alter_policy"].match(st.masked)
-        if m:
-            # ALTER POLICY cambia ruoli o condizioni: comando e ruoli mancanti restano quelli della CREATE POLICY
-            prima = state.policies.get((_name(m.group(2)), m.group(1).strip('"')), "")
-            cmd = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", prima, re.I)
-            ruoli = "" if re.search(r"\bto\b", m.group(3), re.I) else (
-                re.search(r"\bto\s+.+?(?=\busing\b|\bwith\s+check\b|$)", prima, re.I | re.S) or [""])[0]
-            resto = f" {cmd.group(0) if cmd else ''} {ruoli} {m.group(3)}"
-            out += _check_policy(rel, st, m.group(1).strip('"'), _name(m.group(2)), resto)
-            continue
-        m = _RE["function"].match(st.masked)
-        if m:
-            out += _check_function(rel, st, _name(m.group(1)), state)
-            continue
-        m = _RE["view"].match(st.masked)
-        if m:
-            out += _check_view(rel, st, _name(m.group(1)), m.group(2))
-            continue
-        m = _RE["default_acl"].match(st.masked)
-        if m and "anon" in {r.strip().strip('"').lower() for r in m.group(1).split(",")}:
-            out.append(_finding(
-                "SB-DB-008", "Privilegi predefiniti concessi ad anon: ogni nuova tabella o funzione sara' "
-                "accessibile senza login finche' RLS non la protegge", Severity.LOW, rel, st.line, cwe=["CWE-276"]))
-            continue
-        m = _RE["role"].match(st.masked)
-        if m:
-            out.append(_finding(
-                "SB-DB-009", f"Il ruolo {m.group(1)} riceve {m.group(2).upper()}: scavalca RLS su tutte le tabelle",
-                Severity.MEDIUM, rel, st.line, cwe=["CWE-269"]))
-            continue
-        m = _RE["revoke_fn"].match(st.masked)
-        if m and re.search(r"\bfrom\b[^;]*\b(anon|public|authenticated)\b", st.masked, re.I):
-            state.revoked.add(_name(m.group(1))[1])
-            continue
-        m = _RE["bucket"].match(st.masked)
-        if m:
-            out += _check_bucket(rel, st, m)
+        for chiave, gestisci in _ISTRUZIONI:
+            m = _RE[chiave].match(st.masked)
+            if m and gestisci(rel, st, m, state, out):
+                break
     return out
+
+
+# Ogni gestore riceve l'istruzione riconosciuta dalla sua espressione in _RE e risponde True se l'ha trattata;
+# False lascia provare le espressioni che seguono.
+def _crea_tabella(rel, st, m, state: SqlState, out) -> bool:
+    state.tables[_name(m.group(1))] = _Table(rel, st.line)
+    return True
+
+
+def _rls(rel, st, m, state: SqlState, out) -> bool:
+    t = state.tables.setdefault(_name(m.group(1)), _Table(rel, st.line))
+    action = m.group(2).lower()
+    if action in ("enable", "force"):
+        t.rls, t.rls_off_at = True, None
+    elif action == "disable":
+        t.rls, t.rls_off_at = False, (rel, st.line)
+    return True
+
+
+def _togli_tabelle(rel, st, m, state: SqlState, out) -> bool:
+    for raw in m.group(1).split(","):
+        state.tables.pop(_name(raw), None)
+    return True
+
+
+def _crea_policy(rel, st, m, state: SqlState, out) -> bool:
+    state.policies[(_name(m.group(2)), m.group(1).strip('"'))] = m.group(3)
+    out += _check_policy(rel, st, m.group(1).strip('"'), _name(m.group(2)), m.group(3))
+    return True
+
+
+def _cambia_policy(rel, st, m, state: SqlState, out) -> bool:
+    # ALTER POLICY cambia ruoli o condizioni: comando e ruoli mancanti restano quelli della CREATE POLICY
+    prima = state.policies.get((_name(m.group(2)), m.group(1).strip('"')), "")
+    cmd = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", prima, re.I)
+    ruoli = "" if re.search(r"\bto\b", m.group(3), re.I) else (
+        re.search(r"\bto\s+.+?(?=\busing\b|\bwith\s+check\b|$)", prima, re.I | re.S) or [""])[0]
+    resto = f" {cmd.group(0) if cmd else ''} {ruoli} {m.group(3)}"
+    out += _check_policy(rel, st, m.group(1).strip('"'), _name(m.group(2)), resto)
+    return True
+
+
+def _funzione(rel, st, m, state: SqlState, out) -> bool:
+    out += _check_function(rel, st, _name(m.group(1)), state)
+    return True
+
+
+def _vista(rel, st, m, state: SqlState, out) -> bool:
+    out += _check_view(rel, st, _name(m.group(1)), m.group(2))
+    return True
+
+
+def _privilegi_predefiniti(rel, st, m, state: SqlState, out) -> bool:
+    if "anon" not in {r.strip().strip('"').lower() for r in m.group(1).split(",")}:
+        return False
+    out.append(_finding(
+        "SB-DB-008", "Privilegi predefiniti concessi ad anon: ogni nuova tabella o funzione sara' "
+        "accessibile senza login finche' RLS non la protegge", Severity.LOW, rel, st.line, cwe=["CWE-276"]))
+    return True
+
+
+def _ruolo(rel, st, m, state: SqlState, out) -> bool:
+    out.append(_finding(
+        "SB-DB-009", f"Il ruolo {m.group(1)} riceve {m.group(2).upper()}: scavalca RLS su tutte le tabelle",
+        Severity.MEDIUM, rel, st.line, cwe=["CWE-269"]))
+    return True
+
+
+def _revoca(rel, st, m, state: SqlState, out) -> bool:
+    if not re.search(r"\bfrom\b[^;]*\b(anon|public|authenticated)\b", st.masked, re.I):
+        return False
+    state.revoked.add(_name(m.group(1))[1])
+    return True
+
+
+def _bucket(rel, st, m, state: SqlState, out) -> bool:
+    out += _check_bucket(rel, st, m)
+    return True
+
+
+_ISTRUZIONI = (("create_table", _crea_tabella), ("rls", _rls), ("drop_table", _togli_tabelle),
+               ("policy", _crea_policy), ("alter_policy", _cambia_policy), ("function", _funzione),
+               ("view", _vista), ("default_acl", _privilegi_predefiniti), ("role", _ruolo),
+               ("revoke_fn", _revoca), ("bucket", _bucket))
+
+
+@dataclass
+class _Policy:
+    """Una CREATE (o ALTER) POLICY letta: per quale comando, per chi e con quali condizioni."""
+    rel: str
+    line: int
+    name: str
+    table: tuple[str, str]
+    cmd: str
+    public: bool
+    restrictive: bool
+    using: str | None
+    check: str | None
 
 
 def _check_policy(rel, st, name, table, rest) -> list[Finding]:
-    out = []
     cmd_m = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", rest, re.I)
-    cmd = cmd_m.group(1).lower() if cmd_m else "all"
     restrictive = re.search(r"\bas\s+restrictive\b", rest, re.I) is not None
     roles = _roles(rest)
-    using, check = _parens(st, "using"), _parens(st, r"with\s+check")
-    public = bool(roles & {"anon", "public"})
+    p = _Policy(rel, st.line, name, table, cmd_m.group(1).lower() if cmd_m else "all",
+                bool(roles & {"anon", "public"}), restrictive, _parens(st, "using"), _parens(st, r"with\s+check"))
     if table == ("storage", "objects"):
-        expr = (check or using or "") if cmd in ("insert", "update", "all") else (using or "")
-        if cmd != "select" and public and not restrictive and ("bucket_id" not in expr.lower() or _is_true(expr)):
-            out.append(_finding(
-                "SB-STO-003", f"La policy \"{name}\" su storage.objects permette a chi non ha fatto login di "
-                f"caricare, sostituire o cancellare file ({cmd})", Severity.HIGH, rel, st.line, cwe=["CWE-284"]))
-        if cmd in ("select", "all") and not restrictive and "bucket_id" not in (using or "").lower():
-            out.append(_finding(
-                "SB-STO-004", f"La policy \"{name}\" su storage.objects non indica bucket_id: vale per tutti i "
-                "bucket, anche quelli creati dopo", Severity.MEDIUM if public else Severity.LOW,
-                rel, st.line, cwe=["CWE-284"]))
-        return out
+        return _policy_storage(p)
     if restrictive or not (roles & API_ROLES):
-        return out
-    always = _is_true(using) if cmd in ("select", "delete") else (_is_true(check) or _is_true(using))
-    login = _solo_login(using) if cmd in ("select", "delete") else (_solo_login(check) or
-                                                                   (check is None and _solo_login(using)))
-    if login and not always and cmd in ("update", "delete", "all"):
+        return []
+    return _policy_tabella(p)
+
+
+def _policy_storage(p: _Policy) -> list[Finding]:
+    out = []
+    expr = (p.check or p.using or "") if p.cmd in ("insert", "update", "all") else (p.using or "")
+    if p.cmd != "select" and p.public and not p.restrictive and ("bucket_id" not in expr.lower() or _is_true(expr)):
         out.append(_finding(
-            "SB-DB-003", f"La policy \"{name}\" su {table[0]}.{table[1]} controlla solo che l'utente abbia fatto login "
-            f"({cmd}): qualsiasi utente registrato puo' farlo anche sulle righe degli altri. Confrontare la riga con "
-            "auth.uid() (per esempio owner = auth.uid())", Severity.MEDIUM, rel, st.line, cwe=["CWE-639", "CWE-284"]))
+            "SB-STO-003", f"La policy \"{p.name}\" su storage.objects permette a chi non ha fatto login di "
+            f"caricare, sostituire o cancellare file ({p.cmd})", Severity.HIGH, p.rel, p.line, cwe=["CWE-284"]))
+    if p.cmd in ("select", "all") and not p.restrictive and "bucket_id" not in (p.using or "").lower():
+        out.append(_finding(
+            "SB-STO-004", f"La policy \"{p.name}\" su storage.objects non indica bucket_id: vale per tutti i "
+            "bucket, anche quelli creati dopo", Severity.MEDIUM if p.public else Severity.LOW,
+            p.rel, p.line, cwe=["CWE-284"]))
+    return out
+
+
+def _policy_tabella(p: _Policy) -> list[Finding]:
+    out = []
+    lettura = p.cmd in ("select", "delete")
+    always = _is_true(p.using) if lettura else (_is_true(p.check) or _is_true(p.using))
+    login = _solo_login(p.using) if lettura else (_solo_login(p.check) or (p.check is None and _solo_login(p.using)))
+    tabella = f"{p.table[0]}.{p.table[1]}"
+    if login and not always and p.cmd in ("update", "delete", "all"):
+        out.append(_finding(
+            "SB-DB-003", f"La policy \"{p.name}\" su {tabella} controlla solo che l'utente abbia fatto login "
+            f"({p.cmd}): qualsiasi utente registrato puo' farlo anche sulle righe degli altri. Confrontare la riga con "
+            "auth.uid() (per esempio owner = auth.uid())", Severity.MEDIUM, p.rel, p.line, cwe=["CWE-639", "CWE-284"]))
     if always:
-        who = "chiunque, anche senza login" if public else "qualsiasi utente registrato"
-        write = cmd in ("insert", "update", "delete", "all")
-        sev = Severity.HIGH if public else (Severity.MEDIUM if write else Severity.LOW)
-        out.append(_finding(
-            "SB-DB-003", f"La policy \"{name}\" su {table[0]}.{table[1]} e' sempre vera ({cmd}): {who} "
-            "puo' farlo su tutte le righe. Limitarla con auth.uid()", sev, rel, st.line, cwe=["CWE-284"],
-            conf="high"))
-    meta = (using or "") + " " + (check or "")
+        out.append(_policy_sempre_vera(p, tabella))
+    meta = (p.using or "") + " " + (p.check or "")
     if re.search(r"user_metadata|raw_user_meta_data", meta, re.I):
         out.append(_finding(
-            "SB-DB-004", f"La policy \"{name}\" su {table[0]}.{table[1]} si fida di user_metadata, che ogni "
+            "SB-DB-004", f"La policy \"{p.name}\" su {tabella} si fida di user_metadata, che ogni "
             "utente puo' modificare da se': usare app_metadata o una tabella dei ruoli", Severity.HIGH,
-            rel, st.line, cwe=["CWE-639"], conf="high"))
+            p.rel, p.line, cwe=["CWE-639"], conf="high"))
     return out
+
+
+def _policy_sempre_vera(p: _Policy, tabella: str) -> Finding:
+    who = "chiunque, anche senza login" if p.public else "qualsiasi utente registrato"
+    write = p.cmd in ("insert", "update", "delete", "all")
+    sev = Severity.HIGH if p.public else (Severity.MEDIUM if write else Severity.LOW)
+    return _finding(
+        "SB-DB-003", f"La policy \"{p.name}\" su {tabella} e' sempre vera ({p.cmd}): {who} "
+        "puo' farlo su tutte le righe. Limitarla con auth.uid()", sev, p.rel, p.line, cwe=["CWE-284"],
+        conf="high")
 
 
 def _check_function(rel, st, name, state: SqlState) -> list[Finding]:
@@ -584,24 +637,37 @@ class Supabase(Tool):
         out += finish_sql(state)
         spa = _solo_browser(ctx)
         for rel in ctx.scan_files:
-            name = PurePosixPath(rel).name
-            if name.startswith(("next.config.", "vite.config.")):
-                out += check_build_config(rel, _read(ctx.root / rel))
-            elif PurePosixPath(rel).suffix.lower() in _FRONTEND_EXT:
-                text = _read(ctx.root / rel)
-                if text and (_ENV_SERVIZIO.search(text) or _ADMIN.search(text)):
-                    out += check_browser(rel, text, spa)
-            if name == "config.toml" and "supabase" in rel.lower():
-                out += check_config(rel, _read(ctx.root / rel))
-            ext = PurePosixPath(rel).suffix.lower()
-            if ext in _SECRET_FILES_EXT or name.startswith(".env"):
-                if ".min." in name or name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
-                    continue
-                text = _read(ctx.root / rel)
-                if text and ("eyJ" in text or "sb_secret_" in text or "sbp_" in text or "_SERVICE" in text
-                             or "SECRET_KEY" in text):
-                    out += check_keys(rel, text)
+            out += _controlla_file(ctx, rel, spa)
         return out, f"{len(sql)} file SQL; solo i file del progetto, il database reale puo' essere diverso"
+
+
+def _controlla_file(ctx: ProjectContext, rel: str, spa: bool) -> list[Finding]:
+    """Un file del progetto che non e' SQL: configurazione del bundler, codice del browser, config.toml di
+    Supabase, chiavi scritte nel file."""
+    out: list[Finding] = []
+    name = PurePosixPath(rel).name
+    if name.startswith(("next.config.", "vite.config.")):
+        out += check_build_config(rel, _read(ctx.root / rel))
+    elif PurePosixPath(rel).suffix.lower() in _FRONTEND_EXT:
+        text = _read(ctx.root / rel)
+        if text and (_ENV_SERVIZIO.search(text) or _ADMIN.search(text)):
+            out += check_browser(rel, text, spa)
+    if name == "config.toml" and "supabase" in rel.lower():
+        out += check_config(rel, _read(ctx.root / rel))
+    return out + _chiavi_nel_file(ctx, rel, name)
+
+
+def _chiavi_nel_file(ctx: ProjectContext, rel: str, name: str) -> list[Finding]:
+    ext = PurePosixPath(rel).suffix.lower()
+    if not (ext in _SECRET_FILES_EXT or name.startswith(".env")):
+        return []
+    if ".min." in name or name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
+        return []
+    text = _read(ctx.root / rel)
+    if text and ("eyJ" in text or "sb_secret_" in text or "sbp_" in text or "_SERVICE" in text
+                 or "SECRET_KEY" in text):
+        return check_keys(rel, text)
+    return []
 
 
 _DEP_FILES = {"package.json", "pyproject.toml", "pubspec.yaml", "go.mod", "Cargo.toml", "Gemfile",

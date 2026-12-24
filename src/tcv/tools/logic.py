@@ -65,62 +65,74 @@ def _leaves_loop_after(loop: ast.AST, line: int) -> bool:
     return False
 
 
-def check_source(source: str) -> list[tuple[str, int, str, Severity]]:
+Risultato = tuple[str, int, str, Severity]
+
+
+def _scartato(node: ast.AST) -> Risultato | None:
+    """1. il risultato di una funzione pura buttato via."""
+    if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)):
+        return None
+    call = node.value
+    f = call.func
+    if (isinstance(f, ast.Attribute) and f.attr in PURE_METHODS
+            and not _has_inplace_true(call)
+            and len(call.args) >= MIN_ARGS.get(f.attr, 0)
+            and (_name(f.value) or "").split(".")[0] not in SIDE_EFFECT_MODULES):
+        return ("result-discarded", node.lineno,
+                f"il risultato di .{f.attr}() viene scartato: la chiamata non modifica "
+                "l'oggetto originale (assegnare il risultato)", Severity.MEDIUM)
+    if isinstance(f, ast.Name) and f.id in PURE_FUNCTIONS:
+        return ("result-discarded", node.lineno,
+                f"il risultato di {f.id}() viene scartato: la riga non ha effetto", Severity.MEDIUM)
+    return None
+
+
+def _float_uguale(node: ast.AST) -> Risultato | None:
+    """2. == o != con un numero decimale scritto nel codice."""
+    if not isinstance(node, ast.Compare):
+        return None
+    operands = [node.left, *node.comparators]
+    for op, left, right in zip(node.ops, operands, operands[1:], strict=False):
+        if isinstance(op, (ast.Eq, ast.NotEq)) and any(
+            isinstance(x, ast.Constant) and isinstance(x.value, float) for x in (left, right)
+        ):
+            return ("float-equality", node.lineno,
+                    "confronto esatto con un numero decimale: gli arrotondamenti lo "
+                    "rendono inaffidabile (usare una tolleranza, math.isclose o Decimal)", Severity.LOW)
+    return None
+
+
+def _modificato_nel_ciclo(node: ast.AST) -> Risultato | None:
+    """3. la collezione su cui gira il for cambia dentro il ciclo."""
+    if not isinstance(node, (ast.For, ast.AsyncFor)):
+        return None
+    target = _name(node.iter)
+    if not target:
+        return None
+    for inner in ast.walk(node):
+        if (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+                and inner.func.attr in MUTATORS and _name(inner.func.value) == target
+                and not _leaves_loop_after(node, inner.lineno)):
+            return ("mutated-while-iterating", inner.lineno,
+                    f"'{target}' viene modificato mentre lo si scorre con for: "
+                    "elementi saltati o errori (scorrere una copia: list(...))", Severity.MEDIUM)
+        if (isinstance(inner, ast.Delete) and any(
+                isinstance(t, ast.Subscript) and _name(t.value) == target for t in inner.targets)
+                and not _leaves_loop_after(node, inner.lineno)):
+            return ("mutated-while-iterating", inner.lineno,
+                    f"elementi di '{target}' cancellati mentre lo si scorre con for", Severity.MEDIUM)
+    return None
+
+
+_CONTROLLI = (_scartato, _float_uguale, _modificato_nel_ciclo)
+
+
+def check_source(source: str) -> list[Risultato]:
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
         return []
-    out = []
-    for node in ast.walk(tree):
-        # 1. discarded results
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-            call = node.value
-            f = call.func
-            if (isinstance(f, ast.Attribute) and f.attr in PURE_METHODS
-                    and not _has_inplace_true(call)
-                    and len(call.args) >= MIN_ARGS.get(f.attr, 0)
-                    and (_name(f.value) or "").split(".")[0] not in SIDE_EFFECT_MODULES):
-                out.append(("result-discarded", node.lineno,
-                            f"il risultato di .{f.attr}() viene scartato: la chiamata non modifica "
-                            "l'oggetto originale (assegnare il risultato)", Severity.MEDIUM))
-            elif isinstance(f, ast.Name) and f.id in PURE_FUNCTIONS:
-                out.append(("result-discarded", node.lineno,
-                            f"il risultato di {f.id}() viene scartato: la riga non ha effetto",
-                            Severity.MEDIUM))
-        # 2. float equality
-        if isinstance(node, ast.Compare):
-            operands = [node.left, *node.comparators]
-            for op, left, right in zip(node.ops, operands, operands[1:], strict=False):
-                if isinstance(op, (ast.Eq, ast.NotEq)) and any(
-                    isinstance(x, ast.Constant) and isinstance(x.value, float) for x in (left, right)
-                ):
-                    out.append(("float-equality", node.lineno,
-                                "confronto esatto con un numero decimale: gli arrotondamenti lo "
-                                "rendono inaffidabile (usare una tolleranza, math.isclose o Decimal)",
-                                Severity.LOW))
-                    break
-        # 3. mutation while iterating
-        if isinstance(node, (ast.For, ast.AsyncFor)):
-            target = _name(node.iter)
-            if not target:
-                continue
-            for inner in ast.walk(node):
-                if (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
-                        and inner.func.attr in MUTATORS and _name(inner.func.value) == target
-                        and not _leaves_loop_after(node, inner.lineno)):
-                    out.append(("mutated-while-iterating", inner.lineno,
-                                f"'{target}' viene modificato mentre lo si scorre con for: "
-                                "elementi saltati o errori (scorrere una copia: list(...))",
-                                Severity.MEDIUM))
-                    break
-                if (isinstance(inner, ast.Delete) and any(
-                        isinstance(t, ast.Subscript) and _name(t.value) == target for t in inner.targets)
-                        and not _leaves_loop_after(node, inner.lineno)):
-                    out.append(("mutated-while-iterating", inner.lineno,
-                                f"elementi di '{target}' cancellati mentre lo si scorre con for",
-                                Severity.MEDIUM))
-                    break
-    return out
+    return [r for node in ast.walk(tree) for controllo in _CONTROLLI if (r := controllo(node)) is not None]
 
 
 class Logic(Tool):

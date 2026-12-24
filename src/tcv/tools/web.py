@@ -104,33 +104,43 @@ def _chiave_debole(valore: str) -> str:
         r"(?i)secret|changeme|password|example|your|test|dev|key|1234", valore) else ""
 
 
-def _py_jwt(rel, nodo: ast.Call, nome: str, out: list[Finding]) -> None:
-    corto = nome.split(".")[-1]
+def _py_jwt_senza_firma(nodo: ast.Call) -> bool:
+    """decode con verify_signature/verify a False nelle opzioni, o con verify=False."""
     opzioni = py_kw(nodo, "options")
-    if corto == "decode":
-        no_firma = isinstance(opzioni, ast.Dict) and any(
-            isinstance(k, ast.Constant) and k.value in ("verify_signature", "verify") and _vero(v) is False
-            for k, v in zip(opzioni.keys, opzioni.values, strict=True))
-        if no_firma or _vero(py_kw(nodo, "verify")) is False:
-            out.append(_f(rel, "jwt-non-verificato", "jwt.decode senza verificare la firma: chiunque scrive un token con "
-                          "i dati che vuole (un altro utente, admin) e viene accettato. Togliere verify_signature: False "
-                          "e passare la chiave e gli algoritmi", Severity.HIGH, nodo.lineno, ["CWE-347"]))
+    no_firma = isinstance(opzioni, ast.Dict) and any(
+        isinstance(k, ast.Constant) and k.value in ("verify_signature", "verify") and _vero(v) is False
+        for k, v in zip(opzioni.keys, opzioni.values, strict=True))
+    return no_firma or _vero(py_kw(nodo, "verify")) is False
+
+
+def _py_jwt_decode(rel, nodo: ast.Call, out: list[Finding]) -> bool:
+    """I controlli di jwt.decode; False se la firma non si verifica affatto (il resto allora non conta)."""
+    if _py_jwt_senza_firma(nodo):
+        out.append(_f(rel, "jwt-non-verificato", "jwt.decode senza verificare la firma: chiunque scrive un token con "
+                      "i dati che vuole (un altro utente, admin) e viene accettato. Togliere verify_signature: False "
+                      "e passare la chiave e gli algoritmi", Severity.HIGH, nodo.lineno, ["CWE-347"]))
+        return False
+    algoritmi = py_kw(nodo, "algorithms")
+    if any(t.lower() == "none" for t in _testi(algoritmi)):
+        out.append(_f(rel, "jwt-none", "jwt.decode accetta l'algoritmo none: un token senza firma passa per buono",
+                      Severity.HIGH, nodo.lineno, ["CWE-347", "CWE-327"]))
+    elif algoritmi is None and (len(nodo.args) > 1 or py_kw(nodo, "key") is not None):
+        out.append(_f(rel, "jwt-algoritmi", "jwt.decode senza algorithms: si fida dell'algoritmo scritto nel token "
+                      "(con le librerie che lo permettono un token firmato con la chiave pubblica o con none passa); "
+                      "indicare algorithms=[\"HS256\"] o quello usato", Severity.MEDIUM, nodo.lineno, ["CWE-347"]))
+    return True
+
+
+def _py_jwt(rel, nodo: ast.Call, nome: str, out: list[Finding]) -> None:
+    if nome.split(".")[-1] == "decode":
+        if not _py_jwt_decode(rel, nodo, out):
             return
-        algoritmi = py_kw(nodo, "algorithms")
-        if any(t.lower() == "none" for t in _testi(algoritmi)):
-            out.append(_f(rel, "jwt-none", "jwt.decode accetta l'algoritmo none: un token senza firma passa per buono",
-                          Severity.HIGH, nodo.lineno, ["CWE-347", "CWE-327"]))
-        elif algoritmi is None and (len(nodo.args) > 1 or py_kw(nodo, "key") is not None):
-            out.append(_f(rel, "jwt-algoritmi", "jwt.decode senza algorithms: si fida dell'algoritmo scritto nel token "
-                          "(con le librerie che lo permettono un token firmato con la chiave pubblica o con none passa); "
-                          "indicare algorithms=[\"HS256\"] o quello usato", Severity.MEDIUM, nodo.lineno, ["CWE-347"]))
-        chiave = nodo.args[1] if len(nodo.args) > 1 else py_kw(nodo, "key")
     else:
         alg = py_kw(nodo, "algorithm") or (nodo.args[2] if len(nodo.args) > 2 else None)
         if any(t.lower() == "none" for t in _testi(alg)):
             out.append(_f(rel, "jwt-none", "jwt.encode con l'algoritmo none: il token non ha firma e chiunque puo' "
                           "scriverne uno uguale", Severity.HIGH, nodo.lineno, ["CWE-347", "CWE-327"]))
-        chiave = nodo.args[1] if len(nodo.args) > 1 else py_kw(nodo, "key")
+    chiave = nodo.args[1] if len(nodo.args) > 1 else py_kw(nodo, "key")
     if isinstance(chiave, ast.Constant) and isinstance(chiave.value, str) and chiave.value:
         out.append(_f(rel, "jwt-chiave", "chiave dei JWT scritta nel codice" + _chiave_debole(chiave.value) + ": chi la "
                       "legge firma token validi per qualsiasi utente. Leggerla da una variabile d'ambiente e cambiarla",
@@ -227,91 +237,259 @@ def _cancello(corpo: str) -> bool:
                               r"|abort\(\s*40[13]|redirect\(", corpo))
 
 
+# costruttore -> (quadro, e' l'app e non un router)
+_COSTRUTTORI_PY = {"fastapi.FastAPI": ("fastapi", True), "fastapi.APIRouter": ("fastapi", False),
+                   "fastapi.routing.APIRouter": ("fastapi", False), "flask.Flask": ("flask", True),
+                   "flask.Blueprint": ("flask", False)}
+
+
+@dataclass
+class _RottePy:
+    """Cio' che serve per leggere le route di un file Python."""
+    rel: str
+    alias: dict[str, str]
+    prog: _Progetto
+    usa_fastapi: bool
+    usa_flask: bool
+    oggetti: dict[str, str] = field(default_factory=dict)   # nome dell'app o del router -> quadro
+    funzioni_auth: set[str] = field(default_factory=set)    # funzioni che dipendono da un controllo
+
+    def quadro_di(self, ogg: str) -> str | None:
+        """Il quadro di un oggetto; se non e' tra quelli creati nel file, quello dell'unico quadro importato."""
+        solo = "fastapi" if self.usa_fastapi and not self.usa_flask else \
+            "flask" if self.usa_flask and not self.usa_fastapi else None
+        return self.oggetti.get(ogg.split(".")[-1]) or solo
+
+
+def _py_oggetto(r: _RottePy, nome: str, chiamata: ast.Call) -> None:
+    """`app = FastAPI(...)`, `router = APIRouter(...)`, `app = Flask(...)`, `bp = Blueprint(...)`."""
+    tipo = _COSTRUTTORI_PY.get(py_completo(chiamata.func, r.alias) or "")
+    if tipo is None:
+        return
+    quadro, app = tipo
+    r.oggetti[nome] = quadro
+    if app:
+        r.prog.app.add((quadro, r.rel, nome))
+    if quadro == "fastapi" and _dipendenze_auth(py_kw(chiamata, "dependencies"), r.alias, set()):
+        r.prog.protetti.add(("fastapi", r.rel, nome))
+
+
+def _py_monta(r: _RottePy, nodo: ast.Call, attr: str, ogg: str) -> None:
+    """include_router / register_blueprint: il router montato, protetto se lo sono le dipendenze del montaggio."""
+    q_inc = "fastapi" if attr == "include_router" else "flask"
+    figlio = _chiave_oggetto(q_inc, r.rel, py_nome(nodo.args[0]) or "", r.alias)
+    r.prog.montati.append(((q_inc, r.rel, ogg.split(".")[-1]), figlio))
+    if q_inc == "fastapi" and _dipendenze_auth(py_kw(nodo, "dependencies"), r.alias, r.funzioni_auth):
+        r.prog.protetti.add(figlio)
+
+
+def _py_aggiungi_rotta(r: _RottePy, nodo: ast.Call, attr: str, ogg: str) -> None:
+    """add_api_route (FastAPI) e add_url_rule (Flask)."""
+    metodi = {t.lower() for t in _testi(py_kw(nodo, "methods"))} or {"get"}
+    vista = nodo.args[1] if len(nodo.args) > 1 else (py_kw(nodo, "endpoint") or py_kw(nodo, "view_func"))
+    if attr == "add_url_rule":
+        vista = py_kw(nodo, "view_func") or (nodo.args[2] if len(nodo.args) > 2 else vista)
+    protetta = _dipendenze_auth(py_kw(nodo, "dependencies"), r.alias, r.funzioni_auth)
+    r.prog.rotte.append(Rotta(r.quadro_di(ogg) or "", r.rel, nodo.lineno, metodi,
+                              next(iter(_testi(nodo.args[0])), ""), py_nome(vista) or "", protetta,
+                              ogg.split(".")[-1]))
+
+
+def _py_chiamata_rotte(r: _RottePy, nodo: ast.Call, func: ast.Attribute) -> None:
+    attr, ogg = func.attr, py_nome(func.value) or ""
+    if attr in ("include_router", "register_blueprint") and nodo.args:
+        _py_monta(r, nodo, attr, ogg)
+    elif attr == "add_middleware" and nodo.args and re.search(r"(?i)auth|session_?user|jwt", py_nome(nodo.args[0]) or ""):
+        r.prog.protetti.add(("fastapi", r.rel, ogg))
+    elif attr in ("add_api_route", "add_url_rule") and nodo.args and r.quadro_di(ogg):
+        _py_aggiungi_rotta(r, nodo, attr, ogg)
+
+
+def _metodi_decoratore(metodo: str, chiamata: ast.Call | None) -> set[str] | None:
+    """I metodi HTTP di un decoratore di route (@app.route, @app.post...); None se non e' una route."""
+    if metodo in ("route", "api_route"):
+        metodi = {t.lower() for t in _testi(py_kw(chiamata, "methods"))} if chiamata else set()
+        return metodi or {"get"}
+    if metodo in ("get", "post", "put", "patch", "delete"):
+        return {metodo}
+    return None
+
+
+def _py_rotta_protetta(r: _RottePy, nodo: ast.FunctionDef | ast.AsyncFunctionDef, dec: ast.expr,
+                       chiamata: ast.Call | None, corpo: str) -> bool:
+    """Un altro decoratore che controlla l'utente, una dipendenza di controllo o un controllo nel corpo."""
+    altri = [d for d in nodo.decorator_list if d is not dec]
+    return bool(
+        any(_AUTH.search(py_nome(d.func if isinstance(d, ast.Call) else d) or "") for d in altri)
+        or (chiamata and _dipendenze_auth(py_kw(chiamata, "dependencies"), r.alias, r.funzioni_auth))
+        or _dipendenze_auth(nodo.args, r.alias, r.funzioni_auth)
+        or _CONTROLLO_PY.search(corpo))
+
+
+def _py_decoratore(r: _RottePy, nodo: ast.FunctionDef | ast.AsyncFunctionDef, corpo: str, dec: ast.expr) -> None:
+    chiamata = dec if isinstance(dec, ast.Call) else None
+    func = chiamata.func if chiamata else dec
+    if not isinstance(func, ast.Attribute):
+        return
+    ogg = py_nome(func.value) or ""
+    quadro = r.quadro_di(ogg)
+    if quadro is None:
+        return
+    metodo = func.attr.lower()
+    if metodo in ("middleware", "before_request", "before_app_request"):
+        if _cancello(corpo):  # vale per l'oggetto e per cio' che vi e' montato (risalendo in conclusioni)
+            r.prog.protetti.add((quadro, r.rel, ogg.split(".")[-1]))
+        return
+    metodi = _metodi_decoratore(metodo, chiamata)
+    if metodi is None:
+        return
+    percorso = next(iter(_testi(chiamata.args[0])), "") if chiamata and chiamata.args else ""
+    r.prog.rotte.append(Rotta(quadro, r.rel, nodo.lineno, metodi, percorso, nodo.name,
+                              _py_rotta_protetta(r, nodo, dec, chiamata, corpo), ogg.split(".")[-1]))
+
+
+def _quadri_importati(alias: dict[str, str]) -> tuple[bool, bool]:
+    """Se il file importa FastAPI (o Starlette) e Flask."""
+    return (any(v.startswith(("fastapi", "starlette")) for v in alias.values()),
+            any(v.startswith("flask") for v in alias.values()))
+
+
+def _funzioni_auth(albero: ast.Module, alias: dict[str, str]) -> set[str]:
+    """Le funzioni che a loro volta dipendono da un controllo (def owner(user = Depends(get_current_user)))."""
+    return {n.name for n in ast.walk(albero) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and _dipendenze_auth(n.args, alias, set())}
+
+
 def _py_rotte(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Progetto) -> None:
-    usa_fastapi = any(v.startswith(("fastapi", "starlette")) for v in alias.values())
-    usa_flask = any(v.startswith("flask") for v in alias.values())
+    usa_fastapi, usa_flask = _quadri_importati(alias)
     if not (usa_fastapi or usa_flask):
         return
-    oggetti: dict[str, str] = {}
+    r = _RottePy(rel, alias, prog, usa_fastapi, usa_flask)
     for nodo in ast.walk(albero):
         if isinstance(nodo, ast.Assign) and isinstance(nodo.value, ast.Call) and len(nodo.targets) == 1 \
                 and isinstance(nodo.targets[0], ast.Name):
-            nome = py_completo(nodo.value.func, alias) or ""
-            if nome in ("fastapi.FastAPI", "fastapi.APIRouter", "fastapi.routing.APIRouter"):
-                oggetti[nodo.targets[0].id] = "fastapi"
-                if nome == "fastapi.FastAPI":
-                    prog.app.add(("fastapi", rel, nodo.targets[0].id))
-                if _dipendenze_auth(py_kw(nodo.value, "dependencies"), alias, set()):
-                    prog.protetti.add(("fastapi", rel, nodo.targets[0].id))
-            elif nome in ("flask.Flask", "flask.Blueprint"):
-                oggetti[nodo.targets[0].id] = "flask"
-                if nome == "flask.Flask":
-                    prog.app.add(("flask", rel, nodo.targets[0].id))
+            _py_oggetto(r, nodo.targets[0].id, nodo.value)
+    r.funzioni_auth = _funzioni_auth(albero, alias)
+    for nodo in ast.walk(albero):
+        if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute):
+            _py_chiamata_rotte(r, nodo, nodo.func)
+    for nodo in ast.walk(albero):
+        if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            corpo = ast.unparse(ast.Module(body=nodo.body, type_ignores=[]))
+            for dec in nodo.decorator_list:
+                _py_decoratore(r, nodo, corpo, dec)
 
-    def quadro_di(ogg: str) -> str | None:
-        return oggetti.get(ogg.split(".")[-1]) or ("fastapi" if usa_fastapi and not usa_flask else
-                                                   "flask" if usa_flask and not usa_fastapi else None)
 
-    # funzioni che a loro volta dipendono da un controllo (def owner(user = Depends(get_current_user)))
-    funzioni_auth: set[str] = set()
-    for nodo in ast.walk(albero):
-        if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)) and _dipendenze_auth(nodo.args, alias, set()):
-            funzioni_auth.add(nodo.name)
-    for nodo in ast.walk(albero):
-        if not (isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute)):
-            continue
-        attr, ogg = nodo.func.attr, py_nome(nodo.func.value) or ""
-        if attr in ("include_router", "register_blueprint") and nodo.args:
-            q_inc = "fastapi" if attr == "include_router" else "flask"
-            figlio = _chiave_oggetto(q_inc, rel, py_nome(nodo.args[0]) or "", alias)
-            prog.montati.append(((q_inc, rel, ogg.split(".")[-1]), figlio))
-            if q_inc == "fastapi" and _dipendenze_auth(py_kw(nodo, "dependencies"), alias, funzioni_auth):
-                prog.protetti.add(figlio)
-        elif attr == "add_middleware" and nodo.args and re.search(r"(?i)auth|session_?user|jwt", py_nome(nodo.args[0]) or ""):
-            prog.protetti.add(("fastapi", rel, ogg))
-        elif attr in ("add_api_route", "add_url_rule") and nodo.args and quadro_di(ogg):
-            metodi = {t.lower() for t in _testi(py_kw(nodo, "methods"))} or {"get"}
-            vista = nodo.args[1] if len(nodo.args) > 1 else (py_kw(nodo, "endpoint") or py_kw(nodo, "view_func"))
-            if attr == "add_url_rule":
-                vista = py_kw(nodo, "view_func") or (nodo.args[2] if len(nodo.args) > 2 else vista)
-            protetta = _dipendenze_auth(py_kw(nodo, "dependencies"), alias, funzioni_auth)
-            prog.rotte.append(Rotta(quadro_di(ogg) or "", rel, nodo.lineno, metodi,
-                                    next(iter(_testi(nodo.args[0])), ""), py_nome(vista) or "", protetta,
-                                    ogg.split(".")[-1]))
-    for nodo in ast.walk(albero):
-        if not isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        corpo = ast.unparse(ast.Module(body=nodo.body, type_ignores=[]))
-        for dec in nodo.decorator_list:
-            chiamata = dec if isinstance(dec, ast.Call) else None
-            func = chiamata.func if chiamata else dec
-            if not isinstance(func, ast.Attribute):
-                continue
-            ogg = py_nome(func.value) or ""
-            quadro = quadro_di(ogg)
-            if quadro is None:
-                continue
-            metodo = func.attr.lower()
-            if metodo in ("middleware", "before_request", "before_app_request"):
-                if _cancello(corpo):  # vale per l'oggetto e per cio' che vi e' montato (risalendo in conclusioni)
-                    prog.protetti.add((quadro, rel, ogg.split(".")[-1]))
-                continue
-            if metodo in ("route", "api_route"):
-                metodi = {t.lower() for t in _testi(py_kw(chiamata, "methods"))} if chiamata else set()
-                metodi = metodi or {"get"}
-            elif metodo in ("get", "post", "put", "patch", "delete"):
-                metodi = {metodo}
-            else:
-                continue
-            percorso = next(iter(_testi(chiamata.args[0])), "") if chiamata and chiamata.args else ""
-            altri = [d for d in nodo.decorator_list if d is not dec]
-            protetta = bool(
-                any(_AUTH.search(py_nome(d.func if isinstance(d, ast.Call) else d) or "") for d in altri)
-                or (chiamata and _dipendenze_auth(py_kw(chiamata, "dependencies"), alias, funzioni_auth))
-                or _dipendenze_auth(nodo.args, alias, funzioni_auth)
-                or _CONTROLLO_PY.search(corpo))
-            prog.rotte.append(Rotta(quadro, rel, nodo.lineno, metodi, percorso, nodo.name, protetta,
-                                    ogg.split(".")[-1]))
+def _aggiungi(out: list[Finding], f: Finding | None) -> None:
+    if f:
+        out.append(f)
+
+
+def _impostazione_e_secure(rel, nome: str, valore: ast.AST, riga_: int, prog: _Progetto, out: list[Finding]) -> None:
+    """Un'impostazione di sessione; se e' SESSION_COOKIE_SECURE, il progetto la imposta (per Django in produzione)."""
+    _impostazione(rel, nome, valore, riga_, out)
+    if nome == "SESSION_COOKIE_SECURE":
+        prog.secure_altrove = True
+
+
+def _py_chiave_sub(rel, nodo: ast.Assign, chiave: str, credenziali: bool, prog: _Progetto, out: list[Finding]) -> None:
+    """`app.config["CHIAVE"] = ...` e `risposta.headers["Access-Control-Allow-Origin"] = ...`."""
+    if chiave.isupper():
+        _impostazione_e_secure(rel, chiave, nodo.value, nodo.lineno, prog, out)
+    if chiave.lower() == "access-control-allow-origin":
+        riflette = bool(re.search(r"(?i)origin", ast.unparse(nodo.value))) and \
+            not isinstance(nodo.value, ast.Constant)
+        stella = isinstance(nodo.value, ast.Constant) and nodo.value.value == "*"
+        _aggiungi(out, _cors(rel, nodo.lineno, stella or riflette, riflette and credenziali,
+                             "intestazione Access-Control-Allow-Origin"))
+
+
+def _py_assegnazione(rel, nodo: ast.Assign, modulo: dict[str, ast.AST], credenziali: bool, prog: _Progetto,
+                     out: list[Finding]) -> None:
+    for t in nodo.targets:
+        if isinstance(t, ast.Name) and t.id.isupper():
+            modulo[t.id] = nodo.value
+            _impostazione_e_secure(rel, t.id, nodo.value, nodo.lineno, prog, out)
+        elif isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant) and isinstance(t.slice.value, str):
+            _py_chiave_sub(rel, nodo, t.slice.value, credenziali, prog, out)
+
+
+def _flask_cors(rel, nodo: ast.Call, out: list[Finding]) -> None:
+    origini = py_kw(nodo, "origins")
+    risorse = py_kw(nodo, "resources")
+    if origini is not None:
+        stella = any(_TUTTE.match(t) for t in _testi(origini))
+    elif risorse is not None:
+        r_testo = ast.unparse(risorse)
+        stella = "origins" not in r_testo or bool(re.search(r"origins['\"]\s*:\s*\[?\s*['\"]\*", r_testo))
+    else:
+        stella = True  # senza origins Flask-CORS accetta qualsiasi sito
+    _aggiungi(out, _cors(rel, nodo.lineno, stella, _vero(py_kw(nodo, "supports_credentials")) is True, "Flask-CORS"))
+
+
+def _cors_middleware(rel, nodo: ast.Call, out: list[Finding]) -> None:
+    stella = any(t == "*" for t in _testi(py_kw(nodo, "allow_origins"))) or any(
+        _TUTTE.match(t) for t in _testi(py_kw(nodo, "allow_origin_regex")))
+    _aggiungi(out, _cors(rel, nodo.lineno, stella, _vero(py_kw(nodo, "allow_credentials")) is True, "CORSMiddleware"))
+
+
+def _kw_vero(nodo: ast.Call, nome: str) -> bool | None:
+    """Un argomento booleano: il suo valore se e' scritto, True se e' deciso altrove (secure=not DEBUG,
+    secure=settings.X), None se manca."""
+    valore = py_kw(nodo, nome)
+    vero = _vero(valore)
+    return True if valore is not None and vero is None else vero
+
+
+def _py_set_cookie(rel, nodo: ast.Call, out: list[Finding]) -> None:
+    arg_nome = nodo.args[0] if nodo.args else py_kw(nodo, "key")
+    nome_c = arg_nome.value if isinstance(arg_nome, ast.Constant) and isinstance(arg_nome.value, str) else None
+    httponly, secure = _kw_vero(nodo, "httponly"), _kw_vero(nodo, "secure")
+    samesite = py_kw(nodo, "samesite")
+    none = bool(samesite is not None and any(t.lower() == "none" for t in _testi(samesite)))
+    if (nome_c and _COOKIE_SENSIBILE.search(nome_c)) or httponly is False:
+        _aggiungi(out, _cookie_finding(rel, nodo.lineno, nome_c or "(nome variabile)", httponly, secure, none))
+
+
+_JWT_PY = ("jwt.decode", "jwt.encode", "jose.jwt.decode", "jose.jwt.encode", "jwt.api_jwt.decode", "jwt.api_jwt.encode")
+
+
+def _py_chiamata(rel, nodo: ast.Call, alias: dict[str, str], prog: _Progetto, out: list[Finding]) -> None:
+    nome = py_completo(nodo.func, alias) or ""
+    corto = nome.split(".")[-1]
+    if corto in ("update", "from_mapping") or nome == "dict":  # app.config.update(SESSION_COOKIE_SECURE=False)
+        for k in nodo.keywords:
+            if k.arg and k.arg.isupper():
+                _impostazione_e_secure(rel, k.arg, k.value, nodo.lineno, prog, out)
+    if nome in ("flask_cors.CORS", "flask_cors.cross_origin"):
+        _flask_cors(rel, nodo, out)
+    elif corto in ("add_middleware", "Middleware") and nodo.args and \
+            (py_nome(nodo.args[0]) or "").split(".")[-1] == "CORSMiddleware":
+        _cors_middleware(rel, nodo, out)
+    elif corto == "set_cookie" and isinstance(nodo.func, ast.Attribute):
+        _py_set_cookie(rel, nodo, out)
+    elif nome in _JWT_PY:
+        _py_jwt(rel, nodo, nome, out)
+
+
+def _django_cors(rel, albero: ast.Module, modulo: dict[str, ast.AST], out: list[Finding]) -> None:
+    tutte = _vero(modulo.get("CORS_ALLOW_ALL_ORIGINS")) or _vero(modulo.get("CORS_ORIGIN_ALLOW_ALL")) or any(
+        _TUTTE.match(t) for t in _testi(modulo.get("CORS_ALLOWED_ORIGIN_REGEXES")))
+    if not tutte:
+        return
+    n = next((x.lineno for x in ast.walk(albero) if isinstance(x, ast.Assign) and any(
+        isinstance(t, ast.Name) and t.id in ("CORS_ALLOW_ALL_ORIGINS", "CORS_ORIGIN_ALLOW_ALL",
+                                             "CORS_ALLOWED_ORIGIN_REGEXES") for t in x.targets)), None)
+    _aggiungi(out, _cors(rel, n, True, _vero(modulo.get("CORS_ALLOW_CREDENTIALS")) is True, "django-cors-headers"))
+
+
+def _django_produzione(rel, albero: ast.Module, modulo: dict[str, ast.AST], prog: _Progetto) -> None:
+    """Impostazioni di Django per la produzione senza SESSION_COOKIE_SECURE: si decide alla fine (conclusioni),
+    perche' puo' stare in un altro file delle impostazioni."""
+    if "INSTALLED_APPS" in modulo and _vero(modulo.get("DEBUG")) is False and "SESSION_COOKIE_SECURE" not in modulo:
+        n = next((x.lineno for x in albero.body if isinstance(x, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "DEBUG" for t in x.targets)), None)
+        prog.django_produzione.append((rel, n or 1))
 
 
 def analizza_py(rel: str, testo: str, albero: ast.Module, prog: _Progetto | None = None) -> list[Finding]:
@@ -322,86 +500,11 @@ def analizza_py(rel: str, testo: str, albero: ast.Module, prog: _Progetto | None
     intestazioni_cred = bool(re.search(r"(?i)Access-Control-Allow-Credentials['\"]\s*\]?\s*[=:,]\s*['\"]?true", testo))
     for nodo in ast.walk(albero):
         if isinstance(nodo, ast.Assign):
-            for t in nodo.targets:
-                if isinstance(t, ast.Name) and t.id.isupper():
-                    modulo[t.id] = nodo.value
-                    _impostazione(rel, t.id, nodo.value, nodo.lineno, out)
-                    if t.id == "SESSION_COOKIE_SECURE":
-                        prog.secure_altrove = True
-                elif isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant) and isinstance(t.slice.value, str):
-                    chiave = t.slice.value
-                    if chiave.isupper():
-                        _impostazione(rel, chiave, nodo.value, nodo.lineno, out)
-                        if chiave == "SESSION_COOKIE_SECURE":
-                            prog.secure_altrove = True
-                    if chiave.lower() == "access-control-allow-origin":
-                        riflette = bool(re.search(r"(?i)origin", ast.unparse(nodo.value))) and \
-                            not isinstance(nodo.value, ast.Constant)
-                        stella = isinstance(nodo.value, ast.Constant) and nodo.value.value == "*"
-                        c = _cors(rel, nodo.lineno, stella or riflette, riflette and intestazioni_cred,
-                                  "intestazione Access-Control-Allow-Origin")
-                        if c:
-                            out.append(c)
-        if not isinstance(nodo, ast.Call):
-            continue
-        nome = py_completo(nodo.func, alias) or ""
-        corto = nome.split(".")[-1]
-        if corto in ("update", "from_mapping") or nome == "dict":
-            for k in nodo.keywords:
-                if k.arg and k.arg.isupper():
-                    _impostazione(rel, k.arg, k.value, nodo.lineno, out)
-                    if k.arg == "SESSION_COOKIE_SECURE":
-                        prog.secure_altrove = True
-        if nome in ("flask_cors.CORS", "flask_cors.cross_origin"):
-            origini = py_kw(nodo, "origins")
-            risorse = py_kw(nodo, "resources")
-            if origini is not None:
-                stella = any(_TUTTE.match(t) for t in _testi(origini))
-            elif risorse is not None:
-                r_testo = ast.unparse(risorse)
-                stella = "origins" not in r_testo or bool(re.search(r"origins['\"]\s*:\s*\[?\s*['\"]\*", r_testo))
-            else:
-                stella = True  # senza origins Flask-CORS accetta qualsiasi sito
-            c = _cors(rel, nodo.lineno, stella, _vero(py_kw(nodo, "supports_credentials")) is True, "Flask-CORS")
-            if c:
-                out.append(c)
-        elif corto in ("add_middleware", "Middleware") and nodo.args and \
-                (py_nome(nodo.args[0]) or "").split(".")[-1] == "CORSMiddleware":
-            stella = any(t == "*" for t in _testi(py_kw(nodo, "allow_origins"))) or any(
-                _TUTTE.match(t) for t in _testi(py_kw(nodo, "allow_origin_regex")))
-            c = _cors(rel, nodo.lineno, stella, _vero(py_kw(nodo, "allow_credentials")) is True, "CORSMiddleware")
-            if c:
-                out.append(c)
-        elif corto == "set_cookie" and isinstance(nodo.func, ast.Attribute):
-            arg_nome = nodo.args[0] if nodo.args else py_kw(nodo, "key")
-            nome_c = arg_nome.value if isinstance(arg_nome, ast.Constant) and isinstance(arg_nome.value, str) else None
-            httponly, secure = _vero(py_kw(nodo, "httponly")), _vero(py_kw(nodo, "secure"))
-            if py_kw(nodo, "secure") is not None and secure is None:
-                secure = True  # secure=not DEBUG, secure=settings.X: deciso altrove
-            if py_kw(nodo, "httponly") is not None and httponly is None:
-                httponly = True
-            samesite = py_kw(nodo, "samesite")
-            none = bool(samesite is not None and any(t.lower() == "none" for t in _testi(samesite)))
-            if (nome_c and _COOKIE_SENSIBILE.search(nome_c)) or httponly is False:
-                c = _cookie_finding(rel, nodo.lineno, nome_c or "(nome variabile)", httponly, secure, none)
-                if c:
-                    out.append(c)
-        elif nome in ("jwt.decode", "jwt.encode", "jose.jwt.decode", "jose.jwt.encode", "jwt.api_jwt.decode",
-                      "jwt.api_jwt.encode"):
-            _py_jwt(rel, nodo, nome, out)
-    tutte = _vero(modulo.get("CORS_ALLOW_ALL_ORIGINS")) or _vero(modulo.get("CORS_ORIGIN_ALLOW_ALL")) or any(
-        _TUTTE.match(t) for t in _testi(modulo.get("CORS_ALLOWED_ORIGIN_REGEXES")))
-    if tutte:
-        n = next((x.lineno for x in ast.walk(albero) if isinstance(x, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id in ("CORS_ALLOW_ALL_ORIGINS", "CORS_ORIGIN_ALLOW_ALL",
-                                                 "CORS_ALLOWED_ORIGIN_REGEXES") for t in x.targets)), None)
-        c = _cors(rel, n, True, _vero(modulo.get("CORS_ALLOW_CREDENTIALS")) is True, "django-cors-headers")
-        if c:
-            out.append(c)
-    if "INSTALLED_APPS" in modulo and _vero(modulo.get("DEBUG")) is False and "SESSION_COOKIE_SECURE" not in modulo:
-        n = next((x.lineno for x in albero.body if isinstance(x, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "DEBUG" for t in x.targets)), None)
-        prog.django_produzione.append((rel, n or 1))
+            _py_assegnazione(rel, nodo, modulo, intestazioni_cred, prog, out)
+        if isinstance(nodo, ast.Call):
+            _py_chiamata(rel, nodo, alias, prog, out)
+    _django_cors(rel, albero, modulo, out)
+    _django_produzione(rel, albero, modulo, prog)
     _py_rotte(rel, albero, alias, prog)
     return out
 
@@ -451,93 +554,104 @@ def _vero_js(v: str | None) -> bool | None:
     return True if v == "true" else False if v == "false" else None
 
 
-def _js_cors(rel, codice, out: list[Finding]) -> None:
-    nomi = _importa(codice, "cors")
-    for n in nomi:
-        for m in re.finditer(rf"(?<![\w$.]){re.escape(n)}\s*\(", codice):
-            args, _ = argomenti(codice, m.end() - 1)
-            opz = _oggetto(_risolvi(args[0], codice)) if args else {}
-            if args and not opz and not args[0].strip().startswith("{"):
-                continue  # opzioni decise altrove
-            origine = opz.get("origin")
-            cred = _vero_js(opz.get("credentials")) is True
-            riflette = origine is not None and (origine == "true" or bool(
-                re.search(r"(?:cb|callback|next|done)\s*\(\s*null\s*,\s*true\s*\)", origine)))
-            stella = origine is None or stringa_js(origine) == "*" or "'*'" in origine or '"*"' in origine
-            if riflette and cred:
-                c = _cors(rel, riga(codice, m.start()), True, True, "cors()")
-            elif stella and cred:
-                c = _f(rel, "cors-credenziali", "cors(): origin \"*\" insieme a credentials: true. Il browser rifiuta "
-                       "questa combinazione, e il modo veloce di \"aggiustarla\" (origin: true) apre i dati degli utenti "
-                       "collegati a tutti i siti: elencare i siti ammessi", Severity.MEDIUM, riga(codice, m.start()),
-                       ["CWE-942"])
-            else:
-                c = _cors(rel, riga(codice, m.start()), stella or riflette, False, "cors()")
-            if c:
-                out.append(c)
+def _js_cors_chiamata(rel, codice: str, m: re.Match) -> Finding | None:
+    """Una chiamata a cors(...) di Express."""
+    args, _ = argomenti(codice, m.end() - 1)
+    opz = _oggetto(_risolvi(args[0], codice)) if args else {}
+    if args and not opz and not args[0].strip().startswith("{"):
+        return None  # opzioni decise altrove
+    origine = opz.get("origin")
+    cred = _vero_js(opz.get("credentials")) is True
+    riflette = origine is not None and (origine == "true" or bool(
+        re.search(r"(?:cb|callback|next|done)\s*\(\s*null\s*,\s*true\s*\)", origine)))
+    stella = origine is None or stringa_js(origine) == "*" or "'*'" in origine or '"*"' in origine
+    if riflette and cred:
+        return _cors(rel, riga(codice, m.start()), True, True, "cors()")
+    if stella and cred:
+        return _f(rel, "cors-credenziali", "cors(): origin \"*\" insieme a credentials: true. Il browser rifiuta "
+                  "questa combinazione, e il modo veloce di \"aggiustarla\" (origin: true) apre i dati degli utenti "
+                  "collegati a tutti i siti: elencare i siti ammessi", Severity.MEDIUM, riga(codice, m.start()),
+                  ["CWE-942"])
+    return _cors(rel, riga(codice, m.start()), stella or riflette, False, "cors()")
+
+
+def _js_cors_intestazioni(rel, codice: str, out: list[Finding]) -> None:
+    """Access-Control-Allow-Origin scritta a mano (res.setHeader, oggetti di intestazioni, next.config)."""
     cred = bool(re.search(r"(?i)['\"]Access-Control-Allow-Credentials['\"]\s*[,:]\s*['\"]?true", codice))
     for m in re.finditer(r"(?i)['\"]Access-Control-Allow-Origin['\"]\s*[,:]\s*([^,)}\n]+)", codice):
         valore = m.group(1).strip()
         riflette = bool(re.search(r"(?i)req(?:uest)?\.(?:headers?\b[^,)]*origin|get\(\s*['\"]origin)", valore))
         stella = stringa_js(valore) == "*"
-        c = _cors(rel, riga(codice, m.start()), stella or riflette, riflette and cred,
-                  "intestazione Access-Control-Allow-Origin")
-        if c:
-            out.append(c)
+        _aggiungi(out, _cors(rel, riga(codice, m.start()), stella or riflette, riflette and cred,
+                             "intestazione Access-Control-Allow-Origin"))
     for m in re.finditer(r"key\s*:\s*['\"]Access-Control-Allow-Origin['\"]\s*,\s*value\s*:\s*['\"]\*['\"]", codice):
-        c = _cors(rel, riga(codice, m.start()), True, False, "intestazioni di next.config")
-        if c:
-            out.append(c)
+        _aggiungi(out, _cors(rel, riga(codice, m.start()), True, False, "intestazioni di next.config"))
+
+
+def _js_cors(rel, codice, out: list[Finding]) -> None:
+    for n in _importa(codice, "cors"):
+        for m in re.finditer(rf"(?<![\w$.]){re.escape(n)}\s*\(", codice):
+            _aggiungi(out, _js_cors_chiamata(rel, codice, m))
+    _js_cors_intestazioni(rel, codice, out)
+
+
+def _set_non_di_cookie(chiamata: str) -> bool:
+    """`.set(` di un oggetto che non e' dei cookie (res.set e response.set scrivono un'intestazione)."""
+    return "ctx.cookies" not in chiamata and ".set" in chiamata and "cookie" not in chiamata \
+        and "cookies()" not in chiamata
+
+
+def _js_set_cookie(rel, codice: str, m: re.Match) -> Finding | None:
+    """res.cookie, reply.setCookie, ctx.cookies.set (Koa), cookies().set (Next)."""
+    args, _ = argomenti(codice, m.end() - 1)
+    if len(args) < 2:
+        return None
+    nome = stringa_js(args[0])
+    if nome is None or not _COOKIE_SENSIBILE.search(nome) or _set_non_di_cookie(m.group(0)):
+        return None
+    opz = _oggetto(_risolvi(args[2], codice)) if len(args) > 2 else {}
+    if len(args) > 2 and not opz and not args[2].strip().startswith("{"):
+        return None  # opzioni decise altrove
+    httponly = opz.get("httpOnly") or ("true" if "ctx.cookies" in m.group(0) else None)  # Koa: HttpOnly di serie
+    secure = opz.get("secure")
+    return _cookie_finding(rel, riga(codice, m.start()), nome,
+                           None if httponly is None else _vero_js(httponly) is not False,
+                           None if secure is None else _vero_js(secure) is not False,
+                           bool(re.search(r"(?i)['\"]none['\"]", opz.get("sameSite", ""))))
+
+
+def _js_sessione(rel, codice: str, m: re.Match, pacchetto: str, out: list[Finding]) -> None:
+    """express-session(...) e cookie-session(...): segreto nel codice, cookie senza httpOnly o secure."""
+    args, _ = argomenti(codice, m.end() - 1)
+    opz = _oggetto(_risolvi(args[0], codice)) if args else {}
+    r = riga(codice, m.start())
+    segreto = opz.get("secret") or opz.get("keys") or ""
+    if stringa_js(segreto) or re.match(r"\[\s*['\"`]", segreto):
+        out.append(_f(rel, "sessione-segreto", f"il segreto di {pacchetto} e' scritto nel codice: chi lo "
+                      "conosce firma cookie di sessione validi ed entra come qualsiasi utente. Leggerlo da "
+                      "una variabile d'ambiente", Severity.MEDIUM, r, ["CWE-798"]))
+    cookie = _oggetto(opz.get("cookie", "")) if opz.get("cookie", "").startswith("{") else {}
+    cookie = cookie or opz
+    if _vero_js(cookie.get("httpOnly")) is False:
+        out.append(_f(rel, "sessione", f"{pacchetto} con httpOnly: false: il cookie di sessione e' "
+                      "leggibile dagli script della pagina (un XSS ruba la sessione)", Severity.MEDIUM, r,
+                      ["CWE-1004"]))
+    if _vero_js(cookie.get("secure")) is False:
+        out.append(_f(rel, "sessione", f"{pacchetto} con secure: false: il cookie di sessione viaggia anche "
+                      "su http", Severity.LOW, r, ["CWE-614"]))
 
 
 def _js_cookie(rel, codice, out: list[Finding]) -> None:
     for m in re.finditer(r"\b(?:res|response|reply|ctx\.cookies|cookies\(\))\s*\.\s*(?:cookie|setCookie|set)\s*\(", codice):
-        args, _ = argomenti(codice, m.end() - 1)
-        if len(args) < 2:
-            continue
-        nome = stringa_js(args[0])
-        if nome is None or not _COOKIE_SENSIBILE.search(nome) or ("ctx.cookies" not in m.group(0)
-                                                                 and ".set" in m.group(0) and "cookie" not in m.group(0)
-                                                                 and "cookies()" not in m.group(0)):
-            continue
-        opz = _oggetto(_risolvi(args[2], codice)) if len(args) > 2 else {}
-        if len(args) > 2 and not opz and not args[2].strip().startswith("{"):
-            continue  # opzioni decise altrove
-        httponly = opz.get("httpOnly") or ("true" if "ctx.cookies" in m.group(0) else None)  # Koa: HttpOnly di serie
-        secure = opz.get("secure")
-        c = _cookie_finding(rel, riga(codice, m.start()), nome,
-                            None if httponly is None else _vero_js(httponly) is not False,
-                            None if secure is None else _vero_js(secure) is not False,
-                            bool(re.search(r"(?i)['\"]none['\"]", opz.get("sameSite", ""))))
-        if c:
-            out.append(c)
+        _aggiungi(out, _js_set_cookie(rel, codice, m))
     for pacchetto in ("express-session", "cookie-session"):
         for n in _importa(codice, pacchetto):
             for m in re.finditer(rf"(?<![\w$.]){re.escape(n)}\s*\(", codice):
-                args, _ = argomenti(codice, m.end() - 1)
-                opz = _oggetto(_risolvi(args[0], codice)) if args else {}
-                r = riga(codice, m.start())
-                segreto = opz.get("secret") or opz.get("keys") or ""
-                if stringa_js(segreto) or re.match(r"\[\s*['\"`]", segreto):
-                    out.append(_f(rel, "sessione-segreto", f"il segreto di {pacchetto} e' scritto nel codice: chi lo "
-                                  "conosce firma cookie di sessione validi ed entra come qualsiasi utente. Leggerlo da "
-                                  "una variabile d'ambiente", Severity.MEDIUM, r, ["CWE-798"]))
-                cookie = _oggetto(opz.get("cookie", "")) if opz.get("cookie", "").startswith("{") else {}
-                cookie = cookie or opz
-                if _vero_js(cookie.get("httpOnly")) is False:
-                    out.append(_f(rel, "sessione", f"{pacchetto} con httpOnly: false: il cookie di sessione e' "
-                                  "leggibile dagli script della pagina (un XSS ruba la sessione)", Severity.MEDIUM, r,
-                                  ["CWE-1004"]))
-                if _vero_js(cookie.get("secure")) is False:
-                    out.append(_f(rel, "sessione", f"{pacchetto} con secure: false: il cookie di sessione viaggia anche "
-                                  "su http", Severity.LOW, r, ["CWE-614"]))
+                _js_sessione(rel, codice, m, pacchetto, out)
 
 
-def _js_jwt(rel, codice, out: list[Finding]) -> None:
-    nomi = _importa(codice, "jsonwebtoken")
-    if not nomi:
-        return
-    costanti = costanti_js(codice)
+def _schema_jwt(nomi: list[str]) -> re.Pattern:
+    """Le chiamate sign/verify/decode di jsonwebtoken: come metodi dell'oggetto importato o importate sciolte."""
     oggetti = [n for n in nomi if n not in ("sign", "verify", "decode")]
     sciolte = [n for n in ("sign", "verify", "decode") if n in nomi]
     schemi = []
@@ -545,34 +659,47 @@ def _js_jwt(rel, codice, out: list[Finding]) -> None:
         schemi.append(rf"(?<![\w$.])(?:{'|'.join(map(re.escape, oggetti))})\s*\.\s*(sign|verify|decode)\s*\(")
     if sciolte:
         schemi.append(rf"(?<![\w$.])({'|'.join(sciolte)})\s*\(")
-    schema = re.compile("|".join(schemi))
+    return re.compile("|".join(schemi))
+
+
+def _js_jwt_chiamata(rel, codice: str, m: re.Match, verifica: bool, costanti: dict[str, str],
+                     out: list[Finding]) -> None:
+    fz = next(g for g in m.groups() if g)
+    args, _ = argomenti(codice, m.end() - 1)
+    r = riga(codice, m.start())
+    if fz == "decode":
+        if not verifica:
+            out.append(_f(rel, "jwt-non-verificato", "jsonwebtoken.decode legge il token senza controllare la firma e "
+                          "nel file non c'e' nessun verify: per decidere chi e' l'utente serve jwt.verify con la "
+                          "chiave", Severity.MEDIUM, r, ["CWE-347"]))
+        return
+    opz = _oggetto(_risolvi(args[2], codice)) if len(args) > 2 else {}
+    alg = opz.get("algorithm", "") + " " + opz.get("algorithms", "")
+    if re.search(r"(?i)['\"]none['\"]", alg):
+        out.append(_f(rel, "jwt-none", f"jwt.{fz} con l'algoritmo none: un token senza firma passa per buono",
+                      Severity.HIGH, r, ["CWE-347", "CWE-327"]))
+    if _vero_js(opz.get("ignoreExpiration")) is True:
+        out.append(_f(rel, "jwt-scadenza", "jwt.verify con ignoreExpiration: true: un token rubato vale per sempre",
+                      Severity.LOW, r, ["CWE-613"]))
+    if len(args) > 1:
+        chiave = stringa_js(args[1])
+        if chiave is None and re.fullmatch(r"[A-Za-z_$][\w$]*", args[1].strip()):
+            chiave = costanti.get(args[1].strip())
+        if chiave:
+            out.append(_f(rel, "jwt-chiave", "chiave dei JWT scritta nel codice" + _chiave_debole(chiave)
+                          + ": chi la legge firma token validi per qualsiasi utente. Leggerla da una variabile "
+                          "d'ambiente e cambiarla", Severity.MEDIUM, r, ["CWE-798", "CWE-321"]))
+
+
+def _js_jwt(rel, codice, out: list[Finding]) -> None:
+    nomi = _importa(codice, "jsonwebtoken")
+    if not nomi:
+        return
+    costanti = costanti_js(codice)
+    schema = _schema_jwt(nomi)
     verifica = any(m.group(m.lastindex or 1) == "verify" for m in schema.finditer(codice))
     for m in schema.finditer(codice):
-        fz = next(g for g in m.groups() if g)
-        args, _ = argomenti(codice, m.end() - 1)
-        r = riga(codice, m.start())
-        if fz == "decode":
-            if not verifica:
-                out.append(_f(rel, "jwt-non-verificato", "jsonwebtoken.decode legge il token senza controllare la firma e "
-                              "nel file non c'e' nessun verify: per decidere chi e' l'utente serve jwt.verify con la "
-                              "chiave", Severity.MEDIUM, r, ["CWE-347"]))
-            continue
-        opz = _oggetto(_risolvi(args[2], codice)) if len(args) > 2 else {}
-        alg = opz.get("algorithm", "") + " " + opz.get("algorithms", "")
-        if re.search(r"(?i)['\"]none['\"]", alg):
-            out.append(_f(rel, "jwt-none", f"jwt.{fz} con l'algoritmo none: un token senza firma passa per buono",
-                          Severity.HIGH, r, ["CWE-347", "CWE-327"]))
-        if _vero_js(opz.get("ignoreExpiration")) is True:
-            out.append(_f(rel, "jwt-scadenza", "jwt.verify con ignoreExpiration: true: un token rubato vale per sempre",
-                          Severity.LOW, r, ["CWE-613"]))
-        if len(args) > 1:
-            chiave = stringa_js(args[1])
-            if chiave is None and re.fullmatch(r"[A-Za-z_$][\w$]*", args[1].strip()):
-                chiave = costanti.get(args[1].strip())
-            if chiave:
-                out.append(_f(rel, "jwt-chiave", "chiave dei JWT scritta nel codice" + _chiave_debole(chiave)
-                              + ": chi la legge firma token validi per qualsiasi utente. Leggerla da una variabile "
-                              "d'ambiente e cambiarla", Severity.MEDIUM, r, ["CWE-798", "CWE-321"]))
+        _js_jwt_chiamata(rel, codice, m, verifica, costanti, out)
 
 
 _DA_RICHIESTA = r"(?:req|request)\.(?:query|body|params)\b|searchParams\.get\(|URLSearchParams\([^)]*\)\.get\("
@@ -621,48 +748,80 @@ _AUTH_JS = re.compile(r"(?i)^(?!passport\.(?:initialize|session)\b)(?:[\w$.]*(?:
                       r"|checkUser|currentUser)[\w$.]*(?:\([^)]*\))?)$")
 
 
-def _js_rotte(rel, codice, prog: _Progetto, moduli: dict[str, str]) -> None:
+@dataclass
+class _RotteJs:
+    """Cio' che serve per leggere le route Express di un file."""
+    rel: str
+    codice: str
+    prog: _Progetto
+    moduli: dict[str, str]
+    oggetti: set[str]
+    protezioni: list[tuple[str, str]] = field(default_factory=list)  # (oggetto, prefisso) dopo app.use(prefisso, auth)
+
+
+def _js_oggetti_express(rel: str, codice: str, prog: _Progetto) -> set[str]:
+    """Le app e i router creati nel file (le app vanno anche in prog.app); un file che esporta solo `router`
+    ha quell'oggetto. Vuoto se il file non ne ha."""
     oggetti = set(re.findall(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:express\s*\(\s*\)|express\s*\.\s*Router"
                              r"\s*\(|Router\s*\(|require\(\s*['\"]express['\"]\s*\)\s*(?:\(\s*\)|\.\s*Router\s*\())",
                              codice))
     prog.app |= {("express", rel, n) for n in re.findall(
         r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:express|require\(\s*['\"]express['\"]\s*\))\s*\(\s*\)", codice)}
+    if oggetti:
+        return oggetti
+    return {"router"} if re.search(r"module\.exports\s*=\s*router|export\s+default\s+router", codice) else set()
+
+
+def _js_figlio(c: _RotteJs, a: str) -> tuple[str, str, str] | None:
+    """Cio' che app.use monta: un router del file, uno importato da un altro file, un require(...) scritto li'."""
+    r = re.match(r"require\(\s*['\"]([^'\"]+)['\"]\s*\)$", a)
+    if a in c.oggetti:
+        return "express", c.rel, a
+    if a in c.moduli:
+        return "express", c.moduli[a], "*"
+    return ("express", _relativo(c.rel, r.group(1)), "*") if r else None
+
+
+def _js_use(c: _RotteJs, ogg: str, percorso: str | None, resto: list[str]) -> None:
+    """app.use([prefisso], ...): un controllo dell'utente protegge cio' che viene dopo con quel prefisso."""
+    auth = [a for a in resto if _AUTH_JS.match(a.strip())]
+    gia = any(o == ogg and (percorso or "").startswith(p) for o, p in c.protezioni)
+    if auth and not gia:
+        c.protezioni.append((ogg, percorso or ""))
+    for a in resto:
+        figlio = _js_figlio(c, a.strip())
+        if figlio:
+            c.prog.montati.append((("express", c.rel, ogg), figlio))
+            if auth or gia:
+                c.prog.protetti.add(figlio)
+
+
+def _js_rotta(c: _RotteJs, pos: int, ogg: str, metodo: str, percorso: str, resto: list[str]) -> None:
+    middleware, gestore = resto[:-1], (resto[-1] if resto else "")
+    coperta = any(o == ogg and percorso.startswith(p) for o, p in c.protezioni)
+    protetta = coperta or any(_AUTH_JS.match(a.strip()) for a in middleware) or bool(_CONTROLLO_JS.search(gestore))
+    metodi = {"post", "put", "patch", "delete"} if metodo == "all" else {metodo}
+    c.prog.rotte.append(Rotta("express", c.rel, riga(c.codice, pos), metodi, percorso,
+                              gestore.split("(")[0][:40], protetta, ogg))
+
+
+def _js_rotte(rel, codice, prog: _Progetto, moduli: dict[str, str]) -> None:
+    oggetti = _js_oggetti_express(rel, codice, prog)
     if not oggetti:
-        if not re.search(r"module\.exports\s*=\s*router|export\s+default\s+router", codice):
-            return
-        oggetti = {"router"}
-    protezioni: list[tuple[str, str]] = []  # (oggetto, prefisso) dopo app.use(prefisso, auth)
+        return
+    c = _RotteJs(rel, codice, prog, moduli, oggetti)
     for m in re.finditer(rf"\b({'|'.join(map(re.escape, oggetti))})\s*\.\s*(use|get|post|put|patch|delete|all)\s*\(",
                          codice):
         ogg, metodo = m.group(1), m.group(2).lower()
-        args, fine = argomenti(codice, m.end() - 1)
+        args, _ = argomenti(codice, m.end() - 1)
         if not args:
             continue
         percorso = stringa_js(args[0])
         resto = args[1:] if percorso is not None else args
         if metodo == "use":
-            auth = [a for a in resto if _AUTH_JS.match(a.strip())]
-            gia = any(o == ogg and (percorso or "").startswith(p) for o, p in protezioni)
-            if auth and not gia:
-                protezioni.append((ogg, percorso or ""))
-            for a in resto:
-                a = a.strip()
-                r = re.match(r"require\(\s*['\"]([^'\"]+)['\"]\s*\)$", a)
-                figlio = ("express", rel, a) if a in oggetti else ("express", moduli[a], "*") if a in moduli else \
-                    ("express", _relativo(rel, r.group(1)), "*") if r else None
-                if figlio:
-                    prog.montati.append((("express", rel, ogg), figlio))
-                    if auth or gia:
-                        prog.protetti.add(figlio)
-            continue
-        if percorso is None:
-            continue
-        middleware, gestore = resto[:-1], (resto[-1] if resto else "")
-        coperta = any(o == ogg and percorso.startswith(p) for o, p in protezioni)
-        protetta = coperta or any(_AUTH_JS.match(a.strip()) for a in middleware) or bool(_CONTROLLO_JS.search(gestore))
-        metodi = {"post", "put", "patch", "delete"} if metodo == "all" else {metodo}
-        prog.rotte.append(Rotta("express", rel, riga(codice, m.start()), metodi, percorso,
-                                gestore.split("(")[0][:40], protetta, ogg))
+            _js_use(c, ogg, percorso, resto)
+        elif percorso is not None:
+            _js_rotta(c, m.start(), ogg, metodo, percorso, resto)
 
 
 def _relativo(rel: str, modulo: str) -> str:
@@ -741,51 +900,70 @@ def _gruppo(prog: _Progetto, catena: list[tuple[str, str, str]]) -> tuple[str, s
     return app[0] if len(app) == 1 else catena[-1]
 
 
-def conclusioni(prog: _Progetto) -> list[Finding]:
-    """Cio' che si decide guardando tutto il progetto: route senza controllo, Django senza cookie sicuri."""
-    out: list[Finding] = []
-    for rel, n in prog.django_produzione:
-        if not prog.secure_altrove:
-            out.append(_f(rel, "sessione", "impostazioni di Django per la produzione (DEBUG = False) senza "
-                          "SESSION_COOKIE_SECURE = True: il cookie di sessione viaggia anche su http", Severity.LOW, n,
-                          ["CWE-614"]))
+def _django_senza_secure(prog: _Progetto) -> list[Finding]:
+    return [_f(rel, "sessione", "impostazioni di Django per la produzione (DEBUG = False) senza "
+               "SESSION_COOKIE_SECURE = True: il cookie di sessione viaggia anche su http", Severity.LOW, n,
+               ["CWE-614"]) for rel, n in prog.django_produzione if not prog.secure_altrove]
+
+
+def _gruppi_di_rotte(prog: _Progetto) -> dict[tuple[str, str, str], list[Rotta]]:
+    """Le route per app; una route montata su un oggetto protetto diventa protetta."""
     gruppi: dict[tuple[str, str, str], list[Rotta]] = {}
     for r in prog.rotte:
         catena = _catena(prog, r)
         if any(_combacia(c, p) for c in catena for p in prog.protetti):
             r.protetta = True
         gruppi.setdefault(_gruppo(prog, catena), []).append(r)
+    return gruppi
+
+
+def _senza_autenticazione(r: Rotta, esempio: Rotta) -> Finding:
+    metodo = "/".join(sorted(m.upper() for m in r.metodi & _METODI_SCRIVONO))
+    return _f(r.rel, "senza-autenticazione", f"la route {metodo} {r.percorso or r.funzione} modifica dati "
+              "senza controllare chi chiama, mentre altre route della stessa app lo fanno (per esempio "
+              f"{esempio.percorso or esempio.funzione} in {esempio.rel}:{esempio.riga}): chiunque "
+              "raggiunga il server la puo' usare. Aggiungere lo stesso controllo, o scrivere perche' e' "
+              "pubblica", Severity.MEDIUM, r.riga, ["CWE-306", "CWE-862"], "medium")
+
+
+def _nessun_controllo(quadro: str, scrivono: list[Rotta]) -> Finding:
+    """Una sola nota per le route di app che non controllano mai chi chiama, sul file che ne ha di piu'."""
+    per_file: dict[str, list[Rotta]] = {}
+    for r in scrivono:
+        per_file.setdefault(r.rel, []).append(r)
+    rel, lista = max(per_file.items(), key=lambda kv: len(kv[1]))
+    altri = sorted(set(per_file) - {rel})
+    return _f(rel, "senza-autenticazione", f"{len(scrivono)} route che modificano dati ({quadro}"
+              + (f", anche in {', '.join(altri[:3])}" if altri else "") + ") e nessuna controlla chi "
+              "chiama: va bene se il server ascolta solo sul computer (127.0.0.1) o sta dietro un altro "
+              "controllo; se e' raggiungibile da altri, chiunque puo' usarle", Severity.INFO, lista[0].riga,
+              ["CWE-306"], "low")
+
+
+def _conclusioni_quadro(quadro: str, gruppi: dict[tuple[str, str, str], list[Rotta]]) -> list[Finding]:
+    out: list[Finding] = []
+    senza_controlli: list[Rotta] = []  # route di app che non controllano mai chi chiama
+    for gruppo, rotte in sorted(gruppi.items()):
+        if gruppo[0] != quadro:
+            continue
+        scrivono = [r for r in rotte if r.metodi & _METODI_SCRIVONO and not r.protetta
+                    and not _PUBBLICA.search(r.percorso + " " + r.funzione)]
+        controllate = [r for r in rotte if r.protetta]
+        if controllate:
+            out += [_senza_autenticazione(r, controllate[0]) for r in scrivono]
+        else:
+            senza_controlli += scrivono
+    if senza_controlli:
+        out.append(_nessun_controllo(quadro, senza_controlli))
+    return out
+
+
+def conclusioni(prog: _Progetto) -> list[Finding]:
+    """Cio' che si decide guardando tutto il progetto: route senza controllo, Django senza cookie sicuri."""
+    out = _django_senza_secure(prog)
+    gruppi = _gruppi_di_rotte(prog)
     for quadro in ("fastapi", "flask", "express"):
-        senza_controlli: list[Rotta] = []  # route di app che non controllano mai chi chiama
-        for gruppo, rotte in sorted(gruppi.items()):
-            if gruppo[0] != quadro:
-                continue
-            scrivono = [r for r in rotte if r.metodi & _METODI_SCRIVONO and not r.protetta
-                        and not _PUBBLICA.search(r.percorso + " " + r.funzione)]
-            controllate = [r for r in rotte if r.protetta]
-            if not controllate:
-                senza_controlli += scrivono
-                continue
-            esempio = controllate[0]
-            for r in scrivono:
-                metodo = "/".join(sorted(m.upper() for m in r.metodi & _METODI_SCRIVONO))
-                out.append(_f(r.rel, "senza-autenticazione", f"la route {metodo} {r.percorso or r.funzione} modifica dati "
-                              "senza controllare chi chiama, mentre altre route della stessa app lo fanno (per esempio "
-                              f"{esempio.percorso or esempio.funzione} in {esempio.rel}:{esempio.riga}): chiunque "
-                              "raggiunga il server la puo' usare. Aggiungere lo stesso controllo, o scrivere perche' e' "
-                              "pubblica", Severity.MEDIUM, r.riga, ["CWE-306", "CWE-862"], "medium"))
-        if senza_controlli:
-            scrivono = senza_controlli
-            per_file: dict[str, list[Rotta]] = {}
-            for r in scrivono:
-                per_file.setdefault(r.rel, []).append(r)
-            rel, lista = max(per_file.items(), key=lambda kv: len(kv[1]))
-            altri = sorted(set(per_file) - {rel})
-            out.append(_f(rel, "senza-autenticazione", f"{len(scrivono)} route che modificano dati ({quadro}"
-                          + (f", anche in {', '.join(altri[:3])}" if altri else "") + ") e nessuna controlla chi "
-                          "chiama: va bene se il server ascolta solo sul computer (127.0.0.1) o sta dietro un altro "
-                          "controllo; se e' raggiungibile da altri, chiunque puo' usarle", Severity.INFO, lista[0].riga,
-                          ["CWE-306"], "low"))
+        out += _conclusioni_quadro(quadro, gruppi)
     return out
 
 

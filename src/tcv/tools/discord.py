@@ -119,34 +119,39 @@ def _di_discord(url: str) -> bool:
     return bool(_DISCORD.search(host))
 
 
-def analizza(rel: str, testo: str) -> list[Finding]:
-    out: list[Finding] = []
-    codice = js_senza_commenti(testo)
-
-    def f(regola, msg, pos, sev, cwe, cat=Category.SECURITY):
-        out.append(Finding(tool="discord", rule_id=f"discord-{regola}", message=msg, severity=sev, category=cat,
-                           path=rel, line=riga(codice, pos), cwe=cwe))
-
-    for m in _FIRMA.finditer(codice):
-        f("cerca-token", "cerca token di Discord (il loro formato o la cartella Local Storage/leveldb del client): e' "
-          "il modo di lavorare dei programmi che rubano account. Un plugin non ne ha bisogno: le richieste a Discord "
-          "si fanno con RestAPI del motore", m.start(), Severity.HIGH, ["CWE-522"])
-        break
+def _letture_token(codice: str) -> tuple[list[re.Match], bool]:
+    """Dove si legge il token; con `const { getToken } = ...` contano anche le chiamate getToken() sciolte."""
     letture = list(_TOKEN.finditer(codice))
-    destrutturato = re.search(r"\{[^}]*\bgetToken\b[^}]*\}\s*=", codice)
+    destrutturato = bool(re.search(r"\{[^}]*\bgetToken\b[^}]*\}\s*=", codice))
     if destrutturato:
         letture += list(_GETTOKEN_NUDO.finditer(codice))
-    cookie = bool(_COOKIE.search(codice))
+    return letture, destrutturato
+
+
+def _sensibili(codice: str, destrutturato: bool) -> set[str]:
+    """Le variabili che contengono il token o i cookie."""
     sensibili = _variabili(codice, _SENSIBILE)
     if destrutturato:
         sensibili = _variabili(codice, re.compile(_SENSIBILE.pattern + "|" + _GETTOKEN_NUDO.pattern), sensibili)
     sensibili.discard("getToken")
-    costanti = costanti_js(codice)
+    return sensibili
 
-    def contiene_token(args: list[str]) -> bool:
-        t = " ".join(args)
-        return bool(_SENSIBILE.search(t) or (destrutturato and _GETTOKEN_NUDO.search(t)) or _usa(t, sensibili))
 
+def _token_fuori(dest: str | None, pos: int, f) -> None:
+    if dest:
+        f("token-fuori", f"il token di Discord (o i cookie) finisce in una richiesta a {urlparse(dest).hostname}: "
+          "chi lo riceve entra nell'account senza password e senza codice 2FA. Togliere subito il plugin se "
+          "non e' voluto, poi cambiare la password per invalidare il token", pos, Severity.CRITICAL,
+          ["CWE-201", "CWE-522"])
+    else:
+        f("token-fuori", "il token di Discord (o i cookie) finisce in una richiesta il cui indirizzo si decide "
+          "durante l'esecuzione: controllare dove va; a Discord si parla con RestAPI del motore, senza toccare "
+          "il token", pos, Severity.HIGH, ["CWE-201", "CWE-522"])
+
+
+def _richieste(codice: str, costanti: dict[str, str], token_letto: bool, contiene_token,
+               f) -> tuple[bool, list[str]]:
+    """Le richieste di rete: i server esterni contattati, e se il token parte verso uno che non e' Discord."""
     fuori, esterni = False, []
     for m in _RICHIESTA.finditer(codice):
         args, _ = argomenti(codice, m.end() - 1)
@@ -155,33 +160,61 @@ def analizza(rel: str, testo: str) -> list[Finding]:
         dest = _destinazione(args[0], costanti)
         if dest and not _di_discord(dest):
             esterni.append(urlparse(dest).hostname or dest)
-        if (letture or cookie) and contiene_token(args) and not (dest and _di_discord(dest)):
+        if token_letto and contiene_token(args) and not (dest and _di_discord(dest)):
             fuori = True
-            if dest:
-                f("token-fuori", f"il token di Discord (o i cookie) finisce in una richiesta a {urlparse(dest).hostname}: "
-                  "chi lo riceve entra nell'account senza password e senza codice 2FA. Togliere subito il plugin se "
-                  "non e' voluto, poi cambiare la password per invalidare il token", m.start(), Severity.CRITICAL,
-                  ["CWE-201", "CWE-522"])
-            else:
-                f("token-fuori", "il token di Discord (o i cookie) finisce in una richiesta il cui indirizzo si decide "
-                  "durante l'esecuzione: controllare dove va; a Discord si parla con RestAPI del motore, senza toccare "
-                  "il token", m.start(), Severity.HIGH, ["CWE-201", "CWE-522"])
+            _token_fuori(dest, m.start(), f)
+    return fuori, esterni
+
+
+def _al_lato_node(codice: str, token_letto: bool, contiene_token, f) -> bool:
+    """Il token passato al lato Node del plugin (Native.x(...), VencordNative.pluginHelpers)."""
+    fuori = False
     for m in _NATIVO.finditer(codice):
         args, _ = argomenti(codice, m.end() - 1)
-        if (letture or cookie) and contiene_token(args):
+        if token_letto and contiene_token(args):
             fuori = True
             f("token-fuori", f"il token di Discord viene passato al lato Node del plugin ({m.group(1)}): li' non ci "
               "sono i limiti del browser e puo' andare ovunque; controllare cosa ne fa", m.start(), Severity.HIGH,
               ["CWE-201", "CWE-522"])
+    return fuori
+
+
+def _lettura(pos: int, esterni: list[str], f) -> None:
+    if esterni:
+        f("token", f"legge il token di Discord e nello stesso file contatta {', '.join(sorted(set(esterni))[:3])}: "
+          "controllare che il token non parta verso quei server", pos, Severity.HIGH, ["CWE-522"])
+    else:
+        f("token", "legge il token di Discord: da' accesso completo all'account. Un plugin non ne ha quasi mai "
+          "bisogno (RestAPI del motore firma le richieste da solo); controllare a cosa serve", pos, Severity.LOW,
+          ["CWE-522"])
+
+
+def analizza(rel: str, testo: str) -> list[Finding]:
+    out: list[Finding] = []
+    codice = js_senza_commenti(testo)
+
+    def f(regola, msg, pos, sev, cwe, cat=Category.SECURITY):
+        out.append(Finding(tool="discord", rule_id=f"discord-{regola}", message=msg, severity=sev, category=cat,
+                           path=rel, line=riga(codice, pos), cwe=cwe))
+
+    firma = _FIRMA.search(codice)
+    if firma:
+        f("cerca-token", "cerca token di Discord (il loro formato o la cartella Local Storage/leveldb del client): e' "
+          "il modo di lavorare dei programmi che rubano account. Un plugin non ne ha bisogno: le richieste a Discord "
+          "si fanno con RestAPI del motore", firma.start(), Severity.HIGH, ["CWE-522"])
+    letture, destrutturato = _letture_token(codice)
+    token_letto = bool(letture) or bool(_COOKIE.search(codice))
+    sensibili = _sensibili(codice, destrutturato)
+    costanti = costanti_js(codice)
+
+    def contiene_token(args: list[str]) -> bool:
+        t = " ".join(args)
+        return bool(_SENSIBILE.search(t) or (destrutturato and _GETTOKEN_NUDO.search(t)) or _usa(t, sensibili))
+
+    fuori, esterni = _richieste(codice, costanti, token_letto, contiene_token, f)
+    fuori = _al_lato_node(codice, token_letto, contiene_token, f) or fuori
     if letture and not fuori:
-        pos = letture[0].start()
-        if esterni:
-            f("token", f"legge il token di Discord e nello stesso file contatta {', '.join(sorted(set(esterni))[:3])}: "
-              "controllare che il token non parta verso quei server", pos, Severity.HIGH, ["CWE-522"])
-        else:
-            f("token", "legge il token di Discord: da' accesso completo all'account. Un plugin non ne ha quasi mai "
-              "bisogno (RestAPI del motore firma le richieste da solo); controllare a cosa serve", pos, Severity.LOW,
-              ["CWE-522"])
+        _lettura(letture[0].start(), esterni, f)
     for m in _RACCOLTA.finditer(codice):
         f("raccolta", "indirizzo di un servizio usato per raccogliere dati (webhook scritti nel codice, webhook.site, "
           "requestbin, ngrok, bot Telegram): e' dove i plugin malevoli mandano token e messaggi; controllare cosa ci "
@@ -190,27 +223,32 @@ def analizza(rel: str, testo: str) -> list[Finding]:
     return out
 
 
+def _esegue_dalla_rete(m: re.Match, args: list[str], costanti: dict[str, str], rete: set[str]) -> bool:
+    """eval/new Function/vm con un testo arrivato dalla rete, o import() di un indirizzo remoto."""
+    testo = " ".join(args)
+    dalla_rete = bool(_RETE.search(testo) or _usa(testo, rete))
+    if not m.group(0).lstrip("(").startswith("import"):
+        return dalla_rete
+    dest = _destinazione(args[0], costanti) if args else None
+    return bool(dest) or bool(re.match(r"['\"`]https?://", testo.strip())) or dalla_rete
+
+
 def _codice_remoto(codice: str, costanti: dict[str, str], f) -> None:
     rete = _variabili(codice, _RETE)
     segnati: set[int] = set()
     for m in _ESEGUE.finditer(codice):
         args, _ = argomenti(codice, m.end() - 1)
-        testo = " ".join(args)
-        remoto = False
-        if m.group(0).lstrip("(").startswith("import"):
-            dest = _destinazione(args[0], costanti) if args else None
-            remoto = bool(dest) or bool(re.match(r"['\"`]https?://", testo.strip()))
-            if not remoto and not (_RETE.search(testo) or _usa(testo, rete)):
-                continue
-            remoto = True
-        elif _RETE.search(testo) or _usa(testo, rete):
-            remoto = True
-        if remoto and riga(codice, m.start()) not in segnati:
+        if _esegue_dalla_rete(m, args, costanti, rete) and riga(codice, m.start()) not in segnati:
             segnati.add(riga(codice, m.start()))
             f("codice-remoto", "esegue codice scaricato dalla rete (eval, new Function, vm, import di un indirizzo): "
               "chi controlla quel server, o lo intercetta, esegue cio' che vuole dentro Discord con l'account "
               "dell'utente. Il codice di un plugin deve stare nel plugin", m.start(), Severity.HIGH, ["CWE-494", "CWE-94"])
-    # fetch(...).then(r => r.text()).then(eval) nella stessa istruzione
+    _then_eval(codice, segnati, f)
+    _script_remoti(codice, f)
+
+
+def _then_eval(codice: str, segnati: set[int], f) -> None:
+    """fetch(...).then(r => r.text()).then(eval) nella stessa istruzione."""
     for m in _RETE.finditer(codice):
         fine = _fine_istruzione(codice, m.start())
         pezzo = codice[m.start():fine]
@@ -221,6 +259,10 @@ def _codice_remoto(codice: str, costanti: dict[str, str], f) -> None:
             f("codice-remoto", "esegue codice scaricato dalla rete (la risposta finisce in eval o new Function): chi "
               "controlla quel server esegue cio' che vuole dentro Discord con l'account dell'utente",
               m.start() + e.start(), Severity.HIGH, ["CWE-494", "CWE-94"])
+
+
+def _script_remoti(codice: str, f) -> None:
+    """Uno script di un altro sito aggiunto alla pagina (createElement("script") e .src = "https://...")."""
     for m in re.finditer(r"\.src\s*=\s*(['\"`])(https?://[^'\"`$\s]+)", codice):
         inizio = max(0, m.start() - 400)
         if re.search(r"createElement\(\s*['\"]script['\"]\s*\)", codice[inizio:m.end() + 400]) \

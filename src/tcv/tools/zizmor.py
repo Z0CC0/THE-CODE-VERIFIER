@@ -36,6 +36,29 @@ def _workflow(f: str) -> bool:
         "action.yml", "action.yaml", "dependabot.yml", "dependabot.yaml")
 
 
+def _gravita(det: dict) -> Severity:
+    sev = _GRAVITA.get(str(det.get("severity", "")).lower(), Severity.LOW)
+    if str(det.get("confidence", "")).lower() == "low" and sev.rank > Severity.INFO.rank:
+        sev = sev.lowered(1)  # zizmor stesso non ne e' sicuro
+    return sev
+
+
+def _posizione(x: dict, ctx: ProjectContext) -> tuple[str | None, int | None, str]:
+    """File, riga (da 1) e nota della posizione principale di un risultato."""
+    locs = x.get("locations") or []
+    loc: dict = next((l for l in locs if (l.get("symbolic") or {}).get("kind") == "Primary"), locs[0] if locs else {})
+    sym, conc = loc.get("symbolic") or {}, (loc.get("concrete") or {}).get("location") or {}
+    rel = _percorso(sym, ctx)
+    riga = (conc.get("start_point") or {}).get("row")
+    return rel, riga + 1 if isinstance(riga, int) else None, sym.get("annotation") or ""
+
+
+def _percorso(sym: dict, ctx: ProjectContext) -> str | None:
+    chiave = (sym.get("key") or {})
+    percorso = (chiave.get("Local") or {}).get("verbatim_path") or (chiave.get("Local") or {}).get("given_path")
+    return ctx.rel(str(ctx.root / str(percorso).replace("\\", "/"))) if percorso else None
+
+
 def parse_zizmor(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text or "[]")
@@ -45,23 +68,13 @@ def parse_zizmor(text: str, ctx: ProjectContext) -> list[Finding]:
     for x in data or []:
         if x.get("ignored"):
             continue
-        det = x.get("determinations") or {}
-        sev = _GRAVITA.get(str(det.get("severity", "")).lower(), Severity.LOW)
-        if str(det.get("confidence", "")).lower() == "low" and sev.rank > Severity.INFO.rank:
-            sev = sev.lowered(1)  # zizmor stesso non ne e' sicuro
-        locs = x.get("locations") or []
-        loc: dict = next((l for l in locs if (l.get("symbolic") or {}).get("kind") == "Primary"), locs[0] if locs else {})
-        sym, conc = loc.get("symbolic") or {}, (loc.get("concrete") or {}).get("location") or {}
-        chiave = (sym.get("key") or {})
-        percorso = (chiave.get("Local") or {}).get("verbatim_path") or (chiave.get("Local") or {}).get("given_path")
-        rel = ctx.rel(str(ctx.root / str(percorso).replace("\\", "/"))) if percorso else None
-        riga = (conc.get("start_point") or {}).get("row")
+        sev = _gravita(x.get("determinations") or {})
+        rel, riga, nota = _posizione(x, ctx)
         ident = str(x.get("ident") or "?")
-        nota = sym.get("annotation") or ""
         out.append(Finding(tool="zizmor", rule_id=ident,
                            message=f"{x.get('desc') or ident}" + (f": {nota}" if nota else ""),
                            severity=sev, category=Category.SUPPLY_CHAIN if ident in _CATENA else Category.SECURITY,
-                           path=rel, line=riga + 1 if isinstance(riga, int) else None, cwe=list(_CWE.get(ident, []))))
+                           path=rel, line=riga, cwe=list(_CWE.get(ident, []))))
     return out
 
 

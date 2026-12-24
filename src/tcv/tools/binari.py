@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from pathlib import Path, PurePosixPath
 
-from tcv.binari import formato, leggi, testi
+from tcv.binari import Binario, formato, leggi, testi
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
@@ -83,76 +83,128 @@ def analizza(rel: str, dati: bytes, dentro: str = "") -> list[Finding]:
     b = leggi(dati)
     if not b.formato:
         return []
+    chi = _chi(b, dentro)
     out: list[Finding] = []
+    for regola in (_protezioni, _amministratore, _non_firmato, _percorsi_scrivibili, _capacita, _impacchettato,
+                   _segreti):
+        out += regola(rel, b, chi, dati)
+    return out
+
+
+def _chi(b: Binario, dentro: str) -> str:
+    """Come si nomina il file nei messaggi: "programma PE a 64 bit (.NET) (Payload/App.app/App)"."""
     nome_formato = "Mach-O" if b.formato == "macho" else b.formato.upper()
-    chi = f"{'libreria' if b.tipo == 'libreria' else 'programma'} {nome_formato} a {b.bit} bit" + (
+    return f"{'libreria' if b.tipo == 'libreria' else 'programma'} {nome_formato} a {b.bit} bit" + (
         " (.NET)" if b.dotnet else "") + (f" ({dentro})" if dentro else "")
+
+
+def _protezioni(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
     spente = [n for n, attiva in b.protezioni.items() if not attiva]
-    if spente:
-        gravi = [n for n in spente if n in ("ASLR", "DEP", "NX") or (n == "PIE" and b.formato == "macho")]
-        sev = Severity.MEDIUM if gravi else (Severity.LOW if b.formato == "elf" else Severity.INFO)
-        out.append(_f(rel, "binario-protezioni", f"{chi}: protezioni spente: {', '.join(spente)}"
-                      + (" (gli attacchi alla memoria diventano piu' facili: si attivano con le opzioni del "
-                         "compilatore e del linker)" if gravi else ""), sev, cwe=["CWE-693"]))
-    if b.formato == "pe" and re.search(rb"requestedExecutionLevel\s+level=[\"']requireAdministrator", dati):
-        out.append(_f(rel, "binario-amministratore", f"{chi} chiede sempre i permessi di amministratore (manifest "
-                      "requireAdministrator): ogni suo difetto vale per tutto il computer; chiederli solo quando servono",
-                      Severity.INFO, cwe=["CWE-250"]))
-    if b.formato == "pe" and b.tipo == "eseguibile" and not b.firmato:
-        out.append(_f(rel, "binario-non-firmato", f"{chi} senza firma digitale: chi lo scarica non puo' "
-                      "verificare chi l'ha fatto e Windows lo segnala (SmartScreen)", Severity.LOW,
-                      cwe=["CWE-347"]))
-    if b.formato == "macho" and b.tipo == "eseguibile":
-        if not b.firmato:
-            out.append(_f(rel, "binario-non-firmato", f"{chi} senza firma: sui Mac con Apple Silicon non parte "
-                          "nemmeno, e chi lo scarica non puo' verificare chi l'ha fatto", Severity.LOW,
-                          cwe=["CWE-347"]))
-        elif b.firma_adhoc:
-            out.append(_f(rel, "binario-non-firmato", f"{chi} firmato solo ad-hoc (senza certificato di uno "
-                          "sviluppatore): macOS lo blocca se viene scaricato da internet (Gatekeeper)",
-                          Severity.INFO, cwe=["CWE-347"]))
-    if b.formato == "macho":
-        scrivibili = [(p, _percorso_scrivibile(p)) for p in [*b.rpath, *b.librerie]]
-        scrivibili = [(p, chi_scrive) for p, chi_scrive in scrivibili if chi_scrive]
-        if scrivibili:
-            tutti = [p for p, c in scrivibili if c == "tutti"]
-            elenco_p = ", ".join(p for p, _ in scrivibili[:4]) + (" ..." if len(scrivibili) > 4 else "")
-            out.append(_f(rel, "binario-percorso-scrivibile",
-                          f"{chi} cerca librerie in {elenco_p}: "
-                          + ("cartelle che chiunque puo' scrivere, o percorsi relativi alla cartella da cui parte, "
-                             "quindi un altro programma puo' mettere li' una libreria che verra' caricata al posto "
-                             "di quella vera (dylib hijacking)" if tutti else
-                             "cartelle che l'utente scrive senza essere amministratore (Homebrew): un programma "
-                             "dell'utente puo' sostituire la libreria. Meglio @rpath dentro l'app"),
-                          Severity.MEDIUM if tutti else Severity.LOW, cwe=["CWE-426"]))
+    if not spente:
+        return []
+    gravi = [n for n in spente if n in ("ASLR", "DEP", "NX") or (n == "PIE" and b.formato == "macho")]
+    sev = Severity.MEDIUM if gravi else (Severity.LOW if b.formato == "elf" else Severity.INFO)
+    return [_f(rel, "binario-protezioni", f"{chi}: protezioni spente: {', '.join(spente)}"
+               + (" (gli attacchi alla memoria diventano piu' facili: si attivano con le opzioni del "
+                  "compilatore e del linker)" if gravi else ""), sev, cwe=["CWE-693"])]
+
+
+def _amministratore(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
+    if b.formato != "pe" or not re.search(rb"requestedExecutionLevel\s+level=[\"']requireAdministrator", dati):
+        return []
+    return [_f(rel, "binario-amministratore", f"{chi} chiede sempre i permessi di amministratore (manifest "
+               "requireAdministrator): ogni suo difetto vale per tutto il computer; chiederli solo quando servono",
+               Severity.INFO, cwe=["CWE-250"])]
+
+
+def _non_firmato(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
+    if b.tipo != "eseguibile":
+        return []
+    if b.formato == "pe" and not b.firmato:
+        return [_f(rel, "binario-non-firmato", f"{chi} senza firma digitale: chi lo scarica non puo' "
+                   "verificare chi l'ha fatto e Windows lo segnala (SmartScreen)", Severity.LOW, cwe=["CWE-347"])]
+    if b.formato != "macho":
+        return []
+    if not b.firmato:
+        return [_f(rel, "binario-non-firmato", f"{chi} senza firma: sui Mac con Apple Silicon non parte "
+                   "nemmeno, e chi lo scarica non puo' verificare chi l'ha fatto", Severity.LOW, cwe=["CWE-347"])]
+    if b.firma_adhoc:
+        return [_f(rel, "binario-non-firmato", f"{chi} firmato solo ad-hoc (senza certificato di uno "
+                   "sviluppatore): macOS lo blocca se viene scaricato da internet (Gatekeeper)",
+                   Severity.INFO, cwe=["CWE-347"])]
+    return []
+
+
+def _percorsi_scrivibili(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
+    if b.formato != "macho":
+        return []
+    scrivibili = [(p, _percorso_scrivibile(p)) for p in [*b.rpath, *b.librerie]]
+    scrivibili = [(p, chi_scrive) for p, chi_scrive in scrivibili if chi_scrive]
+    if not scrivibili:
+        return []
+    tutti = [p for p, c in scrivibili if c == "tutti"]
+    elenco_p = ", ".join(p for p, _ in scrivibili[:4]) + (" ..." if len(scrivibili) > 4 else "")
+    return [_f(rel, "binario-percorso-scrivibile",
+               f"{chi} cerca librerie in {elenco_p}: "
+               + ("cartelle che chiunque puo' scrivere, o percorsi relativi alla cartella da cui parte, "
+                  "quindi un altro programma puo' mettere li' una libreria che verra' caricata al posto "
+                  "di quella vera (dylib hijacking)" if tutti else
+                  "cartelle che l'utente scrive senza essere amministratore (Homebrew): un programma "
+                  "dell'utente puo' sostituire la libreria. Meglio @rpath dentro l'app"),
+               Severity.MEDIUM if tutti else Severity.LOW, cwe=["CWE-426"])]
+
+
+def _capacita(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
+    """Le capacita' lette dalle funzioni importate (i programmi .NET non importano le funzioni di sistema)."""
     fn = b.funzioni
-    if b.formato == "macho" and fn & _MAC_PORTA and fn & _MAC_SCRIVE and fn & _MAC_THREAD:
+    if b.formato == "macho":
+        return _capacita_mac(rel, fn, chi)
+    if b.dotnet:
+        return []
+    return _capacita_windows_linux(rel, fn, chi)
+
+
+def _capacita_mac(rel: str, fn: set[str], chi: str) -> list[Finding]:
+    if not (fn & _MAC_PORTA and fn & _MAC_SCRIVE and fn & _MAC_THREAD):
+        return []
+    return [_f(rel, "binario-iniezione", f"{chi}: puo' scrivere nella memoria di altri processi e "
+               f"avviarvi codice ({', '.join(sorted(fn & (_MAC_PORTA | _MAC_SCRIVE | _MAC_THREAD)))}): "
+               "da verificare che serva", Severity.MEDIUM, cwe=["CWE-506"])]
+
+
+def _capacita_windows_linux(rel: str, fn: set[str], chi: str) -> list[Finding]:
+    out = []
+    if (fn & _INIEZIONE_A == _INIEZIONE_A and fn & _INIEZIONE_B) or {"ptrace", "process_vm_writev"} <= fn:
+        usate = sorted((fn & (_INIEZIONE_A | _INIEZIONE_B)) or {"ptrace", "process_vm_writev"})
         out.append(_f(rel, "binario-iniezione", f"{chi}: puo' scrivere nella memoria di altri processi e "
-                      f"avviarvi codice ({', '.join(sorted(fn & (_MAC_PORTA | _MAC_SCRIVE | _MAC_THREAD)))}): "
-                      "da verificare che serva", Severity.MEDIUM, cwe=["CWE-506"]))
-    if not b.dotnet and b.formato != "macho":
-        if (fn & _INIEZIONE_A == _INIEZIONE_A and fn & _INIEZIONE_B) or {"ptrace", "process_vm_writev"} <= fn:
-            usate = sorted((fn & (_INIEZIONE_A | _INIEZIONE_B)) or {"ptrace", "process_vm_writev"})
-            out.append(_f(rel, "binario-iniezione", f"{chi}: puo' scrivere nella memoria di altri processi e "
-                          f"avviarvi codice ({', '.join(usate)}): da verificare che serva", Severity.MEDIUM,
-                          cwe=["CWE-506"]))
-        if fn & _GANCI and fn & _TASTI:
-            out.append(_f(rel, "binario-tasti", f"{chi}: puo' leggere i tasti premuti in tutto il sistema "
-                          f"({', '.join(sorted(fn & (_GANCI | _TASTI)))}): scorciatoie globali o registrazione "
-                          "dei tasti", Severity.LOW, cwe=["CWE-506"]))
-        if fn & _SCARICA or (fn & _RETE and fn & _ESEGUE):
-            out.append(_f(rel, "binario-scarica-esegue", f"{chi}: puo' scaricare file e avviare programmi "
-                          f"({', '.join(sorted(fn & (_RETE | _ESEGUE)))}): un aggiornamento automatico deve "
-                          "controllare firma o impronta di cio' che scarica", Severity.LOW, cwe=["CWE-494"]))
+                      f"avviarvi codice ({', '.join(usate)}): da verificare che serva", Severity.MEDIUM,
+                      cwe=["CWE-506"]))
+    if fn & _GANCI and fn & _TASTI:
+        out.append(_f(rel, "binario-tasti", f"{chi}: puo' leggere i tasti premuti in tutto il sistema "
+                      f"({', '.join(sorted(fn & (_GANCI | _TASTI)))}): scorciatoie globali o registrazione "
+                      "dei tasti", Severity.LOW, cwe=["CWE-506"]))
+    if fn & _SCARICA or (fn & _RETE and fn & _ESEGUE):
+        out.append(_f(rel, "binario-scarica-esegue", f"{chi}: puo' scaricare file e avviare programmi "
+                      f"({', '.join(sorted(fn & (_RETE | _ESEGUE)))}): un aggiornamento automatico deve "
+                      "controllare firma o impronta di cio' che scarica", Severity.LOW, cwe=["CWE-494"]))
+    return out
+
+
+def _impacchettato(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
     packer = next((_IMPACCHETTATI[s.nome.lower()] for s in b.sezioni if s.nome.lower() in _IMPACCHETTATI), None)
     densa = next((s for s in b.sezioni if s.eseguibile and s.entropia > 7.2 and s.dimensione > 4096), None)
-    if packer or densa:
-        come = f"compresso con {packer}" if packer and packer != "?" else (
-            f"sezione di codice {densa.nome} quasi casuale (entropia {densa.entropia})" if densa else "impacchettato")
-        out.append(_f(rel, "binario-impacchettato", f"{chi} {come}: il codice vero compare solo quando parte, "
-                      "quindi non si puo' controllare (ed e' cio' che fanno anche i malware)", Severity.LOW,
-                      cwe=["CWE-656"]))
+    if not (packer or densa):
+        return []
+    come = f"compresso con {packer}" if packer and packer != "?" else (
+        f"sezione di codice {densa.nome} quasi casuale (entropia {densa.entropia})" if densa else "impacchettato")
+    return [_f(rel, "binario-impacchettato", f"{chi} {come}: il codice vero compare solo quando parte, "
+               "quindi non si puo' controllare (ed e' cio' che fanno anche i malware)", Severity.LOW,
+               cwe=["CWE-656"])]
+
+
+def _segreti(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
     from tcv.tools.secrets import check_line
+    out = []
     visti = set()
     for s in testi(dati):
         trovato = check_line(s)

@@ -1,6 +1,6 @@
 """Result cache: reuse a tool's findings when nothing it reads has changed.
 
-Opt-in (`--cache`, `[cache] enabled = true` or `TCV_CACHE=1`). Only tools
+On by default (off with `--no-cache`, `[cache] enabled = false` or `TCV_CACHE=0`). Only tools
 marked `cacheable` use it: local and deterministic, no rule feeds or
 vulnerability databases that update on their own.
 
@@ -33,12 +33,8 @@ _ENTRY = re.compile(r"[0-9a-f]{64}\.json")
 
 
 def default_cache_dir() -> Path:
-    if sys.platform.startswith("win"):
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-        return base / "THE-CODE-VERIFIER" / "cache"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Caches" / "THE-CODE-VERIFIER"
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "the-code-verifier"
+    from tcv import luoghi
+    return luoghi.cache()
 
 
 def project_fingerprint(ctx: ProjectContext, extra: dict | None = None) -> str:

@@ -162,14 +162,8 @@ def system() -> tuple[str, str]:
 
 
 def tools_dir() -> Path:
-    if os.environ.get("TCV_TOOLS_DIR"):
-        return Path(os.environ["TCV_TOOLS_DIR"]).expanduser()
-    if sys.platform.startswith("win"):
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-        return base / "THE-CODE-VERIFIER" / "strumenti"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "THE-CODE-VERIFIER" / "strumenti"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "the-code-verifier" / "strumenti"
+    from tcv import luoghi
+    return luoghi.strumenti()
 
 
 def available(tool: str) -> bool:
@@ -370,9 +364,50 @@ def place(tool: str, info: dict, staging: Path) -> dict:
     staging.rename(final)
     exe = _executable(final, CATALOG[tool].binary, info["file"])
     manifest = _manifest()
-    manifest[tool] = {**info, "percorso": str(exe)}
+    manifest[tool] = {**info, "percorso": str(exe), "impronta_eseguibile": _impronta(exe)}
     (root / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return manifest[tool]
+
+
+def _impronta(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for blocco in iter(lambda: fh.read(1 << 20), b""):
+            h.update(blocco)
+    return h.hexdigest()
+
+
+def verifica_integrita() -> dict[str, str]:
+    """Strumento -> "integro", "alterato" (l'eseguibile non e' piu' quello installato), "mancante" o
+    "senza impronta" (installato prima che TCV la registrasse: si rimedia con tcv setup --aggiorna)."""
+    out = {}
+    for tool, info in _manifest().items():
+        if not isinstance(info, dict):
+            continue
+        exe = Path(info.get("percorso", ""))
+        if not exe.is_file():
+            out[tool] = "mancante"
+        elif not info.get("impronta_eseguibile"):
+            out[tool] = "senza impronta"
+        else:
+            out[tool] = "integro" if _impronta(exe) == info["impronta_eseguibile"] else "alterato"
+    return out
+
+
+def aggiornamenti() -> dict[str, tuple[str, str]]:
+    """Strumento scaricato -> (versione installata, ultima pubblicata), solo quelli con una versione nuova o
+    senza impronta dell'eseguibile."""
+    out = {}
+    for tool, info in installed().items():
+        if tool not in CATALOG:
+            continue
+        try:
+            ultima = latest(tool)["versione"]
+        except DownloadError:
+            continue
+        if ultima != info.get("versione") or not info.get("impronta_eseguibile"):
+            out[tool] = (str(info.get("versione")), str(ultima))
+    return out
 
 
 def remove(tool: str) -> bool:

@@ -71,6 +71,23 @@ def parse_capa(text: str, rel: str) -> list[Finding]:
     return out
 
 
+def _memoria(file: Path, versione: str) -> Path | None:
+    """Dove si tiene il risultato di capa per questo file (impronta del contenuto + versione di capa): un
+    programma grande si analizza una volta sola, finche' non cambia."""
+    import hashlib
+
+    from tcv import luoghi
+    try:
+        h = hashlib.sha256()
+        with file.open("rb") as fh:
+            for blocco in iter(lambda: fh.read(1 << 20), b""):
+                h.update(blocco)
+    except OSError:
+        return None
+    sicura = "".join(c for c in versione if c.isalnum() or c in ".-_")[:40] or "x"  # niente caratteri strani nel nome
+    return luoghi.cache() / "capa" / f"{h.hexdigest()}-{sicura}.json"
+
+
 class Capa(Tool):
     name = "capa"
     description = "Programmi compilati: legge il codice macchina e riconosce iniezioni, registrazione dei tasti, " \
@@ -111,14 +128,22 @@ class Capa(Tool):
             (candidati if dim <= limite else grandi).append((rel, dim))
         out: list[Finding] = []
         letti, errori = 0, []
+        versione = (self.version(exe) or "?").replace(" ", "_")
         for rel, _ in candidati[:MAX_FILE]:
-            res = run([exe, "-j", str(ctx.root / rel)], cwd=workdir, timeout=min(cfg.timeout, 900))
-            if res.timed_out or res.returncode != 0 or not res.stdout.strip().startswith("{"):
-                motivo = "tempo scaduto" if res.timed_out else first_line(res.stderr) or f"uscita {res.returncode}"
-                errori.append(f"{rel}: {motivo}")
-                continue
+            memo = _memoria(ctx.root / rel, versione)
+            testo = memo.read_text(encoding="utf-8") if memo and memo.is_file() else None
+            if testo is None:
+                res = run([exe, "-j", str(ctx.root / rel)], cwd=workdir, timeout=min(cfg.timeout, 900))
+                if res.timed_out or res.returncode != 0 or not res.stdout.strip().startswith("{"):
+                    motivo = "tempo scaduto" if res.timed_out else first_line(res.stderr) or f"uscita {res.returncode}"
+                    errori.append(f"{rel}: {motivo}")
+                    continue
+                testo = res.stdout
+                if memo:
+                    memo.parent.mkdir(parents=True, exist_ok=True)
+                    memo.write_text(testo, encoding="utf-8")
             letti += 1
-            out += parse_capa(res.stdout, rel)
+            out += parse_capa(testo, rel)
         if candidati and not letti:
             raise ToolFailure("; ".join(errori[:3]))
         dettagli = [f"{letti} programmi letti"]

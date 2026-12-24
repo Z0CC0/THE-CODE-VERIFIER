@@ -346,3 +346,39 @@ def leggi(utente=Depends(get_current_user)):
 def cancella(id: int, utente=Depends(get_current_user)):
     cancella_nota(id, proprietario=utente)
 '''
+
+[numero-nan]
+titolo = "Numeri decimali della richiesta che accettano nan e inf"
+significa = """
+Un valore che arriva da una richiesta diventa un numero decimale senza rifiutare nan e inf: float() sul corpo
+JSON o sui parametri, un parametro float di una route FastAPI, o un campo float di un modello Pydantic che una
+route riceve, senza allow_inf_nan=False. TCV segue i dati della richiesta anche nelle funzioni dello stesso
+file a cui la route li passa.
+"""
+perche = """
+float("nan") e float("inf") sono validi, e il JSON letto da Python accetta anche NaN e Infinity scritti cosi'.
+Un NaN rende falso ogni confronto: un controllo "se l'importo supera il massimo rifiuta" lo lascia passare, e
+poi il NaN entra in totali, medie, rischio e salvataggi. Con inf un limite non serve piu' a niente. Di solito il
+danno e' un risultato senza senso per chi ha mandato il valore; diventa grave se il numero decide un importo,
+un permesso o un limite.
+"""
+correggi = """
+Dopo float() controllare con math.isfinite e rispondere 400 se non lo e'. In FastAPI e Pydantic mettere
+allow_inf_nan=False nel Field, nel Query o Path, oppure model_config = ConfigDict(allow_inf_nan=False) per tutto
+il modello.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.post("/api/proiezione")
+def proiezione(corpo: dict = Body(default={})):
+    capitale = float(corpo.get("capitale", 1000.0))
+    return calcola(capitale)
+'''
+corretto = '''
+@app.post("/api/proiezione")
+def proiezione(corpo: dict = Body(default={})):
+    capitale = float(corpo.get("capitale", 1000.0))
+    if not math.isfinite(capitale) or capitale <= 0:
+        raise HTTPException(400, "capitale deve essere un numero positivo")
+    return calcola(capitale)
+'''

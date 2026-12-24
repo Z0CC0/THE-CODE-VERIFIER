@@ -442,3 +442,65 @@ app.post('/hook', (req, res) => {
 """
     out = sorted((f.line, f.severity) for f in analizza_js("a.js", codice) if f.rule_id == "confronto-non-costante")
     assert out == [(7, Severity.MEDIUM), (8, Severity.LOW)]
+
+
+# ------------------------------------------------------------------ numero-nan (punto 6)
+def test_numero_nan_fastapi_e_pydantic(tmp_path):
+    _scrivi(tmp_path, {
+        "modelli.py": """
+from pydantic import BaseModel, ConfigDict, Field, confloat
+class Riga(BaseModel):
+    prezzo: float
+    quantita: int
+class Ordine(BaseModel):
+    righe: list[Riga]
+    sconto: float | None = None
+class Sicuro(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    prezzo: float
+class Campo(BaseModel):
+    prezzo: float = Field(allow_inf_nan=False)
+    peso: confloat(gt=0, allow_inf_nan=False)
+class SoloRisposta(BaseModel):
+    media: float
+""",
+        "api.py": """
+import math
+from fastapi import FastAPI, Body, Query, Request
+from modelli import Ordine, Sicuro, Campo
+app = FastAPI()
+
+@app.post("/ordine")
+def ordine(o: Ordine, s: Sicuro, c: Campo):
+    return {}
+
+@app.get("/elenco")
+def elenco(minimo: float | None = None, massimo: float = Query(0, allow_inf_nan=False), n: int = 10):
+    return []
+
+@app.post("/proiezione")
+def proiezione(id: int, corpo: dict = Body(default={})):
+    return calcola(id, corpo)
+
+def calcola(id, corpo):
+    capitale = float(corpo.get("capitale", 1000.0))
+    righe = [float(v) for v in corpo.get("valori") or []]
+    return capitale
+
+@app.post("/controllato")
+async def controllato(request: Request):
+    dati = await request.json()
+    x = float(dati["x"])
+    if not math.isfinite(x):
+        raise ValueError
+    return x
+
+@app.get("/interno")
+def interno():
+    return float(LEGGI_FILE())
+""",
+    })
+    out = sorted((f.path, f.line, f.message.split(":")[0]) for f in _lancia("web", tmp_path) if f.rule_id == "numero-nan")
+    assert [(p, r) for p, r, _ in out] == [("api.py", 12), ("api.py", 20), ("modelli.py", 3), ("modelli.py", 6)]
+    assert "minimo" in next(m for p, r, m in out if r == 12) and "massimo" not in next(m for p, r, m in out if r == 12)
+    assert "2 in calcola" in next(m for p, r, m in out if r == 20)

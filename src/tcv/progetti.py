@@ -286,7 +286,7 @@ def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
 
 _SEMPRE = {"secret", "dependency", "supply-chain"}  # contano anche nei collaudi (vedi scoring)
 _CORREGGIBILI = {"unpinned-action", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
-                 "artipacked"}  # artipacked (zizmor): tcv fix aggiunge persist-credentials: false
+                 "artipacked", "mql-esito-ignorato"}  # artipacked (zizmor): tcv fix aggiunge persist-credentials
 
 
 def _correggibile(f: dict) -> bool:

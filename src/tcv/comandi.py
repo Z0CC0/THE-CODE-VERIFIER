@@ -816,6 +816,22 @@ def _risultati_leggi(ctx, p):
     return _cosa(p["risultato"])
 
 
+def _risultati_attestato(ctx, p):
+    from tcv import attestato
+    try:
+        testo = attestato.crea(ctx.dati / REPORT_DIR, p.get("nome"))
+    except ValueError:
+        return {"text": "attestato non scritto: nessuna scansione (prima «scansioni.esegui» o tcv verifica)",
+                "data": {"file": None}}
+    path = ctx.dati / REPORT_DIR / "attestato.html"
+
+    def scrivi(c):
+        _scrivi(path, testo)
+        return [path]
+    ctx.file_nuovi.append(scrivi)
+    return {"text": f"scritto attestato {REPORT_DIR}/attestato.html", "data": {"file": f"{REPORT_DIR}/attestato.html"}}
+
+
 def _risultati_esporta(ctx, p):
     from tcv.cli import FORMATS, _formats
 
@@ -1130,7 +1146,7 @@ def _strumenti_scarica(ctx, p):
                                     "impronta": i["impronta"]} for n, i, _ in pronti], "errori": errori}}
 
 
-REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
+REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
                        "vulnerable-dependency"]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
 
@@ -1364,6 +1380,11 @@ definisci("risultati.list", summary="i risultati dell'ultima scansione, dal piu'
 definisci("risultati.read", summary="un risultato con codice attorno, note e percorso dei dati",
           params={"risultato": _ref("risultato", "id, nome (strumento/regola percorso:riga) o inizio dell'id")},
           example={"risultato": "9e6e6d85"}, run=_risultati_leggi, read=True)
+definisci("risultati.attestato", summary="attestato di verifica da stampare per chi riceve il programma",
+          params={"nome": {"type": "string", "help": "nome del programma da mostrare (default: la cartella)"}},
+          example={"nome": "THE QUANT"}, run=_risultati_attestato,
+          notes=f"scrive {REPORT_DIR}/attestato.html dall'ultima scansione: punteggi, problemi per gravita', strumenti "
+               "con le versioni, impronte SHA-256 di report.json e sbom.cdx.json; si stampa o si salva in PDF")
 definisci("risultati.esporta", summary="riscrive il report dell'ultima scansione in altri formati",
           params={"formati": {"type": "string", "help": "separati da virgola: html, md, sarif, review, json, "
                                                             "dashboard (default: html,md)"}},

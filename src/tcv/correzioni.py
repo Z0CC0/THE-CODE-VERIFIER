@@ -197,6 +197,8 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
             out += _immagini(rel, _righe(root / rel), risolutori, note, _FROM, "unpinned-base-image")
         elif rel in ctx.iac.get("compose", []) and vuole("unpinned-compose-image"):
             out += _immagini(rel, _righe(root / rel), risolutori, note, _IMAGE, "unpinned-compose-image")
+        elif rel.lower().endswith((".mq4", ".mq5", ".mqh")) and vuole("mql-esito-ignorato"):
+            out += _mql_esiti(rel, _righe(root / rel), note)
     if vuole("vulnerable-dependency"):
         from tcv import correzioni_dipendenze
 
@@ -204,6 +206,50 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
         out += dip
         note += note_dip
     return out, note
+
+
+_MQL_ORDINE = re.compile(
+    r"^(?P<ind>\s*)(?P<chiamata>(?:(?P<ogg>\w+)\s*(?:\.|->)\s*)?(?P<nome>Buy|Sell|BuyLimit|SellLimit|BuyStop|SellStop"
+    r"|PositionOpen|PositionClose|PositionClosePartial|PositionModify|OrderOpen|OrderModify|OrderDelete|OrderSend"
+    r"|OrderClose|OrderCloseBy)\s*\((?P<args>.*)\))\s*;\s*(?P<commento>//.*)?$")
+_MQL4_FUNZIONI = {"OrderSend", "OrderClose", "OrderModify", "OrderDelete", "OrderCloseBy"}
+
+
+def _parentesi_bilanciate(testo: str) -> bool:
+    livello = 0
+    for c in testo:
+        livello += {"(": 1, ")": -1}.get(c, 0)
+        if livello < 0:
+            return False
+    return livello == 0
+
+
+def _mql_esiti(rel: str, righe: list[str], note: list[str]) -> list[Correzione]:
+    """Un ordine su una riga da solo (`trade.Buy(...);`) diventa `if(!trade.Buy(...)) Print(...)` con il codice
+    d'errore del broker. Le chiamate su piu' righe si lasciano e si elencano."""
+    out = []
+    mql4 = rel.lower().endswith(".mq4")
+    for n, riga in enumerate(righe, 1):
+        m = _MQL_ORDINE.match(riga)
+        if not m or not _parentesi_bilanciate(m.group("args")):
+            continue
+        ogg, nome, chiamata = m.group("ogg"), m.group("nome"), m.group("chiamata")
+        if ogg is None and nome not in _MQL4_FUNZIONI:
+            continue  # una funzione dell'EA con lo stesso nome
+        if ogg is not None:
+            nuovo = (f'if(!{chiamata}) Print("{nome} non riuscito: ", {ogg}.ResultRetcode(), " ", '
+                     f'{ogg}.ResultRetcodeDescription());')
+        elif nome == "OrderSend" and mql4:
+            nuovo = f'if({chiamata} < 0) Print("OrderSend non riuscito: ", GetLastError());'
+        elif nome == "OrderSend" and rel.lower().endswith(".mqh"):
+            note.append(f"{rel}:{n}: OrderSend in un .mqh (MQL4 o MQL5?): da sistemare a mano")
+            continue
+        else:
+            nuovo = f'if(!{chiamata}) Print("{nome} non riuscito: ", GetLastError());'
+        dopo = m.group("ind") + nuovo + (f"  {m.group('commento')}" if m.group("commento") else "")
+        out.append(Correzione(rel, n, riga, dopo, "mql-esito-ignorato",
+                              "l'EA sa se il broker ha rifiutato l'ordine e lo scrive nel registro"))
+    return out
 
 
 _CHECKOUT = re.compile(r"^(?P<ind>\s*)(?P<dash>-\s+)?uses:\s*['\"]?actions/checkout@")

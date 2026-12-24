@@ -93,6 +93,9 @@ def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
 
         deps = collect(result.context)
         fill_licenses(deps, result.context, project_python(result.root, result.config.untrusted))
+        if result.config.licenze_online:
+            from tcv.deps import fill_licenses_online
+            fill_licenses_online(deps)
         return write_sbom(path, deps, result.root.name, __version__, result.started)
 
     def write_dash(result, path):
@@ -421,6 +424,11 @@ def cmd_config(args) -> int:
     return 1 if args.strict and data["warnings"] else 0
 
 
+def cmd_attestato(args) -> int:
+    params = {"nome": args.nome} if args.nome else {}
+    return _registry_command("risultati.attestato", params, Path(args.path).resolve())
+
+
 def cmd_dottore(args) -> int:
     """Diagnosi: dove stanno i file, cosa manca, se gli strumenti scaricati sono ancora quelli installati."""
     import shutil as _sh
@@ -737,6 +745,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="aggiorna gli strumenti scaricati da TCV che hanno una versione nuova")
     st.set_defaults(func=cmd_setup)
 
+    at = sub.add_parser("attestato", help="attestato di verifica da stampare (dall'ultima verifica)")
+    at.add_argument("path", nargs="?", default=".")
+    at.add_argument("--nome", help="nome del programma da mostrare")
+    at.set_defaults(func=cmd_attestato)
+
     dt = sub.add_parser("dottore", help="controlla che TCV sia a posto: cartelle, strumenti, impronte, versione")
     dt.add_argument("--rete", action="store_true", help="controlla anche le versioni nuove (usa la rete)")
     dt.set_defaults(func=cmd_dottore)
@@ -764,7 +777,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config", "review", "setup", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

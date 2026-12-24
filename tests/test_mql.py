@@ -35,8 +35,11 @@ int start()
 '''
 
 
+DI_FILE = {"mql-senza-controllo-margine", "mql-livello-stop", "mql-trading-permesso"}  # una per EA, provate a parte
+
+
 def _regole(rel, testo):
-    return sorted((f.rule_id, f.line) for f in analizza(rel, testo))
+    return sorted((f.rule_id, f.line) for f in analizza(rel, testo) if f.rule_id not in DI_FILE)
 
 
 def test_mql5_rules():
@@ -46,7 +49,7 @@ def test_mql5_rules():
 
 
 def test_mql4_rules():
-    out = analizza("ea.mq4", MQL4)
+    out = [f for f in analizza("ea.mq4", MQL4) if f.rule_id not in DI_FILE]
     trovati = sorted((f.rule_id, f.line) for f in out)
     assert trovati == [("mql-dll", 1), ("mql-esito-ignorato", 6), ("mql-esito-ignorato", 8),
                        ("mql-magic-zero", 6), ("mql-senza-stop-loss", 6)]
@@ -70,3 +73,28 @@ def test_utf16_files_are_read(tmp_path):
     assert Mql().applicable(ctx)[0]
     findings, detail = Mql().scan(None, ctx, Config(), tmp_path)
     assert detail == "1 file MQL" and any(f.rule_id == "mql-senza-stop-loss" for f in findings)
+
+
+def test_whole_ea_rules():
+    ea = ("#include <Trade/Trade.mqh>\nCTrade trade;\nvoid OnTick() {\n  double sl = Bid - 50*_Point;\n"
+          "  while(conta < 3) {\n    trade.Buy(0.1, _Symbol, 0, sl, 0);\n  }\n  trade.SetDeviationInPoints(500);\n}\n")
+    regole = {f.rule_id: f.severity for f in analizza("ea.mq5", ea)}
+    assert regole["mql-senza-controllo-margine"] is Severity.LOW and regole["mql-livello-stop"] is Severity.INFO
+    assert regole["mql-trading-permesso"] is Severity.INFO and regole["mql-ordini-in-ciclo"] is Severity.MEDIUM
+    assert regole["mql-slittamento"] is Severity.LOW
+    sicuro = ("#include <Trade/Trade.mqh>\nCTrade trade;\nvoid OnTick() {\n"
+              "  if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)) return;\n"
+              "  double m; if(!OrderCalcMargin(ORDER_TYPE_BUY,_Symbol,0.1,Ask,m)) return;\n"
+              "  long lv = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL); double sl = Bid - lv*_Point;\n"
+              "  if(!trade.Buy(0.1, _Symbol, 0, sl, 0)) Print(trade.ResultRetcode());\n}\n")
+    assert {f.rule_id for f in analizza("ea.mq5", sicuro)} & (DI_FILE | {"mql-ordini-in-ciclo"}) == set()
+
+
+def test_python_trading_bots():
+    from tcv.tools.trading import analizza as bot
+    codice = ("import MetaTrader5 as mt5\nmt5.initialize(login=1, password='segreta123', server='x')\n"
+              "mt5.order_send(richiesta)\nr = mt5.order_send(altra)\n")
+    regole = sorted((f.rule_id, f.line, f.severity) for f in bot("bot.py", codice))
+    assert regole == [("trading-credenziali", 2, Severity.HIGH), ("trading-esito-ignorato", 3, Severity.MEDIUM),
+                      ("trading-retcode", 3, Severity.LOW)]
+    assert bot("altro.py", "print('ciao')\n") == []

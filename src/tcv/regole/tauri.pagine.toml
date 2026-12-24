@@ -328,3 +328,72 @@ corretto = '''
 [dependencies]
 tauri = { version = "2", features = [] }
 '''
+
+[tauri-comando-processo]
+titolo = "Un comando Tauri esegue un programma scelto dalla pagina"
+significa = """
+Una funzione #[tauri::command] riceve un testo dalla pagina e lo passa, senza confrontarlo con un elenco fisso,
+a Command::new (il programma da eseguire), a .arg/.args, a open::that/opener::open o alla shell del plugin.
+"""
+perche = """
+I comandi si chiamano da qualsiasi script della pagina. Se nella pagina finisce uno script estraneo (un XSS, un
+messaggio mostrato come HTML, un sito caricato nella finestra) chiama il comando con il programma o gli
+argomenti che vuole e li esegue sul computer di chi usa l'app.
+"""
+correggi = """
+Non passare mai il nome del programma dalla pagina. Per gli argomenti accettare solo valori di un elenco fisso
+(match sul testo ricevuto) o convertirli prima in un tipo che non e' testo (un numero, un enum).
+"""
+linguaggio = "rust"
+sbagliato = '''
+#[tauri::command]
+fn apri(programma: String) -> Result<(), String> {
+    std::process::Command::new(programma).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+'''
+corretto = '''
+#[tauri::command]
+fn apri(cosa: String) -> Result<(), String> {
+    let programma = match cosa.as_str() {
+        "note" => "notepad.exe",
+        "calcolatrice" => "calc.exe",
+        _ => return Err("programma non previsto".into()),
+    };
+    std::process::Command::new(programma).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+'''
+
+[tauri-comando-file]
+titolo = "Un comando Tauri usa un percorso scelto dalla pagina"
+significa = """
+Una funzione #[tauri::command] riceve un testo dalla pagina e lo usa come percorso di file (std::fs::read,
+write, remove_file, File::open...) senza risolverlo e controllare che resti nella cartella prevista.
+"""
+perche = """
+Con ../ o un percorso intero, uno script finito nella pagina legge o sovrascrive qualsiasi file che l'utente
+puo' toccare: chiavi SSH, configurazioni, documenti.
+"""
+correggi = """
+Unire il nome ricevuto alla cartella dell'app, chiamare canonicalize e rifiutare il percorso se non comincia
+(starts_with) con quella cartella; oppure accettare solo un nome senza / e senza .. .
+"""
+linguaggio = "rust"
+sbagliato = '''
+#[tauri::command]
+fn leggi(percorso: String) -> Result<String, String> {
+    std::fs::read_to_string(percorso).map_err(|e| e.to_string())
+}
+'''
+corretto = '''
+#[tauri::command]
+fn leggi(app: tauri::AppHandle, nome: String) -> Result<String, String> {
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?.canonicalize().map_err(|e| e.to_string())?;
+    let percorso = base.join(&nome).canonicalize().map_err(|e| e.to_string())?;
+    if !percorso.starts_with(&base) {
+        return Err("percorso fuori dalla cartella dell'app".into());
+    }
+    std::fs::read_to_string(percorso).map_err(|e| e.to_string())
+}
+'''

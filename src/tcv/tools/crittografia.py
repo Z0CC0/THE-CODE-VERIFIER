@@ -288,10 +288,40 @@ def _nome_di(codice: str, pos: int) -> str | None:
     return fun
 
 
+_TLS_JS = (
+    (re.compile(r"\brejectUnauthorized['\"]?\s*:\s*(?:false|0|!1)\b"), "rejectUnauthorized: false"),
+    (re.compile(r"\bNODE_TLS_REJECT_UNAUTHORIZED['\"]?\]?\s*=(?!=)\s*['\"`]?0['\"`]?"), "NODE_TLS_REJECT_UNAUTHORIZED = 0"),
+    (re.compile(r"\bstrictSSL['\"]?\s*:\s*false\b"), "strictSSL: false"),
+    (re.compile(r"\bcheckServerIdentity['\"]?\s*:\s*(?:\([^()]*\)|\w+)\s*=>\s*(?:undefined|null|\{\s*\})"),
+     "checkServerIdentity che non controlla nulla"),
+)
+_TLS_VECCHIO_JS = re.compile(r"\b(?:secureProtocol['\"]?\s*:\s*['\"`](?:SSLv[23]|TLSv1(?:_1)?)_(?:client_|server_)?method"
+                             r"|minVersion['\"]?\s*:\s*['\"`]TLSv1(?:\.1)?['\"`])")
+
+
+def _js_tls(rel: str, codice: str, out: list[Finding]) -> None:
+    """Controllo dei certificati spento (rejectUnauthorized, NODE_TLS_REJECT_UNAUTHORIZED, strictSSL,
+    checkServerIdentity vuoto) e protocolli vecchi (SSLv3, TLS 1.0 e 1.1)."""
+    for schema, cosa in _TLS_JS:
+        for m in schema.finditer(codice):
+            globale = cosa.startswith("NODE_TLS")
+            out.append(_f(rel, "tls-spento", f"{cosa}: il certificato del server non viene controllato"
+                          + (" in nessuna connessione del programma" if globale else "")
+                          + ", quindi chi sta in mezzo alla rete si finge il server e legge o cambia i dati (password, "
+                          "token). Per un server con un certificato fatto in casa passare quel certificato con "
+                          "l'opzione ca", Severity.HIGH if globale else Severity.MEDIUM, riga(codice, m.start()),
+                          ["CWE-295"]))
+    for m in _TLS_VECCHIO_JS.finditer(codice):
+        out.append(_f(rel, "tls-vecchio", "connessione con un protocollo vecchio (SSLv3, TLS 1.0 o 1.1): ha difetti noti "
+                      "che permettono di decifrare il traffico; usare almeno TLS 1.2 (il valore di Node se non si "
+                      "imposta nulla)", Severity.MEDIUM, riga(codice, m.start()), ["CWE-326"]))
+
+
 def analizza_js(rel: str, testo: str) -> list[Finding]:
     codice = js_senza_commenti(testo)
     costanti = _costanti(codice)
     out: list[Finding] = []
+    _js_tls(rel, codice, out)
     _js_cipheriv(rel, codice, costanti, out)
     for m in _CREATE_CIPHER.finditer(codice):
         out.append(_f(rel, "create-cipher", "crypto.createCipher deriva la chiave dalla password con un solo MD5 e non "
@@ -361,7 +391,8 @@ def _uno_per_riga(out: list[Finding]) -> list[Finding]:
 class Crittografia(Tool):
     name = "crittografia"
     description = ("Interno: chiavi e IV scritti nel codice, modalita' ECB, password con hash veloci o senza sale, "
-                   "random e Math.random per token e segreti (Python, JavaScript, TypeScript)")
+                   "random e Math.random per token e segreti (Python, JavaScript, TypeScript), controllo dei "
+                   "certificati spento in Node")
     builtin = True
     cacheable = True
 
@@ -380,4 +411,6 @@ class Crittografia(Tool):
         return out, f"{n} file con cifratura, hash o numeri casuali"
 
 
-_INTERESSA = re.compile(r"Cipher|cipher|hashlib|createHash|CryptoJS|MODE_ECB|Fernet|AESGCM|random|md5|sha1|sha256", re.I)
+_INTERESSA = re.compile(r"Cipher|cipher|hashlib|createHash|CryptoJS|MODE_ECB|Fernet|AESGCM|random|md5|sha1|sha256"
+                        r"|rejectUnauthorized|NODE_TLS_REJECT|strictSSL|checkServerIdentity|secureProtocol|minVersion",
+                        re.I)

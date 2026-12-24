@@ -339,3 +339,51 @@ def test_electron_fuse(tmp_path):
                                           "0x30], [3, 'EnableNodeCliInspectArguments', 0x30], [4, "
                                           "'EnableEmbeddedAsarIntegrityValidation', 0x31], [5, 'OnlyLoadAppFromAsar', 0x31]]\n"})
     assert _lancia("electron", tmp_path) == []
+
+
+# ------------------------------------------------------------------ TLS (punto 4)
+def test_tls_node():
+    from tcv.tools.crittografia import analizza_js
+    codice = """
+https.get(url, { rejectUnauthorized: false }, cb)
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') avvisa()
+request({ url, strictSSL: false })
+tls.connect({ host, checkServerIdentity: () => undefined })
+tls.connect({ host, minVersion: 'TLSv1' })
+tls.connect({ host, minVersion: 'TLSv1.2', rejectUnauthorized: true })
+// rejectUnauthorized: false in un commento non conta
+"""
+    out = sorted((f.rule_id, f.line, f.severity) for f in analizza_js("a.js", codice))
+    assert out == [("cripto-tls-spento", 2, Severity.MEDIUM), ("cripto-tls-spento", 3, Severity.HIGH),
+                   ("cripto-tls-spento", 5, Severity.MEDIUM), ("cripto-tls-spento", 6, Severity.MEDIUM),
+                   ("cripto-tls-vecchio", 7, Severity.MEDIUM)]
+
+
+def test_tls_rust():
+    from tcv.tools.rust import analizza_rs
+    codice = """
+let a = reqwest::Client::builder().danger_accept_invalid_certs(true).build()?;
+let b = reqwest::Client::builder()
+    .danger_accept_invalid_hostnames(true)
+    .build()?;
+// let c = x.danger_accept_invalid_certs(true);
+let d = reqwest::Client::builder().danger_accept_invalid_certs(false).build()?;
+ctx.set_verify(SslVerifyMode::NONE);
+let cfg = ClientConfig::builder().dangerous().set_certificate_verifier(Arc::new(Mio));
+"""
+    out = sorted((f.rule_id, f.line, f.severity) for f in analizza_rs("a.rs", codice))
+    assert out == [("rust-tls-spento", 2, Severity.HIGH), ("rust-tls-spento", 4, Severity.HIGH),
+                   ("rust-tls-spento", 8, Severity.HIGH), ("rust-tls-spento", 9, Severity.LOW)]
+
+
+def test_tls_powershell():
+    from tcv.tools.powershell import analizza
+    codice = """Invoke-RestMethod https://nas.locale/api -SkipCertificateCheck
+Invoke-RestMethod https://nas.locale/api -SkipCertificateCheck:$false
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 'Tls12'
+[Net.ServicePointManager]::SecurityProtocol = 'Ssl3, Tls12'"""
+    out = sorted((f.rule_id, f.line) for f in analizza("a.ps1", codice))
+    assert out == [("ps-certificati", 1), ("ps-tls-vecchio", 3), ("ps-tls-vecchio", 6)]

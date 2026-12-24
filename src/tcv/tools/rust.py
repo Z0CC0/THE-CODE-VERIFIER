@@ -5,7 +5,9 @@
 - crate presenti in piu' versioni (un riepilogo per Cargo.lock): compilazione piu' lunga e
   correzioni da fare in piu' punti;
 - i blocchi `unsafe` per file: li' il compilatore non controlla la memoria, sono i punti da
-  rileggere per primi.
+  rileggere per primi;
+- controllo dei certificati spento (`danger_accept_invalid_certs(true)` di reqwest e native-tls,
+  `SslVerifyMode::NONE` di openssl, verificatore fatto a mano di rustls).
 """
 
 from __future__ import annotations
@@ -54,11 +56,35 @@ def analizza_lock(rel: str, testo: str) -> list[Finding]:
     return out
 
 
+_TLS_RS = re.compile(r"\.danger_accept_invalid_(?:certs|hostnames)\s*\(\s*true\s*\)"
+                     r"|\.set_verify\s*\(\s*(?:openssl::ssl::)?SslVerifyMode::NONE\s*\)"
+                     r"|\.dangerous\s*\(\s*\)\s*\.set_certificate_verifier\s*\(")
+
+
+def _senza_commenti_rs(testo: str) -> str:
+    """Toglie i commenti // e /* */ lasciando le righe al loro posto (le stringhe con // restano come sono)."""
+    testo = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group()), testo, flags=re.S)
+    return re.sub(r"(?m)^(\s*)//.*$", r"\1", testo)
+
+
 def analizza_rs(rel: str, testo: str) -> list[Finding]:
+    out = []
+    codice = _senza_commenti_rs(testo)
+    for m in _TLS_RS.finditer(codice):
+        nomi = "il nome del server" if "hostnames" in m.group() else "il certificato del server"
+        verificatore = "set_certificate_verifier" in m.group()
+        out.append(Finding(tool="rust", rule_id="rust-tls-spento", severity=Severity.LOW if verificatore else Severity.HIGH,
+                           category=Category.SECURITY, path=rel, line=codice.count("\n", 0, m.start()) + 1,
+                           cwe=["CWE-295"],
+                           message=("verificatore dei certificati fatto a mano (rustls dangerous): controllare che "
+                                    "verifichi davvero catena, scadenza e nome del server" if verificatore else
+                                    f"{nomi} non viene controllato: chi sta in mezzo alla rete si finge il server e "
+                                    "legge o cambia i dati. Per un certificato fatto in casa aggiungerlo con "
+                                    "add_root_certificate")))
     trovati = list(_UNSAFE.finditer(testo))
     if not trovati:
-        return []
-    return [Finding(tool="rust", rule_id="rust-unsafe", severity=Severity.INFO, category=Category.SECURITY, path=rel,
+        return out
+    return out + [Finding(tool="rust", rule_id="rust-unsafe", severity=Severity.INFO, category=Category.SECURITY, path=rel,
                     line=testo.count("\n", 0, trovati[0].start()) + 1, cwe=["CWE-119"],
                     message=f"{len(trovati)} punti unsafe nel file: li' il compilatore non controlla la memoria, "
                             "vanno riletti per primi (ognuno con un commento SAFETY che dica perche' e' sicuro)")]
@@ -66,7 +92,8 @@ def analizza_rs(rel: str, testo: str) -> list[Finding]:
 
 class Rust(Tool):
     name = "rust"
-    description = "Interno: Rust, dipendenze da git, crate in piu' versioni, blocchi unsafe per file"
+    description = ("Interno: Rust, dipendenze da git, crate in piu' versioni, blocchi unsafe per file, controllo dei "
+                   "certificati spento")
     builtin = True
     cacheable = True
 

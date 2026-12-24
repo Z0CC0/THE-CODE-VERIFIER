@@ -108,8 +108,9 @@ Start-Process powershell -Verb RunAs -ArgumentList '-File', 'installa.ps1'
 [ps-certificati]
 titolo = "Lo script accetta qualsiasi certificato"
 significa = """
-Lo script imposta ServerCertificateValidationCallback = { $true }: d'ora in poi ogni certificato HTTPS viene
-accettato, anche falso o scaduto.
+Lo script imposta ServerCertificateValidationCallback = { $true } (d'ora in poi ogni certificato HTTPS viene
+accettato, anche falso o scaduto) oppure chiama Invoke-WebRequest o Invoke-RestMethod con -SkipCertificateCheck
+(lo stesso, per quella richiesta).
 """
 perche = """
 Il certificato e' cio' che garantisce di parlare con il server giusto. Accettandoli tutti, chi sta in mezzo
@@ -200,4 +201,26 @@ Set-ExecutionPolicy Unrestricted -Force
 '''
 corretto = '''
 Set-ExecutionPolicy Bypass -Scope Process -Force
+'''
+
+[ps-tls-vecchio]
+titolo = "Lo script usa un protocollo di cifratura vecchio"
+significa = """
+Lo script imposta [Net.ServicePointManager]::SecurityProtocol a Ssl3, Tls (1.0) o Tls11: le connessioni HTTPS
+possono usare quei protocolli.
+"""
+perche = """
+SSL 3, TLS 1.0 e TLS 1.1 hanno difetti noti (POODLE, BEAST) che permettono a chi sta in mezzo alla rete di
+decifrare parte del traffico; i server seri li hanno gia' spenti.
+"""
+correggi = """
+Impostare solo Tls12 (e Tls13 dove c'e'), oppure non impostare nulla: le versioni recenti di .NET e di
+PowerShell scelgono da sole i protocolli sicuri del sistema.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls
+'''
+corretto = '''
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 '''

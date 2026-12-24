@@ -104,60 +104,79 @@ def analizza_py(rel: str, testo: str, albero: ast.Module | None = None) -> list[
         return []
     alias, assegnati = py_alias(albero), py_assegnazioni(albero)
     out: list[Finding] = []
-    hash_obj: dict[str, str] = {}  # h = hashlib.sha256() -> h: sha256
+    hash_obj = _oggetti_hash(albero, alias)
+    for nodo in ast.walk(albero):
+        if not isinstance(nodo, ast.Call):
+            continue
+        nome = py_completo(nodo.func, alias) or ""
+        corto = nome.split(".")[-1]
+        _py_cifratura(rel, nodo, nome, corto, assegnati, out)
+        hash_e_dati = _hash_e_dati(nodo, nome, corto, hash_obj)
+        if hash_e_dati and _ha_password(hash_e_dati[1]):
+            out.append(_password_veloce(rel, nodo.lineno, hash_e_dati[0], _ha_sale(hash_e_dati[1])))
+    out += _random_py(rel, albero, alias)
+    return out
+
+
+def _oggetti_hash(albero: ast.Module, alias: dict[str, str]) -> dict[str, str]:
+    """Le variabili che tengono un hash veloce: h = hashlib.sha256() -> h: sha256."""
+    hash_obj: dict[str, str] = {}
     for nodo in ast.walk(albero):
         if isinstance(nodo, ast.Assign) and isinstance(nodo.value, ast.Call) and len(nodo.targets) == 1 \
                 and isinstance(nodo.targets[0], ast.Name):
             nome = py_completo(nodo.value.func, alias) or ""
             if nome.startswith("hashlib.") and nome.split(".")[-1] in _HASH_VELOCI:
                 hash_obj[nodo.targets[0].id] = nome.split(".")[-1]
-    for nodo in ast.walk(albero):
-        if not isinstance(nodo, ast.Call):
-            continue
-        nome = py_completo(nodo.func, alias) or ""
-        corto = nome.split(".")[-1]
-        tutti = [*nodo.args, *(k.value for k in nodo.keywords)]
-        if any(isinstance(a, ast.Attribute) and a.attr == "MODE_ECB" for a in tutti) or \
-                (_MODI_CRY.match(nome) and corto == "ECB"):
-            out.append(_ecb(rel, nodo.lineno))
-        if _CIFRARI.match(nome):
-            chiave = nodo.args[0] if nodo.args else py_kw(nodo, "key")
-            if py_fisso(chiave, assegnati) is not None:
-                out.append(_chiave_fissa(rel, nodo.lineno))
-            iv = nodo.args[2] if len(nodo.args) > 2 else (py_kw(nodo, "iv") or py_kw(nodo, "IV") or py_kw(nodo, "nonce"))
-            if py_fisso(iv, assegnati) is not None:
-                out.append(_iv_fisso(rel, nodo.lineno))
-        elif _ALGORITMI_CRY.match(nome) or nome in ("cryptography.fernet.Fernet",):
-            if nodo.args and py_fisso(nodo.args[0], assegnati) is not None:
-                out.append(_chiave_fissa(rel, nodo.lineno))
-        elif _MODI_CRY.match(nome) and corto != "ECB":
-            if nodo.args and py_fisso(nodo.args[0], assegnati) is not None:
-                out.append(_iv_fisso(rel, nodo.lineno))
-        algoritmo = None
-        if nome.startswith("hashlib.") and corto in _HASH_VELOCI and nodo.args:
-            algoritmo, dati = corto, nodo.args[0]
-        elif nome == "hashlib.new" and len(nodo.args) > 1 and isinstance(nodo.args[0], ast.Constant) \
-                and str(nodo.args[0].value).lower().replace("-", "") in _HASH_VELOCI:
-            algoritmo, dati = str(nodo.args[0].value).lower(), nodo.args[1]
-        elif isinstance(nodo.func, ast.Attribute) and nodo.func.attr == "update" and nodo.args \
-                and isinstance(nodo.func.value, ast.Name) and nodo.func.value.id in hash_obj:
-            algoritmo, dati = hash_obj[nodo.func.value.id], nodo.args[0]
-        if algoritmo and _ha_password(dati):
-            out.append(_password_veloce(rel, nodo.lineno, algoritmo, _ha_sale(dati)))
-    out += _random_py(rel, albero, alias)
-    return out
+    return hash_obj
+
+
+def _py_cifratura(rel: str, nodo: ast.Call, nome: str, corto: str, assegnati, out: list[Finding]) -> None:
+    """Modalita' ECB, chiavi e IV fissi nelle chiamate di PyCryptodome e di cryptography."""
+    if _usa_ecb(nodo, nome, corto):
+        out.append(_ecb(rel, nodo.lineno))
+    if _CIFRARI.match(nome):
+        _py_cifrario(rel, nodo, assegnati, out)
+    elif _ALGORITMI_CRY.match(nome) or nome in ("cryptography.fernet.Fernet",):
+        if nodo.args and py_fisso(nodo.args[0], assegnati) is not None:
+            out.append(_chiave_fissa(rel, nodo.lineno))
+    elif _MODI_CRY.match(nome) and corto != "ECB":
+        if nodo.args and py_fisso(nodo.args[0], assegnati) is not None:
+            out.append(_iv_fisso(rel, nodo.lineno))
+
+
+def _usa_ecb(nodo: ast.Call, nome: str, corto: str) -> bool:
+    """AES.MODE_ECB tra gli argomenti, o modes.ECB() di cryptography."""
+    tutti = [*nodo.args, *(k.value for k in nodo.keywords)]
+    return bool(any(isinstance(a, ast.Attribute) and a.attr == "MODE_ECB" for a in tutti)
+                or (_MODI_CRY.match(nome) and corto == "ECB"))
+
+
+def _py_cifrario(rel: str, nodo: ast.Call, assegnati, out: list[Finding]) -> None:
+    """AES.new(chiave, modo, iv) e simili di PyCryptodome."""
+    chiave = nodo.args[0] if nodo.args else py_kw(nodo, "key")
+    if py_fisso(chiave, assegnati) is not None:
+        out.append(_chiave_fissa(rel, nodo.lineno))
+    iv = nodo.args[2] if len(nodo.args) > 2 else (py_kw(nodo, "iv") or py_kw(nodo, "IV") or py_kw(nodo, "nonce"))
+    if py_fisso(iv, assegnati) is not None:
+        out.append(_iv_fisso(rel, nodo.lineno))
+
+
+def _hash_e_dati(nodo: ast.Call, nome: str, corto: str, hash_obj: dict[str, str]) -> tuple[str, ast.AST] | None:
+    """(algoritmo, dati) se la chiamata passa dati a un hash veloce: hashlib.sha256(dati), hashlib.new("md5",
+    dati), h.update(dati) con h preso da _oggetti_hash."""
+    if nome.startswith("hashlib.") and corto in _HASH_VELOCI and nodo.args:
+        return corto, nodo.args[0]
+    if nome == "hashlib.new" and len(nodo.args) > 1 and isinstance(nodo.args[0], ast.Constant) \
+            and str(nodo.args[0].value).lower().replace("-", "") in _HASH_VELOCI:
+        return str(nodo.args[0].value).lower(), nodo.args[1]
+    if isinstance(nodo.func, ast.Attribute) and nodo.func.attr == "update" and nodo.args \
+            and isinstance(nodo.func.value, ast.Name) and nodo.func.value.id in hash_obj:
+        return hash_obj[nodo.func.value.id], nodo.args[0]
+    return None
 
 
 def _random_py(rel: str, albero: ast.Module, alias: dict[str, str]) -> list[Finding]:
     out: list[Finding] = []
-
-    def chiama_random(n: ast.AST) -> ast.Call | None:
-        for c in ast.walk(n):
-            if isinstance(c, ast.Call):
-                nome = py_completo(c.func, alias) or ""
-                if nome.startswith("random.") and nome.split(".")[-1] in _RANDOM:
-                    return c
-        return None
 
     def visita(corpo: list[ast.stmt], funzione: str | None) -> None:
         for st in corpo:
@@ -167,29 +186,47 @@ def _random_py(rel: str, albero: ast.Module, alias: dict[str, str]) -> list[Find
             if isinstance(st, ast.ClassDef):
                 visita(st.body, funzione)
                 continue
-            nomi: list[str] = []
-            valore: ast.AST | None = None
-            if isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and st.value is not None:
-                bersagli = st.targets if isinstance(st, ast.Assign) else [st.target]
-                nomi = [x for b in bersagli for x in (py_nome(b), getattr(b, "attr", None),
-                                                       _chiave_sub(b)) if x]
-                valore = st.value
-            elif isinstance(st, ast.Return) and st.value is not None and funzione:
-                nomi, valore = [funzione], st.value
-            elif isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and funzione:
-                nomi, valore = [funzione], st.value
+            nomi, valore = _nomi_e_valore(st, funzione)
             if valore is not None:
-                c = chiama_random(valore)
+                c = _chiama_random(valore, alias)
                 nome = next((n for n in [*nomi, funzione or ""] if n and _segreto(n)), None)
                 if c is not None and nome:
                     out.append(_casuale(rel, c.lineno, nome.split(".")[-1], False))
-            for campo in ("body", "orelse", "finalbody", "handlers"):
-                figli = getattr(st, campo, None)
-                if isinstance(figli, list) and figli and isinstance(figli[0], (ast.stmt, ast.excepthandler)):
-                    visita([x for f in figli for x in ([f] if isinstance(f, ast.stmt) else f.body)], funzione)
+            for figli in _blocchi_figli(st):
+                visita(figli, funzione)
 
     visita(albero.body, None)
     return out
+
+
+def _chiama_random(n: ast.AST, alias: dict[str, str]) -> ast.Call | None:
+    for c in ast.walk(n):
+        if isinstance(c, ast.Call):
+            nome = py_completo(c.func, alias) or ""
+            if nome.startswith("random.") and nome.split(".")[-1] in _RANDOM:
+                return c
+    return None
+
+
+def _nomi_e_valore(st: ast.stmt, funzione: str | None) -> tuple[list[str], ast.AST | None]:
+    """Chi riceve un valore e quale: le variabili, le proprieta' e le chiavi assegnate; per un return o una
+    chiamata da sola, la funzione in cui stanno."""
+    if isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and st.value is not None:
+        bersagli = st.targets if isinstance(st, ast.Assign) else [st.target]
+        return [x for b in bersagli for x in (py_nome(b), getattr(b, "attr", None), _chiave_sub(b)) if x], st.value
+    if isinstance(st, ast.Return) and st.value is not None and funzione:
+        return [funzione], st.value
+    if isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and funzione:
+        return [funzione], st.value
+    return [], None
+
+
+def _blocchi_figli(st: ast.stmt):
+    """I blocchi di istruzioni dentro un'istruzione (if, for, while, with, try e i suoi except)."""
+    for campo in ("body", "orelse", "finalbody", "handlers"):
+        figli = getattr(st, campo, None)
+        if isinstance(figli, list) and figli and isinstance(figli[0], (ast.stmt, ast.excepthandler)):
+            yield [x for f in figli for x in ([f] if isinstance(f, ast.stmt) else f.body)]
 
 
 def _chiave_sub(b: ast.AST) -> str | None:
@@ -255,38 +292,63 @@ def analizza_js(rel: str, testo: str) -> list[Finding]:
     codice = js_senza_commenti(testo)
     costanti = _costanti(codice)
     out: list[Finding] = []
-    for m in _CIPHERIV.finditer(codice):
-        args, _ = argomenti(codice, m.end() - 1)
-        r = riga(codice, m.start())
-        if args and re.search(r"-ecb['\"`]", args[0], re.I) or (args and stringa_js(args[0]) is None
-                                                                  and costanti.get(args[0].strip(), "").lower().endswith("-ecb")):
-            out.append(_ecb(rel, r))
-        if len(args) > 1 and _js_fisso(args[1], costanti):
-            out.append(_chiave_fissa(rel, r))
-        if len(args) > 2 and args[2].strip() not in ("null", "undefined", "''", '""') and _js_fisso(args[2], costanti):
-            out.append(_iv_fisso(rel, r))
+    _js_cipheriv(rel, codice, costanti, out)
     for m in _CREATE_CIPHER.finditer(codice):
         out.append(_f(rel, "create-cipher", "crypto.createCipher deriva la chiave dalla password con un solo MD5 e non "
                       "usa un IV: e' stato tolto da Node per questo. Usare createCipheriv con una chiave da scrypt e un IV "
                       "casuale", Severity.MEDIUM, riga(codice, m.start()), ["CWE-327", "CWE-916"]))
     for m in _ECB_JS.finditer(codice):
         out.append(_ecb(rel, riga(codice, m.start())))
+    _js_cryptojs(rel, codice, costanti, out)
+    _js_password(rel, codice, out)
+    for m in re.finditer(r"\bMath\s*\.\s*random\s*\(\s*\)", codice):
+        nome = _nome_di(codice, m.start())
+        if nome and _segreto(nome):
+            out.append(_casuale(rel, riga(codice, m.start()), nome, True))
+    return _uno_per_riga(out)
+
+
+def _js_cipheriv(rel: str, codice: str, costanti: dict[str, str], out: list[Finding]) -> None:
+    """createCipheriv/createDecipheriv: algoritmo ECB, chiave e IV scritti nel codice."""
+    for m in _CIPHERIV.finditer(codice):
+        args, _ = argomenti(codice, m.end() - 1)
+        r = riga(codice, m.start())
+        if _algoritmo_ecb(args, costanti):
+            out.append(_ecb(rel, r))
+        if len(args) > 1 and _js_fisso(args[1], costanti):
+            out.append(_chiave_fissa(rel, r))
+        if len(args) > 2 and args[2].strip() not in ("null", "undefined", "''", '""') and _js_fisso(args[2], costanti):
+            out.append(_iv_fisso(rel, r))
+
+
+def _algoritmo_ecb(args: list[str], costanti: dict[str, str]) -> bool:
+    """Il primo argomento e' un algoritmo in modalita' ECB, scritto li' o in una costante."""
+    return bool(args and re.search(r"-ecb['\"`]", args[0], re.I) or (
+        args and stringa_js(args[0]) is None and costanti.get(args[0].strip(), "").lower().endswith("-ecb")))
+
+
+def _js_cryptojs(rel: str, codice: str, costanti: dict[str, str], out: list[Finding]) -> None:
+    """CryptoJS.AES.encrypt(testo, chiave, {iv}): chiave e IV scritti nel codice."""
     for m in _CRYPTOJS_CHIAVE.finditer(codice):
         args, _ = argomenti(codice, m.end() - 1)
         if len(args) > 1 and _js_fisso(args[1], costanti):
             out.append(_chiave_fissa(rel, riga(codice, m.start())))
         if len(args) > 2 and re.search(r"\biv\s*:\s*(['\"`]|CryptoJS\.enc\.\w+\.parse\(\s*['\"`])", args[2]):
             out.append(_iv_fisso(rel, riga(codice, m.start())))
+
+
+def _js_password(rel: str, codice: str, out: list[Finding]) -> None:
+    """Una password passata a un hash veloce (createHash(...).update, CryptoJS.SHA256, md5...)."""
     for m in list(_HASH_JS.finditer(codice)) + list(_HASH_JS2.finditer(codice)):
         args, _ = argomenti(codice, m.end() - 1)
         dati = " ".join(args[:1])
         if dati and _PASSWORD_JS.search(dati) and not re.search(r"hash(?:ed)?Password|passwordHash", dati):
             algoritmo = next(g for g in m.groups() if g).lower()
             out.append(_password_veloce(rel, riga(codice, m.start()), algoritmo, "salt" in dati.lower()))
-    for m in re.finditer(r"\bMath\s*\.\s*random\s*\(\s*\)", codice):
-        nome = _nome_di(codice, m.start())
-        if nome and _segreto(nome):
-            out.append(_casuale(rel, riga(codice, m.start()), nome, True))
+
+
+def _uno_per_riga(out: list[Finding]) -> list[Finding]:
+    """Un risultato per regola e riga: la stessa chiamata puo' essere trovata da due espressioni."""
     visti: set[tuple] = set()
     unici = []
     for f in out:

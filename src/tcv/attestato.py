@@ -27,34 +27,74 @@ def _impronta(path: Path) -> str | None:
         return None
 
 
+def _leggi(report: Path) -> dict:
+    try:
+        return json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(f"manca {report}: prima una verifica (tcv verifica)") from None
+
+
+def _riga_grave(f: dict) -> str:
+    dove = escape(str(f.get("path") or "-")) + (":" + str(f["line"]) if f.get("line") else "")
+    cosa = escape(" ".join(str(f.get("message") or "").split())[:160])
+    return (f"<tr><td>{escape(str(f.get('severity')))}</td><td>{escape(str(f.get('tool')))}</td>"
+            f"<td><code>{dove}</code></td><td>{cosa}</td></tr>")
+
+
+def _sezione_gravi(gravi: list[dict]) -> str:
+    if not gravi:
+        return "<p><b>Nessun problema di sicurezza critical o high aperto.</b></p>"
+    return ("<h2>Problemi gravi (critical e high)</h2><table><tr><th>Gravita</th><th>Strumento</th><th>Dove</th>"
+            "<th>Cosa</th></tr>" + "".join(_riga_grave(f) for f in gravi[:25]) + "</table>")
+
+
+def _righe_strumenti(strumenti: list[dict]) -> str:
+    return "".join(f"<tr><td>{escape(str(t.get('name')))}</td><td>{escape(str(t.get('version') or '-'))}</td></tr>"
+                   for t in strumenti)
+
+
+def _commit(progetto) -> str:
+    commit = (progetto.get("commit") or "") if isinstance(progetto, dict) else ""
+    return (" &middot; commit " + escape(commit)) if commit else ""
+
+
 def crea(report_dir: Path, nome: str | None = None) -> str:
     """Il testo HTML dell'attestato dal report in report_dir. ValueError se il report manca."""
     report = report_dir / "report.json"
-    try:
-        dati = json.loads(report.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise ValueError(f"manca {report}: prima una verifica (tcv verifica)") from None
-    attivi = [f for f in dati.get("findings", []) if f.get("status") == "active" and not f.get("in_test")]
+    dati = _leggi(report)
+    conta, gravi = _problemi_di_sicurezza(dati.get("findings", []))
+    strumenti = [t for t in dati.get("tools", []) if t.get("state") == "ok"]
+    titolo = nome or Path(str(dati.get("root") or report_dir.parent)).name
+    return _PAGINA.format(
+        titolo=escape(titolo), **_intestazione(dati), n_strumenti=len(strumenti),
+        intestazioni="".join(f"<th>{x}</th>" for x in ORDINE),
+        conteggi="".join(f"<td>{conta[x]}</td>" for x in ORDINE), gravi=_sezione_gravi(gravi),
+        strumenti=_righe_strumenti(strumenti), impronta_report=escape(_impronta(report) or "-"),
+        impronta_sbom=escape(_impronta(report_dir / "sbom.cdx.json") or "non presente"),
+        oggi=escape(datetime.now(timezone.utc).isoformat(timespec="minutes").replace("T", " ")),
+        tcv=escape(__version__))
+
+
+def _problemi_di_sicurezza(findings: list[dict]) -> tuple[dict[str, int], list[dict]]:
+    """Quanti problemi di sicurezza aperti per gravita' (fuori dai collaudi) e quelli critical e high."""
+    attivi = [f for f in findings if f.get("status") == "active" and not f.get("in_test")]
     conta = {s: sum(1 for f in attivi if f.get("severity") == s and f.get("category") in SICUREZZA) for s in ORDINE}
     gravi = [f for f in attivi if f.get("severity") in ("critical", "high") and f.get("category") in SICUREZZA]
-    strumenti = [t for t in dati.get("tools", []) if t.get("state") == "ok"]
-    progetto = dati.get("project") or {}
-    titolo = nome or Path(str(dati.get("root") or report_dir.parent)).name
-    impronta_report = _impronta(report)
-    impronta_sbom = _impronta(report_dir / "sbom.cdx.json")
+    return conta, gravi
+
+
+def _intestazione(dati: dict) -> dict[str, str]:
+    """Quando e con quale versione e' stata fatta la verifica, il commit e i due punteggi."""
     s = dati.get("scores") or {}
-    righe_gravi = "".join(
-        f"<tr><td>{escape(str(f.get('severity')))}</td><td>{escape(str(f.get('tool')))}</td>"
-        f"<td><code>{escape(str(f.get('path') or '-'))}{':' + str(f['line']) if f.get('line') else ''}</code></td>"
-        f"<td>{escape(' '.join(str(f.get('message') or '').split())[:160])}</td></tr>" for f in gravi[:25])
-    righe_strumenti = "".join(f"<tr><td>{escape(str(t.get('name')))}</td><td>{escape(str(t.get('version') or '-'))}"
-                              f"</td></tr>" for t in strumenti)
-    oggi = datetime.now(timezone.utc).isoformat(timespec="minutes").replace("T", " ")
-    commit = (progetto.get("commit") or "") if isinstance(progetto, dict) else ""
-    return f"""<!DOCTYPE html>
+    return {"quando": escape(str(dati.get("started") or "-")), "versione": escape(str(dati.get("version") or "-")),
+            "commit": _commit(dati.get("project") or {}), "sicurezza": escape(str(s.get("security", "-"))),
+            "qualita": escape(str(s.get("quality", "-")))}
+
+
+_PAGINA = """<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Attestato di verifica - {escape(titolo)}</title>
+<title>Attestato di verifica - {titolo}</title>
 <style>
 body{{font-family:Segoe UI,system-ui,sans-serif;max-width:900px;margin:30px auto;color:#111827;line-height:1.45}}
 h1{{font-size:24px;margin-bottom:4px}}.sotto{{color:#6b7280;margin-top:0}}
@@ -65,28 +105,27 @@ th{{background:#f9fafb}}code{{font-size:12px}}.impronte code{{word-break:break-a
 @media print{{body{{margin:10mm}}}}
 </style></head><body>
 <h1>Attestato di verifica del codice</h1>
-<p class="sotto">{escape(titolo)} &middot; verificato il {escape(str(dati.get('started') or '-'))} con THE CODE VERIFIER
-{escape(str(dati.get('version') or '-'))}{(' &middot; commit ' + escape(commit)) if commit else ''}</p>
+<p class="sotto">{titolo} &middot; verificato il {quando} con THE CODE VERIFIER
+{versione}{commit}</p>
 <div class="punti">
-<div class="punto">Sicurezza<b>{escape(str(s.get('security', '-')))}/100</b></div>
-<div class="punto">Probabili difetti<b>{escape(str(s.get('quality', '-')))}/100</b></div>
-<div class="punto">Strumenti usati<b>{len(strumenti)}</b></div>
+<div class="punto">Sicurezza<b>{sicurezza}/100</b></div>
+<div class="punto">Probabili difetti<b>{qualita}/100</b></div>
+<div class="punto">Strumenti usati<b>{n_strumenti}</b></div>
 </div>
 <h2>Problemi di sicurezza aperti</h2>
-<table><tr>{''.join(f'<th>{x}</th>' for x in ORDINE)}</tr>
-<tr>{''.join(f'<td>{conta[x]}</td>' for x in ORDINE)}</tr></table>
-{('<h2>Problemi gravi (critical e high)</h2><table><tr><th>Gravita</th><th>Strumento</th><th>Dove</th><th>Cosa</th></tr>'
-  + righe_gravi + '</table>') if gravi else '<p><b>Nessun problema di sicurezza critical o high aperto.</b></p>'}
+<table><tr>{intestazioni}</tr>
+<tr>{conteggi}</tr></table>
+{gravi}
 <h2>Strumenti</h2>
-<table><tr><th>Strumento</th><th>Versione</th></tr>{righe_strumenti}</table>
+<table><tr><th>Strumento</th><th>Versione</th></tr>{strumenti}</table>
 <h2>Impronte</h2>
 <div class="impronte">
-<p>report.json (SHA-256): <code>{escape(impronta_report or '-')}</code></p>
-<p>sbom.cdx.json (SHA-256): <code>{escape(impronta_sbom or 'non presente')}</code></p>
+<p>report.json (SHA-256): <code>{impronta_report}</code></p>
+<p>sbom.cdx.json (SHA-256): <code>{impronta_sbom}</code></p>
 <p>Per controllare che il report sia quello di questo attestato: <code>Get-FileHash report.json</code> (Windows) o
 <code>shasum -a 256 report.json</code>; l'impronta deve essere uguale.</p>
 </div>
-<p class="sotto">Attestato scritto il {escape(oggi)} UTC da THE CODE VERIFIER {escape(__version__)}. L'analisi automatica
+<p class="sotto">Attestato scritto il {oggi} UTC da THE CODE VERIFIER {tcv}. L'analisi automatica
 riduce i rischi ma non dimostra l'assenza di difetti: e' un controllo, non una garanzia.</p>
 </body></html>
 """

@@ -257,6 +257,54 @@ def _osv_fixed(vulns: list[dict], name: str, version: str) -> str | None:
     return min(fixed, key=_numeri) if fixed else None
 
 
+def _osv_avviso(v: dict) -> str:
+    """Il tipo di avviso informativo del record ("unmaintained"...), anche dentro affected[] come in RUSTSEC."""
+    specifici = [v.get("database_specific") or {}, *((a.get("database_specific") or {})
+                                                      for a in v.get("affected") or [])]
+    return next((str(d.get("informational")).lower() for d in specifici
+                 if isinstance(d, dict) and d.get("informational")), "")
+
+
+def _osv_riduci(f: Finding, g: dict, ids: list, avviso: str) -> None:
+    """Gravita' fino a low se la funzione vulnerabile non e' mai chiamata o se e' solo un avviso di abbandono."""
+    analisi = g.get("experimentalAnalysis") or {}
+    if analisi and all(not (analisi.get(i) or {}).get("called", True) for i in ids if i in analisi) \
+            and f.severity.rank > Severity.LOW.rank:
+        f.downgrade("osv-scanner ha seguito le chiamate: la funzione vulnerabile non viene mai chiamata "
+                    "dal codice", steps=f.severity.rank - Severity.LOW.rank)
+    if avviso == "unmaintained" and f.severity.rank > Severity.LOW.rank:
+        f.downgrade("non e' una vulnerabilita': la libreria non e' piu' mantenuta (da sostituire quando "
+                    "capita)", steps=f.severity.rank - Severity.LOW.rank)
+
+
+def _osv_principale(ids: list, vulns: dict) -> tuple[str, dict]:
+    """L'id con cui si mostra il gruppo (GHSA se c'e') e il suo record."""
+    main = next((i for i in ids if i.startswith("GHSA")), ids[0] if ids else "?")
+    v: dict = vulns.get(main) or next((vulns[i] for i in ids if i in vulns), {})
+    return main, v
+
+
+def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
+    """Un risultato per un gruppo di record OSV che parlano della stessa vulnerabilita' (GHSA, CVE, PYSEC...)."""
+    ids = g.get("ids") or []
+    main, v = _osv_principale(ids, vulns)
+    aliases = sorted(set(ids) | set(v.get("aliases") or []))
+    gruppo = [vulns[i] for i in ids if i in vulns] or [v]
+    fixed = _osv_fixed(gruppo, info.get("name"), str(info.get("version") or ""))
+    avviso = _osv_avviso(v)
+    msg = f"{info.get('name')} {info.get('version')}: {v.get('summary') or main}"
+    msg += f" (corretto in {fixed})" if fixed else ""
+    f = Finding(
+        tool="osv-scanner", rule_id=main, message=msg,
+        severity=_cvss_to_sev(g.get("max_severity") or (v.get("database_specific") or {}).get("severity")),
+        category=Category.DEPENDENCY, path=path,
+        package=info.get("name"), version=info.get("version"), fixed_in=fixed,
+        aliases=[a for a in aliases if a != main],
+    )
+    _osv_riduci(f, g, ids, avviso)
+    return f
+
+
 def parse_osv(text, ctx):
     data = _load_json(text, {})
     out = []
@@ -266,35 +314,7 @@ def parse_osv(text, ctx):
             info = pkg.get("package") or {}
             vulns = {v.get("id"): v for v in pkg.get("vulnerabilities") or []}
             groups = pkg.get("groups") or [{"ids": [i]} for i in vulns]
-            for g in groups:
-                ids = g.get("ids") or []
-                main = next((i for i in ids if i.startswith("GHSA")), ids[0] if ids else "?")
-                v: dict = vulns.get(main) or next((vulns[i] for i in ids if i in vulns), {})
-                aliases = sorted(set(ids) | set(v.get("aliases") or []))
-                gruppo = [vulns[i] for i in ids if i in vulns] or [v]
-                fixed = _osv_fixed(gruppo, info.get("name"), str(info.get("version") or ""))
-                specifici = [v.get("database_specific") or {}, *((a.get("database_specific") or {})
-                                                                  for a in v.get("affected") or [])]
-                avviso = next((str(d.get("informational")).lower() for d in specifici
-                               if isinstance(d, dict) and d.get("informational")), "")  # RUSTSEC: in affected[]
-                msg = f"{info.get('name')} {info.get('version')}: {v.get('summary') or main}"
-                msg += f" (corretto in {fixed})" if fixed else ""
-                f = Finding(
-                    tool="osv-scanner", rule_id=main, message=msg,
-                    severity=_cvss_to_sev(g.get("max_severity") or (v.get("database_specific") or {}).get("severity")),
-                    category=Category.DEPENDENCY, path=path,
-                    package=info.get("name"), version=info.get("version"), fixed_in=fixed,
-                    aliases=[a for a in aliases if a != main],
-                )
-                analisi = g.get("experimentalAnalysis") or {}
-                if analisi and all(not (analisi.get(i) or {}).get("called", True) for i in ids if i in analisi) \
-                        and f.severity.rank > Severity.LOW.rank:
-                    f.downgrade("osv-scanner ha seguito le chiamate: la funzione vulnerabile non viene mai chiamata "
-                                "dal codice", steps=f.severity.rank - Severity.LOW.rank)
-                if avviso == "unmaintained" and f.severity.rank > Severity.LOW.rank:
-                    f.downgrade("non e' una vulnerabilita': la libreria non e' piu' mantenuta (da sostituire quando "
-                                "capita)", steps=f.severity.rank - Severity.LOW.rank)
-                out.append(f)
+            out += [_osv_gruppo(g, vulns, info, path) for g in groups]
     return out
 
 

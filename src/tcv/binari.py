@@ -116,6 +116,17 @@ def _pe(d: bytes) -> Binario:
         return Binario(errore=f"intestazione opzionale sconosciuta ({magic:#x})")
     b = Binario(formato="pe", bit=64 if magic == 0x20B else 32,
                 tipo="libreria" if caratt & 0x2000 else "eseguibile")
+    cartelle = _pe_opzionale(d, opt, b)
+    tabella = _pe_sezioni(d, opt + opt_dim, nsez, b)
+    rva_imp, dim_imp = cartelle[1]
+    if rva_imp and dim_imp:
+        _pe_importazioni(d, tabella, rva_imp, b)
+    return b
+
+
+def _pe_opzionale(d: bytes, opt: int, b: Binario) -> list[tuple[int, int]]:
+    """Dall'intestazione opzionale le protezioni, la firma e .NET; restituisce le 16 cartelle dei dati
+    (indirizzo, dimensione)."""
     (dll_caratt,) = _u(d, "<H", opt + 70)
     n_dir_pos, dir_pos = (opt + 108, opt + 112) if b.bit == 64 else (opt + 92, opt + 96)
     (n_dir,) = _u(d, "<I", n_dir_pos)
@@ -126,7 +137,11 @@ def _pe(d: bytes) -> Binario:
         b.protezioni["ASLR a 64 bit"] = bool(dll_caratt & 0x20)
     b.firmato = cartelle[4][1] > 0          # tabella dei certificati (Authenticode)
     b.dotnet = cartelle[14][1] > 0          # intestazione CLR
-    sez_pos = opt + opt_dim
+    return cartelle
+
+
+def _pe_sezioni(d: bytes, sez_pos: int, nsez: int, b: Binario) -> list[tuple[int, int, int]]:
+    """Le sezioni in b.sezioni; restituisce la tabella (indirizzo virtuale, dimensione, posizione nel file)."""
     tabella = []
     for i in range(min(nsez, 96)):
         nome_raw, vdim, vaddr, rdim, rptr = _u(d, "<8sIIII", sez_pos + 40 * i)
@@ -136,35 +151,44 @@ def _pe(d: bytes) -> Binario:
         tabella.append((vaddr, max(vdim, rdim), rptr))
         b.sezioni.append(Sezione(nome, bool(flag & 0x20000000 or flag & 0x20),
                                  round(entropia(grezzo[:4_000_000]), 2), rdim))
+    return tabella
 
-    def offset(rva: int) -> int:
-        for vaddr, dim, rptr in tabella:
-            if vaddr <= rva < vaddr + dim:
-                return rptr + rva - vaddr
-        raise ValueError(f"RVA {rva:#x} fuori dalle sezioni")
 
-    rva_imp, dim_imp = cartelle[1]
-    if rva_imp and dim_imp:
-        pos, voce = offset(rva_imp), 8 if b.bit == 64 else 4
-        alto = 1 << (63 if b.bit == 64 else 31)
-        totale = 0
-        for _ in range(MAX_DLL):
-            oft, _, _, nome_rva, ft = _u(d, "<IIIII", pos)
-            if not (oft or nome_rva or ft):
-                break
-            dll = _cstr(d, offset(nome_rva)).lower()
-            funzioni = b.importazioni.setdefault(dll, [])
-            t = offset(oft or ft)
-            while totale < MAX_FUNZIONI:
-                (valore,) = _u(d, "<Q" if voce == 8 else "<I", t)
-                if not valore:
-                    break
-                if not valore & alto:  # per nome (non per numero d'ordine)
-                    funzioni.append(_cstr(d, offset(valore & 0x7FFFFFFF) + 2, 256))
-                t += voce
-                totale += 1
-            pos += 20
-    return b
+def _pe_offset(tabella: list[tuple[int, int, int]], rva: int) -> int:
+    for vaddr, dim, rptr in tabella:
+        if vaddr <= rva < vaddr + dim:
+            return rptr + rva - vaddr
+    raise ValueError(f"RVA {rva:#x} fuori dalle sezioni")
+
+
+def _pe_importazioni(d: bytes, tabella: list[tuple[int, int, int]], rva_imp: int, b: Binario) -> None:
+    pos = _pe_offset(tabella, rva_imp)
+    totale = 0
+    for _ in range(MAX_DLL):
+        oft, _, _, nome_rva, ft = _u(d, "<IIIII", pos)
+        if not (oft or nome_rva or ft):
+            break
+        dll = _cstr(d, _pe_offset(tabella, nome_rva)).lower()
+        funzioni = b.importazioni.setdefault(dll, [])
+        totale = _pe_funzioni(d, tabella, _pe_offset(tabella, oft or ft), b.bit, funzioni, totale)
+        pos += 20
+
+
+def _pe_funzioni(d: bytes, tabella: list[tuple[int, int, int]], t: int, bit: int, funzioni: list[str],
+                 totale: int) -> int:
+    """Le funzioni importate da una DLL, dalla tabella che inizia in t; restituisce quante se ne sono lette in
+    tutto (il limite MAX_FUNZIONI vale per il file intero)."""
+    voce = 8 if bit == 64 else 4
+    alto = 1 << (63 if bit == 64 else 31)
+    while totale < MAX_FUNZIONI:
+        (valore,) = _u(d, "<Q" if voce == 8 else "<I", t)
+        if not valore:
+            break
+        if not valore & alto:  # per nome (non per numero d'ordine)
+            funzioni.append(_cstr(d, _pe_offset(tabella, valore & 0x7FFFFFFF) + 2, 256))
+        t += voce
+        totale += 1
+    return totale
 
 
 # ---------------------------------------------------------------------- ELF
@@ -173,19 +197,34 @@ def _elf(d: bytes) -> Binario:
     if classe not in (1, 2) or ordine not in (1, 2):
         return Binario(errore="ELF con classe o ordine dei byte sconosciuti")
     e = "<" if ordine == 1 else ">"
-    b = Binario(formato="elf", bit=64 if classe == 2 else 32)
+    a64 = classe == 2
+    b = Binario(formato="elf", bit=64 if a64 else 32)
     (e_type,) = _u(d, e + "H", 16)
-    if classe == 2:
+    if a64:
         phoff, shoff = _u(d, e + "QQ", 32)
         phent, phnum, shent, shnum = _u(d, e + "HHHH", 54)
     else:
         phoff, shoff = _u(d, e + "II", 28)
         phent, phnum, shent, shnum = _u(d, e + "HHHH", 42)
+    interprete, stack_x, relro, dinamica = _elf_programmi(d, e, a64, phoff, phent, phnum)
+    b.tipo = "eseguibile" if e_type == 2 or (e_type == 3 and interprete) else "libreria"
+    adesso = _elf_bind_now(d, e, a64, dinamica) if dinamica else False
+    b.protezioni = {"NX": stack_x is False, "RELRO": bool(relro), "RELRO completo": bool(relro and adesso)}
+    if b.tipo == "eseguibile":
+        b.protezioni["PIE"] = e_type == 3
+    # funzioni importate: i simboli non definiti di .dynsym
+    _elf_importazioni(d, e, a64, _elf_sezioni(d, e, a64, shoff, shent, shnum), b)
+    return b
+
+
+def _elf_programmi(d: bytes, e: str, a64: bool, phoff: int, phent: int, phnum: int):
+    """Dalle intestazioni di programma: interprete (PT_INTERP), stack eseguibile (PT_GNU_STACK), RELRO
+    (PT_GNU_RELRO) e il segmento dinamico (posizione, dimensione); None per cio' che manca."""
     interprete = stack_x = relro = None
     dinamica = None
     for i in range(min(phnum, 256)):
         p = phoff + i * phent
-        if classe == 2:
+        if a64:
             p_type, p_flags, p_off, _, _, p_filesz = _u(d, e + "IIQQQQ", p)
         else:
             p_type, p_off, _, _, p_filesz, _, p_flags = _u(d, e + "IIIIIII", p)
@@ -197,28 +236,37 @@ def _elf(d: bytes) -> Binario:
             relro = True
         elif p_type == 2:
             dinamica = (p_off, p_filesz)
-    b.tipo = "eseguibile" if e_type == 2 or (e_type == 3 and interprete) else "libreria"
+    return interprete, stack_x, relro, dinamica
+
+
+def _elf_bind_now(d: bytes, e: str, a64: bool, dinamica: tuple[int, int]) -> bool:
+    """Il segmento dinamico chiede di risolvere tutti i simboli all'avvio (BIND_NOW): serve al RELRO completo."""
     adesso = False
-    if dinamica:
-        passo = 16 if classe == 2 else 8
-        for j in range(min(dinamica[1] // passo, 4096)):
-            tag, val = _u(d, e + ("qQ" if classe == 2 else "iI"), dinamica[0] + j * passo)
-            if tag == 0:
-                break
-            if tag == 24 or (tag == 30 and val & 0x8) or (tag == 0x6FFFFFFB and val & 0x1):
-                adesso = True
-    b.protezioni = {"NX": stack_x is False, "RELRO": bool(relro), "RELRO completo": bool(relro and adesso)}
-    if b.tipo == "eseguibile":
-        b.protezioni["PIE"] = e_type == 3
-    # funzioni importate: i simboli non definiti di .dynsym
+    passo = 16 if a64 else 8
+    for j in range(min(dinamica[1] // passo, 4096)):
+        tag, val = _u(d, e + ("qQ" if a64 else "iI"), dinamica[0] + j * passo)
+        if tag == 0:
+            break
+        if tag == 24 or (tag == 30 and val & 0x8) or (tag == 0x6FFFFFFB and val & 0x1):
+            adesso = True
+    return adesso
+
+
+def _elf_sezioni(d: bytes, e: str, a64: bool, shoff: int, shent: int, shnum: int) -> list[tuple]:
+    """(tipo, posizione, dimensione, link, dimensione della voce) di ogni intestazione di sezione."""
     sezioni = []
     for i in range(min(shnum, 512)):
         s = shoff + i * shent
-        if classe == 2:
+        if a64:
             _, sh_type, _, _, sh_off, sh_size, sh_link, _, _, sh_entsize = _u(d, e + "IIQQQQIIQQ", s)
         else:
             _, sh_type, _, _, sh_off, sh_size, sh_link, _, _, sh_entsize = _u(d, e + "IIIIIIIIII", s)
         sezioni.append((sh_type, sh_off, sh_size, sh_link, sh_entsize))
+    return sezioni
+
+
+def _elf_importazioni(d: bytes, e: str, a64: bool, sezioni: list[tuple], b: Binario) -> None:
+    """I simboli non definiti delle tabelle dei simboli dinamici (SHT_DYNSYM), in b.importazioni[""]."""
     for sh_type, sh_off, sh_size, sh_link, sh_entsize in sezioni:
         if sh_type != 11 or not sh_entsize or sh_link >= len(sezioni):
             continue
@@ -226,14 +274,13 @@ def _elf(d: bytes) -> Binario:
         nomi = b.importazioni.setdefault("", [])
         for k in range(min(sh_size // sh_entsize, MAX_FUNZIONI)):
             q = sh_off + k * sh_entsize
-            if classe == 2:
+            if a64:
                 st_name, _, _, st_shndx = _u(d, e + "IBBH", q)
             else:
                 (st_name,) = _u(d, e + "I", q)
                 (st_shndx,) = _u(d, e + "H", q + 14)
             if st_name and st_shndx == 0:
                 nomi.append(_cstr(d, str_off + st_name, 256))
-    return b
 
 
 # -------------------------------------------------------------------- Mach-O
@@ -251,6 +298,21 @@ MAX_COMANDI = 4096
 def _macho(d: bytes) -> Binario:
     if d[:4] in _MACHO:
         return _macho_fetta(d)
+    fette = _macho_fette(d)
+    if not fette:
+        return Binario(errore="Mach-O fat senza architetture")
+    b = Binario(formato="macho", bit=max(f.bit for f in fette), tipo=fette[0].tipo,
+                firmato=all(f.firmato for f in fette), firma_adhoc=any(f.firma_adhoc for f in fette),
+                cifrato=any(f.cifrato for f in fette))
+    nomi = {k for f in fette for k in f.protezioni}
+    b.protezioni = {k: all(f.protezioni.get(k, True) for f in fette) for k in sorted(nomi)}
+    for f in fette:
+        _macho_aggiungi_fetta(b, f)
+    return b
+
+
+def _macho_fette(d: bytes) -> list[Binario]:
+    """Le architetture di un Mach-O "fat" (fino a 20), ognuna letta come un Mach-O a se'."""
     fat64 = d[:4] == _FAT[1]
     (n,) = _u(d, ">I", 4)
     fette: list[Binario] = []
@@ -262,21 +324,18 @@ def _macho(d: bytes) -> Binario:
         if off <= 0 or off + dim > len(d):
             raise ValueError("architettura fuori dal file")
         fette.append(_macho_fetta(d[off:off + dim]))
-    if not fette:
-        return Binario(errore="Mach-O fat senza architetture")
-    b = Binario(formato="macho", bit=max(f.bit for f in fette), tipo=fette[0].tipo,
-                firmato=all(f.firmato for f in fette), firma_adhoc=any(f.firma_adhoc for f in fette),
-                cifrato=any(f.cifrato for f in fette))
-    nomi = {k for f in fette for k in f.protezioni}
-    b.protezioni = {k: all(f.protezioni.get(k, True) for f in fette) for k in sorted(nomi)}
-    for f in fette:
-        b.architetture += f.architetture
-        b.sezioni += f.sezioni
-        for lib, funzioni in f.importazioni.items():
-            b.importazioni.setdefault(lib, []).extend(x for x in funzioni if x not in b.importazioni[lib])
-        b.librerie += [x for x in f.librerie if x not in b.librerie]
-        b.rpath += [x for x in f.rpath if x not in b.rpath]
-    return b
+    return fette
+
+
+def _macho_aggiungi_fetta(b: Binario, f: Binario) -> None:
+    """Architetture, sezioni, importazioni, librerie e rpath di una fetta nel Binario dell'intero file, senza
+    ripetere cio' che c'e' gia'."""
+    b.architetture += f.architetture
+    b.sezioni += f.sezioni
+    for lib, funzioni in f.importazioni.items():
+        b.importazioni.setdefault(lib, []).extend(x for x in funzioni if x not in b.importazioni[lib])
+    b.librerie += [x for x in f.librerie if x not in b.librerie]
+    b.rpath += [x for x in f.rpath if x not in b.rpath]
 
 
 def _lc_str(d: bytes, comando: int, dim: int, e: str) -> str:

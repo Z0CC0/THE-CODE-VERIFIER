@@ -684,6 +684,32 @@ jobs:
     assert out == [("scarica-esegue", 11), ("scarica-esegue", 14), ("segreti-globali", 3)]
 
 
+# ------------------------------------------------------------------ eslint: no-unsanitized (punto 11)
+def test_eslint_plugin_html(tmp_path, monkeypatch):
+    from tcv import pagine, setup
+    from tcv.tools import extra
+    cartella = tmp_path / "eslint" / "node"
+    monkeypatch.setattr(setup, "node_dir", lambda tool: cartella)
+    moduli = cartella / "node_modules"
+    (moduli / "typescript-eslint").mkdir(parents=True)
+    (moduli / ".bin").mkdir()
+    for nome in ("eslint", "eslint.cmd"):
+        (moduli / ".bin" / nome).write_text("x", encoding="utf-8")
+        (moduli / ".bin" / nome).chmod(0o755)
+    assert "no-unsanitized" not in extra._eslint_ts()[1].read_text(encoding="utf-8")
+    (moduli / "eslint-plugin-no-unsanitized").mkdir()
+    testo = extra._eslint_ts()[1].read_text(encoding="utf-8")
+    assert 'import nounsanitized from "eslint-plugin-no-unsanitized";' in testo
+    assert '"no-unsanitized/method": "error"' in testo and '"no-unsanitized/property": "error"' in testo
+    assert "no-unsanitized" in setup.PACKAGES["eslint"][setup.NPM_APARTE]
+    uscita = '[{"filePath": "%s", "messages": [{"ruleId": "no-unsanitized/property", "severity": 2, "line": 3, ' \
+             '"message": "Unsafe assignment to innerHTML"}]}]' % str(tmp_path / "a.js").replace("\\", "/")
+    (f,) = extra.parse_eslint(uscita, build_context(tmp_path), solo_regole=True)
+    assert f.category.value == "security" and f.cwe == ["CWE-79"]
+    for regola in ("no-unsanitized/method", "no-unsanitized/property"):
+        assert pagine.trova("eslint", regola)
+
+
 # ------------------------------------------------------------------ flow-js: Discord (punto 8) e prototype pollution (13)
 # Gli alberi sono salvati in flow_js_alberi_g13b.json come in test_g7flow. Per rifarli dopo aver cambiato un caso:
 #     TCV_TOOLS_DIR=<cartella che contiene flow-js/node> python tests/test_g13b.py

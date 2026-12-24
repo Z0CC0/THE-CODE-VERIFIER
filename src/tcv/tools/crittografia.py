@@ -8,7 +8,11 @@
   scheda video si provano miliardi di password al secondo; servono bcrypt, argon2, scrypt o
   PBKDF2;
 - `random` di Python e `Math.random()` per token, password, codici e segreti: sono prevedibili,
-  servono `secrets` e `crypto.randomUUID`/`crypto.getRandomValues`.
+  servono `secrets` e `crypto.randomUUID`/`crypto.getRandomValues`;
+- in JavaScript: cifrari superati (DES, 3DES, RC4, RC2, Blowfish), chiavi RSA o DSA sotto i 2048
+  bit, decifratura GCM che accetta tag corti, controllo dei certificati spento e protocolli TLS
+  vecchi;
+- firme, token e segreti confrontati con == invece che in tempo costante.
 
 MD5 e SHA1 in generale li segnala gia' bandit; qui si guarda come sono usati.
 """
@@ -478,6 +482,7 @@ def analizza_js(rel: str, testo: str) -> list[Finding]:
     for m in _ECB_JS.finditer(codice):
         out.append(_ecb(rel, riga(codice, m.start())))
     _js_cryptojs(rel, codice, costanti, out)
+    _js_deboli(rel, codice, out)
     _js_password(rel, codice, out)
     _js_confronti(rel, codice, out)
     for m in re.finditer(r"\bMath\s*\.\s*random\s*\(\s*\)", codice):
@@ -492,12 +497,57 @@ def _js_cipheriv(rel: str, codice: str, costanti: dict[str, str], out: list[Find
     for m in _CIPHERIV.finditer(codice):
         args, _ = argomenti(codice, m.end() - 1)
         r = riga(codice, m.start())
+        algoritmo = _algoritmo_js(args, costanti)
         if _algoritmo_ecb(args, costanti):
             out.append(_ecb(rel, r))
+        elif _DEBOLE_JS.match(algoritmo):
+            out.append(_debole(rel, r, algoritmo))
+        if "Decipheriv" in m.group(0) and _AEAD_JS.search(algoritmo) and not _TAG_CONTROLLATO.search(
+                ",".join(args[3:])) and "setAuthTag" in codice and not _TAG_CONTROLLATO.search(codice):
+            out.append(_f(rel, "tag-corto", "decifratura GCM senza authTagLength e senza un controllo della lunghezza "
+                          "del tag: le versioni di Node precedenti alla fine di DEP0182 accettano anche un tag di 4 "
+                          "byte, e chi manda i dati puo' farne passare di falsi dopo pochi miliardi di tentativi. "
+                          "Passare { authTagLength: 16 } a createDecipheriv", Severity.LOW, r, ["CWE-354"]))
         if len(args) > 1 and _js_fisso(args[1], costanti):
             out.append(_chiave_fissa(rel, r))
         if len(args) > 2 and args[2].strip() not in ("null", "undefined", "''", '""') and _js_fisso(args[2], costanti):
             out.append(_iv_fisso(rel, r))
+
+
+_DEBOLE_JS = re.compile(r"^(?:des(?:-ede3?)?(?:-[a-z0-9]+)?|des3(?:-wrap)?|rc4(?:-[a-z0-9]+)?|rc2(?:-[a-z0-9]+)?|"
+                        r"bf(?:-[a-z0-9]+)?|blowfish|cast5?(?:-[a-z0-9]+)?|idea(?:-[a-z0-9]+)?)$", re.I)
+_CRYPTOJS_DEBOLE = re.compile(r"\bCryptoJS\s*\.\s*(DES|TripleDES|RC4|RC4Drop)\s*\.\s*(?:en|de)crypt\s*\(")
+_AEAD_JS = re.compile(r"-gcm$|^chacha20-poly1305$", re.I)
+_TAG_CONTROLLATO = re.compile(r"authTagLength|\.(?:byte)?length\s*[!=]==?\s*16\b|\b16\s*[!=]==?\s*[\w$.]+\.(?:byte)?length")
+_RSA_JS = re.compile(r"\bmodulusLength['\"]?\s*:\s*(\d+)|\brsa\s*\.\s*generateKeyPair\s*\(\s*(?:\{\s*bits\s*:\s*)?(\d+)"
+                     r"|\bnew\s+NodeRSA\s*\(\s*\{\s*b\s*:\s*(\d+)")
+
+
+def _algoritmo_js(args: list[str], costanti: dict[str, str]) -> str:
+    """Il nome dell'algoritmo, scritto li' o in una costante del file ('' se non si sa)."""
+    if not args:
+        return ""
+    testo = stringa_js(args[0])
+    return (testo if testo is not None else costanti.get(args[0].strip(), "")).strip().lower()
+
+
+def _debole(rel: str, r: int, algoritmo: str) -> Finding:
+    return _f(rel, "cifrario-debole", f"cifrario {algoritmo.upper()} superato: chiave corta o blocchi da 64 bit (DES, "
+              "3DES, Blowfish, RC2) o flusso con difetti noti (RC4); chi ha abbastanza testo cifrato ricava i dati. "
+              "Usare AES-256-GCM o ChaCha20-Poly1305", Severity.MEDIUM, r, ["CWE-327"])
+
+
+def _js_deboli(rel: str, codice: str, out: list[Finding]) -> None:
+    """Cifrari superati con CryptoJS e chiavi RSA o DSA troppo corte (Node, WebCrypto, node-forge, node-rsa)."""
+    for m in _CRYPTOJS_DEBOLE.finditer(codice):
+        out.append(_debole(rel, riga(codice, m.start()), m.group(1)))
+    for m in _RSA_JS.finditer(codice):
+        bit = int(next(g for g in m.groups() if g))
+        if bit < 2048:
+            out.append(_f(rel, "chiave-corta", f"chiave RSA o DSA da {bit} bit: sotto i 2048 si puo' fattorizzare (512 "
+                          "e 768 gia' fatto, 1024 alla portata di chi ha i mezzi). Usare almeno 2048 bit, meglio 3072, "
+                          "o una curva ellittica (ed25519, P-256)", Severity.MEDIUM, riga(codice, m.start()),
+                          ["CWE-326"]))
 
 
 def _algoritmo_ecb(args: list[str], costanti: dict[str, str]) -> bool:
@@ -597,4 +647,4 @@ class Crittografia(Tool):
 
 _INTERESSA = re.compile(r"Cipher|cipher|hashlib|createHash|CryptoJS|MODE_ECB|Fernet|AESGCM|random|md5|sha1|sha256"
                         r"|rejectUnauthorized|NODE_TLS_REJECT|strictSSL|checkServerIdentity|secureProtocol|minVersion"
-                        r"|signature|hmac|token|secret|api_?key|digest", re.I)
+                        r"|signature|hmac|token|secret|api_?key|digest|modulusLength|generateKeyPair|NodeRSA", re.I)

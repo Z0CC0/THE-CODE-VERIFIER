@@ -1,0 +1,42 @@
+# Pagine delle regole di copertura (strumento interno: funzioni Python complesse che nessun collaudo esegue,
+# secondo i report di copertura gia' nel progetto, o che nessun file di collaudo nomina).
+# Formato: vedi src/tcv/pagine.py.
+
+[funzioni-complesse-senza-collaudi]
+titolo = "Funzioni complicate che nessun collaudo controlla"
+significa = """
+Nel file ci sono funzioni con complessita' 10 o piu' (molte strade: if, cicli, eccezioni; la soglia e' la piu'
+bassa tra 10 e quella di [complexity]) che i collaudi non controllano. TCV lo capisce in due modi. Se nel
+progetto c'e' un report di copertura (coverage.xml di coverage.py o pytest-cov, lcov.info, coverage.json) piu'
+recente del file: nessuna riga di quelle funzioni viene eseguita dai collaudi. Senza report (o con un report
+piu' vecchio del file): nessun file di collaudo nomina il modulo. Il messaggio nomina la prima funzione e dice
+quante altre ce ne sono.
+
+Gravita' bassa solo per le funzioni molto complesse (il doppio della soglia) che il report dice mai eseguite;
+informativa negli altri casi. Non parte se e' attivo lo strumento tests ([tests] enabled = true), che misura la
+copertura in quel momento.
+"""
+perche = """
+Le funzioni con tante strade sono quelle dove si nascondono gli errori di logica. Se nessun collaudo ci passa,
+un errore li' dentro, o una modifica futura che le rompe, non lo vede nessuno finche' non succede a chi usa il
+programma. Sono il primo posto dove conviene scrivere un collaudo.
+"""
+correggi = """
+Scrivere almeno un collaudo che chiami la funzione, uno per ogni caso importante (il caso normale, un valore al
+limite, un errore), poi rigenerare il report di copertura (pytest --cov --cov-report=xml). Se la funzione e'
+troppo complicata da collaudare, e' un buon segno che va divisa in funzioni piu' piccole. Se il modulo e'
+collaudato ma TCV non lo capisce dal nome, basta un report di copertura aggiornato.
+"""
+linguaggio = "python"
+sbagliato = '''
+# fatture.py: calcola_totale() ha molti casi e nessun collaudo la nomina
+def calcola_totale(righe, cliente, paese):
+    ...
+'''
+corretto = '''
+# tests/test_fatture.py
+from fatture import calcola_totale
+
+def test_totale_cliente_estero_senza_iva():
+    assert calcola_totale([riga(100)], cliente_azienda(), "DE") == 100
+'''

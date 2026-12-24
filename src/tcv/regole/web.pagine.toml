@@ -1,0 +1,348 @@
+# Pagine delle regole di web (strumento interno: le impostazioni di sicurezza dei server web Express, Flask,
+# FastAPI e Django: CORS, cookie e sessioni, redirect, JWT, route senza controllo dell'utente).
+# Formato: vedi src/tcv/pagine.py.
+
+[web-cors-credenziali]
+titolo = "CORS accetta qualsiasi sito insieme alle credenziali"
+significa = """
+Il server dice al browser che qualunque sito puo' chiamarlo (origine * o l'origine di chi chiama ripetuta cosi'
+com'e') e insieme permette le credenziali (cookie, intestazione Authorization). TCV lo riconosce in cors di
+Express, Flask-CORS, CORSMiddleware di FastAPI e Starlette, django-cors-headers e nelle intestazioni
+Access-Control-* scritte a mano. Con origin "*" e credentials: true in cors() di Express la gravita' e' media:
+il browser rifiuta quella combinazione, ma il modo veloce di farla funzionare (origin: true) apre tutto.
+"""
+perche = """
+Una pagina qualunque, aperta dalla persona mentre e' collegata al tuo servizio (un link in una mail, un sito
+visitato per caso), puo' chiamare le tue API con i cookie della persona e leggere le risposte: i suoi dati, il
+suo profilo, e puo' anche modificarli. E' come se il browser si fidasse di tutti i siti del mondo.
+"""
+correggi = """
+Elencare i siti che possono chiamare il server con le credenziali (di solito solo il proprio frontend, con
+l'indirizzo esatto). Se l'API e' pubblica e non usa cookie ne' login, togliere le credenziali e lasciare *.
+"""
+linguaggio = "python"
+sbagliato = '''
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+)
+'''
+corretto = '''
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://app.miosito.it"],
+    allow_credentials=True,
+)
+'''
+
+[web-cors-aperto]
+titolo = "CORS aperto a tutti i siti"
+significa = """
+Il server permette a qualunque sito di chiamarlo dal browser (origine *), senza credenziali. Per esempio cors()
+di Express senza opzioni, o Flask-CORS senza l'elenco delle origini.
+"""
+perche = """
+Per un'API pubblica senza login va bene. Se invece il server risponde con dati riservati riconoscendo chi chiama
+in altri modi (indirizzo della rete interna, un token salvato nella pagina e aggiunto a mano), qualunque sito
+aperto dalla persona puo' leggerli.
+"""
+correggi = """
+Se il server ha dati riservati, elencare i siti ammessi. Se e' davvero un'API pubblica, si puo' lasciare cosi'
+con una soppressione motivata ("API pubblica, nessun dato riservato").
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const cors = require("cors");
+app.use(cors());
+'''
+corretto = '''
+const cors = require("cors");
+app.use(cors({ origin: "https://app.miosito.it" }));
+'''
+
+[web-cookie]
+titolo = "Cookie di sessione senza HttpOnly o senza Secure"
+significa = """
+Il programma imposta un cookie con un nome da cookie di accesso (sessione, token, auth, jwt, login, utente...)
+senza HttpOnly o senza Secure, oppure con SameSite=None. Gravita' media se manca HttpOnly, bassa per il resto.
+"""
+perche = """
+Senza HttpOnly gli script della pagina possono leggere il cookie: basta un testo mostrato senza protezione (un
+XSS) per rubare la sessione ed entrare come la persona. Senza Secure il cookie viaggia anche su http, leggibile
+da chi sta sulla stessa rete (un Wi-Fi pubblico). Con SameSite=None il cookie parte anche dalle richieste fatte
+da altri siti (CSRF).
+"""
+correggi = """
+Impostare HttpOnly e Secure su tutti i cookie di accesso, e SameSite Lax (o Strict). In sviluppo su http
+locale Secure si puo' legare a una variabile (secure: produzione), non spegnere del tutto.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+res.cookie("sessione", idSessione);
+'''
+corretto = '''
+res.cookie("sessione", idSessione, { httpOnly: true, secure: true, sameSite: "lax" });
+'''
+
+[web-jwt-non-verificato]
+titolo = "Token JWT letto senza controllare la firma"
+significa = """
+Il codice legge un token JWT senza verificarne la firma: in Python jwt.decode con
+options={"verify_signature": False} o verify=False (gravita' alta); in JavaScript jsonwebtoken.decode in un file
+dove non c'e' nessun jwt.verify (gravita' media).
+"""
+perche = """
+La firma e' l'unica cosa che dimostra che il token l'ha fatto il tuo server. Senza controllarla chiunque puo'
+scriversi un token con i dati che vuole (l'id di un altro utente, "admin": true) e il programma lo accetta.
+"""
+correggi = """
+Verificare sempre la firma con la chiave e l'elenco degli algoritmi ammessi: jwt.decode(token, chiave,
+algorithms=["HS256"]) in Python, jwt.verify(token, chiave) in JavaScript. decode senza verifica va bene solo per
+leggere dati che non decidono niente (per esempio mostrare la data di scadenza).
+"""
+linguaggio = "python"
+sbagliato = '''
+dati = jwt.decode(token, options={"verify_signature": False})
+utente = dati["sub"]
+'''
+corretto = '''
+dati = jwt.decode(token, os.environ["JWT_SECRET"], algorithms=["HS256"])
+utente = dati["sub"]
+'''
+
+[web-jwt-none]
+titolo = "JWT con l'algoritmo none"
+significa = """
+Un token JWT viene creato o accettato con l'algoritmo "none" (jwt.encode, jwt.decode, jwt.sign, jwt.verify):
+"none" vuol dire token senza firma.
+"""
+perche = """
+Un token senza firma lo puo' scrivere chiunque, con i dati che vuole. Se il server accetta none, chi attacca
+toglie la firma da un token, cambia l'utente e il server lo prende per buono.
+"""
+correggi = """
+Usare un algoritmo con firma (HS256 con una chiave segreta lunga, oppure RS256 o ES256 con una coppia di chiavi)
+e, quando si legge il token, elencare solo quell'algoritmo.
+"""
+linguaggio = "python"
+sbagliato = '''
+token = jwt.encode({"sub": utente}, None, algorithm="none")
+'''
+corretto = '''
+token = jwt.encode({"sub": utente}, os.environ["JWT_SECRET"], algorithm="HS256")
+'''
+
+[web-jwt-algoritmi]
+titolo = "jwt.decode senza l'elenco degli algoritmi"
+significa = """
+In Python jwt.decode riceve la chiave ma non algorithms=[...]: non dice quali algoritmi di firma accetta.
+"""
+perche = """
+Senza l'elenco la libreria si fida dell'algoritmo scritto nel token stesso, cioe' di cio' che decide chi lo
+manda. Con le librerie e le versioni che lo permettono, un token firmato con la chiave pubblica usata come
+segreto, o con none, passa per buono. Le versioni recenti di PyJWT rifiutano la chiamata senza algorithms, ma
+altre librerie no.
+"""
+correggi = """
+Passare sempre l'elenco con il solo algoritmo usato dal server, per esempio algorithms=["HS256"].
+"""
+linguaggio = "python"
+sbagliato = '''
+dati = jwt.decode(token, CHIAVE)
+'''
+corretto = '''
+dati = jwt.decode(token, CHIAVE, algorithms=["HS256"])
+'''
+
+[web-jwt-chiave]
+titolo = "Chiave dei JWT scritta nel codice"
+significa = """
+La chiave con cui il server firma o verifica i token JWT e' un testo scritto nel codice (in jwt.encode,
+jwt.decode, jwt.sign, jwt.verify, anche attraverso una costante). Il messaggio dice se e' anche corta o facile
+da indovinare ("secret", "changeme"...).
+"""
+perche = """
+Chi legge il codice (il repository, un backup, il programma distribuito) conosce la chiave e puo' firmare token
+validi per qualsiasi utente, amministratori compresi, senza password.
+"""
+correggi = """
+Leggere la chiave da una variabile d'ambiente o da un archivio di segreti, generarla lunga e casuale (per esempio
+python -c "import secrets; print(secrets.token_urlsafe(48))") e cambiarla: quella scritta nel codice va
+considerata gia' nota. Cambiandola, i token emessi prima smettono di valere.
+"""
+linguaggio = "python"
+sbagliato = '''
+token = jwt.encode({"sub": utente}, "segreto123", algorithm="HS256")
+'''
+corretto = '''
+token = jwt.encode({"sub": utente}, os.environ["JWT_SECRET"], algorithm="HS256")
+'''
+
+[web-jwt-scadenza]
+titolo = "jwt.verify ignora la scadenza del token"
+significa = """
+In JavaScript jwt.verify viene chiamato con ignoreExpiration: true: il server accetta anche i token scaduti.
+"""
+perche = """
+La scadenza limita il danno di un token rubato (da un log, da un computer condiviso, da una rete insicura).
+Ignorandola, un token rubato vale per sempre, finche' non si cambia la chiave per tutti.
+"""
+correggi = """
+Togliere ignoreExpiration, dare ai token una scadenza breve (expiresIn) e, se serve restare collegati a lungo,
+usare un token di rinnovo che si puo' revocare.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const dati = jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true });
+'''
+corretto = '''
+const dati = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+'''
+
+[web-sessione-pickle]
+titolo = "Sessioni di Django salvate con pickle"
+significa = """
+Nelle impostazioni di Django SESSION_SERIALIZER e' PickleSerializer: i dati della sessione vengono trasformati
+in byte con pickle.
+"""
+perche = """
+pickle, quando rilegge i dati, puo' eseguire codice. Se il SECRET_KEY esce (o con le sessioni salvate nei cookie
+firmati), chi lo conosce prepara una sessione che esegue comandi sul server. Django ha tolto questo serializzatore
+nelle versioni recenti proprio per questo.
+"""
+correggi = """
+Usare il JSONSerializer predefinito (basta togliere l'impostazione) e salvare nella sessione solo dati semplici
+(testi, numeri, liste).
+"""
+linguaggio = "python"
+sbagliato = '''
+SESSION_SERIALIZER = "django.contrib.sessions.serializers.PickleSerializer"
+'''
+corretto = '''
+SESSION_SERIALIZER = "django.contrib.sessions.serializers.JSONSerializer"
+'''
+
+[web-sessione]
+titolo = "Impostazioni dei cookie di sessione insicure"
+significa = """
+Le impostazioni della sessione spengono una protezione: SESSION_COOKIE_HTTPONLY o REMEMBER_COOKIE_HTTPONLY a
+False (gravita' media), SESSION_COOKIE_SECURE, CSRF_COOKIE_SECURE o REMEMBER_COOKIE_SECURE a False,
+SESSION_COOKIE_SAMESITE a None (bassa) in Flask o Django; express-session o cookie-session con httpOnly: false
+(media) o secure: false (bassa); oppure impostazioni di Django per la produzione (DEBUG = False) senza
+SESSION_COOKIE_SECURE = True in nessun file del progetto (bassa).
+"""
+perche = """
+Senza HttpOnly uno script della pagina (un XSS) legge il cookie di sessione e ruba l'accesso. Senza Secure il
+cookie viaggia anche su http e chi sta sulla stessa rete lo legge. Con SameSite None il cookie parte anche dalle
+richieste fatte da altri siti.
+"""
+correggi = """
+Lasciare HttpOnly attivo (e' il valore predefinito: basta togliere l'impostazione), attivare Secure in
+produzione e SameSite Lax. Se Secure e' spento solo per lo sviluppo su http locale, legarlo a una variabile
+d'ambiente invece di scriverlo False.
+"""
+linguaggio = "python"
+sbagliato = '''
+SESSION_COOKIE_HTTPONLY = False
+SESSION_COOKIE_SECURE = False
+'''
+corretto = '''
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_SAMESITE = "Lax"
+'''
+
+[web-sessione-segreto]
+titolo = "Segreto delle sessioni scritto nel codice"
+significa = """
+Il segreto con cui express-session o cookie-session firmano il cookie di sessione e' un testo scritto nel codice
+(opzione secret o keys).
+"""
+perche = """
+Chi conosce il segreto firma cookie di sessione validi: entra come qualsiasi utente senza password. Il codice lo
+leggono tutti quelli che hanno il repository o un suo backup.
+"""
+correggi = """
+Leggere il segreto da una variabile d'ambiente, generarlo lungo e casuale e cambiarlo: quello scritto nel codice
+va considerato gia' noto. Cambiandolo, le sessioni aperte si chiudono.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const session = require("express-session");
+app.use(session({ secret: "gatto123", resave: false, saveUninitialized: false }));
+'''
+corretto = '''
+const session = require("express-session");
+app.use(session({ secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false }));
+'''
+
+[web-redirect-aperto]
+titolo = "Redirect verso un indirizzo scelto da chi fa la richiesta"
+significa = """
+In JavaScript il server (res.redirect, NextResponse.redirect) o la pagina (location.href, location.assign)
+manda la persona a un indirizzo preso dalla richiesta (req.query, req.body, req.params, searchParams.get), senza
+un controllo prima. Per Python lo stesso problema lo segnala lo strumento flow.
+"""
+perche = """
+Un link al tuo sito, che quindi sembra affidabile, porta la persona su un sito di chi attacca: di solito una
+copia della pagina di login per rubare la password. Nella pagina, un indirizzo javascript: esegue anche codice.
+"""
+correggi = """
+Accettare solo percorsi interni (che cominciano con una sola /, non con // ne' con /\\) oppure un elenco di
+indirizzi ammessi; in tutti gli altri casi mandare alla pagina principale. TCV non segnala il redirect se subito
+prima c'e' un controllo della destinazione (startsWith("/"), confronto dell'host, un elenco con includes o has,
+una funzione con safe, valid o allowed nel nome).
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.get("/fine", (req, res) => {
+  res.redirect(req.query.next);
+});
+'''
+corretto = '''
+app.get("/fine", (req, res) => {
+  const dest = String(req.query.next || "/");
+  if (!dest.startsWith("/") || dest.startsWith("//")) return res.redirect("/");
+  res.redirect(dest);
+});
+'''
+
+[web-senza-autenticazione]
+titolo = "Route che modifica dati senza controllare chi chiama"
+significa = """
+Una route POST, PUT, PATCH o DELETE (FastAPI, Flask o Express) modifica dati senza il controllo dell'utente che
+altre route della stessa app usano (una dipendenza come Depends(utente_corrente), un decoratore login_required,
+un middleware di autenticazione): gravita' media. Se l'app non controlla mai chi chiama, TCV scrive una sola nota
+informativa con il numero di route. Le route che sembrano pubbliche per nome (login, registrazione, webhook,
+reset della password...) non contano.
+"""
+perche = """
+Chiunque raggiunga il server puo' usare quella route: cancellare, modificare o creare dati senza essere
+collegato. Succede spesso quando si aggiunge una route nuova copiando un esempio e dimenticando il controllo che
+le altre hanno.
+"""
+correggi = """
+Aggiungere alla route lo stesso controllo usato dalle altre. Se la route deve essere pubblica, scriverlo con
+una soppressione motivata. Se il server ascolta solo su questo computer (127.0.0.1) la nota informativa si puo'
+ignorare.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.get("/note")
+def leggi(utente=Depends(utente_corrente)):
+    return note_di(utente)
+
+@app.delete("/note/{id}")
+def cancella(id: int):
+    cancella_nota(id)
+'''
+corretto = '''
+@app.get("/note")
+def leggi(utente=Depends(utente_corrente)):
+    return note_di(utente)
+
+@app.delete("/note/{id}")
+def cancella(id: int, utente=Depends(utente_corrente)):
+    cancella_nota(id, proprietario=utente)
+'''

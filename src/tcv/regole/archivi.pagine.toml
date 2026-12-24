@@ -1,0 +1,320 @@
+# Pagine delle regole di archivi (strumento interno: gli archivi salvati nel progetto, cioe' zip, jar, war,
+# tar.gz..., e le app Android .apk e iOS .ipa, aperti in memoria senza estrarre niente su disco).
+# Formato: vedi src/tcv/pagine.py. Il valore di un segreto trovato non entra mai nel report.
+# I programmi compilati dentro un .apk o un .ipa vengono letti come quelli dello strumento binari: quei
+# risultati hanno le pagine di binari.
+
+[archivio-percorso-fuori]
+titolo = "Archivio che scrive fuori dalla cartella in cui lo si estrae"
+significa = """
+Alcune voci dell'archivio hanno un nome con ../, un percorso assoluto (/etc/..., C:\\...) o sono collegamenti che
+puntano fuori: estratte, finirebbero fuori dalla cartella scelta. Il messaggio dice quante sono e ne mostra
+alcune.
+"""
+perche = """
+Un archivio costruito cosi' (l'attacco si chiama zip slip) scrive o sostituisce file del computer di chi lo apre
+con un programma che non controlla i nomi: uno script di avvio, un file di configurazione, un programma. Molti
+programmi e librerie di estrazione, soprattutto vecchi o scritti a mano, non li controllano.
+"""
+correggi = """
+Se l'archivio e' un esempio voluto per i collaudi (per provare che il proprio codice si difende), lasciarlo con
+una soppressione motivata. Altrimenti toglierlo e capire da dove arriva. Nel codice che estrae archivi, in
+Python usare tarfile con filter="data" e per gli zip controllare che ogni percorso risolto resti dentro la
+cartella.
+"""
+linguaggio = "testo"
+sbagliato = '''
+$ tar -tzf pacchetto.tar.gz
+dati/leggimi.txt
+../../.bashrc
+'''
+corretto = '''
+$ tar -tzf pacchetto.tar.gz
+dati/leggimi.txt
+dati/config.json
+'''
+
+[archivio-programma]
+titolo = "Programmi compilati dentro un archivio"
+significa = """
+Dentro l'archivio ci sono programmi o librerie compilate (Windows, Linux o macOS, riconosciuti dai primi byte
+del file). Il messaggio dice quanti sono e ne nomina alcuni.
+"""
+perche = """
+Un programma compilato non si legge: non si vede da quale sorgente viene ne' cosa fa. Chi controlla il
+repository di solito non apre gli archivi, quindi un programma modificato o malevolo li' dentro passa
+inosservato, e ogni versione resta per sempre nella storia di git.
+"""
+correggi = """
+Meglio costruire il programma nella CI dal suo sorgente, oppure scaricarlo da una release ufficiale controllando
+l'impronta (SHA-256). Se l'archivio deve restare (per esempio un pacchetto di terzi che non si trova altrove),
+scrivere da dove viene e lasciarlo con una soppressione motivata.
+"""
+linguaggio = "testo"
+sbagliato = '''
+strumenti/pacchetto.zip      (dentro: aggiorna.exe, libmotore.dll)
+'''
+corretto = '''
+# lo script di build scarica la versione ufficiale e controlla l'impronta
+scarica https://github.com/autore/motore/releases/download/v1.4.0/motore.zip
+sha256 atteso: 3b5d...e9a1
+'''
+
+[archivio-segreto]
+titolo = "Password, chiave o token dentro un file dell'archivio"
+significa = """
+In un file di testo dentro l'archivio c'e' qualcosa che sembra una password, una chiave o un token (gli stessi
+modelli dello strumento secrets). Il messaggio dice di che tipo, in quale file dell'archivio e a che riga; il
+valore non viene mai scritto. Se l'archivio e' ignorato da git (non viene pubblicato) la gravita' scende a
+informativa.
+"""
+perche = """
+Chi ha l'archivio (chiunque abbia il repository, o lo scarichi da una release) apre il file e legge il segreto.
+Tenerlo dentro uno zip non lo nasconde: gli archivi si aprono con un doppio clic.
+"""
+correggi = """
+Considerare il segreto gia' noto: revocarlo o cambiarlo dal servizio a cui appartiene. Poi ricostruire l'archivio
+senza quel file (o con un file di esempio senza valori veri) e, se l'archivio era in git, toglierlo anche dalla
+storia.
+"""
+linguaggio = "testo"
+sbagliato = '''
+backup.zip
+  config/.env        API_KEY=sk-...la-chiave-vera...
+'''
+corretto = '''
+backup.zip
+  config/.env.example    API_KEY=
+'''
+
+[archivio-file-sensibile]
+titolo = "File riservati dentro un archivio"
+significa = """
+Dentro l'archivio ci sono file che di solito contengono password, chiavi o token: .env, id_rsa e altre chiavi
+SSH, certificati con la chiave privata (.p12, .pfx, .pem), file di credenziali. Il messaggio ne nomina alcuni.
+"""
+perche = """
+Chi ha l'archivio li apre e li usa: con una chiave SSH entra nei server, con un .env usa i servizi a nome del
+progetto, con un certificato firma al posto suo.
+"""
+correggi = """
+Toglierli dall'archivio e cambiare le credenziali che contengono, perche' vanno considerate gia' note. Se
+l'archivio era in git, toglierlo anche dalla storia. Se i file sono finti (esempi per i collaudi), lasciarli con
+una soppressione motivata.
+"""
+linguaggio = "testo"
+sbagliato = '''
+deploy.zip
+  .env
+  chiavi/id_rsa
+'''
+corretto = '''
+deploy.zip
+  .env.example
+  LEGGIMI.txt     (dove trovare le chiavi: nell'archivio dei segreti, non qui)
+'''
+
+[apk-debuggable]
+titolo = "App Android costruita in modalita' debug"
+significa = """
+Il manifest dell'APK ha android:debuggable="true": e' una versione di sviluppo.
+"""
+perche = """
+Su un'app debuggable chiunque colleghi il telefono a un computer puo' leggere i dati privati dell'app (token,
+database, impostazioni) ed eseguire codice al suo posto. Google Play rifiuta queste app, ma un APK distribuito in
+altro modo arriva cosi' agli utenti.
+"""
+correggi = """
+Costruire la versione da distribuire in release (./gradlew assembleRelease) e non scrivere debuggable nel
+manifest: Gradle lo imposta da solo, vero solo per le build di debug.
+"""
+linguaggio = "html"
+sbagliato = '''
+<application android:debuggable="true" android:label="@string/app_name">
+'''
+corretto = '''
+<application android:label="@string/app_name">
+'''
+
+[apk-backup]
+titolo = "I dati dell'app finiscono nei backup"
+significa = """
+Il manifest dell'APK ha android:allowBackup="true" (gravita' bassa), oppure non lo scrive affatto e quindi vale
+true (informativa).
+"""
+perche = """
+Con il backup attivo i dati dell'app, compresi token di accesso e sessioni, vengono copiati nei backup del
+telefono e si possono ripristinare su un altro dispositivo: chi ha accesso al backup entra nell'account come la
+persona. Per molte app non e' un problema; per quelle con dati riservati si'.
+"""
+correggi = """
+Se l'app tiene dati riservati, mettere android:allowBackup="false", oppure escludere dal backup i file con i
+token (android:fullBackupContent o android:dataExtractionRules). Se il backup e' voluto, scriverlo
+esplicitamente cosi' la scelta si vede.
+"""
+linguaggio = "html"
+sbagliato = '''
+<application android:allowBackup="true" android:label="@string/app_name">
+'''
+corretto = '''
+<application android:allowBackup="false" android:label="@string/app_name">
+'''
+
+[apk-cleartext]
+titolo = "App Android che puo' usare http senza cifratura"
+significa = """
+Il manifest dell'APK ha android:usesCleartextTraffic="true" (gravita' media), oppure l'app e' fatta per una
+versione di Android sotto la 9 (targetSdkVersion minore di 28) e non dice nulla, quindi l'http in chiaro e'
+permesso (bassa).
+"""
+perche = """
+Le connessioni http non sono cifrate: chi sta sulla stessa rete (un Wi-Fi pubblico, un router compromesso) legge
+e cambia i dati che l'app manda e riceve, password e token compresi.
+"""
+correggi = """
+Usare https per tutti i server. Se un server particolare non ha https (per esempio un dispositivo nella rete di
+casa), permettere l'http solo per quel dominio con networkSecurityConfig, e mettere
+android:usesCleartextTraffic="false" per tutto il resto.
+"""
+linguaggio = "html"
+sbagliato = '''
+<application android:usesCleartextTraffic="true" android:label="@string/app_name">
+'''
+corretto = '''
+<application android:usesCleartextTraffic="false"
+             android:networkSecurityConfig="@xml/network_security_config"
+             android:label="@string/app_name">
+'''
+
+[apk-componente-esportato]
+titolo = "Componenti dell'app Android aperti alle altre app"
+significa = """
+Nel manifest dell'APK ci sono activity, service, receiver o provider esportati (android:exported="true", o
+esportati di fatto perche' hanno un intent-filter) senza un permesso che li protegga. L'activity che si apre
+dall'icona dell'app non conta. Il messaggio dice quanti sono e ne nomina alcuni.
+"""
+perche = """
+Qualunque altra app installata sul telefono, anche una malevola, puo' avviare quei componenti e mandargli dati:
+aprire schermate interne saltando il login, far fare azioni al servizio, leggere i dati di un provider.
+"""
+correggi = """
+Se il componente non serve ad altre app, mettere android:exported="false". Se deve essere raggiungibile da
+fuori, proteggerlo con android:permission e controllare nel codice ogni dato che riceve.
+"""
+linguaggio = "html"
+sbagliato = '''
+<service android:name=".SincronizzaService" android:exported="true" />
+'''
+corretto = '''
+<service android:name=".SincronizzaService" android:exported="false" />
+'''
+
+[apk-manifest-illeggibile]
+titolo = "Manifest dell'APK non leggibile"
+significa = """
+Il file AndroidManifest.xml dentro l'APK non si e' potuto leggere (il formato binario e' rovinato o diverso da
+quello atteso): i controlli del manifest (debug, backup, http in chiaro, componenti esportati) non sono stati
+fatti. Il messaggio dice l'errore.
+"""
+perche = """
+Non e' un problema di sicurezza in se', ma vuol dire che quei controlli mancano per questa app: un difetto nel
+manifest passerebbe senza essere segnalato. Un manifest che non si legge puo' anche indicare un APK rovinato o
+manipolato apposta per confondere gli strumenti di analisi.
+"""
+correggi = """
+Verificare che l'APK si apra con gli strumenti di Android (aapt2 dump xmltree o Android Studio). Se e' un file
+rovinato, ricostruirlo; se e' un APK di terzi, scaricarlo di nuovo dalla fonte ufficiale.
+"""
+linguaggio = "shell"
+sbagliato = '''
+# TCV: "AndroidManifest.xml dentro l'APK non si legge"
+'''
+corretto = '''
+aapt2 dump xmltree app.apk --file AndroidManifest.xml
+'''
+
+[ipa-plist-illeggibile]
+titolo = "Info.plist dell'IPA non leggibile"
+significa = """
+Il file Info.plist dell'app iOS (.ipa) non si e' potuto leggere: i controlli di App Transport Security (http in
+chiaro) non sono stati fatti.
+"""
+perche = """
+Non e' un problema di sicurezza in se', ma i controlli mancano per questa app: un'impostazione che permette
+l'http senza cifratura passerebbe senza essere segnalata.
+"""
+correggi = """
+Verificare che il file sia una IPA valida (si apre come uno zip e contiene Payload/<nome>.app/Info.plist) e
+ricostruirla o scaricarla di nuovo dalla fonte ufficiale.
+"""
+linguaggio = "shell"
+sbagliato = '''
+# TCV: "Payload/App.app/Info.plist dentro l'IPA non si legge"
+'''
+corretto = '''
+plutil -lint Payload/App.app/Info.plist
+'''
+
+[ipa-ats-spento]
+titolo = "App iOS con App Transport Security spento"
+significa = """
+L'Info.plist dell'app iOS ha NSAllowsArbitraryLoads = true (gravita' media): l'app puo' collegarsi in http
+senza cifratura a qualunque sito. Con NSAllowsArbitraryLoadsInWebContent = true vale solo per le pagine web
+mostrate dentro l'app (bassa).
+"""
+perche = """
+App Transport Security obbliga a usare https. Spegnendolo, chi sta sulla stessa rete (un Wi-Fi pubblico) legge
+e cambia i dati scambiati dall'app, password e token compresi. Apple chiede di giustificare questa scelta nella
+revisione dell'App Store.
+"""
+correggi = """
+Togliere NSAllowsArbitraryLoads e usare https. Se un dominio preciso non ha https, aggiungere un'eccezione solo
+per quel dominio in NSExceptionDomains.
+"""
+linguaggio = "html"
+sbagliato = '''
+<key>NSAppTransportSecurity</key>
+<dict>
+  <key>NSAllowsArbitraryLoads</key>
+  <true/>
+</dict>
+'''
+corretto = '''
+<key>NSAppTransportSecurity</key>
+<dict>
+  <key>NSAllowsArbitraryLoads</key>
+  <false/>
+</dict>
+'''
+
+[ipa-ats-eccezione]
+titolo = "App iOS con http in chiaro verso alcuni domini"
+significa = """
+L'Info.plist dell'app iOS permette l'http senza cifratura verso alcuni domini (NSExceptionAllowsInsecureHTTPLoads
+o NSTemporaryExceptionAllowsInsecureHTTPLoads in NSExceptionDomains). Il messaggio dice quali.
+"""
+perche = """
+I dati scambiati con quei domini si leggono e si cambiano sulla rete. E' meno grave di spegnere App Transport
+Security per tutti, ma per quei server valgono gli stessi rischi.
+"""
+correggi = """
+Se quei server hanno https, togliere l'eccezione. Se non ce l'hanno (un dispositivo della rete di casa, un
+server vecchio), lasciarla solo per quel dominio e non mandargli dati riservati; scriverlo con una soppressione
+motivata.
+"""
+linguaggio = "html"
+sbagliato = '''
+<key>NSExceptionDomains</key>
+<dict>
+  <key>api.miosito.it</key>
+  <dict>
+    <key>NSExceptionAllowsInsecureHTTPLoads</key>
+    <true/>
+  </dict>
+</dict>
+'''
+corretto = '''
+<key>NSExceptionDomains</key>
+<dict>
+</dict>
+'''

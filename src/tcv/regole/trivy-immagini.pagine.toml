@@ -1,0 +1,57 @@
+# Pagina di trivy-immagini (vulnerabilita' note dei pacchetti dentro un'immagine Docker gia' costruita).
+# Formato: vedi src/tcv/pagine.py. Ogni avviso ha il suo id (CVE-..., GHSA-..., DLA-..., ALAS...): una sola
+# pagina generica vale per tutti.
+
+["*"]
+titolo = "Vulnerabilita' nota dentro un'immagine Docker"
+significa = """
+TCV ha fatto analizzare a trivy un'immagine Docker gia' costruita (quelle indicate in [trivy] immagini o con
+--immagini) e dentro c'e' un pacchetto con una vulnerabilita' pubblicata. Il pacchetto puo' essere del
+sistema dell'immagine di partenza (Debian, Ubuntu, Alpine: openssl, glibc, curl...) oppure una libreria del
+programma (Python, Node...) installata nell'immagine.
+
+Il risultato non ha un percorso nel progetto, perche' l'immagine non e' un file del progetto: il messaggio
+dice l'immagine e il pezzo dove sta il pacchetto (il sistema, o il file delle dipendenze dentro l'immagine),
+poi il pacchetto, la versione installata e la versione corretta, o "nessuna versione corretta". L'id e' la
+scheda dell'avviso (CVE-..., GHSA-..., DLA-... per Debian...).
+"""
+perche = """
+L'immagine e' cio' che gira davvero: anche con il codice del progetto a posto, un pacchetto vecchio dentro
+l'immagine puo' essere attaccato. Pero' molte vulnerabilita' dei pacchetti di sistema stanno in programmi
+che il container non usa mai: contano davvero quelle nei pacchetti che il programma usa, con dati che
+arrivano da fuori (per esempio la libreria che legge le richieste di rete o le immagini caricate).
+
+Le immagini invecchiano da sole: l'immagine di partenza viene ripubblicata con le correzioni, ma la tua resta
+com'era finche' non la ricostruisci.
+"""
+correggi = """
+Aggiornare l'immagine di partenza (FROM) alla versione piu' recente della stessa serie e ricostruire
+scaricandola di nuovo (docker build --pull). Se la serie non e' piu' aggiornata (per esempio una versione
+di Python o di Debian arrivata a fine vita), passare a una piu' nuova.
+
+Usare un'immagine di partenza piu' piccola (-slim, alpine, distroless): meno pacchetti vuol dire meno
+vulnerabilita'. Se la correzione esiste ma l'immagine di partenza non l'ha ancora, aggiornare quel pacchetto
+nel Dockerfile. Per le librerie del programma, aggiornare la versione nel file delle dipendenze e
+ricostruire. Fissare le versioni (immagine con un tag preciso o con l'impronta sha256, pacchetti con la
+versione) per sapere cosa c'e' dentro, e aggiornarle di proposito.
+
+Quando non c'e' una versione corretta e il pacchetto non e' usato dal programma, il risultato si puo'
+sopprimere scrivendo il motivo (tcv soppressioni.aggiungi regola=CVE-... motivo="..."), da rivedere quando
+la correzione esce.
+"""
+linguaggio = "dockerfile"
+sbagliato = '''
+FROM python:3.9
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY . /app
+CMD ["python", "/app/main.py"]
+'''
+corretto = '''
+# serie ancora aggiornata e immagine piccola; ricostruire con: docker build --pull
+FROM python:3.13-slim
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . /app
+CMD ["python", "/app/main.py"]
+'''

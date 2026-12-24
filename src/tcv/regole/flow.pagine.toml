@@ -164,3 +164,42 @@ if not indirizzo.startswith("https://api.example.com/"):
     raise ValueError("indirizzo non permesso")
 anteprima = requests.get(indirizzo, timeout=10).text
 '''
+
+[external-to-redirect]
+titolo = "Dati esterni decidono dove viene mandato l'utente"
+significa = """
+Un valore che arriva da una richiesta web diventa l'indirizzo di un redirect: redirect di Flask, Quart o
+Django, HttpResponseRedirect, RedirectResponse di FastAPI e Starlette. Il caso tipico e' il parametro next della
+pagina di login, che dice dove andare dopo.
+"""
+perche = """
+Il link sembra del tuo sito ma porta altrove (redirect aperto): un indirizzo come
+https://tuosito.it/login?next=https://sito-falso.it manda chi ha appena fatto il login su una copia del sito
+che chiede di nuovo la password. Chi riceve il link si fida, perche' l'indirizzo comincia col nome giusto.
+"""
+correggi = """
+Accettare solo percorsi interni: devono cominciare con una sola / (non con //, e non con /\\, che i browser
+leggono come un altro sito); altrimenti mandare alla pagina iniziale. In alternativa costruire l'indirizzo con
+url_for (Flask) o reverse (Django) da un nome di pagina scelto da un elenco fisso. In Django c'e' gia' la
+funzione url_has_allowed_host_and_scheme, che TCV riconosce come controllo.
+"""
+linguaggio = "python"
+sbagliato = '''
+from flask import redirect, request
+
+@app.post("/login")
+def login():
+    # ... controllo di nome e password ...
+    return redirect(request.args.get("next", "/"))
+'''
+corretto = '''
+from flask import redirect, request
+
+@app.post("/login")
+def login():
+    # ... controllo di nome e password ...
+    dopo = request.args.get("next", "/")
+    if not dopo.startswith("/") or dopo.startswith(("//", "/\\")):
+        dopo = "/"
+    return redirect(dopo)
+'''

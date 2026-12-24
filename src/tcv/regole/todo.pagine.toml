@@ -1,0 +1,33 @@
+# Pagine delle regole di todo (strumento interno: commenti TODO, FIXME, XXX e HACK piu' vecchi di [todo] days,
+# 180 giorni di serie, con la data presa da git blame). Formato: vedi src/tcv/pagine.py.
+# L'id e' il marcatore in minuscolo seguito da -vecchio: una pagina sola per tutti e quattro.
+
+[todo-vecchio]
+titolo = "Commento TODO, FIXME, XXX o HACK dimenticato da mesi"
+significa = """
+Un commento con TODO (da fare), FIXME (da correggere), XXX (attenzione) o HACK (soluzione provvisoria) e' nel
+codice da piu' di [todo] days giorni (180 di serie): la data e' quella dell'ultimo commit che ha toccato la
+riga, presa da git blame. TCV guarda solo i commenti (dopo #, //, /*, --, REM...), non le parole dentro un testo,
+e mai le righe non ancora committate. E' un risultato informativo: non pesa sul punteggio.
+"""
+perche = """
+Un TODO di mesi o anni fa di solito e' un lavoro lasciato a meta' che nessuno ricorda piu': il codice intorno e'
+andato avanti dando per fatto qualcosa che non lo e' (un controllo mancante, un caso non gestito, una soluzione
+provvisoria diventata definitiva). Un FIXME vecchio e' un difetto noto mai corretto.
+"""
+correggi = """
+Rileggere il commento: se il lavoro serve ancora, farlo (o aprire una issue e scriverne il numero nel commento);
+se non serve piu', togliere il commento. Se e' una nota voluta e duratura, riscriverla senza il marcatore, come
+spiegazione. La soglia si cambia con days nella sezione [todo] di .tcv.toml.
+"""
+linguaggio = "python"
+sbagliato = '''
+def totale(righe):
+    # TODO: togliere gli ordini annullati
+    return sum(r.importo for r in righe)
+'''
+corretto = '''
+def totale(righe):
+    return sum(r.importo for r in righe if not r.annullato)
+'''
+anche = ["todo/fixme-vecchio", "todo/xxx-vecchio", "todo/hack-vecchio"]

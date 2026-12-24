@@ -1,0 +1,43 @@
+# Pagine delle regole di server-aperti (strumento interno: programmi che ascoltano su tutta la rete invece che
+# solo su questo computer). Formato: vedi src/tcv/pagine.py.
+
+[server-tutta-la-rete]
+titolo = "Server raggiungibile da tutta la rete"
+significa = """
+Un server del progetto ascolta su 0.0.0.0 (o ::): accetta collegamenti da qualunque computer della stessa rete,
+non solo da questo. TCV lo riconosce in Python (uvicorn.run, app.run, run_simple, web.run_app, HTTPServer,
+socket.bind, --host 0.0.0.0) e in JavaScript/TypeScript (listen di Express, Fastify, Koa, http.createServer,
+WebSocketServer: in Node listen(porta) senza indirizzo vale gia' 0.0.0.0), e negli script dev, start, serve e
+preview di package.json con --host 0.0.0.0.
+
+La gravita' e' media se nel file non c'e' nessun controllo d'accesso (token, password, chiave, login). E' bassa
+se un controllo c'e', o se il progetto ha un Dockerfile o un docker-compose: dentro un container 0.0.0.0 serve.
+"""
+perche = """
+Chiunque stia sulla stessa rete (il Wi-Fi di casa, quello di un albergo o di un bar, gli altri PC dell'ufficio)
+puo' aprire il server e usare tutto cio' che offre: leggere i dati, cambiare impostazioni, dare ordini a un
+motore pensato per essere comandato solo da chi siede davanti al computer. Spesso nessuno se ne accorge, perche'
+dal proprio PC tutto funziona come prima. Bandit lo segnala gia' (B104) per ogni testo "0.0.0.0"; qui si guarda
+il server vero e se nel file c'e' un controllo d'accesso.
+"""
+correggi = """
+Se il server serve solo a questo computer (un motore, un'interfaccia aperta nel browser, un'app che parla con
+la sua finestra), farlo ascoltare su 127.0.0.1: funziona uguale e dalla rete non si raggiunge. In Node passare
+"127.0.0.1" come secondo argomento di listen.
+
+Se deve essere raggiungibile da altri (un telefono, un altro PC), lasciare 0.0.0.0 ma chiedere un token o una
+password a ogni richiesta, e dirlo nella documentazione. Dentro un container 0.0.0.0 e' necessario: si limita
+quando si pubblica la porta (docker run -p 127.0.0.1:8000:8000). Se e' voluto e protetto, si puo' tenere con una
+soppressione motivata.
+"""
+linguaggio = "python"
+sbagliato = '''
+import uvicorn
+
+uvicorn.run(app, host="0.0.0.0", port=8000)
+'''
+corretto = '''
+import uvicorn
+
+uvicorn.run(app, host="127.0.0.1", port=8000)  # solo da questo computer
+'''

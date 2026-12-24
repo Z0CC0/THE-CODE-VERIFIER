@@ -60,6 +60,39 @@ def obiettivi(findings: list[Finding]) -> tuple[dict[tuple[str, str], tuple[str,
     return out, sorted(n for k, n in senza.items() if k not in out)
 
 
+_RANGO = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+
+
+def gruppi(findings: list[Finding], solo_attivi: bool = True) -> list[dict]:
+    """Gli avvisi di una stessa versione di un pacchetto, in un gruppo: quanti sono, il piu' grave, la versione che
+    li chiude tutti (la piu' alta fra le versioni corrette) e la frase da mostrare. Dal piu' grave."""
+    per: dict[tuple[str, str, str], list[Finding]] = {}
+    for f in findings:
+        if (f.category.value == "dependency" and f.package and f.version
+                and (f.status.value == "active" or not solo_attivi)):
+            per.setdefault((f.path or "", f.package, f.version), []).append(f)
+    out = []
+    for (path, pkg, ver), avvisi in per.items():
+        correzioni = [f.fixed_in for f in avvisi if f.fixed_in and numeri(f.fixed_in) > numeri(ver)]
+        obiettivo = max(correzioni, key=numeri) if correzioni else None
+        senza = len(avvisi) - len(correzioni)
+        peggiore = max(avvisi, key=lambda f: f.severity.rank)
+        n = len(avvisi)
+        frase = f"{pkg} {ver}: {n} avvis{'o' if n == 1 else 'i'}"
+        if obiettivo and not senza:
+            frase += f", aggiornare a {obiettivo} " + ("lo chiude" if n == 1 else "li chiude tutti")
+        elif obiettivo:
+            frase += f", aggiornare a {obiettivo} ne chiude {n - senza} ({senza} senza versione corretta)"
+        else:
+            frase += ", nessuna versione corretta pubblicata"
+        if obiettivo and ramo(obiettivo) != ramo(ver):
+            frase += " (cambia la versione principale: da provare)"
+        out.append({"percorso": path, "pacchetto": pkg, "versione": ver, "avvisi": n, "obiettivo": obiettivo,
+                    "senza_correzione": senza, "gravita": peggiore.severity.value, "peggiore": peggiore,
+                    "id": [f.rule_id for f in avvisi], "membri": avvisi, "frase": frase})
+    return sorted(out, key=lambda g: (-_RANGO[g["gravita"]], -g["avvisi"], g["pacchetto"]))
+
+
 def _chiave(pacchetto: str, attuale: str, obiettivo: str) -> tuple[str, str]:
     return f"{pacchetto}@>={base_del_ramo(attuale)} <{obiettivo}", f"^{obiettivo}"
 
@@ -155,11 +188,16 @@ def _node(root: Path, cartella: str, voci, gestore: str, Correzione, righe_di, n
     out: list = []
     if gestore == "pnpm" and workspace.is_file():
         out += _overrides_yaml(rel("pnpm-workspace.yaml"), righe_di(workspace), nuove, Correzione, note)
+        if out:  # con minimumReleaseAge la versione corretta uscita ieri resterebbe bloccata
+            out += eccezioni_attesa(rel("pnpm-workspace.yaml"), righe_di(workspace), voci, Correzione, note)
     elif (base / "package.json").is_file():
         out += _overrides_json(rel("package.json"), base / "package.json", nuove, gestore, Correzione, note)
     else:
         note.append(f"{rel('package.json')}: manca: le dipendenze di {cartella or 'questa cartella'} vanno aggiornate a mano")
         return []
+    if out and gestore == "npm" and re.search(r"^\s*min-release-age\s*=", _testo(base / ".npmrc"), re.M):
+        note.append(f"{rel('.npmrc')}: con min-release-age npm non installa una versione corretta uscita da pochi "
+                    "giorni: se l'aggiornamento resta fermo, mettere il pacchetto in min-release-age-exclude")
     if out:
         cmd = (["pnpm", "install", "--lockfile-only", "--ignore-scripts"] if gestore == "pnpm"
                else ["npm", "install", "--package-lock-only", "--ignore-scripts"])
@@ -168,6 +206,13 @@ def _node(root: Path, cartella: str, voci, gestore: str, Correzione, righe_di, n
                               "il lockfile prende le versioni degli overrides (senza eseguire script)",
                               comando=cmd, cartella=cartella))
     return out
+
+
+def _testo(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def _gia(pacchetto: str, chiavi) -> bool:
@@ -227,3 +272,150 @@ def _overrides_json(rel: str, path: Path, nuove: dict, gestore: str, Correzione,
     nuovo = json.dumps(dati, indent=rientro, ensure_ascii=False) + ("\n" if testo.endswith("\n") else "")
     return [Correzione(rel, 0, testo, nuovo, "vulnerable-dependency",
                        "overrides solo per le versioni colpite: " + ", ".join(aggiunte))]
+
+
+# ------------------------------------------------------- tempo d'attesa per le versioni nuove
+GIORNI_ATTESA = 7
+
+
+def _ultima(righe: list[str]) -> tuple[int, str]:
+    return len(righe), righe[-1] if righe else ""
+
+
+def _aggiungi_in_fondo(rel: str, righe: list[str], blocco: list[str], Correzione, motivo: str):
+    """Le righe in fondo al file (o un file nuovo, se non c'e')."""
+    if not righe:
+        return Correzione(rel, 0, "", "\n".join(blocco) + "\n", "dipendenze-senza-attesa", motivo)
+    n, ultima = _ultima(righe)
+    sep = [""] if ultima.strip() and blocco[0].startswith("[") else []
+    return Correzione(rel, n, ultima, "\n".join([*sep, *blocco]), "dipendenze-senza-attesa", motivo,
+                      dopo_la_riga=True)
+
+
+def _dopo_intestazione(rel: str, righe: list[str], intestazione: str, riga_nuova: str, Correzione, motivo: str):
+    """Una riga subito sotto una tabella TOML ([tool.uv], [install]); None se la tabella non c'e'."""
+    for n, r in enumerate(righe, 1):
+        if r.strip() == intestazione:
+            return Correzione(rel, n, r, riga_nuova, "dipendenze-senza-attesa", motivo, dopo_la_riga=True)
+    return None
+
+
+def attese(root: Path, findings: list[Finding], Correzione, righe_di, note: list[str]) -> list:
+    """`tcv fix` per la regola dipendenze-senza-attesa: una riga che fa aspettare 7 giorni prima di installare una
+    versione appena uscita (pnpm, npm, uv, bun) o di proporla (Dependabot)."""
+    out: list = []
+    motivo = f"aspettare {GIORNI_ATTESA} giorni prima di usare una versione appena uscita"
+    for f in findings:
+        if f.rule_id != "dipendenze-senza-attesa" or not f.path:
+            continue
+        rel = f.path
+        nome = PurePosixPath(rel).name
+        cartella = str(PurePosixPath(rel).parent)
+        def vicino(n: str, cartella: str = cartella) -> str:
+            return n if cartella == "." else f"{cartella}/{n}"
+        if nome in ("pnpm-workspace.yaml", "pnpm-lock.yaml"):
+            ws = vicino("pnpm-workspace.yaml")
+            out.append(_aggiungi_in_fondo(ws, righe_di(root / ws) if (root / ws).is_file() else [],
+                                          [f"minimumReleaseAge: {GIORNI_ATTESA * 1440}  # minuti: {GIORNI_ATTESA} giorni"],
+                                          Correzione, motivo))
+        elif nome in (".npmrc", "package-lock.json", "npm-shrinkwrap.json"):
+            npmrc = vicino(".npmrc")
+            out.append(_aggiungi_in_fondo(npmrc, righe_di(root / npmrc) if (root / npmrc).is_file() else [],
+                                          [f"min-release-age={GIORNI_ATTESA}"], Correzione, motivo))
+        elif nome in ("bunfig.toml", "bun.lock", "bun.lockb"):
+            bunfig = vicino("bunfig.toml")
+            righe = righe_di(root / bunfig) if (root / bunfig).is_file() else []
+            riga = f"minimumReleaseAge = {GIORNI_ATTESA * 86400}  # secondi: {GIORNI_ATTESA} giorni"
+            out.append(_dopo_intestazione(bunfig, righe, "[install]", riga, Correzione, motivo)
+                       or _aggiungi_in_fondo(bunfig, righe, ["[install]", riga], Correzione, motivo))
+        elif nome in ("pyproject.toml", "uv.lock"):
+            uv_toml = vicino("uv.toml")
+            riga = f'exclude-newer = "{GIORNI_ATTESA} days"'
+            if (root / uv_toml).is_file():
+                out.append(_aggiungi_in_fondo(uv_toml, righe_di(root / uv_toml), [riga], Correzione, motivo))
+                continue
+            py = vicino("pyproject.toml")
+            if not (root / py).is_file():
+                note.append(f"{rel}: manca pyproject.toml: exclude-newer va scritto a mano in uv.toml")
+                continue
+            righe = righe_di(root / py)
+            out.append(_dopo_intestazione(py, righe, "[tool.uv]", riga, Correzione, motivo)
+                       or _aggiungi_in_fondo(py, righe, ["[tool.uv]", riga], Correzione, motivo))
+        elif nome in ("dependabot.yml", "dependabot.yaml"):
+            righe = righe_di(root / rel)
+            for n, r in enumerate(righe, 1):
+                m = re.match(r"^(\s*)-(\s*)package-ecosystem:", r)
+                if not m:
+                    continue
+                fine = next((k for k in range(n, len(righe)) if re.match(r"^\s*-\s*package-ecosystem:", righe[k])),
+                            len(righe))
+                if any(re.match(r"^\s+cooldown\s*:", x) for x in righe[n:fine]):
+                    continue
+                rientro = " " * (len(m.group(1)) + 1 + len(m.group(2)))
+                out.append(Correzione(rel, n, r, f"{rientro}cooldown:\n{rientro}  default-days: {GIORNI_ATTESA}",
+                                      "dipendenze-senza-attesa", motivo, dopo_la_riga=True))
+    return out
+
+
+def _attesa_pnpm(righe: list[str]) -> int | None:
+    """I minuti di minimumReleaseAge scritti in pnpm-workspace.yaml, o None."""
+    for r in righe:
+        m = re.match(r"^minimumReleaseAge\s*:\s*(\d+)", r)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def eccezioni_attesa(rel: str, righe: list[str], voci, Correzione, note: list[str], pubblicata=None) -> list:
+    """Con minimumReleaseAge in pnpm-workspace.yaml pnpm non installa una versione corretta uscita da poco: la si
+    mette in minimumReleaseAgeExclude (solo quella versione esatta, pnpm 10.19 o piu'), cosi' la correzione di
+    una vulnerabilita' non resta bloccata dall'attesa."""
+    minuti = _attesa_pnpm(righe)
+    if not minuti:
+        return []
+    if pubblicata is None:
+        pubblicata = _pubblicata_npm
+    from datetime import datetime, timezone
+    adesso = datetime.now(timezone.utc)
+    giovani = []
+    for pkg, _cur, tgt, _ids in voci:
+        quando = pubblicata(pkg, tgt)
+        if quando is None or (adesso - quando).total_seconds() < minuti * 60:
+            giovani.append(f"{pkg}@{tgt}")
+    if not giovani:
+        return []
+    inizio = next((i for i, r in enumerate(righe) if re.match(r"^minimumReleaseAgeExclude\s*:\s*(#.*)?$", r)), None)
+    gia = set()
+    if inizio is not None:
+        for r in righe[inizio + 1:]:
+            if r.strip() and not r.startswith((" ", "\t", "-")):
+                break
+            m = re.match(r"^\s*-\s*['\"]?([^'\"\s#]+)", r)
+            if m:
+                gia.add(m.group(1))
+    nuove = [g for g in giovani if g not in gia]
+    if not nuove:
+        return []
+    note.append(f"{rel}: {', '.join(nuove)} uscite da meno di {minuti // 1440 or 1} giorni: messe in "
+                "minimumReleaseAgeExclude perche' pnpm le installi subito (correzioni di sicurezza)")
+    righe_nuove = [f'  - "{g}"' for g in nuove]
+    motivo = "eccezione all'attesa per le versioni corrette uscite da poco"
+    if inizio is not None:
+        return [Correzione(rel, inizio + 1, righe[inizio], "\n".join(righe_nuove), "vulnerable-dependency", motivo,
+                           dopo_la_riga=True)]
+    n, ultima = len(righe), righe[-1] if righe else ""
+    return [Correzione(rel, n, ultima, "\n".join(["minimumReleaseAgeExclude:", *righe_nuove]), "vulnerable-dependency",
+                       motivo, dopo_la_riga=True)]
+
+
+def _pubblicata_npm(pkg: str, versione: str):
+    """Quando e' uscita una versione su npm (da deps.dev, con la sua cache), o None se non si sa."""
+    from datetime import datetime, timezone
+
+    from tcv import depsdev
+    info = depsdev.informazioni([("npm", pkg, versione)]).get(depsdev.chiave("npm", pkg, versione)) or {}
+    try:
+        t = datetime.fromisoformat(str(info.get("published") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)

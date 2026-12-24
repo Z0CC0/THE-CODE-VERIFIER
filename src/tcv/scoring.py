@@ -83,7 +83,9 @@ def priority(f: Finding) -> float:
 
     Severity dominates; within the same severity a finding goes up when it is
     a secret, a vulnerable dependency with a fix available, confirmed by more
-    tools or by a review, backed by a data path, new, or high-confidence.
+    tools or by a review, backed by a data path, new, or high-confidence; a
+    dependency advisory already exploited (CISA KEV) or likely to be (EPSS over
+    10%) goes up, one with EPSS under 1% goes down a little.
     """
     p = f.severity.rank * 10.0
     if f.category in SECURITY_CATEGORIES:
@@ -104,6 +106,14 @@ def priority(f: Finding) -> float:
         p -= 2
     if f.esposizione == "rete":
         p += 2
+    # dipendenze: gia' sfruttata davvero (CISA KEV) o probabile bersaglio (EPSS di FIRST), vedi tcv.minacce
+    if f.kev:
+        p += 6
+    if f.epss is not None:
+        if f.epss >= 0.10:
+            p += 3 + 2 * min(f.epss, 1.0)
+        elif f.epss < 0.01 and not f.kev:
+            p -= 1.5
     p += 1.5 * min(len(f.also_reported_by), 3)
     return p
 

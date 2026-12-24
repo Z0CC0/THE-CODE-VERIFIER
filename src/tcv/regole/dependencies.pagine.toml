@@ -252,3 +252,68 @@ Guardare il repository del pacchetto: se ci sono problemi di sicurezza aperti se
 sostituto mantenuto o una copia aggiornata da altri (un fork). Se la libreria e' piccola e funziona, si puo'
 tenere e nascondere il risultato con una soppressione motivata. Non e' urgente.
 """
+
+[pacchetto-in-quarantena]
+titolo = "Pacchetto messo in quarantena da PyPI"
+significa = """
+PyPI ha messo il progetto in quarantena: non si puo' piu' installare normalmente perche' gli amministratori lo
+sospettano malevolo (o l'hanno verificato). L'informazione arriva da deps.dev con l'opzione online delle
+dipendenze.
+"""
+perche = """
+La quarantena si usa quando un pacchetto e' stato compromesso o pubblicato per rubare dati. Se e' nel progetto,
+puo' essere gia' stato installato su questo computer o nella CI.
+"""
+correggi = """
+Toglierlo subito dalle dipendenze, controllare se e' stato installato (cartelle dell'ambiente virtuale, cache di
+pip) e, se si', considerare compromessi i segreti presenti su quella macchina (chiavi, token) e cambiarli.
+"""
+
+[progetto-archiviato]
+titolo = "Pacchetto PyPI archiviato dal suo autore"
+significa = """
+L'autore ha segnato il progetto su PyPI come archiviato: non ci saranno piu' versioni, nemmeno per le
+correzioni di sicurezza.
+"""
+perche = """
+Una vulnerabilita' trovata domani in quel pacchetto non verra' mai corretta: resterete con il difetto o
+dovrete cambiare pacchetto in fretta.
+"""
+correggi = """
+Cercare un pacchetto sostitutivo mantenuto (spesso la pagina del progetto lo indica) e spostarsi con calma,
+prima che serva per forza.
+"""
+
+[poco-mantenuto]
+titolo = "Dipendenza diretta poco mantenuta (Scorecard bassa)"
+significa = """
+Il repository di una dipendenza diretta ha un punteggio OpenSSF Scorecard sotto 3 su 10, oppure il controllo
+"Maintained" vale 0 (nessuna attivita' negli ultimi 90 giorni). I dati arrivano da deps.dev, solo con l'opzione
+online delle dipendenze.
+"""
+perche = """
+Un progetto senza manutenzione corregge tardi o mai i difetti di sicurezza, e un account abbandonato e' piu'
+facile da rubare. Non e' un difetto oggi: e' un rischio che cresce col tempo.
+"""
+correggi = """
+Valutare se la dipendenza serve davvero, se esiste un'alternativa mantenuta, o se conviene copiare nel progetto
+il poco codice che si usa. Se e' piccola e stabile (un pacchetto finito che non ha bisogno di modifiche), si
+puo' segnare come accettata nella revisione.
+"""
+
+[nome-simile]
+titolo = "Nome molto simile a un pacchetto molto piu' usato"
+significa = """
+Una dipendenza diretta ha un nome quasi uguale a quello di un altro pacchetto dello stesso registro che viene
+scaricato almeno 100 volte di piu' (per esempio "loadash" e "lodash"). L'elenco dei nomi simili e i numeri di
+scaricamenti vengono da deps.dev, solo con l'opzione online delle dipendenze.
+"""
+perche = """
+Chi pubblica pacchetti malevoli sceglie nomi a un errore di battitura da quelli famosi (typosquatting): basta
+sbagliare una lettera nel comando di installazione per prendere il pacchetto sbagliato.
+"""
+correggi = """
+Controllare che il nome sia quello voluto: se era un errore, sostituirlo con il pacchetto giusto e verificare
+cosa ha fatto quello sbagliato durante l'installazione. Se il nome e' giusto, segnare il risultato come falso
+positivo nella revisione.
+"""

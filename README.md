@@ -74,7 +74,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `discord` | Interno: plugin di client mod di Discord (Vencord, Equicord, BetterDiscord, Replugged): il token dell'utente mandato fuori da Discord, ricerca del token nei file del client, servizi di raccolta dati, codice scaricato ed eseguito (vedi sotto) | incluso |
 | `web` | Interno: CORS aperto (soprattutto con le credenziali), cookie e sessioni non protetti, JWT senza verifica o con `none`, redirect aperti in JavaScript, route che modificano dati senza il controllo dell'utente che le altre usano (Express, Flask, FastAPI, Django; vedi sotto) | incluso |
 | `crittografia` | Interno: chiavi e IV scritti nel codice, ECB, password con hash veloci o senza sale, `random`/`Math.random` per token e segreti (Python, JavaScript, TypeScript) | incluso |
-| `supplychain` | Interno: versioni non fissate, lockfile mancanti (npm, Cargo, Composer, Bundler, Go, Pipfile, Poetry), azioni CI e immagini Docker o compose non bloccate | incluso |
+| `supplychain` | Interno: versioni non fissate, lockfile mancanti (npm, Cargo, Composer, Bundler, Go, Pipfile, Poetry), lockfile ritoccati (pacchetti da fuori del registro, impronte di integrita' mancanti), indici Python non ufficiali (`--extra-index-url`), gestori di pacchetti senza tempo d'attesa per le versioni nuove, azioni CI e immagini Docker o compose non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 | `copertura` | Interno: file Python con funzioni complesse (da 10 in su) che nessun collaudo esegue, dai report di copertura gia' nel progetto (`coverage.xml`, `lcov.info`, `coverage.json`); senza report, quelle in file che nessun collaudo nomina. Esclusi i `main` degli script. Informativo (low se la funzione mai eseguita e' molto complessa); con `[tests] enabled = true` lo fa lo strumento `tests` | incluso |
 | `todo` | Interno: commenti `TODO`, `FIXME`, `XXX` e `HACK` piu' vecchi di `[todo] days` (180 giorni), con la data presa da `git blame`; le righe non committate sono nuove. Informativo | incluso (serve git) |
@@ -422,7 +422,11 @@ Corregge da solo cio' che ha una sola soluzione sicura:
 
   Per un salto di versione principale TCV dice anche da dove arriva il pacchetto: «jszip 2.7.0 arriva da zip-local (zip-local > jszip): si sistema aggiornando zip-local» (letto da pnpm-lock.yaml, package-lock.json o Cargo.lock). La stessa catena compare nelle note di ogni avviso delle dipendenze. Per npm e pnpm TCV chiede anche al registro quale versione della dipendenza diretta usa gia' una versione corretta («wait-on 9.0.0 usa axios ^1.12.1, che comprende la 1.21.0»), o dice che nessuna lo fa e la libreria va sostituita.
 
+  Se `pnpm-workspace.yaml` ha `minimumReleaseAge`, una versione corretta uscita da poco verrebbe bloccata dall'attesa: TCV la mette in `minimumReleaseAgeExclude` (solo quella versione esatta, `"ws@8.23.0"`), cosi' la correzione di sicurezza passa subito. Con `min-release-age` in `.npmrc` TCV avvisa che il pacchetto puo' servire in `min-release-age-exclude`.
+
   I comandi aggiornano solo il lockfile e non eseguono gli script dei pacchetti; `tcv fix --yes` li lancia se il programma c'e', se no dice di lanciarli. Un salto di versione principale (jszip 2 -> 3) non si fa da solo: puo' cambiare l'API, quindi viene elencato. Gli avvisi RUSTSEC «non piu' mantenuta» non sono vulnerabilita' e scendono a low.
+
+- **tempo d'attesa per le versioni nuove** (`--only dipendenze-senza-attesa`): una riga che fa aspettare 7 giorni prima di installare una versione appena uscita: `minimumReleaseAge: 10080` (minuti) in `pnpm-workspace.yaml`, `min-release-age=7` in `.npmrc`, `exclude-newer = "7 days"` in `[tool.uv]` di `pyproject.toml` (o in `uv.toml`), `minimumReleaseAge = 604800` (secondi) in `[install]` di `bunfig.toml`, `cooldown: default-days: 7` in ogni voce di `.github/dependabot.yml`. Anche il `dependabot.yml` scritto da `tcv ci dependabot` ha il cooldown (gli aggiornamenti di sicurezza arrivano subito lo stesso).
 
 Con `--pr` le correzioni vanno in un ramo nuovo (`tcv/correzioni-<data>`), con un commit, il push e la pull request (con `gh`; senza, TCV scrive l'indirizzo per aprirla); poi si torna al ramo di prima. Serve una cartella senza modifiche non salvate.
 
@@ -470,6 +474,7 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `review.md` | documento per la revisione assistita (vedi sotto) |
 | `dashboard.html` | andamento di punteggi e risultati tra le scansioni, con `--format dashboard` o `tcv dashboard` |
 | `sbom.cdx.json` | elenco di tutte le dipendenze con versione e licenza (CycloneDX 1.5), scritto da `tcv verifica` o con `--format sbom`; le licenze dei pacchetti non installati vengono da deps.dev (`[dependencies] licenze_online = false` per non chiederle) |
+| `report.openvex.json` | con `--format vex`: le vulnerabilita' delle dipendenze che non toccano il progetto, in formato OpenVEX (vedi «VEX» sotto) |
 | `attestato.html` | attestato di verifica da stampare o salvare in PDF per chi riceve il programma: punteggi, problemi per gravita', strumenti con versione, impronte SHA-256 di report e SBOM; con `tcv attestato` |
 
 Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
@@ -528,7 +533,52 @@ Lo strumento `dependencies` legge `requirements*.txt`, `pyproject.toml`, `poetry
 
 Il dettaglio dello strumento dice quante dipendenze hanno una provenienza firmata (SLSA o attestazioni di npm).
 
-Gli **avvisi di sicurezza** delle dipendenze (osv-scanner, trivy, pip-audit) scendono di un gradino quando il pacchetto serve solo a costruire o collaudare il programma (dipendenze di sviluppo nel lockfile: non arriva a chi lo usa; Electron resta com'e' perche' viaggia con l'app), quando una dipendenza diretta non viene mai importata dal codice, e quando osv-scanner dice che la funzione vulnerabile non viene mai chiamata.
+Con `[dependencies] online = true`, per le **dipendenze dirette** (quelle scritte dal progetto) che deps.dev conosce:
+
+| Controllo | Perche' conta |
+|---|---|
+| Progetto in quarantena su PyPI (critical) | e' lo stato dei pacchetti sospetti di malware |
+| Progetto archiviato o deprecato su PyPI (medium) | non riceve piu' correzioni |
+| Repository poco mantenuto (low): OpenSSF Scorecard sotto 3, o nessuna attivita' negli ultimi 90 giorni | le correzioni future potrebbero non arrivare |
+| Nome simile a un pacchetto scaricato almeno 100 volte di piu' (medium) | un pacchetto finto con un nome a un errore di battitura (`loadash` per `lodash`) |
+
+A deps.dev vanno solo nomi e versioni di pacchetti pubblici, mai nomi di repository privati o codice. Le risposte restano nella cache di TCV (7 giorni per Scorecard, 30 per i nomi simili).
+
+Gli **avvisi di sicurezza** delle dipendenze (osv-scanner, trivy, pip-audit) scendono di un gradino quando il pacchetto serve solo a costruire o collaudare il programma (dipendenze di sviluppo nel lockfile: non arriva a chi lo usa; Electron resta com'e' perche' viaggia con l'app), quando una dipendenza diretta non viene mai importata dal codice, e quando osv-scanner dice che la funzione vulnerabile non viene mai chiamata. Se un avviso e' solo nelle dipendenze di sviluppo **e** il difetto e' di tipo blocco o rallentamento (CWE-400, 770, 1333 ReDoS, 835, 674, 1050, 407 e simili, o un vettore CVSS senza danni a riservatezza e integrita'), scende a info: al massimo si ferma uno strumento sul computer di chi sviluppa.
+
+Per **Rust e Go**, senza compilare: se il record OSV dice quali funzioni sono colpite (`affects.functions` di RustSec) o quali pacchetti Go (`imports`), e nessun file `.rs` o `.go` del progetto li nomina, l'avviso di una dipendenza diretta scende di un gradino (mai sotto low), con la nota che e' una stima. Se osv-scanner ha gia' seguito le chiamate vale la sua analisi.
+
+**Quanto e' probabile un attacco vero.** Con `[dependencies] online = true` (mai con `--untrusted`) TCV chiede due fonti pubbliche per gli avvisi con un id CVE, mandando solo gli id:
+
+- **EPSS** di FIRST (https://www.first.org/epss/, dati da `api.first.org`): la probabilita' che la CVE venga usata in un attacco nei prossimi 30 giorni. Sopra il 10% l'avviso sale nell'ordine con una nota («Probabilita' di un attacco nei prossimi 30 giorni: 34%»); sotto l'1% (e non nel KEV) scende di poco nell'ordine, mai di gravita'.
+- Il catalogo **KEV** di CISA (Known Exploited Vulnerabilities, https://www.cisa.gov/known-exploited-vulnerabilities-catalog, licenza CC0): le CVE gia' sfruttate davvero. Si scarica il file intero e si cerca qui. Un avviso nel catalogo sale ad almeno high e in cima all'ordine, con la nota «Gia' sfruttata davvero (catalogo CISA KEV, dal ...)», piu' «usata anche dai ransomware» quando CISA lo dice.
+
+I due valori compaiono nei dettagli del risultato, nelle etichette del report HTML e nella vista `risultati` (`epss`, `kev`). Cache di 24 ore.
+
+**Un aggiornamento per pacchetto.** Il report HTML e quello Markdown raggruppano gli avvisi della stessa versione di un pacchetto: «lodash 4.17.20: 4 avvisi, aggiornare a 4.18.0 li chiude tutti». Per un'AI: `risultati.list raggruppa=true`.
+
+**Accettare un rischio.** Oltre a `[[suppress]]` in `.tcv.toml` (con `fino_alla_correzione = true` la soppressione decade da sola quando esce una versione corretta), TCV legge le eccezioni scritte per osv-scanner in `osv-scanner.toml`:
+
+```toml
+[[IgnoredVulns]]
+id = "GHSA-xxxx-xxxx-xxxx"
+effectiveUntil = 2027-03-31
+reason = "la funzione colpita non e' usata"
+```
+
+Valgono anche per gli stessi avvisi trovati da trivy e pip-audit, per i file della stessa cartella; dopo la data l'avviso torna con una nota.
+
+**Dove gira il programma.** Con `[contesto] esposto = "locale"` in `.tcv.toml` (un programma che non risponde alla rete: un'app desktop, uno strumento da terminale), gli avvisi delle dipendenze attaccabili solo dalla rete (CVSS `AV:N`) scendono di un gradino con la nota; `esposto = "internet"` lascia tutto com'e'.
+
+**VEX.** `--format vex` (o `risultati.esporta formati=vex`) scrive `tcv-report/report.openvex.json` in formato OpenVEX: gli avvisi delle dipendenze giudicati falsi positivi in una revisione e quelli in cui la funzione vulnerabile non viene mai chiamata o la dipendenza non viene mai importata, come `not_affected` con la giustificazione. Le stime (Rust e Go senza compilare, solo sviluppo, contesto) restano fuori. Altri strumenti lo leggono e smettono di mostrare quegli avvisi, per esempio trivy:
+
+```
+trivy fs --vex tcv-report/report.openvex.json .
+```
+
+**Controllare un pacchetto prima di installarlo.** `tcv exec dipendenze.controlla pacchetto=npm:nome@versione` (anche `pypi:`, `cargo:`, `golang:`, `nuget:`, `maven:`; senza `@versione` quella che si installa oggi) chiede a OSV le vulnerabilita' e i pacchetti malevoli (id MAL- o CWE-506) e a deps.dev l'eta' della versione, lo stato, lo Scorecard e i nomi simili, e risponde con un verdetto: `no`, `attenzione` o `ok`, con i motivi. Manda solo nome e versione del pacchetto. I lockfile ritoccati (pacchetti scaricati da fuori del registro ufficiale, impronte di integrita' tolte) li controlla invece, senza rete, lo strumento `supplychain`, anche nell'hook di commit quando un lockfile cambia.
+
+**Lockfile e indici.** `supplychain` segnala anche i pacchetti di `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock` e `poetry.lock` scaricati da fuori del registro ufficiale (http: high; un altro sito: medium; git: low), le voci senza impronta di integrita' quando le altre ce l'hanno, `--extra-index-url` in requirements, `pip.conf`, Dockerfile e workflow (rischio di dependency confusion: pip prende la versione piu' alta fra gli indici) e `--index-url` verso un indice diverso da PyPI. E la regola `dipendenze-senza-attesa`: pnpm, npm, uv, bun o Dependabot senza un tempo d'attesa per le versioni appena uscite (low; info con pnpm 11 e successivi, che aspettano gia' un giorno); `tcv fix` aggiunge la riga dei 7 giorni. I lockfile dentro cartelle di collaudi ed esempi non contano.
 
 Le licenze Python vengono lette dai pacchetti installati nel Python del progetto: quelli non installati risultano "licenza sconosciuta" nei dettagli dello strumento. `--format sbom` produce l'inventario completo in formato CycloneDX.
 
@@ -726,10 +776,18 @@ days = 180          # TODO e FIXME piu' vecchi di cosi' si segnalano
 enabled = false     # mutation testing (lento, esegue i collaudi)
 timeout = 3600
 
+[contesto]
+esposto = "locale"  # "internet" o "locale": con locale gli avvisi attaccabili solo dalla rete scendono di un gradino
+
 [[suppress]]
 rule = "B608"
 path = "src/db.py"
 reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
+
+[[suppress]]
+rule = "GHSA-xxxx-xxxx-xxxx"
+reason = "nessuna versione corretta pubblicata"
+fino_alla_correzione = true   # decade da sola quando esce la versione corretta
 ```
 
 Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento. Con `scade = "2027-03-31"` (o `scade = "2.0"`, una versione del progetto letta da pyproject.toml, package.json, Cargo.toml o dall'ultimo tag git) la soppressione vale fino a quella data o versione, poi l'avviso torna con una nota.
@@ -752,6 +810,7 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build script, ESLint e RuboCop caricano configurazioni scritte in un linguaggio di programmazione, PHPStan e Psalm i bootstrap e i plugin, `dotnet build` i target MSBuild e i generatori di codice, `tests` la suite. E `.tcv.toml` stesso, se il progetto non e' tuo, potrebbe chiedere di eseguire un comando qualsiasi con `[tests] command`. Con `--untrusted` (o `TCV_UNTRUSTED=1`, o l'input `untrusted: true` dell'azione GitHub):
 
 - gli strumenti che eseguono codice del progetto vengono saltati, con il motivo;
+- `[dependencies] online` viene ignorato (niente EPSS, KEV, Scorecard e nomi simili);
 - `[tests]`, `[mutation]`, `[links] online`, `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled` e `[trivy] immagini` di `.tcv.toml` vengono ignorati, e `--verifica-segreti` non fa niente: un progetto estraneo non decide cosa eseguire o cosa mandare ai servizi esterni;
 - `tcv fuzz` si rifiuta di partire (esegue il codice del progetto);
 - mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.

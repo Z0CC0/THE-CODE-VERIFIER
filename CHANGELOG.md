@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.5] - 2026-12-24
+
+### In breve
+
+Gruppo 7 del piano, prima parte: precisione. Ogni risultato ha ora una fiducia, pesa secondo dove si trova (server in rete, script di sviluppo, esempi, codice morto), e un falso positivo giudicato una volta vale per tutti i progetti. Il flusso dei dati tra file per JavaScript e i framework (punti 3 e 8) arrivano con una versione successiva.
+
+- **Verdetti** (4, 5): un falso positivo confermato insegna lo schema (strumento, regola, riga di codice): lo stesso codice negli altri file e negli altri progetti diventa «probabile falso positivo», un gradino in meno con la nota del verdetto. Nuovo comando `verdetti.condivisi`.
+- **Scadenze** (6): soppressioni con `scade = "2027-03-31"` o una versione del progetto in `.tcv.toml`, e `(fino al 2027-03-31)` / `(fino alla 2.0)` nei commenti `tcv: ignore`: dopo, l'avviso torna.
+- **Codice morto** (7): un difetto dentro una funzione che nessuno chiama (vulture, senza decoratori, nome assente dagli altri file) si vede ma non conta.
+- **Esempi** (9): `examples`, `samples`, `fixtures`, `testdata`, `docs`, `demo`, `benchmarks` e i file `*.stories.*` contano come i collaudi.
+- **Fiducia** (10): alta, media o bassa per ogni risultato, da strumenti concordi, percorso dei dati, revisioni, regole rumorose; decide l'ordine del report.
+- **Esposizione** (11): un difetto di sicurezza pesa 1,5 volte in un file che risponde alla rete, la meta' in uno script di sviluppo.
+- **Server aperti** (26): nuovo strumento interno `server-aperti`: chi ascolta su tutta la rete, medium senza token, low con un controllo d'accesso o in un container. THE-QUANT e THE PC (Windows) hanno il token: low.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.8.4] - 2026-12-24
 
 ### In breve

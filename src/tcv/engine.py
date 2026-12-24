@@ -225,13 +225,16 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     src = SourceCache(ctx)
     findings = [f for r in runs for f in r.findings if not fuori_analisi(f.path, cfg.exclude)]
     findings = triage(findings, ctx, cfg)
-    apply_inline_suppressions(findings, src)
+    apply_inline_suppressions(findings, src, root)
     findings = deduplicate(findings)
     if ctx.changed is not None:
         findings = [f for f in findings if touches_changed(f, ctx.changed)]
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
     applied = apply_reviews(findings, load_reviews(root))
+    from tcv.precisione import applica_condivisi, calcola_fiducia
+    applica_condivisi(findings, src, root.resolve().name)
+    calcola_fiducia(findings)
     diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
     info = {"base": ctx.changed_base, "files": len(ctx.scan_files)} if ctx.changed is not None else None
     return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,

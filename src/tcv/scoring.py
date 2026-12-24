@@ -43,7 +43,7 @@ _ALWAYS = {Category.SECRET, Category.DEPENDENCY, Category.SUPPLY_CHAIN}
 
 def counts(f: Finding) -> bool:
     """Does this finding count in the scores?"""
-    return f.status is Status.ACTIVE and not (f.in_test and f.category not in _ALWAYS)
+    return f.status is Status.ACTIVE and not ((f.in_test or f.codice_morto) and f.category not in _ALWAYS)
 
 
 @dataclass
@@ -63,7 +63,9 @@ class Scores:
             "in_collaudi": self.in_tests,
             "formula": "100 / (1 + W/20), W = somma dei pesi dei risultati attivi "
                        "(critical 25, high 10, medium 3, low 0.5, info 0); quelli nei collaudi non contano, "
-                       "salvo segreti e dipendenze; nei probabili difetti una regola pesa al massimo come i "
+                       "salvo segreti e dipendenze (lo stesso per esempi, documentazione e codice morto); un difetto di sicurezza in "
+                       "un file che risponde alla rete pesa 1,5 volte, in uno script di sviluppo la meta'; "
+                       "nei probabili difetti una regola pesa al massimo come i "
                        f"suoi {SAME_RULE_CAP} risultati peggiori; gli avvisi della stessa versione di un pacchetto "
                        "pesano come il piu' grave piu' un decimo degli altri (al massimo il doppio)",
         }
@@ -93,7 +95,11 @@ def priority(f: Finding) -> float:
         p += 3
     if f.baseline == "new":
         p += 3
-    if (f.confidence or "").lower() == "high":
+    if f.fiducia == "alta" or (f.fiducia is None and (f.confidence or "").lower() == "high"):
+        p += 2
+    elif f.fiducia == "bassa":
+        p -= 2
+    if f.esposizione == "rete":
         p += 2
     p += 1.5 * min(len(f.also_reported_by), 3)
     return p
@@ -118,7 +124,8 @@ def compute(findings: list[Finding]) -> Scores:
         if f.category is Category.DEPENDENCY and f.package:
             per_pacchetto.setdefault((f.path, f.package, f.version), []).append(w)
         elif f.category in SECURITY_CATEGORIES:
-            sec += w
+            from tcv.precisione import PESO_ESPOSIZIONE
+            sec += w * PESO_ESPOSIZIONE.get(f.esposizione or "", 1.0)
         elif f.category in (Category.BUG, Category.QUALITY):
             per_rule.setdefault((f.tool, f.rule_id), []).append(w)
     qual = sum(sum(sorted(ws, reverse=True)[:SAME_RULE_CAP]) for ws in per_rule.values())

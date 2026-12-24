@@ -69,6 +69,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
 | `mql` | Interno: Expert Advisor di MetaTrader 4 e 5 (`.mq4`, `.mq5`, `.mqh`), che nessuno strumento pubblico analizza: ordini il cui esito non si guarda (`OrderSend`, `OrderClose`, `trade.Buy`, `PositionClose`, `PositionModify`...), posizioni aperte con stop loss 0, ordini senza magic number, `Sleep()` dentro `OnTick`, `==` tra prezzi, `#import` di DLL; e per tutto l'EA: nessun controllo del margine, del livello minimo degli stop o del trading permesso, slittamento oltre 100 punti, ordini dentro un `while` senza uscita. Legge anche i file UTF-16 di MetaEditor; commenti e testi tra virgolette non contano | incluso |
+| `server-aperti` | Interno: server che ascoltano su tutta la rete (`0.0.0.0`, `::`, `listen(porta)` di Node senza indirizzo, `--host 0.0.0.0` negli script): medium senza token o password nel file, low con un controllo d'accesso o in un progetto con container | incluso |
 | `rust` | Interno: progetti Rust: crate presi da un repository git invece che da crates.io, crate in piu' versioni nello stesso Cargo.lock, i blocchi `unsafe` contati per file (i punti da rileggere per primi) | incluso |
 | `trading` | Interno: bot di trading in Python (MetaTrader5, ccxt, Alpaca, Binance, IB, OANDA): ordini il cui esito non si guarda, `order_send` senza controllo di `retcode`, credenziali del broker scritte nel codice | incluso |
 | `binari` | Interno: i programmi compilati nel progetto (`.exe`, `.dll`, `.so`, `.node`...), letti dalle intestazioni senza eseguirli e senza dipendenze: protezioni spente (ASLR, DEP/NX; CFG, PIE, RELRO), `.exe` senza firma digitale, funzioni di sistema che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema o scaricare ed eseguire programmi, file compressi o offuscati (UPX, Themida, VMProtect), token e chiavi dentro il file, programmi salvati in git invece che costruiti nella CI | incluso |
@@ -410,7 +411,11 @@ tcv scan .                                 # il report con i verdetti applicati
 sql = f"SELECT {col} FROM t WHERE id = ?"  # tcv: ignore[B608] colonne da elenco fisso, valori parametrizzati
 ```
 
-Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. Vale anche per lo stesso problema segnalato da un altro strumento sulla stessa riga: `B608` copre `S608` di ruff e `formatted-sql-query` di Opengrep, `B102` copre `exec-detected`, `B310` copre `dynamic-urllib-use-detected`, e cosi' via (l'elenco e' `EQUIVALENTI` in `src/tcv/enrich.py`). **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato.
+Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. Vale anche per lo stesso problema segnalato da un altro strumento sulla stessa riga: `B608` copre `S608` di ruff e `formatted-sql-query` di Opengrep, `B102` copre `exec-detected`, `B310` copre `dynamic-urllib-use-detected`, e cosi' via (l'elenco e' `EQUIVALENTI` in `src/tcv/enrich.py`). **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato. Una scadenza nel motivo, `(fino al 2027-03-31)` o `(fino alla 2.0)`, fa tornare l'avviso dopo quella data o versione.
+
+### Verdetti condivisi tra progetti
+
+Un verdetto «falso positivo» dato in un progetto (`tcv review`, `.tcv-reviews.json`) insegna lo schema: stesso strumento, stessa regola, stessa riga di codice. Lo stesso codice negli altri file e negli altri progetti seguiti diventa «probabile falso positivo» (un gradino in meno e la nota con il progetto e il motivo del verdetto; mai nascosto). Gli schemi stanno in `verdetti-condivisi.json` nella cartella di TCV (`tcv exec verdetti.condivisi` li elenca); i segreti e le dipendenze non si imparano.
 
 ## Integrazione con GitHub e Git
 
@@ -475,7 +480,7 @@ path = "src/db.py"
 reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
 ```
 
-Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento.
+Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento. Con `scade = "2027-03-31"` (o `scade = "2.0"`, una versione del progetto letta da pyproject.toml, package.json, Cargo.toml o dall'ultimo tag git) la soppressione vale fino a quella data o versione, poi l'avviso torna con una nota.
 
 Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
 
@@ -523,7 +528,11 @@ Due problemi "high" danno 50/100. Mille note "low" soppresse non contano nulla. 
 
 Nei **probabili difetti** una regola pesa al massimo come i suoi 5 risultati peggiori: trecento errori di tipo uguali dicono una cosa sola (il progetto non usa i tipi), non trecento. Si vedono tutti nel report. La sicurezza conta invece ogni risultato per intero. Se il progetto non configura mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), i suoi avvisi scendono di un gradino: sono indizi, non difetti dichiarati.
 
-Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`…, file `test_*.py`, `*.test.js`…) restano nel report ma **non contano**: un collaudo che confronta decimali o importa con `*` non dice niente del programma. Contano comunque i segreti, le dipendenze vulnerabili e la catena di fornitura. Il report dice quanti sono ("Nei collaudi").
+Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`…, file `test_*.py`, `*.test.js`…) restano nel report ma **non contano**: un collaudo che confronta decimali o importa con `*` non dice niente del programma. Contano comunque i segreti, le dipendenze vulnerabili e la catena di fornitura. Lo stesso vale per esempi, dati dei collaudi e documentazione (cartelle `examples`, `samples`, `fixtures`, `testdata`, `docs`, `demo`, `benchmarks`, file `*.stories.*`…) e per il **codice morto**: un difetto dentro una funzione che vulture dice mai usata, senza decoratori e il cui nome non compare in nessun altro file, si vede ma non conta. Il report dice quanti sono ("Collaudi, esempi, codice morto").
+
+**Esposizione**: un difetto di sicurezza del codice pesa 1,5 volte in un file che risponde alla rete (Flask, FastAPI, Django, `http.server`, Express, `createServer`, route...) e la meta' in uno script di sviluppo (cartelle `scripts`, `tools`, `dev`, `ci`, file `setup.py`, `*.config.js`...). Segreti, dipendenze e workflow pesano uguale ovunque.
+
+**Fiducia**: ogni risultato ha una fiducia `alta`, `media` o `bassa` (campo `fiducia` del report.json): la alzano un secondo strumento sullo stesso punto, il percorso dei dati, una revisione che conferma, un avviso pubblicato per quella versione; la abbassano una regola che segnala un uso e non un difetto (B404, B603, `detect-object-injection`...), una gravita' gia' ridotta dal contesto, un verdetto condiviso di falso positivo. Decide l'ordine del report insieme alla gravita'.
 
 ### Falsi positivi riconosciuti da soli
 

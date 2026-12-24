@@ -273,3 +273,56 @@ def py_fisso(nodo: ast.expr | None, assegnati: dict[str, list[ast.expr]], passi:
         if len(valori) == 1:
             return py_fisso(valori[0], assegnati, passi - 1)
     return None
+
+
+# ------------------------------------------------------------------ YAML letto riga per riga
+# Per compose e i workflow di GitHub basta sapere, per ogni riga, sotto quali chiavi sta: niente libreria YAML.
+# Si seguono il rientro, gli elementi di lista (anche allo stesso rientro della chiave che li contiene) e i testi
+# su piu' righe (| e >); ancore, alias e oggetti scritti tra graffe restano testo.
+_RIGA_YAML = re.compile(r"^(?P<rientro>[ ]*)(?P<trattino>-[ ]+)?(?:(?P<chiave>[\w.\-/\"'$]+|\"[^\"]*\"|'[^']*')[ ]*:"
+                        r"(?:[ ]+|$))?(?P<valore>.*?)$")
+_BLOCCO_YAML = re.compile(r"^[|>][+-]?\d*$")
+
+
+def pulito_yaml(v: str) -> str:
+    """Il valore senza commento finale e senza le virgolette intorno."""
+    v = v.strip()
+    if v[:1] in ("'", '"'):
+        fine = v.find(v[0], 1)
+        return v[1:fine] if fine > 0 else v[1:]
+    return re.sub(r"\s+#.*$", "", v).strip()
+
+
+def righe_yaml(testo: str):
+    """(riga, percorso delle chiavi sopra, chiave, valore, e' un elemento di lista) per ogni riga utile. Un testo su
+    piu' righe (chiave: |) arriva come un solo valore con le righe unite da \\n, alla riga della chiave."""
+    pila: list[tuple[int, str]] = []
+    righe = testo.splitlines()
+    i = 0
+    while i < len(righe):
+        n, riga = i + 1, righe[i].replace("\t", "  ")
+        i += 1
+        if not riga.strip() or riga.lstrip().startswith("#") or riga.strip() in ("---", "..."):
+            continue
+        m = _RIGA_YAML.match(riga)
+        if not m:
+            continue
+        rientro = len(m.group("rientro"))
+        trattino = bool(m.group("trattino"))
+        chiave = pulito_yaml(m.group("chiave")) if m.group("chiave") else None
+        livello = rientro + (len(m.group("trattino")) if trattino else 0)
+        while pila and (pila[-1][0] > rientro if trattino else pila[-1][0] >= livello):
+            pila.pop()
+        grezzo = m.group("valore").strip()
+        if _BLOCCO_YAML.match(re.sub(r"\s+#.*$", "", grezzo)):
+            contenuto = []
+            while i < len(righe) and (not righe[i].strip() or len(righe[i]) - len(righe[i].lstrip(" ")) > livello):
+                contenuto.append(righe[i])
+                i += 1
+            minimo = min((len(r) - len(r.lstrip(" ")) for r in contenuto if r.strip()), default=0)
+            valore = "\n".join(r[minimo:] for r in contenuto).rstrip("\n")
+        else:
+            valore = pulito_yaml(grezzo)
+        yield n, tuple(k for _, k in pila), chiave, valore, trattino
+        if chiave is not None:
+            pila.append((livello, chiave))

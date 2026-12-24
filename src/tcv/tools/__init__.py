@@ -3,6 +3,7 @@ from importlib.metadata import entry_points
 
 from tcv.tools.actionlint import Actionlint
 from tcv.tools.agenti import Agenti
+from tcv.tools.compose import Compose
 from tcv.tools.archivi import Archivi
 from tcv.tools.bandit import Bandit
 from tcv.tools.binari import Binari
@@ -47,6 +48,7 @@ from tcv.tools.supplychain import SupplyChain
 from tcv.tools.tauri import Tauri
 from tcv.tools.tests_runner import Tests
 from tcv.tools.testo import Testo
+from tcv.tools.workflow import Workflow
 from tcv.tools.todo import Todo
 from tcv.tools.trading import Trading
 from tcv.tools.trivy import Trivy, TrivyImmagini
@@ -77,7 +79,7 @@ def builtin_tools() -> list[Tool]:
         # built-in
         Secrets(), Flow(), FlowJS(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(),
         Configurazioni(), Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(),
-        Discord(), Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(), Agenti(), Testo(),
+        Discord(), Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(), Agenti(), Testo(), Compose(), Workflow(),
         # project test suite (opt-in)
         Tests(), Mutazioni(),
     ]

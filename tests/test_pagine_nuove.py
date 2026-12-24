@@ -325,3 +325,11 @@ def test_il_collaudo_si_accorge_di_una_regola_nuova():
     assert ids == {"finto": {"finto-uno", "finto-a", "finto-b"}}
     assert ignoti == {"finto": ["dati['id']"]}
     assert _senza_pagina("tauri", {"tauri-csp", "tauri-regola-nuova"}) == ["tauri/tauri-regola-nuova"]
+
+
+def test_plugin_hanno_la_pagina_generica(monkeypatch):
+    from tcv import pagine, plugin
+    voce = plugin.Dichiarazione(nome="mio-linter", comando=["mio-linter"])
+    monkeypatch.setattr(plugin, "dalla_cartella", lambda: [voce])
+    assert pagine.trova("mio-linter", "R1")["id"] == "plugin/*"
+    assert pagine.trova("strumento-ignoto", "R1") is None

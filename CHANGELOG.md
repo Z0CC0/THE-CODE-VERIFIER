@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.8] - 2026-12-24
+
+### In breve
+
+Gruppo 12 del piano: TCV ha una finestra vera, in Rust e Slint con l'aspetto di THE QUANT, che fa esattamente cio' che fa il terminale.
+
+- **Finestra** (67): cruscotto dei progetti seguiti (il piu' a rischio in alto con i suoi tre problemi), verifica di uno o di tutti con l'avanzamento e «ferma dopo questo», risultati con filtri, codice attorno, percorso dei dati e verdetti, correzioni mostrate riga per riga e applicate dopo una conferma, impostazioni, hook Git e progetti seguiti. Ogni bottone e' un comando del registro (`tcv exec ... --json`), la finestra non scrive file da sola e si rilegge quando i file di stato cambiano dal terminale. Colori presi tutti da THE QUANT, controllati da un collaudo.
+- **Comandi** (67): `tcv finestra` (se non e' costruita stampa il comando `cargo build`) e `tcv finestra --menu-start`; `progetti.read` dice `dati`; `progetti.verifica` applica i verdetti salvati accanto ai report dei progetti che li tengono fuori dalla loro cartella (prima andavano persi); «usare la finestra» fra i non comandi.
+- **Numeri**: eseguibile di 19 MB, circa 33 MB di memoria, cruscotto dei 12 progetti in circa 2 secondi, 3145 risultati di THE-QUANT in circa 3.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (573 verdi, 9 della finestra in Rust).
+
 ## [0.8.7] - 2026-12-24
 
 ### In breve

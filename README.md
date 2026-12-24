@@ -14,7 +14,7 @@ Nasce da un problema concreto: un report con 7.671 segnalazioni e voto di sicure
 | Lo stesso problema riportato da piu' tool | Unisce i duplicati (stessa posizione + stesso CWE) |
 | Un tool che non riesce a girare produce "errori" | Un fallimento del tool e' riportato come **copertura incompleta**, mai come difetto (es. `clippy` su un crate solo-Windows aperto dal Mac) |
 | Voto basato sul numero di segnalazioni | Voto pesato sulla gravita'; lo stile non tocca il punteggio di sicurezza |
-| Analisi riga per riga, senza sapere da dove arrivano i dati | Segue i dati esterni tra funzioni, classi e file Python (`flow`, incluso) e mostra il percorso; con Opengrep anche in JavaScript/TypeScript (regole incluse), con Psalm in PHP |
+| Analisi riga per riga, senza sapere da dove arrivano i dati | Segue i dati esterni tra funzioni, classi e file Python (`flow`, incluso) e JavaScript/TypeScript (`flow-js`, con Node.js) e mostra il percorso; con Opengrep anche dentro un file JavaScript/TypeScript (regole incluse), con Psalm in PHP |
 | Centinaia di righe nello stesso ordine | Ordina per urgenza: gravita', poi segreti, dipendenze con correzione disponibile, problemi confermati in revisione, nuovi |
 | Analizzare un progetto scaricato puo' eseguirne il codice (build script, configurazioni, test) | `--untrusted` salta gli strumenti che eseguono codice del progetto e ignora `[tests]` di `.tcv.toml` |
 
@@ -67,6 +67,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `hadolint` | Dockerfile | Windows: `winget install hadolint.hadolint` - macOS: `brew install hadolint` |
 | `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
 | `flow` | Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose | incluso |
+| `flow-js` | JavaScript/TypeScript: segue i dati esterni tra funzioni, callback e file (CommonJS ed ESM, alias di `tsconfig.json`) fino alle operazioni pericolose, con Express, Koa, Fastify, Next.js ed Electron (vedi sotto). Legge i file con @babel/parser, l'analisi e' di TCV | `tcv setup --only flow-js` (npm in una cartella di TCV, senza script; serve Node.js) |
 | `guida` | Interno: il programma rispetta il sistema dei comandi? Riconosce la versione: **v8, THE COMMAND** (nomi fissi e messaggi in inglese: `status`, `events`, `unknown command; see "commands"`) o **v7**, la GUIDA in italiano. Controlla `AGENTS.md`, i lanciatori `<nome>.cmd`/`<nome>.sh`, `.gitattributes`, e poi lancia il comando da terminale su dati provvisori: `commands`, `describe`, `status`, `events`, `inspect`, i messaggi d'errore e `--json`. Con `conformance.json` nel progetto e la variabile `TCV_COMMAND_CHECK` (il percorso di `conformance/check.py` di THE COMMAND) usa il controllo ufficiale. Riconosce i programmi con un motore sempre acceso (2.20). Esegue il programma, quindi non con `--untrusted` | incluso |
 | `supabase` | Interno: tabelle senza RLS, policy sempre vere (anche cambiate con `ALTER POLICY`) o che guardano solo il login, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser e nella configurazione di Next e Vite (vedi sotto) | incluso |
 | `tauri` | Interno: app [Tauri](https://tauri.app) 1 e 2: permessi troppo larghi (`allowlist` con `all`, file della home, comandi di shell con argomenti liberi, `http` verso qualsiasi sito), pagine remote che chiamano i comandi dell'app, CSP assente, `withGlobalTauri`, devtools nella versione distribuita (vedi sotto) | incluso |
@@ -113,9 +114,52 @@ Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.pa
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
 
-Il percorso si legge anche a parole, senza AI: `tcv.percorsi.spiega(trace, regola)` da Python, per esempio «L'input arriva da una richiesta web (request.args) in src/app.py alla riga 10, passa a carica() alla riga 12 e finisce nel testo di una query SQL in src/db.py alla riga 41.» Funziona anche con i percorsi di Opengrep.
+Il percorso si legge anche a parole, senza AI: e' la prima nota del risultato (e `tcv.percorsi.spiega(trace, regola)` da Python), per esempio «L'input arriva da una richiesta web (request.args) in src/app.py alla riga 10, passa a carica() alla riga 12 e finisce nel testo di una query SQL in src/db.py alla riga 41.» Funziona anche con i percorsi di Opengrep.
 
-Limiti: solo Python (per JavaScript/TypeScript ci sono le regole incluse per Opengrep, sotto); non segue le chiamate decise durante l'esecuzione (`getattr`, callback) ne' gli elementi modificati attraverso un secondo nome. Un risultato e' un percorso possibile, da confermare in revisione.
+Riconosce i framework che tengono i dati fuori dal testo SQL o ne controllano la forma:
+
+| Framework | Non segnalato | Segnalato |
+|---|---|---|
+| Django | l'ORM (`Model.objects.filter/get/...`, `get_object_or_404`), `raw(sql, [parametri])`, `extra(where=[...], params=[...])` | il testo di `raw()`, di `extra()` (`select`, `where`, `tables`, `order_by`) e di `RawSQL` composto con i dati |
+| SQLAlchemy | `select()`/`insert()`/`update()`/`delete()` e l'ORM (`session.query(Model)`), `text("... :nome")` con i parametri a parte o con `.bindparams()` | `text()` e `literal_column()` composti con i dati (f-string, `+`, `%`) |
+| Pydantic | i campi `int`, `float`, `bool`, `UUID`, date, `Literal`, `Enum`, `conint`, `constr(pattern=...)`, `Annotated[str, Field(pattern=...)]`, anche nei modelli annidati e dopo `Model.model_validate(dati)`; i campi controllati da un `@field_validator` che rifiuta il resto | i campi `str` liberi, `Optional[str]`, `EmailStr` (la parte prima della @ accetta `/ ' \| $`), `model_construct()` che non controlla nulla |
+| FastAPI | i parametri con un tipo come sopra, `Query(pattern=...)`, `Depends(...)` (li riempie il programma) | `Query()`, `Body()`, `Header()`, `Form()` con testo libero: sono dati della richiesta |
+
+Per un'espressione regolare conta cio' che lascia passare quando copre tutto il testo (`^[a-z0-9_-]+$`): `.`, `\S`, `[^...]` o un'alternativa fuori dalle parentesi la rendono inutile come controllo.
+
+Limiti: solo Python (per JavaScript/TypeScript c'e' `flow-js`, sotto); non segue le chiamate decise durante l'esecuzione (`getattr`, callback) ne' gli elementi modificati attraverso un secondo nome. Un risultato e' un percorso possibile, da confermare in revisione.
+
+### Percorso dei dati in JavaScript/TypeScript (`flow-js`)
+
+Lo stesso lavoro di `flow` per JavaScript e TypeScript: ogni funzione ha un riassunto (cosa restituisce, dove finiscono i suoi parametri, cosa controlla) ricalcolato finche' non cambia piu', e il percorso attraversa funzioni, callback, classi e file (`require`, `import`, `export`, alias di `tsconfig.json`, `.js` che indica un `.ts`). Il report mostra il percorso nello stesso formato di `flow`.
+
+Da dove entrano i dati:
+
+- richieste web: Express, Koa, Fastify, `http.createServer`, WebSocket, le route di Next.js (`app/**/route.ts`, `pages/api`, `getServerSideProps`);
+- Electron: i messaggi della finestra (`ipcMain.handle`, `ipcMain.on`, `webContents` `ipc-message`, le funzioni esposte dal preload con `contextBridge`, le funzioni esportate con un parametro `IpcMainInvokeEvent`), gli indirizzi di `will-navigate` e `setWindowOpenHandler`;
+- la pagina: `location`, `document.URL`, `window.name`, i messaggi `postMessage`, il router;
+- risposte di rete (`fetch`, axios, `http.get`) e, come dati locali, `process.argv` e `process.env`.
+
+La gravita' dipende da chi controlla il dato:
+
+| Dove finisce | Richieste web | Pagina, messaggi tra finestre | Finestra di Electron (IPC) | Risposte di rete | Argomenti, ambiente |
+|---|---|---|---|---|---|
+| Comando di sistema (`exec`, `spawn` con la shell), codice (`eval`, `new Function`, `vm`) | critica | alta | alta | alta | media |
+| `require`/`import` di un nome che arriva da fuori | critica | alta | alta | alta | - |
+| Testo di una query SQL (`query()`, `$queryRawUnsafe` di Prisma) | alta | alta | alta | alta | media |
+| Percorso di un file (`fs`, `path.join`, `res.sendFile`) | alta | media | media | media | - |
+| HTML della pagina (`innerHTML`, `dangerouslySetInnerHTML`, `res.send` di HTML) | alta | alta | - | media | - |
+| Programma esterno (`shell.openExternal`, `loadURL`, `open`) | alta | alta | alta | media | - |
+| Redirect | media | media | - | - | - |
+| Indirizzo contattato dal server | media | - | - | - | - |
+
+Non vengono segnalati: `execFile` e `spawn` senza shell, le query con i parametri a parte (`?`, `$1`) e `$queryRaw`/`$executeRaw` di Prisma scritti come template, le conversioni a numero, `path.basename`, i confronti con valori fissi o con elenchi (`includes`, `has`, `switch`), le espressioni regolari che coprono tutto il testo, `startsWith` con un prefisso fisso, i controlli di `new URL(x).protocol`/`hostname`, i dialoghi di Electron (`showOpenDialog`), e le funzioni del progetto che restituiscono `true` solo per i valori buoni (`if (!isSafePath(p)) return`).
+
+Si installa come eslint: `tcv setup --only flow-js` mette @babel/parser (versione fissata, senza eseguire script) in una cartella di TCV. Senza Node.js o senza il lettore lo strumento viene saltato con il motivo.
+
+Prove sui progetti veri (TCV 0.8.x, flow-js, lettura + analisi): THE-CORD 613 file in 4 s, 7 risultati (6 in `rivela/native.ts`, una sola causa: la cartella scelta dalla pagina non e' limitata; 1 nell'aggiornamento, nome del file preso dalla release di GitHub); THE PC (Windows) 274 file in 8 s, nessun risultato, e su una copia con 4 gestori IPC pericolosi aggiunti li trova tutti; le vecchie `ui/` e `desktop/` di THE QUANT 37 file in 2 s, nessun risultato.
+
+Limiti: non segue i gestori registrati con nomi calcolati (`require(variabile)` in una tabella, come `electron/ipc/*.cjs` di THE PC), le proprieta' calcolate e il codice generato; legge al massimo 4000 file, salta i file minimizzati e quelli oltre 512 KB, e si ferma dopo 4 minuti con i risultati parziali (scritto nel report). Un risultato e' un percorso possibile, da confermare in revisione.
 
 ### Supabase (`supabase`)
 
@@ -180,7 +224,7 @@ Nei test la gravita' scende come per gli altri strumenti.
 
 - comandi di shell (CWE-78)
 - `eval`/`exec`, `pickle`, `yaml.load` non sicuro (CWE-94, CWE-502)
-- testo di una query SQL (CWE-89); i parametri `?`/`%s` non vengono segnalati
+- testo di una query SQL (CWE-89); i parametri `?`/`%s` non vengono segnalati, e con SQLAlchemy nemmeno `select()`/`insert()`/... e `bindparams()`; `text()`, `literal_column()` e `Model.objects.raw()` composti con i dati si'
 - percorsi di file (CWE-22)
 
 Piu' due controlli semplici: richieste di rete senza `timeout` e verifica TLS disattivata. `int()`, `float()`, `shlex.quote()` sono considerati sanificanti. Con Opengrep il percorso viene seguito anche attraverso le funzioni dello stesso file.

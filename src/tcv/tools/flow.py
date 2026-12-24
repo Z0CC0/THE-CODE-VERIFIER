@@ -20,9 +20,10 @@ from __future__ import annotations
 import ast
 import re
 import string
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
+from typing import TypeVar
 
 from tcv.config import Config
 from tcv.context import ProjectContext
@@ -119,6 +120,36 @@ ONE_CHAR = re.compile(r"(?:\[\^?(?:\\.|[^\]\\])+\]|\\[WD])\+?")
 MUTATORS = {"append", "add", "insert", "extend", "update", "setdefault", "put", "put_nowait", "appendleft"}
 SCALARS = {"int", "float", "bool", "Decimal", "datetime", "date", "UUID"}
 
+# Frameworks whose own API keeps the data out of the SQL text, or checks its shape.
+# SQLAlchemy: select()/insert()... and the ORM build parameterized queries; text() is SQL written by hand.
+SQLA_TEXT = {"sqlalchemy.text", "sqlalchemy.sql.text", "sqlalchemy.sql.expression.text", "sqlmodel.text",
+             "sqlalchemy.literal_column", "sqlalchemy.sql.literal_column", "sqlalchemy.sql.expression.literal_column"}
+SQLA_BUILDERS = {f"{m}.{f}" for m in ("sqlalchemy", "sqlalchemy.sql", "sqlalchemy.sql.expression", "sqlalchemy.future",
+                                      "sqlmodel")
+                 for f in ("select", "insert", "update", "delete", "union", "union_all", "exists")}
+SQLA_FETCH = {"all", "first", "one", "one_or_none", "scalar", "scalar_one", "scalar_one_or_none", "scalars", "get",
+              "count", "fetchall", "fetchone", "fetchmany", "first_or_404", "get_or_404", "one_or_404", "paginate",
+              "unique", "mappings", "partitions"}
+STATEMENT = "<query>"  # marker (Value.cls) of a query built by SQLAlchemy: its values are bound parameters
+# Django: the ORM is parameterized; raw(), extra() and RawSQL take SQL text.
+DJANGO_RAWSQL = {"django.db.models.expressions.RawSQL", "django.db.models.RawSQL"}
+DJANGO_SHORTCUTS = {"django.shortcuts.get_object_or_404", "django.shortcuts.get_list_or_404"}
+EXTRA_SQL = ("select", "where", "tables", "order_by")  # the arguments of extra() that are SQL text
+# Pydantic: typed fields are checked when the model is built.
+PYDANTIC_BASES = {"pydantic.BaseModel", "pydantic.main.BaseModel", "pydantic.RootModel", "pydantic.BaseSettings",
+                  "pydantic_settings.BaseSettings", "pydantic_settings.main.BaseSettings", "sqlmodel.SQLModel",
+                  "sqlmodel.main.SQLModel"}
+SAFE_TYPES = {*SCALARS, "time", "timedelta", "PositiveInt", "NegativeInt", "NonNegativeInt", "NonPositiveInt",
+              "PositiveFloat", "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "FiniteFloat", "StrictInt",
+              "StrictFloat", "StrictBool", "UUID1", "UUID3", "UUID4", "UUID5", "PastDate", "FutureDate",
+              "PastDatetime", "FutureDatetime", "AwareDatetime", "NaiveDatetime", "ByteSize", "conint", "confloat",
+              "condecimal", "condate", "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"}
+CONTAINERS = {"list", "List", "set", "Set", "frozenset", "FrozenSet", "tuple", "Tuple", "Sequence", "Iterable",
+              "Collection", "Optional", "Union"}
+VALIDATE_METHODS = {"model_validate", "model_validate_json", "model_validate_strings", "parse_obj", "parse_raw",
+                    "parse_file", "validate"}
+FASTAPI_PARAMS = {"Query", "Path", "Body", "Header", "Cookie", "Form", "File"}
+
 
 @dataclass(frozen=True)
 class Source:
@@ -145,6 +176,7 @@ class Value:
     sql: bool = False           # a piece of it is written like SQL
     items: tuple[Value, ...] | None = None  # elements of a tuple, one by one
     keys: Value | None = None   # keys of a dict (iterating it gives these, not the values)
+    fields: dict[str, Value] | None = None  # values of a dict under text keys written in the code
 
     def cleaned(self, kinds: Iterable[str]) -> Value:
         kinds = frozenset(kinds)
@@ -154,7 +186,8 @@ class Value:
         """Apply `change(origin, clean, trace)` to every origin; None drops it."""
         labels = dict((r[0], (r[1], r[2])) for r in (change(o, c, t) for o, (c, t) in self.labels.items()) if r)
         return Value(labels, self.cls, self.sql, tuple(v.map(change) for v in self.items) if self.items else None,
-                     self.keys.map(change) if self.keys else None)
+                     self.keys.map(change) if self.keys else None,
+                     {k: v.map(change) for k, v in self.fields.items()} if self.fields is not None else None)
 
     def plain(self) -> Value:
         """The value once it is mixed into something else."""
@@ -174,8 +207,18 @@ def join(values: Iterable[Value]) -> Value:
             out.labels[origin] = (clean, trace) if old is None else (clean & old[0], old[1])
         out.cls = out.cls or v.cls
         out.sql = out.sql or v.sql
-    out.items, out.keys = _join_shapes([v for v in values if v.labels or v.items or v.keys])
+    known = [v for v in values if v.labels or v.items or v.keys or v.fields is not None]
+    out.items, out.keys = _join_shapes(known)
+    out.fields = _join_fields(known)
     return out
+
+
+def _join_fields(known: list[Value]) -> dict[str, Value] | None:
+    """Values under the keys of dicts written in the code; a key missing on one side: what that side may hold."""
+    if all(v.fields is None for v in known):
+        return None
+    names = {k for v in known for k in (v.fields or {})}
+    return {k: join([_field(v, k) for v in known]) for k in names}
 
 
 def _join_shapes(known: list[Value]) -> tuple[tuple[Value, ...] | None, Value | None]:
@@ -231,6 +274,7 @@ class Class:
     qual: str
     module: Module
     bases: list[ast.expr]
+    node: ast.ClassDef | None = None
 
 
 class Analysis:
@@ -246,6 +290,7 @@ class Analysis:
         self.unreadable: list[str] = []
         self.too_deep: set[str] = set()
         self._suffix: dict[str, list[str]] = {}
+        self._models: dict[str, dict | None] = {}
         for path, text in sources.items():
             try:
                 tree = ast.parse(text)
@@ -315,7 +360,7 @@ class Analysis:
                     visit(node.body, qual, None, qual)
                 elif isinstance(node, ast.ClassDef):
                     qual = f"{prefix}.{node.name}"
-                    self.classes[qual] = Class(qual, mod, node.bases)
+                    self.classes[qual] = Class(qual, mod, node.bases, node)
                     visit(node.body, qual, qual, outer)
                 else:
                     for name in ("body", "orelse", "finalbody"):
@@ -371,6 +416,121 @@ class Analysis:
         full = self.canonical(full)
         return full if full in self.classes else None
 
+    # ----------------------------------------------------- checked types
+    def type_kinds(self, node: ast.expr | None, mod: Module, depth: int = 0) -> frozenset | None:
+        """Operations a value is safe for because its type annotation lets only some values through (int, UUID,
+        Literal, an Enum, constr(pattern=...), Annotated[str, Field(pattern=...)]); None if the type says nothing."""
+        node = _unquoted(node)
+        if node is None or depth > 6:
+            return None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):  # X | None
+            return _all_of([self.type_kinds(x, mod, depth + 1) for x in (node.left, node.right) if not _is_none_type(x)])
+        if isinstance(node, ast.Call):
+            return self._constrained(node, mod)
+        if isinstance(node, ast.Subscript):
+            return self._generic_kinds(node, mod, depth)
+        name = _dotted(node)
+        if name and name.split(".")[-1] in SAFE_TYPES:
+            return ALL
+        cls = self.class_of(node, mod) if name else None
+        return ALL if cls and self._is_enum(cls) else None
+
+    def _generic_kinds(self, node: ast.Subscript, mod: Module, depth: int) -> frozenset | None:
+        """Literal[...], Annotated[str, Field(pattern=...)], Optional[int], list[UUID]."""
+        base = (_dotted(node.value) or "").split(".")[-1]
+        elts = list(node.slice.elts) if isinstance(node.slice, ast.Tuple) else [node.slice]
+        if base == "Literal":
+            return ALL
+        if base == "Annotated" and elts:
+            return self._annotated_kinds(elts, mod, depth)
+        if base in CONTAINERS:
+            return _all_of([self.type_kinds(x, mod, depth + 1) for x in elts
+                            if not _is_none_type(x) and not (isinstance(x, ast.Constant) and x.value is ...)])
+        return None
+
+    def _annotated_kinds(self, elts: list[ast.expr], mod: Module, depth: int) -> frozenset | None:
+        """Annotated[str, Field(pattern=...)]: the type and its constraints, each proving something."""
+        found = [self.type_kinds(elts[0], mod, depth + 1),
+                 *(self._constrained(x, mod) for x in elts[1:] if isinstance(x, ast.Call))]
+        known = [k for k in found if k is not None]
+        return frozenset().union(*known) if known else None
+
+    def _constrained(self, call: ast.Call, mod: Module) -> frozenset | None:
+        """constr(pattern=...), Field(pattern=...), Query(regex=...), StringConstraints(pattern=...), conint()."""
+        name = (_dotted(call.func) or "").split(".")[-1]
+        if name in ("conint", "confloat", "condecimal", "condate"):
+            return ALL
+        if name in ("conlist", "conset") and call.args:
+            return self.type_kinds(call.args[0], mod)
+        pattern = next((k.value for k in call.keywords if k.arg in ("pattern", "regex")), None)
+        if isinstance(pattern, ast.Constant) and isinstance(pattern.value, str):
+            chars = anchored_chars(pattern.value)
+            return _safe_with(chars) if chars is not None else None
+        return None
+
+    def _is_enum(self, cls: str) -> bool:
+        c = self.classes.get(cls)
+        if not c:
+            return False
+        for b in c.bases:
+            dotted = _dotted(b) or ""
+            head, _, rest = dotted.partition(".")
+            full = c.module.imports.get(head, head) + (f".{rest}" if rest else "")
+            if full.split(".")[-1] in ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag") and full.startswith("enum"):
+                return True
+            inner = self.class_of(b, c.module)
+            if inner and inner != cls and self._is_enum(inner):
+                return True
+        return False
+
+    def model(self, cls: str | None) -> dict | None:
+        """Fields of a Pydantic model (its project bases included): name -> (operations, nested model, validators);
+        None if the class is not a model."""
+        if not cls or cls not in self.classes:
+            return None
+        if cls in self._models:
+            return self._models[cls]
+        self._models[cls] = None  # a cycle of bases is not a model
+        c = self.classes[cls]
+        inherited = self._model_bases(c)
+        fields = self._model_fields(c, c.node, inherited) if inherited is not None and c.node else inherited
+        self._models[cls] = fields
+        return fields
+
+    def _model_bases(self, c: Class) -> dict | None:
+        """Fields inherited from project models; {} for a direct subclass of BaseModel; None if not a model."""
+        fields: dict | None = None
+        for b in c.bases:
+            dotted = _dotted(b.value if isinstance(b, ast.Subscript) else b) or ""
+            head, _, rest = dotted.partition(".")
+            full = c.module.imports.get(head, head) + (f".{rest}" if rest else "")
+            inner = self.model(self.class_of(b, c.module))
+            if inner is not None:
+                fields = {**inner, **(fields or {})}
+            elif full in PYDANTIC_BASES:
+                fields = fields or {}
+        if fields is None and c.node is not None and any(_pydantic_dataclass(d, c.module) for d in c.node.decorator_list):
+            fields = {}
+        return fields
+
+    def _model_fields(self, c: Class, node: ast.ClassDef, inherited: dict) -> dict:
+        """name -> (operations the type is safe for, nested model, validators) for the fields of the class body."""
+        fields = dict(inherited)
+        for st in node.body:
+            if isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
+                kinds = self.type_kinds(st.annotation, c.module)
+                extra = self._constrained(st.value, c.module) if isinstance(st.value, ast.Call) else None
+                if extra is not None:
+                    kinds = extra if kinds is None else kinds | extra
+                fields[st.target.id] = (kinds, self.class_of(st.annotation, c.module), [])
+        for st in node.body:
+            if not isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for name in (n for n in _validated_fields(st) if n in fields):
+                kinds, nested, validators = fields[name]
+                fields[name] = (kinds, nested, [*validators, f"{c.qual}.{st.name}"])
+        return fields
+
     # --------------------------------------------------------- fixed point
     def run(self) -> None:
         units: list[tuple[str, Module, Function | None]] = [(f"<module> {m.name}", m, None) for m in self.modules.values()]
@@ -419,7 +579,42 @@ class Analysis:
 
 def _shape(v: Value):
     return ({o: c for o, (c, _) in v.labels.items()}, v.cls, v.sql,
-            [_shape(x) for x in v.items] if v.items else None, _shape(v.keys) if v.keys else None)
+            [_shape(x) for x in v.items] if v.items else None, _shape(v.keys) if v.keys else None,
+            sorted((k, _shape(x)) for k, x in v.fields.items()) if v.fields else None)
+
+
+def _key(e: ast.expr | None) -> str | None:
+    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) and "[" not in e.value else None
+
+
+def _field(v: Value, key: str) -> Value:
+    """`d["key"]`: the value stored under that key if known; for a parameter, a label of its own (`p[key]`), so
+    that the caller can pass the value of that key only."""
+    if v.fields is not None and key in v.fields:
+        return v.fields[key]
+    if any(isinstance(o, Param) for o in v.labels):
+        # with some keys assigned here (p["a"] = ...), the other keys come from the parameter itself only
+        labels: dict[Origin, tuple[frozenset, tuple[Step, ...]]] = {}
+        for o, x in v.labels.items():
+            if not isinstance(o, Param):
+                labels[o] = x
+            elif v.fields is None or "[" not in o.name:
+                labels[Param(f"{o.name}[{key}]")] = x
+        return Value(labels, sql=v.sql)
+    return Value(v.labels, sql=v.sql)
+
+
+def _bound(bound: dict[str, Value], name: str) -> Value | None:
+    """The value passed for a parameter, or for one key of it (`stato[log]`, see _field)."""
+    base, _, rest = name.partition("[")
+    v = bound.get(base)
+    if v is None or not rest:
+        return v
+    for key in re.findall(r"([^\[\]]*)\]", rest):
+        if v.fields is None or key not in v.fields:
+            break
+        v = v.fields[key]
+    return v
 
 
 def _dotted(node: ast.AST | None) -> str | None:
@@ -434,16 +629,26 @@ def _dotted(node: ast.AST | None) -> str | None:
 
 
 Env = dict[str, Value]
+V = TypeVar("V")
 
 
-def _merge_env(envs: list[Env | None]) -> Env | None:
+def merge_envs(envs: list[dict[str, V] | None], joiner: Callable[[list[V]], V]) -> dict[str, V] | None:
+    """The variables after branches that meet again (None: a branch that does not arrive)."""
     alive = [e for e in envs if e is not None]
     if not alive:
         return None
     if len(alive) == 1:
         return dict(alive[0])
-    names = {n for e in alive for n in e}
-    return {n: join([e[n] for e in alive if n in e]) for n in names}
+    out: dict[str, V] = {}
+    for n in {n for e in alive for n in e}:
+        values = [e[n] for e in alive if n in e]
+        # the same value on every branch (the usual case) is kept as it is: joining it would give an equal copy
+        out[n] = values[0] if all(v is values[0] for v in values) else joiner(values)
+    return out
+
+
+def _merge_env(envs: list[Env | None]) -> Env | None:
+    return merge_envs(envs, join)
 
 
 class Walker:
@@ -481,18 +686,23 @@ class Walker:
             if i == 0 and fn.cls and not static and positional:
                 env[a.arg] = Value(cls=fn.cls)
                 continue
-            injected = isinstance(defaults.get(a.arg), ast.Call)  # FastAPI Depends(...)
-            env[a.arg] = self._parameter(a, web and a.arg not in safe and not injected)
+            default = defaults.get(a.arg)
+            # FastAPI: Depends(...) is filled by the program, Query(...), Body(...) & co. by the request
+            injected = (isinstance(default, ast.Call) and _call_name(default) not in FASTAPI_PARAMS) or _injected(a)
+            env[a.arg] = self._parameter(a, web and a.arg not in safe and not injected,
+                                         self.an._constrained(default, self.mod) if isinstance(default, ast.Call) else None)
         return env
 
-    def _parameter(self, a: ast.arg, from_web: bool) -> Value:
-        annotation = _dotted(a.annotation)
-        if annotation and annotation.split(".")[-1] in SCALARS:
+    def _parameter(self, a: ast.arg, from_web: bool, checked: frozenset | None = None) -> Value:
+        kinds = self.an.type_kinds(a.annotation, self.mod)
+        kinds = checked if kinds is None else kinds | (checked or frozenset())
+        if kinds == ALL:
             return Value()
-        v = Value({Param(a.arg): (frozenset(), ())}, self.an.class_of(a.annotation, self.mod))
+        clean = kinds or frozenset()
+        v = Value({Param(a.arg): (clean, ())}, self.an.class_of(a.annotation, self.mod))
         if from_web:
             src = Source("web", f"parametro '{a.arg}' della richiesta web", self.mod.path, a.lineno)
-            v.labels[src] = (frozenset(), ())
+            v.labels[src] = (clean, ())
         return v
 
     def _route(self, node) -> tuple[bool, set[str]]:
@@ -635,7 +845,18 @@ class Walker:
         elif isinstance(target, ast.Attribute):
             self.store_attr(target, v, env)
         elif isinstance(target, ast.Subscript):
-            self.absorb(target.value, v, env, self.eval(target.slice, env))
+            self._assign_item(target, v, env)
+
+    def _assign_item(self, target: ast.Subscript, v: Value, env: Env) -> None:
+        key = _key(target.slice)
+        old = self.eval(target.value, env) if key is not None and isinstance(target.value, ast.Name) else None
+        if old is not None and (old.fields is not None or any(isinstance(o, Param) for o in old.labels)):
+            # d["key"] = v in a dict written in the code, or in a dict received as parameter
+            new = join([Value(old.labels, sql=old.sql), Value(v.labels, sql=v.sql)])
+            new.cls, new.keys, new.fields = old.cls, old.keys, {**(old.fields or {}), key or "": v}
+            self.assign(target.value, new, env)
+            return
+        self.absorb(target.value, v, env, self.eval(target.slice, env))
 
     def _assign_many(self, target: ast.Tuple | ast.List, v: Value, env: Env, value: ast.expr | None) -> None:
         """`a, b = ...`: element by element when the shapes match."""
@@ -806,6 +1027,9 @@ class Walker:
         i = e.slice.value if isinstance(e.slice, ast.Constant) else None
         if v.items and isinstance(i, int) and i < len(v.items):
             return v.items[i]
+        key = _key(e.slice)
+        if key is not None:
+            return _field(v, key)
         return Value(v.labels, sql=v.sql)
 
     def _e_tuple(self, e: ast.Tuple, env: Env) -> Value:
@@ -818,10 +1042,13 @@ class Walker:
         return replace(join(self.eval(x, env) for x in e.elts), cls=None)
 
     def _e_dict(self, e: ast.Dict, env: Env) -> Value:
-        spread = [self.eval(x, env) for k, x in zip(e.keys, e.values, strict=True) if k is None]
-        v = join([self.eval(x, env).plain() for k, x in zip(e.keys, e.values, strict=True) if k is not None])
+        values = [self.eval(x, env) for x in e.values]
+        spread = [x for k, x in zip(e.keys, values, strict=True) if k is None]
+        v = join([x.plain() for k, x in zip(e.keys, values, strict=True) if k is not None])
         v = Value(join([v, *(Value(x.labels) for x in spread)]).labels, sql=v.sql)
         v.keys = join([*(self.eval(k, env).plain() for k in e.keys if k), *(x.keys or Value(x.labels) for x in spread)])
+        if all(_key(k) is not None for k in e.keys):
+            v.fields = {_key(k) or "": x for k, x in zip(e.keys, values, strict=True)}
         return v
 
     def _e_comprehension(self, e, env: Env) -> Value:
@@ -920,7 +1147,28 @@ class Walker:
         prop = self.an.method(cls, e.attr)
         if prop and any((_dotted(d) or "").endswith("property") for d in prop.node.decorator_list):
             seen.append(self.apply(prop, e, [base], {}))
-        return join([*seen, Value(base.labels)]) if base.labels else join(seen)
+        out = join([*seen, Value(base.labels)]) if base.labels else join(seen)
+        fields = self.an.model(cls)
+        if fields and e.attr in fields:  # a field of a Pydantic model: checked when the model was built
+            kinds, nested, validators = fields[e.attr]
+            for qual in validators:
+                kinds = (kinds or frozenset()) | self._validated(qual)
+            out = out.cleaned(kinds or frozenset())
+            if nested:
+                out = replace(out, cls=nested)
+        return out
+
+    def _validated(self, qual: str) -> frozenset:
+        """What a field validator (@field_validator) proves about the value it returns."""
+        fn = self.an.functions.get(qual)
+        if not fn or len(fn.params) < 2:
+            return frozenset()
+        self.reads.add(("function", qual))
+        returned = fn.summary.returns
+        label = returned.labels.get(Param(fn.params[1]))
+        if label is not None:
+            return label[0]
+        return ALL if not returned.labels and fn.summary.key() != Summary().key() else frozenset()
 
     def _lineage(self, cls: str) -> list[str]:
         out: list[str] = []
@@ -953,6 +1201,9 @@ class Walker:
         """A call outside the project: what its result still carries of the arguments."""
         if full in CLEAN_CALLS or method in CLEAN_METHODS or (not method and full in SCALARS):
             return Value()
+        framework = self._framework_call(e, full, method, owner, args, kwargs)
+        if framework is not None:
+            return framework
         if method in MUTATORS and isinstance(e.func, ast.Attribute):
             self._mutate(e.func, method, args, kwargs, env)
         shaped = self._container_call(e, full, method, owner, args, kwargs)
@@ -962,6 +1213,20 @@ class Walker:
         if method == "format" and isinstance(e.func, ast.Attribute):
             out = self.composed(out, re.sub(r"\{[^}]*\}", " x ", _leading_text(e.func.value)))
         return out.cleaned(PARTIAL_CALLS[full]) if full in PARTIAL_CALLS else out
+
+    def _framework_call(self, e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+                        kwargs: dict[str | None, Value]) -> Value | None:
+        """Results of ORMs and validators: rows read from the database, queries with bound parameters, models
+        whose fields were checked."""
+        statement = _sqlalchemy(e, full, method, owner, args)
+        if statement is not None:
+            return statement
+        if full in DJANGO_SHORTCUTS or re.search(r"\.objects(?:\.|$)", _dotted(getattr(e.func, "value", None)) or ""):
+            return Value()  # Model.objects.filter(...): rows of the database, the query is parameterized
+        model = self.an.class_of(e.func.value, self.mod) if isinstance(e.func, ast.Attribute) else None
+        if method in VALIDATE_METHODS and self.an.model(model) is not None:  # Model.model_validate(data)
+            return replace(join(a.plain() for a in (*args, *kwargs.values())), cls=model)
+        return None
 
     def _project_call(self, e: ast.Call, full: str | None, method: str, owner: Value, args: list[Value],
                       kwargs: dict[str | None, Value]) -> Value | None:
@@ -1021,7 +1286,9 @@ class Walker:
                         kwargs: dict[str | None, Value]) -> Value | None:
         """Methods and builtins that move values between containers without changing them."""
         if method in ("get", "pop", "setdefault") and args:  # the key chooses, it is not in the result
-            return join([Value(owner.labels, sql=owner.sql), *(a.plain() for a in args[1:])])
+            key = _key(e.args[0]) if e.args else None
+            stored = _field(owner, key) if key is not None else Value(owner.labels, sql=owner.sql)
+            return join([stored, *(a.plain() for a in args[1:])])
         if owner.keys and method in ("items", "keys", "values"):
             view = _dict_view(method, owner, args)
             if view is not None:
@@ -1034,7 +1301,7 @@ class Walker:
         bound = _bind(fn, e, args, kwargs)
         step = (self.mod.path, e.lineno, f"passa a {fn.node.name}()")
         for (param, kind, path, line), tail in fn.summary.sinks.items():
-            for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
+            for o, (clean, trace) in (b.labels.items() if (b := _bound(bound, param)) is not None else ()):
                 if kind not in clean:
                     self.sink(o, kind, path, line, _cut((*trace, step, *tail)))
         self._apply_stores(fn, bound, step)
@@ -1045,7 +1312,7 @@ class Walker:
     def _apply_stores(self, fn: Function, bound: dict[str, Value], step: Step) -> None:
         """The function stores its parameters in attributes: the passed values go there."""
         for (param, cls, attr), safe in fn.summary.stores.items():
-            for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
+            for o, (clean, trace) in (b.labels.items() if (b := _bound(bound, param)) is not None else ()):
                 if isinstance(o, Source):
                     self.an.merge_into(self.an.attrs, (cls, attr), Value({o: (clean | safe, _cut((*trace, step)))}))
                 else:
@@ -1058,11 +1325,12 @@ class Walker:
         for o, (clean, trace) in v.labels.items():
             if isinstance(o, Source):
                 parts.append(Value({o: (clean, _cut((*trace, back)))}))
-            elif o.name in bound:
-                parts.append(Value({x: (c | clean, _cut((*t, step))) for x, (c, t) in bound[o.name].labels.items()}))
+            elif (b := _bound(bound, o.name)) is not None:
+                parts.append(Value({x: (c | clean, _cut((*t, step))) for x, (c, t) in b.labels.items()}))
         return Value(join(parts).labels, v.cls, v.sql,
                      tuple(self.returned(x, bound, step, back) for x in v.items) if v.items else None,
-                     self.returned(v.keys, bound, step, back) if v.keys else None)
+                     self.returned(v.keys, bound, step, back) if v.keys else None,
+                     {k: self.returned(x, bound, step, back) for k, x in v.fields.items()} if v.fields else None)
 
     def sink(self, origin: Origin, kind: str, path: str, line: int, trace: tuple[Step, ...]) -> None:
         if isinstance(origin, Source):
@@ -1194,11 +1462,44 @@ def _data_sink(e: ast.Call, full: str, method: str, owner: Value, args: list[Val
         return "path", owner
     if full in SQL_CALLS or (method in SQL_METHODS and (first.sql or _sql_object(e))):
         return "sql", first
+    framework = _framework_sql(e, full, method, args, kwargs, first)
+    if framework is not None:
+        return "sql", framework
     if NET_CALLS.fullmatch(full):
         return "url", args[1] if full.endswith(".request") and len(args) > 1 else kwargs.get("url", first)
     if full in REDIRECTS:
         return "redirect", kwargs.get("url", kwargs.get("to", first))
     return None
+
+
+def _framework_sql(e: ast.Call, full: str, method: str, args: list[Value], kwargs: dict[str | None, Value],
+                   first: Value) -> Value | None:
+    """SQL text given to SQLAlchemy (text, literal_column) or Django (raw, extra, RawSQL)."""
+    if full in SQLA_TEXT or full in DJANGO_RAWSQL or (method == "query" and first.sql):
+        return first
+    if method == "raw" and (first.sql or re.search(r"\.objects$", _dotted(getattr(e.func, "value", None)) or "")):
+        return first  # Model.objects.raw(sql, params): params are safe, the text is not
+    if method == "extra":
+        return join([args[i] for i in (0, 1, 3, 4) if i < len(args)] + [v for k, v in kwargs.items() if k in EXTRA_SQL])
+    return None
+
+
+def _sqlalchemy(e: ast.Call, full: str, method: str, owner: Value, args: list[Value]) -> Value | None:
+    """Queries built by SQLAlchemy: the values they receive are bound parameters, their rows are data."""
+    if full in SQLA_TEXT or full in SQLA_BUILDERS:
+        return Value(cls=STATEMENT)  # text(): its text is checked as a sink; the rest are parameters
+    if owner.cls == STATEMENT:
+        if method == "bindparams":
+            return owner
+        return Value() if method in SQLA_FETCH else Value(cls=STATEMENT)
+    if method == "query" and not (args and args[0].sql) and _sql_object(e):
+        return Value(cls=STATEMENT)  # session.query(Model): the ORM of SQLAlchemy
+    return None
+
+
+def _pydantic_dataclass(d: ast.expr, mod: Module) -> bool:
+    name = _dotted(d.func if isinstance(d, ast.Call) else d) or ""
+    return name.endswith("dataclass") and "pydantic" in mod.imports.get(name.split(".")[0], "")
 
 
 def _letters(e: ast.Tuple | ast.List | ast.Set) -> str | None:
@@ -1239,6 +1540,105 @@ def _checked(e: ast.expr) -> str | None:
     if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr in ("lower", "upper", "strip"):
         e = e.func.value
     return e.id if isinstance(e, ast.Name) else None
+
+
+def anchored_chars(pattern: str) -> str | None:
+    """Characters a regular expression lets through when it covers the whole text (`^[a-z0-9_-]+$`): None if it is
+    not anchored at both ends or accepts any character (., \\S, [^...])."""
+    for first, last in (("^", "$"), ("\\A", "\\Z"), ("\\A", "\\z")):
+        if pattern.startswith(first) and pattern.endswith(last) and not pattern.endswith("\\" + last):
+            body = pattern[len(first):-len(last)]
+            break
+    else:
+        return None
+    chars: set[str] = set()
+    depth = i = 0
+    while i < len(body):
+        got, i, depth = _regex_atom(body, i, depth)
+        if got is None:
+            return None
+        chars |= got
+    return "".join(sorted(chars))
+
+
+def _regex_atom(body: str, i: int, depth: int) -> tuple[set[str] | None, int, int]:
+    """One piece of a regular expression: the characters it accepts (None: any or almost any), where the next
+    piece starts, how many groups are open."""
+    c = body[i]
+    if c == "[":
+        end = _class_end(body, i)
+        return (None if body.startswith("[^", i) else _chars_of(body[i:end + 1])), end + 1, depth
+    if c == "\\" and i + 1 < len(body):
+        return (None if body[i + 1] in "SWDpPbB" else _chars_of(body[i:i + 2])), i + 2, depth
+    if c == "{":
+        end = body.find("}", i)
+        return set(), (end + 1 if end > 0 else len(body)), depth
+    if c in "()":
+        return set(), i + (3 if body.startswith("(?:", i) else 1), depth + (1 if c == "(" else -1)
+    if c == "|":
+        return (None if depth == 0 else set()), i + 1, depth  # ^a|b$ anchors only one side of each alternative
+    if c in "?*+":
+        return set(), i + 1, depth
+    return (None if c == "." else {c}), i + 1, depth
+
+
+def _class_end(body: str, i: int) -> int:
+    """Where the character class opened at `i` closes (`[]a]` and `[a\\]]` included)."""
+    end = i + 1
+    while end < len(body) and (body[end] != "]" or end == i + 1):
+        end += 2 if body[end] == "\\" else 1
+    return end
+
+
+def _unquoted(node: ast.expr | None) -> ast.expr | None:
+    """An annotation written as text ("Model") read as code."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        try:
+            return ast.parse(node.value, mode="eval").body
+        except (SyntaxError, ValueError):
+            return None
+    return node
+
+
+def _chars_of(atom: str) -> set[str] | None:
+    try:
+        rx = re.compile(atom)
+    except re.error:
+        return None
+    return {c for c in map(chr, range(32, 127)) if rx.fullmatch(c)}
+
+
+def _all_of(found: list[frozenset | None]) -> frozenset | None:
+    """Operations safe for every alternative of a type (Optional[X], X | Y, list[X])."""
+    if not found or any(k is None for k in found):
+        return None
+    return frozenset.intersection(*found)  # type: ignore[arg-type]
+
+
+def _is_none_type(e: ast.expr) -> bool:
+    return (isinstance(e, ast.Constant) and e.value is None) or _dotted(e) in ("None", "NoneType")
+
+
+def _call_name(e: ast.Call) -> str:
+    return (_dotted(e.func) or "").split(".")[-1]
+
+
+def _injected(a: ast.arg) -> bool:
+    """`db: Annotated[Session, Depends(get_db)]`: a value given by the program, not by the request."""
+    ann = a.annotation
+    if not (isinstance(ann, ast.Subscript) and (_dotted(ann.value) or "").endswith("Annotated")
+            and isinstance(ann.slice, ast.Tuple)):
+        return False
+    return any(isinstance(x, ast.Call) and _call_name(x) in ("Depends", "Security") for x in ann.slice.elts[1:])
+
+
+def _validated_fields(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """Fields named by @field_validator("a", "b") or @validator("a")."""
+    out: list[str] = []
+    for d in fn.decorator_list:
+        if isinstance(d, ast.Call) and _call_name(d) in ("field_validator", "validator"):
+            out += [a.value for a in d.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+    return out
 
 
 def _safe_with(chars: str) -> frozenset:

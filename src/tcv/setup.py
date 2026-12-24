@@ -54,6 +54,7 @@ PACKAGES: dict[str, dict[str, str]] = {
     "tsc": {NPM_APARTE: "typescript@6"},
     "jscpd": {NPM_APARTE: "jscpd"},
     "pyright": {NPM_APARTE: "pyright"},
+    "flow-js": {NPM_APARTE: "@babel/parser@7.29.21"},  # 7.x: funziona anche con Node vecchi (la 8 vuole Node 22)
 }
 
 # Preferred manager order per platform.

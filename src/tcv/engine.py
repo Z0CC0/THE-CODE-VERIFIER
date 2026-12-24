@@ -166,7 +166,8 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
          progress=None, jobs: int | None = None, baseline_path: Path | None = None,
          untrusted: bool = False, cache: bool | None = None, timeout: int | None = None,
          cfg: Config | None = None, changed: str | None = None, staged: bool = False,
-         files: list[str] | None = None) -> ScanResult:
+         files: list[str] | None = None, verifica_segreti: bool = False,
+         immagini: list[str] | None = None) -> ScanResult:
     """Run the tools and post-process the findings.
 
     Settings: defaults < .tcv.toml < TCV_* variables < the arguments given here.
@@ -186,6 +187,15 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         cfg.cache_enabled = cache
     if timeout is not None:
         cfg.timeout = timeout
+    richieste = []
+    if verifica_segreti:  # trufflehog manda i segreti ai servizi: mai per un progetto non fidato
+        if cfg.untrusted:
+            richieste.append("verifica dei segreti non fatta: il progetto non e' fidato (--untrusted)")
+        else:
+            cfg.trufflehog_enabled = True
+    if immagini:
+        from tcv.config import _immagini
+        cfg.trivy_immagini = _immagini(immagini, "--immagini")
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
     if changed or staged or files is not None:
@@ -198,7 +208,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
                 f for f in baseline_data.get("findings", []) if f.get("path") in (ctx.changed or set())]}
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     tools = select_tools(only, skip)
-    warnings = list(cfg.warnings)
+    warnings = list(cfg.warnings) + richieste
     known = {t.name for t in all_tools()}
     for name in cfg.disable:
         if name not in known:

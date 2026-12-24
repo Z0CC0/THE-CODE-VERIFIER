@@ -41,6 +41,7 @@ from pathlib import Path
 
 CONFIG_FILENAME = ".tcv.toml"
 SEVERITIES = ("critical", "high", "medium", "low", "info")
+FORNITORI_AI = ("anthropic", "locale")
 MAX_CONFIG_BYTES = 1024 * 1024
 
 # Every section and key understood by load_config. Anything else is a warning.
@@ -55,6 +56,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "mutation": {"enabled", "timeout"},
     "links": {"online"},
     "todo": {"days"},
+    "ai": {"fornitore", "indirizzo", "modello", "solo_locale"},
     "cache": {"enabled", "ttl_hours", "directory"},
     "trivy": {"misconfig", "immagini"},
     "trufflehog": {"enabled"},
@@ -214,6 +216,16 @@ days = 180
 # si nominano qui; mai con --untrusted.
 # passa = ["DATABASE_URL"]
 
+[ai]
+# Chi scrive i verdetti e le correzioni AI: "anthropic" (Claude, predefinito) o "locale", un modello sul PC con
+# un server compatibile con le API di OpenAI (llama-server): niente codice esce dal computer, costo zero.
+# fornitore = "locale"
+# indirizzo = "http://127.0.0.1:8091/v1"
+# modello = "Qwen3.5-9B"
+# Solo indirizzi di questo PC (127.0.0.1, localhost, ::1); false per un server su un altro computer (mai con
+# --untrusted).
+# solo_locale = true
+
 # Esempio di soppressione: il motivo e' obbligatorio e compare nel report.
 # [[suppress]]
 # rule = "B608"
@@ -277,6 +289,10 @@ class Config:
     links_online: bool = False             # lychee anche sui link verso internet
     esposto: str | None = None             # [contesto] esposto: "internet", "locale" o None (non detto)
     todo_days: int = 180                   # eta' oltre la quale un TODO/FIXME viene segnalato
+    ai_fornitore: str = "anthropic"        # "locale": verdetti e correzioni AI da un modello sul PC
+    ai_indirizzo: str = "http://127.0.0.1:8091/v1"
+    ai_modello: str = "Qwen3.5-9B"
+    ai_solo_locale: bool = True            # il modello locale solo su questo PC
     bundled_rules: bool = True
     timeout: int = 1800
     jobs: int | None = None
@@ -323,6 +339,8 @@ class Config:
             "links": {"online": self.links_online},
             "todo": {"days": self.todo_days},
             "contesto": {"esposto": self.esposto},
+            "ai": {"fornitore": self.ai_fornitore, "indirizzo": self.ai_indirizzo, "modello": self.ai_modello,
+                   "solo_locale": self.ai_solo_locale},
             "cache": {"enabled": self.cache_enabled, "ttl_hours": self.cache_ttl_hours,
                       "directory": self.cache_dir},
             "trivy": {"misconfig": self.trivy_misconfig, "immagini": self.trivy_immagini},
@@ -594,6 +612,7 @@ def _from_dict(data: dict) -> Config:
     links = data.get("links", {})
     todo = data.get("todo", {})
     sla = data.get("sla", {})
+    ai = data.get("ai", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
         tests_cmd = tests_cmd.split()
@@ -616,6 +635,9 @@ def _from_dict(data: dict) -> Config:
     esposto = (data.get("contesto") or {}).get("esposto")
     if esposto is not None and esposto not in ("internet", "locale"):
         raise ValueError(f"{CONFIG_FILENAME}: [contesto].esposto deve essere \"internet\" o \"locale\"")
+    fornitore = str(ai.get("fornitore", "anthropic")).strip().lower()
+    if fornitore not in FORNITORI_AI:
+        raise ValueError(f"{CONFIG_FILENAME}: [ai].fornitore deve essere uno tra {', '.join(FORNITORI_AI)}")
     return Config(
         esposto=esposto,
         exclude=_str_list(scan.get("exclude", []), "[scan].exclude"),
@@ -640,6 +662,10 @@ def _from_dict(data: dict) -> Config:
         mutation_timeout=_int(mutation.get("timeout", 3600), "[mutation].timeout", 60, 86400),
         links_online=bool(links.get("online", False)),
         todo_days=_int(todo.get("days", 180), "[todo].days", 1, 36500),
+        ai_fornitore=fornitore,
+        ai_indirizzo=str(ai.get("indirizzo") or "http://127.0.0.1:8091/v1").strip(),
+        ai_modello=str(ai.get("modello") or "Qwen3.5-9B").strip(),
+        ai_solo_locale=bool(ai.get("solo_locale", True)),
         deps_online=bool(deps.get("online", False)),
         licenze_online=bool(deps.get("licenze_online", True)),
         tests_enabled=bool(tests.get("enabled", False)),
@@ -746,6 +772,14 @@ def apply_env(cfg: Config, env: Mapping[str, str]) -> None:
         cfg.exclude += [e.strip() for e in v.split(",") if e.strip()]
     if (v := get("TCV_DISABLE")) is not None:
         cfg.disable += [e.strip().lower() for e in v.split(",") if e.strip()]
+    if (v := get("TCV_AI_FORNITORE")) is not None:
+        if v.lower() not in FORNITORI_AI:
+            raise ValueError(f"TCV_AI_FORNITORE: valore non valido {v!r} (usare {' o '.join(FORNITORI_AI)})")
+        cfg.ai_fornitore = v.lower()
+    if (v := get("TCV_AI_INDIRIZZO")) is not None:
+        cfg.ai_indirizzo = v
+    if (v := get("TCV_AI_MODELLO")) is not None:
+        cfg.ai_modello = v
 
 
 def restrict_untrusted(cfg: Config) -> None:
@@ -783,6 +817,9 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.ambiente_passa:  # darebbe i segreti della persona al codice di altri
         ignored.append("[ambiente].passa")
         cfg.ambiente_passa = []
+    if not cfg.ai_solo_locale:  # un progetto di altri manderebbe il codice a un server scelto da lui
+        ignored.append("[ai].solo_locale")
+        cfg.ai_solo_locale = True
     if ignored:
         cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
                             f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")

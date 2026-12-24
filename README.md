@@ -412,6 +412,24 @@ Corregge da solo cio' che ha una sola soluzione sicura:
 - `${{ github.event.issue.title }}` e simili dentro `run:` (`--only template-injection`) -> il valore passa in una variabile `env:` del passo e lo script la legge come variabile (`"${ISSUE_TITLE}"`, in PowerShell `${env:ISSUE_TITLE}`): un titolo come `"; curl ... | sh` non diventa piu' un comando. Le espressioni tra apici singoli e i job con `runs-on` da una matrice vengono elencati;
 - workflow senza `permissions:` (`--only permessi-workflow`) -> i permessi che servono a cio' che fa il workflow (`contents: read`, piu' `contents: write` per le release, `pull-requests: write` per i commenti, `id-token: write` per la pubblicazione con OIDC...); se il workflow usa il token in modi che TCV non sa leggere (`github-script`, `gh api`) viene elencato;
 - Python (`--only timeout-mancante,yaml-load,shell-fisso,usedforsecurity`): `timeout=30` alle chiamate `requests` che non l'hanno, `yaml.load(x)` -> `yaml.safe_load(x)`, `subprocess.run("git status", shell=True)` -> `subprocess.run(["git", "status"])` (solo comandi fissi senza caratteri speciali e che non sono comandi di cmd.exe), `usedforsecurity=False` agli `md5`/`sha1` usati per cache, nomi e chiavi (quelli che potrebbero servire alla sicurezza vengono elencati). Ogni file corretto deve ancora leggersi, se no niente;
+- codice Python e JavaScript, solo dove una regola di TCV segnala il caso (`--only` con il nome della correzione). Sicure: `breakpoint()` e `pdb.set_trace()` dimenticati vengono tolti, con l'import rimasto inutile (`debugger-dimenticato`); `x: list = []` in una dataclass diventa `field(default_factory=list)` (`dataclass-mutabile`). Le altre sono proposte (vedi sotto):
+  - confronti di firme e token -> `hmac.compare_digest` o `crypto.timingSafeEqual` (`confronto-non-costante`);
+  - `extractall(d)` di tar -> `filter="data"`, con un avviso se il progetto chiede un Python senza quel parametro (`tar-senza-filtro`);
+  - `random` per i segreti -> `secrets` (`random-per-segreti`); `tempfile.mktemp()` -> `NamedTemporaryFile(delete=False).name` (`mktemp`);
+  - `jinja2.Environment` senza autoescape (`jinja2-autoescape`); cookie di sessione senza `secure`/`httponly`/`samesite` (`cookie-insicuro`); `jwt.decode` senza verifica della firma, quando chiave e algoritmi ci sono (`jwt-senza-firma`); `send_file(f"dir/{nome}")` con un nome da fuori -> `send_from_directory` (`send-file-percorso`);
+  - `with threading.Lock():` -> un lock creato una volta sola (`lock-inutile`); `x == np.nan` -> `np.isnan(x)` (`confronto-nan`); `float()` e i campi `float` di Pydantic con dati da fuori -> nan e inf rifiutati (`numero-nan`);
+  - query SQL concatenate -> segnaposto e parametri: sqlite3, psycopg/MySQL, SQLAlchemy `text` (`sql-concatenato`).
+
+  `verify=False` (`certificato-non-controllato`) e i casi che TCV non riconosce (per esempio il nome di una tabella nella query) restano come note, da sistemare a mano;
+- **le correzioni degli strumenti**, quelle che ruff, zizmor, ESLint, shellcheck, PSScriptAnalyzer, Opengrep e clippy sanno fare da soli (`--only ruff`, `--only zizmor`...). Ogni strumento corregge in una copia provvisoria, mai nella cartella vera; TCV ne fa una correzione per pezzo cambiato, con la regola che l'ha chiesta (`ruff/F632`), e la tiene solo se riverificando la copia il problema sparisce e non ne compaiono altri:
+  - ruff: le correzioni sicure delle regole di difetti che TCV gli fa controllare (import inutili, `x is "a"`, f-string senza segnaposto...); quelle che ruff dice non sicure (`def f(a=[])` -> `a=None`) sono proposte. Non si propongono quelle che zittiscono soltanto (`zip(..., strict=False)`, `encoding="locale"`, la variabile rinominata) ne' la variabile inutilizzata tolta (spesso e' un difetto: doveva servire);
+  - zizmor: le sicure (`--fix=safe`: `github.actor` che si puo' falsificare, percorsi `uses:` offuscati), le altre come proposte; template-injection e artipacked no, li corregge gia' TCV (`template-injection`, `checkout-token`);
+  - ESLint: con la configurazione del progetto (solo se fidato) le correzioni automatiche delle regole che trovano problemi, non lo stile; con le regole di TCV i suggerimenti, come proposte (`x === NaN` -> `Number.isNaN(x)`);
+  - shellcheck (il diff di `-f diff`) e PSScriptAnalyzer (`-Fix`, solo nei file dove l'ultima scansione l'ha sentito, o tutti con `--only psscriptanalyzer`): proposte;
+  - Opengrep: il campo `fix` delle regole che ce l'hanno, come proposta; solo chiesto (`--only opengrep`), perche' rifa' tutta la scansione;
+  - clippy: `cargo clippy --fix`, solo chiesto (`--only clippy`) e mai con `--untrusted`, perche' compila il progetto. Il compilatore riverifica: se una correzione non compila cargo le toglie tutte, e TCV riprova senza quella regola (al massimo tre volte).
+
+  Le righe con `tcv: ignore` non si toccano;
 - file con segreti tenuti in git, solo su richiesta (`--only file-sensibili`): `.env`, chiavi private, keystore, `credentials.json`... vanno in `.gitignore` e escono dall'indice con `git rm --cached` (restano sul disco). Restano nella storia: le chiavi vere vanno cambiate;
 - `actions/checkout` senza `persist-credentials: false` (`--only checkout-token`) -> lo aggiunge, cosi' il token di GitHub non resta nella cartella per i passi dopo; non nei job che usano git con le credenziali (`git push`, `git commit`, azioni che pubblicano), che vengono elencati;
 - **dipendenze vulnerabili** (`--only vulnerable-dependency`), chieste a osv-scanner, trivy e pip-audit, quando c'e' una versione corretta nella stessa linea (stessa versione principale; per le 0.x la stessa minore):
@@ -427,6 +445,8 @@ Corregge da solo cio' che ha una sola soluzione sicura:
   I comandi aggiornano solo il lockfile e non eseguono gli script dei pacchetti; `tcv fix --yes` li lancia se il programma c'e', se no dice di lanciarli. Un salto di versione principale (jszip 2 -> 3) non si fa da solo: puo' cambiare l'API, quindi viene elencato. Gli avvisi RUSTSEC «non piu' mantenuta» non sono vulnerabilita' e scendono a low.
 
 - **tempo d'attesa per le versioni nuove** (`--only dipendenze-senza-attesa`): una riga che fa aspettare 7 giorni prima di installare una versione appena uscita: `minimumReleaseAge: 10080` (minuti) in `pnpm-workspace.yaml`, `min-release-age=7` in `.npmrc`, `exclude-newer = "7 days"` in `[tool.uv]` di `pyproject.toml` (o in `uv.toml`), `minimumReleaseAge = 604800` (secondi) in `[install]` di `bunfig.toml`, `cooldown: default-days: 7` in ogni voce di `.github/dependabot.yml`. Anche il `dependabot.yml` scritto da `tcv ci dependabot` ha il cooldown (gli aggiornamenti di sicurezza arrivano subito lo stesso).
+
+Le **proposte** cambiano cio' che il programma fa in qualche caso: `tcv fix` le mostra a parte, ciascuna con il suo diff e il suo id, e non le applica (nemmeno con `--yes`); si applicano una per una con `tcv exec correzioni.applica correzioni=<id>`. Nel registro hanno `sicura=false`, e `correzioni.applica` con `tutte` le salta e le elenca (`da_scegliere`).
 
 Con `--pr` le correzioni vanno in un ramo nuovo (`tcv/correzioni-<data>`), con un commit, il push e la pull request (con `gh`; senza, TCV scrive l'indirizzo per aprirla); poi si torna al ramo di prima. Serve una cartella senza modifiche non salvate.
 
@@ -665,6 +685,8 @@ tcv scan .                                 # il report con i verdetti applicati
 - **Conservazione dei dati**: Claude Opus 5.6 richiede che l'organizzazione Anthropic conservi i dati 30 giorni; con zero data retention usare `--model claude-opus-5-5`.
 - **Fiducia**: Claude riceve l'istruzione di trattare il codice come dato e di rispondere `uncertain` quando gli manca il contesto, ma un progetto scritto apposta potrebbe provare a ingannarlo con dei commenti. Per un progetto non fidato i risultati `high` e `critical` vanno riletti a mano (`tcv verdetti.list` mostra il revisore di ogni verdetto).
 - Se il modello rifiuta una richiesta, l'API la riprova da sola su un altro modello (`fallbacks`, non con la Batch API); un file che fallisce non ferma gli altri.
+- **Falsi positivi**: per ogni risultato c'e' anche la domanda a parte «e' un falso positivo?» (certo, probabile, no). `false_positive` vale solo con «certo», gli altri diventano `uncertain`: un problema vero scartato costa piu' di uno da rileggere. La richiesta porta l'affidabilita' della regola (la fiducia di TCV, la confidenza dello strumento) e i verdetti gia' dati sulla stessa regola, in questo progetto e negli altri.
+- **Modello locale**: `[ai] fornitore = "locale"` (o `TCV_AI_FORNITORE=locale`) fa scrivere verdetti e correzioni (`tcv fix --ai`) a un modello sul computer, con un server compatibile con OpenAI come llama-server. Indirizzo e modello in `[ai] indirizzo` e `[ai] modello` (predefiniti `http://127.0.0.1:8091/v1` e `Qwen3.5-9B`). Niente esce dal computer, costo zero, niente Batch API, una richiesta alla volta; il revisore dei verdetti diventa `locale:<modello>`. Solo indirizzi di questo computer: `[ai] solo_locale = false` per un server su un altro computer, mai con un progetto non fidato. `tcv chiedi` con il fornitore locale si rifiuta. TCV non accende il server: se e' spento il comando si ferma e lo dice.
 - **Triage dei risultati nuovi**: `tcv review auto . --nuovi --batch` (o il comando `verdetti.triage`, o da Python `tcv.autoreview.triage(cartella)`) giudica solo i risultati nuovi rispetto alla scansione prima, nel modo piu' economico: e' il passo da mettere dopo una verifica pianificata.
 
 ### Domande sui risultati: `tcv chiedi`
@@ -686,6 +708,10 @@ tcv fix . --ai --risultati 9e6e6d85 --collaudi    # un risultato preciso, con i 
 ```
 
 Per i problemi confermati dalla revisione (o `critical` e `high` non giudicati falsi positivi) Claude scrive la correzione piu' piccola. TCV la prova in una **copia provvisoria** del progetto, mai nella cartella vera: applica le modifiche (sostituzioni esatte: un pezzo che non c'e' o c'e' due volte la fa scartare), controlla che il codice Python si legga ancora, riverifica il file con gli strumenti che avevano segnalato il problema e con quelli di base (segreti, percorsi dei dati, logica; bandit e ruff per Python) e la tiene solo se il problema sparisce e non ne compaiono di nuovi. Un commento che zittisce lo strumento non conta come correzione. Con `--collaudi` (o `[tests] enabled = true`) lancia anche i collaudi del progetto nella copia, prima e dopo: devono passare; mai con `--untrusted`. Le correzioni che passano compaiono come diff con l'esito della prova e si applicano dopo conferma, solo se il file non e' cambiato nel frattempo. Le proposte restano in `tcv-report/correzioni-ai.json` (comandi `correzioni.proponi_ai`, `correzioni.list_ai`, `correzioni.applica_ai`). Segreti e dipendenze non si mandano: hanno le loro correzioni (`tcv fix`).
+
+- **Nuovi tentativi**: quando la prova scarta una correzione, il motivo torna a Claude, che riprova; al massimo 3 richieste per file (`correzioni.proponi_ai tentativi=1` per una sola). La stima dice anche il costo massimo con tutti i tentativi.
+- Una correzione si scarta anche se **cancella codice** (oltre 40 righe tolte, piu' di 12 in meno, funzioni, classi o `return` spariti) o importa un pacchetto che il progetto non ha.
+- Con `--collaudi` i collaudi pytest si confrontano **uno per uno**: devono passare quelli che passavano prima (uno gia' rotto non ferma la correzione). Le correzioni in JavaScript e TypeScript si riverificano anche con ESLint e tsc.
 
 ### Soppressioni nel codice
 
@@ -820,7 +846,7 @@ high = 14           # giorni per correggere un problema di sicurezza high (0 = n
 
 Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento. Con `scade = "2027-03-31"` (o `scade = "2.0"`, una versione del progetto letta da pyproject.toml, package.json, Cargo.toml o dall'ultimo tag git) la soppressione vale fino a quella data o versione, poi l'avviso torna con una nota.
 
-Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `fail_on_sla` e `require` (strumenti che devono girare per forza, come `--require`), `[ambiente] passa`, `[gitleaks] online`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
+Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `fail_on_sla` e `require` (strumenti che devono girare per forza, come `--require`), `[ambiente] passa`, `[gitleaks] online`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`, `[ai] fornitore`/`indirizzo`/`modello`/`solo_locale` (il modello locale, vedi la revisione automatica). Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
 
 ### Variabili d'ambiente
 
@@ -832,6 +858,7 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 | `TCV_ONLY_NEW`, `TCV_FAIL_ON_TOOL_ERROR`, `TCV_FAIL_ON_SLA`, `TCV_CACHE`, `TCV_UNTRUSTED` | `true` / `false` |
 | `TCV_JOBS`, `TCV_TIMEOUT` | strumenti in parallelo, secondi massimi per strumento |
 | `TCV_EXCLUDE`, `TCV_DISABLE` | cartelle e strumenti in piu', separati da virgola |
+| `TCV_AI_FORNITORE`, `TCV_AI_INDIRIZZO`, `TCV_AI_MODELLO` | chi scrive verdetti e correzioni (`anthropic` o `locale`), indirizzo e modello del server locale |
 
 ### Progetti non fidati (`--untrusted`)
 
@@ -843,6 +870,7 @@ Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build s
 - gli strumenti che eseguono codice del progetto vengono saltati, con il motivo;
 - `[tests]`, `[mutation]`, `[links] online`, `[dependencies] online` (niente EPSS, KEV, Scorecard e nomi simili), `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled`, `[gitleaks] online`, `[ambiente] passa` e `[trivy] immagini` vengono ignorati anche dalla configurazione fidata, e `--verifica-segreti` non fa niente: un progetto estraneo non decide cosa eseguire o cosa mandare ai servizi esterni;
 - `tcv fuzz` e `tcv api` si rifiutano di partire;
+- `tcv fix` non chiede le correzioni a clippy e usa ESLint con le regole di TCV; il modello locale resta su questo computer (`[ai] solo_locale` del progetto ignorato);
 - mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.
 
 ### Cache (accesa; `--no-cache` per spegnerla)

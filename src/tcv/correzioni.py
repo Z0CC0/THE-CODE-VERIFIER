@@ -25,7 +25,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from tcv import __version__, correzioni_codice, correzioni_workflow
+from tcv import __version__, correzioni_codice, correzioni_sicurezza, correzioni_strumenti, correzioni_workflow
 from tcv.context import ProjectContext, build_context
 from tcv.runner import run, which
 from tcv.tools.supplychain import is_workflow
@@ -51,15 +51,22 @@ class Correzione:
     comando: list[str] | None = None   # un comando da lanciare dopo i file (aggiorna un lockfile), riga 0
     cartella: str = ""                 # dove lanciarlo, relativa al progetto
     dopo_la_riga: bool = False         # `dopo` si aggiunge dopo la riga `riga` (che deve essere ancora `prima`)
+    righe: int = 1                     # righe di oggi sostituite da `dopo`, da `riga` in giu' (`prima` e' il loro testo)
+    sicura: bool = True                # False: cambia cio' che il codice fa in qualche caso: si applica solo scelta
+    #                                    per id, mai con «tutte»
 
     @property
     def id(self) -> str:
         chi = " ".join(self.comando) if self.comando else self.prima
-        return hashlib.sha1(f"{self.file}:{self.riga}:{chi}".encode(), usedforsecurity=False).hexdigest()[:12]
+        segno = "+" if self.dopo_la_riga else ""
+        return hashlib.sha1(f"{self.file}:{self.riga}:{segno}{chi}:{self.dopo}".encode(),
+                            usedforsecurity=False).hexdigest()[:12]
 
     def to_dict(self) -> dict:
         d = {"id": self.id, "file": self.file, "riga": self.riga, "regola": self.regola, "prima": self.prima,
-             "dopo": self.dopo, "motivo": self.motivo}
+             "dopo": self.dopo, "motivo": self.motivo, "sicura": self.sicura}
+        if self.righe != 1:
+            d["righe"] = self.righe
         if self.comando:
             d.update(prima="", dopo="$ " + " ".join(self.comando), comando=self.comando, cartella=self.cartella)
         elif self.riga == 0:
@@ -191,9 +198,39 @@ def _hub_digest(image: str) -> str | None:
 
 
 # --------------------------------------------------------------- proposte
+_SEGNALATI: dict[Path, tuple[float, dict[str, list[dict]]]] = {}
+
+
+def segnalati(root: Path) -> dict[str, list[dict]]:
+    """I risultati attivi dell'ultima scansione (tcv-report/report.json), per file: alcune correzioni toccano solo
+    le righe che una regola di TCV ha segnalato. Niente se non c'e' una scansione; si saltano quelli giudicati
+    falsi positivi."""
+    path = root / "tcv-report" / "report.json"
+    try:
+        quando = path.stat().st_mtime
+    except OSError:
+        return {}
+    if root in _SEGNALATI and _SEGNALATI[root][0] == quando:
+        return _SEGNALATI[root][1]
+    try:
+        dati = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        dati = {}
+    per_file: dict[str, list[dict]] = {}
+    for f in dati.get("findings") or [] if isinstance(dati, dict) else []:
+        if not isinstance(f, dict) or f.get("status") != "active" or not f.get("path") or not f.get("line"):
+            continue
+        if (f.get("review") or {}).get("verdict") == "false_positive":
+            continue
+        per_file.setdefault(str(f["path"]), []).append(f)
+    _SEGNALATI[root] = (quando, per_file)
+    return per_file
+
+
 def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] | None = None,
-            ctx: ProjectContext | None = None) -> tuple[list[Correzione], list[str]]:
-    """Le correzioni possibili e le note su cio' che non si e' potuto correggere."""
+            ctx: ProjectContext | None = None, untrusted: bool = False) -> tuple[list[Correzione], list[str]]:
+    """Le correzioni possibili e le note su cio' che non si e' potuto correggere. `untrusted`: niente correzioni
+    che eseguono codice del progetto (clippy, eslint con la configurazione del progetto)."""
     root = root.resolve()
     ctx = ctx or build_context(root)
     risolutori = risolutori or Risolutori(root)
@@ -213,12 +250,23 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
                 out += correzioni_workflow.iniezioni(rel, _righe(root / rel), Correzione, note, _blocchi_job)
             if vuole("permessi-workflow"):
                 out += correzioni_workflow.permessi(rel, _righe(root / rel), Correzione, note, _blocchi_job)
-        elif rel.endswith(".py") and any(vuole(r) for r in correzioni_codice.REGOLE):
+        elif rel.endswith(".py") and any(vuole(r) for r in (*correzioni_codice.REGOLE, *correzioni_sicurezza.REGOLE)):
             try:
                 testo = (root / rel).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            out += correzioni_codice.codice(rel, testo, Correzione, note, vuole)
+            if any(vuole(r) for r in correzioni_codice.REGOLE):
+                out += correzioni_codice.codice(rel, testo, Correzione, note, vuole)
+            if any(vuole(r) for r in correzioni_sicurezza.REGOLE):
+                out += correzioni_sicurezza.python(root, rel, testo, Correzione, note, vuole,
+                                                   segnalati(root).get(rel, []))
+        elif rel.endswith(correzioni_sicurezza.ESTENSIONI_JS) and any(vuole(r) for r in correzioni_sicurezza.REGOLE_JS):
+            try:
+                testo = (root / rel).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            out += correzioni_sicurezza.javascript(root, rel, testo, Correzione, note, vuole,
+                                                   segnalati(root).get(rel, []))
         elif name.startswith("requirements") and name.endswith(".txt") and vuole("unpinned-requirement"):
             out += _requisiti(rel, _righe(root / rel), risolutori, note)
         elif (name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")) \
@@ -244,6 +292,8 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
         dip, note_dip = correzioni_dipendenze.proponi(root, risolutori.vulnerabilita(), Correzione, _righe)
         out += dip
         note += note_dip
+    if any(vuole(r) for r in correzioni_strumenti.REGOLE):
+        out += correzioni_strumenti.proponi(root, ctx, Correzione, note, vuole, regole, untrusted)
     return out, note
 
 
@@ -501,6 +551,75 @@ def diff(root: Path, correzioni: list[Correzione]) -> str:
     return "\n".join(righe)
 
 
+def _con_le_correzioni(originali: list[str], correzioni: list[Correzione], crlf: bool) -> list[str]:
+    """Le righe del file con le correzioni applicate. Si applica solo una correzione le cui righe sono ancora
+    `prima`; due correzioni sulle stesse righe: vale la prima (l'altra si rifa' al giro dopo). Le aggiunte dopo
+    una riga sostituita da un'altra correzione su piu' righe si saltano."""
+    def testo(c: Correzione) -> str:
+        return c.dopo.replace("\n", "\r\n") if crlf else c.dopo
+
+    sostituzioni: dict[int, tuple[int, str]] = {}   # inizio (da 0) -> (fine esclusa, testo nuovo)
+    occupate: set[int] = set()
+    aggiunte: dict[int, list[str]] = {}             # prima della riga (da 0) -> testi, cioe' dopo la riga `riga`
+    visti: set[str] = set()
+    for c in correzioni:
+        if c.id in visti:
+            continue  # la stessa correzione due volte (lo stesso import aggiunto da due correzioni)
+        visti.add(c.id)
+        n = max(1, c.righe)
+        if c.dopo_la_riga:
+            if 0 < c.riga <= len(originali) and originali[c.riga - 1] == c.prima:
+                aggiunte.setdefault(c.riga, []).insert(0, testo(c))  # come prima: la piu' recente sopra
+            continue
+        if c.riga <= 0 or c.riga - 1 + n > len(originali):
+            continue
+        intervallo = range(c.riga - 1, c.riga - 1 + n)
+        if "\n".join(originali[intervallo.start:intervallo.stop]) != c.prima.replace("\r\n", "\n") \
+                or any(i in occupate for i in intervallo):
+            continue
+        occupate.update(intervallo)
+        sostituzioni[intervallo.start] = (intervallo.stop, testo(c))
+    out: list[str] = []
+    i = 0
+    while True:
+        out += aggiunte.get(i, [])
+        if i >= len(originali):
+            return out
+        if i in sostituzioni:
+            fine, nuovo = sostituzioni[i]
+            out.append(nuovo)
+            i = fine
+            continue
+        out.append(originali[i])
+        i += 1
+
+
+def da_testi(rel: str, prima: str, dopo: str, regola: str, motivo: str, sicura: bool = True) -> list[Correzione]:
+    """Le correzioni che portano il testo `prima` del file `rel` a `dopo`, un pezzo cambiato per correzione (cosi'
+    ognuna si vede e si sceglie da sola). Una riga aggiunta o tolta porta con se' la riga sopra (o sotto), perche'
+    una correzione sostituisce sempre righe di oggi con altre righe."""
+    a = prima.replace("\r\n", "\n").splitlines()
+    b = dopo.replace("\r\n", "\n").splitlines()
+    pezzi: list[tuple[int, int, int, int]] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if i1 == i2 or j1 == j2:  # solo aggiunte o solo tolte: con una riga uguale accanto
+            if i1 > 0:
+                i1, j1 = i1 - 1, j1 - 1
+            elif i2 < len(a):
+                i2, j2 = i2 + 1, j2 + 1
+            else:  # file vuoto, o tolto tutto: il file intero
+                return [Correzione(rel, 0, prima, dopo, regola, motivo, sicura=sicura)]
+        if pezzi and i1 < pezzi[-1][1]:  # la riga accanto e' gia' del pezzo prima: un pezzo solo
+            p1, _p2, q1, _q2 = pezzi[-1]
+            pezzi[-1] = (p1, i2, q1, j2)
+        else:
+            pezzi.append((i1, i2, j1, j2))
+    return [Correzione(rel, i1 + 1, "\n".join(a[i1:i2]), "\n".join(b[j1:j2]), regola, motivo, righe=i2 - i1,
+                       sicura=sicura) for i1, i2, j1, j2 in pezzi]
+
+
 def testi_nuovi(root: Path, correzioni: list[Correzione]) -> dict[str, str]:
     """File -> nuovo contenuto. Una correzione la cui riga e' cambiata nel frattempo si salta."""
     out: dict[str, str] = {}
@@ -517,15 +636,8 @@ def testi_nuovi(root: Path, correzioni: list[Correzione]) -> dict[str, str]:
                 nuovo = intero.dopo.replace("\r\n", "\n")
                 out[file] = nuovo.replace("\n", "\r\n") if crlf else nuovo
             continue
-        originali = testo.splitlines()
-        righe = list(originali)
-        for c in correzioni:
-            if c.file == file and not c.dopo_la_riga and 0 < c.riga <= len(righe) and originali[c.riga - 1] == c.prima:
-                righe[c.riga - 1] = c.dopo.replace("\n", "\r\n") if crlf else c.dopo
-        # le aggiunte dopo una riga, dal fondo: i numeri delle righe sopra non cambiano
-        for c in sorted((c for c in correzioni if c.file == file and c.dopo_la_riga), key=lambda c: -c.riga):
-            if 0 < c.riga <= len(originali) and originali[c.riga - 1] == c.prima:
-                righe.insert(c.riga, c.dopo.replace("\n", "\r\n") if crlf else c.dopo)
+        righe = _con_le_correzioni(testo.splitlines(), [c for c in correzioni if c.file == file and not c.comando],
+                                   crlf)
         nuovo = ("\r\n" if crlf else "\n").join(righe) + ("\r\n" if crlf else "\n") if testo.endswith(("\n", "\r")) \
             else ("\r\n" if crlf else "\n").join(righe)
         if nuovo != testo:

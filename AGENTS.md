@@ -51,7 +51,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere (di default critical, high e medium); con `stima=true` dice solo cosa manderebbe e quanto costa, subito e con la Batch API; `batch=true` costa la meta' e risponde entro 24 ore (rilanciare lo stesso comando per ritirare i verdetti) |
 | `verdetti.triage` | dopo `scansioni.esegui confronta=true`: Claude giudica solo i risultati nuovi, con la Batch API (`attendi=30` aspetta fino a 30 minuti); da Python `tcv.autoreview.triage(cartella)` |
 | `risultati.chiedi domanda="quali problemi gravi ci sono nei file di rete?"` | una domanda in italiano sui risultati: Claude cerca nei dati con funzioni locali (non riceve il report intero) e risponde citando file, riga e id |
-| `correzioni.proponi_ai limite=3` / `correzioni.list_ai` / `correzioni.applica_ai correzioni=<id>` | correzioni scritte da Claude per i problemi confermati o gravi, provate in una copia provvisoria del progetto (il problema deve sparire, nessuno nuovo, con `collaudi=true` i collaudi devono passare); solo quelle che passano diventano proposte con il diff, da applicare dopo |
+| `correzioni.proponi_ai limite=3` / `correzioni.list_ai` / `correzioni.applica_ai correzioni=<id>` | correzioni scritte da Claude per i problemi confermati o gravi, provate in una copia provvisoria del progetto (il problema deve sparire, nessuno nuovo, niente codice cancellato ne' import che il progetto non ha, con `collaudi=true` devono passare i collaudi che passavano prima); se la prova ne scarta una il motivo torna al modello, fino a `tentativi=3` richieste per file; solo quelle che passano diventano proposte con il diff, da applicare dopo |
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
 | `settings.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
 | `ci.installa fail_on=critical runner=self-hosted riutilizzabile=true` / `ci.mostra` / `ci.dependabot` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit); `ci.dependabot` scrive `.github/dependabot.yml` |
@@ -64,7 +64,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `notifiche.read` / `notifiche.cambia token=... chat=... attive=true` / `notifiche.prova` | la notifica su Telegram dei problemi gravi nuovi; il token non si mostra mai: lo scrive la persona (`tcv notifiche telegram --chat N` lo chiede senza mostrarlo). `notifiche.prova` manda un messaggio vero |
 | `strumenti.list stato=missing` | cosa manca e come installarlo |
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
-| `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti, digest delle immagini, dipendenze vulnerabili nella stessa versione principale, 7 giorni d'attesa per le versioni nuove con `regole=dipendenze-senza-attesa`); elenco prima, poi applica; `data.non_corretti` dice cosa resta a mano e da quale dipendenza diretta arriva |
+| `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti, digest delle immagini, dipendenze vulnerabili nella stessa versione principale, 7 giorni d'attesa per le versioni nuove con `regole=dipendenze-senza-attesa`, codice Python e JavaScript dove una regola di TCV segnala il caso, e quelle degli strumenti: `regole=ruff,zizmor,eslint,shellcheck,psscriptanalyzer`, `opengrep` e `clippy` solo chiesti); elenco prima, poi applica; `sicura=false` cambia cio' che il codice fa in qualche caso: `tutte` la salta e la mette in `data.da_scegliere`, si applica solo per id; `data.non_corretti` dice cosa resta a mano e da quale dipendenza diretta arriva |
 | `risultati.esporta formati=md,sarif` | riscrive il report in altri formati senza rifare la scansione; `formati=vex` scrive `report.openvex.json` (OpenVEX: gli avvisi delle dipendenze che non toccano il progetto, da passare a `trivy --vex`) |
 
 ## Uno script `run`
@@ -123,6 +123,18 @@ si scrive niente e non si stampa niente.
   manderebbero e quanto costerebbe. Il modello predefinito `claude-opus-5-6` richiede la conservazione dei dati
   per 30 giorni (con zero data retention: `modello=claude-opus-5-5`). Un lotto della Batch API in sospeso sta in
   `tcv-report/claude-batch.json`; le correzioni provate in `tcv-report/correzioni-ai.json`.
+- **Modello locale**: con `[ai] fornitore = "locale"` (o `TCV_AI_FORNITORE=locale`) verdetti e correzioni AI li scrive
+  un modello sul computer (server compatibile con OpenAI, come llama-server; `[ai] indirizzo` e `[ai] modello`,
+  predefiniti `http://127.0.0.1:8091/v1` e `Qwen3.5-9B`): niente esce dal computer, costo zero, niente Batch API,
+  una richiesta alla volta, revisore `locale:<modello>`. Solo indirizzi di questo PC (`[ai] solo_locale = false`
+  per un altro computer, mai con un progetto non fidato). `risultati.chiedi` si rifiuta. TCV non accende il server:
+  se e' spento il comando si ferma con un errore che lo dice.
+- **Verdetti automatici**: per ogni risultato anche la domanda «e' un falso positivo?» (certo, probabile, no);
+  `false_positive` solo con «certo», gli altri `uncertain`. La richiesta porta la fiducia della regola e i verdetti
+  gia' dati sulla stessa regola, in questo progetto e negli altri.
+- `correzioni.list regole=clippy` compila il progetto (build.rs e macro girano) e con `regole=opengrep` rifa' la
+  scansione di Opengrep: solo chiesti per nome, e clippy mai con `non_fidato=true`. Le correzioni degli strumenti
+  sono provate in una copia (il problema deve sparire, nessuno nuovo); le righe con `tcv: ignore` non si toccano.
 - Strumenti in più senza toccare il codice: un file TOML nella cartella dei plugin di TCV o `[[plugin]]` in
   `.tcv.toml` (solo progetti fidati), con un comando che scrive SARIF o un JSON semplice. Guida in `PLUGIN.md`.
 - `strumenti.scarica` scarica programmi che poi TCV esegue: chiedere prima alla persona. Controlla l'impronta di

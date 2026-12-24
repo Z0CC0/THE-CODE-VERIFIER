@@ -10,6 +10,20 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.8] - 2026-12-24
+
+### In breve
+
+Correzioni automatiche, con idee prese dai progetti simili: `tcv fix` usa anche le correzioni degli strumenti, corregge difetti di sicurezza nel codice Python e JavaScript, e le correzioni AI sono piu' affidabili, anche con un modello sul computer.
+
+- **Correzioni degli strumenti**: ruff, zizmor, ESLint, shellcheck, PSScriptAnalyzer, Opengrep e clippy correggono in una copia provvisoria; TCV tiene solo cio' che fa sparire il problema senza crearne altri. Sono sicure solo quelle che lo strumento dice sicure; le altre sono proposte che `tcv fix` mostra a parte e che si applicano una per una per id (`sicura=false`, `data.da_scegliere`). clippy e Opengrep solo chiesti per nome, clippy mai con `--untrusted`. Su THE-QUANT: 17 correzioni sicure di ruff e 2 di clippy (una terza non compilava ed e' stata tolta da sola).
+- **Sicurezza nel codice**: confronto a tempo costante per firme e token, tar con `filter="data"`, `secrets` al posto di `random` per i segreti, `mktemp`, jinja2 con autoescape, cookie con `secure`/`httponly`/`samesite`, jwt con la firma verificata, `send_file` con un percorso costruito, SQL con i parametri, `float()` che rifiuta nan e inf; solo dove una regola di TCV segnala il caso, quasi tutte come proposte.
+- **Difetti**: `breakpoint()` dimenticati, liste mutabili nelle dataclass, lock creati a ogni uso, confronti con NaN.
+- **Correzioni AI**: fino a 3 tentativi con il motivo dello scarto rimandato al modello; scartate quelle che cancellano codice o importano pacchetti che il progetto non ha; collaudi confrontati uno per uno (devono passare quelli che passavano prima); JS/TS riverificati con ESLint e tsc; un falso positivo vale solo quando il modello e' certo.
+- **Modello locale**: `[ai] fornitore = "locale"` per verdetti e correzioni scritti da un modello sul computer (llama-server, compatibile con le API di OpenAI): niente codice esce dal PC e costo zero; solo indirizzi di questo PC, mai per un progetto non fidato. Non provato dal vivo (il server era spento): provato con un server finto.
+- **Non fatto**: i file Python con il BOM sono saltati dalle correzioni di codice (5 su THE-QUANT); Opengrep non e' installato su questo PC, provato con un'uscita finta.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (949 verdi).
+
 ## [0.9.7] - 2026-12-24
 
 ### In breve

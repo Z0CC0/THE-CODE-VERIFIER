@@ -2,6 +2,7 @@ import re
 from importlib.metadata import entry_points
 
 from tcv.tools.actionlint import Actionlint
+from tcv.tools.archivi import Archivi
 from tcv.tools.bandit import Bandit
 from tcv.tools.binari import Binari
 from tcv.tools.capa import Capa
@@ -18,6 +19,7 @@ from tcv.tools.flow import Flow
 from tcv.tools.gitleaks import Gitleaks
 from tcv.tools.guida import Guida
 from tcv.tools.jscpd import Jscpd
+from tcv.tools.kubelinter import KubeLinter
 from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psalm, RuboCop,
                                  SpotBugs)
 from tcv.tools.logic import Logic
@@ -35,7 +37,8 @@ from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
 from tcv.tools.tests_runner import Tests
 from tcv.tools.trading import Trading
-from tcv.tools.trivy import Trivy
+from tcv.tools.trivy import Trivy, TrivyImmagini
+from tcv.tools.trufflehog import Trufflehog
 from tcv.tools.typescript import Tsc
 from tcv.tools.zizmor import Zizmor
 
@@ -54,10 +57,13 @@ def builtin_tools() -> list[Tool]:
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
         Brakeman(), Dotnet(), SwiftLint(), Detekt(), Tsc(), Jscpd(), Actionlint(), PSScriptAnalyzer(),
         # secrets, dependencies, infrastructure
-        Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(),
+        Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(), KubeLinter(),
+        # on request: they contact services (secrets sent to be verified) or need Docker
+        Trufflehog(), TrivyImmagini(),
         # built-in
         Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
         Electron(), PowerShell(), CSharp(), Trading(), Rust(), Supabase(), Guida(),
+        Archivi(),
         # project test suite (opt-in)
         Tests(),
     ]

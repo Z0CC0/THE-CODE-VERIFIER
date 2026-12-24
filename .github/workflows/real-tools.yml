@@ -87,7 +87,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TCV_DOWNLOAD_TESTS: "1"
       # SwiftLint: su Windows vuole la toolchain di Swift, su Ubuntu 26.04 manca libxml2.so.2; si prova su macOS
-      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt,capa,zizmor
+      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt,capa,zizmor,kube-linter
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -99,11 +99,11 @@ jobs:
       - name: Cartella degli strumenti
         shell: bash
         run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
-      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt,capa,zizmor
+      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt,capa,zizmor,kube-linter
       - run: tcv tools
       - name: Gli strumenti scaricati funzionano
         shell: bash
-        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa or zizmor"
+        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa or zizmor or kube"
 
   setup:
     # Windows e macOS solo a mano (Run workflow): costano 2 e 10 volte i minuti di Linux

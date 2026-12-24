@@ -153,6 +153,23 @@ CATALOG: dict[str, Source] = {
     # la 1.23 (stabile) e' stata pubblicata senza impronta: si usa la 2.x, che ce l'ha
     "detekt": Source("detekt/detekt", _everywhere(r"detekt-cli-[\d.]+(?:-[a-z]+\.\d+)?-all\.jar"), "detekt",
                      needs="java", prerelease=True),
+    # segreti verificati: chiede ai servizi se funzionano ancora (solo su richiesta, mai con --untrusted)
+    "trufflehog": Source("trufflesecurity/trufflehog", {
+        ("windows", "x64"): r"trufflehog_[\d.]+_windows_amd64\.tar\.gz",
+        ("windows", "arm64"): r"trufflehog_[\d.]+_windows_arm64\.tar\.gz",
+        ("linux", "x64"): r"trufflehog_[\d.]+_linux_amd64\.tar\.gz",
+        ("linux", "arm64"): r"trufflehog_[\d.]+_linux_arm64\.tar\.gz",
+        ("macos", "x64"): r"trufflehog_[\d.]+_darwin_amd64\.tar\.gz",
+        ("macos", "arm64"): r"trufflehog_[\d.]+_darwin_arm64\.tar\.gz",
+    }, "trufflehog"),
+    "kube-linter": Source("stackrox/kube-linter", {
+        ("windows", "x64"): r"kube-linter-windows\.tar\.gz",
+        ("windows", "arm64"): r"kube-linter-windows_arm64\.tar\.gz",
+        ("linux", "x64"): r"kube-linter-linux\.tar\.gz",
+        ("linux", "arm64"): r"kube-linter-linux_arm64\.tar\.gz",
+        ("macos", "x64"): r"kube-linter-darwin\.tar\.gz",
+        ("macos", "arm64"): r"kube-linter-darwin_arm64\.tar\.gz",
+    }, "kube-linter"),
 }
 
 

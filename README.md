@@ -55,7 +55,9 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
 | `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
 | `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report) | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
+| `trufflehog` | **Solo su richiesta** (`--verifica-segreti` o `[trufflehog] enabled = true`): [trufflehog](https://github.com/trufflesecurity/trufflehog) cerca i segreti nei file e nella storia Git e **chiede al servizio** (GitHub, AWS, Slack, Stripe...) se funzionano ancora. Restano solo quelli che funzionano: critici, «va revocato subito», con la guida per revocarli; il valore non entra mai nel report. Manda i segreti trovati ai servizi a cui appartengono: per questo e' spento di default e mai con `--untrusted` | `tcv setup --only trufflehog` |
 | `trivy` | Vulnerabilita' note nelle dipendenze; anche l'infrastruttura quando checkov non e' installato | macOS: `brew install trivy` - Windows: `winget install AquaSecurity.Trivy` |
+| `trivy-immagini` | **Solo su richiesta** (`--immagini mia-app:latest` o `[trivy] immagini = [...]`): `trivy image` sulle immagini Docker gia' costruite, per le vulnerabilita' dei pacchetti dentro l'immagine (sistema operativo e librerie). Serve Docker: se manca o non e' avviato lo dice e la scansione va avanti | come `trivy`, piu' Docker |
 | `osv-scanner` | Vulnerabilita' note (database OSV) | Windows: `winget install Google.OSVScanner` - macOS: `brew install osv-scanner` |
 | `pip-audit` | Vulnerabilita' note nei pacchetti Python | `pip install pip-audit` |
 | `checkov` | Infrastruttura come codice (Terraform, Kubernetes, Docker, CI) | `pip install checkov` |
@@ -71,8 +73,10 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `mql` | Interno: Expert Advisor di MetaTrader 4 e 5 (`.mq4`, `.mq5`, `.mqh`), che nessuno strumento pubblico analizza: ordini il cui esito non si guarda (`OrderSend`, `OrderClose`, `trade.Buy`, `PositionClose`, `PositionModify`...), posizioni aperte con stop loss 0, ordini senza magic number, `Sleep()` dentro `OnTick`, `==` tra prezzi, `#import` di DLL; e per tutto l'EA: nessun controllo del margine, del livello minimo degli stop o del trading permesso, slittamento oltre 100 punti, ordini dentro un `while` senza uscita. Legge anche i file UTF-16 di MetaEditor; commenti e testi tra virgolette non contano | incluso |
 | `rust` | Interno: progetti Rust: crate presi da un repository git invece che da crates.io, crate in piu' versioni nello stesso Cargo.lock, i blocchi `unsafe` contati per file (i punti da rileggere per primi) | incluso |
 | `trading` | Interno: bot di trading in Python (MetaTrader5, ccxt, Alpaca, Binance, IB, OANDA): ordini il cui esito non si guarda, `order_send` senza controllo di `retcode`, credenziali del broker scritte nel codice | incluso |
-| `binari` | Interno: i programmi compilati nel progetto (`.exe`, `.dll`, `.so`, `.node`...), letti dalle intestazioni senza eseguirli e senza dipendenze: protezioni spente (ASLR, DEP/NX; CFG, PIE, RELRO), `.exe` senza firma digitale, funzioni di sistema che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema o scaricare ed eseguire programmi, file compressi o offuscati (UPX, Themida, VMProtect), token e chiavi dentro il file, programmi salvati in git invece che costruiti nella CI | incluso |
+| `binari` | Interno: i programmi compilati nel progetto (`.exe`, `.dll`, `.so`, `.node`, `.dylib`... e i file senza estensione riconosciuti dai primi byte, come i programmi di macOS e Linux), letti dalle intestazioni senza eseguirli e senza dipendenze, per Windows (PE), Linux (ELF) e macOS (Mach-O a 32 e 64 bit e universali): protezioni spente (ASLR, DEP/NX; CFG, PIE, RELRO, stack eseguibile), programmi senza firma digitale (su macOS anche la firma ad-hoc, che non dice chi l'ha fatto), librerie cercate in cartelle dove chiunque scrive (`LC_RPATH` e `LC_LOAD_DYLIB` in `/tmp` o relativi), funzioni di sistema che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema o scaricare ed eseguire programmi, file compressi o offuscati (UPX, Themida, VMProtect), token e chiavi dentro il file, programmi salvati in git invece che costruiti nella CI | incluso |
+| `archivi` | Interno: gli archivi nel repository (`.zip`, `.jar`, `.war`, `.tar.gz`, `.tgz`, `.whl`..., e quelli dentro, fino a due livelli) aperti in memoria, mai estratti, con limiti di dimensione e di numero di file: nomi che estratti finirebbero fuori dalla cartella (`../`, percorsi assoluti, collegamenti che escono: *zip slip*), programmi compilati dentro, segreti nei file di testo dentro (le regole di `secrets`, il valore mai nel report), file come `.env` o chiavi private. Per le app mobili: nel **`.apk`** legge il manifest binario di Android (app di debug, backup dei dati permesso, traffico in chiaro, componenti esportati senza permesso) e le librerie native; nell'**`.ipa`** legge `Info.plist` (App Transport Security spenta o con eccezioni) e i programmi Mach-O dentro | incluso |
 | `capa` | Programmi compilati: [capa](https://github.com/mandiant/capa) di Mandiant legge il codice macchina (PE, ELF, .NET) e riconosce cosa sa fare: iniezione in altri processi, codice caricato in memoria, registrazione dei tasti, avvio automatico, anti-analisi, cancellazione dei backup. Una voce per tipo e per file, con le regole che la provano e le tecniche ATT&CK. E' lento sui file grandi: oltre `[capa] max_mb` (10 MB) il file si salta e lo si dice | `tcv setup --only capa` |
+| `kube-linter` | Manifest Kubernetes e chart Helm ([kube-linter](https://github.com/stackrox/kube-linter)): container privilegiati o con i privilegi che possono crescere, rete e processi dell'host condivisi, file system scrivibile, utente root, immagini `latest`, risorse senza limiti. Parte solo se il progetto ha manifest Kubernetes o chart Helm | `tcv setup --only kube-linter` |
 | `zizmor` | Workflow di GitHub Actions ([zizmor](https://docs.zizmor.sh)): testi scelti da altri dentro i comandi (`${{ github.event.issue.title }}` in un `run:`), trigger pericolosi (`pull_request_target`, `workflow_run`), permessi piu' larghi del necessario, il token lasciato nella cartella da `actions/checkout`, cache avvelenabili. Con `GH_TOKEN` anche i controlli online (azioni con vulnerabilita' note, commit estranei al repository dell'azione) | `tcv setup --only zizmor` |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 
@@ -178,7 +182,7 @@ TCV ricorda l'impronta di ogni eseguibile che scarica: `tcv dottore` dice se nel
 `tcv setup --aggiorna` lo riscarica). Tutte le cartelle di TCV (strumenti, progetti, cache) si spostano insieme con
 `TCV_HOME`: utile dentro l'app di Claude, dove `AppData` e' una copia privata che il terminale non vede.
 
-Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
 
 - solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
 - solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;
@@ -276,6 +280,10 @@ tcv scan . --format json,html,sarif,md # formati del report
 tcv scan . --baseline vecchio/report.json          # segna nuovi / gia presenti / risolti
 tcv scan . --baseline vecchio/report.json --fail-on high --only-new   # blocca solo i problemi nuovi
 tcv scan C:\scaricati\progetto --untrusted     # progetto non fidato: non esegue il suo codice
+tcv scan . --verifica-segreti          # chiede ai servizi se i segreti trovati funzionano ancora
+tcv scan . --immagini mia-app:latest   # anche le immagini Docker gia' costruite (serve Docker)
+tcv dast http://localhost:3000         # prova dal vivo il sito con ZAP (serve Docker)
+tcv fuzz mioprogetto.lettore:leggi --secondi 60   # prova una funzione con dati a caso (atheris)
 tcv scan . --changed                   # solo i file con modifiche non ancora committate
 tcv scan . --changed origin/main       # solo cio' che il ramo ha cambiato (pull request)
 tcv scan . --staged                    # solo i file del prossimo commit (lo usa l'hook Git)
@@ -350,6 +358,13 @@ command = ["pytest", "-q", "tests/unit"]   # facoltativo, default: pytest -q
 ```
 
 Usa il Python del progetto (`.venv`, `venv` o `env` se presenti) e, se installato, `coverage` per sapere quali funzioni non vengono mai eseguite.
+
+### Prove dal vivo: `tcv dast` e `tcv fuzz` (solo su richiesta)
+
+Le altre analisi leggono i file; queste due fanno girare qualcosa, quindi partono solo quando le si chiede e mai da sole in una scansione. I risultati entrano nel report del progetto (`tcv-report/`), al posto di quelli della prova precedente dello stesso tipo; lo storico non cambia.
+
+- **`tcv dast <indirizzo>`** (comando `scansioni.dast`): [ZAP](https://www.zaproxy.org/docs/docker/baseline-scan/) visita il sito per qualche minuto (`--minuti`, default 1) e guarda le risposte senza attaccarlo (scansione *baseline*, passiva): intestazioni di sicurezza mancanti, cookie senza `Secure` o `HttpOnly`, informazioni di troppo negli errori. Gira nell'immagine Docker ufficiale `ghcr.io/zaproxy/zaproxy:stable`: senza Docker lo dice e non fa niente. Per un sito sul proprio computer (`http://localhost:3000`) TCV fa vedere a Docker il computer con `host.docker.internal`. Solo siti propri: anche una visita passiva lascia tracce nei log di chi la riceve. `--mostra` scrive il comando senza lanciarlo.
+- **`tcv fuzz <modulo:funzione>`** (comando `scansioni.fuzz`): [atheris](https://github.com/google/atheris) chiama per `--secondi` (default 60) una funzione Python che legge dati (un parser, un lettore di file) con testi costruiti apposta per farla sbagliare, in un processo a parte. Un'eccezione diversa da quelle previste per un dato sbagliato (`--attese`, default `ValueError`), un blocco o la memoria esaurita diventano un risultato, con il punto del codice e il dato che lo provoca salvato in `tcv-report/fuzz/`. Esegue il codice del progetto: mai con `--untrusted`. atheris non gira su Windows: TCV lo dice e consiglia WSL, Linux o macOS (`pip install atheris` nell'ambiente del progetto).
 
 ### Revisione assistita
 
@@ -463,7 +478,7 @@ reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
 
 Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento.
 
-Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
+Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
 
 ### Variabili d'ambiente
 
@@ -481,7 +496,8 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build script, ESLint e RuboCop caricano configurazioni scritte in un linguaggio di programmazione, PHPStan e Psalm i bootstrap e i plugin, `dotnet build` i target MSBuild e i generatori di codice, `tests` la suite. E `.tcv.toml` stesso, se il progetto non e' tuo, potrebbe chiedere di eseguire un comando qualsiasi con `[tests] command`. Con `--untrusted` (o `TCV_UNTRUSTED=1`, o l'input `untrusted: true` dell'azione GitHub):
 
 - gli strumenti che eseguono codice del progetto vengono saltati, con il motivo;
-- `[tests]`, `[spotbugs] findsecbugs_jar` e `[cache] directory` di `.tcv.toml` vengono ignorati;
+- `[tests]`, `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled` e `[trivy] immagini` di `.tcv.toml` vengono ignorati, e `--verifica-segreti` non fa niente: un progetto estraneo non decide cosa mandare ai servizi esterni;
+- `tcv fuzz` si rifiuta di partire (esegue il codice del progetto);
 - mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.
 
 ### Cache (accesa; `--no-cache` per spegnerla)

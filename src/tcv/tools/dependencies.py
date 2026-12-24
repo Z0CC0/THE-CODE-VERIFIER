@@ -74,10 +74,90 @@ def _parse_time(value: str) -> datetime | None:
 
 
 GIORNI_RECENTE = 7
+SCORECARD_BASSO = 3      # sotto: progetto sorgente con poche buone pratiche (OpenSSF Scorecard, da 0 a 10)
+VOLTE_PIU_USATO = 100    # un nome simile scaricato almeno 100 volte di piu': possibile pacchetto finto
 
 
-def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool) -> tuple[list[Finding], str]:
-    """Da deps.dev: versioni pubblicate da pochi giorni, versioni deprecate, quante hanno una provenienza firmata."""
+def dirette(ctx, deps: list[Dependency]) -> set[tuple[str, str]]:
+    """(ecosistema, nome) delle dipendenze scritte dal progetto: dai lockfile npm, pnpm e Cargo (che sanno quali
+    sono dirette), da requirements e pyproject, da go.mod."""
+    from tcv.catene import dirette as dirette_del_lock
+    out: set[tuple[str, str]] = set()
+    letti: dict[str, set[str] | None] = {}
+    for d in deps:
+        nome_file = PurePosixPath(d.source).name
+        if nome_file in ("package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "npm-shrinkwrap.json"):
+            if d.source not in letti:
+                letti[d.source] = dirette_del_lock(ctx.root / d.source)
+            if f"{d.name}@{d.version}" in (letti[d.source] or set()):
+                out.add((d.ecosystem, d.name))
+        elif d.direct and (nome_file.startswith("requirements") or nome_file in ("pyproject.toml", "go.mod")):
+            out.add((d.ecosystem, d.name))
+    return out
+
+
+def _stato_pypi(d: Dependency, info: dict) -> Finding | None:
+    """Lo stato del progetto su PyPI (project status markers): in quarantena e' il segno dei pacchetti sospetti di
+    malware, archiviato o deprecato vuol dire che gli autori non lo seguono piu'."""
+    stato, perche = info.get("status"), info.get("status_reason")
+    coda = f" (motivo dichiarato: {perche})" if perche else ""
+    if stato == "quarantined":
+        return Finding(
+            tool="dependencies", rule_id="pacchetto-in-quarantena", severity=Severity.CRITICAL,
+            category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, cwe=["CWE-506"],
+            message=f"{d.name} {d.version}: PyPI ha messo il progetto in quarantena, lo stato dei pacchetti sospetti "
+                    f"di contenere malware{coda}: non installarlo e controllare i computer dove e' stato installato")
+    if stato in ("archived", "deprecated"):
+        parola = "archiviato" if stato == "archived" else "dichiarato deprecato"
+        return Finding(
+            tool="dependencies", rule_id="progetto-archiviato" if stato == "archived" else "deprecated-package",
+            severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name,
+            version=d.version,
+            message=f"{d.name}: su PyPI il progetto e' {parola}{coda}: non riceve piu' correzioni, da sostituire")
+    return None
+
+
+def _salute(deps: list[Dependency], voci: dict, diretti: set[tuple[str, str]], gia: set[str]) -> list[Finding]:
+    """Con [dependencies] online: il punteggio OpenSSF Scorecard del repository sorgente e i nomi simili a pacchetti
+    molto piu' usati, solo per le dipendenze dirette che deps.dev conosce (quindi pubbliche)."""
+    from tcv import depsdev
+    scelte = [(d, voci[k]) for d in deps if (d.ecosystem, d.name) in diretti
+              and (k := depsdev.chiave(d.ecosystem, d.name, d.version or "")) in voci]
+    progetti = depsdev.progetti([i["project"] for _, i in scelte if i.get("project")])
+    out: list[Finding] = []
+    visti: set[tuple[str, str]] = set()
+    for d, info in scelte:
+        if (d.ecosystem, d.name) in visti:
+            continue
+        visti.add((d.ecosystem, d.name))
+        sc = progetti.get(info.get("project") or "") or {}
+        punteggio, mantenuto = sc.get("punteggio"), sc.get("mantenuto")
+        basso = isinstance(punteggio, (int, float)) and punteggio < SCORECARD_BASSO
+        if (basso or mantenuto == 0) and d.name not in gia:
+            dati = ", ".join(x for x in (f"punteggio {punteggio}/10" if punteggio is not None else "",
+                                         "nessuna attivita' negli ultimi 90 giorni" if mantenuto == 0 else "") if x)
+            out.append(Finding(
+                tool="dependencies", rule_id="poco-mantenuto", severity=Severity.LOW,
+                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+                message=f"{d.name}: il repository {info['project']} ha pochi segni di manutenzione (OpenSSF "
+                        f"Scorecard: {dati}): non e' un difetto, ma le correzioni future potrebbero non arrivare"))
+        s = depsdev.simili(d.ecosystem, d.name)
+        mio = s.get("scaricamenti") or 0
+        famosi = [(n, x) for n, x in s.get("simili") or [] if x and x >= VOLTE_PIU_USATO * max(mio, 1)]
+        if famosi:
+            n, x = max(famosi, key=lambda v: v[1])
+            out.append(Finding(
+                tool="dependencies", rule_id="nome-simile", severity=Severity.MEDIUM,
+                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, cwe=["CWE-1357"],
+                message=f"'{d.name}' ha un nome simile a '{n}', scaricato {x // max(mio, 1)} volte di piu': "
+                        "controllare che sia il pacchetto voluto e non un errore di battitura o un pacchetto finto"))
+    return out
+
+
+def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool,
+                ctx=None) -> tuple[list[Finding], str]:
+    """Da deps.dev: versioni pubblicate da pochi giorni, versioni deprecate, lo stato del progetto su PyPI, quante
+    hanno una provenienza firmata; con `con_registri` (online) anche Scorecard e nomi simili."""
     from tcv import depsdev
     voci = depsdev.informazioni([(d.ecosystem, d.name, d.version or "") for d in deps if d.version])
     out: list[Finding] = []
@@ -87,6 +167,9 @@ def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool) -> tu
         if not info:
             continue
         firmati += bool(info.get("provenance"))
+        stato = _stato_pypi(d, info) if d.ecosystem == "pypi" else None
+        if stato is not None and not any(f.package == d.name and f.rule_id == stato.rule_id for f in out):
+            out.append(stato)
         quando = _parse_time(str(info.get("published") or ""))
         if quando and (now - quando).days < GIORNI_RECENTE:
             out.append(Finding(
@@ -99,6 +182,9 @@ def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool) -> tu
                 tool="dependencies", rule_id="deprecated-package", severity=Severity.MEDIUM,
                 category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
                 message=f"{d.name} {d.version} e' dichiarata deprecata dagli autori"))
+    if con_registri and ctx is not None and voci:
+        gia = {f.package or "" for f in out if f.rule_id in ("progetto-archiviato", "deprecated-package")}
+        out += _salute(deps, voci, dirette(ctx, deps), gia)
     nota = f"provenienza firmata (SLSA o attestazioni) per {firmati} su {len(voci)}" if voci else ""
     return out, nota
 
@@ -223,12 +309,13 @@ class Dependencies(Tool):
         deps = collect(ctx)
         notes = fill_licenses(deps, ctx, project_python(ctx.root, cfg.untrusted))
         recenti: list[Finding] = []
-        if cfg.licenze_online:
-            from tcv.deps import fill_licenses_online
-            online = fill_licenses_online(deps)
-            if online:
-                notes.append(f"licenze di {online} pacchetti da deps.dev")
-            recenti, nota = _da_depsdev(deps, datetime.now(timezone.utc), cfg.deps_online)
+        if cfg.licenze_online or cfg.deps_online:
+            if cfg.licenze_online:
+                from tcv.deps import fill_licenses_online
+                online = fill_licenses_online(deps)
+                if online:
+                    notes.append(f"licenze di {online} pacchetti da deps.dev")
+            recenti, nota = _da_depsdev(deps, datetime.now(timezone.utc), cfg.deps_online, ctx)
             if nota:
                 notes.append(nota)
         findings = _license_findings(deps) + _typosquat_findings(deps) + recenti + _script_di_installazione(ctx)
@@ -236,7 +323,10 @@ class Dependencies(Tool):
         detail = [f"{len(deps)} dipendenze, licenza nota per {known}"]
         if cfg.deps_online:
             extra, checked = online_findings(deps, datetime.now(timezone.utc))
-            findings += extra
+            gia = {(f.rule_id, f.package) for f in findings}
+            findings += [f for f in extra if (f.rule_id, f.package) not in gia]
+            abbandonati = {f.package for f in findings if f.rule_id == "possibly-abandoned"}
+            findings = [f for f in findings if not (f.rule_id == "poco-mantenuto" and f.package in abbandonati)]
             detail.append(f"controllo online su {checked} pacchetti")
         else:
             detail.append("controllo online disattivato ([dependencies] online = true)")

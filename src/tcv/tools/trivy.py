@@ -59,6 +59,17 @@ def _prima_dopo(fixed: str | None, installed: str | None) -> str | None:
     return min(dopo, key=numeri) if dopo else (scelte[0] if scelte else None)
 
 
+def _vettore(cvss) -> str | None:
+    """Il vettore CVSS 3 di trivy (CVSS.nvd.V3Vector, CVSS.ghsa.V3Vector...), per sapere se l'attacco arriva dalla rete."""
+    if not isinstance(cvss, dict):
+        return None
+    for fonte in ("ghsa", "nvd", *sorted(cvss)):
+        v = (cvss.get(fonte) or {}).get("V3Vector") if isinstance(cvss.get(fonte), dict) else None
+        if isinstance(v, str) and v.startswith("CVSS:"):
+            return v
+    return None
+
+
 def parse(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text)
@@ -84,6 +95,7 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
                 version=v.get("InstalledVersion"),
                 fixed_in=_prima_dopo(fixed, v.get("InstalledVersion")),
                 aliases=list(v.get("VendorIDs") or []),
+                cvss=_vettore(v.get("CVSS")),
             ))
         for m in result.get("Misconfigurations") or []:
             if str(m.get("Status", "FAIL")).upper() != "FAIL":

@@ -34,7 +34,7 @@ VISTE = {
     "risultati": """create view risultati as
         select r.id, r.strumento, r.regola, r.gravita, r.rango, r.categoria, r.percorso, r.riga, r.messaggio,
                r.stato, r.novita, r.cwe, r.anche_da, r.corretto_in, r.pacchetto, r.confidenza, r.priorita,
-               r.note, coalesce(v.verdetto, r.verdetto_report) as verdetto, r.passi
+               r.note, coalesce(v.verdetto, r.verdetto_report) as verdetto, r.passi, r.epss, r.kev
         from _risultati r left join _verdetti v on v.id = r.id""",
     "percorsi": "create view percorsi as select risultato, passo, percorso, riga, testo from _percorsi",
     "verdetti": """create view verdetti as
@@ -50,7 +50,7 @@ _TABELLE = """
 create table _risultati (id text primary key, strumento text, regola text, gravita text, rango integer,
     categoria text, percorso text, riga integer, messaggio text, stato text, novita text, cwe text,
     anche_da text, corretto_in text, pacchetto text, confidenza text, priorita real, note text,
-    verdetto_report text, passi integer);
+    verdetto_report text, passi integer, epss real, kev text);
 create table _percorsi (risultato text, passo integer, percorso text, riga integer, testo text);
 create table _verdetti (id text primary key, nome text, verdetto text, motivo text, gravita text,
     correzione text, revisore text, data text);
@@ -95,12 +95,13 @@ def _connessione() -> sqlite3.Connection:
     conn.executescript(_TABELLE)
     for f in ctx.stato["risultati"]:
         trace = f.get("trace") or []
-        conn.execute("insert into _risultati values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+        conn.execute("insert into _risultati values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             f["id"], f.get("tool"), f.get("rule_id"), f.get("severity"), _RANGO.get(f.get("severity"), 0),
             f.get("category"), f.get("path"), f.get("line"), f.get("message"), f.get("status"), f.get("baseline"),
             ",".join(f.get("cwe") or []), ",".join(f.get("also_reported_by") or []), f.get("fixed_in"),
             f.get("package"), f.get("confidence"), _priorita({**f, "fingerprint": f["id"]}),
-            " | ".join(f.get("notes") or []), (f.get("review") or {}).get("verdict"), len(trace)))
+            " | ".join(f.get("notes") or []), (f.get("review") or {}).get("verdict"), len(trace), f.get("epss"),
+            f.get("kev")))
         for n, passo in enumerate(trace, 1):
             if isinstance(passo, (list, tuple)) and len(passo) >= 3:
                 conn.execute("insert into _percorsi values (?,?,?,?,?)", (f["id"], n, passo[0], passo[1], passo[2]))

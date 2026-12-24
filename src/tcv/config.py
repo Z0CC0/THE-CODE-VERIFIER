@@ -63,7 +63,9 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "capa": {"max_mb"},
     "typescript": {"dipendenze"},
     "spotbugs": {"classes", "findsecbugs_jar"},
-    "suppress": {"rule", "reason", "path", "tool", "scade", "expires", "fino_alla_versione", "until_version"},
+    "suppress": {"rule", "reason", "path", "tool", "scade", "expires", "fino_alla_versione", "until_version",
+                 "fino_alla_correzione"},
+    "contesto": {"esposto"},
     # strumenti esterni dichiarati (vedi PLUGIN.md); le chiavi le controlla tcv.plugin
     "plugin": {"nome", "descrizione", "comando", "formato", "uscita", "quando", "categoria", "gravita", "timeout",
                "codici_ok", "esegue_codice_del_progetto", "cache", "installa"},
@@ -164,11 +166,21 @@ online = false
 # TODO, FIXME, XXX e HACK piu' vecchi di questi giorni (data da git blame) vengono segnalati.
 days = 180
 
+[contesto]
+# Dove gira il programma: "internet" (raggiungibile dalla rete) o "locale" (solo su questo computer). Con "locale"
+# gli avvisi delle dipendenze attaccabili solo dalla rete scendono di un gradino, con il perche'.
+# esposto = "locale"
+
 # Esempio di soppressione: il motivo e' obbligatorio e compare nel report.
 # [[suppress]]
 # rule = "B608"
 # path = "src/db.py"
 # reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
+# Per una dipendenza vulnerabile senza versione corretta: la soppressione decade quando la correzione esce.
+# [[suppress]]
+# rule = "GHSA-xxxx-xxxx-xxxx"
+# reason = "nessuna versione corretta; la funzione colpita non si usa"
+# fino_alla_correzione = true
 """
 
 
@@ -179,6 +191,8 @@ class Suppression:
     path: str | None = None  # glob, relative to project root
     tool: str | None = None  # only findings of this tool
     scade: str | None = None  # una data (2027-03-31) o una versione del progetto (2.0): poi l'avviso torna
+    fino_alla_correzione: bool = False  # dipendenze: decade quando esce una versione corretta (fixed_in)
+    origine: str = ".tcv.toml"  # dove e' scritta (osv-scanner.toml per [[IgnoredVulns]])
 
     def matches(self, rule_id: str, path: str | None, tool: str | None = None) -> bool:
         if self.tool and tool and self.tool.lower() != tool.lower():
@@ -210,6 +224,7 @@ class Config:
     mutation_enabled: bool = False         # mutmut / Stryker: eseguono i collaudi del progetto
     mutation_timeout: int = 3600
     links_online: bool = False             # lychee anche sui link verso internet
+    esposto: str | None = None             # [contesto] esposto: "internet", "locale" o None (non detto)
     todo_days: int = 180                   # eta' oltre la quale un TODO/FIXME viene segnalato
     bundled_rules: bool = True
     timeout: int = 1800
@@ -250,6 +265,7 @@ class Config:
             "mutation": {"enabled": self.mutation_enabled, "timeout": self.mutation_timeout},
             "links": {"online": self.links_online},
             "todo": {"days": self.todo_days},
+            "contesto": {"esposto": self.esposto},
             "cache": {"enabled": self.cache_enabled, "ttl_hours": self.cache_ttl_hours,
                       "directory": self.cache_dir},
             "trivy": {"misconfig": self.trivy_misconfig, "immagini": self.trivy_immagini},
@@ -259,7 +275,8 @@ class Config:
             "capa": {"max_mb": self.capa_max_mb},
             "typescript": {"dipendenze": self.ts_dipendenze},
             "spotbugs": {"classes": self.spotbugs_classes, "findsecbugs_jar": self.spotbugs_plugin},
-            "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason, "scade": s.scade}
+            "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason, "scade": s.scade,
+                          "fino_alla_correzione": s.fino_alla_correzione}
                          for s in self.suppressions],
             "plugin": [{"nome": d.nome, "comando": d.comando, "formato": d.formato} for d in self.plugin],
             "warnings": self.warnings,
@@ -386,12 +403,17 @@ def _from_dict(data: dict) -> Config:
         scade = item.get("scade") or item.get("expires") or item.get("fino_alla_versione") or item.get("until_version")
         sups.append(Suppression(rule=str(item["rule"]), reason=str(item["reason"]),
                                 path=item.get("path"), tool=item.get("tool"),
-                                scade=str(scade) if scade is not None else None))
+                                scade=str(scade) if scade is not None else None,
+                                fino_alla_correzione=bool(item.get("fino_alla_correzione", False))))
     misconfig = trivy.get("misconfig", "auto")
     if misconfig not in ("auto", True, False):
         raise ValueError(f"{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false")
     jobs = scan.get("jobs")
+    esposto = (data.get("contesto") or {}).get("esposto")
+    if esposto is not None and esposto not in ("internet", "locale"):
+        raise ValueError(f"{CONFIG_FILENAME}: [contesto].esposto deve essere \"internet\" o \"locale\"")
     return Config(
+        esposto=esposto,
         exclude=_str_list(scan.get("exclude", []), "[scan].exclude"),
         disable=[d.lower() for d in _str_list(scan.get("disable", []), "[scan].disable")],
         semgrep_config=_str_list(semgrep.get("config", []), "[semgrep].config"),
@@ -505,6 +527,9 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.links_online:
         ignored.append("[links].online")
         cfg.links_online = False
+    if cfg.deps_online:         # registri, EPSS, KEV, deps.dev con i nomi scelti da un progetto di altri
+        ignored.append("[dependencies].online")
+        cfg.deps_online = False
     if ignored:
         cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
                             f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")

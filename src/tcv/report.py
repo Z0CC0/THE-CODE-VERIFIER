@@ -130,7 +130,7 @@ def render_html(result: ScanResult) -> str:
         if f.review:
             rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>"
         badge = rv + (f" <span class='badge {f.baseline}'>{'nuovo' if f.baseline == 'new' else 'gia presente'}</span>"
-                 if f.baseline else "")
+                 if f.baseline else "") + _badge_minacce(f)
         return (
             f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
             f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
@@ -140,6 +140,7 @@ def render_html(result: ScanResult) -> str:
         )
 
     pagine_usate: dict[str, dict] = {}
+    gruppi_html = _gruppi_html(result.findings)
     rows = "".join(finding_row(f) for f in sorted(
         result.findings,
         key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0),
@@ -208,6 +209,8 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 .badge{{font-size:11px;border-radius:4px;padding:0 5px;margin-left:4px;background:#e5e7eb}}
 .badge.new{{background:#fee2e2;color:#991b1b}}
 .badge.rv{{background:#dbeafe;color:#1e3a8a}}
+.badge.kev{{background:#7f1d1d;color:#fff}}
+.badge.epss{{background:#ffedd5;color:#9a3412}}
 .filters{{display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}}
 {CSS}
 .trace{{border:1px solid #e5e7eb;border-radius:6px;padding:6px 10px;margin:6px 0;background:#fafafa}}
@@ -235,6 +238,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 {base_html}
 <h2>Strumenti</h2>
 <table><tr><th>Strumento</th><th>Stato</th><th>Risultati</th><th>Versione</th><th>Dettagli</th></tr>{tool_rows}</table>
+{gruppi_html}
 <h2>Risultati</h2>
 <div class="filters">
  <label><input type="checkbox" id="showSup"> mostra soppressi</label>
@@ -279,6 +283,40 @@ document.querySelectorAll('.trace').forEach(t=>{{
 """
 
 
+def _badge_minacce(f) -> str:
+    """KEV (gia' sfruttata) ed EPSS (probabilita' di attacco nei 30 giorni) per gli avvisi delle dipendenze."""
+    out = ""
+    if f.kev:
+        out += f" <span class='badge kev' title='catalogo CISA KEV, dal {escape(str(f.kev))}'>gia' sfruttata</span>"
+    if f.epss is not None:
+        from tcv.minacce import percentuale
+        out += (f" <span class='badge epss' title='EPSS di FIRST: probabilita di un attacco nei prossimi 30 giorni'>"
+                f"EPSS {escape(percentuale(f.epss))}</span>")
+    return out
+
+
+def _gruppi_html(findings) -> str:
+    """Le dipendenze con piu' avvisi nella stessa versione: un aggiornamento solo li chiude."""
+    from tcv.correzioni_dipendenze import gruppi
+    righe = [g for g in gruppi(findings) if g["avvisi"] > 1]
+    if not righe:
+        return ""
+    voci = "".join(f"<li><span class='sev' style='background:{_SEV_COLOR[g['gravita']]}'>{g['gravita']}</span> "
+                   f"{escape(g['frase'])} <span class='muted mono'>{escape(g['percorso'])}</span></li>"
+                   for g in righe)
+    return ("<h2>Dipendenze: un aggiornamento per pacchetto</h2><p class='muted'>Gli avvisi della stessa versione di "
+            f"un pacchetto si chiudono con un aggiornamento solo (il punteggio li conta come uno).</p><ul>{voci}</ul>")
+
+
+def gruppi_markdown(findings) -> list[str]:
+    from tcv.correzioni_dipendenze import gruppi
+    righe = [g for g in gruppi(findings) if g["avvisi"] > 1]
+    if not righe:
+        return []
+    return (["**Dipendenze: un aggiornamento per pacchetto**", ""]
+            + [f"- {g['gravita']}: {g['frase']} (`{g['percorso']}`)" for g in righe] + [""])
+
+
 def write_html(result: ScanResult, path: Path) -> Path:
     _atomic_write(path, render_html(result))
     return path
@@ -318,10 +356,16 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
             lines.append("Nessun problema nuovo.")
             return "\n".join(lines) + "\n"
     if active:
+        lines += gruppi_markdown(active)
         lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
         for f in active[:limit]:
             loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
             new = " (nuovo)" if f.baseline == "new" else ""
+            if f.kev:
+                new += " (gia' sfruttata, CISA KEV)"
+            if f.epss is not None and f.epss >= 0.10:
+                from tcv.minacce import percentuale
+                new += f" (EPSS {percentuale(f.epss)})"
             msg = f.message.replace("|", "\\|")[:160]
             lines.append(f"| {f.severity.value}{new} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
         if len(active) > limit:

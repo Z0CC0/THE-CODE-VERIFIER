@@ -240,6 +240,9 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     findings = deduplicate(findings)
     if ctx.changed is not None:
         findings = [f for f in findings if touches_changed(f, ctx.changed)]
+    if cfg.deps_online and not cfg.untrusted:  # EPSS e KEV: solo id di CVE pubbliche, mai per un progetto non fidato
+        from tcv import minacce
+        warnings += minacce.applica(findings)
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
     applied = apply_reviews(findings, load_reviews(root))

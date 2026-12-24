@@ -135,3 +135,153 @@ npm install    # crea package-lock.json
 git add package.json package-lock.json
 git commit -m "dipendenze con lockfile"
 '''
+
+[lockfile-fuori-registro]
+titolo = "Pacchetto del lockfile scaricato da fuori del registro ufficiale"
+significa = """
+Il lockfile (il file che fissa le versioni esatte: package-lock.json, pnpm-lock.yaml, yarn.lock, uv.lock,
+poetry.lock) dice di scaricare uno o piu' pacchetti da un indirizzo che non e' il registro ufficiale (npm o
+PyPI): un sito qualsiasi, un repository git o un indirizzo http senza cifratura. Un avviso per lockfile e per
+tipo di origine. Gravita' alta per http, media per un altro sito, bassa per git.
+"""
+perche = """
+Chi modifica un lockfile puo' far scaricare un pacchetto malevolo da un suo sito: nella revisione del codice il
+lockfile e' lungo e quasi nessuno lo legge riga per riga. Con http, chi sta sulla stessa rete (un Wi-Fi
+pubblico, un proxy) puo' cambiare il file mentre arriva. Un pacchetto preso da git non passa dai controlli del
+registro e cambia se cambia il repository.
+"""
+correggi = """
+Se l'origine non e' voluta: rigenerare il lockfile dal registro ufficiale (cancellarlo e rilanciare npm install,
+pnpm install o uv lock) e capire chi l'ha cambiato. Se e' voluta (un registro privato dell'azienda, una
+dipendenza presa da git per una correzione non ancora pubblicata): usare https e, per git, un commit fisso;
+poi segnare il risultato come falso positivo nella revisione.
+"""
+linguaggio = "json"
+sbagliato = '''
+"node_modules/left-pad": {
+  "resolved": "http://pacchetti.esempio.net/left-pad-1.3.0.tgz"
+}
+'''
+corretto = '''
+"node_modules/left-pad": {
+  "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+  "integrity": "sha512-..."
+}
+'''
+
+[lockfile-senza-integrita]
+titolo = "Pacchetti del lockfile senza impronta di integrita'"
+significa = """
+Nel lockfile alcuni pacchetti non hanno l'impronta di integrita' (il campo integrity: un'impronta sha512 del
+file del pacchetto) o ce l'hanno scritta male, mentre quasi tutti gli altri ce l'hanno. Si segnala solo quando
+la maggior parte delle voci ha l'impronta: i lockfile molto vecchi non la scrivono mai.
+"""
+perche = """
+Con l'impronta il gestore di pacchetti controlla che il file scaricato sia esattamente quello di quando il
+lockfile e' stato scritto: se qualcuno lo cambia sul server, l'installazione si ferma. Le voci senza impronta
+passano senza controllo, e un'impronta tolta a mano e' un segno tipico di un lockfile ritoccato per far
+installare un pacchetto diverso.
+"""
+correggi = """
+Rigenerare il lockfile (npm install, pnpm install, yarn install) da una copia pulita: il gestore riscrive le
+impronte. Se le voci senza impronta sono comparse in una modifica recente, guardare chi l'ha fatta e perche'.
+"""
+linguaggio = "json"
+sbagliato = '''
+"node_modules/express": {
+  "version": "4.21.2",
+  "resolved": "https://registry.npmjs.org/express/-/express-4.21.2.tgz"
+}
+'''
+corretto = '''
+"node_modules/express": {
+  "version": "4.21.2",
+  "resolved": "https://registry.npmjs.org/express/-/express-4.21.2.tgz",
+  "integrity": "sha512-28HqgMZAmih1Czt9ny7qr6ek2qddF4FclbMzwhCREB6OFfH+rXAnuNCwo1/wFvrtbgsQDb4kSbX9de9lFbrXnA=="
+}
+'''
+
+[indice-extra]
+titolo = "Indice di pacchetti Python aggiunto a PyPI (dependency confusion)"
+significa = """
+Un file requirements, pip.conf, Dockerfile o workflow usa --extra-index-url (o PIP_EXTRA_INDEX_URL): pip cerca i
+pacchetti sia su PyPI sia su un secondo indice, di solito quello privato dell'azienda.
+"""
+perche = """
+pip non da' la precedenza all'indice privato: prende la versione piu' alta che trova fra tutti e due. Se un
+pacchetto interno si chiama "utili-azienda", chiunque puo' pubblicare su PyPI un "utili-azienda" con una
+versione piu' alta, e pip installa quello al posto del vostro. Si chiama dependency confusion ed e' stato usato
+contro grandi aziende.
+"""
+correggi = """
+Usare un solo indice: --index-url verso un indice privato che fa da specchio a PyPI e serve i pacchetti interni
+(Artifactory, Nexus, devpi, CodeArtifact). Con uv si puo' legare un pacchetto a un indice preciso
+([tool.uv.sources] con index = "...") e uv non lo cerca altrove. In alternativa, riservare su PyPI i nomi dei
+pacchetti interni.
+"""
+linguaggio = "testo"
+sbagliato = '''
+--extra-index-url https://pacchetti.azienda.example/simple
+utili-azienda==1.2.0
+'''
+corretto = '''
+--index-url https://specchio.azienda.example/simple
+utili-azienda==1.2.0
+'''
+
+[indice-non-ufficiale]
+titolo = "Pacchetti Python presi da un indice diverso da PyPI"
+significa = """
+Un file requirements, pip.conf, Dockerfile o workflow usa --index-url (o -i, PIP_INDEX_URL) verso un indice che
+non e' PyPI, oppure un indice qualsiasi con un indirizzo http senza cifratura. Gravita' bassa se l'indice e' in
+https (di solito e' voluto), alta con http.
+"""
+perche = """
+Tutti i pacchetti arrivano da quell'indice: se e' di altri o non e' piu' controllato, decide lui cosa viene
+installato. Con http, chi sta sulla rete puo' sostituire i pacchetti mentre arrivano.
+"""
+correggi = """
+Se l'indice e' voluto (uno specchio dell'azienda), usare https e segnare il risultato come falso positivo nella
+revisione. Se non si sa perche' c'e', toglierlo e tornare a PyPI.
+"""
+linguaggio = "testo"
+sbagliato = '''
+pip install -i http://pacchetti.esempio.net/simple requests
+'''
+corretto = '''
+pip install requests
+'''
+
+[dipendenze-senza-attesa]
+titolo = "Il gestore di pacchetti installa anche le versioni appena uscite"
+significa = """
+Il progetto non dice al gestore di pacchetti di aspettare qualche giorno prima di usare una versione nuova:
+pnpm senza minimumReleaseAge in pnpm-workspace.yaml, npm senza min-release-age in .npmrc, uv senza exclude-newer
+in [tool.uv], bun senza minimumReleaseAge in bunfig.toml, Dependabot senza cooldown. Con pnpm 11 o successivo
+l'attesa di un giorno c'e' gia' e l'avviso e' solo informativo.
+"""
+perche = """
+Quando un pacchetto viene compromesso (account del manutentore rubato, versione malevola pubblicata), di solito
+viene scoperto e ritirato entro pochi giorni. Chi installa nelle prime ore lo prende; chi aspetta una settimana
+quasi mai. E' la difesa piu' semplice contro gli attacchi alla catena di fornitura del 2025 (per esempio i
+pacchetti npm compromessi a settembre 2025).
+"""
+correggi = """
+tcv fix aggiunge una riga che fa aspettare 7 giorni: minimumReleaseAge: 10080 (minuti) in pnpm-workspace.yaml,
+min-release-age=7 in .npmrc, exclude-newer = "7 days" in [tool.uv], minimumReleaseAge = 604800 (secondi) in
+bunfig.toml, cooldown: default-days: 7 per Dependabot. Le correzioni di sicurezza non restano bloccate: per pnpm
+tcv fix mette la versione corretta in minimumReleaseAgeExclude; Dependabot porta comunque subito gli
+aggiornamenti di sicurezza.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# pnpm-workspace.yaml
+packages:
+  - "app"
+'''
+corretto = '''
+# pnpm-workspace.yaml
+packages:
+  - "app"
+minimumReleaseAge: 10080  # minuti: 7 giorni
+'''

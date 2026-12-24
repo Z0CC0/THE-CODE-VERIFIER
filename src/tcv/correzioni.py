@@ -25,7 +25,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from tcv import __version__
+from tcv import __version__, correzioni_codice, correzioni_workflow
 from tcv.context import ProjectContext, build_context
 from tcv.runner import run, which
 from tcv.tools.supplychain import is_workflow
@@ -209,6 +209,16 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
                 out += _checkout_token(rel, _righe(root / rel), note)
             if vuole("installazione-senza-versione"):
                 out += _installazioni(rel, _righe(root / rel), risolutori, note)
+            if vuole("template-injection"):
+                out += correzioni_workflow.iniezioni(rel, _righe(root / rel), Correzione, note, _blocchi_job)
+            if vuole("permessi-workflow"):
+                out += correzioni_workflow.permessi(rel, _righe(root / rel), Correzione, note, _blocchi_job)
+        elif rel.endswith(".py") and any(vuole(r) for r in correzioni_codice.REGOLE):
+            try:
+                testo = (root / rel).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            out += correzioni_codice.codice(rel, testo, Correzione, note, vuole)
         elif name.startswith("requirements") and name.endswith(".txt") and vuole("unpinned-requirement"):
             out += _requisiti(rel, _righe(root / rel), risolutori, note)
         elif (name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")) \
@@ -218,6 +228,12 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
             out += _immagini(rel, _righe(root / rel), risolutori, note, _IMAGE, "unpinned-compose-image")
         elif rel.lower().endswith((".mq4", ".mq5", ".mqh")) and vuole("mql-esito-ignorato"):
             out += _mql_esiti(rel, _righe(root / rel), note)
+    if regole and "file-sensibili" in regole:  # solo su richiesta: cambia cosa contiene il repository
+        res = run(["git", "ls-files", "-z"], cwd=root, timeout=60) if which("git") else None
+        if res is not None and res.returncode == 0:
+            out += correzioni_codice.sensibili(root, [f for f in res.stdout.split("\0") if f], Correzione, note)
+        else:
+            note.append("file sensibili: non e' un repository git")
     if vuole("vulnerable-dependency"):
         from tcv import correzioni_dipendenze
 

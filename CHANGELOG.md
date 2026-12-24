@@ -10,6 +10,22 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.4] - 2026-12-24
+
+### In breve
+
+Gruppo 6 del piano: workflow, CI e correzioni automatiche. `tcv fix` corregge da solo le iniezioni nei workflow, i permessi mancanti e cinque difetti comuni di Python, e puo' aprire una pull request con le correzioni; la CI puo' girare sul tuo PC o tramite un workflow riutilizzabile, e nelle pull request elenca solo i problemi nuovi.
+
+- **Workflow** (54, 55): `--only template-injection` sposta `${{ github.event... }}` dai `run:` alle variabili `env:` (bash e PowerShell); `--only permessi-workflow` scrive i permessi che servono a cio' che il workflow fa. Su THE-CORD: un workflow senza permessi.
+- **Python** (56-59): `timeout=30` alle richieste `requests`, `yaml.safe_load`, `shell=True` con un comando fisso diventa un elenco di argomenti, `usedforsecurity=False` agli hash usati per cache e nomi. Ogni file corretto deve ancora leggersi. Sui progetti seguiti oggi non c'e' niente da correggere.
+- **Segreti in git** (60): `--only file-sensibili`, solo su richiesta: `.gitignore` e `git rm --cached` per `.env`, chiavi private, keystore.
+- **Pull request** (64): `tcv fix --pr` mette le correzioni in un ramo nuovo con commit, push e pull request, poi torna al ramo di prima.
+- **CI** (79, 80): `tcv ci installa --runner self-hosted` per far girare il job su un PC registrato come runner (niente minuti di GitHub); `--riutilizzabile` scrive un `tcv.yml` corto che chiama il workflow riutilizzabile di TCV.
+- **Pull request** (81): il commento elenca solo i problemi nuovi (l'azione analizza anche la base sugli stessi file); nuovi `tcv scan --files` e formato `pr` (`report-pr.md`).
+- **Linux** (82): `scripts\collaudo-linux.cmd` fa girare i collaudi in WSL o Docker; su questo PC oggi non ci sono, va installato WSL.
+- **Corretto**: una soppressione `tcv: ignore[...]` vale anche per la stessa regola di zizmor (`unpinned-uses`, `excessive-permissions`).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.8.3] - 2026-12-24
 
 ### In breve

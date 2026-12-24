@@ -218,6 +218,13 @@ tcv ci leggi .                                   # c'e'? di che versione?
 tcv ci dependabot .                              # scrive .github/dependabot.yml
 ```
 
+Opzioni di `tcv ci installa`:
+
+- `--runner self-hosted` (o etichette: `--runner self-hosted,windows`): il job gira su un PC registrato come runner del repository invece che sui server di GitHub, e non consuma minuti. Va registrato una volta dal repository (Settings > Actions > Runners > New self-hosted runner) e resta acceso come servizio; usarlo solo nei repository privati, perche' chi apre una pull request in un repository pubblico potrebbe far girare codice su quel PC. Sul runner servono Python, Git e una shell bash (su Windows quella di Git).
+- `--riutilizzabile`: il `tcv.yml` diventa corto e chiama il workflow riutilizzabile di TCV (`.github/workflows/tcv-riutilizzabile.yml`), bloccato allo SHA della versione: per aggiornare tutti i passi in un progetto basta cambiare quella riga.
+
+Nelle pull request il commento elenca solo i **problemi nuovi**: l'azione analizza anche la base sugli stessi file e confronta (`only-new-in-pr: false` per avere tutto come prima). Lo stesso a mano: `tcv scan <base> --files @elenco.txt` e poi `tcv scan . --baseline <base>/report.json --format pr` scrive `report-pr.md`.
+
 `tcv ci dependabot` scrive la configurazione di Dependabot per gli ecosistemi che trova (npm, pip, Cargo, Go, Docker, NuGet, Maven, Gradle, Composer, Bundler e le azioni dei workflow, ognuno nella sua cartella): ogni settimana una pull request con le versioni nuove, minori e correzioni raggruppate. Sostituisce solo un file scritto da TCV.
 
 Poi il file va nel repository con un commit. A ogni push e pull request TCV controlla i file cambiati, ogni lunedi' tutto il progetto (per le vulnerabilita' pubblicate nel frattempo), e a mano quando si vuole. Il riepilogo va nella pagina del job e in un commento della pull request, il report completo nell'artifact `tcv-report`, i risultati nella scheda **Security** se il repository la ha (pubblico, o privato con GitHub Code Security: se manca, quel passo non ferma il job). Prima della scansione l'azione scarica da sola gitleaks, trivy, osv-scanner, opengrep, shellcheck e hadolint, con l'impronta controllata. L'azione e' bloccata allo SHA del commit della versione di TCV.
@@ -252,6 +259,10 @@ Corregge da solo cio' che ha una sola soluzione sicura:
 - immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il digest di oggi;
 - ordini degli Expert Advisor su una riga da soli (`trade.Buy(...);`, `OrderSend(...);`) (`--only mql-esito-ignorato`) -> `if(!trade.Buy(...)) Print(...)` con il codice d'errore del broker; le chiamate su piu' righe restano da sistemare a mano;
 - installazioni senza versione nei workflow (`npm install -g eslint`, `pip install ruff`) (`--only installazione-senza-versione`) -> l'ultima versione di oggi (`eslint@10.17.0`, `ruff==0.12.3`): ogni esecuzione installa la stessa, non quella pubblicata domani (anche compromessa); `-r requirements.txt`, percorsi, espressioni `${{ }}` e argomenti tra virgolette restano come sono;
+- `${{ github.event.issue.title }}` e simili dentro `run:` (`--only template-injection`) -> il valore passa in una variabile `env:` del passo e lo script la legge come variabile (`"${ISSUE_TITLE}"`, in PowerShell `${env:ISSUE_TITLE}`): un titolo come `"; curl ... | sh` non diventa piu' un comando. Le espressioni tra apici singoli e i job con `runs-on` da una matrice vengono elencati;
+- workflow senza `permissions:` (`--only permessi-workflow`) -> i permessi che servono a cio' che fa il workflow (`contents: read`, piu' `contents: write` per le release, `pull-requests: write` per i commenti, `id-token: write` per la pubblicazione con OIDC...); se il workflow usa il token in modi che TCV non sa leggere (`github-script`, `gh api`) viene elencato;
+- Python (`--only timeout-mancante,yaml-load,shell-fisso,usedforsecurity`): `timeout=30` alle chiamate `requests` che non l'hanno, `yaml.load(x)` -> `yaml.safe_load(x)`, `subprocess.run("git status", shell=True)` -> `subprocess.run(["git", "status"])` (solo comandi fissi senza caratteri speciali e che non sono comandi di cmd.exe), `usedforsecurity=False` agli `md5`/`sha1` usati per cache, nomi e chiavi (quelli che potrebbero servire alla sicurezza vengono elencati). Ogni file corretto deve ancora leggersi, se no niente;
+- file con segreti tenuti in git, solo su richiesta (`--only file-sensibili`): `.env`, chiavi private, keystore, `credentials.json`... vanno in `.gitignore` e escono dall'indice con `git rm --cached` (restano sul disco). Restano nella storia: le chiavi vere vanno cambiate;
 - `actions/checkout` senza `persist-credentials: false` (`--only checkout-token`) -> lo aggiunge, cosi' il token di GitHub non resta nella cartella per i passi dopo; non nei job che usano git con le credenziali (`git push`, `git commit`, azioni che pubblicano), che vengono elencati;
 - **dipendenze vulnerabili** (`--only vulnerable-dependency`), chieste a osv-scanner, trivy e pip-audit, quando c'e' una versione corretta nella stessa linea (stessa versione principale; per le 0.x la stessa minore):
   - `requirements*.txt` con `nome==versione` -> la versione corretta;
@@ -262,6 +273,8 @@ Corregge da solo cio' che ha una sola soluzione sicura:
   Per un salto di versione principale TCV dice anche da dove arriva il pacchetto: «jszip 2.7.0 arriva da zip-local (zip-local > jszip): si sistema aggiornando zip-local» (letto da pnpm-lock.yaml, package-lock.json o Cargo.lock). La stessa catena compare nelle note di ogni avviso delle dipendenze. Per npm e pnpm TCV chiede anche al registro quale versione della dipendenza diretta usa gia' una versione corretta («wait-on 9.0.0 usa axios ^1.12.1, che comprende la 1.21.0»), o dice che nessuna lo fa e la libreria va sostituita.
 
   I comandi aggiornano solo il lockfile e non eseguono gli script dei pacchetti; `tcv fix --yes` li lancia se il programma c'e', se no dice di lanciarli. Un salto di versione principale (jszip 2 -> 3) non si fa da solo: puo' cambiare l'API, quindi viene elencato. Gli avvisi RUSTSEC «non piu' mantenuta» non sono vulnerabilita' e scendono a low.
+
+Con `--pr` le correzioni vanno in un ramo nuovo (`tcv/correzioni-<data>`), con un commit, il push e la pull request (con `gh`; senza, TCV scrive l'indirizzo per aprirla); poi si torna al ramo di prima. Serve una cartella senza modifiche non salvate.
 
 Serve la rete (GitHub con `git ls-remote`, Docker Hub, i database delle vulnerabilita'). Cio' che non si puo' correggere viene elencato e lasciato com'e'; una riga cambiata nel frattempo viene saltata; i file mantengono i loro a capo.
 
@@ -299,6 +312,7 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `report.json` | dati completi; serve anche come `--baseline` per la scansione successiva |
 | `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code |
 | `report.md` | riepilogo da incollare in una pull request o in una nota |
+| `report-pr.md` | come `report.md`, ma con un confronto (`--baseline`) elenca solo i problemi nuovi: e' il commento delle pull request (`--format pr`) |
 | `review.md` | documento per la revisione assistita (vedi sotto) |
 | `dashboard.html` | andamento di punteggi e risultati tra le scansioni, con `--format dashboard` o `tcv dashboard` |
 | `sbom.cdx.json` | elenco di tutte le dipendenze con versione e licenza (CycloneDX 1.5), scritto da `tcv verifica` o con `--format sbom`; le licenze dei pacchetti non installati vengono da deps.dev (`[dependencies] licenze_online = false` per non chiederle) |
@@ -541,6 +555,8 @@ Ogni caso lascia una nota nel risultato, che resta nel report:
 - Le regole Opengrep/Semgrep dal registry (`p/...`) richiedono connessione al primo avvio.
 
 ## Sviluppo
+
+I collaudi su Linux senza i minuti di GitHub: `scripts\collaudo-linux.cmd` li fa girare in WSL se c'e', se no in Docker (immagine `python:3.12-slim`), su una copia del progetto. Su questo PC oggi non ci sono ne' WSL ne' Docker: per WSL serve `wsl --install -d Ubuntu` da amministratore e un riavvio.
 
 ```
 python -m pip install -e ".[dev,scanners]"

@@ -205,7 +205,9 @@ def write_html(result: ScanResult, path: Path) -> Path:
     return path
 
 
-def render_markdown(result: ScanResult, limit: int = 25) -> str:
+def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = False) -> str:
+    """Il riepilogo in Markdown. Con `solo_nuovi` e un confronto (`--baseline`), la tabella elenca solo i problemi
+    nuovi: e' il testo del commento nelle pull request."""
     s = result.scores
     lines = [
         f"## THE CODE VERIFIER - {result.root.name}",
@@ -227,6 +229,15 @@ def render_markdown(result: ScanResult, limit: int = 25) -> str:
     if gaps:
         lines += ["**Copertura incompleta:**", ""] + [f"- {g}" for g in gaps] + [""]
     active = by_priority(result.active)
+    if solo_nuovi and result.baseline:
+        gia = len([f for f in active if f.baseline != "new"])
+        active = [f for f in active if f.baseline == "new"]
+        lines += [f"**Problemi nuovi in questa modifica: {len(active)}**"
+                  + (f" ({gia} gia' presenti nei file toccati non sono elencati: sono nel report completo)" if gia
+                     else ""), ""]
+        if not active:
+            lines.append("Nessun problema nuovo.")
+            return "\n".join(lines) + "\n"
     if active:
         lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
         for f in active[:limit]:
@@ -243,4 +254,9 @@ def render_markdown(result: ScanResult, limit: int = 25) -> str:
 
 def write_markdown(result: ScanResult, path: Path) -> Path:
     _atomic_write(path, render_markdown(result))
+    return path
+
+
+def write_markdown_pr(result: ScanResult, path: Path) -> Path:
+    _atomic_write(path, render_markdown(result, solo_nuovi=True))
     return path

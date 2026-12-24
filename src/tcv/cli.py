@@ -75,15 +75,15 @@ def cmd_tools(args) -> int:
     return 0
 
 
-FORMATS = ("json", "html", "sarif", "md", "review", "sbom", "dashboard")
+FORMATS = ("json", "html", "sarif", "md", "pr", "review", "sbom", "dashboard")
 FILE_NAMES = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md",
-              "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html"}
+              "pr": "report-pr.md", "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html"}
 
 
 def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
     """Write the requested report files. Shared by `tcv scan`, `tcv report`
     and the command `scansioni.esegui`."""
-    from tcv.report import _atomic_write, write_html, write_json, write_markdown
+    from tcv.report import _atomic_write, write_html, write_json, write_markdown, write_markdown_pr
     from tcv.review import render_review_document
     from tcv.sarif import write_sarif
 
@@ -106,10 +106,19 @@ def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
         _atomic_write(path, render_review_document(result, result.source))
         return path
 
-    writers = {"json": write_json, "html": write_html, "sarif": write_sarif, "md": write_markdown,
+    writers = {"json": write_json, "html": write_html, "sarif": write_sarif, "md": write_markdown, "pr": write_markdown_pr,
                "review": write_review, "sbom": write_sbom_file, "dashboard": write_dash}
     out_dir.mkdir(parents=True, exist_ok=True)
     return [writers[fmt](result, out_dir / FILE_NAMES[fmt]) for fmt in formats]
+
+
+def _elenco_file(valore: str | None) -> list[str] | None:
+    """`a.py,b.py` o `@elenco.txt` (un percorso per riga) -> elenco; None se non dato."""
+    if not valore:
+        return None
+    if valore.startswith("@"):
+        return [r.strip() for r in Path(valore[1:]).read_text(encoding="utf-8").splitlines() if r.strip()]
+    return [v.strip() for v in valore.split(",") if v.strip()]
 
 
 def _formats(value: str | None, default: list[str]) -> list[str]:
@@ -158,13 +167,14 @@ def cmd_scan(args) -> int:
         result = scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
                       jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
                       untrusted=args.untrusted, cache=args.cache, timeout=args.timeout,
-                      changed=args.changed, staged=args.staged)
-    except ValueError as exc:
+                      changed=args.changed, staged=args.staged, files=_elenco_file(args.files))
+    except (ValueError, OSError) as exc:
         print(f"errore: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
     if result.changed is not None:
-        quali = "nell'area di stage" if args.staged else f"cambiati rispetto a {args.changed}"
+        quali = "nell'area di stage" if args.staged else ("dell'elenco" if args.files else
+                                                           f"cambiati rispetto a {args.changed}")
         print(f"Solo i file {quali}: {result.changed['files']} (storico non aggiornato: scansione parziale)")
     elif not args.no_history:
         from tcv.history import append, entry_for
@@ -286,6 +296,14 @@ def cmd_fix(args) -> int:
     if not root.is_dir():
         print(f"errore: cartella non trovata: {root}", file=sys.stderr)
         return EXIT_USAGE
+    ramo_prima = None
+    if getattr(args, "pr", False):
+        from tcv import pr
+        try:
+            ramo_prima = pr.controlla(root)
+        except pr.ErrorePR as exc:
+            print(f"errore: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     correzioni, note = proponi(root, regole=set(_split(args.only) or []) or None)
     for n in note:
         print(f"Non corretto: {n}")
@@ -299,9 +317,18 @@ def cmd_fix(args) -> int:
           + (f", poi {comandi} comandi (lockfile, git)." if comandi else "."))
     if args.dry_run:
         return EXIT_OK
-    if not args.yes and not _ask("Applicare le correzioni?"):
+    domanda = "Applicare le correzioni in un ramo nuovo e aprire la pull request?" if ramo_prima else \
+        "Applicare le correzioni?"
+    if not args.yes and not _ask(domanda):
         print("Niente modificato.")
         return EXIT_OK
+    if ramo_prima:
+        from tcv import pr
+        try:
+            ramo = pr.nuovo_ramo(root)
+        except pr.ErrorePR as exc:
+            print(f"errore: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     scritti = applica(root, correzioni)
     if scritti:
         print("Modificati: " + ", ".join(scritti))
@@ -309,6 +336,14 @@ def cmd_fix(args) -> int:
     esiti = esegui_comandi(root, correzioni)
     for e in esiti:
         print(f"Comando: {e}")
+    if ramo_prima:
+        titolo, corpo = pr.testi(correzioni, esiti)
+        try:
+            for e in pr.concludi(root, ramo, ramo_prima, titolo, corpo):
+                print(e)
+        except pr.ErrorePR as exc:
+            print(f"errore: {exc} (le modifiche restano sul ramo {ramo})", file=sys.stderr)
+            return EXIT_USAGE
     return EXIT_USAGE if any(": errore " in e for e in esiti) else EXIT_OK
 
 
@@ -372,7 +407,11 @@ def cmd_ci(args) -> int:
         return _registry_command("ci.mostra", {}, root)
     if args.ci_command == "dependabot":
         return _registry_command("ci.dependabot", {}, root)
-    params = {"fail_on": args.fail_on} if args.fail_on else {}
+    params: dict = {"fail_on": args.fail_on} if args.fail_on else {}
+    if args.runner:
+        params["runner"] = args.runner
+    if args.riutilizzabile:
+        params["riutilizzabile"] = True
     code = _registry_command("ci.installa", params, root)
     if code == 0:
         print("Ora: git add .github/workflows/tcv.yml && git commit -m \"CI: THE CODE VERIFIER\" && git push")
@@ -631,6 +670,8 @@ def build_parser() -> argparse.ArgumentParser:
                             "un commit (es. origin/main) tutto cio' che e' cambiato da li'")
     which.add_argument("--staged", action="store_true",
                        help="solo i file nell'area di stage (quelli del prossimo commit)")
+    which.add_argument("--files", metavar="ELENCO",
+                       help="solo questi file: separati da virgola, oppure @file con un percorso per riga")
     s.add_argument("--untrusted", action="store_true",
                    help="progetto non fidato: non esegue strumenti che lanciano codice del progetto e "
                         "ignora [tests] in .tcv.toml")
@@ -662,10 +703,11 @@ def build_parser() -> argparse.ArgumentParser:
     fx = sub.add_parser("fix", help="corregge da solo cio' che ha una sola soluzione sicura (azioni GitHub, "
                                     "requisiti e immagini Docker senza versione), dopo aver mostrato le modifiche")
     fx.add_argument("path", nargs="?", default=".")
-    fx.add_argument("--only", help="solo queste regole: unpinned-action, unpinned-requirement, unpinned-base-image, "
-                                   "unpinned-compose-image")
+    fx.add_argument("--only", help="solo queste regole, separate da virgola (elenco: tcv describe correzioni.list)")
     fx.add_argument("--yes", action="store_true", help="applica senza chiedere")
     fx.add_argument("--dry-run", action="store_true", help="mostra le modifiche e non tocca niente")
+    fx.add_argument("--pr", action="store_true", help="le correzioni in un ramo nuovo con commit, push e pull request "
+                                                     "(serve una cartella senza modifiche non salvate)")
     fx.set_defaults(func=cmd_fix)
 
     pg = sub.add_parser("progetti", help="tutti i progetti in un posto: elenco, verifica di tutti, cruscotto")
@@ -703,6 +745,8 @@ def build_parser() -> argparse.ArgumentParser:
     ci_i.add_argument("path", nargs="?", default=".")
     ci_i.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
                       help="gravita' di sicurezza che fa fallire il job (default: mai)")
+    ci_i.add_argument("--runner", help="github (default), self-hosted o etichette separate da virgola")
+    ci_i.add_argument("--riutilizzabile", action="store_true", help="chiama il workflow riutilizzabile di TCV")
     ci_i.set_defaults(func=cmd_ci)
     ci_d = cis.add_parser("dependabot", help="scrive .github/dependabot.yml per gli ecosistemi del progetto")
     ci_d.add_argument("path", nargs="?", default=".")

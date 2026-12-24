@@ -1,0 +1,135 @@
+// LA VERIFICA: di tutti i progetti seguiti o di uno, con l'avanzamento. Ogni progetto e' un comando
+// `progetti.verifica progetto=<id>`, uno dopo l'altro: cosi' si vede a che punto si e', e si puo' fermare
+// dopo quello in corso senza perdere niente.
+import { Tema } from "../tema.slint";
+import { Stato, StatoVerifica } from "../stato.slint";
+import { Testata, Corpo, Bottone, Chip, Segmenti, Tendina, Etichetta, Sezione, Avanzamento } from "../comuni.slint";
+
+export component VistaVerifica inherits Rectangle {
+    VerticalLayout {
+        Testata {
+            titolo: "VERIFICA";
+            destra: StatoVerifica.in-corso ? "\{StatoVerifica.fatti} di \{StatoVerifica.totali}" : "";
+            nota: "Analizza confrontando con la volta prima e aggiorna report, storico e cruscotto. Salta i progetti invariati (stesso commit, verificati da meno di 20 ore) se non chiedi di rifarli. Può durare minuti per progetto.";
+        }
+        Corpo {
+            alto: dentro.preferred-height;
+            dentro := VerticalLayout {
+                padding: 24px;
+                padding-top: 18px;
+                spacing: 18px;
+                alignment: start;
+
+                // COSA VERIFICARE
+                Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: scelta.preferred-height;
+                    scelta := VerticalLayout {
+                        padding: 18px;
+                        spacing: 14px;
+                        Sezione { text: "COSA VERIFICARE"; }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            alignment: start;
+                            Segmenti {
+                                voci: ["TUTTI I PROGETTI", "UN PROGETTO"];
+                                scelta: StatoVerifica.modo;
+                                spento: StatoVerifica.in-corso;
+                                scelta-cambiata(i) => { StatoVerifica.modo = i; }
+                            }
+                            Tendina {
+                                width: 300px;
+                                alta: 30px;
+                                opzioni: Stato.nomi;
+                                scelta: StatoVerifica.progetto;
+                                spenta: StatoVerifica.modo == 0 || StatoVerifica.in-corso;
+                                scelta-cambiata(i) => { StatoVerifica.progetto = i; }
+                            }
+                            Chip {
+                                testo: "RIFAI ANCHE GLI INVARIATI";
+                                attivo: StatoVerifica.tutto;
+                                spento: StatoVerifica.in-corso;
+                                detto: "Riverifica anche i progetti che non sono cambiati dall'ultima volta (tutto=true)";
+                                premuto => { StatoVerifica.tutto = !StatoVerifica.tutto; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            if !StatoVerifica.in-corso: Bottone {
+                                testo: StatoVerifica.modo == 0 ? "VERIFICA TUTTI" : "VERIFICA";
+                                spento: Stato.progetti.length == 0;
+                                premuto => { StatoVerifica.avvia(); }
+                            }
+                            if StatoVerifica.in-corso: Bottone {
+                                testo: StatoVerifica.fermando ? "MI FERMO DOPO QUESTO…" : "FERMA DOPO QUESTO";
+                                secondario: true;
+                                spento: StatoVerifica.fermando;
+                                detto: "Finisce il progetto in corso (niente resta a metà) e non comincia il successivo";
+                                premuto => { StatoVerifica.ferma(); }
+                            }
+                        }
+                    }
+                }
+
+                // A CHE PUNTO SIAMO
+                if StatoVerifica.in-corso || StatoVerifica.esiti.length > 0: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: punto.preferred-height;
+                    punto := VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Sezione { text: StatoVerifica.in-corso ? "IN CORSO" : "FATTO"; }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            Text {
+                                text: "\{StatoVerifica.fatti} di \{StatoVerifica.totali}";
+                                color: Tema.bianco; font-size: 26px; font-weight: 800;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                spacing: 8px;
+                                Avanzamento {
+                                    quota: StatoVerifica.totali > 0 ? StatoVerifica.fatti / StatoVerifica.totali : 0;
+                                    colore: Tema.rosso;
+                                }
+                                if StatoVerifica.in-corso: HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: StatoVerifica.corrente; color: Tema.testo; font-size: 13px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+                                    Text { text: StatoVerifica.tempo; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 12px; font-weight: 600; }
+                                }
+                                if StatoVerifica.in-corso: Avanzamento { quota: -1; colore: Tema.azzurro; height: 2px; }
+                            }
+                        }
+                        for e in StatoVerifica.esiti: Rectangle {
+                            height: 36px;
+                            Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Text { text: e.nome; color: Tema.testo; font-size: 13px; font-weight: 700; width: 220px; vertical-alignment: center; overflow: elide; }
+                                Text {
+                                    text: e.testo;
+                                    color: e.tipo == 2 ? Tema.rosso-errore : e.tipo == 1 ? Tema.testo-spento : Tema.grigio-c7;
+                                    font-family: Tema.mono; font-size: 12px; font-weight: 600;
+                                    vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                                }
+                                Text { text: e.tempo; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+
+                Etichetta {
+                    text: "Dal terminale è lo stesso comando: tcv progetti.verifica (tutti) oppure tcv progetti.verifica progetto=<nome>";
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

@@ -104,7 +104,7 @@ si scrive niente e non si stampa niente.
 - `strumenti.scarica` scarica programmi che poi TCV esegue: chiedere prima alla persona. Controlla l'impronta di
   GitHub e non serve essere amministratore; con `--dry-run` scarica e controlla senza installare.
 - **Non sono comandi** (serve una persona): installare gli strumenti di sistema (`tcv setup` con winget, brew o pip
-  chiede conferma per ognuno) e guardare `tcv-report/report.html` nel browser.
+  chiede conferma per ognuno), guardare `tcv-report/report.html` nel browser e usare la finestra (`tcv finestra`).
 
 ### Domande sui dati (`py`)
 
@@ -150,7 +150,19 @@ Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, n
 
 ## Scelte di questo programma
 
-THE CODE VERIFIER non ha una finestra: i sottocomandi classici (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`)
+La finestra (`tcv finestra`, in Rust e Slint nella cartella `finestra/`, un eseguibile a parte come permette la 2.19)
+non ha logica sua: ogni bottone lancia un comando del registro con `tcv exec <comando> --json` (le letture con
+`tcv run - --json`, che non taglia), la tabella dei bottoni e' `BOTTONI` in `finestra/src/bottoni.rs`, e non scrive
+file da sola. Una volta al secondo guarda la firma (misura e ora) di `progetti.json` e dei file di stato di ogni
+progetto (la tabella qui sopra, piu' l'hook Git del progetto scelto) e si rilegge se cambiano: non di tutti i file
+della cartella, perche' la cartella dei dati e' il progetto, con migliaia di file e a volte in rete. Prima di un
+comando non serve rileggere: ogni comando e' un processo nuovo di tcv che legge lo stato dal disco; dopo, la finestra
+rilegge la vista e la firma riparte. Due cose da sapere: la verifica di tutti dalla finestra lancia `progetti.verifica
+progetto=<id>` un progetto alla volta (per mostrare l'avanzamento e fermarsi dopo quello in corso), quindi lascia un
+evento per progetto invece di uno solo; e per i progetti con i report fuori dalla loro cartella usa come `--data`
+la cartella `dati` di `progetti.read` (risultati, verdetti, scansioni) e la cartella del progetto per impostazioni
+e correzioni. I verdetti salvati in `dati` valgono alla verifica successiva del progetto.
+I sottocomandi classici (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`, `tcv finestra`)
 restano per le persone e la CI, e quelli che cambiano dati passano dagli stessi comandi del registro. Il controllo
 da fuori di THE COMMAND (`conformance/check.py`) trova in `conformance.json` solo il nome del programma: nessuna
 area di TCV si crea dal terminale su una cartella vuota (i risultati nascono da una scansione). In più: i

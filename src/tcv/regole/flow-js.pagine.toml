@@ -10,6 +10,10 @@
 #   dal preload con contextBridge. Un XSS nella pagina arriva cosi' al processo principale.
 # - net: il server contattato (risposte di fetch, axios, got, http.get, WebSocket).
 # - local: chi avvia il programma (process.argv, process.env, testo scritto nel terminale).
+# - discord: chiunque scriva su Discord, per i plugin di Vencord e dei client derivati: eventi di Flux
+#   (FluxDispatcher.subscribe, flux in definePlugin), messaggi passati da addMessageAccessory,
+#   addMessagePopoverButton, renderMessageAccessory, onMessageClick, menu dei messaggi. Conta per codice,
+#   programmi, file e HTML; le richieste di rete del client no.
 # L'analisi e' approssimata: un controllo che non riconosce lascia un falso allarme; il percorso dei dati e' nel
 # risultato, passo per passo.
 

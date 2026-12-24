@@ -238,63 +238,101 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
     out: list[Correzione] = []
     note: list[str] = []
     for rel in ctx.scan_files:
-        name = Path(rel).name
-        if is_workflow(rel):
-            if vuole("unpinned-action"):
-                out += _azioni(rel, _righe(root / rel), risolutori, note)
-            if vuole("checkout-token"):
-                out += _checkout_token(rel, _righe(root / rel), note)
-            if vuole("installazione-senza-versione"):
-                out += _installazioni(rel, _righe(root / rel), risolutori, note)
-            if vuole("template-injection"):
-                out += correzioni_workflow.iniezioni(rel, _righe(root / rel), Correzione, note, _blocchi_job)
-            if vuole("permessi-workflow"):
-                out += correzioni_workflow.permessi(rel, _righe(root / rel), Correzione, note, _blocchi_job)
-        elif rel.endswith(".py") and any(vuole(r) for r in (*correzioni_codice.REGOLE, *correzioni_sicurezza.REGOLE)):
-            try:
-                testo = (root / rel).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            if any(vuole(r) for r in correzioni_codice.REGOLE):
-                out += correzioni_codice.codice(rel, testo, Correzione, note, vuole)
-            if any(vuole(r) for r in correzioni_sicurezza.REGOLE):
-                out += correzioni_sicurezza.python(root, rel, testo, Correzione, note, vuole,
-                                                   segnalati(root).get(rel, []))
-        elif rel.endswith(correzioni_sicurezza.ESTENSIONI_JS) and any(vuole(r) for r in correzioni_sicurezza.REGOLE_JS):
-            try:
-                testo = (root / rel).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            out += correzioni_sicurezza.javascript(root, rel, testo, Correzione, note, vuole,
-                                                   segnalati(root).get(rel, []))
-        elif name.startswith("requirements") and name.endswith(".txt") and vuole("unpinned-requirement"):
-            out += _requisiti(rel, _righe(root / rel), risolutori, note)
-        elif (name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")) \
-                and vuole("unpinned-base-image"):
-            out += _immagini(rel, _righe(root / rel), risolutori, note, _FROM, "unpinned-base-image")
-        elif rel in ctx.iac.get("compose", []) and vuole("unpinned-compose-image"):
-            out += _immagini(rel, _righe(root / rel), risolutori, note, _IMAGE, "unpinned-compose-image")
-        elif rel.lower().endswith((".mq4", ".mq5", ".mqh")) and vuole("mql-esito-ignorato"):
-            out += _mql_esiti(rel, _righe(root / rel), note)
+        out += _proposte_file(root, rel, ctx, risolutori, vuole, note)
     if regole and "file-sensibili" in regole:  # solo su richiesta: cambia cosa contiene il repository
-        res = run(["git", "ls-files", "-z"], cwd=root, timeout=60) if which("git") else None
-        if res is not None and res.returncode == 0:
-            out += correzioni_codice.sensibili(root, [f for f in res.stdout.split("\0") if f], Correzione, note)
-        else:
-            note.append("file sensibili: non e' un repository git")
-    if vuole("dipendenze-senza-attesa"):
-        from tcv import correzioni_dipendenze
-        from tcv.tools.supplychain import controlla_attesa
-        out += correzioni_dipendenze.attese(root, controlla_attesa(ctx), Correzione, _righe, note)
-    if vuole("vulnerable-dependency"):
-        from tcv import correzioni_dipendenze
-
-        dip, note_dip = correzioni_dipendenze.proponi(root, risolutori.vulnerabilita(), Correzione, _righe)
-        out += dip
-        note += note_dip
+        out += _proposte_sensibili(root, note)
+    out += _proposte_dipendenze(root, ctx, risolutori, vuole, note)
     if any(vuole(r) for r in correzioni_strumenti.REGOLE):
         out += correzioni_strumenti.proponi(root, ctx, Correzione, note, vuole, regole, untrusted)
     return out, note
+
+
+def _proposte_file(root: Path, rel: str, ctx: ProjectContext, risolutori: Risolutori, vuole,
+                   note: list[str]) -> list[Correzione]:
+    """Le correzioni di un file, secondo il tipo: workflow, Python, JavaScript, poi i file di dichiarazioni."""
+    if is_workflow(rel):
+        return _proposte_workflow(root, rel, risolutori, vuole, note)
+    if rel.endswith(".py") and any(vuole(r) for r in (*correzioni_codice.REGOLE, *correzioni_sicurezza.REGOLE)):
+        return _proposte_python(root, rel, vuole, note)
+    if rel.endswith(correzioni_sicurezza.ESTENSIONI_JS) and any(vuole(r) for r in correzioni_sicurezza.REGOLE_JS):
+        testo = _testo_utf8(root, rel)
+        if testo is None:
+            return []
+        return correzioni_sicurezza.javascript(root, rel, testo, Correzione, note, vuole, segnalati(root).get(rel, []))
+    return _proposte_dichiarazioni(root, rel, ctx, risolutori, vuole, note)
+
+
+def _testo_utf8(root: Path, rel: str) -> str | None:
+    try:
+        return (root / rel).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _proposte_workflow(root: Path, rel: str, risolutori: Risolutori, vuole, note: list[str]) -> list[Correzione]:
+    out: list[Correzione] = []
+    if vuole("unpinned-action"):
+        out += _azioni(rel, _righe(root / rel), risolutori, note)
+    if vuole("checkout-token"):
+        out += _checkout_token(rel, _righe(root / rel), note)
+    if vuole("installazione-senza-versione"):
+        out += _installazioni(rel, _righe(root / rel), risolutori, note)
+    if vuole("template-injection"):
+        out += correzioni_workflow.iniezioni(rel, _righe(root / rel), Correzione, note, _blocchi_job)
+    if vuole("permessi-workflow"):
+        out += correzioni_workflow.permessi(rel, _righe(root / rel), Correzione, note, _blocchi_job)
+    return out
+
+
+def _proposte_python(root: Path, rel: str, vuole, note: list[str]) -> list[Correzione]:
+    testo = _testo_utf8(root, rel)
+    if testo is None:
+        return []
+    out: list[Correzione] = []
+    if any(vuole(r) for r in correzioni_codice.REGOLE):
+        out += correzioni_codice.codice(rel, testo, Correzione, note, vuole)
+    if any(vuole(r) for r in correzioni_sicurezza.REGOLE):
+        out += correzioni_sicurezza.python(root, rel, testo, Correzione, note, vuole, segnalati(root).get(rel, []))
+    return out
+
+
+def _proposte_dichiarazioni(root: Path, rel: str, ctx: ProjectContext, risolutori: Risolutori, vuole,
+                            note: list[str]) -> list[Correzione]:
+    """requirements, Dockerfile, compose e i sorgenti MQL."""
+    name = Path(rel).name
+    if name.startswith("requirements") and name.endswith(".txt") and vuole("unpinned-requirement"):
+        return _requisiti(rel, _righe(root / rel), risolutori, note)
+    if (name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")) \
+            and vuole("unpinned-base-image"):
+        return _immagini(rel, _righe(root / rel), risolutori, note, _FROM, "unpinned-base-image")
+    if rel in ctx.iac.get("compose", []) and vuole("unpinned-compose-image"):
+        return _immagini(rel, _righe(root / rel), risolutori, note, _IMAGE, "unpinned-compose-image")
+    if rel.lower().endswith((".mq4", ".mq5", ".mqh")) and vuole("mql-esito-ignorato"):
+        return _mql_esiti(rel, _righe(root / rel), note)
+    return []
+
+
+def _proposte_sensibili(root: Path, note: list[str]) -> list[Correzione]:
+    res = run(["git", "ls-files", "-z"], cwd=root, timeout=60) if which("git") else None
+    if res is not None and res.returncode == 0:
+        return correzioni_codice.sensibili(root, [f for f in res.stdout.split("\0") if f], Correzione, note)
+    note.append("file sensibili: non e' un repository git")
+    return []
+
+
+def _proposte_dipendenze(root: Path, ctx: ProjectContext, risolutori: Risolutori, vuole,
+                         note: list[str]) -> list[Correzione]:
+    from tcv import correzioni_dipendenze
+
+    out: list[Correzione] = []
+    if vuole("dipendenze-senza-attesa"):
+        from tcv.tools.supplychain import controlla_attesa
+        out += correzioni_dipendenze.attese(root, controlla_attesa(ctx), Correzione, _righe, note)
+    if vuole("vulnerable-dependency"):
+        dip, note_dip = correzioni_dipendenze.proponi(root, risolutori.vulnerabilita(), Correzione, _righe)
+        out += dip
+        note += note_dip
+    return out
 
 
 _MQL_ORDINE = re.compile(

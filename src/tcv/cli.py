@@ -327,6 +327,8 @@ def cmd_progetti(args) -> int:
         return _registry_command("progetti.togli", {"progetto": args.progetto}, Path.cwd())
     if azione == "verifica":
         params = {"progetto": args.progetto} if args.progetto else {}
+        if getattr(args, "tutto", False):
+            params["tutto"] = True
         code = _registry_command("progetti.verifica", params, Path.cwd())
     else:
         code = _registry_command("progetti.cruscotto", {}, Path.cwd())
@@ -417,8 +419,81 @@ def cmd_config(args) -> int:
     return 1 if args.strict and data["warnings"] else 0
 
 
+def cmd_dottore(args) -> int:
+    """Diagnosi: dove stanno i file, cosa manca, se gli strumenti scaricati sono ancora quelli installati."""
+    import shutil as _sh
+
+    from tcv import download, luoghi
+    print(f"THE CODE VERIFIER {__version__} (Python {sys.version.split()[0]}, {current_os()})")
+    problemi = 0
+    for nome, cartella in (("cartella di TCV", luoghi.base()), ("strumenti", luoghi.strumenti()),
+                           ("progetti", luoghi.progetti()), ("cache", luoghi.cache())):
+        try:
+            cartella.mkdir(parents=True, exist_ok=True)
+            prova = cartella / ".tcv-prova"
+            prova.write_text("x", encoding="utf-8")
+            prova.unlink()
+            stato = "scrivibile"
+        except OSError as exc:
+            stato, problemi = f"NON scrivibile ({exc.__class__.__name__})", problemi + 1
+        print(f"  {nome:<16} {cartella}  [{stato}]")
+    if "TCV_HOME" not in os.environ and current_os() == "windows":
+        print("  nota: dentro l'app di Claude AppData e' una copia privata; TCV_HOME sceglie una cartella normale")
+    for prog in ("git", "python", "node", "java", "go", "cargo", "dotnet"):
+        print(f"  {prog:<16} {'si' if _sh.which(prog) else 'no'}")
+    righe = tool_rows()
+    mancanti = [r["name"] for r in righe if r["state"] == "missing"]
+    print(f"  strumenti        {sum(1 for r in righe if r['state'] == 'ok')} pronti, {len(mancanti)} mancanti"
+          + (f" ({', '.join(mancanti[:8])}{' ...' if len(mancanti) > 8 else ''})" if mancanti else ""))
+    integrita = download.verifica_integrita()
+    alterati = [t for t, s in integrita.items() if s == "alterato"]
+    for tool, stato in sorted(integrita.items()):
+        if stato != "integro":
+            print(f"  {tool:<16} {stato}")
+    if alterati:
+        problemi += 1
+        print(f"  ATTENZIONE: {', '.join(alterati)} non sono piu' quelli scaricati: tcv setup --aggiorna li riscarica")
+    if args.rete:
+        try:
+            nuovi = download.aggiornamenti()
+        except Exception as exc:  # la rete puo' mancare: la diagnosi va avanti
+            nuovi = {}
+            print(f"  aggiornamenti    non controllati ({exc})")
+        for tool, (ora, ultima) in sorted(nuovi.items()):
+            print(f"  {tool:<16} {ora} -> {ultima} (tcv setup --aggiorna)")
+        res = run(["git", "ls-remote", "--tags", "https://github.com/Z0CC0/THE-CODE-VERIFIER.git"], timeout=60,
+                  env={"GIT_TERMINAL_PROMPT": "0"})
+        tag = sorted({ln.rsplit("/", 1)[-1].removesuffix("^{}") for ln in res.stdout.splitlines() if "refs/tags/v" in ln},
+                     key=lambda v: [int(x) for x in v.lstrip("v").split(".") if x.isdigit()])
+        if tag:
+            print(f"  TCV              questa {__version__}, ultima pubblicata {tag[-1].lstrip('v')}")
+    print("Tutto a posto." if not problemi else f"{problemi} problemi.")
+    return 0 if not problemi else 1
+
+
 def cmd_setup(args) -> int:
     from tcv.setup import execute, plan
+
+    if getattr(args, "aggiorna", False):
+        from tcv import download
+        from tcv.setup import _ask as _chiedi
+        nuovi = download.aggiornamenti()
+        if not nuovi:
+            print("Gli strumenti scaricati da TCV sono all'ultima versione.")
+            return 0
+        for tool, (ora, ultima) in sorted(nuovi.items()):
+            perche = f"{ora} -> {ultima}" if ora != ultima else f"{ora} (si riscarica per registrare l'impronta)"
+            if args.dry_run:
+                print(f"  {tool:<14} {perche}")
+                continue
+            if not args.yes and not _chiedi(f"Aggiornare {tool}: {perche}?"):
+                continue
+            try:
+                info = download.install(tool)
+                print(f"  {tool:<14} aggiornato a {info['versione']} (impronta controllata)")
+            except download.DownloadError as exc:
+                print(f"  {tool:<14} errore: {exc}")
+        return 0
 
     steps = plan(_split(args.only))
     if not steps:
@@ -596,6 +671,8 @@ def build_parser() -> argparse.ArgumentParser:
         px = pgs.add_parser(nome, help=aiuto)
         if nome == "verifica":
             px.add_argument("progetto", nargs="?")
+            px.add_argument("--tutto", action="store_true",
+                            help="riverifica anche i progetti invariati (stesso commit, verificati da poco)")
         px.add_argument("--apri", action="store_true", help="apre il cruscotto nel browser")
         px.set_defaults(func=cmd_progetti)
 
@@ -652,7 +729,13 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--only", help="solo questi strumenti, es. gitleaks,trivy")
     st.add_argument("--yes", action="store_true", help="installa senza chiedere conferma")
     st.add_argument("--dry-run", action="store_true", help="mostra i comandi senza eseguirli")
+    st.add_argument("--aggiorna", action="store_true",
+                    help="aggiorna gli strumenti scaricati da TCV che hanno una versione nuova")
     st.set_defaults(func=cmd_setup)
+
+    dt = sub.add_parser("dottore", help="controlla che TCV sia a posto: cartelle, strumenti, impronte, versione")
+    dt.add_argument("--rete", action="store_true", help="controlla anche le versioni nuove (usa la rete)")
+    dt.set_defaults(func=cmd_dottore)
 
     d = sub.add_parser("dashboard", help="grafico dell'andamento delle scansioni registrate")
     d.add_argument("path", nargs="?", default=".")
@@ -677,7 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "report", "config", "review", "setup", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

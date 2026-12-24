@@ -37,6 +37,8 @@ def _niente_scaricamenti(tmp_path_factory, monkeypatch):
     La CI che prova lo scaricamento vero imposta TCV_TOOLS_DIR e TCV_DOWNLOAD_TESTS=1."""
     import os
 
+    monkeypatch.setenv("TCV_CACHE", "0")  # i collaudi che provano la cache la accendono loro
+    monkeypatch.setenv("TCV_HOME", str(tmp_path_factory.mktemp("tcv-home")))
     from tcv import download
     if not os.environ.get("TCV_TOOLS_DIR"):
         monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path_factory.mktemp("strumenti")))

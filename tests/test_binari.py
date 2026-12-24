@@ -187,7 +187,8 @@ def test_capa_skips_large_files_and_says_so(tmp_path, monkeypatch):
     lanciati = []
 
     def finto_run(cmd, **kw):
-        lanciati.append(cmd[-1])
+        if "--version" not in cmd:
+            lanciati.append(cmd[-1])
         import json as _json
         return ProcResult(0, _json.dumps(CAPA_JSON), "", False)
     monkeypatch.setattr(capa, "run", finto_run)

@@ -22,6 +22,8 @@ def hook_script(fail_on: str, tools: str) -> str:
 # Blocca il commit se compaiono nuovi problemi di sicurezza >= {fail_on}.
 # Saltare una volta: git commit --no-verify
 BASE="tcv-report/report.json"
+# solo le regole di Opengrep incluse in TCV: niente download a ogni commit
+export TCV_REGOLE_INCLUSE=1
 if [ -f "$BASE" ]; then
   "{python}" -m tcv scan . --only {tools} --format json --out .git/tcv-hook --quiet --no-history --staged \\
     --baseline "$BASE" --fail-on {fail_on} --only-new

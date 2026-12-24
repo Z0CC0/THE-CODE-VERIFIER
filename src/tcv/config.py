@@ -67,7 +67,8 @@ ENV_VARS = {
     "TCV_FAIL_ON_TOOL_ERROR": ("esce con codice 3 se uno strumento fallisce", "bool"),
     "TCV_JOBS": ("strumenti eseguiti in parallelo", "int"),
     "TCV_TIMEOUT": ("secondi massimi per ogni strumento", "int"),
-    "TCV_CACHE": ("riusa i risultati degli strumenti se il progetto non e' cambiato", "bool"),
+    "TCV_CACHE": ("riusa i risultati degli strumenti se il progetto non e' cambiato (predefinito: si')", "bool"),
+    "TCV_REGOLE_INCLUSE": ("Opengrep solo con le regole di TCV, senza scaricare quelle del registro (piu' veloce)", "bool"),
     "TCV_UNTRUSTED": ("progetto non fidato: non esegue il codice del progetto", "bool"),
     "TCV_EXCLUDE": ("cartelle o glob in piu' da escludere, separati da virgola", "list"),
     "TCV_DISABLE": ("strumenti in piu' da non eseguire, separati da virgola", "list"),
@@ -112,8 +113,9 @@ check_untyped = true
 online = false
 
 [cache]
-# Riusa i risultati degli strumenti se nessun file del progetto e' cambiato.
-enabled = false
+# Riusa i risultati degli strumenti se nessun file del progetto e' cambiato (la chiave copre il contenuto di
+# ogni file, la versione dello strumento e le impostazioni). Acceso per impostazione predefinita.
+enabled = true
 # ttl_hours = 24
 
 [tests]
@@ -168,7 +170,7 @@ class Config:
     timeout: int = 1800
     jobs: int | None = None
     untrusted: bool = False
-    cache_enabled: bool = False
+    cache_enabled: bool = True             # la chiave copre il contenuto di ogni file: riusare e' sicuro
     cache_ttl_hours: float = 24.0
     cache_dir: str | None = None
     trivy_misconfig: str = "auto"          # auto: only when checkov is not installed
@@ -329,7 +331,7 @@ def _from_dict(data: dict) -> Config:
         timeout=_int(scan.get("timeout", 1800), "[scan].timeout", 10, 86400),
         jobs=_int(jobs, "[scan].jobs", 1, 64) if jobs is not None else None,
         untrusted=bool(scan.get("untrusted", False)),
-        cache_enabled=bool(cache.get("enabled", False)),
+        cache_enabled=bool(cache.get("enabled", True)),
         cache_ttl_hours=float(_int(cache.get("ttl_hours", 24), "[cache].ttl_hours", 1, 720)),
         cache_dir=cache.get("directory") or None,
         trivy_misconfig="auto" if misconfig == "auto" else ("on" if misconfig else "off"),
@@ -373,6 +375,9 @@ def apply_env(cfg: Config, env: Mapping[str, str]) -> None:
         cfg.timeout = _int(v, "TCV_TIMEOUT", 10, 86400)
     if (v := get("TCV_CACHE")) is not None:
         cfg.cache_enabled = _truthy("TCV_CACHE", v)
+    if (v := get("TCV_REGOLE_INCLUSE")) is not None and _truthy("TCV_REGOLE_INCLUSE", v):
+        from tcv.tools.semgrep import BUNDLED_RULES
+        cfg.semgrep_config, cfg.bundled_rules = [str(BUNDLED_RULES)], False
     if (v := get("TCV_UNTRUSTED")) is not None:
         cfg.untrusted = cfg.untrusted or _truthy("TCV_UNTRUSTED", v)
     if (v := get("TCV_EXCLUDE")) is not None:

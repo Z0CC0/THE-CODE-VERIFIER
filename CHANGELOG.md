@@ -10,6 +10,22 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.8] - 2026-12-24
+
+### In breve
+
+Gruppo 1 del piano di 103 punti: velocita' e manutenzione. La cache e' accesa, `tcv progetti verifica` salta i progetti invariati, capa analizza un programma grande una volta sola, e TCV sa dire se i suoi strumenti sono cambiati o vecchi.
+
+- **Velocita'** (97): la cache dei risultati e' accesa per impostazione predefinita; la chiave copre il contenuto di ogni file, la versione dello strumento e le impostazioni.
+- **Velocita'** (98): `tcv progetti verifica` salta i progetti con lo stesso commit, nessuna modifica, la stessa versione di TCV e una verifica di meno di 20 ore; `--tutto` (o `tutto=true`) per rifarli.
+- **Velocita'** (36): capa ricorda il risultato per impronta del file e versione: un programma grande (THE QUANT.exe) si analizza una volta, finche' non cambia.
+- **Strumenti** (101, 102): `tcv setup --aggiorna` aggiorna gli strumenti scaricati da TCV; TCV registra l'impronta di ogni eseguibile e `tcv dottore` dice se e' stato cambiato.
+- **Diagnosi** (76): nuovo `tcv dottore`: cartelle scrivibili, programmi presenti, strumenti mancanti, impronte; con `--rete` anche le versioni nuove di strumenti e TCV.
+- **Cartelle** (77): `TCV_HOME` sposta insieme strumenti, progetti e cache (utile dentro l'app di Claude).
+- **CI** (78): l'azione di TCV tiene in cache gli strumenti scaricati: meno tempo e meno minuti di Actions a ogni giro.
+- **Hook** (83): il pre-commit usa solo le regole di Opengrep incluse in TCV (`TCV_REGOLE_INCLUSE`), senza scaricare il registro a ogni commit.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.7] - 2026-12-24
 
 ### In breve

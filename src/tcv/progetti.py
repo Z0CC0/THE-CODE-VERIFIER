@@ -31,14 +31,8 @@ GITHUB = re.compile(r"^github:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$")
 
 
 def cartella() -> Path:
-    if os.environ.get("TCV_PROGETTI_DIR"):
-        return Path(os.environ["TCV_PROGETTI_DIR"]).expanduser()
-    if sys.platform.startswith("win"):
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-        return base / "THE-CODE-VERIFIER" / "progetti"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "THE-CODE-VERIFIER" / "progetti"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "the-code-verifier" / "progetti"
+    from tcv import luoghi
+    return luoghi.progetti()
 
 
 def file_elenco() -> Path:
@@ -122,6 +116,39 @@ def aggiorna_clone(progetto: dict) -> str:
     if res.returncode != 0:
         raise RuntimeError(f"git clone: {first_line(res.stderr) or res.returncode}")
     return "clonato"
+
+
+ORE_DI_VALIDITA = 20  # le basi delle vulnerabilita' cambiano ogni giorno: oltre, si riverifica comunque
+
+
+def invariato(percorso: Path) -> str | None:
+    """Perche' non serve riverificare il progetto, o None: stesso commit senza modifiche, stessa versione di
+    TCV, ultima verifica da meno di ORE_DI_VALIDITA ore."""
+    from datetime import datetime, timezone
+
+    from tcv import __version__
+    git = which("git")
+    if not git or not (percorso / ".git").exists():
+        return None
+    try:
+        righe = (percorso / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()
+        ultima = json.loads(next(r for r in reversed(righe) if r.strip()))
+        rep = json.loads((percorso / "tcv-report" / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, StopIteration):
+        return None
+    if ultima.get("tcv_version") != __version__ or rep.get("version") != __version__:
+        return None
+    try:
+        quando = datetime.fromisoformat(str(ultima.get("date")))
+    except ValueError:
+        return None
+    if (datetime.now(timezone.utc) - quando).total_seconds() > ORE_DI_VALIDITA * 3600:
+        return None
+    commit = run([git, "rev-parse", "--short", "HEAD"], cwd=percorso, timeout=30).stdout.strip()
+    sporco = run([git, "status", "--porcelain", "--untracked-files=no"], cwd=percorso, timeout=60).stdout.strip()
+    if not commit or commit != ultima.get("commit") or sporco:
+        return None
+    return f"invariato dal {str(ultima.get('date'))[:16].replace('T', ' ')} (commit {commit})"
 
 
 def riassunto(percorso: Path) -> dict:

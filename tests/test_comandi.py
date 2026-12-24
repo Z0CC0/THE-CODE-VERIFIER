@@ -493,7 +493,7 @@ def test_stato(dati, capsys):
     assert _io(capsys)[0].splitlines() == [
         f"tcv {__version__}", "risultati: 3", "verdetti: 1", "scansioni: 1", f"strumenti: {len(carica(dati).lista('strumenti'))}",
         "progetti: 1",
-        "settings: soglia=none solo_nuovi=false escludi=[] disattiva=[] cache=false timeout=1800",
+        "settings: soglia=none solo_nuovi=false escludi=[] disattiva=[] cache=true timeout=1800",
         "last event: 0"]
     assert cli(["status", "--json"]) == 0
     assert list(json.loads(_io(capsys)[0])) == ["program", "version", "areas", "settings", "skipped",

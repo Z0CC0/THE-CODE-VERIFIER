@@ -159,7 +159,13 @@ tcv setup             # elenca i mancanti e chiede conferma per ognuno
 tcv setup --dry-run   # mostra solo i comandi
 tcv setup --yes       # installa tutto senza chiedere
 tcv setup --only gitleaks,trivy
+tcv setup --aggiorna  # aggiorna gli strumenti scaricati da TCV che hanno una versione nuova
+tcv dottore           # cartelle, strumenti mancanti, impronte degli eseguibili (--rete: anche le versioni nuove)
 ```
+
+TCV ricorda l'impronta di ogni eseguibile che scarica: `tcv dottore` dice se nel frattempo e' cambiato (e
+`tcv setup --aggiorna` lo riscarica). Tutte le cartelle di TCV (strumenti, progetti, cache) si spostano insieme con
+`TCV_HOME`: utile dentro l'app di Claude, dove `AppData` e' una copia privata che il terminale non vede.
 
 Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
 
@@ -211,10 +217,11 @@ tcv progetti aggiungi C:\progetti\bot          # una cartella
 tcv progetti aggiungi github:Z0CC0/THE-QUANT    # un repository GitHub (clonato da TCV)
 tcv progetti verifica --apri                    # verifica tutti e apre il cruscotto
 tcv progetti verifica THE-QUANT                 # solo uno
+tcv progetti verifica --tutto                   # anche quelli invariati
 tcv progetti elenco                             # dal piu' a rischio
 ```
 
-L'elenco e' di TCV, non di un progetto: sta in `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti` (o `TCV_PROGETTI_DIR`). Un repository GitHub viene clonato li' con il git del computer e aggiornato prima di ogni verifica. Per ogni progetto `tcv progetti verifica` fa cio' che fa `tcv verifica` (confronto con la volta prima, report in `tcv-report/`, storico), poi scrive `cruscotto.html`: un progetto per riga, prima i piu' a rischio, con punteggi, problemi gravi, nuovi, da rivedere, l'esito del controllo della guida, l'andamento delle ultime verifiche e il link al report. Sotto, una scheda per progetto (aperte le tre piu' a rischio): come e' cambiata la sicurezza dall'ultima verifica, quanti problemi nuovi e risolti, **i tre da guardare per primi** (solo quelli che contano nel punteggio, in ordine di priorita') e **i comandi per sistemarli** (`tcv fix` se ci sono correzioni sicure, `tcv setup` per gli strumenti che mancano, la revisione dei risultati). Per i progetti su GitHub i comandi indicano la propria copia: quella di TCV si azzera a ogni verifica. `--untrusted` all'aggiunta per i progetti di cui non ci si fida.
+L'elenco e' di TCV, non di un progetto: sta in `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti` (o `TCV_PROGETTI_DIR`). Un repository GitHub viene clonato li' con il git del computer e aggiornato prima di ogni verifica. Per ogni progetto `tcv progetti verifica` fa cio' che fa `tcv verifica` (confronto con la volta prima, report in `tcv-report/`, storico), poi scrive `cruscotto.html`: un progetto per riga, prima i piu' a rischio, con punteggi, problemi gravi, nuovi, da rivedere, l'esito del controllo della guida, l'andamento delle ultime verifiche e il link al report. Sotto, una scheda per progetto (aperte le tre piu' a rischio): come e' cambiata la sicurezza dall'ultima verifica, quanti problemi nuovi e risolti, **i tre da guardare per primi** (solo quelli che contano nel punteggio, in ordine di priorita') e **i comandi per sistemarli** (`tcv fix` se ci sono correzioni sicure, `tcv setup` per gli strumenti che mancano, la revisione dei risultati). Per i progetti su GitHub i comandi indicano la propria copia: quella di TCV si azzera a ogni verifica. `--untrusted` all'aggiunta per i progetti di cui non ci si fida. Un progetto invariato (stesso commit senza modifiche, stessa versione di TCV, verificato da meno di 20 ore) non si riverifica: il cruscotto resta quello di prima e il comando lo dice (`invariati=...`).
 
 ### Correzioni automatiche: `tcv fix`
 
@@ -452,9 +459,9 @@ Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build s
 - `[tests]`, `[spotbugs] findsecbugs_jar` e `[cache] directory` di `.tcv.toml` vengono ignorati;
 - mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.
 
-### Cache (`--cache`)
+### Cache (accesa; `--no-cache` per spegnerla)
 
-Se nessun file del progetto e' cambiato, gli strumenti locali e deterministici (bandit, ruff, shellcheck, cppcheck, pmd, spotbugs, phpstan, psalm, rubocop, brakeman, flawfinder e gli interni) riusano il risultato precedente. Trivy, Opengrep, osv-scanner e pip-audit no: i loro database e le regole cambiano da soli. La cache sta fuori dal progetto (`%LOCALAPPDATA%\THE-CODE-VERIFIER\cache` su Windows, `~/Library/Caches` su macOS, `~/.cache` su Linux), scade dopo 24 ore e non e' mai un errore: una voce rovinata conta come assente.
+La cache e' accesa per impostazione predefinita (`[cache] enabled = false` o `TCV_CACHE=0` per spegnerla). Se nessun file del progetto e' cambiato, gli strumenti locali e deterministici (bandit, ruff, shellcheck, cppcheck, pmd, spotbugs, phpstan, psalm, rubocop, brakeman, flawfinder e gli interni) riusano il risultato precedente. Trivy, Opengrep, osv-scanner e pip-audit no: i loro database e le regole cambiano da soli. La cache sta fuori dal progetto (`%LOCALAPPDATA%\THE-CODE-VERIFIER\cache` su Windows, `~/Library/Caches` su macOS, `~/.cache` su Linux), scade dopo 24 ore e non e' mai un errore: una voce rovinata conta come assente.
 
 ### Pysa (opzionale)
 

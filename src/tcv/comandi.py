@@ -718,10 +718,14 @@ def _progetti_verifica(ctx, p):
 
     scelti = [p["progetto"]] if p.get("progetto") else list(ctx.lista("progetti"))
     fatti: list[tuple[dict, object, str | None]] = []
+    saltati: list[str] = []
     for pr in scelti:  # analisi ora (i cloni GitHub si aggiornano qui), report scritti da commit
         try:
             progetti.aggiorna_clone(pr)
             root = Path(pr["percorso"])
+            if not p.get("tutto") and progetti.invariato(root):
+                saltati.append(pr["nome"])
+                continue
             base = root / REPORT_DIR / "report.json"
             fatti.append((pr, scan(root, baseline_path=base if base.is_file() else None,
                                    untrusted=bool(pr.get("non_fidato"))), None))
@@ -748,11 +752,14 @@ def _progetti_verifica(ctx, p):
     parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else "errore") for pr, r, _ in fatti]
     errori = [f"{pr['nome']}: {e}" for pr, _, e in fatti if e]
     testo = f"verificati {sum(1 for _, r, _ in fatti if r is not None)} progetti " + (" ".join(parti) or "niente")
+    if saltati:
+        testo += f" invariati={','.join(saltati)}"
     return {"text": testo + (f" errori={len(errori)}" if errori else ""), "ids": [pr["id"] for pr, _, _ in fatti],
             "data": {"progetti": [{"id": pr["id"], "nome": pr["nome"],
                                    "sicurezza": r.scores.security if r is not None else None,
                                    "difetti": r.scores.quality if r is not None else None, "errore": e}
                                   for pr, r, e in fatti],
+                     "invariati": saltati,
                      "cruscotto": str(progetti.cartella() / "cruscotto.html")}}
 
 
@@ -1494,9 +1501,12 @@ definisci("progetti.togli", summary="toglie un progetto dall'elenco (i suoi file
           params={"progetto": _ref("progetto", "il progetto da togliere")},
           example={"progetto": "THE-QUANT"}, run=_progetti_togli)
 definisci("progetti.verifica", summary="verifica tutti i progetti (o uno) e aggiorna il cruscotto",
-          params={"progetto": {"type": "progetto", "help": "solo questo (default: tutti)"}},
+          params={"progetto": {"type": "progetto", "help": "solo questo (default: tutti)"},
+                  "tutto": {"type": "boolean", "help": "riverifica anche i progetti invariati"}},
           example={}, run=_progetti_verifica,
-          notes="Per ogni progetto: aggiorna il clone se e' su GitHub, analizza confrontando con la volta prima, "
+          notes="Salta i progetti invariati (stesso commit senza modifiche, stessa versione di TCV, verificati da "
+               "meno di 20 ore): tutto=true per rifarli. "
+               "Per ogni progetto: aggiorna il clone se e' su GitHub, analizza confrontando con la volta prima, "
                "scrive il suo tcv-report/ e lo storico, poi il cruscotto. Lancia gli strumenti: puo' durare "
                "minuti per progetto. Il cruscotto: dati.cruscotto.")
 definisci("progetti.cruscotto", summary="riscrive il cruscotto HTML dei progetti dai report che ci sono, senza analizzare",

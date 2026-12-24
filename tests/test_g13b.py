@@ -708,6 +708,33 @@ const g = crypto.createDecipheriv("aes-256-gcm", k, iv, { authTagLength: 16 });
                    ("cifra.js", "cifrario-debole", 8), ("cifra.js", "tag-corto", 6)]
 
 
+# ------------------------------------------------------------------ log (punto 15)
+def test_log_segreti(tmp_path):
+    _scrivi(tmp_path, {"app.py": """import logging
+log = logging.getLogger(__name__)
+def entra(utente, password, token_count, api_key, request):
+    log.info("utente %s password %s", utente, password)
+    log.debug(f"chiave {api_key}")
+    logging.warning("richiesta %s", request.headers)
+    log.info("token usati: %d", token_count)
+    log.info("password data: %s", bool(password))
+    print(password)
+    log.error("errore", extra={"password_hash": utente})
+""", "web.js": """console.log("accesso", user.password);
+logger.info(`token ${accessToken}`);
+console.log({ utente, refreshToken });
+console.log("lunghezza", password.length);
+console.log("header", req.headers);
+log.debug("ok " + mask(apiKey));
+this.logger.warn("segreto: " + clientSecret);
+""", "tests/test_app.py": """import logging
+logging.info("pw %s", password)
+"""})
+    out = sorted((f.path, f.line) for f in _lancia("log", tmp_path))
+    assert out == [("app.py", 4), ("app.py", 5), ("app.py", 6), ("web.js", 1), ("web.js", 2), ("web.js", 3),
+                   ("web.js", 5), ("web.js", 7)]
+
+
 # ------------------------------------------------------------------ eslint: no-unsanitized (punto 11)
 def test_eslint_plugin_html(tmp_path, monkeypatch):
     from tcv import pagine, setup

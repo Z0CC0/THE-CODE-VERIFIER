@@ -81,6 +81,22 @@ rules:
               - pattern: $DB.executemany($Q, ...)
               - pattern: $DB.executescript($Q)
           - focus-metavariable: $Q
+          # SQLAlchemy: select()/insert()... chains and bindparams() carry the
+          # data as bound parameters; text() and literal_column() are sinks below
+          - pattern-not: <... sqlalchemy.select(...) ...>
+          - pattern-not: <... sqlalchemy.insert(...) ...>
+          - pattern-not: <... sqlalchemy.update(...) ...>
+          - pattern-not: <... sqlalchemy.delete(...) ...>
+          - pattern-not: <... $T.bindparams(...) ...>
+          - pattern-not: <... sqlalchemy.text(...) ...>
+          - pattern-not: <... sqlalchemy.sql.text(...) ...>
+      - patterns:
+          - pattern-either:
+              - pattern: sqlalchemy.text($Q, ...)
+              - pattern: sqlalchemy.sql.text($Q, ...)
+              - pattern: sqlalchemy.literal_column($Q, ...)
+              - pattern: $MODEL.objects.raw($Q, ...)
+          - focus-metavariable: $Q
 
   - id: tcv-python-external-to-path
     mode: taint

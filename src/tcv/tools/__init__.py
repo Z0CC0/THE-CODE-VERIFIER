@@ -19,6 +19,7 @@ from tcv.tools.discord import Discord
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
 from tcv.tools.flow import Flow
+from tcv.tools.flow_js import FlowJS
 from tcv.tools.gitleaks import Gitleaks
 from tcv.tools.guida import Guida
 from tcv.tools.jscpd import Jscpd
@@ -72,9 +73,9 @@ def builtin_tools() -> list[Tool]:
         # on request: they contact services (secrets sent to be verified) or need Docker
         Trufflehog(), TrivyImmagini(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
-        Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(), Discord(),
-        Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(),
+        Secrets(), Flow(), FlowJS(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(),
+        Configurazioni(), Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(),
+        Discord(), Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(),
         # project test suite (opt-in)
         Tests(), Mutazioni(),
     ]

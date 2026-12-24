@@ -895,7 +895,7 @@ def _query_con_segnaposti(pezzi: list[str | ast.expr], segno) -> tuple[str, list
 def _sql(f: _File) -> None:
     driver = {segno for mod, segno in _DRIVER_PUNTO.items() if mod in f.alias.values()
               or any(v.startswith(mod + ".") for v in f.alias.values())}
-    for c, nome in f.chiamate():
+    for c, _nome in f.chiamate():
         if not (isinstance(c.func, ast.Attribute) and c.func.attr == "execute") or len(c.args) != 1 or c.keywords:
             continue
         arg = c.args[0]

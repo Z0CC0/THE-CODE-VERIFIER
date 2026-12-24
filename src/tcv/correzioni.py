@@ -25,7 +25,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from tcv import __version__, correzioni_codice, correzioni_sicurezza, correzioni_workflow
+from tcv import __version__, correzioni_codice, correzioni_sicurezza, correzioni_strumenti, correzioni_workflow
 from tcv.context import ProjectContext, build_context
 from tcv.runner import run, which
 from tcv.tools.supplychain import is_workflow
@@ -288,6 +288,8 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
         dip, note_dip = correzioni_dipendenze.proponi(root, risolutori.vulnerabilita(), Correzione, _righe)
         out += dip
         note += note_dip
+    if any(vuole(r) for r in correzioni_strumenti.REGOLE):
+        out += correzioni_strumenti.proponi(root, ctx, Correzione, note, vuole, regole, untrusted)
     return out, note
 
 

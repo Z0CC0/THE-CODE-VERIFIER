@@ -1,0 +1,30 @@
+# Pagine delle regole di hadolint (buone pratiche e sicurezza dei Dockerfile). Formato: vedi src/tcv/pagine.py.
+
+["*"]
+titolo = "Dockerfile da sistemare"
+significa = """
+hadolint controlla i Dockerfile e qui ha trovato una pratica sconsigliata. Le regole DL riguardano il
+Dockerfile (per esempio DL3007: immagine con il tag latest; DL3008: pacchetti apt senza versione); quelle SC
+sono difetti degli script nelle righe RUN, trovati con shellcheck. Il messaggio dice quale.
+"""
+perche = """
+Un Dockerfile cosi' costruisce ogni volta un'immagine diversa (latest e pacchetti senza versione cambiano da
+soli: una build che funzionava ieri oggi si rompe, o include una versione compromessa), oppure un'immagine piu'
+grande e meno sicura del necessario (per esempio un programma che gira come root).
+"""
+correggi = """
+Seguire l'indicazione del messaggio: di solito fissare le versioni (dell'immagine di partenza e dei pacchetti),
+non far girare il programma come root e pulire le cache nella stessa riga RUN. Le regole di livello style sono
+consigli: se non si applicano al progetto, si possono ignorare con una soppressione motivata.
+"""
+linguaggio = "dockerfile"
+sbagliato = '''
+FROM python:latest
+RUN pip install flask
+'''
+corretto = '''
+FROM python:3.13-slim
+RUN pip install --no-cache-dir flask==3.1.0
+# 65534 e' l'utente «nobody»: il programma non gira come root
+USER 65534
+'''

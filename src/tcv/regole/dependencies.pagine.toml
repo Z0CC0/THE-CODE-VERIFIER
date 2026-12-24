@@ -1,0 +1,254 @@
+# Pagine delle regole di dependencies (strumento interno: licenze, nomi sospetti, pacchetti abbandonati,
+# ritirati o deprecati). Formato: vedi src/tcv/pagine.py.
+# Le licenze: una pagina per famiglia (l'id e' license-<famiglia>); obbligano solo se il programma si distribuisce
+# o, per AGPL e SSPL, se si offre come servizio. Un pacchetto con una scelta di licenze che comprende MIT, Apache,
+# BSD o ISC non viene segnalato.
+
+[license-gpl]
+titolo = "Dipendenza con licenza GPL"
+significa = """
+Il progetto usa un pacchetto con licenza GPL, una licenza "copyleft forte": chi la usa deve condividere il
+proprio codice alle stesse condizioni.
+"""
+perche = """
+Se il programma viene distribuito o venduto (un installabile, un'app, un file dato ad altri), la GPL obbliga a
+pubblicare tutto il suo codice sorgente con licenza GPL. Per un programma chiuso o a pagamento e' un problema
+legale. Se il programma resta solo tuo e non lo dai a nessuno, non ci sono obblighi.
+"""
+correggi = """
+Se il programma non si distribuisce, nascondere il risultato con una soppressione motivata (tcv
+soppressioni.aggiungi). Altrimenti sostituire il pacchetto con uno a licenza permissiva (MIT, BSD, Apache), o
+accettare di pubblicare il programma con licenza GPL.
+"""
+
+[license-agpl]
+titolo = "Dipendenza con licenza AGPL"
+significa = """
+Il progetto usa un pacchetto con licenza AGPL: come la GPL, ma l'obbligo vale anche per i programmi usati
+attraverso la rete.
+"""
+perche = """
+Se altre persone usano il programma tramite la rete (un sito, un servizio, un bot), l'AGPL obbliga a offrire
+loro tutto il codice sorgente con licenza AGPL, anche senza distribuire niente. Molte aziende vietano del tutto
+le dipendenze AGPL.
+"""
+correggi = """
+Se il programma lo usi solo tu, in locale, non ci sono obblighi: nasconderlo con una soppressione motivata.
+Altrimenti sostituire il pacchetto con uno a licenza permissiva, comprare dall'autore una licenza commerciale se
+la offre, o pubblicare il programma con licenza AGPL.
+"""
+
+[license-lgpl]
+titolo = "Dipendenza con licenza LGPL"
+significa = """
+Il progetto usa un pacchetto con licenza LGPL, un copyleft "debole": gli obblighi riguardano la libreria, non
+il programma che la usa.
+"""
+perche = """
+Di solito non e' un problema: si puo' usare in un programma chiuso o a pagamento. Bisogna pero' condividere le
+modifiche fatte alla libreria stessa e permettere a chi riceve il programma di sostituirla con un'altra versione
+(per questo va tenuta come file separato, non fusa dentro il programma).
+"""
+correggi = """
+Non modificare la libreria, o pubblicare le modifiche; distribuirla come file a parte e citarne licenza e
+autori. Se queste condizioni vanno bene, nascondere il risultato con una soppressione motivata.
+"""
+
+[license-mpl]
+titolo = "Dipendenza con licenza MPL"
+significa = """
+Il progetto usa un pacchetto con licenza MPL (Mozilla Public License), un copyleft "debole" che vale file per
+file.
+"""
+perche = """
+Di solito non e' un problema: il resto del programma puo' avere qualsiasi licenza, anche chiusa. L'obbligo
+riguarda solo i file della libreria: se li modifichi e distribuisci il programma, quei file modificati vanno
+resi disponibili con licenza MPL.
+"""
+correggi = """
+Usare la libreria cosi' com'e', o pubblicare le modifiche ai suoi file, e citarne licenza e autori. Se va bene
+cosi', nascondere il risultato con una soppressione motivata (tcv soppressioni.aggiungi).
+"""
+
+[license-epl]
+titolo = "Dipendenza con licenza EPL"
+significa = """
+Il progetto usa un pacchetto con licenza EPL (Eclipse Public License), un copyleft "debole" simile alla MPL.
+"""
+perche = """
+Di solito non e' un problema per il resto del programma. Le modifiche fatte alla libreria, se il programma si
+distribuisce, vanno rese disponibili con licenza EPL.
+"""
+correggi = """
+Usare la libreria cosi' com'e', o pubblicare le modifiche, e citarne licenza e autori. Se va bene cosi',
+nascondere il risultato con una soppressione motivata.
+"""
+
+[license-sspl]
+titolo = "Dipendenza con licenza SSPL"
+significa = """
+Il progetto usa un pacchetto con licenza SSPL (Server Side Public License), quella scelta per esempio da
+MongoDB. Non e' considerata una licenza open source.
+"""
+perche = """
+Se offri il programma come servizio ad altri, la SSPL obbliga a pubblicare il codice di tutto il servizio,
+compresi gli strumenti per farlo girare (gestione, monitoraggio, backup). In pratica impedisce di costruirci un
+servizio chiuso.
+"""
+correggi = """
+Se lo usi solo tu, in locale, nascondere il risultato con una soppressione motivata. Altrimenti sostituire il
+pacchetto (molti hanno un'alternativa con licenza aperta) o comprare dall'autore una licenza commerciale.
+"""
+
+[license-cc-by-nc]
+titolo = "Dipendenza che vieta l'uso commerciale (CC BY-NC)"
+significa = """
+Il progetto usa un pacchetto con una licenza Creative Commons "non commerciale" (CC BY-NC).
+"""
+perche = """
+La licenza vieta di usarlo per guadagnare: vendere il programma, metterlo in un prodotto a pagamento, usarlo in
+un servizio che porta soldi. Farlo comunque e' una violazione della licenza.
+"""
+correggi = """
+Se il programma non avra' mai un uso commerciale, nascondere il risultato con una soppressione motivata.
+Altrimenti sostituire il pacchetto, o chiedere all'autore una licenza per l'uso commerciale.
+"""
+
+[license-non-commerciale]
+titolo = "Dipendenza che vieta l'uso commerciale"
+significa = """
+La licenza di un pacchetto usato dal progetto dice che e' permesso solo l'uso non commerciale.
+"""
+perche = """
+Vendere il programma, metterlo in un prodotto a pagamento o usarlo per lavoro puo' violare la licenza.
+"""
+correggi = """
+Leggere la licenza del pacchetto per capire cosa vieta esattamente. Se il programma non avra' mai un uso
+commerciale, nascondere il risultato con una soppressione motivata; altrimenti sostituire il pacchetto o
+chiedere all'autore una licenza commerciale.
+"""
+
+[possible-typosquat]
+titolo = "Nome di pacchetto quasi uguale a uno molto diffuso"
+significa = """
+Il nome di una dipendenza differisce di una sola lettera da quello di un pacchetto molto usato (per esempio
+reqests invece di requests).
+"""
+perche = """
+E' un trucco noto (typosquatting, cioe' sfruttare gli errori di battitura): qualcuno pubblica un pacchetto con
+un nome quasi giusto e dentro mette codice che ruba password e chiavi appena lo si installa. Basta un errore di
+battitura in un comando o in un file per installarlo.
+"""
+correggi = """
+Controllare il nome sul registro (pypi.org, npmjs.com): se era un errore, correggerlo e, se il pacchetto
+sbagliato e' gia' stato installato, considerare compromessi i segreti del computer. Ci sono anche pacchetti
+onesti con nomi vicini (dask e' una libreria seria, e differisce di una lettera da dash): se e' quello che
+volevi, nascondere il risultato con una soppressione motivata.
+"""
+linguaggio = "testo"
+sbagliato = '''
+reqests==2.32.3
+'''
+corretto = '''
+requests==2.32.3
+'''
+
+[versione-recente]
+titolo = "Versione di una dipendenza pubblicata da pochi giorni"
+significa = """
+Il progetto usa una versione di un pacchetto pubblicata meno di 7 giorni fa (il dato arriva da deps.dev).
+"""
+perche = """
+Quando l'account di chi mantiene un pacchetto viene rubato, la versione malevola di solito viene scoperta e
+ritirata nei primi giorni. Chi la installa subito e' quello che la prende.
+"""
+correggi = """
+Se la versione nuova non serve con urgenza (per esempio per correggere una vulnerabilita'), restare sulla
+precedente e aggiornare dopo una settimana. Alcuni gestori di pacchetti hanno un'impostazione che installa solo
+versioni pubblicate da almeno qualche giorno (per esempio minimumReleaseAge in pnpm).
+"""
+
+[deprecated-package]
+titolo = "Dipendenza dichiarata deprecata dagli autori"
+significa = """
+Gli autori di un pacchetto usato dal progetto lo hanno dichiarato deprecato: consigliano di non usarlo piu'.
+"""
+perche = """
+Un pacchetto deprecato non riceve piu' correzioni: le vulnerabilita' scoperte da qui in avanti restano aperte, e
+prima o poi smette di funzionare con le versioni nuove del linguaggio o delle altre librerie.
+"""
+correggi = """
+Leggere il messaggio degli autori (per npm: npm view nome-pacchetto deprecated), che di solito indica cosa usare
+al suo posto: una versione nuova, un altro pacchetto o una funzione ormai inclusa nel linguaggio. Poi sostituirlo
+e provare il programma.
+"""
+
+[script-di-installazione]
+titolo = "Dipendenza che esegue uno script quando si installa"
+significa = """
+Un pacchetto npm del progetto (lo dice package-lock.json) esegue un proprio script durante npm install.
+"""
+perche = """
+E' il modo in cui agisce un pacchetto compromesso: lo script gira sul tuo computer, con i tuoi permessi, appena
+lo installi, prima ancora di usare il programma. Molti pacchetti onesti lo fanno per scaricare o compilare un
+loro programma (electron, esbuild, sharp): per questo e' solo un'informazione.
+"""
+correggi = """
+Controllare che i pacchetti con uno script siano quelli che ti aspetti. Un pacchetto piccolo e sconosciuto con
+uno script merita uno sguardo alla voce scripts del suo package.json. Con npm install --ignore-scripts nessuno
+script parte (ma i pacchetti che ne hanno bisogno possono non funzionare); pnpm dalla versione 10 li esegue
+solo per i pacchetti permessi uno per uno.
+"""
+
+[yanked-version]
+titolo = "Versione di una dipendenza ritirata dagli autori"
+significa = """
+Il progetto usa una versione di un pacchetto Python che gli autori hanno ritirato da PyPI (yanked).
+"""
+perche = """
+Una versione si ritira quando ha un difetto grave: dati rovinati, un problema di sicurezza, un'installazione
+rotta. Resta scaricabile solo per chi la chiede esattamente, ma non andrebbe usata.
+"""
+correggi = """
+Leggere il motivo del ritiro (e' nel messaggio, se gli autori lo hanno scritto) e passare a un'altra versione,
+di solito quella subito dopo.
+"""
+linguaggio = "testo"
+sbagliato = '''
+pacchetto==1.4.0
+'''
+corretto = '''
+pacchetto==1.4.1
+'''
+
+[pubblicatore-cambiato]
+titolo = "Versione pubblicata da un account diverso dal solito"
+significa = """
+L'ultima versione usata di un pacchetto npm e' stata pubblicata da un account diverso da quello che aveva
+pubblicato la versione prima.
+"""
+perche = """
+Puo' essere normale (un nuovo membro del gruppo, un cambio di chi lo mantiene), ma e' anche cio' che si vede
+quando un account viene rubato o un pacchetto passa a qualcuno con cattive intenzioni, come e' successo con
+alcuni pacchetti molto usati.
+"""
+correggi = """
+Guardare il repository del pacchetto: se il nuovo pubblicatore compare tra chi lo mantiene e la versione ha
+le sue note di rilascio, va bene e si puo' nascondere il risultato con una soppressione motivata. Se non si
+capisce chi sia, restare sulla versione precedente finche' non e' chiaro.
+"""
+
+[possibly-abandoned]
+titolo = "Dipendenza che non riceve aggiornamenti da anni"
+significa = """
+Di un pacchetto usato dal progetto non esce una versione nuova da piu' di due anni.
+"""
+perche = """
+Se qualcuno scopre una vulnerabilita', probabilmente nessuno la correggera'. Puo' anche essere un falso allarme:
+le librerie piccole e finite possono restare ferme per anni senza problemi.
+"""
+correggi = """
+Guardare il repository del pacchetto: se ci sono problemi di sicurezza aperti senza risposta, cercare un
+sostituto mantenuto o una copia aggiornata da altri (un fork). Se la libreria e' piccola e funziona, si puo'
+tenere e nascondere il risultato con una soppressione motivata. Non e' urgente.
+"""

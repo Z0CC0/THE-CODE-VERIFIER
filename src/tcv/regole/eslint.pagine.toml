@@ -1,0 +1,464 @@
+# Pagine delle regole di ESLint (JavaScript e TypeScript).
+# Formato: vedi src/tcv/pagine.py. Le chiavi con / o @ vanno tra virgolette.
+
+["*"]
+titolo = "Problema nel codice JavaScript o TypeScript"
+significa = """
+ESLint ha trovato nel codice uno schema che di solito e' un errore. Con la configurazione ESLint del progetto le
+regole sono quelle scelte nel progetto; senza (o con un progetto non fidato) TCV usa solo regole che trovano
+difetti veri, nessuna di stile. Il nome della regola nel risultato dice di cosa si tratta; parse-error vuol dire
+che ESLint non e' riuscito a leggere il file.
+"""
+perche = """
+Ogni regola guarda un errore tipico: codice che non viene mai eseguito, valori sovrascritti per sbaglio, confronti
+che non fanno cio' che sembra. Quando il codice arriva a quel punto puo' fermarsi o fare la cosa sbagliata.
+"""
+correggi = """
+Leggere il messaggio e la riga indicata; la documentazione della regola, cercando il suo nome, mostra esempi
+giusti e sbagliati. Se in quel punto lo schema e' voluto, segnare la riga con il motivo
+(// tcv: ignore[nome-regola] seguito dal motivo).
+"""
+
+["no-fallthrough"]
+titolo = "case di uno switch che prosegue nel successivo"
+significa = """
+In uno switch un case finisce senza break (o return, throw): il codice continua ed esegue anche il case dopo.
+"""
+perche = """
+Quasi sempre e' una dimenticanza: per un valore si eseguono due azioni invece di una (per esempio si salva e poi
+si chiude anche quando si voleva solo salvare). Quando invece e' voluto, chi legge non lo capisce.
+"""
+correggi = """
+Aggiungere break alla fine del case. Se proseguire e' voluto, scriverlo con un commento // falls through subito
+prima del case successivo: ESLint lo accetta.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+switch (azione) {
+  case "salva":
+    salva();
+  case "chiudi":
+    chiudi();
+    break;
+}
+'''
+corretto = '''
+switch (azione) {
+  case "salva":
+    salva();
+    break;
+  case "chiudi":
+    chiudi();
+    break;
+}
+'''
+
+["no-unreachable-loop"]
+titolo = "Ciclo che fa sempre un solo giro"
+significa = """
+Il corpo del ciclo esce sempre al primo giro (con return, break o throw in ogni caso), quindi il ciclo non ripete
+mai niente.
+"""
+perche = """
+Di solito il return o il break e' nel posto sbagliato: si voleva controllare tutti gli elementi e invece si guarda
+solo il primo.
+"""
+correggi = """
+Mettere il return dentro un if o spostarlo dopo il ciclo. Se serve davvero solo il primo elemento, scriverlo senza
+ciclo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function tuttiValidi(voci) {
+  for (const voce of voci) {
+    return voce.valida;
+  }
+  return true;
+}
+'''
+corretto = '''
+function tuttiValidi(voci) {
+  for (const voce of voci) {
+    if (!voce.valida) return false;
+  }
+  return true;
+}
+'''
+
+["no-cond-assign"]
+titolo = "Assegnazione al posto di un confronto in una condizione"
+significa = """
+Dentro un if, while o for c'e' un = (che assegna) dove di solito si vuole un confronto (===).
+"""
+perche = """
+La condizione non confronta: cambia il valore della variabile e poi controlla il valore nuovo, che spesso e'
+sempre vero. Il ramo gira sempre e la variabile viene rovinata.
+"""
+correggi = """
+Usare === per confrontare. Se l'assegnazione e' voluta (per esempio while ((m = re.exec(testo))) per scorrere i
+risultati), metterla tra due parentesi: cosi' ESLint capisce che e' voluta.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+if (stato = "pronto") {
+  avvia();
+}
+'''
+corretto = '''
+if (stato === "pronto") {
+  avvia();
+}
+'''
+
+["no-unreachable"]
+titolo = "Codice che non viene mai eseguito"
+significa = """
+Ci sono istruzioni dopo un return, throw, break o continue nello stesso blocco: non possono mai essere eseguite.
+"""
+perche = """
+Spesso e' un errore: un return messo troppo presto (magari per una prova) fa saltare il resto della funzione, per
+esempio il salvataggio dei dati.
+"""
+correggi = """
+Se il codice sotto deve girare, spostare o togliere il return; altrimenti togliere il codice morto.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function salva(dati) {
+  return;
+  fs.writeFileSync("dati.json", JSON.stringify(dati));
+}
+'''
+corretto = '''
+function salva(dati) {
+  fs.writeFileSync("dati.json", JSON.stringify(dati));
+}
+'''
+
+["no-ex-assign"]
+titolo = "Errore del catch sovrascritto"
+significa = """
+Dentro un blocco catch il codice assegna un nuovo valore alla variabile dell'errore (catch (e) { e = ... }).
+"""
+perche = """
+L'errore originale si perde: il suo messaggio e la riga dove e' nato non si possono piu' leggere, e chi indaga
+vede solo il valore nuovo.
+"""
+correggi = """
+Usare una variabile nuova. Per aggiungere informazioni, creare un nuovo Error con l'originale come causa
+(new Error("...", { cause: e })).
+"""
+linguaggio = "javascript"
+sbagliato = '''
+try {
+  leggiConfig();
+} catch (e) {
+  e = new Error("configurazione non valida");
+  throw e;
+}
+'''
+corretto = '''
+try {
+  leggiConfig();
+} catch (e) {
+  throw new Error("configurazione non valida", { cause: e });
+}
+'''
+
+["no-async-promise-executor"]
+titolo = "new Promise con una funzione async dentro"
+significa = """
+Il codice crea una Promise passandole una funzione async (new Promise(async (resolve, reject) => ...)).
+"""
+perche = """
+Se dentro quella funzione avviene un errore, la Promise non lo riceve: resta in attesa per sempre e l'errore si
+perde o compare solo come avviso di "unhandled rejection". Di solito la Promise intorno non serve nemmeno.
+"""
+correggi = """
+Scrivere direttamente una funzione async che restituisce il valore (usando await), senza new Promise.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function caricaUtente(id) {
+  return new Promise(async (resolve) => {
+    const risposta = await fetch(`/utenti/${id}`);
+    resolve(await risposta.json());
+  });
+}
+'''
+corretto = '''
+async function caricaUtente(id) {
+  const risposta = await fetch(`/utenti/${id}`);
+  return risposta.json();
+}
+'''
+
+["no-sparse-arrays"]
+titolo = "Array con un buco (due virgole di fila)"
+significa = """
+Un array scritto nel codice contiene due virgole di fila ([1, , 3]): in mezzo c'e' un posto vuoto.
+"""
+perche = """
+Quasi sempre e' un errore di battitura (un valore cancellato, una virgola in piu'): l'array ha un elemento vuoto,
+la lunghezza non e' quella che si crede e metodi come forEach saltano quel posto.
+"""
+correggi = """
+Togliere la virgola in piu', o scrivere il valore che manca (anche undefined, se il vuoto e' voluto).
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const colonne = ["data", , "prezzo"];
+'''
+corretto = '''
+const colonne = ["data", "prezzo"];
+'''
+
+["no-dupe-class-members"]
+titolo = "Metodo definito due volte nella stessa classe"
+significa = """
+Una classe ha due metodi (o proprieta') con lo stesso nome.
+"""
+perche = """
+Vince l'ultimo e il primo sparisce in silenzio: il codice chiama un metodo diverso da quello che si crede di aver
+scritto.
+"""
+correggi = """
+Rinominare uno dei due, oppure togliere quello in piu'.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+class Grafico {
+  disegna() { return "versione vecchia"; }
+  disegna() { return "versione nuova"; }
+}
+'''
+corretto = '''
+class Grafico {
+  disegna() { return "versione nuova"; }
+}
+'''
+
+["no-import-assign"]
+titolo = "Assegnazione a un valore importato"
+significa = """
+Il codice assegna un nuovo valore a un nome importato con import (o a una sua proprieta', se l'import e'
+import * as).
+"""
+perche = """
+I nomi importati sono di sola lettura: l'assegnazione fa fermare il programma con TypeError (Assignment to
+constant variable) oppure non ha effetto, secondo come gira il codice.
+"""
+correggi = """
+Usare una variabile locale con un altro nome; se il modulo deve cambiare un suo valore, fargli esportare una
+funzione che lo cambia.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+import { soglia } from "./config.js";
+soglia = 10;
+'''
+corretto = '''
+import { soglia } from "./config.js";
+const sogliaUsata = Math.max(soglia, 10);
+'''
+
+["no-redeclare"]
+titolo = "Variabile dichiarata due volte"
+significa = """
+La stessa variabile viene dichiarata due volte con var (o una funzione ha lo stesso nome di una variabile) nello
+stesso blocco.
+"""
+perche = """
+La seconda dichiarazione non crea una variabile nuova: riusa e sovrascrive la prima, e un valore che si credeva
+separato va perso.
+"""
+correggi = """
+Usare nomi diversi, oppure togliere var dalla seconda se si voleva solo assegnare. Meglio ancora usare let e
+const, che non permettono di dichiarare due volte lo stesso nome.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+var totale = 0;
+var totale = calcolaSconto();
+'''
+corretto = '''
+let totale = 0;
+const sconto = calcolaSconto();
+'''
+
+["no-undef"]
+titolo = "Variabile mai dichiarata"
+significa = """
+Il codice usa un nome che non e' dichiarato da nessuna parte (con const, let, var, function o import) e che
+ESLint non conosce come variabile globale.
+"""
+perche = """
+Se il nome davvero non esiste, il programma si ferma con ReferenceError (... is not defined) quando arriva a
+quella riga; spesso e' un nome scritto male. Puo' essere un falso allarme se la configurazione di ESLint non sa
+dove gira il codice (browser o Node) e quindi non conosce i suoi globali, come window o process.
+"""
+correggi = """
+Correggere il nome o aggiungere l'import mancante. Se e' un globale legittimo, dichiararlo nella configurazione di
+ESLint (languageOptions.globals) o con un commento /* global nome */ in cima al file.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function totale(prezzi) {
+  return prezzi.reduce((a, b) => a + b, 0) * aliquotaIva;
+}
+'''
+corretto = '''
+const aliquotaIva = 1.22;
+function totale(prezzi) {
+  return prezzi.reduce((a, b) => a + b, 0) * aliquotaIva;
+}
+'''
+
+["no-eval"]
+titolo = "Codice eseguito con eval"
+significa = """
+Il codice usa eval(), che esegue come JavaScript un testo costruito mentre il programma gira.
+"""
+perche = """
+Se il testo contiene dati arrivati da fuori (un campo di un modulo, un parametro dell'indirizzo, un messaggio),
+chi li sceglie puo' far eseguire qualunque codice: nel browser rubare la sessione, in Node o in Electron leggere
+file e avviare programmi.
+"""
+correggi = """
+Per leggere dati usare JSON.parse; per scegliere un'azione per nome usare un oggetto che associa nomi a funzioni.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const impostazioni = eval("(" + testo + ")");
+'''
+corretto = '''
+const impostazioni = JSON.parse(testo);
+'''
+
+["no-implied-eval"]
+titolo = "Codice passato come testo a setTimeout o setInterval"
+significa = """
+setTimeout o setInterval ricevono una stringa invece di una funzione: il testo viene eseguito come codice, come
+con eval.
+"""
+perche = """
+Stessi rischi di eval: se nel testo finisce un dato arrivato da fuori, viene eseguito. In piu' gli errori di
+battitura si scoprono solo quando scatta il timer.
+"""
+correggi = """
+Passare una funzione invece di un testo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+setTimeout("aggiorna(" + id + ")", 1000);
+'''
+corretto = '''
+setTimeout(() => aggiorna(id), 1000);
+'''
+
+["no-new-func"]
+titolo = "Funzione creata da un testo (new Function)"
+significa = """
+Il codice crea una funzione a partire da un testo, con new Function(...) o Function(...).
+"""
+perche = """
+E' come eval: il testo diventa codice eseguibile, e se contiene dati arrivati da fuori chi li sceglie puo' far
+eseguire qualunque cosa.
+"""
+correggi = """
+Scrivere la funzione normalmente. Se serve scegliere un comportamento al volo, usare un oggetto di funzioni gia'
+scritte.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const calcola = new Function("a", "b", "return a " + operatore + " b");
+'''
+corretto = '''
+const OPERAZIONI = { "+": (a, b) => a + b, "*": (a, b) => a * b };
+const calcola = OPERAZIONI[operatore];
+'''
+
+["@typescript-eslint/no-unsafe-declaration-merging"]
+titolo = "Classe e interfaccia con lo stesso nome"
+significa = """
+Nello stesso file ci sono una class e una interface con lo stesso nome. TypeScript le fonde: per lui la classe ha
+anche i campi dell'interfaccia.
+"""
+perche = """
+TypeScript crede che la classe abbia quei campi, ma nessuno li crea davvero: il compilatore non segnala niente e,
+quando il programma gira, valgono undefined.
+"""
+correggi = """
+Dare all'interfaccia un nome diverso e dire che la classe la implementa (class Finestra implements
+OpzioniFinestra): cosi' TypeScript controlla che i campi ci siano davvero.
+"""
+linguaggio = "typescript"
+sbagliato = '''
+interface Finestra {
+  titolo: string;
+}
+class Finestra {
+  apri() {}
+}
+'''
+corretto = '''
+interface OpzioniFinestra {
+  titolo: string;
+}
+class Finestra implements OpzioniFinestra {
+  titolo = "";
+  apri() {}
+}
+'''
+
+["@typescript-eslint/no-non-null-asserted-optional-chain"]
+titolo = "?. seguito da ! sullo stesso valore"
+significa = """
+Il codice usa ?. (che restituisce undefined se il valore manca) e subito dopo ! (che dice a TypeScript "qui non
+e' mai undefined"), come in utente?.nome!.
+"""
+perche = """
+Le due cose si contraddicono: se il valore manca il risultato e' undefined, ma con ! TypeScript smette di
+controllarlo, e il programma si ferma piu' avanti (Cannot read properties of undefined).
+"""
+correggi = """
+Decidere cosa fare quando il valore manca: un valore di riserva con ?? oppure un controllo esplicito. Se il valore
+c'e' sempre, togliere ?. e usare il punto normale.
+"""
+linguaggio = "typescript"
+sbagliato = '''
+const nome: string = utente?.nome!;
+'''
+corretto = '''
+const nome: string = utente?.nome ?? "ospite";
+'''
+
+["react-hooks/exhaustive-deps"]
+titolo = "Hook di React con dipendenze mancanti (o regola non trovata)"
+significa = """
+La regola controlla che useEffect, useCallback e useMemo elenchino fra le dipendenze tutti i valori che usano.
+
+Se invece il messaggio dice "Definition for rule 'react-hooks/exhaustive-deps' was not found", non e' un difetto
+del codice: un commento // eslint-disable-next-line nomina questa regola, ma il plugin di React non e' caricato.
+Succede quando TCV usa le sue regole perche' il progetto non ha una configurazione di ESLint o non e' fidato.
+"""
+perche = """
+Con una dipendenza mancante l'hook usa un valore vecchio: per esempio continua a mostrare i dati dell'utente
+precedente dopo che e' cambiato. Il caso "regola non trovata" non ha conseguenze sul programma.
+"""
+correggi = """
+Aggiungere all'elenco delle dipendenze i valori usati dentro l'hook (o spostare dentro l'hook le funzioni che
+usa). Per "regola non trovata" non c'e' niente da correggere nel codice: il messaggio sparisce con una
+configurazione ESLint del progetto che carica eslint-plugin-react-hooks, oppure si sopprime con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+useEffect(() => {
+  carica(utenteId);
+}, []);
+'''
+corretto = '''
+useEffect(() => {
+  carica(utenteId);
+}, [utenteId]);
+'''

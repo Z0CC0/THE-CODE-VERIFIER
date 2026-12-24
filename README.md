@@ -244,6 +244,30 @@ tcv progetti elenco                             # dal piu' a rischio
 
 L'elenco e' di TCV, non di un progetto: sta in `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti` (o `TCV_PROGETTI_DIR`). Un repository GitHub viene clonato li' con il git del computer e aggiornato prima di ogni verifica. Per ogni progetto `tcv progetti verifica` fa cio' che fa `tcv verifica` (confronto con la volta prima, report in `tcv-report/`, storico), poi scrive `cruscotto.html`: un progetto per riga, prima i piu' a rischio, con punteggi, problemi gravi, nuovi, da rivedere, l'esito del controllo della guida, l'andamento delle ultime verifiche e il link al report. Sotto, una scheda per progetto (aperte le tre piu' a rischio): come e' cambiata la sicurezza dall'ultima verifica, quanti problemi nuovi e risolti, **i tre da guardare per primi** (solo quelli che contano nel punteggio, in ordine di priorita') e **i comandi per sistemarli** (`tcv fix` se ci sono correzioni sicure, `tcv setup` per gli strumenti che mancano, la revisione dei risultati). Per i progetti su GitHub i comandi indicano la propria copia: quella di TCV si azzera a ogni verifica. `--untrusted` all'aggiunta per i progetti di cui non ci si fida. Per una **cartella** TCV non scrive niente nel progetto: report e storico stanno nella sua cartella (`--report-dentro` per il contrario). Vanno bene anche le cartelle in rete, come quelle del Mac (`\\\\192.0.2.10\\...`): TCV ne fa una copia locale provvisoria e analizza quella. Un repository GitHub si clona partendo da un tuo clone dello stesso repository, se c'e' (`TCV_CLONI_LOCALI`, altrimenti le cartelle solite). Un progetto invariato (stesso commit senza modifiche, stessa versione di TCV, verificato da meno di 20 ore) non si riverifica: il cruscotto resta quello di prima e il comando lo dice (`invariati=...`).
 
+**Il cruscotto** (`cruscotto.html`, un file solo, senza librerie ne' indirizzi esterni): in alto i numeri d'insieme e **cosa e' cambiato da ieri** (problemi di sicurezza comparsi e risolti, punteggi saliti o scesi, rispetto allo stato salvato l'ultimo giorno prima di oggi); poi l'**andamento di tutti i progetti** in un grafico (una linea per progetto e la media, con i valori al passaggio del mouse e la tabella dei numeri), le **famiglie** con il punteggio d'insieme, la tabella dei progetti con **ricerca, filtri** (famiglia, solo con problemi gravi, solo con novita' da ieri, solo con verifiche non riuscite) e **ordinamento** cliccando le colonne, e per ogni progetto il grafico di sicurezza e probabili difetti nel tempo. Chiaro o scuro come il sistema.
+
+**Famiglie**: i progetti con lo stesso inizio del nome stanno insieme (ATLAS, ATLAS-code, ATLAS-max -> ATLAS; THE-CORD e THE-CORD-LITE -> THE-CORD; un inizio fatto solo di articoli, come THE in THE-QUANT e THE-PC, non conta). La sicurezza d'insieme e' la media dei progetti verificati, con accanto il piu' debole. Per sceglierla a mano: `tcv progetti cambia THE-QUANT --famiglia QUANT` (`-` nessuna, `auto` di nuovo dal nome); `tcv progetti famiglie` le elenca.
+
+```
+tcv progetti notte                       # il giro di ogni notte, a mano
+tcv progetti pianifica --ora 03:00       # crea l'attivita' di Windows che lo lancia ogni notte
+tcv progetti pianifica --prova           # mostra il comando schtasks che lancerebbe, senza cambiare niente
+tcv progetti pianifica --togli           # toglie l'attivita'
+tcv progetti settimanale                 # scrive adesso il rapporto della settimana
+tcv progetti rapporti                    # i rapporti pronti da inoltrare alle chat dei progetti
+tcv progetti cambia THE-QUANT --chat "THE QUANT WINDOWS"
+tcv notifiche telegram --chat 123456789  # chiede il token del bot senza mostrarlo
+tcv notifiche prova | spegni | accendi | togli
+```
+
+**Il giro di ogni notte** (`tcv progetti notte`) verifica i progetti uno alla volta e salva subito report e storico di ognuno, con lo stato del giro in `progetti\giro.json`: se il computer si spegne a meta', il giro dopo (entro 36 ore) riparte dal progetto a cui era arrivato; un giro finito da meno di 20 ore non si rifa' (`--tutto` per rifarlo). L'attivita' creata da `tcv progetti pianifica` (con `schtasks` e un file XML, senza permessi di amministratore e senza finestra) lo lancia ogni notte all'ora scelta, **appena possibile se a quell'ora il computer era spento**, e 10 minuti dopo l'accesso: cosi' un giro interrotto riparte da solo. L'uscita va in `progetti\notte.log`. Lanciato dall'app di Claude, che su Windows tiene AppData in una copia privata, TCV se ne accorge e l'attivita' usa le cartelle di quella copia: le stesse che si vedono da Claude.
+
+Dopo ogni verifica dei progetti (notturna o a mano) TCV salva lo stato del giorno (`progetti\storico\AAAA-MM-GG.json`, tenuto 400 giorni), riscrive il cruscotto e:
+
+- **rapporti per le chat dei progetti**: per ogni progetto con novita' (problemi nuovi o risolti, punteggi cambiati) scrive `progetti\rapporti\<progetto>.md`, con solo cio' che riguarda quel progetto, pronto da inoltrare alla sua chat (per esempio «THE QUANT WINDOWS»: `--chat` di `tcv progetti cambia`, se no il nome del progetto). `tcv progetti rapporti` li elenca dal piu' recente.
+- **rapporto settimanale**: all'inizio di ogni settimana `progetti\settimanali\AAAA-Www.md` e `.html`, con cosa e' cambiato in sette giorni, famiglia per famiglia e progetto per progetto.
+- **notifica su Telegram**, solo se configurata: un messaggio quando compare un problema di sicurezza **critical o high nuovo** (la prima volta registra quelli che ci sono, senza mandare niente). Token del bot e chat stanno in `notifiche.json` nella cartella di TCV (`%LOCALAPPDATA%\THE-CODE-VERIFIER`), mai nei progetti, nei report o nei log, e il token non si mostra mai. Se Telegram non risponde, il messaggio si riprova alla verifica dopo. E' l'unica cosa del giro che contatta un servizio esterno, e solo se la si configura.
+
 ### Correzioni automatiche: `tcv fix`
 
 ```
@@ -308,7 +332,7 @@ Il report finisce in `<progetto>/tcv-report/`:
 
 | File | Uso |
 |---|---|
-| `report.html` | da aprire nel browser: filtri, codice attorno a ogni risultato, confronto |
+| `report.html` | da aprire nel browser: filtri, codice colorato attorno a ogni risultato, percorso dei dati da seguire passo per passo, confronto, e in fondo le pagine delle regole del report (cosa significa, esempio sbagliato e corretto) |
 | `report.json` | dati completi; serve anche come `--baseline` per la scansione successiva |
 | `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code |
 | `report.md` | riepilogo da incollare in una pull request o in una nota |
@@ -319,6 +343,39 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `attestato.html` | attestato di verifica da stampare o salvare in PDF per chi riceve il programma: punteggi, problemi per gravita', strumenti con versione, impronte SHA-256 di report e SBOM; con `tcv attestato` |
 
 Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
+
+### Un risultato spiegato: `tcv spiega` e `tcv regola`
+
+```
+tcv spiega 9e6e6d85                     # un risultato dell'ultima verifica, in italiano semplice
+tcv spiega 9e6e6d85 C:\progetti\bot     # di un altro progetto
+tcv regola B608                         # la pagina di una regola (anche S608, ruff/S608, bandit/B608)
+tcv regola --strumento zizmor           # le pagine di uno strumento; --cerca pickle per cercare
+```
+
+`tcv spiega` mette insieme, senza AI, cio' che si sa del risultato: cosa succede, il codice attorno (la riga segnata con `>`), il percorso dei dati a parole («l'input arriva da qui, passa di qui, finisce li'»), perche' e' un problema, come correggerlo con un esempio sbagliato e uno corretto, il verdetto della revisione e gli altri strumenti che lo segnalano. L'id e' quello del report (bastano i primi 8 caratteri; `tcv risultati.list` li elenca).
+
+Le pagine delle regole sono dati di TCV (`src/tcv/regole/<strumento>.pagine.toml`, 410 pagine): tutte le regole interne di TCV e le piu' frequenti degli strumenti esterni (bandit e le regole S di ruff che dicono la stessa cosa, ruff, opengrep, zizmor, actionlint, gitleaks, eslint, mypy, PSScriptAnalyzer, clippy, shellcheck, osv-scanner, trivy, pip-audit...), con una pagina generica per le regole di uno strumento che non ne hanno una propria. Sui report veri dei progetti seguiti il 99% dei risultati ha la sua pagina. Il report HTML ci rimanda da ogni risultato, `tcv spiega` le usa, `tcv regola` le mostra; per un'AI: `regole.list`, `regole.read`, `risultati.spiega`.
+
+### Confronto tra due versioni: `tcv confronta`
+
+```
+tcv confronta v0.8.3 v0.8.4             # due tag (o commit, o rami) del progetto nella cartella corrente
+tcv confronta HEAD~10                   # dieci commit fa contro l'ultimo
+tcv confronta C:\vecchia C:\nuova       # due cartelle
+tcv confronta v1 --only bandit,secrets --path C:\progetti\bot --out C:\temp\confronto
+```
+
+Ogni versione Git si verifica in un clone provvisorio (`git clone --shared` e poi il checkout del commit), che alla fine si cancella: la cartella del progetto, le sue modifiche non salvate e i suoi worktree non cambiano. La seconda versione si confronta con la prima come con `--baseline`: problemi nuovi (peggiorato), risolti (migliorato), punteggi e conteggi per gravita' prima e dopo, in `confronto.html`, `confronto.md` e `confronto.json`. Gli strumenti che eseguono codice del progetto restano spenti, salvo `--fidato`.
+
+### Riverificare mentre si scrive: `tcv scan --watch`
+
+```
+tcv scan . --watch                      # Ctrl+C per fermare
+tcv scan . --watch --only bandit,secrets --intervallo 5
+```
+
+Resta acceso e ogni due secondi guarda data e dimensione dei file del progetto (niente dipendenze nuove); quando un file cambia aspetta che il salvataggio finisca e riverifica **solo i file toccati**, solo con gli strumenti veloci (gli stessi dell'hook prima del commit), stampando i risultati con il comando per spiegarli. Non scrive report ne' storico.
 
 ### Andamento nel tempo
 

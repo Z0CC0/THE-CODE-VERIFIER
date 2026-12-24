@@ -1,0 +1,106 @@
+# Pagine delle regole di tests (strumento interno, spento se non attivato con [tests] enabled = true: esegue i
+# test del progetto con pytest e misura quali righe vengono eseguite). Formato: vedi src/tcv/pagine.py.
+
+[test-failure]
+titolo = "Un test fallisce"
+significa = """
+Eseguendo i test del progetto, questo test e' arrivato in fondo ma un suo controllo non e' risultato vero (per
+esempio un assert): il codice non fa quello che il test si aspetta.
+"""
+perche = """
+O il codice ha un errore, o il test non e' piu' aggiornato rispetto a cio' che il codice deve fare. Finche' resta
+rosso, nessun'altra modifica si puo' verificare con i test.
+"""
+correggi = """
+Rilanciare solo quel test (pytest percorso/del/file.py -k nome_del_test) e leggere cosa si aspettava e cosa ha
+ottenuto. Correggere il codice se sbaglia lui; aggiornare il test solo se e' cambiato davvero cio' che il codice
+deve fare.
+"""
+linguaggio = "python"
+sbagliato = '''
+def somma(a, b):
+    return a - b
+
+def test_somma():
+    assert somma(2, 3) == 5
+'''
+corretto = '''
+def somma(a, b):
+    return a + b
+
+def test_somma():
+    assert somma(2, 3) == 5
+'''
+
+[test-error]
+titolo = "Un test si ferma con un errore"
+significa = """
+Eseguendo i test del progetto, questo test non e' arrivato in fondo: si e' fermato per un'eccezione nel codice o
+nella sua preparazione (un import che non funziona, un file che manca, una fixture che si rompe).
+"""
+perche = """
+Il test non prova nulla finche' non parte: il codice che doveva controllare potrebbe essere rotto senza che
+nessuno lo sappia. Spesso lo stesso errore ferma molti test insieme.
+"""
+correggi = """
+Rilanciare il test con pytest e leggere l'ultima riga dell'errore: di solito dice il file e il nome che non
+vanno (un modulo rinominato, una dipendenza non installata nell'ambiente del progetto, un percorso sbagliato).
+"""
+linguaggio = "python"
+sbagliato = '''
+from calcoli import soma  # il nome giusto e' somma: il test non parte
+
+def test_somma():
+    assert soma(2, 3) == 5
+'''
+corretto = '''
+from calcoli import somma
+
+def test_somma():
+    assert somma(2, 3) == 5
+'''
+
+[tests-failed]
+titolo = "La suite di test fallisce"
+significa = """
+I test del progetto sono falliti, ma non e' stato possibile sapere quali: il comando di test non ha prodotto un
+rapporto leggibile (succede con un comando di test personalizzato o se pytest si ferma prima del rapporto).
+"""
+perche = """
+Almeno una parte del codice non fa cio' che i test si aspettano, e finche' i test restano rossi nessuna modifica
+si puo' verificare.
+"""
+correggi = """
+Lanciare i test a mano nella cartella del progetto (pytest -q, o il comando indicato in [tests] command) per
+vedere quali falliscono e perche', poi correggere il codice o il test.
+"""
+
+[untested-complex-function]
+titolo = "Funzione complicata che i test non eseguono mai"
+significa = """
+La funzione ha complessita' 5 o piu' (cioe' ha diverse strade: if, cicli, eccezioni) ma nessuna sua riga viene
+eseguita quando girano i test. Gravita' media da complessita' 10 in su.
+"""
+perche = """
+Le funzioni con tante strade sono quelle dove si nascondono gli errori di logica. Se nessun test le esegue,
+un errore li' dentro, o una modifica che le rompe, non viene visto finche' non lo trova chi usa il programma.
+"""
+correggi = """
+Scrivere almeno un test che chiami la funzione, uno per ogni caso importante (il caso normale, un valore al
+limite, un errore). Se la funzione non viene mai usata, forse si puo' togliere.
+"""
+linguaggio = "python"
+sbagliato = '''
+# negozio.py: sconto() ha diversi casi e nessun test la chiama
+def sconto(cliente, totale):
+    if cliente == "nuovo":
+        return totale * 0.10
+    ...
+'''
+corretto = '''
+# tests/test_negozio.py
+from negozio import sconto
+
+def test_sconto_cliente_nuovo():
+    assert sconto("nuovo", 100) == 10
+'''

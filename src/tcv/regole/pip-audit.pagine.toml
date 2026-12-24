@@ -1,0 +1,34 @@
+# Pagina di pip-audit (vulnerabilita' note nei pacchetti Python dei requirements*.txt).
+# Formato: vedi src/tcv/pagine.py. Ogni avviso ha il suo id (PYSEC-..., GHSA-...): una sola pagina generica.
+
+["*"]
+titolo = "Pacchetto Python con una vulnerabilita' nota"
+significa = """
+Un pacchetto Python elencato in un file requirements*.txt, nella versione che verrebbe installata, ha una
+vulnerabilita' pubblicata nel database dei pacchetti Python. L'id del risultato (PYSEC-..., GHSA-...) e' la
+scheda dell'avviso; il messaggio dice pacchetto, versione e la versione corretta, se esiste.
+"""
+perche = """
+Le vulnerabilita' note sono pubbliche: chi attacca sa gia' cosa provare. Pero' una vulnerabilita' in un pacchetto
+tocca il programma solo se il programma usa la parte difettosa, e con dati che arrivano da fuori: per esempio un
+difetto nei redirect di una libreria HTTP conta solo se il programma segue i redirect di server non fidati.
+"""
+correggi = """
+Aggiornare il pacchetto alla versione indicata nel risultato. tcv fix lo corregge da solo, nei requirements con
+nome==versione, quando la correzione e' nella stessa versione principale (per esempio da 2.2.1 a 2.2.2); un salto
+di versione principale (da 2.x a 3.x) puo' cambiare il funzionamento e va fatto a mano, provando poi il
+programma.
+
+Per capire se tocca davvero il programma, leggere nella scheda dell'avviso quale funzione e' difettosa e cercare
+nel codice se la si usa: se non la si usa e l'aggiornamento non e' possibile, si puo' sopprimere il risultato
+scrivendo il motivo.
+"""
+linguaggio = "testo"
+sbagliato = '''
+# requirements.txt
+urllib3==2.2.1
+'''
+corretto = '''
+# requirements.txt
+urllib3==2.2.2
+'''

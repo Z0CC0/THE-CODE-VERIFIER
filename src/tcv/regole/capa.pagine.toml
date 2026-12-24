@@ -1,0 +1,164 @@
+# Pagine delle regole di capa (Mandiant): legge il codice macchina dei programmi compilati e riconosce cosa sanno
+# fare. TCV tiene solo le capacita' che contano per la sicurezza, una voce per tipo e per file, con i nomi delle
+# regole di capa che le provano nel messaggio. Formato: vedi src/tcv/pagine.py.
+# Una capacita' non e' una colpa: molti programmi onesti fanno queste cose. La domanda e' sempre "deve farlo?".
+
+[capa-iniezione]
+titolo = "Il programma scrive codice nella memoria di un altro processo"
+significa = """
+capa ha riconosciuto nel codice macchina le istruzioni per scrivere codice dentro un altro programma in
+esecuzione e farlo partire (process injection).
+"""
+perche = """
+E' una tecnica tipica dei programmi malevoli: si nascondono dentro un processo fidato o ne rubano i dati. La
+usano anche debugger, strumenti per le mod dei giochi, alcuni antivirus e strumenti di accessibilita'.
+"""
+correggi = """
+Verificare che serva: se il programma e' tuo e la funzione e' voluta, nascondere il risultato con una
+soppressione motivata (tcv soppressioni.aggiungi). Se il file e' di altri e non sai perche' lo fa, non eseguirlo
+e scaricarlo di nuovo da una fonte ufficiale, controllandone l'impronta.
+"""
+
+[capa-codice-caricato]
+titolo = "Il programma prepara ed esegue codice caricato in memoria"
+significa = """
+capa ha riconosciuto istruzioni che mettono del codice in memoria e lo eseguono senza che stia in un file
+(shellcode).
+"""
+perche = """
+E' il modo in cui molti programmi malevoli eseguono la parte nascosta, scaricata o decifrata al momento, che
+nessun controllo sui file vede. Puo' succedere anche in programmi che generano codice mentre girano (motori
+JavaScript, emulatori), per motivi onesti.
+"""
+correggi = """
+Verificare che serva: se il programma e' tuo e sai da dove viene il comportamento (un motore di scripting, una
+libreria nota), nascondere il risultato con una soppressione motivata. Se il file e' di altri e non sai perche'
+lo fa, non eseguirlo e farlo controllare da un antivirus aggiornato.
+"""
+
+[capa-tasti]
+titolo = "Il programma registra i tasti premuti"
+significa = """
+capa ha riconosciuto istruzioni per registrare i tasti premuti sulla tastiera (keylogging), anche quando si
+scrive in altri programmi.
+"""
+perche = """
+E' cio' che fa un keylogger: password, messaggi e numeri di carta finiscono a chi controlla il programma. Lo
+fanno anche programmi onesti, come quelli per le macro o le scorciatoie globali.
+"""
+correggi = """
+Se il programma e' tuo e deve leggere la tastiera (macro, scorciatoie), nascondere il risultato con una
+soppressione motivata; per poche scorciatoie fisse basta RegisterHotKey, che riceve solo quelle. Se il file e' di
+altri e non sai perche' lo fa, non eseguirlo.
+"""
+
+[capa-schermo]
+titolo = "Il programma cattura lo schermo"
+significa = """
+capa ha riconosciuto istruzioni per fare fotografie dello schermo.
+"""
+perche = """
+Un programma malevolo cosi' vede tutto cio' che compare a video: documenti, messaggi, password mostrate in
+chiaro. E' normale invece per programmi di registrazione, di assistenza remota o per gli screenshot.
+"""
+correggi = """
+Se catturare lo schermo e' lo scopo del programma, nascondere il risultato con una soppressione motivata. Se il
+programma non dovrebbe farlo, capire quale parte del codice o quale libreria lo fa.
+"""
+
+[capa-browser]
+titolo = "Il programma legge i dati salvati dai browser"
+significa = """
+capa ha riconosciuto istruzioni per leggere i dati che i browser salvano: password, cookie, cronologia, carte
+di credito.
+"""
+perche = """
+E' il comportamento tipico dei programmi che rubano credenziali (infostealer): con i cookie si entra negli
+account senza password. Programmi onesti lo fanno di rado (per esempio un'importazione dei preferiti).
+"""
+correggi = """
+Se il programma e' tuo, capire quale parte del codice o quale libreria lo fa e se serve davvero. Se il file e'
+di altri, non eseguirlo; se e' gia' stato eseguito, cambiare le password salvate nel browser e chiudere le
+sessioni aperte dei siti importanti.
+"""
+
+[capa-password]
+titolo = "Il programma legge le password salvate"
+significa = """
+capa ha riconosciuto istruzioni per leggere le password salvate da altri programmi (gestori di password,
+client di posta, archivi di credenziali).
+"""
+perche = """
+E' cio' che fanno i programmi che rubano credenziali. Un programma onesto legge solo le password che ha salvato
+lui stesso.
+"""
+correggi = """
+Se il programma e' tuo, capire quale parte del codice o quale libreria lo fa e se serve davvero. Se il file e' di
+altri, non eseguirlo; se e' gia' stato eseguito, cambiare le password che il computer aveva salvato.
+"""
+
+[capa-persistenza]
+titolo = "Il programma si fa avviare da solo"
+significa = """
+capa ha riconosciuto istruzioni per far ripartire il programma da solo: avvio automatico con Windows, servizi,
+attivita' pianificate, chiavi di registro di avvio.
+"""
+perche = """
+Un programma malevolo lo fa per restare sul computer anche dopo un riavvio. Per un programma che deve partire con
+il sistema (un widget, un'app nell'area di notifica, un servizio) e' invece del tutto normale.
+"""
+correggi = """
+Se il programma deve partire da solo, nascondere il risultato con una soppressione motivata e dare a chi lo usa
+un modo per spegnere l'avvio automatico. Se non dovrebbe farlo, capire quale parte del codice lo fa.
+"""
+
+[capa-anti-analisi]
+titolo = "Il programma si nasconde o si accorge di essere analizzato"
+significa = """
+capa ha riconosciuto almeno una di queste cose: il programma si accorge di girare in una macchina virtuale,
+cerca o ostacola gli antivirus, e' compresso o impacchettato, nasconde il proprio codice o i propri testi.
+"""
+perche = """
+I programmi malevoli lo fanno per non farsi studiare. Anche programmi onesti pero' lo fanno: protezioni contro
+la copia, anti-cheat dei giochi. E i programmi grandi (browser, app Electron) contengono spesso i nomi delle
+macchine virtuali per motivi di compatibilita', e capa li segnala come controlli anti-VM: in quel caso e' quasi
+sempre un falso allarme.
+"""
+correggi = """
+Guardare nel messaggio quali regole di capa sono scattate. Se e' un programma tuo o un programma noto (per
+esempio un'app Electron) e le regole parlano solo di testi che citano le macchine virtuali, nascondere il
+risultato con una soppressione motivata. Se il file e' di altri e nasconde il proprio codice, non eseguirlo
+senza sapere da dove viene.
+"""
+
+[capa-anti-debug]
+titolo = "Il programma si accorge di un debugger"
+significa = """
+capa ha riconosciuto istruzioni con cui il programma controlla se qualcuno lo sta esaminando con un debugger
+(lo strumento che ferma un programma per guardarci dentro).
+"""
+perche = """
+I programmi malevoli lo fanno per cambiare comportamento quando vengono studiati. E' pero' molto comune anche nei
+programmi onesti: le librerie di base di molti linguaggi lo controllano per conto loro, e i giochi lo fanno contro
+i trucchi. Per questo e' solo un'informazione.
+"""
+correggi = """
+Di solito non serve fare nulla. Se compare insieme ad altre capacita' sospette (iniezione, tasti, password) in
+un file di altri, e' un motivo in piu' per non eseguirlo.
+"""
+
+[capa-danno]
+titolo = "Il programma cancella i backup o il disco"
+significa = """
+capa ha riconosciuto istruzioni per cancellare i punti di ripristino e le copie di backup di Windows, o per
+cancellare il contenuto del disco.
+"""
+perche = """
+E' cio' che fa un ransomware prima di cifrare i file, per impedire di recuperarli, o un programma fatto per
+distruggere dati. Programmi onesti lo fanno solo se sono strumenti di gestione dei dischi o dei backup.
+"""
+correggi = """
+Se il file non e' uno strumento per dischi o backup che conosci, non eseguirlo, toglierlo dal progetto e
+controllare il computer con un antivirus aggiornato. Se e' un programma tuo e deve farlo, nascondere il
+risultato con una soppressione motivata e chiedere sempre conferma a chi lo usa prima di cancellare.
+"""

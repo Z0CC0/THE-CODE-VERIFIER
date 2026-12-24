@@ -1,0 +1,87 @@
+# Pagine delle regole di configurazioni (strumento interno: package.json, tsconfig.json e altri file di
+# configurazione JSON che non si leggono). Formato: vedi src/tcv/pagine.py.
+
+[config-non-valida]
+titolo = "File di configurazione JSON scritto male"
+significa = """
+Un file di configurazione (package.json, tsconfig.json, composer.json, tauri.conf.json, .vscode/settings.json e
+altri) non e' JSON valido: una virgola di troppo, una virgoletta mancante, un commento dove non e' permesso. Per
+tsconfig, jsconfig e i file di VS Code commenti e virgole finali sono accettati, come fa TypeScript.
+"""
+perche = """
+Il programma che legge il file si ferma con un errore (npm, la build) oppure, peggio, ignora tutte le
+impostazioni senza dirlo e usa quelle di serie: per esempio i controlli di TypeScript che credevi attivi sono
+spenti.
+"""
+correggi = """
+Aprire il file alla riga indicata e correggere l'errore: nel JSON normale niente virgola dopo l'ultimo elemento,
+niente commenti, solo virgolette doppie. Un editor come VS Code segna l'errore in rosso.
+"""
+linguaggio = "json"
+sbagliato = '''
+{
+  "name": "app",
+  "version": "1.0.0",
+}
+'''
+corretto = '''
+{
+  "name": "app",
+  "version": "1.0.0"
+}
+'''
+
+[package-json-campo]
+titolo = "Campo di package.json con il tipo sbagliato"
+significa = """
+In package.json un campo principale ha il tipo sbagliato: scripts, dependencies o devDependencies non sono un
+oggetto, oppure name, version o main non sono un testo.
+"""
+perche = """
+npm e gli altri strumenti si aspettano quella forma: possono fermarsi con un errore poco chiaro o ignorare il
+campo, e allora gli script non partono o le dipendenze non vengono installate.
+"""
+correggi = """
+Riscrivere il campo nella forma giusta: scripts, dependencies e devDependencies sono elenchi nome: valore tra
+graffe; name, version e main sono testi tra virgolette.
+"""
+linguaggio = "json"
+sbagliato = '''
+{
+  "name": "app",
+  "scripts": "node index.js"
+}
+'''
+corretto = '''
+{
+  "name": "app",
+  "scripts": { "start": "node index.js" }
+}
+'''
+
+[package-json-doppione]
+titolo = "Pacchetto sia in dependencies sia in devDependencies"
+significa = """
+In package.json lo stesso pacchetto compare sia in dependencies sia in devDependencies.
+"""
+perche = """
+Ne viene usata una sola, e quale dipende dallo strumento: se le versioni sono diverse non si sa quale finisce
+installata, e chi installa solo le dipendenze di produzione puo' trovarsi senza il pacchetto o con quello
+sbagliato.
+"""
+correggi = """
+Tenerlo in un solo posto: in dependencies se serve al programma quando gira, in devDependencies se serve solo
+per svilupparlo, costruirlo o provarlo.
+"""
+linguaggio = "json"
+sbagliato = '''
+{
+  "dependencies": { "lodash": "^4.17.21" },
+  "devDependencies": { "lodash": "^4.17.21" }
+}
+'''
+corretto = '''
+{
+  "dependencies": { "lodash": "^4.17.21" }
+}
+'''

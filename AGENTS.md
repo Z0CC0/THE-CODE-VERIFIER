@@ -39,6 +39,9 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `scansioni.esegui cambiati=HEAD` | solo i file con modifiche non committate (`cambiati=origin/main` per un ramo, `in_stage=true` per il prossimo commit) |
 | `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
+| `risultati.spiega risultato=<id>` | lo stesso risultato spiegato in italiano semplice (senza AI): codice, percorso dei dati a parole, perché è un problema, come correggerlo; da mostrare alla persona così com'è |
+| `regole.list strumento=bandit cerca=pickle` / `regole.read regola=bandit/B608` | le pagine delle regole (dati di TCV, 410): cosa significa, perché, come correggere, esempio sbagliato e corretto; `anche` = le regole di altri strumenti uguali (ruff/S608) |
+| `scansioni.confronta prima=v0.8.3 dopo=v0.8.4 strumenti=bandit,secrets` | verifica due versioni (tag, commit, ramo o cartella) in cloni provvisori e dice cosa è peggiorato e cosa migliorato; scrive `tcv-report/confronto.*`; lancia gli strumenti due volte |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
 | `verdetti.importa file=verdetti.json` | salva molti verdetti in una volta (formato di `review.md`) |
 | `verdetti.automatici limite=30 stima=true` | chiede a Claude i verdetti dei risultati da rivedere; con `stima=true` dice solo cosa manderebbe e quanto costa |
@@ -47,6 +50,11 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `ci.installa fail_on=critical runner=self-hosted riutilizzabile=true` / `ci.mostra` / `ci.dependabot` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit); `ci.dependabot` scrive `.github/dependabot.yml` |
 | `progetti.list` / `progetti.verifica` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`data.cruscotto`) |
 | `progetti.aggiungi sorgente=github:Z0CC0/THE-QUANT` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
+| `progetti.cambia progetto=THE-QUANT famiglia=QUANT chat="THE QUANT WINDOWS"` / `progetti.famiglie` | famiglia (`-` nessuna, `auto` dal nome), chat dei rapporti e nome di un progetto; le famiglie con il punteggio d'insieme |
+| `progetti.notte` | il giro di ogni notte: verifica tutti i progetti salvando dopo ognuno, riprende un giro rimasto a metà; poi cruscotto, rapporti, notifica, settimanale (`--dry-run` dice solo cosa farebbe) |
+| `progetti.pianifica ora=03:00 prova=true` | l'attività di Windows (schtasks) che lancia il giro ogni notte; **sempre prima `prova=true`** e chiedere alla persona prima di crearla davvero; `togli=true` la toglie |
+| `progetti.rapporti` / `progetti.settimanale` | i rapporti pronti da inoltrare alle chat dei progetti (`progetti/rapporti/*.md`); il rapporto della settimana adesso |
+| `notifiche.read` / `notifiche.cambia token=... chat=... attive=true` / `notifiche.prova` | la notifica su Telegram dei problemi gravi nuovi; il token non si mostra mai: lo scrive la persona (`tcv notifiche telegram --chat N` lo chiede senza mostrarlo). `notifiche.prova` manda un messaggio vero |
 | `strumenti.list stato=missing` | cosa manca e come installarlo |
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
 | `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti, digest delle immagini, dipendenze vulnerabili nella stessa versione principale); elenco prima, poi applica; `data.non_corretti` dice cosa resta a mano e da quale dipendenza diretta arriva |
@@ -78,8 +86,9 @@ si scrive niente e non si stampa niente.
   di oggetti ed `events`, e tiene sempre la chiave (`id`, `posizione` per le soppressioni, `n` per gli eventi).
   Con `--json` ogni uscita è un JSON compatto su una riga (`{"id","ok","ids","data","text"}`; gli errori
   `{"ok":false,"error","line","param"}`).
-- **Riferimenti**: un `risultato`/`verdetto`/`scansione`/`strumento` si indica con l'id, il nome (senza badare alle
-  maiuscole), l'inizio dell'id (almeno 4 caratteri) o `$last`.
+- **Riferimenti**: un `risultato`/`verdetto`/`scansione`/`strumento`/`progetto`/`regola` si indica con l'id, il nome
+  (senza badare alle maiuscole), l'inizio dell'id (almeno 4 caratteri) o `$last`. Le regole hanno id
+  `strumento/regola` (nella lista se ne vedono i primi 8 caratteri: usare l'id intero, o il nome se è unico).
 - **`$last` vale solo dentro `run`**: è l'ultima cosa creata o cambiata nello stesso script. Ogni `exec` è un processo
   nuovo, quindi `exec ... verdetto=$last` dà sempre errore. In PowerShell va tra apici singoli: `'verdetto=$last'`.
 - **Irreversibili**: `!verdetti.elimina`, `!soppressioni.elimina`. Non chiedono conferma: provarli prima con
@@ -94,8 +103,12 @@ si scrive niente e non si stampa niente.
   (`pip install "the-code-verifier[ai]"`) e `ANTHROPIC_API_KEY`. Con `--dry-run` l'API viene chiamata comunque.
 - `strumenti.scarica` scarica programmi che poi TCV esegue: chiedere prima alla persona. Controlla l'impronta di
   GitHub e non serve essere amministratore; con `--dry-run` scarica e controlla senza installare.
+- `progetti.pianifica` (senza `prova`) crea un'attività nell'Utilità di pianificazione e `notifiche.prova` manda un
+  messaggio su Telegram: chiedere prima alla persona. Il giro notturno contatta Telegram solo se la persona l'ha
+  configurato.
 - **Non sono comandi** (serve una persona): installare gli strumenti di sistema (`tcv setup` con winget, brew o pip
-  chiede conferma per ognuno) e guardare `tcv-report/report.html` nel browser.
+  chiede conferma per ognuno), guardare `tcv-report/report.html` nel browser e `tcv scan --watch`, che riverifica
+  i file mentre cambiano e resta acceso finché non lo si ferma con Ctrl+C.
 
 ### Domande sui dati (`py`)
 
@@ -137,7 +150,10 @@ cartella corrente.
 | `events.jsonl` | registro degli eventi (ultime 1000 righe; un vecchio `eventi.jsonl` si converte alla prima scrittura) |
 
 Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
-`%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto e ai cloni.
+`%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto, ai cloni,
+agli stati di ogni giorno (`storico/`), al giro di ogni notte (`giro.json`, `notte.log`), ai rapporti
+(`rapporti/`, `settimanali/`). Le pagine delle regole (area `regole`) sono dati di TCV, in sola lettura. La
+configurazione delle notifiche è `notifiche.json` nella cartella di TCV (`TCV_HOME`), mai in un progetto.
 
 ## Scelte di questo programma
 

@@ -1,0 +1,65 @@
+# Pagine delle regole di flawfinder (funzioni rischiose della libreria C e C++).
+# Formato: vedi src/tcv/pagine.py.
+
+["*"]
+titolo = "Funzione C/C++ rischiosa"
+significa = """
+flawfinder ha trovato una chiamata a una funzione della libreria C nota per causare problemi di sicurezza se usata
+male: copie senza limite (strcpy, memcpy), testi formattati (sprintf), comandi (system), numeri casuali, file
+temporanei. Il messaggio dice la funzione e il tipo di rischio (il codice CWE).
+"""
+perche = """
+Queste funzioni non controllano le dimensioni ne' l'origine dei dati: un testo piu' lungo del previsto
+sovrascrive la memoria vicina (buffer overflow) e puo' mandare in crash il programma o fargli eseguire codice; un
+comando costruito con dati esterni puo' eseguire altri comandi. flawfinder pero' guarda solo il nome della
+funzione, non il contesto: molte segnalazioni sono falsi allarmi.
+"""
+correggi = """
+Per ogni segnalazione controllare se i dati possono superare la dimensione prevista o arrivare da fuori. Usare le
+versioni con un limite (snprintf al posto di sprintf, copie con la dimensione della destinazione) oppure, in C++,
+std::string e std::vector. Se il caso e' controllato, segnare la riga con il motivo
+(/* tcv: ignore[codice] seguito dal motivo */).
+"""
+linguaggio = "c"
+sbagliato = '''
+void saluta(char *saluto, const char *nome) {
+    sprintf(saluto, "Ciao %s", nome);
+}
+'''
+corretto = '''
+void saluta(char *saluto, size_t dimensione, const char *nome) {
+    snprintf(saluto, dimensione, "Ciao %s", nome);
+}
+'''
+
+[FF1004]
+titolo = "Copia di memoria senza controllo della dimensione (memcpy)"
+significa = """
+Il codice C/C++ copia dei byte con memcpy (o una funzione simile). flawfinder segnala ogni copia perche' memcpy
+non controlla che la destinazione sia abbastanza grande.
+"""
+perche = """
+Se la quantita' da copiare supera la dimensione della destinazione, i byte in piu' sovrascrivono la memoria
+vicina (buffer overflow): il programma va in crash o, con dati preparati apposta da chi attacca, esegue codice.
+flawfinder guarda solo il nome della funzione: se la lunghezza e' gia' controllata, e' un falso allarme.
+"""
+correggi = """
+Prima di copiare controllare che la lunghezza non superi la dimensione della destinazione (sizeof per gli array,
+la dimensione allocata per la memoria presa con malloc). Fatto il controllo, segnare la riga con il motivo.
+"""
+linguaggio = "c"
+sbagliato = '''
+int copia_nome(char *nome, size_t dimensione, const char *ricevuto, size_t lunghezza) {
+    memcpy(nome, ricevuto, lunghezza);
+    nome[lunghezza] = '\0';
+    return 0;
+}
+'''
+corretto = '''
+int copia_nome(char *nome, size_t dimensione, const char *ricevuto, size_t lunghezza) {
+    if (lunghezza >= dimensione) return -1;
+    memcpy(nome, ricevuto, lunghezza);  /* tcv: ignore[FF1004] lunghezza controllata sopra */
+    nome[lunghezza] = '\0';
+    return 0;
+}
+'''

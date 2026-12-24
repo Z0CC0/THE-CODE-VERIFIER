@@ -10,6 +10,23 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.2] - 2026-12-24
+
+### In breve
+
+Gruppo 10 del piano: report, cruscotto e automazione. Il cruscotto diventa una pagina interattiva con grafici e famiglie di progetti, ogni risultato ha la sua spiegazione e la sua pagina, si confrontano due versioni, e TCV puo' fare il giro di ogni notte da solo con rapporti e avvisi.
+
+- **Cruscotto** (68, 86): filtri, ricerca, ordinamento, grafico dell'andamento di tutti i progetti e di ognuno, «cosa e' cambiato da ieri» (dal secondo giorno di stati salvati); un solo file, senza librerie da internet.
+- **Report** (69): codice evidenziato e percorso dei dati da seguire passo per passo, anche senza JavaScript; ogni regola rimanda alla sua pagina. Il report di THE-QUANT passa da 5,0 a 5,9 MB.
+- **Spiegazioni** (70, 71): `tcv spiega <id>` / `risultati.spiega` senza AI; 410 pagine delle regole (TCV, bandit, ruff, opengrep, zizmor, gitleaks, osv...) con `tcv regola` e `regole.list` / `regole.read`; sui progetti seguiti il 99% dei risultati ha la sua pagina.
+- **Confronto** (73): `tcv confronta v1 v2` / `scansioni.confronta` verifica due tag o commit in copie provvisorie, senza toccare la cartella (anche con modifiche non salvate).
+- **Watch** (74): `tcv scan --watch` riverifica i file appena salvati con gli strumenti veloci.
+- **Famiglie** (85): ATLAS*, THE-CORD*... dedotte dal nome o impostate con `progetti.cambia`, con il punteggio d'insieme e il progetto piu' debole (`progetti.famiglie`).
+- **Notte** (87): `tcv progetti notte` riparte da dove si era fermato (entro 36 ore); `tcv progetti pianifica` crea l'attivita' di Windows (`--prova` per vedere il comando). L'attivita' non e' stata creata su questo PC.
+- **Avvisi e rapporti** (88-90): Telegram per i problemi gravi nuovi, solo se configurato (token mai negli output; nessun messaggio vero inviato); rapporto settimanale; un rapporto per la chat di ogni progetto con novita' (`progetti.rapporti`).
+- **Verdetti**: la verifica dei progetti con i report fuori dalla loro cartella applica i verdetti salvati accanto ai report anche nel giro di notte.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (685 verdi).
+
 ## [0.9.1] - 2026-12-24
 
 ### In breve

@@ -462,3 +462,52 @@ useEffect(() => {
   carica(utenteId);
 }, [utenteId]);
 '''
+
+["no-unsanitized/property"]
+titolo = "HTML costruito con dati non fissi in innerHTML o outerHTML"
+significa = """
+Il codice assegna a innerHTML, outerHTML (o srcdoc) un testo che non e' fisso: una variabile, una concatenazione,
+un template con ${...}. Il browser lo legge come HTML.
+"""
+perche = """
+Se una parte di quel testo arriva da fuori (l'indirizzo della pagina, un messaggio, la risposta di un server, il
+nome di un file) puo' contenere un tag <img onerror=...> o <script>: il codice parte con i permessi della pagina.
+In un'app Electron senza isolamento quei permessi possono arrivare fino al computer.
+"""
+correggi = """
+Per il testo usare textContent; per costruire elementi usare createElement e append. Se serve davvero HTML,
+passarlo da una funzione che lo pulisce (DOMPurify.sanitize) o usare setHTML del Sanitizer API.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+riga.innerHTML = "<b>" + messaggio.autore + "</b>: " + messaggio.testo;
+'''
+corretto = '''
+const autore = document.createElement("b");
+autore.textContent = messaggio.autore;
+riga.replaceChildren(autore, ": " + messaggio.testo);
+'''
+
+["no-unsanitized/method"]
+titolo = "HTML costruito con dati non fissi in insertAdjacentHTML o document.write"
+significa = """
+Il codice passa un testo non fisso a insertAdjacentHTML, document.write, createContextualFragment,
+setHTMLUnsafe o a import(): il browser lo legge come HTML (o, per import, come indirizzo di codice da eseguire).
+"""
+perche = """
+Una parte che arriva da fuori puo' portare con se' un tag che esegue codice nella pagina, con tutti i suoi
+permessi; con import() si puo' caricare uno script scelto da altri.
+"""
+correggi = """
+Costruire gli elementi con createElement e textContent, o pulire l'HTML con DOMPurify.sanitize prima di
+inserirlo. Per import() usare un elenco fisso di moduli permessi.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+lista.insertAdjacentHTML("beforeend", `<li>${nomeFile}</li>`);
+'''
+corretto = '''
+const voce = document.createElement("li");
+voce.textContent = nomeFile;
+lista.append(voce);
+'''

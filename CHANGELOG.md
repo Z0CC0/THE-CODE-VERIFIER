@@ -10,6 +10,23 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.3] - 2026-12-24
+
+### In breve
+
+Gruppo 5 del piano: dipendenze. Gli avvisi delle dipendenze pesano per quello che sono: uno per pacchetto, meno se il pacchetto serve solo a costruire il programma o non viene mai importato. In piu' i controlli sui pacchetti appena pubblicati, deprecati o con pubblicatore cambiato, il controllo interno dei progetti Rust, Dependabot con un comando e la versione fissata nelle installazioni dei workflow.
+
+- **Punteggio** (1): piu' avvisi sullo stesso pacchetto alla stessa versione contano come il piu' grave piu' un decimo degli altri (al massimo il doppio): si chiudono tutti con un solo aggiornamento.
+- **Dipendenze di sviluppo** (2, 14): gli avvisi scendono di un gradino se il pacchetto serve solo a costruire o collaudare (letto da pnpm-lock e package-lock; Electron no, viaggia con l'app), se una dipendenza diretta non viene mai importata, e se osv-scanner dice che la funzione vulnerabile non viene mai chiamata.
+- **Pacchetti** (15, 16): versioni pubblicate da meno di 7 giorni, pacchetti deprecati (da deps.dev, senza attivare altro), pubblicatore cambiato tra le ultime due versioni, pacchetti con script di installazione; il dettaglio dice quanti hanno una provenienza firmata.
+- **Rust** (20): nuovo strumento interno `rust`: crate presi da git invece che da crates.io, crate in piu' versioni, blocchi `unsafe` contati per file.
+- **Correzioni** (61): per un salto di versione principale TCV chiede al registro npm quale versione della dipendenza diretta usa gia' quella corretta («wait-on 9.0.0 usa axios ^1.12.1»), o dice che va sostituita.
+- **Dependabot** (65): `tcv ci dependabot` (e `ci.dependabot`) scrive `.github/dependabot.yml` per gli ecosistemi del progetto.
+- **Workflow** (66): `tcv fix --only installazione-senza-versione` fissa la versione di oggi in `npm install -g` e `pip install` dei workflow.
+- **Corretto**: `tcv dottore --rete` si fermava con un errore al controllo della versione di TCV; i file delle correzioni si scrivono solo dentro il progetto; `usedforsecurity=False` su una riga dopo la chiamata ora si riconosce; avvisi di tipo e di stile nel codice di TCV.
+- **Punteggi di oggi** (riverifica completa): THE PC (Windows) da 3 a 27, THE-CORD da 17 a 23; THE-CORD-LITE scende da 91 a 82 e THE-QUANT da 18 a 17 per avvisi RUSTSEC pubblicati nel frattempo e licenze MPL ora note.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.8.2] - 2026-12-24
 
 ### In breve

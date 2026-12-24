@@ -410,6 +410,8 @@ def install(tool: str) -> dict:
 
 def place(tool: str, info: dict, staging: Path) -> dict:
     """Mette al suo posto cio' che fetch() ha preparato e aggiorna il manifesto."""
+    if tool not in CATALOG:
+        raise ValueError(f"{tool}: non e' nel catalogo")
     root = tools_dir()
     final = root / tool
     if final.exists():

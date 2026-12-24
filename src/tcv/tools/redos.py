@@ -104,7 +104,7 @@ def _ambiguo(corpo) -> bool:
         if all(_facoltativo(*seq[j]) or (sue is not None and (c := _caratteri(*seq[j])) and c & sue)
                for j in range(len(seq)) if j != i):
             return True
-    coppie = list(zip(seq, seq[1:])) + ([(seq[-1], seq[0])] if len(seq) >= 2 else [])
+    coppie = list(zip(seq, seq[1:], strict=False)) + ([(seq[-1], seq[0])] if len(seq) >= 2 else [])
     for (o1, a1), (o2, a2) in coppie:
         if _illimitata(o1, a1) and _illimitata(o2, a2):
             c1, c2 = _caratteri(o1, a1), _caratteri(o2, a2)

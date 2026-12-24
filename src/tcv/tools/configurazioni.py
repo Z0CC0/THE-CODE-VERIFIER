@@ -77,7 +77,7 @@ def controlla(rel: str, testo: str) -> list[Finding]:
                                    category=Category.BUG, path=rel, line=1,
                                    message=f"package.json: \"{campo}\" dovrebbe essere "
                                            f"{'un oggetto' if tipo_atteso is dict else 'un testo'}"))
-        for nome, valore in (dati.get("dependencies") or {}).items() if isinstance(dati.get("dependencies"), dict) else []:
+        for nome in (dati.get("dependencies") or {}) if isinstance(dati.get("dependencies"), dict) else []:
             if nome in (dati.get("devDependencies") or {}):
                 out.append(Finding(tool="configurazioni", rule_id="package-json-doppione", severity=Severity.LOW,
                                    category=Category.QUALITY, path=rel, line=1,

@@ -296,7 +296,7 @@ def cmd_fix(args) -> int:
     files = sorted({c.file for c in correzioni if not c.comando})
     comandi = sum(1 for c in correzioni if c.comando)
     print(f"\n{len(correzioni) - comandi} correzioni in {len(files)} file"
-          + (f", poi {comandi} comandi che aggiornano i lockfile." if comandi else "."))
+          + (f", poi {comandi} comandi (lockfile, git)." if comandi else "."))
     if args.dry_run:
         return EXIT_OK
     if not args.yes and not _ask("Applicare le correzioni?"):
@@ -370,6 +370,8 @@ def cmd_ci(args) -> int:
     root = Path(args.path).resolve()
     if args.ci_command == "leggi":
         return _registry_command("ci.mostra", {}, root)
+    if args.ci_command == "dependabot":
+        return _registry_command("ci.dependabot", {}, root)
     params = {"fail_on": args.fail_on} if args.fail_on else {}
     code = _registry_command("ci.installa", params, root)
     if code == 0:
@@ -471,6 +473,7 @@ def cmd_dottore(args) -> int:
             print(f"  aggiornamenti    non controllati ({exc})")
         for tool, (ora, ultima) in sorted(nuovi.items()):
             print(f"  {tool:<16} {ora} -> {ultima} (tcv setup --aggiorna)")
+        from tcv.runner import run
         res = run(["git", "ls-remote", "--tags", "https://github.com/Z0CC0/THE-CODE-VERIFIER.git"], timeout=60,
                   env={"GIT_TERMINAL_PROMPT": "0"})
         tag = sorted({ln.rsplit("/", 1)[-1].removesuffix("^{}") for ln in res.stdout.splitlines() if "refs/tags/v" in ln},
@@ -701,6 +704,9 @@ def build_parser() -> argparse.ArgumentParser:
     ci_i.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
                       help="gravita' di sicurezza che fa fallire il job (default: mai)")
     ci_i.set_defaults(func=cmd_ci)
+    ci_d = cis.add_parser("dependabot", help="scrive .github/dependabot.yml per gli ecosistemi del progetto")
+    ci_d.add_argument("path", nargs="?", default=".")
+    ci_d.set_defaults(func=cmd_ci)
     ci_l = cis.add_parser("leggi", help="dice se c'e' e di che versione e'")
     ci_l.add_argument("path", nargs="?", default=".")
     ci_l.set_defaults(func=cmd_ci)

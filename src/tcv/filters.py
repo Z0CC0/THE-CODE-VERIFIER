@@ -41,12 +41,13 @@ _WEAK_HASH_KEYWORDS = ("md5", "sha1", "insecure-hash", "weak-hash", "insecure-ha
 _TOKEN_SPLIT = re.compile(r"[.\-_/]")
 
 
-def _source_line(ctx: ProjectContext, f: Finding) -> str:
+def _source_line(ctx: ProjectContext, f: Finding, piu: int = 0) -> str:
+    """La riga del risultato (e le `piu` righe dopo, per le chiamate scritte su piu' righe)."""
     if not f.path or not f.line:
         return ""
     try:
         lines = (ctx.root / f.path).read_text(encoding="utf-8", errors="replace").splitlines()
-        return lines[f.line - 1] if 0 < f.line <= len(lines) else ""
+        return "\n".join(lines[f.line - 1:f.line + piu]) if 0 < f.line <= len(lines) else ""
     except OSError:
         return ""
 
@@ -88,7 +89,7 @@ def review_weak_hashes(findings: list[Finding], ctx: ProjectContext) -> None:
         rid = f.rule_id.lower()
         if f.rule_id not in _WEAK_HASH_RULES and not any(k in rid for k in _WEAK_HASH_KEYWORDS):
             continue
-        if "usedforsecurity=false" in _source_line(ctx, f).replace(" ", "").lower():
+        if "usedforsecurity=false" in _source_line(ctx, f, 3).split("hexdigest")[0].replace(" ", "").lower():
             f.suppress("hash dichiarato non crittografico (usedforsecurity=False)")
         elif f.severity.rank > Severity.LOW.rank:
             f.downgrade(
@@ -551,6 +552,64 @@ def explain_python_compatibility(findings: list[Finding], ctx: ProjectContext) -
                         "dichiara la versione minima (requires-python)", steps=f.severity.rank)
 
 
+_NOMI_IMPORT = {"pyyaml": "yaml", "beautifulsoup4": "bs4", "pillow": "PIL", "scikit-learn": "sklearn",
+                "python-dateutil": "dateutil", "opencv-python": "cv2", "opencv-python-headless": "cv2",
+                "pyjwt": "jwt", "python-dotenv": "dotenv", "pymupdf": "fitz", "pycryptodome": "Crypto",
+                "pywin32": "win32api", "metatrader5": "MetaTrader5", "python-binance": "binance",
+                "websocket-client": "websocket", "protobuf": "google.protobuf", "attrs": "attr",
+                "typing-extensions": "typing_extensions", "msgpack-python": "msgpack", "ta-lib": "talib"}
+
+
+def _importato(ctx: ProjectContext, pacchetto: str, ecosistema: str, cache: dict) -> bool:
+    """Il pacchetto e' importato da qualche file del progetto? (Python: import/from; JS: require/import)."""
+    chiave = (ecosistema, pacchetto)
+    if chiave in cache:
+        return cache[chiave]
+    if ecosistema == "pypi":
+        modulo = _NOMI_IMPORT.get(pacchetto.lower(), pacchetto.lower().replace("-", "_"))
+        schema = re.compile(rf"^\s*(?:from|import)\s+{re.escape(modulo)}\b", re.M | re.I)
+        estensioni: tuple[str, ...] = (".py", ".pyw")
+    else:
+        schema = re.compile(rf"""(?:require\(|from\s+|import\(|import\s+)\s*['"`]{re.escape(pacchetto)}(?:/[^'"`]*)?['"`]""")
+        estensioni = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte")
+    trovato = False
+    for rel in ctx.files:
+        if rel.lower().endswith(estensioni):
+            try:
+                if schema.search((ctx.root / rel).read_text(encoding="utf-8", errors="replace")):
+                    trovato = True
+                    break
+            except OSError:
+                continue
+    cache[chiave] = trovato
+    return trovato
+
+
+def explain_dependency_scope(findings: list[Finding], ctx: ProjectContext) -> None:
+    """Dipendenze vulnerabili che non finiscono nel programma (solo sviluppo) o che il codice non importa mai:
+    scendono di un gradino con il perche'. La vulnerabilita' resta da sistemare, ma pesa meno."""
+    from tcv.catene import catena, solo_sviluppo
+    cache: dict = {}
+    for f in findings:
+        if f.category is not Category.DEPENDENCY or not (f.package and f.version and f.path) or f.severity is Severity.INFO:
+            continue
+        lock = ctx.root / f.path
+        if solo_sviluppo(lock, f.package, f.version):
+            f.downgrade("serve solo allo sviluppo (devDependencies): non finisce nel programma che si distribuisce")
+            continue
+        nome = f.path.rsplit("/", 1)[-1]
+        if nome in ("package-lock.json", "pnpm-lock.yaml", "npm-shrinkwrap.json"):
+            via = catena(lock, f.package, f.version)
+            ecosistema, diretta = "npm", via is not None and len(via) == 1
+        elif nome.startswith("requirements") or nome == "pyproject.toml":
+            ecosistema, diretta = "pypi", True
+        else:
+            continue
+        if diretta and not _importato(ctx, f.package, ecosistema, cache):
+            f.downgrade("dichiarata come dipendenza ma mai importata nel codice: la parte vulnerabile e' "
+                        "difficile da raggiungere (resta da aggiornare)")
+
+
 def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> None:
     """Per le dipendenze vulnerabili: da quale dipendenza diretta arrivano (si aggiorna quella)."""
     from tcv.catene import catena, spiega_catena
@@ -576,6 +635,7 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_child_process_without_shell(findings, ctx)
     explain_generated(findings, ctx)
     explain_python_patterns(findings, ctx)
+    explain_dependency_scope(findings, ctx)
     explain_dependency_chain(findings, ctx)
     explain_python_compatibility(findings, ctx)
     downgrade_in_tests(findings, ctx)

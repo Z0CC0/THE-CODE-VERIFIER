@@ -188,8 +188,8 @@ def aggiorna_clone(progetto: dict) -> str:
             run([git, "reset", "--quiet", "--hard", "HEAD"], cwd=dest, timeout=600)
         return "aggiornato"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    locale = clone_locale(m.group("repo"))
-    riferimento = ["--reference-if-able", str(locale), "--dissociate"] if locale else []
+    vicino = clone_locale(m.group("repo"))
+    riferimento = ["--reference-if-able", str(vicino), "--dissociate"] if vicino else []
     res = run([git, "clone", "--quiet", "--depth", "50", "-c", "core.autocrlf=false", *riferimento, url, str(dest)],
               timeout=900)
     if res.returncode != 0:
@@ -286,7 +286,7 @@ def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
 
 _SEMPRE = {"secret", "dependency", "supply-chain"}  # contano anche nei collaudi (vedi scoring)
 _CORREGGIBILI = {"unpinned-action", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
-                 "artipacked", "mql-esito-ignorato"}  # artipacked (zizmor): tcv fix aggiunge persist-credentials
+                 "artipacked", "mql-esito-ignorato", "adhoc-packages"}  # artipacked: persist-credentials; adhoc-packages: versione fissata
 
 
 def _correggibile(f: dict) -> bool:

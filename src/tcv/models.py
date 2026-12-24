@@ -105,6 +105,9 @@ class Finding:
     codice_morto: bool = False              # dentro una funzione che nessuno chiama: segnalato, non conta
     esposizione: str | None = None          # "rete" (pesa 1,5) / "sviluppo" (pesa 0,5) / None
     fiducia: str | None = None              # "alta" / "media" / "bassa": strumenti, percorso, revisione, rumore
+    cvss: str | None = None                 # dipendenze: vettore CVSS dell'avviso (es. CVSS:3.1/AV:N/...)
+    epss: float | None = None               # dipendenze: probabilita' di attacco nei prossimi 30 giorni (EPSS, 0-1)
+    kev: str | None = None                  # dipendenze: data di ingresso nel catalogo CISA KEV (gia' sfruttata)
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED
@@ -124,6 +127,9 @@ class Finding:
         d["original_severity"] = (
             self.original_severity.value if self.original_severity else None
         )
+        for k in ("cvss", "epss", "kev"):  # solo per le dipendenze, e solo se ci sono
+            if d[k] is None:
+                del d[k]
         return d
 
     @classmethod

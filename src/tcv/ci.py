@@ -182,10 +182,14 @@ def testo_dependabot(voci: list[tuple[str, str]]) -> str:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       aggiornamenti-minori:
         update-types: ["minor", "patch"]""")
     return (f"{SEGNO_DEPENDABOT} {__version__}.\n"
             "# Ogni settimana Dependabot apre pull request con le versioni nuove (minori e correzioni insieme);\n"
-            "# gli avvisi di sicurezza arrivano anche fuori settimana se in GitHub sono attivi.\n"
+            "# propone una versione solo dopo 7 giorni dall'uscita (cooldown: i pacchetti compromessi di solito\n"
+            "# vengono scoperti prima). Gli avvisi di sicurezza arrivano subito, anche fuori settimana, se in\n"
+            "# GitHub sono attivi.\n"
             "version: 2\nupdates:\n" + "\n".join(blocchi) + "\n")

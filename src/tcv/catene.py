@@ -246,6 +246,15 @@ def catena(lockfile: Path, nome: str, versione: str) -> list[str] | None:
     return None
 
 
+def dirette(lockfile: Path) -> set[str] | None:
+    """Le dipendenze dirette (nome@versione) scritte nel lockfile (pnpm, npm, Cargo), o None se non si sa."""
+    try:
+        letto = _leggi(str(lockfile), lockfile.stat().st_mtime)
+    except OSError:
+        return None
+    return set(letto[1]) if letto else None
+
+
 def spiega_catena(c: list[str]) -> str:
     if len(c) == 1:
         return f"{c[0]} e' una dipendenza diretta del progetto"

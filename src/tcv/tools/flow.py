@@ -816,7 +816,8 @@ class Walker:
 
     def _s_expr(self, s: ast.Expr, env: Env) -> Env | None:
         self.eval(s.value, env)
-        if _dotted(s.value) in EXITS and isinstance(s.value, ast.Call):
+        if isinstance(s.value, ast.Call) and (_dotted(s.value) in EXITS
+                                              or self.resolve(s.value.func, env) in NON_TORNANO):
             return None
         return env
 
@@ -1351,6 +1352,8 @@ class Walker:
 
 
 EXITS = ("sys.exit", "exit", "quit", "os._exit")
+# Funzioni dei framework che non tornano: sollevano un errore HTTP (`if not ok: abort(400)`).
+NON_TORNANO = {"flask.abort", "werkzeug.exceptions.abort", "quart.abort"}
 RECEIVE = ("recv", "recvfrom", "recv_json", "receive_text", "receive_json")
 
 _STATEMENTS = {

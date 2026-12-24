@@ -137,3 +137,15 @@ def test_comando_verdetti_condivisi(tmp_path):
     res = esegui(carica(tmp_path), "verdetti.condivisi", {})
     assert res["data"][0]["regola"] == "B602"
     assert json.loads(Path(precisione._file_condivisi()).read_text(encoding="utf-8"))["versione"] == 1
+
+
+def test_flow_abort_di_flask_chiude_il_ramo(tmp_path):
+    from tcv.engine import scan
+    (tmp_path / "app.py").write_text(
+        "from flask import Flask, abort, redirect, request\napp = Flask(__name__)\n\n"
+        "@app.route('/a')\ndef a():\n    dopo = request.args.get('next', '/')\n"
+        "    if not dopo.startswith('/') or dopo.startswith(('//', '/\\\\')):\n        abort(400)\n"
+        "    return redirect(dopo)\n\n"
+        "@app.route('/b')\ndef b():\n    return redirect(request.args.get('next', '/'))\n", encoding="utf-8")
+    res = scan(tmp_path, only=["flow"], cache=False)
+    assert [(f.rule_id, f.line) for f in res.findings] == [("external-to-redirect", 13)]

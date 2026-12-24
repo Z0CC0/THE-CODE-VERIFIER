@@ -320,6 +320,8 @@ def cmd_progetti(args) -> int:
         return _registry_command("progetti.list", {}, Path.cwd())
     if azione == "aggiungi":
         params = {"sorgente": args.sorgente, "non_fidato": args.untrusted}
+        if getattr(args, "report_dentro", False):
+            params["report_dentro"] = True
         if args.nome:
             params["nome"] = args.nome
         return _registry_command("progetti.aggiungi", params, Path.cwd())
@@ -662,6 +664,8 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("sorgente")
     pa.add_argument("--nome")
     pa.add_argument("--untrusted", action="store_true", help="verificalo senza eseguire il suo codice")
+    pa.add_argument("--report-dentro", action="store_true",
+                    help="per una cartella: report e storico nel progetto (di solito stanno nella cartella di TCV)")
     pa.set_defaults(func=cmd_progetti)
     pt = pgs.add_parser("togli", help="toglie un progetto dall'elenco (i file restano)")
     pt.add_argument("progetto")

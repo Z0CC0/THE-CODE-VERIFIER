@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import re
 import sys
 import tempfile
@@ -65,7 +66,49 @@ def scrivi_elenco(progetti: list[dict]) -> Path:
     return path
 
 
-def nuovo(sorgente: str, nome: str | None = None, non_fidato: bool = False) -> dict:
+def dati(progetto: dict) -> Path:
+    """Dove stanno report e storico di un progetto: nella sua cartella per i cloni di TCV e per i progetti
+    aggiunti prima della 0.8 (campo report assente), fuori (nella cartella di TCV) per gli altri: TCV non
+    scrive niente nelle cartelle dei progetti locali, che spesso altri strumenti o persone stanno usando."""
+    if progetto.get("report") == "fuori":
+        return cartella() / "report" / str(progetto["id"])
+    return Path(progetto["percorso"])
+
+
+MAX_COPIA = 500 * 1024 * 1024
+
+
+def in_rete(percorso: Path) -> bool:
+    """Una cartella condivisa in rete (\\\\computer\\cartella): molti strumenti non ci lavorano (cmd.exe non la
+    accetta come cartella corrente, Semgrep si blocca)."""
+    return str(percorso).startswith(("\\\\", "//"))
+
+
+def copia_locale(percorso: Path) -> Path:
+    """Una copia provvisoria della cartella in rete, senza le cartelle escluse; chi la usa la cancella."""
+    import tempfile
+
+    from tcv.context import DEFAULT_EXCLUDED_DIRS
+    dest = Path(tempfile.mkdtemp(prefix="tcv-rete-"))
+    totale = 0
+    for radice, cartelle, file in os.walk(percorso):
+        cartelle[:] = [c for c in cartelle if c not in DEFAULT_EXCLUDED_DIRS]
+        rel = Path(radice).relative_to(percorso)
+        (dest / rel).mkdir(parents=True, exist_ok=True)
+        for nome in file:
+            sorgente = Path(radice) / nome
+            try:
+                totale += sorgente.stat().st_size
+                if totale > MAX_COPIA:
+                    shutil.rmtree(dest, ignore_errors=True)
+                    raise RuntimeError(f"la cartella in rete supera {MAX_COPIA // 1048576} MB: copiarla in locale")
+                shutil.copy2(sorgente, dest / rel / nome)
+            except OSError:
+                continue
+    return dest
+
+
+def nuovo(sorgente: str, nome: str | None = None, non_fidato: bool = False, report_dentro: bool = False) -> dict:
     """Un progetto da aggiungere: cartella esistente o github:proprietario/nome."""
     m = GITHUB.match(sorgente.strip())
     if m:
@@ -80,9 +123,42 @@ def nuovo(sorgente: str, nome: str | None = None, non_fidato: bool = False) -> d
         # Windows e macOS non distinguono le maiuscole nei percorsi, Linux si'
         chiave = str(p).lower() if sys.platform.startswith("win") or sys.platform == "darwin" else str(p)
         percorso, nome = p, nome or p.name
-    return {"id": hashlib.sha1(chiave.encode(), usedforsecurity=False).hexdigest()[:12], "nome": nome,
+    voce = {"id": hashlib.sha1(chiave.encode(), usedforsecurity=False).hexdigest()[:12], "nome": nome,
             "sorgente": f"github:{m.group('repo')}" if m else str(percorso), "percorso": str(percorso),
             "non_fidato": bool(non_fidato), "aggiunto": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if not m:
+        voce["report"] = "dentro" if report_dentro else "fuori"
+    return voce
+
+
+def _radici_locali() -> list[Path]:
+    """Dove cercare i cloni dell'utente: TCV_CLONI_LOCALI (separati da ;) o le cartelle solite."""
+    if os.environ.get("TCV_CLONI_LOCALI"):
+        return [Path(x).expanduser() for x in os.environ["TCV_CLONI_LOCALI"].split(";") if x.strip()]
+    casa = Path.home()
+    return [casa / "source" / "repos", casa / "repos", casa / "src", casa / "Documents" / "GitHub",
+            casa / "Desktop" / "HUB" / "3. APP" / "CLAUDE" / "THE HUB"]
+
+
+def clone_locale(repo: str) -> Path | None:
+    """Un clone dell'utente dello stesso repository (stesso origin), da cui copiare gli oggetti git: meno rete e
+    meno tempo. Si cerca fino a due livelli sotto le cartelle solite."""
+    voluto = repo.lower().removesuffix(".git")
+    for radice in _radici_locali():
+        if not radice.is_dir():
+            continue
+        candidati = [d for d in radice.iterdir() if d.is_dir()]
+        candidati += [s for d in candidati for s in d.iterdir() if s.is_dir()] if len(candidati) < 200 else []
+        for d in candidati:
+            config = d / ".git" / "config"
+            try:
+                testo = config.read_text(encoding="utf-8", errors="replace").lower()
+            except OSError:
+                continue
+            if f"github.com/{voluto}.git" in testo or f"github.com/{voluto}\n" in testo \
+                    or f"github.com:{voluto}.git" in testo:
+                return d
+    return None
 
 
 def aggiorna_clone(progetto: dict) -> str:
@@ -112,7 +188,10 @@ def aggiorna_clone(progetto: dict) -> str:
             run([git, "reset", "--quiet", "--hard", "HEAD"], cwd=dest, timeout=600)
         return "aggiornato"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    res = run([git, "clone", "--quiet", "--depth", "50", "-c", "core.autocrlf=false", url, str(dest)], timeout=900)
+    locale = clone_locale(m.group("repo"))
+    riferimento = ["--reference-if-able", str(locale), "--dissociate"] if locale else []
+    res = run([git, "clone", "--quiet", "--depth", "50", "-c", "core.autocrlf=false", *riferimento, url, str(dest)],
+              timeout=900)
     if res.returncode != 0:
         raise RuntimeError(f"git clone: {first_line(res.stderr) or res.returncode}")
     return "clonato"
@@ -121,7 +200,7 @@ def aggiorna_clone(progetto: dict) -> str:
 ORE_DI_VALIDITA = 20  # le basi delle vulnerabilita' cambiano ogni giorno: oltre, si riverifica comunque
 
 
-def invariato(percorso: Path) -> str | None:
+def invariato(percorso: Path, dove: Path | None = None) -> str | None:
     """Perche' non serve riverificare il progetto, o None: stesso commit senza modifiche, stessa versione di
     TCV, ultima verifica da meno di ORE_DI_VALIDITA ore."""
     from datetime import datetime, timezone
@@ -131,9 +210,10 @@ def invariato(percorso: Path) -> str | None:
     if not git or not (percorso / ".git").exists():
         return None
     try:
-        righe = (percorso / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()
+        dove = dove or percorso
+        righe = (dove / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()
         ultima = json.loads(next(r for r in reversed(righe) if r.strip()))
-        rep = json.loads((percorso / "tcv-report" / "report.json").read_text(encoding="utf-8"))
+        rep = json.loads((dove / "tcv-report" / "report.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, StopIteration):
         return None
     if ultima.get("tcv_version") != __version__ or rep.get("version") != __version__:
@@ -145,14 +225,17 @@ def invariato(percorso: Path) -> str | None:
     if (datetime.now(timezone.utc) - quando).total_seconds() > ORE_DI_VALIDITA * 3600:
         return None
     commit = run([git, "rev-parse", "--short", "HEAD"], cwd=percorso, timeout=30).stdout.strip()
+    if ultima.get("commit") is None and dove != percorso:
+        return None
     sporco = run([git, "status", "--porcelain", "--untracked-files=no"], cwd=percorso, timeout=60).stdout.strip()
     if not commit or commit != ultima.get("commit") or sporco:
         return None
     return f"invariato dal {str(ultima.get('date'))[:16].replace('T', ' ')} (commit {commit})"
 
 
-def riassunto(percorso: Path) -> dict:
-    """I numeri dell'ultima verifica di un progetto, dal suo tcv-report/report.json e dallo storico."""
+def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
+    """I numeri dell'ultima verifica di un progetto, dal suo tcv-report/report.json e dallo storico.
+    `percorso` e' dove stanno report e storico; `progetto` la cartella del progetto, se e' altrove."""
     out: dict = {"verificato": None}
     try:
         data = json.loads((percorso / "tcv-report" / "report.json").read_text(encoding="utf-8"))
@@ -195,7 +278,7 @@ def riassunto(percorso: Path) -> dict:
         [m for m in out["mancanti"] if m not in ("tests", "guida")])
     out["aggiornare_a_mano"] = _da_aggiornare(attivi)
     from tcv import ci
-    stato_ci = ci.stato(percorso)
+    stato_ci = ci.stato(progetto or percorso)
     out["ci_vecchia"] = stato_ci.get("versione") if stato_ci.get("di_tcv") and not stato_ci.get("aggiornato") else None
     out["comandi"] = _comandi(percorso, out)
     return out
@@ -407,19 +490,3 @@ def scrivi_cruscotto(progetti: list[dict], righe: dict[str, dict]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(cruscotto(progetti, righe), encoding="utf-8")
     return path
-
-
-def verifica_progetto(p: dict, claude: bool = False, progress=None) -> dict:
-    """Aggiorna il clone (se GitHub), verifica il progetto e restituisce il suo riassunto."""
-    from tcv.verifica import verifica
-
-    try:
-        stato_clone = aggiorna_clone(p)
-        percorso = Path(p["percorso"])
-        if not percorso.is_dir():
-            raise RuntimeError(f"la cartella non c'e' piu': {percorso}")
-        verifica(percorso, installa_mancanti=False, claude=claude, untrusted=bool(p.get("non_fidato")),
-                 progress=progress)
-    except (RuntimeError, ValueError, OSError) as exc:
-        return {**riassunto(Path(p["percorso"])), "errore": str(exc)}
-    return {**riassunto(percorso), **({"clone": stato_clone} if stato_clone else {})}

@@ -152,6 +152,16 @@ def default_jobs() -> int:
     return max(1, min(4, (os.cpu_count() or 2)))
 
 
+def fuori_analisi(path: str | None, exclude: list[str]) -> bool:
+    """Un risultato dentro una cartella esclusa (node_modules, build, release, [scan].exclude...): alcuni strumenti
+    (gitleaks, trivy su una cartella) guardano tutti i file e non sanno delle esclusioni di TCV."""
+    if not path:
+        return False
+    from tcv.context import DEFAULT_EXCLUDED_DIRS, _excluded
+    parti = path.replace("\\", "/").split("/")
+    return any(p in DEFAULT_EXCLUDED_DIRS for p in parti[:-1]) or _excluded(path.replace("\\", "/"), exclude)
+
+
 def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = None,
          progress=None, jobs: int | None = None, baseline_path: Path | None = None,
          untrusted: bool = False, cache: bool | None = None, timeout: int | None = None,
@@ -209,7 +219,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
             runs = list(pool.map(job, tools))
 
     src = SourceCache(ctx)
-    findings = [f for r in runs for f in r.findings]
+    findings = [f for r in runs for f in r.findings if not fuori_analisi(f.path, cfg.exclude)]
     findings = triage(findings, ctx, cfg)
     apply_inline_suppressions(findings, src)
     findings = deduplicate(findings)

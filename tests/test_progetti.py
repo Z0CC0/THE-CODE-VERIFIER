@@ -62,8 +62,12 @@ def test_verify_all_and_dashboard(due, tmp_path, capsys):
     assert main(["progetti", "verifica"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("verificati 2 progetti alfa=") and "Cruscotto:" in out
+    elenco = {x["percorso"]: x for x in progetti.carica()[0]}
     for d in due:
-        assert (d / "tcv-report" / "report.html").exists() and (d / ".tcv-history.jsonl").exists()
+        dove = progetti.dati(elenco[str(d.resolve())])
+        assert dove != d and dove.parent == progetti.cartella() / "report"   # niente scritto nel progetto
+        assert (dove / "tcv-report" / "report.html").exists() and (dove / ".tcv-history.jsonl").exists()
+        assert not (d / "tcv-report").exists() and not (d / ".tcv-history.jsonl").exists()
     html = (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")
     assert "Content-Security-Policy" in html and "<b>alfa</b>" in html and "<b>beta</b>" in html
     righe = esegui(carica(tmp_path), "progetti.list", {})["data"]
@@ -72,7 +76,8 @@ def test_verify_all_and_dashboard(due, tmp_path, capsys):
     assert all(r["copertura"] for r in righe) and "Copertura" in html
     assert main(["progetti", "verifica", "beta"]) == 0
     assert "verificati 1 progetti beta=" in capsys.readouterr().out
-    assert len((due[1] / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+    assert len((progetti.dati(elenco[str(due[1].resolve())]) / ".tcv-history.jsonl").read_text(
+        encoding="utf-8").splitlines()) == 2
 
 
 def test_github_clone_and_update(tmp_path, monkeypatch):
@@ -121,7 +126,8 @@ def test_dashboard_details_first_problems_and_commands(due, tmp_path):
     for d in due:
         assert main(["progetti", "aggiungi", str(d)]) == 0
     assert main(["progetti", "verifica"]) == 0
-    r = progetti.riassunto(due[0])
+    pr = next(x for x in progetti.carica()[0] if x["percorso"] == str(due[0].resolve()))
+    r = progetti.riassunto(progetti.dati(pr), due[0])
     assert len(r["primi"]) <= 3 and all({"gravita", "file", "riga", "messaggio"} <= set(x) for x in r["primi"])
     assert r["primi"] and r["comandi"] and r["risolti"] == 0 and r["cambio_sicurezza"] is None
     html = (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")

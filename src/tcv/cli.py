@@ -431,6 +431,14 @@ def cmd_attestato(args) -> int:
     return _registry_command("risultati.attestato", params, Path(args.path).resolve())
 
 
+def cmd_finestra(args) -> int:
+    """La finestra per una persona (`finestra/`, Rust e Slint): i suoi bottoni lanciano i comandi del registro."""
+    from tcv import finestra
+    if args.menu_start:
+        return finestra.menu_start(Path(args.cartella) if args.cartella else None)
+    return finestra.apri(attendi=args.attendi)
+
+
 def cmd_dottore(args) -> int:
     """Diagnosi: dove stanno i file, cosa manca, se gli strumenti scaricati sono ancora quelli installati."""
     import shutil as _sh
@@ -760,6 +768,14 @@ def build_parser() -> argparse.ArgumentParser:
     dt.add_argument("--rete", action="store_true", help="controlla anche le versioni nuove (usa la rete)")
     dt.set_defaults(func=cmd_dottore)
 
+    fn = sub.add_parser("finestra", help="apre la finestra (cruscotto, verifica, risultati, correzioni, "
+                                         "impostazioni): fa gli stessi comandi del terminale")
+    fn.add_argument("--menu-start", action="store_true",
+                    help="mette \"THE CODE VERIFIER\" nel menu Start di Windows (un collegamento alla finestra)")
+    fn.add_argument("--cartella", help=argparse.SUPPRESS)  # per i collaudi: dove scrivere il collegamento
+    fn.add_argument("--attendi", action="store_true", help="resta in attesa finche' la finestra non si chiude")
+    fn.set_defaults(func=cmd_finestra)
+
     d = sub.add_parser("dashboard", help="grafico dell'andamento delle scansioni registrate")
     d.add_argument("path", nargs="?", default=".")
     d.add_argument("--out", help="cartella di output (default: <path>/tcv-report)")
@@ -783,7 +799,8 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config",
+           "review", "setup", "finestra", "dashboard", "hook", "init")
 _WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

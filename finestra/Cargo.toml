@@ -1,0 +1,37 @@
+[package]
+name = "tcv-finestra"
+version = "0.1.0"
+description = "THE CODE VERIFIER, la finestra (Slint): ogni azione e' un comando del registro di tcv"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "tcv-finestra"
+path = "src/main.rs"
+
+# Le stesse librerie, alle stesse versioni, della finestra di THE QUANT.
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "renderer-software"] }
+png = "0.17"
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Per provare mentre si lavora sull'interfaccia: come release, ma senza LTO (si compila in fretta).
+# cargo build --profile prova  ->  target/prova/tcv-finestra.exe
+[profile.prova]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

@@ -1,0 +1,573 @@
+// I PEZZI COMUNI a tutte le viste, ricopiati dalla finestra di THE QUANT (`desktop/ui/comuni.slint`,
+// `laterale.slint`, `viste/impostazioni.slint`) con le stesse misure. Una vista non si disegna un bottone
+// suo: lo prende da qui, e se qui manca lo aggiunge qui.
+import { Tema } from "tema.slint";
+
+/// IL SUGGERIMENTO al passaggio del mouse. Si mette DENTRO l'elemento di cui parla.
+export component Detto {
+    in property <string> testo;
+    if root.testo != "": Rectangle {
+        Tooltip {
+            Rectangle {
+                background: #1c1c1e;
+                border-width: 1px;
+                border-color: Tema.filo;
+                border-radius: Tema.raggio-p;
+                HorizontalLayout {
+                    padding: 9px;
+                    Text {
+                        text: root.testo;
+                        color: Tema.testo;
+                        font-size: 12px;
+                        font-weight: 500;
+                        wrap: word-wrap;
+                        max-width: 340px;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// IN CIMA A OGNI VISTA: il titolo rosso, a destra una riga in carattere fisso, sotto una nota.
+export component Testata inherits Rectangle {
+    in property <string> titolo;
+    in property <string> destra;
+    in property <string> nota;
+    height: self.nota != "" ? 80px : 54px;
+    VerticalLayout {
+        padding-top: 22px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 10px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 16px;
+            Text { text: root.titolo; color: Tema.rosso; font-size: 13px; font-weight: 700; letter-spacing: 0.78px; horizontal-stretch: 0; vertical-alignment: bottom; }
+            Text { text: root.destra; color: #ffffffb3; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; vertical-alignment: bottom; overflow: elide; }
+        }
+        if root.nota != "": Text { text: root.nota; color: Tema.testo-fioco; font-size: 12.5px; wrap: word-wrap; overflow: elide; }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo-fioco; }
+}
+
+/// IL CORPO di una vista: scorre in su e in giu', senza barra. Dentro va UNA disposizione verticale;
+/// `alto` e' la sua altezza.
+export component Corpo inherits Flickable {
+    in property <length> alto;
+    content-width: self.width;
+    content-height: max(self.height, self.alto);
+    @children
+}
+
+/// IL BOTTONE. Pieno rosso se e' l'azione (o `acceso`), col solo filo se `secondario`.
+export component Bottone inherits Rectangle {
+    in property <string> testo;
+    in property <bool> secondario;
+    in property <bool> acceso;
+    in property <bool> spento;
+    in property <string> detto;
+    callback premuto();
+    property <bool> pieno: !self.secondario || self.acceso;
+    height: 34px;
+    width: scritta.preferred-width + 36px;
+    border-radius: Tema.raggio-p;
+    border-width: 1px;
+    border-color: self.pieno ? Tema.rosso : Tema.filo;
+    background: self.pieno ? (tocco.has-hover && !self.spento ? Tema.rosso-sopra : Tema.rosso) : (tocco.has-hover && !self.spento ? Tema.velo-07 : transparent);
+    opacity: self.spento ? 0.45 : 1;
+    scritta := Text {
+        text: root.testo;
+        color: root.pieno ? #ffffff : Tema.testo-fioco;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.66px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    tocco := TouchArea {
+        enabled: !root.spento;
+        mouse-cursor: root.spento ? not-allowed : pointer;
+        clicked => { root.premuto(); }
+    }
+    Detto { testo: root.detto; }
+}
+
+/// LA PILLOLA che si accende: attiva = filo bianco, fondo chiaro, «✓» davanti.
+export component Chip inherits Rectangle {
+    in property <string> testo;
+    in property <bool> attivo;
+    in property <bool> spento;
+    in property <bool> piccolo;
+    in property <bool> mono;
+    in property <string> detto;
+    callback premuto();
+    height: self.piccolo ? 23px : 29px;
+    width: scritta.preferred-width + (self.piccolo ? 18px : 26px) + 2px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: self.attivo ? Tema.filo : Tema.filo-pillola;
+    background: self.attivo ? Tema.velo-14 : transparent;
+    opacity: self.spento ? 0.45 : 1;
+    scritta := Text {
+        text: (root.attivo ? "✓ " : "") + root.testo;
+        color: root.attivo ? Tema.bianco : Tema.testo-fioco;
+        font-family: root.mono ? Tema.mono : Tema.carattere;
+        font-size: 11px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    tocco := TouchArea {
+        enabled: !root.spento;
+        mouse-cursor: pointer;
+        clicked => { root.premuto(); }
+    }
+    Detto { testo: root.detto; }
+}
+
+/// LA LEVA: 40 per 22, la traccia rossa e il pomello bianco quando e' accesa.
+export component Leva inherits Rectangle {
+    in property <bool> accesa;
+    in property <bool> spenta;      // non si puo' toccare
+    callback cambiata(bool);
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: self.accesa ? Tema.rosso : Tema.filo;
+    background: self.accesa ? Tema.rosso : #ffffff0f;
+    opacity: self.spenta ? 0.35 : 1;
+    animate background { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    Rectangle {
+        x: root.accesa ? 21px : 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.accesa ? #ffffff : Tema.testo-fioco;
+        animate x, background { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    }
+    TouchArea {
+        enabled: !root.spenta;
+        mouse-cursor: root.spenta ? default : pointer;
+        clicked => { root.cambiata(!root.accesa); }
+    }
+}
+
+/// LA SCELTA A SEGMENTI: quella scelta e' bianca con la scritta nera. `stile` 2 = piccola (alta 24).
+export component Segmenti inherits Rectangle {
+    in property <[string]> voci;
+    in property <int> scelta;
+    in property <int> stile;
+    in property <bool> spento;
+    callback scelta-cambiata(int);
+    height: (self.stile == 2 ? 24px : 28px) + 2px;
+    width: riga.preferred-width + 2px;
+    border-width: 1px;
+    border-color: self.stile == 0 ? Tema.filo : Tema.filo-pillola;
+    border-radius: Tema.raggio-p;
+    opacity: self.spento ? 0.45 : 1;
+    clip: true;
+    riga := HorizontalLayout {
+        padding: 1px;
+        for voce[i] in root.voci: Rectangle {
+            property <bool> questa: i == root.scelta;
+            width: scritta.preferred-width + (root.stile == 2 ? 24px : 26px);
+            background: self.questa ? Tema.bianco : transparent;
+            scritta := Text {
+                text: voce;
+                color: parent.questa ? #000000 : Tema.testo-fioco;
+                font-size: 11.5px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                enabled: !root.spento;
+                mouse-cursor: parent.questa ? default : pointer;
+                clicked => { if !parent.questa { root.scelta-cambiata(i); } }
+            }
+        }
+    }
+}
+
+/// LA TENDINA: il bottone alto 38 e, sotto, il menu con la scelta in grassetto e il «✓».
+export component Tendina inherits Rectangle {
+    in property <[string]> opzioni;
+    in property <int> scelta;
+    in property <bool> spenta;
+    in property <length> alta: 38px;
+    callback scelta-cambiata(int);
+    property <bool> aperta;
+    property <length> riga-alta: 34px;
+    height: self.alta;
+    min-width: 60px;
+    border-width: 1px;
+    border-color: tocco.has-hover || self.aperta ? #ffffff66 : Tema.filo-pillola;
+    border-radius: 12px;
+    background: Tema.velo-07;
+    opacity: self.spenta ? 0.45 : 1;
+    clip: true;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        Text {
+            text: root.scelta >= 0 && root.scelta < root.opzioni.length ? root.opzioni[root.scelta] : "";
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 10px;
+                height: 6px;
+                viewbox-width: 10;
+                viewbox-height: 6;
+                commands: root.aperta ? "M1 5l4-4 4 4" : "M1 1l4 4 4-4";
+                stroke: #ffffff;
+                stroke-width: 1.5px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+        }
+    }
+    tocco := TouchArea {
+        enabled: !root.spenta;
+        clicked => {
+            root.aperta = true;
+            menu.show();
+        }
+    }
+    menu := PopupWindow {
+        property <length> alto: min(360px, root.opzioni.length * root.riga-alta + 18px);
+        x: 0px;
+        y: root.height + 4px;
+        width: max(root.width, 200px);
+        height: self.alto;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #1e1e20;
+            border-width: 1px;
+            border-color: #ffffff24;
+            border-radius: 14px;
+            drop-shadow-blur: 50px;
+            drop-shadow-offset-y: 18px;
+            drop-shadow-color: #000000b3;
+            clip: true;
+            Flickable {
+                x: 9px;
+                y: 9px;
+                width: parent.width - 18px;
+                height: parent.height - 18px;
+                content-height: root.opzioni.length * root.riga-alta;
+                VerticalLayout {
+                    for opzione[i] in root.opzioni: Rectangle {
+                        height: root.riga-alta;
+                        border-radius: 8px;
+                        background: voce.has-hover ? Tema.velo-08 : transparent;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 14px;
+                            Text {
+                                text: opzione;
+                                color: #ffffff;
+                                font-size: 14.5px;
+                                font-weight: i == root.scelta ? 700 : 500;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if i == root.scelta: Text { text: "✓"; color: #ffffffcc; font-size: 14.5px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        voce := TouchArea {
+                            clicked => {
+                                menu.close();
+                                root.aperta = false;
+                                if i != root.scelta { root.scelta-cambiata(i); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// L'ETICHETTA sopra un campo o in testa a una colonna: piccola, maiuscola, spenta.
+export component Etichetta inherits Text {
+    color: Tema.testo-spento;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+}
+
+/// L'ETICHETTA DI SEZIONE: rossa, maiuscola (`.uk-section` dei tokens).
+export component Sezione inherits Text {
+    color: Tema.rosso;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.84px;
+}
+
+/// UN CAMPO DA SCRIVERE: alto 34, filo bianco, carattere fisso. `inviato` con Invio.
+export component CampoScritto inherits Rectangle {
+    in-out property <string> testo;
+    in property <string> segnaposto;
+    in property <bool> numero;
+    in property <length> alto: 34px;
+    in property <bool> mono: true;
+    callback inviato(string);
+    callback cambiato(string);
+    height: self.alto;
+    border-width: 1px;
+    border-color: campo.has-focus ? Tema.filo : #ffffffa6;
+    border-radius: Tema.raggio-p;
+    background: Tema.velo-07;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        campo := TextInput {
+            text <=> root.testo;
+            color: #ffffff;
+            font-family: root.mono ? Tema.mono : Tema.carattere;
+            font-size: 12.5px;
+            font-weight: 600;
+            vertical-alignment: center;
+            single-line: true;
+            input-type: root.numero ? decimal : text;
+            selection-background-color: #ffffff40;
+            selection-foreground-color: #ffffff;
+            accepted => { root.inviato(self.text); }
+            edited => { root.cambiato(self.text); }
+        }
+    }
+    if campo.text == "" && root.segnaposto != "": Text {
+        x: 10px;
+        text: root.segnaposto;
+        color: Tema.testo-spento;
+        font-family: root.mono ? Tema.mono : Tema.carattere;
+        font-size: 12.5px;
+        vertical-alignment: center;
+    }
+}
+
+/// IL SEGNO «NEW»: verde, scritta nera (il risultato e' nuovo rispetto alla verifica di prima).
+export component SegnoNuovo inherits Rectangle {
+    width: scritta.preferred-width + 10px;
+    height: 14px;
+    border-radius: 4px;
+    background: #32d74b;
+    scritta := Text {
+        text: "NEW";
+        color: #000000;
+        font-size: 8.5px;
+        font-weight: 800;
+        letter-spacing: 0.68px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+/// UNA PASTIGLIA col testo maiuscolo nel suo colore (gravita', verdetto): filo e scritta dello stesso colore.
+export component Pastiglia inherits Rectangle {
+    in property <string> testo;
+    in property <color> colore;
+    width: scritta.preferred-width + 12px;
+    height: 18px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: self.colore;
+    scritta := Text {
+        text: root.testo;
+        color: root.colore;
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.6px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+/// L'ANELLO: una traccia e un arco che la riempie per `quota` (0-1), dentro un numero e la sua unita'.
+export component Anello inherits Rectangle {
+    in property <float> quota;
+    in property <color> colore;
+    in property <string> valore;
+    in property <string> unita;
+    in property <length> misura: 104px;
+    property <length> tratto: 9px;
+    property <float> q: clamp(self.quota, 0, 0.9999);
+    property <float> r: (self.misura - self.tratto) / 2 / 1px;
+    property <float> c: self.misura / 2 / 1px;
+    width: self.misura;
+    height: self.misura;
+    Path {
+        viewbox-width: root.misura / 1px;
+        viewbox-height: root.misura / 1px;
+        stroke: #ffffff14;
+        stroke-width: root.tratto;
+        fill: transparent;
+        MoveTo { x: root.c; y: root.c - root.r; }
+        ArcTo { x: root.c; y: root.c + root.r; radius-x: root.r; radius-y: root.r; sweep: true; }
+        ArcTo { x: root.c; y: root.c - root.r; radius-x: root.r; radius-y: root.r; sweep: true; }
+    }
+    if root.q > 0.001: Path {
+        viewbox-width: root.misura / 1px;
+        viewbox-height: root.misura / 1px;
+        stroke: root.colore;
+        stroke-width: root.tratto;
+        stroke-line-cap: round;
+        fill: transparent;
+        MoveTo { x: root.c; y: root.c - root.r; }
+        ArcTo {
+            x: root.c + root.r * sin(root.q * 360deg);
+            y: root.c - root.r * cos(root.q * 360deg);
+            radius-x: root.r;
+            radius-y: root.r;
+            sweep: true;
+            large-arc: root.q > 0.5;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 1px;
+        Text { text: root.valore; color: Tema.bianco; font-size: root.misura >= 100px ? 26px : 21px; font-weight: 800; horizontal-alignment: center; }
+        if root.unita != "": Text { text: root.unita; color: Tema.grigio-a1; font-size: 10px; font-weight: 700; letter-spacing: 0.66px; horizontal-alignment: center; }
+    }
+}
+
+/// UNA BARRA DI AVANZAMENTO sottile. `quota` < 0 = non si sa: una luce che scorre a scatti.
+export component Avanzamento inherits Rectangle {
+    in property <float> quota;
+    in property <color> colore: Tema.azzurro;
+    property <int> passo;
+    height: 4px;
+    border-radius: self.height / 2;
+    background: #ffffff14;
+    clip: true;
+    Timer {
+        interval: 120ms;
+        running: root.quota < 0;
+        triggered => { root.passo = Math.mod(root.passo + 1, 12); }
+    }
+    Rectangle {
+        x: root.quota < 0 ? root.width * (root.passo / 12 * 1.3 - 0.3) : 0px;
+        width: root.quota < 0 ? root.width * 0.3 : root.width * clamp(root.quota, 0, 1);
+        border-radius: parent.border-radius;
+        background: root.colore;
+    }
+}
+
+/// LA DOMANDA prima di un comando: titolo, spiegazione, ANNULLA e il bottone rosso che fa.
+export component Conferma inherits Rectangle {
+    in property <string> titolo;
+    in property <string> testo;
+    in property <string> si;
+    callback fatto();
+    callback annullato();
+    background: #00000099;
+    TouchArea { clicked => { root.annullato(); } }
+    tasti := FocusScope {
+        key-pressed(tasto) => {
+            if tasto.text == Key.Escape {
+                root.annullato();
+                return accept;
+            }
+            if tasto.text == Key.Return {
+                root.fatto();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    init => { tasti.focus(); }
+    Rectangle {
+        width: min(480px, parent.width - 48px);
+        height: dentro.preferred-height;
+        background: #000000;
+        border-width: 1px;
+        border-color: Tema.filo-scatola;
+        border-radius: Tema.raggio-g;
+        TouchArea { }
+        dentro := VerticalLayout {
+            padding-top: 20px;
+            padding-bottom: 20px;
+            padding-left: 22px;
+            padding-right: 22px;
+            spacing: 10px;
+            Text { text: root.titolo; color: Tema.bianco; font-size: 15px; font-weight: 800; wrap: word-wrap; }
+            Text { text: root.testo; color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap; }
+            Rectangle { height: 6px; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 10px;
+                Bottone { testo: "ANNULLA"; secondario: true; premuto => { root.annullato(); } }
+                Bottone { testo: root.si; premuto => { root.fatto(); } }
+            }
+        }
+    }
+}
+
+/// UNA SCHEDA con l'etichetta rossa in cima (le schede delle impostazioni di THE QUANT).
+export component Scheda inherits Rectangle {
+    in property <string> etichetta;
+    border-width: 1px;
+    border-color: Tema.filo-fioco;
+    border-radius: Tema.raggio-m;
+    VerticalLayout {
+        padding-top: 5px;
+        padding-bottom: 5px;
+        padding-left: 17px;
+        padding-right: 17px;
+        Rectangle {
+            height: 29px;
+            Sezione { y: 12px; x: 0px; text: root.etichetta; }
+        }
+        @children
+    }
+}
+
+/// UNA RIGA di una scheda: titolo, spiegazione, a destra il comando (una leva, i segmenti...).
+export component Riga inherits Rectangle {
+    in property <string> titolo;
+    in property <string> spiega;
+    in property <bool> prima;
+    in property <color> colore-spiega: Tema.testo-fioco;
+    in property <string> valore;        // a destra, in carattere fisso (le righe di sola lettura)
+    if !root.prima: Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
+    HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: root.valore != "" ? 0 : 1;
+            alignment: center;
+            spacing: 2px;
+            if root.titolo != "": Text { text: root.titolo; color: Tema.testo; font-size: 13.5px; font-weight: 700; wrap: word-wrap; }
+            if root.spiega != "": Text { text: root.spiega; color: root.colore-spiega; font-size: 12px; font-weight: 500; wrap: word-wrap; }
+        }
+        if root.valore != "": Text {
+            text: root.valore;
+            color: Tema.testo-fioco;
+            font-family: Tema.mono;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}

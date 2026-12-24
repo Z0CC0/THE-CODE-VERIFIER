@@ -1,0 +1,60 @@
+// I COLORI E LE MISURE della finestra: gli stessi della finestra di THE QUANT (`desktop/ui/tema.slint`),
+// che vengono dai `tokens.css` dell'utente (THE WIDGET, ui-kit): nero, rosso #ff1f1f, filo bianco di 1px,
+// angoli 6/7/14, Inter. Qui non nasce nessun colore nuovo: chi ne vuole uno lo prende da li'.
+import "caratteri/Inter.ttf";
+
+export global Tema {
+    // la tavolozza
+    out property <color> rosso: #ff1f1f;
+    out property <color> rosso-sopra: #d91414;
+    out property <color> rosso-errore: #ff453a;
+    out property <color> nero: #000000;
+    out property <color> bianco: #ffffff;
+    out property <color> testo: #f5f5f7;
+    out property <color> testo-fioco: #98989d;
+    out property <color> testo-spento: #6e6e73;
+    out property <color> verde: #32d74b;
+    out property <color> giallo: #ffd60a;
+    out property <color> azzurro: #64d2ff;
+    out property <color> arancio: #ff9f0a;
+    out property <color> grigio-a1: #a1a1a6;
+    out property <color> grigio-c7: #c7c7cc;
+    out property <color> grigio-8e: #8e8e93;
+    // i bordi: pieno, delle scatole interne, delle pillole, appena visibile
+    out property <color> filo: #ffffff;
+    out property <color> filo-scatola: #ffffff47;     // rgba(255,255,255,.28)
+    out property <color> filo-pillola: #ffffff29;     // .16
+    out property <color> filo-fioco: #ffffff12;       // .07
+    out property <color> velo-04: #ffffff0a;
+    out property <color> velo-07: #ffffff12;
+    out property <color> velo-08: #ffffff14;
+    out property <color> velo-10: #ffffff1a;
+    out property <color> velo-14: #ffffff24;
+    // gli angoli
+    out property <length> raggio-p: 6px;
+    out property <length> raggio: 7px;
+    out property <length> raggio-m: 10px;
+    out property <length> raggio-g: 14px;
+    // i caratteri
+    out property <string> carattere: "Inter";
+    out property <string> mono: "Consolas";
+    // i tempi: 220 ms con la curva «a foglio», 140 ms i veloci
+    out property <duration> durata: 220ms;
+    out property <duration> durata-veloce: 140ms;
+
+    /// Il colore di un punteggio 0-100 (-1 = mai verificato): gli stessi gradini del cruscotto HTML di TCV
+    /// (80 e 50), con i colori di THE QUANT.
+    pure public function punteggio(v: int) -> color {
+        v < 0 ? #8e8e93 : v >= 80 ? #32d74b : v >= 50 ? #ffd60a : #ff453a
+    }
+
+    /// Il colore di una gravita' (critical, high, medium, low, info).
+    pure public function gravita(g: string) -> color {
+        g == "critical" ? #ff453a : g == "high" ? #ff9f0a : g == "medium" ? #ffd60a : g == "low" ? #64d2ff : #8e8e93
+    }
+
+    /// Il colore di un verdetto (confirmed, false_positive, uncertain).
+    pure public function verdetto(v: string) -> color {
+        v == "confirmed" ? #ff453a : v == "false_positive" ? #32d74b : v == "uncertain" ? #ffd60a : #6e6e73
+    }
+}

@@ -92,7 +92,7 @@ def test_whole_ea_rules():
 
 def test_python_trading_bots():
     from tcv.tools.trading import analizza as bot
-    codice = ("import MetaTrader5 as mt5\nmt5.initialize(login=1, password='segreta123', server='x')\n"
+    codice = ("import MetaTrader5 as mt5\nmt5.initialize(login=1, password='segreta123', server='x')\n"  # tcv: ignore[generic-secret] dato finto del collaudo
               "mt5.order_send(richiesta)\nr = mt5.order_send(altra)\n")
     regole = sorted((f.rule_id, f.line, f.severity) for f in bot("bot.py", codice))
     assert regole == [("trading-credenziali", 2, Severity.HIGH), ("trading-esito-ignorato", 3, Severity.MEDIUM),

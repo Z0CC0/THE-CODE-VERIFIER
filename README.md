@@ -69,6 +69,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
 | `mql` | Interno: Expert Advisor di MetaTrader 4 e 5 (`.mq4`, `.mq5`, `.mqh`), che nessuno strumento pubblico analizza: ordini il cui esito non si guarda (`OrderSend`, `OrderClose`, `trade.Buy`, `PositionClose`, `PositionModify`...), posizioni aperte con stop loss 0, ordini senza magic number, `Sleep()` dentro `OnTick`, `==` tra prezzi, `#import` di DLL; e per tutto l'EA: nessun controllo del margine, del livello minimo degli stop o del trading permesso, slittamento oltre 100 punti, ordini dentro un `while` senza uscita. Legge anche i file UTF-16 di MetaEditor; commenti e testi tra virgolette non contano | incluso |
+| `rust` | Interno: progetti Rust: crate presi da un repository git invece che da crates.io, crate in piu' versioni nello stesso Cargo.lock, i blocchi `unsafe` contati per file (i punti da rileggere per primi) | incluso |
 | `trading` | Interno: bot di trading in Python (MetaTrader5, ccxt, Alpaca, Binance, IB, OANDA): ordini il cui esito non si guarda, `order_send` senza controllo di `retcode`, credenziali del broker scritte nel codice | incluso |
 | `binari` | Interno: i programmi compilati nel progetto (`.exe`, `.dll`, `.so`, `.node`...), letti dalle intestazioni senza eseguirli e senza dipendenze: protezioni spente (ASLR, DEP/NX; CFG, PIE, RELRO), `.exe` senza firma digitale, funzioni di sistema che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema o scaricare ed eseguire programmi, file compressi o offuscati (UPX, Themida, VMProtect), token e chiavi dentro il file, programmi salvati in git invece che costruiti nella CI | incluso |
 | `capa` | Programmi compilati: [capa](https://github.com/mandiant/capa) di Mandiant legge il codice macchina (PE, ELF, .NET) e riconosce cosa sa fare: iniezione in altri processi, codice caricato in memoria, registrazione dei tasti, avvio automatico, anti-analisi, cancellazione dei backup. Una voce per tipo e per file, con le regole che la provano e le tecniche ATT&CK. E' lento sui file grandi: oltre `[capa] max_mb` (10 MB) il file si salta e lo si dice | `tcv setup --only capa` |
@@ -214,7 +215,10 @@ tcv verifica . --claude                # in piu' fa giudicare a Claude i risulta
 tcv ci installa C:\progetti\bot                 # scrive .github/workflows/tcv.yml
 tcv ci installa . --fail-on critical             # il job fallisce con un problema critical
 tcv ci leggi .                                   # c'e'? di che versione?
+tcv ci dependabot .                              # scrive .github/dependabot.yml
 ```
+
+`tcv ci dependabot` scrive la configurazione di Dependabot per gli ecosistemi che trova (npm, pip, Cargo, Go, Docker, NuGet, Maven, Gradle, Composer, Bundler e le azioni dei workflow, ognuno nella sua cartella): ogni settimana una pull request con le versioni nuove, minori e correzioni raggruppate. Sostituisce solo un file scritto da TCV.
 
 Poi il file va nel repository con un commit. A ogni push e pull request TCV controlla i file cambiati, ogni lunedi' tutto il progetto (per le vulnerabilita' pubblicate nel frattempo), e a mano quando si vuole. Il riepilogo va nella pagina del job e in un commento della pull request, il report completo nell'artifact `tcv-report`, i risultati nella scheda **Security** se il repository la ha (pubblico, o privato con GitHub Code Security: se manca, quel passo non ferma il job). Prima della scansione l'azione scarica da sola gitleaks, trivy, osv-scanner, opengrep, shellcheck e hadolint, con l'impronta controllata. L'azione e' bloccata allo SHA del commit della versione di TCV.
 
@@ -247,6 +251,7 @@ Corregge da solo cio' che ha una sola soluzione sicura:
 - requisiti Python senza versione (`flask`) -> la versione installata nell'ambiente virtuale del progetto (nessuna versione inventata: senza ambiente il requisito resta com'e');
 - immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il digest di oggi;
 - ordini degli Expert Advisor su una riga da soli (`trade.Buy(...);`, `OrderSend(...);`) (`--only mql-esito-ignorato`) -> `if(!trade.Buy(...)) Print(...)` con il codice d'errore del broker; le chiamate su piu' righe restano da sistemare a mano;
+- installazioni senza versione nei workflow (`npm install -g eslint`, `pip install ruff`) (`--only installazione-senza-versione`) -> l'ultima versione di oggi (`eslint@10.17.0`, `ruff==0.12.3`): ogni esecuzione installa la stessa, non quella pubblicata domani (anche compromessa); `-r requirements.txt`, percorsi, espressioni `${{ }}` e argomenti tra virgolette restano come sono;
 - `actions/checkout` senza `persist-credentials: false` (`--only checkout-token`) -> lo aggiunge, cosi' il token di GitHub non resta nella cartella per i passi dopo; non nei job che usano git con le credenziali (`git push`, `git commit`, azioni che pubblicano), che vengono elencati;
 - **dipendenze vulnerabili** (`--only vulnerable-dependency`), chieste a osv-scanner, trivy e pip-audit, quando c'e' una versione corretta nella stessa linea (stessa versione principale; per le 0.x la stessa minore):
   - `requirements*.txt` con `nome==versione` -> la versione corretta;
@@ -254,7 +259,7 @@ Corregge da solo cio' che ha una sola soluzione sicura:
   - npm -> lo stesso negli `overrides` di `package.json`, poi `npm install --package-lock-only --ignore-scripts`;
   - Cargo -> `cargo update -p nome@versione --precise <corretta>`.
 
-  Per un salto di versione principale TCV dice anche da dove arriva il pacchetto: «jszip 2.7.0 arriva da zip-local (zip-local > jszip): si sistema aggiornando zip-local» (letto da pnpm-lock.yaml, package-lock.json o Cargo.lock). La stessa catena compare nelle note di ogni avviso delle dipendenze.
+  Per un salto di versione principale TCV dice anche da dove arriva il pacchetto: «jszip 2.7.0 arriva da zip-local (zip-local > jszip): si sistema aggiornando zip-local» (letto da pnpm-lock.yaml, package-lock.json o Cargo.lock). La stessa catena compare nelle note di ogni avviso delle dipendenze. Per npm e pnpm TCV chiede anche al registro quale versione della dipendenza diretta usa gia' una versione corretta («wait-on 9.0.0 usa axios ^1.12.1, che comprende la 1.21.0»), o dice che nessuna lo fa e la libreria va sostituita.
 
   I comandi aggiornano solo il lockfile e non eseguono gli script dei pacchetti; `tcv fix --yes` li lancia se il programma c'e', se no dice di lanciarli. Un salto di versione principale (jszip 2 -> 3) non si fa da solo: puo' cambiare l'API, quindi viene elencato. Gli avvisi RUSTSEC «non piu' mantenuta» non sono vulnerabilita' e scendono a low.
 
@@ -315,6 +320,14 @@ Lo strumento `dependencies` legge `requirements*.txt`, `pyproject.toml`, `poetry
 | Licenze non commerciali | vietano la vendita |
 | Nomi a una lettera da un pacchetto famoso (`reqests`) | errore di battitura o pacchetto malevolo |
 | Pacchetti senza versioni da oltre 2 anni, versioni ritirate, pacchetti deprecati | solo con `[dependencies] online = true` (interroga PyPI e npm) |
+| Pacchetti deprecati (da deps.dev) | gia' senza `online = true`: chi li mantiene dice di non usarli piu' |
+| Versioni pubblicate da meno di 7 giorni | i pacchetti compromessi di solito vengono scoperti e ritirati nei primi giorni |
+| Pubblicatore cambiato tra le ultime due versioni | con `online = true`: un altro account ha pubblicato la versione nuova (succede anche nei furti di account) |
+| Pacchetti con script di installazione (`hasInstallScript` nel package-lock) | eseguono codice durante `npm install`: nota informativa |
+
+Il dettaglio dello strumento dice quante dipendenze hanno una provenienza firmata (SLSA o attestazioni di npm).
+
+Gli **avvisi di sicurezza** delle dipendenze (osv-scanner, trivy, pip-audit) scendono di un gradino quando il pacchetto serve solo a costruire o collaudare il programma (dipendenze di sviluppo nel lockfile: non arriva a chi lo usa; Electron resta com'e' perche' viaggia con l'app), quando una dipendenza diretta non viene mai importata dal codice, e quando osv-scanner dice che la funzione vulnerabile non viene mai chiamata.
 
 Le licenze Python vengono lette dai pacchetti installati nel Python del progetto: quelli non installati risultano "licenza sconosciuta" nei dettagli dello strumento. `--format sbom` produce l'inventario completo in formato CycloneDX.
 
@@ -492,7 +505,7 @@ punteggio = 100 / (1 + W / 20)
 W = somma dei pesi dei risultati attivi: critical 25, high 10, medium 3, low 0.5, info 0
 ```
 
-Due problemi "high" danno 50/100. Mille note "low" soppresse non contano nulla. Il punteggio di sicurezza e quello dei probabili difetti sono separati.
+Due problemi "high" danno 50/100. Mille note "low" soppresse non contano nulla. Piu' avvisi sullo stesso pacchetto alla stessa versione contano come il piu' grave piu' un decimo degli altri (al massimo il doppio): si chiudono tutti con un solo aggiornamento. Il punteggio di sicurezza e quello dei probabili difetti sono separati.
 
 Nei **probabili difetti** una regola pesa al massimo come i suoi 5 risultati peggiori: trecento errori di tipo uguali dicono una cosa sola (il progetto non usa i tipi), non trecento. Si vedono tutti nel report. La sicurezza conta invece ogni risultato per intero. Se il progetto non configura mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), i suoi avvisi scendono di un gradino: sono indizi, non difetti dichiarati.
 

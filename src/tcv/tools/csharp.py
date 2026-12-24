@@ -30,7 +30,7 @@ SISTEMA = {
     "wlanapi", "dnsapi", "avrt", "mfplat", "shcore", "dbgeng", "wintrust", "credui", "cfgmgr32", "kernelbase",
     "msi", "propsys", "wevtapi", "taskschd", "sspicli", "normaliz", "dwrite", "d2d1", "windowscodecs", "xinput1_4",
     "xinput9_1_0", "opengl32", "glu32", "ucrtbase", "api-ms-win-core-synch-l1-2-0", "pdh", "wbemuuid", "srclient",
-    "fltlib", "virtdisk", "wtsapi32", "dxva2", "mmdevapi", "audioses", "ntoskrnl.exe",
+    "fltlib", "virtdisk", "dxva2", "mmdevapi", "audioses", "ntoskrnl.exe",
 }
 _REGOLE = [
     (re.compile(r"\bnew\s+(?:BinaryFormatter|NetDataContractSerializer|LosFormatter|ObjectStateFormatter|SoapFormatter)\b"),

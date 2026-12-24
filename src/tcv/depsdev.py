@@ -84,14 +84,14 @@ def informazioni(pacchetti: list[tuple[str, str, str]], rete: bool = True) -> di
                     break
                 for r in risposta.get("responses") or []:
                     vk = (r.get("request") or {}).get("versionKey") or {}
-                    eco = next((e for e, s in SISTEMI.items() if s == vk.get("system")), None)
+                    sistema = next((e for e, s in SISTEMI.items() if s == vk.get("system")), None)
                     v = r.get("version") or {}
-                    if not eco or not v:
+                    if not sistema or not v:
                         continue
                     voce = {"t": adesso, "licenses": list(v.get("licenses") or []),
                             "deprecated": bool(v.get("isDeprecated")), "published": v.get("publishedAt"),
                             "provenance": bool(v.get("slsaProvenances") or v.get("attestations"))}
-                    k = chiave(eco, str(vk.get("name")), str(vk.get("version")))
+                    k = chiave(sistema, str(vk.get("name")), str(vk.get("version")))
                     cache[k] = out[k] = voce
                 if not risposta.get("nextPageToken"):
                     break

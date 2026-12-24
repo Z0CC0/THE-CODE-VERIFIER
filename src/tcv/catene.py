@@ -140,6 +140,85 @@ def _leggi(percorso: str, mtime: float) -> tuple[dict[str, set[str]], set[str]] 
     return None
 
 
+def _radici_pnpm(testo: str) -> tuple[set[str], set[str]]:
+    documento = testo.split("\n---\n")[-1]
+    prod: set[str] = set()
+    dev: set[str] = set()
+    sezione = gruppo = nome = None
+    for r in documento.splitlines():
+        if r and not r.startswith(" "):
+            sezione = r.rstrip(":").strip()
+            continue
+        if sezione != "importers":
+            continue
+        g = re.match(r"^    (dependencies|devDependencies|optionalDependencies):\s*$", r)
+        if g:
+            gruppo, nome = g.group(1), None
+            continue
+        m = re.match(r"^      '?(?P<nome>(?:@[^/@\s]+/)?[^:'\s]+)'?:\s*$", r)
+        if m:
+            nome = m.group("nome")
+            continue
+        v = re.match(r"^        version:\s*'?(?P<ver>[^(\s']+)", r)
+        if v and nome and gruppo and not v.group("ver").startswith("link:"):
+            (dev if gruppo == "devDependencies" else prod).add(_chiave(nome, v.group("ver")))
+    return prod, dev
+
+
+def _radici_npm(testo: str) -> tuple[set[str], set[str]]:
+    data = json.loads(testo)
+    pacchetti = data.get("packages") or {}
+    radice = pacchetti.get("") or {}
+
+    def versione(nome: str) -> str | None:
+        info = pacchetti.get(f"node_modules/{nome}") or {}
+        return _chiave(nome, info["version"]) if info.get("version") else None
+    prod = {x for n in {**(radice.get("dependencies") or {}), **(radice.get("optionalDependencies") or {})}
+            if (x := versione(n))}
+    dev = {x for n in (radice.get("devDependencies") or {}) if (x := versione(n))}
+    return prod, dev
+
+
+@lru_cache(maxsize=32)
+def _raggiungibili(percorso: str, mtime: float) -> tuple[frozenset[str], frozenset[str]] | None:
+    """(raggiungibili dalle dipendenze di produzione, dalle dipendenze di sviluppo)."""
+    p = Path(percorso)
+    letto = _leggi(percorso, mtime)
+    if not letto:
+        return None
+    try:
+        testo = p.read_text(encoding="utf-8")
+        prod, dev = _radici_pnpm(testo) if p.name == "pnpm-lock.yaml" else _radici_npm(testo)
+    except (OSError, ValueError):
+        return None
+    grafo = letto[0]
+
+    def chiusura(radici: set[str]) -> frozenset[str]:
+        visti, coda = set(radici), deque(radici)
+        while coda:
+            for figlio in grafo.get(coda.popleft(), ()):
+                if figlio not in visti:
+                    visti.add(figlio)
+                    coda.append(figlio)
+        return frozenset(visti)
+    return chiusura(prod), chiusura(dev)
+
+
+def solo_sviluppo(lockfile: Path, nome: str, versione: str) -> bool:
+    """La versione serve solo allo sviluppo (devDependencies e le loro dipendenze): non finisce nel programma.
+    Solo per npm e pnpm; electron e' l'eccezione (sta nelle devDependencies ma e' il programma)."""
+    if lockfile.name not in ("pnpm-lock.yaml", "package-lock.json") or nome in ("electron", "electron-nightly"):
+        return False
+    try:
+        r = _raggiungibili(str(lockfile), lockfile.stat().st_mtime)
+    except OSError:
+        return False
+    if not r:
+        return False
+    k = _chiave(nome, versione)
+    return k in r[1] and k not in r[0]
+
+
 def catena(lockfile: Path, nome: str, versione: str) -> list[str] | None:
     """[diretta, ..., nome@versione], la piu' corta; [nome@versione] se e' gia' diretta; None se non si sa."""
     try:

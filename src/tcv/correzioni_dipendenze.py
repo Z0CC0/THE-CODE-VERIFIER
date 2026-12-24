@@ -64,6 +64,30 @@ def _chiave(pacchetto: str, attuale: str, obiettivo: str) -> tuple[str, str]:
     return f"{pacchetto}@>={base_del_ramo(attuale)} <{obiettivo}", f"^{obiettivo}"
 
 
+def diretta_che_risolve(diretta: str, attuale: str, pacchetto: str, corretta: str, fetch=None) -> str | None:
+    """La prima versione della dipendenza diretta (dopo quella installata) che usa una versione corretta del
+    pacchetto vulnerabile, o che non lo usa piu': chiesta al registro npm."""
+    from tcv import semver
+    if fetch is None:
+        from tcv.tools.dependencies import _fetch_json as fetch
+    from urllib.parse import quote
+    dati = fetch(f"https://registry.npmjs.org/{quote(diretta, safe='@')}")
+    if not dati:
+        return None
+    versioni = [v for v in (dati.get("versions") or {}) if (vv := semver.versione(v)) and not vv[3]
+                and semver.confronta(v, attuale) > 0]
+    if not versioni:
+        return f"{diretta} non ha versioni dopo la {attuale}: va sostituita con un'altra libreria"
+    for v in sorted(versioni, key=lambda x: semver._chiave(semver.versione(x))):  # type: ignore[arg-type]
+        info = (dati.get("versions") or {}).get(v) or {}
+        intervallo = {**(info.get("dependencies") or {}), **(info.get("optionalDependencies") or {})}.get(pacchetto)
+        if intervallo is None:
+            return f"{diretta} {v} non usa piu' {pacchetto}"
+        if semver.soddisfa(corretta, intervallo):
+            return f"{diretta} {v} usa {pacchetto} {intervallo}, che comprende la {corretta}"
+    return f"nessuna versione di {diretta} usa una versione corretta di {pacchetto}: va sostituita"
+
+
 def proponi(root: Path, findings: list[Finding], Correzione, righe_di) -> tuple[list, list[str]]:
     voluti, note = obiettivi(findings)
     out: list = []
@@ -72,8 +96,13 @@ def proponi(root: Path, findings: list[Finding], Correzione, righe_di) -> tuple[
         if ramo(tgt) != ramo(cur):
             from tcv.catene import catena, spiega_catena
             c = catena(root / lock, pkg, cur)
+            risolve = None
+            if c and len(c) == 2 and PurePosixPath(lock).name in ("package-lock.json", "pnpm-lock.yaml"):
+                diretta, ver_diretta = c[0].rsplit("@", 1)
+                risolve = diretta_che_risolve(diretta, ver_diretta, pkg, tgt)
             note.append(f"{lock}: {pkg} {cur} -> {tgt}: cambia la versione principale (puo' cambiare l'API): "
-                        "da fare a mano" + (f"; {spiega_catena(c)}" if c else ""))
+                        "da fare a mano" + (f"; {spiega_catena(c)}" if c else "")
+                        + (f"; {risolve}" if risolve else ""))
             continue
         per_file.setdefault(lock, []).append((pkg, cur, tgt, ids))
     for lock, voci in per_file.items():
@@ -157,7 +186,7 @@ def _overrides_yaml(rel: str, righe: list[str], nuove: dict, Correzione, note) -
                 rientro = m.group(1)
                 presenti.append(m.group(2).strip("'\""))
     righe_nuove = []
-    for chiave, (valore, pkg, cur, tgt, ids) in nuove.items():
+    for chiave, (valore, pkg, cur, tgt, _ids) in nuove.items():
         if _gia(pkg, presenti):
             note.append(f"{rel}: c'e' gia' un override per {pkg}: lasciato com'e' ({cur} -> {tgt} da controllare)")
             continue
@@ -185,7 +214,7 @@ def _overrides_json(rel: str, path: Path, nuove: dict, gestore: str, Correzione,
     contenitore = dati.setdefault("pnpm", {}) if gestore == "pnpm" else dati
     overrides = contenitore.setdefault("overrides", {})
     aggiunte = []
-    for chiave, (valore, pkg, cur, tgt, ids) in nuove.items():
+    for chiave, (valore, pkg, cur, tgt, _ids) in nuove.items():
         if _gia(pkg, overrides):
             note.append(f"{rel}: c'e' gia' un override per {pkg}: lasciato com'e' ({cur} -> {tgt} da controllare)")
             continue

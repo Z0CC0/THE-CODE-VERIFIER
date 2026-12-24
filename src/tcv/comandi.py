@@ -1146,7 +1146,8 @@ def _strumenti_scarica(ctx, p):
                                     "impronta": i["impronta"]} for n, i, _ in pronti], "errori": errori}}
 
 
-REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
+REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato", "installazione-senza-versione",
+                       "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
                        "vulnerable-dependency"]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
 
@@ -1185,6 +1186,26 @@ def _ci_installa(ctx, p):
     nota = "" if sha else f" (tag v{__version__} non trovato con git: azione indicata per tag)"
     return {"text": f"scritto {ci.PERCORSO} con {ci.riferimento(sha)}{nota}",
             "data": {"file": ci.PERCORSO, "azione": ci.riferimento(sha), "fail_on": soglia}}
+
+
+def _ci_dependabot(ctx, p):
+    from tcv import ci
+    from tcv.context import build_context
+    path = ctx.dati / ci.DEPENDABOT
+    if path.is_file() and ci.SEGNO_DEPENDABOT not in path.read_text(encoding="utf-8", errors="replace"):
+        raise ErroreComando(f"ci.dependabot: {ci.DEPENDABOT} esiste e non e' di THE CODE VERIFIER: non lo tocco")
+    voci = ci.ecosistemi(build_context(ctx.dati).files)
+    if not voci:
+        return {"text": "dependabot non scritto: nessun file di dipendenze riconosciuto", "data": {"ecosistemi": []}}
+    testo = ci.testo_dependabot(voci)
+
+    def scrivi(c):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _scrivi(path, testo)
+        return [path]
+    ctx.file_nuovi.append(scrivi)
+    return {"text": f"scritto {ci.DEPENDABOT}: {', '.join(f'{e} {d}' for e, d in voci)}",
+            "data": {"file": ci.DEPENDABOT, "ecosistemi": [{"ecosistema": e, "cartella": d} for e, d in voci]}}
 
 
 def _correzioni_elenco(ctx, p):
@@ -1495,6 +1516,10 @@ definisci("ci.installa", summary="mette TCV nella CI di GitHub del progetto (.gi
                "bloccata allo SHA della versione di TCV (serve git con accesso al repository di TCV, che e' "
                "privato: funziona solo nei repository privati dello stesso proprietario). Il file poi va messo "
                "nel repository con un commit. Sostituisce solo un tcv.yml scritto da TCV.")
+definisci("ci.dependabot", summary="scrive .github/dependabot.yml per gli ecosistemi del progetto",
+          params={}, example={}, run=_ci_dependabot,
+          notes="Ogni settimana Dependabot apre pull request con le versioni nuove (minori e correzioni raggruppate). "
+               "Sostituisce solo un dependabot.yml scritto da TCV; poi il file va messo nel repository con un commit.")
 definisci("correzioni.list", summary="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker, "
                                          "dipendenze vulnerabili",
           params={"regole": {"type": "string", "help": "solo queste, separate da virgola: "

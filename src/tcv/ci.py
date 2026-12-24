@@ -92,3 +92,47 @@ def scrivi(root: Path, contenuto: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(contenuto, encoding="utf-8", newline="\n")
     return path
+
+
+# ------------------------------------------------------------------ Dependabot
+DEPENDABOT = ".github/dependabot.yml"
+SEGNO_DEPENDABOT = "# Scritto da THE CODE VERIFIER (tcv ci dependabot)"
+_ECOSISTEMI = [  # (file che lo rivela, ecosistema di Dependabot)
+    (("package.json",), "npm"), (("requirements.txt", "pyproject.toml", "setup.py", "Pipfile"), "pip"),
+    (("Cargo.toml",), "cargo"), (("go.mod",), "gomod"), (("composer.json",), "composer"), (("Gemfile",), "bundler"),
+    (("Dockerfile",), "docker"), (("pom.xml",), "maven"), (("build.gradle", "build.gradle.kts"), "gradle"),
+]
+
+
+def ecosistemi(files: list[str]) -> list[tuple[str, str]]:
+    """(ecosistema, cartella) per ogni manifest del progetto, senza node_modules e simili."""
+    from pathlib import PurePosixPath
+    out: set[tuple[str, str]] = set()
+    for f in files:
+        p = PurePosixPath(f)
+        for nomi, eco in _ECOSISTEMI:
+            if p.name in nomi or (eco == "pip" and p.name.startswith("requirements") and p.name.endswith(".txt")) \
+                    or (eco == "docker" and p.name.startswith("Dockerfile")):
+                out.add((eco, "/" if str(p.parent) == "." else "/" + str(p.parent)))
+        if p.suffix == ".csproj":
+            out.add(("nuget", "/" if str(p.parent) == "." else "/" + str(p.parent)))
+    if any(f.startswith(".github/workflows/") for f in files):
+        out.add(("github-actions", "/"))
+    return sorted(out)
+
+
+def testo_dependabot(voci: list[tuple[str, str]]) -> str:
+    blocchi = []
+    for eco, cartella in voci:
+        blocchi.append(f"""  - package-ecosystem: "{eco}"
+    directory: "{cartella}"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      aggiornamenti-minori:
+        update-types: ["minor", "patch"]""")
+    return (f"{SEGNO_DEPENDABOT} {__version__}.\n"
+            "# Ogni settimana Dependabot apre pull request con le versioni nuove (minori e correzioni insieme);\n"
+            "# gli avvisi di sicurezza arrivano anche fuori settimana se in GitHub sono attivi.\n"
+            "version: 2\nupdates:\n" + "\n".join(blocchi) + "\n")

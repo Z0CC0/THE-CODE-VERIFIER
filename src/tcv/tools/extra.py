@@ -286,6 +286,11 @@ def parse_osv(text, ctx):
                     package=info.get("name"), version=info.get("version"), fixed_in=fixed,
                     aliases=[a for a in aliases if a != main],
                 )
+                analisi = g.get("experimentalAnalysis") or {}
+                if analisi and all(not (analisi.get(i) or {}).get("called", True) for i in ids if i in analisi) \
+                        and f.severity.rank > Severity.LOW.rank:
+                    f.downgrade("osv-scanner ha seguito le chiamate: la funzione vulnerabile non viene mai chiamata "
+                                "dal codice", steps=f.severity.rank - Severity.LOW.rank)
                 if avviso == "unmaintained" and f.severity.rank > Severity.LOW.rank:
                     f.downgrade("non e' una vulnerabilita': la libreria non e' piu' mantenuta (da sostituire quando "
                                 "capita)", steps=f.severity.rank - Severity.LOW.rank)

@@ -152,7 +152,7 @@ def test_e8_and_engine_messages():
     base = f"quant: manca il verbo; {uso('quant')}"
     assert e8_ok("quant", base) and e8_ok("quant", base + " | py <file|->")
     assert not e8_ok("quant", base + " e altro") and not e8_ok("quant", "manca il verbo; " + uso("quant"))
-    assert not e8_ok("quant", f"quant: manca il verbo; uso: quant commands")
+    assert not e8_ok("quant", "quant: manca il verbo; uso: quant commands")
     assert motore_spento("quant", 1, "quant: il motore è spento: avvialo con AVVIA APP; " + uso("quant"))
     assert motore_spento("x", 1, "x: the engine is off; start it")
     assert not motore_spento("quant", 1, "quant: manca il verbo; " + uso("quant"))

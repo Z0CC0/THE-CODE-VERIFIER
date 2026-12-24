@@ -7,7 +7,7 @@ import json
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from tcv.config import Config
 from tcv.context import ProjectContext
@@ -72,6 +72,58 @@ def _parse_time(value: str) -> datetime | None:
         return None
 
 
+GIORNI_RECENTE = 7
+
+
+def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool) -> tuple[list[Finding], str]:
+    """Da deps.dev: versioni pubblicate da pochi giorni, versioni deprecate, quante hanno una provenienza firmata."""
+    from tcv import depsdev
+    voci = depsdev.informazioni([(d.ecosystem, d.name, d.version or "") for d in deps if d.version])
+    out: list[Finding] = []
+    firmati = 0
+    for d in deps:
+        info = voci.get(depsdev.chiave(d.ecosystem, d.name, d.version or ""))
+        if not info:
+            continue
+        firmati += bool(info.get("provenance"))
+        quando = _parse_time(str(info.get("published") or ""))
+        if quando and (now - quando).days < GIORNI_RECENTE:
+            out.append(Finding(
+                tool="dependencies", rule_id="versione-recente", severity=Severity.LOW,
+                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+                message=f"{d.name} {d.version} e' stata pubblicata {(now - quando).days} giorni fa: i pacchetti "
+                        "malevoli di solito vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio"))
+        if info.get("deprecated") and not con_registri:
+            out.append(Finding(
+                tool="dependencies", rule_id="deprecated-package", severity=Severity.MEDIUM,
+                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+                message=f"{d.name} {d.version} e' dichiarata deprecata dagli autori"))
+    nota = f"provenienza firmata (SLSA o attestazioni) per {firmati} su {len(voci)}" if voci else ""
+    return out, nota
+
+
+def _script_di_installazione(ctx) -> list[Finding]:
+    """Pacchetti che eseguono uno script quando si installano (package-lock.json hasInstallScript): e' il modo in cui
+    un pacchetto compromesso agisce. Informativo: ci sono anche pacchetti onesti che lo fanno (esbuild, electron)."""
+    out = []
+    for rel in ctx.files:
+        if PurePosixPath(rel).name != "package-lock.json":
+            continue
+        try:
+            dati = json.loads((ctx.root / rel).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for percorso, info in (dati.get("packages") or {}).items():
+            if percorso and isinstance(info, dict) and info.get("hasInstallScript"):
+                nome = percorso.rsplit("node_modules/", 1)[-1]
+                out.append(Finding(
+                    tool="dependencies", rule_id="script-di-installazione", severity=Severity.INFO,
+                    category=Category.SUPPLY_CHAIN, path=rel, package=nome, version=info.get("version"),
+                    message=f"{nome} {info.get('version') or ''} esegue uno script quando si installa: con "
+                            "npm install --ignore-scripts non parte"))
+    return out
+
+
 def online_findings(deps: list[Dependency], now: datetime, fetch=_fetch_json) -> tuple[list[Finding], int]:
     out, checked = [], 0
     for d in deps:
@@ -97,7 +149,19 @@ def online_findings(deps: list[Dependency], now: datetime, fetch=_fetch_json) ->
             if not data:
                 continue
             checked += 1
-            if data.get("deprecated") or ((data.get("versions") or {}).get(d.version or "", {}) or {}).get("deprecated"):
+            versioni = data.get("versions") or {}
+            chi = ((versioni.get(d.version or "") or {}).get("_npmUser") or {}).get("name")
+            precedenti = [v for v in versioni if v != d.version and (data.get("time") or {}).get(v, "") <
+                          (data.get("time") or {}).get(d.version or "", "")]
+            prima = max(precedenti, key=lambda v: (data.get("time") or {}).get(v, ""), default=None)
+            chi_prima = ((versioni.get(prima or "") or {}).get("_npmUser") or {}).get("name")
+            if chi and chi_prima and chi != chi_prima:
+                out.append(Finding(
+                    tool="dependencies", rule_id="pubblicatore-cambiato", severity=Severity.LOW,
+                    category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+                    message=f"{d.name} {d.version} e' stata pubblicata da un account diverso dalla versione prima "
+                            f"({chi_prima} -> {chi}): puo' essere normale, o un account rubato"))
+            if data.get("deprecated") or (versioni.get(d.version or "", {}) or {}).get("deprecated"):
                 out.append(Finding(
                     tool="dependencies", rule_id="deprecated-package",
                     message=f"{d.name} e' dichiarato deprecato dagli autori",
@@ -134,12 +198,16 @@ class Dependencies(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         deps = collect(ctx)
         notes = fill_licenses(deps, ctx, project_python(ctx.root, cfg.untrusted))
+        recenti: list[Finding] = []
         if cfg.licenze_online:
             from tcv.deps import fill_licenses_online
             online = fill_licenses_online(deps)
             if online:
                 notes.append(f"licenze di {online} pacchetti da deps.dev")
-        findings = _license_findings(deps) + _typosquat_findings(deps)
+            recenti, nota = _da_depsdev(deps, datetime.now(timezone.utc), cfg.deps_online)
+            if nota:
+                notes.append(nota)
+        findings = _license_findings(deps) + _typosquat_findings(deps) + recenti + _script_di_installazione(ctx)
         known = sum(1 for d in deps if d.licenses)
         detail = [f"{len(deps)} dipendenze, licenza nota per {known}"]
         if cfg.deps_online:

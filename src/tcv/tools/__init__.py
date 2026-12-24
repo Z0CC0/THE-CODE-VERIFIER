@@ -28,6 +28,7 @@ from tcv.tools.pysa import Pysa
 from tcv.tools.redos import Redos
 from tcv.tools.pytypes import Mypy, Vulture
 from tcv.tools.ruff import Ruff
+from tcv.tools.rust import Rust
 from tcv.tools.secrets import Secrets
 from tcv.tools.semgrep import Opengrep
 from tcv.tools.supabase import Supabase
@@ -56,7 +57,7 @@ def builtin_tools() -> list[Tool]:
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(),
         # built-in
         Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
-        Electron(), PowerShell(), CSharp(), Trading(), Supabase(), Guida(),
+        Electron(), PowerShell(), CSharp(), Trading(), Rust(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),
     ]

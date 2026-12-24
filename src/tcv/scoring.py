@@ -15,7 +15,9 @@ dependencies and supply-chain problems count wherever they are.
 In the probable-defects score one rule weighs at most as much as its 5 worst
 findings: three hundred type errors of the same kind say one thing (the project
 does not use type hints), not three hundred. Every finding is still listed. The
-security score keeps every finding at full weight.
+security score keeps every finding at full weight, except that the advisories of one
+package version count as one problem: the worst one, plus a tenth of the others, at most
+double (updating the package fixes them all).
 """
 
 from __future__ import annotations
@@ -62,7 +64,8 @@ class Scores:
             "formula": "100 / (1 + W/20), W = somma dei pesi dei risultati attivi "
                        "(critical 25, high 10, medium 3, low 0.5, info 0); quelli nei collaudi non contano, "
                        "salvo segreti e dipendenze; nei probabili difetti una regola pesa al massimo come i "
-                       f"suoi {SAME_RULE_CAP} risultati peggiori",
+                       f"suoi {SAME_RULE_CAP} risultati peggiori; gli avvisi della stessa versione di un pacchetto "
+                       "pesano come il piu' grave piu' un decimo degli altri (al massimo il doppio)",
         }
 
 
@@ -104,6 +107,7 @@ def compute(findings: list[Finding]) -> Scores:
     sec = 0.0
     in_tests = 0
     per_rule: dict[tuple[str, str], list[float]] = {}
+    per_pacchetto: dict[tuple, list[float]] = {}
     for f in findings:
         if f.status is not Status.ACTIVE:
             continue
@@ -111,9 +115,16 @@ def compute(findings: list[Finding]) -> Scores:
             in_tests += 1
             continue
         w = WEIGHTS[f.severity]
-        if f.category in SECURITY_CATEGORIES:
+        if f.category is Category.DEPENDENCY and f.package:
+            per_pacchetto.setdefault((f.path, f.package, f.version), []).append(w)
+        elif f.category in SECURITY_CATEGORIES:
             sec += w
         elif f.category in (Category.BUG, Category.QUALITY):
             per_rule.setdefault((f.tool, f.rule_id), []).append(w)
     qual = sum(sum(sorted(ws, reverse=True)[:SAME_RULE_CAP]) for ws in per_rule.values())
+    # Una versione vecchia con trenta avvisi e' un problema solo (si aggiorna una volta): pesa come il suo avviso
+    # piu' grave, piu' un decimo degli altri, al massimo il doppio.
+    for ws in per_pacchetto.values():
+        ws = sorted(ws, reverse=True)
+        sec += ws[0] + min(sum(ws[1:]) * 0.1, ws[0])
     return Scores(_score(sec), _score(qual), sec, qual, in_tests)

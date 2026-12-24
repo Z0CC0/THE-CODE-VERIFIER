@@ -95,6 +95,23 @@ class Risolutori:
             self._digest[image] = _hub_digest(image)
         return self._digest[image]
 
+    def ultima_versione(self, ecosistema: str, nome: str) -> str | None:
+        """L'ultima versione pubblicata di un pacchetto npm o PyPI."""
+        if not hasattr(self, "_ultime"):
+            self._ultime: dict[tuple[str, str], str | None] = {}
+        key = (ecosistema, nome)
+        if key not in self._ultime:
+            from urllib.parse import quote
+
+            from tcv.tools.dependencies import _fetch_json
+            if ecosistema == "npm":
+                dati = _fetch_json(f"https://registry.npmjs.org/{quote(nome, safe='@')}/latest")
+                self._ultime[key] = str(dati.get("version")) if dati and dati.get("version") else None
+            else:
+                dati = _fetch_json(f"https://pypi.org/pypi/{quote(nome)}/json")
+                self._ultime[key] = str((dati or {}).get("info", {}).get("version") or "") or None
+        return self._ultime[key]
+
     def vulnerabilita(self) -> list:
         """Le dipendenze vulnerabili del progetto, chieste oggi a osv-scanner, trivy e pip-audit."""
         from tcv.engine import scan
@@ -190,6 +207,8 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
                 out += _azioni(rel, _righe(root / rel), risolutori, note)
             if vuole("checkout-token"):
                 out += _checkout_token(rel, _righe(root / rel), note)
+            if vuole("installazione-senza-versione"):
+                out += _installazioni(rel, _righe(root / rel), risolutori, note)
         elif name.startswith("requirements") and name.endswith(".txt") and vuole("unpinned-requirement"):
             out += _requisiti(rel, _righe(root / rel), risolutori, note)
         elif (name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")) \
@@ -249,6 +268,54 @@ def _mql_esiti(rel: str, righe: list[str], note: list[str]) -> list[Correzione]:
         dopo = m.group("ind") + nuovo + (f"  {m.group('commento')}" if m.group("commento") else "")
         out.append(Correzione(rel, n, riga, dopo, "mql-esito-ignorato",
                               "l'EA sa se il broker ha rifiutato l'ordine e lo scrive nel registro"))
+    return out
+
+
+_INSTALLA = re.compile(r"(?P<cmd>\bnpm\s+(?:install|i|add)\s+(?:-g|--global)\b|\bpnpm\s+add\s+(?:-g|--global)\b"
+                       r"|\b(?:python3?\s+-m\s+)?pip3?\s+install\b)(?P<resto>[^\n&|;#]*)")
+_NOME_PACCHETTO = re.compile(r"^(?:@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*$")
+
+
+def _installazioni(rel: str, righe: list[str], risolutori: "Risolutori", note: list[str]) -> list[Correzione]:
+    """`npm install -g eslint` e `pip install ruff` in un workflow installano ogni volta l'ultima versione, anche una
+    compromessa pubblicata un'ora prima: si fissa quella di oggi (`eslint@10.17.0`, `ruff==0.12.3`)."""
+    out = []
+    for n, riga in enumerate(righe, 1):
+        if riga.lstrip().startswith("#"):
+            continue
+        nuova = riga
+        for m in _INSTALLA.finditer(riga):
+            npm = "pip" not in m.group("cmd")
+            if "${{" in m.group("resto") or re.search(r"[\"'`]", m.group("resto")):
+                continue  # espressioni di GitHub o argomenti tra virgolette: non si tocca
+            parti = m.group("resto").split()
+            if not npm and any(p in ("-r", "--requirement", "-e", "--editable", "-c") for p in parti):
+                continue
+            cambiato = []
+            for p in parti:
+                if p.startswith("-") or "$" in p or "/" in p.lstrip("@") or p.startswith(".") or "[" in p:
+                    cambiato.append(p)
+                    continue
+                if (npm and re.search(r".@", p)) or (not npm and re.search(r"[=<>~!]", p)):
+                    cambiato.append(p)  # ha gia' una versione
+                    continue
+                if not _NOME_PACCHETTO.match(p):
+                    cambiato.append(p)
+                    continue
+                ver = risolutori.ultima_versione("npm" if npm else "pypi", p)
+                if not ver:
+                    note.append(f"{rel}:{n}: {p}: ultima versione non trovata, lasciato com'e'")
+                    cambiato.append(p)
+                    continue
+                cambiato.append(f"{p}@{ver}" if npm else f"{p}=={ver}")
+            if cambiato != parti:
+                vecchio = m.group(0)
+                spazi = re.match(r"\s*", m.group("resto")).group(0)  # type: ignore[union-attr]
+                coda = re.search(r"\s*$", m.group("resto")).group(0)  # type: ignore[union-attr]
+                nuova = nuova.replace(vecchio, m.group("cmd") + spazi + " ".join(cambiato) + coda, 1)
+        if nuova != riga:
+            out.append(Correzione(rel, n, riga, nuova, "installazione-senza-versione",
+                                  "la versione di oggi, non quella che sara' pubblicata domani (anche compromessa)"))
     return out
 
 
@@ -391,12 +458,22 @@ def _immagini(rel, righe, ris: Risolutori, note, pattern, regola) -> list[Correz
 
 
 # ----------------------------------------------------------------- uso
+def _nel_progetto(root: Path, file: str) -> Path | None:
+    """Il percorso di un file della correzione, solo se sta dentro il progetto."""
+    base = root.resolve()
+    path = (base / file).resolve()
+    if not path.is_relative_to(base):
+        return None
+    return path
+
+
 def diff(root: Path, correzioni: list[Correzione]) -> str:
     righe: list[str] = []
     nuovi = testi_nuovi(root, correzioni)
     for file in sorted(nuovi):
-        righe += difflib.unified_diff(_righe(root / file), nuovi[file].splitlines(), f"a/{file}", f"b/{file}",
-                                      lineterm="")
+        path = _nel_progetto(root, file)
+        prima = _righe(path) if path else []
+        righe += difflib.unified_diff(prima, nuovi[file].splitlines(), f"a/{file}", f"b/{file}", lineterm="")
     for c in correzioni:
         if c.comando:
             dove = f" (in {c.cartella})" if c.cartella else ""
@@ -408,8 +485,10 @@ def testi_nuovi(root: Path, correzioni: list[Correzione]) -> dict[str, str]:
     """File -> nuovo contenuto. Una correzione la cui riga e' cambiata nel frattempo si salta."""
     out: dict[str, str] = {}
     for file in sorted({c.file for c in correzioni if not c.comando}):
-        path = root / file
-        raw = path.read_bytes()
+        path = _nel_progetto(root, file)
+        if path is None:
+            continue  # fuori dal progetto: mai
+        raw = path.read_bytes() if path.is_file() else b""  # un file nuovo (un .gitignore che non c'era)
         crlf = b"\r\n" in raw
         testo = raw.decode("utf-8")
         intero = next((c for c in correzioni if c.file == file and c.riga == 0 and not c.comando), None)
@@ -454,7 +533,9 @@ def esegui_comandi(root: Path, correzioni: list[Correzione]) -> list[str]:
 def applica(root: Path, correzioni: list[Correzione]) -> list[str]:
     scritti = []
     for file, testo in testi_nuovi(root, correzioni).items():
-        path = root / file
+        path = _nel_progetto(root, file)
+        if path is None:
+            continue
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
             fh.write(testo)

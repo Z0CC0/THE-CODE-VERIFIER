@@ -1,24 +1,28 @@
 import re
 from importlib.metadata import entry_points
 
+from tcv.tools.actionlint import Actionlint
 from tcv.tools.bandit import Bandit
 from tcv.tools.binari import Binari
 from tcv.tools.capa import Capa
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
 from tcv.tools.complexity import Complexity
+from tcv.tools.configurazioni import Configurazioni
 from tcv.tools.dependencies import Dependencies
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
 from tcv.tools.flow import Flow
 from tcv.tools.gitleaks import Gitleaks
 from tcv.tools.guida import Guida
+from tcv.tools.jscpd import Jscpd
 from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psalm, RuboCop,
                                  SpotBugs)
 from tcv.tools.logic import Logic
 from tcv.tools.mobile import Detekt, SwiftLint
 from tcv.tools.mql import Mql
 from tcv.tools.pysa import Pysa
+from tcv.tools.redos import Redos
 from tcv.tools.pytypes import Mypy, Vulture
 from tcv.tools.ruff import Ruff
 from tcv.tools.secrets import Secrets
@@ -27,6 +31,7 @@ from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
 from tcv.tools.tests_runner import Tests
 from tcv.tools.trivy import Trivy
+from tcv.tools.typescript import Tsc
 from tcv.tools.zizmor import Zizmor
 
 PLUGIN_GROUP = "tcv.tools"
@@ -42,11 +47,11 @@ def builtin_tools() -> list[Tool]:
         # code (SAST)
         Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Vulture(), Clippy(), ESLint(), Cppcheck(),
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
-        Brakeman(), Dotnet(), SwiftLint(), Detekt(),
+        Brakeman(), Dotnet(), SwiftLint(), Detekt(), Tsc(), Jscpd(), Actionlint(),
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Supabase(), Guida(),
+        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),
     ]

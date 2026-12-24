@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import tempfile
 import xml.etree.ElementTree as ET  # tcv: ignore[B405] legge solo l'XML prodotto da cppcheck in locale
 from functools import lru_cache
@@ -345,6 +346,55 @@ _ESLINT_CONFIGS = ("eslint.config.js", "eslint.config.mjs", "eslint.config.cjs",
 
 TCV_ESLINT = Path(__file__).resolve().parent.parent / "rules" / "eslint-difetti.mjs"
 _JS_PURO = (".js", ".mjs", ".cjs", ".jsx")
+_TS = (".ts", ".tsx", ".mts", ".cts")
+# Le regole di TCV per TypeScript: quelle per JavaScript con il parser di typescript-eslint, meno le tre che
+# TypeScript fa gia' meglio, piu' sei di typescript-eslint che trovano difetti (nessuna di stile, nessuna che
+# vuole i tipi del progetto).
+_CONFIG_TS = """// Scritto da THE CODE VERIFIER: le sue regole di difetti anche per TypeScript.
+import base from "{base}";
+import tseslint from "typescript-eslint";
+
+export default [
+  ...base,
+  {{
+    files: ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+    ignores: base[0].ignores,
+    languageOptions: {{ parser: tseslint.parser, ecmaVersion: "latest", sourceType: "module",
+                       parserOptions: {{ ecmaFeatures: {{ jsx: true }} }} }},
+    plugins: {{ "@typescript-eslint": tseslint.plugin }},
+    linterOptions: {{ reportUnusedDisableDirectives: "off" }},
+    rules: {{
+      ...base[0].rules,
+      "no-dupe-class-members": "off",
+      "no-redeclare": "off",
+      "no-undef": "off",
+      "no-import-assign": "off",  // con import type lo stesso nome puo' essere anche un valore; TypeScript lo controlla
+      "@typescript-eslint/no-dupe-class-members": "error",
+      "@typescript-eslint/no-misused-new": "error",
+      "@typescript-eslint/no-duplicate-enum-values": "error",
+      "@typescript-eslint/no-unsafe-declaration-merging": "warn",
+      "@typescript-eslint/no-extra-non-null-assertion": "error",
+      "@typescript-eslint/no-non-null-asserted-optional-chain": "warn",
+    }},
+  }},
+];
+"""
+
+
+def _eslint_ts() -> tuple[str, Path] | None:
+    """(eseguibile, configurazione) di ESLint con typescript-eslint installati da TCV (tcv setup --only eslint)."""
+    from tcv.setup import node_dir
+    cartella = node_dir("eslint")
+    if not (cartella / "node_modules" / "typescript-eslint").is_dir():
+        return None
+    exe = shutil.which("eslint", path=str(cartella / "node_modules" / ".bin"))
+    if not exe:
+        return None
+    config = cartella / "eslint-tcv-ts.config.mjs"
+    testo = _CONFIG_TS.format(base=TCV_ESLINT.as_uri())
+    if not config.is_file() or config.read_text(encoding="utf-8") != testo:
+        config.write_text(testo, encoding="utf-8")
+    return exe, config
 
 
 class ESLint(Tool):
@@ -358,12 +408,16 @@ class ESLint(Tool):
     def executable(self):
         return getattr(self, "_local", None) or which("eslint")
 
+    def da_completare(self) -> bool:
+        return _eslint_ts() is None
+
     def applicable(self, ctx):
         if not (ctx.has_language("javascript") or ctx.has_language("typescript")):
             return False, "nessun file JS/TS"
         self._propria = any((ctx.root / c).exists() for c in _ESLINT_CONFIGS)
-        if not self._propria and not any(f.lower().endswith(_JS_PURO) for f in ctx.files):
-            return False, "solo TypeScript e nessuna configurazione ESLint (serve typescript-eslint del progetto)"
+        if not self._propria and not any(f.lower().endswith(_JS_PURO) for f in ctx.files) and not _eslint_ts():
+            return False, ("solo TypeScript e nessuna configurazione ESLint: tcv setup --only eslint installa "
+                           "typescript-eslint per le regole di TCV")
         local = ctx.root / "node_modules" / ".bin" / "eslint"
         for cand in (local, local.with_suffix(".cmd")):
             if cand.exists():
@@ -376,18 +430,20 @@ class ESLint(Tool):
             res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=cfg.timeout)
             _check(res)
             return parse_eslint(res.stdout, ctx), ""
-        eseguibile = which("eslint") or exe
+        con_ts = _eslint_ts() if any(f.lower().endswith(_TS) for f in ctx.files) else None
+        eseguibile, config = con_ts if con_ts else (which("eslint") or exe, TCV_ESLINT)
         versione = run([eseguibile, "--version"], timeout=60).stdout.strip().lstrip("v")
         if versione[:1].isdigit() and int(versione.split(".")[0]) < 9:
             raise ToolFailure(f"le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): "
                               "npm install --global eslint@latest")
-        cmd = [eseguibile, "-f", "json", "-c", str(TCV_ESLINT), "--no-warn-ignored"]
+        cmd = [eseguibile, "-f", "json", "-c", str(config), "--no-warn-ignored"]
         for e in cfg.exclude:
             cmd += ["--ignore-pattern", safe_arg(e.rstrip("/") + ("/**" if e.endswith("/") else ""), "[scan].exclude")]
         res = run([*cmd, "."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
         perche = "progetto non fidato" if getattr(self, "_propria", False) else "il progetto non ha una configurazione"
-        return parse_eslint(res.stdout, ctx, solo_regole=True), f"regole di difetti di TCV ({perche}; solo JavaScript)"
+        quali = "JavaScript e TypeScript" if con_ts else "solo JavaScript"
+        return parse_eslint(res.stdout, ctx, solo_regole=True), f"regole di difetti di TCV ({perche}; {quali})"
 
 
 def parse_eslint(text, ctx, solo_regole=False):

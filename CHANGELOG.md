@@ -10,6 +10,20 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.7.9] - 2026-12-24
+
+### In breve
+
+Gruppo 2 del piano: TypeScript e JavaScript. Il controllo dei tipi di TypeScript, le regole di difetti di TCV anche sui file .ts, il codice copiato, le espressioni regolari che bloccano il programma, i workflow e i file di configurazione rotti. Su THE-CORD ESLint trova ora 10 punti nel codice TypeScript, che prima non guardava.
+
+- **TypeScript** (40): nuovo strumento `tsc` con il tsconfig.json del progetto; parte con le dipendenze installate, oppure le installa senza script con `[typescript] dipendenze = "installa"`. Su THE-CORD, con le dipendenze, il codice risulta pulito.
+- **TypeScript** (41): ESLint usa le regole di difetti di TCV anche sui file TypeScript, con typescript-eslint installato da `tcv setup --only eslint` in una cartella di TCV (npm senza script).
+- **Duplicati** (45): nuovo strumento `jscpd`: blocchi copiati di almeno 100 token.
+- **ReDoS** (48): nuovo strumento interno `redos`: espressioni regolari con ripetizioni annidate che possono metterci un tempo esponenziale, in Python e JS/TS; 20 casi di prova riconosciuti, nessun falso allarme sui progetti.
+- **Configurazioni** (50): nuovo strumento `actionlint` per la correttezza dei workflow, e lo strumento interno `configurazioni` per i file JSON che non si leggono.
+- **Installazione**: `tcv setup` installa i pacchetti npm in una cartella di TCV per ogni strumento (`npm a parte`), senza script e senza toccare il resto del sistema.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.8] - 2026-12-24
 
 ### In breve

@@ -133,6 +133,14 @@ CATALOG: dict[str, Source] = {
         ("macos", "x64"): r"zizmor-x86_64-apple-darwin\.tar\.gz",
         ("macos", "arm64"): r"zizmor-aarch64-apple-darwin\.tar\.gz",
     }, "zizmor"),
+    "actionlint": Source("rhysd/actionlint", {
+        ("windows", "x64"): r"actionlint_[\d.]+_windows_amd64\.zip",
+        ("windows", "arm64"): r"actionlint_[\d.]+_windows_arm64\.zip",
+        ("linux", "x64"): r"actionlint_[\d.]+_linux_amd64\.tar\.gz",
+        ("linux", "arm64"): r"actionlint_[\d.]+_linux_arm64\.tar\.gz",
+        ("macos", "x64"): r"actionlint_[\d.]+_darwin_amd64\.tar\.gz",
+        ("macos", "arm64"): r"actionlint_[\d.]+_darwin_arm64\.tar\.gz",
+    }, "actionlint"),
     "swiftlint": Source("realm/SwiftLint", {
         ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
         ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",
@@ -198,6 +206,10 @@ def find(name: str) -> str | None:
             found = shutil.which(name, path=str(venv / folder))
             if found:
                 return found
+    for bin_dir in sorted(root.glob("*/node/node_modules/.bin")) if root.is_dir() else []:  # npm a parte
+        found = shutil.which(name, path=str(bin_dir))
+        if found:
+            return found
     return None
 
 

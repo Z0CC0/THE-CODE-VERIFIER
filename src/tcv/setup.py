@@ -27,6 +27,7 @@ WINGET = "winget"
 BREW = "brew"
 DOWNLOAD = "scarica"
 NPM = "npm"  # npm install --global, senza eseguire gli script dei pacchetti
+NPM_APARTE = "npm a parte"  # in una cartella solo sua, nella cartella degli strumenti, senza script
 
 # tool name -> {manager: package id}
 PACKAGES: dict[str, dict[str, str]] = {
@@ -49,16 +50,23 @@ PACKAGES: dict[str, dict[str, str]] = {
     "spotbugs": {BREW: "spotbugs"},
     "phpstan": {BREW: "phpstan"},
     "brakeman": {BREW: "brakeman"},
-    "eslint": {NPM: "eslint"},
+    "eslint": {NPM_APARTE: "eslint typescript-eslint typescript@~6.0.0", NPM: "eslint"},  # niente < : npm.cmd passa da cmd.exe
+    "tsc": {NPM_APARTE: "typescript@6"},
+    "jscpd": {NPM_APARTE: "jscpd"},
 }
 
 # Preferred manager order per platform.
-MANAGERS = {"windows": (PIP, PIP_APARTE, DOWNLOAD, WINGET, NPM), "macos": (PIP, PIP_APARTE, DOWNLOAD, BREW, NPM),
-            "linux": (PIP, PIP_APARTE, DOWNLOAD, BREW, NPM)}
+MANAGERS = {"windows": (PIP, PIP_APARTE, DOWNLOAD, WINGET, NPM_APARTE, NPM),
+            "macos": (PIP, PIP_APARTE, DOWNLOAD, BREW, NPM_APARTE, NPM),
+            "linux": (PIP, PIP_APARTE, DOWNLOAD, BREW, NPM_APARTE, NPM)}
 
 
 def venv_dir(tool: str):
     return download.tools_dir() / tool / "venv"
+
+
+def node_dir(tool: str):
+    return download.tools_dir() / tool / "node"
 
 
 def _venv_python(venv) -> str:
@@ -85,6 +93,9 @@ def _command(manager: str, package: str) -> list[str] | None:
         return [sys.executable, "-m", "pip", "install", "--upgrade", package]
     if manager == PIP_APARTE:
         return ["pip", "install", package, "in", "<ambiente>"]  # fatto da _pip_aparte, che sa la cartella
+    if manager == NPM_APARTE:
+        npm = which("npm")
+        return [npm, "install", "--ignore-scripts", *package.split(), "in", "<cartella>"] if npm else None
     exe = which(manager)
     if not exe:
         return None
@@ -106,7 +117,7 @@ def plan(only: list[str] | None = None) -> list[Step]:
         if only and tool.name not in only:
             continue
         state, _ = tool.availability()
-        if state is not ToolState.MISSING:
+        if state is not ToolState.MISSING and not (only and state is ToolState.OK and tool.da_completare()):
             continue
         pkgs = dict(PACKAGES.get(tool.name, {}))
         if download.available(tool.name):
@@ -117,6 +128,8 @@ def plan(only: list[str] | None = None) -> list[Step]:
                 cmd = _command(manager, tool.name if manager == DOWNLOAD else pkgs[manager])
                 if cmd and manager == PIP_APARTE:
                     cmd[-1] = str(venv_dir(tool.name))
+                if cmd and manager == NPM_APARTE:
+                    cmd[-1] = str(node_dir(tool.name))
                 if cmd:
                     step = Step(tool.name, manager, pkgs[manager], cmd, tool.install_hint())
                     break
@@ -165,6 +178,9 @@ def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
         if s.manager == PIP_APARTE:
             results[s.tool] = _pip_aparte(s.tool, s.package or s.tool, runner)
             continue
+        if s.manager == NPM_APARTE:
+            results[s.tool] = _npm_aparte(s.tool, s.package or s.tool, runner)
+            continue
         print(f"\n$ {shown}", flush=True)
         code = runner(s.command)
         results[s.tool] = "installato" if code == 0 else f"errore (codice {code})"
@@ -181,6 +197,21 @@ def _pip_aparte(tool: str, package: str, runner) -> str:
         if code != 0:
             return f"errore (codice {code})"
     return f"installato a parte in {venv}"
+
+
+def _npm_aparte(tool: str, pacchetti: str, runner) -> str:
+    """npm install in una cartella solo per questo strumento, senza eseguire gli script dei pacchetti."""
+    import json as _json
+    cartella = node_dir(tool)
+    cartella.mkdir(parents=True, exist_ok=True)
+    manifesto = cartella / "package.json"
+    if not manifesto.is_file():
+        manifesto.write_text(_json.dumps({"name": f"tcv-{tool}", "private": True}) + "\n", encoding="utf-8")
+    npm = which("npm") or "npm"
+    cmd = [npm, "install", "--prefix", str(cartella), "--ignore-scripts", "--no-fund", "--no-audit", *pacchetti.split()]
+    print(f"\n$ {' '.join(cmd)}", flush=True)
+    code = runner(cmd)
+    return f"installato a parte in {cartella}" if code == 0 else f"errore (codice {code})"
 
 
 def _download(tool: str) -> str:

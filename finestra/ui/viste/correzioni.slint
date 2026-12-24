@@ -1,0 +1,131 @@
+// LE CORREZIONI del progetto scelto: prima si cercano e si mostrano (`correzioni.list`), poi si applicano
+// quelle scelte con un clic (`correzioni.applica`), dopo una domanda che dice cosa cambia.
+import { Tema } from "../tema.slint";
+import { Stato, StatoCorrezioni } from "../stato.slint";
+import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Conferma } from "../comuni.slint";
+
+export component VistaCorrezioni inherits Rectangle {
+    property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
+    property <bool> clone: self.con-progetto && Stato.progetti[Stato.scelto].clone;
+    VerticalLayout {
+        Testata {
+            titolo: "CORREZIONI";
+            destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : "nessun progetto scelto";
+            nota: "Ciò che TCV sa correggere da solo: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).";
+        }
+        if StatoCorrezioni.caricando || StatoCorrezioni.applicando: Avanzamento { quota: -1; height: 2px; }
+        Corpo {
+            alto: dentro.preferred-height;
+            dentro := VerticalLayout {
+                padding: 24px;
+                padding-top: 18px;
+                spacing: 16px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Bottone {
+                        testo: StatoCorrezioni.caricando ? "CERCO…" : StatoCorrezioni.cercate ? "CERCA DI NUOVO" : "CERCA LE CORREZIONI";
+                        secondario: StatoCorrezioni.cercate;
+                        spento: !root.con-progetto || StatoCorrezioni.caricando || StatoCorrezioni.applicando;
+                        premuto => { StatoCorrezioni.cerca(); }
+                    }
+                    if StatoCorrezioni.correzioni.length > 0: Bottone {
+                        testo: "APPLICA LE SCELTE (\{StatoCorrezioni.scelte})";
+                        spento: StatoCorrezioni.scelte == 0 || root.clone || StatoCorrezioni.applicando;
+                        detto: root.clone ? "" : "Mostra cosa cambia e chiede conferma";
+                        premuto => { StatoCorrezioni.chiede-applica = true; }
+                    }
+                    if StatoCorrezioni.correzioni.length > 0: Chip {
+                        testo: "TUTTE";
+                        attivo: StatoCorrezioni.scelte == StatoCorrezioni.correzioni.length;
+                        premuto => { StatoCorrezioni.tutte(StatoCorrezioni.scelte != StatoCorrezioni.correzioni.length); }
+                    }
+                }
+                if root.clone && StatoCorrezioni.correzioni.length > 0: Text {
+                    text: "Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni verifica: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes).";
+                    color: Tema.giallo; font-size: 12.5px; wrap: word-wrap;
+                }
+                if StatoCorrezioni.esito != "": Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: esito.preferred-height;
+                    esito := VerticalLayout {
+                        padding: 14px;
+                        spacing: 6px;
+                        Sezione { text: "FATTO"; }
+                        Text { text: StatoCorrezioni.esito; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                if StatoCorrezioni.cercate && StatoCorrezioni.correzioni.length == 0 && !StatoCorrezioni.caricando: Text {
+                    text: "Nessuna correzione automatica per questo progetto.";
+                    color: Tema.testo-fioco; font-size: 13px;
+                }
+                if StatoCorrezioni.correzioni.length > 0: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: elenco.preferred-height;
+                    elenco := VerticalLayout {
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        for c[i] in StatoCorrezioni.correzioni: Rectangle {
+                            height: riga.preferred-height;
+                            background: tocco.has-hover ? Tema.velo-04 : transparent;
+                            if i > 0: Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
+                            tocco := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { StatoCorrezioni.scegli(i, !c.scelta); }
+                            }
+                            riga := HorizontalLayout {
+                                padding: 12px;
+                                padding-left: 16px;
+                                spacing: 14px;
+                                VerticalLayout {
+                                    alignment: start;
+                                    Rectangle {
+                                        width: 18px;
+                                        height: 18px;
+                                        border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: c.scelta ? Tema.filo : Tema.filo-pillola;
+                                        background: c.scelta ? Tema.velo-14 : transparent;
+                                        if c.scelta: Text { text: "✓"; color: Tema.bianco; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 5px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: c.dove; color: Tema.testo; font-family: Tema.mono; font-size: 12px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+                                        VerticalLayout { alignment: center; Pastiglia { testo: c.regola; colore: Tema.testo-fioco; } }
+                                    }
+                                    if c.prima != "": Text { text: "− " + c.prima; color: Tema.rosso-errore; font-family: Tema.mono; font-size: 11.5px; overflow: elide; }
+                                    Text { text: "+ " + c.dopo; color: Tema.verde; font-family: Tema.mono; font-size: 11.5px; overflow: elide; }
+                                }
+                            }
+                        }
+                    }
+                }
+                if StatoCorrezioni.note.length > 0: VerticalLayout {
+                    spacing: 6px;
+                    Sezione { text: "DA SISTEMARE A MANO"; }
+                    for n in StatoCorrezioni.note: Text { text: n; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                }
+            }
+        }
+    }
+}
+
+/// SOPRA LA VISTA: la domanda prima di cambiare i file del progetto.
+export component SopraCorrezioni inherits Rectangle {
+    if StatoCorrezioni.chiede-applica: Conferma {
+        titolo: "Applicare \{StatoCorrezioni.scelte} correzioni?";
+        testo: "Cambia i file del progetto " + (Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length ? Stato.progetti[Stato.scelto].nome : "") + " come mostrato nella lista. Una riga cambiata nel frattempo viene saltata. Poi vanno provate e messe in un commit.";
+        si: "APPLICA";
+        fatto => { StatoCorrezioni.chiede-applica = false; StatoCorrezioni.applica(); }
+        annullato => { StatoCorrezioni.chiede-applica = false; }
+    }
+}

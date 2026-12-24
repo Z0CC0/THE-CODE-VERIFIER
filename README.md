@@ -302,6 +302,28 @@ tcv progetti elenco                             # dal piu' a rischio
 
 L'elenco e' di TCV, non di un progetto: sta in `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti` (o `TCV_PROGETTI_DIR`). Un repository GitHub viene clonato li' con il git del computer e aggiornato prima di ogni verifica. Per ogni progetto `tcv progetti verifica` fa cio' che fa `tcv verifica` (confronto con la volta prima, report in `tcv-report/`, storico), poi scrive `cruscotto.html`: un progetto per riga, prima i piu' a rischio, con punteggi, problemi gravi, nuovi, da rivedere, l'esito del controllo della guida, l'andamento delle ultime verifiche e il link al report. Sotto, una scheda per progetto (aperte le tre piu' a rischio): come e' cambiata la sicurezza dall'ultima verifica, quanti problemi nuovi e risolti, **i tre da guardare per primi** (solo quelli che contano nel punteggio, in ordine di priorita') e **i comandi per sistemarli** (`tcv fix` se ci sono correzioni sicure, `tcv setup` per gli strumenti che mancano, la revisione dei risultati). Per i progetti su GitHub i comandi indicano la propria copia: quella di TCV si azzera a ogni verifica. `--untrusted` all'aggiunta per i progetti di cui non ci si fida. Per una **cartella** TCV non scrive niente nel progetto: report e storico stanno nella sua cartella (`--report-dentro` per il contrario). Vanno bene anche le cartelle in rete, come quelle del Mac (`\\\\192.0.2.10\\...`): TCV ne fa una copia locale provvisoria e analizza quella. Un repository GitHub si clona partendo da un tuo clone dello stesso repository, se c'e' (`TCV_CLONI_LOCALI`, altrimenti le cartelle solite). Un progetto invariato (stesso commit senza modifiche, stessa versione di TCV, verificato da meno di 20 ore) non si riverifica: il cruscotto resta quello di prima e il comando lo dice (`invariati=...`).
 
+### La finestra: `tcv finestra`
+
+Una finestra per chi preferisce i bottoni al terminale, con l'aspetto di THE QUANT (nero, rosso `#ff1f1f`, linee sottili). Cinque schermate:
+
+- **Cruscotto**: i progetti seguiti dal piu' a rischio, con sicurezza (e quanto e' cambiata), difetti, gravi, attivi, nuovi, da rivedere, l'ultimo controllo e l'andamento; in alto il progetto piu' a rischio con i tre problemi da guardare per primi;
+- **Verifica**: tutti i progetti o uno, con l'avanzamento progetto per progetto e «ferma dopo questo»;
+- **Risultati**: i risultati del progetto scelto con i filtri (attivi, soppressi, gravita', da rivedere, nuovi); per ognuno il codice attorno, il percorso dei dati e il verdetto (confermato, falso positivo, incerto, con il perche');
+- **Correzioni**: cio' che TCV sa correggere da solo, mostrato riga per riga (prima e dopo) e applicato con un clic dopo una conferma; cercarle interroga la rete;
+- **Impostazioni**: le scelte essenziali di `.tcv.toml` (soglia, solo nuovi, cache, dipendenze in rete, test, tempo massimo, cartelle escluse), l'hook Git e l'elenco dei progetti seguiti.
+
+La finestra non ha logica sua: ogni bottone lancia un comando del registro (`tcv exec <comando> --json`, le letture con `tcv run - --json`) e mostra cio' che torna, quindi fa esattamente cio' che fa il terminale; la tabella dei bottoni e' in `finestra/src/bottoni.rs`. Una volta al secondo guarda se i file di stato sono cambiati (per esempio da un comando dato dal terminale) e si rilegge da sola.
+
+E' un programma in Rust e [Slint](https://slint.dev) nella cartella `finestra/`. Si costruisce una volta (serve [Rust](https://rustup.rs); la prima volta cargo scarica le librerie da crates.io, qualche minuto):
+
+```
+cargo build --release --manifest-path finestra\Cargo.toml
+tcv finestra                     # apre la finestra
+tcv finestra --menu-start        # mette «THE CODE VERIFIER» nel menu Start (Windows), con la sua icona
+```
+
+`tcv finestra` senza la finestra costruita stampa il comando che la costruisce. Il collegamento del menu Start apre la finestra con lo stesso Python di chi l'ha creato: va rifatto se si cambia ambiente Python o si sposta il repository.
+
 ### Correzioni automatiche: `tcv fix`
 
 ```

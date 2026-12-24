@@ -1,0 +1,181 @@
+// LA BARRA LATERALE: il nome, l'ingranaggio, le quattro voci del menu con la loro icona e un segno di
+// cio' che sta succedendo li' dentro, il progetto scelto, in fondo la versione. Misure e colori della
+// barra di THE QUANT (`desktop/ui/laterale.slint`).
+import { Tema } from "tema.slint";
+import { Stato, StatoVerifica, StatoCorrezioni } from "stato.slint";
+import { Detto } from "comuni.slint";
+import { IconaCruscotto, IconaVerifica, IconaRisultati, IconaCorrezioni, IconaImpostazioni } from "icone.slint";
+
+component TastoTesta inherits Rectangle {
+    in property <bool> attivo;
+    in property <string> detto;
+    callback premuto();
+    Detto { testo: root.detto; }
+    out property <color> colore: tocco.has-hover || self.attivo ? Tema.bianco : Tema.testo-spento;
+    width: 28px;
+    height: 24px;
+    border-radius: Tema.raggio-p;
+    background: tocco.has-hover || self.attivo ? Tema.velo-08 : transparent;
+    tocco := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuto(); }
+    }
+    @children
+}
+
+component VoceMenu inherits Rectangle {
+    in property <string> id;
+    in property <string> nome;
+    in property <string> detto;
+    in property <string> segno;           // a destra, in carattere fisso
+    in property <color> colore-segno: Tema.testo-fioco;
+    out property <bool> attiva: Stato.vista == self.id;
+    out property <color> colore-glifo: self.attiva || tocco.has-hover ? Tema.bianco : Tema.testo-fioco;
+    height: 44px;
+    border-width: 1px;
+    border-radius: Tema.raggio-m;
+    border-color: self.attiva || tocco.has-hover ? Tema.filo : Tema.filo-fioco;
+    background: self.attiva ? Tema.velo-10 : tocco.has-hover ? Tema.velo-04 : transparent;
+    animate border-color, background { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    tocco := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Stato.vai(root.id); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 11px;
+        Rectangle { width: 22px; @children }
+        Text { horizontal-stretch: 1; text: root.nome; color: Tema.testo; font-size: 13px; font-weight: 700; letter-spacing: 0.39px; vertical-alignment: center; overflow: elide; }
+        if root.segno != "": Text { text: root.segno; color: root.colore-segno; font-family: Tema.mono; font-weight: 700; font-size: 11px; vertical-alignment: center; }
+    }
+    Detto { testo: root.detto; }
+}
+
+export component Laterale inherits Rectangle {
+    property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
+    width: 266px;      // 240 di contenuto, piu' margine interno e filo
+    border-width: 1px;
+    border-color: Tema.filo;
+    border-radius: Tema.raggio-g;
+    clip: true;
+
+    VerticalLayout {
+        padding: 13px;
+        spacing: 0px;
+
+        // IN TESTA: il nome e l'ingranaggio
+        HorizontalLayout {
+            height: 30px;
+            padding-left: 2px;
+            padding-right: 2px;
+            padding-top: 2px;
+            spacing: 4px;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                spacing: 0px;
+                Text { text: "THE CODE "; color: Tema.bianco; font-size: 19px; font-weight: 800; letter-spacing: -0.38px; vertical-alignment: center; }
+                Text { text: "VERIFIER"; color: Tema.rosso; font-size: 19px; font-weight: 800; letter-spacing: -0.38px; vertical-alignment: center; }
+            }
+            VerticalLayout {
+                alignment: center;
+                ingranaggio := TastoTesta {
+                    attivo: Stato.vista == "impostazioni";
+                    detto: "Impostazioni del progetto e progetti seguiti";
+                    premuto => { Stato.vai("impostazioni"); }
+                    IconaImpostazioni { colore: ingranaggio.colore; }
+                }
+            }
+        }
+        Rectangle { height: 10px; }
+
+        // LE QUATTRO VOCI
+        VerticalLayout {
+            alignment: start;
+            spacing: 8px;
+            cruscotto := VoceMenu {
+                id: "cruscotto";
+                nome: "CRUSCOTTO";
+                detto: "I progetti seguiti, dal più a rischio";
+                segno: Stato.progetti.length > 0 ? "\{Stato.progetti.length}" : "";
+                IconaCruscotto { colore: cruscotto.colore-glifo; }
+            }
+            verifica := VoceMenu {
+                id: "verifica";
+                nome: "VERIFICA";
+                detto: "Verifica di un progetto o di tutti, con l'avanzamento";
+                segno: StatoVerifica.in-corso ? "\{StatoVerifica.fatti}/\{StatoVerifica.totali}" : "";
+                colore-segno: Tema.giallo;
+                IconaVerifica { colore: verifica.colore-glifo; lavora: StatoVerifica.in-corso; }
+            }
+            risultati := VoceMenu {
+                id: "risultati";
+                nome: "RISULTATI";
+                detto: "I risultati del progetto scelto, con il codice attorno e i verdetti";
+                segno: root.con-progetto ? Stato.progetti[Stato.scelto].da-rivedere : "";
+                IconaRisultati { colore: risultati.colore-glifo; }
+            }
+            correzioni := VoceMenu {
+                id: "correzioni";
+                nome: "CORREZIONI";
+                detto: "Le correzioni automatiche del progetto scelto";
+                segno: root.con-progetto && Stato.progetti[Stato.scelto].correggibili > 0 ? "\{Stato.progetti[Stato.scelto].correggibili}" : "";
+                colore-segno: Tema.verde;
+                IconaCorrezioni { colore: correzioni.colore-glifo; }
+            }
+        }
+
+        // IL PROGETTO SCELTO: le viste di un progetto parlano di lui
+        Rectangle { height: 18px; }
+        if root.con-progetto: Rectangle {
+            height: scelto.preferred-height;
+            border-width: 1px;
+            border-color: Tema.filo-fioco;
+            border-radius: Tema.raggio-m;
+            scelto := VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+                Text { text: "PROGETTO"; color: Tema.rosso; font-size: 10.5px; font-weight: 700; letter-spacing: 0.84px; }
+                Text { text: Stato.progetti[Stato.scelto].nome; color: Tema.bianco; font-size: 14px; font-weight: 700; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Text {
+                        text: Stato.progetti[Stato.scelto].sicurezza < 0 ? "mai verificato" : "sicurezza \{Stato.progetti[Stato.scelto].sicurezza}";
+                        color: Tema.punteggio(Stato.progetti[Stato.scelto].sicurezza);
+                        font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
+                    }
+                    if Stato.progetti[Stato.scelto].sicurezza >= 0: Text {
+                        text: "difetti \{Stato.progetti[Stato.scelto].difetti}";
+                        color: Tema.punteggio(Stato.progetti[Stato.scelto].difetti);
+                        font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
+                    }
+                }
+                Text { text: Stato.progetti[Stato.scelto].verificato; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px; overflow: elide; }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Stato.vai("cruscotto"); }
+            }
+            Detto { testo: "Un altro progetto: sceglilo nel cruscotto"; }
+        }
+        Rectangle { vertical-stretch: 1; }
+
+        // IN FONDO: la versione, o cio' che non va
+        Rectangle { height: 1px; background: Tema.filo-fioco; }
+        Rectangle { height: 12px; }
+        if Stato.guasto != "": Text {
+            text: Stato.guasto;
+            color: Tema.rosso;
+            font-family: Tema.mono; font-size: 11px; font-weight: 600;
+            wrap: word-wrap;
+        }
+        if Stato.guasto == "": Text {
+            text: Stato.versione == "" ? "tcv …" : "tcv " + Stato.versione;
+            color: Tema.testo-spento;
+            font-family: Tema.mono; font-size: 11px; font-weight: 600;
+            overflow: elide;
+        }
+    }
+}

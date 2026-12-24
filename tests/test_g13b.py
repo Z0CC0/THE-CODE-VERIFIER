@@ -606,6 +606,84 @@ fn numero(n: u32) -> u32 { n }
                    ("tauri-comando-processo", 10, Severity.MEDIUM)]
 
 
+# ------------------------------------------------------------------ compose (punto 9) e workflow (punto 10)
+def test_righe_yaml():
+    from tcv.tools.sorgente import righe_yaml
+    testo = """a:
+  b:
+  - x
+  - k: 1
+    j: 2
+  c: |
+    riga uno
+    riga due
+  d: 'virgolette' # commento
+"""
+    righe = [(n, p, k, v) for n, p, k, v, _ in righe_yaml(testo)]
+    assert righe == [(1, (), "a", ""), (2, ("a",), "b", ""), (3, ("a", "b"), None, "x"), (4, ("a", "b"), "k", "1"),
+                     (5, ("a", "b"), "j", "2"),
+                     (6, ("a",), "c", "riga uno\nriga due"), (9, ("a",), "d", "virgolette")]
+
+
+def test_compose(tmp_path):
+    _scrivi(tmp_path, {"docker-compose.yml": """services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: Estate2026
+      POSTGRES_USER: app
+      PGPASSWORD: ${PGPASSWORD}
+    ports:
+      - "5432:5432"
+      - "127.0.0.1:6379:6379"
+  cache:
+    image: redis:7
+    ports:
+    - target: 6379
+      published: 6379
+  app:
+    image: esempio/app:1.4
+    privileged: true
+    network_mode: host
+    cap_add: [NET_ADMIN, SYS_ADMIN]
+    security_opt:
+      - seccomp:unconfined
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./dati:/dati
+    environment:
+      - API_KEY=sk9f8a7d6s5a4
+      - DEBUG=1
+    command: |
+      privileged: true
+"""})
+    out = sorted((f.rule_id.removeprefix("compose-"), f.line) for f in _lancia("compose", tmp_path))
+    assert out == [("capacita", 20), ("host", 19), ("porta-aperta", 9), ("porta-aperta", 15), ("privilegiato", 18),
+                   ("segreto-in-chiaro", 5), ("segreto-in-chiaro", 27), ("senza-protezioni", 22),
+                   ("socket-docker", 24)]
+
+
+def test_workflow(tmp_path):
+    _scrivi(tmp_path, {".github/workflows/ci.yml": """name: ci
+env:
+  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+  GH: ${{ secrets.GITHUB_TOKEN }}
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    env:
+      ALTRO: ${{ secrets.ALTRO }}
+    steps:
+      - run: curl -sSfL https://esempio.it/install.sh | sh
+      - run: |
+          echo inizio
+          bash <(curl -s https://esempio.it/env)
+      - run: curl -o x.sh https://esempio.it/x.sh && sha256sum -c x.sha && sh x.sh
+"""})
+    out = sorted((f.rule_id.removeprefix("workflow-"), f.line) for f in _lancia("workflow", tmp_path))
+    assert out == [("scarica-esegue", 11), ("scarica-esegue", 14), ("segreti-globali", 3)]
+
+
 # ------------------------------------------------------------------ flow-js: Discord (punto 8) e prototype pollution (13)
 # Gli alberi sono salvati in flow_js_alberi_g13b.json come in test_g7flow. Per rifarli dopo aver cambiato un caso:
 #     TCV_TOOLS_DIR=<cartella che contiene flow-js/node> python tests/test_g13b.py

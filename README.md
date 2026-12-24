@@ -830,3 +830,13 @@ La CI esegue i test su Linux, Windows e macOS a ogni push. Il workflow "Strument
 ## Prossimi passi previsti
 
 - Regole Opengrep specifiche per i progetti (sorgenti e punti pericolosi propri)
+
+## Licenza
+
+THE CODE VERIFIER e' gratuito ma non e' open source: la licenza e' la [PolyForm Strict 1.0.0](LICENSE) con un permesso aggiuntivo.
+
+- **Si puo'**: usarlo gratis per se', per studio o per passione, a scuola, in un ente senza scopo di lucro e anche in azienda, per controllare il proprio codice o quello su cui si lavora per i clienti.
+- **Non si puo'**: modificarlo, copiarne il codice in altri programmi, ripubblicarlo o distribuirlo (ne' com'e' ne' cambiato), venderlo, offrirlo ad altri come servizio, presentarlo come proprio, usare i nomi "THE CODE VERIFIER" e "TCV" o il logo per altri programmi.
+- **Contribuire**: idee, segnalazioni e proposte di modifica sono benvenute come issue o pull request su questo repository.
+
+Le versioni fino alla 0.9.4 erano sotto licenza MIT. I componenti di altri autori (il carattere Inter della finestra, gli strumenti di analisi che TCV scarica) restano sotto le loro licenze.

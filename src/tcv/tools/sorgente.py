@@ -52,7 +52,7 @@ SCARICA_ESEGUE = re.compile(
     rf"|(?:\b(?:ba|z)?sh|\bsource)\s+<\(\s*{_SCARICA}"
     rf"|(?:\biex\b|Invoke-Expression)\s*[(\s]\s*\(?\s*(?:\(\s*New-Object\s+(?:System\.)?Net\.WebClient\s*\)|{_SCARICA})"
     rf"|\b(?:ba|z)?sh\s+-c\s+[\"']?\$\(\s*{_SCARICA}",
-    re.I)
+    re.IGNORECASE)
 
 
 def _fine_stringa(testo: str, i: int) -> int:

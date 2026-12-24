@@ -63,7 +63,7 @@ _TLS_RS = re.compile(r"\.danger_accept_invalid_(?:certs|hostnames)\s*\(\s*true\s
 
 def senza_commenti_rs(testo: str) -> str:
     """Toglie i commenti // e /* */ lasciando le righe al loro posto (le stringhe con // restano come sono)."""
-    testo = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group()), testo, flags=re.S)
+    testo = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group()), testo, flags=re.DOTALL)
     return re.sub(r"(?m)^(\s*)//.*$", r"\1", testo)
 
 

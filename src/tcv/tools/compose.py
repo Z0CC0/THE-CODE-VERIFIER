@@ -37,7 +37,7 @@ _PORTE_DB = {"5432": "PostgreSQL", "3306": "MySQL", "33060": "MySQL", "27017": "
 _NOME_SEGRETO = re.compile(r"(?i)(?:passw(?:or)?d|pwd|secret|token|api_?key|access_?key|private_?key|credential)"
                            r"(?!_?(?:file|path|length|min|max|policy|reset|hash_rounds))\b|_pass$")
 _SEGNAPOSTO = re.compile(r"^(?:\$\{?[\w:?-]+\}?|changeme|change_?me|example|password|secret|xxx+|\*+|<[^>]*>|"
-                         r"your[_-]?\w*|todo|none|null|true|false)$", re.I)
+                         r"your[_-]?\w*|todo|none|null|true|false)$", re.IGNORECASE)
 def _f(regola: str, msg: str, rel: str, riga: int, sev: Severity, cwe: str) -> Finding:
     return Finding(tool="compose", rule_id=f"compose-{regola}", message=msg, severity=sev,
                    category=Category.SECURITY, path=rel, line=riga, cwe=[cwe])

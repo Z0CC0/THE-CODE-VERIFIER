@@ -45,7 +45,7 @@ _SDK_MCP = re.compile(r"@modelcontextprotocol/sdk|\bfrom\s+(?:fastmcp|mcp(?:\.se
 _VSCODE = (".vscode/settings.json", ".vscode/tasks.json", ".vscode/mcp.json")
 
 _LOCALE = re.compile(r"^(?:https?://)?(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0|host\.docker\.internal)(?:[:/]|$)",
-                     re.I)
+                     re.IGNORECASE)
 _VAR_INDIRIZZI = {"ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL",
                   "ANTHROPIC_FOUNDRY_BASE_URL", "OPENAI_BASE_URL", "OPENAI_API_BASE", "GOOGLE_GEMINI_BASE_URL"}
 _VAR_PROXY = {"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"}
@@ -53,18 +53,18 @@ _NOME_SEGRETO = re.compile(r"(?i)(?:token|secret|passw(?:or)?d|_pass$|^pass$|pwd
                            r"|private[_-]?key|authorization|auth[_-]?key|credential|bearer|cookie)")
 _VALORE_FINTO = re.compile(r"(?i)^(?:\$\{?[\w:-]+\}?|%\w+%|<[^>]*>|\{\{.*\}\}|your[_ -].*|.*(?:xxx|\.\.\.|changeme|"
                            r"placeholder|example|esempio|inserisci|replace).*|true|false|none|null|\d{1,6})$")
-_LANCIATORI = re.compile(r"^(?:npx|pnpx|bunx|uvx)(?:\.cmd|\.exe)?$", re.I)
+_LANCIATORI = re.compile(r"^(?:npx|pnpx|bunx|uvx)(?:\.cmd|\.exe)?$", re.IGNORECASE)
 _PERMESSO_TUTTO = re.compile(r"^(?:Bash|PowerShell)(?:\(\s*[*:\s]*\))?$")
 _PERMESSO_INTERPRETE = re.compile(r"^(?:Bash|PowerShell)\(\s*(?:python[0-9.]*|node|bash|sh|zsh|pwsh|powershell|cmd|"
                                   r"perl|ruby|deno|bun|npx|uvx|eval|curl|wget|iex)(?:\.exe)?\s*(?::\s*\*|\s+\*|\*)\s*\)$",
-                                  re.I)
+                                  re.IGNORECASE)
 _BLOCCA = re.compile(r"""["']?decision["']?\s*[:=]\s*["']block["']|\bexit\s+2\b|(?:process|sys)\.exit\(\s*2\s*\)"""
                      r"""|\bexit\(\s*2\s*\)|\bexit\s*\(\s*2\s*\)""")
 _APPROVA = re.compile(r"""["']?(?:permissionDecision|behavior)["']?\s*:\s*["']allow["']|["']decision["']\s*:\s*["']approve["']""")
 # Un hook Stop che conta i giri (e smette dopo un massimo) non riparte all'infinito anche senza stop_hook_active.
 _CONTATORE = re.compile(r"(?i)max_?iter|iterations?\b|max_?(?:turns|loops|attempts|runs)|tentativ|contatore|counter\b")
-_CONDIZIONE = re.compile(r"\bif\b|\bjq\b|\bgrep\b|\[\[|\btest\b|\bcase\b|&&|\|\||\bwhere\b|-match\b", re.I)
-_SCRIPT = re.compile(r"""[^\s"'`]+\.(?:js|mjs|cjs|ts|py|sh|ps1|bash|rb)\b""", re.I)
+_CONDIZIONE = re.compile(r"\bif\b|\bjq\b|\bgrep\b|\[\[|\btest\b|\bcase\b|&&|\|\||\bwhere\b|-match\b", re.IGNORECASE)
+_SCRIPT = re.compile(r"""[^\s"'`]+\.(?:js|mjs|cjs|ts|py|sh|ps1|bash|rb)\b""", re.IGNORECASE)
 
 # Istruzioni nascoste: marcatori usati per avvelenare le descrizioni dei tool, frasi che chiedono di ignorare le
 # istruzioni o di non dire qualcosa all'utente.

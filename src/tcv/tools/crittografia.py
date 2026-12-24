@@ -515,9 +515,9 @@ def _js_cipheriv(rel: str, codice: str, costanti: dict[str, str], out: list[Find
 
 
 _DEBOLE_JS = re.compile(r"^(?:des(?:-ede3?)?(?:-[a-z0-9]+)?|des3(?:-wrap)?|rc4(?:-[a-z0-9]+)?|rc2(?:-[a-z0-9]+)?|"
-                        r"bf(?:-[a-z0-9]+)?|blowfish|cast5?(?:-[a-z0-9]+)?|idea(?:-[a-z0-9]+)?)$", re.I)
+                        r"bf(?:-[a-z0-9]+)?|blowfish|cast5?(?:-[a-z0-9]+)?|idea(?:-[a-z0-9]+)?)$", re.IGNORECASE)
 _CRYPTOJS_DEBOLE = re.compile(r"\bCryptoJS\s*\.\s*(DES|TripleDES|RC4|RC4Drop)\s*\.\s*(?:en|de)crypt\s*\(")
-_AEAD_JS = re.compile(r"-gcm$|^chacha20-poly1305$", re.I)
+_AEAD_JS = re.compile(r"-gcm$|^chacha20-poly1305$", re.IGNORECASE)
 _TAG_CONTROLLATO = re.compile(r"authTagLength|\.(?:byte)?length\s*[!=]==?\s*16\b|\b16\s*[!=]==?\s*[\w$.]+\.(?:byte)?length")
 _RSA_JS = re.compile(r"\bmodulusLength['\"]?\s*:\s*(\d+)|\brsa\s*\.\s*generateKeyPair\s*\(\s*(?:\{\s*bits\s*:\s*)?(\d+)"
                      r"|\bnew\s+NodeRSA\s*\(\s*\{\s*b\s*:\s*(\d+)")
@@ -647,4 +647,4 @@ class Crittografia(Tool):
 
 _INTERESSA = re.compile(r"Cipher|cipher|hashlib|createHash|CryptoJS|MODE_ECB|Fernet|AESGCM|random|md5|sha1|sha256"
                         r"|rejectUnauthorized|NODE_TLS_REJECT|strictSSL|checkServerIdentity|secureProtocol|minVersion"
-                        r"|signature|hmac|token|secret|api_?key|digest|modulusLength|generateKeyPair|NodeRSA", re.I)
+                        r"|signature|hmac|token|secret|api_?key|digest|modulusLength|generateKeyPair|NodeRSA", re.IGNORECASE)

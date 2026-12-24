@@ -50,8 +50,8 @@ _HANGUL = re.compile("[\uac00-\ud7a3\u1100-\u11ff\u3131-\u318e]")
 _SELETTORI = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]{4,}")
 _TAG = re.compile("[\U000e0000-\U000e007f]+")
 _BANDIERA = "\U0001f3f4"
-_CONFLITTO = re.compile(r"^<{7}(?:[ \t].*)?\r?\n(?:.*\n)*?={7}\r?\n(?:.*\n)*?>{7}(?:[ \t].*)?\r?$", re.M)
-_RECINTO = re.compile(r"^(?:```|~~~)", re.M)
+_CONFLITTO = re.compile(r"^<{7}(?:[ \t].*)?\r?\n(?:.*\n)*?={7}\r?\n(?:.*\n)*?>{7}(?:[ \t].*)?\r?$", re.MULTILINE)
+_RECINTO = re.compile(r"^(?:```|~~~)", re.MULTILINE)
 
 
 def _f(regola: str, msg: str, rel: str, riga: int, sev: Severity, cat: Category = Category.SECURITY,

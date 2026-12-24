@@ -70,7 +70,7 @@ _DA_URL = re.compile(r"\b(?:req|request|richiesta|r)\s*\.\s*url\b|new URL\(|deco
 _A_FILE = re.compile(r"path\s*\.\s*(?:join|resolve|normalize)|fileURLToPath|pathToFileURL|['\"`]file:|readFile|"
                      r"createReadStream|\bpath\s*:")
 _CONTENUTO = re.compile(r"\.\s*startsWith\(|path\s*\.\s*relative\(|includes\(\s*['\"`]\.\.|\.\.[/\\\\]|isInside|dentro|"
-                        r"consentit|allowed|ammess|whitelist|safe|sicur|basename\(", re.I)
+                        r"consentit|allowed|ammess|whitelist|safe|sicur|basename\(", re.IGNORECASE)
 _ESEGUI = re.compile(r"\.\s*(?P<m>executeJavaScript|insertCSS)\s*\(")
 _PREDEFINITO = re.compile(r"\bsetAsDefaultProtocolClient\s*\(")
 _ESTERNO = re.compile(r"\.loadURL\(\s*[`'\"]https?://(?!127\.0\.0\.1|localhost|\[::1\])", re.I)
@@ -189,8 +189,8 @@ def _costruito(arg: str) -> bool:
 # ------------------------------------------------------------------ controlli su tutto il progetto
 _FINESTRA = re.compile(r"\bnew\s+(?:BrowserWindow|BaseWindow|WebContentsView|BrowserView)\s*\(")
 _APRI_SEMPRE = re.compile(r"setWindowOpenHandler\s*\(\s*(?:\(\s*[\w{}\s,]*\)|\w+)\s*=>\s*\(?\s*\{\s*action\s*:\s*['\"`]allow")
-_CSP_META = re.compile(r"<meta[^>]+http-equiv\s*=\s*['\"]?Content-Security-Policy", re.I)
-_CSP_CODICE = re.compile(r"Content-Security-Policy", re.I)
+_CSP_META = re.compile(r"<meta[^>]+http-equiv\s*=\s*['\"]?Content-Security-Policy", re.IGNORECASE)
+_CSP_CODICE = re.compile(r"Content-Security-Policy", re.IGNORECASE)
 _CARICA = re.compile(r"\.\s*load(?:File|URL)\s*\(\s*(?P<a>[^)]{0,300})\)")
 _HTML_NOME = re.compile(r"([\w.-]+\.html?)\b")
 _FUSE_CHIAVI = {  # nome in electron-builder, nome in @electron/fuses, valore sicuro
@@ -342,7 +342,7 @@ def _csp(ctx: ProjectContext, testi: dict[str, str], tutto: str) -> list[Finding
     senza = []
     for rel in pagine:
         testo = leggi(ctx.root / rel)
-        if testo and not _CSP_META.search(testo) and re.search(r"<script\b", testo, re.I):
+        if testo and not _CSP_META.search(testo) and re.search(r"<script\b", testo, re.IGNORECASE):
             senza.append(rel)
     if not senza:
         return []
@@ -382,7 +382,7 @@ class Electron(Tool):
         for rel in ctx.scan_files:
             if rel.lower().endswith((".html", ".htm", ".jsx", ".tsx", ".vue")) and not ctx.is_test_path(rel):
                 testo = leggi(ctx.root / rel)
-                for m in re.finditer(r"<webview\b[^>]*\ballowpopups\b", testo or "", re.I):
+                for m in re.finditer(r"<webview\b[^>]*\ballowpopups\b", testo or "", re.IGNORECASE):
                     out.append(Finding(tool="electron", rule_id="electron-webview-popup", severity=Severity.LOW,
                                        category=Category.SECURITY, path=rel, line=_riga(testo, m.start()),
                                        cwe=["CWE-1021"], message="webview con allowpopups: la pagina dentro puo' aprire "

@@ -436,7 +436,7 @@ buono = secrets.token_urlsafe(32)
 """
 CRIPTO_JS = """
 const crypto = require('crypto');
-const KEY = 'una-chiave-di-32-caratteri-12345';
+const KEY = 'una-chiave-di-32-caratteri-12345';  // tcv: ignore[generic-api-key] chiave finta del collaudo
 const c1 = crypto.createCipheriv('aes-256-cbc', KEY, Buffer.alloc(16, 0));
 const c2 = crypto.createCipheriv('aes-128-ecb', key, null);
 const c3 = crypto.createCipheriv('aes-256-gcm', key, crypto.randomBytes(12));

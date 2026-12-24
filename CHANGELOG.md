@@ -10,6 +10,22 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.9] - 2026-12-24
+
+### In breve
+
+Gruppo 11 del piano: la parte AI costa meno e si prova prima di proporre, si possono fare domande sui risultati, i percorsi dei dati si leggono a parole, si aggiungono strumenti senza toccare il codice, e c'e' un'estensione per VS Code.
+
+- **Revisione con Claude** (92): modello `claude-opus-5-6` (con zero data retention `claude-opus-5-5`); di default solo critical, high e medium; istruzioni e codice in cache; `--batch` usa la Batch API a meta' prezzo, con il ritiro dei verdetti al rilancio; la stima da' il costo subito e con la Batch API. **Cambia**: con `--dry-run` i comandi AI non chiamano piu' l'API. Su THE-QUANT la stima passa da 1955 a 21 risultati (circa $0,73, $0,37 con la Batch API).
+- **Triage** (95): `verdetti.triage` e `tcv.autoreview.triage()` giudicano solo i risultati nuovi, con la Batch API.
+- **Domande** (94): `tcv chiedi "..."` / `risultati.chiedi`: Claude cerca nei dati con funzioni locali (cerca, conta, leggi, riassunto, SQL in sola lettura) e non riceve il report intero; il codice dei segreti non parte mai.
+- **Correzioni di Claude provate** (63, 93): `tcv fix --ai` e `correzioni.proponi_ai` / `list_ai` / `applica_ai`: ogni correzione si prova in una copia provvisoria del progetto (il problema deve sparire, nessuno nuovo, un `tcv: ignore` non conta, collaudi solo su richiesta e mai con `--untrusted`); si applica dopo conferma e solo se il file non e' cambiato.
+- **Percorsi dei dati** (96): ogni risultato con un percorso dei dati ha come prima nota la frase che lo racconta («L'input arriva da testo in ingresso in engine/cli.py alla riga 409, ... e finisce in codice che viene eseguito alla riga 583»), senza AI; su THE-QUANT 7 su 7.
+- **Plugin** (103): uno strumento esterno si aggiunge con un file TOML (SARIF o JSON semplice) nella cartella dei plugin o con `[[plugin]]` in `.tcv.toml` (solo progetti fidati); guida in `PLUGIN.md`, esempio in `esempi/plugin/`.
+- **VS Code** (75): estensione in `vscode/` che mostra i risultati di `tcv scan` nell'editor (provata con un modulo `vscode` finto: VS Code non c'e' su questo PC).
+- **Non provato dal vivo**: Batch API, cache, domande e correzioni AI (nessuna chiave API su questo PC: solo client finti).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (608 verdi).
+
 ## [0.8.8] - 2026-12-24
 
 ### In breve

@@ -1,0 +1,86 @@
+# Pagine delle regole di trading (strumento interno di TCV: bot di trading in Python con MetaTrader5, ccxt,
+# Alpaca, Binance, IB, OANDA). Formato: vedi src/tcv/pagine.py.
+
+[trading-esito-ignorato]
+titolo = "Ordine mandato al broker senza guardare la risposta"
+significa = """
+Una riga chiama una funzione che manda un ordine (order_send, create_order, submit_order, place_order...) e
+butta via quello che risponde: il risultato non viene messo in una variabile ne' controllato.
+"""
+perche = """
+Il broker puo' rifiutare l'ordine (prezzo cambiato, margine, mercato chiuso) o accettarlo solo in parte. Il
+bot va avanti come se fosse eseguito: crede di avere una posizione che non c'e', o di averla chiusa quando e'
+ancora aperta. Con MetaTrader5 order_send non solleva nessun errore: il rifiuto si vede solo nel risultato.
+"""
+correggi = """
+Mettere il risultato in una variabile e controllarlo: in MetaTrader5 None o un retcode diverso da
+TRADE_RETCODE_DONE vuol dire rifiutato; con ccxt guardare lo stato dell'ordine restituito. Molte librerie
+(ccxt, Alpaca) sollevano un'eccezione quando l'ordine viene rifiutato: se il codice la gestisce gia', l'avviso
+si puo' ignorare con una soppressione motivata.
+"""
+linguaggio = "python"
+sbagliato = '''
+mt5.order_send(richiesta)
+'''
+corretto = '''
+risultato = mt5.order_send(richiesta)
+if risultato is None or risultato.retcode != mt5.TRADE_RETCODE_DONE:
+    raise RuntimeError(f"ordine rifiutato: {risultato}")
+'''
+
+[trading-retcode]
+titolo = "order_send senza nessun controllo del retcode"
+significa = """
+Il file chiama mt5.order_send ma da nessuna parte guarda result.retcode, il codice con cui MetaTrader dice se
+l'ordine e' stato eseguito.
+"""
+perche = """
+order_send restituisce un risultato anche quando il broker rifiuta: senza leggere il retcode un ordine
+rifiutato sembra eseguito, e il bot prende decisioni su posizioni che non esistono.
+"""
+correggi = """
+Dopo ogni order_send controllare che il risultato non sia None (errore di collegamento: mt5.last_error() dice
+quale) e che retcode sia TRADE_RETCODE_DONE. Per gli ordini pendenti il codice di riuscita e'
+TRADE_RETCODE_PLACED.
+"""
+linguaggio = "python"
+sbagliato = '''
+risultato = mt5.order_send(richiesta)
+print("ordine inviato", risultato)
+'''
+corretto = '''
+risultato = mt5.order_send(richiesta)
+if risultato is None:
+    raise RuntimeError(f"order_send fallito: {mt5.last_error()}")
+if risultato.retcode != mt5.TRADE_RETCODE_DONE:
+    raise RuntimeError(f"ordine rifiutato: {risultato.retcode} {risultato.comment}")
+'''
+
+[trading-credenziali]
+titolo = "Credenziali del broker scritte nel codice"
+significa = """
+La password del conto (in mt5.login o mt5.initialize) o la chiave e il segreto di un exchange (apiKey,
+secret) sono scritti direttamente nel file.
+"""
+perche = """
+Chi ha il file ha il conto: puo' aprire e chiudere posizioni, e su certi exchange prelevare. Il file finisce in
+git, in un backup, in una cartella condivisa o in un messaggio, e una volta in git la password resta nella
+storia anche se poi si cancella la riga.
+"""
+correggi = """
+Leggere le credenziali da variabili d'ambiente o da un file escluso da git (per esempio .env elencato in
+.gitignore). Se il file con la password e' gia' finito in git o e' stato condiviso, cambiare la password o
+rigenerare la chiave dal sito del broker: quella vecchia va considerata nota a tutti.
+"""
+linguaggio = "python"
+sbagliato = '''
+import ccxt
+
+borsa = ccxt.binance({"apiKey": "LA-MIA-CHIAVE-API", "secret": "IL-MIO-SEGRETO-API"})
+'''
+corretto = '''
+import os
+import ccxt
+
+borsa = ccxt.binance({"apiKey": os.environ["BINANCE_API_KEY"], "secret": os.environ["BINANCE_SECRET"]})
+'''

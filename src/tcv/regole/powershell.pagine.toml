@@ -1,0 +1,203 @@
+# Pagine delle regole di powershell (strumento interno di TCV: script PowerShell che fanno cio' che fanno
+# anche i malware). Formato: vedi src/tcv/pagine.py.
+
+[ps-scarica-esegue]
+titolo = "Codice scaricato da internet ed eseguito subito"
+significa = """
+Lo script scarica un testo da un indirizzo web (DownloadString, Invoke-WebRequest, Invoke-RestMethod) e lo
+passa direttamente a Invoke-Expression (iex), sulla stessa riga.
+"""
+perche = """
+Gira quello che c'e' su quel sito nel momento in cui lo script parte, non quello che si e' controllato. Se il
+sito viene violato, cambia proprietario o la connessione viene intercettata, sul computer gira il codice di
+qualcun altro, con i permessi di chi ha lanciato lo script. E' anche il modo tipico in cui partono i malware,
+quindi gli antivirus lo segnalano.
+"""
+correggi = """
+Scaricare il file, controllarne l'impronta (Get-FileHash) con quella pubblicata o annotata quando lo si e'
+controllato, e solo allora eseguirlo. Ancora meglio: tenere lo script nel progetto, cosi' cambia solo quando
+lo si cambia.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+iex (New-Object Net.WebClient).DownloadString('https://example.com/installa.ps1')
+'''
+corretto = '''
+$file = Join-Path $env:TEMP 'installa.ps1'
+Invoke-WebRequest 'https://example.com/installa.ps1' -OutFile $file
+$atteso = 'IMPRONTA-SHA256-ANNOTATA'
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $atteso) { throw 'file diverso da quello controllato' }
+& $file
+'''
+
+[ps-defender]
+titolo = "Lo script spegne Windows Defender o gli aggiunge eccezioni"
+significa = """
+Lo script usa Set-MpPreference per spegnere una protezione di Windows Defender (per esempio
+-DisableRealtimeMonitoring $true), oppure Add-MpPreference per escludere dal controllo una cartella, un
+programma o un tipo di file.
+"""
+perche = """
+Una cartella esclusa non viene piu' controllata: qualsiasi file ci finisca dentro, anche un virus, passa. Una
+protezione spenta resta spenta per tutto il computer. Sono le prime cose che fa un malware, quindi uno script
+che le fa sembra un malware anche agli occhi di chi lo riceve.
+"""
+correggi = """
+Togliere quelle righe. Se Defender blocca il proprio programma per errore, segnalarlo a Microsoft come falso
+positivo o firmare il programma, invece di spegnere il controllo. Se serve sapere lo stato di Defender,
+leggerlo senza cambiarlo.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+Set-MpPreference -DisableRealtimeMonitoring $true
+Add-MpPreference -ExclusionPath 'C:\Strumenti'
+'''
+corretto = '''
+# legge lo stato di Defender senza cambiarlo
+$stato = Get-MpComputerStatus
+if (-not $stato.RealTimeProtectionEnabled) { Write-Warning 'La protezione in tempo reale e'' spenta' }
+'''
+
+[ps-firewall]
+titolo = "Lo script spegne il firewall di Windows"
+significa = """
+Lo script spegne il firewall (Set-NetFirewallProfile -Enabled False, oppure netsh advfirewall set ... state
+off).
+"""
+perche = """
+Senza firewall ogni programma in ascolto sul computer diventa raggiungibile da chiunque stia sulla stessa
+rete, per esempio il Wi-Fi di un bar o di un albergo. Di solito serviva aprire una sola porta, non togliere
+tutto.
+"""
+correggi = """
+Lasciare il firewall acceso e aggiungere una regola che apre solo la porta che serve, solo per il profilo di
+rete giusto (di solito Private).
+"""
+linguaggio = "powershell"
+sbagliato = '''
+Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False
+'''
+corretto = '''
+New-NetFirewallRule -DisplayName 'Mio server' -Direction Inbound -Protocol TCP -LocalPort 8080 -Profile Private -Action Allow
+'''
+
+[ps-uac]
+titolo = "Lo script spegne il controllo dell'account utente (UAC)"
+significa = """
+Lo script mette a 0 il valore EnableLUA nel registro: e' l'interruttore del controllo dell'account utente,
+la finestra che chiede conferma prima di dare i permessi di amministratore.
+"""
+perche = """
+Senza UAC ogni programma lanciato da un amministratore ha subito tutti i permessi, senza chiedere niente:
+anche un programma malevolo aperto per sbaglio puo' cambiare il sistema. La modifica vale per tutto il
+computer e per tutti i programmi, non solo per lo script.
+"""
+correggi = """
+Non toccare EnableLUA. Se una parte dello script ha bisogno dei permessi di amministratore, avviare solo
+quella parte con -Verb RunAs: Windows chiede conferma una volta e il resto del sistema resta protetto.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -Value 0
+'''
+corretto = '''
+# chiede i permessi di amministratore solo per questo script, con la finestra di conferma
+Start-Process powershell -Verb RunAs -ArgumentList '-File', 'installa.ps1'
+'''
+
+[ps-certificati]
+titolo = "Lo script accetta qualsiasi certificato"
+significa = """
+Lo script imposta ServerCertificateValidationCallback = { $true }: d'ora in poi ogni certificato HTTPS viene
+accettato, anche falso o scaduto.
+"""
+perche = """
+Il certificato e' cio' che garantisce di parlare con il server giusto. Accettandoli tutti, chi sta in mezzo
+alla rete (un Wi-Fi pubblico, un router compromesso) puo' fingersi il server, leggere password e dati e
+cambiarli. La modifica vale per tutte le connessioni fatte dopo nello stesso processo, non solo per una.
+"""
+correggi = """
+Togliere quella riga. Se il server usa un certificato fatto in casa (self-signed), installare quel certificato
+tra quelli fidati dell'utente una volta sola: da li' in poi la connessione e' controllata normalmente.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+[System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+Invoke-RestMethod 'https://server.locale/api/stato'
+'''
+corretto = '''
+# una volta sola: il certificato del proprio server diventa fidato per questo utente
+Import-Certificate -FilePath '.\server.cer' -CertStoreLocation Cert:\CurrentUser\Root
+Invoke-RestMethod 'https://server.locale/api/stato'
+'''
+
+[ps-password-in-chiaro]
+titolo = "Password scritta nello script"
+significa = """
+Lo script crea una SecureString da un testo tra virgolette con ConvertTo-SecureString -AsPlainText: la
+password e' scritta in chiaro nel file.
+"""
+perche = """
+Chiunque apra il file, o lo trovi in git, in un backup o in una cartella condivisa, legge la password.
+Convertirla in SecureString non la protegge: nel file resta scritta in chiaro.
+"""
+correggi = """
+Chiedere la password a chi lancia lo script (Get-Credential o Read-Host -AsSecureString), oppure salvarla una
+volta con Export-Clixml, che la cifra per quell'utente Windows su quel computer, e rileggerla con
+Import-Clixml. Se la password e' gia' finita in git, cambiarla.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+$password = ConvertTo-SecureString 'PasswordInChiaro' -AsPlainText -Force
+$cred = New-Object PSCredential ('admin', $password)
+'''
+corretto = '''
+# una volta: Get-Credential | Export-Clixml "$env:APPDATA\server.cred"  (cifrato per questo utente)
+$cred = Import-Clixml "$env:APPDATA\server.cred"
+'''
+
+[ps-invoke-expression]
+titolo = "Invoke-Expression su un testo in una variabile"
+significa = """
+Lo script passa a Invoke-Expression (iex) il contenuto di una variabile: quel testo viene eseguito come
+comando PowerShell.
+"""
+perche = """
+Se una parte del testo viene da fuori (un parametro, un file, un nome di cartella, una risposta web), chi la
+sceglie puo' aggiungere un comando suo: per esempio un nome di cartella che contiene «; Remove-Item ...».
+"""
+correggi = """
+Chiamare il comando direttamente, passando i valori come parametri: PowerShell li tratta sempre come dati.
+Se il comando da lanciare cambia, usare l'operatore & con il nome del comando e gli argomenti separati.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+$comando = "Get-ChildItem $cartella"
+Invoke-Expression $comando
+'''
+corretto = '''
+Get-ChildItem -LiteralPath $cartella
+'''
+
+[ps-execution-policy]
+titolo = "Politica di esecuzione cambiata per tutto il sistema"
+significa = """
+Lo script imposta la politica di esecuzione a Unrestricted o Bypass senza -Scope Process: il cambio resta per
+tutto il computer o per tutto l'utente, anche dopo che lo script e' finito.
+"""
+perche = """
+La politica di esecuzione impedisce di lanciare per sbaglio script scaricati. Allentarla per sempre la toglie
+anche a tutti gli altri script, compresi quelli arrivati per posta o da internet. Microsoft stessa dice che
+non e' una vera barriera di sicurezza, per questo la gravita' e' bassa.
+"""
+correggi = """
+Aggiungere -Scope Process: il cambio vale solo per la finestra di PowerShell attuale e sparisce quando si
+chiude. Se serve un cambio permanente, RemoteSigned per l'utente corrente e' un compromesso ragionevole.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+Set-ExecutionPolicy Unrestricted -Force
+'''
+corretto = '''
+Set-ExecutionPolicy Bypass -Scope Process -Force
+'''

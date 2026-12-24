@@ -1,0 +1,348 @@
+# Pagine delle regole di PSScriptAnalyzer (l'analizzatore di Microsoft per PowerShell; TCV mostra le regole di
+# difetti e di sicurezza, non quelle di stile). Formato: vedi src/tcv/pagine.py.
+
+["*"]
+titolo = "Possibile difetto in uno script PowerShell"
+significa = """
+PSScriptAnalyzer, l'analizzatore di Microsoft per PowerShell, ha trovato in questo punto un costrutto che
+spesso porta a errori o a problemi di sicurezza. Il messaggio dice quale regola e cosa ha visto.
+"""
+perche = """
+PowerShell perdona molto: un confronto scritto al contrario, una variabile sbagliata o un parametro inutile non
+danno errore, ma lo script fa una cosa diversa da quella voluta, e spesso lo si scopre solo quando qualcosa va
+storto.
+"""
+correggi = """
+Leggere il messaggio e la riga indicata e sistemare cio' che dice. Le regole di solo stile (spazi, nomi dei
+comandi, alias) TCV le ha gia' tolte. Se in quel punto il costrutto e' voluto, ignorare il risultato con una
+soppressione motivata (tcv soppressioni.aggiungi).
+"""
+linguaggio = "powershell"
+sbagliato = '''
+if ($valori -eq $null) { 'vuoto' }   # con una lista, -eq filtra invece di confrontare
+'''
+corretto = '''
+if ($null -eq $valori) { 'vuoto' }
+'''
+
+[PSAvoidUsingEmptyCatchBlock]
+titolo = "Blocco catch vuoto"
+significa = """
+Un try/catch ha il catch vuoto: se qualcosa va storto, l'errore viene preso e buttato via senza fare niente.
+"""
+perche = """
+L'errore sparisce senza traccia: lo script va avanti come se tutto fosse andato bene e il problema salta fuori
+piu' tardi, altrove, molto piu' difficile da capire. Per esempio un file che non si e' potuto salvare risulta
+salvato.
+"""
+correggi = """
+Nel catch scrivere almeno un avviso con il motivo (Write-Warning o Write-Error), o rilanciare l'errore con
+throw. Se ignorare l'errore e' davvero voluto, e' piu' chiaro togliere il try/catch e usare
+-ErrorAction SilentlyContinue sul comando: dice esplicitamente che l'errore non interessa.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+try {
+    Remove-Item $file -ErrorAction Stop
+} catch { }
+'''
+corretto = '''
+try {
+    Remove-Item $file -ErrorAction Stop
+} catch {
+    Write-Warning "Non ho potuto cancellare ${file}: $($_.Exception.Message)"
+}
+'''
+
+[PSAvoidGlobalVars]
+titolo = "Variabile globale"
+significa = """
+Lo script usa una variabile con $global: davanti.
+"""
+perche = """
+Una variabile globale vive in tutta la sessione di PowerShell: resta anche dopo che lo script e' finito, si
+vede da tutti gli altri script e moduli e puo' scontrarsi con una loro variabile con lo stesso nome. Il
+risultato dello script allora dipende da cosa e' girato prima nella stessa finestra.
+"""
+correggi = """
+Usare $script: al posto di $global:: la variabile vale in tutto lo script o modulo, ma non esce da li'. Meglio
+ancora, passare i valori alle funzioni come parametri.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+$global:Cache = @{}
+function Get-Dato($chiave) { $global:Cache[$chiave] }
+'''
+corretto = '''
+$script:Cache = @{}
+function Get-Dato($chiave) { $script:Cache[$chiave] }
+'''
+
+[PSReviewUnusedParameter]
+titolo = "Parametro dichiarato ma mai usato"
+significa = """
+Una funzione o uno script dichiara un parametro che poi non usa da nessuna parte.
+"""
+perche = """
+Spesso e' il segno di un errore: il parametro andava usato (e al suo posto si usa per sbaglio un'altra
+variabile), oppure e' rimasto da una versione vecchia. Chi chiama la funzione crede che quel valore conti,
+e invece viene ignorato.
+"""
+correggi = """
+Usare il parametro dove serviva, oppure toglierlo. A volte serve solo perche' chi chiama la funzione lo passa
+sempre (un gestore di eventi riceve sempre $sender e $e): li' si puo' ignorare con una soppressione motivata.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+function Send-Messaggio {
+    param($Testo, $Richiesta)
+    Write-Output $Testo
+}
+'''
+corretto = '''
+function Send-Messaggio {
+    param($Testo)
+    Write-Output $Testo
+}
+'''
+
+[PSUseDeclaredVarsMoreThanAssignments]
+titolo = "Variabile assegnata ma mai usata"
+significa = """
+A una variabile viene dato un valore, ma poi la variabile non viene mai letta nello stesso blocco.
+"""
+perche = """
+Spesso e' un nome scritto male (si assegna $risultato e poi si legge $risultati, che e' vuota) o un pezzo di
+lavoro che non serve piu' e rallenta lo script.
+"""
+correggi = """
+Controllare il nome della variabile dove la si legge, oppure togliere l'assegnazione. La regola guarda un
+blocco alla volta: scatta a vuoto quando la variabile si usa in un altro blocco (assegnata in un BeforeAll di
+Pester e letta negli It, o letta da uno script caricato con il punto). Li' si puo' ignorare con una
+soppressione motivata.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+$CodiciTipo = Get-Content 'codici.txt'
+$righe = Get-Content 'dati.txt'
+$righe.Count
+'''
+corretto = '''
+$righe = Get-Content 'dati.txt'
+$righe.Count
+'''
+
+[PSAvoidInvokingEmptyMembers]
+titolo = "Proprieta' con un nome calcolato sul momento"
+significa = """
+Lo script legge una proprieta' o un metodo il cui nome e' calcolato tra parentesi, per esempio
+$oggetto.('tc_' + $nome).
+"""
+perche = """
+Se il nome calcolato e' sbagliato o vuoto, PowerShell non da' errore: restituisce semplicemente niente ($null)
+e lo script va avanti con un valore vuoto. L'errore si vede solo piu' avanti, lontano dalla causa.
+"""
+correggi = """
+Calcolare prima il nome in una variabile e poi usarla: si legge meglio e si puo' controllare che la proprieta'
+esista (con $oggetto.PSObject.Properties[$nome]). Se l'accesso dinamico e' voluto e sicuro, si puo' ignorare
+con una soppressione motivata.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+$valore = $oggetto.('tc_' + $nome)
+'''
+corretto = '''
+$proprieta = 'tc_' + $nome
+$valore = $oggetto.$proprieta
+'''
+
+[PSUseUsingScopeModifierInNewRunspaces]
+titolo = "Variabile esterna usata in un blocco che gira altrove senza $using:"
+significa = """
+Un blocco di codice che gira in un processo o in un thread separato (Start-Job, Invoke-Command,
+ForEach-Object -Parallel, Start-ThreadJob) usa una variabile definita fuori, senza $using: davanti.
+"""
+perche = """
+Il blocco gira in un ambiente nuovo che non vede le variabili dello script: li' dentro la variabile e' vuota.
+Il comando non da' errore, lavora con un valore vuoto: per esempio un filtro vuoto che prende tutti i file
+invece di quelli voluti.
+"""
+correggi = """
+Scrivere $using:nome per portare dentro il valore della variabile esterna, oppure passarlo con
+-ArgumentList e riceverlo con param() nel blocco.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+$Tipo = 'pdf'
+Start-Job -ScriptBlock { Get-ChildItem -Filter ('*.' + $Tipo) }
+'''
+corretto = '''
+$Tipo = 'pdf'
+Start-Job -ScriptBlock { Get-ChildItem -Filter ('*.' + $using:Tipo) }
+'''
+
+[PSAvoidOverwritingBuiltInCmdlets]
+titolo = "Funzione con lo stesso nome di un comando di PowerShell"
+significa = """
+Lo script definisce una funzione che ha lo stesso nome di un comando che PowerShell ha gia' (per esempio
+Format-Hex o Get-Content).
+"""
+perche = """
+Da quel momento, nella stessa sessione, chi chiama quel comando ottiene la funzione dello script, con
+parametri e comportamento diversi: altri script o moduli che contano sul comando originale si rompono in modi
+difficili da capire.
+"""
+correggi = """
+Dare alla funzione un nome diverso, che non esista gia' in PowerShell.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+function Format-Hex($Percorso) {
+    [System.IO.File]::ReadAllBytes($Percorso) | ForEach-Object { $_.ToString('X2') }
+}
+'''
+corretto = '''
+function Format-HexSemplice($Percorso) {
+    [System.IO.File]::ReadAllBytes($Percorso) | ForEach-Object { $_.ToString('X2') }
+}
+'''
+
+[PSAvoidUsingInvokeExpression]
+titolo = "Uso di Invoke-Expression"
+significa = """
+Lo script usa Invoke-Expression (iex), che prende un testo e lo esegue come comando PowerShell.
+"""
+perche = """
+Se una parte del testo viene da fuori (un parametro, un file, una risposta web), chi la sceglie puo' farci
+entrare un comando suo, che gira con i permessi dello script. E' difficile anche da leggere e da controllare.
+"""
+correggi = """
+Chiamare il comando direttamente con i suoi parametri; se il comando da lanciare cambia, usare l'operatore &
+con il nome del comando e gli argomenti separati.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+Invoke-Expression "Get-Process -Name $nome"
+'''
+corretto = '''
+Get-Process -Name $nome
+'''
+
+[PSAvoidUsingPlainTextForPassword]
+titolo = "Parametro password di tipo testo"
+significa = """
+Una funzione ha un parametro con un nome da password (Password, Pass, Pwd...) di tipo stringa normale.
+"""
+perche = """
+Una password in una stringa normale resta in chiaro in memoria, finisce nella cronologia dei comandi e nei
+registri se lo script la scrive, e chi chiama la funzione e' spinto a scriverla per esteso nei propri script.
+"""
+correggi = """
+Dichiarare il parametro di tipo SecureString, oppure sostituire nome utente e password con un unico parametro
+PSCredential.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+function Connect-Server {
+    param([string]$Server, [string]$Password)
+}
+'''
+corretto = '''
+function Connect-Server {
+    param([string]$Server, [securestring]$Password)
+}
+'''
+
+[PSAvoidUsingConvertToSecureStringWithPlainText]
+titolo = "ConvertTo-SecureString da testo in chiaro"
+significa = """
+Lo script usa ConvertTo-SecureString -AsPlainText: crea una SecureString partendo da una password che e' gia'
+in chiaro nello script o in una variabile.
+"""
+perche = """
+Se la password e' in chiaro prima della conversione, convertirla non la protegge: e' gia' leggibile nel file,
+nella variabile o nel posto da cui e' stata letta. Spesso vuol dire una password scritta nel codice.
+"""
+correggi = """
+Ottenere la password gia' come SecureString: chiederla con Read-Host -AsSecureString o Get-Credential, oppure
+rileggerla da un file salvato con Export-Clixml (cifrato per l'utente Windows). La regola interna di TCV
+ps-password-in-chiaro segnala il caso peggiore, la password scritta tra virgolette.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+$sicura = ConvertTo-SecureString $testo -AsPlainText -Force
+'''
+corretto = '''
+$sicura = Read-Host 'Password' -AsSecureString
+'''
+
+[PSAvoidUsingUsernameAndPasswordParams]
+titolo = "Nome utente e password come parametri separati"
+significa = """
+Una funzione ha sia un parametro per il nome utente sia uno per la password.
+"""
+perche = """
+Due parametri separati spingono a passare la password come testo, scritta negli script o nella riga di
+comando, dove resta nella cronologia. PowerShell ha un tipo fatto apposta per tenerli insieme e protetti.
+"""
+correggi = """
+Sostituire i due parametri con un unico parametro Credential di tipo PSCredential: chi chiama la funzione lo
+ottiene con Get-Credential o da un file salvato con Export-Clixml.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+function Connect-Server {
+    param([string]$Username, [string]$Password)
+}
+'''
+corretto = '''
+function Connect-Server {
+    param([pscredential]$Credential)
+}
+'''
+
+[PSUsePSCredentialType]
+titolo = "Parametro Credential che non e' un PSCredential"
+significa = """
+Una funzione ha un parametro Credential che non e' di tipo PSCredential (per esempio una stringa).
+"""
+perche = """
+Chi chiama la funzione deve allora passare la credenziale come testo, in chiaro. Con PSCredential la password
+resta protetta e i comandi di PowerShell la accettano cosi' com'e'.
+"""
+correggi = """
+Dichiarare il parametro di tipo PSCredential.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+function Connect-Server {
+    param([string]$Credential)
+}
+'''
+corretto = '''
+function Connect-Server {
+    param([pscredential]$Credential)
+}
+'''
+
+[PSAvoidUsingComputerNameHardcoded]
+titolo = "Nome del computer scritto nello script"
+significa = """
+Un comando riceve -ComputerName con un nome fisso scritto nello script (per esempio 'SERVER01').
+"""
+perche = """
+Lo script funziona solo contro quel computer: se cambia nome o si vuole usarlo altrove, va modificato, e
+spesso lo si lancia per sbaglio contro la macchina sbagliata. Il nome scritto nel file dice anche a chi lo
+legge quali server esistono nella rete.
+"""
+correggi = """
+Passare il nome del computer come parametro dello script (o leggerlo da un file di configurazione).
+"""
+linguaggio = "powershell"
+sbagliato = '''
+Invoke-Command -ComputerName 'SERVER01' -ScriptBlock { Get-Service }
+'''
+corretto = '''
+param([string]$ComputerName)
+Invoke-Command -ComputerName $ComputerName -ScriptBlock { Get-Service }
+'''

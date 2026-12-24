@@ -1,0 +1,33 @@
+# Pagine delle regole di redos (strumento interno: espressioni regolari che possono metterci un tempo
+# esponenziale, in Python e JavaScript/TypeScript). Formato: vedi src/tcv/pagine.py.
+
+[regex-esponenziale]
+titolo = "Espressione regolare che puo' bloccare il programma"
+significa = """
+Un'espressione regolare scritta nel codice ha una ripetizione dentro un'altra ripetizione, e quella interna da
+sola puo' riempire quella esterna: per esempio (a+)+, (\\w+\\s?)* oppure (.*,)*. Gravita' media se il file
+riceve dati dalla rete, bassa altrove.
+"""
+perche = """
+Su un testo che quasi combacia, il motore delle espressioni regolari prova tutti i modi di dividerlo tra le due
+ripetizioni: con 30 caratteri si arriva a circa un miliardo di tentativi, e ogni carattere in piu' raddoppia il
+tempo; il programma resta bloccato per minuti o per sempre (ReDoS, cioe'
+blocco del servizio con un'espressione regolare). Se il testo arriva dalla rete, chiunque puo' bloccare il
+server con una sola richiesta.
+"""
+correggi = """
+Riscrivere l'espressione senza ripetizioni annidate, in modo che ogni carattere possa andare in un solo punto
+(spesso separando le parti con un carattere che non puo' stare in entrambe). In Python dalla 3.11 si possono
+usare le ripetizioni possessive (*+, ++) o i gruppi atomici (?>...), che non tornano indietro. In ogni caso
+limitare la lunghezza del testo prima di controllarlo. Se il testo e' solo tuo (un file di configurazione
+fisso), il rischio e' basso e si puo' nascondere con una soppressione motivata.
+"""
+linguaggio = "python"
+sbagliato = '''
+if re.match(r"^(\w+\s?)*$", testo):
+    ...
+'''
+corretto = '''
+if len(testo) < 1000 and re.match(r"^\w+(?:\s\w+)*$", testo):
+    ...
+'''

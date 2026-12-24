@@ -1,0 +1,290 @@
+# Pagine delle regole di vulture (codice Python morto: mai usato o mai eseguito).
+# Formato: vedi src/tcv/pagine.py. Gli id sono quelli che TCV ricava dal messaggio di vulture
+# ("unused function" -> unused-function, "unreachable code" -> unreachable-code).
+
+["*"]
+titolo = "Codice che sembra non servire"
+significa = """
+vulture ha trovato del codice che, leggendo tutto il progetto, sembra non usato o non eseguito mai. La
+percentuale nel messaggio dice quanto e' sicuro: 100% e' certo, 60% vuol dire "da verificare".
+"""
+perche = """
+Il codice morto confonde chi legge e va mantenuto per niente; a volte e' il segno di un errore (una funzione nuova
+mai collegata, una condizione sbagliata). Pero' vulture non vede gli usi "dinamici": codice chiamato per nome
+(getattr, registri di comandi), da decoratori di framework, da librerie, dai collaudi o da un altro programma.
+"""
+correggi = """
+Cercare il nome in tutto il progetto, anche come testo tra virgolette. Se nessuno lo usa davvero, toglierlo. Se e'
+usato in modo dinamico, lasciarlo e segnarlo con il motivo (tcv soppressioni.aggiungi, oppure il commento
+# tcv: ignore[regola] seguito dal motivo).
+"""
+
+["unused-function"]
+titolo = "Funzione mai usata"
+significa = """
+vulture non ha trovato nessun punto del progetto che chiama questa funzione. La percentuale nel messaggio dice
+quanto e' sicuro (60% vuol dire "da verificare").
+"""
+perche = """
+Una funzione che nessuno chiama confonde chi legge e va mantenuta per niente; a volte e' il segno di un errore
+(una versione nuova scritta e mai collegata al posto della vecchia). Ma vulture non vede gli usi dinamici:
+funzioni chiamate per nome da un registro di comandi, collegate da decoratori (@app.route, @bot.command),
+chiamate con getattr, dai collaudi o da un altro programma.
+"""
+correggi = """
+Cercare il nome in tutto il progetto, anche come testo. Se nessuno la usa, toglierla. Se e' usata in modo
+dinamico, lasciarla e segnarla con il motivo (# tcv: ignore[unused-function] seguito dal motivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+def dividi_vecchio(riga):
+    return riga.split(";")
+
+
+def dividi(riga):
+    return riga.split(",")
+
+
+print(dividi("a,b"))
+'''
+corretto = '''
+def dividi(riga):
+    return riga.split(",")
+
+
+print(dividi("a,b"))
+'''
+
+["unused-method"]
+titolo = "Metodo mai usato"
+significa = """
+vulture non ha trovato nessun punto del progetto che chiama questo metodo della classe.
+"""
+perche = """
+Come per le funzioni: codice da mantenere senza motivo, o una versione nuova mai collegata. Ma molti metodi sono
+chiamati da altri: dai framework (gestori di eventi di Qt o Tkinter, metodi chiamati per nome da un registro),
+dalle librerie, dai collaudi. In quei casi e' un falso allarme.
+"""
+correggi = """
+Cercare il nome in tutto il progetto, anche come testo. Se nessuno lo usa, toglierlo; se lo chiama un framework o
+una libreria, segnarlo con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Conto:
+    def saldo(self):
+        return 0
+
+    def saldo_vecchio(self):
+        return -1
+
+
+print(Conto().saldo())
+'''
+corretto = '''
+class Conto:
+    def saldo(self):
+        return 0
+
+
+print(Conto().saldo())
+'''
+
+["unused-attribute"]
+titolo = "Attributo mai letto"
+significa = """
+Un attributo (self.qualcosa = ...) viene assegnato, ma vulture non trova nessun punto del progetto che lo legge.
+"""
+perche = """
+Puo' essere un resto di codice cambiato, o un valore calcolato e poi dimenticato. Spesso pero' e' un falso
+allarme: attributi letti da una libreria (per esempio row_factory di una connessione sqlite3, che legge sqlite3
+stesso), da un template, da getattr o da un altro programma.
+"""
+correggi = """
+Se nessuno lo legge, toglierlo. Se lo legge una libreria o un framework, e' un falso allarme: segnarlo con il
+motivo (# tcv: ignore[unused-attribute] seguito dal motivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+class Rapporto:
+    def __init__(self, righe):
+        self.righe = righe
+        self.pagine_vecchie = len(righe) // 50
+
+
+print(len(Rapporto([]).righe))
+'''
+corretto = '''
+class Rapporto:
+    def __init__(self, righe):
+        self.righe = righe
+
+
+print(len(Rapporto([]).righe))
+'''
+
+["unused-property"]
+titolo = "Proprieta' mai usata"
+significa = """
+Una proprieta' di una classe (un metodo con @property) non viene mai letta in tutto il progetto, secondo vulture.
+"""
+perche = """
+Puo' essere un calcolo rimasto da una versione precedente. Spesso pero' le proprieta' sono lette da fuori: da un
+template, da una libreria che trasforma l'oggetto in JSON, con getattr, da un altro programma. In quei casi e' un
+falso allarme.
+"""
+correggi = """
+Cercare il nome in tutto il progetto, anche come testo. Se nessuno la usa, toglierla; se e' letta da fuori,
+segnarla con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Operazione:
+    def __init__(self, rischio, guadagno):
+        self.rischio = rischio
+        self.guadagno = guadagno
+
+    @property
+    def rapporto(self):
+        return self.guadagno / self.rischio
+'''
+corretto = '''
+class Operazione:
+    def __init__(self, rischio, guadagno):
+        self.rischio = rischio
+        self.guadagno = guadagno
+
+
+operazione = Operazione(1.0, 2.5)
+print(operazione.guadagno / operazione.rischio)
+'''
+
+["unused-class"]
+titolo = "Classe mai usata"
+significa = """
+vulture non ha trovato nessun punto del progetto che usa questa classe.
+"""
+perche = """
+Una classe che nessuno usa e' codice da mantenere senza motivo, o una versione nuova mai collegata. Ma alcune
+classi sono usate solo per nome: registrate da un framework, caricate da un file di configurazione, usate da un
+altro programma o dai collaudi.
+"""
+correggi = """
+Cercare il nome in tutto il progetto, anche come testo. Se nessuno la usa, toglierla; se e' usata per nome,
+segnarla con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+class EsportatoreVecchio:
+    pass
+
+
+class Esportatore:
+    pass
+
+
+print(Esportatore())
+'''
+corretto = '''
+class Esportatore:
+    pass
+
+
+print(Esportatore())
+'''
+
+["unused-if-condition"]
+titolo = "Condizione if sempre vera"
+significa = """
+vulture ha trovato un if la cui condizione e' sempre vera (per esempio if True: o if 1:): il controllo non serve.
+"""
+perche = """
+Di solito e' un resto di prove (un if True: messo per attivare un pezzo di codice) o un errore nella condizione:
+il codice viene sempre eseguito, anche quando non dovrebbe, e un eventuale else non gira mai.
+"""
+correggi = """
+Togliere l'if lasciando il codice che deve girare, oppure scrivere la condizione vera che si voleva controllare.
+"""
+linguaggio = "python"
+sbagliato = '''
+if True:
+    invia_ordine(ordine)
+'''
+corretto = '''
+if mercato_aperto():
+    invia_ordine(ordine)
+'''
+
+["unreachable-code"]
+titolo = "Codice che non viene mai eseguito"
+significa = """
+Ci sono istruzioni dopo un return, raise, break o continue nello stesso blocco: non possono mai essere eseguite.
+"""
+perche = """
+Spesso e' un errore: un return messo troppo presto (magari per una prova) fa saltare il resto della funzione, per
+esempio il salvataggio dei dati o la chiusura di un file.
+"""
+correggi = """
+Se il codice sotto deve girare, spostare o togliere il return; altrimenti togliere il codice morto.
+"""
+linguaggio = "python"
+sbagliato = '''
+def salva(dati, percorso):
+    return
+    percorso.write_text(dati)
+'''
+corretto = '''
+def salva(dati, percorso):
+    percorso.write_text(dati)
+'''
+
+["unused-import"]
+titolo = "Import mai usato"
+significa = """
+Un modulo o un nome importato non viene mai usato nel file. TCV di solito non mostra questo avviso di vulture,
+perche' lo stesso problema lo segnala ruff come F401.
+"""
+perche = """
+E' quasi sempre un resto di codice cambiato: rallenta l'avvio e confonde chi legge. In un __init__.py pero' gli
+import servono spesso a rendere disponibili i nomi a chi usa il pacchetto.
+"""
+correggi = """
+Togliere l'import. Se serve a riesportare il nome, elencarlo in __all__.
+"""
+linguaggio = "python"
+sbagliato = '''
+import json
+import os
+
+print(json.dumps([]))
+'''
+corretto = '''
+import json
+
+print(json.dumps([]))
+'''
+
+["unused-variable"]
+titolo = "Variabile mai usata"
+significa = """
+Una variabile riceve un valore che non viene mai letto. TCV di solito non mostra questo avviso di vulture, perche'
+lo stesso problema lo segnala ruff come F841.
+"""
+perche = """
+Spesso e' un errore: si calcola un valore e poi per sbaglio se ne usa un altro, oppure il risultato di una
+funzione viene messo da parte e dimenticato.
+"""
+correggi = """
+Usare la variabile dove serviva, oppure toglierla.
+"""
+linguaggio = "python"
+sbagliato = '''
+def salva(dati, scrivi):
+    pulito = dati.strip()
+    scrivi(dati)
+'''
+corretto = '''
+def salva(dati, scrivi):
+    pulito = dati.strip()
+    scrivi(pulito)
+'''

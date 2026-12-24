@@ -1,0 +1,42 @@
+# Pagina di osv-scanner (vulnerabilita' note nelle dipendenze, dal database pubblico OSV).
+# Formato: vedi src/tcv/pagine.py. Ogni avviso ha il suo id (GHSA-..., CVE-..., PYSEC-..., RUSTSEC-...): una sola
+# pagina generica vale per tutti.
+
+["*"]
+titolo = "Dipendenza con una vulnerabilita' nota (o abbandonata dagli autori)"
+significa = """
+Una libreria usata dal progetto, nella versione scritta nel file delle dipendenze o nel lockfile, compare nel
+database pubblico delle vulnerabilita' (OSV). L'id del risultato (GHSA-..., CVE-..., PYSEC-..., RUSTSEC-...) e'
+la scheda dell'avviso; il messaggio dice pacchetto, versione e, se esiste, la versione corretta ("corretto in").
+
+Gli avvisi RUSTSEC che dicono "unmaintained" non sono vulnerabilita': vogliono dire che gli autori hanno
+abbandonato il pacchetto, quindi non arriveranno piu' correzioni. TCV li tiene a gravita' bassa: il pacchetto va
+sostituito con l'alternativa indicata nell'avviso quando capita, senza urgenza.
+"""
+perche = """
+Le vulnerabilita' note sono pubbliche: chi attacca sa gia' cosa provare. Pero' una vulnerabilita' in una libreria
+tocca il programma solo se il programma usa la parte difettosa, e con dati che arrivano da fuori: per esempio un
+difetto nell'estrazione di archivi tar conta solo se il programma apre archivi ricevuti da altri. Se osv-scanner
+ha verificato che la funzione vulnerabile non viene mai chiamata, TCV abbassa la gravita' e lo scrive nel
+risultato.
+"""
+correggi = """
+Aggiornare alla versione indicata nel risultato. tcv fix lo corregge da solo quando la correzione e' nella stessa
+versione principale (per esempio da 7.5.2 a 7.5.9, o per le 0.x da 0.3.1 a 0.3.4): aggiorna requirements*.txt, gli
+overrides di pnpm o npm e Cargo.lock. Un salto di versione principale (da 7.x a 8.x) puo' cambiare il
+funzionamento della libreria: va fatto a mano, provando poi il programma. Se la libreria e' indiretta (dipendenza
+di una dipendenza), spesso basta aggiornare quella diretta.
+
+Per capire se la vulnerabilita' tocca davvero il programma, leggere nella scheda dell'avviso quale funzione e'
+difettosa e cercare nel codice se la si usa: se non la si usa e l'aggiornamento non e' possibile, si puo'
+sopprimere il risultato scrivendo il motivo.
+"""
+linguaggio = "testo"
+sbagliato = '''
+# requirements.txt
+urllib3==2.2.1
+'''
+corretto = '''
+# requirements.txt
+urllib3==2.2.2
+'''

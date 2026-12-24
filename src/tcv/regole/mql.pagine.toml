@@ -1,0 +1,302 @@
+# Pagine delle regole di mql (strumento interno di TCV: Expert Advisor di MetaTrader 4 e 5).
+# Formato: vedi src/tcv/pagine.py. Testi per chi non e' esperto: frasi brevi, parole semplici.
+
+[mql-esito-ignorato]
+titolo = "Ordine mandato al broker senza guardare se e' andato a buon fine"
+significa = """
+L'EA chiama una funzione che apre, chiude o modifica un ordine (OrderSend, OrderClose, trade.Buy,
+trade.PositionModify...) come istruzione a se', senza guardare cosa risponde.
+"""
+perche = """
+Il broker puo' rifiutare l'ordine: il prezzo e' cambiato, il margine non basta, il mercato e' chiuso. Se
+l'esito non si guarda, l'EA va avanti convinto di aver aperto o chiuso la posizione: per esempio crede di
+aver messo lo stop loss e invece la posizione e' rimasta senza protezione.
+"""
+correggi = """
+Mettere la chiamata dentro un if e, se fallisce, scrivere nel registro il codice d'errore
+(trade.ResultRetcode() in MQL5, GetLastError() in MQL4) e decidere cosa fare. In MQL5 un true dice solo che
+la richiesta e' partita: per sapere se e' stata eseguita guardare anche ResultRetcode(). tcv fix lo corregge
+da solo quando la chiamata sta su una riga; quelle scritte su piu' righe vanno sistemate a mano.
+"""
+linguaggio = "mql"
+sbagliato = '''
+trade.Buy(0.10, _Symbol, 0, sl, tp);
+'''
+corretto = '''
+if(!trade.Buy(0.10, _Symbol, 0, sl, tp))
+   Print("Buy non riuscito: ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
+'''
+
+[mql-senza-stop-loss]
+titolo = "Posizione aperta senza stop loss"
+significa = """
+Un ordine che apre una posizione ha lo stop loss a 0, oppure non lo indica proprio.
+"""
+perche = """
+Senza stop loss la perdita della posizione non ha un limite: un movimento forte del prezzo, una notizia o
+l'EA che si blocca possono portare via una parte grossa del conto prima che qualcuno se ne accorga.
+"""
+correggi = """
+Calcolare lo stop loss prima di aprire e passarlo nell'ordine. Se l'EA lo mette apposta dopo (con una
+modifica o un trailing stop), la posizione resta comunque scoperta per un momento e, se la modifica viene
+rifiutata, per sempre: meglio aprirla gia' protetta.
+"""
+linguaggio = "mql"
+sbagliato = '''
+int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 3, 0, 0, "acquisto", 12345);
+'''
+corretto = '''
+double sl = NormalizeDouble(Ask - 200 * Point, Digits);
+int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 3, sl, 0, "acquisto", 12345);
+'''
+
+[mql-magic-zero]
+titolo = "Ordini senza magic number"
+significa = """
+In MQL4 un OrderSend non passa il magic number (o passa 0); in MQL5 l'EA usa CTrade per aprire posizioni
+senza chiamare mai SetExpertMagicNumber.
+"""
+perche = """
+Il magic number e' l'etichetta che dice «questa posizione e' mia». Senza, l'EA non distingue le sue
+posizioni da quelle aperte a mano o da un altro EA sullo stesso conto: puo' chiudere o modificare quelle
+degli altri, o contarle come sue.
+"""
+correggi = """
+Scegliere un numero diverso per ogni EA (meglio come input, cosi' si cambia dalle impostazioni). In MQL4
+passarlo come nono argomento di OrderSend e filtrare con OrderMagicNumber() quando si scorrono gli ordini;
+in MQL5 chiamare trade.SetExpertMagicNumber(...) in OnInit.
+"""
+linguaggio = "mql"
+sbagliato = '''
+int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 3, sl, tp);
+'''
+corretto = '''
+input int MagicNumber = 240101;   // un numero diverso per ogni EA
+int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 3, sl, tp, "acquisto", MagicNumber);
+'''
+
+[mql-sleep-ontick]
+titolo = "Sleep() dentro OnTick"
+significa = """
+Dentro la funzione OnTick, che MetaTrader chiama a ogni nuovo prezzo, c'e' una chiamata a Sleep().
+"""
+perche = """
+Mentre l'EA dorme non fa nient'altro: i prezzi che arrivano intanto vengono saltati, e uno stop o un'uscita
+che l'EA gestisce da se' scatta in ritardo, a un prezzo peggiore.
+"""
+correggi = """
+Invece di aspettare, ricordarsi quando si e' fatta l'ultima cosa e uscire subito da OnTick finche' non e'
+passato abbastanza tempo. Per lavori da fare a intervalli fissi usare EventSetTimer e OnTimer.
+"""
+linguaggio = "mql"
+sbagliato = '''
+void OnTick()
+{
+   if(!trade.Buy(0.10, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+   Sleep(60000);   // aspetta un minuto prima del prossimo ordine
+}
+'''
+corretto = '''
+datetime ultimoOrdine = 0;
+
+void OnTick()
+{
+   if(TimeCurrent() - ultimoOrdine < 60) return;   // meno di un minuto fa: niente
+   if(trade.Buy(0.10, _Symbol, 0, sl, tp)) ultimoOrdine = TimeCurrent();
+}
+'''
+
+[mql-confronto-prezzi]
+titolo = "Prezzi confrontati con == o !="
+significa = """
+Il codice confronta un prezzo (Ask, Bid, Close[...], SymbolInfoDouble...) con == o != .
+"""
+perche = """
+I prezzi sono numeri con la virgola (double) e i calcoli lasciano piccoli resti: due prezzi che sullo
+schermo sono uguali possono differire di 0,0000000001. Il confronto allora non e' mai vero e l'EA non chiude,
+non apre o non sposta lo stop quando dovrebbe.
+"""
+correggi = """
+Confrontare con una tolleranza (la differenza piu' piccola di mezzo punto) oppure arrotondare prima i due
+valori con NormalizeDouble. Il confronto con 0 per sapere se un prezzo manca e' l'unico caso in cui == va
+bene: li' si puo' ignorare con una soppressione motivata (tcv soppressioni.aggiungi).
+"""
+linguaggio = "mql"
+sbagliato = '''
+if(SymbolInfoDouble(_Symbol, SYMBOL_BID) == livello) ChiudiTutto();
+'''
+corretto = '''
+double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+if(MathAbs(bid - livello) < _Point / 2) ChiudiTutto();
+'''
+
+[mql-dll]
+titolo = "L'EA carica una DLL"
+significa = """
+Il file ha un #import di una DLL: l'EA chiama codice nativo di Windows che sta fuori da MetaTrader.
+"""
+perche = """
+Una DLL puo' fare qualsiasi cosa sul computer (leggere file, mandare dati in rete) e MetaTrader non la
+controlla. Per farla funzionare bisogna attivare «Allow DLL imports»: una DLL presa da chissa' dove, o
+sostituita da un'altra con lo stesso nome, gira con quel permesso.
+"""
+correggi = """
+Se si puo', scrivere la stessa logica in MQL. Se la DLL serve, usare solo DLL di cui si ha il sorgente o di
+cui ci si fida, tenute nella cartella Libraries. Le DLL di Windows (user32.dll, kernel32.dll) sono di sistema:
+il rischio e' basso e si possono tenere con una soppressione motivata.
+"""
+linguaggio = "mql"
+sbagliato = '''
+#import "segnali.dll"
+   int CalcolaSegnale(double prezzo, double media);
+#import
+'''
+corretto = '''
+// la stessa logica scritta in MQL: niente codice nativo di cui fidarsi
+int CalcolaSegnale(double prezzo, double media)
+{
+   return(prezzo > media ? 1 : -1);
+}
+'''
+
+[mql-senza-controllo-margine]
+titolo = "Posizioni aperte senza controllare il margine libero"
+significa = """
+L'EA apre posizioni ma da nessuna parte nel file controlla se il margine libero basta (OrderCalcMargin,
+AccountFreeMarginCheck, ACCOUNT_MARGIN_FREE...).
+"""
+perche = """
+Con un lotto troppo grande il broker rifiuta l'ordine, e l'EA riprova a ogni tick. Peggio: se lo accetta, il
+conto resta con poco margine e una piccola perdita basta a far scattare la chiusura forzata delle posizioni
+(stop out).
+"""
+correggi = """
+Prima di aprire calcolare quanto margine serve per quel lotto e confrontarlo con il margine libero; se non
+basta, ridurre il lotto o non aprire.
+"""
+linguaggio = "mql"
+sbagliato = '''
+if(!trade.Buy(lotti, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+'''
+corretto = '''
+double prezzo = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+double margine;
+if(OrderCalcMargin(ORDER_TYPE_BUY, _Symbol, lotti, prezzo, margine)
+   && margine < AccountInfoDouble(ACCOUNT_MARGIN_FREE))
+{
+   if(!trade.Buy(lotti, _Symbol, prezzo, sl, tp)) Print(trade.ResultRetcode());
+}
+'''
+
+[mql-livello-stop]
+titolo = "Stop loss e take profit senza il controllo della distanza minima"
+significa = """
+L'EA calcola stop loss e take profit ma non li confronta mai con la distanza minima dal prezzo che il broker
+accetta (SYMBOL_TRADE_STOPS_LEVEL in MQL5, MODE_STOPLEVEL in MQL4).
+"""
+perche = """
+Se lo stop o il target sono piu' vicini al prezzo del minimo permesso, il broker rifiuta l'ordine («invalid
+stops»). Il minimo cambia da broker a broker e da strumento a strumento: un EA che funziona su un conto puo'
+fallire su un altro.
+"""
+correggi = """
+Leggere il livello minimo dello strumento e allargare la distanza di stop e target se e' sotto quel minimo.
+E' un avviso informativo: lo strumento lo deduce dai nomi delle variabili, quindi se l'EA gestisce gia' il
+caso in un altro modo si puo' ignorare.
+"""
+linguaggio = "mql"
+sbagliato = '''
+double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+double sl = bid - 50 * _Point;
+double tp = bid + 50 * _Point;
+if(!trade.Buy(0.10, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+'''
+corretto = '''
+double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+long livello = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+double distanza = MathMax(50, livello + 1) * _Point;   // mai sotto il minimo del broker
+double sl = bid - distanza;
+double tp = bid + distanza;
+if(!trade.Buy(0.10, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+'''
+
+[mql-trading-permesso]
+titolo = "L'EA non controlla che il trading sia permesso"
+significa = """
+Nel file non c'e' nessun controllo che il trading automatico sia acceso (TERMINAL_TRADE_ALLOWED,
+MQL_TRADE_ALLOWED, IsTradeAllowed...).
+"""
+perche = """
+Se il pulsante del trading automatico e' spento, o l'EA non ha il permesso di fare trading, ogni ordine
+fallisce: l'EA riprova a ogni tick, riempie il registro di errori e non avvisa del vero motivo.
+"""
+correggi = """
+All'inizio di OnTick controllare che il terminale e l'EA possano fare trading; se no, uscire subito (e
+magari scriverlo una volta nel registro). E' un avviso informativo.
+"""
+linguaggio = "mql"
+sbagliato = '''
+void OnTick()
+{
+   if(segnale > 0 && !trade.Buy(0.10, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+}
+'''
+corretto = '''
+void OnTick()
+{
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+      return;   // trading automatico spento: niente ordini
+   if(segnale > 0 && !trade.Buy(0.10, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+}
+'''
+
+[mql-slittamento]
+titolo = "Slittamento permesso troppo grande"
+significa = """
+L'ordine accetta uno slittamento (slippage) di piu' di 100 punti: e' il quinto argomento di OrderSend in
+MQL4, o il valore di SetDeviationInPoints in MQL5.
+"""
+perche = """
+Lo slittamento e' quanto il prezzo puo' allontanarsi da quello chiesto prima che l'ordine venga rifiutato.
+Con un valore grande, in un momento di mercato veloce l'ordine passa a un prezzo molto peggiore di quello
+voluto. Su un broker a 5 cifre 500 punti sono 50 pip.
+"""
+correggi = """
+Mettere uno slittamento piccolo, pensato per lo strumento (per esempio 10-30 punti sulle coppie di valute).
+Su strumenti con pochi decimali (oro, indici, criptovalute) 100 punti possono essere pochissimo: li' un
+valore piu' alto puo' essere giusto e l'avviso si puo' ignorare con una soppressione motivata.
+"""
+linguaggio = "mql"
+sbagliato = '''
+int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 500, sl, tp, "acquisto", MagicNumber);
+'''
+corretto = '''
+int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 10, sl, tp, "acquisto", MagicNumber);
+'''
+
+[mql-ordini-in-ciclo]
+titolo = "Ordine dentro un while senza uscita"
+significa = """
+Una funzione che apre posizioni sta dentro un ciclo while che non ha break ne' return.
+"""
+perche = """
+Se la condizione del ciclo non cambia (il segnale resta vero, o l'ordine fallisce sempre) l'EA apre una
+posizione dopo l'altra, o riprova senza fine, finche' il conto non finisce il margine.
+"""
+correggi = """
+OnTick viene gia' chiamata a ogni prezzo: di solito basta un if al posto del while. Se servono piu' tentativi,
+contarli e uscire dal ciclo con break dopo un numero massimo, o appena l'ordine riesce.
+"""
+linguaggio = "mql"
+sbagliato = '''
+while(segnale > 0)
+{
+   if(!trade.Buy(0.10, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+}
+'''
+corretto = '''
+if(segnale > 0)
+{
+   if(!trade.Buy(0.10, _Symbol, 0, sl, tp)) Print(trade.ResultRetcode());
+}
+'''

@@ -70,6 +70,11 @@ def dati(tmp_path, monkeypatch):
     (d / ".tcv-history.jsonl").write_text(json.dumps(
         {"date": "2026-12-21T09:00:00+00:00", "tcv_version": "0", "commit": None, "security": 70, "quality": 100,
          "active": 2, "suppressed": 1, "by_severity": {"high": 1}, "tools_ok": ["bandit"]}) + "\n", encoding="utf-8")
+    # due versioni in cartelle per l'esempio di scansioni.confronta: v2 toglie un segreto e aggiunge un difetto
+    for nome, codice in (("v1", "PASSWORD = 'hunter2hunter2'\n"), ("v2", "import pickle\n\n\ndef leggi(dati):\n"
+                                                                      "    return pickle.loads(dati)\n")):
+        (tmp_path / nome).mkdir()
+        (tmp_path / nome / "app.py").write_text(codice, encoding="utf-8")
     (tmp_path / "verdetti.json").write_text(json.dumps({"reviews": [
         {"fingerprint": FP_B, "verdict": "confirmed", "reason": "il valore arriva dall'utente"}]}), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -374,7 +379,7 @@ def test_commands_describe_irreversibili(dati, capsys):
     out = _io(capsys)[0].splitlines()
     assert "!verdetti.elimina  toglie un verdetto: il risultato torna da rivedere" in out
     assert out[-1] == ("Not commands (a person is needed): installare gli strumenti di sistema, guardare il report, "
-                       "usare la finestra")
+                       "usare la finestra, riverificare i file mentre cambiano")
     assert cli(["commands", "--json"]) == 0
     tutti = json.loads(_io(capsys)[0])
     el = next(c for c in tutti if c["id"] == "verdetti.list")
@@ -458,7 +463,7 @@ def test_inspect(dati, capsys):
     assert len(json.loads(_io(capsys)[0])) == 3  # --full vince (regola 77)
     assert cli(["inspect"]) == 0
     radice = json.loads(_io(capsys)[0])
-    assert list(radice) == ["risultati", "verdetti", "scansioni", "strumenti", "progetti", "settings"]
+    assert list(radice) == ["risultati", "verdetti", "scansioni", "strumenti", "progetti", "regole", "settings"]
 
 
 def test_parametri_da_file_e_json(dati, capsys):
@@ -493,7 +498,7 @@ def test_stato(dati, capsys):
     from tcv import __version__
     assert _io(capsys)[0].splitlines() == [
         f"tcv {__version__}", "risultati: 3", "verdetti: 1", "scansioni: 1", f"strumenti: {len(carica(dati).lista('strumenti'))}",
-        "progetti: 1",
+        "progetti: 1", f"regole: {len(carica(dati).lista('regole'))}",
         "settings: soglia=none solo_nuovi=false escludi=[] disattiva=[] cache=true timeout=1800",
         "last event: 0"]
     assert cli(["status", "--json"]) == 0

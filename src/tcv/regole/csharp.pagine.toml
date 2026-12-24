@@ -1,0 +1,220 @@
+# Pagine delle regole di csharp (strumento interno di TCV: difetti e punti pericolosi nel codice C#, letti dai
+# file senza compilare). Formato: vedi src/tcv/pagine.py.
+
+[cs-deserializzazione]
+titolo = "Deserializzazione che puo' creare qualsiasi tipo"
+significa = """
+Il codice usa BinaryFormatter, NetDataContractSerializer, LosFormatter, ObjectStateFormatter o SoapFormatter,
+oppure Json.NET con TypeNameHandling diverso da None: e' il file letto a decidere quali oggetti creare.
+"""
+perche = """
+Chi prepara il file (un salvataggio, un messaggio di rete, un file aperto dall'utente) puo' far creare oggetti
+che durante la lettura eseguono comandi sul computer. E' uno dei modi piu' noti per prendere il controllo di
+un programma .NET; nelle versioni recenti di .NET (dalla 9) BinaryFormatter non funziona piu' proprio per
+questo.
+"""
+correggi = """
+Usare un formato che legge solo i tipi attesi: System.Text.Json con il tipo indicato, oppure Json.NET con
+TypeNameHandling.None (il predefinito). Se servono piu' tipi diversi, indicarli con un campo «tipo» e
+sceglierli da un elenco fisso.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+var formatter = new BinaryFormatter();
+var dati = (Impostazioni)formatter.Deserialize(stream);
+'''
+corretto = '''
+var dati = JsonSerializer.Deserialize<Impostazioni>(stream);
+'''
+
+[cs-certificati]
+titolo = "Certificati HTTPS accettati comunque"
+significa = """
+La funzione che controlla i certificati del server (ServerCertificateCustomValidationCallback o
+ServerCertificateValidationCallback) risponde sempre true.
+"""
+perche = """
+Il certificato garantisce di parlare con il server giusto. Accettandoli tutti, chi sta in mezzo alla rete (un
+Wi-Fi pubblico, un router compromesso) puo' fingersi il server, leggere password e dati e cambiarli, e il
+programma non se ne accorge.
+"""
+correggi = """
+Togliere la funzione: il controllo normale di Windows va bene per quasi tutti i server. Se il server usa un
+certificato fatto in casa (self-signed), accettare solo quello, confrontando la sua impronta, e lasciare il
+controllo normale per tutti gli altri.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+var handler = new HttpClientHandler();
+handler.ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) => true;
+'''
+corretto = '''
+var handler = new HttpClientHandler();
+handler.ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) =>
+    errors == SslPolicyErrors.None || cert?.GetCertHashString() == ImprontaDelMioServer;
+'''
+
+[cs-sql]
+titolo = "Query SQL costruita unendo pezzi di testo"
+significa = """
+Il testo di una query SQL (in un SqlCommand, SqliteCommand, NpgsqlCommand... o in CommandText) viene composto
+con + o con $"..." invece di passare i valori come parametri.
+"""
+perche = """
+Se uno di quei valori arriva da fuori (un campo del modulo, un file, una richiesta), chi lo sceglie puo'
+scrivere un pezzo di SQL che il database esegue: leggere tabelle intere, cambiare o cancellare dati (SQL
+injection). Basta un nome come «x' OR '1'='1».
+"""
+correggi = """
+Scrivere la query con dei segnaposto (@nome) e aggiungere i valori con cmd.Parameters: il database li tratta
+sempre come dati, mai come comandi. I nomi di tabelle e colonne non si possono passare come parametri:
+sceglierli da un elenco fisso.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+var cmd = new SqlCommand("SELECT * FROM Utenti WHERE Nome = '" + nome + "'", conn);
+'''
+corretto = '''
+var cmd = new SqlCommand("SELECT * FROM Utenti WHERE Nome = @nome", conn);
+cmd.Parameters.AddWithValue("@nome", nome);
+'''
+
+[cs-async-void]
+titolo = "Metodo async void fuori da un gestore di eventi"
+significa = """
+Un metodo e' dichiarato async void e non e' un gestore di eventi (quelli con parametri object sender ed
+EventArgs, o con nomi come _Click, sono esclusi: li' async void e' obbligatorio).
+"""
+perche = """
+Chi chiama un metodo async void non puo' aspettarlo ne' prenderne gli errori: un'eccezione dentro il metodo
+non arriva a nessun try/catch e di solito chiude tutto il programma. Inoltre il chiamante va avanti prima che
+il lavoro sia finito (per esempio legge un file non ancora salvato).
+"""
+correggi = """
+Dichiarare il metodo async Task e chiamarlo con await: gli errori arrivano al chiamante e si sa quando il
+lavoro e' finito.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+async void SalvaDati()
+{
+    await File.WriteAllTextAsync("dati.json", testo);
+}
+'''
+corretto = '''
+async Task SalvaDati()
+{
+    await File.WriteAllTextAsync("dati.json", testo);
+}
+'''
+
+[cs-blocco-task]
+titolo = "Attesa sincrona di un Task (.Result o .Wait())"
+significa = """
+Il codice aspetta la fine di un'operazione asincrona bloccando il thread: .Result, .Wait() o
+.GetAwaiter().GetResult() su un metodo ...Async.
+"""
+perche = """
+In un'interfaccia grafica (WinForms, WPF) o in ASP.NET classico il programma puo' bloccarsi per sempre:
+il thread aspetta il Task, e il Task per finire ha bisogno proprio di quel thread. Anche quando non si blocca,
+la finestra resta congelata finche' l'operazione non finisce. In un programma da console di solito non si
+blocca, ma gli errori arrivano incartati in un AggregateException.
+"""
+correggi = """
+Usare await al posto di .Result o .Wait(), e rendere async (con Task) i metodi che lo contengono, fino al
+gestore di eventi o al Main.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+var testo = client.GetStringAsync(indirizzo).Result;
+'''
+corretto = '''
+var testo = await client.GetStringAsync(indirizzo);
+'''
+
+[cs-catch-vuoto]
+titolo = "Blocco catch vuoto"
+significa = """
+Un try/catch ha il catch vuoto: se qualcosa va storto, l'eccezione viene presa e buttata via senza fare
+niente.
+"""
+perche = """
+L'errore sparisce senza traccia: il programma va avanti come se tutto fosse andato bene e il problema salta
+fuori piu' tardi, altrove, molto piu' difficile da capire. Per esempio un file che non si e' potuto salvare
+risulta salvato.
+"""
+correggi = """
+Prendere solo l'eccezione che ci si aspetta (IOException, non tutte) e almeno scriverla in un registro, o
+rilanciarla. Se ignorarla e' davvero voluto, scrivere dentro il catch un commento che dice perche': chi legge
+lo capisce e la regola non scatta piu'.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+try
+{
+    File.Delete(percorso);
+}
+catch { }
+'''
+corretto = '''
+try
+{
+    File.Delete(percorso);
+}
+catch (IOException ex)
+{
+    Console.Error.WriteLine($"Non ho potuto cancellare {percorso}: {ex.Message}");
+}
+'''
+
+[cs-hash-debole]
+titolo = "MD5 o SHA1"
+significa = """
+Il codice calcola un'impronta (hash) con MD5 o SHA1.
+"""
+perche = """
+MD5 e SHA1 sono rotti: si possono costruire due file diversi con la stessa impronta, e le password salvate
+con un'impronta veloce come queste si indovinano in poco tempo con un normale computer. Non vanno bene per
+password, firme o controlli di integrita' contro chi vuole ingannare.
+"""
+correggi = """
+Per le password usare una funzione lenta fatta apposta (PBKDF2 con Rfc2898DeriveBytes.Pbkdf2, con un sale
+casuale e molte iterazioni); per impronte di file e firme usare SHA256. Se MD5 serve solo come chiave di
+cache o per trovare file doppi, va bene: ignorare il risultato con una soppressione motivata.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+using var md5 = MD5.Create();
+var impronta = md5.ComputeHash(Encoding.UTF8.GetBytes(password));
+'''
+corretto = '''
+byte[] sale = RandomNumberGenerator.GetBytes(16);
+byte[] impronta = Rfc2898DeriveBytes.Pbkdf2(password, sale, 600_000, HashAlgorithmName.SHA256, 32);
+'''
+
+[cs-dll-per-nome]
+titolo = "DLL caricata solo per nome"
+significa = """
+Il programma carica una DLL non di sistema indicando solo il nome ([DllImport("libreria.dll")] o
+LoadLibrary("libreria.dll")), senza percorso completo e senza DefaultDllImportSearchPaths.
+"""
+perche = """
+Windows cerca la DLL in vari posti, anche nella cartella corrente e in quelle del PATH. Chi riesce a mettere
+in uno di quei posti una DLL con lo stesso nome fa girare il proprio codice dentro il programma, con i suoi
+permessi (DLL hijacking): basta per esempio avviare il programma da una cartella Download.
+"""
+correggi = """
+Aggiungere [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+alla dichiarazione (o all'assembly), cosi' Windows cerca solo nella cartella del programma e in quella di
+sistema. Per LoadLibrary passare il percorso completo, costruito da AppContext.BaseDirectory.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+[DllImport("libmotore.dll")]
+static extern int Avvia();
+'''
+corretto = '''
+[DllImport("libmotore.dll")]
+[DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+static extern int Avvia();
+'''

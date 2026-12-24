@@ -1,0 +1,431 @@
+# Pagine delle regole di actionlint (la correttezza dei workflow di GitHub Actions, controllati come li legge
+# GitHub). La chiave e' il «kind» che actionlint scrive tra parentesi quadre. Le password scritte nei container
+# (kind «credentials») hanno la pagina di zizmor/hardcoded-container-credentials.
+# Formato: vedi src/tcv/pagine.py.
+
+["*"]
+titolo = "Errore in un workflow di GitHub Actions"
+significa = """
+actionlint, che controlla i workflow di GitHub Actions come li legge GitHub, ha trovato in questo punto
+qualcosa che GitHub rifiuta o che non fa cio' che sembra. Il messaggio dice cosa e, spesso, cosa va bene.
+"""
+perche = """
+Un workflow sbagliato di solito non da' errore finche' non gira: il controllo non parte, un passo viene
+saltato o usa un valore vuoto, e lo si scopre solo dopo un push, a volte quando serviva davvero (una
+release, un deploy).
+"""
+correggi = """
+Leggere il messaggio, che di solito elenca i valori accettati, e correggere la riga indicata. Se actionlint
+non conosce qualcosa di voluto (per esempio l'etichetta di un runner proprio), dichiararlo nel file
+.github/actionlint.yaml.
+"""
+
+[syntax-check]
+titolo = "Chiave o struttura del workflow non valida"
+significa = """
+Il workflow ha una chiave che GitHub non conosce in quel punto, ne manca una obbligatoria, o un valore e' del
+tipo sbagliato (per esempio un testo dove serve una lista).
+"""
+perche = """
+GitHub rifiuta il workflow intero o, peggio, ignora la chiave sbagliata: un filtro scritto male (branch al
+posto di branches) fa partire il workflow su tutti i rami, o su nessuno.
+"""
+correggi = """
+Correggere il nome o la forma della chiave: il messaggio elenca quelle accettate in quel punto.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+on:
+  push:
+    branch: main
+'''
+corretto = '''
+on:
+  push:
+    branches: [main]
+'''
+
+[expression]
+titolo = "Espressione ${{ }} sbagliata"
+significa = """
+Un'espressione ${{ ... }} usa una proprieta' che non esiste, un tipo sbagliato o una funzione sconosciuta;
+oppure mette direttamente in uno script un valore che puo' scegliere qualcun altro (actionlint lo chiama
+«potentially untrusted»).
+"""
+perche = """
+Una proprieta' che non esiste vale stringa vuota, senza errori: il passo gira con un valore vuoto (una cache
+con la chiave sbagliata, un runs-on vuoto). Un valore scelto da altri incollato in uno script permette a chi
+apre una issue o una pull request di eseguire comandi nel workflow.
+"""
+correggi = """
+Correggere il nome della proprieta' (il messaggio dice quali esistono). Per i valori scelti da altri,
+passarli allo script come variabile d'ambiente con env: (vedi zizmor/template-injection).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+strategy:
+  matrix:
+    os: [ubuntu-latest, windows-latest]
+runs-on: ${{ matrix.sistema }}
+'''
+corretto = '''
+strategy:
+  matrix:
+    os: [ubuntu-latest, windows-latest]
+runs-on: ${{ matrix.os }}
+'''
+
+[action]
+titolo = "Uso sbagliato di un'azione"
+significa = """
+Un passo usa un'azione con un input che l'azione non ha, senza un input obbligatorio, oppure usa un'azione
+locale che non esiste o una versione troppo vecchia per girare su GitHub.
+"""
+perche = """
+Un input sconosciuto viene ignorato con un semplice avviso nel registro: l'azione gira con il valore
+predefinito invece di quello voluto (per esempio un'altra versione di Node).
+"""
+correggi = """
+Correggere il nome dell'input (il messaggio elenca quelli che l'azione accetta) o aggiornare l'azione.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+- uses: actions/setup-node@v4
+  with:
+    node_version: 22
+'''
+corretto = '''
+- uses: actions/setup-node@v4
+  with:
+    node-version: 22
+'''
+
+[shellcheck]
+titolo = "Difetto nello script di un passo run"
+significa = """
+shellcheck, che actionlint usa per controllare gli script dei passi run:, ha trovato un difetto. Il messaggio
+riporta il codice (SC2086...) e la spiegazione.
+"""
+perche = """
+Il piu' frequente (SC2086) e' una variabile senza virgolette: se contiene spazi diventa piu' argomenti, se e'
+vuota sparisce. Con rm -rf $CARTELLA/build e CARTELLA vuota il comando diventa rm -rf /build.
+"""
+correggi = """
+Seguire l'indicazione del codice SC, di solito mettere le variabili tra virgolette doppie ("$CARTELLA").
+Molti avvisi di livello info sono di stile: se in quel punto il comportamento e' voluto, si possono ignorare
+con una soppressione motivata.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+- run: rm -rf $CARTELLA/build
+'''
+corretto = '''
+- run: rm -rf "$CARTELLA/build"
+'''
+
+[job-needs]
+titolo = "needs: verso un job che non esiste"
+significa = """
+Un job dipende (needs:) da un job che non esiste nel workflow, oppure le dipendenze tra job formano un giro
+chiuso.
+"""
+perche = """
+GitHub rifiuta il workflow: nessun job parte, e il controllo o il deploy che doveva girare non gira.
+"""
+correggi = """
+Correggere il nome del job in needs: (spesso e' scritto male) o togliere la dipendenza circolare.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps: [{ run: make }]
+  deploy:
+    needs: biuld
+    runs-on: ubuntu-latest
+    steps: [{ run: make deploy }]
+'''
+corretto = '''
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps: [{ run: make }]
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps: [{ run: make deploy }]
+'''
+
+[matrix]
+titolo = "Matrice con valori doppi o esclusioni sbagliate"
+significa = """
+Una matrice (strategy.matrix) ha un valore ripetuto, oppure include o exclude citano valori o chiavi che non
+sono nella matrice.
+"""
+perche = """
+Un valore doppio fa girare due volte lo stesso job; un exclude sbagliato non esclude niente, e una
+combinazione che si voleva togliere gira lo stesso (e magari fallisce).
+"""
+correggi = """
+Togliere il valore doppio o correggere i valori in include ed exclude con quelli della matrice.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+strategy:
+  matrix:
+    node: [18, 20, 20]
+'''
+corretto = '''
+strategy:
+  matrix:
+    node: [18, 20, 22]
+'''
+
+[events]
+titolo = "Evento del workflow sconosciuto o scritto male"
+significa = """
+Nella sezione on: c'e' un evento che GitHub non conosce, un tipo di attivita' (types) che quell'evento non ha,
+o un orario cron non valido.
+"""
+perche = """
+Il workflow non parte mai per quell'evento: un controllo sulle pull request che non gira, un lavoro notturno
+che non parte, senza nessun errore visibile.
+"""
+correggi = """
+Usare il nome esatto dell'evento (con il trattino basso: pull_request) e i tipi che il messaggio indica.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+on:
+  pull-request:
+    types: [opened]
+'''
+corretto = '''
+on:
+  pull_request:
+    types: [opened]
+'''
+
+[glob]
+titolo = "Filtro di rami, tag o percorsi non valido"
+significa = """
+Un filtro in branches, tags o paths usa una forma che GitHub non capisce, per esempio un'espressione regolare
+(\\d+) invece della sintassi dei filtri di GitHub.
+"""
+perche = """
+Il filtro non corrisponde a cio' che si pensa: il workflow non parte sui tag di release, o parte su tutto.
+"""
+correggi = """
+Usare la sintassi dei filtri di GitHub: * per qualsiasi testo, [0-9] per una cifra, ** per piu' cartelle.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+on:
+  push:
+    tags: ['v\d+']
+'''
+corretto = '''
+on:
+  push:
+    tags: ['v*']
+'''
+
+[runner-label]
+titolo = "Runner sconosciuto in runs-on"
+significa = """
+runs-on indica un'etichetta di runner che GitHub non ha (per esempio linux-latest) e che non e' dichiarata
+come runner proprio.
+"""
+perche = """
+Il job resta in attesa di un runner che non arrivera' mai, finche' GitHub non lo annulla: il workflow sembra
+appeso.
+"""
+correggi = """
+Usare un'etichetta esistente (ubuntu-latest, windows-latest, macos-latest...). Se e' un runner proprio
+(self-hosted), dichiarare l'etichetta in .github/actionlint.yaml.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+runs-on: linux-latest
+'''
+corretto = '''
+runs-on: ubuntu-latest
+'''
+
+[if-cond]
+titolo = "Condizione if: sempre vera"
+significa = """
+Una condizione if: contiene ${{ ... }} con altro testo intorno (o va a capo dopo, con if: |): GitHub la legge
+come un testo, e un testo non vuoto vale sempre vero.
+"""
+perche = """
+Il passo o il job gira sempre, anche quando non dovrebbe: per esempio un deploy pensato solo per il ramo main
+parte da ogni ramo.
+"""
+correggi = """
+Scrivere tutta la condizione senza ${{ }} (in if: non servono), oppure mettere tutta la condizione dentro un
+solo ${{ }}, senza altro testo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+- run: ./pubblica.sh
+  if: ${{ github.ref == 'refs/heads/main' }} && success()
+'''
+corretto = '''
+- run: ./pubblica.sh
+  if: github.ref == 'refs/heads/main' && success()
+'''
+
+[workflow-call]
+titolo = "Chiamata sbagliata a un workflow riutilizzabile"
+significa = """
+Un job chiama un workflow riutilizzabile con un input o un segreto che quel workflow non dichiara, oppure
+senza un input obbligatorio.
+"""
+perche = """
+GitHub rifiuta la chiamata o il workflow chiamato riceve un valore vuoto al posto di quello voluto (per
+esempio pubblica senza numero di versione).
+"""
+correggi = """
+Usare i nomi degli input dichiarati in on: workflow_call: inputs: del workflow chiamato e passare tutti quelli
+obbligatori.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+jobs:
+  pubblica:
+    uses: ./.github/workflows/pubblica.yml
+    with:
+      versone: 1.2.0
+'''
+corretto = '''
+jobs:
+  pubblica:
+    uses: ./.github/workflows/pubblica.yml
+    with:
+      versione: 1.2.0
+'''
+
+[id]
+titolo = "Id di job o di passo non valido"
+significa = """
+Un job o un passo ha un id che GitHub non accetta (deve cominciare con una lettera o _ e contenere solo
+lettere, cifre, - e _) o ripetuto.
+"""
+perche = """
+GitHub rifiuta il workflow, oppure needs: e steps.<id> non trovano il job o il passo giusto.
+"""
+correggi = """
+Rinominare l'id con solo lettere, cifre, - e _, cominciando con una lettera, e senza doppioni.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+jobs:
+  build-v1.2:
+    runs-on: ubuntu-latest
+    steps: [{ run: make }]
+'''
+corretto = '''
+jobs:
+  build-v1-2:
+    runs-on: ubuntu-latest
+    steps: [{ run: make }]
+'''
+
+[permissions]
+titolo = "Permesso del token scritto male"
+significa = """
+Il blocco permissions: contiene un permesso che non esiste o un valore diverso da read, write o none.
+"""
+perche = """
+GitHub rifiuta il workflow, oppure il token non riceve il permesso che serviva e il passo che commenta, pubblica
+o carica fallisce.
+"""
+correggi = """
+Usare i nomi esatti (contents, pull-requests, issues, packages, id-token...) e i valori read, write o none.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+permissions:
+  content: read
+  pull-requests: writ
+'''
+corretto = '''
+permissions:
+  contents: read
+  pull-requests: write
+'''
+
+[env-var]
+titolo = "Nome di variabile d'ambiente non valido"
+significa = """
+In una sezione env: c'e' un nome di variabile con spazi, = o & dentro.
+"""
+perche = """
+La variabile non arriva allo script con il nome che ci si aspetta, e lo script lavora con un valore vuoto.
+"""
+correggi = """
+Usare solo lettere, cifre e _ nei nomi delle variabili.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+env:
+  NOME CARTELLA: build
+'''
+corretto = '''
+env:
+  NOME_CARTELLA: build
+'''
+
+[deprecated-commands]
+titolo = "Comando di workflow dismesso (::set-output e simili)"
+significa = """
+Uno script usa un comando di workflow che GitHub ha dismesso: ::set-output, ::save-state, ::set-env o
+::add-path.
+"""
+perche = """
+GitHub li ha dismessi perche' insicuri (chi controllava l'uscita di un comando poteva impostare variabili) e
+puo' smettere di eseguirli: l'uscita del passo resta vuota e i passi dopo lavorano con un valore mancante.
+"""
+correggi = """
+Scrivere nei file che GitHub mette a disposizione: echo "nome=valore" >> "$GITHUB_OUTPUT" per le uscite,
+$GITHUB_STATE per lo stato, $GITHUB_ENV per le variabili, $GITHUB_PATH per il percorso.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+- id: versione
+  run: echo "::set-output name=numero::1.2.0"
+'''
+corretto = '''
+- id: versione
+  run: echo "numero=1.2.0" >> "$GITHUB_OUTPUT"
+'''
+
+[shell-name]
+titolo = "Shell non disponibile sul runner"
+significa = """
+shell: indica una shell che non esiste o che non c'e' sul sistema del runner (per esempio powershell su Linux,
+sh su Windows).
+"""
+perche = """
+Il passo fallisce appena parte, su quel sistema; se il job gira su piu' sistemi con una matrice, fallisce
+solo su alcuni.
+"""
+correggi = """
+Usare una shell disponibile: bash, sh o pwsh su Linux e macOS; pwsh, powershell, cmd o bash su Windows. pwsh
+va bene ovunque.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+runs-on: ubuntu-latest
+steps:
+  - run: Get-ChildItem
+    shell: powershell
+'''
+corretto = '''
+runs-on: ubuntu-latest
+steps:
+  - run: Get-ChildItem
+    shell: pwsh
+'''

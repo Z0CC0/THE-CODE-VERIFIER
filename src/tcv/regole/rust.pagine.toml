@@ -1,0 +1,80 @@
+# Pagine delle regole di rust (strumento interno di TCV: cio' che clippy e osv-scanner non dicono sui progetti
+# Rust). Formato: vedi src/tcv/pagine.py.
+
+[rust-dipendenza-git]
+titolo = "Dipendenza presa da un repository git invece che da crates.io"
+significa = """
+Nel Cargo.lock una libreria (crate) viene da un repository git e non da crates.io, il registro ufficiale.
+"""
+perche = """
+Una versione su crates.io non cambia piu' dopo la pubblicazione ed e' coperta dagli avvisi di sicurezza (gli
+strumenti come osv-scanner la riconoscono). Un repository git invece puo' cambiare sotto lo stesso nome: chi
+lo controlla puo' riscriverlo, e cargo update porta all'ultimo commit del ramo, qualunque cosa contenga.
+Nessun avviso di sicurezza la copre.
+"""
+correggi = """
+Se la libreria esiste su crates.io, in Cargo.toml chiedere la versione pubblicata. Se serve davvero quella su git (un fork con
+una correzione non ancora pubblicata), fissarla a un commit preciso con rev = "..." e annotare perche';
+l'avviso resta e si puo' ignorare con una soppressione motivata finche' la correzione non arriva su crates.io.
+"""
+linguaggio = "toml"
+sbagliato = '''
+[dependencies]
+libreria = { git = "https://github.com/qualcuno/libreria" }
+'''
+corretto = '''
+[dependencies]
+libreria = "1.4"
+'''
+
+[rust-crate-doppi]
+titolo = "La stessa libreria in piu' versioni"
+significa = """
+Nel Cargo.lock ci sono crate presenti in piu' versioni diverse (il messaggio elenca quali): il programma le
+compila e le include tutte.
+"""
+perche = """
+Ogni copia in piu' allunga la compilazione e ingrossa il programma, e quando esce una correzione di sicurezza
+va aggiornata ogni versione, non una sola. Spesso pero' non e' colpa del progetto: due librerie usate dal
+programma chiedono versioni diverse della stessa dipendenza.
+"""
+correggi = """
+cargo tree -d dice chi porta ogni versione. Quando una delle due viene dalle dipendenze dirette del progetto,
+allinearla a quella usata dalle altre librerie (o aggiornare la libreria che porta la versione vecchia). Se le
+versioni arrivano da librerie che non si controllano, non c'e' niente da fare: e' un avviso informativo.
+"""
+linguaggio = "toml"
+sbagliato = '''
+[dependencies]
+base64 = "0.21"         # il programma chiede la 0.21...
+altra-libreria = "2"    # ...ma altra-libreria usa la 0.22: nel Cargo.lock ci sono tutte e due
+'''
+corretto = '''
+[dependencies]
+base64 = "0.22"         # la stessa versione che usa altra-libreria: una sola copia
+altra-libreria = "2"
+'''
+
+[rust-unsafe]
+titolo = "Blocchi unsafe nel file"
+significa = """
+Il file contiene dei punti unsafe (blocchi, funzioni, impl o trait unsafe): il messaggio dice quanti. E' un
+elenco di cose da rileggere, non un errore trovato.
+"""
+perche = """
+Dentro unsafe il compilatore non controlla piu' la memoria: un indice fuori dai limiti, un puntatore gia'
+liberato o due thread che scrivono insieme diventano possibili, con crash a caso o falle di sicurezza. Sono i
+primi punti da rileggere quando qualcosa si comporta in modo strano.
+"""
+correggi = """
+Dove si puo', usare la versione sicura della stessa operazione (get invece di get_unchecked, i tipi della
+libreria standard invece dei puntatori). Dove unsafe serve davvero (chiamate a C, codice molto ottimizzato),
+lasciarlo piccolo e scrivergli sopra un commento // SAFETY: che dice perche' e' sicuro.
+"""
+linguaggio = "rust"
+sbagliato = '''
+let valore = unsafe { *vettore.get_unchecked(indice) };
+'''
+corretto = '''
+let valore = vettore.get(indice).copied().unwrap_or_default();
+'''

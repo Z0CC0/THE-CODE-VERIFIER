@@ -684,6 +684,30 @@ jobs:
     assert out == [("scarica-esegue", 11), ("scarica-esegue", 14), ("segreti-globali", 3)]
 
 
+# ------------------------------------------------------------------ crittografia JS (punto 12)
+def test_cripto_js_deboli(tmp_path):
+    _scrivi(tmp_path, {"cifra.js": """const crypto = require("crypto");
+const ALGO = "rc4";
+const a = crypto.createCipheriv("des-ede3-cbc", chiave, iv);
+const b = crypto.createDecipheriv(ALGO, chiave, null);
+const c = crypto.createCipheriv("aes-256-gcm", chiave, iv);
+const d = crypto.createDecipheriv("aes-256-gcm", chiave, iv);
+d.setAuthTag(tag);
+const e = CryptoJS.TripleDES.encrypt(testo, chiave);
+crypto.generateKeyPairSync("rsa", { modulusLength: 1024 });
+crypto.generateKeyPairSync("rsa", { modulusLength: 4096 });
+const f = forge.pki.rsa.generateKeyPair({ bits: 512 });
+""", "sicuro.js": """const d = crypto.createDecipheriv("aes-256-gcm", chiave, iv);
+if (tag.length !== 16) throw new Error("tag");
+d.setAuthTag(tag);
+const g = crypto.createDecipheriv("aes-256-gcm", k, iv, { authTagLength: 16 });
+"""})
+    out = sorted((f.path, f.rule_id.removeprefix("cripto-"), f.line) for f in _lancia("crittografia", tmp_path))
+    assert out == [("cifra.js", "chiave-corta", 9), ("cifra.js", "chiave-corta", 11),
+                   ("cifra.js", "cifrario-debole", 3), ("cifra.js", "cifrario-debole", 4),
+                   ("cifra.js", "cifrario-debole", 8), ("cifra.js", "tag-corto", 6)]
+
+
 # ------------------------------------------------------------------ eslint: no-unsanitized (punto 11)
 def test_eslint_plugin_html(tmp_path, monkeypatch):
     from tcv import pagine, setup

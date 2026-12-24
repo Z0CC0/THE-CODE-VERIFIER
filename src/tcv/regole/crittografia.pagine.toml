@@ -236,3 +236,74 @@ def webhook(request):
     if not hmac.compare_digest(request.headers.get("X-Signature", ""), atteso):
         return Response(status_code=401)
 '''
+
+[cripto-cifrario-debole]
+titolo = "Cifrario superato (DES, 3DES, RC4, RC2, Blowfish)"
+significa = """
+Il codice cifra o decifra con un algoritmo che non si usa piu': DES (chiave da 56 bit), 3DES e Blowfish (blocchi
+da 64 bit), RC2, RC4 (difetti noti nel flusso), in createCipheriv di Node o in CryptoJS.
+"""
+perche = """
+DES si rompe provando tutte le chiavi; con 3DES e Blowfish, dopo qualche decina di gigabyte cifrati con la stessa
+chiave, i blocchi si ripetono e si ricavano pezzi di testo (Sweet32); RC4 lascia trapelare i primi byte. I dati
+cifrati oggi si possono conservare e decifrare piu' avanti.
+"""
+correggi = """
+Usare AES-256-GCM (o ChaCha20-Poly1305) con un IV casuale per ogni cifratura. Per i dati gia' cifrati, decifrarli
+con il vecchio algoritmo e cifrarli di nuovo con quello nuovo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const cifra = crypto.createCipheriv("des-ede3-cbc", chiave, iv);
+'''
+corretto = '''
+const iv = crypto.randomBytes(12);
+const cifra = crypto.createCipheriv("aes-256-gcm", chiave, iv);
+'''
+
+[cripto-chiave-corta]
+titolo = "Chiave RSA o DSA troppo corta"
+significa = """
+Il codice genera una coppia di chiavi RSA o DSA con meno di 2048 bit (modulusLength in Node e WebCrypto, bits in
+node-forge, b in node-rsa).
+"""
+perche = """
+Chiavi RSA da 512 e 768 bit sono gia' state fattorizzate; 1024 e' alla portata di chi ha i mezzi. Chi ricava la
+chiave privata firma al posto tuo e decifra tutto cio' che e' stato cifrato con quella pubblica.
+"""
+correggi = """
+Usare almeno 2048 bit (meglio 3072), oppure passare a una curva ellittica (ed25519 per le firme, x25519 o P-256
+per lo scambio di chiavi), che a parita' di sicurezza e' anche piu' veloce.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 1024 });
+'''
+corretto = '''
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
+'''
+
+[cripto-tag-corto]
+titolo = "Decifratura GCM che accetta tag di autenticazione corti"
+significa = """
+createDecipheriv con AES-GCM (o ChaCha20-Poly1305) non indica authTagLength e il tag passato a setAuthTag non
+viene controllato: deve essere di 16 byte.
+"""
+perche = """
+Le versioni di Node precedenti alla fine di DEP0182 accettano anche un tag di 4 byte. Chi manda i dati puo'
+allora mandare un tag corto e provare finche' un messaggio falso viene accettato come autentico: con 4 byte
+bastano pochi miliardi di tentativi.
+"""
+correggi = """
+Passare { authTagLength: 16 } a createDecipheriv, oppure rifiutare i tag che non sono lunghi 16 byte prima di
+chiamare setAuthTag.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const decifra = crypto.createDecipheriv("aes-256-gcm", chiave, iv);
+decifra.setAuthTag(tag);
+'''
+corretto = '''
+const decifra = crypto.createDecipheriv("aes-256-gcm", chiave, iv, { authTagLength: 16 });
+decifra.setAuthTag(tag);
+'''

@@ -14,8 +14,10 @@ from functools import lru_cache
 from html import escape
 from importlib import resources
 
-CAMPI = ("titolo", "significa", "perche", "correggi", "linguaggio", "sbagliato", "corretto", "anche")
 OBBLIGATORI = ("titolo", "significa", "perche", "correggi")
+# i testi in inglese stanno accanto agli italiani: titolo_en, significa_en, perche_en, correggi_en
+INGLESI = tuple(f"{c}_en" for c in OBBLIGATORI)
+CAMPI = ("titolo", "significa", "perche", "correggi", "linguaggio", "sbagliato", "corretto", "anche") + INGLESI
 LINGUAGGI = ("python", "javascript", "typescript", "yaml", "toml", "json", "shell", "powershell", "csharp",
              "rust", "mql", "sql", "dockerfile", "html", "ini", "go", "java", "c", "php", "ruby", "testo")
 
@@ -54,7 +56,22 @@ def _pagina(strumento: str, regola: str, voce: dict) -> dict:
             "significa": _pulito(voce.get("significa")), "perche": _pulito(voce.get("perche")),
             "correggi": _pulito(voce.get("correggi")), "linguaggio": lingua if lingua in LINGUAGGI else "testo",
             "sbagliato": _codice(voce.get("sbagliato")), "corretto": _codice(voce.get("corretto")),
-            "anche": list(anche or [])}
+            "anche": list(anche or []),
+            "_en": {"titolo": str(voce.get("titolo_en") or "").strip(), "significa": _pulito(voce.get("significa_en")),
+                    "perche": _pulito(voce.get("perche_en")), "correggi": _pulito(voce.get("correggi_en"))}}
+
+
+def _in_lingua(pagina: dict, inglese: bool) -> dict:
+    """La pagina senza il campo interno `_en`; in inglese con i testi inglesi dove ci sono."""
+    out = {k: v for k, v in pagina.items() if k != "_en"}
+    if inglese:
+        out.update({k: v for k, v in pagina["_en"].items() if v})
+    return out
+
+
+@lru_cache(maxsize=2)
+def _tutte(inglese: bool) -> dict[str, dict]:
+    return {pid: _in_lingua(p, inglese) for pid, p in _caricate()[0].items()}
 
 
 @lru_cache(maxsize=1)
@@ -88,13 +105,15 @@ def _codice(v) -> str:
 
 
 def tutte() -> dict[str, dict]:
-    """Tutte le pagine, per id `strumento/regola`, nell'ordine dei file."""
-    return _caricate()[0]
+    """Tutte le pagine, per id `strumento/regola`, nell'ordine dei file, nella lingua in uso."""
+    from tcv.lingua import inglese
+    return _tutte(inglese())
 
 
 def problemi() -> list[str]:
     """Cosa non va nei file delle pagine (per i collaudi): file che non si leggono, campi mancanti o sconosciuti."""
-    pagine, errori = _caricate()
+    errori = _caricate()[1]
+    pagine = tutte()
     out = list(errori)
     for pid, p in pagine.items():
         for altro in p["anche"]:

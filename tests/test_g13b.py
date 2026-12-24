@@ -563,3 +563,179 @@ def z(nome: str):
     })
     out = sorted((f.path, f.line) for f in _lancia("flow", tmp_path) if f.rule_id == "external-to-html")
     assert out == [("api.py", 8), ("app.py", 8), ("app.py", 16), ("app.py", 28)]
+
+
+# ------------------------------------------------------------------ comandi Tauri (punto 8)
+def test_tauri_comandi_rust():
+    from tcv.tools.tauri import comandi_rust
+    codice = """use std::process::Command;
+#[tauri::command]
+fn esegui(programma: String, app: AppHandle) -> Result<(), String> {
+    Command::new(&programma).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[tauri::command]
+async fn converti(nome: String, state: State<'_, Motore>) -> Result<(), String> {
+    let file = format!("{}.wav", nome);
+    Command::new("ffmpeg").arg("-i").arg(&file).status().map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[tauri::command]
+fn selezione(cmd: String) -> Result<(), String> {
+    if cmd != "area" && cmd != "punto" { return Err("no".into()); }
+    Command::new("motore").arg(&cmd).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[tauri::command]
+fn leggi(percorso: String) -> Result<String, String> {
+    std::fs::read_to_string(&percorso).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn leggi_sicuro(base: State<'_, Cartella>, nome: String) -> Result<String, String> {
+    let p = base.0.join(&nome).canonicalize().map_err(|e| e.to_string())?;
+    if !p.starts_with(&base.0) { return Err("fuori".into()); }
+    std::fs::read_to_string(&p).map_err(|e| e.to_string())
+}
+// #[tauri::command] fn finta(x: String) { Command::new(x); }
+fn non_comando(x: String) { Command::new(x); }
+#[tauri::command]
+fn numero(n: u32) -> u32 { n }
+"""
+    out = sorted((f.rule_id, f.line, f.severity) for f in comandi_rust("src/main.rs", codice))
+    assert out == [("tauri-comando-file", 21, Severity.MEDIUM), ("tauri-comando-processo", 4, Severity.HIGH),
+                   ("tauri-comando-processo", 10, Severity.MEDIUM)]
+
+
+# ------------------------------------------------------------------ flow-js: Discord (punto 8) e prototype pollution (13)
+# Gli alberi sono salvati in flow_js_alberi_g13b.json come in test_g7flow. Per rifarli dopo aver cambiato un caso:
+#     TCV_TOOLS_DIR=<cartella che contiene flow-js/node> python tests/test_g13b.py
+ALBERI_G13B = Path(__file__).with_name("flow_js_alberi_g13b.json")
+CASI_FLOW_JS: dict[str, dict[str, str]] = {
+    "vencord": {
+        "src/plugins/prova/index.tsx": """import definePlugin from "@utils/types";
+import { addMessageAccessory } from "@api/MessageAccessories";
+import { FluxDispatcher } from "@webpack/common";
+
+function mostra(testo: string) {
+    const div = document.createElement("div");
+    div.innerHTML = testo;
+}
+
+FluxDispatcher.subscribe("MESSAGE_CREATE", ({ message }) => {
+    eval(message.content);
+});
+
+addMessageAccessory("prova", props => {
+    return <div dangerouslySetInnerHTML={{ __html: props.message.content }} />;
+});
+
+export default definePlugin({
+    name: "Prova",
+    flux: {
+        MESSAGE_UPDATE({ message }) {
+            mostra(message.content);
+        },
+        LOAD_MESSAGES_SUCCESS({ messages }) {
+            for (const m of messages) fetch(m.content);
+        }
+    },
+    onMessageClick(msg, channel, event) {
+        const p = document.createElement("p");
+        p.textContent = msg.content;
+    }
+});
+""",
+    },
+    "prototipo": {
+        "server.js": """const express = require("express");
+const app = express();
+const config = {};
+
+app.post("/imposta", (req, res) => {
+  const { sezione, chiave, valore } = req.body;
+  config[sezione][chiave] = valore;
+  res.json({ ok: true });
+});
+
+app.post("/sicuro", (req, res) => {
+  const { sezione, chiave, valore } = req.body;
+  if (sezione === "__proto__" || sezione === "constructor") return res.sendStatus(400);
+  config[sezione][chiave] = valore;
+});
+
+app.post("/uno", (req, res) => {
+  config[req.body.chiave] = req.body.valore;
+});
+
+function unisci(dest, sorg) {
+  for (const k in sorg) {
+    for (const j in sorg[k]) {
+      dest[k][j] = sorg[k][j];
+    }
+  }
+}
+app.post("/unisci", (req, res) => {
+  unisci(config, req.body);
+});
+
+app.post("/fisso", (req, res) => {
+  config["tema"][req.body.k] = 1;
+});
+""",
+    },
+}
+
+
+def _impronta_casi(sorgenti: dict[str, str]) -> str:
+    import hashlib
+    return hashlib.sha256(json.dumps(sorgenti, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def _flow_js(nome: str):
+    from tcv.tools import flow_js
+    salvati = json.loads(ALBERI_G13B.read_text(encoding="utf-8"))[nome]
+    assert salvati["impronta"] == _impronta_casi(CASI_FLOW_JS[nome]), f"il caso {nome} e' cambiato: rifare gli alberi"
+    trovati, _ = flow_js.analyze(salvati["alberi"], flow_js.Resolver(salvati["alberi"], {}))
+    return sorted((f.rule_id.removeprefix("external-to-"), f.line, f.severity.value) for f in trovati)
+
+
+def test_flow_js_messaggi_discord():
+    assert _flow_js("vencord") == [("code", 11, "critical"), ("html", 7, "high"), ("html", 15, "high")]
+
+
+def test_flow_js_prototype_pollution():
+    assert _flow_js("prototipo") == [("prototype", 7, "high"), ("prototype", 24, "high")]
+
+
+def _leggi_alberi(cartella: Path, sorgenti: dict[str, str]) -> dict[str, dict]:
+    from tcv.runner import run, which
+    from tcv.tools import flow_js
+    _scrivi(cartella, sorgenti)
+    elenco, uscita = cartella / "_elenco.json", cartella / "_alberi.jsonl"
+    elenco.write_text(json.dumps([[r, str(cartella / r)] for r in sorgenti]), encoding="utf-8")
+    res = run([which("node") or "node", str(flow_js.SCRIPT), str(flow_js.parser_dir()), str(elenco), str(uscita)])
+    assert res.returncode == 0, res.stderr
+    return {d["p"]: d for d in map(json.loads, uscita.read_text(encoding="utf-8").splitlines())}
+
+
+def test_flow_js_alberi_g13b_come_il_lettore(tmp_path):
+    """Con @babel/parser installato: gli alberi salvati sono quelli che il lettore scrive oggi."""
+    import pytest
+
+    from tcv.runner import which
+    from tcv.tools import flow_js
+    if not (which("node") and flow_js.parser_version()):
+        pytest.skip("Node.js o @babel/parser non installati (tcv setup --only flow-js)")
+    salvati = json.loads(ALBERI_G13B.read_text(encoding="utf-8"))
+    for nome, sorgenti in CASI_FLOW_JS.items():
+        assert _leggi_alberi(tmp_path / nome, sorgenti) == salvati[nome]["alberi"], f"alberi di {nome} vecchi"
+
+
+if __name__ == "__main__":
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        tutti = {nome: {"impronta": _impronta_casi(s), "alberi": _leggi_alberi(Path(tmp) / nome, s)}
+                 for nome, s in CASI_FLOW_JS.items()}
+    ALBERI_G13B.write_text("{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v, separators=(',', ':'))}"
+                                               for k, v in tutti.items()) + "\n}\n", encoding="utf-8")
+    print(f"scritti {ALBERI_G13B}")

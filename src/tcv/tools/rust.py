@@ -61,7 +61,7 @@ _TLS_RS = re.compile(r"\.danger_accept_invalid_(?:certs|hostnames)\s*\(\s*true\s
                      r"|\.dangerous\s*\(\s*\)\s*\.set_certificate_verifier\s*\(")
 
 
-def _senza_commenti_rs(testo: str) -> str:
+def senza_commenti_rs(testo: str) -> str:
     """Toglie i commenti // e /* */ lasciando le righe al loro posto (le stringhe con // restano come sono)."""
     testo = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group()), testo, flags=re.S)
     return re.sub(r"(?m)^(\s*)//.*$", r"\1", testo)
@@ -69,7 +69,7 @@ def _senza_commenti_rs(testo: str) -> str:
 
 def analizza_rs(rel: str, testo: str) -> list[Finding]:
     out = []
-    codice = _senza_commenti_rs(testo)
+    codice = senza_commenti_rs(testo)
     for m in _TLS_RS.finditer(codice):
         nomi = "il nome del server" if "hostnames" in m.group() else "il certificato del server"
         verificatore = "set_certificate_verifier" in m.group()

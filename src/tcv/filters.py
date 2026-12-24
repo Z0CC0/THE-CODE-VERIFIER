@@ -112,11 +112,11 @@ def _ignorate_osv(root, files: list[str]) -> dict[str, list[tuple[str, str, str 
 def apply_osv_ignored(findings: list[Finding], ctx: ProjectContext) -> None:
     """L'accettazione del rischio scritta per osv-scanner vale anche per gli stessi avvisi visti da trivy o
     pip-audit: soppressi con il motivo, fino alla scadenza (effectiveUntil), poi tornano con una nota."""
-    from datetime import date
+    from datetime import UTC, datetime
     regole = _ignorate_osv(ctx.root, ctx.files)
     if not regole:
         return
-    oggi = date.today().isoformat()
+    oggi = datetime.now(UTC).date().isoformat()
     for f in findings:
         if f.category is not Category.DEPENDENCY or f.status is Status.SUPPRESSED or not f.path:
             continue

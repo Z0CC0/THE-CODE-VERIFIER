@@ -290,3 +290,308 @@ win.loadURL("http://example.com/app")
 corretto = '''
 win.loadURL("https://example.com/app")
 '''
+
+[electron-funzioni-sperimentali]
+titolo = "Funzioni sperimentali di Chromium accese"
+significa = """
+Una finestra ha experimentalFeatures: true o enableBlinkFeatures con un elenco di funzioni: la pagina usa parti
+di Chromium spente di serie perche' non ancora finite.
+"""
+perche = """
+Le funzioni sperimentali non hanno ancora avuto i controlli di sicurezza di quelle normali: un difetto li'
+dentro e' raggiungibile da qualsiasi script della pagina.
+"""
+correggi = """
+Togliere l'opzione. Se serve una funzione precisa, controllare se e' diventata normale nella versione di
+Electron usata, oppure accenderla solo nella finestra che ne ha bisogno e che carica solo pagine dell'app.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({ webPreferences: { experimentalFeatures: true } })
+'''
+corretto = '''
+new BrowserWindow({ webPreferences: { preload: path.join(__dirname, "preload.js") } })
+'''
+
+[electron-switch]
+titolo = "Un'opzione della riga di comando di Chromium toglie una protezione"
+significa = """
+Il codice chiama app.commandLine.appendSwitch con disable-web-security, no-sandbox,
+disable-site-isolation-trials, remote-debugging-port, inspect o simili.
+"""
+perche = """
+Valgono per tutte le finestre dell'app: niente stessa origine, niente sandbox, oppure una porta da cui un altro
+programma del computer comanda l'app e legge le sue pagine (con i cookie e le sessioni dentro).
+"""
+correggi = """
+Togliere la chiamata. Se serve solo per provare l'app, accenderla con una variabile d'ambiente letta solo nelle
+build di sviluppo (app.isPackaged falso), mai in quella distribuita.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.commandLine.appendSwitch("remote-debugging-port", "9222")
+'''
+corretto = '''
+if (!app.isPackaged && process.env.DEBUG_PORT) {
+  app.commandLine.appendSwitch("remote-debugging-port", process.env.DEBUG_PORT)
+}
+'''
+
+[electron-avvisi-spenti]
+titolo = "Avvisi di sicurezza di Electron spenti"
+significa = """
+Il codice imposta ELECTRON_DISABLE_SECURITY_WARNINGS a true: Electron non scrive piu' nella console gli avvisi
+sulle impostazioni pericolose.
+"""
+perche = """
+Gli avvisi servono proprio a vedere un errore di configurazione (una CSP mancante, webSecurity spento). Spenti,
+un errore introdotto dopo passa inosservato.
+"""
+correggi = """
+Togliere la variabile e correggere le cause degli avvisi. Nella versione distribuita gli avvisi non compaiono
+comunque.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = "true"
+'''
+corretto = '''
+// nessuna riga: gli avvisi restano visibili durante lo sviluppo
+'''
+
+[electron-protocollo]
+titolo = "Il protocollo dell'app legge qualsiasi file"
+significa = """
+Un gestore registrato con protocol.handle (o registerFileProtocol e simili) trasforma l'indirizzo richiesto in
+un percorso di file senza controllare che resti nella cartella dell'app.
+"""
+perche = """
+Una pagina (anche un sito esterno o uno script iniettato) chiede app://x/../../Users/nome/.ssh/id_rsa e il
+gestore restituisce il file: legge tutto cio' che l'utente puo' leggere.
+"""
+correggi = """
+Risolvere il percorso con path.resolve sulla cartella dell'app e rifiutare la richiesta se il risultato non
+comincia con quella cartella (o se path.relative contiene ..).
+"""
+linguaggio = "javascript"
+sbagliato = '''
+protocol.handle("app", (req) => {
+  const file = path.join(__dirname, new URL(req.url).pathname)
+  return net.fetch(url.pathToFileURL(file).toString())
+})
+'''
+corretto = '''
+const BASE = path.resolve(__dirname, "pagine")
+protocol.handle("app", (req) => {
+  const file = path.resolve(BASE, "." + decodeURIComponent(new URL(req.url).pathname))
+  if (!file.startsWith(BASE + path.sep)) return new Response("vietato", { status: 403 })
+  return net.fetch(url.pathToFileURL(file).toString())
+})
+'''
+
+[electron-esegui-script]
+titolo = "executeJavaScript o insertCSS con un testo costruito"
+significa = """
+Il codice passa a webContents.executeJavaScript (o insertCSS) un testo costruito con ${} o con +, senza
+JSON.stringify per i valori che ci mette dentro.
+"""
+perche = """
+Se uno di quei valori viene da fuori (il titolo di una pagina, un messaggio, un nome di file) e contiene un
+apice, chiude il testo e aggiunge codice suo, che gira nella pagina con i suoi permessi.
+"""
+correggi = """
+Passare i valori con JSON.stringify (che li rende sempre un testo valido), oppure mandarli alla pagina con IPC e
+lasciare che sia la pagina a usarli.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+win.webContents.executeJavaScript(`mostra('${titolo}')`)
+'''
+corretto = '''
+win.webContents.executeJavaScript(`mostra(${JSON.stringify(titolo)})`)
+'''
+
+[electron-protocollo-predefinito]
+titolo = "L'app si registra come gestore di un protocollo"
+significa = """
+Il codice chiama app.setAsDefaultProtocolClient: i link mioapp://... aperti da qualsiasi sito, e-mail o documento
+avviano l'app e le passano l'indirizzo.
+"""
+perche = """
+L'indirizzo lo sceglie chi ha scritto il link: arriva nell'evento open-url (macOS) o negli argomenti di
+second-instance (Windows) e va trattato come un dato esterno, non come un comando fidato.
+"""
+correggi = """
+Leggere l'indirizzo con new URL, accettare solo le azioni previste con parametri controllati, e non passarlo mai
+a shell.openExternal, a un percorso di file o a executeJavaScript senza controllo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.on("second-instance", (_e, argv) => shell.openExternal(argv.at(-1).replace("mioapp://", "")))
+'''
+corretto = '''
+app.on("second-instance", (_e, argv) => {
+  const u = new URL(argv.find((a) => a.startsWith("mioapp://")) ?? "mioapp://nulla")
+  if (u.hostname === "apri" && /^[a-z0-9-]{1,40}$/.test(u.searchParams.get("nota") ?? "")) apriNota(u.searchParams.get("nota"))
+})
+'''
+
+[electron-navigazione]
+titolo = "Le finestre possono andare su qualsiasi sito"
+significa = """
+Nel progetto ci sono finestre Electron ma manca un gestore will-navigate (che decide dove la finestra puo'
+andare) o setWindowOpenHandler (che decide se una pagina puo' aprire nuove finestre), oppure
+setWindowOpenHandler risponde sempre allow.
+"""
+perche = """
+Un link cliccato, un redirect o uno script fanno caricare un sito qualsiasi dentro la finestra dell'app, con il
+suo preload e le funzioni che espone: quel sito chiama le funzioni dell'app come se fosse l'app.
+"""
+correggi = """
+In will-navigate chiamare event.preventDefault() per ogni indirizzo che non e' una pagina dell'app; in
+setWindowOpenHandler rispondere deny e aprire i link esterni con shell.openExternal dopo aver controllato che
+siano https://.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const win = new BrowserWindow({ webPreferences: { preload } })
+win.loadFile("index.html")
+'''
+corretto = '''
+const win = new BrowserWindow({ webPreferences: { preload } })
+win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith("file://")) e.preventDefault() })
+win.webContents.setWindowOpenHandler(({ url }) => {
+  if (url.startsWith("https://")) shell.openExternal(url)
+  return { action: "deny" }
+})
+win.loadFile("index.html")
+'''
+
+[electron-permessi]
+titolo = "Nessun controllo sui permessi chiesti dalle pagine"
+significa = """
+Nel progetto non c'e' session.setPermissionRequestHandler: Electron risponde si' da solo a ogni richiesta di
+permesso delle pagine (fotocamera, microfono, posizione, notifiche, appunti, schermo intero...).
+"""
+perche = """
+In un browser l'utente vede una domanda; in Electron no. Una pagina estranea finita nella finestra (un sito
+esterno, un iframe, uno script iniettato) accende microfono o fotocamera senza che nessuno lo sappia.
+"""
+correggi = """
+Registrare un gestore che concede solo i permessi che l'app usa davvero, e solo alle sue pagine, e rifiuta tutto
+il resto.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.whenReady().then(creaFinestra)
+'''
+corretto = '''
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((wc, permesso, rispondi) => {
+    rispondi(permesso === "notifications" && wc.getURL().startsWith("file://"))
+  })
+  creaFinestra()
+})
+'''
+
+[electron-webview-controllo]
+titolo = "Webview attive senza controllo"
+significa = """
+Una finestra ha webviewTag: true ma nel progetto non c'e' un gestore will-attach-webview.
+"""
+perche = """
+Una pagina che riesce a creare un tag <webview> sceglie da sola le impostazioni (anche nodeIntegration, un
+preload suo) e l'indirizzo: e' un modo per uscire dalle protezioni della finestra.
+"""
+correggi = """
+In will-attach-webview togliere preload e nodeIntegration dalle impostazioni ricevute e chiamare
+event.preventDefault() se l'indirizzo non e' uno di quelli previsti. Se le webview non servono, togliere
+webviewTag.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({ webPreferences: { webviewTag: true } })
+'''
+corretto = '''
+win.webContents.on("will-attach-webview", (e, prefs, params) => {
+  delete prefs.preload
+  prefs.nodeIntegration = false
+  if (!params.src.startsWith("https://www.esempio.it/")) e.preventDefault()
+})
+'''
+
+[electron-webview-popup]
+titolo = "Webview con allowpopups"
+significa = """
+Un tag <webview> ha l'attributo allowpopups: la pagina caricata dentro puo' aprire nuove finestre di Electron.
+"""
+perche = """
+Le finestre aperte dalla pagina esterna sono finestre dell'app: se non c'e' un setWindowOpenHandler che le
+controlla, possono avere impostazioni piu' larghe della webview.
+"""
+correggi = """
+Togliere allowpopups, oppure gestire le nuove finestre con setWindowOpenHandler sul webContents della webview
+(rispondere deny e aprire i link esterni nel browser).
+"""
+linguaggio = "html"
+sbagliato = '''
+<webview src="https://www.esempio.it" allowpopups></webview>
+'''
+corretto = '''
+<webview src="https://www.esempio.it"></webview>
+'''
+
+[electron-csp]
+titolo = "Pagine dell'app senza Content-Security-Policy"
+significa = """
+Le pagine HTML caricate dalle finestre non hanno un <meta http-equiv="Content-Security-Policy"> e il codice non
+imposta l'intestazione Content-Security-Policy.
+"""
+perche = """
+La CSP dice alla pagina da dove puo' caricare script. Senza, un testo mostrato senza protezione che contiene uno
+script (un XSS) viene eseguito, e la pagina puo' caricare script da qualsiasi sito: in Electron quello script
+arriva anche alle funzioni del preload.
+"""
+correggi = """
+Aggiungere nell'<head> di ogni pagina una CSP stretta, per esempio default-src 'self'; script-src 'self'; e
+allargarla solo per cio' che serve (immagini da un sito preciso, connect-src verso il motore locale).
+"""
+linguaggio = "html"
+sbagliato = '''
+<head><title>App</title></head>
+'''
+corretto = '''
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>App</title>
+</head>
+'''
+
+[electron-fuse]
+titolo = "Fuse di Electron lasciate aperte nel programma distribuito"
+significa = """
+Il programma si costruisce per la distribuzione (electron-builder, Forge, @electron/fuses) ma le fuse non sono
+impostate, o alcune hanno il valore pericoloso: RunAsNode e EnableNodeOptionsEnvironmentVariable accese,
+EnableEmbeddedAsarIntegrityValidation e OnlyLoadAppFromAsar spente.
+"""
+perche = """
+Con RunAsNode chiunque lancia l'eseguibile firmato con ELECTRON_RUN_AS_NODE=1 e lo usa come Node per eseguire
+altro codice (gli antivirus si fidano della firma); NODE_OPTIONS permette di caricare un file con --require.
+Senza il controllo dell'asar si cambia il codice dell'app senza rompere la firma.
+"""
+correggi = """
+Con electron-builder 26 o successivo impostare electronFuses nella configurazione (runAsNode: false,
+enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false,
+enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true); con versioni precedenti usare
+@electron/fuses in un hook afterPack. Spegnere RunAsNode rompe process.fork() nel processo principale: usare
+utilityProcess.
+"""
+linguaggio = "json"
+sbagliato = '''
+{ "build": { "appId": "it.esempio.app" } }
+'''
+corretto = '''
+{ "build": { "appId": "it.esempio.app", "electronFuses": {
+  "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false,
+  "enableEmbeddedAsarIntegrityValidation": true, "onlyLoadAppFromAsar": true } } }
+'''

@@ -162,3 +162,148 @@ const chiave = crypto.scryptSync(password, sale, 32);
 const iv = crypto.randomBytes(12);
 const cifrario = crypto.createCipheriv("aes-256-gcm", chiave, iv);
 '''
+
+[cripto-tls-spento]
+titolo = "Controllo dei certificati spento (Node)"
+significa = """
+Il codice passa rejectUnauthorized: false (o strictSSL: false, o un checkServerIdentity che non controlla
+nulla) a una connessione https o tls, oppure imposta NODE_TLS_REJECT_UNAUTHORIZED a 0, che spegne il controllo
+per tutto il programma.
+"""
+perche = """
+Il certificato garantisce di parlare con il server giusto. Senza controllo, chi sta in mezzo alla rete si finge
+il server e legge o cambia tutto: password, token, dati. Spesso l'opzione resta dopo una prova su un server
+locale e finisce nella versione distribuita.
+"""
+correggi = """
+Togliere l'opzione. Se un server usa un certificato fatto in casa, passarlo solo per quella connessione con
+l'opzione ca. Se la richiesta serve solo a vedere se il server risponde e non manda dati, si puo' tenere
+scrivendo il perche' e segnare il risultato come accettato nella revisione.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+https.get(url, { rejectUnauthorized: false }, gestisci)
+'''
+corretto = '''
+https.get(url, { ca: fs.readFileSync("certificato-server.pem") }, gestisci)
+'''
+
+[cripto-tls-vecchio]
+titolo = "Connessione con un protocollo vecchio (Node)"
+significa = """
+Il codice imposta secureProtocol a SSLv3 o TLS 1.0/1.1, oppure minVersion a TLSv1 o TLSv1.1.
+"""
+perche = """
+Quei protocolli hanno difetti noti che permettono a chi sta in mezzo alla rete di decifrare parte del traffico.
+"""
+correggi = """
+Togliere l'opzione (Node usa TLS 1.2 come minimo) o impostare minVersion: "TLSv1.2".
+"""
+linguaggio = "javascript"
+sbagliato = '''
+tls.connect({ host, port: 443, minVersion: "TLSv1" })
+'''
+corretto = '''
+tls.connect({ host, port: 443, minVersion: "TLSv1.2" })
+'''
+
+[confronto-non-costante]
+titolo = "Firma o token confrontati con == (confronto non a tempo costante)"
+significa = """
+Una firma (HMAC di un webhook), un token o una chiave d'accesso vengono confrontati con == o === con il valore
+che manda chi chiama. TCV lo segnala solo se uno dei due valori viene da una richiesta, da un HMAC o dalla
+configurazione: una "firma" usata come impronta di una cartella o di un file non e' un segreto e non conta.
+"""
+perche = """
+== si ferma al primo carattere diverso: una risposta con il primo carattere giusto arriva un po' dopo di una
+con il primo sbagliato. Misurando tante richieste si indovina il valore un carattere alla volta, senza
+conoscere il segreto. In rete la differenza e' piccola ma misurabile, e il rimedio costa una riga.
+"""
+correggi = """
+In Python usare hmac.compare_digest(a, b) (con due str o due bytes). In Node usare crypto.timingSafeEqual su due
+Buffer, controllando prima che abbiano la stessa lunghezza (altrimenti lancia un errore).
+"""
+linguaggio = "python"
+sbagliato = '''
+def webhook(request):
+    atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
+    if request.headers["X-Signature"] != atteso:
+        return Response(status_code=401)
+'''
+corretto = '''
+def webhook(request):
+    atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(request.headers.get("X-Signature", ""), atteso):
+        return Response(status_code=401)
+'''
+
+[cripto-cifrario-debole]
+titolo = "Cifrario superato (DES, 3DES, RC4, RC2, Blowfish)"
+significa = """
+Il codice cifra o decifra con un algoritmo che non si usa piu': DES (chiave da 56 bit), 3DES e Blowfish (blocchi
+da 64 bit), RC2, RC4 (difetti noti nel flusso), in createCipheriv di Node o in CryptoJS.
+"""
+perche = """
+DES si rompe provando tutte le chiavi; con 3DES e Blowfish, dopo qualche decina di gigabyte cifrati con la stessa
+chiave, i blocchi si ripetono e si ricavano pezzi di testo (Sweet32); RC4 lascia trapelare i primi byte. I dati
+cifrati oggi si possono conservare e decifrare piu' avanti.
+"""
+correggi = """
+Usare AES-256-GCM (o ChaCha20-Poly1305) con un IV casuale per ogni cifratura. Per i dati gia' cifrati, decifrarli
+con il vecchio algoritmo e cifrarli di nuovo con quello nuovo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const cifra = crypto.createCipheriv("des-ede3-cbc", chiave, iv);
+'''
+corretto = '''
+const iv = crypto.randomBytes(12);
+const cifra = crypto.createCipheriv("aes-256-gcm", chiave, iv);
+'''
+
+[cripto-chiave-corta]
+titolo = "Chiave RSA o DSA troppo corta"
+significa = """
+Il codice genera una coppia di chiavi RSA o DSA con meno di 2048 bit (modulusLength in Node e WebCrypto, bits in
+node-forge, b in node-rsa).
+"""
+perche = """
+Chiavi RSA da 512 e 768 bit sono gia' state fattorizzate; 1024 e' alla portata di chi ha i mezzi. Chi ricava la
+chiave privata firma al posto tuo e decifra tutto cio' che e' stato cifrato con quella pubblica.
+"""
+correggi = """
+Usare almeno 2048 bit (meglio 3072), oppure passare a una curva ellittica (ed25519 per le firme, x25519 o P-256
+per lo scambio di chiavi), che a parita' di sicurezza e' anche piu' veloce.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 1024 });
+'''
+corretto = '''
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
+'''
+
+[cripto-tag-corto]
+titolo = "Decifratura GCM che accetta tag di autenticazione corti"
+significa = """
+createDecipheriv con AES-GCM (o ChaCha20-Poly1305) non indica authTagLength e il tag passato a setAuthTag non
+viene controllato: deve essere di 16 byte.
+"""
+perche = """
+Le versioni di Node precedenti alla fine di DEP0182 accettano anche un tag di 4 byte. Chi manda i dati puo'
+allora mandare un tag corto e provare finche' un messaggio falso viene accettato come autentico: con 4 byte
+bastano pochi miliardi di tentativi.
+"""
+correggi = """
+Passare { authTagLength: 16 } a createDecipheriv, oppure rifiutare i tag che non sono lunghi 16 byte prima di
+chiamare setAuthTag.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const decifra = crypto.createDecipheriv("aes-256-gcm", chiave, iv);
+decifra.setAuthTag(tag);
+'''
+corretto = '''
+const decifra = crypto.createDecipheriv("aes-256-gcm", chiave, iv, { authTagLength: 16 });
+decifra.setAuthTag(tag);
+'''

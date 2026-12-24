@@ -10,6 +10,25 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.9] - 2026-12-24
+
+### In breve
+
+Controlli nuovi presi dai progetti simili, che funzionano anche senza rete e parlano italiano: file degli agenti AI, caratteri nascosti, Docker Compose, workflow, log, e molti controlli in piu' per Electron, crittografia e server web. Chiude il giro "copiamo cio' che ci manca" (0.9.6-0.9.9).
+
+- **Agenti AI** (strumento `agenti`): impostazioni di Claude Code che saltano le conferme o approvano tutto, indirizzo dell'API cambiato, hook e server MCP che scaricano ed eseguono o partono senza versione fissa, segreti negli `env`, istruzioni nascoste nei file per l'AI, interprete dentro il progetto nelle impostazioni di VS Code.
+- **Testo** (strumento `testo`): in ogni file di testo, caratteri che invertono la direzione del testo (Trojan Source), caratteri invisibili, caratteri tag e selettori di variante (testo nascosto per l'AI), conflitti di git rimasti.
+- **Electron**: navigazione e finestre nuove non limitate, nessun gestore dei permessi, CSP assente, webview con `allowpopups`, protocolli propri che leggono file, `executeJavaScript`/`insertCSS` con variabili, avvisi di sicurezza spenti, opzioni di Chromium pericolose, fuse (RunAsNode, NODE_OPTIONS, integrita' dell'asar). 22 risultati sulle 8 app Electron, tutti giusti.
+- **Crittografia**: certificati non controllati in Node, Rust e PowerShell, protocolli TLS vecchi, firme e token confrontati con `==` (regola `confronto-non-costante`, con la correzione della 0.9.8), cifrari superati, chiavi RSA corte, tag GCM corti.
+- **Server web**: numeri decimali della richiesta che accettano `nan` e `inf` (`numero-nan`: 8 su THE-QUANT, tutti giusti), password e hash restituiti nelle risposte (FastAPI, Django REST Framework).
+- **Percorso dei dati**: pagine HTML con dati esterni in `flow` (Python); messaggi degli altri utenti di Discord come dati esterni nei plugin Vencord e prototype pollution in `flow-js`; argomenti dei comandi Tauri verso programmi e file.
+- **Infrastruttura**: strumenti `compose` (contenitori privilegiati, socket di Docker, rete dell'host, porte dei database aperte su tutte le interfacce, password in chiaro) e `workflow` (`curl ... | bash`, `iwr ... | iex`, segreti nell'`env` di tutto il workflow).
+- **Log** (strumento `log`): password, token, chiavi e numeri di carta scritti nei log.
+- **ESLint**: `eslint-plugin-no-unsanitized` installato da `tcv setup` e usato nelle regole di TCV.
+- **Correzioni e falsi allarmi**: la data del catalogo KEV, che arriva dalla rete, e' riletta come data vera (TCV dava 4 falsi allarmi su se stesso); `import math` aggiunto dalle correzioni va accanto agli altri import della libreria standard.
+- **Non fatto**: le regole di typescript-eslint sulle promise (625 risultati, quasi tutti rumore, e 4-20 secondi in piu' per app); CRLF nelle intestazioni (Node le rifiuta gia' da solo); YARA-X.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (987 verdi).
+
 ## [0.9.8] - 2026-12-24
 
 ### In breve

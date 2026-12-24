@@ -1,7 +1,8 @@
 """Built-in data-flow analysis for JavaScript and TypeScript, across functions, callbacks, classes and files.
 
 The same idea as `flow` (Python): data that comes from outside (web requests in Express, Koa, Fastify and Next.js,
-Electron IPC messages and functions exposed by a preload, the page address, network responses, the command line)
+Electron IPC messages and functions exposed by a preload, the page address, network responses, the command line,
+Discord messages and events reaching a plugin of a modified client such as Vencord)
 is followed until it reaches an operation that can be abused: shell commands, eval, SQL text, file paths,
 addresses to contact or to open, redirects, HTML.
 
@@ -48,7 +49,7 @@ MAX_INLINE = 8           # nested functions walked inside the function that cont
 MAX_PARAMS = 10
 MAX_UNIT_STEPS = 200_000  # statements walked for one function (nested ones included) before giving up on it
 
-KINDS = ("shell", "code", "module", "sql", "path", "url", "redirect", "html", "external")
+KINDS = ("shell", "code", "module", "sql", "path", "url", "redirect", "html", "external", "prototype")
 ALL = frozenset(KINDS)
 C, H, M = Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM
 # Who controls the data: "web" anyone (requests, sockets), "page" whoever builds the address of the page or sends
@@ -62,11 +63,19 @@ SEVERITY = {
     "path": {"web": H, "page": M, "ipc": M, "net": M},  # local: opening the file you ask for is normal
     "url": {"web": M},
     "redirect": {"web": M, "page": M},
-    "html": {"web": H, "page": H, "net": M},
-    "external": {"web": H, "page": H, "ipc": H, "net": M},
+    "html": {"web": H, "page": H, "net": M, "discord": H},
+    "external": {"web": H, "page": H, "ipc": H, "net": M, "discord": H},
+    "prototype": {"web": H, "page": M, "ipc": M, "net": M, "discord": M},
 }
+# "discord": cio' che scrive chiunque su Discord (messaggi, nomi, stati) e arriva a un plugin di un client modificato
+# (Vencord, Equicord, THE CORD) dagli eventi di Flux o dalle API dei messaggi. Conta per cio' che esegue codice, apre
+# programmi, tocca file o finisce nell'HTML; una richiesta di rete fatta dal client non e' un SSRF.
+for _k in ("shell", "code", "module"):
+    SEVERITY[_k]["discord"] = C
+SEVERITY["path"]["discord"] = H
+SEVERITY["sql"]["discord"] = H
 CWE = {"shell": "CWE-78", "code": "CWE-94", "module": "CWE-94", "sql": "CWE-89", "path": "CWE-22", "url": "CWE-918",
-       "redirect": "CWE-601", "html": "CWE-79", "external": "CWE-78"}
+       "redirect": "CWE-601", "html": "CWE-79", "external": "CWE-78", "prototype": "CWE-1321"}
 MESSAGE = {
     "shell": "arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare execFile o spawn con "
              "una lista di argomenti, senza shell",
@@ -85,7 +94,13 @@ MESSAGE = {
             "o ripulire l'HTML (DOMPurify.sanitize)",
     "external": "vengono aperti con il programma di sistema (shell.openExternal, openPath, loadURL): con file:// o "
                 "protocolli particolari si avviano programmi. Accettare solo https:// e indirizzi noti",
+    "prototype": "scelgono la proprieta' di un oggetto dentro cui si scrive (obj[a][b] = ...): con a = \"__proto__\" "
+                 "si cambia Object.prototype, quindi ogni oggetto del programma (prototype pollution). Rifiutare "
+                 "__proto__, constructor e prototype, oppure usare una Map o Object.create(null)",
 }
+# Nomi che dicono che la funzione si difende gia' dalla prototype pollution.
+PROTO_GUARD = re.compile(r'"(?:__proto__|constructor|prototype|hasOwnProperty|hasOwn|create|freeze|seal|'
+                         r'preventExtensions|setPrototypeOf)"')
 
 HTML_TEXT = re.compile(r"<\s*/?\s*[a-zA-Z!][\w:-]*")
 SQL_NAMES = re.compile(r"(?:^|[_.]|(?<=[a-z]))(?:db|database|conn|connection|client|pool|knex|sequelize|prisma|sql|"
@@ -133,6 +148,15 @@ DATA_EVENTS = {"data", "message", "line", "text", "response", "chunk", "readable
 REQ_ATTRS = {"query", "body", "params", "headers", "cookies", "signedCookies", "url", "originalUrl", "path", "files",
              "file", "rawBody", "nextUrl", "hostname", "host", "search", "searchParams", "header", "fields"}
 REQ_METHODS = {"get", "header", "param", "json", "text", "formData", "arrayBuffer", "blob", "cookie"}
+# Client Discord modificati (Vencord e derivati): le API che passano ai plugin messaggi e dati scritti da altri.
+# metodo -> (posizione della funzione tra gli argomenti, parametri della funzione che portano i dati)
+DISCORD_API = {"addMessageAccessory": (1, (0,)), "addMessagePopoverButton": (1, (0,)), "addMessageDecoration": (1, (0,)),
+               "addMessageClickListener": (0, (0, 1)), "addMemberListDecorator": (1, (0,)),
+               "addNicknameIcon": (1, (0,)), "addContextMenuPatch": (1, (1,)), "addGlobalContextMenuPatch": (0, (1,)),
+               "addAccessory": (1, (0,)), "addDecoration": (1, (0,)), "addButton": (1, (0,))}
+DISCORD_PLUGIN = {"renderMessageAccessory": (0,), "renderMessagePopoverButton": (0,), "renderMessageDecoration": (0,),
+                  "renderMemberListDecorator": (0,), "renderNicknameIcon": (0,), "onMessageClick": (0, 1),
+                  "renderChatBarButton": ()}
 KOA_ATTRS = {"query", "querystring", "params", "headers", "header", "url", "originalUrl", "path", "href", "search",
              "body"}
 LOCATION_ATTRS = {"href", "search", "hash", "pathname"}
@@ -471,6 +495,7 @@ class Analysis:
         self.too_deep: set[str] = set()
         self.too_long: set[str] = set()
         self.interrupted = False
+        self.proto_guard: dict[int, bool] = {}  # funzione -> si difende gia' dalla prototype pollution
         self.deadline = float("inf")
         self.steps = 0
         handlers: list[Function] = []
@@ -1086,6 +1111,9 @@ class Walker:
             if dotted.count(".") == (2 if dotted.startswith("module.") else 1):
                 self.an.merge_into(self.an.exports, (self.mod.path, name), v, ("export", self.mod.path, name))
                 return
+        if comp is not None and obj[0] == "mem" and obj[4] is not None and not self._proto_guard():
+            # obj[a][b] = v: con a = "__proto__" la scrittura finisce in Object.prototype
+            self.sink_value("prototype", self.eval(obj[4], env), line)
         if key in ("innerHTML", "outerHTML", "srcdoc"):
             self.sink_value("html", v, line)
         if key == "href" and dotted and _is_location(dotted, env):
@@ -1107,6 +1135,15 @@ class Walker:
             self.an.merge_into(self.an.attrs, (owner.ctor, f"static:{key}"), v, ("attr", owner.ctor, f"static:{key}"))
             return
         self.absorb(obj, v, env, key)
+
+    def _proto_guard(self) -> bool:
+        """La funzione (o il modulo) nomina __proto__, constructor, hasOwnProperty, Object.create...: di solito per
+        rifiutare le chiavi pericolose o creare oggetti senza prototipo."""
+        corpo = self.fn.body if self.fn is not None else self.mod.body
+        chiave = id(corpo)
+        if chiave not in self.an.proto_guard:
+            self.an.proto_guard[chiave] = bool(PROTO_GUARD.search(json.dumps(corpo)))
+        return self.an.proto_guard[chiave]
 
     def _store(self, cls: str, key: str, v: Value) -> None:
         self.an.merge_into(self.an.attrs, (cls, key), v, ("attr", cls, key))
@@ -2056,6 +2093,11 @@ class Walker:
                           args: list[Value], arg_nodes: list, line: int, env: Env) -> dict[int, dict[int, Value]]:
         """What a known API gives to the functions passed to it."""
         fn_args = [i for i, a in enumerate(args) if a.funcs]
+        nome = method or (full or "").split(".")[-1]
+        # definePlugin arriva da "@utils/types" (import predefinito) o con il suo nome
+        if nome == "definePlugin" or full in ("@utils/types", "@utils/types.default"):
+            self._plugin_discord(args, line, env)
+            return {}
         if not fn_args and method not in ("exposeInMainWorld", "exposeInIsolatedWorld"):
             return {}
         first_text = _text(arg_nodes[0]) if arg_nodes else None
@@ -2068,6 +2110,16 @@ class Walker:
                 if i >= start:
                     out[i] = seed
 
+        # client Discord modificati: eventi di Flux e API dei messaggi
+        if method == "subscribe" and first_text and re.fullmatch(r"[A-Z][A-Z0-9_]+", first_text) and (
+                "dispatcher" in (oname or root or "").lower() or "flux" in (oname or root or "").lower()):
+            every({0: self._src("discord", f"evento di Discord {first_text}", line)}, 1)
+            return out
+        if nome in DISCORD_API and len(args) > DISCORD_API[nome][0] and args[DISCORD_API[nome][0]].funcs:
+            pos, params = DISCORD_API[nome]
+            src = self._src("discord", f"messaggio di Discord ({nome})", line)
+            out[pos] = {k: src for k in params}
+            return out
         # Electron: messages from the window
         if method in IPC_METHODS and (oname in ("electron.ipcMain", "ipcMain") or root == "ipcMain"
                                       or (oname or "").endswith(".ipc") or _dotted(owner_node or []) in (
@@ -2149,6 +2201,28 @@ class Walker:
         if owner is None and full == "addEventListener" and first_text == "message":
             every({0: Value(name=MSGEVENT)}, 1)
         return out
+
+    def _plugin_discord(self, args: list[Value], line: int, env: Env) -> None:
+        """definePlugin({...}) di Vencord: i gestori in flux ricevono gli eventi di Discord, i render dei messaggi e
+        i menu dei messaggi ricevono il messaggio, scritto da chiunque."""
+        props = (args[0].props or {}) if args else {}
+        chiamate: list[tuple[str, dict[int, Value]]] = []
+        flux = props.get("flux")
+        for evento, v in ((flux.props or {}) if flux else {}).items():
+            src = self._src("discord", f"evento di Discord {evento}", line)
+            chiamate += [(fid, {0: src}) for fid in sorted(v.funcs)]
+        for nome, params in DISCORD_PLUGIN.items():
+            v = props.get(nome)
+            if v is not None and params:
+                src = self._src("discord", f"messaggio di Discord ({nome})", line)
+                chiamate += [(fid, {k: src for k in params}) for fid in sorted(v.funcs)]
+        menu = props.get("contextMenus")
+        for nome, v in ((menu.props or {}) if menu else {}).items():
+            if "message" in nome.lower() or "user" in nome.lower():
+                src = self._src("discord", f"menu del messaggio di Discord ('{nome}')", line)
+                chiamate += [(fid, {1: src}) for fid in sorted(v.funcs)]
+        for fid, seeds in chiamate:
+            self.call_function(fid, line, seeds, env, quiet=True)
 
     def _params_of(self, v: Value) -> int:
         return max((len(self.an.functions[f].params) for f in v.funcs), default=0)

@@ -2,7 +2,9 @@
 
 It follows data that comes from outside (web requests, chat messages, network
 responses, user input) until it reaches an operation that can be abused: shell
-commands, eval, pickle, SQL text, file paths, addresses to contact.
+commands, eval, pickle, SQL text, file paths, addresses to contact, HTML pages
+(HTMLResponse, Response/HttpResponse, Markup, mark_safe, a Flask route that
+returns an HTML string).
 
 How it works. Every function is walked statement by statement keeping, for each
 variable, the origins of its value. A function also gets a summary: which
@@ -32,7 +34,7 @@ from tcv.tools.base import Tool
 
 MAX_ROUNDS = 12
 MAX_TRACE = 12
-KINDS = ("shell", "code", "deserialization", "sql", "path", "url", "redirect")
+KINDS = ("shell", "code", "deserialization", "sql", "path", "url", "redirect", "html")
 ALL = frozenset(KINDS)
 # Le due meta' del controllo di un redirect verso una pagina del sito: comincia con "/" e non con "//" (che il browser
 # legge come un altro sito). Ognuna da sola non basta; insieme valgono come controllo del redirect.
@@ -52,9 +54,10 @@ SEVERITY = {
     "path": {"web": Severity.HIGH, "net": Severity.MEDIUM},  # local: opening the file you ask for is normal
     "url": {"web": Severity.MEDIUM},
     "redirect": {"web": Severity.MEDIUM},
+    "html": {"web": Severity.MEDIUM},
 }
 CWE = {"shell": "CWE-78", "code": "CWE-94", "deserialization": "CWE-502", "sql": "CWE-89",
-       "path": "CWE-22", "url": "CWE-918", "redirect": "CWE-601"}
+       "path": "CWE-22", "url": "CWE-918", "redirect": "CWE-601", "html": "CWE-79"}
 MESSAGE = {
     "shell": "arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare una lista di "
              "argomenti senza shell=True, oppure shlex.quote",
@@ -66,6 +69,9 @@ MESSAGE = {
     "url": "decidono l'indirizzo da contattare: il server puo' essere usato per raggiungere la rete interna",
     "redirect": "decidono dove viene mandato l'utente (redirect aperto): un link al sito porta le persone su una "
                 "pagina di phishing. Accettare solo percorsi interni (una sola / iniziale) o un elenco di indirizzi",
+    "html": "finiscono in una pagina HTML senza escape (XSS): chi li controlla ci mette uno script che gira nel "
+            "browser di chi apre la pagina, con i suoi cookie. Usare un template con l'escape automatico, oppure "
+            "html.escape o markupsafe.escape sul valore",
 }
 
 HTTP = r"(?:requests|httpx)(?:\.(?:Session|session|Client))?\.(?:get|post|put|patch|delete|head|options|request)"
@@ -94,6 +100,13 @@ SQL_CALLS = {"pandas.read_sql", "pandas.read_sql_query"}
 REDIRECTS = {"flask.redirect", "werkzeug.utils.redirect", "django.shortcuts.redirect", "django.http.HttpResponseRedirect",
              "django.http.HttpResponsePermanentRedirect", "django.http.response.HttpResponseRedirect",
              "fastapi.responses.RedirectResponse", "starlette.responses.RedirectResponse", "quart.redirect"}
+# Risposte che il browser mostra come HTML: HTMLResponse sempre; Response e HttpResponse se non dicono un altro tipo
+# (il loro tipo di serie e' text/html); Markup e mark_safe segnano il testo come gia' sicuro.
+HTML_ALWAYS = {"fastapi.responses.HTMLResponse", "starlette.responses.HTMLResponse", "markupsafe.Markup", "flask.Markup",
+               "jinja2.Markup", "django.utils.safestring.mark_safe", "django.utils.safestring.SafeString"}
+HTML_DEFAULT = {"flask.make_response", "flask.Response", "flask.wrappers.Response", "werkzeug.wrappers.Response",
+                "werkzeug.Response", "django.http.HttpResponse", "django.http.response.HttpResponse",
+                "starlette.responses.Response", "fastapi.Response", "fastapi.responses.Response", "quart.make_response"}
 SQL_TEXT = re.compile(r"\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from|drop\s+table|create\s+table"
                       r"|alter\s+table|where\s.+=|pragma)\b", re.I | re.S)
 SQL_NAMES = re.compile(r"(?:^|_)(?:cur|cursor|conn|connection|con|db|database|session|engine|sqlite)$", re.I)
@@ -114,15 +127,19 @@ CLEAN_METHODS = {
 CLEAN_ATTRS = {"status_code", "ok", "elapsed", "returncode", "size", "shape"}
 PARTIAL_CALLS = {"shlex.quote": {"shell"}, "pipes.quote": {"shell"}, "shlex.join": {"shell"},
                  "os.path.basename": {"path"}, "werkzeug.utils.secure_filename": {"path"},
-                 "urllib.parse.quote": {"path", "url", "shell"}, "json.dumps": {"code"}, "repr": {"code"},
+                 "urllib.parse.quote": {"path", "url", "shell", "html"}, "json.dumps": {"code"}, "repr": {"code"},
                  "flask.url_for": {"redirect"}, "django.urls.reverse": {"redirect"},
-                 "django.shortcuts.resolve_url": {"redirect"}}
+                 "django.shortcuts.resolve_url": {"redirect"},
+                 **{f: {"html"} for f in ("html.escape", "markupsafe.escape", "flask.escape", "jinja2.escape",
+                                         "django.utils.html.escape", "django.utils.html.conditional_escape",
+                                         "bleach.clean", "nh3.clean", "xml.sax.saxutils.escape", "cgi.escape",
+                                         "werkzeug.utils.escape", "markupsafe.Markup.escape")}}
 # Functions whose name says they check an address before a redirect (is_safe_url, url_has_allowed_host_and_scheme).
 VALIDATOR_NAME = re.compile(r"(?i)safe|allowed|trusted|valid_(?:url|redirect|next)|whitelist|ammess|consentit")
 VALIDATORS = {"isdigit", "isalpha", "isalnum", "isidentifier", "isnumeric", "isdecimal", "fullmatch", "is_relative_to"}
 # Symbols that, next to letters and digits, still leave a text harmless ("path" is in _safe_with).
 EXTRA_CHARS = {"shell": set("@+=:,./-_"), "sql": set("_."), "code": set("_"), "url": set("_-"), "deserialization": set(),
-               "redirect": set("_-")}
+               "redirect": set("_-"), "html": set("@+=:,./-_ !?#%()[]{}*$~^|")}
 ONE_CHAR = re.compile(r"(?:\[\^?(?:\\.|[^\]\\])+\]|\\[WD])\+?")
 MUTATORS = {"append", "add", "insert", "extend", "update", "setdefault", "put", "put_nowait", "appendleft"}
 SCALARS = {"int", "float", "bool", "Decimal", "datetime", "date", "UUID"}
@@ -668,6 +685,7 @@ class Walker:
         self.loops: list[list[Env]] = []
         self.global_names: set[str] = set()
         self.reads: set[tuple] = set()
+        self.html_return = False  # route Flask: un testo restituito e' la pagina HTML
 
     # ------------------------------------------------------------ entries
     def module(self) -> None:
@@ -676,6 +694,8 @@ class Walker:
     def function(self) -> None:
         fn = self.fn
         assert fn is not None
+        quadri = {v.split(".")[0] for v in self.mod.imports.values()}
+        self.html_return = self._route(fn.node)[0] and bool(quadri & {"flask", "quart"}) and "fastapi" not in quadri
         self.block(fn.node.body, self._parameters(fn))
         if self.summary.key() != fn.summary.key():
             fn.summary = self.summary
@@ -758,6 +778,10 @@ class Walker:
     def _s_return(self, s: ast.Return, env: Env) -> Env | None:
         v = self.eval(s.value, env) if s.value else Value()
         self.summary.returns = join([self.summary.returns, v])
+        if self.html_return and s.value is not None and _testo_html(s.value):
+            for o, (clean, trace) in v.labels.items():
+                if "html" not in clean:
+                    self.sink(o, "html", self.mod.path, s.lineno, trace)
         return None
 
     def _s_raise(self, s: ast.Raise, env: Env) -> Env | None:
@@ -1481,7 +1505,20 @@ def _data_sink(e: ast.Call, full: str, method: str, owner: Value, args: list[Val
         return "url", args[1] if full.endswith(".request") and len(args) > 1 else kwargs.get("url", first)
     if full in REDIRECTS:
         return "redirect", kwargs.get("url", kwargs.get("to", first))
+    if full in HTML_ALWAYS or (full in HTML_DEFAULT and _html_type(e, full)):
+        return "html", kwargs.get("content", kwargs.get("response", first))
     return None
+
+
+def _html_type(e: ast.Call, full: str) -> bool:
+    """La risposta e' HTML: nessun tipo dichiarato (text/html di serie) o un tipo html. Starlette e FastAPI senza
+    tipo non mettono text/html."""
+    for k in e.keywords:
+        if k.arg in ("content_type", "mimetype", "media_type") and isinstance(k.value, ast.Constant):
+            return "html" in str(k.value.value).lower()
+        if k.arg in ("content_type", "mimetype", "media_type"):
+            return False  # un tipo calcolato: non si sa
+    return not full.startswith(("starlette.", "fastapi."))
 
 
 def _framework_sql(e: ast.Call, full: str, method: str, args: list[Value], kwargs: dict[str | None, Value],
@@ -1670,6 +1707,18 @@ def _validated_fields(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
         if isinstance(d, ast.Call) and _call_name(d) in ("field_validator", "validator"):
             out += [a.value for a in d.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
     return out
+
+
+def _testo_html(e: ast.expr) -> bool:
+    """Un testo costruito li' con un pezzo di HTML: f"<h1>{x}</h1>", "<b>" + x, "<p>%s</p>" % x, "<p>{}".format(x)."""
+    if isinstance(e, ast.Tuple) and e.elts:  # return pagina, 200
+        return _testo_html(e.elts[0])
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "format":
+        e = e.func.value
+    if not isinstance(e, (ast.JoinedStr, ast.BinOp, ast.Constant)):
+        return False
+    return any(isinstance(c, ast.Constant) and isinstance(c.value, str) and re.search(r"<[a-zA-Z/!]", c.value)
+               for c in ast.walk(e))
 
 
 def _safe_with(chars: str) -> frozenset:

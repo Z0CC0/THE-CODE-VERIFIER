@@ -67,7 +67,17 @@ def test_gitleaks_segreto_della_storia_alla_riga_di_adesso(tmp_path):
     ctx = build_context(tmp_path)
     f = Finding(tool="gitleaks", rule_id="generic-api-key", message="m", severity=Severity.HIGH,
                 category=Category.SECRET, path="a.py", line=10)
-    esposizione([f], [{"File": "a.py", "Secret": "Zq8f3kLm9Xw2", "Commit": ""}], ctx)
+    esposizione([f], [{"File": "a.py", "Secret": "Zq8f3kLm9Xw2", "Commit": ""}], ctx)  # tcv: ignore[generic-secret,generic-api-key] segreto finto del collaudo
     assert f.line == 3
     apply_inline_suppressions([f], SourceCache(ctx), tmp_path)
     assert f.status is Status.SUPPRESSED
+
+
+def test_import_della_libreria_accanto_agli_altri(tmp_path):
+    """`import math` aggiunto da una correzione va accanto agli import della libreria standard, non dopo quelli
+    relativi del progetto."""
+    from tcv.correzioni_sicurezza import _File
+    testo = '"""doc"""\nimport json\nimport os\n\nimport requests\nfrom . import config\n\nx = 1\n'
+    f = _File(tmp_path, "a.py", testo, None, [])
+    nuovo = f.con_riga_in_cima("import math", testo)
+    assert nuovo.splitlines()[1:4] == ["import json", "import os", "import math"]

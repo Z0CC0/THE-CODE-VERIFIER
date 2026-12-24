@@ -1,0 +1,38 @@
+# Pagine delle regole di log (strumento interno: password, token e chiavi scritti nei log).
+# Formato: vedi src/tcv/pagine.py.
+
+[log-segreto]
+titolo = "Password, token o chiave scritti nel log"
+significa = """
+Una chiamata di log (logging, logger, console, winston, pino...) scrive una variabile o un campo che si chiama come
+una password, un token, una chiave, un numero di carta, oppure tutte le intestazioni o i cookie di una richiesta.
+"""
+perche = """
+I log si copiano ovunque: file sul disco, servizi che li raccolgono, segnalazioni di errore, screenshot mandati
+per chiedere aiuto. Chi li legge trova la password o il token e entra al posto dell'utente, spesso senza che
+nessuno se ne accorga. Le intestazioni intere contengono Authorization e i cookie di sessione.
+"""
+correggi = """
+Scrivere solo se il valore c'e' (bool(token), Boolean(token)), la sua lunghezza o le ultime quattro cifre; per le
+richieste, solo le intestazioni che servono. Se il log serve davvero per capire un errore, scrivere l'id
+dell'utente, non le sue credenziali.
+"""
+linguaggio = "python"
+sbagliato = '''
+import logging
+
+log = logging.getLogger(__name__)
+
+
+def accedi(utente, password):
+    log.info("accesso di %s con %s", utente, password)
+'''
+corretto = '''
+import logging
+
+log = logging.getLogger(__name__)
+
+
+def accedi(utente, password):
+    log.info("accesso di %s (password data: %s)", utente, bool(password))
+'''

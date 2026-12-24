@@ -1,0 +1,216 @@
+# Pagine delle regole di compose (strumento interno: impostazioni pericolose dei file Docker Compose).
+# Formato: vedi src/tcv/pagine.py.
+
+[compose-privilegiato]
+titolo = "Contenitore privilegiato"
+significa = """
+Un servizio ha privileged: true: il contenitore vede tutti i dispositivi del computer e ha tutte le capacita'
+del kernel.
+"""
+perche = """
+Un contenitore privilegiato non e' piu' separato dal computer che lo ospita: chi entra nel contenitore (un
+difetto del programma, un pacchetto compromesso) puo' montare il disco del computer e prenderne il controllo.
+"""
+correggi = """
+Togliere privileged e aggiungere solo la capacita' o il dispositivo che servono davvero (cap_add con una
+capacita' precisa, devices con un solo dispositivo).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  app:
+    image: esempio/app:1.4
+    privileged: true
+'''
+corretto = '''
+services:
+  app:
+    image: esempio/app:1.4
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+'''
+
+[compose-socket-docker]
+titolo = "Socket di Docker montato nel contenitore"
+significa = """
+Un servizio monta /var/run/docker.sock (o la pipe di Docker su Windows) tra i suoi volumi.
+"""
+perche = """
+Chi puo' parlare con il socket di Docker puo' avviare un contenitore privilegiato con il disco del computer
+montato: comandare quel contenitore vuol dire comandare tutto il computer.
+"""
+correggi = """
+Toglierlo se non serve. Se serve (un pannello di controllo, Traefik), usare un proxy del socket che lascia
+passare solo le richieste di lettura, e montarlo in sola lettura.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  pannello:
+    image: esempio/pannello:2.0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+'''
+corretto = '''
+services:
+  proxy:
+    image: tecnativa/docker-socket-proxy:0.3
+    environment:
+      CONTAINERS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+  pannello:
+    image: esempio/pannello:2.0
+    environment:
+      DOCKER_HOST: tcp://proxy:2375
+'''
+
+[compose-host]
+titolo = "Rete, processi o memoria del computer condivisi"
+significa = """
+Un servizio ha network_mode: host, pid: host, ipc: host (o userns_mode, uts): usa quelli del computer invece di
+averne di suoi.
+"""
+perche = """
+Con la rete dell'host il contenitore raggiunge i servizi in ascolto solo su 127.0.0.1 e le sue porte si aprono
+direttamente sul computer; con pid: host vede e puo' disturbare tutti i processi del computer.
+"""
+correggi = """
+Togliere l'impostazione e pubblicare solo le porte che servono con ports. Se serve davvero (un programma che
+scopre i dispositivi della rete), tenerla solo per quel servizio.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  app:
+    image: esempio/app:1.4
+    network_mode: host
+'''
+corretto = '''
+services:
+  app:
+    image: esempio/app:1.4
+    ports:
+      - "127.0.0.1:8080:8080"
+'''
+
+[compose-capacita]
+titolo = "Capacita' del kernel pericolose aggiunte"
+significa = """
+Un servizio aggiunge con cap_add ALL, SYS_ADMIN, SYS_PTRACE, SYS_MODULE o DAC_READ_SEARCH.
+"""
+perche = """
+Queste capacita' bastano per uscire dal contenitore: montare file system, leggere la memoria di altri processi,
+caricare moduli nel kernel.
+"""
+correggi = """
+Aggiungere solo la capacita' precisa che serve (per esempio NET_BIND_SERVICE per una porta sotto la 1024), o
+nessuna.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  app:
+    image: esempio/app:1.4
+    cap_add:
+      - ALL
+'''
+corretto = '''
+services:
+  app:
+    image: esempio/app:1.4
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+'''
+
+[compose-senza-protezioni]
+titolo = "Protezioni del kernel tolte al contenitore"
+significa = """
+Un servizio ha in security_opt seccomp:unconfined, apparmor:unconfined, label:disable o
+no-new-privileges:false.
+"""
+perche = """
+Seccomp e AppArmor limitano le chiamate al kernel che il contenitore puo' fare: senza, un difetto del kernel
+diventa raggiungibile da dentro il contenitore.
+"""
+correggi = """
+Togliere l'opzione. Se un programma ha bisogno di una chiamata in piu', scrivere un profilo seccomp che la
+permette invece di toglierli tutti.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  app:
+    image: esempio/app:1.4
+    security_opt:
+      - seccomp:unconfined
+'''
+corretto = '''
+services:
+  app:
+    image: esempio/app:1.4
+    security_opt:
+      - no-new-privileges:true
+'''
+
+[compose-porta-aperta]
+titolo = "Porta di un database aperta su tutte le interfacce"
+significa = """
+Un servizio pubblica la porta di un database o di una coda (PostgreSQL, MySQL, Redis, MongoDB, RabbitMQ,
+Elasticsearch...) senza indicare l'indirizzo: Docker la apre su tutte le interfacce del computer.
+"""
+perche = """
+La porta e' raggiungibile da tutta la rete (e da internet su un server), e Docker scavalca il firewall di
+Linux. Molti di questi servizi non hanno una password di serie, o ne hanno una scritta nello stesso file.
+"""
+correggi = """
+Scrivere 127.0.0.1 davanti ("127.0.0.1:5432:5432") se il database serve solo da questo computer, o non
+pubblicarlo affatto se lo usano solo gli altri servizi del file (si raggiungono per nome sulla rete di compose).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  db:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+'''
+corretto = '''
+services:
+  db:
+    image: postgres:16
+    ports:
+      - "127.0.0.1:5432:5432"
+'''
+
+[compose-segreto-in-chiaro]
+titolo = "Password scritta in chiaro nel file compose"
+significa = """
+Una variabile di environment che si chiama come una password, una chiave o un token ha il valore scritto nel
+file (non ${VARIABILE}).
+"""
+perche = """
+Il file finisce nel repository, nelle copie e nei messaggi d'aiuto; il valore si legge anche con docker
+inspect. Spesso e' la stessa password usata in produzione.
+"""
+correggi = """
+Mettere il valore in un file .env fuori dal repository e scrivere NOME: ${NOME}, oppure usare i secrets di
+compose (file montati in /run/secrets) se l'immagine li accetta (POSTGRES_PASSWORD_FILE e simili).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: Estate2026
+'''
+corretto = '''
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+'''

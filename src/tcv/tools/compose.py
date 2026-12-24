@@ -120,7 +120,7 @@ def analizza(rel: str, testo: str) -> list[Finding]:
 
 
 def _porta_db(out: list[Finding], rel: str, n: int, servizio: str, ip: str | None, porta: str | None) -> None:
-    if not porta or (ip and ip not in ("0.0.0.0", "::", "*")):
+    if not porta or (ip and ip not in ("0.0.0.0", "::", "*")):  # tcv: ignore[B104] confronto, nessun ascolto
         return
     nome = _PORTE_DB.get(porta.strip("\"'"))
     if nome:

@@ -4,7 +4,7 @@
   "description": "Mostra nell'editor gli avvisi di THE CODE VERIFIER (tcv): sicurezza, segreti, dipendenze e probabili difetti.",
   "version": "0.1.0",
   "publisher": "z0cc0",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "repository": {
     "type": "git",

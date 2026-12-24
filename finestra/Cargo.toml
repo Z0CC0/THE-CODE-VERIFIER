@@ -3,7 +3,7 @@ name = "tcv-finestra"
 version = "0.1.0"
 description = "THE CODE VERIFIER, la finestra (Slint): ogni azione e' un comando del registro di tcv"
 edition = "2021"
-license = "MIT"
+license-file = "../LICENSE"
 publish = false
 
 [[bin]]

@@ -10,6 +10,17 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.5] - 2026-12-24
+
+### In breve
+
+Cambia la licenza: THE CODE VERIFIER resta gratuito per tutti, ma non si puo' piu' prenderlo, modificarlo e ripubblicarlo come proprio.
+
+- **Licenza**: dalla MIT alla PolyForm Strict 1.0.0 con un permesso aggiuntivo. Si puo' usare gratis per se', per studio, in un ente senza scopo di lucro e anche in azienda per controllare il proprio codice. Non si puo' modificarlo (se non per proporre la modifica al repository ufficiale), distribuirlo, venderlo, offrirlo come servizio, ne' usare i nomi "THE CODE VERIFIER" e "TCV" per altri programmi. Riassunto in italiano in cima a `LICENSE` e nella sezione Licenza del README.
+- **Pacchetti**: `pyproject.toml`, `finestra/Cargo.toml` e `vscode/package.json` indicano il file `LICENSE` invece di MIT; `vscode/LICENSE` e' la stessa licenza.
+- **Prima**: le versioni fino alla 0.9.4 restano sotto MIT per chi le ha gia'.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (743 verdi).
+
 ## [0.9.4] - 2026-12-24
 
 ### In breve

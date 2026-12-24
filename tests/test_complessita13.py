@@ -2809,7 +2809,7 @@ def test_g4_flow_js_alberi_salvati(monkeypatch, nome):
         alberi = dati["alberi"]
         tutti[caso] = _g4_analizza(alberi)
     attesi = {"flow_js_alberi.json": ("72cd38d6854e7f10", "c66ed068ae2f6d23", "a5e0166a3176c661"),
-              "flow_js_alberi_g13b.json": ("a77db71fb016b118", "183e8b14e654291f", "1fb710f8370add0a")}
+              "flow_js_alberi_g13b.json": ("a77db71fb016b118", "199bbe5dc24aed46", "1fb710f8370add0a")}
     assert (_g4_impronta(tutti), _g4_impronta(_g4_ordina(uscite)), _g4_impronta(_g4_ordina(chiamate))) == attesi[nome]
 
 

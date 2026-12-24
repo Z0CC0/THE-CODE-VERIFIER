@@ -1,0 +1,1303 @@
+# Pagine delle regole di bandit (analisi della sicurezza del codice Python).
+# Formato: vedi src/tcv/pagine.py. Testi per chi non e' esperto di sicurezza: frasi brevi, parole semplici.
+# `anche` elenca la stessa regola in ruff (le regole S di flake8-bandit): la pagina e' una sola.
+
+[B608]
+titolo = "Query SQL costruita unendo pezzi di testo"
+significa = """
+Il testo di una query SQL viene composto attaccando dei valori (con +, % o una f-string) invece di passarli
+al database come parametri.
+"""
+perche = """
+Se uno di quei valori arriva da fuori (un modulo, un file, una richiesta di rete), chi lo sceglie puo' scrivere
+un pezzo di SQL che il database esegue: leggere tabelle intere, cambiare o cancellare dati (SQL injection).
+"""
+correggi = """
+Scrivere la query con dei segnaposto (? o %s, secondo la libreria) e passare i valori a parte: il database li
+tratta sempre come dati, mai come comandi. I nomi di tabelle e colonne non si possono passare come parametri:
+sceglierli da un elenco fisso.
+"""
+linguaggio = "python"
+sbagliato = '''
+cur.execute(f"SELECT * FROM utenti WHERE nome = '{nome}'")
+'''
+corretto = '''
+cur.execute("SELECT * FROM utenti WHERE nome = ?", (nome,))
+'''
+anche = ["ruff/S608"]
+
+[B101]
+titolo = "Controllo fatto con assert"
+significa = """
+Il codice usa assert per controllare una condizione (per esempio che l'utente abbia i permessi o che un valore
+sia valido).
+"""
+perche = """
+Python toglie tutti gli assert quando il programma gira ottimizzato (python -O o certi pacchetti): il controllo
+sparisce senza avviso e il codice va avanti come se la condizione fosse vera. Nei collaudi va benissimo; nel
+codice del programma no.
+"""
+correggi = """
+Nel codice del programma sostituire assert con un if che solleva un'eccezione. Negli script di collaudo
+(tests/) assert e' il modo giusto: TCV non lo conta nel punteggio.
+"""
+linguaggio = "python"
+sbagliato = '''
+assert utente.e_amministratore, "permesso negato"
+cancella_tutto()
+'''
+corretto = '''
+if not utente.e_amministratore:
+    raise PermissionError("permesso negato")
+cancella_tutto()
+'''
+anche = ["ruff/S101"]
+
+# ------------------------------------------------------------------ programmi esterni
+
+[B607]
+titolo = "Programma avviato senza il percorso completo"
+significa = """
+Il codice avvia un programma esterno indicandolo solo per nome (per esempio "git" o "ffmpeg") invece che con il
+percorso completo del file.
+"""
+perche = """
+Il sistema cerca quel nome nelle cartelle del PATH e, su Windows, anche nella cartella corrente: se qualcuno
+riesce a mettere li' un file con lo stesso nome (un finto git.exe dentro un progetto scaricato), parte quello al
+posto del programma vero. Nei programmi che girano solo sul proprio computer e' quasi sempre un falso allarme.
+"""
+correggi = """
+Trovare il percorso completo con shutil.which, controllare che esista e usare quello. Se il nome e' fisso e il
+programma gira solo in cartelle tue, si puo' ignorare con una soppressione motivata (tcv soppressioni.aggiungi,
+oppure il commento # tcv: ignore[B607] seguito dal motivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+subprocess.run(["git", "status"], check=True)
+'''
+corretto = '''
+git = shutil.which("git")
+if git is None:
+    raise RuntimeError("git non e' installato")
+subprocess.run([git, "status"], check=True)
+'''
+anche = ["ruff/S607"]
+
+[B603]
+titolo = "Programma esterno avviato: controllare cosa gli si passa"
+significa = """
+Il codice avvia un programma con subprocess passando una lista di argomenti, senza shell. Bandit lo segnala
+sempre, come promemoria: controllare da dove arrivano il programma e gli argomenti.
+"""
+perche = """
+Senza shell non si possono aggiungere comandi con ; o && (ed e' il modo giusto di avviare un programma), ma se
+il nome del programma o gli argomenti arrivano da fuori (un modulo, un file, la rete) e' chi li sceglie a
+decidere cosa viene eseguito. Con programma e argomenti fissi, o presi da un elenco, e' un falso allarme: scatta
+su quasi ogni chiamata a subprocess.
+"""
+correggi = """
+Controllare che il programma sia fisso o scelto da un elenco, e che un argomento esterno non possa diventare
+un'opzione (un nome di file che inizia con - viene letto come opzione: mettergli davanti ./). Se tutto e' fisso
+o controllato, ignorare con una soppressione motivata (tcv soppressioni.aggiungi, oppure il commento
+# tcv: ignore[B603] seguito dal motivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+programma = richiesta["programma"]   # arriva da fuori
+subprocess.run([programma, "--version"])
+'''
+corretto = '''
+PROGRAMMI = {"git": "git", "node": "node"}
+programma = PROGRAMMI[richiesta["programma"]]   # solo nomi conosciuti
+subprocess.run([programma, "--version"], check=True)  # tcv: ignore[B603] programma da un elenco fisso
+'''
+anche = ["ruff/S603"]
+
+[B404]
+titolo = "Uso del modulo subprocess"
+significa = """
+Il file importa subprocess, il modulo che avvia altri programmi. E' solo un promemoria: l'import da solo non e'
+un difetto.
+"""
+perche = """
+Dove si avviano programmi esterni c'e' il rischio che dati arrivati da fuori finiscano nel comando (command
+injection). Pero' i punti da guardare sono le chiamate (segnalate a parte come B602, B603, B607), non l'import.
+"""
+correggi = """
+Sull'import non c'e' niente da correggere. Controllare le chiamate a subprocess del file; se sono a posto,
+ignorare questa segnalazione con una soppressione motivata (tcv soppressioni.aggiungi, oppure il commento
+# tcv: ignore[B404] seguito dal motivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+import subprocess
+'''
+corretto = '''
+import subprocess  # tcv: ignore[B404] solo comandi fissi, controllati uno per uno
+'''
+anche = ["ruff/S404"]
+
+[B602]
+titolo = "Comando eseguito attraverso la shell (shell=True)"
+significa = """
+Il codice avvia un comando con subprocess e shell=True: il testo del comando viene letto dalla shell del sistema
+(cmd.exe su Windows, sh su Linux e macOS).
+"""
+perche = """
+La shell interpreta i caratteri speciali (; && | > e altri). Se nel testo finisce un dato arrivato da fuori, per
+esempio un nome di file come "foto.png & del /q *", chi lo sceglie puo' eseguire qualunque comando. Con un comando
+tutto fisso il rischio e' basso, e bandit lo segnala con gravita' bassa.
+"""
+correggi = """
+Passare il comando come lista di argomenti e togliere shell=True: ogni argomento arriva al programma cosi' com'e',
+senza interpretazioni. Se la shell serve davvero (pipe, comandi interni di cmd), proteggere ogni valore esterno
+(shlex.quote su Linux e macOS) e segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+subprocess.run(f"convert {nome_file} anteprima.png", shell=True)
+'''
+corretto = '''
+subprocess.run(["convert", nome_file, "anteprima.png"], check=True)
+'''
+anche = ["ruff/S602"]
+
+[B604]
+titolo = "Funzione chiamata con shell=True"
+significa = """
+Una funzione che non e' di subprocess riceve shell=True: probabilmente passa il comando alla shell del sistema.
+"""
+perche = """
+Come per subprocess con shell=True: se nel testo del comando finiscono dati arrivati da fuori, chi li sceglie
+puo' aggiungere altri comandi con ; o && e farli eseguire.
+"""
+correggi = """
+Togliere shell=True e passare il comando come lista di argomenti, se la funzione lo permette. Altrimenti
+controllare che il testo del comando sia fisso e segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+esegui(f"git log {ramo}", shell=True)
+'''
+corretto = '''
+esegui(["git", "log", ramo])
+'''
+anche = ["ruff/S604"]
+
+[B605]
+titolo = "Comando eseguito con os.system o os.popen"
+significa = """
+Il codice avvia un comando con os.system, os.popen o una funzione simile: passano sempre dalla shell del sistema.
+"""
+perche = """
+La shell interpreta i caratteri speciali: se nel testo del comando finisce un dato arrivato da fuori (un nome di
+host, un file), chi lo sceglie puo' aggiungere altri comandi. Con un comando del tutto fisso il rischio e' basso.
+"""
+correggi = """
+Usare subprocess.run con una lista di argomenti, senza shell. E' anche piu' comodo: si ottengono il codice di
+uscita, l'output e gli errori.
+"""
+linguaggio = "python"
+sbagliato = '''
+os.system(f"ping -c 1 {host}")
+'''
+corretto = '''
+subprocess.run(["ping", "-c", "1", host], check=True)
+'''
+anche = ["ruff/S605"]
+
+[B606]
+titolo = "Programma o file aperto senza shell: controllare cosa si apre"
+significa = """
+Il codice avvia un programma o apre un file con una funzione di os che non usa la shell (os.startfile, os.execv,
+os.spawnv e simili). Bandit lo segnala come promemoria.
+"""
+perche = """
+Non c'e' il rischio di comandi aggiunti con ; o &&, ma se il percorso arriva da fuori e' da fuori che si decide
+cosa viene eseguito. Su Windows os.startfile apre il file con il programma associato: se il file e' un .exe o un
+.bat, lo esegue.
+"""
+correggi = """
+Controllare che il percorso sia fisso, o che l'estensione sia in un elenco di tipi permessi (pdf, immagini,
+testo). Fatto il controllo, segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+os.startfile(percorso_ricevuto)
+'''
+corretto = '''
+if Path(percorso_ricevuto).suffix.lower() not in {".pdf", ".png", ".txt"}:
+    raise ValueError("tipo di file non permesso")
+os.startfile(percorso_ricevuto)  # tcv: ignore[B606] estensione controllata sopra
+'''
+anche = ["ruff/S606"]
+
+[B609]
+titolo = "Comando con * passato alla shell"
+significa = """
+Un comando come tar, chmod, chown o rsync viene eseguito attraverso la shell con un * al posto dei file.
+"""
+perche = """
+La shell sostituisce * con i nomi dei file della cartella. Un file chiamato come un'opzione (per tar, per
+esempio, un nome che inizia con --checkpoint-action) viene letto come opzione: chi puo' creare file in quella
+cartella puo' far eseguire comandi.
+"""
+correggi = """
+Costruire la lista dei file in Python con glob, con ./ davanti (cosi' nessun nome puo' sembrare un'opzione), e
+avviare il programma senza shell.
+"""
+linguaggio = "python"
+sbagliato = '''
+os.system("tar cf archivio.tar *")
+'''
+corretto = '''
+subprocess.run(["tar", "cf", "archivio.tar", *glob.glob("./*")], check=True)
+'''
+anche = ["ruff/S609"]
+
+[B601]
+titolo = "Comando eseguito su un server remoto (paramiko)"
+significa = """
+Il codice esegue un comando su un altro computer con exec_command di paramiko. Bandit lo segnala sempre, per
+ricordare di controllare il testo del comando.
+"""
+perche = """
+Il comando viene letto dalla shell del server: se contiene dati arrivati da fuori, chi li sceglie puo' aggiungere
+altri comandi con ; o && e farli girare sul server.
+"""
+correggi = """
+Proteggere ogni valore inserito nel comando con shlex.quote, oppure accettare solo valori da un elenco. Fatto il
+controllo, segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+client.exec_command(f"ls -l {cartella}")
+'''
+corretto = '''
+client.exec_command(f"ls -l {shlex.quote(cartella)}")  # tcv: ignore[B601] valore protetto da shlex.quote
+'''
+anche = ["ruff/S601"]
+
+# ------------------------------------------------------------------ codice eseguito da testo e dati
+
+[B102]
+titolo = "Codice eseguito con exec"
+significa = """
+Il codice usa exec, che esegue come codice Python un testo costruito mentre il programma gira.
+"""
+perche = """
+Se una parte di quel testo arriva da fuori (un modulo, un file, un messaggio), chi la scrive puo' far eseguire
+qualunque cosa al programma: leggere o cancellare file, scaricare altri programmi. Anche quando il testo e'
+interno, exec rende il codice difficile da leggere e da controllare.
+"""
+correggi = """
+Quasi sempre si puo' fare a meno di exec: un dizionario che associa nomi a funzioni, getattr su un oggetto
+preciso, ast.literal_eval per leggere valori (numeri, liste, dizionari) scritti come testo, json per i dati.
+"""
+linguaggio = "python"
+sbagliato = '''
+exec(f"risultato = {operazione}(a, b)")
+'''
+corretto = '''
+OPERAZIONI = {"somma": operator.add, "prodotto": operator.mul}
+risultato = OPERAZIONI[operazione](a, b)
+'''
+anche = ["ruff/S102"]
+
+[B307]
+titolo = "Testo calcolato con eval"
+significa = """
+Il codice usa eval, che calcola come espressione Python un testo costruito mentre il programma gira.
+"""
+perche = """
+Se il testo arriva da fuori, chi lo scrive puo' far eseguire qualunque cosa: un'espressione come
+__import__("os").system("...") avvia un comando sul computer. Anche quando ci si aspetta "solo numeri", basta un
+controllo dimenticato.
+"""
+correggi = """
+Per leggere valori scritti come testo (numeri, liste, dizionari) usare ast.literal_eval, che accetta solo valori
+e mai chiamate di funzione; per i dati usare json.loads.
+"""
+linguaggio = "python"
+sbagliato = '''
+valore = eval(testo)
+'''
+corretto = '''
+valore = ast.literal_eval(testo)
+'''
+anche = ["ruff/S307"]
+
+[B301]
+titolo = "Dati riletti con pickle (puo' eseguire codice)"
+significa = """
+Il codice rilegge dati con pickle.load o pickle.loads (o con dill, shelve, jsonpickle, pandas.read_pickle).
+"""
+perche = """
+Un file pickle non contiene solo dati: rileggerlo puo' eseguire codice scelto da chi l'ha creato. Un file pickle
+scaricato, ricevuto o modificabile da altri puo' fare qualunque cosa sul computer. Rileggere file creati dal
+programma stesso, in una cartella sua, e' accettabile.
+"""
+correggi = """
+Per dati semplici usare json (o csv). Se pickle serve davvero (una cache propria, un modello), caricare solo file
+creati dal programma, mai file ricevuti, e segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+with open("impostazioni.pkl", "rb") as f:
+    impostazioni = pickle.load(f)
+'''
+corretto = '''
+with open("impostazioni.json", encoding="utf-8") as f:
+    impostazioni = json.load(f)
+'''
+anche = ["ruff/S301"]
+
+[B403]
+titolo = "Uso del modulo pickle"
+significa = """
+Il file importa pickle (o cPickle, dill, shelve), il modulo che salva e rilegge oggetti Python. E' il promemoria
+all'import; le letture sono segnalate a parte come B301.
+"""
+perche = """
+Rileggere un file pickle esegue codice: un file preparato da qualcun altro puo' fare qualunque cosa sul computer
+(cancellare file, installare programmi). Salvare e rileggere i propri file in una cartella del programma va bene;
+il pericolo sono i file che arrivano da fuori o che altri possono modificare.
+"""
+correggi = """
+Per dati semplici (numeri, testi, liste, dizionari) usare json. Se pickle serve davvero, rileggere solo file
+creati dal programma stesso e segnare l'import con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+import pickle
+'''
+corretto = '''
+import json
+'''
+anche = ["ruff/S403"]
+
+[B302]
+titolo = "Dati riletti con marshal"
+significa = """
+Il codice rilegge dati con marshal.load o marshal.loads.
+"""
+perche = """
+marshal e' il formato interno con cui Python salva il codice compilato: non e' pensato per dati che arrivano da
+fuori, e un file preparato apposta puo' mandare in crash l'interprete. Non e' nemmeno garantito che una versione
+di Python legga cio' che ha scritto un'altra.
+"""
+correggi = """
+Usare json per salvare e rileggere dati.
+"""
+linguaggio = "python"
+sbagliato = '''
+dati = marshal.loads(contenuto)
+'''
+corretto = '''
+dati = json.loads(contenuto)
+'''
+anche = ["ruff/S302"]
+
+[B506]
+titolo = "YAML letto con yaml.load"
+significa = """
+Il codice legge YAML con yaml.load senza il caricatore sicuro (SafeLoader).
+"""
+perche = """
+Con il caricatore completo, un file YAML puo' contenere istruzioni che creano oggetti Python ed eseguono codice:
+un file preparato apposta puo' fare qualunque cosa sul computer.
+"""
+correggi = """
+Usare yaml.safe_load, che legge solo dati (testi, numeri, liste, dizionari).
+"""
+linguaggio = "python"
+sbagliato = '''
+config = yaml.load(testo, Loader=yaml.Loader)
+'''
+corretto = '''
+config = yaml.safe_load(testo)
+'''
+anche = ["ruff/S506"]
+
+[B612]
+titolo = "Configurazione del log accettata dalla rete"
+significa = """
+Il codice chiama logging.config.listen, che apre una porta e accetta nuove configurazioni del log da chiunque si
+colleghi.
+"""
+perche = """
+Una configurazione del log puo' contenere riferimenti a codice Python che viene eseguito: chi riesce a collegarsi
+a quella porta puo' far eseguire codice al programma.
+"""
+correggi = """
+Non usare listen, oppure passare una funzione verify= che accetta solo configurazioni firmate o comunque fidate.
+"""
+linguaggio = "python"
+sbagliato = '''
+ascoltatore = logging.config.listen(9999)
+'''
+corretto = '''
+ascoltatore = logging.config.listen(9999, verify=controlla_firma)
+'''
+anche = ["ruff/S612"]
+
+# ------------------------------------------------------------------ rete
+
+[B310]
+titolo = "Indirizzo aperto con urllib senza controllare lo schema"
+significa = """
+Il codice apre un indirizzo con urllib.request.urlopen (o urlretrieve). Queste funzioni accettano non solo
+http:// e https://, ma anche file:// e altri schemi.
+"""
+perche = """
+Se l'indirizzo arriva da fuori, chi lo sceglie puo' scrivere file:///etc/passwd (o il percorso di un file di
+Windows) e far leggere al programma un file del computer, che magari poi viene mostrato o inviato. Con un
+indirizzo fisso scritto nel codice e' un falso allarme.
+"""
+correggi = """
+Prima di aprire l'indirizzo controllare che lo schema sia http o https (con urllib.parse.urlparse), poi segnare
+la riga con il motivo. In alternativa usare una libreria che accetta solo http e https, come requests o httpx.
+"""
+linguaggio = "python"
+sbagliato = '''
+with urllib.request.urlopen(url) as risposta:
+    dati = risposta.read()
+'''
+corretto = '''
+if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+    raise ValueError("sono permessi solo indirizzi http e https")
+with urllib.request.urlopen(url, timeout=10) as risposta:  # tcv: ignore[B310] schema controllato sopra
+    dati = risposta.read()
+'''
+anche = ["ruff/S310"]
+
+[B113]
+titolo = "Richiesta di rete senza tempo massimo (timeout)"
+significa = """
+Il codice fa una richiesta con requests (o httpx) senza l'argomento timeout.
+"""
+perche = """
+Senza timeout, se il server non risponde la richiesta aspetta per sempre: il programma resta bloccato, un bot
+smette di funzionare senza dare errori, un servizio esaurisce le connessioni. Chi controlla il server puo'
+bloccarti anche di proposito.
+"""
+correggi = """
+Aggiungere sempre timeout= con un numero di secondi adatto (per esempio 10, o di piu' per i download grandi).
+"""
+linguaggio = "python"
+sbagliato = '''
+risposta = requests.get(url)
+'''
+corretto = '''
+risposta = requests.get(url, timeout=10)
+'''
+anche = ["ruff/S113"]
+
+[B104]
+titolo = "Server in ascolto su tutte le reti (0.0.0.0)"
+significa = """
+Il codice mette un server in ascolto sull'indirizzo 0.0.0.0, cioe' su tutte le schede di rete del computer.
+"""
+perche = """
+Il servizio diventa raggiungibile da ogni altro dispositivo della rete (il Wi-Fi di casa, dell'ufficio, di un
+bar), non solo dal tuo computer. Se non ha una password, o ha un pannello di controllo, chiunque sia nella stessa
+rete puo' usarlo.
+"""
+correggi = """
+Se il servizio serve solo sul tuo computer (un'app locale, un pannello, un motore) usare 127.0.0.1. In un
+container Docker 0.0.0.0 e' normale: li' si limita l'accesso pubblicando la porta solo sul computer
+(-p 127.0.0.1:8000:8000) e si ignora la segnalazione con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+app.run(host="0.0.0.0", port=8000)
+'''
+corretto = '''
+app.run(host="127.0.0.1", port=8000)
+'''
+anche = ["ruff/S104"]
+
+[B201]
+titolo = "Flask avviato in modalita' debug"
+significa = """
+L'app Flask parte con debug=True.
+"""
+perche = """
+In modalita' debug, quando c'e' un errore Flask mostra nel browser una console da cui si puo' eseguire codice
+Python sul server. Se l'app e' raggiungibile da altri computer, chi provoca un errore puo' prendere il controllo
+della macchina.
+"""
+correggi = """
+Attivare il debug solo durante lo sviluppo, con una variabile d'ambiente, e mai su un server raggiungibile da
+altri.
+"""
+linguaggio = "python"
+sbagliato = '''
+app.run(debug=True)
+'''
+corretto = '''
+app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
+'''
+anche = ["ruff/S201"]
+
+[B312]
+titolo = "Connessione Telnet (non cifrata)"
+significa = """
+Il codice usa telnetlib per collegarsi a un altro computer o a un dispositivo.
+"""
+perche = """
+Telnet manda tutto in chiaro, password comprese: chiunque sia sulla stessa rete puo' leggerle. Il modulo
+telnetlib e' stato anche tolto da Python 3.13: il codice che lo usa non parte sulle versioni nuove.
+"""
+correggi = """
+Usare SSH, per esempio con la libreria paramiko, controllando la chiave del server.
+"""
+linguaggio = "python"
+sbagliato = '''
+sessione = telnetlib.Telnet("router.locale")
+'''
+corretto = '''
+client = paramiko.SSHClient()
+client.load_system_host_keys()
+client.connect("router.locale", username="admin")
+'''
+anche = ["ruff/S312"]
+
+[B321]
+titolo = "Trasferimento file con FTP"
+significa = """
+Il codice usa ftplib per collegarsi a un server FTP.
+"""
+perche = """
+FTP manda nome utente, password e file in chiaro: chi e' sulla stessa rete (un Wi-Fi pubblico, una rete
+aziendale) puo' leggerli o cambiarli durante il trasferimento. Bandit segnala ogni uso di ftplib, anche FTP_TLS,
+che invece cifra.
+"""
+correggi = """
+Preferire SFTP (per esempio con paramiko) o HTTPS. Se il server accetta solo FTP, usare ftplib.FTP_TLS con
+prot_p(), che cifra anche i file, e segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+ftp = ftplib.FTP("ftp.esempio.it")
+ftp.login("utente", password)
+'''
+corretto = '''
+ftp = ftplib.FTP_TLS("ftp.esempio.it")  # tcv: ignore[B321] FTP_TLS: connessione cifrata
+ftp.login("utente", password)
+ftp.prot_p()
+'''
+anche = ["ruff/S321"]
+
+[B507]
+titolo = "Connessione SSH che accetta qualunque server"
+significa = """
+Il codice usa paramiko con AutoAddPolicy (o WarningPolicy): accetta la chiave di un server mai visto senza
+controllarla.
+"""
+perche = """
+Il controllo della chiave e' cio' che garantisce di parlare con il server giusto. Senza, chi si mette in mezzo
+alla connessione puo' fingersi il server e ricevere password e comandi.
+"""
+correggi = """
+Caricare le chiavi conosciute (load_system_host_keys, o un file known_hosts del programma) e lasciare la
+politica predefinita, che rifiuta i server sconosciuti. La prima volta, aggiungere la chiave del server
+collegandosi a mano con ssh.
+"""
+linguaggio = "python"
+sbagliato = '''
+client = paramiko.SSHClient()
+client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+client.connect("server.esempio.it", username="utente")
+'''
+corretto = '''
+client = paramiko.SSHClient()
+client.load_system_host_keys()
+client.connect("server.esempio.it", username="utente")
+'''
+anche = ["ruff/S507"]
+
+# ------------------------------------------------------------------ certificati e TLS
+
+[B501]
+titolo = "Richiesta HTTPS con il controllo del certificato spento"
+significa = """
+Il codice fa una richiesta con verify=False (requests, httpx): il certificato del server non viene controllato.
+"""
+perche = """
+Il certificato e' cio' che dimostra che dall'altra parte c'e' davvero il server giusto. Senza controllo, chi si
+mette in mezzo alla connessione (un Wi-Fi pubblico, una rete compromessa) puo' fingersi il server, leggere e
+cambiare tutto: password, token, dati scaricati.
+"""
+correggi = """
+Togliere verify=False. Se il server usa un certificato fatto in casa, passare il file di quel certificato
+(verify="certificato-server.pem") invece di spegnere il controllo. Se un errore di certificato compare
+all'improvviso, e' proprio il caso in cui il controllo ti sta proteggendo.
+"""
+linguaggio = "python"
+sbagliato = '''
+risposta = requests.get(url, verify=False, timeout=10)
+'''
+corretto = '''
+risposta = requests.get(url, timeout=10)
+'''
+anche = ["ruff/S501"]
+
+[B323]
+titolo = "Contesto SSL che non controlla il certificato"
+significa = """
+Il codice crea un contesto SSL con ssl._create_unverified_context, che non controlla il certificato del server.
+"""
+perche = """
+Senza controllo del certificato, chi si mette in mezzo alla connessione puo' fingersi il server, leggere e
+cambiare tutto cio' che passa: password, token, dati scaricati.
+"""
+correggi = """
+Usare ssl.create_default_context(). Se il server usa un certificato fatto in casa, indicare quel certificato con
+cafile= invece di spegnere il controllo.
+"""
+linguaggio = "python"
+sbagliato = '''
+contesto = ssl._create_unverified_context()
+'''
+corretto = '''
+contesto = ssl.create_default_context()
+'''
+anche = ["ruff/S323"]
+
+[B502]
+titolo = "Versione vecchia e insicura di SSL/TLS"
+significa = """
+Il codice chiede esplicitamente una versione superata del protocollo delle connessioni cifrate: SSLv2, SSLv3,
+TLS 1.0 o TLS 1.1.
+"""
+perche = """
+Queste versioni hanno difetti noti che permettono di decifrare o alterare il traffico; i browser e i server
+moderni le rifiutano.
+"""
+correggi = """
+Lasciare scegliere a Python con ssl.create_default_context(), eventualmente fissando il minimo a TLS 1.2.
+"""
+linguaggio = "python"
+sbagliato = '''
+sicuro = ssl.wrap_socket(sock, ssl_version=ssl.PROTOCOL_TLSv1)
+'''
+corretto = '''
+contesto = ssl.create_default_context()
+contesto.minimum_version = ssl.TLSVersion.TLSv1_2
+sicuro = contesto.wrap_socket(sock, server_hostname="esempio.it")
+'''
+anche = ["ruff/S502"]
+
+[B503]
+titolo = "Versione insicura di SSL/TLS come valore predefinito"
+significa = """
+Una funzione ha come valore predefinito di un parametro una versione superata del protocollo (SSLv2, SSLv3,
+TLS 1.0, TLS 1.1).
+"""
+perche = """
+Chi chiama la funzione senza quel parametro usa, senza saperlo, una connessione che si puo' decifrare.
+"""
+correggi = """
+Usare come predefinito ssl.PROTOCOL_TLS_CLIENT, che sceglie la versione migliore, o meglio creare il contesto
+con ssl.create_default_context().
+"""
+linguaggio = "python"
+sbagliato = '''
+def connetti(host, versione=ssl.PROTOCOL_TLSv1):
+    ...
+'''
+corretto = '''
+def connetti(host, versione=ssl.PROTOCOL_TLS_CLIENT):
+    ...
+'''
+anche = ["ruff/S503"]
+
+[B504]
+titolo = "Connessione SSL senza versione indicata"
+significa = """
+Il codice usa ssl.wrap_socket senza indicare la versione del protocollo.
+"""
+perche = """
+Con le versioni vecchie di Python il predefinito accettava anche protocolli insicuri (SSLv3, TLS 1.0). In piu'
+ssl.wrap_socket e' stata tolta da Python 3.12: il codice che la usa non parte sulle versioni nuove.
+"""
+correggi = """
+Creare un contesto con ssl.create_default_context() e usare il suo wrap_socket.
+"""
+linguaggio = "python"
+sbagliato = '''
+sicuro = ssl.wrap_socket(sock)
+'''
+corretto = '''
+contesto = ssl.create_default_context()
+sicuro = contesto.wrap_socket(sock, server_hostname="esempio.it")
+'''
+anche = ["ruff/S504"]
+
+# ------------------------------------------------------------------ crittografia
+
+[B303]
+titolo = "Funzione di hash debole (MD5, SHA1) da una libreria di crittografia"
+significa = """
+Il codice usa MD2, MD4, MD5 o SHA1 tramite pycryptodome (Crypto.Hash) o la libreria cryptography.
+"""
+perche = """
+Per questi algoritmi si possono costruire due contenuti diversi con la stessa impronta (collisione), e per le
+password si provano miliardi di tentativi al secondo. Una firma o un controllo di integrita' fatti cosi' si
+possono falsificare.
+"""
+correggi = """
+Usare SHA-256 o superiore. Per le password usare una funzione fatta apposta (hashlib.scrypt, argon2, bcrypt). Se
+l'hash serve solo come etichetta (il nome di un file in cache, trovare doppioni) si puo' ignorare con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+from Crypto.Hash import MD5
+impronta = MD5.new(dati).hexdigest()
+'''
+corretto = '''
+from Crypto.Hash import SHA256
+impronta = SHA256.new(dati).hexdigest()
+'''
+anche = ["ruff/S303"]
+
+[B324]
+titolo = "MD5 o SHA1 usati con hashlib"
+significa = """
+Il codice calcola un hash MD4, MD5 o SHA1 con hashlib (hashlib.md5, hashlib.sha1, hashlib.new("md5")) senza dire
+che non serve per la sicurezza.
+"""
+perche = """
+Per questi algoritmi si possono costruire contenuti diversi con la stessa impronta, e le password si indovinano a
+miliardi di tentativi al secondo: per firme, password o controlli contro modifiche volute sono insicuri. Per usi
+che non riguardano la sicurezza (il nome di un file in cache, trovare doppioni) vanno bene.
+"""
+correggi = """
+Per la sicurezza usare hashlib.sha256 o superiore; per le password hashlib.scrypt o una libreria apposta (argon2,
+bcrypt). Se l'hash serve solo come etichetta, dirlo con usedforsecurity=False: la segnalazione sparisce e chi
+legge il codice capisce perche'.
+"""
+linguaggio = "python"
+sbagliato = '''
+firma = hashlib.md5(dati).hexdigest()
+'''
+corretto = '''
+firma = hashlib.sha256(dati).hexdigest()
+'''
+anche = ["ruff/S324"]
+
+[B304]
+titolo = "Cifratura con un algoritmo debole"
+significa = """
+Il codice cifra con un algoritmo superato: DES, Triple DES, RC2, RC4 (ARC4), Blowfish, IDEA, CAST5, SEED o XOR.
+"""
+perche = """
+Questi algoritmi si rompono in tempi ragionevoli o hanno difetti noti: chi ottiene i dati cifrati puo' riuscire a
+leggerli.
+"""
+correggi = """
+Usare AES in modalita' GCM (o ChaCha20-Poly1305), che cifra e controlla anche che i dati non siano stati
+modificati.
+"""
+linguaggio = "python"
+sbagliato = '''
+from Crypto.Cipher import DES
+cifrario = DES.new(chiave, DES.MODE_CBC, iv)
+'''
+corretto = '''
+from Crypto.Cipher import AES
+cifrario = AES.new(chiave, AES.MODE_GCM)
+'''
+anche = ["ruff/S304"]
+
+[B305]
+titolo = "Cifratura in modalita' ECB"
+significa = """
+Il codice cifra in modalita' ECB (modes.ECB della libreria cryptography).
+"""
+perche = """
+In ECB ogni blocco di dati uguale diventa lo stesso blocco cifrato: dai dati cifrati si vedono le ripetizioni e
+la struttura (l'esempio classico e' un'immagine che resta riconoscibile anche dopo la cifratura).
+"""
+correggi = """
+Usare una modalita' moderna come GCM: il modo piu' semplice e' AESGCM della libreria cryptography, con un nonce
+(numero usato una volta sola) casuale e nuovo per ogni messaggio.
+"""
+linguaggio = "python"
+sbagliato = '''
+cifrario = Cipher(algorithms.AES(chiave), modes.ECB())
+'''
+corretto = '''
+nonce = os.urandom(12)
+cifrato = AESGCM(chiave).encrypt(nonce, dati, None)
+'''
+anche = ["ruff/S305"]
+
+[B505]
+titolo = "Chiave crittografica troppo corta"
+significa = """
+Il codice genera una chiave RSA o DSA di meno di 2048 bit, o una chiave a curva ellittica di meno di 224 bit.
+"""
+perche = """
+Chiavi cosi' corte si possono rompere con una potenza di calcolo alla portata di molti: chi ci riesce legge i
+dati cifrati o firma al tuo posto.
+"""
+correggi = """
+Usare almeno 2048 bit per RSA (meglio 3072), oppure una curva moderna (Ed25519, P-256).
+"""
+linguaggio = "python"
+sbagliato = '''
+chiave = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+'''
+corretto = '''
+chiave = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+'''
+anche = ["ruff/S505"]
+
+[B311]
+titolo = "Numeri casuali non adatti alla sicurezza"
+significa = """
+Il codice usa il modulo random (random.random, randint, choice, shuffle...).
+"""
+perche = """
+I numeri di random sembrano casuali ma sono prevedibili: chi vede abbastanza valori puo' ricostruire i
+successivi. Per password, codici di accesso, token o link segreti e' un problema vero. Per giochi, simulazioni,
+backtest, mescolare una lista o scegliere un colore va benissimo: li' e' un falso allarme.
+"""
+correggi = """
+Per tutto cio' che deve restare segreto usare il modulo secrets (secrets.token_urlsafe, secrets.choice). Se l'uso
+non ha niente a che fare con la sicurezza, ignorare con una soppressione motivata (tcv soppressioni.aggiungi,
+oppure il commento # tcv: ignore[B311] seguito dal motivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+codice = "".join(random.choice(string.ascii_letters) for _ in range(20))
+'''
+corretto = '''
+codice = secrets.token_urlsafe(20)
+'''
+anche = ["ruff/S311"]
+
+# ------------------------------------------------------------------ segreti scritti nel codice
+
+[B105]
+titolo = "Password scritta nel codice"
+significa = """
+Una stringa scritta nel codice viene assegnata a una variabile il cui nome fa pensare a una password o a un
+segreto (password, pwd, secret, token...).
+"""
+perche = """
+Chi legge il codice (su GitHub, in una copia del progetto, in un backup) legge anche la password, e una volta
+salvata in git resta nella storia anche se la si cancella. Bandit guarda solo il nome della variabile: scatta
+anche su valori innocui come TOKEN_URL = "https://...", e li' e' un falso allarme.
+"""
+correggi = """
+Leggere la password da una variabile d'ambiente o da un file escluso da git (un .env scritto nel .gitignore). Se
+e' gia' finita in git, cambiarla: quella vecchia va considerata pubblica. Se il valore non e' un segreto,
+ignorare con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+password = "<password vera>"
+'''
+corretto = '''
+password = os.environ["DB_PASSWORD"]
+'''
+anche = ["ruff/S105"]
+
+[B106]
+titolo = "Password scritta nel codice e passata a una funzione"
+significa = """
+Una funzione viene chiamata con un argomento dal nome da password (password=, secret=, token=...) scritto
+direttamente nel codice.
+"""
+perche = """
+Chi legge il codice legge anche la password, e una volta salvata in git resta nella storia anche se la si
+cancella.
+"""
+correggi = """
+Passare un valore letto da una variabile d'ambiente o da un file escluso da git. Se la password e' gia' finita
+in git, cambiarla.
+"""
+linguaggio = "python"
+sbagliato = '''
+conn = connetti(utente="admin", password="<password vera>")
+'''
+corretto = '''
+conn = connetti(utente="admin", password=os.environ["DB_PASSWORD"])
+'''
+anche = ["ruff/S106"]
+
+[B107]
+titolo = "Password come valore predefinito di una funzione"
+significa = """
+Un parametro di funzione dal nome da password ha come valore predefinito una password scritta nel codice.
+"""
+perche = """
+Se chi chiama la funzione dimentica il parametro, il programma usa in silenzio quella password, che e' visibile a
+chiunque legga il codice.
+"""
+correggi = """
+Mettere None come valore predefinito e, quando manca, leggere la password da una variabile d'ambiente.
+"""
+linguaggio = "python"
+sbagliato = '''
+def connetti(utente, password="<password vera>"):
+    ...
+'''
+corretto = '''
+def connetti(utente, password=None):
+    password = password or os.environ["DB_PASSWORD"]
+    ...
+'''
+anche = ["ruff/S107"]
+
+# ------------------------------------------------------------------ file temporanei
+
+[B108]
+titolo = "File temporaneo in un percorso fisso (/tmp)"
+significa = """
+Il codice usa un percorso fisso dentro una cartella temporanea condivisa (/tmp, /var/tmp, /dev/shm).
+"""
+perche = """
+Su Linux e macOS quelle cartelle sono condivise fra tutti gli utenti del computer: un altro utente puo' creare
+prima quel file, o un collegamento con quel nome verso un file importante, e leggere o rovinare i dati del
+programma. Anche due copie del programma avviate insieme si sovrascrivono a vicenda.
+"""
+correggi = """
+Usare il modulo tempfile, che crea file e cartelle con un nome casuale e permessi solo per il proprietario
+(NamedTemporaryFile, mkstemp, TemporaryDirectory).
+"""
+linguaggio = "python"
+sbagliato = '''
+with open("/tmp/esportazione.csv", "w") as f:
+    f.write(dati)
+'''
+corretto = '''
+with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+    f.write(dati)
+'''
+anche = ["ruff/S108"]
+
+[B306]
+titolo = "File temporaneo creato con mktemp"
+significa = """
+Il codice usa tempfile.mktemp, che restituisce solo un nome di file libero, senza creare il file.
+"""
+perche = """
+Fra il momento in cui si ottiene il nome e quello in cui si crea il file, un altro programma puo' creare un file
+con quel nome (o un collegamento verso un file importante): il programma finisce per scrivere dove non dovrebbe.
+La funzione e' deprecata da anni proprio per questo.
+"""
+correggi = """
+Usare tempfile.NamedTemporaryFile o tempfile.mkstemp, che creano il file subito e in modo sicuro.
+"""
+linguaggio = "python"
+sbagliato = '''
+nome = tempfile.mktemp(suffix=".txt")
+with open(nome, "w") as f:
+    f.write(testo)
+'''
+corretto = '''
+with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+    f.write(testo)
+'''
+anche = ["ruff/S306"]
+
+# ------------------------------------------------------------------ errori ignorati
+
+[B110]
+titolo = "Errore ignorato in silenzio (except: pass)"
+significa = """
+Un blocco except che prende tutti gli errori (except: o except Exception:) contiene solo pass: se qualcosa va
+storto, il programma va avanti come se niente fosse.
+"""
+perche = """
+L'errore sparisce senza traccia: dati salvati a meta', un'impostazione non applicata, un file non cancellato, e
+nessuno lo sa. Quando poi qualcosa non funziona, non c'e' nessun indizio sul perche'. Bandit lo mette fra la
+sicurezza perche' nasconde anche i tentativi di attacco.
+"""
+correggi = """
+Se l'errore e' previsto e innocuo, dirlo con contextlib.suppress e l'eccezione precisa (per esempio
+FileNotFoundError): si legge meglio e non nasconde gli altri errori. Altrimenti scrivere un messaggio nel log o
+gestire il caso.
+"""
+linguaggio = "python"
+sbagliato = '''
+try:
+    os.remove(percorso_temporaneo)
+except Exception:
+    pass
+'''
+corretto = '''
+with contextlib.suppress(FileNotFoundError):
+    os.remove(percorso_temporaneo)
+'''
+anche = ["ruff/S110"]
+
+[B112]
+titolo = "Errore ignorato in silenzio dentro un ciclo (continue)"
+significa = """
+Un blocco except che prende tutti gli errori (except: o except Exception:) contiene solo continue: quando
+qualcosa va storto, il ciclo passa al giro dopo senza dire niente.
+"""
+perche = """
+L'errore sparisce senza traccia. Se succede sempre (un file che non si legge, una rete che non risponde) il
+programma sembra funzionare ma salta tutto, e non c'e' modo di accorgersene.
+"""
+correggi = """
+Prendere solo l'eccezione che ci si aspetta (non Exception) e scrivere almeno un messaggio nel log prima di
+continue, cosi' il problema resta visibile.
+"""
+linguaggio = "python"
+sbagliato = '''
+for nome in file:
+    try:
+        elabora(nome)
+    except Exception:
+        continue
+'''
+corretto = '''
+for nome in file:
+    try:
+        elabora(nome)
+    except OSError as errore:
+        log.warning("salto %s: %s", nome, errore)
+        continue
+'''
+anche = ["ruff/S112"]
+
+# ------------------------------------------------------------------ XML
+
+[B314]
+titolo = "XML letto con xml.etree, che non si difende dai file malevoli"
+significa = """
+Il codice legge XML con xml.etree.ElementTree (parse, fromstring, iterparse, XMLParser).
+"""
+perche = """
+Un file XML preparato apposta puo' far esplodere la memoria o il tempo di lettura (per esempio la "billion
+laughs": poche righe che diventano miliardi di caratteri). Con le versioni recenti di Python gli attacchi piu'
+noti sono gia' bloccati dalla libreria che legge l'XML (expat 2.4.1 o successiva); resta prudente per i file che
+arrivano da fuori. Per file scritti dal programma stesso e' un falso allarme.
+"""
+correggi = """
+Per XML che arriva da fuori (upload, rete, file di altri) usare defusedxml, che ha le stesse funzioni ma rifiuta
+i trucchi pericolosi: basta cambiare l'import. Per file propri si puo' ignorare con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+import xml.etree.ElementTree as ET
+radice = ET.fromstring(testo_ricevuto)
+'''
+corretto = '''
+import defusedxml.ElementTree as ET
+radice = ET.fromstring(testo_ricevuto)
+'''
+anche = ["ruff/S314"]
+
+[B405]
+titolo = "Uso di xml.etree per leggere XML"
+significa = """
+Il file importa xml.etree.ElementTree (o cElementTree). E' il promemoria all'import; le letture vere e proprie
+sono segnalate a parte come B313 e B314.
+"""
+perche = """
+Un file XML preparato apposta puo' far esplodere la memoria o il tempo di lettura. Con le versioni recenti di
+Python gli attacchi piu' noti sono gia' bloccati; resta prudente per l'XML che arriva da fuori.
+"""
+correggi = """
+Per XML che arriva da fuori importare defusedxml.ElementTree al posto di xml.etree.ElementTree: le funzioni sono
+le stesse. Se il modulo serve solo per scrivere XML o per leggere file propri, ignorare con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+import xml.etree.ElementTree as ET
+'''
+corretto = '''
+import defusedxml.ElementTree as ET
+'''
+anche = ["ruff/S405"]
+
+# ------------------------------------------------------------------ web: Django, Jinja2, Mako
+
+[B308]
+titolo = "HTML segnato come sicuro con mark_safe (Django)"
+significa = """
+Il codice usa mark_safe di Django, che dice al template di non proteggere quel testo.
+"""
+perche = """
+Se dentro c'e' un dato inserito da un utente (un nome, un commento), chi lo scrive puo' inserire uno script che
+gira nel browser di chi apre la pagina e, per esempio, ne ruba la sessione (cross-site scripting, XSS).
+"""
+correggi = """
+Usare format_html, che protegge i valori inseriti e lascia passare solo l'HTML scritto nel codice. Usare
+mark_safe solo su testo del tutto fisso.
+"""
+linguaggio = "python"
+sbagliato = '''
+etichetta = mark_safe(f"<b>{utente.nome}</b>")
+'''
+corretto = '''
+etichetta = format_html("<b>{}</b>", utente.nome)
+'''
+anche = ["ruff/S308"]
+
+[B703]
+titolo = "mark_safe di Django su un testo costruito con dei dati"
+significa = """
+Il codice usa mark_safe di Django su un testo costruito con delle variabili (f-string, format, +), non su un
+testo fisso.
+"""
+perche = """
+Se una di quelle variabili contiene un dato inserito da un utente, chi lo scrive puo' inserire uno script che
+gira nel browser di chi apre la pagina (cross-site scripting, XSS).
+"""
+correggi = """
+Usare format_html, che protegge i valori inseriti e lascia passare solo l'HTML scritto nel codice.
+"""
+linguaggio = "python"
+sbagliato = '''
+def collegamento(link, titolo):
+    return mark_safe(f"<a href='{link}'>{titolo}</a>")
+'''
+corretto = '''
+def collegamento(link, titolo):
+    return format_html("<a href='{}'>{}</a>", link, titolo)
+'''
+
+[B610]
+titolo = "Query Django con extra() e pezzi di SQL"
+significa = """
+Il codice usa il metodo extra() di Django passandogli pezzi di SQL scritti come testo.
+"""
+perche = """
+Se in quel testo finisce un dato arrivato da fuori, chi lo sceglie puo' cambiare la query e leggere o modificare
+dati (SQL injection). Django stesso sconsiglia extra().
+"""
+correggi = """
+Usare i metodi normali di Django (filter, exclude, annotate, le espressioni F e Q), che passano i valori come
+parametri.
+"""
+linguaggio = "python"
+sbagliato = '''
+utenti = Utente.objects.extra(where=[f"nome = '{nome}'"])
+'''
+corretto = '''
+utenti = Utente.objects.filter(nome=nome)
+'''
+anche = ["ruff/S610"]
+
+[B611]
+titolo = "SQL scritto a mano con RawSQL (Django)"
+significa = """
+Il codice usa RawSQL di Django con un testo SQL costruito mentre il programma gira, invece che con un testo fisso.
+"""
+perche = """
+Se nel testo finisce un dato arrivato da fuori, chi lo sceglie puo' cambiare la query e leggere o modificare dati
+(SQL injection).
+"""
+correggi = """
+Scrivere il testo SQL fisso, con %s al posto dei valori, e passare i valori nella lista dei parametri.
+"""
+linguaggio = "python"
+sbagliato = '''
+n = RawSQL(f"SELECT COUNT(*) FROM ordini WHERE utente_id = {uid}", [])
+'''
+corretto = '''
+n = RawSQL("SELECT COUNT(*) FROM ordini WHERE utente_id = %s", [uid])
+'''
+anche = ["ruff/S611"]
+
+[B701]
+titolo = "Template Jinja2 senza protezione dell'HTML"
+significa = """
+Il codice crea un ambiente Jinja2 senza autoescape, o con autoescape=False.
+"""
+perche = """
+Senza autoescape i valori inseriti nel template finiscono nella pagina cosi' come sono: un nome o un commento con
+dentro uno script viene eseguito nel browser di chi apre la pagina (cross-site scripting, XSS).
+"""
+correggi = """
+Attivare autoescape, per esempio con select_autoescape(), che lo applica ai file .html e .xml. Per testi che non
+sono HTML (email di solo testo, file di configurazione) si puo' ignorare con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+env = Environment(loader=FileSystemLoader("modelli"))
+'''
+corretto = '''
+env = Environment(loader=FileSystemLoader("modelli"), autoescape=select_autoescape())
+'''
+anche = ["ruff/S701"]
+
+[B702]
+titolo = "Template Mako (non protegge l'HTML)"
+significa = """
+Il codice usa i template Mako, che di base non proteggono i valori inseriti nell'HTML.
+"""
+perche = """
+Un valore con dentro uno script finisce nella pagina cosi' com'e' e viene eseguito nel browser di chi la apre
+(cross-site scripting, XSS).
+"""
+correggi = """
+Passare a Jinja2 con autoescape attivo, oppure aggiungere a ogni Template di Mako default_filters=["h"] (che
+protegge l'HTML) e segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+pagina = Template(testo_modello).render(nome=nome)
+'''
+corretto = '''
+pagina = Environment(autoescape=True).from_string(testo_modello).render(nome=nome)
+'''
+anche = ["ruff/S702"]
+
+[B103]
+titolo = "Permessi dei file troppo larghi"
+significa = """
+Il codice cambia i permessi di un file o di una cartella (os.chmod) dando lettura, scrittura o esecuzione a
+tutti gli utenti del computer, o al gruppo.
+"""
+perche = """
+Un altro utente o un altro programma sullo stesso computer puo' leggere dati riservati, oppure cambiare il file:
+se e' uno script o una configurazione che il programma usa, puo' fargli eseguire cio' che vuole.
+"""
+correggi = """
+Dare solo i permessi che servono, di solito solo al proprietario: 0o600 per un file di dati, 0o700 per uno
+script o una cartella. Se il file contiene segreti, crearlo gia' con quei permessi invece di cambiarli dopo.
+"""
+linguaggio = "python"
+sbagliato = '''
+os.chmod("chiave.pem", 0o777)
+'''
+corretto = '''
+os.chmod("chiave.pem", 0o600)
+'''
+anche = ["ruff/S103"]
+
+[B202]
+titolo = "Archivio estratto senza controllare i percorsi"
+significa = """
+Il codice estrae un archivio tar (tarfile.extractall) senza controllare i nomi dei file che contiene.
+"""
+perche = """
+Un archivio preparato apposta puo' contenere nomi come ../../.bashrc o percorsi assoluti: estraendolo, i file
+finiscono fuori dalla cartella scelta e sostituiscono file del sistema o del programma (path traversal).
+Anche i collegamenti simbolici dentro l'archivio possono puntare fuori.
+"""
+correggi = """
+Con Python 3.12 o successivo passare filter="data", che rifiuta percorsi assoluti, .. e collegamenti pericolosi.
+Con versioni piu' vecchie controllare ogni membro prima di estrarlo: il percorso finale, risolto, deve stare
+dentro la cartella di destinazione. Estrarre solo archivi di cui ci si fida.
+"""
+linguaggio = "python"
+sbagliato = '''
+with tarfile.open(percorso) as archivio:
+    archivio.extractall(destinazione)
+'''
+corretto = '''
+with tarfile.open(percorso) as archivio:
+    archivio.extractall(destinazione, filter="data")
+'''
+anche = ["ruff/S202"]

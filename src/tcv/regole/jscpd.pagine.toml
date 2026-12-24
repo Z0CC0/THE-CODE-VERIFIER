@@ -1,0 +1,32 @@
+# Pagine delle regole di jscpd (blocchi di codice copiati, in oltre 150 linguaggi). Formato: vedi
+# src/tcv/pagine.py.
+
+[codice-duplicato]
+titolo = "Blocco di codice copiato uguale in due punti"
+significa = """
+Lo stesso blocco di codice (almeno 100 token, cioe' parole e simboli del linguaggio) compare uguale in due
+punti, nello stesso file o in due file diversi; il messaggio dice dov'e' l'altra copia. Gravita' bassa dalle 40
+righe in su, informativa sotto. Collaudi e codice generato non contano.
+"""
+perche = """
+Quando si corregge un errore in una copia, l'altra resta sbagliata: le copie divergono e lo stesso difetto si
+ripresenta dove nessuno guarda. E ogni modifica va fatta due volte.
+"""
+correggi = """
+Mettere il codice in una funzione o in un modulo solo e chiamarlo da entrambi i punti. Se le copie devono restare
+separate (per esempio due programmi distribuiti da soli che non possono condividere un file), generarle da un
+unico originale con uno script, oppure nascondere il risultato con una soppressione motivata.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+// a.js
+function prezzoConIva(p) { return Math.round(p * 1.22 * 100) / 100 }
+// b.js: la stessa funzione copiata
+function prezzoConIva(p) { return Math.round(p * 1.22 * 100) / 100 }
+'''
+corretto = '''
+// prezzi.js
+export function prezzoConIva(p) { return Math.round(p * 1.22 * 100) / 100 }
+// a.js e b.js
+import { prezzoConIva } from "./prezzi.js"
+'''

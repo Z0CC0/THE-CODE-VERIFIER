@@ -1,0 +1,86 @@
+# Pagine delle regole di shellcheck (script sh e bash).
+# Formato: vedi src/tcv/pagine.py. L'id e' il codice SC di shellcheck.
+
+["*"]
+titolo = "Problema in uno script di shell"
+significa = """
+shellcheck ha trovato un errore tipico in uno script sh o bash; il codice SC del risultato dice quale.
+"""
+perche = """
+Gli script di shell sbagliano in silenzio: una variabile vuota, uno spazio in un nome di file o un comando fallito
+non fermano lo script, che va avanti e lavora sui file sbagliati.
+"""
+correggi = """
+Leggere il messaggio; cercando il codice SC (per esempio "shellcheck SC2086") si trova la spiegazione con
+l'esempio giusto. Se in quel punto e' voluto, segnarlo con un commento # shellcheck disable=SC... sulla riga prima
+(o con una soppressione di TCV), scrivendo il motivo.
+"""
+
+[SC1071]
+titolo = "Script di una shell che shellcheck non sa leggere"
+significa = """
+Lo script e' scritto per una shell che shellcheck non supporta (per esempio zsh o fish, indicata nella prima riga
+che inizia con #!). shellcheck si ferma e non lo controlla.
+"""
+perche = """
+Non e' un difetto dello script: vuol dire solo che su quel file non e' stato fatto nessun controllo, quindi
+eventuali errori restano da trovare.
+"""
+correggi = """
+Se lo script deve restare per zsh non c'e' niente da correggere: rileggerlo a mano o ignorare la segnalazione con
+il motivo. Se puo' girare anche con bash, cambiare la prima riga in #!/usr/bin/env bash e verra' controllato.
+"""
+linguaggio = "shell"
+sbagliato = '''
+#!/bin/zsh
+echo "copia in corso"
+'''
+corretto = '''
+#!/usr/bin/env bash
+echo "copia in corso"
+'''
+
+[SC2164]
+titolo = "cd senza controllo: se fallisce lo script continua nella cartella sbagliata"
+significa = """
+Lo script usa cd senza dire cosa fare se il cambio di cartella non riesce.
+"""
+perche = """
+Se cd fallisce (cartella mancante, nome sbagliato, permessi) lo script resta nella cartella in cui si trova e va
+avanti: i comandi successivi, come rm -rf o una copia, lavorano sui file sbagliati.
+"""
+correggi = """
+Scrivere cd cartella || exit 1 (oppure || return dentro una funzione), cosi' lo script si ferma se la cartella non
+c'e'.
+"""
+linguaggio = "shell"
+sbagliato = '''
+cd "$CARTELLA_BUILD"
+rm -rf ./*
+'''
+corretto = '''
+cd "$CARTELLA_BUILD" || exit 1
+rm -rf ./*
+'''
+
+[SC2086]
+titolo = "Variabile senza virgolette"
+significa = """
+Lo script usa una variabile ($nome) senza metterla tra virgolette doppie.
+"""
+perche = """
+Senza virgolette la shell divide il valore negli spazi e tratta * e ? come nomi di file: un file chiamato
+"foto vacanze.jpg" diventa due argomenti, e una variabile vuota sparisce del tutto. Con rm, cp o mv si finisce per
+lavorare sui file sbagliati.
+"""
+correggi = """
+Mettere le variabili tra virgolette doppie ("$nome"). Se si vuole davvero dividere il valore in piu' parole, usare
+un array.
+"""
+linguaggio = "shell"
+sbagliato = '''
+rm $file_temporaneo
+'''
+corretto = '''
+rm "$file_temporaneo"
+'''

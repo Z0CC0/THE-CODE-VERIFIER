@@ -1,0 +1,292 @@
+# Pagine delle regole di electron (strumento interno: le impostazioni di sicurezza delle app Electron).
+# Formato: vedi src/tcv/pagine.py.
+# In Electron la finestra (il "renderer") mostra una pagina web; il processo principale ("main") ha accesso a
+# tutto il computer. Le regole controllano che una pagina, anche se qualcuno riesce a farle eseguire JavaScript
+# suo (un XSS, un sito esterno), non arrivi al computer. Le impostazioni scritte solo per lo sviluppo
+# (webSecurity: !isDev) non contano. Gravita' piu' alta quando la stessa finestra carica un sito esterno.
+
+[electron-nodeintegration]
+titolo = "La pagina della finestra puo' usare Node"
+significa = """
+Una finestra Electron ha nodeIntegration: true (o nodeIntegrationInSubFrames / nodeIntegrationInWorker:
+true): il JavaScript della pagina puo' usare require e le funzioni di Node.
+"""
+perche = """
+Con Node la pagina legge e scrive file e avvia programmi. Basta un testo mostrato senza protezione (un XSS) o un
+sito esterno caricato nella finestra perche' quel codice arrivi al computer di chi usa l'app.
+"""
+correggi = """
+Togliere nodeIntegration (le versioni recenti di Electron lo tengono spento di serie). Le operazioni che servono
+Node vanno nel processo principale; la pagina le chiede attraverso un preload che espone con contextBridge solo
+le funzioni necessarie.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({
+  webPreferences: { nodeIntegration: true }
+})
+'''
+corretto = '''
+new BrowserWindow({
+  webPreferences: { preload: path.join(__dirname, "preload.js") }
+})
+'''
+
+[electron-context-isolation]
+titolo = "Isolamento del contesto spento"
+significa = """
+Una finestra Electron ha contextIsolation: false: la pagina e il preload condividono gli stessi oggetti
+JavaScript.
+"""
+perche = """
+La pagina puo' cambiare le funzioni che il preload usa (per esempio sostituire una funzione di base) e farsi
+passare cio' che il preload puo' fare: messaggi al processo principale, a volte Node. L'isolamento e' cio' che
+rende sicuro un preload.
+"""
+correggi = """
+Togliere contextIsolation: false (l'isolamento e' attivo di serie) e nel preload esporre le funzioni con
+contextBridge.exposeInMainWorld invece di attaccarle a window.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({
+  webPreferences: { contextIsolation: false, preload: path.join(__dirname, "preload.js") }
+})
+'''
+corretto = '''
+new BrowserWindow({
+  webPreferences: { preload: path.join(__dirname, "preload.js") }
+})
+'''
+
+[electron-web-security]
+titolo = "Sicurezza web spenta nella finestra"
+significa = """
+Una finestra Electron ha webSecurity: false: la regola della stessa origine (una pagina legge solo i dati del
+proprio sito) non vale piu'.
+"""
+perche = """
+La pagina puo' leggere file locali e dati di qualsiasi sito, e caricare script da ovunque. Se qualcuno riesce a
+farle eseguire codice, quel codice legge tutto cio' che la pagina raggiunge.
+"""
+correggi = """
+Togliere webSecurity: false. Se serviva per caricare file locali, usare un protocollo personalizzato
+(protocol.handle); se serviva per chiamare un altro sito, fare la richiesta dal processo principale e passare la
+risposta alla pagina.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({
+  webPreferences: { webSecurity: false }
+})
+'''
+corretto = '''
+new BrowserWindow({
+  webPreferences: { preload: path.join(__dirname, "preload.js") }
+})
+'''
+
+[electron-contenuti-misti]
+titolo = "Script non cifrati permessi in una pagina https"
+significa = """
+Una finestra Electron ha allowRunningInsecureContent: true: una pagina https puo' caricare ed eseguire script
+arrivati con http, cioe' senza cifratura.
+"""
+perche = """
+Chi sta sulla stessa rete (un Wi-Fi pubblico, un router compromesso) puo' cambiare quegli script mentre arrivano
+e far eseguire il suo codice nell'app.
+"""
+correggi = """
+Togliere allowRunningInsecureContent e caricare tutte le risorse con https, o includerle nell'app.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({
+  webPreferences: { allowRunningInsecureContent: true }
+})
+'''
+corretto = '''
+new BrowserWindow({
+  webPreferences: { preload: path.join(__dirname, "preload.js") }
+})
+'''
+
+[electron-remote]
+titolo = "Modulo remote attivo"
+significa = """
+Una finestra Electron ha enableRemoteModule: true: la pagina puo' usare direttamente gli oggetti del processo
+principale.
+"""
+perche = """
+Attraverso remote la pagina chiama qualsiasi funzione del processo principale, senza filtri: e' come darle
+accesso a tutto il computer. Electron ha tolto il modulo dalle versioni recenti proprio per questo.
+"""
+correggi = """
+Togliere enableRemoteModule e il pacchetto @electron/remote; per ogni operazione che serve alla pagina scrivere
+un canale preciso con ipcMain.handle nel processo principale e ipcRenderer.invoke nel preload.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({
+  webPreferences: { enableRemoteModule: true }
+})
+'''
+corretto = '''
+// main: un canale per operazione
+ipcMain.handle("note:leggi", () => fs.promises.readFile(FILE_NOTE, "utf8"))
+'''
+
+[electron-sandbox]
+titolo = "Sandbox della finestra spenta"
+significa = """
+Una finestra Electron ha sandbox: false: il processo che mostra la pagina non e' chiuso nella sandbox di
+Chromium e il preload puo' usare Node.
+"""
+perche = """
+La sandbox e' una seconda barriera: anche se qualcuno sfrutta un difetto del motore del browser, resta chiuso
+dentro e non tocca il sistema. Senza, un solo difetto basta per arrivare al computer. Gravita' bassa perche' da
+sola non basta per un attacco.
+"""
+correggi = """
+Togliere sandbox: false (le versioni recenti di Electron la tengono accesa di serie). Nel preload restano
+disponibili contextBridge e ipcRenderer; cio' che serve Node va spostato nel processo principale.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({
+  webPreferences: { sandbox: false, preload: path.join(__dirname, "preload.js") }
+})
+'''
+corretto = '''
+new BrowserWindow({
+  webPreferences: { preload: path.join(__dirname, "preload.js") }
+})
+'''
+
+[electron-webview]
+titolo = "Tag webview attivo"
+significa = """
+Una finestra Electron ha webviewTag: true: le pagine possono creare elementi webview, finestre dentro la
+pagina con impostazioni proprie.
+"""
+perche = """
+Una pagina compromessa puo' creare una webview con Node attivo o con un preload a sua scelta, scavalcando le
+impostazioni sicure della finestra. Gravita' bassa: serve prima un altro problema nella pagina.
+"""
+correggi = """
+Se possibile usare WebContentsView, creata dal processo principale. Se la webview serve, controllare le sue
+impostazioni nell'evento will-attach-webview: togliere il preload, forzare nodeIntegration a false, permettere
+solo gli indirizzi previsti.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+new BrowserWindow({
+  webPreferences: { webviewTag: true }
+})
+'''
+corretto = '''
+app.on("web-contents-created", (_e, contents) => {
+  contents.on("will-attach-webview", (_ev, prefs) => {
+    delete prefs.preload
+    prefs.nodeIntegration = false
+  })
+})
+'''
+
+[electron-open-external]
+titolo = "shell.openExternal con un indirizzo non controllato"
+significa = """
+Il codice passa a shell.openExternal un indirizzo che non e' scritto nel codice e non viene controllato prima
+(nelle righe subito sopra non c'e' un controllo del protocollo).
+"""
+perche = """
+openExternal apre l'indirizzo con il programma predefinito del sistema: non solo pagine https, ma anche file://,
+smb:// o protocolli che avviano programmi. Se l'indirizzo arriva dalla pagina o da un messaggio, chi lo sceglie
+puo' far aprire un file o un programma sul computer.
+"""
+correggi = """
+Prima di aprirlo, leggere l'indirizzo con new URL(...) e controllare che il protocollo sia https: (o un elenco
+di siti permessi).
+"""
+linguaggio = "javascript"
+sbagliato = '''
+ipcMain.handle("apri", (_e, url) => shell.openExternal(url))
+'''
+corretto = '''
+ipcMain.handle("apri", (_e, url) => {
+  if (new URL(url).protocol !== "https:") return
+  return shell.openExternal(url)
+})
+'''
+
+[electron-certificati]
+titolo = "Errori dei certificati ignorati"
+significa = """
+Il codice accetta i certificati non validi: l'opzione ignore-certificate-errors, un setCertificateVerifyProc che
+risponde sempre 0 (valido) o un gestore di certificate-error che chiama callback(true).
+"""
+perche = """
+Il certificato e' cio' che garantisce di parlare con il server vero. Senza controllo, chi sta in mezzo alla rete
+(un Wi-Fi pubblico, un router compromesso) si finge il server: legge e cambia tutto il traffico, password
+comprese.
+"""
+correggi = """
+Togliere l'eccezione. Se serve per un server locale con un certificato fatto in casa, accettare solo quel
+certificato (confrontandone l'impronta) e lasciare a Chromium la decisione per tutti gli altri.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+session.defaultSession.setCertificateVerifyProc((req, callback) => callback(0))
+'''
+corretto = '''
+session.defaultSession.setCertificateVerifyProc((req, callback) => {
+  if (req.hostname === "localhost" && req.certificate.fingerprint === IMPRONTA_LOCALE) return callback(0)
+  callback(-3)  // per tutti gli altri decide Chromium
+})
+'''
+
+[electron-preload-ipc]
+titolo = "Il preload passa alla pagina tutti i messaggi IPC"
+significa = """
+Il preload espone alla pagina l'intero ipcRenderer, oppure una funzione che inoltra al processo principale un
+canale scelto dalla pagina.
+"""
+perche = """
+La pagina puo' mandare qualsiasi messaggio al processo principale, compresi i canali pensati solo per uso
+interno (cancellare file, eseguire comandi). Se qualcuno riesce a far eseguire codice alla pagina, usa tutti i
+canali.
+"""
+correggi = """
+Esporre una funzione per ogni operazione permessa, ognuna con il suo canale scritto nel preload.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+contextBridge.exposeInMainWorld("api", {
+  invia: (canale, dati) => ipcRenderer.invoke(canale, dati)
+})
+'''
+corretto = '''
+contextBridge.exposeInMainWorld("api", {
+  salvaNota: (testo) => ipcRenderer.invoke("note:salva", testo)
+})
+'''
+
+[electron-http]
+titolo = "La finestra carica una pagina con http non cifrato"
+significa = """
+Il codice chiama loadURL con un indirizzo http:// di un altro computer (non localhost).
+"""
+perche = """
+La pagina arriva senza cifratura: chi sta sulla stessa rete puo' cambiarla mentre arriva e far eseguire il suo
+codice nell'app, con tutti i permessi che la finestra ha.
+"""
+correggi = """
+Usare https://, oppure includere la pagina nell'app e caricarla con loadFile.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+win.loadURL("http://example.com/app")
+'''
+corretto = '''
+win.loadURL("https://example.com/app")
+'''

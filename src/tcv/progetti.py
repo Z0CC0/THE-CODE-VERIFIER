@@ -197,6 +197,94 @@ def aggiorna_clone(progetto: dict) -> str:
     return "clonato"
 
 
+def analizza(progetto: dict, tutto: bool = False):
+    """Aggiorna il clone (progetti GitHub) e analizza un progetto confrontando con la volta prima.
+    Restituisce (risultato, errore, invariato): risultato None se c'e' un errore o se il progetto e' invariato
+    (stesso commit, verificato da poco; tutto=True lo rifa' comunque). Non scrive report: lo fa chi chiama."""
+    from tcv.engine import scan
+    try:
+        aggiorna_clone(progetto)
+        root = Path(progetto["percorso"])
+        if not tutto:
+            motivo = invariato(root, dati(progetto))
+            if motivo:
+                return None, None, motivo
+        base = dati(progetto) / "tcv-report" / "report.json"
+        copia = copia_locale(root) if in_rete(root) else None
+        try:
+            return scan(copia or root, baseline_path=base if base.is_file() else None,
+                        untrusted=bool(progetto.get("non_fidato"))), None, None
+        finally:
+            if copia:
+                shutil.rmtree(copia, ignore_errors=True)
+    except (RuntimeError, ValueError, OSError) as exc:
+        return None, str(exc), None
+
+
+def scrivi_risultato(progetto: dict, result) -> list[Path]:
+    """Report e storico di un progetto appena analizzato, nella sua cartella dei dati."""
+    from tcv.cli import write_outputs
+    from tcv.history import append, entry_for
+    from tcv.verifica import FORMATI
+    dove = dati(progetto)
+    dove.mkdir(parents=True, exist_ok=True)
+    scritti = write_outputs(result, dove / "tcv-report", FORMATI)
+    append(dove, entry_for(result, __version__))
+    return scritti
+
+
+# ---------------------------------------------------------------- famiglie
+_PAROLE_VUOTE = {"the", "il", "lo", "la", "i", "gli", "le", "un", "una", "a", "an", "my", "app"}
+
+
+def _parti(nome: str) -> list[str]:
+    return [x for x in re.split(r"[-_. ]+", str(nome)) if x]
+
+
+def _inizio_comune(a: list[str], b: list[str]) -> int:
+    """Quante parti iniziali hanno in comune due nomi (0 se sono solo articoli, come THE in THE-QUANT e THE-PC)."""
+    k = 0
+    while k < min(len(a), len(b)) and a[k].lower() == b[k].lower():
+        k += 1
+    return 0 if all(w.lower() in _PAROLE_VUOTE for w in a[:k]) else k
+
+
+def famiglie(progetti: list[dict]) -> dict[str, str | None]:
+    """La famiglia di ogni progetto (id -> nome o None). Impostata (campo famiglia; "" = nessuna) o dedotta dal
+    nome: la parte iniziale piu' lunga in comune con almeno un altro progetto (ATLAS-code e ATLAS-max -> ATLAS,
+    THE-CORD e THE-CORD-LITE -> THE-CORD); un inizio fatto solo di articoli (THE-QUANT e THE-PC) non e' una
+    famiglia."""
+    parti = {p["id"]: _parti(p["nome"]) for p in progetti}
+    out: dict[str, str | None] = {}
+    for p in progetti:
+        if isinstance(p.get("famiglia"), str):
+            out[p["id"]] = p["famiglia"].strip() or None
+            continue
+        meglio = max((_inizio_comune(parti[p["id"]], parti[q["id"]]) for q in progetti if q["id"] != p["id"]),
+                     default=0)
+        out[p["id"]] = "-".join(parti[p["id"]][:meglio]) if meglio else None
+    # stesso nome di famiglia scritto con maiuscole diverse: vale il primo
+    visti: dict[str, str] = {}
+    for pid, fam in out.items():
+        if fam:
+            out[pid] = visti.setdefault(fam.lower(), fam)
+    return out
+
+
+def insieme(membri: list[dict]) -> dict:
+    """Il punteggio d'insieme di una famiglia dalle righe dei suoi progetti: media e peggiore della sicurezza,
+    problemi gravi, attivi e nuovi sommati."""
+    verificati = [r for r in membri if isinstance(r.get("sicurezza"), (int, float))]
+    peggiore = min(verificati, key=lambda r: r["sicurezza"], default=None)
+    somma = lambda k: sum(int(r.get(k) or 0) for r in membri)
+    return {"progetti": len(membri), "verificati": len(verificati),
+            "sicurezza": round(sum(r["sicurezza"] for r in verificati) / len(verificati)) if verificati else None,
+            "difetti": round(sum(r.get("difetti") or 0 for r in verificati) / len(verificati)) if verificati else None,
+            "peggiore": peggiore["sicurezza"] if peggiore else None,
+            "peggiore_nome": peggiore.get("nome") if peggiore else None,
+            "gravi": somma("gravi"), "attivi": somma("attivi"), "nuovi": somma("nuovi")}
+
+
 ORE_DI_VALIDITA = 20  # le basi delle vulnerabilita' cambiano ogni giorno: oltre, si riverifica comunque
 
 
@@ -385,67 +473,11 @@ def ordine(r: dict) -> tuple:
     return (s if isinstance(s, (int, float)) else -1, -(r.get("gravi") or 0))
 
 
-def _linea(valori: list) -> str:
-    vals = [v for v in valori if isinstance(v, (int, float))]
-    if len(vals) < 2:
-        return ""
-    w, h = 90, 22
-    pts = " ".join(f"{i * w / (len(vals) - 1):.1f},{h - v * h / 100:.1f}" for i, v in enumerate(vals))
-    return f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}'><polyline fill='none' stroke='#2563eb' " \
-           f"stroke-width='1.5' points='{pts}'/></svg>"
-
-
 def cruscotto(progetti: list[dict], righe: dict[str, dict]) -> str:
-    """Una pagina HTML sola, senza script esterni: un progetto per riga."""
-    corpo = []
-    for p in sorted(progetti, key=lambda p: (*ordine(righe.get(p["id"], {})), p["nome"].lower())):
-        r = righe.get(p["id"], {})
-        report = r.get("report")
-        link = f"<a href='{escape(Path(report).as_uri())}'>report</a>" if report and Path(report).is_file() else "-"
-        guida = "-" if r.get("guida") is None else ("ok" if r["guida"] == 0 else f"{r['guida']} problemi")
-        corpo.append(
-            "<tr>"
-            f"<td><b>{escape(p['nome'])}</b><br><small>{escape(p['sorgente'])}</small></td>"
-            f"<td>{escape((r.get('verificato') or 'mai')[:16].replace('T', ' '))}</td>"
-            f"<td style='color:{_colore(r.get('sicurezza'))}'><b>{r.get('sicurezza', '-')}</b></td>"
-            f"<td style='color:{_colore(r.get('difetti'))}'>{r.get('difetti', '-')}</td>"
-            f"<td>{r.get('gravi', '-')}</td><td>{r.get('attivi', '-')}</td>"
-            f"<td>{'-' if r.get('nuovi') is None else r['nuovi']}</td><td>{r.get('da_rivedere', '-')}</td>"
-            f"<td>{guida}</td><td>{escape(copertura(r))}</td><td>{_linea(r.get('andamento', []))}</td><td>{link}</td>"
-            + (f"<td class='err'>{escape(r['errore'])}</td>" if r.get("errore") else "<td></td>")
-            + "</tr>")
-    adesso = datetime.now(timezone.utc).isoformat(timespec="minutes").replace("T", " ")
-    dettagli = "".join(_dettaglio(p, righe.get(p["id"], {}), i < 3) for i, p in enumerate(
-        sorted(progetti, key=lambda p: (*ordine(righe.get(p["id"], {})), p["nome"].lower()))))
-    return f"""<!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
-<title>THE CODE VERIFIER - cruscotto dei progetti</title>
-<style>
-body{{font-family:system-ui,Segoe UI,sans-serif;margin:24px;color:#111}}
-table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #e5e7eb;padding:8px;text-align:left;
-vertical-align:middle}}th{{background:#f9fafb;font-size:13px}}small{{color:#6b7280}}.err{{color:#dc2626;font-size:12px}}
-details{{border:1px solid #e5e7eb;border-radius:8px;margin:10px 0;padding:8px 14px}}summary{{cursor:pointer}}
-code{{background:#f3f4f6;padding:2px 6px;border-radius:4px;font-size:13px;display:inline-block;margin:2px 0}}
-.sev-critical,.sev-high{{color:#dc2626;font-weight:600}}.sev-medium{{color:#b45309}}.sev-low,.sev-info{{color:#6b7280}}
-li{{margin:4px 0}}
-</style></head><body>
-<h1>Cruscotto dei progetti</h1>
-<p>{len(progetti)} progetti &middot; aggiornato {adesso} UTC &middot; THE CODE VERIFIER {__version__}.
-Prima i progetti con il punteggio di sicurezza piu' basso. <i>Gravi</i>: problemi di sicurezza critical o high attivi.
-<i>Guida</i>: controllo del sistema dei comandi. <i>Copertura</i>: un punteggio alto vale solo se gli strumenti
-adatti a quei linguaggi sono stati eseguiti; «mancano» = strumenti utili non installati (tcv setup).</p>
-<table><tr><th>Progetto</th><th>Ultima verifica (UTC)</th><th>Sicurezza</th><th>Difetti</th><th>Gravi</th>
-<th>Attivi</th><th>Nuovi</th><th>Da rivedere</th><th>Guida</th><th>Copertura</th><th>Andamento</th><th>Report</th>
-<th></th></tr>
-{''.join(corpo) or "<tr><td colspan='13'>Nessun progetto: tcv progetti aggiungi &lt;cartella o github:proprietario/nome&gt;</td></tr>"}
-</table>
-<h2>Progetto per progetto</h2>
-<p>Cosa e' cambiato dall'ultima verifica, i problemi da guardare per primi (quelli che contano nel punteggio, in
-ordine di priorita') e i comandi per sistemarli. Aperti i tre piu' a rischio.</p>
-{dettagli}
-</body></html>
-"""
+    """Una pagina HTML sola, senza script ne' librerie esterne: filtri, ricerca, ordinamento, famiglie, grafici
+    dell'andamento (vedi cruscotto.py)."""
+    from tcv.cruscotto import pagina
+    return pagina(progetti, righe)
 
 
 def per_progetto(p: dict, r: dict) -> dict:
@@ -457,7 +489,7 @@ def per_progetto(p: dict, r: dict) -> dict:
     return {**r, "comandi": [f"tcv verifica {copia} --no-installa", *comandi]}
 
 
-def _dettaglio(p: dict, r: dict, aperto: bool) -> str:
+def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
     r = per_progetto(p, r)
     if r.get("verificato") is None:
         return (f"<details><summary><b>{escape(p['nome'])}</b> &middot; mai verificato</summary>"
@@ -482,11 +514,12 @@ def _dettaglio(p: dict, r: dict, aperto: bool) -> str:
     corpo += f"<p><b>Per sistemare</b></p><ul>{comandi}</ul>" if comandi else ""
     if r.get("errore"):
         corpo += f"<p class='err'>Ultima verifica non riuscita: {escape(r['errore'])}</p>"
-    return f"<details{' open' if aperto else ''}><summary>{testa}</summary>{corpo}</details>"
+    return f"<details{' open' if aperto else ''}><summary>{testa}</summary>{grafico}{corpo}</details>"
 
 
 def scrivi_cruscotto(progetti: list[dict], righe: dict[str, dict]) -> Path:
     path = cartella() / "cruscotto.html"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(cruscotto(progetti, righe), encoding="utf-8")
+    from tcv.report import _atomic_write
+    _atomic_write(path, cruscotto(progetti, righe))
     return path

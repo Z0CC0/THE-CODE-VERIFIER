@@ -7,7 +7,10 @@ from html import escape
 from pathlib import Path
 
 from tcv.engine import ScanResult
+from tcv.evidenzia import CSS, blocco, linguaggio
 from tcv.models import Severity, ToolState
+from tcv.pagine import ancora, trova
+from tcv.pagine import html as pagina_html
 from tcv.scoring import by_priority, priority
 
 _SEV_COLOR = {
@@ -44,6 +47,50 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
+MAX_FILE_PERCORSO = 2 * 1024 * 1024
+
+
+def contesto(root: Path | None, percorso: str | None, riga: int | None, attorno: int = 2) -> list[tuple[int, str]]:
+    """Le righe attorno a una riga di un file del progetto: [(numero, testo)], vuoto se il file non si legge."""
+    if not root or not percorso or not riga:
+        return []
+    try:
+        f = (Path(root) / percorso).resolve()
+        if not f.is_relative_to(Path(root).resolve()) or not f.is_file() or f.stat().st_size > MAX_FILE_PERCORSO:
+            return []
+        righe = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, ValueError):
+        return []
+    da, a = max(1, riga - attorno), min(len(righe), riga + attorno)
+    return [(n, righe[n - 1]) for n in range(da, a + 1)]
+
+
+def ruolo_passo(i: int, n: int) -> str:
+    """Il posto di un passo nel percorso dei dati, a parole."""
+    if i == 0:
+        return "da qui arriva l'input"
+    if i == n - 1:
+        return "finisce qui (il punto pericoloso)"
+    return "passa di qui"
+
+
+def _percorso_html(root, trace) -> str:
+    """Il percorso dei dati, navigabile passo per passo: ogni passo con il suo codice, se il file si legge."""
+    passi = []
+    for i, (percorso, ln, testo) in enumerate(trace):
+        righe = contesto(root, str(percorso), ln if isinstance(ln, int) else None)
+        codice = (blocco([t for _, t in righe], linguaggio(str(percorso)), [n for n, _ in righe], ln) if righe
+                  else blocco([str(testo)], linguaggio(str(percorso))))
+        passi.append(f"<li class='passo{' ora' if i == 0 else ''}'><span class='ruolo'>{ruolo_passo(i, len(trace))}</span>"
+                     f"<span class='mono'>{escape(str(percorso))}:{ln}</span> {escape(str(testo))}"
+                     f"<div class='ctx'>{codice}</div></li>")
+    return ("<details open><summary>percorso dei dati</summary><div class='trace' data-i='0'><div class='nav'>"
+            f"<button type='button' class='prec'>&#9664;</button><span class='conta'>passo 1 di {len(trace)}</span>"
+            "<button type='button' class='succ'>&#9654;</button>"
+            "<button type='button' class='tutti-btn'>mostra tutto il codice</button></div>"
+            f"<ol>{''.join(passi)}</ol></div></details>")
+
+
 def _score_color(score: int) -> str:
     return "#15803d" if score >= 80 else "#b45309" if score >= 50 else "#b91c1c"
 
@@ -70,14 +117,15 @@ def render_html(result: ScanResult) -> str:
         cwe = escape(", ".join(f.cwe))
         snippet = ""
         if f.snippet:
-            code = "".join(
-                f"<span class='{'hl' if n == f.line else ''}'>{n:>5}  {escape(t)}</span>\n"
-                for n, t in f.snippet)
-            snippet = f"<details><summary>codice</summary><pre>{code}</pre></details>"
+            snippet = ("<details><summary>codice</summary>"
+                       + blocco([str(t) for _, t in f.snippet], linguaggio(f.path), [int(n) for n, _ in f.snippet],
+                                f.line) + "</details>")
         if f.trace:
-            steps = "".join(f"<li><span class='mono'>{escape(str(p))}:{ln}</span> {escape(text)}</li>"
-                            for p, ln, text in f.trace)
-            snippet = f"<details><summary>percorso dei dati</summary><ol>{steps}</ol></details>" + snippet
+            snippet = _percorso_html(result.root, f.trace) + snippet
+        pagina = trova(f.tool, f.rule_id)
+        if pagina:
+            pagine_usate[pagina["id"]] = pagina
+            snippet += f"<div class='muted'><a href='#{ancora(pagina)}'>cos'&egrave; questa regola e come si corregge</a></div>"
         rv = ""
         if f.review:
             rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>"
@@ -91,6 +139,7 @@ def render_html(result: ScanResult) -> str:
             f"<td class='mono'>{escape(f.tool)}<br>{escape(f.rule_id)}<br>{cwe}</td></tr>"
         )
 
+    pagine_usate: dict[str, dict] = {}
     rows = "".join(finding_row(f) for f in sorted(
         result.findings,
         key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0),
@@ -123,6 +172,12 @@ def render_html(result: ScanResult) -> str:
                      f"<b>{len(b.resolved)}</b> risolti</p>"
                      + (f"<details><summary>risolti</summary><ul>{res_rows}</ul></details>" if res_rows else ""))
     limits = "".join(f"<li>{escape(x)}</li>" for x in d["limits"])
+    regole_html = ""
+    if pagine_usate:
+        regole_html = ("<h2>Le regole di questo report</h2><p class='muted'>Cosa significa ogni regola, perch&eacute; "
+                       "&egrave; un problema e come si corregge (anche da terminale: <code>tcv regola &lt;id&gt;</code>; "
+                       "un risultato spiegato con il suo codice: <code>tcv spiega &lt;id&gt;</code>).</p>"
+                       + "".join(pagina_html(pg) for pg in pagine_usate.values()))
     langs = ", ".join(f"{k} ({v})" for k, v in sorted(d["project"]["languages"].items(),
                                                       key=lambda kv: -kv[1])) or "-"
     sev_opts = "".join(f"<option value='{v.value}'>{v.value}</option>" for v in Severity)
@@ -154,6 +209,16 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 .badge.new{{background:#fee2e2;color:#991b1b}}
 .badge.rv{{background:#dbeafe;color:#1e3a8a}}
 .filters{{display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}}
+{CSS}
+.trace{{border:1px solid #e5e7eb;border-radius:6px;padding:6px 10px;margin:6px 0;background:#fafafa}}
+.trace ol{{margin:4px 0;padding-left:22px}} .trace li{{cursor:pointer;padding:2px 4px;border-radius:4px}}
+.trace li.ora{{background:#e0e7ff}} .trace .ctx{{display:none}} .trace li.ora .ctx,.trace.tutti .ctx{{display:block}}
+.trace .nav{{display:flex;gap:8px;align-items:center;font-size:12px}} .trace button{{font-size:12px;cursor:pointer}}
+.trace .ruolo{{font-size:11px;color:#4338ca;margin-right:6px}} .trace pre{{white-space:pre-wrap;overflow-wrap:anywhere}}
+.pagina{{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px 16px;margin:10px 0}}
+.pagina h3{{font-size:15px;margin:6px 0}} .pagina h4{{font-size:13px;margin:10px 0 2px}} .pagina p{{margin:2px 0}}
+.esempi{{display:flex;gap:12px;flex-wrap:wrap}} .esempio{{flex:1;min-width:280px}}
+.esempio.no b{{color:#b91c1c}} .esempio.si b{{color:#15803d}}
 </style></head><body><main>
 <h1>THE CODE VERIFIER &ndash; {escape(result.root.name)}</h1>
 <div class="muted">{escape(d['started'])} &middot; {escape(d['platform'])} &middot; v{escape(d['version'])}
@@ -177,6 +242,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
  <label>gravita' minima <select id="minSev"><option value="">tutte</option>{sev_opts}</select></label>
 </div>
 <table id="f"><tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>{rows}</table>
+{regole_html}
 <h2>Limiti</h2><ul>{limits}</ul>
 </main>
 <script>
@@ -196,6 +262,19 @@ document.getElementById('showSup').onchange=apply;
 document.getElementById('minSev').onchange=apply;
 document.getElementById('onlyNew').onchange=apply;
 apply();
+function passo(t,i){{
+ const li=[...t.querySelectorAll('li.passo')];
+ if(i<0||i>=li.length) return;
+ t.dataset.i=i; li.forEach((x,k)=>x.classList.toggle('ora',k===i));
+ t.querySelector('.conta').textContent='passo '+(i+1)+' di '+li.length;
+}}
+document.querySelectorAll('.trace').forEach(t=>{{
+ t.querySelector('.prec').onclick=()=>passo(t,+t.dataset.i-1);
+ t.querySelector('.succ').onclick=()=>passo(t,+t.dataset.i+1);
+ t.querySelector('.tutti-btn').onclick=()=>t.classList.toggle('tutti');
+ t.querySelectorAll('li.passo').forEach((x,k)=>x.onclick=()=>passo(t,k));
+ passo(t,0);
+}});
 </script></body></html>
 """
 

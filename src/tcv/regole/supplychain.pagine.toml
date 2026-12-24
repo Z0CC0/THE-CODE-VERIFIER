@@ -1,0 +1,137 @@
+# Pagine delle regole di supplychain (strumento interno: versioni non fissate, lockfile mancanti, azioni CI e
+# immagini Docker non bloccate). Formato: vedi src/tcv/pagine.py.
+# "Catena di fornitura" (supply chain): tutto il codice di altri che il progetto scarica e usa.
+
+[unpinned-action]
+titolo = "Azione della CI non bloccata a una versione precisa"
+significa = """
+Un workflow di GitHub Actions (la CI: i lavori automatici che GitHub esegue a ogni modifica del repository) usa
+un'azione con un'etichetta (@v4, @main) invece dello SHA del commit, cioe' l'impronta di 40 caratteri che
+identifica esattamente quel codice. Gravita' bassa per le azioni di GitHub
+stesso (actions/, github/), media per quelle di altri.
+"""
+perche = """
+Un'etichetta si puo' spostare: chi controlla il repository dell'azione (o chi gli ruba l'account) puo' farla
+puntare a codice nuovo, che gira nella tua CI con i suoi segreti e i permessi di scrivere nel repository. E'
+successo davvero nel 2025 con tj-actions/changed-files.
+"""
+correggi = """
+Scrivere lo SHA del commit al posto dell'etichetta, con l'etichetta in un commento per sapere a che versione
+corrisponde. tcv fix lo corregge da solo: mette lo SHA a cui l'etichetta punta oggi. Per gli aggiornamenti
+futuri, Dependabot o Renovate sanno aggiornare anche gli SHA.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+steps:
+  - uses: actions/checkout@v4
+'''
+corretto = '''
+steps:
+  - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+'''
+
+[unpinned-requirement]
+titolo = "Dipendenza Python senza versione fissa"
+significa = """
+In un file requirements*.txt un pacchetto e' scritto senza versione (requests) o con un intervallo (>=, ~=, <)
+invece di una versione esatta con ==.
+"""
+perche = """
+A ogni installazione pip prende l'ultima versione che rientra: oggi funziona, domani arriva una versione che
+rompe il programma, o una versione compromessa pubblicata da poco, e nessuno ha cambiato una riga. Due computer
+installano cose diverse dallo stesso file.
+"""
+correggi = """
+Scrivere la versione esatta con ==. tcv fix lo corregge da solo: mette la versione installata nell'ambiente del
+progetto (se il pacchetto non e' installato lo lascia com'e', senza inventare versioni). Chi vuole tenere un
+elenco con gli intervalli puo' scriverlo in requirements.in e generare requirements.txt con le versioni esatte
+(pip-compile o uv pip compile).
+"""
+linguaggio = "testo"
+sbagliato = '''
+requests
+flask>=3.0
+'''
+corretto = '''
+requests==2.32.3
+flask==3.0.3
+'''
+
+[unpinned-base-image]
+titolo = "Immagine Docker di partenza senza versione fissa"
+significa = """
+In un Dockerfile la riga FROM usa un'immagine senza etichetta di versione (FROM python) o con latest.
+"""
+perche = """
+latest cambia ogni volta che esce una versione nuova: la stessa build fatta oggi e fra un mese produce
+programmi diversi, con un sistema operativo o un linguaggio aggiornati che possono rompere tutto. E se
+l'immagine viene sostituita, si costruisce sopra qualcosa che nessuno ha controllato.
+"""
+correggi = """
+Scrivere una versione precisa (python:3.12-slim) o, ancora meglio, anche l'impronta dell'immagine
+(@sha256:...), che non puo' cambiare. tcv fix lo corregge da solo per le immagini di Docker Hub: aggiunge
+l'impronta dell'immagine di oggi.
+"""
+linguaggio = "dockerfile"
+sbagliato = '''
+FROM python
+'''
+corretto = '''
+FROM python:3.12-slim
+'''
+
+[unpinned-compose-image]
+titolo = "Immagine senza versione fissa nel file compose"
+significa = """
+In un file docker-compose un servizio usa un'immagine senza etichetta di versione (image: postgres) o con
+latest.
+"""
+perche = """
+A ogni docker compose pull arriva l'ultima versione: un database che passa da solo a una versione principale
+nuova puo' non leggere piu' i dati salvati, e un servizio aggiornato senza volerlo puo' smettere di
+funzionare.
+"""
+correggi = """
+Scrivere una versione precisa (postgres:16.4) o anche l'impronta dell'immagine (@sha256:...). tcv fix lo
+corregge da solo per le immagini di Docker Hub: aggiunge l'impronta dell'immagine di oggi.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+services:
+  db:
+    image: postgres
+'''
+corretto = '''
+services:
+  db:
+    image: postgres:16.4
+'''
+
+[missing-lockfile]
+titolo = "Manca il lockfile delle dipendenze"
+significa = """
+Il progetto dichiara delle dipendenze (package.json, Cargo.toml di un programma, composer.json, Gemfile,
+go.mod, Pipfile, pyproject.toml con Poetry) ma non c'e' il lockfile che fissa le versioni esatte di tutte,
+anche di quelle indirette (package-lock.json, Cargo.lock, composer.lock, Gemfile.lock, go.sum, Pipfile.lock,
+poetry.lock).
+"""
+perche = """
+Senza lockfile ogni installazione sceglie di nuovo le versioni: su un altro computer, o fra un mese, il
+programma gira con librerie diverse da quelle provate. Una dipendenza indiretta compromessa entra senza che
+nessuno se ne accorga.
+"""
+correggi = """
+Generare il lockfile con il gestore dei pacchetti (npm install, cargo generate-lockfile, composer install,
+bundle install, go mod tidy, pipenv lock, poetry lock) e salvarlo in git insieme al file delle dipendenze. Per
+le librerie Rust il Cargo.lock non serve e la regola non scatta.
+"""
+linguaggio = "shell"
+sbagliato = '''
+git add package.json
+git commit -m "dipendenze"
+'''
+corretto = '''
+npm install    # crea package-lock.json
+git add package.json package-lock.json
+git commit -m "dipendenze con lockfile"
+'''

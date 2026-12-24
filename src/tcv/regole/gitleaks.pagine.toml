@@ -1,0 +1,296 @@
+# Pagine delle regole di gitleaks (segreti nei file e nella storia di git).
+# Formato: vedi src/tcv/pagine.py. Gli esempi usano segnaposto, mai valori con la forma di un segreto vero.
+
+["*"]
+titolo = "Segreto trovato nei file o nella storia di git"
+significa = """
+gitleaks ha trovato qualcosa che sembra una chiave, un token o una password: in un file del progetto o in un
+commit passato (se c'e', il messaggio indica il commit). Il nome della regola dice di che servizio sembra.
+"""
+perche = """
+Chi ha accesso al codice (su GitHub, in una copia, in un backup) puo' usare quel segreto al posto tuo: consumare
+credito di un servizio a pagamento, leggere dati, pubblicare a tuo nome. Cancellarlo dal file non basta: resta
+nella storia di git e si recupera con un comando.
+"""
+correggi = """
+Prima di tutto revocare il segreto (o generarne uno nuovo) nel pannello del servizio: e' l'unica correzione vera,
+perche' quello vecchio va considerato pubblico. Poi tenere quello nuovo in una variabile d'ambiente o in un file
+escluso da git (un .env scritto nel .gitignore). Se il repository e' pubblico o condiviso si puo' anche riscrivere
+la storia (git filter-repo), sapendo che le copie gia' scaricate restano. Se il valore e' finto (esempi,
+collaudi), segnarlo con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+client = Servizio(api_key="<chiave vera>")
+'''
+corretto = '''
+client = Servizio(api_key=os.environ["SERVIZIO_API_KEY"])
+'''
+
+[generic-api-key]
+titolo = "Valore che sembra una chiave o un token"
+significa = """
+Un valore lungo e casuale e' assegnato a un nome come key, token, secret o password. gitleaks non sa di che
+servizio sia: lo riconosce solo dalla forma.
+"""
+perche = """
+Se e' davvero una chiave, chi legge il codice puo' usarla al posto tuo. E' pero' la regola con piu' falsi
+allarmi: identificativi, impronte (hash), valori di collaudo e chiavi pubbliche hanno la stessa forma.
+"""
+correggi = """
+Capire che cos'e' il valore. Se e' un segreto: revocarlo nel servizio, generarne uno nuovo e leggerlo da una
+variabile d'ambiente o da un file escluso da git. Se non e' un segreto, segnarlo con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+API_TOKEN = "<token vero>"
+'''
+corretto = '''
+API_TOKEN = os.environ["API_TOKEN"]
+'''
+
+[gcp-api-key]
+titolo = "Chiave API di Google (Google Cloud, Firebase, Maps)"
+significa = """
+Il valore ha la forma di una chiave API di Google (inizia con AIza).
+"""
+perche = """
+Con la chiave chiunque puo' usare a tuo nome i servizi Google abilitati su quel progetto: consumare la quota,
+generare costi (Maps, Gemini, Translate), leggere dati se l'API lo permette. Le chiavi usate nelle pagine web o
+nelle app (per esempio quelle di Firebase) sono per forza visibili a chi usa l'app: li' la protezione sono le
+restrizioni della chiave, non il segreto.
+"""
+correggi = """
+Nella console di Google Cloud (API e servizi, Credenziali) rigenerare o eliminare la chiave, e limitare quella
+nuova: solo le API che servono e solo i siti o le app autorizzati. Nel codice che gira su un server, leggerla da
+una variabile d'ambiente.
+"""
+linguaggio = "python"
+sbagliato = '''
+GOOGLE_API_KEY = "AIza..."
+'''
+corretto = '''
+GOOGLE_API_KEY = os.environ["GOOGLE_API_KEY"]
+'''
+
+[aws-access-token]
+titolo = "Chiave di accesso AWS"
+significa = """
+Il valore ha la forma dell'identificativo di una chiave di accesso AWS (inizia con AKIA, ASIA o simili); di
+solito vicino c'e' anche la chiave segreta.
+"""
+perche = """
+Con la coppia di chiavi chiunque puo' usare il tuo account AWS con i permessi di quell'utente: avviare server
+(anche per minare criptovalute, a tue spese), leggere o cancellare dati. Ci sono programmi che cercano queste
+chiavi su GitHub di continuo: vengono usate in pochi minuti.
+"""
+correggi = """
+Nella console AWS (IAM, l'utente, credenziali di sicurezza) disattivare ed eliminare la chiave, crearne una nuova
+e controllare in CloudTrail e nella fatturazione se e' stata usata. Nel codice non scrivere le chiavi: la
+libreria le legge da sola dal profilo di AWS o dalle variabili d'ambiente.
+"""
+linguaggio = "python"
+sbagliato = '''
+s3 = boto3.client("s3", aws_access_key_id="AKIA...", aws_secret_access_key="<segreto>")
+'''
+corretto = '''
+s3 = boto3.client("s3")  # credenziali dal profilo di AWS o dalle variabili d'ambiente
+'''
+
+[github-pat]
+titolo = "Token personale di GitHub"
+significa = """
+Il valore ha la forma di un token di accesso personale di GitHub (inizia con ghp_).
+"""
+perche = """
+Il token permette di agire sul tuo account GitHub con i permessi scelti quando l'hai creato: leggere i
+repository privati, inviare codice, a volte cancellare repository o cambiare impostazioni. GitHub revoca da solo i
+token che trova nei repository pubblici, ma non quelli nei repository privati o nelle copie.
+"""
+correggi = """
+Su GitHub (Settings, Developer settings, Personal access tokens) revocare il token e crearne uno nuovo con i
+permessi minimi e una scadenza. Leggerlo da una variabile d'ambiente, oppure usare gh auth, che lo conserva al
+sicuro.
+"""
+linguaggio = "python"
+sbagliato = '''
+intestazioni = {"Authorization": "token ghp_..."}
+'''
+corretto = '''
+intestazioni = {"Authorization": f"token {os.environ['GITHUB_TOKEN']}"}
+'''
+
+[private-key]
+titolo = "Chiave privata (SSH, TLS, firma)"
+significa = """
+Il file contiene una chiave privata: il blocco di testo che inizia con BEGIN ... PRIVATE KEY.
+"""
+perche = """
+La chiave privata e' la firma di chi la possiede: con quella si entra nei server dove e' autorizzata (SSH), ci si
+spaccia per il tuo sito (certificato TLS) o si firmano programmi e commit a tuo nome.
+"""
+correggi = """
+Considerare la chiave compromessa: crearne una nuova, togliere quella vecchia dai server e da GitHub (o revocare
+il certificato), e tenere quella nuova fuori dal progetto, per esempio in un percorso indicato da una variabile
+d'ambiente. Aggiungere al .gitignore i file .pem e .key.
+"""
+linguaggio = "python"
+sbagliato = '''
+CHIAVE = Path(__file__).parent / "chiavi" / "server.pem"   # dentro il repository
+'''
+corretto = '''
+CHIAVE = Path(os.environ["CHIAVE_SERVER"])   # fuori dal repository
+'''
+
+[slack-webhook-url]
+titolo = "Indirizzo webhook di Slack"
+significa = """
+Il valore e' un indirizzo hooks.slack.com: chi lo conosce puo' pubblicare messaggi in un canale Slack.
+"""
+perche = """
+Chiunque abbia l'indirizzo puo' mandare messaggi nel canale a nome della tua integrazione: spam, finti avvisi,
+link di phishing ai colleghi.
+"""
+correggi = """
+In Slack (impostazioni dell'app, Incoming Webhooks) eliminare il webhook e crearne uno nuovo; tenere l'indirizzo
+in una variabile d'ambiente.
+"""
+linguaggio = "python"
+sbagliato = '''
+WEBHOOK = "https://hooks.slack.com/services/..."
+'''
+corretto = '''
+WEBHOOK = os.environ["SLACK_WEBHOOK_URL"]
+'''
+
+[stripe-access-token]
+titolo = "Chiave segreta di Stripe"
+significa = """
+Il valore ha la forma di una chiave di Stripe (sk_live o rk_live, oppure sk_test per la modalita' di prova).
+"""
+perche = """
+Con una chiave live chiunque puo' agire sul tuo account Stripe: creare addebiti e rimborsi, leggere i dati dei
+clienti, cambiare le impostazioni. Le chiavi di prova non muovono soldi veri, ma danno accesso ai dati di prova e
+alla configurazione.
+"""
+correggi = """
+Nella dashboard di Stripe (Sviluppatori, Chiavi API) revocare o ruotare la chiave e mettere quella nuova in una
+variabile d'ambiente del server. La chiave segreta non deve mai finire nel codice del browser o di un'app: li' va
+solo la chiave pubblicabile (pk).
+"""
+linguaggio = "python"
+sbagliato = '''
+stripe.api_key = "sk_live_..."
+'''
+corretto = '''
+stripe.api_key = os.environ["STRIPE_SECRET_KEY"]
+'''
+
+[telegram-bot-api-token]
+titolo = "Token di un bot Telegram"
+significa = """
+Il valore ha la forma del token di un bot Telegram: un numero, i due punti e una lunga parte casuale.
+"""
+perche = """
+Con il token chiunque puo' controllare il bot: leggere i messaggi che riceve, mandare messaggi a nome del bot a
+tutti i suoi utenti, cambiarne le impostazioni.
+"""
+correggi = """
+In Telegram, da @BotFather, usare /revoke sul bot per generare un token nuovo; tenerlo in una variabile
+d'ambiente o in un .env escluso da git.
+"""
+linguaggio = "python"
+sbagliato = '''
+TOKEN = "123456789:AA..."
+'''
+corretto = '''
+TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+'''
+
+[discord-api-token]
+titolo = "Token o chiave di Discord"
+significa = """
+Un valore lungo e casuale e' assegnato a un nome che parla di Discord: puo' essere il token di un bot, il segreto
+di un'applicazione o la sua chiave pubblica (che invece non e' un segreto).
+"""
+perche = """
+Con il token di un bot chiunque puo' farlo agire al posto tuo in tutti i server dove e' presente: leggere i
+canali, mandare messaggi, espellere utenti o cancellare canali, secondo i permessi del bot.
+"""
+correggi = """
+Nel Discord Developer Portal (la tua applicazione, sezione Bot) usare Reset Token e mettere il token nuovo in una
+variabile d'ambiente o in un .env escluso da git. Discord a volte azzera da solo i token che trova su GitHub
+pubblico: in quel caso il bot smette di funzionare finche' non metti quello nuovo. Se il valore e' la chiave
+pubblica dell'applicazione, segnarlo con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+DISCORD_TOKEN = "<token vero>"
+'''
+corretto = '''
+DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
+'''
+
+[openai-api-key]
+titolo = "Chiave API di OpenAI"
+significa = """
+Il valore ha la forma di una chiave API di OpenAI (inizia con sk-).
+"""
+perche = """
+Con la chiave chiunque puo' usare i modelli di OpenAI a tue spese, fino al limite di spesa dell'account, e vedere
+i file del progetto.
+"""
+correggi = """
+Nella pagina API keys della piattaforma OpenAI eliminare la chiave e crearne una nuova; tenerla nella variabile
+d'ambiente OPENAI_API_KEY, che la libreria legge da sola, e impostare un limite di spesa.
+"""
+linguaggio = "python"
+sbagliato = '''
+client = OpenAI(api_key="sk-...")
+'''
+corretto = '''
+client = OpenAI()  # legge OPENAI_API_KEY dalle variabili d'ambiente
+'''
+
+[anthropic-api-key]
+titolo = "Chiave API di Anthropic (Claude)"
+significa = """
+Il valore ha la forma di una chiave API di Anthropic (inizia con sk-ant-).
+"""
+perche = """
+Con la chiave chiunque puo' usare i modelli Claude a tue spese, fino ai limiti di spesa dell'account.
+"""
+correggi = """
+Nella console di Anthropic (pagina API keys) disattivare ed eliminare la chiave e crearne una nuova; tenerla nella
+variabile d'ambiente ANTHROPIC_API_KEY, che la libreria legge da sola.
+"""
+linguaggio = "python"
+sbagliato = '''
+client = anthropic.Anthropic(api_key="sk-ant-...")
+'''
+corretto = '''
+client = anthropic.Anthropic()  # legge ANTHROPIC_API_KEY dalle variabili d'ambiente
+'''
+
+[jwt]
+titolo = "Token JWT (token di accesso)"
+significa = """
+Il valore e' un JSON Web Token: un testo in tre parti separate da punti (inizia con eyJ) che un servizio rilascia
+dopo l'accesso e che vale come lasciapassare.
+"""
+perche = """
+Finche' non scade, chi ha il token puo' presentarsi al servizio come la persona o il programma a cui e' stato
+rilasciato. Molti JWT scadono dopo minuti o ore, ma alcuni valgono mesi o non scadono mai.
+"""
+correggi = """
+Se il token e' ancora valido, farlo scadere nel servizio che l'ha rilasciato (chiudendo la sessione, cambiando la
+password dell'account o la chiave di firma). Non salvare token nel codice: ottenerli quando servono. Se e' un
+token di esempio o scaduto da tempo, segnarlo con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+intestazioni = {"Authorization": "Bearer eyJhbGciOi..."}
+'''
+corretto = '''
+intestazioni = {"Authorization": f"Bearer {ottieni_token()}"}
+'''

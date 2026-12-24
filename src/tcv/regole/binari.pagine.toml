@@ -1,0 +1,211 @@
+# Pagine delle regole di binari (strumento interno: i programmi compilati nel progetto, .exe, .dll, .so, .node).
+# Formato: vedi src/tcv/pagine.py. Lo strumento legge solo le intestazioni del file, senza eseguirlo: le
+# capacita' lette dalle funzioni importate sono indizi, non prove.
+
+[binario-protezioni]
+titolo = "Programma compilato con protezioni della memoria spente"
+significa = """
+Il programma o la libreria compilata non ha attive alcune protezioni che il sistema operativo offre: ASLR
+(mette il programma in memoria in un punto diverso a ogni avvio), DEP o NX (impedisce di eseguire dati come
+codice), CFG (controlla i salti del codice, su Windows), RELRO e PIE (su Linux). Gravita' media se mancano
+ASLR, DEP o NX; bassa o informativa per le altre.
+"""
+perche = """
+Se il programma ha un difetto di memoria (un buffer troppo piccolo, un puntatore sbagliato), senza queste
+protezioni sfruttarlo per far eseguire codice a un attaccante diventa molto piu' facile. Con le protezioni lo
+stesso difetto di solito fa solo chiudere il programma. Per i programmi .NET, CFG conta poco: il codice gestito
+non ha questi difetti di memoria.
+"""
+correggi = """
+Si attivano con le opzioni del compilatore e del linker: con Visual C++ /DYNAMICBASE e /NXCOMPAT (gia' attive
+nei progetti recenti), /GUARD:CF e, a 64 bit, /HIGHENTROPYVA; con gcc o clang -fPIE -pie e
+-Wl,-z,relro,-z,now; per .NET la proprieta' HighEntropyVA nel file del progetto. Se il file e' di altri, cercarne una versione piu'
+recente. Se e' un componente che non si puo' ricompilare, nascondere il risultato con una soppressione motivata.
+"""
+linguaggio = "shell"
+sbagliato = '''
+gcc main.c -o programma -no-pie -z execstack
+'''
+corretto = '''
+gcc main.c -o programma -fPIE -pie -Wl,-z,relro,-z,now
+'''
+
+[binario-amministratore]
+titolo = "Programma che chiede sempre i permessi di amministratore"
+significa = """
+Il manifest del programma Windows contiene requireAdministrator: a ogni avvio chiede i permessi di
+amministratore (la finestra di Controllo dell'account utente).
+"""
+perche = """
+Un programma che gira sempre da amministratore puo' fare qualsiasi cosa al computer: ogni suo difetto, e ogni
+file o plugin che carica, vale per tutto il sistema. In piu' abitua chi lo usa a cliccare Si' senza pensarci.
+"""
+correggi = """
+Scrivere asInvoker nel manifest, cosi' il programma parte con i permessi normali, e chiedere i permessi di
+amministratore solo per l'operazione che li richiede (per esempio avviando un piccolo programma separato).
+"""
+linguaggio = "html"
+sbagliato = '''
+<requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+'''
+corretto = '''
+<requestedExecutionLevel level="asInvoker" uiAccess="false" />
+'''
+
+[binario-non-firmato]
+titolo = "Programma Windows senza firma digitale"
+significa = """
+Il file .exe non ha una firma digitale (Authenticode), cioe' un timbro che dice chi lo ha prodotto e che non e'
+stato cambiato dopo.
+"""
+perche = """
+Chi lo scarica non puo' verificare che venga da te e che nessuno lo abbia modificato per strada. Windows lo
+mostra come editore sconosciuto e SmartScreen puo' bloccarlo. Per un programma che usi solo tu non conta; per
+uno che dai ad altri si'.
+"""
+correggi = """
+Se il programma va distribuito, firmarlo con un certificato di firma del codice (a pagamento, da un'autorita'
+riconosciuta) usando signtool, con un timbro dell'ora, cosi' la firma resta valida anche dopo la scadenza del
+certificato. Se resta solo tuo, nascondere il risultato con una soppressione motivata.
+"""
+linguaggio = "powershell"
+sbagliato = '''
+# il programma si pubblica cosi' com'e' esce dal compilatore
+Copy-Item .\bin\Release\programma.exe .\release\
+'''
+corretto = '''
+signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a .\bin\Release\programma.exe
+Copy-Item .\bin\Release\programma.exe .\release\
+'''
+
+[binario-iniezione]
+titolo = "Programma che puo' scrivere nella memoria di altri processi"
+significa = """
+Il programma importa le funzioni di sistema che servono per scrivere nella memoria di un altro programma in
+esecuzione e farci partire del codice (per esempio VirtualAllocEx, WriteProcessMemory e CreateRemoteThread su
+Windows, ptrace su Linux).
+"""
+perche = """
+E' la tecnica con cui i programmi malevoli si nascondono dentro altri processi o ne rubano i dati. La usano
+anche programmi onesti: debugger, strumenti per le mod dei giochi, alcuni strumenti di accessibilita'. Se il
+programma non dovrebbe farlo, e' un segnale da prendere sul serio.
+"""
+correggi = """
+Verificare che serva: se il programma e' tuo e la funzione e' voluta, nascondere il risultato con una
+soppressione motivata. Se il file e' di altri e non sai perche' lo fa, non eseguirlo e scaricarlo di nuovo da
+una fonte ufficiale, controllandone l'impronta.
+"""
+
+[binario-tasti]
+titolo = "Programma che puo' leggere i tasti premuti in tutto il sistema"
+significa = """
+Il programma importa sia le funzioni per agganciarsi alla tastiera di tutto il sistema (SetWindowsHookEx) sia
+quelle per leggere lo stato dei tasti (GetAsyncKeyState, GetKeyState, GetKeyboardState).
+"""
+perche = """
+Insieme permettono di registrare tutto cio' che si scrive, anche in altri programmi: password, messaggi. E' cio'
+che fa un keylogger. Lo fanno anche programmi onesti, come quelli per le scorciatoie globali o le macro.
+"""
+correggi = """
+Se servono solo alcune scorciatoie globali, RegisterHotKey e' il modo giusto: il programma riceve solo le
+combinazioni scelte, non tutti i tasti. Se il programma deve davvero leggere la tastiera (macro, registrazione
+di comandi), nascondere il risultato con una soppressione motivata. Se il file e' di altri, chiedersi perche'
+lo fa.
+"""
+linguaggio = "c"
+sbagliato = '''
+SetWindowsHookExW(WH_KEYBOARD_LL, ProcTasti, NULL, 0);   // riceve ogni tasto premuto
+if (GetAsyncKeyState(VK_CONTROL) & 0x8000) { /* ... */ }
+'''
+corretto = '''
+RegisterHotKey(NULL, 1, MOD_CONTROL | MOD_ALT, 'S');      // riceve solo Ctrl+Alt+S
+'''
+
+[binario-scarica-esegue]
+titolo = "Programma che puo' scaricare file e avviarli"
+significa = """
+Il programma importa funzioni per scaricare file da internet (URLDownloadToFile, WinINet, WinHTTP) e per avviare
+altri programmi (CreateProcess, ShellExecute, WinExec).
+"""
+perche = """
+E' come funzionano gli aggiornamenti automatici, ma anche i programmi malevoli che scaricano il resto del loro
+codice. Un aggiornamento che non controlla cio' che scarica esegue qualunque cosa gli arrivi: se il server
+viene compromesso, o la connessione non e' cifrata, a tutti gli utenti arriva un programma di altri.
+"""
+correggi = """
+Se il programma si aggiorna da solo: scaricare solo via https e, prima di avviare il file, controllarne la firma
+digitale o l'impronta SHA-256 confrontandola con un valore che il programma conosce gia'. Se lo fa e non dovrebbe,
+o il file e' di altri e non sai perche', non eseguirlo.
+"""
+
+[binario-impacchettato]
+titolo = "Programma compresso o offuscato"
+significa = """
+Il file e' compresso o offuscato con un "packer" (UPX, Themida, VMProtect, ASPack...), oppure ha una sezione di
+codice cosi' casuale da sembrarlo: il codice vero si scompatta solo quando il programma parte.
+"""
+perche = """
+Nessuno strumento puo' controllare cosa fa il programma senza eseguirlo, ed e' esattamente cio' che fanno i
+malware per non farsi riconoscere. Per lo stesso motivo gli antivirus segnalano spesso i programmi
+impacchettati anche quando sono onesti.
+"""
+correggi = """
+Se il programma e' tuo, distribuirlo senza packer: il risparmio di spazio e' poco e i falsi allarmi degli
+antivirus spariscono. Per UPX, upx -d lo riporta com'era. Se il file e' di altri, scaricare la versione
+originale da una fonte ufficiale.
+"""
+linguaggio = "shell"
+sbagliato = '''
+upx --best dist/programma.exe
+'''
+corretto = '''
+upx -d dist/programma.exe    # toglie la compressione
+'''
+
+[binario-segreto]
+titolo = "Token, chiave o password dentro un programma compilato"
+significa = """
+Nei testi contenuti nel file compilato c'e' un segreto in un formato riconosciuto: un token, una chiave API,
+una chiave privata, una password dentro un indirizzo.
+"""
+perche = """
+Compilare non nasconde niente: chiunque abbia il file legge i testi che contiene in pochi secondi. Il segreto
+e' di fatto pubblico per tutti quelli a cui arriva il programma.
+"""
+correggi = """
+Revocare il segreto sul servizio e crearne uno nuovo. Togliere il valore dal codice sorgente e leggerlo quando
+il programma parte (variabile d'ambiente, file di configurazione fuori dal programma, archivio delle credenziali
+del sistema). Se il programma va dato ad altri, nessun segreto messo dentro resta segreto: le chiamate al
+servizio vanno fatte da un server tuo.
+"""
+linguaggio = "csharp"
+sbagliato = '''
+const string Token = "...";   // il token vero: finisce dentro il .exe
+'''
+corretto = '''
+string token = Environment.GetEnvironmentVariable("SERVIZIO_TOKEN")
+    ?? throw new InvalidOperationException("SERVIZIO_TOKEN non impostato");
+'''
+
+[binario-nel-repository]
+titolo = "Programma compilato salvato in git"
+significa = """
+Un file compilato (.exe, .dll, .so...) e' salvato nel repository git.
+"""
+perche = """
+Non si puo' sapere da quale sorgente e' stato costruito ne' se qualcuno lo ha cambiato: chi lo usa deve fidarsi
+alla cieca. In piu' ogni versione resta per sempre nella storia del repository, che diventa pesante.
+"""
+correggi = """
+Toglierlo da git (git rm --cached), aggiungerlo a .gitignore e costruirlo dal sorgente nella CI, pubblicandolo
+come release. Se e' un programma di altri, scaricarlo dalla release ufficiale con uno script che ne controlla
+l'impronta.
+"""
+linguaggio = "shell"
+sbagliato = '''
+git add dist/programma.exe
+'''
+corretto = '''
+git rm --cached dist/programma.exe
+echo "dist/" >> .gitignore
+'''

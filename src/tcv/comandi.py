@@ -23,7 +23,6 @@ import copy
 import hashlib
 import json
 import os
-import shutil
 import re
 import tempfile
 from dataclasses import dataclass, field
@@ -44,11 +43,12 @@ LIMITE = 20
 
 TIPI_BASE = ("string", "integer", "number", "boolean", "object", "list")
 RIFERIMENTI = {"risultato": "risultati", "verdetto": "verdetti", "scansione": "scansioni",
-               "strumento": "strumenti", "progetto": "progetti"}
-AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti")
+               "strumento": "strumenti", "progetto": "progetti", "regola": "regole"}
+AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti", "regole")
 NON_COMANDI = [
     ("installare gli strumenti di sistema", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
     ("guardare il report", "tcv-report/report.html si apre nel browser"),
+    ("riverificare i file mentre cambiano", "tcv scan --watch resta acceso finche' non lo si ferma con Ctrl+C"),
 ]
 
 
@@ -182,6 +182,9 @@ class Contesto:
     _strumenti: list | None = None
 
     def lista(self, area: str) -> list[dict]:
+        if area == "regole":  # le pagine delle regole: dati di TCV, uguali per ogni progetto (sola lettura)
+            from tcv import pagine
+            return list(pagine.tutte().values())
         if area == "strumenti":
             if self._strumenti is None:
                 from tcv.cli import tool_rows
@@ -714,47 +717,29 @@ def _progetti_togli(ctx, p):
 
 
 def _progetti_verifica(ctx, p):
-    from tcv import progetti
-    from tcv.engine import scan
+    from tcv import automazione, progetti
 
     scelti = [p["progetto"]] if p.get("progetto") else list(ctx.lista("progetti"))
     fatti: list[tuple[dict, object, str | None]] = []
     saltati: list[str] = []
     for pr in scelti:  # analisi ora (i cloni GitHub si aggiornano qui), report scritti da commit
-        try:
-            progetti.aggiorna_clone(pr)
-            root = Path(pr["percorso"])
-            if not p.get("tutto") and progetti.invariato(root, progetti.dati(pr)):
-                saltati.append(pr["nome"])
-                continue
-            base = progetti.dati(pr) / REPORT_DIR / "report.json"
-            copia = progetti.copia_locale(root) if progetti.in_rete(root) else None
-            try:
-                fatti.append((pr, scan(copia or root, baseline_path=base if base.is_file() else None,
-                                       untrusted=bool(pr.get("non_fidato"))), None))
-            finally:
-                if copia:
-                    shutil.rmtree(copia, ignore_errors=True)
-        except (RuntimeError, ValueError, OSError) as exc:
-            fatti.append((pr, None, str(exc)))
+        result, errore, motivo = progetti.analizza(pr, bool(p.get("tutto")))
+        if motivo:
+            saltati.append(pr["nome"])
+        else:
+            fatti.append((pr, result, errore))
 
     def scrivi(c):
-        from tcv.cli import write_outputs
-        from tcv.history import append, entry_for
-        from tcv.verifica import FORMATI
-        out, errori = [], {}
+        out: list[Path] = []
+        errori: dict[str, str] = {}
         for pr, result, errore in fatti:
             if result is None:
-                errori[pr["id"]] = errore
+                errori[pr["id"]] = errore or "verifica non riuscita"
                 continue
-            dove = progetti.dati(pr)
-            dove.mkdir(parents=True, exist_ok=True)
-            out += write_outputs(result, dove / REPORT_DIR, FORMATI)
-            append(dove, entry_for(result, __version__))
-        righe = {x["id"]: {**progetti.riassunto(progetti.dati(x), Path(x["percorso"])),
-                           **({"errore": errori[x["id"]]} if x["id"] in errori else {})} for x in c.stato["progetti"]}
-        out.append(progetti.scrivi_cruscotto(c.stato["progetti"], righe))
-        return out
+            out += progetti.scrivi_risultato(pr, result)
+        dopo = automazione.dopo_verifica(c.stato["progetti"], errori)
+        out += [Path(dopo["istantanea"]), Path(dopo["cruscotto"])] + [Path(x["file"]) for x in dopo["rapporti"]]
+        return out + [Path(x) for x in dopo["settimanale"]]
 
     ctx.file_nuovi.append(scrivi)
     parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else "errore") for pr, r, _ in fatti]
@@ -1613,6 +1598,9 @@ definisci("soppressioni.aggiungi", summary="nasconde una regola (in un percorso)
 definisci("soppressioni.elimina", summary="toglie una soppressione da .tcv.toml",
           params={"posizione": {"type": "integer", "required": True, "help": "da soppressioni.list"}},
           example={"posizione": 0}, run=_soppressioni_elimina, irreversible=True)
+
+
+from tcv import comandi_rapporti  # noqa: E402,F401  i comandi di report, cruscotto e automazione
 
 
 # ----------------------------------------------------------------- stato

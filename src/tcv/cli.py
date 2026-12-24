@@ -148,6 +148,8 @@ def cmd_scan(args) -> int:
     from tcv.engine import gate_failures, scan
 
     root = Path(args.path)
+    if args.watch:
+        return cmd_osserva(args)
     out_dir = Path(args.out) if args.out else root / "tcv-report"
     try:
         formats = _formats(args.format, ["json", "html"])
@@ -223,6 +225,80 @@ def cmd_scan(args) -> int:
         print(f"\nStrumenti falliti: {names}: esito NEGATIVO (copertura incompleta)")
         return EXIT_TOOL_ERROR
     return EXIT_OK
+
+
+def cmd_osserva(args) -> int:
+    """`tcv scan --watch`: riverifica i file toccati, con gli strumenti veloci, finche' non si ferma."""
+    from tcv.osserva import INTERVALLO, osserva
+    try:
+        osserva(Path(args.path), _split(args.only), args.intervallo or INTERVALLO,
+                stampa=lambda t: print(t, flush=True), untrusted=args.untrusted)
+    except KeyboardInterrupt:
+        print("\nFermato.")
+    except (ValueError, OSError) as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK
+
+
+def cmd_spiega(args) -> int:
+    """`tcv spiega <id>`: un risultato dell'ultima verifica spiegato in italiano semplice."""
+    return _registry_command("risultati.spiega", {"risultato": args.risultato}, Path(args.path))
+
+
+def cmd_regola(args) -> int:
+    """`tcv regola [id]`: la pagina di una regola, o l'elenco delle pagine."""
+    from tcv import pagine
+    if not args.regola:
+        params = {k: v for k, v in (("strumento", args.strumento), ("cerca", args.cerca)) if v}
+        return _registry_command("regole.list", params, Path.cwd())
+    trovate = pagine.cerca(args.regola)
+    if len(trovate) == 1:
+        print(pagine.testo(trovate[0]))
+        return EXIT_OK
+    if trovate:
+        print(f"Piu' pagine per {args.regola}: " + ", ".join(t["id"] for t in trovate) + " (scrivi strumento/regola)")
+        return EXIT_USAGE
+    simili = [pid for pid in pagine.tutte() if args.regola.lower() in pid.lower()][:10]
+    print(f"errore: nessuna pagina per {args.regola}" + (f"; simili: {', '.join(simili)}" if simili else
+                                                        "; elenco: tcv regola"), file=sys.stderr)
+    return EXIT_USAGE
+
+
+def cmd_confronta(args) -> int:
+    """`tcv confronta <prima> [dopo]`: verifica due versioni e dice cosa e' peggiorato e cosa migliorato."""
+    params: dict = {"prima": args.prima}
+    if args.dopo:
+        params["dopo"] = args.dopo
+    if args.only:
+        params["strumenti"] = args.only
+    if args.fidato:
+        params["fidato"] = True
+    if args.out:
+        params["cartella"] = str(Path(args.out).resolve())
+    print(f"Confronto di {args.prima} con {args.dopo or 'HEAD'} (puo' durare minuti: due verifiche)...", flush=True)
+    return _registry_command("scansioni.confronta", params, Path(args.path))
+
+
+def cmd_notifiche(args) -> int:
+    """`tcv notifiche ...`: la notifica su Telegram dei problemi gravi nuovi."""
+    azione = args.notifiche_command or "mostra"
+    if azione == "mostra":
+        return _registry_command("notifiche.read", {}, Path.cwd())
+    if azione == "prova":
+        return _registry_command("notifiche.prova", {}, Path.cwd())
+    if azione in ("accendi", "spegni"):
+        return _registry_command("notifiche.cambia", {"attive": azione == "accendi"}, Path.cwd())
+    if azione == "togli":
+        return _registry_command("notifiche.cambia", {"togli": True}, Path.cwd())
+    token = args.token
+    if not token and sys.stdin.isatty():
+        import getpass
+        token = getpass.getpass("Token del bot (da @BotFather, non si vede mentre scrivi): ").strip()
+    params = {"chat": args.chat, "attive": True}
+    if token:
+        params["token"] = token
+    return _registry_command("notifiche.cambia", params, Path.cwd())
 
 
 def _ask_once():
@@ -347,6 +423,27 @@ def cmd_fix(args) -> int:
     return EXIT_USAGE if any(": errore " in e for e in esiti) else EXIT_OK
 
 
+def _parametri_progetti(azione: str, args) -> dict | None:
+    """I parametri del comando progetti.<azione> presi dalla riga di comando (None: azione senza comando proprio)."""
+    def presenti(*nomi):
+        return {k: getattr(args, k) for k in nomi if getattr(args, k, None) not in (None, False, "")}
+    tabella = {
+        "elenco": lambda: {},
+        "aggiungi": lambda: {"sorgente": args.sorgente, "non_fidato": args.untrusted,
+                             **presenti("report_dentro", "nome")},
+        "togli": lambda: {"progetto": args.progetto},
+        "cambia": lambda: {"progetto": args.progetto,
+                           **{k: getattr(args, k) for k in ("famiglia", "chat", "nome") if getattr(args, k) is not None}},
+        "famiglie": lambda: {}, "rapporti": lambda: {}, "settimanale": lambda: {},
+        "pianifica": lambda: presenti("ora", "togli", "prova"),
+        "notte": lambda: presenti("tutto"),
+        "verifica": lambda: presenti("progetto", "tutto"),
+        "cruscotto": lambda: {},
+    }
+    fare = tabella.get(azione)
+    return fare() if fare else None
+
+
 def cmd_progetti(args) -> int:
     """`tcv progetti ...`: le stesse operazioni dei comandi progetti.*, per le persone."""
     import webbrowser
@@ -354,28 +451,21 @@ def cmd_progetti(args) -> int:
     from tcv import progetti
 
     azione = args.progetti_command
-    if azione == "elenco":
-        return _registry_command("progetti.list", {}, Path.cwd())
-    if azione == "aggiungi":
-        params = {"sorgente": args.sorgente, "non_fidato": args.untrusted}
-        if getattr(args, "report_dentro", False):
-            params["report_dentro"] = True
-        if args.nome:
-            params["nome"] = args.nome
-        return _registry_command("progetti.aggiungi", params, Path.cwd())
-    if azione == "togli":
-        return _registry_command("progetti.togli", {"progetto": args.progetto}, Path.cwd())
-    if azione == "verifica":
-        params = {"progetto": args.progetto} if args.progetto else {}
-        if getattr(args, "tutto", False):
-            params["tutto"] = True
-        code = _registry_command("progetti.verifica", params, Path.cwd())
-    else:
-        code = _registry_command("progetti.cruscotto", {}, Path.cwd())
+    params = _parametri_progetti(azione, args) or {}
+    comando = {"elenco": "progetti.list"}.get(azione, f"progetti.{azione}")
+    if azione not in ("verifica", "cruscotto", "notte"):
+        return _registry_command(comando, params, Path.cwd())
+    if azione == "notte":
+        from datetime import datetime
+
+        from tcv import comandi_rapporti
+        comandi_rapporti.STAMPA = lambda t: print(t, flush=True)
+        print(f"Giro dei progetti, {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')}", flush=True)
+    code = _registry_command(comando, params, Path.cwd())
     path = progetti.cartella() / "cruscotto.html"
     if code == 0:
         print(f"Cruscotto: {path}")
-        if args.apri:
+        if getattr(args, "apri", False):
             webbrowser.open(path.as_uri())
     return code
 
@@ -686,7 +776,44 @@ def build_parser() -> argparse.ArgumentParser:
                    help="non registrare questa scansione in .tcv-history.jsonl")
     s.add_argument("--quiet", action="store_true")
     s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
+    s.add_argument("--watch", action="store_true",
+                   help="resta acceso e riverifica i file man mano che cambiano (solo gli strumenti veloci e solo i "
+                        "file toccati; Ctrl+C per fermare)")
+    s.add_argument("--intervallo", type=float, help="con --watch: secondi tra un controllo e l'altro (default 2)")
     s.set_defaults(func=cmd_scan)
+
+    sp = sub.add_parser("spiega", help="un risultato dell'ultima verifica spiegato in italiano semplice")
+    sp.add_argument("risultato", help="id del risultato (bastano i primi 8 caratteri)")
+    sp.add_argument("path", nargs="?", default=".", help="il progetto (default: la cartella corrente)")
+    sp.set_defaults(func=cmd_spiega)
+
+    rg = sub.add_parser("regola", help="la pagina di una regola: cosa significa, esempio sbagliato e corretto")
+    rg.add_argument("regola", nargs="?", help="strumento/regola o solo la regola (es. B608); senza: l'elenco")
+    rg.add_argument("--strumento", help="nell'elenco: solo le regole di questo strumento")
+    rg.add_argument("--cerca", help="nell'elenco: parole da cercare")
+    rg.set_defaults(func=cmd_regola)
+
+    cf = sub.add_parser("confronta", help="verifica due versioni (tag, commit o cartelle) e dice cosa e' peggiorato "
+                                          "e cosa migliorato")
+    cf.add_argument("prima", help="tag, commit o ramo di partenza, oppure una cartella")
+    cf.add_argument("dopo", nargs="?", help="la versione da confrontare (default: HEAD)")
+    cf.add_argument("--path", default=".", help="il progetto (default: la cartella corrente)")
+    cf.add_argument("--only", help="solo questi strumenti, es. bandit,secrets")
+    cf.add_argument("--fidato", action="store_true", help="lascia girare gli strumenti che eseguono codice del progetto")
+    cf.add_argument("--out", help="cartella del confronto (default: <path>/tcv-report)")
+    cf.set_defaults(func=cmd_confronta)
+
+    nt = sub.add_parser("notifiche", help="notifica su Telegram dei problemi gravi nuovi (solo se configurata)")
+    nts = nt.add_subparsers(dest="notifiche_command")
+    nts.add_parser("mostra", help="se e' configurata (il token non si mostra)")
+    ntg = nts.add_parser("telegram", help="configura il bot e la chat")
+    ntg.add_argument("--chat", required=True, help="numero della chat o @canale")
+    ntg.add_argument("--token", help="token del bot (se manca, lo chiede senza mostrarlo)")
+    for nome, aiuto in (("accendi", "riaccende le notifiche"), ("spegni", "spegne le notifiche (la configurazione "
+                                                                          "resta)"),
+                        ("togli", "cancella la configurazione"), ("prova", "manda un messaggio di prova")):
+        nts.add_parser(nome, help=aiuto)
+    nt.set_defaults(func=cmd_notifiche)
 
     v = sub.add_parser("verifica", help="tutto in un comando: strumenti mancanti, scansione, confronto, "
                                         "revisione con Claude (con --claude) e i problemi da guardare")
@@ -732,6 +859,24 @@ def build_parser() -> argparse.ArgumentParser:
                             help="riverifica anche i progetti invariati (stesso commit, verificati da poco)")
         px.add_argument("--apri", action="store_true", help="apre il cruscotto nel browser")
         px.set_defaults(func=cmd_progetti)
+    pc = pgs.add_parser("cambia", help="famiglia, chat dei rapporti o nome di un progetto")
+    pc.add_argument("progetto")
+    pc.add_argument("--famiglia", help="nome della famiglia; - = nessuna; auto = dedotta dal nome")
+    pc.add_argument("--chat", help="la chat a cui inoltrare i suoi rapporti")
+    pc.add_argument("--nome", help="nome da mostrare")
+    pc.set_defaults(func=cmd_progetti)
+    pgs.add_parser("famiglie", help="le famiglie di progetti con il punteggio d'insieme").set_defaults(func=cmd_progetti)
+    pn = pgs.add_parser("notte", help="il giro di ogni notte: verifica tutti i progetti, riprende quello rimasto a meta'")
+    pn.add_argument("--tutto", action="store_true", help="rifa' anche un giro finito da poco")
+    pn.set_defaults(func=cmd_progetti)
+    pp = pgs.add_parser("pianifica", help="crea o toglie l'attivita' di Windows che lancia il giro ogni notte")
+    pp.add_argument("--ora", help="HH:MM (default 03:00)")
+    pp.add_argument("--togli", action="store_true", help="toglie l'attivita'")
+    pp.add_argument("--prova", action="store_true", help="mostra il comando che lancerebbe e non cambia niente")
+    pp.set_defaults(func=cmd_progetti)
+    pgs.add_parser("settimanale", help="scrive adesso il rapporto della settimana").set_defaults(func=cmd_progetti)
+    pgs.add_parser("rapporti", help="i rapporti pronti da inoltrare alle chat dei progetti").set_defaults(
+        func=cmd_progetti)
 
     cl = sub.add_parser("claude", help="rende TCV usabile da Claude Code in ogni sessione (skill the-code-verifier)")
     cls = cl.add_subparsers(dest="claude_command", required=True)
@@ -827,7 +972,8 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config",
+           "review", "setup", "dashboard", "hook", "init", "spiega", "regola", "confronta", "notifiche")
 _WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

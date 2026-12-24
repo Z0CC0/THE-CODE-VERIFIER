@@ -1,0 +1,242 @@
+"""Il confronto tra due versioni di un progetto: due tag, due commit, un ramo, o due cartelle.
+
+Ogni versione si verifica in una copia provvisoria (un clone locale che prende gli oggetti dal repository
+dell'utente senza scriverci niente, poi il checkout del commit voluto): la cartella dell'utente non cambia
+mai, nemmeno le modifiche non salvate. La seconda versione si confronta con la prima come fa `--baseline`:
+nuovi (peggiorato), risolti (migliorato), punteggi prima e dopo.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import tempfile
+from dataclasses import dataclass, field
+from html import escape
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from tcv.runner import first_line, run, which
+
+if TYPE_CHECKING:
+    from tcv.engine import ScanResult
+
+GRAVITA = ("critical", "high", "medium", "low", "info")
+
+
+class ErroreVersione(ValueError):
+    """Una versione che non si trova: ne' un riferimento Git del progetto ne' una cartella."""
+
+
+@dataclass
+class Versione:
+    etichetta: str
+    tipo: str              # "git" o "cartella"
+    commit: str | None = None
+    cartella: Path | None = None
+
+
+@dataclass
+class Confronto:
+    prima: Versione
+    dopo: Versione
+    risultato_prima: ScanResult | Any = None
+    risultato_dopo: ScanResult | Any = None
+    nuovi: list = field(default_factory=list)
+    risolti: list = field(default_factory=list)
+    uguali: int = 0
+
+
+def _rimuovi(cartella: Path) -> None:
+    """Cancella una copia provvisoria anche con i file in sola lettura (gli oggetti di git su Windows)."""
+    def sblocca(funzione, percorso, _errore):
+        try:
+            os.chmod(percorso, stat.S_IWRITE)
+            funzione(percorso)
+        except OSError:
+            pass
+    shutil.rmtree(cartella, onerror=sblocca)  # tcv: ignore[B110] la copia e' provvisoria: cio' che resta lo pulisce il sistema
+
+
+def versione(progetto: Path, valore: str, da: Path | None = None) -> Versione:
+    """Un riferimento Git del progetto (tag, commit, ramo, HEAD~1) o, se non lo e', una cartella (relativa alla
+    cartella da cui si lancia)."""
+    valore = str(valore).strip()
+    if not valore:
+        raise ErroreVersione("vuota")
+    git = which("git")
+    if git and (progetto / ".git").exists() and not valore.startswith("-"):
+        res = run([git, "rev-parse", "--verify", "--quiet", f"{valore}^{{commit}}"], cwd=progetto, timeout=60)
+        sha = res.stdout.strip()
+        if res.returncode == 0 and sha:
+            return Versione(valore, "git", commit=sha)
+    cartella = Path(valore)
+    if not cartella.is_absolute():
+        cartella = (da or Path.cwd()) / cartella
+    if cartella.is_dir():
+        return Versione(valore, "cartella", cartella=cartella.resolve())
+    raise ErroreVersione(valore)
+
+
+def copia(progetto: Path, v: Versione) -> tuple[Path, bool]:
+    """La cartella da verificare per una versione e se e' una copia da cancellare dopo."""
+    if v.cartella is not None:  # una cartella si verifica dov'e', senza copiarla
+        return v.cartella, False
+    git = which("git")
+    if not git:
+        raise ErroreVersione("serve git")
+    dest = Path(tempfile.mkdtemp(prefix="tcv-versione-"))
+    for args, cwd in ((["clone", "--quiet", "--shared", "--no-checkout", "-c", "core.autocrlf=false",
+                        str(progetto), str(dest / "v")], None),
+                      (["checkout", "--quiet", "--detach", str(v.commit)], dest / "v")):
+        res = run([git, *args], cwd=cwd, timeout=900)
+        if res.returncode != 0:
+            _rimuovi(dest)
+            raise RuntimeError(f"git {args[0]}: {first_line(res.stderr) or res.returncode}")
+    return dest / "v", True
+
+
+def confronta(progetto: Path, prima: str, dopo: str = "HEAD", strumenti: list[str] | None = None,
+              fidato: bool = False, da: Path | None = None) -> Confronto:
+    """Verifica le due versioni (senza eseguire il codice del progetto, salvo fidato=True) e le confronta."""
+    from tcv.engine import scan
+    progetto = Path(progetto).resolve()
+    c = Confronto(versione(progetto, prima, da), versione(progetto, dopo, da))
+    lavoro = Path(tempfile.mkdtemp(prefix="tcv-confronto-"))
+    try:
+        cartella, provvisoria = copia(progetto, c.prima)
+        try:
+            c.risultato_prima = scan(cartella, only=strumenti, untrusted=not fidato, cache=False)
+        finally:
+            if provvisoria:
+                _rimuovi(cartella.parent)
+        base = lavoro / "prima.json"
+        base.write_text(json.dumps(c.risultato_prima.to_dict(), ensure_ascii=False), encoding="utf-8")
+        cartella, provvisoria = copia(progetto, c.dopo)
+        try:
+            c.risultato_dopo = scan(cartella, only=strumenti, untrusted=not fidato, cache=False, baseline_path=base)
+        finally:
+            if provvisoria:
+                _rimuovi(cartella.parent)
+    finally:
+        _rimuovi(lavoro)
+    b = c.risultato_dopo.baseline
+    from tcv.scoring import by_priority
+    c.nuovi = [f.to_dict() for f in by_priority(c.risultato_dopo.active) if f.baseline == "new"]
+    c.risolti = list(b.resolved) if b else []
+    c.uguali = b.existing if b else 0
+    return c
+
+
+def _conta(result) -> dict:
+    per = {g: 0 for g in GRAVITA}
+    for f in result.active:
+        per[f.severity.value] += 1
+    return per
+
+
+def riassunto(c: Confronto) -> dict:
+    """I numeri del confronto (per il comando e per i report)."""
+    def lato(v: Versione, r) -> dict:
+        return {"versione": v.etichetta, "tipo": v.tipo, "commit": (v.commit or "")[:12] or None,
+                "sicurezza": r.scores.security, "difetti": r.scores.quality, "attivi": len(r.active),
+                "per_gravita": _conta(r), "strumenti": sorted(x.name for x in r.runs if x.state.value == "ok")}
+    p, d = lato(c.prima, c.risultato_prima), lato(c.dopo, c.risultato_dopo)
+    return {"prima": p, "dopo": d, "cambio_sicurezza": d["sicurezza"] - p["sicurezza"],
+            "cambio_difetti": d["difetti"] - p["difetti"], "nuovi": len(c.nuovi), "risolti": len(c.risolti),
+            "uguali": c.uguali,
+            "esito": ("peggiorato" if d["sicurezza"] < p["sicurezza"] or (c.nuovi and not c.risolti) else
+                      "migliorato" if d["sicurezza"] > p["sicurezza"] or (c.risolti and not c.nuovi) else
+                      "invariato" if not c.nuovi and not c.risolti else "misto")}
+
+
+def _riga(f: dict) -> str:
+    dove = f"{f.get('path')}:{f['line']}" if f.get("line") else str(f.get("path") or "-")
+    msg = " ".join(str(f.get("message") or "").split())[:160]
+    return f"{f.get('severity')} {dove} {msg} ({f.get('tool')} {f.get('rule_id')})"
+
+
+def markdown(c: Confronto) -> str:
+    r = riassunto(c)
+    p, d = r["prima"], r["dopo"]
+    righe = [f"## Confronto: {p['versione']} -> {d['versione']}", "",
+             f"Esito: **{r['esito']}**. {r['nuovi']} problemi nuovi (peggiorato), {r['risolti']} risolti (migliorato), "
+             f"{r['uguali']} uguali.", "",
+             "| | " + p["versione"].replace("|", "\\|") + " | " + d["versione"].replace("|", "\\|") + " |",
+             "|---|---|---|",
+             f"| Sicurezza | {p['sicurezza']}/100 | {d['sicurezza']}/100 |",
+             f"| Probabili difetti | {p['difetti']}/100 | {d['difetti']}/100 |",
+             f"| Attivi | {p['attivi']} | {d['attivi']} |"]
+    righe += [f"| {g} | {p['per_gravita'][g]} | {d['per_gravita'][g]} |" for g in GRAVITA]
+    if c.nuovi:
+        righe += ["", f"### Peggiorato: {len(c.nuovi)} nuovi", ""] + [f"- {_riga(f)}" for f in c.nuovi[:100]]
+        if len(c.nuovi) > 100:
+            righe.append(f"- ... e altri {len(c.nuovi) - 100}")
+    if c.risolti:
+        righe += ["", f"### Migliorato: {len(c.risolti)} risolti", ""] + [f"- {_riga(f)}" for f in c.risolti[:100]]
+        if len(c.risolti) > 100:
+            righe.append(f"- ... e altri {len(c.risolti) - 100}")
+    righe += ["", "Le due versioni sono state verificate in copie provvisorie con gli stessi strumenti"
+              + ("" if c.risultato_prima.config.untrusted is False else
+                 ", senza eseguire il codice del progetto") + "."]
+    return "\n".join(righe) + "\n"
+
+
+def html(c: Confronto) -> str:
+    from tcv.evidenzia import CSS, blocco, linguaggio
+    r = riassunto(c)
+    p, d = r["prima"], r["dopo"]
+
+    def elenco(voci: list[dict], con_codice: bool) -> str:
+        out = []
+        for f in voci[:200]:
+            codice = ""
+            if con_codice and f.get("snippet"):
+                codice = ("<details><summary>codice</summary>"
+                          + blocco([str(t) for _, t in f["snippet"]], linguaggio(f.get("path")),
+                                   [int(n) for n, _ in f["snippet"]], f.get("line")) + "</details>")
+            out.append(f"<li><span class='sev sev-{escape(str(f.get('severity')))}'>{escape(str(f.get('severity')))}"
+                       f"</span> <code>{escape(str(f.get('path') or '-'))}{':' + str(f['line']) if f.get('line') else ''}"
+                       f"</code> {escape(' '.join(str(f.get('message') or '').split()))} <small>({escape(str(f.get('tool')))} "
+                       f"{escape(str(f.get('rule_id')))})</small>{codice}</li>")
+        resto = f"<li>... e altri {len(voci) - 200}</li>" if len(voci) > 200 else ""
+        return f"<ul>{''.join(out)}{resto}</ul>"
+
+    def cella(a, b, alto_meglio=True) -> str:
+        if a == b:
+            return f"<td>{b}</td>"
+        meglio = (b > a) == alto_meglio
+        return f"<td class='{'meglio' if meglio else 'peggio'}'>{b} <small>({b - a:+d})</small></td>"
+
+    righe = (f"<tr><th>Sicurezza</th><td>{p['sicurezza']}</td>{cella(p['sicurezza'], d['sicurezza'])}</tr>"
+             f"<tr><th>Probabili difetti</th><td>{p['difetti']}</td>{cella(p['difetti'], d['difetti'])}</tr>"
+             f"<tr><th>Attivi</th><td>{p['attivi']}</td>{cella(p['attivi'], d['attivi'], False)}</tr>"
+             + "".join(f"<tr><th>{g}</th><td>{p['per_gravita'][g]}</td>"
+                       f"{cella(p['per_gravita'][g], d['per_gravita'][g], False)}</tr>" for g in GRAVITA))
+    return f"""<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Confronto {escape(p['versione'])} - {escape(d['versione'])}</title>
+<style>
+body{{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;color:#191919;background:#f9f9f9}}
+main{{max-width:1100px;margin:0 auto;padding:24px}} h1{{font-size:20px}} h2{{font-size:16px;margin-top:24px}}
+table{{border-collapse:collapse;background:#fff;border:1px solid #e7e7e7}} th,td{{padding:6px 12px;border-bottom:1px solid #e7e7e7;text-align:left}}
+td{{font-variant-numeric:tabular-nums}} .meglio{{color:#006c10;font-weight:600}} .peggio{{color:#b91c1c;font-weight:600}}
+small{{color:#666}} code{{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:12px}} li{{margin:4px 0}}
+.sev{{color:#fff;border-radius:4px;padding:0 6px;font-size:12px;background:#4b5563}}
+.sev-critical{{background:#7f1d1d}} .sev-high{{background:#b91c1c}} .sev-medium{{background:#b45309}}
+pre{{background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;overflow:auto;font-size:12px}}
+pre .hl{{background:#7c2d12;display:inline-block;width:100%}} {CSS}
+</style></head><body><main>
+<h1>Confronto: {escape(p['versione'])} &rarr; {escape(d['versione'])}</h1>
+<p>Esito: <b>{escape(r['esito'])}</b>. {r['nuovi']} problemi nuovi (peggiorato), {r['risolti']} risolti (migliorato),
+{r['uguali']} uguali. Versioni verificate in copie provvisorie, con gli stessi strumenti; la cartella del progetto non
+e' stata toccata.</p>
+<table><tr><th></th><th>{escape(p['versione'])}{' <small>' + escape(str(p['commit'])) + '</small>' if p['commit'] else ''}</th>
+<th>{escape(d['versione'])}{' <small>' + escape(str(d['commit'])) + '</small>' if d['commit'] else ''}</th></tr>{righe}</table>
+<h2>Peggiorato: {len(c.nuovi)} nuovi</h2>{elenco(c.nuovi, True) if c.nuovi else '<p>Niente.</p>'}
+<h2>Migliorato: {len(c.risolti)} risolti</h2>{elenco(c.risolti, False) if c.risolti else '<p>Niente.</p>'}
+</main></body></html>
+"""

@@ -1,0 +1,39 @@
+# Pagine delle regole di complexity (strumento interno: complessita' ciclomatica delle funzioni Python).
+# Formato: vedi src/tcv/pagine.py.
+
+[high-complexity]
+titolo = "Funzione troppo complicata"
+significa = """
+La funzione ha piu' strade possibili della soglia (15 se non cambiata). Il numero, la complessita' ciclomatica,
+parte da 1 e aggiunge 1 per ogni if, elif, for, while, except, assert, case, espressione condizionale, filtro
+nelle comprensioni e per ogni and/or in piu'. Gravita' media oltre il doppio della soglia, alta oltre il triplo.
+I file di collaudo non contano.
+"""
+perche = """
+Con tante strade e' difficile capire cosa fa la funzione in ogni caso e servono tanti test per provarle tutte:
+e' li' che gli errori di logica restano nascosti, e ogni modifica rischia di rompere un caso a cui nessuno
+pensava.
+"""
+correggi = """
+Dividerla in funzioni piu' piccole, ognuna con un compito e un nome chiaro; sostituire le lunghe catene di
+if/elif con un dizionario; uscire subito (return) nei casi semplici invece di annidare. Alcune funzioni sono
+lunghe per natura (un analizzatore, un menu di comandi): se e' cosi', nasconderla con una soppressione motivata
+o alzare la soglia per tutto il progetto in .tcv.toml ([complexity] threshold = 20).
+"""
+linguaggio = "python"
+sbagliato = '''
+def prezzo(tipo, quantita):
+    if tipo == "base":
+        return 10 * quantita
+    elif tipo == "pro":
+        return 25 * quantita
+    elif tipo == "max":
+        return 60 * quantita
+    # ... e altri 15 casi uguali
+'''
+corretto = '''
+PREZZI = {"base": 10, "pro": 25, "max": 60}  # ... e gli altri
+
+def prezzo(tipo, quantita):
+    return PREZZI[tipo] * quantita
+'''

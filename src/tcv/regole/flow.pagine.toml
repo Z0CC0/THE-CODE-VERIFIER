@@ -1,0 +1,166 @@
+# Pagine delle regole di flow (strumento interno: segue i dati che arrivano da fuori, nel codice Python, tra
+# funzioni, classi e file, fino a un'operazione pericolosa). Formato: vedi src/tcv/pagine.py.
+# "Dati esterni": una richiesta web, un messaggio di chat, la risposta di un server, l'input dell'utente, una
+# variabile d'ambiente, gli argomenti del programma. La gravita' dipende da chi li controlla: chiunque (web,
+# chat) e' il caso peggiore, poi il server contattato, poi chi avvia il programma.
+# L'analisi e' approssimata: un controllo che non riconosce (una funzione tua di validazione, un getattr) puo'
+# lasciare un falso allarme; il percorso dei dati e' nel risultato, passo per passo.
+
+[external-to-shell]
+titolo = "Dati esterni arrivano a un comando di sistema"
+significa = """
+Un valore che arriva da fuori (una richiesta, un messaggio, un input) finisce in un comando eseguito dalla shell:
+os.system, os.popen, subprocess con shell=True o con bash -c / cmd /c.
+"""
+perche = """
+La shell interpreta caratteri come ; | & e $( ): chi sceglie il valore puo' aggiungere un comando suo (command
+injection). Per esempio un nome di file come "foto.png; del /q *" fa eseguire anche la cancellazione, con i
+permessi del programma.
+"""
+correggi = """
+Passare il comando come lista di argomenti, senza shell=True: ogni elemento arriva al programma cosi' com'e',
+senza che la shell lo interpreti. Se la shell serve davvero, proteggere il valore con shlex.quote. Meglio
+ancora controllare il valore con un elenco di valori ammessi.
+"""
+linguaggio = "python"
+sbagliato = '''
+nome = request.args["file"]
+subprocess.run(f"convert {nome} anteprima.png", shell=True)
+'''
+corretto = '''
+nome = request.args["file"]
+subprocess.run(["convert", nome, "anteprima.png"])
+'''
+
+[external-to-code]
+titolo = "Dati esterni eseguiti come codice Python"
+significa = """
+Un valore che arriva da fuori finisce in eval, exec o in un modello Jinja costruito dal testo (Template,
+render_template_string, from_string): viene eseguito come codice.
+"""
+perche = """
+Chi sceglie il valore scrive codice Python che il programma esegue: puo' leggere file, rubare chiavi, cancellare
+dati, avviare altri programmi. E' il problema piu' grave che un programma possa avere (code injection).
+"""
+correggi = """
+Non eseguire mai testo che arriva da fuori. Per leggere numeri, testi o liste usare ast.literal_eval o json.loads;
+per le formule, una piccola funzione che riconosce solo le operazioni permesse; per i modelli Jinja, un file
+fisso a cui si passano i dati come variabili.
+"""
+linguaggio = "python"
+sbagliato = '''
+valore = request.form["valore"]
+numeri = eval(valore)
+'''
+corretto = '''
+import ast
+
+valore = request.form["valore"]
+numeri = ast.literal_eval(valore)  # solo numeri, testi, liste e dizionari
+'''
+
+[external-to-deserialization]
+titolo = "Dati esterni ricostruiti con un formato che esegue codice"
+significa = """
+Un valore che arriva da fuori viene ricostruito con pickle, marshal, dill, joblib, pandas.read_pickle,
+jsonpickle o yaml.load senza il caricatore sicuro: formati che, mentre leggono, possono eseguire codice.
+"""
+perche = """
+Un file pickle (o yaml non sicuro) puo' contenere l'istruzione "esegui questo comando": chi prepara i dati
+prende il controllo del programma nel momento in cui vengono letti (deserializzazione non sicura).
+"""
+correggi = """
+Per i dati che arrivano da fuori usare un formato che contiene solo dati: JSON (json.loads, o .json() delle
+risposte di rete) o yaml.safe_load. pickle va bene solo per file creati e letti dallo stesso programma, mai per
+dati scaricati o ricevuti.
+"""
+linguaggio = "python"
+sbagliato = '''
+dati = requests.get(indirizzo, timeout=10).content
+modello = pickle.loads(dati)
+'''
+corretto = '''
+modello = requests.get(indirizzo, timeout=10).json()
+'''
+
+[external-to-sql]
+titolo = "Dati esterni dentro il testo di una query SQL"
+significa = """
+Un valore che arriva da fuori viene attaccato al testo di una query SQL (con +, % o una f-string) che poi viene
+eseguita con execute, executemany o pandas.read_sql.
+"""
+perche = """
+Chi sceglie il valore puo' chiudere il testo e aggiungere SQL suo (SQL injection): leggere tabelle intere,
+cambiare o cancellare dati. Per esempio un nome come ' OR '1'='1 fa restituire tutti gli utenti.
+"""
+correggi = """
+Scrivere la query con dei segnaposto (? o %s, secondo la libreria) e passare i valori a parte: il database li
+tratta sempre come dati, mai come comandi. I nomi di tabelle e colonne non si possono passare cosi':
+sceglierli da un elenco fisso.
+"""
+linguaggio = "python"
+sbagliato = '''
+nome = request.args["nome"]
+cur.execute(f"SELECT * FROM utenti WHERE nome = '{nome}'")
+'''
+corretto = '''
+nome = request.args["nome"]
+cur.execute("SELECT * FROM utenti WHERE nome = ?", (nome,))
+'''
+
+[external-to-path]
+titolo = "Dati esterni diventano un percorso di file"
+significa = """
+Un valore che arriva dalla rete (una richiesta web, un messaggio, la risposta di un server) viene usato per
+aprire, scrivere, cancellare o elencare un file o una cartella. I valori scelti da chi avvia il programma non
+contano: aprire il file che chiede e' normale.
+"""
+perche = """
+Con ../ nel nome si esce dalla cartella prevista (path traversal): chi sceglie il valore puo' leggere file
+riservati (configurazioni, chiavi) o scrivere e cancellare file in altri posti del disco.
+"""
+correggi = """
+Risolvere il percorso completo con resolve() e controllare con is_relative_to che sia ancora dentro la cartella
+prevista, oppure tenere solo il nome del file (os.path.basename). Meglio ancora scegliere il file da un elenco
+o da un identificativo, senza usare il nome ricevuto.
+"""
+linguaggio = "python"
+sbagliato = '''
+nome = request.args["file"]
+testo = open(os.path.join(CARTELLA, nome)).read()
+'''
+corretto = '''
+base = Path(CARTELLA).resolve()
+percorso = (base / request.args["file"]).resolve()
+if not percorso.is_relative_to(base):
+    raise ValueError("percorso fuori dalla cartella")
+testo = percorso.read_text()
+'''
+
+[external-to-url]
+titolo = "Dati esterni decidono l'indirizzo da contattare"
+significa = """
+Un valore che arriva da una richiesta web o da un messaggio decide l'indirizzo che il programma contatta con
+requests, httpx o urllib.
+"""
+perche = """
+Chi sceglie il valore fa fare al tuo server richieste dove vuole lui (SSRF): verso la rete interna, verso
+servizi raggiungibili solo dal server (pannelli di amministrazione, database, i dati riservati delle macchine
+cloud), o verso file locali con file://.
+"""
+correggi = """
+Accettare solo indirizzi che cominciano con un prefisso fisso e completo (con la barra finale dopo il nome del
+server), oppure scegliere il server da un elenco e prendere da fuori solo la parte variabile. Non basta
+controllare che cominci con https://.
+"""
+linguaggio = "python"
+sbagliato = '''
+indirizzo = request.args["url"]
+anteprima = requests.get(indirizzo, timeout=10).text
+'''
+corretto = '''
+indirizzo = request.args["url"]
+if not indirizzo.startswith("https://api.example.com/"):
+    raise ValueError("indirizzo non permesso")
+anteprima = requests.get(indirizzo, timeout=10).text
+'''

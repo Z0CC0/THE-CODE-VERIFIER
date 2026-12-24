@@ -48,3 +48,16 @@ def _niente_scaricamenti(tmp_path_factory, monkeypatch):
         def vietato(url, accept=""):
             raise download.DownloadError(f"collaudo: rete vietata ({url})")
         monkeypatch.setattr(download, "_get", vietato)
+
+
+@pytest.fixture(autouse=True)
+def _lingua_italiana(monkeypatch):
+    """Ogni collaudo parte in italiano: niente TCV_LANG dell'utente, niente lingua rimasta da un collaudo prima."""
+    from tcv import lingua
+
+    monkeypatch.delenv("TCV_LANG", raising=False)
+    lingua.imposta(None)
+    lingua.imposta_da_config(None)
+    yield
+    lingua.imposta(None)
+    lingua.imposta_da_config(None)

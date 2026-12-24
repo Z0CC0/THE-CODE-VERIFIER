@@ -68,6 +68,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "suppress": {"rule", "reason", "path", "tool", "scade", "expires", "fino_alla_versione", "until_version",
                  "fino_alla_correzione"},
     "contesto": {"esposto"},
+    "generale": {"lingua"},  # lingua dei messaggi (vedi tcv.lingua); non entra in Config
     # strumenti esterni dichiarati (vedi PLUGIN.md); le chiavi le controlla tcv.plugin
     "ambiente": {"passa"},
     "sla": {"attivo", "avvisa", "critical", "high", "medium", "low", "info"},
@@ -577,6 +578,7 @@ def load_config(root: Path, untrusted: bool = False,
     else:
         data, lette = leggi_con_basi(Fonte(path))
     cfg = _from_dict(data)
+    avvisi += _lingua(data)
     cfg.warnings = avvisi + cfg.warnings
     cfg.basi = lette
     cfg.source = path if lette and lette[-1] == str(path) else None
@@ -590,6 +592,20 @@ def load_config(root: Path, untrusted: bool = False,
     # tcv.tools.all_tools li aggiunge per la scansione che segue; senza fiducia compaiono come saltati
     imposta_progetto(root, dichiarati)
     return cfg
+
+
+def _lingua(data: dict) -> list[str]:
+    """`[generale] lingua`: la imposta per i messaggi (se mancano --lang e TCV_LANG); un valore sbagliato e' un avviso."""
+    from tcv import lingua
+    generale = data.get("generale")
+    if not isinstance(generale, dict) or "lingua" not in generale:
+        return []
+    valore = generale.get("lingua")
+    if str(valore or "").strip().lower() not in lingua.LINGUE:
+        return [lingua.tr("[generale].lingua {valore}: lingua sconosciuta, ignorata (disponibili: {lingue})",
+                          valore=repr(valore), lingue=", ".join(lingua.LINGUE))]
+    lingua.imposta_da_config(valore)
+    return []
 
 
 def _from_dict(data: dict) -> Config:

@@ -1,0 +1,166 @@
+"""La lingua dei testi per le persone: italiano (predefinito) o inglese.
+
+Si sceglie, in quest'ordine:
+1. l'opzione `--lang it|en` sulla riga di comando (vale per ogni comando, anche quelli del registro);
+2. la variabile d'ambiente `TCV_LANG`;
+3. la chiave `lingua` della sezione `[generale]` del `.tcv.toml` (`lingua = "en"`);
+4. l'italiano.
+
+I testi nel codice restano in italiano: `tr("testo italiano {x}", x=...)` restituisce la traduzione inglese
+presa dal catalogo (`lingue/en/*.json`, chiave = il testo italiano esatto) quando la lingua e' l'inglese,
+altrimenti il testo italiano cosi' com'e'. Con l'italiano il risultato e' identico byte per byte a prima.
+
+Cosa NON si traduce: nomi dei comandi, verbi, opzioni, chiavi dei JSON, identificativi delle regole: sono la
+parte che leggono i programmi.
+
+Regole per chi scrive codice:
+- `tr()` si chiama quando il testo serve, mai all'import di un modulo (la lingua si sceglie dopo).
+- Un testo in una costante si segna con `N_("...")` (non fa nulla, serve al collaudo che cerca le chiavi) e si
+  traduce dove si usa: `tr(COSTANTE)`.
+- Dove la frase inglese ha un'altra forma (plurali, ordine delle parole) si usa `inglese()` e si scrive il ramo.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from functools import lru_cache
+from importlib import resources
+
+LINGUE = ("it", "en")
+PREDEFINITA = "it"
+AMBIENTE = "TCV_LANG"
+
+_scelta: dict[str, str | None] = {"opzione": None, "config": None}
+
+
+def _valida(valore) -> str | None:
+    v = str(valore or "").strip().lower()
+    return v if v in LINGUE else None
+
+
+def imposta(valore: str | None) -> None:
+    """La lingua chiesta con `--lang` (None la toglie). Vince su tutto il resto."""
+    _scelta["opzione"] = _valida(valore)
+
+
+def imposta_da_config(valore) -> None:
+    """La lingua scritta in `[generale] lingua` del `.tcv.toml` (vale solo se mancano `--lang` e `TCV_LANG`)."""
+    _scelta["config"] = _valida(valore)
+
+
+def lingua() -> str:
+    """La lingua in uso: `it` o `en`."""
+    return (_scelta["opzione"] or _valida(os.environ.get(AMBIENTE)) or _scelta["config"] or PREDEFINITA)
+
+
+def fonte() -> str:
+    """Da dove viene la lingua in uso: `option`, `env`, `config` o `default`."""
+    if _scelta["opzione"]:
+        return "option"
+    if _valida(os.environ.get(AMBIENTE)):
+        return "env"
+    return "config" if _scelta["config"] else "default"
+
+
+def inglese() -> bool:
+    return lingua() == "en"
+
+
+@lru_cache(maxsize=None)
+def catalogo(codice: str = "en") -> dict[str, str]:
+    """Il catalogo di una lingua: tutti i `lingue/<codice>/*.json` uniti (italiano -> traduzione)."""
+    out: dict[str, str] = {}
+    cartella = resources.files("tcv") / "lingue" / codice
+    if not cartella.is_dir():
+        return out
+    for f in sorted((f for f in cartella.iterdir() if f.name.endswith(".json")), key=lambda f: f.name):
+        dati = json.loads(f.read_text(encoding="utf-8"))
+        for chiave, valore in dati.items():
+            if isinstance(valore, str) and valore:
+                out.setdefault(chiave, valore)
+    return out
+
+
+def tr(testo: str, /, **fmt) -> str:
+    """Il testo nella lingua in uso. Con `fmt` riempie i segnaposto `{nome}` (come str.format)."""
+    if lingua() == "en":
+        testo = catalogo("en").get(testo, testo)
+    return testo.format(**fmt) if fmt else testo
+
+
+t = tr
+
+
+def N_(testo: str) -> str:
+    """Segna un testo da tradurre che sta in una costante: non lo cambia (lo traduce `tr()` dove si usa)."""
+    return testo
+
+
+def da_argv(argv: list[str]) -> list[str]:
+    """Toglie `--lang X` / `--lang=X` dagli argomenti e imposta la lingua. Un valore sbagliato e' ValueError."""
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--lang" or a.startswith("--lang="):
+            if a == "--lang":
+                if i + 1 >= len(argv):
+                    raise ValueError(tr("--lang vuole un valore: it o en"))
+                valore, i = argv[i + 1], i + 2
+            else:
+                valore, i = a.split("=", 1)[1], i + 1
+            if not _valida(valore):
+                raise ValueError(tr("--lang {valore}: lingua sconosciuta (disponibili: {lingue})",
+                                    valore=valore, lingue=", ".join(LINGUE)))
+            imposta(valore)
+            continue
+        if a == "--":
+            out += argv[i:]
+            break
+        out.append(a)
+        i += 1
+    return out
+
+
+def da_cartella(cartella) -> None:
+    """Legge `[generale] lingua` dal `.tcv.toml` di una cartella (se c'e' ed e' leggibile)."""
+    import tomllib
+    from pathlib import Path
+
+    percorso = Path(cartella) / ".tcv.toml"
+    try:
+        if not percorso.is_file() or percorso.stat().st_size > 1_000_000:
+            return
+        dati = tomllib.loads(percorso.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return
+    generale = dati.get("generale")
+    if isinstance(generale, dict) and "lingua" in generale:
+        imposta_da_config(generale.get("lingua"))
+
+
+def chiavi_del_sorgente() -> dict[str, list[str]]:
+    """I testi da tradurre scritti nel codice: il primo argomento (un testo fisso) di ogni `tr(...)` e
+    `N_(...)`, con i file dove compaiono. Per i collaudi (chiavi mancanti o vecchie nel catalogo)."""
+    import ast
+    from pathlib import Path
+
+    radice = Path(__file__).resolve().parent
+    out: dict[str, list[str]] = {}
+    for f in sorted(radice.rglob("*.py")):
+        try:
+            albero = ast.parse(f.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            continue
+        for nodo in ast.walk(albero):
+            if not isinstance(nodo, ast.Call) or not nodo.args:
+                continue
+            nome = nodo.func.id if isinstance(nodo.func, ast.Name) else (
+                nodo.func.attr if isinstance(nodo.func, ast.Attribute) else None)
+            if nome not in ("tr", "N_"):
+                continue
+            primo = nodo.args[0]
+            if isinstance(primo, ast.Constant) and isinstance(primo.value, str):
+                out.setdefault(primo.value, []).append(f.relative_to(radice).as_posix())
+    return out

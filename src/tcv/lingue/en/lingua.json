@@ -1,0 +1,6 @@
+{
+  "--lang vuole un valore: it o en": "--lang needs a value: it or en",
+  "--lang {valore}: lingua sconosciuta (disponibili: {lingue})": "--lang {valore}: unknown language (available: {lingue})",
+  "[generale].lingua {valore}: lingua sconosciuta, ignorata (disponibili: {lingue})": "[generale].lingua {valore}: unknown language, ignored (available: {lingue})",
+  "lingua dei messaggi: it (predefinita) o en; anche TCV_LANG o [generale] lingua nel .tcv.toml": "language of the messages: it (default) or en; also TCV_LANG or [generale] lingua in .tcv.toml"
+}

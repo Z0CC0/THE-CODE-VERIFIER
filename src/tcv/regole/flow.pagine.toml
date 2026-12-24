@@ -181,7 +181,8 @@ correggi = """
 Accettare solo percorsi interni: devono cominciare con una sola / (non con //, e non con /\\, che i browser
 leggono come un altro sito); altrimenti mandare alla pagina iniziale. In alternativa costruire l'indirizzo con
 url_for (Flask) o reverse (Django) da un nome di pagina scelto da un elenco fisso. In Django c'e' gia' la
-funzione url_has_allowed_host_and_scheme, che TCV riconosce come controllo.
+funzione url_has_allowed_host_and_scheme, che TCV riconosce come controllo. Per TCV un startswith("/") da solo
+non basta: conta come controllo solo insieme al rifiuto di "//".
 """
 linguaggio = "python"
 sbagliato = '''

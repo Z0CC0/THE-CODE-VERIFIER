@@ -34,6 +34,13 @@ MAX_ROUNDS = 12
 MAX_TRACE = 12
 KINDS = ("shell", "code", "deserialization", "sql", "path", "url", "redirect")
 ALL = frozenset(KINDS)
+# Le due meta' del controllo di un redirect verso una pagina del sito: comincia con "/" e non con "//" (che il browser
+# legge come un altro sito). Ognuna da sola non basta; insieme valgono come controllo del redirect.
+REDIRECT_PARTI = frozenset({"redirect-da-radice", "redirect-non-doppia"})
+
+
+def _completa(clean: frozenset) -> frozenset:
+    return clean | {"redirect"} if REDIRECT_PARTI <= clean else clean
 
 # Who controls the data: "web" anyone (requests, chat messages), "net" the
 # server that was contacted, "local" whoever starts the program.
@@ -180,7 +187,7 @@ class Value:
 
     def cleaned(self, kinds: Iterable[str]) -> Value:
         kinds = frozenset(kinds)
-        return self.map(lambda o, c, t: (o, c | kinds, t))
+        return self.map(lambda o, c, t: (o, _completa(c | kinds), t))
 
     def map(self, change) -> Value:
         """Apply `change(origin, clean, trace)` to every origin; None drops it."""
@@ -950,7 +957,9 @@ class Walker:
             kinds = frozenset({"path"}) if attr == "is_relative_to" else ALL
             return {n: kinds for n in names if n}, {}
         if attr == "startswith" and (start := _checked(func.value)):
-            return {start: frozenset({"path", "url", "redirect"})}, {}
+            prefissi = _prefissi(test.args[0]) if test.args else None
+            vero, falso = _redirect_da_prefissi(prefissi)
+            return {start: frozenset({"path", "url"}) | vero}, ({start: falso} if falso else {})
         if VALIDATOR_NAME.search(attr) and test.args:
             names = [_checked(a) for a in test.args]
             return {n: frozenset({"redirect", "url"}) for n in names if n}, {}
@@ -1528,6 +1537,25 @@ def _is_constant(e: ast.expr) -> bool:
 
 def _cut(trace: tuple[Step, ...]) -> tuple[Step, ...]:
     return trace if len(trace) <= MAX_TRACE else (*trace[:MAX_TRACE // 2], *trace[-MAX_TRACE // 2:])
+
+
+def _prefissi(arg: ast.expr) -> tuple[str, ...] | None:
+    """I prefissi di `x.startswith(...)` scritti nel codice: un testo o una tupla di testi."""
+    elementi = arg.elts if isinstance(arg, ast.Tuple) else [arg]
+    testi = tuple(e.value for e in elementi if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    return testi if testi and len(testi) == len(elementi) else None
+
+
+def _redirect_da_prefissi(prefissi: tuple[str, ...] | None) -> tuple[frozenset, frozenset]:
+    """Cosa prova per un redirect `x.startswith(prefissi)` quando e' vero e quando e' falso."""
+    if not prefissi:
+        return frozenset(), frozenset()
+    falso = frozenset({"redirect-non-doppia"}) if "//" in prefissi else frozenset()
+    if all(re.match(r"/[^/\\]", p) or re.match(r"https?://[^/\s?#]+[/?#]", p) for p in prefissi):
+        return frozenset({"redirect"}), falso          # "/ordini/", "https://sito.it/": la destinazione e' fissata
+    if all(p.startswith("/") and not p.startswith("//") for p in prefissi):
+        return frozenset({"redirect-da-radice"}), falso  # "/" da solo: anche //altro-sito comincia cosi'
+    return frozenset(), falso
 
 
 def _apply(env: Env, valid: dict[str, frozenset]) -> Env:

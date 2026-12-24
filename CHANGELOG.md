@@ -10,6 +10,16 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.4] - 2026-12-24
+
+### In breve
+
+Il controllo dei redirect in `flow` per Python diventa quello giusto: `startswith("/")` da solo non basta piu', perche' anche `//altro-sito` comincia con `/`.
+
+- **Redirect aperti**: un redirect con dati esterni conta come controllato solo se il percorso comincia con `/` e insieme non con `//` (nello stesso `if` con `or`/`and`, in due `if` di fila, o con `abort()`), oppure se il prefisso fissa la pagina (`startswith("/ordini/")`, `startswith("https://sito.it/")`). Restano controlli validi `url_for`, `reverse` e le funzioni come `url_has_allowed_host_and_scheme`. Rifiutare solo `//` non basta neanche lui.
+- **Sui progetti veri**: nessun risultato cambia (nessun progetto seguito usa redirect con dati esterni).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (743 verdi).
+
 ## [0.9.3] - 2026-12-24
 
 ### In breve

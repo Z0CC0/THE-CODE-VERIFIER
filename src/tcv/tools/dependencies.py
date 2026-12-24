@@ -124,55 +124,78 @@ def _script_di_installazione(ctx) -> list[Finding]:
     return out
 
 
+def _ultima(tempi: list[datetime | None]) -> datetime | None:
+    validi = [t for t in tempi if t is not None]
+    return max(validi) if validi else None
+
+
+def _da_pypi(d: Dependency, data: dict, out: list[Finding]) -> datetime | None:
+    """Versione ritirata (yanked) da PyPI; restituisce la data dell'ultima versione pubblicata."""
+    releases = data.get("releases") or {}
+    files = releases.get(d.version or "", []) if d.version else []
+    if d.version and files and all(f.get("yanked") for f in files):
+        reason = next((f.get("yanked_reason") for f in files if f.get("yanked_reason")), "")
+        out.append(Finding(
+            tool="dependencies", rule_id="yanked-version",
+            message=f"{d.name} {d.version} e' stata ritirata dagli autori"
+                    + (f": {reason}" if reason else ""),
+            severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
+    return _ultima([_parse_time(f.get("upload_time_iso_8601", "")) for v in releases.values() for f in v])
+
+
+def _pubblicatore_precedente(data: dict, versione: str | None) -> str | None:
+    """Chi ha pubblicato la versione uscita subito prima di quella installata."""
+    versioni = data.get("versions") or {}
+    tempi = data.get("time") or {}
+    precedenti = [v for v in versioni if v != versione and tempi.get(v, "") < tempi.get(versione or "", "")]
+    prima = max(precedenti, key=lambda v: tempi.get(v, ""), default=None)
+    return _pubblicatore(versioni, prima)
+
+
+def _pubblicatore(versioni: dict, versione: str | None) -> str | None:
+    return ((versioni.get(versione or "") or {}).get("_npmUser") or {}).get("name")
+
+
+def _da_npm(d: Dependency, data: dict, out: list[Finding]) -> datetime | None:
+    """Pubblicatore cambiato e pacchetto deprecato da npm; restituisce la data dell'ultima versione pubblicata."""
+    versioni = data.get("versions") or {}
+    chi = _pubblicatore(versioni, d.version)
+    chi_prima = _pubblicatore_precedente(data, d.version)
+    if chi and chi_prima and chi != chi_prima:
+        out.append(Finding(
+            tool="dependencies", rule_id="pubblicatore-cambiato", severity=Severity.LOW,
+            category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+            message=f"{d.name} {d.version} e' stata pubblicata da un account diverso dalla versione prima "
+                    f"({chi_prima} -> {chi}): puo' essere normale, o un account rubato"))
+    if data.get("deprecated") or (versioni.get(d.version or "", {}) or {}).get("deprecated"):
+        out.append(Finding(
+            tool="dependencies", rule_id="deprecated-package",
+            message=f"{d.name} e' dichiarato deprecato dagli autori",
+            severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
+    # "modified" changes with any metadata edit: use the latest version publish date.
+    return _ultima([_parse_time(v) for k, v in (data.get("time") or {}).items() if k not in ("created", "modified")])
+
+
+# ecosistema -> (indirizzo del registro, lettura della risposta)
+_REGISTRI = {
+    "pypi": (lambda nome: f"https://pypi.org/pypi/{nome}/json", _da_pypi),
+    "npm": (lambda nome: f"https://registry.npmjs.org/{nome}", _da_npm),
+}
+
+
 def online_findings(deps: list[Dependency], now: datetime, fetch=_fetch_json) -> tuple[list[Finding], int]:
-    out, checked = [], 0
+    out: list[Finding] = []
+    checked = 0
     for d in deps:
-        if d.ecosystem == "pypi":
-            data = fetch(f"https://pypi.org/pypi/{d.name}/json")
-            if not data:
-                continue
-            checked += 1
-            releases = data.get("releases") or {}
-            files = releases.get(d.version or "", []) if d.version else []
-            if d.version and files and all(f.get("yanked") for f in files):
-                reason = next((f.get("yanked_reason") for f in files if f.get("yanked_reason")), "")
-                out.append(Finding(
-                    tool="dependencies", rule_id="yanked-version",
-                    message=f"{d.name} {d.version} e' stata ritirata dagli autori"
-                            + (f": {reason}" if reason else ""),
-                    severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
-            tempi = [_parse_time(f.get("upload_time_iso_8601", "")) for v in releases.values() for f in v]
-            validi = [t for t in tempi if t is not None]
-            last = max(validi) if validi else None
-        elif d.ecosystem == "npm":
-            data = fetch(f"https://registry.npmjs.org/{d.name}")
-            if not data:
-                continue
-            checked += 1
-            versioni = data.get("versions") or {}
-            chi = ((versioni.get(d.version or "") or {}).get("_npmUser") or {}).get("name")
-            precedenti = [v for v in versioni if v != d.version and (data.get("time") or {}).get(v, "") <
-                          (data.get("time") or {}).get(d.version or "", "")]
-            prima = max(precedenti, key=lambda v: (data.get("time") or {}).get(v, ""), default=None)
-            chi_prima = ((versioni.get(prima or "") or {}).get("_npmUser") or {}).get("name")
-            if chi and chi_prima and chi != chi_prima:
-                out.append(Finding(
-                    tool="dependencies", rule_id="pubblicatore-cambiato", severity=Severity.LOW,
-                    category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-                    message=f"{d.name} {d.version} e' stata pubblicata da un account diverso dalla versione prima "
-                            f"({chi_prima} -> {chi}): puo' essere normale, o un account rubato"))
-            if data.get("deprecated") or (versioni.get(d.version or "", {}) or {}).get("deprecated"):
-                out.append(Finding(
-                    tool="dependencies", rule_id="deprecated-package",
-                    message=f"{d.name} e' dichiarato deprecato dagli autori",
-                    severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
-            # "modified" changes with any metadata edit: use the latest version publish date.
-            date = [_parse_time(v) for k, v in (data.get("time") or {}).items()
-                    if k not in ("created", "modified")]
-            buone = [t for t in date if t is not None]
-            last = max(buone) if buone else None
-        else:
+        registro = _REGISTRI.get(d.ecosystem)
+        if registro is None:
             continue
+        indirizzo, leggi = registro
+        data = fetch(indirizzo(d.name))
+        if not data:
+            continue
+        checked += 1
+        last = leggi(d, data, out)
         if last and (now - last).days > ABANDONED_DAYS:
             out.append(Finding(
                 tool="dependencies", rule_id="possibly-abandoned",

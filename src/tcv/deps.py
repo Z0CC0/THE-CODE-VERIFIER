@@ -59,67 +59,97 @@ def _read(ctx: ProjectContext, rel: str) -> str:
     return (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
 
 
+def _da_requirements(testo: str, rel: str):
+    for line in testo.splitlines():
+        r = parse_requirement(line)
+        if r:
+            yield Dependency(r[0], r[1], "pypi", rel)
+
+
+def _da_pyproject(testo: str, rel: str):
+    data = tomllib.loads(testo)
+    for spec in (data.get("project") or {}).get("dependencies", []):
+        r = parse_requirement(spec)
+        if r:
+            yield Dependency(r[0], r[1], "pypi", rel)
+
+
+def _da_lock_python(testo: str, rel: str):
+    for p in tomllib.loads(testo).get("package", []):
+        yield Dependency(p["name"], p.get("version"), "pypi", rel, direct=False)
+
+
+def _da_pipfile_lock(testo: str, rel: str):
+    data = json.loads(testo)
+    for section in ("default", "develop"):
+        for pkg, info in (data.get(section) or {}).items():
+            yield Dependency(pkg, (info.get("version") or "").lstrip("=") or None, "pypi", rel, direct=False)
+
+
+def _da_package_lock(testo: str, rel: str):
+    data = json.loads(testo)
+    for path, info in (data.get("packages") or {}).items():
+        if not path or "node_modules/" not in path:
+            continue
+        pkg = path.rsplit("node_modules/", 1)[1]
+        lic = info.get("license")
+        yield Dependency(pkg, info.get("version"), "npm", rel,
+                         [lic] if isinstance(lic, str) else [], direct=not info.get("dev", False))
+
+
+def _da_pnpm_lock(testo: str, rel: str):
+    from tcv.catene import _pnpm
+    grafo, dirette = _pnpm(testo)
+    for nodo in sorted(set(grafo) | {x for figli in grafo.values() for x in figli}):
+        pkg, _, ver = nodo.rpartition("@")
+        if pkg:
+            yield Dependency(pkg, ver, "npm", rel, direct=nodo in dirette)
+
+
+def _da_cargo_lock(testo: str, rel: str):
+    for p in tomllib.loads(testo).get("package", []):
+        if "source" in p:  # skip the workspace's own crates
+            yield Dependency(p["name"], p.get("version"), "cargo", rel, direct=False)
+
+
+def _da_go_mod(testo: str, rel: str):
+    for m in re.finditer(r"^\s*(?:require\s+)?([\w.\-/]+\.[\w.\-/]+)\s+(v[\w.\-+]+)", testo, re.M):
+        yield Dependency(m.group(1), m.group(2), "golang", rel)
+
+
+_LETTORI = {"pyproject.toml": _da_pyproject, "poetry.lock": _da_lock_python, "uv.lock": _da_lock_python,
+            "Pipfile.lock": _da_pipfile_lock, "package-lock.json": _da_package_lock, "pnpm-lock.yaml": _da_pnpm_lock,
+            "Cargo.lock": _da_cargo_lock, "go.mod": _da_go_mod}
+
+
+def _lettore(name: str):
+    """Come leggere le dipendenze da un file con questo nome, o None se non e' un manifest o un lockfile."""
+    if name.startswith("requirements") and name.endswith(".txt"):
+        return _da_requirements
+    return _LETTORI.get(name)
+
+
+def _aggiungi(deps: dict[tuple, Dependency], d: Dependency) -> None:
+    cur = deps.get(d.key)
+    if cur is None:
+        deps[d.key] = d
+        return
+    # lockfiles carry exact versions: prefer them over manifests
+    keep, other = (d, cur) if (d.version and not cur.version) else (cur, d)
+    keep.direct = keep.direct or other.direct
+    keep.licenses = keep.licenses or other.licenses
+    deps[d.key] = keep
+
+
 def collect(ctx: ProjectContext) -> list[Dependency]:
     deps: dict[tuple, Dependency] = {}
-
-    def add(d: Dependency) -> None:
-        cur = deps.get(d.key)
-        if cur is None:
-            deps[d.key] = d
-            return
-        # lockfiles carry exact versions: prefer them over manifests
-        keep, other = (d, cur) if (d.version and not cur.version) else (cur, d)
-        keep.direct = keep.direct or other.direct
-        keep.licenses = keep.licenses or other.licenses
-        deps[d.key] = keep
-
     for rel in ctx.files:
-        name = PurePosixPath(rel).name
+        lettore = _lettore(PurePosixPath(rel).name)
+        if lettore is None:
+            continue
         try:
-            if name.startswith("requirements") and name.endswith(".txt"):
-                for line in _read(ctx, rel).splitlines():
-                    r = parse_requirement(line)
-                    if r:
-                        add(Dependency(r[0], r[1], "pypi", rel))
-            elif name == "pyproject.toml":
-                data = tomllib.loads(_read(ctx, rel))
-                for spec in (data.get("project") or {}).get("dependencies", []):
-                    r = parse_requirement(spec)
-                    if r:
-                        add(Dependency(r[0], r[1], "pypi", rel))
-            elif name in ("poetry.lock", "uv.lock"):
-                for p in tomllib.loads(_read(ctx, rel)).get("package", []):
-                    add(Dependency(p["name"], p.get("version"), "pypi", rel, direct=False))
-            elif name == "Pipfile.lock":
-                data = json.loads(_read(ctx, rel))
-                for section in ("default", "develop"):
-                    for pkg, info in (data.get(section) or {}).items():
-                        add(Dependency(pkg, (info.get("version") or "").lstrip("=") or None,
-                                       "pypi", rel, direct=False))
-            elif name == "package-lock.json":
-                data = json.loads(_read(ctx, rel))
-                for path, info in (data.get("packages") or {}).items():
-                    if not path or "node_modules/" not in path:
-                        continue
-                    pkg = path.rsplit("node_modules/", 1)[1]
-                    lic = info.get("license")
-                    add(Dependency(pkg, info.get("version"), "npm", rel,
-                                   [lic] if isinstance(lic, str) else [], direct=not info.get("dev", False)))
-            elif name == "pnpm-lock.yaml":
-                from tcv.catene import _pnpm
-                grafo, dirette = _pnpm(_read(ctx, rel))
-                for nodo in sorted(set(grafo) | {x for figli in grafo.values() for x in figli}):
-                    pkg, _, ver = nodo.rpartition("@")
-                    if pkg:
-                        add(Dependency(pkg, ver, "npm", rel, direct=nodo in dirette))
-            elif name == "Cargo.lock":
-                for p in tomllib.loads(_read(ctx, rel)).get("package", []):
-                    if "source" in p:  # skip the workspace's own crates
-                        add(Dependency(p["name"], p.get("version"), "cargo", rel, direct=False))
-            elif name == "go.mod":
-                for m in re.finditer(r"^\s*(?:require\s+)?([\w.\-/]+\.[\w.\-/]+)\s+(v[\w.\-+]+)",
-                                     _read(ctx, rel), re.M):
-                    add(Dependency(m.group(1), m.group(2), "golang", rel))
+            for d in lettore(_read(ctx, rel), rel):
+                _aggiungi(deps, d)
         except (ValueError, KeyError, tomllib.TOMLDecodeError, OSError):
             continue
     return sorted(deps.values(), key=lambda d: (d.ecosystem, d.key[1]))
@@ -147,23 +177,29 @@ print(json.dumps(out))
 """
 
 
+def _licenze_python(py: list[Dependency], ctx: ProjectContext, python: str) -> int:
+    """Le licenze dei pacchetti installati nel Python del progetto; restituisce quanti non ci sono."""
+    res = run([python, "-c", _PY_LICENSES], cwd=ctx.root, timeout=120)
+    try:
+        installed = json.loads(res.stdout or "{}")
+    except json.JSONDecodeError:
+        installed = {}
+    missing = 0
+    for d in py:
+        lic = installed.get(d.key[1])
+        if lic:
+            d.licenses = sorted(set(lic))
+        else:
+            missing += 1
+    return missing
+
+
 def fill_licenses(deps: list[Dependency], ctx: ProjectContext, python: str) -> list[str]:
     """Add license info from installed packages. Returns notes about what was not possible."""
     notes = []
     py = [d for d in deps if d.ecosystem == "pypi" and not d.licenses]
     if py:
-        res = run([python, "-c", _PY_LICENSES], cwd=ctx.root, timeout=120)
-        try:
-            installed = json.loads(res.stdout or "{}")
-        except json.JSONDecodeError:
-            installed = {}
-        missing = 0
-        for d in py:
-            lic = installed.get(d.key[1])
-            if lic:
-                d.licenses = sorted(set(lic))
-            else:
-                missing += 1
+        missing = _licenze_python(py, ctx, python)
         if missing:
             notes.append(f"{missing} pacchetti Python non installati in {python}: licenza sconosciuta")
     nm = ctx.root / "node_modules"

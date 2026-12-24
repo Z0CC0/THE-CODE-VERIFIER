@@ -296,7 +296,9 @@ def _osv_principale(ids: list, vulns: dict) -> tuple[str, dict]:
 
 def _osv_specifici(v: dict) -> list:
     """Le parti database_specific di un record OSV: la sua e quelle dentro affected[]."""
-    return [v.get("database_specific") or {}, *((a.get("database_specific") or {}) for a in v.get("affected") or [])]
+    parti = [v.get("database_specific"), *(a.get("database_specific") for a in v.get("affected") or []
+                                            if isinstance(a, dict))]
+    return [d for d in parti if isinstance(d, dict)]  # un record mal fatto non deve fermare la lettura
 
 
 def _osv_cwe_grezzi(d: dict) -> list:

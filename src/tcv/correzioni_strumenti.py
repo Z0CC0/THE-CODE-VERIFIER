@@ -831,7 +831,8 @@ def cambi_opengrep(root: Path, ctx, dati: dict, note: list[str]) -> list[Cambio]
 
 
 def _offset(r: dict, chiave: str, vuoto: int) -> int:
-    return int((r.get(chiave) or {}).get("offset") or vuoto)
+    valore = (r.get(chiave) or {}).get("offset")
+    return int(valore) if isinstance(valore, int) else vuoto  # 0 e' un inizio valido, non "manca"
 
 
 def _opengrep_cambio(root: Path, rel: str, regola: str, trovati: list[dict], note: list[str]) -> Cambio | None:

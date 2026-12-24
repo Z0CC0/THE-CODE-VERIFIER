@@ -67,9 +67,10 @@ def _fetch_json(url: str, timeout: int = 15) -> dict | None:
 
 def _parse_time(value: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        t = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except (ValueError, AttributeError):
         return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)  # "2010-05-05" senza fuso: confrontabile con now
 
 
 GIORNI_RECENTE = 7

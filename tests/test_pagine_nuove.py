@@ -29,6 +29,7 @@ from tcv.tools import (
     flow,
     flow_js,
     kubelinter,
+    logic,
     lychee,
     pytypes,
     ruff,
@@ -221,6 +222,8 @@ MANUALI = {
     "flow": lambda: {f"external-to-{k}" for k in flow.SEVERITY},
     "flow-js": lambda: {f"external-to-{k}" for k in flow_js.SEVERITY},
     "todo": lambda: {f"{m.lower()}-vecchio" for m in todo.MARCATORI},
+    # dopo il riordino del punto 99 ogni controllo restituisce la sua tupla (id, riga, messaggio, gravita')
+    "logic": lambda: set(__import__("re").findall(r'return \("([a-z-]+)"', inspect.getsource(logic))),
 }
 # Strumenti esterni: gli id li sceglie lo strumento, ma TCV ne tiene solo un elenco preciso (o li classifica lui).
 _YTT = ("YTT101", "YTT102", "YTT103", "YTT201", "YTT202", "YTT203", "YTT204", "YTT301", "YTT302", "YTT303")
@@ -258,7 +261,6 @@ def test_il_sorgente_si_legge_davvero():
     assert {"cripto-ecb", "cripto-chiave-fissa"} <= ids["crittografia"]          # helper che chiamano _f
     assert {"SB-KEY-001", "SB-KEY-005"} <= ids["supabase"]                       # _key_finding -> _finding
     assert {"electron-sandbox", "electron-webview"} <= ids["electron"]           # tabella _IMPOSTAZIONI
-    assert {"mutated-while-iterating", "float-equality"} <= ids["logic"]         # tuple aggiunte da check_source
     assert {"test-failure", "test-error"} <= ids["tests"]                        # for su una tupla scritta li'
     assert {"fuzz-eccezione", "fuzz-tempo", "fuzz-memoria"} <= ids["fuzz"]
 

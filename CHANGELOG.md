@@ -10,6 +10,23 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.3] - 2026-12-24
+
+### In breve
+
+Chiusura del piano dei 103 punti: il codice di TCV e' piu' semplice (punto 99) e piu' collaudato (punto 100), ogni risultato ha la sua pagina, e tre difetti che rallentavano o fermavano TCV sono corretti.
+
+- **Codice piu' semplice** (99): le 35 funzioni piu' complesse di web, binari, correzioni, Tauri, crittografia, dipendenze, OSV, attestato, MQL, Supabase, logica, zizmor e discord sono divise in parti piu' piccole con tabelle di regole; nessuna supera piu' 15 (la peggiore era a 77). I risultati non cambiano: confrontati su 12 progetti veri e su circa 31.000 casi, con 33 collaudi nuovi che fissano ogni ramo.
+- **Collaudi** (100): scaricamento degli strumenti, libreria di lettura, tsc, e i difetti qui sotto; 742 collaudi in tutto.
+- **Pagine delle regole**: 648 (erano 410): tutte le regole interne nuove (server-aperti, tauri, discord, web, crittografia, archivi, todo, copertura, mutazioni, fuzz, flow-js, le nuove di binari, supabase e flow), ruff e clippy completi sulle regole che TCV tiene, pyright, kube-linter, squawk, lychee e trufflehog con le regole comuni, una pagina generica per i plugin. Sui report veri i risultati senza pagina passano da 28 su 2013 a 0. Un collaudo fa fallire la suite se una regola nuova nasce senza pagina.
+- **Difetti corretti**:
+  - lettura delle costanti JavaScript: un'espressione regolare tornava indietro in modo esponenziale sui file con molte barre (`@babel/parser` non finiva mai, ora 0,01 secondi);
+  - segreti: le righe lunghe costavano in modo quadratico (0,086 secondi per riga, ora 0,0001);
+  - dipendenze in rete: una data di PyPI o npm senza fuso orario fermava l'analisi con un errore.
+- **Meno falsi allarmi**: `flow` capisce che `abort()` di Flask, Werkzeug e Quart chiude il ramo (`if not ok: abort(400)`); `web` riconosce i controlli d'accesso scritti in italiano (`utente_corrente`, `verifica`, `richiedi_accesso`...); la regola di Opengrep sulle azioni con un tag mobile vale come `unpinned-action` per le soppressioni.
+- **Da sapere**: in `flow` per Python un `startswith("/")` da solo conta ancora come controllo dei redirect, ma lascia passare `//sito-esterno`: il controllo giusto (anche non `//`) e' quello delle pagine; renderlo obbligatorio e' il prossimo passo.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (742 verdi).
+
 ## [0.9.2] - 2026-12-24
 
 ### In breve
@@ -18,7 +35,7 @@ Gruppo 10 del piano: report, cruscotto e automazione. Il cruscotto diventa una p
 
 - **Cruscotto** (68, 86): filtri, ricerca, ordinamento, grafico dell'andamento di tutti i progetti e di ognuno, «cosa e' cambiato da ieri» (dal secondo giorno di stati salvati); un solo file, senza librerie da internet.
 - **Report** (69): codice evidenziato e percorso dei dati da seguire passo per passo, anche senza JavaScript; ogni regola rimanda alla sua pagina. Il report di THE-QUANT passa da 5,0 a 5,9 MB.
-- **Spiegazioni** (70, 71): `tcv spiega <id>` / `risultati.spiega` senza AI; 410 pagine delle regole (TCV, bandit, ruff, opengrep, zizmor, gitleaks, osv...) con `tcv regola` e `regole.list` / `regole.read`; sui progetti seguiti il 99% dei risultati ha la sua pagina.
+- **Spiegazioni** (70, 71): `tcv spiega <id>` / `risultati.spiega` senza AI; 410 pagine delle regole (648 dalla 0.9.3; TCV, bandit, ruff, opengrep, zizmor, gitleaks, osv...) con `tcv regola` e `regole.list` / `regole.read`; sui progetti seguiti il 99% dei risultati ha la sua pagina.
 - **Confronto** (73): `tcv confronta v1 v2` / `scansioni.confronta` verifica due tag o commit in copie provvisorie, senza toccare la cartella (anche con modifiche non salvate).
 - **Watch** (74): `tcv scan --watch` riverifica i file appena salvati con gli strumenti veloci.
 - **Famiglie** (85): ATLAS*, THE-CORD*... dedotte dal nome o impostate con `progetti.cambia`, con il punteggio d'insieme e il progetto piu' debole (`progetti.famiglie`).

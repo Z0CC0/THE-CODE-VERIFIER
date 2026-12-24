@@ -1,10 +1,11 @@
-"""Lettura dei programmi compilati (PE di Windows, ELF di Linux), senza eseguirli e senza dipendenze.
+"""Lettura dei programmi compilati (PE di Windows, ELF di Linux, Mach-O di macOS e iOS), senza eseguirli
+e senza dipendenze.
 
 Si leggono le intestazioni, non il codice macchina: le protezioni attive (ASLR, DEP/NX,
-CFG, RELRO), la firma digitale, le funzioni di sistema importate, le sezioni (nomi
-e entropia, per i file compressi o offuscati) e i testi dentro il file. Il file e'
-dati non fidati: ogni lettura controlla i limiti e un file rovinato da' solo un
-`Binario` con `errore`, mai un'eccezione.
+CFG, RELRO, PIE), la firma digitale, le funzioni di sistema importate, le librerie caricate
+e le cartelle dove si cercano (Mach-O), le sezioni (nomi e entropia, per i file compressi o
+offuscati) e i testi dentro il file. Il file e' dati non fidati: ogni lettura controlla i
+limiti e un file rovinato da' solo un `Binario` con `errore`, mai un'eccezione.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ class Sezione:
 
 @dataclass
 class Binario:
-    formato: str = ""                   # "pe", "elf" o "" se non riconosciuto
+    formato: str = ""                   # "pe", "elf", "macho" o "" se non riconosciuto
     bit: int = 0
     tipo: str = ""                      # "eseguibile", "libreria"
     dotnet: bool = False
@@ -37,6 +38,11 @@ class Binario:
     protezioni: dict[str, bool] = field(default_factory=dict)   # nome -> attiva
     importazioni: dict[str, list[str]] = field(default_factory=dict)  # libreria -> funzioni
     sezioni: list[Sezione] = field(default_factory=list)
+    librerie: list[str] = field(default_factory=list)   # Mach-O: le librerie caricate (LC_LOAD_DYLIB...)
+    rpath: list[str] = field(default_factory=list)      # Mach-O: le cartelle dove si cercano (LC_RPATH)
+    architetture: list[str] = field(default_factory=list)  # Mach-O: piu' di una nei file "fat"
+    firma_adhoc: bool = False           # Mach-O firmato senza certificato (solo l'impronta del contenuto)
+    cifrato: bool = False               # Mach-O cifrato dall'App Store (il codice non si legge)
     errore: str = ""
 
     @property
@@ -65,13 +71,35 @@ def _cstr(dati: bytes, pos: int, massimo: int = 512) -> str:
     return dati[pos:fine if fine >= 0 else pos + massimo].decode("ascii", "replace")
 
 
+_MACHO = {b"\xfe\xed\xfa\xce": (">", 32), b"\xce\xfa\xed\xfe": ("<", 32),
+          b"\xfe\xed\xfa\xcf": (">", 64), b"\xcf\xfa\xed\xfe": ("<", 64)}
+_FAT = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
+
+
+def formato(dati: bytes) -> str:
+    """Il formato dai primi byte: "pe", "elf", "macho" o "". CAFEBABE e' anche l'inizio delle classi Java:
+    un Mach-O "fat" ha subito dopo il numero di architetture (poche), una classe la versione (45 o piu')."""
+    if dati[:2] == b"MZ":
+        return "pe"
+    if dati[:4] == b"\x7fELF":
+        return "elf"
+    if dati[:4] in _MACHO:
+        return "macho"
+    if dati[:4] in _FAT and len(dati) >= 8 and 0 < struct.unpack_from(">I", dati, 4)[0] <= 20:
+        return "macho"
+    return ""
+
+
 def leggi(dati: bytes) -> Binario:
     try:
-        if dati[:2] == b"MZ":
+        tipo = formato(dati)
+        if tipo == "pe":
             return _pe(dati)
-        if dati[:4] == b"\x7fELF":
+        if tipo == "elf":
             return _elf(dati)
-        return Binario(errore="formato non riconosciuto (ne' PE ne' ELF)")
+        if tipo == "macho":
+            return _macho(dati)
+        return Binario(errore="formato non riconosciuto (ne' PE ne' ELF ne' Mach-O)")
     except (ValueError, struct.error, IndexError, RecursionError) as exc:
         return Binario(errore=f"intestazioni non leggibili: {exc}")
 
@@ -206,6 +234,146 @@ def _elf(d: bytes) -> Binario:
             if st_name and st_shndx == 0:
                 nomi.append(_cstr(d, str_off + st_name, 256))
     return b
+
+
+# -------------------------------------------------------------------- Mach-O
+_CPU = {7: "i386", 0x01000007: "x86_64", 12: "arm", 0x0100000C: "arm64", 0x0200000C: "arm64_32",
+        18: "ppc", 0x01000012: "ppc64"}
+MH_PIE, MH_ALLOW_STACK_EXECUTION = 0x200000, 0x20000
+LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB = 0x1, 0x19, 0x2
+LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB = (
+    0xC, 0x80000018, 0x8000001F, 0x20, 0x80000023)
+LC_RPATH, LC_CODE_SIGNATURE, LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64 = 0x8000001C, 0x1D, 0x21, 0x2C
+_DYLIB = (LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB)
+MAX_COMANDI = 4096
+
+
+def _macho(d: bytes) -> Binario:
+    if d[:4] in _MACHO:
+        return _macho_fetta(d)
+    fat64 = d[:4] == _FAT[1]
+    (n,) = _u(d, ">I", 4)
+    fette: list[Binario] = []
+    for i in range(min(n, 20)):
+        if fat64:
+            _, _, off, dim = _u(d, ">iiQQ", 8 + 32 * i)
+        else:
+            _, _, off, dim = _u(d, ">iiII", 8 + 20 * i)
+        if off <= 0 or off + dim > len(d):
+            raise ValueError("architettura fuori dal file")
+        fette.append(_macho_fetta(d[off:off + dim]))
+    if not fette:
+        return Binario(errore="Mach-O fat senza architetture")
+    b = Binario(formato="macho", bit=max(f.bit for f in fette), tipo=fette[0].tipo,
+                firmato=all(f.firmato for f in fette), firma_adhoc=any(f.firma_adhoc for f in fette),
+                cifrato=any(f.cifrato for f in fette))
+    nomi = {k for f in fette for k in f.protezioni}
+    b.protezioni = {k: all(f.protezioni.get(k, True) for f in fette) for k in sorted(nomi)}
+    for f in fette:
+        b.architetture += f.architetture
+        b.sezioni += f.sezioni
+        for lib, funzioni in f.importazioni.items():
+            b.importazioni.setdefault(lib, []).extend(x for x in funzioni if x not in b.importazioni[lib])
+        b.librerie += [x for x in f.librerie if x not in b.librerie]
+        b.rpath += [x for x in f.rpath if x not in b.rpath]
+    return b
+
+
+def _lc_str(d: bytes, comando: int, dim: int, e: str) -> str:
+    (pos,) = _u(d, e + "I", comando + 8)
+    if not 0 < pos < dim:
+        raise ValueError("testo fuori dal comando")
+    fine = d.find(b"\0", comando + pos, comando + dim)
+    return d[comando + pos:fine if fine >= 0 else comando + dim].decode("utf-8", "replace")
+
+
+def _macho_fetta(d: bytes) -> Binario:
+    e, bit = _MACHO[d[:4]]
+    cpu, _, filetype, ncmds, _, flags = _u(d, e + "iiIIII", 4)
+    b = Binario(formato="macho", bit=bit, architetture=[_CPU.get(cpu, f"cpu {cpu:#x}")],
+                tipo={2: "eseguibile", 1: "oggetto"}.get(filetype, "libreria"))
+    b.protezioni = {"NX": not flags & MH_ALLOW_STACK_EXECUTION}
+    if b.tipo == "eseguibile":
+        b.protezioni["PIE"] = bool(flags & MH_PIE)
+    pos = 32 if bit == 64 else 28
+    symtab = None
+    for _ in range(min(ncmds, MAX_COMANDI)):
+        cmd, dim = _u(d, e + "II", pos)
+        if dim < 8 or pos + dim > len(d):
+            raise ValueError("comando di caricamento rovinato")
+        if cmd in _DYLIB:
+            b.librerie.append(_lc_str(d, pos, dim, e))
+        elif cmd == LC_RPATH:
+            b.rpath.append(_lc_str(d, pos, dim, e))
+        elif cmd == LC_CODE_SIGNATURE:
+            (off,) = _u(d, e + "I", pos + 8)
+            b.firmato = True
+            b.firma_adhoc = not _firma_con_certificato(d, off)
+        elif cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64):
+            (cryptid,) = _u(d, e + "I", pos + 16)
+            b.cifrato = cryptid != 0
+        elif cmd == LC_SYMTAB:
+            symtab = _u(d, e + "IIII", pos + 8)
+        elif cmd in (LC_SEGMENT, LC_SEGMENT_64):
+            _sezioni_macho(d, pos, cmd == LC_SEGMENT_64, e, b)
+        pos += dim
+    if symtab:
+        _simboli_macho(d, symtab, bit, e, b)
+    return b
+
+
+def _sezioni_macho(d: bytes, pos: int, a64: bool, e: str, b: Binario) -> None:
+    (nsez,) = _u(d, e + "I", pos + (64 if a64 else 48))
+    inizio, passo = pos + (72 if a64 else 56), 80 if a64 else 68
+    for i in range(min(nsez, 256)):
+        s = inizio + passo * i
+        nome = d[s:s + 16].rstrip(b"\0").decode("ascii", "replace")
+        if a64:
+            _, dim, off = _u(d, e + "QQI", s + 32)
+            (flag,) = _u(d, e + "I", s + 64)
+        else:
+            _, dim, off = _u(d, e + "III", s + 32)
+            (flag,) = _u(d, e + "I", s + 56)
+        grezzo = d[off:off + dim] if off and 0 <= off < len(d) else b""
+        b.sezioni.append(Sezione(nome, bool(flag & 0x80000400), round(entropia(grezzo[:4_000_000]), 2), dim))
+
+
+def _simboli_macho(d: bytes, symtab: tuple, bit: int, e: str, b: Binario) -> None:
+    """I simboli non definiti ed esterni: le funzioni prese dalle librerie. Con lo spazio dei nomi a due
+    livelli il numero della libreria e' nel byte alto di n_desc."""
+    symoff, nsyms, stroff, strsize = symtab
+    passo = 16 if bit == 64 else 12
+    for k in range(min(nsyms, MAX_FUNZIONI * 4)):
+        q = symoff + k * passo
+        n_strx, n_type, _, n_desc = _u(d, e + "IBBH", q)
+        if (n_type & 0xE0) or (n_type & 0x0E) or not (n_type & 0x01) or not 0 < n_strx < strsize:
+            continue  # simboli di debug, definiti o non esterni
+        nome = _cstr(d, stroff + n_strx, 256)
+        ordine = (n_desc >> 8) & 0xFF
+        lib = b.librerie[ordine - 1] if 0 < ordine <= len(b.librerie) else ""
+        b.importazioni.setdefault(lib, []).append(nome[1:] if nome.startswith("_") else nome)
+        if sum(len(v) for v in b.importazioni.values()) >= MAX_FUNZIONI:
+            break
+
+
+def _firma_con_certificato(d: bytes, off: int) -> bool:
+    """La firma di un Mach-O e' un SuperBlob (0xfade0cc0); con un certificato contiene un blob CMS
+    (0xfade0b01) non vuoto e la CodeDirectory (0xfade0c02) non ha il segno ad-hoc (0x2); la firma
+    ad-hoc (del linker o di `codesign -s -`) no."""
+    if off <= 0 or off + 12 > len(d) or d[off:off + 4] != b"\xfa\xde\x0c\xc0":
+        return False
+    (n,) = _u(d, ">I", off + 8)
+    cms = False
+    for i in range(min(n, 64)):
+        _, blob = _u(d, ">II", off + 12 + 8 * i)
+        if off + blob + 16 > len(d):
+            continue
+        magia, lung = _u(d, ">II", off + blob)
+        if magia == 0xFADE0C02 and _u(d, ">I", off + blob + 12)[0] & 0x2:
+            return False
+        if magia == 0xFADE0B01:
+            cms = lung > 8
+    return cms
 
 
 # ------------------------------------------------------------------- testi

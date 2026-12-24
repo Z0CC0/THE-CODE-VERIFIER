@@ -37,6 +37,8 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `scansioni.verifica` | il giro completo: analizza confrontando con la volta prima, dice i 10 risultati da guardare e gli strumenti utili che mancano (`claude=true` per i verdetti di Claude) |
 | `scansioni.esegui strumenti=... confronta=true` | analizza il progetto; scrive report, risultati e storico |
 | `scansioni.esegui cambiati=HEAD` | solo i file con modifiche non committate (`cambiati=origin/main` per un ramo, `in_stage=true` per il prossimo commit) |
+| `scansioni.dast indirizzo=http://localhost:3000` | prova dal vivo un sito proprio con ZAP baseline (passiva, serve Docker); gli avvisi entrano nel report. `mostra=true` scrive solo il comando |
+| `scansioni.fuzz funzione=pacchetto.modulo:funzione secondi=60` | prova una funzione Python che legge dati con atheris (esegue il codice del progetto; non su Windows, mai con un progetto non fidato) |
 | `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
@@ -89,6 +91,11 @@ si scrive niente e non si stampa niente.
 - `scansioni.esegui` lancia gli strumenti installati: può durare minuti. `non_fidato=true` per un progetto scaricato:
   salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test); eslint usa
   allora le regole di TCV invece della configurazione del progetto.
+- `scansioni.esegui verifica_segreti=true` fa chiedere a trufflehog ai servizi (GitHub, AWS, Slack...) se i segreti
+  trovati funzionano ancora: li manda a quei servizi, quindi chiedere prima alla persona; con `non_fidato=true` non
+  si fa. `immagini=mia-app:latest` analizza con `trivy image` immagini Docker già costruite (senza Docker lo dice).
+- `scansioni.dast` e `scansioni.fuzz` fanno girare qualcosa (un container, il codice del progetto): solo quando la
+  persona lo chiede. Senza Docker o su Windows rispondono con un errore che dice cosa serve.
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
 - `verdetti.automatici` manda il codice ad Anthropic e costa: prima `stima=true`; serve il pacchetto `anthropic`
   (`pip install "the-code-verifier[ai]"`) e `ANTHROPIC_API_KEY`. Con `--dry-run` l'API viene chiamata comunque.

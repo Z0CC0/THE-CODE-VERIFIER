@@ -86,52 +86,75 @@ def _nome_py(n: ast.AST) -> str | None:
     return None
 
 
+def _valori_argomento(a: ast.AST):
+    """I valori di un argomento: pezzi di f-string, destra di %, i due lati di +, argomenti di .format()."""
+    if isinstance(a, ast.JoinedStr):
+        yield from (v.value for v in a.values if isinstance(v, ast.FormattedValue))
+    elif isinstance(a, ast.BinOp) and isinstance(a.op, ast.Mod):
+        destra = a.right
+        yield from (destra.elts if isinstance(destra, ast.Tuple) else
+                    destra.values if isinstance(destra, ast.Dict) else [destra])
+    elif isinstance(a, ast.BinOp) and isinstance(a.op, ast.Add):
+        yield from (x for x in (a.left, a.right))
+    elif isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr == "format":
+        yield from a.args
+        yield from (k.value for k in a.keywords)
+    else:
+        yield a
+
+
+def _valori_extra(extra: ast.Dict):
+    """I valori di extra={...}: una chiave sensibile con un valore calcolato vale come una variabile con quel nome."""
+    for chiave, valore in zip(extra.keys, extra.values, strict=False):
+        if isinstance(chiave, ast.Constant) and isinstance(chiave.value, str) and \
+                not isinstance(valore, ast.Constant) and sensibile(chiave.value):
+            yield ast.Name(id=chiave.value)
+        else:
+            yield valore
+
+
 def _valori_py(chiamata: ast.Call):
     """I valori che finiscono nel messaggio: argomenti, pezzi di f-string, % e .format(), extra={...}."""
     for a in [*chiamata.args, *(k.value for k in chiamata.keywords if k.arg != "extra")]:
-        if isinstance(a, ast.JoinedStr):
-            yield from (v.value for v in a.values if isinstance(v, ast.FormattedValue))
-        elif isinstance(a, ast.BinOp) and isinstance(a.op, ast.Mod):
-            destra = a.right
-            yield from (destra.elts if isinstance(destra, ast.Tuple) else
-                        destra.values if isinstance(destra, ast.Dict) else [destra])
-        elif isinstance(a, ast.BinOp) and isinstance(a.op, ast.Add):
-            yield from (x for x in (a.left, a.right))
-        elif isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr == "format":
-            yield from a.args
-            yield from (k.value for k in a.keywords)
-        else:
-            yield a
+        yield from _valori_argomento(a)
     for k in chiamata.keywords:
         if k.arg == "extra" and isinstance(k.value, ast.Dict):
-            for chiave, valore in zip(k.value.keys, k.value.values, strict=False):
-                if isinstance(chiave, ast.Constant) and isinstance(chiave.value, str) and \
-                        not isinstance(valore, ast.Constant) and sensibile(chiave.value):
-                    yield ast.Name(id=chiave.value)
-                else:
-                    yield valore
+            yield from _valori_extra(k.value)
+
+
+def _chiamata_di_log(n: ast.AST) -> bool:
+    return (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _LIVELLI
+            and bool(_RICEVENTE_PY.search(_testo_py(n.func.value))))
+
+
+def _intestazioni_py(v: ast.AST) -> bool:
+    """request.headers / request.cookies, anche dentro dict(...)."""
+    if isinstance(v, ast.Attribute) and v.attr in ("headers", "cookies") and _RICHIESTA.match(_testo_py(v.value)):
+        return True
+    return isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "dict" and bool(v.args) and \
+        isinstance(v.args[0], ast.Attribute) and v.args[0].attr in ("headers", "cookies") and \
+        bool(_RICHIESTA.match(_testo_py(v.args[0].value)))
+
+
+def _cosa_scrive_py(chiamata: ast.Call) -> str | None:
+    """Il primo valore sensibile che la chiamata scrive nel log ('intestazioni' o il nome), None se nessuno."""
+    for v in _valori_py(chiamata):
+        if _intestazioni_py(v):
+            return "intestazioni"
+        nome = _nome_py(v)
+        if sensibile(nome):
+            return nome or ""
+    return None
 
 
 def analizza_py(rel: str, albero: ast.Module) -> list[Finding]:
     out: list[Finding] = []
     for n in ast.walk(albero):
-        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _LIVELLI
-                and _RICEVENTE_PY.search(_testo_py(n.func.value))):
+        if not _chiamata_di_log(n):
             continue
-        for v in _valori_py(n):
-            if isinstance(v, ast.Attribute) and v.attr in ("headers", "cookies") and \
-                    _RICHIESTA.match(_testo_py(v.value)):
-                out.append(_f(rel, n.lineno, "intestazioni", False))
-                break
-            if isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "dict" and v.args and \
-                    isinstance(v.args[0], ast.Attribute) and v.args[0].attr in ("headers", "cookies") and \
-                    _RICHIESTA.match(_testo_py(v.args[0].value)):
-                out.append(_f(rel, n.lineno, "intestazioni", False))
-                break
-            nome = _nome_py(v)
-            if sensibile(nome):
-                out.append(_f(rel, n.lineno, nome or "", False))
-                break
+        cosa = _cosa_scrive_py(n)
+        if cosa is not None:
+            out.append(_f(rel, n.lineno, cosa, False))
     return out
 
 

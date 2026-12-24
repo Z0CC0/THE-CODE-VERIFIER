@@ -152,26 +152,53 @@ def print_top(result, limit: int) -> None:
 
 
 def cmd_scan(args) -> int:
-    from tcv.engine import gate_failures, scan
-
     root = Path(args.path)
     if args.watch:
         return cmd_osserva(args)
     out_dir = Path(args.out) if args.out else root / "tcv-report"
+    formats = _formati_scan(args)
+    if formats is None:
+        return EXIT_USAGE
+    richiesti = _richiesti_scan(args)
+    if richiesti is None:
+        return EXIT_USAGE
+    result = _esegui_scan(args, root)
+    if result is None:
+        return EXIT_USAGE
+    _storico_scan(args, result)
+    result.senza_percorsi = bool(getattr(args, "senza_percorsi", False))
+    written = write_outputs(result, out_dir, formats)
+    _stampa_scan(args, result, formats, written)
+    return _esito_scan(args, result, richiesti)
+
+
+def _formati_scan(args) -> list[str] | None:
+    """I formati chiesti, con json sempre per primo (None: formato sconosciuto, errore gia' scritto)."""
     try:
         formats = _formats(args.format, ["json", "html"])
     except ValueError as exc:
         print(f"errore: {exc}", file=sys.stderr)
-        return EXIT_USAGE
+        return None
     if "json" not in formats:
         formats.insert(0, "json")  # always kept: it is the baseline for the next scan
+    return formats
+
+
+def _richiesti_scan(args) -> list[str] | None:
+    """Gli strumenti di --require (None: nome sconosciuto, errore gia' scritto prima di cominciare)."""
     richiesti = _split(getattr(args, "require", None)) or []
     try:
         from tcv.engine import select_tools
         select_tools(richiesti, None)  # nomi sconosciuti: errore prima di cominciare
     except ValueError as exc:
         print(f"errore: --require: {exc}", file=sys.stderr)
-        return EXIT_USAGE
+        return None
+    return richiesti
+
+
+def _esegui_scan(args, root: Path):
+    """La scansione, con l'avanzamento a schermo (None: errore gia' scritto)."""
+    from tcv.engine import scan
 
     def progress(name, run_):
         if not args.quiet:
@@ -180,16 +207,19 @@ def cmd_scan(args) -> int:
     if not args.quiet:
         print(f"Scansione di {root.resolve()}" + ("  (progetto non fidato)" if args.untrusted else ""))
     try:
-        result = scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
-                      jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
-                      untrusted=args.untrusted, cache=args.cache, timeout=args.timeout,
-                      changed=args.changed, staged=args.staged, files=_elenco_file(args.files),
-                      verifica_segreti=args.verifica_segreti, immagini=_lista(args.immagini),
-                      config_base=getattr(args, "config_base", None))
+        return scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
+                    jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
+                    untrusted=args.untrusted, cache=args.cache, timeout=args.timeout,
+                    changed=args.changed, staged=args.staged, files=_elenco_file(args.files),
+                    verifica_segreti=args.verifica_segreti, immagini=_lista(args.immagini),
+                    config_base=getattr(args, "config_base", None))
     except (ValueError, OSError) as exc:
         print(f"errore: {exc}", file=sys.stderr)
-        return EXIT_USAGE
+        return None
 
+
+def _storico_scan(args, result) -> None:
+    """Lo storico si aggiorna solo con una scansione completa."""
     if result.changed is not None:
         quali = "nell'area di stage" if args.staged else ("dell'elenco" if args.files else
                                                            f"cambiati rispetto a {args.changed}")
@@ -197,20 +227,24 @@ def cmd_scan(args) -> int:
     elif not args.no_history:
         from tcv.history import append, entry_for
         append(result.root, entry_for(result, __version__))
-    result.senza_percorsi = bool(getattr(args, "senza_percorsi", False))
-    written = write_outputs(result, out_dir, formats)
 
+
+def _riga_strumento(r) -> str:
+    line = f"  {r.name:<14} {r.state.value:<8} {r.found:>5} risultati"
+    if r.state in (ToolState.FAILED, ToolState.MISSING) and r.detail:
+        line += f"  ({r.detail[:120]})"
+    elif r.detail and "dalla cache" in r.detail:
+        line += "  (dalla cache)"
+    return line
+
+
+def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
     s = result.scores
     print()
     for r in result.runs:
         if r.state is ToolState.SKIPPED and not args.verbose:
             continue
-        line = f"  {r.name:<14} {r.state.value:<8} {r.found:>5} risultati"
-        if r.state in (ToolState.FAILED, ToolState.MISSING) and r.detail:
-            line += f"  ({r.detail[:120]})"
-        elif r.detail and "dalla cache" in r.detail:
-            line += "  (dalla cache)"
-        print(line)
+        print(_riga_strumento(r))
     for w in result.warnings:
         print(f"Avviso: {w}")
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100")
@@ -230,6 +264,10 @@ def cmd_scan(args) -> int:
         print_top(result, args.top)
     print("\nReport: " + "\n        ".join(str(w) for w in written))
 
+
+def _esito_scan(args, result, richiesti: list[str]) -> int:
+    """Il codice d'uscita: gate di sicurezza, scadenze, strumenti richiesti, strumenti falliti."""
+    from tcv.engine import gate_failures
     cfg = result.config
     fail_on = args.fail_on or cfg.gate_fail_on
     only_new = args.only_new or cfg.gate_only_new
@@ -238,15 +276,28 @@ def cmd_scan(args) -> int:
         scope = "nuovi " if only_new and result.baseline else ""
         print(f"\n{len(hits)} risultati di sicurezza {scope}>= {fail_on}: esito NEGATIVO")
         return EXIT_GATE
-    from tcv import eta
-    fuori = eta.fuori_sla(result.active) if (getattr(args, "fail_on_sla", False) or cfg.gate_fail_on_sla) else []
-    if fuori:
-        print(f"\n{len(fuori)} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO")
-        for f in fuori[:5]:
-            print(f"  [{f.severity.value}] {f.path or '-'}:{f.line or ''} {f.tool}/{f.rule_id}: "
-                  f"{eta.frase_sla(f.scade_sla)}")
+    if _fuori_sla_scan(args, result):
         return EXIT_GATE
+    return _strumenti_scan(args, result, richiesti)
+
+
+def _fuori_sla_scan(args, result) -> bool:
+    """Con --fail-on-sla (o [gate].fail_on_sla): i problemi oltre la scadenza, scritti; True se ce ne sono."""
+    from tcv import eta
+    chiesto = getattr(args, "fail_on_sla", False) or result.config.gate_fail_on_sla
+    fuori = eta.fuori_sla(result.active) if chiesto else []
+    if not fuori:
+        return False
+    print(f"\n{len(fuori)} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO")
+    for f in fuori[:5]:
+        print(f"  [{f.severity.value}] {f.path or '-'}:{f.line or ''} {f.tool}/{f.rule_id}: "
+              f"{eta.frase_sla(f.scade_sla)}")
+    return True
+
+
+def _strumenti_scan(args, result, richiesti: list[str]) -> int:
     from tcv.non_fidati import requisiti_mancanti
+    cfg = result.config
     mancanti = requisiti_mancanti(result.runs, richiesti or cfg.gate_require)
     if mancanti:
         print("\nStrumenti richiesti che non hanno girato: " + "; ".join(mancanti) + ": esito NEGATIVO")
@@ -383,7 +434,6 @@ def _ask_once():
 
 
 def cmd_verifica(args) -> int:
-    from tcv.engine import gate_failures
     from tcv.verifica import verifica
 
     root = Path(args.path)
@@ -401,16 +451,27 @@ def cmd_verifica(args) -> int:
         return EXIT_USAGE
     for tool, come in esito.installati.items():
         print(f"  {tool}: {come}")
-    if esito.mancanti:
-        from tcv import setup
-        _, mano = setup.come_installare(esito.mancanti)
-        auto = [n for n in esito.mancanti if n not in mano]
-        if auto:
-            print(f"\nStrumenti utili non installati: {', '.join(auto)} (tcv setup --only {','.join(auto)})")
-        for nome, come in mano.items():
-            print(f"{nome}: qui non si installa da solo; {come}".rstrip("; "))
+    _stampa_mancanti(esito.mancanti)
     result = esito.result
     assert result is not None  # verifica() lo riempie sempre
+    _stampa_verifica(args, esito, result)
+    return _esito_verifica(result)
+
+
+def _stampa_mancanti(mancanti: list[str]) -> None:
+    """Gli strumenti utili non installati: quelli che tcv setup installa, poi quelli da installare a mano."""
+    if not mancanti:
+        return
+    from tcv import setup
+    _, mano = setup.come_installare(mancanti)
+    auto = [n for n in mancanti if n not in mano]
+    if auto:
+        print(f"\nStrumenti utili non installati: {', '.join(auto)} (tcv setup --only {','.join(auto)})")
+    for nome, come in mano.items():
+        print(f"{nome}: qui non si installa da solo; {come}".rstrip("; "))
+
+
+def _stampa_verifica(args, esito, result) -> None:
     s = result.scores
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100   "
           f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"
@@ -426,12 +487,16 @@ def cmd_verifica(args) -> int:
         print(f"Da rivedere: {pending} (tcv review auto per chiederlo a Claude, oppure tcv-report/review.md)")
     print_top(result, args.top)
     print("\nReport: " + str(esito.report[1] if len(esito.report) > 1 else esito.report[0]))
+
+
+def _esito_verifica(result) -> int:
+    from tcv import eta
+    from tcv.engine import gate_failures
     cfg = result.config
     hits = gate_failures(result, cfg.gate_fail_on, cfg.gate_only_new)
     if hits:
         print(f"\n{len(hits)} risultati di sicurezza >= {cfg.gate_fail_on}: esito NEGATIVO")
         return EXIT_GATE
-    from tcv import eta
     fuori = eta.fuori_sla(result.active) if cfg.gate_fail_on_sla else []
     if fuori:
         print(f"\n{len(fuori)} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO")
@@ -487,8 +552,7 @@ def cmd_fix_ai(args, root: Path) -> int:
 
 
 def cmd_fix(args) -> int:
-    from tcv.correzioni import applica, diff, proponi
-    from tcv.setup import _ask
+    from tcv.correzioni import proponi
 
     root = Path(args.path).resolve()
     if not root.is_dir():
@@ -496,43 +560,73 @@ def cmd_fix(args) -> int:
         return EXIT_USAGE
     if getattr(args, "ai", False):
         return cmd_fix_ai(args, root)
-    ramo_prima = None
-    if getattr(args, "pr", False):
-        from tcv import pr
-        try:
-            ramo_prima = pr.controlla(root)
-        except pr.ErrorePR as exc:
-            print(f"errore: {exc}", file=sys.stderr)
-            return EXIT_USAGE
+    pronto, ramo_prima = _ramo_di_partenza(args, root)
+    if not pronto:
+        return EXIT_USAGE
     tutte, note = proponi(root, regole=set(_split(args.only) or []) or None, untrusted=args.untrusted)
     for n in note:
         print(f"Non corretto: {n}")
     correzioni = [c for c in tutte if c.sicura]
-    da_scegliere = [c for c in tutte if not c.sicura]
-    if da_scegliere:
-        print("\nDa scegliere una per una (cambiano cio' che il codice fa in qualche caso, non si applicano da qui):")
-        for c in da_scegliere:
-            print(f"# {c.id} {c.regola} {c.file}:{c.riga}: {c.motivo}")
-            print(diff(root, [c]))
-        solo = f" regole={','.join(_split(args.only) or [])}" if args.only else ""
-        print(f"Per applicarne una: tcv exec correzioni.applica correzioni=<id>{solo} --data {root}\n")
+    _stampa_da_scegliere(args, root, [c for c in tutte if not c.sicura])
     if not correzioni:
         print("Niente da correggere automaticamente.")
         return EXIT_OK
+    _stampa_correzioni(root, correzioni)
+    if args.dry_run:
+        return EXIT_OK
+    if not _conferma_fix(args, ramo_prima):
+        print("Niente modificato.")
+        return EXIT_OK
+    return _applica_fix(root, correzioni, ramo_prima)
+
+
+def _ramo_di_partenza(args, root: Path) -> tuple[bool, str | None]:
+    """Con --pr: il ramo da cui si parte, controllato (False: errore gia' scritto)."""
+    if not getattr(args, "pr", False):
+        return True, None
+    from tcv import pr
+    try:
+        return True, pr.controlla(root)
+    except pr.ErrorePR as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return False, None
+
+
+def _stampa_da_scegliere(args, root: Path, da_scegliere: list) -> None:
+    """Le correzioni che cambiano cio' che il codice fa in qualche caso: solo mostrate, si applicano per id."""
+    if not da_scegliere:
+        return
+    from tcv.correzioni import diff
+    print("\nDa scegliere una per una (cambiano cio' che il codice fa in qualche caso, non si applicano da qui):")
+    for c in da_scegliere:
+        print(f"# {c.id} {c.regola} {c.file}:{c.riga}: {c.motivo}")
+        print(diff(root, [c]))
+    solo = f" regole={','.join(_split(args.only) or [])}" if args.only else ""
+    print(f"Per applicarne una: tcv exec correzioni.applica correzioni=<id>{solo} --data {root}\n")
+
+
+def _stampa_correzioni(root: Path, correzioni: list) -> None:
+    from tcv.correzioni import diff
     print(diff(root, correzioni))
     files = sorted({c.file for c in correzioni if not c.comando})
     comandi = sum(1 for c in correzioni if c.comando)
     print(f"\n{len(correzioni) - comandi} correzioni in {len(files)} file"
           + (f", poi {comandi} comandi (lockfile, git)." if comandi else "."))
-    if args.dry_run:
-        return EXIT_OK
+
+
+def _conferma_fix(args, ramo_prima: str | None) -> bool:
+    from tcv.setup import _ask
     domanda = "Applicare le correzioni in un ramo nuovo e aprire la pull request?" if ramo_prima else \
         "Applicare le correzioni?"
-    if not args.yes and not _ask(domanda):
-        print("Niente modificato.")
-        return EXIT_OK
+    return bool(args.yes or _ask(domanda))
+
+
+def _applica_fix(root: Path, correzioni: list, ramo_prima: str | None) -> int:
+    """Le correzioni nei file, poi i comandi; con --pr in un ramo nuovo e con la pull request."""
+    from tcv import pr
+    from tcv.correzioni import applica, esegui_comandi
+    ramo = None
     if ramo_prima:
-        from tcv import pr
         try:
             ramo = pr.nuovo_ramo(root)
         except pr.ErrorePR as exc:
@@ -541,19 +635,24 @@ def cmd_fix(args) -> int:
     scritti = applica(root, correzioni)
     if scritti:
         print("Modificati: " + ", ".join(scritti))
-    from tcv.correzioni import esegui_comandi
     esiti = esegui_comandi(root, correzioni)
     for e in esiti:
         print(f"Comando: {e}")
-    if ramo_prima:
-        titolo, corpo = pr.testi(correzioni, esiti)
-        try:
-            for e in pr.concludi(root, ramo, ramo_prima, titolo, corpo):
-                print(e)
-        except pr.ErrorePR as exc:
-            print(f"errore: {exc} (le modifiche restano sul ramo {ramo})", file=sys.stderr)
-            return EXIT_USAGE
+    if ramo_prima and not _concludi_pr(root, ramo, ramo_prima, correzioni, esiti):
+        return EXIT_USAGE
     return EXIT_USAGE if any(": errore " in e for e in esiti) else EXIT_OK
+
+
+def _concludi_pr(root: Path, ramo, ramo_prima: str, correzioni: list, esiti: list[str]) -> bool:
+    from tcv import pr
+    titolo, corpo = pr.testi(correzioni, esiti)
+    try:
+        for e in pr.concludi(root, ramo, ramo_prima, titolo, corpo):
+            print(e)
+    except pr.ErrorePR as exc:
+        print(f"errore: {exc} (le modifiche restano sul ramo {ramo})", file=sys.stderr)
+        return False
+    return True
 
 
 def _parametri_progetti(azione: str, args) -> dict | None:

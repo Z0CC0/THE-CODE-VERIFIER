@@ -68,29 +68,39 @@ def gruppi(findings: list[Finding], solo_attivi: bool = True) -> list[dict]:
     li chiude tutti (la piu' alta fra le versioni corrette) e la frase da mostrare. Dal piu' grave."""
     per: dict[tuple[str, str, str], list[Finding]] = {}
     for f in findings:
-        if (f.category.value == "dependency" and f.package and f.version
-                and (f.status.value == "active" or not solo_attivi)):
+        if _da_raggruppare(f, solo_attivi):
             per.setdefault((f.path or "", f.package, f.version), []).append(f)
-    out = []
-    for (path, pkg, ver), avvisi in per.items():
-        correzioni = [f.fixed_in for f in avvisi if f.fixed_in and numeri(f.fixed_in) > numeri(ver)]
-        obiettivo = max(correzioni, key=numeri) if correzioni else None
-        senza = len(avvisi) - len(correzioni)
-        peggiore = max(avvisi, key=lambda f: f.severity.rank)
-        n = len(avvisi)
-        frase = f"{pkg} {ver}: {n} avvis{'o' if n == 1 else 'i'}"
-        if obiettivo and not senza:
-            frase += f", aggiornare a {obiettivo} " + ("lo chiude" if n == 1 else "li chiude tutti")
-        elif obiettivo:
-            frase += f", aggiornare a {obiettivo} ne chiude {n - senza} ({senza} senza versione corretta)"
-        else:
-            frase += ", nessuna versione corretta pubblicata"
-        if obiettivo and ramo(obiettivo) != ramo(ver):
-            frase += " (cambia la versione principale: da provare)"
-        out.append({"percorso": path, "pacchetto": pkg, "versione": ver, "avvisi": n, "obiettivo": obiettivo,
-                    "senza_correzione": senza, "gravita": peggiore.severity.value, "peggiore": peggiore,
-                    "id": [f.rule_id for f in avvisi], "membri": avvisi, "frase": frase})
+    out = [_gruppo(path, pkg, ver, avvisi) for (path, pkg, ver), avvisi in per.items()]
     return sorted(out, key=lambda g: (-_RANGO[g["gravita"]], -g["avvisi"], g["pacchetto"]))
+
+
+def _da_raggruppare(f: Finding, solo_attivi: bool) -> bool:
+    return bool(f.category.value == "dependency" and f.package and f.version
+                and (f.status.value == "active" or not solo_attivi))
+
+
+def _gruppo(path: str, pkg: str, ver: str, avvisi: list[Finding]) -> dict:
+    correzioni = [f.fixed_in for f in avvisi if f.fixed_in and numeri(f.fixed_in) > numeri(ver)]
+    obiettivo = max(correzioni, key=numeri) if correzioni else None
+    senza = len(avvisi) - len(correzioni)
+    peggiore = max(avvisi, key=lambda f: f.severity.rank)
+    n = len(avvisi)
+    return {"percorso": path, "pacchetto": pkg, "versione": ver, "avvisi": n, "obiettivo": obiettivo,
+            "senza_correzione": senza, "gravita": peggiore.severity.value, "peggiore": peggiore,
+            "id": [f.rule_id for f in avvisi], "membri": avvisi, "frase": _frase_gruppo(pkg, ver, n, obiettivo, senza)}
+
+
+def _frase_gruppo(pkg: str, ver: str, n: int, obiettivo: str | None, senza: int) -> str:
+    frase = f"{pkg} {ver}: {n} avvis{'o' if n == 1 else 'i'}"
+    if obiettivo and not senza:
+        frase += f", aggiornare a {obiettivo} " + ("lo chiude" if n == 1 else "li chiude tutti")
+    elif obiettivo:
+        frase += f", aggiornare a {obiettivo} ne chiude {n - senza} ({senza} senza versione corretta)"
+    else:
+        frase += ", nessuna versione corretta pubblicata"
+    if obiettivo and ramo(obiettivo) != ramo(ver):
+        frase += " (cambia la versione principale: da provare)"
+    return frase
 
 
 def _chiave(pacchetto: str, attuale: str, obiettivo: str) -> tuple[str, str]:
@@ -308,53 +318,84 @@ def attese(root: Path, findings: list[Finding], Correzione, righe_di, note: list
     for f in findings:
         if f.rule_id != "dipendenze-senza-attesa" or not f.path:
             continue
-        rel = f.path
-        nome = PurePosixPath(rel).name
-        cartella = str(PurePosixPath(rel).parent)
-        def vicino(n: str, cartella: str = cartella) -> str:
-            return n if cartella == "." else f"{cartella}/{n}"
-        if nome in ("pnpm-workspace.yaml", "pnpm-lock.yaml"):
-            ws = vicino("pnpm-workspace.yaml")
-            out.append(_aggiungi_in_fondo(ws, righe_di(root / ws) if (root / ws).is_file() else [],
-                                          [f"minimumReleaseAge: {GIORNI_ATTESA * 1440}  # minuti: {GIORNI_ATTESA} giorni"],
-                                          Correzione, motivo))
-        elif nome in (".npmrc", "package-lock.json", "npm-shrinkwrap.json"):
-            npmrc = vicino(".npmrc")
-            out.append(_aggiungi_in_fondo(npmrc, righe_di(root / npmrc) if (root / npmrc).is_file() else [],
-                                          [f"min-release-age={GIORNI_ATTESA}"], Correzione, motivo))
-        elif nome in ("bunfig.toml", "bun.lock", "bun.lockb"):
-            bunfig = vicino("bunfig.toml")
-            righe = righe_di(root / bunfig) if (root / bunfig).is_file() else []
-            riga = f"minimumReleaseAge = {GIORNI_ATTESA * 86400}  # secondi: {GIORNI_ATTESA} giorni"
-            out.append(_dopo_intestazione(bunfig, righe, "[install]", riga, Correzione, motivo)
-                       or _aggiungi_in_fondo(bunfig, righe, ["[install]", riga], Correzione, motivo))
-        elif nome in ("pyproject.toml", "uv.lock"):
-            uv_toml = vicino("uv.toml")
-            riga = f'exclude-newer = "{GIORNI_ATTESA} days"'
-            if (root / uv_toml).is_file():
-                out.append(_aggiungi_in_fondo(uv_toml, righe_di(root / uv_toml), [riga], Correzione, motivo))
-                continue
-            py = vicino("pyproject.toml")
-            if not (root / py).is_file():
-                note.append(f"{rel}: manca pyproject.toml: exclude-newer va scritto a mano in uv.toml")
-                continue
-            righe = righe_di(root / py)
-            out.append(_dopo_intestazione(py, righe, "[tool.uv]", riga, Correzione, motivo)
-                       or _aggiungi_in_fondo(py, righe, ["[tool.uv]", riga], Correzione, motivo))
-        elif nome in ("dependabot.yml", "dependabot.yaml"):
-            righe = righe_di(root / rel)
-            for n, r in enumerate(righe, 1):
-                m = re.match(r"^(\s*)-(\s*)package-ecosystem:", r)
-                if not m:
-                    continue
-                fine = next((k for k in range(n, len(righe)) if re.match(r"^\s*-\s*package-ecosystem:", righe[k])),
-                            len(righe))
-                if any(re.match(r"^\s+cooldown\s*:", x) for x in righe[n:fine]):
-                    continue
-                rientro = " " * (len(m.group(1)) + 1 + len(m.group(2)))
-                out.append(Correzione(rel, n, r, f"{rientro}cooldown:\n{rientro}  default-days: {GIORNI_ATTESA}",
-                                      "dipendenze-senza-attesa", motivo, dopo_la_riga=True))
+        nome = PurePosixPath(f.path).name
+        cartella = str(PurePosixPath(f.path).parent)
+        fa = next((fa for nomi, fa in _ATTESE if nome in nomi), None)
+        if fa is not None:
+            out += fa(root, f.path, cartella, Correzione, righe_di, note, motivo)
     return out
+
+
+def _vicino(cartella: str, n: str) -> str:
+    return n if cartella == "." else f"{cartella}/{n}"
+
+
+def _righe_se_c_e(root: Path, rel: str, righe_di) -> list[str]:
+    return righe_di(root / rel) if (root / rel).is_file() else []
+
+
+def _attesa_per_pnpm(root: Path, rel: str, cartella: str, Correzione, righe_di, note: list[str], motivo: str) -> list:
+    ws = _vicino(cartella, "pnpm-workspace.yaml")
+    return [_aggiungi_in_fondo(ws, _righe_se_c_e(root, ws, righe_di),
+                               [f"minimumReleaseAge: {GIORNI_ATTESA * 1440}  # minuti: {GIORNI_ATTESA} giorni"],
+                               Correzione, motivo)]
+
+
+def _attesa_per_npm(root: Path, rel: str, cartella: str, Correzione, righe_di, note: list[str], motivo: str) -> list:
+    npmrc = _vicino(cartella, ".npmrc")
+    return [_aggiungi_in_fondo(npmrc, _righe_se_c_e(root, npmrc, righe_di), [f"min-release-age={GIORNI_ATTESA}"],
+                               Correzione, motivo)]
+
+
+def _attesa_per_bun(root: Path, rel: str, cartella: str, Correzione, righe_di, note: list[str], motivo: str) -> list:
+    bunfig = _vicino(cartella, "bunfig.toml")
+    righe = _righe_se_c_e(root, bunfig, righe_di)
+    riga = f"minimumReleaseAge = {GIORNI_ATTESA * 86400}  # secondi: {GIORNI_ATTESA} giorni"
+    return [_dopo_intestazione(bunfig, righe, "[install]", riga, Correzione, motivo)
+            or _aggiungi_in_fondo(bunfig, righe, ["[install]", riga], Correzione, motivo)]
+
+
+def _attesa_per_uv(root: Path, rel: str, cartella: str, Correzione, righe_di, note: list[str], motivo: str) -> list:
+    uv_toml = _vicino(cartella, "uv.toml")
+    riga = f'exclude-newer = "{GIORNI_ATTESA} days"'
+    if (root / uv_toml).is_file():
+        return [_aggiungi_in_fondo(uv_toml, righe_di(root / uv_toml), [riga], Correzione, motivo)]
+    py = _vicino(cartella, "pyproject.toml")
+    if not (root / py).is_file():
+        note.append(f"{rel}: manca pyproject.toml: exclude-newer va scritto a mano in uv.toml")
+        return []
+    righe = righe_di(root / py)
+    return [_dopo_intestazione(py, righe, "[tool.uv]", riga, Correzione, motivo)
+            or _aggiungi_in_fondo(py, righe, ["[tool.uv]", riga], Correzione, motivo)]
+
+
+def _attesa_per_dependabot(root: Path, rel: str, cartella: str, Correzione, righe_di, note: list[str],
+                           motivo: str) -> list:
+    """Un `cooldown` sotto ogni ecosistema che non ne ha gia' uno."""
+    out = []
+    righe = righe_di(root / rel)
+    for n, r in enumerate(righe, 1):
+        m = re.match(r"^(\s*)-(\s*)package-ecosystem:", r)
+        if not m:
+            continue
+        fine = next((k for k in range(n, len(righe)) if re.match(r"^\s*-\s*package-ecosystem:", righe[k])),
+                    len(righe))
+        if any(re.match(r"^\s+cooldown\s*:", x) for x in righe[n:fine]):
+            continue
+        rientro = " " * (len(m.group(1)) + 1 + len(m.group(2)))
+        out.append(Correzione(rel, n, r, f"{rientro}cooldown:\n{rientro}  default-days: {GIORNI_ATTESA}",
+                              "dipendenze-senza-attesa", motivo, dopo_la_riga=True))
+    return out
+
+
+# i file che fanno scattare la regola -> la correzione
+_ATTESE = (
+    (("pnpm-workspace.yaml", "pnpm-lock.yaml"), _attesa_per_pnpm),
+    ((".npmrc", "package-lock.json", "npm-shrinkwrap.json"), _attesa_per_npm),
+    (("bunfig.toml", "bun.lock", "bun.lockb"), _attesa_per_bun),
+    (("pyproject.toml", "uv.lock"), _attesa_per_uv),
+    (("dependabot.yml", "dependabot.yaml"), _attesa_per_dependabot),
+)
 
 
 def _attesa_pnpm(righe: list[str]) -> int | None:
@@ -373,26 +414,11 @@ def eccezioni_attesa(rel: str, righe: list[str], voci, Correzione, note: list[st
     minuti = _attesa_pnpm(righe)
     if not minuti:
         return []
-    if pubblicata is None:
-        pubblicata = _pubblicata_npm
-    from datetime import datetime, timezone
-    adesso = datetime.now(timezone.utc)
-    giovani = []
-    for pkg, _cur, tgt, _ids in voci:
-        quando = pubblicata(pkg, tgt)
-        if quando is None or (adesso - quando).total_seconds() < minuti * 60:
-            giovani.append(f"{pkg}@{tgt}")
+    giovani = _giovani(voci, minuti, _pubblicata_npm if pubblicata is None else pubblicata)
     if not giovani:
         return []
     inizio = next((i for i, r in enumerate(righe) if re.match(r"^minimumReleaseAgeExclude\s*:\s*(#.*)?$", r)), None)
-    gia = set()
-    if inizio is not None:
-        for r in righe[inizio + 1:]:
-            if r.strip() and not r.startswith((" ", "\t", "-")):
-                break
-            m = re.match(r"^\s*-\s*['\"]?([^'\"\s#]+)", r)
-            if m:
-                gia.add(m.group(1))
+    gia = _gia_escluse(righe, inizio)
     nuove = [g for g in giovani if g not in gia]
     if not nuove:
         return []
@@ -406,6 +432,32 @@ def eccezioni_attesa(rel: str, righe: list[str], voci, Correzione, note: list[st
     n, ultima = len(righe), righe[-1] if righe else ""
     return [Correzione(rel, n, ultima, "\n".join(["minimumReleaseAgeExclude:", *righe_nuove]), "vulnerable-dependency",
                        motivo, dopo_la_riga=True)]
+
+
+def _giovani(voci, minuti: int, pubblicata) -> list[str]:
+    """pacchetto@versione delle versioni corrette uscite da meno di `minuti` (o di cui non si sa la data)."""
+    from datetime import datetime, timezone
+    adesso = datetime.now(timezone.utc)
+    giovani = []
+    for pkg, _cur, tgt, _ids in voci:
+        quando = pubblicata(pkg, tgt)
+        if quando is None or (adesso - quando).total_seconds() < minuti * 60:
+            giovani.append(f"{pkg}@{tgt}")
+    return giovani
+
+
+def _gia_escluse(righe: list[str], inizio: int | None) -> set[str]:
+    """Le versioni gia' elencate sotto minimumReleaseAgeExclude (che comincia alla riga `inizio`)."""
+    gia: set[str] = set()
+    if inizio is None:
+        return gia
+    for r in righe[inizio + 1:]:
+        if r.strip() and not r.startswith((" ", "\t", "-")):
+            break
+        m = re.match(r"^\s*-\s*['\"]?([^'\"\s#]+)", r)
+        if m:
+            gia.add(m.group(1))
+    return gia
 
 
 def _pubblicata_npm(pkg: str, versione: str):

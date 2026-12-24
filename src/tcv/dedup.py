@@ -81,11 +81,16 @@ _DI_TCV = {("supplychain", "unpinned-action"), ("supplychain", "unpinned-base-im
            ("supplychain", "unpinned-compose-image")}
 
 
-def _merge(keep: Finding, new: Finding) -> Finding:
+def _vincitore(keep: Finding, new: Finding) -> tuple[Finding, Finding]:
+    """(chi resta, chi si fonde): una regola di TCV vince sulle altre, se no la gravita' piu' alta (a parita',
+    quello che c'era)."""
     if ((new.tool, new.rule_id) in _DI_TCV) != ((keep.tool, keep.rule_id) in _DI_TCV):
-        winner, loser = (new, keep) if (new.tool, new.rule_id) in _DI_TCV else (keep, new)
-    else:
-        winner, loser = (new, keep) if new.severity.rank > keep.severity.rank else (keep, new)
+        return (new, keep) if (new.tool, new.rule_id) in _DI_TCV else (keep, new)
+    return (new, keep) if new.severity.rank > keep.severity.rank else (keep, new)
+
+
+def _merge(keep: Finding, new: Finding) -> Finding:
+    winner, loser = _vincitore(keep, new)
     tools = {*winner.also_reported_by, *loser.also_reported_by, loser.tool} - {winner.tool}
     winner.also_reported_by = sorted(tools)
     for c in loser.cwe:

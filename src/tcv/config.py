@@ -613,31 +613,13 @@ def _from_dict(data: dict) -> Config:
     todo = data.get("todo", {})
     sla = data.get("sla", {})
     ai = data.get("ai", {})
-    tests_cmd = tests.get("command", [])
-    if isinstance(tests_cmd, str):
-        tests_cmd = tests_cmd.split()
-    fail_on = gate.get("fail_on")
-    if fail_on is not None and fail_on not in SEVERITIES:
-        raise ValueError(f"{CONFIG_FILENAME}: [gate].fail_on deve essere uno tra {', '.join(SEVERITIES)}")
-    sups = []
-    for item in data.get("suppress", []):
-        if not isinstance(item, dict) or "rule" not in item or not str(item.get("reason", "")).strip():
-            raise ValueError(f"{CONFIG_FILENAME}: ogni [[suppress]] richiede 'rule' e 'reason'")
-        scade = item.get("scade") or item.get("expires") or item.get("fino_alla_versione") or item.get("until_version")
-        sups.append(Suppression(rule=str(item["rule"]), reason=str(item["reason"]),
-                                path=item.get("path"), tool=item.get("tool"),
-                                scade=str(scade) if scade is not None else None,
-                                fino_alla_correzione=bool(item.get("fino_alla_correzione", False))))
-    misconfig = trivy.get("misconfig", "auto")
-    if misconfig not in ("auto", True, False):
-        raise ValueError(f"{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false")
+    tests_cmd = _comando_collaudi(tests)
+    fail_on = _fail_on(gate)
+    sups = _soppressioni(data.get("suppress", []))
+    misconfig = _misconfig(trivy)
     jobs = scan.get("jobs")
-    esposto = (data.get("contesto") or {}).get("esposto")
-    if esposto is not None and esposto not in ("internet", "locale"):
-        raise ValueError(f"{CONFIG_FILENAME}: [contesto].esposto deve essere \"internet\" o \"locale\"")
-    fornitore = str(ai.get("fornitore", "anthropic")).strip().lower()
-    if fornitore not in FORNITORI_AI:
-        raise ValueError(f"{CONFIG_FILENAME}: [ai].fornitore deve essere uno tra {', '.join(FORNITORI_AI)}")
+    esposto = _esposto(data)
+    fornitore = _fornitore(ai)
     return Config(
         esposto=esposto,
         exclude=_str_list(scan.get("exclude", []), "[scan].exclude"),
@@ -663,8 +645,8 @@ def _from_dict(data: dict) -> Config:
         links_online=bool(links.get("online", False)),
         todo_days=_int(todo.get("days", 180), "[todo].days", 1, 36500),
         ai_fornitore=fornitore,
-        ai_indirizzo=str(ai.get("indirizzo") or "http://127.0.0.1:8091/v1").strip(),
-        ai_modello=str(ai.get("modello") or "Qwen3.5-9B").strip(),
+        ai_indirizzo=_testo_o(ai.get("indirizzo"), "http://127.0.0.1:8091/v1"),
+        ai_modello=_testo_o(ai.get("modello"), "Qwen3.5-9B"),
         ai_solo_locale=bool(ai.get("solo_locale", True)),
         deps_online=bool(deps.get("online", False)),
         licenze_online=bool(deps.get("licenze_online", True)),
@@ -677,19 +659,84 @@ def _from_dict(data: dict) -> Config:
         cache_enabled=bool(cache.get("enabled", True)),
         cache_ttl_hours=float(_int(cache.get("ttl_hours", 24), "[cache].ttl_hours", 1, 720)),
         cache_dir=cache.get("directory") or None,
-        trivy_misconfig="auto" if misconfig == "auto" else ("on" if misconfig else "off"),
+        trivy_misconfig=_TRIVY_MISCONFIG[misconfig],
         trivy_immagini=_immagini(trivy.get("immagini", []), "[trivy].immagini"),
         trufflehog_enabled=bool(truffle.get("enabled", False)),
         phpstan_level=_int(phpstan.get("level", 5), "[phpstan].level", 0, 10),
         flawfinder_minlevel=_int(flaw.get("minlevel", 2), "[flawfinder].minlevel", 0, 5),
         capa_max_mb=_int(capa.get("max_mb", 10), "[capa].max_mb", 1, 1000),
-        ts_dipendenze=str(ts.get("dipendenze", "")) if ts.get("dipendenze", "") in ("", "installa") else "",
+        ts_dipendenze=_ts_dipendenze(ts),
         spotbugs_classes=_str_list(spot.get("classes", []), "[spotbugs].classes"),
         spotbugs_plugin=spot.get("findsecbugs_jar") or None,
         plugin=_plugin(data.get("plugin")),
         ambiente_passa=_nomi_variabili(data.get("ambiente", {}).get("passa", []), "[ambiente].passa"),
-        warnings=[w for w in _unknown_keys(data) if not w.startswith(f"{CONFIG_FILENAME}: chiave sconosciuta [plugin]")],
+        warnings=_avvisi_chiavi(data),
     )
+
+
+# [trivy].misconfig -> Config.trivy_misconfig (True e 1 sono la stessa chiave, come False e 0)
+_TRIVY_MISCONFIG = {"auto": "auto", True: "on", False: "off"}
+
+
+def _comando_collaudi(tests: dict) -> list:
+    tests_cmd = tests.get("command", [])
+    if isinstance(tests_cmd, str):
+        tests_cmd = tests_cmd.split()
+    return tests_cmd
+
+
+def _fail_on(gate: dict) -> str | None:
+    fail_on = gate.get("fail_on")
+    if fail_on is not None and fail_on not in SEVERITIES:
+        raise ValueError(f"{CONFIG_FILENAME}: [gate].fail_on deve essere uno tra {', '.join(SEVERITIES)}")
+    return fail_on
+
+
+def _soppressioni(voci) -> list[Suppression]:
+    sups = []
+    for item in voci:
+        if not isinstance(item, dict) or "rule" not in item or not str(item.get("reason", "")).strip():
+            raise ValueError(f"{CONFIG_FILENAME}: ogni [[suppress]] richiede 'rule' e 'reason'")
+        scade = item.get("scade") or item.get("expires") or item.get("fino_alla_versione") or item.get("until_version")
+        sups.append(Suppression(rule=str(item["rule"]), reason=str(item["reason"]),
+                                path=item.get("path"), tool=item.get("tool"),
+                                scade=str(scade) if scade is not None else None,
+                                fino_alla_correzione=bool(item.get("fino_alla_correzione", False))))
+    return sups
+
+
+def _misconfig(trivy: dict):
+    misconfig = trivy.get("misconfig", "auto")
+    if misconfig not in ("auto", True, False):
+        raise ValueError(f"{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false")
+    return misconfig
+
+
+def _esposto(data: dict) -> str | None:
+    esposto = (data.get("contesto") or {}).get("esposto")
+    if esposto is not None and esposto not in ("internet", "locale"):
+        raise ValueError(f"{CONFIG_FILENAME}: [contesto].esposto deve essere \"internet\" o \"locale\"")
+    return esposto
+
+
+def _fornitore(ai: dict) -> str:
+    fornitore = str(ai.get("fornitore", "anthropic")).strip().lower()
+    if fornitore not in FORNITORI_AI:
+        raise ValueError(f"{CONFIG_FILENAME}: [ai].fornitore deve essere uno tra {', '.join(FORNITORI_AI)}")
+    return fornitore
+
+
+def _testo_o(valore, predefinito: str) -> str:
+    return str(valore or predefinito).strip()
+
+
+def _ts_dipendenze(ts: dict) -> str:
+    return str(ts.get("dipendenze", "")) if ts.get("dipendenze", "") in ("", "installa") else ""
+
+
+def _avvisi_chiavi(data: dict) -> list[str]:
+    """Le chiavi sconosciute, tranne quelle di [[plugin]] (le controlla tcv.plugin)."""
+    return [w for w in _unknown_keys(data) if not w.startswith(f"{CONFIG_FILENAME}: chiave sconosciuta [plugin]")]
 
 
 def _sla_giorni(sla: dict) -> dict[str, int]:
@@ -741,45 +788,78 @@ def _truthy(name: str, value: str) -> bool:
 
 def apply_env(cfg: Config, env: Mapping[str, str]) -> None:
     """TCV_* variables override `.tcv.toml`. Empty values count as unset."""
-    def get(name: str) -> str | None:
-        v = env.get(name)
-        return v.strip() if v and v.strip() else None
+    for nome, applica in _VARIABILI:  # nell'ordine della tabella: la prima sbagliata da' l'errore
+        v = env.get(nome)
+        if v and v.strip():
+            applica(cfg, nome, v.strip())
 
-    if (v := get("TCV_FAIL_ON")) is not None:
-        v = v.lower()
-        if v != "none" and v not in SEVERITIES:
-            raise ValueError(f"TCV_FAIL_ON: valore non valido {v!r} "
-                             f"(usare {', '.join(SEVERITIES)} o none)")
-        cfg.gate_fail_on = None if v == "none" else v
-    if (v := get("TCV_ONLY_NEW")) is not None:
-        cfg.gate_only_new = _truthy("TCV_ONLY_NEW", v)
-    if (v := get("TCV_FAIL_ON_TOOL_ERROR")) is not None:
-        cfg.gate_fail_on_tool_error = _truthy("TCV_FAIL_ON_TOOL_ERROR", v)
-    if (v := get("TCV_FAIL_ON_SLA")) is not None:
-        cfg.gate_fail_on_sla = _truthy("TCV_FAIL_ON_SLA", v)
-    if (v := get("TCV_JOBS")) is not None:
-        cfg.jobs = _int(v, "TCV_JOBS", 1, 64)
-    if (v := get("TCV_TIMEOUT")) is not None:
-        cfg.timeout = _int(v, "TCV_TIMEOUT", 10, 86400)
-    if (v := get("TCV_CACHE")) is not None:
-        cfg.cache_enabled = _truthy("TCV_CACHE", v)
-    if (v := get("TCV_REGOLE_INCLUSE")) is not None and _truthy("TCV_REGOLE_INCLUSE", v):
+
+def _env_fail_on(cfg: Config, nome: str, v: str) -> None:
+    v = v.lower()
+    if v != "none" and v not in SEVERITIES:
+        raise ValueError(f"TCV_FAIL_ON: valore non valido {v!r} "
+                         f"(usare {', '.join(SEVERITIES)} o none)")
+    cfg.gate_fail_on = None if v == "none" else v
+
+
+def _env_vero(campo: str):
+    def applica(cfg: Config, nome: str, v: str) -> None:
+        setattr(cfg, campo, _truthy(nome, v))
+    return applica
+
+
+def _env_intero(campo: str, lo: int, hi: int):
+    def applica(cfg: Config, nome: str, v: str) -> None:
+        setattr(cfg, campo, _int(v, nome, lo, hi))
+    return applica
+
+
+def _env_testo(campo: str):
+    def applica(cfg: Config, nome: str, v: str) -> None:
+        setattr(cfg, campo, v)
+    return applica
+
+
+def _env_regole_incluse(cfg: Config, nome: str, v: str) -> None:
+    if _truthy(nome, v):
         from tcv.tools.semgrep import BUNDLED_RULES
         cfg.semgrep_config, cfg.bundled_rules = [str(BUNDLED_RULES)], False
-    if (v := get("TCV_UNTRUSTED")) is not None:
-        cfg.untrusted = cfg.untrusted or _truthy("TCV_UNTRUSTED", v)
-    if (v := get("TCV_EXCLUDE")) is not None:
-        cfg.exclude += [e.strip() for e in v.split(",") if e.strip()]
-    if (v := get("TCV_DISABLE")) is not None:
-        cfg.disable += [e.strip().lower() for e in v.split(",") if e.strip()]
-    if (v := get("TCV_AI_FORNITORE")) is not None:
-        if v.lower() not in FORNITORI_AI:
-            raise ValueError(f"TCV_AI_FORNITORE: valore non valido {v!r} (usare {' o '.join(FORNITORI_AI)})")
-        cfg.ai_fornitore = v.lower()
-    if (v := get("TCV_AI_INDIRIZZO")) is not None:
-        cfg.ai_indirizzo = v
-    if (v := get("TCV_AI_MODELLO")) is not None:
-        cfg.ai_modello = v
+
+
+def _env_non_fidato(cfg: Config, nome: str, v: str) -> None:
+    cfg.untrusted = cfg.untrusted or _truthy(nome, v)  # gia' non fidato: il valore non si guarda nemmeno
+
+
+def _env_exclude(cfg: Config, nome: str, v: str) -> None:
+    cfg.exclude += [e.strip() for e in v.split(",") if e.strip()]
+
+
+def _env_disable(cfg: Config, nome: str, v: str) -> None:
+    cfg.disable += [e.strip().lower() for e in v.split(",") if e.strip()]
+
+
+def _env_fornitore(cfg: Config, nome: str, v: str) -> None:
+    if v.lower() not in FORNITORI_AI:
+        raise ValueError(f"TCV_AI_FORNITORE: valore non valido {v!r} (usare {' o '.join(FORNITORI_AI)})")
+    cfg.ai_fornitore = v.lower()
+
+
+_VARIABILI = (
+    ("TCV_FAIL_ON", _env_fail_on),
+    ("TCV_ONLY_NEW", _env_vero("gate_only_new")),
+    ("TCV_FAIL_ON_TOOL_ERROR", _env_vero("gate_fail_on_tool_error")),
+    ("TCV_FAIL_ON_SLA", _env_vero("gate_fail_on_sla")),
+    ("TCV_JOBS", _env_intero("jobs", 1, 64)),
+    ("TCV_TIMEOUT", _env_intero("timeout", 10, 86400)),
+    ("TCV_CACHE", _env_vero("cache_enabled")),
+    ("TCV_REGOLE_INCLUSE", _env_regole_incluse),
+    ("TCV_UNTRUSTED", _env_non_fidato),
+    ("TCV_EXCLUDE", _env_exclude),
+    ("TCV_DISABLE", _env_disable),
+    ("TCV_AI_FORNITORE", _env_fornitore),
+    ("TCV_AI_INDIRIZZO", _env_testo("ai_indirizzo")),
+    ("TCV_AI_MODELLO", _env_testo("ai_modello")),
+)
 
 
 def restrict_untrusted(cfg: Config) -> None:

@@ -157,6 +157,11 @@ DISCORD_API = {"addMessageAccessory": (1, (0,)), "addMessagePopoverButton": (1, 
 DISCORD_PLUGIN = {"renderMessageAccessory": (0,), "renderMessagePopoverButton": (0,), "renderMessageDecoration": (0,),
                   "renderMemberListDecorator": (0,), "renderNicknameIcon": (0,), "onMessageClick": (0, 1),
                   "renderChatBarButton": ()}
+EXPOSE_METHODS = ("exposeInMainWorld", "exposeInIsolatedWorld")
+NAVIGATION_EVENTS = ("will-navigate", "will-redirect", "will-frame-navigate", "did-start-navigation")
+SERVER_CALLS = ("http.createServer", "https.createServer", "http2.createServer")
+ARRAY_CALLBACKS = ("map", "forEach", "filter", "find", "findLast", "flatMap", "some", "every", "findIndex", "sort",
+                   "findLastIndex", "toSorted")
 KOA_ATTRS = {"query", "querystring", "params", "headers", "header", "url", "originalUrl", "path", "href", "search",
              "body"}
 LOCATION_ATTRS = {"href", "search", "hash", "pathname"}
@@ -746,6 +751,35 @@ def _empty(node: Node) -> bool:
     return bool(node) and ((node[0] == "str" and node[2] == "") or (node[0] == "id" and node[2] == "undefined"))
 
 
+@dataclass
+class _Chiamata:
+    """Una chiamata a una libreria vista da library_callbacks, con cio' che le sue regole leggono."""
+    full: str
+    method: str | None
+    owner: Value | None
+    owner_node: Node
+    args: list[Value]
+    arg_nodes: list
+    line: int
+    env: Env
+    fn_args: list[int]
+    nome: str
+    first_text: str | None = field(init=False)
+    root: str | None = field(init=False)
+    oname: str | None = field(init=False)
+    out: dict[int, dict[int, Value]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.first_text = _text(self.arg_nodes[0]) if self.arg_nodes else None
+        self.root = _root(self.owner_node) if self.owner_node else None
+        self.oname = self.owner.name if self.owner else None
+
+    def every(self, seed: dict[int, Value], start: int = 0) -> None:
+        for i in self.fn_args:
+            if i >= start:
+                self.out[i] = seed
+
+
 class Walker:
     """Walks one function (or the top level of a module). A nested function is walked inside the one that
     contains it (`parent`), seeing its variables; what it finds about their parameters goes in their summary."""
@@ -1103,25 +1137,12 @@ class Walker:
             self.eval(comp, env)
         dotted = _dotted(target)
         root = _root(obj)
-        if obj[0] == "id" and obj[2] == "module" and key == "exports" and "module" not in env:
-            self.export_whole(v)
+        if self._assegna_export(obj, key, dotted, v, env):
             return
-        if dotted and (dotted.startswith("module.exports.") or (dotted.startswith("exports.") and "exports" not in env)):
-            name = dotted.split(".")[-1]
-            if dotted.count(".") == (2 if dotted.startswith("module.") else 1):
-                self.an.merge_into(self.an.exports, (self.mod.path, name), v, ("export", self.mod.path, name))
-                return
         if comp is not None and obj[0] == "mem" and obj[4] is not None and not self._proto_guard():
             # obj[a][b] = v: con a = "__proto__" la scrittura finisce in Object.prototype
             self.sink_value("prototype", self.eval(obj[4], env), line)
-        if key in ("innerHTML", "outerHTML", "srcdoc"):
-            self.sink_value("html", v, line)
-        if key == "href" and dotted and _is_location(dotted, env):
-            self.sink_value("redirect", v, line)
-        if key == "location" and obj[0] == "id" and obj[2] in ("window", "document", "top", "self") and obj[2] not in env:
-            self.sink_value("redirect", v, line)
-        if key == "body" and root in ("ctx", "context") and v.html:
-            self.sink_value("html", v, line)
+        self._assegna_pozzi(obj, key, dotted, root, v, env, line)
         if key == "onmessage" and v.funcs:
             owner = self.eval(obj, env)
             seeds = {0: Value(name=MSGEVENT)} if root in GLOBAL_OBJECTS else {0: owner.plain()}
@@ -1135,6 +1156,30 @@ class Walker:
             self.an.merge_into(self.an.attrs, (owner.ctor, f"static:{key}"), v, ("attr", owner.ctor, f"static:{key}"))
             return
         self.absorb(obj, v, env, key)
+
+    def _assegna_export(self, obj: Node, key: str | None, dotted: str | None, v: Value, env: Env) -> bool:
+        """module.exports = ..., module.exports.x = ..., exports.x = ...: True se l'assegnazione era un export."""
+        if obj[0] == "id" and obj[2] == "module" and key == "exports" and "module" not in env:
+            self.export_whole(v)
+            return True
+        if dotted and (dotted.startswith("module.exports.") or (dotted.startswith("exports.") and "exports" not in env)):
+            name = dotted.split(".")[-1]
+            if dotted.count(".") == (2 if dotted.startswith("module.") else 1):
+                self.an.merge_into(self.an.exports, (self.mod.path, name), v, ("export", self.mod.path, name))
+                return True
+        return False
+
+    def _assegna_pozzi(self, obj: Node, key: str | None, dotted: str | None, root: str | None, v: Value, env: Env,
+                       line: int) -> None:
+        """Le proprieta' che, assegnate, scrivono HTML o spostano la pagina."""
+        if key in ("innerHTML", "outerHTML", "srcdoc"):
+            self.sink_value("html", v, line)
+        if key == "href" and dotted and _is_location(dotted, env):
+            self.sink_value("redirect", v, line)
+        if key == "location" and obj[0] == "id" and obj[2] in ("window", "document", "top", "self") and obj[2] not in env:
+            self.sink_value("redirect", v, line)
+        if key == "body" and root in ("ctx", "context") and v.html:
+            self.sink_value("html", v, line)
 
     def _proto_guard(self) -> bool:
         """La funzione (o il modulo) nomina __proto__, constructor, hasOwnProperty, Object.create...: di solito per
@@ -2098,131 +2143,196 @@ class Walker:
         if nome == "definePlugin" or full in ("@utils/types", "@utils/types.default"):
             self._plugin_discord(args, line, env)
             return {}
-        if not fn_args and method not in ("exposeInMainWorld", "exposeInIsolatedWorld"):
+        if not fn_args and method not in EXPOSE_METHODS:
             return {}
-        first_text = _text(arg_nodes[0]) if arg_nodes else None
-        root = _root(owner_node) if owner_node else None
-        oname = owner.name if owner else None
-        out: dict[int, dict[int, Value]] = {}
+        c = _Chiamata(full, method, owner, owner_node, args, arg_nodes, line, env, fn_args, nome)
+        for regola in self.REGOLE_CALLBACK:
+            if regola(self, c):
+                return c.out
+        if owner is None and full == "addEventListener" and c.first_text == "message":
+            c.every({0: Value(name=MSGEVENT)}, 1)
+        return c.out
 
-        def every(seed: dict[int, Value], start: int = 0) -> None:
-            for i in fn_args:
-                if i >= start:
-                    out[i] = seed
+    # Le regole di library_callbacks, provate in ordine: ognuna dice se la chiamata e' sua (e allora riempie c.out).
+    # client Discord modificati: eventi di Flux e API dei messaggi
+    def _cb_flux(self, c: _Chiamata) -> bool:
+        padrone = (c.oname or c.root or "").lower()
+        if not (c.method == "subscribe" and c.first_text and re.fullmatch(r"[A-Z][A-Z0-9_]+", c.first_text) and (
+                "dispatcher" in padrone or "flux" in padrone)):
+            return False
+        c.every({0: self._src("discord", f"evento di Discord {c.first_text}", c.line)}, 1)
+        return True
 
-        # client Discord modificati: eventi di Flux e API dei messaggi
-        if method == "subscribe" and first_text and re.fullmatch(r"[A-Z][A-Z0-9_]+", first_text) and (
-                "dispatcher" in (oname or root or "").lower() or "flux" in (oname or root or "").lower()):
-            every({0: self._src("discord", f"evento di Discord {first_text}", line)}, 1)
-            return out
-        if nome in DISCORD_API and len(args) > DISCORD_API[nome][0] and args[DISCORD_API[nome][0]].funcs:
-            pos, params = DISCORD_API[nome]
-            src = self._src("discord", f"messaggio di Discord ({nome})", line)
-            out[pos] = {k: src for k in params}
-            return out
-        # Electron: messages from the window
-        if method in IPC_METHODS and (oname in ("electron.ipcMain", "ipcMain") or root == "ipcMain"
-                                      or (oname or "").endswith(".ipc") or _dotted(owner_node or []) in (
-                                          "webContents.ipc",)):
-            src = self._src("ipc", f"messaggio dalla finestra sul canale {first_text}" if first_text
-                            else f"messaggio dalla finestra ({method} di ipcMain)", line)
-            every({0: Value(name=IPCEVENT), **{k: src for k in range(1, MAX_PARAMS)}}, 1)
-            return out
-        if method in EVENT_METHODS and first_text in ("will-navigate", "will-redirect", "will-frame-navigate",
-                                                       "did-start-navigation"):
-            every({1: self._src("page", f"indirizzo verso cui naviga la pagina ('{first_text}')", line)}, 1)
-            return out
-        if method == "setWindowOpenHandler":
-            src = self._src("page", "indirizzo che la pagina vuole aprire (setWindowOpenHandler)", line)
-            every({0: Value(src.labels, props={"url": src})})
-            return out
-        if method in EVENT_METHODS and first_text in ("ipc-message", "ipc-message-sync"):
-            src = self._src("ipc", "messaggio dalla finestra (ipc-message)", line)
-            every({0: Value(name=IPCEVENT), 1: Value(), **{k: src for k in range(2, MAX_PARAMS)}}, 1)
-            return out
-        if method in ("exposeInMainWorld", "exposeInIsolatedWorld") and args:
-            api = args[-1]
-            key = _text(arg_nodes[-2]) if len(arg_nodes) > 1 else None
-            self._expose(api, key or "api", line, env)
-            return out
-        # web servers
-        if method in ROUTE_METHODS and arg_nodes and arg_nodes[0] and (
-                (first_text or "").startswith("/") or arg_nodes[0][0] in ("re", "arr")):
-            every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)}, 1)
-            return out
-        if method == "use" and fn_args and self._params_of(args[fn_args[-1]]) >= 2:
-            every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)})
-            return out
-        if method == "createServer" or full in ("http.createServer", "https.createServer", "http2.createServer"):
-            every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)})
-            return out
-        if method == "route" and arg_nodes and arg_nodes[0] and arg_nodes[0][0] == "obj":
-            handler = (args[0].props or {}).get("handler")
-            for fid in sorted(handler.funcs if handler else ()):
-                self.call_function(fid, line, {0: Value(name=REQUEST), 1: Value(name=RESPONSE)}, env, quiet=True)
-            return out
-        # promises, arrays
-        if method == "then":
-            out[0] = {0: owner.plain() if owner else Value()}
-            return out
-        if method in ("map", "forEach", "filter", "find", "findLast", "flatMap", "some", "every", "findIndex",
-                      "sort", "findLastIndex", "toSorted"):
-            item = owner.iterated() if owner else Value()
-            every({0: item, 2: owner or Value()})
-            return out
-        if method in ("reduce", "reduceRight") and owner is not None:
-            out[0] = {0: join([owner.iterated(), args[1] if len(args) > 1 else None]), 1: owner.iterated()}
-            return out
-        if full == "Array.from" and len(args) > 1:
-            out[1] = {0: args[0].iterated()}
-            return out
-        if full in ("http.get", "https.get", "http.request", "https.request"):
-            src = self._src("net", f"risposta di rete ({full})", line)
-            every({0: src})
-            return out
-        if method == "question":
-            every({0: self._src("local", "testo scritto dall'utente", line)})
-            return out
-        # events
-        if method in EVENT_METHODS and first_text is not None:
-            if first_text == "message" and (root in GLOBAL_OBJECTS or oname in GLOBAL_OBJECTS or (
-                    owner is None and full == "addEventListener")):
-                every({0: Value(name=MSGEVENT)}, 1)
-            elif first_text == "connection":
-                every({0: Value(name=SOCKET), 1: Value(name=REQUEST)}, 1)
-            elif first_text == "request":
-                every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)}, 1)
-            elif oname == SOCKET:
-                src = self._src("web", f"messaggio ricevuto dal socket ('{first_text}')", line)
-                every({k: src for k in range(MAX_PARAMS - 1)}, 1)
-            elif first_text in DATA_EVENTS and owner is not None and owner.labels:
-                every({k: owner.plain() for k in range(3)}, 1)
-            return out
-        if owner is None and full == "addEventListener" and first_text == "message":
-            every({0: Value(name=MSGEVENT)}, 1)
-        return out
+    def _cb_discord_api(self, c: _Chiamata) -> bool:
+        pos, params = DISCORD_API.get(c.nome, (None, ()))
+        if pos is None or len(c.args) <= pos or not c.args[pos].funcs:
+            return False
+        src = self._src("discord", f"messaggio di Discord ({c.nome})", c.line)
+        c.out[pos] = {k: src for k in params}
+        return True
+
+    # Electron: messages from the window
+    def _cb_ipc(self, c: _Chiamata) -> bool:
+        if c.method not in IPC_METHODS or not (
+                c.oname in ("electron.ipcMain", "ipcMain") or c.root == "ipcMain" or (c.oname or "").endswith(".ipc")
+                or _dotted(c.owner_node or []) in ("webContents.ipc",)):
+            return False
+        src = self._src("ipc", f"messaggio dalla finestra sul canale {c.first_text}" if c.first_text
+                        else f"messaggio dalla finestra ({c.method} di ipcMain)", c.line)
+        c.every({0: Value(name=IPCEVENT), **{k: src for k in range(1, MAX_PARAMS)}}, 1)
+        return True
+
+    def _cb_navigazione(self, c: _Chiamata) -> bool:
+        if c.method not in EVENT_METHODS or c.first_text not in NAVIGATION_EVENTS:
+            return False
+        c.every({1: self._src("page", f"indirizzo verso cui naviga la pagina ('{c.first_text}')", c.line)}, 1)
+        return True
+
+    def _cb_apertura(self, c: _Chiamata) -> bool:
+        if c.method != "setWindowOpenHandler":
+            return False
+        src = self._src("page", "indirizzo che la pagina vuole aprire (setWindowOpenHandler)", c.line)
+        c.every({0: Value(src.labels, props={"url": src})})
+        return True
+
+    def _cb_ipc_message(self, c: _Chiamata) -> bool:
+        if c.method not in EVENT_METHODS or c.first_text not in ("ipc-message", "ipc-message-sync"):
+            return False
+        src = self._src("ipc", "messaggio dalla finestra (ipc-message)", c.line)
+        c.every({0: Value(name=IPCEVENT), 1: Value(), **{k: src for k in range(2, MAX_PARAMS)}}, 1)
+        return True
+
+    def _cb_esposto(self, c: _Chiamata) -> bool:
+        if c.method not in EXPOSE_METHODS or not c.args:
+            return False
+        key = _text(c.arg_nodes[-2]) if len(c.arg_nodes) > 1 else None
+        self._expose(c.args[-1], key or "api", c.line, c.env)
+        return True
+
+    # web servers
+    def _cb_rotta(self, c: _Chiamata) -> bool:
+        if c.method not in ROUTE_METHODS or not (c.arg_nodes and c.arg_nodes[0] and (
+                (c.first_text or "").startswith("/") or c.arg_nodes[0][0] in ("re", "arr"))):
+            return False
+        c.every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)}, 1)
+        return True
+
+    def _cb_server(self, c: _Chiamata) -> bool:
+        middleware = c.method == "use" and c.fn_args and self._params_of(c.args[c.fn_args[-1]]) >= 2
+        if not (middleware or c.method == "createServer" or c.full in SERVER_CALLS):
+            return False
+        c.every({0: Value(name=REQUEST), 1: Value(name=RESPONSE)})
+        return True
+
+    def _cb_route_hapi(self, c: _Chiamata) -> bool:
+        if not (c.method == "route" and c.arg_nodes and c.arg_nodes[0] and c.arg_nodes[0][0] == "obj"):
+            return False
+        handler = (c.args[0].props or {}).get("handler")
+        for fid in sorted(handler.funcs if handler else ()):
+            self.call_function(fid, c.line, {0: Value(name=REQUEST), 1: Value(name=RESPONSE)}, c.env, quiet=True)
+        return True
+
+    # promises, arrays
+    def _cb_then(self, c: _Chiamata) -> bool:
+        if c.method != "then":
+            return False
+        c.out[0] = {0: c.owner.plain() if c.owner else Value()}
+        return True
+
+    def _cb_array(self, c: _Chiamata) -> bool:
+        if c.method not in ARRAY_CALLBACKS:
+            return False
+        item = c.owner.iterated() if c.owner else Value()
+        c.every({0: item, 2: c.owner or Value()})
+        return True
+
+    def _cb_reduce(self, c: _Chiamata) -> bool:
+        if c.method not in ("reduce", "reduceRight") or c.owner is None:
+            return False
+        c.out[0] = {0: join([c.owner.iterated(), c.args[1] if len(c.args) > 1 else None]), 1: c.owner.iterated()}
+        return True
+
+    def _cb_array_from(self, c: _Chiamata) -> bool:
+        if c.full != "Array.from" or len(c.args) <= 1:
+            return False
+        c.out[1] = {0: c.args[0].iterated()}
+        return True
+
+    def _cb_rete(self, c: _Chiamata) -> bool:
+        if c.full not in ("http.get", "https.get", "http.request", "https.request"):
+            return False
+        c.every({0: self._src("net", f"risposta di rete ({c.full})", c.line)})
+        return True
+
+    def _cb_domanda(self, c: _Chiamata) -> bool:
+        if c.method != "question":
+            return False
+        c.every({0: self._src("local", "testo scritto dall'utente", c.line)})
+        return True
+
+    # events
+    def _cb_eventi(self, c: _Chiamata) -> bool:
+        if c.method not in EVENT_METHODS or c.first_text is None:
+            return False
+        seed = self._seme_evento(c)
+        if seed is not None:
+            c.every(seed, 1)
+        return True
+
+    def _seme_evento(self, c: _Chiamata) -> dict[int, Value] | None:
+        """Cosa riceve chi ascolta l'evento c.first_text, o None se non porta dati esterni."""
+        if c.first_text == "message" and (c.root in GLOBAL_OBJECTS or c.oname in GLOBAL_OBJECTS or (
+                c.owner is None and c.full == "addEventListener")):
+            return {0: Value(name=MSGEVENT)}
+        if c.first_text == "connection":
+            return {0: Value(name=SOCKET), 1: Value(name=REQUEST)}
+        if c.first_text == "request":
+            return {0: Value(name=REQUEST), 1: Value(name=RESPONSE)}
+        if c.oname == SOCKET:
+            src = self._src("web", f"messaggio ricevuto dal socket ('{c.first_text}')", c.line)
+            return {k: src for k in range(MAX_PARAMS - 1)}
+        if c.first_text in DATA_EVENTS and c.owner is not None and c.owner.labels:
+            return {k: c.owner.plain() for k in range(3)}
+        return None
+
+    REGOLE_CALLBACK = (_cb_flux, _cb_discord_api, _cb_ipc, _cb_navigazione, _cb_apertura, _cb_ipc_message,
+                       _cb_esposto, _cb_rotta, _cb_server, _cb_route_hapi, _cb_then, _cb_array, _cb_reduce,
+                       _cb_array_from, _cb_rete, _cb_domanda, _cb_eventi)
 
     def _plugin_discord(self, args: list[Value], line: int, env: Env) -> None:
         """definePlugin({...}) di Vencord: i gestori in flux ricevono gli eventi di Discord, i render dei messaggi e
         i menu dei messaggi ricevono il messaggio, scritto da chiunque."""
         props = (args[0].props or {}) if args else {}
+        chiamate = [*self._discord_flux(props, line), *self._discord_render(props, line),
+                    *self._discord_menu(props, line)]
+        for fid, seeds in chiamate:
+            self.call_function(fid, line, seeds, env, quiet=True)
+
+    def _discord_flux(self, props: dict, line: int) -> list[tuple[str, dict[int, Value]]]:
         chiamate: list[tuple[str, dict[int, Value]]] = []
         flux = props.get("flux")
         for evento, v in ((flux.props or {}) if flux else {}).items():
             src = self._src("discord", f"evento di Discord {evento}", line)
             chiamate += [(fid, {0: src}) for fid in sorted(v.funcs)]
+        return chiamate
+
+    def _discord_render(self, props: dict, line: int) -> list[tuple[str, dict[int, Value]]]:
+        chiamate: list[tuple[str, dict[int, Value]]] = []
         for nome, params in DISCORD_PLUGIN.items():
             v = props.get(nome)
             if v is not None and params:
                 src = self._src("discord", f"messaggio di Discord ({nome})", line)
                 chiamate += [(fid, {k: src for k in params}) for fid in sorted(v.funcs)]
+        return chiamate
+
+    def _discord_menu(self, props: dict, line: int) -> list[tuple[str, dict[int, Value]]]:
+        chiamate: list[tuple[str, dict[int, Value]]] = []
         menu = props.get("contextMenus")
         for nome, v in ((menu.props or {}) if menu else {}).items():
             if "message" in nome.lower() or "user" in nome.lower():
                 src = self._src("discord", f"menu del messaggio di Discord ('{nome}')", line)
                 chiamate += [(fid, {1: src}) for fid in sorted(v.funcs)]
-        for fid, seeds in chiamate:
-            self.call_function(fid, line, seeds, env, quiet=True)
+        return chiamate
 
     def _params_of(self, v: Value) -> int:
         return max((len(self.an.functions[f].params) for f in v.funcs), default=0)

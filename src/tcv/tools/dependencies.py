@@ -117,6 +117,38 @@ def _stato_pypi(d: Dependency, info: dict) -> Finding | None:
     return None
 
 
+def _poco_mantenuto(d: Dependency, info: dict, progetti: dict, gia: set[str]) -> Finding | None:
+    """Punteggio OpenSSF Scorecard basso o nessuna attivita' recente nel repository sorgente."""
+    sc = progetti.get(info.get("project") or "") or {}
+    punteggio, mantenuto = sc.get("punteggio"), sc.get("mantenuto")
+    basso = isinstance(punteggio, (int, float)) and punteggio < SCORECARD_BASSO
+    if not (basso or mantenuto == 0) or d.name in gia:
+        return None
+    dati = ", ".join(x for x in (f"punteggio {punteggio}/10" if punteggio is not None else "",
+                                 "nessuna attivita' negli ultimi 90 giorni" if mantenuto == 0 else "") if x)
+    return Finding(
+        tool="dependencies", rule_id="poco-mantenuto", severity=Severity.LOW,
+        category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+        message=f"{d.name}: il repository {info['project']} ha pochi segni di manutenzione (OpenSSF "
+                f"Scorecard: {dati}): non e' un difetto, ma le correzioni future potrebbero non arrivare")
+
+
+def _nome_simile(d: Dependency) -> Finding | None:
+    """Un pacchetto dal nome simile scaricato almeno VOLTE_PIU_USATO volte di piu'."""
+    from tcv import depsdev
+    s = depsdev.simili(d.ecosystem, d.name)
+    mio = s.get("scaricamenti") or 0
+    famosi = [(n, x) for n, x in s.get("simili") or [] if x and x >= VOLTE_PIU_USATO * max(mio, 1)]
+    if not famosi:
+        return None
+    n, x = max(famosi, key=lambda v: v[1])
+    return Finding(
+        tool="dependencies", rule_id="nome-simile", severity=Severity.MEDIUM,
+        category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, cwe=["CWE-1357"],
+        message=f"'{d.name}' ha un nome simile a '{n}', scaricato {x // max(mio, 1)} volte di piu': "
+                "controllare che sia il pacchetto voluto e non un errore di battitura o un pacchetto finto")
+
+
 def _salute(deps: list[Dependency], voci: dict, diretti: set[tuple[str, str]], gia: set[str]) -> list[Finding]:
     """Con [dependencies] online: il punteggio OpenSSF Scorecard del repository sorgente e i nomi simili a pacchetti
     molto piu' usati, solo per le dipendenze dirette che deps.dev conosce (quindi pubbliche)."""
@@ -130,28 +162,27 @@ def _salute(deps: list[Dependency], voci: dict, diretti: set[tuple[str, str]], g
         if (d.ecosystem, d.name) in visti:
             continue
         visti.add((d.ecosystem, d.name))
-        sc = progetti.get(info.get("project") or "") or {}
-        punteggio, mantenuto = sc.get("punteggio"), sc.get("mantenuto")
-        basso = isinstance(punteggio, (int, float)) and punteggio < SCORECARD_BASSO
-        if (basso or mantenuto == 0) and d.name not in gia:
-            dati = ", ".join(x for x in (f"punteggio {punteggio}/10" if punteggio is not None else "",
-                                         "nessuna attivita' negli ultimi 90 giorni" if mantenuto == 0 else "") if x)
-            out.append(Finding(
-                tool="dependencies", rule_id="poco-mantenuto", severity=Severity.LOW,
-                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-                message=f"{d.name}: il repository {info['project']} ha pochi segni di manutenzione (OpenSSF "
-                        f"Scorecard: {dati}): non e' un difetto, ma le correzioni future potrebbero non arrivare"))
-        s = depsdev.simili(d.ecosystem, d.name)
-        mio = s.get("scaricamenti") or 0
-        famosi = [(n, x) for n, x in s.get("simili") or [] if x and x >= VOLTE_PIU_USATO * max(mio, 1)]
-        if famosi:
-            n, x = max(famosi, key=lambda v: v[1])
-            out.append(Finding(
-                tool="dependencies", rule_id="nome-simile", severity=Severity.MEDIUM,
-                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, cwe=["CWE-1357"],
-                message=f"'{d.name}' ha un nome simile a '{n}', scaricato {x // max(mio, 1)} volte di piu': "
-                        "controllare che sia il pacchetto voluto e non un errore di battitura o un pacchetto finto"))
+        out += [f for f in (_poco_mantenuto(d, info, progetti, gia), _nome_simile(d)) if f is not None]
     return out
+
+
+def _aggiungi_da_depsdev(d: Dependency, info: dict, now: datetime, con_registri: bool, out: list[Finding]) -> None:
+    """Gli avvisi di una dipendenza che deps.dev conosce: stato su PyPI, versione recente, versione deprecata."""
+    stato = _stato_pypi(d, info) if d.ecosystem == "pypi" else None
+    if stato is not None and not any(f.package == d.name and f.rule_id == stato.rule_id for f in out):
+        out.append(stato)
+    quando = _parse_time(str(info.get("published") or ""))
+    if quando and (now - quando).days < GIORNI_RECENTE:
+        out.append(Finding(
+            tool="dependencies", rule_id="versione-recente", severity=Severity.LOW,
+            category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+            message=f"{d.name} {d.version} e' stata pubblicata {(now - quando).days} giorni fa: i pacchetti "
+                    "malevoli di solito vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio"))
+    if info.get("deprecated") and not con_registri:
+        out.append(Finding(
+            tool="dependencies", rule_id="deprecated-package", severity=Severity.MEDIUM,
+            category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
+            message=f"{d.name} {d.version} e' dichiarata deprecata dagli autori"))
 
 
 def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool,
@@ -164,24 +195,9 @@ def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool,
     firmati = 0
     for d in deps:
         info = voci.get(depsdev.chiave(d.ecosystem, d.name, d.version or ""))
-        if not info:
-            continue
-        firmati += bool(info.get("provenance"))
-        stato = _stato_pypi(d, info) if d.ecosystem == "pypi" else None
-        if stato is not None and not any(f.package == d.name and f.rule_id == stato.rule_id for f in out):
-            out.append(stato)
-        quando = _parse_time(str(info.get("published") or ""))
-        if quando and (now - quando).days < GIORNI_RECENTE:
-            out.append(Finding(
-                tool="dependencies", rule_id="versione-recente", severity=Severity.LOW,
-                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-                message=f"{d.name} {d.version} e' stata pubblicata {(now - quando).days} giorni fa: i pacchetti "
-                        "malevoli di solito vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio"))
-        if info.get("deprecated") and not con_registri:
-            out.append(Finding(
-                tool="dependencies", rule_id="deprecated-package", severity=Severity.MEDIUM,
-                category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-                message=f"{d.name} {d.version} e' dichiarata deprecata dagli autori"))
+        if info:
+            firmati += bool(info.get("provenance"))
+            _aggiungi_da_depsdev(d, info, now, con_registri, out)
     if con_registri and ctx is not None and voci:
         gia = {f.package or "" for f in out if f.rule_id in ("progetto-archiviato", "deprecated-package")}
         out += _salute(deps, voci, dirette(ctx, deps), gia)
@@ -308,26 +324,38 @@ class Dependencies(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         deps = collect(ctx)
         notes = fill_licenses(deps, ctx, project_python(ctx.root, cfg.untrusted))
-        recenti: list[Finding] = []
-        if cfg.licenze_online or cfg.deps_online:
-            if cfg.licenze_online:
-                from tcv.deps import fill_licenses_online
-                online = fill_licenses_online(deps)
-                if online:
-                    notes.append(f"licenze di {online} pacchetti da deps.dev")
-            recenti, nota = _da_depsdev(deps, datetime.now(timezone.utc), cfg.deps_online, ctx)
-            if nota:
-                notes.append(nota)
+        recenti = _da_depsdev_se_online(deps, ctx, cfg, notes)
         findings = _license_findings(deps) + _typosquat_findings(deps) + recenti + _script_di_installazione(ctx)
         known = sum(1 for d in deps if d.licenses)
         detail = [f"{len(deps)} dipendenze, licenza nota per {known}"]
         if cfg.deps_online:
-            extra, checked = online_findings(deps, datetime.now(timezone.utc))
-            gia = {(f.rule_id, f.package) for f in findings}
-            findings += [f for f in extra if (f.rule_id, f.package) not in gia]
-            abbandonati = {f.package for f in findings if f.rule_id == "possibly-abandoned"}
-            findings = [f for f in findings if not (f.rule_id == "poco-mantenuto" and f.package in abbandonati)]
-            detail.append(f"controllo online su {checked} pacchetti")
+            findings = _con_registri(findings, deps, detail)
         else:
             detail.append("controllo online disattivato ([dependencies] online = true)")
         return findings, "; ".join(detail + notes)
+
+
+def _da_depsdev_se_online(deps: list[Dependency], ctx: ProjectContext, cfg: Config, notes: list[str]) -> list[Finding]:
+    """Licenze e avvisi da deps.dev, se la configurazione permette di chiederli; le note finiscono in `notes`."""
+    if not (cfg.licenze_online or cfg.deps_online):
+        return []
+    if cfg.licenze_online:
+        from tcv.deps import fill_licenses_online
+        online = fill_licenses_online(deps)
+        if online:
+            notes.append(f"licenze di {online} pacchetti da deps.dev")
+    recenti, nota = _da_depsdev(deps, datetime.now(timezone.utc), cfg.deps_online, ctx)
+    if nota:
+        notes.append(nota)
+    return recenti
+
+
+def _con_registri(findings: list[Finding], deps: list[Dependency], detail: list[str]) -> list[Finding]:
+    """[dependencies] online: aggiunge gli avvisi dei registri (PyPI, npm) che non ci sono gia'."""
+    extra, checked = online_findings(deps, datetime.now(timezone.utc))
+    gia = {(f.rule_id, f.package) for f in findings}
+    findings = findings + [f for f in extra if (f.rule_id, f.package) not in gia]
+    abbandonati = {f.package for f in findings if f.rule_id == "possibly-abandoned"}
+    findings = [f for f in findings if not (f.rule_id == "poco-mantenuto" and f.package in abbandonati)]
+    detail.append(f"controllo online su {checked} pacchetti")
+    return findings

@@ -334,52 +334,93 @@ def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
     except (OSError, ValueError):
         return out
     attivi = [f for f in data.get("findings", []) if f.get("status") == "active"]
-    gravi = sum(1 for f in attivi if f.get("severity") in ("critical", "high")
-                and f.get("category") in ("security", "secret", "dependency", "supply-chain"))
-    guida = [f for f in attivi if f.get("tool") == "guida"]
-    guida_run = next((t for t in data.get("tools", []) if t.get("name") == "guida"), None)
-    eseguiti = [t["name"] for t in data.get("tools", []) if t.get("state") == "ok"]
-    out.update({
-        "verificato": data.get("started"), "versione_tcv": data.get("version"),
-        "strumenti": len(eseguiti), "linguaggi": sorted((data.get("project") or {}).get("languages") or {}),
-        "senza_strumenti": sorted(set((data.get("project") or {}).get("languages") or {}) - ANALYZED_LANGUAGES),
-        "sicurezza": data.get("scores", {}).get("security"), "difetti": data.get("scores", {}).get("quality"),
-        "attivi": len(attivi), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
-        "da_rivedere": sum(1 for f in attivi if not f.get("review")),
-        "guida": None if not guida_run or guida_run.get("state") != "ok" else len(guida),
-        "mancanti": [t["name"] for t in data.get("tools", []) if t.get("state") == "missing"],
-        "falliti": [t["name"] for t in data.get("tools", []) if t.get("state") == "failed"],
-        "report": str(percorso / "tcv-report" / "report.html"),
-    })
-    try:
-        righe = (percorso / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()
-        out["andamento"] = [json.loads(r).get("security") for r in righe[-12:] if r.strip()]
-    except (OSError, ValueError):
-        out["andamento"] = []
-    vals = [v for v in out["andamento"] if isinstance(v, (int, float))]
-    out["cambio_sicurezza"] = vals[-1] - vals[-2] if len(vals) >= 2 else None
-    out["risolti"] = len((data.get("baseline") or {}).get("resolved_findings") or [])
-    out["tornati"] = (data.get("baseline") or {}).get("returned") or 0
-    sla = data.get("sla") if isinstance(data.get("sla"), dict) else {}
-    out["fuori_sla"] = int(sla.get("fuori") or 0)
-    out["entro_7_giorni_sla"] = int(sla.get("entro_7_giorni") or 0)
-    out["avvisa_sla"] = sla.get("avvisa", True) is not False
-    out["in_scadenza"] = len(data.get("in_scadenza") or [])
+    out.update(_numeri_report(data, attivi, percorso))
+    out["andamento"] = _andamento(percorso)
+    out["cambio_sicurezza"] = _cambio(out["andamento"])
+    out.update(_confronto_e_scadenze(data))
     contano = [f for f in attivi if not (f.get("in_test") and f.get("category") not in _SEMPRE)]
-    out["primi"] = [{"gravita": f.get("severity"), "file": f.get("path"), "riga": f.get("line"),
-                     "strumento": f.get("tool"), "regola": f.get("rule_id"),
-                     "messaggio": " ".join(str(f.get("message") or "").split())[:140]}
-                    for f in contano[:3]]  # il report e' gia' in ordine di priorita'
+    out["primi"] = [_primo(f) for f in contano[:3]]  # il report e' gia' in ordine di priorita'
     out["correggibili"] = sum(1 for f in contano if _correggibile(f))
     from tcv import setup
     out["installabili"], out["a_mano"] = setup.come_installare(
         [m for m in out["mancanti"] if m not in ("tests", "guida")])
     out["aggiornare_a_mano"] = _da_aggiornare(attivi)
-    from tcv import ci
-    stato_ci = ci.stato(progetto or percorso)
-    out["ci_vecchia"] = stato_ci.get("versione") if stato_ci.get("di_tcv") and not stato_ci.get("aggiornato") else None
+    out["ci_vecchia"] = _ci_vecchia(progetto or percorso)
     out["comandi"] = _comandi(percorso, out)
     return out
+
+
+def _nomi_per_stato(strumenti: list[dict], stato: str) -> list[str]:
+    return [t["name"] for t in strumenti if t.get("state") == stato]
+
+
+def _numeri_report(data: dict, attivi: list[dict], percorso: Path) -> dict:
+    """Punteggi, strumenti, linguaggi e conteggi del report."""
+    gravi = sum(1 for f in attivi if f.get("severity") in ("critical", "high")
+                and f.get("category") in ("security", "secret", "dependency", "supply-chain"))
+    strumenti = data.get("tools", [])
+    eseguiti = _nomi_per_stato(strumenti, "ok")
+    linguaggi = (data.get("project") or {}).get("languages") or {}
+    punteggi = data.get("scores", {})
+    return {
+        "verificato": data.get("started"), "versione_tcv": data.get("version"),
+        "strumenti": len(eseguiti), "linguaggi": sorted(linguaggi),
+        "senza_strumenti": sorted(set(linguaggi) - ANALYZED_LANGUAGES),
+        "sicurezza": punteggi.get("security"), "difetti": punteggi.get("quality"),
+        "attivi": len(attivi), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
+        "da_rivedere": sum(1 for f in attivi if not f.get("review")),
+        "guida": _guida(strumenti, attivi),
+        "mancanti": _nomi_per_stato(strumenti, "missing"),
+        "falliti": _nomi_per_stato(strumenti, "failed"),
+        "report": str(percorso / "tcv-report" / "report.html"),
+    }
+
+
+def _guida(strumenti: list[dict], attivi: list[dict]) -> int | None:
+    """Quanti consigli di guida, se guida ha girato (None se no)."""
+    guida_run = next((t for t in strumenti if t.get("name") == "guida"), None)
+    if not guida_run or guida_run.get("state") != "ok":
+        return None
+    return len([f for f in attivi if f.get("tool") == "guida"])
+
+
+def _andamento(percorso: Path) -> list:
+    """Il punteggio di sicurezza delle ultime 12 verifiche, dallo storico."""
+    try:
+        righe = (percorso / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()
+        return [json.loads(r).get("security") for r in righe[-12:] if r.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def _cambio(andamento: list):
+    """Di quanto e' cambiato il punteggio di sicurezza dalla verifica prima (None con meno di due numeri)."""
+    vals = [v for v in andamento if isinstance(v, (int, float))]
+    return vals[-1] - vals[-2] if len(vals) >= 2 else None
+
+
+def _confronto_e_scadenze(data: dict) -> dict:
+    baseline = data.get("baseline") or {}
+    sla = data.get("sla") if isinstance(data.get("sla"), dict) else {}
+    return {"risolti": len(baseline.get("resolved_findings") or []),
+            "tornati": baseline.get("returned") or 0,
+            "fuori_sla": int(sla.get("fuori") or 0),
+            "entro_7_giorni_sla": int(sla.get("entro_7_giorni") or 0),
+            "avvisa_sla": sla.get("avvisa", True) is not False,
+            "in_scadenza": len(data.get("in_scadenza") or [])}
+
+
+def _primo(f: dict) -> dict:
+    return {"gravita": f.get("severity"), "file": f.get("path"), "riga": f.get("line"),
+            "strumento": f.get("tool"), "regola": f.get("rule_id"),
+            "messaggio": " ".join(str(f.get("message") or "").split())[:140]}
+
+
+def _ci_vecchia(cartella: Path) -> str | None:
+    """La versione del workflow di TCV nella CI, se non e' aggiornato (None se aggiornato o non di TCV)."""
+    from tcv import ci
+    stato_ci = ci.stato(cartella)
+    return stato_ci.get("versione") if stato_ci.get("di_tcv") and not stato_ci.get("aggiornato") else None
 
 
 _SEMPRE = {"secret", "dependency", "supply-chain"}  # contano anche nei collaudi (vedi scoring)
@@ -506,6 +547,22 @@ def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
                 f"<p><code>tcv progetti verifica {escape(p['nome'])}</code></p></details>")
     cambio = r.get("cambio_sicurezza")
     freccia = "" if cambio in (None, 0) else (f" ({'+' if cambio > 0 else ''}{cambio})")
+    novita = _novita(r)
+    testa = (f"<b>{escape(p['nome'])}</b> &middot; sicurezza <b style='color:{_colore(r.get('sicurezza'))}'>"
+             f"{r.get('sicurezza', '-')}</b>{freccia} &middot; difetti {r.get('difetti', '-')}"
+             + (f" &middot; {', '.join(novita)} dall'ultima verifica" if novita else ""))
+    primi = "".join(_primo_html(x) for x in r.get("primi") or [])
+    comandi = "".join(f"<li><code>{escape(c)}</code></li>" for c in r.get("comandi") or [])
+    corpo = (f"<p><b>Da guardare per primi</b></p><ol>{primi}</ol>" if primi else "<p>Niente che conti nel punteggio.</p>")
+    corpo += f"<p><b>Per sistemare</b></p><ul>{comandi}</ul>" if comandi else ""
+    scadenze = _scadenze(r)
+    corpo += f"<p class='sla'>{' &middot; '.join(scadenze)}</p>" if scadenze else ""
+    if r.get("errore"):
+        corpo += f"<p class='err'>Ultima verifica non riuscita: {escape(r['errore'])}</p>"
+    return f"<details{' open' if aperto else ''}><summary>{testa}</summary>{grafico}{corpo}</details>"
+
+
+def _novita(r: dict) -> list[str]:
     novita = []
     if r.get("nuovi") is not None:
         novita.append(f"{r['nuovi']} nuovi")
@@ -513,17 +570,16 @@ def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
         novita.append(f"{r['risolti']} risolti")
     if r.get("tornati"):
         novita.append(f"{r['tornati']} tornati")
-    testa = (f"<b>{escape(p['nome'])}</b> &middot; sicurezza <b style='color:{_colore(r.get('sicurezza'))}'>"
-             f"{r.get('sicurezza', '-')}</b>{freccia} &middot; difetti {r.get('difetti', '-')}"
-             + (f" &middot; {', '.join(novita)} dall'ultima verifica" if novita else ""))
-    primi = "".join(
-        f"<li><span class='sev-{escape(str(x['gravita']))}'>{escape(str(x['gravita']))}</span> "
-        f"<code>{escape(str(x['file'] or '-'))}{':' + str(x['riga']) if x.get('riga') else ''}</code> "
-        f"{escape(x['messaggio'])} <small>({escape(str(x['strumento']))} {escape(str(x['regola']))})</small></li>"
-        for x in r.get("primi") or [])
-    comandi = "".join(f"<li><code>{escape(c)}</code></li>" for c in r.get("comandi") or [])
-    corpo = (f"<p><b>Da guardare per primi</b></p><ol>{primi}</ol>" if primi else "<p>Niente che conti nel punteggio.</p>")
-    corpo += f"<p><b>Per sistemare</b></p><ul>{comandi}</ul>" if comandi else ""
+    return novita
+
+
+def _primo_html(x: dict) -> str:
+    return (f"<li><span class='sev-{escape(str(x['gravita']))}'>{escape(str(x['gravita']))}</span> "
+            f"<code>{escape(str(x['file'] or '-'))}{':' + str(x['riga']) if x.get('riga') else ''}</code> "
+            f"{escape(x['messaggio'])} <small>({escape(str(x['strumento']))} {escape(str(x['regola']))})</small></li>")
+
+
+def _scadenze(r: dict) -> list[str]:
     scadenze = []
     if r.get("fuori_sla"):
         scadenze.append(f"<b>{r['fuori_sla']} problemi di sicurezza fuori SLA</b> (oltre i giorni di [sla] dalla "
@@ -533,10 +589,7 @@ def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
     if r.get("in_scadenza"):
         scadenze.append(f"{r['in_scadenza']} soppressioni, commenti o verdetti scadono entro 10 giorni "
                         "(riquadro nel report)")
-    corpo += f"<p class='sla'>{' &middot; '.join(scadenze)}</p>" if scadenze else ""
-    if r.get("errore"):
-        corpo += f"<p class='err'>Ultima verifica non riuscita: {escape(r['errore'])}</p>"
-    return f"<details{' open' if aperto else ''}><summary>{testa}</summary>{grafico}{corpo}</details>"
+    return scadenze
 
 
 def scrivi_cruscotto(progetti: list[dict], righe: dict[str, dict]) -> Path:

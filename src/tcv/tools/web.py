@@ -748,8 +748,10 @@ def _numeri_py(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Proge
     da_vedere: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, set[str]]] = []
     for fn in _rotte_numeri(albero):
         parametri = fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs
-        predefiniti = dict(zip([a.arg for a in (fn.args.posonlyargs + fn.args.args)][::-1], fn.args.defaults[::-1]))
-        predefiniti.update({a.arg: d for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults) if d is not None})
+        predefiniti = dict(zip([a.arg for a in (fn.args.posonlyargs + fn.args.args)][::-1], fn.args.defaults[::-1],
+                               strict=False))
+        predefiniti.update({a.arg: d for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults, strict=True)
+                            if d is not None})
         corpo, numeri = set(), []
         for a in parametri:
             dipendenza = predefiniti.get(a.arg)

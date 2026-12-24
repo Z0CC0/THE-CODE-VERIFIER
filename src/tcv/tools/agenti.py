@@ -40,8 +40,10 @@ _ISTRUZIONI_NOMI = {"skill.md", "agents.md", "agent.md", "claude.md", "claude.lo
 _CARTELLE_AI = {".claude", ".cursor", ".windsurf", ".clinerules", ".gemini", ".codex", ".continue", ".roo", ".kiro"}
 _TESTO_MD = (".md", ".mdc", ".mdx", ".txt")
 _CODICE = (".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts")
-_SDK_MCP = re.compile(r"@modelcontextprotocol/sdk|\bfrom\s+(?:fastmcp|mcp(?:\.server)?)\b|\bimport\s+(?:fastmcp|mcp)\b"
-                      r"|\bMcpServer\b|\bFastMCP\b")
+# solo un import vero: un nome qualsiasi (FastMCP, McpServer) compare anche in chi parla di MCP, come questo file
+_SDK_MCP = re.compile(r"(?:\bfrom|\brequire\(|\bimport\()\s*['\"]@modelcontextprotocol/sdk|"
+                      r"^[ \t]*(?:from\s+(?:fastmcp|mcp)(?:\.[\w.]+)?\s+import\b|import\s+(?:fastmcp|mcp)\b)",
+                      re.MULTILINE)
 _VSCODE = (".vscode/settings.json", ".vscode/tasks.json", ".vscode/mcp.json")
 
 _LOCALE = re.compile(r"^(?:https?://)?(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0|host\.docker\.internal)(?:[:/]|$)",

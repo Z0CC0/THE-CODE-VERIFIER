@@ -101,6 +101,10 @@ class Finding:
     baseline: str | None = None             # "new" / "existing" when compared
     review: dict | None = None              # verdict from an assisted review
     in_test: bool = False                   # in test code: shown, but not counted in the scores (see scoring)
+    esempio: bool = False                   # in esempi, fixture, documentazione: come i collaudi
+    codice_morto: bool = False              # dentro una funzione che nessuno chiama: segnalato, non conta
+    esposizione: str | None = None          # "rete" (pesa 1,5) / "sviluppo" (pesa 0,5) / None
+    fiducia: str | None = None              # "alta" / "media" / "bassa": strumenti, percorso, revisione, rumore
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED

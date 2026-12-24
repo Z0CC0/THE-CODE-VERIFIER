@@ -27,13 +27,16 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `opengrep` | SAST multi-linguaggio con taint tra funzioni (`--taint-intrafile`) + regole incluse. Se manca usa `semgrep` CE | [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
 | `pysa` | Taint analysis Python tra funzioni e file (sperimentale: non verificato, richiede configurazione manuale) | `pip install pyre-check` (Windows: solo WSL) |
 | `bandit` | SAST Python | `pip install bandit` |
-| `ruff` | Solo probabili difetti Python (non lo stile) | `pip install ruff` |
+| `ruff` | Solo probabili difetti Python (non lo stile): oltre alle regole di base una cinquantina scelte famiglia per famiglia sui progetti veri (`__eq__` senza `__hash__`, rami `if`/`else` identici, `open()` senza `encoding`, `sys.exit` dimenticato in un `if`, assegnamenti a se stessi, datetime senza fuso...), ognuna con la spiegazione in italiano | `pip install ruff` |
 | `mypy` | Controllo dei tipi su tutto il progetto: errori tra file diversi, valori `None` usati come numeri | `pip install mypy` |
+| `pyright` | Controllo dei tipi di Microsoft, alternativa a mypy che vede altri errori (variabili forse non assegnate, chiamate con argomenti sbagliati); su THE-QUANT 6 secondi con 8 thread, quanto mypy senza cache. Parte se il progetto lo configura (`pyrightconfig.json`, `[tool.pyright]`) o se lo si chiede (`--only pyright`, `[types] pyright = true`); senza configurazione del progetto i suoi avvisi scendono di un gradino, come per mypy. Con mypy acceso lo stesso errore sulla stessa riga resta uno solo e il tipo di errore pesa una volta | `tcv setup --only pyright` (npm in una cartella di TCV, senza script) |
 | `vulture` | Codice irraggiungibile e funzioni mai usate | `pip install vulture` |
-| `clippy` | Linter Rust, consapevole della piattaforma | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
+| `clippy` | Linter Rust, consapevole della piattaforma; in piu' i punti che mandano in crash il programma (`unwrap()`, `expect()`, `panic!`, `todo!`, `unimplemented!`), senza i casi innocui (`build.rs`, `.lock().unwrap()`, `.parse()` di una costante, `tauri::Builder`, `Regex::new` di un testo fisso) e senza il codice generato nella cartella di compilazione | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
 | `eslint` | JavaScript/TypeScript: con la configurazione ESLint del progetto; se il progetto non ne ha una (o non e' fidato), con le regole di difetti di TCV (`src/tcv/rules/eslint-difetti.mjs`: chiavi doppie, `typeof` sbagliati, `NaN` confrontato, `finally` che inghiotte gli errori, codice irraggiungibile... niente stile), anche sui file TypeScript con typescript-eslint installato da TCV (piu' sei regole di typescript-eslint che trovano difetti) | `tcv setup --only eslint` (npm in una cartella di TCV, senza script) |
 | `tsc` | TypeScript: il controllo dei tipi del compilatore con il `tsconfig.json` del progetto. Vuole le dipendenze installate (`node_modules`); se mancano non parte, oppure con `[typescript] dipendenze = "installa"` (o `TCV_TS_DIPENDENZE=installa`) TCV le installa con il gestore del lockfile senza eseguire script ne' `.pnpmfile.cjs` (mai per un progetto non fidato). Errori di moduli mancanti esclusi | `tcv setup --only tsc` (o quello del progetto) |
 | `jscpd` | Blocchi di codice copiati in oltre 150 linguaggi (almeno 100 token): una correzione fatta in un punto va fatta anche nell'altro. Low dalle 40 righe, info sotto | `tcv setup --only jscpd` |
+| `squawk` | Migrazioni SQL di PostgreSQL (cartelle `migrations`, `supabase/migrations`...) che bloccano il database: indici senza `CONCURRENTLY`, vincoli e chiavi esterne senza `NOT VALID`, cambi di tipo, colonne `NOT NULL` senza valore predefinito. Niente blocco se la tabella e' creata nello stesso file; le migrazioni di SQLite e MySQL si saltano | `tcv setup --only squawk` (scaricato da GitHub con l'impronta SHA-256) |
+| `lychee` | Link rotti nei file Markdown: file spostati o cancellati e ancore verso titoli che non ci sono piu'. Di default senza rete, solo i link locali; con `[links] online = true` anche gli indirizzi internet (mai con `--untrusted`) | `tcv setup --only lychee` (scaricato da GitHub con l'impronta SHA-256) |
 | `actionlint` | Workflow di GitHub Actions controllati come li legge GitHub: sintassi, espressioni `${{ }}`, job e dipendenze, eventi, etichette dei runner, credenziali, e con shellcheck gli script dei `run:` (zizmor guarda la sicurezza, actionlint la correttezza) | `tcv setup --only actionlint` |
 | `redos` | Interno: espressioni regolari con tempo esponenziale (una ripetizione dentro un'altra che puo' riempirla, come `(a+)+` o `(\w+\s?)*`), in Python e JavaScript/TypeScript, analizzate senza eseguirle. Medium nei file che ricevono dati dalla rete, low altrove | incluso |
 | `configurazioni` | Interno: `package.json`, `tsconfig.json` (con commenti), `composer.json` e altri file di configurazione JSON che non si leggono; in `package.json` campi del tipo sbagliato e dipendenze sia normali sia di sviluppo | incluso |
@@ -55,7 +58,9 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
 | `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
 | `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report) | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
+| `trufflehog` | **Solo su richiesta** (`--verifica-segreti` o `[trufflehog] enabled = true`): [trufflehog](https://github.com/trufflesecurity/trufflehog) cerca i segreti nei file e nella storia Git e **chiede al servizio** (GitHub, AWS, Slack, Stripe...) se funzionano ancora. Restano solo quelli che funzionano: critici, «va revocato subito», con la guida per revocarli; il valore non entra mai nel report. Manda i segreti trovati ai servizi a cui appartengono: per questo e' spento di default e mai con `--untrusted` | `tcv setup --only trufflehog` |
 | `trivy` | Vulnerabilita' note nelle dipendenze; anche l'infrastruttura quando checkov non e' installato | macOS: `brew install trivy` - Windows: `winget install AquaSecurity.Trivy` |
+| `trivy-immagini` | **Solo su richiesta** (`--immagini mia-app:latest` o `[trivy] immagini = [...]`): `trivy image` sulle immagini Docker gia' costruite, per le vulnerabilita' dei pacchetti dentro l'immagine (sistema operativo e librerie). Serve Docker: se manca o non e' avviato lo dice e la scansione va avanti | come `trivy`, piu' Docker |
 | `osv-scanner` | Vulnerabilita' note (database OSV) | Windows: `winget install Google.OSVScanner` - macOS: `brew install osv-scanner` |
 | `pip-audit` | Vulnerabilita' note nei pacchetti Python | `pip install pip-audit` |
 | `checkov` | Infrastruttura come codice (Terraform, Kubernetes, Docker, CI) | `pip install checkov` |
@@ -63,20 +68,30 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
 | `flow` | Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose | incluso |
 | `guida` | Interno: il programma rispetta il sistema dei comandi? Riconosce la versione: **v8, THE COMMAND** (nomi fissi e messaggi in inglese: `status`, `events`, `unknown command; see "commands"`) o **v7**, la GUIDA in italiano. Controlla `AGENTS.md`, i lanciatori `<nome>.cmd`/`<nome>.sh`, `.gitattributes`, e poi lancia il comando da terminale su dati provvisori: `commands`, `describe`, `status`, `events`, `inspect`, i messaggi d'errore e `--json`. Con `conformance.json` nel progetto e la variabile `TCV_COMMAND_CHECK` (il percorso di `conformance/check.py` di THE COMMAND) usa il controllo ufficiale. Riconosce i programmi con un motore sempre acceso (2.20). Esegue il programma, quindi non con `--untrusted` | incluso |
-| `supabase` | Interno: tabelle senza RLS, policy sempre vere, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser (vedi sotto) | incluso |
+| `supabase` | Interno: tabelle senza RLS, policy sempre vere (anche cambiate con `ALTER POLICY`) o che guardano solo il login, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser e nella configurazione di Next e Vite (vedi sotto) | incluso |
+| `tauri` | Interno: app [Tauri](https://tauri.app) 1 e 2: permessi troppo larghi (`allowlist` con `all`, file della home, comandi di shell con argomenti liberi, `http` verso qualsiasi sito), pagine remote che chiamano i comandi dell'app, CSP assente, `withGlobalTauri`, devtools nella versione distribuita (vedi sotto) | incluso |
+| `discord` | Interno: plugin di client mod di Discord (Vencord, Equicord, BetterDiscord, Replugged): il token dell'utente mandato fuori da Discord, ricerca del token nei file del client, servizi di raccolta dati, codice scaricato ed eseguito (vedi sotto) | incluso |
+| `web` | Interno: CORS aperto (soprattutto con le credenziali), cookie e sessioni non protetti, JWT senza verifica o con `none`, redirect aperti in JavaScript, route che modificano dati senza il controllo dell'utente che le altre usano (Express, Flask, FastAPI, Django; vedi sotto) | incluso |
+| `crittografia` | Interno: chiavi e IV scritti nel codice, ECB, password con hash veloci o senza sale, `random`/`Math.random` per token e segreti (Python, JavaScript, TypeScript) | incluso |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti (npm, Cargo, Composer, Bundler, Go, Pipfile, Poetry), azioni CI e immagini Docker o compose non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
+| `copertura` | Interno: file Python con funzioni complesse (da 10 in su) che nessun collaudo esegue, dai report di copertura gia' nel progetto (`coverage.xml`, `lcov.info`, `coverage.json`); senza report, quelle in file che nessun collaudo nomina. Esclusi i `main` degli script. Informativo (low se la funzione mai eseguita e' molto complessa); con `[tests] enabled = true` lo fa lo strumento `tests` | incluso |
+| `todo` | Interno: commenti `TODO`, `FIXME`, `XXX` e `HACK` piu' vecchi di `[todo] days` (180 giorni), con la data presa da `git blame`; le righe non committate sono nuove. Informativo | incluso (serve git) |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
 | `logic` | Interno: errori di logica Python (risultati scartati, `==` tra decimali, liste modificate mentre si scorrono) | incluso |
 | `mql` | Interno: Expert Advisor di MetaTrader 4 e 5 (`.mq4`, `.mq5`, `.mqh`), che nessuno strumento pubblico analizza: ordini il cui esito non si guarda (`OrderSend`, `OrderClose`, `trade.Buy`, `PositionClose`, `PositionModify`...), posizioni aperte con stop loss 0, ordini senza magic number, `Sleep()` dentro `OnTick`, `==` tra prezzi, `#import` di DLL; e per tutto l'EA: nessun controllo del margine, del livello minimo degli stop o del trading permesso, slittamento oltre 100 punti, ordini dentro un `while` senza uscita. Legge anche i file UTF-16 di MetaEditor; commenti e testi tra virgolette non contano | incluso |
+| `server-aperti` | Interno: server che ascoltano su tutta la rete (`0.0.0.0`, `::`, `listen(porta)` di Node senza indirizzo, `--host 0.0.0.0` negli script): medium senza token o password nel file, low con un controllo d'accesso o in un progetto con container | incluso |
 | `rust` | Interno: progetti Rust: crate presi da un repository git invece che da crates.io, crate in piu' versioni nello stesso Cargo.lock, i blocchi `unsafe` contati per file (i punti da rileggere per primi) | incluso |
 | `trading` | Interno: bot di trading in Python (MetaTrader5, ccxt, Alpaca, Binance, IB, OANDA): ordini il cui esito non si guarda, `order_send` senza controllo di `retcode`, credenziali del broker scritte nel codice | incluso |
-| `binari` | Interno: i programmi compilati nel progetto (`.exe`, `.dll`, `.so`, `.node`...), letti dalle intestazioni senza eseguirli e senza dipendenze: protezioni spente (ASLR, DEP/NX; CFG, PIE, RELRO), `.exe` senza firma digitale, funzioni di sistema che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema o scaricare ed eseguire programmi, file compressi o offuscati (UPX, Themida, VMProtect), token e chiavi dentro il file, programmi salvati in git invece che costruiti nella CI | incluso |
+| `binari` | Interno: i programmi compilati nel progetto (`.exe`, `.dll`, `.so`, `.node`, `.dylib`... e i file senza estensione riconosciuti dai primi byte, come i programmi di macOS e Linux), letti dalle intestazioni senza eseguirli e senza dipendenze, per Windows (PE), Linux (ELF) e macOS (Mach-O a 32 e 64 bit e universali): protezioni spente (ASLR, DEP/NX; CFG, PIE, RELRO, stack eseguibile), programmi senza firma digitale (su macOS anche la firma ad-hoc, che non dice chi l'ha fatto), librerie cercate in cartelle dove chiunque scrive (`LC_RPATH` e `LC_LOAD_DYLIB` in `/tmp` o relativi), funzioni di sistema che insieme permettono di scrivere in altri processi, leggere i tasti di tutto il sistema o scaricare ed eseguire programmi, file compressi o offuscati (UPX, Themida, VMProtect), token e chiavi dentro il file, programmi salvati in git invece che costruiti nella CI | incluso |
+| `archivi` | Interno: gli archivi nel repository (`.zip`, `.jar`, `.war`, `.tar.gz`, `.tgz`, `.whl`..., e quelli dentro, fino a due livelli) aperti in memoria, mai estratti, con limiti di dimensione e di numero di file: nomi che estratti finirebbero fuori dalla cartella (`../`, percorsi assoluti, collegamenti che escono: *zip slip*), programmi compilati dentro, segreti nei file di testo dentro (le regole di `secrets`, il valore mai nel report), file come `.env` o chiavi private. Per le app mobili: nel **`.apk`** legge il manifest binario di Android (app di debug, backup dei dati permesso, traffico in chiaro, componenti esportati senza permesso) e le librerie native; nell'**`.ipa`** legge `Info.plist` (App Transport Security spenta o con eccezioni) e i programmi Mach-O dentro | incluso |
 | `capa` | Programmi compilati: [capa](https://github.com/mandiant/capa) di Mandiant legge il codice macchina (PE, ELF, .NET) e riconosce cosa sa fare: iniezione in altri processi, codice caricato in memoria, registrazione dei tasti, avvio automatico, anti-analisi, cancellazione dei backup. Una voce per tipo e per file, con le regole che la provano e le tecniche ATT&CK. E' lento sui file grandi: oltre `[capa] max_mb` (10 MB) il file si salta e lo si dice | `tcv setup --only capa` |
+| `kube-linter` | Manifest Kubernetes e chart Helm ([kube-linter](https://github.com/stackrox/kube-linter)): container privilegiati o con i privilegi che possono crescere, rete e processi dell'host condivisi, file system scrivibile, utente root, immagini `latest`, risorse senza limiti. Parte solo se il progetto ha manifest Kubernetes o chart Helm | `tcv setup --only kube-linter` |
 | `zizmor` | Workflow di GitHub Actions ([zizmor](https://docs.zizmor.sh)): testi scelti da altri dentro i comandi (`${{ github.event.issue.title }}` in un `run:`), trigger pericolosi (`pull_request_target`, `workflow_run`), permessi piu' larghi del necessario, il token lasciato nella cartella da `actions/checkout`, cache avvelenabili. Con `GH_TOKEN` anche i controlli online (azioni con vulnerabilita' note, commit estranei al repository dell'azione) | `tcv setup --only zizmor` |
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
+| `mutazioni` | Mutation testing, solo su richiesta (`--only mutazioni` o `[mutation] enabled = true`): cambia il codice a piccoli passi e guarda se i collaudi se ne accorgono; le mutazioni sopravvissute sono righe che potrebbero essere sbagliate senza che nessun collaudo fallisca. mutmut per Python, Stryker per JavaScript/TypeScript, su una copia del progetto. Lento (`[mutation] timeout`, un'ora) | `pip install mutmut` nel progetto, o `npm i -D @stryker-mutator/core` |
 
-Gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, tests) sono segnati in `tcv tools` e saltati con `--untrusted`; eslint con `--untrusted` ignora la configurazione del progetto (che e' codice) e usa le regole di difetti di TCV. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
+Gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, tests, mutazioni) sono segnati in `tcv tools` e saltati con `--untrusted`; eslint con `--untrusted` ignora la configurazione del progetto (che e' codice) e usa le regole di difetti di TCV. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
 
 `tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
 
@@ -92,8 +107,9 @@ La gravita' dipende da chi controlla il dato:
 | Testo di una query SQL | alta | alta | media |
 | Percorso di un file | alta | media | non segnalato |
 | Indirizzo da contattare | media | - | - |
+| Destinazione di un redirect (`redirect`, `HttpResponseRedirect`, `RedirectResponse`) | media | - | - |
 
-Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`.
+Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`; per i redirect `startswith("/")`, `url_for`, `reverse` e le funzioni come `url_has_allowed_host_and_scheme` o `is_safe_url`.
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
 
@@ -108,15 +124,55 @@ Parte solo se il progetto usa Supabase (cartella `supabase/` o la libreria tra l
 | Regola | Cosa trova | Dove |
 |---|---|---|
 | SB-DB-001 | tabella dello schema `public` senza RLS (o con RLS disattivata dopo) | migrazioni SQL, in ordine |
-| SB-DB-003 | policy sempre vera (`using (true)`) per anon o per ogni utente registrato | |
+| SB-DB-003 | policy sempre vera (`using (true)`, anche messa con `ALTER POLICY`) per anon o per ogni utente registrato; policy di scrittura che guarda solo il login (`auth.role() = 'authenticated'`, `auth.uid() is not null`) | |
 | SB-DB-004 | policy che si fida di `user_metadata`, modificabile dall'utente | |
 | SB-DB-005, 006 | funzione SECURITY DEFINER chiamabile dalle API o senza `search_path` fisso | |
 | SB-DB-007, 010 | vista che scavalca RLS (manca `security_invoker`) o che espone `auth.users` | |
 | SB-STO-001, 003, 004 | bucket pubblico; policy di storage che permette di scrivere senza login o vale per tutti i bucket | |
 | SB-AUTH-004, 005, 006, SB-EDGE-001 | indirizzi di ritorno con `*`, token troppo lunghi, rotazione disattivata, Edge Function senza JWT | `supabase/config.toml` |
 | SB-KEY-001, 002, 003 | chiave service_role o segreta: **critica** nel codice che arriva al browser; variabile `NEXT_PUBLIC_..._SERVICE_ROLE` | tutto il codice |
+| SB-KEY-004 | `SUPABASE_SERVICE_ROLE_KEY` (o un altro nome della chiave service_role) e `auth.admin` usati nel codice del browser: file con `"use client"`, o un'app solo-browser (Vite, React, Vue senza Next, Nuxt, SvelteKit...) fuori dalle cartelle del server | codice JavaScript e TypeScript |
+| SB-KEY-005 | la chiave service_role messa nel bundle da `next.config` (`env`) o `vite.config` (`define`, `envPrefix` con `SUPABASE_` o vuoto) | configurazione del bundler |
 
 Il risultato descrive cio' che il progetto *scrive*: le modifiche fatte dalla dashboard di Supabase non sono nei file.
+
+### Tauri (`tauri`)
+
+Legge `tauri.conf.json` (anche JSON5 e `Tauri.toml`), le capability di Tauri 2 (`capabilities/*.json`, non quelle generate in `gen/`) e il `Cargo.toml` accanto. Cerca cio' che da' alla pagina piu' poteri del necessario: una pagina con un difetto (uno script iniettato, una libreria compromessa) puo' fare tutto cio' che i permessi concedono.
+
+| Regola | Cosa trova |
+|---|---|
+| `tauri-allowlist-tutto` | Tauri 1, `allowlist` con `"all": true` |
+| `tauri-fs-scope`, `tauri-asset-scope` | file raggiungibili ovunque (`**`, `$HOME/**`, `fs:allow-home-*`): **alta** se la pagina puo' anche scrivere |
+| `tauri-shell`, `tauri-shell-open` | comandi di shell con argomenti liberi (**alta** se e' un interprete: `sh`, `cmd`, `powershell`, `python`...), `shell.open` che apre qualsiasi cosa |
+| `tauri-http-scope` | richieste `http` verso qualsiasi sito |
+| `tauri-remoto` | pagine remote che chiamano i comandi dell'app (`dangerousRemoteDomainIpcAccess`, `remote.urls` nelle capability) |
+| `tauri-csp`, `tauri-csp-modifica` | CSP assente o `null`, `dangerousDisableAssetCspModification`; se le finestre caricano solo siti esterni la CSP mancante e' solo una nota |
+| `tauri-global-tauri`, `tauri-devtools` | `withGlobalTauri` (le API in `window.__TAURI__` per ogni script) e la feature `devtools` attiva nella versione distribuita |
+
+### Plugin di Discord (`discord`)
+
+Parte con i client mod (Vencord, Equicord, BetterDiscord, Replugged e i progetti derivati: cartelle `userplugins`, file `*.plugin.js`, `definePlugin` con gli import di Vencord). Non segnala ogni `fetch`: un plugin che parla con un altro servizio e' normale. Segnala cio' che un plugin onesto non fa:
+
+| Regola | Cosa trova | Gravita' |
+|---|---|---|
+| `discord-token-fuori` | il token dell'utente (`getToken()`, `localStorage.token`) o i cookie mandati a un server che non e' di Discord, o a una destinazione che non si vede, o passati al codice nativo | **critica** se il server e' scritto, alta altrimenti |
+| `discord-cerca-token` | ricerca del token nei file del client (`Local Storage\leveldb`, la forma dei token): e' cio' che fanno i programmi che rubano gli account | alta |
+| `discord-token` | il plugin legge il token: bassa, alta se lo stesso file contatta server esterni | |
+| `discord-raccolta` | indirizzi di servizi usati per raccogliere dati rubati (webhook di Discord, webhook.site, requestbin, bot di Telegram...) | media |
+| `discord-codice-remoto`, `discord-script-remoto` | codice scaricato ed eseguito (`eval`, `new Function`, `import("https://...")`, `.then(eval)`), `<script>` caricati da siti esterni | alta, media |
+
+### Sicurezza web (`web`)
+
+Python (Flask, FastAPI/Starlette, Django) e JavaScript/TypeScript (Express, Koa, Next):
+
+- **CORS**: qualsiasi origine insieme alle credenziali (**alta**: Flask-CORS, Starlette e django-cors-headers rimandano l'origine di chi chiama; `origin: true` in `cors()`); CORS aperto senza credenziali e' una nota bassa
+- **Cookie e sessioni**: cookie di sessione o di accesso senza `HttpOnly` o `Secure`, `SESSION_COOKIE_HTTPONLY = False`, `SameSite=None`, sessioni con pickle, segreto di `express-session` scritto nel codice; Django in produzione (`DEBUG = False`) senza `SESSION_COOKIE_SECURE`
+- **JWT**: firma non verificata (`verify_signature: False`, `jwt.decode` di jsonwebtoken senza mai `verify`), algoritmo `none`, `jwt.decode` senza `algorithms`, chiave scritta nel codice, `ignoreExpiration`
+- **Redirect aperti** in JavaScript (`res.redirect(req.query.next)`, `location.href` dalla barra degli indirizzi); per Python li segue `flow`
+- **Route senza controllo**: una route che modifica dati (POST, PUT, PATCH, DELETE) senza il controllo dell'utente che altre route della stessa app usano (`Depends(get_current_user)`, `@login_required`, un middleware come `requireAuth`, `if (!req.user)`). Le route di login, registrazione e webhook non contano. Un controllo che vale per tutta l'app (middleware che risponde 401/403, `before_request`, router montato dietro un controllo) protegge anche i router inclusi. Se un'app non controlla mai chi chiama, una sola nota informativa per tutto il progetto: va bene per un server che ascolta solo su 127.0.0.1
+
+Nei test la gravita' scende come per gli altri strumenti.
 
 ### Regole incluse
 
@@ -139,6 +195,8 @@ Piu' due controlli semplici: richieste di rete senza `timeout` e verifica TLS di
 - redirect (CWE-601) e indirizzi contattati dal server (SSRF, CWE-918)
 
 `parseInt`, `Number` e simili sono considerati sanificanti. Con Opengrep il dato viene seguito tra le funzioni dello stesso file e il report mostra il percorso passo per passo; con Semgrep CE solo dentro una funzione.
+
+`src/tcv/rules/web-sicurezza.yml` ripete con Opengrep i controlli di `web` e `crittografia` che conviene leggere come albero (oggetti su piu' righe, chiavi in un altro ordine): CORS con qualsiasi origine e credenziali (Express, Starlette, Flask-CORS), JWT con `none`, chiave dei JWT scritta nel codice, `jwt.decode` senza verifica in Python, ECB (Node, CryptoJS, PyCryptodome). Hanno le stesse CWE degli strumenti interni, quindi sulla stessa riga diventano una voce sola.
 
 ## Installazione
 
@@ -180,7 +238,7 @@ TCV ricorda l'impronta di ogni eseguibile che scarica: `tcv dottore` dice se nel
 `tcv setup --aggiorna` lo riscarica). Tutte le cartelle di TCV (strumenti, progetti, cache) si spostano insieme con
 `TCV_HOME`: utile dentro l'app di Claude, dove `AppData` e' una copia privata che il terminale non vede.
 
-Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
 
 - solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
 - solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;
@@ -246,6 +304,28 @@ tcv progetti elenco                             # dal piu' a rischio
 
 L'elenco e' di TCV, non di un progetto: sta in `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti` (o `TCV_PROGETTI_DIR`). Un repository GitHub viene clonato li' con il git del computer e aggiornato prima di ogni verifica. Per ogni progetto `tcv progetti verifica` fa cio' che fa `tcv verifica` (confronto con la volta prima, report in `tcv-report/`, storico), poi scrive `cruscotto.html`: un progetto per riga, prima i piu' a rischio, con punteggi, problemi gravi, nuovi, da rivedere, l'esito del controllo della guida, l'andamento delle ultime verifiche e il link al report. Sotto, una scheda per progetto (aperte le tre piu' a rischio): come e' cambiata la sicurezza dall'ultima verifica, quanti problemi nuovi e risolti, **i tre da guardare per primi** (solo quelli che contano nel punteggio, in ordine di priorita') e **i comandi per sistemarli** (`tcv fix` se ci sono correzioni sicure, `tcv setup` per gli strumenti che mancano, la revisione dei risultati). Per i progetti su GitHub i comandi indicano la propria copia: quella di TCV si azzera a ogni verifica. `--untrusted` all'aggiunta per i progetti di cui non ci si fida. Per una **cartella** TCV non scrive niente nel progetto: report e storico stanno nella sua cartella (`--report-dentro` per il contrario). Vanno bene anche le cartelle in rete, come quelle del Mac (`\\\\192.0.2.10\\...`): TCV ne fa una copia locale provvisoria e analizza quella. Un repository GitHub si clona partendo da un tuo clone dello stesso repository, se c'e' (`TCV_CLONI_LOCALI`, altrimenti le cartelle solite). Un progetto invariato (stesso commit senza modifiche, stessa versione di TCV, verificato da meno di 20 ore) non si riverifica: il cruscotto resta quello di prima e il comando lo dice (`invariati=...`).
 
+### La finestra: `tcv finestra`
+
+Una finestra per chi preferisce i bottoni al terminale, con l'aspetto di THE QUANT (nero, rosso `#ff1f1f`, linee sottili). Cinque schermate:
+
+- **Cruscotto**: i progetti seguiti dal piu' a rischio, con sicurezza (e quanto e' cambiata), difetti, gravi, attivi, nuovi, da rivedere, l'ultimo controllo e l'andamento; in alto il progetto piu' a rischio con i tre problemi da guardare per primi;
+- **Verifica**: tutti i progetti o uno, con l'avanzamento progetto per progetto e «ferma dopo questo»;
+- **Risultati**: i risultati del progetto scelto con i filtri (attivi, soppressi, gravita', da rivedere, nuovi); per ognuno il codice attorno, il percorso dei dati e il verdetto (confermato, falso positivo, incerto, con il perche');
+- **Correzioni**: cio' che TCV sa correggere da solo, mostrato riga per riga (prima e dopo) e applicato con un clic dopo una conferma; cercarle interroga la rete;
+- **Impostazioni**: le scelte essenziali di `.tcv.toml` (soglia, solo nuovi, cache, dipendenze in rete, test, tempo massimo, cartelle escluse), l'hook Git e l'elenco dei progetti seguiti.
+
+La finestra non ha logica sua: ogni bottone lancia un comando del registro (`tcv exec <comando> --json`, le letture con `tcv run - --json`) e mostra cio' che torna, quindi fa esattamente cio' che fa il terminale; la tabella dei bottoni e' in `finestra/src/bottoni.rs`. Una volta al secondo guarda se i file di stato sono cambiati (per esempio da un comando dato dal terminale) e si rilegge da sola.
+
+E' un programma in Rust e [Slint](https://slint.dev) nella cartella `finestra/`. Si costruisce una volta (serve [Rust](https://rustup.rs); la prima volta cargo scarica le librerie da crates.io, qualche minuto):
+
+```
+cargo build --release --manifest-path finestra\Cargo.toml
+tcv finestra                     # apre la finestra
+tcv finestra --menu-start        # mette «THE CODE VERIFIER» nel menu Start (Windows), con la sua icona
+```
+
+`tcv finestra` senza la finestra costruita stampa il comando che la costruisce. Il collegamento del menu Start apre la finestra con lo stesso Python di chi l'ha creato: va rifatto se si cambia ambiente Python o si sposta il repository.
+
 ### Correzioni automatiche: `tcv fix`
 
 ```
@@ -291,6 +371,10 @@ tcv scan . --format json,html,sarif,md # formati del report
 tcv scan . --baseline vecchio/report.json          # segna nuovi / gia presenti / risolti
 tcv scan . --baseline vecchio/report.json --fail-on high --only-new   # blocca solo i problemi nuovi
 tcv scan C:\scaricati\progetto --untrusted     # progetto non fidato: non esegue il suo codice
+tcv scan . --verifica-segreti          # chiede ai servizi se i segreti trovati funzionano ancora
+tcv scan . --immagini mia-app:latest   # anche le immagini Docker gia' costruite (serve Docker)
+tcv dast http://localhost:3000         # prova dal vivo il sito con ZAP (serve Docker)
+tcv fuzz mioprogetto.lettore:leggi --secondi 60   # prova una funzione con dati a caso (atheris)
 tcv scan . --changed                   # solo i file con modifiche non ancora committate
 tcv scan . --changed origin/main       # solo cio' che il ramo ha cambiato (pull request)
 tcv scan . --staged                    # solo i file del prossimo commit (lo usa l'hook Git)
@@ -354,8 +438,22 @@ L'analisi statica classica cerca vulnerabilita'; gli errori di logica richiedono
 | Controllo | Esempio di errore trovato |
 |---|---|
 | `logic` | `s.strip()` su una riga da sola (non fa nulla), `if prezzo == 0.1`, `orders.remove(o)` dentro `for o in orders` |
-| `ruff` (regole aggiunte) | `except: pass` che nasconde i fallimenti, `datetime.now()` senza fuso orario, task asyncio persi |
+| `ruff` (regole aggiunte) | `except: pass` che nasconde i fallimenti, `datetime.now()` senza fuso orario, task asyncio persi, `__eq__` senza `__hash__`, rami `if`/`else` identici |
+| `pyright` (su richiesta) | `"get" is not a known attribute of "None"`, variabili forse non assegnate, nomi non definiti |
+| `clippy` (crash) | `unwrap()` su un valore che puo' mancare, `panic!` lasciato nel codice |
+| `copertura` | la funzione piu' complicata del file non e' mai eseguita dai collaudi |
 | `tests` (opzionale) | test che falliscono; funzioni complesse che nessun test esegue mai |
+| `mutazioni` (su richiesta) | `if saldo > 0` diventato `if saldo >= 0` e i collaudi passano lo stesso |
+
+Il gruppo di regole ruff e' stato scelto provando ogni famiglia su THE-QUANT, THE ATLAS, THE STUDIO e TCV: entrano solo le regole che li' trovavano difetti veri. Restano fuori `BLE001` (41 `except Exception` voluti e registrati), `PLR0124` (12 controlli `x != x` per i NaN), `PLW2901`, `PLW1510`, `RUF012`, `PERF401` e le regole di stile.
+
+`mutazioni` e' il modo piu' diretto di misurare quanto valgono i collaudi, ma esegue la suite centinaia di volte: e' spento di default, non parte mai con `--untrusted` e lavora su una copia del progetto nella cartella provvisoria di TCV (mutmut e Stryker scrivono accanto al codice). Si chiede per nome:
+
+```
+tcv scan . --only mutazioni
+```
+
+oppure con `[mutation] enabled = true` (e `timeout`, in secondi). Servono mutmut nel Python del progetto o Stryker tra le sue dipendenze. Ogni risultato e' una funzione (Python) o un file (JS/TS) con le mutazioni sopravvissute; il dettaglio dice quante su quante sono state scoperte.
 
 `tests` esegue la suite del progetto: e' **disattivato di default** perche' i test eseguono il codice (per un bot di trading possono contattare broker o API). Per abilitarlo:
 
@@ -366,6 +464,13 @@ command = ["pytest", "-q", "tests/unit"]   # facoltativo, default: pytest -q
 ```
 
 Usa il Python del progetto (`.venv`, `venv` o `env` se presenti) e, se installato, `coverage` per sapere quali funzioni non vengono mai eseguite.
+
+### Prove dal vivo: `tcv dast` e `tcv fuzz` (solo su richiesta)
+
+Le altre analisi leggono i file; queste due fanno girare qualcosa, quindi partono solo quando le si chiede e mai da sole in una scansione. I risultati entrano nel report del progetto (`tcv-report/`), al posto di quelli della prova precedente dello stesso tipo; lo storico non cambia.
+
+- **`tcv dast <indirizzo>`** (comando `scansioni.dast`): [ZAP](https://www.zaproxy.org/docs/docker/baseline-scan/) visita il sito per qualche minuto (`--minuti`, default 1) e guarda le risposte senza attaccarlo (scansione *baseline*, passiva): intestazioni di sicurezza mancanti, cookie senza `Secure` o `HttpOnly`, informazioni di troppo negli errori. Gira nell'immagine Docker ufficiale `ghcr.io/zaproxy/zaproxy:stable`: senza Docker lo dice e non fa niente. Per un sito sul proprio computer (`http://localhost:3000`) TCV fa vedere a Docker il computer con `host.docker.internal`. Solo siti propri: anche una visita passiva lascia tracce nei log di chi la riceve. `--mostra` scrive il comando senza lanciarlo.
+- **`tcv fuzz <modulo:funzione>`** (comando `scansioni.fuzz`): [atheris](https://github.com/google/atheris) chiama per `--secondi` (default 60) una funzione Python che legge dati (un parser, un lettore di file) con testi costruiti apposta per farla sbagliare, in un processo a parte. Un'eccezione diversa da quelle previste per un dato sbagliato (`--attese`, default `ValueError`), un blocco o la memoria esaurita diventano un risultato, con il punto del codice e il dato che lo provoca salvato in `tcv-report/fuzz/`. Esegue il codice del progetto: mai con `--untrusted`. atheris non gira su Windows: TCV lo dice e consiglia WSL, Linux o macOS (`pip install atheris` nell'ambiente del progetto).
 
 ### Revisione assistita
 
@@ -436,7 +541,11 @@ Per i problemi confermati dalla revisione (o `critical` e `high` non giudicati f
 sql = f"SELECT {col} FROM t WHERE id = ?"  # tcv: ignore[B608] colonne da elenco fisso, valori parametrizzati
 ```
 
-Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. Vale anche per lo stesso problema segnalato da un altro strumento sulla stessa riga: `B608` copre `S608` di ruff e `formatted-sql-query` di Opengrep, `B102` copre `exec-detected`, `B310` copre `dynamic-urllib-use-detected`, e cosi' via (l'elenco e' `EQUIVALENTI` in `src/tcv/enrich.py`). **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato.
+Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. Vale anche per lo stesso problema segnalato da un altro strumento sulla stessa riga: `B608` copre `S608` di ruff e `formatted-sql-query` di Opengrep, `B102` copre `exec-detected`, `B310` copre `dynamic-urllib-use-detected`, e cosi' via (l'elenco e' `EQUIVALENTI` in `src/tcv/enrich.py`). **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato. Una scadenza nel motivo, `(fino al 2027-03-31)` o `(fino alla 2.0)`, fa tornare l'avviso dopo quella data o versione.
+
+### Verdetti condivisi tra progetti
+
+Un verdetto «falso positivo» dato in un progetto (`tcv review`, `.tcv-reviews.json`) insegna lo schema: stesso strumento, stessa regola, stessa riga di codice. Lo stesso codice negli altri file e negli altri progetti seguiti diventa «probabile falso positivo» (un gradino in meno e la nota con il progetto e il motivo del verdetto; mai nascosto). Gli schemi stanno in `verdetti-condivisi.json` nella cartella di TCV (`tcv exec verdetti.condivisi` li elenca); i segreti e le dipendenze non si imparano.
 
 ## Strumenti tuoi: i plugin
 
@@ -503,15 +612,28 @@ only_new = true    # con --baseline, solo quelli nuovi
 [complexity]
 threshold = 15
 
+[types]
+pyright = true      # pyright anche se il progetto non lo configura
+
+[links]
+online = false      # lychee: true = controlla anche gli indirizzi internet
+
+[todo]
+days = 180          # TODO e FIXME piu' vecchi di cosi' si segnalano
+
+[mutation]
+enabled = false     # mutation testing (lento, esegue i collaudi)
+timeout = 3600
+
 [[suppress]]
 rule = "B608"
 path = "src/db.py"
 reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
 ```
 
-Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento.
+Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento. Con `scade = "2027-03-31"` (o `scade = "2.0"`, una versione del progetto letta da pyproject.toml, package.json, Cargo.toml o dall'ultimo tag git) la soppressione vale fino a quella data o versione, poi l'avviso torna con una nota.
 
-Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
+Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
 
 ### Variabili d'ambiente
 
@@ -529,7 +651,8 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build script, ESLint e RuboCop caricano configurazioni scritte in un linguaggio di programmazione, PHPStan e Psalm i bootstrap e i plugin, `dotnet build` i target MSBuild e i generatori di codice, `tests` la suite. E `.tcv.toml` stesso, se il progetto non e' tuo, potrebbe chiedere di eseguire un comando qualsiasi con `[tests] command`. Con `--untrusted` (o `TCV_UNTRUSTED=1`, o l'input `untrusted: true` dell'azione GitHub):
 
 - gli strumenti che eseguono codice del progetto vengono saltati, con il motivo;
-- `[tests]`, `[spotbugs] findsecbugs_jar` e `[cache] directory` di `.tcv.toml` vengono ignorati;
+- `[tests]`, `[mutation]`, `[links] online`, `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled` e `[trivy] immagini` di `.tcv.toml` vengono ignorati, e `--verifica-segreti` non fa niente: un progetto estraneo non decide cosa eseguire o cosa mandare ai servizi esterni;
+- `tcv fuzz` si rifiuta di partire (esegue il codice del progetto);
 - mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.
 
 ### Cache (accesa; `--no-cache` per spegnerla)
@@ -555,9 +678,13 @@ W = somma dei pesi dei risultati attivi: critical 25, high 10, medium 3, low 0.5
 
 Due problemi "high" danno 50/100. Mille note "low" soppresse non contano nulla. Piu' avvisi sullo stesso pacchetto alla stessa versione contano come il piu' grave piu' un decimo degli altri (al massimo il doppio): si chiudono tutti con un solo aggiornamento. Il punteggio di sicurezza e quello dei probabili difetti sono separati.
 
-Nei **probabili difetti** una regola pesa al massimo come i suoi 5 risultati peggiori: trecento errori di tipo uguali dicono una cosa sola (il progetto non usa i tipi), non trecento. Si vedono tutti nel report. La sicurezza conta invece ogni risultato per intero. Se il progetto non configura mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), i suoi avvisi scendono di un gradino: sono indizi, non difetti dichiarati.
+Nei **probabili difetti** una regola pesa al massimo come i suoi 5 risultati peggiori: trecento errori di tipo uguali dicono una cosa sola (il progetto non usa i tipi), non trecento. Si vedono tutti nel report. La sicurezza conta invece ogni risultato per intero. Se il progetto non configura mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), i suoi avvisi scendono di un gradino: sono indizi, non difetti dichiarati; lo stesso per pyright (`pyrightconfig.json`, `[tool.pyright]`). Per mypy e pyright la "regola" e' il tipo di errore (attributo, argomento, indice, ritorno...), uguale per i due: accenderli insieme non raddoppia il peso.
 
-Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`…, file `test_*.py`, `*.test.js`…) restano nel report ma **non contano**: un collaudo che confronta decimali o importa con `*` non dice niente del programma. Contano comunque i segreti, le dipendenze vulnerabili e la catena di fornitura. Il report dice quanti sono ("Nei collaudi").
+Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`…, file `test_*.py`, `*.test.js`…) restano nel report ma **non contano**: un collaudo che confronta decimali o importa con `*` non dice niente del programma. Contano comunque i segreti, le dipendenze vulnerabili e la catena di fornitura. Lo stesso vale per esempi, dati dei collaudi e documentazione (cartelle `examples`, `samples`, `fixtures`, `testdata`, `docs`, `demo`, `benchmarks`, file `*.stories.*`…) e per il **codice morto**: un difetto dentro una funzione che vulture dice mai usata, senza decoratori e il cui nome non compare in nessun altro file, si vede ma non conta. Il report dice quanti sono ("Collaudi, esempi, codice morto").
+
+**Esposizione**: un difetto di sicurezza del codice pesa 1,5 volte in un file che risponde alla rete (Flask, FastAPI, Django, `http.server`, Express, `createServer`, route...) e la meta' in uno script di sviluppo (cartelle `scripts`, `tools`, `dev`, `ci`, file `setup.py`, `*.config.js`...). Segreti, dipendenze e workflow pesano uguale ovunque.
+
+**Fiducia**: ogni risultato ha una fiducia `alta`, `media` o `bassa` (campo `fiducia` del report.json): la alzano un secondo strumento sullo stesso punto, il percorso dei dati, una revisione che conferma, un avviso pubblicato per quella versione; la abbassano una regola che segnala un uso e non un difetto (B404, B603, `detect-object-injection`...), una gravita' gia' ridotta dal contesto, un verdetto condiviso di falso positivo. Decide l'ordine del report insieme alla gravita'.
 
 ### Falsi positivi riconosciuti da soli
 

@@ -23,6 +23,11 @@ EXIT_OK, EXIT_GATE, EXIT_USAGE, EXIT_TOOL_ERROR = 0, 1, 2, 3
 FAIL_ON_CHOICES = [v.value for v in Severity] + ["none"]
 
 
+def _lista(value: str | None) -> list[str] | None:
+    """Come _split, ma senza cambiare le maiuscole (nomi di immagini Docker)."""
+    return [v.strip() for v in value.split(",") if v.strip()] if value else None
+
+
 def _split(value: str | None) -> list[str] | None:
     return [v.strip().lower() for v in value.split(",") if v.strip()] if value else None
 
@@ -167,7 +172,8 @@ def cmd_scan(args) -> int:
         result = scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
                       jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
                       untrusted=args.untrusted, cache=args.cache, timeout=args.timeout,
-                      changed=args.changed, staged=args.staged, files=_elenco_file(args.files))
+                      changed=args.changed, staged=args.staged, files=_elenco_file(args.files),
+                      verifica_segreti=args.verifica_segreti, immagini=_lista(args.immagini))
     except (ValueError, OSError) as exc:
         print(f"errore: {exc}", file=sys.stderr)
         return EXIT_USAGE
@@ -196,7 +202,7 @@ def cmd_scan(args) -> int:
         print(f"Avviso: {w}")
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100")
     print(f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"
-          + (f"   Nei collaudi (non contano): {s.in_tests}" if s.in_tests else ""))
+          + (f"   Collaudi, esempi, codice morto (non contano): {s.in_tests}" if s.in_tests else ""))
     if result.reviews_applied or "review" in formats:
         pending = sum(1 for f in result.active if not f.review)
         print(f"Revisione: {result.reviews_applied} verdetti applicati, {pending} risultati da rivedere")
@@ -223,6 +229,36 @@ def cmd_scan(args) -> int:
         print(f"\nStrumenti falliti: {names}: esito NEGATIVO (copertura incompleta)")
         return EXIT_TOOL_ERROR
     return EXIT_OK
+
+
+def _dinamica(args, cid: str, params: dict) -> int:
+    """tcv dast / tcv fuzz: lo stesso comando del registro, poi i risultati nel terminale."""
+    from tcv.comandi import ErroreComando, ErroreDati, carica, commit, esegui
+
+    try:
+        ctx = carica(Path(args.progetto))
+        res = esegui(ctx, cid, params)
+    except (ErroreComando, ErroreDati) as exc:
+        print(f"errore: {str(exc).split(': ', 1)[-1] if str(exc).startswith(cid) else exc}", file=sys.stderr)
+        return EXIT_USAGE
+    commit(ctx)
+    print(res["text"])
+    for f in (res.get("data") or {}).get("risultati") or []:
+        print(f"  [{f.get('severity')}] {f.get('nome')}")
+        print(f"      {' '.join(str(f.get('message') or '').split())[:200]}")
+    return EXIT_OK
+
+
+def cmd_dast(args) -> int:
+    return _dinamica(args, "scansioni.dast", {"indirizzo": args.indirizzo, "minuti": args.minuti,
+                                              "mostra": args.mostra})
+
+
+def cmd_fuzz(args) -> int:
+    params = {"funzione": args.funzione, "secondi": args.secondi, "ingresso": args.ingresso, "mostra": args.mostra}
+    if args.attese:
+        params["eccezioni_attese"] = args.attese
+    return _dinamica(args, "scansioni.fuzz", params)
 
 
 def _ask_once():
@@ -269,7 +305,7 @@ def cmd_verifica(args) -> int:
     s = result.scores
     print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100   "
           f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"
-          + (f"   Nei collaudi (non contano): {s.in_tests}" if s.in_tests else ""))
+          + (f"   Collaudi, esempi, codice morto (non contano): {s.in_tests}" if s.in_tests else ""))
     if result.baseline:
         b = result.baseline
         print(f"Rispetto alla verifica precedente: {b.new} nuovi, {len(b.resolved)} risolti")
@@ -519,6 +555,14 @@ def cmd_attestato(args) -> int:
     return _registry_command("risultati.attestato", params, Path(args.path).resolve())
 
 
+def cmd_finestra(args) -> int:
+    """La finestra per una persona (`finestra/`, Rust e Slint): i suoi bottoni lanciano i comandi del registro."""
+    from tcv import finestra
+    if args.menu_start:
+        return finestra.menu_start(Path(args.cartella) if args.cartella else None)
+    return finestra.apri(attendi=args.attendi)
+
+
 def cmd_dottore(args) -> int:
     """Diagnosi: dove stanno i file, cosa manca, se gli strumenti scaricati sono ancora quelli installati."""
     import shutil as _sh
@@ -734,6 +778,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--untrusted", action="store_true",
                    help="progetto non fidato: non esegue strumenti che lanciano codice del progetto e "
                         "ignora [tests] in .tcv.toml")
+    s.add_argument("--verifica-segreti", action="store_true",
+                   help="trufflehog chiede ai servizi se i segreti trovati funzionano ancora (manda loro i "
+                        "segreti; mai con --untrusted)")
+    s.add_argument("--immagini", metavar="NOMI",
+                   help="immagini Docker gia' costruite da analizzare con trivy image, separate da virgola "
+                        "(serve Docker)")
     cache = s.add_mutually_exclusive_group()
     cache.add_argument("--cache", dest="cache", action="store_true", default=None,
                        help="riusa i risultati degli strumenti se nessun file e' cambiato")
@@ -824,6 +874,24 @@ def build_parser() -> argparse.ArgumentParser:
     ci_l.add_argument("path", nargs="?", default=".")
     ci_l.set_defaults(func=cmd_ci)
 
+    da = sub.add_parser("dast", help="prova dal vivo un sito o un'app web con ZAP baseline (passiva, serve Docker); "
+                                     "gli avvisi entrano nel report")
+    da.add_argument("indirizzo", help="es. http://localhost:3000 (solo siti propri)")
+    da.add_argument("--progetto", default=".", help="cartella del progetto, dove sta tcv-report (default: .)")
+    da.add_argument("--minuti", type=int, default=1, help="minuti di visita delle pagine (default 1)")
+    da.add_argument("--mostra", action="store_true", help="mostra il comando docker senza lanciarlo")
+    da.set_defaults(func=cmd_dast)
+
+    fz = sub.add_parser("fuzz", help="prova una funzione Python di lettura dati con atheris (esegue il codice "
+                                     "del progetto; non su Windows)")
+    fz.add_argument("funzione", help="modulo:funzione, es. mioprogetto.lettore:leggi")
+    fz.add_argument("--progetto", default=".", help="cartella del progetto (default: .)")
+    fz.add_argument("--secondi", type=int, default=60, help="durata della prova (default 60)")
+    fz.add_argument("--ingresso", choices=["testo", "bytes"], default="testo", help="cosa riceve la funzione")
+    fz.add_argument("--attese", help="eccezioni previste per un dato sbagliato (default ValueError)")
+    fz.add_argument("--mostra", action="store_true", help="mostra il comando senza lanciarlo")
+    fz.set_defaults(func=cmd_fuzz)
+
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
     rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
@@ -888,6 +956,14 @@ def build_parser() -> argparse.ArgumentParser:
     dt.add_argument("--rete", action="store_true", help="controlla anche le versioni nuove (usa la rete)")
     dt.set_defaults(func=cmd_dottore)
 
+    fn = sub.add_parser("finestra", help="apre la finestra (cruscotto, verifica, risultati, correzioni, "
+                                         "impostazioni): fa gli stessi comandi del terminale")
+    fn.add_argument("--menu-start", action="store_true",
+                    help="mette \"THE CODE VERIFIER\" nel menu Start di Windows (un collegamento alla finestra)")
+    fn.add_argument("--cartella", help=argparse.SUPPRESS)  # per i collaudi: dove scrivere il collegamento
+    fn.add_argument("--attendi", action="store_true", help="resta in attesa finche' la finestra non si chiude")
+    fn.set_defaults(func=cmd_finestra)
+
     d = sub.add_parser("dashboard", help="grafico dell'andamento delle scansioni registrate")
     d.add_argument("path", nargs="?", default=".")
     d.add_argument("--out", help="cartella di output (default: <path>/tcv-report)")
@@ -911,7 +987,8 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config", "review", "setup", "dashboard", "hook", "init", "chiedi")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config",
+           "review", "setup", "finestra", "dashboard", "hook", "init", "dast", "fuzz", "chiedi")
 _WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

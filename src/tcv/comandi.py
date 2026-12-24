@@ -49,6 +49,7 @@ AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti")
 NON_COMANDI = [
     ("installare gli strumenti di sistema", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
     ("guardare il report", "tcv-report/report.html si apre nel browser"),
+    ("usare la finestra", "tcv finestra la apre per una persona; i suoi bottoni lanciano questi stessi comandi"),
 ]
 
 
@@ -324,10 +325,17 @@ IMPOSTAZIONI = {
     "regole_incluse": ("semgrep", "bundled_rules", {"type": "boolean", "help": "usa anche le regole incluse"}),
     "soglia_complessita": ("complexity", "threshold", {"type": "integer", "help": "complessita' massima (1-1000)"}),
     "tipi_completi": ("types", "check_untyped", {"type": "boolean", "help": "mypy anche sulle funzioni senza tipi"}),
+    "pyright": ("types", "pyright", {"type": "boolean", "help": "pyright anche se il progetto non lo configura"}),
     "dipendenze_online": ("dependencies", "online", {"type": "boolean", "help": "interroga PyPI e npm"}),
     "cache": ("cache", "enabled", {"type": "boolean", "help": "riusa i risultati se nessun file e' cambiato"}),
     "test": ("tests", "enabled", {"type": "boolean",
                                   "help": "esegue i test del progetto (eseguono codice: solo se sicuri)"}),
+    "mutazioni": ("mutation", "enabled", {"type": "boolean",
+                                          "help": "mutation testing con mutmut o Stryker: esegue i test molte volte "
+                                                  "(lento; eseguono codice: solo se sicuri)"}),
+    "link_online": ("links", "online", {"type": "boolean", "help": "lychee controlla anche i link verso internet"}),
+    "todo_giorni": ("todo", "days", {"type": "integer",
+                                     "help": "eta' in giorni oltre la quale un TODO o FIXME si segnala (1-36500)"}),
 }
 STATO_IMPOSTAZIONI = ("soglia", "solo_nuovi", "escludi", "disattiva", "cache", "timeout")
 
@@ -666,7 +674,8 @@ CAMPI_PROGETTI = ["id", "nome", "sicurezza", "gravi", "copertura", "verificato"]
 def _con_riassunto(pr: dict) -> dict:
     from tcv import progetti
     r = progetti.per_progetto(pr, progetti.riassunto(progetti.dati(pr), Path(pr["percorso"])))
-    return {**pr, **r, "copertura": progetti.copertura(r)}
+    # dati: la cartella da dare a --data per i suoi risultati, verdetti e scansioni (la finestra la usa)
+    return {**pr, **r, "copertura": progetti.copertura(r), "dati": str(progetti.dati(pr))}
 
 
 def _progetti_elenco(ctx, p):
@@ -674,6 +683,15 @@ def _progetti_elenco(ctx, p):
     righe = sorted((_con_riassunto(pr) for pr in ctx.lista("progetti")),
                    key=lambda r: (*progetti.ordine(r), r["nome"].lower()))
     return _lista(righe, CAMPI_PROGETTI)
+
+
+CAMPI_CONDIVISI = ["chiave", "strumento", "regola", "progetto", "file", "motivo", "data"]
+
+
+def _verdetti_condivisi(ctx, p):
+    from tcv.precisione import leggi_condivisi
+    righe = sorted(leggi_condivisi().values(), key=lambda v: (v.get("data") or "", v["chiave"]), reverse=True)
+    return _lista([{k: v.get(k) for k in CAMPI_CONDIVISI} for v in righe], CAMPI_CONDIVISI)
 
 
 def _progetti_leggi(ctx, p):
@@ -731,8 +749,11 @@ def _progetti_verifica(ctx, p):
             base = progetti.dati(pr) / REPORT_DIR / "report.json"
             copia = progetti.copia_locale(root) if progetti.in_rete(root) else None
             try:
-                fatti.append((pr, scan(copia or root, baseline_path=base if base.is_file() else None,
-                                       untrusted=bool(pr.get("non_fidato"))), None))
+                result = scan(copia or root, baseline_path=base if base.is_file() else None,
+                              untrusted=bool(pr.get("non_fidato")))
+                if progetti.dati(pr).resolve() != root.resolve():
+                    _applica_verdetti_di(progetti.dati(pr), result)
+                fatti.append((pr, result, None))
             finally:
                 if copia:
                     shutil.rmtree(copia, ignore_errors=True)
@@ -909,8 +930,13 @@ def _scansioni_esegui(ctx, p):
     try:
         result = scan(ctx.dati, only=split(p.get("strumenti")), skip=split(p.get("salta")),
                       baseline_path=base, untrusted=bool(p.get("non_fidato")), cache=p.get("cache"),
-                      changed=p.get("cambiati"), staged=bool(p.get("in_stage")))
+                      changed=p.get("cambiati"), staged=bool(p.get("in_stage")),
+                      verifica_segreti=bool(p.get("verifica_segreti")),
+                      immagini=[x.strip() for x in (p.get("immagini") or "").split(",") if x.strip()] or None)
     except ValueError as exc:
+        if "--immagini" in str(exc):
+            raise ErroreComando(f"scansioni.esegui: immagini: given {_json(p['immagini'])}, accepted: nomi di immagini "
+                                "Docker separati da virgola, es. mia-app:latest", "immagini") from None
         if p.get("cambiati") or p.get("in_stage"):
             chi = "cambiati" if p.get("cambiati") else "in_stage"
             raise ErroreComando(f"scansioni.esegui: {chi}: given {_json(p[chi])}, accepted: {exc}", chi) from None
@@ -948,10 +974,24 @@ def _punteggi(result) -> str:
 
 def _applica_verdetti(ctx, result) -> None:
     """I verdetti salvati nello stato entrano nei risultati non ancora giudicati di una scansione."""
+    _applica_verdetti_da(result, {v["id"]: v for v in ctx.stato["verdetti"]})
+
+
+def _applica_verdetti_di(cartella: Path, result) -> None:
+    """Per un progetto con i report fuori dalla sua cartella: i verdetti salvati accanto ai report (dove li
+    scrivono `verdetti.aggiungi --data <dati>` e la finestra) valgono alla verifica successiva."""
+    from tcv.review import load_reviews
+    try:
+        _applica_verdetti_da(result, load_reviews(cartella))
+    except ValueError:
+        pass  # un .tcv-reviews.json rotto vale come assente, come nelle letture
+
+
+def _applica_verdetti_da(result, verdetti: dict) -> None:
     from tcv.review import apply_reviews
     from tcv.scoring import by_priority, compute
 
-    nuovi = apply_reviews([f for f in result.findings if not f.review], {v["id"]: v for v in ctx.stato["verdetti"]})
+    nuovi = apply_reviews([f for f in result.findings if not f.review], verdetti)
     if nuovi:
         result.reviews_applied += nuovi
         result.findings = by_priority(result.findings)
@@ -980,6 +1020,88 @@ def _scansioni_verifica(ctx, p):
     return {"text": " ".join(parti), "ids": res["ids"],
             "data": {"scansione": res["data"], "mancanti": mancanti,
                      "da_guardare": [proietta(f, CAMPI_RISULTATI) for f in top]}}
+
+
+def _dinamica_nel_report(ctx, cid: str, run_, findings, caso, testo: str) -> dict:
+    """I risultati di una prova sul programma in funzione entrano nel report al posto di quelli dello stesso
+    strumento della volta prima; il report si riscrive solo con commit (niente con --dry-run)."""
+    from tcv import dinamica
+
+    data = dinamica.unisci(ctx.dati, ctx.report, run_, findings)
+    ctx.report = data
+    ctx.stato["risultati"] = [voce_risultato(f) for f in data["findings"] if f.get("fingerprint")]
+
+    def scrivi(c):
+        from tcv.cli import write_outputs
+        from tcv.engine import ScanResult
+        out = write_outputs(ScanResult.from_report(c.report), c.dati / REPORT_DIR, ["json", "html"])
+        if caso:
+            path = c.dati / REPORT_DIR / "fuzz" / Path(caso[0]).name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(caso[1])
+            out.append(path)
+        return out
+
+    ctx.file_nuovi.append(scrivi)
+    voci = [voce_risultato(f.to_dict()) for f in findings if f.fingerprint]
+    if voci:
+        ctx.ultimo = voci[-1]["id"]
+    conta = {s: sum(1 for f in findings if f.severity.value == s) for s in _SEV}
+    return {"text": f"{testo} risultati={len(findings)}" + "".join(f" {s}={n}" for s, n in conta.items() if n),
+            "ids": [v["id"] for v in voci],
+            "data": {"strumento": run_.name, "dettaglio": run_.detail,
+                     "risultati": [proietta(v, CAMPI_RISULTATI) for v in voci],
+                     "caso": f"{REPORT_DIR}/fuzz/{Path(caso[0]).name}" if caso else None}}
+
+
+def _scansioni_dast(ctx, p):
+    from tcv import dinamica
+
+    try:
+        indirizzo = dinamica.controlla_indirizzo(p["indirizzo"])
+    except dinamica.ErroreDinamica:
+        raise ErroreComando(f"scansioni.dast: indirizzo: given {_json(p['indirizzo'])}, accepted: un indirizzo "
+                            "http:// o https:// completo", "indirizzo") from None
+    minuti = p.get("minuti", 1)
+    if not 1 <= minuti <= 60:
+        raise ErroreComando(f"scansioni.dast: minuti: given {minuti}, accepted: da 1 a 60", "minuti")
+    if p.get("mostra"):
+        cmd = dinamica.comando_zap("docker", indirizzo, Path("<cartella provvisoria>"), minuti)
+        return {"text": "mostrato comando " + " ".join(cmd) + ": niente lanciato", "data": {"comando": cmd}}
+    try:
+        run_, findings = dinamica.zap(indirizzo, minuti)
+    except dinamica.ErroreDinamica as exc:
+        raise ErroreComando(f"scansioni.dast: {exc}") from None
+    return _dinamica_nel_report(ctx, "scansioni.dast", run_, findings, None, f"eseguita scansione dinamica {indirizzo}")
+
+
+def _scansioni_fuzz(ctx, p):
+    from tcv import dinamica
+    from tcv.tools.tests_runner import project_python
+
+    secondi, ingresso = p.get("secondi", 60), p.get("ingresso", "testo")
+    attese = [x.strip() for x in (p.get("eccezioni_attese") or "ValueError").split(",") if x.strip()]
+    if not dinamica._BERSAGLIO.fullmatch(p["funzione"]):
+        raise ErroreComando(f"scansioni.fuzz: funzione: given {_json(p['funzione'])}, accepted: modulo:funzione, "
+                            "es. mioprogetto.lettore:leggi", "funzione")
+    if not 1 <= secondi <= dinamica.SECONDI_MAX:
+        raise ErroreComando(f"scansioni.fuzz: secondi: given {secondi}, accepted: da 1 a {dinamica.SECONDI_MAX}",
+                            "secondi")
+    if not attese or any(not dinamica._ECCEZIONE.fullmatch(n) for n in attese):
+        raise ErroreComando(f"scansioni.fuzz: eccezioni_attese: given {_json(p.get('eccezioni_attese'))}, accepted: "
+                            "nomi di eccezioni separati da virgola, es. ValueError,json.JSONDecodeError",
+                            "eccezioni_attese")
+    if p.get("mostra"):
+        cartella = Path("<cartella provvisoria>")
+        cmd = dinamica.comando_fuzz(project_python(ctx.dati), cartella / "tcv_prova_fuzz.py", cartella, secondi)
+        return {"text": "mostrato comando " + " ".join(cmd) + f" funzione={p['funzione']}: niente lanciato",
+                "data": {"comando": cmd, "funzione": p["funzione"], "ingresso": ingresso, "eccezioni_attese": attese}}
+    try:
+        run_, findings, caso = dinamica.fuzz(ctx.dati, p["funzione"], secondi, ingresso, attese)
+    except dinamica.ErroreDinamica as exc:
+        raise ErroreComando(f"scansioni.fuzz: {exc}") from None
+    return _dinamica_nel_report(ctx, "scansioni.fuzz", run_, findings, caso,
+                                f"eseguito fuzzing {p['funzione']} secondi={secondi}")
 
 
 def _scansioni_elenco(ctx, p):
@@ -1602,6 +1724,8 @@ def _impostazioni_cambia(ctx, p):
         if nome == "soglia_complessita" and not 1 <= valore <= 1000:
             raise ErroreComando(f"settings.cambia: soglia_complessita: given {valore}, accepted: da 1 a 1000",
                                 nome)
+        if nome == "todo_giorni" and not 1 <= valore <= 36500:
+            raise ErroreComando(f"settings.cambia: todo_giorni: given {valore}, accepted: da 1 a 36500", nome)
         testo = unset_value(testo, sez, chiave) if nome == "soglia" and valore == "none" \
             else set_value(testo, sez, chiave, valore)
     if p:
@@ -1739,11 +1863,17 @@ definisci("scansioni.esegui", summary="analizza il progetto e salva report, risu
               "cambiati": {"type": "string", "help": "solo i file cambiati rispetto a questo riferimento Git "
                                                       "(HEAD = modifiche non committate, origin/main = il ramo)"},
               "in_stage": {"type": "boolean", "help": "solo i file nell'area di stage (il prossimo commit)"},
+              "verifica_segreti": {"type": "boolean", "help": "trufflehog chiede ai servizi se i segreti trovati "
+                                                              "funzionano ancora (manda loro i segreti)"},
+              "immagini": {"type": "string", "help": "immagini Docker gia' costruite da analizzare con trivy "
+                                                     "image, separate da virgola (serve Docker)"},
           },
           example={"strumenti": "supplychain,secrets", "confronta": True}, run=_scansioni_esegui,
           notes="Lancia gli strumenti installati: può durare minuti. Con --dry-run analizza e non scrive niente. "
                "Nello stesso script $last è la scansione nuova. Con cambiati o in_stage la scansione è "
-               "parziale: i risultati sostituiscono quelli salvati e non entra nello storico.")
+               "parziale: i risultati sostituiscono quelli salvati e non entra nello storico. verifica_segreti "
+               "manda i segreti trovati ai servizi per sapere se funzionano ancora: chiedere prima alla persona; "
+               "con non_fidato non si fa. immagini senza Docker: lo strumento trivy-immagini dice che manca.")
 definisci("scansioni.verifica", summary="analizza confrontando con la volta prima e dice cosa guardare e cosa manca",
           params={
               "claude": {"type": "boolean", "help": "fa giudicare a Claude i risultati da rivedere (costa)"},
@@ -1753,6 +1883,37 @@ definisci("scansioni.verifica", summary="analizza confrontando con la volta prim
           example={}, run=_scansioni_verifica,
           notes="Come scansioni.esegui con confronta=true e i formati html, md e review, piu' gli strumenti utili "
                "che mancano (si scaricano con strumenti.scarica) e i 10 risultati piu' urgenti in dati.da_guardare.")
+definisci("scansioni.dast", summary="prova dal vivo un sito o un'app web con ZAP baseline (passiva) e mette gli avvisi nel report",
+          params={
+              "indirizzo": {"type": "string", "required": True,
+                            "help": "l'indirizzo da provare, es. http://localhost:3000 (solo siti propri)"},
+              "minuti": {"type": "integer", "help": "minuti di visita delle pagine (default 1, da 1 a 60)"},
+              "mostra": {"type": "boolean", "help": "mostra il comando docker che lancerebbe, senza lanciarlo"},
+          },
+          example={"indirizzo": "http://localhost:3000", "mostra": True}, run=_scansioni_dast,
+          notes="Serve Docker: ZAP gira nell'immagine ufficiale ghcr.io/zaproxy/zaproxy:stable (scaricata da "
+               "Docker la prima volta); senza Docker il comando lo dice e non fa niente. Visita l'indirizzo e "
+               "guarda le risposte senza attaccare; localhost diventa host.docker.internal. Gli avvisi entrano nel "
+               f"report ({REPORT_DIR}/report.json) al posto di quelli di ZAP della volta prima, come strumento zap; "
+               "non entra nello storico. Con --dry-run la scansione si fa ma il report non cambia.")
+definisci("scansioni.fuzz", summary="prova una funzione Python di lettura dati con atheris per N secondi",
+          params={
+              "funzione": {"type": "string", "required": True,
+                           "help": "modulo:funzione, es. mioprogetto.lettore:leggi (riceve un testo o dei byte)"},
+              "secondi": {"type": "integer", "help": "quanto dura la prova (default 60, da 1 a 3600)"},
+              "ingresso": {"type": "string", "values": ["testo", "bytes"],
+                           "help": "cosa riceve la funzione (default testo)"},
+              "eccezioni_attese": {"type": "string",
+                                   "help": "errori previsti per un dato sbagliato, separati da virgola "
+                                           "(default ValueError)"},
+              "mostra": {"type": "boolean", "help": "mostra il comando che lancerebbe, senza lanciarlo"},
+          },
+          example={"funzione": "mioprogetto.lettore:leggi", "secondi": 30, "mostra": True}, run=_scansioni_fuzz,
+          notes="ESEGUE il codice del progetto in un processo separato: mai per un progetto non fidato ([scan] "
+               "untrusted o TCV_UNTRUSTED). atheris non gira su Windows (va lanciato da WSL, Linux o macOS) e va "
+               "installato nell'ambiente del progetto (pip install atheris). Un'eccezione non prevista, un dato che "
+               "blocca la funzione oltre 10 secondi o le fa usare piu' di 2 GB diventano risultati dello strumento "
+               f"fuzz nel report; il dato che lo riproduce va in {REPORT_DIR}/fuzz/. Non entra nello storico.")
 definisci("scansioni.list", summary="le scansioni registrate, dalla piu' vecchia",
           params={}, example={}, run=_scansioni_elenco, read=True, fields=CAMPI_SCANSIONI,
           notes="nome = data della scansione (UTC)")
@@ -1899,13 +2060,22 @@ definisci("correzioni.applica_ai", summary="applica ai file del progetto le corr
           example={"correzioni": "tutte"}, run=_correzioni_applica_ai,
           notes="Una correzione si applica solo se il file e' identico a quando e' stata provata; altrimenti si "
                "salta (rilanciare correzioni.proponi_ai). Provare prima con --dry-run.")
+definisci("verdetti.condivisi", summary="i falsi positivi imparati da tutti i progetti (stesso strumento, regola e "
+                                              "riga di codice)",
+          params={}, example={}, run=_verdetti_condivisi, read=True, fields=CAMPI_CONDIVISI,
+          notes="Un verdetto false_positive di qualunque progetto insegna lo schema: lo stesso codice negli altri file "
+               "e progetti diventa \"probabile falso positivo\" (un gradino in meno, mai nascosto). I segreti e le "
+               "dipendenze non si imparano. L'elenco sta in verdetti-condivisi.json nella cartella di TCV; per "
+               "dimenticare uno schema si toglie da li'.")
 definisci("progetti.list", summary="i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica",
           params={}, example={}, run=_progetti_elenco, read=True, fields=CAMPI_PROGETTI,
           notes="L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "
                "gravi = problemi di sicurezza critical o high attivi.")
 definisci("progetti.read", summary="un progetto: dove sta e i numeri della sua ultima verifica",
           params={"progetto": _ref("progetto", "id, nome o inizio dell'id")},
-          example={"progetto": "THE-QUANT"}, run=_progetti_leggi, read=True)
+          example={"progetto": "THE-QUANT"}, run=_progetti_leggi, read=True,
+          notes="dati = la cartella da dare a --data per i suoi risultati, verdetti e scansioni (per una cartella "
+               "con i report fuori e' nella cartella di TCV; impostazioni e correzioni vogliono invece percorso).")
 definisci("progetti.aggiungi", summary="aggiunge un progetto: una cartella o un repository GitHub",
           params={"sorgente": {"type": "string", "required": True,
                                   "help": "percorso di una cartella oppure github:proprietario/nome"},

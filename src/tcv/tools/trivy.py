@@ -5,8 +5,8 @@ from pathlib import Path
 
 from tcv.config import Config
 from tcv.context import ProjectContext
-from tcv.models import Category, Finding, Severity
-from tcv.runner import first_line, run
+from tcv.models import Category, Finding, Severity, ToolRun, ToolState
+from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 
 
@@ -102,3 +102,77 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
                 line=cause.get("StartLine") or None,
             ))
     return out
+
+
+# ------------------------------------------------------------ immagini Docker
+def docker_assente(cosa: str) -> str:
+    """Perche' Docker non si puo' usare ("" se si puo'): non installato, o installato ma spento."""
+    docker = which("docker")
+    if not docker:
+        return (f"Docker non c'e' su questo computer: {cosa} non si puo' fare (serve Docker; installare Docker "
+                "Desktop e rilanciare)")
+    res = run([docker, "info", "--format", "{{.ServerVersion}}"], timeout=60)
+    if res.returncode != 0 or not res.stdout.strip():
+        return f"Docker c'e' ma non risponde (Docker Desktop non e' avviato?): {cosa} non si puo' fare"
+    return ""
+
+
+def parse_immagine(testo: str, immagine: str, ctx: ProjectContext) -> list[Finding]:
+    """Le vulnerabilita' di un'immagine: non sono in un file del progetto, quindi niente percorso e il nome
+    dell'immagine (con il pezzo dove sta il pacchetto: sistema o libreria) nel messaggio."""
+    try:
+        dati = json.loads(testo)
+    except json.JSONDecodeError as exc:
+        raise ToolFailure(f"output non JSON: {exc}") from exc
+    out = []
+    for result in dati.get("Results") or []:
+        dove = str(result.get("Target") or "")
+        for f in parse(json.dumps({"Results": [result]}), ctx):
+            f.tool, f.path = "trivy-immagini", None
+            f.message = f"immagine {immagine}" + (f" ({dove})" if dove and dove != immagine else "") + ": " + f.message
+            out.append(f)
+    return out
+
+
+class TrivyImmagini(Tool):
+    name = "trivy-immagini"
+    description = ("Immagini Docker gia' costruite (trivy image): vulnerabilita' dei pacchetti dentro l'immagine; "
+                   "solo per le immagini indicate ([trivy] immagini o --immagini), serve Docker")
+    executables = ("trivy",)
+    install = Trivy.install
+    _immagini: list[str] = []
+
+    def execute(self, ctx, cfg, workdir, cache=None):
+        # applicable() non riceve la configurazione: prima le immagini, poi se Docker c'e' (senza: si dice e si va avanti)
+        self._immagini = list(cfg.trivy_immagini)
+        if self._immagini and self.name not in cfg.disable:
+            motivo = docker_assente(f"l'analisi delle immagini {', '.join(self._immagini)}")
+            if motivo:
+                return ToolRun(self.name, ToolState.SKIPPED, motivo)
+        return super().execute(ctx, cfg, workdir)
+
+    def applicable(self, ctx: ProjectContext):
+        if not self._immagini:
+            return False, "nessuna immagine indicata ([trivy] immagini in .tcv.toml o --immagini)"
+        return True, ""
+
+    def relevant(self, ctx: ProjectContext) -> bool:
+        return True  # l'immagine non e' un file del progetto
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        out: list[Finding] = []
+        errori = []
+        for i, immagine in enumerate(self._immagini):
+            file = workdir / f"immagine-{i}.json"
+            res = run([exe, "image", "--image-src", "docker", "--scanners", "vuln", "--format", "json",
+                       "--output", str(file), "--quiet", immagine], cwd=ctx.root, timeout=cfg.timeout)
+            if res.timed_out:
+                errori.append(f"{immagine}: timeout")
+            elif res.returncode != 0 or not file.exists():
+                errori.append(f"{immagine}: {first_line(res.stderr) or f'exit code {res.returncode}'}"[:200])
+            else:
+                out += parse_immagine(file.read_text(encoding="utf-8"), immagine, ctx)
+        if errori and len(errori) == len(self._immagini):
+            raise ToolFailure("; ".join(errori))
+        fatte = len(self._immagini) - len(errori)
+        return out, f"{fatte} immagini analizzate" + (f"; non analizzate: {'; '.join(errori)}" if errori else "")

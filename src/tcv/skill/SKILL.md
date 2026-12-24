@@ -96,7 +96,9 @@ THE COMMAND. Per i programmi con un motore TCV non tocca mai quello acceso della
 
 Oltre al codice sorgente (Python, JS/TS, Rust, Go, C/C++, Java, Kotlin, Swift, C#, PHP, Ruby, shell, MQL degli Expert
 Advisor) TCV legge i programmi compilati nel progetto (`binari`: protezioni, firma, funzioni pericolose; `capa`: il
-codice macchina, file fino a 10 MB) e i workflow di GitHub Actions (`zizmor`). Il codice generato o minificato e i
+codice macchina, file fino a 10 MB), anche quelli di macOS (Mach-O), gli archivi nel repository (`archivi`: zip, jar,
+tar.gz aperti in memoria; manifest delle app `.apk` e `Info.plist` delle `.ipa`), i manifest Kubernetes e i chart Helm
+(`kube-linter`) e i workflow di GitHub Actions (`zizmor`). Il codice generato o minificato e i
 falsi allarmi noti scendono a info con il perche' nelle note: leggi le note prima di giudicare un risultato.
 
 ### Domande sui risultati
@@ -110,5 +112,8 @@ viste `risultati`, `percorsi`, `verdetti`, `scansioni` in sola lettura (dettagli
 - Un progetto scaricato o di altri: aggiungi `--untrusted` (non esegue il suo codice).
 - `tcv verifica --claude`, `tcv review auto` e `verdetti.automatici` mandano il codice ad Anthropic e costano: qui non
   servono (il revisore sei tu); usali solo se l'utente lo chiede.
+- `--verifica-segreti` (trufflehog chiede ai servizi se i segreti funzionano ancora, quindi glieli manda),
+  `tcv dast` (ZAP su un sito, serve Docker) e `tcv fuzz` (esegue il codice del progetto, non su Windows): solo se
+  l'utente lo chiede.
 - Uscite lunghe: `--json`, `--fields a,b`, `--limit n`.
 - In PowerShell `$last` va tra apici singoli; liste e oggetti meglio con `--params-file`.

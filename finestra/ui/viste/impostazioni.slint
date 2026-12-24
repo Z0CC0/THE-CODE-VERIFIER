@@ -1,0 +1,136 @@
+// LE IMPOSTAZIONI essenziali del progetto scelto (`settings.read`, `settings.cambia`, l'hook Git) e i
+// progetti seguiti (`progetti.aggiungi`, `progetti.togli`). Le schede e le righe di THE QUANT.
+import { Tema } from "../tema.slint";
+import { Stato, StatoImpostazioni } from "../stato.slint";
+import { Testata, Corpo, Bottone, Leva, Segmenti, CampoScritto, Scheda, Riga, Avanzamento, Conferma, Etichetta } from "../comuni.slint";
+
+export component VistaImpostazioni inherits Rectangle {
+    property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
+    VerticalLayout {
+        Testata {
+            titolo: "IMPOSTAZIONI";
+            destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : "";
+            nota: "Le scelte di .tcv.toml del progetto scelto (i commenti del file restano) e i progetti che TCV segue.";
+        }
+        if StatoImpostazioni.caricando: Avanzamento { quota: -1; height: 2px; }
+        Corpo {
+            alto: dentro.preferred-height;
+            dentro := VerticalLayout {
+                padding: 24px;
+                padding-top: 18px;
+                spacing: 14px;
+                alignment: start;
+
+                if root.con-progetto && StatoImpostazioni.letto: HorizontalLayout { alignment: start; Scheda {
+                    width: min(894px, root.width - 48px);
+                    etichetta: "IL CONTROLLO";
+                    Riga {
+                        prima: true;
+                        titolo: "Soglia";
+                        spiega: "La gravità che fa fallire tcv scan (e la CI); none = mai.";
+                        Segmenti {
+                            voci: ["critical", "high", "medium", "low", "info", "none"];
+                            scelta: StatoImpostazioni.soglia;
+                            scelta-cambiata(i) => {
+                                StatoImpostazioni.cambia("soglia", i == 0 ? "critical" : i == 1 ? "high" : i == 2 ? "medium" : i == 3 ? "low" : i == 4 ? "info" : "none");
+                            }
+                        }
+                    }
+                    Riga {
+                        titolo: "Solo i problemi nuovi";
+                        spiega: "Con un confronto, la soglia guarda solo ciò che è nuovo rispetto alla volta prima.";
+                        Leva { accesa: StatoImpostazioni.solo-nuovi; cambiata(v) => { StatoImpostazioni.cambia("solo_nuovi", v ? "true" : "false"); } }
+                    }
+                    Riga {
+                        titolo: "Riusa i risultati";
+                        spiega: "Se nessun file è cambiato, la verifica riusa i risultati della volta prima (cache).";
+                        Leva { accesa: StatoImpostazioni.cache; cambiata(v) => { StatoImpostazioni.cambia("cache", v ? "true" : "false"); } }
+                    }
+                    Riga {
+                        titolo: "Chiedi a PyPI e npm";
+                        spiega: "Controlla le dipendenze anche in rete: pacchetti nuovi, deprecati, abbandonati.";
+                        Leva { accesa: StatoImpostazioni.online; cambiata(v) => { StatoImpostazioni.cambia("dipendenze_online", v ? "true" : "false"); } }
+                    }
+                    Riga {
+                        titolo: "Esegui i test del progetto";
+                        spiega: "I test eseguono il codice del progetto: accenderlo solo per i progetti di cui ti fidi.";
+                        colore-spiega: StatoImpostazioni.test ? Tema.giallo : Tema.testo-fioco;
+                        Leva { accesa: StatoImpostazioni.test; cambiata(v) => { StatoImpostazioni.cambia("test", v ? "true" : "false"); } }
+                    }
+                    Riga {
+                        titolo: "Tempo massimo per strumento";
+                        spiega: "In secondi, da 10 a 86400. Invio per salvare.";
+                        CampoScritto {
+                            width: 120px;
+                            numero: true;
+                            testo <=> StatoImpostazioni.timeout;
+                            inviato(t) => { StatoImpostazioni.cambia("timeout", t); }
+                        }
+                    }
+                    Riga {
+                        titolo: "Cartelle escluse";
+                        spiega: "Separate da virgola; una cartella finisce con /, es. vendor/, build/. Invio per salvare.";
+                        CampoScritto {
+                            width: 300px;
+                            testo <=> StatoImpostazioni.escludi;
+                            segnaposto: "vendor/, build/";
+                            inviato(t) => { StatoImpostazioni.cambia("escludi", t); }
+                        }
+                    }
+                    Riga {
+                        titolo: "Hook Git";
+                        spiega: StatoImpostazioni.git ? "Blocca i commit con nuovi problemi di sicurezza gravi (high o più). Saltarlo una volta: git commit --no-verify." : "Il progetto non è un repository Git.";
+                        Leva { accesa: StatoImpostazioni.hook; spenta: !StatoImpostazioni.git; cambiata(v) => { StatoImpostazioni.hook-cambia(v); } }
+                    }
+                    if StatoImpostazioni.avvisi != "": Riga { spiega: StatoImpostazioni.avvisi; colore-spiega: Tema.giallo; }
+                    Riga { spiega: StatoImpostazioni.file; colore-spiega: Tema.testo-spento; }
+                    if Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length && Stato.progetti[Stato.scelto].clone: Riga {
+                        spiega: "È la copia di TCV di un repository GitHub: le scelte valgono per le verifiche fatte da TCV, ma un .tcv.toml che il repository ha già torna com'era a ogni verifica.";
+                        colore-spiega: Tema.giallo;
+                    }
+                } }
+
+                HorizontalLayout { alignment: start; Scheda {
+                    width: min(894px, root.width - 48px);
+                    etichetta: "I PROGETTI SEGUITI";
+                    Riga {
+                        prima: true;
+                        titolo: "Aggiungi un progetto";
+                        spiega: "Una cartella del computer, oppure github:proprietario/nome (si clona alla prima verifica).";
+                        HorizontalLayout {
+                            spacing: 10px;
+                            CampoScritto {
+                                width: 320px;
+                                testo <=> StatoImpostazioni.sorgente;
+                                segnaposto: "github:Z0CC0/THE-QUANT";
+                                inviato(t) => { StatoImpostazioni.aggiungi(); }
+                            }
+                            Bottone { testo: "AGGIUNGI"; premuto => { StatoImpostazioni.aggiungi(); } }
+                        }
+                    }
+                    for p[i] in Stato.progetti: Riga {
+                        titolo: p.nome;
+                        spiega: p.sorgente;
+                        Bottone {
+                            testo: "TOGLI";
+                            secondario: true;
+                            detto: "Lo toglie dall'elenco: i suoi file e i report restano";
+                            premuto => { StatoImpostazioni.da-togliere = i; }
+                        }
+                    }
+                } }
+            }
+        }
+    }
+}
+
+/// SOPRA LA VISTA: la domanda prima di togliere un progetto dall'elenco.
+export component SopraImpostazioni inherits Rectangle {
+    if StatoImpostazioni.da-togliere >= 0 && StatoImpostazioni.da-togliere < Stato.progetti.length: Conferma {
+        titolo: "Togliere " + Stato.progetti[StatoImpostazioni.da-togliere].nome + " dall'elenco?";
+        testo: "TCV non lo seguirà più. I suoi file e i report restano dove sono; si riaggiunge quando vuoi.";
+        si: "TOGLI";
+        fatto => { StatoImpostazioni.togli(); }
+        annullato => { StatoImpostazioni.da-togliere = -1; }
+    }
+}

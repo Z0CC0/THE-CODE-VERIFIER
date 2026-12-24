@@ -373,7 +373,8 @@ def test_commands_describe_irreversibili(dati, capsys):
     assert cli(["commands"]) == 0
     out = _io(capsys)[0].splitlines()
     assert "!verdetti.elimina  toglie un verdetto: il risultato torna da rivedere" in out
-    assert out[-1] == "Not commands (a person is needed): installare gli strumenti di sistema, guardare il report"
+    assert out[-1] == ("Not commands (a person is needed): installare gli strumenti di sistema, guardare il report, "
+                       "usare la finestra")
     assert cli(["commands", "--json"]) == 0
     tutti = json.loads(_io(capsys)[0])
     el = next(c for c in tutti if c["id"] == "verdetti.list")

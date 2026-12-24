@@ -1,0 +1,166 @@
+// CIO' CHE LA FINESTRA SA, e cio' che chiede: lo scrive e lo ascolta il Rust (`src/`).
+// L'interfaccia non decide niente da sola: ogni dato arriva da un comando di tcv, e ogni bottone
+// chiede al Rust di lanciarne uno (la tabella dei bottoni e' in `src/bottoni.rs`).
+
+/// Un progetto seguito, come lo danno `progetti.list` e `progetti.read`.
+export struct Progetto {
+    id: string,
+    nome: string,
+    sorgente: string,
+    sicurezza: int,         // -1 = mai verificato
+    difetti: int,
+    gravi: string,
+    attivi: string,
+    nuovi: string,
+    da-rivedere: string,
+    correggibili: int,
+    verificato: string,     // «24/12 11:33» o «mai»
+    copertura: string,
+    andamento: string,      // i comandi di un tracciato largo 90 e alto 22 (vuoto con meno di due punti)
+    cambio: string,         // «+3», «-1» o vuoto
+    peggiora: bool,         // il punteggio di sicurezza e' sceso dall'ultima volta
+    clone: bool,            // un repository GitHub clonato da TCV nella sua cartella
+}
+
+/// Uno dei primi problemi del progetto piu' a rischio.
+export struct Problema { gravita: string, dove: string, messaggio: string }
+
+export global Stato {
+    // dove siamo: cruscotto | verifica | risultati | correzioni | impostazioni
+    in-out property <string> vista: "cruscotto";
+    callback chiudi();
+    in property <string> versione;
+    in property <string> guasto;              // tcv non si lancia: cosa manca
+    in property <string> messaggio;           // l'esito dell'ultimo comando lanciato da un bottone
+    in property <bool> messaggio-errore;      // vero = il comando ha rifiutato (rosso)
+    callback togli-messaggio();
+    // i progetti, dal piu' a rischio
+    in property <[Progetto]> progetti;
+    in property <[string]> nomi;
+    in property <int> scelto: -1;             // il progetto delle viste di un progetto (indice in `progetti`)
+    in property <bool> caricando;
+    in property <string> riassunto;
+    in property <[Problema]> primi;
+    in property <string> tot-gravi: "—";
+    in property <string> tot-da-rivedere: "—";
+    in property <string> tot-correggibili: "—";
+    callback scegli(int);                     // sceglie un progetto
+    callback apri(int);                       // lo sceglie e apre i suoi risultati
+    callback rileggi();
+    callback apri-report();                   // il report HTML nel browser (non e' un comando)
+    callback vista-cambiata(string);
+    public function vai(v: string) {
+        self.vista = v;
+        self.vista-cambiata(v);
+    }
+}
+
+/// Com'e' andata la verifica di un progetto.
+export struct Esito { nome: string, testo: string, tipo: int, tempo: string }   // tipo: 0 fatto, 1 invariato, 2 errore
+
+export global StatoVerifica {
+    in-out property <int> modo;               // 0 tutti i progetti, 1 uno
+    in-out property <int> progetto;           // con un progetto solo: quale (indice in Stato.progetti)
+    in-out property <bool> tutto;             // anche gli invariati
+    in property <bool> in-corso;
+    in property <bool> fermando;
+    in property <int> fatti;
+    in property <int> totali;
+    in property <string> corrente;
+    in property <string> tempo;
+    in property <[Esito]> esiti;
+    callback avvia();
+    callback ferma();
+}
+
+/// Un risultato nella lista.
+export struct Risultato {
+    id: string,
+    nome: string,
+    gravita: string,
+    categoria: string,
+    messaggio: string,
+    nuovo: bool,
+    soppresso: bool,
+    verdetto: string,
+}
+
+/// Una riga del codice attorno a un risultato; `segnata` e' la riga del risultato.
+export struct RigaCodice { n: string, testo: string, segnata: bool }
+
+/// Un passo del percorso dei dati, dall'origine al punto pericoloso.
+export struct Passo { dove: string, testo: string }
+
+export global StatoRisultati {
+    in property <[Risultato]> risultati;
+    in property <bool> caricando;
+    in property <string> conteggio;
+    in-out property <int> stato;              // 0 attivi, 1 soppressi, 2 tutti
+    in-out property <int> gravita;            // 0 tutte, poi critical, high, medium, low
+    in-out property <bool> da-rivedere;
+    in-out property <bool> nuovi;
+    callback filtri-cambiati();
+    in-out property <int> scelto: -1;
+    callback scegli(int);
+    // il risultato aperto
+    in property <bool> dettaglio;
+    in property <string> d-nome;
+    in property <string> d-gravita;
+    in property <string> d-categoria;
+    in property <string> d-messaggio;
+    in property <string> d-dove;
+    in property <string> d-strumento;
+    in property <string> d-note;
+    in property <string> d-altro;
+    in property <[RigaCodice]> codice;
+    in property <[Passo]> passi;
+    in property <string> verdetto;            // quello salvato: confirmed, false_positive, uncertain o vuoto
+    in property <string> verdetto-motivo;
+    in property <string> verdetto-chi;
+    in-out property <string> motivo;
+    in property <bool> lavora;
+    callback giudica(string);
+    in-out property <bool> chiede-togli;
+    callback togli();
+}
+
+/// Una correzione proposta da `correzioni.list`.
+export struct Correzione { id: string, dove: string, regola: string, prima: string, dopo: string, scelta: bool }
+
+export global StatoCorrezioni {
+    in property <[Correzione]> correzioni;
+    in property <[string]> note;
+    in property <bool> cercate;
+    in property <bool> caricando;
+    in property <bool> applicando;
+    in property <int> scelte;
+    in property <string> esito;
+    callback cerca();
+    callback scegli(int, bool);
+    callback tutte(bool);
+    in-out property <bool> chiede-applica;
+    callback applica();
+}
+
+export global StatoImpostazioni {
+    in property <bool> letto;
+    in property <bool> caricando;
+    in property <int> soglia;                 // indice in critical, high, medium, low, info, none
+    in property <bool> solo-nuovi;
+    in property <bool> cache;
+    in property <bool> online;
+    in property <bool> test;
+    in property <bool> git;
+    in property <bool> hook;
+    in-out property <string> timeout;
+    in-out property <string> escludi;
+    in property <string> file;
+    in property <string> avvisi;
+    callback cambia(string, string);          // nome dell'impostazione, valore scritto
+    callback hook-cambia(bool);
+    // i progetti seguiti
+    in-out property <string> sorgente;
+    callback aggiungi();
+    in-out property <int> da-togliere: -1;
+    callback togli();
+}

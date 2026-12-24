@@ -40,6 +40,10 @@ ANALYZED_LANGUAGES = {"python", "rust", "javascript", "typescript", "go", "java"
                       "shell", "swift", "kotlin", "mql"}
 
 _TEST_DIR_NAMES = {"tests", "test", "testing", "__tests__", "spec", "collaudi", "collaudo"}
+# codice che non arriva a chi usa il programma: esempi, dati dei collaudi, documentazione, prove di velocita'
+_ESEMPI_DIR_NAMES = {"fixtures", "fixture", "examples", "example", "samples", "sample", "docs", "doc", "demo",
+                     "demos", "testdata", "test-data", "test_data", "esempi", "esempio", "benchmarks", "benchmark",
+                     "__fixtures__", "__mocks__", "mocks", "stories", "storybook"}
 _TEST_FILE_RE = re.compile(
     r"(^test_.*\.py$|.*_test\.py$|^conftest\.py$|.*\.(test|spec)\.[jt]sx?$|.*_test\.go$)"
 )
@@ -145,6 +149,14 @@ class ProjectContext:
         if any(part.lower() in _TEST_DIR_NAMES for part in parts[:-1]):
             return True
         return bool(_TEST_FILE_RE.match(parts[-1])) if parts else False
+
+    @staticmethod
+    def is_example_path(path: str | None) -> bool:
+        if not path:
+            return False
+        parts = PurePosixPath(path).parts
+        return any(part.lower() in _ESEMPI_DIR_NAMES for part in parts[:-1]) or \
+            bool(re.search(r"\.(?:stories|example|sample)\.\w+$", parts[-1] if parts else "", re.I))
 
 
 def _excluded(rel: str, patterns: list[str]) -> bool:

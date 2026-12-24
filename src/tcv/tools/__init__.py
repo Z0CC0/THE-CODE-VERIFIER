@@ -10,9 +10,11 @@ from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
 from tcv.tools.complexity import Complexity
 from tcv.tools.configurazioni import Configurazioni
+from tcv.tools.crittografia import Crittografia
 from tcv.tools.csharp import CSharp
 from tcv.tools.electron import Electron
 from tcv.tools.dependencies import Dependencies
+from tcv.tools.discord import Discord
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
 from tcv.tools.flow import Flow
@@ -36,11 +38,13 @@ from tcv.tools.secrets import Secrets
 from tcv.tools.semgrep import Opengrep
 from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
+from tcv.tools.tauri import Tauri
 from tcv.tools.tests_runner import Tests
 from tcv.tools.trading import Trading
 from tcv.tools.trivy import Trivy, TrivyImmagini
 from tcv.tools.trufflehog import Trufflehog
 from tcv.tools.typescript import Tsc
+from tcv.tools.web import Web
 from tcv.tools.zizmor import Zizmor
 
 PLUGIN_GROUP = "tcv.tools"
@@ -63,8 +67,8 @@ def builtin_tools() -> list[Tool]:
         Trufflehog(), TrivyImmagini(),
         # built-in
         Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
-        Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Guida(),
-        Archivi(),
+        Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(), Discord(),
+        Web(), Crittografia(), Guida(), Archivi(),
         # project test suite (opt-in)
         Tests(),
     ]

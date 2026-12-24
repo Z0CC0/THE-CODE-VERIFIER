@@ -1,0 +1,394 @@
+"""Strumento interno `tauri`: le impostazioni di sicurezza delle app Tauri, versione 1 e 2.
+
+La pagina di un'app Tauri parla con il computer attraverso le API e i comandi che la
+configurazione le concede. Se nella pagina finisce uno script estraneo (un XSS, un sito
+remoto caricato nella finestra) usa gli stessi permessi. Si guarda:
+
+- v1 (`tauri.conf.json` > `tauri`): allowlist con `all: true`, scope del filesystem o del
+  protocollo asset su tutto il disco o la cartella utente, comandi della shell con argomenti
+  liberi (soprattutto interpreti come cmd, powershell, sh), `shell.open` con un'espressione
+  che accetta tutto, scope `http` con `*`, `dangerousRemoteDomainIpcAccess`;
+- v2 (`app` e le capability in `capabilities/*.json|toml` o dentro la configurazione):
+  permessi del filesystem sulla cartella utente o con scope ampio, `shell:allow-execute`/
+  `allow-spawn` con argomenti liberi, scope `http` con `*`, pagine remote (`remote.urls`)
+  che ricevono i permessi;
+- per tutte e due: CSP assente o `null`, `dangerousDisableAssetCspModification`,
+  `withGlobalTauri`, devtools nelle build di rilascio (feature `devtools` in Cargo.toml).
+
+La CSP di Tauri vale per le pagine dell'app: se le finestre caricano solo siti esterni la
+mancanza diventa una nota informativa.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from pathlib import Path, PurePosixPath
+
+from tcv.config import Config
+from tcv.context import ProjectContext
+from tcv.models import Category, Finding, Severity
+from tcv.tools.base import Tool
+from tcv.tools.configurazioni import senza_commenti
+from tcv.tools.sorgente import leggi
+
+_CONF = re.compile(r"^(?:tauri(?:\.(?:windows|macos|linux|android|ios))?\.conf\.json5?"
+                   r"|Tauri(?:\.(?:windows|macos|linux|android|ios))?\.toml)$")
+_INTERPRETI = {"sh", "bash", "zsh", "fish", "dash", "cmd", "powershell", "pwsh", "python", "python3", "py", "node",
+               "perl", "ruby", "wscript", "cscript", "osascript", "env", "deno", "bun"}
+_VALIDATORE_LARGO = {".*", ".+", "^.*$", "^.+$", "\\S+", "\\S*", "[\\s\\S]*", "[\\s\\S]+", "^\\S+$"}
+_PERMESSI_FORTI = re.compile(r"^(?:fs|shell|process|http|opener|updater|sql|store|os|cli|dialog):", re.I)
+
+
+def _norm(k: str) -> str:
+    return k.replace("-", "").replace("_", "").lower()
+
+
+def _get(d, *chiavi):
+    """d[k1][k2]... senza badare a maiuscole, trattini e trattini bassi (Tauri.toml usa il kebab-case)."""
+    for k in chiavi:
+        if not isinstance(d, dict):
+            return None
+        d = next((v for kk, v in d.items() if isinstance(kk, str) and _norm(kk) == _norm(k)), None)
+    return d
+
+
+def _ha(d, chiave: str) -> bool:
+    return isinstance(d, dict) and any(isinstance(k, str) and _norm(k) == _norm(chiave) for k in d)
+
+
+def carica(rel: str, testo: str) -> dict | None:
+    if rel.lower().endswith(".toml"):
+        try:
+            return tomllib.loads(testo)
+        except tomllib.TOMLDecodeError:
+            return None
+    for t in (testo, senza_commenti(testo)):
+        try:
+            dati = json.loads(t)
+            return dati if isinstance(dati, dict) else None
+        except ValueError:
+            continue
+    return None
+
+
+def _riga_di(testo: str, chiave: str, valore: str | None = None) -> int | None:
+    """La riga dove compare la chiave (scritta in camelCase o kebab-case), o il valore se dato."""
+    if valore is not None:
+        i = testo.find(valore)
+        if i >= 0:
+            return testo.count("\n", 0, i) + 1
+    kebab = re.sub(r"(?<=[a-z])([A-Z])", lambda m: "-" + m.group(1).lower(), chiave)
+    m = re.search(rf"[\"']?(?:{re.escape(chiave)}|{re.escape(kebab)})[\"']?\s*[:=]", testo)
+    return testo.count("\n", 0, m.start()) + 1 if m else None
+
+
+def _scope(valore) -> list[str]:
+    """I percorsi permessi di uno scope: un elenco, oppure {allow: [...]}, con voci testo o {path|url: ...}."""
+    if isinstance(valore, dict):
+        valore = valore.get("allow")
+    out = []
+    for v in valore if isinstance(valore, list) else []:
+        if isinstance(v, str):
+            out.append(v)
+        elif isinstance(v, dict):
+            out += [str(v[k]) for k in ("path", "url") if isinstance(v.get(k), str)]
+    return out
+
+
+def percorso_largo(p: str) -> bool:
+    """`**`, `/**`, `C:/**`, `$HOME/**`, `$HOME/*`...: tutto il disco o tutta la cartella dell'utente."""
+    q = p.strip().replace("\\", "/")
+    return bool(re.fullmatch(r"(?:\$HOME|~|/|[A-Za-z]:/?|/home/[^/]+|/Users/[^/]+|C:/Users/[^/]+)?/?\*\*?(?:/\*+)*/?",
+                             q, re.I))
+
+
+def url_largo(u: str) -> bool:
+    """`*`, `https://*`, `https://**`, `http://*/*`, `*://*`...: qualsiasi sito."""
+    q = u.strip()
+    return bool(re.fullmatch(r"\*+|(?:\*|https?|wss?)://\*+(?:[:/].*)?", q, re.I))
+
+
+def _comando_largo(voce: dict) -> Severity | None:
+    """Una voce dello scope della shell: HIGH se un interprete accetta argomenti liberi, MEDIUM se un
+    altro programma li accetta, None se gli argomenti sono fissi o controllati."""
+    if not isinstance(voce, dict):
+        return None
+    cmd = str(voce.get("cmd") or voce.get("name") or "")
+    prog = PurePosixPath(cmd.replace("\\", "/")).name.lower().removesuffix(".exe")
+    args = voce.get("args")
+    liberi = args is True or (isinstance(args, list) and any(
+        isinstance(a, dict) and str(a.get("validator", "")) in _VALIDATORE_LARGO for a in args))
+    if not liberi or voce.get("sidecar") is True:
+        return None
+    return Severity.HIGH if prog in _INTERPRETI else Severity.MEDIUM
+
+
+class _Analisi:
+    def __init__(self, rel: str, testo: str):
+        self.rel, self.testo = rel, testo
+        self.out: list[Finding] = []
+        self.poteri = False  # la pagina ha permessi che toccano il computer
+
+    def f(self, regola, msg, sev, riga=None, cwe=None, rel=None):
+        self.out.append(Finding(tool="tauri", rule_id=f"tauri-{regola}", message=msg, severity=sev,
+                                category=Category.SECURITY, path=rel or self.rel, line=riga,
+                                cwe=list(cwe or ["CWE-250"])))
+
+
+def _v1(a: _Analisi, conf: dict) -> None:
+    allow = _get(conf, "tauri", "allowlist") or {}
+    tutto = _get(allow, "all") is True
+    if tutto:
+        a.poteri = True
+        a.f("allowlist-tutto", "allowlist con \"all\": true: la pagina puo' usare ogni API di Tauri (file, comandi, "
+            "rete, finestre, appunti); abilitare solo quelle che servono", Severity.MEDIUM, _riga_di(a.testo, "all"))
+    fs = _get(allow, "fs") or {}
+    if isinstance(fs, dict) and (tutto or any(v is True for v in fs.values())):
+        a.poteri = True
+        scrive = tutto or _get(fs, "all") is True or any(
+            _get(fs, k) is True for k in ("writeFile", "removeFile", "removeDir", "renameFile", "createDir", "copyFile"))
+        for p in _scope(_get(fs, "scope")):
+            if percorso_largo(p):
+                a.f("fs-scope", f"scope del filesystem \"{p}\": la pagina {'legge e scrive' if scrive else 'legge'} "
+                    "tutti i file dell'utente (chiavi SSH, documenti, password salvate dei browser); limitarlo alle "
+                    "cartelle dell'app ($APPDATA/...)", Severity.HIGH if scrive else Severity.MEDIUM,
+                    _riga_di(a.testo, "scope", p), ["CWE-732"])
+    proto = _get(allow, "protocol") or {}
+    if isinstance(proto, dict) and (tutto or _get(proto, "asset") is True or _get(proto, "all") is True):
+        for p in _scope(_get(proto, "assetScope")):
+            if percorso_largo(p):
+                a.f("asset-scope", f"protocollo asset con scope \"{p}\": la pagina legge qualsiasi file con un "
+                    "indirizzo asset://", Severity.MEDIUM, _riga_di(a.testo, "assetScope", p), ["CWE-732"])
+    shell = _get(allow, "shell") or {}
+    if isinstance(shell, dict):
+        esegue = tutto or _get(shell, "all") is True or _get(shell, "execute") is True or _get(shell, "sidecar") is True
+        if esegue:
+            a.poteri = True
+            for voce in _get(shell, "scope") or []:
+                sev = _comando_largo(voce)
+                if sev:
+                    nome = voce.get("name") or voce.get("cmd")
+                    a.f("shell", f"il comando \"{nome}\" ({voce.get('cmd')}) accetta argomenti liberi dalla pagina: "
+                        + ("e' un interprete, quindi la pagina esegue qualsiasi comando sul computer"
+                           if sev is Severity.HIGH else "la pagina sceglie cosa fargli fare")
+                        + "; fissare gli argomenti o controllarli con un validator stretto", sev,
+                        _riga_di(a.testo, "cmd", str(voce.get("cmd"))), ["CWE-78"])
+        apri = _get(shell, "open")
+        if isinstance(apri, str) and (apri.strip() in _VALIDATORE_LARGO or "file" in apri.lower()):
+            a.f("shell-open", f"shell.open accetta \"{apri}\": la pagina apre anche file locali o protocolli che "
+                "avviano programmi; lasciare true (solo http, https, mailto, tel)", Severity.MEDIUM,
+                _riga_di(a.testo, "open"), ["CWE-939"])
+    http = _get(allow, "http") or {}
+    if isinstance(http, dict) and (tutto or _get(http, "all") is True or _get(http, "request") is True):
+        a.poteri = True
+        for u in _scope(_get(http, "scope")):
+            if url_largo(u):
+                a.f("http-scope", f"scope http \"{u}\": la pagina chiama qualsiasi sito senza i limiti del browser "
+                    "(CORS) e puo' mandare fuori i dati dell'app; elencare solo i server che servono",
+                    Severity.MEDIUM, _riga_di(a.testo, "scope", u), ["CWE-918"])
+    sic = _get(conf, "tauri", "security") or {}
+    for chiave in ("dangerousRemoteDomainIpcAccess", "dangerousRemoteUrlIpcAccess"):
+        for voce in _get(sic, chiave) or []:
+            if not isinstance(voce, dict):
+                continue
+            api = _get(voce, "enableTauriAPI") is True
+            a.f("remoto", f"{chiave}: le pagine di {voce.get('domain') or voce.get('url')} chiamano i comandi "
+                f"dell'app{' e le API di Tauri' if api else ''}: chi controlla quel sito, o vi inietta uno script, "
+                "agisce sul computer", Severity.HIGH if api else Severity.MEDIUM, _riga_di(a.testo, chiave), ["CWE-749"])
+    if _get(conf, "build", "withGlobalTauri") is True:
+        a.f("global-tauri", "withGlobalTauri: true: window.__TAURI__ e' a disposizione di ogni script della pagina, "
+            "anche di uno iniettato; meglio importare le API dal pacchetto", Severity.LOW,
+            _riga_di(a.testo, "withGlobalTauri"))
+    _csp_e_modifica(a, sic)
+
+
+def _csp_e_modifica(a: _Analisi, sic) -> None:
+    mod = _get(sic, "dangerousDisableAssetCspModification")
+    if mod is True or (isinstance(mod, list) and mod):
+        script = mod is True or any("script" in str(x) for x in mod)
+        a.f("csp-modifica", "dangerousDisableAssetCspModification: Tauri non aggiunge piu' i nonce e gli hash "
+            f"alla CSP{'' if mod is True else ' per ' + ', '.join(map(str, mod))}: gli script inseriti nella pagina "
+            "non vengono bloccati", Severity.MEDIUM if script else Severity.LOW,
+            _riga_di(a.testo, "dangerousDisableAssetCspModification"), ["CWE-1021"])
+
+
+def _capability(a: _Analisi, rel: str, testo: str, cap: dict) -> None:
+    nome = cap.get("identifier") or PurePosixPath(rel).stem
+    grezzi = cap.get("permissions")
+    permessi: list = grezzi if isinstance(grezzi, list) else []
+    ids = [p if isinstance(p, str) else str(p.get("identifier", "")) for p in permessi if isinstance(p, (str, dict))]
+    scrive = any(i.startswith("fs:") and ("write" in i or "remove" in i or "rename" in i) for i in ids)
+    forti = [i for i in ids if _PERMESSI_FORTI.match(i)]
+    if forti:
+        a.poteri = True
+
+    def riga(valore):
+        return _riga_di(testo, "identifier", valore)
+
+    for i in ids:
+        if i.startswith("fs:") and "-home" in i:
+            a.f("fs-scope", f"la capability {nome} concede {i}: la pagina {'legge e scrive' if 'write' in i else 'legge'}"
+                " tutta la cartella dell'utente (chiavi, documenti, dati dei browser); limitarla alle cartelle "
+                "dell'app", Severity.HIGH if "write" in i else Severity.MEDIUM, riga(i), ["CWE-732"], rel)
+    for p in permessi:
+        if not isinstance(p, dict):
+            continue
+        ident = str(p.get("identifier", ""))
+        if ident.startswith("fs:"):
+            for x in _scope(p):
+                if percorso_largo(x):
+                    a.f("fs-scope", f"la capability {nome} apre {ident} su \"{x}\": la pagina "
+                        f"{'legge e scrive' if scrive else 'legge'} tutti i file dell'utente; limitarlo alle "
+                        "cartelle dell'app ($APPDATA/...)", Severity.HIGH if scrive else Severity.MEDIUM,
+                        _riga_di(testo, "path", x), ["CWE-732"], rel)
+        elif ident in ("shell:allow-execute", "shell:allow-spawn"):
+            for voce in p.get("allow") or []:
+                sev = _comando_largo(voce)
+                if sev:
+                    a.f("shell", f"la capability {nome} permette {ident} di \"{voce.get('name')}\" "
+                        f"({voce.get('cmd')}) con argomenti liberi: "
+                        + ("e' un interprete, quindi la pagina esegue qualsiasi comando sul computer"
+                           if sev is Severity.HIGH else "la pagina sceglie cosa fargli fare")
+                        + "; fissare gli argomenti o usare un validator stretto", sev,
+                        _riga_di(testo, "cmd", str(voce.get("cmd"))), ["CWE-78"], rel)
+        elif ident.startswith("http:"):
+            for u in _scope(p):
+                if url_largo(u):
+                    a.f("http-scope", f"la capability {nome} permette richieste http a \"{u}\": la pagina chiama "
+                        "qualsiasi sito senza i limiti del browser e puo' mandare fuori i dati; elencare solo i "
+                        "server che servono", Severity.MEDIUM, _riga_di(testo, "url", u), ["CWE-918"], rel)
+    remoti = [str(u) for u in (_get(cap, "remote", "urls") or []) if isinstance(u, str)]
+    if remoti:
+        largo = any(url_largo(u) or re.match(r"https?://\*", u) for u in remoti)
+        sev = Severity.HIGH if (largo or forti) else Severity.MEDIUM
+        cosa = f"i permessi {', '.join(forti[:4])}" if forti else "i suoi permessi"
+        a.f("remoto", f"la capability {nome} da' {cosa} alle pagine remote {', '.join(remoti[:3])}: chi controlla "
+            "quei siti, o vi inietta uno script, li usa sul computer dell'utente", sev,
+            _riga_di(testo, "urls"), ["CWE-749"], rel)
+
+
+def _v2(a: _Analisi, conf: dict, capability: list[tuple[str, str, dict]]) -> None:
+    app = _get(conf, "app") or {}
+    sic = _get(app, "security") or {}
+    if _get(app, "withGlobalTauri") is True:
+        a.f("global-tauri", "withGlobalTauri: true: window.__TAURI__ e' a disposizione di ogni script della pagina, "
+            "anche di uno iniettato; meglio importare le API dal pacchetto", Severity.LOW,
+            _riga_di(a.testo, "withGlobalTauri"))
+    asset = _get(sic, "assetProtocol") or {}
+    if isinstance(asset, dict) and _get(asset, "enable") is True:
+        for p in _scope(_get(asset, "scope")):
+            if percorso_largo(p):
+                a.f("asset-scope", f"protocollo asset con scope \"{p}\": la pagina legge qualsiasi file con un "
+                    "indirizzo asset://", Severity.MEDIUM, _riga_di(a.testo, "scope", p), ["CWE-732"])
+    for c in _get(sic, "capabilities") or []:
+        if isinstance(c, dict):
+            _capability(a, a.rel, a.testo, c)
+    for rel, testo, cap in capability:
+        _capability(a, rel, testo, cap)
+    _csp_e_modifica(a, sic)
+
+
+def _solo_siti_esterni(conf: dict, v2: bool, rust: str) -> bool:
+    finestre = _get(conf, "app", "windows") if v2 else _get(conf, "tauri", "windows")
+    finestre = finestre if isinstance(finestre, list) else []
+    urls = [str(_get(w, "url") or "") for w in finestre if isinstance(w, dict)]
+    if any(not re.match(r"https?://", u) for u in urls):
+        return False
+    if not urls:  # finestre create dal codice Rust
+        return bool(re.search(r"WebviewUrl::External|WindowUrl::External", rust)) and not re.search(
+            r"WebviewUrl::App|WindowUrl::App|WebviewUrl::default|WindowUrl::default", rust)
+    return True
+
+
+def analizza(rel: str, testo: str, conf: dict, capability: list[tuple[str, str, dict]] | None = None,
+             cargo: str = "", rust: str = "", rel_cargo: str | None = None) -> list[Finding]:
+    """Una configurazione di Tauri con le sue capability (v2), il Cargo.toml e il codice Rust accanto."""
+    v1 = _ha(conf, "tauri") and not _ha(conf, "app")
+    a = _Analisi(rel, testo)
+    if v1:
+        _v1(a, conf)
+        sic = _get(conf, "tauri", "security")
+    else:
+        _v2(a, conf, capability or [])
+        sic = _get(conf, "app", "security")
+    globale = _get(conf, "build" if v1 else "app", "withGlobalTauri") is True
+    if not _ha(sic, "csp") or _get(sic, "csp") in (None, "", {}):
+        come = "null" if _ha(sic, "csp") else "assente"
+        if _solo_siti_esterni(conf, not v1, rust):
+            a.f("csp", f"CSP {come}, ma le finestre caricano solo siti esterni: la CSP di Tauri vale per le pagine "
+                "dell'app, da impostare se un giorno ne carichera' una", Severity.INFO, _riga_di(testo, "csp"),
+                ["CWE-1021"])
+        else:
+            sev = Severity.MEDIUM if (a.poteri or globale) else Severity.LOW
+            a.f("csp", f"nessuna Content Security Policy (csp {come}): uno script che finisce nella pagina (un "
+                "messaggio o un file mostrato come HTML, un pacchetto compromesso) gira senza limiti"
+                + (" e usa i permessi dell'app" if sev is Severity.MEDIUM else "")
+                + "; impostarne una, per esempio \"default-src 'self'\"", sev, _riga_di(testo, "csp"), ["CWE-1021"])
+    m = re.search(r"^\s*tauri\s*=\s*\{[^}\n]*features\s*=\s*\[[^\]]*[\"']devtools[\"']", cargo, re.M) or \
+        re.search(r"^\[dependencies\.tauri\][^\[]*features\s*=\s*\[[^\]]*[\"']devtools[\"']", cargo, re.M | re.S)
+    if m and rel_cargo:
+        a.f("devtools", "la feature devtools di tauri e' attiva: anche la versione distribuita apre gli strumenti "
+            "di sviluppo, da cui chiunque usi il programma chiama i comandi dell'app e legge i dati della pagina; "
+            "tenerla solo per lo sviluppo", Severity.LOW, cargo.count("\n", 0, m.start()) + 1, ["CWE-489"],
+            rel_cargo)
+    return a.out
+
+
+def _cartella_app(rel: str) -> str:
+    return str(PurePosixPath(rel).parent)
+
+
+class Tauri(Tool):
+    name = "tauri"
+    description = ("Interno: app Tauri v1 e v2, allowlist e capability troppo larghe (file, shell, http), pagine "
+                   "remote con i permessi, CSP assente, withGlobalTauri, devtools nella versione distribuita")
+    builtin = True
+    cacheable = True
+
+    def _conf(self, ctx: ProjectContext) -> list[str]:
+        return [f for f in ctx.files if _CONF.match(PurePosixPath(f).name)]
+
+    def applicable(self, ctx: ProjectContext):
+        return bool(self._conf(ctx)), "nessuna configurazione di Tauri (tauri.conf.json, Tauri.toml)"
+
+    def relevant(self, ctx: ProjectContext) -> bool:
+        return ctx.touches([f for f in ctx.files if _CONF.match(PurePosixPath(f).name) or "/capabilities/" in f"/{f}"
+                            or PurePosixPath(f).name == "Cargo.toml"])
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        out: list[Finding] = []
+        confs = self._conf(ctx)
+        for rel in confs:
+            testo = leggi(ctx.root / rel)
+            conf = carica(rel, testo) if testo else None
+            if conf is None:
+                continue
+            base = _cartella_app(rel)
+            prefisso = "" if base == "." else base + "/"
+            capability = []
+            if PurePosixPath(rel).name in ("tauri.conf.json", "tauri.conf.json5", "Tauri.toml"):  # non per piattaforma
+                for c in ctx.files:
+                    p = PurePosixPath(c)
+                    if c.startswith(prefisso) and "capabilities" in p.parts and "gen" not in p.parts \
+                            and p.suffix.lower() in (".json", ".json5", ".toml"):
+                        t = leggi(ctx.root / c)
+                        dati = carica(c, t) if t else None
+                        if isinstance(dati, dict):
+                            elenco = dati.get("capabilities")
+                            voci: list = elenco if isinstance(elenco, list) else [dati]
+                            capability += [(c, t, v) for v in voci if isinstance(v, dict)]
+            cargo_rel = f"{base}/Cargo.toml" if base != "." else "Cargo.toml"
+            cargo = leggi(ctx.root / cargo_rel)
+            rust = "\n".join(leggi(ctx.root / f) for f in ctx.files
+                             if f.endswith(".rs") and f.startswith(prefisso) and "/target/" not in f"/{f}")[:4_000_000]
+            out += analizza(rel, testo, conf, capability, cargo, rust, cargo_rel if cargo else None)
+        visti: set[tuple] = set()
+        unici = []
+        for f in out:  # piu' file di configurazione (per piattaforma) possono ripetere la stessa capability
+            k = (f.rule_id, f.path, f.line, f.message)
+            if k not in visti:
+                visti.add(k)
+                unici.append(f)
+        return unici, f"{len(confs)} configurazioni"

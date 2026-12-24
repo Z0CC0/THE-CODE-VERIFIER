@@ -65,7 +65,11 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `secrets` | Interno: password, chiavi e token scritti nei file, senza la storia Git. Il segreto non viene mai copiato nel report; nei file ignorati da Git la gravita' scende a "info" | incluso |
 | `flow` | Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose | incluso |
 | `guida` | Interno: il programma rispetta il sistema dei comandi? Riconosce la versione: **v8, THE COMMAND** (nomi fissi e messaggi in inglese: `status`, `events`, `unknown command; see "commands"`) o **v7**, la GUIDA in italiano. Controlla `AGENTS.md`, i lanciatori `<nome>.cmd`/`<nome>.sh`, `.gitattributes`, e poi lancia il comando da terminale su dati provvisori: `commands`, `describe`, `status`, `events`, `inspect`, i messaggi d'errore e `--json`. Con `conformance.json` nel progetto e la variabile `TCV_COMMAND_CHECK` (il percorso di `conformance/check.py` di THE COMMAND) usa il controllo ufficiale. Riconosce i programmi con un motore sempre acceso (2.20). Esegue il programma, quindi non con `--untrusted` | incluso |
-| `supabase` | Interno: tabelle senza RLS, policy sempre vere, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser (vedi sotto) | incluso |
+| `supabase` | Interno: tabelle senza RLS, policy sempre vere (anche cambiate con `ALTER POLICY`) o che guardano solo il login, funzioni SECURITY DEFINER, viste, bucket pubblici, chiavi service_role nel codice del browser e nella configurazione di Next e Vite (vedi sotto) | incluso |
+| `tauri` | Interno: app [Tauri](https://tauri.app) 1 e 2: permessi troppo larghi (`allowlist` con `all`, file della home, comandi di shell con argomenti liberi, `http` verso qualsiasi sito), pagine remote che chiamano i comandi dell'app, CSP assente, `withGlobalTauri`, devtools nella versione distribuita (vedi sotto) | incluso |
+| `discord` | Interno: plugin di client mod di Discord (Vencord, Equicord, BetterDiscord, Replugged): il token dell'utente mandato fuori da Discord, ricerca del token nei file del client, servizi di raccolta dati, codice scaricato ed eseguito (vedi sotto) | incluso |
+| `web` | Interno: CORS aperto (soprattutto con le credenziali), cookie e sessioni non protetti, JWT senza verifica o con `none`, redirect aperti in JavaScript, route che modificano dati senza il controllo dell'utente che le altre usano (Express, Flask, FastAPI, Django; vedi sotto) | incluso |
+| `crittografia` | Interno: chiavi e IV scritti nel codice, ECB, password con hash veloci o senza sale, `random`/`Math.random` per token e segreti (Python, JavaScript, TypeScript) | incluso |
 | `supplychain` | Interno: versioni non fissate, lockfile mancanti (npm, Cargo, Composer, Bundler, Go, Pipfile, Poetry), azioni CI e immagini Docker o compose non bloccate | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
@@ -97,8 +101,9 @@ La gravita' dipende da chi controlla il dato:
 | Testo di una query SQL | alta | alta | media |
 | Percorso di un file | alta | media | non segnalato |
 | Indirizzo da contattare | media | - | - |
+| Destinazione di un redirect (`redirect`, `HttpResponseRedirect`, `RedirectResponse`) | media | - | - |
 
-Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`.
+Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`; per i redirect `startswith("/")`, `url_for`, `reverse` e le funzioni come `url_has_allowed_host_and_scheme` o `is_safe_url`.
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
 
@@ -111,15 +116,55 @@ Parte solo se il progetto usa Supabase (cartella `supabase/` o la libreria tra l
 | Regola | Cosa trova | Dove |
 |---|---|---|
 | SB-DB-001 | tabella dello schema `public` senza RLS (o con RLS disattivata dopo) | migrazioni SQL, in ordine |
-| SB-DB-003 | policy sempre vera (`using (true)`) per anon o per ogni utente registrato | |
+| SB-DB-003 | policy sempre vera (`using (true)`, anche messa con `ALTER POLICY`) per anon o per ogni utente registrato; policy di scrittura che guarda solo il login (`auth.role() = 'authenticated'`, `auth.uid() is not null`) | |
 | SB-DB-004 | policy che si fida di `user_metadata`, modificabile dall'utente | |
 | SB-DB-005, 006 | funzione SECURITY DEFINER chiamabile dalle API o senza `search_path` fisso | |
 | SB-DB-007, 010 | vista che scavalca RLS (manca `security_invoker`) o che espone `auth.users` | |
 | SB-STO-001, 003, 004 | bucket pubblico; policy di storage che permette di scrivere senza login o vale per tutti i bucket | |
 | SB-AUTH-004, 005, 006, SB-EDGE-001 | indirizzi di ritorno con `*`, token troppo lunghi, rotazione disattivata, Edge Function senza JWT | `supabase/config.toml` |
 | SB-KEY-001, 002, 003 | chiave service_role o segreta: **critica** nel codice che arriva al browser; variabile `NEXT_PUBLIC_..._SERVICE_ROLE` | tutto il codice |
+| SB-KEY-004 | `SUPABASE_SERVICE_ROLE_KEY` (o un altro nome della chiave service_role) e `auth.admin` usati nel codice del browser: file con `"use client"`, o un'app solo-browser (Vite, React, Vue senza Next, Nuxt, SvelteKit...) fuori dalle cartelle del server | codice JavaScript e TypeScript |
+| SB-KEY-005 | la chiave service_role messa nel bundle da `next.config` (`env`) o `vite.config` (`define`, `envPrefix` con `SUPABASE_` o vuoto) | configurazione del bundler |
 
 Il risultato descrive cio' che il progetto *scrive*: le modifiche fatte dalla dashboard di Supabase non sono nei file.
+
+### Tauri (`tauri`)
+
+Legge `tauri.conf.json` (anche JSON5 e `Tauri.toml`), le capability di Tauri 2 (`capabilities/*.json`, non quelle generate in `gen/`) e il `Cargo.toml` accanto. Cerca cio' che da' alla pagina piu' poteri del necessario: una pagina con un difetto (uno script iniettato, una libreria compromessa) puo' fare tutto cio' che i permessi concedono.
+
+| Regola | Cosa trova |
+|---|---|
+| `tauri-allowlist-tutto` | Tauri 1, `allowlist` con `"all": true` |
+| `tauri-fs-scope`, `tauri-asset-scope` | file raggiungibili ovunque (`**`, `$HOME/**`, `fs:allow-home-*`): **alta** se la pagina puo' anche scrivere |
+| `tauri-shell`, `tauri-shell-open` | comandi di shell con argomenti liberi (**alta** se e' un interprete: `sh`, `cmd`, `powershell`, `python`...), `shell.open` che apre qualsiasi cosa |
+| `tauri-http-scope` | richieste `http` verso qualsiasi sito |
+| `tauri-remoto` | pagine remote che chiamano i comandi dell'app (`dangerousRemoteDomainIpcAccess`, `remote.urls` nelle capability) |
+| `tauri-csp`, `tauri-csp-modifica` | CSP assente o `null`, `dangerousDisableAssetCspModification`; se le finestre caricano solo siti esterni la CSP mancante e' solo una nota |
+| `tauri-global-tauri`, `tauri-devtools` | `withGlobalTauri` (le API in `window.__TAURI__` per ogni script) e la feature `devtools` attiva nella versione distribuita |
+
+### Plugin di Discord (`discord`)
+
+Parte con i client mod (Vencord, Equicord, BetterDiscord, Replugged e i progetti derivati: cartelle `userplugins`, file `*.plugin.js`, `definePlugin` con gli import di Vencord). Non segnala ogni `fetch`: un plugin che parla con un altro servizio e' normale. Segnala cio' che un plugin onesto non fa:
+
+| Regola | Cosa trova | Gravita' |
+|---|---|---|
+| `discord-token-fuori` | il token dell'utente (`getToken()`, `localStorage.token`) o i cookie mandati a un server che non e' di Discord, o a una destinazione che non si vede, o passati al codice nativo | **critica** se il server e' scritto, alta altrimenti |
+| `discord-cerca-token` | ricerca del token nei file del client (`Local Storage\leveldb`, la forma dei token): e' cio' che fanno i programmi che rubano gli account | alta |
+| `discord-token` | il plugin legge il token: bassa, alta se lo stesso file contatta server esterni | |
+| `discord-raccolta` | indirizzi di servizi usati per raccogliere dati rubati (webhook di Discord, webhook.site, requestbin, bot di Telegram...) | media |
+| `discord-codice-remoto`, `discord-script-remoto` | codice scaricato ed eseguito (`eval`, `new Function`, `import("https://...")`, `.then(eval)`), `<script>` caricati da siti esterni | alta, media |
+
+### Sicurezza web (`web`)
+
+Python (Flask, FastAPI/Starlette, Django) e JavaScript/TypeScript (Express, Koa, Next):
+
+- **CORS**: qualsiasi origine insieme alle credenziali (**alta**: Flask-CORS, Starlette e django-cors-headers rimandano l'origine di chi chiama; `origin: true` in `cors()`); CORS aperto senza credenziali e' una nota bassa
+- **Cookie e sessioni**: cookie di sessione o di accesso senza `HttpOnly` o `Secure`, `SESSION_COOKIE_HTTPONLY = False`, `SameSite=None`, sessioni con pickle, segreto di `express-session` scritto nel codice; Django in produzione (`DEBUG = False`) senza `SESSION_COOKIE_SECURE`
+- **JWT**: firma non verificata (`verify_signature: False`, `jwt.decode` di jsonwebtoken senza mai `verify`), algoritmo `none`, `jwt.decode` senza `algorithms`, chiave scritta nel codice, `ignoreExpiration`
+- **Redirect aperti** in JavaScript (`res.redirect(req.query.next)`, `location.href` dalla barra degli indirizzi); per Python li segue `flow`
+- **Route senza controllo**: una route che modifica dati (POST, PUT, PATCH, DELETE) senza il controllo dell'utente che altre route della stessa app usano (`Depends(get_current_user)`, `@login_required`, un middleware come `requireAuth`, `if (!req.user)`). Le route di login, registrazione e webhook non contano. Un controllo che vale per tutta l'app (middleware che risponde 401/403, `before_request`, router montato dietro un controllo) protegge anche i router inclusi. Se un'app non controlla mai chi chiama, una sola nota informativa per tutto il progetto: va bene per un server che ascolta solo su 127.0.0.1
+
+Nei test la gravita' scende come per gli altri strumenti.
 
 ### Regole incluse
 
@@ -142,6 +187,8 @@ Piu' due controlli semplici: richieste di rete senza `timeout` e verifica TLS di
 - redirect (CWE-601) e indirizzi contattati dal server (SSRF, CWE-918)
 
 `parseInt`, `Number` e simili sono considerati sanificanti. Con Opengrep il dato viene seguito tra le funzioni dello stesso file e il report mostra il percorso passo per passo; con Semgrep CE solo dentro una funzione.
+
+`src/tcv/rules/web-sicurezza.yml` ripete con Opengrep i controlli di `web` e `crittografia` che conviene leggere come albero (oggetti su piu' righe, chiavi in un altro ordine): CORS con qualsiasi origine e credenziali (Express, Starlette, Flask-CORS), JWT con `none`, chiave dei JWT scritta nel codice, `jwt.decode` senza verifica in Python, ECB (Node, CryptoJS, PyCryptodome). Hanno le stesse CWE degli strumenti interni, quindi sulla stessa riga diventano una voce sola.
 
 ## Installazione
 

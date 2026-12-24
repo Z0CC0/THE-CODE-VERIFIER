@@ -1193,8 +1193,10 @@ def _stato_batch(ctx) -> dict | None:
 def _salva_esito(ctx, esito, modello: str) -> list[dict]:
     nomi = {f["id"]: f["nome"] for f in ctx.lista("risultati")}
     voci = []
+    from tcv.autoreview import PREFISSO_LOCALE
+    revisore = modello if modello.startswith(PREFISSO_LOCALE) else f"claude:{modello}"
     for v in esito.verdetti:
-        voce, _ = _salva_verdetto(ctx, {**v, "reviewer": f"claude:{modello}"}, nomi.get(v["fingerprint"]))
+        voce, _ = _salva_verdetto(ctx, {**v, "reviewer": revisore}, nomi.get(v["fingerprint"]))
         voci.append(voce)
     if voci:
         ctx.ultimo = voci[-1]["id"]
@@ -1233,6 +1235,21 @@ class _GiroAI:
                 "data": {"verdetti": self.voci, "errori": self.errori,
                          "costo_usd": round(self.costo, 4) if self.voci or self.costo else None,
                          "batch": self.batch or None}}
+
+
+def _fornitore_ai(ctx, cid: str, p, predefinito: str) -> tuple[str, object, bool]:
+    """(modello, client, locale): il modello locale se scelto in .tcv.toml o nell'ambiente ([ai] fornitore,
+    TCV_AI_FORNITORE), altrimenti Claude. `modello=` cambia il modello dell'uno o dell'altro."""
+    from tcv import autoreview
+    try:
+        loc = autoreview.fornitore_locale(ctx.dati, bool(p.get("non_fidato")))
+    except autoreview.ErroreRevisione as exc:
+        raise ErroreComando(f"{cid}: {exc}") from None
+    if loc is None:
+        return p.get("modello") or predefinito, _CLIENT_AI, False
+    if p.get("modello"):
+        loc = autoreview.Locale(loc.indirizzo, p["modello"].removeprefix(autoreview.PREFISSO_LOCALE))
+    return loc.nome, _CLIENT_AI or loc.client(), True
 
 
 def _ritira_lotto(ctx, giro: _GiroAI, pendente: dict, attendi: int) -> set[str]:
@@ -1316,9 +1333,13 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
     for nome, lo, hi in (("limite", 0, 500), ("paralleli", 1, 16), ("attendi", 0, 1440)):
         if nome in p and not lo <= p[nome] <= hi:
             raise ErroreComando(f"{cid}: {nome}: given {p[nome]}, accepted: da {lo} a {hi}", nome)
-    giro = _GiroAI(cid, p.get("modello") or autoreview.MODELLO)
+    modello, client, locale = _fornitore_ai(ctx, cid, p, autoreview.MODELLO)
+    giro = _GiroAI(cid, modello)
     sforzo = p.get("sforzo", autoreview.SFORZO)
     batch, nuovi = p.get("batch", batch), p.get("nuovi", nuovi)
+    if locale and batch:  # il modello sul PC non ha la Batch API: risponde subito
+        batch = False
+        giro.parti.append("modello locale: niente Batch API, chiesto subito")
     solo_stima = bool(p.get("stima") or ctx.prova)
     pendente = _stato_batch(ctx)
     in_attesa: set[str] = set()
@@ -1330,15 +1351,17 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
     scelti = autoreview.da_rivedere(risultati, ctx.lista("verdetti"), p.get("gravita", autoreview.GRAVITA_MINIMA),
                                     p.get("strumento"), p.get("percorso"), p.get("limite", 30), nuovi=nuovi,
                                     escludi=in_attesa)
-    lotti = autoreview.lotti(ctx.dati, scelti)
+    from tcv.precisione import leggi_condivisi
+    lotti = autoreview.lotti(ctx.dati, scelti, autoreview.storia_regole(ctx.lista("verdetti"), leggi_condivisi()))
     senza_confronto = nuovi and not any(f.get("baseline") for f in risultati)
     if solo_stima:
         return _stima_ai(lotti, giro.modello, sforzo, batch, not p.get("stima"), senza_confronto, pendente)
     if batch and lotti:
         _manda_lotto(ctx, giro, lotti, len(scelti), sforzo, p.get("attendi", 0))
     elif not batch:
-        try:
-            esito = autoreview.esegui(lotti, giro.modello, sforzo, p.get("paralleli", 4), client=_CLIENT_AI)
+        try:  # il server locale serve una richiesta alla volta: in parallelo scadrebbero i tempi
+            esito = autoreview.esegui(lotti, giro.modello, sforzo, p.get("paralleli", 1 if locale else 4),
+                                      client=client)
         except autoreview.ErroreRevisione as exc:
             raise ErroreComando(f"{cid}: {exc}") from None
         giro.aggiungi(ctx, esito, giro.modello, "giudicati")
@@ -1569,11 +1592,15 @@ def _correzioni_proponi_ai(ctx, p):
         return {"text": "proposto niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"proposte": []}}
     if "limite" in p and not 0 <= p["limite"] <= 50:
         raise ErroreComando(f"correzioni.proponi_ai: limite: given {p['limite']}, accepted: da 0 a 50", "limite")
+    if "tentativi" in p and not 1 <= p["tentativi"] <= correzioni_ai.TENTATIVI:
+        raise ErroreComando(f"correzioni.proponi_ai: tentativi: given {p['tentativi']}, accepted: da 1 a "
+                            f"{correzioni_ai.TENTATIVI}", "tentativi")
+    tentativi = p.get("tentativi", correzioni_ai.TENTATIVI)
     ids = [x.strip().lower() for x in (p.get("risultati") or "").split(",") if x.strip()] or None
     if ids and any(len(i) < 4 for i in ids):
         raise ErroreComando("correzioni.proponi_ai: risultati: given " + _json(p["risultati"]) + ", accepted: id dei "
                             "risultati (almeno 4 caratteri), separati da virgola", "risultati")
-    modello = p.get("modello") or correzioni_ai.MODELLO
+    modello, client, locale = _fornitore_ai(ctx, "correzioni.proponi_ai", p, correzioni_ai.MODELLO)
     sforzo = p.get("sforzo", correzioni_ai.SFORZO)
     risultati = ctx.lista("risultati")
     scelti = correzioni_ai.da_correggere(risultati, ctx.lista("verdetti"), p.get("limite", correzioni_ai.LIMITE),
@@ -1583,17 +1610,19 @@ def _correzioni_proponi_ai(ctx, p):
                             "risultati attivi con file e riga, non segreti ne' dipendenze (risultati.list)",
                             "risultati")
     if p.get("stima") or ctx.prova:
-        s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti), modello, sforzo)
+        s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti), modello, sforzo, tentativi)
         perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
+        massimo = (f" (fino a {autoreview.dollari(s['costo_massimo_usd'])} se ogni correzione va riprovata "
+                   f"{tentativi - 1} volte)") if tentativi > 1 and s.get("costo_massimo_usd") else ""
         return {"text": f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello} "
-                        f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}: {perche}", "data": s}
+                        f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}{massimo}: {perche}", "data": s}
     if not scelti:
         return {"text": "proposto niente: nessun problema confermato o grave da correggere (prima "
                         "verdetti.automatici, oppure risultati=<id>)", "data": {"proposte": [], "scartate": []}}
     try:
         esito = correzioni_ai.proponi(ctx.dati, scelti, risultati, modello, sforzo,
                                       untrusted=bool(p.get("non_fidato")), collaudi=bool(p.get("collaudi")),
-                                      client=_CLIENT_AI)
+                                      client=client, paralleli=1 if locale else 4, tentativi=tentativi)
     except correzioni_ai.ErroreCorrezione as exc:
         raise ErroreComando(f"correzioni.proponi_ai: {exc}") from None
     stato_file = ctx.dati / REPORT_DIR / correzioni_ai.STATO
@@ -1613,7 +1642,8 @@ def _correzioni_proponi_ai(ctx, p):
     righe = [f"proposte {len(esito.proposte)} correzioni provate, scartate {len(esito.scartate)} "
              f"richieste={esito.uso.lotti} {esito.uso.token_testo()} costo={autoreview.dollari(costo)}"]
     righe += [f"proposta {v['id']} {v['file']}: corregge {_voce_ai(v)['corregge']} (collaudi: "
-              f"{v['verifica']['collaudi']})" for v in esito.proposte]
+              f"{v['verifica']['collaudi']})" + (f" al tentativo {v['tentativi']}" if v.get("tentativi", 1) > 1
+                                                 else "") for v in esito.proposte]
     righe += [f"scartata {v['file']}: {v['motivo']}" for v in esito.scartate]
     righe += esito.note
     if esito.proposte:
@@ -1955,17 +1985,21 @@ _PARAMETRI_AI = {
     "batch": {"type": "boolean", "help": "con la Batch API: meta' prezzo, risposte entro 24 ore (si ritirano "
                                          "rilanciando il comando)"},
     "attendi": {"type": "integer", "help": "con batch: minuti massimi da aspettare le risposte (default 0)"},
-    "modello": {"type": "string", "help": "default claude-opus-5-6"},
+    "modello": {"type": "string", "help": "default claude-opus-5-6 (con [ai] fornitore = \"locale\" quello di [ai] "
+                                          "modello)"},
     "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
                "help": "quanto ragiona il modello (default high)"},
-    "paralleli": {"type": "integer", "help": "richieste contemporanee senza batch (default 4)"},
+    "paralleli": {"type": "integer", "help": "richieste contemporanee senza batch (default 4, 1 col modello locale)"},
     "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare niente"},
 }
 _NOTE_AI = ("Manda a Anthropic il codice dei file con risultati da rivedere (righe con segreti oscurate, risultati "
             "sui segreti esclusi) e costa: provare prima con stima=true. Serve il pacchetto anthropic (pip install "
             "\"the-code-verifier[ai]\") e ANTHROPIC_API_KEY. Con --dry-run non chiama l'API: dice solo cosa "
             "manderebbe. Un lotto della Batch API in sospeso (tcv-report/claude-batch.json) si ritira per primo; "
-            "finche' e' in corso non se ne manda un altro.")
+            "finche' e' in corso non se ne manda un altro. Il verdetto false_positive vale solo se il modello e' "
+            "certo (domanda a parte, falso_positivo=certo); gli altri diventano uncertain. Con [ai] fornitore = "
+            "\"locale\" in .tcv.toml (o TCV_AI_FORNITORE=locale) risponde un modello sul PC (llama-server, "
+            "[ai] indirizzo e modello): niente esce dal computer, costo zero, niente Batch API.")
 definisci("verdetti.automatici", summary="chiede a Claude un verdetto per i risultati ancora da rivedere",
           params=_PARAMETRI_AI, example={"limite": 10, "stima": True}, run=_verdetti_automatici, notes=_NOTE_AI)
 definisci("verdetti.triage", summary="fa giudicare a Claude, nel modo piu' economico, i risultati nuovi "
@@ -2043,7 +2077,10 @@ definisci("correzioni.proponi_ai", summary="fa scrivere a Claude le correzioni d
                   "modello": {"type": "string", "help": "default claude-opus-5-6"},
                   "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
                              "help": "quanto ragiona il modello (default high)"},
-                  "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare"}},
+                  "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare"},
+                  "tentativi": {"type": "integer", "help": "richieste al massimo per file: se la prova scarta una "
+                                                           "correzione il motivo torna al modello e si riprova "
+                                                           "(default 3, 1 = nessun nuovo tentativo)"}},
           example={"limite": 3, "stima": True}, run=_correzioni_proponi_ai,
           notes="Manda a Anthropic il codice dei file da correggere (righe con segreti oscurate) e costa: provare "
                "prima con stima=true; con --dry-run non chiama l'API. Ogni correzione si prova in una copia "
@@ -2051,7 +2088,10 @@ definisci("correzioni.proponi_ai", summary="fa scrivere a Claude le correzioni d
                "che avevano segnalato il problema e con quelli di base; passa solo se il problema sparisce, non ne "
                "compaiono altri e, con collaudi=true o [tests] enabled = true, i collaudi passano. Le proposte "
                "stanno in tcv-report/correzioni-ai.json e si applicano con correzioni.applica_ai. Segreti e "
-               "dipendenze non si mandano (hanno le loro correzioni).")
+               "dipendenze non si mandano (hanno le loro correzioni). Una correzione che cancella codice (troppe "
+               "righe, funzioni o return tolti) o importa un pacchetto che il progetto non ha si scarta; ogni scarto "
+               "torna al modello col motivo per un nuovo tentativo. Con [ai] fornitore = \"locale\" scrive le "
+               "correzioni un modello sul PC (niente esce dal computer).")
 definisci("correzioni.list_ai", summary="le correzioni di Claude provate e in attesa di conferma",
           params={}, example={}, run=_correzioni_elenco_ai, read=True, fields=CAMPI_CORREZIONI_AI,
           notes="Il diff di ognuna e' in dati[].diff (o in tcv-report/correzioni-ai.json).")

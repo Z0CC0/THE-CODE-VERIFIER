@@ -10,6 +10,28 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.6] - 2026-12-24
+
+### In breve
+
+Gruppo 8 del piano: controlli di sicurezza nuovi. Quattro strumenti interni per il codice sorgente (Tauri, plugin di Discord, web, crittografia), le route senza controllo, Supabase piu' preciso; e analisi oltre i sorgenti: archivi e app mobili aperti in memoria, programmi macOS, Kubernetes, e su richiesta segreti verificati, immagini Docker, prove dal vivo di siti e funzioni.
+
+- **Tauri** (19): nuovo strumento `tauri`: permessi troppo larghi in Tauri 1 e 2 (allowlist con all, file della home, shell con argomenti liberi, http verso ogni sito), pagine remote che chiamano i comandi dell'app, CSP assente, withGlobalTauri, devtools nella versione distribuita.
+- **Plugin di Discord** (21): nuovo strumento `discord` per Vencord, Equicord, BetterDiscord e Replugged: token mandato fuori da Discord, ricerca del token nei file del client, servizi di raccolta dati, codice scaricato ed eseguito. Un fetch normale non conta.
+- **Web** (23): nuovo strumento `web` e regole Opengrep `web-sicurezza.yml`: CORS aperto con le credenziali, cookie e sessioni insicuri, JWT senza verifica o con none, chiavi dei JWT nel codice, redirect aperti (in Python li segue `flow`, CWE-601).
+- **Crittografia** (24): nuovo strumento `crittografia`: chiavi e IV fissi, ECB, password con hash veloci o senza sale, random e Math.random per token e segreti.
+- **Route senza controllo** (25): una route che modifica dati senza il controllo che la stessa app usa altrove; un'app che non controlla mai chi chiama riceve una sola nota informativa.
+- **Supabase** (29): policy sempre vere anche con ALTER POLICY, policy di scrittura che guardano solo il login, chiave service_role nel codice del browser (SB-KEY-004) e nel bundle di Next e Vite (SB-KEY-005).
+- **Segreti verificati** (17): nuovo strumento `trufflehog`, solo con `--verifica-segreti` o `[trufflehog] enabled = true`, mai con `--untrusted`: un segreto che funziona ancora e' critical, «va revocato subito», e il valore non entra mai nel report.
+- **Immagini Docker** (30): nuovo strumento `trivy-immagini` (`--immagini` o `[trivy] immagini`); senza Docker lo dice e la scansione va avanti.
+- **Kubernetes** (31): nuovo strumento `kube-linter`, scaricato con impronta; parte solo con manifest Kubernetes o chart Helm.
+- **Archivi** (32): nuovo strumento interno `archivi`: zip, jar, war e tar.gz letti in memoria con limiti; zip slip, programmi e segreti dentro, file sensibili.
+- **macOS** (33): `binari` legge i Mach-O (32/64 bit e universali: firma, PIE, stack eseguibile, librerie da cartelle scrivibili) e riconosce i file senza estensione dai primi byte.
+- **App mobili** (37): nell'`.apk` il manifest di Android (app di debug, backup, traffico in chiaro, componenti esportati), nell'`.ipa` l'`Info.plist` (App Transport Security) e i programmi dentro.
+- **Prove dal vivo** (38, 39): `tcv dast` / `scansioni.dast` (ZAP baseline con Docker) e `tcv fuzz` / `scansioni.fuzz` (atheris, mai con `--untrusted`, non su Windows).
+- **Sui progetti veri**: 1 risultato nuovo e giusto (la CSP `null` di THE-CORD-LITE), nessun falso allarme; il Mach-O di THE QUANT per macOS ora si legge (firmato, PIE). Non provati dal vivo su questo PC: trufflehog verificato (manderebbe i segreti ai servizi), `trivy image` e ZAP (manca Docker), atheris (non gira su Windows), APK e IPA veri (nessuno sul PC).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (519 verdi).
+
 ## [0.8.5] - 2026-12-24
 
 ### In breve

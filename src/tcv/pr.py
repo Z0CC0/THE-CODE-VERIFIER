@@ -1,0 +1,95 @@
+"""`tcv fix --pr`: le correzioni in un ramo nuovo, con un commit, il push e la pull request.
+
+Si parte solo da una cartella senza modifiche non salvate, cosi' nel commit entra soltanto cio' che ha
+cambiato `tcv fix`. Alla fine si torna al ramo di prima; il ramo nuovo resta, con la pull request aperta (o
+l'indirizzo per aprirla, se `gh` non c'e').
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from pathlib import Path
+
+from tcv.runner import run, which
+
+
+class ErrorePR(Exception):
+    pass
+
+
+def _git(root: Path, *args: str, timeout: int = 300):
+    git = which("git")
+    if not git:
+        raise ErrorePR("git non trovato")
+    return run([git, *args], cwd=root, timeout=timeout, env={"GIT_TERMINAL_PROMPT": "0"})
+
+
+def controlla(root: Path) -> str:
+    """Il ramo attuale, se la cartella e' un repository git senza modifiche non salvate."""
+    res = _git(root, "status", "--porcelain")
+    if res.returncode != 0:
+        raise ErrorePR("non e' un repository git")
+    if res.stdout.strip():
+        raise ErrorePR("ci sono modifiche non salvate: prima un commit (o git stash), poi tcv fix --pr")
+    ramo = _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if not ramo or ramo == "HEAD":
+        raise ErrorePR("nessun ramo attivo (HEAD staccato): prima git switch <ramo>")
+    return ramo
+
+
+def nuovo_ramo(root: Path, adesso: datetime | None = None) -> str:
+    nome = f"tcv/correzioni-{(adesso or datetime.now()).strftime('%Y%m%d-%H%M%S')}"
+    res = _git(root, "switch", "-c", nome)
+    if res.returncode != 0:
+        raise ErrorePR(f"ramo {nome} non creato: {(res.stderr or res.stdout).strip()[-300:]}")
+    return nome
+
+
+def indirizzo_confronto(url_remoto: str, ramo: str) -> str | None:
+    m = re.match(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+)/([\w.-]+?)(?:\.git)?/?$",
+                 url_remoto.strip())
+    return f"https://github.com/{m.group(1)}/{m.group(2)}/compare/{ramo}?expand=1" if m else None
+
+
+def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh: str | None = None) -> list[str]:
+    """Commit di tutto cio' che e' cambiato, push, pull request; poi si torna al ramo di prima."""
+    esiti = []
+    try:
+        _git(root, "add", "-A")
+        res = _git(root, "commit", "--quiet", "-m", titolo, "-m", corpo)
+        if res.returncode != 0:
+            raise ErrorePR(f"commit non riuscito: {(res.stderr or res.stdout).strip()[-300:]}")
+        esiti.append(f"commit sul ramo {ramo}")
+        res = _git(root, "push", "--quiet", "-u", "origin", ramo, timeout=600)
+        if res.returncode != 0:
+            esiti.append(f"push non riuscito ({(res.stderr or res.stdout).strip()[-200:]}): il commit resta sul ramo "
+                         f"{ramo}, da inviare con git push -u origin {ramo}")
+            return esiti
+        esiti.append(f"ramo {ramo} inviato a origin")
+        gh = gh if gh is not None else which("gh")
+        if gh:
+            res = run([gh, "pr", "create", "--head", ramo, "--title", titolo, "--body", corpo], cwd=root, timeout=300)
+            if res.returncode == 0:
+                esiti.append(f"pull request: {res.stdout.strip().splitlines()[-1] if res.stdout.strip() else 'aperta'}")
+                return esiti
+            esiti.append(f"gh pr create non riuscito: {(res.stderr or res.stdout).strip()[-200:]}")
+        url = indirizzo_confronto(_git(root, "remote", "get-url", "origin").stdout, ramo)
+        esiti.append(f"pull request da aprire qui: {url}" if url else "pull request da aprire dal sito del repository")
+        return esiti
+    finally:
+        _git(root, "switch", "--quiet", ramo_prima)
+
+
+def testi(correzioni: list, esiti_comandi: list[str]) -> tuple[str, str]:
+    regole = sorted({c.regola for c in correzioni})
+    file = sorted({c.file for c in correzioni if not c.comando})
+    titolo = f"tcv fix: {len(correzioni)} correzioni ({', '.join(regole[:4])}{'...' if len(regole) > 4 else ''})"
+    righe = ["Correzioni con una sola soluzione sicura, scritte da THE CODE VERIFIER (`tcv fix`).", ""]
+    righe += [f"- `{c.file}`" + (f":{c.riga}" if c.riga else "") + f" ({c.regola}): {c.motivo}"
+              for c in correzioni if not c.comando][:60]
+    righe += [f"- `$ {' '.join(c.comando)}`: {c.motivo}" for c in correzioni if c.comando]
+    if esiti_comandi:
+        righe += ["", "Comandi:"] + [f"- {e}" for e in esiti_comandi]
+    righe += ["", f"File toccati: {len(file)}. Prima del merge vanno fatti girare i collaudi del progetto."]
+    return titolo, "\n".join(righe)

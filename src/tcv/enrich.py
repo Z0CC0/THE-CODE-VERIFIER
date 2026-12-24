@@ -54,7 +54,10 @@ EQUIVALENTI: list[set[str]] = [
     {"b602", "b605", "subprocess-shell-true", "dangerous-system-call", "dangerous-subprocess-use"},
     {"b324", "b303", "insecure-hash-algorithm-md5", "insecure-hash-algorithm-sha1", "md5-used-as-password"},
     {"b506", "avoid-pyyaml-load"},
-    {"b113", "request-without-timeout"},
+    {"b113", "s113", "request-without-timeout"},
+    {"unpinned-action", "unpinned-uses"},                       # TCV e zizmor: azione non bloccata a uno SHA
+    {"template-injection", "github-expression-injection"},
+    {"excessive-permissions", "permessi-workflow"},
 ]
 
 

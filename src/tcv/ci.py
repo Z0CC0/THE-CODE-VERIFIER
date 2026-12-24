@@ -13,6 +13,7 @@ privato: lo possono usare solo i repository privati dello stesso proprietario.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from tcv import __version__
@@ -30,7 +31,59 @@ def riferimento(sha: str | None) -> str:
     return f"{REPO}@{sha} # v{__version__}" if sha else f"{REPO}@v{__version__}"
 
 
-def testo(sha: str | None, fail_on: str = "") -> str:
+RIUTILIZZABILE = ".github/workflows/tcv-riutilizzabile.yml"
+
+
+def runs_on(runner: str) -> str:
+    """`github` -> ubuntu-latest (minuti di GitHub); altrimenti le etichette del runner, es. `self-hosted,windows`."""
+    if not runner or runner == "github":
+        return "ubuntu-latest"
+    etichette = [e.strip() for e in runner.split(",") if e.strip()]
+    if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", e) for e in etichette):
+        raise ValueError(f"etichette del runner non valide: {runner}")
+    return etichette[0] if len(etichette) == 1 else "[" + ", ".join(etichette) + "]"
+
+
+def testo_riutilizzabile(sha: str | None, fail_on: str = "", runner: str = "github") -> str:
+    """Il tcv.yml corto che chiama il workflow riutilizzabile di TCV."""
+    ref = f"{REPO}/{RIUTILIZZABILE}@{sha} # v{__version__}" if sha else f"{REPO}/{RIUTILIZZABILE}@v{__version__}"
+    con = []
+    if fail_on:
+        con.append(f"      fail-on: {fail_on}")
+    if runner and runner != "github":
+        etichette = runs_on(runner).strip("[]").split(", ")
+        valore = '"' + etichette[0] + '"' if len(etichette) == 1 else "[" + ", ".join(f'"{e}"' for e in etichette) + "]"
+        con.append(f"      runner: '{valore}'")
+    blocco_con = ("\n    with:\n" + "\n".join(con)) if con else ""
+    return f"""{SEGNO} {__version__} (riutilizzabile).
+# Per aggiornarlo: tcv ci installa . --riutilizzabile (sostituisce questo file). I passi stanno nel workflow di TCV.
+name: THE CODE VERIFIER
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"   # ogni lunedi': tutto il progetto, anche le vulnerabilita' nuove
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tcv-${{{{ github.ref }}}}
+  cancel-in-progress: true
+
+jobs:
+  tcv:
+    uses: {ref}
+    permissions:
+      contents: read
+      pull-requests: write     # il commento con il riepilogo
+      security-events: write   # la scheda Security, dove c'e'{blocco_con}
+"""
+
+
+def testo(sha: str | None, fail_on: str = "", runner: str = "github") -> str:
     soglia = f"\n          fail-on: {fail_on}" if fail_on else ""
     return f"""{SEGNO} {__version__}.
 # Per aggiornarlo: tcv ci installa . (sostituisce questo file).
@@ -54,7 +107,7 @@ concurrency:
 
 jobs:
   tcv:
-    runs-on: ubuntu-latest
+    runs-on: {runs_on(runner)}
     timeout-minutes: 30
     steps:
       - uses: {CHECKOUT}

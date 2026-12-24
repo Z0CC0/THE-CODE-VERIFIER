@@ -1,0 +1,53 @@
+# Workflow riutilizzabile di THE CODE VERIFIER. Un progetto lo chiama cosi' (scritto da `tcv ci installa --riutilizzabile`):
+#
+#   jobs:
+#     tcv:
+#       uses: Z0CC0/THE-CODE-VERIFIER/.github/workflows/tcv-riutilizzabile.yml@<sha> # v<versione>
+#       permissions: {contents: read, pull-requests: write, security-events: write}
+#       with:
+#         fail-on: critical
+#
+# Il vantaggio rispetto all'azione: i passi (checkout, analisi, commento, scheda Security) stanno qui, e per
+# aggiornarli in tutti i progetti basta cambiare lo SHA. Il repository di TCV e' privato: lo possono chiamare
+# solo i repository privati dello stesso proprietario.
+name: THE CODE VERIFIER (riutilizzabile)
+
+on:
+  workflow_call:
+    inputs:
+      fail-on:
+        description: "Gravita' di sicurezza che fa fallire il job (critical, high, medium, low). Vuoto = mai"
+        type: string
+        default: ""
+      runner:
+        description: 'Dove gira, in JSON: "ubuntu-latest" (minuti di GitHub) o ["self-hosted", "windows"] (un PC registrato come runner)'
+        type: string
+        default: '"ubuntu-latest"'
+      path:
+        description: Cartella da analizzare
+        type: string
+        default: "."
+
+permissions:
+  contents: read
+
+jobs:
+  tcv:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write     # il commento con il riepilogo
+      security-events: write   # la scheda Security, dove c'e'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # la stessa versione di questo file: il tag lo aggiorna scripts/bump_version.py a ogni versione
+      - uses: Z0CC0/THE-CODE-VERIFIER@v0.8.4 # tcv: ignore[unpinned-action] stesso repository, tag della stessa versione di questo file
+        with:
+          path: ${{ inputs.path }}
+          fail-on: ${{ inputs.fail-on }}
+          changed: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
+          untrusted: ${{ github.event.pull_request.head.repo.fork == true }}

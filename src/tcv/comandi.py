@@ -857,7 +857,7 @@ def _risultati_esporta(ctx, p):
     return {"text": f"esportati risultati {', '.join(formati)} in {REPORT_DIR}/", "data": {"file": file}}
 
 
-_NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md",
+_NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md", "pr": "report-pr.md",
               "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html"}
 
 
@@ -1147,7 +1147,8 @@ def _strumenti_scarica(ctx, p):
 
 
 REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato", "installazione-senza-versione",
-                       "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
+                       "template-injection", "permessi-workflow", "timeout-mancante", "yaml-load", "shell-fisso",
+                       "usedforsecurity", "file-sensibili", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
                        "vulnerable-dependency"]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
 
@@ -1181,11 +1182,20 @@ def _ci_installa(ctx, p):
         raise ErroreComando(f"ci.installa: {exc}") from None
     ris = getattr(ctx, "risolutori", None) or correzioni.Risolutori(ctx.dati)
     sha = ris.sha_del_tag(ci.REPO, f"v{__version__}")
-    contenuto = ci.testo(sha, soglia)
+    runner = (p.get("runner") or "github").strip()
+    try:
+        contenuto = ci.testo_riutilizzabile(sha, soglia, runner) if p.get("riutilizzabile") else \
+            ci.testo(sha, soglia, runner)
+    except ValueError as exc:
+        raise ErroreComando(f"ci.installa: runner: given {_json(runner)}, accepted: github, self-hosted o etichette "
+                            "separate da virgola", "runner") from exc
     ctx.file_nuovi.append(lambda c: [ci.scrivi(c.dati, contenuto)])
     nota = "" if sha else f" (tag v{__version__} non trovato con git: azione indicata per tag)"
-    return {"text": f"scritto {ci.PERCORSO} con {ci.riferimento(sha)}{nota}",
-            "data": {"file": ci.PERCORSO, "azione": ci.riferimento(sha), "fail_on": soglia}}
+    return {"text": f"scritto {ci.PERCORSO} con {ci.riferimento(sha)}{nota}"
+                    + (" (workflow riutilizzabile)" if p.get("riutilizzabile") else "")
+                    + (f", runner {runner}" if runner != "github" else ""),
+            "data": {"file": ci.PERCORSO, "azione": ci.riferimento(sha), "fail_on": soglia, "runner": runner,
+                     "riutilizzabile": bool(p.get("riutilizzabile"))}}
 
 
 def _ci_dependabot(ctx, p):
@@ -1510,7 +1520,11 @@ definisci("ci.mostra", summary="se il progetto ha il controllo di TCV nella CI d
           params={}, example={}, run=_ci_leggi, read=True)
 definisci("ci.installa", summary="mette TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)",
           params={"fail_on": {"type": "string", "values": ["critical", "high", "medium", "low"],
-                                 "help": "gravita' di sicurezza che fa fallire il job (default: mai)"}},
+                                 "help": "gravita' di sicurezza che fa fallire il job (default: mai)"},
+                  "runner": {"type": "string", "help": "github (default, minuti di GitHub), self-hosted (un PC "
+                                                       "registrato come runner) o etichette separate da virgola"},
+                  "riutilizzabile": {"type": "boolean", "help": "un tcv.yml corto che chiama il workflow "
+                                                                "riutilizzabile di TCV invece dei passi"}},
           example={}, run=_ci_installa,
           notes="A ogni push e pull request controlla i file cambiati, ogni lunedi' tutto il progetto. L'azione e' "
                "bloccata allo SHA della versione di TCV (serve git con accesso al repository di TCV, che e' "

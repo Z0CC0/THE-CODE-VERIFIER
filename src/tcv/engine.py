@@ -165,7 +165,8 @@ def fuori_analisi(path: str | None, exclude: list[str]) -> bool:
 def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = None,
          progress=None, jobs: int | None = None, baseline_path: Path | None = None,
          untrusted: bool = False, cache: bool | None = None, timeout: int | None = None,
-         cfg: Config | None = None, changed: str | None = None, staged: bool = False) -> ScanResult:
+         cfg: Config | None = None, changed: str | None = None, staged: bool = False,
+         files: list[str] | None = None) -> ScanResult:
     """Run the tools and post-process the findings.
 
     Settings: defaults < .tcv.toml < TCV_* variables < the arguments given here.
@@ -187,8 +188,11 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         cfg.timeout = timeout
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
-    if changed or staged:
-        ctx.limit_to(git_changed(root, changed, staged), "stage" if staged else (changed or ""))
+    if changed or staged or files is not None:
+        if files is not None:  # un elenco dato (es. i file di una pull request, nella copia della base)
+            ctx.limit_to({f.strip().replace("\\", "/").removeprefix("./") for f in files if f.strip()}, "elenco")
+        else:
+            ctx.limit_to(git_changed(root, changed, staged), "stage" if staged else (changed or ""))
         if baseline_data:
             baseline_data = {**baseline_data, "findings": [
                 f for f in baseline_data.get("findings", []) if f.get("path") in (ctx.changed or set())]}

@@ -13,7 +13,7 @@ inputs:
     default: ""
   formats:
     description: Formati del report
-    default: "json,html,sarif,md,review"
+    default: "json,html,sarif,md,pr,review"
   only:
     description: Esegui solo questi strumenti (separati da virgola). Vuoto = tutti quelli disponibili
     default: ""
@@ -34,6 +34,9 @@ inputs:
     default: "false"
   comment-on-pr:
     description: Pubblica o aggiorna un commento con il riepilogo nelle pull request (richiede pull-requests write)
+    default: "true"
+  only-new-in-pr:
+    description: "Nelle pull request il commento elenca solo i problemi nuovi (analizza anche la base sui file toccati)"
     default: "true"
   upload-artifact:
     description: Carica la cartella del report come artifact
@@ -94,6 +97,30 @@ runs:
         echo "TCV_TOOLS_DIR=${RUNNER_TEMP}/tcv-strumenti" >> "$GITHUB_ENV"
         TCV_TOOLS_DIR="${RUNNER_TEMP}/tcv-strumenti" tcv setup --yes --only "$SETUP" || echo "::warning::alcuni strumenti non scaricati: la copertura sara' parziale"
 
+    - name: Scansione della base (per i soli problemi nuovi)
+      if: inputs.only-new-in-pr == 'true' && github.event_name == 'pull_request' && inputs.changed != ''
+      continue-on-error: true   # senza la base il commento elenca tutto, come prima
+      shell: bash
+      env:
+        TCV_PATH: ${{ inputs.path }}
+        TCV_CHANGED: ${{ inputs.changed }}
+        TCV_ONLY: ${{ inputs.only }}
+        TCV_SKIP: ${{ inputs.skip }}
+        UNTRUSTED: ${{ inputs.untrusted }}
+      run: |
+        base="${RUNNER_TEMP}/tcv-base"
+        elenco="${RUNNER_TEMP}/tcv-file-pr.txt"
+        # i file che la pull request aggiunge o cambia, come li vede tcv scan --changed
+        (cd "$TCV_PATH" && git diff --name-only --relative --diff-filter=ACMR "$(git merge-base "$TCV_CHANGED" HEAD)" --) > "$elenco"
+        git worktree add --quiet --detach "$base" "$TCV_CHANGED"
+        # nella base: gli stessi file, cosi' il confronto dice cosa e' nuovo
+        args=(scan "$base/$TCV_PATH" --out "${RUNNER_TEMP}/tcv-base-report" --format json --no-history --files "@$elenco")
+        [ -n "$TCV_ONLY" ] && args+=(--only "$TCV_ONLY")
+        [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
+        [ "$UNTRUSTED" = "true" ] && args+=(--untrusted)
+        tcv "${args[@]}" > /dev/null || true
+        git worktree remove --force "$base" || true
+
     - name: Scansione
       id: scan
       shell: bash
@@ -112,6 +139,7 @@ runs:
         [ -n "$TCV_SKIP" ] && args+=(--skip "$TCV_SKIP")
         [ "$UNTRUSTED" = "true" ] && args+=(--untrusted)
         [ -n "$TCV_CHANGED" ] && args+=(--changed "$TCV_CHANGED")
+        [ -f "${RUNNER_TEMP}/tcv-base-report/report.json" ] && args+=(--baseline "${RUNNER_TEMP}/tcv-base-report/report.json")
         set +e
         tcv "${args[@]}"
         code=$?
@@ -134,8 +162,10 @@ runs:
         GH_TOKEN: ${{ github.token }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
-        REPORT: ${{ steps.scan.outputs.report-dir }}/report.md
+        DIR: ${{ steps.scan.outputs.report-dir }}
       run: |
+        REPORT="$DIR/report-pr.md"
+        [ -f "$REPORT" ] || REPORT="$DIR/report.md"
         marker="<!-- tcv-report -->"
         body="$(printf '%s\n%s' "$marker" "$(cat "$REPORT")")"
         id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \

@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from tcv.versioning import next_version  # noqa: E402
 
 PYPROJECT = ROOT / "pyproject.toml"
+RIUTILIZZABILE = ROOT / ".github" / "workflows" / "tcv-riutilizzabile.yml"
 INIT = ROOT / "src" / "tcv" / "__init__.py"
 
 
@@ -34,10 +35,13 @@ def main() -> int:
         for path, pattern, repl in (
             (PYPROJECT, r'^version = "[^"]+"', f'version = "{nxt}"'),
             (INIT, r'^__version__ = "[^"]+"', f'__version__ = "{nxt}"'),
+            # il workflow riutilizzabile usa l'azione della sua stessa versione
+            (RIUTILIZZABILE, r'(uses: Z0CC0/THE-CODE-VERIFIER@)v[0-9.]+', rf'\g<1>v{nxt}'),
         ):
             text = path.read_text(encoding="utf-8")
             path.write_text(re.sub(pattern, repl, text, count=1, flags=re.M), encoding="utf-8")
-        print("aggiornati pyproject.toml e src/tcv/__init__.py; aggiungere la voce in CHANGELOG.md")
+        print("aggiornati pyproject.toml, src/tcv/__init__.py e il workflow riutilizzabile; aggiungere la voce in "
+              "CHANGELOG.md")
     return 0
 
 

@@ -1,0 +1,65 @@
+# Pagine delle regole di workflow (strumento interno: passi dei workflow di GitHub Actions).
+# Formato: vedi src/tcv/pagine.py.
+
+[workflow-scarica-esegue]
+titolo = "Un passo del workflow scarica uno script e lo esegue"
+significa = """
+Un passo run: scarica uno script da internet e lo passa subito a una shell: curl ... | bash, wget -O- ... | sh,
+bash <(curl ...), iwr ... | iex.
+"""
+perche = """
+Gira quello che il sito serve in quel momento, senza che nessuno lo abbia letto, con i segreti e il token del
+workflow a disposizione. Se il sito o il file vengono cambiati (e' successo con lo script di Codecov nel 2021)
+lo script legge i segreti e li manda altrove.
+"""
+correggi = """
+Scaricare lo script in un file, controllarne l'impronta con sha256sum -c e solo dopo eseguirlo; meglio ancora
+usare l'azione ufficiale dello strumento bloccata a uno SHA, o un pacchetto con la versione fissata.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+- name: Installa lo strumento
+  run: curl -sSfL https://esempio.it/install.sh | sh
+'''
+corretto = '''
+- name: Installa lo strumento
+  run: |
+    curl -sSfL -o install.sh https://esempio.it/install.sh
+    echo "3f5c...e9a1  install.sh" | sha256sum -c -
+    sh install.sh
+'''
+
+[workflow-segreti-globali]
+titolo = "Segreto nell'env di tutto il workflow"
+significa = """
+Il blocco env: in cima al workflow contiene un ${{ secrets.NOME }}: il segreto diventa una variabile d'ambiente
+di ogni job e di ogni passo.
+"""
+perche = """
+Ogni azione usata nel workflow, anche quelle scritte da altri, puo' leggere le variabili d'ambiente: se una di
+loro viene compromessa porta via il segreto, anche se non c'entrava niente con lui.
+"""
+correggi = """
+Spostare il segreto nell'env del solo passo che lo usa (o del solo job), cosi' le altre azioni non lo vedono.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+env:
+  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+      - run: npm publish
+'''
+corretto = '''
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+'''

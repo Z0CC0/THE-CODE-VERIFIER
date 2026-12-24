@@ -523,7 +523,7 @@ _TS = (".ts", ".tsx", ".mts", ".cts")
 # vuole i tipi del progetto).
 _CONFIG_TS = """// Scritto da THE CODE VERIFIER: le sue regole di difetti anche per TypeScript.
 import base from "{base}";
-import tseslint from "typescript-eslint";
+import tseslint from "typescript-eslint";{importa}
 
 export default [
   ...base,
@@ -547,9 +547,20 @@ export default [
       "@typescript-eslint/no-extra-non-null-assertion": "error",
       "@typescript-eslint/no-non-null-asserted-optional-chain": "warn",
     }},
-  }},
+  }},{sanifica}
 ];
 """
+# Con eslint-plugin-no-unsanitized (tcv setup --only eslint): HTML costruito con dati non fissi in innerHTML,
+# outerHTML, insertAdjacentHTML, document.write, createContextualFragment. Non sta in eslint-difetti.mjs perche'
+# quel file vale anche con un ESLint installato altrove, dove il plugin non c'e'.
+_PLUGIN_HTML = "eslint-plugin-no-unsanitized"
+_CONFIG_HTML = """
+  {{
+    files: ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+    ignores: base[0].ignores,
+    plugins: {{ "no-unsanitized": nounsanitized }},
+    rules: {{ "no-unsanitized/method": "error", "no-unsanitized/property": "error" }},
+  }},"""
 
 
 def _eslint_ts() -> tuple[str, Path] | None:
@@ -562,7 +573,10 @@ def _eslint_ts() -> tuple[str, Path] | None:
     if not exe:
         return None
     config = cartella / "eslint-tcv-ts.config.mjs"
-    testo = _CONFIG_TS.format(base=TCV_ESLINT.as_uri())
+    html = (cartella / "node_modules" / _PLUGIN_HTML).is_dir()
+    testo = _CONFIG_TS.format(base=TCV_ESLINT.as_uri(),
+                              importa=f'\nimport nounsanitized from "{_PLUGIN_HTML}";' if html else "",
+                              sanifica=_CONFIG_HTML.format() if html else "")
     if not config.is_file() or config.read_text(encoding="utf-8") != testo:
         config.write_text(testo, encoding="utf-8")
     return exe, config
@@ -580,7 +594,8 @@ class ESLint(Tool):
         return getattr(self, "_local", None) or which("eslint")
 
     def da_completare(self) -> bool:
-        return _eslint_ts() is None
+        from tcv.setup import node_dir
+        return _eslint_ts() is None or not (node_dir("eslint") / "node_modules" / _PLUGIN_HTML).is_dir()
 
     def applicable(self, ctx):
         if not (ctx.has_language("javascript") or ctx.has_language("typescript")):
@@ -601,7 +616,10 @@ class ESLint(Tool):
             res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=cfg.timeout)
             _check(res)
             return parse_eslint(res.stdout, ctx), ""
-        con_ts = _eslint_ts() if any(f.lower().endswith(_TS) for f in ctx.files) else None
+        ts = any(f.lower().endswith(_TS) for f in ctx.files)
+        con_ts = _eslint_ts()
+        if con_ts and not ts and "no-unsanitized" not in con_ts[1].read_text(encoding="utf-8"):
+            con_ts = None  # solo JavaScript: le regole del plugin dell'HTML sono l'unico motivo per usare questo
         eseguibile, config = con_ts if con_ts else (which("eslint") or exe, TCV_ESLINT)
         versione = run([eseguibile, "--version"], timeout=60).stdout.strip().lstrip("v")
         if versione[:1].isdigit() and int(versione.split(".")[0]) < 9:
@@ -613,7 +631,9 @@ class ESLint(Tool):
         res = run([*cmd, "."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
         perche = "progetto non fidato" if getattr(self, "_propria", False) else "il progetto non ha una configurazione"
-        quali = "JavaScript e TypeScript" if con_ts else "solo JavaScript"
+        quali = "JavaScript e TypeScript" if con_ts and ts else "JavaScript" if con_ts else "solo JavaScript"
+        if con_ts and "no-unsanitized" in config.read_text(encoding="utf-8"):
+            quali += ", HTML costruito con dati non fissi"
         return parse_eslint(res.stdout, ctx, solo_regole=True), f"regole di difetti di TCV ({perche}; {quali})"
 
 
@@ -624,12 +644,13 @@ def parse_eslint(text, ctx, solo_regole=False):
             if solo_regole and not m.get("ruleId"):
                 continue  # con le regole di TCV un file che non si legge (TypeScript in un .js, JSX strano) non conta
             rid = m.get("ruleId") or "parse-error"
-            sec = rid.startswith(("security/", "no-eval", "no-implied-eval", "no-new-func"))
+            sec = rid.startswith(("security/", "no-eval", "no-implied-eval", "no-new-func", "no-unsanitized/"))
             out.append(Finding(
                 tool="eslint", rule_id=rid, message=m.get("message", ""),
                 severity=Severity.MEDIUM if m.get("severity") == 2 else Severity.LOW,
                 category=Category.SECURITY if sec else Category.BUG,
                 path=ctx.rel(f.get("filePath")), line=m.get("line"),
+                cwe=["CWE-79"] if rid.startswith("no-unsanitized/") else [],
             ))
     return out
 

@@ -20,6 +20,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 from tcv import __version__
@@ -120,11 +121,20 @@ def kev(rete: bool = True) -> dict[str, dict]:
     for v in dati.get("vulnerabilities") or []:
         c = str(v.get("cveID") or "").upper()
         if CVE.match(c):
-            voci[c] = {"data": str(v.get("dateAdded") or ""),
+            voci[c] = {"data": _giorno(v.get("dateAdded")),
                        "ransomware": str(v.get("knownRansomwareCampaignUse") or "").lower() == "known"}
     if voci:
         _scrivi("kev.json", {"t": time.time(), "voci": voci})
     return voci
+
+
+def _giorno(valore) -> str:
+    """La data di ingresso nel catalogo riletta come data vera (AAAA-MM-GG), o "" se non lo e': dalla rete non
+    passa altro testo nei risultati."""
+    try:
+        return date.fromisoformat(str(valore or "")[:10]).isoformat()
+    except ValueError:
+        return ""
 
 
 def percentuale(p: float) -> str:

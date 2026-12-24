@@ -162,9 +162,27 @@ class _File:
             i += 1
         return self.inizi[min(riga, len(self.righe))]
 
+    def dopo_gli_import_della_libreria(self) -> int | None:
+        """Dove mettere un `import modulo` della libreria standard: dopo l'ultimo `import x` della libreria standard
+        fra gli import in cima (come li ordina isort), None se non ce n'e' nessuno."""
+        import sys
+
+        riga = None
+        for n in self.albero.body:
+            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str):
+                continue
+            if not isinstance(n, (ast.Import, ast.ImportFrom)):
+                break
+            if isinstance(n, ast.Import) and all(a.name.split(".")[0] in sys.stdlib_module_names for a in n.names):
+                riga = n.end_lineno
+        return self.inizi[min(riga, len(self.righe))] if riga else None
+
     def con_riga_in_cima(self, riga_nuova: str, testo: str) -> str:
-        """Il testo (gia' modificato piu' in basso) con una riga in piu' dopo gli import."""
-        a = self.dopo_gli_import()
+        """Il testo (gia' modificato piu' in basso) con una riga in piu' dopo gli import (un `import` della libreria
+        standard accanto agli altri della libreria standard)."""
+        a = self.dopo_gli_import_della_libreria() if riga_nuova.startswith("import ") else None
+        if a is None:
+            a = self.dopo_gli_import()
         if testo[:a] != self.testo[:a]:
             raise ValueError("cambio sopra gli import")
         prima = testo[:a]

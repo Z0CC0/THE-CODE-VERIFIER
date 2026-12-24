@@ -10,6 +10,10 @@
 #   dal preload con contextBridge. Un XSS nella pagina arriva cosi' al processo principale.
 # - net: il server contattato (risposte di fetch, axios, got, http.get, WebSocket).
 # - local: chi avvia il programma (process.argv, process.env, testo scritto nel terminale).
+# - discord: chiunque scriva su Discord, per i plugin di Vencord e dei client derivati: eventi di Flux
+#   (FluxDispatcher.subscribe, flux in definePlugin), messaggi passati da addMessageAccessory,
+#   addMessagePopoverButton, renderMessageAccessory, onMessageClick, menu dei messaggi. Conta per codice,
+#   programmi, file e HTML; le richieste di rete del client no.
 # L'analisi e' approssimata: un controllo che non riconosce lascia un falso allarme; il percorso dei dati e' nel
 # risultato, passo per passo.
 
@@ -347,5 +351,42 @@ win.webContents.setWindowOpenHandler(({ url }) => {
   const { protocol } = new URL(url);
   if (protocol === "https:") shell.openExternal(url);
   return { action: "deny" };
+});
+'''
+
+[external-to-prototype]
+titolo = "Dati esterni scelgono dove scrivere dentro un oggetto (prototype pollution)"
+significa = """
+Il codice scrive in obj[a][b] = valore e il nome a (la prima chiave) arriva da fuori: una richiesta web, un
+messaggio, una risposta di rete. Succede nelle funzioni che impostano un valore per sezione e chiave, o che
+uniscono due oggetti copiando le chiavi di quello ricevuto. TCV non lo segnala se la funzione nomina __proto__,
+constructor, hasOwnProperty o Object.create (di solito per difendersi).
+"""
+perche = """
+Con a = "__proto__" (che JSON.parse accetta come una chiave qualsiasi) obj[a] e' Object.prototype, e la
+scrittura aggiunge la proprieta' b a ogni oggetto del programma. Da li' si cambia il comportamento di codice che
+legge opzioni con valori di default (isAdmin, shell, un percorso), fino a far eseguire comandi o a bloccare il
+server.
+"""
+correggi = """
+Rifiutare le chiavi __proto__, constructor e prototype prima di scrivere, oppure usare una Map (map.get/set) o
+oggetti creati con Object.create(null), che non hanno prototipo. Per unire oggetti ricevuti da fuori usare
+structuredClone o copiare solo le chiavi previste.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+app.post("/imposta", (req, res) => {
+  const { sezione, chiave, valore } = req.body;
+  config[sezione][chiave] = valore;
+  res.json({ ok: true });
+});
+'''
+corretto = '''
+const VIETATE = new Set(["__proto__", "constructor", "prototype"]);
+app.post("/imposta", (req, res) => {
+  const { sezione, chiave, valore } = req.body;
+  if (VIETATE.has(sezione) || VIETATE.has(chiave) || !Object.hasOwn(config, sezione)) return res.sendStatus(400);
+  config[sezione][chiave] = valore;
+  res.json({ ok: true });
 });
 '''

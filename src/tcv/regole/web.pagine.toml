@@ -346,3 +346,89 @@ def leggi(utente=Depends(get_current_user)):
 def cancella(id: int, utente=Depends(get_current_user)):
     cancella_nota(id, proprietario=utente)
 '''
+
+[numero-nan]
+titolo = "Numeri decimali della richiesta che accettano nan e inf"
+significa = """
+Un valore che arriva da una richiesta diventa un numero decimale senza rifiutare nan e inf: float() sul corpo
+JSON o sui parametri, un parametro float di una route FastAPI, o un campo float di un modello Pydantic che una
+route riceve, senza allow_inf_nan=False. TCV segue i dati della richiesta anche nelle funzioni dello stesso
+file a cui la route li passa.
+"""
+perche = """
+float("nan") e float("inf") sono validi, e il JSON letto da Python accetta anche NaN e Infinity scritti cosi'.
+Un NaN rende falso ogni confronto: un controllo "se l'importo supera il massimo rifiuta" lo lascia passare, e
+poi il NaN entra in totali, medie, rischio e salvataggi. Con inf un limite non serve piu' a niente. Di solito il
+danno e' un risultato senza senso per chi ha mandato il valore; diventa grave se il numero decide un importo,
+un permesso o un limite.
+"""
+correggi = """
+Dopo float() controllare con math.isfinite e rispondere 400 se non lo e'. In FastAPI e Pydantic mettere
+allow_inf_nan=False nel Field, nel Query o Path, oppure model_config = ConfigDict(allow_inf_nan=False) per tutto
+il modello.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.post("/api/proiezione")
+def proiezione(corpo: dict = Body(default={})):
+    capitale = float(corpo.get("capitale", 1000.0))
+    return calcola(capitale)
+'''
+corretto = '''
+@app.post("/api/proiezione")
+def proiezione(corpo: dict = Body(default={})):
+    capitale = float(corpo.get("capitale", 1000.0))
+    if not math.isfinite(capitale) or capitale <= 0:
+        raise HTTPException(400, "capitale deve essere un numero positivo")
+    return calcola(capitale)
+'''
+
+[risposta-segreto]
+titolo = "Password o hash restituiti nella risposta dell'API"
+significa = """
+Una route FastAPI restituisce un modello (response_model o tipo di ritorno) che ha un campo password, hash della
+password, salt o chiave privata, anche ereditato o dentro un altro modello; oppure un ModelSerializer di Django
+REST Framework mostra tutti i campi (fields = "__all__") del modello degli utenti.
+"""
+perche = """
+Il campo finisce nel JSON che arriva al browser, ai log dei proxy e a chiunque chiami l'API. Un hash della
+password si puo' provare a indovinare fuori linea, senza limiti di tentativi; una password o una chiave in
+chiaro si usa subito.
+"""
+correggi = """
+Usare per la risposta un modello separato che ha solo i campi da mostrare (UserOut senza la password), oppure
+Field(exclude=True) sul campo, oppure il tipo SecretStr. In Django REST Framework elencare i campi in fields, o
+mettere exclude = ["password"].
+"""
+linguaggio = "python"
+sbagliato = '''
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class Utente(BaseModel):
+    email: str
+    hashed_password: str
+
+
+@app.get("/utenti/{uid}", response_model=Utente)
+def leggi(uid: int):
+    return carica_utente(uid)
+'''
+corretto = '''
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class UtenteOut(BaseModel):
+    email: str
+
+
+@app.get("/utenti/{uid}", response_model=UtenteOut)
+def leggi(uid: int):
+    return carica_utente(uid)
+'''

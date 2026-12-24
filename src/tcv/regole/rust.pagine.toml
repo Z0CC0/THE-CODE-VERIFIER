@@ -78,3 +78,28 @@ let valore = unsafe { *vettore.get_unchecked(indice) };
 corretto = '''
 let valore = vettore.get(indice).copied().unwrap_or_default();
 '''
+
+[rust-tls-spento]
+titolo = "Controllo dei certificati spento (Rust)"
+significa = """
+Il client HTTPS e' costruito con danger_accept_invalid_certs(true) o danger_accept_invalid_hostnames(true)
+(reqwest, native-tls), con SslVerifyMode::NONE (openssl), oppure con un verificatore dei certificati scritto a
+mano (rustls, dangerous().set_certificate_verifier).
+"""
+perche = """
+Il certificato garantisce di parlare con il server giusto. Senza controllo, chi sta in mezzo alla rete (un
+Wi-Fi pubblico, un router compromesso) si finge il server e legge o cambia password, token e dati. Un
+verificatore fatto a mano spesso accetta tutto per sbaglio.
+"""
+correggi = """
+Togliere l'opzione. Per un server con un certificato fatto in casa aggiungere solo quel certificato con
+add_root_certificate; il verificatore a mano va tenuto solo se controlla davvero catena, scadenza e nome.
+"""
+linguaggio = "rust"
+sbagliato = '''
+let client = reqwest::Client::builder().danger_accept_invalid_certs(true).build()?;
+'''
+corretto = '''
+let cert = reqwest::Certificate::from_pem(&std::fs::read("server.pem")?)?;
+let client = reqwest::Client::builder().add_root_certificate(cert).build()?;
+'''

@@ -39,6 +39,13 @@ _REGOLE = [
     (re.compile(r"ServerCertificateValidationCallback\s*=\s*\{\s*\$true\s*\}", re.I), "ps-certificati",
      "accetta qualsiasi certificato: chi sta in mezzo alla rete legge e cambia il traffico", Severity.HIGH,
      ["CWE-295"]),
+    (re.compile(r"(?:Invoke-WebRequest|Invoke-RestMethod|\biwr\b|\birm\b)[^\n]*-SkipCertificateCheck\b(?!\s*:\s*\$false)"
+                r"|\$PSDefaultParameterValues\[['\"][^'\"]*:SkipCertificateCheck['\"]\]\s*=\s*\$true", re.IGNORECASE),
+     "ps-certificati", ("-SkipCertificateCheck: il certificato del server non viene controllato, chi sta in mezzo alla "
+                        "rete legge e cambia il traffico"), Severity.MEDIUM, ["CWE-295"]),
+    (re.compile(r"SecurityProtocol\s*=\s*[^\n]*(?:\bSsl3\b|\]::Tls\b(?!1)|['\"]Tls['\"]|\bTls11?\b(?!\d))", re.IGNORECASE),
+     "ps-tls-vecchio", ("imposta un protocollo vecchio (SSL 3, TLS 1.0 o 1.1) per le connessioni: ha difetti noti che "
+                        "permettono di decifrare il traffico; usare Tls12 o Tls13"), Severity.MEDIUM, ["CWE-326"]),
     (re.compile(r"ConvertTo-SecureString\s+(?:-String\s+)?['\"][^'\"]+['\"][^\n]*-AsPlainText", re.I),
      "ps-password-in-chiaro", "una password scritta nello script", Severity.MEDIUM, ["CWE-798"]),
     (re.compile(r"(?:Invoke-Expression|\biex\b)\s+\$", re.I), "ps-invoke-expression",

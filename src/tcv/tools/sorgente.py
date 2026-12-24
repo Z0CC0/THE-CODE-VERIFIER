@@ -41,6 +41,20 @@ def riga(testo: str, pos: int) -> int:
     return testo.count("\n", 0, pos) + 1
 
 
+# Un comando che scarica un testo da internet e lo esegue subito: `curl ... | sh`, `irm ... | iex`, `bash <(curl ...)`,
+# `iex (iwr ...)`, `sh -c "$(curl ...)"`. `curl ... | python -m json.tool` o `| node -e` leggono il testo come dati.
+_SCARICA = r"(?:\bcurl\b|\bwget\b|Invoke-WebRequest|\biwr\b|Invoke-RestMethod|\birm\b|DownloadString)"
+_INTERPRETE = (r"(?:sudo\s+(?:-\S+\s+)*)?(?:\b(?:ba|z|da|k)?sh\b(?!\s+-c\b)|\bpython[0-9.]*(?:\.exe)?\b(?!\s+-[cm]\b)"
+               r"|\bnode(?:\.exe)?\b(?!\s+-[ep]\b)|\bperl\b(?!\s+-[en]\b)|\bruby\b(?!\s+-e\b)|\bpwsh\b|\bpowershell\b"
+               r"|\biex\b|Invoke-Expression)")
+SCARICA_ESEGUE = re.compile(
+    rf"{_SCARICA}[^\n|;&]*\|\s*{_INTERPRETE}"
+    rf"|(?:\b(?:ba|z)?sh|\bsource)\s+<\(\s*{_SCARICA}"
+    rf"|(?:\biex\b|Invoke-Expression)\s*[(\s]\s*\(?\s*(?:\(\s*New-Object\s+(?:System\.)?Net\.WebClient\s*\)|{_SCARICA})"
+    rf"|\b(?:ba|z)?sh\s+-c\s+[\"']?\$\(\s*{_SCARICA}",
+    re.IGNORECASE)
+
+
 def _fine_stringa(testo: str, i: int) -> int:
     """`testo[i]` apre una stringa (' " `): la posizione dopo quella che la chiude."""
     q, n = testo[i], len(testo)
@@ -259,3 +273,56 @@ def py_fisso(nodo: ast.expr | None, assegnati: dict[str, list[ast.expr]], passi:
         if len(valori) == 1:
             return py_fisso(valori[0], assegnati, passi - 1)
     return None
+
+
+# ------------------------------------------------------------------ YAML letto riga per riga
+# Per compose e i workflow di GitHub basta sapere, per ogni riga, sotto quali chiavi sta: niente libreria YAML.
+# Si seguono il rientro, gli elementi di lista (anche allo stesso rientro della chiave che li contiene) e i testi
+# su piu' righe (| e >); ancore, alias e oggetti scritti tra graffe restano testo.
+_RIGA_YAML = re.compile(r"^(?P<rientro>[ ]*)(?P<trattino>-[ ]+)?(?:(?P<chiave>[\w.\-/\"'$]+|\"[^\"]*\"|'[^']*')[ ]*:"
+                        r"(?:[ ]+|$))?(?P<valore>.*?)$")
+_BLOCCO_YAML = re.compile(r"^[|>][+-]?\d*$")
+
+
+def pulito_yaml(v: str) -> str:
+    """Il valore senza commento finale e senza le virgolette intorno."""
+    v = v.strip()
+    if v[:1] in ("'", '"'):
+        fine = v.find(v[0], 1)
+        return v[1:fine] if fine > 0 else v[1:]
+    return re.sub(r"\s+#.*$", "", v).strip()
+
+
+def righe_yaml(testo: str):
+    """(riga, percorso delle chiavi sopra, chiave, valore, e' un elemento di lista) per ogni riga utile. Un testo su
+    piu' righe (chiave: |) arriva come un solo valore con le righe unite da \\n, alla riga della chiave."""
+    pila: list[tuple[int, str]] = []
+    righe = testo.splitlines()
+    i = 0
+    while i < len(righe):
+        n, riga = i + 1, righe[i].replace("\t", "  ")
+        i += 1
+        if not riga.strip() or riga.lstrip().startswith("#") or riga.strip() in ("---", "..."):
+            continue
+        m = _RIGA_YAML.match(riga)
+        if not m:
+            continue
+        rientro = len(m.group("rientro"))
+        trattino = bool(m.group("trattino"))
+        chiave = pulito_yaml(m.group("chiave")) if m.group("chiave") else None
+        livello = rientro + (len(m.group("trattino")) if trattino else 0)
+        while pila and (pila[-1][0] > rientro if trattino else pila[-1][0] >= livello):
+            pila.pop()
+        grezzo = m.group("valore").strip()
+        if _BLOCCO_YAML.match(re.sub(r"\s+#.*$", "", grezzo)):
+            contenuto = []
+            while i < len(righe) and (not righe[i].strip() or len(righe[i]) - len(righe[i].lstrip(" ")) > livello):
+                contenuto.append(righe[i])
+                i += 1
+            minimo = min((len(r) - len(r.lstrip(" ")) for r in contenuto if r.strip()), default=0)
+            valore = "\n".join(r[minimo:] for r in contenuto).rstrip("\n")
+        else:
+            valore = pulito_yaml(grezzo)
+        yield n, tuple(k for _, k in pila), chiave, valore, trattino
+        if chiave is not None:
+            pila.append((livello, chiave))

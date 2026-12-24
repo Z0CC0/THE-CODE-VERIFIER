@@ -50,7 +50,8 @@ PACKAGES: dict[str, dict[str, str]] = {
     "spotbugs": {BREW: "spotbugs"},
     "phpstan": {BREW: "phpstan"},
     "brakeman": {BREW: "brakeman"},
-    "eslint": {NPM_APARTE: "eslint typescript-eslint typescript@~6.0.0", NPM: "eslint"},  # niente < : npm.cmd passa da cmd.exe
+    # niente < nelle versioni: npm.cmd passa da cmd.exe
+    "eslint": {NPM_APARTE: "eslint typescript-eslint typescript@~6.0.0 eslint-plugin-no-unsanitized@4", NPM: "eslint"},
     "tsc": {NPM_APARTE: "typescript@6"},
     "jscpd": {NPM_APARTE: "jscpd"},
     "pyright": {NPM_APARTE: "pyright"},

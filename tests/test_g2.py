@@ -81,4 +81,6 @@ def test_eslint_ts_config_is_written_next_to_typescript_eslint(tmp_path, monkeyp
     exe, config = extra._eslint_ts()
     testo = config.read_text(encoding="utf-8")
     assert config.parent == cartella and 'from "typescript-eslint"' in testo and extra.TCV_ESLINT.as_uri() in testo
+    assert "no-unsanitized" not in testo and extra.ESLint().da_completare()  # manca il plugin dell'HTML
+    (cartella / "node_modules" / "eslint-plugin-no-unsanitized").mkdir()
     assert not extra.ESLint().da_completare()

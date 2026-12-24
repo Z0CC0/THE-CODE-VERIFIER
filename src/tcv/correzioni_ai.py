@@ -603,7 +603,7 @@ def import_mancanti(root: Path, rel: str, prima: str, dopo: str) -> list[str]:
         nuovi = sorted(pacchetti(dopo) - pacchetti(prima))
         if not nuovi:
             return []
-        dichiarate: set[str] = set()
+        in_package: set[str] = set()
         cartella = (root / rel).parent
         while True:  # i package.json dalla cartella del file fino al progetto (anche i monorepo)
             try:
@@ -612,11 +612,11 @@ def import_mancanti(root: Path, rel: str, prima: str, dopo: str) -> list[str]:
                 dati = {}
             for chiave in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
                 if isinstance(dati, dict) and isinstance(dati.get(chiave), dict):
-                    dichiarate |= set(dati[chiave])
+                    in_package |= set(dati[chiave])
             if cartella == root or root not in cartella.parents:
                 break
             cartella = cartella.parent
-        return [p for p in nuovi if p not in dichiarate and not (root / "node_modules" / p).is_dir()]
+        return [p for p in nuovi if p not in in_package and not (root / "node_modules" / p).is_dir()]
     return []
 
 

@@ -9,7 +9,16 @@ Nelle finestre (BrowserWindow, WebContentsView, webview) e nel preload:
   avviano programmi;
 - errori dei certificati ignorati;
 - un preload che passa al renderer tutto ipcRenderer, o un canale qualsiasi;
-- loadURL su http:// verso un altro computer (non cifrato).
+- loadURL su http:// verso un altro computer (non cifrato);
+- funzioni sperimentali di Chromium accese, opzioni della riga di comando che spengono le protezioni
+  (`disable-web-security`, `no-sandbox`, `remote-debugging-port`), avvisi di sicurezza spenti;
+- gestori di protocollo (`protocol.handle`, `registerFileProtocol`) che leggono il file indicato dall'indirizzo
+  senza controllare che resti nella cartella dell'app; `executeJavaScript`/`insertCSS` con un testo costruito;
+- per tutto il progetto: finestre senza limiti alla navigazione (`will-navigate`, `setWindowOpenHandler`),
+  nessun `setPermissionRequestHandler` (Electron concede da solo fotocamera, microfono, notifiche...), pagine
+  HTML senza Content-Security-Policy, webview senza `will-attach-webview`, e le fuse del programma distribuito
+  (RunAsNode, NODE_OPTIONS, integrita' dell'asar) quando lo si costruisce con electron-builder, Forge o
+  @electron/fuses.
 
 Le impostazioni solo per lo sviluppo (`webSecurity: !isDev`) non contano. Gravita' piu' alta
 quando la stessa finestra carica un sito esterno.
@@ -19,12 +28,13 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.tools.sorgente import argomenti, js_senza_commenti, leggi, stringa_js
 
 _JS = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx")
 _IMPOSTAZIONI = [
@@ -44,7 +54,25 @@ _IMPOSTAZIONI = [
      "sandbox: false: il renderer non e' isolato dal sistema", Severity.LOW),
     (re.compile(r"\bwebviewTag\s*:\s*true\b"), "webview",
      "webviewTag: true: le pagine possono creare webview con impostazioni proprie", Severity.LOW),
+    (re.compile(r"\bexperimentalFeatures\s*:\s*true\b"), "funzioni-sperimentali",
+     "experimentalFeatures: true: funzioni di Chromium non ancora finite (e non ancora controllate) attive nella pagina",
+     Severity.LOW),
+    (re.compile(r"\benableBlinkFeatures\s*:\s*(?![`'\"]\s*[`'\"])[`'\"\w]"), "funzioni-sperimentali",
+     "enableBlinkFeatures: funzioni di Chromium spente di serie accese a mano nella pagina", Severity.LOW),
 ]
+_SWITCH = re.compile(r"""appendSwitch\(\s*[`'"](?P<s>disable-web-security|no-sandbox|disable-site-isolation-trials"""
+                     r"""|remote-debugging-port|remote-debugging-pipe|allow-running-insecure-content|disable-gpu-sandbox"""
+                     r"""|inspect(?:-brk)?|js-flags)[`'"]""")
+_AVVISI = re.compile(r"""ELECTRON_DISABLE_SECURITY_WARNINGS['"\]]?\s*=\s*(?:true|1|['"](?:true|1)['"])""")
+_PROTOCOLLO = re.compile(r"\bprotocol\s*\.\s*(?:handle|registerFileProtocol|registerBufferProtocol|"
+                         r"registerStreamProtocol|interceptFileProtocol)\s*\(")
+_DA_URL = re.compile(r"\b(?:req|request|richiesta|r)\s*\.\s*url\b|new URL\(|decodeURI(?:Component)?\(|fileURLToPath\(")
+_A_FILE = re.compile(r"path\s*\.\s*(?:join|resolve|normalize)|fileURLToPath|pathToFileURL|['\"`]file:|readFile|"
+                     r"createReadStream|\bpath\s*:")
+_CONTENUTO = re.compile(r"\.\s*startsWith\(|path\s*\.\s*relative\(|includes\(\s*['\"`]\.\.|\.\.[/\\\\]|isInside|dentro|"
+                        r"consentit|allowed|ammess|whitelist|safe|sicur|basename\(", re.I)
+_ESEGUI = re.compile(r"\.\s*(?P<m>executeJavaScript|insertCSS)\s*\(")
+_PREDEFINITO = re.compile(r"\bsetAsDefaultProtocolClient\s*\(")
 _ESTERNO = re.compile(r"\.loadURL\(\s*[`'\"]https?://(?!127\.0\.0\.1|localhost|\[::1\])", re.I)
 _HTTP_REMOTO = re.compile(r"\.loadURL\(\s*[`'\"]http://(?!127\.0\.0\.1|localhost|\[::1\])", re.I)
 _OPEN_EXTERNAL = re.compile(r"\bopenExternal\(\s*(?P<arg>[^)]*)\)")
@@ -120,12 +148,215 @@ def analizza(rel: str, testo: str) -> list[Finding]:
     for m in _HTTP_REMOTO.finditer(testo):
         f("http", "loadURL su http:// verso un altro computer: la pagina arriva senza cifratura e si puo' cambiare",
           m.start(), Severity.MEDIUM, ["CWE-319"])
+    codice = js_senza_commenti(testo)
+    for m in _SWITCH.finditer(codice):
+        f("switch", f"appendSwitch('{m.group('s')}'): un'opzione di Chromium che toglie una protezione a tutte le "
+          "finestre dell'app (o la lascia comandare da fuori)", m.start(), Severity.MEDIUM, ["CWE-693"])
+    for m in _AVVISI.finditer(codice):
+        f("avvisi-spenti", "ELECTRON_DISABLE_SECURITY_WARNINGS: gli avvisi di sicurezza di Electron nella console "
+          "non si vedono piu', anche quelli che indicano un errore vero", m.start(), Severity.LOW, ["CWE-778"])
+    for m in _PROTOCOLLO.finditer(codice):
+        args, fine = argomenti(codice, m.end() - 1)
+        corpo = codice[m.end():fine]
+        if len(args) >= 2 and _DA_URL.search(corpo) and _A_FILE.search(corpo) and not _CONTENUTO.search(corpo):
+            f("protocollo", "il gestore del protocollo trasforma l'indirizzo richiesto in un file senza controllare che "
+              "resti nella cartella dell'app: una pagina chiede ../../ e legge qualsiasi file del computer",
+              m.start(), Severity.MEDIUM, ["CWE-22"])
+    for m in _ESEGUI.finditer(codice):
+        args, _ = argomenti(codice, m.end() - 1)
+        if args and _costruito(args[0]):
+            f("esegui-script", f"{m.group('m')} con un testo costruito: se dentro finisce un dato esterno (un titolo, un "
+              "messaggio, un indirizzo) la pagina esegue codice scelto da altri. Passare i dati con JSON.stringify o "
+              "con IPC", m.start(), Severity.LOW, ["CWE-94"])
+    for m in _PREDEFINITO.finditer(codice):
+        f("protocollo-predefinito", "setAsDefaultProtocolClient: qualsiasi sito o documento puo' aprire l'app con un "
+          "indirizzo scelto da lui (arriva in open-url o negli argomenti di second-instance): va controllato prima di "
+          "usarlo", m.start(), Severity.INFO, ["CWE-939"])
     return out
+
+
+def _costruito(arg: str) -> bool:
+    """Un testo costruito li' (template con ${} o concatenazione con +) che non passa i dati con JSON.stringify. Una
+    variabile o una funzione da sole non bastano: non si sa cosa contengono."""
+    a = arg.strip()
+    if stringa_js(a) is not None or re.fullmatch(r"[A-Z_][A-Z0-9_]*", a):
+        return False
+    if "JSON.stringify" in a and not re.search(r"\$\{(?!\s*JSON\.stringify)", a):
+        return False
+    return bool(re.search(r"\$\{", a) or re.search(r"""['"`]\s*\+|\+\s*['"`]""", a))
+
+
+# ------------------------------------------------------------------ controlli su tutto il progetto
+_FINESTRA = re.compile(r"\bnew\s+(?:BrowserWindow|BaseWindow|WebContentsView|BrowserView)\s*\(")
+_APRI_SEMPRE = re.compile(r"setWindowOpenHandler\s*\(\s*(?:\(\s*[\w{}\s,]*\)|\w+)\s*=>\s*\(?\s*\{\s*action\s*:\s*['\"`]allow")
+_CSP_META = re.compile(r"<meta[^>]+http-equiv\s*=\s*['\"]?Content-Security-Policy", re.I)
+_CSP_CODICE = re.compile(r"Content-Security-Policy", re.I)
+_CARICA = re.compile(r"\.\s*load(?:File|URL)\s*\(\s*(?P<a>[^)]{0,300})\)")
+_HTML_NOME = re.compile(r"([\w.-]+\.html?)\b")
+_FUSE_CHIAVI = {  # nome in electron-builder, nome in @electron/fuses, valore sicuro
+    "runAsNode": ("RunAsNode", False), "enableNodeOptionsEnvironmentVariable": ("EnableNodeOptionsEnvironmentVariable", False),
+    "enableNodeCliInspectArguments": ("EnableNodeCliInspectArguments", False),
+    "enableEmbeddedAsarIntegrityValidation": ("EnableEmbeddedAsarIntegrityValidation", True),
+    "onlyLoadAppFromAsar": ("OnlyLoadAppFromAsar", True),
+}
+_BUILDER_FILE = re.compile(r"(?:^|/)(?:electron-builder\.(?:ya?ml|json5?|toml|[cm]?[jt]s)|forge\.config\.[cm]?[jt]s)$")
+
+
+def _pkg(ctx: ProjectContext) -> dict:
+    try:
+        dati = json.loads((ctx.root / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return dati if isinstance(dati, dict) else {}
+
+
+def _fuse(testi: dict[str, str], ctx: ProjectContext) -> tuple[bool, dict[str, bool], str | None]:
+    """(il programma si costruisce per la distribuzione, fuse impostate -> valore, file con le fuse)."""
+    pkg = _pkg(ctx)
+    tutte = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+    costruito = bool(pkg.get("build")) or any(k in tutte for k in ("electron-builder", "@electron-forge/cli",
+                                                                    "electron-packager", "@electron/packager"))
+    valori: dict[str, bool] = {}
+    dove = None
+    # le fuse si impostano con flipFuses, con il plugin di Forge o nella configurazione di electron-builder: un file
+    # che nomina soltanto FuseV1Options (per esempio per leggerle da un altro programma) non conta
+    fonti = {r: t for r, t in testi.items() if re.search(r"\bflipFuses\s*\(|\baddElectronFuses\s*\(|\bFusesPlugin\b", t)}
+    for rel in ctx.files:
+        if _BUILDER_FILE.search(rel) and rel not in fonti:
+            fonti[rel] = leggi(ctx.root / rel)
+    build: dict = pkg["build"] if isinstance(pkg.get("build"), dict) else {}
+    if isinstance(build.get("electronFuses"), dict):
+        fonti["package.json"] = json.dumps(build, indent=1)
+    for gancio in ("afterPack", "afterSign", "beforePack", "afterAllArtifactBuild"):
+        script = build.get(gancio)
+        if isinstance(script, str) and not script.startswith(("http", "/")) and ".." not in script:
+            rel = script.removeprefix("./").replace("\\", "/")
+            fonti.setdefault(rel, leggi(ctx.root / rel))  # anche in build/, che TCV non elenca tra i file
+    for rel, testo in fonti.items():
+        if ctx.is_test_path(rel) or ctx.is_example_path(rel):
+            continue
+        if not testo or not re.search(r"electronFuses|FuseV1Options|flipFuses|\bRunAsNode\b", testo):
+            continue
+        costruito = True
+        dove = dove or rel
+        for chiave, (nome_v1, _) in _FUSE_CHIAVI.items():
+            m = re.search(rf"(?:\b{chiave}|FuseV1Options\.{nome_v1}\]?)['\"]?\s*[:=]\s*(true|false)\b", testo)
+            if m:
+                valori[chiave] = m.group(1) == "true"
+            elif re.search(rf"\b{nome_v1}\b", testo):
+                valori.setdefault(chiave, _FUSE_CHIAVI[chiave][1])  # impostata in un modo che non si legge: si crede
+    return costruito, valori, dove
+
+
+def analizza_progetto(ctx: ProjectContext, testi: dict[str, str]) -> list[Finding]:
+    """I controlli che dipendono da tutto il codice dell'app (testi: i file JavaScript/TypeScript letti)."""
+    out: list[Finding] = []
+    finestre = [(rel, m.start(), t) for rel, t in testi.items() if not ctx.is_test_path(rel)
+                for m in _FINESTRA.finditer(t)]
+    if not finestre:
+        return out
+    tutto = "\n".join(js_senza_commenti(t) for rel, t in testi.items() if not ctx.is_test_path(rel))
+    esterno = bool(_ESTERNO.search(tutto))
+    rel0, pos0, t0 = finestre[0]
+
+    def f(regola, msg, rel, riga, sev, cwe):
+        out.append(Finding(tool="electron", rule_id=f"electron-{regola}", message=msg, severity=sev,
+                           category=Category.SECURITY, path=rel, line=riga, cwe=[cwe]))
+
+    mancano = [n for n, schema in (("will-navigate", r"['\"`]will-navigate['\"`]"),
+                                    ("setWindowOpenHandler", r"setWindowOpenHandler\s*\(")) if not re.search(schema, tutto)]
+    sempre = _APRI_SEMPRE.search(tutto)
+    if mancano or sempre:
+        cosa = (f"manca {' e '.join(mancano)}" if mancano else "") + \
+            ("; " if mancano and sempre else "") + ("setWindowOpenHandler permette sempre nuove finestre" if sempre else "")
+        f("navigazione", f"le finestre non limitano dove si puo' andare ({cosa}): un link o un redirect porta la "
+          "finestra, con il suo preload, su un sito qualsiasi", rel0, _riga(t0, pos0),
+          Severity.MEDIUM if esterno else Severity.LOW, "CWE-1021")
+    if not re.search(r"setPermissionRequestHandler\s*\(", tutto):
+        f("permessi", "nessun setPermissionRequestHandler: Electron concede da solo a ogni pagina fotocamera, microfono, "
+          "posizione, notifiche e lettura degli appunti" + ("; e una finestra carica un sito esterno" if esterno else ""),
+          rel0, _riga(t0, pos0), Severity.MEDIUM if esterno else Severity.LOW, "CWE-276")
+    if re.search(r"\bwebviewTag\s*:\s*true\b", tutto) and not re.search(r"['\"`]will-attach-webview['\"`]", tutto):
+        for rel_w, t_w in testi.items():
+            m = re.search(r"\bwebviewTag\s*:\s*true\b", t_w)
+            if m:
+                f("webview-controllo", "webviewTag attivo senza un gestore will-attach-webview: una pagina puo' creare "
+                  "una webview con le impostazioni che vuole (anche nodeIntegration) e con l'indirizzo che vuole",
+                  rel_w, _riga(t_w, m.start()), Severity.MEDIUM, "CWE-1188")
+                break
+    out += _csp(ctx, testi, tutto)
+    costruito, valori, dove = _fuse(testi, ctx)
+    if costruito:
+        cattive = [c for c, (_, sicuro) in _FUSE_CHIAVI.items() if c in valori and valori[c] != sicuro]
+        assenti = [c for c in _FUSE_CHIAVI if c not in valori]
+        if cattive or (dove and assenti):
+            f("fuse", f"fuse di Electron non sicure: {', '.join(cattive + assenti)}"
+              + (" (non impostate: restano come di serie)" if assenti and not cattive else "")
+              + ". Con RunAsNode o NODE_OPTIONS chiunque puo' usare il programma firmato per eseguire altro codice; "
+              "senza il controllo dell'asar si cambia il codice dell'app senza toccare la firma",
+              dove or "package.json", 1,
+              Severity.MEDIUM if set(cattive) & {"runAsNode", "enableNodeOptionsEnvironmentVariable",
+                                                 "enableNodeCliInspectArguments"} else Severity.LOW, "CWE-693")
+        elif not dove:
+            f("fuse", "il programma si costruisce per la distribuzione senza impostare le fuse di Electron: RunAsNode e "
+              "NODE_OPTIONS restano attivi (chiunque usa il programma firmato per eseguire altro codice) e l'asar non "
+              "viene controllato. Impostare electronFuses in electron-builder o @electron/fuses",
+              "package.json", 1, Severity.LOW, "CWE-693")
+    return out
+
+
+_USCITA = {"dist", "out", "build", "..", ".", "app", "renderer-dist", "__dirname"}
+_RADICI_PAGINE = {"src", "renderer", "app", "ui", "public", "static", "web", "pages", "electron", "frontend"}
+
+
+def _pezzi_caricati(arg: str) -> list[str]:
+    """I pezzi scritti nel codice del percorso passato a loadFile/loadURL, senza le cartelle della build."""
+    pezzi = []
+    for testo in re.findall(r"""['"`]([^'"`$]*)['"`]""", arg):
+        pezzi += [p for p in re.split(r"[/\\]+", testo.split("?")[0].split("#")[0]) if p and p.lower() not in _USCITA
+                  and ":" not in p]
+    return [p.lower() for p in pezzi] if pezzi and pezzi[-1].lower().endswith((".html", ".htm")) else []
+
+
+def _pagina_caricata(rel: str, pezzi: list[str]) -> bool:
+    """Il file HTML e' quello caricato: con le cartelle scritte nel codice, nell'ordine; con il solo nome del file,
+    solo nella radice o in una cartella tipica delle pagine (src/, renderer/...)."""
+    if not pezzi:
+        return False
+    parti = [p.lower() for p in PurePosixPath(rel).parts]
+    if parti[-1] != pezzi[-1]:
+        return False
+    if len(pezzi) == 1:
+        return len(parti) == 1 or (len(parti) == 2 and parti[0] in _RADICI_PAGINE)
+    it = iter(parti[:-1])
+    return all(any(c == p for c in it) for p in pezzi[:-1])
+
+
+def _csp(ctx: ProjectContext, testi: dict[str, str], tutto: str) -> list[Finding]:
+    """Le pagine HTML dell'app senza Content-Security-Policy (ne' nel file ne' nelle intestazioni impostate dal codice)."""
+    if _CSP_CODICE.search(tutto):
+        return []
+    percorsi = [_pezzi_caricati(m.group("a")) for m in _CARICA.finditer(tutto)]
+    pagine = [r for r in ctx.files if r.lower().endswith((".html", ".htm")) and not ctx.is_test_path(r)
+              and not ctx.is_example_path(r) and any(_pagina_caricata(r, p) for p in percorsi + [["index.html"]])]
+    senza = []
+    for rel in pagine:
+        testo = leggi(ctx.root / rel)
+        if testo and not _CSP_META.search(testo) and re.search(r"<script\b", testo, re.I):
+            senza.append(rel)
+    if not senza:
+        return []
+    altre = f" (e altre {len(senza) - 1}: {', '.join(senza[1:4])}{' ...' if len(senza) > 4 else ''})" if senza[1:] else ""
+    return [Finding(tool="electron", rule_id="electron-csp", severity=Severity.LOW, category=Category.SECURITY,
+                    path=senza[0], line=1, cwe=["CWE-1021"],
+                    message=f"la pagina dell'app non ha una Content-Security-Policy{altre}: se un testo mostrato senza "
+                            "protezione contiene uno script, la pagina lo esegue (e carica script da qualsiasi sito)")]
 
 
 class Electron(Tool):
     name = "electron"
-    description = "Interno: app Electron, nodeIntegration, contextIsolation, webSecurity, openExternal, preload, certificati"
+    description = ("Interno: app Electron, nodeIntegration, contextIsolation, webSecurity, openExternal, preload, "
+                   "certificati, navigazione, permessi, CSP, protocolli, fuse")
     builtin = True
     cacheable = True
 
@@ -137,12 +368,23 @@ class Electron(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out: list[Finding] = []
-        file = [f for f in ctx.scan_files if f.lower().endswith(_JS)]
-        for rel in file:
-            try:
-                testo = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
-            except OSError:
+        testi: dict[str, str] = {}
+        for rel in ctx.files:
+            if not rel.lower().endswith(_JS) or rel.lower().endswith((".min.js", ".d.ts")):
                 continue
-            if len(testo) < 2_000_000 and re.search(r"electron|BrowserWindow|ipcRenderer|webPreferences", testo):
+            testo = leggi(ctx.root / rel)
+            if testo and re.search(r"electron|BrowserWindow|ipcRenderer|webPreferences|webContents", testo):
+                testi[rel] = testo
+        for rel, testo in testi.items():
+            if ctx.changed is None or rel in ctx.changed:
                 out += analizza(rel, testo)
-        return out, f"{len(file)} file"
+        out += analizza_progetto(ctx, testi)
+        for rel in ctx.scan_files:
+            if rel.lower().endswith((".html", ".htm", ".jsx", ".tsx", ".vue")) and not ctx.is_test_path(rel):
+                testo = leggi(ctx.root / rel)
+                for m in re.finditer(r"<webview\b[^>]*\ballowpopups\b", testo or "", re.I):
+                    out.append(Finding(tool="electron", rule_id="electron-webview-popup", severity=Severity.LOW,
+                                       category=Category.SECURITY, path=rel, line=_riga(testo, m.start()),
+                                       cwe=["CWE-1021"], message="webview con allowpopups: la pagina dentro puo' aprire "
+                                       "nuove finestre di Electron"))
+        return out, f"{len(testi)} file con Electron"

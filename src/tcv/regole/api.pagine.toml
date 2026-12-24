@@ -1,0 +1,186 @@
+# Pagine delle regole di api (prova dal vivo, solo su richiesta: tcv api / scansioni.api manda a un'API gia'
+# avviata le richieste che Schemathesis costruisce dal suo schema OpenAPI). Formato: vedi src/tcv/pagine.py.
+# Il messaggio dice il controllo di Schemathesis (codice STnnn), l'operazione e la risposta; nelle note c'e' il
+# comando curl che lo riproduce.
+
+[api-errore-server]
+titolo = "L'API risponde con un errore del server"
+significa = """
+Una richiesta costruita dallo schema (a volte sbagliata apposta: un numero a zero, un testo vuoto, un campo
+mancante) ha fatto rispondere l'API con un codice 5xx, di solito 500 Internal Server Error. Vuol dire che il
+programma e' andato in errore invece di rifiutare la richiesta con un 4xx che spiega cosa non va.
+"""
+perche = """
+Un errore 500 e' un'eccezione non gestita: un dato che il codice non si aspettava. Chi usa l'API non capisce
+cosa ha sbagliato, i log si riempiono, e a volte la risposta di errore mostra dettagli interni (percorsi,
+query, versioni). Se basta una richiesta per far cadere un'operazione, qualcuno puo' ripeterla apposta.
+"""
+correggi = """
+Rifare la richiesta con il comando curl delle note e guardare l'eccezione nel log del server. Controllare il
+dato in ingresso prima di usarlo (divisori a zero, liste vuote, valori fuori intervallo) e rispondere con un
+400 o un 422 che dica cosa non va; in FastAPI con i vincoli del modello (Field(gt=0)) o un HTTPException.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.get("/voci/{n}")
+def leggi(n: int):
+    return {"quota": 100 // n}        # n = 0: ZeroDivisionError, risposta 500
+'''
+corretto = '''
+@app.get("/voci/{n}")
+def leggi(n: int = Path(gt=0)):       # n = 0: risposta 422 con la spiegazione
+    return {"quota": 100 // n}
+'''
+
+[api-autenticazione-ignorata]
+titolo = "L'API risponde anche senza le credenziali giuste"
+significa = """
+Schemathesis ha mandato la richiesta senza credenziali, o con credenziali sbagliate, a un'operazione che lo
+schema dichiara protetta, e l'API ha risposto come se fosse tutto a posto invece di rifiutarla con 401.
+"""
+perche = """
+Se l'operazione e' protetta nello schema ma non nel codice, chiunque la puo' chiamare: leggere o cambiare dati
+che dovrebbero essere solo di chi ha fatto l'accesso. E' uno dei difetti delle API sfruttati piu' spesso.
+"""
+correggi = """
+Mettere il controllo delle credenziali nel codice dell'operazione, non solo nello schema: in FastAPI una
+dipendenza (Depends) che verifica il token e risponde 401 se manca o non vale, applicata a tutte le rotte
+protette (meglio sul router che su ogni funzione). Poi rifare la prova.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.get("/conti", dependencies=[])   # nello schema c'e' la sicurezza, nel codice no
+def conti():
+    return elenco_conti()
+'''
+corretto = '''
+@app.get("/conti")
+def conti(utente = Depends(utente_autenticato)):   # risponde 401 senza un token valido
+    return elenco_conti(utente)
+'''
+
+[api-risorsa-cancellata]
+titolo = "Una risorsa cancellata si legge ancora"
+significa = """
+Nella prova a sequenza (stateful) Schemathesis ha creato una risorsa, l'ha cancellata con DELETE (risposta di
+successo) e poi l'ha richiesta di nuovo: l'API l'ha restituita invece di rispondere 404 o 410.
+"""
+perche = """
+Chi cancella un dato si aspetta che sparisca. Se resta leggibile, dati personali o riservati continuano a
+essere serviti dopo la richiesta di cancellazione, e la cache o una seconda copia rispondono al posto
+dell'archivio vero.
+"""
+correggi = """
+Dopo un DELETE riuscito la stessa risorsa deve rispondere 404 (o 410 se si tiene traccia della
+cancellazione). Con la cancellazione logica (un campo cancellato = vero) filtrare le risorse cancellate in
+tutte le letture e svuotare le cache che le tengono.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.get("/voci/{id}")
+def leggi(id: int):
+    return db.voci[id]                       # anche se cancellata = True
+'''
+corretto = '''
+@app.get("/voci/{id}")
+def leggi(id: int):
+    voce = db.voci.get(id)
+    if voce is None or voce.cancellata:
+        raise HTTPException(404)
+    return voce
+'''
+
+[api-risposta-fuori-schema]
+titolo = "La risposta non rispetta lo schema"
+significa = """
+L'API ha risposto con un corpo diverso da quello che il suo schema OpenAPI promette: un campo obbligatorio
+mancante, un tipo sbagliato (un testo dove serve un numero), un valore null non permesso, un formato errato.
+"""
+perche = """
+I programmi che usano l'API si fidano dello schema (spesso il loro codice e' generato da li'): una risposta
+diversa li fa andare in errore o, peggio, fa usare un valore sbagliato senza accorgersene. Di solito e' un caso
+del codice che restituisce un dizionario a mano invece del modello dichiarato.
+"""
+correggi = """
+Far passare ogni risposta dal modello dichiarato (in FastAPI response_model, o il tipo di ritorno), anche nei
+rami di errore o di caso particolare; se la risposta vera e' giusta, correggere lo schema. Il messaggio dice
+quale operazione e quale controllo (ST1xx).
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.post("/voci")
+def crea(v: Voce) -> Voce:
+    if not v.nome:
+        return {"nome": None, "quantita": "molti"}   # non e' una Voce
+    return v
+'''
+corretto = '''
+@app.post("/voci")
+def crea(v: Voce) -> Voce:
+    if not v.nome:
+        raise HTTPException(422, "nome vuoto")
+    return v
+'''
+
+[api-dati-non-validi-accettati]
+titolo = "L'API accetta dati che lo schema non permette"
+significa = """
+Schemathesis ha mandato una richiesta che viola lo schema (un campo obbligatorio mancante, un tipo sbagliato,
+un valore fuori dai limiti) e l'API l'ha accettata con una risposta di successo invece di rifiutarla con 4xx.
+"""
+perche = """
+Il controllo dei dati promesso dallo schema non c'e' nel codice: dati sbagliati entrano nell'archivio e
+fanno danni dopo, lontano da dove sono entrati. Se lo schema e' troppo severo rispetto al codice, chi lo usa
+e' ingannato al contrario.
+"""
+correggi = """
+Validare l'ingresso con lo stesso modello dello schema (in FastAPI il modello Pydantic nel parametro, con i
+vincoli: Field(min_length=1), Field(ge=0)) e rispondere 422 quando non va; oppure allineare lo schema a cio'
+che il codice accetta davvero.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.post("/voci")
+async def crea(richiesta: Request):
+    dati = await richiesta.json()      # nessun controllo: lo schema dice nome obbligatorio
+    return salva(dati)
+'''
+corretto = '''
+class Voce(BaseModel):
+    nome: str = Field(min_length=1)
+
+@app.post("/voci")
+def crea(v: Voce):
+    return salva(v)
+'''
+
+[api-difforme-dallo-schema]
+titolo = "L'API fa qualcosa che lo schema non dice"
+significa = """
+La risposta non e' sbagliata in se', ma lo schema non la descrive: un codice di stato non documentato (per
+esempio 400 o 404 dove lo schema dice solo 200 e 422), un Content-Type diverso, un'intestazione mancante.
+"""
+perche = """
+Lo schema e' il contratto dell'API: chi la usa scrive il codice per le risposte documentate e non gestisce le
+altre. Le differenze sono anche il segno che codice e documentazione si stanno allontanando.
+"""
+correggi = """
+Documentare le risposte vere nell'operazione (in FastAPI il parametro responses del decoratore) o cambiare
+il codice perche' risponda come dichiarato. Non aggiungere una risposta default per farlo tacere: accetta
+tutto e nasconde le differenze vere. Un 401 o 403 qui di solito vuol dire che la prova non aveva credenziali.
+"""
+linguaggio = "python"
+sbagliato = '''
+@app.get("/voci/{id}")
+def leggi(id: int) -> Voce:
+    if id not in db:
+        raise HTTPException(404)     # 404 non e' nello schema
+    return db[id]
+'''
+corretto = '''
+@app.get("/voci/{id}", responses={404: {"description": "voce che non esiste"}})
+def leggi(id: int) -> Voce:
+    if id not in db:
+        raise HTTPException(404)
+    return db[id]
+'''

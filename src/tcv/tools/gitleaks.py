@@ -184,7 +184,7 @@ def esposizione(findings: list[Finding], righe: list[dict], ctx: ProjectContext,
     impronte = [hashlib.sha256(str(r.get("Secret") or r.get("Match") or "").encode("utf-8")).hexdigest()
                 for r in righe]
     presenti: dict[tuple[str, str], bool] = {}
-    for r, imp in zip(righe, impronte):
+    for r, imp in zip(righe, impronte, strict=True):
         chiave = (imp, str(r.get("File") or ""))
         if chiave not in presenti:
             presenti[chiave] = _ancora_nel_file(ctx, r.get("File"), str(r.get("Secret") or ""))

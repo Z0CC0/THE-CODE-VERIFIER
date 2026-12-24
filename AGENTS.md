@@ -39,6 +39,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `scansioni.esegui cambiati=HEAD` | solo i file con modifiche non committate (`cambiati=origin/main` per un ramo, `in_stage=true` per il prossimo commit) |
 | `scansioni.dast indirizzo=http://localhost:3000` | prova dal vivo un sito proprio con ZAP baseline (passiva, serve Docker); gli avvisi entrano nel report. `mostra=true` scrive solo il comando |
 | `scansioni.fuzz funzione=pacchetto.modulo:funzione secondi=60` | prova una funzione Python che legge dati con atheris (esegue il codice del progetto; non su Windows, mai con un progetto non fidato) |
+| `scansioni.api schema=http://127.0.0.1:8000/openapi.json` | prova un'API gia' avviata dal suo schema OpenAPI con Schemathesis (le richieste possono scrivere dati: solo app proprie in prova; `remoto=true` per un indirizzo che non e' localhost; mai con un progetto non fidato) |
 | `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `risultati.spiega risultato=<id>` | lo stesso risultato spiegato in italiano semplice (senza AI): codice, percorso dei dati a parole, perché è un problema, come correggerlo; da mostrare alla persona così com'è |
@@ -108,8 +109,12 @@ si scrive niente e non si stampa niente.
 - `scansioni.esegui verifica_segreti=true` fa chiedere a trufflehog ai servizi (GitHub, AWS, Slack...) se i segreti
   trovati funzionano ancora: li manda a quei servizi, quindi chiedere prima alla persona; con `non_fidato=true` non
   si fa. `immagini=mia-app:latest` analizza con `trivy image` immagini Docker già costruite (senza Docker lo dice).
-- `scansioni.dast` e `scansioni.fuzz` fanno girare qualcosa (un container, il codice del progetto): solo quando la
-  persona lo chiede. Senza Docker o su Windows rispondono con un errore che dice cosa serve.
+- `scansioni.dast`, `scansioni.fuzz` e `scansioni.api` fanno girare qualcosa (un container, il codice del progetto,
+  richieste a un'API in funzione): solo quando la persona lo chiede, e per `scansioni.api` dopo aver chiesto se l'API
+  all'indirizzo e' una sua app in prova. Senza Docker, su Windows o senza Schemathesis rispondono con un errore che
+  dice cosa serve.
+- `tcv status` puo' scrivere su stderr una nota con le soppressioni, i commenti `tcv: ignore` e i verdetti che
+  scadono entro 10 giorni; `verdetti.aggiungi scade=AAAA-MM-GG` mette una scadenza a un verdetto.
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
 - `verdetti.automatici`, `verdetti.triage`, `risultati.chiedi` e `correzioni.proponi_ai` mandano codice o dati ad
   Anthropic e costano: prima `stima=true`; serve il pacchetto `anthropic` (`pip install "the-code-verifier[ai]"`) e

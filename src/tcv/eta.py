@@ -1,9 +1,12 @@
 """L'eta' dei risultati: quando un problema e' comparso la prima volta, quando e' sparito, se e' tornato, e la sua
 scadenza per gravita' (SLA).
 
-`report.json` porta `impronte`: per ogni impronta vista, la data di prima comparsa (`prima`), quella in cui e'
-sparita (`sparito`, null se c'e' ancora) e cosa era (gravita', categoria, strumento, regola, file). La scansione
-dopo la legge dal report precedente (quello del confronto, o in mancanza `tcv-report/report.json` del progetto):
+Ogni risultato del report porta la data di prima comparsa (`prima_vista`); `report.json` porta in piu' `impronte`
+con le impronte che non sono tra i risultati: quelle sparite (`sparito` = la data) e quelle di uno strumento che
+questa volta non ha girato, con la data di prima comparsa (`prima`) e cosa erano (gravita', categoria, strumento,
+regola, file). Quelle dei risultati non si ripetono: il report di un progetto grande non raddoppia. La scansione
+dopo legge tutte e due dal report precedente (quello del confronto, o in mancanza `tcv-report/report.json` del
+progetto):
 
 - un'impronta che c'era mantiene la sua data (`prima_vista` del risultato);
 - una che c'era, era sparita e ricompare e' un problema **tornato** (`baseline` = `novita` = "tornato"): pesa
@@ -23,7 +26,7 @@ un'informazione (la data accanto al risultato); fa fallire il gate solo con `[ga
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Finding, Status
 
@@ -33,12 +36,17 @@ MAX_IMPRONTE = 20000     # per report
 GIORNI_IN_SCADENZA = 10  # soppressioni, commenti e verdetti che scadono entro tanti giorni: elencati
 
 
+def oggi_locale() -> date:
+    """Il giorno del calendario di questo computer."""
+    return datetime.now(timezone.utc).astimezone().date()
+
+
 def giorno(iso: str | None) -> str:
     """Il giorno del calendario di questo computer per una data ISO (quella di inizio della scansione)."""
     try:
         quando = datetime.fromisoformat(str(iso))
     except (TypeError, ValueError):
-        return date.today().isoformat()
+        return oggi_locale().isoformat()
     return (quando.astimezone() if quando.tzinfo else quando).date().isoformat()
 
 
@@ -55,13 +63,10 @@ def _voce(f: Finding, prima: str) -> dict:
 
 
 def storia(data: dict | None) -> dict[str, dict]:
-    """Le impronte di un report. Un report di una versione precedente non le ha: valgono i suoi risultati, con la
-    data del report come prima comparsa (c'erano almeno da allora)."""
+    """Le impronte di un report: i suoi risultati (un report di una versione precedente non ha `prima_vista`: vale
+    la data del report, c'erano almeno da allora) e le `impronte` salvate a parte."""
     if not data:
         return {}
-    imp = data.get("impronte")
-    if isinstance(imp, dict):
-        return {k: dict(v) for k, v in imp.items() if isinstance(v, dict)}
     quando = giorno(data.get("started")) if data.get("started") else None
     out = {}
     for f in data.get("findings") or []:
@@ -70,7 +75,16 @@ def storia(data: dict | None) -> dict[str, dict]:
             out[fp] = {"prima": f.get("prima_vista") or quando, "sparito": None, "gravita": f.get("severity"),
                        "categoria": f.get("category"), "strumento": f.get("tool"), "regola": f.get("rule_id"),
                        "file": f.get("path"), "stato": f.get("status")}
+    imp = data.get("impronte")
+    if isinstance(imp, dict):
+        out.update({k: dict(v) for k, v in imp.items() if isinstance(v, dict)})
     return out
+
+
+def da_salvare(impronte: dict[str, dict], findings: list) -> dict[str, dict]:
+    """Le impronte da scrivere nel report: quelle che non sono tra i risultati (gli altri hanno gia' prima_vista)."""
+    presenti = {f.fingerprint for f in findings if getattr(f, "fingerprint", None)}
+    return {k: v for k, v in impronte.items() if k not in presenti}
 
 
 def aggiorna(findings: list[Finding], precedente: dict | None, oggi: str, strumenti_ok: set[str],
@@ -93,7 +107,7 @@ def aggiorna(findings: list[Finding], precedente: dict | None, oggi: str, strume
                 tornati += 1
                 f.notes.append(f"Tornato: c'era dal {v.get('prima') or '?'}, era sparito il {v['sparito']}")
         nuove[f.fingerprint] = _voce(f, f.prima_vista)
-    limite = (_data(oggi) or date.today()) - timedelta(days=GIORNI_SPARITI)
+    limite = (_data(oggi) or oggi_locale()) - timedelta(days=GIORNI_SPARITI)
     for fp, v in vecchie.items():
         if fp in nuove:
             continue
@@ -135,8 +149,8 @@ def giorni_alla_scadenza(scade: str | None, oggi: str | date | None = None) -> i
     d = _data(scade)
     if d is None:
         return None
-    o = oggi if isinstance(oggi, date) else (_data(oggi) if oggi else date.today())
-    return (d - (o or date.today())).days
+    o = oggi if isinstance(oggi, date) else (_data(oggi) if oggi else oggi_locale())
+    return (d - (o or oggi_locale())).days
 
 
 def frase_sla(scade: str | None, oggi: str | date | None = None) -> str:

@@ -1091,6 +1091,40 @@ def _scansioni_fuzz(ctx, p):
                                 f"eseguito fuzzing {p['funzione']} secondi={secondi}")
 
 
+def _scansioni_api(ctx, p):
+    from tcv import dinamica
+
+    esempi, minuti = p.get("esempi", 50), p.get("minuti", 5)
+    if not 1 <= esempi <= dinamica.ESEMPI_MAX:
+        raise ErroreComando(f"scansioni.api: esempi: given {esempi}, accepted: da 1 a {dinamica.ESEMPI_MAX}", "esempi")
+    if not 1 <= minuti <= 60:
+        raise ErroreComando(f"scansioni.api: minuti: given {minuti}, accepted: da 1 a 60", "minuti")
+    if p.get("indirizzo"):
+        try:
+            dinamica.controlla_indirizzo(p["indirizzo"])
+        except dinamica.ErroreDinamica:
+            raise ErroreComando(f"scansioni.api: indirizzo: given {_json(p['indirizzo'])}, accepted: un indirizzo "
+                                "http:// o https:// completo", "indirizzo") from None
+    try:
+        schema = dinamica.controlla_api(p["schema"], p.get("indirizzo"), esempi, minuti, bool(p.get("remoto")),
+                                        ctx.dati)
+    except dinamica.ErroreDinamica as exc:
+        parametro = ("remoto" if "remoto" in str(exc) else "indirizzo" if "serve l'indirizzo" in str(exc)
+                     else "schema")
+        raise ErroreComando(f"scansioni.api: {parametro}: given {_json(p.get(parametro))}, accepted: {exc}",
+                            parametro) from None
+    if p.get("mostra"):
+        cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path("<cartella provvisoria>"))
+        return {"text": "mostrato comando " + " ".join(cmd) + ": niente lanciato", "data": {"comando": cmd}}
+    try:
+        run_, findings = dinamica.api(ctx.dati, p["schema"], p.get("indirizzo"), esempi, minuti,
+                                      bool(p.get("remoto")))
+    except dinamica.ErroreDinamica as exc:
+        raise ErroreComando(f"scansioni.api: {exc}") from None
+    return _dinamica_nel_report(ctx, "scansioni.api", run_, findings, None,
+                                f"eseguita prova delle API {p.get('indirizzo') or p['schema']}")
+
+
 def _scansioni_elenco(ctx, p):
     return _lista(ctx.lista("scansioni"), CAMPI_SCANSIONI)
 
@@ -1911,6 +1945,23 @@ definisci("scansioni.fuzz", summary="prova una funzione Python di lettura dati c
                "installato nell'ambiente del progetto (pip install atheris). Un'eccezione non prevista, un dato che "
                "blocca la funzione oltre 10 secondi o le fa usare piu' di 2 GB diventano risultati dello strumento "
                f"fuzz nel report; il dato che lo riproduce va in {REPORT_DIR}/fuzz/. Non entra nello storico.")
+definisci("scansioni.api", summary="prova un'API in funzione dal suo schema OpenAPI con Schemathesis",
+          params={
+              "schema": {"type": "string", "required": True,
+                         "help": "indirizzo dello schema (es. http://127.0.0.1:8000/openapi.json) o file nel progetto"},
+              "indirizzo": {"type": "string", "help": "indirizzo dell'API; serve se lo schema e' un file"},
+              "esempi": {"type": "integer", "help": "richieste costruite per operazione (default 50, da 1 a 1000)"},
+              "minuti": {"type": "integer", "help": "tempo massimo (default 5, da 1 a 60)"},
+              "remoto": {"type": "boolean", "help": "permette un indirizzo che non e' questo computer"},
+              "mostra": {"type": "boolean", "help": "mostra il comando che lancerebbe, senza lanciarlo"},
+          },
+          example={"schema": "http://127.0.0.1:8000/openapi.json", "mostra": True}, run=_scansioni_api,
+          notes="L'API deve essere gia' avviata (TCV non la avvia). Le richieste di prova, anche sbagliate apposta, "
+               "possono scrivere o cancellare dati: solo un'app propria in prova; un indirizzo che non e' "
+               "localhost vuole remoto=true. Mai per un progetto non fidato. Serve Schemathesis (pip install "
+               "schemathesis in un ambiente a parte; TCV lo cerca anche in <strumenti>/schemathesis/venv). Errori "
+               "500, risposte fuori schema, stati non documentati e autenticazione ignorata entrano nel report come "
+               "strumento api, al posto di quelli della volta prima. Non entra nello storico.")
 definisci("scansioni.list", summary="le scansioni registrate, dalla piu' vecchia",
           params={}, example={}, run=_scansioni_elenco, read=True, fields=CAMPI_SCANSIONI,
           notes="nome = data della scansione (UTC)")
@@ -2154,10 +2205,10 @@ def in_scadenza(ctx: Contesto) -> list[dict]:
     """Soppressioni, verdetti e commenti tcv: ignore che scadono entro 10 giorni: dai file di adesso (soppressioni
     e verdetti) e dall'ultimo report (commenti nel codice, che servirebbe rileggere tutto il progetto)."""
     import tomllib
-    from datetime import date
 
     from tcv import scadenze
-    oggi = date.today()
+    from tcv.eta import oggi_locale
+    oggi = oggi_locale()
     voci = []
     if ".tcv.toml" not in ctx.rotti and ctx.stato["toml"]:
         from tcv.config import _from_dict

@@ -426,24 +426,34 @@ class Tauri(Tool):
         out: list[Finding] = []
         confs = self._conf(ctx)
         for rel in confs:
-            testo = leggi(ctx.root / rel)
-            conf = carica(rel, testo) if testo else None
-            if conf is None:
-                continue
-            base = _cartella_app(rel)
-            prefisso = "" if base == "." else base + "/"
-            capability = _capability_di(ctx, rel, prefisso)
-            cargo_rel = f"{base}/Cargo.toml" if base != "." else "Cargo.toml"
-            cargo = leggi(ctx.root / cargo_rel)
-            rust = "\n".join(leggi(ctx.root / f) for f in ctx.files
-                             if f.endswith(".rs") and f.startswith(prefisso) and "/target/" not in f"/{f}")[:4_000_000]
-            out += analizza(rel, testo, conf, capability, cargo, rust, cargo_rel if cargo else None)
-            for rs in ctx.scan_files:
-                if rs.endswith(".rs") and rs.startswith(prefisso) and "/target/" not in f"/{rs}":
-                    sorgente = leggi(ctx.root / rs)
-                    if "tauri::command" in sorgente:
-                        out += comandi_rust(rs, sorgente)
+            out += _app_tauri(ctx, rel)
         return _senza_doppioni(out), f"{len(confs)} configurazioni"
+
+
+def _rs_dell_app(rel: str, prefisso: str) -> bool:
+    """Un file Rust dell'app (sotto la sua cartella, fuori da target/)."""
+    return rel.endswith(".rs") and rel.startswith(prefisso) and "/target/" not in f"/{rel}"
+
+
+def _app_tauri(ctx: ProjectContext, rel: str) -> list[Finding]:
+    """I risultati di una configurazione di Tauri: la configurazione, le capability, Cargo.toml e i comandi Rust."""
+    testo = leggi(ctx.root / rel)
+    conf = carica(rel, testo) if testo else None
+    if conf is None:
+        return []
+    base = _cartella_app(rel)
+    prefisso = "" if base == "." else base + "/"
+    capability = _capability_di(ctx, rel, prefisso)
+    cargo_rel = f"{base}/Cargo.toml" if base != "." else "Cargo.toml"
+    cargo = leggi(ctx.root / cargo_rel)
+    rust = "\n".join(leggi(ctx.root / f) for f in ctx.files if _rs_dell_app(f, prefisso))[:4_000_000]
+    out = list(analizza(rel, testo, conf, capability, cargo, rust, cargo_rel if cargo else None))
+    for rs in ctx.scan_files:
+        if _rs_dell_app(rs, prefisso):
+            sorgente = leggi(ctx.root / rs)
+            if "tauri::command" in sorgente:
+                out += comandi_rust(rs, sorgente)
+    return out
 
 
 # ------------------------------------------------------------ comandi Rust
@@ -522,45 +532,56 @@ def comandi_rust(rel: str, testo: str) -> list[Finding]:
     codice = senza_commenti_rs(testo)
     out: list[Finding] = []
     for m in _COMANDO.finditer(codice):
-        fine_firma = _chiusa(codice, m.end() - 1, "(", ")")
-        nomi = _parametri_testo(codice[m.end():fine_firma - 1])
-        inizio = codice.find("{", fine_firma)
-        if not nomi or inizio < 0:
-            continue
-        corpo = codice[inizio:_chiusa(codice, inizio, "{", "}")]
-        sporchi = {n for n in _sporchi(corpo, nomi) if not _controllato(corpo, n)}
-        percorsi_controllati = bool(re.search(r"canonicalize", corpo) and re.search(r"starts_with", corpo)) or \
-            bool(re.search(r"ParentDir|contains\s*\(\s*\"\.\.\"", corpo))
-        visti: set[str] = set()
-        for schema, regola in ((_PROCESSO, "processo"), (_FILE, "file")):
-            if regola == "file" and percorsi_controllati:
-                continue
-            for s_ in schema.finditer(corpo):
-                fine = _chiusa(corpo, s_.end() - 1, "(", ")")
-                argomento = corpo[s_.end():fine - 1]
-                usati = sorted(n for n in sporchi if re.search(rf"\b{re.escape(n)}\b", argomento))
-                if not usati or regola in visti:
-                    continue
-                visti.add(regola)
-                riga_ = codice.count("\n", 0, inizio + s_.start()) + 1
-                programma = "Command::new" in s_.group() or "shell" in s_.group()
-                if regola == "processo":
-                    out.append(Finding(
-                        tool="tauri", rule_id="tauri-comando-processo", category=Category.SECURITY, path=rel,
-                        line=riga_, cwe=["CWE-78"], severity=Severity.HIGH if programma else Severity.MEDIUM,
-                        message=f"il comando {m.group(1)} passa '{usati[0]}', che arriva dalla pagina, "
-                                + ("come programma da eseguire" if programma else "a un programma o a un'apertura")
-                                + ": uno script finito nella pagina (un XSS, un sito caricato nella finestra) lancia "
-                                  "quello che vuole. Accettare solo valori di un elenco fisso"))
-                else:
-                    out.append(Finding(
-                        tool="tauri", rule_id="tauri-comando-file", category=Category.SECURITY, path=rel, line=riga_,
-                        cwe=["CWE-22"], severity=Severity.MEDIUM,
-                        message=f"il comando {m.group(1)} usa '{usati[0]}', che arriva dalla pagina, come percorso di "
-                                "file senza controllarlo: con ../ o un percorso intero la pagina legge o scrive "
-                                "qualsiasi file. Risolvere con canonicalize e controllare starts_with sulla cartella "
-                                "prevista"))
+        out += _comando_rust(rel, codice, m)
     return out
+
+
+def _percorsi_controllati(corpo: str) -> bool:
+    """Il comando risolve il percorso e lo confronta con la cartella prevista, o rifiuta i '..'."""
+    return bool(re.search(r"canonicalize", corpo) and re.search(r"starts_with", corpo)) or \
+        bool(re.search(r"ParentDir|contains\s*\(\s*\"\.\.\"", corpo))
+
+
+def _comando_rust(rel: str, codice: str, m: re.Match) -> list[Finding]:
+    """Un comando #[tauri::command]: il primo argomento sporco che arriva a un programma e il primo a un file."""
+    fine_firma = _chiusa(codice, m.end() - 1, "(", ")")
+    nomi = _parametri_testo(codice[m.end():fine_firma - 1])
+    inizio = codice.find("{", fine_firma)
+    if not nomi or inizio < 0:
+        return []
+    corpo = codice[inizio:_chiusa(codice, inizio, "{", "}")]
+    sporchi = {n for n in _sporchi(corpo, nomi) if not _controllato(corpo, n)}
+    schemi = ((_PROCESSO, "processo"),) if _percorsi_controllati(corpo) else ((_PROCESSO, "processo"), (_FILE, "file"))
+    out: list[Finding] = []
+    for schema, regola in schemi:
+        for s_ in schema.finditer(corpo):
+            fine = _chiusa(corpo, s_.end() - 1, "(", ")")
+            argomento = corpo[s_.end():fine - 1]
+            usati = sorted(n for n in sporchi if re.search(rf"\b{re.escape(n)}\b", argomento))
+            if usati:
+                riga_ = codice.count("\n", 0, inizio + s_.start()) + 1
+                out.append(_avviso_comando(rel, regola, m.group(1), usati[0], riga_, s_.group()))
+                break
+    return out
+
+
+def _avviso_comando(rel: str, regola: str, comando: str, usato: str, riga_: int, chiamata: str) -> Finding:
+    if regola == "processo":
+        programma = "Command::new" in chiamata or "shell" in chiamata
+        return Finding(
+            tool="tauri", rule_id="tauri-comando-processo", category=Category.SECURITY, path=rel,
+            line=riga_, cwe=["CWE-78"], severity=Severity.HIGH if programma else Severity.MEDIUM,
+            message=f"il comando {comando} passa '{usato}', che arriva dalla pagina, "
+                    + ("come programma da eseguire" if programma else "a un programma o a un'apertura")
+                    + ": uno script finito nella pagina (un XSS, un sito caricato nella finestra) lancia "
+                      "quello che vuole. Accettare solo valori di un elenco fisso")
+    return Finding(
+        tool="tauri", rule_id="tauri-comando-file", category=Category.SECURITY, path=rel, line=riga_,
+        cwe=["CWE-22"], severity=Severity.MEDIUM,
+        message=f"il comando {comando} usa '{usato}', che arriva dalla pagina, come percorso di "
+                "file senza controllarlo: con ../ o un percorso intero la pagina legge o scrive "
+                "qualsiasi file. Risolvere con canonicalize e controllare starts_with sulla cartella "
+                "prevista")
 
 
 def _capability_di(ctx: ProjectContext, rel: str, prefisso: str) -> list[tuple[str, str, dict]]:

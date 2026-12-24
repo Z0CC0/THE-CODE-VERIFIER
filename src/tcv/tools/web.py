@@ -552,15 +552,20 @@ def _annotazione_float(n: ast.AST | None, modelli_noti: set[str] | None = None) 
     if isinstance(n, ast.Call):  # confloat(gt=0)
         return py_nome(n.func) in ("confloat", "pydantic.confloat") and not _ha_no_nan(n)
     if isinstance(n, ast.Subscript):
-        base = py_nome(n.value) or ""
-        if base.split(".")[-1] == "Annotated" and isinstance(n.slice, ast.Tuple):
-            if any(isinstance(x, ast.Call) and _ha_no_nan(x) for x in n.slice.elts[1:]):
-                return False
-            return _annotazione_float(n.slice.elts[0])
-        figli = n.slice.elts if isinstance(n.slice, ast.Tuple) else [n.slice]
-        return base.split(".")[-1] in ("Optional", "Union", "list", "List", "tuple", "Tuple", "set", "Sequence") \
-            and any(_annotazione_float(x) for x in figli)
+        return _sottoscritto_float(n)
     return False
+
+
+def _sottoscritto_float(n: ast.Subscript) -> bool:
+    """Annotated[float, ...] senza allow_inf_nan=False, Optional/Union/list/tuple/set/Sequence con un float dentro."""
+    base = py_nome(n.value) or ""
+    if base.split(".")[-1] == "Annotated" and isinstance(n.slice, ast.Tuple):
+        if any(isinstance(x, ast.Call) and _ha_no_nan(x) for x in n.slice.elts[1:]):
+            return False
+        return _annotazione_float(n.slice.elts[0])
+    figli = n.slice.elts if isinstance(n.slice, ast.Tuple) else [n.slice]
+    return base.split(".")[-1] in ("Optional", "Union", "list", "List", "tuple", "Tuple", "set", "Sequence") \
+        and any(_annotazione_float(x) for x in figli)
 
 
 def _ha_no_nan(chiamata: ast.Call) -> bool:
@@ -570,6 +575,44 @@ def _ha_no_nan(chiamata: ast.Call) -> bool:
 
 def _nomi_in(n: ast.AST | None) -> set[str]:
     return {x.id for x in ast.walk(n) if isinstance(x, ast.Name)} if n is not None else set()
+
+
+def _config_senza_nan(st: ast.stmt) -> bool:
+    """model_config = ConfigDict(allow_inf_nan=False) o class Config: allow_inf_nan = False."""
+    if isinstance(st, ast.Assign) and any(py_nome(t) == "model_config" for t in st.targets) \
+            and isinstance(st.value, ast.Call) and _ha_no_nan(st.value):
+        return True
+    return isinstance(st, ast.ClassDef) and st.name == "Config" and any(
+        isinstance(x, ast.Assign) and any(py_nome(t) == "allow_inf_nan" for t in x.targets)
+        and isinstance(x.value, ast.Constant) and x.value.value is False for x in st.body)
+
+
+def _campo_modello(st: ast.AnnAssign, nome: str, campi: list[str], segreti: list[str], figli: set[str]) -> None:
+    """Un campo annotato (nome): i modelli che usa, se e' un float che accetta nan, se e' un segreto mostrato."""
+    figli |= _nomi_in(st.annotation) - {"float", "int", "str", "bool", "list", "dict", "Optional"}
+    valore = st.value
+    if _annotazione_float(st.annotation) and not (isinstance(valore, ast.Call) and _ha_no_nan(valore)):
+        campi.append(nome)
+    if _campo_segreto(nome) and not _nomi_in(st.annotation) & {"SecretStr", "SecretBytes"} \
+            and not (isinstance(valore, ast.Call) and _escluso(valore)):
+        segreti.append(nome)
+
+
+def _un_modello(rel: str, nodo: ast.ClassDef, basi: set[str], prog: _Progetto) -> None:
+    protetto = False
+    campi: list[str] = []
+    segreti: list[str] = []
+    figli: set[str] = set()
+    for st in nodo.body:
+        if _config_senza_nan(st):
+            protetto = True
+        if isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
+            _campo_modello(st, st.target.id, campi, segreti, figli)
+    prog.modelli_figli[nodo.name] = figli | (basi - {"BaseModel", "SQLModel"})
+    if segreti:
+        prog.modelli_segreti[nodo.name] = (rel, nodo.lineno, segreti)
+    if campi and not protetto:
+        prog.modelli_float[nodo.name] = (rel, nodo.lineno, campi)
 
 
 def _modelli_pydantic(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Progetto) -> None:
@@ -582,31 +625,7 @@ def _modelli_pydantic(rel: str, albero: ast.Module, alias: dict[str, str], prog:
         if not basi & basi_modello and not basi & set(prog.modelli_float) and not basi & set(prog.modelli_figli):
             continue
         basi_modello.add(nodo.name)
-        protetto = False
-        campi: list[str] = []
-        segreti: list[str] = []
-        figli: set[str] = set()
-        for st in nodo.body:
-            if isinstance(st, ast.Assign) and any(py_nome(t) == "model_config" for t in st.targets) \
-                    and isinstance(st.value, ast.Call) and _ha_no_nan(st.value):
-                protetto = True
-            if isinstance(st, ast.ClassDef) and st.name == "Config" and any(
-                    isinstance(x, ast.Assign) and any(py_nome(t) == "allow_inf_nan" for t in x.targets)
-                    and isinstance(x.value, ast.Constant) and x.value.value is False for x in st.body):
-                protetto = True
-            if isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
-                figli |= _nomi_in(st.annotation) - {"float", "int", "str", "bool", "list", "dict", "Optional"}
-                valore = st.value
-                if _annotazione_float(st.annotation) and not (isinstance(valore, ast.Call) and _ha_no_nan(valore)):
-                    campi.append(st.target.id)
-                if _campo_segreto(st.target.id) and not _nomi_in(st.annotation) & {"SecretStr", "SecretBytes"} \
-                        and not (isinstance(valore, ast.Call) and _escluso(valore)):
-                    segreti.append(st.target.id)
-        prog.modelli_figli[nodo.name] = figli | (basi - {"BaseModel", "SQLModel"})
-        if segreti:
-            prog.modelli_segreti[nodo.name] = (rel, nodo.lineno, segreti)
-        if campi and not protetto:
-            prog.modelli_float[nodo.name] = (rel, nodo.lineno, campi)
+        _un_modello(rel, nodo, basi, prog)
 
 
 # ======================================================== risposta-segreto (Python)
@@ -644,23 +663,35 @@ def _risposte_py(albero: ast.Module, rel: str, prog: _Progetto) -> None:
             prog.modelli_risposta.append((nome, rel, fn.lineno, fn.name))
 
 
+def _meta_serializzatore(nodo: ast.AST) -> dict | None:
+    """Le impostazioni della classe Meta di un ModelSerializer (nome -> valore), None se non e' uno con Meta."""
+    if not (isinstance(nodo, ast.ClassDef) and any((py_nome(b) or "").endswith("ModelSerializer") for b in nodo.bases)):
+        return None
+    meta = next((x for x in nodo.body if isinstance(x, ast.ClassDef) and x.name == "Meta"), None)
+    if meta is None:
+        return None
+    return {py_nome(t): st.value for st in meta.body if isinstance(st, ast.Assign) for t in st.targets}
+
+
+def _utente_con_password(valori: dict) -> str | None:
+    """Il modello degli utenti serializzato con fields = "__all__" senza togliere la password; None altrimenti."""
+    modello = ast.unparse(valori["model"]) if "model" in valori else ""
+    tutti = isinstance(valori.get("fields"), ast.Constant) and getattr(valori["fields"], "value", None) == "__all__"
+    if not (tutti and re.search(r"(?:^|\.)\w*User$|get_user_model\(\)", modello)):
+        return None
+    if "exclude" in valori or "password" in ast.unparse(valori.get("extra_kwargs", ast.Constant(""))):
+        return None
+    return modello
+
+
 def _serializzatori_drf(rel: str, albero: ast.Module) -> list[Finding]:
     """ModelSerializer di Django REST Framework con fields = "__all__" sul modello degli utenti: c'e' anche la
     password (l'hash), che finisce in ogni risposta."""
     out = []
     for nodo in ast.walk(albero):
-        if not (isinstance(nodo, ast.ClassDef) and any((py_nome(b) or "").endswith("ModelSerializer")
-                                                       for b in nodo.bases)):
-            continue
-        meta = next((x for x in nodo.body if isinstance(x, ast.ClassDef) and x.name == "Meta"), None)
-        if meta is None:
-            continue
-        valori = {py_nome(t): st.value for st in meta.body if isinstance(st, ast.Assign) for t in st.targets}
-        modello = ast.unparse(valori["model"]) if "model" in valori else ""
-        tutti = isinstance(valori.get("fields"), ast.Constant) and getattr(valori["fields"], "value", None) == "__all__"
-        if not (tutti and re.search(r"(?:^|\.)\w*User$|get_user_model\(\)", modello)):
-            continue
-        if "exclude" in valori or "password" in ast.unparse(valori.get("extra_kwargs", ast.Constant(""))):
+        valori = _meta_serializzatore(nodo)
+        modello = _utente_con_password(valori) if valori is not None else None
+        if modello is None:
             continue
         out.append(Finding(tool="web", rule_id="risposta-segreto", severity=Severity.MEDIUM, category=Category.SECURITY,
                            path=rel, line=nodo.lineno, cwe=["CWE-200", "CWE-359"], fiducia="alta",
@@ -735,6 +766,63 @@ def _nan_finding(rel: str, riga_: int, msg: str, fiducia: str) -> Finding:
                    line=riga_, cwe=["CWE-1077", "CWE-20"], message=msg, fiducia=fiducia)
 
 
+def _predefiniti(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, ast.expr]:
+    """parametro -> valore predefinito (Query(...), Body(...), un numero)."""
+    predefiniti = dict(zip([a.arg for a in (fn.args.posonlyargs + fn.args.args)][::-1], fn.args.defaults[::-1],
+                           strict=False))
+    predefiniti.update({a.arg: d for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults, strict=True)
+                        if d is not None})
+    return predefiniti
+
+
+def _parametri_route(fn: ast.FunctionDef | ast.AsyncFunctionDef, usa_fastapi: bool,
+                     prog: _Progetto) -> tuple[set[str], list[str]]:
+    """(parametri con il corpo della richiesta, parametri decimali che accettano nan); segna i modelli ricevuti."""
+    predefiniti = _predefiniti(fn)
+    corpo, numeri = set(), []
+    for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs:
+        dipendenza = predefiniti.get(a.arg)
+        nome_dip = py_nome(dipendenza.func) if isinstance(dipendenza, ast.Call) else None
+        if a.annotation is not None:
+            prog.modelli_ricevuti |= _nomi_in(a.annotation)
+        if _nomi_in(a.annotation) & _TIPI_CORPO or (nome_dip or "").split(".")[-1] == "Body":
+            corpo.add(a.arg)
+        if usa_fastapi and _annotazione_float(a.annotation) and not (
+                isinstance(dipendenza, ast.Call) and _ha_no_nan(dipendenza)):
+            numeri.append(a.arg)
+    return corpo, numeri
+
+
+def _funzioni_seguite(fn: ast.FunctionDef | ast.AsyncFunctionDef, esterni: set[str],
+                      funzioni: dict[str, ast.FunctionDef | ast.AsyncFunctionDef]) -> list:
+    """Le funzioni dello stesso file a cui la route passa i dati, con i loro parametri che li ricevono."""
+    out = []
+    for c in ast.walk(fn):
+        if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id in funzioni:
+            g = funzioni[c.func.id]
+            nomi = [a.arg for a in g.args.posonlyargs + g.args.args]
+            passati = {nomi[i] for i, x in enumerate(c.args) if i < len(nomi) and _nomi_in(x) & esterni}
+            passati |= {k.arg for k in c.keywords if k.arg and _nomi_in(k.value) & esterni}
+            if passati and g is not fn:
+                out.append((g, _esterni(g, passati)))
+    return out
+
+
+def _float_sui_dati(rel: str, da_vedere: list) -> list[Finding]:
+    """float() sui dati della richiesta senza controllo di nan e inf, un avviso per funzione."""
+    out: list[Finding] = []
+    visti: set[int] = set()
+    for fn, esterni in da_vedere:
+        chiamate = _float_esterni(fn, esterni)
+        if chiamate and id(fn) not in visti:
+            visti.add(id(fn))
+            out.append(_nan_finding(rel, chiamate[0].lineno, f"float() su dati della richiesta senza rifiutare nan e inf "
+                                    f"({len(chiamate)} in {fn.name}): float(\"nan\") e float(\"inf\") sono validi, e "
+                                    f"il JSON letto da Python accetta NaN e Infinity. {_MSG_NAN}. Controllare il valore "
+                                    "con math.isfinite", "media"))
+    return out
+
+
 def _numeri_py(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Progetto) -> list[Finding]:
     if any(v.split(".")[0] in ("pydantic", "sqlmodel") for v in alias.values()):
         _modelli_pydantic(rel, albero, alias, prog)
@@ -747,22 +835,7 @@ def _numeri_py(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Proge
     funzioni = {n.name: n for n in albero.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
     da_vedere: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, set[str]]] = []
     for fn in _rotte_numeri(albero):
-        parametri = fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs
-        predefiniti = dict(zip([a.arg for a in (fn.args.posonlyargs + fn.args.args)][::-1], fn.args.defaults[::-1],
-                               strict=False))
-        predefiniti.update({a.arg: d for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults, strict=True)
-                            if d is not None})
-        corpo, numeri = set(), []
-        for a in parametri:
-            dipendenza = predefiniti.get(a.arg)
-            nome_dip = py_nome(dipendenza.func) if isinstance(dipendenza, ast.Call) else None
-            if a.annotation is not None:
-                prog.modelli_ricevuti |= _nomi_in(a.annotation)
-            if _nomi_in(a.annotation) & _TIPI_CORPO or (nome_dip or "").split(".")[-1] == "Body":
-                corpo.add(a.arg)
-            if usa_fastapi and _annotazione_float(a.annotation) and not (
-                    isinstance(dipendenza, ast.Call) and _ha_no_nan(dipendenza)):
-                numeri.append(a.arg)
+        corpo, numeri = _parametri_route(fn, usa_fastapi, prog)
         if numeri:
             out.append(_nan_finding(rel, fn.lineno, f"la route {fn.name} accetta nan e inf nei parametri decimali "
                                     f"({', '.join(numeri[:5])}{' ...' if len(numeri) > 5 else ''}): FastAPI non li "
@@ -771,24 +844,8 @@ def _numeri_py(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Proge
         esterni = _esterni(fn, corpo)
         da_vedere.append((fn, esterni))
         # le funzioni dello stesso file a cui la route passa i dati: si seguono una volta
-        for c in ast.walk(fn):
-            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id in funzioni:
-                g = funzioni[c.func.id]
-                nomi = [a.arg for a in g.args.posonlyargs + g.args.args]
-                passati = {nomi[i] for i, x in enumerate(c.args) if i < len(nomi) and _nomi_in(x) & esterni}
-                passati |= {k.arg for k in c.keywords if k.arg and _nomi_in(k.value) & esterni}
-                if passati and g is not fn:
-                    da_vedere.append((g, _esterni(g, passati)))
-    visti: set[int] = set()
-    for fn, esterni in da_vedere:
-        chiamate = _float_esterni(fn, esterni)
-        if chiamate and id(fn) not in visti:
-            visti.add(id(fn))
-            out.append(_nan_finding(rel, chiamate[0].lineno, f"float() su dati della richiesta senza rifiutare nan e inf "
-                                    f"({len(chiamate)} in {fn.name}): float(\"nan\") e float(\"inf\") sono validi, e "
-                                    f"il JSON letto da Python accetta NaN e Infinity. {_MSG_NAN}. Controllare il valore "
-                                    "con math.isfinite", "media"))
-    return out
+        da_vedere += _funzioni_seguite(fn, esterni, funzioni)
+    return out + _float_sui_dati(rel, da_vedere)
 
 
 def _numeri_conclusioni(prog: _Progetto) -> list[Finding]:

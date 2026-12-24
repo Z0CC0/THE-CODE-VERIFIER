@@ -294,16 +294,23 @@ def _osv_principale(ids: list, vulns: dict) -> tuple[str, dict]:
     return main, v
 
 
+def _osv_specifici(v: dict) -> list:
+    """Le parti database_specific di un record OSV: la sua e quelle dentro affected[]."""
+    return [v.get("database_specific") or {}, *((a.get("database_specific") or {}) for a in v.get("affected") or [])]
+
+
+def _osv_cwe_grezzi(d: dict) -> list:
+    """I CWE scritti in una parte database_specific (cwe_ids, o cwes[].cweId), cosi' come sono."""
+    return [*(d.get("cwe_ids") or []), *((c or {}).get("cweId") for c in d.get("cwes") or [])]
+
+
 def _osv_malevolo(ids: list, gruppo: list[dict]) -> bool:
     """Pacchetto malevolo: id MAL- (OpenSSF malicious-packages) o CWE-506 (codice malevolo incorporato)."""
     if any(str(i).startswith("MAL-") for i in ids):
         return True
     for v in gruppo:
-        specifici = [v.get("database_specific") or {}, *((a.get("database_specific") or {})
-                                                          for a in v.get("affected") or [])]
-        for d in specifici:
-            cwe = [*(d.get("cwe_ids") or []), *((c or {}).get("cweId") for c in d.get("cwes") or [])]
-            if "CWE-506" in cwe:
+        for d in _osv_specifici(v):
+            if "CWE-506" in _osv_cwe_grezzi(d):
                 return True
     return False
 
@@ -317,10 +324,10 @@ def _osv_cwe(gruppo: list[dict]) -> list[str]:
     """I CWE dei record (database_specific.cwe_ids, anche dentro affected[]), per esempio CWE-1333 (ReDoS)."""
     out: list[str] = []
     for v in gruppo:
-        for d in [v.get("database_specific") or {}, *((a.get("database_specific") or {}) for a in v.get("affected") or [])]:
+        for d in _osv_specifici(v):
             if not isinstance(d, dict):
                 continue
-            for c in [*(d.get("cwe_ids") or []), *((c or {}).get("cweId") for c in d.get("cwes") or [])]:
+            for c in _osv_cwe_grezzi(d):
                 if isinstance(c, str) and c.startswith("CWE-") and c not in out:
                     out.append(c)
     return out
@@ -364,14 +371,21 @@ def _osv_colpiti(gruppo: list[dict], nome: str) -> tuple[list[str], list[str]]:
     importi: list[str] = []
     for v in gruppo:
         for a in v.get("affected") or []:
-            if ((a.get("package") or {}).get("name") or "").lower() != (nome or "").lower():
-                continue
-            es = a.get("ecosystem_specific") or {}
-            if not isinstance(es, dict):
-                continue
-            funzioni += [str(x) for x in ((es.get("affects") or {}).get("functions") or []) if x]
-            importi += [str(i["path"]) for i in es.get("imports") or [] if isinstance(i, dict) and i.get("path")]
+            f, i = _osv_colpiti_voce(a, nome)
+            funzioni += f
+            importi += i
     return funzioni, importi
+
+
+def _osv_colpiti_voce(a: dict, nome: str) -> tuple[list[str], list[str]]:
+    """Funzioni e pacchetti Go colpiti di una voce affected[], se e' quella del pacchetto `nome`."""
+    if ((a.get("package") or {}).get("name") or "").lower() != (nome or "").lower():
+        return [], []
+    es = a.get("ecosystem_specific") or {}
+    if not isinstance(es, dict):
+        return [], []
+    return ([str(x) for x in ((es.get("affects") or {}).get("functions") or []) if x],
+            [str(i["path"]) for i in es.get("imports") or [] if isinstance(i, dict) and i.get("path")])
 
 
 def _dirette(ctx) -> dict[str, set[str]]:
@@ -420,47 +434,67 @@ def _osv_raggiungibile(f: Finding, g: dict, gruppo: list[dict], ecosistema: str,
     """Rust e Go senza compilare: se il record dice quali funzioni (o pacchetti Go) sono colpiti e nessun file del
     progetto li nomina, un gradino in meno (mai sotto low). Solo per le dipendenze scritte dal progetto: una
     dipendenza indiretta puo' chiamarle per conto suo. Se osv-scanner ha gia' seguito le chiamate vale la sua."""
-    if (f.category is not Category.DEPENDENCY or f.severity.rank <= Severity.LOW.rank or ctx is None
-            or g.get("experimental_analysis") or g.get("experimentalAnalysis")):
+    if not _osv_da_stimare(f, g, ctx):
         return
     funzioni, importi = _osv_colpiti(gruppo, f.package or "")
     nome = (f.package or "").replace("-", "_").lower() if ecosistema == "crates.io" else (f.package or "")
     if ecosistema not in dirette or nome not in dirette[ecosistema]:
         return
     if ecosistema == "crates.io" and funzioni:
-        ultimi = sorted({x.rsplit("::", 1)[-1] for x in funzioni})
-        if _nominati(ctx, ".rs", re.compile(r"\b(?:" + "|".join(map(re.escape, ultimi)) + r")\b")):
-            return
-        quali = ", ".join(funzioni[:3]) + (" ..." if len(funzioni) > 3 else "")
-        f.downgrade(f"nessun file .rs nomina le funzioni colpite ({quali}): e' una stima senza compilare, "
-                    "un'altra libreria potrebbe chiamarle")
+        _osv_funzioni_non_nominate(f, ctx, funzioni)
     elif ecosistema == "Go" and importi:
-        if _nominati(ctx, ".go", re.compile("|".join(f'"{re.escape(i)}"' for i in sorted(set(importi))))):
-            return
-        quali = ", ".join(sorted(set(importi))[:3])
-        f.downgrade(f"nessun file .go importa i pacchetti colpiti ({quali}): e' una stima senza compilare, "
-                    "un'altra libreria potrebbe usarli")
+        _osv_pacchetti_non_importati(f, ctx, importi)
+
+
+def _osv_da_stimare(f: Finding, g: dict, ctx) -> bool:
+    """Una dipendenza vulnerabile sopra low di cui osv-scanner non ha gia' seguito le chiamate."""
+    return not (f.category is not Category.DEPENDENCY or f.severity.rank <= Severity.LOW.rank or ctx is None
+                or g.get("experimental_analysis") or g.get("experimentalAnalysis"))
+
+
+def _osv_funzioni_non_nominate(f: Finding, ctx, funzioni: list[str]) -> None:
+    ultimi = sorted({x.rsplit("::", 1)[-1] for x in funzioni})
+    if _nominati(ctx, ".rs", re.compile(r"\b(?:" + "|".join(map(re.escape, ultimi)) + r")\b")):
+        return
+    quali = ", ".join(funzioni[:3]) + (" ..." if len(funzioni) > 3 else "")
+    f.downgrade(f"nessun file .rs nomina le funzioni colpite ({quali}): e' una stima senza compilare, "
+                "un'altra libreria potrebbe chiamarle")
+
+
+def _osv_pacchetti_non_importati(f: Finding, ctx, importi: list[str]) -> None:
+    if _nominati(ctx, ".go", re.compile("|".join(f'"{re.escape(i)}"' for i in sorted(set(importi))))):
+        return
+    quali = ", ".join(sorted(set(importi))[:3])
+    f.downgrade(f"nessun file .go importa i pacchetti colpiti ({quali}): e' una stima senza compilare, "
+                "un'altra libreria potrebbe usarli")
 
 
 def parse_osv(text, ctx):
     data = _load_json(text, {})
     out = []
-    dirette: dict | None = None
+    dirette: dict = {}  # le dipendenze dirette di Rust e Go, lette alla prima che serve
     for res in data.get("results") or []:
         path = ctx.rel((res.get("source") or {}).get("path"))
         for pkg in res.get("packages") or []:
-            info = pkg.get("package") or {}
-            vulns = {v.get("id"): v for v in pkg.get("vulnerabilities") or []}
-            groups = pkg.get("groups") or [{"ids": [i]} for i in vulns]
-            for g in groups:
-                f = _osv_gruppo(g, vulns, info, path)
-                ecosistema = str(info.get("ecosystem") or "")
-                if ecosistema in ("crates.io", "Go") and getattr(ctx, "root", None) is not None:
-                    dirette = dirette if dirette is not None else _dirette(ctx)
-                    ids = g.get("ids") or []
-                    gruppo = [vulns[i] for i in ids if i in vulns]
-                    _osv_raggiungibile(f, g, gruppo, ecosistema, ctx, dirette)
-                out.append(f)
+            out += _osv_pacchetto(pkg, path, ctx, dirette)
+    return out
+
+
+def _osv_pacchetto(pkg: dict, path, ctx, dirette: dict) -> list[Finding]:
+    """I risultati di un pacchetto del rapporto di osv-scanner, uno per gruppo di record."""
+    info = pkg.get("package") or {}
+    vulns = {v.get("id"): v for v in pkg.get("vulnerabilities") or []}
+    groups = pkg.get("groups") or [{"ids": [i]} for i in vulns]
+    out = []
+    for g in groups:
+        f = _osv_gruppo(g, vulns, info, path)
+        ecosistema = str(info.get("ecosystem") or "")
+        if ecosistema in ("crates.io", "Go") and getattr(ctx, "root", None) is not None:
+            if not dirette:
+                dirette.update(_dirette(ctx))
+            gruppo = [vulns[i] for i in g.get("ids") or [] if i in vulns]
+            _osv_raggiungibile(f, g, gruppo, ecosistema, ctx, dirette)
+        out.append(f)
     return out
 
 
@@ -621,20 +655,34 @@ class ESLint(Tool):
         if con_ts and not ts and "no-unsanitized" not in con_ts[1].read_text(encoding="utf-8"):
             con_ts = None  # solo JavaScript: le regole del plugin dell'HTML sono l'unico motivo per usare questo
         eseguibile, config = con_ts if con_ts else (which("eslint") or exe, TCV_ESLINT)
-        versione = run([eseguibile, "--version"], timeout=60).stdout.strip().lstrip("v")
-        if versione[:1].isdigit() and int(versione.split(".")[0]) < 9:
-            raise ToolFailure(f"le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): "
-                              "npm install --global eslint@latest")
-        cmd = [eseguibile, "-f", "json", "-c", str(config), "--no-warn-ignored"]
-        for e in cfg.exclude:
-            cmd += ["--ignore-pattern", safe_arg(e.rstrip("/") + ("/**" if e.endswith("/") else ""), "[scan].exclude")]
-        res = run([*cmd, "."], cwd=ctx.root, timeout=cfg.timeout)
+        _eslint_almeno_9(eseguibile)
+        res = run([*_eslint_comando_tcv(eseguibile, config, cfg.exclude), "."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
         perche = "progetto non fidato" if getattr(self, "_propria", False) else "il progetto non ha una configurazione"
-        quali = "JavaScript e TypeScript" if con_ts and ts else "JavaScript" if con_ts else "solo JavaScript"
-        if con_ts and "no-unsanitized" in config.read_text(encoding="utf-8"):
-            quali += ", HTML costruito con dati non fissi"
-        return parse_eslint(res.stdout, ctx, solo_regole=True), f"regole di difetti di TCV ({perche}; {quali})"
+        return (parse_eslint(res.stdout, ctx, solo_regole=True),
+                f"regole di difetti di TCV ({perche}; {_eslint_quali(con_ts, ts, config)})")
+
+
+def _eslint_almeno_9(eseguibile: str) -> None:
+    versione = run([eseguibile, "--version"], timeout=60).stdout.strip().lstrip("v")
+    if versione[:1].isdigit() and int(versione.split(".")[0]) < 9:
+        raise ToolFailure(f"le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): "
+                          "npm install --global eslint@latest")
+
+
+def _eslint_comando_tcv(eseguibile: str, config: Path, exclude: list[str]) -> list[str]:
+    cmd = [eseguibile, "-f", "json", "-c", str(config), "--no-warn-ignored"]
+    for e in exclude:
+        cmd += ["--ignore-pattern", safe_arg(e.rstrip("/") + ("/**" if e.endswith("/") else ""), "[scan].exclude")]
+    return cmd
+
+
+def _eslint_quali(con_ts, ts: bool, config: Path) -> str:
+    """Quali file e regole controlla ESLint con la configurazione di TCV, per la nota del risultato."""
+    quali = "JavaScript e TypeScript" if con_ts and ts else "JavaScript" if con_ts else "solo JavaScript"
+    if con_ts and "no-unsanitized" in config.read_text(encoding="utf-8"):
+        quali += ", HTML costruito con dati non fissi"
+    return quali
 
 
 def parse_eslint(text, ctx, solo_regole=False):

@@ -131,6 +131,32 @@ def _file_cache() -> Path:
     return luoghi.cache() / "github-visibilita.json"
 
 
+def _visibilita_in_cache(cache, repo: str) -> tuple[bool, str | None]:
+    """(la risposta tenuta su disco e' ancora buona, la risposta)."""
+    voce = cache.get(repo) if isinstance(cache, dict) else None
+    if isinstance(voce, dict) and time.time() - float(voce.get("quando") or 0) < GIORNI_CACHE_VISIBILITA * 86400:
+        return True, voce.get("visibilita")
+    return False, None
+
+
+def _chiedi_visibilita(gh: str, repo: str) -> str | None:
+    res = run([gh, "repo", "view", repo, "--json", "visibility"], timeout=30, segreti=SEGRETI_GITHUB)
+    try:
+        return str(json.loads(res.stdout).get("visibility") or "").lower() or None if res.returncode == 0 else None
+    except (ValueError, AttributeError):
+        return None
+
+
+def _salva_visibilita(path: Path, cache, repo: str, valore: str) -> None:
+    cache = cache if isinstance(cache, dict) else {}
+    cache[repo] = {"visibilita": valore, "quando": time.time()}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(cache, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def visibilita(repo: str) -> str | None:
     """'public', 'private' o 'internal' per un repository GitHub, da `gh repo view` (gh autenticato); None se non
     si sa. Risposta tenuta su disco per 7 giorni. Mai nei collaudi: li' vale `_VISIBILITA`."""
@@ -143,25 +169,15 @@ def visibilita(repo: str) -> str | None:
         cache = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cache = {}
-    voce = cache.get(repo) if isinstance(cache, dict) else None
-    if isinstance(voce, dict) and time.time() - float(voce.get("quando") or 0) < GIORNI_CACHE_VISIBILITA * 86400:
-        return voce.get("visibilita")
+    buona, valore = _visibilita_in_cache(cache, repo)
+    if buona:
+        return valore
     gh = which("gh")
     if not gh:
         return None
-    res = run([gh, "repo", "view", repo, "--json", "visibility"], timeout=30, segreti=SEGRETI_GITHUB)
-    try:
-        valore = str(json.loads(res.stdout).get("visibility") or "").lower() or None if res.returncode == 0 else None
-    except (ValueError, AttributeError):
-        valore = None
+    valore = _chiedi_visibilita(gh, repo)
     if valore:
-        cache = cache if isinstance(cache, dict) else {}
-        cache[repo] = {"visibilita": valore, "quando": time.time()}
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(cache, indent=1), encoding="utf-8")
-        except OSError:
-            pass
+        _salva_visibilita(path, cache, repo, valore)
     return valore
 
 
@@ -181,11 +197,9 @@ def _giorno(r: dict) -> str:
     return str(r.get("Date") or "")[:10]
 
 
-def esposizione(findings: list[Finding], righe: list[dict], ctx: ProjectContext, online: bool = False) -> int:
-    """Gravita', messaggio e note dei segreti trovati nella storia, secondo quanto sono esposti. `righe` e' il
-    rapporto di gitleaks (stesso ordine di `findings`). Restituisce quanti segreti diversi ha guardato."""
-    impronte = [hashlib.sha256(str(r.get("Secret") or r.get("Match") or "").encode("utf-8")).hexdigest()
-                for r in righe]
+def _presenti(findings: list[Finding], righe: list[dict], impronte: list[str],
+              ctx: ProjectContext) -> dict[tuple[str, str], int | None]:
+    """(impronta, file) -> riga del file di adesso in cui sta ancora il segreto; sposta li' la riga dell'avviso."""
     presenti: dict[tuple[str, str], int | None] = {}
     for i, (r, imp) in enumerate(zip(righe, impronte, strict=True)):
         chiave = (imp, str(r.get("File") or ""))
@@ -195,70 +209,124 @@ def esposizione(findings: list[Finding], righe: list[dict], ctx: ProjectContext,
             # trovato in un commit vecchio ma ancora nel file: la riga di adesso, cosi' estratto e commenti
             # `tcv: ignore` sono quelli del codice attuale e non della riga che aveva nel commit
             findings[i].line = presenti[chiave]
-    gruppi: dict[str, list[int]] = {}
-    for i, imp in enumerate(impronte):
-        gruppi.setdefault(imp, []).append(i)
+    return presenti
+
+
+def _rami_dei_commit(righe: list[dict], ctx: ProjectContext) -> dict[str, tuple[list[str], list[str]]]:
     rami: dict[str, tuple[list[str], list[str]]] = {}
     for r in righe:
         c = str(r.get("Commit") or "")
         if c and c not in rami and len(rami) < MAX_COMMIT:
             rami[c] = rami_con(ctx, c)
+    return rami
+
+
+def _visibilita_remoti(ctx: ProjectContext, remoti: list[str], visto: dict[str, str | None]) -> str | None:
+    """La visibilita' su GitHub dei remoti che hanno il commit: 'public' se almeno uno e' pubblico."""
+    vis = None
+    for remoto in sorted({b.split("/", 1)[0] for b in remoti}):
+        repo = repo_github(ctx, remoto)
+        if repo:
+            if repo not in visto:
+                visto[repo] = visibilita(repo)
+            vis = visto[repo] if vis != "public" else vis
+    return vis
+
+
+def _stato_esposizione(vis: str | None, remoti: list[str], sconosciuti: int,
+                       nel_codice: bool) -> tuple[Severity, str, str]:
+    """(gravita', stato, consiglio) secondo quanto il segreto e' esposto."""
+    if vis == "public":
+        return (Severity.CRITICAL, "pubblicato su un repository pubblico",
+                ("revoca la chiave subito: chiunque puo' averla gia' copiata, e riscrivere la storia non "
+                 "basta (copie, fork e cache la conservano)"))
+    if remoti:
+        return (Severity.HIGH,
+                "gia' inviato al remoto" + (" (repository privato)" if vis in ("private", "internal") else ""),
+                ("revoca la chiave: chi ha accesso al repository, e ogni sua copia, la puo' leggere; "
+                 "riscrivere la storia non basta"))
+    if sconosciuti:
+        return (Severity.HIGH, "esposizione non controllata (troppi commit)",
+                "controlla se il commit e' sul remoto; nel dubbio revoca la chiave")
+    return (Severity.HIGH if nel_codice else Severity.MEDIUM, "solo in locale, mai inviato a un remoto",
+            ("riscrivi la storia prima del push (git filter-repo o BFG) e togli il segreto dal codice; "
+             "se l'hai gia' condiviso in altro modo, revocalo"))
+
+
+def _elenco_rami(titolo: str, rami: list[str]) -> str:
+    return titolo + ", ".join(rami[:5]) + (f" e altri {len(rami) - 5}" if len(rami) > 5 else "")
+
+
+def _dove(remoti: list[str], locali: list[str], sconosciuti: int) -> list[str]:
+    dove = []
+    if remoti:
+        dove.append(_elenco_rami("sul remoto: ", remoti))
+    if locali:
+        dove.append(_elenco_rami("rami locali: ", locali))
+    if not remoti and not locali and not sconosciuti:
+        dove.append("in nessun ramo (commit rimasto solo in un tag, nello stash o non piu' raggiungibile)")
+    return dove
+
+
+def _periodo(date: list[str]) -> str:
+    if not date:
+        return ""
+    return f"compare dal {date[0]} al {date[-1]}" if date[0] != date[-1] else f"compare il {date[0]}"
+
+
+def _annota_esposizione(f: Finding, sev: Severity, stato: str, dettagli: list[str], nel_codice: bool,
+                        consiglio: str, chiedi_github: bool) -> None:
+    if sev is not f.severity:
+        f.original_severity = f.original_severity or f.severity
+        f.severity = sev
+    f.message += f": {stato}"
+    f.notes.append("Esposizione: " + "; ".join(x for x in [stato, *dettagli] if x))
+    f.notes.append("Ancora nel codice attuale, nello stesso file" if nel_codice
+                   else "Non e' piu' nel file di adesso: resta nella storia Git")
+    f.notes.append(f"Consiglio: {consiglio}")
+    if chiedi_github:
+        f.notes.append("Pubblico o privato? Con [gitleaks] online = true e gh autenticato TCV lo chiede a "
+                       "GitHub (solo il nome del repository)")
+
+
+def _rami_del_segreto(commit: list[str],
+                      rami: dict[str, tuple[list[str], list[str]]]) -> tuple[list[str], list[str], int]:
+    """(rami locali, rami del remoto, commit di cui non si sono cercati i rami) dei commit di un segreto."""
+    locali = sorted({b for c in commit for b in rami.get(c, ([], []))[0]})
+    remoti = sorted({b for c in commit for b in rami.get(c, ([], []))[1]})
+    sconosciuti = sum(1 for c in commit if c and c not in rami)
+    return locali, remoti, sconosciuti
+
+
+def _esponi_gruppo(findings: list[Finding], righe: list[dict], indici: list[int], imp: str,
+                   presenti: dict[tuple[str, str], int | None], rami: dict[str, tuple[list[str], list[str]]],
+                   ctx: ProjectContext, online: bool, visto: dict[str, str | None]) -> None:
+    """Gravita', messaggio e note degli avvisi di uno stesso segreto (stessa impronta)."""
+    commit = [str(righe[i].get("Commit") or "") for i in indici]
+    if not any(commit):
+        return
+    locali, remoti, sconosciuti = _rami_del_segreto(commit, rami)
+    nel_codice = any(presenti.get((imp, str(righe[i].get("File") or ""))) for i in indici)
+    vis = _visibilita_remoti(ctx, remoti, visto) if online and remoti else None
+    date = sorted(d for d in (_giorno(righe[i]) for i in indici) if d)
+    sev, stato, consiglio = _stato_esposizione(vis, remoti, sconosciuti, nel_codice)
+    dettagli = [*_dove(remoti, locali, sconosciuti), _periodo(date), f"{len(indici)} commit con questo segreto"]
+    chiedi_github = vis is None and bool(remoti) and not online
+    for i in indici:
+        _annota_esposizione(findings[i], sev, stato, dettagli, nel_codice, consiglio, chiedi_github)
+
+
+def esposizione(findings: list[Finding], righe: list[dict], ctx: ProjectContext, online: bool = False) -> int:
+    """Gravita', messaggio e note dei segreti trovati nella storia, secondo quanto sono esposti. `righe` e' il
+    rapporto di gitleaks (stesso ordine di `findings`). Restituisce quanti segreti diversi ha guardato."""
+    impronte = [hashlib.sha256(str(r.get("Secret") or r.get("Match") or "").encode("utf-8")).hexdigest()
+                for r in righe]
+    presenti = _presenti(findings, righe, impronte, ctx)
+    gruppi: dict[str, list[int]] = {}
+    for i, imp in enumerate(impronte):
+        gruppi.setdefault(imp, []).append(i)
+    rami = _rami_dei_commit(righe, ctx)
     visto: dict[str, str | None] = {}
     for imp, indici in gruppi.items():
-        commit = [str(righe[i].get("Commit") or "") for i in indici]
-        if not any(commit):
-            continue
-        locali = sorted({b for c in commit for b in rami.get(c, ([], []))[0]})
-        remoti = sorted({b for c in commit for b in rami.get(c, ([], []))[1]})
-        sconosciuti = sum(1 for c in commit if c and c not in rami)
-        nel_codice = any(presenti.get((imp, str(righe[i].get("File") or ""))) for i in indici)
-        vis = None
-        if online and remoti:
-            for remoto in sorted({b.split("/", 1)[0] for b in remoti}):
-                repo = repo_github(ctx, remoto)
-                if repo:
-                    if repo not in visto:
-                        visto[repo] = visibilita(repo)
-                    vis = visto[repo] if vis != "public" else vis
-        date = sorted(d for d in (_giorno(righe[i]) for i in indici) if d)
-        if vis == "public":
-            sev, stato = Severity.CRITICAL, "pubblicato su un repository pubblico"
-            consiglio = ("revoca la chiave subito: chiunque puo' averla gia' copiata, e riscrivere la storia non "
-                         "basta (copie, fork e cache la conservano)")
-        elif remoti:
-            sev = Severity.HIGH
-            stato = "gia' inviato al remoto" + (" (repository privato)" if vis in ("private", "internal") else "")
-            consiglio = ("revoca la chiave: chi ha accesso al repository, e ogni sua copia, la puo' leggere; "
-                         "riscrivere la storia non basta")
-        elif sconosciuti:
-            sev, stato = Severity.HIGH, "esposizione non controllata (troppi commit)"
-            consiglio = "controlla se il commit e' sul remoto; nel dubbio revoca la chiave"
-        else:
-            sev = Severity.HIGH if nel_codice else Severity.MEDIUM
-            stato = "solo in locale, mai inviato a un remoto"
-            consiglio = ("riscrivi la storia prima del push (git filter-repo o BFG) e togli il segreto dal codice; "
-                         "se l'hai gia' condiviso in altro modo, revocalo")
-        dove = []
-        if remoti:
-            dove.append("sul remoto: " + ", ".join(remoti[:5]) + (f" e altri {len(remoti) - 5}" if len(remoti) > 5 else ""))
-        if locali:
-            dove.append("rami locali: " + ", ".join(locali[:5]) + (f" e altri {len(locali) - 5}" if len(locali) > 5 else ""))
-        if not remoti and not locali and not sconosciuti:
-            dove.append("in nessun ramo (commit rimasto solo in un tag, nello stash o non piu' raggiungibile)")
-        periodo = (f"compare dal {date[0]} al {date[-1]}" if date and date[0] != date[-1]
-                   else f"compare il {date[0]}" if date else "")
-        for i in indici:
-            f = findings[i]
-            if sev is not f.severity:
-                f.original_severity = f.original_severity or f.severity
-                f.severity = sev
-            f.message += f": {stato}"
-            f.notes.append("Esposizione: " + "; ".join(x for x in [stato, *dove, periodo,
-                                                                  f"{len(indici)} commit con questo segreto"] if x))
-            f.notes.append("Ancora nel codice attuale, nello stesso file" if nel_codice
-                           else "Non e' piu' nel file di adesso: resta nella storia Git")
-            f.notes.append(f"Consiglio: {consiglio}")
-            if vis is None and remoti and not online:
-                f.notes.append("Pubblico o privato? Con [gitleaks] online = true e gh autenticato TCV lo chiede a "
-                               "GitHub (solo il nome del repository)")
+        _esponi_gruppo(findings, righe, indici, imp, presenti, rami, ctx, online, visto)
     return len(gruppi)

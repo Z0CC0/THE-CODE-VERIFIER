@@ -206,28 +206,40 @@ def applica_modifiche(testo: str, modifiche: list[dict]) -> str:
     if not modifiche:
         raise ValueError("nessuna modifica")
     for n, m in enumerate(modifiche, 1):
-        vecchio = str(m.get("vecchio") or "").replace("\r\n", "\n")
-        sostituto = str(m.get("nuovo") or "").replace("\r\n", "\n")
-        if not vecchio.strip():
-            raise ValueError(f"modifica {n}: pezzo da sostituire vuoto")
-        if OSCURATA in vecchio or OSCURATA in sostituto:
-            raise ValueError(f"modifica {n}: tocca una riga oscurata (contiene un segreto)")
-        volte = nuovo.count(vecchio)
-        if volte == 0 and _NUMERO.search(vecchio):  # copiato con i numeri di riga
-            senza = _NUMERO.sub("", vecchio)
-            if nuovo.count(senza) == 1:
-                vecchio, sostituto, volte = senza, _NUMERO.sub("", sostituto), 1
-        if volte == 0:  # un modello piccolo sbaglia spesso il rientro o gli spazi in fondo alle righe
-            trovato = _righe_simili(nuovo, vecchio, sostituto)
-            if trovato:
-                vecchio, sostituto, volte = *trovato, 1
-        if volte != 1:
-            raise ValueError(f"modifica {n}: il pezzo da sostituire " +
-                             ("non c'e' nel file" if volte == 0 else f"compare {volte} volte"))
-        nuovo = nuovo.replace(vecchio, sostituto, 1)
+        nuovo = _applica_una(nuovo, n, m)
     if nuovo == testo.replace("\r\n", "\n"):
         raise ValueError("le modifiche non cambiano niente")
     return nuovo.replace("\n", "\r\n") if crlf else nuovo
+
+
+def _applica_una(testo: str, n: int, m: dict) -> str:
+    """Il testo con la modifica numero `n` applicata; ValueError col motivo se non si puo'."""
+    vecchio = str(m.get("vecchio") or "").replace("\r\n", "\n")
+    sostituto = str(m.get("nuovo") or "").replace("\r\n", "\n")
+    if not vecchio.strip():
+        raise ValueError(f"modifica {n}: pezzo da sostituire vuoto")
+    if OSCURATA in vecchio or OSCURATA in sostituto:
+        raise ValueError(f"modifica {n}: tocca una riga oscurata (contiene un segreto)")
+    vecchio, sostituto, volte = _pezzo_da_sostituire(testo, vecchio, sostituto)
+    if volte != 1:
+        raise ValueError(f"modifica {n}: il pezzo da sostituire " +
+                         ("non c'e' nel file" if volte == 0 else f"compare {volte} volte"))
+    return testo.replace(vecchio, sostituto, 1)
+
+
+def _pezzo_da_sostituire(testo: str, vecchio: str, sostituto: str) -> tuple[str, str, int]:
+    """(pezzo, sostituto, quante volte il pezzo compare): se non c'e', anche senza i numeri di riga copiati o a
+    meno del rientro."""
+    volte = testo.count(vecchio)
+    if volte == 0 and _NUMERO.search(vecchio):  # copiato con i numeri di riga
+        senza = _NUMERO.sub("", vecchio)
+        if testo.count(senza) == 1:
+            return senza, _NUMERO.sub("", sostituto), 1
+    if volte == 0:  # un modello piccolo sbaglia spesso il rientro o gli spazi in fondo alle righe
+        trovato = _righe_simili(testo, vecchio, sostituto)
+        if trovato:
+            return *trovato, 1
+    return vecchio, sostituto, volte
 
 
 def _righe_simili(testo: str, vecchio: str, sostituto: str) -> tuple[str, str] | None:
@@ -612,40 +624,62 @@ def import_mancanti(root: Path, rel: str, prima: str, dopo: str) -> list[str]:
     progetto, ne' dipendenze dichiarate. Una correzione che li usa non partirebbe sul PC di chi la applica."""
     suffisso = PurePosixPath(rel).suffix.lower()
     if suffisso in (".py", ".pyw"):
-        nuovi = sorted(_import_py(dopo) - _import_py(prima) - set(sys.stdlib_module_names) - {"__future__"})
-        if not nuovi:
-            return []
-        dichiarate = _norma(_testo_dipendenze(root, _FILE_DIPENDENZE_PY))
-        mancanti = []
-        for nome in nuovi:
-            if _modulo_del_progetto(root, rel, nome):
-                continue
-            candidati = {_norma(nome), *(_norma(x) for x in _PACCHETTI_PY.get(nome, ()))}
-            if any(re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", dichiarate) for c in candidati):
-                continue
-            mancanti.append(nome)
-        return mancanti
+        return _import_mancanti_py(root, rel, prima, dopo)
     if suffisso in _ESTENSIONI_JS:
-        def pacchetti(testo: str) -> set[str]:
-            return {p for m in _IMPORT_JS.finditer(_COMMENTI_JS.sub("", testo)) if (p := _pacchetto_js(m.group(1)))}
-        nuovi = sorted(pacchetti(dopo) - pacchetti(prima))
-        if not nuovi:
-            return []
-        in_package: set[str] = set()
-        cartella = (root / rel).parent
-        while True:  # i package.json dalla cartella del file fino al progetto (anche i monorepo)
-            try:
-                dati = json.loads((cartella / "package.json").read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                dati = {}
-            for chiave in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
-                if isinstance(dati, dict) and isinstance(dati.get(chiave), dict):
-                    in_package |= set(dati[chiave])
-            if cartella == root or root not in cartella.parents:
-                break
-            cartella = cartella.parent
-        return [p for p in nuovi if p not in in_package and not (root / "node_modules" / p).is_dir()]
+        return _import_mancanti_js(root, rel, prima, dopo)
     return []
+
+
+def _import_mancanti_py(root: Path, rel: str, prima: str, dopo: str) -> list[str]:
+    nuovi = sorted(_import_py(dopo) - _import_py(prima) - set(sys.stdlib_module_names) - {"__future__"})
+    if not nuovi:
+        return []
+    dichiarate = _norma(_testo_dipendenze(root, _FILE_DIPENDENZE_PY))
+    mancanti = []
+    for nome in nuovi:
+        if _modulo_del_progetto(root, rel, nome):
+            continue
+        candidati = {_norma(nome), *(_norma(x) for x in _PACCHETTI_PY.get(nome, ()))}
+        if any(re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", dichiarate) for c in candidati):
+            continue
+        mancanti.append(nome)
+    return mancanti
+
+
+def _pacchetti_js(testo: str) -> set[str]:
+    return {p for m in _IMPORT_JS.finditer(_COMMENTI_JS.sub("", testo)) if (p := _pacchetto_js(m.group(1)))}
+
+
+def _import_mancanti_js(root: Path, rel: str, prima: str, dopo: str) -> list[str]:
+    nuovi = sorted(_pacchetti_js(dopo) - _pacchetti_js(prima))
+    if not nuovi:
+        return []
+    in_package = _dipendenze_js(root, (root / rel).parent)
+    return [p for p in nuovi if p not in in_package and not (root / "node_modules" / p).is_dir()]
+
+
+def _dipendenze_js(root: Path, cartella: Path) -> set[str]:
+    """Le dipendenze dei package.json dalla cartella del file fino al progetto (anche i monorepo)."""
+    in_package: set[str] = set()
+    while True:
+        in_package |= _dipendenze_package_json(cartella / "package.json")
+        if cartella == root or root not in cartella.parents:
+            return in_package
+        cartella = cartella.parent
+
+
+def _dipendenze_package_json(path: Path) -> set[str]:
+    try:
+        dati = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(dati, dict):
+        return set()
+    out: set[str] = set()
+    for chiave in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+        if isinstance(dati.get(chiave), dict):
+            out |= set(dati[chiave])
+    return out
 
 
 def _testo_corretto(prova: Prova, r: Richiesta, dati: dict) -> tuple[str, list[dict], str]:
@@ -715,44 +749,71 @@ def _prova(prova: Prova, r: Richiesta, dati: dict, risultati_file: list[dict],
     voci = {str(v.get("id")): v for v in dati.get("risultati") or [] if isinstance(v, dict)}
     dichiarati = [per_id[i] for i, v in voci.items() if i in per_id and v.get("corretto") is True]
     if not dichiarati:
-        motivi = "; ".join(str(v.get("motivo") or "").strip() for v in voci.values() if v.get("motivo"))
-        return None, f"{_chi(modello)} non lo corregge" + (f": {motivi[:300]}" if motivi else ""), False
+        return None, _non_corretto(voci, modello), False
     try:
         originale, modifiche, nuovo = _testo_corretto(prova, r, dati)
         mirati = {str(f.get("tool")) for f in dichiarati}
         strumenti = strumenti_per(r.path, risultati_file, mirati)
-        prima, stati_prima = prova.verifica(r.path, strumenti)
-        fermi = [s for s in sorted(mirati) if stati_prima.get(s) != "ok"]
-        if fermi:
-            raise Scartata(f"non verificabile: {fermi[0]} non gira nella copia ({stati_prima.get(fermi[0], 'assente')})",
-                           di_nuovo=False)
-        prova.scrivi(r.path, nuovo)
-        try:
-            dopo, stati_dopo = prova.verifica(r.path, strumenti)
-            corretti, rimasti = _confronta(prima, dopo, stati_prima, stati_dopo, dichiarati)
-            collaudi = prova.nota_collaudi
-            if prova.comando_collaudi:
-                ok, coda = prova.collaudi()
-                if not ok:
-                    raise Scartata(f"i collaudi del progetto falliscono dopo la correzione ({coda})")
-                collaudi = "passati prima e dopo" if prova.esiti_prima is None else \
-                    f"nessun collaudo cambia esito ({prova.nota_collaudi})"
-        finally:
-            prova.scrivi(r.path, originale)
+        prima, stati_prima = _verifica_prima(prova, r.path, strumenti, mirati)
+        corretti, rimasti, collaudi = _verifica_dopo(prova, r.path, originale, nuovo, strumenti, prima, stati_prima,
+                                                     dichiarati)
     except Scartata as exc:
         return None, str(exc), exc.di_nuovo
+    verifica = {"strumenti": sorted(s for s in strumenti if stati_prima.get(s) == "ok"),
+                "spariti": len(corretti), "ancora_segnalati": len(rimasti), "collaudi": collaudi}
+    return _proposta(r, dati, voci, per_id, corretti, originale, modifiche, nuovo, verifica, modello), "", False
+
+
+def _non_corretto(voci: dict[str, dict], modello: str) -> str:
+    motivi = "; ".join(str(v.get("motivo") or "").strip() for v in voci.values() if v.get("motivo"))
+    return f"{_chi(modello)} non lo corregge" + (f": {motivi[:300]}" if motivi else "")
+
+
+def _verifica_prima(prova: Prova, rel: str, strumenti: set[str], mirati: set[str]) -> tuple[Counter, dict]:
+    """La verifica del file di oggi; Scartata se uno strumento dei problemi da correggere non gira nella copia."""
+    prima, stati_prima = prova.verifica(rel, strumenti)
+    fermi = [s for s in sorted(mirati) if stati_prima.get(s) != "ok"]
+    if fermi:
+        raise Scartata(f"non verificabile: {fermi[0]} non gira nella copia ({stati_prima.get(fermi[0], 'assente')})",
+                       di_nuovo=False)
+    return prima, stati_prima
+
+
+def _verifica_dopo(prova: Prova, rel: str, originale: str, nuovo: str, strumenti: set[str], prima: Counter,
+                   stati_prima: dict, dichiarati: list[dict]) -> tuple[list[dict], list[dict], str]:
+    """(corretti, ancora segnalati, esito dei collaudi) con il file corretto nella copia, che poi torna com'era;
+    Scartata se qualcosa peggiora."""
+    prova.scrivi(rel, nuovo)
+    try:
+        dopo, stati_dopo = prova.verifica(rel, strumenti)
+        corretti, rimasti = _confronta(prima, dopo, stati_prima, stati_dopo, dichiarati)
+        return corretti, rimasti, _esito_collaudi(prova)
+    finally:
+        prova.scrivi(rel, originale)
+
+
+def _esito_collaudi(prova: Prova) -> str:
+    if not prova.comando_collaudi:
+        return prova.nota_collaudi
+    ok, coda = prova.collaudi()
+    if not ok:
+        raise Scartata(f"i collaudi del progetto falliscono dopo la correzione ({coda})")
+    return "passati prima e dopo" if prova.esiti_prima is None else \
+        f"nessun collaudo cambia esito ({prova.nota_collaudi})"
+
+
+def _proposta(r: Richiesta, dati: dict, voci: dict[str, dict], per_id: dict[str, dict], corretti: list[dict],
+              originale: str, modifiche: list[dict], nuovo: str, verifica: dict, modello: str) -> dict:
     motivo_di = {id(per_id[i]): str(v.get("motivo") or "").strip() for i, v in voci.items() if i in per_id}
-    proposta = {
+    return {
         "id": _id(r.path, modifiche), "file": r.path, "sha_prima": _sha(originale), "modifiche": modifiche,
         "spiegazione": str(dati.get("spiegazione") or "").strip(), "diff": diff(r.path, originale, nuovo),
         "risultati": [{"id": f["id"], "nome": f.get("nome"), "regola": f"{f.get('tool')}/{f.get('rule_id')}",
                        "riga": f.get("line"), "corretto": f in corretti, "motivo": motivo_di.get(id(f), "")}
                       for f in r.risultati],
-        "verifica": {"strumenti": sorted(s for s in strumenti if stati_prima.get(s) == "ok"),
-                     "spariti": len(corretti), "ancora_segnalati": len(rimasti), "collaudi": collaudi},
+        "verifica": verifica,
         "modello": modello, "data": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    return proposta, "", False
 
 
 def proponi(root: Path, scelti: list[dict], risultati: list[dict], modello: str = MODELLO, sforzo: str = SFORZO,
@@ -769,7 +830,25 @@ def proponi(root: Path, scelti: list[dict], risultati: list[dict], modello: str 
         return esito
     client = client or _client()
     fatali, api = autoreview.errori_api()
+    risposte = _chiedi_tutte(client, modello, sforzo, lista, paralleli, fatali, api)
+    da_provare = _raccogli_risposte(esito, risposte, len(lista))
+    if not da_provare:
+        return esito
+    prova = Prova(root, untrusted, collaudi)
+    try:
+        esito.note.append(f"collaudi del progetto: {prova.nota_collaudi}")
+        for r, dati in da_provare:
+            risultati_file = [f for f in risultati if f.get("path") == r.path]
+            _prova_con_tentativi(prova, r, dati, risultati_file, client, modello, sforzo, tentativi, esito,
+                                 fatali, api)
+    finally:
+        prova.chiudi()
+    return esito
 
+
+def _chiedi_tutte(client, modello: str, sforzo: str, lista: list[Richiesta], paralleli: int, fatali,
+                  api) -> list[tuple]:
+    """(richiesta, dati, uso, errore) di ogni richiesta, chieste in parallelo; ErroreCorrezione se una ferma tutto."""
     def uno(r: Richiesta):
         try:
             return r, *_chiedi(client, modello, sforzo, r), None
@@ -782,59 +861,68 @@ def proponi(root: Path, scelti: list[dict], risultati: list[dict], modello: str 
 
     try:
         with ThreadPoolExecutor(max_workers=max(1, min(paralleli, len(lista)))) as pool:
-            risposte = list(pool.map(uno, lista))
+            return list(pool.map(uno, lista))
     except fatali as exc:
         raise ErroreCorrezione(autoreview.messaggio_fatale(exc, modello)) from None
-    esito.uso.lotti = len(lista)
+
+
+def _raccogli_risposte(esito: Esito, risposte: list[tuple], lotti: int) -> list[tuple[Richiesta, dict]]:
+    """Conta l'uso e scarta le richieste fallite; le (richiesta, dati) da provare."""
+    esito.uso.lotti = lotti
     for _r, _d, uso, _e in risposte:
         esito.uso.aggiungi_uso(uso)
     da_provare = [(r, d) for r, d, _u, e in risposte if d is not None]
     for r, _d, _u, e in risposte:
         if e:
             esito.scartate.append({"file": r.path, "motivo": e, "risultati": [f["id"] for f in r.risultati]})
-    if not da_provare:
-        return esito
-    prova = Prova(root, untrusted, collaudi)
+    return da_provare
+
+
+def _prova_con_tentativi(prova: Prova, r: Richiesta, dati: dict, risultati_file: list[dict], client, modello: str,
+                         sforzo: str, tentativi: int, esito: Esito, fatali, api) -> None:
+    """Prova la correzione di un file; se e' scartata e ha senso riprovare, la richiede col motivo. Aggiunge a
+    `esito` la proposta che passa, o lo scarto con tutti i motivi."""
+    messaggi: list[dict] | None = None
+    motivi: list[str] = []
+    for tentativo in range(1, max(1, tentativi) + 1):
+        proposta, motivo, di_nuovo = _prova(prova, r, dati, risultati_file, modello)
+        if proposta:
+            proposta["tentativi"] = tentativo
+            if motivi:
+                proposta["scartate_prima"] = motivi
+            esito.proposte.append(proposta)
+            return
+        motivi.append(motivo)
+        if not di_nuovo or tentativo >= tentativi:
+            break
+        messaggi = _di_nuovo(r, messaggi, dati, motivo)
+        ok, dati = _richiedi_di_nuovo(client, modello, sforzo, r, messaggi, tentativo, esito, motivi, fatali, api)
+        if not ok:
+            break
+    motivo = motivi[-1] if len(motivi) == 1 else \
+        f"{motivi[-1]} (dopo {len(motivi)} tentativi; prima: " + " | ".join(motivi[:-1])[:400] + ")"
+    esito.scartate.append({"file": r.path, "motivo": motivo, "tentativi": motivi,
+                           "risultati": [f["id"] for f in r.risultati]})
+
+
+def _richiedi_di_nuovo(client, modello: str, sforzo: str, r: Richiesta, messaggi: list[dict], tentativo: int,
+                       esito: Esito, motivi: list[str], fatali, api) -> tuple[bool, dict | None]:
+    """(True, dati) della nuova risposta, o (False, None) con il motivo in `motivi` se la richiesta non riesce."""
     try:
-        esito.note.append(f"collaudi del progetto: {prova.nota_collaudi}")
-        for r, dati in da_provare:
-            risultati_file = [f for f in risultati if f.get("path") == r.path]
-            messaggi: list[dict] | None = None
-            motivi: list[str] = []
-            for tentativo in range(1, max(1, tentativi) + 1):
-                proposta, motivo, di_nuovo = _prova(prova, r, dati, risultati_file, modello)
-                if proposta:
-                    proposta["tentativi"] = tentativo
-                    if motivi:
-                        proposta["scartate_prima"] = motivi
-                    esito.proposte.append(proposta)
-                    break
-                motivi.append(motivo)
-                if not di_nuovo or tentativo >= tentativi:
-                    break
-                messaggi = _di_nuovo(r, messaggi, dati, motivo)
-                try:
-                    dati, uso = _chiedi(client, modello, sforzo, r, messaggi)
-                except fatali as exc:
-                    raise ErroreCorrezione(autoreview.messaggio_fatale(exc, modello)) from None
-                except api as exc:
-                    motivi.append(f"errore dell'API al tentativo {tentativo + 1} ({exc.__class__.__name__}: "
-                                  f"{str(exc)[:160]})")
-                    break
-                except RuntimeError as exc:
-                    motivi.append(f"tentativo {tentativo + 1}: {exc}")
-                    break
-                finally:
-                    esito.uso.lotti += 1
-                esito.uso.aggiungi_uso(uso)
-            if not proposta:
-                motivo = motivi[-1] if len(motivi) == 1 else \
-                    f"{motivi[-1]} (dopo {len(motivi)} tentativi; prima: " + " | ".join(motivi[:-1])[:400] + ")"
-                esito.scartate.append({"file": r.path, "motivo": motivo, "tentativi": motivi,
-                                       "risultati": [f["id"] for f in r.risultati]})
+        dati, uso = _chiedi(client, modello, sforzo, r, messaggi)
+    except fatali as exc:
+        raise ErroreCorrezione(autoreview.messaggio_fatale(exc, modello)) from None
+    except api as exc:
+        motivi.append(f"errore dell'API al tentativo {tentativo + 1} ({exc.__class__.__name__}: "
+                      f"{str(exc)[:160]})")
+        return False, None
+    except RuntimeError as exc:
+        motivi.append(f"tentativo {tentativo + 1}: {exc}")
+        return False, None
     finally:
-        prova.chiudi()
-    return esito
+        esito.uso.lotti += 1
+    esito.uso.aggiungi_uso(uso)
+    return True, dati
 
 
 def _client():

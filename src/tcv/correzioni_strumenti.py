@@ -146,82 +146,115 @@ def _json(testo: str, vuoto):
 
 # ===================================================================== ruff
 def _ruff(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
-    from tcv.runner import first_line, run
-    from tcv.tools import ruff as R
-
     exe = _eseguibile("ruff")
     if not exe or not ctx.has_language("python"):
         return []
     base = [exe, "check", ".", "--output-format", "json", "--no-cache", "--exit-zero"]
     for e in cfg.exclude:
         base += ["--extend-exclude", e.rstrip("/")]
-    anteprima = set(R.PREVIEW.split(","))
-    # (file, regola) -> applicabilita' viste, messaggio
-    da_correggere: dict[tuple[str, str], tuple[set[str], str]] = {}
-    for scelte, con_anteprima in ((R.SELECT, False), (R.PREVIEW, True)):
-        res = run([*base, *(["--preview"] if con_anteprima else []), "--select", scelte], cwd=root, timeout=600)
-        if res.timed_out or res.returncode != 0:
-            if not con_anteprima:
-                note.append(f"ruff: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
-                return []
-            continue
-        for d in _json(res.stdout, []):
-            fix, codice, rel = d.get("fix"), d.get("code"), ctx.rel(d.get("filename"))
-            if not fix or not codice or not rel:
-                continue
-            applicabilita = str(fix.get("applicability") or "")
-            if applicabilita not in ("safe", "unsafe") or (applicabilita == "unsafe" and codice in RUFF_ESCLUSE):
-                continue
-            visti, _m = da_correggere.setdefault((rel, codice), (set(), str(fix.get("message") or d.get("message"))))
-            visti.add(applicabilita)
+    da_correggere = _ruff_da_correggere(root, ctx, base, note)
     if not da_correggere:
         return []
     out: list[Cambio] = []
     copia = Copia(root)
     try:
         contati: dict[tuple[str, bool], Counter] = {}
-
-        def conta(rel: str, testo: str, con_anteprima: bool) -> Counter | None:
-            copia.scrivi(rel, testo)
-            res = run([exe, "check", rel, "--output-format", "json", "--no-cache", "--exit-zero",
-                       *(["--preview"] if con_anteprima else []),
-                       "--select", R.PREVIEW if con_anteprima else R.SELECT], cwd=copia.dir, timeout=120)
-            if res.timed_out or res.returncode != 0:
-                return None
-            return Counter(d.get("code") for d in _json(res.stdout, []))
-
         for (rel, codice), (visti, messaggio) in sorted(da_correggere.items()):
-            originale = _testo(root, rel)
-            if originale is None:
-                continue
-            copia.configurazioni(rel, _CONFIG_RUFF)
-            con_anteprima = codice in anteprima
-            if (rel, con_anteprima) not in contati:
-                prima = conta(rel, originale, con_anteprima)
-                if prima is None:
-                    continue
-                contati[(rel, con_anteprima)] = prima
-            prima = contati[(rel, con_anteprima)]
-            spiega = R._spiegazione(codice)
-            motivo = f"ruff {codice}: {messaggio}" + (f" ({spiega})" if spiega else "")
-            for sicura in (True, False):
-                if (sicura and "safe" not in visti) or (not sicura and "unsafe" not in visti):
-                    continue
-                copia.scrivi(rel, originale)
-                res = run([exe, "check", rel, "--select", codice, "--fix-only", "--no-cache", "--exit-zero", "--quiet",
-                           *(["--preview"] if con_anteprima else []), *([] if sicura else ["--unsafe-fixes"])],
-                          cwd=copia.dir, timeout=120)
-                nuovo = copia.leggi(rel)
-                if res.returncode != 0 or nuovo is None or _uguali(nuovo, originale):
-                    continue
-                perche = _prova_python(rel, nuovo) or _prova_conti(prima, conta(rel, nuovo, con_anteprima), codice)
-                if perche:
-                    note.append(f"{rel}: correzione di ruff {codice} scartata: {perche}")
-                    continue
-                out.append(Cambio(rel, nuovo, f"ruff/{codice}", motivo, sicura))
+            out += _ruff_regola(root, copia, exe, rel, codice, visti, messaggio, contati, note)
     finally:
         copia.chiudi()
     return out
+
+
+def _ruff_da_correggere(root: Path, ctx, base: list[str], note: list[str]) -> dict[tuple[str, str], tuple[set[str], str]]:
+    """(file, regola) -> (applicabilita' viste, messaggio) delle correzioni che ruff dice di saper fare; vuoto (con
+    la nota) se il giro delle regole di base non riesce."""
+    from tcv.runner import first_line, run
+    from tcv.tools import ruff as R
+
+    da_correggere: dict[tuple[str, str], tuple[set[str], str]] = {}
+    for scelte, con_anteprima in ((R.SELECT, False), (R.PREVIEW, True)):
+        res = run([*base, *(["--preview"] if con_anteprima else []), "--select", scelte], cwd=root, timeout=600)
+        if res.timed_out or res.returncode != 0:
+            if not con_anteprima:
+                note.append(f"ruff: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+                return {}
+            continue
+        for d in _json(res.stdout, []):
+            _ruff_segna(da_correggere, d, ctx)
+    return da_correggere
+
+
+def _ruff_segna(da_correggere: dict[tuple[str, str], tuple[set[str], str]], d: dict, ctx) -> None:
+    fix, codice, rel = d.get("fix"), d.get("code"), ctx.rel(d.get("filename"))
+    if not fix or not codice or not rel:
+        return
+    applicabilita = str(fix.get("applicability") or "")
+    if applicabilita not in ("safe", "unsafe") or (applicabilita == "unsafe" and codice in RUFF_ESCLUSE):
+        return
+    visti, _m = da_correggere.setdefault((rel, codice), (set(), str(fix.get("message") or d.get("message"))))
+    visti.add(applicabilita)
+
+
+def _ruff_conta(copia: Copia, exe: str, rel: str, testo: str, con_anteprima: bool) -> Counter | None:
+    """I problemi di ruff nel file della copia scritto con `testo`, per regola; None se ruff non riesce."""
+    from tcv.runner import run
+    from tcv.tools import ruff as R
+
+    copia.scrivi(rel, testo)
+    res = run([exe, "check", rel, "--output-format", "json", "--no-cache", "--exit-zero",
+               *(["--preview"] if con_anteprima else []),
+               "--select", R.PREVIEW if con_anteprima else R.SELECT], cwd=copia.dir, timeout=120)
+    if res.timed_out or res.returncode != 0:
+        return None
+    return Counter(d.get("code") for d in _json(res.stdout, []))
+
+
+def _ruff_regola(root: Path, copia: Copia, exe: str, rel: str, codice: str, visti: set[str], messaggio: str,
+                 contati: dict[tuple[str, bool], Counter], note: list[str]) -> list[Cambio]:
+    """Le correzioni di una regola in un file: prima le sicure, poi le altre."""
+    from tcv.tools import ruff as R
+
+    originale = _testo(root, rel)
+    if originale is None:
+        return []
+    copia.configurazioni(rel, _CONFIG_RUFF)
+    con_anteprima = codice in set(R.PREVIEW.split(","))
+    if (rel, con_anteprima) not in contati:
+        prima = _ruff_conta(copia, exe, rel, originale, con_anteprima)
+        if prima is None:
+            return []
+        contati[(rel, con_anteprima)] = prima
+    prima = contati[(rel, con_anteprima)]
+    spiega = R._spiegazione(codice)
+    motivo = f"ruff {codice}: {messaggio}" + (f" ({spiega})" if spiega else "")
+    out = []
+    for sicura, applicabilita in ((True, "safe"), (False, "unsafe")):
+        if applicabilita not in visti:
+            continue
+        cambio = _ruff_prova(copia, exe, rel, codice, originale, prima, con_anteprima, sicura, motivo, note)
+        if cambio is not None:
+            out.append(cambio)
+    return out
+
+
+def _ruff_prova(copia: Copia, exe: str, rel: str, codice: str, originale: str, prima: Counter, con_anteprima: bool,
+                sicura: bool, motivo: str, note: list[str]) -> Cambio | None:
+    """La correzione di ruff nella copia, se cambia il file e passa la riverifica."""
+    from tcv.runner import run
+
+    copia.scrivi(rel, originale)
+    res = run([exe, "check", rel, "--select", codice, "--fix-only", "--no-cache", "--exit-zero", "--quiet",
+               *(["--preview"] if con_anteprima else []), *([] if sicura else ["--unsafe-fixes"])],
+              cwd=copia.dir, timeout=120)
+    nuovo = copia.leggi(rel)
+    if res.returncode != 0 or nuovo is None or _uguali(nuovo, originale):
+        return None
+    perche = _prova_python(rel, nuovo) or _prova_conti(prima, _ruff_conta(copia, exe, rel, nuovo, con_anteprima), codice)
+    if perche:
+        note.append(f"{rel}: correzione di ruff {codice} scartata: {perche}")
+        return None
+    return Cambio(rel, nuovo, f"ruff/{codice}", motivo, sicura)
 
 
 def _prova_python(rel: str, testo: str) -> str | None:
@@ -249,7 +282,6 @@ def _prova_conti(prima: Counter, dopo: Counter | None, regola: str | None) -> st
 
 # ===================================================================== zizmor
 def _zizmor(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
-    from tcv.runner import first_line, run
     from tcv.tools.zizmor import _workflow
 
     exe = _eseguibile("zizmor")
@@ -260,84 +292,118 @@ def _zizmor(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
     copia = Copia(root)
     out: list[Cambio] = []
     try:
-        def scrivi_originali():
-            for rel, t in originali.items():
-                copia.scrivi(rel, t)
-
-        def analizza() -> list[dict] | None:
-            res = run([exe, "--format", "json", "--no-exit-codes", "--no-progress", "--offline", "."], cwd=copia.dir,
-                      timeout=min(cfg.timeout, 600))
-            if res.timed_out or not res.stdout.strip().startswith("["):
-                note.append(f"zizmor: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
-                return None
-            return _json(res.stdout, [])
-
         for nome in ("zizmor.yml", ".github/zizmor.yml"):  # la configurazione di zizmor del progetto
             if (root / nome).is_file() and (t := _testo(root, nome)) is not None:
                 copia.scrivi(nome, t)
-        scrivi_originali()
-        prima = analizza()
+        _scrivi_tutti(copia, originali)
+        prima = _zizmor_analizza(exe, copia, cfg, note)
         if prima is None:
             return []
-        trovati = []  # (file, riga, ident, sicura, titolo)
-        for x in prima:
-            if x.get("ignored"):
-                continue
-            rel, riga = _posizione_zizmor(x, copia.dir)
-            for fx in x.get("fixes") or []:
-                trovati.append((rel, riga, str(x.get("ident")), fx.get("disposition") == "safe",
-                                str(fx.get("title") or x.get("desc") or "")))
-        conti_prima = Counter((r, i) for r, _n, i, _s, _t in trovati)
-        tutti_prima = Counter((_posizione_zizmor(x, copia.dir)[0], str(x.get("ident"))) for x in prima
-                              if not x.get("ignored"))
+        trovati = _zizmor_trovati(prima, copia.dir)
+        tutti_prima = _zizmor_conti(prima, copia.dir)
         for sicura, modo in ((True, "safe"), (False, "unsafe-only")):
-            quali = [t for t in trovati if t[3] == sicura and t[2] not in ZIZMOR_GIA_DI_TCV]
-            if not quali:
-                continue
-            scrivi_originali()
-            res = run([exe, "--offline", "--no-progress", "--no-exit-codes", f"--fix={modo}", "."], cwd=copia.dir,
-                      timeout=min(cfg.timeout, 600))
-            if res.timed_out:
-                note.append("zizmor: correzioni non finite in tempo")
-                continue
-            dopo = analizza()
-            tutti_dopo = Counter((_posizione_zizmor(x, copia.dir)[0], str(x.get("ident"))) for x in dopo or []
-                                 if not x.get("ignored"))
-            for rel, originale in originali.items():
-                nuovo = copia.leggi(rel)
-                if nuovo is None or _uguali(nuovo, originale):
-                    continue
-                prima_file = Counter({i: n for (r, i), n in tutti_prima.items() if r == rel})
-                dopo_file = Counter({i: n for (r, i), n in tutti_dopo.items() if r == rel})
-                perche = _prova_conti(prima_file, dopo_file if dopo is not None else None, None)
-                if perche is None and not any(dopo_file[i] < prima_file[i] for (r, i) in conti_prima if r == rel):
-                    perche = "nessun problema sparisce"
-                if perche:
-                    note.append(f"{rel}: correzioni di zizmor ({modo}) scartate: {perche}")
-                    continue
-                etichette = [(riga or 0, f"zizmor/{ident}", f"zizmor {ident}: {titolo}", s)
-                             for r, riga, ident, s, titolo in trovati if r == rel and s == sicura]
-                out.append(Cambio(rel, nuovo, "zizmor", f"zizmor ({modo})", sicura, etichette))
+            out += _zizmor_giro(exe, copia, cfg, note, originali, trovati, tutti_prima, sicura, modo)
     finally:
         copia.chiudi()
     return out
 
 
+def _scrivi_tutti(copia: Copia, testi: dict[str, str]) -> None:
+    for rel, t in testi.items():
+        copia.scrivi(rel, t)
+
+
+def _zizmor_analizza(exe: str, copia: Copia, cfg, note: list[str]) -> list[dict] | None:
+    from tcv.runner import first_line, run
+
+    res = run([exe, "--format", "json", "--no-exit-codes", "--no-progress", "--offline", "."], cwd=copia.dir,
+              timeout=min(cfg.timeout, 600))
+    if res.timed_out or not res.stdout.strip().startswith("["):
+        note.append(f"zizmor: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+        return None
+    return _json(res.stdout, [])
+
+
+def _zizmor_trovati(risultati: list[dict], cartella: Path) -> list[tuple[str | None, int | None, str, bool, str]]:
+    """(file, riga, ident, sicura, titolo) di ogni correzione proposta da zizmor (non dei problemi ignorati)."""
+    trovati = []
+    for x in risultati:
+        if x.get("ignored"):
+            continue
+        rel, riga = _posizione_zizmor(x, cartella)
+        for fx in x.get("fixes") or []:
+            trovati.append((rel, riga, str(x.get("ident")), fx.get("disposition") == "safe",
+                            str(fx.get("title") or x.get("desc") or "")))
+    return trovati
+
+
+def _zizmor_conti(risultati: list[dict], cartella: Path) -> Counter:
+    return Counter((_posizione_zizmor(x, cartella)[0], str(x.get("ident"))) for x in risultati if not x.get("ignored"))
+
+
+def _zizmor_giro(exe: str, copia: Copia, cfg, note: list[str], originali: dict[str, str], trovati: list[tuple],
+                 tutti_prima: Counter, sicura: bool, modo: str) -> list[Cambio]:
+    """Un giro di `zizmor --fix=<modo>` sui file originali: un Cambio per file corretto che passa la riverifica."""
+    from tcv.runner import run
+
+    if not any(t[3] == sicura and t[2] not in ZIZMOR_GIA_DI_TCV for t in trovati):
+        return []
+    _scrivi_tutti(copia, originali)
+    res = run([exe, "--offline", "--no-progress", "--no-exit-codes", f"--fix={modo}", "."], cwd=copia.dir,
+              timeout=min(cfg.timeout, 600))
+    if res.timed_out:
+        note.append("zizmor: correzioni non finite in tempo")
+        return []
+    dopo = _zizmor_analizza(exe, copia, cfg, note)
+    tutti_dopo = _zizmor_conti(dopo or [], copia.dir)
+    out = []
+    for rel, originale in originali.items():
+        nuovo = copia.leggi(rel)
+        if nuovo is None or _uguali(nuovo, originale):
+            continue
+        perche = _zizmor_perche(rel, trovati, tutti_prima, tutti_dopo, dopo is not None)
+        if perche:
+            note.append(f"{rel}: correzioni di zizmor ({modo}) scartate: {perche}")
+            continue
+        etichette = [(riga or 0, f"zizmor/{ident}", f"zizmor {ident}: {titolo}", s)
+                     for r, riga, ident, s, titolo in trovati if r == rel and s == sicura]
+        out.append(Cambio(rel, nuovo, "zizmor", f"zizmor ({modo})", sicura, etichette))
+    return out
+
+
+def _zizmor_perche(rel: str, trovati: list[tuple], tutti_prima: Counter, tutti_dopo: Counter,
+                   riverificata: bool) -> str | None:
+    prima_file = Counter({i: n for (r, i), n in tutti_prima.items() if r == rel})
+    dopo_file = Counter({i: n for (r, i), n in tutti_dopo.items() if r == rel})
+    perche = _prova_conti(prima_file, dopo_file if riverificata else None, None)
+    if perche is None and not any(dopo_file[i] < prima_file[i] for r, _n, i, _s, _t in trovati if r == rel):
+        perche = "nessun problema sparisce"
+    return perche
+
+
+def _scava(d: dict, *chiavi: str) -> dict:
+    """d[k1][k2]... con {} dove una chiave manca o vale None."""
+    for k in chiavi:
+        d = d.get(k) or {}
+    return d
+
+
 def _posizione_zizmor(x: dict, cartella: Path) -> tuple[str | None, int | None]:
     locs = x.get("locations") or []
-    loc: dict = next((l for l in locs if (l.get("symbolic") or {}).get("kind") == "Primary"), locs[0] if locs else {})
-    chiave = ((loc.get("symbolic") or {}).get("key") or {}).get("Local") or {}
+    loc: dict = next((l for l in locs if _scava(l, "symbolic").get("kind") == "Primary"), locs[0] if locs else {})
+    chiave = _scava(loc, "symbolic", "key", "Local")
     percorso = chiave.get("given_path") or chiave.get("verbatim_path") or chiave.get("prefix")
-    riga = (((loc.get("concrete") or {}).get("location") or {}).get("start_point") or {}).get("row")
-    rel = None
-    if percorso:
-        p = Path(str(percorso))
-        p = p if p.is_absolute() else cartella / p
-        try:
-            rel = p.resolve().relative_to(cartella.resolve()).as_posix()
-        except ValueError:
-            rel = str(percorso).replace("\\", "/").removeprefix("./")
-    return rel, riga + 1 if isinstance(riga, int) else None
+    riga = _scava(loc, "concrete", "location", "start_point").get("row")
+    return _rel_zizmor(percorso, cartella) if percorso else None, riga + 1 if isinstance(riga, int) else None
+
+
+def _rel_zizmor(percorso, cartella: Path) -> str:
+    p = Path(str(percorso))
+    p = p if p.is_absolute() else cartella / p
+    try:
+        return p.resolve().relative_to(cartella.resolve()).as_posix()
+    except ValueError:
+        return str(percorso).replace("\\", "/").removeprefix("./")
 
 
 # ===================================================================== eslint
@@ -348,40 +414,61 @@ def _eslint(root: Path, ctx, cfg, note: list[str], untrusted: bool) -> list[Camb
     """Con la configurazione del progetto (solo se fidato): le correzioni automatiche delle sue regole che trovano
     problemi (`--fix-type problem`), gia' riverificate da ESLint. Con le regole di difetti di TCV (nessuna ha una
     correzione automatica): i suggerimenti, come proposte, riverificati in una copia."""
-    from tcv.runner import first_line, run, safe_arg, which
-    from tcv.tools.extra import TCV_ESLINT, ESLint, _eslint_ts
+    from tcv.tools.extra import ESLint
 
     strumento = ESLint()
     if not any(f.lower().endswith(_JS) for f in ctx.files) or not strumento.applicable(ctx)[0]:
         return []
     if getattr(strumento, "_propria", False) and not untrusted:
-        exe = strumento.executable()
-        if not exe:
-            return []
-        res = run([exe, "-f", "json", "--fix-dry-run", "--fix-type", "problem", "."], cwd=root, timeout=cfg.timeout)
-        if res.timed_out or res.returncode not in (0, 1):
-            note.append(f"eslint: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
-            return []
-        out = []
-        for f in _json(res.stdout, []):
-            rel = ctx.rel(f.get("filePath"))
-            nuovo = f.get("output")
-            originale = _testo(root, rel) if rel else None
-            if not rel or not isinstance(nuovo, str) or originale is None or _uguali(nuovo, originale):
-                continue
-            if any(m.get("fatal") for m in f.get("messages") or []):
-                note.append(f"{rel}: correzioni di eslint scartate: il file corretto non si legge")
-                continue
-            out.append(Cambio(rel, nuovo, "eslint", "ESLint: correzione automatica di una regola del progetto che "
-                                                    "trova problemi (configurazione del progetto)", True))
-        return out
+        return _eslint_del_progetto(root, ctx, cfg, note, strumento)
+    return _eslint_regole_tcv(root, ctx, cfg, note)
+
+
+def _eslint_del_progetto(root: Path, ctx, cfg, note: list[str], strumento) -> list[Cambio]:
+    from tcv.runner import first_line, run
+
+    exe = strumento.executable()
+    if not exe:
+        return []
+    res = run([exe, "-f", "json", "--fix-dry-run", "--fix-type", "problem", "."], cwd=root, timeout=cfg.timeout)
+    if res.timed_out or res.returncode not in (0, 1):
+        note.append(f"eslint: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+        return []
+    return [c for f in _json(res.stdout, []) if (c := _eslint_corretto(root, ctx, f, note)) is not None]
+
+
+def _eslint_corretto(root: Path, ctx, f: dict, note: list[str]) -> Cambio | None:
+    """Il file come lo vuole `--fix-dry-run` (il campo `output`), se cambia e si legge ancora."""
+    rel = ctx.rel(f.get("filePath"))
+    nuovo = f.get("output")
+    originale = _testo(root, rel) if rel else None
+    if not rel or not isinstance(nuovo, str) or originale is None or _uguali(nuovo, originale):
+        return None
+    if any(m.get("fatal") for m in f.get("messages") or []):
+        note.append(f"{rel}: correzioni di eslint scartate: il file corretto non si legge")
+        return None
+    return Cambio(rel, nuovo, "eslint", "ESLint: correzione automatica di una regola del progetto che "
+                                        "trova problemi (configurazione del progetto)", True)
+
+
+def _eslint_comando(exe: str, config, cfg) -> list[str]:
+    from tcv.runner import safe_arg
+
+    cmd = [exe, "-f", "json", "-c", str(config), "--no-warn-ignored"]
+    for e in cfg.exclude:
+        cmd += ["--ignore-pattern", safe_arg(e.rstrip("/") + ("/**" if e.endswith("/") else ""), "[scan].exclude")]
+    return cmd
+
+
+def _eslint_regole_tcv(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
+    from tcv.runner import first_line, run, which
+    from tcv.tools.extra import TCV_ESLINT, _eslint_ts
+
     con_ts = _eslint_ts() if any(f.lower().endswith(_TS) for f in ctx.files) else None
     exe, config = con_ts if con_ts else (which("eslint"), TCV_ESLINT)
     if not exe:
         return []
-    cmd = [exe, "-f", "json", "-c", str(config), "--no-warn-ignored"]
-    for e in cfg.exclude:
-        cmd += ["--ignore-pattern", safe_arg(e.rstrip("/") + ("/**" if e.endswith("/") else ""), "[scan].exclude")]
+    cmd = _eslint_comando(exe, config, cfg)
     res = run([*cmd, "."], cwd=root, timeout=cfg.timeout)
     if res.timed_out or res.returncode not in (0, 1):
         note.append(f"eslint: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
@@ -391,32 +478,50 @@ def _eslint(root: Path, ctx, cfg, note: list[str], untrusted: bool) -> list[Camb
         return []
     # la prova: le stesse regole sulla copia con i suggerimenti applicati
     prima = {rel: _conta_eslint(f) for f in _json(res.stdout, []) if (rel := ctx.rel(f.get("filePath"))) in cambi}
-    copia = Copia(root)
-    try:
-        for rel, c in cambi.items():
-            copia.scrivi(rel, c.nuovo)
-        dopo_res = run([*cmd, *cambi], cwd=copia.dir, timeout=cfg.timeout)
-        dopo: dict[str, Counter] = {}
-        for f in _json(dopo_res.stdout, []) if dopo_res.returncode in (0, 1) else []:
-            try:
-                dopo[Path(str(f.get("filePath"))).resolve().relative_to(copia.dir.resolve()).as_posix()] = \
-                    _conta_eslint(f)
-            except ValueError:
-                continue
-    finally:
-        copia.chiudi()
+    dopo = _eslint_dopo(root, cmd, cambi, cfg)
     out = []
     for rel, c in cambi.items():
-        conti = dopo.get(rel)
-        perche = _prova_conti(prima.get(rel, Counter()), conti, None)
-        corrette = {e[1].removeprefix("eslint/") for e in c.etichette}
-        if perche is None and conti is not None and not any(conti[r] < prima.get(rel, Counter())[r] for r in corrette):
-            perche = "nessun problema sparisce"
+        perche = _eslint_perche(c, prima.get(rel, Counter()), dopo.get(rel))
         if perche:
             note.append(f"{rel}: suggerimenti di eslint scartati: {perche}")
             continue
         out.append(c)
     return out
+
+
+def _eslint_dopo(root: Path, cmd: list[str], cambi: dict[str, Cambio], cfg) -> dict[str, Counter]:
+    """I problemi per file e regola che ESLint trova nella copia con i suggerimenti applicati."""
+    from tcv.runner import run
+
+    copia = Copia(root)
+    try:
+        _scrivi_tutti(copia, {rel: c.nuovo for rel, c in cambi.items()})
+        dopo_res = run([*cmd, *cambi], cwd=copia.dir, timeout=cfg.timeout)
+        dopo: dict[str, Counter] = {}
+        for f in _json(dopo_res.stdout, []) if dopo_res.returncode in (0, 1) else []:
+            conti = _conta_eslint(f)
+            rel = _rel_in(copia.dir, Path(str(f.get("filePath"))))
+            if rel is not None:
+                dopo[rel] = conti
+    finally:
+        copia.chiudi()
+    return dopo
+
+
+def _eslint_perche(c: Cambio, prima: Counter, conti: Counter | None) -> str | None:
+    perche = _prova_conti(prima, conti, None)
+    corrette = {e[1].removeprefix("eslint/") for e in c.etichette}
+    if perche is None and conti is not None and not any(conti[r] < prima[r] for r in corrette):
+        perche = "nessun problema sparisce"
+    return perche
+
+
+def _rel_in(cartella: Path, p: Path) -> str | None:
+    """Il percorso di `p` dentro `cartella` (con le /), o None se e' fuori."""
+    try:
+        return p.resolve().relative_to(cartella.resolve()).as_posix()
+    except ValueError:
+        return None
 
 
 _TS = (".ts", ".tsx", ".mts", ".cts")
@@ -435,20 +540,8 @@ def _suggerimenti(root: Path, ctx, f: dict) -> Cambio | None:
         return None
     bom = originale.startswith("\ufeff")
     dati = (originale[1:] if bom else originale).encode("utf-16-le")
-    pezzi = []
-    for m in f.get("messages") or []:
-        s = (m.get("suggestions") or [None])[0]
-        intervallo = ((s or {}).get("fix") or {}).get("range")
-        if not m.get("ruleId") or not isinstance(intervallo, list) or len(intervallo) != 2:
-            continue
-        a, b = int(intervallo[0]), int(intervallo[1])
-        if 0 <= a <= b <= len(dati) // 2:
-            pezzi.append((a, b, str(s["fix"].get("text") or ""), int(m.get("line") or 0), str(m["ruleId"]),
-                          str(s.get("desc") or m.get("message") or "")))
-    scelti: list[tuple] = []
-    for p in sorted(pezzi):
-        if not scelti or p[0] >= scelti[-1][1]:
-            scelti.append(p)
+    pezzi = [p for m in f.get("messages") or [] if (p := _pezzo_eslint(m, len(dati) // 2)) is not None]
+    scelti = _senza_sovrapposti(pezzi)
     if not scelti:
         return None
     for a, b, testo, *_resto in reversed(scelti):
@@ -459,6 +552,29 @@ def _suggerimenti(root: Path, ctx, f: dict) -> Cambio | None:
         return None
     etichette = [(riga, f"eslint/{regola}", f"ESLint {regola}: {desc}", False) for _a, _b, _t, riga, regola, desc in scelti]
     return Cambio(rel, nuovo, "eslint", "ESLint: suggerimento", False, etichette)
+
+
+def _senza_sovrapposti(pezzi: list[tuple]) -> list[tuple]:
+    """I pezzi (inizio, fine, ...) in ordine; uno che si sovrappone al precedente scelto si lascia."""
+    scelti: list[tuple] = []
+    for p in sorted(pezzi):
+        if not scelti or p[0] >= scelti[-1][1]:
+            scelti.append(p)
+    return scelti
+
+
+def _pezzo_eslint(m: dict, lunghezza: int) -> tuple[int, int, str, int, str, str] | None:
+    """(inizio, fine, testo, riga, regola, descrizione) del primo suggerimento di un problema, se ha una regola e
+    un intervallo dentro il testo (lungo `lunghezza` unita' UTF-16)."""
+    s = (m.get("suggestions") or [None])[0]
+    intervallo = ((s or {}).get("fix") or {}).get("range")
+    if not m.get("ruleId") or not isinstance(intervallo, list) or len(intervallo) != 2:
+        return None
+    a, b = int(intervallo[0]), int(intervallo[1])
+    if not 0 <= a <= b <= lunghezza:
+        return None
+    return (a, b, str(s["fix"].get("text") or ""), int(m.get("line") or 0), str(m["ruleId"]),
+            str(s.get("desc") or m.get("message") or ""))
 
 
 # ===================================================================== shellcheck
@@ -508,11 +624,9 @@ def _shellcheck(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
     if not exe or not file:
         return []
     res = run([exe, "-f", "json1", *file], cwd=root, timeout=cfg.timeout)
-    dati = _json(res.stdout, {})
-    commenti = dati.get("comments", []) if isinstance(dati, dict) else []
     da_correggere: dict[tuple[str, int], str] = {}
     prima: dict[str, Counter] = {}
-    for c in commenti:
+    for c in _commenti_shellcheck(res.stdout):
         rel = ctx.rel(c.get("file"))
         if not rel:
             continue
@@ -523,29 +637,43 @@ def _shellcheck(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
     copia = Copia(root)
     try:
         for (rel, codice), messaggio in sorted(da_correggere.items()):
-            originale = _testo(root, rel)
-            if originale is None:
-                continue
-            copia.configurazioni(rel, (".shellcheckrc", "shellcheckrc"))  # i controlli spenti dal progetto
-            copia.scrivi(rel, originale)
-            diff = run([exe, "-f", "diff", f"--include=SC{codice}", rel], cwd=copia.dir, timeout=120).stdout
-            nuovo = applica_diff(originale, diff) if diff.strip() else None
-            if nuovo is None or _uguali(nuovo, originale):
-                if diff.strip():
-                    note.append(f"{rel}: correzione di shellcheck SC{codice} non applicabile (diff che non combacia)")
-                continue
-            copia.scrivi(rel, nuovo)
-            dopo_dati = _json(run([exe, "-f", "json1", rel], cwd=copia.dir, timeout=120).stdout, {})
-            dopo = Counter(f"SC{c.get('code')}" for c in (dopo_dati.get("comments", []) if isinstance(dopo_dati, dict)
-                                                          else []))
-            perche = _prova_conti(prima.get(rel, Counter()), dopo, f"SC{codice}")
-            if perche:
-                note.append(f"{rel}: correzione di shellcheck SC{codice} scartata: {perche}")
-                continue
-            out.append(Cambio(rel, nuovo, f"shellcheck/SC{codice}", f"shellcheck SC{codice}: {messaggio}", False))
+            cambio = _shellcheck_regola(root, copia, exe, rel, codice, messaggio, prima, note)
+            if cambio is not None:
+                out.append(cambio)
     finally:
         copia.chiudi()
     return out
+
+
+def _commenti_shellcheck(stdout: str) -> list:
+    dati = _json(stdout, {})
+    return dati.get("comments", []) if isinstance(dati, dict) else []
+
+
+def _shellcheck_regola(root: Path, copia: Copia, exe: str, rel: str, codice: int, messaggio: str,
+                       prima: dict[str, Counter], note: list[str]) -> Cambio | None:
+    """La correzione di un controllo in un file, dal diff di shellcheck, se combacia e passa la riverifica."""
+    from tcv.runner import run
+
+    originale = _testo(root, rel)
+    if originale is None:
+        return None
+    copia.configurazioni(rel, (".shellcheckrc", "shellcheckrc"))  # i controlli spenti dal progetto
+    copia.scrivi(rel, originale)
+    diff = run([exe, "-f", "diff", f"--include=SC{codice}", rel], cwd=copia.dir, timeout=120).stdout
+    nuovo = applica_diff(originale, diff) if diff.strip() else None
+    if nuovo is None or _uguali(nuovo, originale):
+        if diff.strip():
+            note.append(f"{rel}: correzione di shellcheck SC{codice} non applicabile (diff che non combacia)")
+        return None
+    copia.scrivi(rel, nuovo)
+    dopo = Counter(f"SC{c.get('code')}" for c in _commenti_shellcheck(
+        run([exe, "-f", "json1", rel], cwd=copia.dir, timeout=120).stdout))
+    perche = _prova_conti(prima.get(rel, Counter()), dopo, f"SC{codice}")
+    if perche:
+        note.append(f"{rel}: correzione di shellcheck SC{codice} scartata: {perche}")
+        return None
+    return Cambio(rel, nuovo, f"shellcheck/SC{codice}", f"shellcheck SC{codice}: {messaggio}", False)
 
 
 # ===================================================================== PSScriptAnalyzer
@@ -553,73 +681,93 @@ _PS = (".ps1", ".psm1")
 
 
 def _psscriptanalyzer(root: Path, ctx, cfg, note: list[str], chiesto: bool = False) -> list[Cambio]:
-    from tcv.correzioni import segnalati
     from tcv.runner import first_line, run
-    from tcv.tools.powershell import _STILE, _host
+    from tcv.tools.powershell import _host
 
     modulo, host = _eseguibile("psscriptanalyzer"), _host()
     file = [f for f in ctx.files if f.lower().endswith(_PS)]
     if not modulo or not host or not file:
         return []
-    # solo i file dove l'ultima scansione ha trovato qualcosa di PSScriptAnalyzer (analizzarli tutti e' lento:
-    # 47 secondi per i 139 script di THE PC); tutti solo se chiesto per nome
-    report = segnalati(root)
-    if report or not chiesto:
-        file = [f for f in file if any(r.get("tool") == "psscriptanalyzer" for r in report.get(f, []))]
-        if not file:
-            return []
+    file = _ps_da_analizzare(root, file, chiesto)
+    if not file:
+        return []
     originali = {rel: t for rel in file if (t := _testo(root, rel)) is not None}
     copia = Copia(root)
     try:
-        for rel, t in originali.items():
-            copia.scrivi(rel, t)
-        q = lambda s: "'" + str(s).replace("'", "''") + "'"
-        escludi = ",".join(_STILE)
-        script = (f"Import-Module {q(modulo)} -ErrorAction Stop; $c = {q(copia.dir)}; "
-                  f"$prima = @(Invoke-ScriptAnalyzer -Path $c -Recurse -ExcludeRule {escludi}); "
-                  f"$null = Invoke-ScriptAnalyzer -Path $c -Recurse -Fix -ExcludeRule {escludi}; "
-                  f"$dopo = @(Invoke-ScriptAnalyzer -Path $c -Recurse -ExcludeRule {escludi}); "
-                  "@{prima = @($prima | Select-Object RuleName, ScriptPath, Line, Message, "
-                  "@{n='Correggibile'; e={[bool]$_.SuggestedCorrections}}); "
-                  "dopo = @($dopo | Select-Object RuleName, ScriptPath, Line)} | ConvertTo-Json -Depth 4 -Compress")
-        res = run([host, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-                  cwd=copia.dir, timeout=cfg.timeout)
+        _scrivi_tutti(copia, originali)
+        res = run([host, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                   _ps_script(modulo, copia.dir)], cwd=copia.dir, timeout=cfg.timeout)
         if res.timed_out or res.returncode != 0:
             note.append(f"psscriptanalyzer: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
             return []
-        dati = _json(res.stdout, {})
-
-        def rel_di(x: dict) -> str:
-            try:
-                return Path(str(x.get("ScriptPath"))).resolve().relative_to(copia.dir.resolve()).as_posix()
-            except ValueError:
-                return ""
-
-        prima = [x for x in dati.get("prima") or [] if isinstance(x, dict)]
-        dopo = [x for x in dati.get("dopo") or [] if isinstance(x, dict)]
-        out = []
-        for rel, originale in originali.items():
-            nuovo = copia.leggi(rel)
-            if nuovo is None or _uguali(nuovo, originale):
-                continue
-            conti_prima = Counter(x.get("RuleName") for x in prima if rel_di(x) == rel)
-            conti_dopo = Counter(x.get("RuleName") for x in dopo if rel_di(x) == rel)
-            corrette = [x for x in prima if rel_di(x) == rel and x.get("Correggibile")]
-            perche = _prova_conti(conti_prima, conti_dopo, None)
-            if perche is None and not any(conti_dopo[x.get("RuleName")] < conti_prima[x.get("RuleName")]
-                                          for x in corrette):
-                perche = "nessun problema sparisce"
-            if perche:
-                note.append(f"{rel}: correzioni di PSScriptAnalyzer scartate: {perche}")
-                continue
-            etichette = [(int(x.get("Line") or 0), f"psscriptanalyzer/{x.get('RuleName')}",
-                          f"PSScriptAnalyzer {x.get('RuleName')}: {' '.join(str(x.get('Message') or '').split())[:200]}",
-                          False) for x in corrette]
-            out.append(Cambio(rel, nuovo, "psscriptanalyzer", "PSScriptAnalyzer: correzione suggerita", False,
-                              etichette))
-        return out
+        return _ps_cambi(copia, originali, _json(res.stdout, {}), note)
     finally:
         copia.chiudi()
+
+
+def _ps_da_analizzare(root: Path, file: list[str], chiesto: bool) -> list[str]:
+    """Solo i file dove l'ultima scansione ha trovato qualcosa di PSScriptAnalyzer (analizzarli tutti e' lento:
+    47 secondi per i 139 script di THE PC); tutti solo se chiesto per nome e senza una scansione."""
+    from tcv.correzioni import segnalati
+
+    report = segnalati(root)
+    if report or not chiesto:
+        return [f for f in file if any(r.get("tool") == "psscriptanalyzer" for r in report.get(f, []))]
+    return file
+
+
+def _ps_virgolette(s) -> str:
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+def _ps_script(modulo: str, cartella: Path) -> str:
+    """Lo script PowerShell: i problemi prima, -Fix, i problemi dopo, in JSON."""
+    from tcv.tools.powershell import _STILE
+
+    escludi = ",".join(_STILE)
+    return (f"Import-Module {_ps_virgolette(modulo)} -ErrorAction Stop; $c = {_ps_virgolette(cartella)}; "
+            f"$prima = @(Invoke-ScriptAnalyzer -Path $c -Recurse -ExcludeRule {escludi}); "
+            f"$null = Invoke-ScriptAnalyzer -Path $c -Recurse -Fix -ExcludeRule {escludi}; "
+            f"$dopo = @(Invoke-ScriptAnalyzer -Path $c -Recurse -ExcludeRule {escludi}); "
+            "@{prima = @($prima | Select-Object RuleName, ScriptPath, Line, Message, "
+            "@{n='Correggibile'; e={[bool]$_.SuggestedCorrections}}); "
+            "dopo = @($dopo | Select-Object RuleName, ScriptPath, Line)} | ConvertTo-Json -Depth 4 -Compress")
+
+
+def _ps_cambi(copia: Copia, originali: dict[str, str], dati: dict, note: list[str]) -> list[Cambio]:
+    prima = [x for x in dati.get("prima") or [] if isinstance(x, dict)]
+    dopo = [x for x in dati.get("dopo") or [] if isinstance(x, dict)]
+    out = []
+    for rel, originale in originali.items():
+        nuovo = copia.leggi(rel)
+        if nuovo is None or _uguali(nuovo, originale):
+            continue
+        cambio = _ps_cambio(copia.dir, rel, nuovo, prima, dopo, note)
+        if cambio is not None:
+            out.append(cambio)
+    return out
+
+
+def _ps_rel(cartella: Path, x: dict) -> str:
+    return _rel_in(cartella, Path(str(x.get("ScriptPath")))) or ""
+
+
+def _ps_cambio(cartella: Path, rel: str, nuovo: str, prima: list[dict], dopo: list[dict],
+               note: list[str]) -> Cambio | None:
+    """Il file corretto da PSScriptAnalyzer, se nessun problema cresce e almeno uno di quelli correggibili cala."""
+    conti_prima = Counter(x.get("RuleName") for x in prima if _ps_rel(cartella, x) == rel)
+    conti_dopo = Counter(x.get("RuleName") for x in dopo if _ps_rel(cartella, x) == rel)
+    corrette = [x for x in prima if _ps_rel(cartella, x) == rel and x.get("Correggibile")]
+    perche = _prova_conti(conti_prima, conti_dopo, None)
+    if perche is None and not any(conti_dopo[x.get("RuleName")] < conti_prima[x.get("RuleName")] for x in corrette):
+        perche = "nessun problema sparisce"
+    if perche:
+        note.append(f"{rel}: correzioni di PSScriptAnalyzer scartate: {perche}")
+        return None
+    etichette = [(int(x.get("Line") or 0), f"psscriptanalyzer/{x.get('RuleName')}",
+                  f"PSScriptAnalyzer {x.get('RuleName')}: {' '.join(str(x.get('Message') or '').split())[:200]}",
+                  False) for x in corrette]
+    return Cambio(rel, nuovo, "psscriptanalyzer", "PSScriptAnalyzer: correzione suggerita", False, etichette)
 
 
 # ===================================================================== Opengrep
@@ -676,32 +824,42 @@ def cambi_opengrep(root: Path, ctx, dati: dict, note: list[str]) -> list[Cambio]
         per.setdefault((rel, str(r.get("check_id") or "?")), []).append(r)
     out = []
     for (rel, regola), trovati in sorted(per.items()):
-        originale = _testo(root, rel)
-        if originale is None:
-            continue
-        dati_b = originale.encode("utf-8")
-        cambi: list[tuple[int, int, bytes]] = []
-        for r in sorted(trovati, key=lambda r: int((r.get("start") or {}).get("offset") or 0)):
-            a, b = int((r.get("start") or {}).get("offset") or -1), int((r.get("end") or {}).get("offset") or -1)
-            if not 0 <= a <= b <= len(dati_b) or (cambi and a < cambi[-1][1]):
-                continue
-            cambi.append((a, b, r["extra"]["fix"].encode("utf-8")))
-        for a, b, nuovo_pezzo in reversed(cambi):
-            dati_b = dati_b[:a] + nuovo_pezzo + dati_b[b:]
-        try:
-            nuovo = dati_b.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        if _uguali(nuovo, originale):
-            continue
-        perche = _prova_python(rel, nuovo)
-        if perche:
-            note.append(f"{rel}: correzione di opengrep {regola} scartata: {perche}")
-            continue
-        corto = regola.rsplit(".", 1)[-1]
-        messaggio = " ".join(str((trovati[0].get("extra") or {}).get("message") or "").split())[:200]
-        out.append(Cambio(rel, nuovo, f"opengrep/{corto}", f"opengrep {corto}: {messaggio}", False))
+        cambio = _opengrep_cambio(root, rel, regola, trovati, note)
+        if cambio is not None:
+            out.append(cambio)
     return out
+
+
+def _offset(r: dict, chiave: str, vuoto: int) -> int:
+    return int((r.get(chiave) or {}).get("offset") or vuoto)
+
+
+def _opengrep_cambio(root: Path, rel: str, regola: str, trovati: list[dict], note: list[str]) -> Cambio | None:
+    originale = _testo(root, rel)
+    if originale is None:
+        return None
+    dati_b = originale.encode("utf-8")
+    cambi: list[tuple[int, int, bytes]] = []
+    for r in sorted(trovati, key=lambda r: _offset(r, "start", 0)):
+        a, b = _offset(r, "start", -1), _offset(r, "end", -1)
+        if not 0 <= a <= b <= len(dati_b) or (cambi and a < cambi[-1][1]):
+            continue
+        cambi.append((a, b, r["extra"]["fix"].encode("utf-8")))
+    for a, b, nuovo_pezzo in reversed(cambi):
+        dati_b = dati_b[:a] + nuovo_pezzo + dati_b[b:]
+    try:
+        nuovo = dati_b.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if _uguali(nuovo, originale):
+        return None
+    perche = _prova_python(rel, nuovo)
+    if perche:
+        note.append(f"{rel}: correzione di opengrep {regola} scartata: {perche}")
+        return None
+    corto = regola.rsplit(".", 1)[-1]
+    messaggio = " ".join(str((trovati[0].get("extra") or {}).get("message") or "").split())[:200]
+    return Cambio(rel, nuovo, f"opengrep/{corto}", f"opengrep {corto}: {messaggio}", False)
 
 
 # ===================================================================== clippy
@@ -710,8 +868,7 @@ def _clippy(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
     solo i suggerimenti che dice applicabili a macchina, e il compilatore li riverifica. Restano solo i pezzi
     cambiati dove clippy ha segnalato qualcosa (non le correzioni dei soli avvisi del compilatore). Compila il
     progetto: build.rs e macro girano."""
-    from tcv.runner import first_line, run
-    from tcv.tools.clippy import CRASH_ARGS, top_level_manifests
+    from tcv.tools.clippy import top_level_manifests
 
     exe = _eseguibile("clippy")
     if not exe or not ctx.cargo_manifests:
@@ -722,40 +879,7 @@ def _clippy(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
         leggi = lambda rel: (root / rel).read_text(encoding="utf-8", errors="replace")
         etichette: dict[str, list[tuple[int, str, str, bool]]] = {}
         for manifest in top_level_manifests(ctx.cargo_manifests, leggi):
-            cartella = copia.percorso(manifest).parent
-            comune = ["--manifest-path", str(copia.percorso(manifest)), "--target-dir", str(copia.dir / ".tcv-target")]
-            res = run([exe, "clippy", "--message-format=json", "--quiet", *comune, "--", *CRASH_ARGS],
-                      cwd=copia.dir, timeout=cfg.timeout)
-            trovate = suggerimenti_clippy(res.stdout, cartella, copia.dir)
-            if not trovate:
-                continue  # niente da correggere qui: non serve il secondo giro
-            spente: list[str] = []
-            for _giro in range(3):
-                _tocca(cartella)  # dopo il primo giro il crate risulta gia' controllato: --fix non rifarebbe nulla
-                # senza --quiet: con --quiet cargo non dice che ha tolto le correzioni perche' non compilavano
-                res = run([exe, "clippy", "--fix", "--allow-no-vcs", "--allow-dirty", "--allow-staged",
-                           *comune, "--", *CRASH_ARGS, *(a for lint in spente for a in ("-A", lint))],
-                          cwd=copia.dir, timeout=cfg.timeout)
-                if res.timed_out or res.returncode != 0:
-                    note.append(f"clippy: {manifest}: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
-                    break
-                rotto = clippy_rotto(res.stderr)
-                if rotto is None:
-                    break
-                # cargo ha tolto tutte le correzioni del crate: si riprova senza quelle della regola colpevole
-                nel_file = [c for r, n, c, _t in trovate if c not in spente and (r == rotto[0] or r.endswith("/" + rotto[0]))]
-                esatte = {c for r, n, c, _t in trovate if c in nel_file and n == rotto[1]}
-                vicine = esatte or {c for r, n, c, _t in trovate if c in nel_file and abs(n - rotto[1]) <= 2}
-                colpevoli = sorted(vicine or set(nel_file))
-                note.append(f"clippy: {manifest}: le correzioni di {', '.join(colpevoli) or 'clippy'} non compilano "
-                            f"({rotto[0]}:{rotto[1]})" + (", riprovo senza" if colpevoli else ", nessuna applicata"))
-                if not colpevoli:
-                    break
-                spente += colpevoli
-            for rel, riga, codice, testo in trovate:
-                if codice not in spente:
-                    etichette.setdefault(rel, []).append((riga, f"clippy/{codice.removeprefix('clippy::')}",
-                                                          f"clippy {codice.removeprefix('clippy::')}: {testo}", True))
+            _clippy_manifest(exe, copia, manifest, cfg, note, etichette)
         for rel, quali in sorted(etichette.items()):
             originale, nuovo = _testo(root, rel), copia.leggi(rel)
             if originale is None or nuovo is None or _uguali(nuovo, originale):
@@ -765,6 +889,64 @@ def _clippy(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
     finally:
         copia.chiudi()
     return out
+
+
+def _clippy_manifest(exe: str, copia: Copia, manifest: str, cfg, note: list[str],
+                     etichette: dict[str, list[tuple[int, str, str, bool]]]) -> None:
+    """clippy e poi `clippy --fix` su un manifest della copia; aggiunge a `etichette` i suggerimenti rimasti."""
+    from tcv.runner import run
+    from tcv.tools.clippy import CRASH_ARGS
+
+    cartella = copia.percorso(manifest).parent
+    comune = ["--manifest-path", str(copia.percorso(manifest)), "--target-dir", str(copia.dir / ".tcv-target")]
+    res = run([exe, "clippy", "--message-format=json", "--quiet", *comune, "--", *CRASH_ARGS],
+              cwd=copia.dir, timeout=cfg.timeout)
+    trovate = suggerimenti_clippy(res.stdout, cartella, copia.dir)
+    if not trovate:
+        return  # niente da correggere qui: non serve il secondo giro
+    spente = _clippy_giri(exe, copia, manifest, cartella, comune, trovate, cfg, note)
+    for rel, riga, codice, testo in trovate:
+        if codice not in spente:
+            etichette.setdefault(rel, []).append((riga, f"clippy/{codice.removeprefix('clippy::')}",
+                                                  f"clippy {codice.removeprefix('clippy::')}: {testo}", True))
+
+
+def _clippy_giri(exe: str, copia: Copia, manifest: str, cartella: Path, comune: list[str],
+                 trovate: list[tuple[str, int, str, str]], cfg, note: list[str]) -> list[str]:
+    """`clippy --fix` fino a tre volte: quando cargo toglie le correzioni perche' non compilano, si riprova senza
+    quelle della regola colpevole. Le regole spente."""
+    from tcv.runner import first_line, run
+    from tcv.tools.clippy import CRASH_ARGS
+
+    spente: list[str] = []
+    for _giro in range(3):
+        _tocca(cartella)  # dopo il primo giro il crate risulta gia' controllato: --fix non rifarebbe nulla
+        # senza --quiet: con --quiet cargo non dice che ha tolto le correzioni perche' non compilavano
+        res = run([exe, "clippy", "--fix", "--allow-no-vcs", "--allow-dirty", "--allow-staged",
+                   *comune, "--", *CRASH_ARGS, *(a for lint in spente for a in ("-A", lint))],
+                  cwd=copia.dir, timeout=cfg.timeout)
+        if res.timed_out or res.returncode != 0:
+            note.append(f"clippy: {manifest}: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+            break
+        rotto = clippy_rotto(res.stderr)
+        if rotto is None:
+            break
+        # cargo ha tolto tutte le correzioni del crate: si riprova senza quelle della regola colpevole
+        colpevoli = _clippy_colpevoli(trovate, spente, rotto)
+        note.append(f"clippy: {manifest}: le correzioni di {', '.join(colpevoli) or 'clippy'} non compilano "
+                    f"({rotto[0]}:{rotto[1]})" + (", riprovo senza" if colpevoli else ", nessuna applicata"))
+        if not colpevoli:
+            break
+        spente += colpevoli
+    return spente
+
+
+def _clippy_colpevoli(trovate: list[tuple[str, int, str, str]], spente: list[str], rotto: tuple[str, int]) -> list[str]:
+    """Le regole ancora accese del file dell'errore: quelle della sua riga, se no quelle vicine, se no tutte."""
+    nel_file = [c for r, n, c, _t in trovate if c not in spente and (r == rotto[0] or r.endswith("/" + rotto[0]))]
+    esatte = {c for r, n, c, _t in trovate if c in nel_file and n == rotto[1]}
+    vicine = esatte or {c for r, n, c, _t in trovate if c in nel_file and abs(n - rotto[1]) <= 2}
+    return sorted(vicine or set(nel_file))
 
 
 def _tocca(cartella: Path) -> None:
@@ -793,28 +975,35 @@ def suggerimenti_clippy(stdout: str, cartella: Path, base: Path) -> list[tuple[s
     macchina, dal JSON di `cargo clippy --message-format=json` lanciato nella cartella del manifest."""
     out = []
     for riga in stdout.splitlines():
-        if not riga.startswith("{"):
+        letto = _messaggio_clippy(riga)
+        if letto is None:
             continue
-        try:
-            msg = json.loads(riga)
-        except ValueError:
-            continue
-        m = msg.get("message") or {} if isinstance(msg, dict) else {}
-        codice = str((m.get("code") or {}).get("code") or "")
-        if msg.get("reason") != "compiler-message" or not codice.startswith("clippy::"):
-            continue
+        m, codice = letto
         spans = [s for figlio in m.get("children") or [] for s in figlio.get("spans") or []] + list(m.get("spans") or [])
         for s in spans:
             if s.get("suggestion_applicability") != "MachineApplicable":
                 continue
             p = Path(str(s.get("file_name") or ""))
-            p = p if p.is_absolute() else cartella / p
-            try:
-                rel = p.resolve().relative_to(base.resolve()).as_posix()
-            except ValueError:
+            rel = _rel_in(base, p if p.is_absolute() else cartella / p)
+            if rel is None:
                 continue  # un crate esterno o codice generato
             out.append((rel, int(s.get("line_start") or 0), codice, str(m.get("message") or "")))
     return out
+
+
+def _messaggio_clippy(riga: str) -> tuple[dict, str] | None:
+    """(messaggio, regola) di una riga del JSON di cargo, se e' un messaggio di clippy."""
+    if not riga.startswith("{"):
+        return None
+    try:
+        msg = json.loads(riga)
+    except ValueError:
+        return None
+    m = msg.get("message") or {} if isinstance(msg, dict) else {}
+    codice = str((m.get("code") or {}).get("code") or "")
+    if msg.get("reason") != "compiler-message" or not codice.startswith("clippy::"):
+        return None
+    return m, codice
 
 
 # ===================================================================== tutte insieme
@@ -829,31 +1018,45 @@ def _correzioni(root: Path, cambi: list[Cambio], Correzione) -> list:
         originale = _testo(root, c.rel)
         if originale is None:
             continue
-        nuovo = c.nuovo  # il BOM resta com'era: PSScriptAnalyzer lo aggiunge a ogni file che corregge
-        if not originale.startswith("\ufeff"):
-            nuovo = nuovo.removeprefix("\ufeff")
-        elif not nuovo.startswith("\ufeff"):
-            nuovo = "\ufeff" + nuovo
-        for p in da_testi(c.rel, originale, nuovo, c.regola, c.motivo, sicura=c.sicura):
-            if p.riga and any(_IGNORATA.search(r) for r in p.prima.split("\n")):
-                continue
-            chiave = (p.file, p.riga, p.prima, p.dopo)
-            if not c.sicura and chiave in sicuri:
-                continue
-            fine = p.riga + max(p.righe, 1) - 1
-            etichetta = next((e for e in c.etichette if p.riga <= e[0] <= fine), None)
-            if etichetta is None and c.solo_etichettate:
-                continue
-            if etichetta is None and c.etichette:  # un pezzo accanto al problema (una riga aggiunta sotto)
-                etichetta = min(c.etichette, key=lambda e: min(abs(e[0] - p.riga), abs(e[0] - fine)))
-            if etichetta is not None:
-                p.regola, p.motivo, p.sicura = etichetta[1], etichetta[2], etichetta[3] and c.sicura
-            if p.regola in _GIA_DI_TCV:
-                continue
-            if c.sicura:
-                sicuri.add(chiave)
-            out.append(p)
+        for p in da_testi(c.rel, originale, _stesso_bom(originale, c.nuovo), c.regola, c.motivo, sicura=c.sicura):
+            if _pezzo_tenuto(p, c, sicuri):
+                out.append(p)
     return out
+
+
+def _stesso_bom(originale: str, nuovo: str) -> str:
+    """Il BOM resta com'era: PSScriptAnalyzer lo aggiunge a ogni file che corregge."""
+    if not originale.startswith("\ufeff"):
+        return nuovo.removeprefix("\ufeff")
+    return nuovo if nuovo.startswith("\ufeff") else "\ufeff" + nuovo
+
+
+def _pezzo_tenuto(p, c: Cambio, sicuri: set[tuple[str, int, str, str]]) -> bool:
+    """Se il pezzo `p` del Cambio `c` resta (e con quale regola: la cambia in `p`); segna in `sicuri` i sicuri."""
+    if p.riga and any(_IGNORATA.search(r) for r in p.prima.split("\n")):
+        return False
+    chiave = (p.file, p.riga, p.prima, p.dopo)
+    if not c.sicura and chiave in sicuri:
+        return False
+    if not _etichetta(p, c) or p.regola in _GIA_DI_TCV:
+        return False
+    if c.sicura:
+        sicuri.add(chiave)
+    return True
+
+
+def _etichetta(p, c: Cambio) -> bool:
+    """Da' al pezzo regola, motivo e sicurezza del problema che ci sta dentro (o del piu' vicino: una riga
+    aggiunta sotto); False se il pezzo si lascia perche' il Cambio vuole solo i pezzi con un problema."""
+    fine = p.riga + max(p.righe, 1) - 1
+    etichetta = next((e for e in c.etichette if p.riga <= e[0] <= fine), None)
+    if etichetta is None and c.solo_etichettate:
+        return False
+    if etichetta is None and c.etichette:
+        etichetta = min(c.etichette, key=lambda e: min(abs(e[0] - p.riga), abs(e[0] - fine)))
+    if etichetta is not None:
+        p.regola, p.motivo, p.sicura = etichetta[1], etichetta[2], etichetta[3] and c.sicura
+    return True
 
 
 _SEMPLICI: dict[str, Callable[[Path, Any, Any, list[str]], list[Cambio]]] = {

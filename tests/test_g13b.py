@@ -263,3 +263,79 @@ def test_powershell_in_utf16(tmp_path):
     p.write_bytes("Write-Host 'ok'\u202e\n".encode("utf-16"))
     out = _lancia("testo", tmp_path)
     assert _regole(out) == [("testo-bidi", "script.ps1")]
+
+
+# ------------------------------------------------------------------ electron (punto 3)
+_PKG_ELECTRON = json.dumps({"name": "app", "main": "main.js", "devDependencies": {"electron": "33.0.0",
+                                                                                  "electron-builder": "26.0.0"}})
+
+
+def test_electron_impostazioni_e_chiamate_nuove(tmp_path):
+    _scrivi(tmp_path, {"package.json": _PKG_ELECTRON, "main.js": """
+const { app, BrowserWindow, protocol, net, session } = require('electron')
+app.commandLine.appendSwitch('no-sandbox')
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true'
+const win = new BrowserWindow({ webPreferences: { experimentalFeatures: true } })
+protocol.handle('app', (req) => net.fetch('file://' + path.join(__dirname, new URL(req.url).pathname)))
+protocol.handle('sicuro', (req) => {
+  const file = path.resolve(BASE, '.' + new URL(req.url).pathname)
+  if (!file.startsWith(BASE)) return new Response('no', { status: 403 })
+  return net.fetch(url.pathToFileURL(file).toString())
+})
+win.webContents.executeJavaScript(`mostra('${titolo}')`)
+win.webContents.executeJavaScript(`mostra(${JSON.stringify(titolo)})`)
+win.webContents.executeJavaScript(script)
+app.setAsDefaultProtocolClient('mioapp')
+win.webContents.on('will-navigate', (e) => e.preventDefault())
+win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(false))
+"""})
+    out = _lancia("electron", tmp_path)
+    righe = sorted((f.rule_id, f.line) for f in out)
+    assert righe == [("electron-avvisi-spenti", 5), ("electron-esegui-script", 13),
+                     ("electron-funzioni-sperimentali", 6), ("electron-fuse", 1), ("electron-protocollo", 7),
+                     ("electron-protocollo-predefinito", 16), ("electron-switch", 3)]
+
+
+def test_electron_controlli_su_tutto_il_progetto(tmp_path):
+    _scrivi(tmp_path, {
+        "package.json": json.dumps({"devDependencies": {"electron": "33.0.0"}}),
+        "electron/main.cjs": "const { BrowserWindow } = require('electron')\n"
+                             "const w = new BrowserWindow({ webPreferences: { webviewTag: true } })\n"
+                             "w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))\n"
+                             "w.webContents.setWindowOpenHandler(() => ({ action: 'allow' }))\n",
+        "index.html": "<html><head></head><body><script type=module src=/src/main.js></script></body></html>",
+        "docs/index.html": "<html><script>x()</script></html>",
+        "src/webview.html": "<webview src=\"https://esempio.it\" allowpopups></webview>",
+    })
+    out = {f.rule_id: f for f in _lancia("electron", tmp_path)}
+    assert set(out) == {"electron-navigazione", "electron-permessi", "electron-webview", "electron-webview-controllo",
+                        "electron-csp", "electron-webview-popup"}
+    assert "will-navigate" in out["electron-navigazione"].message and "sempre" in out["electron-navigazione"].message
+    assert out["electron-csp"].path == "index.html" and "altre" not in out["electron-csp"].message
+    assert (out["electron-navigazione"].path, out["electron-navigazione"].line) == ("electron/main.cjs", 2)
+
+
+def test_electron_fuse(tmp_path):
+    base = {"main.js": "const { BrowserWindow } = require('electron')\nnew BrowserWindow({})\n"
+                       "win.webContents.on('will-navigate', f); win.webContents.setWindowOpenHandler(g)\n"
+                       "session.defaultSession.setPermissionRequestHandler(h)\n"}
+    pkg = {"devDependencies": {"electron": "33.0.0", "electron-builder": "26.0.0"}}
+    pkg["build"] = {"electronFuses": {"runAsNode": True, "enableNodeOptionsEnvironmentVariable": False,
+                                      "enableNodeCliInspectArguments": False,
+                                      "enableEmbeddedAsarIntegrityValidation": True, "onlyLoadAppFromAsar": True}}
+    _scrivi(tmp_path, {**base, "package.json": json.dumps(pkg)})
+    out = _lancia("electron", tmp_path)
+    assert [(f.rule_id, f.severity) for f in out] == [("electron-fuse", Severity.MEDIUM)]
+    assert "runAsNode" in out[0].message
+    # tutte sicure: niente; con un hook afterPack in build/ (fuori dall'elenco dei file) che le imposta: niente
+    pkg["build"]["electronFuses"]["runAsNode"] = False
+    _scrivi(tmp_path, {"package.json": json.dumps(pkg)})
+    assert _lancia("electron", tmp_path) == []
+    pkg["build"] = {"afterPack": "./build/fuses.cjs"}
+    _scrivi(tmp_path, {"package.json": json.dumps(pkg),
+                       "build/fuses.cjs": "const VOLUTI = [[0, 'RunAsNode', 0x30], [2, 'EnableNodeOptionsEnvironmentVariable', "
+                                          "0x30], [3, 'EnableNodeCliInspectArguments', 0x30], [4, "
+                                          "'EnableEmbeddedAsarIntegrityValidation', 0x31], [5, 'OnlyLoadAppFromAsar', 0x31]]\n"})
+    assert _lancia("electron", tmp_path) == []

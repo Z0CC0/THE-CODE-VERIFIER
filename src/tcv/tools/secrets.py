@@ -60,7 +60,7 @@ KNOWN: list[tuple[str, str, str, re.Pattern]] = [
 ]
 
 _GENERIC = re.compile(
-    r"""(?P<name>[\w.\-]*(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\w\-]*)
+    r"""(?<![\w.\-])(?P<name>[\w.\-]*(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\w\-]*)
         ["']?\]?\s*(?::\s*\w+\s*)?(?:=|:|=>)\s*
         (?:[rbuRBU]{0,2}(?P<q>["'])(?P<quoted>[^"'\s]{8,200})(?P=q)|(?P<bare>[^\s"'#;,(){}\[\]]{16,200})\s*(?:[;\#].*)?$)""",
     re.I | re.X)

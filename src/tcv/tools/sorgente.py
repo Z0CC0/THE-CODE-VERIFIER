@@ -145,7 +145,7 @@ def costanti_js(codice: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for m in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w.<>\[\]| ]+)?=\s*", codice):
         resto = codice[m.end():m.end() + 300]
-        v = re.match(r"(?:Buffer\.from\(\s*|new TextEncoder\(\)\.encode\(\s*)?(['\"`])((?:\\.|(?!\1).)*)\1", resto)
+        v = re.match(r"(?:Buffer\.from\(\s*|new TextEncoder\(\)\.encode\(\s*)?(['\"`])((?:\\.|(?!\1)[^\\])*)\1", resto)
         if v and "${" not in v.group(2):
             out[m.group(1)] = v.group(2)
     return out

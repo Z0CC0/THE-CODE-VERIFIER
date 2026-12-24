@@ -260,3 +260,45 @@ def test_tsc_gestore_e_lettura(tmp_path, monkeypatch):
     cfg.untrusted = True
     with pytest.raises(ToolFailure, match="non fidato"):
         tool.scan("/bin/tsc", ctx, cfg, tmp_path)
+
+
+# ------------------------------------------------------------------ difetti trovati dal punto 99
+def test_costanti_js_senza_ritorni_esponenziali():
+    import time
+    from tcv.tools.sorgente import costanti_js
+    pesante = "const K = '" + "\\\\a" * 140 + "\n"  # tante barre e nessuna virgoletta di chiusura entro 300 caratteri
+    inizio = time.time()
+    assert costanti_js(pesante * 50) == {}
+    assert time.time() - inizio < 2
+    assert costanti_js("const K = 'a\\\\'; const B = Buffer.from(\"xyz\")") == {"K": "a\\\\", "B": "xyz"}
+
+
+def test_data_senza_fuso_dei_registri():
+    from tcv.tools.dependencies import _parse_time
+    assert _parse_time("2010-05-05").tzinfo is not None
+    assert _parse_time("non una data") is None
+
+
+def test_segreti_righe_lunghe_veloci():
+    import time
+    from tcv.tools.secrets import check_line
+    inizio = time.time()
+    for _ in range(50):
+        assert check_line("x" * 1990, True) is None
+    assert time.time() - inizio < 2
+    assert check_line('api_key = "Zq8f3kLm9Xw2Rt7Yp4Bv"')[0] == "generic-secret"  # tcv: ignore[generic-api-key] valore finto del collaudo
+
+
+def test_web_riconosce_i_controlli_scritti_in_italiano(tmp_path):
+    from tcv.config import Config
+    from tcv.context import build_context
+    from tcv.tools.web import Web
+    (tmp_path / "app.py").write_text(
+        "from fastapi import FastAPI, Depends\napp = FastAPI()\n\n"
+        "def utente_corrente():\n    ...\n\n"
+        "@app.get('/profilo')\ndef profilo(u=Depends(utente_corrente)):\n    return u\n\n"
+        "@app.post('/ordini')\ndef nuovo_ordine(u=Depends(utente_corrente)):\n    return 1\n\n"
+        "@app.delete('/ordini/{n}')\ndef cancella(n: int):\n    return n\n", encoding="utf-8")
+    out, _ = Web().scan(None, build_context(tmp_path), Config(), tmp_path)
+    assert [(f.rule_id, f.line) for f in out if f.rule_id == "web-senza-autenticazione"] == [
+        ("web-senza-autenticazione", 16)]

@@ -33,7 +33,11 @@ from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_co
 _COOKIE_SENSIBILE = re.compile(r"(?i)sess|token|auth|jwt|sid\b|login|remember|refresh|access|csrf|xsrf|user|account")
 _AUTH = re.compile(r"(?i)auth|login|logged|current_?user|get_?user|require|verify|token|jwt|bearer|permission|role"
                    r"|admin|api_?key|apikey|credential|protect|guard|secur|signed_?in|is_?staff|superuser|owner"
-                   r"|ensure_?user|check_?user|passport|session_?user|clerk|firebase")
+                   r"|ensure_?user|check_?user|passport|session_?user|clerk|firebase"
+                   # gli stessi controlli scritti in italiano
+                   r"|utente_?(?:corrente|attuale|loggato|autenticato)|accesso|verific|permess|ruol[oi]|amministr"
+                   r"|credenzial|protegg|protett|sessione_?utente|controlla_?(?:utente|accesso)"
+                   r"|richied[ei]_?(?:utente|accesso|login)")
 _PUBBLICA = re.compile(r"(?i)login|logout|sign_?-?in|sign_?-?up|register|token|refresh|oauth|callback|webhook|passw"
                        r"|reset|forgot|verif|confirm|activat|contact|subscribe|newsletter|health|ping|status|public"
                        r"|auth|csp|report|stripe|paypal|captcha|feedback")
@@ -745,7 +749,8 @@ def _redirect_se_esterno(rel, codice, pos, dest: str, variabili: set[str], out: 
 
 _AUTH_JS = re.compile(r"(?i)^(?!passport\.(?:initialize|session)\b)(?:[\w$.]*(?:auth|login|logged|jwt|token|verify|protect"
                       r"|guard|require|ensure|admin|role|permission|passport\.authenticate|clerk|apiKey|api_key"
-                      r"|checkUser|currentUser)[\w$.]*(?:\([^)]*\))?)$")
+                      r"|checkUser|currentUser|utenteCorrente|verifica|richiedi(?:Utente|Accesso|Login)"
+                      r"|controlla(?:Utente|Accesso)|protett|accesso)[\w$.]*(?:\([^)]*\))?)$")
 
 
 @dataclass

@@ -41,6 +41,8 @@ def test_claude_step_applies_verdicts(project, monkeypatch, capsys):
     from tcv import comandi
     from tests.test_autoreview import ClientFinto
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientFinto())
+    # di default Claude giudica solo i risultati critical, high e medium: un eval di un input lo e'
+    (project / "src" / "calc.py").write_text("x = input()\nprint(eval(x))\n", encoding="utf-8")
     assert main(["verifica", str(project), "--no-installa", "--claude"]) == 0
     out = capsys.readouterr().out
     assert "Claude: giudicati" in out

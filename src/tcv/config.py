@@ -59,6 +59,9 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "typescript": {"dipendenze"},
     "spotbugs": {"classes", "findsecbugs_jar"},
     "suppress": {"rule", "reason", "path", "tool"},
+    # strumenti esterni dichiarati (vedi PLUGIN.md); le chiavi le controlla tcv.plugin
+    "plugin": {"nome", "descrizione", "comando", "formato", "uscita", "quando", "categoria", "gravita", "timeout",
+               "codici_ok", "esegue_codice_del_progetto", "cache", "installa"},
 }
 
 # Environment variables: name -> (description, kind). Empty values are ignored.
@@ -185,6 +188,7 @@ class Config:
     ts_dipendenze: str = ""                # "installa": tsc installa le dipendenze (senza script) se mancano
     spotbugs_classes: list[str] = field(default_factory=list)
     spotbugs_plugin: str | None = None
+    plugin: list = field(default_factory=list)  # [[plugin]]: tcv.plugin.Dichiarazione, solo se il progetto e' fidato
     source: Path | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -212,6 +216,7 @@ class Config:
             "spotbugs": {"classes": self.spotbugs_classes, "findsecbugs_jar": self.spotbugs_plugin},
             "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason}
                          for s in self.suppressions],
+            "plugin": [{"nome": d.nome, "comando": d.comando, "formato": d.formato} for d in self.plugin],
             "warnings": self.warnings,
         }
 
@@ -283,10 +288,14 @@ def load_config(root: Path, untrusted: bool = False,
     if path.is_file():
         cfg.source = path
     apply_env(cfg, os.environ if env is None else env)
+    dichiarati = list(cfg.plugin)
     if untrusted:
         cfg.untrusted = True
     if cfg.untrusted:
         restrict_untrusted(cfg)
+    from tcv.plugin import imposta_progetto
+    # tcv.tools.all_tools li aggiunge per la scansione che segue; senza fiducia compaiono come saltati
+    imposta_progetto(root, dichiarati)
     return cfg
 
 
@@ -350,8 +359,14 @@ def _from_dict(data: dict) -> Config:
         ts_dipendenze=str(ts.get("dipendenze", "")) if ts.get("dipendenze", "") in ("", "installa") else "",
         spotbugs_classes=_str_list(spot.get("classes", []), "[spotbugs].classes"),
         spotbugs_plugin=spot.get("findsecbugs_jar") or None,
-        warnings=_unknown_keys(data),
+        plugin=_plugin(data.get("plugin")),
+        warnings=[w for w in _unknown_keys(data) if not w.startswith(f"{CONFIG_FILENAME}: chiave sconosciuta [plugin]")],
     )
+
+
+def _plugin(voci) -> list:
+    from tcv.plugin import dal_toml
+    return dal_toml(voci, CONFIG_FILENAME)
 
 
 def _truthy(name: str, value: str) -> bool:
@@ -407,6 +422,9 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.cache_dir:
         ignored.append("[cache].directory")
         cfg.cache_dir = None
+    if cfg.plugin:
+        ignored.append("[[plugin]]")
+        cfg.plugin = []
     if ignored:
         cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice "
                             f"o scrivono fuori dal progetto ({', '.join(ignored)})")

@@ -1,0 +1,19 @@
+# Plugin di esempio per THE CODE VERIFIER: segnala le istruzioni di debug dimenticate nel codice
+# (breakpoint(), pdb.set_trace(), debugger;, console.log). Vedi PLUGIN.md.
+#
+# Per usarlo in tutti i progetti: copiare questo file e debug_rimasti.py nella cartella dei plugin di TCV
+# (tcv exec strumenti.list la mostra in "plugin"; di solito %LOCALAPPDATA%\THE-CODE-VERIFIER\plugin).
+
+nome = "debug-rimasti"
+descrizione = "Istruzioni di debug dimenticate nel codice (breakpoint, pdb, debugger, console.log)"
+# {python} e' l'interprete di TCV, {plugin} questa cartella, {elenco} un file con i percorsi da guardare
+# (uno per riga, relativi al progetto), {uscita} il file dove scrivere i risultati.
+comando = ["{python}", "{plugin}/debug_rimasti.py", "--elenco", "{elenco}", "--uscita", "{uscita}"]
+formato = "json"        # oppure "sarif" (con --sarif nel comando, lo script scrive SARIF 2.1.0)
+uscita = "file"         # il comando scrive in {uscita}; "stdout" se stampa i risultati
+quando = ["*.py", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.cjs"]
+categoria = "bug"       # per i risultati che non la dicono
+gravita = "low"         # idem
+timeout = 120
+codici_ok = [0]
+cache = true            # stessi file, stesso risultato: TCV puo' riusarlo

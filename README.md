@@ -97,6 +97,8 @@ Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.pa
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
 
+Il percorso si legge anche a parole, senza AI: `tcv.percorsi.spiega(trace, regola)` da Python, per esempio «L'input arriva da una richiesta web (request.args) in src/app.py alla riga 10, passa a carica() alla riga 12 e finisce nel testo di una query SQL in src/db.py alla riga 41.» Funziona anche con i percorsi di Opengrep.
+
 Limiti: solo Python (per JavaScript/TypeScript ci sono le regole incluse per Opengrep, sotto); non segue le chiamate decise durante l'esecuzione (`getattr`, callback) ne' gli elementi modificati attraverso un secondo nome. Un risultato e' un percorso possibile, da confermare in revisione.
 
 ### Supabase (`supabase`)
@@ -392,17 +394,41 @@ Se il codice segnalato cambia, il suo id cambia e il risultato torna da rivedere
 `tcv review auto` fa i passi 2 e 3 da solo: per ogni file con risultati da rivedere manda a Claude i risultati e il codice del file con i numeri di riga, e salva i verdetti (revisore `claude:<modello>`) come quelli scritti a mano.
 
 ```bash
-pip install "the-code-verifier[ai]"        # il pacchetto anthropic, solo per questa funzione
-export ANTHROPIC_API_KEY=...               # oppure: ant auth login
-tcv review auto . --estimate               # cosa verrebbe inviato e quanto costerebbe, senza inviare
-tcv review auto . --limit 30 --min-severity medium
+pip install "the-code-verifier[ai]"        # il pacchetto anthropic, solo per le funzioni con Claude
+ant auth login                             # oppure: export ANTHROPIC_API_KEY=...
+tcv review auto . --estimate               # cosa verrebbe inviato e quanto costerebbe, subito e con la Batch API
+tcv review auto . --limit 30               # di default solo critical, high e medium
+tcv review auto . --batch                  # meta' prezzo, risposte entro 24 ore: rilanciarlo per ritirarle
+tcv review auto . --batch --attendi 30     # come sopra, aspettando fino a 30 minuti
 tcv scan .                                 # il report con i verdetti applicati
 ```
 
 - **Cosa esce dal computer**: il codice dei file con risultati da rivedere. Le righe in cui c'e' una password o una chiave vengono oscurate prima dell'invio e i risultati sui segreti non vengono mai inviati.
-- **Quanto costa**: una richiesta per file (fino a 25 risultati ciascuna), con il modello predefinito `claude-opus-5-5`; `--estimate` mostra la stima, il comando stampa il costo reale. `--model` e `--effort` lo cambiano.
+- **Quanto costa**: una richiesta per file (fino a 25 risultati ciascuna), con il modello predefinito `claude-opus-5-6`; `--estimate` mostra la stima (grossolana: il ragionamento del modello non si conosce prima), il comando stampa il costo reale. Per spendere meno: di default solo `critical`, `high` e `medium` (`--min-severity low` per tutti); la parte fissa del prompt e' in cache, e il codice di un file diviso in piu' richieste anche (dalla seconda costa il 5% del prezzo d'ingresso); con `--batch` le richieste passano dalla Batch API, che costa la meta'. Il lotto inviato si ricorda in `tcv-report/claude-batch.json`: lo stesso comando, rilanciato, ritira i verdetti; finche' e' in corso non se ne manda un altro. `--model` e `--effort` cambiano modello e ragionamento.
+- **Conservazione dei dati**: Claude Opus 5.6 richiede che l'organizzazione Anthropic conservi i dati 30 giorni; con zero data retention usare `--model claude-opus-5-5`.
 - **Fiducia**: Claude riceve l'istruzione di trattare il codice come dato e di rispondere `uncertain` quando gli manca il contesto, ma un progetto scritto apposta potrebbe provare a ingannarlo con dei commenti. Per un progetto non fidato i risultati `high` e `critical` vanno riletti a mano (`tcv verdetti.list` mostra il revisore di ogni verdetto).
-- Se il modello rifiuta una richiesta, l'API la riprova da sola su un altro modello (`fallbacks`); un file che fallisce non ferma gli altri.
+- Se il modello rifiuta una richiesta, l'API la riprova da sola su un altro modello (`fallbacks`, non con la Batch API); un file che fallisce non ferma gli altri.
+- **Triage dei risultati nuovi**: `tcv review auto . --nuovi --batch` (o il comando `verdetti.triage`, o da Python `tcv.autoreview.triage(cartella)`) giudica solo i risultati nuovi rispetto alla scansione prima, nel modo piu' economico: e' il passo da mettere dopo una verifica pianificata.
+
+### Domande sui risultati: `tcv chiedi`
+
+```bash
+tcv chiedi "quali problemi gravi ci sono nei file di rete?"
+tcv chiedi "cosa devo sistemare prima del rilascio?" --progetto C:\progetti\app
+tcv chiedi "..." --estimate                # quanto costerebbe, senza inviare
+```
+
+Claude non riceve il report intero: ha cinque funzioni che girano sul computer e gli danno solo cio' che serve alla domanda (cercare e contare i risultati con dei filtri, leggerne uno per intero, il riassunto della scansione, una query SQL in sola lettura sulle viste di `tcv py`). Ad Anthropic vanno la domanda e cio' che le funzioni restituiscono: messaggi, percorsi, note e poche righe di codice attorno ai risultati, mai quelle dei segreti. La risposta cita i risultati con file, riga e id; in fondo ci sono richieste fatte e costo. Lo stesso dal registro: `tcv exec risultati.chiedi domanda="..."`.
+
+### Correzioni scritte da Claude, provate prima: `tcv fix --ai`
+
+```bash
+tcv fix . --ai --dry-run                   # quali problemi manderebbe e quanto costerebbe
+tcv fix . --ai                             # chiede conferma prima di inviare e prima di applicare
+tcv fix . --ai --risultati 9e6e6d85 --collaudi    # un risultato preciso, con i collaudi del progetto
+```
+
+Per i problemi confermati dalla revisione (o `critical` e `high` non giudicati falsi positivi) Claude scrive la correzione piu' piccola. TCV la prova in una **copia provvisoria** del progetto, mai nella cartella vera: applica le modifiche (sostituzioni esatte: un pezzo che non c'e' o c'e' due volte la fa scartare), controlla che il codice Python si legga ancora, riverifica il file con gli strumenti che avevano segnalato il problema e con quelli di base (segreti, percorsi dei dati, logica; bandit e ruff per Python) e la tiene solo se il problema sparisce e non ne compaiono di nuovi. Un commento che zittisce lo strumento non conta come correzione. Con `--collaudi` (o `[tests] enabled = true`) lancia anche i collaudi del progetto nella copia, prima e dopo: devono passare; mai con `--untrusted`. Le correzioni che passano compaiono come diff con l'esito della prova e si applicano dopo conferma, solo se il file non e' cambiato nel frattempo. Le proposte restano in `tcv-report/correzioni-ai.json` (comandi `correzioni.proponi_ai`, `correzioni.list_ai`, `correzioni.applica_ai`). Segreti e dipendenze non si mandano: hanno le loro correzioni (`tcv fix`).
 
 ### Soppressioni nel codice
 
@@ -411,6 +437,14 @@ sql = f"SELECT {col} FROM t WHERE id = ?"  # tcv: ignore[B608] colonne da elenco
 ```
 
 Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. Vale anche per lo stesso problema segnalato da un altro strumento sulla stessa riga: `B608` copre `S608` di ruff e `formatted-sql-query` di Opengrep, `B102` copre `exec-detected`, `B310` copre `dynamic-urllib-use-detected`, e cosi' via (l'elenco e' `EQUIVALENTI` in `src/tcv/enrich.py`). **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato.
+
+## Strumenti tuoi: i plugin
+
+Un programma che scrive i suoi risultati in SARIF o in un JSON semplice diventa uno strumento di TCV con un file TOML, senza toccare il codice di TCV: si mette nella cartella dei plugin (vale per tutti i progetti) o in `.tcv.toml` come `[[plugin]]` (solo per quel progetto, e solo se fidato). La guida, con un esempio che funziona (`esempi/plugin/`), e' in [PLUGIN.md](PLUGIN.md).
+
+## Estensione per VS Code
+
+La cartella `vscode/` contiene un'estensione che lancia `tcv scan` sul file salvato (o `--changed` su tutto il progetto, a comando) e mostra i risultati come avvisi nell'editor, con la gravita' e il link al report. Si costruisce con `npm ci --ignore-scripts && npm run pacchetto` dentro `vscode/` e si installa il `.vsix` da VS Code (Estensioni > ... > Installa da VSIX). In un workspace non attendibile usa sempre `--untrusted`. Dettagli e impostazioni in [vscode/README.md](vscode/README.md).
 
 ## Integrazione con GitHub e Git
 

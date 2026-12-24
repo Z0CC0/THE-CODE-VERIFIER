@@ -288,6 +288,50 @@ def cmd_verifica(args) -> int:
     return EXIT_OK
 
 
+def cmd_fix_ai(args, root: Path) -> int:
+    """`tcv fix --ai`: stima, conferma, correzioni di Claude provate nella copia, diff, conferma, applica."""
+    from tcv.comandi import ErroreComando, carica, commit, esegui
+    from tcv.setup import _ask
+
+    params: dict = {"limite": args.limit, "collaudi": args.collaudi, "non_fidato": args.untrusted}
+    for chiave, valore in (("modello", args.model), ("sforzo", args.effort), ("risultati", args.risultati)):
+        if valore:
+            params[chiave] = valore
+    try:
+        ctx = carica(root)
+        s = esegui(ctx, "correzioni.proponi_ai", {**params, "stima": True})
+        if not s["data"].get("richieste"):
+            print("Niente da far correggere a Claude: nessun problema confermato o grave con file e riga "
+                  "(prima `tcv review auto`, oppure --risultati <id>).")
+            return EXIT_OK
+        print(s["text"].replace(": niente inviato", ""))
+        print("Il codice di quei file va ad Anthropic (righe con segreti oscurate).")
+        if args.dry_run:
+            print("Niente inviato (--dry-run).")
+            return EXIT_OK
+        if not args.yes and not _ask("Chiedere le correzioni a Claude?"):
+            print("Niente inviato.")
+            return EXIT_OK
+        res = esegui(ctx, "correzioni.proponi_ai", params)
+        commit(ctx)
+    except ErroreComando as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    for v in res["data"]["proposte"]:
+        print(f"\n# {v['id']} {v['file']}: {v.get('spiegazione') or ''}")
+        print(v["diff"])
+        ver = v["verifica"]
+        print(f"# prova: spariti {ver['spariti']} problemi, nessuno nuovo ({', '.join(ver['strumenti'])}); "
+              f"collaudi: {ver['collaudi']}")
+    print("\n" + res["text"])
+    if not res["data"]["proposte"]:
+        return EXIT_OK
+    if not args.yes and not _ask("Applicare le correzioni provate?"):
+        print("Niente modificato: restano in tcv-report/correzioni-ai.json (tcv exec correzioni.applica_ai).")
+        return EXIT_OK
+    return _registry_command("correzioni.applica_ai", {"correzioni": "tutte"}, root)
+
+
 def cmd_fix(args) -> int:
     from tcv.correzioni import applica, diff, proponi
     from tcv.setup import _ask
@@ -296,6 +340,8 @@ def cmd_fix(args) -> int:
     if not root.is_dir():
         print(f"errore: cartella non trovata: {root}", file=sys.stderr)
         return EXIT_USAGE
+    if getattr(args, "ai", False):
+        return cmd_fix_ai(args, root)
     ramo_prima = None
     if getattr(args, "pr", False):
         from tcv import pr
@@ -452,12 +498,15 @@ def cmd_config(args) -> int:
     else:
         print(f"File: {data['file'] or '(nessun .tcv.toml: valori predefiniti)'}")
         for section, values in data.items():
-            if section in ("file", "warnings", "suppress"):
+            if section in ("file", "warnings", "suppress", "plugin"):
                 continue
             print(f"[{section}]")
             for k, v in values.items():
                 print(f"  {k} = {json.dumps(v, ensure_ascii=False)}")
         print(f"[[suppress]]: {len(data['suppress'])} regole")
+        for d in data["plugin"]:
+            print(f"[[plugin]] {d['nome']}: {' '.join(d['comando'])} ({d['formato']})"
+                  + ("  -- ignorato: progetto non fidato" if cfg.untrusted else ""))
         for w in data["warnings"]:
             print(f"Avviso: {w}")
         print("\nVariabili d'ambiente (prevalgono sul file): "
@@ -626,9 +675,19 @@ def cmd_review_apply(args) -> int:
     return code
 
 
+def cmd_chiedi(args) -> int:
+    params = {"domanda": args.domanda, "stima": args.estimate}
+    for chiave, valore in (("modello", args.model), ("sforzo", args.effort)):
+        if valore:
+            params[chiave] = valore
+    return _registry_command("risultati.chiedi", params, Path(args.progetto))
+
+
 def cmd_review_auto(args) -> int:
     params = {"limite": args.limit, "gravita": args.min_severity, "sforzo": args.effort,
-              "paralleli": args.jobs, "stima": args.estimate}
+              "paralleli": args.jobs, "stima": args.estimate, "batch": args.batch, "nuovi": args.nuovi}
+    if args.attendi:
+        params["attendi"] = args.attendi
     for chiave, valore in (("strumento", args.tool), ("percorso", args.path_prefix), ("modello", args.model)):
         if valore:
             params[chiave] = valore
@@ -708,6 +767,16 @@ def build_parser() -> argparse.ArgumentParser:
     fx.add_argument("--dry-run", action="store_true", help="mostra le modifiche e non tocca niente")
     fx.add_argument("--pr", action="store_true", help="le correzioni in un ramo nuovo con commit, push e pull request "
                                                      "(serve una cartella senza modifiche non salvate)")
+    fx.add_argument("--ai", action="store_true",
+                    help="correzioni scritte da Claude per i problemi confermati o gravi, provate in una copia del "
+                         "progetto prima di proporle (manda il codice di quei file ad Anthropic; chiede conferma)")
+    fx.add_argument("--risultati", help="con --ai: solo questi risultati (id o inizio, separati da virgola)")
+    fx.add_argument("--limit", type=int, default=5, help="con --ai: problemi al massimo (default 5)")
+    fx.add_argument("--collaudi", action="store_true",
+                    help="con --ai: lancia i collaudi del progetto nella copia, prima e dopo ogni correzione")
+    fx.add_argument("--untrusted", action="store_true", help="con --ai: nella prova non esegue codice del progetto")
+    fx.add_argument("--model", help="con --ai: modello Claude (default claude-opus-5-6)")
+    fx.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="con --ai: default high")
     fx.set_defaults(func=cmd_fix)
 
     pg = sub.add_parser("progetti", help="tutti i progetti in un posto: elenco, verifica di tutti, cruscotto")
@@ -778,14 +847,29 @@ def build_parser() -> argparse.ArgumentParser:
                                       "ad Anthropic; serve ANTHROPIC_API_KEY)")
     rv.add_argument("project", nargs="?", default=".", help="cartella del progetto (default: .)")
     rv.add_argument("--limit", type=int, default=30, help="risultati al massimo, dai piu' urgenti (0 = tutti)")
-    rv.add_argument("--min-severity", default="low", choices=[v.value for v in Severity])
+    rv.add_argument("--min-severity", default="medium", choices=[v.value for v in Severity],
+                    help="gravita' minima (default medium)")
     rv.add_argument("--tool", help="solo i risultati di questo strumento")
     rv.add_argument("--path-prefix", help="solo i file che cominciano cosi', es. src/")
-    rv.add_argument("--model", help="modello Claude (default claude-opus-5-5)")
+    rv.add_argument("--nuovi", action="store_true", help="solo i risultati nuovi rispetto alla scansione prima")
+    rv.add_argument("--batch", action="store_true",
+                    help="Batch API: meta' prezzo, risposte entro 24 ore (rilanciare il comando per ritirarle)")
+    rv.add_argument("--attendi", type=int, default=0, metavar="MINUTI",
+                    help="con --batch: minuti massimi da aspettare le risposte")
+    rv.add_argument("--model", help="modello Claude (default claude-opus-5-6)")
     rv.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     rv.add_argument("--jobs", type=int, default=4, help="richieste contemporanee")
     rv.add_argument("--estimate", action="store_true", help="mostra cosa verrebbe inviato e il costo stimato")
     rv.set_defaults(func=cmd_review_auto)
+
+    ch = sub.add_parser("chiedi", help="una domanda in italiano sui risultati, con la risposta di Claude (dati del "
+                                       "report inviati ad Anthropic; serve ANTHROPIC_API_KEY)")
+    ch.add_argument("domanda", help="es. \"quali problemi gravi ci sono nei file di rete?\"")
+    ch.add_argument("--progetto", default=".", help="cartella del progetto (default: .)")
+    ch.add_argument("--model", help="modello Claude (default claude-opus-5-6)")
+    ch.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="default medium")
+    ch.add_argument("--estimate", action="store_true", help="dice quanto costerebbe, senza inviare niente")
+    ch.set_defaults(func=cmd_chiedi)
 
     st = sub.add_parser("setup", help="installa gli strumenti mancanti (chiede conferma per ognuno)")
     st.add_argument("--only", help="solo questi strumenti, es. gitleaks,trivy")
@@ -827,7 +911,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config", "review", "setup", "dashboard", "hook", "init")
+CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config", "review", "setup", "dashboard", "hook", "init", "chiedi")
 _WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 
 

@@ -92,8 +92,14 @@ def plugin_tools(taken: set[str]) -> list[Tool]:
 
 
 def all_tools() -> list[Tool]:
+    """Gli strumenti interni, quelli dei pacchetti installati (entry point) e quelli dichiarati in TOML
+    (cartella dei plugin di TCV e [[plugin]] del progetto di cui si e' appena letta la configurazione)."""
+    from tcv.tools.esterni import strumenti as esterni
+
     tools = builtin_tools()
-    return tools + plugin_tools({t.name for t in tools})
+    presi = {t.name for t in tools}
+    tools += plugin_tools(presi)
+    return tools + esterni(presi)
 
 
 __all__ = ["PluginError", "Tool", "ToolFailure", "all_tools", "builtin_tools"]

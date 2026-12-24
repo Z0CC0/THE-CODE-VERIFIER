@@ -78,14 +78,14 @@ def test_manda_solo_cio_che_serve(progetto, finto):
     assert "github-pat" not in inviati and "B101" not in inviati  # segreti e gravita' info esclusi
     assert "percorso dei dati: src/db.py:1 input()" in inviati
     r = finto.richieste[0]
-    assert r["model"] == "claude-opus-5-5" and r["fallbacks"] == "default"
+    assert r["model"] == "claude-opus-5-6" and r["fallbacks"] == "default"
     assert r["betas"] == ["server-side-fallback-2026-07-01"]
     assert r["output_config"]["format"]["schema"] == autoreview.SCHEMA and r["output_config"]["effort"] == "high"
     assert r["system"][0]["cache_control"] == {"type": "ephemeral"}
     commit(ctx)
     salvati = carica(progetto).stato["verdetti"]
     assert {v["id"] for v in salvati} == {"a" * 20, "b" * 20}
-    assert all(v["reviewer"] == "claude:claude-opus-5-5" and v["verdict"] == "false_positive" for v in salvati)
+    assert all(v["reviewer"] == "claude:claude-opus-5-6" and v["verdict"] == "false_positive" for v in salvati)
     # alla seconda volta sono gia' giudicati: non si rimanda niente
     finto.richieste.clear()
     assert esegui(carica(progetto), "verdetti.automatici", {})["text"].startswith("giudicati 0 risultati")

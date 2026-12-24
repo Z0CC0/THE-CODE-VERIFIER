@@ -1,0 +1,11 @@
+# Nel pacchetto vanno solo out/ (senza collaudi e mappe), package.json, README.md e LICENSE.
+src/**
+out/test/**
+out/**/*.map
+node_modules/**
+tsconfig.json
+.gitignore
+.vscodeignore
+**/*.ts
+*.vsix
+package-lock.json

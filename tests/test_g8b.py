@@ -444,8 +444,10 @@ def test_trufflehog_spento_di_default_e_mai_non_fidato(tmp_path, monkeypatch):
     assert r.state is ToolState.SKIPPED and "--verifica-segreti" in r.detail and not lanciati
     acceso = _cfg(tmp_path, "[trufflehog]\nenabled = true\n")
     assert acceso.trufflehog_enabled
-    non_fidato = config.load_config(tmp_path, untrusted=True)
-    assert not non_fidato.trufflehog_enabled and "[trufflehog].enabled" in non_fidato.warnings[0]
+    non_fidato = config.load_config(tmp_path, untrusted=True)  # dalla 0.9.6 il .tcv.toml del progetto non si usa
+    assert not non_fidato.trufflehog_enabled and "non usato" in non_fidato.warnings[0]
+    da_base = config.load_config(tmp_path, untrusted=True, base=str(tmp_path / ".tcv.toml"))
+    assert not da_base.trufflehog_enabled and any("[trufflehog].enabled" in w for w in da_base.warnings)
     r = Trufflehog().execute(ctx, non_fidato, tmp_path)
     assert r.state is ToolState.SKIPPED and not lanciati
     non_fidato.trufflehog_enabled = True  # anche se qualcuno lo riaccende: mai per un progetto non fidato

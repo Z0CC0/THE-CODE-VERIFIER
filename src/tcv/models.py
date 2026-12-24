@@ -71,6 +71,11 @@ SECURITY_CATEGORIES = {
 }
 
 
+# Valori di Finding.baseline (novita' nelle viste) che contano come «nuovo»: un problema tornato dopo essere
+# sparito si guarda come uno nuovo (priorita', gate con only_new, triage di Claude).
+NUOVI = ("new", "tornato")
+
+
 class Status(str, Enum):
     ACTIVE = "active"
     SUPPRESSED = "suppressed"
@@ -98,7 +103,7 @@ class Finding:
     snippet: list[list] = field(default_factory=list)  # [[line_no, text], ...]
     trace: list[list] = field(default_factory=list)  # [[path, line, text], ...] from origin to danger
     fingerprint: str | None = None          # stable id across scans
-    baseline: str | None = None             # "new" / "existing" when compared
+    baseline: str | None = None             # "new" / "existing" / "tornato" (c'era, era sparito) col confronto
     review: dict | None = None              # verdict from an assisted review
     in_test: bool = False                   # in test code: shown, but not counted in the scores (see scoring)
     esempio: bool = False                   # in esempi, fixture, documentazione: come i collaudi
@@ -108,6 +113,8 @@ class Finding:
     cvss: str | None = None                 # dipendenze: vettore CVSS dell'avviso (es. CVSS:3.1/AV:N/...)
     epss: float | None = None               # dipendenze: probabilita' di attacco nei prossimi 30 giorni (EPSS, 0-1)
     kev: str | None = None                  # dipendenze: data di ingresso nel catalogo CISA KEV (gia' sfruttata)
+    prima_vista: str | None = None          # giorno della prima comparsa (AAAA-MM-GG), dal report precedente
+    scade_sla: str | None = None            # entro quando correggerlo, per gravita' ([sla] in .tcv.toml)
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED
@@ -127,7 +134,7 @@ class Finding:
         d["original_severity"] = (
             self.original_severity.value if self.original_severity else None
         )
-        for k in ("cvss", "epss", "kev"):  # solo per le dipendenze, e solo se ci sono
+        for k in ("cvss", "epss", "kev", "prima_vista", "scade_sla"):  # solo quando ci sono
             if d[k] is None:
                 del d[k]
         return d

@@ -3,12 +3,97 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
-import sys
 import subprocess  # tcv: ignore[B404] serve a lanciare gli scanner; mai con shell=True
+import sys
 import sysconfig
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+# ---------------------------------------------------------------- ambiente degli strumenti lanciati
+# Gli strumenti lanciati da TCV (e cio' che eseguono: collaudi del progetto, build.rs, configurazioni ESLint,
+# plugin) non ricevono le variabili d'ambiente con nomi da segreto: un collaudo o un build.rs ostile potrebbe
+# leggerle e mandarle fuori. Chi ne ha bisogno le chiede per nome (`segreti=` in run), la persona puo' farne
+# passare altre con [ambiente] passa in .tcv.toml (solo progetti fidati).
+_PEZZO_SEGRETO = re.compile(
+    r"(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|APIKEY|COOKIE|WEBHOOK|AUTHORIZATION)S?$")
+_NOME_SEGRETO = re.compile(
+    r"API_?KEY|ACCESS_?KEY|SECRET_?KEY|PRIVATE_?KEY|CLIENT_?KEY|SESSION_?KEY|SIGNING_?KEY"
+    r"|(?:_KEY|_PASS|_PWD|_DSN|_AUTH|_HEADERS)$|(?:^|_)PAT$|(?:^|_)DATABASE_UR[LI]$|(?:^|_)DB_UR[LI]$|^AWS_")
+# Un indirizzo con utente e password (postgres://utente:password@host, https://x:token@registro) e' un segreto
+# qualunque sia il nome della variabile.
+_URL_CON_PASSWORD = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/\s:@]*:[^/\s@]+@", re.IGNORECASE)
+# Servono a far funzionare gli strumenti e non si tolgono mai, anche quando il valore ha una password (proxy).
+SEMPRE = frozenset({
+    "PATH", "PATHEXT", "HOME", "USERPROFILE", "USERNAME", "USER", "LOGNAME", "TEMP", "TMP", "TMPDIR", "SYSTEMROOT",
+    "SYSTEMDRIVE", "WINDIR", "COMSPEC", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+    "PROGRAMW6432", "COMMONPROGRAMFILES", "HOMEDRIVE", "HOMEPATH", "PWD", "OLDPWD", "LANG", "LANGUAGE", "TERM",
+    "SHELL", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "PIP_CERT", "SSH_AUTH_SOCK", "GIT_ASKPASS",
+    "SSH_ASKPASS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "PYTHONIOENCODING",
+    "NO_COLOR",
+})
+SEGRETI_GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")  # per gh, per git con l'aiuto delle credenziali di gh, per zizmor online
+_passa_sempre: frozenset[str] = frozenset()  # [ambiente] passa del progetto, impostato da imposta_passa
+
+
+def nome_da_segreto(nome: str) -> bool:
+    """La variabile, dal nome, contiene probabilmente un segreto (token, password, chiave, indirizzo di database)?"""
+    n = nome.upper()
+    if n in SEMPRE:
+        return False
+    return bool(_NOME_SEGRETO.search(n) or any(_PEZZO_SEGRETO.search(p) for p in n.split("_") if p))
+
+
+def valore_da_segreto(valore: str) -> bool:
+    """Il valore ha la forma di un segreto noto (token GitHub, chiave AWS...) o di un indirizzo con password?"""
+    if not valore or len(valore) > 4096:
+        return False
+    if _URL_CON_PASSWORD.match(valore.strip()):
+        return True
+    from tcv.tools.secrets import (
+        check_line,  # qui: secrets usa run, importarlo in cima farebbe un giro
+    )
+    trovato = check_line(valore)
+    return bool(trovato and trovato[0] != "generic-secret")
+
+
+_gia_viste: dict[frozenset, list[str]] = {}
+
+
+def segrete(ambiente: Mapping[str, str] | None = None) -> list[str]:
+    """I nomi delle variabili che run toglie all'ambiente degli strumenti."""
+    ambiente = os.environ if ambiente is None else ambiente
+    chiave = frozenset(ambiente.items())
+    if chiave not in _gia_viste:  # run si chiama centinaia di volte per scansione con lo stesso ambiente
+        if len(_gia_viste) > 32:
+            _gia_viste.clear()
+        _gia_viste[chiave] = sorted(k for k, v in ambiente.items()
+                                    if k.upper() not in SEMPRE and (nome_da_segreto(k) or valore_da_segreto(v)))
+    return _gia_viste[chiave]
+
+
+def imposta_passa(nomi: Iterable[str]) -> None:
+    """Le variabili che la persona fa passare a tutti gli strumenti ([ambiente] passa in .tcv.toml)."""
+    global _passa_sempre
+    _passa_sempre = frozenset(n.upper() for n in nomi)
+
+
+def chiesti(nomi: Iterable[str]) -> dict[str, str]:
+    """Le variabili `nomi` che ci sono, con il loro valore: da dare a `run(env=...)` a un programma che ne ha
+    bisogno (stesso effetto di `segreti=`)."""
+    return {n: os.environ[n] for n in nomi if n in os.environ}
+
+
+def ambiente_pulito(segreti: Iterable[str] = (), base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """L'ambiente di TCV senza le variabili segrete, tranne quelle chieste per nome (`segreti`) e quelle di
+    [ambiente] passa."""
+    base = os.environ if base is None else base
+    lasciate = {n.upper() for n in segreti} | _passa_sempre
+    togli = {k for k in segrete(base) if k.upper() not in lasciate}
+    return {k: v for k, v in base.items() if k not in togli}
 
 
 @dataclass
@@ -53,8 +138,11 @@ def which(*names: str) -> str | None:
 
 
 def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
-        env: dict | None = None) -> ProcResult:
-    full_env = os.environ.copy()
+        env: dict | None = None, segreti: Iterable[str] = ()) -> ProcResult:
+    """Lancia un programma e ne raccoglie l'uscita. L'ambiente e' quello di TCV senza le variabili con nomi da
+    segreto (vedi ambiente_pulito): `segreti` dice quali di quelle servono a questo programma; `env` aggiunge o
+    cambia variabili."""
+    full_env = ambiente_pulito(segreti)
     # Make tools print UTF-8 on Windows consoles too.
     full_env.setdefault("PYTHONIOENCODING", "utf-8")
     full_env.setdefault("NO_COLOR", "1")

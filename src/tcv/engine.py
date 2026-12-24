@@ -10,14 +10,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tcv import __version__
+from tcv import __version__, eta
 from tcv.baseline import BaselineDiff, compare, load_report
 from tcv.config import Config, load_config
 from tcv.context import ProjectContext, build_context, git_changed
 from tcv.dedup import deduplicate
-from tcv.enrich import SourceCache, apply_inline_suppressions, assign_fingerprints, attach_snippets
+from tcv.enrich import (SourceCache, apply_inline_suppressions, applica_severita, assign_fingerprints,
+                        attach_snippets, ripulisci)
 from tcv.filters import triage
-from tcv.models import SECURITY_CATEGORIES, Finding, Severity, Status, ToolRun, ToolState
+from tcv.models import NUOVI, SECURITY_CATEGORIES, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
 from tcv.scoring import Scores, by_priority, compute, priority
 from tcv.tools import Tool, all_tools
@@ -42,6 +43,10 @@ class ScanResult:
     cache_hits: int = 0
     saved: dict | None = None  # the report this result was read from (`tcv report`)
     changed: dict | None = None  # --changed / --staged: {"base", "files"}
+    senza_percorsi: bool = False  # report da condividere: niente percorsi assoluti (cartella, configurazione)
+    impronte: dict = field(default_factory=dict)  # eta' delle impronte (tcv.eta), per la volta dopo
+    sla: dict | None = None                       # riassunto delle scadenze per gravita'
+    in_scadenza: list = field(default_factory=list)  # soppressioni, commenti e verdetti che scadono a breve
 
     @property
     def active(self) -> list[Finding]:
@@ -69,7 +74,25 @@ class ScanResult:
         findings = [f.to_dict() for f in sorted(
             self.findings, key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0))]
         if self.saved is not None:
-            return {**self.saved, "findings": findings}
+            return self._condivisibile({**self.saved, "findings": findings})
+        return self._condivisibile(self._dati(findings))
+
+    def _condivisibile(self, d: dict) -> dict:
+        """Con senza_percorsi i percorsi assoluti (la cartella del progetto, il file di configurazione, il report di
+        confronto) diventano nomi: il report si puo' dare ad altri senza dire come sono fatte le cartelle."""
+        if not self.senza_percorsi:
+            return d
+        d = {**d, "root": Path(str(d.get("root") or self.root)).name}
+        if isinstance(d.get("project"), dict) and d["project"].get("config"):
+            d["project"] = {**d["project"], "config": Path(str(d["project"]["config"])).name}
+        if isinstance(d.get("baseline"), dict) and d["baseline"].get("source"):
+            d["baseline"] = {**d["baseline"], "source": Path(str(d["baseline"]["source"])).name}
+        cartella = str(self.root)
+        d["warnings"] = [str(w).replace(cartella, d["root"]) for w in d.get("warnings") or []]
+        d["coverage_gaps"] = [str(w).replace(cartella, d["root"]) for w in d.get("coverage_gaps") or []]
+        return d
+
+    def _dati(self, findings: list[dict]) -> dict:
         ctx = self.context
         return {
             "schema": REPORT_SCHEMA,
@@ -85,6 +108,7 @@ class ScanResult:
                 "python_imports_detected": sorted(ctx.python_imports)[:200],
                 "git_repo": ctx.is_git_repo,
                 "config": str(ctx.root / ".tcv.toml") if self.config.source else None,
+                "config_basi": list(self.config.basi),
                 "untrusted": self.config.untrusted,
             },
             "scores": self.scores.to_dict(),
@@ -101,6 +125,9 @@ class ScanResult:
                 "cache_hits": self.cache_hits,
             },
             "findings": findings,
+            "sla": self.sla,
+            "in_scadenza": self.in_scadenza,
+            "impronte": eta.da_salvare(self.impronte, self.findings),
             "limits": [
                 "L'analisi statica non trova errori di logica (es. ordini rifiutati, "
                 "calcoli sbagliati): servono test che eseguono il programma.",
@@ -109,13 +136,14 @@ class ScanResult:
         }
 
     @classmethod
-    def from_report(cls, data: dict) -> "ScanResult":
-        """Rebuild a result from report.json, to write it again in other formats."""
+    def from_report(cls, data: dict, root: Path | None = None) -> "ScanResult":
+        """Rebuild a result from report.json, to write it again in other formats. `root`: la cartella del
+        progetto, se si sa (un report scritto con senza_percorsi ha solo il nome)."""
         if "findings" not in data or "scores" not in data:
             raise ValueError("non e' un report di THE CODE VERIFIER")
         if int(data.get("schema", 1)) > REPORT_SCHEMA:
             raise ValueError("report scritto da una versione piu' nuova di THE CODE VERIFIER")
-        root = Path(data.get("root") or ".")
+        root = root or Path(data.get("root") or ".")
         proj = data.get("project") or {}
         ctx = ProjectContext(root=root, languages=dict(proj.get("languages") or {}),
                              is_git_repo=bool(proj.get("git_repo")))
@@ -126,13 +154,14 @@ class ScanResult:
                         r.get("version"), count=int(r.get("findings", 0))) for r in data.get("tools", [])]
         b = data.get("baseline")
         diff = BaselineDiff(b["source"], b.get("new", 0), b.get("existing", 0),
-                            list(b.get("resolved_findings", []))) if b else None
+                            list(b.get("resolved_findings", [])), int(b.get("returned") or 0)) if b else None
         summary = data.get("summary") or {}
         return cls(root, data.get("started", ""), ctx, Config(), runs,
                    [Finding.from_dict(f) for f in data["findings"]], scores, diff,
                    reviews_applied=int(summary.get("reviews_applied", 0)), source=SourceCache(ctx),
                    platform=data.get("platform", ""), warnings=list(data.get("warnings", [])), saved=data,
-                   changed=data.get("changed"))
+                   changed=data.get("changed"), impronte=dict(data.get("impronte") or {}), sla=data.get("sla"),
+                   in_scadenza=list(data.get("in_scadenza") or []))
 
 
 def select_tools(only: list[str] | None, skip: list[str] | None) -> list[Tool]:
@@ -167,22 +196,30 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
          untrusted: bool = False, cache: bool | None = None, timeout: int | None = None,
          cfg: Config | None = None, changed: str | None = None, staged: bool = False,
          files: list[str] | None = None, verifica_segreti: bool = False,
-         immagini: list[str] | None = None) -> ScanResult:
+         immagini: list[str] | None = None, config_base: str | None = None) -> ScanResult:
     """Run the tools and post-process the findings.
 
     Settings: defaults < .tcv.toml < TCV_* variables < the arguments given here.
     With `changed` (a Git reference, "HEAD" for uncommitted work) or `staged`
     only findings in the changed files are kept, and tools that the changed
     files cannot concern are skipped.
+
+    With `untrusted`, settings, `tcv: ignore` comments and verdicts come from `config_base` (a file or a git
+    reference: the target branch of a pull request), or from the reference of `changed`: see tcv.non_fidati.
     """
     root = root.resolve()
     if not root.is_dir():
         raise ValueError(f"cartella non trovata: {root}")
-    cfg = cfg or load_config(root, untrusted=untrusted)
+    rif_fidato = None
+    if untrusted or os.environ.get("TCV_UNTRUSTED", "").strip().lower() in ("1", "true", "yes", "on", "si"):
+        rif_fidato = config_base or (changed if changed and changed != "HEAD" else None)
+    cfg = cfg or load_config(root, untrusted=untrusted, base=rif_fidato)
     if untrusted and not cfg.untrusted:
         from tcv.config import restrict_untrusted
         cfg.untrusted = True
         restrict_untrusted(cfg)
+    from tcv.runner import imposta_passa
+    imposta_passa(cfg.ambiente_passa)  # le variabili segrete che la persona fa arrivare agli strumenti
     if cache is not None:
         cfg.cache_enabled = cache
     if timeout is not None:
@@ -236,16 +273,34 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     src = SourceCache(ctx)
     findings = [f for r in runs for f in r.findings if not fuori_analisi(f.path, cfg.exclude)]
     findings = triage(findings, ctx, cfg)
-    apply_inline_suppressions(findings, src, root)
+    from tcv import eta, non_fidati, scadenze
+    in_scadenza: list[dict] = scadenze.soppressioni_vicine(cfg)
+    # con un progetto non fidato valgono solo i commenti gia' presenti nel ramo di destinazione
+    rif_commenti = rif_fidato if rif_fidato and not Path(rif_fidato).is_file() else None
+    fidato = non_fidati.commenti_fidati(root, rif_commenti) if cfg.untrusted else None
+    ignorati = apply_inline_suppressions(findings, src, root, fidato, in_scadenza)
+    if ignorati:
+        warnings.append(f"progetto non fidato: {ignorati} commenti tcv: ignore non considerati (non presenti nel "
+                        "ramo di destinazione" + ("" if rif_commenti else ": nessun riferimento indicato, "
+                                                  "--config-base RIF") + ")")
     findings = deduplicate(findings)
     if ctx.changed is not None:
         findings = [f for f in findings if touches_changed(f, ctx.changed)]
     if cfg.deps_online and not cfg.untrusted:  # EPSS e KEV: solo id di CVE pubbliche, mai per un progetto non fidato
         from tcv import minacce
         warnings += minacce.applica(findings)
+    applica_severita(findings, cfg.severita)
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
-    applied = apply_reviews(findings, load_reviews(root))
+    ripulisci(findings)
+    if cfg.untrusted:
+        verdetti, da_dove = non_fidati.verdetti_fidati(root, rif_commenti)
+        if da_dove:
+            warnings.append(f"progetto non fidato: verdetti da {da_dove}")
+    else:
+        verdetti = load_reviews(root)
+    in_scadenza += scadenze.verdetti_vicini(verdetti)
+    applied = apply_reviews(findings, verdetti, root)
     from tcv.precisione import applica_condivisi, calcola_fiducia
     applica_condivisi(findings, src, root.resolve().name)
     calcola_fiducia(findings)
@@ -255,10 +310,32 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         if frase and frase not in f.notes:
             f.notes.insert(0, frase)
     diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
+    oggi = eta.giorno(started)
+    precedente = baseline_data if baseline_data is not None else report_precedente(root)
+    impronte, tornati = eta.aggiorna(findings, precedente, oggi, {r.name for r in runs if r.state is ToolState.OK},
+                                     ctx.changed, confronto=baseline_data is not None)
+    if diff is not None and tornati:
+        diff.new -= tornati
+        diff.returned = tornati
+    giorni_sla = cfg.sla_giorni if cfg.sla_attivo else None
+    eta.assegna_sla(findings, giorni_sla)
     info = {"base": ctx.changed_base, "files": len(ctx.scan_files)} if ctx.changed is not None else None
     return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,
                       reviews_applied=applied, source=src, warnings=warnings,
-                      cache_hits=result_cache.hits if result_cache else 0, changed=info)
+                      cache_hits=result_cache.hits if result_cache else 0, changed=info, impronte=impronte,
+                      sla=eta.riassunto_sla(findings, giorni_sla, oggi, cfg.sla_avvisa),
+                      in_scadenza=scadenze.ordina(in_scadenza))
+
+
+def report_precedente(root: Path) -> dict | None:
+    """Il report dell'ultima scansione nel progetto, per le date di prima comparsa (anche senza confronto)."""
+    path = root / "tcv-report" / "report.json"
+    if not path.is_file():
+        return None
+    try:
+        return load_report(path)
+    except ValueError:
+        return None
 
 
 def touches_changed(f: Finding, changed: set[str]) -> bool:
@@ -277,5 +354,5 @@ def gate_failures(result: ScanResult, fail_on: str | None, only_new: bool) -> li
     hits = [f for f in result.active
             if f.category in SECURITY_CATEGORIES and f.severity.rank >= threshold.rank]
     if only_new and result.baseline is not None:
-        hits = [f for f in hits if f.baseline == "new"]
+        hits = [f for f in hits if f.baseline in NUOVI]
     return hits

@@ -35,9 +35,9 @@ import fnmatch
 import os
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
 
 CONFIG_FILENAME = ".tcv.toml"
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -47,7 +47,7 @@ MAX_CONFIG_BYTES = 1024 * 1024
 KNOWN_KEYS: dict[str, set[str]] = {
     "scan": {"exclude", "disable", "timeout", "jobs", "untrusted"},
     "semgrep": {"config", "bundled_rules"},
-    "gate": {"fail_on", "only_new", "fail_on_tool_error"},
+    "gate": {"fail_on", "only_new", "fail_on_tool_error", "fail_on_sla", "require"},
     "complexity": {"threshold"},
     "types": {"check_untyped", "pyright"},
     "dependencies": {"online", "licenze_online"},
@@ -67,15 +67,25 @@ KNOWN_KEYS: dict[str, set[str]] = {
                  "fino_alla_correzione"},
     "contesto": {"esposto"},
     # strumenti esterni dichiarati (vedi PLUGIN.md); le chiavi le controlla tcv.plugin
+    "ambiente": {"passa"},
+    "sla": {"attivo", "avvisa", "critical", "high", "medium", "low", "info"},
+    "severita": set(),   # chiavi libere: le regole (strumento/regola o regola), controllate da _severita
+    "gitleaks": {"online"},
     "plugin": {"nome", "descrizione", "comando", "formato", "uscita", "quando", "categoria", "gravita", "timeout",
                "codici_ok", "esegue_codice_del_progetto", "cache", "installa"},
 }
+
+# Chiavi fuori dalle sezioni.
+TOP_LEVEL = {"extends"}
+SLA_PREDEFINITI = {"critical": 7, "high": 30, "medium": 90, "low": 180}
+MAX_BASI = 5  # extends uno dentro l'altro al massimo
 
 # Environment variables: name -> (description, kind). Empty values are ignored.
 ENV_VARS = {
     "TCV_FAIL_ON": ("soglia del gate: critical, high, medium, low, info o none", "severity"),
     "TCV_ONLY_NEW": ("con --baseline il gate considera solo i problemi nuovi", "bool"),
     "TCV_FAIL_ON_TOOL_ERROR": ("esce con codice 3 se uno strumento fallisce", "bool"),
+    "TCV_FAIL_ON_SLA": ("esce con codice 1 se un problema di sicurezza e' fuori SLA", "bool"),
     "TCV_JOBS": ("strumenti eseguiti in parallelo", "int"),
     "TCV_TIMEOUT": ("secondi massimi per ogni strumento", "int"),
     "TCV_CACHE": ("riusa i risultati degli strumenti se il progetto non e' cambiato (predefinito: si')", "bool"),
@@ -89,6 +99,10 @@ ENV_VARS = {
 
 TEMPLATE = """# Configurazione di THE CODE VERIFIER per questo progetto.
 # Tutte le sezioni sono facoltative. Una chiave sconosciuta viene segnalata, non bloccata.
+
+# Una configurazione comune da cui partire (questa vale sopra: le soppressioni si sommano). Un percorso, oppure
+# "tcv:nome" per basi/nome.tcv.toml nella cartella di TCV. Va prima di ogni [sezione].
+# extends = "../comune.tcv.toml"
 
 [scan]
 # Cartelle (con / finale) o glob da non analizzare.
@@ -111,6 +125,24 @@ bundled_rules = true
 only_new = false
 # Esce con codice 3 se uno strumento non riesce a girare (copertura incompleta).
 fail_on_tool_error = false
+# Esce con codice 1 se un problema di sicurezza e' oltre la sua scadenza ([sla]).
+# fail_on_sla = true
+# Strumenti che devono girare per forza: se uno manca o fallisce, codice 3.
+# require = ["gitleaks", "zizmor"]
+
+[sla]
+# Giorni per correggere un problema di sicurezza dalla prima volta che compare; poi report e cruscotto lo segnano
+# «fuori SLA». 0 = nessuna scadenza per quella gravita'. Il gate fallisce solo con fail_on_sla.
+# critical = 7
+# high = 30
+# medium = 90
+# low = 180
+# Avviso su Telegram il giorno prima della scadenza (solo se le notifiche sono configurate).
+# avvisa = true
+
+[severita]
+# Gravita' cambiata per una regola: "strumento/regola", "regola" o "strumento/*". Resta una nota nel risultato.
+# "ruff/E501" = "info"
 
 [complexity]
 # Funzioni Python con complessita' ciclomatica superiore vengono segnalate.
@@ -132,6 +164,11 @@ online = false
 # Segreti verificati: trufflehog chiede ai servizi (GitHub, AWS, Slack...) se i segreti trovati funzionano
 # ancora. Manda loro i segreti: spento per impostazione predefinita, mai con --untrusted.
 # enabled = true
+
+[gitleaks]
+# Per un segreto gia' inviato al remoto, chiede a GitHub (gh autenticato, solo il nome owner/repo) se il
+# repository e' pubblico: allora la chiave va revocata subito. Mai con --untrusted.
+# online = true
 
 [trivy]
 # Immagini Docker gia' costruite da analizzare con trivy image (pacchetti del sistema e delle librerie
@@ -170,6 +207,12 @@ days = 180
 # Dove gira il programma: "internet" (raggiungibile dalla rete) o "locale" (solo su questo computer). Con "locale"
 # gli avvisi delle dipendenze attaccabili solo dalla rete scendono di un gradino, con il perche'.
 # esposto = "locale"
+
+[ambiente]
+# Gli strumenti lanciati (e i collaudi, i build.rs, i plugin) non ricevono le variabili con nomi da segreto
+# (*TOKEN*, *SECRET*, *PASSWORD*, *_KEY, AWS_*, DATABASE_URL...). Quelle che servono ai collaudi del progetto
+# si nominano qui; mai con --untrusted.
+# passa = ["DATABASE_URL"]
 
 # Esempio di soppressione: il motivo e' obbligatorio e compare nel report.
 # [[suppress]]
@@ -213,6 +256,14 @@ class Config:
     gate_fail_on: str | None = None
     gate_only_new: bool = False
     gate_fail_on_tool_error: bool = False
+    gate_fail_on_sla: bool = False         # il gate fallisce con un problema di sicurezza fuori SLA
+    gate_require: list[str] = field(default_factory=list)  # strumenti che devono girare, se no esito negativo
+    sla_attivo: bool = True
+    sla_giorni: dict[str, int] = field(default_factory=lambda: dict(SLA_PREDEFINITI))
+    sla_avvisa: bool = True                # avviso su Telegram il giorno prima (solo se Telegram e' configurato)
+    severita: dict[str, str] = field(default_factory=dict)  # [severita] "ruff/E501" = "info"
+    gitleaks_online: bool = False          # chiede a GitHub (gh) se il repository e' pubblico
+    basi: list[str] = field(default_factory=list)  # da dove viene la configurazione (extends, ramo di destinazione)
     complexity_threshold: int = 15
     types_check_untyped: bool = True
     deps_online: bool = False
@@ -243,6 +294,7 @@ class Config:
     spotbugs_classes: list[str] = field(default_factory=list)
     spotbugs_plugin: str | None = None
     plugin: list = field(default_factory=list)  # [[plugin]]: tcv.plugin.Dichiarazione, solo se il progetto e' fidato
+    ambiente_passa: list[str] = field(default_factory=list)  # variabili segrete da far arrivare agli strumenti
     source: Path | None = None
     warnings: list[str] = field(default_factory=list)
     # Strumenti chiesti per nome (--only, strumenti=...): quelli spenti di default partono lo stesso.
@@ -256,7 +308,12 @@ class Config:
                      "jobs": self.jobs, "untrusted": self.untrusted},
             "semgrep": {"config": self.semgrep_config, "bundled_rules": self.bundled_rules},
             "gate": {"fail_on": self.gate_fail_on, "only_new": self.gate_only_new,
-                     "fail_on_tool_error": self.gate_fail_on_tool_error},
+                     "fail_on_tool_error": self.gate_fail_on_tool_error, "fail_on_sla": self.gate_fail_on_sla,
+                     "require": self.gate_require},
+            "sla": {"attivo": self.sla_attivo, "avvisa": self.sla_avvisa, **self.sla_giorni},
+            "severita": dict(self.severita),
+            "gitleaks": {"online": self.gitleaks_online},
+            "basi": list(self.basi),
             "complexity": {"threshold": self.complexity_threshold},
             "types": {"check_untyped": self.types_check_untyped, "pyright": self.types_pyright},
             "dependencies": {"online": self.deps_online, "licenze_online": self.licenze_online},
@@ -279,6 +336,7 @@ class Config:
                           "fino_alla_correzione": s.fino_alla_correzione}
                          for s in self.suppressions],
             "plugin": [{"nome": d.nome, "comando": d.comando, "formato": d.formato} for d in self.plugin],
+            "ambiente": {"passa": self.ambiente_passa},
             "warnings": self.warnings,
         }
 
@@ -291,6 +349,8 @@ def _suggest(word: str, options) -> str:
 def _unknown_keys(data: dict) -> list[str]:
     out = []
     for section, body in data.items():
+        if section in TOP_LEVEL or section == "severita":
+            continue
         if section not in KNOWN_KEYS:
             out.append(f"{CONFIG_FILENAME}: sezione sconosciuta [{section}], ignorata"
                        + _suggest(section, KNOWN_KEYS))
@@ -346,20 +406,163 @@ def read_toml(path: Path) -> dict:
             raise ValueError(f"{path.name} non valido: {exc}") from exc
 
 
-def load_config(root: Path, untrusted: bool = False,
-                env: Mapping[str, str] | None = None) -> Config:
-    """Read `.tcv.toml`, then apply the TCV_* environment variables.
+# ---------------------------------------------------------------- da dove si legge la configurazione
+class Fonte:
+    """Un .tcv.toml da leggere: un file sul disco, oppure un file in un riferimento git (il ramo di destinazione
+    di una pull request), letto con `git show RIF:./percorso` dalla cartella del progetto."""
 
-    With `untrusted` the settings that would run code or write outside the
-    project are ignored (and listed in the warnings): a downloaded project
-    could otherwise run any command through `[tests] command`.
+    def __init__(self, percorso: Path, rif: str | None = None, cartella: Path | None = None):
+        self.percorso, self.rif, self.cartella = percorso, rif, cartella
+
+    def __str__(self) -> str:
+        return f"{self.rif}:{self.percorso.as_posix()}" if self.rif else str(self.percorso)
+
+    def testo(self) -> str | None:
+        if self.rif is None:
+            if not self.percorso.is_file():
+                return None
+            if self.percorso.stat().st_size > MAX_CONFIG_BYTES:
+                raise ValueError(f"{self.percorso.name}: file troppo grande")
+            return self.percorso.read_text(encoding="utf-8")
+        return testo_in_git(self.cartella or Path("."), self.rif, self.percorso.as_posix())
+
+    def vicino(self, valore: str) -> Fonte:
+        """Il file di extends: `tcv:nome` (le basi nella cartella di TCV), un percorso assoluto, o un percorso
+        relativo a questo file (nello stesso riferimento git, se viene da li')."""
+        if valore.startswith("tcv:"):
+            nome = valore[4:]
+            if not re.fullmatch(r"[\w.-]{1,80}", nome) or nome.startswith("."):
+                raise ValueError(f"extends: {valore!r}: dopo tcv: va il nome di una base (lettere, cifre, . _ -)")
+            return Fonte(cartella_basi() / f"{nome}.tcv.toml")
+        p = Path(valore).expanduser()
+        if p.is_absolute():
+            return Fonte(p)
+        if self.rif is not None:  # nel riferimento: relativo alla cartella del file, senza uscire dal repository
+            dentro = (self.percorso.parent / p).as_posix()
+            if dentro.startswith("../") or "/../" in dentro:
+                raise ValueError(f"extends: {valore!r} esce dal repository")
+            return Fonte(Path(dentro), self.rif, self.cartella)
+        return Fonte((self.percorso.parent / p).resolve())
+
+
+def cartella_basi() -> Path:
+    from tcv import luoghi
+    return luoghi.base() / "basi"
+
+
+def testo_in_git(cartella: Path, rif: str, percorso: str) -> str | None:
+    """Un file com'e' in un riferimento git (None se li' non c'e'). Errore se il riferimento non esiste."""
+    from tcv.runner import run, which
+    git = which("git")
+    if not git:
+        raise ValueError("serve git per leggere la configurazione da un riferimento")
+    if not re.fullmatch(r"[\w./@{}^~+-]{1,200}", rif) or rif.startswith("-"):
+        raise ValueError(f"riferimento git non valido: {rif!r}")
+    if run([git, "rev-parse", "--verify", "--quiet", f"{rif}^{{commit}}"], cwd=cartella, timeout=60).returncode != 0:
+        raise ValueError(f"riferimento git sconosciuto: {rif}")
+    res = run([git, "show", f"{rif}:./{percorso}"], cwd=cartella, timeout=60)
+    if res.returncode != 0:
+        return None
+    if len(res.stdout.encode("utf-8")) > MAX_CONFIG_BYTES:
+        raise ValueError(f"{percorso}: file troppo grande")
+    return res.stdout
+
+
+def tracciato(cartella: Path, nome: str) -> bool | None:
+    """Il file e' nel repository git (True), fuori (False: scritto qui, da chi usa TCV), o non si sa (None)."""
+    from tcv.runner import run, which
+    git = which("git")
+    if not git or not (cartella / nome).exists():
+        return None
+    res = run([git, "ls-files", "--error-unmatch", "--", nome], cwd=cartella, timeout=60)
+    if res.returncode == 0:
+        return True
+    dentro = run([git, "rev-parse", "--is-inside-work-tree"], cwd=cartella, timeout=60)
+    return False if dentro.returncode == 0 and dentro.stdout.strip() == "true" else None
+
+
+def _unisci(base: dict, sopra: dict) -> dict:
+    """La configurazione `sopra` su `base`: le sezioni si uniscono chiave per chiave (vince sopra); le liste di
+    tabelle ([[suppress]], [[plugin]]) si sommano."""
+    out = dict(base)
+    for k, v in sopra.items():
+        if k in ("suppress", "plugin") and isinstance(v, list) and isinstance(out.get(k), list):
+            out[k] = out[k] + v
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _unisci(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def leggi_con_basi(fonte: Fonte, catena: list[str] | None = None) -> tuple[dict, list[str]]:
+    """Il .tcv.toml di `fonte` con le sue basi (extends), e l'elenco dei file letti (dal piu' generale)."""
+    catena = list(catena or [])
+    if str(fonte) in catena:
+        raise ValueError(f"extends: giro di basi ({' -> '.join(catena + [str(fonte)])})")
+    if len(catena) > MAX_BASI:
+        raise ValueError(f"extends: piu' di {MAX_BASI} basi una dentro l'altra")
+    testo = fonte.testo()
+    if testo is None:
+        if catena:
+            raise ValueError(f"extends: {fonte} non trovato")
+        return {}, []
+    try:
+        data = tomllib.loads(testo)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{fonte} non valido: {exc}") from exc
+    sopra = data.pop("extends", None)
+    if sopra in (None, ""):
+        return data, [str(fonte)]
+    if not isinstance(sopra, str):
+        raise ValueError(f"{fonte}: extends deve essere un testo (un percorso o tcv:nome)")
+    base, lette = leggi_con_basi(fonte.vicino(sopra), catena + [str(fonte)])
+    return _unisci(base, data), lette + [str(fonte)]
+
+
+def fonte_fidata(root: Path, base: str | None) -> tuple[Fonte | None, str]:
+    """Da dove prendere la configurazione di un progetto non fidato, e perche'. Il .tcv.toml del progetto vale solo
+    se non e' nel repository (scritto qui da chi usa TCV): una pull request potrebbe cambiarlo per togliere
+    regole, escludere cartelle, abbassare la soglia o sopprimere i propri problemi."""
+    if base:
+        p = Path(base).expanduser()
+        if p.is_file():
+            return Fonte(p.resolve()), f"file indicato {p}"
+        return Fonte(Path(CONFIG_FILENAME), base, root), f"il .tcv.toml del riferimento {base}"
+    if (root / CONFIG_FILENAME).is_file() and tracciato(root, CONFIG_FILENAME) is False:
+        return Fonte(root / CONFIG_FILENAME), "il .tcv.toml scritto qui (non e' nel repository)"
+    comune = cartella_basi() / "base.tcv.toml"
+    if comune.is_file():
+        return Fonte(comune), "la base comune di TCV (basi/base.tcv.toml)"
+    return None, "i valori predefiniti"
+
+
+def load_config(root: Path, untrusted: bool = False,
+                env: Mapping[str, str] | None = None, base: str | None = None) -> Config:
+    """Read `.tcv.toml` (with its `extends`), then apply the TCV_* environment variables.
+
+    With `untrusted` the project's own `.tcv.toml` is not read when it comes from the repository: the settings
+    come from `base` (a file or a git reference, e.g. the target branch of a pull request), else from the common
+    base of TCV, else the defaults. On top of that the settings that would run code or write outside the
+    project are ignored (and listed in the warnings): a downloaded project could otherwise run any command
+    through `[tests] command`.
     """
+    env = os.environ if env is None else env
     path = root / CONFIG_FILENAME
-    data = read_toml(path) if path.is_file() else {}
+    gia_non_fidato = untrusted or _truthy("TCV_UNTRUSTED", (env.get("TCV_UNTRUSTED") or "false").strip() or "false")
+    avvisi = []
+    if gia_non_fidato:
+        fonte, perche = fonte_fidata(root, base)
+        data, lette = leggi_con_basi(fonte) if fonte else ({}, [])
+        if path.is_file() and (fonte is None or fonte.percorso != path):
+            avvisi.append(f"progetto non fidato: {CONFIG_FILENAME} del progetto non usato; configurazione da {perche}")
+    else:
+        data, lette = leggi_con_basi(Fonte(path))
     cfg = _from_dict(data)
-    if path.is_file():
-        cfg.source = path
-    apply_env(cfg, os.environ if env is None else env)
+    cfg.warnings = avvisi + cfg.warnings
+    cfg.basi = lette
+    cfg.source = path if lette and lette[-1] == str(path) else None
+    apply_env(cfg, env)
     dichiarati = list(cfg.plugin)
     if untrusted:
         cfg.untrusted = True
@@ -390,6 +593,7 @@ def _from_dict(data: dict) -> Config:
     mutation = data.get("mutation", {})
     links = data.get("links", {})
     todo = data.get("todo", {})
+    sla = data.get("sla", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
         tests_cmd = tests_cmd.split()
@@ -422,6 +626,13 @@ def _from_dict(data: dict) -> Config:
         gate_fail_on=fail_on,
         gate_only_new=bool(gate.get("only_new", False)),
         gate_fail_on_tool_error=bool(gate.get("fail_on_tool_error", False)),
+        gate_fail_on_sla=bool(gate.get("fail_on_sla", False)),
+        gate_require=[r.lower() for r in _str_list(gate.get("require", []), "[gate].require")],
+        sla_attivo=bool(sla.get("attivo", True)),
+        sla_avvisa=bool(sla.get("avvisa", True)),
+        sla_giorni=_sla_giorni(sla),
+        severita=_severita(data.get("severita", {})),
+        gitleaks_online=bool(data.get("gitleaks", {}).get("online", False)),
         complexity_threshold=_int(complexity.get("threshold", 15), "[complexity].threshold", 1, 1000),
         types_check_untyped=bool(types.get("check_untyped", True)),
         types_pyright=bool(types.get("pyright", False)),
@@ -450,8 +661,42 @@ def _from_dict(data: dict) -> Config:
         spotbugs_classes=_str_list(spot.get("classes", []), "[spotbugs].classes"),
         spotbugs_plugin=spot.get("findsecbugs_jar") or None,
         plugin=_plugin(data.get("plugin")),
+        ambiente_passa=_nomi_variabili(data.get("ambiente", {}).get("passa", []), "[ambiente].passa"),
         warnings=[w for w in _unknown_keys(data) if not w.startswith(f"{CONFIG_FILENAME}: chiave sconosciuta [plugin]")],
     )
+
+
+def _sla_giorni(sla: dict) -> dict[str, int]:
+    """I giorni per gravita' ([sla]); 0 = nessuna scadenza per quella gravita'."""
+    giorni = {}
+    for sev in SEVERITIES:
+        if sev in sla or sev in SLA_PREDEFINITI:
+            n = _int(sla.get(sev, SLA_PREDEFINITI.get(sev, 0)), f"[sla].{sev}", 0, 3650)
+            if n:
+                giorni[sev] = n
+    return giorni
+
+
+def _severita(voci) -> dict[str, str]:
+    """[severita]: regola (strumento/regola, regola, strumento/*) -> gravita'."""
+    if not isinstance(voci, dict):
+        raise ValueError(f"{CONFIG_FILENAME}: [severita] deve essere una tabella \"regola\" = \"gravita'\"")
+    out = {}
+    for regola, sev in voci.items():
+        if not isinstance(sev, str) or sev.lower() not in SEVERITIES:
+            raise ValueError(f"{CONFIG_FILENAME}: [severita].{regola} deve essere uno tra {', '.join(SEVERITIES)}")
+        if not str(regola).strip() or len(str(regola)) > 200:
+            raise ValueError(f"{CONFIG_FILENAME}: [severita]: regola vuota o troppo lunga")
+        out[str(regola).strip()] = sev.lower()
+    return out
+
+
+def _nomi_variabili(value, what: str) -> list[str]:
+    nomi = _str_list(value, what)
+    for n in nomi:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", n):
+            raise ValueError(f"{what}: {n!r} non e' il nome di una variabile d'ambiente")
+    return nomi
 
 
 def _plugin(voci) -> list:
@@ -484,6 +729,8 @@ def apply_env(cfg: Config, env: Mapping[str, str]) -> None:
         cfg.gate_only_new = _truthy("TCV_ONLY_NEW", v)
     if (v := get("TCV_FAIL_ON_TOOL_ERROR")) is not None:
         cfg.gate_fail_on_tool_error = _truthy("TCV_FAIL_ON_TOOL_ERROR", v)
+    if (v := get("TCV_FAIL_ON_SLA")) is not None:
+        cfg.gate_fail_on_sla = _truthy("TCV_FAIL_ON_SLA", v)
     if (v := get("TCV_JOBS")) is not None:
         cfg.jobs = _int(v, "TCV_JOBS", 1, 64)
     if (v := get("TCV_TIMEOUT")) is not None:
@@ -530,6 +777,12 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.deps_online:         # registri, EPSS, KEV, deps.dev con i nomi scelti da un progetto di altri
         ignored.append("[dependencies].online")
         cfg.deps_online = False
+    if cfg.gitleaks_online:  # nome del repository a GitHub per un progetto di altri
+        ignored.append("[gitleaks].online")
+        cfg.gitleaks_online = False
+    if cfg.ambiente_passa:  # darebbe i segreti della persona al codice di altri
+        ignored.append("[ambiente].passa")
+        cfg.ambiente_passa = []
     if ignored:
         cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
                             f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")

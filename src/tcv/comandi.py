@@ -270,7 +270,7 @@ def _carica_risultati(ctx: Contesto) -> list[dict]:
     return [voce_risultato(f) for f in data.get("findings", []) if f.get("fingerprint")]
 
 
-_CAMPI_VERDETTO = ("verdict", "reason", "severity", "fix", "reviewer", "date")
+_CAMPI_VERDETTO = ("verdict", "reason", "severity", "fix", "reviewer", "date", "scade")
 
 
 def _carica_verdetti(ctx: Contesto) -> list[dict]:
@@ -540,7 +540,8 @@ def _scrivi(path: Path, testo: str) -> None:
 def _verdetti_su_disco(ctx: Contesto) -> str:
     reviews = []
     for r in ctx.stato["verdetti"]:
-        voce = {"fingerprint": r["id"], **{k: r.get(k) for k in _CAMPI_VERDETTO}}
+        voce = {"fingerprint": r["id"], **{k: r.get(k) for k in _CAMPI_VERDETTO
+                                           if k != "scade" or r.get("scade")}}
         if r.get("nome") and r["nome"] != r["id"]:
             voce["label"] = r["nome"]
         reviews.append(voce)
@@ -811,7 +812,7 @@ def _risultati_elenco(ctx, p):
     if p.get("percorso"):
         cose = [f for f in cose if str(f.get("path") or "").startswith(p["percorso"].replace("\\", "/"))]
     if p.get("nuovi"):
-        cose = [f for f in cose if f.get("baseline") == "new"]
+        cose = [f for f in cose if f.get("baseline") in ("new", "tornato")]
     if p.get("da_rivedere"):
         cose = [f for f in cose if f.get("status") == "active" and not f.get("review")]
     if p.get("raggruppa"):
@@ -919,14 +920,18 @@ def _risultati_esporta(ctx, p):
         return {"text": "esportato niente: nessuna scansione (prima «scansioni.esegui»)",
                 "data": {"file": []}}
 
+    cartella = f"{REPORT_DIR}/condividi" if p.get("senza_percorsi") else REPORT_DIR
+
     def scrivi(c):
         from tcv.cli import write_outputs
         from tcv.engine import ScanResult
-        return write_outputs(ScanResult.from_report(c.report), c.dati / REPORT_DIR, formati)
+        result = ScanResult.from_report(c.report, root=c.dati)
+        result.senza_percorsi = bool(p.get("senza_percorsi"))
+        return write_outputs(result, c.dati / cartella, formati)
 
     ctx.file_nuovi.append(scrivi)
-    file = [f"{REPORT_DIR}/{_NOMI_FILE[f]}" for f in formati]
-    return {"text": f"esportati risultati {', '.join(formati)} in {REPORT_DIR}/", "data": {"file": file}}
+    file = [f"{cartella}/{_NOMI_FILE[f]}" for f in formati]
+    return {"text": f"esportati risultati {', '.join(formati)} in {cartella}/", "data": {"file": file}}
 
 
 _NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md", "pr": "report-pr.md",
@@ -1060,7 +1065,7 @@ def _dinamica_nel_report(ctx, cid: str, run_, findings, caso, testo: str) -> dic
     def scrivi(c):
         from tcv.cli import write_outputs
         from tcv.engine import ScanResult
-        out = write_outputs(ScanResult.from_report(c.report), c.dati / REPORT_DIR, ["json", "html"])
+        out = write_outputs(ScanResult.from_report(c.report, root=c.dati), c.dati / REPORT_DIR, ["json", "html"])
         if caso:
             path = c.dati / REPORT_DIR / "fuzz" / Path(caso[0]).name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1130,6 +1135,40 @@ def _scansioni_fuzz(ctx, p):
                                 f"eseguito fuzzing {p['funzione']} secondi={secondi}")
 
 
+def _scansioni_api(ctx, p):
+    from tcv import dinamica
+
+    esempi, minuti = p.get("esempi", 50), p.get("minuti", 5)
+    if not 1 <= esempi <= dinamica.ESEMPI_MAX:
+        raise ErroreComando(f"scansioni.api: esempi: given {esempi}, accepted: da 1 a {dinamica.ESEMPI_MAX}", "esempi")
+    if not 1 <= minuti <= 60:
+        raise ErroreComando(f"scansioni.api: minuti: given {minuti}, accepted: da 1 a 60", "minuti")
+    if p.get("indirizzo"):
+        try:
+            dinamica.controlla_indirizzo(p["indirizzo"])
+        except dinamica.ErroreDinamica:
+            raise ErroreComando(f"scansioni.api: indirizzo: given {_json(p['indirizzo'])}, accepted: un indirizzo "
+                                "http:// o https:// completo", "indirizzo") from None
+    try:
+        schema = dinamica.controlla_api(p["schema"], p.get("indirizzo"), esempi, minuti, bool(p.get("remoto")),
+                                        ctx.dati)
+    except dinamica.ErroreDinamica as exc:
+        parametro = ("remoto" if "remoto" in str(exc) else "indirizzo" if "serve l'indirizzo" in str(exc)
+                     else "schema")
+        raise ErroreComando(f"scansioni.api: {parametro}: given {_json(p.get(parametro))}, accepted: {exc}",
+                            parametro) from None
+    if p.get("mostra"):
+        cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path("<cartella provvisoria>"))
+        return {"text": "mostrato comando " + " ".join(cmd) + ": niente lanciato", "data": {"comando": cmd}}
+    try:
+        run_, findings = dinamica.api(ctx.dati, p["schema"], p.get("indirizzo"), esempi, minuti,
+                                      bool(p.get("remoto")))
+    except dinamica.ErroreDinamica as exc:
+        raise ErroreComando(f"scansioni.api: {exc}") from None
+    return _dinamica_nel_report(ctx, "scansioni.api", run_, findings, None,
+                                f"eseguita prova delle API {p.get('indirizzo') or p['schema']}")
+
+
 def _scansioni_elenco(ctx, p):
     return _lista(ctx.lista("scansioni"), CAMPI_SCANSIONI)
 
@@ -1190,9 +1229,15 @@ def _verdetti_aggiungi(ctx, p):
     if not motivo:
         raise ErroreComando(f"verdetti.aggiungi: motivo: given {_json(p['motivo'])}, accepted: un motivo non vuoto",
                             "motivo")
+    scade = (p.get("scade") or "").strip() or None
+    if scade is not None:
+        from tcv.review import valida_scadenza
+        if not valida_scadenza(scade):
+            raise ErroreComando(f"verdetti.aggiungi: scade: given {_json(p['scade'])}, accepted: una data AAAA-MM-GG "
+                                "o una versione del progetto (es. 2.0)", "scade")
     voce, nuovo = _salva_verdetto(ctx, {"fingerprint": f["id"], "verdict": p["verdetto"], "reason": motivo,
                                         "severity": p.get("gravita"), "fix": p.get("correzione"),
-                                        "reviewer": p.get("revisore")}, f["nome"])
+                                        "reviewer": p.get("revisore"), "scade": scade}, f["nome"])
     ctx.ultimo = f["id"]
     fatto = "aggiunto" if nuovo else "cambiato"
     return {"text": f'{fatto} {f["id"][:8]} "{f["nome"]}" {p["verdetto"]}', "ids": [f["id"]], "data": voce}
@@ -1862,9 +1907,13 @@ definisci("risultati.attestato", summary="attestato di verifica da stampare per 
                "con le versioni, impronte SHA-256 di report.json e sbom.cdx.json; si stampa o si salva in PDF")
 definisci("risultati.esporta", summary="riscrive il report dell'ultima scansione in altri formati",
           params={"formati": {"type": "string", "help": "separati da virgola: html, md, sarif, review, json, "
-                                                            "dashboard, vex (default: html,md)"}},
+                                                            "dashboard, vex (default: html,md)"},
+                  "senza_percorsi": {"type": "boolean",
+                                     "help": "da dare ad altri: senza i percorsi assoluti delle cartelle, in "
+                                             f"{REPORT_DIR}/condividi/"}},
           example={"formati": "md,sarif"}, run=_risultati_esporta,
-          notes=f"scrive in {REPORT_DIR}/; non rifà la scansione")
+          notes=f"scrive in {REPORT_DIR}/; non rifà la scansione. I segreti negli estratti di codice e nei messaggi "
+                "sono gia' coperti in ogni report.")
 definisci("risultati.chiedi", summary="una domanda in italiano sui risultati, con la risposta di Claude",
           params={"domanda": {"type": "string", "required": True,
                               "help": "es. quali problemi gravi ci sono nei file di rete?"},
@@ -1943,6 +1992,23 @@ definisci("scansioni.fuzz", summary="prova una funzione Python di lettura dati c
                "installato nell'ambiente del progetto (pip install atheris). Un'eccezione non prevista, un dato che "
                "blocca la funzione oltre 10 secondi o le fa usare piu' di 2 GB diventano risultati dello strumento "
                f"fuzz nel report; il dato che lo riproduce va in {REPORT_DIR}/fuzz/. Non entra nello storico.")
+definisci("scansioni.api", summary="prova un'API in funzione dal suo schema OpenAPI con Schemathesis",
+          params={
+              "schema": {"type": "string", "required": True,
+                         "help": "indirizzo dello schema (es. http://127.0.0.1:8000/openapi.json) o file nel progetto"},
+              "indirizzo": {"type": "string", "help": "indirizzo dell'API; serve se lo schema e' un file"},
+              "esempi": {"type": "integer", "help": "richieste costruite per operazione (default 50, da 1 a 1000)"},
+              "minuti": {"type": "integer", "help": "tempo massimo (default 5, da 1 a 60)"},
+              "remoto": {"type": "boolean", "help": "permette un indirizzo che non e' questo computer"},
+              "mostra": {"type": "boolean", "help": "mostra il comando che lancerebbe, senza lanciarlo"},
+          },
+          example={"schema": "http://127.0.0.1:8000/openapi.json", "mostra": True}, run=_scansioni_api,
+          notes="L'API deve essere gia' avviata (TCV non la avvia). Le richieste di prova, anche sbagliate apposta, "
+               "possono scrivere o cancellare dati: solo un'app propria in prova; un indirizzo che non e' "
+               "localhost vuole remoto=true. Mai per un progetto non fidato. Serve Schemathesis (pip install "
+               "schemathesis in un ambiente a parte; TCV lo cerca anche in <strumenti>/schemathesis/venv). Errori "
+               "500, risposte fuori schema, stati non documentati e autenticazione ignorata entrano nel report come "
+               "strumento api, al posto di quelli della volta prima. Non entra nello storico.")
 definisci("scansioni.list", summary="le scansioni registrate, dalla piu' vecchia",
           params={}, example={}, run=_scansioni_elenco, read=True, fields=CAMPI_SCANSIONI,
           notes="nome = data della scansione (UTC)")
@@ -1967,6 +2033,8 @@ definisci("verdetti.aggiungi", summary="decide se un risultato e' un problema re
               "gravita": {"type": "string", "values": _SEV, "help": "gravità corretta, se diversa"},
               "correzione": {"type": "string", "help": "correzione proposta"},
               "revisore": {"type": "string", "help": "chi ha deciso"},
+              "scade": {"type": "string", "help": "fino a quando vale: una data AAAA-MM-GG o una versione del "
+                                                  "progetto; poi il risultato torna da rivedere"},
           },
           example={"risultato": "9e6e6d85", "verdetto": "false_positive",
                    "motivo": "la colonna viene da un elenco fisso"},
@@ -2191,6 +2259,28 @@ def riassunto(ctx: Contesto) -> dict:
         "engine": None,
         "last_event": _ultimo_evento(_righe_eventi(ctx.dati)),
     }
+
+
+def in_scadenza(ctx: Contesto) -> list[dict]:
+    """Soppressioni, verdetti e commenti tcv: ignore che scadono entro 10 giorni: dai file di adesso (soppressioni
+    e verdetti) e dall'ultimo report (commenti nel codice, che servirebbe rileggere tutto il progetto)."""
+    import tomllib
+
+    from tcv import scadenze
+    from tcv.eta import oggi_locale
+    oggi = oggi_locale()
+    voci = []
+    if ".tcv.toml" not in ctx.rotti and ctx.stato["toml"]:
+        from tcv.config import _from_dict
+        try:
+            voci += scadenze.soppressioni_vicine(_from_dict(tomllib.loads(ctx.stato["toml"])), oggi)
+        except (ValueError, tomllib.TOMLDecodeError):
+            pass
+    voci += scadenze.verdetti_vicini({v["id"]: v for v in ctx.stato["verdetti"]}, oggi)
+    for v in (ctx.report or {}).get("in_scadenza") or []:
+        if isinstance(v, dict) and v.get("cosa") == "commento" and scadenze.entro(v.get("scade"), oggi):
+            voci.append(v)
+    return scadenze.ordina(voci, oggi)
 
 
 def righe_stato(ctx: Contesto) -> list[str]:

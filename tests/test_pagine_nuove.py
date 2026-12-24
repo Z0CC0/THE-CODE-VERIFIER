@@ -218,6 +218,7 @@ def _dal_sorgente() -> tuple[dict[str, set[str]], dict[str, list[str]]]:
 # Gli id che il sorgente non dice da solo: costruiti da elenchi di altri moduli o da valori scelti a run time.
 MANUALI = {
     "secrets": lambda: {r for r, *_ in secrets.KNOWN} | {"generic-secret"},
+    "api": lambda: set(tcv.dinamica.REGOLE_API),  # le famiglie dei controlli di Schemathesis
     "dependencies": lambda: {f"license-{f.lower().replace(' ', '-')}" for _, f, _ in deps._COPYLEFT},
     "flow": lambda: {f"external-to-{k}" for k in flow.SEVERITY},
     "flow-js": lambda: {f"external-to-{k}" for k in flow_js.SEVERITY},
@@ -237,7 +238,7 @@ SCELTI_DA_TCV = {
         ("https://esempio.it", "404"), ("file:///a.md", "fragment not found"), ("file:///a.md", "file not found"),
         ("file:///a", "altro"))},
 }
-INTERNI = {t.name for t in builtin_tools() if t.builtin} | {"flow-js", "fuzz"}
+INTERNI = {t.name for t in builtin_tools() if t.builtin} | {"flow-js", "fuzz", "api"}
 
 
 def _senza_pagina(strumento: str, ids: set[str]) -> list[str]:

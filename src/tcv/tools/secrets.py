@@ -109,6 +109,61 @@ def check_line(line: str, bare_values: bool = False) -> tuple[str, str, Severity
     return None
 
 
+MASCHERA = "***"
+# Il corpo di una chiave in formato PEM (le righe tra BEGIN e END): solo caratteri base64, niente spazi.
+_CORPO_PEM = re.compile(r"^\s*[A-Za-z0-9+/]{40,}={0,2}\s*$")
+
+
+def _copri(valore: str) -> str:
+    """I primi caratteri dei token lunghi restano (dicono di che tipo sono, non bastano a usarli)."""
+    return valore[:4] + MASCHERA if len(valore) >= 20 else MASCHERA
+
+
+def _vero_noto(rule: str, valore: str) -> bool:
+    """Lo stesso giudizio di check_line su un valore trovato da un formato noto."""
+    if rule == "password-in-url":
+        return not (_PLACEHOLDER.search(valore) or valore.lower() in ("postgres", "pass", "admin", "user", "root"))
+    return not (re.search(r"EXAMPLE|(.)\1{7}", valore) or entropy(valore) < 3.0)
+
+
+def maschera(testo: str, bare_values: bool = False) -> str:
+    """Il testo con i segreti coperti, per gli estratti di codice e i messaggi che finiscono nei report: una chiave
+    nella riga accanto a un altro risultato non deve arrivare in report.html, report.json o nel SARIF. Le stesse
+    regole di check_line: formati noti (si vede l'inizio del token) e assegnazioni con un valore che sembra casuale."""
+    if not testo:
+        return testo
+    if _CORPO_PEM.match(testo):
+        return MASCHERA
+    pezzi: list[tuple[int, int, int, str]] = []  # (inizio, prima i formati noti, fine, al posto di)
+    for rule, _label, hint, pattern in KNOWN:
+        if hint not in testo or not pattern.groups:
+            continue
+        for m in pattern.finditer(testo):
+            if _vero_noto(rule, m.group(1)):
+                pezzi.append((m.start(1), 0, m.end(1), MASCHERA if rule == "password-in-url" else _copri(m.group(1))))
+    for m in _GENERIC.finditer(testo):
+        gruppo = "quoted" if m.group("quoted") else ("bare" if bare_values and m.group("bare") else None)
+        if gruppo and not _NOT_A_SECRET.search(m.group("name")) and looks_random(m.group(gruppo)):
+            pezzi.append((m.start(gruppo), 1, m.end(gruppo), MASCHERA))
+    if not pezzi:
+        return testo
+    out, fine = [], 0
+    for a, _prima, b, nuovo in sorted(pezzi):
+        if a < fine:
+            continue  # due regole sullo stesso valore
+        out += [testo[fine:a], nuovo]
+        fine = b
+    return "".join(out) + testo[fine:]
+
+
+def valori_nudi(path: str | None) -> bool:
+    """Nei file .env e di configurazione un valore senza virgolette puo' essere un segreto."""
+    if not path:
+        return False
+    nome = PurePosixPath(path).name
+    return nome.startswith(".env") or PurePosixPath(path).suffix.lower() in _BARE_VALUES
+
+
 def _git_ignored(ctx: ProjectContext, paths: list[str]) -> set[str]:
     git = which("git")
     if not (ctx.is_git_repo and git and paths):
@@ -181,7 +236,7 @@ class Secrets(Tool):
                 continue
             if b"\0" in raw[:4096]:
                 continue  # binary
-            bare = name.startswith(".env") or ext in _BARE_VALUES
+            bare = valori_nudi(rel)
             for n, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
                 hit = check_line(line, bare) if len(line) <= MAX_LINE else None
                 if hit:

@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.7] - 2026-12-24
+
+### In breve
+
+Gruppo 9 del piano: probabili difetti e qualita'. Controlli che trovano difetti veri e non stile: pyright su richiesta accanto a mypy senza contare due volte, piu' regole ruff, i crash di Rust, le funzioni complesse senza collaudi, il mutation testing su richiesta, le migrazioni SQL che bloccano il database, i link rotti e i TODO dimenticati.
+
+- **Tipi** (42): nuovo strumento `pyright` (npm a parte), se il progetto lo configura o lo si chiede; senza configurazione scende di un gradino; con mypy lo stesso errore resta uno e pesa una volta. Non e' piu' veloce di mypy: per questo e' spento di default.
+- **Python** (43): 45 regole ruff di difetti scelte sui progetti veri (`__eq__` senza `__hash__`, rami identici, `open()` senza encoding...), spiegate in italiano. Su THE-QUANT, THE ATLAS, THE STUDIO e TCV: 4 risultati nuovi, tutti giusti.
+- **Rust** (44): clippy segnala `unwrap`, `expect`, `panic!`, `todo!` fuori dai collaudi, senza i casi innocui (`build.rs`, `.lock().unwrap()`, costanti) e senza il codice generato da Slint.
+- **Collaudi** (46, 47): nuovo strumento interno `copertura` (funzioni complesse mai eseguite dai collaudi, da `coverage.xml`/`lcov.info`, o mai nominate); `mutazioni` con mutmut o Stryker, solo su richiesta e mai con `--untrusted` (non provato dal vivo: nessun progetto li ha installati).
+- **SQL** (49): `squawk` dal catalogo con impronta: migrazioni PostgreSQL che bloccano tabelle.
+- **Documentazione** (51, 52): `lychee` dal catalogo con impronta, link e ancore rotti senza rete (3 veri in THE STUDIO, 1 in THE ATLAS); nuovo strumento interno `todo`, TODO e FIXME piu' vecchi di 180 giorni secondo git blame.
+- **Impostazioni**: `pyright`, `mutazioni`, `link_online`, `todo_giorni` nel registro dei comandi.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (559 verdi).
+
 ## [0.8.6] - 2026-12-24
 
 ### In breve

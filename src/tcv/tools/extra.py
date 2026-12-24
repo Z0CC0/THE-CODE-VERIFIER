@@ -81,15 +81,27 @@ class ShellCheck(Tool):
 _SC_SEV = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "info": Severity.LOW, "style": Severity.INFO}
 
 
+# Non sono difetti dello script: shellcheck non sa leggere quella shell (zsh, fish...) e lo dice.
+_SC_NON_ANALIZZATO = {1071, 1008}
+
+
 def parse_shellcheck(text, ctx):
     data = _load_json(text, {"comments": []})
     comments = data.get("comments", data) if isinstance(data, dict) else data
-    return [Finding(
-        tool="shellcheck", rule_id=f"SC{c.get('code')}", message=c.get("message", ""),
-        severity=_SC_SEV.get(c.get("level"), Severity.LOW), category=Category.BUG,
-        path=ctx.rel(c.get("file")), line=c.get("line"),
-        cwe=["CWE-78"] if c.get("code") in (2086, 2046, 2091) else [],
-    ) for c in comments]
+    out = []
+    for c in comments:
+        if c.get("code") in _SC_NON_ANALIZZATO:
+            out.append(Finding(
+                tool="shellcheck", rule_id=f"SC{c.get('code')}", severity=Severity.INFO, category=Category.QUALITY,
+                message="shellcheck non analizza questa shell (es. zsh): lo script non e' stato controllato",
+                path=ctx.rel(c.get("file")), line=c.get("line")))
+            continue
+        out.append(Finding(
+            tool="shellcheck", rule_id=f"SC{c.get('code')}", message=c.get("message", ""),
+            severity=_SC_SEV.get(c.get("level"), Severity.LOW), category=Category.BUG,
+            path=ctx.rel(c.get("file")), line=c.get("line"),
+            cwe=["CWE-78"] if c.get("code") in (2086, 2046, 2091) else []))
+    return out
 
 
 # ----------------------------------------------------------------- hadolint

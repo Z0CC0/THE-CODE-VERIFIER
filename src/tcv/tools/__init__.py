@@ -79,7 +79,8 @@ def builtin_tools() -> list[Tool]:
         # built-in
         Secrets(), Flow(), FlowJS(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(),
         Configurazioni(), Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(),
-        Discord(), Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(), Agenti(), Testo(), Compose(), Workflow(),
+        Discord(), Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(), Agenti(), Testo(),
+        Compose(), Workflow(),
         # project test suite (opt-in)
         Tests(), Mutazioni(),
     ]

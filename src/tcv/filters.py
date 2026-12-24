@@ -36,6 +36,23 @@ FRAMEWORK_MODULES: dict[str, tuple[str, ...]] = {
 }
 
 _ASSERT_RULES = {"B101", "S101"}
+# Difetti che al massimo bloccano o rallentano il programma: consumo di risorse, ReDoS, cicli e ricorsioni senza fine,
+# memoria non liberata, archivi compressi a bomba, stallo.
+CWE_BLOCCO = {"CWE-400", "CWE-770", "CWE-1333", "CWE-835", "CWE-674", "CWE-1050", "CWE-407", "CWE-405", "CWE-409",
+              "CWE-1176", "CWE-833", "CWE-401"}
+
+
+def solo_blocco(f: Finding) -> str | None:
+    """Perche' l'avviso tocca solo la disponibilita' (il programma si blocca o rallenta), o None: tutti i CWE sono di
+    quel tipo, o il vettore CVSS dice nessun danno a riservatezza e integrita' (C:N/I:N)."""
+    if f.cwe and set(f.cwe) <= CWE_BLOCCO:
+        return ", ".join(sorted(f.cwe))
+    v = f.cvss or ""
+    if v.startswith("CVSS:3") and "/C:N" in v and "/I:N" in v:
+        return "CVSS C:N/I:N"
+    if v.startswith("CVSS:4") and all(x in v for x in ("/VC:N", "/VI:N", "/SC:N", "/SI:N")):
+        return "CVSS VC:N/VI:N"
+    return None
 _WEAK_HASH_RULES = {"B303", "B324", "S303", "S324"}
 _WEAK_HASH_KEYWORDS = ("md5", "sha1", "insecure-hash", "weak-hash", "insecure-hash-algorithm")
 _TOKEN_SPLIT = re.compile(r"[.\-_/]")
@@ -61,9 +78,60 @@ def apply_config_suppressions(findings: list[Finding], cfg: Config, root=None) -
                 if passata:
                     f.notes.append(f"Soppressione di .tcv.toml {passata}: l'avviso e' tornato ({s.reason})")
                     continue
+                if s.fino_alla_correzione and f.fixed_in:
+                    f.notes.append(f"Soppressione di .tcv.toml decaduta: e' uscita la versione corretta "
+                                   f"{f.fixed_in} ({s.reason})")
+                    continue
                 f.suppress(f"regola soppressa in .tcv.toml: {s.reason}"
-                           + (f" (fino a {s.scade})" if s.scade else ""))
+                           + (f" (fino a {s.scade})" if s.scade else "")
+                           + (" (fino alla versione corretta)" if s.fino_alla_correzione else ""))
                 break
+
+
+def _ignorate_osv(root, files: list[str]) -> dict[str, list[tuple[str, str, str | None]]]:
+    """[[IgnoredVulns]] degli osv-scanner.toml del progetto: cartella -> [(id, motivo, scadenza)]. Come per
+    osv-scanner, un file vale per i file di dipendenze della sua cartella (non delle sottocartelle)."""
+    import tomllib
+    out: dict[str, list[tuple[str, str, str | None]]] = {}
+    for rel in files:
+        if rel.rsplit("/", 1)[-1] != "osv-scanner.toml":
+            continue
+        try:
+            dati = tomllib.loads((root / rel).read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        cartella = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        for v in dati.get("IgnoredVulns") or []:
+            if isinstance(v, dict) and v.get("id"):
+                fino = v.get("effectiveUntil") or v.get("ignoreUntil")
+                out.setdefault(cartella, []).append((str(v["id"]).upper(), str(v.get("reason") or "").strip(),
+                                                     str(fino)[:10] if fino else None))
+    return out
+
+
+def apply_osv_ignored(findings: list[Finding], ctx: ProjectContext) -> None:
+    """L'accettazione del rischio scritta per osv-scanner vale anche per gli stessi avvisi visti da trivy o
+    pip-audit: soppressi con il motivo, fino alla scadenza (effectiveUntil), poi tornano con una nota."""
+    from datetime import UTC, datetime
+    regole = _ignorate_osv(ctx.root, ctx.files)
+    if not regole:
+        return
+    oggi = datetime.now(UTC).date().isoformat()
+    for f in findings:
+        if f.category is not Category.DEPENDENCY or f.status is Status.SUPPRESSED or not f.path:
+            continue
+        cartella = f.path.rsplit("/", 1)[0] if "/" in f.path else ""
+        ids = {f.rule_id.upper(), *(a.upper() for a in f.aliases)}
+        for vid, motivo, fino in regole.get(cartella, []):
+            if vid not in ids:
+                continue
+            if fino and fino < oggi:
+                f.notes.append(f"Eccezione di osv-scanner.toml scaduta il {fino}: l'avviso e' tornato"
+                               + (f" ({motivo})" if motivo else ""))
+            else:
+                f.suppress("rischio accettato in osv-scanner.toml ([[IgnoredVulns]])"
+                           + (f": {motivo}" if motivo else "") + (f" (fino al {fino})" if fino else ""))
+            break
 
 
 def suppress_asserts_in_tests(findings: list[Finding], ctx: ProjectContext) -> None:
@@ -610,7 +678,13 @@ def explain_dependency_scope(findings: list[Finding], ctx: ProjectContext) -> No
             continue
         lock = ctx.root / f.path
         if solo_sviluppo(lock, f.package, f.version):
-            f.downgrade("serve solo allo sviluppo (devDependencies): non finisce nel programma che si distribuisce")
+            blocco = solo_blocco(f)
+            if blocco:  # chi lo sfrutta blocca o rallenta solo gli strumenti di chi sviluppa
+                f.downgrade(f"serve solo allo sviluppo e il difetto e' di tipo blocco o rallentamento ({blocco}): "
+                            "al massimo si ferma uno strumento sul computer di chi sviluppa",
+                            steps=f.severity.rank)
+            else:
+                f.downgrade("serve solo allo sviluppo (devDependencies): non finisce nel programma che si distribuisce")
             continue
         nome = f.path.rsplit("/", 1)[-1]
         if nome in ("package-lock.json", "pnpm-lock.yaml", "npm-shrinkwrap.json"):
@@ -623,6 +697,18 @@ def explain_dependency_scope(findings: list[Finding], ctx: ProjectContext) -> No
         if diretta and not _importato(ctx, f.package, ecosistema, cache):
             f.downgrade("dichiarata come dipendenza ma mai importata nel codice: la parte vulnerabile e' "
                         "difficile da raggiungere (resta da aggiornare)")
+
+
+def explain_exposure(findings: list[Finding], cfg: Config) -> None:
+    """[contesto] esposto = "locale": gli avvisi delle dipendenze attaccabili solo dalla rete (CVSS AV:N) scendono
+    di un gradino, perche' il programma non risponde alla rete."""
+    if cfg.esposto != "locale":
+        return
+    for f in findings:
+        if (f.category is Category.DEPENDENCY and f.cvss and "/AV:N" in f.cvss
+                and f.severity.rank > Severity.LOW.rank):
+            f.downgrade("il programma gira solo in locale ([contesto] esposto = \"locale\" in .tcv.toml) e "
+                        "l'avviso richiede un attacco dalla rete (CVSS AV:N)")
 
 
 def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> None:
@@ -639,6 +725,7 @@ def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> No
 
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg, ctx.root)
+    apply_osv_ignored(findings, ctx)
     mark_tests(findings, ctx)
     suppress_asserts_in_tests(findings, ctx)
     suppress_framework_mismatch(findings, ctx)
@@ -651,6 +738,7 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_generated(findings, ctx)
     explain_python_patterns(findings, ctx)
     explain_dependency_scope(findings, ctx)
+    explain_exposure(findings, cfg)
     explain_dependency_chain(findings, ctx)
     explain_python_compatibility(findings, ctx)
     downgrade_in_tests(findings, ctx)

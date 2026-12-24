@@ -80,9 +80,10 @@ def cmd_tools(args) -> int:
     return 0
 
 
-FORMATS = ("json", "html", "sarif", "md", "pr", "review", "sbom", "dashboard")
+FORMATS = ("json", "html", "sarif", "md", "pr", "review", "sbom", "dashboard", "vex")
 FILE_NAMES = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md",
-              "pr": "report-pr.md", "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html"}
+              "pr": "report-pr.md", "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html",
+              "vex": "report.openvex.json"}
 
 
 def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
@@ -91,6 +92,7 @@ def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
     from tcv.report import _atomic_write, write_html, write_json, write_markdown, write_markdown_pr
     from tcv.review import render_review_document
     from tcv.sarif import write_sarif
+    from tcv.vex import write_vex
 
     def write_sbom_file(result, path):
         from tcv.deps import collect, fill_licenses, write_sbom
@@ -112,7 +114,7 @@ def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
         return path
 
     writers = {"json": write_json, "html": write_html, "sarif": write_sarif, "md": write_markdown, "pr": write_markdown_pr,
-               "review": write_review, "sbom": write_sbom_file, "dashboard": write_dash}
+               "review": write_review, "sbom": write_sbom_file, "dashboard": write_dash, "vex": write_vex}
     out_dir.mkdir(parents=True, exist_ok=True)
     return [writers[fmt](result, out_dir / FILE_NAMES[fmt]) for fmt in formats]
 
@@ -1039,7 +1041,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
-    rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
+    rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard, vex (default: html,md)")
     rp.add_argument("--out", help="cartella di output (default: quella del report.json)")
     rp.set_defaults(func=cmd_report)
 

@@ -234,6 +234,10 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
             out += correzioni_codice.sensibili(root, [f for f in res.stdout.split("\0") if f], Correzione, note)
         else:
             note.append("file sensibili: non e' un repository git")
+    if vuole("dipendenze-senza-attesa"):
+        from tcv import correzioni_dipendenze
+        from tcv.tools.supplychain import controlla_attesa
+        out += correzioni_dipendenze.attese(root, controlla_attesa(ctx), Correzione, _righe, note)
     if vuole("vulnerable-dependency"):
         from tcv import correzioni_dipendenze
 

@@ -370,7 +370,8 @@ def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
         "file": bool(toml_text),
         **valori,
         "soppressioni": [{"posizione": i, "regola": s["rule"], "percorso": s["path"], "strumento": s["tool"],
-                          "motivo": s["reason"]} for i, s in enumerate(eff["suppress"])],
+                          "motivo": s["reason"], "fino_alla_correzione": bool(s.get("fino_alla_correzione"))}
+                         for i, s in enumerate(eff["suppress"])],
         "avvisi": list(eff["warnings"]),
         "hook": {"git": (ctx.dati / ".git").is_dir(), "installato": MARKER in testo,
                  "soglia": m.group(1) if MARKER in testo and m else None,
@@ -813,7 +814,50 @@ def _risultati_elenco(ctx, p):
         cose = [f for f in cose if f.get("baseline") == "new"]
     if p.get("da_rivedere"):
         cose = [f for f in cose if f.get("status") == "active" and not f.get("review")]
+    if p.get("raggruppa"):
+        cose = _per_pacchetto(cose)
     return _lista(cose, CAMPI_RISULTATI)
+
+
+def _dipendenze_controlla(ctx, p):
+    from tcv import controllo
+    try:
+        r = controllo.controlla(p["pacchetto"])
+    except controllo.PacchettoNonValido as e:
+        raise ErroreComando(f"dipendenze.controlla: pacchetto: given {_json(p['pacchetto'])}, expected "
+                            f"ecosistema:nome@versione (es. npm:lodash@4.17.21): {e}", "pacchetto") from None
+    return {"text": controllo.testo(r), "data": r}
+
+
+def _per_pacchetto(cose: list[dict]) -> list[dict]:
+    """Gli avvisi della stessa versione di un pacchetto in una voce sola, al posto del primo: id e gravita' del piu'
+    grave, nel messaggio quanti sono e la versione che li chiude tutti."""
+    from tcv.correzioni_dipendenze import gruppi
+    from tcv.models import Finding
+
+    oggetti = []
+    for c in cose:
+        if c.get("category") == "dependency" and c.get("package") and c.get("version"):
+            f = Finding.from_dict(c)
+            f.fingerprint = c["id"]
+            oggetti.append(f)
+    voce_di: dict[str, dict | None] = {}
+    for g in gruppi(oggetti, solo_attivi=False):
+        if g["avvisi"] < 2:
+            continue
+        primo = next(c for c in cose if c["id"] == g["peggiore"].fingerprint)
+        voce = {**primo, "message": g["frase"], "avvisi": g["avvisi"], "obiettivo": g["obiettivo"],
+                "nome": f"{g['pacchetto']} {g['versione']} {g['percorso']}"}
+        for m in g["membri"]:
+            voce_di[m.fingerprint or ""] = None
+        voce_di[primo["id"]] = voce
+    out = []
+    for c in cose:
+        if c["id"] not in voce_di:
+            out.append(c)
+        elif (scelta := voce_di[c["id"]]) is not None:
+            out.append(scelta)
+    return out
 
 
 def _risultati_leggi(ctx, p):
@@ -886,7 +930,7 @@ def _risultati_esporta(ctx, p):
 
 
 _NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md", "pr": "report-pr.md",
-              "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html"}
+              "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html", "vex": "report.openvex.json"}
 
 
 def _scansioni_esegui(ctx, p):
@@ -1419,7 +1463,7 @@ def _strumenti_scarica(ctx, p):
 REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato", "installazione-senza-versione",
                        "template-injection", "permessi-workflow", "timeout-mancante", "yaml-load", "shell-fisso",
                        "usedforsecurity", "file-sensibili", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
-                       "vulnerable-dependency"]
+                       "vulnerable-dependency", "dipendenze-senza-attesa"]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "prima", "dopo"]
 
 
@@ -1731,7 +1775,8 @@ def _soppressioni_aggiungi(ctx, p):
                                 nome)
     testo = append_table(ctx.stato["toml"] or TEMPLATE, "suppress",
                          {"rule": p["regola"].strip(), "path": p.get("percorso"), "tool": p.get("strumento"),
-                          "reason": p["motivo"].strip()})
+                          "reason": p["motivo"].strip(),
+                          "fino_alla_correzione": True if p.get("fino_alla_correzione") else None})
     _rileggi_toml(ctx, "soppressioni.aggiungi", testo)
     pos = len(ctx.stato["impostazioni"]["soppressioni"]) - 1
     dove = f" percorso={p['percorso']}" if p.get("percorso") else ""
@@ -1802,6 +1847,8 @@ definisci("risultati.list", summary="i risultati dell'ultima scansione, dal piu'
               "percorso": {"type": "string", "help": "inizio del percorso, es. src/"},
               "nuovi": {"type": "boolean", "help": "solo i nuovi rispetto al confronto"},
               "da_rivedere": {"type": "boolean", "help": "solo gli attivi senza verdetto"},
+              "raggruppa": {"type": "boolean", "help": "un risultato per versione di un pacchetto: gli avvisi della "
+                                                       "stessa dipendenza insieme, con la versione che li chiude"},
           },
           example={"gravita": "medium"}, run=_risultati_elenco, read=True, fields=CAMPI_RISULTATI,
           notes="nome = strumento/regola percorso:riga. Per tutti i campi: risultati.read; per le domande: tcv py")
@@ -1815,7 +1862,7 @@ definisci("risultati.attestato", summary="attestato di verifica da stampare per 
                "con le versioni, impronte SHA-256 di report.json e sbom.cdx.json; si stampa o si salva in PDF")
 definisci("risultati.esporta", summary="riscrive il report dell'ultima scansione in altri formati",
           params={"formati": {"type": "string", "help": "separati da virgola: html, md, sarif, review, json, "
-                                                            "dashboard (default: html,md)"}},
+                                                            "dashboard, vex (default: html,md)"}},
           example={"formati": "md,sarif"}, run=_risultati_esporta,
           notes=f"scrive in {REPORT_DIR}/; non rifà la scansione")
 definisci("risultati.chiedi", summary="una domanda in italiano sui risultati, con la risposta di Claude",
@@ -1977,6 +2024,17 @@ definisci("strumenti.scarica", summary="scarica da GitHub gli strumenti ufficial
           notes="Scarica programmi che poi THE CODE VERIFIER esegue: chiedere prima alla persona. Solo dai "
                "repository ufficiali, con l'impronta SHA-256 di GitHub controllata; senza permessi di "
                "amministratore. Con --dry-run scarica e controlla ma non installa.")
+definisci("dipendenze.controlla", summary="controlla un pacchetto prima di installarlo: vulnerabilita' e malware "
+                                         "(OSV), eta' della versione, Scorecard, nomi simili (deps.dev)",
+          params={"pacchetto": {"type": "string", "required": True,
+                                "help": "ecosistema:nome@versione, es. npm:lodash@4.17.21 o pypi:requests@2.32.3 "
+                                        "(ecosistemi: npm, pypi, cargo, golang, nuget, maven; senza @versione "
+                                        "quella che si installa oggi)"}},
+          example={"pacchetto": "npm:lodash@4.17.21"}, run=_dipendenze_controlla, read=True,
+          notes="Chiede a OSV e a deps.dev, mandando solo il nome del pacchetto e la versione (mai codice o nomi "
+               "del progetto). data.verdetto = no (malevolo, in quarantena) | attenzione | ok, data.motivi = il "
+               "perche'. Le risposte di deps.dev restano nella cache di TCV; OSV si chiede ogni volta. Il controllo "
+               "dei lockfile ritoccati gira invece senza rete nell'hook di commit (strumento supplychain).")
 definisci("ci.mostra", summary="se il progetto ha il controllo di TCV nella CI di GitHub, e di che versione",
           params={}, example={}, run=_ci_leggi, read=True)
 definisci("ci.installa", summary="mette TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)",
@@ -2108,6 +2166,8 @@ definisci("soppressioni.aggiungi", summary="nasconde una regola (in un percorso)
               "motivo": {"type": "string", "required": True, "help": "perché non è un problema"},
               "percorso": {"type": "string", "help": "glob relativo al progetto, es. src/db.py"},
               "strumento": {"type": "string", "help": "solo per questo strumento"},
+              "fino_alla_correzione": {"type": "boolean", "help": "dipendenze: la soppressione decade da sola "
+                                                                 "quando esce una versione corretta"},
           },
           example={"regola": "B608", "percorso": "src/db.py", "motivo": "colonne da un elenco fisso"},
           run=_soppressioni_aggiungi)

@@ -313,11 +313,31 @@ MALEVOLO = ("pacchetto MALEVOLO: va tolto subito. Chi l'ha installato puo' aver 
             "password e chiavi usate li', e controllare che non ritorni con un aggiornamento")
 
 
+def _osv_cwe(gruppo: list[dict]) -> list[str]:
+    """I CWE dei record (database_specific.cwe_ids, anche dentro affected[]), per esempio CWE-1333 (ReDoS)."""
+    out: list[str] = []
+    for v in gruppo:
+        for d in [v.get("database_specific") or {}, *((a.get("database_specific") or {}) for a in v.get("affected") or [])]:
+            if not isinstance(d, dict):
+                continue
+            for c in [*(d.get("cwe_ids") or []), *((c or {}).get("cweId") for c in d.get("cwes") or [])]:
+                if isinstance(c, str) and c.startswith("CWE-") and c not in out:
+                    out.append(c)
+    return out
+
+
+def _osv_cvss(gruppo: list[dict]) -> str | None:
+    """Il vettore CVSS (prima la versione 3, poi la 4) dei record: dice per esempio se l'attacco arriva dalla rete."""
+    vettori = [str(s.get("score") or "") for v in gruppo for s in v.get("severity") or [] if isinstance(s, dict)]
+    vettori = [x for x in vettori if x.startswith("CVSS:")]
+    return next((x for x in vettori if x.startswith("CVSS:3")), vettori[0] if vettori else None)
+
+
 def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
     """Un risultato per un gruppo di record OSV che parlano della stessa vulnerabilita' (GHSA, CVE, PYSEC...)."""
     ids = g.get("ids") or []
     main, v = _osv_principale(ids, vulns)
-    aliases = sorted(set(ids) | set(v.get("aliases") or []))
+    aliases = sorted(set(ids) | set(v.get("aliases") or []) | set(g.get("aliases") or []))
     gruppo = [vulns[i] for i in ids if i in vulns] or [v]
     fixed = _osv_fixed(gruppo, info.get("name"), str(info.get("version") or ""))
     avviso = _osv_avviso(v)
@@ -328,7 +348,7 @@ def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
         severity=_cvss_to_sev(g.get("max_severity") or (v.get("database_specific") or {}).get("severity")),
         category=Category.DEPENDENCY, path=path,
         package=info.get("name"), version=info.get("version"), fixed_in=fixed,
-        aliases=[a for a in aliases if a != main],
+        aliases=[a for a in aliases if a != main], cwe=_osv_cwe(gruppo), cvss=_osv_cvss(gruppo),
     )
     if _osv_malevolo(ids, gruppo):
         f.severity, f.category, f.fixed_in = Severity.CRITICAL, Category.SUPPLY_CHAIN, None
@@ -337,16 +357,110 @@ def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
     return f
 
 
+def _osv_colpiti(gruppo: list[dict], nome: str) -> tuple[list[str], list[str]]:
+    """Le funzioni colpite (RustSec: affected[].ecosystem_specific.affects.functions, es. memoffset::offset_of) e i
+    pacchetti Go colpiti (affected[].ecosystem_specific.imports[].path), se il record li dice."""
+    funzioni: list[str] = []
+    importi: list[str] = []
+    for v in gruppo:
+        for a in v.get("affected") or []:
+            if ((a.get("package") or {}).get("name") or "").lower() != (nome or "").lower():
+                continue
+            es = a.get("ecosystem_specific") or {}
+            if not isinstance(es, dict):
+                continue
+            funzioni += [str(x) for x in ((es.get("affects") or {}).get("functions") or []) if x]
+            importi += [str(i["path"]) for i in es.get("imports") or [] if isinstance(i, dict) and i.get("path")]
+    return funzioni, importi
+
+
+def _dirette(ctx) -> dict[str, set[str]]:
+    """Le dipendenze scritte dal progetto stesso: crate nei Cargo.toml, moduli Go non `// indirect` nei go.mod."""
+    import tomllib
+    crate: set[str] = set()
+    moduli: set[str] = set()
+
+    def tabelle(d: dict):
+        for k, v in d.items():
+            if isinstance(v, dict):
+                if k.endswith("dependencies"):
+                    for nome, spec in v.items():
+                        vero = spec.get("package") if isinstance(spec, dict) else None
+                        crate.add(str(vero or nome).replace("-", "_").lower())
+                else:
+                    tabelle(v)
+
+    for rel in ctx.files:
+        nome = PurePosixPath(rel).name
+        try:
+            if nome == "Cargo.toml":
+                tabelle(tomllib.loads((ctx.root / rel).read_text(encoding="utf-8", errors="replace")))
+            elif nome == "go.mod":
+                for m in re.finditer(r"^\s*(?:require\s+)?([\w.\-/]+\.[\w.\-/]+)\s+v\S+(.*)$",
+                                     (ctx.root / rel).read_text(encoding="utf-8", errors="replace"), re.M):
+                    if "// indirect" not in m.group(2):
+                        moduli.add(m.group(1))
+        except (OSError, ValueError):
+            continue
+    return {"crates.io": crate, "Go": moduli}
+
+
+def _nominati(ctx, estensione: str, schema: re.Pattern) -> bool:
+    for rel in ctx.files:
+        if rel.endswith(estensione):
+            try:
+                if schema.search((ctx.root / rel).read_text(encoding="utf-8", errors="replace")):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _osv_raggiungibile(f: Finding, g: dict, gruppo: list[dict], ecosistema: str, ctx, dirette: dict) -> None:
+    """Rust e Go senza compilare: se il record dice quali funzioni (o pacchetti Go) sono colpiti e nessun file del
+    progetto li nomina, un gradino in meno (mai sotto low). Solo per le dipendenze scritte dal progetto: una
+    dipendenza indiretta puo' chiamarle per conto suo. Se osv-scanner ha gia' seguito le chiamate vale la sua."""
+    if (f.category is not Category.DEPENDENCY or f.severity.rank <= Severity.LOW.rank or ctx is None
+            or g.get("experimental_analysis") or g.get("experimentalAnalysis")):
+        return
+    funzioni, importi = _osv_colpiti(gruppo, f.package or "")
+    nome = (f.package or "").replace("-", "_").lower() if ecosistema == "crates.io" else (f.package or "")
+    if ecosistema not in dirette or nome not in dirette[ecosistema]:
+        return
+    if ecosistema == "crates.io" and funzioni:
+        ultimi = sorted({x.rsplit("::", 1)[-1] for x in funzioni})
+        if _nominati(ctx, ".rs", re.compile(r"\b(?:" + "|".join(map(re.escape, ultimi)) + r")\b")):
+            return
+        quali = ", ".join(funzioni[:3]) + (" ..." if len(funzioni) > 3 else "")
+        f.downgrade(f"nessun file .rs nomina le funzioni colpite ({quali}): e' una stima senza compilare, "
+                    "un'altra libreria potrebbe chiamarle")
+    elif ecosistema == "Go" and importi:
+        if _nominati(ctx, ".go", re.compile("|".join(f'"{re.escape(i)}"' for i in sorted(set(importi))))):
+            return
+        quali = ", ".join(sorted(set(importi))[:3])
+        f.downgrade(f"nessun file .go importa i pacchetti colpiti ({quali}): e' una stima senza compilare, "
+                    "un'altra libreria potrebbe usarli")
+
+
 def parse_osv(text, ctx):
     data = _load_json(text, {})
     out = []
+    dirette: dict | None = None
     for res in data.get("results") or []:
         path = ctx.rel((res.get("source") or {}).get("path"))
         for pkg in res.get("packages") or []:
             info = pkg.get("package") or {}
             vulns = {v.get("id"): v for v in pkg.get("vulnerabilities") or []}
             groups = pkg.get("groups") or [{"ids": [i]} for i in vulns]
-            out += [_osv_gruppo(g, vulns, info, path) for g in groups]
+            for g in groups:
+                f = _osv_gruppo(g, vulns, info, path)
+                ecosistema = str(info.get("ecosystem") or "")
+                if ecosistema in ("crates.io", "Go") and getattr(ctx, "root", None) is not None:
+                    dirette = dirette if dirette is not None else _dirette(ctx)
+                    ids = g.get("ids") or []
+                    gruppo = [vulns[i] for i in ids if i in vulns]
+                    _osv_raggiungibile(f, g, gruppo, ecosistema, ctx, dirette)
+                out.append(f)
     return out
 
 

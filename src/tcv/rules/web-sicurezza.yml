@@ -1,0 +1,116 @@
+# Regole di sicurezza web e di cifratura incluse in THE CODE VERIFIER (gruppo 8a).
+# Gli stessi problemi li cercano anche gli strumenti interni `web` e `crittografia`, che girano
+# senza Opengrep: quando ci sono tutti e due, i risultati sulla stessa riga con la stessa CWE
+# diventano una voce sola. Qui Opengrep legge il codice come albero, quindi trova anche gli oggetti
+# scritti su piu' righe e con le chiavi in un altro ordine.
+rules:
+  - id: tcv-js-cors-qualsiasi-origine-con-credenziali
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      CORS accetta l'origine di qualsiasi sito insieme alle credenziali (cookie): una pagina
+      qualunque, aperta dall'utente collegato, legge e modifica i suoi dati. Elencare i siti ammessi.
+    metadata:
+      category: security
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      confidence: HIGH
+    pattern-either:
+      - pattern: "cors({..., origin: true, ..., credentials: true, ...})"
+      - pattern: "cors({..., credentials: true, ..., origin: true, ...})"
+
+  - id: tcv-js-jwt-algoritmo-none
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      JWT con l'algoritmo none: un token senza firma passa per buono e chiunque ne scrive uno.
+    metadata:
+      category: security
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: '$JWT.sign($P, $K, {..., algorithm: "none", ...})'
+          - pattern: '$JWT.verify($T, $K, {..., algorithms: [..., "none", ...], ...})'
+      - metavariable-regex:
+          metavariable: $JWT
+          regex: ^(jwt|jsonwebtoken|JWT)$
+
+  - id: tcv-js-jwt-chiave-nel-codice
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Chiave dei JWT scritta nel codice: chi la legge firma token validi per qualsiasi utente.
+      Leggerla da una variabile d'ambiente e cambiarla.
+    metadata:
+      category: security
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: $JWT.sign($P, "$KEY", ...)
+          - pattern: $JWT.verify($T, "$KEY", ...)
+      - metavariable-regex:
+          metavariable: $JWT
+          regex: ^(jwt|jsonwebtoken|JWT)$
+
+  - id: tcv-js-cifratura-ecb
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Modalita' ECB: blocchi uguali danno cifrati uguali, si vede la forma dei dati. Usare GCM
+      (o CBC con un IV casuale e un controllo di integrita').
+    metadata:
+      category: security
+      cwe: ["CWE-327: Use of a Broken or Risky Cryptographic Algorithm"]
+      confidence: HIGH
+    pattern-either:
+      - pattern: $C.createCipheriv("=~/-ecb$/i", ...)
+      - pattern: $C.createDecipheriv("=~/-ecb$/i", ...)
+      - pattern: "{..., mode: CryptoJS.mode.ECB, ...}"
+
+  - id: tcv-python-jwt-firma-non-verificata
+    languages: [python]
+    severity: ERROR
+    message: >-
+      jwt.decode senza verificare la firma: chiunque scrive un token con i dati che vuole e viene
+      accettato. Passare la chiave e algorithms=[...], senza verify_signature False.
+    metadata:
+      category: security
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      confidence: HIGH
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: jwt.decode(..., verify=False, ...)
+
+  - id: tcv-python-cors-qualsiasi-origine-con-credenziali
+    languages: [python]
+    severity: ERROR
+    message: >-
+      CORS accetta qualsiasi sito insieme alle credenziali: Starlette, FastAPI e Flask-CORS rimandano
+      l'origine di chi chiama, quindi una pagina qualunque legge i dati dell'utente collegato.
+      Elencare i siti ammessi.
+    metadata:
+      category: security
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      confidence: HIGH
+    pattern-either:
+      - pattern: $APP.add_middleware(CORSMiddleware, ..., allow_origins=["*"], ..., allow_credentials=True, ...)
+      - pattern: $APP.add_middleware(CORSMiddleware, ..., allow_credentials=True, ..., allow_origins=["*"], ...)
+      - patterns:
+          - pattern: CORS($APP, ..., supports_credentials=True, ...)
+          - pattern-not: CORS($APP, ..., origins=$O, ...)
+          - pattern-not: CORS($APP, ..., resources=$R, ...)
+
+  - id: tcv-python-cifratura-ecb
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Modalita' ECB: blocchi uguali danno cifrati uguali, si vede la forma dei dati. Usare GCM
+      (o CBC con un IV casuale e un controllo di integrita').
+    metadata:
+      category: security
+      cwe: ["CWE-327: Use of a Broken or Risky Cryptographic Algorithm"]
+      confidence: HIGH
+    pattern-either:
+      - pattern: $CIPHER.new($KEY, $CIPHER.MODE_ECB, ...)
+      - pattern: $CIPHER.new($KEY, mode=$CIPHER.MODE_ECB, ...)

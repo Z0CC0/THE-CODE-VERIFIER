@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.9.6] - 2026-12-24
+
+### In breve
+
+Dipendenze e catena di fornitura, con idee prese dai progetti simili: TCV dice quali vulnerabilita' vengono attaccate davvero, quali pacchetti sono malevoli, sospetti o poco mantenuti e quali lockfile sono stati ritoccati.
+
+- **Pacchetti malevoli**: gli avvisi MAL- di OSV (e CWE-506) sono critici, in catena di fornitura, senza sconti anche se il pacchetto serve solo allo sviluppo; il messaggio dice di toglierlo e cambiare le chiavi. Prima uscivano come medium.
+- **osv-scanner 2.x**: legge `experimental_analysis` (la 2.x aveva rinominato il campo, e la riduzione "funzione mai chiamata" non scattava piu'), usa `--all-vulns` e `--output-file`, tratta `unimportant`.
+- **Priorita'**: EPSS di FIRST e catalogo CISA KEV con `[dependencies] online` (cache 24 ore, spenti con `--untrusted`); i difetti di blocco o rallentamento nelle sole dipendenze di sviluppo scendono a info (THE PC: 11 su 25; THE-CORD: 8 su 9); stima della raggiungibilita' per Rust e Go dalle funzioni colpite nei record OSV; `[contesto] esposto = "locale"` abbassa gli avvisi attaccabili solo via rete.
+- **Salute dei pacchetti**: da deps.dev quarantena e archiviazione su PyPI, Scorecard bassa ("poco mantenuto": 6 sui progetti veri), nomi simili a pacchetti molto piu' usati; comando `dipendenze.controlla` prima di installare.
+- **Catena di fornitura**: lockfile con pacchetti presi fuori dal registro o senza integrita', `--extra-index-url`; regola `dipendenze-senza-attesa` (npm, pnpm, uv, bun, Dependabot) con correzione automatica a 7 giorni che non blocca le versioni corrette appena uscite; il `dependabot.yml` scritto da TCV ha il `cooldown`.
+- **Report**: un aggiornamento per pacchetto ("tar 7.5.24: 22 avvisi, aggiornare a 8.0.2 li chiude tutti"), anche con `risultati.list raggruppa=true`; eccezioni di `osv-scanner.toml` e `fino_alla_correzione` nelle soppressioni; esportazione OpenVEX (`--format vex`) da passare a `trivy --vex`.
+- **Non fatto**: il controllo della salute del repository GitHub (SECURITY.md, aggiornamenti automatici, collaudi in CI) darebbe 3-4 avvisi su ogni progetto: lasciato fuori.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.9.5] - 2026-12-24
 
 ### In breve

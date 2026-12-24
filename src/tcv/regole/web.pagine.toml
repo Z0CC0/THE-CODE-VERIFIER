@@ -312,7 +312,7 @@ app.get("/fine", (req, res) => {
 titolo = "Route che modifica dati senza controllare chi chiama"
 significa = """
 Una route POST, PUT, PATCH o DELETE (FastAPI, Flask o Express) modifica dati senza il controllo dell'utente che
-altre route della stessa app usano (una dipendenza come Depends(utente_corrente), un decoratore login_required,
+altre route della stessa app usano (una dipendenza come Depends(get_current_user), un decoratore login_required,
 un middleware di autenticazione): gravita' media. Se l'app non controlla mai chi chiama, TCV scrive una sola nota
 informativa con il numero di route. Le route che sembrano pubbliche per nome (login, registrazione, webhook,
 reset della password...) non contano.
@@ -330,7 +330,7 @@ ignorare.
 linguaggio = "python"
 sbagliato = '''
 @app.get("/note")
-def leggi(utente=Depends(utente_corrente)):
+def leggi(utente=Depends(get_current_user)):
     return note_di(utente)
 
 @app.delete("/note/{id}")
@@ -339,10 +339,10 @@ def cancella(id: int):
 '''
 corretto = '''
 @app.get("/note")
-def leggi(utente=Depends(utente_corrente)):
+def leggi(utente=Depends(get_current_user)):
     return note_di(utente)
 
 @app.delete("/note/{id}")
-def cancella(id: int, utente=Depends(utente_corrente)):
+def cancella(id: int, utente=Depends(get_current_user)):
     cancella_nota(id, proprietario=utente)
 '''

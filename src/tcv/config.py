@@ -56,6 +56,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "phpstan": {"level"},
     "flawfinder": {"minlevel"},
     "capa": {"max_mb"},
+    "typescript": {"dipendenze"},
     "spotbugs": {"classes", "findsecbugs_jar"},
     "suppress": {"rule", "reason", "path", "tool"},
 }
@@ -68,6 +69,7 @@ ENV_VARS = {
     "TCV_JOBS": ("strumenti eseguiti in parallelo", "int"),
     "TCV_TIMEOUT": ("secondi massimi per ogni strumento", "int"),
     "TCV_CACHE": ("riusa i risultati degli strumenti se il progetto non e' cambiato (predefinito: si')", "bool"),
+    "TCV_TS_DIPENDENZE": ("installa: per tsc installa le dipendenze del progetto (senza script) se mancano", "str"),
     "TCV_REGOLE_INCLUSE": ("Opengrep solo con le regole di TCV, senza scaricare quelle del registro (piu' veloce)", "bool"),
     "TCV_UNTRUSTED": ("progetto non fidato: non esegue il codice del progetto", "bool"),
     "TCV_EXCLUDE": ("cartelle o glob in piu' da escludere, separati da virgola", "list"),
@@ -177,6 +179,7 @@ class Config:
     phpstan_level: int = 5
     flawfinder_minlevel: int = 2
     capa_max_mb: int = 10                  # capa legge il codice macchina: lento sui file grandi
+    ts_dipendenze: str = ""                # "installa": tsc installa le dipendenze (senza script) se mancano
     spotbugs_classes: list[str] = field(default_factory=list)
     spotbugs_plugin: str | None = None
     source: Path | None = None
@@ -202,6 +205,7 @@ class Config:
             "phpstan": {"level": self.phpstan_level},
             "flawfinder": {"minlevel": self.flawfinder_minlevel},
             "capa": {"max_mb": self.capa_max_mb},
+            "typescript": {"dipendenze": self.ts_dipendenze},
             "spotbugs": {"classes": self.spotbugs_classes, "findsecbugs_jar": self.spotbugs_plugin},
             "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason}
                          for s in self.suppressions],
@@ -296,6 +300,7 @@ def _from_dict(data: dict) -> Config:
     phpstan = data.get("phpstan", {})
     flaw = data.get("flawfinder", {})
     capa = data.get("capa", {})
+    ts = data.get("typescript", {})
     spot = data.get("spotbugs", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
@@ -338,6 +343,7 @@ def _from_dict(data: dict) -> Config:
         phpstan_level=_int(phpstan.get("level", 5), "[phpstan].level", 0, 10),
         flawfinder_minlevel=_int(flaw.get("minlevel", 2), "[flawfinder].minlevel", 0, 5),
         capa_max_mb=_int(capa.get("max_mb", 10), "[capa].max_mb", 1, 1000),
+        ts_dipendenze=str(ts.get("dipendenze", "")) if ts.get("dipendenze", "") in ("", "installa") else "",
         spotbugs_classes=_str_list(spot.get("classes", []), "[spotbugs].classes"),
         spotbugs_plugin=spot.get("findsecbugs_jar") or None,
         warnings=_unknown_keys(data),

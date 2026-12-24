@@ -69,6 +69,10 @@ class Tool(ABC):
     def applicable(self, ctx: ProjectContext) -> tuple[bool, str]:
         return True, ""
 
+    def da_completare(self) -> bool:
+        """C'e', ma `tcv setup` ha ancora qualcosa da installare per lui (es. typescript-eslint per ESLint)."""
+        return False
+
     def relevant(self, ctx: ProjectContext) -> bool:
         """With --changed: can the changed files produce findings for this tool?"""
         return True

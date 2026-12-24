@@ -502,8 +502,9 @@ def _js_cipheriv(rel: str, codice: str, costanti: dict[str, str], out: list[Find
             out.append(_ecb(rel, r))
         elif _DEBOLE_JS.match(algoritmo):
             out.append(_debole(rel, r, algoritmo))
-        if "Decipheriv" in m.group(0) and _AEAD_JS.search(algoritmo) and not _TAG_CONTROLLATO.search(
-                ",".join(args[3:])) and "setAuthTag" in codice and not _TAG_CONTROLLATO.search(codice):
+        # con un quarto argomento (le opzioni) non si sa se c'e' authTagLength: si lascia stare
+        if "Decipheriv" in m.group(0) and algoritmo.endswith("-gcm") and len(args) <= 3 and \
+                "setAuthTag" in codice and not _TAG_CONTROLLATO.search(codice):
             out.append(_f(rel, "tag-corto", "decifratura GCM senza authTagLength e senza un controllo della lunghezza "
                           "del tag: le versioni di Node precedenti alla fine di DEP0182 accettano anche un tag di 4 "
                           "byte, e chi manda i dati puo' farne passare di falsi dopo pochi miliardi di tentativi. "
@@ -517,8 +518,7 @@ def _js_cipheriv(rel: str, codice: str, costanti: dict[str, str], out: list[Find
 _DEBOLE_JS = re.compile(r"^(?:des(?:-ede3?)?(?:-[a-z0-9]+)?|des3(?:-wrap)?|rc4(?:-[a-z0-9]+)?|rc2(?:-[a-z0-9]+)?|"
                         r"bf(?:-[a-z0-9]+)?|blowfish|cast5?(?:-[a-z0-9]+)?|idea(?:-[a-z0-9]+)?)$", re.IGNORECASE)
 _CRYPTOJS_DEBOLE = re.compile(r"\bCryptoJS\s*\.\s*(DES|TripleDES|RC4|RC4Drop)\s*\.\s*(?:en|de)crypt\s*\(")
-_AEAD_JS = re.compile(r"-gcm$|^chacha20-poly1305$", re.IGNORECASE)
-_TAG_CONTROLLATO = re.compile(r"authTagLength|\.(?:byte)?length\s*[!=]==?\s*16\b|\b16\s*[!=]==?\s*[\w$.]+\.(?:byte)?length")
+_TAG_CONTROLLATO = re.compile(r"\.(?:byte)?length\s*[!=<>]==?\s*16\b|\b16\s*[!=<>]==?\s*[\w$.]+\.(?:byte)?length")
 _RSA_JS = re.compile(r"\bmodulusLength['\"]?\s*:\s*(\d+)|\brsa\s*\.\s*generateKeyPair\s*\(\s*(?:\{\s*bits\s*:\s*)?(\d+)"
                      r"|\bnew\s+NodeRSA\s*\(\s*\{\s*b\s*:\s*(\d+)")
 

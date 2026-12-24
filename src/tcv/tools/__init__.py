@@ -28,6 +28,7 @@ from tcv.tools.jscpd import Jscpd
 from tcv.tools.kubelinter import KubeLinter
 from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psalm, RuboCop,
                                  SpotBugs)
+from tcv.tools.log import Log
 from tcv.tools.logic import Logic
 from tcv.tools.lychee import Lychee
 from tcv.tools.mobile import Detekt, SwiftLint
@@ -80,7 +81,7 @@ def builtin_tools() -> list[Tool]:
         Secrets(), Flow(), FlowJS(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(),
         Configurazioni(), Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(),
         Discord(), Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(), Agenti(), Testo(),
-        Compose(), Workflow(),
+        Compose(), Workflow(), Log(),
         # project test suite (opt-in)
         Tests(), Mutazioni(),
     ]

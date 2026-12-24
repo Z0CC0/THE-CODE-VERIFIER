@@ -14,6 +14,8 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+from tcv.eta import oggi_locale
+
 _DATA = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 _IN_COMMENTO = re.compile(r"\(?\s*(?:fino\s+al(?:la)?(?:\s+versione)?|scade(?:\s+il)?|until|expires?)\s+"
                           r"(?P<val>v?\d[\w./-]*)\s*\)?", re.I)
@@ -94,7 +96,7 @@ def entro(valore: str | None, oggi: date, giorni: int = GIORNI_VICINI) -> str | 
 
 def soppressioni_vicine(cfg, oggi: date | None = None, giorni: int = GIORNI_VICINI) -> list[dict]:
     """Le [[suppress]] di .tcv.toml che scadono entro `giorni` giorni."""
-    oggi = oggi or date.today()
+    oggi = oggi or oggi_locale()
     out = []
     for s in cfg.suppressions:
         d = entro(s.scade, oggi, giorni)
@@ -105,7 +107,7 @@ def soppressioni_vicine(cfg, oggi: date | None = None, giorni: int = GIORNI_VICI
 
 def verdetti_vicini(verdetti: dict[str, dict], oggi: date | None = None, giorni: int = GIORNI_VICINI) -> list[dict]:
     """I verdetti con una scadenza (`scade`) entro `giorni` giorni."""
-    oggi = oggi or date.today()
+    oggi = oggi or oggi_locale()
     out = []
     for fp, v in verdetti.items():
         d = entro(v.get("scade"), oggi, giorni)
@@ -117,7 +119,7 @@ def verdetti_vicini(verdetti: dict[str, dict], oggi: date | None = None, giorni:
 
 def ordina(voci: list[dict], oggi: date | None = None) -> list[dict]:
     """Dalla piu' vicina, con i giorni che mancano."""
-    oggi = oggi or date.today()
+    oggi = oggi or oggi_locale()
     out = []
     for v in sorted(voci, key=lambda x: str(x.get("scade"))):
         d = data(str(v.get("scade")))

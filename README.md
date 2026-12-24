@@ -57,7 +57,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `dotnet` | C#/.NET: compila con gli analizzatori di sicurezza e affidabilita' (senza lo stile); i file di compilazione vanno fuori dal progetto | [.NET SDK](https://dotnet.microsoft.com/download) 8 o successivo |
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
 | `shellcheck` | Script sh/bash | Windows: `winget install koalaman.shellcheck` - macOS: `brew install shellcheck` |
-| `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report) | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
+| `gitleaks` | Segreti nei file e nella storia Git (il segreto non viene mai copiato nel report). Per quelli nella storia dice quanto sono esposti: in quali rami sono, se il commit e' gia' sul remoto, se il segreto e' ancora nel file, la prima e l'ultima data; con `[gitleaks] online = true` e `gh` autenticato chiede a GitHub se il repository e' pubblico (solo il nome owner/repo). Gravita' e consiglio cambiano di conseguenza: solo in locale (medium, high se e' ancora nel codice) «riscrivi la storia prima del push»; gia' sul remoto (high) «revoca la chiave»; pubblico (critical) «revoca la chiave subito» | Windows: `winget install Gitleaks.Gitleaks` - macOS: `brew install gitleaks` |
 | `trufflehog` | **Solo su richiesta** (`--verifica-segreti` o `[trufflehog] enabled = true`): [trufflehog](https://github.com/trufflesecurity/trufflehog) cerca i segreti nei file e nella storia Git e **chiede al servizio** (GitHub, AWS, Slack, Stripe...) se funzionano ancora. Restano solo quelli che funzionano: critici, «va revocato subito», con la guida per revocarli; il valore non entra mai nel report. Manda i segreti trovati ai servizi a cui appartengono: per questo e' spento di default e mai con `--untrusted` | `tcv setup --only trufflehog` |
 | `trivy` | Vulnerabilita' note nelle dipendenze; anche l'infrastruttura quando checkov non e' installato | macOS: `brew install trivy` - Windows: `winget install AquaSecurity.Trivy` |
 | `trivy-immagini` | **Solo su richiesta** (`--immagini mia-app:latest` o `[trivy] immagini = [...]`): `trivy image` sulle immagini Docker gia' costruite, per le vulnerabilita' dei pacchetti dentro l'immagine (sistema operativo e librerie). Serve Docker: se manca o non e' avviato lo dice e la scansione va avanti | come `trivy`, piu' Docker |
@@ -464,7 +464,7 @@ Il report finisce in `<progetto>/tcv-report/`:
 |---|---|
 | `report.html` | da aprire nel browser: filtri, codice colorato attorno a ogni risultato, percorso dei dati da seguire passo per passo, confronto, e in fondo le pagine delle regole del report (cosa significa, esempio sbagliato e corretto) |
 | `report.json` | dati completi; serve anche come `--baseline` per la scansione successiva |
-| `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code |
+| `report.sarif` | formato standard: GitHub code scanning, estensione SARIF di VS Code. Ogni regola porta la sua pagina (cosa significa, perche', come correggere, gli esempi) in testo e Markdown, il link al file delle pagine e, solo per le regole di sicurezza, il tag `security` e `security-severity` (la gravita' piu' alta tra i suoi risultati), che GitHub usa per ordinare e filtrare gli avvisi |
 | `report.md` | riepilogo da incollare in una pull request o in una nota |
 | `report-pr.md` | come `report.md`, ma con un confronto (`--baseline`) elenca solo i problemi nuovi: e' il commento delle pull request (`--format pr`) |
 | `review.md` | documento per la revisione assistita (vedi sotto) |
@@ -566,12 +566,13 @@ command = ["pytest", "-q", "tests/unit"]   # facoltativo, default: pytest -q
 
 Usa il Python del progetto (`.venv`, `venv` o `env` se presenti) e, se installato, `coverage` per sapere quali funzioni non vengono mai eseguite.
 
-### Prove dal vivo: `tcv dast` e `tcv fuzz` (solo su richiesta)
+### Prove dal vivo: `tcv dast`, `tcv fuzz` e `tcv api` (solo su richiesta)
 
-Le altre analisi leggono i file; queste due fanno girare qualcosa, quindi partono solo quando le si chiede e mai da sole in una scansione. I risultati entrano nel report del progetto (`tcv-report/`), al posto di quelli della prova precedente dello stesso tipo; lo storico non cambia.
+Le altre analisi leggono i file; queste fanno girare qualcosa, quindi partono solo quando le si chiede e mai da sole in una scansione. I risultati entrano nel report del progetto (`tcv-report/`), al posto di quelli della prova precedente dello stesso tipo; lo storico non cambia.
 
 - **`tcv dast <indirizzo>`** (comando `scansioni.dast`): [ZAP](https://www.zaproxy.org/docs/docker/baseline-scan/) visita il sito per qualche minuto (`--minuti`, default 1) e guarda le risposte senza attaccarlo (scansione *baseline*, passiva): intestazioni di sicurezza mancanti, cookie senza `Secure` o `HttpOnly`, informazioni di troppo negli errori. Gira nell'immagine Docker ufficiale `ghcr.io/zaproxy/zaproxy:stable`: senza Docker lo dice e non fa niente. Per un sito sul proprio computer (`http://localhost:3000`) TCV fa vedere a Docker il computer con `host.docker.internal`. Solo siti propri: anche una visita passiva lascia tracce nei log di chi la riceve. `--mostra` scrive il comando senza lanciarlo.
 - **`tcv fuzz <modulo:funzione>`** (comando `scansioni.fuzz`): [atheris](https://github.com/google/atheris) chiama per `--secondi` (default 60) una funzione Python che legge dati (un parser, un lettore di file) con testi costruiti apposta per farla sbagliare, in un processo a parte. Un'eccezione diversa da quelle previste per un dato sbagliato (`--attese`, default `ValueError`), un blocco o la memoria esaurita diventano un risultato, con il punto del codice e il dato che lo provoca salvato in `tcv-report/fuzz/`. Esegue il codice del progetto: mai con `--untrusted`. atheris non gira su Windows: TCV lo dice e consiglia WSL, Linux o macOS (`pip install atheris` nell'ambiente del progetto).
+- **`tcv api <schema>`** (comando `scansioni.api`): [Schemathesis](https://schemathesis.readthedocs.io/) legge lo schema OpenAPI di un'API **gia' avviata** (`http://127.0.0.1:8000/openapi.json`, oppure un file del progetto con `--indirizzo`) e le manda richieste costruite dallo schema, anche sbagliate apposta (`--esempi` per operazione, default 50; `--minuti`, default 5). Diventano risultati dello strumento `api`: errori del server (500), risposte che non rispettano lo schema, operazioni protette che rispondono anche senza credenziali, risorse cancellate che si leggono ancora, dati non validi accettati, stati e formati non documentati; nelle note c'e' il comando `curl` che lo riproduce. TCV non avvia l'app. Le richieste possono scrivere o cancellare dati: solo un'app propria in prova; un indirizzo che non e' `localhost` vuole `--remoto`. Mai con `--untrusted`. Schemathesis e' un programma a parte: `pip install schemathesis` in un ambiente suo (TCV lo cerca sul PATH e in `<cartella degli strumenti>/schemathesis/venv`); senza, il comando dice come installarlo. Provato su un'app FastAPI con due errori messi apposta: trovati tutti e due, piu' un 400 davvero non documentato.
 
 ### Revisione assistita
 
@@ -644,6 +645,23 @@ sql = f"SELECT {col} FROM t WHERE id = ?"  # tcv: ignore[B608] colonne da elenco
 
 Il commento vale per la sua riga o per quella sotto. Accetta id della regola, CWE (`CWE-89`), nome dello strumento o `*`. Vale anche per lo stesso problema segnalato da un altro strumento sulla stessa riga: `B608` copre `S608` di ruff e `formatted-sql-query` di Opengrep, `B102` copre `exec-detected`, `B310` copre `dynamic-urllib-use-detected`, e cosi' via (l'elenco e' `EQUIVALENTI` in `src/tcv/enrich.py`). **Il motivo e' obbligatorio**: senza motivo il commento viene ignorato e segnalato. Una scadenza nel motivo, `(fino al 2027-03-31)` o `(fino alla 2.0)`, fa tornare l'avviso dopo quella data o versione.
 
+Le soppressioni di `.tcv.toml`, i commenti `tcv: ignore` e i verdetti con una scadenza (`scade` nel verdetto, `tcv exec verdetti.aggiungi ... scade=2027-03-31`) che arriva **entro 10 giorni** sono elencati nel riquadro «Scadono entro 10 giorni» del report, nel dettaglio del progetto nel cruscotto e in una nota di `tcv status` (su stderr: le righe di status restano quelle fisse di THE COMMAND). Un verdetto scaduto non vale piu': il risultato torna da rivedere, con una nota.
+
+### Eta' dei problemi, SLA e problemi tornati
+
+Ogni risultato porta il giorno in cui e' comparso la prima volta (`prima_vista`), che resta da una scansione all'altra; `report.json` tiene anche le impronte dei problemi spariti (per 400 giorni) con il giorno in cui sono spariti. Un problema dello strumento che questa volta non ha girato, o di un file fuori da una scansione parziale, non «sparisce».
+
+- **SLA**: un problema di sicurezza che conta nel punteggio ha tanti giorni per essere corretto, secondo la gravita' (`[sla]`: critical 7, high 30, medium 90, low 180; `0` = nessuna scadenza). Report e cruscotto scrivono «scade il ...» o «fuori SLA da N giorni»; la carta «Fuori SLA» compare in cima al cruscotto quando ce ne sono. Il gate fallisce solo se lo si chiede: `[gate] fail_on_sla = true` o `--fail-on-sla`. Con le notifiche su Telegram gia' configurate, il giorno prima della scadenza arriva un avviso (una volta per problema; `[sla] avvisa = false` lo spegne). Il rapporto settimanale dice il tempo medio di correzione per gravita' dei problemi spariti in settimana.
+- **Problemi tornati**: un problema che c'era, era stato corretto e ricompare e' «tornato» (`novita` = `tornato` nel report e nelle domande sui dati, `returned` nel confronto): pesa in priorita' come un nuovo, fa fallire `only_new` come un nuovo, e ha la sua sezione nei rapporti per le chat, nel rapporto settimanale e nel cruscotto.
+
+### Variabili segrete e strumenti lanciati
+
+Gli strumenti che TCV lancia (e i collaudi, i build script, i plugin) non ricevono le variabili d'ambiente con un nome da segreto (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*_KEY`, `*_PAT`, `AWS_*`, `DATABASE_URL`...) ne' quelle il cui valore ha la forma di un segreto noto (un token di GitHub, una chiave AWS, un URL con la password): uno strumento o un plugin del progetto non le puo' leggere ne' mandare altrove. Restano PATH, cartelle, proxy e le variabili normali. Ogni strumento riceve solo quelle che gli servono, per nome: `GH_TOKEN`/`GITHUB_TOKEN` a `gh` e a git per i repository privati (`tcv progetti`, `tcv fix --pr`) e a zizmor online, `GITHUB_TOKEN` a lychee con la rete accesa, `TRIVY_*` a trivy. Se ai collaudi del progetto serve una variabile segreta, si nomina in `.tcv.toml`: `[ambiente] passa = ["DATABASE_URL"]` (mai con `--untrusted`).
+
+### Report da condividere
+
+Estratti di codice, messaggi, note e percorsi dei dati nei report (JSON, HTML, Markdown, SARIF, `review.md`) passano per le regole di `secrets`: un segreto che compare li' diventa `ghp_***` (i primi caratteri e basta). `tcv scan --senza-percorsi` (o `tcv exec risultati.esporta senza_percorsi=true`, che scrive in `tcv-report/condividi/`) toglie anche i percorsi assoluti: in `report.json` `root` diventa il nome della cartella, nel SARIF sparisce `originalUriBaseIds`.
+
 ### Verdetti condivisi tra progetti
 
 Un verdetto «falso positivo» dato in un progetto (`tcv review`, `.tcv-reviews.json`) insegna lo schema: stesso strumento, stessa regola, stessa riga di codice. Lo stesso codice negli altri file e negli altri progetti seguiti diventa «probabile falso positivo» (un gradino in meno e la nota con il progetto e il motivo del verdetto; mai nascosto). Gli schemi stanno in `verdetti-condivisi.json` nella cartella di TCV (`tcv exec verdetti.condivisi` li elenca); i segreti e le dipendenze non si imparano.
@@ -679,6 +697,8 @@ jobs:
           fail-on: high              # facoltativo: fa fallire il job
           extra-tools: semgrep,pip-audit
 ```
+
+Nelle pull request da fork conviene `untrusted: true` con `changed: ${{ github.event.pull_request.base.sha }}`: configurazione, commenti `tcv: ignore` e verdetti valgono come sono nel ramo di destinazione, non come li cambia la pull request; `require: gitleaks` fa fallire il job se gitleaks non gira.
 
 Fa: installazione, scansione, riepilogo nella pagina del workflow, commento aggiornato sulla pull request, report come artifact, errori annotati sulle righe del codice. Uscite: `security`, `quality`, `active`, `report-dir`.
 
@@ -730,11 +750,19 @@ timeout = 3600
 rule = "B608"
 path = "src/db.py"
 reason = "i nomi di colonna vengono da un elenco fisso; i valori passano come ?"
+
+[sla]
+high = 14           # giorni per correggere un problema di sicurezza high (0 = nessuna scadenza)
+
+[severita]
+"ruff/E501" = "info"          # gravita' cambiata per regola ("strumento/regola", "regola" o "strumento/*")
 ```
+
+`extends = "../comune.tcv.toml"` (prima di ogni sezione) parte da una configurazione comune: le chiavi del progetto valgono sopra, le soppressioni si sommano; `extends = "tcv:azienda"` usa `basi/azienda.tcv.toml` nella cartella di TCV. Le basi possono averne un'altra sopra (fino a 5, senza giri). Con `[severita]` il risultato tiene la gravita' originale e una nota che dice quale chiave l'ha cambiata.
 
 Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento. Con `scade = "2027-03-31"` (o `scade = "2.0"`, una versione del progetto letta da pyproject.toml, package.json, Cargo.toml o dall'ultimo tag git) la soppressione vale fino a quella data o versione, poi l'avviso torna con una nota.
 
-Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
+Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `fail_on_sla` e `require` (strumenti che devono girare per forza, come `--require`), `[ambiente] passa`, `[gitleaks] online`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`. Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
 
 ### Variabili d'ambiente
 
@@ -743,7 +771,7 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 | Variabile | Effetto |
 |---|---|
 | `TCV_FAIL_ON` | soglia del gate (`critical` ... `info`, oppure `none`) |
-| `TCV_ONLY_NEW`, `TCV_FAIL_ON_TOOL_ERROR`, `TCV_CACHE`, `TCV_UNTRUSTED` | `true` / `false` |
+| `TCV_ONLY_NEW`, `TCV_FAIL_ON_TOOL_ERROR`, `TCV_FAIL_ON_SLA`, `TCV_CACHE`, `TCV_UNTRUSTED` | `true` / `false` |
 | `TCV_JOBS`, `TCV_TIMEOUT` | strumenti in parallelo, secondi massimi per strumento |
 | `TCV_EXCLUDE`, `TCV_DISABLE` | cartelle e strumenti in piu', separati da virgola |
 
@@ -751,9 +779,12 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 
 Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build script, ESLint e RuboCop caricano configurazioni scritte in un linguaggio di programmazione, PHPStan e Psalm i bootstrap e i plugin, `dotnet build` i target MSBuild e i generatori di codice, `tests` la suite. E `.tcv.toml` stesso, se il progetto non e' tuo, potrebbe chiedere di eseguire un comando qualsiasi con `[tests] command`. Con `--untrusted` (o `TCV_UNTRUSTED=1`, o l'input `untrusted: true` dell'azione GitHub):
 
+- il `.tcv.toml` del progetto **non si usa** se e' nel repository: una pull request non puo' alzare la soglia, aggiungere soppressioni o escludere cartelle. Vale la configurazione del ramo di destinazione (`--config-base RIF`, o il riferimento di `--changed`, letta con `git show`), oppure un file indicato (`--config-base percorso`), oppure un `.tcv.toml` scritto qui e non tracciato da Git, oppure `basi/base.tcv.toml` della cartella di TCV, oppure i valori predefiniti; il report e `tcv config` dicono quale;
+- lo stesso per i commenti `tcv: ignore` (valgono solo le righe che c'erano gia' nel ramo di destinazione, senza riferimento nessuna) e per i verdetti di `.tcv-reviews.json`; bandit, ruff e Opengrep/Semgrep ignorano i loro `# nosec`, `# noqa` e `nosemgrep`;
+- `--require gitleaks,zizmor` (o `[gate] require`, o l'input `require` dell'azione) fa uscire con 3 se uno di quegli strumenti non gira davvero (mancante, fallito o saltato);
 - gli strumenti che eseguono codice del progetto vengono saltati, con il motivo;
-- `[tests]`, `[mutation]`, `[links] online`, `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled` e `[trivy] immagini` di `.tcv.toml` vengono ignorati, e `--verifica-segreti` non fa niente: un progetto estraneo non decide cosa eseguire o cosa mandare ai servizi esterni;
-- `tcv fuzz` si rifiuta di partire (esegue il codice del progetto);
+- `[tests]`, `[mutation]`, `[links] online`, `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled`, `[gitleaks] online`, `[ambiente] passa` e `[trivy] immagini` vengono ignorati anche dalla configurazione fidata, e `--verifica-segreti` non fa niente: un progetto estraneo non decide cosa eseguire o cosa mandare ai servizi esterni;
+- `tcv fuzz` e `tcv api` si rifiutano di partire;
 - mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.
 
 ### Cache (accesa; `--no-cache` per spegnerla)

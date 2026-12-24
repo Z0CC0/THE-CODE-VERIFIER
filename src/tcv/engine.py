@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tcv import __version__
+from tcv import __version__, eta
 from tcv.baseline import BaselineDiff, compare, load_report
 from tcv.config import Config, load_config
 from tcv.context import ProjectContext, build_context, git_changed
@@ -127,7 +127,7 @@ class ScanResult:
             "findings": findings,
             "sla": self.sla,
             "in_scadenza": self.in_scadenza,
-            "impronte": self.impronte,
+            "impronte": eta.da_salvare(self.impronte, self.findings),
             "limits": [
                 "L'analisi statica non trova errori di logica (es. ordini rifiutati, "
                 "calcoli sbagliati): servono test che eseguono il programma.",

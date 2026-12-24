@@ -9,18 +9,21 @@ ricco, prova delle API dallo schema OpenAPI. Niente rete e niente programmi veri
 from __future__ import annotations
 
 import json
-import subprocess
+import os
+import subprocess  # nosec B404 - git nei collaudi, argomenti fissi
 import sys
 import textwrap
-from datetime import UTC, date, timedelta
+from collections.abc import Callable
+from datetime import UTC, timedelta
 from pathlib import Path
 
 import pytest
 
 from tcv import runner
+from tcv.eta import oggi_locale
 from tcv.models import Category, Finding, Severity
 
-TOKEN_GH = "ghp_" + "Zq8xK2mN4pR7sT1vW3yB5dF6hJ9kL0aC2eG4"
+TOKEN_GH = "ghp_" + "Zq8xK2mN4pR7sT1vW3yB5dF6hJ9kL0aC2eG4"  # nosec B105 - token finto dei collaudi
 
 
 # ---------------------------------------------------------------- 1. variabili segrete
@@ -46,7 +49,8 @@ def test_valore_con_password_o_token():
 
 
 def test_ambiente_pulito_e_segreti_chiesti(monkeypatch):
-    base = {"PATH": "/bin", "GITHUB_TOKEN": "x", "ANTHROPIC_API_KEY": "y", "COLLEGA": "redis://:Pw9x8y7z@h:6379",
+    base = {"PATH": "/bin", "GITHUB_TOKEN": "x", "ANTHROPIC_API_KEY": "y",  # nosec B105 - valori finti
+            "COLLEGA": "redis://:Pw9x8y7z@h:6379",
             "HTTP_PROXY": "http://u:Pw9x8y7z@proxy:8080", "VARIA": TOKEN_GH, "NORMALE": "1"}
     env = runner.ambiente_pulito(base=base)
     assert set(env) == {"PATH", "HTTP_PROXY", "NORMALE"}
@@ -293,9 +297,10 @@ def test_gate_fail_on_sla(tmp_path, capsys):
     _scansiona(tmp_path)
     rep_path = tmp_path / "tcv-report" / "report.json"
     rep = json.loads(rep_path.read_text(encoding="utf-8"))
-    lontano = (date.today() - timedelta(days=100)).isoformat()
-    for v in rep["impronte"].values():
-        v["prima"] = lontano
+    lontano = (oggi_locale() - timedelta(days=100)).isoformat()
+    assert rep["impronte"] == {}  # le impronte dei risultati non si ripetono: c'e' prima_vista
+    for f in rep["findings"]:
+        f["prima_vista"] = lontano
     rep_path.write_text(json.dumps(rep), encoding="utf-8")
     codice = main(["scan", str(tmp_path), "--only", "secrets", "--no-history", "--quiet", "--fail-on-sla",
                    "--out", str(tmp_path / "out")])
@@ -309,8 +314,8 @@ def test_gate_fail_on_sla(tmp_path, capsys):
 # ---------------------------------------------------------------- 5. scadenze vicine
 def test_scadenze_vicine_nel_report(tmp_path):
     from tcv.engine import scan
-    tra5 = (date.today() + timedelta(days=5)).isoformat()
-    tra30 = (date.today() + timedelta(days=30)).isoformat()
+    tra5 = (oggi_locale() + timedelta(days=5)).isoformat()
+    tra30 = (oggi_locale() + timedelta(days=30)).isoformat()
     (tmp_path / "conf.py").write_text(f'token = "{TOKEN_GH}"  # tcv: ignore[github-token] chiave finta (fino al {tra5})\n',
                                       encoding="utf-8")
     (tmp_path / ".tcv.toml").write_text(
@@ -392,7 +397,8 @@ def test_extends_errori(tmp_path):
 
 # ---------------------------------------------------------------- 8. progetti non fidati
 def _git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True,  # nosec B603 B607 - git dei collaudi
+                          check=True).stdout
 
 
 def _repo(root: Path) -> None:
@@ -487,7 +493,7 @@ def test_untrusted_strumenti_senza_commenti_di_soppressione(monkeypatch, tmp_pat
 
 def test_status_nota_su_cio_che_scade(tmp_path, capsys):
     from tcv.comandi_cli import main as cmd
-    tra3 = (date.today() + timedelta(days=3)).isoformat()
+    tra3 = (oggi_locale() + timedelta(days=3)).isoformat()
     (tmp_path / ".tcv.toml").write_text(f'[[suppress]]\nrule = "B101"\nreason = "assert nei test"\nscade = "{tra3}"\n',
                                         encoding="utf-8")
     assert cmd(["status", "--data", str(tmp_path)]) == 0
@@ -508,7 +514,7 @@ def test_verdetti_aggiungi_con_scadenza(tmp_path, capsys):
     assert cmd(["exec", "verdetti.aggiungi", "risultato=abcdef12", "verdetto=false_positive", "motivo=solo test",
                 "scade=domani", "--data", str(tmp_path)]) == 1
     assert "scade" in capsys.readouterr().err
-    tra2 = (date.today() + timedelta(days=2)).isoformat()
+    tra2 = (oggi_locale() + timedelta(days=2)).isoformat()
     assert cmd(["exec", "verdetti.aggiungi", "risultato=abcdef12", "verdetto=false_positive", "motivo=solo test",
                 f"scade={tra2}", "--data", str(tmp_path)]) == 0
     salvato = json.loads((tmp_path / ".tcv-reviews.json").read_text(encoding="utf-8"))
@@ -532,7 +538,7 @@ def test_avviso_sla_il_giorno_prima(monkeypatch, tmp_path):
 
     from tcv import progetti
     automazione = _con_automazione(monkeypatch, tmp_path)
-    oggi = date.today()
+    oggi = oggi_locale()
     domani = (oggi + timedelta(days=1)).isoformat()
     tra20 = (oggi + timedelta(days=20)).isoformat()
     righe = [_f(FP1, scade_sla=domani, prima_vista="2026-11-25"), _f(FP2, path="altro.py", scade_sla=tra20)]
@@ -681,7 +687,10 @@ def test_gitleaks_segreto_solo_locale_poi_inviato_poi_pubblico(tmp_path, monkeyp
     # su GitHub e pubblico (risposta finta di gh, solo con [gitleaks] online)
     _git(prog, "remote", "set-url", "origin", "https://github.com/esempio/prova.git")
     chiesti: list = []
-    monkeypatch.setattr(gitleaks, "_VISIBILITA", lambda repo: chiesti.append(repo) or "public")
+    def pubblico(repo: str) -> str:
+        chiesti.append(repo)
+        return "public"
+    monkeypatch.setattr(gitleaks, "_VISIBILITA", pubblico)
     assert scan(prog, only=["gitleaks"], cache=False).findings[0].severity is Severity.HIGH and not chiesti
     (prog / ".tcv.toml").write_text("[gitleaks]\nonline = true\n", encoding="utf-8")
     f = scan(prog, only=["gitleaks"], cache=False).findings[0]
@@ -729,3 +738,92 @@ def test_sarif_con_pagine_e_security_severity(tmp_path):
     assert sec["shortDescription"]["text"] != "secrets: github-token"
     qual = regole["ruff/E501"]
     assert "security-severity" not in qual["properties"] and "security" not in qual["properties"]["tags"]
+
+
+# ---------------------------------------------------------------- 11. prova delle API con Schemathesis (finta)
+JUNIT_API = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites errors="0" failures="2" skipped="0" tests="3" time="1.8">
+  <testsuite name="schemathesis" errors="0" failures="2" skipped="0" tests="3" time="1.8">
+    <testcase name="POST /voci" time="1.6">
+      <failure type="failure" message="ST101, ST103">1. Test Case ID: UE7qkG
+
+- ST101 Server error
+
+- ST103 Undocumented status code
+
+    Received: 500
+    Documented: 200, 422
+
+Reproduce with:
+
+    curl -X POST -H 'Content-Type: application/json' -d '{"nome": "", "quantita": 0}' http://127.0.0.1:8765/voci</failure>
+      <failure type="failure" message="ST103">1. Test Case ID: hNeF0Z
+
+- ST103 Undocumented status code
+
+    Received: 400</failure>
+    </testcase>
+    <testcase name="GET /salute" time="0.02" />
+    <testcase name="GET /conti" time="0.2">
+      <failure type="failure" message="ST105">- ST105 API accepts requests without authentication
+
+    Received: 200</failure>
+    </testcase>
+  </testsuite>
+</testsuites>"""
+
+
+def test_parse_api():
+    from tcv import dinamica
+    out = dinamica.parse_api(JUNIT_API, "http://127.0.0.1:8765")
+    viste = {(f.rule_id, f.message.split(" su ")[1].split(" di ")[0]) for f in out}
+    assert viste == {("api-errore-server", "POST /voci"), ("api-difforme-dallo-schema", "POST /voci"),  # il 400
+                     ("api-autenticazione-ignorata", "GET /conti")}
+    errore = next(f for f in out if f.rule_id == "api-errore-server")
+    assert errore.severity is Severity.HIGH and "risposta 500" in errore.message
+    assert any(n.startswith("Per riprodurlo: curl -X POST") for n in errore.notes)
+
+
+def test_scansioni_api_con_uscita_finta(tmp_path, monkeypatch, capsys):
+    from tcv import dinamica
+    from tcv.comandi_cli import main as cmd
+    lanciati: list = []
+
+    def finto(comando, cwd=None, timeout=900, env=None, segreti=()):
+        if comando[1:] == ["--version"]:
+            return runner.ProcResult(0, "schemathesis, version 4.36.5", "")
+        lanciati.append(comando)
+        cartella = Path(comando[comando.index("--report-dir") + 1])
+        (cartella / "junit-1.xml").write_text(JUNIT_API, encoding="utf-8")
+        return runner.ProcResult(1, "Tested: 3\n", "")
+    monkeypatch.setattr(dinamica, "run", finto)
+    monkeypatch.setattr(dinamica, "schemathesis", lambda: "schemathesis")
+    assert cmd(["exec", "scansioni.api", "schema=http://127.0.0.1:8765/openapi.json", "esempi=20",
+                "--data", str(tmp_path)]) == 0
+    assert lanciati[0][:3] == ["schemathesis", "run", "http://127.0.0.1:8765/openapi.json"]
+    assert "--max-examples" in lanciati[0] and lanciati[0][lanciati[0].index("--max-examples") + 1] == "20"
+    rep = json.loads((tmp_path / "tcv-report" / "report.json").read_text(encoding="utf-8"))
+    assert {f["rule_id"] for f in rep["findings"] if f["tool"] == "api"} >= {"api-errore-server"}
+    assert any(t["name"] == "api" for t in rep["tools"])
+    capsys.readouterr()
+    # un indirizzo che non e' questo computer vuole remoto=true; mai con un progetto non fidato
+    assert cmd(["exec", "scansioni.api", "schema=https://api.esempio.it/openapi.json", "--data", str(tmp_path)]) == 1
+    assert "remoto" in capsys.readouterr().err
+    (tmp_path / ".tcv.toml").write_text("[scan]\nuntrusted = true\n", encoding="utf-8")
+    monkeypatch.setenv("TCV_UNTRUSTED", "1")
+    assert cmd(["exec", "scansioni.api", "schema=http://127.0.0.1:8765/openapi.json", "--data", str(tmp_path)]) == 1
+    assert "non fidato" in capsys.readouterr().err and len(lanciati) == 1
+    # mostra: solo il comando
+    monkeypatch.delenv("TCV_UNTRUSTED")
+    assert cmd(["exec", "scansioni.api", "schema=openapi.yaml", "--data", str(tmp_path), "mostra=true"]) == 1
+    assert "file non trovato" in capsys.readouterr().err
+    (tmp_path / "openapi.yaml").write_text("openapi: 3.0.0\n", encoding="utf-8")
+    assert cmd(["exec", "scansioni.api", "schema=openapi.yaml", "indirizzo=http://127.0.0.1:9", "mostra=true",
+                "--data", str(tmp_path)]) == 0
+    assert "niente lanciato" in capsys.readouterr().out and len(lanciati) == 1
+
+
+def test_schemathesis_mai_vero_nei_collaudi():
+    from tcv import dinamica
+    # nella cartella degli strumenti finta dei collaudi non c'e', e nessun collaudo lo lancia davvero
+    assert dinamica.schemathesis() is None or "PYTEST_CURRENT_TEST" in os.environ

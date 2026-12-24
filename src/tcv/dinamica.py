@@ -1,14 +1,21 @@
-"""Prove sul programma in funzione, solo su richiesta: DAST con ZAP baseline e fuzzing leggero con atheris.
+"""Prove sul programma in funzione, solo su richiesta: DAST con ZAP baseline, fuzzing leggero con atheris e
+prova delle API dallo schema OpenAPI con Schemathesis.
 
-Non fanno parte di una scansione normale: si lanciano con un comando apposta (`tcv dast`, `tcv fuzz`,
-`scansioni.dast`, `scansioni.fuzz`) e i loro risultati entrano nel report gia' scritto, al posto di quelli
-della volta prima dello stesso tipo (gli altri restano).
+Non fanno parte di una scansione normale: si lanciano con un comando apposta (`tcv dast`, `tcv fuzz`, `tcv api`,
+`scansioni.dast`, `scansioni.fuzz`, `scansioni.api`) e i loro risultati entrano nel report gia' scritto, al posto
+di quelli della volta prima dello stesso tipo (gli altri restano).
 
 - ZAP baseline (passiva): l'immagine Docker ufficiale di ZAP visita l'indirizzo dato dalla persona e guarda le
   risposte (intestazioni di sicurezza, cookie, errori che rivelano troppo...) senza attaccare. Serve Docker.
 - atheris: prova una funzione Python di lettura dati (un parser) con ingressi costruiti apposta per N secondi,
   in un processo separato. ESEGUE il codice del progetto: mai per un progetto non fidato. atheris non gira su
   Windows.
+- Schemathesis: legge lo schema OpenAPI di un'API gia' avviata dalla persona e le manda richieste costruite dallo
+  schema (anche sbagliate apposta), poi guarda le risposte: errori 500, risposte fuori schema, stati non
+  documentati, autenticazione ignorata. Le richieste possono scrivere dati (POST, PUT, DELETE): solo su un'app
+  propria in prova. TCV non avvia l'app; un indirizzo che non e' di questo computer va chiesto con `remoto`. Mai
+  per un progetto non fidato. Programma esterno: `pip install schemathesis` in un ambiente a parte (TCV lo cerca
+  anche in <cartella degli strumenti>/schemathesis/venv).
 """
 
 from __future__ import annotations
@@ -275,6 +282,161 @@ def fuzz(root: Path, bersaglio: str, secondi: int = 60, ingresso: str = "testo",
 
 def _riga(testo: str, pezzo: str) -> str:
     return next((r.strip() for r in testo.splitlines() if pezzo in r), pezzo)[:200]
+
+
+# ------------------------------------------------------- Schemathesis (API)
+ESEMPI_MAX = 1000
+_LOCALI = ("localhost", "127.0.0.1", "::1")
+# (id della regola, gravita', categoria) per famiglia di controlli di Schemathesis
+REGOLE_API = {
+    "api-errore-server": (Severity.HIGH, Category.BUG),
+    "api-autenticazione-ignorata": (Severity.HIGH, Category.SECURITY),
+    "api-risorsa-cancellata": (Severity.MEDIUM, Category.SECURITY),
+    "api-risposta-fuori-schema": (Severity.MEDIUM, Category.BUG),
+    "api-dati-non-validi-accettati": (Severity.LOW, Category.BUG),
+    "api-difforme-dallo-schema": (Severity.LOW, Category.QUALITY),
+}
+_SERVER = {"ST101", "ST102", "ST113", "ST119", "ST121"}
+
+
+def classifica_api(codice: str, titolo: str) -> str:
+    """La regola di TCV per un fallimento di Schemathesis (codice STnnn e titolo, es. «ST101 Server error»)."""
+    t = titolo.lower()
+    if codice in _SERVER or "server error" in t:
+        return "api-errore-server"
+    if "auth" in t:
+        return "api-autenticazione-ignorata"
+    if "deleted" in t or codice == "ST301":
+        return "api-risorsa-cancellata"
+    if "violates schema" in t or "schema violation" in t or "response" in t and "schema" in t:
+        return "api-risposta-fuori-schema"
+    if "accepted" in t or "invalid" in t:
+        return "api-dati-non-validi-accettati"
+    return "api-difforme-dallo-schema"
+
+
+def controlla_api(schema: str, indirizzo: str | None, esempi: int, minuti: int, remoto: bool, root: Path) -> str:
+    """Restituisce lo schema da dare a Schemathesis (indirizzo, o file dentro il progetto)."""
+    if not 1 <= esempi <= ESEMPI_MAX:
+        raise ErroreDinamica(f"esempi: da 1 a {ESEMPI_MAX}")
+    if not 1 <= minuti <= 60:
+        raise ErroreDinamica("minuti: da 1 a 60")
+    schema = (schema or "").strip()
+    if schema.startswith(("http://", "https://")):
+        controlla_indirizzo(schema)
+    else:
+        if schema.startswith("-") or not schema:
+            raise ErroreDinamica(f"schema non valido {schema!r}: un indirizzo http(s) o un file dello schema")
+        path = (root / schema).resolve()
+        if not path.is_file() or not path.is_relative_to(root.resolve()):
+            raise ErroreDinamica(f"schema {schema!r}: file non trovato nel progetto")
+        if not indirizzo:
+            raise ErroreDinamica("con uno schema da file serve l'indirizzo dell'API (es. http://127.0.0.1:8000)")
+        schema = str(path)
+    for u in (schema, indirizzo):
+        if u and u.startswith(("http://", "https://")):
+            host = urlsplit(controlla_indirizzo(u)).hostname
+            if host not in _LOCALI and not remoto:
+                raise ErroreDinamica(f"{host} non e' questo computer: le richieste di prova possono scrivere o "
+                                     "cancellare dati; per un'API in prova altrove serve remoto=true")
+    return schema
+
+
+def comando_api(exe: str, schema: str, indirizzo: str | None, esempi: int, cartella: Path) -> list[str]:
+    cmd = [exe, "run", schema, "--checks", "all", "--max-examples", str(esempi),
+           "--phases", "examples,coverage,fuzzing,stateful", "--report", "junit", "--report-dir", str(cartella),
+           "--no-color"]
+    if indirizzo:
+        cmd += ["--url", indirizzo]
+    return cmd
+
+
+_PUNTO_ST = re.compile(r"^- (ST\d{3}) (.+)$", re.M)
+
+
+def parse_api(xml_testo: str, dove: str) -> list[Finding]:
+    """Il rapporto JUnit di Schemathesis: un risultato per operazione e regola, con come riprodurlo."""
+    import xml.etree.ElementTree as ET  # tcv: ignore[B405] rapporto scritto da Schemathesis nella cartella provvisoria
+
+    try:
+        radice = ET.fromstring(xml_testo)  # tcv: ignore[B314] idem
+    except ET.ParseError as exc:
+        raise ErroreDinamica(f"il rapporto di Schemathesis non si legge: {exc}") from None
+    visti: dict[tuple[str, str], Finding] = {}
+    for caso in radice.iter("testcase"):
+        operazione = caso.get("name") or "?"
+        for errore in [*caso.iter("failure"), *caso.iter("error")]:
+            testo = errore.text or ""
+            stato = re.search(r"Received: (\d{3})", testo) or re.search(r"^\[(\d{3})\]", testo, re.M)
+            riproduci = re.search(r"^\s*(curl .+)$", testo, re.M)
+            punti = _PUNTO_ST.findall(testo) or [("", _pulito(errore.get("message") or "fallimento", 80))]
+            regole = [classifica_api(c, t) for c, t in punti]
+            for (codice, titolo), regola in zip(punti, regole, strict=True):
+                if (operazione, regola) in visti:
+                    continue
+                if regola == "api-difforme-dallo-schema" and "api-errore-server" in regole:
+                    continue  # lo stato 500 non documentato e' lo stesso errore del server: uno basta
+                sev, cat = REGOLE_API[regola]
+                msg = (f"{titolo.strip()}{' (' + codice + ')' if codice else ''} su {operazione} di {dove}"
+                       + (f": risposta {stato.group(1)}" if stato else ""))
+                f = Finding(tool="api", rule_id=regola, message=msg, severity=sev, category=cat)
+                if riproduci:
+                    f.notes.append("Per riprodurlo: " + _pulito(riproduci.group(1), 400))
+                visti[(operazione, regola)] = f
+    return list(visti.values())
+
+
+def schemathesis() -> str | None:
+    return which("schemathesis", "st")
+
+
+def api(root: Path, schema: str, indirizzo: str | None = None, esempi: int = 50, minuti: int = 5,
+        remoto: bool = False, untrusted: bool = False, runner=None) -> tuple[ToolRun, list[Finding]]:
+    """Schemathesis sullo schema OpenAPI di un'API gia' in funzione."""
+    from tcv.config import load_config
+
+    if untrusted or load_config(root).untrusted:
+        raise ErroreDinamica("progetto non fidato: la prova delle API non si fa (lo schema e le richieste "
+                             "vengono dal progetto)")
+    schema_da_usare = controlla_api(schema, indirizzo, esempi, minuti, remoto, root)
+    if indirizzo:
+        controlla_indirizzo(indirizzo)
+    exe = schemathesis()
+    if not exe:
+        raise ErroreDinamica("Schemathesis non c'e': installarlo in un ambiente a parte, es. python -m venv "
+                             "<cartella degli strumenti di TCV>/schemathesis/venv e poi pip install schemathesis "
+                             "in quell'ambiente (o pipx install schemathesis)")
+    inizio = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="tcv-api-") as tmp:
+        cartella = Path(tmp)
+        res = (runner or run)(comando_api(exe, schema_da_usare, indirizzo, esempi, cartella), cwd=root,
+                              timeout=minuti * 60)
+        rapporti = sorted(cartella.glob("junit*.xml"))
+        if res.timed_out and not rapporti:
+            raise ErroreDinamica(f"Schemathesis non ha finito in {minuti} minuti: meno esempi o piu' minuti")
+        # 0 tutto bene, 1 qualche controllo fallito; 2 non ha potuto lavorare (schema, indirizzo, opzioni)
+        if res.returncode not in (0, 1) or not rapporti:
+            raise ErroreDinamica(f"Schemathesis non e' riuscito (codice {res.returncode}): "
+                                 f"{_riga_utile(res.stdout + chr(10) + res.stderr)}")
+        dove = indirizzo or _base(schema)
+        findings = parse_api(rapporti[-1].read_text(encoding="utf-8", errors="replace"), dove)
+    operazioni = re.search(r"Tested: (\d+)", res.stdout or "")
+    quante = f", {operazioni.group(1)} operazioni" if operazioni else ""
+    return ToolRun("api", ToolState.OK, f"Schemathesis su {dove}{quante}, {esempi} esempi per operazione",
+                   findings, time.monotonic() - inizio, first_line(run([exe, "--version"], timeout=30).stdout)
+                   if runner is None else "schemathesis"), findings
+
+
+def _base(indirizzo: str) -> str:
+    """http://host:porta di un indirizzo (quello dello schema, se l'API non e' data a parte)."""
+    parti = urlsplit(indirizzo)
+    return urlunsplit((parti.scheme, parti.netloc, "", "", "")) if parti.scheme in ("http", "https") else indirizzo
+
+
+def _riga_utile(testo: str) -> str:
+    righe = [r.strip() for r in testo.splitlines() if r.strip() and not set(r.strip()) <= set("=-_ ")]
+    errore = next((r for r in righe if "error" in r.lower() or "errore" in r.lower()), righe[0] if righe else "")
+    return errore[:200] or "nessun messaggio"
 
 
 # ------------------------------------------------- nel report gia' scritto

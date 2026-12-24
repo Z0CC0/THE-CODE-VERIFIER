@@ -286,6 +286,14 @@ def cmd_fuzz(args) -> int:
     return _dinamica(args, "scansioni.fuzz", params)
 
 
+def cmd_api(args) -> int:
+    params = {"schema": args.schema, "esempi": args.esempi, "minuti": args.minuti, "remoto": args.remoto,
+              "mostra": args.mostra}
+    if args.indirizzo:
+        params["indirizzo"] = args.indirizzo
+    return _dinamica(args, "scansioni.api", params)
+
+
 def cmd_osserva(args) -> int:
     """`tcv scan --watch`: riverifica i file toccati, con gli strumenti veloci, finche' non si ferma."""
     from tcv.osserva import INTERVALLO, osserva
@@ -1080,6 +1088,17 @@ def build_parser() -> argparse.ArgumentParser:
     fz.add_argument("--mostra", action="store_true", help="mostra il comando senza lanciarlo")
     fz.set_defaults(func=cmd_fuzz)
 
+    ap = sub.add_parser("api", help="prova un'API gia' avviata dal suo schema OpenAPI con Schemathesis (le richieste "
+                                    "possono scrivere dati: solo app proprie in prova)")
+    ap.add_argument("schema", help="indirizzo dello schema (es. http://127.0.0.1:8000/openapi.json) o file nel progetto")
+    ap.add_argument("--indirizzo", help="indirizzo dell'API, se lo schema e' un file")
+    ap.add_argument("--progetto", default=".", help="cartella del progetto (default: .)")
+    ap.add_argument("--esempi", type=int, default=50, help="richieste per operazione (default 50)")
+    ap.add_argument("--minuti", type=int, default=5, help="tempo massimo (default 5)")
+    ap.add_argument("--remoto", action="store_true", help="permette un indirizzo che non e' questo computer")
+    ap.add_argument("--mostra", action="store_true", help="mostra il comando senza lanciarlo")
+    ap.set_defaults(func=cmd_api)
+
     rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
     rp.add_argument("input", help="report.json")
     rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard (default: html,md)")
@@ -1176,7 +1195,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 CLASSIC = ("tools", "scan", "verifica", "fix", "progetti", "claude", "ci", "dottore", "attestato", "report", "config",
-           "review", "setup", "finestra", "dashboard", "hook", "init", "dast", "fuzz", "chiedi", "spiega", "regola",
+           "review", "setup", "finestra", "dashboard", "hook", "init", "dast", "fuzz", "api", "chiedi", "spiega", "regola",
            "confronta", "notifiche")
 _WITH_VALUE = ("--data", "--fields", "--limit", "--after", "--campi", "--limite", "--dopo", "--params", "--params-file")
 

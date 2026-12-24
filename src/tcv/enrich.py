@@ -90,8 +90,7 @@ def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=No
     `(fino alla 2.0)` in the reason makes it expire. `fidato(path, riga)`: per un progetto non fidato, il commento
     vale solo se c'era gia' nel ramo di destinazione (una pull request non puo' nascondere i propri problemi).
     I commenti che scadono entro pochi giorni finiscono in `in_scadenza`. Restituisce i commenti non considerati."""
-    from datetime import date
-
+    from tcv.eta import oggi_locale
     from tcv.scadenze import da_commento, entro, scaduta
     ignorati = 0
     for f in findings:
@@ -112,7 +111,7 @@ def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=No
             reason = m.group(2).strip().rstrip("*/").strip()
             scadenza = da_commento(reason) if reason else None
             passata = scaduta(scadenza, root) if scadenza and root is not None else None
-            vicina = entro(scadenza, date.today()) if scadenza and not passata else None
+            vicina = entro(scadenza, oggi_locale()) if scadenza and not passata else None
             if vicina and in_scadenza is not None:
                 in_scadenza.append({"cosa": "commento", "scade": vicina, "regola": f"{f.tool}/{f.rule_id}",
                                     "percorso": f.path, "riga": n, "motivo": reason})

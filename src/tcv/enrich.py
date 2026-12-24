@@ -84,46 +84,65 @@ def _rule_matches(token: str, f: Finding) -> bool:
     return a == b or any(a in gruppo and b in gruppo for gruppo in EQUIVALENTI)
 
 
+def _commento_per(f: Finding, src: SourceCache, n: int):
+    """Il commento `tcv: ignore` alla riga `n` se vale per il risultato: (testo della riga, match), o None."""
+    testo = src.line(f.path, n)
+    m = INLINE_RE.search(testo)
+    if not m or not any(_rule_matches(tok, f) for tok in m.group(1).split(",")):
+        return None
+    return testo, m
+
+
+def _scadenza_del_commento(reason: str, root, oggi) -> tuple:
+    """(scadenza scritta nel motivo, perche' e' passata o None, la data se scade entro pochi giorni o None)."""
+    from tcv.scadenze import da_commento, entro, scaduta
+    scadenza = da_commento(reason) if reason else None
+    passata = scaduta(scadenza, root) if scadenza and root is not None else None
+    vicina = entro(scadenza, oggi) if scadenza and not passata else None
+    return scadenza, passata, vicina
+
+
+def _applica_commento(f: Finding, n: int, motivo_grezzo: str, root, in_scadenza: list | None) -> None:
+    """Il commento della riga `n` sul risultato: soppresso col motivo, oppure una nota se e' scaduto o senza
+    motivo; quelli che scadono a breve vanno in `in_scadenza`."""
+    from tcv.eta import oggi_locale
+    reason = motivo_grezzo.strip().rstrip("*/").strip()
+    _, passata, vicina = _scadenza_del_commento(reason, root, oggi_locale())
+    if vicina and in_scadenza is not None:
+        in_scadenza.append({"cosa": "commento", "scade": vicina, "regola": f"{f.tool}/{f.rule_id}",
+                            "percorso": f.path, "riga": n, "motivo": reason})
+    if passata:
+        f.notes.append(f"Commento tcv: ignore alla riga {n} {passata}: l'avviso e' tornato")
+    elif reason:
+        f.suppress(f"commento nel codice (riga {n}): {reason}")
+    else:
+        f.notes.append(
+            f"Commento tcv: ignore alla riga {n} senza motivo: ignorato "
+            "(il motivo e' obbligatorio)"
+        )
+
+
 def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=None, fidato=None,
                                in_scadenza: list | None = None) -> int:
     """A directive on the finding's line or on the line just above it. `(fino al 2027-03-31)` or
     `(fino alla 2.0)` in the reason makes it expire. `fidato(path, riga)`: per un progetto non fidato, il commento
     vale solo se c'era gia' nel ramo di destinazione (una pull request non puo' nascondere i propri problemi).
     I commenti che scadono entro pochi giorni finiscono in `in_scadenza`. Restituisce i commenti non considerati."""
-    from tcv.eta import oggi_locale
-    from tcv.scadenze import da_commento, entro, scaduta
     ignorati = 0
     for f in findings:
         if f.status is Status.SUPPRESSED or not f.line:
             continue
         for n in (f.line, f.line - 1):
-            testo = src.line(f.path, n)
-            m = INLINE_RE.search(testo)
-            if not m:
+            trovato = _commento_per(f, src, n)
+            if trovato is None:
                 continue
-            if not any(_rule_matches(tok, f) for tok in m.group(1).split(",")):
-                continue
+            testo, m = trovato
             if fidato is not None and not fidato(f.path, testo):
                 ignorati += 1
                 f.notes.append(f"Commento tcv: ignore alla riga {n} non considerato: progetto non fidato e commento "
                                "non presente nel ramo di destinazione")
-                break
-            reason = m.group(2).strip().rstrip("*/").strip()
-            scadenza = da_commento(reason) if reason else None
-            passata = scaduta(scadenza, root) if scadenza and root is not None else None
-            vicina = entro(scadenza, oggi_locale()) if scadenza and not passata else None
-            if vicina and in_scadenza is not None:
-                in_scadenza.append({"cosa": "commento", "scade": vicina, "regola": f"{f.tool}/{f.rule_id}",
-                                    "percorso": f.path, "riga": n, "motivo": reason})
-            if passata:
-                f.notes.append(f"Commento tcv: ignore alla riga {n} {passata}: l'avviso e' tornato")
-            elif reason:
-                f.suppress(f"commento nel codice (riga {n}): {reason}")
             else:
-                f.notes.append(
-                    f"Commento tcv: ignore alla riga {n} senza motivo: ignorato "
-                    "(il motivo e' obbligatorio)"
-                )
+                _applica_commento(f, n, m.group(2), root, in_scadenza)
             break
     return ignorati
 

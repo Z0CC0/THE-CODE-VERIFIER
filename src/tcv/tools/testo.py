@@ -121,33 +121,52 @@ def analizza(rel: str, testo: str, istruzioni: bool = False) -> list[Finding]:
     return out
 
 
-def _invisibili(rel: str, testo: str, istruzioni: bool, codice: bool, python: bool) -> list[Finding]:
-    out: list[Finding] = []
-    trovati: dict[str, list[int]] = {}
+def _riga_di(testo: str, pos: int) -> int:
+    return testo.count("\n", 0, pos) + 1
 
-    def segna(tipo: str, pos: int):
-        trovati.setdefault(tipo, []).append(testo.count("\n", 0, pos) + 1)
 
+def _tag_e_selettori(testo: str, trovati: dict[str, list[int]]) -> set[int]:
+    """Segna i caratteri «tag» e le file di selettori di variante; restituisce le posizioni che coprono."""
     coperti: set[int] = set()
     for m in _TAG.finditer(testo):
         coperti.update(range(m.start(), m.end()))
         prima = testo[max(0, m.start() - 1):m.start()]
         if prima == _BANDIERA and m.group().endswith("\U000e007f"):
             continue  # bandiera di una regione (Inghilterra, Scozia, Galles)
-        segna("tag", m.start())
+        trovati.setdefault("tag", []).append(_riga_di(testo, m.start()))
     for m in _SELETTORI.finditer(testo):
         coperti.update(range(m.start(), m.end()))
-        segna("selettori", m.start())
+        trovati.setdefault("selettori", []).append(_riga_di(testo, m.start()))
+    return coperti
+
+
+def _tipo_sospetto(testo: str, i: int, c: str, python: bool) -> str | None:
+    """'bidi' o 'invisibili' per un carattere sospetto fuori dai tag e dalle file di selettori; None se legittimo."""
+    if c in _BIDI:
+        riga = testo[testo.rfind("\n", 0, i) + 1:(testo.find("\n", i) + 1 or len(testo) + 1) - 1]
+        return "bidi" if not python and not _RTL.search(riga) else None
+    if not (python and c == "\u200b") and not _zw_legittimo(testo, i, c):
+        return "invisibili"
+    return None
+
+
+def _trovati_invisibili(testo: str, python: bool) -> dict[str, list[int]]:
+    """tipo -> righe (una per carattere o fila trovata)."""
+    trovati: dict[str, list[int]] = {}
+    coperti = _tag_e_selettori(testo, trovati)
     for m in _SOSPETTI.finditer(testo):
         i, c = m.start(), m.group()
         if i in coperti or "\ufe00" <= c <= "\ufe0f" or c >= "\U000e0000":
             continue
-        if c in _BIDI:
-            riga = testo[testo.rfind("\n", 0, i) + 1:(testo.find("\n", i) + 1 or len(testo) + 1) - 1]
-            if not python and not _RTL.search(riga):
-                segna("bidi", i)
-        elif not (python and c == "\u200b") and not _zw_legittimo(testo, i, c):
-            segna("invisibili", i)
+        tipo = _tipo_sospetto(testo, i, c, python)
+        if tipo:
+            trovati.setdefault(tipo, []).append(_riga_di(testo, i))
+    return trovati
+
+
+def _invisibili(rel: str, testo: str, istruzioni: bool, codice: bool, python: bool) -> list[Finding]:
+    out: list[Finding] = []
+    trovati = _trovati_invisibili(testo, python)
     dove = "nelle istruzioni per l'AI" if istruzioni else "nel codice" if codice else "nel file"
     for tipo, (sev_codice, sev_ai, sev_altro), testo_msg in _TIPI:
         righe = trovati.get(tipo)

@@ -210,9 +210,57 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     root = root.resolve()
     if not root.is_dir():
         raise ValueError(f"cartella non trovata: {root}")
-    rif_fidato = None
-    if untrusted or os.environ.get("TCV_UNTRUSTED", "").strip().lower() in ("1", "true", "yes", "on", "si"):
-        rif_fidato = config_base or (changed if changed and changed != "HEAD" else None)
+    rif_fidato = _rif_fidato(untrusted, config_base, changed)
+    cfg = _prepara_config(root, cfg, untrusted, rif_fidato, cache, timeout)
+    richieste = _richieste(cfg, verifica_segreti, immagini, only)
+    baseline_data = load_report(baseline_path) if baseline_path else None
+    ctx = build_context(root, exclude=cfg.exclude)
+    baseline_data = _limita_ai_cambiati(ctx, root, changed, staged, files, baseline_data)
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    tools = select_tools(only, skip)
+    warnings = _avvisi_config(cfg, richieste)
+    result_cache = _apri_cache(ctx, cfg, warnings)
+    runs = _esegui_strumenti(tools, ctx, cfg, result_cache, progress, jobs)
+
+    src = SourceCache(ctx)
+    findings = [f for r in runs for f in r.findings if not fuori_analisi(f.path, cfg.exclude)]
+    findings = triage(findings, ctx, cfg)
+    from tcv import scadenze
+    in_scadenza: list[dict] = scadenze.soppressioni_vicine(cfg)
+    rif_commenti = _commenti_ignore(findings, src, root, cfg, rif_fidato, in_scadenza, warnings)
+    findings = _rifinisci(findings, ctx, cfg, src, warnings)
+    verdetti = _verdetti(root, cfg, rif_commenti, warnings)
+    in_scadenza += scadenze.verdetti_vicini(verdetti)
+    applied = apply_reviews(findings, verdetti, root)
+    from tcv.precisione import applica_condivisi, calcola_fiducia
+    applica_condivisi(findings, src, root.resolve().name)
+    calcola_fiducia(findings)
+    _spiega_percorsi(findings)
+    diff, impronte, oggi = _eta_e_confronto(findings, root, runs, ctx, started, baseline_data, baseline_path)
+    giorni_sla = cfg.sla_giorni if cfg.sla_attivo else None
+    eta.assegna_sla(findings, giorni_sla)
+    info = {"base": ctx.changed_base, "files": len(ctx.scan_files)} if ctx.changed is not None else None
+    return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,
+                      reviews_applied=applied, source=src, warnings=warnings,
+                      cache_hits=result_cache.hits if result_cache else 0, changed=info, impronte=impronte,
+                      sla=eta.riassunto_sla(findings, giorni_sla, oggi, cfg.sla_avvisa),
+                      in_scadenza=scadenze.ordina(in_scadenza))
+
+
+_VERO = ("1", "true", "yes", "on", "si")
+
+
+def _rif_fidato(untrusted: bool, config_base: str | None, changed: str | None) -> str | None:
+    """Da dove vengono impostazioni, commenti e verdetti di un progetto non fidato (None: progetto fidato, o nessun
+    riferimento)."""
+    if untrusted or os.environ.get("TCV_UNTRUSTED", "").strip().lower() in _VERO:
+        return config_base or (changed if changed and changed != "HEAD" else None)
+    return None
+
+
+def _prepara_config(root: Path, cfg: Config | None, untrusted: bool, rif_fidato: str | None,
+                    cache: bool | None, timeout: int | None) -> Config:
+    """La configurazione della scansione: .tcv.toml (o quella data), poi le restrizioni e gli argomenti."""
     cfg = cfg or load_config(root, untrusted=untrusted, base=rif_fidato)
     if untrusted and not cfg.untrusted:
         from tcv.config import restrict_untrusted
@@ -224,6 +272,12 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         cfg.cache_enabled = cache
     if timeout is not None:
         cfg.timeout = timeout
+    return cfg
+
+
+def _richieste(cfg: Config, verifica_segreti: bool, immagini: list[str] | None, only: list[str] | None) -> list[str]:
+    """Le richieste della riga di comando (segreti verificati, immagini, strumenti per nome); gli avvisi su quelle
+    non fatte."""
     richieste = []
     if verifica_segreti:  # trufflehog manda i segreti ai servizi: mai per un progetto non fidato
         if cfg.untrusted:
@@ -234,30 +288,47 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         from tcv.config import _immagini
         cfg.trivy_immagini = _immagini(immagini, "--immagini")
     cfg.richiesti = set(only or [])  # chiesti per nome: partono anche quelli spenti di default (pyright, mutazioni)
-    baseline_data = load_report(baseline_path) if baseline_path else None
-    ctx = build_context(root, exclude=cfg.exclude)
-    if changed or staged or files is not None:
-        if files is not None:  # un elenco dato (es. i file di una pull request, nella copia della base)
-            ctx.limit_to({f.strip().replace("\\", "/").removeprefix("./") for f in files if f.strip()}, "elenco")
-        else:
-            ctx.limit_to(git_changed(root, changed, staged), "stage" if staged else (changed or ""))
-        if baseline_data:
-            baseline_data = {**baseline_data, "findings": [
-                f for f in baseline_data.get("findings", []) if f.get("path") in (ctx.changed or set())]}
-    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    tools = select_tools(only, skip)
+    return richieste
+
+
+def _limita_ai_cambiati(ctx: ProjectContext, root: Path, changed: str | None, staged: bool,
+                        files: list[str] | None, baseline_data: dict | None) -> dict | None:
+    """Con --changed, --staged o un elenco di file: solo quei file (e il confronto ristretto a loro)."""
+    if not (changed or staged or files is not None):
+        return baseline_data
+    if files is not None:  # un elenco dato (es. i file di una pull request, nella copia della base)
+        ctx.limit_to({f.strip().replace("\\", "/").removeprefix("./") for f in files if f.strip()}, "elenco")
+    else:
+        ctx.limit_to(git_changed(root, changed, staged), "stage" if staged else (changed or ""))
+    if baseline_data:
+        baseline_data = {**baseline_data, "findings": [
+            f for f in baseline_data.get("findings", []) if f.get("path") in (ctx.changed or set())]}
+    return baseline_data
+
+
+def _avvisi_config(cfg: Config, richieste: list[str]) -> list[str]:
     warnings = list(cfg.warnings) + richieste
     known = {t.name for t in all_tools()}
     for name in cfg.disable:
         if name not in known:
             warnings.append(f"[scan].disable: strumento sconosciuto {name!r}")
-    result_cache = None
-    if cfg.cache_enabled:
-        from tcv.cache import ResultCache
-        try:
-            result_cache = ResultCache.open(ctx, cfg)
-        except (OSError, ValueError) as exc:
-            warnings.append(f"cache non usata: {exc}")
+    return warnings
+
+
+def _apri_cache(ctx: ProjectContext, cfg: Config, warnings: list[str]):
+    if not cfg.cache_enabled:
+        return None
+    from tcv.cache import ResultCache
+    try:
+        return ResultCache.open(ctx, cfg)
+    except (OSError, ValueError) as exc:
+        warnings.append(f"cache non usata: {exc}")
+        return None
+
+
+def _esegui_strumenti(tools: list[Tool], ctx: ProjectContext, cfg: Config, result_cache, progress,
+                      jobs: int | None) -> list[ToolRun]:
+    """Gli strumenti in parallelo, ognuno con la sua cartella temporanea; i risultati nell'ordine degli strumenti."""
     with tempfile.TemporaryDirectory(prefix="tcv-") as tmp:
         def job(tool: Tool) -> ToolRun:
             workdir = Path(tmp) / tool.name
@@ -268,14 +339,14 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
             return run_
 
         with ThreadPoolExecutor(max_workers=jobs or cfg.jobs or default_jobs()) as pool:
-            runs = list(pool.map(job, tools))
+            return list(pool.map(job, tools))
 
-    src = SourceCache(ctx)
-    findings = [f for r in runs for f in r.findings if not fuori_analisi(f.path, cfg.exclude)]
-    findings = triage(findings, ctx, cfg)
-    from tcv import eta, non_fidati, scadenze
-    in_scadenza: list[dict] = scadenze.soppressioni_vicine(cfg)
-    # con un progetto non fidato valgono solo i commenti gia' presenti nel ramo di destinazione
+
+def _commenti_ignore(findings: list[Finding], src: SourceCache, root: Path, cfg: Config, rif_fidato: str | None,
+                     in_scadenza: list[dict], warnings: list[str]) -> str | None:
+    """I commenti `tcv: ignore`; con un progetto non fidato valgono solo quelli gia' presenti nel ramo di
+    destinazione. Restituisce quel riferimento (None: nessuno, o un file di configurazione)."""
+    from tcv import non_fidati
     rif_commenti = rif_fidato if rif_fidato and not Path(rif_fidato).is_file() else None
     fidato = non_fidati.commenti_fidati(root, rif_commenti) if cfg.untrusted else None
     ignorati = apply_inline_suppressions(findings, src, root, fidato, in_scadenza)
@@ -283,6 +354,12 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         warnings.append(f"progetto non fidato: {ignorati} commenti tcv: ignore non considerati (non presenti nel "
                         "ramo di destinazione" + ("" if rif_commenti else ": nessun riferimento indicato, "
                                                   "--config-base RIF") + ")")
+    return rif_commenti
+
+
+def _rifinisci(findings: list[Finding], ctx: ProjectContext, cfg: Config, src: SourceCache,
+               warnings: list[str]) -> list[Finding]:
+    """Doppioni, file cambiati, EPSS e KEV, gravita' di [severita], righe di codice, impronte."""
     findings = deduplicate(findings)
     if ctx.changed is not None:
         findings = [f for f in findings if touches_changed(f, ctx.changed)]
@@ -293,22 +370,30 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
     ripulisci(findings)
-    if cfg.untrusted:
-        verdetti, da_dove = non_fidati.verdetti_fidati(root, rif_commenti)
-        if da_dove:
-            warnings.append(f"progetto non fidato: verdetti da {da_dove}")
-    else:
-        verdetti = load_reviews(root)
-    in_scadenza += scadenze.verdetti_vicini(verdetti)
-    applied = apply_reviews(findings, verdetti, root)
-    from tcv.precisione import applica_condivisi, calcola_fiducia
-    applica_condivisi(findings, src, root.resolve().name)
-    calcola_fiducia(findings)
+    return findings
+
+
+def _verdetti(root: Path, cfg: Config, rif_commenti: str | None, warnings: list[str]):
+    if not cfg.untrusted:
+        return load_reviews(root)
+    from tcv import non_fidati
+    verdetti, da_dove = non_fidati.verdetti_fidati(root, rif_commenti)
+    if da_dove:
+        warnings.append(f"progetto non fidato: verdetti da {da_dove}")
+    return verdetti
+
+
+def _spiega_percorsi(findings: list[Finding]) -> None:
     from tcv.percorsi import spiega_risultato
     for f in findings:  # il percorso dei dati in una frase, prima delle altre note
         frase = spiega_risultato({"trace": f.trace, "rule_id": f.rule_id, "cwe": f.cwe}) if f.trace else None
         if frase and frase not in f.notes:
             f.notes.insert(0, frase)
+
+
+def _eta_e_confronto(findings: list[Finding], root: Path, runs: list[ToolRun], ctx: ProjectContext, started: str,
+                     baseline_data: dict | None, baseline_path: Path | None):
+    """Il confronto con il report dato e le date di prima comparsa: (confronto, impronte, giorno)."""
     diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
     oggi = eta.giorno(started)
     precedente = baseline_data if baseline_data is not None else report_precedente(root)
@@ -317,14 +402,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     if diff is not None and tornati:
         diff.new -= tornati
         diff.returned = tornati
-    giorni_sla = cfg.sla_giorni if cfg.sla_attivo else None
-    eta.assegna_sla(findings, giorni_sla)
-    info = {"base": ctx.changed_base, "files": len(ctx.scan_files)} if ctx.changed is not None else None
-    return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,
-                      reviews_applied=applied, source=src, warnings=warnings,
-                      cache_hits=result_cache.hits if result_cache else 0, changed=info, impronte=impronte,
-                      sla=eta.riassunto_sla(findings, giorni_sla, oggi, cfg.sla_avvisa),
-                      in_scadenza=scadenze.ordina(in_scadenza))
+    return diff, impronte, oggi
 
 
 def report_precedente(root: Path) -> dict | None:

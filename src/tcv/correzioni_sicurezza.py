@@ -341,12 +341,17 @@ _CONTESTI_SENZA_PARENTESI = (ast.If, ast.While, ast.Assert, ast.Return, ast.Assi
                              ast.BoolOp, ast.IfExp, ast.keyword, ast.Call, ast.Lambda)
 
 
+def _confronti_uguale(f: _File, riga: int) -> list[ast.Compare]:
+    """I confronti `a == b` / `a != b` della riga, senza quelli con un numero, None o un booleano."""
+    return [n for n in f.nodi if isinstance(n, ast.Compare) and n.lineno == riga
+            and len(n.ops) == 1 and isinstance(n.ops[0], (ast.Eq, ast.NotEq))
+            and not any(isinstance(x, ast.Constant) and not isinstance(x.value, (str, bytes))
+                        for x in (n.left, n.comparators[0]))]
+
+
 def _confronto_costante(f: _File, risultati: list[dict]) -> None:
     for riga in _per_riga(risultati, "confronto-non-costante"):
-        candidati = [n for n in f.nodi if isinstance(n, ast.Compare) and n.lineno == riga
-                     and len(n.ops) == 1 and isinstance(n.ops[0], (ast.Eq, ast.NotEq))
-                     and not any(isinstance(x, ast.Constant) and not isinstance(x.value, (str, bytes))
-                                 for x in (n.left, n.comparators[0]))]
+        candidati = _confronti_uguale(f, riga)
         if len(candidati) != 1:
             f.nota(riga, "confronto-non-costante: " + ("nessun confronto == da correggere sulla riga" if not candidati
                                                        else "piu' confronti sulla riga") + ", da sistemare a mano")
@@ -368,9 +373,8 @@ def _confronto_costante(f: _File, risultati: list[dict]) -> None:
 _FILTRO_DAL = {(3, 8): 17, (3, 9): 17, (3, 10): 12, (3, 11): 4}
 
 
-def versione_python_minima(root: Path) -> tuple[int, int, int] | None:
-    """La versione di Python piu' vecchia che il progetto ammette (requires-python, python_requires,
-    .python-version), o None se non si sa."""
+def _vincoli_pyproject(root: Path) -> list[str]:
+    """requires-python e la python di Poetry scritti in pyproject.toml (testi vuoti se mancano)."""
     testi = []
     try:
         with open(root / "pyproject.toml", "rb") as fh:
@@ -379,19 +383,30 @@ def versione_python_minima(root: Path) -> tuple[int, int, int] | None:
         testi.append(str((((dati.get("tool") or {}).get("poetry") or {}).get("dependencies") or {}).get("python") or ""))
     except (OSError, ValueError):
         pass
+    return testi
+
+
+def _vincolo_setup_cfg(root: Path) -> list[str]:
+    """python_requires di setup.cfg (un testo vuoto se manca, niente se il file non si legge)."""
     try:
         cfg = (root / "setup.cfg").read_text(encoding="utf-8", errors="replace")
         m = re.search(r"^\s*python_requires\s*=\s*(.+)$", cfg, re.MULTILINE)
-        testi.append(m.group(1) if m else "")
+        return [m.group(1) if m else ""]
     except OSError:
-        pass
-    for testo in testi:
-        m = re.search(r"(?:>=|~=|\^|==|>)\s*(\d+)\.(\d+)(?:\.(\d+))?", testo)
-        if m:
-            v = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
-            if ">" in testo[:m.start() + 2] and ">=" not in testo[:m.start() + 2] and not m.group(3):
-                v = (v[0], v[1] + 1, 0)  # >3.10 vuol dire 3.11 in poi (all'ingrosso)
-            return v
+        return []
+
+
+def _versione_dal_vincolo(testo: str) -> tuple[int, int, int] | None:
+    m = re.search(r"(?:>=|~=|\^|==|>)\s*(\d+)\.(\d+)(?:\.(\d+))?", testo)
+    if not m:
+        return None
+    v = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+    if ">" in testo[:m.start() + 2] and ">=" not in testo[:m.start() + 2] and not m.group(3):
+        v = (v[0], v[1] + 1, 0)  # >3.10 vuol dire 3.11 in poi (all'ingrosso)
+    return v
+
+
+def _versione_da_python_version(root: Path) -> tuple[int, int, int] | None:
     try:
         m = re.match(r"\s*(\d+)\.(\d+)(?:\.(\d+))?", (root / ".python-version").read_text(encoding="utf-8"))
         if m:
@@ -399,6 +414,16 @@ def versione_python_minima(root: Path) -> tuple[int, int, int] | None:
     except OSError:
         pass
     return None
+
+
+def versione_python_minima(root: Path) -> tuple[int, int, int] | None:
+    """La versione di Python piu' vecchia che il progetto ammette (requires-python, python_requires,
+    .python-version), o None se non si sa."""
+    for testo in _vincoli_pyproject(root) + _vincolo_setup_cfg(root):
+        v = _versione_dal_vincolo(testo)
+        if v is not None:
+            return v
+    return _versione_da_python_version(root)
 
 
 def filtro_disponibile(v: tuple[int, int, int] | None) -> bool | None:
@@ -410,30 +435,62 @@ def filtro_disponibile(v: tuple[int, int, int] | None) -> bool | None:
     return patch is not None and v[2] >= patch
 
 
+_APRE_TAR = ("tarfile.open", "tarfile.TarFile", "tarfile.TarFile.open", "tarfile.TarFile.taropen")
+
+
+def _apre_tar(f: _File, v: ast.AST | None) -> bool:
+    return isinstance(v, ast.Call) and (py_completo(v.func, f.alias) or "") in _APRE_TAR
+
+
+def _legami_tar(f: _File, n: ast.AST) -> list[tuple[str, bool]]:
+    """I nomi che il nodo lega, ognuno con True se il valore e' un archivio tar appena aperto."""
+    if isinstance(n, (ast.With, ast.AsyncWith)):
+        return [(item.optional_vars.id, _apre_tar(f, item.context_expr)) for item in n.items
+                if isinstance(item.optional_vars, ast.Name)]
+    if isinstance(n, ast.Assign):
+        return [(t.id, _apre_tar(f, n.value)) for t in n.targets if isinstance(t, ast.Name)]
+    if isinstance(n, (ast.AnnAssign, ast.AugAssign)) and isinstance(n.target, ast.Name):
+        return [(n.target.id, _apre_tar(f, n.value))]
+    if isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name):
+        return [(n.target.id, False)]
+    if isinstance(n, ast.arg):
+        return [(n.arg, False)]
+    return []
+
+
 def _nomi_tarfile(f: _File) -> set[str]:
     """I nomi che nel file sono sempre un archivio tar aperto (with tarfile.open(...) as t, t = tarfile.open(...))."""
     legati: dict[str, list[bool]] = {}
-
-    def apre_tar(v: ast.AST | None) -> bool:
-        return isinstance(v, ast.Call) and (py_completo(v.func, f.alias) or "") in (
-            "tarfile.open", "tarfile.TarFile", "tarfile.TarFile.open", "tarfile.TarFile.taropen")
-
     for n in f.nodi:
-        if isinstance(n, (ast.With, ast.AsyncWith)):
-            for item in n.items:
-                if isinstance(item.optional_vars, ast.Name):
-                    legati.setdefault(item.optional_vars.id, []).append(apre_tar(item.context_expr))
-        elif isinstance(n, ast.Assign):
-            for t in n.targets:
-                if isinstance(t, ast.Name):
-                    legati.setdefault(t.id, []).append(apre_tar(n.value))
-        elif isinstance(n, (ast.AnnAssign, ast.AugAssign)) and isinstance(n.target, ast.Name):
-            legati.setdefault(n.target.id, []).append(apre_tar(n.value))
-        elif isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name):
-            legati.setdefault(n.target.id, []).append(False)
-        elif isinstance(n, ast.arg):
-            legati.setdefault(n.arg, []).append(False)
+        for nome, tar in _legami_tar(f, n):
+            legati.setdefault(nome, []).append(tar)
     return {nome for nome, vals in legati.items() if vals and all(vals)}
+
+
+def _extractall_di_un_tar(f: _File, c: ast.Call, nomi: set[str]) -> bool:
+    """`t.extractall(...)` su un nome che e' sempre un tar aperto, o su `tarfile.qualcosa(...)`."""
+    if not (isinstance(c.func, ast.Attribute) and c.func.attr == "extractall"):
+        return False
+    ricevente = c.func.value
+    return (isinstance(ricevente, ast.Name) and ricevente.id in nomi) or (
+        isinstance(ricevente, ast.Call) and (py_completo(ricevente.func, f.alias) or "").startswith("tarfile."))
+
+
+def _extractall_senza_scelte(c: ast.Call) -> bool:
+    """Niente filter, members, secondo argomento o ** gia' scritti."""
+    return py_kw(c, "filter") is None and py_kw(c, "members") is None and len(c.args) <= 1 and _senza_kwargs(c)
+
+
+def _motivo_tar(versione: tuple[int, int, int] | None, disponibile: bool | None) -> str:
+    motivo = ("bandit B202: extractall scrive dove dicono i nomi nell'archivio, anche ../../ o un percorso "
+              "assoluto, e segue i collegamenti; filter=\"data\" rifiuta questi casi")
+    if disponibile is False:
+        motivo += (f"; ATTENZIONE: il progetto ammette Python {'.'.join(map(str, versione or ()))}, e filter c'e' "
+                   "solo da 3.12 (o 3.8.17, 3.9.17, 3.10.12, 3.11.4): con versioni piu' vecchie extractall da' errore")
+    elif disponibile is None:
+        motivo += ("; versione di Python del progetto non dichiarata: filter c'e' da 3.12 (o 3.8.17, 3.9.17, "
+                   "3.10.12, 3.11.4)")
+    return motivo
 
 
 def _tar(f: _File) -> None:
@@ -441,27 +498,14 @@ def _tar(f: _File) -> None:
     versione = versione_python_minima(f.root)
     disponibile = filtro_disponibile(versione)
     for c, _nome in f.chiamate():
-        if not (isinstance(c.func, ast.Attribute) and c.func.attr == "extractall"):
-            continue
-        ricevente = c.func.value
-        if not ((isinstance(ricevente, ast.Name) and ricevente.id in nomi) or (
-                isinstance(ricevente, ast.Call) and (py_completo(ricevente.func, f.alias) or "").startswith("tarfile."))):
-            continue
-        if py_kw(c, "filter") is not None or py_kw(c, "members") is not None or len(c.args) > 1 or not _senza_kwargs(c):
+        if not _extractall_di_un_tar(f, c, nomi) or not _extractall_senza_scelte(c):
             continue
         cambio = _aggiungi_argomenti(f, c, 'filter="data"')
         if cambio is None:
             f.nota(c.lineno, "tar-senza-filtro: extractall su piu' righe, aggiungere filter=\"data\" a mano")
             continue
-        motivo = ("bandit B202: extractall scrive dove dicono i nomi nell'archivio, anche ../../ o un percorso "
-                  "assoluto, e segue i collegamenti; filter=\"data\" rifiuta questi casi")
-        if disponibile is False:
-            motivo += (f"; ATTENZIONE: il progetto ammette Python {'.'.join(map(str, versione or ()))}, e filter c'e' "
-                       "solo da 3.12 (o 3.8.17, 3.9.17, 3.10.12, 3.11.4): con versioni piu' vecchie extractall da' errore")
-        elif disponibile is None:
-            motivo += ("; versione di Python del progetto non dichiarata: filter c'e' da 3.12 (o 3.8.17, 3.9.17, "
-                       "3.10.12, 3.11.4)")
-        f.proponi(f.sostituito([cambio]), "tar-senza-filtro", motivo, sicura=False, riga=c.lineno)
+        f.proponi(f.sostituito([cambio]), "tar-senza-filtro", _motivo_tar(versione, disponibile), sicura=False,
+                  riga=c.lineno)
 
 
 # ===================================================================== 4. sicurezza Python
@@ -580,6 +624,34 @@ def _cookie(f: _File) -> None:
                   "http il cookie con Secure non parte", sicura=False, riga=c.lineno)
 
 
+def _falso(v: ast.AST | None) -> bool:
+    return isinstance(v, ast.Constant) and v.value is False
+
+
+def _opzioni_con_firma(d: ast.Dict) -> list[tuple[ast.expr | None, ast.expr]]:
+    """Le voci di `options={...}` senza `"verify_signature": False` e `"verify": False`."""
+    return [(kk, vv) for kk, vv in zip(d.keys, d.values, strict=True)
+            if not (isinstance(kk, ast.Constant) and kk.value in ("verify_signature", "verify") and _falso(vv))]
+
+
+def _argomenti_jwt_con_firma(f: _File, c: ast.Call) -> list[str]:
+    """Gli argomenti di jwt.decode senza quelli che spengono la verifica della firma; vuoto se le opzioni hanno
+    un ** (allora non si sa cosa contengono)."""
+    argomenti = [f.src(a) for a in c.args]
+    for k in c.keywords:
+        if k.arg == "verify" and _falso(k.value):
+            continue
+        if k.arg == "options" and isinstance(k.value, ast.Dict):
+            voci = _opzioni_con_firma(k.value)
+            if any(kk is None for kk, _ in voci):
+                return []
+            if voci:
+                argomenti.append("options={" + ", ".join(f"{f.src(kk)}: {f.src(vv)}" for kk, vv in voci) + "}")  # type: ignore[arg-type]
+            continue
+        argomenti.append(f"{k.arg}={f.src(k.value)}")
+    return argomenti
+
+
 def _jwt(f: _File) -> None:
     from tcv.tools.web import _JWT_PY, _py_jwt_senza_firma
 
@@ -594,21 +666,7 @@ def _jwt(f: _File) -> None:
         if c.lineno != c.end_lineno or not _senza_kwargs(c):
             f.nota(c.lineno, "jwt-senza-firma: jwt.decode su piu' righe, togliere verify_signature: False a mano")
             continue
-        argomenti = [f.src(a) for a in c.args]
-        for k in c.keywords:
-            if k.arg == "verify" and isinstance(k.value, ast.Constant) and k.value.value is False:
-                continue
-            if k.arg == "options" and isinstance(k.value, ast.Dict):
-                voci = [(kk, vv) for kk, vv in zip(k.value.keys, k.value.values, strict=True)
-                        if not (isinstance(kk, ast.Constant) and kk.value in ("verify_signature", "verify")
-                                and isinstance(vv, ast.Constant) and vv.value is False)]
-                if any(kk is None for kk, _ in voci):
-                    argomenti = []
-                    break
-                if voci:
-                    argomenti.append("options={" + ", ".join(f"{f.src(kk)}: {f.src(vv)}" for kk, vv in voci) + "}")  # type: ignore[arg-type]
-                continue
-            argomenti.append(f"{k.arg}={f.src(k.value)}")
+        argomenti = _argomenti_jwt_con_firma(f, c)
         if not argomenti:
             continue
         nuovo = f.sostituito([(f.inizio(c), f.fine(c), f"{f.src(c.func)}({', '.join(argomenti)})")])
@@ -617,25 +675,32 @@ def _jwt(f: _File) -> None:
                   "vengono rifiutati", sicura=False, riga=c.lineno)
 
 
-def _send_file(f: _File, risultati: list[dict]) -> None:
-    righe = {int(r["line"]) for r in risultati if r.get("rule_id") == "external-to-path" and r.get("line")}
-    flask = f.modulo("flask")
-    funzione = f"{flask}.send_from_directory" if flask else (f.importato("flask.send_from_directory")
-                                                             or "send_from_directory")
+def _e_fstring_cartella(arg: ast.AST) -> bool:
+    """f"cartella/{nome}": un testo fisso che finisce con / e un valore senza !r ne' formato."""
+    return isinstance(arg, ast.JoinedStr) and len(arg.values) == 2 and isinstance(arg.values[0], ast.Constant) \
+        and isinstance(arg.values[1], ast.FormattedValue) and arg.values[1].conversion == -1 \
+        and arg.values[1].format_spec is None and str(arg.values[0].value).endswith("/")
+
+
+def _cartella_e_nome(f: _File, arg: ast.expr) -> tuple[str | None, ast.expr | None]:
+    """(cartella, espressione del nome) da f"cartella/{nome}" o os.path.join("cartella", nome); (None, None) se il
+    percorso non e' in una di queste forme."""
+    if _e_fstring_cartella(arg):
+        return str(arg.values[0].value).rstrip("/"), arg.values[1].value  # type: ignore[attr-defined]
+    if isinstance(arg, ast.Call) and py_completo(arg.func, f.alias) == "os.path.join" and len(arg.args) == 2 \
+            and isinstance(arg.args[0], ast.Constant) and isinstance(arg.args[0].value, str):
+        return arg.args[0].value, arg.args[1]
+    return None, None
+
+
+def _chiamate_send_file(f: _File, righe: set[int], funzione: str) -> tuple[list[tuple[int, int, str]], int]:
+    """I cambi `send_file(...)` -> `send_from_directory(...)` sulle righe segnalate e la prima riga cambiata."""
     cambi: list[tuple[int, int, str]] = []
     prima_riga = 0
     for c, nome in f.chiamate():
         if c.lineno not in righe or nome != "flask.send_file" or not c.args or not _senza_kwargs(c):
             continue
-        arg = c.args[0]
-        cartella = dato = None
-        if isinstance(arg, ast.JoinedStr) and len(arg.values) == 2 and isinstance(arg.values[0], ast.Constant) \
-                and isinstance(arg.values[1], ast.FormattedValue) and arg.values[1].conversion == -1 \
-                and arg.values[1].format_spec is None and str(arg.values[0].value).endswith("/"):
-            cartella, dato = str(arg.values[0].value).rstrip("/"), arg.values[1].value
-        elif isinstance(arg, ast.Call) and py_completo(arg.func, f.alias) == "os.path.join" and len(arg.args) == 2 \
-                and isinstance(arg.args[0], ast.Constant) and isinstance(arg.args[0].value, str):
-            cartella, dato = arg.args[0].value, arg.args[1]
+        cartella, dato = _cartella_e_nome(f, c.args[0])
         if not cartella or dato is None:
             f.nota(c.lineno, "send-file-percorso: percorso non nella forma \"cartella/{nome}\", usare "
                              "send_from_directory a mano")
@@ -643,6 +708,15 @@ def _send_file(f: _File, risultati: list[dict]) -> None:
         resto = [f.src(a) for a in c.args[1:]] + [f"{k.arg}={f.src(k.value)}" for k in c.keywords]
         cambi.append((f.inizio(c), f.fine(c), f"{funzione}({', '.join([repr(cartella), f.src(dato), *resto])})"))
         prima_riga = min(prima_riga or c.lineno, c.lineno)
+    return cambi, prima_riga
+
+
+def _send_file(f: _File, risultati: list[dict]) -> None:
+    righe = {int(r["line"]) for r in risultati if r.get("rule_id") == "external-to-path" and r.get("line")}
+    flask = f.modulo("flask")
+    funzione = f"{flask}.send_from_directory" if flask else (f.importato("flask.send_from_directory")
+                                                             or "send_from_directory")
+    cambi, prima_riga = _chiamate_send_file(f, righe, funzione)
     if not cambi:
         return
     # tutte le chiamate del file in una correzione: l'import serve una volta sola
@@ -671,60 +745,94 @@ _DEBUGGER = {"breakpoint", "builtins.breakpoint", "pdb.set_trace", "ipdb.set_tra
 _MODULI_DEBUGGER = {"pdb", "ipdb", "pudb"}
 
 
-def _debugger(f: _File) -> None:
-    """Tutte le chiamate al debugger del file in una correzione sola; l'import del debugger che resta senza usi
-    se ne va con loro (se no ruff segnalerebbe un import inutile)."""
+_ISTRUZIONI_CON_BLOCCO = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.If, ast.For, ast.While, ast.With,
+                          ast.Try, ast.AsyncFor, ast.AsyncWith)
+
+
+def _istruzioni_per_riga(f: _File) -> dict[int, list[ast.stmt]]:
+    """Le istruzioni che toccano ogni riga (da 1)."""
     per_riga: dict[int, list[ast.stmt]] = {}
     for n in f.nodi:
         if isinstance(n, ast.stmt):
             for r in range(n.lineno, (n.end_lineno or n.lineno) + 1):
                 per_riga.setdefault(r, []).append(n)
+    return per_riga
+
+
+def _conta_nomi(nodi) -> dict[str, int]:
+    """Quante volte compare ogni nome (ast.Name) fra i nodi."""
     usi: dict[str, int] = {}
-    for n in f.nodi:
+    for n in nodi:
         if isinstance(n, ast.Name):
             usi[n.id] = usi.get(n.id, 0) + 1
+    return usi
+
+
+def _divide_la_riga(n: ast.stmt, per_riga: dict[int, list[ast.stmt]]) -> bool:
+    """Sulle righe dell'istruzione c'e' altro codice (non contano i blocchi che la contengono)."""
+    r1, r2 = n.lineno, n.end_lineno or n.lineno
+    sulla_riga = {id(s): s for r in range(r1, r2 + 1) for s in per_riga.get(r, [])
+                  if not isinstance(s, _ISTRUZIONI_CON_BLOCCO)}
+    return any(s is not n for s in sulla_riga.values())
+
+
+def _chiamate_al_debugger(f: _File, per_riga: dict[int, list[ast.stmt]]) -> tuple[list[ast.stmt], int | None]:
+    """Le istruzioni `breakpoint()` / `pdb.set_trace()` da togliere e la prima riga; nota per quelle che dividono
+    la riga con altro codice."""
     tolte: list[ast.stmt] = []
     prima_riga = None
     for n in f.nodi:
         if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)):
             continue
-        nome = py_completo(n.value.func, f.alias) or ""
-        if nome not in _DEBUGGER:
+        if (py_completo(n.value.func, f.alias) or "") not in _DEBUGGER:
             continue
-        r1, r2 = n.lineno, n.end_lineno or n.lineno
-        sulla_riga = {id(s): s for r in range(r1, r2 + 1) for s in per_riga.get(r, [])
-                      if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.If, ast.For,
-                                            ast.While, ast.With, ast.Try, ast.AsyncFor, ast.AsyncWith))}
-        altri = [s for s in sulla_riga.values() if s is not n]
-        if altri:  # `import pdb; pdb.set_trace()` o altro codice sulla stessa riga: a mano
+        r1 = n.lineno
+        if _divide_la_riga(n, per_riga):  # `import pdb; pdb.set_trace()` o altro codice sulla stessa riga: a mano
             f.nota(r1, "debugger-dimenticato: la chiamata divide la riga con altro codice, toglierla a mano")
             continue
         tolte.append(n)
         prima_riga = min(prima_riga or r1, r1)
+    return tolte, prima_riga
+
+
+def _nome_importato(st: ast.Import) -> str:
+    return st.names[0].asname or st.names[0].name
+
+
+def _import_del_debugger_inutili(f: _File, per_riga: dict[int, list[ast.stmt]], tolte: list[ast.stmt]) -> list:
+    """Gli `import pdb` (da soli sulla riga) che restano senza usi quando le chiamate se ne vanno."""
+    usi = _conta_nomi(f.nodi)
+    # gli usi del debugger che se ne vanno: `pdb.set_trace()` usa il nome pdb una volta
+    via = _conta_nomi(x for n in tolte for x in ast.walk(n))
+    return [st for st in f.albero.body if isinstance(st, ast.Import) and len(st.names) == 1
+            and st.names[0].name in _MODULI_DEBUGGER and st.lineno == st.end_lineno
+            and len(per_riga.get(st.lineno, [])) == 1
+            and usi.get(_nome_importato(st), 0) == via.get(_nome_importato(st), 0)]
+
+
+def _cambio_che_toglie(f: _File, n: ast.stmt, via_tutte: set[int]) -> tuple[int, int, str]:
+    """Il cambio che toglie le righe dell'istruzione; `pass` al posto della prima tolta di un blocco che
+    resterebbe vuoto."""
+    r1, r2 = n.lineno, n.end_lineno or n.lineno
+    padre = f.padre(n)
+    blocco = next((getattr(padre, campo) for campo in ("body", "orelse", "finalbody")
+                   if isinstance(getattr(padre, campo, None), list) and n in getattr(padre, campo)), None)
+    ind = re.match(r"\s*", f.righe[r1 - 1]).group(0)  # type: ignore[union-attr]
+    primo_tolto = blocco is not None and next(s for s in blocco if id(s) in via_tutte) is n
+    vuoto = blocco is not None and not isinstance(padre, ast.Module) and all(id(s) in via_tutte for s in blocco)
+    return f.inizi[r1 - 1], f.inizi[r2], f"{ind}pass\n" if vuoto and primo_tolto else ""
+
+
+def _debugger(f: _File) -> None:
+    """Tutte le chiamate al debugger del file in una correzione sola; l'import del debugger che resta senza usi
+    se ne va con loro (se no ruff segnalerebbe un import inutile)."""
+    per_riga = _istruzioni_per_riga(f)
+    tolte, prima_riga = _chiamate_al_debugger(f, per_riga)
     if not tolte:
         return
-    # gli usi del debugger che se ne vanno: `pdb.set_trace()` usa il nome pdb una volta
-    via: dict[str, int] = {}
-    for n in tolte:
-        for x in ast.walk(n):
-            if isinstance(x, ast.Name):
-                via[x.id] = via.get(x.id, 0) + 1
-    import_inutili = [st for st in f.albero.body if isinstance(st, ast.Import) and len(st.names) == 1
-                      and st.names[0].name in _MODULI_DEBUGGER and st.lineno == st.end_lineno
-                      and len(per_riga.get(st.lineno, [])) == 1
-                      and usi.get(st.names[0].asname or st.names[0].name, 0) == via.get(st.names[0].asname
-                                                                                         or st.names[0].name, 0)]
+    import_inutili = _import_del_debugger_inutili(f, per_riga, tolte)
     via_tutte = {id(x) for x in [*tolte, *import_inutili]}
-    cambi = []
-    for n in [*tolte, *import_inutili]:
-        r1, r2 = n.lineno, n.end_lineno or n.lineno
-        padre = f.padre(n)
-        blocco = next((getattr(padre, campo) for campo in ("body", "orelse", "finalbody")
-                       if isinstance(getattr(padre, campo, None), list) and n in getattr(padre, campo)), None)
-        ind = re.match(r"\s*", f.righe[r1 - 1]).group(0)  # type: ignore[union-attr]
-        primo_tolto = blocco is not None and next(s for s in blocco if id(s) in via_tutte) is n
-        vuoto = blocco is not None and not isinstance(padre, ast.Module) and all(id(s) in via_tutte for s in blocco)
-        cambi.append((f.inizi[r1 - 1], f.inizi[r2], f"{ind}pass\n" if vuoto and primo_tolto else ""))
+    cambi = [_cambio_che_toglie(f, n, via_tutte) for n in [*tolte, *import_inutili]]
     nomi = sorted({(py_completo(n.value.func, f.alias) or "").split(".")[-1] + "()" for n in tolte})  # type: ignore[attr-defined]
     f.proponi(f.sostituito(cambi), "debugger-dimenticato",
               f"ruff T100: {', '.join(nomi)} ferma il programma ad aspettare chi lo guida da tastiera (un servizio o "
@@ -739,26 +847,38 @@ def _e_dataclass(f: _File, classe: ast.ClassDef) -> bool:
     return False
 
 
+_MUTABILI = {ast.List: "list", ast.Dict: "dict", ast.Set: "set"}
+
+
+def _fabbrica(f: _File, v: ast.expr) -> str | None:
+    """Cosa scrivere in default_factory per il valore `v` ([], {}, {1}, list()...), o None se non e' mutabile."""
+    if type(v) in _MUTABILI:
+        pieno = bool(getattr(v, "elts", None) or getattr(v, "keys", None))
+        return f"lambda: {f.src(v)}" if pieno else _MUTABILI[type(v)]  # type: ignore[index]
+    if isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id in ("list", "dict", "set") \
+            and not v.args and not v.keywords:
+        return v.func.id
+    return None
+
+
+def _valori_mutabili(f: _File, classe: ast.ClassDef) -> list[tuple[ast.expr, str]]:
+    """I valori predefiniti mutabili dei campi della dataclass, ognuno con la sua fabbrica."""
+    cambi = []
+    for st in classe.body:
+        if not isinstance(st, ast.AnnAssign) or st.value is None or "ClassVar" in f.src(st.annotation) \
+                or "InitVar" in f.src(st.annotation):  # un InitVar non accetta default_factory
+            continue
+        fabbrica = _fabbrica(f, st.value)
+        if fabbrica:
+            cambi.append((st.value, fabbrica))
+    return cambi
+
+
 def _dataclass(f: _File) -> None:
     for classe in f.nodi:
         if not isinstance(classe, ast.ClassDef) or not _e_dataclass(f, classe):
             continue
-        cambi = []
-        for st in classe.body:
-            if not isinstance(st, ast.AnnAssign) or st.value is None or "ClassVar" in f.src(st.annotation) \
-                    or "InitVar" in f.src(st.annotation):  # un InitVar non accetta default_factory
-                continue
-            v = st.value
-            vuoto = {ast.List: "list", ast.Dict: "dict", ast.Set: "set"}
-            fabbrica = None
-            if type(v) in vuoto:
-                pieno = bool(getattr(v, "elts", None) or getattr(v, "keys", None))
-                fabbrica = f"lambda: {f.src(v)}" if pieno else vuoto[type(v)]  # type: ignore[index]
-            elif isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id in ("list", "dict", "set") \
-                    and not v.args and not v.keywords:
-                fabbrica = v.func.id
-            if fabbrica:
-                cambi.append((v, fabbrica))
+        cambi = _valori_mutabili(f, classe)
         if not cambi:
             continue
         campo = f.importato("dataclasses.field")
@@ -775,6 +895,31 @@ def _dataclass(f: _File) -> None:
                   "default_factory ne crea uno nuovo per ogni oggetto", sicura=True, riga=classe.lineno)
 
 
+def _lock_nuovo(f: _File, c: ast.expr) -> bool:
+    """`threading.Lock()` o `threading.RLock()` senza argomenti."""
+    return isinstance(c, ast.Call) and py_completo(c.func, f.alias) in ("threading.Lock", "threading.RLock") \
+        and not c.args and not c.keywords
+
+
+def _importato_in_cima(f: _File, locale: str) -> bool:
+    """`locale` e' un nome importato con from a livello di modulo."""
+    return any(isinstance(s, ast.ImportFrom) and any((a.asname or a.name) == locale for a in s.names)
+               for s in f.albero.body)
+
+
+def _nome_del_lock(f: _File, n: ast.AST, usati: set[str]) -> str:
+    """Un nome libero per il lock a livello di modulo: `_lock_<funzione>` (o `_lock_modulo`), con un numero se
+    e' gia' usato; il nome scelto diventa usato."""
+    funzione = next((p.name for p in _antenati(f, n) if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef))),
+                    "modulo")
+    base = re.sub(r"\W", "_", f"_lock_{funzione}")
+    nome_lock, k = base, 2
+    while nome_lock in usati:
+        nome_lock, k = f"{base}_{k}", k + 1
+    usati.add(nome_lock)
+    return nome_lock
+
+
 def _lock(f: _File) -> None:
     cambi = []
     righe_nuove = []
@@ -784,24 +929,13 @@ def _lock(f: _File) -> None:
             continue
         for item in n.items:
             c = item.context_expr
-            if not isinstance(c, ast.Call):
+            if not _lock_nuovo(f, c):
                 continue
-            nome = py_completo(c.func, f.alias)
-            if nome not in ("threading.Lock", "threading.RLock") or c.args or c.keywords:
-                continue
-            locale = f.src(c.func)
-            if "." not in locale and not any(isinstance(s, ast.ImportFrom) and any((a.asname or a.name) == locale
-                                                                                  for a in s.names)
-                                             for s in f.albero.body):
+            locale = f.src(c.func)  # type: ignore[attr-defined]
+            if "." not in locale and not _importato_in_cima(f, locale):
                 f.nota(n.lineno, "lock-inutile: Lock importato dentro una funzione, da sistemare a mano")
                 continue
-            funzione = next((p.name for p in _antenati(f, n) if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef))),
-                            "modulo")
-            base = re.sub(r"\W", "_", f"_lock_{funzione}")
-            nome_lock, k = base, 2
-            while nome_lock in usati:
-                nome_lock, k = f"{base}_{k}", k + 1
-            usati.add(nome_lock)
+            nome_lock = _nome_del_lock(f, n, usati)
             cambi.append((f.inizio(c), f.fine(c), nome_lock))
             righe_nuove.append(f"{nome_lock} = {locale}()  # uno solo per tutte le chiamate: cosi' protegge davvero")
     if not cambi:
@@ -858,35 +992,53 @@ _DRIVER_PUNTO = {"sqlite3": "?", "psycopg2": "%s", "psycopg": "%s", "pymysql": "
                  "mysql": "%s", "mysql.connector": "%s"}
 
 
+def _pezzi_fstring(arg: ast.JoinedStr) -> list[str | ast.expr] | None:
+    """f"...{x}...": i testi e i valori, o None se un valore ha !r o un formato."""
+    out: list[str | ast.expr] = []
+    for v in arg.values:
+        if isinstance(v, ast.Constant) and isinstance(v.value, str):
+            out.append(v.value)
+            continue
+        if not (isinstance(v, ast.FormattedValue) and v.conversion == -1 and v.format_spec is None):
+            return None
+        out.append(v.value)
+    return out
+
+
+def _pezzi_somma(f: _File, arg: ast.BinOp) -> list[str | ast.expr] | None:
+    sinistra, destra = _pezzi_sql(f, arg.left), _pezzi_sql(f, arg.right)
+    return sinistra + destra if sinistra is not None and destra is not None else None
+
+
+def _e_percento_su_testo(arg: ast.AST) -> bool:
+    return isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) and isinstance(arg.left, ast.Constant) \
+        and isinstance(arg.left.value, str)
+
+
+def _pezzi_percento(arg: ast.BinOp) -> list[str | ast.expr] | None:
+    """"... %s ..." % (x, ...): i testi e i valori, o None se i %s non sono quanti i valori o c'e' un altro %."""
+    valori = arg.right.elts if isinstance(arg.right, ast.Tuple) else [arg.right]
+    testi = re.split(r"%s", arg.left.value)  # type: ignore[attr-defined]
+    if len(testi) - 1 != len(valori) or "%" in "".join(testi).replace("%%", ""):
+        return None
+    out: list[str | ast.expr] = []
+    for i, t in enumerate(testi):
+        out.append(t.replace("%%", "%"))
+        if i < len(valori):
+            out.append(valori[i])
+    return out
+
+
 def _pezzi_sql(f: _File, arg: ast.AST) -> list[str | ast.expr] | None:
     """La query come pezzi: testi fissi ed espressioni, o None se non si ricostruisce con certezza."""
     if isinstance(arg, ast.JoinedStr):
-        out: list[str | ast.expr] = []
-        for v in arg.values:
-            if isinstance(v, ast.Constant) and isinstance(v.value, str):
-                out.append(v.value)
-                continue
-            if not (isinstance(v, ast.FormattedValue) and v.conversion == -1 and v.format_spec is None):
-                return None
-            out.append(v.value)
-        return out
+        return _pezzi_fstring(arg)
     if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add):
-        sinistra, destra = _pezzi_sql(f, arg.left), _pezzi_sql(f, arg.right)
-        return sinistra + destra if sinistra is not None and destra is not None else None
+        return _pezzi_somma(f, arg)
     if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
         return [arg.value]
-    if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) and isinstance(arg.left, ast.Constant) \
-            and isinstance(arg.left.value, str):
-        valori = arg.right.elts if isinstance(arg.right, ast.Tuple) else [arg.right]
-        testi = re.split(r"%s", arg.left.value)
-        if len(testi) - 1 != len(valori) or "%" in "".join(testi).replace("%%", ""):
-            return None
-        out = []
-        for i, t in enumerate(testi):
-            out.append(t.replace("%%", "%"))
-            if i < len(valori):
-                out.append(valori[i])
-        return out
+    if _e_percento_su_testo(arg):
+        return _pezzi_percento(arg)  # type: ignore[arg-type]
     if isinstance(arg, ast.expr):
         return [arg]
     return None
@@ -910,43 +1062,98 @@ def _query_con_segnaposti(pezzi: list[str | ast.expr], segno) -> tuple[str, list
     return (testo, valori) if valori else None
 
 
+_TEXT_SQLALCHEMY = ("sqlalchemy.text", "sqlalchemy.sql.text", "sqlalchemy.sql.expression.text")
+
+
+def _driver_sql(f: _File) -> set[str]:
+    """I segnaposti dei driver di database importati nel file (`?`, `%s`)."""
+    return {segno for mod, segno in _DRIVER_PUNTO.items() if mod in f.alias.values()
+            or any(v.startswith(mod + ".") for v in f.alias.values())}
+
+
+def _argomento_execute(c: ast.Call) -> ast.expr | None:
+    """L'unico argomento di `x.execute(query)` (senza parametri ne' argomenti con nome), o None."""
+    if not (isinstance(c.func, ast.Attribute) and c.func.attr == "execute") or len(c.args) != 1 or c.keywords:
+        return None
+    return c.args[0]
+
+
+def _sorgente_della_query(f: _File, arg: ast.expr) -> tuple[bool, ast.Call | None, ast.expr | None]:
+    """(e' un text() di SQLAlchemy, la chiamata a text, l'espressione della query); la query e' None se e' un
+    testo fisso o text() non ha un solo argomento."""
+    testo_sql = isinstance(arg, ast.Call) and (py_completo(arg.func, f.alias) or "") in _TEXT_SQLALCHEMY
+    chiamata_text = arg if isinstance(arg, ast.Call) and testo_sql else None
+    sorgente = chiamata_text.args[0] if chiamata_text is not None and len(chiamata_text.args) == 1 else arg
+    if isinstance(sorgente, ast.Constant) or (chiamata_text is not None and len(chiamata_text.args) != 1):
+        return testo_sql, chiamata_text, None
+    return testo_sql, chiamata_text, sorgente
+
+
+def _pezzi_da_parametrizzare(f: _File, sorgente: ast.expr) -> list[str | ast.expr] | None:
+    """I pezzi di una query SQL che comincia con un testo fisso e ha almeno un valore incollato, o None."""
+    pezzi = _pezzi_sql(f, sorgente)
+    if not pezzi or not any(not isinstance(p, str) for p in pezzi):
+        return None
+    primo = next((p for p in pezzi if isinstance(p, str)), "")
+    if not isinstance(pezzi[0], str) or not _SQL.match(primo):
+        return None
+    return pezzi
+
+
+def _segno_con_nome():
+    """Segnaposti `:nome` di SQLAlchemy: il nome della variabile, o p1, p2...; un numero in coda se e' ripetuto."""
+    usati: set[str] = set()
+
+    def segno(espr, i):
+        base = espr.id if isinstance(espr, ast.Name) else f"p{i + 1}"
+        nome_p, k = base, 2
+        while nome_p in usati:
+            nome_p, k = f"{base}{k}", k + 1
+        usati.add(nome_p)
+        return f":{nome_p}"
+    return segno
+
+
+def _segno_sql(f: _File, c: ast.Call, testo_sql: bool, driver: set[str]):
+    """La funzione (espressione, indice) -> segnaposto, o None con una nota se il driver non e' uno solo."""
+    if testo_sql:
+        return _segno_con_nome()
+    if len(driver) == 1:
+        unico = next(iter(driver))
+        return lambda espr, i: unico
+    f.nota(c.lineno, "sql-concatenato: " + ("driver del database non riconosciuto" if not driver else
+                     "piu' driver nel file") + ", usare i parametri a mano")
+    return None
+
+
+def _argomenti_parametrizzati(f: _File, query: str, valori: list[ast.expr], testo_sql: bool,
+                              chiamata_text: ast.Call | None) -> tuple[str, str]:
+    """(la query scritta come letterale, eventualmente dentro text(), i parametri) da mettere in execute."""
+    letterale = '"' + query.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+    if testo_sql:
+        nomi = re.findall(r":(\w+)", query)
+        parametri = "{" + ", ".join(f'"{n}": {f.src(v)}' for n, v in zip(nomi, valori, strict=True)) + "}"
+        nuova_arg = f"{f.src(chiamata_text.func)}({letterale})" if chiamata_text is not None else letterale
+    else:
+        parametri = "(" + ", ".join(f.src(v) for v in valori) + ("," if len(valori) == 1 else "") + ")"
+        nuova_arg = letterale
+    return nuova_arg, parametri
+
+
 def _sql(f: _File) -> None:
-    driver = {segno for mod, segno in _DRIVER_PUNTO.items() if mod in f.alias.values()
-              or any(v.startswith(mod + ".") for v in f.alias.values())}
+    driver = _driver_sql(f)
     for c, _nome in f.chiamate():
-        if not (isinstance(c.func, ast.Attribute) and c.func.attr == "execute") or len(c.args) != 1 or c.keywords:
+        arg = _argomento_execute(c)
+        if arg is None:
             continue
-        arg = c.args[0]
-        testo_sql = isinstance(arg, ast.Call) and (py_completo(arg.func, f.alias) or "") in (
-            "sqlalchemy.text", "sqlalchemy.sql.text", "sqlalchemy.sql.expression.text")
-        chiamata_text = arg if isinstance(arg, ast.Call) and testo_sql else None
-        sorgente = chiamata_text.args[0] if chiamata_text is not None and len(chiamata_text.args) == 1 else arg
-        if isinstance(sorgente, ast.Constant) or (chiamata_text is not None and len(chiamata_text.args) != 1):
+        testo_sql, chiamata_text, sorgente = _sorgente_della_query(f, arg)
+        if sorgente is None:
             continue
-        pezzi = _pezzi_sql(f, sorgente)
-        if not pezzi or not any(not isinstance(p, str) for p in pezzi):
+        pezzi = _pezzi_da_parametrizzare(f, sorgente)
+        if pezzi is None:
             continue
-        primo = next((p for p in pezzi if isinstance(p, str)), "")
-        if not isinstance(pezzi[0], str) or not _SQL.match(primo):
-            continue
-        if testo_sql:
-            usati: set[str] = set()
-
-            def segno(espr, i, usati=usati):
-                base = espr.id if isinstance(espr, ast.Name) else f"p{i + 1}"
-                nome_p, k = base, 2
-                while nome_p in usati:
-                    nome_p, k = f"{base}{k}", k + 1
-                usati.add(nome_p)
-                return f":{nome_p}"
-        elif len(driver) == 1:
-            unico = next(iter(driver))
-
-            def segno(espr, i, unico=unico):
-                return unico
-        else:
-            f.nota(c.lineno, "sql-concatenato: " + ("driver del database non riconosciuto" if not driver else
-                             "piu' driver nel file") + ", usare i parametri a mano")
+        segno = _segno_sql(f, c, testo_sql, driver)
+        if segno is None:
             continue
         risultato = _query_con_segnaposti(list(pezzi), segno)
         if risultato is None:
@@ -957,14 +1164,7 @@ def _sql(f: _File) -> None:
         if not testo_sql and segno(None, 0) == "%s" and "%" in query.replace("%s", ""):
             f.nota(c.lineno, "sql-concatenato: la query contiene %, usare i parametri a mano")
             continue
-        letterale = '"' + query.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
-        if testo_sql:
-            nomi = re.findall(r":(\w+)", query)
-            parametri = "{" + ", ".join(f'"{n}": {f.src(v)}' for n, v in zip(nomi, valori, strict=True)) + "}"
-            nuova_arg = f"{f.src(chiamata_text.func)}({letterale})" if chiamata_text is not None else letterale
-        else:
-            parametri = "(" + ", ".join(f.src(v) for v in valori) + ("," if len(valori) == 1 else "") + ")"
-            nuova_arg = letterale
+        nuova_arg, parametri = _argomenti_parametrizzati(f, query, valori, testo_sql, chiamata_text)
         nuovo = f.sostituito([(f.inizio(arg), f.fine(arg), f"{nuova_arg}, {parametri}")])
         f.proponi(nuovo, "sql-concatenato", "bandit B608: un valore incollato nella query con un apice dentro (O'Brien, "
                   "o ' OR '1'='1) cambia la query; con i segnaposti il database lo riceve a parte, sempre come valore "
@@ -986,71 +1186,106 @@ def _pydantic_1(root: Path) -> bool:
     return False
 
 
+def _e_campo_di_basemodel(f: _File, stmt: ast.stmt | None) -> bool:
+    """`nome: tipo [= ...]` dentro una classe che deriva da BaseModel."""
+    classe = next((p for p in _antenati(f, stmt) if isinstance(p, ast.ClassDef)), None) if stmt else None
+    return isinstance(stmt, ast.AnnAssign) and classe is not None and isinstance(stmt.target, ast.Name) \
+        and any((py_completo(b, f.alias) or "").endswith("BaseModel") for b in classe.bases)
+
+
+def _e_float_di_un_valore(v: ast.expr) -> bool:
+    """`float(x)` con un argomento solo."""
+    return isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "float" and len(v.args) == 1
+
+
+def _e_float_su_una_riga(f: _File, stmt: ast.stmt | None, riga: int) -> bool:
+    """`nome = float(x)` che finisce la riga con la parentesi (niente `;` o altro dopo)."""
+    return isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) \
+        and _e_float_di_un_valore(stmt.value) and isinstance(f.padre(stmt), ast.AST) \
+        and f.righe[(stmt.end_lineno or riga) - 1].rstrip().endswith(")") \
+        and not f.righe[(stmt.end_lineno or riga) - 1].rstrip().endswith(";")
+
+
+def _controllo_isfinite(f: _File, stmt: ast.Assign, riga: int) -> None:
+    """Il controllo `if not math.isfinite(nome): raise ValueError(...)` subito dopo `nome = float(x)`."""
+    nome = stmt.targets[0].id  # type: ignore[attr-defined]
+    ind = re.match(r"\s*", f.righe[riga - 1]).group(0)  # type: ignore[union-attr]
+    passo = "\t" if ind.startswith("\t") else "    "
+    math = f.modulo("math")
+    controllo = (f"{ind}if not {math or 'math'}.isfinite({nome}):\n"
+                 f"{ind}{passo}raise ValueError(f\"numero non valido: {{{nome}!r}}\")\n")
+    a = f.inizi[stmt.end_lineno or riga]
+    nuovo = f.testo[:a] + controllo + f.testo[a:]
+    if math is None:
+        nuovo = f.con_riga_in_cima("import math", nuovo)
+    f.proponi(nuovo, "numero-nan", "numero-nan: float() accetta anche \"nan\" e \"inf\", che passano tutti i "
+              "controlli (nan > 0 e nan < 0 sono entrambi falsi) e rovinano i calcoli; ora si rifiutano",
+              sicura=False, riga=riga)
+
+
 def _numero_nan(f: _File, risultati: list[dict]) -> None:
     for riga in _per_riga(risultati, "numero-nan"):
         stmt = next((n for n in f.nodi if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.lineno == riga),
                     None)
-        classe = next((p for p in _antenati(f, stmt) if isinstance(p, ast.ClassDef)), None) if stmt else None
-        if isinstance(stmt, ast.AnnAssign) and classe is not None and isinstance(stmt.target, ast.Name) \
-                and any((py_completo(b, f.alias) or "").endswith("BaseModel") for b in classe.bases):
-            _campo_pydantic(f, stmt, riga)
+        if _e_campo_di_basemodel(f, stmt):
+            _campo_pydantic(f, stmt, riga)  # type: ignore[arg-type]
             continue
-        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) \
-                and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name) \
-                and stmt.value.func.id == "float" and len(stmt.value.args) == 1 and isinstance(f.padre(stmt), ast.AST) \
-                and f.righe[(stmt.end_lineno or riga) - 1].rstrip().endswith(")") \
-                and not f.righe[(stmt.end_lineno or riga) - 1].rstrip().endswith(";"):
-            nome = stmt.targets[0].id
-            ind = re.match(r"\s*", f.righe[riga - 1]).group(0)  # type: ignore[union-attr]
-            passo = "\t" if ind.startswith("\t") else "    "
-            math = f.modulo("math")
-            controllo = (f"{ind}if not {math or 'math'}.isfinite({nome}):\n"
-                         f"{ind}{passo}raise ValueError(f\"numero non valido: {{{nome}!r}}\")\n")
-            a = f.inizi[stmt.end_lineno or riga]
-            nuovo = f.testo[:a] + controllo + f.testo[a:]
-            if math is None:
-                nuovo = f.con_riga_in_cima("import math", nuovo)
-            f.proponi(nuovo, "numero-nan", "numero-nan: float() accetta anche \"nan\" e \"inf\", che passano tutti i "
-                      "controlli (nan > 0 e nan < 0 sono entrambi falsi) e rovinano i calcoli; ora si rifiutano",
-                      sicura=False, riga=riga)
+        if _e_float_su_una_riga(f, stmt, riga):
+            _controllo_isfinite(f, stmt, riga)  # type: ignore[arg-type]
             continue
         f.nota(riga, "numero-nan: non e' un `nome = float(...)` su una riga ne' un campo float di Pydantic, "
                      "aggiungere a mano il controllo con math.isfinite")
 
 
+_TIPI_FLOAT = ("float", "Optional[float]", "float|None", "None|float", "typing.Optional[float]")
+
+
+def _nome_da_pydantic(f: _File, nome: str) -> str | None:
+    """Il nome locale di pydantic.<nome> (importato con from, o pydantic.<nome>), o None se non c'e'."""
+    return f.importato(f"pydantic.{nome}") or (f"{f.modulo('pydantic')}.{nome}" if f.modulo("pydantic") else None)
+
+
+def _confloat_pydantic_1(f: _File, stmt: ast.AnnAssign, riga: int, tipo: str) -> tuple[str, str, str | None] | None:
+    """(testo nuovo, nome di confloat, nome da importare) per Pydantic 1, o None con una nota."""
+    if tipo != "float" or stmt.value is not None and isinstance(stmt.value, ast.Call):
+        f.nota(riga, "numero-nan: con Pydantic 1 usare confloat(allow_inf_nan=False) a mano")
+        return None
+    nome = _nome_da_pydantic(f, "confloat")
+    da_importare = "confloat" if nome is None else None
+    nome = nome or "confloat"
+    nuovo = f.sostituito([(f.inizio(stmt.annotation), f.fine(stmt.annotation), f"{nome}(allow_inf_nan=False)")])
+    return nuovo, nome, da_importare
+
+
+def _field_pydantic_2(f: _File, stmt: ast.AnnAssign, riga: int) -> tuple[str, str, str | None] | None:
+    """(testo nuovo, nome di Field, nome da importare) per Pydantic 2, o None (con una nota se va fatto a mano)."""
+    nome = _nome_da_pydantic(f, "Field")
+    da_importare = "Field" if nome is None else None
+    nome = nome or "Field"
+    v = stmt.value
+    if isinstance(v, ast.Call) and (py_completo(v.func, f.alias) or "") == "pydantic.Field":
+        if py_kw(v, "allow_inf_nan") is not None:
+            return None
+        cambio = _aggiungi_argomenti(f, v, "allow_inf_nan=False")
+        if cambio is None:
+            f.nota(riga, "numero-nan: Field su piu' righe, aggiungere allow_inf_nan=False a mano")
+            return None
+        return f.sostituito([cambio]), nome, None  # Field c'e' gia', con il suo nome
+    if v is None:
+        fine = f.fine(stmt.annotation)
+        return f.testo[:fine] + f" = {nome}(allow_inf_nan=False)" + f.testo[fine:], nome, da_importare
+    return f.sostituito([(f.inizio(v), f.fine(v), f"{nome}({f.src(v)}, allow_inf_nan=False)")]), nome, da_importare
+
+
 def _campo_pydantic(f: _File, stmt: ast.AnnAssign, riga: int) -> None:
     tipo = f.src(stmt.annotation).replace(" ", "")
-    if tipo not in ("float", "Optional[float]", "float|None", "None|float", "typing.Optional[float]"):
+    if tipo not in _TIPI_FLOAT:
         f.nota(riga, f"numero-nan: campo di tipo {tipo}, aggiungere allow_inf_nan=False a mano")
         return
-    if _pydantic_1(f.root):
-        if tipo != "float" or stmt.value is not None and isinstance(stmt.value, ast.Call):
-            f.nota(riga, "numero-nan: con Pydantic 1 usare confloat(allow_inf_nan=False) a mano")
-            return
-        nome = f.importato("pydantic.confloat") or (f"{f.modulo('pydantic')}.confloat" if f.modulo("pydantic")
-                                                    else None)
-        da_importare = "confloat" if nome is None else None
-        nome = nome or "confloat"
-        nuovo = f.sostituito([(f.inizio(stmt.annotation), f.fine(stmt.annotation), f"{nome}(allow_inf_nan=False)")])
-    else:
-        nome = f.importato("pydantic.Field") or (f"{f.modulo('pydantic')}.Field" if f.modulo("pydantic") else None)
-        da_importare = "Field" if nome is None else None
-        nome = nome or "Field"
-        v = stmt.value
-        if isinstance(v, ast.Call) and (py_completo(v.func, f.alias) or "") == "pydantic.Field":
-            if py_kw(v, "allow_inf_nan") is not None:
-                return
-            cambio = _aggiungi_argomenti(f, v, "allow_inf_nan=False")
-            if cambio is None:
-                f.nota(riga, "numero-nan: Field su piu' righe, aggiungere allow_inf_nan=False a mano")
-                return
-            nuovo = f.sostituito([cambio])
-            da_importare = None  # Field c'e' gia', con il suo nome
-        elif v is None:
-            fine = f.fine(stmt.annotation)
-            nuovo = f.testo[:fine] + f" = {nome}(allow_inf_nan=False)" + f.testo[fine:]
-        else:
-            nuovo = f.sostituito([(f.inizio(v), f.fine(v), f"{nome}({f.src(v)}, allow_inf_nan=False)")])
+    pronto = _confloat_pydantic_1(f, stmt, riga, tipo) if _pydantic_1(f.root) else _field_pydantic_2(f, stmt, riga)
+    if pronto is None:
+        return
+    nuovo, nome, da_importare = pronto
     if da_importare:
         nuovo = f.con_nome_importato("pydantic", da_importare, nuovo)  # type: ignore[assignment]
         if nuovo is None:
@@ -1125,6 +1360,43 @@ _CRYPTO_SAFE = re.compile(r"(?:\{[^}]*\btimingSafeEqual\b[^}]*\}\s*=\s*require\(
                           r"|import\s*\{[^}]*\btimingSafeEqual\b[^}]*\}\s*from\s*['\"](?:node:)?crypto['\"])")
 
 
+_COSTANTI_JS = ("null", "undefined", "true", "false")
+
+
+def _timing_safe_equal(normale: str) -> str | None:
+    """Come si chiama timingSafeEqual nel file (`timingSafeEqual` o `crypto.timingSafeEqual`), o None se il file
+    non usa il modulo crypto di Node."""
+    return "timingSafeEqual" if _CRYPTO_SAFE.search(normale) else next(
+        (f"{m.group(1)}.timingSafeEqual" for p in _CRYPTO_NOME if (m := p.search(normale))), None)
+
+
+def _riga_js_decisa(righe: list[str], riga: int) -> bool:
+    """La riga (o un eslint-disable-next-line sopra) dice gia' che il confronto e' stato guardato."""
+    sopra = righe[riga - 2] if riga > 1 else ""
+    return _deciso(righe[riga - 1], "confronto-non-costante") or "eslint-disable-next-line" in sopra and _deciso(
+        sopra.replace("eslint-disable-next-line", "eslint-disable-line"), "confronto-non-costante")
+
+
+def _riga_js_con_timing_safe(testo_riga: str, funzione: str) -> tuple[str | None, bool]:
+    """(la riga con timingSafeEqual al posto del confronto, da fare a mano): la riga e' None se il confronto e'
+    con null, undefined, true o false (niente da correggere) o se va fatto a mano (piu' confronti sulla riga)."""
+    trovati = list(_UGUALE_JS.finditer(testo_riga))
+    operatori = re.findall(r"[=!]==?(?![=>])", re.sub(r"[<>]=|=>", "", testo_riga))
+    if len(trovati) != 1 or len(operatori) != 1:
+        return None, True
+    m = trovati[0]
+    a, op, b = m.group(1), m.group(2), m.group(3)
+    if a in _COSTANTI_JS or b in _COSTANTI_JS:
+        return None, False
+    espr = (f'(typeof {a} === "string" && typeof {b} === "string" && Buffer.byteLength({a}) === '
+            f"Buffer.byteLength({b}) && {funzione}(Buffer.from({a}), Buffer.from({b})))")
+    if op.startswith("!"):
+        espr = "!" + espr
+    elif testo_riga[:m.start()].rstrip().endswith("(") and testo_riga[m.end():].lstrip().startswith(")"):
+        espr = espr[1:-1]  # gia' tra parentesi: `if (a === b)`
+    return testo_riga[:m.start()] + espr + testo_riga[m.end():], False
+
+
 def javascript(root: Path, rel: str, testo: str, Correzione, note: list[str], vuole, risultati: list[dict]) -> list:
     if not vuole("confronto-non-costante"):
         return []
@@ -1135,8 +1407,7 @@ def javascript(root: Path, rel: str, testo: str, Correzione, note: list[str], vu
         return []
     normale = testo.replace("\r\n", "\n")
     righe = normale.split("\n")
-    funzione = "timingSafeEqual" if _CRYPTO_SAFE.search(normale) else next(
-        (f"{m.group(1)}.timingSafeEqual" for p in _CRYPTO_NOME if (m := p.search(normale))), None)
+    funzione = _timing_safe_equal(normale)
     out = []
     for riga in righe_segnalate:
         if riga > len(righe):
@@ -1145,28 +1416,15 @@ def javascript(root: Path, rel: str, testo: str, Correzione, note: list[str], vu
             note.append(f"{rel}:{riga}: confronto-non-costante: il file non usa il modulo crypto di Node, "
                         "da sistemare a mano")
             continue
-        testo_riga = righe[riga - 1]
-        sopra = righe[riga - 2] if riga > 1 else ""
-        if _deciso(testo_riga, "confronto-non-costante") or "eslint-disable-next-line" in sopra and _deciso(
-                sopra.replace("eslint-disable-next-line", "eslint-disable-line"), "confronto-non-costante"):
+        if _riga_js_decisa(righe, riga):
             continue  # chi ha scritto il codice ha gia' deciso su questa riga
-        trovati = list(_UGUALE_JS.finditer(testo_riga))
-        operatori = re.findall(r"[=!]==?(?![=>])", re.sub(r"[<>]=|=>", "", testo_riga))
-        if len(trovati) != 1 or len(operatori) != 1:
+        nuova, a_mano = _riga_js_con_timing_safe(righe[riga - 1], funzione)
+        if a_mano:
             note.append(f"{rel}:{riga}: confronto-non-costante: confronto non riconosciuto sulla riga, "
                         "da sistemare a mano")
             continue
-        m = trovati[0]
-        a, op, b = m.group(1), m.group(2), m.group(3)
-        if a in ("null", "undefined", "true", "false") or b in ("null", "undefined", "true", "false"):
+        if nuova is None:
             continue
-        espr = (f'(typeof {a} === "string" && typeof {b} === "string" && Buffer.byteLength({a}) === '
-                f"Buffer.byteLength({b}) && {funzione}(Buffer.from({a}), Buffer.from({b})))")
-        if op.startswith("!"):
-            espr = "!" + espr
-        elif testo_riga[:m.start()].rstrip().endswith("(") and testo_riga[m.end():].lstrip().startswith(")"):
-            espr = espr[1:-1]  # gia' tra parentesi: `if (a === b)`
-        nuova = testo_riga[:m.start()] + espr + testo_riga[m.end():]
         righe_nuove = [*righe[:riga - 1], nuova, *righe[riga:]]
         out += da_testi(rel, normale, "\n".join(righe_nuove), "confronto-non-costante",
                         "confronto-non-costante: === si ferma al primo carattere diverso, e dal tempo di risposta si "

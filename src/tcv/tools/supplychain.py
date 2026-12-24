@@ -267,20 +267,37 @@ def _avviso_integrita(rel: str, testo: str, senza: list[tuple[str, str]], totale
                 "file scaricato sia quello di quando il lockfile e' stato scritto (puo' essere un lockfile ritoccato)")
 
 
+def _voci_v1(d: dict, base: str = ""):
+    """Le voci di un package-lock con lockfileVersion 1 (dipendenze annidate), come le scrive la versione 2."""
+    for nome, info in d.items():
+        if isinstance(info, dict):
+            yield f"{base}node_modules/{nome}", info
+            yield from _voci_v1(info.get("dependencies") or {}, f"{base}node_modules/{nome}/")
+
+
+def _voci_package_lock(dati: dict) -> dict:
+    voci = dati.get("packages") or {}
+    if not voci and isinstance(dati.get("dependencies"), dict):  # lockfileVersion 1
+        voci = dict(_voci_v1(dati["dependencies"]))
+    return voci
+
+
+def _voce_esclusa(percorso: str, info) -> bool:
+    """La radice, i collegamenti e i pacchetti inclusi in un altro: non vengono scaricati da soli."""
+    return (not percorso or not isinstance(info, dict) or bool(info.get("link") or info.get("bundled")
+                                                                or info.get("inBundle")))
+
+
+def _integrita_valida(integrita: str) -> bool:
+    return bool(integrita) and all(_INTEGRITA.match(x) for x in integrita.split())
+
+
 def _da_package_lock(testo: str) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]], int]:
     """(voci fuori dal registro (nome, origine, pezzo), voci senza integrita' (nome, pezzo), voci dal registro)."""
     dati = json.loads(testo)
     fuori, senza, dal_registro = [], [], 0
-    voci = dati.get("packages") or {}
-    if not voci and isinstance(dati.get("dependencies"), dict):  # lockfileVersion 1
-        def piatte(d: dict, base: str = ""):
-            for nome, info in d.items():
-                if isinstance(info, dict):
-                    yield f"{base}node_modules/{nome}", info
-                    yield from piatte(info.get("dependencies") or {}, f"{base}node_modules/{nome}/")
-        voci = dict(piatte(dati["dependencies"]))
-    for percorso, info in voci.items():
-        if not percorso or not isinstance(info, dict) or info.get("link") or info.get("bundled") or info.get("inBundle"):
+    for percorso, info in _voci_package_lock(dati).items():
+        if _voce_esclusa(percorso, info):
             continue
         nome = percorso.rsplit("node_modules/", 1)[-1]
         resolved = str(info.get("resolved") or "")
@@ -291,8 +308,7 @@ def _da_package_lock(testo: str) -> tuple[list[tuple[str, str, str]], list[tuple
             fuori.append((nome, origine, resolved))
             continue
         dal_registro += 1
-        integrita = str(info.get("integrity") or "")
-        if not integrita or not all(_INTEGRITA.match(x) for x in integrita.split()):
+        if not _integrita_valida(str(info.get("integrity") or "")):
             senza.append((nome, resolved))
     return fuori, senza, dal_registro
 
@@ -356,29 +372,38 @@ def _da_yarn_lock(testo: str) -> tuple[list[tuple[str, str, str]], list[tuple[st
     return fuori, senza, dal_registro
 
 
+def _fuori_uv(nome: str, sorgente: dict) -> list[tuple[str, str, str]]:
+    fuori = []
+    if "git" in sorgente:
+        fuori.append((nome, "git", str(sorgente["git"])))
+    for chiave in ("registry", "url"):
+        if sorgente.get(chiave) and (o := _origine(str(sorgente[chiave]), _PYPI_UFFICIALI)):
+            fuori.append((nome, o, str(sorgente[chiave])))
+    return fuori
+
+
+def _fuori_poetry(nome: str, sorgente: dict) -> list[tuple[str, str, str]]:
+    """poetry.lock: [package.source] type = legacy | git | url | file | directory"""
+    tipo, url = str(sorgente.get("type") or ""), str(sorgente.get("url") or "")
+    if tipo == "git":
+        return [(nome, "git", url)]
+    if tipo in ("legacy", "url", "") and url and (o := _origine(url, _PYPI_UFFICIALI)):
+        return [(nome, o, url)]
+    return []
+
+
 def _da_lock_python(testo: str, rel: str) -> list[tuple[str, str, str]]:
     """uv.lock e poetry.lock: pacchetti presi da un indice diverso da PyPI, da git o da un indirizzo http."""
     import tomllib
     fuori = []
+    leggi = _fuori_uv if rel.endswith("uv.lock") else _fuori_poetry
     for pkg in tomllib.loads(testo).get("package") or []:
         if not isinstance(pkg, dict):
             continue
         nome = str(pkg.get("name") or "?")
         sorgente = pkg.get("source") or {}
-        if not isinstance(sorgente, dict):
-            continue
-        if rel.endswith("uv.lock"):
-            if "git" in sorgente:
-                fuori.append((nome, "git", str(sorgente["git"])))
-            for chiave in ("registry", "url"):
-                if sorgente.get(chiave) and (o := _origine(str(sorgente[chiave]), _PYPI_UFFICIALI)):
-                    fuori.append((nome, o, str(sorgente[chiave])))
-        else:  # poetry.lock: [package.source] type = legacy | git | url | file | directory
-            tipo, url = str(sorgente.get("type") or ""), str(sorgente.get("url") or "")
-            if tipo == "git":
-                fuori.append((nome, "git", url))
-            elif tipo in ("legacy", "url", "") and url and (o := _origine(url, _PYPI_UFFICIALI)):
-                fuori.append((nome, o, url))
+        if isinstance(sorgente, dict):
+            fuori += leggi(nome, sorgente)
     return fuori
 
 
@@ -450,33 +475,47 @@ def _indice(regola: str, sev: Severity, rel: str, riga: int, messaggio: str) -> 
                    line=riga, cwe=["CWE-427", "CWE-829"], message=messaggio)
 
 
+def _file_con_indici(rel: str) -> tuple[bool, bool] | None:
+    """(requirements, pip.conf) se il file puo' nominare un indice di pacchetti Python, altrimenti None."""
+    nome = PurePosixPath(rel).name
+    requisiti = nome.startswith("requirements") and nome.endswith((".txt", ".in"))
+    conf = nome in ("pip.conf", "pip.ini")
+    docker = nome == "Dockerfile" or nome.endswith(".Dockerfile") or nome.startswith("Dockerfile.")
+    if not (requisiti or conf or docker or is_workflow(rel)):
+        return None
+    return requisiti, conf
+
+
+def _avvisi_indici(rel: str, testo: str, requisiti: bool, conf: bool) -> list[Finding]:
+    out: list[Finding] = []
+    schemi = [_PIP_CONF] if conf else [_PIP_INDICE, _ENV_INDICE]
+    visti = set()
+    for schema in schemi:
+        for m in schema.finditer(testo):
+            riga_testo = testo[testo.rfind("\n", 0, m.start()) + 1:testo.find("\n", m.start()) % (len(testo) + 1)]
+            if m.group("opz") == "-i" and not (requisiti or "pip" in riga_testo):
+                continue
+            riga = testo.count("\n", 0, m.start()) + 1
+            f = _avviso_indice(rel, riga, m.group("opz"), m.group("url"))
+            if f and (riga, f.rule_id) not in visti:
+                visti.add((riga, f.rule_id))
+                out.append(f)
+    return out
+
+
 def controlla_indici(ctx: ProjectContext) -> list[Finding]:
     """--extra-index-url / --index-url in requirements, pip.conf, Dockerfile, workflow: pacchetti da indici non
     ufficiali, con il rischio di dependency confusion per gli indici aggiunti."""
     out: list[Finding] = []
     for rel in ctx.scan_files:
-        nome = PurePosixPath(rel).name
-        requisiti = nome.startswith("requirements") and nome.endswith((".txt", ".in"))
-        conf = nome in ("pip.conf", "pip.ini")
-        docker = nome == "Dockerfile" or nome.endswith(".Dockerfile") or nome.startswith("Dockerfile.")
-        if not (requisiti or conf or docker or is_workflow(rel)):
+        tipo = _file_con_indici(rel)
+        if tipo is None:
             continue
         try:
             testo = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        schemi = [_PIP_CONF] if conf else [_PIP_INDICE, _ENV_INDICE]
-        visti = set()
-        for schema in schemi:
-            for m in schema.finditer(testo):
-                riga_testo = testo[testo.rfind("\n", 0, m.start()) + 1:testo.find("\n", m.start()) % (len(testo) + 1)]
-                if m.group("opz") == "-i" and not (requisiti or "pip" in riga_testo):
-                    continue
-                riga = testo.count("\n", 0, m.start()) + 1
-                f = _avviso_indice(rel, riga, m.group("opz"), m.group("url"))
-                if f and (riga, f.rule_id) not in visti:
-                    visti.add((riga, f.rule_id))
-                    out.append(f)
+        out += _avvisi_indici(rel, testo, *tipo)
     return out
 
 
@@ -508,66 +547,91 @@ _PERCHE_ATTESA = ("i pacchetti compromessi di solito vengono scoperti e ritirati
                   "degli attacchi; tcv fix aggiunge la riga")
 
 
+def _vicino(cartella: str, n: str) -> str:
+    return f"{cartella}/{n}" if cartella else n
+
+
+def _attesa_pnpm(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -> Finding | None:
+    ws = _leggi(ctx, _vicino(cartella, "pnpm-workspace.yaml")) or ""
+    npmrc = _leggi(ctx, _vicino(cartella, ".npmrc")) or ""
+    if re.search(r"^minimumReleaseAge\s*:", ws, re.M) or re.search(r"^\s*minimum-release-age\s*=", npmrc, re.M):
+        return None
+    dove = _vicino(cartella, "pnpm-workspace.yaml") if ws else lock
+    versione = _versione_pnpm(ctx, cartella)
+    if versione is not None and versione >= 11:
+        return _attesa(dove, f"pnpm {versione} aspetta gia' un giorno prima di installare una versione nuova; "
+                             f"con minimumReleaseAge: {GIORNI_ATTESA * 1440} in pnpm-workspace.yaml aspetta "
+                             f"{GIORNI_ATTESA} giorni: {_PERCHE_ATTESA}", Severity.INFO)
+    return _attesa(dove, "pnpm senza minimumReleaseAge in pnpm-workspace.yaml installa anche le versioni "
+                         f"uscite un minuto fa: {_PERCHE_ATTESA}")
+
+
+def _attesa_npm(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -> Finding | None:
+    npmrc = _leggi(ctx, _vicino(cartella, ".npmrc")) or ""
+    if re.search(r"^\s*(min-release-age|before)\s*=", npmrc, re.M):
+        return None
+    return _attesa(_vicino(cartella, ".npmrc") if _vicino(cartella, ".npmrc") in file else lock,
+                   "npm senza min-release-age in .npmrc installa anche le versioni uscite un minuto fa "
+                   f"(min-release-age={GIORNI_ATTESA}, nelle versioni recenti di npm): {_PERCHE_ATTESA}")
+
+
+def _attesa_bun(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -> Finding | None:
+    bunfig = _leggi(ctx, _vicino(cartella, "bunfig.toml")) or ""
+    if re.search(r"^\s*minimumReleaseAge\s*=", bunfig, re.M):
+        return None
+    return _attesa(_vicino(cartella, "bunfig.toml") if bunfig else lock,
+                   f"bun senza minimumReleaseAge in bunfig.toml ([install], in secondi: "
+                   f"{GIORNI_ATTESA * 86400}) installa anche le versioni uscite un minuto fa: "
+                   f"{_PERCHE_ATTESA}")
+
+
+def _attesa_uv(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -> Finding | None:
+    testi = [_leggi(ctx, _vicino(cartella, "pyproject.toml")) or "", _leggi(ctx, _vicino(cartella, "uv.toml")) or ""]
+    if any(re.search(r"^\s*exclude-newer\s*=", x, re.M) for x in testi):
+        return None
+    return _attesa(_vicino(cartella, "pyproject.toml") if testi[0] else lock,
+                   f"uv senza exclude-newer in [tool.uv] installa anche le versioni uscite un minuto fa "
+                   f"(exclude-newer = \"{GIORNI_ATTESA} days\"): {_PERCHE_ATTESA}")
+
+
+# lockfile -> chi controlla se il suo gestore aspetta prima di installare le versioni nuove
+_ATTESA_PER_LOCK = {"pnpm-lock.yaml": _attesa_pnpm, "package-lock.json": _attesa_npm,
+                    "npm-shrinkwrap.json": _attesa_npm, "bun.lock": _attesa_bun, "bun.lockb": _attesa_bun,
+                    "uv.lock": _attesa_uv}
+
+
+def _attesa_dependabot(ctx: ProjectContext, rel: str, file: set[str]) -> Finding | None:
+    testo = _leggi(ctx, rel) if rel in file else None
+    if not testo:
+        return None
+    senza = []
+    for m in re.finditer(r"^(\s*)-\s*package-ecosystem:\s*['\"]?([\w-]+)", testo, re.M):
+        fine = re.search(r"^\s*-\s*package-ecosystem:", testo[m.end():], re.M)
+        blocco = testo[m.end():m.end() + fine.start()] if fine else testo[m.end():]
+        if not re.search(r"^\s+cooldown\s*:", blocco, re.M):
+            senza.append((m.group(2), testo.count("\n", 0, m.start()) + 1))
+    if not senza:
+        return None
+    return _attesa(rel, f"Dependabot propone le versioni nuove appena escono ({', '.join(e for e, _ in senza)} "
+                        f"senza cooldown): con cooldown: default-days: {GIORNI_ATTESA} aspetta "
+                        f"{GIORNI_ATTESA} giorni (gli aggiornamenti di sicurezza arrivano subito lo "
+                        "stesso)", riga=senza[0][1])
+
+
 def controlla_attesa(ctx: ProjectContext) -> list[Finding]:
     """Regola dipendenze-senza-attesa: il gestore di pacchetti installa anche le versioni uscite un minuto fa."""
     out: list[Finding] = []
     file = set(ctx.files)
     for lock in ctx.lockfiles:
-        if _di_prova(ctx, lock):
-            continue
         p = PurePosixPath(lock)
-        cartella = "" if str(p.parent) == "." else str(p.parent)
-        def vicino(n: str, cartella: str = cartella) -> str:
-            return f"{cartella}/{n}" if cartella else n
-        npmrc = _leggi(ctx, vicino(".npmrc")) or ""
-        if p.name == "pnpm-lock.yaml":
-            ws = _leggi(ctx, vicino("pnpm-workspace.yaml")) or ""
-            if re.search(r"^minimumReleaseAge\s*:", ws, re.M) or re.search(r"^\s*minimum-release-age\s*=", npmrc, re.M):
-                continue
-            versione = _versione_pnpm(ctx, cartella)
-            if versione is not None and versione >= 11:
-                out.append(_attesa(vicino("pnpm-workspace.yaml") if ws else lock,
-                                   f"pnpm {versione} aspetta gia' un giorno prima di installare una versione nuova; "
-                                   f"con minimumReleaseAge: {GIORNI_ATTESA * 1440} in pnpm-workspace.yaml aspetta "
-                                   f"{GIORNI_ATTESA} giorni: {_PERCHE_ATTESA}", Severity.INFO))
-            else:
-                out.append(_attesa(vicino("pnpm-workspace.yaml") if ws else lock,
-                                   "pnpm senza minimumReleaseAge in pnpm-workspace.yaml installa anche le versioni "
-                                   f"uscite un minuto fa: {_PERCHE_ATTESA}"))
-        elif p.name in ("package-lock.json", "npm-shrinkwrap.json"):
-            if re.search(r"^\s*(min-release-age|before)\s*=", npmrc, re.M):
-                continue
-            out.append(_attesa(vicino(".npmrc") if vicino(".npmrc") in file else lock,
-                               "npm senza min-release-age in .npmrc installa anche le versioni uscite un minuto fa "
-                               f"(min-release-age={GIORNI_ATTESA}, nelle versioni recenti di npm): {_PERCHE_ATTESA}"))
-        elif p.name in ("bun.lock", "bun.lockb"):
-            bunfig = _leggi(ctx, vicino("bunfig.toml")) or ""
-            if re.search(r"^\s*minimumReleaseAge\s*=", bunfig, re.M):
-                continue
-            out.append(_attesa(vicino("bunfig.toml") if bunfig else lock,
-                               f"bun senza minimumReleaseAge in bunfig.toml ([install], in secondi: "
-                               f"{GIORNI_ATTESA * 86400}) installa anche le versioni uscite un minuto fa: "
-                               f"{_PERCHE_ATTESA}"))
-        elif p.name == "uv.lock":
-            testi = [_leggi(ctx, vicino("pyproject.toml")) or "", _leggi(ctx, vicino("uv.toml")) or ""]
-            if any(re.search(r"^\s*exclude-newer\s*=", x, re.M) for x in testi):
-                continue
-            out.append(_attesa(vicino("pyproject.toml") if testi[0] else lock,
-                               f"uv senza exclude-newer in [tool.uv] installa anche le versioni uscite un minuto fa "
-                               f"(exclude-newer = \"{GIORNI_ATTESA} days\"): {_PERCHE_ATTESA}"))
-    for rel in (".github/dependabot.yml", ".github/dependabot.yaml"):
-        testo = _leggi(ctx, rel) if rel in file else None
-        if not testo:
+        controlla = _ATTESA_PER_LOCK.get(p.name)
+        if controlla is None or _di_prova(ctx, lock):
             continue
-        senza = []
-        for m in re.finditer(r"^(\s*)-\s*package-ecosystem:\s*['\"]?([\w-]+)", testo, re.M):
-            fine = re.search(r"^\s*-\s*package-ecosystem:", testo[m.end():], re.M)
-            blocco = testo[m.end():m.end() + fine.start()] if fine else testo[m.end():]
-            if not re.search(r"^\s+cooldown\s*:", blocco, re.M):
-                senza.append((m.group(2), testo.count("\n", 0, m.start()) + 1))
-        if senza:
-            out.append(_attesa(rel, f"Dependabot propone le versioni nuove appena escono ({', '.join(e for e, _ in senza)} "
-                                    f"senza cooldown): con cooldown: default-days: {GIORNI_ATTESA} aspetta "
-                                    f"{GIORNI_ATTESA} giorni (gli aggiornamenti di sicurezza arrivano subito lo "
-                                    "stesso)", riga=senza[0][1]))
+        f = controlla(ctx, lock, "" if str(p.parent) == "." else str(p.parent), file)
+        if f is not None:
+            out.append(f)
+    for rel in (".github/dependabot.yml", ".github/dependabot.yaml"):
+        f = _attesa_dependabot(ctx, rel, file)
+        if f is not None:
+            out.append(f)
     return out

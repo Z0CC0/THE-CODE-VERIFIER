@@ -1492,6 +1492,12 @@ def _exec_sink(e: ast.Call, full: str, method: str, first: Value) -> tuple[str, 
 def _data_sink(e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
                kwargs: dict[str | None, Value], first: Value) -> tuple[str, Value] | None:
     """Operations where the data chooses a file, a query or an address."""
+    return _file_sql_sink(e, full, method, owner, args, kwargs, first) or _web_sink(e, full, args, kwargs, first)
+
+
+def _file_sql_sink(e: ast.Call, full: str, method: str, owner: Value, args: list[Value],
+                   kwargs: dict[str | None, Value], first: Value) -> tuple[str, Value] | None:
+    """The data chooses a file or writes the text of a query."""
     if full in PATHS:
         return "path", first
     if method in PATH_METHODS and not args[1:] and owner.labels:
@@ -1501,6 +1507,12 @@ def _data_sink(e: ast.Call, full: str, method: str, owner: Value, args: list[Val
     framework = _framework_sql(e, full, method, args, kwargs, first)
     if framework is not None:
         return "sql", framework
+    return None
+
+
+def _web_sink(e: ast.Call, full: str, args: list[Value], kwargs: dict[str | None, Value],
+              first: Value) -> tuple[str, Value] | None:
+    """The data chooses an address to contact or to send the browser to, or becomes HTML."""
     if NET_CALLS.fullmatch(full):
         return "url", args[1] if full.endswith(".request") and len(args) > 1 else kwargs.get("url", first)
     if full in REDIRECTS:

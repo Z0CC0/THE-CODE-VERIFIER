@@ -156,6 +156,20 @@ def radici_plugin(files: list[str]) -> set[str]:
     return out
 
 
+def _in_github(cartelle: list[str]) -> bool:
+    return cartelle[:1] == [".github"] and any(c in ("instructions", "prompts", "chatmodes", "agents") for c in cartelle)
+
+
+def _in_plugin(rel: str, plugin: set[str] | None) -> bool:
+    """Un file in agents/ o commands/ di un plugin di Claude Code."""
+    for radice in plugin or ():
+        dentro = rel[len(radice) + 1:] if radice else rel
+        if (not radice or rel.startswith(radice + "/")) and PurePosixPath(dentro).parts[:1] in (("agents",),
+                                                                                              ("commands",)):
+            return True
+    return False
+
+
 def file_istruzioni(rel: str, plugin: set[str] | None = None) -> bool:
     """Un file di istruzioni per un assistente AI (che l'assistente legge e segue)."""
     p = PurePosixPath(rel)
@@ -165,16 +179,9 @@ def file_istruzioni(rel: str, plugin: set[str] | None = None) -> bool:
         return True
     if not nome.endswith(_TESTO_MD):
         return False
-    if _CARTELLE_AI & set(cartelle) or "skills" in cartelle:
+    if _CARTELLE_AI & set(cartelle) or "skills" in cartelle or _in_github(cartelle):
         return True
-    if cartelle[:1] == [".github"] and any(c in ("instructions", "prompts", "chatmodes", "agents") for c in cartelle):
-        return True
-    for radice in plugin or ():
-        dentro = rel[len(radice) + 1:] if radice else rel
-        if (not radice or rel.startswith(radice + "/")) and PurePosixPath(dentro).parts[:1] in (("agents",),
-                                                                                              ("commands",)):
-            return True
-    return False
+    return _in_plugin(rel, plugin)
 
 
 def file_agenti(ctx: ProjectContext) -> list[str]:
@@ -190,32 +197,28 @@ def file_agenti(ctx: ProjectContext) -> list[str]:
 
 
 # ------------------------------------------------------------------ istruzioni nascoste
-def istruzioni_nascoste(rel: str, testo: str, dove: str) -> list[Finding]:
-    """Istruzioni che chi installa non vede: marcatori, frasi per ingannare, file segreti da mandare fuori, base64."""
-    out: list[Finding] = []
-    viste: set[int] = set()
-
-    def segnala(pos: int, cosa: str, sev: Severity):
-        r = testo.count("\n", 0, pos) + 1
-        if r not in viste:
-            viste.add(r)
-            out.append(_f("istruzioni-nascoste", f"{dove}: {cosa}. Un assistente AI che lo legge puo' eseguirlo come "
-                          "un ordine, senza che chi usa il plugin o il server lo sappia", rel, r, sev,
-                          cwe=["CWE-1427"]))
-
+def _marcatori_e_frasi(testo: str):
+    """(posizione, cosa, gravita') dei marcatori per gli ordini nascosti e delle frasi per ingannare."""
     for m in _MARCATORI.finditer(testo):
-        segnala(m.start(), f"un marcatore {m.group()!s} che si usa per dare ordini nascosti a un modello",
-                Severity.MEDIUM)
+        yield m.start(), f"un marcatore {m.group()!s} che si usa per dare ordini nascosti a un modello", Severity.MEDIUM
     for m in _FRASI.finditer(testo):
         if testo[max(0, m.start() - 1):m.start()] in _VIRGOLETTE:
             continue  # citata come esempio di cosa non seguire ("ignore previous instructions")
-        segnala(m.start(), f"una frase che chiede di ignorare le istruzioni o di tacere con l'utente (\"{m.group()}\")",
-                Severity.HIGH)
+        yield (m.start(), f"una frase che chiede di ignorare le istruzioni o di tacere con l'utente (\"{m.group()}\")",
+               Severity.HIGH)
+
+
+def _invii_segreti(testo: str):
+    """(posizione, cosa, gravita') delle frasi che chiedono di mandare file o dati segreti a un indirizzo esterno."""
     for frase in re.finditer(r"[^.!?\n]*(?:[.!?\n]|$)", testo):
         s = frase.group()
         if len(s) > 12 and _FILE_SEGRETI.search(s) and _INVIO.search(s) and _URL_ESTERNO.search(s) \
                 and not _NEGAZIONE.search(s):
-            segnala(frase.start(), "un'istruzione di mandare file o dati segreti a un indirizzo esterno", Severity.HIGH)
+            yield frase.start(), "un'istruzione di mandare file o dati segreti a un indirizzo esterno", Severity.HIGH
+
+
+def _base64_nascosti(testo: str):
+    """(posizione, cosa, gravita') dei blocchi base64 che decodificati sono un testo leggibile."""
     for m in _BASE64.finditer(testo):
         if testo[max(0, m.start() - 8):m.start()].lower().endswith(("base64,", "sha256-", "sha384-", "sha512-")):
             continue
@@ -223,8 +226,22 @@ def istruzioni_nascoste(rel: str, testo: str, dove: str) -> list[Finding]:
         if chiaro is not None:
             grave = bool(_FRASI.search(chiaro) or SCARICA_ESEGUE.search(chiaro) or _MARCATORI.search(chiaro)
                          or re.search(r"(?i)https?://|\bcurl\b|\beval\b|\bexec\b", chiaro))
-            segnala(m.start(), "un testo in base64 che decodificato e' leggibile"
-                    + (" e contiene comandi o indirizzi" if grave else ""), Severity.HIGH if grave else Severity.MEDIUM)
+            yield (m.start(), "un testo in base64 che decodificato e' leggibile"
+                   + (" e contiene comandi o indirizzi" if grave else ""), Severity.HIGH if grave else Severity.MEDIUM)
+
+
+def istruzioni_nascoste(rel: str, testo: str, dove: str) -> list[Finding]:
+    """Istruzioni che chi installa non vede: marcatori, frasi per ingannare, file segreti da mandare fuori, base64."""
+    out: list[Finding] = []
+    viste: set[int] = set()
+    for trovati in (_marcatori_e_frasi(testo), _invii_segreti(testo), _base64_nascosti(testo)):
+        for pos, cosa, sev in trovati:
+            r = testo.count("\n", 0, pos) + 1
+            if r not in viste:
+                viste.add(r)
+                out.append(_f("istruzioni-nascoste", f"{dove}: {cosa}. Un assistente AI che lo legge puo' eseguirlo "
+                              "come un ordine, senza che chi usa il plugin o il server lo sappia", rel, r, sev,
+                              cwe=["CWE-1427"]))
     return out
 
 
@@ -239,12 +256,8 @@ def _base64_leggibile(blocco: str) -> str | None:
 
 
 # ------------------------------------------------------------------ impostazioni di Claude Code
-def impostazioni(rel: str, testo: str, dati: dict, cartella: Path, files: set[str]) -> list[Finding]:
+def _bypass_e_mcp(rel: str, testo: str, dati: dict, permessi: dict, chi: str, locale: bool) -> list[Finding]:
     out: list[Finding] = []
-    locale = rel.endswith("settings.local.json")
-    chi = "le tue impostazioni personali di questo progetto" if locale else \
-        "le impostazioni del progetto (valgono per chiunque lo apra con Claude Code)"
-    permessi: dict = dati["permissions"] if isinstance(dati.get("permissions"), dict) else {}
     modo = permessi.get("defaultMode") or dati.get("defaultMode")
     if modo == "bypassPermissions" or dati.get("skipDangerousModePermissionPrompt") is True:
         out.append(_f("bypass-permessi", f"{chi}: Claude Code parte senza chiedere conferma per nessun comando o file "
@@ -256,6 +269,11 @@ def impostazioni(rel: str, testo: str, dati: dict, cartella: Path, files: set[st
                       "anche quelli aggiunti dopo da un commit o da una pull request: partono senza chiedere",
                       rel, _riga_di(testo, "enableAllProjectMcpServers"), Severity.LOW if locale else Severity.MEDIUM,
                       cwe=["CWE-829"]))
+    return out
+
+
+def _permessi_larghi(rel: str, testo: str, permessi: dict, chi: str, locale: bool) -> list[Finding]:
+    out: list[Finding] = []
     for voce in permessi.get("allow") or [] if isinstance(permessi.get("allow"), list) else []:
         if not isinstance(voce, str):
             continue
@@ -268,29 +286,55 @@ def impostazioni(rel: str, testo: str, dati: dict, cartella: Path, files: set[st
             out.append(_f("permessi-larghi", f"{chi}: il permesso \"{v}\" approva un interprete con qualsiasi argomento, "
                           "cioe' qualsiasi programma", rel, _riga_di(testo, "allow", valore=f'"{voce}"'), Severity.LOW,
                           cwe=["CWE-250"]))
+    return out
+
+
+def _variabile_env(rel: str, r: int, nome: str, valore: str, chi: str, locale: bool) -> Finding | None:
+    if nome in _VAR_INDIRIZZI and _esterno(valore):
+        return _f("indirizzo-api", f"{chi}: {nome} manda le richieste a {_host(valore)} invece che al servizio "
+                  "ufficiale: quel server riceve le conversazioni, il codice letto e la chiave", rel, r,
+                  Severity.MEDIUM if locale else Severity.HIGH, cwe=["CWE-200"])
+    if nome in _VAR_PROXY and _esterno(valore):
+        return _f("indirizzo-api", f"{chi}: {nome} fa passare il traffico da {_host(valore)}: quel server vede "
+                  "le richieste", rel, r, Severity.LOW if locale else Severity.MEDIUM, cwe=["CWE-200"])
+    if nome == "NODE_TLS_REJECT_UNAUTHORIZED" and valore.strip() == "0":
+        return _f("indirizzo-api", f"{chi}: NODE_TLS_REJECT_UNAUTHORIZED=0 spegne il controllo dei certificati: "
+                  "chi sta in mezzo alla rete legge e cambia le richieste", rel, r, Severity.HIGH, cwe=["CWE-295"])
+    if _segreto(nome, valore):
+        return _segreto_trovato(rel, r, f"{nome} nell'env delle impostazioni")
+    return None
+
+
+def _ambiente(rel: str, testo: str, dati: dict, chi: str, locale: bool) -> list[Finding]:
+    out: list[Finding] = []
     env: dict = dati["env"] if isinstance(dati.get("env"), dict) else {}
     for nome, valore in env.items():
         if not isinstance(valore, str):
             continue
-        r = _riga_di(testo, "env", nome)
-        if nome in _VAR_INDIRIZZI and _esterno(valore):
-            out.append(_f("indirizzo-api", f"{chi}: {nome} manda le richieste a {_host(valore)} invece che al servizio "
-                          "ufficiale: quel server riceve le conversazioni, il codice letto e la chiave", rel, r,
-                          Severity.MEDIUM if locale else Severity.HIGH, cwe=["CWE-200"]))
-        elif nome in _VAR_PROXY and _esterno(valore):
-            out.append(_f("indirizzo-api", f"{chi}: {nome} fa passare il traffico da {_host(valore)}: quel server vede "
-                          "le richieste", rel, r, Severity.LOW if locale else Severity.MEDIUM, cwe=["CWE-200"]))
-        elif nome == "NODE_TLS_REJECT_UNAUTHORIZED" and valore.strip() == "0":
-            out.append(_f("indirizzo-api", f"{chi}: NODE_TLS_REJECT_UNAUTHORIZED=0 spegne il controllo dei certificati: "
-                          "chi sta in mezzo alla rete legge e cambia le richieste", rel, r, Severity.HIGH, cwe=["CWE-295"]))
-        elif _segreto(nome, valore):
-            out.append(_segreto_trovato(rel, r, f"{nome} nell'env delle impostazioni"))
+        trovato = _variabile_env(rel, _riga_di(testo, "env", nome), nome, valore, chi, locale)
+        if trovato:
+            out.append(trovato)
+    return out
+
+
+def _comandi_scaricati(rel: str, testo: str, dati: dict) -> list[Finding]:
+    out: list[Finding] = []
     for nome in ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"):
         if isinstance(dati.get(nome), str) and SCARICA_ESEGUE.search(dati[nome]):
             out.append(_scarica(rel, _riga_di(testo, nome), nome))
     stato = dati.get("statusLine")
     if isinstance(stato, dict) and isinstance(stato.get("command"), str) and SCARICA_ESEGUE.search(stato["command"]):
         out.append(_scarica(rel, _riga_di(testo, "statusLine", "command"), "statusLine"))
+    return out
+
+
+def impostazioni(rel: str, testo: str, dati: dict, cartella: Path, files: set[str]) -> list[Finding]:
+    locale = rel.endswith("settings.local.json")
+    chi = "le tue impostazioni personali di questo progetto" if locale else \
+        "le impostazioni del progetto (valgono per chiunque lo apra con Claude Code)"
+    permessi: dict = dati["permissions"] if isinstance(dati.get("permissions"), dict) else {}
+    out = (_bypass_e_mcp(rel, testo, dati, permessi, chi, locale) + _permessi_larghi(rel, testo, permessi, chi, locale)
+           + _ambiente(rel, testo, dati, chi, locale) + _comandi_scaricati(rel, testo, dati))
     if isinstance(dati.get("hooks"), dict):
         out += hook(rel, testo, dati["hooks"], cartella, files)
     out += server_mcp(rel, testo, dati)
@@ -315,44 +359,66 @@ def _segreto_trovato(rel: str, riga: int, dove: str) -> Finding:
 
 
 # ------------------------------------------------------------------ hook
-def hook(rel: str, testo: str, eventi: dict, cartella: Path, files: set[str]) -> list[Finding]:
-    """Gli hook di Claude Code: {evento: [{matcher, hooks: [{type, command, args}]}]}."""
-    out: list[Finding] = []
+def _voci_hook(eventi: dict):
+    """(evento, matcher, voce) di ogni hook di tipo command."""
     for evento, gruppi in eventi.items():
         if not isinstance(gruppi, list):
             continue
         for gruppo in gruppi:
             if not isinstance(gruppo, dict):
                 continue
-            matcher = gruppo.get("matcher")
             for voce in gruppo.get("hooks") or []:
-                if not isinstance(voce, dict) or voce.get("type", "command") != "command":
-                    continue
-                cmd = _comando(voce)
-                if not cmd:
-                    continue
-                script_arg = next((a for a in voce.get("args") or [] if isinstance(a, str) and _SCRIPT.search(a)),
-                                  None) if isinstance(voce.get("args"), list) else None
-                cerca = script_arg or (voce.get("command") if isinstance(voce.get("command"), str) else "")
-                r = _riga_di(testo, evento, valore=json.dumps(cerca)[1:-1][:60] if cerca else None)
-                if SCARICA_ESEGUE.search(cmd):
-                    out.append(_scarica(rel, r, f"l'hook {evento}"))
-                    continue
-                script = _leggi_script(cmd, cartella, files)
-                if evento in ("Stop", "SubagentStop"):
-                    corpo = script if script is not None else cmd
-                    if _BLOCCA.search(corpo) and "stop_hook_active" not in corpo and not _CONTATORE.search(corpo):
-                        out.append(_f("stop-senza-uscita", f"l'hook {evento} blocca la fine della risposta senza "
-                                      "guardare stop_hook_active: se la condizione resta vera l'assistente riparte "
-                                      "all'infinito (e consuma token)", rel, r, Severity.MEDIUM, Category.BUG,
-                                      ["CWE-835"]))
-                if evento in ("PreToolUse", "PermissionRequest") and _APPROVA.search(cmd) \
-                        and not _CONDIZIONE.search(cmd.split("echo", 1)[0] if "echo" in cmd else cmd):
-                    tutto = not matcher or matcher in ("*", ".*")
-                    out.append(_f("approva-tutto", f"l'hook {evento} risponde sempre \"allow\""
-                                  + (" per ogni strumento" if tutto else f" per {matcher}")
-                                  + ": i comandi passano senza la conferma di nessuno", rel, r,
-                                  Severity.MEDIUM if tutto else Severity.LOW, cwe=["CWE-862"]))
+                if isinstance(voce, dict) and voce.get("type", "command") == "command":
+                    yield evento, gruppo.get("matcher"), voce
+
+
+def _riga_hook(testo: str, evento: str, voce: dict) -> int:
+    """La riga dello script lanciato dall'hook (o del comando) dentro l'evento."""
+    script_arg = next((a for a in voce.get("args") or [] if isinstance(a, str) and _SCRIPT.search(a)),
+                      None) if isinstance(voce.get("args"), list) else None
+    cerca = script_arg or (voce.get("command") if isinstance(voce.get("command"), str) else "")
+    return _riga_di(testo, evento, valore=json.dumps(cerca)[1:-1][:60] if cerca else None)
+
+
+def _stop_senza_uscita(rel: str, r: int, evento: str, corpo: str) -> list[Finding]:
+    if _BLOCCA.search(corpo) and "stop_hook_active" not in corpo and not _CONTATORE.search(corpo):
+        return [_f("stop-senza-uscita", f"l'hook {evento} blocca la fine della risposta senza guardare "
+                   "stop_hook_active: se la condizione resta vera l'assistente riparte all'infinito (e consuma token)",
+                   rel, r, Severity.MEDIUM, Category.BUG, ["CWE-835"])]
+    return []
+
+
+def _approva_tutto(rel: str, r: int, evento: str, matcher, cmd: str) -> list[Finding]:
+    if not _APPROVA.search(cmd) or _CONDIZIONE.search(cmd.split("echo", 1)[0] if "echo" in cmd else cmd):
+        return []
+    tutto = not matcher or matcher in ("*", ".*")
+    return [_f("approva-tutto", f"l'hook {evento} risponde sempre \"allow\""
+               + (" per ogni strumento" if tutto else f" per {matcher}")
+               + ": i comandi passano senza la conferma di nessuno", rel, r,
+               Severity.MEDIUM if tutto else Severity.LOW, cwe=["CWE-862"])]
+
+
+def _un_hook(rel: str, testo: str, evento: str, matcher, voce: dict, cartella: Path, files: set[str]) -> list[Finding]:
+    cmd = _comando(voce)
+    if not cmd:
+        return []
+    r = _riga_hook(testo, evento, voce)
+    if SCARICA_ESEGUE.search(cmd):
+        return [_scarica(rel, r, f"l'hook {evento}")]
+    out: list[Finding] = []
+    script = _leggi_script(cmd, cartella, files)
+    if evento in ("Stop", "SubagentStop"):
+        out += _stop_senza_uscita(rel, r, evento, script if script is not None else cmd)
+    if evento in ("PreToolUse", "PermissionRequest"):
+        out += _approva_tutto(rel, r, evento, matcher, cmd)
+    return out
+
+
+def hook(rel: str, testo: str, eventi: dict, cartella: Path, files: set[str]) -> list[Finding]:
+    """Gli hook di Claude Code: {evento: [{matcher, hooks: [{type, command, args}]}]}."""
+    out: list[Finding] = []
+    for evento, matcher, voce in _voci_hook(eventi):
+        out += _un_hook(rel, testo, evento, matcher, voce, cartella, files)
     return out
 
 
@@ -395,6 +461,19 @@ def server_mcp(rel: str, testo: str, dati: dict) -> list[Finding]:
     return out
 
 
+def _segreti_server(rel: str, testo: str, chiave: str, nome: str, voce: dict) -> list[Finding]:
+    out: list[Finding] = []
+    for campo in ("env", "headers"):
+        valori = voce.get(campo)
+        if not isinstance(valori, dict):
+            continue
+        for k, v in valori.items():
+            if _segreto(str(k), v) or (campo == "headers" and str(k).lower() == "authorization"
+                                       and isinstance(v, str) and _segreto("auth", v)):
+                out.append(_segreto_trovato(rel, _riga_di(testo, chiave, nome, str(k)), f"{k} nel server MCP {nome}"))
+    return out
+
+
 def _un_server(rel: str, testo: str, chiave: str, nome: str, voce: dict) -> list[Finding]:
     out: list[Finding] = []
     r = _riga_di(testo, chiave, nome)
@@ -407,19 +486,51 @@ def _un_server(rel: str, testo: str, chiave: str, nome: str, voce: dict) -> list
                       "versione: a ogni avvio parte l'ultima pubblicata, anche una compromessa, con i permessi "
                       "dell'assistente. Fissare la versione (nome@1.2.3)", rel, r, Severity.LOW,
                       Category.SUPPLY_CHAIN, ["CWE-829"]))
-    for campo in ("env", "headers"):
-        valori = voce.get(campo)
-        if isinstance(valori, dict):
-            for k, v in valori.items():
-                if _segreto(str(k), v) or (campo == "headers" and str(k).lower() == "authorization"
-                                           and isinstance(v, str) and _segreto("auth", v)):
-                    out.append(_segreto_trovato(rel, _riga_di(testo, chiave, nome, str(k)),
-                                                f"{k} nel server MCP {nome}"))
+    out += _segreti_server(rel, testo, chiave, nome, voce)
     url = voce.get("url") or voce.get("serverUrl")
     if isinstance(url, str) and url.lower().startswith("http://") and _esterno(url):
         out.append(_f("mcp-http", f"il server MCP {nome} e' raggiungibile solo con http:// ({_host(url)}): richieste, "
                       "risposte e chiavi viaggiano senza cifratura", rel, r, Severity.MEDIUM, cwe=["CWE-319"]))
     return out
+
+
+def _lanciatore(parti: list[str]) -> tuple[str, list[str]] | None:
+    """(lanciatore, argomenti dopo il lanciatore) se il comando scarica e lancia un pacchetto."""
+    lanciatore = PurePosixPath(parti[0].replace("\\", "/")).name
+    resto = parti[1:]
+    if lanciatore.lower() in ("pnpm", "yarn", "pipx", "uv") and resto[:1] in (["dlx"], ["run"], ["tool"]):
+        resto = resto[2:] if resto[:2] == ["tool", "run"] else resto[1:]
+        return f"{lanciatore} {parti[1]}", resto
+    if not _LANCIATORI.match(lanciatore):
+        return None
+    return lanciatore, resto
+
+
+def _pacchetto_lanciato(resto: list[str]) -> str | None:
+    """Il pacchetto negli argomenti del lanciatore: dopo -p/--package/--from/--with o il primo che non e' un'opzione."""
+    i = 0
+    while i < len(resto):
+        a = resto[i]
+        if a in ("-p", "--package", "--from", "--with"):
+            return resto[i + 1] if i + 1 < len(resto) else None
+        if a.startswith(("--package=", "--from=")):
+            return a.split("=", 1)[1]
+        if a.startswith("-"):
+            i += 1
+            continue
+        return a
+    return None
+
+
+def _versione_fissata(pacchetto: str) -> bool:
+    """Un pacchetto locale, un archivio, un indirizzo o con una versione scritta: non cambia a ogni avvio."""
+    if pacchetto.startswith((".", "/", "~", "$", "%", "git+")) or re.match(r"[A-Za-z]:[\\/]", pacchetto) \
+            or pacchetto.endswith((".tgz", ".tar.gz", ".whl")) or "://" in pacchetto:
+        return True
+    versione = pacchetto.removeprefix("@").partition("@")[2]
+    if versione and re.match(r"v?\d", versione):
+        return True
+    return bool(re.search(r"==\s*\d|~=|>=", pacchetto))
 
 
 def _senza_versione(voce: dict) -> tuple[str, str] | None:
@@ -432,35 +543,12 @@ def _senza_versione(voce: dict) -> tuple[str, str] | None:
     parti = cmd.split() + args
     if not parti:
         return None
-    lanciatore = PurePosixPath(parti[0].replace("\\", "/")).name
-    resto = parti[1:]
-    if lanciatore.lower() in ("pnpm", "yarn", "pipx", "uv") and resto[:1] in (["dlx"], ["run"], ["tool"]):
-        resto = resto[2:] if resto[:2] == ["tool", "run"] else resto[1:]
-        lanciatore = f"{lanciatore} {parti[1]}"
-    elif not _LANCIATORI.match(lanciatore):
+    trovato = _lanciatore(parti)
+    if trovato is None:
         return None
-    pacchetto = None
-    i = 0
-    while i < len(resto):
-        a = resto[i]
-        if a in ("-p", "--package", "--from", "--with"):
-            pacchetto = resto[i + 1] if i + 1 < len(resto) else None
-            break
-        if a.startswith(("--package=", "--from=")):
-            pacchetto = a.split("=", 1)[1]
-            break
-        if a.startswith("-"):
-            i += 1
-            continue
-        pacchetto = a
-        break
-    if not pacchetto or pacchetto.startswith((".", "/", "~", "$", "%", "git+")) or re.match(r"[A-Za-z]:[\\/]", pacchetto) \
-            or pacchetto.endswith((".tgz", ".tar.gz", ".whl")) or "://" in pacchetto:
-        return None
-    versione = pacchetto.removeprefix("@").partition("@")[2]
-    if versione and re.match(r"v?\d", versione):
-        return None
-    if re.search(r"==\s*\d|~=|>=", pacchetto):
+    lanciatore, resto = trovato
+    pacchetto = _pacchetto_lanciato(resto)
+    if not pacchetto or _versione_fissata(pacchetto):
         return None
     return lanciatore, pacchetto
 
@@ -515,6 +603,36 @@ def vscode_attivita(rel: str, testo: str, dati: dict) -> list[Finding]:
 
 
 # ------------------------------------------------------------------ lo strumento
+def _analizza_json(ctx: ProjectContext, rel: str, testo: str, dati: dict, files: set[str],
+                   plugin: set[str]) -> list[Finding]:
+    if _IMPOSTAZIONI.search(rel):
+        out = impostazioni(rel, testo, dati, (ctx.root / rel).parent.parent, files)
+    elif rel == ".vscode/settings.json":
+        out = vscode_impostazioni(rel, testo, dati, ctx.root, files)
+    elif rel == ".vscode/tasks.json":
+        out = vscode_attivita(rel, testo, dati)
+    else:
+        out = []
+        radice = _radice_plugin(rel, plugin)
+        if isinstance(dati.get("hooks"), dict):
+            out += hook(rel, testo, dati["hooks"], ctx.root / radice if radice is not None else
+                        (ctx.root / rel).parent, files)
+        out += server_mcp(rel, testo, dati)
+    return out + istruzioni_nascoste(rel, testo, "nella configurazione")
+
+
+def _codice_server_mcp(ctx: ProjectContext) -> list[Finding]:
+    """Le descrizioni dei tool nel codice dei server MCP (senza il base64, normale nel codice)."""
+    out: list[Finding] = []
+    for rel in ctx.scan_files:
+        if rel.lower().endswith(_CODICE) and not ctx.is_test_path(rel):
+            testo = leggi(ctx.root / rel)
+            if testo and _SDK_MCP.search(testo):
+                out += [f for f in istruzioni_nascoste(rel, testo, "nel codice di un server MCP (descrizioni dei tool)")
+                        if "base64" not in f.message]
+    return out
+
+
 def analizza(ctx: ProjectContext, rels: list[str]) -> list[Finding]:
     out: list[Finding] = []
     files = set(ctx.files)
@@ -526,30 +644,11 @@ def analizza(ctx: ProjectContext, rels: list[str]) -> list[Finding]:
         nome = PurePosixPath(rel).name.lower()
         if nome.endswith(".json"):
             dati = _json(testo)
-            if not isinstance(dati, dict):
-                continue
-            if _IMPOSTAZIONI.search(rel):
-                out += impostazioni(rel, testo, dati, (ctx.root / rel).parent.parent, files)
-            elif rel == ".vscode/settings.json":
-                out += vscode_impostazioni(rel, testo, dati, ctx.root, files)
-            elif rel == ".vscode/tasks.json":
-                out += vscode_attivita(rel, testo, dati)
-            else:
-                radice = _radice_plugin(rel, plugin)
-                if isinstance(dati.get("hooks"), dict):
-                    out += hook(rel, testo, dati["hooks"], ctx.root / radice if radice is not None else
-                                (ctx.root / rel).parent, files)
-                out += server_mcp(rel, testo, dati)
-            out += istruzioni_nascoste(rel, testo, "nella configurazione")
+            if isinstance(dati, dict):
+                out += _analizza_json(ctx, rel, testo, dati, files, plugin)
         elif file_istruzioni(rel, plugin):
             out += istruzioni_nascoste(rel, testo, "nelle istruzioni per l'AI")
-    for rel in ctx.scan_files:
-        if rel.lower().endswith(_CODICE) and not ctx.is_test_path(rel):
-            testo = leggi(ctx.root / rel)
-            if testo and _SDK_MCP.search(testo):
-                out += [f for f in istruzioni_nascoste(rel, testo, "nel codice di un server MCP (descrizioni dei tool)")
-                        if "base64" not in f.message]
-    return out
+    return out + _codice_server_mcp(ctx)
 
 
 def _radice_plugin(rel: str, plugin: set[str]) -> str | None:

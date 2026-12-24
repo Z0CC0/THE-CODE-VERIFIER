@@ -217,6 +217,19 @@ def _confronti_py(rel: str, albero: ast.Module) -> list[Finding]:
 
     valori_correnti: list[dict[str, list[ast.AST]]] = [valori_modulo]
 
+    def confronto(figlio: ast.Compare, contesto: bool) -> None:
+        """a == b o a != b fra un valore segreto e uno che arriva da fuori (o da un HMAC, o dalla configurazione)."""
+        a, b = figlio.left, figlio.comparators[0]
+        if _py_valore_semplice(a) or _py_valore_semplice(b):
+            return
+        nome = next((x for x in (_py_nome_lato(a), _py_nome_lato(b)) if _nome_segreto(x)), None)
+        corto = nome.split(".")[-1] if nome else ""
+        firma = bool(_FIRMA.search(_snake(corto)))
+        # una firma basta che il file parli di HMAC o richieste; un token serve che lo faccia la funzione
+        if nome and (contesto or (firma and contesto_modulo)) and \
+                (fonte(a, valori_correnti[-1]) or fonte(b, valori_correnti[-1])):
+            out.append(_confronto_finding(rel, figlio.lineno, corto, False, firma))
+
     def visita(nodo: ast.AST, contesto: bool) -> None:
         for figlio in ast.iter_child_nodes(nodo):
             if isinstance(figlio, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -226,20 +239,17 @@ def _confronti_py(rel: str, albero: ast.Module) -> list[Finding]:
                 continue
             if isinstance(figlio, ast.Assert):
                 continue
-            if isinstance(figlio, ast.Compare) and len(figlio.ops) == 1 and isinstance(figlio.ops[0], (ast.Eq, ast.NotEq)):
-                a, b = figlio.left, figlio.comparators[0]
-                if not (_py_valore_semplice(a) or _py_valore_semplice(b)):
-                    nome = next((x for x in (_py_nome_lato(a), _py_nome_lato(b)) if _nome_segreto(x)), None)
-                    corto = nome.split(".")[-1] if nome else ""
-                    firma = bool(_FIRMA.search(_snake(corto)))
-                    # una firma basta che il file parli di HMAC o richieste; un token serve che lo faccia la funzione
-                    if nome and (contesto or (firma and contesto_modulo)) and \
-                            (fonte(a, valori_correnti[-1]) or fonte(b, valori_correnti[-1])):
-                        out.append(_confronto_finding(rel, figlio.lineno, corto, False, firma))
+            if _uguale_o_diverso(figlio):
+                confronto(figlio, contesto)
             visita(figlio, contesto)
 
     visita(albero, contesto_modulo)
     return out
+
+
+def _uguale_o_diverso(nodo: ast.AST) -> bool:
+    """Un confronto semplice a == b o a != b (non a == b == c, non <)."""
+    return isinstance(nodo, ast.Compare) and len(nodo.ops) == 1 and isinstance(nodo.ops[0], (ast.Eq, ast.NotEq))
 
 
 def _valori_py(nodo: ast.AST) -> dict[str, list[ast.AST]]:

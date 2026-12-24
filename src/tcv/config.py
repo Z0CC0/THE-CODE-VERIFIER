@@ -58,7 +58,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "capa": {"max_mb"},
     "typescript": {"dipendenze"},
     "spotbugs": {"classes", "findsecbugs_jar"},
-    "suppress": {"rule", "reason", "path", "tool"},
+    "suppress": {"rule", "reason", "path", "tool", "scade", "expires", "fino_alla_versione", "until_version"},
 }
 
 # Environment variables: name -> (description, kind). Empty values are ignored.
@@ -144,6 +144,7 @@ class Suppression:
     reason: str
     path: str | None = None  # glob, relative to project root
     tool: str | None = None  # only findings of this tool
+    scade: str | None = None  # una data (2027-03-31) o una versione del progetto (2.0): poi l'avviso torna
 
     def matches(self, rule_id: str, path: str | None, tool: str | None = None) -> bool:
         if self.tool and tool and self.tool.lower() != tool.lower():
@@ -210,7 +211,7 @@ class Config:
             "capa": {"max_mb": self.capa_max_mb},
             "typescript": {"dipendenze": self.ts_dipendenze},
             "spotbugs": {"classes": self.spotbugs_classes, "findsecbugs_jar": self.spotbugs_plugin},
-            "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason}
+            "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason, "scade": s.scade}
                          for s in self.suppressions],
             "warnings": self.warnings,
         }
@@ -315,8 +316,10 @@ def _from_dict(data: dict) -> Config:
     for item in data.get("suppress", []):
         if not isinstance(item, dict) or "rule" not in item or not str(item.get("reason", "")).strip():
             raise ValueError(f"{CONFIG_FILENAME}: ogni [[suppress]] richiede 'rule' e 'reason'")
+        scade = item.get("scade") or item.get("expires") or item.get("fino_alla_versione") or item.get("until_version")
         sups.append(Suppression(rule=str(item["rule"]), reason=str(item["reason"]),
-                                path=item.get("path"), tool=item.get("tool")))
+                                path=item.get("path"), tool=item.get("tool"),
+                                scade=str(scade) if scade is not None else None))
     misconfig = trivy.get("misconfig", "auto")
     if misconfig not in ("auto", True, False):
         raise ValueError(f"{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false")

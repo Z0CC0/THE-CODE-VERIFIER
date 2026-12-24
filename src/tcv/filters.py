@@ -52,11 +52,17 @@ def _source_line(ctx: ProjectContext, f: Finding, piu: int = 0) -> str:
         return ""
 
 
-def apply_config_suppressions(findings: list[Finding], cfg: Config) -> None:
+def apply_config_suppressions(findings: list[Finding], cfg: Config, root=None) -> None:
+    from tcv.scadenze import scaduta
     for f in findings:
         for s in cfg.suppressions:
             if s.matches(f.rule_id, f.path, f.tool):
-                f.suppress(f"regola soppressa in .tcv.toml: {s.reason}")
+                passata = scaduta(s.scade, root) if s.scade and root is not None else None
+                if passata:
+                    f.notes.append(f"Soppressione di .tcv.toml {passata}: l'avviso e' tornato ({s.reason})")
+                    continue
+                f.suppress(f"regola soppressa in .tcv.toml: {s.reason}"
+                           + (f" (fino a {s.scade})" if s.scade else ""))
                 break
 
 
@@ -101,14 +107,19 @@ def review_weak_hashes(findings: list[Finding], ctx: ProjectContext) -> None:
 
 def downgrade_in_tests(findings: list[Finding], ctx: ProjectContext) -> None:
     for f in findings:
-        if (f.status is Status.ACTIVE and f.category is Category.SECURITY
-                and ctx.is_test_path(f.path)):
+        if f.status is not Status.ACTIVE or f.category is not Category.SECURITY:
+            continue
+        if ctx.is_test_path(f.path):
             f.downgrade("si trova in codice di test, non in produzione")
+        elif f.esempio:
+            f.downgrade("si trova in esempi, dati dei collaudi o documentazione: non arriva a chi usa il programma")
 
 
 def mark_tests(findings: list[Finding], ctx: ProjectContext) -> None:
     for f in findings:
         f.in_test = ctx.is_test_path(f.path)
+        if not f.in_test and ctx.is_example_path(f.path):
+            f.esempio = f.in_test = True  # contano come i collaudi
 
 
 # ------------------------------------------------- schemi noti di falsi positivi
@@ -623,7 +634,7 @@ def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> No
 
 
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
-    apply_config_suppressions(findings, cfg)
+    apply_config_suppressions(findings, cfg, ctx.root)
     mark_tests(findings, ctx)
     suppress_asserts_in_tests(findings, ctx)
     suppress_framework_mismatch(findings, ctx)
@@ -639,4 +650,7 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_dependency_chain(findings, ctx)
     explain_python_compatibility(findings, ctx)
     downgrade_in_tests(findings, ctx)
+    from tcv.precisione import segna_codice_morto, segna_esposizione
+    segna_codice_morto(findings, ctx)
+    segna_esposizione(findings, ctx)
     return findings

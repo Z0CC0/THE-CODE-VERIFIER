@@ -675,6 +675,15 @@ def _progetti_elenco(ctx, p):
     return _lista(righe, CAMPI_PROGETTI)
 
 
+CAMPI_CONDIVISI = ["chiave", "strumento", "regola", "progetto", "file", "motivo", "data"]
+
+
+def _verdetti_condivisi(ctx, p):
+    from tcv.precisione import leggi_condivisi
+    righe = sorted(leggi_condivisi().values(), key=lambda v: (v.get("data") or "", v["chiave"]), reverse=True)
+    return _lista([{k: v.get(k) for k in CAMPI_CONDIVISI} for v in righe], CAMPI_CONDIVISI)
+
+
 def _progetti_leggi(ctx, p):
     return _cosa(_con_riassunto(p["progetto"]))
 
@@ -1550,6 +1559,13 @@ definisci("correzioni.applica", summary="applica le correzioni automatiche ai fi
                "overrides delle dipendenze vulnerabili): provare prima con --dry-run o correzioni.list. Una riga "
                "cambiata nel frattempo viene saltata. I comandi che aggiornano i lockfile (pnpm, npm, cargo) non "
                "si lanciano da qui: sono in dati.comandi e nel testo («da lanciare»); tcv fix --yes li lancia.")
+definisci("verdetti.condivisi", summary="i falsi positivi imparati da tutti i progetti (stesso strumento, regola e "
+                                              "riga di codice)",
+          params={}, example={}, run=_verdetti_condivisi, read=True, fields=CAMPI_CONDIVISI,
+          notes="Un verdetto false_positive di qualunque progetto insegna lo schema: lo stesso codice negli altri file "
+               "e progetti diventa \"probabile falso positivo\" (un gradino in meno, mai nascosto). I segreti e le "
+               "dipendenze non si imparano. L'elenco sta in verdetti-condivisi.json nella cartella di TCV; per "
+               "dimenticare uno schema si toglie da li'.")
 definisci("progetti.list", summary="i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica",
           params={}, example={}, run=_progetti_elenco, read=True, fields=CAMPI_PROGETTI,
           notes="L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "

@@ -14,7 +14,9 @@ dependencies and supply-chain problems count wherever they are.
 
 In the probable-defects score one rule weighs at most as much as its 5 worst
 findings: three hundred type errors of the same kind say one thing (the project
-does not use type hints), not three hundred. Every finding is still listed. The
+does not use type hints), not three hundred. For mypy and pyright the "rule" is the
+kind of type error, shared by the two tools: running both does not double the weight.
+Every finding is still listed. The
 security score keeps every finding at full weight, except that the advisories of one
 package version count as one problem: the worst one, plus a tenth of the others, at most
 double (updating the package fixes them all).
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tcv.dedup import CONTROLLI_TIPI, famiglia_tipo
 from tcv.models import SECURITY_CATEGORIES, Category, Finding, Severity, Status
 
 WEIGHTS = {
@@ -120,7 +123,8 @@ def compute(findings: list[Finding]) -> Scores:
         elif f.category in SECURITY_CATEGORIES:
             sec += w
         elif f.category in (Category.BUG, Category.QUALITY):
-            per_rule.setdefault((f.tool, f.rule_id), []).append(w)
+            chiave = ("tipi", famiglia_tipo(f.rule_id)) if f.tool in CONTROLLI_TIPI else (f.tool, f.rule_id)
+            per_rule.setdefault(chiave, []).append(w)
     qual = sum(sum(sorted(ws, reverse=True)[:SAME_RULE_CAP]) for ws in per_rule.values())
     # Una versione vecchia con trenta avvisi e' un problema solo (si aggiorna una volta): pesa come il suo avviso
     # piu' grave, piu' un decimo degli altri, al massimo il doppio.

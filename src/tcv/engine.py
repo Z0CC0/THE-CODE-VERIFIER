@@ -185,6 +185,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         cfg.cache_enabled = cache
     if timeout is not None:
         cfg.timeout = timeout
+    cfg.richiesti = set(only or [])  # chiesti per nome: partono anche quelli spenti di default (pyright, mutazioni)
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
     if changed or staged:

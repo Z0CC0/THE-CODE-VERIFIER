@@ -323,10 +323,17 @@ IMPOSTAZIONI = {
     "regole_incluse": ("semgrep", "bundled_rules", {"type": "boolean", "help": "usa anche le regole incluse"}),
     "soglia_complessita": ("complexity", "threshold", {"type": "integer", "help": "complessita' massima (1-1000)"}),
     "tipi_completi": ("types", "check_untyped", {"type": "boolean", "help": "mypy anche sulle funzioni senza tipi"}),
+    "pyright": ("types", "pyright", {"type": "boolean", "help": "pyright anche se il progetto non lo configura"}),
     "dipendenze_online": ("dependencies", "online", {"type": "boolean", "help": "interroga PyPI e npm"}),
     "cache": ("cache", "enabled", {"type": "boolean", "help": "riusa i risultati se nessun file e' cambiato"}),
     "test": ("tests", "enabled", {"type": "boolean",
                                   "help": "esegue i test del progetto (eseguono codice: solo se sicuri)"}),
+    "mutazioni": ("mutation", "enabled", {"type": "boolean",
+                                          "help": "mutation testing con mutmut o Stryker: esegue i test molte volte "
+                                                  "(lento; eseguono codice: solo se sicuri)"}),
+    "link_online": ("links", "online", {"type": "boolean", "help": "lychee controlla anche i link verso internet"}),
+    "todo_giorni": ("todo", "days", {"type": "integer",
+                                     "help": "eta' in giorni oltre la quale un TODO o FIXME si segnala (1-36500)"}),
 }
 STATO_IMPOSTAZIONI = ("soglia", "solo_nuovi", "escludi", "disattiva", "cache", "timeout")
 
@@ -1301,6 +1308,8 @@ def _impostazioni_cambia(ctx, p):
         if nome == "soglia_complessita" and not 1 <= valore <= 1000:
             raise ErroreComando(f"settings.cambia: soglia_complessita: given {valore}, accepted: da 1 a 1000",
                                 nome)
+        if nome == "todo_giorni" and not 1 <= valore <= 36500:
+            raise ErroreComando(f"settings.cambia: todo_giorni: given {valore}, accepted: da 1 a 36500", nome)
         testo = unset_value(testo, sez, chiave) if nome == "soglia" and valore == "none" \
             else set_value(testo, sez, chiave, valore)
     if p:

@@ -1,4 +1,4 @@
-"""Whole-project Python analysis: type checking (mypy) and dead code (vulture).
+"""Whole-project Python analysis: type checking (mypy, pyright) and dead code (vulture).
 
 mypy reads every module of the project together, so it catches errors that
 cross file boundaries: a function called with the wrong arguments from
@@ -7,6 +7,7 @@ another file, a value that may be None used as a number, a missing attribute.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from pathlib import Path
 from tcv.config import Config
 from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
-from tcv.runner import first_line, run
+from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.tests_runner import project_python
 
@@ -85,6 +86,152 @@ def parse_mypy(text: str, ctx: ProjectContext) -> list[Finding]:
             severity=Severity.MEDIUM if code in LIKELY_RUNTIME else Severity.LOW,
             category=Category.BUG, path=ctx.rel(r.get("file")), line=r.get("line"),
         ))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------- pyright
+# Le regole di pyright che di solito vogliono dire un errore quando il programma gira (come LIKELY_RUNTIME di mypy).
+PYRIGHT_RUNTIME = {
+    "reportAttributeAccessIssue", "reportOptionalMemberAccess", "reportOptionalSubscript", "reportOptionalIterable",
+    "reportOptionalCall", "reportOptionalOperand", "reportOptionalContextManager", "reportCallIssue",
+    "reportArgumentType", "reportIndexIssue", "reportReturnType", "reportOperatorIssue", "reportUndefinedVariable",
+    "reportPossiblyUnbound", "reportPossiblyUnboundVariable", "reportAssignmentType", "reportAbstractUsage",
+    "reportUnhashable", "reportTypedDictNotRequiredAccess", "reportUnusedCoroutine", "reportNoOverloadImplementation",
+}
+# Errori che vengono da cio' che manca intorno al codice (librerie non installate qui), non dal codice.
+_PYRIGHT_AMBIENTE = {"reportMissingImports", "reportMissingModuleSource", "reportMissingTypeStubs"}
+
+
+def usa_pyright(root: Path) -> bool:
+    """Il progetto configura pyright: pyrightconfig.json o [tool.pyright] in pyproject.toml."""
+    if (root / "pyrightconfig.json").is_file():
+        return True
+    try:
+        return "[tool.pyright" in (root / "pyproject.toml").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
+class Pyright(Tool):
+    name = "pyright"
+    description = ("Controllo dei tipi Python con pyright (vede errori che mypy non vede): parte se il progetto lo "
+                   "configura o se lo si chiede")
+    executables = ("pyright",)
+    license = "MIT"
+    install = {"any": "tcv setup --only pyright (npm in una cartella di TCV, senza script)"}
+
+    _chiesto = False
+
+    def execute(self, ctx, cfg, workdir, cache=None):
+        # applicable() non riceve la configurazione: prima si guarda se e' stato chiesto
+        self._chiesto = cfg.types_pyright or self.name in cfg.richiesti
+        return super().execute(ctx, cfg, workdir, cache)
+
+    def applicable(self, ctx):
+        if not ctx.has_language("python"):
+            return False, "nessun file Python"
+        if not (self._chiesto or usa_pyright(ctx.root)):
+            return False, ("il progetto non configura pyright (pyrightconfig.json, [tool.pyright]): si chiede con "
+                           "--only pyright o [types] pyright = true")
+        return True, ""
+
+    @staticmethod
+    def _comando(exe: str) -> list[str]:
+        """Su Windows npm mette pyright.cmd, che passa da cmd.exe: meglio node con lo script di pyright."""
+        if exe.lower().endswith((".cmd", ".ps1")):
+            script = Path(exe).parent.parent / "pyright" / "index.js"
+            node = which("node")
+            if script.is_file() and node:
+                return [node, str(script)]
+        return [exe]
+
+    def version(self, exe):
+        res = run([*self._comando(exe), "--version"], timeout=60)
+        return first_line(res.stdout or res.stderr, 80) or None
+
+    def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        propria = usa_pyright(ctx.root) and not cfg.untrusted
+        cmd = [*self._comando(exe), "--outputjson",
+               "--pythonpath", project_python(ctx.root, cfg.untrusted)]
+        if not propria:
+            # Configurazione di TCV in una cartella sua: quella del progetto manca, o il progetto non e' fidato
+            # (venvPath nella sua configurazione farebbe partire un Python scelto dal progetto).
+            radice = ctx.root.resolve().as_posix()
+            escludi = [f"**/{d}" for d in sorted(DEFAULT_EXCLUDED_DIRS)] + ["**/.*"] + [
+                f"{radice}/{e.rstrip('/')}" for e in cfg.exclude]
+            config = {"exclude": escludi, "extraPaths": [radice] + ([f"{radice}/src"] if (ctx.root / "src").is_dir()
+                                                                    else []),
+                      "typeCheckingMode": "standard",
+                      **{r: "none" for r in ("reportMissingImports", "reportMissingModuleSource")}}
+            cartella = workdir / "pyright"
+            cartella.mkdir(parents=True, exist_ok=True)
+            (cartella / "pyrightconfig.json").write_text(json.dumps(config), encoding="utf-8")
+            cmd += ["-p", str(cartella / "pyrightconfig.json"), str(ctx.root)]
+        # piu' thread: su THE-QUANT da 11,8 a 6,4 secondi con 8 (oltre non migliora)
+        res = run([*cmd, "--threads", str(min(8, os.cpu_count() or 1))], cwd=ctx.root, timeout=cfg.timeout)
+        if res.returncode == 4:  # un pyright vecchio, senza --threads
+            res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
+        if res.timed_out:
+            raise ToolFailure("timeout")
+        # 0 nessun errore, 1 errori trovati; 2 errore fatale, 3 configurazione illeggibile, 4 opzioni sbagliate
+        if res.returncode not in (0, 1) or not res.stdout.lstrip().startswith("{"):
+            raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
+        quale = "configurazione del progetto" if propria else "configurazione di TCV (standard)"
+        return senza_conteggi_sbagliati(parse_pyright(res.stdout, ctx), ctx), quale
+
+
+_POSIZIONALI = re.compile(r"^Expected \d+ positional arguments?$")
+
+
+def _chiamate_spacchettate(testo: str) -> list[tuple[int, int]]:
+    """Righe (da, a) delle chiamate con un argomento `*qualcosa`."""
+    try:
+        albero = ast.parse(testo)
+    except (SyntaxError, ValueError):
+        return []
+    return [(n.lineno, n.end_lineno or n.lineno) for n in ast.walk(albero)
+            if isinstance(n, ast.Call) and any(isinstance(a, ast.Starred) for a in n.args)]
+
+
+def senza_conteggi_sbagliati(findings: list[Finding], ctx: ProjectContext) -> list[Finding]:
+    """pyright non sa quanti valori da' `*qualcosa()` e conta gli argomenti come se fosse uno solo: "Expected 36
+    positional arguments" dentro una chiamata con lo spacchettamento non e' un errore (19 chiamate su THE-QUANT)."""
+    chiamate: dict[str, list[tuple[int, int]]] = {}
+    out = []
+    for f in findings:
+        if f.rule_id == "reportCallIssue" and _POSIZIONALI.match(f.message) and f.path and f.line:
+            if f.path not in chiamate:
+                try:
+                    chiamate[f.path] = _chiamate_spacchettate(
+                        (ctx.root / f.path).read_text(encoding="utf-8", errors="replace"))
+                except OSError:
+                    chiamate[f.path] = []
+            riga = f.line
+            if any(da <= riga <= a for da, a in chiamate[f.path]):
+                continue
+        out.append(f)
+    return out
+
+
+def parse_pyright(text: str, ctx: ProjectContext) -> list[Finding]:
+    try:
+        data = json.loads(text or "{}")
+    except json.JSONDecodeError as exc:
+        raise ToolFailure(f"output non JSON: {exc}") from exc
+    out = []
+    for d in data.get("generalDiagnostics") or []:
+        sev, regola = d.get("severity"), d.get("rule") or "error"
+        if sev not in ("error", "warning") or regola in _PYRIGHT_AMBIENTE:
+            continue
+        riga = ((d.get("range") or {}).get("start") or {}).get("line")
+        msg = " ".join(str(d.get("message", "")).split())
+        if regola in PYRIGHT_RUNTIME:
+            gravita = Severity.MEDIUM if sev == "error" else Severity.LOW
+        else:
+            gravita = Severity.LOW if sev == "error" else Severity.INFO
+        out.append(Finding(tool="pyright", rule_id=regola, message=msg[:500], severity=gravita,
+                           category=Category.BUG, path=ctx.rel(d.get("file")),
+                           line=riga + 1 if isinstance(riga, int) else None))
     return out
 
 

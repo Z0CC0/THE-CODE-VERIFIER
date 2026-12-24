@@ -26,6 +26,31 @@ _LINT_SEVERITY = {
     "clippy::suspicious": Severity.MEDIUM,
 }
 
+# Lint della serie "restriction" (spente di default) che trovano i punti dove il programma puo' andare in crash
+# (panic). Provate su THE-QUANT desktop/ e THE-CORD-LITE: scartate indexing_slicing (101 su THE-QUANT, quasi
+# tutte su serde_json::Value, che con un indice sbagliato da' Null e non va in crash), string_slice (17, quasi tutte
+# su testi ASCII o gia' controllate con is_char_boundary), arithmetic_side_effects (159, ogni somma) e
+# integer_division (3, divisori costanti: non e' un crash). Nel codice di prova non contano: clippy non compila i
+# collaudi (niente --all-targets).
+CRASH_LINTS = {
+    "clippy::unwrap_used": "unwrap(): se il valore manca (None o Err) il programma va in crash",
+    "clippy::expect_used": "expect(): se il valore manca (None o Err) il programma va in crash con quel messaggio",
+    "clippy::panic": "panic! lasciato nel codice del programma: lo ferma di colpo",
+    "clippy::todo": "todo!() lasciato nel codice: se ci si arriva il programma va in crash",
+    "clippy::unimplemented": "unimplemented!() lasciato nel codice: se ci si arriva il programma va in crash",
+}
+CRASH_ARGS = [a for lint in CRASH_LINTS for a in ("-W", lint)]
+
+# Casi innocui di unwrap/expect, riconosciuti dalla riga: un lock avvelenato (succede solo dopo un altro crash),
+# un testo fisso o una COSTANTE convertiti (o funziona sempre o non funziona mai, e si vede alla prima prova),
+# un'espressione regolare scritta nel codice, l'avvio di Tauri nel main (lo scheletro di ogni app Tauri).
+_INNOCUI = re.compile(
+    r"\.(?:lock|read|write)\(\)\s*\.(?:unwrap|expect)\("
+    r"|(?:\"[^\"\n]*\"|\b[A-Z][A-Z0-9_]{2,}\b)\s*\.parse(?:::<[^>]*>)?\(\)\s*\.(?:unwrap|expect)\("
+    r"|Regex::new\(\s*r?#*\""
+    r"|tauri::Builder|tauri::generate_context!"
+)
+
 
 def platform_constraints(manifest_text: str) -> set[str]:
     """Platforms named in [target.'cfg(...)'] sections of Cargo.toml."""
@@ -85,7 +110,7 @@ class Clippy(Tool):
             try:
                 res = run([exe, "clippy", "--manifest-path", str(ctx.root / manifest),
                            "--message-format=json", "--quiet",
-                           "--target-dir", str(workdir / "cargo-target")],
+                           "--target-dir", str(workdir / "cargo-target"), "--", *CRASH_ARGS],
                           cwd=ctx.root, timeout=cfg.timeout)
             finally:
                 if not had_lock and lock.exists():
@@ -140,17 +165,43 @@ def parse(stdout: str, ctx: ProjectContext) -> tuple[list[Finding], list[str], b
         if not code.startswith("clippy::") or level not in ("warning", "error"):
             continue
         span = next((s for s in m.get("spans", []) if s.get("is_primary")), None)
+        path = ctx.rel(span.get("file_name")) if span else None
+        if _da_saltare(code, span, path):
+            continue
         group = _lint_group(m)
         findings.append(Finding(
             tool="clippy",
             rule_id=code,
-            message=text,
+            message=f"{CRASH_LINTS[code]} ({text})" if code in CRASH_LINTS else text,
             severity=_LINT_SEVERITY.get(group or "", Severity.HIGH if level == "error" else Severity.LOW),
             category=Category.BUG,
-            path=ctx.rel(span.get("file_name")) if span else None,
+            path=path,
             line=span.get("line_start") if span else None,
         ))
     return findings, errors, build_ok
+
+
+def _da_saltare(code: str, span: dict | None, path: str | None) -> bool:
+    if path and not _nel_progetto(path):
+        return True  # codice generato nella cartella di compilazione (OUT_DIR, es. Slint) o di un crate esterno
+    return code in CRASH_LINTS and _innocuo(span, path)
+
+
+def _nel_progetto(path: str) -> bool:
+    """ctx.rel lascia assoluti (o con ..) i percorsi fuori dalla cartella del progetto."""
+    return not (path.startswith(("/", "../")) or (len(path) > 1 and path[1] == ":"))
+
+
+def _innocuo(span: dict | None, path: str | None) -> bool:
+    if path and PurePosixPath(path).name == "build.rs":
+        return True  # in uno script di compilazione un crash ferma la compilazione, non il programma
+    # solo la parte evidenziata da clippy: sulla stessa riga ci puo' essere un altro unwrap, non innocuo
+    parti = []
+    for t in (span or {}).get("text") or []:
+        riga = str(t.get("text", ""))
+        inizio, fine = int(t.get("highlight_start") or 1), int(t.get("highlight_end") or len(riga) + 1)
+        parti.append(riga[inizio - 1:fine - 1])
+    return bool(_INNOCUI.search(" ".join(parti)))
 
 
 def _lint_group(m: dict) -> str | None:

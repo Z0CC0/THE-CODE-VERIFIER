@@ -1,0 +1,37 @@
+# Pagine delle regole di zap (prova dal vivo, solo su richiesta: tcv dast / scansioni.dast visita un sito proprio
+# con ZAP baseline, passiva, senza attaccare; serve Docker). Formato: vedi src/tcv/pagine.py.
+# L'id e' zap- seguito dal numero della regola di ZAP (pluginid): una sola pagina generica.
+
+["*"]
+titolo = "Avviso di ZAP sul sito in funzione"
+significa = """
+ZAP ha visitato il sito all'indirizzo indicato e, guardando le risposte, ha trovato un problema: per esempio
+un'intestazione di sicurezza mancante (Content-Security-Policy, X-Content-Type-Options, Strict-Transport-
+Security), un cookie senza HttpOnly o Secure, un messaggio di errore che rivela troppo, una pagina che si puo'
+incorniciare in un altro sito. Il numero dopo zap- e' la regola di ZAP: sul sito di ZAP (pagine "alert" con quel
+numero) c'e' la descrizione completa. Il messaggio dice il nome dell'avviso, su quanti indirizzi l'ha visto, un
+esempio e il rimedio suggerito.
+"""
+perche = """
+Sono problemi del sito vero, cosi' come lo vede un browser: non dipendono da come e' scritto il codice ma da
+come risponde il server. Le intestazioni mancanti tolgono protezioni che il browser darebbe gratis (contro gli
+script iniettati, il clickjacking, i cookie rubati); gli errori dettagliati aiutano chi attacca a capire come e'
+fatto il programma. La baseline e' passiva: non prova attacchi veri, quindi non trova tutto.
+"""
+correggi = """
+Seguire il rimedio del messaggio: di solito aggiungere le intestazioni nella configurazione del server o del
+framework (helmet per Express, un middleware in FastAPI o Django, la configurazione di nginx) e impostare i
+cookie con HttpOnly, Secure e SameSite. Poi rilanciare la prova sullo stesso indirizzo. Gli avvisi informativi
+che non si applicano al sito si possono sopprimere con il motivo.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const app = express();
+app.get("/", (req, res) => res.send(pagina));
+'''
+corretto = '''
+const helmet = require("helmet");
+const app = express();
+app.use(helmet());   // CSP, X-Content-Type-Options, HSTS, X-Frame-Options e altre intestazioni
+app.get("/", (req, res) => res.send(pagina));
+'''

@@ -1,0 +1,1014 @@
+# Pagine delle regole di pyright (controllo dei tipi nel codice Python). Formato: vedi src/tcv/pagine.py.
+# L'id e' il nome della regola di pyright (reportArgumentType...), o "error" quando pyright non da' una regola.
+
+["*"]
+titolo = "Errore di tipo trovato da pyright"
+significa = """
+pyright, come mypy, controlla i tipi dei valori nel programma (quelli dichiarati con le annotazioni, come
+nome: str, e quelli che riesce a dedurre) e ha trovato un punto in cui non tornano. L'id del risultato e' il
+nome della regola (reportArgumentType, reportOptionalMemberAccess...) e dice di che errore si tratta.
+TCV lo lancia se il progetto lo configura (pyrightconfig.json o [tool.pyright] in pyproject.toml) o se lo si
+chiede; senza una configurazione del progetto usa la modalita' "standard" di pyright.
+
+Se l'id e' error, pyright non ha dato un nome alla regola: di solito e' un'istruzione scritta male o una
+sintassi piu' nuova della versione di Python indicata nella configurazione. reportGeneralTypeIssues invece
+raccoglie gli errori di tipo che non hanno una regola piu' precisa.
+"""
+perche = """
+Un tipo che non torna e' un valore diverso da quello che il codice si aspetta: quando quella riga viene
+eseguita il programma puo' fermarsi con un errore o fare la cosa sbagliata. A volte e' un falso allarme,
+quando le annotazioni del progetto o i tipi di una libreria sono incompleti.
+"""
+correggi = """
+Leggere il messaggio: di solito dice cosa ha trovato e cosa si aspettava. Correggere il valore, oppure
+l'annotazione se e' quella a essere sbagliata. Se e' un limite di pyright o di una libreria, segnare la riga
+con il motivo (# tcv: ignore[nomeregola] seguito dal motivo, oppure # pyright: ignore[nomeregola]).
+"""
+
+[reportAttributeAccessIssue]
+titolo = "Attributo o metodo che non esiste"
+significa = """
+Il codice usa un attributo o un metodo che, secondo i tipi, quell'oggetto o quel modulo non ha: spesso un
+nome scritto male, o una funzione che esiste solo in un'altra versione della libreria.
+"""
+perche = """
+Se l'attributo davvero non c'e', il programma si ferma con AttributeError quando arriva a quella riga. A
+volte e' un falso allarme: certi attributi creati mentre il programma gira (per esempio con setattr) pyright
+non li puo' vedere.
+"""
+correggi = """
+Correggere il nome. Se l'attributo puo' mancare davvero, usare getattr con un valore di riserva
+(getattr(oggetto, "nome", None)). Se l'attributo esiste solo in una versione nuova della libreria,
+controllare quale versione installa il progetto.
+"""
+linguaggio = "python"
+sbagliato = '''
+nome = "Mario"
+print(nome.uper())
+'''
+corretto = '''
+nome = "Mario"
+print(nome.upper())
+'''
+
+[reportOptionalMemberAccess]
+titolo = "Attributo usato su un valore che puo' essere None"
+significa = """
+Il codice usa un attributo o un metodo (valore.qualcosa) su un valore che, in certi casi, e' None: per
+esempio il risultato di re.search quando il testo non contiene cio' che si cerca.
+"""
+perche = """
+Nel caso in cui il valore e' None, il programma si ferma con AttributeError ('NoneType' object has no
+attribute ...). Succede proprio nei casi meno provati: un file vuoto, una ricerca senza risultati, una
+chiave che manca.
+"""
+correggi = """
+Controllare il valore prima di usarlo (if valore is None: ...) e decidere cosa fare in quel caso: fermarsi
+con un messaggio chiaro, usare un valore di riserva o saltare.
+"""
+linguaggio = "python"
+sbagliato = '''
+import re
+
+def importo(testo: str) -> str:
+    trovato = re.search(r"(\d+) euro", testo)
+    return trovato.group(1)
+'''
+corretto = '''
+import re
+
+def importo(testo: str) -> str:
+    trovato = re.search(r"(\d+) euro", testo)
+    if trovato is None:
+        raise ValueError(f"nessun importo in {testo!r}")
+    return trovato.group(1)
+'''
+
+[reportOptionalSubscript]
+titolo = "Parentesi quadre su un valore che puo' essere None"
+significa = """
+Il codice usa le parentesi quadre (valore[...]) su un valore che, in certi casi, e' None: di solito un
+dizionario o una lista restituiti da una funzione che a volte restituisce None.
+"""
+perche = """
+Se in quel momento il valore e' None, il programma si ferma con TypeError ('NoneType' object is not
+subscriptable).
+"""
+correggi = """
+Controllare che il valore non sia None prima di usarlo, oppure far restituire alla funzione un dizionario o
+una lista vuoti invece di None.
+"""
+linguaggio = "python"
+sbagliato = '''
+def carica(nome: str) -> dict[str, int] | None:
+    return None if nome == "" else {"totale": 1}
+
+dati = carica("conti")
+print(dati["totale"])
+'''
+corretto = '''
+def carica(nome: str) -> dict[str, int] | None:
+    return None if nome == "" else {"totale": 1}
+
+dati = carica("conti")
+if dati is not None:
+    print(dati["totale"])
+'''
+
+[reportOptionalIterable]
+titolo = "Ciclo su un valore che puo' essere None"
+significa = """
+Il codice scorre con for (o spacchetta) un valore che, in certi casi, e' None: per esempio il risultato di
+dizionario.get(chiave) quando la chiave manca.
+"""
+perche = """
+Se il valore e' None, il programma si ferma con TypeError ('NoneType' object is not iterable).
+"""
+correggi = """
+Dare un valore di riserva vuoto (dizionario.get("chiave", [])) oppure controllare che il valore non sia
+None prima del ciclo.
+"""
+linguaggio = "python"
+sbagliato = '''
+def stampa_utenti(dati: dict[str, list[str]]) -> None:
+    for nome in dati.get("utenti"):
+        print(nome)
+'''
+corretto = '''
+def stampa_utenti(dati: dict[str, list[str]]) -> None:
+    for nome in dati.get("utenti", []):
+        print(nome)
+'''
+
+[reportOptionalCall]
+titolo = "Chiamata di un valore che puo' essere None"
+significa = """
+Il codice chiama come funzione (valore()) qualcosa che, in certi casi, e' None: per esempio una funzione
+facoltativa passata come argomento, o il risultato di una ricerca in un dizionario di funzioni.
+"""
+perche = """
+Se il valore e' None, il programma si ferma con TypeError ('NoneType' object is not callable).
+"""
+correggi = """
+Controllare che il valore non sia None prima di chiamarlo, oppure usare come valore predefinito una
+funzione che non fa niente invece di None.
+"""
+linguaggio = "python"
+sbagliato = '''
+from typing import Callable
+
+def esegui(azione: Callable[[], None] | None) -> None:
+    azione()
+'''
+corretto = '''
+from typing import Callable
+
+def esegui(azione: Callable[[], None] | None) -> None:
+    if azione is not None:
+        azione()
+'''
+
+[reportOptionalOperand]
+titolo = "Operazione su un valore che puo' essere None"
+significa = """
+Il valore a sinistra di un operatore (+, -, *, <, ~...) in certi casi e' None, e con None quell'operazione
+non si puo' fare.
+"""
+perche = """
+Se il valore e' None, il programma si ferma con TypeError (unsupported operand type(s) ... 'NoneType').
+Capita spesso con valori facoltativi: un parametro con None come predefinito, una configurazione che manca.
+"""
+correggi = """
+Controllare il valore prima dell'operazione e decidere cosa fare quando e' None (un valore di riserva, un
+errore con un messaggio chiaro).
+"""
+linguaggio = "python"
+sbagliato = '''
+def raddoppia(valore: int | None) -> int:
+    return valore * 2
+'''
+corretto = '''
+def raddoppia(valore: int | None) -> int:
+    if valore is None:
+        return 0
+    return valore * 2
+'''
+
+[reportOptionalContextManager]
+titolo = "with su un valore che puo' essere None"
+significa = """
+Il codice usa in un with un valore che, in certi casi, e' None: per esempio una funzione che apre un file e
+restituisce None se non ci riesce.
+"""
+perche = """
+Se il valore e' None, il programma si ferma con un errore (TypeError o AttributeError, secondo la versione
+di Python) proprio nel caso in cui qualcosa e' gia' andato storto, e il messaggio non dice perche'.
+"""
+correggi = """
+Controllare il valore prima del with, oppure far sollevare alla funzione un'eccezione invece di restituire
+None.
+"""
+linguaggio = "python"
+sbagliato = '''
+from typing import IO
+
+def apri(percorso: str) -> IO[str] | None:
+    try:
+        return open(percorso, encoding="utf-8")
+    except OSError:
+        return None
+
+with apri("dati.txt") as f:
+    print(f.read())
+'''
+corretto = '''
+from typing import IO
+
+def apri(percorso: str) -> IO[str] | None:
+    try:
+        return open(percorso, encoding="utf-8")
+    except OSError:
+        return None
+
+f = apri("dati.txt")
+if f is not None:
+    with f:
+        print(f.read())
+'''
+
+[reportCallIssue]
+titolo = "Chiamata con argomenti in numero o con nomi sbagliati"
+significa = """
+Una funzione viene chiamata con troppi o troppo pochi argomenti, o con un argomento per nome (nome=valore)
+che la funzione non ha.
+"""
+perche = """
+Quando la chiamata viene eseguita il programma si ferma con TypeError (takes 1 positional argument but 2
+were given, unexpected keyword argument...). Capita spesso dopo aver cambiato i parametri di una funzione
+senza aggiornare tutte le chiamate.
+"""
+correggi = """
+Confrontare la chiamata con la definizione della funzione e correggere uno dei due. TCV non mostra i
+risultati "Expected N positional arguments" dentro le chiamate con *argomenti, dove pyright non sa quanti
+valori arrivano.
+"""
+linguaggio = "python"
+sbagliato = '''
+def saluta(nome: str) -> str:
+    return "Ciao " + nome
+
+print(saluta("Anna", "Rossi"))
+'''
+corretto = '''
+def saluta(nome: str) -> str:
+    return "Ciao " + nome
+
+print(saluta("Anna Rossi"))
+'''
+
+[reportArgumentType]
+titolo = "Argomento del tipo sbagliato"
+significa = """
+Una funzione riceve un valore di un tipo diverso da quello che dichiara di accettare: per esempio un testo
+dove serve un numero, o un valore che puo' essere None dove serve un percorso.
+"""
+perche = """
+Se il valore sbagliato arriva davvero, la funzione si ferma con un errore (TypeError, AttributeError) o fa
+la cosa sbagliata. Il caso piu' comune: cio' che arriva da input(), da un file o da una variabile d'ambiente
+e' sempre testo.
+"""
+correggi = """
+Convertire il valore al tipo giusto (int(), float(), Path()) prima di passarlo, controllare che non sia
+None, oppure correggere l'annotazione della funzione se in realta' accetta anche quel tipo.
+"""
+linguaggio = "python"
+sbagliato = '''
+def raddoppia(n: int) -> int:
+    return n * 2
+
+eta = input("Quanti anni hai? ")
+print(raddoppia(eta))
+'''
+corretto = '''
+def raddoppia(n: int) -> int:
+    return n * 2
+
+eta = int(input("Quanti anni hai? "))
+print(raddoppia(eta))
+'''
+
+[reportIndexIssue]
+titolo = "Parentesi quadre su un valore che non le permette"
+significa = """
+Il codice usa le parentesi quadre (valore[...]) su un valore che non si puo' indicizzare, per esempio un
+numero o un oggetto senza il metodo __getitem__.
+"""
+perche = """
+Quando la riga viene eseguita il programma si ferma con TypeError (object is not subscriptable). Di solito
+vuol dire che il valore non e' quello che si pensava: un conteggio al posto di una lista, un oggetto al
+posto di un dizionario.
+"""
+correggi = """
+Capire che valore arriva davvero in quel punto (il messaggio dice il tipo) e correggere il codice che lo
+produce o quello che lo usa.
+"""
+linguaggio = "python"
+sbagliato = '''
+def conta(righe: list[str]) -> int:
+    return len(righe)
+
+totale = conta(["a", "b"])
+print(totale[0])
+'''
+corretto = '''
+def conta(righe: list[str]) -> int:
+    return len(righe)
+
+totale = conta(["a", "b"])
+print(totale)
+'''
+
+[reportReturnType]
+titolo = "La funzione restituisce un tipo diverso da quello dichiarato"
+significa = """
+La funzione dichiara di restituire un certo tipo (-> float) ma in almeno un caso restituisce altro: spesso
+None, scritto esplicitamente o perche' in un ramo manca il return.
+"""
+perche = """
+Chi chiama la funzione si fida della dichiarazione e usa il risultato come un float: quando arriva None, il
+programma si ferma piu' avanti, lontano dal punto vero dell'errore.
+"""
+correggi = """
+Restituire sempre il tipo dichiarato (o sollevare un'eccezione nei casi che non hanno un risultato), oppure
+correggere la dichiarazione (-> float | None) e far controllare None a chi chiama.
+"""
+linguaggio = "python"
+sbagliato = '''
+def media(valori: list[float]) -> float:
+    if not valori:
+        return None
+    return sum(valori) / len(valori)
+'''
+corretto = '''
+def media(valori: list[float]) -> float:
+    if not valori:
+        raise ValueError("lista vuota: la media non esiste")
+    return sum(valori) / len(valori)
+'''
+
+[reportOperatorIssue]
+titolo = "Operazione fra tipi che non vanno d'accordo"
+significa = """
+Il codice usa un operatore (+, -, *, /, <...) fra valori di tipi che non lo permettono, per esempio un
+numero meno un testo.
+"""
+perche = """
+Quando succede davvero, il programma si ferma con TypeError (unsupported operand type). Capita spesso con i
+valori letti da input, da file o da variabili d'ambiente, che sono sempre testo.
+"""
+correggi = """
+Convertire il valore al tipo giusto (int(), float()) appena lo si legge.
+"""
+linguaggio = "python"
+sbagliato = '''
+eta = input("Quanti anni hai? ")
+mancano = 67 - eta
+'''
+corretto = '''
+eta = int(input("Quanti anni hai? "))
+mancano = 67 - eta
+'''
+
+[reportUndefinedVariable]
+titolo = "Nome che non esiste"
+significa = """
+Il codice usa un nome (variabile, funzione, modulo) che non e' definito da nessuna parte: di solito un nome
+scritto male o un import dimenticato.
+"""
+perche = """
+Quando arriva a quella riga il programma si ferma con NameError. Se la riga sta in un ramo raro (un errore,
+un caso speciale) il problema puo' restare nascosto a lungo.
+"""
+correggi = """
+Correggere il nome o aggiungere l'import che manca.
+"""
+linguaggio = "python"
+sbagliato = '''
+def totale(prezzi: list[float]) -> float:
+    return sum(prezzo)
+'''
+corretto = '''
+def totale(prezzi: list[float]) -> float:
+    return sum(prezzi)
+'''
+
+[reportPossiblyUnboundVariable]
+titolo = "Variabile che in qualche caso non ha ancora un valore"
+significa = """
+Una variabile riceve un valore solo in alcuni rami del codice (dentro un if, un for o un try) e poi viene
+usata anche quando nessuno di quei rami e' stato eseguito.
+"""
+perche = """
+Nel caso in cui il ramo non viene eseguito, il programma si ferma con UnboundLocalError o NameError. Sono
+spesso i casi meno provati: la condizione falsa, il ciclo vuoto, l'eccezione.
+"""
+correggi = """
+Dare alla variabile un valore prima del ramo (il valore giusto per il caso in cui il ramo non viene
+eseguito), oppure aggiungere il ramo else che la assegna.
+"""
+linguaggio = "python"
+sbagliato = '''
+def sconto(cliente: str) -> float:
+    if cliente == "vip":
+        percentuale = 0.2
+    return percentuale
+'''
+corretto = '''
+def sconto(cliente: str) -> float:
+    percentuale = 0.0
+    if cliente == "vip":
+        percentuale = 0.2
+    return percentuale
+'''
+anche = ["pyright/reportPossiblyUnbound"]
+
+[reportUnboundVariable]
+titolo = "Variabile usata prima di avere un valore"
+significa = """
+Una variabile viene letta prima di qualsiasi assegnazione, in ogni caso: per esempio usata in una funzione
+una riga prima di essere creata, o letta dopo un del.
+"""
+perche = """
+Quando la riga viene eseguita il programma si ferma sempre con UnboundLocalError (o NameError). Un caso
+tipico: dentro una funzione si assegna una variabile con lo stesso nome di una globale; per Python quel nome
+diventa locale in tutta la funzione, anche nelle righe prima dell'assegnazione.
+"""
+correggi = """
+Spostare l'assegnazione prima dell'uso. Se si voleva usare la variabile globale, cambiare nome a quella
+locale (o dichiararla global, se va davvero modificata).
+"""
+linguaggio = "python"
+sbagliato = '''
+def stampa() -> None:
+    print(messaggio)
+    messaggio = "ciao"
+'''
+corretto = '''
+def stampa() -> None:
+    messaggio = "ciao"
+    print(messaggio)
+'''
+
+[reportAssignmentType]
+titolo = "Valore del tipo sbagliato per una variabile dichiarata"
+significa = """
+A una variabile (o a un attributo) con un tipo dichiarato, come porta: int, viene assegnato un valore di un
+altro tipo.
+"""
+perche = """
+Il resto del codice si fida della dichiarazione: quando usa la variabile come un numero e trova un testo, il
+programma si ferma con un errore o fa la cosa sbagliata (per esempio "80" + "80" da' "8080", non 160).
+"""
+correggi = """
+Convertire il valore al tipo dichiarato, oppure correggere la dichiarazione se e' quella a essere sbagliata.
+"""
+linguaggio = "python"
+sbagliato = '''
+import os
+
+porta: int = os.environ.get("PORTA", "8080")
+'''
+corretto = '''
+import os
+
+porta: int = int(os.environ.get("PORTA", "8080"))
+'''
+
+[reportAbstractUsage]
+titolo = "Classe astratta usata come se fosse completa"
+significa = """
+Il codice crea un oggetto da una classe che ha ancora metodi astratti (segnati con @abstractmethod e non
+scritti), oppure chiama un metodo astratto che non ha un corpo.
+"""
+perche = """
+Creare l'oggetto fa fermare il programma con TypeError (Can't instantiate abstract class ... with abstract
+method ...). Di solito una sottoclasse ha dimenticato un metodo, o il nome del metodo e' scritto male.
+"""
+correggi = """
+Scrivere nella sottoclasse tutti i metodi astratti (il messaggio dice quali mancano), oppure creare
+l'oggetto da una sottoclasse completa invece che dalla classe di base.
+"""
+linguaggio = "python"
+sbagliato = '''
+from abc import ABC, abstractmethod
+
+class Forma(ABC):
+    @abstractmethod
+    def area(self) -> float: ...
+
+class Quadrato(Forma):
+    lato = 2.0
+
+q = Quadrato()
+'''
+corretto = '''
+from abc import ABC, abstractmethod
+
+class Forma(ABC):
+    @abstractmethod
+    def area(self) -> float: ...
+
+class Quadrato(Forma):
+    lato = 2.0
+    def area(self) -> float:
+        return self.lato ** 2
+
+q = Quadrato()
+'''
+
+[reportUnhashable]
+titolo = "Valore che non puo' fare da chiave o stare in un insieme"
+significa = """
+Un valore modificabile (una lista, un dizionario, un insieme) e' usato come chiave di un dizionario o come
+elemento di un set: Python non lo permette, perche' per farlo serve un valore che non cambia.
+"""
+perche = """
+Quando la riga viene eseguita il programma si ferma con TypeError (unhashable type: 'list').
+"""
+correggi = """
+Usare la versione che non cambia: una tupla al posto della lista, un frozenset al posto del set.
+"""
+linguaggio = "python"
+sbagliato = '''
+coppia = ["Roma", "Milano"]
+distanze = {coppia: 570}
+'''
+corretto = '''
+coppia = ("Roma", "Milano")
+distanze = {coppia: 570}
+'''
+
+[reportTypedDictNotRequiredAccess]
+titolo = "Chiave facoltativa letta senza controllare che ci sia"
+significa = """
+Il codice legge con le parentesi quadre (dati["chiave"]) una chiave che il TypedDict dichiara facoltativa
+(NotRequired, o total=False), senza prima controllare che ci sia.
+"""
+perche = """
+Quando la chiave manca, il programma si ferma con KeyError. E' proprio il caso che la dichiarazione dice
+possibile.
+"""
+correggi = """
+Usare dati.get("chiave") con un valore di riserva, oppure controllare prima con if "chiave" in dati.
+"""
+linguaggio = "python"
+sbagliato = '''
+from typing import NotRequired, TypedDict
+
+class Utente(TypedDict):
+    nome: str
+    email: NotRequired[str]
+
+def contatto(u: Utente) -> str:
+    return u["email"]
+'''
+corretto = '''
+from typing import NotRequired, TypedDict
+
+class Utente(TypedDict):
+    nome: str
+    email: NotRequired[str]
+
+def contatto(u: Utente) -> str:
+    return u.get("email", "")
+'''
+
+[reportUnusedCoroutine]
+titolo = "Funzione async chiamata senza await"
+significa = """
+Una funzione async viene chiamata come una funzione normale, senza await e senza salvare il risultato: cosi'
+la funzione non viene eseguita.
+"""
+perche = """
+Il lavoro della funzione (salvare, inviare, scrivere) semplicemente non avviene, senza nessun errore:
+Python stampa solo un avviso "coroutine ... was never awaited", facile da non vedere.
+"""
+correggi = """
+Aggiungere await davanti alla chiamata. Se la funzione deve girare in parallelo, avviarla con
+asyncio.create_task(...) e tenere da parte il risultato.
+"""
+linguaggio = "python"
+sbagliato = '''
+import asyncio
+
+async def salva(dati: str) -> None:
+    await asyncio.sleep(0.1)
+
+async def main() -> None:
+    salva("prova")
+'''
+corretto = '''
+import asyncio
+
+async def salva(dati: str) -> None:
+    await asyncio.sleep(0.1)
+
+async def main() -> None:
+    await salva("prova")
+'''
+
+[reportNoOverloadImplementation]
+titolo = "Funzione con @overload senza la versione vera"
+significa = """
+Una funzione ha solo le dichiarazioni con @overload (che descrivono i tipi) e manca la definizione finale,
+senza @overload, che contiene il codice.
+"""
+perche = """
+Le dichiarazioni con @overload non fanno niente: chiamare la funzione fa fermare il programma con
+NotImplementedError ("You should not call an overloaded function").
+"""
+correggi = """
+Aggiungere dopo le dichiarazioni la definizione vera, senza @overload, che accetta tutti i casi.
+"""
+linguaggio = "python"
+sbagliato = '''
+from typing import overload
+
+@overload
+def leggi(valore: int) -> int: ...
+@overload
+def leggi(valore: str) -> str: ...
+'''
+corretto = '''
+from typing import overload
+
+@overload
+def leggi(valore: int) -> int: ...
+@overload
+def leggi(valore: str) -> str: ...
+def leggi(valore: int | str) -> int | str:
+    return valore
+'''
+
+[reportRedeclaration]
+titolo = "Due definizioni con lo stesso nome: la prima sparisce"
+significa = """
+Nello stesso punto del codice (stesso modulo o stessa classe) ci sono due funzioni, metodi o classi con lo
+stesso nome, oppure una variabile dichiarata due volte con tipi diversi. Vale solo l'ultima.
+"""
+perche = """
+La prima definizione non viene mai usata, senza nessun avviso: di solito e' un copia e incolla rimasto a
+meta'. Nei collaudi e' insidioso: due test con lo stesso nome nella stessa classe, e il primo non viene mai
+eseguito.
+"""
+correggi = """
+Dare un nome diverso a una delle due definizioni, oppure togliere quella in piu'. Le definizioni con
+@overload e i setter delle property non fanno scattare la regola.
+"""
+linguaggio = "python"
+sbagliato = '''
+class TestConti:
+    def test_somma(self) -> None:
+        assert 1 + 1 == 2
+
+    def test_somma(self) -> None:
+        assert 2 + 2 == 4
+'''
+corretto = '''
+class TestConti:
+    def test_somma_piccola(self) -> None:
+        assert 1 + 1 == 2
+
+    def test_somma_grande(self) -> None:
+        assert 2 + 2 == 4
+'''
+
+[reportSelfClsParameterName]
+titolo = "Metodo senza self (o classmethod senza cls)"
+significa = """
+Un metodo di una classe non ha self come primo parametro (o un @classmethod non ha cls): spesso il
+parametro e' stato dimenticato.
+"""
+perche = """
+Python passa comunque l'oggetto come primo argomento: chiamando il metodo il programma si ferma con
+TypeError (takes 1 positional argument but 2 were given), oppure il primo parametro riceve l'oggetto al
+posto del valore atteso.
+"""
+correggi = """
+Aggiungere self come primo parametro. Se il metodo non usa l'oggetto, segnarlo con @staticmethod.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Conto:
+    def deposita(importo: float) -> None:
+        print(f"depositati {importo} euro")
+'''
+corretto = '''
+class Conto:
+    def deposita(self, importo: float) -> None:
+        print(f"depositati {importo} euro")
+'''
+
+[reportUnusedExpression]
+titolo = "Espressione il cui risultato viene buttato via"
+significa = """
+Una riga calcola un valore (un confronto, un'operazione, un nome da solo) e non lo usa: non lo assegna, non
+lo restituisce, non lo passa a nessuno. Spesso e' un == scritto al posto di =.
+"""
+perche = """
+La riga non fa niente: chi l'ha scritta voleva quasi sempre fare altro (assegnare un valore, controllare una
+condizione), e quella cosa non avviene.
+"""
+correggi = """
+Scrivere cio' che si intendeva: = per assegnare, assert o if per controllare, return per restituire.
+Altrimenti togliere la riga.
+"""
+linguaggio = "python"
+sbagliato = '''
+def azzera(conteggi: dict[str, int]) -> None:
+    for nome in conteggi:
+        conteggi[nome] == 0
+'''
+corretto = '''
+def azzera(conteggi: dict[str, int]) -> None:
+    for nome in conteggi:
+        conteggi[nome] = 0
+'''
+
+[reportInvalidStringEscapeSequence]
+titolo = "Barra rovesciata non valida in un testo"
+significa = """
+Un testo tra virgolette contiene una barra rovesciata seguita da un carattere che non forma una sequenza
+valida (per esempio \\d o \\p). Capita con le espressioni regolari e con i percorsi di Windows.
+"""
+perche = """
+Oggi Python lascia la barra com'e' e stampa solo un avviso, ma le prossime versioni lo considereranno un
+errore. E nello stesso testo le sequenze valide cambiano significato senza dirlo: in "C:\\nuovi\\testi" la
+\\n diventa un a capo e la \\t una tabulazione.
+"""
+correggi = """
+Scrivere il testo come testo "grezzo", con una r davanti (r"\\d+"), oppure raddoppiare le barre. Per i
+percorsi, usare le barre normali / o pathlib.Path.
+"""
+linguaggio = "python"
+sbagliato = '''
+import re
+
+cifre = re.compile("\d+")
+'''
+corretto = '''
+import re
+
+cifre = re.compile(r"\d+")
+'''
+
+[reportAssertAlwaysTrue]
+titolo = "assert che non controlla niente"
+significa = """
+Un assert ha la condizione e il messaggio chiusi insieme tra parentesi: assert (condizione, "messaggio").
+Cosi' controlla una tupla di due elementi, che e' sempre vera.
+"""
+perche = """
+Il controllo non scatta mai, anche quando la condizione e' falsa: il programma va avanti con dati
+sbagliati. In piu' gli assert spariscono del tutto con python -O, quindi non vanno usati per i controlli
+che devono esserci sempre.
+"""
+correggi = """
+Togliere le parentesi: assert condizione, "messaggio". Per i controlli sui dati che arrivano da fuori,
+meglio un if con raise.
+"""
+linguaggio = "python"
+sbagliato = '''
+def preleva(saldo: float, importo: float) -> float:
+    assert (importo <= saldo, "saldo insufficiente")
+    return saldo - importo
+'''
+corretto = '''
+def preleva(saldo: float, importo: float) -> float:
+    if importo > saldo:
+        raise ValueError("saldo insufficiente")
+    return saldo - importo
+'''
+
+[reportIncompatibleMethodOverride]
+titolo = "Metodo ridefinito in modo incompatibile con la classe di base"
+significa = """
+Una sottoclasse ridefinisce un metodo della classe di base con parametri diversi (in numero, nome o tipo) o
+con un tipo restituito diverso.
+"""
+perche = """
+Il codice che usa la classe di base chiama il metodo come lo conosce: se l'oggetto e' della sottoclasse, la
+chiamata si ferma con TypeError (un argomento che manca) o passa valori che il metodo non si aspetta.
+"""
+correggi = """
+Rendere la ridefinizione compatibile: stessi parametri della base, e quelli nuovi con un valore
+predefinito. Se il metodo fa davvero un'altra cosa, dargli un altro nome.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Esportatore:
+    def salva(self, percorso: str) -> None: ...
+
+class EsportatoreCsv(Esportatore):
+    def salva(self, percorso: str, separatore: str) -> None: ...
+'''
+corretto = '''
+class Esportatore:
+    def salva(self, percorso: str) -> None: ...
+
+class EsportatoreCsv(Esportatore):
+    def salva(self, percorso: str, separatore: str = ",") -> None: ...
+'''
+
+[reportIncompatibleVariableOverride]
+titolo = "Attributo ridefinito con un tipo incompatibile"
+significa = """
+Una sottoclasse dichiara un attributo che esiste gia' nella classe di base, ma con un tipo che non va
+d'accordo con quello della base.
+"""
+perche = """
+Il codice scritto per la classe di base usa l'attributo con il tipo della base: con un oggetto della
+sottoclasse trova un valore di un altro tipo e si ferma con un errore o fa la cosa sbagliata.
+"""
+correggi = """
+Usare lo stesso tipo della classe di base, oppure dare all'attributo della sottoclasse un altro nome.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Base:
+    limite: int = 10
+
+class Figlia(Base):
+    limite: str = "dieci"
+'''
+corretto = '''
+class Base:
+    limite: int = 10
+
+class Figlia(Base):
+    limite: int = 20
+'''
+
+[reportFunctionMemberAccess]
+titolo = "Attributo inventato su una funzione"
+significa = """
+Il codice legge o scrive un attributo su una funzione (funzione.contatore), come se la funzione fosse un
+oggetto con dei campi.
+"""
+perche = """
+Python lo permette, ma se l'attributo viene letto prima di essere assegnato il programma si ferma con
+AttributeError; e nessun controllo dei tipi puo' seguire questi valori, quindi gli errori intorno restano
+nascosti. Di solito c'e' un modo piu' chiaro.
+"""
+correggi = """
+Tenere il valore in una variabile del modulo o in una classe. Se il progetto usa apposta gli attributi
+sulle funzioni, segnare la riga con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+def conta() -> int:
+    conta.chiamate += 1
+    return conta.chiamate
+'''
+corretto = '''
+chiamate = 0
+
+def conta() -> int:
+    global chiamate
+    chiamate += 1
+    return chiamate
+'''
+
+[reportPrivateImportUsage]
+titolo = "Nome importato da una libreria che non lo offre"
+significa = """
+Il codice importa un nome da un modulo di una libreria che dichiara i suoi tipi (ha il file py.typed), ma
+quel modulo non lo esporta: la libreria lo usa al suo interno e lo ha preso a sua volta da un altro modulo.
+"""
+perche = """
+Oggi l'import funziona, ma il nome non fa parte di cio' che la libreria promette: una versione nuova puo'
+spostarlo o toglierlo, e allora il programma si ferma con ImportError.
+"""
+correggi = """
+Importare il nome dal modulo dove la libreria lo offre davvero (lo dice la sua documentazione, o il modulo
+dove e' definito). Se la libreria si e' dimenticata di esportarlo e non c'e' un'alternativa, segnare la riga
+con il motivo.
+"""
+
+[reportUnusedExcept]
+titolo = "except che non viene mai raggiunto"
+significa = """
+Un ramo except non puo' mai scattare, perche' un except precedente cattura gia' quell'eccezione (o una piu'
+generale, come Exception).
+"""
+perche = """
+Il codice di quel ramo non viene mai eseguito: chi l'ha scritto voleva un trattamento diverso per quel caso,
+e non avviene.
+"""
+correggi = """
+Mettere gli except dal piu' preciso al piu' generale, oppure togliere il ramo in piu'.
+"""
+linguaggio = "python"
+sbagliato = '''
+def leggi_numero(testo: str) -> int:
+    try:
+        return int(testo)
+    except Exception:
+        return 0
+    except ValueError:
+        return -1
+'''
+corretto = '''
+def leggi_numero(testo: str) -> int:
+    try:
+        return int(testo)
+    except ValueError:
+        return -1
+    except Exception:
+        return 0
+'''
+
+[reportInvalidTypeForm]
+titolo = "Annotazione di tipo scritta in modo non valido"
+significa = """
+Un'annotazione (dopo i due punti di un parametro o dopo ->) non e' un tipo valido: una chiamata come
+list(str), una variabile qualsiasi, un modulo al posto di una classe.
+"""
+perche = """
+Il controllo dei tipi non sa cosa significa e salta i controlli su quel valore. Alcune forme fanno anche
+fermare il programma: le annotazioni dei parametri vengono valutate quando si definisce la funzione, e
+list(str) da' TypeError appena si importa il modulo.
+"""
+correggi = """
+Scrivere il tipo nella forma giusta: list[str] invece di list(str), typing.Any invece di any,
+Callable[..., T] invece di callable. Il messaggio dice cosa non va.
+"""
+linguaggio = "python"
+sbagliato = '''
+def conta(righe: list(str)) -> int:
+    return len(righe)
+'''
+corretto = '''
+def conta(righe: list[str]) -> int:
+    return len(righe)
+'''
+
+[reportUnsupportedDunderAll]
+titolo = "__all__ con nomi che non esistono (o scritto in modo illeggibile)"
+significa = """
+La lista __all__ di un modulo (i nomi che from modulo import * porta con se') contiene un nome che nel
+modulo non c'e', oppure e' costruita in un modo che il controllo dei tipi non riesce a leggere.
+"""
+perche = """
+from modulo import * si ferma con AttributeError sul nome che manca. Di solito la funzione e' stata
+rinominata o tolta e __all__ non e' stato aggiornato.
+"""
+correggi = """
+Aggiornare __all__: togliere il nome che non c'e' piu' o correggerlo. Scriverlo come una lista semplice di
+testi (__all__ = ["a", "b"]), eventualmente estesa con += o append.
+"""
+linguaggio = "python"
+sbagliato = '''
+__all__ = ["carica", "salva"]
+
+def carica(percorso: str) -> str:
+    with open(percorso, encoding="utf-8") as f:
+        return f.read()
+'''
+corretto = '''
+__all__ = ["carica"]
+
+def carica(percorso: str) -> str:
+    with open(percorso, encoding="utf-8") as f:
+        return f.read()
+'''
+
+[reportWildcardImportFromLibrary]
+titolo = "import * da una libreria"
+significa = """
+Il codice importa tutto da una libreria (from libreria import *) invece dei nomi che servono.
+"""
+perche = """
+Non si capisce piu' da dove viene un nome, e una versione nuova della libreria puo' portare nomi nuovi che
+coprono quelli del programma (o di un altro import *) senza nessun avviso: il codice cambia comportamento
+da solo.
+"""
+correggi = """
+Importare il modulo con un nome corto (import tkinter as tk) e usare tk.Tk, oppure importare solo i nomi
+che servono (from tkinter import Tk, Label).
+"""
+linguaggio = "python"
+sbagliato = '''
+from tkinter import *
+
+finestra = Tk()
+Label(finestra, text="Ciao").pack()
+finestra.mainloop()
+'''
+corretto = '''
+import tkinter as tk
+
+finestra = tk.Tk()
+tk.Label(finestra, text="Ciao").pack()
+finestra.mainloop()
+'''

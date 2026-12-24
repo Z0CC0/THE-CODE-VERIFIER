@@ -1,0 +1,39 @@
+# Pagine delle regole di mutazioni (strumento interno, solo su richiesta: mutation testing con mutmut per Python
+# e Stryker per JavaScript/TypeScript, su una copia del progetto). Formato: vedi src/tcv/pagine.py.
+
+[mutazione-sopravvissuta]
+titolo = "I collaudi passano anche con il codice cambiato"
+significa = """
+Lo strumento ha cambiato il codice a piccoli passi (un < diventato <=, un + diventato -, un return x diventato
+return None, una condizione rovesciata) e per ogni cambio ha fatto girare i collaudi: in questo punto i
+collaudi sono passati lo stesso, cioe' la mutazione e' "sopravvissuta". Con mutmut il risultato e' per funzione,
+con Stryker per file (con le righe). Il dettaglio dello strumento dice quante mutazioni su quante i collaudi
+hanno scoperto.
+"""
+perche = """
+Se un errore messo apposta non fa fallire nessun collaudo, nemmeno un errore vero in quel punto lo farebbe: i
+collaudi eseguono quelle righe ma non controllano il risultato, o non provano il caso limite. E' il modo piu'
+diretto di vedere quanto valgono davvero i collaudi, oltre la percentuale di copertura.
+"""
+correggi = """
+Aggiungere o rafforzare un collaudo che controlli il risultato in quel punto, soprattutto ai confini (il valore
+esatto della soglia, la lista vuota, lo zero). Rilanciare con --only mutazioni per vedere se la mutazione ora
+viene scoperta. Alcune mutazioni non cambiano davvero il comportamento (per esempio in un messaggio di log): si
+possono ignorare.
+"""
+linguaggio = "python"
+sbagliato = '''
+def sconto(totale):
+    return 10 if totale >= 100 else 0
+
+def test_sconto():
+    assert sconto(500) == 10   # con > al posto di >= passa lo stesso
+'''
+corretto = '''
+def sconto(totale):
+    return 10 if totale >= 100 else 0
+
+def test_sconto_al_limite():
+    assert sconto(100) == 10   # con > al posto di >= fallisce: la mutazione viene scoperta
+    assert sconto(99) == 0
+'''

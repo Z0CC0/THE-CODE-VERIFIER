@@ -209,3 +209,32 @@ corretto = '''
 git rm --cached dist/programma.exe
 echo "dist/" >> .gitignore
 '''
+
+[binario-percorso-scrivibile]
+titolo = "Programma macOS che cerca librerie in cartelle scrivibili da altri"
+significa = """
+Un programma o una libreria Mach-O (macOS) cerca le sue librerie (LC_RPATH, LC_LOAD_DYLIB) in percorsi che
+altri possono scrivere: cartelle dove chiunque scrive (/tmp, /var/tmp, /Users/Shared) o percorsi relativi, che
+dipendono dalla cartella da cui il programma viene avviato (gravita' media); oppure cartelle che l'utente scrive
+senza essere amministratore, come quelle di Homebrew (/usr/local, /opt/homebrew) (bassa). I percorsi con
+@executable_path, @loader_path e @rpath, che restano dentro l'app, vanno bene.
+"""
+perche = """
+Se un altro programma mette in quella cartella una libreria con lo stesso nome, il programma la carica al posto
+di quella vera e ne esegue il codice con i suoi permessi (si chiama dylib hijacking). Per un'app con permessi
+speciali (accesso a file, fotocamera, rete) chi attacca li eredita.
+"""
+correggi = """
+Mettere le librerie dentro il pacchetto dell'app (Contents/Frameworks) e caricarle con @rpath, con un rpath
+come @executable_path/../Frameworks; poi firmare l'app con l'hardened runtime, che rifiuta le librerie non
+firmate dallo stesso sviluppatore. Il percorso di un rpath si cambia con install_name_tool.
+"""
+linguaggio = "shell"
+sbagliato = '''
+$ otool -l MiaApp | grep -A2 LC_RPATH
+         path /tmp/librerie (offset 12)
+'''
+corretto = '''
+install_name_tool -delete_rpath /tmp/librerie MiaApp
+install_name_tool -add_rpath @executable_path/../Frameworks MiaApp
+'''

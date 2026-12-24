@@ -1,0 +1,1301 @@
+# Pagine delle regole di kube-linter (manifest Kubernetes e chart Helm). Formato: vedi src/tcv/pagine.py.
+# L'id e' il nome del controllo di kube-linter (privileged-container, latest-tag...). Gli esempi mostrano solo il
+# pezzo del manifest che conta: "spec del pod" e' spec.template.spec in un Deployment.
+
+["*"]
+titolo = "Manifest Kubernetes da sistemare"
+significa = """
+kube-linter controlla i manifest Kubernetes e i chart Helm del progetto prima che arrivino nel cluster, e qui
+ha trovato una configurazione rischiosa o sbagliata. L'id e' il nome del controllo; il messaggio dice
+l'oggetto (per esempio Deployment app), cosa non va e come si corregge. Il risultato indica il file, non la
+riga.
+"""
+perche = """
+Dipende dal controllo: un container che puo' prendere il controllo del nodo su cui gira, permessi troppo
+larghi verso il cluster, un segreto scritto nel manifest, oppure un errore che fa rifiutare il manifest o
+rende il servizio fragile (un solo nodo che si ferma e il servizio cade).
+"""
+correggi = """
+Seguire il rimedio scritto nel messaggio. Se la configurazione e' voluta (per esempio un agente di
+monitoraggio che deve vedere il nodo), dirlo a kube-linter con un'annotazione nei metadata dell'oggetto:
+ignore-check.kube-linter.io/<controllo>: "motivo". Oppure una soppressione motivata di TCV
+(tcv soppressioni.aggiungi).
+"""
+
+[privileged-container]
+titolo = "Container privilegiato"
+significa = """
+Un container ha securityContext.privileged: true: vede tutti i dispositivi del nodo e ha quasi tutti i
+poteri dell'utente root della macchina.
+"""
+perche = """
+Chi riesce a far eseguire comandi nel container (per un difetto del programma o un'immagine compromessa) puo'
+uscire dal container e prendere il controllo del nodo, e da li' degli altri container che ci girano.
+"""
+correggi = """
+Togliere privileged: true. Se al programma serve un solo potere particolare, dare solo quella capability
+(capabilities.add, per esempio NET_ADMIN) invece di tutti. E' accettabile solo per componenti di sistema che
+lo richiedono davvero (driver, alcuni plugin di rete o di storage): allora annotazione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      privileged: true
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+'''
+
+[privilege-escalation-container]
+titolo = "Container che puo' acquistare piu' poteri"
+significa = """
+Un container permette ai suoi processi di ottenere piu' privilegi di quelli con cui sono partiti:
+allowPrivilegeEscalation: true, oppure privileged: true, oppure la capability SYS_ADMIN aggiunta.
+"""
+perche = """
+Un programma con il bit setuid (come sudo) o un difetto del kernel basta per diventare root dentro il
+container; con privileged o SYS_ADMIN da li' si arriva al nodo.
+"""
+correggi = """
+Mettere allowPrivilegeEscalation: false e togliere privileged e SYS_ADMIN. Quasi tutti i programmi
+funzionano uguale.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      allowPrivilegeEscalation: true
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: ["ALL"]}
+'''
+
+[host-network]
+titolo = "Pod che usa la rete del nodo"
+significa = """
+Il pod ha hostNetwork: true: invece di una rete sua usa direttamente quella del nodo.
+"""
+perche = """
+Il container vede il traffico del nodo e i servizi che ascoltano solo in locale (anche quelli di sistema),
+puo' occupare le porte del nodo e non e' piu' isolato dalle NetworkPolicy che proteggono gli altri pod.
+"""
+correggi = """
+Togliere hostNetwork e rendere raggiungibile il programma con un Service. E' accettabile per componenti di
+rete di sistema (plugin di rete, alcuni ingress controller): allora annotazione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod
+hostNetwork: true
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+# spec del pod
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    ports: [{containerPort: 8080}]
+'''
+
+[host-pid]
+titolo = "Pod che vede i processi del nodo"
+significa = """
+Il pod ha hostPID: true: i suoi container vedono tutti i processi del nodo e degli altri container, non solo
+i propri.
+"""
+perche = """
+Il container vede gli argomenti con cui sono stati avviati i processi del nodo (a volte contengono password
+o token) e, se gira come root, puo' mandare loro segnali, per esempio fermarli. E' un passo in piu' verso il
+controllo del nodo.
+"""
+correggi = """
+Togliere hostPID. Serve solo a strumenti di sistema che devono osservare i processi del nodo (alcuni agenti
+di monitoraggio o di sicurezza): allora annotazione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod
+hostPID: true
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+# spec del pod
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+
+[host-ipc]
+titolo = "Pod che condivide la memoria condivisa del nodo"
+significa = """
+Il pod ha hostIPC: true: i suoi container usano gli stessi strumenti di comunicazione fra processi del nodo
+(memoria condivisa, code di messaggi, semafori).
+"""
+perche = """
+Il container puo' leggere e modificare la memoria condivisa dei processi del nodo e degli altri pod che la
+usano: dati di altri programmi, o un modo per disturbarne il funzionamento.
+"""
+correggi = """
+Togliere hostIPC. Se due container devono condividere memoria, metterli nello stesso pod (condividono gia'
+l'IPC del pod) invece di usare quella del nodo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod
+hostIPC: true
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+# spec del pod
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+
+[docker-sock]
+titolo = "docker.sock montato nel container"
+significa = """
+Il container monta il socket di Docker del nodo (/var/run/docker.sock), cioe' il canale con cui si danno
+ordini al motore dei container.
+"""
+perche = """
+Chi controlla il container puo' chiedere a Docker di avviare un nuovo container privilegiato con tutto il
+disco del nodo montato: in pratica diventa padrone del nodo, con un solo comando.
+"""
+correggi = """
+Togliere il volume e il punto di montaggio. Per costruire immagini dentro il cluster usare strumenti che non
+hanno bisogno del demone Docker; per leggere lo stato dei container usare l'API di Kubernetes.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    volumeMounts: [{name: docker, mountPath: /var/run/docker.sock}]
+volumes:
+  - name: docker
+    hostPath: {path: /var/run/docker.sock}
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+
+[sensitive-host-mounts]
+titolo = "Cartella di sistema del nodo montata nel container"
+significa = """
+Il container monta una cartella di sistema del nodo: /, /boot, /dev, /etc, /lib, /proc, /sys o /usr.
+"""
+perche = """
+Da quelle cartelle si leggono configurazioni e chiavi del nodo (in /etc), si accede ai dispositivi (/dev) o
+al kernel (/proc, /sys); se sono scrivibili si puo' cambiare il sistema del nodo. Un container compromesso
+diventa un nodo compromesso.
+"""
+correggi = """
+Togliere il volume hostPath. I file di configurazione vanno in una ConfigMap o in un Secret; i dati in un
+volume persistente. Se un agente di sistema deve davvero leggere il nodo, montare in sola lettura solo la
+sottocartella che serve, e annotare il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    volumeMounts: [{name: config, mountPath: /etc/app}]
+volumes:
+  - name: config
+    hostPath: {path: /etc}
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    volumeMounts: [{name: config, mountPath: /etc/app}]
+volumes:
+  - name: config
+    configMap: {name: app-config}
+'''
+
+[writable-host-mount]
+titolo = "Cartella del nodo montata in scrittura"
+significa = """
+Il container monta una cartella del nodo (hostPath) senza readOnly: true, quindi puo' scriverci.
+"""
+perche = """
+Il container puo' modificare o cancellare file del nodo, o lasciarci file che altri programmi del nodo
+eseguono o leggono. E i dati scritti li' restano legati a quel nodo: se il pod si sposta, li perde.
+"""
+correggi = """
+Se il container deve solo leggere, aggiungere readOnly: true al punto di montaggio. Se deve scrivere dati
+suoi, usare un emptyDir (dati temporanei) o un volume persistente invece della cartella del nodo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    volumeMounts: [{name: log, mountPath: /var/log/nodo}]
+volumes:
+  - name: log
+    hostPath: {path: /var/log}
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    volumeMounts: [{name: log, mountPath: /var/log/nodo, readOnly: true}]
+volumes:
+  - name: log
+    hostPath: {path: /var/log}
+'''
+
+[cluster-admin-role-binding]
+titolo = "Ruolo cluster-admin assegnato"
+significa = """
+Un ClusterRoleBinding assegna il ruolo cluster-admin, che puo' fare tutto in tutto il cluster, a un utente,
+a un gruppo o a un service account (l'identita' con cui un pod parla con Kubernetes).
+"""
+perche = """
+Se quel service account e' usato da un pod, chi compromette il pod controlla l'intero cluster: legge tutti i
+Secret, crea pod privilegiati, cancella qualsiasi cosa.
+"""
+correggi = """
+Creare un Role (o un ClusterRole) con solo le risorse e le azioni che servono e assegnare quello, se
+possibile dentro un solo namespace con un RoleBinding.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: app-admin}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects: [{kind: ServiceAccount, name: app, namespace: produzione}]
+'''
+corretto = '''
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: app, namespace: produzione}
+rules: [{apiGroups: [""], resources: ["configmaps"], verbs: ["get", "list"]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: app, namespace: produzione}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: app}
+subjects: [{kind: ServiceAccount, name: app, namespace: produzione}]
+'''
+
+[access-to-secrets]
+titolo = "Permesso di leggere i Secret"
+significa = """
+Un RoleBinding o un ClusterRoleBinding assegna un ruolo che puo' leggere (get, list, watch) o modificare i
+Secret, cioe' gli oggetti in cui Kubernetes tiene password, token e chiavi.
+"""
+perche = """
+Chi compromette un pod con quel permesso legge tutti i segreti del namespace (o del cluster, con un
+ClusterRole), compresi quelli di altri programmi e i token di service account piu' potenti.
+"""
+correggi = """
+Togliere i Secret dal ruolo. Un pod non ha bisogno di permessi RBAC per usare un Secret: basta montarlo come
+volume o leggerlo in una variabile d'ambiente nel manifest. Il permesso serve solo a programmi che gestiscono
+il cluster (operator, controller): allora annotazione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: app}
+rules: [{apiGroups: [""], resources: ["secrets"], verbs: ["get", "list", "watch"]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: app}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: app}
+subjects: [{kind: ServiceAccount, name: app}]
+'''
+corretto = '''
+# spec del pod: il Secret arriva come file, senza permessi RBAC
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    volumeMounts: [{name: credenziali, mountPath: /etc/credenziali, readOnly: true}]
+volumes:
+  - name: credenziali
+    secret: {secretName: app-credenziali}
+'''
+
+[access-to-create-pods]
+titolo = "Permesso di creare pod"
+significa = """
+Un RoleBinding o un ClusterRoleBinding assegna un ruolo che puo' creare pod, o oggetti che creano pod
+(Deployment, StatefulSet, ReplicaSet, DaemonSet, Job, CronJob).
+"""
+perche = """
+Chi puo' creare un pod puo' crearne uno che monta qualsiasi Secret del namespace, usa un service account
+piu' potente o, se il cluster non lo impedisce, gira privilegiato sul nodo: e' una scala per ottenere piu'
+permessi di quelli assegnati.
+"""
+correggi = """
+Togliere create dal ruolo. Se il permesso serve davvero (una pipeline di deploy, un operator), darlo a un
+service account dedicato, solo nel suo namespace, con le regole di sicurezza dei pod del namespace attive
+(Pod Security Admission al livello restricted).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: app}
+rules: [{apiGroups: ["apps"], resources: ["deployments"], verbs: ["get", "create"]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: app}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: app}
+subjects: [{kind: ServiceAccount, name: app}]
+'''
+corretto = '''
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: app}
+rules: [{apiGroups: ["apps"], resources: ["deployments"], verbs: ["get", "list"]}]
+'''
+
+[wildcard-in-rules]
+titolo = "Asterisco nelle regole di un ruolo"
+significa = """
+Un Role o un ClusterRole usa "*" tra le risorse o tra le azioni (verbs): vale per tutto.
+"""
+perche = """
+Il ruolo da' piu' permessi di quelli che servono, compresi i Secret e la creazione di pod; e ne dara' anche
+per le risorse che verranno aggiunte in futuro al cluster, senza che nessuno se ne accorga.
+"""
+correggi = """
+Elencare solo le risorse e le azioni che il programma usa davvero (per esempio configmaps con get e list).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: app}
+rules:
+  - apiGroups: [""]
+    resources: ["*"]
+    verbs: ["*"]
+'''
+corretto = '''
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: app}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+'''
+
+[env-var-secret]
+titolo = "Segreto scritto in chiaro in una variabile d'ambiente"
+significa = """
+Una variabile d'ambiente con "secret" nel nome ha il valore scritto direttamente nel manifest (value: ...),
+invece di prenderlo da un Secret.
+"""
+perche = """
+Il valore sta nel repository: lo vede chiunque abbia il codice, resta nella storia di git e chi puo' leggere
+i Deployment del cluster lo vede in chiaro (kubectl get deployment -o yaml).
+"""
+correggi = """
+Mettere il valore in un Secret (creato fuori dal repository, o cifrato) e leggerlo con valueFrom.secretKeyRef,
+o meglio montarlo come file. Il valore che era nel manifest va considerato pubblico: cambiarlo nel servizio
+a cui appartiene.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    env:
+      - name: API_SECRET
+        value: "<segreto vero>"
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    env:
+      - name: API_SECRET
+        valueFrom:
+          secretKeyRef: {name: app-segreti, key: api-secret}
+'''
+
+[read-secret-from-env-var]
+titolo = "Secret letto in una variabile d'ambiente invece che da file"
+significa = """
+Un container riceve un Secret come variabile d'ambiente (valueFrom.secretKeyRef). Il valore non e' nel
+manifest, ma arriva al programma nel modo meno riservato.
+"""
+perche = """
+Le variabili d'ambiente finiscono facilmente dove non dovrebbero: nei log di errore, nei rapporti degli
+strumenti che raccolgono i crash, nei processi figli che il programma avvia. Un file montato si legge solo
+quando serve, e Kubernetes lo aggiorna se il Secret cambia.
+"""
+correggi = """
+Montare il Secret come volume e far leggere il file al programma. Se il programma accetta solo variabili
+d'ambiente e non si puo' cambiare, il risultato si puo' sopprimere con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    env:
+      - name: DB_PASSWORD
+        valueFrom:
+          secretKeyRef: {name: db, key: password}
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    volumeMounts: [{name: db, mountPath: /etc/db, readOnly: true}]
+volumes:
+  - name: db
+    secret: {secretName: db}
+'''
+
+[unsafe-sysctls]
+titolo = "Parametri del kernel non sicuri cambiati dal pod"
+significa = """
+Il pod cambia parametri del kernel (securityContext.sysctls) che Kubernetes considera non sicuri:
+kube-linter segnala quelli che iniziano con kernel.msg, kernel.sem, kernel.shm, fs.mqueue. e net.
+"""
+perche = """
+Kubernetes li considera non sicuri perche' possono influenzare gli altri pod dello stesso nodo o il nodo
+stesso: un valore sbagliato puo' rompere la rete o la memoria. Per questo il kubelet li rifiuta, a meno
+che l'amministratore non li abbia permessi apposta, e il pod non parte.
+"""
+correggi = """
+Togliere il parametro dal pod. Se serve davvero, deve permetterlo l'amministratore del cluster sui nodi
+dove gira il pod (opzione allowed-unsafe-sysctls del kubelet), sapendo il rischio: allora annotazione con il
+motivo. kube-linter segnala tutti i net.*, anche i pochi che Kubernetes considera sicuri (per esempio
+net.ipv4.ip_local_port_range): per quelli il risultato si puo' sopprimere con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod
+securityContext:
+  sysctls: [{name: net.core.somaxconn, value: "4096"}]
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+# spec del pod
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+
+[unsafe-proc-mount]
+titolo = "/proc montato senza le protezioni"
+significa = """
+Un container ha securityContext.procMount: Unmasked: vede /proc senza le parti nascoste e in sola lettura
+che il motore dei container mette di solito.
+"""
+perche = """
+Quelle parti di /proc danno informazioni sul nodo e alcuni comandi al kernel: senza la protezione, un
+container compromesso ha piu' strade per uscire verso il nodo.
+"""
+correggi = """
+Togliere procMount (o metterlo a Default). Unmasked serve solo in casi particolari, come container che
+avviano altri container al loro interno: allora annotazione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      procMount: Unmasked
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      procMount: Default
+'''
+
+[scc-deny-privileged-container]
+titolo = "SecurityContextConstraints che permettono container privilegiati (OpenShift)"
+significa = """
+Una SecurityContextConstraints di OpenShift ha allowPrivilegedContainer: true: i pod a cui si applica
+possono girare come container privilegiati.
+"""
+perche = """
+Un container privilegiato ha quasi tutti i poteri di root sul nodo: chi lo compromette prende il controllo
+del nodo e degli altri container che ci girano.
+"""
+correggi = """
+Mettere allowPrivilegedContainer: false e permettere solo le capability che servono con allowedCapabilities.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata: {name: app}
+allowPrivilegedContainer: true
+'''
+corretto = '''
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata: {name: app}
+allowPrivilegedContainer: false
+allowedCapabilities: ["NET_BIND_SERVICE"]
+'''
+
+[run-as-non-root]
+titolo = "Container che puo' girare come root"
+significa = """
+Il container non ha runAsNonRoot: true ne' un runAsUser diverso da 0, quindi gira con l'utente che sceglie
+l'immagine (spesso root); oppure ha runAsGroup: 0, il gruppo di root.
+"""
+perche = """
+Di solito root dentro il container e' lo stesso utente root del nodo, solo chiuso in un recinto: se il
+recinto ha un punto debole (un difetto del kernel, un file montato), chi controlla il container esce gia'
+come root. E il programma compromesso puo' cambiare tutto quello che c'e' dentro.
+"""
+correggi = """
+Nel securityContext del pod o del container mettere runAsNonRoot: true e runAsUser e runAsGroup con un
+numero diverso da 0. Se l'immagine e' pensata per root (scrive in cartelle di sistema), va adattata: nel
+Dockerfile, USER con un numero e le cartelle di lavoro scrivibili da quell'utente.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+# spec del pod
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+
+[no-read-only-root-fs]
+titolo = "Filesystem del container scrivibile"
+significa = """
+Il container non ha readOnlyRootFilesystem: true: il programma (e chi lo controlla) puo' scrivere ovunque
+nei file del container.
+"""
+perche = """
+Chi entra nel container puo' scaricare ed eseguire programmi, o modificare i file dell'applicazione. Con il
+filesystem in sola lettura i file restano quelli dell'immagine e un attacco ha meno appigli.
+"""
+correggi = """
+Mettere readOnlyRootFilesystem: true e dare un volume emptyDir alle cartelle in cui il programma deve
+scrivere davvero (/tmp, cache).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      readOnlyRootFilesystem: true
+    volumeMounts: [{name: tmp, mountPath: /tmp}]
+volumes:
+  - name: tmp
+    emptyDir: {}
+'''
+
+[latest-tag]
+titolo = "Immagine senza versione o con il tag latest"
+significa = """
+Un container usa un'immagine con il tag latest, oppure senza nessun tag (che vuol dire latest).
+"""
+perche = """
+latest cambia ogni volta che gli autori pubblicano: lo stesso manifest avvia oggi un programma e domani un
+altro. Una versione nuova con un difetto (o compromessa) entra nel cluster al primo riavvio di un pod, e non
+si sa piu' quale versione gira ne' come tornare indietro.
+"""
+correggi = """
+Indicare una versione precisa (nginx:1.27.3); ancora meglio aggiungere l'impronta dell'immagine
+(nginx:1.27.3@sha256:...), che non puo' cambiare. Aggiornarla di proposito, per esempio con Renovate.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: web
+    image: nginx:latest
+'''
+corretto = '''
+containers:
+  - name: web
+    image: nginx:1.27.3
+'''
+
+[privileged-ports]
+titolo = "Porta sotto la 1024 dentro il container"
+significa = """
+Un container dichiara una porta tra 1 e 1023 (per esempio 80 o 443). Sono le porte "privilegiate": per
+ascoltare su queste, su molti sistemi serve root o una capability apposta.
+"""
+perche = """
+Per usare quella porta il container finisce spesso per girare come root o con piu' poteri del necessario.
+Dentro il cluster non serve: la porta che vedono gli altri la decide il Service.
+"""
+correggi = """
+Far ascoltare il programma su una porta alta (per esempio 8080) e lasciare al Service la porta 80
+(port: 80, targetPort: 8080).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: web
+    image: ghcr.io/esempio/web:2.0.1
+    ports: [{containerPort: 80}]
+'''
+corretto = '''
+containers:
+  - name: web
+    image: ghcr.io/esempio/web:2.0.1
+    ports: [{containerPort: 8080}]
+'''
+
+[ssh-port]
+titolo = "Porta 22 (SSH) esposta dal container"
+significa = """
+Un container dichiara la porta 22 con il protocollo TCP, quella di SSH.
+"""
+perche = """
+Un server SSH dentro un container e' una porta d'ingresso in piu' da proteggere (password, chiavi), e quasi
+mai serve: per entrare in un container ci sono kubectl exec e kubectl debug. Se invece sulla 22 c'e' un
+altro servizio, confonde chi controlla la rete.
+"""
+correggi = """
+Togliere il server SSH dall'immagine e la porta dal manifest. Se il container e' davvero un server SSH (un
+bastion, un server git), soppressione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    ports: [{containerPort: 8080}, {containerPort: 22}]
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    ports: [{containerPort: 8080}]
+'''
+
+[drop-net-raw-capability]
+titolo = "Il container non toglie la capability NET_RAW"
+significa = """
+Il container ha una sezione capabilities che non toglie NET_RAW (ne' ALL). NET_RAW permette di costruire
+pacchetti di rete a mano, e i motori dei container di solito la danno per impostazione predefinita.
+"""
+perche = """
+Con NET_RAW un container compromesso puo' falsificare pacchetti verso gli altri pod dello stesso nodo (per
+esempio per deviare il loro traffico) o esplorare la rete. Quasi nessun programma ne ha bisogno, a parte
+strumenti come ping.
+"""
+correggi = """
+Togliere tutte le capability (drop: ["ALL"]) e aggiungere solo quelle che servono davvero.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      capabilities: {drop: ["SYS_ADMIN"]}
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    securityContext:
+      capabilities: {drop: ["ALL"]}
+'''
+
+[default-service-account]
+titolo = "Pod con il service account default"
+significa = """
+Il pod non indica un serviceAccountName (o indica default), quindi usa il service account default del
+namespace, e il suo token per parlare con Kubernetes viene montato nel pod.
+"""
+perche = """
+Tutti i pod del namespace condividono la stessa identita': se qualcuno da' un permesso al service account
+default, ogni pod lo riceve. Un pod compromesso trova il token gia' pronto per chiamare l'API del cluster.
+"""
+correggi = """
+Se il programma non parla con l'API di Kubernetes, mettere automountServiceAccountToken: false. Se ci
+parla, creare un service account dedicato con solo i permessi che servono.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod: nessun serviceAccountName, quindi "default"
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+# spec del pod: il programma non usa l'API di Kubernetes
+automountServiceAccountToken: false
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+
+[exposed-services]
+titolo = "Service raggiungibile da fuori il cluster"
+significa = """
+Un Service e' di tipo NodePort o LoadBalancer: e' raggiungibile da fuori il cluster, su una porta di ogni
+nodo o su un indirizzo del load balancer, spesso pubblico.
+"""
+perche = """
+Servizi pensati per l'interno (database, pannelli di amministrazione, metriche) diventano raggiungibili da
+Internet, di solito senza cifratura e senza un controllo di accesso davanti.
+"""
+correggi = """
+Usare il tipo ClusterIP (quello predefinito) e, per cio' che deve essere pubblico, un Ingress o un Gateway
+con TLS. Se il servizio deve essere pubblico proprio con un load balancer, soppressione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: v1
+kind: Service
+metadata: {name: database}
+spec:
+  type: LoadBalancer
+  selector: {app: database}
+  ports: [{port: 5432}]
+'''
+corretto = '''
+apiVersion: v1
+kind: Service
+metadata: {name: database}
+spec:
+  type: ClusterIP
+  selector: {app: database}
+  ports: [{port: 5432}]
+'''
+
+[non-isolated-pod]
+titolo = "Pod senza NetworkPolicy"
+significa = """
+Nessuna NetworkPolicy fra i manifest analizzati seleziona i pod di questo oggetto (stesso namespace,
+etichette corrispondenti).
+"""
+perche = """
+Senza NetworkPolicy ogni pod del cluster puo' collegarsi a questo, e questo a tutti: un pod compromesso
+arriva ovunque, anche ai database.
+"""
+correggi = """
+Aggiungere una NetworkPolicy che selezioni i pod e permetta solo il traffico che serve. Funziona solo se il
+plugin di rete del cluster le applica. kube-linter vede solo i file analizzati: se le NetworkPolicy stanno
+in un altro progetto, il risultato si puo' sopprimere con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# Deployment con i pod etichettati app: api, nessuna NetworkPolicy
+spec:
+  template:
+    metadata:
+      labels: {app: api}
+'''
+corretto = '''
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api}
+spec:
+  podSelector:
+    matchLabels: {app: api}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: frontend}}}]
+'''
+
+[dangling-service]
+titolo = "Service che non porta a nessun pod"
+significa = """
+Il selector di un Service non corrisponde alle etichette di nessun pod fra i manifest analizzati, oppure il
+Service non ha un selector.
+"""
+perche = """
+Il Service non manda il traffico a nessuno: chi lo chiama riceve errori di connessione. Di solito
+un'etichetta e' scritta in modo diverso nel Service e nel Deployment.
+"""
+correggi = """
+Allineare il selector del Service alle etichette dei pod (spec.template.metadata.labels del Deployment). Se
+i pod vengono da un altro progetto, o il Service e' senza selector apposta, soppressione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+kind: Service
+spec:
+  selector: {app: negozio}
+---
+kind: Deployment
+spec:
+  template:
+    metadata:
+      labels: {app: shop}
+'''
+corretto = '''
+kind: Service
+spec:
+  selector: {app: negozio}
+---
+kind: Deployment
+spec:
+  template:
+    metadata:
+      labels: {app: negozio}
+'''
+
+[mismatching-selector]
+titolo = "Selector che non corrisponde alle etichette dei pod"
+significa = """
+Il selector di un Deployment (o di un altro oggetto che crea pod) non corrisponde alle etichette del modello
+dei suoi pod, oppure manca.
+"""
+perche = """
+Kubernetes rifiuta l'oggetto (selector does not match template labels): il deploy fallisce.
+"""
+correggi = """
+Mettere in spec.template.metadata.labels le stesse etichette di spec.selector.matchLabels.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: negozio}
+spec:
+  selector:
+    matchLabels: {app: negozio}
+  template:
+    metadata:
+      labels: {app: shop}
+'''
+corretto = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: negozio}
+spec:
+  selector:
+    matchLabels: {app: negozio}
+  template:
+    metadata:
+      labels: {app: negozio}
+'''
+
+[no-anti-affinity]
+titolo = "Repliche che possono finire tutte sullo stesso nodo"
+significa = """
+Un oggetto con almeno due repliche non chiede a Kubernetes di distribuirle su nodi diversi (con
+podAntiAffinity o topologySpreadConstraints sulla chiave kubernetes.io/hostname).
+"""
+perche = """
+Tutte le copie possono finire sullo stesso nodo: se quel nodo si ferma (guasto, aggiornamento), il servizio
+si ferma del tutto, anche con tre repliche.
+"""
+correggi = """
+Aggiungere topologySpreadConstraints (o podAntiAffinity) con topologyKey kubernetes.io/hostname e le
+etichette dei pod. Su un cluster con un solo nodo (per esempio in locale) non serve: soppressione con il
+motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+spec:
+  replicas: 3
+  template:
+    metadata:
+      labels: {app: api}
+'''
+corretto = '''
+spec:
+  replicas: 3
+  template:
+    metadata:
+      labels: {app: api}
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: api}}
+'''
+
+[unset-cpu-requirements]
+titolo = "Container senza richiesta di CPU"
+significa = """
+Il container non indica quanta CPU gli serve (resources.requests.cpu).
+"""
+perche = """
+Kubernetes non sa quanta CPU riservargli: puo' metterlo su un nodo gia' pieno, e quando la CPU scarseggia il
+container riceve pochissimo tempo di calcolo e il servizio rallenta fino a non rispondere.
+"""
+correggi = """
+Indicare resources.requests.cpu con un valore misurato (100m = un decimo di CPU). Il limite di CPU e'
+facoltativo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 256Mi}
+'''
+
+[unset-memory-requirements]
+titolo = "Container senza limite di memoria"
+significa = """
+Il container non indica il massimo di memoria che puo' usare (resources.limits.memory).
+"""
+perche = """
+Un programma con una perdita di memoria, o un picco, puo' consumare tutta la RAM del nodo: il sistema
+comincia a terminare processi, anche di altri pod. Con un limite, a fermarsi e' solo il container che lo
+supera (OOMKilled), che poi viene riavviato.
+"""
+correggi = """
+Indicare resources.limits.memory, e di solito anche resources.requests.memory con lo stesso valore, misurati
+sul consumo reale del programma.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 256Mi}
+'''
+
+[liveness-port]
+titolo = "Controllo di salute su una porta che il container non dichiara"
+significa = """
+Il controllo di salute del container (livenessProbe, readinessProbe o startupProbe) usa una porta che non
+compare fra le porte dichiarate dal container, ne' per numero ne' per nome.
+"""
+perche = """
+Se la porta e' sbagliata, il controllo fallisce sempre: Kubernetes riavvia il container di continuo
+(liveness), non gli manda mai traffico (readiness) o non lo considera mai avviato (startup). Se la porta e'
+giusta ma solo non dichiarata, basta dichiararla.
+"""
+correggi = """
+Dichiarare la porta in ports (meglio con un nome, da usare anche nel controllo), oppure correggere la porta
+del controllo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    ports: [{name: http, containerPort: 8080}]
+    livenessProbe:
+      httpGet: {path: /salute, port: 8000}
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    ports: [{name: http, containerPort: 8080}]
+    livenessProbe:
+      httpGet: {path: /salute, port: http}
+'''
+anche = ["kube-linter/readiness-port", "kube-linter/startup-port"]
+
+[invalid-target-ports]
+titolo = "Nome o numero di porta non valido"
+significa = """
+Il nome di una porta di un container, o la targetPort di un Service, non rispetta le regole di Kubernetes:
+un nome deve avere al massimo 15 caratteri, solo lettere minuscole, cifre e trattini (almeno una lettera,
+niente trattini doppi o all'inizio e alla fine); un numero deve stare fra 1 e 65535.
+"""
+perche = """
+Il cluster rifiuta il manifest al momento del deploy, con un errore di validazione.
+"""
+correggi = """
+Accorciare o correggere il nome (metriche invece di metriche_prometheus) e usare lo stesso nome nel Service
+e nei controlli di salute.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    ports: [{name: metriche_prometheus, containerPort: 9090}]
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    ports: [{name: metriche, containerPort: 9090}]
+'''
+
+[duplicate-env-var]
+titolo = "Variabile d'ambiente ripetuta"
+significa = """
+Nello stesso container la stessa variabile d'ambiente compare due volte nella lista env.
+"""
+perche = """
+Ne vale una sola, e non e' detto che sia quella che si voleva: chi cambia il primo valore non vede nessun
+effetto. Di solito e' un copia e incolla o un valore aggiunto senza togliere il vecchio.
+"""
+correggi = """
+Tenere una sola voce per ogni variabile, con il valore giusto.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    env:
+      - {name: LOG_LEVEL, value: "info"}
+      - {name: LOG_LEVEL, value: "debug"}
+'''
+corretto = '''
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+    env:
+      - {name: LOG_LEVEL, value: "info"}
+'''
+
+[deprecated-service-account-field]
+titolo = "Campo serviceAccount deprecato"
+significa = """
+Il pod usa il vecchio campo serviceAccount invece di serviceAccountName, oppure li usa tutti e due con
+valori diversi.
+"""
+perche = """
+Il campo vecchio puo' sparire nelle versioni future; e quando i due campi non coincidono non e' chiaro quale
+vale: il pod puo' girare con un'identita' diversa da quella voluta.
+"""
+correggi = """
+Usare solo serviceAccountName.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod
+serviceAccount: lettore
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+# spec del pod
+serviceAccountName: lettore
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+
+[non-existent-service-account]
+titolo = "Service account che non esiste"
+significa = """
+Il pod indica un serviceAccountName che non e' definito fra i manifest analizzati (nello stesso namespace).
+"""
+perche = """
+Kubernetes non crea i pod finche' il service account non esiste: il Deployment resta senza pod e gli
+eventi dicono serviceaccount not found.
+"""
+correggi = """
+Aggiungere il ServiceAccount ai manifest, oppure correggere il nome. Se viene creato altrove (da un altro
+chart, a mano), soppressione con il motivo.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+# spec del pod, e nessun ServiceAccount "lettore" nei manifest
+serviceAccountName: lettore
+containers:
+  - name: app
+    image: ghcr.io/esempio/app:1.4.2
+'''
+corretto = '''
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: lettore}
+---
+# spec del pod
+serviceAccountName: lettore
+'''
+
+[no-extensions-v1beta]
+titolo = "Versione dell'API Kubernetes tolta (extensions/v1beta1)"
+significa = """
+Un oggetto usa una versione dell'API del gruppo extensions (extensions/v1beta1), che Kubernetes ha tolto da
+anni: dalla 1.16 per Deployment, DaemonSet, ReplicaSet e NetworkPolicy, dalla 1.22 per Ingress.
+"""
+perche = """
+I cluster di oggi rifiutano il manifest: il deploy fallisce.
+"""
+correggi = """
+Usare apps/v1 per Deployment, DaemonSet e ReplicaSet, networking.k8s.io/v1 per Ingress e NetworkPolicy. In
+apps/v1 il selector e' obbligatorio, e Ingress v1 scrive il backend in un altro modo: controllare la
+documentazione della nuova versione.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: extensions/v1beta1
+kind: Deployment
+metadata: {name: negozio}
+'''
+corretto = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: negozio}
+spec:
+  selector:
+    matchLabels: {app: negozio}
+'''
+
+[pdb-max-unavailable]
+titolo = "PodDisruptionBudget che non permette mai di spostare i pod"
+significa = """
+Un PodDisruptionBudget non lascia fermare nessun pod: maxUnavailable: 0, oppure minAvailable uguale o
+maggiore del numero di repliche (o 100%).
+"""
+perche = """
+La manutenzione del cluster resta bloccata: svuotare un nodo per aggiornarlo (kubectl drain) aspetta per
+sempre, e gli aggiornamenti automatici dei nodi si fermano.
+"""
+correggi = """
+Permettere di fermare almeno un pod alla volta: maxUnavailable: 1, oppure minAvailable minore del numero di
+repliche.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: api}
+spec:
+  maxUnavailable: 0
+  selector: {matchLabels: {app: api}}
+'''
+corretto = '''
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: api}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: api}}
+'''
+anche = ["kube-linter/pdb-min-available"]
+
+[pdb-unhealthy-pod-eviction-policy]
+titolo = "PodDisruptionBudget senza unhealthyPodEvictionPolicy"
+significa = """
+Un PodDisruptionBudget non indica unhealthyPodEvictionPolicy, quindi vale il comportamento predefinito: i
+pod che non sono pronti si possono spostare solo se il budget lo permette.
+"""
+perche = """
+Se alcuni pod sono bloccati (non diventano mai pronti), il budget non e' mai rispettato e anche quei pod
+rotti non si possono spostare: svuotare un nodo resta bloccato senza motivo.
+"""
+correggi = """
+Aggiungere unhealthyPodEvictionPolicy: AlwaysAllow, cosi' i pod che non funzionano si possono spostare
+sempre (nelle versioni di Kubernetes che conoscono il campo).
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: api}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: api}}
+'''
+corretto = '''
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: api}
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector: {matchLabels: {app: api}}
+'''
+
+[job-ttl-seconds-after-finished]
+titolo = "Job senza pulizia automatica (o CronJob con una pulizia in conflitto)"
+significa = """
+Un Job a se' stante non indica ttlSecondsAfterFinished, cioe' dopo quanto tempo cancellarlo quando ha
+finito; oppure un CronJob lo indica nel modello dei suoi Job.
+"""
+perche = """
+I Job finiti, con i loro pod, restano nel cluster per sempre e si accumulano. In un CronJob invece la
+pulizia la fanno gia' successfulJobsHistoryLimit e failedJobsHistoryLimit: con tutti e due vince la regola
+piu' stretta e i Job spariscono prima del previsto.
+"""
+correggi = """
+Nei Job a se' stanti aggiungere ttlSecondsAfterFinished (per esempio 86400, un giorno). Nei CronJob
+toglierlo e usare i limiti della cronologia.
+"""
+linguaggio = "yaml"
+sbagliato = '''
+apiVersion: batch/v1
+kind: Job
+metadata: {name: migrazione}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers: [{name: migra, image: ghcr.io/esempio/migra:1.0.0}]
+'''
+corretto = '''
+apiVersion: batch/v1
+kind: Job
+metadata: {name: migrazione}
+spec:
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers: [{name: migra, image: ghcr.io/esempio/migra:1.0.0}]
+'''

@@ -820,3 +820,1274 @@ valore = getattr(config, "timeout")
 corretto = '''
 valore = config.timeout
 '''
+
+# ------------------------------------------------------------------ difetti scelti uno per uno (DIFETTI)
+
+[W605]
+titolo = "Barra rovesciata non valida in un testo"
+significa = """
+Un testo tra virgolette contiene una barra rovesciata seguita da un carattere che con lei non forma una sequenza
+valida: \\d o \\. nelle espressioni regolari, \\c o \\p in un percorso di Windows. Per ora Python la lascia
+com'e'.
+"""
+perche = """
+Da Python 3.12 ogni sequenza non valida produce un avviso (SyntaxWarning) quando il file viene caricato, e una
+versione futura di Python la trattera' come errore: il file non si carichera' piu'. Nei percorsi di Windows c'e'
+anche un rischio immediato: nello stesso testo le sequenze valide come \\n, \\t e \\r diventano un a capo, una
+tabulazione o un ritorno a capo, e il percorso cambia senza nessun avviso.
+"""
+correggi = """
+Scrivere il testo grezzo, con una r davanti (r"\\d+"): le barre rovesciate restano tali. Se il testo contiene
+anche sequenze volute come \\n, raddoppiare solo la barra non valida (\\\\d). Per i percorsi si possono usare le
+barre normali ("C:/dati/file.txt") oppure pathlib.
+"""
+linguaggio = "python"
+sbagliato = '''
+import re
+
+PREZZO = re.compile("\d+\.\d{2}")
+'''
+corretto = '''
+import re
+
+PREZZO = re.compile(r"\d+\.\d{2}")
+'''
+
+[PLW0127]
+titolo = "Variabile assegnata a se stessa"
+significa = """
+Una riga assegna una variabile a se stessa (nome = nome): non cambia niente.
+"""
+perche = """
+Di solito e' una svista che lascia un dato dove non serve. Il caso tipico e' in __init__: si voleva scrivere
+self.nome = nome e si e' scritto nome = nome, cosi' l'oggetto resta senza quell'attributo e il programma si ferma
+con AttributeError appena qualcuno lo legge.
+"""
+correggi = """
+Scrivere l'assegnamento che si intendeva (self.nome = nome, oppure un altro nome a destra). Se la riga non serve,
+toglierla.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Cliente:
+    def __init__(self, nome):
+        nome = nome
+'''
+corretto = '''
+class Cliente:
+    def __init__(self, nome):
+        self.nome = nome
+'''
+
+[PLW0128]
+titolo = "Lo stesso nome due volte nello stesso assegnamento"
+significa = """
+Un assegnamento con piu' nomi a sinistra (a, b, a = ...) usa lo stesso nome piu' di una volta.
+"""
+perche = """
+Quel nome riceve prima un valore e poi l'altro: resta solo l'ultimo, il primo si perde senza avviso. Di solito e'
+un errore di battitura (x, y, x invece di x, y, z) e il codice che segue lavora con il valore sbagliato.
+"""
+correggi = """
+Correggere il nome ripetuto. Se uno dei valori non serve davvero, chiamarlo _ per dirlo in modo esplicito.
+"""
+linguaggio = "python"
+sbagliato = '''
+x, y, x = punto
+'''
+corretto = '''
+x, y, z = punto
+'''
+
+[PLW0129]
+titolo = "assert su un testo fisso"
+significa = """
+Un assert controlla un testo scritto direttamente nel codice (assert "messaggio") invece di una condizione.
+"""
+perche = """
+Un testo non vuoto conta come vero: l'assert passa sempre e non controlla niente (un testo vuoto invece fallisce
+sempre). Succede quando si scrive il messaggio dimenticando la condizione: il controllo che si credeva di avere
+non c'e'.
+"""
+correggi = """
+Scrivere la condizione e poi il messaggio, separati da una virgola: assert condizione, "messaggio". Per i dati
+che arrivano da fuori (da chi usa il programma, da un file) meglio un if con raise: con python -O gli assert
+spariscono.
+"""
+linguaggio = "python"
+sbagliato = '''
+def preleva(conto, importo):
+    assert "l'importo deve essere positivo"
+    conto.saldo -= importo
+'''
+corretto = '''
+def preleva(conto, importo):
+    assert importo > 0, "l'importo deve essere positivo"
+    conto.saldo -= importo
+'''
+
+[PLW0131]
+titolo = "Assegnamento := usato da solo"
+significa = """
+Una riga usa l'assegnamento := (detto walrus) da solo, fuori da una condizione o da un'espressione piu' grande:
+(totale := 0).
+"""
+perche = """
+Funziona come un assegnamento normale, ma e' piu' difficile da leggere: := serve dentro un if, un while o una
+comprehension, dove = non si puo' usare. Spesso e' un resto di codice cambiato, o un = scritto in modo strano; il
+valore viene comunque assegnato, quindi di rado e' un difetto vero.
+"""
+correggi = """
+Scrivere un assegnamento normale con =.
+"""
+linguaggio = "python"
+sbagliato = '''
+(totale := sum(prezzi))
+print(totale)
+'''
+corretto = '''
+totale = sum(prezzi)
+print(totale)
+'''
+
+[PLW0133]
+titolo = "Eccezione creata ma non sollevata"
+significa = """
+Il codice crea un'eccezione (ValueError("..."), RuntimeError(...)) su una riga da sola, senza raise davanti.
+"""
+perche = """
+Senza raise l'eccezione viene creata e subito buttata via: il programma continua come se niente fosse, proprio
+nel caso che si voleva bloccare (un importo negativo, un file mancante). Ruff riconosce le eccezioni di Python
+(ValueError, KeyError...), non quelle definite nel progetto.
+"""
+correggi = """
+Aggiungere raise davanti.
+"""
+linguaggio = "python"
+sbagliato = '''
+def preleva(conto, importo):
+    if importo <= 0:
+        ValueError(f"importo non valido: {importo}")
+    conto.saldo -= importo
+'''
+corretto = '''
+def preleva(conto, importo):
+    if importo <= 0:
+        raise ValueError(f"importo non valido: {importo}")
+    conto.saldo -= importo
+'''
+
+[PLW0177]
+titolo = "Confronto con NaN"
+significa = """
+Il codice confronta un valore con NaN (float("nan"), math.nan, np.nan) usando == o !=.
+"""
+perche = """
+NaN ("non un numero", il segno di un valore mancante o di un calcolo impossibile) non e' uguale a niente, nemmeno
+a se stesso: x == math.nan e' sempre falso e x != math.nan sempre vero, anche quando x e' NaN. Il controllo non
+riconosce mai i valori mancanti, che finiscono nei conti (medie, somme) e li fanno diventare NaN a loro volta.
+"""
+correggi = """
+Usare math.isnan(x) per un numero, np.isnan(...) per gli array di NumPy, .isna() per le colonne di pandas.
+"""
+linguaggio = "python"
+sbagliato = '''
+import math
+
+
+def pulisci(valori):
+    return [v for v in valori if v != math.nan]
+'''
+corretto = '''
+import math
+
+
+def pulisci(valori):
+    return [v for v in valori if not math.isnan(v)]
+'''
+
+[PLW0245]
+titolo = "super senza parentesi"
+significa = """
+Il codice scrive super.metodo() invece di super().metodo(): mancano le parentesi dopo super.
+"""
+perche = """
+Senza parentesi il metodo viene cercato sulla parola super stessa, non sulla classe madre: quando la riga viene
+eseguita il programma si ferma con AttributeError, e il lavoro della classe madre (per esempio la sua
+inizializzazione) non viene fatto.
+"""
+correggi = """
+Aggiungere le parentesi: super().metodo().
+"""
+linguaggio = "python"
+sbagliato = '''
+class Finestra(Base):
+    def __init__(self, titolo):
+        super.__init__()
+        self.titolo = titolo
+'''
+corretto = '''
+class Finestra(Base):
+    def __init__(self, titolo):
+        super().__init__()
+        self.titolo = titolo
+'''
+
+[PLW0406]
+titolo = "Il modulo importa se stesso"
+significa = """
+Un file importa se stesso: per esempio pacchetto/conti.py contiene from pacchetto.conti import ... .
+"""
+perche = """
+Quando Python arriva a quell'import il modulo e' caricato solo a meta'. Se il nome importato e' definito piu' in
+basso, il programma si ferma con ImportError ("partially initialized module", cioe' import circolare); se il file
+viene avviato come programma, il suo codice viene eseguito due volte. Di solito e' un resto di codice copiato da
+un altro file.
+"""
+correggi = """
+Togliere l'import: dentro il file i suoi nomi si usano direttamente.
+"""
+linguaggio = "python"
+sbagliato = '''
+# file: pacchetto/conti.py
+from pacchetto.conti import arrotonda
+
+
+def arrotonda(valore):
+    return round(valore, 2)
+'''
+corretto = '''
+# file: pacchetto/conti.py
+def arrotonda(valore):
+    return round(valore, 2)
+'''
+
+[PLW0642]
+titolo = "self o cls riassegnati dentro un metodo"
+significa = """
+Dentro un metodo il codice assegna un nuovo valore a self (o a cls in un metodo di classe): self = ... .
+"""
+perche = """
+Assegnare self cambia solo il nome locale, non l'oggetto: chi ha chiamato il metodo continua ad avere l'oggetto di
+prima, senza le modifiche. Il metodo sembra aggiornare l'oggetto e invece non lo tocca; in piu' chi legge si
+aspetta che self sia sempre l'oggetto stesso.
+"""
+correggi = """
+Cambiare gli attributi dell'oggetto (self.articoli = []), oppure mettere il nuovo valore in una variabile con un
+altro nome e restituirlo con return.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Carrello:
+    def __init__(self):
+        self.articoli = []
+
+    def svuota(self):
+        self = Carrello()
+'''
+corretto = '''
+class Carrello:
+    def __init__(self):
+        self.articoli = []
+
+    def svuota(self):
+        self.articoli = []
+'''
+
+[PLW0711]
+titolo = "except A or B prende solo A"
+significa = """
+Un blocco except prova a prendere due errori unendoli con or (o con and): except ValueError or KeyError: .
+"""
+perche = """
+Python calcola prima ValueError or KeyError, che vale ValueError: il blocco prende solo il primo errore (con and
+solo il secondo). L'altro errore non viene gestito e ferma il programma, proprio nel caso che si credeva coperto.
+"""
+correggi = """
+Mettere gli errori fra parentesi, separati da virgole: except (ValueError, KeyError): .
+"""
+linguaggio = "python"
+sbagliato = '''
+try:
+    porta = int(config["porta"])
+except ValueError or KeyError:
+    porta = 8080
+'''
+corretto = '''
+try:
+    porta = int(config["porta"])
+except (ValueError, KeyError):
+    porta = 8080
+'''
+
+[PLW1501]
+titolo = "Modo di apertura del file non valido"
+significa = """
+open() riceve un modo che non esiste o una combinazione di lettere non valida, per esempio "rw".
+"""
+perche = """
+Quando la riga viene eseguita open() si ferma con ValueError e il file non viene aperto. Se la riga e' in un ramo
+poco usato (un salvataggio, un'esportazione), il problema compare solo li'.
+"""
+correggi = """
+Usare una sola lettera fra r (leggere), w (scrivere da zero), a (aggiungere in fondo) e x (creare un file nuovo),
+piu' + per leggere e scrivere insieme e b per i file binari. Per leggere e modificare un file che esiste: "r+".
+"""
+linguaggio = "python"
+sbagliato = '''
+with open(percorso, "rw", encoding="utf-8") as f:
+    dati = f.read()
+'''
+corretto = '''
+with open(percorso, "r+", encoding="utf-8") as f:
+    dati = f.read()
+'''
+
+[PLW1507]
+titolo = "Copia di os.environ che non e' una copia"
+significa = """
+Il codice copia le variabili d'ambiente del programma con copy.copy(os.environ), di solito per modificarle.
+"""
+perche = """
+os.environ non e' un dizionario normale: la copia fatta cosi' resta legata all'originale. Cambiare una variabile
+nella "copia" la cambia nell'ambiente vero del programma, quindi per tutto il resto del codice e per i programmi
+avviati dopo. Si voleva preparare un ambiente a parte e invece si modifica quello di tutti.
+"""
+correggi = """
+Usare os.environ.copy() (oppure dict(os.environ)), che da' un dizionario normale e indipendente.
+"""
+linguaggio = "python"
+sbagliato = '''
+import copy
+import os
+import subprocess
+
+ambiente = copy.copy(os.environ)
+ambiente["LINGUA"] = "it"
+subprocess.run(["programma"], env=ambiente, check=True)
+'''
+corretto = '''
+import os
+import subprocess
+
+ambiente = os.environ.copy()
+ambiente["LINGUA"] = "it"
+subprocess.run(["programma"], env=ambiente, check=True)
+'''
+
+[PLW1508]
+titolo = "Valore di riserva di una variabile d'ambiente che non e' un testo"
+significa = """
+os.getenv (o os.environ.get) riceve come valore di riserva un numero, un booleano o un altro valore che non e' un
+testo: os.getenv("PORTA", 8000).
+"""
+perche = """
+Se la variabile e' impostata si ottiene un testo, se manca il valore di riserva cosi' com'e': lo stesso codice
+lavora con tipi diversi secondo il computer. Per esempio os.getenv("PORTA", 8000) + 1 funziona dove la variabile
+manca e si ferma con TypeError dove e' impostata; os.getenv("DEBUG", False) con DEBUG=0 da' il testo "0", che
+conta come vero.
+"""
+correggi = """
+Scrivere il valore di riserva come testo e convertire il risultato in tutti e due i casi:
+int(os.getenv("PORTA", "8000")).
+"""
+linguaggio = "python"
+sbagliato = '''
+import os
+
+porta = os.getenv("PORTA", 8000)
+'''
+corretto = '''
+import os
+
+porta = int(os.getenv("PORTA", "8000"))
+'''
+
+[PLW1514]
+titolo = "File di testo aperto senza encoding"
+significa = """
+Il codice apre un file di testo (open, Path.open, Path.read_text, Path.write_text...) senza dire con quale
+codifica leggerlo o scriverlo (encoding=...). I file aperti in modo binario ("rb", "wb") non contano.
+"""
+perche = """
+Senza encoding Python usa la codifica del sistema: su Linux e macOS di solito UTF-8, su Windows spesso cp1252. Un
+file scritto in UTF-8 (quasi tutti, oggi) letto su Windows mostra le lettere accentate come simboli strani
+oppure fa fermare il programma con UnicodeDecodeError; un file scritto su Windows si legge male altrove. Se il
+progetto richiede Python 3.15 o successivo la regola non scatta: da quella versione la codifica predefinita e'
+UTF-8.
+"""
+correggi = """
+Aggiungere encoding="utf-8" (o la codifica vera del file, se e' diversa). Se si vuole proprio la codifica del
+sistema, dirlo in modo esplicito: encoding="locale" (Python 3.10 o successivo).
+"""
+linguaggio = "python"
+sbagliato = '''
+with open("note.txt") as f:
+    testo = f.read()
+'''
+corretto = '''
+with open("note.txt", encoding="utf-8") as f:
+    testo = f.read()
+'''
+
+[PLW1641]
+titolo = "Classe con __eq__ ma senza __hash__"
+significa = """
+Una classe definisce __eq__ (come confrontare due suoi oggetti) ma non __hash__.
+"""
+perche = """
+Quando una classe definisce __eq__, Python le toglie __hash__ (anche quello ereditato): i suoi oggetti non si
+possono piu' mettere in un set ne' usare come chiavi di un dict, e il programma si ferma con TypeError
+("unhashable type") appena ci prova. A volte e' giusto cosi': un oggetto che cambia non dovrebbe stare in un set.
+"""
+correggi = """
+Se l'oggetto non cambia dopo la creazione, definire __hash__ sugli stessi campi usati da __eq__
+(return hash((self.x, self.y))), oppure usare @dataclass(frozen=True). Se l'oggetto cambia, scrivere
+__hash__ = None nella classe per dire che non va usato in set e dict.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Punto:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+    def __eq__(self, altro):
+        return (self.x, self.y) == (altro.x, altro.y)
+'''
+corretto = '''
+class Punto:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+    def __eq__(self, altro):
+        return (self.x, self.y) == (altro.x, altro.y)
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+'''
+
+[PLW2101]
+titolo = "with su un lock creato sul momento"
+significa = """
+Il codice crea un lock (threading.Lock(), RLock(), Semaphore()...) direttamente nella riga with:
+with threading.Lock(): .
+"""
+perche = """
+Ogni volta che si arriva a quella riga si crea un lock nuovo, che nessun altro thread conosce: non blocca niente.
+Due thread entrano insieme nel blocco che si credeva protetto e possono rovinare i dati condivisi (un contatore
+che perde aggiunte, un file scritto a pezzi alternati), in modo casuale e difficile da riprodurre.
+"""
+correggi = """
+Creare il lock una volta sola, fuori dalla funzione (o come attributo dell'oggetto), e usare sempre quello:
+with lock: .
+"""
+linguaggio = "python"
+sbagliato = '''
+import threading
+
+
+def aggiungi(contatore):
+    with threading.Lock():
+        contatore["n"] += 1
+'''
+corretto = '''
+import threading
+
+LOCK = threading.Lock()
+
+
+def aggiungi(contatore):
+    with LOCK:
+        contatore["n"] += 1
+'''
+
+[PLE1141]
+titolo = "Si scorre un dizionario prendendo due valori senza .items()"
+significa = """
+Un ciclo for scorre un dizionario e prende due variabili per volta (for nome, prezzo in prezzi:) senza chiamare
+.items().
+"""
+perche = """
+Scorrendo un dizionario si ottengono solo le chiavi, non le coppie chiave e valore. Python prova a dividere ogni
+chiave in due parti: con chiavi di testo il programma si ferma con ValueError ("too many values to unpack"), o
+peggio, con chiavi di due lettere funziona e mette una lettera in ciascuna variabile.
+"""
+correggi = """
+Aggiungere .items(): for nome, prezzo in prezzi.items(): . Se le chiavi sono davvero coppie (tuple di due
+elementi) e si vuole dividerle, il codice e' giusto: segnarlo con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+prezzi = {"pane": 2.5, "latte": 1.2}
+for nome, prezzo in prezzi:
+    print(nome, prezzo)
+'''
+corretto = '''
+prezzi = {"pane": 2.5, "latte": 1.2}
+for nome, prezzo in prezzi.items():
+    print(nome, prezzo)
+'''
+
+[PLR0206]
+titolo = "property con parametri"
+significa = """
+Un metodo con @property ha altri parametri oltre a self.
+"""
+perche = """
+Una property si legge come un attributo (oggetto.valore), senza parentesi: non c'e' modo di passarle dei
+parametri. Se il parametro non ha un valore predefinito, leggere la property ferma il programma con TypeError; se
+ce l'ha, quel parametro non si puo' mai cambiare e non serve.
+"""
+correggi = """
+Se serve un parametro, trasformarla in un metodo normale (senza @property) e chiamarlo con le parentesi. Se no,
+togliere il parametro.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Conto:
+    @property
+    def saldo_in(self, valuta):
+        return converti(self.saldo, valuta)
+'''
+corretto = '''
+class Conto:
+    def saldo_in(self, valuta):
+        return converti(self.saldo, valuta)
+'''
+
+[PLR1704]
+titolo = "Parametro sovrascritto da un ciclo, un with o un except"
+significa = """
+Dentro una funzione, un ciclo for, un with ... as o un except ... as usano come variabile lo stesso nome di un
+parametro della funzione.
+"""
+perche = """
+Il valore ricevuto come parametro viene sostituito senza che si veda: il codice che viene dopo, convinto di usare
+il parametro, usa invece l'ultimo valore del ciclo (o il file aperto, o l'errore). Di solito e' un nome riusato
+per distrazione.
+"""
+correggi = """
+Dare alla variabile del ciclo (o del with, o dell'except) un nome diverso da quello del parametro.
+"""
+linguaggio = "python"
+sbagliato = '''
+def esporta(file, righe):
+    with open(file, "w", encoding="utf-8") as file:
+        file.writelines(righe)
+    print("salvato in", file)
+'''
+corretto = '''
+def esporta(percorso, righe):
+    with open(percorso, "w", encoding="utf-8") as file:
+        file.writelines(righe)
+    print("salvato in", percorso)
+'''
+
+[PLR1722]
+titolo = "exit() o quit() invece di sys.exit()"
+significa = """
+Il programma si chiude con exit() o quit(), due funzioni pensate per la console interattiva di Python.
+"""
+perche = """
+exit e quit li aggiunge il modulo site all'avvio di Python, e non sempre c'e': in programmi impacchettati in un
+eseguibile (per esempio con PyInstaller) o avviati con python -S quel nome non esiste e, invece di chiudersi, il
+programma si ferma con NameError. sys.exit() c'e' sempre.
+"""
+correggi = """
+Importare sys e usare sys.exit() (con un codice d'uscita se serve: sys.exit(1) dice che c'e' stato un errore).
+"""
+linguaggio = "python"
+sbagliato = '''
+if not percorso.exists():
+    print("file non trovato")
+    exit(1)
+'''
+corretto = '''
+import sys
+
+if not percorso.exists():
+    print("file non trovato")
+    sys.exit(1)
+'''
+
+[PIE794]
+titolo = "Lo stesso campo definito due volte nella classe"
+significa = """
+Nel corpo di una classe lo stesso attributo (una costante di classe, un campo di una dataclass o di un modello)
+viene definito due volte.
+"""
+perche = """
+Vale solo l'ultima definizione: la prima viene sostituita senza avviso. Di solito succede copiando una riga e
+dimenticando di cambiare il nome: il campo che si voleva aggiungere manca e il suo valore finisce sull'altro.
+"""
+correggi = """
+Dare alla seconda definizione il nome giusto, oppure togliere quella che non serve.
+"""
+linguaggio = "python"
+sbagliato = '''
+class Colori:
+    SFONDO = "#ffffff"
+    TESTO = "#222222"
+    SFONDO = "#f5f5f5"
+'''
+corretto = '''
+class Colori:
+    SFONDO = "#ffffff"
+    TESTO = "#222222"
+    BORDO = "#f5f5f5"
+'''
+
+[PIE796]
+titolo = "Due valori uguali nella stessa Enum"
+significa = """
+Una Enum ha due membri con lo stesso valore.
+"""
+perche = """
+Python non da' errore: il secondo membro diventa un altro nome del primo. Stato.CHIUSO is Stato.SOSPESO e' vero,
+scorrendo l'Enum CHIUSO non compare, e salvando e rileggendo il valore si ottiene sempre SOSPESO. Di solito e' un
+numero copiato senza cambiarlo.
+"""
+correggi = """
+Dare a ogni membro un valore diverso (o usare auto()). Il decoratore @enum.unique sulla classe fa fermare il
+programma appena la classe viene definita, se ci sono valori doppi. Se il sinonimo e' voluto, segnarlo con il
+motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+from enum import Enum
+
+
+class Stato(Enum):
+    APERTO = 1
+    SOSPESO = 2
+    CHIUSO = 2
+'''
+corretto = '''
+from enum import Enum
+
+
+class Stato(Enum):
+    APERTO = 1
+    SOSPESO = 2
+    CHIUSO = 3
+'''
+
+[RUF008]
+titolo = "Lista o dizionario come valore predefinito in una dataclass"
+significa = """
+Un campo di una dataclass (o di una classe attrs) ha come valore predefinito un oggetto modificabile: una lista
+[], un dizionario {}, un set.
+"""
+perche = """
+Il valore predefinito viene creato una volta sola, quando la classe viene definita. Con le dataclass di Python
+liste, dizionari e set fanno fermare il programma appena il modulo viene caricato (ValueError: mutable default),
+quindi l'errore si vede subito. Con attrs invece nessuno lo controlla: l'oggetto e' uno solo, condiviso da tutti
+gli oggetti della classe, e un elemento aggiunto a uno compare in tutti gli altri.
+"""
+correggi = """
+Usare field(default_factory=list) (o dict, set): ogni oggetto riceve la sua lista nuova. Con attrs:
+attrs.field(factory=list). Se il valore e' davvero comune a tutta la classe, annotarlo con ClassVar.
+"""
+linguaggio = "python"
+sbagliato = '''
+from dataclasses import dataclass
+
+
+@dataclass
+class Carrello:
+    articoli: list[str] = []
+'''
+corretto = '''
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Carrello:
+    articoli: list[str] = field(default_factory=list)
+'''
+
+[RUF009]
+titolo = "Funzione chiamata nel valore predefinito di una dataclass"
+significa = """
+Un campo di una dataclass ha come valore predefinito il risultato di una chiamata di funzione, per esempio
+creato: datetime = datetime.now(timezone.utc).
+"""
+perche = """
+La chiamata viene fatta una volta sola, quando la classe viene definita, non a ogni oggetto creato: tutti gli
+oggetti ricevono lo stesso risultato. L'ora di creazione resta quella in cui e' partito il programma; se la
+funzione restituisce una lista o un dizionario, e' lo stesso oggetto per tutti e una modifica fatta su uno
+compare negli altri.
+"""
+correggi = """
+Usare field(default_factory=funzione): la funzione viene chiamata ogni volta che si crea un oggetto. Se il
+risultato non cambia e non viene modificato (un numero, un testo calcolato una volta), va bene cosi': segnarlo
+con il motivo.
+"""
+linguaggio = "python"
+sbagliato = '''
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+
+@dataclass
+class Evento:
+    nome: str
+    creato: datetime = datetime.now(timezone.utc)
+'''
+corretto = '''
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+
+@dataclass
+class Evento:
+    nome: str
+    creato: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+'''
+
+[RUF016]
+titolo = "Indice di tipo sbagliato su una lista, una tupla o un testo"
+significa = """
+Il codice prende un elemento di una lista, una tupla o un testo scritti direttamente nel codice usando come
+indice qualcosa che non e' un numero intero ne' un intervallo (un testo, un numero con la virgola, una tupla).
+"""
+perche = """
+Quando la riga viene eseguita il programma si ferma con TypeError (Python lo segnala gia' con un SyntaxWarning
+quando carica il file). Il caso piu' comune e' una virgola dimenticata in una lista di liste: [0, 1] seguito da
+[2, 3] viene letto come "l'elemento [2, 3] della lista [0, 1]".
+"""
+correggi = """
+Aggiungere la virgola mancante, oppure usare un indice intero (o un intervallo come 1:3).
+"""
+linguaggio = "python"
+sbagliato = '''
+PUNTI = [
+    [0, 1]
+    [2, 3],
+]
+'''
+corretto = '''
+PUNTI = [
+    [0, 1],
+    [2, 3],
+]
+'''
+
+[RUF017]
+titolo = "sum() usato per unire liste"
+significa = """
+Il codice unisce una serie di liste in una sola con sum(liste, []).
+"""
+perche = """
+Funziona, ma a ogni passo sum crea una lista nuova copiando tutto quello che ha gia' unito: il tempo cresce con
+il quadrato del numero di liste. Con poche liste non si nota; con migliaia il programma rallenta molto.
+"""
+correggi = """
+Usare list(itertools.chain.from_iterable(liste)) oppure una comprehension: [x for lista in liste for x in lista].
+"""
+linguaggio = "python"
+sbagliato = '''
+tutte = sum(righe_per_file, [])
+'''
+corretto = '''
+import itertools
+
+tutte = list(itertools.chain.from_iterable(righe_per_file))
+'''
+
+[RUF018]
+titolo = "Assegnamento := dentro un assert"
+significa = """
+Un assert contiene un assegnamento con := e la variabile assegnata viene usata dopo, fuori dall'assert.
+"""
+perche = """
+Con python -O (o la variabile d'ambiente PYTHONOPTIMIZE) Python salta tutti gli assert, e con loro
+l'assegnamento: la variabile non esiste e il codice che la usa si ferma con NameError (o usa un valore vecchio).
+Il programma funziona durante le prove e si rompe solo dove viene avviato in modo ottimizzato.
+"""
+correggi = """
+Fare l'assegnamento su una riga a parte, e poi l'assert sulla variabile.
+"""
+linguaggio = "python"
+sbagliato = '''
+assert (utente := cerca_utente(codice)) is not None
+saluta(utente)
+'''
+corretto = '''
+utente = cerca_utente(codice)
+assert utente is not None
+saluta(utente)
+'''
+
+[RUF024]
+titolo = "dict.fromkeys con un valore modificabile"
+significa = """
+Il codice crea un dizionario con dict.fromkeys(chiavi, valore) dove il valore e' una lista, un dizionario o un
+set: dict.fromkeys(clienti, []).
+"""
+perche = """
+fromkeys mette lo stesso oggetto sotto tutte le chiavi, non una copia per chiave: aggiungere un elemento alla
+lista di una chiave lo fa comparire in tutte le altre.
+"""
+correggi = """
+Usare una comprehension, che crea una lista nuova per ogni chiave: {cliente: [] for cliente in clienti}. In
+alternativa collections.defaultdict(list).
+"""
+linguaggio = "python"
+sbagliato = '''
+ordini = dict.fromkeys(clienti, [])
+ordini["anna"].append("libro")
+'''
+corretto = '''
+ordini = {cliente: [] for cliente in clienti}
+ordini["anna"].append("libro")
+'''
+
+[RUF026]
+titolo = "default_factory passato per nome a defaultdict"
+significa = """
+Il codice crea un defaultdict scrivendo default_factory=... come argomento con nome:
+defaultdict(default_factory=list).
+"""
+perche = """
+defaultdict accetta la funzione dei valori solo come primo argomento, senza nome; ogni argomento con nome diventa
+una voce del dizionario. Si ottiene un dizionario con la chiave "default_factory" e senza valori automatici: alla
+prima chiave mancante il programma si ferma con KeyError.
+"""
+correggi = """
+Passare la funzione come primo argomento: defaultdict(list).
+"""
+linguaggio = "python"
+sbagliato = '''
+from collections import defaultdict
+
+per_cliente = defaultdict(default_factory=list)
+per_cliente["anna"].append("libro")
+'''
+corretto = '''
+from collections import defaultdict
+
+per_cliente = defaultdict(list)
+per_cliente["anna"].append("libro")
+'''
+
+[RUF030]
+titolo = "print() come messaggio di un assert"
+significa = """
+Un assert usa print(...) come messaggio: assert condizione, print("...").
+"""
+perche = """
+Quando l'assert fallisce, print() stampa il testo e restituisce None, che diventa il messaggio dell'errore:
+l'AssertionError resta vuoto e il testo finisce nell'output normale, separato dall'errore (e spesso perso, se il
+programma scrive su un log).
+"""
+correggi = """
+Scrivere il messaggio direttamente, senza print: assert condizione, "messaggio".
+"""
+linguaggio = "python"
+sbagliato = '''
+assert totale >= 0, print(f"totale negativo: {totale}")
+'''
+corretto = '''
+assert totale >= 0, f"totale negativo: {totale}"
+'''
+
+[RUF032]
+titolo = "Decimal costruito da un numero con la virgola"
+significa = """
+Il codice crea un Decimal da un numero con la virgola scritto senza virgolette: Decimal(0.1).
+"""
+perche = """
+Scritto cosi', 0.1 e' gia' un float, che non puo' rappresentare 0.1 in modo esatto: Decimal lo copia com'e', con
+tutto l'errore (0.1000000000000000055511151231257827021181583404541015625). Decimal si usa proprio per avere conti
+esatti (soldi, quantita'), e invece i conti partono gia' sbagliati.
+"""
+correggi = """
+Scrivere il numero come testo: Decimal("0.1"). Se il valore arriva gia' come float da altri calcoli, convertirlo
+passando dal testo (Decimal(str(valore))).
+"""
+linguaggio = "python"
+sbagliato = '''
+from decimal import Decimal
+
+commissione = Decimal(0.1)
+'''
+corretto = '''
+from decimal import Decimal
+
+commissione = Decimal("0.1")
+'''
+
+[RUF033]
+titolo = "Valore predefinito in __post_init__"
+significa = """
+Il metodo __post_init__ di una dataclass ha parametri con un valore predefinito: def __post_init__(self,
+fattore=1.22).
+"""
+perche = """
+Il valore predefinito scritto li' non decide niente. Se il parametro corrisponde a un campo InitVar, la dataclass
+gli passa sempre il valore del campo, e il predefinito di __post_init__ non viene mai usato. Se non c'e' un campo
+InitVar, il parametro non compare quando si crea l'oggetto: non si puo' passare e vale sempre il predefinito. In
+tutti e due i casi il codice non fa cio' che sembra.
+"""
+correggi = """
+Dichiarare il parametro come campo InitVar, con il suo valore predefinito nel corpo della classe
+(fattore: InitVar[float] = 1.22), e togliere il predefinito da __post_init__.
+"""
+linguaggio = "python"
+sbagliato = '''
+from dataclasses import InitVar, dataclass
+
+
+@dataclass
+class Prezzo:
+    valore: float
+    fattore: InitVar[float] = 1.0
+
+    def __post_init__(self, fattore: float = 1.22) -> None:
+        self.valore *= fattore
+'''
+corretto = '''
+from dataclasses import InitVar, dataclass
+
+
+@dataclass
+class Prezzo:
+    valore: float
+    fattore: InitVar[float] = 1.22
+
+    def __post_init__(self, fattore: float) -> None:
+        self.valore *= fattore
+'''
+
+[RUF034]
+titolo = "a if condizione else b con i due rami uguali"
+significa = """
+Un'espressione condizionale scritta in una riga (valore if condizione else altro) ha i due valori identici. La
+regola guarda solo questa forma, non gli if su piu' righe.
+"""
+perche = """
+Il risultato e' sempre lo stesso, qualunque sia la condizione: o la condizione non serve, o uno dei due valori e'
+sbagliato (un copia e incolla non corretto) e il caso che doveva dare un risultato diverso non lo da'.
+"""
+correggi = """
+Correggere il valore sbagliato; se i due valori devono essere davvero uguali, togliere la condizione.
+"""
+linguaggio = "python"
+sbagliato = '''
+etichetta = "attivo" if utente.attivo else "attivo"
+'''
+corretto = '''
+etichetta = "attivo" if utente.attivo else "sospeso"
+'''
+
+[RUF040]
+titolo = "Messaggio dell'assert che non e' un testo"
+significa = """
+Un assert ha dopo la virgola un valore che non e' un testo (un numero, una lista...): assert len(righe), 3.
+"""
+perche = """
+Dopo la virgola Python mette il messaggio da mostrare se l'assert fallisce, non un secondo termine del
+confronto: assert len(righe), 3 controlla solo che righe non sia vuota, e il 3 e' il messaggio. Di solito si
+voleva scrivere un confronto (len(righe) == 3) e il controllo vero non c'e'.
+"""
+correggi = """
+Scrivere il confronto per intero: assert len(righe) == 3. Se il valore era davvero il messaggio, scriverlo come
+testo.
+"""
+linguaggio = "python"
+sbagliato = '''
+assert len(righe), 3
+'''
+corretto = '''
+assert len(righe) == 3, f"attese 3 righe, trovate {len(righe)}"
+'''
+
+[RUF064]
+titolo = "Permessi di un file scritti in decimale"
+significa = """
+Il codice passa i permessi di un file o di una cartella (os.chmod, os.makedirs, os.mkdir, Path.mkdir...) come
+numero normale, per esempio 644 o 755, invece che in ottale (0o644).
+"""
+perche = """
+I permessi si scrivono in base 8: 644 senza 0o davanti e' un altro numero. 644 decimale corrisponde a 0o1204: il
+proprietario puo' solo scrivere il file (non leggerlo), il gruppo niente, tutti gli altri leggerlo. Il file
+riceve permessi sbagliati senza nessun errore, e a volte il programma non riesce piu' a rileggerlo.
+"""
+correggi = """
+Scrivere i permessi con 0o davanti: 0o644, 0o755. Un numero decimale che corrisponde gia' ai permessi voluti (493
+per 0o755) funziona, ma in ottale si capisce subito cosa vuol dire.
+"""
+linguaggio = "python"
+sbagliato = '''
+import os
+
+os.chmod(percorso, 644)
+'''
+corretto = '''
+import os
+
+os.chmod(percorso, 0o644)
+'''
+
+[NPY001]
+titolo = "Alias di NumPy tolti (np.float, np.int...)"
+significa = """
+Il codice usa np.float, np.int, np.object, np.str o np.complex: vecchi sinonimi dei tipi di Python. np.bool e
+np.long non sono segnalati, perche' NumPy 2 li ha reintrodotti con un altro significato.
+"""
+perche = """
+Erano solo altri nomi di float, int, object... NumPy li ha dichiarati superati nella versione 1.20 e tolti nella
+1.24: con una NumPy recente quella riga ferma il programma con AttributeError. Il programma funziona dove e'
+installata una NumPy vecchia e si rompe appena la libreria viene aggiornata.
+"""
+correggi = """
+Usare il tipo di Python (float, int, object, str, complex), oppure il tipo di NumPy con la dimensione
+(np.float64, np.int64) se serve quello.
+"""
+linguaggio = "python"
+sbagliato = '''
+import numpy as np
+
+prezzi = np.array(valori, dtype=np.float)
+'''
+corretto = '''
+import numpy as np
+
+prezzi = np.array(valori, dtype=float)
+'''
+
+[NPY201]
+titolo = "Nome tolto o spostato in NumPy 2"
+significa = """
+Il codice usa una funzione o una costante che NumPy 2.0 ha tolto dal modulo principale o dichiarato superata: per
+esempio np.NaN, np.Inf, np.float_, np.round_, np.product, np.trapz.
+"""
+perche = """
+Con NumPy 2 quasi tutti questi nomi non esistono piu': la riga ferma il programma con AttributeError. Alcuni (come
+np.in1d e np.trapz) ci sono ancora ma danno un avviso e spariranno. Il codice funziona finche' resta installata
+una NumPy 1.x e si rompe al primo aggiornamento, anche quando l'aggiornamento arriva perche' un'altra libreria
+chiede NumPy 2.
+"""
+correggi = """
+Usare il nome nuovo indicato nel messaggio di ruff: np.nan al posto di np.NaN, np.inf al posto di np.Inf,
+np.float64 al posto di np.float_, np.round al posto di np.round_, np.prod al posto di np.product. Quasi tutti i
+nomi nuovi funzionano anche con NumPy 1.x, quindi la correzione non obbliga ad aggiornare.
+"""
+linguaggio = "python"
+sbagliato = '''
+import numpy as np
+
+mancanti = np.full(10, np.NaN)
+'''
+corretto = '''
+import numpy as np
+
+mancanti = np.full(10, np.nan)
+'''
+
+[PGH005]
+titolo = "Metodo di un mock scritto male"
+significa = """
+Un collaudo usa un oggetto mock (unittest.mock) in un modo che non controlla niente: un metodo di verifica senza
+parentesi (notifica.assert_called_once) oppure un metodo di verifica che non esiste
+(notifica.called_once_with(...), notifica.not_called()).
+"""
+perche = """
+Senza parentesi il metodo non viene chiamato, quindi la verifica non avviene. Un metodo che non esiste non da'
+errore: il mock lo crea al momento e lo esegue senza controllare niente. In tutti e due i casi il collaudo passa
+sempre, anche quando il codice e' sbagliato.
+"""
+correggi = """
+Aggiungere le parentesi e usare i nomi veri dei metodi di verifica, che cominciano con assert_:
+assert_called_once(), assert_called_once_with(...), assert_not_called().
+"""
+linguaggio = "python"
+sbagliato = '''
+def test_invio(client):
+    notifica = mock.Mock()
+    client.invia(notifica)
+    notifica.assert_called_once
+'''
+corretto = '''
+def test_invio(client):
+    notifica = mock.Mock()
+    client.invia(notifica)
+    notifica.assert_called_once()
+'''
+
+[T100]
+titolo = "Debugger lasciato nel codice"
+significa = """
+Il codice contiene una chiamata al debugger (breakpoint(), pdb.set_trace(), ipdb.set_trace()...) oppure l'import
+di un debugger (import pdb).
+"""
+perche = """
+Quando il programma arriva a breakpoint() o a set_trace() si ferma e aspetta comandi dal terminale: finche'
+nessuno li scrive non va avanti (un server smette di rispondere), e dove un terminale non c'e' finisce con un
+errore. Di solito e' un resto di una ricerca di errori. L'import da solo non ferma niente, ma spesso accompagna
+una chiamata rimasta nel codice.
+"""
+correggi = """
+Togliere la chiamata e l'import; per seguire cosa fa il programma usare il log (logging). Se il debugger e' voluto
+(per esempio dietro un'opzione --debug), segnare la riga con il motivo. breakpoint() si spegne anche con la
+variabile d'ambiente PYTHONBREAKPOINT=0.
+"""
+linguaggio = "python"
+sbagliato = '''
+def calcola_totale(ordine):
+    breakpoint()
+    return sum(r.prezzo for r in ordine.righe)
+'''
+corretto = '''
+def calcola_totale(ordine):
+    log.debug("righe dell'ordine: %s", ordine.righe)
+    return sum(r.prezzo for r in ordine.righe)
+'''
+
+[LOG001]
+titolo = "Logger creato direttamente invece che con getLogger()"
+significa = """
+Il codice crea un logger con logging.Logger(nome) invece di logging.getLogger(nome).
+"""
+perche = """
+Un logger creato cosi' resta fuori dall'albero dei logger di Python e ignora tutta la configurazione (livelli,
+formati, file di log impostati con basicConfig o dictConfig): i suoi messaggi arrivano solo all'uscita di riserva
+di logging, che scrive sullo standard error soltanto avvisi ed errori. I messaggi informativi spariscono.
+"""
+correggi = """
+Usare logging.getLogger(__name__).
+"""
+linguaggio = "python"
+sbagliato = '''
+import logging
+
+log = logging.Logger(__name__)
+'''
+corretto = '''
+import logging
+
+log = logging.getLogger(__name__)
+'''
+
+[LOG002]
+titolo = "getLogger(__file__): logger con il nome di un percorso"
+significa = """
+Il codice crea il logger con logging.getLogger(__file__) (o __cached__): il nome del logger diventa il percorso
+del file.
+"""
+perche = """
+I logger sono organizzati per nome, con i punti (pacchetto.modulo), e la configurazione si applica per nome. Con
+un percorso come nome (/home/anna/progetto/pacchetto/modulo.py) le impostazioni scritte per "pacchetto" non lo
+raggiungono, il nome cambia da un computer all'altro e nei messaggi compare un percorso lungo invece del modulo.
+"""
+correggi = """
+Usare logging.getLogger(__name__): il nome e' quello del modulo, come pacchetto.modulo.
+"""
+linguaggio = "python"
+sbagliato = '''
+import logging
+
+log = logging.getLogger(__file__)
+'''
+corretto = '''
+import logging
+
+log = logging.getLogger(__name__)
+'''
+
+[LOG007]
+titolo = "logging.exception con exc_info=False"
+significa = """
+Il codice chiama exception(...) di logging (logging.exception, log.exception) passando exc_info=False o un altro
+valore falso.
+"""
+perche = """
+exception() serve proprio a scrivere nel log l'errore con il suo traceback (dove e' successo e da dove ci si e'
+arrivati); exc_info=False lo spegne. Nel log resta solo il messaggio e la causa si perde: quando qualcosa si
+rompe non si sa dove.
+"""
+correggi = """
+Togliere exc_info=False per avere il traceback. Se davvero non serve, usare error(...), che dice la stessa cosa in
+modo chiaro.
+"""
+linguaggio = "python"
+sbagliato = '''
+try:
+    invia(ordine)
+except OSError:
+    log.exception("invio fallito", exc_info=False)
+'''
+corretto = '''
+try:
+    invia(ordine)
+except OSError:
+    log.exception("invio fallito")
+'''
+
+[YTT103]
+titolo = "Versione di Python letta o confrontata come testo"
+significa = """
+Il codice controlla la versione di Python trattando sys.version come testo (sys.version >= "3.9",
+sys.version[:3], sys.version[0]) oppure guardando un solo numero della versione (sys.version_info[0] == 3,
+sys.version_info.minor >= 8, six.PY3). Il codice del risultato dice quale forma ha trovato ruff.
+"""
+perche = """
+I testi si confrontano lettera per lettera, non come numeri: "3.10" viene prima di "3.9", quindi
+sys.version >= "3.9" e' falso con Python 3.10 e successivi, e sys.version[:3] da' "3.1". Il programma crede di
+avere un Python vecchio e prende la strada sbagliata (disattiva funzioni, carica codice di ripiego, si rifiuta di
+partire). Le forme dei codici YTT201-YTT204 e YTT301-YTT303 sbaglierebbero solo con un futuro Python 4 o 10: oggi
+funzionano, ma sono fragili allo stesso modo.
+"""
+correggi = """
+Confrontare sys.version_info con una tupla di numeri: sys.version_info >= (3, 9). Per mostrare la versione usare
+sys.version_info.major e sys.version_info.minor; al posto di six.PY3 scrivere not six.PY2.
+"""
+linguaggio = "python"
+sbagliato = '''
+import sys
+
+if sys.version >= "3.9":
+    from zoneinfo import ZoneInfo
+else:
+    from backports.zoneinfo import ZoneInfo
+'''
+corretto = '''
+import sys
+
+if sys.version_info >= (3, 9):
+    from zoneinfo import ZoneInfo
+else:
+    from backports.zoneinfo import ZoneInfo
+'''
+anche = ["ruff/YTT101", "ruff/YTT102", "ruff/YTT201", "ruff/YTT202", "ruff/YTT203", "ruff/YTT204", "ruff/YTT301",
+         "ruff/YTT302", "ruff/YTT303"]
+
+# ------------------------------------------------------------------ tutte le altre regole
+
+["*"]
+titolo = "Probabile difetto trovato da ruff"
+significa = """
+ruff ha trovato nel codice Python uno schema che di solito e' un errore. TCV gli fa controllare solo i probabili
+difetti, non lo stile (lunghezza delle righe, ordine degli import...): nomi non definiti e import sbagliati
+(regole F), errori di sintassi (E9), trappole comuni (B), errori certi riconosciuti da pylint (PLE), errori con
+asyncio (ASYNC), date senza fuso orario (DTZ), errori nascosti da try/except (S110, S112), attivita' asyncio
+perse (RUF006), piu' alcune regole scelte una per una.
+
+Il codice del risultato (B015, PLE0101...) dice quale regola e' scattata. Il messaggio e' quello di ruff, in
+inglese; per le regole scelte da TCV e' preceduto da una spiegazione in italiano.
+"""
+perche = """
+Ogni regola indica un punto dove il programma puo' fermarsi con un errore, o fare la cosa sbagliata, quando
+quella riga viene eseguita. A volte e' un falso allarme: il codice e' scritto cosi' apposta, oppure ruff non vede
+tutto il contesto (per esempio un nome creato in modo dinamico).
+"""
+correggi = """
+Leggere il messaggio: di solito dice cosa ha trovato. Il comando ruff rule seguito dal codice (ruff rule B015)
+stampa la spiegazione ufficiale, di solito con un esempio; le stesse pagine sono su
+docs.astral.sh/ruff/rules. Alcune regole si correggono da sole con ruff check --fix --select seguito dal codice:
+controllare la modifica prima di tenerla.
+
+Se il codice e' giusto cosi', segnare la riga con il motivo (# tcv: ignore[codice] seguito dal motivo), sulla
+riga stessa o su quella sopra: senza motivo TCV non accetta il commento.
+"""

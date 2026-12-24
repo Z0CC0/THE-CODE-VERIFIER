@@ -1,0 +1,98 @@
+# Pagine delle regole di fuzz (prova dal vivo, solo su richiesta: tcv fuzz / scansioni.fuzz prova una funzione
+# Python che legge dati con atheris, con ingressi costruiti apposta). Formato: vedi src/tcv/pagine.py.
+# I risultati entrano nel report gia' scritto; il caso che li riproduce e' in tcv-report/fuzz/.
+
+[fuzz-eccezione]
+titolo = "Un dato malformato fa cadere la funzione"
+significa = """
+Il fuzzing ha provato la funzione indicata con migliaia di ingressi costruiti apposta e uno di questi l'ha
+fatta fermare con un'eccezione non prevista (un'eccezione diversa da quelle dichiarate attese, ValueError di
+serie). Il messaggio dice quale eccezione, il file e la riga del progetto dove e' nata e il nome del file con il
+caso che la riproduce.
+"""
+perche = """
+Una funzione che legge dati (un file, un messaggio di rete, un testo scritto dall'utente) deve rifiutare un dato
+sbagliato con un errore previsto, non cadere a caso. Se cade, un dato fatto apposta puo' fermare il programma, e
+a volte l'eccezione rivela un difetto piu' serio (un indice fuori dai limiti, un valore che si credeva sempre
+presente).
+"""
+correggi = """
+Riprodurre il problema con il caso salvato (aprire il file e passarlo alla funzione), poi controllare il dato
+prima di usarlo e trasformare il caso in un errore previsto (per esempio ValueError con un messaggio chiaro).
+Aggiungere il caso ai collaudi, cosi' non torna. Se l'eccezione e' gia' quella giusta, dichiararla tra le attese
+(attese=KeyError,ValueError) e rilanciare.
+"""
+linguaggio = "python"
+sbagliato = '''
+def leggi_intestazione(dati: bytes) -> int:
+    lunghezza = dati[0]                 # IndexError con un dato vuoto
+    return int(dati[1:1 + lunghezza])   # ValueError o peggio con byte a caso
+'''
+corretto = '''
+def leggi_intestazione(dati: bytes) -> int:
+    if not dati or len(dati) < 1 + dati[0]:
+        raise ValueError("intestazione troppo corta")
+    pezzo = dati[1:1 + dati[0]]
+    if not pezzo.isdigit():
+        raise ValueError("lunghezza non numerica")
+    return int(pezzo)
+'''
+
+[fuzz-tempo]
+titolo = "Un dato fatto apposta blocca la funzione"
+significa = """
+Con uno degli ingressi costruiti dal fuzzing la funzione non ha finito entro 10 secondi. Il messaggio dice il
+nome del file con il caso che lo riproduce.
+"""
+perche = """
+Se un dato fatto apposta tiene la funzione occupata per secondi o minuti, basta mandarne qualcuno per bloccare
+il programma o il server (negazione del servizio). Le cause tipiche sono un ciclo che non finisce con certi
+dati, un'espressione regolare con tempo esponenziale, un algoritmo che rallenta molto con dati grandi.
+"""
+correggi = """
+Riprodurre con il caso salvato e capire dove si ferma (un profiler o un Ctrl+C con il traceback). Poi limitare
+la dimensione del dato accettato, correggere il ciclo o l'espressione regolare (lo strumento redos le cerca),
+e aggiungere il caso ai collaudi.
+"""
+linguaggio = "python"
+sbagliato = '''
+def conta_parole(testo: str) -> int:
+    return len(re.findall(r"(\w+\s?)*$", testo))   # con certi testi il tempo esplode
+'''
+corretto = '''
+def conta_parole(testo: str) -> int:
+    if len(testo) > 100_000:
+        raise ValueError("testo troppo lungo")
+    return len(testo.split())
+'''
+
+[fuzz-memoria]
+titolo = "Un dato fatto apposta esaurisce la memoria"
+significa = """
+Con uno degli ingressi costruiti dal fuzzing la funzione ha usato piu' di 2 GB di memoria. Il messaggio dice il
+nome del file con il caso che lo riproduce.
+"""
+perche = """
+Un dato piccolo che fa crescere la memoria senza limite puo' far chiudere il programma o rallentare tutto il
+computer. Succede spesso quando il dato dichiara da se' quanto spazio serve (una lunghezza, un numero di
+elementi) e il programma ci crede.
+"""
+correggi = """
+Riprodurre con il caso salvato, poi mettere un limite a cio' che il dato puo' chiedere (dimensioni massime,
+numero massimo di elementi) prima di allocare la memoria, e aggiungere il caso ai collaudi.
+"""
+linguaggio = "python"
+sbagliato = '''
+def leggi_blocco(dati: bytes) -> bytearray:
+    quanti = int.from_bytes(dati[:4], "big")   # il dato decide quanto spazio prendere
+    return bytearray(quanti)
+'''
+corretto = '''
+MASSIMO = 10 * 1024 * 1024
+
+def leggi_blocco(dati: bytes) -> bytearray:
+    quanti = int.from_bytes(dati[:4], "big")
+    if quanti > MASSIMO:
+        raise ValueError("blocco troppo grande")
+    return bytearray(quanti)
+'''

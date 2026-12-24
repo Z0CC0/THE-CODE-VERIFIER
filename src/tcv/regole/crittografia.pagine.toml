@@ -1,0 +1,164 @@
+# Pagine delle regole di crittografia (strumento interno: la cifratura usata male in Python e
+# JavaScript/TypeScript). Formato: vedi src/tcv/pagine.py.
+# MD5 e SHA1 in generale li segnala gia' bandit; qui si guarda come vengono usati chiavi, IV, modalita', hash
+# delle password e numeri casuali.
+
+[cripto-chiave-fissa]
+titolo = "Chiave di cifratura scritta nel codice"
+significa = """
+La chiave con cui il programma cifra i dati e' scritta nel codice: un testo o dei byte fissi passati ad AES.new
+(PyCryptodome), a Fernet, agli algoritmi di cryptography, a createCipheriv di Node o a CryptoJS.AES.encrypt,
+anche attraverso una variabile o una costante.
+"""
+perche = """
+Chi ha il codice, o il programma distribuito (da cui la chiave si estrae in pochi minuti), decifra tutti i dati
+cifrati con quella chiave, di tutti gli utenti. E una chiave scritta nel codice non si puo' cambiare senza
+pubblicare una versione nuova.
+"""
+correggi = """
+Leggere la chiave da una variabile d'ambiente, da un file fuori dal repository o dall'archivio delle chiavi del
+sistema (Gestione credenziali di Windows, Portachiavi di macOS, keyring in Python), e cambiarla: quella scritta
+nel codice va considerata gia' nota. Se la chiave deve nascere da una password, derivarla con scrypt o PBKDF2 e
+un sale casuale.
+"""
+linguaggio = "python"
+sbagliato = '''
+from Crypto.Cipher import AES
+
+cifrario = AES.new(b"0123456789abcdef", AES.MODE_GCM)
+'''
+corretto = '''
+import os
+from Crypto.Cipher import AES
+
+chiave = bytes.fromhex(os.environ["CHIAVE_AES"])  # 32 byte, fuori dal codice
+cifrario = AES.new(chiave, AES.MODE_GCM)
+'''
+
+[cripto-iv-fisso]
+titolo = "Vettore di inizializzazione (IV) sempre uguale"
+significa = """
+Il vettore di inizializzazione (IV, o nonce) passato al cifrario e' un valore fisso scritto nel codice. L'IV e'
+il numero che rende diverso ogni messaggio cifrato anche quando il testo e la chiave sono gli stessi.
+"""
+perche = """
+Con un IV sempre uguale messaggi uguali danno cifrati uguali: chi guarda i dati capisce quando si ripetono. Con
+le modalita' CTR e GCM e' peggio: da due messaggi cifrati con lo stesso IV si ricava il testo, e con GCM si
+possono anche fabbricare messaggi falsi che passano il controllo.
+"""
+correggi = """
+Generare un IV nuovo e casuale per ogni cifratura (os.urandom in Python, crypto.randomBytes in Node) e salvarlo
+accanto al cifrato: l'IV non e' segreto, deve solo essere diverso ogni volta. Molte librerie lo generano da sole
+se non lo si passa (AES.new con GCM, Fernet).
+"""
+linguaggio = "python"
+sbagliato = '''
+cifrario = AES.new(chiave, AES.MODE_CBC, b"0000000000000000")
+'''
+corretto = '''
+iv = os.urandom(16)
+cifrario = AES.new(chiave, AES.MODE_CBC, iv)
+cifrato = iv + cifrario.encrypt(pad(dati, 16))  # l'IV viaggia insieme al cifrato
+'''
+
+[cripto-ecb]
+titolo = "Cifratura in modalita' ECB"
+significa = """
+Il programma cifra con la modalita' ECB (AES.MODE_ECB, modes.ECB() di cryptography, mode: CryptoJS.mode.ECB, un
+algoritmo "-ecb" di Node). ECB cifra ogni blocco di 16 byte da solo, sempre allo stesso modo.
+"""
+perche = """
+Blocchi uguali danno cifrati uguali, quindi la forma dei dati resta visibile (l'esempio famoso e' un'immagine
+cifrata in cui si vede ancora il disegno), e chi attacca puo' spostare o ripetere pezzi del cifrato senza
+conoscere la chiave. In piu' ECB non controlla che i dati non siano stati cambiati.
+"""
+correggi = """
+Usare GCM, che cifra e controlla l'integrita' insieme, con un nonce casuale per ogni messaggio. Ancora piu'
+semplice in Python: Fernet della libreria cryptography, che sceglie tutto da sola.
+"""
+linguaggio = "python"
+sbagliato = '''
+cifrario = AES.new(chiave, AES.MODE_ECB)
+cifrato = cifrario.encrypt(pad(dati, 16))
+'''
+corretto = '''
+cifrario = AES.new(chiave, AES.MODE_GCM)
+cifrato, controllo = cifrario.encrypt_and_digest(dati)
+salva(cifrario.nonce, controllo, cifrato)
+'''
+
+[cripto-password-hash]
+titolo = "Password trasformata con un hash veloce"
+significa = """
+Una password viene trasformata con un hash veloce (md5, sha1, sha256, sha512, blake2...) per salvarla o
+confrontarla. Il messaggio dice anche se manca il sale, cioe' un valore casuale diverso per ogni utente.
+"""
+perche = """
+Gli hash veloci sono fatti per essere veloci: con una scheda video si provano miliardi di password al secondo,
+quindi se il database esce le password deboli e medie si ritrovano in poco tempo. Senza sale e' ancora peggio:
+password uguali danno lo stesso risultato e bastano tabelle gia' pronte.
+"""
+correggi = """
+Usare una funzione fatta per le password, lenta apposta e con il sale incluso: bcrypt, argon2 (pacchetto
+argon2-cffi), scrypt, oppure hashlib.pbkdf2_hmac con un sale casuale e molte ripetizioni (centinaia di
+migliaia). Per confrontare, usare la funzione di verifica della libreria.
+"""
+linguaggio = "python"
+sbagliato = '''
+impronta = hashlib.sha256(password.encode()).hexdigest()
+'''
+corretto = '''
+sale = os.urandom(16)
+impronta = hashlib.pbkdf2_hmac("sha256", password.encode(), sale, 600_000)
+salva(sale, impronta)
+'''
+
+[cripto-random-segreto]
+titolo = "Numeri casuali prevedibili per un segreto"
+significa = """
+Un valore che deve restare segreto (token, password, codice di verifica, chiave, sale, id di sessione) viene
+creato con il modulo random di Python o con Math.random() di JavaScript. TCV lo capisce dal nome della variabile,
+della chiave o della funzione che riceve il valore.
+"""
+perche = """
+random e Math.random sono fatti per i giochi e le simulazioni, non per la sicurezza: guardando alcuni valori gia'
+usciti si possono prevedere i successivi. Chi attacca puo' quindi indovinare il token di un altro utente o il
+codice di reset della password.
+"""
+correggi = """
+In Python usare il modulo secrets (secrets.token_urlsafe, secrets.token_hex, secrets.choice). In JavaScript
+crypto.randomUUID() o crypto.getRandomValues(); in Node anche crypto.randomBytes.
+"""
+linguaggio = "python"
+sbagliato = '''
+token = "".join(random.choices(string.ascii_letters + string.digits, k=32))
+'''
+corretto = '''
+token = secrets.token_urlsafe(32)
+'''
+
+[cripto-create-cipher]
+titolo = "crypto.createCipher di Node"
+significa = """
+Il codice usa crypto.createCipher (o createDecipher) di Node, che riceve una password invece di una chiave e di
+un IV.
+"""
+perche = """
+createCipher ricava la chiave dalla password con un solo MD5 e non usa un IV: la chiave si indovina facilmente
+da una password debole e messaggi uguali danno cifrati uguali. Node l'ha dichiarato superato da anni e l'ha
+tolto nelle versioni recenti.
+"""
+correggi = """
+Usare createCipheriv con una chiave vera, ricavata dalla password con crypto.scryptSync e un sale casuale, e
+un IV casuale per ogni messaggio. Meglio ancora la modalita' aes-256-gcm, che controlla anche l'integrita'.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+const cifrario = crypto.createCipher("aes-256-cbc", password);
+'''
+corretto = '''
+const sale = crypto.randomBytes(16);
+const chiave = crypto.scryptSync(password, sale, 32);
+const iv = crypto.randomBytes(12);
+const cifrario = crypto.createCipheriv("aes-256-gcm", chiave, iv);
+'''

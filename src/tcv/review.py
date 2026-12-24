@@ -53,12 +53,25 @@ def validate_verdicts(data: dict) -> list[dict]:
         sev = r.get("severity")
         if sev is not None and sev not in {s.value for s in Severity}:
             raise ValueError(f"verdetto {i}: 'severity' non valida: {sev}")
+        scade = r.get("scade")
+        if scade is not None and not valida_scadenza(scade):
+            raise ValueError(f"verdetto {i}: 'scade' deve essere una data AAAA-MM-GG o una versione (es. 2.0)")
         out.append({
             "fingerprint": fp, "verdict": verdict, "reason": reason,
             "severity": sev, "fix": (r.get("fix") or "").strip() or None,
             "reviewer": (r.get("reviewer") or "").strip() or None,
+            "scade": str(scade) if scade is not None else None,
         })
     return out
+
+
+def valida_scadenza(valore) -> bool:
+    """Una data (2027-03-31) o una versione del progetto (2.0, v1.4.2)."""
+    import re
+
+    from tcv.scadenze import data
+    testo = str(valore).strip()
+    return bool(data(testo)) or bool(re.fullmatch(r"v?\d+(?:\.\d+){0,3}", testo))
 
 
 def store_verdicts(root: Path, verdicts: list[dict]) -> tuple[int, int]:
@@ -78,14 +91,21 @@ def store_verdicts(root: Path, verdicts: list[dict]) -> tuple[int, int]:
     return added, updated
 
 
-def apply_reviews(findings: list[Finding], reviews: dict[str, dict]) -> int:
+def apply_reviews(findings: list[Finding], reviews: dict[str, dict], root: Path | None = None) -> int:
+    """I verdetti salvati entrano nei risultati con la stessa impronta. Un verdetto con `scade` (una data o una
+    versione del progetto) passata non vale piu': il risultato torna da rivedere."""
+    from tcv.scadenze import scaduta
     applied = 0
     for f in findings:
         r = reviews.get(f.fingerprint or "")
         if not r or f.status is Status.SUPPRESSED:
             continue
+        passata = scaduta(str(r["scade"]), root or Path(".")) if r.get("scade") else None
+        if passata:
+            f.notes.append(f"Verdetto {r.get('verdict')} {passata}: il risultato torna da rivedere ({r.get('reason')})")
+            continue
         applied += 1
-        f.review = {k: r.get(k) for k in ("verdict", "reason", "severity", "fix", "reviewer", "date")}
+        f.review = {k: r.get(k) for k in ("verdict", "reason", "severity", "fix", "reviewer", "date", "scade")}
         if r["verdict"] == "false_positive":
             f.suppress(f"revisione: falso positivo - {r['reason']}")
             continue

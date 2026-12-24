@@ -24,6 +24,8 @@ class Bandit(Tool):
         excludes = sorted(DEFAULT_EXCLUDED_DIRS) + [e.rstrip("/") for e in cfg.exclude]
         cmd = [exe, "-r", ".", "-f", "json", "-q",
                "-x", ",".join(f"./{e}" for e in excludes)]
+        if cfg.untrusted:  # un # nosec aggiunto da una pull request non nasconde il problema
+            cmd.append("--ignore-nosec")
         res = run(cmd, cwd=ctx.root)
         if res.timed_out:
             raise ToolFailure("timeout")

@@ -242,7 +242,7 @@ def da_rivedere(risultati: list[dict], verdetti: list[dict], gravita: str = GRAV
               and f.get("category") != "secret" and _RANGO.get(str(f.get("severity")), 0) >= _RANGO[gravita]
               and (not strumento or f.get("tool") == strumento)
               and (not percorso or str(f.get("path") or "").startswith(percorso.replace("\\", "/")))
-              and (not nuovi or not con_confronto or f.get("baseline") == "new")]
+              and (not nuovi or not con_confronto or f.get("baseline") in ("new", "tornato"))]
     return scelti[:limite] if limite else scelti  # l'ordine del report e' gia' per urgenza
 
 

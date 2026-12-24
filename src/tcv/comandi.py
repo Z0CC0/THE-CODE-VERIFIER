@@ -270,7 +270,7 @@ def _carica_risultati(ctx: Contesto) -> list[dict]:
     return [voce_risultato(f) for f in data.get("findings", []) if f.get("fingerprint")]
 
 
-_CAMPI_VERDETTO = ("verdict", "reason", "severity", "fix", "reviewer", "date")
+_CAMPI_VERDETTO = ("verdict", "reason", "severity", "fix", "reviewer", "date", "scade")
 
 
 def _carica_verdetti(ctx: Contesto) -> list[dict]:
@@ -539,7 +539,8 @@ def _scrivi(path: Path, testo: str) -> None:
 def _verdetti_su_disco(ctx: Contesto) -> str:
     reviews = []
     for r in ctx.stato["verdetti"]:
-        voce = {"fingerprint": r["id"], **{k: r.get(k) for k in _CAMPI_VERDETTO}}
+        voce = {"fingerprint": r["id"], **{k: r.get(k) for k in _CAMPI_VERDETTO
+                                           if k != "scade" or r.get("scade")}}
         if r.get("nome") and r["nome"] != r["id"]:
             voce["label"] = r["nome"]
         reviews.append(voce)
@@ -810,7 +811,7 @@ def _risultati_elenco(ctx, p):
     if p.get("percorso"):
         cose = [f for f in cose if str(f.get("path") or "").startswith(p["percorso"].replace("\\", "/"))]
     if p.get("nuovi"):
-        cose = [f for f in cose if f.get("baseline") == "new"]
+        cose = [f for f in cose if f.get("baseline") in ("new", "tornato")]
     if p.get("da_rivedere"):
         cose = [f for f in cose if f.get("status") == "active" and not f.get("review")]
     return _lista(cose, CAMPI_RISULTATI)
@@ -1150,9 +1151,15 @@ def _verdetti_aggiungi(ctx, p):
     if not motivo:
         raise ErroreComando(f"verdetti.aggiungi: motivo: given {_json(p['motivo'])}, accepted: un motivo non vuoto",
                             "motivo")
+    scade = (p.get("scade") or "").strip() or None
+    if scade is not None:
+        from tcv.review import valida_scadenza
+        if not valida_scadenza(scade):
+            raise ErroreComando(f"verdetti.aggiungi: scade: given {_json(p['scade'])}, accepted: una data AAAA-MM-GG "
+                                "o una versione del progetto (es. 2.0)", "scade")
     voce, nuovo = _salva_verdetto(ctx, {"fingerprint": f["id"], "verdict": p["verdetto"], "reason": motivo,
                                         "severity": p.get("gravita"), "fix": p.get("correzione"),
-                                        "reviewer": p.get("revisore")}, f["nome"])
+                                        "reviewer": p.get("revisore"), "scade": scade}, f["nome"])
     ctx.ultimo = f["id"]
     fatto = "aggiunto" if nuovo else "cambiato"
     return {"text": f'{fatto} {f["id"][:8]} "{f["nome"]}" {p["verdetto"]}', "ids": [f["id"]], "data": voce}
@@ -1928,6 +1935,8 @@ definisci("verdetti.aggiungi", summary="decide se un risultato e' un problema re
               "gravita": {"type": "string", "values": _SEV, "help": "gravità corretta, se diversa"},
               "correzione": {"type": "string", "help": "correzione proposta"},
               "revisore": {"type": "string", "help": "chi ha deciso"},
+              "scade": {"type": "string", "help": "fino a quando vale: una data AAAA-MM-GG o una versione del "
+                                                  "progetto; poi il risultato torna da rivedere"},
           },
           example={"risultato": "9e6e6d85", "verdetto": "false_positive",
                    "motivo": "la colonna viene da un elenco fisso"},
@@ -2139,6 +2148,28 @@ def riassunto(ctx: Contesto) -> dict:
         "engine": None,
         "last_event": _ultimo_evento(_righe_eventi(ctx.dati)),
     }
+
+
+def in_scadenza(ctx: Contesto) -> list[dict]:
+    """Soppressioni, verdetti e commenti tcv: ignore che scadono entro 10 giorni: dai file di adesso (soppressioni
+    e verdetti) e dall'ultimo report (commenti nel codice, che servirebbe rileggere tutto il progetto)."""
+    import tomllib
+    from datetime import date
+
+    from tcv import scadenze
+    oggi = date.today()
+    voci = []
+    if ".tcv.toml" not in ctx.rotti and ctx.stato["toml"]:
+        from tcv.config import _from_dict
+        try:
+            voci += scadenze.soppressioni_vicine(_from_dict(tomllib.loads(ctx.stato["toml"])), oggi)
+        except (ValueError, tomllib.TOMLDecodeError):
+            pass
+    voci += scadenze.verdetti_vicini({v["id"]: v for v in ctx.stato["verdetti"]}, oggi)
+    for v in (ctx.report or {}).get("in_scadenza") or []:
+        if isinstance(v, dict) and v.get("cosa") == "commento" and scadenze.entro(v.get("scade"), oggi):
+            voci.append(v)
+    return scadenze.ordina(voci, oggi)
 
 
 def righe_stato(ctx: Contesto) -> list[str]:

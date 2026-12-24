@@ -15,11 +15,13 @@ class BaselineDiff:
     new: int = 0
     existing: int = 0
     resolved: list[dict] = field(default_factory=list)
+    returned: int = 0  # tornati: c'erano, erano spariti, ricompaiono (non contati in new)
 
     def to_dict(self) -> dict:
         return {
             "source": self.source,
             "new": self.new,
+            "returned": self.returned,
             "existing": self.existing,
             "resolved": len(self.resolved),
             "resolved_findings": self.resolved,

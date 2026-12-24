@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, abbandona, carica,
-                         commit, esegui, id_comando, leggi_eventi, riassunto, righe_stato, testo_lista,
+                         commit, esegui, id_comando, in_scadenza, leggi_eventi, riassunto, righe_stato, testo_lista,
                          valore_testo)
 
 VERBI = ("commands", "describe", "exec", "run", "inspect", "status", "events", "py")
@@ -407,11 +407,21 @@ def v_inspect(opz, args, js):
 
 
 def v_status(opz, args, js):
+    from tcv import scadenze
+
     ctx = _carica(opz)
     if js:
         print(_compatto(riassunto(ctx)))
     else:
         print("\n".join(righe_stato(ctx)))
+    # le righe e le chiavi di status sono fisse (regola 18): cio' che scade presto va su stderr, come nota
+    vicine = in_scadenza(ctx)
+    if vicine:
+        print(f"in scadenza entro 10 giorni: {len(vicine)}", file=sys.stderr)
+        for v in vicine[:5]:
+            print(f"  {scadenze.frase(v)}", file=sys.stderr)
+        if len(vicine) > 5:
+            print(f"  ... e altre {len(vicine) - 5}: tcv report (riquadro «Scadono entro 10 giorni»)", file=sys.stderr)
 
 
 CAMPI_EVENTI = ["n", "when", "command", "ids", "text"]

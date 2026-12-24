@@ -13,7 +13,9 @@
   `jsonwebtoken.decode` al posto di `verify`), `jwt.decode` senza elenco di algoritmi, chiavi
   scritte nel codice;
 - route che modificano dati (POST, PUT, PATCH, DELETE) senza il controllo dell'utente che le altre
-  route della stessa app usano. Se l'app non controlla mai l'utente, una sola nota informativa.
+  route della stessa app usano. Se l'app non controlla mai l'utente, una sola nota informativa;
+- `numero-nan`: float() su dati della richiesta, parametri decimali delle route FastAPI e campi float dei
+  modelli Pydantic ricevuti dalle route, senza rifiutare nan e inf (allow_inf_nan=False, math.isfinite).
 """
 
 from __future__ import annotations
@@ -201,6 +203,10 @@ class _Progetto:
     montati: list[tuple[tuple[str, str, str], tuple[str, str, str]]] = field(default_factory=list)  # (chi monta, router)
     secure_altrove: bool = False                                     # SESSION_COOKIE_SECURE impostato da qualche parte
     django_produzione: list[tuple[str, int]] = field(default_factory=list)
+    # numero-nan: modelli Pydantic con campi float senza allow_inf_nan=False, e i modelli che le route ricevono
+    modelli_float: dict[str, tuple[str, int, list[str]]] = field(default_factory=dict)
+    modelli_figli: dict[str, set[str]] = field(default_factory=dict)  # modello -> modelli usati nei suoi campi
+    modelli_ricevuti: set[str] = field(default_factory=set)
 
 
 def _dipendenze_auth(n: ast.AST | None, alias, funzioni_auth: set[str]) -> bool:
@@ -510,6 +516,195 @@ def analizza_py(rel: str, testo: str, albero: ast.Module, prog: _Progetto | None
     _django_cors(rel, albero, modulo, out)
     _django_produzione(rel, albero, modulo, prog)
     _py_rotte(rel, albero, alias, prog)
+    out += _numeri_py(rel, albero, alias, prog)
+    return out
+
+
+# ======================================================== numero-nan (Python)
+# float("nan") e float("inf") sono validi, e anche il JSON letto da Python accetta NaN e Infinity. Un NaN rende falsi
+# tutti i confronti: un controllo "se x > massimo rifiuta" lo lascia passare, e poi si propaga in ogni calcolo
+# (totali, medie, rischio). Pydantic e FastAPI accettano nan e inf nei campi float se non si mette
+# allow_inf_nan=False.
+_RICHIESTA_PY = re.compile(r"\brequest\.(?:args|form|values|json|get_json|query_params|path_params|GET|POST|data|body"
+                           r"|files|headers|cookies)\b")
+_CONTROLLO_NAN = re.compile(r"isfinite|isnan|isinf|allow_inf_nan")
+_TIPI_CORPO = {"dict", "Dict", "Any", "Mapping", "list", "List", "object"}
+_DIPENDENZE_PARAM = {"Body", "Form", "Query", "Path", "Header", "Cookie"}
+_MSG_NAN = ("NaN rende falsi tutti i confronti (un limite \"se x > massimo rifiuta\" non scatta) e si propaga nei "
+            "calcoli")
+
+
+def _annotazione_float(n: ast.AST | None, modelli_noti: set[str] | None = None) -> bool:
+    """float, float | None, Optional[float], list[float], Annotated[float, ...], confloat(...) senza allow_inf_nan."""
+    if n is None:
+        return False
+    if isinstance(n, ast.Name):
+        return n.id == "float"
+    if isinstance(n, ast.Attribute):
+        return n.attr == "float"
+    if isinstance(n, ast.BinOp):
+        return _annotazione_float(n.left) or _annotazione_float(n.right)
+    if isinstance(n, ast.Call):  # confloat(gt=0)
+        return py_nome(n.func) in ("confloat", "pydantic.confloat") and not _ha_no_nan(n)
+    if isinstance(n, ast.Subscript):
+        base = py_nome(n.value) or ""
+        if base.split(".")[-1] == "Annotated" and isinstance(n.slice, ast.Tuple):
+            if any(isinstance(x, ast.Call) and _ha_no_nan(x) for x in n.slice.elts[1:]):
+                return False
+            return _annotazione_float(n.slice.elts[0])
+        figli = n.slice.elts if isinstance(n.slice, ast.Tuple) else [n.slice]
+        return base.split(".")[-1] in ("Optional", "Union", "list", "List", "tuple", "Tuple", "set", "Sequence") \
+            and any(_annotazione_float(x) for x in figli)
+    return False
+
+
+def _ha_no_nan(chiamata: ast.Call) -> bool:
+    v = py_kw(chiamata, "allow_inf_nan")
+    return isinstance(v, ast.Constant) and v.value is False
+
+
+def _nomi_in(n: ast.AST | None) -> set[str]:
+    return {x.id for x in ast.walk(n) if isinstance(x, ast.Name)} if n is not None else set()
+
+
+def _modelli_pydantic(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Progetto) -> None:
+    """Le classi BaseModel con campi float che accettano nan e inf, e i modelli usati nei loro campi."""
+    basi_modello = {"BaseModel", "SQLModel"}
+    for nodo in ast.walk(albero):
+        if not isinstance(nodo, ast.ClassDef):
+            continue
+        basi = {(py_nome(b) or "").split(".")[-1] for b in nodo.bases}
+        if not basi & basi_modello and not basi & set(prog.modelli_float) and not basi & set(prog.modelli_figli):
+            continue
+        basi_modello.add(nodo.name)
+        protetto = False
+        campi: list[str] = []
+        figli: set[str] = set()
+        for st in nodo.body:
+            if isinstance(st, ast.Assign) and any(py_nome(t) == "model_config" for t in st.targets) \
+                    and isinstance(st.value, ast.Call) and _ha_no_nan(st.value):
+                protetto = True
+            if isinstance(st, ast.ClassDef) and st.name == "Config" and any(
+                    isinstance(x, ast.Assign) and any(py_nome(t) == "allow_inf_nan" for t in x.targets)
+                    and isinstance(x.value, ast.Constant) and x.value.value is False for x in st.body):
+                protetto = True
+            if isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
+                figli |= _nomi_in(st.annotation) - {"float", "int", "str", "bool", "list", "dict", "Optional"}
+                valore = st.value
+                if _annotazione_float(st.annotation) and not (isinstance(valore, ast.Call) and _ha_no_nan(valore)):
+                    campi.append(st.target.id)
+        prog.modelli_figli[nodo.name] = figli | (basi - {"BaseModel", "SQLModel"})
+        if campi and not protetto:
+            prog.modelli_float[nodo.name] = (rel, nodo.lineno, campi)
+
+
+def _rotte_numeri(albero: ast.Module) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    out = []
+    for nodo in ast.walk(albero):
+        if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in nodo.decorator_list:
+                f = dec.func if isinstance(dec, ast.Call) else dec
+                if isinstance(f, ast.Attribute) and _metodi_decoratore(f.attr, dec if isinstance(dec, ast.Call)
+                                                                       else None) is not None:
+                    out.append(nodo)
+                    break
+    return out
+
+
+def _esterni(fn: ast.FunctionDef | ast.AsyncFunctionDef, iniziali: set[str]) -> set[str]:
+    """I nomi che nella funzione tengono dati della richiesta: i parametri dati, e cio' che si assegna da loro o da
+    request.json/args/form (anche dentro un await o un .get)."""
+    esterni = set(iniziali)
+    for _ in range(3):
+        for n in ast.walk(fn):
+            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                if _nomi_in(n.value) & esterni or _RICHIESTA_PY.search(ast.unparse(n.value)):
+                    for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                        esterni |= _nomi_in(t)
+            elif isinstance(n, (ast.For, ast.comprehension)) and _nomi_in(n.iter) & esterni:
+                esterni |= _nomi_in(n.target)
+    return esterni
+
+
+def _float_esterni(fn, esterni: set[str]) -> list[ast.Call]:
+    if _CONTROLLO_NAN.search(ast.unparse(fn)):
+        return []
+    return [n for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "float"
+            and n.args and (_nomi_in(n.args[0]) & esterni or _RICHIESTA_PY.search(ast.unparse(n.args[0])))]
+
+
+def _nan_finding(rel: str, riga_: int, msg: str, fiducia: str) -> Finding:
+    return Finding(tool="web", rule_id="numero-nan", severity=Severity.LOW, category=Category.BUG, path=rel,
+                   line=riga_, cwe=["CWE-1077", "CWE-20"], message=msg, fiducia=fiducia)
+
+
+def _numeri_py(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Progetto) -> list[Finding]:
+    if any(v.split(".")[0] in ("pydantic", "sqlmodel") for v in alias.values()):
+        _modelli_pydantic(rel, albero, alias, prog)
+    usa_fastapi, usa_flask = _quadri_importati(alias)
+    if not (usa_fastapi or usa_flask or any(v.split(".")[0] in ("starlette", "django") for v in alias.values())):
+        return []
+    out: list[Finding] = []
+    funzioni = {n.name: n for n in albero.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    da_vedere: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, set[str]]] = []
+    for fn in _rotte_numeri(albero):
+        parametri = fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs
+        predefiniti = dict(zip([a.arg for a in (fn.args.posonlyargs + fn.args.args)][::-1], fn.args.defaults[::-1]))
+        predefiniti.update({a.arg: d for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults) if d is not None})
+        corpo, numeri = set(), []
+        for a in parametri:
+            dipendenza = predefiniti.get(a.arg)
+            nome_dip = py_nome(dipendenza.func) if isinstance(dipendenza, ast.Call) else None
+            if a.annotation is not None:
+                prog.modelli_ricevuti |= _nomi_in(a.annotation)
+            if _nomi_in(a.annotation) & _TIPI_CORPO or (nome_dip or "").split(".")[-1] == "Body":
+                corpo.add(a.arg)
+            if usa_fastapi and _annotazione_float(a.annotation) and not (
+                    isinstance(dipendenza, ast.Call) and _ha_no_nan(dipendenza)):
+                numeri.append(a.arg)
+        if numeri:
+            out.append(_nan_finding(rel, fn.lineno, f"la route {fn.name} accetta nan e inf nei parametri decimali "
+                                    f"({', '.join(numeri[:5])}{' ...' if len(numeri) > 5 else ''}): FastAPI non li "
+                                    f"rifiuta se non c'e' allow_inf_nan=False (in Query, Path o Body). {_MSG_NAN}",
+                                    "bassa"))
+        esterni = _esterni(fn, corpo)
+        da_vedere.append((fn, esterni))
+        # le funzioni dello stesso file a cui la route passa i dati: si seguono una volta
+        for c in ast.walk(fn):
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id in funzioni:
+                g = funzioni[c.func.id]
+                nomi = [a.arg for a in g.args.posonlyargs + g.args.args]
+                passati = {nomi[i] for i, x in enumerate(c.args) if i < len(nomi) and _nomi_in(x) & esterni}
+                passati |= {k.arg for k in c.keywords if k.arg and _nomi_in(k.value) & esterni}
+                if passati and g is not fn:
+                    da_vedere.append((g, _esterni(g, passati)))
+    visti: set[int] = set()
+    for fn, esterni in da_vedere:
+        chiamate = _float_esterni(fn, esterni)
+        if chiamate and id(fn) not in visti:
+            visti.add(id(fn))
+            out.append(_nan_finding(rel, chiamate[0].lineno, f"float() su dati della richiesta senza rifiutare nan e inf "
+                                    f"({len(chiamate)} in {fn.name}): float(\"nan\") e float(\"inf\") sono validi, e "
+                                    f"il JSON letto da Python accetta NaN e Infinity. {_MSG_NAN}. Controllare il valore "
+                                    "con math.isfinite", "media"))
+    return out
+
+
+def _numeri_conclusioni(prog: _Progetto) -> list[Finding]:
+    """I modelli Pydantic con campi float che una route riceve, anche dentro un altro modello."""
+    ricevuti, da_fare = set(), list(prog.modelli_ricevuti)
+    while da_fare:
+        m = da_fare.pop()
+        if m not in ricevuti:
+            ricevuti.add(m)
+            da_fare += prog.modelli_figli.get(m, ())
+    out = []
+    for nome, (rel, riga_, campi) in sorted(prog.modelli_float.items()):
+        if nome in ricevuti:
+            out.append(_nan_finding(rel, riga_, f"il modello {nome} arriva da una richiesta e accetta nan e inf nei campi "
+                                    f"decimali ({', '.join(campi[:5])}{' ...' if len(campi) > 5 else ''}): Pydantic "
+                                    "li lascia passare se non c'e' allow_inf_nan=False (nel Field o in model_config). "
+                                    f"{_MSG_NAN}", "media"))
     return out
 
 
@@ -965,14 +1160,15 @@ def _conclusioni_quadro(quadro: str, gruppi: dict[tuple[str, str, str], list[Rot
 
 def conclusioni(prog: _Progetto) -> list[Finding]:
     """Cio' che si decide guardando tutto il progetto: route senza controllo, Django senza cookie sicuri."""
-    out = _django_senza_secure(prog)
+    out = _django_senza_secure(prog) + _numeri_conclusioni(prog)
     gruppi = _gruppi_di_rotte(prog)
     for quadro in ("fastapi", "flask", "express"):
         out += _conclusioni_quadro(quadro, gruppi)
     return out
 
 
-_INTERESSA_PY = re.compile(r"flask|fastapi|starlette|django|jwt|jose|set_cookie|SESSION_|CORS|Access-Control")
+_INTERESSA_PY = re.compile(r"flask|fastapi|starlette|django|jwt|jose|set_cookie|SESSION_|CORS|Access-Control|pydantic"
+                          r"|sqlmodel")
 _INTERESSA_JS = re.compile(r"express|cors|cookie|jsonwebtoken|redirect|Access-Control|session|Router|location")
 
 
@@ -980,7 +1176,8 @@ class Web(Tool):
     name = "web"
     description = ("Interno: server web (Express, Flask, FastAPI, Django): CORS aperto con le credenziali, cookie e "
                    "sessioni insicuri, redirect aperti, JWT non verificati o con chiavi nel codice, route che "
-                   "modificano dati senza il controllo dell'utente")
+                   "modificano dati senza il controllo dell'utente, numeri decimali della richiesta che accettano "
+                   "nan e inf")
     builtin = True
     cacheable = True
 

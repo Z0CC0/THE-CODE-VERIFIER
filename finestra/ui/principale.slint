@@ -1,0 +1,141 @@
+// THE CODE VERIFIER — la finestra.
+//
+// La struttura della finestra di THE QUANT (`desktop/ui/principale.slint`): in cima la striscia nera
+// che trascina la finestra coi tre tasti, a sinistra il menu, a destra il pannello della sezione aperta.
+// Ogni dato e ogni azione passano dai comandi di tcv (THE COMMAND): qui c'e' solo il disegno.
+import { Tema } from "tema.slint";
+import { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni } from "stato.slint";
+import { Laterale } from "laterale.slint";
+import { SegnoFinestra } from "icone.slint";
+import { VistaCruscotto } from "viste/cruscotto.slint";
+import { VistaVerifica } from "viste/verifica.slint";
+import { VistaRisultati, SopraRisultati } from "viste/risultati.slint";
+import { VistaCorrezioni, SopraCorrezioni } from "viste/correzioni.slint";
+import { VistaImpostazioni, SopraImpostazioni } from "viste/impostazioni.slint";
+
+export { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, Tema }
+
+/// Uno dei tre tasti in alto a destra: 46 per 32 punti, il segno bianco di 10 al centro.
+component TastoFinestra inherits Rectangle {
+    in property <string> segno;
+    in property <bool> rosso;
+    callback premuto();
+    width: 46px;
+    height: 32px;
+    Rectangle {
+        x: 1px;
+        width: parent.width - 1px;
+        background: tocco.pressed ? (root.rosso ? #8a0a15 : #434343) : tocco.has-hover ? (root.rosso ? #e81123 : #222222) : transparent;
+    }
+    SegnoFinestra { quale: root.segno; }
+    tocco := TouchArea {
+        clicked => { root.premuto(); }
+    }
+}
+
+/// L'entrata di una vista: una volta sola, quando compare.
+component Entra inherits Rectangle {
+    property <bool> dentro;
+    opacity: self.dentro ? 1 : 0;
+    animate opacity { duration: 200ms; easing: ease-out; }
+    init => { self.dentro = true; }
+    Rectangle {
+        y: root.dentro ? 0px : 8px;
+        animate y { duration: 200ms; easing: ease-out; }
+        @children
+    }
+}
+
+export component Principale inherits Window {
+    title: "THE CODE VERIFIER";
+    icon: @image-url("../assets/icona.png");
+    background: Tema.nero;
+    no-frame: true;
+    resize-border-width: 5px;
+    min-width: 1180px;
+    min-height: 680px;
+    preferred-width: 1600px;
+    preferred-height: 1000px;
+    default-font-family: Tema.carattere;
+    default-font-size: 14px;
+    default-font-weight: 500;
+
+    VerticalLayout {
+        // LA STRISCIA DEL TITOLO: nera come il resto, trascina la finestra
+        Rectangle {
+            height: 32px;
+            WindowMoveArea { }
+            HorizontalLayout {
+                alignment: end;
+                TastoFinestra { segno: "riduci"; premuto => { root.minimized = true; } }
+                TastoFinestra { segno: root.maximized ? "ripristina" : "allarga"; premuto => { root.maximized = !root.maximized; } }
+                TastoFinestra { segno: "chiudi"; rosso: true; premuto => { Stato.chiudi(); } }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 2px;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 16px;
+            spacing: 14px;
+            Laterale { }
+            // IL PANNELLO della sezione aperta
+            Rectangle {
+                horizontal-stretch: 1;
+                border-width: 1px;
+                border-color: Tema.filo;
+                border-radius: Tema.raggio-g;
+                Rectangle {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    border-radius: Tema.raggio-g - 1px;
+                    clip: true;
+                    if Stato.vista == "cruscotto": Entra { VistaCruscotto { } }
+                    if Stato.vista == "verifica": Entra { VistaVerifica { } }
+                    if Stato.vista == "risultati": Entra { VistaRisultati { } }
+                    if Stato.vista == "correzioni": Entra { VistaCorrezioni { } }
+                    if Stato.vista == "impostazioni": Entra { VistaImpostazioni { } }
+                    // L'ESITO dell'ultimo comando: in basso, finche' non lo si tocca o non ne arriva un altro
+                    if Stato.messaggio != "": Rectangle {
+                        x: 16px;
+                        y: parent.height - self.height - 16px;
+                        width: parent.width - 32px;
+                        height: frase.preferred-height + 22px;
+                        background: #000000;
+                        border-width: 1px;
+                        border-color: Stato.messaggio-errore ? Tema.rosso : Tema.filo-scatola;
+                        border-radius: Tema.raggio;
+                        frase := Text {
+                            x: 14px;
+                            width: parent.width - 28px;
+                            text: Stato.messaggio;
+                            color: Stato.messaggio-errore ? Tema.rosso-errore : Tema.grigio-c7;
+                            font-family: Tema.mono;
+                            font-size: 12px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { Stato.togli-messaggio(); } }
+                    }
+                }
+            }
+        }
+    }
+    // SOPRA TUTTO: le domande prima dei comandi che cambiano o tolgono
+    SopraRisultati { }
+    SopraCorrezioni { }
+    SopraImpostazioni { }
+    // F5 rilegge
+    FocusScope {
+        key-pressed(tasto) => {
+            if tasto.text == Key.F5 {
+                Stato.rileggi();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

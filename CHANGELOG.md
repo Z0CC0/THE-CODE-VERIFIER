@@ -10,6 +10,69 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.8] - 2026-12-24
+
+### In breve
+
+Gruppo 12 del piano: TCV ha una finestra vera, in Rust e Slint con l'aspetto di THE QUANT, che fa esattamente cio' che fa il terminale.
+
+- **Finestra** (67): cruscotto dei progetti seguiti (il piu' a rischio in alto con i suoi tre problemi), verifica di uno o di tutti con l'avanzamento e «ferma dopo questo», risultati con filtri, codice attorno, percorso dei dati e verdetti, correzioni mostrate riga per riga e applicate dopo una conferma, impostazioni, hook Git e progetti seguiti. Ogni bottone e' un comando del registro (`tcv exec ... --json`), la finestra non scrive file da sola e si rilegge quando i file di stato cambiano dal terminale. Colori presi tutti da THE QUANT, controllati da un collaudo.
+- **Comandi** (67): `tcv finestra` (se non e' costruita stampa il comando `cargo build`) e `tcv finestra --menu-start`; `progetti.read` dice `dati`; `progetti.verifica` applica i verdetti salvati accanto ai report dei progetti che li tengono fuori dalla loro cartella (prima andavano persi); «usare la finestra» fra i non comandi.
+- **Numeri**: eseguibile di 19 MB, circa 33 MB di memoria, cruscotto dei 12 progetti in circa 2 secondi, 3145 risultati di THE-QUANT in circa 3.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (573 verdi, 9 della finestra in Rust).
+
+## [0.8.7] - 2026-12-24
+
+### In breve
+
+Gruppo 9 del piano: probabili difetti e qualita'. Controlli che trovano difetti veri e non stile: pyright su richiesta accanto a mypy senza contare due volte, piu' regole ruff, i crash di Rust, le funzioni complesse senza collaudi, il mutation testing su richiesta, le migrazioni SQL che bloccano il database, i link rotti e i TODO dimenticati.
+
+- **Tipi** (42): nuovo strumento `pyright` (npm a parte), se il progetto lo configura o lo si chiede; senza configurazione scende di un gradino; con mypy lo stesso errore resta uno e pesa una volta. Non e' piu' veloce di mypy: per questo e' spento di default.
+- **Python** (43): 45 regole ruff di difetti scelte sui progetti veri (`__eq__` senza `__hash__`, rami identici, `open()` senza encoding...), spiegate in italiano. Su THE-QUANT, THE ATLAS, THE STUDIO e TCV: 4 risultati nuovi, tutti giusti.
+- **Rust** (44): clippy segnala `unwrap`, `expect`, `panic!`, `todo!` fuori dai collaudi, senza i casi innocui (`build.rs`, `.lock().unwrap()`, costanti) e senza il codice generato da Slint.
+- **Collaudi** (46, 47): nuovo strumento interno `copertura` (funzioni complesse mai eseguite dai collaudi, da `coverage.xml`/`lcov.info`, o mai nominate); `mutazioni` con mutmut o Stryker, solo su richiesta e mai con `--untrusted` (non provato dal vivo: nessun progetto li ha installati).
+- **SQL** (49): `squawk` dal catalogo con impronta: migrazioni PostgreSQL che bloccano tabelle.
+- **Documentazione** (51, 52): `lychee` dal catalogo con impronta, link e ancore rotti senza rete (3 veri in THE STUDIO, 1 in THE ATLAS); nuovo strumento interno `todo`, TODO e FIXME piu' vecchi di 180 giorni secondo git blame.
+- **Impostazioni**: `pyright`, `mutazioni`, `link_online`, `todo_giorni` nel registro dei comandi.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (559 verdi).
+
+## [0.8.6] - 2026-12-24
+
+### In breve
+
+Gruppo 8 del piano: controlli di sicurezza nuovi. Quattro strumenti interni per il codice sorgente (Tauri, plugin di Discord, web, crittografia), le route senza controllo, Supabase piu' preciso; e analisi oltre i sorgenti: archivi e app mobili aperti in memoria, programmi macOS, Kubernetes, e su richiesta segreti verificati, immagini Docker, prove dal vivo di siti e funzioni.
+
+- **Tauri** (19): nuovo strumento `tauri`: permessi troppo larghi in Tauri 1 e 2 (allowlist con all, file della home, shell con argomenti liberi, http verso ogni sito), pagine remote che chiamano i comandi dell'app, CSP assente, withGlobalTauri, devtools nella versione distribuita.
+- **Plugin di Discord** (21): nuovo strumento `discord` per Vencord, Equicord, BetterDiscord e Replugged: token mandato fuori da Discord, ricerca del token nei file del client, servizi di raccolta dati, codice scaricato ed eseguito. Un fetch normale non conta.
+- **Web** (23): nuovo strumento `web` e regole Opengrep `web-sicurezza.yml`: CORS aperto con le credenziali, cookie e sessioni insicuri, JWT senza verifica o con none, chiavi dei JWT nel codice, redirect aperti (in Python li segue `flow`, CWE-601).
+- **Crittografia** (24): nuovo strumento `crittografia`: chiavi e IV fissi, ECB, password con hash veloci o senza sale, random e Math.random per token e segreti.
+- **Route senza controllo** (25): una route che modifica dati senza il controllo che la stessa app usa altrove; un'app che non controlla mai chi chiama riceve una sola nota informativa.
+- **Supabase** (29): policy sempre vere anche con ALTER POLICY, policy di scrittura che guardano solo il login, chiave service_role nel codice del browser (SB-KEY-004) e nel bundle di Next e Vite (SB-KEY-005).
+- **Segreti verificati** (17): nuovo strumento `trufflehog`, solo con `--verifica-segreti` o `[trufflehog] enabled = true`, mai con `--untrusted`: un segreto che funziona ancora e' critical, «va revocato subito», e il valore non entra mai nel report.
+- **Immagini Docker** (30): nuovo strumento `trivy-immagini` (`--immagini` o `[trivy] immagini`); senza Docker lo dice e la scansione va avanti.
+- **Kubernetes** (31): nuovo strumento `kube-linter`, scaricato con impronta; parte solo con manifest Kubernetes o chart Helm.
+- **Archivi** (32): nuovo strumento interno `archivi`: zip, jar, war e tar.gz letti in memoria con limiti; zip slip, programmi e segreti dentro, file sensibili.
+- **macOS** (33): `binari` legge i Mach-O (32/64 bit e universali: firma, PIE, stack eseguibile, librerie da cartelle scrivibili) e riconosce i file senza estensione dai primi byte.
+- **App mobili** (37): nell'`.apk` il manifest di Android (app di debug, backup, traffico in chiaro, componenti esportati), nell'`.ipa` l'`Info.plist` (App Transport Security) e i programmi dentro.
+- **Prove dal vivo** (38, 39): `tcv dast` / `scansioni.dast` (ZAP baseline con Docker) e `tcv fuzz` / `scansioni.fuzz` (atheris, mai con `--untrusted`, non su Windows).
+- **Sui progetti veri**: 1 risultato nuovo e giusto (la CSP `null` di THE-CORD-LITE), nessun falso allarme; il Mach-O di THE QUANT per macOS ora si legge (firmato, PIE). Non provati dal vivo su questo PC: trufflehog verificato (manderebbe i segreti ai servizi), `trivy image` e ZAP (manca Docker), atheris (non gira su Windows), APK e IPA veri (nessuno sul PC).
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (519 verdi).
+
+## [0.8.5] - 2026-12-24
+
+### In breve
+
+Gruppo 7 del piano, prima parte: precisione. Ogni risultato ha ora una fiducia, pesa secondo dove si trova (server in rete, script di sviluppo, esempi, codice morto), e un falso positivo giudicato una volta vale per tutti i progetti. Il flusso dei dati tra file per JavaScript e i framework (punti 3 e 8) arrivano con una versione successiva.
+
+- **Verdetti** (4, 5): un falso positivo confermato insegna lo schema (strumento, regola, riga di codice): lo stesso codice negli altri file e negli altri progetti diventa «probabile falso positivo», un gradino in meno con la nota del verdetto. Nuovo comando `verdetti.condivisi`.
+- **Scadenze** (6): soppressioni con `scade = "2027-03-31"` o una versione del progetto in `.tcv.toml`, e `(fino al 2027-03-31)` / `(fino alla 2.0)` nei commenti `tcv: ignore`: dopo, l'avviso torna.
+- **Codice morto** (7): un difetto dentro una funzione che nessuno chiama (vulture, senza decoratori, nome assente dagli altri file) si vede ma non conta.
+- **Esempi** (9): `examples`, `samples`, `fixtures`, `testdata`, `docs`, `demo`, `benchmarks` e i file `*.stories.*` contano come i collaudi.
+- **Fiducia** (10): alta, media o bassa per ogni risultato, da strumenti concordi, percorso dei dati, revisioni, regole rumorose; decide l'ordine del report.
+- **Esposizione** (11): un difetto di sicurezza pesa 1,5 volte in un file che risponde alla rete, la meta' in uno script di sviluppo.
+- **Server aperti** (26): nuovo strumento interno `server-aperti`: chi ascolta su tutta la rete, medium senza token, low con un controllo d'accesso o in un container. THE-QUANT e THE PC (Windows) hanno il token: low.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.8.4] - 2026-12-24
 
 ### In breve

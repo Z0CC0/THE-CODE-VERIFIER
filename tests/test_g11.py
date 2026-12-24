@@ -598,3 +598,12 @@ def test_config_mostra_i_plugin(tmp_path):
     (tmp_path / ".tcv.toml").write_text('[[plugin]]\nnome = "mio"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="comando deve essere"):
         load_config(tmp_path)
+
+
+def test_percorso_a_parole_nelle_note(tmp_path):
+    from tcv.engine import scan
+    (tmp_path / "app.py").write_text("import os\nimport sys\n\ncomando = sys.argv[1]\nos.system(comando)\n",
+                                     encoding="utf-8")
+    res = scan(tmp_path, only=["flow"], cache=False)
+    con_percorso = [f for f in res.findings if f.trace]
+    assert con_percorso and con_percorso[0].notes[0].startswith("L'input arriva")

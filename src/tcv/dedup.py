@@ -1,7 +1,8 @@
 """Merge the same problem reported by several tools.
 
 Two findings are the same problem when they point at the same file and line
-and either share at least one CWE, or come from the same tool and rule.
+and either share at least one CWE, or come from the same tool and rule, or are
+the same kind of type error found by mypy and by pyright.
 """
 
 from __future__ import annotations
@@ -30,11 +31,41 @@ def _bandit_rule(f: Finding) -> str | None:
     return f"B{m.group(1)}" if m else None
 
 
+# mypy e pyright, se partono tutti e due, trovano spesso lo stesso errore di tipo sulla stessa riga con nomi diversi:
+# la stessa famiglia sulla stessa riga e' lo stesso problema.
+_FAMIGLIE_TIPI = {
+    "attributo": {"attr-defined", "union-attr", "reportAttributeAccessIssue", "reportOptionalMemberAccess",
+                  "reportOptionalIterable", "reportOptionalCall", "reportOptionalContextManager"},
+    "argomento": {"arg-type", "reportArgumentType"},
+    "chiamata": {"call-arg", "call-overload", "reportCallIssue"},
+    "indice": {"index", "reportIndexIssue", "reportOptionalSubscript"},
+    "ritorno": {"return-value", "return", "reportReturnType"},
+    "assegnamento": {"assignment", "reportAssignmentType"},
+    "operatore": {"operator", "reportOperatorIssue", "reportOptionalOperand"},
+    "nome": {"name-defined", "reportUndefinedVariable"},
+    "ridefinito": {"no-redef", "reportRedeclaration"},
+    "sovrascrittura": {"override", "reportIncompatibleMethodOverride"},
+}
+_FAMIGLIA = {r: fam for fam, regole in _FAMIGLIE_TIPI.items() for r in regole}
+CONTROLLI_TIPI = ("mypy", "pyright")
+
+
+def famiglia_tipo(rule_id: str) -> str:
+    """Il tipo di errore di mypy o di pyright, uguale per i due strumenti (attributo, argomento, indice...)."""
+    return _FAMIGLIA.get(rule_id, rule_id)
+
+
+def _same_type_error(a: Finding, b: Finding) -> bool:
+    return {a.tool, b.tool} == set(CONTROLLI_TIPI) and famiglia_tipo(a.rule_id) == famiglia_tipo(b.rule_id)
+
+
 def _same(a: Finding, b: Finding) -> bool:
     if _same_dependency(a, b):
         return True
     if (a.path, a.line) != (b.path, b.line):
         return False
+    if _same_type_error(a, b):
+        return True
     if a.line is None and a.tool == b.tool and a.message != b.message:
         return False  # avvisi sul file intero dello stesso strumento: problemi diversi (es. guida)
     if _bandit_rule(a) and _bandit_rule(a) == _bandit_rule(b):

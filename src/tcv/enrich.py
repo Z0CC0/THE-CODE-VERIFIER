@@ -84,8 +84,10 @@ def _rule_matches(token: str, f: Finding) -> bool:
     return a == b or any(a in gruppo and b in gruppo for gruppo in EQUIVALENTI)
 
 
-def apply_inline_suppressions(findings: list[Finding], src: SourceCache) -> None:
-    """A directive on the finding's line or on the line just above it."""
+def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=None) -> None:
+    """A directive on the finding's line or on the line just above it. `(fino al 2027-03-31)` or
+    `(fino alla 2.0)` in the reason makes it expire."""
+    from tcv.scadenze import da_commento, scaduta
     for f in findings:
         if f.status is Status.SUPPRESSED or not f.line:
             continue
@@ -96,7 +98,11 @@ def apply_inline_suppressions(findings: list[Finding], src: SourceCache) -> None
             if not any(_rule_matches(tok, f) for tok in m.group(1).split(",")):
                 continue
             reason = m.group(2).strip().rstrip("*/").strip()
-            if reason:
+            scadenza = da_commento(reason) if reason else None
+            passata = scaduta(scadenza, root) if scadenza and root is not None else None
+            if passata:
+                f.notes.append(f"Commento tcv: ignore alla riga {n} {passata}: l'avviso e' tornato")
+            elif reason:
                 f.suppress(f"commento nel codice (riga {n}): {reason}")
             else:
                 f.notes.append(

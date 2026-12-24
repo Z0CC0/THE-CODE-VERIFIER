@@ -33,6 +33,7 @@ from __future__ import annotations
 import difflib
 import fnmatch
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,17 +49,21 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "semgrep": {"config", "bundled_rules"},
     "gate": {"fail_on", "only_new", "fail_on_tool_error"},
     "complexity": {"threshold"},
-    "types": {"check_untyped"},
+    "types": {"check_untyped", "pyright"},
     "dependencies": {"online", "licenze_online"},
     "tests": {"enabled", "command", "timeout"},
+    "mutation": {"enabled", "timeout"},
+    "links": {"online"},
+    "todo": {"days"},
     "cache": {"enabled", "ttl_hours", "directory"},
-    "trivy": {"misconfig"},
+    "trivy": {"misconfig", "immagini"},
+    "trufflehog": {"enabled"},
     "phpstan": {"level"},
     "flawfinder": {"minlevel"},
     "capa": {"max_mb"},
     "typescript": {"dipendenze"},
     "spotbugs": {"classes", "findsecbugs_jar"},
-    "suppress": {"rule", "reason", "path", "tool"},
+    "suppress": {"rule", "reason", "path", "tool", "scade", "expires", "fino_alla_versione", "until_version"},
     # strumenti esterni dichiarati (vedi PLUGIN.md); le chiavi le controlla tcv.plugin
     "plugin": {"nome", "descrizione", "comando", "formato", "uscita", "quando", "categoria", "gravita", "timeout",
                "codici_ok", "esegue_codice_del_progetto", "cache", "installa"},
@@ -112,12 +117,24 @@ threshold = 15
 [types]
 # mypy controlla anche le funzioni senza annotazioni di tipo (piu' errori trovati).
 check_untyped = true
+# pyright (vede errori che mypy non vede) anche se il progetto non lo configura (pyrightconfig.json, [tool.pyright]).
+# pyright = false
 
 [dependencies]
 # Interroga PyPI e npm per trovare pacchetti abbandonati, ritirati o deprecati (richiede rete).
 online = false
 # Licenze dei pacchetti non installati, chieste a deps.dev (solo nomi e versioni, come fa osv-scanner).
 # licenze_online = true
+
+[trufflehog]
+# Segreti verificati: trufflehog chiede ai servizi (GitHub, AWS, Slack...) se i segreti trovati funzionano
+# ancora. Manda loro i segreti: spento per impostazione predefinita, mai con --untrusted.
+# enabled = true
+
+[trivy]
+# Immagini Docker gia' costruite da analizzare con trivy image (pacchetti del sistema e delle librerie
+# dentro l'immagine). Serve Docker; senza, TCV lo dice e va avanti.
+# immagini = ["mia-app:latest"]
 
 [cache]
 # Riusa i risultati degli strumenti se nessun file del progetto e' cambiato (la chiave copre il contenuto di
@@ -133,6 +150,20 @@ enabled = false
 # command = ["pytest", "-q", "tests/unit"]   # default: pytest -q
 # timeout = 1800
 
+[mutation]
+# Mutation testing (mutmut per Python, Stryker per JavaScript/TypeScript): cambia il codice a piccoli passi e
+# guarda se i collaudi se ne accorgono. Esegue i collaudi del progetto tante volte: lento, e solo se sicuri.
+enabled = false
+# timeout = 3600
+
+[links]
+# lychee controlla anche i link verso internet nella documentazione (senza: solo file e ancore locali).
+online = false
+
+[todo]
+# TODO, FIXME, XXX e HACK piu' vecchi di questi giorni (data da git blame) vengono segnalati.
+days = 180
+
 # Esempio di soppressione: il motivo e' obbligatorio e compare nel report.
 # [[suppress]]
 # rule = "B608"
@@ -147,6 +178,7 @@ class Suppression:
     reason: str
     path: str | None = None  # glob, relative to project root
     tool: str | None = None  # only findings of this tool
+    scade: str | None = None  # una data (2027-03-31) o una versione del progetto (2.0): poi l'avviso torna
 
     def matches(self, rule_id: str, path: str | None, tool: str | None = None) -> bool:
         if self.tool and tool and self.tool.lower() != tool.lower():
@@ -174,6 +206,11 @@ class Config:
     tests_enabled: bool = False
     tests_command: list[str] = field(default_factory=list)
     tests_timeout: int = 1800
+    types_pyright: bool = False            # pyright anche se il progetto non lo configura
+    mutation_enabled: bool = False         # mutmut / Stryker: eseguono i collaudi del progetto
+    mutation_timeout: int = 3600
+    links_online: bool = False             # lychee anche sui link verso internet
+    todo_days: int = 180                   # eta' oltre la quale un TODO/FIXME viene segnalato
     bundled_rules: bool = True
     timeout: int = 1800
     jobs: int | None = None
@@ -182,6 +219,8 @@ class Config:
     cache_ttl_hours: float = 24.0
     cache_dir: str | None = None
     trivy_misconfig: str = "auto"          # auto: only when checkov is not installed
+    trivy_immagini: list[str] = field(default_factory=list)  # immagini Docker costruite da analizzare (trivy image)
+    trufflehog_enabled: bool = False       # segreti verificati: chiede ai servizi se funzionano ancora
     phpstan_level: int = 5
     flawfinder_minlevel: int = 2
     capa_max_mb: int = 10                  # capa legge il codice macchina: lento sui file grandi
@@ -191,6 +230,8 @@ class Config:
     plugin: list = field(default_factory=list)  # [[plugin]]: tcv.plugin.Dichiarazione, solo se il progetto e' fidato
     source: Path | None = None
     warnings: list[str] = field(default_factory=list)
+    # Strumenti chiesti per nome (--only, strumenti=...): quelli spenti di default partono lo stesso.
+    richiesti: set[str] = field(default_factory=set)
 
     def effective(self) -> dict:
         """The configuration actually used, for `tcv config` and the report."""
@@ -202,19 +243,23 @@ class Config:
             "gate": {"fail_on": self.gate_fail_on, "only_new": self.gate_only_new,
                      "fail_on_tool_error": self.gate_fail_on_tool_error},
             "complexity": {"threshold": self.complexity_threshold},
-            "types": {"check_untyped": self.types_check_untyped},
+            "types": {"check_untyped": self.types_check_untyped, "pyright": self.types_pyright},
             "dependencies": {"online": self.deps_online, "licenze_online": self.licenze_online},
             "tests": {"enabled": self.tests_enabled, "command": self.tests_command,
                       "timeout": self.tests_timeout},
+            "mutation": {"enabled": self.mutation_enabled, "timeout": self.mutation_timeout},
+            "links": {"online": self.links_online},
+            "todo": {"days": self.todo_days},
             "cache": {"enabled": self.cache_enabled, "ttl_hours": self.cache_ttl_hours,
                       "directory": self.cache_dir},
-            "trivy": {"misconfig": self.trivy_misconfig},
+            "trivy": {"misconfig": self.trivy_misconfig, "immagini": self.trivy_immagini},
+            "trufflehog": {"enabled": self.trufflehog_enabled},
             "phpstan": {"level": self.phpstan_level},
             "flawfinder": {"minlevel": self.flawfinder_minlevel},
             "capa": {"max_mb": self.capa_max_mb},
             "typescript": {"dipendenze": self.ts_dipendenze},
             "spotbugs": {"classes": self.spotbugs_classes, "findsecbugs_jar": self.spotbugs_plugin},
-            "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason}
+            "suppress": [{"rule": s.rule, "path": s.path, "tool": s.tool, "reason": s.reason, "scade": s.scade}
                          for s in self.suppressions],
             "plugin": [{"nome": d.nome, "comando": d.comando, "formato": d.formato} for d in self.plugin],
             "warnings": self.warnings,
@@ -262,6 +307,16 @@ def _str_list(value, what: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ValueError(f"{what} deve essere una lista di testi")
     return list(value)
+
+
+def _immagini(value, what: str) -> list[str]:
+    """Nomi di immagini Docker (nome:tag, registro/nome@sha256:...): niente spazi e niente '-' all'inizio, perche'
+    diventano argomenti della riga di comando."""
+    nomi = _str_list(value, what)
+    for n in nomi:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}", n):
+            raise ValueError(f"{what}: {n!r} non e' il nome di un'immagine Docker")
+    return nomi
 
 
 def read_toml(path: Path) -> dict:
@@ -312,8 +367,12 @@ def _from_dict(data: dict) -> Config:
     phpstan = data.get("phpstan", {})
     flaw = data.get("flawfinder", {})
     capa = data.get("capa", {})
+    truffle = data.get("trufflehog", {})
     ts = data.get("typescript", {})
     spot = data.get("spotbugs", {})
+    mutation = data.get("mutation", {})
+    links = data.get("links", {})
+    todo = data.get("todo", {})
     tests_cmd = tests.get("command", [])
     if isinstance(tests_cmd, str):
         tests_cmd = tests_cmd.split()
@@ -324,8 +383,10 @@ def _from_dict(data: dict) -> Config:
     for item in data.get("suppress", []):
         if not isinstance(item, dict) or "rule" not in item or not str(item.get("reason", "")).strip():
             raise ValueError(f"{CONFIG_FILENAME}: ogni [[suppress]] richiede 'rule' e 'reason'")
+        scade = item.get("scade") or item.get("expires") or item.get("fino_alla_versione") or item.get("until_version")
         sups.append(Suppression(rule=str(item["rule"]), reason=str(item["reason"]),
-                                path=item.get("path"), tool=item.get("tool")))
+                                path=item.get("path"), tool=item.get("tool"),
+                                scade=str(scade) if scade is not None else None))
     misconfig = trivy.get("misconfig", "auto")
     if misconfig not in ("auto", True, False):
         raise ValueError(f"{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false")
@@ -341,6 +402,11 @@ def _from_dict(data: dict) -> Config:
         gate_fail_on_tool_error=bool(gate.get("fail_on_tool_error", False)),
         complexity_threshold=_int(complexity.get("threshold", 15), "[complexity].threshold", 1, 1000),
         types_check_untyped=bool(types.get("check_untyped", True)),
+        types_pyright=bool(types.get("pyright", False)),
+        mutation_enabled=bool(mutation.get("enabled", False)),
+        mutation_timeout=_int(mutation.get("timeout", 3600), "[mutation].timeout", 60, 86400),
+        links_online=bool(links.get("online", False)),
+        todo_days=_int(todo.get("days", 180), "[todo].days", 1, 36500),
         deps_online=bool(deps.get("online", False)),
         licenze_online=bool(deps.get("licenze_online", True)),
         tests_enabled=bool(tests.get("enabled", False)),
@@ -353,6 +419,8 @@ def _from_dict(data: dict) -> Config:
         cache_ttl_hours=float(_int(cache.get("ttl_hours", 24), "[cache].ttl_hours", 1, 720)),
         cache_dir=cache.get("directory") or None,
         trivy_misconfig="auto" if misconfig == "auto" else ("on" if misconfig else "off"),
+        trivy_immagini=_immagini(trivy.get("immagini", []), "[trivy].immagini"),
+        trufflehog_enabled=bool(truffle.get("enabled", False)),
         phpstan_level=_int(phpstan.get("level", 5), "[phpstan].level", 0, 10),
         flawfinder_minlevel=_int(flaw.get("minlevel", 2), "[flawfinder].minlevel", 0, 5),
         capa_max_mb=_int(capa.get("max_mb", 10), "[capa].max_mb", 1, 1000),
@@ -425,6 +493,18 @@ def restrict_untrusted(cfg: Config) -> None:
     if cfg.plugin:
         ignored.append("[[plugin]]")
         cfg.plugin = []
+    if cfg.trufflehog_enabled:  # manderebbe ai servizi i segreti trovati in un progetto di altri
+        ignored.append("[trufflehog].enabled")
+        cfg.trufflehog_enabled = False
+    if cfg.trivy_immagini:      # nomi scelti dal progetto: trivy li cercherebbe in Docker o in un registro
+        ignored.append("[trivy].immagini")
+        cfg.trivy_immagini = []
+    if cfg.mutation_enabled:
+        ignored.append("[mutation]")
+        cfg.mutation_enabled = False
+    if cfg.links_online:
+        ignored.append("[links].online")
+        cfg.links_online = False
     if ignored:
-        cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice "
-                            f"o scrivono fuori dal progetto ({', '.join(ignored)})")
+        cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
+                            f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")

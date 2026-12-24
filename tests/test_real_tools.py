@@ -47,6 +47,11 @@ CSPROJ = ('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <OutputType
 CSHARP = ("using System.Security.Cryptography;\n\npublic static class A\n{\n"
           "    public static byte[] H(byte[] d) => SHA1.HashData(d);\n}\n")
 
+KUBE_DEPLOY = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  selector:\n"
+               "    matchLabels: {app: web}\n  template:\n    metadata:\n      labels: {app: web}\n    spec:\n"
+               "      containers:\n        - name: web\n          image: nginx:1.27\n"
+               "          securityContext: {privileged: true}\n")
+
 ZIZMOR_WF = ("on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
              "      - run: echo \"${{ github.event.issue.title }}\"\n")
 
@@ -84,6 +89,7 @@ CASES = {
     "dotnet": ({"App.csproj": CSPROJ, "A.cs": CSHARP}, "CA5350", "A.cs", 5),
     "pip-audit": ({"requirements.txt": "jinja2==2.10\n"}, None, "requirements.txt", None),
     "zizmor": ({".github/workflows/a.yml": ZIZMOR_WF}, "template-injection", ".github/workflows/a.yml", 6),
+    "kube-linter": ({"deploy/app.yaml": KUBE_DEPLOY}, "privileged-container", "deploy/app.yaml", None),
     "swiftlint": ({"a.swift": "let a: Any = 1\nlet b = a as! Int\n"}, "force_cast", "a.swift", 2),
     # senza classpath detekt salta le regole che vogliono i tipi (UnsafeCallOnNullableType): una che non li vuole
     "detekt": ({"src/a.kt": "fun f() {\n    System.gc()\n}\n"}, "ExplicitGarbageCollectionCall", "src/a.kt", 2),

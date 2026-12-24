@@ -1,0 +1,80 @@
+"""Soppressioni con scadenza: «ignora fino al 31/03/2027» o «fino alla versione 2.0», poi l'avviso torna.
+
+In `.tcv.toml`: `[[suppress]] ... scade = "2027-03-31"` oppure `fino_alla_versione = "2.0"`.
+Nel codice: `# tcv: ignore[B608] motivo (fino al 2027-03-31)` oppure `(fino alla 2.0)`; vale anche `scade`/`until`.
+La versione del progetto si legge da pyproject.toml, package.json, Cargo.toml o dal tag git piu' recente.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess  # nosec B404 - solo git con argomenti fissi
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+
+_DATA = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
+_IN_COMMENTO = re.compile(r"\(?\s*(?:fino\s+al(?:la)?(?:\s+versione)?|scade(?:\s+il)?|until|expires?)\s+"
+                          r"(?P<val>v?\d[\w./-]*)\s*\)?", re.I)
+
+
+def data(testo: str) -> date | None:
+    m = _DATA.search(testo)
+    if not m:
+        return None
+    try:
+        if m.group(1):
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        return date(int(m.group(6)), int(m.group(5)), int(m.group(4)))
+    except ValueError:
+        return None
+
+
+def _numeri(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v.lstrip("vV"))[:4])
+
+
+@lru_cache(maxsize=64)
+def versione_progetto(root: Path) -> str | None:
+    try:
+        import tomllib
+        for nome, chiave in (("pyproject.toml", ("project", "version")), ("Cargo.toml", ("package", "version"))):
+            p = root / nome
+            if p.is_file():
+                v = tomllib.loads(p.read_text(encoding="utf-8")).get(chiave[0], {}).get(chiave[1])
+                if isinstance(v, str):
+                    return v
+        p = root / "package.json"
+        if p.is_file():
+            v = json.loads(p.read_text(encoding="utf-8")).get("version")
+            if isinstance(v, str):
+                return v
+    except (OSError, ValueError):
+        pass
+    try:
+        res = subprocess.run(["git", "describe", "--tags", "--abbrev=0"], cwd=root, capture_output=True,  # nosec B603 B607
+                             text=True, timeout=20)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def scaduta(valore: str, root: Path, oggi: date | None = None) -> str | None:
+    """Il motivo per cui una scadenza (una data o una versione) e' passata, o None se vale ancora."""
+    d = data(valore)
+    if d is not None:
+        return f"scaduta il {d.isoformat()}" if (oggi or date.today()) > d else None
+    if not _numeri(valore):
+        return None
+    attuale = versione_progetto(root.resolve())
+    if attuale and _numeri(attuale) >= _numeri(valore):
+        return f"valeva fino alla versione {valore}, il progetto e' alla {attuale}"
+    return None
+
+
+def da_commento(motivo: str) -> str | None:
+    m = _IN_COMMENTO.search(motivo)
+    return m.group("val") if m else None

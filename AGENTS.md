@@ -37,6 +37,8 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `scansioni.verifica` | il giro completo: analizza confrontando con la volta prima, dice i 10 risultati da guardare e gli strumenti utili che mancano (`claude=true` per i verdetti di Claude) |
 | `scansioni.esegui strumenti=... confronta=true` | analizza il progetto; scrive report, risultati e storico |
 | `scansioni.esegui cambiati=HEAD` | solo i file con modifiche non committate (`cambiati=origin/main` per un ramo, `in_stage=true` per il prossimo commit) |
+| `scansioni.dast indirizzo=http://localhost:3000` | prova dal vivo un sito proprio con ZAP baseline (passiva, serve Docker); gli avvisi entrano nel report. `mostra=true` scrive solo il comando |
+| `scansioni.fuzz funzione=pacchetto.modulo:funzione secondi=60` | prova una funzione Python che legge dati con atheris (esegue il codice del progetto; non su Windows, mai con un progetto non fidato) |
 | `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi |
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
@@ -90,8 +92,15 @@ si scrive niente e non si stampa niente.
 - **Trappole di Windows**: PowerShell rompe le virgolette passate a un `.cmd`, e cmd.exe interpreta `& | < > ^ %` anche
   dentro `nome=valore`. Per liste, oggetti e valori con quei caratteri usare `--params-file` o uno script `run`.
 - `scansioni.esegui` lancia gli strumenti installati: può durare minuti. `non_fidato=true` per un progetto scaricato:
-  salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test); eslint usa
-  allora le regole di TCV invece della configurazione del progetto.
+  salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test, mutazioni);
+  eslint usa allora le regole di TCV invece della configurazione del progetto. `pyright` e `mutazioni` sono spenti di
+  default e partono solo chiesti per nome (`strumenti=pyright`, `strumenti=mutazioni`) o dalle impostazioni
+  (`pyright=true`, `mutazioni=true`); `mutazioni` esegue i collaudi centinaia di volte: chiedere prima alla persona.
+- `scansioni.esegui verifica_segreti=true` fa chiedere a trufflehog ai servizi (GitHub, AWS, Slack...) se i segreti
+  trovati funzionano ancora: li manda a quei servizi, quindi chiedere prima alla persona; con `non_fidato=true` non
+  si fa. `immagini=mia-app:latest` analizza con `trivy image` immagini Docker già costruite (senza Docker lo dice).
+- `scansioni.dast` e `scansioni.fuzz` fanno girare qualcosa (un container, il codice del progetto): solo quando la
+  persona lo chiede. Senza Docker o su Windows rispondono con un errore che dice cosa serve.
 - Gli id dei risultati sono impronte del codice: se il codice segnalato cambia, cambia l'id e il verdetto non vale più.
 - `verdetti.automatici`, `verdetti.triage`, `risultati.chiedi` e `correzioni.proponi_ai` mandano codice o dati ad
   Anthropic e costano: prima `stima=true`; serve il pacchetto `anthropic` (`pip install "the-code-verifier[ai]"`) e
@@ -104,7 +113,7 @@ si scrive niente e non si stampa niente.
 - `strumenti.scarica` scarica programmi che poi TCV esegue: chiedere prima alla persona. Controlla l'impronta di
   GitHub e non serve essere amministratore; con `--dry-run` scarica e controlla senza installare.
 - **Non sono comandi** (serve una persona): installare gli strumenti di sistema (`tcv setup` con winget, brew o pip
-  chiede conferma per ognuno) e guardare `tcv-report/report.html` nel browser.
+  chiede conferma per ognuno), guardare `tcv-report/report.html` nel browser e usare la finestra (`tcv finestra`).
 
 ### Domande sui dati (`py`)
 
@@ -152,7 +161,19 @@ Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, n
 
 ## Scelte di questo programma
 
-THE CODE VERIFIER non ha una finestra: i sottocomandi classici (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`)
+La finestra (`tcv finestra`, in Rust e Slint nella cartella `finestra/`, un eseguibile a parte come permette la 2.19)
+non ha logica sua: ogni bottone lancia un comando del registro con `tcv exec <comando> --json` (le letture con
+`tcv run - --json`, che non taglia), la tabella dei bottoni e' `BOTTONI` in `finestra/src/bottoni.rs`, e non scrive
+file da sola. Una volta al secondo guarda la firma (misura e ora) di `progetti.json` e dei file di stato di ogni
+progetto (la tabella qui sopra, piu' l'hook Git del progetto scelto) e si rilegge se cambiano: non di tutti i file
+della cartella, perche' la cartella dei dati e' il progetto, con migliaia di file e a volte in rete. Prima di un
+comando non serve rileggere: ogni comando e' un processo nuovo di tcv che legge lo stato dal disco; dopo, la finestra
+rilegge la vista e la firma riparte. Due cose da sapere: la verifica di tutti dalla finestra lancia `progetti.verifica
+progetto=<id>` un progetto alla volta (per mostrare l'avanzamento e fermarsi dopo quello in corso), quindi lascia un
+evento per progetto invece di uno solo; e per i progetti con i report fuori dalla loro cartella usa come `--data`
+la cartella `dati` di `progetti.read` (risultati, verdetti, scansioni) e la cartella del progetto per impostazioni
+e correzioni. I verdetti salvati in `dati` valgono alla verifica successiva del progetto.
+I sottocomandi classici (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`, `tcv finestra`)
 restano per le persone e la CI, e quelli che cambiano dati passano dagli stessi comandi del registro. Il controllo
 da fuori di THE COMMAND (`conformance/check.py`) trova in `conformance.json` solo il nome del programma: nessuna
 area di TCV si crea dal terminale su una cartella vuota (i risultati nascono da una scansione). In più: i

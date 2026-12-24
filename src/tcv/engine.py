@@ -166,7 +166,8 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
          progress=None, jobs: int | None = None, baseline_path: Path | None = None,
          untrusted: bool = False, cache: bool | None = None, timeout: int | None = None,
          cfg: Config | None = None, changed: str | None = None, staged: bool = False,
-         files: list[str] | None = None) -> ScanResult:
+         files: list[str] | None = None, verifica_segreti: bool = False,
+         immagini: list[str] | None = None) -> ScanResult:
     """Run the tools and post-process the findings.
 
     Settings: defaults < .tcv.toml < TCV_* variables < the arguments given here.
@@ -186,6 +187,16 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
         cfg.cache_enabled = cache
     if timeout is not None:
         cfg.timeout = timeout
+    richieste = []
+    if verifica_segreti:  # trufflehog manda i segreti ai servizi: mai per un progetto non fidato
+        if cfg.untrusted:
+            richieste.append("verifica dei segreti non fatta: il progetto non e' fidato (--untrusted)")
+        else:
+            cfg.trufflehog_enabled = True
+    if immagini:
+        from tcv.config import _immagini
+        cfg.trivy_immagini = _immagini(immagini, "--immagini")
+    cfg.richiesti = set(only or [])  # chiesti per nome: partono anche quelli spenti di default (pyright, mutazioni)
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
     if changed or staged or files is not None:
@@ -198,7 +209,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
                 f for f in baseline_data.get("findings", []) if f.get("path") in (ctx.changed or set())]}
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     tools = select_tools(only, skip)
-    warnings = list(cfg.warnings)
+    warnings = list(cfg.warnings) + richieste
     known = {t.name for t in all_tools()}
     for name in cfg.disable:
         if name not in known:
@@ -225,13 +236,21 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     src = SourceCache(ctx)
     findings = [f for r in runs for f in r.findings if not fuori_analisi(f.path, cfg.exclude)]
     findings = triage(findings, ctx, cfg)
-    apply_inline_suppressions(findings, src)
+    apply_inline_suppressions(findings, src, root)
     findings = deduplicate(findings)
     if ctx.changed is not None:
         findings = [f for f in findings if touches_changed(f, ctx.changed)]
     attach_snippets(findings, src)
     assign_fingerprints(findings, src)
     applied = apply_reviews(findings, load_reviews(root))
+    from tcv.precisione import applica_condivisi, calcola_fiducia
+    applica_condivisi(findings, src, root.resolve().name)
+    calcola_fiducia(findings)
+    from tcv.percorsi import spiega_risultato
+    for f in findings:  # il percorso dei dati in una frase, prima delle altre note
+        frase = spiega_risultato({"trace": f.trace, "rule_id": f.rule_id, "cwe": f.cwe}) if f.trace else None
+        if frase and frase not in f.notes:
+            f.notes.insert(0, frase)
     diff = compare(findings, baseline_data, str(baseline_path)) if baseline_data else None
     info = {"base": ctx.changed_base, "files": len(ctx.scan_files)} if ctx.changed is not None else None
     return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,

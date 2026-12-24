@@ -290,7 +290,7 @@ def cmd_fuzz(args) -> int:
 
 def cmd_api(args) -> int:
     params = {"schema": args.schema, "esempi": args.esempi, "minuti": args.minuti, "remoto": args.remoto,
-              "mostra": args.mostra}
+              "mostra": args.mostra, "solo_lettura": args.solo_lettura}
     if args.indirizzo:
         params["indirizzo"] = args.indirizzo
     return _dinamica(args, "scansioni.api", params)
@@ -1112,6 +1112,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--esempi", type=int, default=50, help="richieste per operazione (default 50)")
     ap.add_argument("--minuti", type=int, default=5, help="tempo massimo (default 5)")
     ap.add_argument("--remoto", action="store_true", help="permette un indirizzo che non e' questo computer")
+    ap.add_argument("--solo-lettura", action="store_true",
+                    help="solo richieste GET: nessuna prova puo' creare, cambiare o cancellare dati")
     ap.add_argument("--mostra", action="store_true", help="mostra il comando senza lanciarlo")
     ap.set_defaults(func=cmd_api)
 

@@ -91,3 +91,11 @@ def test_modifiche_ai_con_rientro_sbagliato():
     doppio = "    a = 1\nb\n    a = 1\n"
     with pytest.raises(ValueError, match="non c'e'"):
         applica_modifiche(doppio, [{"vecchio": "a = 1 ", "nuovo": "a = 2"}])
+
+
+def test_prova_api_solo_lettura(tmp_path):
+    from pathlib import Path
+    from tcv import dinamica
+    cmd = dinamica.comando_api("st", "http://127.0.0.1:8000/openapi.json", None, 5, Path("x"), solo_lettura=True)
+    assert cmd[-2:] == ["--include-method", "GET"]
+    assert "--include-method" not in dinamica.comando_api("st", "http://127.0.0.1:8000/openapi.json", None, 5, Path("x"))

@@ -1167,11 +1167,12 @@ def _scansioni_api(ctx, p):
         raise ErroreComando(f"scansioni.api: {parametro}: given {_json(p.get(parametro))}, accepted: {exc}",
                             parametro) from None
     if p.get("mostra"):
-        cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path("<cartella provvisoria>"))
+        cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path("<cartella provvisoria>"),
+                                   bool(p.get("solo_lettura")))
         return {"text": "mostrato comando " + " ".join(cmd) + ": niente lanciato", "data": {"comando": cmd}}
     try:
         run_, findings = dinamica.api(ctx.dati, p["schema"], p.get("indirizzo"), esempi, minuti,
-                                      bool(p.get("remoto")))
+                                      bool(p.get("remoto")), solo_lettura=bool(p.get("solo_lettura")))
     except dinamica.ErroreDinamica as exc:
         raise ErroreComando(f"scansioni.api: {exc}") from None
     return _dinamica_nel_report(ctx, "scansioni.api", run_, findings, None,
@@ -2056,6 +2057,8 @@ definisci("scansioni.api", summary="prova un'API in funzione dal suo schema Open
               "esempi": {"type": "integer", "help": "richieste costruite per operazione (default 50, da 1 a 1000)"},
               "minuti": {"type": "integer", "help": "tempo massimo (default 5, da 1 a 60)"},
               "remoto": {"type": "boolean", "help": "permette un indirizzo che non e' questo computer"},
+              "solo_lettura": {"type": "boolean",
+                               "help": "solo richieste GET: nessuna prova puo' creare, cambiare o cancellare dati"},
               "mostra": {"type": "boolean", "help": "mostra il comando che lancerebbe, senza lanciarlo"},
           },
           example={"schema": "http://127.0.0.1:8000/openapi.json", "mostra": True}, run=_scansioni_api,

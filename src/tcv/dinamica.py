@@ -342,12 +342,15 @@ def controlla_api(schema: str, indirizzo: str | None, esempi: int, minuti: int, 
     return schema
 
 
-def comando_api(exe: str, schema: str, indirizzo: str | None, esempi: int, cartella: Path) -> list[str]:
+def comando_api(exe: str, schema: str, indirizzo: str | None, esempi: int, cartella: Path,
+                solo_lettura: bool = False) -> list[str]:
     cmd = [exe, "run", schema, "--checks", "all", "--max-examples", str(esempi),
            "--phases", "examples,coverage,fuzzing,stateful", "--report", "junit", "--report-dir", str(cartella),
            "--no-color"]
     if indirizzo:
         cmd += ["--url", indirizzo]
+    if solo_lettura:  # solo GET: nessuna richiesta di prova puo' creare, cambiare o cancellare dati
+        cmd += ["--include-method", "GET"]
     return cmd
 
 
@@ -391,7 +394,8 @@ def schemathesis() -> str | None:
 
 
 def api(root: Path, schema: str, indirizzo: str | None = None, esempi: int = 50, minuti: int = 5,
-        remoto: bool = False, untrusted: bool = False, runner=None) -> tuple[ToolRun, list[Finding]]:
+        remoto: bool = False, untrusted: bool = False, runner=None,
+        solo_lettura: bool = False) -> tuple[ToolRun, list[Finding]]:
     """Schemathesis sullo schema OpenAPI di un'API gia' in funzione."""
     from tcv.config import load_config
 
@@ -409,7 +413,8 @@ def api(root: Path, schema: str, indirizzo: str | None = None, esempi: int = 50,
     inizio = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tcv-api-") as tmp:
         cartella = Path(tmp)
-        res = (runner or run)(comando_api(exe, schema_da_usare, indirizzo, esempi, cartella), cwd=root,
+        res = (runner or run)(comando_api(exe, schema_da_usare, indirizzo, esempi, cartella, solo_lettura),
+                              cwd=root,
                               timeout=minuti * 60)
         rapporti = sorted(cartella.glob("junit*.xml"))
         if res.timed_out and not rapporti:
@@ -422,7 +427,8 @@ def api(root: Path, schema: str, indirizzo: str | None = None, esempi: int = 50,
         findings = parse_api(rapporti[-1].read_text(encoding="utf-8", errors="replace"), dove)
     operazioni = re.search(r"Tested: (\d+)", res.stdout or "")
     quante = f", {operazioni.group(1)} operazioni" if operazioni else ""
-    return ToolRun("api", ToolState.OK, f"Schemathesis su {dove}{quante}, {esempi} esempi per operazione",
+    sola = ", solo richieste GET" if solo_lettura else ""
+    return ToolRun("api", ToolState.OK, f"Schemathesis su {dove}{quante}, {esempi} esempi per operazione{sola}",
                    findings, time.monotonic() - inizio, first_line(run([exe, "--version"], timeout=30).stdout)
                    if runner is None else "schemathesis"), findings
 

@@ -115,7 +115,155 @@ def analizza_py(rel: str, testo: str, albero: ast.Module | None = None) -> list[
         if hash_e_dati and _ha_password(hash_e_dati[1]):
             out.append(_password_veloce(rel, nodo.lineno, hash_e_dati[0], _ha_sale(hash_e_dati[1])))
     out += _random_py(rel, albero, alias)
+    out += _confronti_py(rel, albero)
     return out
+
+
+# --------------------------------------------------- confronto non costante
+# un valore segreto confrontato con == / !=: il confronto si ferma al primo carattere diverso, e dal tempo della
+# risposta si indovina il valore giusto un carattere alla volta. Conta davvero per firme HMAC e token d'accesso
+# confrontati con quello che manda chi chiama; per non scattare a vuoto (token di un parser, firma di una funzione,
+# impronta di un file) serve anche che la funzione parli di richieste, intestazioni, HMAC o segreti.
+_NOME_CONFRONTO = re.compile(r"(?i)(?<![a-z])(?:signature|sig|firma|hmac|mac|digest|token(?!iz)|secret|segreto|"
+                             r"api_?key|apikey|"
+                             r"auth_?key|access_?key|csrf|xsrf|otp|password_?hash|hashed_?password|pw_?hash)(?![a-z])")
+_NOME_NO = re.compile(r"(?i)(?:^|_)(?:ids?|idx|index|indices|type|types|kind|count|len|length|num|name|names|start|end|"
+                      r"pos|position|limit|max|min|size|list|set|map|cls|class|class_|text|str|char|format|algo|"
+                      r"algorithm|method|version|header_name|field|key_name|url|path|file|dir|var|env|env_var|label|"
+                      r"prefix|suffix)$|^(?:n|num|max|min)_"
+                      r"|tokens$|_tokens_")
+_FIRMA = re.compile(r"(?i)(?<![a-z])(?:signature|sig|firma|hmac|mac)(?![a-z])")
+# da dove viene almeno uno dei due valori confrontati: dati di chi chiama, un HMAC, un segreto della configurazione.
+# Senza, "firma" e "signature" sono quasi sempre impronte per accorgersi di un cambiamento (cartella, file, cache).
+_FONTE = re.compile(r"(?i)\brequest\b|\breq\b|headers?\b|getheader|cookies?\b|\bquery\b|\bbody\b|\bparams\b|"
+                    r"\bargs\b|\bform\b|get_json|\bhmac\b|createHmac|getenv|environ|process\.env|settings\b|"
+                    r"\bconfig\b|webhook|secret|segreto|authoriz|bearer")
+_CONTESTO = re.compile(r"(?i)hmac|hashlib|headers?\b|request|authoriz|bearer|webhook|environ|getenv|settings|jwt|"
+                       r"secrets\.|verify|verific|auth|x-hub|x-signature|stripe|svix|req\.|createHmac|timingSafeEqual|"
+                       r"process\.env|cookie|session")
+
+
+def _snake(nome: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", nome).lower()
+
+
+def _nome_segreto(nome: str | None) -> bool:
+    """L'ultimo pezzo del nome parla di una firma o di un segreto (non di un id, un conteggio, un tipo...)."""
+    pezzi = [p for p in re.split(r"[.\[\]'\"\s]+", nome or "") if p]
+    if not pezzi:
+        return False
+    ultimo = _snake(pezzi[-1])
+    return bool(_NOME_CONFRONTO.search(ultimo)) and not _NOME_NO.search(ultimo)
+
+
+def _confronto_finding(rel: str, riga_: int, nome: str, js: bool, firma: bool) -> Finding:
+    meglio = "crypto.timingSafeEqual (su due Buffer della stessa lunghezza)" if js else "hmac.compare_digest"
+    return Finding(tool="crittografia", rule_id="confronto-non-costante", severity=Severity.MEDIUM if firma else
+                   Severity.LOW, category=Category.SECURITY, path=rel, line=riga_, cwe=["CWE-208"],
+                   message=f"{nome} confrontato con {'===' if js else '=='}: il confronto si ferma al primo carattere "
+                           "diverso, e dal tempo della risposta si puo' indovinare il valore giusto un pezzo alla volta. "
+                           f"Usare {meglio}")
+
+
+def _py_valore_semplice(n: ast.AST) -> bool:
+    """Una costante, None, una chiamata a len/type/bool o un confronto di tipo: il confronto non riguarda il segreto."""
+    if isinstance(n, ast.Constant) or (isinstance(n, ast.UnaryOp) and isinstance(n.operand, ast.Constant)):
+        return True
+    if isinstance(n, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.JoinedStr)):
+        return True
+    return isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("len", "type", "bool", "int",
+                                                                                      "id", "hash", "str")
+
+
+def _py_nome_lato(n: ast.AST) -> str | None:
+    if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str):
+        return n.slice.value
+    if isinstance(n, ast.Call):
+        # headers.get("X-Signature"), os.getenv("API_TOKEN"): conta la chiave letta
+        if isinstance(n.func, (ast.Attribute, ast.Name)) and py_nome(n.func) and \
+                py_nome(n.func).split(".")[-1] in ("get", "pop", "getenv", "getheader", "get_header"):  # type: ignore[union-attr]
+            return str(n.args[0].value) if n.args and isinstance(n.args[0], ast.Constant) else None
+        # get_token(): conta il nome della funzione, ma solo senza argomenti (inspect.signature(f) non e' un segreto)
+        return py_nome(n.func) if not n.args and not n.keywords else None
+    return py_nome(n)
+
+
+def _confronti_py(rel: str, albero: ast.Module) -> list[Finding]:
+    out: list[Finding] = []
+    contesto_modulo = _contesto_py(albero)
+
+    valori_modulo = _valori_py(albero)
+
+    def fonte(lato: ast.AST, valori: dict[str, list[ast.AST]]) -> bool:
+        """Il lato, o cio' che e' stato assegnato ai nomi che usa (fino a due passi), viene da una richiesta, da
+        un HMAC o dalla configurazione."""
+        visti: set[str] = set()
+        da_guardare: list[ast.AST] = [lato]
+        for _ in range(3):
+            prossimi: list[ast.AST] = []
+            for n in da_guardare:
+                if _FONTE.search(ast.unparse(n)):
+                    return True
+                for nome in (x.id for x in ast.walk(n) if isinstance(x, ast.Name)):
+                    if nome not in visti:
+                        visti.add(nome)
+                        prossimi += valori.get(nome, []) or valori_modulo.get(nome, [])
+            da_guardare = prossimi
+        return False
+
+    valori_correnti: list[dict[str, list[ast.AST]]] = [valori_modulo]
+
+    def visita(nodo: ast.AST, contesto: bool) -> None:
+        for figlio in ast.iter_child_nodes(nodo):
+            if isinstance(figlio, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                valori_correnti.append(_valori_py(figlio))
+                visita(figlio, _contesto_py(figlio))
+                valori_correnti.pop()
+                continue
+            if isinstance(figlio, ast.Assert):
+                continue
+            if isinstance(figlio, ast.Compare) and len(figlio.ops) == 1 and isinstance(figlio.ops[0], (ast.Eq, ast.NotEq)):
+                a, b = figlio.left, figlio.comparators[0]
+                if not (_py_valore_semplice(a) or _py_valore_semplice(b)):
+                    nome = next((x for x in (_py_nome_lato(a), _py_nome_lato(b)) if _nome_segreto(x)), None)
+                    corto = nome.split(".")[-1] if nome else ""
+                    firma = bool(_FIRMA.search(_snake(corto)))
+                    # una firma basta che il file parli di HMAC o richieste; un token serve che lo faccia la funzione
+                    if nome and (contesto or (firma and contesto_modulo)) and \
+                            (fonte(a, valori_correnti[-1]) or fonte(b, valori_correnti[-1])):
+                        out.append(_confronto_finding(rel, figlio.lineno, corto, False, firma))
+            visita(figlio, contesto)
+
+    visita(albero, contesto_modulo)
+    return out
+
+
+def _valori_py(nodo: ast.AST) -> dict[str, list[ast.AST]]:
+    """I valori assegnati a ogni nome nella funzione (o nel modulo), senza entrare nelle funzioni dentro."""
+    valori: dict[str, list[ast.AST]] = {}
+    da_fare = list(ast.iter_child_nodes(nodo))
+    while da_fare:
+        n = da_fare.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+            for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                for x in ast.walk(t):
+                    if isinstance(x, ast.Name):
+                        valori.setdefault(x.id, []).append(n.value)
+        da_fare += ast.iter_child_nodes(n)
+    return valori
+
+
+def _contesto_py(nodo: ast.AST) -> bool:
+    """La funzione (o il modulo) parla di richieste, intestazioni, HMAC o segreti."""
+    for n in ast.walk(nodo):
+        testo = n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else \
+            n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) and len(n.value) < 60 else \
+            n.name if isinstance(n, ast.alias) else None
+        if testo and _CONTESTO.search(testo):
+            return True
+    return False
 
 
 def _oggetti_hash(albero: ast.Module, alias: dict[str, str]) -> dict[str, str]:
@@ -331,6 +479,7 @@ def analizza_js(rel: str, testo: str) -> list[Finding]:
         out.append(_ecb(rel, riga(codice, m.start())))
     _js_cryptojs(rel, codice, costanti, out)
     _js_password(rel, codice, out)
+    _js_confronti(rel, codice, out)
     for m in re.finditer(r"\bMath\s*\.\s*random\s*\(\s*\)", codice):
         nome = _nome_di(codice, m.start())
         if nome and _segreto(nome):
@@ -377,6 +526,41 @@ def _js_password(rel: str, codice: str, out: list[Finding]) -> None:
             out.append(_password_veloce(rel, riga(codice, m.start()), algoritmo, "salt" in dati.lower()))
 
 
+_LATO_JS = r"(?:[A-Za-z_$][\w$]*(?:\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*|\[\s*['\"`][\w-]+['\"`]\s*\])*(?:\(\s*\))?)"
+_CONFRONTO_JS = re.compile(rf"(?<![\w$.'\"`])({_LATO_JS})\s*(===?|!==?)\s*({_LATO_JS})(?![\w$(.\[])")
+_SEMPLICE_JS = re.compile(r"^(?:null|undefined|true|false|NaN|this|typeof)$|\.length$|^\d")
+
+
+def _js_confronti(rel: str, codice: str, out: list[Finding]) -> None:
+    """Firme e token confrontati con === / ==, in un file che parla di richieste, HMAC o segreti."""
+    if not _CONTESTO.search(codice):
+        return
+    for m in _CONFRONTO_JS.finditer(codice):
+        a, b = m.group(1), m.group(3)
+        if _SEMPLICE_JS.search(a) or _SEMPLICE_JS.search(b) or codice[max(0, m.start() - 7):m.start()].rstrip() \
+                .endswith("typeof"):
+            continue
+        nome = next((x for x in (a, b) if _nome_segreto(re.sub(r"\(\s*\)$|\?", "", x))), None)
+        if not nome:
+            continue
+        # la funzione intorno (le righe prima) deve parlare di richieste, HMAC o segreti, e almeno uno dei due valori
+        # deve venire da li': scritto nel confronto o nell'assegnazione della variabile
+        intorno = codice[max(0, codice.rfind("\n", 0, max(0, m.start() - 2500))):m.end()]
+        if not _CONTESTO.search(intorno):
+            continue
+        origini = [a, b]
+        for lato in (a, b):
+            radice = re.fullmatch(r"[A-Za-z_$][\w$]*", lato)  # solo un nome da solo: di obj.prop non conta obj
+            if radice:
+                origini += [x.group(1) for x in re.finditer(
+                    rf"\b(?:const|let|var)\s+(?:\{{[^}}]*\b{re.escape(radice.group())}\b[^}}]*\}}|"
+                    rf"{re.escape(radice.group())})\s*=\s*([^;\n]+)", intorno)]
+        if not any(_FONTE.search(x) for x in origini):
+            continue
+        corto = re.split(r"[.\[\]'\"`?]+", re.sub(r"\(\s*\)$", "", nome).strip(".[]'\"`"))[-1]
+        out.append(_confronto_finding(rel, riga(codice, m.start()), corto, True, bool(_FIRMA.search(_snake(corto)))))
+
+
 def _uno_per_riga(out: list[Finding]) -> list[Finding]:
     """Un risultato per regola e riga: la stessa chiamata puo' essere trovata da due espressioni."""
     visti: set[tuple] = set()
@@ -391,8 +575,8 @@ def _uno_per_riga(out: list[Finding]) -> list[Finding]:
 class Crittografia(Tool):
     name = "crittografia"
     description = ("Interno: chiavi e IV scritti nel codice, modalita' ECB, password con hash veloci o senza sale, "
-                   "random e Math.random per token e segreti (Python, JavaScript, TypeScript), controllo dei "
-                   "certificati spento in Node")
+                   "random e Math.random per token e segreti, firme e token confrontati con == (Python, "
+                   "JavaScript, TypeScript), controllo dei certificati spento in Node")
     builtin = True
     cacheable = True
 
@@ -412,5 +596,5 @@ class Crittografia(Tool):
 
 
 _INTERESSA = re.compile(r"Cipher|cipher|hashlib|createHash|CryptoJS|MODE_ECB|Fernet|AESGCM|random|md5|sha1|sha256"
-                        r"|rejectUnauthorized|NODE_TLS_REJECT|strictSSL|checkServerIdentity|secureProtocol|minVersion",
-                        re.I)
+                        r"|rejectUnauthorized|NODE_TLS_REJECT|strictSSL|checkServerIdentity|secureProtocol|minVersion"
+                        r"|signature|hmac|token|secret|api_?key|digest", re.I)

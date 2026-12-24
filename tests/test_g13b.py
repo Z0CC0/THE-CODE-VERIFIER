@@ -387,3 +387,58 @@ Invoke-RestMethod https://nas.locale/api -SkipCertificateCheck:$false
 [Net.ServicePointManager]::SecurityProtocol = 'Ssl3, Tls12'"""
     out = sorted((f.rule_id, f.line) for f in analizza("a.ps1", codice))
     assert out == [("ps-certificati", 1), ("ps-tls-vecchio", 3), ("ps-tls-vecchio", 6)]
+
+
+# ------------------------------------------------------------------ confronto non costante (punto 5)
+def test_confronto_non_costante_python():
+    import ast
+
+    from tcv.tools.crittografia import analizza_py
+    codice = '''
+import hmac, hashlib, inspect
+def webhook(request):
+    firma = request.headers["X-Hub-Signature-256"]
+    atteso = "sha256=" + hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
+    if firma != atteso:
+        return 401
+    if request.headers.get("X-Api-Key") != settings.API_KEY:
+        return 401
+    if token_type == "bearer" or len(token) == 32 or token is None:
+        pass
+def cartella(percorso):
+    signature = folder_signature(percorso)
+    if signature == self.signature:
+        return
+def uguali(f, g):
+    return inspect.signature(f) == inspect.signature(g)
+def parser(tokens):
+    for token in tokens:
+        if token == next_token:
+            pass
+def carica(riga):
+    chiave, _, valore = riga.partition("=")
+    if chiave.strip() == _API_KEY_VAR:
+        pass
+'''
+    out = sorted((f.line, f.severity) for f in analizza_py("a.py", codice, ast.parse(codice))
+                 if f.rule_id == "confronto-non-costante")
+    assert out == [(6, Severity.MEDIUM), (8, Severity.LOW)]
+
+
+def test_confronto_non_costante_js():
+    from tcv.tools.crittografia import analizza_js
+    codice = """
+const crypto = require('crypto')
+const state = { settings: null, signature: '' }
+app.post('/hook', (req, res) => {
+  const sig = req.headers['x-signature']
+  const expected = crypto.createHmac('sha256', SECRET).update(req.rawBody).digest('hex')
+  if (sig !== expected) return res.sendStatus(401)
+  if (req.query.token === process.env.TOKEN) ok()
+  if (typeof token === 'string' || token.length === 32 || signature === null) x()
+  if (tokenType === 'Bearer') x()
+  if (store.folderSignature() === state.signature) x()
+})
+"""
+    out = sorted((f.line, f.severity) for f in analizza_js("a.js", codice) if f.rule_id == "confronto-non-costante")
+    assert out == [(7, Severity.MEDIUM), (8, Severity.LOW)]

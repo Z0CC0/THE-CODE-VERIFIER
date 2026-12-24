@@ -206,3 +206,31 @@ tls.connect({ host, port: 443, minVersion: "TLSv1" })
 corretto = '''
 tls.connect({ host, port: 443, minVersion: "TLSv1.2" })
 '''
+
+[confronto-non-costante]
+titolo = "Firma o token confrontati con == (confronto non a tempo costante)"
+significa = """
+Una firma (HMAC di un webhook), un token o una chiave d'accesso vengono confrontati con == o === con il valore
+che manda chi chiama. TCV lo segnala solo se uno dei due valori viene da una richiesta, da un HMAC o dalla
+configurazione: una "firma" usata come impronta di una cartella o di un file non e' un segreto e non conta.
+"""
+perche = """
+== si ferma al primo carattere diverso: una risposta con il primo carattere giusto arriva un po' dopo di una
+con il primo sbagliato. Misurando tante richieste si indovina il valore un carattere alla volta, senza
+conoscere il segreto. In rete la differenza e' piccola ma misurabile, e il rimedio costa una riga.
+"""
+correggi = """
+In Python usare hmac.compare_digest(a, b) (con due str o due bytes). In Node usare crypto.timingSafeEqual su due
+Buffer, controllando prima che abbiano la stessa lunghezza (altrimenti lancia un errore).
+"""
+linguaggio = "python"
+sbagliato = '''
+atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
+if request.headers["X-Signature"] != atteso:
+    return Response(status_code=401)
+'''
+corretto = '''
+atteso = hmac.new(SEGRETO, request.body, hashlib.sha256).hexdigest()
+if not hmac.compare_digest(request.headers.get("X-Signature", ""), atteso):
+    return Response(status_code=401)
+'''

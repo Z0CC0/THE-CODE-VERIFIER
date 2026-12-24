@@ -121,7 +121,9 @@ def plan(only: list[str] | None = None) -> list[Step]:
             continue
         pkgs = dict(PACKAGES.get(tool.name, {}))
         if download.available(tool.name):
-            pkgs[DOWNLOAD] = f"github.com/{download.CATALOG[tool.name].repo}"
+            fonte = download.CATALOG[tool.name]
+            pkgs[DOWNLOAD] = (f"powershellgallery.com/{fonte.galleria}" if fonte.galleria
+                              else f"github.com/{fonte.repo}")
         step = Step(tool.name, None, None, None, tool.install_hint())
         for manager in MANAGERS[os_name]:
             if manager in pkgs:
@@ -215,7 +217,9 @@ def _npm_aparte(tool: str, pacchetti: str, runner) -> str:
 
 
 def _download(tool: str) -> str:
-    print(f"\nScarico {tool} da github.com/{download.CATALOG[tool].repo} ...", flush=True)
+    fonte = download.CATALOG[tool]
+    print(f"\nScarico {tool} da {'powershellgallery.com/' + fonte.galleria if fonte.galleria else 'github.com/' + fonte.repo}"
+          " ...", flush=True)
     try:
         info = download.install(tool)
     except download.DownloadError as exc:

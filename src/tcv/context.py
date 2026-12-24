@@ -17,7 +17,7 @@ DEFAULT_EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", ".env",
     "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox",
     "target", "dist", "build", ".idea", ".vscode", "site-packages",
-    "tcv-report",
+    "tcv-report", "release",  # release: dove electron-builder e simili mettono i programmi costruiti
 }
 
 LANGUAGE_BY_EXT = {

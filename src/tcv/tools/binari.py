@@ -17,6 +17,7 @@ runtime (GetProcAddress) e non importarle. Per leggere il codice macchina c'e' l
 
 from __future__ import annotations
 
+import re
 from pathlib import Path, PurePosixPath
 
 from tcv.binari import leggi, testi
@@ -64,6 +65,10 @@ def analizza(rel: str, dati: bytes) -> list[Finding]:
         out.append(_f(rel, "binario-protezioni", f"{chi}: protezioni spente: {', '.join(spente)}"
                       + (" (gli attacchi alla memoria diventano piu' facili: si attivano con le opzioni del "
                          "compilatore e del linker)" if gravi else ""), sev, cwe=["CWE-693"]))
+    if b.formato == "pe" and re.search(rb"requestedExecutionLevel\s+level=[\"']requireAdministrator", dati):
+        out.append(_f(rel, "binario-amministratore", f"{chi} chiede sempre i permessi di amministratore (manifest "
+                      "requireAdministrator): ogni suo difetto vale per tutto il computer; chiederli solo quando servono",
+                      Severity.INFO, cwe=["CWE-250"]))
     if b.formato == "pe" and b.tipo == "eseguibile" and not b.firmato:
         out.append(_f(rel, "binario-non-firmato", f"{chi} senza firma digitale: chi lo scarica non puo' "
                       "verificare chi l'ha fatto e Windows lo segnala (SmartScreen)", Severity.LOW,

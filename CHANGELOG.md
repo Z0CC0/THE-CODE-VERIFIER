@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [0.8.1] - 2026-12-24
+
+### In breve
+
+Gruppo 3 del piano: THE PC per Windows e i progetti locali. TCV controlla le app Electron, gli script PowerShell (anche con PSScriptAnalyzer di Microsoft) e il codice C# senza compilarlo; segue le cartelle locali e quelle del Mac senza scrivere niente dentro. Nel cruscotto entrano THE PC (Windows) e ATLAS-brain del Mac.
+
+- **Electron** (18): nuovo strumento interno `electron`. Sulle 5 app Electron della cartella HUB le impostazioni delle finestre sono a posto; restano da guardare due `openExternal` e un preload in THE MACRO.
+- **PowerShell** (22): strumento interno `powershell` (scarica-ed-esegui, Defender, firewall, UAC, certificati, password) e `psscriptanalyzer`, scaricato dal PowerShell Gallery controllando l'impronta SHA-512.
+- **C#** (53, 34): strumento interno `csharp`: deserializzazione pericolosa, certificati, SQL, async void, Task bloccati, catch vuoti, e le DLL non di sistema caricate per nome (P/Invoke, LoadLibrary).
+- **Windows** (35): i programmi che chiedono sempre i permessi di amministratore (manifest requireAdministrator).
+- **Progetti locali** (84): per le cartelle aggiunte da ora report e storico stanno nella cartella di TCV, non nel progetto; le cartelle in rete (il Mac) si analizzano da una copia locale provvisoria.
+- **Cloni** (91): un progetto GitHub si clona partendo da un clone che hai gia' (meno rete, meno tempo).
+- **Corretto**: i risultati dentro le cartelle escluse (node_modules, build, `release/` delle app costruite...) non contano piu' anche per gli strumenti che guardano tutti i file da soli, come gitleaks.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC.
+
 ## [0.7.9] - 2026-12-24
 
 ### In breve

@@ -47,6 +47,7 @@ class Source:
     binary: str                           # nome dell'eseguibile, senza .exe
     needs: str | None = None              # programma che serve per farlo girare (java, php)
     prerelease: bool = False              # anche le versioni di prova (detekt: la stabile non ha l'impronta)
+    galleria: str | None = None           # modulo del PowerShell Gallery (impronta SHA-512 nel feed)
 
 
 SYSTEMS = [(o, a) for o in ("windows", "linux", "macos") for a in ("x64", "arm64")]
@@ -141,6 +142,8 @@ CATALOG: dict[str, Source] = {
         ("macos", "x64"): r"actionlint_[\d.]+_darwin_amd64\.tar\.gz",
         ("macos", "arm64"): r"actionlint_[\d.]+_darwin_arm64\.tar\.gz",
     }, "actionlint"),
+    "psscriptanalyzer": Source("PowerShell/PSScriptAnalyzer", _everywhere(r".*"), "PSScriptAnalyzer.psd1",
+                               galleria="PSScriptAnalyzer"),
     "swiftlint": Source("realm/SwiftLint", {
         ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
         ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",
@@ -232,9 +235,43 @@ def _get(url: str, accept: str = "application/octet-stream") -> bytes:
     return data
 
 
+GALLERIA = "https://www.powershellgallery.com/api/v2/"
+
+
+def _da_galleria(tool: str, modulo: str) -> dict:
+    """L'ultima versione di un modulo del PowerShell Gallery, con l'impronta SHA-512 che il feed pubblica."""
+    import xml.etree.ElementTree as ET  # tcv: ignore[B405] il feed viene da un indirizzo https fisso
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", modulo):
+        raise DownloadError(f"{tool}: nome di modulo non valido")
+    testo = _get(f"{GALLERIA}FindPackagesById()?id='{modulo}'", "application/atom+xml")
+    try:
+        radice = ET.fromstring(testo)  # tcv: ignore[B314] XML del feed ufficiale; il parser non risolve entita' esterne
+    except ET.ParseError:
+        raise DownloadError(f"{tool}: risposta del PowerShell Gallery non valida") from None
+    ns = {"a": "http://www.w3.org/2005/Atom",
+          "m": "http://schemas.microsoft.com/ado/2007/08/dataservices/metadata",
+          "d": "http://schemas.microsoft.com/ado/2007/08/dataservices"}
+    for voce in radice.findall("a:entry", ns):
+        prop = voce.find("m:properties", ns)
+        if prop is None or (prop.findtext("d:IsLatestVersion", "", ns) or "").lower() != "true":
+            continue
+        contenuto = voce.find("a:content", ns)
+        url = contenuto.get("src", "") if contenuto is not None else ""
+        versione = prop.findtext("d:Version", "", ns)
+        algoritmo = (prop.findtext("d:PackageHashAlgorithm", "", ns) or "").upper()
+        impronta = prop.findtext("d:PackageHash", "", ns) or ""
+        if not url.startswith(f"{GALLERIA}package/") or algoritmo != "SHA512" or not impronta:
+            raise DownloadError(f"{tool}: il PowerShell Gallery non da' indirizzo e impronta SHA-512 attesi")
+        return {"versione": versione, "file": f"{modulo}.{versione}.nupkg", "url": url, "impronta": impronta,
+                "algoritmo": "sha512-base64"}
+    raise DownloadError(f"{tool}: nessuna versione pubblicata di {modulo}")
+
+
 def latest(tool: str) -> dict:
     """L'ultima versione pubblicata: {versione, file, url, impronta}."""
     source = CATALOG[tool]
+    if source.galleria:
+        return _da_galleria(tool, source.galleria)
     pattern = source.assets.get(system())
     if pattern is None:
         raise DownloadError(f"{tool}: nessun file ufficiale per {'/'.join(system())}")
@@ -268,7 +305,7 @@ def _inside(base: Path, target: Path) -> bool:
 
 
 def _extract(data: bytes, name: str, dest: Path) -> None:
-    if name.endswith(".zip"):
+    if name.endswith((".zip", ".nupkg")):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for member in z.namelist():
                 if not _inside(dest, dest / member):
@@ -341,7 +378,11 @@ def fetch(tool: str) -> tuple[dict, Path]:
         raise DownloadError(f"{tool}: non e' tra gli strumenti che TCV sa scaricare")
     info = latest(tool)
     data = _get(info["url"])
-    found = hashlib.sha256(data).hexdigest()
+    if info.get("algoritmo") == "sha512-base64":
+        import base64
+        found = base64.b64encode(hashlib.sha512(data).digest()).decode()
+    else:
+        found = hashlib.sha256(data).hexdigest()
     if found != info["impronta"]:
         raise DownloadError(f"{tool}: impronta diversa da quella pubblicata (atteso {info['impronta'][:12]}, "
                             f"scaricato {found[:12]}): file scartato")

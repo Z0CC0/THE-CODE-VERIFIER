@@ -9,6 +9,8 @@ from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.clippy import Clippy
 from tcv.tools.complexity import Complexity
 from tcv.tools.configurazioni import Configurazioni
+from tcv.tools.csharp import CSharp
+from tcv.tools.electron import Electron
 from tcv.tools.dependencies import Dependencies
 from tcv.tools.extra import (Checkov, Cppcheck, ESLint, GolangciLint, Hadolint, OsvScanner,
                              PipAudit, ShellCheck)
@@ -21,6 +23,7 @@ from tcv.tools.languages import (PMD, Brakeman, Dotnet, Flawfinder, PHPStan, Psa
 from tcv.tools.logic import Logic
 from tcv.tools.mobile import Detekt, SwiftLint
 from tcv.tools.mql import Mql
+from tcv.tools.powershell import PowerShell, PSScriptAnalyzer
 from tcv.tools.pysa import Pysa
 from tcv.tools.redos import Redos
 from tcv.tools.pytypes import Mypy, Vulture
@@ -47,11 +50,12 @@ def builtin_tools() -> list[Tool]:
         # code (SAST)
         Opengrep(), Pysa(), Bandit(), Ruff(), Mypy(), Vulture(), Clippy(), ESLint(), Cppcheck(),
         Flawfinder(), GolangciLint(), ShellCheck(), PMD(), SpotBugs(), PHPStan(), Psalm(), RuboCop(),
-        Brakeman(), Dotnet(), SwiftLint(), Detekt(), Tsc(), Jscpd(), Actionlint(),
+        Brakeman(), Dotnet(), SwiftLint(), Detekt(), Tsc(), Jscpd(), Actionlint(), PSScriptAnalyzer(),
         # secrets, dependencies, infrastructure
         Gitleaks(), Trivy(), OsvScanner(), PipAudit(), Checkov(), Hadolint(), Capa(), Zizmor(),
         # built-in
-        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(), Supabase(), Guida(),
+        Secrets(), Flow(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(), Configurazioni(),
+        Electron(), PowerShell(), CSharp(), Supabase(), Guida(),
         # project test suite (opt-in)
         Tests(),
     ]

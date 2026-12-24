@@ -23,6 +23,7 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import re
 import tempfile
 from dataclasses import dataclass, field
@@ -663,7 +664,7 @@ CAMPI_PROGETTI = ["id", "nome", "sicurezza", "gravi", "copertura", "verificato"]
 
 def _con_riassunto(pr: dict) -> dict:
     from tcv import progetti
-    r = progetti.per_progetto(pr, progetti.riassunto(Path(pr["percorso"])))
+    r = progetti.per_progetto(pr, progetti.riassunto(progetti.dati(pr), Path(pr["percorso"])))
     return {**pr, **r, "copertura": progetti.copertura(r)}
 
 
@@ -689,7 +690,7 @@ def _progetti_aggiungi(ctx, p):
 
     _controlla_progetti(ctx, "progetti.aggiungi")
     try:
-        nuovo = progetti.nuovo(p["sorgente"], p.get("nome"), bool(p.get("non_fidato")))
+        nuovo = progetti.nuovo(p["sorgente"], p.get("nome"), bool(p.get("non_fidato")), bool(p.get("report_dentro")))
     except ValueError:
         raise ErroreComando(f"progetti.aggiungi: sorgente: given {_json(p['sorgente'])}, accepted: una cartella che "
                             "esiste o github:proprietario/nome", "sorgente") from None
@@ -723,12 +724,17 @@ def _progetti_verifica(ctx, p):
         try:
             progetti.aggiorna_clone(pr)
             root = Path(pr["percorso"])
-            if not p.get("tutto") and progetti.invariato(root):
+            if not p.get("tutto") and progetti.invariato(root, progetti.dati(pr)):
                 saltati.append(pr["nome"])
                 continue
-            base = root / REPORT_DIR / "report.json"
-            fatti.append((pr, scan(root, baseline_path=base if base.is_file() else None,
-                                   untrusted=bool(pr.get("non_fidato"))), None))
+            base = progetti.dati(pr) / REPORT_DIR / "report.json"
+            copia = progetti.copia_locale(root) if progetti.in_rete(root) else None
+            try:
+                fatti.append((pr, scan(copia or root, baseline_path=base if base.is_file() else None,
+                                       untrusted=bool(pr.get("non_fidato"))), None))
+            finally:
+                if copia:
+                    shutil.rmtree(copia, ignore_errors=True)
         except (RuntimeError, ValueError, OSError) as exc:
             fatti.append((pr, None, str(exc)))
 
@@ -741,9 +747,11 @@ def _progetti_verifica(ctx, p):
             if result is None:
                 errori[pr["id"]] = errore
                 continue
-            out += write_outputs(result, Path(pr["percorso"]) / REPORT_DIR, FORMATI)
-            append(result.root, entry_for(result, __version__))
-        righe = {x["id"]: {**progetti.riassunto(Path(x["percorso"])),
+            dove = progetti.dati(pr)
+            dove.mkdir(parents=True, exist_ok=True)
+            out += write_outputs(result, dove / REPORT_DIR, FORMATI)
+            append(dove, entry_for(result, __version__))
+        righe = {x["id"]: {**progetti.riassunto(progetti.dati(x), Path(x["percorso"])),
                            **({"errore": errori[x["id"]]} if x["id"] in errori else {})} for x in c.stato["progetti"]}
         out.append(progetti.scrivi_cruscotto(c.stato["progetti"], righe))
         return out
@@ -767,7 +775,7 @@ def _progetti_cruscotto(ctx, p):
     from tcv import progetti
 
     def scrivi(c):
-        righe = {x["id"]: progetti.riassunto(Path(x["percorso"])) for x in c.stato["progetti"]}
+        righe = {x["id"]: progetti.riassunto(progetti.dati(x), Path(x["percorso"])) for x in c.stato["progetti"]}
         return [progetti.scrivi_cruscotto(c.stato["progetti"], righe)]
 
     ctx.file_nuovi.append(scrivi)
@@ -1493,10 +1501,14 @@ definisci("progetti.aggiungi", summary="aggiunge un progetto: una cartella o un 
           params={"sorgente": {"type": "string", "required": True,
                                   "help": "percorso di una cartella oppure github:proprietario/nome"},
                      "nome": {"type": "string", "help": "nome da mostrare (default: quello della cartella)"},
-                     "non_fidato": {"type": "boolean", "help": "verificato senza eseguire il suo codice"}},
+                     "non_fidato": {"type": "boolean", "help": "verificato senza eseguire il suo codice"},
+                     "report_dentro": {"type": "boolean",
+                                       "help": "per una cartella: report e storico nel progetto (default: fuori)"}},
           example={"sorgente": "github:Z0CC0/THE-QUANT"}, run=_progetti_aggiungi,
           notes="Un repository GitHub viene clonato nella cartella di TCV alla prima verifica, con il git del "
-               "computer e le sue credenziali.")
+               "computer e le sue credenziali (partendo da un tuo clone, se c'e'). Per una cartella TCV non scrive "
+               "niente nel progetto: report e storico stanno nella sua cartella (report_dentro=true per il "
+               "contrario). Va bene anche una cartella in rete, come quella del Mac.")
 definisci("progetti.togli", summary="toglie un progetto dall'elenco (i suoi file e i report restano)",
           params={"progetto": _ref("progetto", "il progetto da togliere")},
           example={"progetto": "THE-QUANT"}, run=_progetti_togli)

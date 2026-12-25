@@ -82,6 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let fatto = std::cell::Cell::new(false);
         // poi, a ogni giro: PROMPT PER CLAUDE quando il risultato e' aperto, COPIA quando il prompt e' pronto
         let da_aprire = std::cell::Cell::new(prompt_risultato);
+        let da_preparare = std::cell::RefCell::new(attivita);
         let da_copiare = std::cell::Cell::new(copia);
         scelta.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
             let Some(ui) = debole.upgrade() else { return };
@@ -101,14 +102,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ui.global::<StatoVerifica>().set_modo(if tutti { 0 } else { 1 });
                         viste::verifica(&ui);
                     }
-                    if let Some(a) = &attivita {
-                        prompt::apri_con(&ui, a, None, true);
-                    }
                     if let Some(l) = &lingua_chiesta {
                         viste::cambia_lingua(&ui, match l.as_str() { "it" => 1, "en" => 2, _ => 0 });
                     }
                 }
                 return;
+            }
+            // dai Risultati si aspetta il risultato aperto: le attivita' che lo vogliono lo trovano gia' scritto
+            let pronto = st.get_vista() != "risultati" || (ui.global::<StatoRisultati>().get_dettaglio() && viste::occupati() == 0);
+            if pronto && da_preparare.borrow().is_some() {
+                if let Some(a) = da_preparare.borrow_mut().take() {
+                    prompt::apri_con(&ui, &a, None, true);
+                }
             }
             if da_aprire.get() && ui.global::<StatoRisultati>().get_dettaglio() && viste::occupati() == 0 {
                 da_aprire.set(false);

@@ -1044,7 +1044,7 @@ pub fn togli_progetto(ui: &Principale) {
 /// La lingua in uso secondo la preferenza salvata (`preferences.read`, campo in_use): per partire gia'
 /// nella lingua giusta. None se tcv non risponde.
 pub fn lingua_salvata() -> Option<String> {
-    let r = tcv::leggi(&[(comando("leggi_preferenze"), json!({}))], Some(&std::env::temp_dir())).ok()?;
+    let r = tcv::leggi(&[(comando("leggi_preferenze"), json!({}))], Some(&cartella_progetti())).ok()?;
     let in_uso = r.first().and_then(|x| x.get("data")).map(|d| testo_di(d, "in_use"))?;
     (!in_uso.is_empty()).then_some(in_uso)
 }

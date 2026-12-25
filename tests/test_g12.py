@@ -59,21 +59,28 @@ def test_ogni_bottone_lancia_un_comando_del_registro():
         else:
             assert motivo == "a person is needed"   # THE COMMAND, regola 107
     comandi = {c for _, c, _ in bottoni if c}
-    # le schermate chieste: cruscotto, verifica, risultati e verdetti, correzioni, impostazioni
+    # le schermate chieste: cruscotto, verifica, risultati e verdetti, correzioni, prompt, impostazioni
     assert {"progetti.list", "progetti.read", "progetti.verifica", "risultati.list", "risultati.read",
             "verdetti.aggiungi", "verdetti.elimina", "correzioni.list", "correzioni.applica",
             "settings.read", "settings.cambia"} <= comandi
+    # il prompt per Claude, la spiegazione a parole, i report PDF e TXT, il riepilogo, la lingua
+    assert {"prompt.list", "prompt.build", "risultati.spiega", "report.read", "report.write",
+            "progetti.cruscotto", "preferences.read", "preferences.change"} <= comandi
+    # aprire un documento e copiare negli appunti sono per una persona
+    persona = {n for n, c, _ in bottoni if c is None}
+    assert {"apri_documento", "apri_riepilogo", "copia_prompt", "copia_comando"} <= persona
 
 
 def test_la_finestra_usa_solo_i_bottoni_della_tabella():
     nomi = {n for n, _, _ in _bottoni()}
-    viste = (SORGENTI / "viste.rs").read_text(encoding="utf-8")
-    usati = set(re.findall(r'comando\("(\w+)"\)', viste))
+    # tutto il Rust della finestra tranne la tabella stessa (viste.rs, prompt.rs, documenti.rs, ...)
+    codice = "\n".join(f.read_text(encoding="utf-8") for f in sorted(SORGENTI.glob("*.rs")) if f.name != "bottoni.rs")
+    usati = set(re.findall(r'comando\("(\w+)"\)', codice))
     assert usati and usati <= nomi, usati - nomi
-    # ogni bottone con un comando e' usato davvero (apri_report non e' un comando: si apre il browser)
-    assert all(f'"{n}"' in viste for n, c, _ in _bottoni() if c)
+    # ogni bottone con un comando e' usato davvero (quelli senza comando aprono un file o copiano)
+    assert all(f'"{n}"' in codice for n, c, _ in _bottoni() if c)
     # nessun comando scritto a mano fuori dalla tabella
-    assert not re.search(r'tcv::(?:esegui|leggi)\(\s*&?\[?\(?\s*"', viste)
+    assert not re.search(r'tcv::(?:esegui|leggi)\(\s*&?\[?\(?\s*"', codice)
 
 
 def test_la_finestra_non_scrive_file():
@@ -90,8 +97,8 @@ def test_la_finestra_non_scrive_file():
             assert not trovati, f"{f.name}: {trovati}"
 
 
-def test_la_finestra_ha_le_cinque_schermate_e_l_icona():
-    for vista in ("cruscotto", "verifica", "risultati", "correzioni", "impostazioni"):
+def test_la_finestra_ha_le_sei_schermate_e_l_icona():
+    for vista in ("cruscotto", "verifica", "risultati", "correzioni", "prompt", "impostazioni"):
         assert (UI / "viste" / f"{vista}.slint").is_file()
     principale = (UI / "principale.slint").read_text(encoding="utf-8")
     assert 'icon: @image-url("../assets/icona.png")' in principale

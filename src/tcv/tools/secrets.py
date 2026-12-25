@@ -19,7 +19,8 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from tcv.config import Config
-from tcv.context import LOCKFILES, ProjectContext
+from tcv.context import LOCKFILES, NON_LETTO_GRANDE, NON_LETTO_RIGHE, ProjectContext
+from tcv.letture import binario, decodifica, leggi_testo
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
@@ -214,11 +215,8 @@ def file_sensibili(ctx: ProjectContext) -> list[Finding]:
         if _SENSIBILI.search(rel):
             motivo = M_("di solito contiene password, chiavi o token")
         elif _CREDENZIALI_IN.search(rel):
-            try:
-                if _TOKEN_IN.search((ctx.root / rel).read_text(encoding="utf-8", errors="replace")):
-                    motivo = M_("contiene un token o una password del registro dei pacchetti")
-            except OSError:
-                continue
+            if _TOKEN_IN.search(leggi_testo(ctx.root / rel) or ""):
+                motivo = M_("contiene un token o una password del registro dei pacchetti")
         if motivo:
             out.append(Finding(
                 tool="secrets", rule_id="file-sensibile", severity=Severity.HIGH, category=Category.SECRET, path=rel,
@@ -244,16 +242,24 @@ class Secrets(Tool):
                 continue
             full = ctx.root / rel
             try:
-                if full.stat().st_size > MAX_BYTES:
+                dimensione = full.stat().st_size
+                if dimensione > MAX_BYTES:  # non letto: si dice fra le lacune di copertura
+                    ctx.segna_non_letto(self.name, rel, NON_LETTO_GRANDE,
+                                        M_("{mb} MB", mb=f"{dimensione / 1_000_000:.1f}"))
                     continue
                 raw = full.read_bytes()
             except OSError:
+                ctx.segna_non_testo(self.name, rel)
                 continue
-            if b"\0" in raw[:4096]:
-                continue  # binary
+            if binario(raw):
+                continue  # binary (UTF-16 e UTF-32 con BOM sono testo)
             bare = valori_nudi(rel)
-            for n, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
-                hit = check_line(line, bare) if len(line) <= MAX_LINE else None
+            lunghe = 0
+            for n, line in enumerate(decodifica(raw).splitlines(), 1):
+                if len(line) > MAX_LINE:  # codice minimizzato o dati: la riga non si guarda, ma si conta
+                    lunghe += 1
+                    continue
+                hit = check_line(line, bare)
                 if hit:
                     rule, label, sev = hit
                     out.append(Finding(
@@ -261,6 +267,8 @@ class Secrets(Tool):
                         message=M_("{cosa} nel file: chi legge il codice puo' usarla. Spostarla in una variabile "
                                    "d'ambiente e sostituirla, perche' va considerata gia' nota", cosa=label),
                         cwe=["CWE-798"], confidence="high" if sev is Severity.HIGH else "medium"))
+            if lunghe:
+                ctx.segna_non_letto(self.name, rel, NON_LETTO_RIGHE, M_("righe lunghe: {n}", n=lunghe))
         ignored = _git_ignored(ctx, sorted({f.path for f in out if f.path}))
         for f in out:
             if f.path in ignored:
@@ -268,4 +276,11 @@ class Secrets(Tool):
                 f.nota(M_("Gravita' ridotta: {motivo}",
                           motivo=M_("il file e' ignorato da Git, quindi non viene pubblicato")))
         out += file_sensibili(ctx)
-        return out, tr("solo i file attuali: per la storia Git serve gitleaks") if ctx.is_git_repo else ""
+        dettaglio = [tr("solo i file attuali: per la storia Git serve gitleaks")] if ctx.is_git_repo else []
+        saltati = [tipo for tipo, _ in ctx.non_letti_di(self.name).values()]
+        if saltati.count(NON_LETTO_GRANDE):
+            dettaglio.append(tr("file oltre 1 MB non letti: {n}", n=saltati.count(NON_LETTO_GRANDE)))
+        if saltati.count(NON_LETTO_RIGHE):
+            dettaglio.append(tr("file con righe oltre 2000 caratteri: {n} (quelle righe non lette)",
+                                n=saltati.count(NON_LETTO_RIGHE)))
+        return out, "; ".join(dettaglio)

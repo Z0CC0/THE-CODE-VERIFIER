@@ -11,6 +11,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from tcv.lingua import tr
 from tcv.runner import SEGRETI_GITHUB, run, which
 
 
@@ -21,7 +22,7 @@ class ErrorePR(Exception):
 def _git(root: Path, *args: str, timeout: int = 300):
     git = which("git")
     if not git:
-        raise ErrorePR("git non trovato")
+        raise ErrorePR(tr("git non trovato"))
     # GH_TOKEN e GITHUB_TOKEN: per il push, se git usa le credenziali di gh
     return run([git, *args], cwd=root, timeout=timeout, env={"GIT_TERMINAL_PROMPT": "0"},
                segreti=SEGRETI_GITHUB)
@@ -31,12 +32,12 @@ def controlla(root: Path) -> str:
     """Il ramo attuale, se la cartella e' un repository git senza modifiche non salvate."""
     res = _git(root, "status", "--porcelain")
     if res.returncode != 0:
-        raise ErrorePR("non e' un repository git")
+        raise ErrorePR(tr("non e' un repository git"))
     if res.stdout.strip():
-        raise ErrorePR("ci sono modifiche non salvate: prima un commit (o git stash), poi tcv fix --pr")
+        raise ErrorePR(tr("ci sono modifiche non salvate: prima un commit (o git stash), poi tcv fix --pr"))
     ramo = _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     if not ramo or ramo == "HEAD":
-        raise ErrorePR("nessun ramo attivo (HEAD staccato): prima git switch <ramo>")
+        raise ErrorePR(tr("nessun ramo attivo (HEAD staccato): prima git switch <ramo>"))
     return ramo
 
 
@@ -44,7 +45,7 @@ def nuovo_ramo(root: Path, adesso: datetime | None = None) -> str:
     nome = f"tcv/correzioni-{(adesso or datetime.now()).strftime('%Y%m%d-%H%M%S')}"
     res = _git(root, "switch", "-c", nome)
     if res.returncode != 0:
-        raise ErrorePR(f"ramo {nome} non creato: {(res.stderr or res.stdout).strip()[-300:]}")
+        raise ErrorePR(tr("ramo {nome} non creato: {errore}", nome=nome, errore=(res.stderr or res.stdout).strip()[-300:]))
     return nome
 
 
@@ -61,24 +62,27 @@ def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh
         _git(root, "add", "-A")
         res = _git(root, "commit", "--quiet", "-m", titolo, "-m", corpo)
         if res.returncode != 0:
-            raise ErrorePR(f"commit non riuscito: {(res.stderr or res.stdout).strip()[-300:]}")
-        esiti.append(f"commit sul ramo {ramo}")
+            raise ErrorePR(tr("commit non riuscito: {errore}", errore=(res.stderr or res.stdout).strip()[-300:]))
+        esiti.append(tr("commit sul ramo {ramo}", ramo=ramo))
         res = _git(root, "push", "--quiet", "-u", "origin", ramo, timeout=600)
         if res.returncode != 0:
-            esiti.append(f"push non riuscito ({(res.stderr or res.stdout).strip()[-200:]}): il commit resta sul ramo "
-                         f"{ramo}, da inviare con git push -u origin {ramo}")
+            esiti.append(tr("push non riuscito ({errore}): il commit resta sul ramo "
+                            "{ramo}, da inviare con git push -u origin {ramo}",
+                            errore=(res.stderr or res.stdout).strip()[-200:], ramo=ramo))
             return esiti
-        esiti.append(f"ramo {ramo} inviato a origin")
+        esiti.append(tr("ramo {ramo} inviato a origin", ramo=ramo))
         gh = gh if gh is not None else which("gh")
         if gh:
             res = run([gh, "pr", "create", "--head", ramo, "--title", titolo, "--body", corpo], cwd=root, timeout=300,
                       segreti=SEGRETI_GITHUB)
             if res.returncode == 0:
-                esiti.append(f"pull request: {res.stdout.strip().splitlines()[-1] if res.stdout.strip() else 'aperta'}")
+                esiti.append("pull request: " + (res.stdout.strip().splitlines()[-1] if res.stdout.strip()
+                                                 else tr("aperta")))
                 return esiti
-            esiti.append(f"gh pr create non riuscito: {(res.stderr or res.stdout).strip()[-200:]}")
+            esiti.append(tr("gh pr create non riuscito: {errore}", errore=(res.stderr or res.stdout).strip()[-200:]))
         url = indirizzo_confronto(_git(root, "remote", "get-url", "origin").stdout, ramo)
-        esiti.append(f"pull request da aprire qui: {url}" if url else "pull request da aprire dal sito del repository")
+        esiti.append(tr("pull request da aprire qui: {url}", url=url) if url
+                     else tr("pull request da aprire dal sito del repository"))
         return esiti
     finally:
         _git(root, "switch", "--quiet", ramo_prima)
@@ -87,12 +91,13 @@ def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh
 def testi(correzioni: list, esiti_comandi: list[str]) -> tuple[str, str]:
     regole = sorted({c.regola for c in correzioni})
     file = sorted({c.file for c in correzioni if not c.comando})
-    titolo = f"tcv fix: {len(correzioni)} correzioni ({', '.join(regole[:4])}{'...' if len(regole) > 4 else ''})"
-    righe = ["Correzioni con una sola soluzione sicura, scritte da THE CODE VERIFIER (`tcv fix`).", ""]
+    titolo = tr("tcv fix: {n} correzioni ({regole})", n=len(correzioni),
+                regole=', '.join(regole[:4]) + ('...' if len(regole) > 4 else ''))
+    righe = [tr("Correzioni con una sola soluzione sicura, scritte da THE CODE VERIFIER (`tcv fix`)."), ""]
     righe += [f"- `{c.file}`" + (f":{c.riga}" if c.riga else "") + f" ({c.regola}): {c.motivo}"
               for c in correzioni if not c.comando][:60]
     righe += [f"- `$ {' '.join(c.comando)}`: {c.motivo}" for c in correzioni if c.comando]
     if esiti_comandi:
-        righe += ["", "Comandi:"] + [f"- {e}" for e in esiti_comandi]
-    righe += ["", f"File toccati: {len(file)}. Prima del merge vanno fatti girare i collaudi del progetto."]
+        righe += ["", tr("Comandi:")] + [f"- {e}" for e in esiti_comandi]
+    righe += ["", tr("File toccati: {n}. Prima del merge vanno fatti girare i collaudi del progetto.", n=len(file))]
     return titolo, "\n".join(righe)

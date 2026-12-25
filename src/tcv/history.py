@@ -12,6 +12,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
+from tcv.lingua import N_, inglese, tr
 from tcv.models import SECURITY_CATEGORIES, Severity
 from tcv.runner import run
 
@@ -152,21 +153,21 @@ def render_dashboard(project: str, entries: list[dict]) -> str:
     entries = [{"active": 0, "suppressed": 0, "pending_review": 0, "quality": 100, **e}
                for e in entries if isinstance(e, dict) and e.get("date") and "security" in e]
     if not entries:
-        body = "<p>Nessuna scansione registrata: eseguire prima <code>tcv scan</code>.</p>"
+        body = tr("<p>Nessuna scansione registrata: eseguire prima <code>tcv scan</code>.</p>")
     else:
         labels = [e["date"][5:10] for e in entries]
-        scores = line_chart({"Sicurezza": ([e["security"] for e in entries], "#2563eb"),
-                             "Probabili difetti": ([e["quality"] for e in entries], "#16a34a")},
+        scores = line_chart({tr("Sicurezza"): ([e["security"] for e in entries], "#2563eb"),
+                             tr("Probabili difetti"): ([e["quality"] for e in entries], "#16a34a")},
                             labels, 100)
         bars = stacked_bars([e.get("by_severity", {}) for e in entries], labels)
         last, prev = entries[-1], (entries[-2] if len(entries) > 1 else None)
         cards = "".join(
-            f"<div class='card'><span>{lab}</span><b>{last[k]}{suffix}</b>"
+            f"<div class='card'><span>{tr(lab)}</span><b>{last[k]}{suffix}</b>"
             f"{_delta(last[k], prev.get(k) if prev else None, better)}</div>"
-            for lab, k, suffix, better in (("Sicurezza", "security", "/100", True),
-                                           ("Probabili difetti", "quality", "/100", True),
-                                           ("Attivi", "active", "", False),
-                                           ("Da rivedere", "pending_review", "", False)))
+            for lab, k, suffix, better in ((N_("Sicurezza"), "security", "/100", True),
+                                           (N_("Probabili difetti"), "quality", "/100", True),
+                                           (N_("Attivi"), "active", "", False),
+                                           (N_("Da rivedere"), "pending_review", "", False)))
         rows = []
         for i, e in enumerate(reversed(entries)):
             p = entries[-i - 2] if len(entries) - i - 2 >= 0 else None
@@ -182,19 +183,22 @@ def render_dashboard(project: str, entries: list[dict]) -> str:
                 f"<td>{escape(e.get('tcv_version', ''))}</td></tr>")
         top = "".join(f"<tr><td class='mono'>{escape(r)}</td><td>{c}</td></tr>"
                       for r, c in last.get("top_rules", []))
+        intestazioni = tr("<tr><th>Data (UTC)</th><th>Commit</th><th>Sicurezza</th><th>Difetti</th><th>Attivi</th>\n"
+                          "<th>Sicurezza crit/high/med</th><th>Soppressi</th><th>Strumenti mancanti</th>"
+                          "<th>Versione</th></tr>")
         body = f"""
 <div class='cards'>{cards}</div>
-<h2>Punteggi</h2>{scores}
-<h2>Risultati attivi per gravita'</h2>{bars}
-<h2>Regole piu' frequenti (ultima scansione)</h2>
-<table><tr><th>Regola</th><th>Risultati</th></tr>{top}</table>
-<h2>Scansioni</h2>
-<table><tr><th>Data (UTC)</th><th>Commit</th><th>Sicurezza</th><th>Difetti</th><th>Attivi</th>
-<th>Sicurezza crit/high/med</th><th>Soppressi</th><th>Strumenti mancanti</th><th>Versione</th></tr>
+<h2>{tr("Punteggi")}</h2>{scores}
+<h2>{tr("Risultati attivi per gravita'")}</h2>{bars}
+<h2>{tr("Regole piu' frequenti (ultima scansione)")}</h2>
+<table>{tr("<tr><th>Regola</th><th>Risultati</th></tr>")}{top}</table>
+<h2>{tr("Scansioni")}</h2>
+<table>{intestazioni}
 {''.join(rows)}</table>"""
+    registrate = tr("{n} scansioni registrate in {file}", n=len(entries), file=HISTORY_FILENAME)
     return f"""<!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Andamento - {escape(project)}</title>
+<html lang="{'en' if inglese() else 'it'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{tr("Andamento")} - {escape(project)}</title>
 <style>
 body{{font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;color:#111;background:#f6f7f9}}
 main{{max-width:1000px;margin:0 auto;padding:24px}} h1{{font-size:20px;margin:0 0 4px}} h2{{font-size:16px;margin:28px 0 8px}}
@@ -208,8 +212,8 @@ th,td{{text-align:left;padding:6px 8px;border-bottom:1px solid #eef0f3}} th{{bac
 .mono{{font-family:ui-monospace,Consolas,monospace;font-size:12px}} .bad{{color:#b91c1c}} .good{{color:#15803d}}
 .muted{{color:#6b7280;font-size:12px}}
 </style></head><body><main>
-<h1>Andamento &ndash; {escape(project)}</h1>
-<div class='muted'>{len(entries)} scansioni registrate in {HISTORY_FILENAME}</div>
+<h1>{tr("Andamento")} &ndash; {escape(project)}</h1>
+<div class='muted'>{registrate}</div>
 {body}
 </main></body></html>
 """

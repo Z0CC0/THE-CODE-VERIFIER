@@ -19,6 +19,7 @@ from pathlib import PurePosixPath
 from urllib.parse import quote
 
 from tcv import __version__
+from tcv.lingua import tr
 from tcv.models import Category, Finding
 
 CONTESTO = "https://openvex.dev/ns/v0.2.0"
@@ -52,13 +53,13 @@ def purl(f: Finding) -> str | None:
 def _perche(f: Finding) -> tuple[str | None, str] | None:
     """(giustificazione OpenVEX, spiegazione) se l'avviso non tocca il progetto, altrimenti None."""
     if f.review and f.review.get("verdict") == "false_positive":
-        return None, f"Falso positivo secondo la revisione: {f.review.get('reason') or ''}".strip()
+        return None, tr("Falso positivo secondo la revisione: {motivo}", motivo=f.review.get('reason') or '').strip()
     for n in f.notes:
         if MAI_CHIAMATA in n:
-            return "vulnerable_code_not_in_execute_path", "osv-scanner ha seguito le chiamate: la funzione " \
-                                                          "vulnerabile non viene mai chiamata dal codice"
+            return "vulnerable_code_not_in_execute_path", tr("osv-scanner ha seguito le chiamate: la funzione "
+                                                             "vulnerabile non viene mai chiamata dal codice")
         if MAI_IMPORTATA in n:
-            return "vulnerable_code_not_in_execute_path", "la dipendenza e' dichiarata ma il codice non la importa mai"
+            return "vulnerable_code_not_in_execute_path", tr("la dipendenza e' dichiarata ma il codice non la importa mai")
     return None
 
 
@@ -89,7 +90,7 @@ def documento(findings: list[Finding], quando: str | None = None) -> dict:
         dichiarazioni.append(voce)
     impronta = hashlib.sha256(json.dumps(dichiarazioni, sort_keys=True).encode()).hexdigest()
     return {"@context": CONTESTO, "@id": f"https://openvex.dev/docs/public/vex-{impronta}",
-            "author": "THE CODE VERIFIER", "role": "analisi del progetto", "timestamp": quando, "version": 1,
+            "author": "THE CODE VERIFIER", "role": tr("analisi del progetto"), "timestamp": quando, "version": 1,
             "tooling": f"THE CODE VERIFIER {__version__}", "statements": dichiarazioni}
 
 

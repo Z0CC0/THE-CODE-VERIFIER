@@ -15,6 +15,7 @@ from html import escape
 from pathlib import Path
 
 from tcv import __version__
+from tcv.lingua import N_, tr
 
 SICUREZZA = {"security", "secret", "dependency", "supply-chain"}
 ORDINE = ["critical", "high", "medium", "low", "info"]
@@ -31,7 +32,7 @@ def _leggi(report: Path) -> dict:
     try:
         return json.loads(report.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise ValueError(f"manca {report}: prima una verifica (tcv verifica)") from None
+        raise ValueError(tr("manca {report}: prima una verifica (tcv verifica)", report=report)) from None
 
 
 def _riga_grave(f: dict) -> str:
@@ -43,9 +44,9 @@ def _riga_grave(f: dict) -> str:
 
 def _sezione_gravi(gravi: list[dict]) -> str:
     if not gravi:
-        return "<p><b>Nessun problema di sicurezza critical o high aperto.</b></p>"
-    return ("<h2>Problemi gravi (critical e high)</h2><table><tr><th>Gravita</th><th>Strumento</th><th>Dove</th>"
-            "<th>Cosa</th></tr>" + "".join(_riga_grave(f) for f in gravi[:25]) + "</table>")
+        return tr("<p><b>Nessun problema di sicurezza critical o high aperto.</b></p>")
+    return (tr("<h2>Problemi gravi (critical e high)</h2><table><tr><th>Gravita</th><th>Strumento</th><th>Dove</th>"
+               "<th>Cosa</th></tr>") + "".join(_riga_grave(f) for f in gravi[:25]) + "</table>")
 
 
 def _righe_strumenti(strumenti: list[dict]) -> str:
@@ -65,12 +66,12 @@ def crea(report_dir: Path, nome: str | None = None) -> str:
     conta, gravi = _problemi_di_sicurezza(dati.get("findings", []))
     strumenti = [t for t in dati.get("tools", []) if t.get("state") == "ok"]
     titolo = nome or Path(str(dati.get("root") or report_dir.parent)).name
-    return _PAGINA.format(
+    return tr(_PAGINA).format(
         titolo=escape(titolo), **_intestazione(dati), n_strumenti=len(strumenti),
         intestazioni="".join(f"<th>{x}</th>" for x in ORDINE),
         conteggi="".join(f"<td>{conta[x]}</td>" for x in ORDINE), gravi=_sezione_gravi(gravi),
         strumenti=_righe_strumenti(strumenti), impronta_report=escape(_impronta(report) or "-"),
-        impronta_sbom=escape(_impronta(report_dir / "sbom.cdx.json") or "non presente"),
+        impronta_sbom=escape(_impronta(report_dir / "sbom.cdx.json") or tr("non presente")),
         oggi=escape(datetime.now(timezone.utc).isoformat(timespec="minutes").replace("T", " ")),
         tcv=escape(__version__))
 
@@ -91,7 +92,7 @@ def _intestazione(dati: dict) -> dict[str, str]:
             "qualita": escape(str(s.get("quality", "-")))}
 
 
-_PAGINA = """<!DOCTYPE html>
+_PAGINA = N_("""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Attestato di verifica - {titolo}</title>
@@ -128,4 +129,4 @@ th{{background:#f9fafb}}code{{font-size:12px}}.impronte code{{word-break:break-a
 <p class="sotto">Attestato scritto il {oggi} UTC da THE CODE VERIFIER {tcv}. L'analisi automatica
 riduce i rischi ma non dimostra l'assenza di difetti: e' un controllo, non una garanzia.</p>
 </body></html>
-"""
+""")

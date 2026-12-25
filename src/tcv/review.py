@@ -17,6 +17,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tcv.lingua import tr
 from tcv.models import Finding, Severity, Status
 
 REVIEWS_FILENAME = ".tcv-reviews.json"
@@ -31,7 +32,7 @@ def load_reviews(root: Path) -> dict[str, dict]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise ValueError(f"{REVIEWS_FILENAME} non valido: {exc}") from exc
+        raise ValueError(tr("{file} non valido: {errore}", file=REVIEWS_FILENAME, errore=exc)) from exc
     return {r["fingerprint"]: r for r in data.get("reviews", []) if r.get("fingerprint")}
 
 
@@ -39,25 +40,25 @@ def _campi_obbligatori(i: int, r: dict) -> tuple:
     """Impronta, verdetto e motivo di un verdetto; ValueError col numero del verdetto se uno manca o non vale."""
     fp, verdict, reason = r.get("fingerprint"), r.get("verdict"), (r.get("reason") or "").strip()
     if not fp:
-        raise ValueError(f"verdetto {i}: manca 'fingerprint'")
+        raise ValueError(tr("verdetto {i}: manca 'fingerprint'", i=i))
     if verdict not in VERDICTS:
-        raise ValueError(f"verdetto {i}: 'verdict' deve essere uno tra {', '.join(VERDICTS)}")
+        raise ValueError(tr("verdetto {i}: 'verdict' deve essere uno tra {valori}", i=i, valori=', '.join(VERDICTS)))
     if not reason:
-        raise ValueError(f"verdetto {i}: 'reason' e' obbligatorio")
+        raise ValueError(tr("verdetto {i}: 'reason' e' obbligatorio", i=i))
     return fp, verdict, reason
 
 
 def _verdetto_valido(i: int, r) -> dict:
     """Un verdetto del file controllato e ripulito; ValueError col numero del verdetto se non vale."""
     if not isinstance(r, dict):
-        raise ValueError(f"verdetto {i}: deve essere un oggetto")
+        raise ValueError(tr("verdetto {i}: deve essere un oggetto", i=i))
     fp, verdict, reason = _campi_obbligatori(i, r)
     sev = r.get("severity")
     if sev is not None and sev not in {s.value for s in Severity}:
-        raise ValueError(f"verdetto {i}: 'severity' non valida: {sev}")
+        raise ValueError(tr("verdetto {i}: 'severity' non valida: {sev}", i=i, sev=sev))
     scade = r.get("scade")
     if scade is not None and not valida_scadenza(scade):
-        raise ValueError(f"verdetto {i}: 'scade' deve essere una data AAAA-MM-GG o una versione (es. 2.0)")
+        raise ValueError(tr("verdetto {i}: 'scade' deve essere una data AAAA-MM-GG o una versione (es. 2.0)", i=i))
     return {
         "fingerprint": fp, "verdict": verdict, "reason": reason,
         "severity": sev, "fix": (r.get("fix") or "").strip() or None,
@@ -69,7 +70,7 @@ def _verdetto_valido(i: int, r) -> dict:
 def validate_verdicts(data: dict) -> list[dict]:
     items = data.get("reviews") if isinstance(data, dict) else data
     if not isinstance(items, list):
-        raise ValueError("il file dei verdetti deve contenere una lista 'reviews'")
+        raise ValueError(tr("il file dei verdetti deve contenere una lista 'reviews'"))
     return [_verdetto_valido(i, r) for i, r in enumerate(items, 1)]
 
 
@@ -110,22 +111,23 @@ def apply_reviews(findings: list[Finding], reviews: dict[str, dict], root: Path 
             continue
         passata = scaduta(str(r["scade"]), root or Path(".")) if r.get("scade") else None
         if passata:
-            f.notes.append(f"Verdetto {r.get('verdict')} {passata}: il risultato torna da rivedere ({r.get('reason')})")
+            f.notes.append(tr("Verdetto {verdetto} {passata}: il risultato torna da rivedere ({motivo})",
+                              verdetto=r.get('verdict'), passata=passata, motivo=r.get('reason')))
             continue
         applied += 1
         f.review = {k: r.get(k) for k in ("verdict", "reason", "severity", "fix", "reviewer", "date", "scade")}
         if r["verdict"] == "false_positive":
-            f.suppress(f"revisione: falso positivo - {r['reason']}")
+            f.suppress(tr("revisione: falso positivo - {motivo}", motivo=r['reason']))
             continue
-        label = "confermato" if r["verdict"] == "confirmed" else "incerto"
-        f.notes.append(f"Revisione ({label}): {r['reason']}")
+        label = tr("confermato") if r["verdict"] == "confirmed" else tr("incerto")
+        f.notes.append(tr("Revisione ({esito}): {motivo}", esito=label, motivo=r['reason']))
         if r.get("severity") and r["severity"] != f.severity.value:
             if f.original_severity is None:
                 f.original_severity = f.severity
             f.severity = Severity(r["severity"])
-            f.notes.append(f"Gravita' impostata in revisione: {r['severity']}")
+            f.notes.append(tr("Gravita' impostata in revisione: {gravita}", gravita=r['severity']))
         if r.get("fix"):
-            f.notes.append(f"Correzione proposta: {r['fix']}")
+            f.notes.append(tr("Correzione proposta: {correzione}", correzione=r['fix']))
     return applied
 
 
@@ -136,49 +138,49 @@ def render_review_document(result, src) -> str:
 
     pending.sort(key=lambda f: (-priority(f), f.path or "", f.line or 0))
     lines = [
-        f"# Revisione - {result.root.name}",
+        tr("# Revisione - {nome}", nome=result.root.name),
         "",
-        f"Scansione: {result.started} - risultati da rivedere: {len(pending)} "
-        f"(gia rivisti e ancora validi: {sum(1 for f in result.active if f.review)})",
+        tr("Scansione: {quando} - risultati da rivedere: {n} (gia rivisti e ancora validi: {rivisti})",
+           quando=result.started, n=len(pending), rivisti=sum(1 for f in result.active if f.review)),
         "",
-        "## Istruzioni",
+        tr("## Istruzioni"),
         "",
-        "Per ogni risultato leggere il codice e decidere:",
+        tr("Per ogni risultato leggere il codice e decidere:"),
         "",
-        "- `false_positive`: non e' un problema reale in questo contesto (spiegare perche')",
-        "- `confirmed`: e' un problema reale (si puo' correggere la gravita' e proporre una correzione)",
-        "- `uncertain`: servono informazioni che il codice mostrato non contiene",
+        tr("- `false_positive`: non e' un problema reale in questo contesto (spiegare perche')"),
+        tr("- `confirmed`: e' un problema reale (si puo' correggere la gravita' e proporre una correzione)"),
+        tr("- `uncertain`: servono informazioni che il codice mostrato non contiene"),
         "",
-        "Rispondere con un file JSON e applicarlo con `tcv review apply <file>`:",
+        tr("Rispondere con un file JSON e applicarlo con `tcv review apply <file>`:"),
         "",
         "```json",
         '{"reviews": [',
-        '  {"fingerprint": "<id>", "verdict": "false_positive", "reason": "<motivo>"},',
-        '  {"fingerprint": "<id>", "verdict": "confirmed", "reason": "<motivo>", '
-        '"severity": "high", "fix": "<correzione proposta>"}',
+        tr('  {"fingerprint": "<id>", "verdict": "false_positive", "reason": "<motivo>"},'),
+        tr('  {"fingerprint": "<id>", "verdict": "confirmed", "reason": "<motivo>", '
+           '"severity": "high", "fix": "<correzione proposta>"}'),
         "]}",
         "```",
         "",
-        "Il motivo e' obbligatorio. Se il codice segnalato cambia, il risultato torna da rivedere.",
+        tr("Il motivo e' obbligatorio. Se il codice segnalato cambia, il risultato torna da rivedere."),
         "",
     ]
     if result.coverage_gaps():
-        lines += ["Copertura incompleta: " + "; ".join(result.coverage_gaps()), ""]
+        lines += [tr("Copertura incompleta: ") + "; ".join(result.coverage_gaps()), ""]
     for i, f in enumerate(pending, 1):
         lines += [
             f"## {i}. [{f.severity.value}] {f.tool}/{f.rule_id}",
             "",
             f"- id: `{f.fingerprint}`",
-            f"- posizione: `{f.path}:{f.line}`" if f.line else f"- posizione: `{f.path}`",
-            f"- categoria: {f.category.value}" + (f" - {', '.join(f.cwe)}" if f.cwe else ""),
-            f"- descrizione: {f.message}",
+            tr("- posizione: `{dove}`", dove=f"{f.path}:{f.line}") if f.line else tr("- posizione: `{dove}`", dove=f.path),
+            tr("- categoria: {categoria}", categoria=f.category.value) + (f" - {', '.join(f.cwe)}" if f.cwe else ""),
+            tr("- descrizione: {messaggio}", messaggio=f.message),
         ]
         if f.also_reported_by:
-            lines.append(f"- segnalato anche da: {', '.join(f.also_reported_by)}")
+            lines.append(tr("- segnalato anche da: {strumenti}", strumenti=', '.join(f.also_reported_by)))
         for n in f.notes:
-            lines.append(f"- nota: {n}")
+            lines.append(tr("- nota: {nota}", nota=n))
         if f.trace:
-            lines.append("- percorso dei dati:")
+            lines.append(tr("- percorso dei dati:"))
             lines += [f"  {n}. `{p}:{ln}` {text}" for n, (p, ln, text) in enumerate(f.trace, 1)]
         lines.append("")
         code = _context(f, src)

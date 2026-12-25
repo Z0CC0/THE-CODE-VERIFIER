@@ -15,6 +15,7 @@ from html import escape
 from pathlib import Path
 
 from tcv import __version__, progetti
+from tcv.lingua import N_, inglese, tr
 
 # colori: prima e seconda serie della tavolozza validata (blu, arancio), grigio per i progetti non scelti
 BLU, BLU_SCURO = "#257de0", "#338ced"
@@ -25,12 +26,12 @@ W, H, SX, DX, SU, GIU = 760, 230, 34, 70, 10, 26
 
 def _stato(v) -> tuple[str, str]:
     if not isinstance(v, (int, float)):
-        return "", "non verificato"
+        return "", tr("non verificato")
     if v >= 80:
-        return STATO["buono"], "buono"
+        return STATO["buono"], tr("buono")
     if v >= 50:
-        return STATO["attenzione"], "da guardare"
-    return STATO["grave"], "a rischio"
+        return STATO["attenzione"], tr("da guardare")
+    return STATO["grave"], tr("a rischio")
 
 
 def _num(v) -> int | float:
@@ -136,17 +137,17 @@ def grafico_progetto(s: list[tuple[datetime, float, float | None]]) -> str:
     dif_vals = [(t, q) for t, (_, _, q) in zip(tempi, s, strict=True) if q is not None]
     dif = [(scala.x(t), scala.y(q)) for t, q in dif_vals]
     corpo = _assi(scala, tempi) + _polilinea(sic, "serie s1") + (_polilinea(dif, "serie s2") if len(dif) > 1 else "")
-    corpo += (f"<text x='{sic[-1][0] + 6:.1f}' y='{sic[-1][1] + 4:.1f}' class='etichetta'>sicurezza {s[-1][1]}</text>")
+    corpo += (f"<text x='{sic[-1][0] + 6:.1f}' y='{sic[-1][1] + 4:.1f}' class='etichetta'>{tr('sicurezza')} {s[-1][1]}</text>")
     if dif and s[-1][2] is not None:
         dy = 12 if abs(dif[-1][1] - sic[-1][1]) < 12 else 0
-        corpo += (f"<text x='{dif[-1][0] + 6:.1f}' y='{dif[-1][1] + 4 + dy:.1f}' class='etichetta'>difetti "
+        corpo += (f"<text x='{dif[-1][0] + 6:.1f}' y='{dif[-1][1] + 4 + dy:.1f}' class='etichetta'>{tr('difetti')} "
                   f"{s[-1][2]}</text>")
     punti = [{"x": round(scala.x(t), 1), "t": d.astimezone().strftime("%d/%m %H:%M"),
-              "r": [[str(v), "sicurezza", "s1"]] + ([[str(q), "probabili difetti", "s2"]] if q is not None else [])}
+              "r": [[str(v), tr("sicurezza"), "s1"]] + ([[str(q), tr("probabili difetti"), "s2"]] if q is not None else [])}
              for t, (d, v, q) in zip(tempi, s, strict=True)]
-    legenda = ("<div class='legenda'><span><i class='k s1'></i>sicurezza</span>"
-               "<span><i class='k s2'></i>probabili difetti</span></div>")
-    return legenda + _svg(corpo, punti, "andamento del progetto")
+    legenda = tr("<div class='legenda'><span><i class='k s1'></i>sicurezza</span>"
+                 "<span><i class='k s2'></i>probabili difetti</span></div>")
+    return legenda + _svg(corpo, punti, tr("andamento del progetto"))
 
 
 def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str]:
@@ -169,7 +170,7 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
         ultimo.update(giorni[g])
         media = round(sum(ultimo.values()) / len(ultimo))
         medie.append((scala.x(t), scala.y(media)))
-        righe = [[str(media), f"media di {len(ultimo)} progetti", "s1"]]
+        righe = [[str(media), tr("media di {n} progetti", n=len(ultimo)), "s1"]]
         righe += [[str(v), nomi.get(pid, pid), "s0"] for pid, v in sorted(ultimo.items(), key=lambda kv: kv[1])]
         punti.append({"x": round(scala.x(t), 1), "t": datetime.fromisoformat(g).strftime("%d/%m/%Y"), "r": righe[:16]})
     corpo = _assi(scala, tempi)
@@ -187,18 +188,18 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
             corpo += (f"<circle class='punto s0 linea' data-pid='{escape(pid, quote=True)}' cx='{pts[0][0]:.1f}' "
                       f"cy='{pts[0][1]:.1f}' r='3'/>")
     corpo += _polilinea(medie, "serie s1 media")
-    corpo += (f"<text x='{medie[-1][0] + 6:.1f}' y='{medie[-1][1] + 4:.1f}' class='etichetta'>media "
+    corpo += (f"<text x='{medie[-1][0] + 6:.1f}' y='{medie[-1][1] + 4:.1f}' class='etichetta'>{'average' if inglese() else 'media'} "
               f"{punti[-1]['r'][0][0]}</text>")
-    legenda = ("<div class='legenda'><span><i class='k s1'></i>media di tutti i progetti</span>"
-               "<span><i class='k s0'></i>un progetto</span><span><i class='k s2'></i>i progetti scelti con i filtri"
-               "</span></div>")
+    legenda = tr("<div class='legenda'><span><i class='k s1'></i>media di tutti i progetti</span>"
+                 "<span><i class='k s0'></i>un progetto</span><span><i class='k s2'></i>i progetti scelti con i filtri"
+                 "</span></div>")
     righe_tab = "".join(
         f"<tr><td>{escape(nomi.get(pid, pid))}</td><td>{s[0][1]}</td><td>{s[-1][1]}</td><td>{len(s)}</td>"
         f"<td>{_giorno(s[0][0])} &ndash; {_giorno(s[-1][0])}</td></tr>"
         for pid, s in sorted(storie.items(), key=lambda kv: nomi.get(kv[0], kv[0]).lower()) if s)
-    tabella = ("<details><summary>tabella dei valori</summary><table><tr><th>Progetto</th><th>Prima verifica</th>"
-               f"<th>Ultima</th><th>Verifiche</th><th>Periodo</th></tr>{righe_tab}</table></details>")
-    return legenda + _svg(corpo, punti, "andamento della sicurezza di tutti i progetti"), tabella
+    tabella = (tr("<details><summary>tabella dei valori</summary><table><tr><th>Progetto</th><th>Prima verifica</th>"
+                  "<th>Ultima</th><th>Verifiche</th><th>Periodo</th></tr>") + f"{righe_tab}</table></details>")
+    return legenda + _svg(corpo, punti, tr("andamento della sicurezza di tutti i progetti")), tabella
 
 
 def _differenza(nome: str, coppia: list, forte: bool = False) -> list[str]:
@@ -210,39 +211,39 @@ def _differenza(nome: str, coppia: list, forte: bool = False) -> list[str]:
 
 def _voce_cambio(x: dict) -> str:
     """Un progetto in «cosa e' cambiato da ieri»: punteggi, nuovi (i primi cinque con dove sono) e risolti."""
-    parti = ["aggiunto all'elenco"] if x["nuovo_progetto"] else []
-    parti += _differenza("sicurezza", x["sicurezza"], True) + _differenza("difetti", x["difetti"])
+    parti = [tr("aggiunto all'elenco")] if x["nuovo_progetto"] else []
+    parti += _differenza(tr("sicurezza"), x["sicurezza"], True) + _differenza(tr("difetti"), x["difetti"])
     tornati = x.get("tornati") or []
     gravi = [y for y in x["nuovi"] + tornati if y["gravita"] in ("critical", "high")]
     if tornati:
-        parti.append(f"<b>{len(tornati)} tornati</b>")
+        parti.append(tr("<b>{n} tornati</b>", n=len(tornati)))
     if x["nuovi"]:
-        parti.append(f"<b>{len(x['nuovi'])} nuovi</b>")
+        parti.append(tr("<b>{n} nuovi</b>", n=len(x['nuovi'])))
     if gravi:
-        parti[-1] += f" ({len(gravi)} gravi)"
+        parti[-1] += tr(" ({n} gravi)", n=len(gravi))
     if x["risolti"]:
-        parti.append(f"{len(x['risolti'])} risolti")
+        parti.append(tr("{n} risolti", n=len(x['risolti'])))
     dettagli = "".join(
         f"<li><span class='sev-{escape(str(y['gravita']))}'>{escape(str(y['gravita']))}</span> "
-        + ("<b>tornato</b> " if y.get("novita") == "tornato" else "")
+        + (tr("<b>tornato</b> ") if y.get("novita") == "tornato" else "")
         + f"<code>{escape(str(y['file'] or '-'))}{':' + str(y['riga']) if y.get('riga') else ''}</code> "
         f"{escape(str(y['messaggio']))} <small>({escape(str(y['strumento']))} {escape(str(y['regola']))})</small></li>"
         for y in (tornati + x["nuovi"])[:5])
     return (f"<li data-pid='{escape(x['id'], quote=True)}'><b>{escape(str(x['nome']))}</b>: "
-            f"{', '.join(parti) or 'cambiato'}" + (f"<ul>{dettagli}</ul>" if dettagli else "") + "</li>")
+            f"{', '.join(parti) or tr('cambiato')}" + (f"<ul>{dettagli}</ul>" if dettagli else "") + "</li>")
 
 
 def _da_ieri(c: dict) -> str:
     if c["senza_confronto"]:
-        return ("<p class='muted'>Ancora nessun confronto: lo stato si salva a ogni verifica, da domani qui c'e' "
-                "cosa e' cambiato.</p>")
+        return tr("<p class='muted'>Ancora nessun confronto: lo stato si salva a ogni verifica, da domani qui c'e' "
+                  "cosa e' cambiato.</p>")
     da = str(c.get("giorno") or "")
     if not c["progetti"] and not c["tolti"]:
-        return f"<p>Niente di nuovo rispetto al {escape(da)}.</p>"
+        return tr("<p>Niente di nuovo rispetto al {giorno}.</p>", giorno=escape(da))
     voci = [_voce_cambio(x) for x in c["progetti"]]
-    tolti = (f"<p class='muted'>Tolti dall'elenco: {escape(', '.join(str(t) for t in c['tolti']))}</p>"
+    tolti = (tr("<p class='muted'>Tolti dall'elenco: {tolti}</p>", tolti=escape(', '.join(str(t) for t in c['tolti'])))
              if c["tolti"] else "")
-    return f"<p class='muted'>Rispetto al {escape(da)}.</p><ul class='cambi'>{''.join(voci)}</ul>{tolti}"
+    return tr("<p class='muted'>Rispetto al {giorno}.</p>", giorno=escape(da)) + f"<ul class='cambi'>{''.join(voci)}</ul>{tolti}"
 
 
 def _famiglie(elenco: list[dict], righe: dict[str, dict], fam: dict[str, str | None]) -> str:
@@ -264,12 +265,13 @@ def _famiglie(elenco: list[dict], righe: dict[str, dict], fam: dict[str, str | N
             f"<td>{'-' if i['peggiore'] is None else i['peggiore']} <small>{escape(str(i['peggiore_nome'] or ''))}"
             f"</small></td><td>{'-' if i['difetti'] is None else i['difetti']}</td><td>{i['gravi']}</td>"
             f"<td>{i['nuovi']}</td><td>{i['verificati']}/{i['progetti']}</td></tr>")
-    return ("<h2>Famiglie</h2><p class='muted'>Progetti dello stesso gruppo (dal nome, o impostata con "
-            "<code>tcv progetti cambia &lt;progetto&gt; --famiglia NOME</code>). Sicurezza d'insieme: la media dei "
-            "progetti verificati; accanto il piu' debole, che e' quello da guardare.</p>"
-            "<div class='scorre'><table class='ordina'><thead><tr><th>Famiglia</th><th>Sicurezza d'insieme</th><th>Peggiore</th>"
-            f"<th>Difetti (media)</th><th>Gravi</th><th>Nuovi</th><th>Verificati</th></tr></thead>"
-            f"<tbody>{''.join(corpo)}</tbody></table></div>")
+    return (tr("<h2>Famiglie</h2><p class='muted'>Progetti dello stesso gruppo (dal nome, o impostata con "
+               "<code>tcv progetti cambia &lt;progetto&gt; --famiglia NOME</code>). Sicurezza d'insieme: la media dei "
+               "progetti verificati; accanto il piu' debole, che e' quello da guardare.</p>")
+            + "<div class='scorre'><table class='ordina'><thead>"
+            + tr("<tr><th>Famiglia</th><th>Sicurezza d'insieme</th><th>Peggiore</th>"
+                 "<th>Difetti (media)</th><th>Gravi</th><th>Nuovi</th><th>Verificati</th></tr>")
+            + f"</thead><tbody>{''.join(corpo)}</tbody></table></div>")
 
 
 def _dati_filtro(p: dict, r: dict, famiglia: str, novita: bool) -> str:
@@ -282,7 +284,7 @@ def _dati_filtro(p: dict, r: dict, famiglia: str, novita: bool) -> str:
 def _report_e_guida(r: dict) -> tuple[str, str]:
     report = r.get("report")
     link = f"<a href='{escape(Path(report).as_uri())}'>report</a>" if report and Path(report).is_file() else "-"
-    guida = "-" if r.get("guida") is None else ("ok" if r["guida"] == 0 else f"{r['guida']} problemi")
+    guida = "-" if r.get("guida") is None else ("ok" if r["guida"] == 0 else tr("{n} problemi", n=r['guida']))
     return link, guida
 
 
@@ -293,12 +295,12 @@ def _riga_progetto(p: dict, r: dict, famiglia: str, n: dict | None) -> str:
     pallino = f"<i class='pallino' style='background:{colore}' title='{parola}'></i>" if colore else ""
     nuovi_ieri = len(n["nuovi"]) if n else 0
     verificato = r.get("verificato") or ""
-    fam = f"<br><small class='fam'>famiglia {escape(famiglia)}</small>" if famiglia else ""
+    fam = ("<br><small class='fam'>" + tr("famiglia {nome}", nome=escape(famiglia)) + "</small>") if famiglia else ""
     errore = f"<td class='err'>{escape(r['errore'])}</td>" if r.get("errore") else "<td></td>"
     return (f"<tr {_dati_filtro(p, r, famiglia, n is not None)}>"
             f"<td data-v='{escape(p['nome'].lower(), quote=True)}'><b>{escape(p['nome'])}</b><br>"
             f"<small>{escape(p['sorgente'])}</small>{fam}</td>"
-            f"<td data-v='{escape(verificato, quote=True)}'>{escape((verificato or 'mai')[:16].replace('T', ' '))}</td>"
+            f"<td data-v='{escape(verificato, quote=True)}'>{escape((verificato or tr('mai'))[:16].replace('T', ' '))}</td>"
             f"<td data-v='{_num(r.get('sicurezza'))}'>{pallino}<b>{r.get('sicurezza', '-')}</b></td>"
             f"<td data-v='{_num(r.get('difetti'))}'>{r.get('difetti', '-')}</td>"
             f"<td data-v='{r.get('gravi') or 0}'>{r.get('gravi', '-')}</td>"
@@ -321,12 +323,50 @@ def _carte(righe: dict[str, dict], cambi: dict) -> str:
     media = round(sum(verificati) / len(verificati)) if verificati else "-"
     gravi = sum(int(r.get("gravi") or 0) for r in righe.values())
     nuovi_ieri = "-" if cambi["senza_confronto"] else sum(len(x["nuovi"]) for x in cambi["progetti"])
-    carte: tuple = (("Sicurezza media", media), ("Problemi gravi attivi", gravi), ("Nuovi da ieri", nuovi_ieri),
-                    ("Progetti con novit&agrave;", len(cambi["progetti"])))
+    carte: tuple = ((N_("Sicurezza media"), media), (N_("Problemi gravi attivi"), gravi), (N_("Nuovi da ieri"), nuovi_ieri),
+                    (N_("Progetti con novit&agrave;"), len(cambi["progetti"])))
     fuori = sum(int(r.get("fuori_sla") or 0) for r in righe.values())
     if fuori:  # solo quando c'e' qualcosa: con gli SLA spenti o rispettati la carta non serve
-        carte += (("Fuori SLA", fuori),)
-    return "\n".join(f' <div class="carta"><span>{nome}</span><b>{valore}</b></div>' for nome, valore in carte)
+        carte += ((N_("Fuori SLA"), fuori),)
+    return "\n".join(f' <div class="carta"><span>{tr(nome)}</span><b>{valore}</b></div>' for nome, valore in carte)
+
+
+def _js(testo: str) -> str:
+    """Un testo come stringa JavaScript tra apici singoli (per lo script della pagina)."""
+    return "'" + testo.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _testi_pagina() -> dict[str, str]:
+    """I testi fissi della pagina, nella lingua in uso."""
+    return {
+        "titolo": tr("cruscotto dei progetti"),
+        "h1": tr("Cruscotto dei progetti"),
+        "progetti": tr("{n} progetti &middot; aggiornato {adesso} UTC"),
+        "cerca": tr("cerca un progetto"),
+        "famiglia": tr("famiglia"),
+        "tutte": tr("tutte"),
+        "gravi": tr("solo con problemi gravi"),
+        "novita": tr("solo con novit&agrave; da ieri"),
+        "errori": tr("solo con verifiche non riuscite"),
+        "cambiato": tr("Cosa &egrave; cambiato da ieri"),
+        "h_progetti": tr("Progetti"),
+        "spiega_progetti": tr(
+            "<p class=\"muted\">Prima i progetti con il punteggio di sicurezza piu' basso; un clic su una colonna ordina.\n"
+            "<i>Gravi</i>: problemi di sicurezza critical o high attivi. <i>Nuovi</i>: rispetto alla verifica precedente;\n"
+            "<i>da ieri</i>: problemi di sicurezza comparsi dall'ultimo stato di un giorno prima.\n"
+            "<i>Guida</i>: controllo del sistema dei comandi. <i>Copertura</i>: un punteggio alto vale solo se gli strumenti\n"
+            "adatti a quei linguaggi sono stati eseguiti; &laquo;mancano&raquo; = strumenti utili non installati (tcv setup).</p>"),
+        "intestazioni": tr(
+            "<tr><th>Progetto</th><th>Ultima verifica (UTC)</th><th>Sicurezza</th>\n"
+            "<th>Difetti</th><th>Gravi</th><th>Attivi</th><th>Nuovi</th><th>Da ieri</th><th>Da rivedere</th><th>Guida</th>\n"
+            "<th>Copertura</th><th>Report</th><th></th></tr>"),
+        "uno_per_uno": tr("Progetto per progetto"),
+        "spiega_uno": tr(
+            "<p class=\"muted\">Cosa e' cambiato dall'ultima verifica, l'andamento, i problemi da guardare per primi (quelli che\n"
+            "contano nel punteggio, in ordine di priorita') e i comandi per sistemarli. Aperti i tre piu' a rischio.</p>"),
+        "js_di": _js(tr(" di ")),
+        "js_progetti": _js(tr(" progetti")),
+    }
 
 
 def pagina(elenco: list[dict], righe: dict[str, dict]) -> str:
@@ -341,20 +381,21 @@ def pagina(elenco: list[dict], righe: dict[str, dict]) -> str:
     dettagli = "".join(_scheda(p, righe.get(p["id"], {}), fam.get(p["id"]) or "", p["id"] in novita, i < 3,
                                grafico_progetto(storie[p["id"]])) for i, p in enumerate(ordinati))
     grafico, tabella = grafico_tutti(elenco, storie)
-    andamento = ('<h2>Andamento di tutti i progetti</h2><p class="muted">Il punteggio di sicurezza di ogni progetto a '
-                 "ogni verifica (una linea per progetto) e la media di tutti, giorno per giorno. Passare sopra il "
-                 "grafico per i valori; i filtri qui sopra colorano i progetti scelti.</p>" + grafico + tabella
+    andamento = (tr('<h2>Andamento di tutti i progetti</h2><p class="muted">Il punteggio di sicurezza di ogni progetto a '
+                    "ogni verifica (una linea per progetto) e la media di tutti, giorno per giorno. Passare sopra il "
+                    "grafico per i valori; i filtri qui sopra colorano i progetti scelti.</p>") + grafico + tabella
                  if grafico else "")
     adesso = datetime.now(timezone.utc).isoformat(timespec="minutes").replace("T", " ")
     opzioni_fam = "".join(f"<option value='{escape(f.lower(), quote=True)}'>{escape(f)}</option>"
                           for f in sorted({f for f in fam.values() if f}, key=str.lower))
-    vuoto = ("<tr><td colspan='13'>Nessun progetto: tcv progetti aggiungi &lt;cartella o "
-             "github:proprietario/nome&gt;</td></tr>")
+    vuoto = ("<tr><td colspan='13'>" + tr("Nessun progetto: tcv progetti aggiungi &lt;cartella o "
+                                          "github:proprietario/nome&gt;") + "</td></tr>")
+    T = _testi_pagina()
     return f"""<!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8">
+<html lang="{'en' if inglese() else 'it'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
-<title>THE CODE VERIFIER - cruscotto dei progetti</title>
+<title>THE CODE VERIFIER - {T['titolo']}</title>
 <style>
 :root{{color-scheme:light;--pagina:#f9f9f9;--superficie:#fff;--testo:#191919;--testo2:#666;--riga:#e7e7e7;
 --asse:#c2c2c2;--s1:{BLU};--s2:{ARANCIO};--s0:#c2c2c2;--code:#f3f4f6}}
@@ -392,37 +433,30 @@ border-radius:6px;padding:6px 10px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,
 .k.s1{{border-color:var(--s1)}} .k.s2{{border-color:var(--s2)}} .k.s0{{border-color:var(--s0)}}
 .cambi>li{{margin:6px 0}} [hidden]{{display:none!important}} .scorre{{overflow-x:auto}}
 </style></head><body><main>
-<h1>Cruscotto dei progetti</h1>
-<div class="muted">{len(elenco)} progetti &middot; aggiornato {adesso} UTC &middot; THE CODE VERIFIER {__version__}</div>
+<h1>{T['h1']}</h1>
+<div class="muted">{T['progetti'].format(n=len(elenco), adesso=adesso)} &middot; THE CODE VERIFIER {__version__}</div>
 <div class="carte">
 {_carte(righe, cambi)}
 </div>
 <div class="filtri" role="search">
- <input type="search" id="cerca" placeholder="cerca un progetto" aria-label="cerca un progetto">
- <label>famiglia <select id="famiglia"><option value="">tutte</option>{opzioni_fam}</select></label>
- <label><input type="checkbox" id="soloGravi"> solo con problemi gravi</label>
- <label><input type="checkbox" id="soloNovita"> solo con novit&agrave; da ieri</label>
- <label><input type="checkbox" id="soloErrori"> solo con verifiche non riuscite</label>
+ <input type="search" id="cerca" placeholder="{T['cerca']}" aria-label="{T['cerca']}">
+ <label>{T['famiglia']} <select id="famiglia"><option value="">{T['tutte']}</option>{opzioni_fam}</select></label>
+ <label><input type="checkbox" id="soloGravi"> {T['gravi']}</label>
+ <label><input type="checkbox" id="soloNovita"> {T['novita']}</label>
+ <label><input type="checkbox" id="soloErrori"> {T['errori']}</label>
  <span class="muted" id="conta"></span>
 </div>
-<h2>Cosa &egrave; cambiato da ieri</h2>
+<h2>{T['cambiato']}</h2>
 <div class="riquadro">{_da_ieri(cambi)}</div>
 {andamento}
 {_famiglie(elenco, righe, fam)}
-<h2>Progetti</h2>
-<p class="muted">Prima i progetti con il punteggio di sicurezza piu' basso; un clic su una colonna ordina.
-<i>Gravi</i>: problemi di sicurezza critical o high attivi. <i>Nuovi</i>: rispetto alla verifica precedente;
-<i>da ieri</i>: problemi di sicurezza comparsi dall'ultimo stato di un giorno prima.
-<i>Guida</i>: controllo del sistema dei comandi. <i>Copertura</i>: un punteggio alto vale solo se gli strumenti
-adatti a quei linguaggi sono stati eseguiti; &laquo;mancano&raquo; = strumenti utili non installati (tcv setup).</p>
-<div class="scorre"><table class="ordina" id="tabella"><thead><tr><th>Progetto</th><th>Ultima verifica (UTC)</th><th>Sicurezza</th>
-<th>Difetti</th><th>Gravi</th><th>Attivi</th><th>Nuovi</th><th>Da ieri</th><th>Da rivedere</th><th>Guida</th>
-<th>Copertura</th><th>Report</th><th></th></tr></thead>
+<h2>{T['h_progetti']}</h2>
+{T['spiega_progetti']}
+<div class="scorre"><table class="ordina" id="tabella"><thead>{T['intestazioni']}</thead>
 <tbody>{''.join(corpo) or vuoto}</tbody>
 </table></div>
-<h2>Progetto per progetto</h2>
-<p class="muted">Cosa e' cambiato dall'ultima verifica, l'andamento, i problemi da guardare per primi (quelli che
-contano nel punteggio, in ordine di priorita') e i comandi per sistemarli. Aperti i tre piu' a rischio.</p>
+<h2>{T['uno_per_uno']}</h2>
+{T['spiega_uno']}
 {dettagli}
 </main>
 <script>
@@ -441,7 +475,7 @@ function filtra(){{
    l.classList.toggle('spenta',attivo&&!s);}});
  $$('table.ordina tr[data-fam]').forEach(tr=>{{if(tr.closest('#tabella'))return;tr.hidden=!!f&&tr.dataset.fam!==f;}});
  const tot=$$('#tabella tbody tr[data-pid]').length;
- $('#conta').textContent=attivo?(scelti.size+' di '+tot+' progetti'):'';
+ $('#conta').textContent=attivo?(scelti.size+{T['js_di']}+tot+{T['js_progetti']}):'';
 }}
 ['#cerca','#famiglia','#soloGravi','#soloNovita','#soloErrori'].forEach(s=>{{const e=$(s);e.oninput=filtra;e.onchange=filtra;}});
 $$('table.ordina').forEach(t=>{{

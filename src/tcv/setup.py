@@ -121,7 +121,8 @@ def plan(only: list[str] | None = None) -> list[Step]:
         if only and tool.name not in only:
             continue
         state, _ = tool.availability()
-        if state is not ToolState.MISSING and not (only and state is ToolState.OK and tool.da_completare()):
+        da_completare = state is ToolState.OK and (only or tool.completa_sempre) and tool.da_completare()
+        if state is not ToolState.MISSING and not da_completare:
             continue
         pkgs = dict(PACKAGES.get(tool.name, {}))
         if download.available(tool.name):

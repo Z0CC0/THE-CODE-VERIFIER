@@ -464,3 +464,46 @@ def test_cache_scansione_parziale_poi_completa(tmp_path, monkeypatch):
     assert scan(progetto, only=["secrets"]).cache_hits == 1  # la completa resta in cache
 
 
+# ====================================================================== 15. opengrep prima di semgrep
+def _opengrep_scaricato(tmp_path: Path, monkeypatch) -> Path:
+    from tcv import download
+
+    cartella = tmp_path / "strumenti"  # sempre una cartella del collaudo, anche se TCV_TOOLS_DIR e' impostata
+    monkeypatch.setenv("TCV_TOOLS_DIR", str(cartella))
+    exe = cartella / "opengrep" / ("opengrep.exe" if WIN else "opengrep")
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"")
+    exe.chmod(0o755)
+    (cartella / "strumenti.json").write_text(json.dumps({"opengrep": {"versione": "v0", "percorso": str(exe)}}),
+                                             encoding="utf-8")
+    assert download.find("opengrep") == str(exe)
+    return exe
+
+
+def _semgrep_nel_path(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path / "strumenti"))
+    _finto(tmp_path / "bin", "semgrep", tmp_path / "segno-semgrep.txt")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", ""))
+
+
+def test_opengrep_scaricato_passa_davanti_a_semgrep(tmp_path, monkeypatch):
+    from tcv.tools.semgrep import Opengrep
+
+    _semgrep_nel_path(tmp_path, monkeypatch)
+    assert "semgrep" in Path(Opengrep().executable() or "").name.lower()  # c'e' solo semgrep
+    exe = _opengrep_scaricato(tmp_path, monkeypatch)
+    assert Opengrep().executable() == str(exe)
+    assert "pip install semgrep" not in Opengrep().install_hint()
+
+
+def test_setup_completa_opengrep_se_c_e_solo_semgrep(tmp_path, monkeypatch):
+    from tcv import download, setup
+
+    if not download.available("opengrep"):
+        pytest.skip("opengrep non si scarica per questo computer")
+    _semgrep_nel_path(tmp_path, monkeypatch)
+    for chiesti in (None, ["opengrep"]):
+        passi = [s for s in setup.plan(chiesti) if s.tool == "opengrep"]
+        assert len(passi) == 1 and passi[0].manager == setup.DOWNLOAD, chiesti
+    _opengrep_scaricato(tmp_path, monkeypatch)
+    assert [s for s in setup.plan(["opengrep"]) if s.tool == "opengrep"] == []

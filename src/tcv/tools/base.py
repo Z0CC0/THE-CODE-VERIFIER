@@ -53,6 +53,8 @@ class Tool(ABC):
     license: str = ""
     # Programs the tool needs to run (golangci-lint calls go, phpstan is a PHP script, PMD runs on Java).
     needs: tuple[str, ...] = ()
+    # `tcv setup` completes the tool (see da_completare) even without --only: what is missing removes checks.
+    completa_sempre: bool = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)

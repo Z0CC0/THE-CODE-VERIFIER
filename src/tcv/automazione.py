@@ -98,7 +98,8 @@ def cartella_storico() -> Path:
 
 def problemi(dove: Path) -> dict[str, list]:
     """I problemi di sicurezza attivi dell'ultima verifica di un progetto (dal suo report), per impronta:
-    [gravita, categoria, strumento, regola, file, riga, messaggio, prima comparsa, scadenza SLA, novita'].
+    [gravita, categoria, strumento, regola, file, riga, messaggio, prima comparsa, scadenza SLA, novita'] e, se
+    c'e', il messaggio in inglese.
     Senza quelli informativi e senza quelli nei collaudi che non contano."""
     try:
         data = json.loads((dove / "tcv-report" / "report.json").read_text(encoding="utf-8"))
@@ -115,6 +116,8 @@ def problemi(dove: Path) -> dict[str, list]:
         out[f["fingerprint"]] = [f.get("severity"), f.get("category"), f.get("tool"), f.get("rule_id"),
                                  f.get("path"), f.get("line"), " ".join(str(f.get("message") or "").split())[:160],
                                  f.get("prima_vista"), f.get("scade_sla"), f.get("baseline")]
+        if f.get("message_en"):  # il messaggio in inglese, per mostrarlo in inglese (vedi _problema)
+            out[f["fingerprint"]].append(" ".join(str(f["message_en"]).split())[:160])
     return out
 
 
@@ -182,8 +185,9 @@ def di_una_settimana_fa(oggi: date) -> dict | None:
 def _problema(fp: str, v: list) -> dict:
     """Una voce di istantanea come dizionario (le istantanee vecchie hanno solo i primi sette campi)."""
     extra = list(v[7:10]) + [None] * (3 - len(v[7:10]))
+    messaggio = v[10] if inglese() and len(v) > 10 and v[10] else v[6]
     return {"impronta": fp, "gravita": v[0], "categoria": v[1], "strumento": v[2], "regola": v[3], "file": v[4],
-            "riga": v[5], "messaggio": v[6], "prima_vista": extra[0], "scade_sla": extra[1], "novita": extra[2]}
+            "riga": v[5], "messaggio": messaggio, "prima_vista": extra[0], "scade_sla": extra[1], "novita": extra[2]}
 
 
 def _ordina(problemi_: list[dict]) -> list[dict]:

@@ -388,11 +388,18 @@ def _verdetti(root: Path, cfg: Config, rif_commenti: str | None, warnings: list[
 
 
 def _spiega_percorsi(findings: list[Finding]) -> None:
+    from tcv.lingua import Testo, inglese, percorso_di
     from tcv.percorsi import spiega_risultato
-    for f in findings:  # il percorso dei dati in una frase, prima delle altre note
-        frase = spiega_risultato({"trace": f.trace, "rule_id": f.rule_id, "cwe": f.cwe}) if f.trace else None
-        if frase and frase not in f.notes:
-            f.notes.insert(0, frase)
+    for f in findings:  # il percorso dei dati in una frase, prima delle altre note (in italiano e in inglese)
+        if not f.trace:
+            continue
+        dati = {"trace": f.trace, "rule_id": f.rule_id, "cwe": f.cwe}
+        it = spiega_risultato(dati, en=False)
+        if not it:
+            continue
+        frase = Testo(it, spiega_risultato({**dati, "trace": percorso_di(f, "en")}, en=True))
+        if (frase.en if inglese() else it) not in f.notes:
+            f.nota(frase, inizio=True)
 
 
 def _eta_e_confronto(findings: list[Finding], root: Path, runs: list[ToolRun], ctx: ProjectContext, started: str,

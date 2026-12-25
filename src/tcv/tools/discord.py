@@ -28,7 +28,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import JS_EXT, argomenti, costanti_js, js_senza_commenti, leggi, riga
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _DISCORD = re.compile(r"(?:^|\.)(?:discord\.com|discordapp\.com|discord\.gg|discordapp\.net|discord\.media"
                       r"|discordcdn\.com|discord\.new)$", re.I)
@@ -140,14 +140,14 @@ def _sensibili(codice: str, destrutturato: bool) -> set[str]:
 
 def _token_fuori(dest: str | None, pos: int, f) -> None:
     if dest:
-        f("token-fuori", f"il token di Discord (o i cookie) finisce in una richiesta a {urlparse(dest).hostname}: "
-          "chi lo riceve entra nell'account senza password e senza codice 2FA. Togliere subito il plugin se "
-          "non e' voluto, poi cambiare la password per invalidare il token", pos, Severity.CRITICAL,
-          ["CWE-201", "CWE-522"])
+        f("token-fuori", M_("il token di Discord (o i cookie) finisce in una richiesta a {host}: chi lo riceve "
+                            "entra nell'account senza password e senza codice 2FA. Togliere subito il plugin se "
+                            "non e' voluto, poi cambiare la password per invalidare il token",
+                            host=urlparse(dest).hostname), pos, Severity.CRITICAL, ["CWE-201", "CWE-522"])
     else:
-        f("token-fuori", "il token di Discord (o i cookie) finisce in una richiesta il cui indirizzo si decide "
-          "durante l'esecuzione: controllare dove va; a Discord si parla con RestAPI del motore, senza toccare "
-          "il token", pos, Severity.HIGH, ["CWE-201", "CWE-522"])
+        f("token-fuori", M_("il token di Discord (o i cookie) finisce in una richiesta il cui indirizzo si decide "
+                            "durante l'esecuzione: controllare dove va; a Discord si parla con RestAPI del motore, "
+                            "senza toccare il token"), pos, Severity.HIGH, ["CWE-201", "CWE-522"])
 
 
 def _richieste(codice: str, costanti: dict[str, str], token_letto: bool, contiene_token,
@@ -174,20 +174,21 @@ def _al_lato_node(codice: str, token_letto: bool, contiene_token, f) -> bool:
         args, _ = argomenti(codice, m.end() - 1)
         if token_letto and contiene_token(args):
             fuori = True
-            f("token-fuori", f"il token di Discord viene passato al lato Node del plugin ({m.group(1)}): li' non ci "
-              "sono i limiti del browser e puo' andare ovunque; controllare cosa ne fa", m.start(), Severity.HIGH,
-              ["CWE-201", "CWE-522"])
+            f("token-fuori", M_("il token di Discord viene passato al lato Node del plugin ({funzione}): li' non "
+                                "ci sono i limiti del browser e puo' andare ovunque; controllare cosa ne fa",
+                                funzione=m.group(1)), m.start(), Severity.HIGH, ["CWE-201", "CWE-522"])
     return fuori
 
 
 def _lettura(pos: int, esterni: list[str], f) -> None:
     if esterni:
-        f("token", f"legge il token di Discord e nello stesso file contatta {', '.join(sorted(set(esterni))[:3])}: "
-          "controllare che il token non parta verso quei server", pos, Severity.HIGH, ["CWE-522"])
+        f("token", M_("legge il token di Discord e nello stesso file contatta {server}: controllare che il token "
+                      "non parta verso quei server", server=", ".join(sorted(set(esterni))[:3])),
+          pos, Severity.HIGH, ["CWE-522"])
     else:
-        f("token", "legge il token di Discord: da' accesso completo all'account. Un plugin non ne ha quasi mai "
-          "bisogno (RestAPI del motore firma le richieste da solo); controllare a cosa serve", pos, Severity.LOW,
-          ["CWE-522"])
+        f("token", M_("legge il token di Discord: da' accesso completo all'account. Un plugin non ne ha quasi mai "
+                      "bisogno (RestAPI del motore firma le richieste da solo); controllare a cosa serve"),
+          pos, Severity.LOW, ["CWE-522"])
 
 
 def analizza(rel: str, testo: str) -> list[Finding]:
@@ -200,9 +201,10 @@ def analizza(rel: str, testo: str) -> list[Finding]:
 
     firma = _FIRMA.search(codice)
     if firma:
-        f("cerca-token", "cerca token di Discord (il loro formato o la cartella Local Storage/leveldb del client): e' "
-          "il modo di lavorare dei programmi che rubano account. Un plugin non ne ha bisogno: le richieste a Discord "
-          "si fanno con RestAPI del motore", firma.start(), Severity.HIGH, ["CWE-522"])
+        f("cerca-token", M_("cerca token di Discord (il loro formato o la cartella Local Storage/leveldb del "
+                            "client): e' il modo di lavorare dei programmi che rubano account. Un plugin non ne ha "
+                            "bisogno: le richieste a Discord si fanno con RestAPI del motore"),
+          firma.start(), Severity.HIGH, ["CWE-522"])
     letture, destrutturato = _letture_token(codice)
     token_letto = bool(letture) or bool(_COOKIE.search(codice))
     sensibili = _sensibili(codice, destrutturato)
@@ -217,9 +219,9 @@ def analizza(rel: str, testo: str) -> list[Finding]:
     if letture and not fuori:
         _lettura(letture[0].start(), esterni, f)
     for m in _RACCOLTA.finditer(codice):
-        f("raccolta", "indirizzo di un servizio usato per raccogliere dati (webhook scritti nel codice, webhook.site, "
-          "requestbin, ngrok, bot Telegram): e' dove i plugin malevoli mandano token e messaggi; controllare cosa ci "
-          "arriva", m.start(), Severity.MEDIUM, ["CWE-201"])
+        f("raccolta", M_("indirizzo di un servizio usato per raccogliere dati (webhook scritti nel codice, "
+                         "webhook.site, requestbin, ngrok, bot Telegram): e' dove i plugin malevoli mandano token e "
+                         "messaggi; controllare cosa ci arriva"), m.start(), Severity.MEDIUM, ["CWE-201"])
     _codice_remoto(codice, costanti, f)
     return out
 
@@ -241,9 +243,10 @@ def _codice_remoto(codice: str, costanti: dict[str, str], f) -> None:
         args, _ = argomenti(codice, m.end() - 1)
         if _esegue_dalla_rete(m, args, costanti, rete) and riga(codice, m.start()) not in segnati:
             segnati.add(riga(codice, m.start()))
-            f("codice-remoto", "esegue codice scaricato dalla rete (eval, new Function, vm, import di un indirizzo): "
-              "chi controlla quel server, o lo intercetta, esegue cio' che vuole dentro Discord con l'account "
-              "dell'utente. Il codice di un plugin deve stare nel plugin", m.start(), Severity.HIGH, ["CWE-494", "CWE-94"])
+            f("codice-remoto", M_("esegue codice scaricato dalla rete (eval, new Function, vm, import di un "
+                                  "indirizzo): chi controlla quel server, o lo intercetta, esegue cio' che vuole dentro "
+                                  "Discord con l'account dell'utente. Il codice di un plugin deve stare nel plugin"),
+              m.start(), Severity.HIGH, ["CWE-494", "CWE-94"])
     _then_eval(codice, segnati, f)
     _script_remoti(codice, f)
 
@@ -257,9 +260,9 @@ def _then_eval(codice: str, segnati: set[int], f) -> None:
                       pezzo)
         if e and riga(codice, m.start() + e.start()) not in segnati:
             segnati.add(riga(codice, m.start() + e.start()))
-            f("codice-remoto", "esegue codice scaricato dalla rete (la risposta finisce in eval o new Function): chi "
-              "controlla quel server esegue cio' che vuole dentro Discord con l'account dell'utente",
-              m.start() + e.start(), Severity.HIGH, ["CWE-494", "CWE-94"])
+            f("codice-remoto", M_("esegue codice scaricato dalla rete (la risposta finisce in eval o new Function): "
+                                  "chi controlla quel server esegue cio' che vuole dentro Discord con l'account "
+                                  "dell'utente"), m.start() + e.start(), Severity.HIGH, ["CWE-494", "CWE-94"])
 
 
 def _script_remoti(codice: str, f) -> None:
@@ -268,9 +271,9 @@ def _script_remoti(codice: str, f) -> None:
         inizio = max(0, m.start() - 400)
         if re.search(r"createElement\(\s*['\"]script['\"]\s*\)", codice[inizio:m.end() + 400]) \
                 and not _di_discord(m.group(2)):
-            f("script-remoto", f"aggiunge alla pagina uno script di {urlparse(m.group(2)).hostname}: gira dentro "
-              "Discord con l'account dell'utente, e chi controlla quel sito decide cosa fa; meglio includerlo nel "
-              "plugin", m.start(), Severity.MEDIUM, ["CWE-829"])
+            f("script-remoto", M_("aggiunge alla pagina uno script di {host}: gira dentro Discord con l'account "
+                                  "dell'utente, e chi controlla quel sito decide cosa fa; meglio includerlo nel plugin",
+                                  host=urlparse(m.group(2)).hostname), m.start(), Severity.MEDIUM, ["CWE-829"])
 
 
 def usa_client_mod(ctx: ProjectContext) -> bool:

@@ -93,10 +93,11 @@ class SwiftLint(Tool):
             errore = first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}"
             libreria = re.search(r"loading shared libraries: (\S+?):", errore)
             if libreria:  # il binario per Linux vuole librerie di sistema (libxml2.so.2, libcurl)
-                errore = (f"manca la libreria di sistema {libreria.group(1)} (su Debian/Ubuntu: apt install "
-                          f"{libreria.group(1).split('.so')[0]}); oppure l'immagine Docker di TCV")
+                errore = tr("manca la libreria di sistema {libreria} (su Debian/Ubuntu: apt install {pacchetto}); "
+                            "oppure l'immagine Docker di TCV", libreria=libreria.group(1),
+                            pacchetto=libreria.group(1).split('.so')[0])
             raise ToolFailure(errore)
-        return parse_swiftlint(res.stdout, ctx), f"{len(SWIFTLINT_RULES)} regole di difetti"
+        return parse_swiftlint(res.stdout, ctx), tr("{n} regole di difetti", n=len(SWIFTLINT_RULES))
 
 
 def parse_swiftlint(text: str, ctx: ProjectContext) -> list[Finding]:
@@ -166,7 +167,8 @@ class Detekt(Tool):
         # 0 = niente, 2 = problemi oltre la soglia (il report c'e' lo stesso)
         if res.returncode not in (0, 2) or not report.is_file():
             raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
-        return parse_detekt(report.read_text(encoding="utf-8", errors="replace"), ctx), "solo difetti, eccezioni, coroutine"
+        return (parse_detekt(report.read_text(encoding="utf-8", errors="replace"), ctx),
+                tr("solo difetti, eccezioni, coroutine"))
 
 
 def parse_detekt(text: str, ctx: ProjectContext) -> list[Finding]:

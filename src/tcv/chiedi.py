@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from tcv import autoreview
-from tcv.lingua import inglese, tr
+from tcv.lingua import inglese, messaggio_di, note_di, tr
 
 MODELLO = autoreview.MODELLO
 SFORZO = "medium"
@@ -164,7 +164,7 @@ def _riga(f: dict) -> dict:
     return {"id": f["id"][:8], "gravita": f.get("severity"), "categoria": f.get("category"),
             "regola": f"{f.get('tool')}/{f.get('rule_id')}",
             "posizione": (f.get("path") or "-") + (f":{f['line']}" if f.get("line") else ""),
-            "messaggio": _pulito(" ".join(str(f.get("message") or "").split()))[:240],
+            "messaggio": _pulito(" ".join(messaggio_di(f).split()))[:240],
             "verdetto": f["_verdetto"], "nuovo": f.get("baseline") in ("new", "tornato"), "nei_collaudi": bool(f.get("in_test"))}
 
 
@@ -207,8 +207,8 @@ def leggi_risultato(dati: Dati, a: dict) -> dict:
         raise ValueError(f"id {chiave!r}: " + ("nessun risultato" if not trovati else
                                                 f"{len(trovati)} risultati, serve un id piu' lungo"))
     f = trovati[0]
-    out = {**_riga(f), "id": f["id"], "messaggio": _pulito(str(f.get("message") or "")), "stato": f.get("status"),
-           "note": [_pulito(n) for n in f.get("notes") or []], "cwe": f.get("cwe") or [],
+    out = {**_riga(f), "id": f["id"], "messaggio": _pulito(messaggio_di(f)), "stato": f.get("status"),
+           "note": [_pulito(n) for n in note_di(f)], "cwe": f.get("cwe") or [],
            "segnalato_anche_da": f.get("also_reported_by") or [], "confidenza": f.get("confidence"),
            "motivo_del_verdetto": f["_motivo"], "correzione_proposta": f["_correzione"]}
     if f.get("package"):

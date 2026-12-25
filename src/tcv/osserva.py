@@ -14,7 +14,7 @@ from pathlib import Path
 
 from tcv.context import DEFAULT_EXCLUDED_DIRS
 from tcv.hooks import FAST_TOOLS
-from tcv.lingua import tr
+from tcv.lingua import messaggio_di, tr
 
 INTERVALLO = 2.0
 MAX_FILE = 50_000   # oltre, il progetto e' troppo grande per guardarlo ogni pochi secondi
@@ -49,7 +49,7 @@ def differenze(prima: dict, dopo: dict) -> tuple[list[str], list[str]]:
 
 def _riga(f) -> str:
     dove = f"{f.path}:{f.line}" if f.line else str(f.path or "-")
-    msg = " ".join(str(f.message).split())[:140]
+    msg = " ".join(messaggio_di(f).split())[:140]
     return f"  {f.severity.value:<8} {dove}  {msg}  ({f.tool} {f.rule_id})  tcv spiega {f.fingerprint[:8]}"
 
 

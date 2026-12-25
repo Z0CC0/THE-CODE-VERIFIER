@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
-from tcv.lingua import inglese, tr
+from tcv.lingua import inglese, messaggio_di, note_di, percorso_di, tr
 
 MODELLO = "claude-opus-5-6"
 SFORZO = "high"
@@ -160,13 +160,13 @@ class Lotto:
             cwe = f", {', '.join(f['cwe'])}" if f.get("cwe") else ""
             righe.append(f"[R{i}] {f.get('tool')}/{f.get('rule_id')} {dove}, gravita' {f.get('severity')}, "
                          f"categoria {f.get('category')}{cwe}")
-            righe.append(f"     messaggio: {' '.join(str(f.get('message', '')).split())}")
-            for n in f.get("notes") or []:
+            righe.append(f"     messaggio: {' '.join(messaggio_di(f).split())}")
+            for n in note_di(f):
                 righe.append(f"     nota: {n}")
             if f.get("also_reported_by"):
                 righe.append(f"     segnalato anche da: {', '.join(f['also_reported_by'])}")
             if f.get("trace"):
-                passi = " -> ".join(f"{p}:{ln} {t}" for p, ln, t in f["trace"])
+                passi = " -> ".join(f"{p}:{ln} {t}" for p, ln, t in percorso_di(f))
                 righe.append(f"     percorso dei dati: {passi}")
             affidabile = [x for x in (f"fiducia di TCV {f['fiducia']}" if f.get("fiducia") else "",
                                       f"confidenza dello strumento {f['confidence']}" if f.get("confidence") else "")

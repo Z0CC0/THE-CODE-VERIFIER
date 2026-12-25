@@ -19,7 +19,7 @@ from pathlib import PurePosixPath
 from urllib.parse import quote
 
 from tcv import __version__
-from tcv.lingua import tr
+from tcv.lingua import note_di, tr
 from tcv.models import Category, Finding
 
 CONTESTO = "https://openvex.dev/ns/v0.2.0"
@@ -54,7 +54,7 @@ def _perche(f: Finding) -> tuple[str | None, str] | None:
     """(giustificazione OpenVEX, spiegazione) se l'avviso non tocca il progetto, altrimenti None."""
     if f.review and f.review.get("verdict") == "false_positive":
         return None, tr("Falso positivo secondo la revisione: {motivo}", motivo=f.review.get('reason') or '').strip()
-    for n in f.notes:
+    for n in note_di(f, "it"):  # i segni sono in italiano; le note sono nella lingua della scansione
         if MAI_CHIAMATA in n:
             return "vulnerable_code_not_in_execute_path", tr("osv-scanner ha seguito le chiamate: la funzione "
                                                              "vulnerabile non viene mai chiamata dal codice")

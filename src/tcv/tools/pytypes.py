@@ -19,7 +19,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.tests_runner import project_python
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 # mypy error codes that usually mean a real runtime failure.
 LIKELY_RUNTIME = {"union-attr", "operator", "attr-defined", "call-arg", "arg-type", "index",
@@ -272,13 +272,13 @@ def parse_vulture(text: str, ctx: ProjectContext) -> list[Finding]:
             continue
         if msg.startswith("unreachable code"):
             rule, sev, cat = "unreachable-code", Severity.MEDIUM, Category.BUG
-            msg = "codice irraggiungibile: " + msg
+            msg = M_("codice irraggiungibile: {msg}", msg=msg)
         elif msg.startswith(("unused import", "unused variable", "unused argument")):
             continue  # already covered by ruff, and function arguments are often required
         else:
             rule = "unused-" + msg.split()[1] if len(msg.split()) > 1 else "unused"
             sev, cat = Severity.INFO, Category.QUALITY
-            msg = f"{msg} (probabilita' {conf}%: verificare usi dinamici prima di rimuovere)"
+            msg = M_("{msg} (probabilita' {conf}%: verificare usi dinamici prima di rimuovere)", msg=msg, conf=conf)
         out.append(Finding(tool="vulture", rule_id=rule, message=msg, severity=sev, category=cat,
                            path=path, line=int(m.group("line"))))
     return out

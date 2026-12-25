@@ -14,7 +14,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import N_, Testo, tr
 
 # Default rulesets when .tcv.toml does not specify [semgrep].config.
 # NOTE: registry rulesets need network access on first run.
@@ -146,10 +146,13 @@ def parse(text: str, ctx: ProjectContext) -> tuple[list[Finding], int]:
         # Bundled rules arrive as "<path.parts>.tcv-python-..."; keep the short id.
         if ".tcv-" in check_id:
             check_id = check_id[check_id.index(".tcv-") + 1:]
+        messaggio = " ".join(str(extra.get("message", "")).split())
+        if check_id.startswith("tcv-") and meta.get("message_en"):  # le regole di TCV (rules/*.yml) anche in inglese
+            messaggio = Testo(messaggio, " ".join(str(meta["message_en"]).split()))
         out.append(Finding(
             tool="opengrep",
             rule_id=check_id,
-            message=" ".join(str(extra.get("message", "")).split()),
+            message=messaggio,
             severity=Severity.parse(extra.get("severity")),
             category=category,
             path=ctx.rel(r.get("path")),

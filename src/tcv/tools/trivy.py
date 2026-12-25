@@ -9,7 +9,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity, ToolRun, ToolState
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 
 class Trivy(Tool):
@@ -82,9 +82,12 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
         target = ctx.rel(result.get("Target"))
         for v in result.get("Vulnerabilities") or []:
             fixed = v.get("FixedVersion")
-            msg = (f"{v.get('PkgName')} {v.get('InstalledVersion')}: "
-                   f"{v.get('Title') or v.get('VulnerabilityID')}")
-            msg += f" (corretto in {fixed})" if fixed else " (nessuna versione corretta)"
+            pacchetto, versione = v.get("PkgName"), v.get("InstalledVersion")
+            titolo = v.get("Title") or v.get("VulnerabilityID")
+            msg = (M_("{pacchetto} {versione}: {titolo} (corretto in {corretto})", pacchetto=pacchetto,
+                      versione=versione, titolo=titolo, corretto=fixed) if fixed
+                   else M_("{pacchetto} {versione}: {titolo} (nessuna versione corretta)", pacchetto=pacchetto,
+                           versione=versione, titolo=titolo))
             out.append(Finding(
                 tool="trivy",
                 rule_id=v.get("VulnerabilityID", "?"),
@@ -143,7 +146,10 @@ def parse_immagine(testo: str, immagine: str, ctx: ProjectContext) -> list[Findi
         dove = str(result.get("Target") or "")
         for f in parse(json.dumps({"Results": [result]}), ctx):
             f.tool, f.path = "trivy-immagini", None
-            f.message = f"immagine {immagine}" + (f" ({dove})" if dove and dove != immagine else "") + ": " + f.message
+            f.imposta_messaggio(M_("immagine {immagine} ({dove}): {messaggio}", immagine=immagine, dove=dove,
+                                   messaggio=f.testo_messaggio()) if dove and dove != immagine
+                                else M_("immagine {immagine}: {messaggio}", immagine=immagine,
+                                        messaggio=f.testo_messaggio()))
             out.append(f)
     return out
 

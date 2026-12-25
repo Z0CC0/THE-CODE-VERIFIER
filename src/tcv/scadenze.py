@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from tcv.eta import oggi_locale
-from tcv.lingua import tr
+from tcv.lingua import M_, tr
 
 
 _DATA = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
@@ -70,12 +70,12 @@ def scaduta(valore: str, root: Path, oggi: date | None = None) -> str | None:
     """Il motivo per cui una scadenza (una data o una versione) e' passata, o None se vale ancora."""
     d = data(valore)
     if d is not None:
-        return tr("scaduta il {data}", data=d.isoformat()) if (oggi or date.today()) > d else None
+        return M_("scaduta il {data}", data=d.isoformat()) if (oggi or date.today()) > d else None
     if not _numeri(valore):
         return None
     attuale = versione_progetto(root.resolve())
     if attuale and _numeri(attuale) >= _numeri(valore):
-        return tr("valeva fino alla versione {valore}, il progetto e' alla {attuale}", valore=valore, attuale=attuale)
+        return M_("valeva fino alla versione {valore}, il progetto e' alla {attuale}", valore=valore, attuale=attuale)
     return None
 
 

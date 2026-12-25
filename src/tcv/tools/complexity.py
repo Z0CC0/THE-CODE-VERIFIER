@@ -15,7 +15,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 
 def _own_nodes(func: ast.AST):
@@ -96,8 +96,8 @@ class Complexity(Tool):
                 if score > limit:
                     out.append(Finding(
                         tool="complexity", rule_id="high-complexity",
-                        message=f"'{name}' ha complessita' {score} (soglia {limit}): "
-                                f"difficile da testare e da verificare, dividerla in parti",
+                        message=M_("'{nome}' ha complessita' {n} (soglia {soglia}): difficile da testare e da "
+                                   "verificare, dividerla in parti", nome=name, n=score, soglia=limit),
                         severity=severity_for(score, limit), category=Category.QUALITY,
                         path=rel, line=line,
                     ))

@@ -19,42 +19,42 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _PS = (".ps1", ".psm1", ".psd1")
 _REGOLE = [
     (re.compile(r"(?:\biex\b|Invoke-Expression)[^\n]*(?:DownloadString|Invoke-WebRequest|\biwr\b|Invoke-RestMethod|\birm\b"
                 r"|Net\.WebClient)|(?:DownloadString|Invoke-WebRequest|\biwr\b|Invoke-RestMethod|\birm\b)[^\n]*\|\s*"
                 r"(?:\biex\b|Invoke-Expression)", re.I),
-     "ps-scarica-esegue", "scarica codice da internet e lo esegue subito: se il sito cambia, gira quello che "
-     "c'e' adesso", Severity.HIGH, ["CWE-494"]),
+     "ps-scarica-esegue", M_("scarica codice da internet e lo esegue subito: se il sito cambia, gira quello che "
+                             "c'e' adesso"), Severity.HIGH, ["CWE-494"]),
     (re.compile(r"Set-MpPreference[^\n]*-Disable\w*\s+(?:\$true|1)", re.I), "ps-defender",
-     "spegne una protezione di Windows Defender", Severity.HIGH, ["CWE-693"]),
+     M_("spegne una protezione di Windows Defender"), Severity.HIGH, ["CWE-693"]),
     (re.compile(r"Add-MpPreference[^\n]*-Exclusion(?:Path|Process|Extension)", re.I), "ps-defender",
-     "aggiunge un'eccezione a Windows Defender: quella cartella o quel programma non viene piu' controllato",
+     M_("aggiunge un'eccezione a Windows Defender: quella cartella o quel programma non viene piu' controllato"),
      Severity.MEDIUM, ["CWE-693"]),
     (re.compile(r"Set-NetFirewallProfile[^\n]*-Enabled\s+(?:False|\$false|0)|netsh\s+advfirewall\s+set\s+\w+\s+state\s+off",
-                re.I), "ps-firewall", "spegne il firewall di Windows", Severity.HIGH, ["CWE-693"]),
+                re.I), "ps-firewall", M_("spegne il firewall di Windows"), Severity.HIGH, ["CWE-693"]),
     (re.compile(r"EnableLUA[^\n]*(?:-Value\s+0|\b0\b)", re.I), "ps-uac",
-     "spegne il controllo dell'account utente (UAC)", Severity.HIGH, ["CWE-693"]),
+     M_("spegne il controllo dell'account utente (UAC)"), Severity.HIGH, ["CWE-693"]),
     (re.compile(r"ServerCertificateValidationCallback\s*=\s*\{\s*\$true\s*\}", re.I), "ps-certificati",
-     "accetta qualsiasi certificato: chi sta in mezzo alla rete legge e cambia il traffico", Severity.HIGH,
+     M_("accetta qualsiasi certificato: chi sta in mezzo alla rete legge e cambia il traffico"), Severity.HIGH,
      ["CWE-295"]),
     (re.compile(r"(?:Invoke-WebRequest|Invoke-RestMethod|\biwr\b|\birm\b)[^\n]*-SkipCertificateCheck\b(?!\s*:\s*\$false)"
                 r"|\$PSDefaultParameterValues\[['\"][^'\"]*:SkipCertificateCheck['\"]\]\s*=\s*\$true", re.IGNORECASE),
-     "ps-certificati", ("-SkipCertificateCheck: il certificato del server non viene controllato, chi sta in mezzo alla "
-                        "rete legge e cambia il traffico"), Severity.MEDIUM, ["CWE-295"]),
+     "ps-certificati", M_("-SkipCertificateCheck: il certificato del server non viene controllato, chi sta in mezzo "
+                          "alla rete legge e cambia il traffico"), Severity.MEDIUM, ["CWE-295"]),
     (re.compile(r"SecurityProtocol\s*=\s*[^\n]*(?:\bSsl3\b|\]::Tls\b(?!1)|['\"]Tls['\"]|\bTls11?\b(?!\d))", re.IGNORECASE),
-     "ps-tls-vecchio", ("imposta un protocollo vecchio (SSL 3, TLS 1.0 o 1.1) per le connessioni: ha difetti noti che "
-                        "permettono di decifrare il traffico; usare Tls12 o Tls13"), Severity.MEDIUM, ["CWE-326"]),
+     "ps-tls-vecchio", M_("imposta un protocollo vecchio (SSL 3, TLS 1.0 o 1.1) per le connessioni: ha difetti noti "
+                          "che permettono di decifrare il traffico; usare Tls12 o Tls13"), Severity.MEDIUM, ["CWE-326"]),
     (re.compile(r"ConvertTo-SecureString\s+(?:-String\s+)?['\"][^'\"]+['\"][^\n]*-AsPlainText", re.I),
-     "ps-password-in-chiaro", "una password scritta nello script", Severity.MEDIUM, ["CWE-798"]),
+     "ps-password-in-chiaro", M_("una password scritta nello script"), Severity.MEDIUM, ["CWE-798"]),
     (re.compile(r"(?:Invoke-Expression|\biex\b)\s+\$", re.I), "ps-invoke-expression",
-     "Invoke-Expression su un testo in una variabile: se il testo viene da fuori, esegue qualsiasi comando",
+     M_("Invoke-Expression su un testo in una variabile: se il testo viene da fuori, esegue qualsiasi comando"),
      Severity.MEDIUM, ["CWE-78"]),
     (re.compile(r"Set-ExecutionPolicy\s+(?:-ExecutionPolicy\s+)?(?:Unrestricted|Bypass)(?![^\n]*-Scope\s+Process)",
                 re.I), "ps-execution-policy",
-     "cambia la politica di esecuzione per tutto il sistema o l'utente, non solo per questo processo",
+     M_("cambia la politica di esecuzione per tutto il sistema o l'utente, non solo per questo processo"),
      Severity.LOW, ["CWE-693"]),
 ]
 
@@ -95,7 +95,7 @@ class PowerShell(Tool):
                 continue
             testo = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", "replace")
             out += analizza(rel, testo)
-        return out, f"{len(file)} script"
+        return out, tr("{n} script", n=len(file))
 
 
 # ---------------------------------------------------------------- PSScriptAnalyzer

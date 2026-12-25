@@ -19,7 +19,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 
 def _load_json(text: str, default):
@@ -95,7 +95,7 @@ def parse_shellcheck(text, ctx):
         if c.get("code") in _SC_NON_ANALIZZATO:
             out.append(Finding(
                 tool="shellcheck", rule_id=f"SC{c.get('code')}", severity=Severity.INFO, category=Category.QUALITY,
-                message="shellcheck non analizza questa shell (es. zsh): lo script non e' stato controllato",
+                message=M_("shellcheck non analizza questa shell (es. zsh): lo script non e' stato controllato"),
                 path=ctx.rel(c.get("file")), line=c.get("line")))
             continue
         out.append(Finding(
@@ -220,7 +220,7 @@ class OsvScanner(Tool):
                 raise ToolFailure("timeout")
             # 0 = clean, 1 = vulnerabilities found, 128 = no packages found
             if res.returncode == 128:
-                return [], "nessun pacchetto riconosciuto"
+                return [], tr("nessun pacchetto riconosciuto")
             if res.returncode in (0, 1) and out_file.exists():
                 return parse_osv(out_file.read_text(encoding="utf-8"), ctx), ""
             out_file.unlink(missing_ok=True)
@@ -278,14 +278,14 @@ def _osv_riduci(f: Finding, g: dict, ids: list, avviso: str) -> None:
     voci = [analisi[i] or {} for i in ids if i in analisi]
     if voci and f.severity.rank > Severity.LOW.rank:
         if all(not v.get("called", True) for v in voci):
-            f.downgrade("osv-scanner ha seguito le chiamate: la funzione vulnerabile non viene mai chiamata "
-                        "dal codice", steps=f.severity.rank - Severity.LOW.rank)
+            f.downgrade(M_("osv-scanner ha seguito le chiamate: la funzione vulnerabile non viene mai chiamata "
+                           "dal codice"), steps=f.severity.rank - Severity.LOW.rank)
         elif all(v.get("unimportant") for v in voci):
-            f.downgrade("la distribuzione la giudica poco importante (unimportant)",
+            f.downgrade(M_("la distribuzione la giudica poco importante (unimportant)"),
                         steps=f.severity.rank - Severity.LOW.rank)
     if avviso == "unmaintained" and f.severity.rank > Severity.LOW.rank:
-        f.downgrade("non e' una vulnerabilita': la libreria non e' piu' mantenuta (da sostituire quando "
-                    "capita)", steps=f.severity.rank - Severity.LOW.rank)
+        f.downgrade(M_("non e' una vulnerabilita': la libreria non e' piu' mantenuta (da sostituire quando "
+                       "capita)"), steps=f.severity.rank - Severity.LOW.rank)
 
 
 def _osv_principale(ids: list, vulns: dict) -> tuple[str, dict]:
@@ -318,9 +318,9 @@ def _osv_malevolo(ids: list, gruppo: list[dict]) -> bool:
     return False
 
 
-MALEVOLO = ("pacchetto MALEVOLO: va tolto subito. Chi l'ha installato puo' aver gia' eseguito il suo codice "
-            "(script di installazione): considerare compromessi i computer dove e' stato installato, cambiare "
-            "password e chiavi usate li', e controllare che non ritorni con un aggiornamento")
+MALEVOLO = M_("pacchetto MALEVOLO: va tolto subito. Chi l'ha installato puo' aver gia' eseguito il suo codice "
+              "(script di installazione): considerare compromessi i computer dove e' stato installato, cambiare "
+              "password e chiavi usate li', e controllare che non ritorni con un aggiornamento")
 
 
 def _osv_cwe(gruppo: list[dict]) -> list[str]:
@@ -352,7 +352,8 @@ def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
     fixed = _osv_fixed(gruppo, info.get("name"), str(info.get("version") or ""))
     avviso = _osv_avviso(v)
     msg = f"{info.get('name')} {info.get('version')}: {v.get('summary') or main}"
-    msg += f" (corretto in {fixed})" if fixed else ""
+    if fixed:
+        msg = msg + M_(" (corretto in {versione})", versione=fixed)
     f = Finding(
         tool="osv-scanner", rule_id=main, message=msg,
         severity=_cvss_to_sev(g.get("max_severity") or (v.get("database_specific") or {}).get("severity")),
@@ -362,7 +363,7 @@ def _osv_gruppo(g: dict, vulns: dict, info, path) -> Finding:
     )
     if _osv_malevolo(ids, gruppo):
         f.severity, f.category, f.fixed_in = Severity.CRITICAL, Category.SUPPLY_CHAIN, None
-        f.message = f"{info.get('name')} {info.get('version')}: {MALEVOLO} ({main})"
+        f.imposta_messaggio(f"{info.get('name')} {info.get('version')}: " + MALEVOLO + f" ({main})")
     _osv_riduci(f, g, ids, avviso)
     return f
 
@@ -460,16 +461,16 @@ def _osv_funzioni_non_nominate(f: Finding, ctx, funzioni: list[str]) -> None:
     if _nominati(ctx, ".rs", re.compile(r"\b(?:" + "|".join(map(re.escape, ultimi)) + r")\b")):
         return
     quali = ", ".join(funzioni[:3]) + (" ..." if len(funzioni) > 3 else "")
-    f.downgrade(f"nessun file .rs nomina le funzioni colpite ({quali}): e' una stima senza compilare, "
-                "un'altra libreria potrebbe chiamarle")
+    f.downgrade(M_("nessun file .rs nomina le funzioni colpite ({quali}): e' una stima senza compilare, un'altra "
+                   "libreria potrebbe chiamarle", quali=quali))
 
 
 def _osv_pacchetti_non_importati(f: Finding, ctx, importi: list[str]) -> None:
     if _nominati(ctx, ".go", re.compile("|".join(f'"{re.escape(i)}"' for i in sorted(set(importi))))):
         return
     quali = ", ".join(sorted(set(importi))[:3])
-    f.downgrade(f"nessun file .go importa i pacchetti colpiti ({quali}): e' una stima senza compilare, "
-                "un'altra libreria potrebbe usarli")
+    f.downgrade(M_("nessun file .go importa i pacchetti colpiti ({quali}): e' una stima senza compilare, un'altra "
+                   "libreria potrebbe usarli", quali=quali))
 
 
 def parse_osv(text, ctx):
@@ -535,8 +536,9 @@ def parse_pip_audit(text, ctx, req):
     for d in deps or []:
         for v in d.get("vulns") or []:
             fixes = v.get("fix_versions") or []
-            msg = f"{d.get('name')} {d.get('version')}: {(v.get('description') or v.get('id'))[:200]}"
-            msg += f" (corretto in {', '.join(fixes)})" if fixes else " (nessuna versione corretta)"
+            msg = (f"{d.get('name')} {d.get('version')}: {(v.get('description') or v.get('id'))[:200]}"
+                   + (M_(" (corretto in {versione})", versione=", ".join(fixes)) if fixes
+                      else M_(" (nessuna versione corretta)")))
             out.append(Finding(
                 tool="pip-audit", rule_id=v.get("id", "?"), message=msg,
                 severity=Severity.MEDIUM, category=Category.DEPENDENCY, path=req,
@@ -661,9 +663,11 @@ class ESLint(Tool):
         _eslint_almeno_9(eseguibile)
         res = run([*_eslint_comando_tcv(eseguibile, config, cfg.exclude), "."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
-        perche = "progetto non fidato" if getattr(self, "_propria", False) else "il progetto non ha una configurazione"
+        perche = (tr("progetto non fidato") if getattr(self, "_propria", False)
+                  else tr("il progetto non ha una configurazione"))
         return (parse_eslint(res.stdout, ctx, solo_regole=True),
-                f"regole di difetti di TCV ({perche}; {_eslint_quali(con_ts, ts, config)})")
+                tr("regole di difetti di TCV ({perche}; {quali})", perche=perche,
+                   quali=_eslint_quali(con_ts, ts, config)))
 
 
 def _eslint_almeno_9(eseguibile: str) -> None:
@@ -682,9 +686,9 @@ def _eslint_comando_tcv(eseguibile: str, config: Path, exclude: list[str]) -> li
 
 def _eslint_quali(con_ts, ts: bool, config: Path) -> str:
     """Quali file e regole controlla ESLint con la configurazione di TCV, per la nota del risultato."""
-    quali = "JavaScript e TypeScript" if con_ts and ts else "JavaScript" if con_ts else "solo JavaScript"
+    quali = tr("JavaScript e TypeScript") if con_ts and ts else "JavaScript" if con_ts else tr("solo JavaScript")
     if con_ts and "no-unsanitized" in config.read_text(encoding="utf-8"):
-        quali += ", HTML costruito con dati non fissi"
+        quali += tr(", HTML costruito con dati non fissi")
     return quali
 
 

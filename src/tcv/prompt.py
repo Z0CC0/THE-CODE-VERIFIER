@@ -377,7 +377,10 @@ def _un_risultato(fonte: Fonte, pezzo: str) -> dict:
 
 
 def _dove(f: dict) -> str:
-    return (f.get("path") or "-") + (f":{f['line']}" if f.get("line") else "")
+    """File e riga; un a capo o un altro carattere di controllo nel nome del file (Git li permette) diventa «?»,
+    cosi' un nome scritto apposta non apre righe o sezioni nuove nel prompt."""
+    percorso = re.sub(r"[\x00-\x1f\x7f]", "?", str(f.get("path") or "-"))
+    return percorso + (f":{f['line']}" if f.get("line") else "")
 
 
 # I testi che vengono dal progetto analizzato (messaggi, codice, passi, motivi), nel prompt: tra questi due segni,

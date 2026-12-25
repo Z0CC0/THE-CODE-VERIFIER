@@ -27,6 +27,7 @@ from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.complexity import function_spans
 from tcv.tools.tests_runner import project_python
+from tcv.lingua import N_, tr
 
 _SOPRAVVISSUTA = 0          # mutmut: i collaudi passano con la mutazione
 _UCCISA = {1, 3}
@@ -97,7 +98,7 @@ def leggi_stryker(testo: str) -> tuple[dict[str, list[int]], int, int]:
     try:
         dati = json.loads(testo)
     except ValueError as exc:
-        raise ToolFailure(f"report di Stryker non valido: {exc}") from exc
+        raise ToolFailure(tr("report di Stryker non valido: {errore}", errore=exc)) from exc
     righe: dict[str, list[int]] = {}
     uccise = totale = 0
     for percorso, info in (dati.get("files") or {}).items():
@@ -116,8 +117,8 @@ def leggi_stryker(testo: str) -> tuple[dict[str, list[int]], int, int]:
 
 class Mutazioni(Tool):
     name = "mutazioni"
-    description = ("Mutation testing, solo su richiesta (mutmut per Python, Stryker per JS/TS): le righe che "
-                   "potrebbero essere sbagliate senza che un collaudo se ne accorga. Lento, esegue i collaudi")
+    description = (N_("Mutation testing, solo su richiesta (mutmut per Python, Stryker per JS/TS): le righe che "
+                   "potrebbero essere sbagliate senza che un collaudo se ne accorga. Lento, esegue i collaudi"))
     builtin = True
     runs_project_code = True
 
@@ -136,11 +137,11 @@ class Mutazioni(Tool):
 
     def applicable(self, ctx: ProjectContext):
         if not self._acceso:
-            return False, ("spento: si chiede con --only mutazioni o [mutation] enabled = true (esegue i collaudi del "
-                           "progetto molte volte: lento)")
+            return False, (tr("spento: si chiede con --only mutazioni o [mutation] enabled = true (esegue i collaudi del "
+                           "progetto molte volte: lento)"))
         if not self._quale(ctx):
-            return False, ("servono collaudi Python (con mutmut nel Python del progetto) o Stryker tra le "
-                           "dipendenze JavaScript (node_modules/.bin/stryker)")
+            return False, (tr("servono collaudi Python (con mutmut nel Python del progetto) o Stryker tra le "
+                           "dipendenze JavaScript (node_modules/.bin/stryker)"))
         return True, ""
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
@@ -154,10 +155,10 @@ class Mutazioni(Tool):
     def _mutmut(self, ctx: ProjectContext, cfg: Config, copia: Path):
         py = project_python(ctx.root)
         if run([py, "-c", "import mutmut"], cwd=copia, timeout=60).returncode != 0:
-            raise ToolFailure(f"mutmut non installato nel Python del progetto ({py}): pip install mutmut")
+            raise ToolFailure(tr("mutmut non installato nel Python del progetto ({python}): pip install mutmut", python=py))
         res = run([py, "-m", "mutmut", "run"], cwd=copia, timeout=cfg.mutation_timeout)
         if res.timed_out:
-            raise ToolFailure(f"mutmut non ha finito entro {cfg.mutation_timeout} s ([mutation] timeout)")
+            raise ToolFailure(tr("mutmut non ha finito entro {secondi} s ([mutation] timeout)", secondi=cfg.mutation_timeout))
         cartella = copia / "mutants"
         if not cartella.is_dir():
             raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
@@ -177,10 +178,10 @@ class Mutazioni(Tool):
     def _stryker(self, ctx: ProjectContext, cfg: Config, copia: Path):
         exe = _stryker(ctx.root)
         if exe is None:
-            raise ToolFailure("Stryker non installato nel progetto: npm i -D @stryker-mutator/core")
+            raise ToolFailure(tr("Stryker non installato nel progetto: npm i -D @stryker-mutator/core"))
         res = run([str(exe), "run", "--reporters", "json"], cwd=copia, timeout=cfg.mutation_timeout)
         if res.timed_out:
-            raise ToolFailure(f"Stryker non ha finito entro {cfg.mutation_timeout} s ([mutation] timeout)")
+            raise ToolFailure(tr("Stryker non ha finito entro {secondi} s ([mutation] timeout)", secondi=cfg.mutation_timeout))
         report = copia / "reports" / "mutation" / "mutation.json"
         if not report.is_file():
             raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")

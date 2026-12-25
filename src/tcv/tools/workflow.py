@@ -20,6 +20,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import SCARICA_ESEGUE, leggi, righe_yaml
+from tcv.lingua import N_, tr
 
 _SEGRETO = re.compile(r"\$\{\{\s*secrets\.(\w+)\s*\}\}")
 _SEGRETI_INNOCUI = {"GITHUB_TOKEN"}  # il token del workflow: c'e' comunque, i permessi si guardano a parte
@@ -57,13 +58,13 @@ def analizza(rel: str, testo: str) -> list[Finding]:
 
 class Workflow(Tool):
     name = "workflow"
-    description = ("Interno: workflow di GitHub Actions, passi che scaricano ed eseguono script (curl | bash), segreti "
-                   "nell'env di tutto il workflow")
+    description = (N_("Interno: workflow di GitHub Actions, passi che scaricano ed eseguono script (curl | bash), segreti "
+                   "nell'env di tutto il workflow"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(is_workflow(f) for f in ctx.files), "nessun workflow di GitHub Actions"
+        return any(is_workflow(f) for f in ctx.files), tr("nessun workflow di GitHub Actions")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if is_workflow(f)])

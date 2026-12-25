@@ -18,6 +18,7 @@ from tcv.dedup import deduplicate
 from tcv.enrich import (SourceCache, apply_inline_suppressions, applica_severita, assign_fingerprints,
                         attach_snippets, ripulisci)
 from tcv.filters import triage
+from tcv.lingua import tr
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
 from tcv.scoring import Scores, by_priority, compute, priority
@@ -62,9 +63,9 @@ class ScanResult:
         gaps = []
         for r in self.runs:
             if r.state is ToolState.FAILED:
-                gaps.append(f"{r.name}: fallito ({r.detail})")
+                gaps.append(tr("{nome}: fallito ({dettaglio})", nome=r.name, dettaglio=r.detail))
             elif r.state is ToolState.MISSING:
-                gaps.append(f"{r.name}: non installato")
+                gaps.append(tr("{nome}: non installato", nome=r.name))
         return gaps
 
     def failed_tools(self) -> list[ToolRun]:
@@ -129,9 +130,9 @@ class ScanResult:
             "in_scadenza": self.in_scadenza,
             "impronte": eta.da_salvare(self.impronte, self.findings),
             "limits": [
-                "L'analisi statica non trova errori di logica (es. ordini rifiutati, "
-                "calcoli sbagliati): servono test che eseguono il programma.",
-                "Il punteggio e' indicativo e dipende dagli strumenti effettivamente eseguiti.",
+                tr("L'analisi statica non trova errori di logica (es. ordini rifiutati, "
+                   "calcoli sbagliati): servono test che eseguono il programma."),
+                tr("Il punteggio e' indicativo e dipende dagli strumenti effettivamente eseguiti."),
             ],
         }
 
@@ -140,9 +141,9 @@ class ScanResult:
         """Rebuild a result from report.json, to write it again in other formats. `root`: la cartella del
         progetto, se si sa (un report scritto con senza_percorsi ha solo il nome)."""
         if "findings" not in data or "scores" not in data:
-            raise ValueError("non e' un report di THE CODE VERIFIER")
+            raise ValueError(tr("non e' un report di THE CODE VERIFIER"))
         if int(data.get("schema", 1)) > REPORT_SCHEMA:
-            raise ValueError("report scritto da una versione piu' nuova di THE CODE VERIFIER")
+            raise ValueError(tr("report scritto da una versione piu' nuova di THE CODE VERIFIER"))
         root = root or Path(data.get("root") or ".")
         proj = data.get("project") or {}
         ctx = ProjectContext(root=root, languages=dict(proj.get("languages") or {}),
@@ -169,7 +170,7 @@ def select_tools(only: list[str] | None, skip: list[str] | None) -> list[Tool]:
     names = {t.name for t in tools}
     for n in (only or []) + (skip or []):
         if n not in names:
-            raise ValueError(f"strumento sconosciuto: {n} (disponibili: {', '.join(sorted(names))})")
+            raise ValueError(tr("strumento sconosciuto: {nome} (disponibili: {nomi})", nome=n, nomi=", ".join(sorted(names))))
     if only:
         tools = [t for t in tools if t.name in only]
     if skip:
@@ -209,7 +210,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     """
     root = root.resolve()
     if not root.is_dir():
-        raise ValueError(f"cartella non trovata: {root}")
+        raise ValueError(tr("cartella non trovata: {cartella}", cartella=root))
     rif_fidato = _rif_fidato(untrusted, config_base, changed)
     cfg = _prepara_config(root, cfg, untrusted, rif_fidato, cache, timeout)
     richieste = _richieste(cfg, verifica_segreti, immagini, only)
@@ -281,7 +282,7 @@ def _richieste(cfg: Config, verifica_segreti: bool, immagini: list[str] | None, 
     richieste = []
     if verifica_segreti:  # trufflehog manda i segreti ai servizi: mai per un progetto non fidato
         if cfg.untrusted:
-            richieste.append("verifica dei segreti non fatta: il progetto non e' fidato (--untrusted)")
+            richieste.append(tr("verifica dei segreti non fatta: il progetto non e' fidato (--untrusted)"))
         else:
             cfg.trufflehog_enabled = True
     if immagini:
@@ -311,7 +312,7 @@ def _avvisi_config(cfg: Config, richieste: list[str]) -> list[str]:
     known = {t.name for t in all_tools()}
     for name in cfg.disable:
         if name not in known:
-            warnings.append(f"[scan].disable: strumento sconosciuto {name!r}")
+            warnings.append(tr("[scan].disable: strumento sconosciuto {nome!r}", nome=name))
     return warnings
 
 
@@ -322,7 +323,7 @@ def _apri_cache(ctx: ProjectContext, cfg: Config, warnings: list[str]):
     try:
         return ResultCache.open(ctx, cfg)
     except (OSError, ValueError) as exc:
-        warnings.append(f"cache non usata: {exc}")
+        warnings.append(tr("cache non usata: {errore}", errore=exc))
         return None
 
 
@@ -351,9 +352,12 @@ def _commenti_ignore(findings: list[Finding], src: SourceCache, root: Path, cfg:
     fidato = non_fidati.commenti_fidati(root, rif_commenti) if cfg.untrusted else None
     ignorati = apply_inline_suppressions(findings, src, root, fidato, in_scadenza)
     if ignorati:
-        warnings.append(f"progetto non fidato: {ignorati} commenti tcv: ignore non considerati (non presenti nel "
-                        "ramo di destinazione" + ("" if rif_commenti else ": nessun riferimento indicato, "
-                                                  "--config-base RIF") + ")")
+        if rif_commenti:
+            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (non presenti nel "
+                               "ramo di destinazione)", n=ignorati))
+        else:
+            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (non presenti nel "
+                               "ramo di destinazione: nessun riferimento indicato, --config-base RIF)", n=ignorati))
     return rif_commenti
 
 
@@ -379,7 +383,7 @@ def _verdetti(root: Path, cfg: Config, rif_commenti: str | None, warnings: list[
     from tcv import non_fidati
     verdetti, da_dove = non_fidati.verdetti_fidati(root, rif_commenti)
     if da_dove:
-        warnings.append(f"progetto non fidato: verdetti da {da_dove}")
+        warnings.append(tr("progetto non fidato: verdetti da {fonte}", fonte=da_dove))
     return verdetti
 
 

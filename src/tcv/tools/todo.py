@@ -18,6 +18,7 @@ from tcv.context import LANGUAGE_BY_EXT, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 MARCATORI = ("TODO", "FIXME", "XXX", "HACK")
 _ESTENSIONI = {*LANGUAGE_BY_EXT, ".ps1", ".psm1", ".bat", ".cmd", ".sql", ".yml", ".yaml", ".toml", ".vue",
@@ -61,18 +62,18 @@ def date_blame(porcelain: str) -> dict[int, int]:
 
 class Todo(Tool):
     name = "todo"
-    description = "Interno: commenti TODO, FIXME, XXX e HACK piu' vecchi di [todo] days (180 giorni), da git blame"
+    description = N_("Interno: commenti TODO, FIXME, XXX e HACK piu' vecchi di [todo] days (180 giorni), da git blame")
     builtin = True
 
     def applicable(self, ctx: ProjectContext):
         if not ctx.is_git_repo:
-            return False, "non e' un repository git: senza git blame non si sa l'eta' dei commenti"
+            return False, tr("non e' un repository git: senza git blame non si sa l'eta' dei commenti")
         return True, ""
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         git = which("git")
         if not git:
-            raise ToolFailure("git non installato")
+            raise ToolFailure(tr("git non installato"))
         candidati: dict[str, list[tuple[int, str, str]]] = {}
         for rel in ctx.scan_files:
             if PurePosixPath(rel).suffix.lower() not in _ESTENSIONI:

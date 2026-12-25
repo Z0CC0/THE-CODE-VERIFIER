@@ -26,6 +26,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 MAX_COMMIT = 200            # commit diversi di cui cercare i rami (uno git branch --contains ciascuno)
 GIORNI_CACHE_VISIBILITA = 7
@@ -35,13 +36,13 @@ _VISIBILITA: Callable[[str], str | None] | None = None  # i collaudi mettono qui
 
 class Gitleaks(Tool):
     name = "gitleaks"
-    description = "Segreti nei file e nella storia Git"
+    description = N_("Segreti nei file e nella storia Git")
     executables = ("gitleaks",)
     version_args = ("version",)
     install = {
-        "windows": "winget install Gitleaks.Gitleaks (oppure il binario da https://github.com/gitleaks/gitleaks/releases)",
+        "windows": N_("winget install Gitleaks.Gitleaks (oppure il binario da https://github.com/gitleaks/gitleaks/releases)"),
         "macos": "brew install gitleaks",
-        "linux": "binario da https://github.com/gitleaks/gitleaks/releases",
+        "linux": N_("binario da https://github.com/gitleaks/gitleaks/releases"),
     }
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
@@ -76,7 +77,7 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for r in data or []:
         commit = r.get("Commit")

@@ -19,6 +19,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.tests_runner import project_python
+from tcv.lingua import N_, tr
 
 # mypy error codes that usually mean a real runtime failure.
 LIKELY_RUNTIME = {"union-attr", "operator", "attr-defined", "call-arg", "arg-type", "index",
@@ -28,12 +29,12 @@ LIKELY_RUNTIME = {"union-attr", "operator", "attr-defined", "call-arg", "arg-typ
 
 class Mypy(Tool):
     name = "mypy"
-    description = "Controllo dei tipi su tutto il progetto Python (errori tra file diversi, None usati come valori)"
+    description = N_("Controllo dei tipi su tutto il progetto Python (errori tra file diversi, None usati come valori)")
     executables = ("mypy",)
     install = {"any": "pip install mypy"}
 
     def applicable(self, ctx):
-        return ctx.has_language("python"), "nessun file Python"
+        return ctx.has_language("python"), tr("nessun file Python")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         cmd = [exe, ".", "-O", "json", "--no-error-summary", "--show-error-codes",
@@ -114,11 +115,11 @@ def usa_pyright(root: Path) -> bool:
 
 class Pyright(Tool):
     name = "pyright"
-    description = ("Controllo dei tipi Python con pyright (vede errori che mypy non vede): parte se il progetto lo "
-                   "configura o se lo si chiede")
+    description = (N_("Controllo dei tipi Python con pyright (vede errori che mypy non vede): parte se il progetto lo "
+                   "configura o se lo si chiede"))
     executables = ("pyright",)
     license = "MIT"
-    install = {"any": "tcv setup --only pyright (npm in una cartella di TCV, senza script)"}
+    install = {"any": N_("tcv setup --only pyright (npm in una cartella di TCV, senza script)")}
 
     _chiesto = False
 
@@ -129,10 +130,10 @@ class Pyright(Tool):
 
     def applicable(self, ctx):
         if not ctx.has_language("python"):
-            return False, "nessun file Python"
+            return False, tr("nessun file Python")
         if not (self._chiesto or usa_pyright(ctx.root)):
-            return False, ("il progetto non configura pyright (pyrightconfig.json, [tool.pyright]): si chiede con "
-                           "--only pyright o [types] pyright = true")
+            return False, (tr("il progetto non configura pyright (pyrightconfig.json, [tool.pyright]): si chiede con "
+                           "--only pyright o [types] pyright = true"))
         return True, ""
 
     @staticmethod
@@ -217,7 +218,7 @@ def parse_pyright(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text or "{}")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for d in data.get("generalDiagnostics") or []:
         sev, regola = d.get("severity"), d.get("rule") or "error"
@@ -240,12 +241,12 @@ _VULTURE_RE = re.compile(r"^(?P<path>.+?):(?P<line>\d+): (?P<msg>.+?) \((?P<conf
 
 class Vulture(Tool):
     name = "vulture"
-    description = "Codice morto Python: codice irraggiungibile, funzioni e classi mai usate"
+    description = N_("Codice morto Python: codice irraggiungibile, funzioni e classi mai usate")
     executables = ("vulture",)
     install = {"any": "pip install vulture"}
 
     def applicable(self, ctx):
-        return ctx.has_language("python"), "nessun file Python"
+        return ctx.has_language("python"), tr("nessun file Python")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         excludes = ",".join(f"*/{d}/*" for d in sorted(DEFAULT_EXCLUDED_DIRS)) + "," + \

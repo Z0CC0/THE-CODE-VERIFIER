@@ -18,6 +18,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity, ToolState
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure, current_os
+from tcv.lingua import N_, tr
 
 # ----------------------------------------------------------------- SwiftLint
 # regola -> gravita'. Tutte nella categoria «probabili difetti».
@@ -59,24 +60,24 @@ def _swiftlint_config(workdir: Path, exclude: list[str]) -> Path:
 
 class SwiftLint(Tool):
     name = "swiftlint"
-    description = "Swift: crash probabili (as!, try!), cicli di riferimenti, condizioni doppie (senza lo stile)"
+    description = N_("Swift: crash probabili (as!, try!), cicli di riferimenti, condizioni doppie (senza lo stile)")
     executables = ("swiftlint",)
     cacheable = True
     license = "MIT"
-    install = {"macos": "brew install swiftlint (oppure tcv setup --only swiftlint)",
+    install = {"macos": N_("brew install swiftlint (oppure tcv setup --only swiftlint)"),
                "linux": "tcv setup --only swiftlint",
-               "windows": "serve la toolchain di Swift (winget install Swift.Toolchain) e poi SwiftLint; "
-                          "oppure l'immagine Docker di TCV, che ha gia' tutto"}
+               "windows": N_("serve la toolchain di Swift (winget install Swift.Toolchain) e poi SwiftLint; "
+                          "oppure l'immagine Docker di TCV, che ha gia' tutto")}
 
     def availability(self):
         state, hint = super().availability()
         if state is ToolState.OK and current_os() == "windows" and not shutil.which("sourcekitdInProc.dll"):
-            return ToolState.MISSING, ("SwiftLint c'e' ma senza la toolchain di Swift (sourcekitdInProc.dll) non "
-                                       "parte: " + self.install["windows"])
+            return ToolState.MISSING, tr("SwiftLint c'e' ma senza la toolchain di Swift (sourcekitdInProc.dll) non "
+                                         "parte: {come}", come=tr(self.install["windows"]))
         return state, hint
 
     def applicable(self, ctx):
-        return ctx.has_language("swift"), "nessun file Swift"
+        return ctx.has_language("swift"), tr("nessun file Swift")
 
     def version(self, exe):
         res = run([exe, "version"], timeout=60)
@@ -102,7 +103,7 @@ def parse_swiftlint(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text or "[]")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for v in data or []:
         rule = str(v.get("rule_id") or "?")
@@ -129,21 +130,21 @@ DETEKT_SETS: dict[str, tuple[Category, Severity]] = {
 
 class Detekt(Tool):
     name = "detekt"
-    description = "Kotlin: probabili difetti, eccezioni e coroutine (senza lo stile)"
+    description = N_("Kotlin: probabili difetti, eccezioni e coroutine (senza lo stile)")
     executables = ("detekt", "detekt-cli")
     needs = ("java",)
     cacheable = True
     license = "Apache-2.0"
-    install = {"macos": "brew install detekt", "any": "tcv setup --only detekt (serve Java)"}
+    install = {"macos": "brew install detekt", "any": N_("tcv setup --only detekt (serve Java)")}
 
     def applicable(self, ctx):
-        return ctx.has_language("kotlin"), "nessun file Kotlin"
+        return ctx.has_language("kotlin"), tr("nessun file Kotlin")
 
     def _cmd(self, exe: str) -> list[str]:
         if exe.lower().endswith(".jar"):
             java = which("java")
             if not java:
-                raise ToolFailure("detekt e' un jar: serve Java")
+                raise ToolFailure(tr("detekt e' un jar: serve Java"))
             return [java, "-jar", exe]
         return [exe]
 
@@ -172,7 +173,7 @@ def parse_detekt(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text or "{}")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"SARIF non valido: {exc}") from exc
+        raise ToolFailure(tr("SARIF non valido: {errore}", errore=exc)) from exc
     out = []
     for run_ in data.get("runs") or []:
         for r in run_.get("results") or []:

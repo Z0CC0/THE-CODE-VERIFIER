@@ -14,6 +14,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 _LIBRERIE = re.compile(r"^\s*(?:import|from)\s+(?:MetaTrader5|ccxt|alpaca|alpaca_trade_api|binance|ib_insync|"
                        r"oandapyV20|pybit|kucoin|krakenex)\b", re.M)
@@ -51,12 +52,12 @@ def analizza(rel: str, testo: str) -> list[Finding]:
 
 class Trading(Tool):
     name = "trading"
-    description = "Interno: bot di trading in Python, ordini senza controllo dell'esito, credenziali del broker"
+    description = N_("Interno: bot di trading in Python, ordini senza controllo dell'esito, credenziali del broker")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.endswith(".py") for f in ctx.files), "nessun file Python"
+        return any(f.endswith(".py") for f in ctx.files), tr("nessun file Python")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.endswith(".py")])

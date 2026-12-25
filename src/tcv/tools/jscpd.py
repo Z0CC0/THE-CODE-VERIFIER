@@ -15,6 +15,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 MIN_TOKEN = 100
 
@@ -23,7 +24,7 @@ def parse_jscpd(testo: str, ctx: ProjectContext) -> list[Finding]:
     try:
         dati = json.loads(testo or "{}")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"report non JSON: {exc}") from exc
+        raise ToolFailure(tr("report non JSON: {errore}", errore=exc)) from exc
     out = []
     for d in dati.get("duplicates") or []:
         a, b = d.get("firstFile") or {}, d.get("secondFile") or {}
@@ -39,14 +40,14 @@ def parse_jscpd(testo: str, ctx: ProjectContext) -> list[Finding]:
 
 class Jscpd(Tool):
     name = "jscpd"
-    description = "Blocchi di codice copiati (oltre 150 linguaggi): le copie che divergono portano difetti"
+    description = N_("Blocchi di codice copiati (oltre 150 linguaggi): le copie che divergono portano difetti")
     executables = ("jscpd",)
     cacheable = True
     license = "MIT"
-    install = {"any": "tcv setup --only jscpd (npm, senza script)"}
+    install = {"any": N_("tcv setup --only jscpd (npm, senza script)")}
 
     def applicable(self, ctx: ProjectContext):
-        return bool(ctx.languages), "nessun codice riconosciuto"
+        return bool(ctx.languages), tr("nessun codice riconosciuto")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         escludi = sorted({*DEFAULT_EXCLUDED_DIRS, "dist", "build", "tcv-report", "coverage",
@@ -61,4 +62,4 @@ class Jscpd(Tool):
         if not report.is_file():
             raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
         out = parse_jscpd(report.read_text(encoding="utf-8", errors="replace"), ctx)
-        return out, f"blocchi di almeno {MIN_TOKEN} token"
+        return out, tr("blocchi di almeno {token} token", token=MIN_TOKEN)

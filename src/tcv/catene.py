@@ -14,6 +14,8 @@ from collections import deque
 from functools import lru_cache
 from pathlib import Path
 
+from tcv.lingua import tr
+
 MAX_CATENA = 8
 
 
@@ -257,5 +259,6 @@ def dirette(lockfile: Path) -> set[str] | None:
 
 def spiega_catena(c: list[str]) -> str:
     if len(c) == 1:
-        return f"{c[0]} e' una dipendenza diretta del progetto"
-    return f"arriva da {c[0]} ({' > '.join(c)}): si sistema aggiornando {c[0].rsplit('@', 1)[0]}"
+        return tr("{pacchetto} e' una dipendenza diretta del progetto", pacchetto=c[0])
+    return tr("arriva da {diretta} ({catena}): si sistema aggiornando {nome}", diretta=c[0], catena=" > ".join(c),
+              nome=c[0].rsplit("@", 1)[0])

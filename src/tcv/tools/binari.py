@@ -31,6 +31,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 ESTENSIONI = (".exe", ".dll", ".sys", ".ocx", ".cpl", ".scr", ".so", ".node", ".pyd", ".dylib")
 MAX_SENZA_ESTENSIONE = 2000  # file senza estensione di cui si guardano i primi byte
@@ -245,14 +246,14 @@ def _sorgente_accanto(ctx: ProjectContext, rel: str) -> str | None:
 
 class Binari(Tool):
     name = "binari"
-    description = ("Interno: programmi compilati nel progetto (Windows, Linux, macOS; .exe, .dll, .so, .dylib e "
+    description = (N_("Interno: programmi compilati nel progetto (Windows, Linux, macOS; .exe, .dll, .so, .dylib e "
                    "senza estensione): protezioni, firma, capacita' pericolose, librerie da cartelle scrivibili, "
-                   "impacchettati, segreti dentro, binari salvati in git")
+                   "impacchettati, segreti dentro, binari salvati in git"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return bool(_candidati(ctx.files)), "nessun programma compilato (.exe, .dll, .so, .dylib...)"
+        return bool(_candidati(ctx.files)), tr("nessun programma compilato (.exe, .dll, .so, .dylib...)")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches(_candidati(ctx.files))

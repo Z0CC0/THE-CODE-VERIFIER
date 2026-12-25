@@ -10,6 +10,7 @@ import re
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.lingua import N_, tr
 from tcv.models import Category, Finding, Severity, Status
 
 # Keyword found in a rule id -> Python modules that make the rule relevant.
@@ -76,15 +77,14 @@ def apply_config_suppressions(findings: list[Finding], cfg: Config, root=None) -
             if s.matches(f.rule_id, f.path, f.tool):
                 passata = scaduta(s.scade, root) if s.scade and root is not None else None
                 if passata:
-                    f.notes.append(f"Soppressione di .tcv.toml {passata}: l'avviso e' tornato ({s.reason})")
+                    f.notes.append(tr("Soppressione di .tcv.toml {passata}: l'avviso e' tornato ({reason})", passata=passata, reason=s.reason))
                     continue
                 if s.fino_alla_correzione and f.fixed_in:
-                    f.notes.append(f"Soppressione di .tcv.toml decaduta: e' uscita la versione corretta "
-                                   f"{f.fixed_in} ({s.reason})")
+                    f.notes.append(tr("Soppressione di .tcv.toml decaduta: e' uscita la versione corretta {fixed_in} ({reason})", fixed_in=f.fixed_in, reason=s.reason))
                     continue
-                f.suppress(f"regola soppressa in .tcv.toml: {s.reason}"
-                           + (f" (fino a {s.scade})" if s.scade else "")
-                           + (" (fino alla versione corretta)" if s.fino_alla_correzione else ""))
+                f.suppress(tr("regola soppressa in .tcv.toml: {motivo}", motivo=s.reason)
+                           + (tr(" (fino a {scade})", scade=s.scade) if s.scade else "")
+                           + (tr(" (fino alla versione corretta)") if s.fino_alla_correzione else ""))
                 break
 
 
@@ -126,18 +126,18 @@ def apply_osv_ignored(findings: list[Finding], ctx: ProjectContext) -> None:
             if vid not in ids:
                 continue
             if fino and fino < oggi:
-                f.notes.append(f"Eccezione di osv-scanner.toml scaduta il {fino}: l'avviso e' tornato"
+                f.notes.append(tr("Eccezione di osv-scanner.toml scaduta il {fino}: l'avviso e' tornato", fino=fino)
                                + (f" ({motivo})" if motivo else ""))
             else:
-                f.suppress("rischio accettato in osv-scanner.toml ([[IgnoredVulns]])"
-                           + (f": {motivo}" if motivo else "") + (f" (fino al {fino})" if fino else ""))
+                f.suppress(tr("rischio accettato in osv-scanner.toml ([[IgnoredVulns]])")
+                           + (f": {motivo}" if motivo else "") + (tr(" (fino al {fino})", fino=fino) if fino else ""))
             break
 
 
 def suppress_asserts_in_tests(findings: list[Finding], ctx: ProjectContext) -> None:
     for f in findings:
         if f.rule_id in _ASSERT_RULES and ctx.is_test_path(f.path):
-            f.suppress("assert in un file di test (uso normale nei collaudi)")
+            f.suppress(tr("assert in un file di test (uso normale nei collaudi)"))
 
 
 def suppress_framework_mismatch(findings: list[Finding], ctx: ProjectContext) -> None:
@@ -150,8 +150,7 @@ def suppress_framework_mismatch(findings: list[Finding], ctx: ProjectContext) ->
         for keyword, modules in FRAMEWORK_MODULES.items():
             if keyword in tokens and not any(ctx.imports_module(m) for m in modules):
                 f.suppress(
-                    f"la regola riguarda '{keyword}', ma il progetto non importa "
-                    f"{' / '.join(modules)}"
+                    tr("la regola riguarda '{keyword}', ma il progetto non importa {moduli}", keyword=keyword, moduli=" / ".join(modules))
                 )
                 break
 
@@ -164,11 +163,10 @@ def review_weak_hashes(findings: list[Finding], ctx: ProjectContext) -> None:
         if f.rule_id not in _WEAK_HASH_RULES and not any(k in rid for k in _WEAK_HASH_KEYWORDS):
             continue
         if "usedforsecurity=false" in _source_line(ctx, f, 3).split("hexdigest")[0].replace(" ", "").lower():
-            f.suppress("hash dichiarato non crittografico (usedforsecurity=False)")
+            f.suppress(tr("hash dichiarato non crittografico (usedforsecurity=False)"))
         elif f.severity.rank > Severity.LOW.rank:
             f.downgrade(
-                "MD5/SHA1 sono deboli solo per password, firme e token; "
-                "per nomi di file o deduplica non e' un problema. Verificare l'uso.",
+                tr("MD5/SHA1 sono deboli solo per password, firme e token; per nomi di file o deduplica non e' un problema. Verificare l'uso."),
                 steps=f.severity.rank - Severity.LOW.rank,
             )
 
@@ -178,9 +176,9 @@ def downgrade_in_tests(findings: list[Finding], ctx: ProjectContext) -> None:
         if f.status is not Status.ACTIVE or f.category is not Category.SECURITY:
             continue
         if ctx.is_test_path(f.path):
-            f.downgrade("si trova in codice di test, non in produzione")
+            f.downgrade(tr("si trova in codice di test, non in produzione"))
         elif f.esempio:
-            f.downgrade("si trova in esempi, dati dei collaudi o documentazione: non arriva a chi usa il programma")
+            f.downgrade(tr("si trova in esempi, dati dei collaudi o documentazione: non arriva a chi usa il programma"))
 
 
 def mark_tests(findings: list[Finding], ctx: ProjectContext) -> None:
@@ -193,9 +191,9 @@ def mark_tests(findings: list[Finding], ctx: ProjectContext) -> None:
 # ------------------------------------------------- schemi noti di falsi positivi
 # Ogni regola spiega perche' nella nota del risultato: niente sparisce in silenzio.
 _SUBPROCESS_INFO = {
-    "B404": "importare subprocess non e' un problema: conta come lo si chiama",
-    "B603": "comando passato come lista, senza shell: gli argomenti non passano dalla shell",
-    "B607": "il programma si cerca nel PATH: e' un rischio solo se altri possono cambiare il PATH",
+    "B404": N_("importare subprocess non e' un problema: conta come lo si chiama"),
+    "B603": N_("comando passato come lista, senza shell: gli argomenti non passano dalla shell"),
+    "B607": N_("il programma si cerca nel PATH: e' un rischio solo se altri possono cambiare il PATH"),
 }
 _LOCALE = re.compile(r"""["'f]?["']?(https?://)(127\.0\.0\.1|localhost|\[::1\])\b""", re.I)
 _PLACEHOLDER = re.compile(r"""\?|%s|%\(\w+\)s|(?<![:\w]):[a-z_]\w*""", re.I)
@@ -311,19 +309,18 @@ def explain_known_patterns(findings: list[Finding], ctx: ProjectContext) -> None
         rule = _norm(f)
         rid = f.rule_id.lower()
         if rule in _SUBPROCESS_INFO and f.severity.rank > Severity.INFO.rank:
-            f.downgrade(_SUBPROCESS_INFO[rule], steps=f.severity.rank - Severity.INFO.rank)
+            f.downgrade(tr(_SUBPROCESS_INFO[rule]), steps=f.severity.rank - Severity.INFO.rank)
         elif "insecure-request" in rid and _LOCALE.search(" ".join(_window(ctx, f, after=1))):
-            f.suppress("http senza s verso 127.0.0.1 / localhost: i dati non escono dal computer")
+            f.suppress(tr("http senza s verso 127.0.0.1 / localhost: i dati non escono dal computer"))
         elif (rule in _URL_RULES or "urllib" in rid) and (origine := _url_origin(ctx, f)):
-            f.suppress("l'indirizzo e' locale (127.0.0.1 / localhost): non lo sceglie chi sta fuori"
+            f.suppress(tr("l'indirizzo e' locale (127.0.0.1 / localhost): non lo sceglie chi sta fuori")
                        if origine == "locale" else
-                       "l'indirizzo e' scritto nel codice con lo schema http/https: non puo' diventare file://")
+                       tr("l'indirizzo e' scritto nel codice con lo schema http/https: non puo' diventare file://"))
         elif (rule in _SQL_RULES or "formatted-sql" in rid or "sql-injection" in rid) \
                 and f.severity.rank > Severity.LOW.rank and _sql_with_placeholders(ctx, f):
-            f.downgrade("i valori passano come parametri (?, %s); nel testo della query restano solo pezzi "
-                        "come nomi di colonna o elenchi di segnaposto: va controllato che non vengano da fuori")
+            f.downgrade(tr("i valori passano come parametri (?, %s); nel testo della query restano solo pezzi come nomi di colonna o elenchi di segnaposto: va controllato che non vengano da fuori"))
         elif rule in _PASS_RULES and f.severity.rank > Severity.INFO.rank and _commented_except(ctx, f):
-            f.downgrade("errore ignorato di proposito, con il motivo scritto accanto",
+            f.downgrade(tr("errore ignorato di proposito, con il motivo scritto accanto"),
                         steps=f.severity.rank - Severity.INFO.rank)
 
 
@@ -349,16 +346,15 @@ def soften_mypy_without_config(findings: list[Finding], ctx: ProjectContext) -> 
         trovati = [f for f in findings if f.tool == strumento and f.status is Status.ACTIVE and f.severity.rank > 1]
         if trovati and not usa():
             for f in trovati:
-                f.downgrade(f"il progetto non configura {strumento} ({dove}): un errore di tipo qui e' un "
-                            "indizio, non un difetto dichiarato")
+                f.downgrade(tr("il progetto non configura {strumento} ({dove}): un errore di tipo qui e' un indizio, non un difetto dichiarato", strumento=strumento, dove=dove))
 
 
 # Chiavi che stanno nel codice pubblico di un servizio e non sono segreti: si riconoscono dall'impronta SHA-256
 # (cosi' la chiave non e' scritta qui), con il perche'.
 CHIAVI_PUBBLICHE = {
     "83f395c814a1d173ddd06db410984fe2dc36f4f393c5e6eddd6db93f69cc1182":
-        "la chiave pubblica di Google Traduttore per il web (client gtx), nel codice open source di Vencord e "
-        "di molte estensioni",
+        N_("la chiave pubblica di Google Traduttore per il web (client gtx), nel codice open source di Vencord e "
+           "di molte estensioni"),
 }
 _CHIAVE_GOOGLE = re.compile(r"AIza[0-9A-Za-z_\-]{35}")
 
@@ -376,12 +372,11 @@ def explain_public_keys(findings: list[Finding], ctx: ProjectContext) -> None:
         chiavi = _CHIAVE_GOOGLE.findall(righe[f.line - 1])
         note = [CHIAVI_PUBBLICHE.get(hashlib.sha256(k.encode()).hexdigest()) for k in chiavi]
         if note and all(note):
-            f.suppress(f"{note[0]}: e' nel codice di tutti i client di quel servizio, non e' un segreto")
+            f.suppress(tr("{chiave}: e' nel codice di tutti i client di quel servizio, non e' un segreto", chiave=tr(note[0])))
         elif chiavi and re.search(r"\bapiKey\b", righe[f.line - 1]) and re.search(
                 r"firebase", " ".join(righe[max(0, f.line - 12):f.line + 3]), re.I):
             if f.severity.rank > Severity.LOW.rank:
-                f.downgrade("configurazione web di Firebase: la chiave API e' pubblica per natura (la usa il "
-                            "browser); conta che le regole di Firebase e le limitazioni della chiave siano strette",
+                f.downgrade(tr("configurazione web di Firebase: la chiave API e' pubblica per natura (la usa il browser); conta che le regole di Firebase e le limitazioni della chiave siano strette"),
                             steps=f.severity.rank - Severity.LOW.rank)
 
 
@@ -417,17 +412,15 @@ def explain_local_js(findings: list[Finding], ctx: ProjectContext) -> None:
         righe = _file_lines(ctx, f)
         if rid.endswith("detect-non-literal-regexp") and f.line and _ESCAPE_REGEXP.search(
                 "\n".join(righe[max(0, f.line - 4):f.line])):
-            f.downgrade("il testo passa per l'escape dei caratteri speciali prima di diventare un'espressione "
-                        "regolare", steps=f.severity.rank)
+            f.downgrade(tr("il testo passa per l'escape dei caratteri speciali prima di diventare un'espressione regolare"), steps=f.severity.rank)
             continue
         if f.path not in ingressi:
             ingressi[f.path] = bool(_INGRESSI_RETE.search("\n".join(righe)))
         if ingressi[f.path]:
             continue
-        perche = ("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma"
-                  if propria else "regola di revisione di Semgrep: il valore non lo sceglie chi sta fuori")
-        f.downgrade(f"{perche}; nel file non c'e' nessun ingresso dalla rete (server o richieste HTTP, fetch, "
-                    "indirizzo della pagina, messaggi, IPC di Electron)", steps=f.severity.rank)
+        perche = (tr("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma")
+                  if propria else tr("regola di revisione di Semgrep: il valore non lo sceglie chi sta fuori"))
+        f.downgrade(tr("{perche}; nel file non c'e' nessun ingresso dalla rete (server o richieste HTTP, fetch, indirizzo della pagina, messaggi, IPC di Electron)", perche=perche), steps=f.severity.rank)
 
 
 _SENZA_SHELL = re.compile(r"\b(?:spawn|spawnSync|execFile|execFileSync|fork)\s*\(")
@@ -452,8 +445,7 @@ def explain_child_process_without_shell(findings: list[Finding], ctx: ProjectCon
                 fine = j
                 break
         if not re.search(r"\bshell\s*:\s*(?!false\b)", testo[m.start():fine]):
-            f.downgrade("spawn/execFile con gli argomenti in una lista e senza shell: niente iniezione di comandi "
-                        "(resta da controllare quale programma si lancia)", steps=f.severity.rank)
+            f.downgrade(tr("spawn/execFile con gli argomenti in una lista e senza shell: niente iniezione di comandi (resta da controllare quale programma si lancia)"), steps=f.severity.rank)
 
 
 # Codice che non si scrive a mano: generato da un compilatore o da uno strumento, o copiato da una libreria.
@@ -472,7 +464,7 @@ _GENERATO_BUNDLE = re.compile(r"__webpack_require__|\bASM_CONSTS\b|\bwasmMemory\
 def _generato(ctx: ProjectContext, rel: str) -> str | None:
     """Perche' il file e' generato o di terzi, o None."""
     if _GENERATO_PERCORSO.search(rel):
-        return "file di una libreria copiata o minificato (dal nome)"
+        return tr("file di una libreria copiata o minificato (dal nome)")
     try:
         with open(ctx.root / rel, "rb") as fh:
             testo = fh.read(2_000_000).decode("utf-8", "replace")
@@ -480,12 +472,12 @@ def _generato(ctx: ProjectContext, rel: str) -> str | None:
         return None
     m = _GENERATO_COMMENTO.search("\n".join(testo[:8192].splitlines()[:15]))  # nelle prime righe
     if m:
-        return f"codice generato («{m.group(0).strip()[:50]}»)"
+        return tr("codice generato («{inizio}»)", inizio=m.group(0).strip()[:50])
     if len(_GENERATO_BUNDLE.findall(testo)) >= 5:
-        return "codice prodotto da un bundler o da Emscripten"
+        return tr("codice prodotto da un bundler o da Emscripten")
     righe = testo.count("\n") + 1
     if len(testo) > 20_000 and len(testo) / righe > 1000:
-        return "codice minificato (poche righe lunghissime)"
+        return tr("codice minificato (poche righe lunghissime)")
     return None
 
 
@@ -500,7 +492,7 @@ def explain_generated(findings: list[Finding], ctx: ProjectContext) -> None:
         if f.path not in visti:
             visti[f.path] = _generato(ctx, f.path)
         if visti[f.path]:
-            f.downgrade(f"{visti[f.path]}: si corregge alla fonte, aggiornando la libreria o rigenerando il file",
+            f.downgrade(tr("{perche}: si corregge alla fonte, aggiornando la libreria o rigenerando il file", perche=visti[f.path]),
                         steps=f.severity.rank)
 
 
@@ -573,18 +565,16 @@ def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> Non
         if rule in _SQL_RULES or rid.endswith("formatted-sql-query"):
             origine = _sql_identificatori_fissi(ctx, f)
             if origine:
-                f.downgrade(f"i nomi messi nella query vengono da elenchi fissi ({origine}): chi sta fuori non li "
-                            "sceglie", steps=f.severity.rank)
+                f.downgrade(tr("i nomi messi nella query vengono da elenchi fissi ({origine}): chi sta fuori non li sceglie", origine=origine), steps=f.severity.rank)
         elif rule in _XML_REGOLE or rid.endswith(("use-defused-xml", "use-defused-xml-parse")):
             if f.severity.rank > Severity.LOW.rank:
-                f.downgrade("dal Python 3.7.1 ElementTree, minidom e sax non risolvono le entita' esterne (XXE) e con "
-                            "expat 2.4.1+ resistono al «billion laughs»; defusedxml serve solo con Python vecchi",
+                f.downgrade(tr("dal Python 3.7.1 ElementTree, minidom e sax non risolvono le entita' esterne (XXE) e con expat 2.4.1+ resistono al «billion laughs»; defusedxml serve solo con Python vecchi"),
                             steps=f.severity.rank - Severity.LOW.rank)
         elif rid.endswith("non-literal-import"):
             righe = _file_lines(ctx, f)
             riga = righe[f.line - 1] if f.line and 0 < f.line <= len(righe) else ""
             if re.search(r"import_module\(\s*f?[\"'](?:\{__name__\}|\{__package__\}|[A-Za-z_][\w.]*)\.", riga):
-                f.downgrade("si importano solo moduli dentro il pacchetto stesso (prefisso fisso)",
+                f.downgrade(tr("si importano solo moduli dentro il pacchetto stesso (prefisso fisso)"),
                             steps=f.severity.rank)
         elif rid in ("tcv-python-external-to-path", "external-to-path"):
             if f.path not in rete:
@@ -592,8 +582,7 @@ def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> Non
             fonte = " ".join(str(s[2]) for s in (f.trace or [])[:1] if isinstance(s, (list, tuple)) and len(s) > 2).lower()
             da_rete = rete[f.path] or bool(fonte and not re.search(r"argv|argparse|environ|getenv|input\(", fonte))
             if not da_rete:
-                f.downgrade("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma; nel "
-                            "file non c'e' nessun ingresso dalla rete (server web, richieste, socket)",
+                f.downgrade(tr("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma; nel file non c'e' nessun ingresso dalla rete (server web, richieste, socket)"),
                             steps=f.severity.rank)
 
 
@@ -628,11 +617,11 @@ def explain_python_compatibility(findings: list[Finding], ctx: ProjectContext) -
         vecchio = (int(m.group(1)), int(m.group(2)))
         richiesto = richiesto or _python_richiesto(ctx) or (0, 0)
         if richiesto > vecchio:
-            f.suppress(f"il progetto richiede Python {richiesto[0]}.{richiesto[1]} o piu', la regola riguarda "
-                       f"Python {vecchio[0]}.{vecchio[1]}")
+            f.suppress(tr("il progetto richiede Python {richiesto} o piu', la regola riguarda Python {vecchio}",
+                          richiesto=f"{richiesto[0]}.{richiesto[1]}", vecchio=f"{vecchio[0]}.{vecchio[1]}"))
         elif f.severity is not Severity.INFO:
-            f.downgrade(f"riguarda solo Python {vecchio[0]}.{vecchio[1]}, non piu' mantenuto; il progetto non "
-                        "dichiara la versione minima (requires-python)", steps=f.severity.rank)
+            f.downgrade(tr("riguarda solo Python {vecchio}, non piu' mantenuto; il progetto non dichiara la versione minima "
+                           "(requires-python)", vecchio=f"{vecchio[0]}.{vecchio[1]}"), steps=f.severity.rank)
 
 
 _NOMI_IMPORT = {"pyyaml": "yaml", "beautifulsoup4": "bs4", "pillow": "PIL", "scikit-learn": "sklearn",
@@ -680,11 +669,10 @@ def explain_dependency_scope(findings: list[Finding], ctx: ProjectContext) -> No
         if solo_sviluppo(lock, f.package, f.version):
             blocco = solo_blocco(f)
             if blocco:  # chi lo sfrutta blocca o rallenta solo gli strumenti di chi sviluppa
-                f.downgrade(f"serve solo allo sviluppo e il difetto e' di tipo blocco o rallentamento ({blocco}): "
-                            "al massimo si ferma uno strumento sul computer di chi sviluppa",
+                f.downgrade(tr("serve solo allo sviluppo e il difetto e' di tipo blocco o rallentamento ({blocco}): al massimo si ferma uno strumento sul computer di chi sviluppa", blocco=blocco),
                             steps=f.severity.rank)
             else:
-                f.downgrade("serve solo allo sviluppo (devDependencies): non finisce nel programma che si distribuisce")
+                f.downgrade(tr("serve solo allo sviluppo (devDependencies): non finisce nel programma che si distribuisce"))
             continue
         nome = f.path.rsplit("/", 1)[-1]
         if nome in ("package-lock.json", "pnpm-lock.yaml", "npm-shrinkwrap.json"):
@@ -695,8 +683,7 @@ def explain_dependency_scope(findings: list[Finding], ctx: ProjectContext) -> No
         else:
             continue
         if diretta and not _importato(ctx, f.package, ecosistema, cache):
-            f.downgrade("dichiarata come dipendenza ma mai importata nel codice: la parte vulnerabile e' "
-                        "difficile da raggiungere (resta da aggiornare)")
+            f.downgrade(tr("dichiarata come dipendenza ma mai importata nel codice: la parte vulnerabile e' difficile da raggiungere (resta da aggiornare)"))
 
 
 def explain_exposure(findings: list[Finding], cfg: Config) -> None:
@@ -707,8 +694,7 @@ def explain_exposure(findings: list[Finding], cfg: Config) -> None:
     for f in findings:
         if (f.category is Category.DEPENDENCY and f.cvss and "/AV:N" in f.cvss
                 and f.severity.rank > Severity.LOW.rank):
-            f.downgrade("il programma gira solo in locale ([contesto] esposto = \"locale\" in .tcv.toml) e "
-                        "l'avviso richiede un attacco dalla rete (CVSS AV:N)")
+            f.downgrade(tr('il programma gira solo in locale ([contesto] esposto = "locale" in .tcv.toml) e l\'avviso richiede un attacco dalla rete (CVSS AV:N)'))
 
 
 def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> None:
@@ -720,7 +706,7 @@ def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> No
             continue
         c = catena(ctx.root / f.path, f.package, f.version)
         if c:
-            f.notes.append(f"Catena: {spiega_catena(c)}")
+            f.notes.append(tr("Catena: {catena}", catena=spiega_catena(c)))
 
 
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:

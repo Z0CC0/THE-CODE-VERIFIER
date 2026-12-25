@@ -26,6 +26,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 ESTENSIONI = (".mq4", ".mq5", ".mqh")
 
@@ -271,12 +272,12 @@ def _regole_di_file(codice: str, rel: str, f) -> list:
 
 class Mql(Tool):
     name = "mql"
-    description = "Interno: Expert Advisor MT4/MT5: ordini senza controllo dell'esito, senza stop loss o magic number"
+    description = N_("Interno: Expert Advisor MT4/MT5: ordini senza controllo dell'esito, senza stop loss o magic number")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith(ESTENSIONI) for f in ctx.files), "nessun file MQL (.mq4, .mq5, .mqh)"
+        return any(f.lower().endswith(ESTENSIONI) for f in ctx.files), tr("nessun file MQL (.mq4, .mq5, .mqh)")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.lower().endswith(ESTENSIONI)])

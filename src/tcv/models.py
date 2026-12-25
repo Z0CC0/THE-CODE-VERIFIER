@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 
+from tcv.lingua import tr
+
 
 class Severity(str, Enum):
     CRITICAL = "critical"
@@ -118,13 +120,13 @@ class Finding:
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED
-        self.notes.append(f"Soppresso: {reason}")
+        self.notes.append(tr("Soppresso: {motivo}", motivo=reason))
 
     def downgrade(self, reason: str, steps: int = 1) -> None:
         if self.original_severity is None:
             self.original_severity = self.severity
         self.severity = self.severity.lowered(steps)
-        self.notes.append(f"Gravita' ridotta: {reason}")
+        self.notes.append(tr("Gravita' ridotta: {motivo}", motivo=reason))
 
     def to_dict(self) -> dict:
         d = asdict(self)

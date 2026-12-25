@@ -14,6 +14,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 # Default rulesets when .tcv.toml does not specify [semgrep].config.
 # NOTE: registry rulesets need network access on first run.
@@ -23,11 +24,11 @@ BUNDLED_RULES = Path(__file__).resolve().parent.parent / "rules"
 
 class Opengrep(Tool):
     name = "opengrep"
-    description = "SAST multi-linguaggio con taint analysis tra funzioni (fallback: semgrep)"
+    description = N_("SAST multi-linguaggio con taint analysis tra funzioni (fallback: semgrep)")
     executables = ("opengrep", "semgrep")
     install = {
-        "any": "scarica il binario da https://github.com/opengrep/opengrep/releases "
-               "(oppure: pip install semgrep, senza taint tra funzioni)",
+        "any": N_("scarica il binario da https://github.com/opengrep/opengrep/releases "
+               "(oppure: pip install semgrep, senza taint tra funzioni)"),
     }
 
     def is_opengrep(self, exe: str) -> bool:
@@ -133,7 +134,7 @@ def parse(text: str, ctx: ProjectContext) -> tuple[list[Finding], int]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for r in data.get("results", []):
         extra = r.get("extra") or {}

@@ -19,6 +19,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import SEGRETI_GITHUB, first_line, run
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 _GRAVITA = {"informational": Severity.INFO, "unknown": Severity.INFO, "low": Severity.LOW,
             "medium": Severity.MEDIUM, "high": Severity.HIGH}
@@ -63,7 +64,7 @@ def parse_zizmor(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text or "[]")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for x in data or []:
         if x.get("ignored"):
@@ -80,13 +81,13 @@ def parse_zizmor(text: str, ctx: ProjectContext) -> list[Finding]:
 
 class Zizmor(Tool):
     name = "zizmor"
-    description = "Workflow di GitHub Actions: comandi con testi scelti da altri, trigger pericolosi, permessi, token"
+    description = N_("Workflow di GitHub Actions: comandi con testi scelti da altri, trigger pericolosi, permessi, token")
     executables = ("zizmor",)
     license = "MIT"
-    install = {"any": "tcv setup --only zizmor (oppure pip install zizmor)"}
+    install = {"any": N_("tcv setup --only zizmor (oppure pip install zizmor)")}
 
     def applicable(self, ctx: ProjectContext):
-        return any(_workflow(f) for f in ctx.files), "nessun workflow di GitHub Actions"
+        return any(_workflow(f) for f in ctx.files), tr("nessun workflow di GitHub Actions")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if _workflow(f)])

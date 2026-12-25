@@ -19,6 +19,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 
 def _escludi(ctx: ProjectContext, cfg: Config, workdir: Path) -> Path:
@@ -73,8 +74,8 @@ def parse(testo: str, ctx: ProjectContext) -> list[Finding]:
 
 class Trufflehog(Tool):
     name = "trufflehog"
-    description = ("Segreti verificati: chiede ai servizi se i segreti trovati funzionano ancora (solo su "
-                   "richiesta: --verifica-segreti o [trufflehog] enabled = true; mai con --untrusted)")
+    description = (N_("Segreti verificati: chiede ai servizi se i segreti trovati funzionano ancora (solo su "
+                   "richiesta: --verifica-segreti o [trufflehog] enabled = true; mai con --untrusted)"))
     executables = ("trufflehog",)
     license = "AGPL-3.0"
     install = {"any": "tcv setup --only trufflehog"}
@@ -88,9 +89,9 @@ class Trufflehog(Tool):
 
     def applicable(self, ctx: ProjectContext):
         if self._untrusted:
-            return False, "progetto non fidato: la verifica manderebbe ai servizi i segreti trovati"
+            return False, tr("progetto non fidato: la verifica manderebbe ai servizi i segreti trovati")
         if not self._enabled:
-            return False, "spento: si accende con --verifica-segreti o [trufflehog] enabled = true (manda i segreti ai servizi)"
+            return False, tr("spento: si accende con --verifica-segreti o [trufflehog] enabled = true (manda i segreti ai servizi)")
         return True, ""
 
     def version(self, exe):
@@ -99,7 +100,7 @@ class Trufflehog(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         if cfg.untrusted:  # doppio controllo: mai per un progetto non fidato
-            raise ToolFailure("progetto non fidato: verifica dei segreti non fatta")
+            raise ToolFailure(tr("progetto non fidato: verifica dei segreti non fatta"))
         comune = ["--json", "--results=verified", "--no-update", "--no-color"]
         comandi = [[exe, "filesystem", ".", *comune, f"--exclude-paths={_escludi(ctx, cfg, workdir)}"]]
         if ctx.is_git_repo and which("git"):
@@ -113,7 +114,8 @@ class Trufflehog(Tool):
                 raise ToolFailure(_errore(res.stderr) or f"exit code {res.returncode}")
             testo += res.stdout + "\n"
         findings = parse(testo, ctx)
-        return findings, ("file e storia Git" if len(comandi) > 1 else "file") + ": solo i segreti che funzionano ancora"
+        return findings, (tr("file e storia Git: solo i segreti che funzionano ancora") if len(comandi) > 1
+                          else tr("file: solo i segreti che funzionano ancora"))
 
 
 def _errore(stderr: str) -> str:

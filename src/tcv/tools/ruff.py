@@ -8,6 +8,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 # Only rules that point at probable defects. Pure style (line length,
 # import order...) is deliberately left out: it is not what this tool is for.
@@ -117,13 +118,13 @@ def _spiegazione(code: str) -> str:
 
 class Ruff(Tool):
     name = "ruff"
-    description = "Linter Python, limitato ai probabili difetti (non lo stile)"
+    description = N_("Linter Python, limitato ai probabili difetti (non lo stile)")
     executables = ("ruff",)
     cacheable = True
     install = {"any": "pip install ruff"}
 
     def applicable(self, ctx: ProjectContext):
-        return (ctx.has_language("python"), "nessun file Python")
+        return (ctx.has_language("python"), tr("nessun file Python"))
 
     def cache_options(self, cfg: Config) -> dict:
         return {"select": SELECT, "preview": PREVIEW}
@@ -155,7 +156,7 @@ def parse(stdout: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(stdout or "[]")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for r in data:
         code = r.get("code") or "syntax-error"

@@ -18,6 +18,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
+from tcv.lingua import N_, tr
 
 
 def _json(text: str, default):
@@ -26,22 +27,22 @@ def _json(text: str, default):
         return default
     start = min((i for i in (text.find("{"), text.find("[")) if i >= 0), default=-1)
     if start < 0:
-        raise ToolFailure(f"output non JSON: {first_line(text)}")
+        raise ToolFailure(tr("output non JSON: {errore}", errore=first_line(text)))
     try:
         return json.loads(text[start:])
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
 
 
 def _xml(text: str, tool: str):
     start = text.find("<")
     if start < 0:
-        raise ToolFailure(f"{tool}: nessun report XML")
+        raise ToolFailure(tr("{strumento}: nessun report XML", strumento=tool))
     try:
         # tcv: ignore[B314] XML scritto dallo strumento sul computer locale
         return ET.fromstring(text[start:])
     except ET.ParseError as exc:
-        raise ToolFailure(f"{tool}: XML non valido: {exc}") from exc
+        raise ToolFailure(tr("{strumento}: XML non valido: {errore}", strumento=tool, errore=exc)) from exc
 
 
 def _local(tag: str) -> str:
@@ -76,15 +77,15 @@ _PMD_SEV = {"1": Severity.HIGH, "2": Severity.MEDIUM, "3": Severity.LOW, "4": Se
 class PMD(Tool):
     name = "pmd"
     needs = ("java",)
-    description = "Java: errori probabili, concorrenza, sicurezza (senza lo stile)"
+    description = N_("Java: errori probabili, concorrenza, sicurezza (senza lo stile)")
     executables = ("pmd",)
     cacheable = True
     license = "BSD-style"
     install = {"macos": "brew install pmd",
-               "any": "distribuzione da https://pmd.github.io (richiede Java), poi la cartella bin nel PATH"}
+               "any": N_("distribuzione da https://pmd.github.io (richiede Java), poi la cartella bin nel PATH")}
 
     def applicable(self, ctx):
-        return ctx.has_language("java"), "nessun file Java"
+        return ctx.has_language("java"), tr("nessun file Java")
 
     def version(self, exe):
         res = run([exe, "--version"], timeout=60)
@@ -139,14 +140,14 @@ _SPOT_CLASSES = ("target/classes", "build/classes/java/main", "build/classes/kot
 
 class SpotBugs(Tool):
     name = "spotbugs"
-    description = "Java compilato: difetti e, con Find Security Bugs, vulnerabilita'"
+    description = N_("Java compilato: difetti e, con Find Security Bugs, vulnerabilita'")
     executables = ("spotbugs",)
     needs = ("java",)
     version_args = ("-version",)
     cacheable = True
     license = "LGPL-2.1"
     install = {"macos": "brew install spotbugs",
-               "any": "distribuzione da https://spotbugs.github.io (richiede Java), poi la cartella bin nel PATH"}
+               "any": N_("distribuzione da https://spotbugs.github.io (richiede Java), poi la cartella bin nel PATH")}
 
     def _targets(self, ctx, cfg) -> list[Path]:
         wanted = cfg.spotbugs_classes or [c for c in _SPOT_CLASSES if (ctx.root / c).exists()]
@@ -161,7 +162,7 @@ class SpotBugs(Tool):
 
     def applicable(self, ctx):
         if not (ctx.has_language("java") or ctx.has_marker("maven") or ctx.has_marker("gradle")):
-            return False, "nessun progetto Java"
+            return False, tr("nessun progetto Java")
         return True, ""
 
     def cache_options(self, cfg):
@@ -243,7 +244,7 @@ _PHPSTAN_RUNTIME = ("method.notFound", "function.notFound", "class.notFound", "s
 
 class PHPStan(Tool):
     name = "phpstan"
-    description = "PHP: errori di tipo e chiamate a cose inesistenti"
+    description = N_("PHP: errori di tipo e chiamate a cose inesistenti")
     executables = ("phpstan",)
     needs = ("php",)
     runs_project_code = True  # loads phpstan.neon, bootstrap files and extensions of the project
@@ -253,7 +254,7 @@ class PHPStan(Tool):
 
     def applicable(self, ctx):
         self._local = _project_bin(ctx, "vendor", "bin", "phpstan")
-        return ctx.has_language("php"), "nessun file PHP"
+        return ctx.has_language("php"), tr("nessun file PHP")
 
     def executable(self):
         return getattr(self, "_local", None) or which("phpstan")
@@ -290,27 +291,27 @@ def parse_phpstan(text: str, ctx: ProjectContext) -> list[Finding]:
 # -------------------------------------------------------------------- Psalm
 class Psalm(Tool):
     name = "psalm"
-    description = "PHP: tipi e percorso dei dati esterni (taint) fino ai punti pericolosi"
+    description = N_("PHP: tipi e percorso dei dati esterni (taint) fino ai punti pericolosi")
     executables = ("psalm",)
     needs = ("php",)
     runs_project_code = True  # loads psalm.xml and its plugins
     cacheable = True
     license = "MIT"
-    install = {"any": "composer global require vimeo/psalm (poi la cartella vendor/bin globale nel PATH)"}
+    install = {"any": N_("composer global require vimeo/psalm (poi la cartella vendor/bin globale nel PATH)")}
 
     def applicable(self, ctx):
         self._local = _project_bin(ctx, "vendor", "bin", "psalm")
         if not ctx.has_language("php"):
-            return False, "nessun file PHP"
+            return False, tr("nessun file PHP")
         config = next((ctx.root / n for n in ("psalm.xml", "psalm.xml.dist") if (ctx.root / n).is_file()), None)
         if config is None:
-            return False, "il progetto non ha psalm.xml (crearlo con: psalm --init)"
+            return False, tr("il progetto non ha psalm.xml (crearlo con: psalm --init)")
         try:
             autoloader = "autoloader=" in config.read_text(encoding="utf-8", errors="replace")
         except OSError:
             autoloader = False
         if not autoloader and not (ctx.root / "vendor" / "autoload.php").is_file():
-            return False, "manca vendor/autoload.php: eseguire prima 'composer install'"
+            return False, tr("manca vendor/autoload.php: eseguire prima 'composer install'")
         return True, ""
 
     def executable(self):
@@ -369,7 +370,7 @@ _RUBOCOP_SEV = {"fatal": Severity.HIGH, "error": Severity.MEDIUM, "warning": Sev
 
 class RuboCop(Tool):
     name = "rubocop"
-    description = "Ruby: errori probabili e sicurezza (reparti Lint e Security, senza lo stile)"
+    description = N_("Ruby: errori probabili e sicurezza (reparti Lint e Security, senza lo stile)")
     executables = ("rubocop",)
     runs_project_code = True  # .rubocop.yml can `require` Ruby code of the project
     cacheable = True
@@ -377,7 +378,7 @@ class RuboCop(Tool):
     install = {"any": "gem install rubocop"}
 
     def applicable(self, ctx):
-        return ctx.has_language("ruby"), "nessun file Ruby"
+        return ctx.has_language("ruby"), tr("nessun file Ruby")
 
     def scan(self, exe, ctx, cfg, workdir):
         res = run([exe, "--format", "json", "--only", "Lint,Security", "--force-exclusion",
@@ -408,7 +409,7 @@ _BRAKEMAN_SEV = {"high": Severity.HIGH, "medium": Severity.MEDIUM, "weak": Sever
 
 class Brakeman(Tool):
     name = "brakeman"
-    description = "Ruby on Rails: SQL injection, XSS, redirect e altre vulnerabilita'"
+    description = N_("Ruby on Rails: SQL injection, XSS, redirect e altre vulnerabilita'")
     executables = ("brakeman",)
     cacheable = True
     license = "Brakeman Public Use License (non OSI: verificarla per l'uso commerciale)"
@@ -416,7 +417,7 @@ class Brakeman(Tool):
 
     def applicable(self, ctx):
         if not (ctx.root / "config" / "routes.rb").is_file():
-            return False, "non e' un'applicazione Rails (manca config/routes.rb)"
+            return False, tr("non e' un'applicazione Rails (manca config/routes.rb)")
         return True, ""
 
     def scan(self, exe, ctx, cfg, workdir):
@@ -449,14 +450,14 @@ _C_EXT = (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh")
 
 class Flawfinder(Tool):
     name = "flawfinder"
-    description = "C/C++: funzioni di libreria rischiose (strcpy, sprintf, system...)"
+    description = N_("C/C++: funzioni di libreria rischiose (strcpy, sprintf, system...)")
     executables = ("flawfinder",)
     cacheable = True
     license = "GPL-2.0"
     install = {"macos": "brew install flawfinder", "any": "pip install flawfinder"}
 
     def applicable(self, ctx):
-        return ctx.has_language("c") or ctx.has_language("cpp"), "nessun file C/C++"
+        return ctx.has_language("c") or ctx.has_language("cpp"), tr("nessun file C/C++")
 
     def cache_options(self, cfg):
         return {"minlevel": cfg.flawfinder_minlevel}
@@ -469,7 +470,7 @@ class Flawfinder(Tool):
                        *files[i:i + 200]], cwd=ctx.root, timeout=cfg.timeout)
             _fail_unless(res, (0, 1), res.stdout)
             out += parse_flawfinder(res.stdout, ctx)
-        return out, f"livello minimo {cfg.flawfinder_minlevel}, falsi positivi probabili esclusi"
+        return out, tr("livello minimo {livello}, falsi positivi probabili esclusi", livello=cfg.flawfinder_minlevel)
 
 
 def parse_flawfinder(text: str, ctx: ProjectContext) -> list[Finding]:
@@ -513,18 +514,18 @@ _DOTNET_PROPS = ["-p:EnableNETAnalyzers=true", "-p:AnalysisModeSecurity=All",
 
 class Dotnet(Tool):
     name = "dotnet"
-    description = "C#/.NET: compilazione con gli analizzatori di sicurezza e affidabilita' (senza lo stile)"
+    description = N_("C#/.NET: compilazione con gli analizzatori di sicurezza e affidabilita' (senza lo stile)")
     executables = ("dotnet",)
     runs_project_code = True  # MSBuild targets, source generators and analyzers of the project
     license = "MIT"
     install = {"windows": "winget install Microsoft.DotNet.SDK.8", "macos": "brew install --cask dotnet-sdk",
-               "any": ".NET SDK da https://dotnet.microsoft.com/download"}
+               "any": N_(".NET SDK da https://dotnet.microsoft.com/download")}
 
     def _projects(self, ctx):
         return ctx.markers.get("dotnet", [])
 
     def applicable(self, ctx):
-        return bool(self._projects(ctx)), "nessun progetto .NET (.sln/.csproj)"
+        return bool(self._projects(ctx)), tr("nessun progetto .NET (.sln/.csproj)")
 
     def scan(self, exe, ctx, cfg, workdir):
         projects = self._projects(ctx)

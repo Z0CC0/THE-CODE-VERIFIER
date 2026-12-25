@@ -18,6 +18,8 @@ import urllib.request
 from datetime import UTC, datetime
 
 from tcv import __version__
+from tcv.lingua import inglese, tr
+
 
 URL_OSV = "https://api.osv.dev/v1/query"
 # nome usato da TCV -> nome dell'ecosistema per OSV
@@ -37,11 +39,12 @@ class PacchettoNonValido(ValueError):
 def leggi(spec: str) -> tuple[str, str, str | None]:
     """"npm:@scope/nome@1.2.3" -> ("npm", "@scope/nome", "1.2.3"); la versione si puo' omettere."""
     if ":" not in spec:
-        raise PacchettoNonValido("manca l'ecosistema: scrivere ecosistema:nome@versione, es. npm:lodash@4.17.21")
+        raise PacchettoNonValido(tr("manca l'ecosistema: scrivere ecosistema:nome@versione, es. npm:lodash@4.17.21"))
     eco, resto = spec.split(":", 1)
     eco = SINONIMI.get(eco.strip().lower(), eco.strip().lower())
     if eco not in ECOSISTEMI:
-        raise PacchettoNonValido(f"ecosistema {eco!r} sconosciuto (accettati: {', '.join(ECOSISTEMI)})")
+        raise PacchettoNonValido(tr("ecosistema {eco!r} sconosciuto (accettati: {accettati})", eco=eco,
+                                    accettati=", ".join(ECOSISTEMI)))
     resto = resto.strip()
     if "@" in resto[1:]:
         i = resto.rindex("@")
@@ -49,7 +52,7 @@ def leggi(spec: str) -> tuple[str, str, str | None]:
     else:
         nome, versione = resto, None
     if not nome or not re.fullmatch(r"[@\w.\-/:~]+", nome) or (versione and not re.fullmatch(r"[\w.\-+~^]+", versione)):
-        raise PacchettoNonValido(f"nome o versione non validi in {spec!r}")
+        raise PacchettoNonValido(tr("nome o versione non validi in {spec!r}", spec=spec))
     return eco, nome, versione
 
 
@@ -114,9 +117,9 @@ def _versione_da_controllare(eco: str, nome: str, versione: str | None, note: li
         return versione
     versione = _ultima_versione(eco, nome)
     if versione is None:
-        raise PacchettoNonValido(f"{nome}: versione non indicata e deps.dev non conosce il pacchetto in {eco}: "
-                                 "scrivere la versione (nome@1.2.3) o controllare il nome")
-    note.append(f"versione non indicata: controllata {versione}, quella che si installa oggi")
+        raise PacchettoNonValido(tr("{nome}: versione non indicata e deps.dev non conosce il pacchetto in {eco}: "
+                                    "scrivere la versione (nome@1.2.3) o controllare il nome", nome=nome, eco=eco))
+    note.append(tr("versione non indicata: controllata {versione}, quella che si installa oggi", versione=versione))
     return versione
 
 
@@ -131,7 +134,7 @@ def _avvisi_osv(eco: str, nome: str, versione: str, note: list[str]) -> tuple[li
             avvisi.append({"id": vid, "alias": list(v.get("aliases") or []), "malevolo": malevolo,
                            "riassunto": str(v.get("summary") or v.get("details") or "")[:200]})
     except (OSError, ValueError):
-        note.append("OSV non raggiunto: vulnerabilita' e pacchetti malevoli non controllati")
+        note.append(tr("OSV non raggiunto: vulnerabilita' e pacchetti malevoli non controllati"))
         return avvisi, False
     return avvisi, True
 
@@ -139,28 +142,33 @@ def _avvisi_osv(eco: str, nome: str, versione: str, note: list[str]) -> tuple[li
 def _motivi_osv(avvisi: list[dict], motivi_no: list[str], motivi: list[str]) -> None:
     malevoli = [a["id"] for a in avvisi if a["malevolo"]]
     if malevoli:
-        motivi_no.append(f"pacchetto malevolo secondo OSV ({', '.join(malevoli)}): non installarlo")
+        motivi_no.append(tr("pacchetto malevolo secondo OSV ({id}): non installarlo", id=", ".join(malevoli)))
     vulnerabilita = [a for a in avvisi if not a["malevolo"]]
     if vulnerabilita:
-        motivi.append(f"{len(vulnerabilita)} vulnerabilita' not{'a' if len(vulnerabilita) == 1 else 'e'} in questa "
-                      "versione "
-                      f"({', '.join(a['id'] for a in vulnerabilita[:5])}{' ...' if len(vulnerabilita) > 5 else ''})")
+        elenco = ", ".join(a["id"] for a in vulnerabilita[:5]) + (" ..." if len(vulnerabilita) > 5 else "")
+        if inglese():
+            motivi.append(f"{len(vulnerabilita)} known vulnerabilit{'y' if len(vulnerabilita) == 1 else 'ies'} in "
+                          f"this version ({elenco})")
+        else:
+            motivi.append(f"{len(vulnerabilita)} vulnerabilita' not{'a' if len(vulnerabilita) == 1 else 'e'} in questa "
+                          f"versione ({elenco})")
 
 
 def _motivi_versione(info: dict, motivi_no: list[str], motivi: list[str]) -> int | None:
     """Cosa dice deps.dev della versione (sconosciuta, appena uscita, in quarantena, deprecata); restituisce
     l'eta' in giorni."""
     if not info:
-        motivi.append("deps.dev non conosce questa versione: controllare nome e versione (un pacchetto che nessun "
-                      "indice conosce puo' essere un errore di battitura), oppure deps.dev non e' raggiungibile")
+        motivi.append(tr("deps.dev non conosce questa versione: controllare nome e versione (un pacchetto che nessun "
+                         "indice conosce puo' essere un errore di battitura), oppure deps.dev non e' raggiungibile"))
     eta = _giorni(info.get("published"))
     if eta is not None and eta < GIORNI_RECENTE:
-        motivi.append(f"versione uscita {eta} giorni fa: i pacchetti compromessi di solito vengono scoperti nei primi "
-                      f"giorni, meglio aspettare almeno {GIORNI_RECENTE} giorni o usare la versione precedente")
+        motivi.append(tr("versione uscita {eta} giorni fa: i pacchetti compromessi di solito vengono scoperti nei primi "
+                         "giorni, meglio aspettare almeno {giorni} giorni o usare la versione precedente", eta=eta,
+                         giorni=GIORNI_RECENTE))
     if info.get("status") == "quarantined":
-        motivi_no.append("PyPI ha messo il progetto in quarantena (sospetto malware)")
+        motivi_no.append(tr("PyPI ha messo il progetto in quarantena (sospetto malware)"))
     elif info.get("status") in ("archived", "deprecated") or info.get("deprecated"):
-        motivi.append("deprecato o archiviato dagli autori: non riceve piu' correzioni")
+        motivi.append(tr("deprecato o archiviato dagli autori: non riceve piu' correzioni"))
     return eta
 
 
@@ -172,8 +180,9 @@ def _scorecard(info: dict, motivi: list[str]) -> dict:
     scorecard = depsdev.progetti([info["project"]]).get(info["project"]) or {}
     punteggio, mantenuto = scorecard.get("punteggio"), scorecard.get("mantenuto")
     if (isinstance(punteggio, (int, float)) and punteggio < SCORECARD_BASSO) or mantenuto == 0:
-        motivi.append(f"repository {info['project']} poco mantenuto (OpenSSF Scorecard {punteggio}/10"
-                      + (", nessuna attivita' negli ultimi 90 giorni" if mantenuto == 0 else "") + ")")
+        motivi.append(tr("repository {repo} poco mantenuto (OpenSSF Scorecard {punteggio}/10", repo=info["project"],
+                         punteggio=punteggio)
+                      + (tr(", nessuna attivita' negli ultimi 90 giorni") if mantenuto == 0 else "") + ")")
     return scorecard
 
 
@@ -185,20 +194,20 @@ def _nomi_famosi(eco: str, nome: str, motivi: list[str]) -> list[tuple[str, int]
     famosi = [(n, x) for n, x in simili.get("simili") or [] if x and x >= VOLTE_PIU_USATO * max(mio, 1)]
     if famosi:
         n, x = max(famosi, key=lambda v: v[1])
-        motivi.append(f"nome simile a '{n}', scaricato {x // max(mio, 1)} volte di piu': controllare che sia il "
-                      "pacchetto voluto e non un errore di battitura")
+        motivi.append(tr("nome simile a '{nome}', scaricato {volte} volte di piu': controllare che sia il "
+                         "pacchetto voluto e non un errore di battitura", nome=n, volte=x // max(mio, 1)))
     return famosi
 
 
 def testo(r: dict) -> str:
     """Il resoconto in poche righe, per chi legge."""
-    parole = {"no": "NON installare", "attenzione": "da valutare", "ok": "nessun problema trovato"}
+    parole = {"no": tr("NON installare"), "attenzione": tr("da valutare"), "ok": tr("nessun problema trovato")}
     righe = [f"{r['ecosistema']}:{r['pacchetto']}@{r['versione']}: {parole[r['verdetto']]}"]
     righe += [f"- {m}" for m in r["motivi"]]
-    dati = [x for x in (f"uscita {r['eta_giorni']} giorni fa" if r["eta_giorni"] is not None else "",
+    dati = [x for x in (tr("uscita {giorni} giorni fa", giorni=r["eta_giorni"]) if r["eta_giorni"] is not None else "",
                         f"Scorecard {r['scorecard']}/10" if r["scorecard"] is not None else "",
                         f"repository {r['repository']}" if r["repository"] else "") if x]
     if dati:
         righe.append("(" + ", ".join(dati) + ")")
-    righe += [f"nota: {n}" for n in r["note"]]
+    righe += [tr("nota: {nota}", nota=n) for n in r["note"]]
     return "\n".join(righe)

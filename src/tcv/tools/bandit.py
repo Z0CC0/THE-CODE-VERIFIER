@@ -8,17 +8,18 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 
 class Bandit(Tool):
     name = "bandit"
-    description = "SAST per Python (pattern su singole istruzioni)"
+    description = N_("SAST per Python (pattern su singole istruzioni)")
     executables = ("bandit",)
     cacheable = True
     install = {"any": "pip install bandit"}
 
     def applicable(self, ctx: ProjectContext):
-        return (ctx.has_language("python"), "nessun file Python")
+        return (ctx.has_language("python"), tr("nessun file Python"))
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         excludes = sorted(DEFAULT_EXCLUDED_DIRS) + [e.rstrip("/") for e in cfg.exclude]
@@ -39,7 +40,7 @@ def parse(stdout: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(stdout)
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for r in data.get("results", []):
         cwe = r.get("issue_cwe") or {}

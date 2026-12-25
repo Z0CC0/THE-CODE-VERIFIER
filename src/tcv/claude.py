@@ -15,6 +15,8 @@ import sys
 from importlib import resources
 from pathlib import Path
 
+from tcv.lingua import tr
+
 NOME = "the-code-verifier"
 SEGNO = "name: the-code-verifier"
 
@@ -34,7 +36,7 @@ def radice() -> Path | None:
 
 def comando(root: Path | None) -> str:
     if root is None:
-        return "`tcv` (installato con pip)"
+        return tr("`tcv` (installato con pip)")
     if sys.platform.startswith("win"):
         return f'`"{root / "tcv.cmd"}"` (in PowerShell: `& "{root / "tcv.cmd"}"`)'
     return f'`"{root / "tcv.sh"}"`'
@@ -50,7 +52,7 @@ def testo(root: Path | None = None) -> str:
 def installa(root: Path | None = None) -> Path:
     dest = cartella_skill() / NOME / "SKILL.md"
     if dest.is_file() and SEGNO not in dest.read_text(encoding="utf-8", errors="replace"):
-        raise ValueError(f"{dest} esiste e non e' la skill di THE CODE VERIFIER: non lo tocco")
+        raise ValueError(tr("{cartella} esiste e non e' la skill di THE CODE VERIFIER: non lo tocco", cartella=dest))
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(testo(root), encoding="utf-8", newline="\n")
     return dest

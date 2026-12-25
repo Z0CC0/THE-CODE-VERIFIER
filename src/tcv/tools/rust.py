@@ -19,6 +19,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 _UNSAFE = re.compile(r"\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
 
@@ -92,14 +93,14 @@ def analizza_rs(rel: str, testo: str) -> list[Finding]:
 
 class Rust(Tool):
     name = "rust"
-    description = ("Interno: Rust, dipendenze da git, crate in piu' versioni, blocchi unsafe per file, controllo dei "
-                   "certificati spento")
+    description = (N_("Interno: Rust, dipendenze da git, crate in piu' versioni, blocchi unsafe per file, controllo dei "
+                   "certificati spento"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
         return any(PurePosixPath(f).name in ("Cargo.lock", "Cargo.toml") or f.endswith(".rs") for f in ctx.files), \
-            "nessun progetto Rust"
+            tr("nessun progetto Rust")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.endswith((".rs", "Cargo.lock"))])

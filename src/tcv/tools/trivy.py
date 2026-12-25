@@ -9,16 +9,17 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity, ToolRun, ToolState
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 
 class Trivy(Tool):
     name = "trivy"
-    description = "Vulnerabilita' note nelle dipendenze (SCA)"
+    description = N_("Vulnerabilita' note nelle dipendenze (SCA)")
     executables = ("trivy",)
     install = {
         "windows": "winget install AquaSecurity.Trivy",
         "macos": "brew install trivy",
-        "linux": "https://trivy.dev (pacchetti apt/rpm o binario)",
+        "linux": N_("https://trivy.dev (pacchetti apt/rpm o binario)"),
     }
 
     def relevant(self, ctx):
@@ -75,7 +76,7 @@ def parse(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for result in data.get("Results") or []:
         target = ctx.rel(result.get("Target"))
@@ -136,7 +137,7 @@ def parse_immagine(testo: str, immagine: str, ctx: ProjectContext) -> list[Findi
     try:
         dati = json.loads(testo)
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for result in dati.get("Results") or []:
         dove = str(result.get("Target") or "")
@@ -149,8 +150,8 @@ def parse_immagine(testo: str, immagine: str, ctx: ProjectContext) -> list[Findi
 
 class TrivyImmagini(Tool):
     name = "trivy-immagini"
-    description = ("Immagini Docker gia' costruite (trivy image): vulnerabilita' dei pacchetti dentro l'immagine; "
-                   "solo per le immagini indicate ([trivy] immagini o --immagini), serve Docker")
+    description = (N_("Immagini Docker gia' costruite (trivy image): vulnerabilita' dei pacchetti dentro l'immagine; "
+                   "solo per le immagini indicate ([trivy] immagini o --immagini), serve Docker"))
     executables = ("trivy",)
     install = Trivy.install
     _immagini: list[str] = []
@@ -166,7 +167,7 @@ class TrivyImmagini(Tool):
 
     def applicable(self, ctx: ProjectContext):
         if not self._immagini:
-            return False, "nessuna immagine indicata ([trivy] immagini in .tcv.toml o --immagini)"
+            return False, tr("nessuna immagine indicata ([trivy] immagini in .tcv.toml o --immagini)")
         return True, ""
 
     def relevant(self, ctx: ProjectContext) -> bool:

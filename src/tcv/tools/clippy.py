@@ -18,6 +18,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run
 from tcv.tools.base import Tool, ToolFailure, current_os
+from tcv.lingua import N_, tr
 
 _TARGET_CFG_RE = re.compile(r"\[target\.['\"]?cfg\(\s*(windows|unix|target_os\s*=\s*\"(\w+)\")")
 
@@ -83,13 +84,13 @@ def top_level_manifests(manifests: list[str], read) -> list[str]:
 
 class Clippy(Tool):
     name = "clippy"
-    description = "Linter Rust (cargo clippy), consapevole della piattaforma"
+    description = N_("Linter Rust (cargo clippy), consapevole della piattaforma")
     executables = ("cargo",)
     runs_project_code = True  # build.rs and procedural macros run during the build
-    install = {"any": "installa Rust da https://rustup.rs, poi: rustup component add clippy"}
+    install = {"any": N_("installa Rust da https://rustup.rs, poi: rustup component add clippy")}
 
     def applicable(self, ctx: ProjectContext):
-        return (bool(ctx.cargo_manifests), "nessun Cargo.toml")
+        return (bool(ctx.cargo_manifests), tr("nessun Cargo.toml"))
 
     def relevant(self, ctx: ProjectContext):
         return ctx.has_language("rust") or ctx.touches(ctx.cargo_manifests)

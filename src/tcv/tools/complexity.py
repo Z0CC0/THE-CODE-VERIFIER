@@ -15,6 +15,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 
 def _own_nodes(func: ast.AST):
@@ -74,12 +75,12 @@ def severity_for(score: int, threshold: int) -> Severity:
 
 class Complexity(Tool):
     name = "complexity"
-    description = "Interno: complessita' ciclomatica delle funzioni Python"
+    description = N_("Interno: complessita' ciclomatica delle funzioni Python")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx):
-        return ctx.has_language("python"), "nessun file Python"
+        return ctx.has_language("python"), tr("nessun file Python")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out = []
@@ -100,4 +101,4 @@ class Complexity(Tool):
                         severity=severity_for(score, limit), category=Category.QUALITY,
                         path=rel, line=line,
                     ))
-        return out, f"soglia {limit}"
+        return out, tr("soglia {soglia}", soglia=limit)

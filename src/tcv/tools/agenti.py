@@ -32,6 +32,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.configurazioni import senza_commenti
 from tcv.tools.sorgente import SCARICA_ESEGUE, leggi
+from tcv.lingua import N_, tr
 
 _IMPOSTAZIONI = re.compile(r"(?:^|/)\.claude/settings(?:\.local)?\.json$")
 _MCP_NOMI = {".mcp.json", "mcp.json", "claude_desktop_config.json", "mcp_config.json"}
@@ -658,14 +659,14 @@ def _radice_plugin(rel: str, plugin: set[str]) -> str | None:
 
 class Agenti(Tool):
     name = "agenti"
-    description = ("Interno: impostazioni di Claude Code, hook, server MCP, istruzioni per l'AI e VS Code: permessi "
-                   "senza conferma, comandi scaricati ed eseguiti, istruzioni nascoste")
+    description = (N_("Interno: impostazioni di Claude Code, hook, server MCP, istruzioni per l'AI e VS Code: permessi "
+                   "senza conferma, comandi scaricati ed eseguiti, istruzioni nascoste"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
         return bool(file_agenti(ctx)) or any(f.lower().endswith(_CODICE) for f in ctx.files), \
-            "nessun file di configurazione di assistenti AI"
+            tr("nessun file di configurazione di assistenti AI")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches(file_agenti(ctx) + [f for f in ctx.files if f.lower().endswith(_CODICE)])

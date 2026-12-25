@@ -15,6 +15,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 _TUTTI = r"""(?:['"](?:0\.0\.0\.0|::|)['"])"""
 _PY = [
@@ -56,13 +57,13 @@ def _js_tutta_la_rete(args: str) -> bool:
 
 class ServerAperti(Tool):
     name = "server-aperti"
-    description = "Interno: server che ascoltano su tutta la rete (0.0.0.0, ::, listen senza indirizzo) e se hanno un token"
+    description = N_("Interno: server che ascoltano su tutta la rete (0.0.0.0, ::, listen senza indirizzo) e se hanno un token")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
         return any(f.endswith((".py", *_JS)) or PurePosixPath(f).name == "package.json" for f in ctx.files), \
-            "nessun file Python o JavaScript"
+            tr("nessun file Python o JavaScript")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.endswith((".py", *_JS, "package.json"))])

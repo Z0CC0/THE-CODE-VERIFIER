@@ -35,6 +35,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import argomenti, js_senza_commenti, leggi, stringa_js
+from tcv.lingua import N_, tr
 
 _JS = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx")
 _IMPOSTAZIONI = [
@@ -425,13 +426,13 @@ def _csp(ctx: ProjectContext, testi: dict[str, str], tutto: str) -> list[Finding
 
 class Electron(Tool):
     name = "electron"
-    description = ("Interno: app Electron, nodeIntegration, contextIsolation, webSecurity, openExternal, preload, "
-                   "certificati, navigazione, permessi, CSP, protocolli, fuse")
+    description = (N_("Interno: app Electron, nodeIntegration, contextIsolation, webSecurity, openExternal, preload, "
+                   "certificati, navigazione, permessi, CSP, protocolli, fuse"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return usa_electron(ctx), "il progetto non usa Electron (package.json)"
+        return usa_electron(ctx), tr("il progetto non usa Electron (package.json)")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.lower().endswith(_JS)])

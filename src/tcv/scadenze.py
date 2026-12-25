@@ -15,6 +15,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from tcv.eta import oggi_locale
+from tcv.lingua import tr
+
 
 _DATA = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 _IN_COMMENTO = re.compile(r"\(?\s*(?:fino\s+al(?:la)?(?:\s+versione)?|scade(?:\s+il)?|until|expires?)\s+"
@@ -68,12 +70,12 @@ def scaduta(valore: str, root: Path, oggi: date | None = None) -> str | None:
     """Il motivo per cui una scadenza (una data o una versione) e' passata, o None se vale ancora."""
     d = data(valore)
     if d is not None:
-        return f"scaduta il {d.isoformat()}" if (oggi or date.today()) > d else None
+        return tr("scaduta il {data}", data=d.isoformat()) if (oggi or date.today()) > d else None
     if not _numeri(valore):
         return None
     attuale = versione_progetto(root.resolve())
     if attuale and _numeri(attuale) >= _numeri(valore):
-        return f"valeva fino alla versione {valore}, il progetto e' alla {attuale}"
+        return tr("valeva fino alla versione {valore}, il progetto e' alla {attuale}", valore=valore, attuale=attuale)
     return None
 
 
@@ -130,11 +132,13 @@ def ordina(voci: list[dict], oggi: date | None = None) -> list[dict]:
 
 def frase(v: dict) -> str:
     """Una riga per una cosa in scadenza."""
-    quando = "oggi" if v.get("giorni") == 0 else f"tra {v.get('giorni')} giorni"
+    quando = tr("oggi") if v.get("giorni") == 0 else tr("tra {giorni} giorni", giorni=v.get("giorni"))
     if v.get("cosa") == "verdetto":
-        cosa = f"verdetto {v.get('verdetto')} su {str(v.get('id'))[:8]}"
+        cosa = tr("verdetto {verdetto} su {id}", verdetto=v.get("verdetto"), id=str(v.get("id"))[:8])
     elif v.get("cosa") == "commento":
-        cosa = f"commento tcv: ignore[{v.get('regola')}] in {v.get('percorso')}:{v.get('riga')}"
+        cosa = tr("commento tcv: ignore[{regola}] in {percorso}:{riga}", regola=v.get("regola"),
+                  percorso=v.get("percorso"), riga=v.get("riga"))
     else:
-        cosa = f"soppressione {v.get('regola')}" + (f" in {v.get('percorso')}" if v.get("percorso") else "")
-    return f"{cosa} scade il {v.get('scade')} ({quando}): {v.get('motivo') or ''}".rstrip(": ")
+        cosa = tr("soppressione {regola}", regola=v.get("regola")) + (f" in {v.get('percorso')}" if v.get("percorso") else "")
+    return tr("{cosa} scade il {scade} ({quando}): {motivo}", cosa=cosa, scade=v.get("scade"), quando=quando,
+              motivo=v.get("motivo") or "").rstrip(": ")

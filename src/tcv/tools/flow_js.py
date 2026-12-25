@@ -34,6 +34,7 @@ from tcv.models import Category, Finding, Severity, ToolState
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.flow import SQL_TEXT, Param, Source, _cut, anchored_chars, merge_envs
+from tcv.lingua import N_, tr
 
 PARSER = "@babel/parser@7.29.21"
 SCRIPT = Path(__file__).resolve().parent.parent / "rules" / "flow-js.mjs"
@@ -2687,19 +2688,19 @@ def tsconfigs(ctx: ProjectContext) -> dict[str, dict]:
 
 class FlowJS(Tool):
     name = "flow-js"
-    description = ("Segue i dati esterni tra funzioni, callback e file JavaScript/TypeScript fino alle operazioni "
-                   "pericolose (legge i file con @babel/parser)")
+    description = (N_("Segue i dati esterni tra funzioni, callback e file JavaScript/TypeScript fino alle operazioni "
+                   "pericolose (legge i file con @babel/parser)"))
     executables = ("node",)
     cacheable = True
     license = "MIT"
-    install = {"any": "tcv setup --only flow-js (npm in una cartella di TCV, senza script; serve Node.js)"}
+    install = {"any": N_("tcv setup --only flow-js (npm in una cartella di TCV, senza script; serve Node.js)")}
 
     def availability(self) -> tuple[ToolState, str]:
         if not which("node"):
-            return ToolState.MISSING, "serve Node.js (https://nodejs.org), poi tcv setup --only flow-js"
+            return ToolState.MISSING, tr("serve Node.js (https://nodejs.org), poi tcv setup --only flow-js")
         if parser_version() is None:
-            return ToolState.MISSING, ("manca il lettore di JavaScript (@babel/parser): tcv setup --only flow-js "
-                                       "(npm in una cartella di TCV, senza script)")
+            return ToolState.MISSING, (tr("manca il lettore di JavaScript (@babel/parser): tcv setup --only flow-js "
+                                       "(npm in una cartella di TCV, senza script)"))
         return ToolState.OK, ""
 
     def version(self, exe):
@@ -2707,7 +2708,7 @@ class FlowJS(Tool):
         return f"@babel/parser {v}" if v else None
 
     def applicable(self, ctx):
-        return ctx.has_language("javascript") or ctx.has_language("typescript"), "nessun file JavaScript/TypeScript"
+        return ctx.has_language("javascript") or ctx.has_language("typescript"), tr("nessun file JavaScript/TypeScript")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         files, skipped = select_files(ctx)
@@ -2720,7 +2721,7 @@ class FlowJS(Tool):
         start = time.monotonic()
         res = run([exe, str(SCRIPT), str(parser_dir()), str(listing), str(output)], timeout=cfg.timeout)
         if res.timed_out:
-            raise ToolFailure(f"la lettura dei file con @babel/parser non e' finita entro {cfg.timeout} s")
+            raise ToolFailure(tr("la lettura dei file con @babel/parser non e' finita entro {secondi} s", secondi=cfg.timeout))
         if res.returncode != 0 or not output.is_file():
             raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
         parsed, unreadable = {}, []

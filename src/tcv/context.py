@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from tcv.lingua import tr
+
 DEFAULT_EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", ".env",
     "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox",
@@ -251,7 +253,7 @@ def git_changed(root: Path, ref: str | None = "HEAD", staged: bool = False) -> s
 
     git = which("git")
     if not git:
-        raise ValueError("--changed e --staged richiedono git installato")
+        raise ValueError(tr("--changed e --staged richiedono git installato"))
 
     def g(*args: str) -> list[str]:
         res = run([git, "-c", "core.quotepath=off", *args], cwd=root, timeout=120)
@@ -261,14 +263,15 @@ def git_changed(root: Path, ref: str | None = "HEAD", staged: bool = False) -> s
 
     inside = run([git, "rev-parse", "--is-inside-work-tree"], cwd=root, timeout=60)
     if inside.returncode != 0 or inside.stdout.strip() != "true":
-        raise ValueError(f"{root} non e' dentro un repository Git: --changed e --staged non si possono usare")
+        raise ValueError(tr("{cartella} non e' dentro un repository Git: --changed e --staged non si possono usare",
+                            cartella=root))
     if staged:
         return set(g("diff", "--cached", "--name-only", "--relative", "--diff-filter=ACMR", "-z"))
     base = safe_arg(ref or "HEAD", "--changed")
     if base != "HEAD":
         mb = run([git, "merge-base", base, "HEAD"], cwd=root, timeout=60)
         if mb.returncode != 0 or not mb.stdout.strip():
-            raise ValueError(f"--changed: riferimento Git sconosciuto o senza storia comune con HEAD: {base}")
+            raise ValueError(tr("--changed: riferimento Git sconosciuto o senza storia comune con HEAD: {rif}", rif=base))
         base = mb.stdout.strip()
     files = set(g("diff", "--name-only", "--relative", "--diff-filter=ACMR", "-z", base, "--"))
     return files | set(g("ls-files", "--others", "--exclude-standard", "-z"))

@@ -16,6 +16,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 _JSON = {"package.json", "composer.json", "renovate.json", ".eslintrc.json", "app.json", "manifest.json",
          ".babelrc", "lerna.json", "turbo.json", "vercel.json", "netlify.json", "firebase.json", "deno.json",
@@ -88,12 +89,12 @@ def controlla(rel: str, testo: str) -> list[Finding]:
 
 class Configurazioni(Tool):
     name = "configurazioni"
-    description = "Interno: package.json, tsconfig.json e altri file di configurazione JSON che non si leggono"
+    description = N_("Interno: package.json, tsconfig.json e altri file di configurazione JSON che non si leggono")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(_quale(f) for f in ctx.files), "nessun file di configurazione JSON conosciuto"
+        return any(_quale(f) for f in ctx.files), tr("nessun file di configurazione JSON conosciuto")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if _quale(f)])

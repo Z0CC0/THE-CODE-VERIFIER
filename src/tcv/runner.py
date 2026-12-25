@@ -12,6 +12,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from tcv.lingua import tr
+
+
 # ---------------------------------------------------------------- ambiente degli strumenti lanciati
 # Gli strumenti lanciati da TCV (e cio' che eseguono: collaudi del progetto, build.rs, configurazioni ESLint,
 # plugin) non ricevono le variabili d'ambiente con nomi da segreto: un collaudo o un build.rs ostile potrebbe
@@ -204,9 +207,9 @@ def safe_arg(value: object, what: str = "valore") -> str:
     argument: a value starting with '-' would be read by the tool as an option."""
     s = str(value)
     if not s or "\x00" in s:
-        raise ValueError(f"{what}: valore vuoto o con caratteri non validi")
+        raise ValueError(tr("{cosa}: valore vuoto o con caratteri non validi", cosa=what))
     if s.startswith("-"):
-        raise ValueError(f"{what}: {s!r} non puo' cominciare con '-'")
+        raise ValueError(tr("{cosa}: {valore!r} non puo' cominciare con '-'", cosa=what, valore=s))
     return s
 
 

@@ -28,6 +28,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.agenti import file_istruzioni, radici_plugin
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 MAX_BYTES = 2_000_000
 _CODICE = {".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx", ".vue", ".svelte", ".rs", ".go", ".java",
@@ -208,13 +209,13 @@ def _conflitti(rel: str, testo: str, suffisso: str) -> list[Finding]:
 
 class Testo(Tool):
     name = "testo"
-    description = ("Interno: caratteri invisibili o che invertono il testo (Trojan Source, testo nascosto per l'AI) e "
-                   "conflitti di git rimasti, in ogni file di testo")
+    description = (N_("Interno: caratteri invisibili o che invertono il testo (Trojan Source, testo nascosto per l'AI) e "
+                   "conflitti di git rimasti, in ogni file di testo"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(di_testo(f) for f in ctx.files), "nessun file di testo"
+        return any(di_testo(f) for f in ctx.files), tr("nessun file di testo")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if di_testo(f)])

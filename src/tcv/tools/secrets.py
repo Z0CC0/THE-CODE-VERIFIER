@@ -23,6 +23,7 @@ from tcv.context import LOCKFILES, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 MAX_BYTES = 1_000_000
 MAX_LINE = 2_000  # longer lines are minified code or data
@@ -229,7 +230,7 @@ def file_sensibili(ctx: ProjectContext) -> list[Finding]:
 
 class Secrets(Tool):
     name = "secrets"
-    description = "Interno: password, chiavi e token scritti nei file (senza la storia Git)"
+    description = N_("Interno: password, chiavi e token scritti nei file (senza la storia Git)")
     builtin = True
     cacheable = True
 
@@ -265,4 +266,4 @@ class Secrets(Tool):
                 f.original_severity, f.severity = f.severity, Severity.INFO
                 f.notes.append("Gravita' ridotta: il file e' ignorato da Git, quindi non viene pubblicato")
         out += file_sensibili(ctx)
-        return out, "solo i file attuali: per la storia Git serve gitleaks" if ctx.is_git_repo else ""
+        return out, tr("solo i file attuali: per la storia Git serve gitleaks") if ctx.is_git_repo else ""

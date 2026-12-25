@@ -19,6 +19,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 _PS = (".ps1", ".psm1", ".psd1")
 _REGOLE = [
@@ -74,12 +75,12 @@ def analizza(rel: str, testo: str) -> list[Finding]:
 
 class PowerShell(Tool):
     name = "powershell"
-    description = "Interno: script PowerShell che scaricano ed eseguono, spengono Defender, firewall o UAC"
+    description = N_("Interno: script PowerShell che scaricano ed eseguono, spengono Defender, firewall o UAC")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith(_PS) for f in ctx.files), "nessuno script PowerShell"
+        return any(f.lower().endswith(_PS) for f in ctx.files), tr("nessuno script PowerShell")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.lower().endswith(_PS)])
@@ -119,7 +120,7 @@ def parse_pssa(testo: str, ctx: ProjectContext) -> list[Finding]:
     try:
         dati = json.loads(testo)
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     dati = [dati] if isinstance(dati, dict) else dati or []
     out = []
     for d in dati:
@@ -139,10 +140,10 @@ def _host() -> str | None:
 
 class PSScriptAnalyzer(Tool):
     name = "psscriptanalyzer"
-    description = "PowerShell: le regole di difetti e sicurezza di Microsoft (senza lo stile)"
+    description = N_("PowerShell: le regole di difetti e sicurezza di Microsoft (senza lo stile)")
     cacheable = True
     license = "MIT"
-    install = {"any": "tcv setup --only psscriptanalyzer (dal PowerShell Gallery, impronta SHA-512 controllata)"}
+    install = {"any": N_("tcv setup --only psscriptanalyzer (dal PowerShell Gallery, impronta SHA-512 controllata)")}
 
     def executable(self):
         from tcv.download import find
@@ -153,12 +154,12 @@ class PSScriptAnalyzer(Tool):
         return Path(exe).parent.name or None
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith((".ps1", ".psm1")) for f in ctx.files), "nessuno script PowerShell"
+        return any(f.lower().endswith((".ps1", ".psm1")) for f in ctx.files), tr("nessuno script PowerShell")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         host = _host()
         if not host:
-            raise ToolFailure("serve PowerShell (powershell o pwsh)")
+            raise ToolFailure(tr("serve PowerShell (powershell o pwsh)"))
         q = lambda s: "'" + str(s).replace("'", "''") + "'"  # noqa: E731
         script = (f"Import-Module {q(exe)} -ErrorAction Stop; "
                   f"$r = Invoke-ScriptAnalyzer -Path {q(ctx.root)} -Recurse -ExcludeRule "

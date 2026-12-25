@@ -22,6 +22,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 _CARTELLE = {"migrations", "migration", "migrate"}
 # SQL che non e' di PostgreSQL: SQLite (AUTOINCREMENT, PRAGMA) o MySQL (AUTO_INCREMENT, ENGINE=, `nomi`)
@@ -103,14 +104,14 @@ def _create_nel_file(testo: str) -> set[str]:
 
 class Squawk(Tool):
     name = "squawk"
-    description = "Migrazioni SQL di PostgreSQL che bloccano il database (indici, vincoli, cambi di tipo)"
+    description = N_("Migrazioni SQL di PostgreSQL che bloccano il database (indici, vincoli, cambi di tipo)")
     executables = ("squawk",)
     cacheable = True
     license = "Apache-2.0 / MIT"
-    install = {"any": "tcv setup --only squawk (scaricato da GitHub con l'impronta controllata)"}
+    install = {"any": N_("tcv setup --only squawk (scaricato da GitHub con l'impronta controllata)")}
 
     def applicable(self, ctx: ProjectContext):
-        return bool(migrazioni(ctx)), "nessuna migrazione SQL (cartelle migrations, supabase/migrations...)"
+        return bool(migrazioni(ctx)), tr("nessuna migrazione SQL (cartelle migrations, supabase/migrations...)")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         file: list[str] = []
@@ -157,7 +158,7 @@ def parse_squawk(testo: str, ctx: ProjectContext) -> tuple[list[Finding], set[st
     try:
         dati = json.loads(testo or "[]")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out, rotti = [], set()
     testi: dict[str, list[str]] = {}
     for v in dati:

@@ -17,6 +17,8 @@ from typing import Callable
 
 from tcv import __version__
 from tcv.context import build_context
+from tcv.lingua import tr
+
 from tcv.models import ToolState
 
 REPORT_DIR = "tcv-report"
@@ -53,7 +55,8 @@ def installa(nomi: list[str], conferma: Callable[[str], bool], solo_scaricabili:
     from tcv import setup
 
     steps = [s for s in setup.plan(nomi) if s.automatic and (not solo_scaricabili or s.manager == setup.DOWNLOAD)]
-    scelti = [s for s in steps if conferma(f"Installare {s.tool} con {s.manager} ({s.package})?")]
+    scelti = [s for s in steps if conferma(tr("Installare {strumento} con {gestore} ({pacchetto})?", strumento=s.tool,
+                                                   gestore=s.manager, pacchetto=s.package))]
     return setup.execute(scelti, assume_yes=True) if scelti else {}
 
 
@@ -95,7 +98,7 @@ def _claude(root: Path, result, limite: int) -> str:
     try:
         res = esegui(ctx, "verdetti.automatici", {"limite": limite})
     except ErroreComando as exc:
-        return f"revisione con Claude non fatta: {str(exc).split(': ', 1)[-1]}"
+        return tr("revisione con Claude non fatta: {errore}", errore=str(exc).split(": ", 1)[-1])
     commit(ctx)
     result.reviews_applied += apply_reviews(result.findings, load_reviews(root))
     result.findings = by_priority(result.findings)

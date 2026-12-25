@@ -23,6 +23,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 MAX_BYTES = 2_000_000
 API_ROLES = {"anon", "public", "authenticated"}
@@ -613,8 +614,8 @@ def _key_finding(rule, label, rel, line, front) -> Finding:
 # ------------------------------------------------------------------- tool
 class Supabase(Tool):
     name = "supabase"
-    description = ("Interno: Supabase/PostgreSQL dai file del progetto (RLS, policy, funzioni SECURITY DEFINER, "
-                   "viste, bucket, chiavi service_role nel codice del browser)")
+    description = (N_("Interno: Supabase/PostgreSQL dai file del progetto (RLS, policy, funzioni SECURITY DEFINER, "
+                   "viste, bucket, chiavi service_role nel codice del browser)"))
     builtin = True
     cacheable = True
 
@@ -624,7 +625,7 @@ class Supabase(Tool):
     def applicable(self, ctx: ProjectContext):
         # RLS matters only where an API exposes the tables: a SQLite schema or a
         # plain PostgreSQL behind a server would only produce noise.
-        return uses_supabase(ctx), "il progetto non usa Supabase"
+        return uses_supabase(ctx), tr("il progetto non usa Supabase")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out: list[Finding] = []

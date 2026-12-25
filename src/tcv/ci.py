@@ -17,6 +17,8 @@ import re
 from pathlib import Path
 
 from tcv import __version__
+from tcv.lingua import tr
+
 
 REPO = "Z0CC0/THE-CODE-VERIFIER"
 CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5"
@@ -40,7 +42,7 @@ def runs_on(runner: str) -> str:
         return "ubuntu-latest"
     etichette = [e.strip() for e in runner.split(",") if e.strip()]
     if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", e) for e in etichette):
-        raise ValueError(f"etichette del runner non valide: {runner}")
+        raise ValueError(tr("etichette del runner non valide: {runner}", runner=runner))
     return etichette[0] if len(etichette) == 1 else "[" + ", ".join(etichette) + "]"
 
 
@@ -137,7 +139,7 @@ def controlla(root: Path, fail_on: str) -> None:
         raise ValueError(f"fail_on: {fail_on}")
     path = root / PERCORSO
     if path.is_file() and SEGNO not in path.read_text(encoding="utf-8", errors="replace"):
-        raise FileExistsError(f"{PERCORSO} esiste e non e' di THE CODE VERIFIER: non lo tocco")
+        raise FileExistsError(tr("{percorso} esiste e non e' di THE CODE VERIFIER: non lo tocco", percorso=PERCORSO))
 
 
 def scrivi(root: Path, contenuto: str) -> Path:

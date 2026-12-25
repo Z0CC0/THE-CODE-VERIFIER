@@ -21,6 +21,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 _PY = (".py", ".pyw")
 _JS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
@@ -180,12 +181,12 @@ def analizza(rel: str, testo: str, rete: bool) -> list[Finding]:
 
 class Redos(Tool):
     name = "redos"
-    description = "Interno: espressioni regolari con tempo esponenziale (ripetizioni annidate), Python e JS/TS"
+    description = N_("Interno: espressioni regolari con tempo esponenziale (ripetizioni annidate), Python e JS/TS")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith(_PY + _JS) for f in ctx.files), "nessun file Python o JavaScript/TypeScript"
+        return any(f.lower().endswith(_PY + _JS) for f in ctx.files), tr("nessun file Python o JavaScript/TypeScript")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.lower().endswith(_PY + _JS)])

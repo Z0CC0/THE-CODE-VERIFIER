@@ -270,7 +270,8 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
               + tr("{gia} gia presenti, {risolti} risolti", gia=b.existing, risolti=len(b.resolved)))
     gaps = result.coverage_gaps()
     if gaps:
-        print(tr("Attenzione: copertura incompleta ({n} strumenti non installati o falliti)", n=len(gaps)))
+        print(tr("Attenzione: copertura incompleta ({n} avvisi: strumenti non eseguiti o file non letti, vedi il report)",
+                 n=len(gaps)))
     if not args.quiet:
         print_top(result, args.top)
     print(tr("\nReport: ") + "\n        ".join(str(w) for w in written))

@@ -831,7 +831,10 @@ class ESLint(Tool):
             con_ts = None  # solo JavaScript: le regole del plugin dell'HTML sono l'unico motivo per usare questo
         eseguibile, config = con_ts if con_ts else (which("eslint") or exe, TCV_ESLINT)
         _eslint_almeno_9(eseguibile)
-        res = run([*_eslint_comando_tcv(eseguibile, config, cfg.exclude), "."], cwd=ctx.root, timeout=cfg.timeout)
+        # con --untrusted i commenti /* eslint-disable */ del progetto non spengono le regole di TCV
+        inline = ["--no-inline-config"] if cfg.untrusted else []
+        res = run([*_eslint_comando_tcv(eseguibile, config, cfg.exclude), *inline, "."], cwd=ctx.root,
+                  timeout=cfg.timeout)
         _check(res)
         perche = (tr("progetto non fidato") if getattr(self, "_propria", False)
                   else tr("il progetto non ha una configurazione"))

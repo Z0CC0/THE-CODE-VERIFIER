@@ -123,7 +123,7 @@ def zap(indirizzo: str, minuti: int = 1, runner=None) -> tuple[ToolRun, list[Fin
     indirizzo = controlla_indirizzo(indirizzo)
     if not 1 <= minuti <= 60:
         raise ErroreDinamica(tr("minuti: da 1 a 60"))
-    motivo = docker_assente("la scansione di ZAP")
+    motivo = docker_assente(tr("la scansione di ZAP"))
     if motivo:
         raise ErroreDinamica(motivo + tr(" (ZAP gira nell'immagine ufficiale {immagine})", immagine=IMMAGINE_ZAP))
     docker = which("docker") or "docker"

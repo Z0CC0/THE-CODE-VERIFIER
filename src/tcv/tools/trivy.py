@@ -136,11 +136,11 @@ def docker_assente(cosa: str) -> str:
     """Perche' Docker non si puo' usare ("" se si puo'): non installato, o installato ma spento."""
     docker = which("docker")
     if not docker:
-        return (f"Docker non c'e' su questo computer: {cosa} non si puo' fare (serve Docker; installare Docker "
-                "Desktop e rilanciare)")
+        return tr("Docker non c'e' su questo computer: {cosa} non si puo' fare (serve Docker; installare Docker "
+                  "Desktop e rilanciare)", cosa=cosa)
     res = run([docker, "info", "--format", "{{.ServerVersion}}"], timeout=60)
     if res.returncode != 0 or not res.stdout.strip():
-        return f"Docker c'e' ma non risponde (Docker Desktop non e' avviato?): {cosa} non si puo' fare"
+        return tr("Docker c'e' ma non risponde (Docker Desktop non e' avviato?): {cosa} non si puo' fare", cosa=cosa)
     return ""
 
 
@@ -183,7 +183,7 @@ class TrivyImmagini(Tool):
         # applicable() non riceve la configurazione: prima le immagini, poi se Docker c'e' (senza: si dice e si va avanti)
         self._immagini = list(cfg.trivy_immagini)
         if self._immagini and self.name not in cfg.disable:
-            motivo = docker_assente(f"l'analisi delle immagini {', '.join(self._immagini)}")
+            motivo = docker_assente(tr("l'analisi delle immagini {elenco}", elenco=", ".join(self._immagini)))
             if motivo:
                 return ToolRun(self.name, ToolState.SKIPPED, motivo)
         return super().execute(ctx, cfg, workdir)
@@ -201,7 +201,8 @@ class TrivyImmagini(Tool):
         errori = []
         for i, immagine in enumerate(self._immagini):
             file = workdir / f"immagine-{i}.json"
-            res = run([exe, "image", "--image-src", "docker", "--scanners", "vuln", "--format", "json",
+            non_fidato = opzioni_non_fidato(workdir) if cfg.untrusted else []
+            res = run([exe, "image", "--image-src", "docker", "--scanners", "vuln", *non_fidato, "--format", "json",
                        "--output", str(file), "--quiet", immagine], cwd=ctx.root, timeout=cfg.timeout,
                       segreti=[k for k in os.environ if k.upper().startswith("TRIVY_")])  # registri privati
             if res.timed_out:
@@ -213,4 +214,5 @@ class TrivyImmagini(Tool):
         if errori and len(errori) == len(self._immagini):
             raise ToolFailure("; ".join(errori))
         fatte = len(self._immagini) - len(errori)
-        return out, f"{fatte} immagini analizzate" + (f"; non analizzate: {'; '.join(errori)}" if errori else "")
+        return out, (tr("{n} immagini analizzate", n=fatte)
+                     + (tr("; non analizzate: {elenco}", elenco="; ".join(errori)) if errori else ""))

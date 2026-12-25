@@ -3267,7 +3267,7 @@ def test_g4_eslint_scan(monkeypatch, tmp_path):
         except ToolFailure as e:
             risultati.append([nome, str(e), list(comandi)])
     assert [r[2] if len(r) == 4 else r[1] for r in risultati] == ['', '', 'regole di difetti di TCV (progetto non fidato; solo JavaScript)', 'regole di difetti di TCV (il progetto non ha una configurazione; JavaScript e TypeScript, HTML costruito con dati non fissi)', 'regole di difetti di TCV (il progetto non ha una configurazione; JavaScript e TypeScript)', 'regole di difetti di TCV (il progetto non ha una configurazione; JavaScript, HTML costruito con dati non fissi)', 'regole di difetti di TCV (il progetto non ha una configurazione; solo JavaScript)', 'regole di difetti di TCV (il progetto non ha una configurazione; solo JavaScript)', "le regole di TCV vogliono ESLint 9 o piu' (c'e' la 8.57.0): npm install --global eslint@latest"]
-    assert _g4_impronta(risultati) == '5aea2c05d33d14e7'
+    assert _g4_impronta(risultati) == '2876e4fb9775ec48'
     stato["versione"] = "v9.0.0"
     with pytest.raises(ValueError):
         cfg = Config()
@@ -4495,21 +4495,21 @@ _G5_ATTESI: dict = {
     "cmd_fix_rischiose_senza_only": "2e6ebab764210562",
     "cmd_fix_solo_comandi": "cda0f56995c3c049",
     "cmd_fix_solo_rischiose": "d7d08856f5d59337",
-    "cmd_scan_base": "9f7436923ad4800d",
-    "cmd_scan_changed": "175e5c8999f41824",
+    "cmd_scan_base": "d238858ce68b010c",
+    "cmd_scan_changed": "46477c8020472818",
     "cmd_scan_errore_scan": "a2f2f4e31c728aef",
     "cmd_scan_falliti_ma_nessuno": "0cf07d429c7ce904",
     "cmd_scan_formato_errato": "d0e7f7321a22628d",  # txt e pdf fra i formati
-    "cmd_scan_gate_cfg": "1f45f5f8b1cf560c",
-    "cmd_scan_only_new": "cdbd754b8431feb6",
-    "cmd_scan_quiet_gate": "2e70da70a91c9915",
+    "cmd_scan_gate_cfg": "6c6034c5a67dfee6",
+    "cmd_scan_only_new": "6db018e9f9fce226",
+    "cmd_scan_quiet_gate": "62dd9c1d45d13f1d",
     "cmd_scan_require_errato": "225b0fffb755fbd2",
     "cmd_scan_requisiti": "888c9d067dfeb997",
-    "cmd_scan_requisiti_cfg": "9687025bd465f7cd",
-    "cmd_scan_sla": "ab41e9f4c524742f",
-    "cmd_scan_sla_cfg": "faaddcb7dad1ff64",
-    "cmd_scan_strumenti_falliti": "1771b712264f129f",
-    "cmd_scan_strumenti_falliti_cfg": "1771b712264f129f",
+    "cmd_scan_requisiti_cfg": "7c8d987308cc0982",
+    "cmd_scan_sla": "ce5fbd589cb49a75",
+    "cmd_scan_sla_cfg": "e4a1522d158e5568",
+    "cmd_scan_strumenti_falliti": "c83d6f953764ef13",
+    "cmd_scan_strumenti_falliti_cfg": "c83d6f953764ef13",
     "cmd_scan_tutto_ok": "fd4e665411869483",
     "cmd_scan_watch": "4f8341cfea9d0a00",
     "cmd_verifica_base": "64be8be0be76503c",
@@ -4624,8 +4624,8 @@ _G5_ATTESI: dict = {
     "scan_ambiente": "b81fd9aba64c1efc",
     "scan_base": "9bb785120bd47d97",
     "scan_cache_rotta": "31e4ea901a2cd28b",
-    "scan_cfg_non_fidato": "ffdd3d5aed508718",  # 1.1.2: nota del commento non fidato riscritta
-    "scan_non_fidato": "a3719dcbfcaa1ac5",  # 1.1.2: nota del commento non fidato riscritta
+    "scan_cfg_non_fidato": "9f7c3d8207df4c5f",  # 1.1.2: nota del commento non fidato riscritta
+    "scan_non_fidato": "0b97c194522eac3d",  # 1.1.2: nota del commento non fidato riscritta
     "verdetti_automatici_attendi": "58218e96b13d0a10",
     "verdetti_automatici_batch": "d51d23993f0abcbd",
     "verdetti_automatici_batch_pendente_attesa": "1c1780f52a1d77a8",

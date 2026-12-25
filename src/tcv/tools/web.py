@@ -1361,7 +1361,8 @@ class Web(Tool):
         prog = _Progetto()
         n = 0
         # le route si confrontano su tutto il progetto anche con --changed: si leggono tutti i file
-        for rel, testo, albero in sorgenti(ctx.root, ctx.files, _INTERESSA_PY, _INTERESSA_JS):
+        for rel, testo, albero in sorgenti(ctx.root, ctx.files, _INTERESSA_PY, _INTERESSA_JS,
+                                           lambda rel, riga: ctx.segna_sintassi(self.name, rel, riga)):
             n += 1
             out += analizza_py(rel, testo, albero, prog) if albero is not None else analizza_js(rel, testo, prog)
         out += conclusioni(prog)

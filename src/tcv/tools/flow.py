@@ -29,6 +29,7 @@ from typing import TypeVar
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.letture import albero_python, leggi_testo
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, tr
@@ -1818,11 +1819,14 @@ class Flow(Tool):
         sources = {}
         for rel in ctx.files:
             if rel.endswith((".py", ".pyw")):
-                try:
-                    sources[rel] = (ctx.root / rel).read_text(encoding="utf-8-sig", errors="replace")
-                except OSError:
+                testo = leggi_testo(ctx.root / rel)
+                if testo is None:
+                    ctx.segna_non_testo(self.name, rel)
                     continue
+                sources[rel] = testo
         findings, an = analyze(sources)
+        for rel in an.unreadable:  # sintassi di un Python piu' nuovo: finisce fra le lacune di copertura
+            ctx.segna_sintassi(self.name, rel, albero_python(sources[rel])[1])
         detail = f"{len(an.functions)} funzioni in {len(an.modules)} file"
         if an.unreadable:
             detail += f"; non leggibili: {', '.join(an.unreadable[:5])}"

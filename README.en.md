@@ -1011,6 +1011,15 @@ Each case leaves a note on the finding, which stays in the report:
 
 - Static analysis does not see logic errors (wrong calculations, rejected orders, unhandled market conditions): you need tests that run the program.
 - The score depends on the tools actually run: check the "Incomplete coverage" section of the report.
+- The "Incomplete coverage" section also lists the files the check did not read, one line per cause with the files and what to do:
+  - Python files written with the syntax of a newer Python than the one TCV runs on (the built-in checks and bandit do not read them);
+  - files opened exclusively by another program, or without permission: left out of every tool, which would otherwise fail for a single file;
+  - paths of 260 characters or more when long paths are turned off in Windows (`LongPathsEnabled = 0`): TCV's built-in checks read them, external tools do not;
+  - for `secrets`, files over 1 MB and lines over 2000 characters (minified code, data): those files need gitleaks;
+  - tools requested by name and not run, such as `trivy-immagini` without Docker (which `tcv tools` shows as `MISSING`).
+- Junctions and symbolic links are not followed: TCV skips them and also excludes them for the external tools that walk the folder themselves (bandit, opengrep, mypy, vulture...); the report's warnings list them. If they belong to the project, analyse their real folder.
+- Dependency files in UTF-16 (written by `pip freeze >` in Windows PowerShell 5.1) are read: osv-scanner, which would skip them, gets them copied to UTF-8.
+- mypy with two modules of the same name in folders without `__init__.py` (two `main.py`) runs once per top-level folder instead of failing.
 - Opengrep/Semgrep rules from the registry (`p/...`) need a connection on first run.
 
 ## Development

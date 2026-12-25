@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from tcv.config import Config
-from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
+from tcv.context import DEFAULT_EXCLUDED_DIRS, NON_LETTO_ALTRO, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
@@ -37,7 +37,7 @@ class Mypy(Tool):
         return ctx.has_language("python"), tr("nessun file Python")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
-        cmd = [exe, ".", "-O", "json", "--no-error-summary", "--show-error-codes",
+        cmd = [exe, "-O", "json", "--no-error-summary", "--show-error-codes",
                "--ignore-missing-imports", "--cache-dir", str(workdir / "mypy-cache"),
                "--python-executable", project_python(ctx.root, cfg.untrusted),
                "--exclude", "|".join(re.escape(d) for d in sorted(DEFAULT_EXCLUDED_DIRS)
@@ -48,22 +48,69 @@ class Mypy(Tool):
             empty = workdir / "mypy.ini"
             empty.write_text("[mypy]\n", encoding="utf-8")
             cmd += ["--config-file", str(empty)]
-        res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
-        if res.returncode == 2 and "found twice under different module names" in res.stdout + res.stderr:
-            # tests/ senza __init__.py importati anche come tests.x: nomi dei moduli dai percorsi,
-            # con src/ come radice se il progetto la usa
-            radici = [d for d in ("src",) if (ctx.root / d).is_dir()]
-            res = run([*cmd, "--explicit-package-bases"], cwd=ctx.root, timeout=cfg.timeout,
-                      env={"MYPYPATH": os.pathsep.join(radici)} if radici else None)
-        if res.timed_out:
-            raise ToolFailure("timeout")
-        if res.returncode not in (0, 1):
-            raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
-        if res.returncode == 1 and not res.stdout.lstrip().startswith("{"):
-            # e.g. "duplicate module named": a configuration problem, not findings
-            raise ToolFailure(first_line(res.stdout) or first_line(res.stderr))
         mode = "anche funzioni senza annotazioni" if cfg.types_check_untyped else "solo funzioni annotate"
-        return parse_mypy(res.stdout, ctx), mode
+        res = run([*cmd, "."], cwd=ctx.root, timeout=cfg.timeout)
+        if _moduli_doppi(res, "found twice under different module names") or _moduli_doppi(res, _DOPPIO):
+            # tests/ senza __init__.py importati anche come tests.x, o due main.py in cartelle diverse: nomi dei
+            # moduli dai percorsi, con src/ come radice se il progetto la usa
+            radici = [d for d in ("src",) if (ctx.root / d).is_dir()]
+            res = run([*cmd, "--explicit-package-bases", "."], cwd=ctx.root, timeout=cfg.timeout,
+                      env={"MYPYPATH": os.pathsep.join(radici)} if radici else None)
+        if _moduli_doppi(res, _DOPPIO):  # ancora due moduli con lo stesso nome: una passata per gruppo di cartelle
+            return self._a_gruppi(cmd, ctx, cfg, workdir), "; ".join([mode, tr("a gruppi di cartelle (moduli con lo "
+                                                                      "stesso nome in cartelle diverse)")])
+        return parse_mypy(_uscita_mypy(res), ctx), mode
+
+    def _a_gruppi(self, cmd: list[str], ctx: ProjectContext, cfg: Config, workdir: Path) -> list[Finding]:
+        """mypy una volta per cartella principale (e una per i file nella radice): due `main.py` in cartelle senza
+        `__init__.py` non fanno piu' fallire tutto. Un gruppo che fallisce lo stesso finisce fra le lacune."""
+        file_py = [f for f in ctx.files if f.endswith((".py", ".pyi"))]
+        gruppi = sorted({f.split("/", 1)[0] for f in file_py if "/" in f})
+        nella_radice = sorted(f for f in file_py if "/" not in f)
+        passate = [([g], {"MYPYPATH": g} if g == "src" else None, g + "/") for g in gruppi]
+        if nella_radice:
+            passate.append((nella_radice, None, "."))
+        out: list[Finding] = []
+        visti: set[tuple] = set()
+        riuscite = 0
+        for i, (bersagli, env, nome) in enumerate(passate):
+            # una cache per passata: con lo stesso nome di modulo mypy prenderebbe per gia' controllato l'altro file
+            # (e non ne direbbe gli errori)
+            res = run([*cmd, "--explicit-package-bases", "--cache-dir", str(workdir / f"mypy-cache-{i}"), *bersagli],
+                      cwd=ctx.root, timeout=cfg.timeout, env=env)
+            try:
+                trovati = parse_mypy(_uscita_mypy(res), ctx)
+            except ToolFailure as exc:
+                ctx.segna_non_letto(self.name, nome, NON_LETTO_ALTRO, str(exc)[:200])
+                continue
+            riuscite += 1
+            for f in trovati:
+                chiave = (f.path, f.line, f.rule_id, f.message)
+                if chiave not in visti:
+                    visti.add(chiave)
+                    out.append(f)
+        if not riuscite:
+            raise ToolFailure(tr("nessuna cartella controllata: moduli con lo stesso nome in cartelle diverse"))
+        return out
+
+
+_DOPPIO = "Duplicate module named"
+
+
+def _moduli_doppi(res, testo: str) -> bool:
+    return res.returncode == 2 and testo in res.stdout + res.stderr
+
+
+def _uscita_mypy(res) -> str:
+    """Le righe JSON di mypy, o ToolFailure se mypy non ha finito (timeout, errore di configurazione)."""
+    if res.timed_out:
+        raise ToolFailure("timeout")
+    if res.returncode not in (0, 1):
+        raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
+    if res.returncode == 1 and not res.stdout.lstrip().startswith("{"):
+        # e.g. "duplicate module named": a configuration problem, not findings
+        raise ToolFailure(first_line(res.stdout) or first_line(res.stderr))
+    return res.stdout
 
 
 def parse_mypy(text: str, ctx: ProjectContext) -> list[Finding]:

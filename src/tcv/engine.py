@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import platform
 import tempfile
@@ -10,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tcv import __version__, eta
+from tcv import __version__, eta, letture
 from tcv.baseline import BaselineDiff, compare, load_report
 from tcv.config import Config, load_config
 from tcv.context import ProjectContext, build_context, git_changed
@@ -18,8 +19,8 @@ from tcv.dedup import deduplicate
 from tcv.enrich import (SourceCache, apply_inline_suppressions, applica_severita, assign_fingerprints,
                         attach_snippets, ripulisci)
 from tcv.filters import triage
-from tcv.lingua import tr
-from tcv.models import NUOVI, SECURITY_CATEGORIES, Finding, Severity, Status, ToolRun, ToolState
+from tcv.lingua import LINGUE, M_, Testo, catalogo, lingua, tr, unisci
+from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
 from tcv.scoring import Scores, by_priority, compute, priority
 from tcv.tools import Tool, all_tools
@@ -48,6 +49,9 @@ class ScanResult:
     impronte: dict = field(default_factory=dict)  # eta' delle impronte (tcv.eta), per la volta dopo
     sla: dict | None = None                       # riassunto delle scadenze per gravita'
     in_scadenza: list = field(default_factory=list)  # soppressioni, commenti e verdetti che scadono a breve
+    # Cio' che non e' stato controllato oltre agli strumenti falliti o mancanti (file non letti, strumenti chiesti e
+    # non eseguiti...): testi M_ nelle due lingue, vedi _chiesti_e_non_eseguiti e lacune_dei_file
+    lacune: list = field(default_factory=list)
 
     @property
     def active(self) -> list[Finding]:
@@ -58,15 +62,19 @@ class ScanResult:
         return [f for f in self.findings if f.status is Status.SUPPRESSED]
 
     def coverage_gaps(self) -> list[str]:
+        """Cio' che la scansione non ha controllato, nella lingua in uso (anche per un report riletto)."""
         if self.saved is not None:
-            return list(self.saved.get("coverage_gaps", []))
-        gaps = []
+            return _avvisi_salvati(self.saved, "coverage_gaps")
+        return [nella_lingua(g) for g in self._lacune()]
+
+    def _lacune(self) -> list:
+        gaps: list = []
         for r in self.runs:
             if r.state is ToolState.FAILED:
-                gaps.append(tr("{nome}: fallito ({dettaglio})", nome=r.name, dettaglio=r.detail))
+                gaps.append(M_("{nome}: fallito ({dettaglio})", nome=r.name, dettaglio=r.detail))
             elif r.state is ToolState.MISSING:
-                gaps.append(tr("{nome}: non installato", nome=r.name))
-        return gaps
+                gaps.append(M_("{nome}: non installato", nome=r.name))
+        return gaps + list(self.lacune)
 
     def failed_tools(self) -> list[ToolRun]:
         return [r for r in self.runs if r.state is ToolState.FAILED]
@@ -74,8 +82,9 @@ class ScanResult:
     def to_dict(self) -> dict:
         findings = [f.to_dict() for f in sorted(
             self.findings, key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0))]
-        if self.saved is not None:
-            return self._condivisibile({**self.saved, "findings": findings})
+        if self.saved is not None:  # lacune e avvisi nella lingua in uso, se il report le ha nelle due lingue
+            return self._condivisibile({**self.saved, "findings": findings, "coverage_gaps": self.coverage_gaps(),
+                                        "warnings": [nella_lingua(w) for w in self.warnings]})
         return self._condivisibile(self._dati(findings))
 
     def _condivisibile(self, d: dict) -> dict:
@@ -91,10 +100,20 @@ class ScanResult:
         cartella = str(self.root)
         d["warnings"] = [str(w).replace(cartella, d["root"]) for w in d.get("warnings") or []]
         d["coverage_gaps"] = [str(w).replace(cartella, d["root"]) for w in d.get("coverage_gaps") or []]
+        if isinstance(d.get("by_language"), dict):
+            d["by_language"] = {codice: {k: [str(w).replace(cartella, d["root"]) for w in v] for k, v in voci.items()}
+                                for codice, voci in d["by_language"].items() if isinstance(voci, dict)}
         return d
 
     def _dati(self, findings: list[dict]) -> dict:
         ctx = self.context
+        lacune, avvisi = self._lacune(), list(self.warnings)
+        # le stesse nelle due lingue, per rileggere il report nell'altra (coverage_gaps e warnings sono nella lingua
+        # della scansione); solo se servono: le frasi fisse senza M_ si traducono anche rileggendo (nella_lingua)
+        per_lingua = ({"by_language": {codice: {"coverage_gaps": [nella_lingua(g, codice) for g in lacune],
+                                                "warnings": [nella_lingua(w, codice) for w in avvisi]}
+                                       for codice in LINGUE}}
+                      if any(isinstance(v, Testo) for v in lacune + avvisi) else {})
         return {
             "schema": REPORT_SCHEMA,
             "tool": "THE CODE VERIFIER",
@@ -115,8 +134,9 @@ class ScanResult:
             "scores": self.scores.to_dict(),
             "baseline": self.baseline.to_dict() if self.baseline else None,
             "changed": self.changed,
-            "coverage_gaps": self.coverage_gaps(),
-            "warnings": self.warnings,
+            "coverage_gaps": [nella_lingua(g) for g in lacune],
+            "warnings": [nella_lingua(w) for w in avvisi],
+            **per_lingua,
             "tools": [r.to_dict() for r in self.runs],
             "summary": {
                 "active": len(self.active),
@@ -160,9 +180,28 @@ class ScanResult:
         return cls(root, data.get("started", ""), ctx, Config(), runs,
                    [Finding.from_dict(f) for f in data["findings"]], scores, diff,
                    reviews_applied=int(summary.get("reviews_applied", 0)), source=SourceCache(ctx),
-                   platform=data.get("platform", ""), warnings=list(data.get("warnings", [])), saved=data,
+                   platform=data.get("platform", ""), warnings=_avvisi_salvati(data, "warnings"), saved=data,
                    changed=data.get("changed"), impronte=dict(data.get("impronte") or {}), sla=data.get("sla"),
                    in_scadenza=list(data.get("in_scadenza") or []))
+
+
+def nella_lingua(testo, in_lingua: str | None = None) -> str:
+    """Un avviso o una lacuna nella lingua in uso (o in `in_lingua`): un Testo (M_) ha le due lingue; una stringa
+    semplice e' gia' nella lingua della scansione (in inglese si prova il catalogo, per le frasi fisse)."""
+    voluta = in_lingua or lingua()
+    if isinstance(testo, Testo):
+        return testo.en if voluta == "en" else str(testo)
+    return catalogo("en").get(testo, testo) if voluta == "en" else str(testo)
+
+
+def _avvisi_salvati(dati: dict, chiave: str) -> list[str]:
+    """`coverage_gaps` o `warnings` di un report salvato nella lingua in uso: da `by_language` se c'e' (report dalla
+    1.1.2 con avvisi nelle due lingue), altrimenti come sono stati scritti (in inglese le frasi fisse dal catalogo)."""
+    per_lingua = (dati.get("by_language") or {}).get(lingua()) if isinstance(dati.get("by_language"), dict) else None
+    voci = per_lingua.get(chiave) if isinstance(per_lingua, dict) else None
+    if isinstance(voci, list):
+        return [str(v) for v in voci]
+    return [nella_lingua(str(v)) for v in dati.get(chiave) or []]
 
 
 def select_tools(only: list[str] | None, skip: list[str] | None) -> list[Tool]:
@@ -216,12 +255,15 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     richieste = _richieste(cfg, verifica_segreti, immagini, only)
     baseline_data = load_report(baseline_path) if baseline_path else None
     ctx = build_context(root, exclude=cfg.exclude)
+    cfg = _esclusioni_della_visita(cfg, ctx)
     baseline_data = _limita_ai_cambiati(ctx, root, changed, staged, files, baseline_data)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     tools = select_tools(only, skip)
-    warnings = _avvisi_config(cfg, richieste)
+    warnings = _avvisi_config(cfg, richieste) + _avvisi_collegamenti(ctx)
     result_cache = _apri_cache(ctx, cfg, warnings)
-    runs = _esegui_strumenti(tools, ctx, cfg, result_cache, progress, jobs)
+    esterni = _vista_esterni(ctx)
+    runs = _esegui_strumenti(tools, ctx, esterni, cfg, result_cache, progress, jobs)
+    lacune = _chiesti_e_non_eseguiti(tools, runs, ctx, esterni, cfg) + lacune_dei_file(ctx)
 
     src = SourceCache(ctx)
     findings = [f for r in runs for f in r.findings if not fuori_analisi(f.path, cfg.exclude)]
@@ -245,7 +287,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
                       reviews_applied=applied, source=src, warnings=warnings,
                       cache_hits=result_cache.hits if result_cache else 0, changed=info, impronte=impronte,
                       sla=eta.riassunto_sla(findings, giorni_sla, oggi, cfg.sla_avvisa),
-                      in_scadenza=scadenze.ordina(in_scadenza))
+                      in_scadenza=scadenze.ordina(in_scadenza), lacune=lacune)
 
 
 _VERO = ("1", "true", "yes", "on", "si")
@@ -327,20 +369,208 @@ def _apri_cache(ctx: ProjectContext, cfg: Config, warnings: list[str]):
         return None
 
 
-def _esegui_strumenti(tools: list[Tool], ctx: ProjectContext, cfg: Config, result_cache, progress,
-                      jobs: int | None) -> list[ToolRun]:
-    """Gli strumenti in parallelo, ognuno con la sua cartella temporanea; i risultati nell'ordine degli strumenti."""
+def _esclusioni_della_visita(cfg: Config, ctx: ProjectContext) -> Config:
+    """Cio' che la visita del progetto ha saltato e' gia' fuori da ctx.files; qui finisce anche fra le esclusioni
+    date agli strumenti esterni che visitano la cartella da soli (opengrep, mypy, vulture, bandit...):
+    - i file che non si aprono (aperti in esclusiva da un altro programma, senza permesso), che altrimenti farebbero
+      fallire tutto lo strumento per un solo file;
+    - junction e link simbolici, che altrimenti seguirebbero fuori dal progetto o in giro senza fine.
+    Una copia: la configurazione di chi chiama non cambia."""
+    saltati = [rel for rel, _ in ctx.illeggibili] + [rel for rel, _ in ctx.collegamenti]
+    nuovi = [rel for rel in dict.fromkeys(saltati) if rel not in cfg.exclude]
+    if not nuovi:
+        return cfg
+    copia = copy.copy(cfg)
+    copia.exclude = list(cfg.exclude) + nuovi
+    return copia
+
+
+def _vista_esterni(ctx: ProjectContext) -> ProjectContext:
+    """Il progetto come lo ricevono gli strumenti esterni: senza i file con percorsi oltre i 260 caratteri quando
+    Windows non li permette (non li aprirebbero, e alcuni fallirebbero per tutti gli altri file). Li leggono solo gli
+    strumenti interni, e il report lo dice (lacune_dei_file)."""
+    lunghi = set(ctx.lunghi) if ctx.lunghi and not letture.percorsi_lunghi_attivi() else set()
+    return ctx.senza_file(lunghi)
+
+
+def _esegui_strumenti(tools: list[Tool], ctx: ProjectContext, esterni: ProjectContext, cfg: Config, result_cache,
+                      progress, jobs: int | None) -> list[ToolRun]:
+    """Gli strumenti in parallelo, ognuno con la sua cartella temporanea; i risultati nell'ordine degli strumenti.
+    Gli interni vedono `ctx`, gli esterni `esterni` (_vista_esterni). La cache salva e rimette anche i file che uno
+    strumento non ha letto (_CacheConLacune)."""
     with tempfile.TemporaryDirectory(prefix="tcv-") as tmp:
         def job(tool: Tool) -> ToolRun:
             workdir = Path(tmp) / tool.name
             workdir.mkdir(exist_ok=True)
-            run_ = tool.execute(ctx, cfg, workdir, cache=result_cache)
+            cache = _CacheConLacune(result_cache, ctx, tool.name) if result_cache is not None else None
+            run_ = tool.execute(ctx if tool.builtin else esterni, cfg, workdir, cache=cache)
             if progress:
                 progress(tool.name, run_)
             return run_
 
         with ThreadPoolExecutor(max_workers=jobs or cfg.jobs or default_jobs()) as pool:
             return list(pool.map(job, tools))
+
+
+_NON_LETTO = "tcv-non-letto"  # rule_id (con /tipo) delle voci che la cache usa per i file non letti
+
+
+class _CacheConLacune:
+    """La cache dei risultati vista da uno strumento: salva e rimette anche i file che lo strumento non ha letto
+    (ProjectContext.non_letti), come voci speciali che non escono mai da qui. Senza, la seconda scansione presa dalla
+    cache tacerebbe le lacune della prima. Tutto il resto va alla cache vera."""
+
+    def __init__(self, cache, ctx: ProjectContext, strumento: str):
+        self._cache, self._ctx, self._strumento = cache, ctx, strumento
+
+    def __getattr__(self, nome):
+        return getattr(self._cache, nome)
+
+    def get(self, key):
+        trovato = self._cache.get(key)
+        if trovato is None:
+            return None
+        findings, detail = trovato
+        veri = []
+        for f in findings:
+            if f.tool == self._strumento and f.rule_id.startswith(_NON_LETTO + "/") and f.path:
+                self._ctx.segna_non_letto(self._strumento, f.path, f.rule_id.split("/", 1)[1],
+                                          f.testo_messaggio() if f.message else "")
+            else:
+                veri.append(f)
+        return veri, detail
+
+    def put(self, key, findings, detail) -> None:
+        lacune = [Finding(tool=self._strumento, rule_id=f"{_NON_LETTO}/{tipo}", message=dettaglio or "",
+                          severity=Severity.INFO, category=Category.QUALITY, path=rel)
+                  for rel, (tipo, dettaglio) in sorted(self._ctx.non_letti_di(self._strumento).items())]
+        self._cache.put(key, list(findings) + lacune, detail)
+
+
+# ---------------------------------------------------------------- lacune di copertura e avvisi della visita
+ELENCO_MAX = 5  # file mostrati per lacuna, poi "e altri N"
+
+
+def _elenco(voci: list) -> Testo:
+    """I primi ELENCO_MAX elementi separati da virgole, poi "e altri N" (nelle due lingue)."""
+    testo = unisci(", ", voci[:ELENCO_MAX])
+    return testo + M_(" e altri {n}", n=len(voci) - ELENCO_MAX) if len(voci) > ELENCO_MAX else testo
+
+
+def _corto(percorso: str) -> str:
+    """Un percorso lunghissimo accorciato per l'elenco: la prima cartella e le ultime due parti."""
+    parti = percorso.split("/")
+    return percorso if len(percorso) <= 100 or len(parti) <= 3 else "/".join([parti[0], "...", *parti[-2:]])
+
+
+def _voce(percorso: str, dettaglio) -> Testo | str:
+    return M_("{file} ({dettaglio})", file=percorso, dettaglio=dettaglio) if dettaglio else percorso
+
+
+def _avvisi_collegamenti(ctx: ProjectContext) -> list:
+    """Junction e link simbolici saltati dalla visita (dove portano, solo se dentro il progetto: mai percorsi di
+    altre cartelle in un report che si puo' condividere)."""
+    if not ctx.collegamenti:
+        return []
+    radice = letture.destinazione(str(ctx.root)) or str(ctx.root)
+    voci = []
+    for rel, dove in ctx.collegamenti:
+        if dove and letture.dentro(dove, radice):
+            interno = os.path.relpath(dove, radice).replace("\\", "/")
+            voci.append(M_("{file} (porta a {dove}, dentro il progetto)", file=rel, dove=interno))
+        else:
+            voci.append(M_("{file} (porta fuori dal progetto)", file=rel))
+    return [M_("Collegamenti saltati, junction o link simbolici ({n}): {elenco}. I file a cui portano non sono stati "
+               "analizzati, perche' sono fuori dal progetto o ne ripetono una parte. Se fanno parte del progetto, "
+               "analizzare la loro cartella vera.", n=len(voci), elenco=_elenco(voci))]
+
+
+def _chiesti_e_non_eseguiti(tools: list[Tool], runs: list[ToolRun], ctx: ProjectContext, esterni: ProjectContext,
+                            cfg: Config) -> list:
+    """Gli strumenti chiesti per nome (--only) o con le loro immagini (--immagini, [trivy] immagini) che non sono
+    partiti per un motivo diverso da "non c'e' niente da controllare" (manca Docker, progetto non fidato, sistema
+    non supportato, spento in .tcv.toml): senza questa riga il report direbbe 100/100 senza averli eseguiti."""
+    chiesti = set(cfg.richiesti or ())
+    if cfg.trivy_immagini and "trivy-immagini" not in cfg.disable:
+        chiesti.add("trivy-immagini")
+    per_nome = {t.name: t for t in tools}
+    out = []
+    for r in runs:
+        tool = per_nome.get(r.name)
+        if r.state is not ToolState.SKIPPED or r.name not in chiesti or tool is None:
+            continue
+        vista = ctx if tool.builtin else esterni  # la stessa che ha ricevuto lo strumento
+        try:
+            da_controllare = tool.applicable(vista)[0] and (vista.changed is None or tool.relevant(vista))
+        except Exception:  # un adattatore difettoso non ferma il report: lo si considera da controllare
+            da_controllare = True
+        if da_controllare:
+            out.append(M_("{nome}: chiesto ma non eseguito ({dettaglio})", nome=r.name, dettaglio=r.detail))
+    return out
+
+
+def lacune_dei_file(ctx: ProjectContext) -> list:
+    """I file che la scansione non ha letto, una riga per causa, con l'elenco (troncato) e cosa fare."""
+    out = []
+    if ctx.illeggibili:
+        out.append(M_("File esclusi dalla verifica perche' non si aprono ({n}): {elenco}. Nessuno strumento li ha "
+                      "letti. Cosa fare: chiudere il programma che li tiene aperti (o dare il permesso di lettura) e "
+                      "rilanciare la verifica.", n=len(ctx.illeggibili),
+                      elenco=_elenco([_voce(rel, motivo) for rel, motivo in ctx.illeggibili])))
+    if ctx.cartelle_non_lette:
+        out.append(M_("Cartelle non lette ({n}): {elenco}. I file che contengono non sono stati controllati. Cosa "
+                      "fare: dare il permesso di lettura e rilanciare la verifica.", n=len(ctx.cartelle_non_lette),
+                      elenco=_elenco([_voce(rel, motivo) for rel, motivo in ctx.cartelle_non_lette])))
+    if ctx.lunghi and not letture.percorsi_lunghi_attivi():  # (gli esterni non li hanno ricevuti: _vista_esterni)
+        out.append(M_("File con un percorso di 260 caratteri o piu' ({n}): li hanno letti gli strumenti interni di "
+                      "TCV, ma quelli esterni di solito no, perche' in Windows i percorsi lunghi sono spenti "
+                      "(LongPathsEnabled = 0): {elenco}. Cosa fare: attivare i percorsi lunghi (da amministratore: "
+                      "LongPathsEnabled = 1 in HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem, oppure il "
+                      "criterio di gruppo \"Abilita percorsi lunghi Win32\") o spostare il progetto in una cartella "
+                      "con un percorso piu' corto.", n=len(ctx.lunghi),
+                      elenco=_elenco([_corto(f) for f in ctx.lunghi])))
+    out += _lacune_degli_strumenti(ctx)
+    return out
+
+
+def _lacune_degli_strumenti(ctx: ProjectContext) -> list:
+    """I file che uno strumento ha saltato (ProjectContext.segna_non_letto), raggruppati per causa."""
+    from tcv.context import NON_LETTO_GRANDE, NON_LETTO_LETTURA, NON_LETTO_RIGHE, NON_LETTO_SINTASSI
+    from tcv.tools.secrets import MAX_LINE
+    per_tipo: dict[str, dict[str, tuple[set[str], object]]] = {}
+    for strumento, voci in sorted(ctx.non_letti.items()):
+        for rel, (tipo, dettaglio) in voci.items():
+            nomi, gia = per_tipo.setdefault(tipo, {}).get(rel, (set(), ""))
+            nomi.add(strumento)
+            per_tipo[tipo][rel] = (nomi, gia or dettaglio)  # il dettaglio di chi lo sa (bandit non da' la riga)
+    out = []
+    for tipo, file in per_tipo.items():
+        strumenti = ", ".join(sorted({s for nomi, _ in file.values() for s in nomi}))
+        voci = [_voce(rel, dettaglio) for rel, (_, dettaglio) in sorted(file.items())]
+        n, elenco = len(voci), _elenco(voci)
+        if tipo == NON_LETTO_SINTASSI:
+            out.append(M_("File Python non letti da {strumenti} ({n}): la sintassi non e' valida per Python "
+                          "{versione}, quello con cui gira TCV (forse sono scritti per un Python piu' nuovo): "
+                          "{elenco}. Cosa fare: far girare TCV con un Python almeno della versione usata dal progetto, "
+                          "oppure correggere la sintassi; fino ad allora questi strumenti non controllano quei file.",
+                          n=n, strumenti=strumenti, versione=letture.versione_python(), elenco=elenco))
+        elif tipo == NON_LETTO_LETTURA:
+            out.append(M_("File non letti da {strumenti} perche' non si aprono o non sono testo ({n}): {elenco}. Cosa "
+                          "fare: controllare permessi e codifica, poi rilanciare la verifica.",
+                          n=n, strumenti=strumenti, elenco=elenco))
+        elif tipo == NON_LETTO_GRANDE:
+            out.append(M_("{strumenti}: file oltre il limite di dimensione, non letti ({n}): {elenco}. Cosa fare: se "
+                          "sono dati o codice generato, escluderli con [scan] exclude; altrimenti controllarli in "
+                          "altro modo (per i segreti: gitleaks).", n=n, strumenti=strumenti, elenco=elenco))
+        elif tipo == NON_LETTO_RIGHE:
+            out.append(M_("{strumenti}: file con righe oltre {limite} caratteri, righe non lette perche' di solito "
+                          "sono codice minimizzato o dati ({n}): {elenco}. Cosa fare: se sono dati o codice generato, "
+                          "escluderli con [scan] exclude; se e' codice scritto a mano, andare a capo.",
+                          n=n, strumenti=strumenti, limite=MAX_LINE, elenco=elenco))
+        else:  # NON_LETTO_ALTRO e tipi futuri: il motivo e' accanto a ogni file
+            out.append(M_("{strumenti}: file non letti ({n}): {elenco}. Cosa fare: guardare il motivo accanto a ogni "
+                          "file e rilanciare la verifica.", n=n, strumenti=strumenti, elenco=elenco))
+    return out
 
 
 def _commenti_ignore(findings: list[Finding], src: SourceCache, root: Path, cfg: Config, rif_fidato: str | None,

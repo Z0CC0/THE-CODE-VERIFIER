@@ -206,7 +206,8 @@ class Log(Tool):
         out: list[Finding] = []
         n = 0
         file = [f for f in ctx.scan_files if not ctx.is_test_path(f) and not ctx.is_example_path(f)]
-        for rel, testo, albero in sorgenti(ctx.root, file, _INTERESSA, _INTERESSA):
+        for rel, testo, albero in sorgenti(ctx.root, file, _INTERESSA, _INTERESSA,
+                                           lambda rel, riga: ctx.segna_sintassi(self.name, rel, riga)):
             n += 1
             out += analizza_py(rel, albero) if albero is not None else analizza_js(rel, testo)
         return out, tr("{n} file guardati", n=n)

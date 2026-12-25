@@ -114,6 +114,15 @@ si scrive niente e non si stampa niente.
 - `scansioni.esegui verifica_segreti=true` fa chiedere a trufflehog ai servizi (GitHub, AWS, Slack...) se i segreti
   trovati funzionano ancora: li manda a quei servizi, quindi chiedere prima alla persona; con `non_fidato=true` non
   si fa. `immagini=mia-app:latest` analizza con `trivy image` immagini Docker già costruite (senza Docker lo dice).
+- **Copertura incompleta**: prima di dire alla persona che un progetto è a posto, leggere `coverage_gaps` e
+  `warnings` di `tcv-report/report.json` (in `report.txt` e `report.pdf`: «Avvisi e copertura incompleta»). In
+  `coverage_gaps` ci sono gli strumenti falliti o mancanti, quelli chiesti per nome e non eseguiti (`trivy-immagini`
+  senza Docker) e i file non letti, una riga per causa con l'elenco e cosa fare: sintassi di un Python più nuovo di
+  quello di TCV, file aperti in esclusiva da un altro programma (esclusi da tutti gli strumenti), cartelle senza
+  permesso, percorsi di 260 caratteri o più con `LongPathsEnabled = 0` (li leggono solo gli strumenti interni), file
+  oltre 1 MB e righe oltre 2000 caratteri per `secrets`. In `warnings` anche junction e link simbolici saltati (TCV
+  non li segue). Quando queste righe hanno le due lingue, `by_language.it` e `by_language.en` le danno in italiano e
+  in inglese.
 - `scansioni.dast`, `scansioni.fuzz` e `scansioni.api` fanno girare qualcosa (un container, il codice del progetto,
   richieste a un'API in funzione): solo quando la persona lo chiede, e per `scansioni.api` dopo aver chiesto se l'API
   all'indirizzo e' una sua app in prova. Senza Docker, su Windows o senza Schemathesis rispondono con un errore che

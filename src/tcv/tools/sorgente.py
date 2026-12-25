@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Callable
 from pathlib import Path
+
+from tcv.letture import albero_python, leggi_testo
 
 JS_EXT = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx")
 PY_EXT = (".py", ".pyw")
@@ -25,16 +28,9 @@ _FINE_STRINGA = {q: re.compile(rf"(?:\\.|[^\\{q}{nl}])*(?:{q}|\n|$)", re.S)
 
 
 def leggi(path: Path) -> str:
-    """Il testo del file, oppure "" se e' troppo grande, binario o illeggibile."""
-    try:
-        if path.stat().st_size > MAX_BYTES:
-            return ""
-        raw = path.read_bytes()
-    except OSError:
-        return ""
-    if b"\0" in raw[:4096]:
-        return ""
-    return raw.decode("utf-8", errors="replace")
+    """Il testo del file (nella codifica del BOM, se c'e': UTF-16 di PowerShell 5.1 compreso), oppure "" se e'
+    troppo grande, binario o illeggibile."""
+    return leggi_testo(path, MAX_BYTES) or ""
 
 
 def riga(testo: str, pos: int) -> int:
@@ -171,9 +167,11 @@ def file_codice(ctx) -> list[str]:
     return [f for f in ctx.files if f.lower().endswith(PY_EXT + JS_EXT)]
 
 
-def sorgenti(root: Path, files, interessa_py: re.Pattern, interessa_js: re.Pattern):
+def sorgenti(root: Path, files, interessa_py: re.Pattern, interessa_js: re.Pattern,
+             non_letto: Callable[[str, int | None], None] | None = None):
     """I file Python e JavaScript/TypeScript che contengono una delle parole cercate, come (rel, testo, albero):
-    l'albero e' None per JavaScript; i file Python che non si leggono come Python si saltano."""
+    l'albero e' None per JavaScript. I file Python che non si leggono come Python si saltano e si passano a
+    `non_letto(rel, riga dell'errore)` (di solito ctx.segna_sintassi, perche' il report lo dica)."""
     for rel in files:
         low = rel.lower()
         if not low.endswith(PY_EXT + JS_EXT) or low.endswith((".min.js", ".d.ts")):
@@ -185,10 +183,12 @@ def sorgenti(root: Path, files, interessa_py: re.Pattern, interessa_js: re.Patte
         if not py:
             yield rel, testo, None
             continue
-        try:
-            yield rel, testo, ast.parse(testo)
-        except (SyntaxError, ValueError, RecursionError):
+        albero, riga_errore = albero_python(testo)
+        if albero is None:
+            if non_letto:
+                non_letto(rel, riga_errore)
             continue
+        yield rel, testo, albero
 
 
 def py_alias(albero: ast.Module) -> dict[str, str]:

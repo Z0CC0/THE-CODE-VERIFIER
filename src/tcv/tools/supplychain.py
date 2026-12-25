@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.letture import leggi_come_testo
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_
@@ -41,7 +42,7 @@ class SupplyChain(Tool):
     cacheable = True
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
-        read = lambda rel: (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+        read = lambda rel: leggi_come_testo(ctx.root / rel)
         out: list[Finding] = []
         compose = set(ctx.iac.get("compose", []))
         for rel in ctx.scan_files:
@@ -152,7 +153,7 @@ def check_compose(rel: str, text: str) -> list[Finding]:
 def _needs_lock(ctx: ProjectContext, rel: str, name: str) -> bool:
     """False for manifests that legitimately have nothing to lock."""
     try:
-        text = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+        text = leggi_come_testo(ctx.root / rel)
     except OSError:
         return False
     if name in ("package.json", "composer.json"):
@@ -178,7 +179,7 @@ def check_lockfiles(ctx: ProjectContext) -> list[Finding]:
         locks = _LOCK_FOR.get(p.name)
         if p.name == "pyproject.toml":
             try:
-                text = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+                text = leggi_come_testo(ctx.root / rel)
             except OSError:
                 continue
             if "[tool.poetry]" not in text:
@@ -430,7 +431,7 @@ def controlla_lockfile(ctx: ProjectContext) -> list[Finding]:
         if _di_prova(ctx, rel):
             continue
         try:
-            testo = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+            testo = leggi_come_testo(ctx.root / rel)
             if nome in ("package-lock.json", "npm-shrinkwrap.json"):
                 fuori, senza, dal_registro = _da_package_lock(testo)
             elif nome == "pnpm-lock.yaml":
@@ -528,7 +529,7 @@ def controlla_indici(ctx: ProjectContext) -> list[Finding]:
         if tipo is None:
             continue
         try:
-            testo = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+            testo = leggi_come_testo(ctx.root / rel)
         except OSError:
             continue
         out += _avvisi_indici(rel, testo, *tipo)
@@ -541,7 +542,7 @@ GIORNI_ATTESA = 7
 
 def _leggi(ctx: ProjectContext, rel: str) -> str | None:
     try:
-        return (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+        return leggi_come_testo(ctx.root / rel)
     except OSError:
         return None
 

@@ -85,19 +85,38 @@ def in_rete(percorso: Path) -> bool:
     return str(percorso).startswith(("\\\\", "//"))
 
 
-def copia_locale(percorso: Path) -> Path:
-    """Una copia provvisoria della cartella in rete, senza le cartelle escluse; chi la usa la cancella."""
+def copia_locale(percorso: Path, saltati: list[str] | None = None) -> Path:
+    """Una copia provvisoria della cartella in rete, senza le cartelle escluse; chi la usa la cancella.
+    Junction e link simbolici non si seguono (porterebbero nella copia file di fuori, o il progetto dentro se
+    stesso): i loro percorsi relativi finiscono in `saltati`, perche' il report lo dica."""
     import tempfile
 
+    from tcv import letture
     from tcv.context import DEFAULT_EXCLUDED_DIRS
     dest = Path(tempfile.mkdtemp(prefix="tcv-rete-"))
+    radice_vera = letture.destinazione(percorso) or str(percorso)
     totale = 0
     for radice, cartelle, file in os.walk(percorso):
-        cartelle[:] = [c for c in cartelle if c not in DEFAULT_EXCLUDED_DIRS]
         rel = Path(radice).relative_to(percorso)
+        tenute = []
+        for c in cartelle:
+            if c in DEFAULT_EXCLUDED_DIRS:
+                continue
+            completo = Path(radice) / c
+            if letture.collegamento(completo) or (letture.punto_di_rianalisi(completo) and not letture.dentro(
+                    letture.destinazione(completo), radice_vera)):
+                if saltati is not None:
+                    saltati.append((rel / c).as_posix())
+                continue
+            tenute.append(c)
+        cartelle[:] = tenute
         (dest / rel).mkdir(parents=True, exist_ok=True)
         for nome in file:
             sorgente = Path(radice) / nome
+            if sorgente.is_symlink() and not letture.dentro(letture.destinazione(sorgente), radice_vera):
+                if saltati is not None:
+                    saltati.append((rel / nome).as_posix())
+                continue
             try:
                 totale += sorgente.stat().st_size
                 if totale > MAX_COPIA:
@@ -211,10 +230,17 @@ def analizza(progetto: dict, tutto: bool = False):
             if motivo:
                 return None, None, motivo
         base = dati(progetto) / "tcv-report" / "report.json"
-        copia = copia_locale(root) if in_rete(root) else None
+        saltati: list[str] = []
+        copia = copia_locale(root, saltati) if in_rete(root) else None
         try:
             result = scan(copia or root, baseline_path=base if base.is_file() else None,
                           untrusted=bool(progetto.get("non_fidato")))
+            if saltati:  # i collegamenti della cartella in rete non sono entrati nella copia analizzata
+                from tcv.lingua import M_
+                result.warnings.append(M_("Collegamenti della cartella in rete non copiati, junction o link "
+                                          "simbolici ({n}): {elenco}. I file a cui portano non sono stati analizzati.",
+                                          n=len(saltati), elenco=", ".join(saltati[:5])
+                                          + (f" (+{len(saltati) - 5})" if len(saltati) > 5 else "")))
             if dati(progetto).resolve() != root.resolve():  # verdetti salvati accanto ai report (finestra, --data)
                 from tcv.comandi import _applica_verdetti_di
                 _applica_verdetti_di(dati(progetto), result)

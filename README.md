@@ -1007,6 +1007,15 @@ Ogni caso lascia una nota nel risultato, che resta nel report:
 
 - L'analisi statica non vede gli errori di logica (calcoli sbagliati, ordini rifiutati, condizioni di mercato non gestite): servono test che eseguono il programma.
 - Il punteggio dipende dagli strumenti effettivamente eseguiti: controllare la sezione "Copertura incompleta" del report.
+- La sezione "Copertura incompleta" dice anche i file che la verifica non ha letto, una riga per causa con i file e cosa fare:
+  - file Python con la sintassi di un Python più nuovo di quello con cui gira TCV (gli strumenti interni e bandit non li leggono);
+  - file aperti in esclusiva da un altro programma o senza permesso: esclusi da tutti gli strumenti, che altrimenti fallirebbero per un solo file;
+  - percorsi di 260 caratteri o più quando in Windows i percorsi lunghi sono spenti (`LongPathsEnabled = 0`): li leggono gli strumenti interni di TCV, quelli esterni no;
+  - per `secrets`, i file oltre 1 MB e le righe oltre 2000 caratteri (codice minimizzato, dati): per quei file serve gitleaks;
+  - gli strumenti chiesti per nome e non eseguiti, come `trivy-immagini` senza Docker (che `tcv tools` mostra `MISSING`).
+- Junction e link simbolici non si seguono: TCV li salta e li esclude anche per gli strumenti esterni che visitano la cartella da soli (bandit, opengrep, mypy, vulture...); gli avvisi del report li elencano. Se fanno parte del progetto, analizzare la loro cartella vera.
+- I file di dipendenze in UTF-16 (quelli di `pip freeze >` in Windows PowerShell 5.1) si leggono: osv-scanner, che li salterebbe, li riceve copiati in UTF-8.
+- mypy con due moduli dallo stesso nome in cartelle senza `__init__.py` (due `main.py`) gira una volta per cartella principale invece di fallire.
 - Le regole Opengrep/Semgrep dal registry (`p/...`) richiedono connessione al primo avvio.
 
 ## Sviluppo

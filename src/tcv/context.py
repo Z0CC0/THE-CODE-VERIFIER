@@ -8,12 +8,16 @@ questions such as "does this project import sqlalchemy at all?" or
 from __future__ import annotations
 
 import ast
+import copy
 import os
 import re
+import stat
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from tcv.lingua import tr
+from tcv import letture
+from tcv.lingua import M_, tr
 
 DEFAULT_EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", ".env",
@@ -65,6 +69,13 @@ MARKERS = {
 }
 MARKER_SUFFIXES = {".csproj": "dotnet", ".sln": "dotnet", ".fsproj": "dotnet"}
 
+# Perche' uno strumento non ha letto un file (ProjectContext.segna_non_letto): ogni tipo ha la sua riga fra le lacune.
+NON_LETTO_SINTASSI = "sintassi"   # non si legge come Python con l'interprete di TCV
+NON_LETTO_LETTURA = "lettura"     # non si apre o non e' testo
+NON_LETTO_GRANDE = "grande"       # oltre il limite di dimensione dello strumento
+NON_LETTO_RIGHE = "righe"         # righe troppo lunghe saltate (il resto del file e' letto)
+NON_LETTO_ALTRO = "altro"         # il motivo lo dice lo strumento
+
 # Infrastructure as code. The kind of a YAML file is read from its first bytes.
 _SNIFF_BYTES = 8192
 _K8S_API = re.compile(r"^apiVersion:\s*\S+", re.M)
@@ -89,6 +100,44 @@ class ProjectContext:
     changed: set[str] | None = None        # --changed / --staged: only these files count
     changed_base: str | None = None
     changed_languages: dict[str, int] = field(default_factory=dict)
+    # Cio' che la visita non ha potuto prendere o ha saltato apposta (finisce fra le lacune e gli avvisi del report)
+    lunghi: list[str] = field(default_factory=list)                     # file con percorso da 260 caratteri (Windows)
+    illeggibili: list[tuple[str, str]] = field(default_factory=list)    # (file, motivo): non si aprono, esclusi
+    cartelle_non_lette: list[tuple[str, str]] = field(default_factory=list)  # (cartella, motivo)
+    collegamenti: list[tuple[str, str]] = field(default_factory=list)   # (cartella o file, dove porta): saltati
+    # I file che uno strumento avrebbe dovuto leggere e non ha letto: strumento -> {file: (tipo, dettaglio)}
+    non_letti: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict, repr=False)
+    _lucchetto: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    def segna_non_letto(self, strumento: str, percorso: str, tipo: str, dettaglio: str = "") -> None:
+        """Uno strumento salta un file che avrebbe dovuto leggere (sintassi, dimensione, errore di lettura...): il
+        report lo dice fra le lacune di copertura. `tipo` raggruppa i file con la stessa causa (vedi engine)."""
+        with self._lucchetto:  # gli strumenti girano in parallelo
+            self.non_letti.setdefault(strumento, {})[percorso] = (tipo, dettaglio)
+
+    def segna_sintassi(self, strumento: str, percorso: str, riga: int | None = None) -> None:
+        """Un file Python che non si legge come Python con l'interprete di TCV (di solito: sintassi piu' nuova)."""
+        self.segna_non_letto(strumento, percorso, NON_LETTO_SINTASSI, M_("riga {n}", n=riga) if riga else "")
+
+    def segna_non_testo(self, strumento: str, percorso: str) -> None:
+        """Un file che non si apre o non e' testo, anche se dal nome dovrebbe esserlo."""
+        self.segna_non_letto(strumento, percorso, NON_LETTO_LETTURA, M_("non si apre o non e' testo"))
+
+    def non_letti_di(self, strumento: str) -> dict[str, tuple[str, str]]:
+        with self._lucchetto:
+            return dict(self.non_letti.get(strumento, {}))
+
+    def senza_file(self, esclusi: set[str]) -> ProjectContext:
+        """Lo stesso progetto senza i file `esclusi` (per gli strumenti esterni: i percorsi che non aprono). Le
+        lacune segnate restano in comune con l'originale."""
+        if not esclusi:
+            return self
+        vista = copy.copy(self)
+        for nome in ("files", "cargo_manifests", "requirement_files", "lockfiles"):
+            setattr(vista, nome, [f for f in getattr(self, nome) if f not in esclusi])
+        vista.markers = {k: [f for f in v if f not in esclusi] for k, v in self.markers.items()}
+        vista.iac = {k: [f for f in v if f not in esclusi] for k, v in self.iac.items()}
+        return vista
 
     def has_language(self, lang: str) -> bool:
         """Is there a file in this language? With --changed: among the changed files."""
@@ -134,7 +183,7 @@ class ProjectContext:
         """Normalise a path reported by a tool to posix, relative to root."""
         if path is None:
             return None
-        p = Path(path)
+        p = Path(letture.senza_prefisso(os.fspath(path)))
         if p.is_absolute():
             try:
                 p = p.resolve().relative_to(self.root.resolve())
@@ -192,52 +241,169 @@ def _python_imports(source: str) -> set[str]:
     return names
 
 
+if letture.windows():
+    class _RadiceWindows(type(Path())):
+        """La radice del progetto su Windows: `radice / file` da' il percorso con il prefisso \\\\?\\ quando e'
+        lungo, cosi' ogni lettura degli strumenti interni (`ctx.root / rel`) apre anche i file oltre i 260
+        caratteri senza che ognuno debba pensarci. Per tutto il resto e' il percorso di sempre."""
+
+        def __truediv__(self, altro):
+            return _lungo(super().__truediv__(altro))
+
+        def joinpath(self, *altri):
+            return _lungo(super().joinpath(*altri))
+
+    def _lungo(p: Path) -> Path:
+        s = str(p)
+        return Path(letture.percorso_lungo(s)) if len(s) >= letture.SOGLIA_PREFISSO else p
+
+    def radice(root: Path) -> Path:
+        return _RadiceWindows(root)
+else:
+    def radice(root: Path) -> Path:
+        return root
+
+
 def build_context(root: Path, exclude: list[str] | None = None,
                   max_python_bytes: int = 2_000_000) -> ProjectContext:
     root = root.resolve()
-    ctx = ProjectContext(root=root, excluded=list(exclude or []))
+    ctx = ProjectContext(root=radice(root), excluded=list(exclude or []))
     ctx.is_git_repo = (root / ".git").exists()
     patterns = list(exclude or [])
+    for rel, full in _visita(ctx, root, patterns):
+        name = rel.rsplit("/", 1)[-1]
+        ctx.files.append(rel)
+        if letture.oltre_il_limite(os.path.join(str(root), rel)):
+            ctx.lunghi.append(rel)
+        ext = os.path.splitext(name)[1].lower()
+        lang = LANGUAGE_BY_EXT.get(ext)
+        if lang:
+            ctx.languages[lang] = ctx.languages.get(lang, 0) + 1
+        if name == "Cargo.toml":
+            ctx.cargo_manifests.append(rel)
+        if name in LOCKFILES:
+            ctx.lockfiles.append(rel)
+        if (name.startswith("requirements") and name.endswith(".txt")) or name in (
+            "pyproject.toml", "Pipfile", "setup.py", "setup.cfg"
+        ):
+            ctx.requirement_files.append(rel)
+        lower = name.lower()
+        marker = MARKERS.get(lower) or MARKER_SUFFIXES.get(ext)
+        if marker:
+            ctx.markers.setdefault(marker, []).append(rel)
+        _classify_iac(ctx, Path(full), rel, lower, ext)
+        if lang == "python":
+            text = letture.leggi_testo(full, max_python_bytes)
+            if text is not None:
+                ctx.python_imports |= _python_imports(text)
+    return ctx
 
-    for dirpath, dirnames, filenames in os.walk(root):
-        rel_dir = Path(dirpath).relative_to(root).as_posix()
-        rel_dir = "" if rel_dir == "." else rel_dir
-        dirnames[:] = sorted(
-            d for d in dirnames
-            if d not in DEFAULT_EXCLUDED_DIRS
-            and not _excluded(f"{rel_dir}/{d}/".lstrip("/"), patterns)
-        )
-        for name in sorted(filenames):
-            rel = f"{rel_dir}/{name}" if rel_dir else name
+
+def _visita(ctx: ProjectContext, root: Path, patterns: list[str]):
+    """I file del progetto come (rel, percorso da aprire), nello stesso ordine di os.walk dall'alto (file di una
+    cartella in ordine di nome, poi le sottocartelle in ordine). Rispetto a os.walk:
+    - su Windows legge con il prefisso \\\\?\\ anche le cartelle oltre i 260 caratteri;
+    - non segue junction e link simbolici (portano fuori dal progetto o dentro se stesso) e li annota;
+    - annota le cartelle che non si possono elencare e i file che non si aprono (aperti in esclusiva da un altro
+      programma, senza permesso): quei file restano fuori, cosi' nessuno strumento fallisce del tutto per loro."""
+    base = letture.percorso_lungo(str(root), sempre=True)
+    radice_vera = letture.destinazione(base) or str(root)
+    pila: list[tuple[str, str]] = [(base, "")]
+    while pila:
+        cartella, rel_dir = pila.pop()
+        try:
+            with os.scandir(cartella) as voci:
+                voci = sorted(voci, key=lambda v: v.name)
+        except OSError as exc:
+            ctx.cartelle_non_lette.append((rel_dir or ".", _motivo(exc)))
+            continue
+        sotto: list[tuple[str, str]] = []
+        for v in voci:
+            rel = f"{rel_dir}/{v.name}" if rel_dir else v.name
+            if _cartella(v):
+                if v.name in DEFAULT_EXCLUDED_DIRS or _excluded(f"{rel}/", patterns):
+                    continue
+                if _salta_collegamento(ctx, v, rel, radice_vera):
+                    continue
+                sotto.append((v.path, rel))
+                continue
             if _excluded(rel, patterns):
                 continue
-            ctx.files.append(rel)
-            ext = os.path.splitext(name)[1].lower()
-            lang = LANGUAGE_BY_EXT.get(ext)
-            if lang:
-                ctx.languages[lang] = ctx.languages.get(lang, 0) + 1
-            if name == "Cargo.toml":
-                ctx.cargo_manifests.append(rel)
-            if name in LOCKFILES:
-                ctx.lockfiles.append(rel)
-            if (name.startswith("requirements") and name.endswith(".txt")) or name in (
-                "pyproject.toml", "Pipfile", "setup.py", "setup.cfg"
-            ):
-                ctx.requirement_files.append(rel)
-            lower = name.lower()
-            marker = MARKERS.get(lower) or MARKER_SUFFIXES.get(ext)
-            if marker:
-                ctx.markers.setdefault(marker, []).append(rel)
-            _classify_iac(ctx, Path(dirpath) / name, rel, lower, ext)
-            if lang == "python":
-                full = Path(dirpath) / name
-                try:
-                    if full.stat().st_size <= max_python_bytes:
-                        text = full.read_text(encoding="utf-8", errors="replace")
-                        ctx.python_imports |= _python_imports(text)
-                except OSError:
-                    pass
-    return ctx
+            if v.is_symlink():
+                if not os.path.exists(v.path):
+                    continue  # collegamento rotto: non c'e' niente da leggere
+                if not letture.dentro(letture.destinazione(v.path), radice_vera):
+                    ctx.collegamenti.append((rel, letture.destinazione(v.path)))
+                    continue
+            motivo = _non_si_apre(v.path)
+            if motivo:
+                ctx.illeggibili.append((rel, motivo))
+                continue
+            yield rel, v.path
+        pila.extend(reversed(sotto))
+
+
+def _cartella(v: os.DirEntry) -> bool:
+    try:
+        return v.is_dir()
+    except OSError:
+        return False
+
+
+def _salta_collegamento(ctx: ProjectContext, v: os.DirEntry, rel: str, radice_vera: str) -> bool:
+    """Una cartella che e' una junction o un link simbolico, o che porta fuori dalla radice: non si segue."""
+    try:
+        info = v.stat(follow_symlinks=False)
+    except OSError:
+        return False
+    giunzione = getattr(info, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+    rianalisi = bool(getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    if not (v.is_symlink() or giunzione or rianalisi):
+        return False
+    dove = letture.destinazione(v.path)
+    if v.is_symlink() or giunzione or not letture.dentro(dove, radice_vera):  # OneDrive e simili: solo se escono
+        ctx.collegamenti.append((rel, dove))
+        return True
+    return False
+
+
+def _non_si_apre(percorso: str) -> str:
+    """"" se il file si apre in lettura, altrimenti il motivo (aperto in esclusiva da un altro programma, permesso
+    negato...). Si prova a leggere un byte: un blocco su una parte del file si vede solo leggendo. Costa circa 0,2 ms
+    per file su Windows (os.open: meno di open(), che prepara anche il buffer)."""
+    try:
+        fd = os.open(percorso, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        try:
+            os.read(fd, 1)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        return _motivo(_errore_windows(percorso) if isinstance(exc, PermissionError) else exc)
+    return ""
+
+
+def _errore_windows(percorso: str) -> OSError:
+    """open() in Windows perde il codice dell'errore (un file aperto in esclusiva da un altro programma diventa un
+    generico "permesso negato"): lo si richiede a CreateFile, che lo conserva."""
+    exc: OSError = PermissionError(13, "Permission denied")
+    if os.name == "nt":
+        import _winapi
+        try:
+            _winapi.CloseHandle(_winapi.CreateFile(percorso, 0x80000000, 7, 0, 3, 0, 0))  # lettura, condivisione piena
+        except OSError as trovato:
+            exc = trovato
+    return exc
+
+
+def _motivo(exc: OSError) -> str:
+    """Il motivo per le persone, nelle due lingue quando si sa (M_), altrimenti il testo del sistema."""
+    if getattr(exc, "winerror", None) in (32, 33):  # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+        return M_("aperto in esclusiva da un altro programma")
+    if isinstance(exc, PermissionError):
+        return M_("permesso negato")
+    if isinstance(exc, FileNotFoundError):
+        return M_("percorso non trovato (troppo lungo o sparito durante la lettura)")
+    return exc.strerror or exc.__class__.__name__
 
 
 def git_changed(root: Path, ref: str | None = "HEAD", staged: bool = False) -> set[str]:
@@ -281,8 +447,9 @@ def _sniff(path: Path) -> str:
     try:
         if path.stat().st_size > 1_000_000:
             return ""
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
-            return fh.read(_SNIFF_BYTES)
+        with path.open("rb") as fh:
+            # UTF-16: due o quattro byte per carattere
+            return letture.decodifica(fh.read(_SNIFF_BYTES * 4))[:_SNIFF_BYTES]
     except OSError:
         return ""
 

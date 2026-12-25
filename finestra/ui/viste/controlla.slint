@@ -247,8 +247,8 @@ export component VistaControlla inherits Rectangle {
                                 secondario: true;
                                 premuto => { StatoControlla.vedi(""); }
                             }
-                            if StatoControlla.sistemabili > 0: Bottone {
-                                testo: @tr("TCV NE SISTEMA {} DA SOLO", StatoControlla.sistemabili);
+                            if StatoControlla.stato != "never": Bottone {
+                                testo: @tr("CORREZIONI AUTOMATICHE");
                                 secondario: true;
                                 detto: @tr("Modifiche sicure che TCV sa fare senza Claude: prima le guardi, poi scegli");
                                 premuto => { StatoControlla.correzioni(); }
@@ -361,7 +361,7 @@ export component VistaControlla inherits Rectangle {
                             Colonna { text: @tr("PROGETTO"); horizontal-stretch: 1; }
                             Colonna { text: @tr("SICUREZZA"); width: 80px; }
                             Colonna { text: @tr("DIFETTI"); width: 64px; }
-                            Colonna { text: @tr("GRAVI"); width: 54px; }
+                            Colonna { text: @tr("FALLE GRAVI"); width: 96px; }
                             Colonna { text: @tr("ATTIVI"); width: 64px; }
                             Colonna { text: @tr("NUOVI"); width: 58px; }
                             Colonna { text: @tr("DA RIVEDERE"); width: 86px; }
@@ -396,7 +396,7 @@ export component VistaControlla inherits Rectangle {
                                     if p.cambio != "": Numero { text: p.cambio; font-size: 11px; color: p.peggiora ? Tema.rosso-errore : Tema.verde; }
                                 }
                                 Numero { width: 64px; text: p.difetti < 0 ? "—" : "\{p.difetti}"; color: Tema.punteggio(p.difetti); }
-                                Numero { width: 54px; text: p.gravi; color: p.gravi != "0" && p.gravi != "—" ? Tema.rosso-errore : Tema.testo-fioco; }
+                                Numero { width: 96px; text: p.gravi; color: p.gravi != "0" && p.gravi != "—" ? Tema.rosso-errore : Tema.testo-fioco; }
                                 Numero { width: 64px; text: p.attivi; }
                                 Numero { width: 58px; text: p.nuovi; }
                                 Numero { width: 86px; text: p.da-rivedere; }

@@ -101,7 +101,7 @@ def riassunto(fonte) -> dict:
             "report_folder": str(fonte.dati / "tcv-report")}
     r = fonte.report
     if r is None:
-        return {**base, "checked": None, "score": None, "quality": None, "state": "never",
+        return {**base, "checked": None, "score": None, "quality": None, "state": "never", "all_active": 0,
                 "verdict": tr("Mai controllato: premi Controlla"),
                 "detail": tr("TCV non ha ancora guardato questo progetto."), "active": 0, "serious": 0,
                 "buckets": [_secchio_vuoto(k) for k in SECCHI], "top": [], "fixable": 0}
@@ -122,9 +122,22 @@ def riassunto(fonte) -> dict:
             "state": "fix" if gravi else "ok", "verdict": frase, "detail": _dettaglio(r, s, file),
             "active": len(contati), "serious": gravi,
             "buckets": [{**_secchio_vuoto(k), "count": conti[k][0], "serious": conti[k][1]} for k in SECCHI],
-            "top": [{"id": str(f.get("fingerprint")), "title": titolo(f), "where": dove(f),
-                     "severity": f.get("severity"), "bucket": secchio(f)} for f in contati[:PRIMI]],
+            "top": _peggiori(contati), "all_active": sum(1 for f in fonte.findings if f.get("status") == "active"),
             "fixable": sum(1 for f in contati if progetti._correggibile(f))}
+
+
+def _peggiori(contati: list[dict]) -> list[dict]:
+    """I tre problemi peggiori, nell'ordine del report (gia' dal piu' urgente), uno per titolo: lo stesso problema
+    in piu' posti si mostra una volta sola, con quanti posti sono (`places`)."""
+    per_titolo: dict[str, dict] = {}
+    for f in contati:
+        t = titolo(f)
+        if t in per_titolo:
+            per_titolo[t]["places"] += 1
+        else:
+            per_titolo[t] = {"id": str(f.get("fingerprint")), "title": t, "where": dove(f),
+                             "severity": f.get("severity"), "bucket": secchio(f), "places": 1}
+    return list(per_titolo.values())[:PRIMI]
 
 
 def _secchio_vuoto(k: str) -> dict:
@@ -153,7 +166,9 @@ def testo(d: dict) -> str:
         parti.append(f"{b['label']} {b['count']}" + (" " + tr("({n} gravi)", n=b["serious"]) if b["serious"] else ""))
     righe.append(" · ".join(parti))
     for i, x in enumerate(d["top"], 1):
-        righe.append(f"{i}. [{x['severity']}] {x['title']} — {x['where']} (id {x['id'][:8]})")
+        altri = " " + tr("(e altri {n} posti)", n=x["places"] - 1) if x.get("places", 1) > 2 else (
+            " " + tr("(e un altro posto)") if x.get("places", 1) == 2 else "")
+        righe.append(f"{i}. [{x['severity']}] {x['title']} — {x['where']}{altri} (id {x['id'][:8]})")
     if d["fixable"]:
         righe.append(tr("TCV ne sistema {n} da solo: tcv correzioni.list", n=d["fixable"]))
     return "\n".join(righe)

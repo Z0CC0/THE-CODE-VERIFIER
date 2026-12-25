@@ -129,3 +129,21 @@ def test_risultati_list_con_gli_stessi_numeri(dati):
     assert r["text"].split("  ")[0] == ("a3" * 10)[:8] and "title" not in r["text"]
     with pytest.raises(ErroreComando, match=r'^risultati.list: bucket: given "boh", accepted: security, bugs'):
         esegui(ctx, "risultati.list", {"bucket": "boh"})
+
+
+def test_i_peggiori_uno_per_titolo():
+    # lo stesso problema in tre file si mostra una volta, con quanti posti sono; poi i problemi diversi che seguono
+    stessi = [_f(f"d{i}" * 10, "bandit", "B608", f"src/q{i}.py", i) for i in range(3)]
+    altri = [_f("e1" * 10, "ruff", "F821", "src/z.py", 4, cat="bug"),
+             _f("e2" * 10, "ruff", "F401", "src/w.py", 1, cat="bug", sev="medium")]
+    top = sintesi._peggiori(stessi + altri)
+    assert [(x["id"], x["places"]) for x in top] == [("d0" * 10, 3), ("e1" * 10, 1), ("e2" * 10, 1)]
+    assert top[0]["where"] == "src/q0.py"
+    testo = sintesi.testo({"project": "p", "verdict": "v", "detail": "d", "state": "fix", "buckets": [],
+                           "top": top, "fixable": 0})
+    assert "src/q0.py (e altri 2 posti)" in testo
+
+
+def test_tutti_gli_attivi(dati):
+    d = esegui(carica(dati), "summary.read", {})["data"]
+    assert d["all_active"] == sum(1 for f in FINDINGS if f["status"] == "active") and d["active"] == 9

@@ -108,7 +108,7 @@ export component Laterale inherits Rectangle {
                 id: "problemi";
                 nome: @tr("PROBLEMI");
                 detto: @tr("Tutti i problemi del progetto scelto, spiegati in parole semplici");
-                segno: StatoControlla.letto && StatoControlla.stato != "never" ? "\{StatoControlla.attivi}" : "";
+                segno: StatoControlla.letto && StatoControlla.stato != "never" ? "\{Stato.esperta ? StatoControlla.tutti-attivi : StatoControlla.attivi}" : "";
                 IconaRisultati { colore: problemi.colore-glifo; }
             }
             prompt := VoceMenu {

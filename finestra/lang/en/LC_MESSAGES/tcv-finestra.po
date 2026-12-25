@@ -196,6 +196,9 @@ msgstr "SERIOUS"
 msgid "GRAVI"
 msgstr "SERIOUS"
 
+msgid "FALLE GRAVI"
+msgstr "SERIOUS FLAWS"
+
 msgid "GRAVISSIMO"
 msgstr "CRITICAL"
 
@@ -438,9 +441,6 @@ msgstr "They are: GitHub actions pinned to the SHA, pinned versions, Docker imag
 
 msgid "Sto controllando sicurezza, librerie, errori…"
 msgstr "Checking security, libraries, bugs…"
-
-msgid "TCV NE SISTEMA {} DA SOLO"
-msgstr "TCV FIXES {} BY ITSELF"
 
 msgid "TCV non lo seguirà più. I suoi file e i report restano dove sono; si riaggiunge quando vuoi."
 msgstr "TCV will stop tracking it. Its files and reports stay where they are; you can add it back whenever you like."

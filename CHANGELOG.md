@@ -10,6 +10,22 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.0] - 2026-12-25
+
+### In breve
+
+TCV parla anche inglese, prepara i prompt da dare a Claude Code e dopo ogni controllo scrive il report completo in PDF e in testo; la finestra diventa piu' semplice da usare, con «cosa fare adesso», la spiegazione di ogni risultato e la scelta della lingua.
+
+- **Inglese**: riga di comando, aiuto, report (HTML, MD, SARIF, PDF, TXT), cruscotto, finestra, 719 pagine delle regole, descrizioni degli strumenti e `README.en.md`. La lingua si sceglie con `--lang it|en`, `TCV_LANG`, `[generale] lingua` nel `.tcv.toml`, la preferenza della persona (`preferences.change language=auto|it|en`, anche dalle Impostazioni della finestra) o, con «automatica», dalla lingua di Windows. Nomi dei comandi, opzioni, chiavi dei JSON e id delle regole non cambiano; in italiano l'uscita e' identica a prima.
+- **Messaggi dei risultati in due lingue**: i 687 messaggi dei controlli di TCV, i passi del percorso dei dati e le note sono salvati in italiano e in inglese, quindi un report gia' scritto si rilegge nell'altra lingua senza rifare la scansione. Impronte, verdetti e cache non cambiano; i messaggi degli strumenti esterni restano come li scrivono loro.
+- **Prompt per Claude Code** (`prompt.list`, `prompt.build`): 10 attivita' (correggere i problemi gravi o uno solo, rivedere i risultati, spiegarne uno, aggiornare le dipendenze, ridurre la complessita', controllo prima di un rilascio, CI e hook, rapporto per un'altra chat, domanda libera). Ogni prompt ha percorsi, report, comandi tcv esatti, i risultati in breve e quando il lavoro e' finito; dei segreti solo file, riga e regola.
+- **Report PDF e TXT**: ogni scansione scrive anche `report.pdf` e `report.txt` con tutto (punteggi, cosa fare per primo, strumenti, ogni risultato con percorso dei dati, verdetto e come si corregge); `progetti.verifica` scrive il riepilogo di tutti i progetti. Il PDF lo scrive TCV da solo, senza librerie: 3000 risultati in mezzo secondo. `report.read` dice dove sono, `report.write` li riscrive (per esempio in un'altra lingua).
+- **Finestra**: schermata Prompt con il bottone COPIA; «COSA FARE ADESSO» nel cruscotto; a fine controllo i bottoni per aprire PDF, TXT e cartella; nei Risultati la spiegazione in parole semplici e PROMPT PER CLAUDE; menu dei report; lingua nelle Impostazioni, che cambia subito.
+- **Percorso dei dati in JavaScript**: i campi di un parametro destrutturato si seguono uno per uno e le virgolette raddoppiate (`'` -> `''`) contano come protezione per SQL e PowerShell: tolti i falsi allarmi su ATLAS-max, ATLAS-mem e ATLAS-video. `@babel/parser` ora c'e' sul PC e i collaudi usano il parser vero.
+- **Prove dal vivo e API**: `tcv api --solo-lettura` manda solo richieste GET (provato su una copia di THE QUANT: 7 errori 500 trovati e segnalati); il modello locale provato davvero per verdetti e correzioni, con una correzione accettata anche quando il modello sbaglia il rientro delle righe.
+- **Pulizia**: 109 funzioni del giro 13 riportate a complessita' 15 o meno, con 172 collaudi nuovi e risultati identici sui progetti veri; una correzione Opengrep all'inizio del file non si salta piu'; un avviso OSV con `database_specific` strano non ferma la lettura.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (1306 verdi).
+
 ## [0.9.9] - 2026-12-24
 
 ### In breve

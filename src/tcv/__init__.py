@@ -1,3 +1,3 @@
 """THE CODE VERIFIER - static analysis orchestrator."""
 
-__version__ = "0.9.9"
+__version__ = "1.1.0"

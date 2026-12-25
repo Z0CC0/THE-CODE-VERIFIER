@@ -319,14 +319,21 @@ If you move the TCV folder, run `installa-per-claude.cmd` again from the new one
 To hand the work to Claude Code (or to another chat) without writing the prompt by hand:
 
 ```
-tcv prompt.list                                         # the activities
-tcv prompt.build activity=fix                           # fix the serious problems of the project in --data
-tcv prompt.build activity=review project=THE-QUANT      # review the findings of a project in the list
-tcv prompt.build activity=fix_one findings=9e6e6d85     # one specific finding
+tcv prompt.list                                         # the requests, in four groups, with their fields
+tcv prompt.build activity=fix                           # fix the problems of the project in --data
+tcv prompt.build activity=fix project=THE-QUANT scope=security count=5 mode=proceed after=commit
+tcv prompt.build activity=fix_one findings=9e6e6d85     # one specific problem
 tcv prompt.build activity=question question="what should I fix before the release?"
 ```
 
-The activities: `fix` (the confirmed or serious problems), `fix_one`, `review` (the verdicts to give, saved with `verdetti.aggiungi`), `explain` (one finding in plain words), `deps` (the vulnerable dependencies, one per package), `simplify` (the most complex functions), `release` (ready for a release or not, with the gate threshold), `ci_setup` (workflow, Dependabot, hook), `handover` (a report to pass on), `question` (a free question). Every prompt says where the project and the reports are, the exact tcv commands to run (with the path of `tcv.cmd` on this computer), the findings in compact form (at most 10, `max_findings=` to change it, and how many more there are), the rules (no unrelated code, tests, no commits unless asked) and when the work is done. For secrets it gives only file, line and rule, never the value or the code around it. It is in the language in use and writes no files: with `--json` you also get the ids of the included findings and the length. The window has the same thing in its Prompt screen, with a button to copy the text.
+The requests are in four groups:
+
+- **Understand**: `results` (explain the results), `review` (is it a false alarm? the verdicts to give, saved with `verdetti.aggiungi`), `start` (where do I start), `explain` (one problem in plain words), `question` (a free question);
+- **Check**: `recheck` (check again and compare), `security` (a security check), `release` (ready for a release or not, with the gate threshold);
+- **Fix**: `fix` (fix the problems), `deps` (update the libraries, one per package), `simplify` (simplify the hard code), `fix_one` (fix this problem);
+- **Improve**: `tests` (tests for the risky code), `ci_setup` (workflow, Dependabot, hook), `handover` (a report to pass on).
+
+Each request uses only some fields, each with a default (`prompt.list` lists them with their options and help): **scope** (`scope=`: `all`, `security`, `bugs`, `deps`, `complexity`, the four numbers of `summary.read`), **how many** (`count=`: `5`, `10`, `all`), **how** (`mode=`: `ask_first` explain first and wait for the OK, `proceed` go ahead alone, `list_only` only a list, without touching the code), **at the end** (`after=`: `recheck` run the TCV check again and compare, `commit` a commit without Claude signatures and without push, `nothing`) and **notes** (`notes=`, a few words; secrets are masked). The prompt starts with the request and the choices made, then says where the project and the reports are, the exact tcv commands to run (with the path of `tcv.cmd` on this computer), the problems in compact form, the rules (no unrelated code, tests, no commits unless asked) and when the work is done. For secrets it gives only file, line and rule, never the value or the code around it. It is in the language in use and writes no files: with `--json` you also get the ids of the included problems, the choices and the length. The old names (`max_findings=`, `severity=`) still work. The window has the same thing in its Prompt screen.
 
 ## Language
 
@@ -346,7 +353,8 @@ lingua = "en"
 ```
 tcv exec preferences.change language=en     # for all the projects of this user
 tcv exec preferences.change language=auto   # follow the system again
-tcv exec preferences.read                   # chosen language, language in use and where it comes from
+tcv exec preferences.change expert=true     # the expert view of the window (off by default)
+tcv exec preferences.read                   # chosen language, language in use and where it comes from, expert view
 ```
 
    The preference lives in `preferences.json` in the TCV folder (`%LOCALAPPDATA%\THE-CODE-VERIFIER`, or `TCV_HOME`), never in a project;
@@ -427,14 +435,14 @@ After every verification of the projects (nightly or by hand) TCV saves the stat
 
 ### The window: `tcv finestra`
 
-A window for those who prefer buttons to the terminal, with the look of THE QUANT (black, red `#ff1f1f`, thin lines). Six screens, each with a line under its title that says what it is for:
+A simple window for those who prefer buttons to the terminal, with the look of THE QUANT (black, red `#ff1f1f`, thin lines). Three screens in the bar on the left, each with a line under its title that says what it is for, and the settings behind the gear:
 
-- **Dashboard**: at the top **«what to do now»**, at most three steps with their button (the serious problems to look at, the automatic fixes ready, the findings without a verdict for Claude to review, the projects to check again, the tools to install: the button copies the command to the clipboard); then the riskiest project with the three problems to look at first and the **REPORT** menu (PDF, TXT, HTML page, folder), the numbers of all projects with the **SUMMARY** menu (the PDF and TXT of all projects) and the table of followed projects with security (and how much it changed), defects, severe, active, new, to review, the last check and the trend;
-- **Scan**: all projects or one, with progress project by project and «stop after this one»; at the end the **«check finished»** card opens the full report as PDF or text (TXT) or its folder right away (for all projects the summary, and next to each project its PDF and TXT);
-- **Findings**: the findings of the chosen project with filters (active, suppressed, severity, to review, new); for each one the explanation **in plain words** (what it is, why it is a problem, how to fix it, the wrong and the correct example, from `risultati.spiega`), the surrounding code, the data path, the verdict (confirmed, false positive, uncertain, with the reason) and the **PROMPT FOR CLAUDE** button;
-- **Fixes**: what TCV can fix by itself, shown line by line (before and after) and applied with one click after a confirmation; looking for them queries the network;
-- **Prompt**: prepares the text to paste in Claude Code to have it do a job on the chosen project (the activities of `prompt.list`: fix the serious problems or one finding, review, explain, dependencies, complexity, release, CI, handover, a question); you choose the activity, give only its parameters (the findings, at most how many, the minimum severity, the question), **PREPARE** runs `prompt.build` and **COPY** puts the prompt on the clipboard; next to it, how many findings went in and how many characters. From Findings the open finding is filled in by itself;
-- **Settings**: the **language** (automatic, italiano, English: `preferences.change`; the window switches at once, and the commands and reports follow the same choice), the essential choices of `.tcv.toml` (threshold, only new, cache, online dependencies, tests, maximum time, excluded folders), the Git hook and the list of followed projects.
+- **Check**: you choose the project from the menu (the last item, «Add a folder…», adds one with `progetti.aggiungi`) and press **CHECK**; while it works it says what it is doing and for how long, with **STOP**. Then, and also when the window opens, a card says how it went in one sentence («To fix: 3 serious problems», «All good»), with score, when, and the saved reports; **four numbers** (Security, Bugs, Old libraries, Hard code), each with how many are serious; **the three worst problems** in plain words with file and line; the buttons **FIX THEM WITH CLAUDE** (the Prompt with «Fix the problems» already built), **OPEN THE PDF REPORT** (and TXT, HTML page, folder), **SEE ALL** and, if there are any, **TCV FIXES N BY ITSELF**: the automatic fixes, shown line by line (before and after) and applied after a confirmation, with BACK to return. Everything comes from `summary.read`;
+- **Problems**: the problems of the chosen project, most urgent first, with the buttons All, Serious, Security, Bugs, Libraries, Hard code (the same numbers as Check, `risultati.list counted=true bucket=...`); each row has the severity dot, the problem in plain words and the file with the line. Opened, the explanation of `risultati.spiega` (what it is, why it is a problem, how to fix it, the wrong and the correct example), the surrounding code and **ASK CLAUDE: EXPLAIN IT / FIX IT / IS IT A FALSE ALARM?**, which open the Prompt with that request and that problem, already built;
+- **Prompt**: the message for Claude Code, guided as in THE QUANT. You choose **what you want to do** (Understand, Check, Fix, Improve) and the request, then touch the button fields (scope, how many, how, at the end) and, if needed, a note; the default choices are already on, and at every click tcv rewrites the message (`prompt.build`) on the right. **COPY** puts it on the clipboard and turns into «✓ COPIED»; next to it, how many problems went in and how many characters. The requests, the fields and the options all come from `prompt.list`;
+- **Settings** (the gear): the **language** (automatic, italiano, English: `preferences.change`; the window switches at once, and the commands and reports follow the same choice) and the **expert view**.
+
+The **expert view** (off at first, saved in `preferences.json` as `expert`) removes nothing, it shows more: in Check **CHECK ALL** (with «redo the unchanged ones too» and the summary of all projects), «what to do now» (at most three steps with their button) and the table of followed projects with security (and how much it changed), defects, serious, active, new, to review, the last check and the trend; in Problems active, suppressed or all, severity, to review, new, the rule and the tool, the data path and the verdict (confirmed, false positive, uncertain, with the reason); in Settings the essential choices of the project's `.tcv.toml` (threshold, only new, cache, online dependencies, tests, maximum time, excluded folders), the Git hook and the list of followed projects.
 
 Reports open with the Windows program for that kind of file. If a project was checked by a version that did not write the PDF or the TXT yet, the menu says «create» and the window has `report.write` write them before opening them (the summary, `progetti.cruscotto`). With `TCV_LANG` (or `tcv --lang`) the language stays the one given at opening, and Settings says so.
 

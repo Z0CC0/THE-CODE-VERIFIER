@@ -29,6 +29,25 @@ Su una tabella piccola (poche migliaia di righe) il blocco dura un attimo e si p
 soppressione motivata (tcv soppressioni.aggiungi, oppure il commento -- tcv: ignore[nome-regola] seguito dal
 motivo, sulla riga dell'istruzione o su quella sopra).
 """
+titolo_en = "Index created without CONCURRENTLY"
+significa_en = """
+A migration creates an index (CREATE INDEX or CREATE UNIQUE INDEX) on a table that already exists, without the
+CONCURRENTLY option.
+"""
+perche_en = """
+To build the index PostgreSQL reads the whole table and meanwhile lets nobody write: inserts, updates and deletes
+from the program in production wait (reads go on). On a large table the wait lasts minutes, and for the people
+using the site it looks as if it had stopped.
+"""
+correggi_en = """
+Add CONCURRENTLY: the index builds more slowly, but writes go on. CONCURRENTLY does not work inside a transaction:
+many migration tools run each file in a transaction, so put the statement in a file of its own or use the tool's
+option that runs it outside a transaction (see ban-concurrent-index-creation-in-transaction). If the build stops
+halfway, an invalid index is left behind: drop it with DROP INDEX CONCURRENTLY and build it again. On a small table
+(a few thousand rows) the lock lasts a moment and can be left with a suppression that gives the reason (tcv
+soppressioni.aggiungi, or the comment -- tcv: ignore[rule-name] followed by the reason, on the statement's line or
+the one above).
+"""
 linguaggio = "sql"
 sbagliato = '''
 create index ordini_cliente_idx on ordini (cliente_id);
@@ -51,6 +70,19 @@ sito.
 correggi = """
 Usare DROP INDEX CONCURRENTLY: aspetta le query in corso senza bloccare le altre. Ha qualche limite: un indice
 alla volta, niente CASCADE e, come CREATE INDEX CONCURRENTLY, non funziona dentro una transazione.
+"""
+titolo_en = "Index dropped without CONCURRENTLY"
+significa_en = """
+A migration drops an index with DROP INDEX, without the CONCURRENTLY option.
+"""
+perche_en = """
+DROP INDEX takes the strongest lock on the index's table: until it is done nobody can read or write. The drop
+itself is fast, but first it has to wait for the queries already running on the table to finish, and meanwhile new
+ones queue up behind it too: a single slow query is enough to stop the site.
+"""
+correggi_en = """
+Use DROP INDEX CONCURRENTLY: it waits for running queries without blocking the others. It has a few limits: one
+index at a time, no CASCADE and, like CREATE INDEX CONCURRENTLY, it does not work inside a transaction.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -75,6 +107,18 @@ Aggiungere CONCURRENTLY (da PostgreSQL 12): costruisce un indice nuovo accanto a
 fine, mentre la tabella resta usabile. E' piu' lento, per qualche tempo occupa piu' spazio su disco e non
 funziona dentro una transazione.
 """
+titolo_en = "REINDEX without CONCURRENTLY"
+significa_en = """
+A migration rebuilds an index, or all the indexes of a table, with REINDEX without the CONCURRENTLY option.
+"""
+perche_en = """
+While it rebuilds, REINDEX locks the table: writes, and reads that go through that index, wait until it is done. On
+a large table that means minutes of a stopped program.
+"""
+correggi_en = """
+Add CONCURRENTLY (from PostgreSQL 12): it builds a new index next to the old one and swaps them at the end, while
+the table stays usable. It is slower, takes more disk space for a while and does not work inside a transaction.
+"""
 linguaggio = "sql"
 sbagliato = '''
 reindex index ordini_cliente_idx;
@@ -97,6 +141,19 @@ coda.
 correggi = """
 Aggiungere CONCURRENTLY (da PostgreSQL 14): la tabella resta usabile mentre la partizione si stacca. Non
 funziona dentro una transazione, e nemmeno se la tabella ha una partizione predefinita (DEFAULT).
+"""
+titolo_en = "Partition detached without CONCURRENTLY"
+significa_en = """
+A migration detaches a partition from a partitioned table (ALTER TABLE ... DETACH PARTITION) without CONCURRENTLY.
+A partitioned table is split into pieces, the partitions: for example one for each year.
+"""
+perche_en = """
+Without CONCURRENTLY PostgreSQL locks the whole table, all the partitions, for reading and writing, until the
+operation is done; and before starting it waits for running queries, while new ones queue up.
+"""
+correggi_en = """
+Add CONCURRENTLY (from PostgreSQL 14): the table stays usable while the partition is detached. It does not work
+inside a transaction, nor if the table has a default partition (DEFAULT).
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -123,6 +180,21 @@ Due passi, in due migrazioni. Prima ADD CONSTRAINT ... NOT VALID: e' immediato e
 le righe nuove e per quelle modificate. Poi, in una migrazione successiva, VALIDATE CONSTRAINT: controlla le
 righe vecchie con un blocco leggero che lascia leggere e scrivere. Se qualche riga vecchia non rispetta il
 vincolo la convalida fallisce: sistemarla prima.
+"""
+titolo_en = "New constraint checked at once on the whole table"
+significa_en = """
+A migration adds a constraint (a CHECK or a foreign key) to a table that already exists, without NOT VALID; or it
+adds it NOT VALID but validates it (VALIDATE CONSTRAINT) in the same transaction.
+"""
+perche_en = """
+Without NOT VALID PostgreSQL checks all existing rows right away and meanwhile holds writes on the table (with a
+CHECK, reads too). Validating in the same transaction changes nothing: the lock taken when adding the constraint
+lasts until the end of the transaction, so the check still happens with the table locked.
+"""
+correggi_en = """
+Two steps, in two migrations. First ADD CONSTRAINT ... NOT VALID: it is immediate and the constraint applies right
+away to new and modified rows. Then, in a later migration, VALIDATE CONSTRAINT: it checks the old rows with a light
+lock that lets reads and writes go on. If some old row breaks the constraint the validation fails: fix it first.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -153,6 +225,22 @@ Aggiungere la chiave NOT VALID (immediato: vale subito per le righe nuove) e con
 CONSTRAINT in una seconda migrazione, con un blocco leggero che lascia leggere e scrivere. Per una colonna nuova:
 prima la colonna senza REFERENCES, poi la chiave NOT VALID, poi la convalida. Le chiavi su una tabella creata
 nello stesso file TCV non le segnala: la tabella e' vuota.
+"""
+titolo_en = "Foreign key added without NOT VALID"
+significa_en = """
+A migration adds a foreign key (FOREIGN KEY ... REFERENCES: every value of the column must exist in another table)
+to a table that already exists, without NOT VALID; or it adds a column with REFERENCES.
+"""
+perche_en = """
+PostgreSQL checks all the rows and meanwhile blocks writes on both tables: the one receiving the key and the one it
+points to. For example, while it checks orders against customers, nobody can create orders or register new
+customers.
+"""
+correggi_en = """
+Add the key NOT VALID (immediate: it applies right away to new rows) and validate it with VALIDATE CONSTRAINT in a
+second migration, with a light lock that lets reads and writes go on. For a new column: first the column without
+REFERENCES, then the key NOT VALID, then the validation. TCV does not report keys on a table created in the same
+file: the table is empty.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -185,6 +273,22 @@ solo per le righe nuove, nessuna riscrittura), poi riempire le righe vecchie con
 migliaio di righe. Se la colonna deve essere NOT NULL, aggiungerlo alla fine come spiega
 adding-not-nullable-field.
 """
+titolo_en = "New column with a computed default value"
+significa_en = """
+A migration adds to an existing table a column whose default value (DEFAULT) changes from row to row, such as
+gen_random_uuid() or random(); or a serial or bigserial column, or a computed and stored column (GENERATED ...
+STORED).
+"""
+perche_en = """
+PostgreSQL has to write a different value into every existing row: it rewrites the whole table and meanwhile keeps
+it fully locked, reads included. A fixed value (DEFAULT 0, DEFAULT 'active', DEFAULT now()) instead rewrites
+nothing, from PostgreSQL 11 on.
+"""
+correggi_en = """
+Add the column without DEFAULT, then set the default value with ALTER COLUMN ... SET DEFAULT (it only applies to
+new rows, no rewrite), then fill the old rows with UPDATE in batches of a few thousand rows. If the column must be
+NOT NULL, add that at the end as adding-not-nullable-field explains.
+"""
 linguaggio = "sql"
 sbagliato = '''
 alter table ordini add column codice uuid default gen_random_uuid();
@@ -214,6 +318,22 @@ copiare i valori vecchi a blocchi, spostare il codice sulla colonna nuova e togl
 Alcuni cambi non riscrivono la tabella (da varchar a text, da varchar(50) a varchar(100)): squawk li segnala lo
 stesso, e li' basta una soppressione motivata. Lo stesso vale per una tabella piccola, dove il blocco dura poco.
 """
+titolo_en = "Column type change"
+significa_en = """
+A migration changes the type of a column (ALTER COLUMN ... TYPE), for example from integer to bigint or from text
+to integer.
+"""
+perche_en = """
+Almost always PostgreSQL has to rewrite the whole table and rebuild the column's indexes, keeping it fully locked:
+no reads or writes until it is done. On top of that, the code already in use may not understand values of the new
+type.
+"""
+correggi_en = """
+For a large table: add a new column with the right type, have the code write to both, copy the old values in
+batches, move the code to the new column and remove the old one only at the end. Some changes do not rewrite the
+table (from varchar to text, from varchar(50) to varchar(100)): squawk reports them anyway, and there a suppression
+with a reason is enough. The same goes for a small table, where the lock is short.
+"""
 linguaggio = "sql"
 sbagliato = '''
 alter table ordini alter column quantita type bigint;
@@ -241,6 +361,22 @@ nuove. Riempire i valori vuoti delle righe vecchie. In una migrazione successiva
 VALIDATE CONSTRAINT (blocco leggero) e poi dare SET NOT NULL: da PostgreSQL 12 il controllo di tutta la tabella
 viene saltato, perche' il vincolo convalidato lo garantisce gia'. squawk riconosce questo schema se il nome del
 vincolo contiene il nome della colonna.
+"""
+titolo_en = "SET NOT NULL checked on the whole table"
+significa_en = """
+A migration makes an existing column required, with ALTER COLUMN ... SET NOT NULL.
+"""
+perche_en = """
+First PostgreSQL checks that no row has the column empty (NULL): it reads the whole table and meanwhile keeps it
+fully locked, reads included. If it finds even one empty value the migration fails. And the code already in use
+that leaves the column empty starts getting errors.
+"""
+correggi_en = """
+First add a CHECK (column IS NOT NULL) NOT VALID constraint: it is immediate and applies right away to new rows.
+Fill in the empty values of the old rows. In a later migration validate the constraint with VALIDATE CONSTRAINT
+(light lock) and then run SET NOT NULL: from PostgreSQL 12 the check of the whole table is skipped, because the
+validated constraint already guarantees it. squawk recognizes this pattern if the constraint name contains the
+column name.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -272,6 +408,21 @@ successiva, trasformarlo in chiave primaria con ADD CONSTRAINT ... PRIMARY KEY U
 descrizione della tabella ed e' immediato. Le colonne della chiave devono essere gia' NOT NULL, altrimenti
 PostgreSQL le controlla riga per riga (vedi adding-not-nullable-field).
 """
+titolo_en = "Primary key added to an existing table"
+significa_en = """
+A migration adds a primary key to a table that already exists: ADD PRIMARY KEY, or a new column with PRIMARY KEY
+(often id serial primary key).
+"""
+perche_en = """
+For the key PostgreSQL builds an index by reading the whole table, and meanwhile keeps it fully locked, reads
+included. With a new serial column it also has to write a number into every row, that is rewrite the table.
+"""
+correggi_en = """
+First build the index with CREATE UNIQUE INDEX CONCURRENTLY (writes go on), then, in a later migration, turn it
+into the primary key with ADD CONSTRAINT ... PRIMARY KEY USING INDEX: it only changes the table's description and
+is immediate. The key's columns must already be NOT NULL, otherwise PostgreSQL checks them row by row (see
+adding-not-nullable-field).
+"""
 linguaggio = "sql"
 sbagliato = '''
 alter table ordini add primary key (id);
@@ -298,6 +449,21 @@ Costruire prima l'indice con CREATE UNIQUE INDEX CONCURRENTLY (le scritture cont
 successiva, collegarlo al vincolo con ADD CONSTRAINT ... UNIQUE USING INDEX, che e' immediato. Per una colonna
 nuova: prima la colonna senza UNIQUE, poi questi due passi. Se ci sono gia' valori doppi la costruzione
 dell'indice fallisce e lascia un indice non valido da cancellare: togliere prima i doppioni.
+"""
+titolo_en = "UNIQUE constraint added by locking the table"
+significa_en = """
+A migration adds a UNIQUE constraint (all values different) to a table that already exists, with ADD CONSTRAINT ...
+UNIQUE, or adds a column with UNIQUE.
+"""
+perche_en = """
+For the constraint PostgreSQL builds an index by reading the whole table, and meanwhile keeps it fully locked, for
+reading and writing.
+"""
+correggi_en = """
+First build the index with CREATE UNIQUE INDEX CONCURRENTLY (writes go on), then, in a later migration, attach it
+to the constraint with ADD CONSTRAINT ... UNIQUE USING INDEX, which is immediate. For a new column: first the
+column without UNIQUE, then these two steps. If there are already duplicate values the index build fails and leaves
+an invalid index to drop: remove the duplicates first.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -328,6 +494,21 @@ aggiornare il codice perche' la riempia, riempire le righe vecchie e solo alla f
 obbligatoria (vedi adding-not-nullable-field). Le colonne aggiunte a una tabella creata nello stesso file TCV
 non le segnala.
 """
+titolo_en = "Required column without a default value"
+significa_en = """
+A migration adds to an existing table a NOT NULL column without a default value (DEFAULT).
+"""
+perche_en = """
+If the table already has rows the migration fails right away: the old rows have no value for the new column. And
+even when it goes through (empty table), the code already in use, which inserts rows without knowing about the new
+column, gets an error on every insert.
+"""
+correggi_en = """
+Give a fixed default value (DEFAULT false, DEFAULT 'IT'): from PostgreSQL 11 it does not rewrite the table and the
+column stays NOT NULL. If no sensible default exists, add the column without NOT NULL, update the code so it fills
+it, fill the old rows and only at the end make the column required (see adding-not-nullable-field). TCV does not
+report columns added to a table created in the same file.
+"""
 linguaggio = "sql"
 sbagliato = '''
 alter table clienti add column paese text not null;
@@ -352,6 +533,22 @@ Togliere BEGIN e COMMIT intorno a CREATE INDEX CONCURRENTLY, oppure chiudere la 
 creare l'indice. Se lo strumento di migrazione mette da solo ogni file in una transazione, mettere l'indice in
 un file da solo o usare l'opzione dello strumento per eseguirlo fuori transazione. Lo stesso vale per DROP
 INDEX, REINDEX e DETACH PARTITION con CONCURRENTLY.
+"""
+titolo_en = "CREATE INDEX CONCURRENTLY inside a transaction"
+significa_en = """
+The migration opens a transaction (BEGIN ... COMMIT) and inside it creates an index with CONCURRENTLY. squawk sees
+it when BEGIN is written in the file, or when the project tells it (assume_in_transaction = true in the
+.squawk.toml file) that the migration tool already runs each file in a transaction.
+"""
+perche_en = """
+PostgreSQL does not allow CONCURRENTLY inside a transaction: the statement fails with an error and the migration
+stops halfway, or is rolled back entirely.
+"""
+correggi_en = """
+Remove BEGIN and COMMIT around CREATE INDEX CONCURRENTLY, or close the transaction (COMMIT) before creating the
+index. If the migration tool puts each file in a transaction on its own, put the index in a file of its own or use
+the tool's option to run it outside a transaction. The same goes for DROP INDEX, REINDEX and DETACH PARTITION with
+CONCURRENTLY.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -380,6 +577,23 @@ aperta dallo strumento di migrazione.
 correggi = """
 Tenere una sola coppia BEGIN ... COMMIT per file, oppure nessuna se lo strumento di migrazione apre gia' la
 transazione da se'.
+"""
+titolo_en = "Extra BEGIN or COMMIT in the migration"
+significa_en = """
+In the migration the transaction statements (BEGIN, START TRANSACTION, COMMIT, ROLLBACK, END) are nested: for
+example a BEGIN while a transaction is already open. If the project tells squawk (assume_in_transaction = true in
+the .squawk.toml file) that the migration tool already runs each file in a transaction, a single BEGIN or COMMIT in
+the file is enough.
+"""
+perche_en = """
+PostgreSQL has no nested transactions: the second BEGIN is ignored with a warning, and the first COMMIT closes
+everything. The statements that follow are no longer protected: if one fails, the earlier ones stay applied and the
+database is left halfway. The same happens when the file closes with COMMIT the transaction opened by the migration
+tool.
+"""
+correggi_en = """
+Keep a single BEGIN ... COMMIT pair per file, or none if the migration tool already opens the transaction on its
+own.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -410,6 +624,17 @@ correggi = """
 Aggiungere COMMIT alla fine; oppure togliere BEGIN, se lo strumento di migrazione apre gia' la transazione da
 se'.
 """
+titolo_en = "Transaction opened and never closed"
+significa_en = """
+The migration opens a transaction with BEGIN and does not close it with COMMIT.
+"""
+perche_en = """
+The migration tool finishes without errors, but when the connection closes PostgreSQL rolls back everything the
+transaction contained: the migration looks applied and in fact changed nothing.
+"""
+correggi_en = """
+Add COMMIT at the end; or remove BEGIN, if the migration tool already opens the transaction on its own.
+"""
 linguaggio = "sql"
 sbagliato = '''
 begin;
@@ -436,6 +661,19 @@ Togliere CASCADE e scrivere tutte le tabelle da svuotare (TRUNCATE a, b, c). Se 
 una di quelle, PostgreSQL rifiuta il comando con un errore invece di svuotarla senza dirlo: e' proprio cio' che
 si vuole.
 """
+titolo_en = "TRUNCATE ... CASCADE also empties the linked tables"
+significa_en = """
+A migration empties a table with TRUNCATE ... CASCADE.
+"""
+perche_en = """
+CASCADE also empties every table that has a foreign key pointing to it, then the ones pointing to those, and so on
+down the chain. Emptying customers with CASCADE also deletes all orders and order lines, without the command naming
+them. Once confirmed, the only way back is a backup.
+"""
+correggi_en = """
+Remove CASCADE and list all the tables to empty (TRUNCATE a, b, c). If another table still points to one of them,
+PostgreSQL refuses the command with an error instead of emptying it silently: which is exactly what you want.
+"""
 linguaggio = "sql"
 sbagliato = '''
 truncate clienti cascade;
@@ -461,6 +699,22 @@ soppressione motivata. Altrimenti in piu' passi: aggiungere la colonna col nome 
 in tutte e due, copiare i valori, spostare il codice sul nome nuovo e togliere la vecchia solo quando nessuno la
 usa piu'. Oppure lasciare il nome nel database e cambiarlo solo nel codice: gli ORM permettono di dare a un
 campo un nome diverso da quello della colonna.
+"""
+titolo_en = "Column renamed"
+significa_en = """
+A migration changes the name of a column (RENAME COLUMN). It is an informational warning: often the change is
+intended.
+"""
+perche_en = """
+The code already in use still looks for the old name and gets an error until it is updated. During an update there
+is always a moment when the migration is done and the old version of the program is still running; and other
+programs or reports that read the table break without warning.
+"""
+correggi_en = """
+If the program is not in production yet, or can be stopped during the update, it is fine as it is: a suppression
+with a reason. Otherwise in several steps: add the column with the new name, have the code write to both, copy the
+values, move the code to the new name and remove the old column only when nobody uses it any more. Or keep the name
+in the database and change it only in the code: ORMs let you give a field a name different from the column's.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -489,6 +743,20 @@ nuovo come vista sulla tabella vecchia: una vista semplice (SELECT * da una sola
 inserimenti e modifiche, quindi il nome vecchio e quello nuovo funzionano tutti e due. Spostare il codice sul
 nome nuovo e rinominare davvero solo alla fine.
 """
+titolo_en = "Table renamed"
+significa_en = """
+A migration changes the name of a table (ALTER TABLE ... RENAME TO). It is an informational warning: often the
+change is intended.
+"""
+perche_en = """
+The code already in use looks for the table under its old name and gets an error until it is updated, including the
+version of the program still running while the migration is applied.
+"""
+correggi_en = """
+If no program in production uses the table, it is fine as it is: a suppression with a reason. Otherwise give the
+new name as a view on the old table: a simple view (SELECT * from a single table) also accepts inserts and updates,
+so both the old and the new name work. Move the code to the new name and do the real rename only at the end.
+"""
 linguaggio = "sql"
 sbagliato = '''
 alter table clienti rename to anagrafica;
@@ -512,6 +780,19 @@ Prima togliere la colonna dal codice e pubblicare quella versione; solo dopo can
 successiva. Se i dati possono servire, copiarli prima altrove. Fatto questo, chiudere il risultato con una
 soppressione motivata, come nell'esempio.
 """
+titolo_en = "Column dropped"
+significa_en = """
+A migration drops a column (DROP COLUMN). It is an informational warning: often it is intended.
+"""
+perche_en = """
+The column's data is lost (it can only be recovered from a backup), and the code that still uses it gets an error,
+including the version of the program running while the migration is applied.
+"""
+correggi_en = """
+First remove the column from the code and release that version; only then drop it, in a later migration. If the
+data may be needed, copy it elsewhere first. Once that is done, close the finding with a suppression that gives the
+reason, as in the example.
+"""
 linguaggio = "sql"
 sbagliato = '''
 alter table clienti drop column fax;
@@ -533,6 +814,17 @@ errori.
 correggi = """
 Controllare che nessun codice usi piu' la tabella e che i dati non servano, oppure copiarli prima altrove.
 Fatto questo, chiudere il risultato con una soppressione motivata, come nell'esempio.
+"""
+titolo_en = "Table dropped"
+significa_en = """
+A migration drops a table (DROP TABLE). It is an informational warning: often it is intended.
+"""
+perche_en = """
+All the table's data is lost (it can only be recovered from a backup), and the code that still uses it gets errors.
+"""
+correggi_en = """
+Check that no code uses the table any more and that the data is not needed, or copy it elsewhere first. Once that
+is done, close the finding with a suppression that gives the reason, as in the example.
 """
 linguaggio = "sql"
 sbagliato = '''
@@ -558,6 +850,19 @@ Togliere DROP DATABASE dalle migrazioni: un database si cancella a mano, control
 collegati. Se il file e' uno script che rifa' solo il database locale di prova, chiudere il risultato con una
 soppressione motivata.
 """
+titolo_en = "Database dropped by a migration"
+significa_en = """
+A migration contains DROP DATABASE.
+"""
+perche_en = """
+It deletes the entire database, with all its tables and all its data. Migrations run on their own at every update,
+sometimes on the real server too: a wrong name or a connection to the wrong database costs everything.
+"""
+correggi_en = """
+Remove DROP DATABASE from the migrations: a database is dropped by hand, first checking which server you are
+connected to. If the file is a script that only rebuilds the local test database, close the finding with a
+suppression that gives the reason.
+"""
 linguaggio = "sql"
 sbagliato = '''
 drop database negozio;
@@ -581,6 +886,19 @@ correggi = """
 Prima controllare che il codice sappia gestire il valore vuoto, oppure usare al posto di NULL un valore
 speciale che vuol dire "mancante". Fatto questo, chiudere il risultato con una soppressione motivata, come
 nell'esempio.
+"""
+titolo_en = "The column accepts empty values again"
+significa_en = """
+A migration removes NOT NULL from a column (ALTER COLUMN ... DROP NOT NULL): from now on the column can be left
+empty (NULL). It is an informational warning.
+"""
+perche_en = """
+The code that reads the column, including functions written in the database, may take it for granted that there is
+always a value: faced with a NULL it computes wrong results or stops with an error.
+"""
+correggi_en = """
+First check that the code can handle the empty value, or use instead of NULL a special value meaning "missing".
+Once that is done, close the finding with a suppression that gives the reason, as in the example.
 """
 linguaggio = "sql"
 sbagliato = '''

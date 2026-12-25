@@ -18,6 +18,22 @@ Mettere la chiamata dentro un if e, se fallisce, scrivere nel registro il codice
 la richiesta e' partita: per sapere se e' stata eseguita guardare anche ResultRetcode(). tcv fix lo corregge
 da solo quando la chiamata sta su una riga; quelle scritte su piu' righe vanno sistemate a mano.
 """
+titolo_en = "Order sent to the broker without checking whether it succeeded"
+significa_en = """
+The EA calls a function that opens, closes or modifies an order (OrderSend, OrderClose, trade.Buy,
+trade.PositionModify...) as a statement on its own, without looking at what it returns.
+"""
+perche_en = """
+The broker can reject the order: the price has moved, the margin is not enough, the market is closed. If the result
+is not checked, the EA carries on convinced it opened or closed the position: for example it believes it set the
+stop loss while the position has actually been left unprotected.
+"""
+correggi_en = """
+Put the call inside an if and, if it fails, write the error code to the log (trade.ResultRetcode() in MQL5,
+GetLastError() in MQL4) and decide what to do. In MQL5 a true only says the request was sent: to know whether it
+was executed also check ResultRetcode(). tcv fix corrects it by itself when the call is on one line; calls written
+over several lines must be fixed by hand.
+"""
 linguaggio = "mql"
 sbagliato = '''
 trade.Buy(0.10, _Symbol, 0, sl, tp);
@@ -40,6 +56,19 @@ correggi = """
 Calcolare lo stop loss prima di aprire e passarlo nell'ordine. Se l'EA lo mette apposta dopo (con una
 modifica o un trailing stop), la posizione resta comunque scoperta per un momento e, se la modifica viene
 rifiutata, per sempre: meglio aprirla gia' protetta.
+"""
+titolo_en = "Position opened without a stop loss"
+significa_en = """
+An order that opens a position has its stop loss at 0, or does not set one at all.
+"""
+perche_en = """
+Without a stop loss the position's loss has no limit: a sharp price move, a news release or the EA getting stuck
+can wipe out a large part of the account before anyone notices.
+"""
+correggi_en = """
+Compute the stop loss before opening and pass it in the order. If the EA deliberately sets it afterwards (with a
+modification or a trailing stop), the position is still unprotected for a moment and, if the modification is
+rejected, forever: better to open it already protected.
 """
 linguaggio = "mql"
 sbagliato = '''
@@ -66,6 +95,21 @@ Scegliere un numero diverso per ogni EA (meglio come input, cosi' si cambia dall
 passarlo come nono argomento di OrderSend e filtrare con OrderMagicNumber() quando si scorrono gli ordini;
 in MQL5 chiamare trade.SetExpertMagicNumber(...) in OnInit.
 """
+titolo_en = "Orders without a magic number"
+significa_en = """
+In MQL4 an OrderSend does not pass the magic number (or passes 0); in MQL5 the EA uses CTrade to open positions
+without ever calling SetExpertMagicNumber.
+"""
+perche_en = """
+The magic number is the label that says "this position is mine". Without it, the EA cannot tell its positions apart
+from those opened by hand or by another EA on the same account: it may close or modify the others' positions, or
+count them as its own.
+"""
+correggi_en = """
+Pick a different number for each EA (ideally as an input, so it can be changed from the settings). In MQL4 pass it
+as the ninth argument of OrderSend and filter with OrderMagicNumber() when looping over orders; in MQL5 call
+trade.SetExpertMagicNumber(...) in OnInit.
+"""
 linguaggio = "mql"
 sbagliato = '''
 int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 3, sl, tp);
@@ -87,6 +131,18 @@ che l'EA gestisce da se' scatta in ritardo, a un prezzo peggiore.
 correggi = """
 Invece di aspettare, ricordarsi quando si e' fatta l'ultima cosa e uscire subito da OnTick finche' non e'
 passato abbastanza tempo. Per lavori da fare a intervalli fissi usare EventSetTimer e OnTimer.
+"""
+titolo_en = "Sleep() inside OnTick"
+significa_en = """
+Inside the OnTick function, which MetaTrader calls on every new price, there is a call to Sleep().
+"""
+perche_en = """
+While the EA sleeps it does nothing else: prices arriving in the meantime are skipped, and a stop or exit that the
+EA manages itself triggers late, at a worse price.
+"""
+correggi_en = """
+Instead of waiting, remember when the last action was taken and return from OnTick right away until enough time has
+passed. For work to be done at fixed intervals use EventSetTimer and OnTimer.
 """
 linguaggio = "mql"
 sbagliato = '''
@@ -121,6 +177,20 @@ Confrontare con una tolleranza (la differenza piu' piccola di mezzo punto) oppur
 valori con NormalizeDouble. Il confronto con 0 per sapere se un prezzo manca e' l'unico caso in cui == va
 bene: li' si puo' ignorare con una soppressione motivata (tcv soppressioni.aggiungi).
 """
+titolo_en = "Prices compared with == or !="
+significa_en = """
+The code compares a price (Ask, Bid, Close[...], SymbolInfoDouble...) with == or != .
+"""
+perche_en = """
+Prices are decimal numbers (double) and calculations leave tiny remainders: two prices that look equal on screen
+can differ by 0.0000000001. The comparison is then never true and the EA does not close, open or move the stop when
+it should.
+"""
+correggi_en = """
+Compare with a tolerance (a difference smaller than half a point) or round both values first with NormalizeDouble.
+Comparing with 0 to find out whether a price is missing is the only case where == is fine: there it can be ignored
+with a suppression that gives the reason (tcv soppressioni.aggiungi).
+"""
 linguaggio = "mql"
 sbagliato = '''
 if(SymbolInfoDouble(_Symbol, SYMBOL_BID) == livello) ChiudiTutto();
@@ -144,6 +214,20 @@ correggi = """
 Se si puo', scrivere la stessa logica in MQL. Se la DLL serve, usare solo DLL di cui si ha il sorgente o di
 cui ci si fida, tenute nella cartella Libraries. Le DLL di Windows (user32.dll, kernel32.dll) sono di sistema:
 il rischio e' basso e si possono tenere con una soppressione motivata.
+"""
+titolo_en = "The EA loads a DLL"
+significa_en = """
+The file has an #import of a DLL: the EA calls native Windows code that lives outside MetaTrader.
+"""
+perche_en = """
+A DLL can do anything on the computer (read files, send data over the network) and MetaTrader does not check it. To
+make it work, "Allow DLL imports" must be turned on: a DLL taken from who knows where, or replaced by another with
+the same name, runs with that permission.
+"""
+correggi_en = """
+If possible, write the same logic in MQL. If the DLL is needed, use only DLLs whose source you have or that you
+trust, kept in the Libraries folder. Windows DLLs (user32.dll, kernel32.dll) are system files: the risk is low and
+they can be kept with a suppression that gives the reason.
 """
 linguaggio = "mql"
 sbagliato = '''
@@ -173,6 +257,20 @@ conto resta con poco margine e una piccola perdita basta a far scattare la chius
 correggi = """
 Prima di aprire calcolare quanto margine serve per quel lotto e confrontarlo con il margine libero; se non
 basta, ridurre il lotto o non aprire.
+"""
+titolo_en = "Positions opened without checking the free margin"
+significa_en = """
+The EA opens positions but nowhere in the file checks whether the free margin is enough (OrderCalcMargin,
+AccountFreeMarginCheck, ACCOUNT_MARGIN_FREE...).
+"""
+perche_en = """
+With a lot that is too large the broker rejects the order, and the EA tries again on every tick. Worse: if it
+accepts it, the account is left with little margin and a small loss is enough to trigger the forced closing of
+positions (stop out).
+"""
+correggi_en = """
+Before opening, compute how much margin that lot needs and compare it with the free margin; if it is not enough,
+reduce the lot or do not open.
 """
 linguaggio = "mql"
 sbagliato = '''
@@ -204,6 +302,21 @@ Leggere il livello minimo dello strumento e allargare la distanza di stop e targ
 E' un avviso informativo: lo strumento lo deduce dai nomi delle variabili, quindi se l'EA gestisce gia' il
 caso in un altro modo si puo' ignorare.
 """
+titolo_en = "Stop loss and take profit without checking the minimum distance"
+significa_en = """
+The EA computes stop loss and take profit but never compares them with the minimum distance from the price that the
+broker accepts (SYMBOL_TRADE_STOPS_LEVEL in MQL5, MODE_STOPLEVEL in MQL4).
+"""
+perche_en = """
+If the stop or the target is closer to the price than the allowed minimum, the broker rejects the order ("invalid
+stops"). The minimum changes from broker to broker and from instrument to instrument: an EA that works on one
+account can fail on another.
+"""
+correggi_en = """
+Read the instrument's minimum level and widen the stop and target distance if it is below that minimum. It is an
+informational warning: the tool infers it from variable names, so if the EA already handles the case in another way
+it can be ignored.
+"""
 linguaggio = "mql"
 sbagliato = '''
 double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -233,6 +346,19 @@ fallisce: l'EA riprova a ogni tick, riempie il registro di errori e non avvisa d
 correggi = """
 All'inizio di OnTick controllare che il terminale e l'EA possano fare trading; se no, uscire subito (e
 magari scriverlo una volta nel registro). E' un avviso informativo.
+"""
+titolo_en = "The EA does not check that trading is allowed"
+significa_en = """
+The file has no check that automated trading is turned on (TERMINAL_TRADE_ALLOWED, MQL_TRADE_ALLOWED,
+IsTradeAllowed...).
+"""
+perche_en = """
+If the automated trading button is off, or the EA has no permission to trade, every order fails: the EA tries again
+on every tick, fills the log with errors and does not report the real reason.
+"""
+correggi_en = """
+At the start of OnTick check that the terminal and the EA are allowed to trade; if not, return right away (and
+perhaps write it once to the log). It is an informational warning.
 """
 linguaggio = "mql"
 sbagliato = '''
@@ -266,6 +392,21 @@ Mettere uno slittamento piccolo, pensato per lo strumento (per esempio 10-30 pun
 Su strumenti con pochi decimali (oro, indici, criptovalute) 100 punti possono essere pochissimo: li' un
 valore piu' alto puo' essere giusto e l'avviso si puo' ignorare con una soppressione motivata.
 """
+titolo_en = "Allowed slippage too large"
+significa_en = """
+The order accepts a slippage of more than 100 points: it is the fifth argument of OrderSend in MQL4, or the value
+of SetDeviationInPoints in MQL5.
+"""
+perche_en = """
+Slippage is how far the price can move from the requested one before the order is rejected. With a large value, in
+a fast market the order goes through at a much worse price than intended. On a 5-digit broker 500 points are 50
+pips.
+"""
+correggi_en = """
+Set a small slippage suited to the instrument (for example 10-30 points on currency pairs). On instruments with few
+decimals (gold, indices, cryptocurrencies) 100 points can be very little: there a higher value may be right and the
+warning can be ignored with a suppression that gives the reason.
+"""
 linguaggio = "mql"
 sbagliato = '''
 int ticket = OrderSend(Symbol(), OP_BUY, 0.10, Ask, 500, sl, tp, "acquisto", MagicNumber);
@@ -286,6 +427,18 @@ posizione dopo l'altra, o riprova senza fine, finche' il conto non finisce il ma
 correggi = """
 OnTick viene gia' chiamata a ogni prezzo: di solito basta un if al posto del while. Se servono piu' tentativi,
 contarli e uscire dal ciclo con break dopo un numero massimo, o appena l'ordine riesce.
+"""
+titolo_en = "Order inside a while loop with no way out"
+significa_en = """
+A function that opens positions sits inside a while loop that has neither break nor return.
+"""
+perche_en = """
+If the loop condition does not change (the signal stays true, or the order keeps failing) the EA opens one position
+after another, or retries endlessly, until the account runs out of margin.
+"""
+correggi_en = """
+OnTick is already called on every price: usually an if instead of the while is enough. If several attempts are
+needed, count them and leave the loop with break after a maximum number, or as soon as the order succeeds.
 """
 linguaggio = "mql"
 sbagliato = '''

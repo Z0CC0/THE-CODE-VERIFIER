@@ -18,6 +18,21 @@ Usare un formato che legge solo i tipi attesi: System.Text.Json con il tipo indi
 TypeNameHandling.None (il predefinito). Se servono piu' tipi diversi, indicarli con un campo «tipo» e
 sceglierli da un elenco fisso.
 """
+titolo_en = "Deserialization that can create any type"
+significa_en = """
+The code uses BinaryFormatter, NetDataContractSerializer, LosFormatter, ObjectStateFormatter or SoapFormatter, or
+Json.NET with TypeNameHandling other than None: the file being read decides which objects to create.
+"""
+perche_en = """
+Whoever prepares the file (a save file, a network message, a file opened by the user) can make the program create
+objects that run commands on the computer while being read. It is one of the best-known ways to take control of a
+.NET program; in recent versions of .NET (from 9) BinaryFormatter no longer works precisely for this reason.
+"""
+correggi_en = """
+Use a format that reads only the expected types: System.Text.Json with the type given, or Json.NET with
+TypeNameHandling.None (the default). If several different types are needed, mark them with a "type" field and
+choose them from a fixed list.
+"""
 linguaggio = "csharp"
 sbagliato = '''
 var formatter = new BinaryFormatter();
@@ -42,6 +57,21 @@ correggi = """
 Togliere la funzione: il controllo normale di Windows va bene per quasi tutti i server. Se il server usa un
 certificato fatto in casa (self-signed), accettare solo quello, confrontando la sua impronta, e lasciare il
 controllo normale per tutti gli altri.
+"""
+titolo_en = "HTTPS certificates accepted no matter what"
+significa_en = """
+The function that checks the server's certificates (ServerCertificateCustomValidationCallback or
+ServerCertificateValidationCallback) always returns true.
+"""
+perche_en = """
+The certificate guarantees you are talking to the right server. If all of them are accepted, someone in the middle
+of the network (a public Wi-Fi, a compromised router) can pretend to be the server, read passwords and data and
+change them, and the program does not notice.
+"""
+correggi_en = """
+Remove the function: the normal Windows check is fine for almost every server. If the server uses a home-made
+(self-signed) certificate, accept only that one, by comparing its fingerprint, and keep the normal check for all
+the others.
 """
 linguaggio = "csharp"
 sbagliato = '''
@@ -70,6 +100,20 @@ Scrivere la query con dei segnaposto (@nome) e aggiungere i valori con cmd.Param
 sempre come dati, mai come comandi. I nomi di tabelle e colonne non si possono passare come parametri:
 sceglierli da un elenco fisso.
 """
+titolo_en = "SQL query built by joining pieces of text"
+significa_en = """
+The text of an SQL query (in a SqlCommand, SqliteCommand, NpgsqlCommand... or in CommandText) is put together with
++ or with $"..." instead of passing the values as parameters.
+"""
+perche_en = """
+If one of those values comes from outside (a form field, a file, a request), whoever chooses it can write a piece
+of SQL that the database runs: read whole tables, change or delete data (SQL injection). A name like "x' OR '1'='1"
+is enough.
+"""
+correggi_en = """
+Write the query with placeholders (@name) and add the values with cmd.Parameters: the database always treats them
+as data, never as commands. Table and column names cannot be passed as parameters: choose them from a fixed list.
+"""
 linguaggio = "csharp"
 sbagliato = '''
 var cmd = new SqlCommand("SELECT * FROM Utenti WHERE Nome = '" + nome + "'", conn);
@@ -93,6 +137,19 @@ il lavoro sia finito (per esempio legge un file non ancora salvato).
 correggi = """
 Dichiarare il metodo async Task e chiamarlo con await: gli errori arrivano al chiamante e si sa quando il
 lavoro e' finito.
+"""
+titolo_en = "async void method outside an event handler"
+significa_en = """
+A method is declared async void and is not an event handler (those with object sender and EventArgs parameters, or
+with names like _Click, are excluded: there async void is required).
+"""
+perche_en = """
+Whoever calls an async void method cannot wait for it or catch its errors: an exception inside the method reaches
+no try/catch and usually shuts down the whole program. Also, the caller carries on before the work is done (for
+example it reads a file not saved yet).
+"""
+correggi_en = """
+Declare the method async Task and call it with await: errors reach the caller and you know when the work is done.
 """
 linguaggio = "csharp"
 sbagliato = '''
@@ -124,6 +181,21 @@ correggi = """
 Usare await al posto di .Result o .Wait(), e rendere async (con Task) i metodi che lo contengono, fino al
 gestore di eventi o al Main.
 """
+titolo_en = "Synchronous wait on a Task (.Result or .Wait())"
+significa_en = """
+The code waits for an asynchronous operation to finish by blocking the thread: .Result, .Wait() or
+.GetAwaiter().GetResult() on an ...Async method.
+"""
+perche_en = """
+In a graphical interface (WinForms, WPF) or in classic ASP.NET the program can freeze forever: the thread waits for
+the Task, and the Task needs exactly that thread to finish. Even when it does not freeze, the window stays stuck
+until the operation ends. In a console program it usually does not freeze, but errors arrive wrapped in an
+AggregateException.
+"""
+correggi_en = """
+Use await instead of .Result or .Wait(), and make the methods that contain it async (with Task), up to the event
+handler or Main.
+"""
 linguaggio = "csharp"
 sbagliato = '''
 var testo = client.GetStringAsync(indirizzo).Result;
@@ -147,6 +219,20 @@ correggi = """
 Prendere solo l'eccezione che ci si aspetta (IOException, non tutte) e almeno scriverla in un registro, o
 rilanciarla. Se ignorarla e' davvero voluto, scrivere dentro il catch un commento che dice perche': chi legge
 lo capisce e la regola non scatta piu'.
+"""
+titolo_en = "Empty catch block"
+significa_en = """
+A try/catch has an empty catch: if something goes wrong, the exception is caught and thrown away without doing
+anything.
+"""
+perche_en = """
+The error disappears without a trace: the program carries on as if everything went well and the problem shows up
+later, somewhere else, much harder to understand. For example a file that could not be saved appears saved.
+"""
+correggi_en = """
+Catch only the exception you expect (IOException, not all of them) and at least write it to a log, or rethrow it.
+If ignoring it is really intended, write a comment inside the catch saying why: readers understand it and the rule
+no longer fires.
 """
 linguaggio = "csharp"
 sbagliato = '''
@@ -182,6 +268,20 @@ Per le password usare una funzione lenta fatta apposta (PBKDF2 con Rfc2898Derive
 casuale e molte iterazioni); per impronte di file e firme usare SHA256. Se MD5 serve solo come chiave di
 cache o per trovare file doppi, va bene: ignorare il risultato con una soppressione motivata.
 """
+titolo_en = "MD5 or SHA1"
+significa_en = """
+The code computes a hash with MD5 or SHA1.
+"""
+perche_en = """
+MD5 and SHA1 are broken: two different files with the same hash can be built, and passwords saved with a fast hash
+like these can be guessed quickly with an ordinary computer. They are not suitable for passwords, signatures or
+integrity checks against someone trying to cheat.
+"""
+correggi_en = """
+For passwords use a slow function made for the purpose (PBKDF2 with Rfc2898DeriveBytes.Pbkdf2, with a random salt
+and many iterations); for file hashes and signatures use SHA256. If MD5 is only used as a cache key or to find
+duplicate files, it is fine: ignore the finding with a suppression that states the reason.
+"""
 linguaggio = "csharp"
 sbagliato = '''
 using var md5 = MD5.Create();
@@ -207,6 +307,21 @@ correggi = """
 Aggiungere [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
 alla dichiarazione (o all'assembly), cosi' Windows cerca solo nella cartella del programma e in quella di
 sistema. Per LoadLibrary passare il percorso completo, costruito da AppContext.BaseDirectory.
+"""
+titolo_en = "DLL loaded by name only"
+significa_en = """
+The program loads a non-system DLL by giving only its name ([DllImport("library.dll")] or
+LoadLibrary("library.dll")), without a full path and without DefaultDllImportSearchPaths.
+"""
+perche_en = """
+Windows looks for the DLL in several places, including the current folder and the PATH folders. Whoever manages to
+put a DLL with the same name in one of those places runs their own code inside the program, with its permissions
+(DLL hijacking): for example, starting the program from a Downloads folder is enough.
+"""
+correggi_en = """
+Add [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)] to the
+declaration (or to the assembly), so Windows looks only in the program's folder and in the system folder. For
+LoadLibrary pass the full path, built from AppContext.BaseDirectory.
 """
 linguaggio = "csharp"
 sbagliato = '''

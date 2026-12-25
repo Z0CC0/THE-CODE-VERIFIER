@@ -24,6 +24,26 @@ framework (helmet per Express, un middleware in FastAPI o Django, la configurazi
 cookie con HttpOnly, Secure e SameSite. Poi rilanciare la prova sullo stesso indirizzo. Gli avvisi informativi
 che non si applicano al sito si possono sopprimere con il motivo.
 """
+titolo_en = "ZAP warning on the running site"
+significa_en = """
+ZAP visited the site at the given address and, looking at the responses, found a problem: for example a missing
+security header (Content-Security-Policy, X-Content-Type-Options, Strict-Transport-Security), a cookie without
+HttpOnly or Secure, an error message that reveals too much, a page that can be framed by another site. The number
+after zap- is the ZAP rule: the ZAP website ("alert" pages with that number) has the full description. The message
+gives the alert name, on how many addresses it was seen, an example and the suggested remedy.
+"""
+perche_en = """
+These are problems of the real site, as a browser sees it: they do not depend on how the code is written but on how
+the server responds. Missing headers take away protections the browser would give for free (against injected
+scripts, clickjacking, stolen cookies); detailed errors help attackers understand how the program is built. The
+baseline is passive: it does not try real attacks, so it does not find everything.
+"""
+correggi_en = """
+Follow the remedy in the message: usually add the headers in the server or framework configuration (helmet for
+Express, a middleware in FastAPI or Django, the nginx configuration) and set cookies with HttpOnly, Secure and
+SameSite. Then run the check again on the same address. Informational warnings that do not apply to the site can be
+suppressed with the reason.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const app = express();

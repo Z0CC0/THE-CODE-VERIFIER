@@ -18,6 +18,21 @@ Cercare il nome in tutto il progetto, anche come testo tra virgolette. Se nessun
 usato in modo dinamico, lasciarlo e segnarlo con il motivo (tcv soppressioni.aggiungi, oppure il commento
 # tcv: ignore[regola] seguito dal motivo).
 """
+titolo_en = "Code that seems unused"
+significa_en = """
+vulture found code that, after reading the whole project, seems never used or never run. The percentage in the
+message says how sure it is: 100% is certain, 60% means "to be checked".
+"""
+perche_en = """
+Dead code confuses readers and has to be maintained for nothing; sometimes it is the sign of a mistake (a new
+function never wired in, a wrong condition). But vulture cannot see "dynamic" uses: code called by name (getattr,
+command registries), by framework decorators, by libraries, by tests or by another program.
+"""
+correggi_en = """
+Search for the name across the whole project, also as quoted text. If nobody really uses it, remove it. If it is
+used dynamically, keep it and mark it with the reason (tcv soppressioni.aggiungi, or the comment # tcv:
+ignore[rule] followed by the reason).
+"""
 
 ["unused-function"]
 titolo = "Funzione mai usata"
@@ -34,6 +49,21 @@ chiamate con getattr, dai collaudi o da un altro programma.
 correggi = """
 Cercare il nome in tutto il progetto, anche come testo. Se nessuno la usa, toglierla. Se e' usata in modo
 dinamico, lasciarla e segnarla con il motivo (# tcv: ignore[unused-function] seguito dal motivo).
+"""
+titolo_en = "Function never used"
+significa_en = """
+vulture found no place in the project that calls this function. The percentage in the message says how sure it is
+(60% means "to be checked").
+"""
+perche_en = """
+A function nobody calls confuses readers and has to be maintained for nothing; sometimes it is the sign of a
+mistake (a new version written and never wired in place of the old one). But vulture cannot see dynamic uses:
+functions called by name from a command registry, wired by decorators (@app.route, @bot.command), called with
+getattr, by tests or by another program.
+"""
+correggi_en = """
+Search for the name across the whole project, also as text. If nobody uses it, remove it. If it is used
+dynamically, keep it and mark it with the reason (# tcv: ignore[unused-function] followed by the reason).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -68,6 +98,19 @@ dalle librerie, dai collaudi. In quei casi e' un falso allarme.
 correggi = """
 Cercare il nome in tutto il progetto, anche come testo. Se nessuno lo usa, toglierlo; se lo chiama un framework o
 una libreria, segnarlo con il motivo.
+"""
+titolo_en = "Method never used"
+significa_en = """
+vulture found no place in the project that calls this method of the class.
+"""
+perche_en = """
+As with functions: code maintained for no reason, or a new version never wired in. But many methods are called by
+others: by frameworks (Qt or Tkinter event handlers, methods called by name from a registry), by libraries, by
+tests. In those cases it is a false alarm.
+"""
+correggi_en = """
+Search for the name across the whole project, also as text. If nobody uses it, remove it; if a framework or a
+library calls it, mark it with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -104,6 +147,19 @@ correggi = """
 Se nessuno lo legge, toglierlo. Se lo legge una libreria o un framework, e' un falso allarme: segnarlo con il
 motivo (# tcv: ignore[unused-attribute] seguito dal motivo).
 """
+titolo_en = "Attribute never read"
+significa_en = """
+An attribute (self.something = ...) is assigned, but vulture finds no place in the project that reads it.
+"""
+perche_en = """
+It can be a leftover of changed code, or a value computed and then forgotten. Often, though, it is a false alarm:
+attributes read by a library (for example row_factory of a sqlite3 connection, which sqlite3 itself reads), by a
+template, by getattr or by another program.
+"""
+correggi_en = """
+If nobody reads it, remove it. If a library or a framework reads it, it is a false alarm: mark it with the reason
+(# tcv: ignore[unused-attribute] followed by the reason).
+"""
 linguaggio = "python"
 sbagliato = '''
 class Rapporto:
@@ -136,6 +192,19 @@ falso allarme.
 correggi = """
 Cercare il nome in tutto il progetto, anche come testo. Se nessuno la usa, toglierla; se e' letta da fuori,
 segnarla con il motivo.
+"""
+titolo_en = "Property never used"
+significa_en = """
+A property of a class (a method with @property) is never read anywhere in the project, according to vulture.
+"""
+perche_en = """
+It can be a calculation left over from a previous version. Often, though, properties are read from outside: by a
+template, by a library that turns the object into JSON, with getattr, by another program. In those cases it is a
+false alarm.
+"""
+correggi_en = """
+Search for the name across the whole project, also as text. If nobody uses it, remove it; if it is read from
+outside, mark it with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -173,6 +242,18 @@ correggi = """
 Cercare il nome in tutto il progetto, anche come testo. Se nessuno la usa, toglierla; se e' usata per nome,
 segnarla con il motivo.
 """
+titolo_en = "Class never used"
+significa_en = """
+vulture found no place in the project that uses this class.
+"""
+perche_en = """
+A class nobody uses is code maintained for no reason, or a new version never wired in. But some classes are used
+only by name: registered by a framework, loaded from a configuration file, used by another program or by tests.
+"""
+correggi_en = """
+Search for the name across the whole project, also as text. If nobody uses it, remove it; if it is used by name,
+mark it with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 class EsportatoreVecchio:
@@ -205,6 +286,17 @@ il codice viene sempre eseguito, anche quando non dovrebbe, e un eventuale else 
 correggi = """
 Togliere l'if lasciando il codice che deve girare, oppure scrivere la condizione vera che si voleva controllare.
 """
+titolo_en = "if condition that is always true"
+significa_en = """
+vulture found an if whose condition is always true (for example if True: or if 1:): the check is pointless.
+"""
+perche_en = """
+It is usually a leftover from testing (an if True: added to switch a piece of code on) or a mistake in the
+condition: the code always runs, even when it should not, and any else branch never runs.
+"""
+correggi_en = """
+Remove the if and keep the code that must run, or write the real condition you meant to check.
+"""
 linguaggio = "python"
 sbagliato = '''
 if True:
@@ -226,6 +318,17 @@ esempio il salvataggio dei dati o la chiusura di un file.
 """
 correggi = """
 Se il codice sotto deve girare, spostare o togliere il return; altrimenti togliere il codice morto.
+"""
+titolo_en = "Code that is never run"
+significa_en = """
+There are statements after a return, raise, break or continue in the same block: they can never be run.
+"""
+perche_en = """
+It is often a mistake: a return placed too early (perhaps for a test) skips the rest of the function, for example
+saving the data or closing a file.
+"""
+correggi_en = """
+If the code below must run, move or remove the return; otherwise remove the dead code.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -250,6 +353,18 @@ import servono spesso a rendere disponibili i nomi a chi usa il pacchetto.
 """
 correggi = """
 Togliere l'import. Se serve a riesportare il nome, elencarlo in __all__.
+"""
+titolo_en = "Import never used"
+significa_en = """
+A module or name that is imported is never used in the file. TCV usually does not show this vulture warning,
+because ruff reports the same problem as F401.
+"""
+perche_en = """
+It is almost always a leftover of changed code: it slows down startup and confuses readers. In an __init__.py,
+however, imports often serve to make names available to users of the package.
+"""
+correggi_en = """
+Remove the import. If it is there to re-export the name, list it in __all__.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -276,6 +391,18 @@ funzione viene messo da parte e dimenticato.
 """
 correggi = """
 Usare la variabile dove serviva, oppure toglierla.
+"""
+titolo_en = "Variable never used"
+significa_en = """
+A variable receives a value that is never read. TCV usually does not show this vulture warning, because ruff
+reports the same problem as F841.
+"""
+perche_en = """
+It is often a mistake: a value is computed and then another one is used by accident, or a function's result is set
+aside and forgotten.
+"""
+correggi_en = """
+Use the variable where it was needed, or remove it.
 """
 linguaggio = "python"
 sbagliato = '''

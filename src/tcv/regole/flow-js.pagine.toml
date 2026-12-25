@@ -39,6 +39,24 @@ elenco di valori ammessi. Se il valore arriva solo da chi avvia il programma (gr
 sul suo computer, puo' essere accettabile: soppressione motivata (// tcv: ignore[external-to-shell] seguito dal
 motivo).
 """
+titolo_en = "External data reaches a system command"
+significa_en = """
+A value coming from outside ends up in a command run by the shell: child_process exec or execSync, shelljs.exec,
+execa.command, or spawn, execFile and execa with shell: true or with sh -c / cmd /c. The severity depends on who
+controls the value: critical if it comes from a web request; high if it comes from the page address, an Electron
+IPC message or a server response; medium if it comes from whoever starts the program (arguments, environment
+variables).
+"""
+perche_en = """
+The shell interprets characters like ; | & and $( ): whoever chooses the value can add a command of their own
+(command injection). A file name like "photo.png; rm -rf ~" also runs the deletion, with the program's permissions.
+"""
+correggi_en = """
+Use execFile or spawn with the program name and a list of arguments, without shell: true: each argument reaches the
+program as it is, without a shell interpreting it. Better still, check the value against a list of allowed values.
+If the value only comes from whoever starts the program (medium severity) and the program runs on their own
+computer, it may be acceptable: justified suppression (// tcv: ignore[external-to-shell] followed by the reason).
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const { exec } = require("child_process");
@@ -74,6 +92,23 @@ correggi = """
 Non eseguire mai testo che arriva da fuori. Per leggere dati usare JSON.parse; per scegliere un'operazione, un
 oggetto che collega i nomi ammessi alle funzioni; per le formule, una piccola funzione che riconosce solo le
 operazioni permesse. A setTimeout e setInterval passare sempre una funzione, non un testo.
+"""
+titolo_en = "External data run as JavaScript code"
+significa_en = """
+A value coming from outside is run as code: eval, new Function, setTimeout or setInterval with a string instead of
+a function, the vm functions (runInNewContext, Script...) or executeJavaScript of an Electron window. The severity
+is critical if the value comes from a web request; high if it comes from the page address, an IPC message or a
+server response; medium if it comes from whoever starts the program.
+"""
+perche_en = """
+Whoever chooses the value writes code the program runs: on a server it reads files and keys, starts commands,
+deletes data; in a page it acts with the session of whoever is using it. vm does not protect: code run with vm can
+break out and reach the whole program.
+"""
+correggi_en = """
+Never run text that comes from outside. To read data use JSON.parse; to choose an operation, an object mapping the
+allowed names to functions; for formulas, a small function that recognizes only the permitted operations. Always
+pass a function to setTimeout and setInterval, not a string.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -111,6 +146,22 @@ correggi = """
 Scegliere il modulo da un elenco fisso: una Map (o un oggetto) che collega i nomi ammessi ai moduli, caricati
 con require scritto per intero. Il valore ricevuto serve solo a cercare nell'elenco; se non c'e', rispondere
 con un errore.
+"""
+titolo_en = "External data decides which module to load"
+significa_en = """
+A value coming from outside decides the file loaded with require() or import(), for example require("./plugin/" +
+name). The severity is critical if the value comes from a web request; high if it comes from the page address, an
+IPC message or a server response. It is not reported if it comes from whoever starts the program: choosing at
+startup which module to load is normal.
+"""
+perche_en = """
+require and import run the file they load. With ../ whoever chooses the value leaves the intended folder and runs
+any file on the disk (for example one they managed to upload as an "image"), or a module of the program that was
+not meant to be reachable.
+"""
+correggi_en = """
+Choose the module from a fixed list: a Map (or an object) mapping the allowed names to modules, loaded with require
+written out in full. The received value is only used to look up the list; if it is not there, answer with an error.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -152,6 +203,23 @@ passare i valori a parte: il database li tratta sempre come dati, mai come coman
 con il template (i valori diventano parametri) o Prisma.sql. I nomi di tabelle e colonne non si possono passare
 cosi': sceglierli da un elenco fisso.
 """
+titolo_en = "External data inside the text of an SQL query"
+significa_en = """
+A value coming from outside is attached to the text of an SQL query (with + or inside a `...${value}...` template)
+that is then run: the database client's query, execute or raw, Prisma's $queryRawUnsafe and $executeRawUnsafe,
+Knex's whereRaw and similar, sequelize.query. The severity is high if the value comes from a web request, the page
+address, an IPC message or a server response; medium if it comes from whoever starts the program.
+"""
+perche_en = """
+Whoever chooses the value can close the text and add SQL of their own (SQL injection): read whole tables, change or
+delete data. For example a name like ' OR '1'='1 makes it return every user.
+"""
+correggi_en = """
+Write the query with the library's placeholders ($1 for pg, ? for mysql2 and sqlite, :name where supported) and
+pass the values separately: the database always treats them as data, never as commands. With Prisma use $queryRaw
+with the template (values become parameters) or Prisma.sql. Table and column names cannot be passed this way:
+choose them from a fixed list.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 app.get("/utenti", async (req, res) => {
@@ -185,6 +253,22 @@ correggi = """
 Risolvere il percorso completo con path.resolve() e controllare con startsWith che cominci ancora con la
 cartella prevista seguita dal separatore (path.sep), oppure tenere solo il nome del file con path.basename.
 Meglio ancora scegliere il file da un elenco o da un identificativo, senza usare il nome ricevuto.
+"""
+titolo_en = "External data becomes a file path"
+significa_en = """
+A value coming from outside is used to read, write, delete or list files and folders with fs (readFile, writeFile,
+unlink, readdir, createReadStream...) or to send a file with res.sendFile and res.download. The severity is high if
+the value comes from a web request; medium if it comes from the page address, an IPC message or a server response.
+It is not reported if it comes from whoever starts the program: opening the file they ask for is normal.
+"""
+perche_en = """
+With ../ in the name you leave the intended folder (path traversal): whoever chooses the value can read private
+files (configurations, keys, the .env file) or write and delete files elsewhere on the disk.
+"""
+correggi_en = """
+Resolve the full path with path.resolve() and check with startsWith that it still begins with the intended folder
+followed by the separator (path.sep), or keep only the file name with path.basename. Better still, choose the file
+from a list or by an identifier, without using the received name.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -227,6 +311,22 @@ Leggere l'indirizzo con new URL() e accettarlo solo se il nome del server (hostn
 noti; oppure costruire l'indirizzo con una parte fissa completa (https://api.example.com/...) e prendere da
 fuori solo il pezzo variabile. Non basta controllare che cominci con https://.
 """
+titolo_en = "External data decides the address the server contacts"
+significa_en = """
+A value coming from a web request decides the address the program contacts with fetch, axios, got, http.get, a
+WebSocket and similar. The severity is medium, and it is reported only when the value comes from the web: an
+address chosen by whoever starts the program, or by the page for its own browser, gives access to nothing new.
+"""
+perche_en = """
+Whoever chooses the value makes your server send requests wherever they like (SSRF): to the internal network, to
+services reachable only from the server (admin panels, databases, the private data of cloud machines at
+169.254.169.254), and reads the answers.
+"""
+correggi_en = """
+Read the address with new URL() and accept it only if the server name (hostname) is in a list of known servers; or
+build the address with a complete fixed part (https://api.example.com/...) and take only the variable piece from
+outside. Checking that it starts with https:// is not enough.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 app.get("/anteprima", async (req, res) => {
@@ -267,6 +367,25 @@ TCV riconosce come sicuri un elenco fisso (includes), un indirizzo che comincia 
 ("/ordini/" + id) e il controllo del nome del server con new URL(). Un controllo diverso, anche se giusto, puo'
 lasciare un falso allarme da chiudere con una soppressione motivata.
 """
+titolo_en = "External data decides where the person opening the page is sent"
+significa_en = """
+A value coming from outside becomes the address of a redirect: res.redirect, ctx.redirect, NextResponse.redirect,
+redirect() from next/navigation, the Location header; in the browser location.href, location.assign,
+location.replace, window.open. The severity is medium; it is reported when the value comes from a web request or
+the page address (or from postMessage).
+"""
+perche_en = """
+The link looks like your site's but leads elsewhere (open redirect): an address like
+https://yoursite.com/login?next=https://fake-site.com sends the person who has just logged in to a copy of the site
+that asks for the password again, and whoever receives the link trusts it because the address starts with the right
+name. In the browser a javascript: address also runs code in the page.
+"""
+correggi_en = """
+Accept only known addresses: a fixed list of pages, or an internal path starting with a single / (not //, and not
+/\\, which browsers read as another site); otherwise send to the home page. TCV recognizes as safe a fixed list
+(includes), an address starting with a fixed part ("/orders/" + id) and the server name check with new URL(). A
+different check, even if correct, may leave a false alarm to close with a justified suppression.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 app.get("/dopo-login", (req, res) => {
@@ -302,6 +421,23 @@ Per mostrare un testo usare textContent (in React basta scrivere {valore}). Se s
 prima con DOMPurify.sanitize. Sul server, fare l'escape del valore (il pacchetto escape-html) o usare un motore
 di modelli che lo fa da solo.
 """
+titolo_en = "External data enters the page's HTML"
+significa_en = """
+A value coming from outside ends up in the HTML: innerHTML, outerHTML, insertAdjacentHTML, document.write, React's
+dangerouslySetInnerHTML, jQuery's .html(), or a text with HTML tags sent by the server with res.send. The severity
+is high if the value comes from a web request or the page address (or from postMessage); medium if it comes from
+the response of a contacted server.
+"""
+perche_en = """
+The value can contain HTML with a script, for example <img src=x onerror="...">, which the browser runs in the page
+of whoever opens it (XSS): it reads their data and performs operations in their name, with their session. Getting
+them to open a prepared link is enough.
+"""
+correggi_en = """
+To show text use textContent (in React just write {value}). If you really need HTML, clean it first with
+DOMPurify.sanitize. On the server, escape the value (the escape-html package) or use a template engine that does it
+by itself.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const parametri = new URLSearchParams(location.search);
@@ -334,6 +470,25 @@ Leggere l'indirizzo con new URL() e aprirlo solo se il protocollo e' "https:" (o
 "mailto:"), meglio ancora solo verso siti noti. Con openPath aprire solo file scelti dall'utente con una
 finestra di dialogo, o dentro una cartella prevista. In setWindowOpenHandler restituire sempre
 { action: "deny" } e aprire fuori solo cio' che passa il controllo.
+"""
+titolo_en = "External data opened with the system program"
+significa_en = """
+In an Electron app (or in Node with the open package) a value coming from outside is opened with the system's
+default program (shell.openExternal, shell.openPath, the open package) or loaded in a window with loadURL. The
+severity is high if the value comes from a web request, from the page (for example the address of a link the page
+wants to open, in setWindowOpenHandler) or from an IPC message; medium if it comes from a server response.
+"""
+perche_en = """
+openExternal does not only open web pages: with file:// it starts a program on the disk, and with other protocols
+(smb:, ms-msdt:, search-ms:...) it opens system apps that have had known flaws. If the app's page shows external
+content or has an XSS, whoever controls it starts programs on the user's computer. With loadURL a foreign site ends
+up inside the app's window.
+"""
+correggi_en = """
+Read the address with new URL() and open it only if the protocol is "https:" (or a few other chosen ones, like
+"mailto:"), better still only towards known sites. With openPath open only files chosen by the user with a dialog,
+or inside an intended folder. In setWindowOpenHandler always return { action: "deny" } and open externally only
+what passes the check.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -372,6 +527,23 @@ correggi = """
 Rifiutare le chiavi __proto__, constructor e prototype prima di scrivere, oppure usare una Map (map.get/set) o
 oggetti creati con Object.create(null), che non hanno prototipo. Per unire oggetti ricevuti da fuori usare
 structuredClone o copiare solo le chiavi previste.
+"""
+titolo_en = "External data chooses where to write inside an object (prototype pollution)"
+significa_en = """
+The code writes obj[a][b] = value and the name a (the first key) comes from outside: a web request, a message, a
+network response. It happens in functions that set a value by section and key, or that merge two objects by copying
+the keys of the received one. TCV does not report it if the function mentions __proto__, constructor,
+hasOwnProperty or Object.create (usually to defend itself).
+"""
+perche_en = """
+With a = "__proto__" (which JSON.parse accepts like any other key) obj[a] is Object.prototype, and the write adds
+the property b to every object in the program. From there you can change the behaviour of code that reads options
+with default values (isAdmin, shell, a path), up to making it run commands or crash the server.
+"""
+correggi_en = """
+Reject the keys __proto__, constructor and prototype before writing, or use a Map (map.get/set) or objects created
+with Object.create(null), which have no prototype. To merge objects received from outside use structuredClone or
+copy only the expected keys.
 """
 linguaggio = "javascript"
 sbagliato = '''

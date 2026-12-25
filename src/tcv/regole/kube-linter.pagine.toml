@@ -21,6 +21,23 @@ monitoraggio che deve vedere il nodo), dirlo a kube-linter con un'annotazione ne
 ignore-check.kube-linter.io/<controllo>: "motivo". Oppure una soppressione motivata di TCV
 (tcv soppressioni.aggiungi).
 """
+titolo_en = "Kubernetes manifest to fix"
+significa_en = """
+kube-linter checks the project's Kubernetes manifests and Helm charts before they reach the cluster, and found a
+risky or wrong configuration here. The id is the name of the check; the message names the object (for example
+Deployment app), what is wrong and how to fix it. The finding points to the file, not the line.
+"""
+perche_en = """
+It depends on the check: a container that can take over the node it runs on, overly broad permissions on the
+cluster, a secret written in the manifest, or a mistake that gets the manifest rejected or makes the service
+fragile (a single node stops and the service goes down).
+"""
+correggi_en = """
+Follow the remedy written in the message. If the configuration is intended (for example a monitoring agent that
+must see the node), tell kube-linter with an annotation in the object's metadata:
+ignore-check.kube-linter.io/<check>: "reason". Or a TCV suppression that gives the reason (tcv
+soppressioni.aggiungi).
+"""
 
 [privileged-container]
 titolo = "Container privilegiato"
@@ -36,6 +53,20 @@ correggi = """
 Togliere privileged: true. Se al programma serve un solo potere particolare, dare solo quella capability
 (capabilities.add, per esempio NET_ADMIN) invece di tutti. E' accettabile solo per componenti di sistema che
 lo richiedono davvero (driver, alcuni plugin di rete o di storage): allora annotazione con il motivo.
+"""
+titolo_en = "Privileged container"
+significa_en = """
+A container has securityContext.privileged: true: it sees all of the node's devices and has almost all the powers
+of the machine's root user.
+"""
+perche_en = """
+Anyone who manages to run commands in the container (through a flaw in the program or a compromised image) can
+escape the container and take over the node, and from there the other containers running on it.
+"""
+correggi_en = """
+Remove privileged: true. If the program needs a single special power, grant only that capability (capabilities.add,
+for example NET_ADMIN) instead of all of them. It is acceptable only for system components that really need it
+(drivers, some network or storage plugins): then an annotation with the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -68,6 +99,18 @@ correggi = """
 Mettere allowPrivilegeEscalation: false e togliere privileged e SYS_ADMIN. Quasi tutti i programmi
 funzionano uguale.
 """
+titolo_en = "Container that can gain more powers"
+significa_en = """
+A container lets its processes obtain more privileges than they started with: allowPrivilegeEscalation: true, or
+privileged: true, or the SYS_ADMIN capability added.
+"""
+perche_en = """
+A program with the setuid bit (like sudo) or a kernel flaw is enough to become root inside the container; with
+privileged or SYS_ADMIN, from there you reach the node.
+"""
+correggi_en = """
+Set allowPrivilegeEscalation: false and remove privileged and SYS_ADMIN. Almost all programs work the same.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -97,6 +140,18 @@ puo' occupare le porte del nodo e non e' piu' isolato dalle NetworkPolicy che pr
 correggi = """
 Togliere hostNetwork e rendere raggiungibile il programma con un Service. E' accettabile per componenti di
 rete di sistema (plugin di rete, alcuni ingress controller): allora annotazione con il motivo.
+"""
+titolo_en = "Pod using the node's network"
+significa_en = """
+The pod has hostNetwork: true: instead of a network of its own it uses the node's directly.
+"""
+perche_en = """
+The container sees the node's traffic and the services listening only locally (system ones too), can take the
+node's ports and is no longer isolated by the NetworkPolicies that protect the other pods.
+"""
+correggi_en = """
+Remove hostNetwork and make the program reachable through a Service. It is acceptable for system network components
+(network plugins, some ingress controllers): then an annotation with the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -129,6 +184,20 @@ correggi = """
 Togliere hostPID. Serve solo a strumenti di sistema che devono osservare i processi del nodo (alcuni agenti
 di monitoraggio o di sicurezza): allora annotazione con il motivo.
 """
+titolo_en = "Pod that sees the node's processes"
+significa_en = """
+The pod has hostPID: true: its containers see all the processes of the node and of the other containers, not just
+their own.
+"""
+perche_en = """
+The container sees the arguments the node's processes were started with (they sometimes contain passwords or
+tokens) and, if it runs as root, can send them signals, for example stop them. It is one more step towards taking
+over the node.
+"""
+correggi_en = """
+Remove hostPID. It is only needed by system tools that must watch the node's processes (some monitoring or security
+agents): then an annotation with the reason.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 # spec del pod
@@ -158,6 +227,19 @@ correggi = """
 Togliere hostIPC. Se due container devono condividere memoria, metterli nello stesso pod (condividono gia'
 l'IPC del pod) invece di usare quella del nodo.
 """
+titolo_en = "Pod sharing the node's shared memory"
+significa_en = """
+The pod has hostIPC: true: its containers use the same inter-process communication tools as the node (shared
+memory, message queues, semaphores).
+"""
+perche_en = """
+The container can read and modify the shared memory of the node's processes and of the other pods that use it:
+other programs' data, or a way to disrupt how they work.
+"""
+correggi_en = """
+Remove hostIPC. If two containers must share memory, put them in the same pod (they already share the pod's IPC)
+instead of using the node's.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 # spec del pod
@@ -186,6 +268,19 @@ disco del nodo montato: in pratica diventa padrone del nodo, con un solo comando
 correggi = """
 Togliere il volume e il punto di montaggio. Per costruire immagini dentro il cluster usare strumenti che non
 hanno bisogno del demone Docker; per leggere lo stato dei container usare l'API di Kubernetes.
+"""
+titolo_en = "docker.sock mounted in the container"
+significa_en = """
+The container mounts the node's Docker socket (/var/run/docker.sock), that is the channel used to give orders to
+the container engine.
+"""
+perche_en = """
+Whoever controls the container can ask Docker to start a new privileged container with the node's whole disk
+mounted: in practice they become the owner of the node, with a single command.
+"""
+correggi_en = """
+Remove the volume and the mount point. To build images inside the cluster use tools that do not need the Docker
+daemon; to read the state of the containers use the Kubernetes API.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -217,6 +312,19 @@ correggi = """
 Togliere il volume hostPath. I file di configurazione vanno in una ConfigMap o in un Secret; i dati in un
 volume persistente. Se un agente di sistema deve davvero leggere il nodo, montare in sola lettura solo la
 sottocartella che serve, e annotare il motivo.
+"""
+titolo_en = "Node system folder mounted in the container"
+significa_en = """
+The container mounts a system folder of the node: /, /boot, /dev, /etc, /lib, /proc, /sys or /usr.
+"""
+perche_en = """
+From those folders you read the node's configurations and keys (in /etc), access devices (/dev) or the kernel
+(/proc, /sys); if they are writable the node's system can be changed. A compromised container becomes a compromised
+node.
+"""
+correggi_en = """
+Remove the hostPath volume. Configuration files go in a ConfigMap or a Secret; data in a persistent volume. If a
+system agent really has to read the node, mount read-only only the subfolder needed, and annotate the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -251,6 +359,18 @@ correggi = """
 Se il container deve solo leggere, aggiungere readOnly: true al punto di montaggio. Se deve scrivere dati
 suoi, usare un emptyDir (dati temporanei) o un volume persistente invece della cartella del nodo.
 """
+titolo_en = "Node folder mounted writable"
+significa_en = """
+The container mounts a node folder (hostPath) without readOnly: true, so it can write to it.
+"""
+perche_en = """
+The container can modify or delete the node's files, or leave files there that other programs on the node run or
+read. And the data written there stays tied to that node: if the pod moves, it loses it.
+"""
+correggi_en = """
+If the container only has to read, add readOnly: true to the mount point. If it has to write its own data, use an
+emptyDir (temporary data) or a persistent volume instead of the node's folder.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -284,6 +404,19 @@ Secret, crea pod privilegiati, cancella qualsiasi cosa.
 correggi = """
 Creare un Role (o un ClusterRole) con solo le risorse e le azioni che servono e assegnare quello, se
 possibile dentro un solo namespace con un RoleBinding.
+"""
+titolo_en = "cluster-admin role assigned"
+significa_en = """
+A ClusterRoleBinding assigns the cluster-admin role, which can do anything across the whole cluster, to a user, a
+group or a service account (the identity a pod uses to talk to Kubernetes).
+"""
+perche_en = """
+If that service account is used by a pod, whoever compromises the pod controls the entire cluster: reads every
+Secret, creates privileged pods, deletes anything.
+"""
+correggi_en = """
+Create a Role (or a ClusterRole) with only the resources and actions needed and assign that, inside a single
+namespace with a RoleBinding if possible.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -320,6 +453,20 @@ correggi = """
 Togliere i Secret dal ruolo. Un pod non ha bisogno di permessi RBAC per usare un Secret: basta montarlo come
 volume o leggerlo in una variabile d'ambiente nel manifest. Il permesso serve solo a programmi che gestiscono
 il cluster (operator, controller): allora annotazione con il motivo.
+"""
+titolo_en = "Permission to read Secrets"
+significa_en = """
+A RoleBinding or ClusterRoleBinding assigns a role that can read (get, list, watch) or modify Secrets, the objects
+in which Kubernetes keeps passwords, tokens and keys.
+"""
+perche_en = """
+Whoever compromises a pod with that permission reads all the secrets of the namespace (or of the cluster, with a
+ClusterRole), including those of other programs and the tokens of more powerful service accounts.
+"""
+correggi_en = """
+Remove Secrets from the role. A pod needs no RBAC permission to use a Secret: mounting it as a volume or reading it
+into an environment variable in the manifest is enough. The permission is only needed by programs that manage the
+cluster (operators, controllers): then an annotation with the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -361,6 +508,21 @@ Togliere create dal ruolo. Se il permesso serve davvero (una pipeline di deploy,
 service account dedicato, solo nel suo namespace, con le regole di sicurezza dei pod del namespace attive
 (Pod Security Admission al livello restricted).
 """
+titolo_en = "Permission to create pods"
+significa_en = """
+A RoleBinding or ClusterRoleBinding assigns a role that can create pods, or objects that create pods (Deployment,
+StatefulSet, ReplicaSet, DaemonSet, Job, CronJob).
+"""
+perche_en = """
+Whoever can create a pod can create one that mounts any Secret in the namespace, uses a more powerful service
+account or, if the cluster does not prevent it, runs privileged on the node: it is a ladder to more permissions
+than those assigned.
+"""
+correggi_en = """
+Remove create from the role. If the permission is really needed (a deploy pipeline, an operator), give it to a
+dedicated service account, only in its namespace, with the namespace's pod security rules active (Pod Security
+Admission at the restricted level).
+"""
 linguaggio = "yaml"
 sbagliato = '''
 apiVersion: rbac.authorization.k8s.io/v1
@@ -392,6 +554,17 @@ per le risorse che verranno aggiunte in futuro al cluster, senza che nessuno se 
 """
 correggi = """
 Elencare solo le risorse e le azioni che il programma usa davvero (per esempio configmaps con get e list).
+"""
+titolo_en = "Asterisk in a role's rules"
+significa_en = """
+A Role or ClusterRole uses "*" among the resources or the actions (verbs): it applies to everything.
+"""
+perche_en = """
+The role grants more permissions than needed, including Secrets and pod creation; and it will also grant them for
+resources added to the cluster in the future, without anyone noticing.
+"""
+correggi_en = """
+List only the resources and actions the program really uses (for example configmaps with get and list).
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -428,6 +601,20 @@ Mettere il valore in un Secret (creato fuori dal repository, o cifrato) e legger
 o meglio montarlo come file. Il valore che era nel manifest va considerato pubblico: cambiarlo nel servizio
 a cui appartiene.
 """
+titolo_en = "Secret written in clear text in an environment variable"
+significa_en = """
+An environment variable with "secret" in its name has its value written directly in the manifest (value: ...),
+instead of taking it from a Secret.
+"""
+perche_en = """
+The value is in the repository: anyone with the code sees it, it stays in the git history, and whoever can read the
+cluster's Deployments sees it in clear text (kubectl get deployment -o yaml).
+"""
+correggi_en = """
+Put the value in a Secret (created outside the repository, or encrypted) and read it with valueFrom.secretKeyRef,
+or better mount it as a file. The value that was in the manifest must be considered public: change it in the
+service it belongs to.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -461,6 +648,20 @@ quando serve, e Kubernetes lo aggiorna se il Secret cambia.
 correggi = """
 Montare il Secret come volume e far leggere il file al programma. Se il programma accetta solo variabili
 d'ambiente e non si puo' cambiare, il risultato si puo' sopprimere con il motivo.
+"""
+titolo_en = "Secret read into an environment variable instead of from a file"
+significa_en = """
+A container receives a Secret as an environment variable (valueFrom.secretKeyRef). The value is not in the
+manifest, but it reaches the program in the least private way.
+"""
+perche_en = """
+Environment variables easily end up where they should not: in error logs, in the reports of crash-collecting tools,
+in child processes the program starts. A mounted file is read only when needed, and Kubernetes updates it if the
+Secret changes.
+"""
+correggi_en = """
+Mount the Secret as a volume and have the program read the file. If the program only accepts environment variables
+and cannot be changed, the finding can be suppressed with the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -499,6 +700,22 @@ dove gira il pod (opzione allowed-unsafe-sysctls del kubelet), sapendo il rischi
 motivo. kube-linter segnala tutti i net.*, anche i pochi che Kubernetes considera sicuri (per esempio
 net.ipv4.ip_local_port_range): per quelli il risultato si puo' sopprimere con il motivo.
 """
+titolo_en = "Unsafe kernel parameters changed by the pod"
+significa_en = """
+The pod changes kernel parameters (securityContext.sysctls) that Kubernetes considers unsafe: kube-linter reports
+those starting with kernel.msg, kernel.sem, kernel.shm, fs.mqueue. and net.
+"""
+perche_en = """
+Kubernetes considers them unsafe because they can affect the other pods on the same node or the node itself: a
+wrong value can break networking or memory. That is why the kubelet refuses them, unless the administrator has
+allowed them on purpose, and the pod does not start.
+"""
+correggi_en = """
+Remove the parameter from the pod. If it is really needed, the cluster administrator must allow it on the nodes
+where the pod runs (the kubelet's allowed-unsafe-sysctls option), knowing the risk: then an annotation with the
+reason. kube-linter reports all net.* parameters, even the few that Kubernetes considers safe (for example
+net.ipv4.ip_local_port_range): for those the finding can be suppressed with the reason.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 # spec del pod
@@ -529,6 +746,19 @@ correggi = """
 Togliere procMount (o metterlo a Default). Unmasked serve solo in casi particolari, come container che
 avviano altri container al loro interno: allora annotazione con il motivo.
 """
+titolo_en = "/proc mounted without its protections"
+significa_en = """
+A container has securityContext.procMount: Unmasked: it sees /proc without the hidden and read-only parts the
+container engine usually applies.
+"""
+perche_en = """
+Those parts of /proc give information about the node and some commands to the kernel: without the protection, a
+compromised container has more ways to break out to the node.
+"""
+correggi_en = """
+Remove procMount (or set it to Default). Unmasked is only needed in special cases, such as containers that start
+other containers inside them: then an annotation with the reason.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -557,6 +787,18 @@ del nodo e degli altri container che ci girano.
 """
 correggi = """
 Mettere allowPrivilegedContainer: false e permettere solo le capability che servono con allowedCapabilities.
+"""
+titolo_en = "SecurityContextConstraints that allow privileged containers (OpenShift)"
+significa_en = """
+An OpenShift SecurityContextConstraints has allowPrivilegedContainer: true: the pods it applies to can run as
+privileged containers.
+"""
+perche_en = """
+A privileged container has almost all of root's powers on the node: whoever compromises it takes over the node and
+the other containers running on it.
+"""
+correggi_en = """
+Set allowPrivilegedContainer: false and allow only the capabilities needed with allowedCapabilities.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -588,6 +830,21 @@ correggi = """
 Nel securityContext del pod o del container mettere runAsNonRoot: true e runAsUser e runAsGroup con un
 numero diverso da 0. Se l'immagine e' pensata per root (scrive in cartelle di sistema), va adattata: nel
 Dockerfile, USER con un numero e le cartelle di lavoro scrivibili da quell'utente.
+"""
+titolo_en = "Container that can run as root"
+significa_en = """
+The container has neither runAsNonRoot: true nor a runAsUser other than 0, so it runs as the user the image chooses
+(often root); or it has runAsGroup: 0, root's group.
+"""
+perche_en = """
+Usually root inside the container is the same root user as on the node, just fenced in: if the fence has a weak
+spot (a kernel flaw, a mounted file), whoever controls the container gets out already as root. And the compromised
+program can change everything inside.
+"""
+correggi_en = """
+In the pod's or the container's securityContext set runAsNonRoot: true and runAsUser and runAsGroup to a number
+other than 0. If the image is designed for root (it writes to system folders), it has to be adapted: in the
+Dockerfile, USER with a number and working folders writable by that user.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -621,6 +878,19 @@ correggi = """
 Mettere readOnlyRootFilesystem: true e dare un volume emptyDir alle cartelle in cui il programma deve
 scrivere davvero (/tmp, cache).
 """
+titolo_en = "Writable container filesystem"
+significa_en = """
+The container does not have readOnlyRootFilesystem: true: the program (and whoever controls it) can write anywhere
+in the container's files.
+"""
+perche_en = """
+Whoever gets into the container can download and run programs, or modify the application's files. With a read-only
+filesystem the files stay those of the image and an attack has fewer footholds.
+"""
+correggi_en = """
+Set readOnlyRootFilesystem: true and give an emptyDir volume to the folders where the program really has to write
+(/tmp, cache).
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -653,6 +923,19 @@ correggi = """
 Indicare una versione precisa (nginx:1.27.3); ancora meglio aggiungere l'impronta dell'immagine
 (nginx:1.27.3@sha256:...), che non puo' cambiare. Aggiornarla di proposito, per esempio con Renovate.
 """
+titolo_en = "Image without a version or with the latest tag"
+significa_en = """
+A container uses an image with the latest tag, or with no tag at all (which means latest).
+"""
+perche_en = """
+latest changes every time the authors publish: the same manifest starts one program today and another tomorrow. A
+new version with a flaw (or compromised) enters the cluster at the first pod restart, and you no longer know which
+version is running or how to go back.
+"""
+correggi_en = """
+Specify a precise version (nginx:1.27.3); better still add the image's digest (nginx:1.27.3@sha256:...), which
+cannot change. Update it on purpose, for example with Renovate.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -678,6 +961,19 @@ Dentro il cluster non serve: la porta che vedono gli altri la decide il Service.
 correggi = """
 Far ascoltare il programma su una porta alta (per esempio 8080) e lasciare al Service la porta 80
 (port: 80, targetPort: 8080).
+"""
+titolo_en = "Port below 1024 inside the container"
+significa_en = """
+A container declares a port between 1 and 1023 (for example 80 or 443). These are the "privileged" ports: to listen
+on them, many systems require root or a dedicated capability.
+"""
+perche_en = """
+To use that port the container often ends up running as root or with more powers than necessary. Inside the cluster
+it is not needed: the port others see is decided by the Service.
+"""
+correggi_en = """
+Have the program listen on a high port (for example 8080) and leave port 80 to the Service (port: 80, targetPort:
+8080).
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -707,6 +1003,19 @@ correggi = """
 Togliere il server SSH dall'immagine e la porta dal manifest. Se il container e' davvero un server SSH (un
 bastion, un server git), soppressione con il motivo.
 """
+titolo_en = "Port 22 (SSH) exposed by the container"
+significa_en = """
+A container declares port 22 with the TCP protocol, the SSH port.
+"""
+perche_en = """
+An SSH server inside a container is one more entry point to protect (passwords, keys), and it is almost never
+needed: to get into a container there are kubectl exec and kubectl debug. If instead another service runs on 22, it
+confuses whoever monitors the network.
+"""
+correggi_en = """
+Remove the SSH server from the image and the port from the manifest. If the container really is an SSH server (a
+bastion, a git server), a suppression with the reason.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -734,6 +1043,18 @@ strumenti come ping.
 """
 correggi = """
 Togliere tutte le capability (drop: ["ALL"]) e aggiungere solo quelle che servono davvero.
+"""
+titolo_en = "The container does not drop the NET_RAW capability"
+significa_en = """
+The container has a capabilities section that does not drop NET_RAW (nor ALL). NET_RAW allows building network
+packets by hand, and container engines usually grant it by default.
+"""
+perche_en = """
+With NET_RAW a compromised container can forge packets towards the other pods on the same node (for example to
+divert their traffic) or explore the network. Almost no program needs it, apart from tools like ping.
+"""
+correggi_en = """
+Drop all capabilities (drop: ["ALL"]) and add only those really needed.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -765,6 +1086,19 @@ correggi = """
 Se il programma non parla con l'API di Kubernetes, mettere automountServiceAccountToken: false. Se ci
 parla, creare un service account dedicato con solo i permessi che servono.
 """
+titolo_en = "Pod with the default service account"
+significa_en = """
+The pod does not specify a serviceAccountName (or specifies default), so it uses the namespace's default service
+account, and its token for talking to Kubernetes is mounted in the pod.
+"""
+perche_en = """
+All the pods in the namespace share the same identity: if someone grants a permission to the default service
+account, every pod gets it. A compromised pod finds the token ready to call the cluster's API.
+"""
+correggi_en = """
+If the program does not talk to the Kubernetes API, set automountServiceAccountToken: false. If it does, create a
+dedicated service account with only the permissions needed.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 # spec del pod: nessun serviceAccountName, quindi "default"
@@ -793,6 +1127,19 @@ Internet, di solito senza cifratura e senza un controllo di accesso davanti.
 correggi = """
 Usare il tipo ClusterIP (quello predefinito) e, per cio' che deve essere pubblico, un Ingress o un Gateway
 con TLS. Se il servizio deve essere pubblico proprio con un load balancer, soppressione con il motivo.
+"""
+titolo_en = "Service reachable from outside the cluster"
+significa_en = """
+A Service is of type NodePort or LoadBalancer: it is reachable from outside the cluster, on a port of every node or
+on a load balancer address, often public.
+"""
+perche_en = """
+Services meant for internal use (databases, admin panels, metrics) become reachable from the Internet, usually
+without encryption and without access control in front.
+"""
+correggi_en = """
+Use the ClusterIP type (the default) and, for what must be public, an Ingress or a Gateway with TLS. If the service
+really must be public through a load balancer, a suppression with the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -829,6 +1176,19 @@ Aggiungere una NetworkPolicy che selezioni i pod e permetta solo il traffico che
 plugin di rete del cluster le applica. kube-linter vede solo i file analizzati: se le NetworkPolicy stanno
 in un altro progetto, il risultato si puo' sopprimere con il motivo.
 """
+titolo_en = "Pod without a NetworkPolicy"
+significa_en = """
+No NetworkPolicy among the analyzed manifests selects this object's pods (same namespace, matching labels).
+"""
+perche_en = """
+Without a NetworkPolicy every pod in the cluster can connect to this one, and this one to all of them: a
+compromised pod reaches everywhere, databases included.
+"""
+correggi_en = """
+Add a NetworkPolicy that selects the pods and allows only the traffic needed. It only works if the cluster's
+network plugin enforces them. kube-linter only sees the analyzed files: if the NetworkPolicies live in another
+project, the finding can be suppressed with the reason.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 # Deployment con i pod etichettati app: api, nessuna NetworkPolicy
@@ -862,6 +1222,19 @@ un'etichetta e' scritta in modo diverso nel Service e nel Deployment.
 correggi = """
 Allineare il selector del Service alle etichette dei pod (spec.template.metadata.labels del Deployment). Se
 i pod vengono da un altro progetto, o il Service e' senza selector apposta, soppressione con il motivo.
+"""
+titolo_en = "Service that leads to no pod"
+significa_en = """
+A Service's selector does not match the labels of any pod among the analyzed manifests, or the Service has no
+selector.
+"""
+perche_en = """
+The Service sends traffic to nobody: whoever calls it gets connection errors. Usually a label is written
+differently in the Service and in the Deployment.
+"""
+correggi_en = """
+Align the Service's selector with the pods' labels (the Deployment's spec.template.metadata.labels). If the pods
+come from another project, or the Service has no selector on purpose, a suppression with the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -898,6 +1271,17 @@ Kubernetes rifiuta l'oggetto (selector does not match template labels): il deplo
 """
 correggi = """
 Mettere in spec.template.metadata.labels le stesse etichette di spec.selector.matchLabels.
+"""
+titolo_en = "Selector that does not match the pods' labels"
+significa_en = """
+The selector of a Deployment (or another object that creates pods) does not match the labels of its pod template,
+or is missing.
+"""
+perche_en = """
+Kubernetes rejects the object (selector does not match template labels): the deploy fails.
+"""
+correggi_en = """
+Put the same labels as spec.selector.matchLabels in spec.template.metadata.labels.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -938,6 +1322,19 @@ Aggiungere topologySpreadConstraints (o podAntiAffinity) con topologyKey kuberne
 etichette dei pod. Su un cluster con un solo nodo (per esempio in locale) non serve: soppressione con il
 motivo.
 """
+titolo_en = "Replicas that can all end up on the same node"
+significa_en = """
+An object with at least two replicas does not ask Kubernetes to spread them over different nodes (with
+podAntiAffinity or topologySpreadConstraints on the kubernetes.io/hostname key).
+"""
+perche_en = """
+All the copies can end up on the same node: if that node stops (failure, update), the service stops entirely, even
+with three replicas.
+"""
+correggi_en = """
+Add topologySpreadConstraints (or podAntiAffinity) with topologyKey kubernetes.io/hostname and the pods' labels. On
+a single-node cluster (for example locally) it is not needed: a suppression with the reason.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 spec:
@@ -973,6 +1370,17 @@ correggi = """
 Indicare resources.requests.cpu con un valore misurato (100m = un decimo di CPU). Il limite di CPU e'
 facoltativo.
 """
+titolo_en = "Container without a CPU request"
+significa_en = """
+The container does not state how much CPU it needs (resources.requests.cpu).
+"""
+perche_en = """
+Kubernetes does not know how much CPU to reserve for it: it can place it on an already full node, and when CPU is
+scarce the container gets very little computing time and the service slows down until it stops responding.
+"""
+correggi_en = """
+Set resources.requests.cpu with a measured value (100m = a tenth of a CPU). The CPU limit is optional.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -1001,6 +1409,18 @@ supera (OOMKilled), che poi viene riavviato.
 correggi = """
 Indicare resources.limits.memory, e di solito anche resources.requests.memory con lo stesso valore, misurati
 sul consumo reale del programma.
+"""
+titolo_en = "Container without a memory limit"
+significa_en = """
+The container does not state the maximum memory it can use (resources.limits.memory).
+"""
+perche_en = """
+A program with a memory leak, or a spike, can consume all of the node's RAM: the system starts killing processes,
+other pods' too. With a limit, only the container that exceeds it stops (OOMKilled), and it is then restarted.
+"""
+correggi_en = """
+Set resources.limits.memory, and usually resources.requests.memory to the same value too, measured on the program's
+real consumption.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -1031,6 +1451,19 @@ giusta ma solo non dichiarata, basta dichiararla.
 correggi = """
 Dichiarare la porta in ports (meglio con un nome, da usare anche nel controllo), oppure correggere la porta
 del controllo.
+"""
+titolo_en = "Health check on a port the container does not declare"
+significa_en = """
+The container's health check (livenessProbe, readinessProbe or startupProbe) uses a port that does not appear among
+the ports declared by the container, neither by number nor by name.
+"""
+perche_en = """
+If the port is wrong, the check always fails: Kubernetes restarts the container over and over (liveness), never
+sends it traffic (readiness) or never considers it started (startup). If the port is right but just not declared,
+declaring it is enough.
+"""
+correggi_en = """
+Declare the port in ports (better with a name, to use in the check too), or fix the check's port.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -1065,6 +1498,19 @@ correggi = """
 Accorciare o correggere il nome (metriche invece di metriche_prometheus) e usare lo stesso nome nel Service
 e nei controlli di salute.
 """
+titolo_en = "Invalid port name or number"
+significa_en = """
+The name of a container port, or a Service's targetPort, does not follow Kubernetes' rules: a name must have at
+most 15 characters, only lowercase letters, digits and hyphens (at least one letter, no double hyphens or hyphens
+at the start and end); a number must be between 1 and 65535.
+"""
+perche_en = """
+The cluster rejects the manifest at deploy time, with a validation error.
+"""
+correggi_en = """
+Shorten or fix the name (metrics instead of metrics_prometheus) and use the same name in the Service and in the
+health checks.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 containers:
@@ -1090,6 +1536,17 @@ effetto. Di solito e' un copia e incolla o un valore aggiunto senza togliere il 
 """
 correggi = """
 Tenere una sola voce per ogni variabile, con il valore giusto.
+"""
+titolo_en = "Repeated environment variable"
+significa_en = """
+In the same container the same environment variable appears twice in the env list.
+"""
+perche_en = """
+Only one counts, and it is not necessarily the one intended: whoever changes the first value sees no effect.
+Usually it is a copy and paste or a value added without removing the old one.
+"""
+correggi_en = """
+Keep a single entry for each variable, with the right value.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -1121,6 +1578,17 @@ vale: il pod puo' girare con un'identita' diversa da quella voluta.
 correggi = """
 Usare solo serviceAccountName.
 """
+titolo_en = "Deprecated serviceAccount field"
+significa_en = """
+The pod uses the old serviceAccount field instead of serviceAccountName, or uses both with different values.
+"""
+perche_en = """
+The old field may disappear in future versions; and when the two fields do not match it is unclear which one
+applies: the pod may run with an identity different from the intended one.
+"""
+correggi_en = """
+Use only serviceAccountName.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 # spec del pod
@@ -1149,6 +1617,18 @@ eventi dicono serviceaccount not found.
 correggi = """
 Aggiungere il ServiceAccount ai manifest, oppure correggere il nome. Se viene creato altrove (da un altro
 chart, a mano), soppressione con il motivo.
+"""
+titolo_en = "Service account that does not exist"
+significa_en = """
+The pod specifies a serviceAccountName that is not defined among the analyzed manifests (in the same namespace).
+"""
+perche_en = """
+Kubernetes does not create the pods until the service account exists: the Deployment stays without pods and the
+events say serviceaccount not found.
+"""
+correggi_en = """
+Add the ServiceAccount to the manifests, or fix the name. If it is created elsewhere (by another chart, by hand), a
+suppression with the reason.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -1181,6 +1661,19 @@ Usare apps/v1 per Deployment, DaemonSet e ReplicaSet, networking.k8s.io/v1 per I
 apps/v1 il selector e' obbligatorio, e Ingress v1 scrive il backend in un altro modo: controllare la
 documentazione della nuova versione.
 """
+titolo_en = "Removed Kubernetes API version (extensions/v1beta1)"
+significa_en = """
+An object uses an API version of the extensions group (extensions/v1beta1), which Kubernetes removed years ago:
+from 1.16 for Deployment, DaemonSet, ReplicaSet and NetworkPolicy, from 1.22 for Ingress.
+"""
+perche_en = """
+Today's clusters reject the manifest: the deploy fails.
+"""
+correggi_en = """
+Use apps/v1 for Deployment, DaemonSet and ReplicaSet, networking.k8s.io/v1 for Ingress and NetworkPolicy. In
+apps/v1 the selector is required, and Ingress v1 writes the backend differently: check the documentation of the new
+version.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 apiVersion: extensions/v1beta1
@@ -1209,6 +1702,19 @@ sempre, e gli aggiornamenti automatici dei nodi si fermano.
 correggi = """
 Permettere di fermare almeno un pod alla volta: maxUnavailable: 1, oppure minAvailable minore del numero di
 repliche.
+"""
+titolo_en = "PodDisruptionBudget that never allows moving the pods"
+significa_en = """
+A PodDisruptionBudget lets no pod be stopped: maxUnavailable: 0, or minAvailable equal to or greater than the
+number of replicas (or 100%).
+"""
+perche_en = """
+Cluster maintenance stays blocked: draining a node to update it (kubectl drain) waits forever, and automatic node
+updates stop.
+"""
+correggi_en = """
+Allow at least one pod at a time to be stopped: maxUnavailable: 1, or minAvailable lower than the number of
+replicas.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -1243,6 +1749,19 @@ correggi = """
 Aggiungere unhealthyPodEvictionPolicy: AlwaysAllow, cosi' i pod che non funzionano si possono spostare
 sempre (nelle versioni di Kubernetes che conoscono il campo).
 """
+titolo_en = "PodDisruptionBudget without unhealthyPodEvictionPolicy"
+significa_en = """
+A PodDisruptionBudget does not specify unhealthyPodEvictionPolicy, so the default behaviour applies: pods that are
+not ready can be moved only if the budget allows it.
+"""
+perche_en = """
+If some pods are stuck (they never become ready), the budget is never met and even those broken pods cannot be
+moved: draining a node stays blocked for no reason.
+"""
+correggi_en = """
+Add unhealthyPodEvictionPolicy: AlwaysAllow, so pods that do not work can always be moved (in the Kubernetes
+versions that know the field).
+"""
 linguaggio = "yaml"
 sbagliato = '''
 apiVersion: policy/v1
@@ -1276,6 +1795,20 @@ piu' stretta e i Job spariscono prima del previsto.
 correggi = """
 Nei Job a se' stanti aggiungere ttlSecondsAfterFinished (per esempio 86400, un giorno). Nei CronJob
 toglierlo e usare i limiti della cronologia.
+"""
+titolo_en = "Job without automatic cleanup (or CronJob with a conflicting cleanup)"
+significa_en = """
+A standalone Job does not specify ttlSecondsAfterFinished, that is how long after finishing to delete it; or a
+CronJob specifies it in its Jobs' template.
+"""
+perche_en = """
+Finished Jobs, with their pods, stay in the cluster forever and pile up. In a CronJob, instead, cleanup is already
+done by successfulJobsHistoryLimit and failedJobsHistoryLimit: with both, the stricter rule wins and the Jobs
+disappear sooner than expected.
+"""
+correggi_en = """
+In standalone Jobs add ttlSecondsAfterFinished (for example 86400, one day). In CronJobs remove it and use the
+history limits.
 """
 linguaggio = "yaml"
 sbagliato = '''

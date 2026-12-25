@@ -20,6 +20,23 @@ correggi = """
 Elencare i siti che possono chiamare il server con le credenziali (di solito solo il proprio frontend, con
 l'indirizzo esatto). Se l'API e' pubblica e non usa cookie ne' login, togliere le credenziali e lasciare *.
 """
+titolo_en = "CORS accepts any site together with credentials"
+significa_en = """
+The server tells the browser that any site may call it (origin * or the caller's origin echoed back as is) and at
+the same time allows credentials (cookies, Authorization header). TCV recognizes this in Express cors, Flask-CORS,
+FastAPI and Starlette CORSMiddleware, django-cors-headers and in Access-Control-* headers written by hand. With
+origin "*" and credentials: true in Express cors() the severity is medium: the browser rejects that combination,
+but the quick way to make it work (origin: true) opens everything.
+"""
+perche_en = """
+Any page, opened by the person while logged into your service (a link in an email, a site visited by chance), can
+call your APIs with the person's cookies and read the answers: their data, their profile, and it can also change
+them. It is as if the browser trusted every site in the world.
+"""
+correggi_en = """
+List the sites that may call the server with credentials (usually only your own frontend, with the exact address).
+If the API is public and uses neither cookies nor login, remove the credentials and keep *.
+"""
 linguaggio = "python"
 sbagliato = '''
 app.add_middleware(
@@ -51,6 +68,20 @@ correggi = """
 Se il server ha dati riservati, elencare i siti ammessi. Se e' davvero un'API pubblica, si puo' lasciare cosi'
 con una soppressione motivata ("API pubblica, nessun dato riservato").
 """
+titolo_en = "CORS open to every site"
+significa_en = """
+The server allows any site to call it from the browser (origin *), without credentials. For example Express cors()
+without options, or Flask-CORS without the list of origins.
+"""
+perche_en = """
+For a public API without login that is fine. If instead the server answers with private data while recognizing the
+caller in other ways (internal network address, a token saved in the page and added by hand), any site the person
+opens can read it.
+"""
+correggi_en = """
+If the server has private data, list the allowed sites. If it really is a public API, it can stay as it is with a
+justified suppression ("public API, no private data").
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const cors = require("cors");
@@ -77,6 +108,21 @@ correggi = """
 Impostare HttpOnly e Secure su tutti i cookie di accesso, e SameSite Lax (o Strict). In sviluppo su http
 locale Secure si puo' legare a una variabile (secure: produzione), non spegnere del tutto.
 """
+titolo_en = "Session cookie without HttpOnly or without Secure"
+significa_en = """
+The program sets a cookie with a login-cookie name (session, token, auth, jwt, login, user...) without HttpOnly or
+without Secure, or with SameSite=None. Medium severity if HttpOnly is missing, low for the rest.
+"""
+perche_en = """
+Without HttpOnly the page's scripts can read the cookie: a single text shown without protection (an XSS) is enough
+to steal the session and log in as the person. Without Secure the cookie also travels over http, readable by anyone
+on the same network (a public Wi-Fi). With SameSite=None the cookie is also sent with requests made by other sites
+(CSRF).
+"""
+correggi_en = """
+Set HttpOnly and Secure on all login cookies, and SameSite Lax (or Strict). In development over local http, Secure
+can be tied to a variable (secure: production), not switched off entirely.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 res.cookie("sessione", idSessione);
@@ -100,6 +146,21 @@ correggi = """
 Verificare sempre la firma con la chiave e l'elenco degli algoritmi ammessi: jwt.decode(token, chiave,
 algorithms=["HS256"]) in Python, jwt.verify(token, chiave) in JavaScript. decode senza verifica va bene solo per
 leggere dati che non decidono niente (per esempio mostrare la data di scadenza).
+"""
+titolo_en = "JWT read without checking the signature"
+significa_en = """
+The code reads a JWT without verifying its signature: in Python jwt.decode with options={"verify_signature": False}
+or verify=False (high severity); in JavaScript jsonwebtoken.decode in a file with no jwt.verify anywhere (medium
+severity).
+"""
+perche_en = """
+The signature is the only thing proving the token was made by your server. Without checking it, anyone can write
+themselves a token with whatever data they want (another user's id, "admin": true) and the program accepts it.
+"""
+correggi_en = """
+Always verify the signature with the key and the list of allowed algorithms: jwt.decode(token, key,
+algorithms=["HS256"]) in Python, jwt.verify(token, key) in JavaScript. decode without verification is fine only for
+reading data that decides nothing (for example showing the expiry date).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -125,6 +186,19 @@ correggi = """
 Usare un algoritmo con firma (HS256 con una chiave segreta lunga, oppure RS256 o ES256 con una coppia di chiavi)
 e, quando si legge il token, elencare solo quell'algoritmo.
 """
+titolo_en = "JWT with the none algorithm"
+significa_en = """
+A JWT is created or accepted with the "none" algorithm (jwt.encode, jwt.decode, jwt.sign, jwt.verify): "none" means
+an unsigned token.
+"""
+perche_en = """
+Anyone can write an unsigned token, with whatever data they want. If the server accepts none, an attacker removes
+the signature from a token, changes the user and the server takes it at face value.
+"""
+correggi_en = """
+Use a signing algorithm (HS256 with a long secret key, or RS256 or ES256 with a key pair) and, when reading the
+token, list only that algorithm.
+"""
 linguaggio = "python"
 sbagliato = '''
 token = jwt.encode({"sub": utente}, None, algorithm="none")
@@ -146,6 +220,19 @@ altre librerie no.
 """
 correggi = """
 Passare sempre l'elenco con il solo algoritmo usato dal server, per esempio algorithms=["HS256"].
+"""
+titolo_en = "jwt.decode without the list of algorithms"
+significa_en = """
+In Python jwt.decode receives the key but not algorithms=[...]: it does not say which signing algorithms it
+accepts.
+"""
+perche_en = """
+Without the list the library trusts the algorithm written in the token itself, that is, what the sender decides.
+With the libraries and versions that allow it, a token signed with the public key used as a secret, or with none,
+passes as valid. Recent versions of PyJWT reject the call without algorithms, but other libraries do not.
+"""
+correggi_en = """
+Always pass the list with only the algorithm the server uses, for example algorithms=["HS256"].
 """
 linguaggio = "python"
 sbagliato = '''
@@ -171,6 +258,21 @@ Leggere la chiave da una variabile d'ambiente o da un archivio di segreti, gener
 python -c "import secrets; print(secrets.token_urlsafe(48))") e cambiarla: quella scritta nel codice va
 considerata gia' nota. Cambiandola, i token emessi prima smettono di valere.
 """
+titolo_en = "JWT key written in the code"
+significa_en = """
+The key the server uses to sign or verify JWTs is a text written in the code (in jwt.encode, jwt.decode, jwt.sign,
+jwt.verify, also through a constant). The message says whether it is also short or easy to guess ("secret",
+"changeme"...).
+"""
+perche_en = """
+Whoever reads the code (the repository, a backup, the distributed program) knows the key and can sign valid tokens
+for any user, administrators included, without a password.
+"""
+correggi_en = """
+Read the key from an environment variable or a secrets store, generate it long and random (for example python -c
+"import secrets; print(secrets.token_urlsafe(48))") and change it: the one written in the code must be considered
+already known. When you change it, tokens issued before stop being valid.
+"""
 linguaggio = "python"
 sbagliato = '''
 token = jwt.encode({"sub": utente}, "segreto123", algorithm="HS256")
@@ -191,6 +293,18 @@ Ignorandola, un token rubato vale per sempre, finche' non si cambia la chiave pe
 correggi = """
 Togliere ignoreExpiration, dare ai token una scadenza breve (expiresIn) e, se serve restare collegati a lungo,
 usare un token di rinnovo che si puo' revocare.
+"""
+titolo_en = "jwt.verify ignores the token's expiry"
+significa_en = """
+In JavaScript jwt.verify is called with ignoreExpiration: true: the server also accepts expired tokens.
+"""
+perche_en = """
+Expiry limits the damage of a stolen token (from a log, a shared computer, an insecure network). By ignoring it, a
+stolen token is valid forever, until the key is changed for everyone.
+"""
+correggi_en = """
+Remove ignoreExpiration, give tokens a short expiry (expiresIn) and, if users need to stay logged in for long, use
+a refresh token that can be revoked.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -214,6 +328,19 @@ nelle versioni recenti proprio per questo.
 correggi = """
 Usare il JSONSerializer predefinito (basta togliere l'impostazione) e salvare nella sessione solo dati semplici
 (testi, numeri, liste).
+"""
+titolo_en = "Django sessions saved with pickle"
+significa_en = """
+In the Django settings SESSION_SERIALIZER is PickleSerializer: the session data is turned into bytes with pickle.
+"""
+perche_en = """
+pickle can run code when it reads the data back. If the SECRET_KEY leaks (or with sessions stored in signed
+cookies), whoever knows it prepares a session that runs commands on the server. Django removed this serializer in
+recent versions precisely for this reason.
+"""
+correggi_en = """
+Use the default JSONSerializer (just remove the setting) and store only simple data in the session (strings,
+numbers, lists).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -242,6 +369,23 @@ Lasciare HttpOnly attivo (e' il valore predefinito: basta togliere l'impostazion
 produzione e SameSite Lax. Se Secure e' spento solo per lo sviluppo su http locale, legarlo a una variabile
 d'ambiente invece di scriverlo False.
 """
+titolo_en = "Insecure session cookie settings"
+significa_en = """
+The session settings turn off a protection: SESSION_COOKIE_HTTPONLY or REMEMBER_COOKIE_HTTPONLY set to False
+(medium severity), SESSION_COOKIE_SECURE, CSRF_COOKIE_SECURE or REMEMBER_COOKIE_SECURE set to False,
+SESSION_COOKIE_SAMESITE set to None (low) in Flask or Django; express-session or cookie-session with httpOnly:
+false (medium) or secure: false (low); or Django production settings (DEBUG = False) without SESSION_COOKIE_SECURE
+= True in any project file (low).
+"""
+perche_en = """
+Without HttpOnly a script in the page (an XSS) reads the session cookie and steals the login. Without Secure the
+cookie also travels over http and anyone on the same network can read it. With SameSite None the cookie is also
+sent with requests made by other sites.
+"""
+correggi_en = """
+Leave HttpOnly on (it is the default: just remove the setting), turn on Secure in production and SameSite Lax. If
+Secure is off only for development over local http, tie it to an environment variable instead of writing False.
+"""
 linguaggio = "python"
 sbagliato = '''
 SESSION_COOKIE_HTTPONLY = False
@@ -266,6 +410,19 @@ leggono tutti quelli che hanno il repository o un suo backup.
 correggi = """
 Leggere il segreto da una variabile d'ambiente, generarlo lungo e casuale e cambiarlo: quello scritto nel codice
 va considerato gia' noto. Cambiandolo, le sessioni aperte si chiudono.
+"""
+titolo_en = "Session secret written in the code"
+significa_en = """
+The secret express-session or cookie-session uses to sign the session cookie is a text written in the code (secret
+or keys option).
+"""
+perche_en = """
+Whoever knows the secret signs valid session cookies: they log in as any user without a password. Everyone who has
+the repository or a backup of it can read the code.
+"""
+correggi_en = """
+Read the secret from an environment variable, generate it long and random and change it: the one written in the
+code must be considered already known. When you change it, open sessions are closed.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -293,6 +450,22 @@ Accettare solo percorsi interni (che cominciano con una sola /, non con // ne' c
 indirizzi ammessi; in tutti gli altri casi mandare alla pagina principale. TCV non segnala il redirect se subito
 prima c'e' un controllo della destinazione (startsWith("/"), confronto dell'host, un elenco con includes o has,
 una funzione con safe, valid o allowed nel nome).
+"""
+titolo_en = "Redirect to an address chosen by the requester"
+significa_en = """
+In JavaScript the server (res.redirect, NextResponse.redirect) or the page (location.href, location.assign) sends
+the person to an address taken from the request (req.query, req.body, req.params, searchParams.get), without
+checking it first. For Python the same problem is reported by the flow tool.
+"""
+perche_en = """
+A link to your site, which therefore looks trustworthy, takes the person to an attacker's site: usually a copy of
+the login page to steal the password. In the page, a javascript: address also runs code.
+"""
+correggi_en = """
+Accept only internal paths (starting with a single /, not with // or /\\) or a list of allowed addresses; in every
+other case send to the home page. TCV does not report the redirect if right before it there is a check of the
+destination (startsWith("/"), a host comparison, a list with includes or has, a function with safe, valid or
+allowed in its name).
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -326,6 +499,22 @@ correggi = """
 Aggiungere alla route lo stesso controllo usato dalle altre. Se la route deve essere pubblica, scriverlo con
 una soppressione motivata. Se il server ascolta solo su questo computer (127.0.0.1) la nota informativa si puo'
 ignorare.
+"""
+titolo_en = "Route that changes data without checking who is calling"
+significa_en = """
+A POST, PUT, PATCH or DELETE route (FastAPI, Flask or Express) changes data without the user check that other
+routes of the same app use (a dependency like Depends(get_current_user), a login_required decorator, an
+authentication middleware): medium severity. If the app never checks who is calling, TCV writes a single
+informational note with the number of routes. Routes that look public by name (login, signup, webhook, password
+reset...) do not count.
+"""
+perche_en = """
+Anyone who can reach the server can use that route: delete, change or create data without being logged in. It often
+happens when adding a new route by copying an example and forgetting the check the others have.
+"""
+correggi_en = """
+Add to the route the same check the others use. If the route must be public, say so with a justified suppression.
+If the server only listens on this computer (127.0.0.1) the informational note can be ignored.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -367,6 +556,25 @@ Dopo float() controllare con math.isfinite e rispondere 400 se non lo e'. In Fas
 allow_inf_nan=False nel Field, nel Query o Path, oppure model_config = ConfigDict(allow_inf_nan=False) per tutto
 il modello.
 """
+titolo_en = "Floating-point numbers from the request that accept nan and inf"
+significa_en = """
+A value coming from a request becomes a floating-point number without rejecting nan and inf: float() on the JSON
+body or parameters, a float parameter of a FastAPI route, or a float field of a Pydantic model that a route
+receives, without allow_inf_nan=False. TCV also follows the request data into the functions of the same file that
+the route passes it to.
+"""
+perche_en = """
+float("nan") and float("inf") are valid, and JSON read by Python also accepts NaN and Infinity written that way. A
+NaN makes every comparison false: a check "if the amount exceeds the maximum, reject" lets it through, and then the
+NaN enters totals, averages, risk and saved data. With inf a limit no longer does anything. Usually the damage is a
+meaningless result for whoever sent the value; it becomes serious if the number decides an amount, a permission or
+a limit.
+"""
+correggi_en = """
+After float() check with math.isfinite and answer 400 if it is not finite. In FastAPI and Pydantic put
+allow_inf_nan=False in the Field, in Query or Path, or model_config = ConfigDict(allow_inf_nan=False) for the whole
+model.
+"""
 linguaggio = "python"
 sbagliato = '''
 @app.post("/api/proiezione")
@@ -399,6 +607,21 @@ correggi = """
 Usare per la risposta un modello separato che ha solo i campi da mostrare (UserOut senza la password), oppure
 Field(exclude=True) sul campo, oppure il tipo SecretStr. In Django REST Framework elencare i campi in fields, o
 mettere exclude = ["password"].
+"""
+titolo_en = "Password or hash returned in the API response"
+significa_en = """
+A FastAPI route returns a model (response_model or return type) that has a password, password hash, salt or private
+key field, even inherited or inside another model; or a Django REST Framework ModelSerializer shows all the fields
+(fields = "__all__") of the user model.
+"""
+perche_en = """
+The field ends up in the JSON that reaches the browser, the proxy logs and anyone who calls the API. A password
+hash can be guessed offline, with no limit on attempts; a plain-text password or key can be used right away.
+"""
+correggi_en = """
+Use a separate model for the response with only the fields to show (UserOut without the password), or
+Field(exclude=True) on the field, or the SecretStr type. In Django REST Framework list the fields in fields, or set
+exclude = ["password"].
 """
 linguaggio = "python"
 sbagliato = '''

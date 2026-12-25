@@ -19,6 +19,20 @@ correggi = """
 Sostituire import * con l'elenco dei nomi usati (from modulo import a, b, c). Correggendo l'import spariscono
 insieme tutte le segnalazioni di quel file.
 """
+titolo_en = "Name that may come from a * import"
+significa_en = """
+The file uses a name (a function, a variable, a class) that is not defined in the file and might come from a from
+module import *. Ruff cannot know whether it really exists, and reports it on every use.
+"""
+perche_en = """
+With import * you cannot see where a name comes from: if the module changes or the name is renamed, the program
+only stops when it reaches that line (NameError), and two modules with the same names silently cover each other. If
+the name really exists the program works: it is more a clarity problem than a sure defect.
+"""
+correggi_en = """
+Replace import * with the list of names used (from module import a, b, c). Fixing the import makes all the warnings
+in that file go away at once.
+"""
 linguaggio = "python"
 sbagliato = '''
 from verifiche import *
@@ -46,6 +60,20 @@ Togliere l'import. Se serve a riesportare il nome (in __init__.py), elencarlo in
 from modulo import nome as nome. Se l'import serve per un effetto collaterale (per esempio registra qualcosa),
 lasciarlo e segnarlo con il motivo (# tcv: ignore[F401] seguito dal motivo).
 """
+titolo_en = "Import never used"
+significa_en = """
+The file imports a module or a name that it then never uses.
+"""
+perche_en = """
+It is usually a leftover of changed code: it slows down startup, confuses readers and sometimes hides a mistake
+(you meant to use that name and used another one instead). In an __init__.py, however, imports are often there to
+make names available to whoever uses the package: there it is not an error.
+"""
+correggi_en = """
+Remove the import. If it is there to re-export the name (in __init__.py), list it in __all__ or write it as from
+module import name as name. If the import is there for a side effect (for example it registers something), keep it
+and mark it with the reason (# tcv: ignore[F401] followed by the reason).
+"""
 linguaggio = "python"
 sbagliato = '''
 import json
@@ -71,6 +99,17 @@ del dato che doveva mostrare. Se non manca niente, la f e' solo inutile.
 correggi = """
 Se manca un valore, aggiungerlo tra graffe; altrimenti togliere la f.
 """
+titolo_en = "f-string with no values inside"
+significa_en = """
+A string has an f in front (f"...") but contains no value between braces.
+"""
+perche_en = """
+It often means you forgot to put the value in: the message comes out with only the fixed text instead of the data
+it was supposed to show. If nothing is missing, the f is just useless.
+"""
+correggi_en = """
+If a value is missing, add it between braces; otherwise remove the f.
+"""
 linguaggio = "python"
 sbagliato = '''
 log.info(f"File salvato")
@@ -92,6 +131,19 @@ errore, un'opzione poco usata) il problema compare solo li', magari dopo mesi.
 correggi = """
 Correggere il nome scritto male, aggiungere l'import mancante o definire il nome. Se il nome serve solo nelle
 annotazioni di tipo, importarlo sotto if TYPE_CHECKING: oppure scrivere l'annotazione tra virgolette.
+"""
+titolo_en = "Undefined name"
+significa_en = """
+The code uses a name (variable, function, class) that does not exist at that point: never defined, misspelled, or
+only imported in another file.
+"""
+perche_en = """
+When the program reaches that line it stops with NameError. If the line is in a rare branch (error handling, a
+little-used option) the problem only shows up there, perhaps months later.
+"""
+correggi_en = """
+Fix the misspelled name, add the missing import or define the name. If the name is only needed in type annotations,
+import it under if TYPE_CHECKING: or write the annotation in quotes.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -115,6 +167,18 @@ funzione viene messo da parte e dimenticato. Altre volte e' solo un resto di cod
 correggi = """
 Usare la variabile dove serviva, oppure toglierla. Se la funzione va chiamata ma il suo risultato non serve,
 chiamarla senza assegnare.
+"""
+titolo_en = "Variable assigned and never used"
+significa_en = """
+A local variable receives a value that is then never read.
+"""
+perche_en = """
+It is often a mistake: a value is computed and then another one is used by accident, or the result of a function is
+set aside and forgotten. Other times it is just a leftover of changed code.
+"""
+correggi_en = """
+Use the variable where it was needed, or remove it. If the function must be called but its result is not needed,
+call it without assigning.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -141,6 +205,19 @@ nome ne viene eseguito uno solo.
 """
 correggi = """
 Rinominare una delle due definizioni, oppure togliere quella che non serve.
+"""
+titolo_en = "Name redefined before being used"
+significa_en = """
+A function, a class or an import is defined a second time with the same name, without the first version ever being
+used.
+"""
+perche_en = """
+The last definition wins and the first one silently disappears. It happens when copying a function to change it and
+forgetting to rename it: one of the two never runs. With tests it is sneaky: of two tests with the same name only
+one runs.
+"""
+correggi_en = """
+Rename one of the two definitions, or remove the one that is not needed.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -173,6 +250,18 @@ difetto che compare e scompare. Python stesso lo segnala con un SyntaxWarning.
 correggi = """
 Usare == e !=. is va usato solo con None, True e False.
 """
+titolo_en = "Comparison with is on a value written in the code"
+significa_en = """
+The code uses is or is not to compare with a string, a number or a tuple written in the code.
+"""
+perche_en = """
+is checks whether they are the same object in memory, not whether they have the same value. Sometimes it works by
+chance (Python reuses some objects) and sometimes it does not, depending on the version or on how the value was
+created: a defect that comes and goes. Python itself flags it with a SyntaxWarning.
+"""
+correggi_en = """
+Use == and !=. is should only be used with None, True and False.
+"""
 linguaggio = "python"
 sbagliato = '''
 if stato is "pronto":
@@ -197,6 +286,19 @@ a monte), gli ultimi elementi delle altre spariscono senza nessun avviso e i con
 correggi = """
 Aggiungere strict=True (Python 3.10 o successivo): se le lunghezze sono diverse, zip solleva un errore. Se le
 lunghezze diverse sono volute, scrivere strict=False per dirlo in modo esplicito.
+"""
+titolo_en = "zip() without strict="
+significa_en = """
+The code uses zip() to walk through two or more lists together without saying what to do if they have different
+lengths.
+"""
+perche_en = """
+zip silently stops at the shortest list: if one list has one element too few (a missing value, an earlier error),
+the last elements of the others vanish without any warning and the numbers come out wrong.
+"""
+correggi_en = """
+Add strict=True (Python 3.10 or later): if the lengths differ, zip raises an error. If different lengths are
+intended, write strict=False to say so explicitly.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -224,6 +326,20 @@ correggi = """
 Mettere None come predefinito e calcolare il valore dentro la funzione. Con FastAPI scrivere il parametro con
 Annotated (dati: Annotated[Modello, Body()]), che e' lo stile consigliato da FastAPI e che ruff non segnala.
 """
+titolo_en = "Function called in a parameter's default value"
+significa_en = """
+A parameter has as its default value the result of a function call (for example datetime.now() or an object created
+on the spot).
+"""
+perche_en = """
+Python computes the default value only once, when it defines the function, not on every call: datetime.now() stays
+the time the program started, and an object created there is shared by all calls. With FastAPI, however, Body(),
+Query() and Depends() in the parameters are the intended way of writing: there it is a false alarm.
+"""
+correggi_en = """
+Use None as the default and compute the value inside the function. With FastAPI write the parameter with Annotated
+(data: Annotated[Model, Body()]), which is the style FastAPI recommends and which ruff does not report.
+"""
 linguaggio = "python"
 sbagliato = '''
 def registra(evento, quando=datetime.now(timezone.utc)):
@@ -247,6 +363,18 @@ from la causa resta attaccata in modo chiaro.
 correggi = """
 Scrivere raise NuovaEccezione(...) from err per conservare la causa, oppure from None se la causa originale non
 interessa.
+"""
+titolo_en = "Exception raised inside except without from"
+significa_en = """
+Inside an except block the code raises a new exception without linking it to the original one.
+"""
+perche_en = """
+The final error message says "During handling of the above exception, another exception occurred", as if a second
+failure had happened while handling the first: readers struggle to see what the real cause is. With from the cause
+stays clearly attached.
+"""
+correggi_en = """
+Write raise NewException(...) from err to keep the cause, or from None if the original cause does not matter.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -275,6 +403,17 @@ file.
 correggi = """
 Fissare il valore passandolo come parametro con valore predefinito (lambda p=p: ...) oppure con functools.partial.
 """
+titolo_en = "Function created in a loop that uses the loop variable"
+significa_en = """
+Inside a loop a function is created (lambda or def) that uses the loop variable without fixing its value.
+"""
+perche_en = """
+The function reads the variable when it is called, not when it is created: if it is called after the loop (buttons,
+callbacks, threads), they all see the last value. For example ten buttons that all open the last file.
+"""
+correggi_en = """
+Fix the value by passing it as a parameter with a default value (lambda p=p: ...) or with functools.partial.
+"""
 linguaggio = "python"
 sbagliato = '''
 for p in percorsi:
@@ -297,6 +436,18 @@ un'altra variabile, e si elabora sempre lo stesso elemento.
 correggi = """
 Se la variabile serve, usarla. Se non serve, chiamarla _ (o con un nome che inizia con _) per dire che e' voluto.
 """
+titolo_en = "Loop variable not used"
+significa_en = """
+The for loop declares a variable that is then never used inside the loop.
+"""
+perche_en = """
+Sometimes it is intended (repeating something n times), but it often means another variable is used by mistake
+inside the loop, and the same element is processed every time.
+"""
+correggi_en = """
+If the variable is needed, use it. If it is not, call it _ (or give it a name starting with _) to say that it is
+intended.
+"""
 linguaggio = "python"
 sbagliato = '''
 for simbolo in simboli:
@@ -318,6 +469,17 @@ la modifica resta per le chiamate successive. La seconda chiamata trova gia' gli
 """
 correggi = """
 Usare None come predefinito e creare la lista dentro la funzione.
+"""
+titolo_en = "List or dictionary as a parameter's default value"
+significa_en = """
+A parameter has a mutable object as its default value: a list [], a dictionary {} or a set.
+"""
+perche_en = """
+The default value is created only once and shared by all calls: if the function changes it, the change stays for
+the following calls. The second call already finds the elements added by the first.
+"""
+correggi_en = """
+Use None as the default and create the list inside the function.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -345,6 +507,17 @@ un AttributeError), quindi non controlla davvero niente.
 correggi = """
 Indicare l'eccezione precisa che ci si aspetta (ValueError, KeyError...) ed eventualmente il messaggio con match=.
 """
+titolo_en = "Test that accepts any exception"
+significa_en = """
+A test uses pytest.raises(Exception) or assertRaises(Exception): it passes with any error.
+"""
+perche_en = """
+The test passes even if the code fails for a reason other than the expected one (a typo, an AttributeError), so it
+does not really check anything.
+"""
+correggi_en = """
+Name the exact exception you expect (ValueError, KeyError...) and possibly the message with match=.
+"""
 linguaggio = "python"
 sbagliato = '''
 with pytest.raises(Exception):
@@ -369,6 +542,18 @@ correggi = """
 Correggere la riga in cio' che si voleva: una chiamata con le parentesi, un'assegnazione, un assert. Se la riga
 non serve, toglierla.
 """
+titolo_en = "Expression that does nothing"
+significa_en = """
+A line contains an expression whose result is thrown away: a name on its own, an attribute read without being used,
+a value written and nothing else.
+"""
+perche_en = """
+It is usually an oversight: a call missing its parentheses (the function is not run), or a line left half-written.
+"""
+correggi_en = """
+Turn the line into what was intended: a call with parentheses, an assignment, an assert. If the line is not needed,
+remove it.
+"""
 linguaggio = "python"
 sbagliato = '''
 finestra.chiudi
@@ -388,6 +573,17 @@ dato sbagliato.
 """
 correggi = """
 Dare alla variabile un nome diverso (per esempio al singolare).
+"""
+titolo_en = "Loop variable with the same name as the list"
+significa_en = """
+The loop uses as its variable the same name as the list it is walking through (for x in x).
+"""
+perche_en = """
+After the loop that name no longer refers to the list but to its last element: the code that follows works on the
+wrong data.
+"""
+correggi_en = """
+Give the variable a different name (for example the singular).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -415,6 +611,17 @@ correggi = """
 Indicare l'errore previsto (except OSError:) o almeno scrivere except Exception:, che lascia passare Ctrl+C e la
 chiusura.
 """
+titolo_en = "except without an error type"
+significa_en = """
+An except block does not say which error it catches (a bare except:).
+"""
+perche_en = """
+It catches absolutely everything, including Ctrl+C (KeyboardInterrupt) and the request to exit (SystemExit): the
+program no longer stops when asked to, and programming errors are hidden together with the expected ones.
+"""
+correggi_en = """
+Name the expected error (except OSError:) or at least write except Exception:, which lets Ctrl+C and exit through.
+"""
 linguaggio = "python"
 sbagliato = '''
 try:
@@ -441,6 +648,17 @@ elemento) e dare risultati inattesi; is None controlla sempre e solo se il valor
 correggi = """
 Scrivere is None e is not None. Attenzione con pandas: per filtrare una colonna servono .isna() e .notna(), non is.
 """
+titolo_en = "Comparison with None done with == or !="
+significa_en = """
+The code compares with None using == or != instead of is or is not.
+"""
+perche_en = """
+== can be redefined by a class (pandas DataFrames and numpy arrays do it element by element) and give unexpected
+results; is None always checks only whether the value really is None.
+"""
+correggi_en = """
+Write is None and is not None. Careful with pandas: to filter a column you need .isna() and .notna(), not is.
+"""
 linguaggio = "python"
 sbagliato = '''
 if risultato == None:
@@ -464,6 +682,18 @@ allarme.
 correggi = """
 Scrivere semplicemente if attivo: oppure if not attivo:. Se serve proprio distinguere True da altri valori, usare
 is True.
+"""
+titolo_en = "Comparison with True or False done with =="
+significa_en = """
+The code writes == True, == False, != True or similar.
+"""
+perche_en = """
+It is almost never what is meant: 1 == True is true, "yes" == True is false, and the comparison hides values that
+are not booleans. With pandas, on the other hand (df[df.active == True]), it is the right way to filter: there it
+is a false alarm.
+"""
+correggi_en = """
+Simply write if active: or if not active:. If you really need to tell True apart from other values, use is True.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -489,6 +719,18 @@ Quando quella riga viene eseguita, logging non riesce a comporre il messaggio: a
 correggi = """
 Passare un valore per ogni %s, nello stesso ordine.
 """
+titolo_en = "Log message with fewer values than placeholders"
+significa_en = """
+A logging call (logging.info, warning, error...) has more %s placeholders in the message than the values it
+receives.
+"""
+perche_en = """
+When that line runs, logging cannot build the message: instead it prints an error ("--- Logging error ---") and the
+information is lost, just when it was needed.
+"""
+correggi_en = """
+Pass one value for each %s, in the same order.
+"""
 linguaggio = "python"
 sbagliato = '''
 logging.warning("salto %s: %s", nome)
@@ -508,6 +750,17 @@ scrivendo il log come se fosse print, con i valori separati da virgole.
 """
 correggi = """
 Aggiungere un %s per ogni valore, oppure togliere i valori in piu'.
+"""
+titolo_en = "Log message with more values than placeholders"
+significa_en = """
+A logging call receives more values than there are %s placeholders in the message.
+"""
+perche_en = """
+logging cannot build the message and prints an error instead, or a value does not show up. It happens when writing
+the log call as if it were print, with values separated by commas.
+"""
+correggi_en = """
+Add a %s for each value, or remove the extra values.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -529,6 +782,18 @@ modulo viene importato.
 correggi = """
 Rendere la funzione async def (e chiamarla a sua volta con await), oppure, da codice normale, avviare la
 coroutine con asyncio.run(...).
+"""
+titolo_en = "await outside an async function"
+significa_en = """
+The code uses await inside a normal function (def) instead of inside an async def.
+"""
+perche_en = """
+Python cannot even load the file: syntax error ("'await' outside async function") as soon as the module is
+imported.
+"""
+correggi_en = """
+Make the function async def (and in turn call it with await), or, from normal code, start the coroutine with
+asyncio.run(...).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -555,6 +820,20 @@ correggi = """
 Togliere quei caratteri, usando un editor che rende visibili i caratteri speciali. Se servono davvero dentro un
 testo, scriverli con il loro codice (per esempio \\u202e) invece che con il carattere vero.
 """
+titolo_en = "Invisible characters that change the direction of the text"
+significa_en = """
+The file contains Unicode characters that control text direction (those used for Arabic or Hebrew), invisible in
+the editor.
+"""
+perche_en = """
+These characters can make the code look different from how Python really reads it: a line that looks like a comment
+can be code, a check that looks done can be skipped (the "Trojan Source" attack). In a code file there is almost
+never a legitimate reason to have them.
+"""
+correggi_en = """
+Remove those characters, using an editor that makes special characters visible. If they are really needed inside a
+string, write them with their code (for example \\u202e) instead of the actual character.
+"""
 linguaggio = "python"
 corretto = '''
 etichetta = "\u202e" + testo   # il carattere scritto con il suo codice, visibile
@@ -577,6 +856,21 @@ correggi = """
 Usare datetime.now(timezone.utc) per le ore da salvare, confrontare o inviare, e convertirle all'ora locale solo
 per mostrarle (con .astimezone()).
 """
+titolo_en = "datetime.now() without a time zone"
+significa_en = """
+The code gets the current time with datetime.now() without a time zone: it gets a "naive" time, which does not say
+which zone it refers to.
+"""
+perche_en = """
+A time without a zone is ambiguous: compared with the time of a server, a broker or an API (usually in UTC) it
+gives differences that are wrong by one or two hours, and twice a year the daylight saving change creates an hour
+that repeats or is missing. If the program only shows local time to its user, on the same computer, it is not a
+problem.
+"""
+correggi_en = """
+Use datetime.now(timezone.utc) for times to be saved, compared or sent, and convert them to local time only to show
+them (with .astimezone()).
+"""
 linguaggio = "python"
 sbagliato = '''
 adesso = datetime.now()
@@ -598,6 +892,18 @@ diversi, il risultato e' sbagliato di qualche ora senza nessun errore.
 correggi = """
 Aggiungere tzinfo=timezone.utc, o il fuso giusto con zoneinfo (tzinfo=ZoneInfo("Europe/Rome")).
 """
+titolo_en = "Date and time built without a time zone"
+significa_en = """
+The code creates a date and time with datetime(year, month, day, ...) without tzinfo.
+"""
+perche_en = """
+A time without a zone is ambiguous. Comparing it with a time that has one makes the program stop (TypeError: can't
+compare offset-naive and offset-aware datetimes); if both have no zone but were meant in different zones, the
+result is wrong by a few hours with no error at all.
+"""
+correggi_en = """
+Add tzinfo=timezone.utc, or the right zone with zoneinfo (tzinfo=ZoneInfo("Europe/Rome")).
+"""
 linguaggio = "python"
 sbagliato = '''
 apertura = datetime(2026, 3, 30, 9, 0)
@@ -617,6 +923,17 @@ in un altro fuso o su un server in UTC, e i confronti con le ore di altre fonti 
 """
 correggi = """
 Passare tz=timezone.utc, e convertire all'ora locale solo per mostrarla.
+"""
+titolo_en = "Timestamp converted without a time zone"
+significa_en = """
+The code converts a timestamp (seconds since 1970) into a date and time with datetime.fromtimestamp() without tz.
+"""
+perche_en = """
+The result is in the computer's local time, without saying so: the same timestamp becomes a different time on a PC
+in another zone or on a server in UTC, and comparisons with times from other sources are off by hours.
+"""
+correggi_en = """
+Pass tz=timezone.utc, and convert to local time only to show it.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -639,6 +956,18 @@ correggi = """
 Se il testo contiene il fuso, aggiungere %z al formato; altrimenti dire qual e' con .replace(tzinfo=timezone.utc)
 (o con il fuso giusto).
 """
+titolo_en = "Date read from text without a time zone"
+significa_en = """
+The code reads a date from text with datetime.strptime() and a format without %z: it gets a time without a zone.
+"""
+perche_en = """
+A time without a zone is ambiguous: compared with times from other sources, or across the daylight saving change,
+it gives differences that are wrong by one or two hours.
+"""
+correggi_en = """
+If the text contains the zone, add %z to the format; otherwise say which one it is with
+.replace(tzinfo=timezone.utc) (or with the right zone).
+"""
 linguaggio = "python"
 sbagliato = '''
 quando = datetime.strptime(testo, "%Y-%m-%d %H:%M")
@@ -660,6 +989,19 @@ chi lo usa, sul suo computer, va bene.
 correggi = """
 Prendere la data da un'ora con il fuso esplicito: datetime.now(timezone.utc).date(), oppure
 datetime.now(ZoneInfo("Europe/Rome")).date() se conta la data italiana.
+"""
+titolo_en = "date.today() without a time zone"
+significa_en = """
+The code uses date.today(), which gives today's date according to the computer's time zone.
+"""
+perche_en = """
+Close to midnight, or on a server in UTC, "today" can still be yesterday or already tomorrow compared with the data
+being processed (stock market sessions, deadlines, files split by day). For a program that shows the date to its
+user, on their computer, it is fine.
+"""
+correggi_en = """
+Take the date from a time with an explicit zone: datetime.now(timezone.utc).date(), or
+datetime.now(ZoneInfo("Europe/Rome")).date() if the Italian date is what counts.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -685,6 +1027,20 @@ no e' un difetto.
 correggi = """
 Se ogni istanza deve avere il suo, crearlo in __init__ (self.articoli = []). Se e' davvero condiviso, annotarlo
 con ClassVar (articoli: ClassVar[list[str]] = []), cosi' chi legge lo sa.
+"""
+titolo_en = "List or dictionary shared by all instances of a class"
+significa_en = """
+A class has as an attribute a list, a dictionary or a set written directly in the class body, without the ClassVar
+annotation.
+"""
+perche_en = """
+That object is a single one for the whole class and is shared by all instances: adding an element from one object
+makes it appear in all the others. If that is intended (a constant table, a common registry) it should be said; if
+not, it is a defect.
+"""
+correggi_en = """
+If every instance must have its own, create it in __init__ (self.items = []). If it is really shared, annotate it
+with ClassVar (items: ClassVar[list[str]] = []), so readers know.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -712,6 +1068,18 @@ correggi = """
 Conservare il task in un insieme e toglierlo quando finisce (add_done_callback), oppure usare asyncio.TaskGroup
 (Python 3.11 o successivo).
 """
+titolo_en = "asyncio task started and not kept"
+significa_en = """
+The code starts a background task with asyncio.create_task (or ensure_future) without keeping the task it returns.
+"""
+perche_en = """
+asyncio only keeps a weak reference to tasks: if nobody keeps the task, Python can remove it from memory halfway
+through, without errors. The work (a send, a save) sometimes does not get finished, at random.
+"""
+correggi_en = """
+Keep the task in a set and remove it when it finishes (add_done_callback), or use asyncio.TaskGroup (Python 3.11 or
+later).
+"""
 linguaggio = "python"
 sbagliato = '''
 asyncio.create_task(invia_notifica(utente))
@@ -733,6 +1101,17 @@ avanti. Un bot Discord o Telegram smette di rispondere, i timer saltano, le conn
 """
 correggi = """
 Usare await asyncio.sleep(secondi), che aspetta lasciando lavorare il resto del programma.
+"""
+titolo_en = "time.sleep inside an async function"
+significa_en = """
+An async def function calls time.sleep().
+"""
+perche_en = """
+time.sleep stops the whole program, not just that function: for those seconds no other async task moves forward. A
+Discord or Telegram bot stops answering, timers skip, connections time out.
+"""
+correggi_en = """
+Use await asyncio.sleep(seconds), which waits while letting the rest of the program work.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -758,6 +1137,18 @@ blocca tutte le altre attivita'.
 correggi = """
 Usare una libreria async (httpx.AsyncClient, aiohttp) con await, oppure spostare la chiamata in un thread con
 await asyncio.to_thread(...).
+"""
+titolo_en = "Blocking HTTP request inside an async function"
+significa_en = """
+An async def function makes an HTTP request with a library that blocks (requests, urllib, httpx without async).
+"""
+perche_en = """
+While it waits for the answer, the whole program is stopped: in a bot or an async server every slow request blocks
+all the other tasks.
+"""
+correggi_en = """
+Use an async library (httpx.AsyncClient, aiohttp) with await, or move the call to a thread with await
+asyncio.to_thread(...).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -787,6 +1178,19 @@ correggi = """
 Aprire il file alla riga indicata e correggere la sintassi (spesso l'errore vero e' sulla riga prima). Se il file
 volutamente non e' Python (un modello con segnaposto, un esempio), escluderlo con [scan] exclude in .tcv.toml.
 """
+titolo_en = "The file cannot be read: syntax error"
+significa_en = """
+Ruff cannot read the file as Python code: there is a syntax error (an unclosed parenthesis, a missing colon, wrong
+indentation), or the file uses syntax from a newer Python version than the one stated for the project.
+"""
+perche_en = """
+Python cannot load that file: the program stops as soon as it tries to import it, and no other check can analyse
+it.
+"""
+correggi_en = """
+Open the file at the given line and fix the syntax (the real error is often on the line before). If the file is
+deliberately not Python (a template with placeholders, an example), exclude it with [scan] exclude in .tcv.toml.
+"""
 linguaggio = "python"
 sbagliato = '''
 def saluta(nome)
@@ -812,6 +1216,19 @@ rinomina automatica, ricerca degli usi): se il nome cambia, getattr si rompe sol
 correggi = """
 Scrivere oggetto.nome. getattr serve quando il nome e' in una variabile, o con un valore di riserva:
 getattr(oggetto, "nome", None).
+"""
+titolo_en = "getattr with a fixed name"
+significa_en = """
+The code uses getattr(object, "name") with a name written directly, which is the same as object.name but harder to
+read.
+"""
+perche_en = """
+It is not an error, but it hides the attribute from the tools that check the code (type checking, automatic
+renaming, finding usages): if the name changes, getattr only breaks when the program runs.
+"""
+correggi_en = """
+Write object.name. getattr is for when the name is in a variable, or with a fallback value: getattr(object, "name",
+None).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -841,6 +1258,22 @@ Scrivere il testo grezzo, con una r davanti (r"\\d+"): le barre rovesciate resta
 anche sequenze volute come \\n, raddoppiare solo la barra non valida (\\\\d). Per i percorsi si possono usare le
 barre normali ("C:/dati/file.txt") oppure pathlib.
 """
+titolo_en = "Invalid backslash in a string"
+significa_en = """
+A quoted string contains a backslash followed by a character that does not form a valid sequence with it: \\d or
+\\. in regular expressions, \\c or \\p in a Windows path. For now Python leaves it as it is.
+"""
+perche_en = """
+Since Python 3.12 every invalid sequence produces a warning (SyntaxWarning) when the file is loaded, and a future
+Python version will treat it as an error: the file will no longer load. In Windows paths there is also an immediate
+risk: in the same string valid sequences such as \\n, \\t and \\r become a newline, a tab or a carriage return, and
+the path changes without any warning.
+"""
+correggi_en = """
+Write a raw string, with an r in front (r"\\d+"): the backslashes stay as they are. If the string also contains
+intended sequences like \\n, double only the invalid backslash (\\\\d). For paths you can use forward slashes
+("C:/data/file.txt") or pathlib.
+"""
 linguaggio = "python"
 sbagliato = '''
 import re
@@ -867,6 +1300,19 @@ correggi = """
 Scrivere l'assegnamento che si intendeva (self.nome = nome, oppure un altro nome a destra). Se la riga non serve,
 toglierla.
 """
+titolo_en = "Variable assigned to itself"
+significa_en = """
+A line assigns a variable to itself (name = name): nothing changes.
+"""
+perche_en = """
+It is usually an oversight that leaves a value where it is not needed. The typical case is in __init__: you meant
+to write self.name = name and wrote name = name, so the object is left without that attribute and the program stops
+with AttributeError as soon as someone reads it.
+"""
+correggi_en = """
+Write the assignment you meant (self.name = name, or another name on the right). If the line is not needed, remove
+it.
+"""
 linguaggio = "python"
 sbagliato = '''
 class Cliente:
@@ -891,6 +1337,17 @@ un errore di battitura (x, y, x invece di x, y, z) e il codice che segue lavora 
 correggi = """
 Correggere il nome ripetuto. Se uno dei valori non serve davvero, chiamarlo _ per dirlo in modo esplicito.
 """
+titolo_en = "The same name twice in the same assignment"
+significa_en = """
+An assignment with several names on the left (a, b, a = ...) uses the same name more than once.
+"""
+perche_en = """
+That name gets first one value and then the other: only the last remains, the first is lost without warning. It is
+usually a typo (x, y, x instead of x, y, z) and the code that follows works with the wrong value.
+"""
+correggi_en = """
+Fix the repeated name. If one of the values is really not needed, call it _ to say so explicitly.
+"""
 linguaggio = "python"
 sbagliato = '''
 x, y, x = punto
@@ -913,6 +1370,20 @@ correggi = """
 Scrivere la condizione e poi il messaggio, separati da una virgola: assert condizione, "messaggio". Per i dati
 che arrivano da fuori (da chi usa il programma, da un file) meglio un if con raise: con python -O gli assert
 spariscono.
+"""
+titolo_en = "assert on a fixed string"
+significa_en = """
+An assert checks a string written directly in the code (assert "message") instead of a condition.
+"""
+perche_en = """
+A non-empty string counts as true: the assert always passes and checks nothing (an empty string, on the other hand,
+always fails). It happens when you write the message and forget the condition: the check you thought you had is not
+there.
+"""
+correggi_en = """
+Write the condition and then the message, separated by a comma: assert condition, "message". For data that comes
+from outside (from whoever uses the program, from a file) an if with raise is better: with python -O asserts
+disappear.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -940,6 +1411,18 @@ valore viene comunque assegnato, quindi di rado e' un difetto vero.
 correggi = """
 Scrivere un assegnamento normale con =.
 """
+titolo_en = "Assignment := used on its own"
+significa_en = """
+A line uses the := assignment (the walrus) on its own, outside a condition or a larger expression: (total := 0).
+"""
+perche_en = """
+It works like a normal assignment, but it is harder to read: := is meant for inside an if, a while or a
+comprehension, where = cannot be used. It is often a leftover of changed code, or an = written in an odd way; the
+value is assigned anyway, so it is rarely a real defect.
+"""
+correggi_en = """
+Write a normal assignment with =.
+"""
 linguaggio = "python"
 sbagliato = '''
 (totale := sum(prezzi))
@@ -962,6 +1445,18 @@ nel caso che si voleva bloccare (un importo negativo, un file mancante). Ruff ri
 """
 correggi = """
 Aggiungere raise davanti.
+"""
+titolo_en = "Exception created but not raised"
+significa_en = """
+The code creates an exception (ValueError("..."), RuntimeError(...)) on a line by itself, without raise in front.
+"""
+perche_en = """
+Without raise the exception is created and immediately thrown away: the program carries on as if nothing happened,
+exactly in the case you wanted to block (a negative amount, a missing file). Ruff recognises Python's exceptions
+(ValueError, KeyError...), not those defined in the project.
+"""
+correggi_en = """
+Add raise in front.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -989,6 +1484,18 @@ riconosce mai i valori mancanti, che finiscono nei conti (medie, somme) e li fan
 """
 correggi = """
 Usare math.isnan(x) per un numero, np.isnan(...) per gli array di NumPy, .isna() per le colonne di pandas.
+"""
+titolo_en = "Comparison with NaN"
+significa_en = """
+The code compares a value with NaN (float("nan"), math.nan, np.nan) using == or !=.
+"""
+perche_en = """
+NaN ("not a number", the sign of a missing value or an impossible calculation) is not equal to anything, not even
+to itself: x == math.nan is always false and x != math.nan always true, even when x is NaN. The check never
+recognises missing values, which end up in the calculations (averages, sums) and turn them into NaN as well.
+"""
+correggi_en = """
+Use math.isnan(x) for a number, np.isnan(...) for NumPy arrays, .isna() for pandas columns.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1019,6 +1526,17 @@ inizializzazione) non viene fatto.
 correggi = """
 Aggiungere le parentesi: super().metodo().
 """
+titolo_en = "super without parentheses"
+significa_en = """
+The code writes super.method() instead of super().method(): the parentheses after super are missing.
+"""
+perche_en = """
+Without parentheses the method is looked up on the word super itself, not on the parent class: when the line runs
+the program stops with AttributeError, and the parent class's work (for example its initialisation) is not done.
+"""
+correggi_en = """
+Add the parentheses: super().method().
+"""
 linguaggio = "python"
 sbagliato = '''
 class Finestra(Base):
@@ -1046,6 +1564,18 @@ un altro file.
 """
 correggi = """
 Togliere l'import: dentro il file i suoi nomi si usano direttamente.
+"""
+titolo_en = "The module imports itself"
+significa_en = """
+A file imports itself: for example package/accounts.py contains from package.accounts import ... .
+"""
+perche_en = """
+When Python reaches that import the module is only half loaded. If the imported name is defined further down, the
+program stops with ImportError ("partially initialized module", that is a circular import); if the file is started
+as a program, its code runs twice. It is usually a leftover of code copied from another file.
+"""
+correggi_en = """
+Remove the import: inside the file its names are used directly.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1075,6 +1605,19 @@ aspetta che self sia sempre l'oggetto stesso.
 correggi = """
 Cambiare gli attributi dell'oggetto (self.articoli = []), oppure mettere il nuovo valore in una variabile con un
 altro nome e restituirlo con return.
+"""
+titolo_en = "self or cls reassigned inside a method"
+significa_en = """
+Inside a method the code assigns a new value to self (or to cls in a class method): self = ... .
+"""
+perche_en = """
+Assigning self only changes the local name, not the object: whoever called the method still has the old object,
+without the changes. The method seems to update the object but does not touch it; besides, readers expect self to
+always be the object itself.
+"""
+correggi_en = """
+Change the object's attributes (self.items = []), or put the new value in a variable with another name and give it
+back with return.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1106,6 +1649,18 @@ solo il secondo). L'altro errore non viene gestito e ferma il programma, proprio
 correggi = """
 Mettere gli errori fra parentesi, separati da virgole: except (ValueError, KeyError): .
 """
+titolo_en = "except A or B only catches A"
+significa_en = """
+An except block tries to catch two errors by joining them with or (or with and): except ValueError or KeyError: .
+"""
+perche_en = """
+Python first evaluates ValueError or KeyError, which is ValueError: the block only catches the first error (with
+and only the second). The other error is not handled and stops the program, exactly in the case you thought was
+covered.
+"""
+correggi_en = """
+Put the errors in parentheses, separated by commas: except (ValueError, KeyError): .
+"""
 linguaggio = "python"
 sbagliato = '''
 try:
@@ -1133,6 +1688,18 @@ correggi = """
 Usare una sola lettera fra r (leggere), w (scrivere da zero), a (aggiungere in fondo) e x (creare un file nuovo),
 piu' + per leggere e scrivere insieme e b per i file binari. Per leggere e modificare un file che esiste: "r+".
 """
+titolo_en = "Invalid file open mode"
+significa_en = """
+open() receives a mode that does not exist or an invalid combination of letters, for example "rw".
+"""
+perche_en = """
+When the line runs open() stops with ValueError and the file is not opened. If the line is in a little-used branch
+(a save, an export), the problem only shows up there.
+"""
+correggi_en = """
+Use a single letter among r (read), w (write from scratch), a (append at the end) and x (create a new file), plus +
+to read and write together and b for binary files. To read and change an existing file: "r+".
+"""
 linguaggio = "python"
 sbagliato = '''
 with open(percorso, "rw", encoding="utf-8") as f:
@@ -1155,6 +1722,18 @@ avviati dopo. Si voleva preparare un ambiente a parte e invece si modifica quell
 """
 correggi = """
 Usare os.environ.copy() (oppure dict(os.environ)), che da' un dizionario normale e indipendente.
+"""
+titolo_en = "Copy of os.environ that is not a copy"
+significa_en = """
+The code copies the program's environment variables with copy.copy(os.environ), usually to change them.
+"""
+perche_en = """
+os.environ is not a normal dictionary: a copy made this way stays tied to the original. Changing a variable in the
+"copy" changes it in the program's real environment, so for all the rest of the code and for the programs started
+afterwards. You meant to prepare a separate environment and instead you change everyone's.
+"""
+correggi_en = """
+Use os.environ.copy() (or dict(os.environ)), which gives a normal, independent dictionary.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1191,6 +1770,20 @@ correggi = """
 Scrivere il valore di riserva come testo e convertire il risultato in tutti e due i casi:
 int(os.getenv("PORTA", "8000")).
 """
+titolo_en = "Fallback value of an environment variable that is not a string"
+significa_en = """
+os.getenv (or os.environ.get) receives as its fallback value a number, a boolean or another value that is not a
+string: os.getenv("PORT", 8000).
+"""
+perche_en = """
+If the variable is set you get a string, if it is missing you get the fallback value as it is: the same code works
+with different types depending on the computer. For example os.getenv("PORT", 8000) + 1 works where the variable is
+missing and stops with TypeError where it is set; os.getenv("DEBUG", False) with DEBUG=0 gives the string "0",
+which counts as true.
+"""
+correggi_en = """
+Write the fallback value as a string and convert the result in both cases: int(os.getenv("PORT", "8000")).
+"""
 linguaggio = "python"
 sbagliato = '''
 import os
@@ -1220,6 +1813,21 @@ correggi = """
 Aggiungere encoding="utf-8" (o la codifica vera del file, se e' diversa). Se si vuole proprio la codifica del
 sistema, dirlo in modo esplicito: encoding="locale" (Python 3.10 o successivo).
 """
+titolo_en = "Text file opened without encoding"
+significa_en = """
+The code opens a text file (open, Path.open, Path.read_text, Path.write_text...) without saying which encoding to
+read or write it with (encoding=...). Files opened in binary mode ("rb", "wb") do not count.
+"""
+perche_en = """
+Without encoding Python uses the system encoding: on Linux and macOS usually UTF-8, on Windows often cp1252. A file
+written in UTF-8 (almost all of them, today) read on Windows shows accented letters as odd symbols or makes the
+program stop with UnicodeDecodeError; a file written on Windows reads badly elsewhere. If the project requires
+Python 3.15 or later the rule does not fire: from that version the default encoding is UTF-8.
+"""
+correggi_en = """
+Add encoding="utf-8" (or the file's real encoding, if it is different). If you really want the system encoding, say
+so explicitly: encoding="locale" (Python 3.10 or later).
+"""
 linguaggio = "python"
 sbagliato = '''
 with open("note.txt") as f:
@@ -1244,6 +1852,20 @@ correggi = """
 Se l'oggetto non cambia dopo la creazione, definire __hash__ sugli stessi campi usati da __eq__
 (return hash((self.x, self.y))), oppure usare @dataclass(frozen=True). Se l'oggetto cambia, scrivere
 __hash__ = None nella classe per dire che non va usato in set e dict.
+"""
+titolo_en = "Class with __eq__ but without __hash__"
+significa_en = """
+A class defines __eq__ (how to compare two of its objects) but not __hash__.
+"""
+perche_en = """
+When a class defines __eq__, Python removes its __hash__ (even the inherited one): its objects can no longer be put
+in a set or used as dict keys, and the program stops with TypeError ("unhashable type") as soon as it tries.
+Sometimes that is right: an object that changes should not be in a set.
+"""
+correggi_en = """
+If the object does not change after creation, define __hash__ on the same fields used by __eq__ (return
+hash((self.x, self.y))), or use @dataclass(frozen=True). If the object changes, write __hash__ = None in the class
+to say it must not be used in sets and dicts.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1281,6 +1903,20 @@ correggi = """
 Creare il lock una volta sola, fuori dalla funzione (o come attributo dell'oggetto), e usare sempre quello:
 with lock: .
 """
+titolo_en = "with on a lock created on the spot"
+significa_en = """
+The code creates a lock (threading.Lock(), RLock(), Semaphore()...) directly in the with line: with
+threading.Lock(): .
+"""
+perche_en = """
+Every time that line is reached a new lock is created, which no other thread knows about: it blocks nothing. Two
+threads enter the block you thought was protected at the same time and can ruin the shared data (a counter that
+loses additions, a file written in alternating pieces), at random and in a way that is hard to reproduce.
+"""
+correggi_en = """
+Create the lock only once, outside the function (or as an attribute of the object), and always use that one: with
+lock: .
+"""
 linguaggio = "python"
 sbagliato = '''
 import threading
@@ -1316,6 +1952,20 @@ correggi = """
 Aggiungere .items(): for nome, prezzo in prezzi.items(): . Se le chiavi sono davvero coppie (tuple di due
 elementi) e si vuole dividerle, il codice e' giusto: segnarlo con il motivo.
 """
+titolo_en = "Iterating over a dictionary taking two values without .items()"
+significa_en = """
+A for loop walks through a dictionary and takes two variables at a time (for name, price in prices:) without
+calling .items().
+"""
+perche_en = """
+Walking through a dictionary gives only the keys, not the key-value pairs. Python tries to split each key into two
+parts: with string keys the program stops with ValueError ("too many values to unpack"), or worse, with two-letter
+keys it works and puts one letter in each variable.
+"""
+correggi_en = """
+Add .items(): for name, price in prices.items(): . If the keys really are pairs (two-element tuples) and you want
+to split them, the code is right: mark it with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 prezzi = {"pane": 2.5, "latte": 1.2}
@@ -1341,6 +1991,19 @@ ce l'ha, quel parametro non si puo' mai cambiare e non serve.
 correggi = """
 Se serve un parametro, trasformarla in un metodo normale (senza @property) e chiamarlo con le parentesi. Se no,
 togliere il parametro.
+"""
+titolo_en = "property with parameters"
+significa_en = """
+A method with @property has other parameters besides self.
+"""
+perche_en = """
+A property is read like an attribute (object.value), without parentheses: there is no way to pass it parameters. If
+the parameter has no default value, reading the property stops the program with TypeError; if it has one, that
+parameter can never be changed and is useless.
+"""
+correggi_en = """
+If a parameter is needed, turn it into a normal method (without @property) and call it with parentheses. If not,
+remove the parameter.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1369,6 +2032,19 @@ per distrazione.
 correggi = """
 Dare alla variabile del ciclo (o del with, o dell'except) un nome diverso da quello del parametro.
 """
+titolo_en = "Parameter overwritten by a loop, a with or an except"
+significa_en = """
+Inside a function, a for loop, a with ... as or an except ... as use as their variable the same name as one of the
+function's parameters.
+"""
+perche_en = """
+The value received as a parameter is replaced without it showing: the code that follows, convinced it is using the
+parameter, instead uses the last value of the loop (or the opened file, or the error). It is usually a name reused
+absent-mindedly.
+"""
+correggi_en = """
+Give the loop variable (or the with or except one) a different name from the parameter's.
+"""
 linguaggio = "python"
 sbagliato = '''
 def esporta(file, righe):
@@ -1396,6 +2072,18 @@ programma si ferma con NameError. sys.exit() c'e' sempre.
 correggi = """
 Importare sys e usare sys.exit() (con un codice d'uscita se serve: sys.exit(1) dice che c'e' stato un errore).
 """
+titolo_en = "exit() or quit() instead of sys.exit()"
+significa_en = """
+The program exits with exit() or quit(), two functions meant for Python's interactive console.
+"""
+perche_en = """
+exit and quit are added by the site module when Python starts, and they are not always there: in programs packaged
+into an executable (for example with PyInstaller) or started with python -S that name does not exist and, instead
+of exiting, the program stops with NameError. sys.exit() is always there.
+"""
+correggi_en = """
+Import sys and use sys.exit() (with an exit code if needed: sys.exit(1) says there was an error).
+"""
 linguaggio = "python"
 sbagliato = '''
 if not percorso.exists():
@@ -1422,6 +2110,17 @@ dimenticando di cambiare il nome: il campo che si voleva aggiungere manca e il s
 """
 correggi = """
 Dare alla seconda definizione il nome giusto, oppure togliere quella che non serve.
+"""
+titolo_en = "The same field defined twice in the class"
+significa_en = """
+In a class body the same attribute (a class constant, a field of a dataclass or a model) is defined twice.
+"""
+perche_en = """
+Only the last definition counts: the first is replaced without warning. It usually happens when copying a line and
+forgetting to change the name: the field you wanted to add is missing and its value ends up on the other one.
+"""
+correggi_en = """
+Give the second definition the right name, or remove the one that is not needed.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1451,6 +2150,19 @@ correggi = """
 Dare a ogni membro un valore diverso (o usare auto()). Il decoratore @enum.unique sulla classe fa fermare il
 programma appena la classe viene definita, se ci sono valori doppi. Se il sinonimo e' voluto, segnarlo con il
 motivo.
+"""
+titolo_en = "Two equal values in the same Enum"
+significa_en = """
+An Enum has two members with the same value.
+"""
+perche_en = """
+Python gives no error: the second member becomes another name for the first. Status.CLOSED is Status.SUSPENDED is
+true, CLOSED does not show up when iterating over the Enum, and saving and reading back the value always gives
+SUSPENDED. It is usually a number copied without changing it.
+"""
+correggi_en = """
+Give every member a different value (or use auto()). The @enum.unique decorator on the class makes the program stop
+as soon as the class is defined, if there are duplicate values. If the alias is intended, mark it with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1488,6 +2200,21 @@ correggi = """
 Usare field(default_factory=list) (o dict, set): ogni oggetto riceve la sua lista nuova. Con attrs:
 attrs.field(factory=list). Se il valore e' davvero comune a tutta la classe, annotarlo con ClassVar.
 """
+titolo_en = "List or dictionary as a default value in a dataclass"
+significa_en = """
+A field of a dataclass (or of an attrs class) has a mutable object as its default value: a list [], a dictionary
+{}, a set.
+"""
+perche_en = """
+The default value is created only once, when the class is defined. With Python dataclasses, lists, dictionaries and
+sets make the program stop as soon as the module is loaded (ValueError: mutable default), so the error shows up
+right away. With attrs, however, nobody checks it: the object is a single one, shared by all the objects of the
+class, and an element added to one appears in all the others.
+"""
+correggi_en = """
+Use field(default_factory=list) (or dict, set): every object gets its own new list. With attrs:
+attrs.field(factory=list). If the value is really common to the whole class, annotate it with ClassVar.
+"""
 linguaggio = "python"
 sbagliato = '''
 from dataclasses import dataclass
@@ -1522,6 +2249,20 @@ correggi = """
 Usare field(default_factory=funzione): la funzione viene chiamata ogni volta che si crea un oggetto. Se il
 risultato non cambia e non viene modificato (un numero, un testo calcolato una volta), va bene cosi': segnarlo
 con il motivo.
+"""
+titolo_en = "Function called in a dataclass default value"
+significa_en = """
+A field of a dataclass has as its default value the result of a function call, for example created: datetime =
+datetime.now(timezone.utc).
+"""
+perche_en = """
+The call is made only once, when the class is defined, not for every object created: all objects get the same
+result. The creation time stays the time the program started; if the function returns a list or a dictionary, it is
+the same object for all and a change made on one appears in the others.
+"""
+correggi_en = """
+Use field(default_factory=function): the function is called every time an object is created. If the result does not
+change and is not modified (a number, a string computed once), it is fine as it is: mark it with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1559,6 +2300,19 @@ quando carica il file). Il caso piu' comune e' una virgola dimenticata in una li
 correggi = """
 Aggiungere la virgola mancante, oppure usare un indice intero (o un intervallo come 1:3).
 """
+titolo_en = "Index of the wrong type on a list, a tuple or a string"
+significa_en = """
+The code takes an element of a list, a tuple or a string written directly in the code, using as the index something
+that is neither an integer nor a slice (a string, a floating-point number, a tuple).
+"""
+perche_en = """
+When the line runs the program stops with TypeError (Python already flags it with a SyntaxWarning when it loads the
+file). The most common case is a forgotten comma in a list of lists: [0, 1] followed by [2, 3] is read as "element
+[2, 3] of the list [0, 1]".
+"""
+correggi_en = """
+Add the missing comma, or use an integer index (or a slice such as 1:3).
+"""
 linguaggio = "python"
 sbagliato = '''
 PUNTI = [
@@ -1585,6 +2339,17 @@ il quadrato del numero di liste. Con poche liste non si nota; con migliaia il pr
 correggi = """
 Usare list(itertools.chain.from_iterable(liste)) oppure una comprehension: [x for lista in liste for x in lista].
 """
+titolo_en = "sum() used to join lists"
+significa_en = """
+The code joins a series of lists into one with sum(lists, []).
+"""
+perche_en = """
+It works, but at every step sum creates a new list by copying everything it has already joined: the time grows with
+the square of the number of lists. With a few lists you do not notice; with thousands the program slows down a lot.
+"""
+correggi_en = """
+Use list(itertools.chain.from_iterable(lists)) or a comprehension: [x for lst in lists for x in lst].
+"""
 linguaggio = "python"
 sbagliato = '''
 tutte = sum(righe_per_file, [])
@@ -1607,6 +2372,18 @@ Il programma funziona durante le prove e si rompe solo dove viene avviato in mod
 """
 correggi = """
 Fare l'assegnamento su una riga a parte, e poi l'assert sulla variabile.
+"""
+titolo_en = "Assignment := inside an assert"
+significa_en = """
+An assert contains an assignment with := and the assigned variable is used later, outside the assert.
+"""
+perche_en = """
+With python -O (or the PYTHONOPTIMIZE environment variable) Python skips all asserts, and the assignment with them:
+the variable does not exist and the code that uses it stops with NameError (or uses an old value). The program
+works while testing and only breaks where it is started in optimised mode.
+"""
+correggi_en = """
+Do the assignment on a separate line, and then the assert on the variable.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1633,6 +2410,19 @@ correggi = """
 Usare una comprehension, che crea una lista nuova per ogni chiave: {cliente: [] for cliente in clienti}. In
 alternativa collections.defaultdict(list).
 """
+titolo_en = "dict.fromkeys with a mutable value"
+significa_en = """
+The code creates a dictionary with dict.fromkeys(keys, value) where the value is a list, a dictionary or a set:
+dict.fromkeys(customers, []).
+"""
+perche_en = """
+fromkeys puts the same object under all the keys, not a copy per key: adding an element to one key's list makes it
+appear in all the others.
+"""
+correggi_en = """
+Use a comprehension, which creates a new list for each key: {customer: [] for customer in customers}. Alternatively
+collections.defaultdict(list).
+"""
 linguaggio = "python"
 sbagliato = '''
 ordini = dict.fromkeys(clienti, [])
@@ -1656,6 +2446,19 @@ prima chiave mancante il programma si ferma con KeyError.
 """
 correggi = """
 Passare la funzione come primo argomento: defaultdict(list).
+"""
+titolo_en = "default_factory passed by name to defaultdict"
+significa_en = """
+The code creates a defaultdict by writing default_factory=... as a keyword argument:
+defaultdict(default_factory=list).
+"""
+perche_en = """
+defaultdict only accepts the value function as the first argument, without a name; every keyword argument becomes
+an entry of the dictionary. You get a dictionary with the key "default_factory" and no automatic values: at the
+first missing key the program stops with KeyError.
+"""
+correggi_en = """
+Pass the function as the first argument: defaultdict(list).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1684,6 +2487,18 @@ programma scrive su un log).
 correggi = """
 Scrivere il messaggio direttamente, senza print: assert condizione, "messaggio".
 """
+titolo_en = "print() as the message of an assert"
+significa_en = """
+An assert uses print(...) as its message: assert condition, print("...").
+"""
+perche_en = """
+When the assert fails, print() prints the text and returns None, which becomes the error message: the
+AssertionError stays empty and the text ends up in the normal output, separate from the error (and often lost, if
+the program writes to a log).
+"""
+correggi_en = """
+Write the message directly, without print: assert condition, "message".
+"""
 linguaggio = "python"
 sbagliato = '''
 assert totale >= 0, print(f"totale negativo: {totale}")
@@ -1705,6 +2520,19 @@ esatti (soldi, quantita'), e invece i conti partono gia' sbagliati.
 correggi = """
 Scrivere il numero come testo: Decimal("0.1"). Se il valore arriva gia' come float da altri calcoli, convertirlo
 passando dal testo (Decimal(str(valore))).
+"""
+titolo_en = "Decimal built from a floating-point number"
+significa_en = """
+The code creates a Decimal from a floating-point number written without quotes: Decimal(0.1).
+"""
+perche_en = """
+Written this way, 0.1 is already a float, which cannot represent 0.1 exactly: Decimal copies it as it is, with all
+the error (0.1000000000000000055511151231257827021181583404541015625). Decimal is used precisely to get exact
+calculations (money, quantities), and instead the calculations start out wrong.
+"""
+correggi_en = """
+Write the number as a string: Decimal("0.1"). If the value already arrives as a float from other calculations,
+convert it through a string (Decimal(str(value))).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1733,6 +2561,20 @@ tutti e due i casi il codice non fa cio' che sembra.
 correggi = """
 Dichiarare il parametro come campo InitVar, con il suo valore predefinito nel corpo della classe
 (fattore: InitVar[float] = 1.22), e togliere il predefinito da __post_init__.
+"""
+titolo_en = "Default value in __post_init__"
+significa_en = """
+The __post_init__ method of a dataclass has parameters with a default value: def __post_init__(self, factor=1.22).
+"""
+perche_en = """
+The default value written there decides nothing. If the parameter corresponds to an InitVar field, the dataclass
+always passes it the field's value, and the __post_init__ default is never used. If there is no InitVar field, the
+parameter does not appear when the object is created: it cannot be passed and always takes the default. In both
+cases the code does not do what it seems to.
+"""
+correggi_en = """
+Declare the parameter as an InitVar field, with its default value in the class body (factor: InitVar[float] =
+1.22), and remove the default from __post_init__.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1773,6 +2615,18 @@ sbagliato (un copia e incolla non corretto) e il caso che doveva dare un risulta
 correggi = """
 Correggere il valore sbagliato; se i due valori devono essere davvero uguali, togliere la condizione.
 """
+titolo_en = "a if condition else b with the two branches equal"
+significa_en = """
+A one-line conditional expression (value if condition else other) has the two values identical. The rule only looks
+at this form, not at ifs spread over several lines.
+"""
+perche_en = """
+The result is always the same, whatever the condition: either the condition is useless, or one of the two values is
+wrong (a copy and paste not corrected) and the case that should give a different result does not.
+"""
+correggi_en = """
+Fix the wrong value; if the two values really must be equal, remove the condition.
+"""
 linguaggio = "python"
 sbagliato = '''
 etichetta = "attivo" if utente.attivo else "attivo"
@@ -1794,6 +2648,18 @@ voleva scrivere un confronto (len(righe) == 3) e il controllo vero non c'e'.
 correggi = """
 Scrivere il confronto per intero: assert len(righe) == 3. Se il valore era davvero il messaggio, scriverlo come
 testo.
+"""
+titolo_en = "assert message that is not a string"
+significa_en = """
+An assert has after the comma a value that is not a string (a number, a list...): assert len(rows), 3.
+"""
+perche_en = """
+After the comma Python puts the message to show if the assert fails, not a second term of the comparison: assert
+len(rows), 3 only checks that rows is not empty, and the 3 is the message. You usually meant to write a comparison
+(len(rows) == 3) and the real check is not there.
+"""
+correggi_en = """
+Write the full comparison: assert len(rows) == 3. If the value really was the message, write it as a string.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1817,6 +2683,20 @@ riceve permessi sbagliati senza nessun errore, e a volte il programma non riesce
 correggi = """
 Scrivere i permessi con 0o davanti: 0o644, 0o755. Un numero decimale che corrisponde gia' ai permessi voluti (493
 per 0o755) funziona, ma in ottale si capisce subito cosa vuol dire.
+"""
+titolo_en = "File permissions written in decimal"
+significa_en = """
+The code passes the permissions of a file or folder (os.chmod, os.makedirs, os.mkdir, Path.mkdir...) as a normal
+number, for example 644 or 755, instead of in octal (0o644).
+"""
+perche_en = """
+Permissions are written in base 8: 644 without 0o in front is a different number. Decimal 644 corresponds to
+0o1204: the owner can only write the file (not read it), the group nothing, everyone else can read it. The file
+gets the wrong permissions without any error, and sometimes the program can no longer read it back.
+"""
+correggi_en = """
+Write the permissions with 0o in front: 0o644, 0o755. A decimal number that already matches the intended
+permissions (493 for 0o755) works, but in octal it is immediately clear what it means.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1844,6 +2724,20 @@ installata una NumPy vecchia e si rompe appena la libreria viene aggiornata.
 correggi = """
 Usare il tipo di Python (float, int, object, str, complex), oppure il tipo di NumPy con la dimensione
 (np.float64, np.int64) se serve quello.
+"""
+titolo_en = "Removed NumPy aliases (np.float, np.int...)"
+significa_en = """
+The code uses np.float, np.int, np.object, np.str or np.complex: old synonyms of Python's types. np.bool and
+np.long are not reported, because NumPy 2 brought them back with a different meaning.
+"""
+perche_en = """
+They were just other names for float, int, object... NumPy deprecated them in version 1.20 and removed them in
+1.24: with a recent NumPy that line stops the program with AttributeError. The program works where an old NumPy is
+installed and breaks as soon as the library is updated.
+"""
+correggi_en = """
+Use the Python type (float, int, object, str, complex), or the NumPy type with its size (np.float64, np.int64) if
+that is what you need.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1874,6 +2768,22 @@ Usare il nome nuovo indicato nel messaggio di ruff: np.nan al posto di np.NaN, n
 np.float64 al posto di np.float_, np.round al posto di np.round_, np.prod al posto di np.product. Quasi tutti i
 nomi nuovi funzionano anche con NumPy 1.x, quindi la correzione non obbliga ad aggiornare.
 """
+titolo_en = "Name removed or moved in NumPy 2"
+significa_en = """
+The code uses a function or a constant that NumPy 2.0 removed from the main module or deprecated: for example
+np.NaN, np.Inf, np.float_, np.round_, np.product, np.trapz.
+"""
+perche_en = """
+With NumPy 2 almost all these names no longer exist: the line stops the program with AttributeError. Some (like
+np.in1d and np.trapz) are still there but give a warning and will go away. The code works as long as a NumPy 1.x
+stays installed and breaks at the first update, even when the update comes because another library asks for NumPy
+2.
+"""
+correggi_en = """
+Use the new name given in ruff's message: np.nan instead of np.NaN, np.inf instead of np.Inf, np.float64 instead of
+np.float_, np.round instead of np.round_, np.prod instead of np.product. Almost all the new names also work with
+NumPy 1.x, so the fix does not force an update.
+"""
 linguaggio = "python"
 sbagliato = '''
 import numpy as np
@@ -1900,6 +2810,21 @@ sempre, anche quando il codice e' sbagliato.
 """
 correggi = """
 Aggiungere le parentesi e usare i nomi veri dei metodi di verifica, che cominciano con assert_:
+assert_called_once(), assert_called_once_with(...), assert_not_called().
+"""
+titolo_en = "Mock method written wrong"
+significa_en = """
+A test uses a mock object (unittest.mock) in a way that checks nothing: a verification method without parentheses
+(notify.assert_called_once) or a verification method that does not exist (notify.called_once_with(...),
+notify.not_called()).
+"""
+perche_en = """
+Without parentheses the method is not called, so the check does not happen. A method that does not exist gives no
+error: the mock creates it on the spot and runs it without checking anything. In both cases the test always passes,
+even when the code is wrong.
+"""
+correggi_en = """
+Add the parentheses and use the real names of the verification methods, which start with assert_:
 assert_called_once(), assert_called_once_with(...), assert_not_called().
 """
 linguaggio = "python"
@@ -1933,6 +2858,22 @@ Togliere la chiamata e l'import; per seguire cosa fa il programma usare il log (
 (per esempio dietro un'opzione --debug), segnare la riga con il motivo. breakpoint() si spegne anche con la
 variabile d'ambiente PYTHONBREAKPOINT=0.
 """
+titolo_en = "Debugger left in the code"
+significa_en = """
+The code contains a call to the debugger (breakpoint(), pdb.set_trace(), ipdb.set_trace()...) or the import of a
+debugger (import pdb).
+"""
+perche_en = """
+When the program reaches breakpoint() or set_trace() it stops and waits for commands from the terminal: until
+someone types them it does not go on (a server stops answering), and where there is no terminal it ends with an
+error. It is usually a leftover from hunting a bug. The import alone stops nothing, but it often goes with a call
+left in the code.
+"""
+correggi_en = """
+Remove the call and the import; to follow what the program does use the log (logging). If the debugger is intended
+(for example behind a --debug option), mark the line with the reason. breakpoint() can also be turned off with the
+environment variable PYTHONBREAKPOINT=0.
+"""
 linguaggio = "python"
 sbagliato = '''
 def calcola_totale(ordine):
@@ -1957,6 +2898,18 @@ di logging, che scrive sullo standard error soltanto avvisi ed errori. I messagg
 """
 correggi = """
 Usare logging.getLogger(__name__).
+"""
+titolo_en = "Logger created directly instead of with getLogger()"
+significa_en = """
+The code creates a logger with logging.Logger(name) instead of logging.getLogger(name).
+"""
+perche_en = """
+A logger created this way stays outside Python's logger tree and ignores all the configuration (levels, formats,
+log files set with basicConfig or dictConfig): its messages only reach logging's last-resort output, which writes
+only warnings and errors to standard error. Informational messages disappear.
+"""
+correggi_en = """
+Use logging.getLogger(__name__).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1984,6 +2937,19 @@ raggiungono, il nome cambia da un computer all'altro e nei messaggi compare un p
 correggi = """
 Usare logging.getLogger(__name__): il nome e' quello del modulo, come pacchetto.modulo.
 """
+titolo_en = "getLogger(__file__): logger named after a path"
+significa_en = """
+The code creates the logger with logging.getLogger(__file__) (or __cached__): the logger's name becomes the file's
+path.
+"""
+perche_en = """
+Loggers are organised by name, with dots (package.module), and configuration is applied by name. With a path as the
+name (/home/anna/project/package/module.py) the settings written for "package" do not reach it, the name changes
+from one computer to another and messages show a long path instead of the module.
+"""
+correggi_en = """
+Use logging.getLogger(__name__): the name is the module's, like package.module.
+"""
 linguaggio = "python"
 sbagliato = '''
 import logging
@@ -2010,6 +2976,20 @@ rompe non si sa dove.
 correggi = """
 Togliere exc_info=False per avere il traceback. Se davvero non serve, usare error(...), che dice la stessa cosa in
 modo chiaro.
+"""
+titolo_en = "logging.exception with exc_info=False"
+significa_en = """
+The code calls logging's exception(...) (logging.exception, log.exception) passing exc_info=False or another false
+value.
+"""
+perche_en = """
+exception() is there precisely to write the error to the log with its traceback (where it happened and how it got
+there); exc_info=False turns that off. Only the message stays in the log and the cause is lost: when something
+breaks you do not know where.
+"""
+correggi_en = """
+Remove exc_info=False to get the traceback. If it is really not needed, use error(...), which says the same thing
+clearly.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -2042,6 +3022,22 @@ funzionano, ma sono fragili allo stesso modo.
 correggi = """
 Confrontare sys.version_info con una tupla di numeri: sys.version_info >= (3, 9). Per mostrare la versione usare
 sys.version_info.major e sys.version_info.minor; al posto di six.PY3 scrivere not six.PY2.
+"""
+titolo_en = "Python version read or compared as text"
+significa_en = """
+The code checks the Python version by treating sys.version as text (sys.version >= "3.9", sys.version[:3],
+sys.version[0]) or by looking at only one number of the version (sys.version_info[0] == 3, sys.version_info.minor
+>= 8, six.PY3). The finding's code says which form ruff found.
+"""
+perche_en = """
+Strings are compared letter by letter, not as numbers: "3.10" comes before "3.9", so sys.version >= "3.9" is false
+with Python 3.10 and later, and sys.version[:3] gives "3.1". The program believes it has an old Python and takes
+the wrong path (turns off features, loads fallback code, refuses to start). The forms of codes YTT201-YTT204 and
+YTT301-YTT303 would only go wrong with a future Python 4 or 10: today they work, but they are just as fragile.
+"""
+correggi_en = """
+Compare sys.version_info with a tuple of numbers: sys.version_info >= (3, 9). To show the version use
+sys.version_info.major and sys.version_info.minor; instead of six.PY3 write not six.PY2.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -2090,4 +3086,27 @@ controllare la modifica prima di tenerla.
 
 Se il codice e' giusto cosi', segnare la riga con il motivo (# tcv: ignore[codice] seguito dal motivo), sulla
 riga stessa o su quella sopra: senza motivo TCV non accetta il commento.
+"""
+titolo_en = "Probable defect found by ruff"
+significa_en = """
+ruff found in the Python code a pattern that is usually a mistake. TCV only has it check probable defects, not
+style (line length, import order...): undefined names and wrong imports (F rules), syntax errors (E9), common traps
+(B), sure errors recognised by pylint (PLE), asyncio errors (ASYNC), dates without a time zone (DTZ), errors hidden
+by try/except (S110, S112), lost asyncio tasks (RUF006), plus a few rules picked one by one.
+
+The finding's code (B015, PLE0101...) says which rule fired. The message is ruff's own, in English; for the rules
+chosen by TCV it is preceded by an explanation in Italian.
+"""
+perche_en = """
+Every rule points to a place where the program can stop with an error, or do the wrong thing, when that line runs.
+Sometimes it is a false alarm: the code is written that way on purpose, or ruff does not see the whole context (for
+example a name created dynamically).
+"""
+correggi_en = """
+Read the message: it usually says what was found. The command ruff rule followed by the code (ruff rule B015)
+prints the official explanation, usually with an example; the same pages are on docs.astral.sh/ruff/rules. Some
+rules fix themselves with ruff check --fix --select followed by the code: check the change before keeping it.
+
+If the code is right as it is, mark the line with the reason (# tcv: ignore[code] followed by the reason), on the
+line itself or on the one above: without a reason TCV does not accept the comment.
 """

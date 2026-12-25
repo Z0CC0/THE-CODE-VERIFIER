@@ -17,6 +17,21 @@ Se la libreria esiste su crates.io, in Cargo.toml chiedere la versione pubblicat
 una correzione non ancora pubblicata), fissarla a un commit preciso con rev = "..." e annotare perche';
 l'avviso resta e si puo' ignorare con una soppressione motivata finche' la correzione non arriva su crates.io.
 """
+titolo_en = "Dependency taken from a git repository instead of crates.io"
+significa_en = """
+In Cargo.lock a library (crate) comes from a git repository and not from crates.io, the official registry.
+"""
+perche_en = """
+A version on crates.io never changes after it is published and is covered by security advisories (tools like
+osv-scanner recognise it). A git repository instead can change under the same name: whoever controls it can rewrite
+it, and cargo update brings in the latest commit of the branch, whatever it contains. No security advisory covers
+it.
+"""
+correggi_en = """
+If the library exists on crates.io, ask for the published version in Cargo.toml. If you really need the one on git
+(a fork with a fix not yet published), pin it to an exact commit with rev = "..." and note why; the warning stays
+and can be ignored with a suppression that states the reason until the fix reaches crates.io.
+"""
 linguaggio = "toml"
 sbagliato = '''
 [dependencies]
@@ -42,6 +57,21 @@ correggi = """
 cargo tree -d dice chi porta ogni versione. Quando una delle due viene dalle dipendenze dirette del progetto,
 allinearla a quella usata dalle altre librerie (o aggiornare la libreria che porta la versione vecchia). Se le
 versioni arrivano da librerie che non si controllano, non c'e' niente da fare: e' un avviso informativo.
+"""
+titolo_en = "The same library in several versions"
+significa_en = """
+Cargo.lock has crates in several different versions (the message lists which): the program compiles and includes
+all of them.
+"""
+perche_en = """
+Every extra copy makes compiling slower and the program bigger, and when a security fix comes out every version has
+to be updated, not just one. Often though it is not the project's fault: two libraries the program uses ask for
+different versions of the same dependency.
+"""
+correggi_en = """
+cargo tree -d shows who brings in each version. When one of them comes from the project's direct dependencies,
+align it with the one used by the other libraries (or update the library that brings in the old version). If the
+versions come from libraries you do not control, there is nothing to do: it is an informational warning.
 """
 linguaggio = "toml"
 sbagliato = '''
@@ -71,6 +101,21 @@ Dove si puo', usare la versione sicura della stessa operazione (get invece di ge
 libreria standard invece dei puntatori). Dove unsafe serve davvero (chiamate a C, codice molto ottimizzato),
 lasciarlo piccolo e scrivergli sopra un commento // SAFETY: che dice perche' e' sicuro.
 """
+titolo_en = "unsafe blocks in the file"
+significa_en = """
+The file contains unsafe spots (unsafe blocks, functions, impls or traits): the message says how many. It is a list
+of things to review, not an error found.
+"""
+perche_en = """
+Inside unsafe the compiler no longer checks memory: an index out of bounds, a pointer already freed or two threads
+writing at the same time become possible, with random crashes or security holes. They are the first places to
+review when something behaves strangely.
+"""
+correggi_en = """
+Where possible, use the safe version of the same operation (get instead of get_unchecked, standard library types
+instead of pointers). Where unsafe is really needed (calls into C, heavily optimised code), keep it small and put a
+// SAFETY: comment above it saying why it is safe.
+"""
 linguaggio = "rust"
 sbagliato = '''
 let valore = unsafe { *vettore.get_unchecked(indice) };
@@ -94,6 +139,21 @@ verificatore fatto a mano spesso accetta tutto per sbaglio.
 correggi = """
 Togliere l'opzione. Per un server con un certificato fatto in casa aggiungere solo quel certificato con
 add_root_certificate; il verificatore a mano va tenuto solo se controlla davvero catena, scadenza e nome.
+"""
+titolo_en = "Certificate check switched off (Rust)"
+significa_en = """
+The HTTPS client is built with danger_accept_invalid_certs(true) or danger_accept_invalid_hostnames(true) (reqwest,
+native-tls), with SslVerifyMode::NONE (openssl), or with a hand-written certificate verifier (rustls,
+dangerous().set_certificate_verifier).
+"""
+perche_en = """
+The certificate guarantees you are talking to the right server. Without the check, someone in the middle of the
+network (a public Wi-Fi, a compromised router) can pretend to be the server and read or change passwords, tokens
+and data. A hand-written verifier often accepts everything by mistake.
+"""
+correggi_en = """
+Remove the option. For a server with a home-made certificate, add only that certificate with add_root_certificate;
+keep a hand-written verifier only if it really checks the chain, the expiry and the name.
 """
 linguaggio = "rust"
 sbagliato = '''

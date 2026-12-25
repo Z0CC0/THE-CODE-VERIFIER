@@ -39,6 +39,40 @@ Quando non c'e' una versione corretta e il pacchetto non e' usato dal programma,
 sopprimere scrivendo il motivo (tcv soppressioni.aggiungi regola=CVE-... motivo="..."), da rivedere quando
 la correzione esce.
 """
+titolo_en = "Known vulnerability inside a Docker image"
+significa_en = """
+TCV had trivy analyse a Docker image that was already built (those listed in [trivy] immagini or with --immagini),
+and inside there is a package with a published vulnerability. The package can belong to the system of the base
+image (Debian, Ubuntu, Alpine: openssl, glibc, curl...) or be a library of the program (Python, Node...) installed
+in the image.
+
+The finding has no path in the project, because the image is not a project file: the message gives the image and
+the part where the package lives (the system, or the dependency file inside the image), then the package, the
+installed version and the fixed version, or "nessuna versione corretta" (no fixed version). The id is the advisory
+(CVE-..., GHSA-..., DLA-... for Debian...).
+"""
+perche_en = """
+The image is what actually runs: even with the project's code in order, an old package inside the image can be
+attacked. However, many vulnerabilities in system packages are in programs the container never uses: what really
+counts are those in packages the program uses, with data coming from outside (for example the library that reads
+network requests or uploaded images).
+
+Images age by themselves: the base image is republished with the fixes, but yours stays as it was until you rebuild
+it.
+"""
+correggi_en = """
+Update the base image (FROM) to the latest version of the same series and rebuild, pulling it again (docker build
+--pull). If the series is no longer updated (for example a Python or Debian version that reached end of life), move
+to a newer one.
+
+Use a smaller base image (-slim, alpine, distroless): fewer packages means fewer vulnerabilities. If the fix exists
+but the base image does not have it yet, update that package in the Dockerfile. For the program's libraries, update
+the version in the dependency file and rebuild. Pin the versions (image with an exact tag or with its sha256
+digest, packages with their version) to know what is inside, and update them on purpose.
+
+When there is no fixed version and the package is not used by the program, the finding can be suppressed with the
+reason (tcv soppressioni.aggiungi regola=CVE-... motivo="..."), to be reviewed when the fix comes out.
+"""
 linguaggio = "dockerfile"
 sbagliato = '''
 FROM python:3.9

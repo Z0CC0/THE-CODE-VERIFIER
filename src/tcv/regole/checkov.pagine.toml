@@ -19,6 +19,21 @@ Leggere il messaggio, che dice la condizione da rispettare, e cambiare l'imposta
 Se nel progetto quella regola non ha senso (per esempio un Dockerfile usato solo per i collaudi), ignorare il
 risultato con una soppressione motivata (tcv soppressioni.aggiungi).
 """
+titolo_en = "Insecure infrastructure configuration"
+significa_en = """
+checkov checks the files that describe the infrastructure (Dockerfile, Kubernetes, Terraform, docker-compose,
+GitHub Actions workflows) and found a setting here that goes against a security best practice. The message says
+what to ensure, for example «Ensure that a user for the container has been created».
+"""
+perche_en = """
+These settings decide what someone who gets in through a flaw can do: a container running as administrator (root),
+a port open to everyone or broad permissions turn a small problem into full access.
+"""
+correggi_en = """
+Read the message, which states the condition to meet, and change the setting on the line shown. If the rule makes
+no sense in the project (for example a Dockerfile used only for tests), ignore the finding with a suppression that
+gives the reason (tcv soppressioni.aggiungi).
+"""
 linguaggio = "dockerfile"
 sbagliato = '''
 FROM python:3.13-slim
@@ -50,6 +65,22 @@ correggi = """
 In cima al workflow scrivere permissions: con la sola lettura (contents: read) e dare i permessi di scrittura
 dentro il job che ne ha bisogno, solo quelli che usa. Se il blocco manca del tutto, tcv fix lo scrive da solo
 nei casi comuni (vedi zizmor/excessive-permissions); un write-all va cambiato a mano.
+"""
+titolo_en = "Write permission on everything for the whole workflow"
+significa_en = """
+At the top of the GitHub Actions workflow there is permissions: write-all (the token can write to everything), or
+the permissions: block is missing altogether, in which case the repository's default permissions apply, which may
+be write access to everything.
+"""
+perche_en = """
+The GitHub token is available to every step of every job. If a step is compromised (a third-party action, a
+dependency installed during the build), whoever controls it can use the write access to change the code, create
+releases or publish packages in the project's name.
+"""
+correggi_en = """
+At the top of the workflow write permissions: with read-only access (contents: read) and grant write permissions
+inside the job that needs them, only the ones it uses. If the block is missing entirely, tcv fix writes it on its
+own in the common cases (see zizmor/excessive-permissions); a write-all has to be changed by hand.
 """
 linguaggio = "yaml"
 sbagliato = '''

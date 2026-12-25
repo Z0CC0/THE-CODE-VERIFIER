@@ -21,6 +21,21 @@ Togliere "all": true e abilitare solo le API che l'app usa davvero, ognuna con l
 (per i file le cartelle dell'app, come $APPDATA). Tauri 2 non ha piu' l'allowlist: passando alla versione 2 i
 permessi si scrivono nelle capability, uno per uno.
 """
+titolo_en = "The page can use every Tauri API"
+significa_en = """
+In the Tauri 1 configuration the allowlist has "all": true: the app's page can call every Tauri API (files, shell
+commands, network, windows, clipboard, dialogs), even those the app does not use.
+"""
+perche_en = """
+Tauri's permissions are the boundary between the page and the computer. With all: true there is no boundary: a
+script that manages to run in the page reads and writes files, starts programs and sends data over the network, all
+with the permissions of whoever uses the app.
+"""
+correggi_en = """
+Remove "all": true and enable only the APIs the app really uses, each with the narrowest possible scope (for files,
+the app's folders, like $APPDATA). Tauri 2 no longer has the allowlist: when moving to version 2 the permissions
+are written in the capabilities, one by one.
+"""
 linguaggio = "json"
 sbagliato = '''
 "tauri": {
@@ -54,6 +69,22 @@ Limitare lo scope alle cartelle dell'app ($APPDATA, $APPCONFIG, $APPLOCALDATA...
 Se la persona deve scegliere un file qualsiasi, farlo scegliere con il dialogo di sistema (plugin dialog):
 il file scelto viene aggiunto allo scope solo per quella volta.
 """
+titolo_en = "The page reaches all of the user's files"
+significa_en = """
+The file permissions reach the whole disk or the whole user folder: a scope like **, /**, C:/**, $HOME/** (Tauri 1,
+or a Tauri 2 capability with such a scope), or an fs permission with "home" in its name (for example
+fs:allow-home-read-recursive). High severity if the page can also write, delete or rename files, medium if it can
+only read.
+"""
+perche_en = """
+The user folder holds SSH keys, documents, browsers' saved data, configuration files with passwords. A script that
+ends up in the page reads them and sends them out; if it can write, it changes or deletes them.
+"""
+correggi_en = """
+Limit the scope to the app's folders ($APPDATA, $APPCONFIG, $APPLOCALDATA...) or to the exact file needed. If the
+person must choose an arbitrary file, let them choose it with the system dialog (dialog plugin): the chosen file is
+added to the scope just for that time.
+"""
 linguaggio = "json"
 sbagliato = '''
 {
@@ -83,6 +114,19 @@ estraneo puo' leggere cosi' documenti e file di configurazione dell'utente e man
 correggi = """
 Restringere lo scope alla cartella dove l'app tiene i file da mostrare (per esempio $APPDATA/immagini/**). Se il
 protocollo asset non serve, spegnerlo.
+"""
+titolo_en = "The asset protocol reads any file"
+significa_en = """
+The asset protocol (the asset:// addresses the page uses to show local images and files) is enabled with a scope
+covering the whole disk or the whole user folder (**, $HOME/**...).
+"""
+perche_en = """
+With an asset:// address the page loads any file within the scope, without asking anything: a foreign script can
+read the user's documents and configuration files this way and send them out.
+"""
+correggi_en = """
+Narrow the scope to the folder where the app keeps the files to show (for example $APPDATA/images/**). If the asset
+protocol is not needed, turn it off.
 """
 linguaggio = "json"
 sbagliato = '''
@@ -115,6 +159,23 @@ Fissare gli argomenti nella configurazione, oppure lasciare liberi solo i pezzi 
 con un validator stretto (per esempio solo un numero, o solo un nome fatto di lettere). Per operazioni
 complesse e' meglio scrivere un comando Rust (#[tauri::command]) che controlla i dati e fa solo quella cosa.
 """
+titolo_en = "A shell command accepts free arguments from the page"
+significa_en = """
+The configuration lets the page start a program (shell allowlist in Tauri 1, shell:allow-execute or
+shell:allow-spawn permissions in Tauri 2) and the page chooses the arguments: "args": true, or a validator that
+accepts everything (.*, .+, \\S+...). High severity if the program is an interpreter (cmd, powershell, sh, bash,
+python, node...), medium for other programs. Sidecars (programs bundled with the app) do not count.
+"""
+perche_en = """
+With an interpreter and free arguments the page runs any command on the computer: all it takes is a foreign script
+reaching the page. With another program the page decides what to make it do (which files to open, where to write,
+which servers to connect to).
+"""
+correggi_en = """
+Fix the arguments in the configuration, or leave free only the pieces that must change, each with a strict
+validator (for example only a number, or only a name made of letters). For complex operations it is better to write
+a Rust command (#[tauri::command]) that checks the data and does only that one thing.
+"""
 linguaggio = "json"
 sbagliato = '''
 {
@@ -145,6 +206,20 @@ correggi = """
 Rimettere "open": true (solo http, https, mailto, tel), oppure un'espressione che accetta solo gli indirizzi che
 servono (per esempio ^https://).
 """
+titolo_en = "shell.open accepts any address"
+significa_en = """
+In Tauri 1 the shell.open option is a regular expression that accepts everything (.*) or that includes local files
+(file:). shell.open opens an address with the system's default program.
+"""
+perche_en = """
+With true, Tauri only opens http, https, mailto and tel addresses. With a broad expression the page can open local
+files or addresses with special protocols that start system programs: a foreign script uses it to launch a program
+on the computer.
+"""
+correggi_en = """
+Set "open": true again (only http, https, mailto, tel), or an expression that accepts only the addresses needed
+(for example ^https://).
+"""
 linguaggio = "json"
 sbagliato = '''
 "shell": { "open": ".*" }
@@ -166,6 +241,19 @@ dati dell'app, o usare il computer per chiamare servizi della rete locale.
 """
 correggi = """
 Elencare nello scope solo i server che l'app usa davvero, con l'indirizzo completo (https://api.miosito.it/*).
+"""
+titolo_en = "The page can call any site"
+significa_en = """
+Tauri's http requests (http allowlist in Tauri 1, http: permissions in Tauri 2) have a scope that accepts any
+address: *, https://*, https://** and similar.
+"""
+perche_en = """
+Requests made with Tauri's http API start from the program, not the browser, so they do not have the browser's
+limits (CORS). With such a scope a foreign script in the page can send all the app's data to its own server, or use
+the computer to call services on the local network.
+"""
+correggi_en = """
+List in the scope only the servers the app really uses, with the full address (https://api.mysite.com/*).
 """
 linguaggio = "json"
 sbagliato = '''
@@ -200,6 +288,23 @@ richieste di rete verso un elenco preciso di indirizzi. Se una pagina remota dev
 darle solo permessi innocui, con l'indirizzo esatto (niente *), e controllare nel codice Rust ogni dato che
 arriva.
 """
+titolo_en = "Pages from a remote site get the app's permissions"
+significa_en = """
+The configuration gives pages loaded from the internet permission to call the app's commands: in Tauri 1
+dangerousRemoteDomainIpcAccess or dangerousRemoteUrlIpcAccess (high severity if enableTauriAPI is also present), in
+Tauri 2 a capability with remote.urls (high severity if the addresses contain * or if the capability has strong
+permissions like fs, shell, process, http).
+"""
+perche_en = """
+Whoever controls that site, or manages to insert a script into it (an XSS, a compromised library loaded by the
+site, an expired domain bought back by others), uses the app's permissions on the user's computer: reads files,
+starts programs, sends data out.
+"""
+correggi_en = """
+Do not give permissions to remote pages. The app shows its own local pages, and gets the site's data with network
+requests to a precise list of addresses. If a remote page really must talk to the app, give it only harmless
+permissions, with the exact address (no *), and check every incoming piece of data in the Rust code.
+"""
 linguaggio = "json"
 sbagliato = '''
 {
@@ -232,6 +337,20 @@ correggi = """
 Togliere withGlobalTauri e importare le API dal pacchetto @tauri-apps/api nel codice dell'app: cosi' le usa
 solo il codice che le importa.
 """
+titolo_en = "Tauri's APIs are available to every script in the page"
+significa_en = """
+The configuration has withGlobalTauri: true (build.withGlobalTauri in Tauri 1, app.withGlobalTauri in Tauri 2):
+Tauri puts its APIs in the global window.__TAURI__ object.
+"""
+perche_en = """
+Any script in the page sees a global object, even one injected or arriving with a compromised library: it
+immediately finds the APIs ready to use. On its own it opens no new permissions, but it makes the existing ones
+easier to use.
+"""
+correggi_en = """
+Remove withGlobalTauri and import the APIs from the @tauri-apps/api package in the app's code: that way only the
+code that imports them uses them.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 // tauri.conf.json: "app": { "withGlobalTauri": true }
@@ -259,6 +378,21 @@ e uno script inserito nella pagina gira.
 correggi = """
 Togliere dangerousDisableAssetCspModification. Se serviva per una libreria che inserisce stili da sola, limitarlo
 a style-src (elenco ["style-src"]) e lasciare intatti gli script.
+"""
+titolo_en = "Tauri no longer strengthens the page's CSP"
+significa_en = """
+The configuration has dangerousDisableAssetCspModification: Tauri no longer adds to the Content Security Policy the
+nonces and hashes of the app's scripts and styles (with true for everything, with a list for the entries given).
+Medium severity if it concerns scripts, low if it concerns only other entries (for example styles).
+"""
+perche_en = """
+Normally Tauri writes into the CSP the hash of every script of the app, so a script added by others does not start.
+Turning off this change, the CSP must allow scripts in another way (often with 'unsafe-inline'), and a script
+inserted into the page runs.
+"""
+correggi_en = """
+Remove dangerousDisableAssetCspModification. If it was needed for a library that injects styles by itself, limit it
+to style-src (list ["style-src"]) and leave scripts untouched.
 """
 linguaggio = "json"
 sbagliato = '''
@@ -292,6 +426,22 @@ Impostare una CSP stretta, partendo da quella suggerita dalla documentazione di 
 che serve davvero (i server da chiamare in connect-src, le immagini in img-src). Tauri aggiunge da solo le
 impronte degli script dell'app.
 """
+titolo_en = "No Content Security Policy for the app's pages"
+significa_en = """
+In the Tauri configuration the CSP (security.csp) is missing or null. The CSP is the list of what the page may load
+and run. Medium severity if the app gives the page strong permissions (files, shell, processes, http) or uses
+withGlobalTauri, low otherwise; informational if the windows only load external sites, because Tauri's CSP applies
+to the app's pages.
+"""
+perche_en = """
+Without a CSP a script that ends up in the page (a message or file shown as HTML, a compromised npm package) runs
+without limits and can load more code from the internet. In a Tauri app that script also uses the permissions the
+app grants the page.
+"""
+correggi_en = """
+Set a strict CSP, starting from the one suggested by the Tauri documentation and adding only what is really needed
+(the servers to call in connect-src, the images in img-src). Tauri adds the hashes of the app's scripts by itself.
+"""
 linguaggio = "json"
 sbagliato = '''
 "app": {
@@ -319,6 +469,20 @@ correggi = """
 Togliere la feature devtools. Se servono per indagare un problema in una versione distribuita, attivarla solo
 in una build apposta (per esempio dietro una feature del progetto), mai in quella pubblicata.
 """
+titolo_en = "Developer tools active in the distributed version"
+significa_en = """
+In the app's Cargo.toml the tauri dependency has the "devtools" feature: the window's developer tools (the console,
+page inspection) stay available even in the version built for users.
+"""
+perche_en = """
+From the developer tools anyone using the program can call the app's commands with whatever data they want, read
+what the page keeps in memory (tokens, other people's data) and change the page's behaviour. In development builds
+Tauri opens them anyway: the feature only serves to keep them in release builds too.
+"""
+correggi_en = """
+Remove the devtools feature. If they are needed to investigate a problem in a distributed version, enable it only
+in a dedicated build (for example behind a project feature), never in the published one.
+"""
 linguaggio = "toml"
 sbagliato = '''
 [dependencies]
@@ -343,6 +507,20 @@ argomenti che vuole e li esegue sul computer di chi usa l'app.
 correggi = """
 Non passare mai il nome del programma dalla pagina. Per gli argomenti accettare solo valori di un elenco fisso
 (match sul testo ricevuto) o convertirli prima in un tipo che non e' testo (un numero, un enum).
+"""
+titolo_en = "A Tauri command runs a program chosen by the page"
+significa_en = """
+A #[tauri::command] function receives a text from the page and passes it, without comparing it with a fixed list,
+to Command::new (the program to run), to .arg/.args, to open::that/opener::open or to the plugin's shell.
+"""
+perche_en = """
+Commands can be called from any script in the page. If a foreign script ends up in the page (an XSS, a message
+shown as HTML, a site loaded in the window) it calls the command with whatever program or arguments it wants and
+runs them on the user's computer.
+"""
+correggi_en = """
+Never take the program name from the page. For arguments accept only values from a fixed list (match on the
+received text) or convert them first into a type that is not text (a number, an enum).
 """
 linguaggio = "rust"
 sbagliato = '''
@@ -378,6 +556,19 @@ puo' toccare: chiavi SSH, configurazioni, documenti.
 correggi = """
 Unire il nome ricevuto alla cartella dell'app, chiamare canonicalize e rifiutare il percorso se non comincia
 (starts_with) con quella cartella; oppure accettare solo un nome senza / e senza .. .
+"""
+titolo_en = "A Tauri command uses a path chosen by the page"
+significa_en = """
+A #[tauri::command] function receives a text from the page and uses it as a file path (std::fs::read, write,
+remove_file, File::open...) without resolving it and checking that it stays inside the intended folder.
+"""
+perche_en = """
+With ../ or a full path, a script that ends up in the page reads or overwrites any file the user can touch: SSH
+keys, configurations, documents.
+"""
+correggi_en = """
+Join the received name to the app's folder, call canonicalize and reject the path if it does not start
+(starts_with) with that folder; or accept only a name without / and without .. .
 """
 linguaggio = "rust"
 sbagliato = '''

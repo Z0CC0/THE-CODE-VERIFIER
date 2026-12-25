@@ -22,6 +22,22 @@ una soppressione motivata. Altrimenti toglierlo e capire da dove arriva. Nel cod
 Python usare tarfile con filter="data" e per gli zip controllare che ogni percorso risolto resti dentro la
 cartella.
 """
+titolo_en = "Archive that writes outside the folder it is extracted into"
+significa_en = """
+Some entries in the archive have a name with ../, an absolute path (/etc/..., C:\\...) or are links pointing
+outside: once extracted, they would land outside the chosen folder. The message says how many there are and shows
+some of them.
+"""
+perche_en = """
+An archive built like this (the attack is called zip slip) writes or replaces files on the computer of whoever
+opens it with a program that does not check the names: a startup script, a configuration file, a program. Many
+extraction programs and libraries, especially old or hand-written ones, do not check them.
+"""
+correggi_en = """
+If the archive is an intentional test sample (to prove your own code defends itself), keep it with a suppression
+that gives the reason. Otherwise remove it and find out where it came from. In code that extracts archives, in
+Python use tarfile with filter="data" and for zips check that every resolved path stays inside the folder.
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ tar -tzf pacchetto.tar.gz
@@ -50,6 +66,21 @@ Meglio costruire il programma nella CI dal suo sorgente, oppure scaricarlo da un
 l'impronta (SHA-256). Se l'archivio deve restare (per esempio un pacchetto di terzi che non si trova altrove),
 scrivere da dove viene e lasciarlo con una soppressione motivata.
 """
+titolo_en = "Compiled programs inside an archive"
+significa_en = """
+The archive contains compiled programs or libraries (Windows, Linux or macOS, recognised by the first bytes of the
+file). The message says how many there are and names some of them.
+"""
+perche_en = """
+A compiled program cannot be read: you cannot see what source it comes from or what it does. People reviewing the
+repository usually do not open archives, so a modified or malicious program in there goes unnoticed, and every
+version stays forever in the git history.
+"""
+correggi_en = """
+Better to build the program in CI from its source, or download it from an official release while checking its
+fingerprint (SHA-256). If the archive must stay (for example a third-party package not available elsewhere), write
+down where it comes from and keep it with a suppression that gives the reason.
+"""
 linguaggio = "testo"
 sbagliato = '''
 strumenti/pacchetto.zip      (dentro: aggiorna.exe, libmotore.dll)
@@ -77,6 +108,21 @@ Considerare il segreto gia' noto: revocarlo o cambiarlo dal servizio a cui appar
 senza quel file (o con un file di esempio senza valori veri) e, se l'archivio era in git, toglierlo anche dalla
 storia.
 """
+titolo_en = "Password, key or token inside a file in the archive"
+significa_en = """
+A text file inside the archive contains something that looks like a password, a key or a token (the same patterns
+as the secrets tool). The message says what kind, in which file of the archive and on which line; the value is
+never written out. If the archive is ignored by git (it is not published) the severity drops to informational.
+"""
+perche_en = """
+Anyone who has the archive (anyone with the repository, or who downloads it from a release) opens the file and
+reads the secret. Keeping it inside a zip does not hide it: archives open with a double click.
+"""
+correggi_en = """
+Treat the secret as already known: revoke or change it at the service it belongs to. Then rebuild the archive
+without that file (or with a sample file without real values) and, if the archive was in git, remove it from the
+history too.
+"""
 linguaggio = "testo"
 sbagliato = '''
 backup.zip
@@ -101,6 +147,20 @@ correggi = """
 Toglierli dall'archivio e cambiare le credenziali che contengono, perche' vanno considerate gia' note. Se
 l'archivio era in git, toglierlo anche dalla storia. Se i file sono finti (esempi per i collaudi), lasciarli con
 una soppressione motivata.
+"""
+titolo_en = "Confidential files inside an archive"
+significa_en = """
+The archive contains files that usually hold passwords, keys or tokens: .env, id_rsa and other SSH keys,
+certificates with the private key (.p12, .pfx, .pem), credential files. The message names some of them.
+"""
+perche_en = """
+Anyone who has the archive opens and uses them: with an SSH key they get into the servers, with a .env they use
+services in the project's name, with a certificate they sign in its place.
+"""
+correggi_en = """
+Remove them from the archive and change the credentials they contain, because they must be considered already
+known. If the archive was in git, remove it from the history too. If the files are fake (test samples), keep them
+with a suppression that gives the reason.
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -128,6 +188,19 @@ correggi = """
 Costruire la versione da distribuire in release (./gradlew assembleRelease) e non scrivere debuggable nel
 manifest: Gradle lo imposta da solo, vero solo per le build di debug.
 """
+titolo_en = "Android app built in debug mode"
+significa_en = """
+The APK manifest has android:debuggable="true": it is a development build.
+"""
+perche_en = """
+On a debuggable app anyone who connects the phone to a computer can read the app's private data (tokens, databases,
+settings) and run code in its place. Google Play rejects these apps, but an APK distributed another way reaches
+users like this.
+"""
+correggi_en = """
+Build the version to distribute in release mode (./gradlew assembleRelease) and do not write debuggable in the
+manifest: Gradle sets it by itself, true only for debug builds.
+"""
 linguaggio = "html"
 sbagliato = '''
 <application android:debuggable="true" android:label="@string/app_name">
@@ -152,6 +225,21 @@ Se l'app tiene dati riservati, mettere android:allowBackup="false", oppure esclu
 token (android:fullBackupContent o android:dataExtractionRules). Se il backup e' voluto, scriverlo
 esplicitamente cosi' la scelta si vede.
 """
+titolo_en = "The app's data ends up in backups"
+significa_en = """
+The APK manifest has android:allowBackup="true" (low severity), or does not set it at all, so it defaults to true
+(informational).
+"""
+perche_en = """
+With backup on, the app's data, including access tokens and sessions, is copied into the phone's backups and can be
+restored on another device: whoever has access to the backup gets into the account as that person. For many apps
+this is not a problem; for those with confidential data it is.
+"""
+correggi_en = """
+If the app keeps confidential data, set android:allowBackup="false", or exclude the files with tokens from the
+backup (android:fullBackupContent or android:dataExtractionRules). If backup is intended, write it explicitly so
+the choice is visible.
+"""
 linguaggio = "html"
 sbagliato = '''
 <application android:allowBackup="true" android:label="@string/app_name">
@@ -175,6 +263,20 @@ correggi = """
 Usare https per tutti i server. Se un server particolare non ha https (per esempio un dispositivo nella rete di
 casa), permettere l'http solo per quel dominio con networkSecurityConfig, e mettere
 android:usesCleartextTraffic="false" per tutto il resto.
+"""
+titolo_en = "Android app that can use http without encryption"
+significa_en = """
+The APK manifest has android:usesCleartextTraffic="true" (medium severity), or the app targets an Android version
+below 9 (targetSdkVersion lower than 28) and says nothing, so plain http is allowed (low).
+"""
+perche_en = """
+http connections are not encrypted: anyone on the same network (a public Wi-Fi, a compromised router) reads and
+changes the data the app sends and receives, passwords and tokens included.
+"""
+correggi_en = """
+Use https for every server. If a particular server has no https (for example a device on the home network), allow
+http only for that domain with networkSecurityConfig, and set android:usesCleartextTraffic="false" for everything
+else.
 """
 linguaggio = "html"
 sbagliato = '''
@@ -201,6 +303,20 @@ correggi = """
 Se il componente non serve ad altre app, mettere android:exported="false". Se deve essere raggiungibile da
 fuori, proteggerlo con android:permission e controllare nel codice ogni dato che riceve.
 """
+titolo_en = "Android app components open to other apps"
+significa_en = """
+The APK manifest has exported activities, services, receivers or providers (android:exported="true", or exported in
+practice because they have an intent-filter) without a permission protecting them. The activity opened from the app
+icon does not count. The message says how many there are and names some of them.
+"""
+perche_en = """
+Any other app installed on the phone, even a malicious one, can start those components and send them data: open
+internal screens skipping the login, make the service perform actions, read a provider's data.
+"""
+correggi_en = """
+If the component is not needed by other apps, set android:exported="false". If it must be reachable from outside,
+protect it with android:permission and check in code every piece of data it receives.
+"""
 linguaggio = "html"
 sbagliato = '''
 <service android:name=".SincronizzaService" android:exported="true" />
@@ -225,6 +341,21 @@ correggi = """
 Verificare che l'APK si apra con gli strumenti di Android (aapt2 dump xmltree o Android Studio). Se e' un file
 rovinato, ricostruirlo; se e' un APK di terzi, scaricarlo di nuovo dalla fonte ufficiale.
 """
+titolo_en = "APK manifest cannot be read"
+significa_en = """
+The AndroidManifest.xml file inside the APK could not be read (the binary format is damaged or different from what
+was expected): the manifest checks (debug, backup, cleartext http, exported components) were not done. The message
+gives the error.
+"""
+perche_en = """
+It is not a security problem in itself, but it means those checks are missing for this app: a flaw in the manifest
+would go unreported. A manifest that cannot be read can also point to an APK that is damaged or deliberately
+tampered with to confuse analysis tools.
+"""
+correggi_en = """
+Check that the APK opens with the Android tools (aapt2 dump xmltree or Android Studio). If the file is damaged,
+rebuild it; if it is a third-party APK, download it again from the official source.
+"""
 linguaggio = "shell"
 sbagliato = '''
 # TCV: "AndroidManifest.xml dentro l'APK non si legge"
@@ -246,6 +377,19 @@ l'http senza cifratura passerebbe senza essere segnalata.
 correggi = """
 Verificare che il file sia una IPA valida (si apre come uno zip e contiene Payload/<nome>.app/Info.plist) e
 ricostruirla o scaricarla di nuovo dalla fonte ufficiale.
+"""
+titolo_en = "IPA Info.plist cannot be read"
+significa_en = """
+The Info.plist file of the iOS app (.ipa) could not be read: the App Transport Security checks (cleartext http)
+were not done.
+"""
+perche_en = """
+It is not a security problem in itself, but the checks are missing for this app: a setting that allows unencrypted
+http would go unreported.
+"""
+correggi_en = """
+Check that the file is a valid IPA (it opens as a zip and contains Payload/<name>.app/Info.plist) and rebuild it or
+download it again from the official source.
 """
 linguaggio = "shell"
 sbagliato = '''
@@ -270,6 +414,21 @@ revisione dell'App Store.
 correggi = """
 Togliere NSAllowsArbitraryLoads e usare https. Se un dominio preciso non ha https, aggiungere un'eccezione solo
 per quel dominio in NSExceptionDomains.
+"""
+titolo_en = "iOS app with App Transport Security turned off"
+significa_en = """
+The iOS app's Info.plist has NSAllowsArbitraryLoads = true (medium severity): the app can connect over unencrypted
+http to any site. With NSAllowsArbitraryLoadsInWebContent = true it applies only to web pages shown inside the app
+(low).
+"""
+perche_en = """
+App Transport Security forces the use of https. With it turned off, anyone on the same network (a public Wi-Fi)
+reads and changes the data the app exchanges, passwords and tokens included. Apple asks you to justify this choice
+in App Store review.
+"""
+correggi_en = """
+Remove NSAllowsArbitraryLoads and use https. If a specific domain has no https, add an exception for that domain
+only in NSExceptionDomains.
 """
 linguaggio = "html"
 sbagliato = '''
@@ -301,6 +460,20 @@ correggi = """
 Se quei server hanno https, togliere l'eccezione. Se non ce l'hanno (un dispositivo della rete di casa, un
 server vecchio), lasciarla solo per quel dominio e non mandargli dati riservati; scriverlo con una soppressione
 motivata.
+"""
+titolo_en = "iOS app with cleartext http to some domains"
+significa_en = """
+The iOS app's Info.plist allows unencrypted http to some domains (NSExceptionAllowsInsecureHTTPLoads or
+NSTemporaryExceptionAllowsInsecureHTTPLoads in NSExceptionDomains). The message says which ones.
+"""
+perche_en = """
+Data exchanged with those domains can be read and changed on the network. It is less serious than turning off App
+Transport Security for everything, but the same risks apply to those servers.
+"""
+correggi_en = """
+If those servers have https, remove the exception. If they do not (a device on the home network, an old server),
+keep it for that domain only and do not send it confidential data; record this with a suppression that gives the
+reason.
 """
 linguaggio = "html"
 sbagliato = '''

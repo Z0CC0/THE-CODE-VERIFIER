@@ -22,6 +22,21 @@ Passare il comando come lista di argomenti, senza shell=True: ogni elemento arri
 senza che la shell lo interpreti. Se la shell serve davvero, proteggere il valore con shlex.quote. Meglio
 ancora controllare il valore con un elenco di valori ammessi.
 """
+titolo_en = "External data reaches a system command"
+significa_en = """
+A value that comes from outside (a request, a message, an input) ends up in a command run by the shell: os.system,
+os.popen, subprocess with shell=True or with bash -c / cmd /c.
+"""
+perche_en = """
+The shell interprets characters such as ; | & and $( ): whoever chooses the value can add a command of their own
+(command injection). For example a file name like "photo.png; del /q *" also runs the deletion, with the program's
+permissions.
+"""
+correggi_en = """
+Pass the command as a list of arguments, without shell=True: each item reaches the program as it is, without the
+shell interpreting it. If the shell is really needed, protect the value with shlex.quote. Even better, check the
+value against a list of allowed values.
+"""
 linguaggio = "python"
 sbagliato = '''
 nome = request.args["file"]
@@ -46,6 +61,20 @@ correggi = """
 Non eseguire mai testo che arriva da fuori. Per leggere numeri, testi o liste usare ast.literal_eval o json.loads;
 per le formule, una piccola funzione che riconosce solo le operazioni permesse; per i modelli Jinja, un file
 fisso a cui si passano i dati come variabili.
+"""
+titolo_en = "External data run as Python code"
+significa_en = """
+A value that comes from outside ends up in eval, exec or in a Jinja template built from the text (Template,
+render_template_string, from_string): it is run as code.
+"""
+perche_en = """
+Whoever chooses the value writes Python code that the program runs: they can read files, steal keys, delete data,
+start other programs. It is the most serious problem a program can have (code injection).
+"""
+correggi_en = """
+Never run text that comes from outside. To read numbers, strings or lists use ast.literal_eval or json.loads; for
+formulas, a small function that recognises only the allowed operations; for Jinja templates, a fixed file to which
+the data is passed as variables.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -74,6 +103,20 @@ Per i dati che arrivano da fuori usare un formato che contiene solo dati: JSON (
 risposte di rete) o yaml.safe_load. pickle va bene solo per file creati e letti dallo stesso programma, mai per
 dati scaricati o ricevuti.
 """
+titolo_en = "External data rebuilt with a format that runs code"
+significa_en = """
+A value that comes from outside is rebuilt with pickle, marshal, dill, joblib, pandas.read_pickle, jsonpickle or
+yaml.load without the safe loader: formats that can run code while reading.
+"""
+perche_en = """
+A pickle file (or unsafe yaml) can contain the instruction "run this command": whoever prepares the data takes
+control of the program the moment it is read (unsafe deserialization).
+"""
+correggi_en = """
+For data coming from outside use a format that contains only data: JSON (json.loads, or .json() on network
+responses) or yaml.safe_load. pickle is fine only for files created and read by the same program, never for
+downloaded or received data.
+"""
 linguaggio = "python"
 sbagliato = '''
 dati = requests.get(indirizzo, timeout=10).content
@@ -97,6 +140,20 @@ correggi = """
 Scrivere la query con dei segnaposto (? o %s, secondo la libreria) e passare i valori a parte: il database li
 tratta sempre come dati, mai come comandi. I nomi di tabelle e colonne non si possono passare cosi':
 sceglierli da un elenco fisso.
+"""
+titolo_en = "External data inside the text of an SQL query"
+significa_en = """
+A value that comes from outside is attached to the text of an SQL query (with +, % or an f-string) that is then run
+with execute, executemany or pandas.read_sql.
+"""
+perche_en = """
+Whoever chooses the value can close the text and add SQL of their own (SQL injection): read whole tables, change or
+delete data. For example a name like ' OR '1'='1 makes the query return every user.
+"""
+correggi_en = """
+Write the query with placeholders (? or %s, depending on the library) and pass the values separately: the database
+always treats them as data, never as commands. Table and column names cannot be passed this way: choose them from a
+fixed list.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -123,6 +180,21 @@ correggi = """
 Risolvere il percorso completo con resolve() e controllare con is_relative_to che sia ancora dentro la cartella
 prevista, oppure tenere solo il nome del file (os.path.basename). Meglio ancora scegliere il file da un elenco
 o da un identificativo, senza usare il nome ricevuto.
+"""
+titolo_en = "External data becomes a file path"
+significa_en = """
+A value that comes from the network (a web request, a message, a server's response) is used to open, write, delete
+or list a file or folder. Values chosen by whoever starts the program do not count: opening the file they ask for
+is normal.
+"""
+perche_en = """
+With ../ in the name you get out of the intended folder (path traversal): whoever chooses the value can read
+confidential files (configurations, keys) or write and delete files elsewhere on the disk.
+"""
+correggi_en = """
+Resolve the full path with resolve() and check with is_relative_to that it is still inside the intended folder, or
+keep only the file name (os.path.basename). Even better, choose the file from a list or by an identifier, without
+using the name received.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -152,6 +224,21 @@ correggi = """
 Accettare solo indirizzi che cominciano con un prefisso fisso e completo (con la barra finale dopo il nome del
 server), oppure scegliere il server da un elenco e prendere da fuori solo la parte variabile. Non basta
 controllare che cominci con https://.
+"""
+titolo_en = "External data decides which address to contact"
+significa_en = """
+A value that comes from a web request or a message decides the address the program contacts with requests, httpx or
+urllib.
+"""
+perche_en = """
+Whoever chooses the value makes your server send requests wherever they like (SSRF): to the internal network, to
+services reachable only from the server (admin panels, databases, the confidential data of cloud machines), or to
+local files with file://.
+"""
+correggi_en = """
+Accept only addresses that start with a fixed, complete prefix (with the trailing slash after the server name), or
+choose the server from a list and take only the variable part from outside. Checking that it starts with https://
+is not enough.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -183,6 +270,24 @@ leggono come un altro sito); altrimenti mandare alla pagina iniziale. In alterna
 url_for (Flask) o reverse (Django) da un nome di pagina scelto da un elenco fisso. In Django c'e' gia' la
 funzione url_has_allowed_host_and_scheme, che TCV riconosce come controllo. Per TCV un startswith("/") da solo
 non basta: conta come controllo solo insieme al rifiuto di "//".
+"""
+titolo_en = "External data decides where the user is sent"
+significa_en = """
+A value that comes from a web request becomes the address of a redirect: Flask, Quart or Django redirect,
+HttpResponseRedirect, FastAPI and Starlette RedirectResponse. The typical case is the next parameter of the login
+page, which says where to go afterwards.
+"""
+perche_en = """
+The link looks like it belongs to your site but leads elsewhere (open redirect): an address like
+https://yoursite.com/login?next=https://fake-site.com sends whoever has just logged in to a copy of the site that
+asks for the password again. Whoever receives the link trusts it, because the address starts with the right name.
+"""
+correggi_en = """
+Accept only internal paths: they must start with a single / (not with //, and not with /\\, which browsers read as
+another site); otherwise send the user to the home page. Alternatively build the address with url_for (Flask) or
+reverse (Django) from a page name chosen from a fixed list. Django already has the url_has_allowed_host_and_scheme
+function, which TCV recognises as a check. For TCV a startswith("/") alone is not enough: it counts as a check only
+together with rejecting "//".
 """
 linguaggio = "python"
 sbagliato = '''
@@ -222,6 +327,23 @@ correggi = """
 Usare un template (render_template, TemplateResponse, render) che mette l'escape da solo, oppure passare il
 valore a html.escape (o markupsafe.escape) prima di metterlo nell'HTML. Markup e mark_safe solo su testi scritti
 nel codice, mai su dati della richiesta.
+"""
+titolo_en = "External data in an HTML page without escaping (XSS)"
+significa_en = """
+A value that comes from a web request ends up in a hand-written HTML page: FastAPI and Starlette HTMLResponse,
+Flask Response or make_response, Django HttpResponse (when they do not state another type), Markup and mark_safe,
+or a Flask route that returns a string containing HTML (return f"<h1>{name}</h1>"). html.escape, markupsafe.escape,
+Django's escape, bleach.clean and the like count as protection.
+"""
+perche_en = """
+If the value contains <script>, the browser runs it as part of the page: whoever sends a link with that value runs
+their code in the browser of whoever opens it, with their cookies and their session (reflected XSS). Markup and
+mark_safe tell the template that the text is already safe and skip the automatic escaping.
+"""
+correggi_en = """
+Use a template (render_template, TemplateResponse, render) that escapes by itself, or pass the value to html.escape
+(or markupsafe.escape) before putting it in the HTML. Use Markup and mark_safe only on text written in the code,
+never on request data.
 """
 linguaggio = "python"
 sbagliato = '''

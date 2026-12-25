@@ -16,6 +16,19 @@ Rilanciare solo quel test (pytest percorso/del/file.py -k nome_del_test) e legge
 ottenuto. Correggere il codice se sbaglia lui; aggiornare il test solo se e' cambiato davvero cio' che il codice
 deve fare.
 """
+titolo_en = "A test fails"
+significa_en = """
+When the project's tests were run, this test reached the end but one of its checks was not true (for example an
+assert): the code does not do what the test expects.
+"""
+perche_en = """
+Either the code has a mistake, or the test is out of date with what the code is supposed to do. As long as it stays
+red, no other change can be verified with the tests.
+"""
+correggi_en = """
+Run only that test again (pytest path/to/file.py -k test_name) and read what it expected and what it got. Fix the
+code if the code is wrong; update the test only if what the code must do has really changed.
+"""
 linguaggio = "python"
 sbagliato = '''
 def somma(a, b):
@@ -46,6 +59,19 @@ correggi = """
 Rilanciare il test con pytest e leggere l'ultima riga dell'errore: di solito dice il file e il nome che non
 vanno (un modulo rinominato, una dipendenza non installata nell'ambiente del progetto, un percorso sbagliato).
 """
+titolo_en = "A test stops with an error"
+significa_en = """
+When the project's tests were run, this test did not reach the end: it stopped because of an exception in the code
+or in its setup (an import that does not work, a missing file, a fixture that breaks).
+"""
+perche_en = """
+The test proves nothing until it runs: the code it was meant to check could be broken without anyone knowing. Often
+the same error stops many tests at once.
+"""
+correggi_en = """
+Run the test again with pytest and read the last line of the error: it usually names the file and the name that is
+wrong (a renamed module, a dependency not installed in the project's environment, a wrong path).
+"""
 linguaggio = "python"
 sbagliato = '''
 from calcoli import soma  # il nome giusto e' somma: il test non parte
@@ -74,6 +100,19 @@ correggi = """
 Lanciare i test a mano nella cartella del progetto (pytest -q, o il comando indicato in [tests] command) per
 vedere quali falliscono e perche', poi correggere il codice o il test.
 """
+titolo_en = "The test suite fails"
+significa_en = """
+The project's tests failed, but it was not possible to find out which ones: the test command did not produce a
+readable report (this happens with a custom test command or if pytest stops before the report).
+"""
+perche_en = """
+At least part of the code does not do what the tests expect, and as long as the tests stay red no change can be
+verified.
+"""
+correggi_en = """
+Run the tests by hand in the project folder (pytest -q, or the command given in [tests] command) to see which ones
+fail and why, then fix the code or the test.
+"""
 
 [untested-complex-function]
 titolo = "Funzione complicata che i test non eseguono mai"
@@ -88,6 +127,19 @@ un errore li' dentro, o una modifica che le rompe, non viene visto finche' non l
 correggi = """
 Scrivere almeno un test che chiami la funzione, uno per ogni caso importante (il caso normale, un valore al
 limite, un errore). Se la funzione non viene mai usata, forse si puo' togliere.
+"""
+titolo_en = "Complicated function that the tests never run"
+significa_en = """
+The function has a complexity of 5 or more (that is, it has several paths: ifs, loops, exceptions) but none of its
+lines runs when the tests run. Medium severity from complexity 10 upwards.
+"""
+perche_en = """
+Functions with many paths are where logic mistakes hide. If no test runs them, a mistake in there, or a change that
+breaks them, goes unnoticed until someone using the program finds it.
+"""
+correggi_en = """
+Write at least one test that calls the function, one for each important case (the normal case, a borderline value,
+an error). If the function is never used, perhaps it can be removed.
 """
 linguaggio = "python"
 sbagliato = '''

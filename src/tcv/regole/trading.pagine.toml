@@ -18,6 +18,22 @@ TRADE_RETCODE_DONE vuol dire rifiutato; con ccxt guardare lo stato dell'ordine r
 (ccxt, Alpaca) sollevano un'eccezione quando l'ordine viene rifiutato: se il codice la gestisce gia', l'avviso
 si puo' ignorare con una soppressione motivata.
 """
+titolo_en = "Order sent to the broker without looking at the reply"
+significa_en = """
+A line calls a function that sends an order (order_send, create_order, submit_order, place_order...) and throws
+away the reply: the result is neither stored in a variable nor checked.
+"""
+perche_en = """
+The broker can reject the order (price changed, margin, market closed) or fill it only in part. The bot carries on
+as if it had been executed: it believes it has a position that does not exist, or that it closed one that is still
+open. With MetaTrader5, order_send raises no error: the rejection only shows in the result.
+"""
+correggi_en = """
+Store the result in a variable and check it: in MetaTrader5, None or a retcode other than TRADE_RETCODE_DONE means
+rejected; with ccxt look at the status of the returned order. Many libraries (ccxt, Alpaca) raise an exception when
+the order is rejected: if the code already handles it, the warning can be ignored with a suppression that states
+the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 mt5.order_send(richiesta)
@@ -42,6 +58,19 @@ correggi = """
 Dopo ogni order_send controllare che il risultato non sia None (errore di collegamento: mt5.last_error() dice
 quale) e che retcode sia TRADE_RETCODE_DONE. Per gli ordini pendenti il codice di riuscita e'
 TRADE_RETCODE_PLACED.
+"""
+titolo_en = "order_send without any retcode check"
+significa_en = """
+The file calls mt5.order_send but nowhere looks at result.retcode, the code MetaTrader uses to say whether the
+order was executed.
+"""
+perche_en = """
+order_send returns a result even when the broker rejects the order: without reading the retcode a rejected order
+looks executed, and the bot makes decisions about positions that do not exist.
+"""
+correggi_en = """
+After every order_send check that the result is not None (connection error: mt5.last_error() says which) and that
+retcode is TRADE_RETCODE_DONE. For pending orders the success code is TRADE_RETCODE_PLACED.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -71,6 +100,21 @@ correggi = """
 Leggere le credenziali da variabili d'ambiente o da un file escluso da git (per esempio .env elencato in
 .gitignore). Se il file con la password e' gia' finito in git o e' stato condiviso, cambiare la password o
 rigenerare la chiave dal sito del broker: quella vecchia va considerata nota a tutti.
+"""
+titolo_en = "Broker credentials written in the code"
+significa_en = """
+The account password (in mt5.login or mt5.initialize) or an exchange's key and secret (apiKey, secret) are written
+directly in the file.
+"""
+perche_en = """
+Whoever has the file has the account: they can open and close positions, and on some exchanges withdraw money. The
+file ends up in git, in a backup, in a shared folder or in a message, and once in git the password stays in the
+history even if the line is deleted later.
+"""
+correggi_en = """
+Read the credentials from environment variables or from a file excluded from git (for example .env listed in
+.gitignore). If the file with the password has already gone into git or been shared, change the password or
+regenerate the key on the broker's site: the old one must be treated as known to everyone.
 """
 linguaggio = "python"
 sbagliato = '''

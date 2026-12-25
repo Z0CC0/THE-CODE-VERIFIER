@@ -20,6 +20,22 @@ Leggere il messaggio e controllare se il valore puo' davvero arrivare da fuori. 
 messaggio (di solito: parametri invece di testo unito, liste di argomenti invece della shell, controlli sui
 percorsi). Se no, segnare la riga con il motivo (# tcv: ignore[ultima parte dell'id] seguito dal motivo).
 """
+titolo_en = "Risky pattern found by Opengrep"
+significa_en = """
+Opengrep found a pattern in the code that usually points to a security problem or a defect. The rules come from the
+public registry (the id gives language, topic and name, for example python.lang.security...) or are TCV's own (ids
+starting with tcv-). The message explains what it saw.
+"""
+perche_en = """
+Rules with "audit" in the id flag places to reread, not certain errors: Opengrep does not always know whether a
+value really comes from outside. Rules that follow the data (taint) start from an outside source (a request, an
+input, the network) and reach a dangerous operation: in that case the finding can also show the path the data took.
+"""
+correggi_en = """
+Read the message and check whether the value can really come from outside. If so, fix it as the message says
+(usually: parameters instead of joined text, argument lists instead of the shell, checks on paths). If not, mark
+the line with the reason (# tcv: ignore[last part of the id] followed by the reason).
+"""
 
 # ================================================================== regole di TCV: Python
 
@@ -38,6 +54,21 @@ comunque con un valore che contiene spazi o virgolette.
 correggi = """
 Usare subprocess.run con una lista di argomenti, senza shell: il dato arriva al programma come un solo argomento,
 senza interpretazioni. Se la shell serve davvero, proteggere il dato con shlex.quote (su Linux e macOS).
+"""
+titolo_en = "Outside data inside a shell command (Python)"
+significa_en = """
+A piece of data coming from outside (input(), the command line, an environment variable, a network response, a
+socket) ends up in a command run by the shell: os.system, os.popen or subprocess with shell=True.
+"""
+perche_en = """
+The shell interprets special characters: whoever chooses that data can add other commands (with ; & | and similar)
+and have them run with the program's permissions (command injection). The rule also treats the command line and
+environment variables as outside data: if only you start the program the risk is lower, but the command still
+breaks with a value containing spaces or quotes.
+"""
+correggi_en = """
+Use subprocess.run with a list of arguments, without the shell: the data reaches the program as a single argument,
+with no interpretation. If the shell is really needed, protect the data with shlex.quote (on Linux and macOS).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -63,6 +94,19 @@ correggi = """
 Per i dati usare formati che contengono solo dati: json.loads, yaml.safe_load, ast.literal_eval per valori
 scritti in stile Python. Non usare mai eval, exec o pickle su dati ricevuti da fuori.
 """
+titolo_en = "Outside data run as code or read back with pickle (Python)"
+significa_en = """
+A piece of data coming from outside ends up in eval or exec, or in a read that can run code: pickle.load,
+pickle.loads, marshal.loads, yaml.load without SafeLoader.
+"""
+perche_en = """
+Whoever chooses that data can make the program do anything: read and delete files, install programs, steal keys and
+passwords.
+"""
+correggi_en = """
+For data use formats that contain only data: json.loads, yaml.safe_load, ast.literal_eval for values written in
+Python style. Never use eval, exec or pickle on data received from outside.
+"""
 linguaggio = "python"
 sbagliato = '''
 dati = requests.get(URL, timeout=10).content
@@ -86,6 +130,19 @@ cancellare dati (SQL injection).
 correggi = """
 Lasciare fisso il testo della query, con ? o %s (secondo la libreria) al posto dei valori, e passare i valori nel
 secondo argomento di execute.
+"""
+titolo_en = "Outside data inside the text of an SQL query (Python)"
+significa_en = """
+A piece of data coming from outside ends up in the text of the query passed to execute (or executemany,
+executescript), instead of in the parameters.
+"""
+perche_en = """
+Whoever chooses that data can write a piece of SQL that the database runs: read entire tables, change or delete
+data (SQL injection).
+"""
+correggi_en = """
+Keep the query text fixed, with ? or %s (depending on the library) in place of the values, and pass the values in
+the second argument of execute.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -112,6 +169,20 @@ correggi = """
 Se serve solo un nome di file, tenere solo il nome con os.path.basename. Se servono sottocartelle, risolvere il
 percorso (Path.resolve) e controllare che resti dentro la cartella base (is_relative_to) prima di usarlo.
 """
+titolo_en = "Outside data used as a file path (Python)"
+significa_en = """
+A piece of data coming from outside (input(), the command line, an environment variable, a network response) ends
+up unchecked in the path of a file that is opened (open) or deleted (os.remove, shutil.rmtree).
+"""
+perche_en = """
+With ../ in the value you leave the intended folder: private files can be read or overwritten, or whole folders
+deleted (path traversal). The rule also treats the command line and environment variables as outside data: if only
+you start the program, you choose those values and the finding can be ignored with the reason.
+"""
+correggi_en = """
+If only a file name is needed, keep just the name with os.path.basename. If subfolders are needed, resolve the path
+(Path.resolve) and check that it stays inside the base folder (is_relative_to) before using it.
+"""
 linguaggio = "python"
 sbagliato = '''
 nome = input("File da aprire: ")
@@ -137,6 +208,18 @@ un servizio che gira senza sorveglianza smette di funzionare senza dare errori.
 correggi = """
 Aggiungere sempre timeout= con un numero di secondi adatto (per esempio 10, o di piu' per i download grandi).
 """
+titolo_en = "Network request without a maximum time (timeout)"
+significa_en = """
+The code makes a request with requests (get, post, put...) without the timeout argument. It is the same check as
+bandit's B113.
+"""
+perche_en = """
+Without a timeout, if the server does not answer the request waits forever: the program hangs, and a bot or a
+service running unattended stops working without giving any error.
+"""
+correggi_en = """
+Always add timeout= with a suitable number of seconds (for example 10, or more for large downloads).
+"""
 linguaggio = "python"
 sbagliato = '''
 risposta = requests.get(url)
@@ -160,6 +243,20 @@ correggi = """
 Togliere verify=False. Se il server usa un certificato fatto in casa, passare il file di quel certificato
 (verify="certificato-server.pem") invece di spegnere il controllo.
 """
+titolo_en = "TLS certificate check turned off (Python)"
+significa_en = """
+The code makes a request with verify=False (requests, httpx) or creates an SSL context that does not check
+certificates (ssl._create_unverified_context).
+"""
+perche_en = """
+The certificate is what proves that the right server is really on the other side. Without the check, anyone who
+gets in the middle of the connection (a public Wi-Fi, a compromised network) can pretend to be the server and read
+and change everything: passwords, tokens, downloaded data.
+"""
+correggi_en = """
+Remove verify=False. If the server uses a home-made certificate, pass that certificate's file
+(verify="server-certificate.pem") instead of turning off the check.
+"""
 linguaggio = "python"
 sbagliato = '''
 risposta = httpx.get(url, verify=False)
@@ -182,6 +279,18 @@ e farli eseguire con i permessi del programma (command injection).
 """
 correggi = """
 Usare execFile o spawn senza shell, con il programma fisso e il dato come elemento della lista degli argomenti.
+"""
+titolo_en = "Outside data inside a shell command (JavaScript)"
+significa_en = """
+A piece of data coming from outside (an HTTP request, the page address, the command line, environment variables)
+ends up in a command run by the shell: child_process.exec, execSync, or spawn with shell: true.
+"""
+perche_en = """
+The shell interprets special characters: whoever chooses that data can add other commands (with ; & | and similar)
+and have them run with the program's permissions (command injection).
+"""
+correggi_en = """
+Use execFile or spawn without the shell, with the program fixed and the data as an element of the argument list.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -209,6 +318,19 @@ correggi = """
 Per leggere dati usare JSON.parse; per scegliere un'azione per nome usare un oggetto che associa nomi a funzioni
 gia' scritte.
 """
+titolo_en = "Outside data run as code (JavaScript)"
+significa_en = """
+A piece of data coming from outside ends up in eval, new Function, the vm module, or in setTimeout or setInterval
+as text.
+"""
+perche_en = """
+Whoever chooses the data can run any code: in the browser with the session of whoever uses the page, in Node or
+Electron with access to the computer's files and programs.
+"""
+correggi_en = """
+To read data use JSON.parse; to choose an action by name use an object that maps names to functions already
+written.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const filtro = new URLSearchParams(location.search).get("filtro");
@@ -232,6 +354,19 @@ cancellare dati (SQL injection).
 correggi = """
 Lasciare fisso il testo della query, con ? (MySQL, SQLite), $1 (PostgreSQL) o :nome al posto dei valori, e
 passare i valori a parte. Con Prisma usare $queryRaw con il template invece di $queryRawUnsafe.
+"""
+titolo_en = "Outside data inside the text of an SQL query (JavaScript)"
+significa_en = """
+A piece of data coming from outside (usually from an HTTP request) ends up in the text of a query (query, execute,
+raw, queryRawUnsafe...) instead of in the parameters.
+"""
+perche_en = """
+Whoever chooses that data can write a piece of SQL that the database runs: read entire tables, change or delete
+data (SQL injection).
+"""
+correggi_en = """
+Keep the query text fixed, with ? (MySQL, SQLite), $1 (PostgreSQL) or :name in place of the values, and pass the
+values separately. With Prisma use $queryRaw with the template instead of $queryRawUnsafe.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -264,6 +399,22 @@ correggi = """
 Se serve solo un nome di file, tenere solo il nome con path.basename. Se servono sottocartelle, risolvere il
 percorso con path.resolve e controllare, prima di usarlo, che inizi con la cartella base seguita da path.sep.
 """
+titolo_en = "Outside data used as a file path (JavaScript)"
+significa_en = """
+A piece of data coming from outside (an HTTP request, the page address, the command line, an environment variable)
+ends up unchecked in the path of a file that is read, written or deleted (fs.readFile, fs.writeFile, fs.rm,
+res.sendFile...).
+"""
+perche_en = """
+With ../ in the value you leave the intended folder: whoever chooses it can read private files (configurations,
+keys) or overwrite and delete others (path traversal). The rule also treats the command line and environment
+variables as outside data: if only you start the program, you choose those values and the finding can be ignored
+with the reason.
+"""
+correggi_en = """
+If only a file name is needed, keep just the name with path.basename. If subfolders are needed, resolve the path
+with path.resolve and, before using it, check that it starts with the base folder followed by path.sep.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 app.get("/file", (req, res) => {
@@ -291,6 +442,20 @@ correggi = """
 Per inserire testo usare textContent, che non interpreta l'HTML. Se serve davvero HTML ricevuto da fuori,
 ripulirlo prima con DOMPurify.sanitize.
 """
+titolo_en = "Outside data inserted into the page's HTML"
+significa_en = """
+A piece of data coming from outside (the page address, a request) is inserted into the page as HTML: innerHTML,
+outerHTML, insertAdjacentHTML, document.write.
+"""
+perche_en = """
+If the data contains a tag such as <img onerror=...> or <script>, the browser runs it: whoever prepares the link
+can run their code in the page of whoever opens it, with that person's session (cross-site scripting, XSS). In
+Electron, with weak settings, it can go as far as running programs on the computer.
+"""
+correggi_en = """
+To insert text use textContent, which does not interpret HTML. If HTML received from outside is really needed,
+clean it first with DOMPurify.sanitize.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const nome = new URLSearchParams(location.search).get("nome");
@@ -314,6 +479,18 @@ indirizzo, si fida e arriva su una pagina di phishing identica alla tua.
 correggi = """
 Accettare solo destinazioni interne conosciute, scelte da un elenco; per tutto il resto mandare alla pagina
 principale.
+"""
+titolo_en = "Outside data decides where the user is sent (redirect)"
+significa_en = """
+A piece of data coming from outside (usually an address parameter, like ?next=...) decides the address of a
+redirect (res.redirect, ctx.redirect).
+"""
+perche_en = """
+Whoever prepares a link to your site can make it land on a site of their own (open redirect): the person sees your
+address, trusts it and ends up on a phishing page identical to yours.
+"""
+correggi_en = """
+Accept only known internal destinations, chosen from a list; for everything else send to the home page.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -344,6 +521,20 @@ correggi = """
 Tenere fisso l'indirizzo del servizio e lasciar scegliere all'utente solo un valore controllato (un numero, una
 voce di un elenco). Se l'indirizzo deve essere libero, accettare solo gli host di un elenco, controllati dopo aver
 letto l'indirizzo con new URL().
+"""
+titolo_en = "Outside data decides the address the server contacts (SSRF)"
+significa_en = """
+A piece of data coming from an HTTP request (req.query, req.body...) decides the address the server contacts with
+fetch, axios, got or http.get.
+"""
+perche_en = """
+Whoever sends the request can make the server contact addresses that are not reachable from outside: internal
+network services, admin panels, the cloud metadata that holds the server's keys (server-side request forgery,
+SSRF).
+"""
+correggi_en = """
+Keep the service's address fixed and let the user choose only a checked value (a number, an entry from a list). If
+the address must be free, accept only hosts from a list, checked after parsing the address with new URL().
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -379,6 +570,21 @@ Se il valore deve essere solo un nome di file, tenerne solo il nome con path.bas
 sottocartelle, risolvere il percorso e controllare che resti dentro la cartella base (startsWith(base +
 path.sep)). Se il parametro non arriva mai da fuori, segnare la riga con il motivo.
 """
+titolo_en = "File path built from a parameter (path.join, path.resolve)"
+significa_en = """
+A function parameter ends up in path.join or path.resolve to build a file path. Opengrep treats every parameter as
+if it could come from outside.
+"""
+perche_en = """
+If the value really comes from outside (a request, a message, a received file) and contains ../, the path leaves
+the intended folder: any file can be read or overwritten (path traversal). Often, though, it is a false alarm: in a
+command-line program or an Electron app the parameters are almost always paths decided by the program itself.
+"""
+correggi_en = """
+If the value must be just a file name, keep only the name with path.basename. If it can contain subfolders, resolve
+the path and check that it stays inside the base folder (startsWith(base + path.sep)). If the parameter never comes
+from outside, mark the line with the reason.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 function leggiAllegato(nome) {
@@ -411,6 +617,21 @@ Per cercare un testo semplice usare includes, startsWith o indexOf invece di una
 RegExp con dentro un testo esterno, proteggerne prima i caratteri speciali; se il valore e' interno, segnare la
 riga con il motivo.
 """
+titolo_en = "Regular expression built from a variable value"
+significa_en = """
+The code creates a RegExp from a value not written in the code (for example a function parameter).
+"""
+perche_en = """
+If the value comes from outside, whoever chooses it can write an expression that takes an enormous time to match
+against a text: the program hangs with the processor at full load (ReDoS, regular expression denial of service).
+Also, special characters in the value (. * + ( and others) change the meaning of the search. If the value is
+internal to the program, it is a false alarm.
+"""
+correggi_en = """
+To search for plain text use includes, startsWith or indexOf instead of a RegExp. If a RegExp containing outside
+text is really needed, escape its special characters first; if the value is internal, mark the line with the
+reason.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 function contiene(testo, parola) {
@@ -437,6 +658,19 @@ basso: non esegue codice.
 correggi = """
 Tenere fisso il formato e passare i valori come argomenti separati.
 """
+titolo_en = "Variable text in the format of console.log or util.format"
+significa_en = """
+The first argument of console.log, util.format or similar (the "format", where %s, %d and %o are replaced by the
+following arguments) is built by joining in a variable text.
+"""
+perche_en = """
+If the variable text contains %s or %d, it is taken as a placeholder: the message comes out garbled, values land in
+the wrong places, and whoever controls that text can fake what is read in the log. The risk is low: it does not run
+code.
+"""
+correggi_en = """
+Keep the format fixed and pass the values as separate arguments.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 console.log("Errore per " + utente + ": %s", errore);
@@ -459,6 +693,20 @@ programma, e' un falso allarme.
 correggi = """
 Tenere fisso il programma da avviare e passare i dati solo come argomenti, con execFile o spawn senza shell. Se
 il parametro non arriva mai da fuori, segnare la riga con il motivo.
+"""
+titolo_en = "Command started with a function parameter (child_process)"
+significa_en = """
+A function parameter ends up as the command in child_process (exec, execSync, spawn...). Opengrep treats every
+parameter as if it could come from outside.
+"""
+perche_en = """
+If the value really comes from outside, whoever chooses it decides which program runs; with exec, which goes
+through the shell, they can also add other commands with ; or &&. If the function only receives commands decided by
+the program, it is a false alarm.
+"""
+correggi_en = """
+Keep the program to start fixed and pass data only as arguments, with execFile or spawn without the shell. If the
+parameter never comes from outside, mark the line with the reason.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -488,6 +736,21 @@ correggi = """
 Togliere l'opzione shell e passare programma e argomenti separati. Se la shell serve (un .cmd su Windows),
 assicurarsi che negli argomenti non finiscano dati esterni e segnare la riga con il motivo.
 """
+titolo_en = "spawn with the shell option turned on"
+significa_en = """
+The code starts a program with spawn (or a similar function) passing shell: true or a variable value for shell: the
+command goes through the system shell (cmd.exe or sh).
+"""
+perche_en = """
+With the shell, special characters in the arguments (; & | > and others) are interpreted: if an argument contains
+data from outside, whoever chooses it can run other commands. On Windows, though, .cmd and .bat programs (such as
+npm and npx) can only be started with the shell in recent Node versions: if the command and arguments are fixed,
+the risk is low.
+"""
+correggi_en = """
+Remove the shell option and pass program and arguments separately. If the shell is needed (a .cmd on Windows), make
+sure no outside data ends up in the arguments and mark the line with the reason.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 spawn("git", ["log", ramo], { shell: true });
@@ -507,6 +770,17 @@ risposta di rete, un messaggio), chi li sceglie puo' far eseguire qualunque codi
 """
 correggi = """
 Per leggere dati usare JSON.parse; per scegliere un'azione per nome usare un oggetto che associa nomi a funzioni.
+"""
+titolo_en = "eval with a variable value"
+significa_en = """
+The code uses eval() with a text that is not written in the code.
+"""
+perche_en = """
+eval runs the text as JavaScript: if it contains data from outside (an address parameter, a network response, a
+message), whoever chooses it can run any code in the page or the program.
+"""
+correggi_en = """
+To read data use JSON.parse; to choose an action by name use an object that maps names to functions.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -530,6 +804,19 @@ correggi = """
 Usare replaceAll, oppure un'espressione regolare con la g finale. Per proteggere HTML o comandi meglio usare gli
 strumenti fatti apposta (textContent, liste di argomenti) invece di sostituzioni a mano.
 """
+titolo_en = "replace that only replaces the first occurrence"
+significa_en = """
+The code uses .replace() with a text (not with a regular expression ending in g) to remove or replace characters:
+this way only the first occurrence changes.
+"""
+perche_en = """
+If the character appears more than once, the others stay: a filter meant to remove all quotes or all < lets the
+second one through. If the goal was protection (HTML, commands, paths), the protection has a hole.
+"""
+correggi_en = """
+Use replaceAll, or a regular expression ending in g. To protect HTML or commands it is better to use the tools made
+for it (textContent, argument lists) instead of hand-made replacements.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const pulito = testo.replace("'", "");
@@ -552,6 +839,20 @@ vale lo stesso per i contenuti web caricati nella finestra.
 correggi = """
 All'inizio del gestore confrontare event.origin con l'indirizzo atteso e ignorare tutto il resto; poi trattare
 comunque event.data come un dato non fidato.
+"""
+titolo_en = "postMessage messages accepted from any site"
+significa_en = """
+The code listens to messages between windows (addEventListener("message", ...)) without checking which site they
+come from (event.origin).
+"""
+perche_en = """
+Any page that manages to open yours (in an iframe or a window) can send it messages: if the handler performs
+actions or shows the content received, an attacker can control it from another site. In Electron the same goes for
+web content loaded in the window.
+"""
+correggi_en = """
+At the start of the handler compare event.origin with the expected address and ignore everything else; then still
+treat event.data as untrusted data.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -582,6 +883,20 @@ controlli sui permessi o, in certi casi, portare all'esecuzione di codice.
 correggi = """
 Rifiutare le chiavi __proto__, constructor e prototype, oppure usare una Map o oggetti creati con
 Object.create(null), che non hanno prototipo. Fatto il controllo, segnare la riga con il motivo.
+"""
+titolo_en = "Object walked with variable keys (prototype pollution)"
+significa_en = """
+Inside a loop the code goes down into an object using variable keys (obj = obj[key]) and then assigns a value: it
+is the typical pattern of functions that set nested values like "a.b.c".
+"""
+perche_en = """
+If the keys come from outside, a key like __proto__ or constructor writes into the prototype shared by all objects
+(prototype pollution): the value suddenly appears in every object of the program and can change permission checks
+or, in some cases, lead to code execution.
+"""
+correggi_en = """
+Reject the keys __proto__, constructor and prototype, or use a Map or objects created with Object.create(null),
+which have no prototype. Once the check is in place, mark the line with the reason.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -618,6 +933,19 @@ mostrando dati che non dovrebbero uscire.
 correggi = """
 Copiare solo i campi previsti, uno per uno o da un elenco fisso, convertendoli al tipo giusto.
 """
+titolo_en = "Object.assign with data received from outside"
+significa_en = """
+The code copies into an object, with Object.assign, all the fields of an object received from outside (for example
+the result of JSON.parse on a request body).
+"""
+perche_en = """
+Every field the sender chose to include gets copied, even those they should not be able to change: for example
+role: "admin" or a price (mass assignment). And the fields received can end up in a response, showing data that
+should not leave.
+"""
+correggi_en = """
+Copy only the expected fields, one by one or from a fixed list, converting them to the right type.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 Object.assign(utente, JSON.parse(corpo));
@@ -642,6 +970,19 @@ correggi = """
 Usare https://. Per indirizzi locali usati solo durante lo sviluppo, leggerli da una variabile di configurazione o
 segnare la riga con il motivo.
 """
+titolo_en = "Request over http:// (unencrypted) from a React app"
+significa_en = """
+The code makes a request (fetch, axios) to an address starting with http:// instead of https://.
+"""
+perche_en = """
+With http the data travels in the clear: anyone on the same network can read and change it, tokens and passwords
+included. Moreover a page served over https cannot make http requests: the browser blocks them. For a development
+server on localhost it is a false alarm.
+"""
+correggi_en = """
+Use https://. For local addresses used only during development, read them from a configuration variable or mark the
+line with the reason.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const risposta = await fetch("http://api.esempio.it/ordini");
@@ -663,6 +1004,19 @@ dietro un proxy che fa gia' https, e' un falso allarme.
 correggi = """
 Per un server raggiungibile da altri usare https (https.createServer con certificato e chiave) o metterlo dietro
 un proxy che fa https. Per un server locale metterlo in ascolto solo su 127.0.0.1 e segnare la riga con il motivo.
+"""
+titolo_en = "Web server over http (unencrypted)"
+significa_en = """
+The code creates a server with Node's http module (http.createServer) instead of https.
+"""
+perche_en = """
+Anyone on the same network can read and change what passes through, passwords and cookies included. For a server
+reachable only from your own computer (an Electron app, a local panel, a development server) or sitting behind a
+proxy that already does https, it is a false alarm.
+"""
+correggi_en = """
+For a server reachable by others use https (https.createServer with certificate and key) or put it behind a proxy
+that does https. For a local server listen only on 127.0.0.1 and mark the line with the reason.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -689,6 +1043,20 @@ correggi = """
 Togliere l'impostazione (e non usare nemmeno rejectUnauthorized: false). Se un server usa un certificato fatto in
 casa, passare quel certificato solo per quella connessione, con l'opzione ca.
 """
+titolo_en = "Certificate check turned off in Node (NODE_TLS_REJECT_UNAUTHORIZED)"
+significa_en = """
+The code sets the NODE_TLS_REJECT_UNAUTHORIZED variable to 0: Node stops checking the certificates of https
+connections.
+"""
+perche_en = """
+Without the check, anyone who gets in the middle of the connection can pretend to be the server and read or change
+everything: passwords, tokens, data. With the environment variable it applies to every connection of the program,
+not just the one that was causing trouble.
+"""
+correggi_en = """
+Remove the setting (and do not use rejectUnauthorized: false either). If a server uses a home-made certificate,
+pass that certificate only for that connection, with the ca option.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
@@ -712,6 +1080,20 @@ compromessa porta con se' codice malevolo.
 correggi = """
 Aggiungere blockExoticSubdeps: true in pnpm-workspace.yaml (serve una versione recente di pnpm). Le dipendenze
 dirette del progetto restano libere: il blocco vale solo per quelle indirette.
+"""
+titolo_en = "pnpm accepts indirect dependencies from unchecked sources"
+significa_en = """
+The pnpm configuration lacks blockExoticSubdeps: true. Without it, an indirect dependency (a library required by
+another library) can be downloaded from a git repository or any address instead of from the npm registry.
+"""
+perche_en = """
+Dependencies taken from git or from an address do not go through the registry's checks and can change without the
+version changing: it is a route used in supply chain attacks, in which a compromised library brings malicious code
+along with it.
+"""
+correggi_en = """
+Add blockExoticSubdeps: true in pnpm-workspace.yaml (a recent version of pnpm is needed). The project's direct
+dependencies stay free: the block only applies to indirect ones.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -743,6 +1125,19 @@ Scrivere la query con text() e parametri con nome (:cliente), passando i valori 
 SQLAlchemy (select, where). I nomi di tabelle e colonne non si possono passare come parametri: sceglierli da un
 elenco fisso.
 """
+titolo_en = "SQL query built as text and run with SQLAlchemy"
+significa_en = """
+The code runs with SQLAlchemy (execute) a query whose text is built by joining pieces (with +, %, format or an
+f-string).
+"""
+perche_en = """
+If one of the pieces comes from outside, whoever chooses it can write a piece of SQL that the database runs: read
+entire tables, change or delete data (SQL injection).
+"""
+correggi_en = """
+Write the query with text() and named parameters (:customer), passing the values separately; or use SQLAlchemy's
+queries (select, where). Table and column names cannot be passed as parameters: choose them from a fixed list.
+"""
 linguaggio = "python"
 sbagliato = '''
 risultato = sessione.execute(f"SELECT * FROM ordini WHERE cliente = '{cliente}'")
@@ -763,6 +1158,18 @@ leggere tabelle intere, cambiare o cancellare dati (SQL injection).
 correggi = """
 Scrivere la query con dei segnaposto (? o %s, secondo la libreria) e passare i valori a parte. I nomi di tabelle e
 colonne non si possono passare come parametri: sceglierli da un elenco fisso.
+"""
+titolo_en = "SQL query composed as text"
+significa_en = """
+The code runs an SQL query (execute) whose text is composed with %, format or an f-string.
+"""
+perche_en = """
+If one of the inserted values comes from outside, whoever chooses it can write a piece of SQL that the database
+runs: read entire tables, change or delete data (SQL injection).
+"""
+correggi_en = """
+Write the query with placeholders (? or %s, depending on the library) and pass the values separately. Table and
+column names cannot be passed as parameters: choose them from a fixed list.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -786,6 +1193,20 @@ correggi = """
 Controllare che lo schema sia http o https prima di aprire l'indirizzo, poi segnare la riga con il motivo: lo
 stesso commento vale anche per B310 di bandit sulla stessa riga. In alternativa usare requests o httpx, che
 accettano solo http e https.
+"""
+titolo_en = "urllib used with a variable address"
+significa_en = """
+The code opens with urllib an address that is not written in the code (a variable).
+"""
+perche_en = """
+urllib also accepts file:// addresses: if the address comes from outside, whoever chooses it can make the program
+read a file on the computer instead of a web page, and maybe get it shown or sent to them. With addresses chosen by
+the program itself it is a false alarm.
+"""
+correggi_en = """
+Check that the scheme is http or https before opening the address, then mark the line with the reason: the same
+comment also covers bandit's B310 on the same line. Alternatively use requests or httpx, which accept only http and
+https.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -813,6 +1234,18 @@ correggi = """
 Usare https:// (quasi tutti i servizi lo supportano). Per un servizio sul proprio computer, segnare la riga con il
 motivo.
 """
+titolo_en = "http:// (unencrypted) address opened with urllib"
+significa_en = """
+The code opens with urllib.request.urlopen an address starting with http:// instead of https://.
+"""
+perche_en = """
+With http the data travels in the clear: anyone on the same network (a public Wi-Fi, a company network) can read
+and change it, for example replace a downloaded file or a response. For local addresses (127.0.0.1, localhost) it
+is a false alarm.
+"""
+correggi_en = """
+Use https:// (almost every service supports it). For a service on your own computer, mark the line with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 risposta = urllib.request.urlopen("http://api.esempio.it/dati")
@@ -832,6 +1265,17 @@ token inviati nella richiesta. Per indirizzi locali (127.0.0.1, localhost) e' un
 """
 correggi = """
 Usare https://. Per un servizio sul proprio computer, segnare la riga con il motivo.
+"""
+titolo_en = "urllib request prepared for an http:// (unencrypted) address"
+significa_en = """
+The code prepares a request with urllib.request.Request to an address starting with http://.
+"""
+perche_en = """
+With http the data travels in the clear: anyone on the same network can read and change it, including passwords and
+tokens sent in the request. For local addresses (127.0.0.1, localhost) it is a false alarm.
+"""
+correggi_en = """
+Use https://. For a service on your own computer, mark the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -855,6 +1299,19 @@ correggi = """
 Per la sicurezza usare hashlib.sha256 o superiore; per le password hashlib.scrypt o una libreria apposta (argon2,
 bcrypt). Se SHA1 serve solo come etichetta, segnare la riga con il motivo.
 """
+titolo_en = "SHA1 hash used where security may matter"
+significa_en = """
+The code computes a SHA1 hash (hashlib.sha1 or similar).
+"""
+perche_en = """
+For SHA1 it is known how to build two different contents with the same fingerprint (collision): for signatures,
+checks against deliberate changes or passwords it is no longer safe. For uses that have nothing to do with security
+(identifying a file in a cache, compatibility with an existing format) it is fine, and there it is a false alarm.
+"""
+correggi_en = """
+For security use hashlib.sha256 or stronger; for passwords hashlib.scrypt or a dedicated library (argon2, bcrypt).
+If SHA1 is only used as a label, mark the line with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 firma = hashlib.sha1(contenuto).hexdigest()
@@ -876,6 +1333,19 @@ scaricato, ricevuto o modificabile da altri puo' fare qualunque cosa sul compute
 correggi = """
 Per dati semplici usare json (o csv). Se pickle serve davvero (una cache propria, un modello), rileggere solo file
 creati dal programma stesso e segnare la riga con il motivo.
+"""
+titolo_en = "Use of pickle (reading back can run code)"
+significa_en = """
+The code uses pickle (load, loads, dump or dumps) to save or read back Python objects. The rule also flags saving,
+which on its own is not dangerous: what matters is who can supply or modify the files that are later read back.
+"""
+perche_en = """
+A pickle file does not contain only data: reading it back can run code chosen by whoever created it. A pickle file
+that was downloaded, received or can be modified by others can do anything on the computer.
+"""
+correggi_en = """
+For simple data use json (or csv). If pickle is really needed (your own cache, a model), read back only files
+created by the program itself and mark the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -900,6 +1370,19 @@ vengono da un elenco fisso del programma (plugin, esportatori), e' un falso alla
 """
 correggi = """
 Accettare solo nomi di un elenco fisso, controllandolo prima dell'import, poi segnare la riga con il motivo.
+"""
+titolo_en = "Module imported with a variable name"
+significa_en = """
+The code imports a module with importlib.import_module (or __import__) using a name that is not written in the
+code.
+"""
+perche_en = """
+Importing a module runs its code: if the name comes from outside, whoever chooses it can make the program load any
+installed module or, if they can put files in the program's folder, a module of their own. If the names come from a
+fixed list of the program (plugins, exporters), it is a false alarm.
+"""
+correggi_en = """
+Accept only names from a fixed list, checking it before the import, then mark the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -926,6 +1409,19 @@ Quasi sempre si puo' fare a meno di exec: un dizionario che associa nomi a funzi
 preciso, json o ast.literal_eval per leggere dati. Lo stesso commento # tcv: ignore[B102] con il motivo vale anche
 per bandit sulla stessa riga.
 """
+titolo_en = "Use of exec"
+significa_en = """
+The code uses exec(), which runs as Python code a text built while the program is running.
+"""
+perche_en = """
+If part of the text comes from outside, whoever writes it can make the program do anything: read or delete files,
+download other programs. Even when the text is internal, exec makes the code hard to read and check.
+"""
+correggi_en = """
+Almost always exec can be avoided: a dictionary mapping names to functions, getattr on a specific object, json or
+ast.literal_eval to read data. The same comment # tcv: ignore[B102] with the reason also covers bandit on the same
+line.
+"""
 linguaggio = "python"
 sbagliato = '''
 exec(f"{azione}()")
@@ -948,6 +1444,19 @@ aggiornamenti dal 2020: se il progetto usa una versione recente, e' un falso all
 correggi = """
 Niente da correggere se il progetto richiede Python 3.6 o successivo (dichiararlo con requires-python in
 pyproject.toml aiuta chi legge). Segnare la riga con il motivo, o sopprimere la regola per tutto il progetto.
+"""
+titolo_en = "Python 3.5 compatibility: Popen's errors and encoding arguments"
+significa_en = """
+The code passes to subprocess.Popen the errors argument (rule Popen1) or encoding (rule Popen2), which only exist
+since Python 3.6.
+"""
+perche_en = """
+Only with Python 3.5 or earlier would the program stop with an error. Python 3.5 has not received updates since
+2020: if the project uses a recent version, it is a false alarm.
+"""
+correggi_en = """
+Nothing to fix if the project requires Python 3.6 or later (declaring it with requires-python in pyproject.toml
+helps readers). Mark the line with the reason, or suppress the rule for the whole project.
 """
 linguaggio = "python"
 sbagliato = '''

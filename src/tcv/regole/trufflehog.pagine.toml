@@ -33,6 +33,32 @@ Terzo, perche' non ricapiti: un controllo dei segreti prima di ogni commit (per 
 pre-commit) e ogni tanto tcv scan --verifica-segreti. Lasciarlo non va mai bene, a parte una chiave fatta
 apposta per essere pubblica: allora soppressione con il motivo.
 """
+titolo_en = "Secret that still works"
+significa_en = """
+trufflehog found a secret (a key, a token, a password) in the project's files or in the git history, and tried it
+with the service it belongs to: it still works. The id gives the service (segreto-attivo-github,
+segreto-attivo-aws...); the message says where it is and, if it is in a past commit, which one. TCV reports only
+verified secrets, always as critical, and the value never goes into the report.
+"""
+perche_en = """
+Anyone who has, or has had, access to the code can use that secret in your place: spend paid credit, read or delete
+data, publish in your name. Automated programs constantly search public repositories for secrets. Removing it from
+the file is not enough: it stays in the git history and in every copy already made (clones, forks, backups), and
+can be recovered with one command. That is why the first thing to do is not to delete it, but to make it useless.
+"""
+correggi_en = """
+First, right away: revoke the secret in the service's control panel, or generate a new one that invalidates the old
+one. It is the only real fix. If the message contains a "How to revoke" link, that is the guide for that service.
+Then check in the service whether anyone has used it (access log, usage, invoices).
+
+Second: put the new secret in an environment variable or in a file excluded from git (a .env listed in .gitignore),
+never in the code. Remove the old one from the file; if the repository is shared or public you can also rewrite the
+history (git filter-repo), knowing that copies already downloaded remain.
+
+Third, so it does not happen again: a secret check before every commit (for example gitleaks as a pre-commit hook)
+and tcv scan --verifica-segreti from time to time. Leaving it is never acceptable, except for a key made on purpose
+to be public: then a suppression with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 client = Servizio(api_key="<chiave vera>")
@@ -60,6 +86,21 @@ Poi controllare il Security log del profilo (e l'audit log dell'organizzazione) 
 Nei workflow di GitHub Actions usare il GITHUB_TOKEN automatico o i Secrets del repository invece di un token
 scritto nei file.
 """
+titolo_en = "GitHub token that still works"
+significa_en = """
+A GitHub token (starting with ghp_, gho_, ghu_, ghs_, ghr_ or github_pat_, or in the old 40-character format) is in
+the project and still works.
+"""
+perche_en = """
+With the token you act as its owner, within the token's permissions: read private repositories, push code, change
+settings, sometimes publish packages or start workflows.
+"""
+correggi_en = """
+On GitHub: Settings, Developer settings, Personal access tokens: delete the token (fine-grained or classic). If it
+is an OAuth app token (gho_), revoke access from Settings, Applications, Authorized OAuth Apps. Then check the
+profile's Security log (and the organisation's audit log) to see whether it was used. In GitHub Actions workflows
+use the automatic GITHUB_TOKEN or the repository Secrets instead of a token written in files.
+"""
 linguaggio = "python"
 sbagliato = '''
 GITHUB_TOKEN = "<token vero>"
@@ -86,6 +127,21 @@ Nella console AWS: IAM, Users, l'utente della chiave, Security credentials, Acce
 poi Delete, e crearne una nuova. Controllare in CloudTrail (Event history) cosa e' stato fatto con quella
 chiave e nella fatturazione se ci sono costi inattesi. Se e' una chiave dell'utente root, eliminarla e
 usare utenti IAM o ruoli. Sui server AWS preferire i ruoli (niente chiavi nei file).
+"""
+titolo_en = "AWS access key that still works"
+significa_en = """
+An AWS access key (the identifier, usually starting with AKIA, and its secret key) is in the project and still
+works.
+"""
+perche_en = """
+With the key you use the AWS account with that user's permissions: read or delete data (S3, databases), start
+machines at your expense (the most common case: cryptocurrency mining servers, huge bills within a few hours).
+"""
+correggi_en = """
+In the AWS console: IAM, Users, the key's user, Security credentials, Access keys: first Deactivate, then Delete,
+and create a new one. Check in CloudTrail (Event history) what was done with that key and in billing whether there
+are unexpected costs. If it is a root user key, delete it and use IAM users or roles. On AWS servers prefer roles
+(no keys in files).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -115,6 +171,18 @@ Nella pagina dell'app su api.slack.com/apps, sezione OAuth & Permissions, revoca
 l'app per averne uno nuovo. In alternativa il metodo auth.revoke dell'API di Slack, chiamato con quel token,
 lo invalida.
 """
+titolo_en = "Slack token that still works"
+significa_en = """
+A Slack token (starting with xoxb- for a bot, xoxp- for a user, xoxa- or xoxr-) is in the project and still works.
+"""
+perche_en = """
+With the token you can read and write messages in the workspaces where the app is installed, within its
+permissions: internal conversations, shared files, fake messages to colleagues in the name of the app or the user.
+"""
+correggi_en = """
+On the app's page at api.slack.com/apps, OAuth & Permissions section, revoke the tokens, then reinstall the app to
+get a new one. Alternatively the Slack API's auth.revoke method, called with that token, invalidates it.
+"""
 
 [segreto-attivo-slackwebhook]
 titolo = "Webhook di Slack che funziona ancora"
@@ -129,6 +197,19 @@ tendono a credere, perche' arrivano da uno strumento interno.
 correggi = """
 Nella pagina dell'app su api.slack.com/apps, sezione Incoming Webhooks, togliere quell'indirizzo e crearne
 uno nuovo. Tenerlo in una variabile d'ambiente o nei segreti della CI, non nel codice.
+"""
+titolo_en = "Slack webhook that still works"
+significa_en = """
+The address of a Slack webhook (https://hooks.slack.com/services/...) is in the project and still works. Whoever
+has the address can send messages to that channel.
+"""
+perche_en = """
+Anyone can post in the channel in the name of the integration: fake messages or phishing links that colleagues tend
+to believe, because they come from an internal tool.
+"""
+correggi_en = """
+On the app's page at api.slack.com/apps, Incoming Webhooks section, remove that address and create a new one. Keep
+it in an environment variable or in the CI secrets, not in the code.
 """
 
 [segreto-attivo-stripe]
@@ -145,6 +226,19 @@ Nella dashboard di Stripe: Developers, API keys, "Roll key" sulla chiave (si sce
 funzionare subito o dopo un po'). Controllare in Developers, Logs le richieste fatte con quella chiave. Nel
 codice che gira nel browser o nelle app va solo la chiave pubblicabile (pk_), mai quella segreta.
 """
+titolo_en = "Stripe secret key that still works"
+significa_en = """
+A production Stripe secret key (sk_live_ or rk_live_) is in the project and still works.
+"""
+perche_en = """
+With the key you use the Stripe account with the key's permissions: read customer and payment data, issue refunds,
+create charges. That is money and customers' personal data.
+"""
+correggi_en = """
+In the Stripe dashboard: Developers, API keys, "Roll key" on the key (you choose whether the old one stops working
+immediately or after a while). Check the requests made with that key in Developers, Logs. Code that runs in the
+browser or in apps should contain only the publishable key (pk_), never the secret one.
+"""
 
 [segreto-attivo-openai]
 titolo = "Chiave API di OpenAI che funziona ancora"
@@ -158,6 +252,18 @@ dell'account, e accesso ai file e agli assistenti salvati nel progetto.
 correggi = """
 Sulla piattaforma di OpenAI (platform.openai.com), pagina API keys: revocare la chiave e crearne una nuova.
 Controllare i consumi nella pagina Usage e impostare un limite di spesa.
+"""
+titolo_en = "OpenAI API key that still works"
+significa_en = """
+An OpenAI API key (starting with sk- and containing T3BlbkFJ) is in the project and still works.
+"""
+perche_en = """
+Whoever finds it uses the models at your expense: usage that can quickly reach the account's spending limit, plus
+access to the files and assistants saved in the project.
+"""
+correggi_en = """
+On the OpenAI platform (platform.openai.com), API keys page: revoke the key and create a new one. Check usage on
+the Usage page and set a spending limit.
 """
 
 [segreto-attivo-anthropic]
@@ -174,6 +280,19 @@ correggi = """
 Nella console di Anthropic, pagina delle API key: disattivare o eliminare la chiave e crearne una nuova.
 Controllare i consumi e impostare limiti di spesa.
 """
+titolo_en = "Anthropic API key that still works"
+significa_en = """
+An Anthropic API key (starting with sk-ant-api03- or, for admin keys, sk-ant-admin01-) is in the project and still
+works.
+"""
+perche_en = """
+Whoever finds it uses the Claude models at your expense, up to the organisation's spending limit. An admin key also
+allows managing the organisation: members and other keys.
+"""
+correggi_en = """
+In the Anthropic console, API keys page: disable or delete the key and create a new one. Check usage and set
+spending limits.
+"""
 
 [segreto-attivo-discordbottoken]
 titolo = "Token di un bot Discord che funziona ancora"
@@ -187,6 +306,18 @@ espelle o banna membri, cancella canali, manda link a tutti.
 correggi = """
 Nel Discord Developer Portal: Applications, l'applicazione del bot, pagina Bot, "Reset Token". Il vecchio
 smette subito di funzionare; il bot va riavviato con quello nuovo, letto da una variabile d'ambiente.
+"""
+titolo_en = "Discord bot token that still works"
+significa_en = """
+A Discord bot token is in the project and still works.
+"""
+perche_en = """
+With the token you control the bot: it reads messages and writes in the servers where it is present and, if it has
+the permissions, kicks or bans members, deletes channels, sends links to everyone.
+"""
+correggi_en = """
+In the Discord Developer Portal: Applications, the bot's application, Bot page, "Reset Token". The old one stops
+working immediately; the bot must be restarted with the new one, read from an environment variable.
 """
 
 [segreto-attivo-discordwebhook]
@@ -203,6 +334,18 @@ correggi = """
 In Discord: impostazioni del server (o del canale), Integrazioni, Webhook: eliminare il webhook e crearne uno
 nuovo, da tenere fuori dal codice.
 """
+titolo_en = "Discord webhook that still works"
+significa_en = """
+The address of a Discord webhook (https://discord.com/api/webhooks/...) is in the project and still works. Whoever
+has the address can post in that channel.
+"""
+perche_en = """
+Anyone can send messages to the channel in the name of the webhook (phishing links, spam) or delete the webhook.
+"""
+correggi_en = """
+In Discord: server (or channel) settings, Integrations, Webhooks: delete the webhook and create a new one, to be
+kept out of the code.
+"""
 
 [segreto-attivo-telegrambottoken]
 titolo = "Token di un bot Telegram che funziona ancora"
@@ -216,6 +359,18 @@ gruppi a nome del bot.
 correggi = """
 In Telegram, nella chat con @BotFather: comando /revoke, scegliere il bot. BotFather da' un token nuovo e il
 vecchio smette di funzionare. Il bot va riavviato con quello nuovo, letto da una variabile d'ambiente.
+"""
+titolo_en = "Telegram bot token that still works"
+significa_en = """
+A Telegram bot token (a number, a colon, 35 characters) is in the project and still works.
+"""
+perche_en = """
+With the token you control the bot: you read the messages users send it and write to them and in groups in the
+bot's name.
+"""
+correggi_en = """
+In Telegram, in the chat with @BotFather: the /revoke command, then choose the bot. BotFather gives a new token and
+the old one stops working. The bot must be restarted with the new one, read from an environment variable.
 """
 
 [segreto-attivo-gitlab]
@@ -231,6 +386,18 @@ correggi = """
 In GitLab: dal proprio profilo (Edit profile, Access tokens), revocare il token. Se e' un token di
 progetto o di gruppo, si revoca in Settings, Access tokens di quel progetto o gruppo.
 """
+titolo_en = "GitLab token that still works"
+significa_en = """
+A GitLab access token (starting with glpat-) is in the project and still works.
+"""
+perche_en = """
+With the token you act as its owner, within the token's permissions: read private repositories, push code, change
+pipelines.
+"""
+correggi_en = """
+In GitLab: from your profile (Edit profile, Access tokens), revoke the token. If it is a project or group token,
+revoke it in Settings, Access tokens of that project or group.
+"""
 
 [segreto-attivo-huggingface]
 titolo = "Token di Hugging Face che funziona ancora"
@@ -244,6 +411,18 @@ versioni modificate a tuo nome: chi le scarica si fida di te.
 correggi = """
 Su huggingface.co: Settings, Access Tokens: invalidare o eliminare il token e crearne uno nuovo, con solo i
 permessi che servono (lettura, se basta).
+"""
+titolo_en = "Hugging Face token that still works"
+significa_en = """
+A Hugging Face token (starting with hf_ or api_org_) is in the project and still works.
+"""
+perche_en = """
+With the token you can read private models and datasets and, if it has write permission, publish modified versions
+in your name: whoever downloads them trusts you.
+"""
+correggi_en = """
+On huggingface.co: Settings, Access Tokens: invalidate or delete the token and create a new one, with only the
+permissions needed (read, if that is enough).
 """
 
 [segreto-attivo-npmtoken]
@@ -259,6 +438,18 @@ correggi = """
 Su npmjs.com: Access Tokens, eliminare il token (o da terminale npm token revoke seguito dall'id). Poi
 controllare che non siano uscite versioni dei pacchetti che non hai pubblicato tu.
 """
+titolo_en = "npm token that still works"
+significa_en = """
+An npm access token is in the project and still works.
+"""
+perche_en = """
+With a token that can publish, whoever finds it publishes a modified version of your packages: whoever installs
+them runs their code. It is one of the most common ways to attack many projects at once.
+"""
+correggi_en = """
+On npmjs.com: Access Tokens, delete the token (or from the terminal npm token revoke followed by the id). Then
+check that no versions of the packages have come out that you did not publish.
+"""
 
 [segreto-attivo-pypi]
 titolo = "Token di PyPI che funziona ancora"
@@ -273,4 +464,16 @@ correggi = """
 Su pypi.org: Account settings, API tokens: eliminare il token. Controllare nella pagina dei progetti che non
 ci siano versioni che non hai pubblicato tu. Per pubblicare dalla CI preferire la pubblicazione fidata
 (trusted publishing), che non usa token fissi.
+"""
+titolo_en = "PyPI token that still works"
+significa_en = """
+A PyPI API token (starting with pypi-) is in the project and still works.
+"""
+perche_en = """
+With the token you can publish new versions of your Python packages: whoever installs them runs the code of whoever
+found the token.
+"""
+correggi_en = """
+On pypi.org: Account settings, API tokens: delete the token. Check on the projects page that there are no versions
+you did not publish. To publish from CI prefer trusted publishing, which uses no fixed tokens.
 """

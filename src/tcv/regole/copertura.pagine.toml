@@ -27,6 +27,29 @@ limite, un errore), poi rigenerare il report di copertura (pytest --cov --cov-re
 troppo complicata da collaudare, e' un buon segno che va divisa in funzioni piu' piccole. Se il modulo e'
 collaudato ma TCV non lo capisce dal nome, basta un report di copertura aggiornato.
 """
+titolo_en = "Complicated functions that no test checks"
+significa_en = """
+The file has functions with complexity 10 or more (many paths: ifs, loops, exceptions; the threshold is the lower
+of 10 and the one in [complexity]) that the tests do not check. TCV finds this in two ways. If the project has a
+coverage report (coverage.xml from coverage.py or pytest-cov, lcov.info, coverage.json) newer than the file: no
+line of those functions is run by the tests. Without a report (or with a report older than the file): no test file
+names the module. The message names the first function and says how many others there are.
+
+Low severity only for very complex functions (twice the threshold) that the report says were never run;
+informational in the other cases. It does not run if the tests tool is active ([tests] enabled = true), which
+measures coverage at that moment.
+"""
+perche_en = """
+Functions with many paths are where logic errors hide. If no test goes through them, a bug in there, or a future
+change that breaks them, goes unnoticed until it happens to whoever uses the program. They are the first place
+where a test pays off.
+"""
+correggi_en = """
+Write at least one test that calls the function, one for each important case (the normal case, a boundary value, an
+error), then regenerate the coverage report (pytest --cov --cov-report=xml). If the function is too complicated to
+test, that is a good sign it should be split into smaller functions. If the module is tested but TCV cannot tell
+from its name, an up-to-date coverage report is enough.
+"""
 linguaggio = "python"
 sbagliato = '''
 # fatture.py: calcola_totale() ha molti casi e nessun collaudo la nomina

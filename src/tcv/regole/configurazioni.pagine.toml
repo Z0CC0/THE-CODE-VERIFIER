@@ -17,6 +17,20 @@ correggi = """
 Aprire il file alla riga indicata e correggere l'errore: nel JSON normale niente virgola dopo l'ultimo elemento,
 niente commenti, solo virgolette doppie. Un editor come VS Code segna l'errore in rosso.
 """
+titolo_en = "Badly written JSON configuration file"
+significa_en = """
+A configuration file (package.json, tsconfig.json, composer.json, tauri.conf.json, .vscode/settings.json and
+others) is not valid JSON: an extra comma, a missing quote, a comment where it is not allowed. For tsconfig,
+jsconfig and the VS Code files, comments and trailing commas are accepted, as TypeScript does.
+"""
+perche_en = """
+The program that reads the file stops with an error (npm, the build) or, worse, silently ignores all the settings
+and uses the defaults: for example the TypeScript checks you thought were on are off.
+"""
+correggi_en = """
+Open the file at the line shown and fix the mistake: in plain JSON no comma after the last item, no comments, only
+double quotes. An editor like VS Code marks the error in red.
+"""
 linguaggio = "json"
 sbagliato = '''
 {
@@ -45,6 +59,19 @@ correggi = """
 Riscrivere il campo nella forma giusta: scripts, dependencies e devDependencies sono elenchi nome: valore tra
 graffe; name, version e main sono testi tra virgolette.
 """
+titolo_en = "package.json field with the wrong type"
+significa_en = """
+In package.json a main field has the wrong type: scripts, dependencies or devDependencies are not an object, or
+name, version or main are not a string.
+"""
+perche_en = """
+npm and the other tools expect that shape: they may stop with an unclear error or ignore the field, and then the
+scripts do not start or the dependencies are not installed.
+"""
+correggi_en = """
+Rewrite the field in the right shape: scripts, dependencies and devDependencies are name: value lists in curly
+braces; name, version and main are strings in quotes.
+"""
 linguaggio = "json"
 sbagliato = '''
 {
@@ -72,6 +99,19 @@ sbagliato.
 correggi = """
 Tenerlo in un solo posto: in dependencies se serve al programma quando gira, in devDependencies se serve solo
 per svilupparlo, costruirlo o provarlo.
+"""
+titolo_en = "Package in both dependencies and devDependencies"
+significa_en = """
+In package.json the same package appears in both dependencies and devDependencies.
+"""
+perche_en = """
+Only one of them is used, and which one depends on the tool: if the versions differ you cannot tell which ends up
+installed, and anyone installing only the production dependencies may end up without the package or with the wrong
+one.
+"""
+correggi_en = """
+Keep it in one place only: in dependencies if the program needs it when it runs, in devDependencies if it is only
+needed to develop, build or test it.
 """
 linguaggio = "json"
 sbagliato = '''

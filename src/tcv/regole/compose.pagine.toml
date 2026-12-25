@@ -15,6 +15,18 @@ correggi = """
 Togliere privileged e aggiungere solo la capacita' o il dispositivo che servono davvero (cap_add con una
 capacita' precisa, devices con un solo dispositivo).
 """
+titolo_en = "Privileged container"
+significa_en = """
+A service has privileged: true: the container sees all the computer's devices and has all the kernel capabilities.
+"""
+perche_en = """
+A privileged container is no longer separated from the computer that hosts it: whoever gets into the container (a
+defect in the program, a compromised package) can mount the computer's disk and take control of it.
+"""
+correggi_en = """
+Remove privileged and add only the capability or device that is really needed (cap_add with one specific
+capability, devices with a single device).
+"""
 linguaggio = "yaml"
 sbagliato = '''
 services:
@@ -42,6 +54,18 @@ montato: comandare quel contenitore vuol dire comandare tutto il computer.
 correggi = """
 Toglierlo se non serve. Se serve (un pannello di controllo, Traefik), usare un proxy del socket che lascia
 passare solo le richieste di lettura, e montarlo in sola lettura.
+"""
+titolo_en = "Docker socket mounted in the container"
+significa_en = """
+A service mounts /var/run/docker.sock (or the Docker pipe on Windows) among its volumes.
+"""
+perche_en = """
+Whoever can talk to the Docker socket can start a privileged container with the computer's disk mounted:
+controlling that container means controlling the whole computer.
+"""
+correggi_en = """
+Remove it if it is not needed. If it is needed (a control panel, Traefik), use a socket proxy that lets only read
+requests through, and mount it read-only.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -79,6 +103,19 @@ correggi = """
 Togliere l'impostazione e pubblicare solo le porte che servono con ports. Se serve davvero (un programma che
 scopre i dispositivi della rete), tenerla solo per quel servizio.
 """
+titolo_en = "Computer's network, processes or memory shared"
+significa_en = """
+A service has network_mode: host, pid: host, ipc: host (or userns_mode, uts): it uses the computer's own instead of
+having its own.
+"""
+perche_en = """
+With the host network the container reaches services that listen only on 127.0.0.1, and its ports open directly on
+the computer; with pid: host it sees, and can interfere with, all the computer's processes.
+"""
+correggi_en = """
+Remove the setting and publish only the ports that are needed with ports. If it is really needed (a program that
+discovers devices on the network), keep it only for that service.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 services:
@@ -106,6 +143,17 @@ caricare moduli nel kernel.
 correggi = """
 Aggiungere solo la capacita' precisa che serve (per esempio NET_BIND_SERVICE per una porta sotto la 1024), o
 nessuna.
+"""
+titolo_en = "Dangerous kernel capabilities added"
+significa_en = """
+A service adds ALL, SYS_ADMIN, SYS_PTRACE, SYS_MODULE or DAC_READ_SEARCH with cap_add.
+"""
+perche_en = """
+These capabilities are enough to escape from the container: mount file systems, read the memory of other processes,
+load modules into the kernel.
+"""
+correggi_en = """
+Add only the specific capability that is needed (for example NET_BIND_SERVICE for a port below 1024), or none.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -139,6 +187,18 @@ correggi = """
 Togliere l'opzione. Se un programma ha bisogno di una chiamata in piu', scrivere un profilo seccomp che la
 permette invece di toglierli tutti.
 """
+titolo_en = "Kernel protections removed from the container"
+significa_en = """
+A service has seccomp:unconfined, apparmor:unconfined, label:disable or no-new-privileges:false in security_opt.
+"""
+perche_en = """
+Seccomp and AppArmor limit the kernel calls the container can make: without them, a kernel defect becomes reachable
+from inside the container.
+"""
+correggi_en = """
+Remove the option. If a program needs one more call, write a seccomp profile that allows it instead of removing
+them all.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 services:
@@ -169,6 +229,19 @@ correggi = """
 Scrivere 127.0.0.1 davanti ("127.0.0.1:5432:5432") se il database serve solo da questo computer, o non
 pubblicarlo affatto se lo usano solo gli altri servizi del file (si raggiungono per nome sulla rete di compose).
 """
+titolo_en = "Database port open on all interfaces"
+significa_en = """
+A service publishes the port of a database or a queue (PostgreSQL, MySQL, Redis, MongoDB, RabbitMQ,
+Elasticsearch...) without giving the address: Docker opens it on all the computer's interfaces.
+"""
+perche_en = """
+The port can be reached from the whole network (and from the internet on a server), and Docker bypasses the Linux
+firewall. Many of these services have no password by default, or have one written in the same file.
+"""
+correggi_en = """
+Write 127.0.0.1 in front ("127.0.0.1:5432:5432") if the database is only needed from this computer, or do not
+publish it at all if only the other services in the file use it (they reach it by name on the compose network).
+"""
 linguaggio = "yaml"
 sbagliato = '''
 services:
@@ -198,6 +271,19 @@ inspect. Spesso e' la stessa password usata in produzione.
 correggi = """
 Mettere il valore in un file .env fuori dal repository e scrivere NOME: ${NOME}, oppure usare i secrets di
 compose (file montati in /run/secrets) se l'immagine li accetta (POSTGRES_PASSWORD_FILE e simili).
+"""
+titolo_en = "Password written in clear in the compose file"
+significa_en = """
+An environment variable named like a password, a key or a token has its value written in the file (not
+${VARIABLE}).
+"""
+perche_en = """
+The file ends up in the repository, in copies and in help requests; the value can also be read with docker inspect.
+Often it is the same password used in production.
+"""
+correggi_en = """
+Put the value in a .env file outside the repository and write NAME: ${NAME}, or use compose secrets (files mounted
+in /run/secrets) if the image accepts them (POSTGRES_PASSWORD_FILE and the like).
 """
 linguaggio = "yaml"
 sbagliato = '''

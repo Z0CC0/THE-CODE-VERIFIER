@@ -142,3 +142,12 @@ def test_aiuto_italiano_invariato(capsys):
     out = capsys.readouterr().out
     assert "lingua dei messaggi" in out
     assert not re.search(r"\blanguage of the messages\b", out)
+
+
+def test_ogni_pagina_delle_regole_ha_l_inglese():
+    from tcv import pagine
+
+    senza = [pid for pid, p in pagine._caricate()[0].items() if not all(p["_en"].values())]
+    assert not senza, senza[:10]
+    lingua.imposta("en")
+    assert pagine.cerca("B608")[0]["titolo"] != pagine._caricate()[0]["bandit/B608"]["titolo"]

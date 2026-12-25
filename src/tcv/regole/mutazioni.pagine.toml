@@ -21,6 +21,23 @@ esatto della soglia, la lista vuota, lo zero). Rilanciare con --only mutazioni p
 viene scoperta. Alcune mutazioni non cambiano davvero il comportamento (per esempio in un messaggio di log): si
 possono ignorare.
 """
+titolo_en = "The tests pass even with the code changed"
+significa_en = """
+The tool changed the code in small steps (a < turned into <=, a + into -, a return x into return None, a condition
+reversed) and ran the tests after each change: at this point the tests still passed, so the mutation "survived".
+With mutmut the finding is per function, with Stryker per file (with the lines). The tool's detail says how many
+mutations out of how many the tests caught.
+"""
+perche_en = """
+If a bug planted on purpose does not make any test fail, a real bug at that point would not either: the tests run
+those lines but do not check the result, or do not try the edge case. It is the most direct way to see how much the
+tests are really worth, beyond the coverage percentage.
+"""
+correggi_en = """
+Add or strengthen a test that checks the result at that point, especially at the boundaries (the exact threshold
+value, the empty list, zero). Run again with --only mutazioni to see whether the mutation is now caught. Some
+mutations do not really change behaviour (for example in a log message): they can be ignored.
+"""
 linguaggio = "python"
 sbagliato = '''
 def sconto(totale):

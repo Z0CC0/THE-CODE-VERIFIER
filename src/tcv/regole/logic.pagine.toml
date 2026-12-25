@@ -18,6 +18,21 @@ Assegnare il risultato (alla stessa variabile o a una nuova). Se la riga serviva
 toglierla. Puo' scattare a vuoto su un oggetto tuo con un metodo che ha lo stesso nome ma cambia l'oggetto: in
 quel caso nasconderlo con una soppressione motivata.
 """
+titolo_en = "The result of a call is thrown away"
+significa_en = """
+A line calls a function or method that returns a new value without changing the original (strip, replace, lower,
+join, sorted, pandas methods such as dropna or fillna without inplace=True), but the result is not saved anywhere.
+"""
+perche_en = """
+Strings in Python cannot be changed: text.strip() creates a new string and, if you do not assign it, the line does
+nothing. Whoever wrote the code believes the data has been cleaned or sorted, and the program carries on with the
+old data.
+"""
+correggi_en = """
+Assign the result (to the same variable or a new one). If the line was only there to try the call, remove it. It
+can fire wrongly on one of your own objects with a method of the same name that does change the object: in that
+case hide it with a suppression that states the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 testo = "  ciao  "
@@ -44,6 +59,20 @@ correggi = """
 Per i valori calcolati usare una tolleranza: math.isclose(a, b) o abs(a - b) < 1e-9. Per i soldi usare Decimal.
 Se il valore non e' calcolato ma assegnato cosi' com'e' (per esempio un'impostazione che vale 0.0 quando e'
 spenta), il confronto esatto funziona e si puo' nascondere il risultato con una soppressione motivata.
+"""
+titolo_en = "Exact comparison with a decimal number"
+significa_en = """
+The code compares a value with a decimal number written in the code (0.3, 1.5, 0.0) using == or !=.
+"""
+perche_en = """
+Computer decimal numbers are approximate: 0.1 + 0.2 is 0.30000000000000004, so 0.1 + 0.2 == 0.3 is false. An exact
+comparison on a computed value can fail even when it "should" be true, and the program takes the wrong path (a
+price, a threshold, a stop level).
+"""
+correggi_en = """
+For computed values use a tolerance: math.isclose(a, b) or abs(a - b) < 1e-9. For money use Decimal. If the value
+is not computed but assigned as is (for example a setting that is 0.0 when switched off), the exact comparison
+works and the finding can be hidden with a suppression that states the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -72,6 +101,19 @@ elementi non vengono mai controllati. Con un dizionario o un insieme il programm
 """
 correggi = """
 Scorrere una copia (for x in list(numeri)) oppure costruire una lista nuova con solo gli elementi da tenere.
+"""
+titolo_en = "List changed while looping over it"
+significa_en = """
+Inside a for loop over a list, a dictionary or a set, the code adds or removes items from the same object (append,
+remove, pop, del...).
+"""
+perche_en = """
+When you remove items from a list while looping over it, Python skips the item right after: some items are never
+checked. With a dictionary or a set the program stops with an error (RuntimeError). The result looks right on the
+test data and is wrong on other data.
+"""
+correggi_en = """
+Loop over a copy (for x in list(numbers)) or build a new list with only the items to keep.
 """
 linguaggio = "python"
 sbagliato = '''

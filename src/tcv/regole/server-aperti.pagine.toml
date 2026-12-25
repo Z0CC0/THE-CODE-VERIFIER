@@ -30,6 +30,34 @@ password a ogni richiesta, e dirlo nella documentazione. Dentro un container 0.0
 quando si pubblica la porta (docker run -p 127.0.0.1:8000:8000). Se e' voluto e protetto, si puo' tenere con una
 soppressione motivata.
 """
+titolo_en = "Server reachable from the whole network"
+significa_en = """
+A server in the project listens on 0.0.0.0 (or ::): it accepts connections from any computer on the same network,
+not just from this one. TCV recognises this in Python (uvicorn.run, app.run, run_simple, web.run_app, HTTPServer,
+socket.bind, --host 0.0.0.0) and in JavaScript/TypeScript (listen in Express, Fastify, Koa, http.createServer,
+WebSocketServer: in Node listen(port) without an address already means 0.0.0.0), and in the dev, start, serve and
+preview scripts of package.json with --host 0.0.0.0.
+
+Severity is medium if the file has no access control at all (token, password, key, login). It is low if there is a
+check, or if the project has a Dockerfile or a docker-compose: inside a container 0.0.0.0 is needed.
+"""
+perche_en = """
+Anyone on the same network (the home Wi-Fi, a hotel's or a café's, the other PCs in the office) can open the server
+and use everything it offers: read the data, change settings, give orders to an engine meant to be controlled only
+by whoever sits at the computer. Often nobody notices, because on your own PC everything works as before. Bandit
+already reports it (B104) for every "0.0.0.0" string; here the real server is checked, along with whether the file
+has an access control.
+"""
+correggi_en = """
+If the server is only for this computer (an engine, an interface opened in the browser, an app that talks to its
+own window), make it listen on 127.0.0.1: it works the same and cannot be reached from the network. In Node pass
+"127.0.0.1" as the second argument of listen.
+
+If it must be reachable by others (a phone, another PC), keep 0.0.0.0 but require a token or a password on every
+request, and say so in the documentation. Inside a container 0.0.0.0 is necessary: restrict it when publishing the
+port (docker run -p 127.0.0.1:8000:8000). If it is intended and protected, it can be kept with a suppression that
+gives the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 import uvicorn

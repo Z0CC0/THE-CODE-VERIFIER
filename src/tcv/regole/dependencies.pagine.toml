@@ -20,6 +20,21 @@ Se il programma non si distribuisce, nascondere il risultato con una soppression
 soppressioni.aggiungi). Altrimenti sostituire il pacchetto con uno a licenza permissiva (MIT, BSD, Apache), o
 accettare di pubblicare il programma con licenza GPL.
 """
+titolo_en = "Dependency with a GPL licence"
+significa_en = """
+The project uses a package with a GPL licence, a "strong copyleft" licence: whoever uses it must share their own
+code under the same terms.
+"""
+perche_en = """
+If the program is distributed or sold (an installer, an app, a file given to others), the GPL requires publishing
+all of its source code under the GPL. For a closed or paid program that is a legal problem. If the program stays
+yours alone and you give it to nobody, there are no obligations.
+"""
+correggi_en = """
+If the program is not distributed, hide the finding with a suppression that gives the reason (tcv
+soppressioni.aggiungi). Otherwise replace the package with one under a permissive licence (MIT, BSD, Apache), or
+accept publishing the program under the GPL.
+"""
 
 [license-agpl]
 titolo = "Dipendenza con licenza AGPL"
@@ -37,6 +52,21 @@ Se il programma lo usi solo tu, in locale, non ci sono obblighi: nasconderlo con
 Altrimenti sostituire il pacchetto con uno a licenza permissiva, comprare dall'autore una licenza commerciale se
 la offre, o pubblicare il programma con licenza AGPL.
 """
+titolo_en = "Dependency with an AGPL licence"
+significa_en = """
+The project uses a package with an AGPL licence: like the GPL, but the obligation also applies to programs used
+over a network.
+"""
+perche_en = """
+If other people use the program over a network (a website, a service, a bot), the AGPL requires offering them all
+of its source code under the AGPL, even without distributing anything. Many companies ban AGPL dependencies
+outright.
+"""
+correggi_en = """
+If only you use the program, locally, there are no obligations: hide it with a suppression that gives the reason.
+Otherwise replace the package with one under a permissive licence, buy a commercial licence from the author if they
+offer one, or publish the program under the AGPL.
+"""
 
 [license-lgpl]
 titolo = "Dipendenza con licenza LGPL"
@@ -52,6 +82,20 @@ modifiche fatte alla libreria stessa e permettere a chi riceve il programma di s
 correggi = """
 Non modificare la libreria, o pubblicare le modifiche; distribuirla come file a parte e citarne licenza e
 autori. Se queste condizioni vanno bene, nascondere il risultato con una soppressione motivata.
+"""
+titolo_en = "Dependency with an LGPL licence"
+significa_en = """
+The project uses a package with an LGPL licence, a "weak" copyleft: the obligations concern the library, not the
+program that uses it.
+"""
+perche_en = """
+Usually not a problem: it can be used in a closed or paid program. You must, however, share changes made to the
+library itself and let whoever receives the program replace it with another version (which is why it must be kept
+as a separate file, not merged into the program).
+"""
+correggi_en = """
+Do not modify the library, or publish your changes; distribute it as a separate file and credit its licence and
+authors. If these conditions are fine, hide the finding with a suppression that gives the reason.
 """
 
 [license-mpl]
@@ -69,6 +113,20 @@ correggi = """
 Usare la libreria cosi' com'e', o pubblicare le modifiche ai suoi file, e citarne licenza e autori. Se va bene
 cosi', nascondere il risultato con una soppressione motivata (tcv soppressioni.aggiungi).
 """
+titolo_en = "Dependency with an MPL licence"
+significa_en = """
+The project uses a package with an MPL licence (Mozilla Public License), a "weak" copyleft that applies file by
+file.
+"""
+perche_en = """
+Usually not a problem: the rest of the program can have any licence, even a closed one. The obligation covers only
+the library's files: if you modify them and distribute the program, those modified files must be made available
+under the MPL.
+"""
+correggi_en = """
+Use the library as it is, or publish the changes to its files, and credit its licence and authors. If that is fine,
+hide the finding with a suppression that gives the reason (tcv soppressioni.aggiungi).
+"""
 
 [license-epl]
 titolo = "Dipendenza con licenza EPL"
@@ -82,6 +140,18 @@ distribuisce, vanno rese disponibili con licenza EPL.
 correggi = """
 Usare la libreria cosi' com'e', o pubblicare le modifiche, e citarne licenza e autori. Se va bene cosi',
 nascondere il risultato con una soppressione motivata.
+"""
+titolo_en = "Dependency with an EPL licence"
+significa_en = """
+The project uses a package with an EPL licence (Eclipse Public License), a "weak" copyleft similar to the MPL.
+"""
+perche_en = """
+Usually not a problem for the rest of the program. Changes made to the library must be made available under the EPL
+if the program is distributed.
+"""
+correggi_en = """
+Use the library as it is, or publish the changes, and credit its licence and authors. If that is fine, hide the
+finding with a suppression that gives the reason.
 """
 
 [license-sspl]
@@ -99,6 +169,20 @@ correggi = """
 Se lo usi solo tu, in locale, nascondere il risultato con una soppressione motivata. Altrimenti sostituire il
 pacchetto (molti hanno un'alternativa con licenza aperta) o comprare dall'autore una licenza commerciale.
 """
+titolo_en = "Dependency with an SSPL licence"
+significa_en = """
+The project uses a package with an SSPL licence (Server Side Public License), the one chosen for example by
+MongoDB. It is not considered an open source licence.
+"""
+perche_en = """
+If you offer the program to others as a service, the SSPL requires publishing the code of the whole service,
+including the tools to run it (management, monitoring, backup). In practice it prevents building a closed service
+on top of it.
+"""
+correggi_en = """
+If only you use it, locally, hide the finding with a suppression that gives the reason. Otherwise replace the
+package (many have an alternative with an open licence) or buy a commercial licence from the author.
+"""
 
 [license-cc-by-nc]
 titolo = "Dipendenza che vieta l'uso commerciale (CC BY-NC)"
@@ -113,6 +197,18 @@ correggi = """
 Se il programma non avra' mai un uso commerciale, nascondere il risultato con una soppressione motivata.
 Altrimenti sostituire il pacchetto, o chiedere all'autore una licenza per l'uso commerciale.
 """
+titolo_en = "Dependency that forbids commercial use (CC BY-NC)"
+significa_en = """
+The project uses a package with a "non-commercial" Creative Commons licence (CC BY-NC).
+"""
+perche_en = """
+The licence forbids using it to make money: selling the program, putting it in a paid product, using it in a
+service that brings in revenue. Doing so anyway violates the licence.
+"""
+correggi_en = """
+If the program will never have a commercial use, hide the finding with a suppression that gives the reason.
+Otherwise replace the package, or ask the author for a licence for commercial use.
+"""
 
 [license-non-commerciale]
 titolo = "Dipendenza che vieta l'uso commerciale"
@@ -126,6 +222,18 @@ correggi = """
 Leggere la licenza del pacchetto per capire cosa vieta esattamente. Se il programma non avra' mai un uso
 commerciale, nascondere il risultato con una soppressione motivata; altrimenti sostituire il pacchetto o
 chiedere all'autore una licenza commerciale.
+"""
+titolo_en = "Dependency that forbids commercial use"
+significa_en = """
+The licence of a package used by the project says that only non-commercial use is allowed.
+"""
+perche_en = """
+Selling the program, putting it in a paid product or using it for work may violate the licence.
+"""
+correggi_en = """
+Read the package's licence to understand exactly what it forbids. If the program will never have a commercial use,
+hide the finding with a suppression that gives the reason; otherwise replace the package or ask the author for a
+commercial licence.
 """
 
 [possible-typosquat]
@@ -144,6 +252,22 @@ Controllare il nome sul registro (pypi.org, npmjs.com): se era un errore, correg
 sbagliato e' gia' stato installato, considerare compromessi i segreti del computer. Ci sono anche pacchetti
 onesti con nomi vicini (dask e' una libreria seria, e differisce di una lettera da dash): se e' quello che
 volevi, nascondere il risultato con una soppressione motivata.
+"""
+titolo_en = "Package name almost identical to a very popular one"
+significa_en = """
+The name of a dependency differs by a single letter from that of a widely used package (for example reqests instead
+of requests).
+"""
+perche_en = """
+It is a well-known trick (typosquatting, exploiting typing mistakes): someone publishes a package with an
+almost-right name and puts code in it that steals passwords and keys as soon as it is installed. One typo in a
+command or a file is enough to install it.
+"""
+correggi_en = """
+Check the name on the registry (pypi.org, npmjs.com): if it was a mistake, fix it and, if the wrong package has
+already been installed, consider the computer's secrets compromised. There are also honest packages with close
+names (dask is a serious library and differs by one letter from dash): if it is the one you wanted, hide the
+finding with a suppression that gives the reason.
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -167,6 +291,19 @@ Se la versione nuova non serve con urgenza (per esempio per correggere una vulne
 precedente e aggiornare dopo una settimana. Alcuni gestori di pacchetti hanno un'impostazione che installa solo
 versioni pubblicate da almeno qualche giorno (per esempio minimumReleaseAge in pnpm).
 """
+titolo_en = "Dependency version published only a few days ago"
+significa_en = """
+The project uses a version of a package published less than 7 days ago (the data comes from deps.dev).
+"""
+perche_en = """
+When a maintainer's account is stolen, the malicious version is usually discovered and pulled within the first few
+days. Whoever installs it right away is the one who gets it.
+"""
+correggi_en = """
+If the new version is not urgently needed (for example to fix a vulnerability), stay on the previous one and update
+after a week. Some package managers have a setting that installs only versions published at least a few days ago
+(for example minimumReleaseAge in pnpm).
+"""
 
 [deprecated-package]
 titolo = "Dipendenza dichiarata deprecata dagli autori"
@@ -181,6 +318,18 @@ correggi = """
 Leggere il messaggio degli autori (per npm: npm view nome-pacchetto deprecated), che di solito indica cosa usare
 al suo posto: una versione nuova, un altro pacchetto o una funzione ormai inclusa nel linguaggio. Poi sostituirlo
 e provare il programma.
+"""
+titolo_en = "Dependency declared deprecated by its authors"
+significa_en = """
+The authors of a package used by the project have declared it deprecated: they advise against using it any more.
+"""
+perche_en = """
+A deprecated package no longer gets fixes: vulnerabilities discovered from now on stay open, and sooner or later it
+stops working with new versions of the language or of other libraries.
+"""
+correggi_en = """
+Read the authors' message (for npm: npm view package-name deprecated), which usually says what to use instead: a
+new version, another package or a feature now built into the language. Then replace it and test the program.
 """
 
 [script-di-installazione]
@@ -199,6 +348,20 @@ uno script merita uno sguardo alla voce scripts del suo package.json. Con npm in
 script parte (ma i pacchetti che ne hanno bisogno possono non funzionare); pnpm dalla versione 10 li esegue
 solo per i pacchetti permessi uno per uno.
 """
+titolo_en = "Dependency that runs a script when installed"
+significa_en = """
+An npm package in the project (according to package-lock.json) runs a script of its own during npm install.
+"""
+perche_en = """
+This is how a compromised package strikes: the script runs on your computer, with your permissions, as soon as you
+install it, before you even use the program. Many honest packages do it to download or build a program of theirs
+(electron, esbuild, sharp): that is why it is only informational.
+"""
+correggi_en = """
+Check that the packages with a script are the ones you expect. A small, unknown package with a script deserves a
+look at the scripts entry of its package.json. With npm install --ignore-scripts no script runs (but packages that
+need one may not work); pnpm from version 10 runs them only for packages allowed one by one.
+"""
 
 [yanked-version]
 titolo = "Versione di una dipendenza ritirata dagli autori"
@@ -212,6 +375,18 @@ rotta. Resta scaricabile solo per chi la chiede esattamente, ma non andrebbe usa
 correggi = """
 Leggere il motivo del ritiro (e' nel messaggio, se gli autori lo hanno scritto) e passare a un'altra versione,
 di solito quella subito dopo.
+"""
+titolo_en = "Dependency version withdrawn by its authors"
+significa_en = """
+The project uses a version of a Python package that its authors have withdrawn from PyPI (yanked).
+"""
+perche_en = """
+A version is withdrawn when it has a serious defect: corrupted data, a security problem, a broken installation. It
+stays downloadable only for those who ask for it exactly, but it should not be used.
+"""
+correggi_en = """
+Read the reason for the withdrawal (it is in the message, if the authors wrote it) and move to another version,
+usually the next one.
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -237,6 +412,20 @@ Guardare il repository del pacchetto: se il nuovo pubblicatore compare tra chi l
 le sue note di rilascio, va bene e si puo' nascondere il risultato con una soppressione motivata. Se non si
 capisce chi sia, restare sulla versione precedente finche' non e' chiaro.
 """
+titolo_en = "Version published by a different account than usual"
+significa_en = """
+The latest version used of an npm package was published by a different account from the one that published the
+previous version.
+"""
+perche_en = """
+It can be normal (a new team member, a change of maintainer), but it is also what you see when an account is stolen
+or a package passes to someone with bad intentions, as happened with some very popular packages.
+"""
+correggi_en = """
+Look at the package's repository: if the new publisher is among the maintainers and the version has its release
+notes, it is fine and the finding can be hidden with a suppression that gives the reason. If it is unclear who they
+are, stay on the previous version until it is clear.
+"""
 
 [possibly-abandoned]
 titolo = "Dipendenza che non riceve aggiornamenti da anni"
@@ -251,6 +440,19 @@ correggi = """
 Guardare il repository del pacchetto: se ci sono problemi di sicurezza aperti senza risposta, cercare un
 sostituto mantenuto o una copia aggiornata da altri (un fork). Se la libreria e' piccola e funziona, si puo'
 tenere e nascondere il risultato con una soppressione motivata. Non e' urgente.
+"""
+titolo_en = "Dependency that has not been updated for years"
+significa_en = """
+A package used by the project has not had a new version for more than two years.
+"""
+perche_en = """
+If someone discovers a vulnerability, probably nobody will fix it. It can also be a false alarm: small, finished
+libraries can sit unchanged for years without problems.
+"""
+correggi_en = """
+Look at the package's repository: if there are open security issues with no answer, look for a maintained
+replacement or a copy kept up to date by others (a fork). If the library is small and works, it can be kept and the
+finding hidden with a suppression that gives the reason. It is not urgent.
 """
 
 [pacchetto-in-quarantena]
@@ -268,6 +470,19 @@ correggi = """
 Toglierlo subito dalle dipendenze, controllare se e' stato installato (cartelle dell'ambiente virtuale, cache di
 pip) e, se si', considerare compromessi i segreti presenti su quella macchina (chiavi, token) e cambiarli.
 """
+titolo_en = "Package quarantined by PyPI"
+significa_en = """
+PyPI has put the project in quarantine: it can no longer be installed normally because the administrators suspect
+it is malicious (or have confirmed it). The information comes from deps.dev with the dependencies online option.
+"""
+perche_en = """
+Quarantine is used when a package has been compromised or published to steal data. If it is in the project, it may
+already have been installed on this computer or in CI.
+"""
+correggi_en = """
+Remove it from the dependencies right away, check whether it was installed (virtual environment folders, pip cache)
+and, if so, consider the secrets on that machine (keys, tokens) compromised and change them.
+"""
 
 [progetto-archiviato]
 titolo = "Pacchetto PyPI archiviato dal suo autore"
@@ -282,6 +497,18 @@ dovrete cambiare pacchetto in fretta.
 correggi = """
 Cercare un pacchetto sostitutivo mantenuto (spesso la pagina del progetto lo indica) e spostarsi con calma,
 prima che serva per forza.
+"""
+titolo_en = "PyPI package archived by its author"
+significa_en = """
+The author has marked the project as archived on PyPI: there will be no more versions, not even for security fixes.
+"""
+perche_en = """
+A vulnerability found tomorrow in that package will never be fixed: you will be stuck with the flaw or have to
+switch packages in a hurry.
+"""
+correggi_en = """
+Look for a maintained replacement package (the project page often points to one) and move over calmly, before you
+are forced to.
 """
 
 [poco-mantenuto]
@@ -300,6 +527,20 @@ Valutare se la dipendenza serve davvero, se esiste un'alternativa mantenuta, o s
 il poco codice che si usa. Se e' piccola e stabile (un pacchetto finito che non ha bisogno di modifiche), si
 puo' segnare come accettata nella revisione.
 """
+titolo_en = "Poorly maintained direct dependency (low Scorecard)"
+significa_en = """
+The repository of a direct dependency has an OpenSSF Scorecard below 3 out of 10, or its "Maintained" check is 0
+(no activity in the last 90 days). The data comes from deps.dev, only with the dependencies online option.
+"""
+perche_en = """
+An unmaintained project fixes security flaws late or never, and an abandoned account is easier to steal. It is not
+a defect today: it is a risk that grows over time.
+"""
+correggi_en = """
+Consider whether the dependency is really needed, whether a maintained alternative exists, or whether it is better
+to copy into the project the little code you use. If it is small and stable (a finished package that needs no
+changes), it can be marked as accepted in the review.
+"""
 
 [nome-simile]
 titolo = "Nome molto simile a un pacchetto molto piu' usato"
@@ -316,4 +557,18 @@ correggi = """
 Controllare che il nome sia quello voluto: se era un errore, sostituirlo con il pacchetto giusto e verificare
 cosa ha fatto quello sbagliato durante l'installazione. Se il nome e' giusto, segnare il risultato come falso
 positivo nella revisione.
+"""
+titolo_en = "Name very similar to a much more popular package"
+significa_en = """
+A direct dependency has a name almost identical to another package in the same registry that is downloaded at least
+100 times more (for example "loadash" and "lodash"). The list of similar names and the download counts come from
+deps.dev, only with the dependencies online option.
+"""
+perche_en = """
+People who publish malicious packages pick names one typo away from famous ones (typosquatting): getting one letter
+wrong in the install command is enough to get the wrong package.
+"""
+correggi_en = """
+Check that the name is the intended one: if it was a mistake, replace it with the right package and check what the
+wrong one did during installation. If the name is right, mark the finding as a false positive in the review.
 """

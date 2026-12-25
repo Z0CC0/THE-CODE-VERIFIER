@@ -14,6 +14,8 @@ from functools import lru_cache
 from html import escape
 from importlib import resources
 
+from tcv.lingua import N_, tr
+
 OBBLIGATORI = ("titolo", "significa", "perche", "correggi")
 # i testi in inglese stanno accanto agli italiani: titolo_en, significa_en, perche_en, correggi_en
 INGLESI = tuple(f"{c}_en" for c in OBBLIGATORI)
@@ -183,13 +185,13 @@ def ancora(pagina: dict) -> str:
 
 def testo(pagina: dict) -> str:
     """La pagina come testo per il terminale."""
-    righe = [f"{pagina['id']}: {pagina['titolo']}", "", "Cosa significa", pagina["significa"], "",
-             "Perche' e' un problema", pagina["perche"], "", "Come correggerlo", pagina["correggi"]]
-    for titolo, chiave in (("Esempio sbagliato", "sbagliato"), ("Esempio corretto", "corretto")):
+    righe = [f"{pagina['id']}: {pagina['titolo']}", "", tr("Cosa significa"), pagina["significa"], "",
+             tr("Perche' e' un problema"), pagina["perche"], "", tr("Come correggerlo"), pagina["correggi"]]
+    for titolo, chiave in ((N_("Esempio sbagliato"), "sbagliato"), (N_("Esempio corretto"), "corretto")):
         if pagina.get(chiave):
-            righe += ["", titolo] + ["    " + r for r in pagina[chiave].splitlines()]
+            righe += ["", tr(titolo)] + ["    " + r for r in pagina[chiave].splitlines()]
     if pagina.get("anche"):
-        righe += ["", "Vale anche per: " + ", ".join(pagina["anche"])]
+        righe += ["", tr("Vale anche per: ") + ", ".join(pagina["anche"])]
     return "\n".join(righe)
 
 
@@ -201,15 +203,15 @@ def html(pagina: dict) -> str:
         return "".join(f"<p>{escape(p)}</p>" for p in t.split("\n\n"))
 
     esempi = ""
-    for titolo, chiave, classe in (("Sbagliato", "sbagliato", "no"), ("Corretto", "corretto", "si")):
+    for titolo, chiave, classe in ((N_("Sbagliato"), "sbagliato", "no"), (N_("Corretto"), "corretto", "si")):
         if pagina.get(chiave):
-            esempi += (f"<div class='esempio {classe}'><b>{titolo}</b>"
+            esempi += (f"<div class='esempio {classe}'><b>{tr(titolo)}</b>"
                        f"{blocco(pagina[chiave].splitlines(), pagina['linguaggio'])}</div>")
-    anche = (f"<p class='muted'>Vale anche per: {escape(', '.join(pagina['anche']))}</p>"
+    anche = (f"<p class='muted'>{tr('Vale anche per: ')}{escape(', '.join(pagina['anche']))}</p>"
              if pagina.get("anche") else "")
     return (f"<section class='pagina' id='{ancora(pagina)}'><h3>{escape(pagina['titolo'])} "
             f"<span class='mono muted'>{escape(pagina['id'])}</span></h3>"
-            f"<h4>Cosa significa</h4>{par(pagina['significa'])}"
-            f"<h4>Perch&eacute; &egrave; un problema</h4>{par(pagina['perche'])}"
-            f"<h4>Come correggerlo</h4>{par(pagina['correggi'])}"
+            f"<h4>{tr('Cosa significa')}</h4>{par(pagina['significa'])}"
+            f"<h4>{tr('Perch&eacute; &egrave; un problema')}</h4>{par(pagina['perche'])}"
+            f"<h4>{tr('Come correggerlo')}</h4>{par(pagina['correggi'])}"
             f"<div class='esempi'>{esempi}</div>{anche}</section>")

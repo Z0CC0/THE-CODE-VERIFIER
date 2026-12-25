@@ -20,6 +20,19 @@ Togliere nodeIntegration (le versioni recenti di Electron lo tengono spento di s
 Node vanno nel processo principale; la pagina le chiede attraverso un preload che espone con contextBridge solo
 le funzioni necessarie.
 """
+titolo_en = "The window's page can use Node"
+significa_en = """
+An Electron window has nodeIntegration: true (or nodeIntegrationInSubFrames / nodeIntegrationInWorker: true): the
+page's JavaScript can use require and Node's functions.
+"""
+perche_en = """
+With Node the page reads and writes files and starts programs. A single text shown without protection (an XSS) or
+an outside site loaded in the window is enough for that code to reach the computer of whoever uses the app.
+"""
+correggi_en = """
+Remove nodeIntegration (recent Electron versions keep it off by default). Operations that need Node go in the main
+process; the page asks for them through a preload that exposes, with contextBridge, only the functions needed.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 new BrowserWindow({
@@ -46,6 +59,18 @@ rende sicuro un preload.
 correggi = """
 Togliere contextIsolation: false (l'isolamento e' attivo di serie) e nel preload esporre le funzioni con
 contextBridge.exposeInMainWorld invece di attaccarle a window.
+"""
+titolo_en = "Context isolation turned off"
+significa_en = """
+An Electron window has contextIsolation: false: the page and the preload share the same JavaScript objects.
+"""
+perche_en = """
+The page can change the functions the preload uses (for example replace a built-in function) and get handed what
+the preload can do: messages to the main process, sometimes Node. Isolation is what makes a preload safe.
+"""
+correggi_en = """
+Remove contextIsolation: false (isolation is on by default) and in the preload expose the functions with
+contextBridge.exposeInMainWorld instead of attaching them to window.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -74,6 +99,19 @@ Togliere webSecurity: false. Se serviva per caricare file locali, usare un proto
 (protocol.handle); se serviva per chiamare un altro sito, fare la richiesta dal processo principale e passare la
 risposta alla pagina.
 """
+titolo_en = "Web security turned off in the window"
+significa_en = """
+An Electron window has webSecurity: false: the same-origin rule (a page reads only its own site's data) no longer
+applies.
+"""
+perche_en = """
+The page can read local files and data from any site, and load scripts from anywhere. If someone manages to make it
+run code, that code reads everything the page can reach.
+"""
+correggi_en = """
+Remove webSecurity: false. If it was needed to load local files, use a custom protocol (protocol.handle); if it was
+needed to call another site, make the request from the main process and pass the response to the page.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 new BrowserWindow({
@@ -98,6 +136,18 @@ e far eseguire il suo codice nell'app.
 """
 correggi = """
 Togliere allowRunningInsecureContent e caricare tutte le risorse con https, o includerle nell'app.
+"""
+titolo_en = "Unencrypted scripts allowed in an https page"
+significa_en = """
+An Electron window has allowRunningInsecureContent: true: an https page can load and run scripts that arrived over
+http, that is without encryption.
+"""
+perche_en = """
+Anyone on the same network (a public Wi-Fi, a compromised router) can change those scripts on the way and have
+their own code run in the app.
+"""
+correggi_en = """
+Remove allowRunningInsecureContent and load all resources over https, or bundle them with the app.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -125,6 +175,18 @@ correggi = """
 Togliere enableRemoteModule e il pacchetto @electron/remote; per ogni operazione che serve alla pagina scrivere
 un canale preciso con ipcMain.handle nel processo principale e ipcRenderer.invoke nel preload.
 """
+titolo_en = "remote module enabled"
+significa_en = """
+An Electron window has enableRemoteModule: true: the page can use the main process's objects directly.
+"""
+perche_en = """
+Through remote the page calls any function of the main process, unfiltered: it is like giving it access to the
+whole computer. Electron removed the module from recent versions for exactly this reason.
+"""
+correggi_en = """
+Remove enableRemoteModule and the @electron/remote package; for each operation the page needs, write a specific
+channel with ipcMain.handle in the main process and ipcRenderer.invoke in the preload.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 new BrowserWindow({
@@ -150,6 +212,20 @@ sola non basta per un attacco.
 correggi = """
 Togliere sandbox: false (le versioni recenti di Electron la tengono accesa di serie). Nel preload restano
 disponibili contextBridge e ipcRenderer; cio' che serve Node va spostato nel processo principale.
+"""
+titolo_en = "Window sandbox turned off"
+significa_en = """
+An Electron window has sandbox: false: the process showing the page is not enclosed in Chromium's sandbox and the
+preload can use Node.
+"""
+perche_en = """
+The sandbox is a second barrier: even if someone exploits a flaw in the browser engine, they stay locked inside and
+do not touch the system. Without it, a single flaw is enough to reach the computer. Low severity because on its own
+it is not enough for an attack.
+"""
+correggi_en = """
+Remove sandbox: false (recent Electron versions keep it on by default). In the preload contextBridge and
+ipcRenderer stay available; whatever needs Node has to move to the main process.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -177,6 +253,19 @@ correggi = """
 Se possibile usare WebContentsView, creata dal processo principale. Se la webview serve, controllare le sue
 impostazioni nell'evento will-attach-webview: togliere il preload, forzare nodeIntegration a false, permettere
 solo gli indirizzi previsti.
+"""
+titolo_en = "webview tag enabled"
+significa_en = """
+An Electron window has webviewTag: true: pages can create webview elements, windows inside the page with their own
+settings.
+"""
+perche_en = """
+A compromised page can create a webview with Node enabled or with a preload of its choice, getting around the
+window's safe settings. Low severity: another problem in the page is needed first.
+"""
+correggi_en = """
+If possible use WebContentsView, created by the main process. If the webview is needed, check its settings in the
+will-attach-webview event: remove the preload, force nodeIntegration to false, allow only the expected addresses.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -208,6 +297,20 @@ correggi = """
 Prima di aprirlo, leggere l'indirizzo con new URL(...) e controllare che il protocollo sia https: (o un elenco
 di siti permessi).
 """
+titolo_en = "shell.openExternal with an unchecked address"
+significa_en = """
+The code passes to shell.openExternal an address that is not written in the code and is not checked first (the
+lines just above have no check of the protocol).
+"""
+perche_en = """
+openExternal opens the address with the system's default program: not only https pages, but also file://, smb:// or
+protocols that start programs. If the address comes from the page or from a message, whoever chooses it can make
+the computer open a file or a program.
+"""
+correggi_en = """
+Before opening it, parse the address with new URL(...) and check that the protocol is https: (or a list of allowed
+sites).
+"""
 linguaggio = "javascript"
 sbagliato = '''
 ipcMain.handle("apri", (_e, url) => shell.openExternal(url))
@@ -234,6 +337,20 @@ correggi = """
 Togliere l'eccezione. Se serve per un server locale con un certificato fatto in casa, accettare solo quel
 certificato (confrontandone l'impronta) e lasciare a Chromium la decisione per tutti gli altri.
 """
+titolo_en = "Certificate errors ignored"
+significa_en = """
+The code accepts invalid certificates: the ignore-certificate-errors option, a setCertificateVerifyProc that always
+answers 0 (valid) or a certificate-error handler that calls callback(true).
+"""
+perche_en = """
+The certificate is what guarantees you are talking to the real server. Without the check, anyone in the middle of
+the network (a public Wi-Fi, a compromised router) pretends to be the server: they read and change all the traffic,
+passwords included.
+"""
+correggi_en = """
+Remove the exception. If it is needed for a local server with a home-made certificate, accept only that certificate
+(by comparing its fingerprint) and leave the decision to Chromium for all the others.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 session.defaultSession.setCertificateVerifyProc((req, callback) => callback(0))
@@ -259,6 +376,18 @@ canali.
 correggi = """
 Esporre una funzione per ogni operazione permessa, ognuna con il suo canale scritto nel preload.
 """
+titolo_en = "The preload passes every IPC message to the page"
+significa_en = """
+The preload exposes the whole ipcRenderer to the page, or a function that forwards to the main process a channel
+chosen by the page.
+"""
+perche_en = """
+The page can send any message to the main process, including channels meant for internal use only (deleting files,
+running commands). If someone manages to make the page run code, they use every channel.
+"""
+correggi_en = """
+Expose one function for each allowed operation, each with its own channel written in the preload.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 contextBridge.exposeInMainWorld("api", {
@@ -283,6 +412,17 @@ codice nell'app, con tutti i permessi che la finestra ha.
 correggi = """
 Usare https://, oppure includere la pagina nell'app e caricarla con loadFile.
 """
+titolo_en = "The window loads a page over unencrypted http"
+significa_en = """
+The code calls loadURL with an http:// address of another computer (not localhost).
+"""
+perche_en = """
+The page arrives without encryption: anyone on the same network can change it on the way and have their own code
+run in the app, with all the permissions the window has.
+"""
+correggi_en = """
+Use https://, or bundle the page with the app and load it with loadFile.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 win.loadURL("http://example.com/app")
@@ -305,6 +445,19 @@ correggi = """
 Togliere l'opzione. Se serve una funzione precisa, controllare se e' diventata normale nella versione di
 Electron usata, oppure accenderla solo nella finestra che ne ha bisogno e che carica solo pagine dell'app.
 """
+titolo_en = "Experimental Chromium features turned on"
+significa_en = """
+A window has experimentalFeatures: true or enableBlinkFeatures with a list of features: the page uses parts of
+Chromium that are off by default because they are not finished yet.
+"""
+perche_en = """
+Experimental features have not yet had the security checks of the normal ones: a flaw in there is reachable by any
+script on the page.
+"""
+correggi_en = """
+Remove the option. If a specific feature is needed, check whether it has become standard in the Electron version in
+use, or turn it on only in the window that needs it and that loads only the app's own pages.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 new BrowserWindow({ webPreferences: { experimentalFeatures: true } })
@@ -326,6 +479,19 @@ programma del computer comanda l'app e legge le sue pagine (con i cookie e le se
 correggi = """
 Togliere la chiamata. Se serve solo per provare l'app, accenderla con una variabile d'ambiente letta solo nelle
 build di sviluppo (app.isPackaged falso), mai in quella distribuita.
+"""
+titolo_en = "A Chromium command-line switch removes a protection"
+significa_en = """
+The code calls app.commandLine.appendSwitch with disable-web-security, no-sandbox, disable-site-isolation-trials,
+remote-debugging-port, inspect or similar.
+"""
+perche_en = """
+They apply to every window of the app: no same-origin rule, no sandbox, or a port through which another program on
+the computer controls the app and reads its pages (with the cookies and sessions inside).
+"""
+correggi_en = """
+Remove the call. If it is only needed to test the app, turn it on with an environment variable read only in
+development builds (app.isPackaged false), never in the distributed one.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -351,6 +517,19 @@ correggi = """
 Togliere la variabile e correggere le cause degli avvisi. Nella versione distribuita gli avvisi non compaiono
 comunque.
 """
+titolo_en = "Electron security warnings turned off"
+significa_en = """
+The code sets ELECTRON_DISABLE_SECURITY_WARNINGS to true: Electron no longer writes the warnings about dangerous
+settings to the console.
+"""
+perche_en = """
+The warnings exist precisely to spot a configuration mistake (a missing CSP, webSecurity turned off). With them
+off, a mistake introduced later goes unnoticed.
+"""
+correggi_en = """
+Remove the variable and fix the causes of the warnings. In the distributed version the warnings do not appear
+anyway.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = "true"
@@ -372,6 +551,19 @@ gestore restituisce il file: legge tutto cio' che l'utente puo' leggere.
 correggi = """
 Risolvere il percorso con path.resolve sulla cartella dell'app e rifiutare la richiesta se il risultato non
 comincia con quella cartella (o se path.relative contiene ..).
+"""
+titolo_en = "The app's protocol reads any file"
+significa_en = """
+A handler registered with protocol.handle (or registerFileProtocol and similar) turns the requested address into a
+file path without checking that it stays inside the app's folder.
+"""
+perche_en = """
+A page (even an outside site or an injected script) asks for app://x/../../Users/name/.ssh/id_rsa and the handler
+returns the file: it reads everything the user can read.
+"""
+correggi_en = """
+Resolve the path with path.resolve against the app's folder and reject the request if the result does not start
+with that folder (or if path.relative contains ..).
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -403,6 +595,19 @@ correggi = """
 Passare i valori con JSON.stringify (che li rende sempre un testo valido), oppure mandarli alla pagina con IPC e
 lasciare che sia la pagina a usarli.
 """
+titolo_en = "executeJavaScript or insertCSS with a built-up text"
+significa_en = """
+The code passes to webContents.executeJavaScript (or insertCSS) a text built with ${} or with +, without
+JSON.stringify for the values it puts inside.
+"""
+perche_en = """
+If one of those values comes from outside (a page title, a message, a file name) and contains a quote, it closes
+the text and adds its own code, which runs in the page with the page's permissions.
+"""
+correggi_en = """
+Pass the values through JSON.stringify (which always makes them a valid text), or send them to the page over IPC
+and let the page use them.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 win.webContents.executeJavaScript(`mostra('${titolo}')`)
@@ -424,6 +629,19 @@ second-instance (Windows) e va trattato come un dato esterno, non come un comand
 correggi = """
 Leggere l'indirizzo con new URL, accettare solo le azioni previste con parametri controllati, e non passarlo mai
 a shell.openExternal, a un percorso di file o a executeJavaScript senza controllo.
+"""
+titolo_en = "The app registers itself as a protocol handler"
+significa_en = """
+The code calls app.setAsDefaultProtocolClient: myapp://... links opened from any site, e-mail or document start the
+app and pass it the address.
+"""
+perche_en = """
+The address is chosen by whoever wrote the link: it arrives in the open-url event (macOS) or in the second-instance
+arguments (Windows) and must be treated as outside data, not as a trusted command.
+"""
+correggi_en = """
+Parse the address with new URL, accept only the expected actions with checked parameters, and never pass it to
+shell.openExternal, a file path or executeJavaScript without checking.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -451,6 +669,20 @@ correggi = """
 In will-navigate chiamare event.preventDefault() per ogni indirizzo che non e' una pagina dell'app; in
 setWindowOpenHandler rispondere deny e aprire i link esterni con shell.openExternal dopo aver controllato che
 siano https://.
+"""
+titolo_en = "Windows can go to any site"
+significa_en = """
+The project has Electron windows but lacks a will-navigate handler (which decides where the window can go) or
+setWindowOpenHandler (which decides whether a page can open new windows), or setWindowOpenHandler always answers
+allow.
+"""
+perche_en = """
+A clicked link, a redirect or a script loads any site inside the app's window, with its preload and the functions
+it exposes: that site calls the app's functions as if it were the app.
+"""
+correggi_en = """
+In will-navigate call event.preventDefault() for every address that is not one of the app's pages; in
+setWindowOpenHandler answer deny and open outside links with shell.openExternal after checking they are https://.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -481,6 +713,19 @@ correggi = """
 Registrare un gestore che concede solo i permessi che l'app usa davvero, e solo alle sue pagine, e rifiuta tutto
 il resto.
 """
+titolo_en = "No check on the permissions requested by pages"
+significa_en = """
+The project has no session.setPermissionRequestHandler: Electron says yes on its own to every permission request
+from pages (camera, microphone, location, notifications, clipboard, full screen...).
+"""
+perche_en = """
+In a browser the user sees a question; in Electron they do not. A foreign page that ended up in the window (an
+outside site, an iframe, an injected script) turns on the microphone or the camera without anyone knowing.
+"""
+correggi_en = """
+Register a handler that grants only the permissions the app really uses, and only to its own pages, and refuses
+everything else.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 app.whenReady().then(creaFinestra)
@@ -508,6 +753,19 @@ In will-attach-webview togliere preload e nodeIntegration dalle impostazioni ric
 event.preventDefault() se l'indirizzo non e' uno di quelli previsti. Se le webview non servono, togliere
 webviewTag.
 """
+titolo_en = "Webviews enabled without checks"
+significa_en = """
+A window has webviewTag: true but the project has no will-attach-webview handler.
+"""
+perche_en = """
+A page that manages to create a <webview> tag chooses the settings on its own (even nodeIntegration, a preload of
+its own) and the address: it is a way out of the window's protections.
+"""
+correggi_en = """
+In will-attach-webview remove preload and nodeIntegration from the settings received and call
+event.preventDefault() if the address is not one of the expected ones. If webviews are not needed, remove
+webviewTag.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 new BrowserWindow({ webPreferences: { webviewTag: true } })
@@ -533,6 +791,18 @@ correggi = """
 Togliere allowpopups, oppure gestire le nuove finestre con setWindowOpenHandler sul webContents della webview
 (rispondere deny e aprire i link esterni nel browser).
 """
+titolo_en = "Webview with allowpopups"
+significa_en = """
+A <webview> tag has the allowpopups attribute: the page loaded inside it can open new Electron windows.
+"""
+perche_en = """
+Windows opened by the outside page are app windows: if no setWindowOpenHandler checks them, they can have broader
+settings than the webview.
+"""
+correggi_en = """
+Remove allowpopups, or handle new windows with setWindowOpenHandler on the webview's webContents (answer deny and
+open outside links in the browser).
+"""
 linguaggio = "html"
 sbagliato = '''
 <webview src="https://www.esempio.it" allowpopups></webview>
@@ -555,6 +825,20 @@ arriva anche alle funzioni del preload.
 correggi = """
 Aggiungere nell'<head> di ogni pagina una CSP stretta, per esempio default-src 'self'; script-src 'self'; e
 allargarla solo per cio' che serve (immagini da un sito preciso, connect-src verso il motore locale).
+"""
+titolo_en = "App pages without a Content-Security-Policy"
+significa_en = """
+The HTML pages loaded by the windows have no <meta http-equiv="Content-Security-Policy"> and the code does not set
+the Content-Security-Policy header.
+"""
+perche_en = """
+The CSP tells the page where it may load scripts from. Without it, a text shown without protection that contains a
+script (an XSS) gets run, and the page can load scripts from any site: in Electron that script also reaches the
+preload's functions.
+"""
+correggi_en = """
+Add a strict CSP in the <head> of every page, for example default-src 'self'; script-src 'self'; and widen it only
+for what is needed (images from a specific site, connect-src to the local engine).
 """
 linguaggio = "html"
 sbagliato = '''
@@ -585,6 +869,23 @@ enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: fals
 enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true); con versioni precedenti usare
 @electron/fuses in un hook afterPack. Spegnere RunAsNode rompe process.fork() nel processo principale: usare
 utilityProcess.
+"""
+titolo_en = "Electron fuses left open in the distributed program"
+significa_en = """
+The program is built for distribution (electron-builder, Forge, @electron/fuses) but the fuses are not set, or some
+have the dangerous value: RunAsNode and EnableNodeOptionsEnvironmentVariable on,
+EnableEmbeddedAsarIntegrityValidation and OnlyLoadAppFromAsar off.
+"""
+perche_en = """
+With RunAsNode anyone launches the signed executable with ELECTRON_RUN_AS_NODE=1 and uses it as Node to run other
+code (antivirus programs trust the signature); NODE_OPTIONS lets a file be loaded with --require. Without the asar
+check, the app's code can be changed without breaking the signature.
+"""
+correggi_en = """
+With electron-builder 26 or later set electronFuses in the configuration (runAsNode: false,
+enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false,
+enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true); with earlier versions use @electron/fuses
+in an afterPack hook. Turning off RunAsNode breaks process.fork() in the main process: use utilityProcess.
 """
 linguaggio = "json"
 sbagliato = '''

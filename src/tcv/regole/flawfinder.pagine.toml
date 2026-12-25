@@ -20,6 +20,23 @@ versioni con un limite (snprintf al posto di sprintf, copie con la dimensione de
 std::string e std::vector. Se il caso e' controllato, segnare la riga con il motivo
 (/* tcv: ignore[codice] seguito dal motivo */).
 """
+titolo_en = "Risky C/C++ function"
+significa_en = """
+flawfinder found a call to a C library function known to cause security problems when misused: unbounded copies
+(strcpy, memcpy), formatted text (sprintf), commands (system), random numbers, temporary files. The message names
+the function and the kind of risk (the CWE code).
+"""
+perche_en = """
+These functions check neither the size nor the origin of the data: a text longer than expected overwrites nearby
+memory (buffer overflow) and can crash the program or make it run code; a command built from outside data can run
+other commands. flawfinder only looks at the function name, not the context, so many reports are false alarms.
+"""
+correggi_en = """
+For each report, check whether the data can exceed the expected size or come from outside. Use the bounded versions
+(snprintf instead of sprintf, copies limited to the size of the destination) or, in C++, std::string and
+std::vector. If the case is under control, mark the line with the reason (/* tcv: ignore[code] followed by the
+reason */).
+"""
 linguaggio = "c"
 sbagliato = '''
 void saluta(char *saluto, const char *nome) {
@@ -46,6 +63,20 @@ flawfinder guarda solo il nome della funzione: se la lunghezza e' gia' controlla
 correggi = """
 Prima di copiare controllare che la lunghezza non superi la dimensione della destinazione (sizeof per gli array,
 la dimensione allocata per la memoria presa con malloc). Fatto il controllo, segnare la riga con il motivo.
+"""
+titolo_en = "Memory copy without a size check (memcpy)"
+significa_en = """
+The C/C++ code copies bytes with memcpy (or a similar function). flawfinder reports every copy because memcpy does
+not check that the destination is large enough.
+"""
+perche_en = """
+If the amount to copy is larger than the destination, the extra bytes overwrite nearby memory (buffer overflow):
+the program crashes or, with data crafted by an attacker, runs code. flawfinder only looks at the function name: if
+the length is already checked, it is a false alarm.
+"""
+correggi_en = """
+Before copying, check that the length does not exceed the size of the destination (sizeof for arrays, the allocated
+size for memory obtained with malloc). Once the check is in place, mark the line with the reason.
 """
 linguaggio = "c"
 sbagliato = '''

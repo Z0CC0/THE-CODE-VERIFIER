@@ -17,6 +17,20 @@ Scrivere la query con dei segnaposto (? o %s, secondo la libreria) e passare i v
 tratta sempre come dati, mai come comandi. I nomi di tabelle e colonne non si possono passare come parametri:
 sceglierli da un elenco fisso.
 """
+titolo_en = "SQL query built by joining pieces of text"
+significa_en = """
+The text of an SQL query is put together by gluing values in (with +, % or an f-string) instead of passing them to
+the database as parameters.
+"""
+perche_en = """
+If one of those values comes from outside (a form, a file, a network request), whoever chooses it can write a piece
+of SQL that the database runs: read whole tables, change or delete data (SQL injection).
+"""
+correggi_en = """
+Write the query with placeholders (? or %s, depending on the library) and pass the values separately: the database
+always treats them as data, never as commands. Table and column names cannot be passed as parameters: pick them
+from a fixed list.
+"""
 linguaggio = "python"
 sbagliato = '''
 cur.execute(f"SELECT * FROM utenti WHERE nome = '{nome}'")
@@ -40,6 +54,19 @@ codice del programma no.
 correggi = """
 Nel codice del programma sostituire assert con un if che solleva un'eccezione. Negli script di collaudo
 (tests/) assert e' il modo giusto: TCV non lo conta nel punteggio.
+"""
+titolo_en = "Check done with assert"
+significa_en = """
+The code uses assert to check a condition (for example that the user has permission or that a value is valid).
+"""
+perche_en = """
+Python removes all asserts when the program runs optimised (python -O or some packagers): the check disappears
+without warning and the code carries on as if the condition were true. In tests that is perfectly fine; in the
+program's code it is not.
+"""
+correggi_en = """
+In the program's code replace assert with an if that raises an exception. In test scripts (tests/) assert is the
+right way: TCV does not count it in the score.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -71,6 +98,21 @@ Trovare il percorso completo con shutil.which, controllare che esista e usare qu
 programma gira solo in cartelle tue, si puo' ignorare con una soppressione motivata (tcv soppressioni.aggiungi,
 oppure il commento # tcv: ignore[B607] seguito dal motivo).
 """
+titolo_en = "Program started without its full path"
+significa_en = """
+The code starts an external program by name only (for example "git" or "ffmpeg") instead of with the full path of
+the file.
+"""
+perche_en = """
+The system looks for that name in the PATH folders and, on Windows, also in the current folder: if someone manages
+to put a file with the same name there (a fake git.exe inside a downloaded project), that one starts instead of the
+real program. In programs that only run on your own computer it is almost always a false alarm.
+"""
+correggi_en = """
+Find the full path with shutil.which, check that it exists and use that. If the name is fixed and the program only
+runs in your own folders, it can be ignored with a suppression that gives the reason (tcv soppressioni.aggiungi, or
+the comment # tcv: ignore[B607] followed by the reason).
+"""
 linguaggio = "python"
 sbagliato = '''
 subprocess.run(["git", "status"], check=True)
@@ -101,6 +143,23 @@ un'opzione (un nome di file che inizia con - viene letto come opzione: mettergli
 o controllato, ignorare con una soppressione motivata (tcv soppressioni.aggiungi, oppure il commento
 # tcv: ignore[B603] seguito dal motivo).
 """
+titolo_en = "External program started: check what is passed to it"
+significa_en = """
+The code starts a program with subprocess, passing a list of arguments, without a shell. Bandit always reports it,
+as a reminder: check where the program and its arguments come from.
+"""
+perche_en = """
+Without a shell no commands can be added with ; or && (and it is the right way to start a program), but if the
+program name or the arguments come from outside (a form, a file, the network), whoever chooses them decides what
+runs. With a fixed program and arguments, or ones picked from a list, it is a false alarm: it fires on almost every
+subprocess call.
+"""
+correggi_en = """
+Check that the program is fixed or picked from a list, and that an outside argument cannot turn into an option (a
+file name starting with - is read as an option: put ./ in front of it). If everything is fixed or checked, ignore
+it with a suppression that gives the reason (tcv soppressioni.aggiungi, or the comment # tcv: ignore[B603] followed
+by the reason).
+"""
 linguaggio = "python"
 sbagliato = '''
 programma = richiesta["programma"]   # arriva da fuori
@@ -128,6 +187,20 @@ Sull'import non c'e' niente da correggere. Controllare le chiamate a subprocess 
 ignorare questa segnalazione con una soppressione motivata (tcv soppressioni.aggiungi, oppure il commento
 # tcv: ignore[B404] seguito dal motivo).
 """
+titolo_en = "Use of the subprocess module"
+significa_en = """
+The file imports subprocess, the module that starts other programs. It is only a reminder: the import by itself is
+not a defect.
+"""
+perche_en = """
+Where external programs are started there is a risk that data from outside ends up in the command (command
+injection). But the places to look at are the calls (reported separately as B602, B603, B607), not the import.
+"""
+correggi_en = """
+There is nothing to fix on the import. Check the subprocess calls in the file; if they are fine, ignore this
+warning with a suppression that gives the reason (tcv soppressioni.aggiungi, or the comment # tcv: ignore[B404]
+followed by the reason).
+"""
 linguaggio = "python"
 sbagliato = '''
 import subprocess
@@ -153,6 +226,21 @@ Passare il comando come lista di argomenti e togliere shell=True: ogni argomento
 senza interpretazioni. Se la shell serve davvero (pipe, comandi interni di cmd), proteggere ogni valore esterno
 (shlex.quote su Linux e macOS) e segnare la riga con il motivo.
 """
+titolo_en = "Command run through the shell (shell=True)"
+significa_en = """
+The code starts a command with subprocess and shell=True: the command text is read by the system shell (cmd.exe on
+Windows, sh on Linux and macOS).
+"""
+perche_en = """
+The shell interprets special characters (; && | > and others). If a piece of data from outside ends up in the text,
+for example a file name like "photo.png & del /q *", whoever chooses it can run any command. With a fully fixed
+command the risk is low, and bandit reports it with low severity.
+"""
+correggi_en = """
+Pass the command as a list of arguments and remove shell=True: each argument reaches the program exactly as it is,
+with no interpretation. If the shell is really needed (pipes, built-in cmd commands), protect every outside value
+(shlex.quote on Linux and macOS) and mark the line with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 subprocess.run(f"convert {nome_file} anteprima.png", shell=True)
@@ -175,6 +263,18 @@ correggi = """
 Togliere shell=True e passare il comando come lista di argomenti, se la funzione lo permette. Altrimenti
 controllare che il testo del comando sia fisso e segnare la riga con il motivo.
 """
+titolo_en = "Function called with shell=True"
+significa_en = """
+A function that is not part of subprocess receives shell=True: it probably passes the command to the system shell.
+"""
+perche_en = """
+As with subprocess and shell=True: if data from outside ends up in the command text, whoever chooses it can add
+more commands with ; or && and have them run.
+"""
+correggi_en = """
+Remove shell=True and pass the command as a list of arguments, if the function allows it. Otherwise check that the
+command text is fixed and mark the line with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 esegui(f"git log {ramo}", shell=True)
@@ -196,6 +296,18 @@ host, un file), chi lo sceglie puo' aggiungere altri comandi. Con un comando del
 correggi = """
 Usare subprocess.run con una lista di argomenti, senza shell. E' anche piu' comodo: si ottengono il codice di
 uscita, l'output e gli errori.
+"""
+titolo_en = "Command run with os.system or os.popen"
+significa_en = """
+The code starts a command with os.system, os.popen or a similar function: they always go through the system shell.
+"""
+perche_en = """
+The shell interprets special characters: if a piece of data from outside ends up in the command text (a host name,
+a file), whoever chooses it can add more commands. With a completely fixed command the risk is low.
+"""
+correggi_en = """
+Use subprocess.run with a list of arguments, without a shell. It is also handier: you get the exit code, the output
+and the errors.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -220,6 +332,20 @@ cosa viene eseguito. Su Windows os.startfile apre il file con il programma assoc
 correggi = """
 Controllare che il percorso sia fisso, o che l'estensione sia in un elenco di tipi permessi (pdf, immagini,
 testo). Fatto il controllo, segnare la riga con il motivo.
+"""
+titolo_en = "Program or file opened without a shell: check what is opened"
+significa_en = """
+The code starts a program or opens a file with an os function that does not use the shell (os.startfile, os.execv,
+os.spawnv and the like). Bandit reports it as a reminder.
+"""
+perche_en = """
+There is no risk of commands added with ; or &&, but if the path comes from outside, then outside decides what
+runs. On Windows os.startfile opens the file with the associated program: if the file is an .exe or a .bat, it runs
+it.
+"""
+correggi_en = """
+Check that the path is fixed, or that the extension is in a list of allowed types (pdf, images, text). Once
+checked, mark the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -246,6 +372,19 @@ correggi = """
 Costruire la lista dei file in Python con glob, con ./ davanti (cosi' nessun nome puo' sembrare un'opzione), e
 avviare il programma senza shell.
 """
+titolo_en = "Command with * passed to the shell"
+significa_en = """
+A command such as tar, chmod, chown or rsync is run through the shell with a * in place of the files.
+"""
+perche_en = """
+The shell replaces * with the names of the files in the folder. A file named like an option (for tar, for example,
+a name starting with --checkpoint-action) is read as an option: anyone who can create files in that folder can get
+commands run.
+"""
+correggi_en = """
+Build the list of files in Python with glob, with ./ in front (so no name can look like an option), and start the
+program without a shell.
+"""
 linguaggio = "python"
 sbagliato = '''
 os.system("tar cf archivio.tar *")
@@ -268,6 +407,19 @@ altri comandi con ; o && e farli girare sul server.
 correggi = """
 Proteggere ogni valore inserito nel comando con shlex.quote, oppure accettare solo valori da un elenco. Fatto il
 controllo, segnare la riga con il motivo.
+"""
+titolo_en = "Command run on a remote server (paramiko)"
+significa_en = """
+The code runs a command on another computer with paramiko's exec_command. Bandit always reports it, as a reminder
+to check the command text.
+"""
+perche_en = """
+The command is read by the server's shell: if it contains data from outside, whoever chooses it can add more
+commands with ; or && and run them on the server.
+"""
+correggi_en = """
+Protect every value put into the command with shlex.quote, or only accept values from a list. Once checked, mark
+the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -294,6 +446,19 @@ correggi = """
 Quasi sempre si puo' fare a meno di exec: un dizionario che associa nomi a funzioni, getattr su un oggetto
 preciso, ast.literal_eval per leggere valori (numeri, liste, dizionari) scritti come testo, json per i dati.
 """
+titolo_en = "Code run with exec"
+significa_en = """
+The code uses exec, which runs as Python code a text built while the program is running.
+"""
+perche_en = """
+If part of that text comes from outside (a form, a file, a message), whoever writes it can make the program do
+anything: read or delete files, download other programs. Even when the text is internal, exec makes the code hard
+to read and to check.
+"""
+correggi_en = """
+You can almost always do without exec: a dictionary mapping names to functions, getattr on a specific object,
+ast.literal_eval to read values (numbers, lists, dictionaries) written as text, json for data.
+"""
 linguaggio = "python"
 sbagliato = '''
 exec(f"risultato = {operazione}(a, b)")
@@ -318,6 +483,19 @@ correggi = """
 Per leggere valori scritti come testo (numeri, liste, dizionari) usare ast.literal_eval, che accetta solo valori
 e mai chiamate di funzione; per i dati usare json.loads.
 """
+titolo_en = "Text evaluated with eval"
+significa_en = """
+The code uses eval, which evaluates as a Python expression a text built while the program is running.
+"""
+perche_en = """
+If the text comes from outside, whoever writes it can make the program do anything: an expression like
+__import__("os").system("...") starts a command on the computer. Even when "only numbers" are expected, one
+forgotten check is enough.
+"""
+correggi_en = """
+To read values written as text (numbers, lists, dictionaries) use ast.literal_eval, which only accepts values and
+never function calls; for data use json.loads.
+"""
 linguaggio = "python"
 sbagliato = '''
 valore = eval(testo)
@@ -340,6 +518,19 @@ programma stesso, in una cartella sua, e' accettabile.
 correggi = """
 Per dati semplici usare json (o csv). Se pickle serve davvero (una cache propria, un modello), caricare solo file
 creati dal programma, mai file ricevuti, e segnare la riga con il motivo.
+"""
+titolo_en = "Data read back with pickle (can run code)"
+significa_en = """
+The code reads data back with pickle.load or pickle.loads (or with dill, shelve, jsonpickle, pandas.read_pickle).
+"""
+perche_en = """
+A pickle file does not only contain data: reading it back can run code chosen by whoever created it. A pickle file
+that was downloaded, received or can be changed by others can do anything on the computer. Reading back files
+created by the program itself, in its own folder, is acceptable.
+"""
+correggi_en = """
+For simple data use json (or csv). If pickle is really needed (your own cache, a model), only load files created by
+the program, never received files, and mark the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -367,6 +558,20 @@ correggi = """
 Per dati semplici (numeri, testi, liste, dizionari) usare json. Se pickle serve davvero, rileggere solo file
 creati dal programma stesso e segnare l'import con il motivo.
 """
+titolo_en = "Use of the pickle module"
+significa_en = """
+The file imports pickle (or cPickle, dill, shelve), the module that saves and reads back Python objects. This is
+the reminder on the import; the reads are reported separately as B301.
+"""
+perche_en = """
+Reading back a pickle file runs code: a file prepared by someone else can do anything on the computer (delete
+files, install programs). Saving and reading back your own files in a folder of the program is fine; the danger is
+files that come from outside or that others can change.
+"""
+correggi_en = """
+For simple data (numbers, text, lists, dictionaries) use json. If pickle is really needed, only read back files
+created by the program itself and mark the import with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 import pickle
@@ -389,6 +594,18 @@ di Python legga cio' che ha scritto un'altra.
 correggi = """
 Usare json per salvare e rileggere dati.
 """
+titolo_en = "Data read back with marshal"
+significa_en = """
+The code reads data back with marshal.load or marshal.loads.
+"""
+perche_en = """
+marshal is the internal format Python uses to save compiled code: it is not meant for data from outside, and a
+specially crafted file can crash the interpreter. There is not even a guarantee that one Python version can read
+what another one wrote.
+"""
+correggi_en = """
+Use json to save and read back data.
+"""
 linguaggio = "python"
 sbagliato = '''
 dati = marshal.loads(contenuto)
@@ -409,6 +626,17 @@ un file preparato apposta puo' fare qualunque cosa sul computer.
 """
 correggi = """
 Usare yaml.safe_load, che legge solo dati (testi, numeri, liste, dizionari).
+"""
+titolo_en = "YAML read with yaml.load"
+significa_en = """
+The code reads YAML with yaml.load without the safe loader (SafeLoader).
+"""
+perche_en = """
+With the full loader, a YAML file can contain instructions that create Python objects and run code: a specially
+crafted file can do anything on the computer.
+"""
+correggi_en = """
+Use yaml.safe_load, which only reads data (text, numbers, lists, dictionaries).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -431,6 +659,18 @@ a quella porta puo' far eseguire codice al programma.
 """
 correggi = """
 Non usare listen, oppure passare una funzione verify= che accetta solo configurazioni firmate o comunque fidate.
+"""
+titolo_en = "Logging configuration accepted from the network"
+significa_en = """
+The code calls logging.config.listen, which opens a port and accepts new logging configurations from anyone who
+connects.
+"""
+perche_en = """
+A logging configuration can contain references to Python code that gets run: whoever manages to connect to that
+port can make the program run code.
+"""
+correggi_en = """
+Do not use listen, or pass a verify= function that only accepts signed or otherwise trusted configurations.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -458,6 +698,20 @@ correggi = """
 Prima di aprire l'indirizzo controllare che lo schema sia http o https (con urllib.parse.urlparse), poi segnare
 la riga con il motivo. In alternativa usare una libreria che accetta solo http e https, come requests o httpx.
 """
+titolo_en = "Address opened with urllib without checking the scheme"
+significa_en = """
+The code opens an address with urllib.request.urlopen (or urlretrieve). These functions accept not only http:// and
+https://, but also file:// and other schemes.
+"""
+perche_en = """
+If the address comes from outside, whoever chooses it can write file:///etc/passwd (or the path of a Windows file)
+and make the program read a file from the computer, which may then be shown or sent. With a fixed address written
+in the code it is a false alarm.
+"""
+correggi_en = """
+Before opening the address check that the scheme is http or https (with urllib.parse.urlparse), then mark the line
+with the reason. Alternatively use a library that only accepts http and https, such as requests or httpx.
+"""
 linguaggio = "python"
 sbagliato = '''
 with urllib.request.urlopen(url) as risposta:
@@ -484,6 +738,17 @@ bloccarti anche di proposito.
 correggi = """
 Aggiungere sempre timeout= con un numero di secondi adatto (per esempio 10, o di piu' per i download grandi).
 """
+titolo_en = "Network request without a time limit (timeout)"
+significa_en = """
+The code makes a request with requests (or httpx) without the timeout argument.
+"""
+perche_en = """
+Without a timeout, if the server does not answer the request waits forever: the program hangs, a bot stops working
+without any error, a service runs out of connections. Whoever controls the server can even block you on purpose.
+"""
+correggi_en = """
+Always add timeout= with a suitable number of seconds (for example 10, or more for big downloads).
+"""
 linguaggio = "python"
 sbagliato = '''
 risposta = requests.get(url)
@@ -508,6 +773,19 @@ Se il servizio serve solo sul tuo computer (un'app locale, un pannello, un motor
 container Docker 0.0.0.0 e' normale: li' si limita l'accesso pubblicando la porta solo sul computer
 (-p 127.0.0.1:8000:8000) e si ignora la segnalazione con il motivo.
 """
+titolo_en = "Server listening on all networks (0.0.0.0)"
+significa_en = """
+The code makes a server listen on the address 0.0.0.0, that is on all the network cards of the computer.
+"""
+perche_en = """
+The service becomes reachable from every other device on the network (the Wi-Fi at home, at the office, in a café),
+not just from your computer. If it has no password, or has a control panel, anyone on the same network can use it.
+"""
+correggi_en = """
+If the service is only needed on your computer (a local app, a panel, an engine) use 127.0.0.1. In a Docker
+container 0.0.0.0 is normal: there you limit access by publishing the port only on the computer (-p
+127.0.0.1:8000:8000) and ignore the warning with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 app.run(host="0.0.0.0", port=8000)
@@ -531,6 +809,17 @@ correggi = """
 Attivare il debug solo durante lo sviluppo, con una variabile d'ambiente, e mai su un server raggiungibile da
 altri.
 """
+titolo_en = "Flask started in debug mode"
+significa_en = """
+The Flask app starts with debug=True.
+"""
+perche_en = """
+In debug mode, when an error occurs Flask shows in the browser a console from which Python code can be run on the
+server. If the app is reachable from other computers, whoever triggers an error can take control of the machine.
+"""
+correggi_en = """
+Turn debug on only during development, with an environment variable, and never on a server reachable by others.
+"""
 linguaggio = "python"
 sbagliato = '''
 app.run(debug=True)
@@ -551,6 +840,17 @@ telnetlib e' stato anche tolto da Python 3.13: il codice che lo usa non parte su
 """
 correggi = """
 Usare SSH, per esempio con la libreria paramiko, controllando la chiave del server.
+"""
+titolo_en = "Telnet connection (not encrypted)"
+significa_en = """
+The code uses telnetlib to connect to another computer or a device.
+"""
+perche_en = """
+Telnet sends everything in clear text, passwords included: anyone on the same network can read them. The telnetlib
+module was also removed in Python 3.13: code that uses it does not start on the new versions.
+"""
+correggi_en = """
+Use SSH, for example with the paramiko library, checking the server's key.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -576,6 +876,19 @@ che invece cifra.
 correggi = """
 Preferire SFTP (per esempio con paramiko) o HTTPS. Se il server accetta solo FTP, usare ftplib.FTP_TLS con
 prot_p(), che cifra anche i file, e segnare la riga con il motivo.
+"""
+titolo_en = "File transfer with FTP"
+significa_en = """
+The code uses ftplib to connect to an FTP server.
+"""
+perche_en = """
+FTP sends user name, password and files in clear text: whoever is on the same network (a public Wi-Fi, a company
+network) can read or change them during the transfer. Bandit reports every use of ftplib, even FTP_TLS, which does
+encrypt.
+"""
+correggi_en = """
+Prefer SFTP (for example with paramiko) or HTTPS. If the server only accepts FTP, use ftplib.FTP_TLS with prot_p(),
+which also encrypts the files, and mark the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -603,6 +916,19 @@ correggi = """
 Caricare le chiavi conosciute (load_system_host_keys, o un file known_hosts del programma) e lasciare la
 politica predefinita, che rifiuta i server sconosciuti. La prima volta, aggiungere la chiave del server
 collegandosi a mano con ssh.
+"""
+titolo_en = "SSH connection that accepts any server"
+significa_en = """
+The code uses paramiko with AutoAddPolicy (or WarningPolicy): it accepts the key of a never-seen server without
+checking it.
+"""
+perche_en = """
+Checking the key is what guarantees you are talking to the right server. Without it, whoever gets in the middle of
+the connection can pretend to be the server and receive passwords and commands.
+"""
+correggi_en = """
+Load the known keys (load_system_host_keys, or a known_hosts file of the program) and keep the default policy,
+which rejects unknown servers. The first time, add the server's key by connecting by hand with ssh.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -634,6 +960,20 @@ Togliere verify=False. Se il server usa un certificato fatto in casa, passare il
 (verify="certificato-server.pem") invece di spegnere il controllo. Se un errore di certificato compare
 all'improvviso, e' proprio il caso in cui il controllo ti sta proteggendo.
 """
+titolo_en = "HTTPS request with certificate checking turned off"
+significa_en = """
+The code makes a request with verify=False (requests, httpx): the server's certificate is not checked.
+"""
+perche_en = """
+The certificate is what proves that the right server is really on the other side. Without the check, whoever gets
+in the middle of the connection (a public Wi-Fi, a compromised network) can pretend to be the server, read and
+change everything: passwords, tokens, downloaded data.
+"""
+correggi_en = """
+Remove verify=False. If the server uses a home-made certificate, pass that certificate's file
+(verify="server-certificate.pem") instead of turning the check off. If a certificate error suddenly appears, that
+is exactly the case where the check is protecting you.
+"""
 linguaggio = "python"
 sbagliato = '''
 risposta = requests.get(url, verify=False, timeout=10)
@@ -656,6 +996,18 @@ correggi = """
 Usare ssl.create_default_context(). Se il server usa un certificato fatto in casa, indicare quel certificato con
 cafile= invece di spegnere il controllo.
 """
+titolo_en = "SSL context that does not check the certificate"
+significa_en = """
+The code creates an SSL context with ssl._create_unverified_context, which does not check the server's certificate.
+"""
+perche_en = """
+Without certificate checking, whoever gets in the middle of the connection can pretend to be the server, read and
+change everything that passes through: passwords, tokens, downloaded data.
+"""
+correggi_en = """
+Use ssl.create_default_context(). If the server uses a home-made certificate, give that certificate with cafile=
+instead of turning the check off.
+"""
 linguaggio = "python"
 sbagliato = '''
 contesto = ssl._create_unverified_context()
@@ -677,6 +1029,18 @@ moderni le rifiutano.
 """
 correggi = """
 Lasciare scegliere a Python con ssl.create_default_context(), eventualmente fissando il minimo a TLS 1.2.
+"""
+titolo_en = "Old, insecure version of SSL/TLS"
+significa_en = """
+The code explicitly asks for an outdated version of the encrypted connection protocol: SSLv2, SSLv3, TLS 1.0 or TLS
+1.1.
+"""
+perche_en = """
+These versions have known flaws that make it possible to decrypt or alter the traffic; modern browsers and servers
+refuse them.
+"""
+correggi_en = """
+Let Python choose with ssl.create_default_context(), possibly setting the minimum to TLS 1.2.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -702,6 +1066,18 @@ correggi = """
 Usare come predefinito ssl.PROTOCOL_TLS_CLIENT, che sceglie la versione migliore, o meglio creare il contesto
 con ssl.create_default_context().
 """
+titolo_en = "Insecure SSL/TLS version as the default value"
+significa_en = """
+A function has as the default value of a parameter an outdated version of the protocol (SSLv2, SSLv3, TLS 1.0, TLS
+1.1).
+"""
+perche_en = """
+Whoever calls the function without that parameter uses, without knowing it, a connection that can be decrypted.
+"""
+correggi_en = """
+Use ssl.PROTOCOL_TLS_CLIENT as the default, which chooses the best version, or better create the context with
+ssl.create_default_context().
+"""
 linguaggio = "python"
 sbagliato = '''
 def connetti(host, versione=ssl.PROTOCOL_TLSv1):
@@ -724,6 +1100,17 @@ ssl.wrap_socket e' stata tolta da Python 3.12: il codice che la usa non parte su
 """
 correggi = """
 Creare un contesto con ssl.create_default_context() e usare il suo wrap_socket.
+"""
+titolo_en = "SSL connection without a protocol version"
+significa_en = """
+The code uses ssl.wrap_socket without saying which protocol version to use.
+"""
+perche_en = """
+In old Python versions the default also accepted insecure protocols (SSLv3, TLS 1.0). On top of that,
+ssl.wrap_socket was removed in Python 3.12: code that uses it does not start on the new versions.
+"""
+correggi_en = """
+Create a context with ssl.create_default_context() and use its wrap_socket.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -750,6 +1137,18 @@ possono falsificare.
 correggi = """
 Usare SHA-256 o superiore. Per le password usare una funzione fatta apposta (hashlib.scrypt, argon2, bcrypt). Se
 l'hash serve solo come etichetta (il nome di un file in cache, trovare doppioni) si puo' ignorare con il motivo.
+"""
+titolo_en = "Weak hash function (MD5, SHA1) from a cryptography library"
+significa_en = """
+The code uses MD2, MD4, MD5 or SHA1 through pycryptodome (Crypto.Hash) or the cryptography library.
+"""
+perche_en = """
+For these algorithms two different contents with the same fingerprint can be built (a collision), and for passwords
+billions of guesses per second can be tried. A signature or an integrity check done this way can be forged.
+"""
+correggi_en = """
+Use SHA-256 or stronger. For passwords use a function made for the purpose (hashlib.scrypt, argon2, bcrypt). If the
+hash is only used as a label (the name of a cached file, finding duplicates) it can be ignored with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -778,6 +1177,22 @@ Per la sicurezza usare hashlib.sha256 o superiore; per le password hashlib.scryp
 bcrypt). Se l'hash serve solo come etichetta, dirlo con usedforsecurity=False: la segnalazione sparisce e chi
 legge il codice capisce perche'.
 """
+titolo_en = "MD5 or SHA1 used with hashlib"
+significa_en = """
+The code computes an MD4, MD5 or SHA1 hash with hashlib (hashlib.md5, hashlib.sha1, hashlib.new("md5")) without
+saying that it is not used for security.
+"""
+perche_en = """
+For these algorithms different contents with the same fingerprint can be built, and passwords are guessed at
+billions of attempts per second: for signatures, passwords or checks against deliberate tampering they are
+insecure. For uses that have nothing to do with security (the name of a cached file, finding duplicates) they are
+fine.
+"""
+correggi_en = """
+For security use hashlib.sha256 or stronger; for passwords hashlib.scrypt or a dedicated library (argon2, bcrypt).
+If the hash is only a label, say so with usedforsecurity=False: the warning goes away and whoever reads the code
+understands why.
+"""
 linguaggio = "python"
 sbagliato = '''
 firma = hashlib.md5(dati).hexdigest()
@@ -799,6 +1214,17 @@ leggerli.
 correggi = """
 Usare AES in modalita' GCM (o ChaCha20-Poly1305), che cifra e controlla anche che i dati non siano stati
 modificati.
+"""
+titolo_en = "Encryption with a weak algorithm"
+significa_en = """
+The code encrypts with an outdated algorithm: DES, Triple DES, RC2, RC4 (ARC4), Blowfish, IDEA, CAST5, SEED or XOR.
+"""
+perche_en = """
+These algorithms can be broken in a reasonable time or have known flaws: whoever gets the encrypted data may manage
+to read it.
+"""
+correggi_en = """
+Use AES in GCM mode (or ChaCha20-Poly1305), which encrypts and also checks that the data has not been changed.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -824,6 +1250,18 @@ correggi = """
 Usare una modalita' moderna come GCM: il modo piu' semplice e' AESGCM della libreria cryptography, con un nonce
 (numero usato una volta sola) casuale e nuovo per ogni messaggio.
 """
+titolo_en = "Encryption in ECB mode"
+significa_en = """
+The code encrypts in ECB mode (modes.ECB of the cryptography library).
+"""
+perche_en = """
+In ECB every identical block of data becomes the same encrypted block: the repetitions and the structure show
+through the encrypted data (the classic example is an image that stays recognisable even after encryption).
+"""
+correggi_en = """
+Use a modern mode such as GCM: the simplest way is AESGCM from the cryptography library, with a random nonce (a
+number used only once) that is new for every message.
+"""
 linguaggio = "python"
 sbagliato = '''
 cifrario = Cipher(algorithms.AES(chiave), modes.ECB())
@@ -845,6 +1283,17 @@ dati cifrati o firma al tuo posto.
 """
 correggi = """
 Usare almeno 2048 bit per RSA (meglio 3072), oppure una curva moderna (Ed25519, P-256).
+"""
+titolo_en = "Cryptographic key too short"
+significa_en = """
+The code generates an RSA or DSA key of less than 2048 bits, or an elliptic curve key of less than 224 bits.
+"""
+perche_en = """
+Keys this short can be broken with computing power within reach of many: whoever succeeds reads the encrypted data
+or signs in your place.
+"""
+correggi_en = """
+Use at least 2048 bits for RSA (3072 is better), or a modern curve (Ed25519, P-256).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -869,6 +1318,20 @@ correggi = """
 Per tutto cio' che deve restare segreto usare il modulo secrets (secrets.token_urlsafe, secrets.choice). Se l'uso
 non ha niente a che fare con la sicurezza, ignorare con una soppressione motivata (tcv soppressioni.aggiungi,
 oppure il commento # tcv: ignore[B311] seguito dal motivo).
+"""
+titolo_en = "Random numbers not suitable for security"
+significa_en = """
+The code uses the random module (random.random, randint, choice, shuffle...).
+"""
+perche_en = """
+The numbers from random look random but are predictable: whoever sees enough values can work out the next ones. For
+passwords, access codes, tokens or secret links that is a real problem. For games, simulations, backtests,
+shuffling a list or picking a colour it is perfectly fine: there it is a false alarm.
+"""
+correggi_en = """
+For anything that must stay secret use the secrets module (secrets.token_urlsafe, secrets.choice). If the use has
+nothing to do with security, ignore it with a suppression that gives the reason (tcv soppressioni.aggiungi, or the
+comment # tcv: ignore[B311] followed by the reason).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -897,6 +1360,21 @@ Leggere la password da una variabile d'ambiente o da un file escluso da git (un 
 e' gia' finita in git, cambiarla: quella vecchia va considerata pubblica. Se il valore non e' un segreto,
 ignorare con il motivo.
 """
+titolo_en = "Password written in the code"
+significa_en = """
+A string written in the code is assigned to a variable whose name suggests a password or a secret (password, pwd,
+secret, token...).
+"""
+perche_en = """
+Whoever reads the code (on GitHub, in a copy of the project, in a backup) also reads the password, and once saved
+in git it stays in the history even if you delete it. Bandit only looks at the variable name: it also fires on
+harmless values like TOKEN_URL = "https://...", and there it is a false alarm.
+"""
+correggi_en = """
+Read the password from an environment variable or from a file excluded from git (a .env listed in .gitignore). If
+it has already ended up in git, change it: the old one must be considered public. If the value is not a secret,
+ignore it with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 password = "<password vera>"
@@ -920,6 +1398,19 @@ correggi = """
 Passare un valore letto da una variabile d'ambiente o da un file escluso da git. Se la password e' gia' finita
 in git, cambiarla.
 """
+titolo_en = "Password written in the code and passed to a function"
+significa_en = """
+A function is called with an argument named like a password (password=, secret=, token=...) written directly in the
+code.
+"""
+perche_en = """
+Whoever reads the code also reads the password, and once saved in git it stays in the history even if you delete
+it.
+"""
+correggi_en = """
+Pass a value read from an environment variable or from a file excluded from git. If the password has already ended
+up in git, change it.
+"""
 linguaggio = "python"
 sbagliato = '''
 conn = connetti(utente="admin", password="<password vera>")
@@ -940,6 +1431,17 @@ chiunque legga il codice.
 """
 correggi = """
 Mettere None come valore predefinito e, quando manca, leggere la password da una variabile d'ambiente.
+"""
+titolo_en = "Password as the default value of a function"
+significa_en = """
+A function parameter named like a password has a password written in the code as its default value.
+"""
+perche_en = """
+If whoever calls the function forgets the parameter, the program silently uses that password, which is visible to
+anyone who reads the code.
+"""
+correggi_en = """
+Use None as the default value and, when it is missing, read the password from an environment variable.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -969,6 +1471,19 @@ correggi = """
 Usare il modulo tempfile, che crea file e cartelle con un nome casuale e permessi solo per il proprietario
 (NamedTemporaryFile, mkstemp, TemporaryDirectory).
 """
+titolo_en = "Temporary file at a fixed path (/tmp)"
+significa_en = """
+The code uses a fixed path inside a shared temporary folder (/tmp, /var/tmp, /dev/shm).
+"""
+perche_en = """
+On Linux and macOS those folders are shared by all the users of the computer: another user can create that file
+first, or a link with that name pointing to an important file, and read or ruin the program's data. Even two copies
+of the program started together overwrite each other.
+"""
+correggi_en = """
+Use the tempfile module, which creates files and folders with a random name and permissions for the owner only
+(NamedTemporaryFile, mkstemp, TemporaryDirectory).
+"""
 linguaggio = "python"
 sbagliato = '''
 with open("/tmp/esportazione.csv", "w") as f:
@@ -992,6 +1507,18 @@ La funzione e' deprecata da anni proprio per questo.
 """
 correggi = """
 Usare tempfile.NamedTemporaryFile o tempfile.mkstemp, che creano il file subito e in modo sicuro.
+"""
+titolo_en = "Temporary file created with mktemp"
+significa_en = """
+The code uses tempfile.mktemp, which only returns a free file name, without creating the file.
+"""
+perche_en = """
+Between the moment the name is obtained and the moment the file is created, another program can create a file with
+that name (or a link to an important file): the program ends up writing where it should not. The function has been
+deprecated for years for exactly this reason.
+"""
+correggi_en = """
+Use tempfile.NamedTemporaryFile or tempfile.mkstemp, which create the file right away and safely.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1023,6 +1550,21 @@ Se l'errore e' previsto e innocuo, dirlo con contextlib.suppress e l'eccezione p
 FileNotFoundError): si legge meglio e non nasconde gli altri errori. Altrimenti scrivere un messaggio nel log o
 gestire il caso.
 """
+titolo_en = "Error silently ignored (except: pass)"
+significa_en = """
+An except block that catches every error (except: or except Exception:) only contains pass: if something goes
+wrong, the program carries on as if nothing happened.
+"""
+perche_en = """
+The error vanishes without a trace: data saved halfway, a setting not applied, a file not deleted, and nobody
+knows. When something later stops working, there is no clue as to why. Bandit files it under security because it
+also hides attack attempts.
+"""
+correggi_en = """
+If the error is expected and harmless, say so with contextlib.suppress and the precise exception (for example
+FileNotFoundError): it reads better and does not hide other errors. Otherwise write a message to the log or handle
+the case.
+"""
 linguaggio = "python"
 sbagliato = '''
 try:
@@ -1049,6 +1591,19 @@ programma sembra funzionare ma salta tutto, e non c'e' modo di accorgersene.
 correggi = """
 Prendere solo l'eccezione che ci si aspetta (non Exception) e scrivere almeno un messaggio nel log prima di
 continue, cosi' il problema resta visibile.
+"""
+titolo_en = "Error silently ignored inside a loop (continue)"
+significa_en = """
+An except block that catches every error (except: or except Exception:) only contains continue: when something goes
+wrong, the loop moves on to the next round without saying anything.
+"""
+perche_en = """
+The error vanishes without a trace. If it always happens (a file that cannot be read, a network that does not
+answer) the program seems to work but skips everything, and there is no way to notice.
+"""
+correggi_en = """
+Catch only the exception you expect (not Exception) and write at least a log message before continue, so that the
+problem stays visible.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1085,6 +1640,21 @@ correggi = """
 Per XML che arriva da fuori (upload, rete, file di altri) usare defusedxml, che ha le stesse funzioni ma rifiuta
 i trucchi pericolosi: basta cambiare l'import. Per file propri si puo' ignorare con il motivo.
 """
+titolo_en = "XML read with xml.etree, which does not defend against malicious files"
+significa_en = """
+The code reads XML with xml.etree.ElementTree (parse, fromstring, iterparse, XMLParser).
+"""
+perche_en = """
+A specially crafted XML file can blow up memory or reading time (for example the "billion laughs": a few lines that
+turn into billions of characters). With recent Python versions the best-known attacks are already blocked by the
+library that reads the XML (expat 2.4.1 or later); it is still wise to be careful with files that come from
+outside. For files written by the program itself it is a false alarm.
+"""
+correggi_en = """
+For XML that comes from outside (uploads, network, other people's files) use defusedxml, which has the same
+functions but refuses the dangerous tricks: just change the import. For your own files it can be ignored with the
+reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 import xml.etree.ElementTree as ET
@@ -1110,6 +1680,19 @@ correggi = """
 Per XML che arriva da fuori importare defusedxml.ElementTree al posto di xml.etree.ElementTree: le funzioni sono
 le stesse. Se il modulo serve solo per scrivere XML o per leggere file propri, ignorare con il motivo.
 """
+titolo_en = "Use of xml.etree to read XML"
+significa_en = """
+The file imports xml.etree.ElementTree (or cElementTree). This is the reminder on the import; the actual reads are
+reported separately as B313 and B314.
+"""
+perche_en = """
+A specially crafted XML file can blow up memory or reading time. With recent Python versions the best-known attacks
+are already blocked; it is still wise to be careful with XML that comes from outside.
+"""
+correggi_en = """
+For XML that comes from outside import defusedxml.ElementTree instead of xml.etree.ElementTree: the functions are
+the same. If the module is only used to write XML or to read your own files, ignore it with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 import xml.etree.ElementTree as ET
@@ -1134,6 +1717,18 @@ correggi = """
 Usare format_html, che protegge i valori inseriti e lascia passare solo l'HTML scritto nel codice. Usare
 mark_safe solo su testo del tutto fisso.
 """
+titolo_en = "HTML marked as safe with mark_safe (Django)"
+significa_en = """
+The code uses Django's mark_safe, which tells the template not to protect that text.
+"""
+perche_en = """
+If it contains data entered by a user (a name, a comment), whoever writes it can insert a script that runs in the
+browser of whoever opens the page and, for example, steals their session (cross-site scripting, XSS).
+"""
+correggi_en = """
+Use format_html, which protects the inserted values and only lets through the HTML written in the code. Use
+mark_safe only on completely fixed text.
+"""
 linguaggio = "python"
 sbagliato = '''
 etichetta = mark_safe(f"<b>{utente.nome}</b>")
@@ -1155,6 +1750,17 @@ gira nel browser di chi apre la pagina (cross-site scripting, XSS).
 """
 correggi = """
 Usare format_html, che protegge i valori inseriti e lascia passare solo l'HTML scritto nel codice.
+"""
+titolo_en = "Django's mark_safe on a text built from data"
+significa_en = """
+The code uses Django's mark_safe on a text built from variables (f-string, format, +), not on a fixed text.
+"""
+perche_en = """
+If one of those variables contains data entered by a user, whoever writes it can insert a script that runs in the
+browser of whoever opens the page (cross-site scripting, XSS).
+"""
+correggi_en = """
+Use format_html, which protects the inserted values and only lets through the HTML written in the code.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1179,6 +1785,17 @@ correggi = """
 Usare i metodi normali di Django (filter, exclude, annotate, le espressioni F e Q), che passano i valori come
 parametri.
 """
+titolo_en = "Django query with extra() and pieces of SQL"
+significa_en = """
+The code uses Django's extra() method, passing it pieces of SQL written as text.
+"""
+perche_en = """
+If data from outside ends up in that text, whoever chooses it can change the query and read or modify data (SQL
+injection). Django itself advises against extra().
+"""
+correggi_en = """
+Use Django's normal methods (filter, exclude, annotate, F and Q expressions), which pass values as parameters.
+"""
 linguaggio = "python"
 sbagliato = '''
 utenti = Utente.objects.extra(where=[f"nome = '{nome}'"])
@@ -1199,6 +1816,18 @@ Se nel testo finisce un dato arrivato da fuori, chi lo sceglie puo' cambiare la 
 """
 correggi = """
 Scrivere il testo SQL fisso, con %s al posto dei valori, e passare i valori nella lista dei parametri.
+"""
+titolo_en = "Hand-written SQL with RawSQL (Django)"
+significa_en = """
+The code uses Django's RawSQL with an SQL text built while the program is running, instead of a fixed text.
+"""
+perche_en = """
+If data from outside ends up in the text, whoever chooses it can change the query and read or modify data (SQL
+injection).
+"""
+correggi_en = """
+Write the SQL text as a fixed string, with %s in place of the values, and pass the values in the list of
+parameters.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1222,6 +1851,18 @@ correggi = """
 Attivare autoescape, per esempio con select_autoescape(), che lo applica ai file .html e .xml. Per testi che non
 sono HTML (email di solo testo, file di configurazione) si puo' ignorare con il motivo.
 """
+titolo_en = "Jinja2 template without HTML protection"
+significa_en = """
+The code creates a Jinja2 environment without autoescape, or with autoescape=False.
+"""
+perche_en = """
+Without autoescape the values inserted in the template end up in the page as they are: a name or a comment with a
+script inside gets run in the browser of whoever opens the page (cross-site scripting, XSS).
+"""
+correggi_en = """
+Turn autoescape on, for example with select_autoescape(), which applies it to .html and .xml files. For text that
+is not HTML (plain-text emails, configuration files) it can be ignored with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 env = Environment(loader=FileSystemLoader("modelli"))
@@ -1243,6 +1884,18 @@ Un valore con dentro uno script finisce nella pagina cosi' com'e' e viene esegui
 correggi = """
 Passare a Jinja2 con autoescape attivo, oppure aggiungere a ogni Template di Mako default_filters=["h"] (che
 protegge l'HTML) e segnare la riga con il motivo.
+"""
+titolo_en = "Mako template (does not protect HTML)"
+significa_en = """
+The code uses Mako templates, which by default do not protect the values inserted in the HTML.
+"""
+perche_en = """
+A value with a script inside ends up in the page as it is and gets run in the browser of whoever opens it
+(cross-site scripting, XSS).
+"""
+correggi_en = """
+Switch to Jinja2 with autoescape on, or add default_filters=["h"] (which protects HTML) to every Mako Template and
+mark the line with the reason.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -1267,6 +1920,20 @@ correggi = """
 Dare solo i permessi che servono, di solito solo al proprietario: 0o600 per un file di dati, 0o700 per uno
 script o una cartella. Se il file contiene segreti, crearlo gia' con quei permessi invece di cambiarli dopo.
 """
+titolo_en = "File permissions too broad"
+significa_en = """
+The code changes the permissions of a file or a folder (os.chmod), giving read, write or execute access to all the
+users of the computer, or to the group.
+"""
+perche_en = """
+Another user or another program on the same computer can read confidential data, or change the file: if it is a
+script or a configuration the program uses, they can make it run whatever they want.
+"""
+correggi_en = """
+Give only the permissions that are needed, usually to the owner only: 0o600 for a data file, 0o700 for a script or
+a folder. If the file contains secrets, create it with those permissions from the start instead of changing them
+afterwards.
+"""
 linguaggio = "python"
 sbagliato = '''
 os.chmod("chiave.pem", 0o777)
@@ -1290,6 +1957,20 @@ correggi = """
 Con Python 3.12 o successivo passare filter="data", che rifiuta percorsi assoluti, .. e collegamenti pericolosi.
 Con versioni piu' vecchie controllare ogni membro prima di estrarlo: il percorso finale, risolto, deve stare
 dentro la cartella di destinazione. Estrarre solo archivi di cui ci si fida.
+"""
+titolo_en = "Archive extracted without checking the paths"
+significa_en = """
+The code extracts a tar archive (tarfile.extractall) without checking the names of the files it contains.
+"""
+perche_en = """
+A specially crafted archive can contain names like ../../.bashrc or absolute paths: when it is extracted, the files
+end up outside the chosen folder and replace files of the system or of the program (path traversal). Symbolic links
+inside the archive can also point outside.
+"""
+correggi_en = """
+With Python 3.12 or later pass filter="data", which refuses absolute paths, .. and dangerous links. With older
+versions check every member before extracting it: the final, resolved path must be inside the destination folder.
+Only extract archives you trust.
 """
 linguaggio = "python"
 sbagliato = '''

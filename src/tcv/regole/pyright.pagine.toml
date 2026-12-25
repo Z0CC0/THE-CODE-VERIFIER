@@ -24,6 +24,26 @@ Leggere il messaggio: di solito dice cosa ha trovato e cosa si aspettava. Correg
 l'annotazione se e' quella a essere sbagliata. Se e' un limite di pyright o di una libreria, segnare la riga
 con il motivo (# tcv: ignore[nomeregola] seguito dal motivo, oppure # pyright: ignore[nomeregola]).
 """
+titolo_en = "Type error found by pyright"
+significa_en = """
+pyright, like mypy, checks the types of values in the program (those declared with annotations, such as name: str,
+and those it can infer) and found a place where they do not match. The finding's id is the rule name
+(reportArgumentType, reportOptionalMemberAccess...) and says what kind of error it is. TCV runs it if the project
+configures it (pyrightconfig.json or [tool.pyright] in pyproject.toml) or if asked to; without a project
+configuration it uses pyright's "standard" mode. If the id is error, pyright gave the rule no name: usually it is a
+badly written statement or syntax newer than the Python version set in the configuration. reportGeneralTypeIssues
+instead collects the type errors that have no more specific rule.
+"""
+perche_en = """
+A type that does not match is a value different from what the code expects: when that line runs the program can
+stop with an error or do the wrong thing. Sometimes it is a false alarm, when the project's annotations or a
+library's types are incomplete.
+"""
+correggi_en = """
+Read the message: it usually says what it found and what it expected. Fix the value, or the annotation if that is
+what is wrong. If it is a limit of pyright or of a library, mark the line with the reason (# tcv: ignore[rulename]
+followed by the reason, or # pyright: ignore[rulename]).
+"""
 
 [reportAttributeAccessIssue]
 titolo = "Attributo o metodo che non esiste"
@@ -40,6 +60,19 @@ correggi = """
 Correggere il nome. Se l'attributo puo' mancare davvero, usare getattr con un valore di riserva
 (getattr(oggetto, "nome", None)). Se l'attributo esiste solo in una versione nuova della libreria,
 controllare quale versione installa il progetto.
+"""
+titolo_en = "Attribute or method that does not exist"
+significa_en = """
+The code uses an attribute or a method that, according to the types, that object or module does not have: often a
+misspelled name, or a function that only exists in another version of the library.
+"""
+perche_en = """
+If the attribute really is not there, the program stops with AttributeError when it reaches that line. Sometimes it
+is a false alarm: pyright cannot see certain attributes created while the program runs (for example with setattr).
+"""
+correggi_en = """
+Fix the name. If the attribute can really be missing, use getattr with a fallback value (getattr(obj, "name",
+None)). If the attribute only exists in a new version of the library, check which version the project installs.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -65,6 +98,19 @@ chiave che manca.
 correggi = """
 Controllare il valore prima di usarlo (if valore is None: ...) e decidere cosa fare in quel caso: fermarsi
 con un messaggio chiaro, usare un valore di riserva o saltare.
+"""
+titolo_en = "Attribute used on a value that can be None"
+significa_en = """
+The code uses an attribute or a method (value.something) on a value that, in some cases, is None: for example the
+result of re.search when the text does not contain what is searched for.
+"""
+perche_en = """
+When the value is None, the program stops with AttributeError ('NoneType' object has no attribute ...). It happens
+exactly in the least tested cases: an empty file, a search with no results, a missing key.
+"""
+correggi_en = """
+Check the value before using it (if value is None: ...) and decide what to do in that case: stop with a clear
+message, use a fallback value or skip.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -98,6 +144,18 @@ correggi = """
 Controllare che il valore non sia None prima di usarlo, oppure far restituire alla funzione un dizionario o
 una lista vuoti invece di None.
 """
+titolo_en = "Square brackets on a value that can be None"
+significa_en = """
+The code uses square brackets (value[...]) on a value that, in some cases, is None: usually a dictionary or a list
+returned by a function that sometimes returns None.
+"""
+perche_en = """
+If the value is None at that moment, the program stops with TypeError ('NoneType' object is not subscriptable).
+"""
+correggi_en = """
+Check that the value is not None before using it, or make the function return an empty dictionary or list instead
+of None.
+"""
 linguaggio = "python"
 sbagliato = '''
 def carica(nome: str) -> dict[str, int] | None:
@@ -128,6 +186,17 @@ correggi = """
 Dare un valore di riserva vuoto (dizionario.get("chiave", [])) oppure controllare che il valore non sia
 None prima del ciclo.
 """
+titolo_en = "Loop over a value that can be None"
+significa_en = """
+The code loops with for over (or unpacks) a value that, in some cases, is None: for example the result of
+dictionary.get(key) when the key is missing.
+"""
+perche_en = """
+If the value is None, the program stops with TypeError ('NoneType' object is not iterable).
+"""
+correggi_en = """
+Give an empty fallback value (dictionary.get("key", [])) or check that the value is not None before the loop.
+"""
 linguaggio = "python"
 sbagliato = '''
 def stampa_utenti(dati: dict[str, list[str]]) -> None:
@@ -152,6 +221,17 @@ Se il valore e' None, il programma si ferma con TypeError ('NoneType' object is 
 correggi = """
 Controllare che il valore non sia None prima di chiamarlo, oppure usare come valore predefinito una
 funzione che non fa niente invece di None.
+"""
+titolo_en = "Call of a value that can be None"
+significa_en = """
+The code calls as a function (value()) something that, in some cases, is None: for example an optional function
+passed as an argument, or the result of a lookup in a dictionary of functions.
+"""
+perche_en = """
+If the value is None, the program stops with TypeError ('NoneType' object is not callable).
+"""
+correggi_en = """
+Check that the value is not None before calling it, or use as default a function that does nothing instead of None.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -182,6 +262,19 @@ correggi = """
 Controllare il valore prima dell'operazione e decidere cosa fare quando e' None (un valore di riserva, un
 errore con un messaggio chiaro).
 """
+titolo_en = "Operation on a value that can be None"
+significa_en = """
+The value on the left of an operator (+, -, *, <, ~...) is None in some cases, and that operation cannot be done
+with None.
+"""
+perche_en = """
+If the value is None, the program stops with TypeError (unsupported operand type(s) ... 'NoneType'). It often
+happens with optional values: a parameter with None as default, a missing configuration.
+"""
+correggi_en = """
+Check the value before the operation and decide what to do when it is None (a fallback value, an error with a clear
+message).
+"""
 linguaggio = "python"
 sbagliato = '''
 def raddoppia(valore: int | None) -> int:
@@ -207,6 +300,18 @@ di Python) proprio nel caso in cui qualcosa e' gia' andato storto, e il messaggi
 correggi = """
 Controllare il valore prima del with, oppure far sollevare alla funzione un'eccezione invece di restituire
 None.
+"""
+titolo_en = "with on a value that can be None"
+significa_en = """
+The code uses in a with a value that, in some cases, is None: for example a function that opens a file and returns
+None if it fails.
+"""
+perche_en = """
+If the value is None, the program stops with an error (TypeError or AttributeError, depending on the Python
+version) precisely when something has already gone wrong, and the message does not say why.
+"""
+correggi_en = """
+Check the value before the with, or make the function raise an exception instead of returning None.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -252,6 +357,19 @@ Confrontare la chiamata con la definizione della funzione e correggere uno dei d
 risultati "Expected N positional arguments" dentro le chiamate con *argomenti, dove pyright non sa quanti
 valori arrivano.
 """
+titolo_en = "Call with the wrong number or names of arguments"
+significa_en = """
+A function is called with too many or too few arguments, or with a keyword argument (name=value) that the function
+does not have.
+"""
+perche_en = """
+When the call runs the program stops with TypeError (takes 1 positional argument but 2 were given, unexpected
+keyword argument...). It often happens after changing a function's parameters without updating all the calls.
+"""
+correggi_en = """
+Compare the call with the function's definition and fix one of the two. TCV does not show "Expected N positional
+arguments" findings inside calls with *args, where pyright does not know how many values arrive.
+"""
 linguaggio = "python"
 sbagliato = '''
 def saluta(nome: str) -> str:
@@ -280,6 +398,19 @@ e' sempre testo.
 correggi = """
 Convertire il valore al tipo giusto (int(), float(), Path()) prima di passarlo, controllare che non sia
 None, oppure correggere l'annotazione della funzione se in realta' accetta anche quel tipo.
+"""
+titolo_en = "Argument of the wrong type"
+significa_en = """
+A function receives a value of a type different from the one it declares it accepts: for example a text where a
+number is needed, or a value that can be None where a path is needed.
+"""
+perche_en = """
+If the wrong value really arrives, the function stops with an error (TypeError, AttributeError) or does the wrong
+thing. The most common case: what comes from input(), a file or an environment variable is always text.
+"""
+correggi_en = """
+Convert the value to the right type (int(), float(), Path()) before passing it, check that it is not None, or fix
+the function's annotation if it actually accepts that type too.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -312,6 +443,19 @@ correggi = """
 Capire che valore arriva davvero in quel punto (il messaggio dice il tipo) e correggere il codice che lo
 produce o quello che lo usa.
 """
+titolo_en = "Square brackets on a value that does not allow them"
+significa_en = """
+The code uses square brackets (value[...]) on a value that cannot be indexed, for example a number or an object
+without the __getitem__ method.
+"""
+perche_en = """
+When the line runs the program stops with TypeError (object is not subscriptable). Usually it means the value is
+not what you thought: a count instead of a list, an object instead of a dictionary.
+"""
+correggi_en = """
+Work out which value really arrives at that point (the message gives the type) and fix the code that produces it or
+the code that uses it.
+"""
 linguaggio = "python"
 sbagliato = '''
 def conta(righe: list[str]) -> int:
@@ -342,6 +486,19 @@ correggi = """
 Restituire sempre il tipo dichiarato (o sollevare un'eccezione nei casi che non hanno un risultato), oppure
 correggere la dichiarazione (-> float | None) e far controllare None a chi chiama.
 """
+titolo_en = "The function returns a type different from the declared one"
+significa_en = """
+The function declares it returns a certain type (-> float) but in at least one case returns something else: often
+None, written explicitly or because a branch lacks a return.
+"""
+perche_en = """
+Whoever calls the function trusts the declaration and uses the result as a float: when None arrives, the program
+stops later, far from the real place of the error.
+"""
+correggi_en = """
+Always return the declared type (or raise an exception in the cases that have no result), or fix the declaration
+(-> float | None) and have callers check for None.
+"""
 linguaggio = "python"
 sbagliato = '''
 def media(valori: list[float]) -> float:
@@ -369,6 +526,18 @@ valori letti da input, da file o da variabili d'ambiente, che sono sempre testo.
 correggi = """
 Convertire il valore al tipo giusto (int(), float()) appena lo si legge.
 """
+titolo_en = "Operation between types that do not go together"
+significa_en = """
+The code uses an operator (+, -, *, /, <...) between values of types that do not allow it, for example a number
+minus a text.
+"""
+perche_en = """
+When it really happens, the program stops with TypeError (unsupported operand type). It often happens with values
+read from input, files or environment variables, which are always text.
+"""
+correggi_en = """
+Convert the value to the right type (int(), float()) as soon as it is read.
+"""
 linguaggio = "python"
 sbagliato = '''
 eta = input("Quanti anni hai? ")
@@ -391,6 +560,18 @@ un caso speciale) il problema puo' restare nascosto a lungo.
 """
 correggi = """
 Correggere il nome o aggiungere l'import che manca.
+"""
+titolo_en = "Name that does not exist"
+significa_en = """
+The code uses a name (variable, function, module) that is not defined anywhere: usually a misspelled name or a
+forgotten import.
+"""
+perche_en = """
+When it reaches that line the program stops with NameError. If the line is in a rare branch (an error, a special
+case) the problem can stay hidden for a long time.
+"""
+correggi_en = """
+Fix the name or add the missing import.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -415,6 +596,19 @@ spesso i casi meno provati: la condizione falsa, il ciclo vuoto, l'eccezione.
 correggi = """
 Dare alla variabile un valore prima del ramo (il valore giusto per il caso in cui il ramo non viene
 eseguito), oppure aggiungere il ramo else che la assegna.
+"""
+titolo_en = "Variable that in some cases has no value yet"
+significa_en = """
+A variable gets a value only in some branches of the code (inside an if, a for or a try) and is then used even when
+none of those branches ran.
+"""
+perche_en = """
+When the branch does not run, the program stops with UnboundLocalError or NameError. These are often the least
+tested cases: the false condition, the empty loop, the exception.
+"""
+correggi_en = """
+Give the variable a value before the branch (the right value for when the branch does not run), or add the else
+branch that assigns it.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -447,6 +641,20 @@ correggi = """
 Spostare l'assegnazione prima dell'uso. Se si voleva usare la variabile globale, cambiare nome a quella
 locale (o dichiararla global, se va davvero modificata).
 """
+titolo_en = "Variable used before it has a value"
+significa_en = """
+A variable is read before any assignment, in every case: for example used in a function one line before it is
+created, or read after a del.
+"""
+perche_en = """
+When the line runs the program always stops with UnboundLocalError (or NameError). A typical case: inside a
+function a variable with the same name as a global is assigned; for Python that name becomes local in the whole
+function, even in the lines before the assignment.
+"""
+correggi_en = """
+Move the assignment before the use. If you meant to use the global variable, rename the local one (or declare it
+global, if it really has to be changed).
+"""
 linguaggio = "python"
 sbagliato = '''
 def stampa() -> None:
@@ -471,6 +679,17 @@ programma si ferma con un errore o fa la cosa sbagliata (per esempio "80" + "80"
 """
 correggi = """
 Convertire il valore al tipo dichiarato, oppure correggere la dichiarazione se e' quella a essere sbagliata.
+"""
+titolo_en = "Value of the wrong type for a declared variable"
+significa_en = """
+A variable (or an attribute) with a declared type, such as port: int, is assigned a value of another type.
+"""
+perche_en = """
+The rest of the code trusts the declaration: when it uses the variable as a number and finds a text, the program
+stops with an error or does the wrong thing (for example "80" + "80" gives "8080", not 160).
+"""
+correggi_en = """
+Convert the value to the declared type, or fix the declaration if that is what is wrong.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -497,6 +716,19 @@ method ...). Di solito una sottoclasse ha dimenticato un metodo, o il nome del m
 correggi = """
 Scrivere nella sottoclasse tutti i metodi astratti (il messaggio dice quali mancano), oppure creare
 l'oggetto da una sottoclasse completa invece che dalla classe di base.
+"""
+titolo_en = "Abstract class used as if it were complete"
+significa_en = """
+The code creates an object from a class that still has abstract methods (marked with @abstractmethod and not
+written), or calls an abstract method that has no body.
+"""
+perche_en = """
+Creating the object stops the program with TypeError (Can't instantiate abstract class ... with abstract method
+...). Usually a subclass forgot a method, or the method name is misspelled.
+"""
+correggi_en = """
+Write all the abstract methods in the subclass (the message says which are missing), or create the object from a
+complete subclass instead of the base class.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -538,6 +770,17 @@ Quando la riga viene eseguita il programma si ferma con TypeError (unhashable ty
 correggi = """
 Usare la versione che non cambia: una tupla al posto della lista, un frozenset al posto del set.
 """
+titolo_en = "Value that cannot be a key or be in a set"
+significa_en = """
+A mutable value (a list, a dictionary, a set) is used as a dictionary key or as a set element: Python does not
+allow it, because that needs a value that does not change.
+"""
+perche_en = """
+When the line runs the program stops with TypeError (unhashable type: 'list').
+"""
+correggi_en = """
+Use the version that does not change: a tuple instead of the list, a frozenset instead of the set.
+"""
 linguaggio = "python"
 sbagliato = '''
 coppia = ["Roma", "Milano"]
@@ -560,6 +803,17 @@ possibile.
 """
 correggi = """
 Usare dati.get("chiave") con un valore di riserva, oppure controllare prima con if "chiave" in dati.
+"""
+titolo_en = "Optional key read without checking it is there"
+significa_en = """
+The code reads with square brackets (data["key"]) a key that the TypedDict declares optional (NotRequired, or
+total=False), without first checking that it is there.
+"""
+perche_en = """
+When the key is missing, the program stops with KeyError. It is exactly the case the declaration says is possible.
+"""
+correggi_en = """
+Use data.get("key") with a fallback value, or check first with if "key" in data.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -597,6 +851,19 @@ correggi = """
 Aggiungere await davanti alla chiamata. Se la funzione deve girare in parallelo, avviarla con
 asyncio.create_task(...) e tenere da parte il risultato.
 """
+titolo_en = "async function called without await"
+significa_en = """
+An async function is called like a normal function, without await and without saving the result: this way the
+function does not run.
+"""
+perche_en = """
+The function's work (saving, sending, writing) simply does not happen, with no error: Python only prints a warning
+"coroutine ... was never awaited", easy to miss.
+"""
+correggi_en = """
+Add await in front of the call. If the function must run in parallel, start it with asyncio.create_task(...) and
+keep the result.
+"""
 linguaggio = "python"
 sbagliato = '''
 import asyncio
@@ -629,6 +896,18 @@ NotImplementedError ("You should not call an overloaded function").
 """
 correggi = """
 Aggiungere dopo le dichiarazioni la definizione vera, senza @overload, che accetta tutti i casi.
+"""
+titolo_en = "Function with @overload without the real version"
+significa_en = """
+A function has only the @overload declarations (which describe the types) and lacks the final definition, without
+@overload, that contains the code.
+"""
+perche_en = """
+The @overload declarations do nothing: calling the function stops the program with NotImplementedError ("You should
+not call an overloaded function").
+"""
+correggi_en = """
+After the declarations add the real definition, without @overload, that accepts all the cases.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -665,6 +944,19 @@ correggi = """
 Dare un nome diverso a una delle due definizioni, oppure togliere quella in piu'. Le definizioni con
 @overload e i setter delle property non fanno scattare la regola.
 """
+titolo_en = "Two definitions with the same name: the first one disappears"
+significa_en = """
+In the same place in the code (same module or same class) there are two functions, methods or classes with the same
+name, or a variable declared twice with different types. Only the last one counts.
+"""
+perche_en = """
+The first definition is never used, with no warning: usually it is a half-finished copy and paste. In tests it is
+sneaky: two tests with the same name in the same class, and the first one never runs.
+"""
+correggi_en = """
+Give one of the two definitions a different name, or remove the extra one. Definitions with @overload and property
+setters do not trigger the rule.
+"""
 linguaggio = "python"
 sbagliato = '''
 class TestConti:
@@ -697,6 +989,18 @@ posto del valore atteso.
 correggi = """
 Aggiungere self come primo parametro. Se il metodo non usa l'oggetto, segnarlo con @staticmethod.
 """
+titolo_en = "Method without self (or classmethod without cls)"
+significa_en = """
+A class method does not have self as its first parameter (or a @classmethod does not have cls): often the parameter
+was forgotten.
+"""
+perche_en = """
+Python passes the object as the first argument anyway: calling the method stops the program with TypeError (takes 1
+positional argument but 2 were given), or the first parameter receives the object instead of the expected value.
+"""
+correggi_en = """
+Add self as the first parameter. If the method does not use the object, mark it with @staticmethod.
+"""
 linguaggio = "python"
 sbagliato = '''
 class Conto:
@@ -722,6 +1026,18 @@ condizione), e quella cosa non avviene.
 correggi = """
 Scrivere cio' che si intendeva: = per assegnare, assert o if per controllare, return per restituire.
 Altrimenti togliere la riga.
+"""
+titolo_en = "Expression whose result is thrown away"
+significa_en = """
+A line computes a value (a comparison, an operation, a name on its own) and does not use it: it does not assign it,
+return it or pass it to anyone. Often it is a == written instead of =.
+"""
+perche_en = """
+The line does nothing: whoever wrote it almost always meant something else (assign a value, check a condition), and
+that does not happen.
+"""
+correggi_en = """
+Write what was meant: = to assign, assert or if to check, return to return. Otherwise remove the line.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -750,6 +1066,20 @@ correggi = """
 Scrivere il testo come testo "grezzo", con una r davanti (r"\\d+"), oppure raddoppiare le barre. Per i
 percorsi, usare le barre normali / o pathlib.Path.
 """
+titolo_en = "Invalid backslash in a text"
+significa_en = """
+A quoted text contains a backslash followed by a character that does not form a valid sequence (for example \\d or
+\\p). It happens with regular expressions and Windows paths.
+"""
+perche_en = """
+Today Python leaves the backslash as it is and only prints a warning, but future versions will treat it as an
+error. And in the same text the valid sequences change meaning silently: in "C:\\new\\tests" the \\n becomes a
+newline and the \\t a tab.
+"""
+correggi_en = """
+Write the text as a "raw" string, with an r in front (r"\\d+"), or double the backslashes. For paths, use forward
+slashes / or pathlib.Path.
+"""
 linguaggio = "python"
 sbagliato = '''
 import re
@@ -777,6 +1107,19 @@ correggi = """
 Togliere le parentesi: assert condizione, "messaggio". Per i controlli sui dati che arrivano da fuori,
 meglio un if con raise.
 """
+titolo_en = "assert that checks nothing"
+significa_en = """
+An assert has the condition and the message enclosed together in parentheses: assert (condition, "message"). This
+way it checks a two-element tuple, which is always true.
+"""
+perche_en = """
+The check never fires, even when the condition is false: the program goes on with wrong data. Moreover asserts
+disappear entirely with python -O, so they must not be used for checks that must always be there.
+"""
+correggi_en = """
+Remove the parentheses: assert condition, "message". For checks on data coming from outside, an if with raise is
+better.
+"""
 linguaggio = "python"
 sbagliato = '''
 def preleva(saldo: float, importo: float) -> float:
@@ -803,6 +1146,19 @@ chiamata si ferma con TypeError (un argomento che manca) o passa valori che il m
 correggi = """
 Rendere la ridefinizione compatibile: stessi parametri della base, e quelli nuovi con un valore
 predefinito. Se il metodo fa davvero un'altra cosa, dargli un altro nome.
+"""
+titolo_en = "Method overridden incompatibly with the base class"
+significa_en = """
+A subclass overrides a method of the base class with different parameters (in number, name or type) or with a
+different return type.
+"""
+perche_en = """
+The code that uses the base class calls the method as it knows it: if the object belongs to the subclass, the call
+stops with TypeError (a missing argument) or passes values the method does not expect.
+"""
+correggi_en = """
+Make the override compatible: the same parameters as the base, and new ones with a default value. If the method
+really does something else, give it another name.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -832,6 +1188,18 @@ sottoclasse trova un valore di un altro tipo e si ferma con un errore o fa la co
 """
 correggi = """
 Usare lo stesso tipo della classe di base, oppure dare all'attributo della sottoclasse un altro nome.
+"""
+titolo_en = "Attribute overridden with an incompatible type"
+significa_en = """
+A subclass declares an attribute that already exists in the base class, but with a type that does not agree with
+the base's.
+"""
+perche_en = """
+The code written for the base class uses the attribute with the base's type: with a subclass object it finds a
+value of another type and stops with an error or does the wrong thing.
+"""
+correggi_en = """
+Use the same type as the base class, or give the subclass attribute another name.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -864,6 +1232,19 @@ correggi = """
 Tenere il valore in una variabile del modulo o in una classe. Se il progetto usa apposta gli attributi
 sulle funzioni, segnare la riga con il motivo.
 """
+titolo_en = "Made-up attribute on a function"
+significa_en = """
+The code reads or writes an attribute on a function (function.counter), as if the function were an object with
+fields.
+"""
+perche_en = """
+Python allows it, but if the attribute is read before it is assigned the program stops with AttributeError; and no
+type check can follow these values, so the errors around them stay hidden. There is usually a clearer way.
+"""
+correggi_en = """
+Keep the value in a module variable or in a class. If the project uses attributes on functions on purpose, mark the
+line with the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 def conta() -> int:
@@ -894,6 +1275,19 @@ Importare il nome dal modulo dove la libreria lo offre davvero (lo dice la sua d
 dove e' definito). Se la libreria si e' dimenticata di esportarlo e non c'e' un'alternativa, segnare la riga
 con il motivo.
 """
+titolo_en = "Name imported from a library that does not offer it"
+significa_en = """
+The code imports a name from a module of a library that declares its types (it has the py.typed file), but that
+module does not export it: the library uses it internally and took it in turn from another module.
+"""
+perche_en = """
+Today the import works, but the name is not part of what the library promises: a new version can move or remove it,
+and then the program stops with ImportError.
+"""
+correggi_en = """
+Import the name from the module where the library really offers it (its documentation says so, or the module where
+it is defined). If the library forgot to export it and there is no alternative, mark the line with the reason.
+"""
 
 [reportUnusedExcept]
 titolo = "except che non viene mai raggiunto"
@@ -907,6 +1301,18 @@ e non avviene.
 """
 correggi = """
 Mettere gli except dal piu' preciso al piu' generale, oppure togliere il ramo in piu'.
+"""
+titolo_en = "except that is never reached"
+significa_en = """
+An except branch can never fire, because an earlier except already catches that exception (or a more general one,
+such as Exception).
+"""
+perche_en = """
+The code in that branch never runs: whoever wrote it wanted a different handling for that case, and it does not
+happen.
+"""
+correggi_en = """
+Order the excepts from the most specific to the most general, or remove the extra branch.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -943,6 +1349,20 @@ correggi = """
 Scrivere il tipo nella forma giusta: list[str] invece di list(str), typing.Any invece di any,
 Callable[..., T] invece di callable. Il messaggio dice cosa non va.
 """
+titolo_en = "Type annotation written in an invalid form"
+significa_en = """
+An annotation (after the colon of a parameter or after ->) is not a valid type: a call such as list(str), an
+arbitrary variable, a module instead of a class.
+"""
+perche_en = """
+The type checker does not know what it means and skips the checks on that value. Some forms also stop the program:
+parameter annotations are evaluated when the function is defined, and list(str) gives TypeError as soon as the
+module is imported.
+"""
+correggi_en = """
+Write the type in the right form: list[str] instead of list(str), typing.Any instead of any, Callable[..., T]
+instead of callable. The message says what is wrong.
+"""
 linguaggio = "python"
 sbagliato = '''
 def conta(righe: list(str)) -> int:
@@ -966,6 +1386,19 @@ rinominata o tolta e __all__ non e' stato aggiornato.
 correggi = """
 Aggiornare __all__: togliere il nome che non c'e' piu' o correggerlo. Scriverlo come una lista semplice di
 testi (__all__ = ["a", "b"]), eventualmente estesa con += o append.
+"""
+titolo_en = "__all__ with names that do not exist (or written in an unreadable way)"
+significa_en = """
+A module's __all__ list (the names that from module import * brings along) contains a name that is not in the
+module, or is built in a way the type checker cannot read.
+"""
+perche_en = """
+from module import * stops with AttributeError on the missing name. Usually the function was renamed or removed and
+__all__ was not updated.
+"""
+correggi_en = """
+Update __all__: remove the name that no longer exists or fix it. Write it as a simple list of texts (__all__ =
+["a", "b"]), possibly extended with += or append.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -996,6 +1429,18 @@ da solo.
 correggi = """
 Importare il modulo con un nome corto (import tkinter as tk) e usare tk.Tk, oppure importare solo i nomi
 che servono (from tkinter import Tk, Label).
+"""
+titolo_en = "import * from a library"
+significa_en = """
+The code imports everything from a library (from library import *) instead of the names it needs.
+"""
+perche_en = """
+It is no longer clear where a name comes from, and a new version of the library can bring new names that hide the
+program's own (or another import *'s) with no warning: the code changes behaviour on its own.
+"""
+correggi_en = """
+Import the module with a short name (import tkinter as tk) and use tk.Tk, or import only the names needed (from
+tkinter import Tk, Label).
 """
 linguaggio = "python"
 sbagliato = '''

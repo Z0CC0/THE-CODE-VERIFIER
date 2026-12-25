@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import tempfile
 import xml.etree.ElementTree as ET  # tcv: ignore[B405] legge solo l'XML prodotto da cppcheck in locale
 from functools import lru_cache
@@ -17,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
-from tcv.runner import first_line, run, safe_arg, which
+from tcv.runner import cerca, first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
 from tcv.lingua import M_, N_, tr
 
@@ -608,7 +607,7 @@ def _eslint_ts() -> tuple[str, Path] | None:
     cartella = node_dir("eslint")
     if not (cartella / "node_modules" / "typescript-eslint").is_dir():
         return None
-    exe = shutil.which("eslint", path=str(cartella / "node_modules" / ".bin"))
+    exe = cerca("eslint", [str(cartella / "node_modules" / ".bin")])
     if not exe:
         return None
     config = cartella / "eslint-tcv-ts.config.mjs"
@@ -627,10 +626,17 @@ class ESLint(Tool):
                    "di TCV se il progetto non ne ha una (o non e' fidato)"))
     executables = ("eslint",)
     install = {"any": N_("tcv setup --only eslint (npm install --global eslint), oppure nel progetto")}
-    # La configurazione del progetto e' codice del progetto: con --untrusted si usa quella di TCV (scan).
+    # La configurazione del progetto e' codice del progetto: con --untrusted si usa quella di TCV (scan). E anche
+    # l'ESLint in node_modules\.bin del progetto e' codice del progetto: con --untrusted non parte mai, neanche
+    # per chiedergli la versione.
+
+    def execute(self, ctx, cfg, workdir, cache=None):
+        self._non_fidato = cfg.untrusted  # applicable() non riceve la configurazione
+        return super().execute(ctx, cfg, workdir, cache)
 
     def executable(self):
-        return getattr(self, "_local", None) or which("eslint")
+        # dopo applicable(): il programma che scan lancera' davvero (la versione si chiede a lui)
+        return getattr(self, "_programma", None) or getattr(self, "_local", None) or which("eslint")
 
     def da_completare(self) -> bool:
         from tcv.setup import node_dir
@@ -643,10 +649,20 @@ class ESLint(Tool):
         if not self._propria and not any(f.lower().endswith(_JS_PURO) for f in ctx.files) and not _eslint_ts():
             return False, (tr("solo TypeScript e nessuna configurazione ESLint: tcv setup --only eslint installa "
                            "typescript-eslint per le regole di TCV"))
-        local = ctx.root / "node_modules" / ".bin" / "eslint"
-        for cand in (local, local.with_suffix(".cmd")):
-            if cand.exists():
-                self._local = str(cand)
+        non_fidato = getattr(self, "_non_fidato", False)
+        self._local = self._programma = None
+        if not non_fidato:
+            local = ctx.root / "node_modules" / ".bin" / "eslint"
+            for cand in (local, local.with_suffix(".cmd")):
+                if cand.exists():
+                    self._local = str(cand)
+        if not (self._propria and not non_fidato):  # regole di TCV: lo stesso programma che scegliera' scan
+            con_ts = _eslint_ts()
+            ts = any(f.lower().endswith(_TS) for f in ctx.files)
+            if con_ts and (ts or "no-unsanitized" in con_ts[1].read_text(encoding="utf-8")):
+                self._programma = con_ts[0]
+            else:
+                self._programma = which("eslint") or self._local
         return True, ""
 
     def scan(self, exe, ctx, cfg, workdir):

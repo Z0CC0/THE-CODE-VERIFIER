@@ -6,6 +6,7 @@ Parsers are covered by unit tests with representative samples and, in the
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -15,7 +16,8 @@ import xml.etree.ElementTree as ET  # tcv: ignore[B405] legge solo l'XML prodott
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
-from tcv.context import ProjectContext
+from tcv.context import NON_LETTO_ALTRO, ProjectContext
+from tcv.letture import leggi_come_testo, multibyte, percorso_lungo
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
@@ -209,22 +211,65 @@ class OsvScanner(Tool):
         return ctx.touches(dependency_files(ctx))
 
     def scan(self, exe, ctx, cfg, workdir):
-        out_file = workdir / "osv.json"
-        # v2 recente (--output-file, --all-vulns: anche le funzioni mai chiamate, che TCV mostra a low con il
-        # perche'), poi le v2 piu' vecchie e la v1.
-        for cmd in ([exe, "scan", "source", "-r", "--all-vulns", "--format", "json", "--output-file", str(out_file), "."],
-                    [exe, "scan", "source", "-r", "--format", "json", "--output", str(out_file), "."],
-                    [exe, "-r", "--format", "json", "--output", str(out_file), "."]):
-            res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
-            if res.timed_out:
-                raise ToolFailure("timeout")
-            # 0 = clean, 1 = vulnerabilities found, 128 = no packages found
-            if res.returncode == 128:
-                return [], tr("nessun pacchetto riconosciuto")
-            if res.returncode in (0, 1) and out_file.exists():
-                return parse_osv(out_file.read_text(encoding="utf-8"), ctx), ""
-            out_file.unlink(missing_ok=True)
-        raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
+        testo = _osv(exe, ctx.root, workdir / "osv.json", cfg.timeout)
+        trovati = parse_osv(testo, ctx) if testo is not None else []
+        # osv-scanner salta senza dirlo i file di dipendenze in UTF-16 (`pip freeze >` in Windows PowerShell 5.1):
+        # li legge da una copia in UTF-8, con gli stessi percorsi relativi
+        copie = _copie_utf8(ctx, dependency_files(ctx), workdir / "utf8")
+        if copie:
+            try:
+                testo_copie = _osv(exe, workdir / "utf8", workdir / "osv-utf8.json", cfg.timeout)
+            except ToolFailure as exc:
+                for rel in copie:
+                    ctx.segna_non_letto(self.name, rel, NON_LETTO_ALTRO, str(exc)[:200])
+            else:
+                if testo_copie is not None:
+                    vista = copy.copy(ctx)
+                    vista.root = workdir / "utf8"
+                    trovati += parse_osv(testo_copie, vista)
+        dettaglio = [tr("letti da una copia in UTF-8: {file}", file=", ".join(copie))] if copie else []
+        if testo is None and not trovati:
+            dettaglio.insert(0, tr("nessun pacchetto riconosciuto"))
+        return trovati, "; ".join(dettaglio)
+
+
+def _osv(exe: str, cartella: Path, out_file: Path, timeout: int) -> str | None:
+    """Il JSON di osv-scanner sulla cartella, None se non ha riconosciuto pacchetti. Prova la v2 recente
+    (--output-file, --all-vulns: anche le funzioni mai chiamate, che TCV mostra a low con il perche'), poi le v2 piu'
+    vecchie e la v1."""
+    for cmd in ([exe, "scan", "source", "-r", "--all-vulns", "--format", "json", "--output-file", str(out_file), "."],
+                [exe, "scan", "source", "-r", "--format", "json", "--output", str(out_file), "."],
+                [exe, "-r", "--format", "json", "--output", str(out_file), "."]):
+        res = run(cmd, cwd=cartella, timeout=timeout)
+        if res.timed_out:
+            raise ToolFailure("timeout")
+        # 0 = clean, 1 = vulnerabilities found, 128 = no packages found
+        if res.returncode == 128:
+            return None
+        if res.returncode in (0, 1) and out_file.exists():
+            return out_file.read_text(encoding="utf-8")
+        out_file.unlink(missing_ok=True)
+    raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
+
+
+def _copie_utf8(ctx, files: list[str], dest: Path) -> list[str]:
+    """Copia in UTF-8 sotto `dest`, con lo stesso percorso relativo, dei file in UTF-16 o UTF-32 (con BOM) fra
+    `files`; ritorna i loro percorsi relativi."""
+    copiati = []
+    for rel in dict.fromkeys(files):
+        sorgente = ctx.root / rel
+        try:
+            with open(percorso_lungo(sorgente), "rb") as fh:
+                if not multibyte(fh.read(4)):
+                    continue
+            testo = leggi_come_testo(sorgente)
+        except OSError:
+            continue
+        copia = dest / rel
+        copia.parent.mkdir(parents=True, exist_ok=True)
+        copia.write_text(testo, encoding="utf-8")
+        copiati.append(rel)
+    return copiati
 
 
 def _cvss_to_sev(score) -> Severity:

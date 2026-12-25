@@ -1,10 +1,10 @@
-// LA BARRA LATERALE: il nome, l'ingranaggio, le quattro voci del menu con la loro icona e un segno di
+// LA BARRA LATERALE: il nome, l'ingranaggio, le cinque voci del menu con la loro icona e un segno di
 // cio' che sta succedendo li' dentro, il progetto scelto, in fondo la versione. Misure e colori della
 // barra di THE QUANT (`desktop/ui/laterale.slint`).
 import { Tema } from "tema.slint";
-import { Stato, StatoVerifica, StatoCorrezioni } from "stato.slint";
+import { Stato, StatoVerifica, StatoCorrezioni, StatoPrompt } from "stato.slint";
 import { Detto } from "comuni.slint";
-import { IconaCruscotto, IconaVerifica, IconaRisultati, IconaCorrezioni, IconaImpostazioni } from "icone.slint";
+import { IconaCruscotto, IconaVerifica, IconaRisultati, IconaCorrezioni, IconaPrompt, IconaImpostazioni } from "icone.slint";
 
 component TastoTesta inherits Rectangle {
     in property <bool> attivo;
@@ -82,7 +82,7 @@ export component Laterale inherits Rectangle {
                 alignment: center;
                 ingranaggio := TastoTesta {
                     attivo: Stato.vista == "impostazioni";
-                    detto: @tr("Impostazioni del progetto e progetti seguiti");
+                    detto: @tr("Impostazioni: la lingua, le scelte del progetto e i progetti seguiti");
                     premuto => { Stato.vai("impostazioni"); }
                     IconaImpostazioni { colore: ingranaggio.colore; }
                 }
@@ -90,7 +90,7 @@ export component Laterale inherits Rectangle {
         }
         Rectangle { height: 10px; }
 
-        // LE QUATTRO VOCI
+        // LE CINQUE VOCI
         VerticalLayout {
             alignment: start;
             spacing: 8px;
@@ -123,6 +123,14 @@ export component Laterale inherits Rectangle {
                 segno: root.con-progetto && Stato.progetti[Stato.scelto].correggibili > 0 ? "\{Stato.progetti[Stato.scelto].correggibili}" : "";
                 colore-segno: Tema.verde;
                 IconaCorrezioni { colore: correzioni.colore-glifo; }
+            }
+            prompt := VoceMenu {
+                id: "prompt";
+                nome: @tr("PROMPT");
+                detto: @tr("Prepara il testo da incollare in Claude Code per fargli fare un lavoro sul progetto scelto");
+                segno: StatoPrompt.testo != "" ? "✓" : "";
+                colore-segno: Tema.verde;
+                IconaPrompt { colore: prompt.colore-glifo; }
             }
         }
 

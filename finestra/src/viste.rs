@@ -18,14 +18,14 @@ use serde_json::{json, Map, Value};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::bottoni::comando;
-use crate::lingua::{inglese, it_en};
-use crate::{guarda, tcv};
-use crate::{Correzione, Esito, Passo, Principale, Problema, Progetto, Risultato, RigaCodice};
-use crate::{Stato, StatoCorrezioni, StatoImpostazioni, StatoRisultati, StatoVerifica};
+use crate::lingua::{self, inglese, it_en};
+use crate::{consigli, documenti, guarda, prompt, tcv};
+use crate::{Consiglio, Correzione, Esito, Passo, Principale, Problema, Progetto, Risultato, RigaCodice};
+use crate::{Stato, StatoCorrezioni, StatoImpostazioni, StatoLingua, StatoPrompt, StatoRisultati, StatoVerifica};
 
 /// Cio' che la finestra ricorda tra un bottone e l'altro (vive sul filo della finestra).
 #[derive(Default)]
-struct Interno {
+pub struct Interno {
     /// `progetti.read` di ogni progetto, nell'ordine di `progetti.list` (dal piu' a rischio).
     progetti: Vec<Value>,
     /// L'id del progetto scelto.
@@ -47,6 +47,12 @@ struct Interno {
     giro: u64,
     /// Quando e' cominciata la verifica del progetto in corso.
     inizio: Option<Instant>,
+    /// Dove stanno i riepiloghi di tutti i progetti (summary_pdf, summary_txt dell'ultimo progetti.verifica).
+    pub riepilogo: Option<Value>,
+    /// I passi di «cosa fare adesso» mostrati nel cruscotto.
+    consigli: Vec<consigli::Passo>,
+    /// Il file delle preferenze della persona (da preferences.read): se cambia dal terminale, si rilegge.
+    file_preferenze: Option<PathBuf>,
 }
 
 thread_local! {
@@ -58,20 +64,20 @@ static FERMA: AtomicBool = AtomicBool::new(false);
 /// Una firma in calcolo (su un filo a parte: un progetto in una cartella di rete puo' rispondere piano).
 static FIRMA_IN_CORSO: AtomicBool = AtomicBool::new(false);
 
-fn con<R>(f: impl FnOnce(&mut Interno) -> R) -> R {
+pub fn con<R>(f: impl FnOnce(&mut Interno) -> R) -> R {
     I.with(|i| f(&mut i.borrow_mut()))
 }
 
-fn s(v: &str) -> SharedString {
+pub fn s(v: &str) -> SharedString {
     SharedString::from(v)
 }
 
-fn modello<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+pub fn modello<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 /// Un lavoro lontano dalla finestra; `poi` torna sul filo della finestra con il suo esito.
-fn in_fondo<T: Send + 'static>(ui: &Principale, lavoro: impl FnOnce() -> T + Send + 'static, poi: impl FnOnce(&Principale, T) + Send + 'static) {
+pub fn in_fondo<T: Send + 'static>(ui: &Principale, lavoro: impl FnOnce() -> T + Send + 'static, poi: impl FnOnce(&Principale, T) + Send + 'static) {
     con(|i| i.occupati += 1);
     let debole = ui.as_weak();
     std::thread::spawn(move || {
@@ -84,7 +90,7 @@ fn in_fondo<T: Send + 'static>(ui: &Principale, lavoro: impl FnOnce() -> T + Sen
     });
 }
 
-fn messaggio(ui: &Principale, testo: &str, errore: bool) {
+pub fn messaggio(ui: &Principale, testo: &str, errore: bool) {
     let st = ui.global::<Stato>();
     st.set_messaggio(s(testo));
     st.set_messaggio_errore(errore);
@@ -94,12 +100,12 @@ fn messaggio(ui: &Principale, testo: &str, errore: bool) {
 
 /// Dove i comandi dei progetti lasciano i loro eventi: la cartella dei progetti seguiti (se non c'e'
 /// ancora, la cartella provvisoria del sistema).
-fn cartella_progetti() -> PathBuf {
+pub fn cartella_progetti() -> PathBuf {
     let c = guarda::cartella_progetti();
     if c.is_dir() { c } else { std::env::temp_dir() }
 }
 
-fn testo_di(v: &Value, chiave: &str) -> String {
+pub fn testo_di(v: &Value, chiave: &str) -> String {
     match v.get(chiave) {
         Some(Value::String(t)) => t.clone(),
         Some(Value::Null) | None => String::new(),
@@ -107,7 +113,7 @@ fn testo_di(v: &Value, chiave: &str) -> String {
     }
 }
 
-fn progetto_scelto() -> Option<Value> {
+pub fn progetto_scelto() -> Option<Value> {
     con(|i| {
         let id = i.scelto.clone()?;
         i.progetti.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id.as_str())).cloned()
@@ -139,12 +145,15 @@ fn file_guardati() -> Vec<PathBuf> {
         file.push(percorso.join(".tcv.toml"));
         file.push(percorso.join(".git").join("hooks").join("pre-commit"));
     }
+    if let Some(f) = con(|i| i.file_preferenze.clone()) {
+        file.push(f);   // la lingua cambiata dal terminale (preferences.change)
+    }
     file
 }
 
 // ---------------------------------------------------------------- scritture in bella
 
-fn numero(v: &Value, chiave: &str) -> Option<i64> {
+pub fn numero(v: &Value, chiave: &str) -> Option<i64> {
     v.get(chiave).and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f.round() as i64)))
 }
 
@@ -195,6 +204,9 @@ fn progetto(p: &Value) -> Progetto {
         cambio: s(&match cambio { Some(c) if c > 0 => format!("+{c}"), Some(c) if c < 0 => c.to_string(), _ => String::new() }),
         peggiora: cambio.is_some_and(|c| c < 0),
         clone: testo_di(p, "sorgente").starts_with("github:"),
+        ha_report: !testo_di(p, "report").is_empty() && Path::new(&testo_di(p, "report")).is_file(),
+        ha_pdf: !testo_di(p, "report_pdf").is_empty(),
+        ha_txt: !testo_di(p, "report_txt").is_empty(),
     }
 }
 
@@ -205,27 +217,33 @@ fn su_una_riga(t: &str) -> String {
 
 // ---------------------------------------------------------------- il cruscotto
 
-/// Rilegge i progetti: `progetti.list` (l'ordine, dal piu' a rischio) e `progetti.read` di ognuno, in
-/// un solo `tcv run`.
+/// Rilegge i progetti: `progetti.list` (l'ordine, dal piu' a rischio) e `progetti.read` di ognuno; nello
+/// stesso `tcv run` anche `preferences.read` (la lingua scelta dalla persona, che puo' cambiare dal terminale).
 pub fn rileggi(ui: &Principale) {
     let st = ui.global::<Stato>();
     st.set_caricando(true);
     let dove = cartella_progetti();
-    in_fondo(ui, move || -> Result<Vec<Value>, String> {
-        let lista = tcv::leggi(&[(comando("rileggi"), json!({}))], Some(&dove))?;
+    in_fondo(ui, move || -> Result<(Vec<Value>, Value), String> {
+        let lista = tcv::leggi(&[(comando("rileggi"), json!({})), (comando("leggi_preferenze"), json!({}))], Some(&dove))?;
+        let preferenze = lista.get(1).and_then(|r| r.get("data")).cloned().unwrap_or(Value::Null);
         let ids: Vec<String> = lista.first().and_then(|r| r.get("data")).and_then(Value::as_array)
             .map(|v| v.iter().filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_string)).collect())
             .unwrap_or_default();
         if ids.is_empty() {
-            return Ok(vec![]);
+            return Ok((vec![], preferenze));
         }
         let righe: Vec<(&str, Value)> = ids.iter().map(|id| (comando("dettagli"), json!({"progetto": id}))).collect();
-        Ok(tcv::leggi(&righe, Some(&dove))?.into_iter().filter_map(|r| r.get("data").cloned()).collect())
+        Ok((tcv::leggi(&righe, Some(&dove))?.into_iter().filter_map(|r| r.get("data").cloned()).collect(), preferenze))
     }, |ui, esito| {
         let st = ui.global::<Stato>();
         st.set_caricando(false);
         match esito {
-            Ok(progetti) => mostra_progetti(ui, progetti),
+            Ok((progetti, preferenze)) => {
+                // prima la lingua: se cambia, i testi scritti qui sotto sono gia' nella lingua nuova
+                if !applica_preferenze(ui, &preferenze) {
+                    mostra_progetti(ui, progetti);
+                }
+            }
             Err(e) => messaggio(ui, &e, true),
         }
     });
@@ -260,6 +278,13 @@ fn mostra_progetti(ui: &Principale, progetti: Vec<Value>) {
         }).collect()
     }).unwrap_or_default();
     st.set_primi(modello(primi));
+    let calcolati = consigli::calcola(&progetti, chrono::Utc::now());
+    let passi: Vec<Consiglio> = calcolati.iter().map(|c| Consiglio {
+        titolo: s(&c.titolo), dettaglio: s(&c.dettaglio), bottone: s(&c.bottone), azione: s(c.azione), comando: s(&c.comando),
+    }).collect();
+    con(|i| i.consigli = calcolati);
+    st.set_consigli(modello(passi));
+    st.set_riepilogo_pdf(documenti::riepilogo("pdf").is_file());
     // il progetto scelto resta lo stesso (per id); se non c'e' piu', il piu' a rischio
     let scelto = con(|i| i.scelto.clone());
     let indice = scelto.as_ref().and_then(|id| progetti.iter().position(|p| p.get("id").and_then(Value::as_str) == Some(id)))
@@ -304,6 +329,8 @@ fn progetto_cambiato(ui: &Principale) {
     r.set_dettaglio(false);
     r.set_scelto(-1);
     r.set_conteggio(s(""));
+    r.set_s_c_e(false);
+    prompt::azzera(ui, false);
     let c = ui.global::<StatoCorrezioni>();
     c.set_correzioni(modello(vec![]));
     c.set_note(modello(vec![]));
@@ -327,26 +354,54 @@ pub fn vista_mostrata(ui: &Principale, vista: &str) {
     match vista {
         "risultati" if scelto.is_some() && con(|i| i.risultati_di != scelto) => leggi_risultati(ui),
         "impostazioni" if scelto.is_some() => leggi_impostazioni(ui),
+        "prompt" => prompt::elenco_prompt(ui),
         _ => {}
     }
 }
 
-/// Il report HTML del progetto scelto nel browser: non e' un comando (serve una persona davanti).
-pub fn apri_report(ui: &Principale) {
-    let Some(p) = progetto_scelto() else { return };
-    let report = testo_di(&p, "report");
-    let debole = ui.as_weak();
-    std::thread::spawn(move || {
-        let errore = if report.is_empty() || !Path::new(&report).is_file() {
-            Some(it_en("questo progetto non ha ancora un report: verificalo prima", "this project has no report yet: scan it first").to_string())
-        } else {
-            let apri = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-            std::process::Command::new(apri).arg(&report).spawn().err().map(|e| format!("{}{e}", it_en("non riesco ad aprire il report: ", "cannot open the report: ")))
-        };
-        if let Some(e) = errore {
-            let _ = debole.upgrade_in_event_loop(move |ui| messaggio(&ui, &e, true));
+/// L'id del risultato aperto nei Risultati, se ce n'e' uno.
+pub fn risultato_aperto() -> Option<String> {
+    con(|i| i.aperto.clone())
+}
+
+/// Un passo di «cosa fare adesso»: porta alla vista giusta, sul progetto giusto, con cio' che serve gia' fatto.
+pub fn segui_consiglio(ui: &Principale, indice: i32) {
+    let Some(c) = con(|i| i.consigli.get(indice.max(0) as usize).cloned()) else { return };
+    if let Some(id) = &c.progetto {
+        if let Some(n) = con(|i| i.progetti.iter().position(|p| testo_di(p, "id") == *id)) {
+            scegli(ui, n as i32);
         }
-    });
+    }
+    let st = ui.global::<Stato>();
+    match c.azione {
+        "gravi" => {
+            // i risultati attivi gravi almeno high (risultati.list gravita=high: la gravita' minima)
+            let r = ui.global::<StatoRisultati>();
+            r.set_stato(0);
+            r.set_gravita(2);
+            r.set_da_rivedere(false);
+            r.set_nuovi(false);
+            con(|i| { i.risultati_di = None; i.aperto = None; });
+            st.invoke_vai(s("risultati"));
+        }
+        "correzioni" => {
+            st.invoke_vai(s("correzioni"));
+            if !ui.global::<StatoCorrezioni>().get_cercate() {
+                cerca_correzioni(ui);
+            }
+        }
+        "rivedi" => prompt::apri_con(ui, "review", None, true),
+        "verifica" => {
+            let v = ui.global::<StatoVerifica>();
+            if !v.get_in_corso() {
+                v.set_modo(if c.progetto.is_some() { 1 } else { 0 });
+            }
+            st.invoke_vai(s("verifica"));
+        }
+        // il comando e' gia' negli appunti (lo copia la vista)
+        "strumenti" => messaggio(ui, &format!("{} {}", it_en("copiato negli appunti; incollalo in un terminale:", "copied to the clipboard; paste it in a terminal:"), c.comando), false),
+        _ => {}
+    }
 }
 
 // ---------------------------------------------------------------- la verifica
@@ -369,6 +424,12 @@ pub fn verifica(ui: &Principale) {
     FERMA.store(false, Ordering::SeqCst);
     v.set_in_corso(true);
     v.set_fermando(false);
+    v.set_finita(false);
+    v.set_fermata(false);
+    v.set_fine_tutti(scelti.len() > 1);
+    v.set_fine_id(s(&scelti[0].0));
+    v.set_fine_nome(s(&scelti[0].1));
+    v.set_fine_testo(s(""));
     v.set_fatti(0);
     v.set_totali(scelti.len() as i32);
     v.set_esiti(modello(vec![]));
@@ -397,9 +458,14 @@ pub fn verifica(ui: &Principale) {
                 Ok(r) => esito_verifica(r),
                 Err(e) => (e.clone(), 2),
             };
-            let fatto = Esito { nome: s(&nome), testo: s(&testo), tipo, tempo: s(&format!("{}:{:02}", secondi / 60, secondi % 60)) };
+            // dove tcv ha scritto il riepilogo di tutti i progetti (summary_pdf, summary_txt)
+            let riepilogo = esito.as_ref().ok().and_then(|r| r.get("data")).filter(|d| d.get("summary_pdf").is_some()).cloned();
+            let fatto = Esito { id: s(&id), nome: s(&nome), testo: s(&testo), tipo, tempo: s(&format!("{}:{:02}", secondi / 60, secondi % 60)) };
             let ultimo = n + 1 == totali;
             let _ = debole.upgrade_in_event_loop(move |ui| {
+                if riepilogo.is_some() {
+                    con(|i| i.riepilogo = riepilogo);
+                }
                 let v = ui.global::<StatoVerifica>();
                 let mut esiti: Vec<Esito> = v.get_esiti().iter().collect();
                 esiti.push(fatto);
@@ -416,7 +482,20 @@ pub fn verifica(ui: &Principale) {
             v.set_fermando(false);
             v.set_corrente(s(""));
             con(|i| i.inizio = None);
-            messaggio(&ui, &format!("{} {} {} {}", it_en("verifica finita:", "scan finished:"), v.get_fatti(), it_en("di", "of"), v.get_totali()), false);
+            // la scheda «controllo finito»: con un progetto i suoi numeri, con tutti quanti fatti e come
+            let esiti: Vec<Esito> = v.get_esiti().iter().collect();
+            v.set_fermata(v.get_fatti() < v.get_totali());
+            if v.get_fine_tutti() {
+                let conta = |t: i32| esiti.iter().filter(|e| e.tipo == t).count();
+                v.set_fine_testo(s(&if inglese() {
+                    format!("checked {} · unchanged {} · errors {}", conta(0), conta(1), conta(2))
+                } else {
+                    format!("controllati {} · invariati {} · errori {}", conta(0), conta(1), conta(2))
+                }));
+            } else if let Some(e) = esiti.first() {
+                v.set_fine_testo(e.testo.clone());
+            }
+            v.set_finita(!esiti.is_empty());
             rileggi(&ui);
             let scelto = con(|i| i.scelto.clone());
             con(|i| i.risultati_di = None);
@@ -541,7 +620,8 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
     }
 }
 
-/// Apre un risultato della lista: `risultati.read` (codice attorno, note, percorso dei dati).
+/// Apre un risultato della lista: `risultati.read` (codice attorno, note, percorso dei dati) e, nello stesso
+/// `tcv run`, `risultati.spiega` (lo stesso risultato a parole: cos'e', perche' e' un problema, come si corregge).
 pub fn apri_risultato(ui: &Principale, indice: i32) {
     let Some(p) = progetto_scelto() else { return };
     let Some(id) = con(|i| i.risultati.get(indice.max(0) as usize).cloned()) else { return };
@@ -554,7 +634,8 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
     r.set_scelto(indice);
     let dati = dati_di(&p);
     let chiesto = id.clone();
-    in_fondo(ui, move || tcv::leggi(&[(comando("apri_risultato"), json!({"risultato": chiesto}))], Some(&dati)),
+    in_fondo(ui, move || tcv::leggi(&[(comando("apri_risultato"), json!({"risultato": chiesto})),
+                                      (comando("spiega_risultato"), json!({"risultato": chiesto}))], Some(&dati)),
         move |ui, esito| {
             if con(|i| i.aperto.as_deref() != Some(id.as_str())) {
                 return;
@@ -562,12 +643,82 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
             match esito {
                 Ok(v) => {
                     if let Some(f) = v.first().and_then(|x| x.get("data")) {
+                        mostra_spiegazione(ui, v.get(1).and_then(|x| x.get("data")).map(|d| testo_di(d, "testo")).as_deref());
                         mostra_risultato(ui, f, cambiato);
                     }
                 }
                 Err(e) => messaggio(ui, &e, true),
             }
         });
+}
+
+/// Le parti della spiegazione di `risultati.spiega` (il suo testo, diviso dai titoli delle sezioni). Il
+/// codice e il percorso dei dati la vista li mostra gia' a modo suo; «da sapere» sta nelle note.
+#[derive(Debug, Default, PartialEq)]
+pub struct Spiegazione {
+    pub titolo: String,
+    pub cosa: String,
+    pub perche: String,
+    pub come: String,
+    pub sbagliato: String,
+    pub corretto: String,
+}
+
+/// I titoli delle sezioni di `risultati.spiega` (src/tcv/spiega.py), in italiano e in inglese, e dove vanno:
+/// 1 cos'e', 2 perche', 3 come, 4 esempio sbagliato, 5 esempio corretto, 0 non si mostra qui.
+const SEZIONI: [(&str, &str, usize); 8] = [
+    ("Cosa succede", "What happens", 1),
+    ("Perche' e' un problema", "Why it is a problem", 2),
+    ("Come correggerlo", "How to fix it", 3),
+    ("Esempio sbagliato", "Wrong example", 4),
+    ("Esempio corretto", "Correct example", 5),
+    ("Il codice", "The code", 0),
+    ("Il percorso dei dati", "The data path", 0),
+    ("Da sapere", "Good to know", 0),
+];
+
+pub fn spiegazione(testo: &str) -> Spiegazione {
+    let mut parti: [Vec<&str>; 6] = Default::default();
+    let mut righe = testo.lines();
+    let titolo = righe.next().unwrap_or("").trim().to_string();
+    let mut dove: Option<usize> = None;   // prima del primo titolo: la riga di riassunto, che la vista ha gia'
+    for riga in righe {
+        if let Some((_, _, n)) = SEZIONI.iter().find(|(it, en, _)| riga.trim() == *it || riga.trim() == *en) {
+            dove = Some(*n);
+            continue;
+        }
+        if riga.starts_with("La pagina della regola: ") || riga.starts_with("The rule page: ") {
+            dove = None;
+            continue;
+        }
+        if let Some(n) = dove.filter(|n| *n > 0) {
+            parti[n].push(riga);
+        }
+    }
+    let unisci = |n: usize| -> String {
+        let r: Vec<&str> = parti[n].iter().map(|x| if n >= 4 { x.strip_prefix("    ").unwrap_or(x) } else { x.trim_end() }).collect();
+        r.join("\n").trim_matches('\n').trim_end().to_string()
+    };
+    Spiegazione { titolo, cosa: unisci(1), perche: unisci(2), come: unisci(3), sbagliato: unisci(4), corretto: unisci(5) }
+}
+
+fn mostra_spiegazione(ui: &Principale, testo: Option<&str>) {
+    let r = ui.global::<StatoRisultati>();
+    let sp = testo.map(spiegazione).unwrap_or_default();
+    r.set_s_titolo(s(&sp.titolo));
+    r.set_s_cosa(s(&sp.cosa));
+    r.set_s_perche(s(&sp.perche));
+    r.set_s_come(s(&sp.come));
+    r.set_s_sbagliato(s(&sp.sbagliato));
+    r.set_s_corretto(s(&sp.corretto));
+    r.set_s_c_e(!(sp.cosa.is_empty() && sp.perche.is_empty() && sp.come.is_empty()));
+}
+
+/// PROMPT PER CLAUDE sul risultato aperto: la vista Prompt con «correggi un risultato» e il suo id, preparato.
+pub fn prompt_per_il_risultato(ui: &Principale) {
+    let Some(id) = risultato_aperto() else { return };
+    ui.global::<StatoPrompt>().set_risultati(s(&id));
+    prompt::apri_con(ui, "fix_one", Some(id), true);
 }
 
 fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
@@ -888,6 +1039,77 @@ pub fn togli_progetto(ui: &Principale) {
     });
 }
 
+// ---------------------------------------------------------------- la lingua
+
+/// La lingua in uso secondo la preferenza salvata (`preferences.read`, campo in_use): per partire gia'
+/// nella lingua giusta. None se tcv non risponde.
+pub fn lingua_salvata() -> Option<String> {
+    let r = tcv::leggi(&[(comando("leggi_preferenze"), json!({}))], Some(&std::env::temp_dir())).ok()?;
+    let in_uso = r.first().and_then(|x| x.get("data")).map(|d| testo_di(d, "in_use"))?;
+    (!in_uso.is_empty()).then_some(in_uso)
+}
+
+/// Le preferenze lette (`preferences.read`): la scelta mostrata nelle Impostazioni e, se TCV_LANG non la
+/// forza, la lingua della finestra. Restituisce true se la lingua e' cambiata (allora si rilegge tutto).
+fn applica_preferenze(ui: &Principale, pref: &Value) -> bool {
+    if !pref.is_object() {
+        return false;
+    }
+    let sl = ui.global::<StatoLingua>();
+    sl.set_scelta(match testo_di(pref, "language").as_str() { "it" => 1, "en" => 2, _ => 0 });
+    sl.set_sistema(s(&testo_di(pref, "system")));
+    sl.set_forzata(s(lingua::forzata().unwrap_or("")));
+    let file = testo_di(pref, "file");
+    if !file.is_empty() {
+        con(|i| i.file_preferenze = Some(PathBuf::from(file)));
+    }
+    if lingua::forzata().is_some() {
+        return false;
+    }
+    let in_uso = testo_di(pref, "in_use");
+    if in_uso.is_empty() || !lingua::imposta(&in_uso) {
+        return false;
+    }
+    lingua_cambiata(ui);
+    true
+}
+
+/// La lingua e' cambiata: i testi @tr sono gia' nuovi; si rilegge cio' che hanno scritto il Rust e tcv nella
+/// lingua di prima (i numeri del cruscotto, le attivita' e il prompt, i risultati, le correzioni trovate).
+fn lingua_cambiata(ui: &Principale) {
+    prompt::azzera(ui, true);
+    let c = ui.global::<StatoCorrezioni>();
+    c.set_correzioni(modello(vec![]));
+    c.set_note(modello(vec![]));
+    c.set_cercate(false);
+    c.set_esito(s(""));
+    c.set_scelte(0);
+    ui.global::<StatoImpostazioni>().set_letto(false);
+    con(|i| {
+        i.risultati_di = None;
+        i.correzioni.clear();
+        i.correzioni_di = None;
+    });
+    rileggi(ui);
+    vista_mostrata(ui, &ui.global::<Stato>().get_vista());
+}
+
+/// La lingua scelta nelle Impostazioni (0 automatica, 1 italiano, 2 inglese): `preferences.change`, poi si
+/// rilegge, e la finestra passa alla lingua nuova (i comandi tcv lanciati da qui la seguono da soli).
+pub fn cambia_lingua(ui: &Principale, scelta: i32) {
+    let valore = ["auto", "it", "en"][scelta.clamp(0, 2) as usize];
+    ui.global::<StatoLingua>().set_scelta(scelta);
+    let dove = cartella_progetti();
+    in_fondo(ui, move || tcv::esegui(comando("cambia_lingua"), json!({"language": valore}), Some(&dove)), |ui, esito| {
+        if let Err(e) = esito {
+            messaggio(ui, &e, true);
+        } else if let Some(f) = lingua::forzata() {
+            messaggio(ui, &format!("{} TCV_LANG={f}", it_en("scelta salvata; per ora vale", "choice saved; for now it is")), false);
+        }
+        rileggi(ui);
+    });
+}
+
 // ---------------------------------------------------------------- la firma
 
 /// Una volta al secondo: se i file di stato sono cambiati (per esempio dal terminale), la finestra rilegge.
@@ -937,7 +1159,11 @@ pub fn collega(ui: &Principale) {
         ui.global::<Stato>().invoke_vai(s("risultati"));
     });
     let d = ui.as_weak();
-    st.on_apri_report(move || if let Some(ui) = d.upgrade() { apri_report(&ui) });
+    st.on_apri_documento(move |id, f| if let Some(ui) = d.upgrade() { documenti::apri_documento(&ui, &id, &f) });
+    let d = ui.as_weak();
+    st.on_apri_riepilogo(move |f| if let Some(ui) = d.upgrade() { documenti::apri_riepilogo(&ui, &f) });
+    let d = ui.as_weak();
+    st.on_segui_consiglio(move |i| if let Some(ui) = d.upgrade() { segui_consiglio(&ui, i) });
     let d = ui.as_weak();
     st.on_vista_cambiata(move |v| if let Some(ui) = d.upgrade() { vista_mostrata(&ui, &v) });
     let d = ui.as_weak();
@@ -958,6 +1184,18 @@ pub fn collega(ui: &Principale) {
     r.on_giudica(move |v| if let Some(ui) = d.upgrade() { giudica(&ui, &v) });
     let d = ui.as_weak();
     r.on_togli(move || if let Some(ui) = d.upgrade() { togli_verdetto(&ui) });
+    let d = ui.as_weak();
+    r.on_chiedi_prompt(move || if let Some(ui) = d.upgrade() { prompt_per_il_risultato(&ui) });
+
+    let pr = ui.global::<StatoPrompt>();
+    let d = ui.as_weak();
+    pr.on_scegli(move |i| if let Some(ui) = d.upgrade() { prompt::scegli_attivita(&ui, i) });
+    let d = ui.as_weak();
+    pr.on_costruisci(move || if let Some(ui) = d.upgrade() { prompt::prepara_prompt(&ui) });
+
+    let sl = ui.global::<StatoLingua>();
+    let d = ui.as_weak();
+    sl.on_cambia(move |i| if let Some(ui) = d.upgrade() { cambia_lingua(&ui, i) });
 
     let c = ui.global::<StatoCorrezioni>();
     let d = ui.as_weak();
@@ -998,6 +1236,22 @@ mod prove {
         assert_eq!(p.gravi.as_str(), "—");
         assert_eq!(p.verificato.as_str(), "mai");
         assert!(p.clone);
+    }
+
+    #[test]
+    fn la_spiegazione_si_divide_nelle_sue_parti() {
+        let testo = "Dati esterni diventano un percorso di file\ngravita' alta, ...\n\nCosa succede\nIl messaggio\n\nIl significato.\n\n\
+            Il codice\n>  750      x()\n\nPerche' e' un problema\nSi esce dalla cartella.\n\nCome correggerlo\nUsare resolve().\nOppure basename.\n\n\
+            Esempio sbagliato\n    open(nome)\nEsempio corretto\n    open(base / nome)\n    ok()\n\nDa sapere\nCWE-22\n\nLa pagina della regola: tcv regola x";
+        let sp = spiegazione(testo);
+        assert_eq!(sp.titolo, "Dati esterni diventano un percorso di file");
+        assert_eq!(sp.cosa, "Il messaggio\n\nIl significato.");
+        assert_eq!(sp.perche, "Si esce dalla cartella.");
+        assert_eq!(sp.come, "Usare resolve().\nOppure basename.");
+        assert_eq!(sp.sbagliato, "open(nome)");
+        assert_eq!(sp.corretto, "open(base / nome)\nok()");
+        let en = spiegazione("T\nx\n\nWhat happens\nA\n\nHow to fix it\nB");
+        assert_eq!((en.cosa.as_str(), en.come.as_str(), en.perche.as_str()), ("A", "B", ""));
     }
 
     #[test]

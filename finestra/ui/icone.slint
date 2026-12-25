@@ -63,6 +63,17 @@ export component IconaCorrezioni inherits Rectangle {
     Tratto { colore: root.colore; commands: "M4.5 12.5l4.5 4.5L19.5 6.5"; }
 }
 
+/// PROMPT: un fumetto con dentro il segno del terminale (il testo da dare a Claude Code).
+export component IconaPrompt inherits Rectangle {
+    in property <color> colore;
+    width: 20px;
+    height: 20px;
+    Tratto {
+        colore: root.colore;
+        commands: "M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10.5l-4.5 3.5V16H5a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 5 4.5z M8 8.5l2.5 2-2.5 2 M12.5 12.5H16";
+    }
+}
+
 /// IMPOSTAZIONI: l'ingranaggio di THE QUANT.
 export component IconaImpostazioni inherits Rectangle {
     in property <color> colore;

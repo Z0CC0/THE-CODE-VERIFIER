@@ -1,8 +1,10 @@
 // IL CRUSCOTTO: i progetti seguiti da TCV, dal piu' a rischio (l'ordine e' quello di `progetti.list`),
-// con i punteggi, l'ultimo controllo e l'andamento. In cima il piu' a rischio, con i suoi primi problemi.
+// con i punteggi, l'ultimo controllo e l'andamento. In cima «cosa fare adesso» (al massimo tre passi, dai
+// numeri appena letti), poi il piu' a rischio con i suoi primi problemi e i suoi report.
 import { Tema } from "../tema.slint";
 import { Stato } from "../stato.slint";
-import { Testata, Corpo, Bottone, Etichetta, Sezione, Anello, Pastiglia, Avanzamento, Detto } from "../comuni.slint";
+import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Anello, Pastiglia, Avanzamento, Detto, Appunti } from "../comuni.slint";
+import { MenuReport, MenuRiepilogo } from "../report.slint";
 
 component Colonna inherits Etichetta {
     vertical-alignment: center;
@@ -29,11 +31,13 @@ component Grande inherits VerticalLayout {
 
 export component VistaCruscotto inherits Rectangle {
     property <bool> c-e: Stato.progetti.length > 0;
+    // fuori dai layout: un campo di misura zero non deve stringere la colonna
+    appunti := Appunti { }
     VerticalLayout {
         Testata {
             titolo: @tr("CRUSCOTTO");
             destra: Stato.riassunto;
-            nota: @tr("Dal più a rischio: punteggio di sicurezza più basso, poi più problemi gravi. Un clic su un progetto apre i suoi risultati.");
+            nota: @tr("Tutti i tuoi progetti, dal più a rischio. Un clic su un progetto apre ciò che TCV ha trovato.");
         }
         if Stato.caricando: Avanzamento { quota: -1; height: 2px; }
         Corpo {
@@ -51,7 +55,57 @@ export component VistaCruscotto inherits Rectangle {
                     wrap: word-wrap;
                 }
 
-                // IN CIMA: il piu' a rischio e i conti di tutti
+                // COSA FARE ADESSO: al massimo tre passi, ognuno col suo bottone
+                if root.c-e: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: passi.preferred-height;
+                    passi := VerticalLayout {
+                        padding-top: 16px;
+                        padding-bottom: 8px;
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        Sezione { text: @tr("COSA FARE ADESSO"); }
+                        Rectangle { height: 6px; }
+                        if Stato.consigli.length == 0: Text {
+                            height: 40px;
+                            text: @tr("Niente di urgente: nessun problema grave, niente da correggere, controlli recenti.");
+                            color: Tema.verde;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        for c[i] in Stato.consigli: Rectangle {
+                            height: 58px;
+                            if i > 0: Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Text { text: "\{i + 1}"; width: 20px; color: Tema.rosso; font-size: 18px; font-weight: 800; vertical-alignment: center; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    Text { text: c.titolo; color: Tema.bianco; font-size: 13.5px; font-weight: 700; overflow: elide; }
+                                    Text { text: c.dettaglio; color: Tema.testo-fioco; font-size: 12px; overflow: elide; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Bottone {
+                                        testo: c.bottone;
+                                        secondario: i > 0;
+                                        detto: c.comando;
+                                        premuto => {
+                                            if c.azione == "strumenti" { appunti.copia(c.comando); }
+                                            Stato.segui-consiglio(i);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // IL PIU' A RISCHIO e i conti di tutti
                 if root.c-e: HorizontalLayout {
                     spacing: 14px;
                     height: 196px;
@@ -93,6 +147,8 @@ export component VistaCruscotto inherits Rectangle {
                             }
                             VerticalLayout {
                                 alignment: end;
+                                spacing: 8px;
+                                HorizontalLayout { alignment: end; MenuReport { progetto: Stato.progetti[0]; a-destra: true; } }
                                 Bottone { testo: @tr("APRI I RISULTATI"); premuto => { Stato.apri(0); } }
                             }
                         }
@@ -105,7 +161,14 @@ export component VistaCruscotto inherits Rectangle {
                         VerticalLayout {
                             padding: 18px;
                             spacing: 14px;
-                            Sezione { text: @tr("IN TUTTO"); }
+                            HorizontalLayout {
+                                height: 14px;
+                                Sezione { text: @tr("IN TUTTO"); vertical-alignment: center; horizontal-stretch: 1; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Chip { piccolo: true; testo: @tr("RILEGGI"); detto: @tr("Rilegge i numeri (anche F5)"); premuto => { Stato.rileggi(); } }
+                                }
+                            }
                             HorizontalLayout {
                                 spacing: 22px;
                                 alignment: start;
@@ -118,7 +181,7 @@ export component VistaCruscotto inherits Rectangle {
                                 spacing: 10px;
                                 alignment: start;
                                 Bottone { testo: @tr("VERIFICA TUTTI"); premuto => { Stato.vai("verifica"); } detto: @tr("Apre la verifica: si avvia da lì"); }
-                                Bottone { testo: @tr("RILEGGI"); secondario: true; premuto => { Stato.rileggi(); } }
+                                MenuRiepilogo { }
                             }
                         }
                     }

@@ -5,22 +5,37 @@
 // Un collaudo di TCV (`tests/test_g12.py`) controlla che ogni comando qui esista nel registro.
 
 pub const BOTTONI: &[(&str, Option<&str>, Option<&str>)] = &[
-    // il cruscotto
+    // il cruscotto (e, nello stesso tcv run, la lingua scelta dalla persona)
     ("rileggi", Some("progetti.list"), None),
     ("dettagli", Some("progetti.read"), None),
-    ("apri_report", None, Some("a person is needed")),
+    ("leggi_preferenze", Some("preferences.read"), None),
+    // cosa fare adesso: «copia il comando» mette negli appunti il comando che installa gli strumenti
+    ("copia_comando", None, Some("a person is needed")),
+    // i report: dove sono, il PDF e il TXT di una verifica vecchia, il riepilogo di tutti i progetti;
+    // aprirli (PDF, TXT, HTML, la cartella) e' per una persona
+    ("leggi_report", Some("report.read"), None),
+    ("scrivi_report", Some("report.write"), None),
+    ("crea_riepilogo", Some("progetti.cruscotto"), None),
+    ("apri_documento", None, Some("a person is needed")),
+    ("apri_riepilogo", None, Some("a person is needed")),
     // la verifica
     ("verifica", Some("progetti.verifica"), None),
     // i risultati
     ("leggi_risultati", Some("risultati.list"), None),
     ("leggi_verdetti", Some("verdetti.list"), None),
     ("apri_risultato", Some("risultati.read"), None),
+    ("spiega_risultato", Some("risultati.spiega"), None),
     ("giudica", Some("verdetti.aggiungi"), None),
     ("togli_verdetto", Some("verdetti.elimina"), None),
     // le correzioni
     ("cerca_correzioni", Some("correzioni.list"), None),
     ("applica_correzioni", Some("correzioni.applica"), None),
+    // il prompt per Claude: le attivita', il testo; COPIA lo mette negli appunti
+    ("elenco_prompt", Some("prompt.list"), None),
+    ("prepara_prompt", Some("prompt.build"), None),
+    ("copia_prompt", None, Some("a person is needed")),
     // le impostazioni
+    ("cambia_lingua", Some("preferences.change"), None),
     ("leggi_impostazioni", Some("settings.read"), None),
     ("cambia_impostazione", Some("settings.cambia"), None),
     ("installa_hook", Some("settings.installa_hook"), None),

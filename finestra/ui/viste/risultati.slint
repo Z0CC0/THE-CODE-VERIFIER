@@ -1,10 +1,28 @@
 // I RISULTATI del progetto scelto: a sinistra la lista (`risultati.list`, dal piu' urgente, con i filtri),
-// a destra quello aperto (`risultati.read`) con il codice attorno, il percorso dei dati e il verdetto
-// (`verdetti.aggiungi`, `verdetti.elimina`).
+// a destra quello aperto (`risultati.read`) spiegato a parole (`risultati.spiega`: cos'e', perche' e' un
+// problema, come si corregge), con il codice attorno, il percorso dei dati, il verdetto (`verdetti.aggiungi`,
+// `verdetti.elimina`) e il bottone che prepara il prompt per Claude su questo risultato.
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
 import { Stato, StatoRisultati } from "../stato.slint";
 import { Testata, Corpo, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Detto } from "../comuni.slint";
+import { MenuReport } from "../report.slint";
+
+/// Una parte della spiegazione: il titolo piccolo e il testo (gli esempi in carattere fisso).
+component Parte inherits VerticalLayout {
+    in property <string> titolo;
+    in property <string> testo;
+    in property <bool> codice;
+    spacing: 4px;
+    Etichetta { text: root.titolo; }
+    Text {
+        text: root.testo;
+        color: root.codice ? Tema.grigio-c7 : Tema.testo;
+        font-family: root.codice ? Tema.mono : Tema.carattere;
+        font-size: root.codice ? 12px : 13px;
+        wrap: word-wrap;
+    }
+}
 
 component RigaRisultato inherits Rectangle {
     in property <bool> scelto;
@@ -51,7 +69,8 @@ export component VistaRisultati inherits Rectangle {
     VerticalLayout {
         Testata {
             titolo: @tr("RISULTATI");
-            destra: root.con-progetto ? @tr("{} · sicurezza {} · {} attivi", Stato.progetti[Stato.scelto].nome, Stato.progetti[Stato.scelto].sicurezza < 0 ? "—" : "\{Stato.progetti[Stato.scelto].sicurezza}", Stato.progetti[Stato.scelto].attivi) : "nessun progetto scelto";
+            destra: root.con-progetto ? @tr("{} · sicurezza {} · {} attivi", Stato.progetti[Stato.scelto].nome, Stato.progetti[Stato.scelto].sicurezza < 0 ? "—" : "\{Stato.progetti[Stato.scelto].sicurezza}", Stato.progetti[Stato.scelto].attivi) : @tr("nessun progetto scelto");
+            nota: @tr("Ciò che TCV ha trovato nel progetto scelto, dal più urgente. Aprine uno per capire cos'è e come si corregge.");
         }
         // I FILTRI: ogni scelta rilancia risultati.list con i suoi parametri
         HorizontalLayout {
@@ -86,13 +105,7 @@ export component VistaRisultati inherits Rectangle {
                 premuto => { StatoRisultati.nuovi = !StatoRisultati.nuovi; StatoRisultati.filtri-cambiati(); }
             } }
             Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
-            VerticalLayout { alignment: center; Bottone {
-                testo: "REPORT";
-                secondario: true;
-                spento: !root.con-progetto;
-                detto: @tr("Apre il report HTML nel browser");
-                premuto => { Stato.apri-report(); }
-            } }
+            if root.con-progetto: VerticalLayout { alignment: center; MenuReport { progetto: Stato.progetti[Stato.scelto]; a-destra: true; } }
         }
         Rectangle {
             height: 1px;
@@ -153,11 +166,40 @@ export component VistaRisultati inherits Rectangle {
                             Pastiglia { testo: StatoRisultati.d-categoria; colore: Tema.testo-fioco; }
                             Text { text: StatoRisultati.d-strumento; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
                         }
-                        Text { text: StatoRisultati.d-messaggio; color: Tema.bianco; font-size: 15px; font-weight: 700; wrap: word-wrap; }
+                        Text { text: StatoRisultati.s-c-e && StatoRisultati.s-titolo != "" ? StatoRisultati.s-titolo : StatoRisultati.d-messaggio; color: Tema.bianco; font-size: 15px; font-weight: 700; wrap: word-wrap; }
                         Text { text: StatoRisultati.d-dove; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; font-weight: 600; wrap: word-wrap; }
                         if StatoRisultati.d-altro != "": Text { text: StatoRisultati.d-altro; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Bottone {
+                                testo: @tr("PROMPT PER CLAUDE");
+                                detto: @tr("Prepara il testo da incollare in Claude Code per correggere questo risultato (si può scegliere anche «spiega»)");
+                                premuto => { StatoRisultati.chiedi-prompt(); }
+                            }
+                        }
+
+                        // IN PAROLE SEMPLICI (risultati.spiega)
+                        if StatoRisultati.s-c-e: Rectangle {
+                            border-width: 1px;
+                            border-color: Tema.filo-fioco;
+                            border-radius: Tema.raggio-m;
+                            height: spiega.preferred-height;
+                            spiega := VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                Sezione { text: @tr("IN PAROLE SEMPLICI"); }
+                                if StatoRisultati.s-cosa != "": Parte { titolo: @tr("COS'È"); testo: StatoRisultati.s-cosa; }
+                                if StatoRisultati.s-perche != "": Parte { titolo: @tr("PERCHÉ È UN PROBLEMA"); testo: StatoRisultati.s-perche; }
+                                if StatoRisultati.s-come != "": Parte { titolo: @tr("COME SI CORREGGE"); testo: StatoRisultati.s-come; }
+                                if StatoRisultati.s-sbagliato != "": Parte { titolo: @tr("ESEMPIO SBAGLIATO"); testo: StatoRisultati.s-sbagliato; codice: true; }
+                                if StatoRisultati.s-corretto != "": Parte { titolo: @tr("ESEMPIO CORRETTO"); testo: StatoRisultati.s-corretto; codice: true; }
+                            }
+                        }
 
                         // IL CODICE ATTORNO
+                        if StatoRisultati.codice.length > 0: Sezione { text: @tr("IL CODICE"); }
+
                         if StatoRisultati.codice.length > 0: Rectangle {
                             border-width: 1px;
                             border-color: Tema.filo-scatola;

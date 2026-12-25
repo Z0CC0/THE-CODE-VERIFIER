@@ -68,11 +68,22 @@ class Tsc(Tool):
     license = "Apache-2.0"
     install = {"any": N_("tcv setup --only tsc (oppure le dipendenze del progetto, che di solito lo hanno)")}
 
+    # Il tsc in node_modules\.bin e' un programma del progetto (lo lancia node, con il codice che il progetto
+    # mette li'): con --untrusted non parte mai, neanche per chiedergli la versione; serve quello di TCV.
+
+    def execute(self, ctx, cfg, workdir, cache=None):
+        self._non_fidato = cfg.untrusted  # applicable() non riceve la configurazione
+        return super().execute(ctx, cfg, workdir, cache)
+
     def applicable(self, ctx: ProjectContext):
         if not (ctx.root / "tsconfig.json").is_file():
             return False, tr("nessun tsconfig.json nella radice del progetto")
         locale = ctx.root / "node_modules" / ".bin" / ("tsc.cmd" if os.name == "nt" else "tsc")
-        self._locale = str(locale) if locale.is_file() else None
+        non_fidato = getattr(self, "_non_fidato", False)
+        self._locale = str(locale) if locale.is_file() and not non_fidato else None
+        if non_fidato and locale.is_file() and not which("tsc"):
+            return False, tr("progetto non fidato: il tsc del progetto (node_modules) e' codice del progetto e TCV "
+                             "non lo lancia; tcv setup --only tsc installa il suo")
         if not (ctx.root / "node_modules").is_dir() and not _vuole_installare(ctx.root):
             return False, (tr("servono le dipendenze del progetto (node_modules): installarle (npm ci --ignore-scripts) "
                            "o mettere [typescript] dipendenze = \"installa\" in .tcv.toml"))
@@ -96,7 +107,8 @@ class Tsc(Tool):
                                      messaggio=first_line(res.stderr) or first_line(res.stdout)))
             nota = tr("; dipendenze installate con {gestore} (senza script)", gestore=gestore[0])
         locale = moduli / ".bin" / ("tsc.cmd" if os.name == "nt" else "tsc")
-        eseguibile = str(locale) if locale.is_file() else exe
+        del_progetto = locale.is_file() and not cfg.untrusted
+        eseguibile = str(locale) if del_progetto else exe
         res = run([eseguibile, "-p", "tsconfig.json", "--noEmit", "--pretty", "false"], cwd=ctx.root,
                   timeout=cfg.timeout)
         if res.timed_out:
@@ -105,5 +117,5 @@ class Tsc(Tool):
         if res.returncode != 0 and "error TS" not in uscita:
             raise ToolFailure(first_line(uscita) or f"exit code {res.returncode}")
         trovati = parse_tsc(uscita, ctx)
-        quale = "del progetto" if locale.is_file() else "di TCV"
-        return trovati, f"tsc {quale}{nota}"
+        quale = tr("tsc del progetto (node_modules: esegue codice del progetto)") if del_progetto else tr("tsc di TCV")
+        return trovati, quale + nota

@@ -159,3 +159,68 @@ def test_tcv_sh_prima_il_venv_e_con_meno_p(tmp_path):
     assert res.returncode != 0 and "Python 3.11" in res.stderr
 
 
+# ====================================================================== 2. node_modules\.bin con --untrusted
+def _progetto_node(radice: Path, nome: str, segno: Path, **file) -> Path:
+    bin_ = radice / "node_modules" / ".bin"
+    if WIN:
+        _finto(bin_, f"{nome}.cmd", segno)
+        (bin_ / nome).write_text("#!/bin/sh\n", encoding="utf-8")
+    else:
+        _finto(bin_, nome, segno)
+    for rel, testo in file.items():
+        (radice / rel.replace("__", ".")).write_text(testo, encoding="utf-8")
+    return radice
+
+
+def test_eslint_del_progetto_mai_con_untrusted(tmp_path, monkeypatch):
+    from tcv.tools import extra
+
+    segno = tmp_path / "segno-eslint-progetto.txt"
+    progetto = _progetto_node(tmp_path / "p", "eslint", segno, **{"a.js": "eval(x)\n"})
+    monkeypatch.setattr(extra, "which", lambda *n: None)  # nessun ESLint fuori dal progetto
+    monkeypatch.setattr(extra, "_eslint_ts", lambda: None)
+    cfg = Config()
+    cfg.untrusted = True
+    (tmp_path / "w").mkdir()
+    corsa = extra.ESLint().execute(build_context(progetto), cfg, tmp_path / "w")
+    assert corsa.state is ToolState.MISSING and not segno.exists()
+
+    # con l'ESLint di TCV la versione si chiede a lui, il programma che poi gira davvero
+    segno_tcv = tmp_path / "segno-eslint-tcv.txt"
+    eslint_tcv = _finto(tmp_path / "strumenti", "eslint-tcv", segno_tcv)
+    config = tmp_path / "strumenti" / "config.mjs"
+    config.write_text("export default [];\n", encoding="utf-8")
+    monkeypatch.setattr(extra, "_eslint_ts", lambda: (str(eslint_tcv), config))
+    progetto_ts = _progetto_node(tmp_path / "p2", "eslint", segno, **{"a.ts": "let x = 1\n"})
+    extra.ESLint().execute(build_context(progetto_ts), cfg, tmp_path / "w")
+    assert not segno.exists() and "--version" in segno_tcv.read_text(encoding="utf-8")
+
+    # fidato: l'ESLint del progetto resta quello usato con la sua configurazione
+    (progetto / "eslint.config.mjs").write_text("export default [];\n", encoding="utf-8")
+    extra.ESLint().execute(build_context(progetto), Config(), tmp_path / "w")
+    assert segno.exists()
+
+
+def test_tsc_del_progetto_mai_con_untrusted(tmp_path, monkeypatch):
+    from tcv.tools import typescript
+
+    segno = tmp_path / "segno-tsc-progetto.txt"
+    progetto = _progetto_node(tmp_path / "p", "tsc", segno, **{"a.ts": "let x = 1\n", "tsconfig__json": "{}\n"})
+    cfg = Config()
+    cfg.untrusted = True
+    (tmp_path / "w").mkdir()
+    monkeypatch.setattr(typescript, "which", lambda *n: None)
+    corsa = typescript.Tsc().execute(build_context(progetto), cfg, tmp_path / "w")
+    assert corsa.state is ToolState.SKIPPED and "non fidato" in corsa.detail and not segno.exists()
+
+    segno_tcv = tmp_path / "segno-tsc-tcv.txt"
+    tsc_tcv = _finto(tmp_path / "strumenti", "tsc-tcv", segno_tcv)
+    monkeypatch.setattr(typescript, "which", lambda *n: str(tsc_tcv))
+    corsa = typescript.Tsc().execute(build_context(progetto), cfg, tmp_path / "w")
+    assert corsa.state is ToolState.OK and corsa.detail == "tsc di TCV", corsa.detail
+    assert not segno.exists() and "--noEmit" in segno_tcv.read_text(encoding="utf-8")
+
+    corsa = typescript.Tsc().execute(build_context(progetto), Config(), tmp_path / "w")  # fidato: quello del progetto
+    assert segno.exists() and "esegue codice del progetto" in corsa.detail
+
+

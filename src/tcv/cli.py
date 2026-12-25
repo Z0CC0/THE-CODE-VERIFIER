@@ -69,15 +69,15 @@ def cmd_tools(args) -> int:
     if args.json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
         return 0
-    print(f"THE CODE VERIFIER {__version__} - sistema: {current_os()}\n")
+    print(tr("THE CODE VERIFIER {versione} - sistema: {sistema}\n", versione=__version__, sistema=current_os()))
     for r in rows:
         print(f"{r['name']:<14} {r['state'].upper():<8} {r['description']}")
         if r["install"]:
-            print(f"{'':<23} installa: {r['install']}")
+            print(f"{'':<23} " + tr("installa: {come}", come=r['install']))
         if r["note"]:
-            print(f"{'':<23} nota: {r['note']}")
+            print(f"{'':<23} " + tr("nota: {nota}", nota=r['note']))
         if r["runs_project_code"]:
-            print(f"{'':<23} esegue codice del progetto: saltato con --untrusted")
+            print(f"{'':<23} " + tr("esegue codice del progetto: saltato con --untrusted"))
     return 0
 
 
@@ -133,7 +133,8 @@ def _formats(value: str | None, default: list[str]) -> list[str]:
     formats = _split(value) or list(default)
     bad = [f for f in formats if f not in FORMATS]
     if bad:
-        raise ValueError(f"formato sconosciuto {', '.join(bad)} (disponibili: {', '.join(FORMATS)})")
+        raise ValueError(tr("formato sconosciuto {cattivi} (disponibili: {formati})", cattivi=", ".join(bad),
+                            formati=", ".join(FORMATS)))
     return formats
 
 
@@ -143,10 +144,10 @@ def print_top(result, limit: int) -> None:
     active = by_priority(result.active)
     if not active or limit <= 0:
         return
-    print(f"\nDa guardare per primi ({min(limit, len(active))} di {len(active)}):")
+    print(tr("\nDa guardare per primi ({quanti} di {totale}):", quanti=min(limit, len(active)), totale=len(active)))
     for f in active[:limit]:
         loc = f"{f.path}:{f.line}" if f.line else (f.path or "-")
-        new = {"new": " nuovo", "tornato": " tornato"}.get(f.baseline or "", "")
+        new = {"new": tr(" nuovo"), "tornato": tr(" tornato")}.get(f.baseline or "", "")
         msg = " ".join(f.message.split())
         print(f"  [{f.severity.value}{new}] {loc}  {f.tool}/{f.rule_id}")
         print(f"      {msg[:150]}{'...' if len(msg) > 150 else ''}")
@@ -178,7 +179,7 @@ def _formati_scan(args) -> list[str] | None:
     try:
         formats = _formats(args.format, ["json", "html"])
     except ValueError as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return None
     if "json" not in formats:
         formats.insert(0, "json")  # always kept: it is the baseline for the next scan
@@ -192,7 +193,7 @@ def _richiesti_scan(args) -> list[str] | None:
         from tcv.engine import select_tools
         select_tools(richiesti, None)  # nomi sconosciuti: errore prima di cominciare
     except ValueError as exc:
-        print(f"errore: --require: {exc}", file=sys.stderr)
+        print(tr("errore: --require: {errore}", errore=exc), file=sys.stderr)
         return None
     return richiesti
 
@@ -206,7 +207,8 @@ def _esegui_scan(args, root: Path):
             print(f"  - {name:<14} {run_.state.value}", flush=True)
 
     if not args.quiet:
-        print(f"Scansione di {root.resolve()}" + ("  (progetto non fidato)" if args.untrusted else ""))
+        print(tr("Scansione di {cartella}", cartella=root.resolve())
+              + (tr("  (progetto non fidato)") if args.untrusted else ""))
     try:
         return scan(root, only=_split(args.only), skip=_split(args.skip), progress=progress,
                     jobs=args.jobs, baseline_path=Path(args.baseline) if args.baseline else None,
@@ -215,27 +217,28 @@ def _esegui_scan(args, root: Path):
                     verifica_segreti=args.verifica_segreti, immagini=_lista(args.immagini),
                     config_base=getattr(args, "config_base", None))
     except (ValueError, OSError) as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return None
 
 
 def _storico_scan(args, result) -> None:
     """Lo storico si aggiorna solo con una scansione completa."""
     if result.changed is not None:
-        quali = "nell'area di stage" if args.staged else ("dell'elenco" if args.files else
-                                                           f"cambiati rispetto a {args.changed}")
-        print(f"Solo i file {quali}: {result.changed['files']} (storico non aggiornato: scansione parziale)")
+        quali = tr("nell'area di stage") if args.staged else (tr("dell'elenco") if args.files else
+                                                               tr("cambiati rispetto a {rif}", rif=args.changed))
+        print(tr("Solo i file {quali}: {quanti} (storico non aggiornato: scansione parziale)", quali=quali,
+                 quanti=result.changed['files']))
     elif not args.no_history:
         from tcv.history import append, entry_for
         append(result.root, entry_for(result, __version__))
 
 
 def _riga_strumento(r) -> str:
-    line = f"  {r.name:<14} {r.state.value:<8} {r.found:>5} risultati"
+    line = f"  {r.name:<14} {r.state.value:<8} {r.found:>5} " + tr("risultati")
     if r.state in (ToolState.FAILED, ToolState.MISSING) and r.detail:
         line += f"  ({r.detail[:120]})"
-    elif r.detail and "dalla cache" in r.detail:
-        line += "  (dalla cache)"
+    elif r.detail and tr("dalla cache") in r.detail:
+        line += tr("  (dalla cache)")
     return line
 
 
@@ -247,23 +250,27 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
             continue
         print(_riga_strumento(r))
     for w in result.warnings:
-        print(f"Avviso: {w}")
-    print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100")
-    print(f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"
-          + (f"   Collaudi, esempi, codice morto (non contano): {s.in_tests}" if s.in_tests else ""))
+        print(tr("Avviso: {avviso}", avviso=w))
+    print(tr("\nSicurezza: {sicurezza}/100   Probabili difetti: {difetti}/100", sicurezza=s.security,
+             difetti=s.quality))
+    print(tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
+             soppressi=len(result.suppressed))
+          + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
     if result.reviews_applied or "review" in formats:
         pending = sum(1 for f in result.active if not f.review)
-        print(f"Revisione: {result.reviews_applied} verdetti applicati, {pending} risultati da rivedere")
+        print(tr("Revisione: {applicati} verdetti applicati, {da_rivedere} risultati da rivedere",
+                 applicati=result.reviews_applied, da_rivedere=pending))
     if result.baseline:
         b = result.baseline
-        print(f"Rispetto al confronto: {b.new} nuovi, " + (f"{b.returned} tornati, " if b.returned else "")
-              + f"{b.existing} gia presenti, {len(b.resolved)} risolti")
+        print(tr("Rispetto al confronto: {n} nuovi, ", n=b.new)
+              + (tr("{n} tornati, ", n=b.returned) if b.returned else "")
+              + tr("{gia} gia presenti, {risolti} risolti", gia=b.existing, risolti=len(b.resolved)))
     gaps = result.coverage_gaps()
     if gaps:
-        print(f"Attenzione: copertura incompleta ({len(gaps)} strumenti non installati o falliti)")
+        print(tr("Attenzione: copertura incompleta ({n} strumenti non installati o falliti)", n=len(gaps)))
     if not args.quiet:
         print_top(result, args.top)
-    print("\nReport: " + "\n        ".join(str(w) for w in written))
+    print(tr("\nReport: ") + "\n        ".join(str(w) for w in written))
 
 
 def _esito_scan(args, result, richiesti: list[str]) -> int:
@@ -274,8 +281,10 @@ def _esito_scan(args, result, richiesti: list[str]) -> int:
     only_new = args.only_new or cfg.gate_only_new
     hits = gate_failures(result, fail_on, only_new)
     if hits:
-        scope = "nuovi " if only_new and result.baseline else ""
-        print(f"\n{len(hits)} risultati di sicurezza {scope}>= {fail_on}: esito NEGATIVO")
+        if only_new and result.baseline:
+            print(tr("\n{n} risultati di sicurezza nuovi >= {soglia}: esito NEGATIVO", n=len(hits), soglia=fail_on))
+        else:
+            print(tr("\n{n} risultati di sicurezza >= {soglia}: esito NEGATIVO", n=len(hits), soglia=fail_on))
         return EXIT_GATE
     if _fuori_sla_scan(args, result):
         return EXIT_GATE
@@ -289,7 +298,7 @@ def _fuori_sla_scan(args, result) -> bool:
     fuori = eta.fuori_sla(result.active) if chiesto else []
     if not fuori:
         return False
-    print(f"\n{len(fuori)} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO")
+    print(tr("\n{n} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO", n=len(fuori)))
     for f in fuori[:5]:
         print(f"  [{f.severity.value}] {f.path or '-'}:{f.line or ''} {f.tool}/{f.rule_id}: "
               f"{eta.frase_sla(f.scade_sla)}")
@@ -301,11 +310,11 @@ def _strumenti_scan(args, result, richiesti: list[str]) -> int:
     cfg = result.config
     mancanti = requisiti_mancanti(result.runs, richiesti or cfg.gate_require)
     if mancanti:
-        print("\nStrumenti richiesti che non hanno girato: " + "; ".join(mancanti) + ": esito NEGATIVO")
+        print(tr("\nStrumenti richiesti che non hanno girato: {elenco}: esito NEGATIVO", elenco="; ".join(mancanti)))
         return EXIT_TOOL_ERROR
     if (args.fail_on_tool_error or cfg.gate_fail_on_tool_error) and result.failed_tools():
         names = ", ".join(r.name for r in result.failed_tools())
-        print(f"\nStrumenti falliti: {names}: esito NEGATIVO (copertura incompleta)")
+        print(tr("\nStrumenti falliti: {nomi}: esito NEGATIVO (copertura incompleta)", nomi=names))
         return EXIT_TOOL_ERROR
     return EXIT_OK
 
@@ -318,7 +327,8 @@ def _dinamica(args, cid: str, params: dict) -> int:
         ctx = carica(Path(args.progetto))
         res = esegui(ctx, cid, params)
     except (ErroreComando, ErroreDati) as exc:
-        print(f"errore: {str(exc).split(': ', 1)[-1] if str(exc).startswith(cid) else exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=str(exc).split(': ', 1)[-1] if str(exc).startswith(cid) else exc),
+              file=sys.stderr)
         return EXIT_USAGE
     commit(ctx)
     print(res["text"])
@@ -355,9 +365,9 @@ def cmd_osserva(args) -> int:
         osserva(Path(args.path), _split(args.only), args.intervallo or INTERVALLO,
                 stampa=lambda t: print(t, flush=True), untrusted=args.untrusted)
     except KeyboardInterrupt:
-        print("\nFermato.")
+        print(tr("\nFermato."))
     except (ValueError, OSError) as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     return EXIT_OK
 
@@ -378,11 +388,13 @@ def cmd_regola(args) -> int:
         print(pagine.testo(trovate[0]))
         return EXIT_OK
     if trovate:
-        print(f"Piu' pagine per {args.regola}: " + ", ".join(t["id"] for t in trovate) + " (scrivi strumento/regola)")
+        print(tr("Piu' pagine per {regola}: {elenco} (scrivi strumento/regola)", regola=args.regola,
+                 elenco=", ".join(t["id"] for t in trovate)))
         return EXIT_USAGE
     simili = [pid for pid in pagine.tutte() if args.regola.lower() in pid.lower()][:10]
-    print(f"errore: nessuna pagina per {args.regola}" + (f"; simili: {', '.join(simili)}" if simili else
-                                                        "; elenco: tcv regola"), file=sys.stderr)
+    print(tr("errore: nessuna pagina per {regola}", regola=args.regola)
+          + (tr("; simili: {elenco}", elenco=", ".join(simili)) if simili else tr("; elenco: tcv regola")),
+          file=sys.stderr)
     return EXIT_USAGE
 
 
@@ -397,7 +409,8 @@ def cmd_confronta(args) -> int:
         params["fidato"] = True
     if args.out:
         params["cartella"] = str(Path(args.out).resolve())
-    print(f"Confronto di {args.prima} con {args.dopo or 'HEAD'} (puo' durare minuti: due verifiche)...", flush=True)
+    print(tr("Confronto di {prima} con {dopo} (puo' durare minuti: due verifiche)...", prima=args.prima,
+             dopo=args.dopo or 'HEAD'), flush=True)
     return _registry_command("scansioni.confronta", params, Path(args.path))
 
 
@@ -415,7 +428,7 @@ def cmd_notifiche(args) -> int:
     token = args.token
     if not token and sys.stdin.isatty():
         import getpass
-        token = getpass.getpass("Token del bot (da @BotFather, non si vede mentre scrivi): ").strip()
+        token = getpass.getpass(tr("Token del bot (da @BotFather, non si vede mentre scrivi): ")).strip()
     params = {"chat": args.chat, "attive": True}
     if token:
         params["token"] = token
@@ -429,29 +442,30 @@ def _ask_once():
 
     def conferma(domanda: str) -> bool:
         if not risposta:
-            risposta.append(_ask("Installare gli strumenti mancanti utili a questo progetto?"))
+            risposta.append(_ask(tr("Installare gli strumenti mancanti utili a questo progetto?")))
         return risposta[0]
     return conferma
 
 
 def cmd_verifica(args) -> int:
+    from tcv.setup import esito as setup_esito
     from tcv.verifica import verifica
 
     root = Path(args.path)
     if not root.is_dir():
-        print(f"errore: cartella non trovata: {root}", file=sys.stderr)
+        print(tr("errore: cartella non trovata: {cartella}", cartella=root), file=sys.stderr)
         return EXIT_USAGE
-    print(f"Verifica di {root.resolve()}" + ("  (progetto non fidato)" if args.untrusted else ""))
+    print(tr("Verifica di {cartella}", cartella=root.resolve()) + (tr("  (progetto non fidato)") if args.untrusted else ""))
     conferma = (lambda q: True) if args.yes else _ask_once()
     try:
         esito = verifica(root, installa_mancanti=not args.no_installa, conferma=conferma, claude=args.claude,
                          limite_claude=args.limit, untrusted=args.untrusted,
                          progress=lambda name, r: print(f"  - {name:<14} {r.state.value}", flush=True))
     except ValueError as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     for tool, come in esito.installati.items():
-        print(f"  {tool}: {come}")
+        print(f"  {tool}: {setup_esito(come)}")
     _stampa_mancanti(esito.mancanti)
     result = esito.result
     assert result is not None  # verifica() lo riempie sempre
@@ -467,27 +481,31 @@ def _stampa_mancanti(mancanti: list[str]) -> None:
     _, mano = setup.come_installare(mancanti)
     auto = [n for n in mancanti if n not in mano]
     if auto:
-        print(f"\nStrumenti utili non installati: {', '.join(auto)} (tcv setup --only {','.join(auto)})")
+        print(tr("\nStrumenti utili non installati: {elenco} (tcv setup --only {nomi})", elenco=", ".join(auto),
+                 nomi=",".join(auto)))
     for nome, come in mano.items():
-        print(f"{nome}: qui non si installa da solo; {come}".rstrip("; "))
+        print(tr("{nome}: qui non si installa da solo; {come}", nome=nome, come=come).rstrip("; "))
 
 
 def _stampa_verifica(args, esito, result) -> None:
     s = result.scores
-    print(f"\nSicurezza: {s.security}/100   Probabili difetti: {s.quality}/100   "
-          f"Attivi: {len(result.active)}   Soppressi con motivo: {len(result.suppressed)}"
-          + (f"   Collaudi, esempi, codice morto (non contano): {s.in_tests}" if s.in_tests else ""))
+    print(tr("\nSicurezza: {sicurezza}/100   Probabili difetti: {difetti}/100   ", sicurezza=s.security,
+             difetti=s.quality)
+          + tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
+               soppressi=len(result.suppressed))
+          + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
     if result.baseline:
         b = result.baseline
-        print(f"Rispetto alla verifica precedente: {b.new} nuovi, " + (f"{b.returned} tornati, " if b.returned else "")
-              + f"{len(b.resolved)} risolti")
+        print(tr("Rispetto alla verifica precedente: {n} nuovi, ", n=b.new)
+              + (tr("{n} tornati, ", n=b.returned) if b.returned else "")
+              + tr("{n} risolti", n=len(b.resolved)))
     if esito.revisione:
         print(f"Claude: {esito.revisione}")
     pending = sum(1 for f in result.active if not f.review)
     if pending and not args.claude:
-        print(f"Da rivedere: {pending} (tcv review auto per chiederlo a Claude, oppure tcv-report/review.md)")
+        print(tr("Da rivedere: {n} (tcv review auto per chiederlo a Claude, oppure tcv-report/review.md)", n=pending))
     print_top(result, args.top)
-    print("\nReport: " + str(esito.report[1] if len(esito.report) > 1 else esito.report[0]))
+    print(tr("\nReport: ") + str(esito.report[1] if len(esito.report) > 1 else esito.report[0]))
 
 
 def _esito_verifica(result) -> int:
@@ -496,11 +514,11 @@ def _esito_verifica(result) -> int:
     cfg = result.config
     hits = gate_failures(result, cfg.gate_fail_on, cfg.gate_only_new)
     if hits:
-        print(f"\n{len(hits)} risultati di sicurezza >= {cfg.gate_fail_on}: esito NEGATIVO")
+        print(tr("\n{n} risultati di sicurezza >= {soglia}: esito NEGATIVO", n=len(hits), soglia=cfg.gate_fail_on))
         return EXIT_GATE
     fuori = eta.fuori_sla(result.active) if cfg.gate_fail_on_sla else []
     if fuori:
-        print(f"\n{len(fuori)} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO")
+        print(tr("\n{n} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO", n=len(fuori)))
         return EXIT_GATE
     return EXIT_OK
 
@@ -518,36 +536,36 @@ def cmd_fix_ai(args, root: Path) -> int:
         ctx = carica(root)
         s = esegui(ctx, "correzioni.proponi_ai", {**params, "stima": True})
         if not s["data"].get("richieste"):
-            print("Niente da far correggere a Claude: nessun problema confermato o grave con file e riga "
-                  "(prima `tcv review auto`, oppure --risultati <id>).")
+            print(tr("Niente da far correggere a Claude: nessun problema confermato o grave con file e riga "
+                     "(prima `tcv review auto`, oppure --risultati <id>)."))
             return EXIT_OK
-        print(s["text"].replace(": niente inviato", ""))
+        print(s["text"].replace(tr(": niente inviato"), ""))
         locale = str(s["data"].get("modello", "")).startswith("locale:")
-        print("Il codice di quei file resta sul PC: lo legge il modello locale." if locale else
-              "Il codice di quei file va ad Anthropic (righe con segreti oscurate).")
+        print(tr("Il codice di quei file resta sul PC: lo legge il modello locale.") if locale else
+              tr("Il codice di quei file va ad Anthropic (righe con segreti oscurate)."))
         if args.dry_run:
-            print("Niente inviato (--dry-run).")
+            print(tr("Niente inviato (--dry-run)."))
             return EXIT_OK
-        chi = "al modello locale" if locale else "a Claude"
-        if not args.yes and not _ask(f"Chiedere le correzioni {chi}?"):
-            print("Niente inviato.")
+        domanda = tr("Chiedere le correzioni al modello locale?") if locale else tr("Chiedere le correzioni a Claude?")
+        if not args.yes and not _ask(domanda):
+            print(tr("Niente inviato."))
             return EXIT_OK
         res = esegui(ctx, "correzioni.proponi_ai", params)
         commit(ctx)
     except ErroreComando as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     for v in res["data"]["proposte"]:
         print(f"\n# {v['id']} {v['file']}: {v.get('spiegazione') or ''}")
         print(v["diff"])
         ver = v["verifica"]
-        print(f"# prova: spariti {ver['spariti']} problemi, nessuno nuovo ({', '.join(ver['strumenti'])}); "
-              f"collaudi: {ver['collaudi']}")
+        print(tr("# prova: spariti {spariti} problemi, nessuno nuovo ({strumenti}); collaudi: {collaudi}",
+                 spariti=ver['spariti'], strumenti=", ".join(ver['strumenti']), collaudi=ver['collaudi']))
     print("\n" + res["text"])
     if not res["data"]["proposte"]:
         return EXIT_OK
-    if not args.yes and not _ask("Applicare le correzioni provate?"):
-        print("Niente modificato: restano in tcv-report/correzioni-ai.json (tcv exec correzioni.applica_ai).")
+    if not args.yes and not _ask(tr("Applicare le correzioni provate?")):
+        print(tr("Niente modificato: restano in tcv-report/correzioni-ai.json (tcv exec correzioni.applica_ai)."))
         return EXIT_OK
     return _registry_command("correzioni.applica_ai", {"correzioni": "tutte"}, root)
 
@@ -557,7 +575,7 @@ def cmd_fix(args) -> int:
 
     root = Path(args.path).resolve()
     if not root.is_dir():
-        print(f"errore: cartella non trovata: {root}", file=sys.stderr)
+        print(tr("errore: cartella non trovata: {cartella}", cartella=root), file=sys.stderr)
         return EXIT_USAGE
     if getattr(args, "ai", False):
         return cmd_fix_ai(args, root)
@@ -566,17 +584,17 @@ def cmd_fix(args) -> int:
         return EXIT_USAGE
     tutte, note = proponi(root, regole=set(_split(args.only) or []) or None, untrusted=args.untrusted)
     for n in note:
-        print(f"Non corretto: {n}")
+        print(tr("Non corretto: {nota}", nota=n))
     correzioni = [c for c in tutte if c.sicura]
     _stampa_da_scegliere(args, root, [c for c in tutte if not c.sicura])
     if not correzioni:
-        print("Niente da correggere automaticamente.")
+        print(tr("Niente da correggere automaticamente."))
         return EXIT_OK
     _stampa_correzioni(root, correzioni)
     if args.dry_run:
         return EXIT_OK
     if not _conferma_fix(args, ramo_prima):
-        print("Niente modificato.")
+        print(tr("Niente modificato."))
         return EXIT_OK
     return _applica_fix(root, correzioni, ramo_prima)
 
@@ -589,7 +607,7 @@ def _ramo_di_partenza(args, root: Path) -> tuple[bool, str | None]:
     try:
         return True, pr.controlla(root)
     except pr.ErrorePR as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return False, None
 
 
@@ -598,12 +616,13 @@ def _stampa_da_scegliere(args, root: Path, da_scegliere: list) -> None:
     if not da_scegliere:
         return
     from tcv.correzioni import diff
-    print("\nDa scegliere una per una (cambiano cio' che il codice fa in qualche caso, non si applicano da qui):")
+    print(tr("\nDa scegliere una per una (cambiano cio' che il codice fa in qualche caso, non si applicano da qui):"))
     for c in da_scegliere:
         print(f"# {c.id} {c.regola} {c.file}:{c.riga}: {c.motivo}")
         print(diff(root, [c]))
     solo = f" regole={','.join(_split(args.only) or [])}" if args.only else ""
-    print(f"Per applicarne una: tcv exec correzioni.applica correzioni=<id>{solo} --data {root}\n")
+    print(tr("Per applicarne una: tcv exec correzioni.applica correzioni=<id>{solo} --data {cartella}\n", solo=solo,
+             cartella=root))
 
 
 def _stampa_correzioni(root: Path, correzioni: list) -> None:
@@ -611,14 +630,14 @@ def _stampa_correzioni(root: Path, correzioni: list) -> None:
     print(diff(root, correzioni))
     files = sorted({c.file for c in correzioni if not c.comando})
     comandi = sum(1 for c in correzioni if c.comando)
-    print(f"\n{len(correzioni) - comandi} correzioni in {len(files)} file"
-          + (f", poi {comandi} comandi (lockfile, git)." if comandi else "."))
+    print(tr("\n{n} correzioni in {file} file", n=len(correzioni) - comandi, file=len(files))
+          + (tr(", poi {n} comandi (lockfile, git).", n=comandi) if comandi else "."))
 
 
 def _conferma_fix(args, ramo_prima: str | None) -> bool:
     from tcv.setup import _ask
-    domanda = "Applicare le correzioni in un ramo nuovo e aprire la pull request?" if ramo_prima else \
-        "Applicare le correzioni?"
+    domanda = tr("Applicare le correzioni in un ramo nuovo e aprire la pull request?") if ramo_prima else \
+        tr("Applicare le correzioni?")
     return bool(args.yes or _ask(domanda))
 
 
@@ -631,14 +650,14 @@ def _applica_fix(root: Path, correzioni: list, ramo_prima: str | None) -> int:
         try:
             ramo = pr.nuovo_ramo(root)
         except pr.ErrorePR as exc:
-            print(f"errore: {exc}", file=sys.stderr)
+            print(tr("errore: {errore}", errore=exc), file=sys.stderr)
             return EXIT_USAGE
     scritti = applica(root, correzioni)
     if scritti:
-        print("Modificati: " + ", ".join(scritti))
+        print(tr("Modificati: ") + ", ".join(scritti))
     esiti = esegui_comandi(root, correzioni)
     for e in esiti:
-        print(f"Comando: {e}")
+        print(tr("Comando: {esito}", esito=e))
     if ramo_prima and not _concludi_pr(root, ramo, ramo_prima, correzioni, esiti):
         return EXIT_USAGE
     return EXIT_USAGE if any(": errore " in e for e in esiti) else EXIT_OK
@@ -651,7 +670,7 @@ def _concludi_pr(root: Path, ramo, ramo_prima: str, correzioni: list, esiti: lis
         for e in pr.concludi(root, ramo, ramo_prima, titolo, corpo):
             print(e)
     except pr.ErrorePR as exc:
-        print(f"errore: {exc} (le modifiche restano sul ramo {ramo})", file=sys.stderr)
+        print(tr("errore: {errore} (le modifiche restano sul ramo {ramo})", errore=exc, ramo=ramo), file=sys.stderr)
         return False
     return True
 
@@ -693,11 +712,12 @@ def cmd_progetti(args) -> int:
 
         from tcv import comandi_rapporti
         comandi_rapporti.STAMPA = lambda t: print(t, flush=True)
-        print(f"Giro dei progetti, {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')}", flush=True)
+        print(tr("Giro dei progetti, {quando}", quando=datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')),
+              flush=True)
     code = _registry_command(comando, params, Path.cwd())
     path = progetti.cartella() / "cruscotto.html"
     if code == 0:
-        print(f"Cruscotto: {path}")
+        print(tr("Cruscotto: {percorso}", percorso=path))
         if getattr(args, "apri", False):
             webbrowser.open(path.as_uri())
     return code
@@ -711,16 +731,17 @@ def cmd_claude(args) -> int:
         return EXIT_OK
     if args.claude_command == "togli":
         tolta = claude.togli()
-        print(f"Tolta la skill da {tolta}" if tolta else "Nessuna skill di THE CODE VERIFIER da togliere.")
+        print(tr("Tolta la skill da {dove}", dove=tolta) if tolta else
+              tr("Nessuna skill di THE CODE VERIFIER da togliere."))
         return EXIT_OK
     try:
         dest = claude.installa()
     except ValueError as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
-    print(f"Skill installata: {dest}")
-    print("Dalla prossima sessione di Claude Code basta chiedere, per esempio: «verifica il progetto C:\\progetti\\bot»,")
-    print("«verifica e correggi questo progetto», «controlla tutti i miei progetti».")
+    print(tr("Skill installata: {dove}", dove=dest))
+    print(tr("Dalla prossima sessione di Claude Code basta chiedere, per esempio: «verifica il progetto C:\\progetti\\bot»,"))
+    print(tr("«verifica e correggi questo progetto», «controlla tutti i miei progetti»."))
     return EXIT_OK
 
 
@@ -737,7 +758,7 @@ def cmd_ci(args) -> int:
         params["riutilizzabile"] = True
     code = _registry_command("ci.installa", params, root)
     if code == 0:
-        print("Ora: git add .github/workflows/tcv.yml && git commit -m \"CI: THE CODE VERIFIER\" && git push")
+        print(tr("Ora: git add .github/workflows/tcv.yml && git commit -m \"CI: THE CODE VERIFIER\" && git push"))
     return code
 
 
@@ -750,14 +771,14 @@ def cmd_report(args) -> int:
         data = json.loads(src.read_text(encoding="utf-8"))
         result = ScanResult.from_report(data)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     if "sbom" in formats:
-        print("errore: sbom richiede una scansione (legge le dipendenze dai file)", file=sys.stderr)
+        print(tr("errore: sbom richiede una scansione (legge le dipendenze dai file)"), file=sys.stderr)
         return EXIT_USAGE
     out_dir = Path(args.out) if args.out else src.parent
     written = write_outputs(result, out_dir, formats)
-    print("Report: " + "\n        ".join(str(w) for w in written))
+    print(tr("Report: ") + "\n        ".join(str(w) for w in written))
     return EXIT_OK
 
 
@@ -767,13 +788,13 @@ def cmd_config(args) -> int:
     try:
         cfg = load_config(Path(args.path).resolve(), untrusted=args.untrusted)
     except ValueError as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     data = cfg.effective()
     if args.json:
         print(json.dumps(data, indent=2, ensure_ascii=False))
     else:
-        print(f"File: {data['file'] or '(nessun .tcv.toml: valori predefiniti)'}")
+        print(tr("File: {file}", file=data['file'] or tr('(nessun .tcv.toml: valori predefiniti)')))
         for section, values in data.items():
             if section in ("file", "warnings", "suppress", "plugin", "basi"):
                 continue
@@ -781,14 +802,14 @@ def cmd_config(args) -> int:
             for k, v in values.items():
                 print(f"  {k} = {json.dumps(v, ensure_ascii=False)}")
         if len(data["basi"]) > 1 or (data["basi"] and not data["file"]):
-            print("Letti, dal piu' generale: " + " -> ".join(data["basi"]))
-        print(f"[[suppress]]: {len(data['suppress'])} regole")
+            print(tr("Letti, dal piu' generale: ") + " -> ".join(data["basi"]))
+        print(tr("[[suppress]]: {n} regole", n=len(data['suppress'])))
         for d in data["plugin"]:
             print(f"[[plugin]] {d['nome']}: {' '.join(d['comando'])} ({d['formato']})"
-                  + ("  -- ignorato: progetto non fidato" if cfg.untrusted else ""))
+                  + (tr("  -- ignorato: progetto non fidato") if cfg.untrusted else ""))
         for w in data["warnings"]:
-            print(f"Avviso: {w}")
-        print("\nVariabili d'ambiente (prevalgono sul file): "
+            print(tr("Avviso: {avviso}", avviso=w))
+        print(tr("\nVariabili d'ambiente (prevalgono sul file): ")
               + ", ".join(sorted(ENV_VARS)))
     return 1 if args.strict and data["warnings"] else 0
 
@@ -813,39 +834,41 @@ def cmd_dottore(args) -> int:
     from tcv import download, luoghi
     print(f"THE CODE VERIFIER {__version__} (Python {sys.version.split()[0]}, {current_os()})")
     problemi = 0
-    for nome, cartella in (("cartella di TCV", luoghi.base()), ("strumenti", luoghi.strumenti()),
-                           ("progetti", luoghi.progetti()), ("cache", luoghi.cache())):
+    for nome, cartella in ((tr("cartella di TCV"), luoghi.base()), (tr("strumenti"), luoghi.strumenti()),
+                           (tr("progetti"), luoghi.progetti()), ("cache", luoghi.cache())):
         try:
             cartella.mkdir(parents=True, exist_ok=True)
             prova = cartella / ".tcv-prova"
             prova.write_text("x", encoding="utf-8")
             prova.unlink()
-            stato = "scrivibile"
+            stato = tr("scrivibile")
         except OSError as exc:
-            stato, problemi = f"NON scrivibile ({exc.__class__.__name__})", problemi + 1
+            stato, problemi = tr("NON scrivibile ({errore})", errore=exc.__class__.__name__), problemi + 1
         print(f"  {nome:<16} {cartella}  [{stato}]")
     if "TCV_HOME" not in os.environ and current_os() == "windows":
-        print("  nota: dentro l'app di Claude AppData e' una copia privata; TCV_HOME sceglie una cartella normale")
+        print(tr("  nota: dentro l'app di Claude AppData e' una copia privata; TCV_HOME sceglie una cartella normale"))
     for prog in ("git", "python", "node", "java", "go", "cargo", "dotnet"):
-        print(f"  {prog:<16} {'si' if _sh.which(prog) else 'no'}")
+        print(f"  {prog:<16} {tr('si') if _sh.which(prog) else 'no'}")
     righe = tool_rows()
     mancanti = [r["name"] for r in righe if r["state"] == "missing"]
-    print(f"  strumenti        {sum(1 for r in righe if r['state'] == 'ok')} pronti, {len(mancanti)} mancanti"
+    print(tr("  strumenti        {pronti} pronti, {mancanti} mancanti", pronti=sum(1 for r in righe if r['state'] == 'ok'),
+             mancanti=len(mancanti))
           + (f" ({', '.join(mancanti[:8])}{' ...' if len(mancanti) > 8 else ''})" if mancanti else ""))
     integrita = download.verifica_integrita()
     alterati = [t for t, s in integrita.items() if s == "alterato"]
     for tool, stato in sorted(integrita.items()):
         if stato != "integro":
-            print(f"  {tool:<16} {stato}")
+            print(f"  {tool:<16} {tr(stato)}")
     if alterati:
         problemi += 1
-        print(f"  ATTENZIONE: {', '.join(alterati)} non sono piu' quelli scaricati: tcv setup --aggiorna li riscarica")
+        print(tr("  ATTENZIONE: {elenco} non sono piu' quelli scaricati: tcv setup --aggiorna li riscarica",
+                 elenco=", ".join(alterati)))
     if args.rete:
         try:
             nuovi = download.aggiornamenti()
         except Exception as exc:  # la rete puo' mancare: la diagnosi va avanti
             nuovi = {}
-            print(f"  aggiornamenti    non controllati ({exc})")
+            print(tr("  aggiornamenti    non controllati ({errore})", errore=exc))
         for tool, (ora, ultima) in sorted(nuovi.items()):
             print(f"  {tool:<16} {ora} -> {ultima} (tcv setup --aggiorna)")
         from tcv.runner import run
@@ -854,12 +877,14 @@ def cmd_dottore(args) -> int:
         tag = sorted({ln.rsplit("/", 1)[-1].removesuffix("^{}") for ln in res.stdout.splitlines() if "refs/tags/v" in ln},
                      key=lambda v: [int(x) for x in v.lstrip("v").split(".") if x.isdigit()])
         if tag:
-            print(f"  TCV              questa {__version__}, ultima pubblicata {tag[-1].lstrip('v')}")
-    print("Tutto a posto." if not problemi else f"{problemi} problemi.")
+            print(tr("  TCV              questa {questa}, ultima pubblicata {ultima}", questa=__version__,
+                     ultima=tag[-1].lstrip('v')))
+    print(tr("Tutto a posto.") if not problemi else tr("{n} problemi.", n=problemi))
     return 0 if not problemi else 1
 
 
 def cmd_setup(args) -> int:
+    from tcv.setup import esito as setup_esito
     from tcv.setup import execute, plan
 
     if getattr(args, "aggiorna", False):
@@ -867,43 +892,44 @@ def cmd_setup(args) -> int:
         from tcv.setup import _ask as _chiedi
         nuovi = download.aggiornamenti()
         if not nuovi:
-            print("Gli strumenti scaricati da TCV sono all'ultima versione.")
+            print(tr("Gli strumenti scaricati da TCV sono all'ultima versione."))
             return 0
         for tool, (ora, ultima) in sorted(nuovi.items()):
-            perche = f"{ora} -> {ultima}" if ora != ultima else f"{ora} (si riscarica per registrare l'impronta)"
+            perche = f"{ora} -> {ultima}" if ora != ultima else tr("{ora} (si riscarica per registrare l'impronta)",
+                                                                    ora=ora)
             if args.dry_run:
                 print(f"  {tool:<14} {perche}")
                 continue
-            if not args.yes and not _chiedi(f"Aggiornare {tool}: {perche}?"):
+            if not args.yes and not _chiedi(tr("Aggiornare {strumento}: {perche}?", strumento=tool, perche=perche)):
                 continue
             try:
                 info = download.install(tool)
-                print(f"  {tool:<14} aggiornato a {info['versione']} (impronta controllata)")
+                print(f"  {tool:<14} " + tr("aggiornato a {versione} (impronta controllata)", versione=info['versione']))
             except download.DownloadError as exc:
-                print(f"  {tool:<14} errore: {exc}")
+                print(f"  {tool:<14} " + tr("errore: {errore}", errore=exc))
         return 0
 
     steps = plan(_split(args.only))
     if not steps:
-        print("Tutti gli strumenti applicabili a questo sistema sono gia' installati.")
+        print(tr("Tutti gli strumenti applicabili a questo sistema sono gia' installati."))
         return 0
     auto = [s for s in steps if s.automatic]
     manual = [s for s in steps if not s.automatic]
-    print(f"Sistema: {current_os()} - strumenti mancanti: {len(steps)}\n")
+    print(tr("Sistema: {sistema} - strumenti mancanti: {n}\n", sistema=current_os(), n=len(steps)))
     for s in auto:
         print(f"  {s.tool:<14} {s.manager}: {s.package}")
     for s in manual:
-        print(f"  {s.tool:<14} manuale: {s.manual_hint}")
+        print(f"  {s.tool:<14} " + tr("manuale: {come}", come=s.manual_hint))
     if not auto:
         return 0
     print()
     results = execute(steps, assume_yes=args.yes, dry_run=args.dry_run)
-    print("\nEsito:")
+    print(tr("\nEsito:"))
     for tool, outcome in results.items():
-        print(f"  {tool:<14} {outcome}")
+        print(f"  {tool:<14} {setup_esito(outcome)}")
     if any(o == "installato" for o in results.values()):
-        print("\nSe un programma risulta ancora mancante, chiudere e riaprire il terminale "
-              "(il PATH si aggiorna solo nelle nuove finestre), poi: tcv tools")
+        print(tr("\nSe un programma risulta ancora mancante, chiudere e riaprire il terminale "
+                 "(il PATH si aggiorna solo nelle nuove finestre), poi: tcv tools"))
     return 1 if any(o.startswith("errore") for o in results.values()) else 0
 
 
@@ -914,7 +940,7 @@ def cmd_dashboard(args) -> int:
     out = Path(args.out) if args.out else root / "tcv-report"
     out.mkdir(parents=True, exist_ok=True)
     path = write_dashboard(root.resolve(), out / "dashboard.html")
-    print(f"{len(load(root))} scansioni - {path}")
+    print(tr("{n} scansioni - {percorso}", n=len(load(root)), percorso=path))
     return 0
 
 
@@ -928,7 +954,7 @@ def _registry_command(command: str, params: dict, data: Path) -> int:
         res = esegui(ctx, command, params)
         commit(ctx)
     except ErroreComando as exc:
-        print(f"errore: {exc}", file=sys.stderr)
+        print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     print(res["text"])
     return 0
@@ -940,7 +966,7 @@ def cmd_hook(args) -> int:
         return _registry_command("settings.rimuovi_hook", {}, root)
     code = _registry_command("settings.installa_hook", {"soglia": args.fail_on, "forza": args.force}, root)
     if code == 0:
-        print("Per confrontare solo i problemi nuovi, tenere un report in tcv-report/report.json (tcv scan .).")
+        print(tr("Per confrontare solo i problemi nuovi, tenere un report in tcv-report/report.json (tcv scan .)."))
     return code
 
 
@@ -949,7 +975,7 @@ def cmd_init(args) -> int:
 
     target = Path(args.path) / CONFIG_FILENAME
     if target.exists() and not args.force:
-        print(f"{target} esiste gia (usa --force per sovrascriverlo)", file=sys.stderr)
+        print(tr("{file} esiste gia (usa --force per sovrascriverlo)", file=target), file=sys.stderr)
         return EXIT_USAGE
     return _registry_command("settings.crea", {"sovrascrivi": bool(args.force)}, Path(args.path))
 
@@ -958,7 +984,7 @@ def cmd_review_apply(args) -> int:
     code = _registry_command("verdetti.importa", {"file": str(Path(args.verdicts).resolve())},
                              Path(args.project))
     if code == 0:
-        print("Rilanciare `tcv scan` per vedere il report con i verdetti applicati.")
+        print(tr("Rilanciare `tcv scan` per vedere il report con i verdetti applicati."))
     return code
 
 
@@ -980,334 +1006,335 @@ def cmd_review_auto(args) -> int:
             params[chiave] = valore
     code = _registry_command("verdetti.automatici", params, Path(args.project))
     if code == 0 and not args.estimate:
-        print("Rilanciare `tcv scan` (o `tcv report tcv-report/report.json`) per vedere i verdetti nel report.")
+        print(tr("Rilanciare `tcv scan` (o `tcv report tcv-report/report.json`) per vedere i verdetti nel report."))
     return code
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tcv",
-        description="THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto. "
-                    "Per un'AI: tcv stato, tcv commands (vedi AGENTS.md).",
+        description=tr("THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto. "
+                    "Per un'AI: tcv stato, tcv commands (vedi AGENTS.md)."),
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("--lang", choices=LINGUE, help=tr("lingua dei messaggi: it (predefinita) o en; "
                                                      "anche TCV_LANG o [generale] lingua nel .tcv.toml"))
     sub = p.add_subparsers(dest="command", required=True)
 
-    t = sub.add_parser("tools", help="mostra gli strumenti installati e come installare i mancanti")
+    t = sub.add_parser("tools", help=tr("mostra gli strumenti installati e come installare i mancanti"))
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=cmd_tools)
 
-    s = sub.add_parser("scan", help="analizza una cartella")
+    s = sub.add_parser("scan", help=tr("analizza una cartella"))
     s.add_argument("path", nargs="?", default=".")
-    s.add_argument("--out", help="cartella del report (default: <path>/tcv-report)")
-    s.add_argument("--only", help="esegui solo questi strumenti, es. bandit,gitleaks")
-    s.add_argument("--skip", help="salta questi strumenti")
-    s.add_argument("--format", help=f"formati separati da virgola: {', '.join(FORMATS)} (default: json,html)")
-    s.add_argument("--baseline", help="report.json di una scansione precedente: segna nuovi/risolti")
+    s.add_argument("--out", help=tr("cartella del report (default: <path>/tcv-report)"))
+    s.add_argument("--only", help=tr("esegui solo questi strumenti, es. bandit,gitleaks"))
+    s.add_argument("--skip", help=tr("salta questi strumenti"))
+    s.add_argument("--format", help=tr("formati separati da virgola: {formati} (default: json,html)",
+                                       formati=", ".join(FORMATS)))
+    s.add_argument("--baseline", help=tr("report.json di una scansione precedente: segna nuovi/risolti"))
     s.add_argument("--fail-on", choices=FAIL_ON_CHOICES,
-                   help="esci con codice 1 se ci sono risultati di sicurezza di questa gravita' o superiore")
+                   help=tr("esci con codice 1 se ci sono risultati di sicurezza di questa gravita' o superiore"))
     s.add_argument("--only-new", action="store_true",
-                   help="con --baseline, --fail-on considera solo i risultati nuovi")
+                   help=tr("con --baseline, --fail-on considera solo i risultati nuovi"))
     s.add_argument("--fail-on-tool-error", action="store_true",
-                   help="esci con codice 3 se uno strumento non riesce a girare")
+                   help=tr("esci con codice 3 se uno strumento non riesce a girare"))
     s.add_argument("--fail-on-sla", action="store_true",
-                   help="esci con codice 1 se un problema di sicurezza e' oltre la sua scadenza ([sla] in .tcv.toml)")
+                   help=tr("esci con codice 1 se un problema di sicurezza e' oltre la sua scadenza ([sla] in .tcv.toml)"))
     s.add_argument("--require", metavar="STRUMENTI",
-                   help="esci con codice 3 se uno di questi strumenti (separati da virgola) non gira davvero: "
-                        "mancante, fallito o saltato")
+                   help=tr("esci con codice 3 se uno di questi strumenti (separati da virgola) non gira davvero: "
+                        "mancante, fallito o saltato"))
     s.add_argument("--config-base", metavar="RIF_O_FILE",
-                   help="con --untrusted: la configurazione, i commenti tcv: ignore e i verdetti validi vengono da "
-                        "questo riferimento git (es. il ramo di destinazione) o da questo file .tcv.toml")
+                   help=tr("con --untrusted: la configurazione, i commenti tcv: ignore e i verdetti validi vengono da "
+                        "questo riferimento git (es. il ramo di destinazione) o da questo file .tcv.toml"))
     which = s.add_mutually_exclusive_group()
     which.add_argument("--changed", nargs="?", const="HEAD", metavar="RIF",
-                       help="solo i file cambiati: senza valore le modifiche non ancora committate, con un ramo o "
-                            "un commit (es. origin/main) tutto cio' che e' cambiato da li'")
+                       help=tr("solo i file cambiati: senza valore le modifiche non ancora committate, con un ramo o "
+                            "un commit (es. origin/main) tutto cio' che e' cambiato da li'"))
     which.add_argument("--staged", action="store_true",
-                       help="solo i file nell'area di stage (quelli del prossimo commit)")
+                       help=tr("solo i file nell'area di stage (quelli del prossimo commit)"))
     which.add_argument("--files", metavar="ELENCO",
-                       help="solo questi file: separati da virgola, oppure @file con un percorso per riga")
+                       help=tr("solo questi file: separati da virgola, oppure @file con un percorso per riga"))
     s.add_argument("--untrusted", action="store_true",
-                   help="progetto non fidato: non esegue strumenti che lanciano codice del progetto; configurazione, "
+                   help=tr("progetto non fidato: non esegue strumenti che lanciano codice del progetto; configurazione, "
                         "commenti tcv: ignore e verdetti dal ramo di destinazione (--config-base o --changed), non "
-                        "da quelli del repository")
+                        "da quelli del repository"))
     s.add_argument("--verifica-segreti", action="store_true",
-                   help="trufflehog chiede ai servizi se i segreti trovati funzionano ancora (manda loro i "
-                        "segreti; mai con --untrusted)")
+                   help=tr("trufflehog chiede ai servizi se i segreti trovati funzionano ancora (manda loro i "
+                        "segreti; mai con --untrusted)"))
     s.add_argument("--immagini", metavar="NOMI",
-                   help="immagini Docker gia' costruite da analizzare con trivy image, separate da virgola "
-                        "(serve Docker)")
+                   help=tr("immagini Docker gia' costruite da analizzare con trivy image, separate da virgola "
+                        "(serve Docker)"))
     cache = s.add_mutually_exclusive_group()
     cache.add_argument("--cache", dest="cache", action="store_true", default=None,
-                       help="riusa i risultati degli strumenti se nessun file e' cambiato")
+                       help=tr("riusa i risultati degli strumenti se nessun file e' cambiato"))
     cache.add_argument("--no-cache", dest="cache", action="store_false")
-    s.add_argument("--timeout", type=int, help="secondi massimi per ogni strumento (default 1800)")
-    s.add_argument("--jobs", type=int, help="strumenti eseguiti in parallelo (default: fino a 4)")
-    s.add_argument("--top", type=int, default=10, help="risultati da mostrare nel terminale (default 10)")
+    s.add_argument("--timeout", type=int, help=tr("secondi massimi per ogni strumento (default 1800)"))
+    s.add_argument("--jobs", type=int, help=tr("strumenti eseguiti in parallelo (default: fino a 4)"))
+    s.add_argument("--top", type=int, default=10, help=tr("risultati da mostrare nel terminale (default 10)"))
     s.add_argument("--no-history", action="store_true",
-                   help="non registrare questa scansione in .tcv-history.jsonl")
+                   help=tr("non registrare questa scansione in .tcv-history.jsonl"))
     s.add_argument("--senza-percorsi", action="store_true",
-                   help="report da dare ad altri: senza i percorsi assoluti delle cartelle (root in report.json, "
-                        "originalUriBaseIds nel SARIF)")
+                   help=tr("report da dare ad altri: senza i percorsi assoluti delle cartelle (root in report.json, "
+                        "originalUriBaseIds nel SARIF)"))
     s.add_argument("--quiet", action="store_true")
-    s.add_argument("--verbose", action="store_true", help="mostra anche gli strumenti saltati")
+    s.add_argument("--verbose", action="store_true", help=tr("mostra anche gli strumenti saltati"))
     s.add_argument("--watch", action="store_true",
-                   help="resta acceso e riverifica i file man mano che cambiano (solo gli strumenti veloci e solo i "
-                        "file toccati; Ctrl+C per fermare)")
-    s.add_argument("--intervallo", type=float, help="con --watch: secondi tra un controllo e l'altro (default 2)")
+                   help=tr("resta acceso e riverifica i file man mano che cambiano (solo gli strumenti veloci e solo i "
+                        "file toccati; Ctrl+C per fermare)"))
+    s.add_argument("--intervallo", type=float, help=tr("con --watch: secondi tra un controllo e l'altro (default 2)"))
     s.set_defaults(func=cmd_scan)
 
-    sp = sub.add_parser("spiega", help="un risultato dell'ultima verifica spiegato in italiano semplice")
-    sp.add_argument("risultato", help="id del risultato (bastano i primi 8 caratteri)")
-    sp.add_argument("path", nargs="?", default=".", help="il progetto (default: la cartella corrente)")
+    sp = sub.add_parser("spiega", help=tr("un risultato dell'ultima verifica spiegato in italiano semplice"))
+    sp.add_argument("risultato", help=tr("id del risultato (bastano i primi 8 caratteri)"))
+    sp.add_argument("path", nargs="?", default=".", help=tr("il progetto (default: la cartella corrente)"))
     sp.set_defaults(func=cmd_spiega)
 
-    rg = sub.add_parser("regola", help="la pagina di una regola: cosa significa, esempio sbagliato e corretto")
-    rg.add_argument("regola", nargs="?", help="strumento/regola o solo la regola (es. B608); senza: l'elenco")
-    rg.add_argument("--strumento", help="nell'elenco: solo le regole di questo strumento")
-    rg.add_argument("--cerca", help="nell'elenco: parole da cercare")
+    rg = sub.add_parser("regola", help=tr("la pagina di una regola: cosa significa, esempio sbagliato e corretto"))
+    rg.add_argument("regola", nargs="?", help=tr("strumento/regola o solo la regola (es. B608); senza: l'elenco"))
+    rg.add_argument("--strumento", help=tr("nell'elenco: solo le regole di questo strumento"))
+    rg.add_argument("--cerca", help=tr("nell'elenco: parole da cercare"))
     rg.set_defaults(func=cmd_regola)
 
-    cf = sub.add_parser("confronta", help="verifica due versioni (tag, commit o cartelle) e dice cosa e' peggiorato "
-                                          "e cosa migliorato")
-    cf.add_argument("prima", help="tag, commit o ramo di partenza, oppure una cartella")
-    cf.add_argument("dopo", nargs="?", help="la versione da confrontare (default: HEAD)")
-    cf.add_argument("--path", default=".", help="il progetto (default: la cartella corrente)")
-    cf.add_argument("--only", help="solo questi strumenti, es. bandit,secrets")
-    cf.add_argument("--fidato", action="store_true", help="lascia girare gli strumenti che eseguono codice del progetto")
-    cf.add_argument("--out", help="cartella del confronto (default: <path>/tcv-report)")
+    cf = sub.add_parser("confronta", help=tr("verifica due versioni (tag, commit o cartelle) e dice cosa e' peggiorato "
+                                          "e cosa migliorato"))
+    cf.add_argument("prima", help=tr("tag, commit o ramo di partenza, oppure una cartella"))
+    cf.add_argument("dopo", nargs="?", help=tr("la versione da confrontare (default: HEAD)"))
+    cf.add_argument("--path", default=".", help=tr("il progetto (default: la cartella corrente)"))
+    cf.add_argument("--only", help=tr("solo questi strumenti, es. bandit,secrets"))
+    cf.add_argument("--fidato", action="store_true", help=tr("lascia girare gli strumenti che eseguono codice del progetto"))
+    cf.add_argument("--out", help=tr("cartella del confronto (default: <path>/tcv-report)"))
     cf.set_defaults(func=cmd_confronta)
 
-    nt = sub.add_parser("notifiche", help="notifica su Telegram dei problemi gravi nuovi (solo se configurata)")
+    nt = sub.add_parser("notifiche", help=tr("notifica su Telegram dei problemi gravi nuovi (solo se configurata)"))
     nts = nt.add_subparsers(dest="notifiche_command")
-    nts.add_parser("mostra", help="se e' configurata (il token non si mostra)")
-    ntg = nts.add_parser("telegram", help="configura il bot e la chat")
-    ntg.add_argument("--chat", required=True, help="numero della chat o @canale")
-    ntg.add_argument("--token", help="token del bot (se manca, lo chiede senza mostrarlo)")
-    for nome, aiuto in (("accendi", "riaccende le notifiche"), ("spegni", "spegne le notifiche (la configurazione "
-                                                                          "resta)"),
-                        ("togli", "cancella la configurazione"), ("prova", "manda un messaggio di prova")):
+    nts.add_parser("mostra", help=tr("se e' configurata (il token non si mostra)"))
+    ntg = nts.add_parser("telegram", help=tr("configura il bot e la chat"))
+    ntg.add_argument("--chat", required=True, help=tr("numero della chat o @canale"))
+    ntg.add_argument("--token", help=tr("token del bot (se manca, lo chiede senza mostrarlo)"))
+    for nome, aiuto in (("accendi", tr("riaccende le notifiche")), ("spegni", tr("spegne le notifiche (la "
+                                                                                  "configurazione resta)")),
+                        ("togli", tr("cancella la configurazione")), ("prova", tr("manda un messaggio di prova"))):
         nts.add_parser(nome, help=aiuto)
     nt.set_defaults(func=cmd_notifiche)
 
-    v = sub.add_parser("verifica", help="tutto in un comando: strumenti mancanti, scansione, confronto, "
-                                        "revisione con Claude (con --claude) e i problemi da guardare")
+    v = sub.add_parser("verifica", help=tr("tutto in un comando: strumenti mancanti, scansione, confronto, "
+                                        "revisione con Claude (con --claude) e i problemi da guardare"))
     v.add_argument("path", nargs="?", default=".")
-    v.add_argument("--yes", action="store_true", help="installa gli strumenti mancanti senza chiedere")
-    v.add_argument("--no-installa", action="store_true", help="non proporre di installare gli strumenti mancanti")
+    v.add_argument("--yes", action="store_true", help=tr("installa gli strumenti mancanti senza chiedere"))
+    v.add_argument("--no-installa", action="store_true", help=tr("non proporre di installare gli strumenti mancanti"))
     v.add_argument("--claude", action="store_true",
-                   help="fa giudicare a Claude i risultati da rivedere (codice inviato ad Anthropic, costa)")
-    v.add_argument("--limit", type=int, default=30, help="con --claude: risultati al massimo (default 30)")
-    v.add_argument("--untrusted", action="store_true", help="progetto non fidato: non esegue il suo codice")
-    v.add_argument("--top", type=int, default=10, help="problemi da mostrare (default 10)")
+                   help=tr("fa giudicare a Claude i risultati da rivedere (codice inviato ad Anthropic, costa)"))
+    v.add_argument("--limit", type=int, default=30, help=tr("con --claude: risultati al massimo (default 30)"))
+    v.add_argument("--untrusted", action="store_true", help=tr("progetto non fidato: non esegue il suo codice"))
+    v.add_argument("--top", type=int, default=10, help=tr("problemi da mostrare (default 10)"))
     v.set_defaults(func=cmd_verifica)
 
-    fx = sub.add_parser("fix", help="corregge da solo cio' che ha una sola soluzione sicura (azioni GitHub, "
-                                    "requisiti e immagini Docker senza versione), dopo aver mostrato le modifiche")
+    fx = sub.add_parser("fix", help=tr("corregge da solo cio' che ha una sola soluzione sicura (azioni GitHub, "
+                                    "requisiti e immagini Docker senza versione), dopo aver mostrato le modifiche"))
     fx.add_argument("path", nargs="?", default=".")
-    fx.add_argument("--only", help="solo queste regole, separate da virgola (elenco: tcv describe correzioni.list)")
-    fx.add_argument("--yes", action="store_true", help="applica senza chiedere")
-    fx.add_argument("--dry-run", action="store_true", help="mostra le modifiche e non tocca niente")
-    fx.add_argument("--pr", action="store_true", help="le correzioni in un ramo nuovo con commit, push e pull request "
-                                                     "(serve una cartella senza modifiche non salvate)")
+    fx.add_argument("--only", help=tr("solo queste regole, separate da virgola (elenco: tcv describe correzioni.list)"))
+    fx.add_argument("--yes", action="store_true", help=tr("applica senza chiedere"))
+    fx.add_argument("--dry-run", action="store_true", help=tr("mostra le modifiche e non tocca niente"))
+    fx.add_argument("--pr", action="store_true", help=tr("le correzioni in un ramo nuovo con commit, push e pull request "
+                                                     "(serve una cartella senza modifiche non salvate)"))
     fx.add_argument("--ai", action="store_true",
-                    help="correzioni scritte da Claude per i problemi confermati o gravi, provate in una copia del "
-                         "progetto prima di proporle (manda il codice di quei file ad Anthropic; chiede conferma)")
-    fx.add_argument("--risultati", help="con --ai: solo questi risultati (id o inizio, separati da virgola)")
-    fx.add_argument("--limit", type=int, default=5, help="con --ai: problemi al massimo (default 5)")
+                    help=tr("correzioni scritte da Claude per i problemi confermati o gravi, provate in una copia del "
+                         "progetto prima di proporle (manda il codice di quei file ad Anthropic; chiede conferma)"))
+    fx.add_argument("--risultati", help=tr("con --ai: solo questi risultati (id o inizio, separati da virgola)"))
+    fx.add_argument("--limit", type=int, default=5, help=tr("con --ai: problemi al massimo (default 5)"))
     fx.add_argument("--collaudi", action="store_true",
-                    help="con --ai: lancia i collaudi del progetto nella copia, prima e dopo ogni correzione")
+                    help=tr("con --ai: lancia i collaudi del progetto nella copia, prima e dopo ogni correzione"))
     fx.add_argument("--untrusted", action="store_true",
-                    help="progetto non fidato: niente correzioni che eseguono il suo codice (clippy, eslint con la sua "
-                         "configurazione); con --ai la prova non esegue codice del progetto")
-    fx.add_argument("--model", help="con --ai: modello Claude (default claude-opus-5-6)")
-    fx.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="con --ai: default high")
+                    help=tr("progetto non fidato: niente correzioni che eseguono il suo codice (clippy, eslint con la sua "
+                         "configurazione); con --ai la prova non esegue codice del progetto"))
+    fx.add_argument("--model", help=tr("con --ai: modello Claude (default claude-opus-5-6)"))
+    fx.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help=tr("con --ai: default high"))
     fx.set_defaults(func=cmd_fix)
 
-    pg = sub.add_parser("progetti", help="tutti i progetti in un posto: elenco, verifica di tutti, cruscotto")
+    pg = sub.add_parser("progetti", help=tr("tutti i progetti in un posto: elenco, verifica di tutti, cruscotto"))
     pgs = pg.add_subparsers(dest="progetti_command", required=True)
-    pgs.add_parser("elenco", help="i progetti seguiti, dal piu' a rischio").set_defaults(func=cmd_progetti)
-    pa = pgs.add_parser("aggiungi", help="aggiunge una cartella o github:proprietario/nome")
+    pgs.add_parser("elenco", help=tr("i progetti seguiti, dal piu' a rischio")).set_defaults(func=cmd_progetti)
+    pa = pgs.add_parser("aggiungi", help=tr("aggiunge una cartella o github:proprietario/nome"))
     pa.add_argument("sorgente")
     pa.add_argument("--nome")
-    pa.add_argument("--untrusted", action="store_true", help="verificalo senza eseguire il suo codice")
+    pa.add_argument("--untrusted", action="store_true", help=tr("verificalo senza eseguire il suo codice"))
     pa.add_argument("--report-dentro", action="store_true",
-                    help="per una cartella: report e storico nel progetto (di solito stanno nella cartella di TCV)")
+                    help=tr("per una cartella: report e storico nel progetto (di solito stanno nella cartella di TCV)"))
     pa.set_defaults(func=cmd_progetti)
-    pt = pgs.add_parser("togli", help="toglie un progetto dall'elenco (i file restano)")
+    pt = pgs.add_parser("togli", help=tr("toglie un progetto dall'elenco (i file restano)"))
     pt.add_argument("progetto")
     pt.set_defaults(func=cmd_progetti)
-    for nome, aiuto in (("verifica", "verifica tutti i progetti (o uno) e aggiorna il cruscotto"),
-                        ("cruscotto", "riscrive il cruscotto dai report che ci sono")):
+    for nome, aiuto in (("verifica", tr("verifica tutti i progetti (o uno) e aggiorna il cruscotto")),
+                        ("cruscotto", tr("riscrive il cruscotto dai report che ci sono"))):
         px = pgs.add_parser(nome, help=aiuto)
         if nome == "verifica":
             px.add_argument("progetto", nargs="?")
             px.add_argument("--tutto", action="store_true",
-                            help="riverifica anche i progetti invariati (stesso commit, verificati da poco)")
-        px.add_argument("--apri", action="store_true", help="apre il cruscotto nel browser")
+                            help=tr("riverifica anche i progetti invariati (stesso commit, verificati da poco)"))
+        px.add_argument("--apri", action="store_true", help=tr("apre il cruscotto nel browser"))
         px.set_defaults(func=cmd_progetti)
-    pc = pgs.add_parser("cambia", help="famiglia, chat dei rapporti o nome di un progetto")
+    pc = pgs.add_parser("cambia", help=tr("famiglia, chat dei rapporti o nome di un progetto"))
     pc.add_argument("progetto")
-    pc.add_argument("--famiglia", help="nome della famiglia; - = nessuna; auto = dedotta dal nome")
-    pc.add_argument("--chat", help="la chat a cui inoltrare i suoi rapporti")
-    pc.add_argument("--nome", help="nome da mostrare")
+    pc.add_argument("--famiglia", help=tr("nome della famiglia; - = nessuna; auto = dedotta dal nome"))
+    pc.add_argument("--chat", help=tr("la chat a cui inoltrare i suoi rapporti"))
+    pc.add_argument("--nome", help=tr("nome da mostrare"))
     pc.set_defaults(func=cmd_progetti)
-    pgs.add_parser("famiglie", help="le famiglie di progetti con il punteggio d'insieme").set_defaults(func=cmd_progetti)
-    pn = pgs.add_parser("notte", help="il giro di ogni notte: verifica tutti i progetti, riprende quello rimasto a meta'")
-    pn.add_argument("--tutto", action="store_true", help="rifa' anche un giro finito da poco")
+    pgs.add_parser("famiglie", help=tr("le famiglie di progetti con il punteggio d'insieme")).set_defaults(func=cmd_progetti)
+    pn = pgs.add_parser("notte", help=tr("il giro di ogni notte: verifica tutti i progetti, riprende quello rimasto a meta'"))
+    pn.add_argument("--tutto", action="store_true", help=tr("rifa' anche un giro finito da poco"))
     pn.set_defaults(func=cmd_progetti)
-    pp = pgs.add_parser("pianifica", help="crea o toglie l'attivita' di Windows che lancia il giro ogni notte")
-    pp.add_argument("--ora", help="HH:MM (default 03:00)")
-    pp.add_argument("--togli", action="store_true", help="toglie l'attivita'")
-    pp.add_argument("--prova", action="store_true", help="mostra il comando che lancerebbe e non cambia niente")
+    pp = pgs.add_parser("pianifica", help=tr("crea o toglie l'attivita' di Windows che lancia il giro ogni notte"))
+    pp.add_argument("--ora", help=tr("HH:MM (default 03:00)"))
+    pp.add_argument("--togli", action="store_true", help=tr("toglie l'attivita'"))
+    pp.add_argument("--prova", action="store_true", help=tr("mostra il comando che lancerebbe e non cambia niente"))
     pp.set_defaults(func=cmd_progetti)
-    pgs.add_parser("settimanale", help="scrive adesso il rapporto della settimana").set_defaults(func=cmd_progetti)
-    pgs.add_parser("rapporti", help="i rapporti pronti da inoltrare alle chat dei progetti").set_defaults(
+    pgs.add_parser("settimanale", help=tr("scrive adesso il rapporto della settimana")).set_defaults(func=cmd_progetti)
+    pgs.add_parser("rapporti", help=tr("i rapporti pronti da inoltrare alle chat dei progetti")).set_defaults(
         func=cmd_progetti)
 
-    cl = sub.add_parser("claude", help="rende TCV usabile da Claude Code in ogni sessione (skill the-code-verifier)")
+    cl = sub.add_parser("claude", help=tr("rende TCV usabile da Claude Code in ogni sessione (skill the-code-verifier)"))
     cls = cl.add_subparsers(dest="claude_command", required=True)
-    cls.add_parser("installa", help="copia la skill nelle skill di Claude Code dell'utente").set_defaults(func=cmd_claude)
-    cls.add_parser("togli", help="toglie la skill").set_defaults(func=cmd_claude)
-    cls.add_parser("mostra", help="stampa la skill che verrebbe installata").set_defaults(func=cmd_claude)
+    cls.add_parser("installa", help=tr("copia la skill nelle skill di Claude Code dell'utente")).set_defaults(func=cmd_claude)
+    cls.add_parser("togli", help=tr("toglie la skill")).set_defaults(func=cmd_claude)
+    cls.add_parser("mostra", help=tr("stampa la skill che verrebbe installata")).set_defaults(func=cmd_claude)
 
-    ci_p = sub.add_parser("ci", help="TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)")
+    ci_p = sub.add_parser("ci", help=tr("TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)"))
     cis = ci_p.add_subparsers(dest="ci_command", required=True)
-    ci_i = cis.add_parser("installa", help="scrive o aggiorna .github/workflows/tcv.yml")
+    ci_i = cis.add_parser("installa", help=tr("scrive o aggiorna .github/workflows/tcv.yml"))
     ci_i.add_argument("path", nargs="?", default=".")
     ci_i.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
-                      help="gravita' di sicurezza che fa fallire il job (default: mai)")
-    ci_i.add_argument("--runner", help="github (default), self-hosted o etichette separate da virgola")
-    ci_i.add_argument("--riutilizzabile", action="store_true", help="chiama il workflow riutilizzabile di TCV")
+                      help=tr("gravita' di sicurezza che fa fallire il job (default: mai)"))
+    ci_i.add_argument("--runner", help=tr("github (default), self-hosted o etichette separate da virgola"))
+    ci_i.add_argument("--riutilizzabile", action="store_true", help=tr("chiama il workflow riutilizzabile di TCV"))
     ci_i.set_defaults(func=cmd_ci)
-    ci_d = cis.add_parser("dependabot", help="scrive .github/dependabot.yml per gli ecosistemi del progetto")
+    ci_d = cis.add_parser("dependabot", help=tr("scrive .github/dependabot.yml per gli ecosistemi del progetto"))
     ci_d.add_argument("path", nargs="?", default=".")
     ci_d.set_defaults(func=cmd_ci)
-    ci_l = cis.add_parser("leggi", help="dice se c'e' e di che versione e'")
+    ci_l = cis.add_parser("leggi", help=tr("dice se c'e' e di che versione e'"))
     ci_l.add_argument("path", nargs="?", default=".")
     ci_l.set_defaults(func=cmd_ci)
 
-    da = sub.add_parser("dast", help="prova dal vivo un sito o un'app web con ZAP baseline (passiva, serve Docker); "
-                                     "gli avvisi entrano nel report")
-    da.add_argument("indirizzo", help="es. http://localhost:3000 (solo siti propri)")
-    da.add_argument("--progetto", default=".", help="cartella del progetto, dove sta tcv-report (default: .)")
-    da.add_argument("--minuti", type=int, default=1, help="minuti di visita delle pagine (default 1)")
-    da.add_argument("--mostra", action="store_true", help="mostra il comando docker senza lanciarlo")
+    da = sub.add_parser("dast", help=tr("prova dal vivo un sito o un'app web con ZAP baseline (passiva, serve Docker); "
+                                     "gli avvisi entrano nel report"))
+    da.add_argument("indirizzo", help=tr("es. http://localhost:3000 (solo siti propri)"))
+    da.add_argument("--progetto", default=".", help=tr("cartella del progetto, dove sta tcv-report (default: .)"))
+    da.add_argument("--minuti", type=int, default=1, help=tr("minuti di visita delle pagine (default 1)"))
+    da.add_argument("--mostra", action="store_true", help=tr("mostra il comando docker senza lanciarlo"))
     da.set_defaults(func=cmd_dast)
 
-    fz = sub.add_parser("fuzz", help="prova una funzione Python di lettura dati con atheris (esegue il codice "
-                                     "del progetto; non su Windows)")
-    fz.add_argument("funzione", help="modulo:funzione, es. mioprogetto.lettore:leggi")
-    fz.add_argument("--progetto", default=".", help="cartella del progetto (default: .)")
-    fz.add_argument("--secondi", type=int, default=60, help="durata della prova (default 60)")
-    fz.add_argument("--ingresso", choices=["testo", "bytes"], default="testo", help="cosa riceve la funzione")
-    fz.add_argument("--attese", help="eccezioni previste per un dato sbagliato (default ValueError)")
-    fz.add_argument("--mostra", action="store_true", help="mostra il comando senza lanciarlo")
+    fz = sub.add_parser("fuzz", help=tr("prova una funzione Python di lettura dati con atheris (esegue il codice "
+                                     "del progetto; non su Windows)"))
+    fz.add_argument("funzione", help=tr("modulo:funzione, es. mioprogetto.lettore:leggi"))
+    fz.add_argument("--progetto", default=".", help=tr("cartella del progetto (default: .)"))
+    fz.add_argument("--secondi", type=int, default=60, help=tr("durata della prova (default 60)"))
+    fz.add_argument("--ingresso", choices=["testo", "bytes"], default="testo", help=tr("cosa riceve la funzione"))
+    fz.add_argument("--attese", help=tr("eccezioni previste per un dato sbagliato (default ValueError)"))
+    fz.add_argument("--mostra", action="store_true", help=tr("mostra il comando senza lanciarlo"))
     fz.set_defaults(func=cmd_fuzz)
 
-    ap = sub.add_parser("api", help="prova un'API gia' avviata dal suo schema OpenAPI con Schemathesis (le richieste "
-                                    "possono scrivere dati: solo app proprie in prova)")
-    ap.add_argument("schema", help="indirizzo dello schema (es. http://127.0.0.1:8000/openapi.json) o file nel progetto")
-    ap.add_argument("--indirizzo", help="indirizzo dell'API, se lo schema e' un file")
-    ap.add_argument("--progetto", default=".", help="cartella del progetto (default: .)")
-    ap.add_argument("--esempi", type=int, default=50, help="richieste per operazione (default 50)")
-    ap.add_argument("--minuti", type=int, default=5, help="tempo massimo (default 5)")
-    ap.add_argument("--remoto", action="store_true", help="permette un indirizzo che non e' questo computer")
+    ap = sub.add_parser("api", help=tr("prova un'API gia' avviata dal suo schema OpenAPI con Schemathesis (le richieste "
+                                    "possono scrivere dati: solo app proprie in prova)"))
+    ap.add_argument("schema", help=tr("indirizzo dello schema (es. http://127.0.0.1:8000/openapi.json) o file nel progetto"))
+    ap.add_argument("--indirizzo", help=tr("indirizzo dell'API, se lo schema e' un file"))
+    ap.add_argument("--progetto", default=".", help=tr("cartella del progetto (default: .)"))
+    ap.add_argument("--esempi", type=int, default=50, help=tr("richieste per operazione (default 50)"))
+    ap.add_argument("--minuti", type=int, default=5, help=tr("tempo massimo (default 5)"))
+    ap.add_argument("--remoto", action="store_true", help=tr("permette un indirizzo che non e' questo computer"))
     ap.add_argument("--solo-lettura", action="store_true",
-                    help="solo richieste GET: nessuna prova puo' creare, cambiare o cancellare dati")
-    ap.add_argument("--mostra", action="store_true", help="mostra il comando senza lanciarlo")
+                    help=tr("solo richieste GET: nessuna prova puo' creare, cambiare o cancellare dati"))
+    ap.add_argument("--mostra", action="store_true", help=tr("mostra il comando senza lanciarlo"))
     ap.set_defaults(func=cmd_api)
 
-    rp = sub.add_parser("report", help="riscrive un report.json in altri formati, senza rifare la scansione")
-    rp.add_argument("input", help="report.json")
-    rp.add_argument("--format", help="formati: html, md, sarif, review, json, dashboard, vex (default: html,md)")
-    rp.add_argument("--out", help="cartella di output (default: quella del report.json)")
+    rp = sub.add_parser("report", help=tr("riscrive un report.json in altri formati, senza rifare la scansione"))
+    rp.add_argument("input", help=tr("report.json"))
+    rp.add_argument("--format", help=tr("formati: html, md, sarif, review, json, dashboard, vex (default: html,md)"))
+    rp.add_argument("--out", help=tr("cartella di output (default: quella del report.json)"))
     rp.set_defaults(func=cmd_report)
 
-    c = sub.add_parser("config", help="mostra la configurazione effettiva e le chiavi sconosciute")
+    c = sub.add_parser("config", help=tr("mostra la configurazione effettiva e le chiavi sconosciute"))
     c.add_argument("path", nargs="?", default=".")
     c.add_argument("--json", action="store_true")
     c.add_argument("--untrusted", action="store_true")
-    c.add_argument("--strict", action="store_true", help="esci con codice 1 se ci sono avvisi")
+    c.add_argument("--strict", action="store_true", help=tr("esci con codice 1 se ci sono avvisi"))
     c.set_defaults(func=cmd_config)
 
-    r = sub.add_parser("review", help="revisione assistita dei risultati")
+    r = sub.add_parser("review", help=tr("revisione assistita dei risultati"))
     rsub = r.add_subparsers(dest="review_command", required=True)
-    ra = rsub.add_parser("apply", help="salva nel progetto i verdetti di un file JSON")
-    ra.add_argument("verdicts", help="file JSON con la lista 'reviews'")
-    ra.add_argument("--project", default=".", help="cartella del progetto (default: .)")
+    ra = rsub.add_parser("apply", help=tr("salva nel progetto i verdetti di un file JSON"))
+    ra.add_argument("verdicts", help=tr("file JSON con la lista 'reviews'"))
+    ra.add_argument("--project", default=".", help=tr("cartella del progetto (default: .)"))
     ra.set_defaults(func=cmd_review_apply)
-    rv = rsub.add_parser("auto", help="chiede a Claude un verdetto per i risultati da rivedere (codice inviato "
-                                      "ad Anthropic; serve ANTHROPIC_API_KEY)")
-    rv.add_argument("project", nargs="?", default=".", help="cartella del progetto (default: .)")
-    rv.add_argument("--limit", type=int, default=30, help="risultati al massimo, dai piu' urgenti (0 = tutti)")
+    rv = rsub.add_parser("auto", help=tr("chiede a Claude un verdetto per i risultati da rivedere (codice inviato "
+                                      "ad Anthropic; serve ANTHROPIC_API_KEY)"))
+    rv.add_argument("project", nargs="?", default=".", help=tr("cartella del progetto (default: .)"))
+    rv.add_argument("--limit", type=int, default=30, help=tr("risultati al massimo, dai piu' urgenti (0 = tutti)"))
     rv.add_argument("--min-severity", default="medium", choices=[v.value for v in Severity],
-                    help="gravita' minima (default medium)")
-    rv.add_argument("--tool", help="solo i risultati di questo strumento")
-    rv.add_argument("--path-prefix", help="solo i file che cominciano cosi', es. src/")
-    rv.add_argument("--nuovi", action="store_true", help="solo i risultati nuovi rispetto alla scansione prima")
+                    help=tr("gravita' minima (default medium)"))
+    rv.add_argument("--tool", help=tr("solo i risultati di questo strumento"))
+    rv.add_argument("--path-prefix", help=tr("solo i file che cominciano cosi', es. src/"))
+    rv.add_argument("--nuovi", action="store_true", help=tr("solo i risultati nuovi rispetto alla scansione prima"))
     rv.add_argument("--batch", action="store_true",
-                    help="Batch API: meta' prezzo, risposte entro 24 ore (rilanciare il comando per ritirarle)")
+                    help=tr("Batch API: meta' prezzo, risposte entro 24 ore (rilanciare il comando per ritirarle)"))
     rv.add_argument("--attendi", type=int, default=0, metavar="MINUTI",
-                    help="con --batch: minuti massimi da aspettare le risposte")
-    rv.add_argument("--model", help="modello Claude (default claude-opus-5-6)")
+                    help=tr("con --batch: minuti massimi da aspettare le risposte"))
+    rv.add_argument("--model", help=tr("modello Claude (default claude-opus-5-6)"))
     rv.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
-    rv.add_argument("--jobs", type=int, default=4, help="richieste contemporanee")
-    rv.add_argument("--estimate", action="store_true", help="mostra cosa verrebbe inviato e il costo stimato")
+    rv.add_argument("--jobs", type=int, default=4, help=tr("richieste contemporanee"))
+    rv.add_argument("--estimate", action="store_true", help=tr("mostra cosa verrebbe inviato e il costo stimato"))
     rv.set_defaults(func=cmd_review_auto)
 
-    ch = sub.add_parser("chiedi", help="una domanda in italiano sui risultati, con la risposta di Claude (dati del "
-                                       "report inviati ad Anthropic; serve ANTHROPIC_API_KEY)")
-    ch.add_argument("domanda", help="es. \"quali problemi gravi ci sono nei file di rete?\"")
-    ch.add_argument("--progetto", default=".", help="cartella del progetto (default: .)")
-    ch.add_argument("--model", help="modello Claude (default claude-opus-5-6)")
-    ch.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="default medium")
-    ch.add_argument("--estimate", action="store_true", help="dice quanto costerebbe, senza inviare niente")
+    ch = sub.add_parser("chiedi", help=tr("una domanda in italiano sui risultati, con la risposta di Claude (dati del "
+                                       "report inviati ad Anthropic; serve ANTHROPIC_API_KEY)"))
+    ch.add_argument("domanda", help=tr("es. \"quali problemi gravi ci sono nei file di rete?\""))
+    ch.add_argument("--progetto", default=".", help=tr("cartella del progetto (default: .)"))
+    ch.add_argument("--model", help=tr("modello Claude (default claude-opus-5-6)"))
+    ch.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help=tr("default medium"))
+    ch.add_argument("--estimate", action="store_true", help=tr("dice quanto costerebbe, senza inviare niente"))
     ch.set_defaults(func=cmd_chiedi)
 
-    st = sub.add_parser("setup", help="installa gli strumenti mancanti (chiede conferma per ognuno)")
-    st.add_argument("--only", help="solo questi strumenti, es. gitleaks,trivy")
-    st.add_argument("--yes", action="store_true", help="installa senza chiedere conferma")
-    st.add_argument("--dry-run", action="store_true", help="mostra i comandi senza eseguirli")
+    st = sub.add_parser("setup", help=tr("installa gli strumenti mancanti (chiede conferma per ognuno)"))
+    st.add_argument("--only", help=tr("solo questi strumenti, es. gitleaks,trivy"))
+    st.add_argument("--yes", action="store_true", help=tr("installa senza chiedere conferma"))
+    st.add_argument("--dry-run", action="store_true", help=tr("mostra i comandi senza eseguirli"))
     st.add_argument("--aggiorna", action="store_true",
-                    help="aggiorna gli strumenti scaricati da TCV che hanno una versione nuova")
+                    help=tr("aggiorna gli strumenti scaricati da TCV che hanno una versione nuova"))
     st.set_defaults(func=cmd_setup)
 
-    at = sub.add_parser("attestato", help="attestato di verifica da stampare (dall'ultima verifica)")
+    at = sub.add_parser("attestato", help=tr("attestato di verifica da stampare (dall'ultima verifica)"))
     at.add_argument("path", nargs="?", default=".")
-    at.add_argument("--nome", help="nome del programma da mostrare")
+    at.add_argument("--nome", help=tr("nome del programma da mostrare"))
     at.set_defaults(func=cmd_attestato)
 
-    dt = sub.add_parser("dottore", help="controlla che TCV sia a posto: cartelle, strumenti, impronte, versione")
-    dt.add_argument("--rete", action="store_true", help="controlla anche le versioni nuove (usa la rete)")
+    dt = sub.add_parser("dottore", help=tr("controlla che TCV sia a posto: cartelle, strumenti, impronte, versione"))
+    dt.add_argument("--rete", action="store_true", help=tr("controlla anche le versioni nuove (usa la rete)"))
     dt.set_defaults(func=cmd_dottore)
 
-    fn = sub.add_parser("finestra", help="apre la finestra (cruscotto, verifica, risultati, correzioni, "
-                                         "impostazioni): fa gli stessi comandi del terminale")
+    fn = sub.add_parser("finestra", help=tr("apre la finestra (cruscotto, verifica, risultati, correzioni, "
+                                         "impostazioni): fa gli stessi comandi del terminale"))
     fn.add_argument("--menu-start", action="store_true",
-                    help="mette \"THE CODE VERIFIER\" nel menu Start di Windows (un collegamento alla finestra)")
+                    help=tr("mette \"THE CODE VERIFIER\" nel menu Start di Windows (un collegamento alla finestra)"))
     fn.add_argument("--cartella", help=argparse.SUPPRESS)  # per i collaudi: dove scrivere il collegamento
-    fn.add_argument("--attendi", action="store_true", help="resta in attesa finche' la finestra non si chiude")
+    fn.add_argument("--attendi", action="store_true", help=tr("resta in attesa finche' la finestra non si chiude"))
     fn.set_defaults(func=cmd_finestra)
 
-    d = sub.add_parser("dashboard", help="grafico dell'andamento delle scansioni registrate")
+    d = sub.add_parser("dashboard", help=tr("grafico dell'andamento delle scansioni registrate"))
     d.add_argument("path", nargs="?", default=".")
-    d.add_argument("--out", help="cartella di output (default: <path>/tcv-report)")
+    d.add_argument("--out", help=tr("cartella di output (default: <path>/tcv-report)"))
     d.set_defaults(func=cmd_dashboard)
 
-    h = sub.add_parser("hook", help="hook Git che blocca i commit con nuovi problemi di sicurezza")
+    h = sub.add_parser("hook", help=tr("hook Git che blocca i commit con nuovi problemi di sicurezza"))
     hsub = h.add_subparsers(dest="hook_command", required=True)
     hi = hsub.add_parser("install")
     hi.add_argument("path", nargs="?", default=".")
     hi.add_argument("--fail-on", default="high", choices=[v.value for v in Severity])
-    hi.add_argument("--force", action="store_true", help="sostituisce un hook pre-commit esistente")
+    hi.add_argument("--force", action="store_true", help=tr("sostituisce un hook pre-commit esistente"))
     hi.set_defaults(func=cmd_hook)
     hu = hsub.add_parser("uninstall")
     hu.add_argument("path", nargs="?", default=".")
     hu.set_defaults(func=cmd_hook)
 
-    i = sub.add_parser("init", help="crea un .tcv.toml di esempio nel progetto")
+    i = sub.add_parser("init", help=tr("crea un .tcv.toml di esempio nel progetto"))
     i.add_argument("path", nargs="?", default=".")
     i.add_argument("--force", action="store_true")
     i.set_defaults(func=cmd_init)

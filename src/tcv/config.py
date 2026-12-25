@@ -39,6 +39,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tcv.lingua import N_, inglese, tr
+
 CONFIG_FILENAME = ".tcv.toml"
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 FORNITORI_AI = ("anthropic", "locale")
@@ -83,24 +85,25 @@ TOP_LEVEL = {"extends"}
 SLA_PREDEFINITI = {"critical": 7, "high": 30, "medium": 90, "low": 180}
 MAX_BASI = 5  # extends uno dentro l'altro al massimo
 
-# Environment variables: name -> (description, kind). Empty values are ignored.
+# Environment variables: name -> (description, kind). Empty values are ignored. Descrizione: tr() dove si mostra.
 ENV_VARS = {
-    "TCV_FAIL_ON": ("soglia del gate: critical, high, medium, low, info o none", "severity"),
-    "TCV_ONLY_NEW": ("con --baseline il gate considera solo i problemi nuovi", "bool"),
-    "TCV_FAIL_ON_TOOL_ERROR": ("esce con codice 3 se uno strumento fallisce", "bool"),
-    "TCV_FAIL_ON_SLA": ("esce con codice 1 se un problema di sicurezza e' fuori SLA", "bool"),
-    "TCV_JOBS": ("strumenti eseguiti in parallelo", "int"),
-    "TCV_TIMEOUT": ("secondi massimi per ogni strumento", "int"),
-    "TCV_CACHE": ("riusa i risultati degli strumenti se il progetto non e' cambiato (predefinito: si')", "bool"),
-    "TCV_TS_DIPENDENZE": ("installa: per tsc installa le dipendenze del progetto (senza script) se mancano", "str"),
-    "TCV_REGOLE_INCLUSE": ("Opengrep solo con le regole di TCV, senza scaricare quelle del registro (piu' veloce)", "bool"),
-    "TCV_UNTRUSTED": ("progetto non fidato: non esegue il codice del progetto", "bool"),
-    "TCV_EXCLUDE": ("cartelle o glob in piu' da escludere, separati da virgola", "list"),
-    "TCV_DISABLE": ("strumenti in piu' da non eseguire, separati da virgola", "list"),
+    "TCV_FAIL_ON": (N_("soglia del gate: critical, high, medium, low, info o none"), "severity"),
+    "TCV_ONLY_NEW": (N_("con --baseline il gate considera solo i problemi nuovi"), "bool"),
+    "TCV_FAIL_ON_TOOL_ERROR": (N_("esce con codice 3 se uno strumento fallisce"), "bool"),
+    "TCV_FAIL_ON_SLA": (N_("esce con codice 1 se un problema di sicurezza e' fuori SLA"), "bool"),
+    "TCV_JOBS": (N_("strumenti eseguiti in parallelo"), "int"),
+    "TCV_TIMEOUT": (N_("secondi massimi per ogni strumento"), "int"),
+    "TCV_CACHE": (N_("riusa i risultati degli strumenti se il progetto non e' cambiato (predefinito: si')"), "bool"),
+    "TCV_TS_DIPENDENZE": (N_("installa: per tsc installa le dipendenze del progetto (senza script) se mancano"), "str"),
+    "TCV_REGOLE_INCLUSE": (N_("Opengrep solo con le regole di TCV, senza scaricare quelle del registro (piu' veloce)"), "bool"),
+    "TCV_UNTRUSTED": (N_("progetto non fidato: non esegue il codice del progetto"), "bool"),
+    "TCV_EXCLUDE": (N_("cartelle o glob in piu' da escludere, separati da virgola"), "list"),
+    "TCV_DISABLE": (N_("strumenti in piu' da non eseguire, separati da virgola"), "list"),
 }
 
 
-TEMPLATE = """# Configurazione di THE CODE VERIFIER per questo progetto.
+# Il modello di `tcv init` (settings.crea): `config.TEMPLATE` lo da' nella lingua in uso (vedi __getattr__).
+_TEMPLATE_IT = """# Configurazione di THE CODE VERIFIER per questo progetto.
 # Tutte le sezioni sono facoltative. Una chiave sconosciuta viene segnalata, non bloccata.
 
 # Una configurazione comune da cui partire (questa vale sopra: le soppressioni si sommano). Un percorso, oppure
@@ -239,6 +242,156 @@ days = 180
 # fino_alla_correzione = true
 """
 
+_TEMPLATE_EN = """# THE CODE VERIFIER configuration for this project.
+# Every section is optional. An unknown key is reported, not rejected.
+
+# A shared configuration to start from (this file applies on top of it: suppressions add up). A path, or
+# "tcv:name" for basi/name.tcv.toml in the TCV folder. It goes before any [section].
+# extends = "../shared.tcv.toml"
+
+[scan]
+# Folders (with a trailing /) or globs not to analyze.
+exclude = []
+# Tools not to run, e.g. ["ruff", "checkov"]. Full list: tcv tools
+disable = []
+# Maximum seconds for each tool.
+# timeout = 1800
+
+[semgrep]
+# Extra Opengrep/Semgrep rules (registry or local files). Default: ["p/default"]
+# config = ["p/python", "rules/ours.yml"]
+# Rules bundled with THE CODE VERIFIER (taint analysis for Python).
+bundled_rules = true
+
+[gate]
+# Severity that makes `tcv scan` exit with code 1 (useful in CI): critical, high, medium, low, info
+# fail_on = "high"
+# With --baseline, only count new problems.
+only_new = false
+# Exit with code 3 if a tool fails to run (incomplete coverage).
+fail_on_tool_error = false
+# Exit with code 1 if a security problem is past its deadline ([sla]).
+# fail_on_sla = true
+# Tools that must run: if one is missing or fails, exit code 3.
+# require = ["gitleaks", "zizmor"]
+
+[sla]
+# Days to fix a security problem from the first time it shows up; after that the report and the dashboard
+# mark it "past SLA". 0 = no deadline for that severity. The gate fails only with fail_on_sla.
+# critical = 7
+# high = 30
+# medium = 90
+# low = 180
+# Telegram reminder the day before the deadline (only if notifications are configured).
+# avvisa = true
+
+[severita]
+# Severity changed for a rule: "tool/rule", "rule" or "tool/*". A note stays on the finding.
+# "ruff/E501" = "info"
+
+[complexity]
+# Python functions with a higher cyclomatic complexity are reported.
+threshold = 15
+
+[types]
+# mypy also checks functions without type annotations (more errors found).
+check_untyped = true
+# pyright (sees errors mypy does not) even if the project does not configure it (pyrightconfig.json, [tool.pyright]).
+# pyright = false
+
+[dependencies]
+# Ask PyPI and npm about abandoned, yanked or deprecated packages (needs the network).
+online = false
+# Licenses of packages that are not installed, asked to deps.dev (names and versions only, as osv-scanner does).
+# licenze_online = true
+
+[trufflehog]
+# Verified secrets: trufflehog asks the services (GitHub, AWS, Slack...) whether the secrets it found still
+# work. It sends them the secrets: off by default, never with --untrusted.
+# enabled = true
+
+[gitleaks]
+# For a secret already pushed to the remote, ask GitHub (authenticated gh, only the owner/repo name) whether the
+# repository is public: if so the key must be revoked right away. Never with --untrusted.
+# online = true
+
+[trivy]
+# Docker images already built, to analyze with trivy image (system and library packages inside the
+# image). Needs Docker; without it, TCV says so and carries on.
+# immagini = ["my-app:latest"]
+
+[cache]
+# Reuse the tools' results if no project file has changed (the key covers the content of every file, the
+# tool version and the settings). On by default.
+enabled = true
+# ttl_hours = 24
+
+[tests]
+# Run the project's tests (pytest) with coverage: failing tests and complex functions never run by the
+# tests become findings. WARNING: the tests run the project's code (e.g. calls to brokers or APIs): enable
+# only if they are safe.
+enabled = false
+# command = ["pytest", "-q", "tests/unit"]   # default: pytest -q
+# timeout = 1800
+
+[mutation]
+# Mutation testing (mutmut for Python, Stryker for JavaScript/TypeScript): changes the code in small steps and
+# checks whether the tests notice. It runs the project's tests many times: slow, and only if they are safe.
+enabled = false
+# timeout = 3600
+
+[links]
+# lychee also checks links to the internet in the documentation (without it: only local files and anchors).
+online = false
+
+[todo]
+# TODO, FIXME, XXX and HACK older than this many days (date from git blame) are reported.
+days = 180
+
+[contesto]
+# Where the program runs: "internet" (reachable from the network) or "locale" (only on this computer). With
+# "locale", dependency advisories that can only be exploited over the network drop one step, with the reason.
+# esposto = "locale"
+
+[ambiente]
+# The tools that are launched (and the tests, build.rs scripts, plugins) do not receive variables with secret-like
+# names (*TOKEN*, *SECRET*, *PASSWORD*, *_KEY, AWS_*, DATABASE_URL...). The ones the project's tests need are
+# named here; never with --untrusted.
+# passa = ["DATABASE_URL"]
+
+[ai]
+# Who writes the AI verdicts and fixes: "anthropic" (Claude, the default) or "locale", a model on this PC with
+# a server compatible with the OpenAI API (llama-server): no code leaves the computer, zero cost.
+# fornitore = "locale"
+# indirizzo = "http://127.0.0.1:8091/v1"
+# modello = "Qwen3.5-9B"
+# Only addresses of this PC (127.0.0.1, localhost, ::1); false for a server on another computer (never with
+# --untrusted).
+# solo_locale = true
+
+# Example suppression: the reason is required and shows up in the report.
+# [[suppress]]
+# rule = "B608"
+# path = "src/db.py"
+# reason = "column names come from a fixed list; values are passed as ?"
+# For a vulnerable dependency with no fixed version: the suppression lapses when the fix is released.
+# [[suppress]]
+# rule = "GHSA-xxxx-xxxx-xxxx"
+# reason = "no fixed version; the affected function is not used"
+# fino_alla_correzione = true
+"""
+
+
+def modello() -> str:
+    """Il .tcv.toml di esempio nella lingua in uso (stesse chiavi, commenti tradotti)."""
+    return _TEMPLATE_EN if inglese() else _TEMPLATE_IT
+
+
+def __getattr__(nome: str):
+    if nome == "TEMPLATE":
+        return modello()
+    raise AttributeError(f"module {__name__!r} has no attribute {nome!r}")
+
 
 @dataclass
 class Suppression:
@@ -362,17 +515,20 @@ class Config:
 
 def _suggest(word: str, options) -> str:
     near = difflib.get_close_matches(word, sorted(options), n=1)
-    return f" (forse '{near[0]}'?)" if near else ""
+    return tr(" (forse '{nome}'?)", nome=near[0]) if near else ""
 
 
-def _unknown_keys(data: dict) -> list[str]:
+def _unknown_keys(data: dict, senza_plugin: bool = False) -> list[str]:
+    """Sezioni e chiavi sconosciute; con `senza_plugin` non guarda le chiavi di [[plugin]]."""
     out = []
     for section, body in data.items():
         if section in TOP_LEVEL or section == "severita":
             continue
         if section not in KNOWN_KEYS:
-            out.append(f"{CONFIG_FILENAME}: sezione sconosciuta [{section}], ignorata"
+            out.append(tr("{file}: sezione sconosciuta [{sezione}], ignorata", file=CONFIG_FILENAME, sezione=section)
                        + _suggest(section, KNOWN_KEYS))
+            continue
+        if senza_plugin and section == "plugin":
             continue
         items = body if isinstance(body, list) else [body]
         for item in items:
@@ -380,20 +536,20 @@ def _unknown_keys(data: dict) -> list[str]:
                 continue
             for key in item:
                 if key not in KNOWN_KEYS[section]:
-                    out.append(f"{CONFIG_FILENAME}: chiave sconosciuta [{section}].{key}, ignorata"
-                               + _suggest(key, KNOWN_KEYS[section]))
+                    out.append(tr("{file}: chiave sconosciuta [{sezione}].{chiave}, ignorata", file=CONFIG_FILENAME,
+                                  sezione=section, chiave=key) + _suggest(key, KNOWN_KEYS[section]))
     return out
 
 
 def _int(value, what: str, lo: int, hi: int) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        raise ValueError(f"{what} deve essere un numero intero tra {lo} e {hi}")
+        raise ValueError(tr("{what} deve essere un numero intero tra {lo} e {hi}", what=what, lo=lo, hi=hi))
     try:
         n = int(value)
     except ValueError:
-        raise ValueError(f"{what} deve essere un numero intero tra {lo} e {hi}") from None
+        raise ValueError(tr("{what} deve essere un numero intero tra {lo} e {hi}", what=what, lo=lo, hi=hi)) from None
     if not lo <= n <= hi:
-        raise ValueError(f"{what} deve essere un numero intero tra {lo} e {hi}")
+        raise ValueError(tr("{what} deve essere un numero intero tra {lo} e {hi}", what=what, lo=lo, hi=hi))
     return n
 
 
@@ -401,7 +557,7 @@ def _str_list(value, what: str) -> list[str]:
     if isinstance(value, str):
         return [value]
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise ValueError(f"{what} deve essere una lista di testi")
+        raise ValueError(tr("{what} deve essere una lista di testi", what=what))
     return list(value)
 
 
@@ -411,18 +567,18 @@ def _immagini(value, what: str) -> list[str]:
     nomi = _str_list(value, what)
     for n in nomi:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}", n):
-            raise ValueError(f"{what}: {n!r} non e' il nome di un'immagine Docker")
+            raise ValueError(tr("{what}: {n!r} non e' il nome di un'immagine Docker", what=what, n=n))
     return nomi
 
 
 def read_toml(path: Path) -> dict:
     if path.stat().st_size > MAX_CONFIG_BYTES:
-        raise ValueError(f"{path.name}: file troppo grande")
+        raise ValueError(tr("{name}: file troppo grande", name=path.name))
     with path.open("rb") as fh:
         try:
             return tomllib.load(fh)
         except tomllib.TOMLDecodeError as exc:
-            raise ValueError(f"{path.name} non valido: {exc}") from exc
+            raise ValueError(tr("{name} non valido: {exc}", name=path.name, exc=exc)) from exc
 
 
 # ---------------------------------------------------------------- da dove si legge la configurazione
@@ -441,7 +597,7 @@ class Fonte:
             if not self.percorso.is_file():
                 return None
             if self.percorso.stat().st_size > MAX_CONFIG_BYTES:
-                raise ValueError(f"{self.percorso.name}: file troppo grande")
+                raise ValueError(tr("{name}: file troppo grande", name=self.percorso.name))
             return self.percorso.read_text(encoding="utf-8")
         return testo_in_git(self.cartella or Path("."), self.rif, self.percorso.as_posix())
 
@@ -451,7 +607,7 @@ class Fonte:
         if valore.startswith("tcv:"):
             nome = valore[4:]
             if not re.fullmatch(r"[\w.-]{1,80}", nome) or nome.startswith("."):
-                raise ValueError(f"extends: {valore!r}: dopo tcv: va il nome di una base (lettere, cifre, . _ -)")
+                raise ValueError(tr("extends: {valore!r}: dopo tcv: va il nome di una base (lettere, cifre, . _ -)", valore=valore))
             return Fonte(cartella_basi() / f"{nome}.tcv.toml")
         p = Path(valore).expanduser()
         if p.is_absolute():
@@ -459,7 +615,7 @@ class Fonte:
         if self.rif is not None:  # nel riferimento: relativo alla cartella del file, senza uscire dal repository
             dentro = (self.percorso.parent / p).as_posix()
             if dentro.startswith("../") or "/../" in dentro:
-                raise ValueError(f"extends: {valore!r} esce dal repository")
+                raise ValueError(tr("extends: {valore!r} esce dal repository", valore=valore))
             return Fonte(Path(dentro), self.rif, self.cartella)
         return Fonte((self.percorso.parent / p).resolve())
 
@@ -474,16 +630,16 @@ def testo_in_git(cartella: Path, rif: str, percorso: str) -> str | None:
     from tcv.runner import run, which
     git = which("git")
     if not git:
-        raise ValueError("serve git per leggere la configurazione da un riferimento")
+        raise ValueError(tr("serve git per leggere la configurazione da un riferimento"))
     if not re.fullmatch(r"[\w./@{}^~+-]{1,200}", rif) or rif.startswith("-"):
-        raise ValueError(f"riferimento git non valido: {rif!r}")
+        raise ValueError(tr("riferimento git non valido: {rif!r}", rif=rif))
     if run([git, "rev-parse", "--verify", "--quiet", f"{rif}^{{commit}}"], cwd=cartella, timeout=60).returncode != 0:
-        raise ValueError(f"riferimento git sconosciuto: {rif}")
+        raise ValueError(tr("riferimento git sconosciuto: {rif}", rif=rif))
     res = run([git, "show", f"{rif}:./{percorso}"], cwd=cartella, timeout=60)
     if res.returncode != 0:
         return None
     if len(res.stdout.encode("utf-8")) > MAX_CONFIG_BYTES:
-        raise ValueError(f"{percorso}: file troppo grande")
+        raise ValueError(tr("{percorso}: file troppo grande", percorso=percorso))
     return res.stdout
 
 
@@ -518,23 +674,23 @@ def leggi_con_basi(fonte: Fonte, catena: list[str] | None = None) -> tuple[dict,
     """Il .tcv.toml di `fonte` con le sue basi (extends), e l'elenco dei file letti (dal piu' generale)."""
     catena = list(catena or [])
     if str(fonte) in catena:
-        raise ValueError(f"extends: giro di basi ({' -> '.join(catena + [str(fonte)])})")
+        raise ValueError(tr("extends: giro di basi ({join})", join=' -> '.join(catena + [str(fonte)])))
     if len(catena) > MAX_BASI:
-        raise ValueError(f"extends: piu' di {MAX_BASI} basi una dentro l'altra")
+        raise ValueError(tr("extends: piu' di {MAX_BASI} basi una dentro l'altra", MAX_BASI=MAX_BASI))
     testo = fonte.testo()
     if testo is None:
         if catena:
-            raise ValueError(f"extends: {fonte} non trovato")
+            raise ValueError(tr("extends: {fonte} non trovato", fonte=fonte))
         return {}, []
     try:
         data = tomllib.loads(testo)
     except tomllib.TOMLDecodeError as exc:
-        raise ValueError(f"{fonte} non valido: {exc}") from exc
+        raise ValueError(tr("{fonte} non valido: {exc}", fonte=fonte, exc=exc)) from exc
     sopra = data.pop("extends", None)
     if sopra in (None, ""):
         return data, [str(fonte)]
     if not isinstance(sopra, str):
-        raise ValueError(f"{fonte}: extends deve essere un testo (un percorso o tcv:nome)")
+        raise ValueError(tr("{fonte}: extends deve essere un testo (un percorso o tcv:nome)", fonte=fonte))
     base, lette = leggi_con_basi(fonte.vicino(sopra), catena + [str(fonte)])
     return _unisci(base, data), lette + [str(fonte)]
 
@@ -546,14 +702,14 @@ def fonte_fidata(root: Path, base: str | None) -> tuple[Fonte | None, str]:
     if base:
         p = Path(base).expanduser()
         if p.is_file():
-            return Fonte(p.resolve()), f"file indicato {p}"
-        return Fonte(Path(CONFIG_FILENAME), base, root), f"il .tcv.toml del riferimento {base}"
+            return Fonte(p.resolve()), tr("file indicato {percorso}", percorso=p)
+        return Fonte(Path(CONFIG_FILENAME), base, root), tr("il .tcv.toml del riferimento {rif}", rif=base)
     if (root / CONFIG_FILENAME).is_file() and tracciato(root, CONFIG_FILENAME) is False:
-        return Fonte(root / CONFIG_FILENAME), "il .tcv.toml scritto qui (non e' nel repository)"
+        return Fonte(root / CONFIG_FILENAME), tr("il .tcv.toml scritto qui (non e' nel repository)")
     comune = cartella_basi() / "base.tcv.toml"
     if comune.is_file():
-        return Fonte(comune), "la base comune di TCV (basi/base.tcv.toml)"
-    return None, "i valori predefiniti"
+        return Fonte(comune), tr("la base comune di TCV (basi/base.tcv.toml)")
+    return None, tr("i valori predefiniti")
 
 
 def load_config(root: Path, untrusted: bool = False,
@@ -574,7 +730,8 @@ def load_config(root: Path, untrusted: bool = False,
         fonte, perche = fonte_fidata(root, base)
         data, lette = leggi_con_basi(fonte) if fonte else ({}, [])
         if path.is_file() and (fonte is None or fonte.percorso != path):
-            avvisi.append(f"progetto non fidato: {CONFIG_FILENAME} del progetto non usato; configurazione da {perche}")
+            avvisi.append(tr("progetto non fidato: {file} del progetto non usato; configurazione da {perche}",
+                             file=CONFIG_FILENAME, perche=perche))
     else:
         data, lette = leggi_con_basi(Fonte(path))
     cfg = _from_dict(data)
@@ -704,7 +861,7 @@ def _comando_collaudi(tests: dict) -> list:
 def _fail_on(gate: dict) -> str | None:
     fail_on = gate.get("fail_on")
     if fail_on is not None and fail_on not in SEVERITIES:
-        raise ValueError(f"{CONFIG_FILENAME}: [gate].fail_on deve essere uno tra {', '.join(SEVERITIES)}")
+        raise ValueError(tr("{CONFIG_FILENAME}: [gate].fail_on deve essere uno tra {join}", CONFIG_FILENAME=CONFIG_FILENAME, join=', '.join(SEVERITIES)))
     return fail_on
 
 
@@ -712,7 +869,7 @@ def _soppressioni(voci) -> list[Suppression]:
     sups = []
     for item in voci:
         if not isinstance(item, dict) or "rule" not in item or not str(item.get("reason", "")).strip():
-            raise ValueError(f"{CONFIG_FILENAME}: ogni [[suppress]] richiede 'rule' e 'reason'")
+            raise ValueError(tr("{CONFIG_FILENAME}: ogni [[suppress]] richiede 'rule' e 'reason'", CONFIG_FILENAME=CONFIG_FILENAME))
         scade = item.get("scade") or item.get("expires") or item.get("fino_alla_versione") or item.get("until_version")
         sups.append(Suppression(rule=str(item["rule"]), reason=str(item["reason"]),
                                 path=item.get("path"), tool=item.get("tool"),
@@ -724,21 +881,21 @@ def _soppressioni(voci) -> list[Suppression]:
 def _misconfig(trivy: dict):
     misconfig = trivy.get("misconfig", "auto")
     if misconfig not in ("auto", True, False):
-        raise ValueError(f"{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false")
+        raise ValueError(tr("{CONFIG_FILENAME}: [trivy].misconfig deve essere \"auto\", true o false", CONFIG_FILENAME=CONFIG_FILENAME))
     return misconfig
 
 
 def _esposto(data: dict) -> str | None:
     esposto = (data.get("contesto") or {}).get("esposto")
     if esposto is not None and esposto not in ("internet", "locale"):
-        raise ValueError(f"{CONFIG_FILENAME}: [contesto].esposto deve essere \"internet\" o \"locale\"")
+        raise ValueError(tr("{CONFIG_FILENAME}: [contesto].esposto deve essere \"internet\" o \"locale\"", CONFIG_FILENAME=CONFIG_FILENAME))
     return esposto
 
 
 def _fornitore(ai: dict) -> str:
     fornitore = str(ai.get("fornitore", "anthropic")).strip().lower()
     if fornitore not in FORNITORI_AI:
-        raise ValueError(f"{CONFIG_FILENAME}: [ai].fornitore deve essere uno tra {', '.join(FORNITORI_AI)}")
+        raise ValueError(tr("{CONFIG_FILENAME}: [ai].fornitore deve essere uno tra {join}", CONFIG_FILENAME=CONFIG_FILENAME, join=', '.join(FORNITORI_AI)))
     return fornitore
 
 
@@ -752,7 +909,7 @@ def _ts_dipendenze(ts: dict) -> str:
 
 def _avvisi_chiavi(data: dict) -> list[str]:
     """Le chiavi sconosciute, tranne quelle di [[plugin]] (le controlla tcv.plugin)."""
-    return [w for w in _unknown_keys(data) if not w.startswith(f"{CONFIG_FILENAME}: chiave sconosciuta [plugin]")]
+    return _unknown_keys(data, senza_plugin=True)
 
 
 def _sla_giorni(sla: dict) -> dict[str, int]:
@@ -769,13 +926,13 @@ def _sla_giorni(sla: dict) -> dict[str, int]:
 def _severita(voci) -> dict[str, str]:
     """[severita]: regola (strumento/regola, regola, strumento/*) -> gravita'."""
     if not isinstance(voci, dict):
-        raise ValueError(f"{CONFIG_FILENAME}: [severita] deve essere una tabella \"regola\" = \"gravita'\"")
+        raise ValueError(tr("{CONFIG_FILENAME}: [severita] deve essere una tabella \"regola\" = \"gravita'\"", CONFIG_FILENAME=CONFIG_FILENAME))
     out = {}
     for regola, sev in voci.items():
         if not isinstance(sev, str) or sev.lower() not in SEVERITIES:
-            raise ValueError(f"{CONFIG_FILENAME}: [severita].{regola} deve essere uno tra {', '.join(SEVERITIES)}")
+            raise ValueError(tr("{CONFIG_FILENAME}: [severita].{regola} deve essere uno tra {join}", CONFIG_FILENAME=CONFIG_FILENAME, regola=regola, join=', '.join(SEVERITIES)))
         if not str(regola).strip() or len(str(regola)) > 200:
-            raise ValueError(f"{CONFIG_FILENAME}: [severita]: regola vuota o troppo lunga")
+            raise ValueError(tr("{CONFIG_FILENAME}: [severita]: regola vuota o troppo lunga", CONFIG_FILENAME=CONFIG_FILENAME))
         out[str(regola).strip()] = sev.lower()
     return out
 
@@ -784,7 +941,7 @@ def _nomi_variabili(value, what: str) -> list[str]:
     nomi = _str_list(value, what)
     for n in nomi:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", n):
-            raise ValueError(f"{what}: {n!r} non e' il nome di una variabile d'ambiente")
+            raise ValueError(tr("{what}: {n!r} non e' il nome di una variabile d'ambiente", what=what, n=n))
     return nomi
 
 
@@ -799,7 +956,7 @@ def _truthy(name: str, value: str) -> bool:
         return True
     if v in ("0", "false", "no", "off"):
         return False
-    raise ValueError(f"{name}: valore non valido {value!r} (usare true o false)")
+    raise ValueError(tr("{name}: valore non valido {value!r} (usare true o false)", name=name, value=value))
 
 
 def apply_env(cfg: Config, env: Mapping[str, str]) -> None:
@@ -813,8 +970,7 @@ def apply_env(cfg: Config, env: Mapping[str, str]) -> None:
 def _env_fail_on(cfg: Config, nome: str, v: str) -> None:
     v = v.lower()
     if v != "none" and v not in SEVERITIES:
-        raise ValueError(f"TCV_FAIL_ON: valore non valido {v!r} "
-                         f"(usare {', '.join(SEVERITIES)} o none)")
+        raise ValueError(tr("TCV_FAIL_ON: valore non valido {v!r} (usare {join} o none)", v=v, join=', '.join(SEVERITIES)))
     cfg.gate_fail_on = None if v == "none" else v
 
 
@@ -856,7 +1012,7 @@ def _env_disable(cfg: Config, nome: str, v: str) -> None:
 
 def _env_fornitore(cfg: Config, nome: str, v: str) -> None:
     if v.lower() not in FORNITORI_AI:
-        raise ValueError(f"TCV_AI_FORNITORE: valore non valido {v!r} (usare {' o '.join(FORNITORI_AI)})")
+        raise ValueError(tr("TCV_AI_FORNITORE: valore non valido {v!r} (usare {join})", v=v, join=' o '.join(FORNITORI_AI)))
     cfg.ai_fornitore = v.lower()
 
 
@@ -917,5 +1073,5 @@ def restrict_untrusted(cfg: Config) -> None:
         ignored.append("[ai].solo_locale")
         cfg.ai_solo_locale = True
     if ignored:
-        cfg.warnings.append("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
-                            f"dal progetto o contattano servizi esterni ({', '.join(ignored)})")
+        cfg.warnings.append(tr("progetto non fidato: ignorate le impostazioni che eseguono codice, scrivono fuori "
+                               "dal progetto o contattano servizi esterni ({elenco})", elenco=", ".join(ignored)))

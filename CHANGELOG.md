@@ -10,6 +10,19 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.1] - 2026-12-25
+
+### In breve
+
+La finestra rifatta per essere semplice: tre sezioni (Controlla, Problemi, Prompt), parole che capisce anche chi non programma, e un costruttore di prompt guidato a bottoni come in THE QUANT. Tutto il resto c'e' ancora, dietro l'interruttore «Vista esperta».
+
+- **Controlla**: si sceglie il progetto (o «Aggiungi una cartella…») e si preme CONTROLLA. La scheda dice com'e' andata in una frase, con quattro numeri (Sicurezza, Errori nel codice, Librerie vecchie, Codice difficile), i tre problemi peggiori (lo stesso problema in piu' posti conta una volta, con «+ altri N») e i bottoni SISTEMALI CON CLAUDE, APRI IL REPORT PDF, VEDI TUTTI e CORREZIONI AUTOMATICHE.
+- **Problemi**: filtri Tutti, Gravi, Sicurezza, Errori, Librerie, Codice difficile; ogni problema col suo titolo semplice, la spiegazione e tre bottoni: SPIEGAMELO, CORREGGILO, È UN FALSO ALLARME?, che aprono il Prompt gia' pronto.
+- **Prompt guidato**: 15 richieste in quattro gruppi (Capire, Controllare, Correggere, Migliorare), non solo correzioni; si sceglie a bottoni su cosa, quanti problemi, come (prima chiedi, procedi, solo elenco) e cosa fare alla fine, e il messaggio si riscrive a ogni clic. COPIA e si incolla in Claude Code.
+- **Vista esperta**: interruttore nelle Impostazioni (spento all'inizio, salvato nelle preferenze): colonne, filtri, verdetti, «cosa fare adesso», la tabella di tutti i progetti e le scelte del controllo. Spenta non si perde niente.
+- **Comandi**: nuovo `summary.read` (il riassunto della scheda: frase, quattro numeri, i tre peggiori, report); `risultati.list` con `counted` e `bucket`; `prompt.list` e `prompt.build` con gruppi e campi (`scope`, `count`, `mode`, `after`, `notes`; `max_findings` e `severity` valgono ancora); `preferences.change expert=true|false`.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (1323 verdi).
+
 ## [1.1.0] - 2026-12-25
 
 ### In breve

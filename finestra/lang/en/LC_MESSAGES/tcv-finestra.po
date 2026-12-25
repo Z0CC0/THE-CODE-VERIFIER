@@ -1,0 +1,338 @@
+# I testi della finestra in inglese (TCV_LANG=en). msgid = il testo @tr(...) dei file .slint.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "AGGIUNGI"
+msgstr "ADD"
+
+msgid "ANDAMENTO"
+msgstr "TREND"
+
+msgid "ANNULLA"
+msgstr "CANCEL"
+
+msgid "APPLICA LE SCELTE ({})"
+msgstr "APPLY SELECTED ({})"
+
+msgid "APPLICA"
+msgstr "APPLY"
+
+msgid "APRI I RISULTATI"
+msgstr "OPEN FINDINGS"
+
+msgid "ATTIVI"
+msgstr "ACTIVE"
+
+msgid "Aggiungi un progetto"
+msgstr "Add a project"
+
+msgid "Analizza confrontando con la volta prima e aggiorna report, storico e cruscotto. Salta i progetti invariati (stesso commit, verificati da meno di 20 ore) se non chiedi di rifarli. Può durare minuti per progetto."
+msgstr "Scans against the previous run and updates the report, history and dashboard. Skips unchanged projects (same commit, scanned less than 20 hours ago) unless you ask to redo them. It can take minutes per project."
+
+msgid "Ancora da rivedere. Scrivi perché e scegli: il verdetto vale finché il codice segnalato non cambia."
+msgstr "Not reviewed yet. Write why and choose: the verdict holds until the flagged code changes."
+
+msgid "Applicare {} correzioni?"
+msgstr "Apply {} fixes?"
+
+msgid "Apre il report HTML nel browser"
+msgstr "Opens the HTML report in the browser"
+
+msgid "Apre la verifica: si avvia da lì"
+msgstr "Opens the scan view: start it from there"
+
+msgid "Blocca i commit con nuovi problemi di sicurezza gravi (high o più). Saltarlo una volta: git commit --no-verify."
+msgstr "Blocks commits with new serious security findings (high or above). To skip it once: git commit --no-verify."
+
+msgid "CERCA DI NUOVO"
+msgstr "SEARCH AGAIN"
+
+msgid "CERCA LE CORREZIONI"
+msgstr "FIND FIXES"
+
+msgid "CERCO…"
+msgstr "SEARCHING…"
+
+msgid "CONFERMATO"
+msgstr "CONFIRMED"
+
+msgid "CORREGGIBILI"
+msgstr "FIXABLE"
+
+msgid "CORREZIONI"
+msgstr "FIXES"
+
+msgid "COSA VERIFICARE"
+msgstr "WHAT TO SCAN"
+
+msgid "CRUSCOTTO"
+msgstr "DASHBOARD"
+
+msgid "Cambia i file del progetto {} come mostrato nella lista. Una riga cambiata nel frattempo viene saltata. Poi vanno provate e messe in un commit."
+msgstr "Changes the files of project {} as shown in the list. A line that changed in the meantime is skipped. Then test them and commit them."
+
+msgid "Cartelle escluse"
+msgstr "Excluded folders"
+
+msgid "Chiedi a PyPI e npm"
+msgstr "Ask PyPI and npm"
+
+msgid "Ciò che TCV sa correggere da solo: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit)."
+msgstr "What TCV can fix on its own: GitHub actions pinned to a SHA, pinned versions, Docker images with a digest, vulnerable dependencies within the same major version. Finding them queries the network: GitHub, Docker Hub and the vulnerability databases (osv-scanner, trivy, pip-audit)."
+
+msgid "Con un confronto, la soglia guarda solo ciò che è nuovo rispetto alla volta prima."
+msgstr "With a comparison, the gate only looks at what is new since the previous run."
+
+msgid "Controlla le dipendenze anche in rete: pacchetti nuovi, deprecati, abbandonati."
+msgstr "Also checks dependencies online: new, deprecated and abandoned packages."
+
+msgid "DA RIVEDERE"
+msgstr "TO REVIEW"
+
+msgid "DA SISTEMARE A MANO"
+msgstr "TO FIX BY HAND"
+
+msgid "DIFETTI"
+msgstr "DEFECTS"
+
+msgid "Dal più a rischio: punteggio di sicurezza più basso, poi più problemi gravi. Un clic su un progetto apre i suoi risultati."
+msgstr "Most at risk first: lowest security score, then most serious findings. Click a project to open its findings."
+
+msgid "Dal terminale è lo stesso comando: tcv progetti.verifica (tutti) oppure tcv progetti.verifica progetto=<nome>"
+msgstr "From the terminal it is the same command: tcv progetti.verifica (all) or tcv progetti.verifica progetto=<name>"
+
+msgid "Esegui i test del progetto"
+msgstr "Run the project's tests"
+
+msgid "FALSO POSITIVO"
+msgstr "FALSE POSITIVE"
+
+msgid "FATTO"
+msgstr "DONE"
+
+msgid "FERMA DOPO QUESTO"
+msgstr "STOP AFTER THIS ONE"
+
+msgid "Finisce il progetto in corso (niente resta a metà) e non comincia il successivo"
+msgstr "Finishes the current project (nothing is left half done) and does not start the next one"
+
+msgid "GRAVI"
+msgstr "SERIOUS"
+
+msgid "Hook Git"
+msgstr "Git hook"
+
+msgid "I PROGETTI SEGUITI"
+msgstr "TRACKED PROJECTS"
+
+msgid "I progetti seguiti, dal più a rischio"
+msgstr "Tracked projects, most at risk first"
+
+msgid "I risultati del progetto scelto, con il codice attorno e i verdetti"
+msgstr "Findings of the selected project, with the surrounding code and the verdicts"
+
+msgid "I test eseguono il codice del progetto: accenderlo solo per i progetti di cui ti fidi."
+msgstr "Tests run the project's code: turn this on only for projects you trust."
+
+msgid "IL CONTROLLO"
+msgstr "THE CHECK"
+
+msgid "IMPOSTAZIONI"
+msgstr "SETTINGS"
+
+msgid "IN CORSO"
+msgstr "RUNNING"
+
+msgid "IN TUTTO"
+msgstr "IN TOTAL"
+
+msgid "INCERTO"
+msgstr "UNCERTAIN"
+
+msgid "Il progetto non è un repository Git."
+msgstr "The project is not a Git repository."
+
+msgid "Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdetti.elimina)."
+msgstr "The finding goes back to review. This cannot be undone: the written reason is lost (verdetti.elimina)."
+
+msgid "Impostazioni del progetto e progetti seguiti"
+msgstr "Project settings and tracked projects"
+
+msgid "In secondi, da 10 a 86400. Invio per salvare."
+msgstr "In seconds, from 10 to 86400. Press Enter to save."
+
+msgid "La gravità che fa fallire tcv scan (e la CI); none = mai."
+msgstr "The severity that makes tcv scan (and CI) fail; none = never."
+
+msgid "Le correzioni automatiche del progetto scelto"
+msgstr "Automatic fixes for the selected project"
+
+msgid "Le scelte di .tcv.toml del progetto scelto (i commenti del file restano) e i progetti che TCV segue."
+msgstr "The .tcv.toml choices of the selected project (the file's comments are kept) and the projects TCV tracks."
+
+msgid "Lo toglie dall'elenco: i suoi file e i report restano"
+msgstr "Removes it from the list: its files and reports stay"
+
+msgid "MI FERMO DOPO QUESTO…"
+msgstr "STOPPING AFTER THIS ONE…"
+
+msgid "Mostra cosa cambia e chiede conferma"
+msgstr "Shows what changes and asks for confirmation"
+
+msgid "NOTE"
+msgstr "NOTES"
+
+msgid "NUOVI"
+msgstr "NEW"
+
+msgid "Nessun progetto seguito. Aggiungine uno nelle impostazioni (l'ingranaggio in alto), oppure dal terminale: tcv progetti.aggiungi sorgente=github:proprietario/nome"
+msgstr "No tracked projects. Add one in the settings (the gear at the top), or from the terminal: tcv progetti.aggiungi sorgente=github:owner/name"
+
+msgid "Nessun risultato con questi filtri (o il progetto non è ancora stato verificato)."
+msgstr "No findings with these filters (or the project has not been scanned yet)."
+
+msgid "Nessuna correzione automatica per questo progetto."
+msgstr "No automatic fixes for this project."
+
+msgid "Non è un problema: dalla prossima verifica è nascosto, con il motivo nel report"
+msgstr "Not a problem: from the next scan it is hidden, with the reason in the report"
+
+msgid "PERCORSO DEI DATI"
+msgstr "DATA PATH"
+
+msgid "PIÙ A RISCHIO"
+msgstr "MOST AT RISK"
+
+msgid "PROGETTO"
+msgstr "PROJECT"
+
+msgid "Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni verifica: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes)."
+msgstr "This project is a GitHub clone in TCV's folder, which resyncs it with the repository on every scan: a fix made here would be lost. Apply fixes in your own copy of the project (tcv fix <folder> --dry-run, then --yes)."
+
+msgid "RIFAI ANCHE GLI INVARIATI"
+msgstr "REDO UNCHANGED ONES TOO"
+
+msgid "RILEGGI"
+msgstr "RELOAD"
+
+msgid "RISULTATI"
+msgstr "FINDINGS"
+
+msgid "Riusa i risultati"
+msgstr "Reuse results"
+
+msgid "Riverifica anche i progetti che non sono cambiati dall'ultima volta (tutto=true)"
+msgstr "Also rescans projects that have not changed since last time (tutto=true)"
+
+msgid "SICUREZZA"
+msgstr "SECURITY"
+
+msgid "SOPPRESSI"
+msgstr "SUPPRESSED"
+
+msgid "Scegli un progetto nel cruscotto."
+msgstr "Choose a project in the dashboard."
+
+msgid "Scegli un risultato a sinistra."
+msgstr "Choose a finding on the left."
+
+msgid "Se nessun file è cambiato, la verifica riusa i risultati della volta prima (cache)."
+msgstr "If no file has changed, the scan reuses the previous results (cache)."
+
+msgid "Separate da virgola; una cartella finisce con /, es. vendor/, build/. Invio per salvare."
+msgstr "Comma separated; a folder ends with /, e.g. vendor/, build/. Press Enter to save."
+
+msgid "Soglia"
+msgstr "Gate"
+
+msgid "Solo i nuovi rispetto alla verifica di prima"
+msgstr "Only findings new since the previous scan"
+
+msgid "Solo i problemi nuovi"
+msgstr "Only new findings"
+
+msgid "Solo i risultati attivi senza verdetto"
+msgstr "Only active findings without a verdict"
+
+msgid "TCV non lo seguirà più. I suoi file e i report restano dove sono; si riaggiunge quando vuoi."
+msgstr "TCV will stop tracking it. Its files and reports stay where they are; you can add it back whenever you like."
+
+msgid "TOGLI IL VERDETTO"
+msgstr "REMOVE VERDICT"
+
+msgid "TOGLI"
+msgstr "REMOVE"
+
+msgid "TUTTE"
+msgstr "ALL"
+
+msgid "TUTTI I PROGETTI"
+msgstr "ALL PROJECTS"
+
+msgid "TUTTI"
+msgstr "ALL"
+
+msgid "Tempo massimo per strumento"
+msgstr "Time limit per tool"
+
+msgid "Togliere il verdetto?"
+msgstr "Remove the verdict?"
+
+msgid "Togliere {} dall'elenco?"
+msgstr "Remove {} from the list?"
+
+msgid "ULTIMO CONTROLLO"
+msgstr "LAST CHECK"
+
+msgid "UN PROGETTO"
+msgstr "ONE PROJECT"
+
+msgid "Un altro progetto: sceglilo nel cruscotto"
+msgstr "Another project: choose it in the dashboard"
+
+msgid "Una cartella del computer, oppure github:proprietario/nome (si clona alla prima verifica)."
+msgstr "A folder on this computer, or github:owner/name (cloned on the first scan)."
+
+msgid "VERDETTO"
+msgstr "VERDICT"
+
+msgid "VERIFICA TUTTI"
+msgstr "SCAN ALL"
+
+msgid "VERIFICA"
+msgstr "SCAN"
+
+msgid "Verifica di un progetto o di tutti, con l'avanzamento"
+msgstr "Scan one project or all of them, with progress"
+
+msgid "difetti {}"
+msgstr "defects {}"
+
+msgid "gravi {} · da rivedere {} · difetti {} · {}"
+msgstr "serious {} · to review {} · defects {} · {}"
+
+msgid "mai verificato"
+msgstr "never scanned"
+
+msgid "nessun progetto scelto"
+msgstr "no project selected"
+
+msgid "perché (obbligatorio)"
+msgstr "why (required)"
+
+msgid "sicurezza {}"
+msgstr "security {}"
+
+msgid "{} di {}"
+msgstr "{} of {}"
+
+msgid "{} · sicurezza {} · {} attivi"
+msgstr "{} · security {} · {} active"
+
+msgid "È la copia di TCV di un repository GitHub: le scelte valgono per le verifiche fatte da TCV, ma un .tcv.toml che il repository ha già torna com'era a ogni verifica."
+msgstr "This is TCV's copy of a GitHub repository: the choices apply to TCV's scans, but a .tcv.toml the repository already has is restored on every scan."
+
+msgid "È un problema vero"
+msgstr "It is a real problem"

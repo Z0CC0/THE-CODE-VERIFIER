@@ -109,7 +109,7 @@ fn lancia(argomenti: &[String], ingresso: Option<String>) -> Result<String, Stri
         use std::os::windows::process::CommandExt;
         c.creation_flags(SENZA_CONSOLE);
     }
-    let mut figlio = c.spawn().map_err(|e| format!("non riesco a lanciare tcv ({}): {e}", descrizione()))?;
+    let mut figlio = c.spawn().map_err(|e| format!("{} ({}): {e}", crate::lingua::it_en("non riesco a lanciare tcv", "cannot start tcv"), descrizione()))?;
     if let Some(testo) = ingresso {
         if let Some(mut stdin) = figlio.stdin.take() {
             // scritto da un filo a parte: con uno script lungo stdin e stdout si riempirebbero a vicenda
@@ -136,16 +136,16 @@ pub fn errore(stderr: &str, codice: Option<i32>) -> String {
         }
         if let Ok(v) = serde_json::from_str::<Value>(riga) {
             if v.get("ok") == Some(&Value::Bool(false)) {
-                let testo = v.get("error").and_then(Value::as_str).unwrap_or("errore").to_string();
+                let testo = v.get("error").and_then(Value::as_str).unwrap_or(crate::lingua::it_en("errore", "error")).to_string();
                 return testo.strip_prefix("line 1: ").map(str::to_string).unwrap_or(testo);
             }
         }
     }
     let ultima = stderr.lines().rev().map(str::trim).find(|r| !r.is_empty() && !r.starts_with("skipped, written by"));
     match ultima {
-        Some(r) if stderr.contains("Traceback") => format!("guasto di tcv: {r}"),
+        Some(r) if stderr.contains("Traceback") => format!("{}{r}", crate::lingua::it_en("guasto di tcv: ", "tcv crashed: ")),
         Some(r) => r.to_string(),
-        None => format!("tcv e' uscito con il codice {}", codice.map(|c| c.to_string()).unwrap_or("?".into())),
+        None => format!("{} {}", crate::lingua::it_en("tcv e' uscito con il codice", "tcv exited with code"), codice.map(|c| c.to_string()).unwrap_or("?".into())),
     }
 }
 
@@ -165,7 +165,7 @@ pub fn esegui(comando: &str, parametri: Value, dati: Option<&Path>) -> Result<Va
         argomenti.push(parametri.to_string());
     }
     let uscita = lancia(&con_dati(argomenti, dati), None)?;
-    serde_json::from_str(uscita.trim()).map_err(|e| format!("tcv ha risposto qualcosa che non e' JSON: {e}"))
+    serde_json::from_str(uscita.trim()).map_err(|e| format!("{}{e}", crate::lingua::it_en("tcv ha risposto qualcosa che non e' JSON: ", "tcv answered something that is not JSON: ")))
 }
 
 /// Una o piu' letture nello stesso processo: `tcv run - --json`. Restituisce un oggetto
@@ -179,15 +179,15 @@ pub fn leggi(righe: &[(&str, Value)], dati: Option<&Path>) -> Result<Vec<Value>,
     let uscita = lancia(&con_dati(vec!["run".into(), "-".into(), "--json".into()], dati), Some(script))?;
     match serde_json::from_str::<Value>(uscita.trim()) {
         Ok(Value::Array(v)) => Ok(v),
-        Ok(_) => Err("tcv run non ha risposto con una lista".into()),
-        Err(e) => Err(format!("tcv ha risposto qualcosa che non e' JSON: {e}")),
+        Ok(_) => Err(crate::lingua::it_en("tcv run non ha risposto con una lista", "tcv run did not answer with a list").into()),
+        Err(e) => Err(format!("{}{e}", crate::lingua::it_en("tcv ha risposto qualcosa che non e' JSON: ", "tcv answered something that is not JSON: "))),
     }
 }
 
 /// `tcv status --json` su una cartella qualsiasi: serve la versione.
 pub fn stato(dati: &Path) -> Result<Value, String> {
     let uscita = lancia(&con_dati(vec!["status".into(), "--json".into()], Some(dati)), None)?;
-    serde_json::from_str(uscita.trim()).map_err(|e| format!("tcv ha risposto qualcosa che non e' JSON: {e}"))
+    serde_json::from_str(uscita.trim()).map_err(|e| format!("{}{e}", crate::lingua::it_en("tcv ha risposto qualcosa che non e' JSON: ", "tcv answered something that is not JSON: ")))
 }
 
 #[cfg(test)]

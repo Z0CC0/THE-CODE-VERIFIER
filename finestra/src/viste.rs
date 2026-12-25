@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::bottoni::comando;
+use crate::lingua::{inglese, it_en};
 use crate::{guarda, tcv};
 use crate::{Correzione, Esito, Passo, Principale, Problema, Progetto, Risultato, RigaCodice};
 use crate::{Stato, StatoCorrezioni, StatoImpostazioni, StatoRisultati, StatoVerifica};
@@ -188,7 +189,7 @@ fn progetto(p: &Value) -> Progetto {
         nuovi: s(&conto(p, "nuovi")),
         da_rivedere: s(&conto(p, "da_rivedere")),
         correggibili: numero(p, "correggibili").unwrap_or(0) as i32,
-        verificato: s(&if verificato.is_empty() { "mai".to_string() } else { quando(&verificato) }),
+        verificato: s(&if verificato.is_empty() { it_en("mai", "never").to_string() } else { quando(&verificato) }),
         copertura: s(&testo_di(p, "copertura")),
         andamento: s(&tracciato(p.get("andamento").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))),
         cambio: s(&match cambio { Some(c) if c > 0 => format!("+{c}"), Some(c) if c < 0 => c.to_string(), _ => String::new() }),
@@ -242,8 +243,12 @@ fn mostra_progetti(ui: &Principale, progetti: Vec<Value>) {
     st.set_tot_da_rivedere(s(&somma("da_rivedere")));
     st.set_tot_correggibili(s(&somma("correggibili")));
     let ultimo = progetti.iter().map(|p| testo_di(p, "verificato")).filter(|v| !v.is_empty()).max();
-    st.set_riassunto(s(&format!("{} progett{}{}", progetti.len(), if progetti.len() == 1 { "o" } else { "i" },
-        ultimo.map(|u| format!(" · ultimo controllo {}", quando(&u))).unwrap_or_default())));
+    let ultimo = ultimo.map(|u| format!("{}{}", it_en(" · ultimo controllo ", " · last check "), quando(&u))).unwrap_or_default();
+    st.set_riassunto(s(&if inglese() {
+        format!("{} project{}{}", progetti.len(), if progetti.len() == 1 { "" } else { "s" }, ultimo)
+    } else {
+        format!("{} progett{}{}", progetti.len(), if progetti.len() == 1 { "o" } else { "i" }, ultimo)
+    }));
     let primi: Vec<Problema> = progetti.first().and_then(|p| p.get("primi")).and_then(Value::as_array).map(|v| {
         v.iter().map(|x| {
             let riga = numero(x, "riga").map(|r| format!(":{r}")).unwrap_or_default();
@@ -333,10 +338,10 @@ pub fn apri_report(ui: &Principale) {
     let debole = ui.as_weak();
     std::thread::spawn(move || {
         let errore = if report.is_empty() || !Path::new(&report).is_file() {
-            Some("questo progetto non ha ancora un report: verificalo prima".to_string())
+            Some(it_en("questo progetto non ha ancora un report: verificalo prima", "this project has no report yet: scan it first").to_string())
         } else {
             let apri = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-            std::process::Command::new(apri).arg(&report).spawn().err().map(|e| format!("non riesco ad aprire il report: {e}"))
+            std::process::Command::new(apri).arg(&report).spawn().err().map(|e| format!("{}{e}", it_en("non riesco ad aprire il report: ", "cannot open the report: ")))
         };
         if let Some(e) = errore {
             let _ = debole.upgrade_in_event_loop(move |ui| messaggio(&ui, &e, true));
@@ -411,7 +416,7 @@ pub fn verifica(ui: &Principale) {
             v.set_fermando(false);
             v.set_corrente(s(""));
             con(|i| i.inizio = None);
-            messaggio(&ui, &format!("verifica finita: {} di {}", v.get_fatti(), v.get_totali()), false);
+            messaggio(&ui, &format!("{} {} {} {}", it_en("verifica finita:", "scan finished:"), v.get_fatti(), it_en("di", "of"), v.get_totali()), false);
             rileggi(&ui);
             let scelto = con(|i| i.scelto.clone());
             con(|i| i.risultati_di = None);
@@ -428,12 +433,12 @@ fn esito_verifica(r: &Value) -> (String, i32) {
     if let Some(p) = dati.get("progetti").and_then(Value::as_array).and_then(|v| v.first()) {
         let errore = testo_di(p, "errore");
         if !errore.is_empty() {
-            return (format!("errore: {errore}"), 2);
+            return (format!("{}{errore}", it_en("errore: ", "error: ")), 2);
         }
-        return (format!("sicurezza {} · difetti {}", conto(p, "sicurezza"), conto(p, "difetti")), 0);
+        return (format!("{} {} · {} {}", it_en("sicurezza", "security"), conto(p, "sicurezza"), it_en("difetti", "defects"), conto(p, "difetti")), 0);
     }
     if dati.get("invariati").and_then(Value::as_array).is_some_and(|v| !v.is_empty()) {
-        return ("invariato: nessun cambiamento dall'ultima verifica".into(), 1);
+        return (it_en("invariato: nessun cambiamento dall'ultima verifica", "unchanged: nothing changed since the last scan").into(), 1);
     }
     (testo_di(r, "text"), 0)
 }
@@ -511,7 +516,11 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
     let aperto = con(|i| i.aperto.clone());
     let indice = aperto.as_ref().and_then(|a| ids.iter().position(|x| x == a));
     let r = ui.global::<StatoRisultati>();
-    r.set_conteggio(s(&format!("{} risultat{}", ids.len(), if ids.len() == 1 { "o" } else { "i" })));
+    r.set_conteggio(s(&if inglese() {
+        format!("{} finding{}", ids.len(), if ids.len() == 1 { "" } else { "s" })
+    } else {
+        format!("{} risultat{}", ids.len(), if ids.len() == 1 { "o" } else { "i" })
+    }));
     r.set_risultati(modello(righe));
     con(|i| {
         i.risultati = ids.clone();
@@ -570,29 +579,29 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
     r.set_d_categoria(s(&testo_di(f, "category")));
     r.set_d_messaggio(s(&testo_di(f, "message")));
     r.set_d_strumento(s(&format!("{}/{}", testo_di(f, "tool"), testo_di(f, "rule_id"))));
-    r.set_d_dove(s(&if percorso.is_empty() { "(nessun file)".to_string() } else { format!("{percorso}{}", riga.map(|n| format!(":{n}")).unwrap_or_default()) }));
+    r.set_d_dove(s(&if percorso.is_empty() { it_en("(nessun file)", "(no file)").to_string() } else { format!("{percorso}{}", riga.map(|n| format!(":{n}")).unwrap_or_default()) }));
     // le altre cose che il risultato sa, in una riga
     let mut altro = vec![];
     let pacchetto = testo_di(f, "package");
     if !pacchetto.is_empty() {
-        let mut t = format!("pacchetto {pacchetto} {}", testo_di(f, "version"));
+        let mut t = format!("{} {pacchetto} {}", it_en("pacchetto", "package"), testo_di(f, "version"));
         let corretto = testo_di(f, "fixed_in");
         if !corretto.is_empty() {
-            t.push_str(&format!(" → corretto in {corretto}"));
+            t.push_str(&format!(" → {} {corretto}", it_en("corretto in", "fixed in")));
         }
         altro.push(t.trim().to_string());
     }
-    for (chiave, prima) in [("cwe", ""), ("aliases", ""), ("also_reported_by", "anche da: ")] {
+    for (chiave, prima) in [("cwe", ""), ("aliases", ""), ("also_reported_by", it_en("anche da: ", "also from: "))] {
         if let Some(v) = f.get(chiave).and_then(Value::as_array).filter(|v| !v.is_empty()) {
             altro.push(format!("{prima}{}", v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
         }
     }
     if f.get("in_test") == Some(&Value::Bool(true)) {
-        altro.push("nel codice dei test (non conta nei punteggi)".into());
+        altro.push(it_en("nel codice dei test (non conta nei punteggi)", "in test code (does not count in the scores)").into());
     }
     let originale = testo_di(f, "original_severity");
     if !originale.is_empty() {
-        altro.push(format!("gravità di partenza {originale}"));
+        altro.push(format!("{} {originale}", it_en("gravità di partenza", "original severity")));
     }
     r.set_d_altro(s(&altro.join(" · ")));
     let note: Vec<String> = f.get("notes").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
@@ -705,7 +714,7 @@ pub fn cerca_correzioni(ui: &Principale) {
                     }
                 }).collect();
                 let note: Vec<SharedString> = testo_di(&risposta, "text").lines()
-                    .filter_map(|r| r.strip_prefix("non corretto: ")).map(s).collect();
+                    .filter_map(|r| ["non corretto: ", "not fixed: "].iter().find_map(|p| r.strip_prefix(p))).map(s).collect();
                 con(|i| {
                     i.correzioni = lista.iter().map(|x| (testo_di(x, "id"), true)).collect();
                     i.correzioni_di = Some(id_progetto);
@@ -818,7 +827,7 @@ fn mostra_impostazioni(ui: &Principale, d: &Value) {
     let avvisi: Vec<String> = d.get("avvisi").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     im.set_avvisi(s(&avvisi.join("\n")));
     let file = progetto_scelto().map(|p| percorso_di(&p).join(".tcv.toml").display().to_string()).unwrap_or_default();
-    im.set_file(s(&if si("file") { file } else { format!("{file} non c'è ancora: si crea alla prima scelta diversa da quelle predefinite") }));
+    im.set_file(s(&if si("file") { file } else { format!("{file} {}", it_en("non c'è ancora: si crea alla prima scelta diversa da quelle predefinite", "does not exist yet: it is created with the first choice that differs from the defaults")) }));
     im.set_letto(true);
 }
 

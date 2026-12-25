@@ -1368,7 +1368,16 @@ def _is_command_system(argv: list[str]) -> bool:
     return any(a.split("=")[0] in _WITH_VALUE + ("--json", "--dry-run", "--full") for a in argv)
 
 
+def _protezioni_processo() -> None:
+    """Su Windows un programma chiamato senza percorso si cerca prima nella cartella corrente, che spesso e' il
+    progetto analizzato: con questa variabile ne' TCV (subprocess, shutil.which) ne' i programmi che lancia
+    (gitleaks che chiama git, cmd) guardano li'."""
+    if sys.platform == "win32":
+        os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+
+
 def main(argv: list[str] | None = None) -> int:
+    _protezioni_processo()
     _configure_stdout()
     argv = list(sys.argv[1:] if argv is None else argv)
     lingua.imposta(None)

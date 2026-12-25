@@ -22,6 +22,24 @@ prima di usarlo e trasformare il caso in un errore previsto (per esempio ValueEr
 Aggiungere il caso ai collaudi, cosi' non torna. Se l'eccezione e' gia' quella giusta, dichiararla tra le attese
 (attese=KeyError,ValueError) e rilanciare.
 """
+titolo_en = "Malformed data makes the function crash"
+significa_en = """
+Fuzzing tried the function shown with thousands of specially built inputs, and one of them made it stop with an
+unexpected exception (an exception other than the ones declared as expected, ValueError by default). The message
+says which exception, the project file and line where it was raised, and the name of the file with the case that
+reproduces it.
+"""
+perche_en = """
+A function that reads data (a file, a network message, text typed by the user) must reject bad data with an
+expected error, not crash at random. If it crashes, specially crafted data can stop the program, and sometimes the
+exception reveals a more serious defect (an index out of bounds, a value that was assumed to be always present).
+"""
+correggi_en = """
+Reproduce the problem with the saved case (open the file and pass it to the function), then check the data before
+using it and turn the case into an expected error (for example ValueError with a clear message). Add the case to
+the tests so it does not come back. If the exception is already the right one, declare it among the expected ones
+(attese=KeyError,ValueError) and run again.
+"""
 linguaggio = "python"
 sbagliato = '''
 def leggi_intestazione(dati: bytes) -> int:
@@ -54,6 +72,21 @@ Riprodurre con il caso salvato e capire dove si ferma (un profiler o un Ctrl+C c
 la dimensione del dato accettato, correggere il ciclo o l'espressione regolare (lo strumento redos le cerca),
 e aggiungere il caso ai collaudi.
 """
+titolo_en = "Specially crafted data blocks the function"
+significa_en = """
+With one of the inputs built by fuzzing, the function did not finish within 10 seconds. The message gives the name
+of the file with the case that reproduces it.
+"""
+perche_en = """
+If crafted data keeps the function busy for seconds or minutes, sending a few of them is enough to block the
+program or the server (denial of service). Typical causes are a loop that never ends with certain data, a regular
+expression with exponential running time, or an algorithm that slows down a lot with large data.
+"""
+correggi_en = """
+Reproduce with the saved case and find where it gets stuck (a profiler, or Ctrl+C and the traceback). Then limit
+the size of the data accepted, fix the loop or the regular expression (the redos tool looks for them), and add the
+case to the tests.
+"""
 linguaggio = "python"
 sbagliato = '''
 def conta_parole(testo: str) -> int:
@@ -80,6 +113,20 @@ elementi) e il programma ci crede.
 correggi = """
 Riprodurre con il caso salvato, poi mettere un limite a cio' che il dato puo' chiedere (dimensioni massime,
 numero massimo di elementi) prima di allocare la memoria, e aggiungere il caso ai collaudi.
+"""
+titolo_en = "Specially crafted data uses up the memory"
+significa_en = """
+With one of the inputs built by fuzzing, the function used more than 2 GB of memory. The message gives the name of
+the file with the case that reproduces it.
+"""
+perche_en = """
+A small piece of data that makes memory grow without limit can make the program close or slow down the whole
+computer. It often happens when the data itself declares how much space it needs (a length, a number of items) and
+the program trusts it.
+"""
+correggi_en = """
+Reproduce with the saved case, then put a limit on what the data can ask for (maximum sizes, maximum number of
+items) before allocating memory, and add the case to the tests.
 """
 linguaggio = "python"
 sbagliato = '''

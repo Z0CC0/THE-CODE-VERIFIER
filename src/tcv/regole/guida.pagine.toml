@@ -18,6 +18,21 @@ Scrivere AGENTS.md nella lingua del programma con le parti in quell'ordine (in u
 titoli sono «Where to start», «Good to know», «Where the state lives», «Choices of this program»). Il
 messaggio dice quale parte manca o e' fuori posto.
 """
+titolo_en = "AGENTS.md is missing or lacks the required parts"
+significa_en = """
+AGENTS.md is missing from the program's root, or it lacks the parts the specification asks for, in the right order:
+where to start, the seven verbs, the main commands, a run script, what to know, where the state lives (with --data
+and the <NAME>_DATA variable), the program's choices.
+"""
+perche_en = """
+AGENTS.md is the page an AI starts from to use the program. If it is missing or incomplete, the AI has to guess: it
+reads the code, tries random commands, gets the data folder wrong and wastes time and tokens.
+"""
+correggi_en = """
+Write AGENTS.md in the program's language with the parts in that order (in an English program the headings are
+«Where to start», «Good to know», «Where the state lives», «Choices of this program»). The message says which part
+is missing or out of place.
+"""
 linguaggio = "testo"
 sbagliato = '''
 # Note
@@ -47,6 +62,18 @@ correggi = """
 Aggiungere a entrambi i file una riga che dice di leggere AGENTS.md. L'elenco dei comandi non va copiato
 li': sta solo in AGENTS.md e nel comando commands.
 """
+titolo_en = "CLAUDE.md or README.md do not point to AGENTS.md"
+significa_en = """
+CLAUDE.md or README.md are missing from the root, or they have no line pointing to AGENTS.md.
+"""
+perche_en = """
+Many AIs read CLAUDE.md or README.md first, not AGENTS.md: without the pointer they do not find the page written
+for them and make do on their own.
+"""
+correggi_en = """
+Add to both files a line saying to read AGENTS.md. Do not copy the list of commands there: it lives only in
+AGENTS.md and in the commands command.
+"""
 linguaggio = "testo"
 sbagliato = '''
 # Note
@@ -75,6 +102,21 @@ argomenti sbagliati, e su un altro sistema non funziona affatto.
 correggi = """
 Copiare i lanciatori della specifica e adattare il nome. In .gitattributes mettere «*.cmd text eol=crlf» e
 «*.sh text eol=lf»; rendere eseguibile il .sh anche da Windows con git update-index --chmod=+x <nome>.sh.
+"""
+titolo_en = "Launchers missing or badly written"
+significa_en = """
+The root lacks the launchers <name>.cmd (Windows) and <name>.sh (macOS and Linux), or they are not in the required
+form: the .cmd must pass %* (and, for Python, accept <NAME>_PYTHON), the .sh must start with #!/bin/sh, have LF
+line endings, pass "$@" and be executable in git; .gitattributes must fix the line endings of both files.
+"""
+perche_en = """
+The launchers are the only way an AI and the checks start the program. If they do not pass the arguments, have the
+wrong line endings or the .sh is not executable, the command does not start or receives wrong arguments, and on
+another system it does not work at all.
+"""
+correggi_en = """
+Copy the launchers from the specification and adapt the name. In .gitattributes put «*.cmd text eol=crlf» and «*.sh
+text eol=lf»; make the .sh executable even from Windows with git update-index --chmod=+x <name>.sh.
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -107,6 +149,20 @@ Una riga per comando: un ! davanti se e' irreversibile, l'id, due spazi, il somm
 «Not commands (a person is needed): ...» con cio' che resta da fare a una persona. Il messaggio dice quale
 parte non va.
 """
+titolo_en = "The commands command does not answer as it should"
+significa_en = """
+The commands verb does not start, or its lines are not in the form «<!>id <summary>» (two spaces), the last line is
+not the «Not commands» one, or the leading ! does not match the irreversible commands.
+"""
+perche_en = """
+commands is the list an AI uses to discover what it can do. If the form changes the AI misreads it; if the ! is
+missing on a command that deletes, the AI does not know it cannot be undone and does not try it first with
+--dry-run.
+"""
+correggi_en = """
+One line per command: a leading ! if it is irreversible, the id, two spaces, the summary. At the end the line «Not
+commands (a person is needed): ...» with what is left for a person to do. The message says which part is wrong.
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ notes commands
@@ -137,6 +193,20 @@ correggi = """
 Scrivere ogni uscita --json su una sola riga, con esattamente le chiavi della specifica (regola 84). Il messaggio
 dice quale uscita e quali chiavi.
 """
+titolo_en = "--json output not in the required form"
+significa_en = """
+A --json output is not as the specification requires: commands --json does not give a list, the JSON spans several
+lines, keys are missing (id, summary, params, example...), status --json does not have its keys in the fixed order,
+or with --json an error does not go to stderr as {"ok":false,"error":...,"line":...,"param":...}.
+"""
+perche_en = """
+The --json outputs are what an AI or a script reads without interpreting text. A missing key or one with another
+name breaks whoever reads them, silently or with a hard-to-understand error.
+"""
+correggi_en = """
+Write every --json output on a single line, with exactly the keys of the specification (rule 84). The message says
+which output and which keys.
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ notes status --json
@@ -164,6 +234,19 @@ negli script come gli altri.
 correggi = """
 Rinominare i comandi in area.azione, minuscolo, con _ al posto di trattini e spazi.
 """
+titolo_en = "Command names not in the area.action form"
+significa_en = """
+One or more commands have an id that is not in the area.action form: only lowercase letters without accents, a dot,
+and _ if needed (for example notes.create).
+"""
+perche_en = """
+An AI finds and combines commands precisely thanks to that form: from the area it understands what it works on,
+from the action what it does. Different names (uppercase, dashes, no area) are easy to get wrong and cannot be
+written in scripts like the others.
+"""
+correggi_en = """
+Rename the commands to area.action, lowercase, with _ instead of dashes and spaces.
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ notes commands
@@ -188,6 +271,17 @@ sempre, e l'AI deve capire da sola cosa aggiungere.
 correggi = """
 Nell'esempio di ogni comando mettere almeno tutti i parametri obbligatori, con valori verosimili.
 """
+titolo_en = "A command's example lacks the required parameters"
+significa_en = """
+In commands --json a command's example does not contain all the required parameters.
+"""
+perche_en = """
+An AI copies the example to try the command: if a required parameter is missing the first attempt always fails, and
+the AI has to work out by itself what to add.
+"""
+correggi_en = """
+In every command's example put at least all the required parameters, with plausible values.
+"""
 linguaggio = "json"
 sbagliato = '''
 {"id": "notes.create", "params": {"title": {"type": "string", "required": true}}, "example": {}}
@@ -209,6 +303,19 @@ leggere i file dei dati a mano, saltando i controlli del programma.
 correggi = """
 Aggiungere i comandi che il messaggio indica: <area>.list che elenca, <area>.read che legge un elemento
 indicato per id o per nome.
+"""
+titolo_en = "Required read commands are missing"
+significa_en = """
+A read command the specification asks for is missing: every area counted by status needs <area>.list and
+<area>.read; settings need settings.read.
+"""
+perche_en = """
+Without list and read an AI cannot see what is there before changing it: it has to guess ids or read the data files
+by hand, skipping the program's checks.
+"""
+correggi_en = """
+Add the commands the message indicates: <area>.list which lists, <area>.read which reads an item given by id or by
+name.
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -240,6 +347,19 @@ Descrivere il motore in conformance.json, alla chiave engine (lanciatore, variab
 dei dati, riga che stampa quando e' pronto): TCV allora ne accende uno di prova su dati provvisori e fa anche
 questi controlli.
 """
+titolo_en = "Status not checked: the program's engine is off"
+significa_en = """
+The program has an always-on engine (a background process) and status answers that the engine is off: status,
+status --json and inspect could not be tested. It is an informational notice, not an error in the program.
+"""
+perche_en = """
+Part of the checks was not done: if there is a problem in those outputs, this check does not see it. For safety TCV
+never uses the person's real engine (it points the port to a free one), so starting it by hand is not enough.
+"""
+correggi_en = """
+Describe the engine in conformance.json, under the engine key (launcher, port variable, data variable, line it
+prints when ready): TCV then starts a test one on temporary data and also runs these checks.
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ notes status
@@ -265,6 +385,18 @@ correggi = """
 Senza eventi, events non stampa niente ed esce con 0. Il messaggio di cortesia («nessun evento») non va
 messo.
 """
+titolo_en = "events on empty data does not answer as it should"
+significa_en = """
+On a new, empty data folder, events (eventi in the Italian version) must exit with code 0 and print nothing;
+instead the program prints something or exits with an error.
+"""
+perche_en = """
+An AI uses events to know what has changed. A line of text instead of nothing is read as an event, an error makes
+it believe the program is broken.
+"""
+correggi_en = """
+With no events, events prints nothing and exits with 0. Do not add a courtesy message («no events»).
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ notes events --data <cartella vuota>
@@ -289,6 +421,19 @@ quale evento ripartire. Se la forma cambia, l'AI non trova quelle informazioni.
 correggi = """
 In ordine: «<nome> <versione>», una riga per area con il conteggio, le impostazioni, il motore se c'e', e per
 ultima «last event: <n>» (0 se non ci sono eventi).
+"""
+titolo_en = "status not in the required form"
+significa_en = """
+The output of status (stato in the Italian version) does not follow the form: at most 10 lines, the first «<name>
+<version>», the last «last event: <n>».
+"""
+perche_en = """
+status is the first command an AI runs: from it, it understands what program this is, how many items there are and
+which event to resume from. If the form changes, the AI cannot find that information.
+"""
+correggi_en = """
+In order: «<name> <version>», one line per area with the count, the settings, the engine if there is one, and last
+«last event: <n>» (0 if there are no events).
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -317,6 +462,18 @@ correggi = """
 Senza percorso, inspect stampa la radice dello stato: un oggetto con una chiave per area piu' settings,
 in JSON rientrato.
 """
+titolo_en = "inspect without a path does not give the whole state"
+significa_en = """
+inspect run without a path does not exit with 0 or does not print a JSON object with the program's whole state.
+"""
+perche_en = """
+inspect without a path is how an AI sees at once what the state looks like, to then ask only for the piece it
+needs. If it fails, the AI has to go and read the data files by hand.
+"""
+correggi_en = """
+Without a path, inspect prints the root of the state: an object with one key per area plus settings, as indented
+JSON.
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ notes inspect
@@ -344,6 +501,20 @@ cambia, l'AI non trova l'esempio o non sa che il comando non si puo' annullare.
 correggi = """
 Seguire la forma della specifica: «id: sommario», «cannot be undone» se irreversibile, una riga per parametro
 («  nome*  tipo  aiuto», * se obbligatorio), le note, e in fondo l'esempio pronto da copiare.
+"""
+titolo_en = "describe not in the required form"
+significa_en = """
+For one or more commands the output of describe is not in the expected form: the first line must be «id: summary»,
+the last «example: <name> exec <id> ...», the «cannot be undone» line must be present only for irreversible
+commands, and no line may end with spaces.
+"""
+perche_en = """
+An AI reads describe before using a command: from it, it takes the parameters and copies the example. If the form
+changes, the AI cannot find the example or does not know the command cannot be undone.
+"""
+correggi_en = """
+Follow the specification's form: «id: summary», «cannot be undone» if irreversible, one line per parameter (« name*
+type help», * if required), the notes, and at the end the ready-to-copy example.
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -375,6 +546,21 @@ correggi = """
 Usare i testi esatti della specifica, su una riga di stderr, con uscita 1. Il messaggio dice quale errore e
 cosa e' arrivato al posto del testo atteso.
 """
+titolo_en = "Error message not in the exact form"
+significa_en = """
+An error triggered on purpose (unknown command, unknown parameter, missing required parameter, wrong verb, wrong
+inspect path, option in the wrong place) does not exit with 1 or does not have the exact text of the specification
+(E1, E2, E3, E8, E9).
+"""
+perche_en = """
+Error messages are written for the AI: they always start with the command and say what is correct, so the AI
+corrects itself on the next attempt. A generic message forces it to guess; exit code 0 on an error makes it believe
+the command succeeded.
+"""
+correggi_en = """
+Use the exact texts of the specification, on one stderr line, with exit code 1. The message says which error and
+what came out instead of the expected text.
+"""
 linguaggio = "testo"
 sbagliato = '''
 $ notes exec cosa.inventata
@@ -399,6 +585,20 @@ che un'AI che usa il programma prima o poi incontra.
 correggi = """
 Sistemare il punto indicato e rilanciare il controllo finche' ogni riga dice OK. Se non arriva in fondo, di
 solito il programma non parte: provare a mano il lanciatore con commands.
+"""
+titolo_en = "The official command system check does not pass"
+significa_en = """
+The project has conformance.json and TCV used the official command system check (conformance/check.py, given by the
+TCV_COMMAND_CHECK variable). One of its lines says NO: the message reports the check and what it found. If the
+check does not get to the end, the message says so.
+"""
+perche_en = """
+The official check is the measure of finished work: every NO is a rule of the specification not followed, which an
+AI using the program will sooner or later run into.
+"""
+correggi_en = """
+Fix the indicated point and run the check again until every line says OK. If it does not get to the end, the
+program usually does not start: try the launcher by hand with commands.
 """
 linguaggio = "testo"
 sbagliato = '''

@@ -17,6 +17,20 @@ Leggere il messaggio e la riga indicata e sistemare cio' che dice. Le regole di 
 comandi, alias) TCV le ha gia' tolte. Se in quel punto il costrutto e' voluto, ignorare il risultato con una
 soppressione motivata (tcv soppressioni.aggiungi).
 """
+titolo_en = "Possible defect in a PowerShell script"
+significa_en = """
+PSScriptAnalyzer, Microsoft's analyzer for PowerShell, found a construct here that often leads to errors or
+security problems. The message says which rule and what it saw.
+"""
+perche_en = """
+PowerShell is very forgiving: a comparison written backwards, a wrong variable or a useless parameter raise no
+error, but the script does something other than intended, and you often find out only when something goes wrong.
+"""
+correggi_en = """
+Read the message and the line it points to and fix what it says. TCV has already removed the style-only rules
+(spacing, command names, aliases). If the construct is intended at that spot, ignore the finding with a suppression
+that gives the reason (tcv soppressioni.aggiungi).
+"""
 linguaggio = "powershell"
 sbagliato = '''
 if ($valori -eq $null) { 'vuoto' }   # con una lista, -eq filtra invece di confrontare
@@ -39,6 +53,20 @@ correggi = """
 Nel catch scrivere almeno un avviso con il motivo (Write-Warning o Write-Error), o rilanciare l'errore con
 throw. Se ignorare l'errore e' davvero voluto, e' piu' chiaro togliere il try/catch e usare
 -ErrorAction SilentlyContinue sul comando: dice esplicitamente che l'errore non interessa.
+"""
+titolo_en = "Empty catch block"
+significa_en = """
+A try/catch has an empty catch: if something goes wrong, the error is caught and thrown away without doing
+anything.
+"""
+perche_en = """
+The error disappears without a trace: the script carries on as if everything went fine and the problem shows up
+later, somewhere else, much harder to understand. For example a file that could not be saved looks saved.
+"""
+correggi_en = """
+In the catch, at least write a warning with the reason (Write-Warning or Write-Error), or rethrow the error with
+throw. If ignoring the error really is intended, it is clearer to remove the try/catch and use -ErrorAction
+SilentlyContinue on the command: it says explicitly that the error does not matter.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -68,6 +96,19 @@ correggi = """
 Usare $script: al posto di $global:: la variabile vale in tutto lo script o modulo, ma non esce da li'. Meglio
 ancora, passare i valori alle funzioni come parametri.
 """
+titolo_en = "Global variable"
+significa_en = """
+The script uses a variable prefixed with $global:.
+"""
+perche_en = """
+A global variable lives for the whole PowerShell session: it stays after the script ends, is visible to every other
+script and module, and can clash with one of their variables of the same name. The script's result then depends on
+what ran before in the same window.
+"""
+correggi_en = """
+Use $script: instead of $global:: the variable is valid in the whole script or module but does not leak out of it.
+Better still, pass values to functions as parameters.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 $global:Cache = @{}
@@ -91,6 +132,18 @@ e invece viene ignorato.
 correggi = """
 Usare il parametro dove serviva, oppure toglierlo. A volte serve solo perche' chi chiama la funzione lo passa
 sempre (un gestore di eventi riceve sempre $sender e $e): li' si puo' ignorare con una soppressione motivata.
+"""
+titolo_en = "Parameter declared but never used"
+significa_en = """
+A function or script declares a parameter that it then never uses.
+"""
+perche_en = """
+It is often a sign of a mistake: the parameter was meant to be used (and another variable is used by accident in
+its place), or it is left over from an old version. Callers believe that value matters, but it is ignored.
+"""
+correggi_en = """
+Use the parameter where it was needed, or remove it. Sometimes it is needed only because callers always pass it (an
+event handler always receives $sender and $e): there it can be ignored with a suppression that gives the reason.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -121,6 +174,19 @@ blocco alla volta: scatta a vuoto quando la variabile si usa in un altro blocco 
 Pester e letta negli It, o letta da uno script caricato con il punto). Li' si puo' ignorare con una
 soppressione motivata.
 """
+titolo_en = "Variable assigned but never used"
+significa_en = """
+A variable is given a value, but is then never read in the same block.
+"""
+perche_en = """
+It is often a misspelled name (you assign $result and then read $results, which is empty) or a piece of work that
+is no longer needed and slows the script down.
+"""
+correggi_en = """
+Check the variable's name where it is read, or remove the assignment. The rule looks at one block at a time: it
+fires wrongly when the variable is used in another block (assigned in a Pester BeforeAll and read in the It blocks,
+or read by a dot-sourced script). There it can be ignored with a suppression that gives the reason.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 $CodiciTipo = Get-Content 'codici.txt'
@@ -147,6 +213,19 @@ Calcolare prima il nome in una variabile e poi usarla: si legge meglio e si puo'
 esista (con $oggetto.PSObject.Properties[$nome]). Se l'accesso dinamico e' voluto e sicuro, si puo' ignorare
 con una soppressione motivata.
 """
+titolo_en = "Property with a name computed on the fly"
+significa_en = """
+The script reads a property or method whose name is computed in parentheses, for example $object.('tc_' + $name).
+"""
+perche_en = """
+If the computed name is wrong or empty, PowerShell raises no error: it simply returns nothing ($null) and the
+script carries on with an empty value. The error only shows up later, far from its cause.
+"""
+correggi_en = """
+Compute the name first in a variable and then use it: it reads better and you can check that the property exists
+(with $object.PSObject.Properties[$name]). If the dynamic access is intended and safe, it can be ignored with a
+suppression that gives the reason.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 $valore = $oggetto.('tc_' + $nome)
@@ -171,6 +250,20 @@ correggi = """
 Scrivere $using:nome per portare dentro il valore della variabile esterna, oppure passarlo con
 -ArgumentList e riceverlo con param() nel blocco.
 """
+titolo_en = "Outside variable used without $using: in a block that runs elsewhere"
+significa_en = """
+A block of code that runs in a separate process or thread (Start-Job, Invoke-Command, ForEach-Object -Parallel,
+Start-ThreadJob) uses a variable defined outside it, without $using: in front.
+"""
+perche_en = """
+The block runs in a fresh environment that cannot see the script's variables: inside it the variable is empty. The
+command raises no error, it works with an empty value: for example an empty filter that picks every file instead of
+the intended ones.
+"""
+correggi_en = """
+Write $using:name to bring the outside variable's value in, or pass it with -ArgumentList and receive it with
+param() in the block.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 $Tipo = 'pdf'
@@ -194,6 +287,19 @@ difficili da capire.
 """
 correggi = """
 Dare alla funzione un nome diverso, che non esista gia' in PowerShell.
+"""
+titolo_en = "Function with the same name as a PowerShell command"
+significa_en = """
+The script defines a function with the same name as a command PowerShell already has (for example Format-Hex or
+Get-Content).
+"""
+perche_en = """
+From then on, in the same session, anyone calling that command gets the script's function, with different
+parameters and behaviour: other scripts or modules that rely on the original command break in ways that are hard to
+understand.
+"""
+correggi_en = """
+Give the function a different name, one that does not already exist in PowerShell.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -220,6 +326,18 @@ correggi = """
 Chiamare il comando direttamente con i suoi parametri; se il comando da lanciare cambia, usare l'operatore &
 con il nome del comando e gli argomenti separati.
 """
+titolo_en = "Use of Invoke-Expression"
+significa_en = """
+The script uses Invoke-Expression (iex), which takes a piece of text and runs it as a PowerShell command.
+"""
+perche_en = """
+If part of the text comes from outside (a parameter, a file, a web response), whoever chooses it can slip in a
+command of their own, which runs with the script's permissions. It is also hard to read and to review.
+"""
+correggi_en = """
+Call the command directly with its parameters; if the command to run varies, use the & operator with the command
+name and the arguments kept separate.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 Invoke-Expression "Get-Process -Name $nome"
@@ -240,6 +358,17 @@ registri se lo script la scrive, e chi chiama la funzione e' spinto a scriverla 
 correggi = """
 Dichiarare il parametro di tipo SecureString, oppure sostituire nome utente e password con un unico parametro
 PSCredential.
+"""
+titolo_en = "Password parameter of type string"
+significa_en = """
+A function has a parameter with a password-like name (Password, Pass, Pwd...) of plain string type.
+"""
+perche_en = """
+A password in a plain string stays readable in memory, ends up in the command history and in logs if the script
+writes it, and pushes callers to write it out in full in their own scripts.
+"""
+correggi_en = """
+Declare the parameter as SecureString, or replace user name and password with a single PSCredential parameter.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -268,6 +397,20 @@ Ottenere la password gia' come SecureString: chiederla con Read-Host -AsSecureSt
 rileggerla da un file salvato con Export-Clixml (cifrato per l'utente Windows). La regola interna di TCV
 ps-password-in-chiaro segnala il caso peggiore, la password scritta tra virgolette.
 """
+titolo_en = "ConvertTo-SecureString from plain text"
+significa_en = """
+The script uses ConvertTo-SecureString -AsPlainText: it creates a SecureString from a password that is already in
+plain text in the script or in a variable.
+"""
+perche_en = """
+If the password is in plain text before the conversion, converting it does not protect it: it is already readable
+in the file, in the variable or wherever it was read from. It often means a password written in the code.
+"""
+correggi_en = """
+Get the password as a SecureString from the start: ask for it with Read-Host -AsSecureString or Get-Credential, or
+read it back from a file saved with Export-Clixml (encrypted for the Windows user). TCV's internal rule
+ps-password-in-chiaro reports the worst case, the password written between quotes.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 $sicura = ConvertTo-SecureString $testo -AsPlainText -Force
@@ -288,6 +431,18 @@ comando, dove resta nella cronologia. PowerShell ha un tipo fatto apposta per te
 correggi = """
 Sostituire i due parametri con un unico parametro Credential di tipo PSCredential: chi chiama la funzione lo
 ottiene con Get-Credential o da un file salvato con Export-Clixml.
+"""
+titolo_en = "User name and password as separate parameters"
+significa_en = """
+A function has both a parameter for the user name and one for the password.
+"""
+perche_en = """
+Two separate parameters encourage passing the password as text, written in scripts or on the command line, where it
+stays in the history. PowerShell has a type made specifically to keep them together and protected.
+"""
+correggi_en = """
+Replace the two parameters with a single Credential parameter of type PSCredential: callers get it with
+Get-Credential or from a file saved with Export-Clixml.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -313,6 +468,17 @@ resta protetta e i comandi di PowerShell la accettano cosi' com'e'.
 correggi = """
 Dichiarare il parametro di tipo PSCredential.
 """
+titolo_en = "Credential parameter that is not a PSCredential"
+significa_en = """
+A function has a Credential parameter that is not of type PSCredential (for example a string).
+"""
+perche_en = """
+Callers then have to pass the credential as plain text. With PSCredential the password stays protected and
+PowerShell commands accept it as it is.
+"""
+correggi_en = """
+Declare the parameter as PSCredential.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 function Connect-Server {
@@ -337,6 +503,18 @@ legge quali server esistono nella rete.
 """
 correggi = """
 Passare il nome del computer come parametro dello script (o leggerlo da un file di configurazione).
+"""
+titolo_en = "Computer name written in the script"
+significa_en = """
+A command receives -ComputerName with a fixed name written in the script (for example 'SERVER01').
+"""
+perche_en = """
+The script only works against that computer: if its name changes or you want to use it elsewhere, it has to be
+edited, and it is often run by mistake against the wrong machine. The name in the file also tells anyone reading it
+which servers exist on the network.
+"""
+correggi_en = """
+Pass the computer name as a script parameter (or read it from a configuration file).
 """
 linguaggio = "powershell"
 sbagliato = '''

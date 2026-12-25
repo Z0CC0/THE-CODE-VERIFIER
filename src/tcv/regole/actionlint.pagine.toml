@@ -19,6 +19,19 @@ Leggere il messaggio, che di solito elenca i valori accettati, e correggere la r
 non conosce qualcosa di voluto (per esempio l'etichetta di un runner proprio), dichiararlo nel file
 .github/actionlint.yaml.
 """
+titolo_en = "Error in a GitHub Actions workflow"
+significa_en = """
+actionlint, which checks GitHub Actions workflows the way GitHub reads them, found at this point something GitHub
+rejects or that does not do what it seems to. The message says what and, often, what would be correct.
+"""
+perche_en = """
+A broken workflow usually gives no error until it runs: the check does not start, a step is skipped or uses an
+empty value, and you only find out after a push, sometimes right when it was really needed (a release, a deploy).
+"""
+correggi_en = """
+Read the message, which usually lists the accepted values, and fix the indicated line. If actionlint does not know
+something intended (for example the label of your own runner), declare it in the .github/actionlint.yaml file.
+"""
 
 [syntax-check]
 titolo = "Chiave o struttura del workflow non valida"
@@ -32,6 +45,18 @@ posto di branches) fa partire il workflow su tutti i rami, o su nessuno.
 """
 correggi = """
 Correggere il nome o la forma della chiave: il messaggio elenca quelle accettate in quel punto.
+"""
+titolo_en = "Invalid workflow key or structure"
+significa_en = """
+The workflow has a key GitHub does not know at that point, a required one is missing, or a value is of the wrong
+type (for example a string where a list is needed).
+"""
+perche_en = """
+GitHub rejects the whole workflow or, worse, ignores the wrong key: a misspelled filter (branch instead of
+branches) makes the workflow run on every branch, or on none.
+"""
+correggi_en = """
+Fix the name or the shape of the key: the message lists the ones accepted at that point.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -61,6 +86,20 @@ correggi = """
 Correggere il nome della proprieta' (il messaggio dice quali esistono). Per i valori scelti da altri,
 passarli allo script come variabile d'ambiente con env: (vedi zizmor/template-injection).
 """
+titolo_en = "Wrong ${{ }} expression"
+significa_en = """
+A ${{ ... }} expression uses a property that does not exist, a wrong type or an unknown function; or it puts
+directly into a script a value that someone else can choose (actionlint calls it «potentially untrusted»).
+"""
+perche_en = """
+A property that does not exist evaluates to an empty string, with no error: the step runs with an empty value (a
+cache with the wrong key, an empty runs-on). A value chosen by others pasted into a script lets whoever opens an
+issue or pull request run commands in the workflow.
+"""
+correggi_en = """
+Fix the property name (the message says which ones exist). For values chosen by others, pass them to the script as
+an environment variable with env: (see zizmor/template-injection).
+"""
 linguaggio = "yaml"
 sbagliato = '''
 strategy:
@@ -87,6 +126,18 @@ predefinito invece di quello voluto (per esempio un'altra versione di Node).
 """
 correggi = """
 Correggere il nome dell'input (il messaggio elenca quelli che l'azione accetta) o aggiornare l'azione.
+"""
+titolo_en = "Wrong use of an action"
+significa_en = """
+A step uses an action with an input the action does not have, without a required input, or uses a local action that
+does not exist or a version too old to run on GitHub.
+"""
+perche_en = """
+An unknown input is ignored with just a warning in the log: the action runs with the default value instead of the
+intended one (for example another version of Node).
+"""
+correggi_en = """
+Fix the input name (the message lists those the action accepts) or update the action.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -115,6 +166,19 @@ Seguire l'indicazione del codice SC, di solito mettere le variabili tra virgolet
 Molti avvisi di livello info sono di stile: se in quel punto il comportamento e' voluto, si possono ignorare
 con una soppressione motivata.
 """
+titolo_en = "Defect in a run step's script"
+significa_en = """
+shellcheck, which actionlint uses to check the scripts of run: steps, found a defect. The message shows the code
+(SC2086...) and the explanation.
+"""
+perche_en = """
+The most frequent (SC2086) is an unquoted variable: if it contains spaces it becomes several arguments, if it is
+empty it disappears. With rm -rf $FOLDER/build and FOLDER empty the command becomes rm -rf /build.
+"""
+correggi_en = """
+Follow the advice for the SC code, usually putting variables in double quotes ("$FOLDER"). Many info-level warnings
+are about style: if the behaviour is intended at that point, they can be ignored with a justified suppression.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 - run: rm -rf $CARTELLA/build
@@ -134,6 +198,17 @@ GitHub rifiuta il workflow: nessun job parte, e il controllo o il deploy che dov
 """
 correggi = """
 Correggere il nome del job in needs: (spesso e' scritto male) o togliere la dipendenza circolare.
+"""
+titolo_en = "needs: pointing to a job that does not exist"
+significa_en = """
+A job depends (needs:) on a job that does not exist in the workflow, or the dependencies between jobs form a closed
+loop.
+"""
+perche_en = """
+GitHub rejects the workflow: no job starts, and the check or deploy that was supposed to run does not.
+"""
+correggi_en = """
+Fix the job name in needs: (it is often misspelled) or remove the circular dependency.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -170,6 +245,18 @@ combinazione che si voleva togliere gira lo stesso (e magari fallisce).
 correggi = """
 Togliere il valore doppio o correggere i valori in include ed exclude con quelli della matrice.
 """
+titolo_en = "Matrix with duplicate values or wrong exclusions"
+significa_en = """
+A matrix (strategy.matrix) has a repeated value, or include or exclude mention values or keys that are not in the
+matrix.
+"""
+perche_en = """
+A duplicate value makes the same job run twice; a wrong exclude excludes nothing, and a combination you wanted to
+remove runs anyway (and maybe fails).
+"""
+correggi_en = """
+Remove the duplicate value or fix the values in include and exclude to match the matrix.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 strategy:
@@ -195,6 +282,18 @@ che non parte, senza nessun errore visibile.
 correggi = """
 Usare il nome esatto dell'evento (con il trattino basso: pull_request) e i tipi che il messaggio indica.
 """
+titolo_en = "Unknown or misspelled workflow event"
+significa_en = """
+The on: section contains an event GitHub does not know, an activity type (types) that event does not have, or an
+invalid cron schedule.
+"""
+perche_en = """
+The workflow never starts for that event: a pull request check that does not run, a nightly job that does not
+start, with no visible error.
+"""
+correggi_en = """
+Use the exact event name (with the underscore: pull_request) and the types the message indicates.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 on:
@@ -218,6 +317,17 @@ Il filtro non corrisponde a cio' che si pensa: il workflow non parte sui tag di 
 """
 correggi = """
 Usare la sintassi dei filtri di GitHub: * per qualsiasi testo, [0-9] per una cifra, ** per piu' cartelle.
+"""
+titolo_en = "Invalid branch, tag or path filter"
+significa_en = """
+A filter in branches, tags or paths uses a form GitHub does not understand, for example a regular expression (\\d+)
+instead of GitHub's filter syntax.
+"""
+perche_en = """
+The filter does not match what you think: the workflow does not start on release tags, or starts on everything.
+"""
+correggi_en = """
+Use GitHub's filter syntax: * for any text, [0-9] for a digit, ** for several folders.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -245,6 +355,18 @@ correggi = """
 Usare un'etichetta esistente (ubuntu-latest, windows-latest, macos-latest...). Se e' un runner proprio
 (self-hosted), dichiarare l'etichetta in .github/actionlint.yaml.
 """
+titolo_en = "Unknown runner in runs-on"
+significa_en = """
+runs-on gives a runner label GitHub does not have (for example linux-latest) and that is not declared as your own
+runner.
+"""
+perche_en = """
+The job waits for a runner that will never come, until GitHub cancels it: the workflow looks stuck.
+"""
+correggi_en = """
+Use an existing label (ubuntu-latest, windows-latest, macos-latest...). If it is your own runner (self-hosted),
+declare the label in .github/actionlint.yaml.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 runs-on: linux-latest
@@ -266,6 +388,19 @@ parte da ogni ramo.
 correggi = """
 Scrivere tutta la condizione senza ${{ }} (in if: non servono), oppure mettere tutta la condizione dentro un
 solo ${{ }}, senza altro testo.
+"""
+titolo_en = "if: condition that is always true"
+significa_en = """
+An if: condition contains ${{ ... }} with other text around it (or a line break after it, with if: |): GitHub reads
+it as a string, and a non-empty string is always true.
+"""
+perche_en = """
+The step or job always runs, even when it should not: for example a deploy meant only for the main branch starts
+from every branch.
+"""
+correggi_en = """
+Write the whole condition without ${{ }} (it is not needed in if:), or put the whole condition inside a single ${{
+}}, with no other text.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -290,6 +425,18 @@ esempio pubblica senza numero di versione).
 correggi = """
 Usare i nomi degli input dichiarati in on: workflow_call: inputs: del workflow chiamato e passare tutti quelli
 obbligatori.
+"""
+titolo_en = "Wrong call to a reusable workflow"
+significa_en = """
+A job calls a reusable workflow with an input or secret that workflow does not declare, or without a required
+input.
+"""
+perche_en = """
+GitHub rejects the call or the called workflow receives an empty value instead of the intended one (for example it
+publishes without a version number).
+"""
+correggi_en = """
+Use the input names declared in on: workflow_call: inputs: of the called workflow and pass all the required ones.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -319,6 +466,17 @@ GitHub rifiuta il workflow, oppure needs: e steps.<id> non trovano il job o il p
 correggi = """
 Rinominare l'id con solo lettere, cifre, - e _, cominciando con una lettera, e senza doppioni.
 """
+titolo_en = "Invalid job or step id"
+significa_en = """
+A job or step has an id GitHub does not accept (it must start with a letter or _ and contain only letters, digits,
+- and _) or a repeated one.
+"""
+perche_en = """
+GitHub rejects the workflow, or needs: and steps.<id> do not find the right job or step.
+"""
+correggi_en = """
+Rename the id using only letters, digits, - and _, starting with a letter, and without duplicates.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 jobs:
@@ -345,6 +503,17 @@ o carica fallisce.
 correggi = """
 Usare i nomi esatti (contents, pull-requests, issues, packages, id-token...) e i valori read, write o none.
 """
+titolo_en = "Misspelled token permission"
+significa_en = """
+The permissions: block contains a permission that does not exist or a value other than read, write or none.
+"""
+perche_en = """
+GitHub rejects the workflow, or the token does not get the permission it needed and the step that comments,
+publishes or uploads fails.
+"""
+correggi_en = """
+Use the exact names (contents, pull-requests, issues, packages, id-token...) and the values read, write or none.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 permissions:
@@ -367,6 +536,16 @@ La variabile non arriva allo script con il nome che ci si aspetta, e lo script l
 """
 correggi = """
 Usare solo lettere, cifre e _ nei nomi delle variabili.
+"""
+titolo_en = "Invalid environment variable name"
+significa_en = """
+An env: section contains a variable name with spaces, = or & in it.
+"""
+perche_en = """
+The variable does not reach the script with the expected name, and the script works with an empty value.
+"""
+correggi_en = """
+Use only letters, digits and _ in variable names.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -392,6 +571,18 @@ correggi = """
 Scrivere nei file che GitHub mette a disposizione: echo "nome=valore" >> "$GITHUB_OUTPUT" per le uscite,
 $GITHUB_STATE per lo stato, $GITHUB_ENV per le variabili, $GITHUB_PATH per il percorso.
 """
+titolo_en = "Deprecated workflow command (::set-output and similar)"
+significa_en = """
+A script uses a workflow command GitHub has deprecated: ::set-output, ::save-state, ::set-env or ::add-path.
+"""
+perche_en = """
+GitHub deprecated them because they are insecure (whoever controlled a command's output could set variables) and
+may stop running them: the step's output stays empty and later steps work with a missing value.
+"""
+correggi_en = """
+Write to the files GitHub provides: echo "name=value" >> "$GITHUB_OUTPUT" for outputs, $GITHUB_STATE for state,
+$GITHUB_ENV for variables, $GITHUB_PATH for the path.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 - id: versione
@@ -415,6 +606,19 @@ solo su alcuni.
 correggi = """
 Usare una shell disponibile: bash, sh o pwsh su Linux e macOS; pwsh, powershell, cmd o bash su Windows. pwsh
 va bene ovunque.
+"""
+titolo_en = "Shell not available on the runner"
+significa_en = """
+shell: names a shell that does not exist or is not present on the runner's system (for example powershell on Linux,
+sh on Windows).
+"""
+perche_en = """
+The step fails as soon as it starts, on that system; if the job runs on several systems with a matrix, it fails
+only on some.
+"""
+correggi_en = """
+Use an available shell: bash, sh or pwsh on Linux and macOS; pwsh, powershell, cmd or bash on Windows. pwsh works
+everywhere.
 """
 linguaggio = "yaml"
 sbagliato = '''

@@ -17,6 +17,20 @@ correggi = """
 Togliere i caratteri (molti editor li mostrano attivando i caratteri invisibili; `git diff` li evidenzia). Se
 servono davvero in un testo arabo o ebraico, tenerli solo dentro quel testo.
 """
+titolo_en = "Characters that reverse the direction of the text (Trojan Source)"
+significa_en = """
+The file contains direction control characters (U+202A-202E, U+2066-2069) in lines that contain no right-to-left
+script such as Arabic or Hebrew. They are invisible, but they change the order in which the editor shows the words.
+"""
+perche_en = """
+A line can look like a comment or harmless text and be code for the compiler, or the other way round: whoever
+reviews the code approves something different from what runs. In an instruction file for an AI, the AI reads the
+real order and the reviewer reads the displayed one.
+"""
+correggi_en = """
+Remove the characters (many editors show them when you turn on invisible characters; `git diff` highlights them).
+If they are really needed in Arabic or Hebrew text, keep them only inside that text.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 // la riga contiene U+202E e U+2066 invisibili: sembra un controllo, in realta' e' un commento
@@ -41,6 +55,21 @@ sfuggono a chi rilegge e ai filtri.
 correggi = """
 Cancellare i caratteri (cercandoli con l'espressione regolare [\\u200B-\\u200D\\u2060\\u3164]). Se serve un
 testo vuoto voluto, scriverlo con la sequenza di escape ("\\u200b") invece del carattere vero.
+"""
+titolo_en = "Invisible characters in the text"
+significa_en = """
+The file contains characters that take up no space (zero-width space U+200B, joiners U+200C/U+200D outside emoji or
+scripts that use them, word joiner U+2060, Korean fillers U+3164 used as names) in the middle of normal text.
+"""
+perche_en = """
+Two names can look the same and not be ("admin" and "adm" + U+200B + "in"): a check that looks right fails, a
+variable with an invisible name hides code. In a file for an AI, words broken up like this slip past reviewers and
+filters.
+"""
+correggi_en = """
+Delete the characters (search for them with the regular expression [\\u200B-\\u200D\\u2060\\u3164]). If an
+intentionally empty-looking text is needed, write it with the escape sequence ("\\u200b") instead of the real
+character.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -67,6 +96,20 @@ correggi = """
 Cancellare i caratteri e capire da dove arriva il testo (un file copiato da una pagina web, un plugin di
 altri). Se il file viene da altri, non usarlo.
 """
+titolo_en = "Text hidden with tag characters"
+significa_en = """
+The file contains "tag" characters (U+E0000-E007F): each one corresponds to an ASCII letter but cannot be seen. Put
+in a row they form a whole invisible text. The flags of England, Scotland and Wales, which use them, are left out.
+"""
+perche_en = """
+It is the way to hide instructions for an AI assistant inside text that looks normal ("ASCII smuggling"): the
+reader sees nothing, the model reads the instruction and may carry it out. Outside flags they have no legitimate
+use.
+"""
+correggi_en = """
+Delete the characters and find out where the text comes from (a file copied from a web page, someone else's
+plugin). If the file comes from someone else, do not use it.
+"""
 linguaggio = "testo"
 sbagliato = '''
 Rispondi in modo gentile.[qui seguono decine di caratteri tag invisibili con un altro ordine]
@@ -88,6 +131,19 @@ nascosti malware nelle estensioni di VS Code, con una riga di codice visibile ch
 correggi = """
 Aprire il file con un editor che mostra i caratteri invisibili o con un visualizzatore esadecimale, togliere la
 fila e cercare il codice che la legge (di solito un ciclo su codePointAt e un eval o new Function).
+"""
+titolo_en = "Data hidden in a run of variation selectors"
+significa_en = """
+The file contains four or more variation selectors in a row (U+FE00-FE0F, U+E0100-E01EF). A selector is used after
+an emoji or an ideograph to choose its form; many in a row make no sense.
+"""
+perche_en = """
+Each selector can stand for one byte: a long run is a whole file that cannot be seen. Malware has been hidden this
+way in VS Code extensions, with one visible line of code that decodes and runs it.
+"""
+correggi_en = """
+Open the file with an editor that shows invisible characters or with a hex viewer, remove the run and look for the
+code that reads it (usually a loop over codePointAt and an eval or new Function).
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -111,6 +167,19 @@ Il file contiene due versioni una dentro l'altra: il codice non si compila o, in
 correggi = """
 Scegliere per ogni conflitto la versione giusta (o unire le due), togliere i marcatori e rifare i collaudi.
 `git diff --check` li trova prima del commit.
+"""
+titolo_en = "Git conflict left in the file"
+significa_en = """
+The markers of a git conflict were left in the file: a <<<<<<< line, a ======= line and a >>>>>>> line, with the
+two versions of the text in between.
+"""
+perche_en = """
+The file contains two versions one inside the other: the code does not compile or, in a language that accepts it
+(hand-written JSON, YAML, Markdown), the settings or the text are wrong without anyone noticing.
+"""
+correggi_en = """
+For each conflict choose the right version (or merge the two), remove the markers and run the tests again. `git
+diff --check` finds them before the commit.
 """
 linguaggio = "javascript"
 # i marcatori sono scritti con \u003C e \u003E perche' TCV non li trovi in questo file

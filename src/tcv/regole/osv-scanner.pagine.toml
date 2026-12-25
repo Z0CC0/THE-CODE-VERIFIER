@@ -31,6 +31,33 @@ Per capire se la vulnerabilita' tocca davvero il programma, leggere nella scheda
 difettosa e cercare nel codice se la si usa: se non la si usa e l'aggiornamento non e' possibile, si puo'
 sopprimere il risultato scrivendo il motivo.
 """
+titolo_en = "Dependency with a known vulnerability (or abandoned by its authors)"
+significa_en = """
+A library used by the project, in the version written in the dependency file or lockfile, appears in the public
+vulnerability database (OSV). The finding's id (GHSA-..., CVE-..., PYSEC-..., RUSTSEC-...) is the advisory; the
+message gives the package, the version and, if there is one, the fixed version ("corretto in").
+
+RUSTSEC advisories that say "unmaintained" are not vulnerabilities: they mean the authors abandoned the package, so
+no more fixes will come. TCV keeps them at low severity: replace the package with the alternative given in the
+advisory when you get the chance, without urgency.
+"""
+perche_en = """
+Known vulnerabilities are public: attackers already know what to try. However, a vulnerability in a library only
+affects the program if the program uses the faulty part, with data coming from outside: for example a defect in tar
+archive extraction only matters if the program opens archives received from others. If osv-scanner verified that
+the vulnerable function is never called, TCV lowers the severity and says so in the finding.
+"""
+correggi_en = """
+Update to the version given in the finding. tcv fix does it by itself when the fix is in the same major version
+(for example from 7.5.2 to 7.5.9, or for 0.x versions from 0.3.1 to 0.3.4): it updates requirements*.txt, the pnpm
+or npm overrides and Cargo.lock. A jump to a new major version (from 7.x to 8.x) can change how the library
+behaves: it must be done by hand, testing the program afterwards. If the library is indirect (a dependency of a
+dependency), updating the direct one is often enough.
+
+To find out whether the vulnerability really affects the program, read in the advisory which function is faulty and
+search the code to see if you use it: if you do not use it and updating is not possible, you can suppress the
+finding and write down the reason.
+"""
 linguaggio = "testo"
 sbagliato = '''
 # requirements.txt

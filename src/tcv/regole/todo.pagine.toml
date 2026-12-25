@@ -20,6 +20,23 @@ Rileggere il commento: se il lavoro serve ancora, farlo (o aprire una issue e sc
 se non serve piu', togliere il commento. Se e' una nota voluta e duratura, riscriverla senza il marcatore, come
 spiegazione. La soglia si cambia con days nella sezione [todo] di .tcv.toml.
 """
+titolo_en = "TODO, FIXME, XXX or HACK comment forgotten for months"
+significa_en = """
+A comment with TODO (to do), FIXME (to fix), XXX (watch out) or HACK (temporary workaround) has been in the code
+for more than [todo] days days (180 by default): the date is that of the last commit that touched the line, taken
+from git blame. TCV only looks at comments (after #, //, /*, --, REM...), not at words inside a string, and never
+at lines not yet committed. It is an informational finding: it does not weigh on the score.
+"""
+perche_en = """
+A TODO from months or years ago is usually unfinished work that nobody remembers any more: the code around it moved
+on assuming something that is not true (a missing check, an unhandled case, a temporary workaround that became
+permanent). An old FIXME is a known defect that was never fixed.
+"""
+correggi_en = """
+Reread the comment: if the work is still needed, do it (or open an issue and write its number in the comment); if
+it is no longer needed, remove the comment. If it is a deliberate, lasting note, rewrite it without the marker, as
+an explanation. The threshold is changed with days in the [todo] section of .tcv.toml.
+"""
 linguaggio = "python"
 sbagliato = '''
 def totale(righe):

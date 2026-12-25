@@ -21,6 +21,22 @@ sistema (Gestione credenziali di Windows, Portachiavi di macOS, keyring in Pytho
 nel codice va considerata gia' nota. Se la chiave deve nascere da una password, derivarla con scrypt o PBKDF2 e
 un sale casuale.
 """
+titolo_en = "Encryption key written in the code"
+significa_en = """
+The key the program uses to encrypt data is written in the code: fixed text or bytes passed to AES.new
+(PyCryptodome), to Fernet, to the cryptography algorithms, to Node's createCipheriv or to CryptoJS.AES.encrypt,
+even through a variable or a constant.
+"""
+perche_en = """
+Anyone with the code, or the distributed program (from which the key can be extracted in minutes), decrypts all
+data encrypted with that key, for every user. And a key written in the code cannot be changed without publishing a
+new version.
+"""
+correggi_en = """
+Read the key from an environment variable, from a file outside the repository or from the system key store (Windows
+Credential Manager, macOS Keychain, keyring in Python), and change it: the one written in the code must be
+considered already known. If the key must come from a password, derive it with scrypt or PBKDF2 and a random salt.
+"""
 linguaggio = "python"
 sbagliato = '''
 from Crypto.Cipher import AES
@@ -51,6 +67,21 @@ Generare un IV nuovo e casuale per ogni cifratura (os.urandom in Python, crypto.
 accanto al cifrato: l'IV non e' segreto, deve solo essere diverso ogni volta. Molte librerie lo generano da sole
 se non lo si passa (AES.new con GCM, Fernet).
 """
+titolo_en = "Initialization vector (IV) that is always the same"
+significa_en = """
+The initialization vector (IV, or nonce) passed to the cipher is a fixed value written in the code. The IV is the
+number that makes each encrypted message different even when the text and the key are the same.
+"""
+perche_en = """
+With an IV that never changes, equal messages give equal ciphertexts: anyone looking at the data can tell when they
+repeat. With CTR and GCM modes it is worse: from two messages encrypted with the same IV the text can be recovered,
+and with GCM fake messages that pass the check can even be forged.
+"""
+correggi_en = """
+Generate a new random IV for every encryption (os.urandom in Python, crypto.randomBytes in Node) and store it next
+to the ciphertext: the IV is not secret, it just has to be different every time. Many libraries generate it
+themselves if you do not pass one (AES.new with GCM, Fernet).
+"""
 linguaggio = "python"
 sbagliato = '''
 cifrario = AES.new(chiave, AES.MODE_CBC, b"0000000000000000")
@@ -75,6 +106,20 @@ conoscere la chiave. In piu' ECB non controlla che i dati non siano stati cambia
 correggi = """
 Usare GCM, che cifra e controlla l'integrita' insieme, con un nonce casuale per ogni messaggio. Ancora piu'
 semplice in Python: Fernet della libreria cryptography, che sceglie tutto da sola.
+"""
+titolo_en = "Encryption in ECB mode"
+significa_en = """
+The program encrypts in ECB mode (AES.MODE_ECB, modes.ECB() from cryptography, mode: CryptoJS.mode.ECB, a Node
+"-ecb" algorithm). ECB encrypts each 16-byte block on its own, always in the same way.
+"""
+perche_en = """
+Equal blocks give equal ciphertexts, so the shape of the data stays visible (the famous example is an encrypted
+image in which the drawing can still be seen), and an attacker can move or repeat pieces of the ciphertext without
+knowing the key. On top of that, ECB does not check that the data has not been changed.
+"""
+correggi_en = """
+Use GCM, which encrypts and checks integrity together, with a random nonce for every message. Even simpler in
+Python: Fernet from the cryptography library, which chooses everything by itself.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -103,6 +148,21 @@ Usare una funzione fatta per le password, lenta apposta e con il sale incluso: b
 argon2-cffi), scrypt, oppure hashlib.pbkdf2_hmac con un sale casuale e molte ripetizioni (centinaia di
 migliaia). Per confrontare, usare la funzione di verifica della libreria.
 """
+titolo_en = "Password processed with a fast hash"
+significa_en = """
+A password is processed with a fast hash (md5, sha1, sha256, sha512, blake2...) to store or compare it. The message
+also says whether the salt is missing, that is a random value different for each user.
+"""
+perche_en = """
+Fast hashes are built to be fast: with a graphics card billions of passwords per second can be tried, so if the
+database leaks, weak and medium passwords are recovered in little time. Without a salt it is even worse: equal
+passwords give the same result and ready-made tables are enough.
+"""
+correggi_en = """
+Use a function made for passwords, slow on purpose and with the salt built in: bcrypt, argon2 (argon2-cffi
+package), scrypt, or hashlib.pbkdf2_hmac with a random salt and many iterations (hundreds of thousands). To
+compare, use the library's verify function.
+"""
 linguaggio = "python"
 sbagliato = '''
 impronta = hashlib.sha256(password.encode()).hexdigest()
@@ -129,6 +189,21 @@ correggi = """
 In Python usare il modulo secrets (secrets.token_urlsafe, secrets.token_hex, secrets.choice). In JavaScript
 crypto.randomUUID() o crypto.getRandomValues(); in Node anche crypto.randomBytes.
 """
+titolo_en = "Predictable random numbers for a secret"
+significa_en = """
+A value that must stay secret (token, password, verification code, key, salt, session id) is created with Python's
+random module or JavaScript's Math.random(). TCV works this out from the name of the variable, the key or the
+function that receives the value.
+"""
+perche_en = """
+random and Math.random are made for games and simulations, not for security: by looking at a few values already
+produced, the next ones can be predicted. An attacker can therefore guess another user's token or password reset
+code.
+"""
+correggi_en = """
+In Python use the secrets module (secrets.token_urlsafe, secrets.token_hex, secrets.choice). In JavaScript
+crypto.randomUUID() or crypto.getRandomValues(); in Node also crypto.randomBytes.
+"""
 linguaggio = "python"
 sbagliato = '''
 token = "".join(random.choices(string.ascii_letters + string.digits, k=32))
@@ -151,6 +226,19 @@ tolto nelle versioni recenti.
 correggi = """
 Usare createCipheriv con una chiave vera, ricavata dalla password con crypto.scryptSync e un sale casuale, e
 un IV casuale per ogni messaggio. Meglio ancora la modalita' aes-256-gcm, che controlla anche l'integrita'.
+"""
+titolo_en = "Node's crypto.createCipher"
+significa_en = """
+The code uses Node's crypto.createCipher (or createDecipher), which takes a password instead of a key and an IV.
+"""
+perche_en = """
+createCipher derives the key from the password with a single MD5 and uses no IV: the key is easily guessed from a
+weak password and equal messages give equal ciphertexts. Node declared it obsolete years ago and has removed it in
+recent versions.
+"""
+correggi_en = """
+Use createCipheriv with a real key, derived from the password with crypto.scryptSync and a random salt, and a
+random IV for every message. Better still, the aes-256-gcm mode, which also checks integrity.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -180,6 +268,22 @@ Togliere l'opzione. Se un server usa un certificato fatto in casa, passarlo solo
 l'opzione ca. Se la richiesta serve solo a vedere se il server risponde e non manda dati, si puo' tenere
 scrivendo il perche' e segnare il risultato come accettato nella revisione.
 """
+titolo_en = "Certificate checking turned off (Node)"
+significa_en = """
+The code passes rejectUnauthorized: false (or strictSSL: false, or a checkServerIdentity that checks nothing) to an
+https or tls connection, or sets NODE_TLS_REJECT_UNAUTHORIZED to 0, which turns the check off for the whole
+program.
+"""
+perche_en = """
+The certificate guarantees you are talking to the right server. Without the check, anyone in the middle of the
+network can pretend to be the server and read or change everything: passwords, tokens, data. The option often stays
+after a test against a local server and ends up in the released version.
+"""
+correggi_en = """
+Remove the option. If a server uses a home-made certificate, pass it for that connection only with the ca option.
+If the request only checks whether the server answers and sends no data, it can be kept with a note on why, and the
+finding marked as accepted in the review.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 https.get(url, { rejectUnauthorized: false }, gestisci)
@@ -198,6 +302,16 @@ Quei protocolli hanno difetti noti che permettono a chi sta in mezzo alla rete d
 """
 correggi = """
 Togliere l'opzione (Node usa TLS 1.2 come minimo) o impostare minVersion: "TLSv1.2".
+"""
+titolo_en = "Connection with an old protocol (Node)"
+significa_en = """
+The code sets secureProtocol to SSLv3 or TLS 1.0/1.1, or minVersion to TLSv1 or TLSv1.1.
+"""
+perche_en = """
+Those protocols have known flaws that let anyone in the middle of the network decrypt part of the traffic.
+"""
+correggi_en = """
+Remove the option (Node uses TLS 1.2 as the minimum) or set minVersion: "TLSv1.2".
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -222,6 +336,21 @@ conoscere il segreto. In rete la differenza e' piccola ma misurabile, e il rimed
 correggi = """
 In Python usare hmac.compare_digest(a, b) (con due str o due bytes). In Node usare crypto.timingSafeEqual su due
 Buffer, controllando prima che abbiano la stessa lunghezza (altrimenti lancia un errore).
+"""
+titolo_en = "Signature or token compared with == (not a constant-time comparison)"
+significa_en = """
+A signature (a webhook HMAC), a token or an access key is compared with == or === against the value sent by the
+caller. TCV reports it only if one of the two values comes from a request, from an HMAC or from the configuration:
+a "signature" used as the fingerprint of a folder or a file is not a secret and does not count.
+"""
+perche_en = """
+== stops at the first different character: a response with the first character right arrives slightly later than
+one with the first character wrong. By timing many requests the value can be guessed one character at a time,
+without knowing the secret. Over a network the difference is small but measurable, and the fix costs one line.
+"""
+correggi_en = """
+In Python use hmac.compare_digest(a, b) (with two str or two bytes). In Node use crypto.timingSafeEqual on two
+Buffers, checking first that they have the same length (otherwise it throws an error).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -252,6 +381,20 @@ correggi = """
 Usare AES-256-GCM (o ChaCha20-Poly1305) con un IV casuale per ogni cifratura. Per i dati gia' cifrati, decifrarli
 con il vecchio algoritmo e cifrarli di nuovo con quello nuovo.
 """
+titolo_en = "Obsolete cipher (DES, 3DES, RC4, RC2, Blowfish)"
+significa_en = """
+The code encrypts or decrypts with an algorithm that is no longer used: DES (56-bit key), 3DES and Blowfish (64-bit
+blocks), RC2, RC4 (known flaws in its stream), in Node's createCipheriv or in CryptoJS.
+"""
+perche_en = """
+DES is broken by trying every key; with 3DES and Blowfish, after a few dozen gigabytes encrypted with the same key,
+blocks repeat and pieces of text can be recovered (Sweet32); RC4 leaks its first bytes. Data encrypted today can be
+stored and decrypted later.
+"""
+correggi_en = """
+Use AES-256-GCM (or ChaCha20-Poly1305) with a random IV for every encryption. For data already encrypted, decrypt
+it with the old algorithm and encrypt it again with the new one.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const cifra = crypto.createCipheriv("des-ede3-cbc", chiave, iv);
@@ -275,6 +418,19 @@ correggi = """
 Usare almeno 2048 bit (meglio 3072), oppure passare a una curva ellittica (ed25519 per le firme, x25519 o P-256
 per lo scambio di chiavi), che a parita' di sicurezza e' anche piu' veloce.
 """
+titolo_en = "RSA or DSA key too short"
+significa_en = """
+The code generates an RSA or DSA key pair with fewer than 2048 bits (modulusLength in Node and WebCrypto, bits in
+node-forge, b in node-rsa).
+"""
+perche_en = """
+512- and 768-bit RSA keys have already been factored; 1024 is within reach of anyone with the means. Whoever
+recovers the private key signs in your place and decrypts everything encrypted with the public one.
+"""
+correggi_en = """
+Use at least 2048 bits (3072 is better), or move to an elliptic curve (ed25519 for signatures, x25519 or P-256 for
+key exchange), which at the same level of security is also faster.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 1024 });
@@ -297,6 +453,19 @@ bastano pochi miliardi di tentativi.
 correggi = """
 Passare { authTagLength: 16 } a createDecipheriv, oppure rifiutare i tag che non sono lunghi 16 byte prima di
 chiamare setAuthTag.
+"""
+titolo_en = "GCM decryption that accepts short authentication tags"
+significa_en = """
+createDecipheriv with AES-GCM (or ChaCha20-Poly1305) does not set authTagLength and the tag passed to setAuthTag is
+not checked: it must be 16 bytes.
+"""
+perche_en = """
+Node versions before the end of DEP0182 also accept a 4-byte tag. Whoever sends the data can then send a short tag
+and keep trying until a fake message is accepted as authentic: with 4 bytes a few billion attempts are enough.
+"""
+correggi_en = """
+Pass { authTagLength: 16 } to createDecipheriv, or reject tags that are not 16 bytes long before calling
+setAuthTag.
 """
 linguaggio = "javascript"
 sbagliato = '''

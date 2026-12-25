@@ -21,6 +21,23 @@ risultato) e correggere il codice come dice. Se l'avviso non si applica, sopprim
 (tcv: ignore[regola] motivo, o [[suppress]] in .tcv.toml con tool = "<nome del plugin>"). Se il plugin
 segnala troppo, si restringe dove gira con quando = [...] nella sua dichiarazione.
 """
+titolo_en = "Warning from a tool added as a plugin"
+significa_en = """
+The finding comes from a tool that is not part of TCV: someone added it with a TOML file in TCV's plugin folder or
+with [[plugin]] in .tcv.toml (see PLUGIN.md). TCV runs it, reads what it writes (SARIF or simple JSON) and puts it
+in the report like the other findings. The rule name and the message are the tool's own.
+"""
+perche_en = """
+How much it matters is up to the tool: severity and category come from its output or from the plugin declaration
+(gravita, categoria). TCV does not know its rules, so it cannot recognise their false positives by itself: that is
+why a verdict or a suppression with a reason is the way to say that a warning does not apply.
+"""
+correggi_en = """
+Read the tool's documentation for that rule (the tool name and the rule are in the finding) and fix the code as it
+says. If the warning does not apply, suppress it with the reason (tcv: ignore[rule] reason, or [[suppress]] in
+.tcv.toml with tool = "<plugin name>"). If the plugin reports too much, narrow where it runs with quando = [...] in
+its declaration.
+"""
 linguaggio = "toml"
 sbagliato = '''
 [[plugin]]

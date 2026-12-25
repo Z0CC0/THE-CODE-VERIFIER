@@ -18,6 +18,20 @@ Scaricare il file, controllarne l'impronta (Get-FileHash) con quella pubblicata 
 controllato, e solo allora eseguirlo. Ancora meglio: tenere lo script nel progetto, cosi' cambia solo quando
 lo si cambia.
 """
+titolo_en = "Code downloaded from the internet and run straight away"
+significa_en = """
+The script downloads text from a web address (DownloadString, Invoke-WebRequest, Invoke-RestMethod) and passes it
+directly to Invoke-Expression (iex), on the same line.
+"""
+perche_en = """
+What runs is whatever is on that site at the moment the script starts, not what was checked. If the site is hacked,
+changes owner or the connection is intercepted, someone else's code runs on the computer, with the permissions of
+whoever started the script. It is also the typical way malware starts, so antivirus programs flag it.
+"""
+correggi_en = """
+Download the file, check its hash (Get-FileHash) against the published one or the one noted when it was checked,
+and only then run it. Even better: keep the script in the project, so it changes only when you change it.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 iex (New-Object Net.WebClient).DownloadString('https://example.com/installa.ps1')
@@ -47,6 +61,21 @@ Togliere quelle righe. Se Defender blocca il proprio programma per errore, segna
 positivo o firmare il programma, invece di spegnere il controllo. Se serve sapere lo stato di Defender,
 leggerlo senza cambiarlo.
 """
+titolo_en = "The script turns off Windows Defender or adds exclusions to it"
+significa_en = """
+The script uses Set-MpPreference to turn off a Windows Defender protection (for example -DisableRealtimeMonitoring
+$true), or Add-MpPreference to exclude a folder, a program or a file type from scanning.
+"""
+perche_en = """
+An excluded folder is no longer checked: any file that ends up in it, even a virus, gets through. A protection that
+is turned off stays off for the whole computer. These are the first things malware does, so a script that does them
+looks like malware to whoever receives it too.
+"""
+correggi_en = """
+Remove those lines. If Defender blocks your own program by mistake, report it to Microsoft as a false positive or
+sign the program, instead of turning off the check. If you need to know Defender's status, read it without changing
+it.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 Set-MpPreference -DisableRealtimeMonitoring $true
@@ -73,6 +102,18 @@ correggi = """
 Lasciare il firewall acceso e aggiungere una regola che apre solo la porta che serve, solo per il profilo di
 rete giusto (di solito Private).
 """
+titolo_en = "The script turns off the Windows firewall"
+significa_en = """
+The script turns off the firewall (Set-NetFirewallProfile -Enabled False, or netsh advfirewall set ... state off).
+"""
+perche_en = """
+Without a firewall every program listening on the computer becomes reachable by anyone on the same network, for
+example a café's or a hotel's Wi-Fi. Usually only one port needed opening, not everything removed.
+"""
+correggi_en = """
+Leave the firewall on and add a rule that opens only the port that is needed, only for the right network profile
+(usually Private).
+"""
 linguaggio = "powershell"
 sbagliato = '''
 Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False
@@ -95,6 +136,20 @@ computer e per tutti i programmi, non solo per lo script.
 correggi = """
 Non toccare EnableLUA. Se una parte dello script ha bisogno dei permessi di amministratore, avviare solo
 quella parte con -Verb RunAs: Windows chiede conferma una volta e il resto del sistema resta protetto.
+"""
+titolo_en = "The script turns off User Account Control (UAC)"
+significa_en = """
+The script sets the EnableLUA value in the registry to 0: it is the switch for User Account Control, the window
+that asks for confirmation before granting administrator permissions.
+"""
+perche_en = """
+Without UAC every program started by an administrator immediately has all permissions, without asking anything:
+even a malicious program opened by mistake can change the system. The change applies to the whole computer and to
+all programs, not only to the script.
+"""
+correggi_en = """
+Do not touch EnableLUA. If part of the script needs administrator permissions, start only that part with -Verb
+RunAs: Windows asks for confirmation once and the rest of the system stays protected.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -120,6 +175,21 @@ cambiarli. La modifica vale per tutte le connessioni fatte dopo nello stesso pro
 correggi = """
 Togliere quella riga. Se il server usa un certificato fatto in casa (self-signed), installare quel certificato
 tra quelli fidati dell'utente una volta sola: da li' in poi la connessione e' controllata normalmente.
+"""
+titolo_en = "The script accepts any certificate"
+significa_en = """
+The script sets ServerCertificateValidationCallback = { $true } (from then on every HTTPS certificate is accepted,
+even fake or expired ones) or calls Invoke-WebRequest or Invoke-RestMethod with -SkipCertificateCheck (the same,
+for that request).
+"""
+perche_en = """
+The certificate is what guarantees you are talking to the right server. If all of them are accepted, someone in the
+middle of the network (a public Wi-Fi, a compromised router) can pretend to be the server, read passwords and data
+and change them. The change applies to all connections made afterwards in the same process, not just one.
+"""
+correggi_en = """
+Remove that line. If the server uses a home-made (self-signed) certificate, install that certificate among the
+user's trusted ones once: from then on the connection is checked normally.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -147,6 +217,20 @@ Chiedere la password a chi lancia lo script (Get-Credential o Read-Host -AsSecur
 volta con Export-Clixml, che la cifra per quell'utente Windows su quel computer, e rileggerla con
 Import-Clixml. Se la password e' gia' finita in git, cambiarla.
 """
+titolo_en = "Password written in the script"
+significa_en = """
+The script creates a SecureString from quoted text with ConvertTo-SecureString -AsPlainText: the password is
+written in clear in the file.
+"""
+perche_en = """
+Anyone who opens the file, or finds it in git, in a backup or in a shared folder, can read the password. Converting
+it to a SecureString does not protect it: in the file it stays written in clear.
+"""
+correggi_en = """
+Ask whoever runs the script for the password (Get-Credential or Read-Host -AsSecureString), or save it once with
+Export-Clixml, which encrypts it for that Windows user on that computer, and read it back with Import-Clixml. If
+the password has already gone into git, change it.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 $password = ConvertTo-SecureString 'PasswordInChiaro' -AsPlainText -Force
@@ -170,6 +254,18 @@ sceglie puo' aggiungere un comando suo: per esempio un nome di cartella che cont
 correggi = """
 Chiamare il comando direttamente, passando i valori come parametri: PowerShell li tratta sempre come dati.
 Se il comando da lanciare cambia, usare l'operatore & con il nome del comando e gli argomenti separati.
+"""
+titolo_en = "Invoke-Expression on text in a variable"
+significa_en = """
+The script passes the contents of a variable to Invoke-Expression (iex): that text is run as a PowerShell command.
+"""
+perche_en = """
+If part of the text comes from outside (a parameter, a file, a folder name, a web response), whoever chooses it can
+add a command of their own: for example a folder name containing "; Remove-Item ...".
+"""
+correggi_en = """
+Call the command directly, passing the values as parameters: PowerShell always treats them as data. If the command
+to run varies, use the & operator with the command name and separate arguments.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -195,6 +291,20 @@ correggi = """
 Aggiungere -Scope Process: il cambio vale solo per la finestra di PowerShell attuale e sparisce quando si
 chiude. Se serve un cambio permanente, RemoteSigned per l'utente corrente e' un compromesso ragionevole.
 """
+titolo_en = "Execution policy changed for the whole system"
+significa_en = """
+The script sets the execution policy to Unrestricted or Bypass without -Scope Process: the change stays for the
+whole computer or the whole user, even after the script has finished.
+"""
+perche_en = """
+The execution policy prevents downloaded scripts from being run by mistake. Loosening it for good removes that
+protection for all other scripts too, including those arriving by email or from the internet. Microsoft itself says
+it is not a real security barrier, which is why the severity is low.
+"""
+correggi_en = """
+Add -Scope Process: the change applies only to the current PowerShell window and disappears when it is closed. If a
+permanent change is needed, RemoteSigned for the current user is a reasonable compromise.
+"""
 linguaggio = "powershell"
 sbagliato = '''
 Set-ExecutionPolicy Unrestricted -Force
@@ -216,6 +326,19 @@ decifrare parte del traffico; i server seri li hanno gia' spenti.
 correggi = """
 Impostare solo Tls12 (e Tls13 dove c'e'), oppure non impostare nulla: le versioni recenti di .NET e di
 PowerShell scelgono da sole i protocolli sicuri del sistema.
+"""
+titolo_en = "The script uses an old encryption protocol"
+significa_en = """
+The script sets [Net.ServicePointManager]::SecurityProtocol to Ssl3, Tls (1.0) or Tls11: HTTPS connections can use
+those protocols.
+"""
+perche_en = """
+SSL 3, TLS 1.0 and TLS 1.1 have known flaws (POODLE, BEAST) that let someone in the middle of the network decrypt
+part of the traffic; serious servers have already turned them off.
+"""
+correggi_en = """
+Set only Tls12 (and Tls13 where available), or set nothing: recent versions of .NET and PowerShell choose the
+system's secure protocols by themselves.
 """
 linguaggio = "powershell"
 sbagliato = '''

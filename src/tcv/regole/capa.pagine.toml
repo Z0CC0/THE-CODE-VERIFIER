@@ -18,6 +18,20 @@ Verificare che serva: se il programma e' tuo e la funzione e' voluta, nascondere
 soppressione motivata (tcv soppressioni.aggiungi). Se il file e' di altri e non sai perche' lo fa, non eseguirlo
 e scaricarlo di nuovo da una fonte ufficiale, controllandone l'impronta.
 """
+titolo_en = "The program writes code into another process's memory"
+significa_en = """
+capa recognised in the machine code the instructions to write code into another running program and start it
+(process injection).
+"""
+perche_en = """
+It is a typical technique of malicious programs: they hide inside a trusted process or steal its data. Debuggers,
+game modding tools, some antivirus programs and accessibility tools use it too.
+"""
+correggi_en = """
+Check that it is needed: if the program is yours and the feature is intended, hide the finding with a suppression
+that states the reason (tcv soppressioni.aggiungi). If the file is someone else's and you do not know why it does
+this, do not run it, and download it again from an official source, checking its hash.
+"""
 
 [capa-codice-caricato]
 titolo = "Il programma prepara ed esegue codice caricato in memoria"
@@ -35,6 +49,20 @@ Verificare che serva: se il programma e' tuo e sai da dove viene il comportament
 libreria nota), nascondere il risultato con una soppressione motivata. Se il file e' di altri e non sai perche'
 lo fa, non eseguirlo e farlo controllare da un antivirus aggiornato.
 """
+titolo_en = "The program prepares and runs code loaded in memory"
+significa_en = """
+capa recognised instructions that put code in memory and run it without it being in a file (shellcode).
+"""
+perche_en = """
+It is how many malicious programs run their hidden part, downloaded or decrypted on the spot, which no file check
+can see. It can also happen, for honest reasons, in programs that generate code while running (JavaScript engines,
+emulators).
+"""
+correggi_en = """
+Check that it is needed: if the program is yours and you know where the behaviour comes from (a scripting engine, a
+well-known library), hide the finding with a suppression that states the reason. If the file is someone else's and
+you do not know why it does this, do not run it and have it checked by an up-to-date antivirus.
+"""
 
 [capa-tasti]
 titolo = "Il programma registra i tasti premuti"
@@ -51,6 +79,20 @@ Se il programma e' tuo e deve leggere la tastiera (macro, scorciatoie), nasconde
 soppressione motivata; per poche scorciatoie fisse basta RegisterHotKey, che riceve solo quelle. Se il file e' di
 altri e non sai perche' lo fa, non eseguirlo.
 """
+titolo_en = "The program records the keys pressed"
+significa_en = """
+capa recognised instructions to record the keys pressed on the keyboard (keylogging), even when typing in other
+programs.
+"""
+perche_en = """
+It is what a keylogger does: passwords, messages and card numbers go to whoever controls the program. Honest
+programs do it too, such as macro or global shortcut tools.
+"""
+correggi_en = """
+If the program is yours and has to read the keyboard (macros, shortcuts), hide the finding with a suppression that
+states the reason; for a few fixed shortcuts RegisterHotKey is enough, and it receives only those. If the file is
+someone else's and you do not know why it does this, do not run it.
+"""
 
 [capa-schermo]
 titolo = "Il programma cattura lo schermo"
@@ -64,6 +106,18 @@ chiaro. E' normale invece per programmi di registrazione, di assistenza remota o
 correggi = """
 Se catturare lo schermo e' lo scopo del programma, nascondere il risultato con una soppressione motivata. Se il
 programma non dovrebbe farlo, capire quale parte del codice o quale libreria lo fa.
+"""
+titolo_en = "The program captures the screen"
+significa_en = """
+capa recognised instructions to take pictures of the screen.
+"""
+perche_en = """
+This way a malicious program sees everything that appears on screen: documents, messages, passwords shown in clear.
+It is normal, on the other hand, for recording, remote support or screenshot programs.
+"""
+correggi_en = """
+If capturing the screen is the program's purpose, hide the finding with a suppression that states the reason. If
+the program should not do it, find out which part of the code or which library does it.
 """
 
 [capa-browser]
@@ -81,6 +135,19 @@ Se il programma e' tuo, capire quale parte del codice o quale libreria lo fa e s
 di altri, non eseguirlo; se e' gia' stato eseguito, cambiare le password salvate nel browser e chiudere le
 sessioni aperte dei siti importanti.
 """
+titolo_en = "The program reads the data saved by browsers"
+significa_en = """
+capa recognised instructions to read the data that browsers save: passwords, cookies, history, credit cards.
+"""
+perche_en = """
+It is the typical behaviour of programs that steal credentials (infostealers): with the cookies you can get into
+accounts without a password. Honest programs rarely do it (for example to import bookmarks).
+"""
+correggi_en = """
+If the program is yours, find out which part of the code or which library does it and whether it is really needed.
+If the file is someone else's, do not run it; if it has already been run, change the passwords saved in the browser
+and log out of the open sessions of important sites.
+"""
 
 [capa-password]
 titolo = "Il programma legge le password salvate"
@@ -96,6 +163,19 @@ correggi = """
 Se il programma e' tuo, capire quale parte del codice o quale libreria lo fa e se serve davvero. Se il file e' di
 altri, non eseguirlo; se e' gia' stato eseguito, cambiare le password che il computer aveva salvato.
 """
+titolo_en = "The program reads saved passwords"
+significa_en = """
+capa recognised instructions to read passwords saved by other programs (password managers, email clients,
+credential stores).
+"""
+perche_en = """
+It is what programs that steal credentials do. An honest program reads only the passwords it saved itself.
+"""
+correggi_en = """
+If the program is yours, find out which part of the code or which library does it and whether it is really needed.
+If the file is someone else's, do not run it; if it has already been run, change the passwords the computer had
+saved.
+"""
 
 [capa-persistenza]
 titolo = "Il programma si fa avviare da solo"
@@ -110,6 +190,19 @@ il sistema (un widget, un'app nell'area di notifica, un servizio) e' invece del 
 correggi = """
 Se il programma deve partire da solo, nascondere il risultato con una soppressione motivata e dare a chi lo usa
 un modo per spegnere l'avvio automatico. Se non dovrebbe farlo, capire quale parte del codice lo fa.
+"""
+titolo_en = "The program makes itself start automatically"
+significa_en = """
+capa recognised instructions to make the program start again by itself: autostart with Windows, services, scheduled
+tasks, startup registry keys.
+"""
+perche_en = """
+A malicious program does it to stay on the computer even after a restart. For a program that has to start with the
+system (a widget, a notification-area app, a service) it is perfectly normal.
+"""
+correggi_en = """
+If the program has to start by itself, hide the finding with a suppression that states the reason and give users a
+way to turn off autostart. If it should not do it, find out which part of the code does it.
 """
 
 [capa-anti-analisi]
@@ -130,6 +223,22 @@ esempio un'app Electron) e le regole parlano solo di testi che citano le macchin
 risultato con una soppressione motivata. Se il file e' di altri e nasconde il proprio codice, non eseguirlo
 senza sapere da dove viene.
 """
+titolo_en = "The program hides itself or notices it is being analysed"
+significa_en = """
+capa recognised at least one of these: the program notices it is running in a virtual machine, looks for or gets in
+the way of antivirus programs, is compressed or packed, hides its own code or strings.
+"""
+perche_en = """
+Malicious programs do it to avoid being studied. Honest programs do it too, though: copy protection, game
+anti-cheat. And large programs (browsers, Electron apps) often contain the names of virtual machines for
+compatibility reasons, and capa reports them as anti-VM checks: in that case it is almost always a false alarm.
+"""
+correggi_en = """
+Look in the message at which capa rules fired. If it is your program or a well-known program (for example an
+Electron app) and the rules only mention strings naming virtual machines, hide the finding with a suppression that
+states the reason. If the file is someone else's and hides its own code, do not run it without knowing where it
+comes from.
+"""
 
 [capa-anti-debug]
 titolo = "Il programma si accorge di un debugger"
@@ -146,6 +255,20 @@ correggi = """
 Di solito non serve fare nulla. Se compare insieme ad altre capacita' sospette (iniezione, tasti, password) in
 un file di altri, e' un motivo in piu' per non eseguirlo.
 """
+titolo_en = "The program notices a debugger"
+significa_en = """
+capa recognised instructions with which the program checks whether someone is examining it with a debugger (the
+tool that pauses a program to look inside it).
+"""
+perche_en = """
+Malicious programs do it to change their behaviour when they are being studied. It is very common in honest
+programs too, though: the core libraries of many languages check it on their own, and games do it against cheats.
+That is why it is only information.
+"""
+correggi_en = """
+Usually nothing needs to be done. If it shows up together with other suspicious capabilities (injection, keys,
+passwords) in someone else's file, it is one more reason not to run it.
+"""
 
 [capa-danno]
 titolo = "Il programma cancella i backup o il disco"
@@ -161,4 +284,18 @@ correggi = """
 Se il file non e' uno strumento per dischi o backup che conosci, non eseguirlo, toglierlo dal progetto e
 controllare il computer con un antivirus aggiornato. Se e' un programma tuo e deve farlo, nascondere il
 risultato con una soppressione motivata e chiedere sempre conferma a chi lo usa prima di cancellare.
+"""
+titolo_en = "The program deletes backups or the disk"
+significa_en = """
+capa recognised instructions to delete Windows restore points and backup copies, or to wipe the contents of the
+disk.
+"""
+perche_en = """
+It is what ransomware does before encrypting files, to prevent them from being recovered, or a program made to
+destroy data. Honest programs do it only if they are disk or backup management tools.
+"""
+correggi_en = """
+If the file is not a disk or backup tool you know, do not run it, remove it from the project and check the computer
+with an up-to-date antivirus. If it is your program and has to do it, hide the finding with a suppression that
+states the reason and always ask the user for confirmation before deleting.
 """

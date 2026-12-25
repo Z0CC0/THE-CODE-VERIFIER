@@ -23,6 +23,26 @@ Per capire se tocca davvero il programma, leggere nella scheda dell'avviso quale
 nel codice se la si usa: se non la si usa e l'aggiornamento non e' possibile, si puo' sopprimere il risultato
 scrivendo il motivo.
 """
+titolo_en = "Python package with a known vulnerability"
+significa_en = """
+A Python package listed in a requirements*.txt file, in the version that would be installed, has a vulnerability
+published in the Python package database. The finding's id (PYSEC-..., GHSA-...) is the advisory; the message gives
+the package, the version and the fixed version, if there is one.
+"""
+perche_en = """
+Known vulnerabilities are public: attackers already know what to try. However, a vulnerability in a package only
+affects the program if the program uses the faulty part, with data coming from outside: for example a defect in the
+redirects of an HTTP library only matters if the program follows redirects from untrusted servers.
+"""
+correggi_en = """
+Update the package to the version given in the finding. tcv fix does it by itself, in requirements files with
+name==version, when the fix is in the same major version (for example from 2.2.1 to 2.2.2); a jump to a new major
+version (from 2.x to 3.x) can change behaviour and must be done by hand, testing the program afterwards.
+
+To find out whether it really affects the program, read in the advisory which function is faulty and search the
+code to see if you use it: if you do not use it and updating is not possible, you can suppress the finding and
+write down the reason.
+"""
 linguaggio = "testo"
 sbagliato = '''
 # requirements.txt

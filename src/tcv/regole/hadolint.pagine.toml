@@ -17,6 +17,22 @@ Seguire l'indicazione del messaggio: di solito fissare le versioni (dell'immagin
 non far girare il programma come root e pulire le cache nella stessa riga RUN. Le regole di livello style sono
 consigli: se non si applicano al progetto, si possono ignorare con una soppressione motivata.
 """
+titolo_en = "Dockerfile that needs fixing"
+significa_en = """
+hadolint checks Dockerfiles and found a practice that is best avoided here. DL rules are about the Dockerfile
+itself (for example DL3007: image with the latest tag; DL3008: apt packages without a version); SC rules are
+defects in the scripts of RUN lines, found with shellcheck. The message says which one.
+"""
+perche_en = """
+A Dockerfile like this builds a different image every time (latest and unversioned packages change on their own: a
+build that worked yesterday breaks today, or pulls in a compromised version), or an image that is bigger and less
+secure than needed (for example a program running as root).
+"""
+correggi_en = """
+Follow what the message says: usually pin the versions (of the base image and of the packages), do not run the
+program as root, and clean caches in the same RUN line. Rules at the style level are advice: if they do not fit the
+project, they can be ignored with a suppression that gives the reason.
+"""
 linguaggio = "dockerfile"
 sbagliato = '''
 FROM python:latest

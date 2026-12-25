@@ -16,6 +16,20 @@ correggi = """
 Scaricare lo script in un file, controllarne l'impronta con sha256sum -c e solo dopo eseguirlo; meglio ancora
 usare l'azione ufficiale dello strumento bloccata a uno SHA, o un pacchetto con la versione fissata.
 """
+titolo_en = "A workflow step downloads a script and runs it"
+significa_en = """
+A run: step downloads a script from the internet and pipes it straight into a shell: curl ... | bash, wget -O- ...
+| sh, bash <(curl ...), iwr ... | iex.
+"""
+perche_en = """
+Whatever the site serves at that moment runs, without anyone having read it, with the workflow's secrets and token
+available. If the site or the file is changed (it happened to the Codecov script in 2021), the script reads the
+secrets and sends them elsewhere.
+"""
+correggi_en = """
+Download the script to a file, check its hash with sha256sum -c, and only then run it; better still, use the tool's
+official action pinned to a SHA, or a package with a fixed version.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 - name: Installa lo strumento
@@ -41,6 +55,19 @@ loro viene compromessa porta via il segreto, anche se non c'entrava niente con l
 """
 correggi = """
 Spostare il segreto nell'env del solo passo che lo usa (o del solo job), cosi' le altre azioni non lo vedono.
+"""
+titolo_en = "Secret in the env of the whole workflow"
+significa_en = """
+The env: block at the top of the workflow contains a ${{ secrets.NAME }}: the secret becomes an environment
+variable of every job and every step.
+"""
+perche_en = """
+Every action used in the workflow, including those written by others, can read the environment variables: if one of
+them is compromised it takes the secret with it, even if it had nothing to do with it.
+"""
+correggi_en = """
+Move the secret into the env of the only step that uses it (or of the only job), so the other actions cannot see
+it.
 """
 linguaggio = "yaml"
 sbagliato = '''

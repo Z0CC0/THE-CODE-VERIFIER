@@ -20,6 +20,23 @@ if/elif con un dizionario; uscire subito (return) nei casi semplici invece di an
 lunghe per natura (un analizzatore, un menu di comandi): se e' cosi', nasconderla con una soppressione motivata
 o alzare la soglia per tutto il progetto in .tcv.toml ([complexity] threshold = 20).
 """
+titolo_en = "Function too complicated"
+significa_en = """
+The function has more possible paths than the threshold (15 unless changed). The number, the cyclomatic complexity,
+starts at 1 and adds 1 for every if, elif, for, while, except, assert, case, conditional expression, filter in a
+comprehension and every extra and/or. Medium severity above twice the threshold, high above three times. Test files
+do not count.
+"""
+perche_en = """
+With many paths it is hard to understand what the function does in each case, and many tests are needed to try them
+all: that is where logic errors stay hidden, and every change risks breaking a case nobody thought about.
+"""
+correggi_en = """
+Split it into smaller functions, each with one job and a clear name; replace long if/elif chains with a dictionary;
+return early in the simple cases instead of nesting. Some functions are long by nature (a parser, a command menu):
+if so, hide it with a suppression that gives the reason, or raise the threshold for the whole project in .tcv.toml
+([complexity] threshold = 20).
+"""
 linguaggio = "python"
 sbagliato = '''
 def prezzo(tipo, quantita):

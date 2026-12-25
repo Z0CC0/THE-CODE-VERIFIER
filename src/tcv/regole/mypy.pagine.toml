@@ -18,6 +18,22 @@ Leggere il messaggio: di solito dice cosa ha trovato e cosa si aspettava. Correg
 l'annotazione se e' quella a essere sbagliata. Se e' un limite di mypy, segnare la riga con il motivo
 (# tcv: ignore[codice] seguito dal motivo).
 """
+titolo_en = "Type error found by mypy"
+significa_en = """
+mypy checks the types of values in the program (those declared with annotations, like name: str, and those it can
+infer) and found a place where they do not match. The finding's code (arg-type, union-attr...) says what kind of
+error it is.
+"""
+perche_en = """
+A type that does not match is a value different from what the code expects: when that line runs, the program may
+stop with an error or do the wrong thing. Sometimes it is a false alarm, when the project's annotations or a
+library's types are incomplete.
+"""
+correggi_en = """
+Read the message: it usually says what it found and what it expected. Fix the value, or the annotation if that is
+what is wrong. If it is a limit of mypy, mark the line with the reason (# tcv: ignore[code] followed by the
+reason).
+"""
 
 ["arg-type"]
 titolo = "Argomento del tipo sbagliato"
@@ -32,6 +48,19 @@ cosa sbagliata. Il caso piu' comune: un valore che di solito c'e', ma che in qua
 correggi = """
 Controllare il valore prima di passarlo (if percorso is None: ...), convertirlo al tipo giusto, oppure correggere
 l'annotazione della funzione se in realta' accetta anche quel tipo.
+"""
+titolo_en = "Argument of the wrong type"
+significa_en = """
+A function receives a value of a different type from the one it declares it accepts, for example a value that can
+be None where a path is needed.
+"""
+perche_en = """
+If the wrong value really arrives, the function stops with an error (TypeError, AttributeError) or does the wrong
+thing. The most common case: a value that is usually there, but in some situation is None.
+"""
+correggi_en = """
+Check the value before passing it (if path is None: ...), convert it to the right type, or fix the function's
+annotation if it actually accepts that type too.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -67,6 +96,21 @@ Correggere il nome. Per gli attributi interni che possono mancare usare getattr 
 (getattr(sys, "_base_executable", sys.executable)): mypy non protesta e il codice regge anche se l'attributo
 sparisce.
 """
+titolo_en = "Attribute or function that does not exist"
+significa_en = """
+The code uses an attribute or method that, according to the types, that object or module does not have: often a
+misspelled name, or a function that only exists in another version of the library.
+"""
+perche_en = """
+If the attribute really is not there, the program stops with AttributeError when it reaches that line. Sometimes it
+is a false alarm: some internal attributes (like sys._base_executable) exist while the program runs but are not
+described in the library's types.
+"""
+correggi_en = """
+Fix the name. For internal attributes that may be missing, use getattr with a fallback value (getattr(sys,
+"_base_executable", sys.executable)): mypy does not complain and the code holds up even if the attribute
+disappears.
+"""
 linguaggio = "python"
 sbagliato = '''
 nome = "Mario"
@@ -90,6 +134,17 @@ subscriptable).
 correggi = """
 Controllare che il valore non sia None prima di usarlo, oppure far restituire alla funzione un dizionario vuoto
 invece di None.
+"""
+titolo_en = "Value that cannot be indexed (maybe None)"
+significa_en = """
+The code uses square brackets on a value that, according to the types, might not allow it: usually a dictionary or
+list that in some cases is None.
+"""
+perche_en = """
+If the value is None at that moment, the program stops with TypeError ('NoneType' object is not subscriptable).
+"""
+correggi_en = """
+Check that the value is not None before using it, or make the function return an empty dictionary instead of None.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -120,6 +175,18 @@ correggi = """
 Convertire il valore al tipo giusto (int(), float()) appena lo si legge, e controllare i valori che possono essere
 None.
 """
+titolo_en = "Operation between types that do not go together"
+significa_en = """
+The code uses an operator (+, -, *, /, <...) between values whose types do not allow it, for example a number
+multiplied by a string, or a value that can be None.
+"""
+perche_en = """
+When it really happens, the program stops with TypeError (unsupported operand type). It is common with values read
+from input, files or environment variables, which are always text.
+"""
+correggi_en = """
+Convert the value to the right type (int(), float()) as soon as you read it, and check values that can be None.
+"""
 linguaggio = "python"
 sbagliato = '''
 prezzo = 10.0
@@ -145,6 +212,18 @@ os.environ.get, con le ricerche che non trovano niente (re.match, dict.get) e co
 correggi = """
 Controllare prima il caso None (if nome is not None:) oppure dare un valore di riserva
 (os.environ.get("NOME", "")).
+"""
+titolo_en = "Attribute used on a value that can be None"
+significa_en = """
+The value can be of several types (for example str or None) and the code uses an attribute that not all of them
+have: typically a method called on a value that is sometimes None.
+"""
+perche_en = """
+In the None case the program stops with AttributeError ('NoneType' object has no attribute ...). It happens with
+os.environ.get, with searches that find nothing (re.match, dict.get) and with optional parameters.
+"""
+correggi_en = """
+Handle the None case first (if name is not None:) or give a fallback value (os.environ.get("NAME", "")).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -172,6 +251,19 @@ correggi = """
 Convertire o controllare il valore prima di assegnarlo, oppure dichiarare il tipo vero (str | None) e gestire il
 caso None dove la variabile si usa.
 """
+titolo_en = "Value of the wrong type assigned to a variable"
+significa_en = """
+A variable declared with one type receives a value of another type (for example a str | None value in a str
+variable).
+"""
+perche_en = """
+The rest of the code trusts the declared type: if None arrives, or a number instead of text, the program stops
+later, far from the line that caused the problem.
+"""
+correggi_en = """
+Convert or check the value before assigning it, or declare the real type (str | None) and handle the None case
+where the variable is used.
+"""
 linguaggio = "python"
 sbagliato = '''
 cartella: str = os.environ.get("CARTELLA")
@@ -191,6 +283,17 @@ tira fuori: gli errori su quei dati passano inosservati.
 """
 correggi = """
 Scrivere il tipo quando si crea la variabile (voci: dict[str, float] = {}).
+"""
+titolo_en = "A variable created empty needs a type"
+significa_en = """
+A variable is created empty (a list [] or a dictionary {}) and mypy cannot tell what it will contain.
+"""
+perche_en = """
+It is not a bug in the program, but without the type mypy cannot check what goes in and what comes out: errors on
+that data go unnoticed.
+"""
+correggi_en = """
+Write the type when creating the variable (items: dict[str, float] = {}).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -218,6 +321,18 @@ correggi = """
 Chiamare la funzione da sola e poi usare l'oggetto modificato, oppure usare la versione che restituisce un
 risultato (sorted() invece di .sort()).
 """
+titolo_en = "Using the result of a function that returns nothing"
+significa_en = """
+The code uses the result of a function that always returns None, for example list.append, list.sort or dict.update.
+"""
+perche_en = """
+The result is always None: the variable does not contain the updated list but None, and the program stops later or
+saves an empty value.
+"""
+correggi_en = """
+Call the function on its own and then use the modified object, or use the version that returns a result (sorted()
+instead of .sort()).
+"""
 linguaggio = "python"
 sbagliato = '''
 def aggiungi(nomi: list[str], nome: str) -> list[str]:
@@ -243,6 +358,19 @@ correggi = """
 Leggere il messaggio: di solito indica il tipo trovato (got, actual) e quello atteso (expected). Correggere il
 valore, oppure l'annotazione se e' quella a essere sbagliata.
 """
+titolo_en = "Other type error"
+significa_en = """
+mypy found a type error that has no category with its own name: the finding's message says what it is (for example
+a generator that yields items of the wrong type).
+"""
+perche_en = """
+As with other type errors: a value different from the expected one which, when the code runs, can stop the program
+or give wrong results.
+"""
+correggi_en = """
+Read the message: it usually shows the type found (got, actual) and the one expected (expected). Fix the value, or
+the annotation if that is what is wrong.
+"""
 linguaggio = "python"
 sbagliato = '''
 def righe() -> Iterator[dict[str, int]]:
@@ -267,6 +395,19 @@ correggi = """
 Leggere nel messaggio le versioni possibili e passare argomenti di uno dei tipi elencati: convertire il valore,
 oppure usare la struttura giusta (un dizionario o un DataFrame per accedere ai dati per nome).
 """
+titolo_en = "No version of the function accepts these arguments"
+significa_en = """
+The function has several versions (overloads) for different argument types and none accepts the ones passed. It
+happens often with numpy, pandas and standard library functions like open() or int().
+"""
+perche_en = """
+With those arguments the function probably stops with an error, or does something different from what you think
+(for example indexing a numpy array with a string, as if it were a table with column names).
+"""
+correggi_en = """
+Read the possible versions in the message and pass arguments of one of the listed types: convert the value, or use
+the right structure (a dictionary or a DataFrame to access data by name).
+"""
 linguaggio = "python"
 sbagliato = '''
 numero = int(["4", "2"])
@@ -288,6 +429,19 @@ errore lontano dalla causa.
 correggi = """
 Restituire sempre il tipo promesso, oppure correggere l'annotazione (per esempio int | None) e gestire il caso
 None dove la funzione si usa.
+"""
+titolo_en = "The function returns a value of the wrong type"
+significa_en = """
+A function returns a value of a different type from the one it declares (for example None, or a string, where it
+promised a number).
+"""
+perche_en = """
+The caller trusts the declared type: if it receives None or a different type, it stops later with an error far from
+the cause.
+"""
+correggi_en = """
+Always return the promised type, or fix the annotation (for example int | None) and handle the None case where the
+function is used.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -316,6 +470,17 @@ sbagliare i conti, nel punto in cui viene usato.
 correggi = """
 Convertire il valore al tipo giusto, oppure correggere il tipo dichiarato del dizionario.
 """
+titolo_en = "Dictionary entry of the wrong type"
+significa_en = """
+A dictionary declared with certain types (for example dict[str, int]) contains a key or value of another type.
+"""
+perche_en = """
+Whoever reads that dictionary expects the declared types: a value of a different type makes the program stop, or
+miscalculate, where it is used.
+"""
+correggi_en = """
+Convert the value to the right type, or fix the dictionary's declared type.
+"""
 linguaggio = "python"
 sbagliato = '''
 limiti: dict[str, int] = {"massimo": "100"}
@@ -336,6 +501,18 @@ programma gira lo stesso, ma quel tipo non viene controllato.
 """
 correggi = """
 Importare o definire il nome. Se serve solo per i tipi, importarlo sotto if TYPE_CHECKING:.
+"""
+titolo_en = "Undefined name (also in annotations)"
+significa_en = """
+The code uses a name that mypy cannot find: never defined, misspelled or not imported. This also applies to names
+used only in type annotations.
+"""
+perche_en = """
+In normal code the program stops with NameError when it reaches that line. In an annotation the program sometimes
+runs anyway, but that type is not checked.
+"""
+correggi_en = """
+Import or define the name. If it is only needed for types, import it under if TYPE_CHECKING:.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -362,6 +539,17 @@ vuoto.
 correggi = """
 Aggiungere il return mancante (o sollevare un'eccezione nel caso non previsto), oppure dichiarare che la funzione
 puo' restituire None.
+"""
+titolo_en = "Missing return"
+significa_en = """
+The function declares that it returns a value, but in at least one case it reaches the end without a return.
+"""
+perche_en = """
+In that case the function silently returns None, and the caller stops later or saves an empty value.
+"""
+correggi_en = """
+Add the missing return (or raise an exception in the unexpected case), or declare that the function can return
+None.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -394,6 +582,18 @@ correggi = """
 Allineare la chiamata alla firma della funzione: correggere il nome del parametro, aggiungere quello mancante,
 togliere quello in piu'.
 """
+titolo_en = "Too many, too few or misnamed arguments"
+significa_en = """
+A function is called with an argument it does not accept (a wrong name, an extra one) or without a required
+argument.
+"""
+perche_en = """
+When the line runs, Python stops with TypeError (unexpected keyword argument, missing argument). It happens after
+renaming a parameter, or with a library that changed version.
+"""
+correggi_en = """
+Align the call with the function's signature: fix the parameter name, add the missing one, remove the extra one.
+"""
 linguaggio = "python"
 sbagliato = '''
 def esporta(righe: list[str], compresso: bool = False) -> None: ...
@@ -418,6 +618,17 @@ arriva.
 correggi = """
 Togliere o convertire l'elemento, oppure dichiarare il tipo vero (list[str | None]) e gestire quel caso.
 """
+titolo_en = "List item of the wrong type"
+significa_en = """
+A list declared with a certain type (for example list[str]) contains an item of another type, often None.
+"""
+perche_en = """
+Whoever iterates over the list expects only items of that type: the different item makes the program stop when it
+is reached.
+"""
+correggi_en = """
+Remove or convert the item, or declare the real type (list[str | None]) and handle that case.
+"""
 linguaggio = "python"
 sbagliato = '''
 colonne: list[str] = ["data", "prezzo", None]
@@ -438,6 +649,17 @@ dimenticando di rinominarla, e allora una delle due non viene mai usata.
 """
 correggi = """
 Dare nomi diversi alle due definizioni, oppure togliere quella che non serve.
+"""
+titolo_en = "Name defined twice"
+significa_en = """
+The same name (a function, a class, a variable with a declared type) is defined twice in the same block of code.
+"""
+perche_en = """
+The last definition wins and the first silently disappears: it happens when copying a function to modify it and
+forgetting to rename it, and then one of the two is never used.
+"""
+correggi_en = """
+Give the two definitions different names, or remove the one that is not needed.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -472,6 +694,19 @@ correggi = """
 Scrivere il tipo in modo esplicito dove la variabile o l'attributo nasce (per esempio self.totale: int = 0),
 oppure spostare la definizione prima del punto in cui si usa.
 """
+titolo_en = "Type that mypy cannot determine"
+significa_en = """
+mypy cannot work out the type of a variable or attribute where it is used ("Cannot determine type"): usually
+because it is used before being defined, or because of definitions that depend on each other.
+"""
+perche_en = """
+It is not necessarily a bug in the program, but everything that depends on that value is not checked: type errors
+there go unnoticed.
+"""
+correggi_en = """
+Write the type explicitly where the variable or attribute is created (for example self.total: int = 0), or move the
+definition before the place where it is used.
+"""
 
 ["typeddict-item"]
 titolo = "Chiave o valore sbagliato in un TypedDict"
@@ -486,6 +721,18 @@ tipo diverso fa fermare il programma (KeyError, TypeError) o sbagliare i conti.
 correggi = """
 Correggere il nome della chiave o il tipo del valore; se la chiave e' davvero nuova, aggiungerla alla definizione
 del TypedDict.
+"""
+titolo_en = "Wrong key or value in a TypedDict"
+significa_en = """
+A dictionary declared as a TypedDict (a dictionary with fixed keys and a type for each) receives an unexpected key
+or a value of the wrong type.
+"""
+perche_en = """
+The rest of the code expects exactly those keys with those types: a misspelled key or a value of a different type
+makes the program stop (KeyError, TypeError) or miscalculate.
+"""
+correggi_en = """
+Fix the key name or the value's type; if the key really is new, add it to the TypedDict definition.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -519,6 +766,20 @@ mai essere None), oppure che le annotazioni sono sbagliate e il caso "impossibil
 correggi = """
 Capire perche' mypy lo ritiene impossibile. Se ha ragione, togliere il codice; se ha torto, correggere le
 annotazioni (per esempio aggiungere | None al tipo).
+"""
+titolo_en = "Code that, according to the types, never runs"
+significa_en = """
+mypy worked out from the types that a piece of code can never be reached: for example the branch of an if on a
+condition that according to the annotations is always false. It only appears if mypy runs with the
+--warn-unreachable option.
+"""
+perche_en = """
+It often means the check does not do what you think (you are checking a value that according to the types can never
+be None), or that the annotations are wrong and the "impossible" case actually happens.
+"""
+correggi_en = """
+Understand why mypy considers it impossible. If it is right, remove the code; if it is wrong, fix the annotations
+(for example add | None to the type).
 """
 linguaggio = "python"
 sbagliato = '''

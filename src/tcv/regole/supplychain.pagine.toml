@@ -20,6 +20,22 @@ Scrivere lo SHA del commit al posto dell'etichetta, con l'etichetta in un commen
 corrisponde. tcv fix lo corregge da solo: mette lo SHA a cui l'etichetta punta oggi. Per gli aggiornamenti
 futuri, Dependabot o Renovate sanno aggiornare anche gli SHA.
 """
+titolo_en = "CI action not pinned to an exact version"
+significa_en = """
+A GitHub Actions workflow (the CI: the automated jobs GitHub runs on every change to the repository) uses an action
+with a tag (@v4, @main) instead of the commit SHA, that is the 40-character fingerprint that identifies exactly
+that code. Low severity for GitHub's own actions (actions/, github/), medium for third-party ones.
+"""
+perche_en = """
+A tag can be moved: whoever controls the action's repository (or whoever steals their account) can point it at new
+code, which runs in your CI with its secrets and the permission to write to the repository. It really happened in
+2025 with tj-actions/changed-files.
+"""
+correggi_en = """
+Write the commit SHA instead of the tag, with the tag in a comment so you know which version it corresponds to. tcv
+fix corrects it by itself: it puts in the SHA the tag points to today. For future updates, Dependabot or Renovate
+can update SHAs too.
+"""
 linguaggio = "yaml"
 sbagliato = '''
 steps:
@@ -47,6 +63,22 @@ progetto (se il pacchetto non e' installato lo lascia com'e', senza inventare ve
 elenco con gli intervalli puo' scriverlo in requirements.in e generare requirements.txt con le versioni esatte
 (pip-compile o uv pip compile).
 """
+titolo_en = "Python dependency without a pinned version"
+significa_en = """
+In a requirements*.txt file a package is written without a version (requests) or with a range (>=, ~=, <) instead
+of an exact version with ==.
+"""
+perche_en = """
+On every install pip takes the latest version that fits: today it works, tomorrow a version arrives that breaks the
+program, or a recently published compromised version, and nobody changed a line. Two computers install different
+things from the same file.
+"""
+correggi_en = """
+Write the exact version with ==. tcv fix corrects it by itself: it puts in the version installed in the project's
+environment (if the package is not installed it leaves it as it is, without inventing versions). If you want to
+keep a list with ranges, write it in requirements.in and generate requirements.txt with exact versions (pip-compile
+or uv pip compile).
+"""
 linguaggio = "testo"
 sbagliato = '''
 requests
@@ -72,6 +104,19 @@ Scrivere una versione precisa (python:3.12-slim) o, ancora meglio, anche l'impro
 (@sha256:...), che non puo' cambiare. tcv fix lo corregge da solo per le immagini di Docker Hub: aggiunge
 l'impronta dell'immagine di oggi.
 """
+titolo_en = "Base Docker image without a pinned version"
+significa_en = """
+In a Dockerfile the FROM line uses an image without a version tag (FROM python) or with latest.
+"""
+perche_en = """
+latest changes every time a new version comes out: the same build done today and in a month produces different
+programs, with an updated operating system or language that can break everything. And if the image is replaced, you
+build on top of something nobody has checked.
+"""
+correggi_en = """
+Write an exact version (python:3.12-slim) or, better still, the image's digest as well (@sha256:...), which cannot
+change. tcv fix corrects it by itself for Docker Hub images: it adds the digest of today's image.
+"""
 linguaggio = "dockerfile"
 sbagliato = '''
 FROM python
@@ -94,6 +139,18 @@ funzionare.
 correggi = """
 Scrivere una versione precisa (postgres:16.4) o anche l'impronta dell'immagine (@sha256:...). tcv fix lo
 corregge da solo per le immagini di Docker Hub: aggiunge l'impronta dell'immagine di oggi.
+"""
+titolo_en = "Image without a pinned version in the compose file"
+significa_en = """
+In a docker-compose file a service uses an image without a version tag (image: postgres) or with latest.
+"""
+perche_en = """
+Every docker compose pull brings the latest version: a database that jumps by itself to a new major version may no
+longer read the saved data, and a service updated unintentionally may stop working.
+"""
+correggi_en = """
+Write an exact version (postgres:16.4) or also the image's digest (@sha256:...). tcv fix corrects it by itself for
+Docker Hub images: it adds the digest of today's image.
 """
 linguaggio = "yaml"
 sbagliato = '''
@@ -124,6 +181,21 @@ correggi = """
 Generare il lockfile con il gestore dei pacchetti (npm install, cargo generate-lockfile, composer install,
 bundle install, go mod tidy, pipenv lock, poetry lock) e salvarlo in git insieme al file delle dipendenze. Per
 le librerie Rust il Cargo.lock non serve e la regola non scatta.
+"""
+titolo_en = "The dependency lockfile is missing"
+significa_en = """
+The project declares dependencies (package.json, a program's Cargo.toml, composer.json, Gemfile, go.mod, Pipfile,
+pyproject.toml with Poetry) but there is no lockfile pinning the exact versions of all of them, indirect ones
+included (package-lock.json, Cargo.lock, composer.lock, Gemfile.lock, go.sum, Pipfile.lock, poetry.lock).
+"""
+perche_en = """
+Without a lockfile every install picks the versions again: on another computer, or in a month, the program runs
+with libraries different from the tested ones. A compromised indirect dependency gets in without anyone noticing.
+"""
+correggi_en = """
+Generate the lockfile with the package manager (npm install, cargo generate-lockfile, composer install, bundle
+install, go mod tidy, pipenv lock, poetry lock) and commit it to git together with the dependencies file. For Rust
+libraries the Cargo.lock is not needed and the rule does not fire.
 """
 linguaggio = "shell"
 sbagliato = '''
@@ -156,6 +228,25 @@ pnpm install o uv lock) e capire chi l'ha cambiato. Se e' voluta (un registro pr
 dipendenza presa da git per una correzione non ancora pubblicata): usare https e, per git, un commit fisso;
 poi segnare il risultato come falso positivo nella revisione.
 """
+titolo_en = "Lockfile package downloaded from outside the official registry"
+significa_en = """
+The lockfile (the file that pins exact versions: package-lock.json, pnpm-lock.yaml, yarn.lock, uv.lock,
+poetry.lock) says to download one or more packages from an address that is not the official registry (npm or PyPI):
+any website, a git repository or an unencrypted http address. One warning per lockfile and per kind of source. High
+severity for http, medium for another site, low for git.
+"""
+perche_en = """
+Whoever modifies a lockfile can make a malicious package download from their own site: in code review the lockfile
+is long and almost nobody reads it line by line. With http, anyone on the same network (a public Wi-Fi, a proxy)
+can change the file while it arrives. A package taken from git skips the registry's checks and changes if the
+repository changes.
+"""
+correggi_en = """
+If the source is not intended: regenerate the lockfile from the official registry (delete it and rerun npm install,
+pnpm install or uv lock) and find out who changed it. If it is intended (a company's private registry, a dependency
+taken from git for a fix not yet released): use https and, for git, a fixed commit; then mark the finding as a
+false positive in the review.
+"""
 linguaggio = "json"
 sbagliato = '''
 "node_modules/left-pad": {
@@ -185,6 +276,21 @@ installare un pacchetto diverso.
 correggi = """
 Rigenerare il lockfile (npm install, pnpm install, yarn install) da una copia pulita: il gestore riscrive le
 impronte. Se le voci senza impronta sono comparse in una modifica recente, guardare chi l'ha fatta e perche'.
+"""
+titolo_en = "Lockfile packages without an integrity hash"
+significa_en = """
+In the lockfile some packages have no integrity hash (the integrity field: a sha512 fingerprint of the package
+file) or have a malformed one, while almost all the others have it. It is reported only when most entries have the
+hash: very old lockfiles never write it.
+"""
+perche_en = """
+With the hash the package manager checks that the downloaded file is exactly the one from when the lockfile was
+written: if someone changes it on the server, the install stops. Entries without a hash go through unchecked, and a
+hash removed by hand is a typical sign of a lockfile tampered with to install a different package.
+"""
+correggi_en = """
+Regenerate the lockfile (npm install, pnpm install, yarn install) from a clean copy: the package manager rewrites
+the hashes. If the entries without a hash appeared in a recent change, look at who made it and why.
 """
 linguaggio = "json"
 sbagliato = '''
@@ -219,6 +325,22 @@ Usare un solo indice: --index-url verso un indice privato che fa da specchio a P
 ([tool.uv.sources] con index = "...") e uv non lo cerca altrove. In alternativa, riservare su PyPI i nomi dei
 pacchetti interni.
 """
+titolo_en = "Python package index added to PyPI (dependency confusion)"
+significa_en = """
+A requirements file, pip.conf, Dockerfile or workflow uses --extra-index-url (or PIP_EXTRA_INDEX_URL): pip looks
+for packages both on PyPI and on a second index, usually the company's private one.
+"""
+perche_en = """
+pip does not give priority to the private index: it takes the highest version it finds across both. If an internal
+package is called "company-utils", anyone can publish a "company-utils" on PyPI with a higher version, and pip
+installs that one instead of yours. It is called dependency confusion and has been used against large companies.
+"""
+correggi_en = """
+Use a single index: --index-url pointing to a private index that mirrors PyPI and serves the internal packages
+(Artifactory, Nexus, devpi, CodeArtifact). With uv a package can be tied to a specific index ([tool.uv.sources]
+with index = "...") and uv will not look for it elsewhere. Alternatively, reserve the internal package names on
+PyPI.
+"""
 linguaggio = "testo"
 sbagliato = '''
 --extra-index-url https://pacchetti.azienda.example/simple
@@ -243,6 +365,20 @@ installato. Con http, chi sta sulla rete puo' sostituire i pacchetti mentre arri
 correggi = """
 Se l'indice e' voluto (uno specchio dell'azienda), usare https e segnare il risultato come falso positivo nella
 revisione. Se non si sa perche' c'e', toglierlo e tornare a PyPI.
+"""
+titolo_en = "Python packages taken from an index other than PyPI"
+significa_en = """
+A requirements file, pip.conf, Dockerfile or workflow uses --index-url (or -i, PIP_INDEX_URL) pointing to an index
+that is not PyPI, or any index with an unencrypted http address. Low severity if the index uses https (it is
+usually intended), high with http.
+"""
+perche_en = """
+Every package comes from that index: if it belongs to someone else or is no longer looked after, it decides what
+gets installed. With http, anyone on the network can swap packages while they arrive.
+"""
+correggi_en = """
+If the index is intended (a company mirror), use https and mark the finding as a false positive in the review. If
+nobody knows why it is there, remove it and go back to PyPI.
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -272,6 +408,25 @@ min-release-age=7 in .npmrc, exclude-newer = "7 days" in [tool.uv], minimumRelea
 bunfig.toml, cooldown: default-days: 7 per Dependabot. Le correzioni di sicurezza non restano bloccate: per pnpm
 tcv fix mette la versione corretta in minimumReleaseAgeExclude; Dependabot porta comunque subito gli
 aggiornamenti di sicurezza.
+"""
+titolo_en = "The package manager also installs versions that have just come out"
+significa_en = """
+The project does not tell the package manager to wait a few days before using a new version: pnpm without
+minimumReleaseAge in pnpm-workspace.yaml, npm without min-release-age in .npmrc, uv without exclude-newer in
+[tool.uv], bun without minimumReleaseAge in bunfig.toml, Dependabot without cooldown. With pnpm 11 or later a
+one-day wait is already in place and the warning is only informational.
+"""
+perche_en = """
+When a package is compromised (maintainer account stolen, malicious version published), it is usually discovered
+and pulled within a few days. Whoever installs in the first hours gets it; whoever waits a week almost never does.
+It is the simplest defence against the 2025 supply chain attacks (for example the npm packages compromised in
+September 2025).
+"""
+correggi_en = """
+tcv fix adds a line that makes it wait 7 days: minimumReleaseAge: 10080 (minutes) in pnpm-workspace.yaml,
+min-release-age=7 in .npmrc, exclude-newer = "7 days" in [tool.uv], minimumReleaseAge = 604800 (seconds) in
+bunfig.toml, cooldown: default-days: 7 for Dependabot. Security fixes are not held back: for pnpm tcv fix puts the
+fixed version in minimumReleaseAgeExclude; Dependabot still brings security updates right away.
 """
 linguaggio = "yaml"
 sbagliato = '''

@@ -22,6 +22,25 @@ nei progetti recenti), /GUARD:CF e, a 64 bit, /HIGHENTROPYVA; con gcc o clang -f
 -Wl,-z,relro,-z,now; per .NET la proprieta' HighEntropyVA nel file del progetto. Se il file e' di altri, cercarne una versione piu'
 recente. Se e' un componente che non si puo' ricompilare, nascondere il risultato con una soppressione motivata.
 """
+titolo_en = "Program compiled with memory protections turned off"
+significa_en = """
+The compiled program or library does not have some of the protections the operating system offers turned on: ASLR
+(puts the program at a different place in memory at every start), DEP or NX (prevents data from being run as code),
+CFG (checks the code's jumps, on Windows), RELRO and PIE (on Linux). Medium severity if ASLR, DEP or NX are
+missing; low or informational for the others.
+"""
+perche_en = """
+If the program has a memory defect (a buffer that is too small, a wrong pointer), without these protections
+exploiting it to make the program run an attacker's code becomes much easier. With the protections the same defect
+usually just makes the program close. For .NET programs CFG matters little: managed code does not have these memory
+defects.
+"""
+correggi_en = """
+They are turned on with compiler and linker options: with Visual C++ /DYNAMICBASE and /NXCOMPAT (already on in
+recent projects), /GUARD:CF and, at 64 bits, /HIGHENTROPYVA; with gcc or clang -fPIE -pie and -Wl,-z,relro,-z,now;
+for .NET the HighEntropyVA property in the project file. If the file is someone else's, look for a newer version.
+If it is a component that cannot be recompiled, hide the finding with a suppression that states the reason.
+"""
 linguaggio = "shell"
 sbagliato = '''
 gcc main.c -o programma -no-pie -z execstack
@@ -43,6 +62,19 @@ file o plugin che carica, vale per tutto il sistema. In piu' abitua chi lo usa a
 correggi = """
 Scrivere asInvoker nel manifest, cosi' il programma parte con i permessi normali, e chiedere i permessi di
 amministratore solo per l'operazione che li richiede (per esempio avviando un piccolo programma separato).
+"""
+titolo_en = "Program that always asks for administrator permissions"
+significa_en = """
+The Windows program's manifest contains requireAdministrator: at every start it asks for administrator permissions
+(the User Account Control window).
+"""
+perche_en = """
+A program that always runs as administrator can do anything to the computer: each of its defects, and every file or
+plugin it loads, affects the whole system. It also gets users used to clicking Yes without thinking.
+"""
+correggi_en = """
+Write asInvoker in the manifest, so the program starts with normal permissions, and ask for administrator
+permissions only for the operation that needs them (for example by starting a small separate program).
 """
 linguaggio = "html"
 sbagliato = '''
@@ -67,6 +99,21 @@ correggi = """
 Se il programma va distribuito, firmarlo con un certificato di firma del codice (a pagamento, da un'autorita'
 riconosciuta) usando signtool, con un timbro dell'ora, cosi' la firma resta valida anche dopo la scadenza del
 certificato. Se resta solo tuo, nascondere il risultato con una soppressione motivata.
+"""
+titolo_en = "Windows program without a digital signature"
+significa_en = """
+The .exe file has no digital signature (Authenticode), that is, a stamp that says who produced it and that it has
+not been changed since.
+"""
+perche_en = """
+Whoever downloads it cannot verify that it comes from you and that nobody modified it along the way. Windows shows
+it as an unknown publisher and SmartScreen may block it. For a program only you use it does not matter; for one you
+give to others it does.
+"""
+correggi_en = """
+If the program is to be distributed, sign it with a code signing certificate (paid, from a recognised authority)
+using signtool, with a timestamp, so the signature stays valid even after the certificate expires. If it stays
+yours only, hide the finding with a suppression that states the reason.
 """
 linguaggio = "powershell"
 sbagliato = '''
@@ -95,6 +142,21 @@ Verificare che serva: se il programma e' tuo e la funzione e' voluta, nascondere
 soppressione motivata. Se il file e' di altri e non sai perche' lo fa, non eseguirlo e scaricarlo di nuovo da
 una fonte ufficiale, controllandone l'impronta.
 """
+titolo_en = "Program that can write into the memory of other processes"
+significa_en = """
+The program imports the system functions needed to write into the memory of another running program and start code
+in it (for example VirtualAllocEx, WriteProcessMemory and CreateRemoteThread on Windows, ptrace on Linux).
+"""
+perche_en = """
+It is the technique malicious programs use to hide inside other processes or steal their data. Honest programs use
+it too: debuggers, game modding tools, some accessibility tools. If the program should not be doing it, it is a
+signal to take seriously.
+"""
+correggi_en = """
+Check that it is needed: if the program is yours and the feature is intended, hide the finding with a suppression
+that states the reason. If the file is someone else's and you do not know why it does this, do not run it, and
+download it again from an official source, checking its hash.
+"""
 
 [binario-tasti]
 titolo = "Programma che puo' leggere i tasti premuti in tutto il sistema"
@@ -111,6 +173,20 @@ Se servono solo alcune scorciatoie globali, RegisterHotKey e' il modo giusto: il
 combinazioni scelte, non tutti i tasti. Se il programma deve davvero leggere la tastiera (macro, registrazione
 di comandi), nascondere il risultato con una soppressione motivata. Se il file e' di altri, chiedersi perche'
 lo fa.
+"""
+titolo_en = "Program that can read keys pressed anywhere in the system"
+significa_en = """
+The program imports both the functions to hook into the keyboard of the whole system (SetWindowsHookEx) and those
+to read the state of keys (GetAsyncKeyState, GetKeyState, GetKeyboardState).
+"""
+perche_en = """
+Together they make it possible to record everything that is typed, even in other programs: passwords, messages. It
+is what a keylogger does. Honest programs do it too, such as global shortcut or macro tools.
+"""
+correggi_en = """
+If only a few global shortcuts are needed, RegisterHotKey is the right way: the program receives only the chosen
+combinations, not every key. If the program really has to read the keyboard (macros, command recording), hide the
+finding with a suppression that states the reason. If the file is someone else's, ask yourself why it does this.
 """
 linguaggio = "c"
 sbagliato = '''
@@ -137,6 +213,21 @@ Se il programma si aggiorna da solo: scaricare solo via https e, prima di avviar
 digitale o l'impronta SHA-256 confrontandola con un valore che il programma conosce gia'. Se lo fa e non dovrebbe,
 o il file e' di altri e non sai perche', non eseguirlo.
 """
+titolo_en = "Program that can download files and start them"
+significa_en = """
+The program imports functions to download files from the internet (URLDownloadToFile, WinINet, WinHTTP) and to
+start other programs (CreateProcess, ShellExecute, WinExec).
+"""
+perche_en = """
+That is how automatic updates work, but also malicious programs that download the rest of their code. An update
+that does not check what it downloads runs whatever it receives: if the server is compromised, or the connection is
+not encrypted, every user receives someone else's program.
+"""
+correggi_en = """
+If the program updates itself: download only over https and, before starting the file, check its digital signature
+or its SHA-256 hash against a value the program already knows. If it does this and should not, or the file is
+someone else's and you do not know why, do not run it.
+"""
 
 [binario-impacchettato]
 titolo = "Programma compresso o offuscato"
@@ -153,6 +244,20 @@ correggi = """
 Se il programma e' tuo, distribuirlo senza packer: il risparmio di spazio e' poco e i falsi allarmi degli
 antivirus spariscono. Per UPX, upx -d lo riporta com'era. Se il file e' di altri, scaricare la versione
 originale da una fonte ufficiale.
+"""
+titolo_en = "Compressed or obfuscated program"
+significa_en = """
+The file is compressed or obfuscated with a "packer" (UPX, Themida, VMProtect, ASPack...), or has a code section so
+random that it looks like it: the real code unpacks only when the program starts.
+"""
+perche_en = """
+No tool can check what the program does without running it, and that is exactly what malware does to avoid being
+recognised. For the same reason antivirus programs often flag packed programs even when they are honest.
+"""
+correggi_en = """
+If the program is yours, distribute it without a packer: the space saved is small and the antivirus false alarms go
+away. For UPX, upx -d restores it. If the file is someone else's, download the original version from an official
+source.
 """
 linguaggio = "shell"
 sbagliato = '''
@@ -178,6 +283,21 @@ il programma parte (variabile d'ambiente, file di configurazione fuori dal progr
 del sistema). Se il programma va dato ad altri, nessun segreto messo dentro resta segreto: le chiamate al
 servizio vanno fatte da un server tuo.
 """
+titolo_en = "Token, key or password inside a compiled program"
+significa_en = """
+The strings contained in the compiled file include a secret in a recognised format: a token, an API key, a private
+key, a password inside an address.
+"""
+perche_en = """
+Compiling hides nothing: anyone who has the file can read the strings it contains in a few seconds. The secret is
+effectively public for everyone who receives the program.
+"""
+correggi_en = """
+Revoke the secret on the service and create a new one. Remove the value from the source code and read it when the
+program starts (environment variable, configuration file outside the program, the system's credential store). If
+the program is to be given to others, no secret put inside it stays secret: calls to the service must be made from
+a server of yours.
+"""
 linguaggio = "csharp"
 sbagliato = '''
 const string Token = "...";   // il token vero: finisce dentro il .exe
@@ -200,6 +320,18 @@ correggi = """
 Toglierlo da git (git rm --cached), aggiungerlo a .gitignore e costruirlo dal sorgente nella CI, pubblicandolo
 come release. Se e' un programma di altri, scaricarlo dalla release ufficiale con uno script che ne controlla
 l'impronta.
+"""
+titolo_en = "Compiled program saved in git"
+significa_en = """
+A compiled file (.exe, .dll, .so...) is saved in the git repository.
+"""
+perche_en = """
+There is no way to know which source it was built from or whether someone changed it: whoever uses it has to trust
+it blindly. Also, every version stays forever in the repository history, which becomes heavy.
+"""
+correggi_en = """
+Remove it from git (git rm --cached), add it to .gitignore and build it from source in CI, publishing it as a
+release. If it is someone else's program, download it from the official release with a script that checks its hash.
 """
 linguaggio = "shell"
 sbagliato = '''
@@ -228,6 +360,24 @@ correggi = """
 Mettere le librerie dentro il pacchetto dell'app (Contents/Frameworks) e caricarle con @rpath, con un rpath
 come @executable_path/../Frameworks; poi firmare l'app con l'hardened runtime, che rifiuta le librerie non
 firmate dallo stesso sviluppatore. Il percorso di un rpath si cambia con install_name_tool.
+"""
+titolo_en = "macOS program that looks for libraries in folders others can write to"
+significa_en = """
+A Mach-O (macOS) program or library looks for its libraries (LC_RPATH, LC_LOAD_DYLIB) in paths that others can
+write to: folders anyone can write to (/tmp, /var/tmp, /Users/Shared) or relative paths, which depend on the folder
+the program is started from (medium severity); or folders the user can write to without being an administrator,
+such as Homebrew's (/usr/local, /opt/homebrew) (low). Paths with @executable_path, @loader_path and @rpath, which
+stay inside the app, are fine.
+"""
+perche_en = """
+If another program puts a library with the same name in that folder, the program loads it instead of the real one
+and runs its code with its own permissions (this is called dylib hijacking). For an app with special permissions
+(file access, camera, network) the attacker inherits them.
+"""
+correggi_en = """
+Put the libraries inside the app bundle (Contents/Frameworks) and load them with @rpath, with an rpath such as
+@executable_path/../Frameworks; then sign the app with the hardened runtime, which refuses libraries not signed by
+the same developer. An rpath's path is changed with install_name_tool.
 """
 linguaggio = "shell"
 sbagliato = '''

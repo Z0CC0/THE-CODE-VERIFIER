@@ -17,6 +17,21 @@ Mettere il codice in una funzione o in un modulo solo e chiamarlo da entrambi i 
 separate (per esempio due programmi distribuiti da soli che non possono condividere un file), generarle da un
 unico originale con uno script, oppure nascondere il risultato con una soppressione motivata.
 """
+titolo_en = "Block of code copied identically in two places"
+significa_en = """
+The same block of code (at least 100 tokens, that is words and symbols of the language) appears identically in two
+places, in the same file or in two different files; the message says where the other copy is. Low severity from 40
+lines up, informational below that. Tests and generated code do not count.
+"""
+perche_en = """
+When a bug is fixed in one copy, the other stays wrong: the copies drift apart and the same defect comes back where
+nobody is looking. And every change has to be made twice.
+"""
+correggi_en = """
+Put the code in a single function or module and call it from both places. If the copies must stay separate (for
+example two programs shipped on their own that cannot share a file), generate them from one original with a script,
+or hide the finding with a suppression that gives the reason.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 // a.js

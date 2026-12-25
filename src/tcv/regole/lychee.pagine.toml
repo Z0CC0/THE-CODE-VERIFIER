@@ -29,6 +29,24 @@ Alcuni siti rifiutano le richieste automatiche (stato 403 o 429) o vogliono un l
 funzionano. In quel caso, o se il sito era fermo solo per un momento, il risultato e' un falso allarme:
 soppressione motivata (tcv soppressioni.aggiungi).
 """
+titolo_en = "Link to the internet that does not work"
+significa_en = """
+A documentation link to an internet address (https://...) does not respond as it should: a page that no longer
+exists (404), a server that does not answer, a domain name that does not exist. The message gives the status lychee
+received. TCV checks these links only if the configuration has [links] online = true (and never with --untrusted):
+by default it makes no network requests and only looks at links to the project's own files.
+"""
+perche_en = """
+Readers who click find an error page instead of the promised explanation, and the documentation looks abandoned.
+When a domain expires it can be bought by someone else: the link then leads to an unrelated site, sometimes a scam.
+"""
+correggi_en = """
+Open the link by hand. If the page has moved, put in the new address; if it is gone, link to a copy (for example on
+web.archive.org) or remove the link. An example address that must not be opened should be written as code, in
+backticks: lychee does not check it. Some sites refuse automated requests (status 403 or 429) or require a login,
+while they work from the browser. In that case, or if the site was only down for a moment, the finding is a false
+alarm: add a suppression with the reason (tcv soppressioni.aggiungi).
+"""
 linguaggio = "testo"
 sbagliato = '''
 <!-- la pagina v1 e' stata tolta dal sito: risponde 404 -->
@@ -59,6 +77,24 @@ uguali, il secondo diventa #titolo-1, il terzo #titolo-2. Oppure rimettere il ti
 Il modo piu' rapido per avere l'ancora giusta: aprire il file su GitHub e copiare il link del titolo (il
 simbolo che compare passandoci sopra con il mouse).
 """
+titolo_en = "Link to a heading that does not exist"
+significa_en = """
+A link points to a precise spot in a Markdown file, given by the part after # (the anchor): #installation in the
+same file, or guide.md#configuration in another one. No heading in the target file matches that anchor: the heading
+was probably renamed or removed.
+"""
+perche_en = """
+The link opens but stays at the top of the page, and the reader does not find the promised section. It often
+happens after changing a word in a heading: links built on the old heading stop working without anyone noticing.
+"""
+correggi_en = """
+Write the anchor the way GitHub builds it from the heading: all lowercase, spaces become hyphens, punctuation
+(brackets, full stops, commas, question marks, apostrophes) is removed; accented letters, hyphens and underscores
+stay. "## How to install (Windows)" becomes #how-to-install-windows. If two headings are the same, the second
+becomes #heading-1, the third #heading-2. Or put the heading back as it was. The quickest way to get the right
+anchor: open the file on GitHub and copy the heading's link (the symbol that appears when you hover over it with
+the mouse).
+"""
 linguaggio = "testo"
 sbagliato = '''
 ## Come si installa (Windows)
@@ -88,6 +124,20 @@ contiene il link, non dalla cartella principale del progetto. Da docs/guida.md, 
 principale si raggiunge con ../CHANGELOG.md. Un percorso che comincia con / parte invece dalla cartella
 principale del progetto.
 """
+titolo_en = "Link to a file that does not exist"
+significa_en = """
+A link (or an image) in the documentation points to a file or folder of the project that does not exist: it was
+probably moved, renamed or deleted, or the path is misspelled.
+"""
+perche_en = """
+Whoever clicks finds an error page (on GitHub) or nothing (on their own computer), and a missing image leaves a
+hole in the page. A guide that points to vanished files wastes the time of exactly the people trying to understand.
+"""
+correggi_en = """
+Fix the path or put the file back. Note: a relative path starts from the folder of the file that contains the link,
+not from the project's main folder. From docs/guide.md, the CHANGELOG.md in the main folder is reached with
+../CHANGELOG.md. A path that starts with / instead starts from the project's main folder.
+"""
 linguaggio = "testo"
 sbagliato = '''
 <!-- in docs/guida.md: il percorso parte da docs/, dove CHANGELOG.md non c'e' -->
@@ -114,6 +164,23 @@ correggi = """
 Leggere l'errore di lychee nel messaggio e aprire il link a mano. Per una cartella, linkare direttamente il file
 da mostrare (cartella/README.md) oppure aggiungere il file indice che lychee.toml chiede. Se il link funziona
 davvero (si apre su GitHub e sul computer) ed e' lychee a non capirlo, soppressione motivata (tcv
+soppressioni.aggiungi).
+"""
+titolo_en = "Local link that lychee cannot check"
+significa_en = """
+A link to a project file does not work for a reason other than "file that does not exist" or "heading that does not
+exist": the message gives lychee's error. For example a link to a folder when the project's lychee.toml asks for an
+index file (index_files) that the folder does not have, a path that cannot be turned into an address, or a file
+that cannot be read.
+"""
+perche_en = """
+As with the other broken links: the reader clicks and does not get where the text promises, or the check cannot
+tell whether the link works.
+"""
+correggi_en = """
+Read lychee's error in the message and open the link by hand. For a folder, link directly to the file to show
+(folder/README.md) or add the index file that lychee.toml asks for. If the link really works (it opens on GitHub
+and on the computer) and it is lychee that does not understand it, add a suppression with the reason (tcv
 soppressioni.aggiungi).
 """
 linguaggio = "testo"

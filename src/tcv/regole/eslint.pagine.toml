@@ -18,6 +18,22 @@ Leggere il messaggio e la riga indicata; la documentazione della regola, cercand
 giusti e sbagliati. Se in quel punto lo schema e' voluto, segnare la riga con il motivo
 (// tcv: ignore[nome-regola] seguito dal motivo).
 """
+titolo_en = "Problem in JavaScript or TypeScript code"
+significa_en = """
+ESLint found a pattern in the code that is usually a mistake. With the project's ESLint configuration the rules are
+those chosen in the project; without one (or with an untrusted project) TCV uses only rules that find real defects,
+no style rules. The rule name in the finding says what it is about; parse-error means ESLint could not read the
+file.
+"""
+perche_en = """
+Each rule looks for a typical mistake: code that never runs, values overwritten by accident, comparisons that do
+not do what they seem to. When the code reaches that point it may stop or do the wrong thing.
+"""
+correggi_en = """
+Read the message and the indicated line; the rule's documentation, found by searching for its name, shows right and
+wrong examples. If the pattern is intended at that point, mark the line with the reason (// tcv: ignore[rule-name]
+followed by the reason).
+"""
 
 ["no-fallthrough"]
 titolo = "case di uno switch che prosegue nel successivo"
@@ -31,6 +47,18 @@ si chiude anche quando si voleva solo salvare). Quando invece e' voluto, chi leg
 correggi = """
 Aggiungere break alla fine del case. Se proseguire e' voluto, scriverlo con un commento // falls through subito
 prima del case successivo: ESLint lo accetta.
+"""
+titolo_en = "switch case that falls through into the next one"
+significa_en = """
+In a switch a case ends without break (or return, throw): the code continues and also runs the next case.
+"""
+perche_en = """
+It is almost always an oversight: for one value two actions run instead of one (for example it saves and then also
+closes when you only wanted to save). And when it is intended, the reader does not realize it.
+"""
+correggi_en = """
+Add break at the end of the case. If falling through is intended, say so with a // falls through comment right
+before the next case: ESLint accepts it.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -67,6 +95,19 @@ correggi = """
 Mettere il return dentro un if o spostarlo dopo il ciclo. Se serve davvero solo il primo elemento, scriverlo senza
 ciclo.
 """
+titolo_en = "Loop that always runs only once"
+significa_en = """
+The loop body always exits on the first iteration (with return, break or throw in every case), so the loop never
+repeats anything.
+"""
+perche_en = """
+Usually the return or break is in the wrong place: you wanted to check every element and instead only the first one
+is looked at.
+"""
+correggi_en = """
+Put the return inside an if or move it after the loop. If you really only need the first element, write it without
+a loop.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 function tuttiValidi(voci) {
@@ -98,6 +139,18 @@ correggi = """
 Usare === per confrontare. Se l'assegnazione e' voluta (per esempio while ((m = re.exec(testo))) per scorrere i
 risultati), metterla tra due parentesi: cosi' ESLint capisce che e' voluta.
 """
+titolo_en = "Assignment instead of a comparison in a condition"
+significa_en = """
+Inside an if, while or for there is an = (which assigns) where a comparison (===) is usually wanted.
+"""
+perche_en = """
+The condition does not compare: it changes the variable's value and then checks the new value, which is often
+always true. The branch always runs and the variable is ruined.
+"""
+correggi_en = """
+Use === to compare. If the assignment is intended (for example while ((m = re.exec(text))) to go through the
+matches), wrap it in two parentheses: then ESLint understands it is intended.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 if (stato = "pronto") {
@@ -121,6 +174,17 @@ esempio il salvataggio dei dati.
 """
 correggi = """
 Se il codice sotto deve girare, spostare o togliere il return; altrimenti togliere il codice morto.
+"""
+titolo_en = "Code that never runs"
+significa_en = """
+There are statements after a return, throw, break or continue in the same block: they can never run.
+"""
+perche_en = """
+It is often a mistake: a return placed too early (perhaps for a test) skips the rest of the function, for example
+saving the data.
+"""
+correggi_en = """
+If the code below must run, move or remove the return; otherwise remove the dead code.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -147,6 +211,18 @@ vede solo il valore nuovo.
 correggi = """
 Usare una variabile nuova. Per aggiungere informazioni, creare un nuovo Error con l'originale come causa
 (new Error("...", { cause: e })).
+"""
+titolo_en = "catch error overwritten"
+significa_en = """
+Inside a catch block the code assigns a new value to the error variable (catch (e) { e = ... }).
+"""
+perche_en = """
+The original error is lost: its message and the line where it originated can no longer be read, and whoever
+investigates only sees the new value.
+"""
+correggi_en = """
+Use a new variable. To add information, create a new Error with the original as its cause (new Error("...", {
+cause: e })).
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -177,6 +253,17 @@ perde o compare solo come avviso di "unhandled rejection". Di solito la Promise 
 correggi = """
 Scrivere direttamente una funzione async che restituisce il valore (usando await), senza new Promise.
 """
+titolo_en = "new Promise with an async function inside"
+significa_en = """
+The code creates a Promise passing it an async function (new Promise(async (resolve, reject) => ...)).
+"""
+perche_en = """
+If an error happens inside that function, the Promise does not receive it: it waits forever and the error is lost
+or only shows up as an "unhandled rejection" warning. Usually the surrounding Promise is not even needed.
+"""
+correggi_en = """
+Write an async function that returns the value directly (using await), without new Promise.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 function caricaUtente(id) {
@@ -205,6 +292,17 @@ la lunghezza non e' quella che si crede e metodi come forEach saltano quel posto
 correggi = """
 Togliere la virgola in piu', o scrivere il valore che manca (anche undefined, se il vuoto e' voluto).
 """
+titolo_en = "Array with a hole (two commas in a row)"
+significa_en = """
+An array written in the code contains two commas in a row ([1, , 3]): there is an empty slot in between.
+"""
+perche_en = """
+It is almost always a typo (a deleted value, an extra comma): the array has an empty element, its length is not
+what you think and methods like forEach skip that slot.
+"""
+correggi_en = """
+Remove the extra comma, or write the missing value (even undefined, if the gap is intended).
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const colonne = ["data", , "prezzo"];
@@ -224,6 +322,17 @@ scritto.
 """
 correggi = """
 Rinominare uno dei due, oppure togliere quello in piu'.
+"""
+titolo_en = "Method defined twice in the same class"
+significa_en = """
+A class has two methods (or properties) with the same name.
+"""
+perche_en = """
+The last one wins and the first silently disappears: the code calls a different method from the one you think you
+wrote.
+"""
+correggi_en = """
+Rename one of the two, or remove the extra one.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -252,6 +361,19 @@ correggi = """
 Usare una variabile locale con un altro nome; se il modulo deve cambiare un suo valore, fargli esportare una
 funzione che lo cambia.
 """
+titolo_en = "Assignment to an imported value"
+significa_en = """
+The code assigns a new value to a name imported with import (or to one of its properties, if the import is import *
+as).
+"""
+perche_en = """
+Imported names are read-only: the assignment makes the program stop with TypeError (Assignment to constant
+variable) or has no effect, depending on how the code runs.
+"""
+correggi_en = """
+Use a local variable with another name; if the module must change one of its values, have it export a function that
+changes it.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 import { soglia } from "./config.js";
@@ -275,6 +397,18 @@ separato va perso.
 correggi = """
 Usare nomi diversi, oppure togliere var dalla seconda se si voleva solo assegnare. Meglio ancora usare let e
 const, che non permettono di dichiarare due volte lo stesso nome.
+"""
+titolo_en = "Variable declared twice"
+significa_en = """
+The same variable is declared twice with var (or a function has the same name as a variable) in the same block.
+"""
+perche_en = """
+The second declaration does not create a new variable: it reuses and overwrites the first, and a value believed to
+be separate is lost.
+"""
+correggi_en = """
+Use different names, or remove var from the second one if you only wanted to assign. Better still, use let and
+const, which do not allow declaring the same name twice.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -300,6 +434,20 @@ dove gira il codice (browser o Node) e quindi non conosce i suoi globali, come w
 correggi = """
 Correggere il nome o aggiungere l'import mancante. Se e' un globale legittimo, dichiararlo nella configurazione di
 ESLint (languageOptions.globals) o con un commento /* global nome */ in cima al file.
+"""
+titolo_en = "Variable never declared"
+significa_en = """
+The code uses a name that is not declared anywhere (with const, let, var, function or import) and that ESLint does
+not know as a global variable.
+"""
+perche_en = """
+If the name really does not exist, the program stops with ReferenceError (... is not defined) when it reaches that
+line; it is often a misspelled name. It can be a false alarm if the ESLint configuration does not know where the
+code runs (browser or Node) and so does not know its globals, like window or process.
+"""
+correggi_en = """
+Fix the name or add the missing import. If it is a legitimate global, declare it in the ESLint configuration
+(languageOptions.globals) or with a /* global name */ comment at the top of the file.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -327,6 +475,17 @@ file e avviare programmi.
 correggi = """
 Per leggere dati usare JSON.parse; per scegliere un'azione per nome usare un oggetto che associa nomi a funzioni.
 """
+titolo_en = "Code run with eval"
+significa_en = """
+The code uses eval(), which runs as JavaScript a text built while the program is running.
+"""
+perche_en = """
+If the text contains data from outside (a form field, an address parameter, a message), whoever chooses it can make
+any code run: in the browser steal the session, in Node or Electron read files and start programs.
+"""
+correggi_en = """
+To read data use JSON.parse; to choose an action by name use an object that maps names to functions.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 const impostazioni = eval("(" + testo + ")");
@@ -348,6 +507,17 @@ battitura si scoprono solo quando scatta il timer.
 correggi = """
 Passare una funzione invece di un testo.
 """
+titolo_en = "Code passed as text to setTimeout or setInterval"
+significa_en = """
+setTimeout or setInterval receive a string instead of a function: the text is run as code, as with eval.
+"""
+perche_en = """
+Same risks as eval: if data from outside ends up in the text, it gets run. On top of that, typos are only
+discovered when the timer fires.
+"""
+correggi_en = """
+Pass a function instead of a text.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 setTimeout("aggiorna(" + id + ")", 1000);
@@ -368,6 +538,18 @@ eseguire qualunque cosa.
 correggi = """
 Scrivere la funzione normalmente. Se serve scegliere un comportamento al volo, usare un oggetto di funzioni gia'
 scritte.
+"""
+titolo_en = "Function created from a text (new Function)"
+significa_en = """
+The code creates a function from a text, with new Function(...) or Function(...).
+"""
+perche_en = """
+It is like eval: the text becomes runnable code, and if it contains data from outside, whoever chooses it can make
+anything run.
+"""
+correggi_en = """
+Write the function normally. If you need to choose a behaviour on the fly, use an object of functions already
+written.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -391,6 +573,19 @@ quando il programma gira, valgono undefined.
 correggi = """
 Dare all'interfaccia un nome diverso e dire che la classe la implementa (class Finestra implements
 OpzioniFinestra): cosi' TypeScript controlla che i campi ci siano davvero.
+"""
+titolo_en = "Class and interface with the same name"
+significa_en = """
+The same file has a class and an interface with the same name. TypeScript merges them: to it, the class also has
+the interface's fields.
+"""
+perche_en = """
+TypeScript believes the class has those fields, but nobody actually creates them: the compiler reports nothing and,
+when the program runs, they are undefined.
+"""
+correggi_en = """
+Give the interface a different name and say that the class implements it (class Window implements WindowOptions):
+then TypeScript checks that the fields really exist.
 """
 linguaggio = "typescript"
 sbagliato = '''
@@ -425,6 +620,19 @@ correggi = """
 Decidere cosa fare quando il valore manca: un valore di riserva con ?? oppure un controllo esplicito. Se il valore
 c'e' sempre, togliere ?. e usare il punto normale.
 """
+titolo_en = "?. followed by ! on the same value"
+significa_en = """
+The code uses ?. (which returns undefined if the value is missing) and right after ! (which tells TypeScript "this
+is never undefined here"), as in user?.name!.
+"""
+perche_en = """
+The two contradict each other: if the value is missing the result is undefined, but with ! TypeScript stops
+checking it, and the program stops later (Cannot read properties of undefined).
+"""
+correggi_en = """
+Decide what to do when the value is missing: a fallback value with ?? or an explicit check. If the value is always
+there, remove ?. and use the normal dot.
+"""
 linguaggio = "typescript"
 sbagliato = '''
 const nome: string = utente?.nome!;
@@ -450,6 +658,22 @@ correggi = """
 Aggiungere all'elenco delle dipendenze i valori usati dentro l'hook (o spostare dentro l'hook le funzioni che
 usa). Per "regola non trovata" non c'e' niente da correggere nel codice: il messaggio sparisce con una
 configurazione ESLint del progetto che carica eslint-plugin-react-hooks, oppure si sopprime con il motivo.
+"""
+titolo_en = "React hook with missing dependencies (or rule not found)"
+significa_en = """
+The rule checks that useEffect, useCallback and useMemo list among their dependencies every value they use. If
+instead the message says "Definition for rule 'react-hooks/exhaustive-deps' was not found", it is not a defect in
+the code: an // eslint-disable-next-line comment names this rule, but the React plugin is not loaded. This happens
+when TCV uses its own rules because the project has no ESLint configuration or is not trusted.
+"""
+perche_en = """
+With a missing dependency the hook uses a stale value: for example it keeps showing the previous user's data after
+it has changed. The "rule not found" case has no effect on the program.
+"""
+correggi_en = """
+Add the values used inside the hook to the dependency list (or move inside the hook the functions it uses). For
+"rule not found" there is nothing to fix in the code: the message goes away with a project ESLint configuration
+that loads eslint-plugin-react-hooks, or it can be suppressed with the reason.
 """
 linguaggio = "javascript"
 sbagliato = '''
@@ -478,6 +702,20 @@ correggi = """
 Per il testo usare textContent; per costruire elementi usare createElement e append. Se serve davvero HTML,
 passarlo da una funzione che lo pulisce (DOMPurify.sanitize) o usare setHTML del Sanitizer API.
 """
+titolo_en = "HTML built from non-fixed data in innerHTML or outerHTML"
+significa_en = """
+The code assigns to innerHTML, outerHTML (or srcdoc) a text that is not fixed: a variable, a concatenation, a
+template with ${...}. The browser reads it as HTML.
+"""
+perche_en = """
+If part of that text comes from outside (the page address, a message, a server response, a file name) it can
+contain an <img onerror=...> or <script> tag: the code runs with the page's permissions. In an Electron app without
+isolation those permissions can reach all the way to the computer.
+"""
+correggi_en = """
+For text use textContent; to build elements use createElement and append. If you really need HTML, pass it through
+a function that cleans it (DOMPurify.sanitize) or use setHTML from the Sanitizer API.
+"""
 linguaggio = "javascript"
 sbagliato = '''
 riga.innerHTML = "<b>" + messaggio.autore + "</b>: " + messaggio.testo;
@@ -501,6 +739,19 @@ permessi; con import() si puo' caricare uno script scelto da altri.
 correggi = """
 Costruire gli elementi con createElement e textContent, o pulire l'HTML con DOMPurify.sanitize prima di
 inserirlo. Per import() usare un elenco fisso di moduli permessi.
+"""
+titolo_en = "HTML built from non-fixed data in insertAdjacentHTML or document.write"
+significa_en = """
+The code passes a non-fixed text to insertAdjacentHTML, document.write, createContextualFragment, setHTMLUnsafe or
+import(): the browser reads it as HTML (or, for import, as the address of code to run).
+"""
+perche_en = """
+A part that comes from outside can bring along a tag that runs code in the page, with all its permissions; with
+import() a script chosen by others can be loaded.
+"""
+correggi_en = """
+Build the elements with createElement and textContent, or clean the HTML with DOMPurify.sanitize before inserting
+it. For import() use a fixed list of allowed modules.
 """
 linguaggio = "javascript"
 sbagliato = '''

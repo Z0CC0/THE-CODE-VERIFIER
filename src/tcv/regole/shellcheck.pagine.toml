@@ -15,6 +15,19 @@ Leggere il messaggio; cercando il codice SC (per esempio "shellcheck SC2086") si
 l'esempio giusto. Se in quel punto e' voluto, segnarlo con un commento # shellcheck disable=SC... sulla riga prima
 (o con una soppressione di TCV), scrivendo il motivo.
 """
+titolo_en = "Problem in a shell script"
+significa_en = """
+shellcheck found a common mistake in an sh or bash script; the SC code of the finding says which one.
+"""
+perche_en = """
+Shell scripts go wrong silently: an empty variable, a space in a file name or a failed command does not stop the
+script, which carries on and works on the wrong files.
+"""
+correggi_en = """
+Read the message; searching for the SC code (for example "shellcheck SC2086") finds the explanation with the right
+example. If it is intended at that spot, mark it with a # shellcheck disable=SC... comment on the line before (or
+with a TCV suppression), stating the reason.
+"""
 
 [SC1071]
 titolo = "Script di una shell che shellcheck non sa leggere"
@@ -29,6 +42,19 @@ eventuali errori restano da trovare.
 correggi = """
 Se lo script deve restare per zsh non c'e' niente da correggere: rileggerlo a mano o ignorare la segnalazione con
 il motivo. Se puo' girare anche con bash, cambiare la prima riga in #!/usr/bin/env bash e verra' controllato.
+"""
+titolo_en = "Script for a shell that shellcheck cannot read"
+significa_en = """
+The script is written for a shell that shellcheck does not support (for example zsh or fish, named in the first
+line starting with #!). shellcheck stops and does not check it.
+"""
+perche_en = """
+It is not a defect in the script: it only means that no check was done on that file, so any mistakes are still
+there to be found.
+"""
+correggi_en = """
+If the script has to stay a zsh script there is nothing to fix: review it by hand or ignore the finding with the
+reason. If it can also run with bash, change the first line to #!/usr/bin/env bash and it will be checked.
 """
 linguaggio = "shell"
 sbagliato = '''
@@ -53,6 +79,17 @@ correggi = """
 Scrivere cd cartella || exit 1 (oppure || return dentro una funzione), cosi' lo script si ferma se la cartella non
 c'e'.
 """
+titolo_en = "cd without a check: if it fails the script carries on in the wrong folder"
+significa_en = """
+The script uses cd without saying what to do if changing folder fails.
+"""
+perche_en = """
+If cd fails (missing folder, wrong name, permissions) the script stays in the folder it is in and carries on: the
+following commands, such as rm -rf or a copy, work on the wrong files.
+"""
+correggi_en = """
+Write cd folder || exit 1 (or || return inside a function), so the script stops if the folder is not there.
+"""
 linguaggio = "shell"
 sbagliato = '''
 cd "$CARTELLA_BUILD"
@@ -76,6 +113,18 @@ lavorare sui file sbagliati.
 correggi = """
 Mettere le variabili tra virgolette doppie ("$nome"). Se si vuole davvero dividere il valore in piu' parole, usare
 un array.
+"""
+titolo_en = "Variable without quotes"
+significa_en = """
+The script uses a variable ($name) without putting it in double quotes.
+"""
+perche_en = """
+Without quotes the shell splits the value at spaces and treats * and ? as file names: a file called "holiday
+photo.jpg" becomes two arguments, and an empty variable disappears entirely. With rm, cp or mv you end up working
+on the wrong files.
+"""
+correggi_en = """
+Put variables in double quotes ("$name"). If you really want to split the value into several words, use an array.
 """
 linguaggio = "shell"
 sbagliato = '''

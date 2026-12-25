@@ -22,6 +22,25 @@ usare le ripetizioni possessive (*+, ++) o i gruppi atomici (?>...), che non tor
 limitare la lunghezza del testo prima di controllarlo. Se il testo e' solo tuo (un file di configurazione
 fisso), il rischio e' basso e si puo' nascondere con una soppressione motivata.
 """
+titolo_en = "Regular expression that can freeze the program"
+significa_en = """
+A regular expression written in the code has a repetition inside another repetition, and the inner one alone can
+fill the outer one: for example (a+)+, (\\w+\\s?)* or (.*,)*. Medium severity if the file receives data from the
+network, low elsewhere.
+"""
+perche_en = """
+On a text that almost matches, the regular expression engine tries every way of splitting it between the two
+repetitions: with 30 characters that is about a billion attempts, and every extra character doubles the time; the
+program hangs for minutes or forever (ReDoS, denial of service through a regular expression). If the text comes
+from the network, anyone can freeze the server with a single request.
+"""
+correggi_en = """
+Rewrite the expression without nested repetitions, so that each character can only go in one place (often by
+separating the parts with a character that cannot belong to both). In Python 3.11 and later you can use possessive
+repetitions (*+, ++) or atomic groups (?>...), which never backtrack. In any case, limit the length of the text
+before checking it. If the text is only yours (a fixed configuration file), the risk is low and the finding can be
+hidden with a suppression that gives the reason.
+"""
 linguaggio = "python"
 sbagliato = '''
 if re.match(r"^(\w+\s?)*$", testo):

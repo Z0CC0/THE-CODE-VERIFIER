@@ -10,21 +10,23 @@ from __future__ import annotations
 from pathlib import Path
 
 from tcv import pagine
+from tcv.lingua import N_, tr
 from tcv.report import contesto
 
-GRAVITA = {"critical": "critica", "high": "alta", "medium": "media", "low": "bassa", "info": "informativa"}
+GRAVITA = {"critical": N_("critica"), "high": N_("alta"), "medium": N_("media"), "low": N_("bassa"),
+           "info": N_("informativa")}
 CATEGORIE = {
-    "security": ("un possibile problema di sicurezza nel codice",
-                 "chi controlla i dati che arrivano al programma potrebbe fargli fare cose non previste"),
-    "secret": ("un segreto (password, chiave, token) scritto nei file",
-               "chi legge il codice, o la sua storia in git, puo' usarlo: va revocato e spostato fuori dal codice"),
-    "dependency": ("una libreria usata dal progetto con una vulnerabilita' nota",
-                   "i difetti noti delle librerie sono i primi che chi attacca prova"),
-    "supply-chain": ("un punto debole nella catena delle dipendenze o della CI",
-                     "una dipendenza o un'azione che cambia senza che tu lo sappia puo' portare codice altrui nel "
-                     "programma"),
-    "bug": ("un probabile difetto", "il programma potrebbe fare una cosa diversa da quella che ti aspetti"),
-    "quality": ("un punto difficile da mantenere", "rende piu' facile sbagliare quando si cambia il codice"),
+    "security": (N_("un possibile problema di sicurezza nel codice"),
+                 N_("chi controlla i dati che arrivano al programma potrebbe fargli fare cose non previste")),
+    "secret": (N_("un segreto (password, chiave, token) scritto nei file"),
+               N_("chi legge il codice, o la sua storia in git, puo' usarlo: va revocato e spostato fuori dal codice")),
+    "dependency": (N_("una libreria usata dal progetto con una vulnerabilita' nota"),
+                   N_("i difetti noti delle librerie sono i primi che chi attacca prova")),
+    "supply-chain": (N_("un punto debole nella catena delle dipendenze o della CI"),
+                     N_("una dipendenza o un'azione che cambia senza che tu lo sappia puo' portare codice altrui nel "
+                        "programma")),
+    "bug": (N_("un probabile difetto"), N_("il programma potrebbe fare una cosa diversa da quella che ti aspetti")),
+    "quality": (N_("un punto difficile da mantenere"), N_("rende piu' facile sbagliare quando si cambia il codice")),
 }
 
 
@@ -44,33 +46,37 @@ def percorso_a_parole(trace: list) -> list[str]:
         dove = f"{percorso}:{riga}" if riga else str(percorso)
         testo = " ".join(str(testo).split())
         if i == 0:
-            out.append(f"L'input arriva da qui: {dove}  {testo}")
+            out.append(tr("L'input arriva da qui: {dove}  {testo}", dove=dove, testo=testo))
         elif i == n - 1:
-            out.append(f"e finisce li': {dove}  {testo}")
+            out.append(tr("e finisce li': {dove}  {testo}", dove=dove, testo=testo))
         else:
-            out.append(f"passa di qui: {dove}  {testo}")
+            out.append(tr("passa di qui: {dove}  {testo}", dove=dove, testo=testo))
     return out
 
 
 def _testa(f: dict, pagina: dict | None) -> tuple[str, list[str]]:
     """Titolo, riga della gravita' e «Cosa succede»."""
     gravita = str(f.get("severity") or "")
-    cosa_cat = CATEGORIE.get(str(f.get("category") or "bug"), CATEGORIE["bug"])[0]
+    cosa_cat = tr(CATEGORIE.get(str(f.get("category") or "bug"), CATEGORIE["bug"])[0])
     dove = f"{f.get('path')}:{f['line']}" if f.get("line") else str(f.get("path") or "-")
     messaggio = " ".join(str(f.get("message") or "").split())
     titolo = pagina["titolo"] if pagina else messaggio[:100]
-    righe = [titolo, f"gravita' {GRAVITA.get(gravita, gravita)}, {cosa_cat}; {f.get('tool')}/{f.get('rule_id')} in {dove}"]
+    righe = [titolo, tr("gravita' {gravita}, {cosa}; {regola} in {dove}",
+                        gravita=tr(GRAVITA[gravita]) if gravita in GRAVITA else gravita, cosa=cosa_cat,
+                        regola=f"{f.get('tool')}/{f.get('rule_id')}", dove=dove)]
     if f.get("status") == "suppressed":
-        righe.append("(soppresso: non conta nel punteggio)")
+        righe.append(tr("(soppresso: non conta nel punteggio)"))
     if f.get("in_test"):
-        righe.append("(nel codice dei collaudi: non conta nel punteggio)")
-    righe += ["", "Cosa succede", messaggio]
+        righe.append(tr("(nel codice dei collaudi: non conta nel punteggio)"))
+    righe += ["", tr("Cosa succede"), messaggio]
     if pagina and pagina["significa"] and pagina["nome"] != "*":
         righe += ["", pagina["significa"]]
     if f.get("package"):
         versione = f" {f['version']}" if f.get("version") else ""
-        corretto = f", corretta in {f['fixed_in']}" if f.get("fixed_in") else ", senza una versione corretta nota"
-        righe.append(f"Libreria: {f['package']}{versione}{corretto}.")
+        corretto = tr(", corretta in {versione}", versione=f["fixed_in"]) if f.get("fixed_in") else \
+            tr(", senza una versione corretta nota")
+        righe.append(tr("Libreria: {pacchetto}{versione}{corretto}.", pacchetto=f["package"], versione=versione,
+                        corretto=corretto))
     return titolo, righe
 
 
@@ -78,25 +84,26 @@ def _codice(f: dict, root: Path | None) -> list[str]:
     codice = _righe_codice(f, root)
     if not codice:
         return []
-    return ["", "Il codice"] + [f"{'>' if n == f.get('line') else ' '}{n:>5}  {t}" for n, t in codice]
+    return ["", tr("Il codice")] + [f"{'>' if n == f.get('line') else ' '}{n:>5}  {t}" for n, t in codice]
 
 
 def _correzione(f: dict, pagina: dict | None) -> list[str]:
     """«Perche' e' un problema», «Come correggerlo» e gli esempi."""
-    perche_cat = CATEGORIE.get(str(f.get("category") or "bug"), CATEGORIE["bug"])[1]
-    righe = ["", "Perche' e' un problema", pagina["perche"] if pagina else perche_cat.capitalize() + "."]
+    perche_cat = tr(CATEGORIE.get(str(f.get("category") or "bug"), CATEGORIE["bug"])[1])
+    righe = ["", tr("Perche' e' un problema"), pagina["perche"] if pagina else perche_cat.capitalize() + "."]
     correggi = [pagina["correggi"]] if pagina else [
-        "Leggere il messaggio dello strumento e il codice qui sopra; se non e' un problema reale, salvare un "
-        "verdetto con il motivo (tcv verdetti.aggiungi ... verdetto=false_positive)."]
+        tr("Leggere il messaggio dello strumento e il codice qui sopra; se non e' un problema reale, salvare un "
+           "verdetto con il motivo (tcv verdetti.aggiungi ... verdetto=false_positive).")]
     if f.get("fixed_in") and f.get("package"):
-        correggi.append(f"Aggiornare {f['package']} almeno alla {f['fixed_in']}.")
+        correggi.append(tr("Aggiornare {pacchetto} almeno alla {versione}.", pacchetto=f["package"],
+                           versione=f["fixed_in"]))
     rv = f.get("review") or {}
     if rv.get("fix"):
-        correggi.append(f"Correzione proposta nella revisione: {rv['fix']}")
-    righe += ["", "Come correggerlo"] + correggi
+        correggi.append(tr("Correzione proposta nella revisione: {correzione}", correzione=rv["fix"]))
+    righe += ["", tr("Come correggerlo")] + correggi
     if pagina and pagina.get("sbagliato") and pagina.get("corretto"):
-        righe += ["", "Esempio sbagliato"] + ["    " + r for r in pagina["sbagliato"].splitlines()]
-        righe += ["Esempio corretto"] + ["    " + r for r in pagina["corretto"].splitlines()]
+        righe += ["", tr("Esempio sbagliato")] + ["    " + r for r in pagina["sbagliato"].splitlines()]
+        righe += [tr("Esempio corretto")] + ["    " + r for r in pagina["corretto"].splitlines()]
     return righe
 
 
@@ -104,13 +111,13 @@ def _da_sapere(f: dict) -> list[str]:
     rv = f.get("review") or {}
     altro = []
     if rv.get("verdict"):
-        altro.append(f"Verdetto: {rv['verdict']}" + (f" ({rv['reason']})" if rv.get("reason") else ""))
+        altro.append(tr("Verdetto: {verdetto}", verdetto=rv["verdict"]) + (f" ({rv['reason']})" if rv.get("reason") else ""))
     if f.get("also_reported_by"):
-        altro.append("Lo segnalano anche: " + ", ".join(f["also_reported_by"]))
+        altro.append(tr("Lo segnalano anche: ") + ", ".join(f["also_reported_by"]))
     if f.get("cwe"):
-        altro.append("Classificazione: " + ", ".join(f["cwe"]))
+        altro.append(tr("Classificazione: ") + ", ".join(f["cwe"]))
     altro += [str(n) for n in f.get("notes") or []]
-    return ["", "Da sapere"] + altro if altro else []
+    return ["", tr("Da sapere")] + altro if altro else []
 
 
 def spiegazione(f: dict, root: Path | None = None) -> dict:
@@ -120,9 +127,9 @@ def spiegazione(f: dict, root: Path | None = None) -> dict:
     righe += _codice(f, root)
     passi = percorso_a_parole(f.get("trace") or [])
     if passi:
-        righe += ["", "Il percorso dei dati"] + passi
+        righe += ["", tr("Il percorso dei dati")] + passi
     righe += _correzione(f, pagina) + _da_sapere(f)
     if pagina:
-        righe += ["", f"La pagina della regola: tcv regola {pagina['id']}"]
+        righe += ["", tr("La pagina della regola: tcv regola {id}", id=pagina["id"])]
     return {"id": f.get("fingerprint"), "titolo": titolo, "testo": "\n".join(righe),
             "regola": pagina["id"] if pagina else None, "percorso": passi}

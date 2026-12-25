@@ -17,6 +17,21 @@ Scrivere solo se il valore c'e' (bool(token), Boolean(token)), la sua lunghezza 
 richieste, solo le intestazioni che servono. Se il log serve davvero per capire un errore, scrivere l'id
 dell'utente, non le sue credenziali.
 """
+titolo_en = "Password, token or key written to the log"
+significa_en = """
+A logging call (logging, logger, console, winston, pino...) writes a variable or field named like a password, a
+token, a key, a card number, or all the headers or cookies of a request.
+"""
+perche_en = """
+Logs get copied everywhere: files on disk, services that collect them, error reports, screenshots sent to ask for
+help. Whoever reads them finds the password or token and gets in as the user, often without anyone noticing. Full
+headers contain Authorization and the session cookies.
+"""
+correggi_en = """
+Log only whether the value is there (bool(token), Boolean(token)), its length or the last four digits; for
+requests, only the headers you need. If the log is really needed to understand an error, write the user's id, not
+their credentials.
+"""
 linguaggio = "python"
 sbagliato = '''
 import logging

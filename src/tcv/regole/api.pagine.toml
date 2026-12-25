@@ -20,6 +20,22 @@ Rifare la richiesta con il comando curl delle note e guardare l'eccezione nel lo
 dato in ingresso prima di usarlo (divisori a zero, liste vuote, valori fuori intervallo) e rispondere con un
 400 o un 422 che dica cosa non va; in FastAPI con i vincoli del modello (Field(gt=0)) o un HTTPException.
 """
+titolo_en = "The API answers with a server error"
+significa_en = """
+A request built from the schema (sometimes wrong on purpose: a number set to zero, an empty string, a missing
+field) made the API answer with a 5xx code, usually 500 Internal Server Error. It means the program crashed instead
+of rejecting the request with a 4xx that explains what is wrong.
+"""
+perche_en = """
+A 500 error is an unhandled exception: data the code did not expect. Whoever uses the API does not understand what
+they did wrong, the logs fill up, and sometimes the error response shows internal details (paths, queries,
+versions). If one request is enough to make an operation fail, someone can repeat it on purpose.
+"""
+correggi_en = """
+Repeat the request with the curl command in the notes and look at the exception in the server log. Check the
+incoming data before using it (zero divisors, empty lists, out-of-range values) and answer with a 400 or a 422 that
+says what is wrong; in FastAPI with the model constraints (Field(gt=0)) or an HTTPException.
+"""
 linguaggio = "python"
 sbagliato = '''
 @app.get("/voci/{n}")
@@ -46,6 +62,20 @@ correggi = """
 Mettere il controllo delle credenziali nel codice dell'operazione, non solo nello schema: in FastAPI una
 dipendenza (Depends) che verifica il token e risponde 401 se manca o non vale, applicata a tutte le rotte
 protette (meglio sul router che su ogni funzione). Poi rifare la prova.
+"""
+titolo_en = "The API answers even without the right credentials"
+significa_en = """
+Schemathesis sent the request without credentials, or with wrong credentials, to an operation that the schema
+declares protected, and the API answered as if everything were fine instead of rejecting it with 401.
+"""
+perche_en = """
+If the operation is protected in the schema but not in the code, anyone can call it: read or change data that
+should belong only to whoever logged in. It is one of the most often exploited API defects.
+"""
+correggi_en = """
+Put the credential check in the operation's code, not only in the schema: in FastAPI a dependency (Depends) that
+verifies the token and answers 401 if it is missing or invalid, applied to all protected routes (better on the
+router than on each function). Then run the test again.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -74,6 +104,19 @@ correggi = """
 Dopo un DELETE riuscito la stessa risorsa deve rispondere 404 (o 410 se si tiene traccia della
 cancellazione). Con la cancellazione logica (un campo cancellato = vero) filtrare le risorse cancellate in
 tutte le letture e svuotare le cache che le tengono.
+"""
+titolo_en = "A deleted resource can still be read"
+significa_en = """
+In the sequence (stateful) test Schemathesis created a resource, deleted it with DELETE (success response) and then
+requested it again: the API returned it instead of answering 404 or 410.
+"""
+perche_en = """
+Whoever deletes data expects it to disappear. If it stays readable, personal or confidential data keeps being
+served after the deletion request, and the cache or a second copy answers in place of the real store.
+"""
+correggi_en = """
+After a successful DELETE the same resource must answer 404 (or 410 if the deletion is tracked). With soft deletion
+(a field deleted = true) filter out deleted resources in all reads and clear the caches that hold them.
 """
 linguaggio = "python"
 sbagliato = '''
@@ -105,6 +148,21 @@ correggi = """
 Far passare ogni risposta dal modello dichiarato (in FastAPI response_model, o il tipo di ritorno), anche nei
 rami di errore o di caso particolare; se la risposta vera e' giusta, correggere lo schema. Il messaggio dice
 quale operazione e quale controllo (ST1xx).
+"""
+titolo_en = "The response does not match the schema"
+significa_en = """
+The API answered with a body different from what its OpenAPI schema promises: a required field missing, a wrong
+type (a string where a number is needed), a null value that is not allowed, a wrong format.
+"""
+perche_en = """
+Programs that use the API trust the schema (their code is often generated from it): a different response makes them
+fail or, worse, makes them use a wrong value without noticing. Usually it is a code path that returns a hand-built
+dictionary instead of the declared model.
+"""
+correggi_en = """
+Send every response through the declared model (in FastAPI response_model, or the return type), also in error or
+special-case branches; if the actual response is right, fix the schema. The message says which operation and which
+check (ST1xx).
 """
 linguaggio = "python"
 sbagliato = '''
@@ -138,6 +196,20 @@ Validare l'ingresso con lo stesso modello dello schema (in FastAPI il modello Py
 vincoli: Field(min_length=1), Field(ge=0)) e rispondere 422 quando non va; oppure allineare lo schema a cio'
 che il codice accetta davvero.
 """
+titolo_en = "The API accepts data that the schema does not allow"
+significa_en = """
+Schemathesis sent a request that breaks the schema (a required field missing, a wrong type, a value out of range)
+and the API accepted it with a success response instead of rejecting it with 4xx.
+"""
+perche_en = """
+The data check promised by the schema is not in the code: bad data gets into the store and does damage later, far
+from where it came in. If the schema is stricter than the code, whoever uses it is misled the other way round.
+"""
+correggi_en = """
+Validate the input with the same model as the schema (in FastAPI the Pydantic model in the parameter, with
+constraints: Field(min_length=1), Field(ge=0)) and answer 422 when it is wrong; or align the schema with what the
+code really accepts.
+"""
 linguaggio = "python"
 sbagliato = '''
 @app.post("/voci")
@@ -168,6 +240,20 @@ correggi = """
 Documentare le risposte vere nell'operazione (in FastAPI il parametro responses del decoratore) o cambiare
 il codice perche' risponda come dichiarato. Non aggiungere una risposta default per farlo tacere: accetta
 tutto e nasconde le differenze vere. Un 401 o 403 qui di solito vuol dire che la prova non aveva credenziali.
+"""
+titolo_en = "The API does something the schema does not say"
+significa_en = """
+The response is not wrong in itself, but the schema does not describe it: an undocumented status code (for example
+400 or 404 where the schema only says 200 and 422), a different Content-Type, a missing header.
+"""
+perche_en = """
+The schema is the API's contract: whoever uses it writes code for the documented responses and does not handle the
+others. The differences are also a sign that code and documentation are drifting apart.
+"""
+correggi_en = """
+Document the real responses in the operation (in FastAPI the responses parameter of the decorator) or change the
+code so it answers as declared. Do not add a default response to silence it: it accepts everything and hides the
+real differences. A 401 or 403 here usually means the test had no credentials.
 """
 linguaggio = "python"
 sbagliato = '''

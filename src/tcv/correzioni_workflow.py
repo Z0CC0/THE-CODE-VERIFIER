@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import re
 
+from tcv.lingua import N_, tr
+
 # contesti che chi apre una issue o una pull request puo' scegliere (o che arrivano da passi e input)
 _PERICOLOSI = re.compile(r"\b(?:github\.event\.|github\.head_ref\b|inputs\.|steps\.[\w-]+\.outputs\.|"
                          r"needs\.[\w-]+\.outputs\.|github\.event\[)")
@@ -158,7 +160,7 @@ def _riferimento(riga: str, pos: int, nome: str, shell: str, prima_riga: bool) -
     return '"${' + nome + '}"'
 
 
-_MOTIVO_ENV = "il valore arriva allo script come variabile d'ambiente: la shell non lo esegue mai"
+_MOTIVO_ENV = N_("il valore arriva allo script come variabile d'ambiente: la shell non lo esegue mai")
 
 
 class _Iniezioni:
@@ -177,12 +179,13 @@ class _Iniezioni:
         job = next(((a, b) for a, b in self.blocchi if a <= i < b), (0, len(righe)))
         shell = _shell(righe, inizio, fine, chiave, job)
         if shell not in ("bash", "sh", "pwsh", "powershell"):
-            self.note.append(f"{self.rel}:{i + 1}: espressione dentro run con shell "
-                             f"{shell or 'non nota (runs-on da una matrice)'}: da spostare in env a mano")
+            self.note.append(tr("{rel}:{n}: espressione dentro run con shell {shell}: da spostare in env a mano",
+                                rel=self.rel, n=i + 1, shell=shell or tr("non nota (runs-on da una matrice)")))
             return [], ultimo
         env_riga = _riga_env(righe, inizio, fine, chiave)
         if _env_su_una_riga(righe, inizio, fine, chiave):
-            self.note.append(f"{self.rel}:{i + 1}: env del passo scritto su una riga: da spostare in env a mano")
+            self.note.append(tr("{rel}:{n}: env del passo scritto su una riga: da spostare in env a mano",
+                                rel=self.rel, n=i + 1))
             return [], ultimo
         env = _Env(_env_esistenti(righe, env_riga, fine, chiave))
         cambi: dict[int, str] = {}
@@ -205,22 +208,24 @@ class _Iniezioni:
                 nuova += e.group(0)
                 continue
             if _dentro(riga, e.start(), "'"):
-                self.note.append(f"{self.rel}:{k + 1}: ${{{{ {expr} }}}} tra apici singoli: da spostare in env a mano")
+                self.note.append(tr("{rel}:{n}: ${{{{ {expr} }}}} tra apici singoli: da spostare in env a mano",
+                                    rel=self.rel, n=k + 1, expr=expr))
                 return None
             nuova += _riferimento(riga, e.start(), env.nome(expr), shell, prima_riga)
         return nuova + riga[pos:]
 
     def correzioni(self, cambi: dict[int, str], env: _Env, env_riga: int | None, ultimo: int, chiave: int) -> list:
         rel, righe, Correzione = self.rel, self.righe, self.Correzione
-        out = [Correzione(rel, k + 1, righe[k], nuova, "template-injection", _MOTIVO_ENV) for k, nuova in cambi.items()]
+        motivo = tr(_MOTIVO_ENV)
+        out = [Correzione(rel, k + 1, righe[k], nuova, "template-injection", motivo) for k, nuova in cambi.items()]
         sp = " " * chiave
         voci = "\n".join(f"{sp}  {n}: {v}" for n, v in env.nuove.items())
         if env_riga is not None:
-            out.append(Correzione(rel, env_riga + 1, righe[env_riga], voci, "template-injection", _MOTIVO_ENV,
+            out.append(Correzione(rel, env_riga + 1, righe[env_riga], voci, "template-injection", motivo,
                                   dopo_la_riga=True))
         else:
             out.append(Correzione(rel, ultimo + 1, righe[ultimo], f"{sp}env:\n{voci}", "template-injection",
-                                  _MOTIVO_ENV, dopo_la_riga=True))
+                                  motivo, dopo_la_riga=True))
         return out
 
 
@@ -280,11 +285,11 @@ def _job_senza_permessi(righe: list[str], blocchi: list[tuple[int, int]]) -> lis
 def _da_scrivere_a_mano(rel: str, testo: str) -> str | None:
     """La nota per un workflow i cui permessi TCV non sa dedurre dai passi, o None."""
     if re.search(r"^\s*(?:-\s+)?uses:\s*['\"]?[\w.-]+/[\w.-]+(?:/[^@\s]*)?/\.github/workflows/", testo, re.M):
-        return f"{rel}: chiama un workflow riutilizzabile: i permessi li decide lui, da scrivere a mano"
+        return tr("{rel}: chiama un workflow riutilizzabile: i permessi li decide lui, da scrivere a mano", rel=rel)
     ignoto = _TOKEN_IGNOTO.search(testo)
     if ignoto:
-        return (f"{rel}: usa il token di GitHub in un modo che TCV non sa leggere ({ignoto.group(0).strip()}): "
-                "permessi da scrivere a mano")
+        return tr("{rel}: usa il token di GitHub in un modo che TCV non sa leggere ({uso}): "
+                  "permessi da scrivere a mano", rel=rel, uso=ignoto.group(0).strip())
     return None
 
 
@@ -321,8 +326,8 @@ def _blocco_permessi(rel: str, righe: list[str], jobs: int, serve: dict[str, str
     rientro = next((_rientro(r) for r in righe[jobs + 1:] if r.strip() and not r.lstrip().startswith("#")), 2)
     sp = " " * rientro
     voci = "\n".join(f"{sp}{k}: {v}" for k, v in sorted(serve.items(), key=lambda kv: (kv[0] != "contents", kv[0])))
-    motivo = ("solo i permessi che servono a cio' che fa il workflow (" + ", ".join(f"{k} {v}" for k, v in serve.items())
-              + "), non quelli predefiniti del repository")
+    motivo = tr("solo i permessi che servono a cio' che fa il workflow ({permessi}), non quelli predefiniti del "
+                "repository", permessi=", ".join(f"{k} {v}" for k, v in serve.items()))
     prima = jobs - 1
     while prima >= 0 and (righe[prima].strip() == "" or righe[prima].startswith("#")):
         prima -= 1

@@ -63,6 +63,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from tcv.lingua import N_, tr
 from tcv.tools.sorgente import py_alias, py_completo, py_kw
 
 REGOLE: tuple[str, ...] = (
@@ -218,7 +219,7 @@ class _File:
         try:
             ast.parse(nuovo)
         except SyntaxError:
-            self.nota(riga, f"{regola}: la correzione romperebbe il file, da sistemare a mano")
+            self.nota(riga, tr("{regola}: la correzione romperebbe il file, da sistemare a mano", regola=regola))
             return False
         pezzi = da_testi(self.rel, self.testo, nuovo, regola, motivo, sicura=sicura)
         if any(_deciso(self.righe[i], regola) for p in pezzi if p.riga > 0
@@ -334,9 +335,9 @@ def _per_riga(risultati: list[dict], regola: str) -> list[int]:
 
 
 # ===================================================================== 2. confronto a tempo costante
-_MOTIVO_COSTANTE = ("confronto-non-costante: == si ferma al primo carattere diverso, e dal tempo di risposta si "
+_MOTIVO_COSTANTE = N_("confronto-non-costante: == si ferma al primo carattere diverso, e dal tempo di risposta si "
                     "indovina la firma un carattere alla volta; compare_digest impiega sempre lo stesso tempo (i due "
-                    "valori devono essere entrambi testi ASCII o entrambi bytes)")
+                    "valori devono essere entrambi testi ASCII o entrambi bytes)")  # tradotto dove si usa
 _CONTESTI_SENZA_PARENTESI = (ast.If, ast.While, ast.Assert, ast.Return, ast.Assign, ast.AnnAssign, ast.Expr,
                              ast.BoolOp, ast.IfExp, ast.keyword, ast.Call, ast.Lambda)
 
@@ -353,8 +354,8 @@ def _confronto_costante(f: _File, risultati: list[dict]) -> None:
     for riga in _per_riga(risultati, "confronto-non-costante"):
         candidati = _confronti_uguale(f, riga)
         if len(candidati) != 1:
-            f.nota(riga, "confronto-non-costante: " + ("nessun confronto == da correggere sulla riga" if not candidati
-                                                       else "piu' confronti sulla riga") + ", da sistemare a mano")
+            f.nota(riga, tr("confronto-non-costante: nessun confronto == da correggere sulla riga, da sistemare a mano")
+                   if not candidati else tr("confronto-non-costante: piu' confronti sulla riga, da sistemare a mano"))
             continue
         n = candidati[0]
         nome = f.modulo("hmac") or f.modulo("secrets")
@@ -366,7 +367,7 @@ def _confronto_costante(f: _File, risultati: list[dict]) -> None:
         nuovo = f.sostituito([(f.inizio(n), f.fine(n), funzione)])
         if nome is None:
             nuovo = f.con_riga_in_cima("import hmac", nuovo)
-        f.proponi(nuovo, "confronto-non-costante", _MOTIVO_COSTANTE, sicura=False, riga=riga)
+        f.proponi(nuovo, "confronto-non-costante", tr(_MOTIVO_COSTANTE), sicura=False, riga=riga)
 
 
 # ===================================================================== 3. archivi tar
@@ -482,14 +483,15 @@ def _extractall_senza_scelte(c: ast.Call) -> bool:
 
 
 def _motivo_tar(versione: tuple[int, int, int] | None, disponibile: bool | None) -> str:
-    motivo = ("bandit B202: extractall scrive dove dicono i nomi nell'archivio, anche ../../ o un percorso "
-              "assoluto, e segue i collegamenti; filter=\"data\" rifiuta questi casi")
+    motivo = tr("bandit B202: extractall scrive dove dicono i nomi nell'archivio, anche ../../ o un percorso "
+                "assoluto, e segue i collegamenti; filter=\"data\" rifiuta questi casi")
     if disponibile is False:
-        motivo += (f"; ATTENZIONE: il progetto ammette Python {'.'.join(map(str, versione or ()))}, e filter c'e' "
-                   "solo da 3.12 (o 3.8.17, 3.9.17, 3.10.12, 3.11.4): con versioni piu' vecchie extractall da' errore")
+        motivo += tr("; ATTENZIONE: il progetto ammette Python {versione}, e filter c'e' solo da 3.12 (o 3.8.17, "
+                     "3.9.17, 3.10.12, 3.11.4): con versioni piu' vecchie extractall da' errore",
+                     versione='.'.join(map(str, versione or ())))
     elif disponibile is None:
-        motivo += ("; versione di Python del progetto non dichiarata: filter c'e' da 3.12 (o 3.8.17, 3.9.17, "
-                   "3.10.12, 3.11.4)")
+        motivo += tr("; versione di Python del progetto non dichiarata: filter c'e' da 3.12 (o 3.8.17, 3.9.17, "
+                     "3.10.12, 3.11.4)")
     return motivo
 
 
@@ -502,7 +504,7 @@ def _tar(f: _File) -> None:
             continue
         cambio = _aggiungi_argomenti(f, c, 'filter="data"')
         if cambio is None:
-            f.nota(c.lineno, "tar-senza-filtro: extractall su piu' righe, aggiungere filter=\"data\" a mano")
+            f.nota(c.lineno, tr("tar-senza-filtro: extractall su piu' righe, aggiungere filter=\"data\" a mano"))
             continue
         f.proponi(f.sostituito([cambio]), "tar-senza-filtro", _motivo_tar(versione, disponibile), sicura=False,
                   riga=c.lineno)
@@ -525,7 +527,8 @@ def _random_segreti(f: _File) -> None:
         if c.lineno not in righe or not nome.startswith("random.") or nome.split(".")[-1] not in _RANDOM:
             continue
         if not (isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name)):
-            f.nota(c.lineno, f"random-per-segreti: {nome.split('.')[-1]} importato da random, usare secrets a mano")
+            f.nota(c.lineno, tr("random-per-segreti: {nome} importato da random, usare secrets a mano",
+                                   nome=nome.split('.')[-1]))
             continue
         metodo = c.func.attr
         if segreti and metodo in ("choice", "getrandbits"):
@@ -533,9 +536,9 @@ def _random_segreti(f: _File) -> None:
         else:
             nuovo_nome = f"{c.func.value.id}.SystemRandom().{metodo}"
         nuovo = f.sostituito([(f.inizio(c.func), f.fine(c.func), nuovo_nome)])
-        f.proponi(nuovo, "random-per-segreti", "crittografia (cripto-random-segreto): i numeri di random si "
+        f.proponi(nuovo, "random-per-segreti", tr("crittografia (cripto-random-segreto): i numeri di random si "
                   "prevedono da quelli gia' usciti, quindi il segreto si indovina; SystemRandom e secrets usano il "
-                  "generatore del sistema operativo", sicura=False, riga=c.lineno)
+                  "generatore del sistema operativo"), sicura=False, riga=c.lineno)
 
 
 def _mktemp(f: _File) -> None:
@@ -545,7 +548,7 @@ def _mktemp(f: _File) -> None:
         if not (isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name)):
             modulo = f.modulo("tempfile")
             if modulo is None:
-                f.nota(c.lineno, "mktemp: importato da tempfile, sostituire a mano con NamedTemporaryFile(delete=False)")
+                f.nota(c.lineno, tr("mktemp: importato da tempfile, sostituire a mano con NamedTemporaryFile(delete=False)"))
                 continue
             prefisso = f"{modulo}."
         else:
@@ -556,9 +559,9 @@ def _mktemp(f: _File) -> None:
                                                                             strict=False)),
                      *(f"{k.arg}={f.src(k.value)}" for k in c.keywords)]
         nuovo = f.sostituito([(f.inizio(c), f.fine(c), f"{prefisso}NamedTemporaryFile({', '.join(argomenti)}).name")])
-        f.proponi(nuovo, "mktemp", "bandit B306: mktemp da' solo un nome, e prima che il programma crei il file un "
+        f.proponi(nuovo, "mktemp", tr("bandit B306: mktemp da' solo un nome, e prima che il programma crei il file un "
                   "altro puo' crearlo al suo posto (anche come collegamento a un file importante); NamedTemporaryFile "
-                  "lo crea subito, vuoto", sicura=False, riga=c.lineno)
+                  "lo crea subito, vuoto"), sicura=False, riga=c.lineno)
 
 
 def _jinja2(f: _File) -> None:
@@ -567,7 +570,7 @@ def _jinja2(f: _File) -> None:
             continue
         if py_kw(c, "autoescape") is not None:
             if isinstance(py_kw(c, "autoescape"), ast.Constant) and py_kw(c, "autoescape").value is False:  # type: ignore[union-attr]
-                f.nota(c.lineno, "jinja2-autoescape: autoescape=False scritto apposta, da decidere a mano")
+                f.nota(c.lineno, tr("jinja2-autoescape: autoescape=False scritto apposta, da decidere a mano"))
             continue
         if not _senza_kwargs(c):
             continue
@@ -581,17 +584,17 @@ def _jinja2(f: _File) -> None:
             funzione = "select_autoescape()"
         cambio = _aggiungi_argomenti(f, c, f"autoescape={funzione}")
         if cambio is None:
-            f.nota(c.lineno, "jinja2-autoescape: Environment su piu' righe, aggiungere autoescape a mano")
+            f.nota(c.lineno, tr("jinja2-autoescape: Environment su piu' righe, aggiungere autoescape a mano"))
             continue
         nuovo = f.sostituito([cambio])
         if not modulo and not scelta:
             nuovo = f.con_nome_importato("jinja2", "select_autoescape", nuovo)  # type: ignore[assignment]
             if nuovo is None:
-                f.nota(c.lineno, "jinja2-autoescape: import di jinja2 non riconosciuto, da sistemare a mano")
+                f.nota(c.lineno, tr("jinja2-autoescape: import di jinja2 non riconosciuto, da sistemare a mano"))
                 continue
-        f.proponi(nuovo, "jinja2-autoescape", "bandit B701: senza autoescape un testo con <script> scritto da un "
+        f.proponi(nuovo, "jinja2-autoescape", tr("bandit B701: senza autoescape un testo con <script> scritto da un "
                   "utente finisce nella pagina come codice (XSS); select_autoescape lo accende per i modelli HTML e "
-                  "XML", sicura=False, riga=c.lineno)
+                  "XML"), sicura=False, riga=c.lineno)
 
 
 def _cookie(f: _File) -> None:
@@ -605,23 +608,24 @@ def _cookie(f: _File) -> None:
         if not trovati:
             continue
         if not _senza_kwargs(c) or len(c.args) > 2:
-            f.nota(c.lineno, "cookie-insicuro: argomenti per posizione o **, aggiungere secure/httponly a mano")
+            f.nota(c.lineno, tr("cookie-insicuro: argomenti per posizione o **, aggiungere secure/httponly a mano"))
             continue
         mancano = [arg for nome, arg in (("secure", "secure=True"), ("httponly", "httponly=True"),
                                          ("samesite", 'samesite="Lax"')) if py_kw(c, nome) is None]
         scritti_falsi = [nome for nome in ("secure", "httponly") if isinstance(py_kw(c, nome), ast.Constant)
                          and py_kw(c, nome).value is False]  # type: ignore[union-attr]
         if scritti_falsi:
-            f.nota(c.lineno, f"cookie-insicuro: {', '.join(scritti_falsi)}=False scritto apposta, da decidere a mano")
+            f.nota(c.lineno, tr("cookie-insicuro: {nomi}=False scritto apposta, da decidere a mano",
+                                nomi=', '.join(scritti_falsi)))
         if not mancano:
             continue
         cambio = _aggiungi_argomenti(f, c, ", ".join(mancano))
         if cambio is None:
-            f.nota(c.lineno, "cookie-insicuro: set_cookie su piu' righe, aggiungere a mano: " + ", ".join(mancano))
+            f.nota(c.lineno, tr("cookie-insicuro: set_cookie su piu' righe, aggiungere a mano: ") + ", ".join(mancano))
             continue
-        f.proponi(f.sostituito([cambio]), "cookie-insicuro", "web (web-cookie): senza HttpOnly uno script della "
+        f.proponi(f.sostituito([cambio]), "cookie-insicuro", tr("web (web-cookie): senza HttpOnly uno script della "
                   "pagina legge il cookie di sessione, senza Secure viaggia anche su http; su un server di prova solo "
-                  "http il cookie con Secure non parte", sicura=False, riga=c.lineno)
+                  "http il cookie con Secure non parte"), sicura=False, riga=c.lineno)
 
 
 def _falso(v: ast.AST | None) -> bool:
@@ -660,19 +664,19 @@ def _jwt(f: _File) -> None:
             continue
         chiave = len(c.args) > 1 or py_kw(c, "key") is not None
         if not chiave or py_kw(c, "algorithms") is None:
-            f.nota(c.lineno, "jwt-senza-firma: per verificare la firma servono la chiave e algorithms=[...], "
-                             "da sistemare a mano")
+            f.nota(c.lineno, tr("jwt-senza-firma: per verificare la firma servono la chiave e algorithms=[...], "
+                             "da sistemare a mano"))
             continue
         if c.lineno != c.end_lineno or not _senza_kwargs(c):
-            f.nota(c.lineno, "jwt-senza-firma: jwt.decode su piu' righe, togliere verify_signature: False a mano")
+            f.nota(c.lineno, tr("jwt-senza-firma: jwt.decode su piu' righe, togliere verify_signature: False a mano"))
             continue
         argomenti = _argomenti_jwt_con_firma(f, c)
         if not argomenti:
             continue
         nuovo = f.sostituito([(f.inizio(c), f.fine(c), f"{f.src(c.func)}({', '.join(argomenti)})")])
-        f.proponi(nuovo, "jwt-senza-firma", "web (web-jwt-non-verificato): senza verificare la firma chiunque "
+        f.proponi(nuovo, "jwt-senza-firma", tr("web (web-jwt-non-verificato): senza verificare la firma chiunque "
                   "scrive un token con i dati che vuole (un altro utente, admin) e viene accettato; i token falsi ora "
-                  "vengono rifiutati", sicura=False, riga=c.lineno)
+                  "vengono rifiutati"), sicura=False, riga=c.lineno)
 
 
 def _e_fstring_cartella(arg: ast.AST) -> bool:
@@ -702,8 +706,8 @@ def _chiamate_send_file(f: _File, righe: set[int], funzione: str) -> tuple[list[
             continue
         cartella, dato = _cartella_e_nome(f, c.args[0])
         if not cartella or dato is None:
-            f.nota(c.lineno, "send-file-percorso: percorso non nella forma \"cartella/{nome}\", usare "
-                             "send_from_directory a mano")
+            f.nota(c.lineno, tr("send-file-percorso: percorso non nella forma \"cartella/{nome}\", usare "
+                             "send_from_directory a mano"))
             continue
         resto = [f.src(a) for a in c.args[1:]] + [f"{k.arg}={f.src(k.value)}" for k in c.keywords]
         cambi.append((f.inizio(c), f.fine(c), f"{funzione}({', '.join([repr(cartella), f.src(dato), *resto])})"))
@@ -724,19 +728,19 @@ def _send_file(f: _File, risultati: list[dict]) -> None:
     if not flask and not f.importato("flask.send_from_directory"):
         nuovo = f.con_nome_importato("flask", "send_from_directory", nuovo)  # type: ignore[assignment]
         if nuovo is None:
-            f.nota(prima_riga, "send-file-percorso: import di flask non riconosciuto, da sistemare a mano")
+            f.nota(prima_riga, tr("send-file-percorso: import di flask non riconosciuto, da sistemare a mano"))
             return
-    f.proponi(nuovo, "send-file-percorso", "flow (external-to-path): con un nome come ../../.env si scarica "
+    f.proponi(nuovo, "send-file-percorso", tr("flow (external-to-path): con un nome come ../../.env si scarica "
               "qualunque file del server; send_from_directory rifiuta i nomi che escono dalla cartella "
-              "(risponde 404)", sicura=False, riga=prima_riga)
+              "(risponde 404)"), sicura=False, riga=prima_riga)
 
 
 def _certificato(f: _File) -> None:
     for c, nome in f.chiamate():
         v = py_kw(c, "verify")
         if nome.split(".")[0] in ("requests", "httpx") and isinstance(v, ast.Constant) and v.value is False:
-            f.nota(c.lineno, "certificato-non-controllato (bandit B501): verify=False, il certificato del server non "
-                             "si controlla; se e' un server locale voluto lascialo, altrimenti toglilo")
+            f.nota(c.lineno, tr("certificato-non-controllato (bandit B501): verify=False, il certificato del server non "
+                             "si controlla; se e' un server locale voluto lascialo, altrimenti toglilo"))
 
 
 # ===================================================================== 5. difetti che ruff vede ma non corregge
@@ -788,7 +792,7 @@ def _chiamate_al_debugger(f: _File, per_riga: dict[int, list[ast.stmt]]) -> tupl
             continue
         r1 = n.lineno
         if _divide_la_riga(n, per_riga):  # `import pdb; pdb.set_trace()` o altro codice sulla stessa riga: a mano
-            f.nota(r1, "debugger-dimenticato: la chiamata divide la riga con altro codice, toglierla a mano")
+            f.nota(r1, tr("debugger-dimenticato: la chiamata divide la riga con altro codice, toglierla a mano"))
             continue
         tolte.append(n)
         prima_riga = min(prima_riga or r1, r1)
@@ -835,8 +839,8 @@ def _debugger(f: _File) -> None:
     cambi = [_cambio_che_toglie(f, n, via_tutte) for n in [*tolte, *import_inutili]]
     nomi = sorted({(py_completo(n.value.func, f.alias) or "").split(".")[-1] + "()" for n in tolte})  # type: ignore[attr-defined]
     f.proponi(f.sostituito(cambi), "debugger-dimenticato",
-              f"ruff T100: {', '.join(nomi)} ferma il programma ad aspettare chi lo guida da tastiera (un servizio o "
-              "un programma senza console resta bloccato)", sicura=True, riga=prima_riga)
+              tr("ruff T100: {nomi} ferma il programma ad aspettare chi lo guida da tastiera (un servizio o "
+                 "un programma senza console resta bloccato)", nomi=', '.join(nomi)), sicura=True, riga=prima_riga)
 
 
 def _e_dataclass(f: _File, classe: ast.ClassDef) -> bool:
@@ -888,11 +892,11 @@ def _dataclass(f: _File) -> None:
         if not campo and not modulo:
             nuovo = f.con_nome_importato("dataclasses", "field", nuovo)  # type: ignore[assignment]
             if nuovo is None:
-                f.nota(classe.lineno, "dataclass-mutabile: import di dataclasses non riconosciuto, da sistemare a mano")
+                f.nota(classe.lineno, tr("dataclass-mutabile: import di dataclasses non riconosciuto, da sistemare a mano"))
                 continue
-        f.proponi(nuovo, "dataclass-mutabile", "ruff RUF008: un elenco o un dizionario come valore predefinito di "
+        f.proponi(nuovo, "dataclass-mutabile", tr("ruff RUF008: un elenco o un dizionario come valore predefinito di "
                   "una dataclass sarebbe uno solo per tutti gli oggetti (Python lo rifiuta del tutto); "
-                  "default_factory ne crea uno nuovo per ogni oggetto", sicura=True, riga=classe.lineno)
+                  "default_factory ne crea uno nuovo per ogni oggetto"), sicura=True, riga=classe.lineno)
 
 
 def _lock_nuovo(f: _File, c: ast.expr) -> bool:
@@ -933,7 +937,7 @@ def _lock(f: _File) -> None:
                 continue
             locale = f.src(c.func)  # type: ignore[attr-defined]
             if "." not in locale and not _importato_in_cima(f, locale):
-                f.nota(n.lineno, "lock-inutile: Lock importato dentro una funzione, da sistemare a mano")
+                f.nota(n.lineno, tr("lock-inutile: Lock importato dentro una funzione, da sistemare a mano"))
                 continue
             nome_lock = _nome_del_lock(f, n, usati)
             cambi.append((f.inizio(c), f.fine(c), nome_lock))
@@ -943,9 +947,9 @@ def _lock(f: _File) -> None:
     nuovo = f.sostituito(cambi)
     for riga in reversed(righe_nuove):
         nuovo = f.con_riga_in_cima(riga, nuovo)
-    f.proponi(nuovo, "lock-inutile", "ruff PLW2101: un lock creato dentro il with e' nuovo a ogni chiamata, quindi "
+    f.proponi(nuovo, "lock-inutile", tr("ruff PLW2101: un lock creato dentro il with e' nuovo a ogni chiamata, quindi "
               "nessuno lo aspetta e non protegge niente; creato una volta sola a livello di modulo le chiamate si "
-              "mettono in fila", sicura=False)
+              "mettono in fila"), sicura=False)
 
 
 def _antenati(f: _File, n: ast.AST):
@@ -982,8 +986,8 @@ def _confronto_nan(f: _File) -> None:
         nuovo = f.sostituito([(f.inizio(n), f.fine(n), funzione)])
         if modulo == "":
             nuovo = f.con_riga_in_cima("import math", nuovo)
-        f.proponi(nuovo, "confronto-nan", "ruff PLW0177: NaN non e' uguale a niente, nemmeno a se stesso, quindi "
-                  "il confronto con == e' sempre falso; isnan riconosce davvero i NaN", sicura=False, riga=n.lineno)
+        f.proponi(nuovo, "confronto-nan", tr("ruff PLW0177: NaN non e' uguale a niente, nemmeno a se stesso, quindi "
+                  "il confronto con == e' sempre falso; isnan riconosce davvero i NaN"), sicura=False, riga=n.lineno)
 
 
 # ===================================================================== 6. SQL parametrizzato
@@ -1121,8 +1125,8 @@ def _segno_sql(f: _File, c: ast.Call, testo_sql: bool, driver: set[str]):
     if len(driver) == 1:
         unico = next(iter(driver))
         return lambda espr, i: unico
-    f.nota(c.lineno, "sql-concatenato: " + ("driver del database non riconosciuto" if not driver else
-                     "piu' driver nel file") + ", usare i parametri a mano")
+    f.nota(c.lineno, tr("sql-concatenato: driver del database non riconosciuto, usare i parametri a mano") if not driver
+           else tr("sql-concatenato: piu' driver nel file, usare i parametri a mano"))
     return None
 
 
@@ -1157,18 +1161,18 @@ def _sql(f: _File) -> None:
             continue
         risultato = _query_con_segnaposti(list(pezzi), segno)
         if risultato is None:
-            f.nota(c.lineno, "sql-concatenato (bandit B608): un pezzo della query non e' un valore tra apici (nome "
-                             "di tabella o di colonna?), lasciato com'e'")
+            f.nota(c.lineno, tr("sql-concatenato (bandit B608): un pezzo della query non e' un valore tra apici (nome "
+                             "di tabella o di colonna?), lasciato com'e'"))
             continue
         query, valori = risultato
         if not testo_sql and segno(None, 0) == "%s" and "%" in query.replace("%s", ""):
-            f.nota(c.lineno, "sql-concatenato: la query contiene %, usare i parametri a mano")
+            f.nota(c.lineno, tr("sql-concatenato: la query contiene %, usare i parametri a mano"))
             continue
         nuova_arg, parametri = _argomenti_parametrizzati(f, query, valori, testo_sql, chiamata_text)
         nuovo = f.sostituito([(f.inizio(arg), f.fine(arg), f"{nuova_arg}, {parametri}")])
-        f.proponi(nuovo, "sql-concatenato", "bandit B608: un valore incollato nella query con un apice dentro (O'Brien, "
+        f.proponi(nuovo, "sql-concatenato", tr("bandit B608: un valore incollato nella query con un apice dentro (O'Brien, "
                   "o ' OR '1'='1) cambia la query; con i segnaposti il database lo riceve a parte, sempre come valore "
-                  "(un valore None diventa NULL, non il testo 'None')", sicura=False, riga=c.lineno)
+                  "(un valore None diventa NULL, non il testo 'None')"), sicura=False, riga=c.lineno)
 
 
 # ===================================================================== 7. NaN e infinito dai dati esterni
@@ -1218,8 +1222,8 @@ def _controllo_isfinite(f: _File, stmt: ast.Assign, riga: int) -> None:
     nuovo = f.testo[:a] + controllo + f.testo[a:]
     if math is None:
         nuovo = f.con_riga_in_cima("import math", nuovo)
-    f.proponi(nuovo, "numero-nan", "numero-nan: float() accetta anche \"nan\" e \"inf\", che passano tutti i "
-              "controlli (nan > 0 e nan < 0 sono entrambi falsi) e rovinano i calcoli; ora si rifiutano",
+    f.proponi(nuovo, "numero-nan", tr("numero-nan: float() accetta anche \"nan\" e \"inf\", che passano tutti i "
+              "controlli (nan > 0 e nan < 0 sono entrambi falsi) e rovinano i calcoli; ora si rifiutano"),
               sicura=False, riga=riga)
 
 
@@ -1233,8 +1237,8 @@ def _numero_nan(f: _File, risultati: list[dict]) -> None:
         if _e_float_su_una_riga(f, stmt, riga):
             _controllo_isfinite(f, stmt, riga)  # type: ignore[arg-type]
             continue
-        f.nota(riga, "numero-nan: non e' un `nome = float(...)` su una riga ne' un campo float di Pydantic, "
-                     "aggiungere a mano il controllo con math.isfinite")
+        f.nota(riga, tr("numero-nan: non e' un `nome = float(...)` su una riga ne' un campo float di Pydantic, "
+                     "aggiungere a mano il controllo con math.isfinite"))
 
 
 _TIPI_FLOAT = ("float", "Optional[float]", "float|None", "None|float", "typing.Optional[float]")
@@ -1248,7 +1252,7 @@ def _nome_da_pydantic(f: _File, nome: str) -> str | None:
 def _confloat_pydantic_1(f: _File, stmt: ast.AnnAssign, riga: int, tipo: str) -> tuple[str, str, str | None] | None:
     """(testo nuovo, nome di confloat, nome da importare) per Pydantic 1, o None con una nota."""
     if tipo != "float" or stmt.value is not None and isinstance(stmt.value, ast.Call):
-        f.nota(riga, "numero-nan: con Pydantic 1 usare confloat(allow_inf_nan=False) a mano")
+        f.nota(riga, tr("numero-nan: con Pydantic 1 usare confloat(allow_inf_nan=False) a mano"))
         return None
     nome = _nome_da_pydantic(f, "confloat")
     da_importare = "confloat" if nome is None else None
@@ -1268,7 +1272,7 @@ def _field_pydantic_2(f: _File, stmt: ast.AnnAssign, riga: int) -> tuple[str, st
             return None
         cambio = _aggiungi_argomenti(f, v, "allow_inf_nan=False")
         if cambio is None:
-            f.nota(riga, "numero-nan: Field su piu' righe, aggiungere allow_inf_nan=False a mano")
+            f.nota(riga, tr("numero-nan: Field su piu' righe, aggiungere allow_inf_nan=False a mano"))
             return None
         return f.sostituito([cambio]), nome, None  # Field c'e' gia', con il suo nome
     if v is None:
@@ -1280,7 +1284,7 @@ def _field_pydantic_2(f: _File, stmt: ast.AnnAssign, riga: int) -> tuple[str, st
 def _campo_pydantic(f: _File, stmt: ast.AnnAssign, riga: int) -> None:
     tipo = f.src(stmt.annotation).replace(" ", "")
     if tipo not in _TIPI_FLOAT:
-        f.nota(riga, f"numero-nan: campo di tipo {tipo}, aggiungere allow_inf_nan=False a mano")
+        f.nota(riga, tr("numero-nan: campo di tipo {tipo}, aggiungere allow_inf_nan=False a mano", tipo=tipo))
         return
     pronto = _confloat_pydantic_1(f, stmt, riga, tipo) if _pydantic_1(f.root) else _field_pydantic_2(f, stmt, riga)
     if pronto is None:
@@ -1289,7 +1293,7 @@ def _campo_pydantic(f: _File, stmt: ast.AnnAssign, riga: int) -> None:
     if da_importare:
         nuovo = f.con_nome_importato("pydantic", da_importare, nuovo)  # type: ignore[assignment]
         if nuovo is None:
-            f.nota(riga, "numero-nan: import di pydantic non riconosciuto, da sistemare a mano")
+            f.nota(riga, tr("numero-nan: import di pydantic non riconosciuto, da sistemare a mano"))
             return
     f.proponi(nuovo, "numero-nan", "numero-nan: un campo float accetta anche nan e inf dal JSON, che passano tutti i "
               "controlli e rovinano i calcoli; allow_inf_nan=False li rifiuta con un errore di validazione"
@@ -1344,7 +1348,8 @@ def python(root: Path, rel: str, testo: str, Correzione, note: list[str], vuole,
             passo(f, risultati)
         except (ValueError, IndexError, KeyError, AttributeError, TypeError, RecursionError) as exc:
             # un caso che la correzione non conosce non deve fermare `tcv fix` sugli altri file
-            f.nota(None, f"{regola}: caso non previsto ({exc.__class__.__name__}), da guardare a mano")
+            f.nota(None, tr("{regola}: caso non previsto ({errore}), da guardare a mano", regola=regola,
+                            errore=exc.__class__.__name__))
     return f.out
 
 
@@ -1413,22 +1418,22 @@ def javascript(root: Path, rel: str, testo: str, Correzione, note: list[str], vu
         if riga > len(righe):
             continue
         if funzione is None:
-            note.append(f"{rel}:{riga}: confronto-non-costante: il file non usa il modulo crypto di Node, "
-                        "da sistemare a mano")
+            note.append(f"{rel}:{riga}: " + tr("confronto-non-costante: il file non usa il modulo crypto di Node, "
+                                               "da sistemare a mano"))
             continue
         if _riga_js_decisa(righe, riga):
             continue  # chi ha scritto il codice ha gia' deciso su questa riga
         nuova, a_mano = _riga_js_con_timing_safe(righe[riga - 1], funzione)
         if a_mano:
-            note.append(f"{rel}:{riga}: confronto-non-costante: confronto non riconosciuto sulla riga, "
-                        "da sistemare a mano")
+            note.append(f"{rel}:{riga}: " + tr("confronto-non-costante: confronto non riconosciuto sulla riga, "
+                                               "da sistemare a mano"))
             continue
         if nuova is None:
             continue
         righe_nuove = [*righe[:riga - 1], nuova, *righe[riga:]]
         out += da_testi(rel, normale, "\n".join(righe_nuove), "confronto-non-costante",
-                        "confronto-non-costante: === si ferma al primo carattere diverso, e dal tempo di risposta si "
-                        "indovina la firma un carattere alla volta; timingSafeEqual impiega sempre lo stesso tempo "
-                        "(prima si controllano tipo e lunghezza, perche' con lunghezze diverse darebbe errore)",
+                        tr("confronto-non-costante: === si ferma al primo carattere diverso, e dal tempo di risposta "
+                           "si indovina la firma un carattere alla volta; timingSafeEqual impiega sempre lo stesso tempo "
+                           "(prima si controllano tipo e lunghezza, perche' con lunghezze diverse darebbe errore)"),
                         sicura=False)
     return out

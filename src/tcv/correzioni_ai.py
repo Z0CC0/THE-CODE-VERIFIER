@@ -40,6 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from tcv import autoreview
+from tcv.lingua import tr
 
 MODELLO = autoreview.MODELLO
 SFORZO = "high"
@@ -204,11 +205,11 @@ def applica_modifiche(testo: str, modifiche: list[dict]) -> str:
     crlf = "\r\n" in testo
     nuovo = testo.replace("\r\n", "\n")
     if not modifiche:
-        raise ValueError("nessuna modifica")
+        raise ValueError(tr("nessuna modifica"))
     for n, m in enumerate(modifiche, 1):
         nuovo = _applica_una(nuovo, n, m)
     if nuovo == testo.replace("\r\n", "\n"):
-        raise ValueError("le modifiche non cambiano niente")
+        raise ValueError(tr("le modifiche non cambiano niente"))
     return nuovo.replace("\n", "\r\n") if crlf else nuovo
 
 
@@ -217,13 +218,13 @@ def _applica_una(testo: str, n: int, m: dict) -> str:
     vecchio = str(m.get("vecchio") or "").replace("\r\n", "\n")
     sostituto = str(m.get("nuovo") or "").replace("\r\n", "\n")
     if not vecchio.strip():
-        raise ValueError(f"modifica {n}: pezzo da sostituire vuoto")
+        raise ValueError(tr("modifica {n}: pezzo da sostituire vuoto", n=n))
     if OSCURATA in vecchio or OSCURATA in sostituto:
-        raise ValueError(f"modifica {n}: tocca una riga oscurata (contiene un segreto)")
+        raise ValueError(tr("modifica {n}: tocca una riga oscurata (contiene un segreto)", n=n))
     vecchio, sostituto, volte = _pezzo_da_sostituire(testo, vecchio, sostituto)
     if volte != 1:
-        raise ValueError(f"modifica {n}: il pezzo da sostituire " +
-                         ("non c'e' nel file" if volte == 0 else f"compare {volte} volte"))
+        raise ValueError(tr("modifica {n}: il pezzo da sostituire non c'e' nel file", n=n) if volte == 0 else
+                         tr("modifica {n}: il pezzo da sostituire compare {volte} volte", n=n, volte=volte))
     return testo.replace(vecchio, sostituto, 1)
 
 
@@ -301,7 +302,8 @@ def copia_progetto(root: Path, dest: Path) -> None:
                 continue
             totale += peso
             if totale > MAX_COPIA:
-                raise ErroreCorrezione(f"progetto troppo grande per la copia provvisoria (oltre {MAX_COPIA // 10**9} GB)")
+                raise ErroreCorrezione(tr("progetto troppo grande per la copia provvisoria (oltre {gb} GB)",
+                                          gb=MAX_COPIA // 10**9))
             shutil.copy2(sorgente, dest / rel / nome)
 
 
@@ -328,15 +330,15 @@ class Prova:
         self.cfg = load_config(self.copia, untrusted=untrusted)
         self.comando_collaudi: list[str] | None = None
         self.esiti_prima: dict[str, str] | None = None   # collaudo -> esito, se pytest li dice uno per uno
-        self.nota_collaudi = "non lanciati"
+        self.nota_collaudi = tr("non lanciati")
         if untrusted:
-            self.nota_collaudi = "non lanciati: progetto non fidato"
+            self.nota_collaudi = tr("non lanciati: progetto non fidato")
         elif not (collaudi or self.cfg.tests_enabled):
-            self.nota_collaudi = "non lanciati (collaudi=true o [tests] enabled = true per lanciarli)"
+            self.nota_collaudi = tr("non lanciati (collaudi=true o [tests] enabled = true per lanciarli)")
         else:
             self.comando_collaudi = self._comando()
             if self.comando_collaudi is None:
-                self.nota_collaudi = "non lanciati: nessun collaudo trovato ([tests] command in .tcv.toml)"
+                self.nota_collaudi = tr("non lanciati: nessun collaudo trovato ([tests] command in .tcv.toml)")
             else:
                 self._primo_giro()
 
@@ -348,13 +350,13 @@ class Prova:
         if passati:
             self.esiti_prima = esiti
             falliti = len(esiti) - len(passati)
-            self.nota_collaudi = f"{len(passati)} passati" + (f", {falliti} falliti gia' prima (non contano)"
-                                                            if falliti else "")
+            self.nota_collaudi = tr("{n} passati", n=len(passati)) + (
+                tr(", {falliti} falliti gia' prima (non contano)", falliti=falliti) if falliti else "")
         elif rc == 0 and not esiti:
-            self.nota_collaudi = "passati"
+            self.nota_collaudi = tr("passati")
         else:
             self.comando_collaudi = None
-            self.nota_collaudi = f"non usati: falliscono gia' prima delle correzioni ({coda})"
+            self.nota_collaudi = tr("non usati: falliscono gia' prima delle correzioni ({coda})", coda=coda)
 
     def chiudi(self) -> None:
         shutil.rmtree(self.cartella, ignore_errors=True)
@@ -384,7 +386,7 @@ class Prova:
         res = run(self.comando_collaudi or [], cwd=self.copia, timeout=self.cfg.tests_timeout,
                   env={"PYTHONPATH": percorso, "PYTHONDONTWRITEBYTECODE": "1"})
         if res.timed_out:
-            return None, {}, f"non finiti entro {self.cfg.tests_timeout} s"
+            return None, {}, tr("non finiti entro {secondi} s", secondi=self.cfg.tests_timeout)
         esiti = {m.group(2): m.group(1) for m in _ESITO_COLLAUDO.finditer(res.stdout or "")}
         coda = [r for r in (res.stdout + "\n" + res.stderr).strip().splitlines() if r.strip()][-1:] or [""]
         return res.returncode, esiti, coda[0][:200]
@@ -393,7 +395,7 @@ class Prova:
         """(nessun collaudo cambia esito, motivo o ultima riga). Con l'esito di ognuno: un collaudo che passava e
         ora fallisce (o sparisce) rompe; quelli che fallivano gia' non contano."""
         if self.comando_collaudi is None:
-            return True, "nessun collaudo"
+            return True, tr("nessun collaudo")
         rc, esiti, coda = self._lancia()
         if rc is None:
             return False, coda
@@ -402,7 +404,7 @@ class Prova:
         rotti = sorted(t for t, e in self.esiti_prima.items() if e in _ESITI_BUONI and esiti.get(t) not in
                        _ESITI_BUONI)
         if rotti:
-            return False, (f"{len(rotti)} collaudi che passavano ora falliscono: " + ", ".join(rotti[:5])
+            return False, (tr("{n} collaudi che passavano ora falliscono: ", n=len(rotti)) + ", ".join(rotti[:5])
                            + (" ..." if len(rotti) > 5 else ""))
         return True, coda
 
@@ -419,7 +421,7 @@ class Prova:
     def scrivi(self, rel: str, testo: str) -> None:
         path = (self.copia / rel).resolve()
         if not path.is_relative_to(self.copia.resolve()):
-            raise ValueError(f"{rel}: fuori dalla copia")
+            raise ValueError(tr("{rel}: fuori dalla copia", rel=rel))
         path.write_text(testo, encoding="utf-8", newline="")
 
 
@@ -446,9 +448,9 @@ def _chiedi(client, modello: str, sforzo: str, r: Richiesta,
     try:
         dati = json.loads(autoreview.testo_risposta(risposta))
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"risposta non JSON ({exc})") from None
+        raise RuntimeError(tr("risposta non JSON ({errore})", errore=exc)) from None
     if not isinstance(dati, dict):
-        raise RuntimeError("risposta non valida")
+        raise RuntimeError(tr("risposta non valida"))
     return dati, uso
 
 
@@ -523,10 +525,11 @@ def guardia(rel: str, prima: str, dopo: str) -> str | None:
         if tag in ("replace", "insert"):
             aggiunte += j2 - j1
     if tolte > LIMITE_TOLTE:
-        return f"toglie {tolte} righe (al massimo {LIMITE_TOLTE}): troppo per una correzione piccola"
+        return tr("toglie {tolte} righe (al massimo {limite}): troppo per una correzione piccola",
+                  tolte=tolte, limite=LIMITE_TOLTE)
     if tolte - aggiunte > LIMITE_NETTE:
-        return (f"toglie {tolte - aggiunte} righe piu' di quante ne aggiunge (al massimo {LIMITE_NETTE}): "
-                "una correzione non cancella il codice")
+        return tr("toglie {nette} righe piu' di quante ne aggiunge (al massimo {limite}): "
+                  "una correzione non cancella il codice", nette=tolte - aggiunte, limite=LIMITE_NETTE)
     suffisso = PurePosixPath(rel).suffix.lower()
     if suffisso in (".py", ".pyw"):
         d_prima, d_dopo = _definizioni_py(prima), _definizioni_py(dopo)
@@ -538,10 +541,10 @@ def guardia(rel: str, prima: str, dopo: str) -> str | None:
         return None
     sparite = sorted(d_prima[0] - d_dopo[0])
     if sparite:
-        return f"elimina {', '.join(sparite[:3])} (funzioni o classi che c'erano)"
+        return tr("elimina {nomi} (funzioni o classi che c'erano)", nomi=", ".join(sparite[:3]))
     meno = sorted(f for f, n in d_prima[1].items() if d_dopo[1][f] < n)
     if meno:
-        return f"toglie dei return da {', '.join(meno[:3])}: cambia cio' che il codice restituisce"
+        return tr("toglie dei return da {nomi}: cambia cio' che il codice restituisce", nomi=", ".join(meno[:3]))
     return None
 
 
@@ -692,7 +695,7 @@ def _testo_corretto(prova: Prova, r: Richiesta, dati: dict) -> tuple[str, list[d
     except (OSError, UnicodeDecodeError):
         originale = None
     if originale is None:
-        raise Scartata("file non leggibile come testo UTF-8", di_nuovo=False)
+        raise Scartata(tr("file non leggibile come testo UTF-8"), di_nuovo=False)
     modifiche = [{"vecchio": str(m.get("vecchio") or ""), "nuovo": str(m.get("nuovo") or "")}
                  for m in dati.get("modifiche") or [] if isinstance(m, dict)]
     try:
@@ -703,14 +706,15 @@ def _testo_corretto(prova: Prova, r: Richiesta, dati: dict) -> tuple[str, list[d
         try:
             compile(nuovo, r.path, "exec", dont_inherit=True)  # solo la sintassi: compilare non esegue niente
         except (SyntaxError, ValueError) as exc:
-            raise Scartata(f"il codice corretto non e' Python valido ({exc.__class__.__name__}: {exc})") from None
+            raise Scartata(tr("il codice corretto non e' Python valido ({tipo}: {errore})",
+                              tipo=exc.__class__.__name__, errore=exc)) from None
     troppo = guardia(r.path, originale, nuovo)
     if troppo:
-        raise Scartata(f"la correzione cancella codice: {troppo}")
+        raise Scartata(tr("la correzione cancella codice: {motivo}", motivo=troppo))
     mancanti = import_mancanti(prova.root, r.path, originale, nuovo)
     if mancanti:
-        raise Scartata(f"importa {', '.join(mancanti)}, che il progetto non ha (non e' nella libreria standard, "
-                       "nei moduli del progetto ne' tra le dipendenze dichiarate)")
+        raise Scartata(tr("importa {nomi}, che il progetto non ha (non e' nella libreria standard, "
+                          "nei moduli del progetto ne' tra le dipendenze dichiarate)", nomi=", ".join(mancanti)))
     return originale, modifiche, nuovo
 
 
@@ -719,11 +723,11 @@ def _confronta(prima: Counter, dopo: Counter, stati_prima: dict, stati_dopo: dic
     """(corretti davvero, ancora segnalati), o Scartata se qualcosa peggiora o niente migliora."""
     rotti = [s for s, st in stati_prima.items() if st == "ok" and stati_dopo.get(s) != "ok"]
     if rotti:
-        raise Scartata(f"dopo la correzione non girano piu': {', '.join(sorted(rotti))}")
+        raise Scartata(tr("dopo la correzione non girano piu': {strumenti}", strumenti=", ".join(sorted(rotti))))
     aumentati = sorted(f"{t}/{regola} ({prima[(t, regola)]} -> {n})" for (t, regola), n in dopo.items()
                        if n > prima[(t, regola)])
     if aumentati:
-        raise Scartata("compaiono problemi nuovi: " + ", ".join(aumentati))
+        raise Scartata(tr("compaiono problemi nuovi: {problemi}", problemi=", ".join(aumentati)))
     calo = {k: prima[k] - dopo[k] for k in prima}
     corretti, rimasti = [], []
     for f in dichiarati:
@@ -734,12 +738,12 @@ def _confronta(prima: Counter, dopo: Counter, stati_prima: dict, stati_dopo: dic
         else:
             rimasti.append(f)
     if not corretti:
-        raise Scartata("il problema non sparisce: gli strumenti lo segnalano ancora")
+        raise Scartata(tr("il problema non sparisce: gli strumenti lo segnalano ancora"))
     return corretti, rimasti
 
 
 def _chi(modello: str) -> str:
-    return "il modello locale" if modello.startswith(autoreview.PREFISSO_LOCALE) else "Claude"
+    return tr("il modello locale") if modello.startswith(autoreview.PREFISSO_LOCALE) else "Claude"
 
 
 def _prova(prova: Prova, r: Richiesta, dati: dict, risultati_file: list[dict],
@@ -766,7 +770,7 @@ def _prova(prova: Prova, r: Richiesta, dati: dict, risultati_file: list[dict],
 
 def _non_corretto(voci: dict[str, dict], modello: str) -> str:
     motivi = "; ".join(str(v.get("motivo") or "").strip() for v in voci.values() if v.get("motivo"))
-    return f"{_chi(modello)} non lo corregge" + (f": {motivi[:300]}" if motivi else "")
+    return tr("{chi} non lo corregge", chi=_chi(modello)) + (f": {motivi[:300]}" if motivi else "")
 
 
 def _verifica_prima(prova: Prova, rel: str, strumenti: set[str], mirati: set[str]) -> tuple[Counter, dict]:
@@ -774,8 +778,8 @@ def _verifica_prima(prova: Prova, rel: str, strumenti: set[str], mirati: set[str
     prima, stati_prima = prova.verifica(rel, strumenti)
     fermi = [s for s in sorted(mirati) if stati_prima.get(s) != "ok"]
     if fermi:
-        raise Scartata(f"non verificabile: {fermi[0]} non gira nella copia ({stati_prima.get(fermi[0], 'assente')})",
-                       di_nuovo=False)
+        raise Scartata(tr("non verificabile: {strumento} non gira nella copia ({stato})", strumento=fermi[0],
+                          stato=stati_prima.get(fermi[0], tr("assente"))), di_nuovo=False)
     return prima, stati_prima
 
 
@@ -797,9 +801,9 @@ def _esito_collaudi(prova: Prova) -> str:
         return prova.nota_collaudi
     ok, coda = prova.collaudi()
     if not ok:
-        raise Scartata(f"i collaudi del progetto falliscono dopo la correzione ({coda})")
-    return "passati prima e dopo" if prova.esiti_prima is None else \
-        f"nessun collaudo cambia esito ({prova.nota_collaudi})"
+        raise Scartata(tr("i collaudi del progetto falliscono dopo la correzione ({coda})", coda=coda))
+    return tr("passati prima e dopo") if prova.esiti_prima is None else \
+        tr("nessun collaudo cambia esito ({nota})", nota=prova.nota_collaudi)
 
 
 def _proposta(r: Richiesta, dati: dict, voci: dict[str, dict], per_id: dict[str, dict], corretti: list[dict],
@@ -825,7 +829,7 @@ def proponi(root: Path, scelti: list[dict], risultati: list[dict], modello: str 
     lista = richieste(root, scelti)
     senza_codice = {f["path"] for f in scelti} - {r.path for r in lista}
     for path in sorted(senza_codice):
-        esito.scartate.append({"file": path, "motivo": "codice del file non leggibile", "risultati": []})
+        esito.scartate.append({"file": path, "motivo": tr("codice del file non leggibile"), "risultati": []})
     if not lista:
         return esito
     client = client or _client()
@@ -836,7 +840,7 @@ def proponi(root: Path, scelti: list[dict], risultati: list[dict], modello: str 
         return esito
     prova = Prova(root, untrusted, collaudi)
     try:
-        esito.note.append(f"collaudi del progetto: {prova.nota_collaudi}")
+        esito.note.append(tr("collaudi del progetto: {nota}", nota=prova.nota_collaudi))
         for r, dati in da_provare:
             risultati_file = [f for f in risultati if f.get("path") == r.path]
             _prova_con_tentativi(prova, r, dati, risultati_file, client, modello, sforzo, tentativi, esito,
@@ -855,7 +859,8 @@ def _chiedi_tutte(client, modello: str, sforzo: str, lista: list[Richiesta], par
         except fatali:
             raise
         except api as exc:
-            return r, None, None, f"errore dell'API ({exc.__class__.__name__}: {str(exc)[:160]})"
+            return r, None, None, tr("errore dell'API ({tipo}: {errore})", tipo=exc.__class__.__name__,
+                                     errore=str(exc)[:160])
         except RuntimeError as exc:
             return r, None, None, str(exc)
 
@@ -900,7 +905,8 @@ def _prova_con_tentativi(prova: Prova, r: Richiesta, dati: dict, risultati_file:
         if not ok:
             break
     motivo = motivi[-1] if len(motivi) == 1 else \
-        f"{motivi[-1]} (dopo {len(motivi)} tentativi; prima: " + " | ".join(motivi[:-1])[:400] + ")"
+        tr("{ultimo} (dopo {n} tentativi; prima: ", ultimo=motivi[-1], n=len(motivi)) \
+        + " | ".join(motivi[:-1])[:400] + ")"
     esito.scartate.append({"file": r.path, "motivo": motivo, "tentativi": motivi,
                            "risultati": [f["id"] for f in r.risultati]})
 
@@ -913,11 +919,11 @@ def _richiedi_di_nuovo(client, modello: str, sforzo: str, r: Richiesta, messaggi
     except fatali as exc:
         raise ErroreCorrezione(autoreview.messaggio_fatale(exc, modello)) from None
     except api as exc:
-        motivi.append(f"errore dell'API al tentativo {tentativo + 1} ({exc.__class__.__name__}: "
-                      f"{str(exc)[:160]})")
+        motivi.append(tr("errore dell'API al tentativo {n} ({tipo}: {errore})", n=tentativo + 1,
+                         tipo=exc.__class__.__name__, errore=str(exc)[:160]))
         return False, None
     except RuntimeError as exc:
-        motivi.append(f"tentativo {tentativo + 1}: {exc}")
+        motivi.append(tr("tentativo {n}: {errore}", n=tentativo + 1, errore=exc))
         return False, None
     finally:
         esito.uso.lotti += 1
@@ -943,18 +949,19 @@ def testi_nuovi(root: Path, proposte: list[dict]) -> tuple[dict[str, str], list[
     for p in proposte:
         path = _nel_progetto(root, p["file"])
         if path is None or not path.is_file():
-            note.append(f"{p['file']}: il file non c'e' piu'")
+            note.append(tr("{file}: il file non c'e' piu'", file=p["file"]))
             continue
         if p["file"] in out:
-            note.append(f"{p['file']}: un'altra correzione dello stesso file e' gia' scelta")
+            note.append(tr("{file}: un'altra correzione dello stesso file e' gia' scelta", file=p["file"]))
             continue
         try:
             testo = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
-            note.append(f"{p['file']}: non si legge")
+            note.append(tr("{file}: non si legge", file=p["file"]))
             continue
         if _sha(testo) != p.get("sha_prima"):
-            note.append(f"{p['file']}: cambiato dopo la prova, correzione saltata (rilanciare correzioni.proponi_ai)")
+            note.append(tr("{file}: cambiato dopo la prova, correzione saltata (rilanciare correzioni.proponi_ai)",
+                           file=p["file"]))
             continue
         try:
             out[p["file"]] = applica_modifiche(testo, p.get("modifiche") or [])

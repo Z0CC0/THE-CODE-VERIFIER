@@ -15,7 +15,7 @@ from tcv.deps import Dependency, classify_license, collect, fill_licenses, typos
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.tests_runner import project_python
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr, unisci
 
 ABANDONED_DAYS = 2 * 365
 
@@ -28,15 +28,18 @@ def _license_findings(deps: list[Dependency]) -> list[Finding]:
             continue
         family, kind = cls
         if kind == "strong":
-            sev, why = Severity.MEDIUM, ("obbliga a distribuire con la stessa licenza il codice che la usa "
-                                         "se il programma viene distribuito o venduto")
+            sev, why = Severity.MEDIUM, M_("obbliga a distribuire con la stessa licenza il codice che la usa "
+                                           "se il programma viene distribuito o venduto")
         elif kind == "noncommercial":
-            sev, why = Severity.HIGH, "vieta l'uso commerciale"
+            sev, why = Severity.HIGH, M_("vieta l'uso commerciale")
         else:
-            sev, why = Severity.LOW, "obblighi limitati alle modifiche della libreria stessa"
+            sev, why = Severity.LOW, M_("obblighi limitati alle modifiche della libreria stessa")
+        # "non commerciale" (tcv.deps) e' una parola, le altre famiglie sono sigle (GPL, MPL...)
+        famiglia = M_("non commerciale") if family == "non commerciale" else family
         out.append(Finding(
             tool="dependencies", rule_id=f"license-{family.lower().replace(' ', '-')}",
-            message=f"{d.name} {d.version or ''}: licenza {family} ({', '.join(d.licenses)}): {why}",
+            message=M_("{nome} {versione}: licenza {famiglia} ({licenze}): {perche}", nome=d.name,
+                       versione=d.version or '', famiglia=famiglia, licenze=", ".join(d.licenses), perche=why),
             severity=sev, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name,
         ))
     return out
@@ -49,8 +52,9 @@ def _typosquat_findings(deps: list[Dependency]) -> list[Finding]:
         if pop:
             out.append(Finding(
                 tool="dependencies", rule_id="possible-typosquat",
-                message=f"'{d.name}' differisce di una lettera dal pacchetto molto diffuso '{pop}': "
-                        "verificare che non sia un errore di battitura o un pacchetto malevolo",
+                message=M_("'{nome}' differisce di una lettera dal pacchetto molto diffuso '{famoso}': "
+                           "verificare che non sia un errore di battitura o un pacchetto malevolo",
+                           nome=d.name, famoso=pop),
                 severity=Severity.HIGH, category=Category.SUPPLY_CHAIN, path=d.source,
                 package=d.name, cwe=["CWE-1357"],
             ))
@@ -101,20 +105,23 @@ def _stato_pypi(d: Dependency, info: dict) -> Finding | None:
     """Lo stato del progetto su PyPI (project status markers): in quarantena e' il segno dei pacchetti sospetti di
     malware, archiviato o deprecato vuol dire che gli autori non lo seguono piu'."""
     stato, perche = info.get("status"), info.get("status_reason")
-    coda = f" (motivo dichiarato: {perche})" if perche else ""
+    coda = M_(" (motivo dichiarato: {motivo})", motivo=perche) if perche else ""
     if stato == "quarantined":
         return Finding(
             tool="dependencies", rule_id="pacchetto-in-quarantena", severity=Severity.CRITICAL,
             category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, cwe=["CWE-506"],
-            message=f"{d.name} {d.version}: PyPI ha messo il progetto in quarantena, lo stato dei pacchetti sospetti "
-                    f"di contenere malware{coda}: non installarlo e controllare i computer dove e' stato installato")
+            message=M_("{nome} {versione}: PyPI ha messo il progetto in quarantena, lo stato dei pacchetti sospetti "
+                       "di contenere malware{coda}: non installarlo e controllare i computer dove e' stato installato",
+                       nome=d.name, versione=d.version, coda=coda))
     if stato in ("archived", "deprecated"):
-        parola = "archiviato" if stato == "archived" else "dichiarato deprecato"
+        messaggio = (M_("{nome}: su PyPI il progetto e' archiviato{coda}: non riceve piu' correzioni, da sostituire",
+                        nome=d.name, coda=coda) if stato == "archived" else
+                     M_("{nome}: su PyPI il progetto e' dichiarato deprecato{coda}: non riceve piu' correzioni, da "
+                        "sostituire", nome=d.name, coda=coda))
         return Finding(
             tool="dependencies", rule_id="progetto-archiviato" if stato == "archived" else "deprecated-package",
             severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name,
-            version=d.version,
-            message=f"{d.name}: su PyPI il progetto e' {parola}{coda}: non riceve piu' correzioni, da sostituire")
+            version=d.version, message=messaggio)
     return None
 
 
@@ -125,13 +132,15 @@ def _poco_mantenuto(d: Dependency, info: dict, progetti: dict, gia: set[str]) ->
     basso = isinstance(punteggio, (int, float)) and punteggio < SCORECARD_BASSO
     if not (basso or mantenuto == 0) or d.name in gia:
         return None
-    dati = ", ".join(x for x in (f"punteggio {punteggio}/10" if punteggio is not None else "",
-                                 "nessuna attivita' negli ultimi 90 giorni" if mantenuto == 0 else "") if x)
+    dati = unisci(", ", [x for x in (M_("punteggio {punteggio}/10", punteggio=punteggio) if punteggio is not None
+                                     else "",
+                                     M_("nessuna attivita' negli ultimi 90 giorni") if mantenuto == 0 else "") if x])
     return Finding(
         tool="dependencies", rule_id="poco-mantenuto", severity=Severity.LOW,
         category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-        message=f"{d.name}: il repository {info['project']} ha pochi segni di manutenzione (OpenSSF "
-                f"Scorecard: {dati}): non e' un difetto, ma le correzioni future potrebbero non arrivare")
+        message=M_("{nome}: il repository {progetto} ha pochi segni di manutenzione (OpenSSF Scorecard: {dati}): "
+                   "non e' un difetto, ma le correzioni future potrebbero non arrivare", nome=d.name,
+                   progetto=info['project'], dati=dati))
 
 
 def _nome_simile(d: Dependency) -> Finding | None:
@@ -146,8 +155,9 @@ def _nome_simile(d: Dependency) -> Finding | None:
     return Finding(
         tool="dependencies", rule_id="nome-simile", severity=Severity.MEDIUM,
         category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, cwe=["CWE-1357"],
-        message=f"'{d.name}' ha un nome simile a '{n}', scaricato {x // max(mio, 1)} volte di piu': "
-                "controllare che sia il pacchetto voluto e non un errore di battitura o un pacchetto finto")
+        message=M_("'{nome}' ha un nome simile a '{simile}', scaricato {volte} volte di piu': controllare che sia "
+                   "il pacchetto voluto e non un errore di battitura o un pacchetto finto", nome=d.name, simile=n,
+                   volte=x // max(mio, 1)))
 
 
 def _salute(deps: list[Dependency], voci: dict, diretti: set[tuple[str, str]], gia: set[str]) -> list[Finding]:
@@ -174,16 +184,21 @@ def _aggiungi_da_depsdev(d: Dependency, info: dict, now: datetime, con_registri:
         out.append(stato)
     quando = _parse_time(str(info.get("published") or ""))
     if quando and (now - quando).days < GIORNI_RECENTE:
+        giorni = (now - quando).days
+        messaggio = (M_("{nome} {versione} e' stata pubblicata 1 giorni fa: i pacchetti malevoli di solito vengono "
+                        "scoperti e ritirati nei primi giorni, aspettare riduce il rischio", nome=d.name,
+                        versione=d.version) if giorni == 1 else
+                     M_("{nome} {versione} e' stata pubblicata {giorni} giorni fa: i pacchetti malevoli di solito "
+                        "vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio", nome=d.name,
+                        versione=d.version, giorni=giorni))
         out.append(Finding(
             tool="dependencies", rule_id="versione-recente", severity=Severity.LOW,
-            category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-            message=f"{d.name} {d.version} e' stata pubblicata {(now - quando).days} giorni fa: i pacchetti "
-                    "malevoli di solito vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio"))
+            category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, message=messaggio))
     if info.get("deprecated") and not con_registri:
         out.append(Finding(
             tool="dependencies", rule_id="deprecated-package", severity=Severity.MEDIUM,
             category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-            message=f"{d.name} {d.version} e' dichiarata deprecata dagli autori"))
+            message=M_("{nome} {versione} e' dichiarata deprecata dagli autori", nome=d.name, versione=d.version)))
 
 
 def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool,
@@ -202,7 +217,8 @@ def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool,
     if con_registri and ctx is not None and voci:
         gia = {f.package or "" for f in out if f.rule_id in ("progetto-archiviato", "deprecated-package")}
         out += _salute(deps, voci, dirette(ctx, deps), gia)
-    nota = f"provenienza firmata (SLSA o attestazioni) per {firmati} su {len(voci)}" if voci else ""
+    nota = (tr("provenienza firmata (SLSA o attestazioni) per {firmati} su {totale}", firmati=firmati,
+               totale=len(voci)) if voci else "")
     return out, nota
 
 
@@ -223,8 +239,8 @@ def _script_di_installazione(ctx) -> list[Finding]:
                 out.append(Finding(
                     tool="dependencies", rule_id="script-di-installazione", severity=Severity.INFO,
                     category=Category.SUPPLY_CHAIN, path=rel, package=nome, version=info.get("version"),
-                    message=f"{nome} {info.get('version') or ''} esegue uno script quando si installa: con "
-                            "npm install --ignore-scripts non parte"))
+                    message=M_("{nome} {versione} esegue uno script quando si installa: con npm install "
+                               "--ignore-scripts non parte", nome=nome, versione=info.get('version') or '')))
     return out
 
 
@@ -241,7 +257,7 @@ def _da_pypi(d: Dependency, data: dict, out: list[Finding]) -> datetime | None:
         reason = next((f.get("yanked_reason") for f in files if f.get("yanked_reason")), "")
         out.append(Finding(
             tool="dependencies", rule_id="yanked-version",
-            message=f"{d.name} {d.version} e' stata ritirata dagli autori"
+            message=M_("{nome} {versione} e' stata ritirata dagli autori", nome=d.name, versione=d.version)
                     + (f": {reason}" if reason else ""),
             severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
     return _ultima([_parse_time(f.get("upload_time_iso_8601", "")) for v in releases.values() for f in v])
@@ -269,12 +285,13 @@ def _da_npm(d: Dependency, data: dict, out: list[Finding]) -> datetime | None:
         out.append(Finding(
             tool="dependencies", rule_id="pubblicatore-cambiato", severity=Severity.LOW,
             category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
-            message=f"{d.name} {d.version} e' stata pubblicata da un account diverso dalla versione prima "
-                    f"({chi_prima} -> {chi}): puo' essere normale, o un account rubato"))
+            message=M_("{nome} {versione} e' stata pubblicata da un account diverso dalla versione prima "
+                       "({prima} -> {ora}): puo' essere normale, o un account rubato", nome=d.name,
+                       versione=d.version, prima=chi_prima, ora=chi)))
     if data.get("deprecated") or (versioni.get(d.version or "", {}) or {}).get("deprecated"):
         out.append(Finding(
             tool="dependencies", rule_id="deprecated-package",
-            message=f"{d.name} e' dichiarato deprecato dagli autori",
+            message=M_("{nome} e' dichiarato deprecato dagli autori", nome=d.name),
             severity=Severity.MEDIUM, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
     # "modified" changes with any metadata edit: use the latest version publish date.
     return _ultima([_parse_time(v) for k, v in (data.get("time") or {}).items() if k not in ("created", "modified")])
@@ -303,8 +320,9 @@ def online_findings(deps: list[Dependency], now: datetime, fetch=_fetch_json) ->
         if last and (now - last).days > ABANDONED_DAYS:
             out.append(Finding(
                 tool="dependencies", rule_id="possibly-abandoned",
-                message=f"{d.name}: nessuna nuova versione da {(now - last).days // 365} anni "
-                        f"(ultima {last.date()}): le vulnerabilita' future potrebbero non essere corrette",
+                message=M_("{nome}: nessuna nuova versione da {anni} anni (ultima {data}): le vulnerabilita' "
+                           "future potrebbero non essere corrette", nome=d.name, anni=(now - last).days // 365,
+                           data=last.date()),
                 severity=Severity.LOW, category=Category.SUPPLY_CHAIN, path=d.source, package=d.name))
     return out, checked
 
@@ -328,11 +346,11 @@ class Dependencies(Tool):
         recenti = _da_depsdev_se_online(deps, ctx, cfg, notes)
         findings = _license_findings(deps) + _typosquat_findings(deps) + recenti + _script_di_installazione(ctx)
         known = sum(1 for d in deps if d.licenses)
-        detail = [f"{len(deps)} dipendenze, licenza nota per {known}"]
+        detail = [tr("{n} dipendenze, licenza nota per {noti}", n=len(deps), noti=known)]
         if cfg.deps_online:
             findings = _con_registri(findings, deps, detail)
         else:
-            detail.append("controllo online disattivato ([dependencies] online = true)")
+            detail.append(tr("controllo online disattivato ([dependencies] online = true)"))
         return findings, "; ".join(detail + notes)
 
 
@@ -344,7 +362,7 @@ def _da_depsdev_se_online(deps: list[Dependency], ctx: ProjectContext, cfg: Conf
         from tcv.deps import fill_licenses_online
         online = fill_licenses_online(deps)
         if online:
-            notes.append(f"licenze di {online} pacchetti da deps.dev")
+            notes.append(tr("licenze di {n} pacchetti da deps.dev", n=online))
     recenti, nota = _da_depsdev(deps, datetime.now(timezone.utc), cfg.deps_online, ctx)
     if nota:
         notes.append(nota)
@@ -358,5 +376,5 @@ def _con_registri(findings: list[Finding], deps: list[Dependency], detail: list[
     findings = findings + [f for f in extra if (f.rule_id, f.package) not in gia]
     abbandonati = {f.package for f in findings if f.rule_id == "possibly-abandoned"}
     findings = [f for f in findings if not (f.rule_id == "poco-mantenuto" and f.package in abbandonati)]
-    detail.append(f"controllo online su {checked} pacchetti")
+    detail.append(tr("controllo online su {n} pacchetti", n=checked))
     return findings

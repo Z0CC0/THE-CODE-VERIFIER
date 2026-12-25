@@ -22,7 +22,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _CARTELLE = {"migrations", "migration", "migrate"}
 # SQL che non e' di PostgreSQL: SQLite (AUTOINCREMENT, PRAGMA) o MySQL (AUTO_INCREMENT, ENGINE=, `nomi`)
@@ -35,52 +35,52 @@ _TOCCATA = re.compile(r"\b(?:alter\s+table(?:\s+if\s+exists)?(?:\s+only)?|\bon(?
 # Regola -> (gravita', cosa succede). Le altre regole di squawk (stile, prefer-*, timeout) non vengono riportate.
 REGOLE: dict[str, tuple[Severity, str]] = {
     "require-concurrent-index-creation": (
-        Severity.LOW, "CREATE INDEX senza CONCURRENTLY blocca le scritture sulla tabella finche' l'indice non e' "
-                      "pronto"),
+        Severity.LOW, M_("CREATE INDEX senza CONCURRENTLY blocca le scritture sulla tabella finche' l'indice non e' "
+                         "pronto")),
     "require-concurrent-index-deletion": (
-        Severity.LOW, "DROP INDEX senza CONCURRENTLY blocca la tabella intera"),
-    "require-concurrent-reindex": (Severity.LOW, "REINDEX senza CONCURRENTLY blocca la tabella"),
+        Severity.LOW, M_("DROP INDEX senza CONCURRENTLY blocca la tabella intera")),
+    "require-concurrent-reindex": (Severity.LOW, M_("REINDEX senza CONCURRENTLY blocca la tabella")),
     "require-concurrent-partition-detach": (
-        Severity.LOW, "DETACH PARTITION senza CONCURRENTLY blocca la tabella"),
+        Severity.LOW, M_("DETACH PARTITION senza CONCURRENTLY blocca la tabella")),
     "constraint-missing-not-valid": (
-        Severity.LOW, "il vincolo nuovo controlla tutta la tabella tenendo ferme le scritture: aggiungerlo NOT VALID "
-                      "e poi VALIDATE CONSTRAINT in una seconda migrazione"),
+        Severity.LOW, M_("il vincolo nuovo controlla tutta la tabella tenendo ferme le scritture: aggiungerlo NOT VALID "
+                         "e poi VALIDATE CONSTRAINT in una seconda migrazione")),
     "adding-foreign-key-constraint": (
-        Severity.LOW, "chiave esterna nuova: blocca le scritture su tutte e due le tabelle mentre le controlla; "
-                      "meglio NOT VALID e poi VALIDATE CONSTRAINT"),
+        Severity.LOW, M_("chiave esterna nuova: blocca le scritture su tutte e due le tabelle mentre le controlla; "
+                         "meglio NOT VALID e poi VALIDATE CONSTRAINT")),
     "adding-field-with-default": (
-        Severity.LOW, "colonna nuova con un valore predefinito calcolato: riscrive tutta la tabella tenendola "
-                      "bloccata"),
+        Severity.LOW, M_("colonna nuova con un valore predefinito calcolato: riscrive tutta la tabella tenendola "
+                         "bloccata")),
     "changing-column-type": (
-        Severity.LOW, "cambiare il tipo di una colonna riscrive la tabella tenendola bloccata del tutto (anche le "
-                      "letture)"),
+        Severity.LOW, M_("cambiare il tipo di una colonna riscrive la tabella tenendola bloccata del tutto (anche le "
+                         "letture)")),
     "adding-not-nullable-field": (
-        Severity.LOW, "SET NOT NULL controlla tutta la tabella tenendola bloccata: prima un vincolo CHECK NOT VALID"),
+        Severity.LOW, M_("SET NOT NULL controlla tutta la tabella tenendola bloccata: prima un vincolo CHECK NOT VALID")),
     "adding-serial-primary-key-field": (
-        Severity.LOW, "chiave primaria nuova su una tabella esistente: la riscrive tenendola bloccata"),
+        Severity.LOW, M_("chiave primaria nuova su una tabella esistente: la riscrive tenendola bloccata")),
     "disallowed-unique-constraint": (
-        Severity.LOW, "vincolo UNIQUE aggiunto alla tabella: costruisce l'indice tenendola bloccata; prima CREATE "
-                      "UNIQUE INDEX CONCURRENTLY, poi il vincolo USING INDEX"),
+        Severity.LOW, M_("vincolo UNIQUE aggiunto alla tabella: costruisce l'indice tenendola bloccata; prima CREATE "
+                         "UNIQUE INDEX CONCURRENTLY, poi il vincolo USING INDEX")),
     "adding-required-field": (
-        Severity.LOW, "colonna NOT NULL senza valore predefinito: gli inserimenti del codice gia' in uso falliscono"),
+        Severity.LOW, M_("colonna NOT NULL senza valore predefinito: gli inserimenti del codice gia' in uso falliscono")),
     "ban-concurrent-index-creation-in-transaction": (
-        Severity.MEDIUM, "CREATE INDEX CONCURRENTLY dentro una transazione: PostgreSQL lo rifiuta e la migrazione "
-                         "fallisce"),
+        Severity.MEDIUM, M_("CREATE INDEX CONCURRENTLY dentro una transazione: PostgreSQL lo rifiuta e la migrazione "
+                            "fallisce")),
     "transaction-nesting": (
-        Severity.LOW, "BEGIN o COMMIT dentro una migrazione che lo strumento esegue gia' in una transazione"),
-    "ban-uncommitted-transaction": (Severity.LOW, "BEGIN senza COMMIT: la transazione resta aperta"),
-    "ban-truncate-cascade": (Severity.LOW, "TRUNCATE ... CASCADE svuota anche tutte le tabelle collegate"),
+        Severity.LOW, M_("BEGIN o COMMIT dentro una migrazione che lo strumento esegue gia' in una transazione")),
+    "ban-uncommitted-transaction": (Severity.LOW, M_("BEGIN senza COMMIT: la transazione resta aperta")),
+    "ban-truncate-cascade": (Severity.LOW, M_("TRUNCATE ... CASCADE svuota anche tutte le tabelle collegate")),
     "renaming-column": (
-        Severity.INFO, "colonna rinominata: il codice gia' in uso che la cerca col vecchio nome fallisce finche' non "
-                       "viene aggiornato"),
+        Severity.INFO, M_("colonna rinominata: il codice gia' in uso che la cerca col vecchio nome fallisce finche' non "
+                          "viene aggiornato")),
     "renaming-table": (
-        Severity.INFO, "tabella rinominata: il codice gia' in uso che la cerca col vecchio nome fallisce"),
+        Severity.INFO, M_("tabella rinominata: il codice gia' in uso che la cerca col vecchio nome fallisce")),
     "ban-drop-column": (
-        Severity.INFO, "colonna cancellata: i dati si perdono e il codice che la usa ancora fallisce"),
-    "ban-drop-table": (Severity.INFO, "tabella cancellata: i dati si perdono"),
-    "ban-drop-database": (Severity.INFO, "database cancellato"),
+        Severity.INFO, M_("colonna cancellata: i dati si perdono e il codice che la usa ancora fallisce")),
+    "ban-drop-table": (Severity.INFO, M_("tabella cancellata: i dati si perdono")),
+    "ban-drop-database": (Severity.INFO, M_("database cancellato")),
     "ban-drop-not-null": (
-        Severity.INFO, "la colonna accetta di nuovo valori vuoti: il codice che la legge deve saperlo"),
+        Severity.INFO, M_("la colonna accetta di nuovo valori vuoti: il codice che la legge deve saperlo")),
 }
 # Blocchi che su una tabella appena creata (vuota) non durano niente.
 _BLOCCHI = {"require-concurrent-index-creation", "constraint-missing-not-valid", "adding-foreign-key-constraint",
@@ -180,6 +180,7 @@ def parse_squawk(testo: str, ctx: ProjectContext) -> tuple[list[Finding], set[st
             continue  # tabella creata nello stesso file: e' vuota, il blocco non dura niente
         gravita, perche = REGOLE[regola]
         msg = " ".join(str(v.get("message") or "").split())
-        out.append(Finding(tool="squawk", rule_id=regola, message=f"{perche} ({msg})", severity=gravita,
+        out.append(Finding(tool="squawk", rule_id=regola,
+                           message=M_("{spiegazione} ({msg})", spiegazione=perche, msg=msg), severity=gravita,
                            category=Category.BUG, path=rel, line=riga))
     return out, rotti

@@ -26,7 +26,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 ESTENSIONI = (".mq4", ".mq5", ".mqh")
 
@@ -149,21 +149,22 @@ def _chiamata_di_trading(codice: str, m: re.Match, mql5: bool, f) -> None:
     args, fine = argomenti(codice, m.end() - 1)
     chi = f"{oggetto}.{nome}" if oggetto else nome
     if _esito_ignorato(codice, m.start(), fine):
-        f("mql-esito-ignorato", f"{chi}(...): l'esito non si guarda; se il broker rifiuta l'ordine "
-          "(prezzo cambiato, margine, mercato chiuso) l'EA non lo sa: controllare il risultato "
-          "(e ResultRetcode()/GetLastError())", m.start(), Severity.MEDIUM)
+        f("mql-esito-ignorato", M_("{chi}(...): l'esito non si guarda; se il broker rifiuta l'ordine (prezzo "
+                                   "cambiato, margine, mercato chiuso) l'EA non lo sa: controllare il risultato "
+                                   "(e ResultRetcode()/GetLastError())", chi=chi), m.start(), Severity.MEDIUM)
     mql4_nudo = nome == "OrderSend" and oggetto is None
     pos_sl = (MQL4 if oggetto is None else CTRADE).get(nome)
     if nome in APRONO and pos_sl is not None and not (mql4_nudo and mql5):
         sl = args[pos_sl] if len(args) > pos_sl else "0"
         if _ZERO.match(sl):
-            f("mql-senza-stop-loss", f"{chi}(...) apre una posizione con stop loss 0: puo' perdere senza "
-              "limite finche' qualcos'altro (un trailing, una modifica) non lo mette", m.start(), Severity.MEDIUM)
+            f("mql-senza-stop-loss", M_("{chi}(...) apre una posizione con stop loss 0: puo' perdere senza limite "
+                                        "finche' qualcos'altro (un trailing, una modifica) non lo mette", chi=chi),
+              m.start(), Severity.MEDIUM)
     if mql4_nudo and not mql5:
         magic = args[8] if len(args) > 8 else "0"
         if _ZERO.match(magic):
-            f("mql-magic-zero", "OrderSend senza magic number: l'EA non distingue i suoi ordini da quelli "
-              "aperti a mano o da altri EA", m.start(), Severity.LOW)
+            f("mql-magic-zero", M_("OrderSend senza magic number: l'EA non distingue i suoi ordini da quelli "
+                                   "aperti a mano o da altri EA"), m.start(), Severity.LOW)
 
 
 def _ctrade_senza_magic(codice: str, mql5: bool, f) -> None:
@@ -171,15 +172,15 @@ def _ctrade_senza_magic(codice: str, mql5: bool, f) -> None:
             and re.search(r"\.\s*(Buy|Sell|PositionOpen|OrderOpen)\s*\(", codice):
         trovato = re.search(r"\bCTrade\b", codice)
         pos = trovato.start() if trovato else 0
-        f("mql-magic-zero", "CTrade senza SetExpertMagicNumber: le posizioni hanno magic 0 e l'EA non le "
-          "distingue da quelle aperte a mano o da altri EA", pos, Severity.LOW)
+        f("mql-magic-zero", M_("CTrade senza SetExpertMagicNumber: le posizioni hanno magic 0 e l'EA non le "
+                               "distingue da quelle aperte a mano o da altri EA"), pos, Severity.LOW)
 
 
 def _sleep_in_ontick(codice: str, f) -> None:
     corpo = _corpo(codice, "OnTick")
     if corpo:
         for m in re.finditer(r"\bSleep\s*\(", codice[corpo[0]:corpo[1]]):
-            f("mql-sleep-ontick", "Sleep() dentro OnTick: l'EA si ferma e i tick che arrivano intanto si perdono",
+            f("mql-sleep-ontick", M_("Sleep() dentro OnTick: l'EA si ferma e i tick che arrivano intanto si perdono"),
               corpo[0] + m.start(), Severity.LOW)
 
 
@@ -198,14 +199,14 @@ def analizza(rel: str, testo: str) -> list[Finding]:
     _ctrade_senza_magic(codice, mql5, f)
     _sleep_in_ontick(codice, f)
     for m in _CONFRONTO.finditer(codice):
-        f("mql-confronto-prezzi", "== o != tra prezzi (double): due prezzi «uguali» possono differire di poco; "
-          "confrontare con una tolleranza (es. MathAbs(a-b) < _Point/2) o con NormalizeDouble",
-          m.start(), Severity.LOW)
+        f("mql-confronto-prezzi", M_("== o != tra prezzi (double): due prezzi «uguali» possono differire di poco; "
+                                     "confrontare con una tolleranza (es. MathAbs(a-b) < _Point/2) o con "
+                                     "NormalizeDouble"), m.start(), Severity.LOW)
     out += _regole_di_file(codice, rel, f)
     for m in re.finditer(r"#import\s+\"([^\"]+\.dll)\"", testo, re.I):
-        f("mql-dll", f"#import di {m.group(1)}: l'EA esegue codice nativo fuori da MetaTrader (serve "
-          "«Allow DLL imports»): fidarsi solo di DLL di cui si ha il sorgente", m.start(), Severity.LOW,
-          Category.SECURITY)
+        f("mql-dll", M_("#import di {dll}: l'EA esegue codice nativo fuori da MetaTrader (serve «Allow DLL "
+                        "imports»): fidarsi solo di DLL di cui si ha il sorgente", dll=m.group(1)), m.start(),
+          Severity.LOW, Category.SECURITY)
     return out
 
 
@@ -242,31 +243,34 @@ def _regole_di_file(codice: str, rel: str, f) -> list:
         return []
     pos = primo.start()
     if not _MARGINE.search(codice):
-        f("mql-senza-controllo-margine", "l'EA apre posizioni senza controllare il margine libero "
-          "(OrderCalcMargin / AccountFreeMarginCheck): con un lotto troppo grande il broker rifiuta, o peggio "
-          "lo accetta e una perdita porta alla chiusura forzata", pos, Severity.LOW)
+        f("mql-senza-controllo-margine", M_("l'EA apre posizioni senza controllare il margine libero "
+                                            "(OrderCalcMargin / AccountFreeMarginCheck): con un lotto troppo grande "
+                                            "il broker rifiuta, o peggio lo accetta e una perdita porta alla "
+                                            "chiusura forzata"), pos, Severity.LOW)
     if not _STOP.search(codice) and re.search(r"(?:sl|stop|tp|take)\w*\s*=", codice, re.I):
-        f("mql-livello-stop", "stop loss e take profit senza confronto con il livello minimo del broker "
-          "(SYMBOL_TRADE_STOPS_LEVEL): se sono troppo vicini al prezzo l'ordine viene rifiutato", pos, Severity.INFO)
+        f("mql-livello-stop", M_("stop loss e take profit senza confronto con il livello minimo del broker "
+                                 "(SYMBOL_TRADE_STOPS_LEVEL): se sono troppo vicini al prezzo l'ordine viene "
+                                 "rifiutato"), pos, Severity.INFO)
     if not _PERMESSO.search(codice):
-        f("mql-trading-permesso", "l'EA non controlla che il trading sia permesso (TERMINAL_TRADE_ALLOWED / "
-          "IsTradeAllowed): con il trading automatico spento gli ordini falliscono uno dopo l'altro", pos,
-          Severity.INFO)
+        f("mql-trading-permesso", M_("l'EA non controlla che il trading sia permesso (TERMINAL_TRADE_ALLOWED / "
+                                     "IsTradeAllowed): con il trading automatico spento gli ordini falliscono uno "
+                                     "dopo l'altro"), pos, Severity.INFO)
     for m in re.finditer(r"\bOrderSend\s*\(", codice):
         args, _ = argomenti(codice, m.end() - 1)
         if len(args) > 4 and re.fullmatch(r"\d+", args[4].strip()) and int(args[4]) > 100:
-            f("mql-slittamento", f"slittamento di {args[4].strip()} punti: l'ordine passa anche a un prezzo molto "
-              "lontano da quello voluto", m.start(), Severity.LOW)
+            f("mql-slittamento", M_("slittamento di {punti} punti: l'ordine passa anche a un prezzo molto lontano "
+                                    "da quello voluto", punti=args[4].strip()), m.start(), Severity.LOW)
     for m in re.finditer(r"SetDeviationInPoints\s*\(\s*(\d+)\s*\)", codice):
         if int(m.group(1)) > 100:
-            f("mql-slittamento", f"deviazione di {m.group(1)} punti: l'ordine passa anche a un prezzo molto "
-              "lontano da quello voluto", m.start(), Severity.LOW)
+            f("mql-slittamento", M_("deviazione di {punti} punti: l'ordine passa anche a un prezzo molto lontano "
+                                    "da quello voluto", punti=m.group(1)), m.start(), Severity.LOW)
     for inizio, fine in _blocchi(codice, "while"):
         corpo = codice[inizio:fine]
         a = _APRE.search(corpo)
         if a and not re.search(r"\b(?:break|return)\b", corpo):
-            f("mql-ordini-in-ciclo", "un ordine che apre posizioni dentro un while senza break: se la condizione non "
-              "cambia l'EA apre una posizione dopo l'altra", inizio + a.start(), Severity.MEDIUM)
+            f("mql-ordini-in-ciclo", M_("un ordine che apre posizioni dentro un while senza break: se la condizione "
+                                        "non cambia l'EA apre una posizione dopo l'altra"), inizio + a.start(),
+              Severity.MEDIUM)
     return []
 
 
@@ -292,4 +296,4 @@ class Mql(Tool):
                 continue
             testo = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", "replace")
             out += analizza(rel, testo)
-        return out, f"{len(file)} file MQL"
+        return out, tr("{n} file MQL", n=len(file))

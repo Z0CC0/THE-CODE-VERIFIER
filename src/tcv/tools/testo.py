@@ -28,7 +28,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.agenti import file_istruzioni, radici_plugin
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MAX_BYTES = 2_000_000
 _CODICE = {".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx", ".vue", ".svelte", ".rs", ".go", ".java",
@@ -168,7 +168,7 @@ def _trovati_invisibili(testo: str, python: bool) -> dict[str, list[int]]:
 def _invisibili(rel: str, testo: str, istruzioni: bool, codice: bool, python: bool) -> list[Finding]:
     out: list[Finding] = []
     trovati = _trovati_invisibili(testo, python)
-    dove = "nelle istruzioni per l'AI" if istruzioni else "nel codice" if codice else "nel file"
+    dove = M_("nelle istruzioni per l'AI") if istruzioni else M_("nel codice") if codice else M_("nel file")
     for tipo, (sev_codice, sev_ai, sev_altro), testo_msg in _TIPI:
         righe = trovati.get(tipo)
         if not righe:
@@ -176,22 +176,63 @@ def _invisibili(rel: str, testo: str, istruzioni: bool, codice: bool, python: bo
         diverse = sorted(set(righe))
         elenco = ", ".join(str(r) for r in diverse[:6]) + (" ..." if len(diverse) > 6 else "")
         sev = sev_ai if istruzioni else sev_codice if codice else sev_altro
-        msg = testo_msg.format(n=len(righe), dove=dove, righe=elenco)
+        msg = testo_msg(len(righe), dove, elenco, len(diverse) == 1)
         out.append(_f(tipo, msg, rel, min(righe), sev, cwe="CWE-1427" if istruzioni and tipo != "bidi" else "CWE-1007"))
     return out
+
+
+# I messaggi: (quanti caratteri, dove, elenco delle righe, una riga sola). L'italiano resta com'era anche al
+# singolare ("1 caratteri", "righe 3"); l'inglese distingue singolare e plurale con modelli diversi: "1" scritto nel
+# modello per un carattere solo, il segnaposto {riga} invece di {righe} per una riga sola.
+def _msg_bidi(n: int, dove, righe: str, una_riga: bool):
+    if n == 1:
+        return M_("1 caratteri che invertono la direzione del testo {dove} (righe {riga}): cio' che si legge "
+                  "nell'editor non e' cio' che il programma esegue o che l'AI riceve (Trojan Source)",
+                  dove=dove, riga=righe)
+    if una_riga:
+        return M_("{n} caratteri che invertono la direzione del testo {dove} (righe {riga}): cio' che si legge "
+                  "nell'editor non e' cio' che il programma esegue o che l'AI riceve (Trojan Source)",
+                  n=n, dove=dove, riga=righe)
+    return M_("{n} caratteri che invertono la direzione del testo {dove} (righe {righe}): cio' che si legge "
+              "nell'editor non e' cio' che il programma esegue o che l'AI riceve (Trojan Source)",
+              n=n, dove=dove, righe=righe)
+
+
+def _msg_invisibili(n: int, dove, righe: str, una_riga: bool):
+    if n == 1:
+        return M_("1 caratteri invisibili {dove} (righe {riga}): due nomi o due testi sembrano uguali ma non lo "
+                  "sono, o nascondono parole a chi legge", dove=dove, riga=righe)
+    if una_riga:
+        return M_("{n} caratteri invisibili {dove} (righe {riga}): due nomi o due testi sembrano uguali ma non lo "
+                  "sono, o nascondono parole a chi legge", n=n, dove=dove, riga=righe)
+    return M_("{n} caratteri invisibili {dove} (righe {righe}): due nomi o due testi sembrano uguali ma non lo "
+              "sono, o nascondono parole a chi legge", n=n, dove=dove, righe=righe)
+
+
+def _msg_tag(n: int, dove, righe: str, una_riga: bool):
+    if una_riga:
+        return M_("caratteri «tag» invisibili {dove} (righe {riga}): contengono un testo che non si vede ma che "
+                  "un assistente AI legge e puo' seguire come un ordine", dove=dove, riga=righe)
+    return M_("caratteri «tag» invisibili {dove} (righe {righe}): contengono un testo che non si vede ma che "
+              "un assistente AI legge e puo' seguire come un ordine", dove=dove, righe=righe)
+
+
+def _msg_selettori(n: int, dove, righe: str, una_riga: bool):
+    if una_riga:
+        return M_("una lunga fila di selettori di variante {dove} (righe {riga}): non si vedono e possono "
+                  "contenere dati o codice nascosti, decodificati da un'altra parte del programma",
+                  dove=dove, riga=righe)
+    return M_("una lunga fila di selettori di variante {dove} (righe {righe}): non si vedono e possono "
+              "contenere dati o codice nascosti, decodificati da un'altra parte del programma", dove=dove, righe=righe)
 
 
 H, M, L = Severity.HIGH, Severity.MEDIUM, Severity.LOW
 # tipo, gravita' (nel codice, nelle istruzioni per l'AI, negli altri file), messaggio
 _TIPI = [
-    ("bidi", (H, H, M), ("{n} caratteri che invertono la direzione del testo {dove} (righe {righe}): cio' che si legge "
-                        "nell'editor non e' cio' che il programma esegue o che l'AI riceve (Trojan Source)")),
-    ("invisibili", (M, H, L), ("{n} caratteri invisibili {dove} (righe {righe}): due nomi o due testi sembrano uguali ma "
-                              "non lo sono, o nascondono parole a chi legge")),
-    ("tag", (H, H, H), ("caratteri «tag» invisibili {dove} (righe {righe}): contengono un testo che non si vede ma che "
-                       "un assistente AI legge e puo' seguire come un ordine")),
-    ("selettori", (H, H, H), ("una lunga fila di selettori di variante {dove} (righe {righe}): non si vedono e possono "
-                             "contenere dati o codice nascosti, decodificati da un'altra parte del programma")),
+    ("bidi", (H, H, M), _msg_bidi),
+    ("invisibili", (M, H, L), _msg_invisibili),
+    ("tag", (H, H, H), _msg_tag),
+    ("selettori", (H, H, H), _msg_selettori),
 ]
 
 
@@ -201,8 +242,9 @@ def _conflitti(rel: str, testo: str, suffisso: str) -> list[Finding]:
     for m in _CONFLITTO.finditer(testo):
         if sum(1 for r in recinti if r < m.start()) % 2:
             continue  # dentro un blocco di codice di un documento: un esempio
-        out.append(_f("conflitto-git", "marcatori di un conflitto di git rimasti nel file (<<<<<<<, =======, >>>>>>>): "
-                      "due versioni sono ancora una dentro l'altra, il file non si compila o non si legge come previsto",
+        out.append(_f("conflitto-git", M_("marcatori di un conflitto di git rimasti nel file (<<<<<<<, =======, "
+                                         ">>>>>>>): due versioni sono ancora una dentro l'altra, il file non si "
+                                         "compila o non si legge come previsto"),
                       rel, testo.count("\n", 0, m.start()) + 1, Severity.MEDIUM, Category.BUG, "CWE-1164"))
     return out
 
@@ -228,7 +270,7 @@ class Testo(Tool):
             testo = leggi(ctx.root / rel)
             if testo:
                 out += analizza(rel, testo, file_istruzioni(rel, plugin))
-        return out, f"{len(file)} file"
+        return out, tr("{n} file", n=len(file))
 
 
 _LOCKFILE = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "poetry.lock", "uv.lock", "bun.lock",

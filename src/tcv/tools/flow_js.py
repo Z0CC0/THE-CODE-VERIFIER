@@ -34,7 +34,7 @@ from tcv.models import Category, Finding, Severity, ToolState
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.flow import SQL_TEXT, Param, Source, _cut, anchored_chars, merge_envs
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 PARSER = "@babel/parser@7.29.21"
 SCRIPT = Path(__file__).resolve().parent.parent / "rules" / "flow-js.mjs"
@@ -78,26 +78,27 @@ SEVERITY["sql"]["discord"] = H
 CWE = {"shell": "CWE-78", "code": "CWE-94", "module": "CWE-94", "sql": "CWE-89", "path": "CWE-22", "url": "CWE-918",
        "redirect": "CWE-601", "html": "CWE-79", "external": "CWE-78", "prototype": "CWE-1321"}
 MESSAGE = {
-    "shell": "arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare execFile o spawn con "
-             "una lista di argomenti, senza shell",
-    "code": "vengono eseguiti come codice JavaScript (eval, new Function, vm, require): chi li controlla puo' fare "
-            "qualunque cosa",
-    "module": "decidono quale modulo viene caricato con require() o import(): chi li controlla puo' eseguire il "
-              "codice di un file qualunque",
-    "sql": "finiscono nel testo di una query SQL: passarli come parametri (?, $1, :nome o un template taggato come "
-           "Prisma.sql)",
-    "path": "diventano un percorso di file: con ../ si esce dalla cartella prevista. Controllare che path.resolve() "
-            "resti dentro la cartella (startsWith) o usare path.basename",
-    "url": "decidono l'indirizzo che il server contatta: puo' essere usato per raggiungere la rete interna",
-    "redirect": "decidono dove viene mandato chi apre la pagina: il sito puo' portare le persone su pagine di "
-                "phishing (o eseguire un indirizzo javascript:). Accettare solo percorsi interni o indirizzi noti",
-    "html": "entrano nell'HTML della pagina: possono eseguire script nel browser di chi la apre. Usare textContent "
-            "o ripulire l'HTML (DOMPurify.sanitize)",
-    "external": "vengono aperti con il programma di sistema (shell.openExternal, openPath, loadURL): con file:// o "
-                "protocolli particolari si avviano programmi. Accettare solo https:// e indirizzi noti",
-    "prototype": "scelgono la proprieta' di un oggetto dentro cui si scrive (obj[a][b] = ...): con a = \"__proto__\" "
-                 "si cambia Object.prototype, quindi ogni oggetto del programma (prototype pollution). Rifiutare "
-                 "__proto__, constructor e prototype, oppure usare una Map o Object.create(null)",
+    "shell": M_("arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare execFile o spawn con "
+                "una lista di argomenti, senza shell"),
+    "code": M_("vengono eseguiti come codice JavaScript (eval, new Function, vm, require): chi li controlla puo' fare "
+               "qualunque cosa"),
+    "module": M_("decidono quale modulo viene caricato con require() o import(): chi li controlla puo' eseguire il "
+                 "codice di un file qualunque"),
+    "sql": M_("finiscono nel testo di una query SQL: passarli come parametri (?, $1, :nome o un template taggato come "
+              "Prisma.sql)"),
+    "path": M_("diventano un percorso di file: con ../ si esce dalla cartella prevista. Controllare che path.resolve() "
+               "resti dentro la cartella (startsWith) o usare path.basename"),
+    "url": M_("decidono l'indirizzo che il server contatta: puo' essere usato per raggiungere la rete interna"),
+    "redirect": M_("decidono dove viene mandato chi apre la pagina: il sito puo' portare le persone su pagine di "
+                   "phishing (o eseguire un indirizzo javascript:). Accettare solo percorsi interni o indirizzi noti"),
+    "html": M_("entrano nell'HTML della pagina: possono eseguire script nel browser di chi la apre. Usare textContent "
+               "o ripulire l'HTML (DOMPurify.sanitize)"),
+    "external": M_("vengono aperti con il programma di sistema (shell.openExternal, openPath, loadURL): con file:// o "
+                   "protocolli particolari si avviano programmi. Accettare solo https:// e indirizzi noti"),
+    "prototype": M_("scelgono la proprieta' di un oggetto dentro cui si scrive (obj[a][b] = ...): con a = "
+                    "\"__proto__\" si cambia Object.prototype, quindi ogni oggetto del programma (prototype "
+                    "pollution). Rifiutare __proto__, constructor e prototype, oppure usare una Map o "
+                    "Object.create(null)"),
 }
 # Nomi che dicono che la funzione si difende gia' dalla prototype pollution.
 PROTO_GUARD = re.compile(r'"(?:__proto__|constructor|prototype|hasOwnProperty|hasOwn|create|freeze|seal|'
@@ -369,17 +370,21 @@ class Function:
     line: int
     summary: Summary = field(default_factory=Summary)
 
+    # The texts of the trace steps through this function (passed to it, returned by it, given to a callback).
     @property
-    def label(self) -> str:
-        return f"{self.name}()" if self.name else f"la funzione della riga {self.line}"
+    def step_to(self) -> str:
+        return (M_("passa a {nome}()", nome=self.name) if self.name
+                else M_("passa alla funzione della riga {riga}", riga=self.line))
 
     @property
-    def to_label(self) -> str:
-        return f"a {self.name}()" if self.name else f"alla funzione della riga {self.line}"
+    def step_back(self) -> str:
+        return (M_("restituito da {nome}()", nome=self.name) if self.name
+                else M_("restituito dalla funzione della riga {riga}", riga=self.line))
 
     @property
-    def from_label(self) -> str:
-        return f"da {self.name}()" if self.name else f"dalla funzione della riga {self.line}"
+    def step_via(self) -> str:
+        return (M_("{nome}() li passa alla funzione ricevuta", nome=self.name) if self.name
+                else M_("la funzione della riga {riga} li passa alla funzione ricevuta", riga=self.line))
 
 
 @dataclass
@@ -525,8 +530,8 @@ class Analysis:
             # export function f(event: IpcMainInvokeEvent, ...): registered by ipcMain.handle somewhere, the other
             # parameters come from the page (plugins of Vencord, tables of handlers)
             if fn.name in exported[fn.module.path]:
-                src = Value({Source("ipc", f"messaggio dalla finestra (parametri di {fn.name})", fn.module.path,
-                                    fn.line): (frozenset(), ())})
+                src = Value({Source("ipc", M_("messaggio dalla finestra (parametri di {nome})", nome=fn.name),
+                                    fn.module.path, fn.line): (frozenset(), ())})
                 for k in range(1, min(len(fn.params), MAX_PARAMS)):
                     self.seeds[(fn.fid, k)] = src
 
@@ -576,7 +581,7 @@ class Analysis:
         route, api, page = ROUTE_FILE.search(mod.path), API_FILE.search(mod.path), PAGE_FILE.search(mod.path)
         if not (route or api or page):
             return
-        web_params = Value({Source("web", "parametri dell'indirizzo (params)", mod.path, 1): (frozenset(), ())})
+        web_params = Value({Source("web", M_("parametri dell'indirizzo (params)"), mod.path, 1): (frozenset(), ())})
         for st in mod.body:
             found: list[tuple[str, str]] = []
             if st[0] == "exp" and st[2]:
@@ -1684,37 +1689,38 @@ class Walker:
         text = _dotted(node) if node else None
         root = obj_node[2] if obj_node and obj_node[0] == "id" else None
         if name == "process" and key in ("argv", "env", "stdin"):
-            what = {"argv": "argomenti del comando", "env": "variabile d'ambiente", "stdin": "testo in ingresso"}[key]
+            what = {"argv": M_("argomenti del comando"), "env": M_("variabile d'ambiente"),
+                    "stdin": M_("testo in ingresso")}[key]
             return Value(self._src("local", what, line).labels, name=f"process.{key}")
         if name == "process.argv" and key in ("0", "1"):
             return Value()
         if key in LOCATION_ATTRS and name in ("location", "window.location", "document.location"):
-            return self._src("page", f"indirizzo della pagina ({text or 'location.' + key})", line)
+            return self._src("page", M_("indirizzo della pagina ({codice})", codice=text or "location." + key), line)
         if name == "document" and key in DOCUMENT_ATTRS:
-            return self._src("page", f"indirizzo della pagina (document.{key})", line)
+            return self._src("page", M_("indirizzo della pagina ({codice})", codice=f"document.{key}"), line)
         if name == "document" and key == "location":
             return Value(name="location")
         if name in GLOBAL_OBJECTS and key == "name":
-            return self._src("page", "nome della finestra (window.name)", line)
+            return self._src("page", M_("nome della finestra (window.name)"), line)
         request_like = name == REQUEST or (root in ("req", "request") and root in self.params and not owner.cls)
         if request_like and key:
             if key in REQ_ATTRS:
-                return self._src("web", f"richiesta web ({text or 'req.' + key})", line)
+                return self._src("web", M_("richiesta web ({codice})", codice=text or "req." + key), line)
             if key == "request":
                 return Value(name=REQUEST)
         if root in ("ctx", "context") and root in self.params and key and not owner.cls:
             if key == "request" or key == "req":
                 return Value(name=REQUEST)
             if key in KOA_ATTRS and name != "@nextctx":
-                return self._src("web", f"richiesta web ({text or 'ctx.' + key})", line)
+                return self._src("web", M_("richiesta web ({codice})", codice=text or "ctx." + key), line)
         if name == "@nextctx" and key in ("query", "params", "searchParams", "resolvedUrl"):
-            return self._src("web", f"richiesta web ({text or 'context.' + key})", line)
+            return self._src("web", M_("richiesta web ({codice})", codice=text or "context." + key), line)
         if name == "@nextctx" and key == "req":
             return Value(name=REQUEST)
         if name == MSGEVENT and key == "data":
-            return self._src("page", "messaggio da un'altra finestra (postMessage)", line)
+            return self._src("page", M_("messaggio da un'altra finestra (postMessage)"), line)
         if name == "@router" and key in ("query", "asPath"):
-            return self._src("page", f"indirizzo della pagina (router.{key})", line)
+            return self._src("page", M_("indirizzo della pagina ({codice})", codice=f"router.{key}"), line)
         return None
 
     def _src(self, who: str, what: str, line: int) -> Value:
@@ -1953,7 +1959,7 @@ class Walker:
         self.reads.add(("function", fid))
         self.an.want(fid)
         bound = _bind(fn, args, spread_at)
-        step = () if quiet else ((self.mod.path, line, f"passa {fn.to_label}"),)
+        step = () if quiet else ((self.mod.path, line, fn.step_to),)
         for i, v in enumerate(args[:MAX_PARAMS]):
             if i in deferred:
                 continue
@@ -1962,8 +1968,8 @@ class Walker:
                 seed = Value(seed.labels, name=v.name)
             if seed.labels or seed.name:
                 self.an.merge_into(self.an.seeds, (fid, i), seed, ("seed", fid))
-        back = (self.mod.path, line, f"restituito {fn.from_label}")
-        via = (self.mod.path, line, f"{fn.label} li passa alla funzione ricevuta")
+        back = (self.mod.path, line, fn.step_back)
+        via = (self.mod.path, line, fn.step_via)
         summary = fn.summary
         for (param, kind, path, ln), tail in summary.sinks.items():
             for o, (clean, trace) in (bound[param].labels.items() if param in bound else ()):
@@ -2161,14 +2167,14 @@ class Walker:
         if not (c.method == "subscribe" and c.first_text and re.fullmatch(r"[A-Z][A-Z0-9_]+", c.first_text) and (
                 "dispatcher" in padrone or "flux" in padrone)):
             return False
-        c.every({0: self._src("discord", f"evento di Discord {c.first_text}", c.line)}, 1)
+        c.every({0: self._src("discord", M_("evento di Discord {evento}", evento=c.first_text), c.line)}, 1)
         return True
 
     def _cb_discord_api(self, c: _Chiamata) -> bool:
         pos, params = DISCORD_API.get(c.nome, (None, ()))
         if pos is None or len(c.args) <= pos or not c.args[pos].funcs:
             return False
-        src = self._src("discord", f"messaggio di Discord ({c.nome})", c.line)
+        src = self._src("discord", M_("messaggio di Discord ({nome})", nome=c.nome), c.line)
         c.out[pos] = {k: src for k in params}
         return True
 
@@ -2178,28 +2184,28 @@ class Walker:
                 c.oname in ("electron.ipcMain", "ipcMain") or c.root == "ipcMain" or (c.oname or "").endswith(".ipc")
                 or _dotted(c.owner_node or []) in ("webContents.ipc",)):
             return False
-        src = self._src("ipc", f"messaggio dalla finestra sul canale {c.first_text}" if c.first_text
-                        else f"messaggio dalla finestra ({c.method} di ipcMain)", c.line)
+        src = self._src("ipc", M_("messaggio dalla finestra sul canale {canale}", canale=c.first_text) if c.first_text
+                        else M_("messaggio dalla finestra ({metodo} di ipcMain)", metodo=c.method), c.line)
         c.every({0: Value(name=IPCEVENT), **{k: src for k in range(1, MAX_PARAMS)}}, 1)
         return True
 
     def _cb_navigazione(self, c: _Chiamata) -> bool:
         if c.method not in EVENT_METHODS or c.first_text not in NAVIGATION_EVENTS:
             return False
-        c.every({1: self._src("page", f"indirizzo verso cui naviga la pagina ('{c.first_text}')", c.line)}, 1)
+        c.every({1: self._src("page", M_("indirizzo verso cui naviga la pagina ('{evento}')", evento=c.first_text), c.line)}, 1)
         return True
 
     def _cb_apertura(self, c: _Chiamata) -> bool:
         if c.method != "setWindowOpenHandler":
             return False
-        src = self._src("page", "indirizzo che la pagina vuole aprire (setWindowOpenHandler)", c.line)
+        src = self._src("page", M_("indirizzo che la pagina vuole aprire (setWindowOpenHandler)"), c.line)
         c.every({0: Value(src.labels, props={"url": src})})
         return True
 
     def _cb_ipc_message(self, c: _Chiamata) -> bool:
         if c.method not in EVENT_METHODS or c.first_text not in ("ipc-message", "ipc-message-sync"):
             return False
-        src = self._src("ipc", "messaggio dalla finestra (ipc-message)", c.line)
+        src = self._src("ipc", M_("messaggio dalla finestra (ipc-message)"), c.line)
         c.every({0: Value(name=IPCEVENT), 1: Value(), **{k: src for k in range(2, MAX_PARAMS)}}, 1)
         return True
 
@@ -2262,13 +2268,13 @@ class Walker:
     def _cb_rete(self, c: _Chiamata) -> bool:
         if c.full not in ("http.get", "https.get", "http.request", "https.request"):
             return False
-        c.every({0: self._src("net", f"risposta di rete ({c.full})", c.line)})
+        c.every({0: self._src("net", M_("risposta di rete ({codice})", codice=c.full), c.line)})
         return True
 
     def _cb_domanda(self, c: _Chiamata) -> bool:
         if c.method != "question":
             return False
-        c.every({0: self._src("local", "testo scritto dall'utente", c.line)})
+        c.every({0: self._src("local", M_("testo scritto dall'utente"), c.line)})
         return True
 
     # events
@@ -2290,7 +2296,7 @@ class Walker:
         if c.first_text == "request":
             return {0: Value(name=REQUEST), 1: Value(name=RESPONSE)}
         if c.oname == SOCKET:
-            src = self._src("web", f"messaggio ricevuto dal socket ('{c.first_text}')", c.line)
+            src = self._src("web", M_("messaggio ricevuto dal socket ('{evento}')", evento=c.first_text), c.line)
             return {k: src for k in range(MAX_PARAMS - 1)}
         if c.first_text in DATA_EVENTS and c.owner is not None and c.owner.labels:
             return {k: c.owner.plain() for k in range(3)}
@@ -2313,7 +2319,7 @@ class Walker:
         chiamate: list[tuple[str, dict[int, Value]]] = []
         flux = props.get("flux")
         for evento, v in ((flux.props or {}) if flux else {}).items():
-            src = self._src("discord", f"evento di Discord {evento}", line)
+            src = self._src("discord", M_("evento di Discord {evento}", evento=evento), line)
             chiamate += [(fid, {0: src}) for fid in sorted(v.funcs)]
         return chiamate
 
@@ -2322,7 +2328,7 @@ class Walker:
         for nome, params in DISCORD_PLUGIN.items():
             v = props.get(nome)
             if v is not None and params:
-                src = self._src("discord", f"messaggio di Discord ({nome})", line)
+                src = self._src("discord", M_("messaggio di Discord ({nome})", nome=nome), line)
                 chiamate += [(fid, {k: src for k in params}) for fid in sorted(v.funcs)]
         return chiamate
 
@@ -2331,7 +2337,7 @@ class Walker:
         menu = props.get("contextMenus")
         for nome, v in ((menu.props or {}) if menu else {}).items():
             if "message" in nome.lower() or "user" in nome.lower():
-                src = self._src("discord", f"menu del messaggio di Discord ('{nome}')", line)
+                src = self._src("discord", M_("menu del messaggio di Discord ('{nome}')", nome=nome), line)
                 chiamate += [(fid, {1: src}) for fid in sorted(v.funcs)]
         return chiamate
 
@@ -2343,14 +2349,14 @@ class Walker:
         for name, v in (api.props or {}).items():
             for fid in sorted(v.funcs):
                 fn = self.an.functions[fid]
-                src = self._src("ipc", f"funzione {key}.{name} esposta alla pagina dal preload", line)
+                src = self._src("ipc", M_("funzione {nome} esposta alla pagina dal preload", nome=f"{key}.{name}"), line)
                 self.call_function(fid, line, {i: src for i in range(min(len(fn.params), MAX_PARAMS))}, env,
                                    quiet=True)
             if v.props and depth < 2:
                 self._expose(v, f"{key}.{name}", line, env, depth + 1)
         for fid in sorted(api.funcs):
             fn = self.an.functions[fid]
-            src = self._src("ipc", f"funzione {key} esposta alla pagina dal preload", line)
+            src = self._src("ipc", M_("funzione {nome} esposta alla pagina dal preload", nome=key), line)
             self.call_function(fid, line, {i: src for i in range(min(len(fn.params), MAX_PARAMS))}, env, quiet=True)
 
     def library_result(self, e: Node, full: str, method: str | None, owner: Value | None, args: list[Value],
@@ -2362,20 +2368,20 @@ class Walker:
         cb = join(returns.values()) if returns else None
         # data from outside
         if full in NET_CALLS or (e[4] and short in WS_CLIENTS):
-            return self._src("net", f"risposta di rete ({full})", line)
+            return self._src("net", M_("risposta di rete ({codice})", codice=full), line)
         if full in NET_FACTORIES:
             return Value(name=NET_FACTORIES[full])
         if short.split(".")[-1] in ("useSearchParams", "useParams") and (
                 full.startswith(("next", "react-router")) or short in ("useSearchParams", "useParams")):
-            return self._src("page", f"indirizzo della pagina ({short.split('.')[-1]})", line)
+            return self._src("page", M_("indirizzo della pagina ({codice})", codice=short.split(".")[-1]), line)
         if short.split(".")[-1] == "useRouter":
             return Value(name="@router")
         if full in ("next.headers.cookies", "next.headers.headers"):
-            return Value(self._src("web", f"richiesta web ({full.split('.')[-1]}())", line).labels)
+            return Value(self._src("web", M_("richiesta web ({codice})", codice=f"{full.split('.')[-1]}()"), line).labels)
         obj = e[2][2] if e[2] and e[2][0] == "mem" else None
         if owner is not None and method in REQ_METHODS and (owner.name == REQUEST or (
                 obj and obj[0] == "id" and obj[2] in ("req", "request", "ctx") and obj[2] in self.params)):
-            return self._src("web", f"richiesta web ({_dotted(e[2]) or method}())", line)
+            return self._src("web", M_("richiesta web ({codice})", codice=f"{_dotted(e[2]) or method}()"), line)
         if short == "RegExp":
             pattern = _text(e[3][0]) if e[3] else None
             flags = (_text(e[3][1]) or "") if len(e[3]) > 1 else ""
@@ -2603,11 +2609,12 @@ def analyze(files: dict[str, dict], resolver: Resolver | None = None,
     an.run(max_seconds)
     out = []
     for (kind, path, line), (origin, trace) in sorted(an.hits.items()):
-        steps = [(origin.path, origin.line, f"entra: {origin.what}"), *trace, (path, line, "usati qui")]
+        steps = [(origin.path, origin.line, M_("entra: {cosa}", cosa=origin.what)), *trace,
+                 (path, line, M_("usati qui"))]
         paths = {p for p, _, _ in steps}
         out.append(Finding(
             tool="flow-js", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who],
-            category=Category.SECURITY, message=f"Dati esterni ({origin.what}) {MESSAGE[kind]}", path=path,
+            category=Category.SECURITY, message=M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), path=path,
             line=line, cwe=[CWE[kind]], confidence="high" if len(paths) == 1 and not trace else "medium",
             trace=[list(s) for s in steps]))
     return out, an

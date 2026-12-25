@@ -41,7 +41,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 ID = re.compile(r"^[a-z]+\.[a-z_]+$")
 RIGA_COMANDO = re.compile(r"^!?[a-z]+\.[a-z_]+  \S")
@@ -147,7 +147,7 @@ def _f(rule: str, msg: str, path: str | None, sev: Severity = Severity.LOW) -> F
 def controlla_file(root: Path, nome: str) -> list[Finding]:
     agents = root / "AGENTS.md"
     if not agents.is_file():
-        return [_f("guida-agents", "2.18: manca AGENTS.md nella radice, la pagina da cui un'AI comincia", None,
+        return [_f("guida-agents", M_("2.18: manca AGENTS.md nella radice, la pagina da cui un'AI comincia"), None,
                    Severity.MEDIUM)]
     testo = agents.read_text(encoding="utf-8", errors="replace")
     titoli = [t.lower() for t in re.findall(r"^#{2,3}\s+(.+)$", testo, re.M)]
@@ -157,15 +157,15 @@ def controlla_file(root: Path, nome: str) -> list[Finding]:
     if italiano or inglese:
         out += _parti(titoli, PARTI if italiano else PARTI_EN)
         if not re.search(rf"\b{re.escape(nome.upper())}_DATA\b", testo) or "--data" not in testo:
-            out.append(_f("guida-agents", f"2.18: AGENTS.md deve dire dove sta lo stato, con --data e "
-                          f"{nome.upper()}_DATA", "AGENTS.md"))
+            out.append(_f("guida-agents", M_("2.18: AGENTS.md deve dire dove sta lo stato, con --data e {variabile}",
+                                             variabile=f"{nome.upper()}_DATA"), "AGENTS.md"))
     if not all(v in testo for v in ("commands", "describe")) or not ("status" in testo or "stato" in testo):
-        out.append(_f("guida-agents", "2.18: AGENTS.md deve dire di cominciare da status (stato nella v7), poi "
-                      "commands, poi describe", "AGENTS.md"))
+        out.append(_f("guida-agents", M_("2.18: AGENTS.md deve dire di cominciare da status (stato nella v7), poi "
+                                         "commands, poi describe"), "AGENTS.md"))
     for altro in ("CLAUDE.md", "README.md"):
         p = root / altro
         if not p.is_file() or "AGENTS.md" not in p.read_text(encoding="utf-8", errors="replace"):
-            out.append(_f("guida-rimandi", f"2.18: {altro} deve avere una riga che rimanda ad AGENTS.md",
+            out.append(_f("guida-rimandi", M_("2.18: {file} deve avere una riga che rimanda ad AGENTS.md", file=altro),
                           altro if p.is_file() else None))
     return out
 
@@ -176,9 +176,11 @@ def _parti(titoli: list[str], parti=PARTI) -> list[Finding]:
         trovati = [i for i, t in enumerate(titoli) if re.search(schema, t)]
         dopo = [i for i in trovati if i > pos]
         if not trovati:
-            out.append(_f("guida-agents", f"2.18: AGENTS.md non ha la parte «{nome_parte}»", "AGENTS.md"))
+            out.append(_f("guida-agents", M_("2.18: AGENTS.md non ha la parte «{parte}»", parte=nome_parte),
+                          "AGENTS.md"))
         elif not dopo:
-            out.append(_f("guida-agents", f"2.18: in AGENTS.md la parte «{nome_parte}» e' fuori ordine", "AGENTS.md"))
+            out.append(_f("guida-agents", M_("2.18: in AGENTS.md la parte «{parte}» e' fuori ordine",
+                                             parte=nome_parte), "AGENTS.md"))
         else:
             pos = dopo[0]
     return out
@@ -189,29 +191,31 @@ def controlla_lanciatori(root: Path, nome: str, ctx: ProjectContext) -> list[Fin
     cmd, sh = root / f"{nome}.cmd", root / f"{nome}.sh"
     for p in (cmd, sh):
         if not p.is_file():
-            out.append(_f("guida-lanciatori", f"2.16: manca il lanciatore {p.name}", None, Severity.MEDIUM))
+            out.append(_f("guida-lanciatori", M_("2.16: manca il lanciatore {nome}", nome=p.name), None,
+                          Severity.MEDIUM))
     if cmd.is_file():
         t = cmd.read_text(encoding="utf-8", errors="replace")
         python = "python" in t.lower()
         if "%*" not in t or (python and f"{nome.upper()}_PYTHON" not in t.upper()):
-            out.append(_f("guida-lanciatori", f"2.16: {cmd.name} deve passare %*"
-                          + (f" e accettare {nome.upper()}_PYTHON" if python else ""), cmd.name))
+            out.append(_f("guida-lanciatori", M_("2.16: {nome} deve passare %* e accettare {variabile}", nome=cmd.name,
+                                                 variabile=f"{nome.upper()}_PYTHON") if python
+                          else M_("2.16: {nome} deve passare %*", nome=cmd.name), cmd.name))
     if sh.is_file():
         raw = sh.read_bytes()
         if not raw.startswith(b"#!/bin/sh") or b"\r" in raw or b'"$@"' not in raw:
-            out.append(_f("guida-lanciatori", f"2.16: {sh.name} deve cominciare con #!/bin/sh, avere a capo LF e "
-                          "passare \"$@\"", sh.name))
+            out.append(_f("guida-lanciatori", M_("2.16: {nome} deve cominciare con #!/bin/sh, avere a capo LF e "
+                                                 "passare \"$@\"", nome=sh.name), sh.name))
     attr = root / ".gitattributes"
     righe = attr.read_text(encoding="utf-8", errors="replace") if attr.is_file() else ""
     if "*.cmd text eol=crlf" not in righe or "*.sh text eol=lf" not in righe:
-        out.append(_f("guida-lanciatori", "2.16: .gitattributes deve avere «*.cmd text eol=crlf» e «*.sh text eol=lf»",
-                      ".gitattributes" if attr.is_file() else None))
+        out.append(_f("guida-lanciatori", M_("2.16: .gitattributes deve avere «*.cmd text eol=crlf» e «*.sh text "
+                                             "eol=lf»"), ".gitattributes" if attr.is_file() else None))
     git = which("git")
     if sh.is_file() and ctx.is_git_repo and git:
         res = run([git, "ls-files", "-s", sh.name], cwd=root, timeout=60)
         if res.returncode == 0 and res.stdout and not res.stdout.startswith("100755"):
-            out.append(_f("guida-lanciatori", f"2.16: {sh.name} non e' eseguibile in git: git update-index --chmod=+x "
-                          f"{sh.name}", sh.name))
+            out.append(_f("guida-lanciatori", M_("2.16: {nome} non e' eseguibile in git: git update-index --chmod=+x "
+                                                 "{nome}", nome=sh.name), sh.name))
     return out
 
 
@@ -337,15 +341,17 @@ def controlla_terminale(t: Terminale) -> tuple[list[Finding], int]:
     k = Controlli(t)
     c, o, e = t("commands", dati=False)
     righe = o.strip().splitlines()
-    if not k.ok(c == 0 and righe, "guida-commands", f"2.10: «{t.nome} commands» non risponde (uscita {c}): "
-                f"{_ultima(e)[:160]}", Severity.HIGH):
+    if not k.ok(c == 0 and righe, "guida-commands", M_("2.10: «{nome} commands» non risponde (uscita {codice}): "
+                                                       "{errore}", nome=t.nome, codice=c, errore=_ultima(e)[:160]),
+                Severity.HIGH):
         return k.problemi, k.fatti
     # v8: «Not commands…»; v7 in italiano: «Non sono comandi…»; altrimenti una v7 in un'altra lingua
     versione = 8 if righe[-1].startswith(TESTI[8]["non_comandi"]) else (
         7 if righe[-1].startswith("Non sono comandi") else None)
     k.versione = versione
     cattive = [r for r in righe[:-1] if not RIGA_COMANDO.match(r)]
-    k.ok(not cattive, "guida-commands", f"2.10: righe di commands non nella forma «<!>id  <sommario>»: {cattive[:2]}")
+    k.ok(not cattive, "guida-commands", M_("2.10: righe di commands non nella forma «<!>id  <sommario>»: {righe}",
+                                           righe=cattive[:2]))
     lista = _commands_json(t, k, righe, versione)
     if lista is None:
         return k.problemi, k.fatti
@@ -357,7 +363,7 @@ def controlla_terminale(t: Terminale) -> tuple[list[Finding], int]:
     else:
         c, o, e = t("exec", "cosa.inventata")
         k.ok(c == 1 and _ultima(e).startswith("cosa.inventata: "), "guida-errori",
-             "2.9 E1: un comando sconosciuto deve dare uscita 1 e un messaggio che comincia col comando")
+             M_("2.9 E1: un comando sconosciuto deve dare uscita 1 e un messaggio che comincia col comando"))
     return k.problemi, k.fatti
 
 
@@ -367,29 +373,30 @@ def _commands_json(t: Terminale, k: Controlli, righe: list[str], versione: int |
         lista = json.loads(o)
     except ValueError:
         lista = None
-    if not k.ok(isinstance(lista, list) and lista, "guida-json", "2.10: commands --json non da' una lista JSON"):
+    if not k.ok(isinstance(lista, list) and lista, "guida-json", M_("2.10: commands --json non da' una lista JSON")):
         return None
-    k.ok("\n" not in o.strip(), "guida-json", "2.24.74: le uscite --json devono stare su una riga")
+    k.ok("\n" not in o.strip(), "guida-json", M_("2.24.74: le uscite --json devono stare su una riga"))
     ids = [str(x.get("id")) for x in lista]
     k.ok(all(ID.match(i) for i in ids), "guida-nomi",
-         f"2.2: nomi non nella forma area.azione: {[i for i in ids if not ID.match(i)][:3]}")
+         M_("2.2: nomi non nella forma area.azione: {nomi}", nomi=[i for i in ids if not ID.match(i)][:3]))
     if versione:
         v = TESTI[versione]
         chiavi = v["chiavi"]
         senza = [x.get("id") for x in lista if not chiavi <= set(x)]
-        k.ok(not senza, "guida-json", f"2.10: in commands --json mancano chiavi ({', '.join(sorted(chiavi))}) "
-             f"in: {senza[:3]}")
+        k.ok(not senza, "guida-json", M_("2.10: in commands --json mancano chiavi ({chiavi}) in: {comandi}",
+                                         chiavi=", ".join(sorted(chiavi)), comandi=senza[:3]))
         P, E, O = v["params"], v["example"], v["required"]
         monchi = [x["id"] for x in lista if isinstance(x.get(P), dict) and isinstance(x.get(E), dict)
                   and any(isinstance(s, dict) and s.get(O) and n not in x[E] for n, s in x[P].items())]
-        k.ok(not monchi, "guida-esempi", f"2.3: esempi senza tutti i parametri obbligatori: {monchi[:3]}")
+        k.ok(not monchi, "guida-esempi", M_("2.3: esempi senza tutti i parametri obbligatori: {comandi}",
+                                            comandi=monchi[:3]))
         irreversibili = {x["id"] for x in lista if x.get(v["irreversible"])}
         k.ok(irreversibili == {r[1:].split("  ")[0] for r in righe if r.startswith("!")}, "guida-commands",
-             "2.7: i comandi con ! in commands devono essere quelli irreversibili")
+             M_("2.7: i comandi con ! in commands devono essere quelli irreversibili"))
         aree = {i.split(".")[0] for i in ids}
         imp, elenco, leggi_ = v["settings"], v["list"], v["read"]
         if imp in aree:
-            k.ok(f"{imp}.{leggi_}" in ids, "guida-letture", f"2.2: manca {imp}.{leggi_}")
+            k.ok(f"{imp}.{leggi_}" in ids, "guida-letture", M_("2.2: manca {comando}", comando=f"{imp}.{leggi_}"))
         per_id = {str(x.get("id")): x for x in lista}
         # v8, regola 146: le aree con id sono quelle che status conta (si controllano dopo, in _letture_v8);
         # le altre aree possono essere cose sole con il solo .read. Nella v7 si deduce dai parametri di .leggi.
@@ -403,7 +410,7 @@ def _commands_json(t: Terminale, k: Controlli, righe: list[str], versione: int |
             propria = [x for x in rif if x in TIPI or _stessa_area(str(x), area)]
             if propria:
                 k.ok(f"{area}.{elenco}" in ids, "guida-letture",
-                     f"2.2: c'e' {area}.{leggi_} ma manca {area}.{elenco}")
+                     M_("2.2: c'e' {lettura} ma manca {elenco}", lettura=f"{area}.{leggi_}", elenco=f"{area}.{elenco}"))
     return lista
 
 
@@ -411,8 +418,8 @@ def _letture_v8(k: Controlli, ids: set[str]) -> None:
     """Regola 146 della v8: ogni area contata da status ha <area>.list e <area>.read."""
     for area in k.aree_stato or []:
         manca = [f"{area}.{a}" for a in ("list", "read") if f"{area}.{a}" not in ids]
-        k.ok(not manca, "guida-letture", f"2.2/146: status conta l'area {area}, che deve avere list e read: "
-             f"manca {', '.join(manca)}")
+        k.ok(not manca, "guida-letture", M_("2.2/146: status conta l'area {area}, che deve avere list e read: manca "
+                                            "{comandi}", area=area, comandi=", ".join(manca)))
 
 
 def _stessa_area(tipo: str, area: str) -> bool:
@@ -431,38 +438,42 @@ def _stato(t: Terminale, k: Controlli, versione: int | None) -> bool:
         if motore_spento(t.nome, c2, e2):
             c, o, e = c2, o2, e2
     if motore_spento(t.nome, c, e):
-        k.problemi.append(_f("guida-motore", f"2.20: {st}, {st} --json e inspect non controllati: il programma ha "
-                             "un motore e risponde che e' spento; da ricontrollare con il motore acceso",
-                             t.lanciatore.name, Severity.INFO))
+        k.problemi.append(_f("guida-motore", M_("2.20: {verbo}, {verbo} --json e inspect non controllati: il "
+                                                "programma ha un motore e risponde che e' spento; da ricontrollare con "
+                                                "il motore acceso", verbo=st), t.lanciatore.name, Severity.INFO))
         c, o, e = t(ev)
-        k.ok(c == 0 and o.strip() == "", "guida-eventi", f"2.24.19: {ev} su dati vuoti: nessuna riga, uscita 0")
+        k.ok(c == 0 and o.strip() == "", "guida-eventi", M_("2.24.19: {verbo} su dati vuoti: nessuna riga, uscita 0",
+                                                            verbo=ev))
         return False
     rs = o.strip().splitlines()
     k.ok(c == 0 and 0 < len(rs) <= 10 and rs[0].startswith(f"{t.nome} "), "guida-stato",
-         f"2.12: {st} deve dare al massimo 10 righe, la prima «{t.nome} <versione>»", Severity.MEDIUM)
+         M_("2.12: {verbo} deve dare al massimo 10 righe, la prima «{nome} <versione>»", verbo=st, nome=t.nome),
+         Severity.MEDIUM)
     if versione:
         k.ok(bool(rs) and re.fullmatch(v["ultimo"], rs[-1]), "guida-stato",
-             f"2.12: l'ultima riga di {st} deve essere «{v['ultimo_testo']}»")
+             M_("2.12: l'ultima riga di {verbo} deve essere «{riga}»", verbo=st, riga=v["ultimo_testo"]))
         c, o, e = t(st, "--json")
         try:
             chiavi = list(json.loads(o))
         except (ValueError, TypeError):
             chiavi = []
-        k.ok(chiavi == v["stato_json"], "guida-json", f"2.24.18: {st} --json deve avere le chiavi "
-             f"{', '.join(v['stato_json'])}")
+        k.ok(chiavi == v["stato_json"], "guida-json", M_("2.24.18: {verbo} --json deve avere le chiavi {chiavi}",
+                                                         verbo=st, chiavi=", ".join(v["stato_json"])))
         try:
             aree = json.loads(o).get("areas" if versione == 8 else "aree")
         except (ValueError, TypeError, AttributeError):
             aree = None
         k.aree_stato = list(aree) if isinstance(aree, dict) else None
     c, o, e = t(ev)
-    k.ok(c == 0 and o.strip() == "", "guida-eventi", f"2.24.19: {ev} su dati vuoti: nessuna riga, uscita 0")
+    k.ok(c == 0 and o.strip() == "", "guida-eventi", M_("2.24.19: {verbo} su dati vuoti: nessuna riga, uscita 0",
+                                                        verbo=ev))
     c, o, e = t("inspect")
     try:
         radice = json.loads(o)
     except ValueError:
         radice = None
-    k.ok(c == 0 and isinstance(radice, dict), "guida-inspect", "2.16: inspect senza percorso deve dare tutto lo stato")
+    k.ok(c == 0 and isinstance(radice, dict), "guida-inspect",
+         M_("2.16: inspect senza percorso deve dare tutto lo stato"))
     return True
 
 
@@ -470,7 +481,7 @@ def _testi_esatti(t: Terminale, k: Controlli, lista: list[dict], righe: list[str
                   versione: int) -> None:
     v = TESTI[versione]
     k.ok(righe[-1].startswith(v["non_comandi"]), "guida-commands",
-         f"2.10: l'ultima riga di commands deve essere «{v['non_comandi']}…»")
+         M_("2.10: l'ultima riga di commands deve essere «{inizio}…»", inizio=v["non_comandi"]))
     male = []
     for x in lista[:60]:
         c, o, e = t("describe", x["id"], dati=False)
@@ -480,14 +491,15 @@ def _testi_esatti(t: Terminale, k: Controlli, lista: list[dict], righe: list[str
                 or (v["annulla"] in rr) != bool(x.get(v["irreversible"]))
                 or any(r != r.rstrip() for r in rr)):
             male.append(x["id"])
-    k.ok(not male, "guida-describe", f"2.10/2.24.5: describe non nella forma attesa per: {male[:3]}")
+    k.ok(not male, "guida-describe", M_("2.10/2.24.5: describe non nella forma attesa per: {comandi}",
+                                        comandi=male[:3]))
     c, o, e = t("exec", "cosa.inventata")
     k.ok(c == 1 and _ultima(e) == v["e1"], "guida-errori",
-         f"2.9 E1: atteso «{v['e1']}», dato {_ultima(e)[:120]!r}")
+         M_("2.9 E1: atteso «{atteso}», dato {dato!r}", atteso=v["e1"], dato=_ultima(e)[:120]))
     c, o, e = t("verbo_inventato")
     k.ok(c == 1 and e8_ok(t.nome, _ultima(e), versione), "guida-errori",
-         f"2.9 E8: atteso «{t.nome}: <cosa non va>; {uso(t.nome, versione)}» (dopo, solo altri verbi come "
-         f"«| py <file|->»), dato {_ultima(e)[:160]!r}")
+         M_("2.9 E8: atteso «{nome}: <cosa non va>; {uso}» (dopo, solo altri verbi come «| py <file|->»), dato "
+            "{dato!r}", nome=t.nome, uso=uso(t.nome, versione), dato=_ultima(e)[:160]))
     c, o, e = t("--json", "verbo_inventato")
     try:
         err = json.loads(_ultima(e))
@@ -495,13 +507,14 @@ def _testi_esatti(t: Terminale, k: Controlli, lista: list[dict], righe: list[str
         err = {}
     chiavi_err = v["errore_json"]
     k.ok(c == 1 and isinstance(err, dict) and set(err) == chiavi_err and err.get("ok") is False, "guida-json",
-         f"2.9: con --json l'errore va su stderr come {{{', '.join(sorted(chiavi_err))}}}")
+         M_("2.9: con --json l'errore va su stderr come {{{chiavi}}}", chiavi=", ".join(sorted(chiavi_err))))
     if acceso:
         c, o, e = t("inspect", "cosa_che_non_c_e")
-        k.ok(c == 1 and _ultima(e).startswith(v["e9"]), "guida-errori", "2.9 E9: inspect di un percorso sbagliato")
+        k.ok(c == 1 and _ultima(e).startswith(v["e9"]), "guida-errori",
+             M_("2.9 E9: inspect di un percorso sbagliato"))
     c, o, e = t(v["status"], v["after"], "1")
     k.ok(c == 1 and v["non_vale"] in _ultima(e), "guida-errori",
-         f"2.24.3: un'opzione al posto sbagliato e' E8 «<opzione>{v['non_vale']}<verbo>»")
+         M_("2.24.3: un'opzione al posto sbagliato e' E8 «<opzione>{non_vale}<verbo>»", non_vale=v["non_vale"]))
     _parametri(t, k, lista, versione)
 
 
@@ -521,10 +534,11 @@ def _parametri(t: Terminale, k: Controlli, lista: list[dict], versione: int = 7)
             dati = False  # 2.20: il motore usa la sua cartella; con --dry-run non si scrive niente
             c, o, e = t("exec", cid, "--dry-run", dati=False)
         k.ok(c == 1 and re.fullmatch(re.escape(cid) + v["e3"], _ultima(e)), "guida-errori",
-             f"2.9 E3: {cid} senza parametri obbligatori, dato {_ultima(e)[:120]!r}")
+             M_("2.9 E3: {comando} senza parametri obbligatori, dato {dato!r}", comando=cid, dato=_ultima(e)[:120]))
         c, o, e = t("exec", cid, "parametro_inventato=1", "--dry-run", dati=dati)
         k.ok(c == 1 and _ultima(e).startswith(cid + v["e2"]),
-             "guida-errori", f"2.9 E2: {cid} con un parametro sconosciuto, dato {_ultima(e)[:120]!r}")
+             "guida-errori", M_("2.9 E2: {comando} con un parametro sconosciuto, dato {dato!r}", comando=cid,
+                                dato=_ultima(e)[:120]))
         return
 
 
@@ -545,8 +559,9 @@ def ufficiale_di_the_command(root: Path, nome: str, timeout: int) -> tuple[list[
             out.append(_f("guida-v8", f"{testo}" + (f": {perche[:200]}" if perche else ""), "conformance.json"))
     sintesi = next((r.strip() for r in reversed(righe) if re.fullmatch(r"\s*\d+/\d+ OK\s*", r)), None)
     if sintesi is None:
-        return [_f("guida-v8", f"il controllo di THE COMMAND non ha finito (uscita {res.returncode}): "
-                   f"{_ultima(res.stderr)[:200]}", "conformance.json", Severity.MEDIUM)], "non finito"
+        return [_f("guida-v8", M_("il controllo di THE COMMAND non ha finito (uscita {codice}): {errore}",
+                                  codice=res.returncode, errore=_ultima(res.stderr)[:200]), "conformance.json",
+                   Severity.MEDIUM)], "non finito"
     return out, sintesi
 
 
@@ -570,7 +585,7 @@ class Guida(Tool):
         nome = nomi[0] if nomi else None
         out = controlla_file(ctx.root, nome or "programma")
         if not nome:
-            out.append(_f("guida-lanciatori", "2.16: nessun lanciatore <nome>.cmd / <nome>.sh nella radice", None,
+            out.append(_f("guida-lanciatori", M_("2.16: nessun lanciatore <nome>.cmd / <nome>.sh nella radice"), None,
                           Severity.MEDIUM))
             return out, tr("solo i file: nessun lanciatore da provare")
         out += controlla_lanciatori(ctx.root, nome, ctx)
@@ -592,8 +607,8 @@ class Guida(Tool):
             try:
                 trovati, fatti = controlla_terminale(t)
             except subprocess.SubprocessError as exc:
-                trovati, fatti = [_f("guida-commands", f"il lanciatore non parte: {exc}", t.lanciatore.name,
-                                     Severity.HIGH)], 0
+                trovati, fatti = [_f("guida-commands", M_("il lanciatore non parte: {errore}", errore=exc),
+                                     t.lanciatore.name, Severity.HIGH)], 0
             finally:
                 t.ferma_motore()
         finally:

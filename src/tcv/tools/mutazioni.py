@@ -27,7 +27,7 @@ from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.complexity import function_spans
 from tcv.tools.tests_runner import project_python
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _SOPRAVVISSUTA = 0          # mutmut: i collaudi passano con la mutazione
 _UCCISA = {1, 3}
@@ -172,7 +172,8 @@ class Mutazioni(Tool):
                 except OSError:
                     testo = ""
                 spans[rel] = {n: riga for n, riga, _f, _c in function_spans(testo)}
-            out.append(self._risultato(rel, spans[rel].get(funzione), quante, f"in '{funzione}'"))
+            dove = M_("in '{funzione}'", funzione=funzione)
+            out.append(self._risultato(rel, spans[rel].get(funzione), quante, dove))
         return out, self._punteggio("mutmut", uccise, totale)
 
     def _stryker(self, ctx: ProjectContext, cfg: Config, copia: Path):
@@ -191,16 +192,16 @@ class Mutazioni(Tool):
             rel = _relativo(percorso, copia)
             numeri = sorted(set(numeri))
             elenco = ", ".join(map(str, numeri[:8])) + (" ..." if len(numeri) > 8 else "")
-            out.append(self._risultato(rel, numeri[0] or None, len(numeri), f"(righe {elenco})"))
+            out.append(self._risultato(rel, numeri[0] or None, len(numeri), M_("(righe {righe})", righe=elenco)))
         return out, self._punteggio("Stryker", uccise, totale)
 
     @staticmethod
     def _risultato(rel: str, riga: int | None, quante: int, dove: str) -> Finding:
-        cosa = "una mutazione sopravvissuta" if quante == 1 else f"{quante} mutazioni sopravvissute"
+        cosa = M_("una mutazione sopravvissuta") if quante == 1 else M_("{n} mutazioni sopravvissute", n=quante)
         return Finding(tool="mutazioni", rule_id="mutazione-sopravvissuta", category=Category.QUALITY,
                        severity=Severity.LOW, path=rel, line=riga,
-                       message=f"{cosa} {dove}: il codice e' stato cambiato e i collaudi sono passati lo stesso; un "
-                               "errore vero in quel punto non lo troverebbe nessuno")
+                       message=M_("{cosa} {dove}: il codice e' stato cambiato e i collaudi sono passati lo stesso; un "
+                                  "errore vero in quel punto non lo troverebbe nessuno", cosa=cosa, dove=dove))
 
     @staticmethod
     def _punteggio(chi: str, uccise: int, totale: int) -> str:

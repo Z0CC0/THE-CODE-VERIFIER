@@ -15,7 +15,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MIN_TOKEN = 100
 
@@ -30,11 +30,13 @@ def parse_jscpd(testo: str, ctx: ProjectContext) -> list[Finding]:
         a, b = d.get("firstFile") or {}, d.get("secondFile") or {}
         righe = int(d.get("lines") or 0)
         pa, pb = ctx.rel(str(ctx.root / str(a.get("name", "")))), ctx.rel(str(ctx.root / str(b.get("name", ""))))
-        dove = f"{pb}:{b.get('start')}-{b.get('end')}" if pb != pa else f"righe {b.get('start')}-{b.get('end')}"
+        dove = (f"{pb}:{b.get('start')}-{b.get('end')}" if pb != pa
+                else M_("righe {inizio}-{fine}", inizio=b.get("start"), fine=b.get("end")))
         out.append(Finding(tool="jscpd", rule_id="codice-duplicato", category=Category.QUALITY,
                            severity=Severity.LOW if righe >= 40 else Severity.INFO, path=pa, line=a.get("start"),
-                           message=f"{righe} righe ({d.get('format')}) copiate uguali in {dove}: una correzione "
-                                   "fatta in un punto va fatta anche nell'altro; meglio una funzione sola"))
+                           message=M_("{n} righe ({formato}) copiate uguali in {dove}: una correzione fatta in un "
+                                      "punto va fatta anche nell'altro; meglio una funzione sola", n=righe,
+                                      formato=d.get("format"), dove=dove)))
     return out
 
 

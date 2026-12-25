@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path, PurePosixPath
 
 from tcv.context import ProjectContext
-from tcv.lingua import tr
+from tcv.lingua import M_, tr, unisci
 
 from tcv.models import Category, Finding, Severity, Status
 
@@ -67,11 +67,11 @@ def segna_esposizione(findings: list[Finding], ctx: ProjectContext) -> None:
             continue
         f.esposizione = esposizione_file(ctx, f.path, cache)
         if f.esposizione == "rete":
-            f.notes.append(tr("Esposizione: il file risponde alla rete (server, route, richieste): pesa una volta e "
-                              "mezza"))
+            f.nota(M_("Esposizione: il file risponde alla rete (server, route, richieste): pesa una volta e "
+                      "mezza"))
         elif f.esposizione == "sviluppo":
-            f.notes.append(tr("Esposizione: script di sviluppo (gira sul PC di chi sviluppa, con i suoi dati): pesa la "
-                              "meta'"))
+            f.nota(M_("Esposizione: script di sviluppo (gira sul PC di chi sviluppa, con i suoi dati): pesa la "
+                      "meta'"))
 
 
 # ------------------------------------------------------------------ codice morto
@@ -123,8 +123,8 @@ def segna_codice_morto(findings: list[Finding], ctx: ProjectContext) -> None:
         for a, b, nome in intervalli.get(f.path, []):
             if a <= f.line <= b:
                 f.codice_morto = True
-                f.notes.append(tr("Codice morto: si trova in {nome}, che nessuno chiama (vulture, e il nome non compare "
-                                  "in nessun altro file): segnalato, ma non conta finche' resta inutilizzato", nome=nome))
+                f.nota(M_("Codice morto: si trova in {nome}, che nessuno chiama (vulture, e il nome non compare "
+                          "in nessun altro file): segnalato, ma non conta finche' resta inutilizzato", nome=nome))
                 break
 
 
@@ -143,38 +143,39 @@ def calcola_fiducia(findings: list[Finding]) -> None:
         perche = []
         if f.review and f.review.get("verdict") == "confirmed":
             punti += 3
-            perche.append(tr("confermato in revisione"))
+            perche.append(M_("confermato in revisione"))
         elif f.review and f.review.get("verdict") == "uncertain":
             punti -= 1
-            perche.append(tr("incerto in revisione"))
+            perche.append(M_("incerto in revisione"))
         if f.also_reported_by:
             punti += min(len(f.also_reported_by), 2)
-            perche.append(tr("segnalato anche da {strumenti}", strumenti=", ".join(f.also_reported_by)))
+            perche.append(M_("segnalato anche da {strumenti}", strumenti=", ".join(f.also_reported_by)))
         if f.trace:
             punti += 1
-            perche.append(tr("c'e' il percorso dei dati"))
+            perche.append(M_("c'e' il percorso dei dati"))
         if f.category is Category.DEPENDENCY and f.package:
             punti += 1
-            perche.append(tr("avviso pubblicato per quella versione"))
+            perche.append(M_("avviso pubblicato per quella versione"))
         conf = (f.confidence or "").lower()
         if conf == "high":
             punti += 1
         elif conf == "low":
             punti -= 1
-            perche.append(tr("lo strumento stesso e' poco sicuro"))
+            perche.append(M_("lo strumento stesso e' poco sicuro"))
         nome = f.rule_id.rsplit(".", 1)[-1]
         if (f.rule_id in _RUMOROSE or nome in _RUMOROSE) and not f.also_reported_by:
             punti -= 1
-            perche.append(tr("regola che segnala un uso, non un difetto"))
+            perche.append(M_("regola che segnala un uso, non un difetto"))
         if f.original_severity is not None and f.original_severity.rank > f.severity.rank:
             punti -= 1
-            perche.append(tr("gravita' gia' ridotta dal contesto"))
+            perche.append(M_("gravita' gia' ridotta dal contesto"))
         if any(n.startswith(("Probabile falso positivo", tr("Probabile falso positivo"))) for n in f.notes):
             punti -= 2
         f.fiducia = "alta" if punti >= 2 else ("bassa" if punti <= -1 else "media")
         if perche and f.fiducia != "media":
-            etichetta = tr("Fiducia alta: {motivi}") if f.fiducia == "alta" else tr("Fiducia bassa: {motivi}")
-            f.notes.append(etichetta.format(motivi="; ".join(perche)))
+            motivi = unisci("; ", perche)
+            f.nota(M_("Fiducia alta: {motivi}", motivi=motivi) if f.fiducia == "alta"
+                   else M_("Fiducia bassa: {motivi}", motivi=motivi))
 
 
 # ------------------------------------------------------------------ verdetti condivisi
@@ -235,9 +236,9 @@ def applica_condivisi(findings: list[Finding], src, progetto: str) -> int:
         if not v or (v["progetto"] == progetto and v["file"] == f.path):
             continue
         dove = v["file"] if v["progetto"] == progetto else f"{v['progetto']}/{v['file']}"
-        f.notes.append(tr("Probabile falso positivo: lo stesso codice e' stato giudicato falso positivo in {dove} "
-                          "({motivo})", dove=dove, motivo=v["motivo"]))
+        f.nota(M_("Probabile falso positivo: lo stesso codice e' stato giudicato falso positivo in {dove} "
+                  "({motivo})", dove=dove, motivo=v["motivo"]))
         if f.severity is not Severity.INFO:
-            f.downgrade(tr("stesso codice gia' giudicato falso positivo"))
+            f.downgrade(M_("stesso codice gia' giudicato falso positivo"))
         segnati += 1
     return segnati

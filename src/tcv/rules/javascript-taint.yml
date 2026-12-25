@@ -14,6 +14,7 @@ rules:
       Dati esterni arrivano a un comando di shell: chi li controlla puo' eseguire
       comandi. Usare execFile/spawn con una lista di argomenti, senza shell.
     metadata:
+      message_en: "External data reaches a shell command: whoever controls it can run commands. Use execFile/spawn with a list of arguments, without a shell."
       category: security
       cwe: ["CWE-78: OS Command Injection"]
       confidence: MEDIUM
@@ -86,6 +87,7 @@ rules:
       Dati esterni vengono eseguiti come codice (eval, new Function, vm):
       chi li controlla puo' fare qualunque cosa.
     metadata:
+      message_en: "External data is executed as code (eval, new Function, vm): whoever controls it can do anything."
       category: security
       cwe: ["CWE-94: Code Injection"]
       confidence: MEDIUM
@@ -112,6 +114,7 @@ rules:
       Dati esterni finiscono nel TESTO di una query SQL. Passarli come
       parametri (?, $1 o :nome) invece di comporli nella stringa.
     metadata:
+      message_en: "External data ends up in the TEXT of an SQL query. Pass it as parameters (?, $1 or :name) instead of building the string."
       category: security
       cwe: ["CWE-89: SQL Injection"]
       confidence: MEDIUM
@@ -138,6 +141,7 @@ rules:
       Dati esterni diventano un percorso di file: con ../ si esce dalla cartella
       prevista. Controllare il percorso risolto (path.resolve) prima di usarlo.
     metadata:
+      message_en: "External data becomes a file path: with ../ it can leave the intended folder. Check the resolved path (path.resolve) before using it."
       category: security
       cwe: ["CWE-22: Path Traversal"]
       confidence: MEDIUM
@@ -169,6 +173,7 @@ rules:
       dangerouslySetInnerHTML): possono eseguire script nel browser di chi la apre.
       Usare textContent o ripulire l'HTML (DOMPurify.sanitize).
     metadata:
+      message_en: "External data goes into the page HTML (innerHTML, document.write, dangerouslySetInnerHTML): it can run scripts in the browser of whoever opens it. Use textContent or sanitize the HTML (DOMPurify.sanitize)."
       category: security
       cwe: ["CWE-79: Cross-site Scripting"]
       confidence: MEDIUM
@@ -201,6 +206,7 @@ rules:
       essere usato per portare le persone su pagine di phishing. Accettare solo
       percorsi interni o un elenco di indirizzi.
     metadata:
+      message_en: "External data decides where the user is sent (redirect): the site can be used to lead people to phishing pages. Accept only internal paths or a list of known addresses."
       category: security
       cwe: ["CWE-601: Open Redirect"]
       confidence: MEDIUM
@@ -222,6 +228,7 @@ rules:
       Dati esterni decidono l'indirizzo che il server contatta: puo' essere usato
       per raggiungere la rete interna o i metadati del cloud (SSRF).
     metadata:
+      message_en: "External data decides the address the server contacts: it can be used to reach the internal network or the cloud metadata (SSRF)."
       category: security
       cwe: ["CWE-918: Server-Side Request Forgery"]
       confidence: MEDIUM

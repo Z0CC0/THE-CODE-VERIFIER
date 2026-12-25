@@ -31,7 +31,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MAX_ROUNDS = 12
 MAX_TRACE = 12
@@ -60,19 +60,20 @@ SEVERITY = {
 CWE = {"shell": "CWE-78", "code": "CWE-94", "deserialization": "CWE-502", "sql": "CWE-89",
        "path": "CWE-22", "url": "CWE-918", "redirect": "CWE-601", "html": "CWE-79"}
 MESSAGE = {
-    "shell": "arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare una lista di "
-             "argomenti senza shell=True, oppure shlex.quote",
-    "code": "vengono eseguiti come codice Python: chi li controlla puo' fare qualunque cosa",
-    "deserialization": "vengono ricostruiti con un formato che esegue codice: usare JSON o yaml.safe_load",
-    "sql": "finiscono nel testo di una query SQL: passarli come parametri (? oppure %s)",
-    "path": "diventano un percorso di file: con ../ si esce dalla cartella prevista. Controllare con "
-            "is_relative_to dopo resolve()",
-    "url": "decidono l'indirizzo da contattare: il server puo' essere usato per raggiungere la rete interna",
-    "redirect": "decidono dove viene mandato l'utente (redirect aperto): un link al sito porta le persone su una "
-                "pagina di phishing. Accettare solo percorsi interni (una sola / iniziale) o un elenco di indirizzi",
-    "html": "finiscono in una pagina HTML senza escape (XSS): chi li controlla ci mette uno script che gira nel "
-            "browser di chi apre la pagina, con i suoi cookie. Usare un template con l'escape automatico, oppure "
-            "html.escape o markupsafe.escape sul valore",
+    "shell": M_("arrivano a un comando di sistema: chi li controlla puo' eseguire comandi. Usare una lista di "
+                "argomenti senza shell=True, oppure shlex.quote"),
+    "code": M_("vengono eseguiti come codice Python: chi li controlla puo' fare qualunque cosa"),
+    "deserialization": M_("vengono ricostruiti con un formato che esegue codice: usare JSON o yaml.safe_load"),
+    "sql": M_("finiscono nel testo di una query SQL: passarli come parametri (? oppure %s)"),
+    "path": M_("diventano un percorso di file: con ../ si esce dalla cartella prevista. Controllare con "
+               "is_relative_to dopo resolve()"),
+    "url": M_("decidono l'indirizzo da contattare: il server puo' essere usato per raggiungere la rete interna"),
+    "redirect": M_("decidono dove viene mandato l'utente (redirect aperto): un link al sito porta le persone su una "
+                   "pagina di phishing. Accettare solo percorsi interni (una sola / iniziale) o un elenco di "
+                   "indirizzi"),
+    "html": M_("finiscono in una pagina HTML senza escape (XSS): chi li controlla ci mette uno script che gira nel "
+               "browser di chi apre la pagina, con i suoi cookie. Usare un template con l'escape automatico, oppure "
+               "html.escape o markupsafe.escape sul valore"),
 }
 
 HTTP = r"(?:requests|httpx)(?:\.(?:Session|session|Client))?\.(?:get|post|put|patch|delete|head|options|request)"
@@ -729,7 +730,7 @@ class Walker:
         clean = kinds or frozenset()
         v = Value({Param(a.arg): (clean, ())}, self.an.class_of(a.annotation, self.mod))
         if from_web:
-            src = Source("web", f"parametro '{a.arg}' della richiesta web", self.mod.path, a.lineno)
+            src = Source("web", M_("parametro '{nome}' della richiesta web", nome=a.arg), self.mod.path, a.lineno)
             v.labels[src] = (clean, ())
         return v
 
@@ -1162,13 +1163,13 @@ class Walker:
     def _attribute_source(self, e: ast.Attribute, full: str | None) -> Value | None:
         """sys.argv, os.environ, request.args, message.text: data from outside."""
         if full in LOCAL_VALUES:
-            what = "argomenti del comando" if full == "sys.argv" else "variabile d'ambiente"
-            return self.source("local", what if full != "sys.stdin" else "testo in ingresso", e)
+            what = M_("argomenti del comando") if full == "sys.argv" else M_("variabile d'ambiente")
+            return self.source("local", what if full != "sys.stdin" else M_("testo in ingresso"), e)
         text = _dotted(e) or ""
         if e.attr in REQUEST_ATTRS and text.split(".")[-2:-1] == ["request"]:
-            return self.source("web", f"richiesta web ({text})", e)
+            return self.source("web", M_("richiesta web ({codice})", codice=text), e)
         if CHAT.search(text):
-            return self.source("web", f"messaggio ricevuto ({text})", e)
+            return self.source("web", M_("messaggio ricevuto ({codice})", codice=text), e)
         return None
 
     def _instance_attribute(self, e: ast.Attribute, base: Value) -> Value:
@@ -1301,13 +1302,13 @@ class Walker:
     def _source_call(self, e: ast.Call, full: str, method: str) -> Value | None:
         """Calls whose result comes from outside: the network, the user, the environment."""
         if NET_CALLS.fullmatch(full):
-            return self.source("net", f"risposta di rete ({full})", e)
+            return self.source("net", M_("risposta di rete ({codice})", codice=full), e)
         if method in RECEIVE:
-            return self.source("net", "dati ricevuti dalla rete", e)
+            return self.source("net", M_("dati ricevuti dalla rete"), e)
         if full in LOCAL_CALLS:
-            return self.source("local", "variabile d'ambiente" if "env" in full else "testo scritto dall'utente", e)
+            return self.source("local", M_("variabile d'ambiente") if "env" in full else M_("testo scritto dall'utente"), e)
         if method in ("parse_args", "parse_known_args"):
-            return self.source("local", "argomenti del comando", e)
+            return self.source("local", M_("argomenti del comando"), e)
         return None
 
     def _mutate(self, func: ast.Attribute, method: str, args: list[Value], kwargs: dict[str | None, Value],
@@ -1334,13 +1335,14 @@ class Walker:
         """Effect of calling a project function, from its summary."""
         self.reads.add(("function", fn.qual))
         bound = _bind(fn, e, args, kwargs)
-        step = (self.mod.path, e.lineno, f"passa a {fn.node.name}()")
+        step = (self.mod.path, e.lineno, M_("passa a {nome}()", nome=fn.node.name))
         for (param, kind, path, line), tail in fn.summary.sinks.items():
             for o, (clean, trace) in (b.labels.items() if (b := _bound(bound, param)) is not None else ()):
                 if kind not in clean:
                     self.sink(o, kind, path, line, _cut((*trace, step, *tail)))
         self._apply_stores(fn, bound, step)
-        out = self.returned(fn.summary.returns, bound, step, (self.mod.path, e.lineno, f"restituito da {fn.node.name}()"))
+        ritorno = (self.mod.path, e.lineno, M_("restituito da {nome}()", nome=fn.node.name))
+        out = self.returned(fn.summary.returns, bound, step, ritorno)
         out.cls = out.cls or self.an.class_of(fn.node.returns, fn.module)
         return out
 
@@ -1792,12 +1794,12 @@ def analyze(sources: dict[str, str]) -> tuple[list[Finding], Analysis]:
     an.run()
     out = []
     for (kind, path, line), (origin, trace) in sorted(an.hits.items()):
-        steps = [(origin.path, origin.line, f"entra: {origin.what}"), *trace, (path, line, "usati qui")]
+        steps = [(origin.path, origin.line, M_("entra: {cosa}", cosa=origin.what)), *trace, (path, line, M_("usati qui"))]
         files = {p for p, _, _ in steps}
         # The message has no line numbers of its own: they are in the trace.
         out.append(Finding(
             tool="flow", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who], category=Category.SECURITY,
-            message=f"Dati esterni ({origin.what}) {MESSAGE[kind]}", path=path, line=line, cwe=[CWE[kind]],
+            message=M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), path=path, line=line, cwe=[CWE[kind]],
             confidence="high" if len(files) == 1 and not trace else "medium",
             trace=[list(s) for s in steps]))
     return out, an

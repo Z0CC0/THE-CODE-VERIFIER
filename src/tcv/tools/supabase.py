@@ -23,7 +23,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MAX_BYTES = 2_000_000
 API_ROLES = {"anon", "public", "authenticated"}
@@ -267,14 +267,15 @@ def _privilegi_predefiniti(rel, st, m, state: SqlState, out) -> bool:
     if "anon" not in {r.strip().strip('"').lower() for r in m.group(1).split(",")}:
         return False
     out.append(_finding(
-        "SB-DB-008", "Privilegi predefiniti concessi ad anon: ogni nuova tabella o funzione sara' "
-        "accessibile senza login finche' RLS non la protegge", Severity.LOW, rel, st.line, cwe=["CWE-276"]))
+        "SB-DB-008", M_("Privilegi predefiniti concessi ad anon: ogni nuova tabella o funzione sara' "
+        "accessibile senza login finche' RLS non la protegge"), Severity.LOW, rel, st.line, cwe=["CWE-276"]))
     return True
 
 
 def _ruolo(rel, st, m, state: SqlState, out) -> bool:
     out.append(_finding(
-        "SB-DB-009", f"Il ruolo {m.group(1)} riceve {m.group(2).upper()}: scavalca RLS su tutte le tabelle",
+        "SB-DB-009", M_("Il ruolo {ruolo} riceve {privilegio}: scavalca RLS su tutte le tabelle", ruolo=m.group(1),
+                        privilegio=m.group(2).upper()),
         Severity.MEDIUM, rel, st.line, cwe=["CWE-269"]))
     return True
 
@@ -329,12 +330,12 @@ def _policy_storage(p: _Policy) -> list[Finding]:
     expr = (p.check or p.using or "") if p.cmd in ("insert", "update", "all") else (p.using or "")
     if p.cmd != "select" and p.public and not p.restrictive and ("bucket_id" not in expr.lower() or _is_true(expr)):
         out.append(_finding(
-            "SB-STO-003", f"La policy \"{p.name}\" su storage.objects permette a chi non ha fatto login di "
-            f"caricare, sostituire o cancellare file ({p.cmd})", Severity.HIGH, p.rel, p.line, cwe=["CWE-284"]))
+            "SB-STO-003", M_("La policy \"{nome}\" su storage.objects permette a chi non ha fatto login di "
+            "caricare, sostituire o cancellare file ({cmd})", nome=p.name, cmd=p.cmd), Severity.HIGH, p.rel, p.line, cwe=["CWE-284"]))
     if p.cmd in ("select", "all") and not p.restrictive and "bucket_id" not in (p.using or "").lower():
         out.append(_finding(
-            "SB-STO-004", f"La policy \"{p.name}\" su storage.objects non indica bucket_id: vale per tutti i "
-            "bucket, anche quelli creati dopo", Severity.MEDIUM if p.public else Severity.LOW,
+            "SB-STO-004", M_("La policy \"{nome}\" su storage.objects non indica bucket_id: vale per tutti i "
+            "bucket, anche quelli creati dopo", nome=p.name), Severity.MEDIUM if p.public else Severity.LOW,
             p.rel, p.line, cwe=["CWE-284"]))
     return out
 
@@ -347,27 +348,29 @@ def _policy_tabella(p: _Policy) -> list[Finding]:
     tabella = f"{p.table[0]}.{p.table[1]}"
     if login and not always and p.cmd in ("update", "delete", "all"):
         out.append(_finding(
-            "SB-DB-003", f"La policy \"{p.name}\" su {tabella} controlla solo che l'utente abbia fatto login "
-            f"({p.cmd}): qualsiasi utente registrato puo' farlo anche sulle righe degli altri. Confrontare la riga con "
-            "auth.uid() (per esempio owner = auth.uid())", Severity.MEDIUM, p.rel, p.line, cwe=["CWE-639", "CWE-284"]))
+            "SB-DB-003", M_("La policy \"{nome}\" su {tabella} controlla solo che l'utente abbia fatto login "
+            "({cmd}): qualsiasi utente registrato puo' farlo anche sulle righe degli altri. Confrontare la riga con "
+            "auth.uid() (per esempio owner = auth.uid())", nome=p.name, tabella=tabella, cmd=p.cmd), Severity.MEDIUM, p.rel, p.line, cwe=["CWE-639", "CWE-284"]))
     if always:
         out.append(_policy_sempre_vera(p, tabella))
     meta = (p.using or "") + " " + (p.check or "")
     if re.search(r"user_metadata|raw_user_meta_data", meta, re.I):
         out.append(_finding(
-            "SB-DB-004", f"La policy \"{p.name}\" su {tabella} si fida di user_metadata, che ogni "
-            "utente puo' modificare da se': usare app_metadata o una tabella dei ruoli", Severity.HIGH,
+            "SB-DB-004", M_("La policy \"{nome}\" su {tabella} si fida di user_metadata, che ogni "
+            "utente puo' modificare da se': usare app_metadata o una tabella dei ruoli", nome=p.name,
+            tabella=tabella), Severity.HIGH,
             p.rel, p.line, cwe=["CWE-639"], conf="high"))
     return out
 
 
 def _policy_sempre_vera(p: _Policy, tabella: str) -> Finding:
-    who = "chiunque, anche senza login" if p.public else "qualsiasi utente registrato"
+    who = M_("chiunque, anche senza login") if p.public else M_("qualsiasi utente registrato")
     write = p.cmd in ("insert", "update", "delete", "all")
     sev = Severity.HIGH if p.public else (Severity.MEDIUM if write else Severity.LOW)
     return _finding(
-        "SB-DB-003", f"La policy \"{p.name}\" su {tabella} e' sempre vera ({p.cmd}): {who} "
-        "puo' farlo su tutte le righe. Limitarla con auth.uid()", sev, p.rel, p.line, cwe=["CWE-284"],
+        "SB-DB-003", M_("La policy \"{nome}\" su {tabella} e' sempre vera ({cmd}): {chi} "
+        "puo' farlo su tutte le righe. Limitarla con auth.uid()", nome=p.name, tabella=tabella, cmd=p.cmd,
+                        chi=who), sev, p.rel, p.line, cwe=["CWE-284"],
         conf="high")
 
 
@@ -378,9 +381,9 @@ def _check_function(rel, st, name, state: SqlState) -> list[Finding]:
     full = f"{name[0]}.{name[1]}"
     if not re.search(r"\bset\s+search_path\b", st.masked, re.I):
         out.append(_finding(
-            "SB-DB-006", f"La funzione SECURITY DEFINER {full} non fissa search_path: chi puo' creare oggetti "
-            "in uno schema del percorso puo' farle eseguire il proprio codice con i privilegi del proprietario. "
-            "Aggiungere SET search_path = ''", Severity.MEDIUM, rel, st.line, cwe=["CWE-426"]))
+            "SB-DB-006", M_("La funzione SECURITY DEFINER {funzione} non fissa search_path: chi puo' creare "
+            "oggetti in uno schema del percorso puo' farle eseguire il proprio codice con i privilegi del "
+            "proprietario. Aggiungere SET search_path = ''", funzione=full), Severity.MEDIUM, rel, st.line, cwe=["CWE-426"]))
     if name[0] in EXPOSED_SCHEMAS:
         state.definer[name[1]] = (rel, st.line)
     return out
@@ -393,13 +396,14 @@ def _check_view(rel, st, name, options) -> list[Finding]:
     invoker = re.search(r"security_invoker\s*=?\s*(true|on|1|yes)", options, re.I)
     if re.search(r"\bauth\s*\.\s*users\b", st.masked, re.I):
         out.append(_finding(
-            "SB-DB-010", f"La vista {name[0]}.{name[1]} legge auth.users ed e' nello schema esposto dalle API: "
-            "email e dati degli utenti possono diventare leggibili", Severity.HIGH, rel, st.line,
+            "SB-DB-010", M_("La vista {vista} legge auth.users ed e' nello schema esposto dalle API: "
+            "email e dati degli utenti possono diventare leggibili", vista=f"{name[0]}.{name[1]}"), Severity.HIGH, rel, st.line,
             cwe=["CWE-200"], conf="high"))
     if not invoker:
         out.append(_finding(
-            "SB-DB-007", f"La vista {name[0]}.{name[1]} gira con i permessi del proprietario e scavalca RLS "
-            "delle tabelle che legge: aggiungere WITH (security_invoker = true)", Severity.MEDIUM, rel, st.line,
+            "SB-DB-007", M_("La vista {vista} gira con i permessi del proprietario e scavalca RLS "
+            "delle tabelle che legge: aggiungere WITH (security_invoker = true)", vista=f"{name[0]}.{name[1]}"),
+            Severity.MEDIUM, rel, st.line,
             cwe=["CWE-863"]))
     return out
 
@@ -434,8 +438,8 @@ def _check_bucket(rel, st, m) -> list[Finding]:
         if idx < len(values) and values[idx].lower() in ("true", "'true'", "'t'"):
             bucket = values[cols.index("id")] if "id" in cols and cols.index("id") < len(values) else "?"
             out.append(_finding(
-                "SB-STO-001", f"Bucket pubblico {bucket}: chi conosce o indovina il percorso puo' scaricare i file "
-                "senza login. Usare un bucket privato e URL firmati se i file non sono pubblici",
+                "SB-STO-001", M_("Bucket pubblico {bucket}: chi conosce o indovina il percorso puo' scaricare i "
+                "file senza login. Usare un bucket privato e URL firmati se i file non sono pubblici", bucket=bucket),
                 Severity.LOW, rel, st.line, cwe=["CWE-552"]))
     return out
 
@@ -446,18 +450,21 @@ def finish_sql(state: SqlState) -> list[Finding]:
         if schema not in EXPOSED_SCHEMAS or t.rls:
             continue
         where, line = t.rls_off_at or (t.path, t.line)
-        what = "RLS disattivata" if t.rls_off_at else "senza RLS"
+        msg = (M_("Tabella {tabella} RLS disattivata: le API di Supabase la espongono e chiunque abbia la chiave "
+                  "pubblica (anon) puo' leggerla e modificarla. Aggiungere ALTER TABLE ... ENABLE ROW LEVEL SECURITY "
+                  "e le policy", tabella=f"{schema}.{table}") if t.rls_off_at else
+               M_("Tabella {tabella} senza RLS: le API di Supabase la espongono e chiunque abbia la chiave pubblica "
+                  "(anon) puo' leggerla e modificarla. Aggiungere ALTER TABLE ... ENABLE ROW LEVEL SECURITY e le "
+                  "policy", tabella=f"{schema}.{table}"))
         out.append(_finding(
-            "SB-DB-001", f"Tabella {schema}.{table} {what}: le API di Supabase la espongono e chiunque abbia "
-            "la chiave pubblica (anon) puo' leggerla e modificarla. Aggiungere ALTER TABLE ... ENABLE ROW LEVEL "
-            "SECURITY e le policy", Severity.HIGH, where, line, cwe=["CWE-284"], conf="high"))
+            "SB-DB-001", msg, Severity.HIGH, where, line, cwe=["CWE-284"], conf="high"))
     for fn, (path, line) in state.definer.items():
         if fn in state.revoked:
             continue
         out.append(_finding(
-            "SB-DB-005", f"La funzione SECURITY DEFINER public.{fn} si puo' chiamare dalle API (/rest/v1/rpc) "
-            "e ignora RLS: deve controllare da se' chi la chiama, oppure REVOKE EXECUTE ... FROM anon, "
-            "authenticated", Severity.MEDIUM, path, line, cwe=["CWE-285"]))
+            "SB-DB-005", M_("La funzione SECURITY DEFINER public.{funzione} si puo' chiamare dalle API "
+            "(/rest/v1/rpc) e ignora RLS: deve controllare da se' chi la chiama, oppure REVOKE EXECUTE ... FROM anon, "
+            "authenticated", funzione=fn), Severity.MEDIUM, path, line, cwe=["CWE-285"]))
     return out
 
 
@@ -476,22 +483,23 @@ def check_config(rel: str, text: str) -> list[Finding]:
 
     expiry = auth.get("jwt_expiry")
     if isinstance(expiry, int) and expiry > 7 * 86400:
-        out.append(_finding("SB-AUTH-005", f"Token di accesso validi {expiry // 86400} giorni: un token rubato "
-                            "resta utile a lungo (consigliato: 1 ora)", Severity.LOW, rel, line_of("jwt_expiry"),
+        out.append(_finding("SB-AUTH-005", M_("Token di accesso validi {giorni} giorni: un token rubato "
+                            "resta utile a lungo (consigliato: 1 ora)", giorni=expiry // 86400), Severity.LOW, rel, line_of("jwt_expiry"),
                             cwe=["CWE-613"]))
     if auth.get("enable_refresh_token_rotation") is False:
-        out.append(_finding("SB-AUTH-006", "Rotazione dei refresh token disattivata: un token rubato si puo' "
-                            "riusare senza limiti", Severity.LOW, rel, line_of("enable_refresh_token_rotation"),
+        out.append(_finding("SB-AUTH-006", M_("Rotazione dei refresh token disattivata: un token rubato si puo' "
+                            "riusare senza limiti"), Severity.LOW, rel, line_of("enable_refresh_token_rotation"),
                             cwe=["CWE-613"]))
     for url in auth.get("additional_redirect_urls") or []:
         if "*" in str(url) and not re.search(r"//(localhost|127\.0\.0\.1)", str(url)):
-            out.append(_finding("SB-AUTH-004", f"Indirizzo di ritorno con * dopo il login ({url}): un sito "
-                                "che corrisponde al modello puo' ricevere i token", Severity.MEDIUM, rel,
+            out.append(_finding("SB-AUTH-004", M_("Indirizzo di ritorno con * dopo il login ({url}): un sito "
+                                "che corrisponde al modello puo' ricevere i token", url=url), Severity.MEDIUM, rel,
                                 line_of("additional_redirect_urls"), cwe=["CWE-601"]))
     for fname, fcfg in (data.get("functions") or {}).items():
         if isinstance(fcfg, dict) and fcfg.get("verify_jwt") is False:
-            out.append(_finding("SB-EDGE-001", f"La Edge Function {fname} accetta chiamate senza JWT: deve "
-                                "verificare da se' chi la chiama (va bene per i webhook firmati)", Severity.LOW,
+            out.append(_finding("SB-EDGE-001", M_("La Edge Function {funzione} accetta chiamate senza JWT: deve "
+                                "verificare da se' chi la chiama (va bene per i webhook firmati)", funzione=fname),
+                                Severity.LOW,
                                 rel, line_of("verify_jwt"), cwe=["CWE-306"]))
     return out
 
@@ -524,16 +532,18 @@ def check_keys(rel: str, text: str) -> list[Finding]:
             continue
         for m in _JWT.finditer(line):
             if _jwt_role(m.group(1)) == "service_role":
-                out.append(_key_finding("SB-KEY-001", "chiave service_role di Supabase", rel, n, front))
+                out.append(_key_finding("SB-KEY-001", M_("chiave service_role di Supabase"), rel, n, front))
         if _SB_SECRET.search(line):
-            out.append(_key_finding("SB-KEY-001", "chiave segreta di Supabase (sb_secret_)", rel, n, front))
+            out.append(_key_finding("SB-KEY-001", M_("chiave segreta di Supabase (sb_secret_)"), rel, n, front))
         if _SB_PAT.search(line):
-            out.append(_key_finding("SB-KEY-003", "token di accesso all'account Supabase (sbp_)", rel, n, front))
+            out.append(_key_finding("SB-KEY-003", M_("token di accesso all'account Supabase (sbp_)"), rel, n,
+                                    front))
         pub = _PUBLIC_ENV.search(line)
         if pub and (front or env):
             out.append(_finding(
-                "SB-KEY-002", f"La variabile {pub.group(1)} ha un prefisso che la inserisce nel codice mandato al "
+                "SB-KEY-002", M_("La variabile {variabile} ha un prefisso che la inserisce nel codice mandato al "
                 "browser, ma il nome indica una chiave segreta: chi apre il sito la legge e scavalca RLS",
+                                 variabile=pub.group(1)),
                 Severity.CRITICAL, rel, n, cat=Category.SECRET, cwe=["CWE-200"], conf="high"))
     return out
 
@@ -561,14 +571,15 @@ def check_browser(rel: str, text: str, spa: bool) -> list[Finding]:
         m = _ENV_SERVIZIO.search(line)
         if m:
             out.append(_finding(
-                "SB-KEY-004", f"Il codice che va nel browser usa {m.group(1)}: o la variabile e' vuota (e il client "
-                "admin non funziona) o il bundler la inserisce nella pagina e chiunque la legge e scavalca RLS. Le "
-                "operazioni con la chiave service_role vanno sul server (API route, Edge Function)", Severity.HIGH,
+                "SB-KEY-004", M_("Il codice che va nel browser usa {variabile}: o la variabile e' vuota (e il "
+                "client admin non funziona) o il bundler la inserisce nella pagina e chiunque la legge e scavalca RLS. "
+                "Le operazioni con la chiave service_role vanno sul server (API route, Edge Function)",
+                                 variabile=m.group(1)), Severity.HIGH,
                 rel, n, cat=Category.SECRET, cwe=["CWE-200", "CWE-602"], conf="medium"))
         elif _ADMIN.search(line):
             out.append(_finding(
-                "SB-KEY-004", "Il codice che va nel browser chiama supabase.auth.admin, che funziona solo con la chiave "
-                "service_role: quella chiave sta nella pagina, o la chiamata fallisce. Spostarla sul server",
+                "SB-KEY-004", M_("Il codice che va nel browser chiama supabase.auth.admin, che funziona solo con la "
+                "chiave service_role: quella chiave sta nella pagina, o la chiamata fallisce. Spostarla sul server"),
                 Severity.HIGH, rel, n, cwe=["CWE-602"], conf="medium"))
     return out
 
@@ -581,33 +592,35 @@ def check_build_config(rel: str, text: str) -> list[Finding]:
         blocco = re.search(r"\benv\s*:\s*\{([^}]*)\}", text)
         if blocco and re.search(r"SERVICE_ROLE|SERVICE_KEY|SUPABASE_SECRET", blocco.group(1)):
             out.append(_finding(
-                "SB-KEY-005", "next.config mette nel campo env una variabile della chiave service_role: Next la scrive "
-                "dentro il JavaScript mandato al browser, dove chiunque la legge e scavalca RLS",
+                "SB-KEY-005", M_("next.config mette nel campo env una variabile della chiave service_role: Next la "
+                "scrive dentro il JavaScript mandato al browser, dove chiunque la legge e scavalca RLS"),
                 Severity.CRITICAL, rel, text.count("\n", 0, blocco.start()) + 1, cat=Category.SECRET,
                 cwe=["CWE-200"], conf="high"))
     elif name.startswith("vite.config."):
         blocco = re.search(r"\bdefine\s*:\s*\{([^}]*)\}", text)
         if blocco and re.search(r"SERVICE_ROLE|SERVICE_KEY|SUPABASE_SECRET", blocco.group(1)):
             out.append(_finding(
-                "SB-KEY-005", "vite.config inserisce con define una variabile della chiave service_role nel codice "
-                "del browser: chiunque apra il sito la legge e scavalca RLS", Severity.CRITICAL, rel,
+                "SB-KEY-005", M_("vite.config inserisce con define una variabile della chiave service_role nel "
+                "codice del browser: chiunque apra il sito la legge e scavalca RLS"), Severity.CRITICAL, rel,
                 text.count("\n", 0, blocco.start()) + 1, cat=Category.SECRET, cwe=["CWE-200"], conf="high"))
         prefisso = re.search(r"\benvPrefix\s*:\s*(\[[^\]]*\]|['\"][^'\"]*['\"])", text)
         if prefisso and re.search(r"['\"](?:SUPABASE_?|)['\"]", prefisso.group(1)):
             out.append(_finding(
-                "SB-KEY-005", f"vite.config con envPrefix {prefisso.group(1)}: tutte le variabili che iniziano cosi', "
-                "compresa SUPABASE_SERVICE_ROLE_KEY se c'e', finiscono nel codice del browser", Severity.HIGH, rel,
+                "SB-KEY-005", M_("vite.config con envPrefix {prefisso}: tutte le variabili che iniziano cosi', "
+                "compresa SUPABASE_SERVICE_ROLE_KEY se c'e', finiscono nel codice del browser",
+                                 prefisso=prefisso.group(1)), Severity.HIGH, rel,
                 text.count("\n", 0, prefisso.start()) + 1, cat=Category.SECRET, cwe=["CWE-200"], conf="medium"))
     return out
 
 
 def _key_finding(rule, label, rel, line, front) -> Finding:
     if front:
-        return _finding(rule, f"{label} nel codice che arriva al browser: chiunque apra il sito puo' leggere, "
+        return _finding(rule, M_("{chiave} nel codice che arriva al browser: chiunque apra il sito puo' leggere, "
                         "modificare e cancellare tutti i dati. Sostituirla subito e tenerla solo sul server",
+                                 chiave=label),
                         Severity.CRITICAL, rel, line, cat=Category.SECRET, cwe=["CWE-798"], conf="high")
-    return _finding(rule, f"{label} scritta nel file: scavalca RLS. Spostarla in una variabile d'ambiente del "
-                    "server e sostituirla", Severity.HIGH, rel, line, cat=Category.SECRET, cwe=["CWE-798"],
+    return _finding(rule, M_("{chiave} scritta nel file: scavalca RLS. Spostarla in una variabile d'ambiente del "
+                    "server e sostituirla", chiave=label), Severity.HIGH, rel, line, cat=Category.SECRET, cwe=["CWE-798"],
                     conf="high")
 
 

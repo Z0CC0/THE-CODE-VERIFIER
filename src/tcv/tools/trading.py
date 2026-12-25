@@ -14,7 +14,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _LIBRERIE = re.compile(r"^\s*(?:import|from)\s+(?:MetaTrader5|ccxt|alpaca|alpaca_trade_api|binance|ib_insync|"
                        r"oandapyV20|pybit|kucoin|krakenex)\b", re.M)
@@ -37,16 +37,17 @@ def analizza(rel: str, testo: str) -> list[Finding]:
                            line=testo.count("\n", 0, pos) + 1, cwe=list(cwe or [])))
 
     for m in _ORDINE.finditer(testo):
-        f("trading-esito-ignorato", f"{m.group('chiamata')}(...): l'esito non si guarda; se il broker rifiuta "
-          "l'ordine (prezzo, margine, mercato chiuso) il bot non lo sa", m.start("chiamata"), Severity.MEDIUM)
+        f("trading-esito-ignorato", M_("{chiamata}(...): l'esito non si guarda; se il broker rifiuta l'ordine (prezzo, "
+                                       "margine, mercato chiuso) il bot non lo sa", chiamata=m.group('chiamata')),
+          m.start("chiamata"), Severity.MEDIUM)
     if re.search(r"\.order_send\s*\(", testo) and "retcode" not in testo:
         pos = re.search(r"\.order_send\s*\(", testo).start()  # type: ignore[union-attr]
-        f("trading-retcode", "order_send senza nessun controllo di result.retcode (TRADE_RETCODE_DONE) nel file: "
-          "un ordine rifiutato sembra eseguito", pos, Severity.LOW)
+        f("trading-retcode", M_("order_send senza nessun controllo di result.retcode (TRADE_RETCODE_DONE) nel file: "
+                                "un ordine rifiutato sembra eseguito"), pos, Severity.LOW)
     for m in _CREDENZIALI.finditer(testo):
-        f("trading-credenziali", "credenziali del broker scritte nel codice: chi ha il file accede al conto; "
-          "leggerle da una variabile d'ambiente o da un file escluso da git", m.start(), Severity.HIGH,
-          Category.SECRET, ["CWE-798"])
+        f("trading-credenziali", M_("credenziali del broker scritte nel codice: chi ha il file accede al conto; "
+                                    "leggerle da una variabile d'ambiente o da un file escluso da git"),
+          m.start(), Severity.HIGH, Category.SECRET, ["CWE-798"])
     return out
 
 
@@ -73,4 +74,4 @@ class Trading(Tool):
             if _LIBRERIE.search(testo):
                 letti += 1
                 out += analizza(rel, testo)
-        return out, f"{letti} file con librerie di trading"
+        return out, tr("{n} file con librerie di trading", n=letti)

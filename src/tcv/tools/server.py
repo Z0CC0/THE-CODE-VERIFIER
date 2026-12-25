@@ -15,7 +15,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _TUTTI = r"""(?:['"](?:0\.0\.0\.0|::|)['"])"""
 _PY = [
@@ -95,16 +95,16 @@ class ServerAperti(Tool):
 
     @staticmethod
     def _risultato(rel: str, riga: int, accesso: bool, contenitore: bool) -> Finding:
-        base = ("ascolta su tutta la rete (0.0.0.0): chiunque sulla stessa rete (Wi-Fi di casa, albergo, ufficio) "
-                "puo' collegarsi")
+        base = M_("ascolta su tutta la rete (0.0.0.0): chiunque sulla stessa rete (Wi-Fi di casa, albergo, ufficio) "
+                  "puo' collegarsi")
         if contenitore:
-            sev, coda = Severity.LOW, ("; nel progetto c'e' un container, dove 0.0.0.0 serve: se gira anche fuori dal "
-                                       "container, li' basta 127.0.0.1")
+            sev, coda = Severity.LOW, M_("; nel progetto c'e' un container, dove 0.0.0.0 serve: se gira anche fuori "
+                                         "dal container, li' basta 127.0.0.1")
         elif accesso:
-            sev, coda = Severity.LOW, ("; nel file c'e' un controllo d'accesso: se il server serve solo a questo PC, "
-                                       "127.0.0.1 toglie anche il resto del rischio")
+            sev, coda = Severity.LOW, M_("; nel file c'e' un controllo d'accesso: se il server serve solo a questo "
+                                         "PC, 127.0.0.1 toglie anche il resto del rischio")
         else:
-            sev, coda = Severity.MEDIUM, ("; nel file non c'e' nessun token o password: se serve solo a questo PC usare "
-                                          "127.0.0.1, se serve ad altri aggiungere un token")
+            sev, coda = Severity.MEDIUM, M_("; nel file non c'e' nessun token o password: se serve solo a questo PC "
+                                            "usare 127.0.0.1, se serve ad altri aggiungere un token")
         return Finding(tool="server-aperti", rule_id="server-tutta-la-rete", severity=sev, category=Category.SECURITY,
                        path=rel, line=riga, cwe=["CWE-605"], message=base + coda)

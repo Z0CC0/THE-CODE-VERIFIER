@@ -96,7 +96,8 @@ def _merge(keep: Finding, new: Finding) -> Finding:
     for c in loser.cwe:
         if c not in winner.cwe:
             winner.cwe.append(c)
-    winner.trace = winner.trace or loser.trace
+    if not winner.trace:
+        winner.trace, winner.trace_en = loser.trace, loser.trace_en
     winner.cvss = winner.cvss or loser.cvss
     if loser.epss is not None and (winner.epss is None or loser.epss > winner.epss):
         winner.epss = loser.epss

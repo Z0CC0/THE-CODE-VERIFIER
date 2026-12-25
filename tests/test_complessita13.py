@@ -49,13 +49,28 @@ from tcv.runner import ProcResult
 from tcv.scoring import Scores
 from tcv.tools import flow_js
 
+# Le impronte qui sotto sono state prese prima dei messaggi in inglese: le traduzioni che un risultato salva a parte
+# (message_en, trace_en, notes_en, notes_it) non contano; le controlla tests/test_lingua_messaggi.py.
+_TRADUZIONI = {"message_en", "trace_en", "notes_en", "notes_it"}
+
+
+def _senza_traduzioni(v):
+    if isinstance(v, dict):
+        return {k: _senza_traduzioni(x) for k, x in v.items() if k not in _TRADUZIONI}
+    if isinstance(v, list):
+        return [_senza_traduzioni(x) for x in v]
+    if isinstance(v, tuple):
+        return tuple(_senza_traduzioni(x) for x in v)
+    return v
+
+
 # ====================================================================================================
 # gruppo g1
 # ====================================================================================================
 
 
 def _g1_impronta(valore) -> str:
-    testo = json.dumps(valore, sort_keys=True, ensure_ascii=False)
+    testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -750,7 +765,7 @@ _G2_A = correzioni_ai
 # ------------------------------------------------------------------ attrezzi
 def _g2_fisso(valore, atteso: str) -> None:
     """`atteso` e' il repr del valore, o l'impronta sha1 del repr se lungo."""
-    testo = repr(valore)
+    testo = repr(_senza_traduzioni(valore))
     if re.fullmatch(r"[0-9a-f]{40}", atteso):
         assert hashlib.sha1(testo.encode("utf-8")).hexdigest() == atteso, testo
     else:
@@ -1639,7 +1654,8 @@ def _g3_in_json(o):
 
 
 def _g3_impronta(valore) -> str:
-    testo = json.dumps(valore, sort_keys=True, ensure_ascii=False, default=_g3_in_json)
+    testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                       default=lambda o: _senza_traduzioni(_g3_in_json(o)))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -2529,7 +2545,8 @@ _G4_DIR = Path(__file__).parent
 
 
 def _g4_impronta(valore) -> str:
-    testo = json.dumps(valore, sort_keys=True, ensure_ascii=False, default=_g4_in_json)
+    testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                       default=lambda o: _senza_traduzioni(_g4_in_json(o)))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -2748,7 +2765,8 @@ _G4_ALBERI_JS = (
 
 
 def _g4_ordina(lista: list) -> list:
-    return sorted(lista, key=lambda x: json.dumps(x, sort_keys=True, default=_g4_in_json))
+    return sorted(lista, key=lambda x: json.dumps(_senza_traduzioni(x), sort_keys=True,
+                                                  default=lambda o: _senza_traduzioni(_g4_in_json(o))))
 
 
 def _g4_valore(v):
@@ -3583,7 +3601,8 @@ def _g5_json(o):
 
 
 def _g5_impronta(valore) -> str:
-    testo = json.dumps(valore, sort_keys=True, ensure_ascii=False, default=_g5_json)
+    testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                       default=lambda o: _senza_traduzioni(_g5_json(o)))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -4641,7 +4660,8 @@ def _g6_impronta(valore) -> str:
     if isinstance(valore, str):
         testo = valore
     else:
-        testo = json.dumps(valore, sort_keys=True, ensure_ascii=False, default=_g6_in_json)
+        testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                           default=lambda o: _senza_traduzioni(_g6_in_json(o)))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 

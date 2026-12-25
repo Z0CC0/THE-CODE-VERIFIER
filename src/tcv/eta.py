@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Finding, Status
-from tcv.lingua import inglese, tr
+from tcv.lingua import M_, inglese
 
 SLA_PREDEFINITI = {"critical": 7, "high": 30, "medium": 90, "low": 180}
 GIORNI_SPARITI = 400     # un'impronta sparita da piu' tempo si dimentica
@@ -97,7 +97,7 @@ def _data_del_risultato(f: Finding, v: dict | None, oggi: str, confronto: bool) 
     f.prima_vista = oggi
     if v and v.get("sparito") and confronto and f.status is Status.ACTIVE and f.baseline == "new":
         f.baseline = "tornato"
-        f.notes.append(tr("Tornato: c'era dal {prima}, era sparito il {sparito}", prima=v.get("prima") or "?",
+        f.nota(M_("Tornato: c'era dal {prima}, era sparito il {sparito}", prima=v.get("prima") or "?",
                            sparito=v["sparito"]))
         return 1
     return 0

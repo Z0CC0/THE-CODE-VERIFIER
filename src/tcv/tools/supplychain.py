@@ -10,7 +10,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_
+from tcv.lingua import M_, N_
 
 _REQ_SKIP = re.compile(r"^\s*(#|-r|-c|--|-e|$)")
 _PINNED = re.compile(r"===?\s*[\w.*+!-]+")
@@ -77,7 +77,7 @@ def check_requirements(rel: str, text: str) -> list[Finding]:
         if spec and not _PINNED.search(spec):
             out.append(Finding(
                 tool="supplychain", rule_id="unpinned-requirement",
-                message=f"Versione non fissata: '{spec}' (usare ==)",
+                message=M_("Versione non fissata: '{spec}' (usare ==)", spec=spec),
                 severity=Severity.LOW, category=Category.SUPPLY_CHAIN,
                 path=rel, line=i, cwe=["CWE-1104"],
             ))
@@ -95,11 +95,11 @@ def check_workflow(rel: str, text: str) -> list[Finding]:
             ufficiale = ref.lower().startswith(_UFFICIALI)
             out.append(Finding(
                 tool="supplychain", rule_id="unpinned-action",
-                message=(f"Azione CI non bloccata a uno SHA: {ref}"
-                         + (" (azione di GitHub stesso)" if ufficiale else
-                            ": chi controlla quel repository puo' cambiare il codice che gira nella tua CI, "
-                            "con i suoi segreti (come tj-actions/changed-files nel 2025)")
-                         + "; tcv fix la blocca allo SHA di oggi"),
+                message=(M_("Azione CI non bloccata a uno SHA: {ref} (azione di GitHub stesso); tcv fix la blocca "
+                            "allo SHA di oggi", ref=ref) if ufficiale else
+                         M_("Azione CI non bloccata a uno SHA: {ref}: chi controlla quel repository puo' cambiare il "
+                            "codice che gira nella tua CI, con i suoi segreti (come tj-actions/changed-files nel "
+                            "2025); tcv fix la blocca allo SHA di oggi", ref=ref)),
                 severity=Severity.LOW if ufficiale else Severity.MEDIUM, category=Category.SUPPLY_CHAIN,
                 path=rel, line=line, cwe=["CWE-829", "CWE-1357"],
             ))
@@ -128,7 +128,7 @@ def check_dockerfile(rel: str, text: str) -> list[Finding]:
             line = text.count("\n", 0, m.start()) + 1
             out.append(Finding(
                 tool="supplychain", rule_id="unpinned-base-image",
-                message=f"Immagine base senza versione fissa: {image}",
+                message=M_("Immagine base senza versione fissa: {immagine}", immagine=image),
                 severity=Severity.LOW, category=Category.SUPPLY_CHAIN,
                 path=rel, line=line, cwe=["CWE-1104"],
             ))
@@ -142,7 +142,7 @@ def check_compose(rel: str, text: str) -> list[Finding]:
         if _unpinned_image(image):
             out.append(Finding(
                 tool="supplychain", rule_id="unpinned-compose-image",
-                message=f"Immagine senza versione fissa nel file compose: {image}",
+                message=M_("Immagine senza versione fissa nel file compose: {immagine}", immagine=image),
                 severity=Severity.LOW, category=Category.SUPPLY_CHAIN,
                 path=rel, line=text.count("\n", 0, m.start()) + 1, cwe=["CWE-1104"],
             ))
@@ -193,8 +193,8 @@ def check_lockfiles(ctx: ProjectContext) -> list[Finding]:
             continue
         out.append(Finding(
             tool="supplychain", rule_id="missing-lockfile",
-            message=f"Nessun lockfile per {rel} ({' / '.join(locks[:3])}): le dipendenze possono cambiare a "
-                    "ogni installazione",
+            message=M_("Nessun lockfile per {file} ({lock}): le dipendenze possono cambiare a ogni installazione",
+                       file=rel, lock=" / ".join(locks[:3])),
             severity=Severity.LOW, category=Category.SUPPLY_CHAIN,
             path=rel, cwe=["CWE-1104"],
         ))
@@ -238,34 +238,47 @@ def _riga_di(testo: str, pezzo: str) -> int | None:
 
 
 _PERCHE_ORIGINE = {
-    "http": ("da un indirizzo http senza cifratura: chi sta sulla rete puo' sostituire il pacchetto con uno "
-             "malevolo", Severity.HIGH),
-    "git": ("da un repository git invece che dal registro: non passa dai controlli del registro e chi controlla "
-            "il repository decide il codice; va bene se e' voluto e fissato a un commit", Severity.LOW),
+    "http": (M_("da un indirizzo http senza cifratura: chi sta sulla rete puo' sostituire il pacchetto con uno "
+                "malevolo"), Severity.HIGH),
+    "git": (M_("da un repository git invece che dal registro: non passa dai controlli del registro e chi controlla "
+               "il repository decide il codice; va bene se e' voluto e fissato a un commit"), Severity.LOW),
 }
+
+
+def _nomi_esempi(esempi: list[tuple[str, str]]):
+    """I primi tre nomi, e quanti altri ce ne sono."""
+    return ", ".join(n for n, _ in esempi[:3]) + (M_(" e altri {n}", n=len(esempi) - 3) if len(esempi) > 3 else "")
 
 
 def _avviso_origine(rel: str, testo: str, origine: str, esempi: list[tuple[str, str]]) -> Finding:
     perche, sev = _PERCHE_ORIGINE.get(origine, (
-        f"dal sito {origine} invece che dal registro ufficiale: va bene solo se e' un registro privato voluto; "
-        "un lockfile modificato per scaricare da un altro sito e' un modo di infilare codice malevolo",
+        M_("dal sito {sito} invece che dal registro ufficiale: va bene solo se e' un registro privato voluto; un "
+           "lockfile modificato per scaricare da un altro sito e' un modo di infilare codice malevolo", sito=origine),
         Severity.MEDIUM))
-    nomi = ", ".join(n for n, _ in esempi[:3]) + (f" e altri {len(esempi) - 3}" if len(esempi) > 3 else "")
+    nomi = _nomi_esempi(esempi)
+    messaggio = (M_("{file}: 1 pacchetto ({nomi}) scaricato {perche}", file=rel, nomi=nomi, perche=perche)
+                 if len(esempi) == 1 else
+                 M_("{file}: {n} pacchetti ({nomi}) scaricati {perche}", file=rel, n=len(esempi), nomi=nomi,
+                    perche=perche))
     return Finding(
         tool="supplychain", rule_id="lockfile-fuori-registro", severity=sev, category=Category.SUPPLY_CHAIN,
-        path=rel, line=_riga_di(testo, esempi[0][1]), cwe=["CWE-494", "CWE-829"],
-        message=f"{rel}: {len(esempi)} pacchett{'o' if len(esempi) == 1 else 'i'} ({nomi}) scaricat"
-                f"{'o' if len(esempi) == 1 else 'i'} {perche}")
+        path=rel, line=_riga_di(testo, esempi[0][1]), cwe=["CWE-494", "CWE-829"], message=messaggio)
 
 
 def _avviso_integrita(rel: str, testo: str, senza: list[tuple[str, str]], totale: int) -> Finding:
-    nomi = ", ".join(n for n, _ in senza[:3]) + (f" e altri {len(senza) - 3}" if len(senza) > 3 else "")
+    nomi = _nomi_esempi(senza)
+    messaggio = (M_("{file}: 1 pacchetto su {totale} ({nomi}) senza impronta di integrita' valida, mentre gli altri "
+                    "ce l'hanno: il gestore non puo' controllare che il file scaricato sia quello di quando il "
+                    "lockfile e' stato scritto (puo' essere un lockfile ritoccato)", file=rel, totale=totale,
+                    nomi=nomi) if len(senza) == 1 else
+                 M_("{file}: {n} pacchetti su {totale} ({nomi}) senza impronta di integrita' valida, mentre gli "
+                    "altri ce l'hanno: il gestore non puo' controllare che il file scaricato sia quello di quando il "
+                    "lockfile e' stato scritto (puo' essere un lockfile ritoccato)", file=rel, n=len(senza),
+                    totale=totale, nomi=nomi))
     return Finding(
         tool="supplychain", rule_id="lockfile-senza-integrita", severity=Severity.MEDIUM,
         category=Category.SUPPLY_CHAIN, path=rel, line=_riga_di(testo, senza[0][1]), cwe=["CWE-353", "CWE-494"],
-        message=f"{rel}: {len(senza)} pacchett{'o' if len(senza) == 1 else 'i'} su {totale} ({nomi}) senza "
-                "impronta di integrita' valida, mentre gli altri ce l'hanno: il gestore non puo' controllare che il "
-                "file scaricato sia quello di quando il lockfile e' stato scritto (puo' essere un lockfile ritoccato)")
+        message=messaggio)
 
 
 def _voci_v1(d: dict, base: str = ""):
@@ -457,15 +470,17 @@ def _avviso_indice(rel: str, riga: int, opzione: str, url: str) -> Finding | Non
     if origine is None:
         return None
     if origine == "http":
-        sev, perche = Severity.HIGH, "senza cifratura (http): chi sta sulla rete puo' sostituire i pacchetti"
+        sev, perche = Severity.HIGH, M_("senza cifratura (http): chi sta sulla rete puo' sostituire i pacchetti")
     elif extra:
-        sev, perche = Severity.MEDIUM, ("aggiunto a PyPI: pip prende la versione piu' alta fra i due indici, quindi "
-                                        "chiunque pubblichi su PyPI un pacchetto con lo stesso nome di uno privato e "
-                                        "una versione piu' alta lo fa installare al posto suo (dependency confusion)")
+        sev, perche = Severity.MEDIUM, M_("aggiunto a PyPI: pip prende la versione piu' alta fra i due indici, quindi "
+                                          "chiunque pubblichi su PyPI un pacchetto con lo stesso nome di uno privato "
+                                          "e una versione piu' alta lo fa installare al posto suo (dependency "
+                                          "confusion)")
     else:
-        sev, perche = Severity.LOW, ("al posto di PyPI: va bene se e' un indice voluto; i pacchetti arrivano da li' "
-                                     "e non dal registro ufficiale")
-    messaggio = f"Indice di pacchetti Python non ufficiale ({opzione} {url}) {perche}"
+        sev, perche = Severity.LOW, M_("al posto di PyPI: va bene se e' un indice voluto; i pacchetti arrivano da "
+                                       "li' e non dal registro ufficiale")
+    messaggio = M_("Indice di pacchetti Python non ufficiale ({opzione} {url}) {perche}", opzione=opzione, url=url,
+                   perche=perche)
     if extra and origine != "http":
         return _indice("indice-extra", sev, rel, riga, messaggio)
     return _indice("indice-non-ufficiale", sev, rel, riga, messaggio)
@@ -543,9 +558,9 @@ def _attesa(rel: str, messaggio: str, sev: Severity = Severity.LOW, riga: int | 
                    path=rel, line=riga, cwe=["CWE-1357"], message=messaggio)
 
 
-_PERCHE_ATTESA = ("i pacchetti compromessi di solito vengono scoperti e ritirati nei primi giorni: aspettare "
-                  f"{GIORNI_ATTESA} giorni prima di installare una versione appena uscita evita la maggior parte "
-                  "degli attacchi; tcv fix aggiunge la riga")
+_PERCHE_ATTESA = M_("i pacchetti compromessi di solito vengono scoperti e ritirati nei primi giorni: aspettare "
+                    "{giorni} giorni prima di installare una versione appena uscita evita la maggior parte degli "
+                    "attacchi; tcv fix aggiunge la riga", giorni=GIORNI_ATTESA)
 
 
 def _vicino(cartella: str, n: str) -> str:
@@ -560,11 +575,12 @@ def _attesa_pnpm(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) 
     dove = _vicino(cartella, "pnpm-workspace.yaml") if ws else lock
     versione = _versione_pnpm(ctx, cartella)
     if versione is not None and versione >= 11:
-        return _attesa(dove, f"pnpm {versione} aspetta gia' un giorno prima di installare una versione nuova; "
-                             f"con minimumReleaseAge: {GIORNI_ATTESA * 1440} in pnpm-workspace.yaml aspetta "
-                             f"{GIORNI_ATTESA} giorni: {_PERCHE_ATTESA}", Severity.INFO)
-    return _attesa(dove, "pnpm senza minimumReleaseAge in pnpm-workspace.yaml installa anche le versioni "
-                         f"uscite un minuto fa: {_PERCHE_ATTESA}")
+        return _attesa(dove, M_("pnpm {versione} aspetta gia' un giorno prima di installare una versione nuova; con "
+                                "minimumReleaseAge: {minuti} in pnpm-workspace.yaml aspetta {giorni} giorni: {perche}",
+                                versione=versione, minuti=GIORNI_ATTESA * 1440, giorni=GIORNI_ATTESA,
+                                perche=_PERCHE_ATTESA), Severity.INFO)
+    return _attesa(dove, M_("pnpm senza minimumReleaseAge in pnpm-workspace.yaml installa anche le versioni uscite "
+                            "un minuto fa: {perche}", perche=_PERCHE_ATTESA))
 
 
 def _attesa_npm(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -> Finding | None:
@@ -572,8 +588,9 @@ def _attesa_npm(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -
     if re.search(r"^\s*(min-release-age|before)\s*=", npmrc, re.M):
         return None
     return _attesa(_vicino(cartella, ".npmrc") if _vicino(cartella, ".npmrc") in file else lock,
-                   "npm senza min-release-age in .npmrc installa anche le versioni uscite un minuto fa "
-                   f"(min-release-age={GIORNI_ATTESA}, nelle versioni recenti di npm): {_PERCHE_ATTESA}")
+                   M_("npm senza min-release-age in .npmrc installa anche le versioni uscite un minuto fa "
+                      "(min-release-age={giorni}, nelle versioni recenti di npm): {perche}", giorni=GIORNI_ATTESA,
+                      perche=_PERCHE_ATTESA))
 
 
 def _attesa_bun(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -> Finding | None:
@@ -581,9 +598,9 @@ def _attesa_bun(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -
     if re.search(r"^\s*minimumReleaseAge\s*=", bunfig, re.M):
         return None
     return _attesa(_vicino(cartella, "bunfig.toml") if bunfig else lock,
-                   f"bun senza minimumReleaseAge in bunfig.toml ([install], in secondi: "
-                   f"{GIORNI_ATTESA * 86400}) installa anche le versioni uscite un minuto fa: "
-                   f"{_PERCHE_ATTESA}")
+                   M_("bun senza minimumReleaseAge in bunfig.toml ([install], in secondi: {secondi}) installa anche "
+                      "le versioni uscite un minuto fa: {perche}", secondi=GIORNI_ATTESA * 86400,
+                      perche=_PERCHE_ATTESA))
 
 
 def _attesa_uv(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) -> Finding | None:
@@ -591,8 +608,8 @@ def _attesa_uv(ctx: ProjectContext, lock: str, cartella: str, file: set[str]) ->
     if any(re.search(r"^\s*exclude-newer\s*=", x, re.M) for x in testi):
         return None
     return _attesa(_vicino(cartella, "pyproject.toml") if testi[0] else lock,
-                   f"uv senza exclude-newer in [tool.uv] installa anche le versioni uscite un minuto fa "
-                   f"(exclude-newer = \"{GIORNI_ATTESA} days\"): {_PERCHE_ATTESA}")
+                   M_("uv senza exclude-newer in [tool.uv] installa anche le versioni uscite un minuto fa "
+                      "(exclude-newer = \"{giorni} days\"): {perche}", giorni=GIORNI_ATTESA, perche=_PERCHE_ATTESA))
 
 
 # lockfile -> chi controlla se il suo gestore aspetta prima di installare le versioni nuove
@@ -613,10 +630,10 @@ def _attesa_dependabot(ctx: ProjectContext, rel: str, file: set[str]) -> Finding
             senza.append((m.group(2), testo.count("\n", 0, m.start()) + 1))
     if not senza:
         return None
-    return _attesa(rel, f"Dependabot propone le versioni nuove appena escono ({', '.join(e for e, _ in senza)} "
-                        f"senza cooldown): con cooldown: default-days: {GIORNI_ATTESA} aspetta "
-                        f"{GIORNI_ATTESA} giorni (gli aggiornamenti di sicurezza arrivano subito lo "
-                        "stesso)", riga=senza[0][1])
+    return _attesa(rel, M_("Dependabot propone le versioni nuove appena escono ({ecosistemi} senza cooldown): con "
+                           "cooldown: default-days: {giorni} aspetta {giorni} giorni (gli aggiornamenti di sicurezza "
+                           "arrivano subito lo stesso)", ecosistemi=", ".join(e for e, _ in senza),
+                           giorni=GIORNI_ATTESA), riga=senza[0][1])
 
 
 def controlla_attesa(ctx: ProjectContext) -> list[Finding]:

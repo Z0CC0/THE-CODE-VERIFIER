@@ -19,7 +19,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 
 def _escludi(ctx: ProjectContext, cfg: Config, workdir: Path) -> Path:
@@ -44,9 +44,11 @@ def _posizione(r: dict, ctx: ProjectContext) -> tuple[str | None, int | None, st
 
 
 def _messaggio(servizio: str, commit: str, guida: str) -> str:
-    return (f"{servizio}: il segreto funziona ancora (verificato chiedendolo al servizio): va revocato subito"
-            + (f", poi toglierlo anche dalla storia Git (commit {commit})" if commit else ", poi toglierlo dal file")
-            + (f". Come si revoca: {guida}" if guida.startswith("https://") else ""))
+    poi = (M_(", poi toglierlo anche dalla storia Git (commit {commit})", commit=commit) if commit
+           else M_(", poi toglierlo dal file"))
+    come = M_(". Come si revoca: {guida}", guida=guida) if guida.startswith("https://") else ""
+    return M_("{servizio}: il segreto funziona ancora (verificato chiedendolo al servizio): va revocato subito"
+              "{poi}{come}", servizio=servizio, poi=poi, come=come)
 
 
 def parse(testo: str, ctx: ProjectContext) -> list[Finding]:
@@ -61,7 +63,7 @@ def parse(testo: str, ctx: ProjectContext) -> list[Finding]:
         if not isinstance(r, dict) or r.get("Verified") is not True:
             continue
         percorso, riga_n, commit = _posizione(r, ctx)
-        servizio = str(r.get("DetectorName") or "segreto")
+        servizio = str(r.get("DetectorName")) if r.get("DetectorName") else M_("segreto")
         if (servizio, percorso, riga_n, commit) in visti:
             continue
         visti.add((servizio, percorso, riga_n, commit))

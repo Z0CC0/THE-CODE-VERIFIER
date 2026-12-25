@@ -269,9 +269,18 @@ def _etichetta(f: dict) -> str:
     return f"{f.get('tool')}/{f.get('rule_id')} {loc}"
 
 
+_TRADUZIONI = ("message_en", "trace_en", "notes_en", "notes_it")
+
+
 def voce_risultato(f: dict) -> dict:
-    return {"id": f["fingerprint"], "nome": _etichetta(f),
-            **{k: v for k, v in f.items() if k != "fingerprint"}}
+    """Un risultato del report come voce del registro: messaggio, note e percorso dei dati nella lingua in uso
+    (lingua.messaggio_di, note_di, percorso_di); le traduzioni salvate a parte non restano nella voce."""
+    voce = {"id": f["fingerprint"], "nome": _etichetta(f),
+            **{k: v for k, v in f.items() if k != "fingerprint" and k not in _TRADUZIONI}}
+    if any(f.get(k) for k in _TRADUZIONI):
+        from tcv.lingua import messaggio_di, note_di, percorso_di
+        voce.update(message=messaggio_di(f), notes=note_di(f), trace=percorso_di(f))
+    return voce
 
 
 def _carica_risultati(ctx: Contesto) -> list[dict]:

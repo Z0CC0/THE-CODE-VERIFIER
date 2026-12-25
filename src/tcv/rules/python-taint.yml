@@ -11,6 +11,7 @@ rules:
       Dati esterni arrivano a un comando di shell. Un valore controllato da
       fuori puo' eseguire comandi arbitrari.
     metadata:
+      message_en: "External data reaches a shell command. A value controlled from outside can run arbitrary commands."
       category: security
       cwe: ["CWE-78: OS Command Injection"]
       confidence: MEDIUM
@@ -45,6 +46,7 @@ rules:
       Dati esterni arrivano a eval/exec o a una deserializzazione non sicura
       (pickle, marshal, yaml.load senza SafeLoader). Puo' eseguire codice.
     metadata:
+      message_en: "External data reaches eval/exec or an unsafe deserialization (pickle, marshal, yaml.load without SafeLoader). It can execute code."
       category: security
       cwe: ["CWE-94: Code Injection", "CWE-502: Deserialization of Untrusted Data"]
       confidence: MEDIUM
@@ -69,6 +71,7 @@ rules:
       Dati esterni finiscono dentro il TESTO di una query SQL. Passarli come
       parametri (? o %s) invece di comporli nella stringa.
     metadata:
+      message_en: "External data ends up inside the TEXT of an SQL query. Pass it as parameters (? or %s) instead of building the string."
       category: security
       cwe: ["CWE-89: SQL Injection"]
       confidence: MEDIUM
@@ -106,6 +109,7 @@ rules:
       Dati esterni usati come percorso di file. Controllare che non possano
       uscire dalla cartella prevista (../).
     metadata:
+      message_en: "External data used as a file path. Check that it cannot leave the intended folder (../)."
       category: security
       cwe: ["CWE-22: Path Traversal"]
       confidence: LOW
@@ -125,6 +129,7 @@ rules:
       Richiesta di rete senza timeout: se il server non risponde il programma
       resta bloccato (critico per bot e servizi che girano senza sorveglianza).
     metadata:
+      message_en: "Network request without a timeout: if the server does not answer, the program hangs (critical for bots and unattended services)."
       category: security
       cwe: ["CWE-400: Uncontrolled Resource Consumption"]
       confidence: HIGH
@@ -143,6 +148,7 @@ rules:
       Verifica del certificato TLS disattivata: le comunicazioni possono essere
       intercettate o alterate.
     metadata:
+      message_en: "TLS certificate verification turned off: the traffic can be intercepted or altered."
       category: security
       cwe: ["CWE-295: Improper Certificate Validation"]
       confidence: HIGH

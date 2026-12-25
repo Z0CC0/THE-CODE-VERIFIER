@@ -29,7 +29,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
                                 py_assegnazioni, py_completo, py_fisso, py_kw, py_nome, riga, sorgenti, stringa_js)
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _SEGRETO = re.compile(r"(?i)(?<![a-z])(?:token(?!iz|s?_?(?:count|len|limit|num|ids?)\b)|secret|passw|pwd|passphrase|otp|"
                       r"nonce|salt|api_?key|csrf|xsrf|session_?(?:id|key|token|secret)|sessid|reset_?(?:code|token|key)|"
@@ -55,37 +55,50 @@ def _f(rel, regola, msg, sev, riga_, cwe) -> Finding:
                    category=Category.SECURITY, path=rel, line=riga_, cwe=cwe)
 
 
-def _chiave_fissa(rel, riga_, cosa="chiave") -> Finding:
-    return _f(rel, "chiave-fissa", f"{cosa} di cifratura scritta nel codice: chi ha il codice o il programma "
-              "distribuito decifra tutti i dati. Leggerla da una variabile d'ambiente o da un archivio di chiavi, "
-              "e cambiarla", Severity.HIGH, riga_, ["CWE-321"])
+_CHIAVE = M_("chiave")
+
+
+def _chiave_fissa(rel, riga_, cosa=_CHIAVE) -> Finding:
+    return _f(rel, "chiave-fissa", M_("{cosa} di cifratura scritta nel codice: chi ha il codice o il programma "
+                                      "distribuito decifra tutti i dati. Leggerla da una variabile d'ambiente o da "
+                                      "un archivio di chiavi, e cambiarla", cosa=cosa), Severity.HIGH, riga_,
+              ["CWE-321"])
 
 
 def _iv_fisso(rel, riga_) -> Finding:
-    return _f(rel, "iv-fisso", "vettore di inizializzazione (IV/nonce) sempre uguale: messaggi uguali danno cifrati "
-              "uguali e con CTR/GCM si recupera il testo; generarne uno nuovo a caso per ogni cifratura (os.urandom, "
-              "crypto.randomBytes) e salvarlo accanto al cifrato", Severity.MEDIUM, riga_, ["CWE-329"])
+    return _f(rel, "iv-fisso", M_("vettore di inizializzazione (IV/nonce) sempre uguale: messaggi uguali danno "
+                                  "cifrati uguali e con CTR/GCM si recupera il testo; generarne uno nuovo a caso per "
+                                  "ogni cifratura (os.urandom, crypto.randomBytes) e salvarlo accanto al cifrato"),
+              Severity.MEDIUM, riga_, ["CWE-329"])
 
 
 def _ecb(rel, riga_) -> Finding:
-    return _f(rel, "ecb", "modalita' ECB: blocchi uguali danno cifrati uguali, quindi si vede la forma dei dati e si "
-              "possono spostare pezzi; usare GCM (o CBC con un IV casuale e un controllo di integrita')", Severity.MEDIUM,
-              riga_, ["CWE-327"])
+    return _f(rel, "ecb", M_("modalita' ECB: blocchi uguali danno cifrati uguali, quindi si vede la forma dei dati "
+                             "e si possono spostare pezzi; usare GCM (o CBC con un IV casuale e un controllo di "
+                             "integrita')"), Severity.MEDIUM, riga_, ["CWE-327"])
 
 
 def _password_veloce(rel, riga_, algoritmo, sale: bool) -> Finding:
     cwe = ["CWE-916"] + (["CWE-759"] if not sale else []) + (["CWE-327"] if algoritmo in ("md5", "sha1") else [])
-    return _f(rel, "password-hash", f"password trasformata con {algoritmo}{'' if sale else ' senza sale'}: e' un hash "
-              "veloce, con una scheda video si provano miliardi di password al secondo"
-              + ("" if sale else " e le password uguali danno lo stesso risultato")
-              + ". Usare bcrypt, argon2, scrypt o hashlib.pbkdf2_hmac con un sale casuale", Severity.MEDIUM, riga_, cwe)
+    if sale:
+        msg = M_("password trasformata con {algoritmo}: e' un hash veloce, con una scheda video si provano miliardi "
+                 "di password al secondo. Usare bcrypt, argon2, scrypt o hashlib.pbkdf2_hmac con un sale casuale",
+                 algoritmo=algoritmo)
+    else:
+        msg = M_("password trasformata con {algoritmo} senza sale: e' un hash veloce, con una scheda video si "
+                 "provano miliardi di password al secondo e le password uguali danno lo stesso risultato. Usare "
+                 "bcrypt, argon2, scrypt o hashlib.pbkdf2_hmac con un sale casuale", algoritmo=algoritmo)
+    return _f(rel, "password-hash", msg, Severity.MEDIUM, riga_, cwe)
 
 
 def _casuale(rel, riga_, nome, js) -> Finding:
-    meglio = "crypto.randomUUID() o crypto.getRandomValues()" if js else "il modulo secrets (secrets.token_urlsafe)"
-    return _f(rel, "random-segreto", f"{'Math.random()' if js else 'random'} usato per {nome}: i numeri si possono "
-              f"prevedere da quelli gia' visti, quindi il valore si indovina. Usare {meglio}", Severity.MEDIUM, riga_,
-              ["CWE-330", "CWE-338"])
+    if js:
+        msg = M_("Math.random() usato per {nome}: i numeri si possono prevedere da quelli gia' visti, quindi il "
+                 "valore si indovina. Usare crypto.randomUUID() o crypto.getRandomValues()", nome=nome)
+    else:
+        msg = M_("random usato per {nome}: i numeri si possono prevedere da quelli gia' visti, quindi il valore si "
+                 "indovina. Usare il modulo secrets (secrets.token_urlsafe)", nome=nome)
+    return _f(rel, "random-segreto", msg, Severity.MEDIUM, riga_, ["CWE-330", "CWE-338"])
 
 
 # ------------------------------------------------------------------- Python
@@ -162,12 +175,16 @@ def _nome_segreto(nome: str | None) -> bool:
 
 
 def _confronto_finding(rel: str, riga_: int, nome: str, js: bool, firma: bool) -> Finding:
-    meglio = "crypto.timingSafeEqual (su due Buffer della stessa lunghezza)" if js else "hmac.compare_digest"
+    if js:
+        msg = M_("{nome} confrontato con ===: il confronto si ferma al primo carattere diverso, e dal tempo della "
+                 "risposta si puo' indovinare il valore giusto un pezzo alla volta. Usare crypto.timingSafeEqual (su "
+                 "due Buffer della stessa lunghezza)", nome=nome)
+    else:
+        msg = M_("{nome} confrontato con ==: il confronto si ferma al primo carattere diverso, e dal tempo della "
+                 "risposta si puo' indovinare il valore giusto un pezzo alla volta. Usare hmac.compare_digest",
+                 nome=nome)
     return Finding(tool="crittografia", rule_id="confronto-non-costante", severity=Severity.MEDIUM if firma else
-                   Severity.LOW, category=Category.SECURITY, path=rel, line=riga_, cwe=["CWE-208"],
-                   message=f"{nome} confrontato con {'===' if js else '=='}: il confronto si ferma al primo carattere "
-                           "diverso, e dal tempo della risposta si puo' indovinare il valore giusto un pezzo alla volta. "
-                           f"Usare {meglio}")
+                   Severity.LOW, category=Category.SECURITY, path=rel, line=riga_, cwe=["CWE-208"], message=msg)
 
 
 def _py_valore_semplice(n: ast.AST) -> bool:
@@ -456,7 +473,7 @@ _TLS_JS = (
     (re.compile(r"\bNODE_TLS_REJECT_UNAUTHORIZED['\"]?\]?\s*=(?!=)\s*['\"`]?0['\"`]?"), "NODE_TLS_REJECT_UNAUTHORIZED = 0"),
     (re.compile(r"\bstrictSSL['\"]?\s*:\s*false\b"), "strictSSL: false"),
     (re.compile(r"\bcheckServerIdentity['\"]?\s*:\s*(?:\([^()]*\)|\w+)\s*=>\s*(?:undefined|null|\{\s*\})"),
-     "checkServerIdentity che non controlla nulla"),
+     M_("checkServerIdentity che non controlla nulla")),
 )
 _TLS_VECCHIO_JS = re.compile(r"\b(?:secureProtocol['\"]?\s*:\s*['\"`](?:SSLv[23]|TLSv1(?:_1)?)_(?:client_|server_)?method"
                              r"|minVersion['\"]?\s*:\s*['\"`]TLSv1(?:\.1)?['\"`])")
@@ -468,16 +485,22 @@ def _js_tls(rel: str, codice: str, out: list[Finding]) -> None:
     for schema, cosa in _TLS_JS:
         for m in schema.finditer(codice):
             globale = cosa.startswith("NODE_TLS")
-            out.append(_f(rel, "tls-spento", f"{cosa}: il certificato del server non viene controllato"
-                          + (" in nessuna connessione del programma" if globale else "")
-                          + ", quindi chi sta in mezzo alla rete si finge il server e legge o cambia i dati (password, "
-                          "token). Per un server con un certificato fatto in casa passare quel certificato con "
-                          "l'opzione ca", Severity.HIGH if globale else Severity.MEDIUM, riga(codice, m.start()),
-                          ["CWE-295"]))
+            if globale:
+                msg = M_("{cosa}: il certificato del server non viene controllato in nessuna connessione del "
+                         "programma, quindi chi sta in mezzo alla rete si finge il server e legge o cambia i dati "
+                         "(password, token). Per un server con un certificato fatto in casa passare quel certificato "
+                         "con l'opzione ca", cosa=cosa)
+            else:
+                msg = M_("{cosa}: il certificato del server non viene controllato, quindi chi sta in mezzo alla rete "
+                         "si finge il server e legge o cambia i dati (password, token). Per un server con un "
+                         "certificato fatto in casa passare quel certificato con l'opzione ca", cosa=cosa)
+            out.append(_f(rel, "tls-spento", msg, Severity.HIGH if globale else Severity.MEDIUM,
+                          riga(codice, m.start()), ["CWE-295"]))
     for m in _TLS_VECCHIO_JS.finditer(codice):
-        out.append(_f(rel, "tls-vecchio", "connessione con un protocollo vecchio (SSLv3, TLS 1.0 o 1.1): ha difetti noti "
-                      "che permettono di decifrare il traffico; usare almeno TLS 1.2 (il valore di Node se non si "
-                      "imposta nulla)", Severity.MEDIUM, riga(codice, m.start()), ["CWE-326"]))
+        out.append(_f(rel, "tls-vecchio", M_("connessione con un protocollo vecchio (SSLv3, TLS 1.0 o 1.1): ha "
+                                             "difetti noti che permettono di decifrare il traffico; usare almeno TLS "
+                                             "1.2 (il valore di Node se non si imposta nulla)"),
+                      Severity.MEDIUM, riga(codice, m.start()), ["CWE-326"]))
 
 
 def analizza_js(rel: str, testo: str) -> list[Finding]:
@@ -487,9 +510,10 @@ def analizza_js(rel: str, testo: str) -> list[Finding]:
     _js_tls(rel, codice, out)
     _js_cipheriv(rel, codice, costanti, out)
     for m in _CREATE_CIPHER.finditer(codice):
-        out.append(_f(rel, "create-cipher", "crypto.createCipher deriva la chiave dalla password con un solo MD5 e non "
-                      "usa un IV: e' stato tolto da Node per questo. Usare createCipheriv con una chiave da scrypt e un IV "
-                      "casuale", Severity.MEDIUM, riga(codice, m.start()), ["CWE-327", "CWE-916"]))
+        out.append(_f(rel, "create-cipher", M_("crypto.createCipher deriva la chiave dalla password con un solo MD5 "
+                                               "e non usa un IV: e' stato tolto da Node per questo. Usare "
+                                               "createCipheriv con una chiave da scrypt e un IV casuale"),
+                      Severity.MEDIUM, riga(codice, m.start()), ["CWE-327", "CWE-916"]))
     for m in _ECB_JS.finditer(codice):
         out.append(_ecb(rel, riga(codice, m.start())))
     _js_cryptojs(rel, codice, costanti, out)
@@ -516,10 +540,12 @@ def _js_cipheriv(rel: str, codice: str, costanti: dict[str, str], out: list[Find
         # con un quarto argomento (le opzioni) non si sa se c'e' authTagLength: si lascia stare
         if "Decipheriv" in m.group(0) and algoritmo.endswith("-gcm") and len(args) <= 3 and \
                 "setAuthTag" in codice and not _TAG_CONTROLLATO.search(codice):
-            out.append(_f(rel, "tag-corto", "decifratura GCM senza authTagLength e senza un controllo della lunghezza "
-                          "del tag: le versioni di Node precedenti alla fine di DEP0182 accettano anche un tag di 4 "
-                          "byte, e chi manda i dati puo' farne passare di falsi dopo pochi miliardi di tentativi. "
-                          "Passare { authTagLength: 16 } a createDecipheriv", Severity.LOW, r, ["CWE-354"]))
+            out.append(_f(rel, "tag-corto", M_("decifratura GCM senza authTagLength e senza un controllo della "
+                                               "lunghezza del tag: le versioni di Node precedenti alla fine di DEP0182 "
+                                               "accettano anche un tag di 4 byte, e chi manda i dati puo' farne "
+                                               "passare di falsi dopo pochi miliardi di tentativi. Passare { "
+                                               "authTagLength: 16 } a createDecipheriv"), Severity.LOW, r,
+                          ["CWE-354"]))
         if len(args) > 1 and _js_fisso(args[1], costanti):
             out.append(_chiave_fissa(rel, r))
         if len(args) > 2 and args[2].strip() not in ("null", "undefined", "''", '""') and _js_fisso(args[2], costanti):
@@ -543,9 +569,10 @@ def _algoritmo_js(args: list[str], costanti: dict[str, str]) -> str:
 
 
 def _debole(rel: str, r: int, algoritmo: str) -> Finding:
-    return _f(rel, "cifrario-debole", f"cifrario {algoritmo.upper()} superato: chiave corta o blocchi da 64 bit (DES, "
-              "3DES, Blowfish, RC2) o flusso con difetti noti (RC4); chi ha abbastanza testo cifrato ricava i dati. "
-              "Usare AES-256-GCM o ChaCha20-Poly1305", Severity.MEDIUM, r, ["CWE-327"])
+    return _f(rel, "cifrario-debole", M_("cifrario {algoritmo} superato: chiave corta o blocchi da 64 bit (DES, "
+                                         "3DES, Blowfish, RC2) o flusso con difetti noti (RC4); chi ha abbastanza "
+                                         "testo cifrato ricava i dati. Usare AES-256-GCM o ChaCha20-Poly1305",
+                                         algoritmo=algoritmo.upper()), Severity.MEDIUM, r, ["CWE-327"])
 
 
 def _js_deboli(rel: str, codice: str, out: list[Finding]) -> None:
@@ -555,9 +582,10 @@ def _js_deboli(rel: str, codice: str, out: list[Finding]) -> None:
     for m in _RSA_JS.finditer(codice):
         bit = int(next(g for g in m.groups() if g))
         if bit < 2048:
-            out.append(_f(rel, "chiave-corta", f"chiave RSA o DSA da {bit} bit: sotto i 2048 si puo' fattorizzare (512 "
-                          "e 768 gia' fatto, 1024 alla portata di chi ha i mezzi). Usare almeno 2048 bit, meglio 3072, "
-                          "o una curva ellittica (ed25519, P-256)", Severity.MEDIUM, riga(codice, m.start()),
+            out.append(_f(rel, "chiave-corta", M_("chiave RSA o DSA da {bit} bit: sotto i 2048 si puo' fattorizzare "
+                                                  "(512 e 768 gia' fatto, 1024 alla portata di chi ha i mezzi). Usare "
+                                                  "almeno 2048 bit, meglio 3072, o una curva ellittica (ed25519, "
+                                                  "P-256)", bit=bit), Severity.MEDIUM, riga(codice, m.start()),
                           ["CWE-326"]))
 
 
@@ -653,7 +681,7 @@ class Crittografia(Tool):
         for rel, testo, albero in sorgenti(ctx.root, ctx.scan_files, _INTERESSA, _INTERESSA):
             n += 1
             out += analizza_py(rel, testo, albero) if albero is not None else analizza_js(rel, testo)
-        return out, f"{n} file con cifratura, hash o numeri casuali"
+        return out, tr("{n} file con cifratura, hash o numeri casuali", n=n)
 
 
 _INTERESSA = re.compile(r"Cipher|cipher|hashlib|createHash|CryptoJS|MODE_ECB|Fernet|AESGCM|random|md5|sha1|sha256"

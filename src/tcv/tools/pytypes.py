@@ -298,7 +298,10 @@ class Vulture(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         excludes = ",".join(f"*/{d}/*" for d in sorted(DEFAULT_EXCLUDED_DIRS)) + "," + \
                    ",".join(e.rstrip("/") for e in cfg.exclude)
-        res = run([exe, ".", "--min-confidence", "60", "--exclude", excludes.strip(",")],
+        # con --untrusted non il [tool.vulture] del pyproject.toml del progetto (ignore_names, exclude)
+        from tcv.non_fidati import file_di_tcv
+        config = ["--config", str(file_di_tcv(workdir, "vulture-tcv.toml", "[tool.vulture]\n"))] if cfg.untrusted else []
+        res = run([exe, ".", "--min-confidence", "60", "--exclude", excludes.strip(","), *config],
                   cwd=ctx.root, timeout=cfg.timeout)
         if res.timed_out:
             raise ToolFailure("timeout")

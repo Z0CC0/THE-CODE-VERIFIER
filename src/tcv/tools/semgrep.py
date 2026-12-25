@@ -7,6 +7,8 @@ Opengrep keeps cross-function taint analysis open source; with it we pass
 from __future__ import annotations
 
 import json
+import uuid
+from functools import lru_cache
 from pathlib import Path
 
 from tcv.config import Config
@@ -53,8 +55,8 @@ class Opengrep(Tool):
             cmd.append("--taint-intrafile")
         else:
             cmd.append("--metrics=off")
-        if cfg.untrusted:  # un commento nosemgrep aggiunto da una pull request non nasconde il problema
-            cmd.append("--disable-nosem")
+        if cfg.untrusted:  # ne' un commento nosemgrep ne' un .semgrepignore aggiunti da una pull request nascondono
+            cmd += ["--disable-nosem", *senza_semgrepignore(exe)]
         for c in configs:
             cmd += ["--config", safe_arg(c, "[semgrep].config")]
         for e in sorted(DEFAULT_EXCLUDED_DIRS) + cfg.exclude:
@@ -86,9 +88,30 @@ class Opengrep(Tool):
         engine = ("opengrep + taint-intrafile" if self.is_opengrep(exe)
                   else "semgrep CE (senza taint tra funzioni)")
         detail = f"{engine}; regole: {', '.join(used)}"
+        if cfg.untrusted and not senza_semgrepignore(exe) and any(
+                f.rsplit("/", 1)[-1] == ".semgrepignore" for f in ctx.files):
+            notes.append(tr("progetto non fidato: questa versione di {programma} non permette di ignorare il "
+                            ".semgrepignore del progetto, che e' stato usato", programma=Path(exe).stem))
         if errors:
             detail += f"; {errors} errori di parsing su singoli file"
         return findings, "; ".join([detail, *notes])
+
+
+@lru_cache(maxsize=8)
+def _aiuto(exe: str) -> str:
+    return run([exe, "scan", "--help"], timeout=120, env={"PYTHONUTF8": "1"}).stdout or ""
+
+
+def senza_semgrepignore(exe: str) -> list[str]:
+    """L'opzione che fa ignorare i `.semgrepignore` del progetto (con --untrusted), se la versione la conosce: un
+    nome di file che non esiste al posto di `.semgrepignore` (restano le esclusioni predefinite, come per un progetto
+    senza quel file), altrimenti l'opzione che li ignora tutti. Sono opzioni interne: si guarda l'aiuto."""
+    aiuto = _aiuto(exe)
+    if "--x-semgrepignore-filename" in aiuto:
+        return [f"--x-semgrepignore-filename=.tcv-nessun-file-{uuid.uuid4().hex[:16]}"]
+    if "--x-ignore-semgrepignore-files" in aiuto:
+        return ["--x-ignore-semgrepignore-files"]
+    return []
 
 
 def _cwe(meta: dict) -> list[str]:

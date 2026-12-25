@@ -46,10 +46,11 @@ def radice_report(ctx) -> Path:
 
 
 def _risultati_spiega(ctx, p):
+    from tcv.enrich import righe_segrete
     from tcv.spiega import spiegazione
     voce = p["risultato"]
     f = {**{k: v for k, v in voce.items() if k not in ("id", "nome")}, "fingerprint": voce["id"]}
-    s = spiegazione(f, radice_report(ctx))
+    s = spiegazione(f, radice_report(ctx), righe_segrete(ctx.lista("risultati")))
     return {"text": s["testo"], "ids": [voce["id"]], "data": s}
 
 

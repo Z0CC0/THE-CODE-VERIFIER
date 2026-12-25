@@ -20,14 +20,27 @@ def test_tcv_home_moves_everything(tmp_path, monkeypatch):
     assert download.tools_dir() == tmp_path / "altro"
 
 
-def test_cache_is_on_by_default_and_hook_uses_bundled_rules(monkeypatch):
+def test_cache_is_on_by_default_and_hook_uses_bundled_rules(monkeypatch, tmp_path):
+    import os
+    from tcv import engine, hooks
     from tcv.config import Config, apply_env
-    from tcv.hooks import hook_script
+    from types import SimpleNamespace
     assert Config().cache_enabled
     cfg = Config()
     apply_env(cfg, {"TCV_REGOLE_INCLUSE": "1"})
     assert len(cfg.semgrep_config) == 1 and cfg.bundled_rules is False
-    assert "TCV_REGOLE_INCLUSE=1" in hook_script("high", "bandit")
+    # 1.1.2: lo script lancia `tcv hook run`, che mette TCV_REGOLE_INCLUSE=1 durante la verifica e poi lo toglie
+    assert "-m tcv hook run --fail-on high" in hooks.hook_script("high", "bandit")
+    visto = {}
+
+    def finto_scan(root, **kw):
+        visto["regole"] = os.environ.get("TCV_REGOLE_INCLUSE")
+        return SimpleNamespace(failed_tools=lambda: [])
+    monkeypatch.delenv("TCV_REGOLE_INCLUSE", raising=False)
+    monkeypatch.setattr(engine, "scan", finto_scan)
+    monkeypatch.setattr(engine, "gate_failures", lambda r, soglia, only_new: [])
+    assert hooks.esegui(tmp_path, "high", stampa=lambda *a, **k: None) == 0
+    assert visto["regole"] == "1" and "TCV_REGOLE_INCLUSE" not in os.environ
 
 
 @pytest.mark.skipif(not __import__("shutil").which("git"), reason="serve git")

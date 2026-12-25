@@ -158,7 +158,25 @@ def _pezzi_noti(testo: str) -> list[tuple[int, int, int, str]]:
         for m in pattern.finditer(testo):
             if _vero_noto(rule, m.group(1)):
                 pezzi.append((m.start(1), 0, m.end(1), MASCHERA if rule == "password-in-url" else _copri(m.group(1))))
+    for hint, pattern in SOLO_DA_COPRIRE:
+        if hint in testo:
+            pezzi += [(m.start(1), 0, m.end(1), _copri(m.group(1))) for m in pattern.finditer(testo)]
     return pezzi
+
+
+# Formati che questo strumento non segnala (li trova gitleaks) ma che maschera() copre negli estratti di codice e
+# nei messaggi: un token in chiaro nella riga accanto a un altro risultato non deve finire nei report o nel prompt.
+# (testo che deve esserci, valore da coprire nel gruppo 1)
+SOLO_DA_COPRIRE: list[tuple[str, re.Pattern]] = [
+    ("hf_", re.compile(r"\b(hf_[A-Za-z0-9]{30,})\b")),                                     # Hugging Face
+    ("AccountKey=", re.compile(r"AccountKey=([A-Za-z0-9+/]{40,}={0,2})")),                    # Azure Storage
+    ("shp", re.compile(r"\b(shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32})\b")),                        # Shopify
+    ("SK", re.compile(r"\b(SK[0-9a-fA-F]{32})\b")),                                         # Twilio
+    ("eyJ", re.compile(rf"\b(eyJ{_B64}{{10,}}\.eyJ{_B64}{{10,}}\.{_B64}{{10,}})")),            # JWT
+    ("earer", re.compile(r"\b[Bb]earer\s+([A-Za-z0-9._~+/\-]{20,}=*)")),                     # Authorization
+    ("dp.", re.compile(r"\b(dp\.(?:pt|st|sa|ct|scim|audit)\.[A-Za-z0-9]{40,})\b")),          # Doppler
+    ("lin_", re.compile(r"\b(lin_(?:api|oauth)_[A-Za-z0-9]{40,})\b")),                        # Linear
+]
 
 
 def _pezzi_generici(testo: str, bare_values: bool) -> list[tuple[int, int, int, str]]:

@@ -76,7 +76,9 @@ class ShellCheck(Tool):
         return _files(ctx, lambda f: f.endswith((".sh", ".bash")))
 
     def scan(self, exe, ctx, cfg, workdir):
-        res = run([exe, "-f", "json1", *self._targets(ctx)], cwd=ctx.root)
+        # --norc con --untrusted: i .shellcheckrc del progetto spegnerebbero i controlli; -- prima dei file: un file
+        # che comincia con - non diventa un'opzione
+        res = run([exe, "-f", "json1", *(["--norc"] if cfg.untrusted else []), "--", *self._targets(ctx)], cwd=ctx.root)
         _check(res)
         return parse_shellcheck(res.stdout, ctx), ""
 
@@ -123,7 +125,12 @@ class Hadolint(Tool):
         return bool(self._targets(ctx)), tr("nessun Dockerfile")
 
     def scan(self, exe, ctx, cfg, workdir):
-        res = run([exe, "-f", "json", "--no-fail", *self._targets(ctx)], cwd=ctx.root)
+        opzioni = []
+        if cfg.untrusted:  # ne' il .hadolint.yaml (ignored) ne' i commenti # hadolint ignore= del progetto
+            from tcv.non_fidati import file_di_tcv
+            opzioni = ["--config", str(file_di_tcv(workdir, "hadolint-tcv.yaml", "ignored: []\n")),
+                       "--disable-ignore-pragma"]
+        res = run([exe, "-f", "json", "--no-fail", *opzioni, "--", *self._targets(ctx)], cwd=ctx.root)
         _check(res)
         return parse_hadolint(res.stdout, ctx), ""
 
@@ -236,14 +243,15 @@ class OsvScanner(Tool):
         return ctx.touches(dependency_files(ctx))
 
     def scan(self, exe, ctx, cfg, workdir):
-        testo = _osv(exe, ctx.root, workdir / "osv.json", cfg.timeout)
+        recente, altre = _osv_non_fidato(workdir) if cfg.untrusted else ([], [])
+        testo = _osv(exe, ctx.root, workdir / "osv.json", cfg.timeout, recente, altre)
         trovati = parse_osv(testo, ctx) if testo is not None else []
         # osv-scanner salta senza dirlo i file di dipendenze in UTF-16 (`pip freeze >` in Windows PowerShell 5.1):
         # li legge da una copia in UTF-8, con gli stessi percorsi relativi
         copie = _copie_utf8(ctx, dependency_files(ctx), workdir / "utf8")
         if copie:
             try:
-                testo_copie = _osv(exe, workdir / "utf8", workdir / "osv-utf8.json", cfg.timeout)
+                testo_copie = _osv(exe, workdir / "utf8", workdir / "osv-utf8.json", cfg.timeout, recente, altre)
             except ToolFailure as exc:
                 for rel in copie:
                     ctx.segna_non_letto(self.name, rel, NON_LETTO_ALTRO, str(exc)[:200])
@@ -258,13 +266,15 @@ class OsvScanner(Tool):
         return trovati, "; ".join(dettaglio)
 
 
-def _osv(exe: str, cartella: Path, out_file: Path, timeout: int) -> str | None:
+def _osv(exe: str, cartella: Path, out_file: Path, timeout: int, recente: list[str] | tuple = (),
+         altre: list[str] | tuple = ()) -> str | None:
     """Il JSON di osv-scanner sulla cartella, None se non ha riconosciuto pacchetti. Prova la v2 recente
     (--output-file, --all-vulns: anche le funzioni mai chiamate, che TCV mostra a low con il perche'), poi le v2 piu'
-    vecchie e la v1."""
-    for cmd in ([exe, "scan", "source", "-r", "--all-vulns", "--format", "json", "--output-file", str(out_file), "."],
-                [exe, "scan", "source", "-r", "--format", "json", "--output", str(out_file), "."],
-                [exe, "-r", "--format", "json", "--output", str(out_file), "."]):
+    vecchie e la v1. `recente` e `altre`: le opzioni di --untrusted (_osv_non_fidato)."""
+    for cmd in ([exe, "scan", "source", "-r", "--all-vulns", *recente, "--format", "json", "--output-file",
+                 str(out_file), "."],
+                [exe, "scan", "source", "-r", *altre, "--format", "json", "--output", str(out_file), "."],
+                [exe, "-r", *altre, "--format", "json", "--output", str(out_file), "."]):
         res = run(cmd, cwd=cartella, timeout=timeout)
         if res.timed_out:
             raise ToolFailure("timeout")
@@ -295,6 +305,17 @@ def _copie_utf8(ctx, files: list[str], dest: Path) -> list[str]:
         copia.write_text(testo, encoding="utf-8")
         copiati.append(rel)
     return copiati
+
+
+def _osv_non_fidato(workdir: Path) -> tuple[list[str], list[str]]:
+    """Con --untrusted: (opzioni per osv-scanner recente, per le versioni piu' vecchie). Una configurazione vuota di
+    TCV al posto degli osv-scanner.toml del progetto ([[IgnoredVulns]] nasconderebbe ogni vulnerabilita') e anche i
+    file elencati nel .gitignore (un file di dipendenze aggiunto li' sparirebbe), senza le cartelle che TCV salta
+    sempre (node_modules, .venv...)."""
+    from tcv.context import DEFAULT_EXCLUDED_DIRS
+    from tcv.non_fidati import file_di_tcv
+    altre = ["--config", str(file_di_tcv(workdir, "osv-scanner-tcv.toml")), "--no-ignore"]
+    return altre + [x for d in sorted(DEFAULT_EXCLUDED_DIRS) for x in ("--x-exclude", d)], altre
 
 
 def _cvss_to_sev(score) -> Severity:
@@ -891,8 +912,9 @@ class Cppcheck(Tool):
         return ctx.has_language("c") or ctx.has_language("cpp"), tr("nessun file C/C++")
 
     def scan(self, exe, ctx, cfg, workdir):
-        cmd = [exe, "--enable=warning,portability,performance", "--xml", "--xml-version=2",
-               "--quiet", "--inline-suppr"]
+        cmd = [exe, "--enable=warning,portability,performance", "--xml", "--xml-version=2", "--quiet"]
+        if not cfg.untrusted:  # i commenti cppcheck-suppress di un progetto non fidato non nascondono niente
+            cmd.append("--inline-suppr")
         for e in cfg.exclude:
             cmd += ["-i", e.rstrip("/")]
         res = run(cmd + ["."], cwd=ctx.root, timeout=cfg.timeout)
@@ -949,6 +971,8 @@ class GolangciLint(Tool):
         v2 = bool(re.search(r"version v?2\.", ver))
         cmd = [exe, "run", "--output.json.path=stdout", "--show-stats=false"] if v2 else \
               [exe, "run", "--out-format", "json"]
+        if cfg.untrusted:  # il .golangci.yml del progetto puo' spegnere i linter o caricare plugin (codice)
+            cmd.append("--no-config")
         res = run(cmd + ["./..."], cwd=ctx.root, timeout=cfg.timeout)
         _check(res)
         start = res.stdout.find("{")

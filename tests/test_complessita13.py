@@ -1557,7 +1557,7 @@ def _g2_proponi_preparato(monkeypatch, chiedi, prove, lista=None):
                                              _G2_A.Richiesta("c.py", [{"id": "fc"}], "c"),
                                              _G2_A.Richiesta("d.py", [{"id": "fd"}], "c"),
                                              _G2_A.Richiesta("f.py", [{"id": "ff"}], "c")]
-    monkeypatch.setattr(_G2_A, "richieste", lambda root, scelti: lista)
+    monkeypatch.setattr(_G2_A, "richieste", lambda root, scelti, segrete=None: lista)
     monkeypatch.setattr(autoreview, "errori_api", lambda: ((_G2Fatale,), (_G2Api,)))
     monkeypatch.setattr(autoreview, "messaggio_fatale", lambda exc, modello: f"fatale: {exc} ({modello})")
     chiamate: list = []
@@ -4224,7 +4224,7 @@ def test_g5_comandi_correzioni_proponi_ai(monkeypatch, tmp_path):
         ("locale:m", None, True) if p.get("locale") else (p.get("modello") or pred, None, False)))
     monkeypatch.setattr(correzioni_ai, "da_correggere", lambda ris, ver, limite, percorso, strumento, ids: (
         registro.append(["scegli", limite, percorso, strumento, ids]) or [r for r in ris if not ids or r["id"] in ids]))
-    monkeypatch.setattr(correzioni_ai, "richieste", lambda dati, scelti: [len(scelti)])
+    monkeypatch.setattr(correzioni_ai, "richieste", lambda dati, scelti, segrete=None: [len(scelti)])
     monkeypatch.setattr(correzioni_ai, "stima", lambda rich, modello, sforzo, tentativi: {
         "risultati": rich[0], "richieste": 1, "costo_stimato_usd": 0.5,
         "costo_massimo_usd": stato.get("massimo"), "t": tentativi})
@@ -4336,7 +4336,7 @@ def test_g5_comandi_verdetti_automatici(monkeypatch):
         registro.append(["scegli", grav, strum, perc, limite, nuovi, sorted(escludi)]) or
         [r for r in ris if r["id"] not in escludi]))
     monkeypatch.setattr(autoreview, "storia_regole", lambda ver, condivisi: {})
-    monkeypatch.setattr(autoreview, "lotti", lambda dati, scelti, storia: [[s["id"] for s in scelti]] if scelti else [])
+    monkeypatch.setattr(autoreview, "lotti", lambda dati, scelti, storia, segrete=None: [[s["id"] for s in scelti]] if scelti else [])
     monkeypatch.setattr(autoreview, "esegui", esegui)
     monkeypatch.setattr(precisione, "leggi_condivisi", dict)
     con_base = [{"id": "r1", "baseline": "new"}, {"id": "r2"}]
@@ -4624,8 +4624,8 @@ _G5_ATTESI: dict = {
     "scan_ambiente": "b81fd9aba64c1efc",
     "scan_base": "9bb785120bd47d97",
     "scan_cache_rotta": "31e4ea901a2cd28b",
-    "scan_cfg_non_fidato": "dd1bd068a95bf085",
-    "scan_non_fidato": "d88b6bd0064a8513",
+    "scan_cfg_non_fidato": "ffdd3d5aed508718",  # 1.1.2: nota del commento non fidato riscritta
+    "scan_non_fidato": "a3719dcbfcaa1ac5",  # 1.1.2: nota del commento non fidato riscritta
     "verdetti_automatici_attendi": "58218e96b13d0a10",
     "verdetti_automatici_batch": "d51d23993f0abcbd",
     "verdetti_automatici_batch_pendente_attesa": "1c1780f52a1d77a8",
@@ -4757,28 +4757,28 @@ def _g6_uscite_report(tmp_path, monkeypatch):
 
 G6_REPORT = {
     "html-ricco": "6ad9bcb8320b7077",
-    "md-ricco": "5f632d22e5d6c228",
-    "md2-ricco": "d40a43ba50b28f45",
-    "mdpr-ricco": "9185acc87b9577cf",
+    "md-ricco": "cf9b6f79593186bd",
+    "md2-ricco": "52ca2de6c224baab",
+    "mdpr-ricco": "d4f66fd9e7c8ef2d",
     "html-senza": "746113d2dbcaf535",
-    "md-senza": "5f632d22e5d6c228",
-    "md2-senza": "d40a43ba50b28f45",
-    "mdpr-senza": "9185acc87b9577cf",
+    "md-senza": "cf9b6f79593186bd",
+    "md2-senza": "52ca2de6c224baab",
+    "mdpr-senza": "d4f66fd9e7c8ef2d",
     "html-vecchi": "ac9c1ec5adcc0db5",
-    "md-vecchi": "5a01e047779bbb75",
-    "md2-vecchi": "5a01e047779bbb75",
+    "md-vecchi": "1fa2b8f1deead284",
+    "md2-vecchi": "1fa2b8f1deead284",
     "mdpr-vecchi": "4ba0f516e76e0d76",
     "html-vuoto": "c6bb74ad051e8e59",
     "md-vuoto": "f36a64e7360b970f",
     "md2-vuoto": "f36a64e7360b970f",
     "mdpr-vuoto": "f36a64e7360b970f",
     "html-nuovi": "060d8a85272e5ee2",
-    "md-nuovi": "df8d32c169ca0db8",
-    "md2-nuovi": "df8d32c169ca0db8",
-    "mdpr-nuovi": "5e962aef146ac28c",
+    "md-nuovi": "7f50c39f89e631bb",
+    "md2-nuovi": "7f50c39f89e631bb",
+    "mdpr-nuovi": "5b0da28790340187",
     "html-senza_inizio": "48e125ee53eee3ff",
-    "md-senza_inizio": "5a01e047779bbb75",
-    "md2-senza_inizio": "5a01e047779bbb75",
+    "md-senza_inizio": "1fa2b8f1deead284",
+    "md2-senza_inizio": "1fa2b8f1deead284",
     "mdpr-senza_inizio": "4ba0f516e76e0d76",
 }
 
@@ -5217,7 +5217,7 @@ def _g6_uscite_varie(tmp_path, monkeypatch):
     n = apply_inline_suppressions(lista, Sorgente(), tmp_path, None, scad)
     out["commenti"] = [n, stato(lista), scad]
     lista = fs()
-    n = apply_inline_suppressions(lista, Sorgente(), None, lambda p, t: "fidato" not in t)
+    n = apply_inline_suppressions(lista, Sorgente(), None, lambda p, n, r: n != 15)  # 15: il commento "fidato?"
     out["commenti-non-fidato"] = [n, stato(lista)]
 
     # rapporto di Schemathesis
@@ -5261,7 +5261,7 @@ G6_VARIE = {
     "verdetti": "adf89ddb6c993bb2",
     "priorita": "6f697816b57ad14a",
     "commenti": "74b047fd22aad305",
-    "commenti-non-fidato": "82d0a6894f78ca43",
+    "commenti-non-fidato": "96673cea94af6e0d",  # 1.1.2: nota del commento non fidato riscritta (riga aggiunta o cambiata)
     "api": "aa6c585840d12986",
     "api-rotto": "7242c370423240af",
     "merge": "d754b76a48a5800a",

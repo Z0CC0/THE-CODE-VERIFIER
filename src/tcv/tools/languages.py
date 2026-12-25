@@ -465,8 +465,11 @@ class Flawfinder(Tool):
     def scan(self, exe, ctx, cfg, workdir):
         files = [f for f in ctx.scan_files if f.lower().endswith(_C_EXT)]
         out = []
+        # --neverignore con --untrusted: i commenti "flawfinder: ignore" del progetto non nascondono niente;
+        # -- prima dei file: un file che comincia con - non diventa un'opzione
+        mai = ["--neverignore"] if cfg.untrusted else []
         for i in range(0, len(files), 200):  # stay below the command-line length limit
-            res = run([exe, "--sarif", "--falsepositive", "--minlevel", str(cfg.flawfinder_minlevel),
+            res = run([exe, "--sarif", "--falsepositive", "--minlevel", str(cfg.flawfinder_minlevel), *mai, "--",
                        *files[i:i + 200]], cwd=ctx.root, timeout=cfg.timeout)
             _fail_unless(res, (0, 1), res.stdout)
             out += parse_flawfinder(res.stdout, ctx)

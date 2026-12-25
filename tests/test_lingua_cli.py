@@ -92,11 +92,26 @@ def test_esiti_di_setup():
 
 def test_hook_in_inglese():
     from tcv.hooks import MARKER, hook_script
-    it = hook_script("high", "bandit")
-    assert "commit bloccato" in it
+    it = hook_script("high", "bandit")  # «commit bloccato» lo scrive `tcv hook run` (test_hook_run_in_inglese)
+    assert "TCV non parte" in it and "Saltare una volta" in it
     lingua.imposta("en")
     en = hook_script("high", "bandit")
-    assert MARKER in en and "commit blocked" in en and "commit bloccato" not in en
+    assert MARKER in en and "does not start" in en and "To skip once" in en and "TCV non parte" not in en
+
+
+def test_hook_run_in_inglese(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from tcv import engine, hooks
+    from tcv.models import Category, Finding, Severity
+    f = Finding("secrets", "github-token", "token GitHub", Severity.HIGH, Category.SECRET, "a.py", 3)
+    finto = SimpleNamespace(failed_tools=lambda: [], active=[f], baseline=None)
+    monkeypatch.setattr(engine, "scan", lambda *a, **k: finto)
+    monkeypatch.setattr(engine, "gate_failures", lambda r, soglia, only_new: [f])
+    for lingua_, atteso in (("it", "commit bloccato"), ("en", "commit blocked")):
+        lingua.imposta(lingua_)
+        righe = []
+        assert hooks.esegui(tmp_path, "high", lambda *a, **k: righe.append(a[0])) == 1
+        assert atteso in righe[0] and righe[1] == "  a.py:3  high  secrets/github-token  token GitHub"
 
 
 def test_finestra_passa_la_lingua():

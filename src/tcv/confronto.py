@@ -161,9 +161,11 @@ def riassunto(c: Confronto) -> dict:
 
 
 def _riga(f: dict) -> str:
+    """Un risultato in una riga di confronto.md: i testi del progetto scappati (niente HTML o link nel Markdown)."""
+    from tcv.report import codice_md, testo_md
     dove = f"{f.get('path')}:{f['line']}" if f.get("line") else str(f.get("path") or "-")
     msg = " ".join(messaggio_di(f).split())[:160]
-    return f"{f.get('severity')} {dove} {msg} ({f.get('tool')} {f.get('rule_id')})"
+    return f"{testo_md(f.get('severity'))} {codice_md(dove)} {testo_md(msg)} ({testo_md(f.get('tool'))} {testo_md(f.get('rule_id'))})"
 
 
 def markdown(c: Confronto) -> str:
@@ -198,14 +200,18 @@ def html(c: Confronto) -> str:
     r = riassunto(c)
     p, d = r["prima"], r["dopo"]
 
+    from tcv.enrich import copri, righe_segrete
+    segrete = righe_segrete([*c.nuovi, *c.risolti])
+
     def elenco(voci: list[dict], con_codice: bool) -> str:
         out = []
         for f in voci[:200]:
             codice = ""
             if con_codice and f.get("snippet"):
+                righe = copri(f["snippet"], segrete.get(f.get("path")))
                 codice = ("<details><summary>" + tr("codice") + "</summary>"
-                          + blocco([str(t) for _, t in f["snippet"]], linguaggio(f.get("path")),
-                                   [int(n) for n, _ in f["snippet"]], f.get("line")) + "</details>")
+                          + blocco([str(t) for _, t in righe], linguaggio(f.get("path")),
+                                   [int(n) for n, _ in righe], f.get("line")) + "</details>")
             out.append(f"<li><span class='sev sev-{escape(str(f.get('severity')))}'>{escape(str(f.get('severity')))}"
                        f"</span> <code>{escape(str(f.get('path') or '-'))}{':' + str(f['line']) if f.get('line') else ''}"
                        f"</code> {escape(' '.join(messaggio_di(f).split()))} <small>({escape(str(f.get('tool')))} "

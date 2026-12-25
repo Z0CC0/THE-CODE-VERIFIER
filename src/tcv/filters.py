@@ -711,7 +711,8 @@ def explain_dependency_chain(findings: list[Finding], ctx: ProjectContext) -> No
 
 def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Finding]:
     apply_config_suppressions(findings, cfg, ctx.root)
-    apply_osv_ignored(findings, ctx)
+    if not cfg.untrusted:  # gli osv-scanner.toml del progetto non fidato non accettano rischi al posto suo
+        apply_osv_ignored(findings, ctx)
     mark_tests(findings, ctx)
     suppress_asserts_in_tests(findings, ctx)
     suppress_framework_mismatch(findings, ctx)

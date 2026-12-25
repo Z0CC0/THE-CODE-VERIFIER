@@ -1,0 +1,117 @@
+"""La preferenza della lingua della persona (preferences.json nella cartella di TCV) e "auto": la lingua del
+sistema. L'ordine resta: --lang, TCV_LANG, [generale] lingua del .tcv.toml, la preferenza, il sistema."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tcv import lingua
+from tcv.comandi import ErroreComando, carica, commit, esegui
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _cambia(tmp_path, valore):
+    ctx = carica(tmp_path)
+    r = esegui(ctx, "preferences.change", {"language": valore})
+    commit(ctx)
+    return r
+
+
+def test_auto_segue_il_sistema(monkeypatch):
+    assert lingua.preferenza() == "auto" and lingua.lingua() == "it" and lingua.fonte() == "default"
+    monkeypatch.setenv("TCV_SYSTEM_LANG", "en")
+    assert lingua.lingua() == "en" and lingua.lingua_di_sistema() == "en"
+
+
+def test_codice_di_sistema(monkeypatch):
+    monkeypatch.delenv("TCV_SYSTEM_LANG")
+    lingua.azzera()
+    monkeypatch.setattr(lingua, "_codice_di_sistema", lambda: "it_IT")
+    assert lingua.lingua_di_sistema() == "it"
+    lingua.azzera()
+    monkeypatch.setattr(lingua, "_codice_di_sistema", lambda: "de_DE")
+    assert lingua.lingua_di_sistema() == "en"
+    lingua.azzera()
+    monkeypatch.setattr(lingua, "_codice_di_sistema", lambda: "")
+    assert lingua.lingua_di_sistema() == "en"
+
+
+def test_preferences_change_scrive_e_vale_subito(tmp_path):
+    r = _cambia(tmp_path, "en")
+    assert r["text"] == "cambiate preferenze language=en"
+    file = lingua.file_preferenze()
+    assert file.parent == Path(os.environ["TCV_HOME"])
+    assert json.loads(file.read_text(encoding="utf-8")) == {"schema": 1, "language": "en"}
+    assert lingua.lingua() == "en" and lingua.fonte() == "preference"
+    lingua.azzera()  # un processo nuovo la rilegge dal file
+    assert lingua.preferenza() == "en"
+    r = esegui(carica(tmp_path), "preferences.read", {})
+    assert r["data"] == {"language": "en", "in_use": "en", "source": "preference", "system": "it",
+                         "file": str(file)}
+    assert r["text"].startswith("chosen language: en; in use: en (from preference)")
+
+
+def test_ordine_delle_scelte(tmp_path, monkeypatch):
+    _cambia(tmp_path, "en")
+    lingua.imposta_da_config("it")  # [generale] lingua conta piu' della preferenza
+    assert lingua.lingua() == "it" and lingua.fonte() == "config"
+    lingua.imposta_da_config(None)
+    monkeypatch.setenv("TCV_LANG", "it")
+    assert lingua.lingua() == "it" and lingua.fonte() == "env"
+    monkeypatch.delenv("TCV_LANG")
+    lingua.imposta("it")
+    assert lingua.fonte() == "option"
+
+
+def test_auto_torna_al_sistema(tmp_path):
+    _cambia(tmp_path, "en")
+    _cambia(tmp_path, "auto")
+    assert lingua.preferenza() == "auto" and lingua.lingua() == "it" and lingua.fonte() == "default"
+
+
+def test_valori_sbagliati_e_niente_da_cambiare(tmp_path):
+    with pytest.raises(ErroreComando, match=r'^preferences.change: language: given "fr", accepted: auto, it, en$'):
+        esegui(carica(tmp_path), "preferences.change", {"language": "fr"})
+    with pytest.raises(ErroreComando, match=r"^preferences.change: given nothing to change, accepted: language$"):
+        esegui(carica(tmp_path), "preferences.change", {})
+
+
+def test_file_di_una_versione_piu_nuova(tmp_path):
+    file = lingua.file_preferenze()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"schema": 2, "language": "en"}), encoding="utf-8")
+    lingua.azzera()
+    assert lingua.preferenza() == "auto"  # non si usa
+    with pytest.raises(ErroreComando, match="newer version"):
+        esegui(carica(tmp_path), "preferences.change", {"language": "it"})
+    assert json.loads(file.read_text(encoding="utf-8"))["schema"] == 2  # e non si tocca
+
+
+def test_file_rotto_ignorato(tmp_path):
+    file = lingua.file_preferenze()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("{non json", encoding="utf-8")
+    lingua.azzera()
+    assert lingua.preferenza() == "auto" and lingua.lingua() == "it"
+    _cambia(tmp_path, "en")
+    assert json.loads(file.read_text(encoding="utf-8"))["language"] == "en"
+
+
+def test_da_terminale_in_inglese(tmp_path):
+    """La preferenza vale per ogni comando lanciato dopo, anche l'aiuto della riga di comando."""
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "TCV_DATA": str(tmp_path)}
+    env.pop("TCV_LANG", None)
+    cmd = [sys.executable, "-m", "tcv.cli", "exec", "preferences.change", "language=en"]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    r = subprocess.run([sys.executable, "-m", "tcv.cli", "exec", "prompt.list"], capture_output=True, text=True,
+                       encoding="utf-8", env=env, cwd=tmp_path)
+    assert r.stdout.startswith("fix  Fix the serious problems"), r.stdout[:200]
+    r = subprocess.run([sys.executable, "-m", "tcv.cli", "exec", "prompt.list", "--lang", "it"],
+                       capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path)
+    assert r.stdout.startswith("fix  Correggi i problemi gravi")

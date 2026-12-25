@@ -312,6 +312,20 @@ Dopo aver scaricato il repository (anche sul Desktop), una volta sola: doppio cl
 
 Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie.
 
+### Prompt pronti per Claude Code: `tcv prompt.build`
+
+Per dare il lavoro a Claude Code (o a un'altra chat) senza scrivere il prompt a mano:
+
+```
+tcv prompt.list                                         # le attivita'
+tcv prompt.build activity=fix                           # correggere i problemi gravi del progetto in --data
+tcv prompt.build activity=review project=THE-QUANT      # rivedere i risultati di un progetto dell'elenco
+tcv prompt.build activity=fix_one findings=9e6e6d85     # un risultato preciso
+tcv prompt.build activity=question question="cosa devo sistemare prima del rilascio?"
+```
+
+Le attivita': `fix` (i problemi confermati o gravi), `fix_one`, `review` (i verdetti da dare, salvati con `verdetti.aggiungi`), `explain` (un risultato a parole semplici), `deps` (le dipendenze vulnerabili, una per pacchetto), `simplify` (le funzioni piu' complesse), `release` (pronto o no per un rilascio, con la soglia del gate), `ci_setup` (workflow, Dependabot, hook), `handover` (un rapporto da inoltrare), `question` (una domanda libera). Ogni prompt dice dove sono il progetto e i report, i comandi tcv esatti da lanciare (con il percorso di `tcv.cmd` di questo computer), i risultati in forma compatta (al massimo 10, `max_findings=` per cambiare, e quanti altri ce ne sono), le regole (niente codice che non c'entra, collaudi, niente commit se non chiesti) e quando il lavoro e' finito. Dei segreti dice solo file, riga e regola, mai il valore ne' il codice attorno. E' nella lingua in uso e non scrive file: con `--json` arrivano anche gli id dei risultati inclusi e la lunghezza.
+
 ## Uso
 
 Il modo piu' semplice: un comando che fa tutto.
@@ -322,7 +336,7 @@ tcv verifica . --yes                   # installa senza chiedere gli strumenti u
 tcv verifica . --claude                # in piu' fa giudicare a Claude i risultati da rivedere (costa)
 ```
 
-`tcv verifica` controlla quali strumenti servirebbero a questo progetto e mancano e propone di installarli (scaricati da TCV quando si puo'). Poi analizza il progetto, confronta con la verifica precedente (nuovi e risolti), scrive `tcv-report/` (HTML, Markdown, `review.md`) e stampa i problemi da guardare per primi. Con `--claude` aggiunge la revisione automatica e riscrive il report con i verdetti. Esce con 1 se la soglia `[gate] fail_on` di `.tcv.toml` e' superata.
+`tcv verifica` controlla quali strumenti servirebbero a questo progetto e mancano e propone di installarli (scaricati da TCV quando si puo'). Poi analizza il progetto, confronta con la verifica precedente (nuovi e risolti), scrive `tcv-report/` (HTML, Markdown, `review.md`, `report.pdf` e `report.txt`) e stampa i problemi da guardare per primi. Con `--claude` aggiunge la revisione automatica e riscrive il report con i verdetti. Esce con 1 se la soglia `[gate] fail_on` di `.tcv.toml` e' superata.
 
 ### Nella CI di GitHub dei tuoi progetti: `tcv ci installa`
 
@@ -749,6 +763,10 @@ Gli strumenti che TCV lancia (e i collaudi, i build script, i plugin) non ricevo
 
 Estratti di codice, messaggi, note e percorsi dei dati nei report (JSON, HTML, Markdown, SARIF, `review.md`) passano per le regole di `secrets`: un segreto che compare li' diventa `ghp_***` (i primi caratteri e basta). `tcv scan --senza-percorsi` (o `tcv exec risultati.esporta senza_percorsi=true`, che scrive in `tcv-report/condividi/`) toglie anche i percorsi assoluti: in `report.json` `root` diventa il nome della cartella, nel SARIF sparisce `originalUriBaseIds`.
 
+### Report da leggere o stampare: `report.txt` e `report.pdf`
+
+Ogni scansione che scrive `report.json` (`tcv scan`, `tcv verifica`, `scansioni.esegui`, `progetti.verifica`, il giro di ogni notte) scrive accanto anche `report.txt` e `report.pdf`, con tutto: intestazione, punteggi e conteggi, cosa fare per primo, strumenti eseguiti, mancanti e falliti, ogni risultato attivo per gravita' (strumento e regola, file e riga, messaggio, CWE, percorso dei dati, verdetto e motivo, come si corregge), poi i soppressi in breve e i risolti. Stessa protezione dei segreti degli altri report, nella lingua in uso. Il PDF lo scrive TCV da solo (A4, font standard, nessuna libreria in piu'): 3000 risultati in meno di un secondo. `tcv exec report.write` li riscrive dal `report.json` (per esempio dopo aver cambiato lingua), `tcv exec report.read` dice dove sono. `progetti.verifica` scrive anche `riepilogo.txt` e `riepilogo.pdf` di tutti i progetti, accanto al cruscotto.
+
 ### Verdetti condivisi tra progetti
 
 Un verdetto «falso positivo» dato in un progetto (`tcv review`, `.tcv-reviews.json`) insegna lo schema: stesso strumento, stessa regola, stessa riga di codice. Lo stesso codice negli altri file e negli altri progetti seguiti diventa «probabile falso positivo» (un gradino in meno e la nota con il progetto e il motivo del verdetto; mai nascosto). Gli schemi stanno in `verdetti-condivisi.json` nella cartella di TCV (`tcv exec verdetti.condivisi` li elenca); i segreti e le dipendenze non si imparano.
@@ -870,6 +888,19 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 | `TCV_JOBS`, `TCV_TIMEOUT` | strumenti in parallelo, secondi massimi per strumento |
 | `TCV_EXCLUDE`, `TCV_DISABLE` | cartelle e strumenti in piu', separati da virgola |
 | `TCV_AI_FORNITORE`, `TCV_AI_INDIRIZZO`, `TCV_AI_MODELLO` | chi scrive verdetti e correzioni (`anthropic` o `locale`), indirizzo e modello del server locale |
+| `TCV_LANG` | lingua dei messaggi, dei report e dei prompt (`it` o `en`) |
+
+### Lingua dei messaggi
+
+TCV parla italiano o inglese. Vale la prima scelta che c'e', in quest'ordine: l'opzione `--lang it|en` sulla riga di comando, la variabile `TCV_LANG`, `lingua = "en"` nella sezione `[generale]` del `.tcv.toml` del progetto, la preferenza della persona, e infine la lingua del sistema (italiano se l'interfaccia di Windows, o `LANG` su Linux e macOS, comincia con `it`, altrimenti inglese).
+
+```
+tcv exec preferences.change language=en     # per tutti i progetti di questo utente
+tcv exec preferences.change language=auto   # torna a seguire il sistema
+tcv exec preferences.read                   # lingua scelta, lingua in uso e da dove viene
+```
+
+La preferenza sta in `preferences.json` nella cartella di TCV (`%LOCALAPPDATA%\THE-CODE-VERIFIER`, o `TCV_HOME`), mai in un progetto.
 
 ### Progetti non fidati (`--untrusted`)
 

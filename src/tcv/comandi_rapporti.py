@@ -173,7 +173,8 @@ def _progetti_notte(ctx, p):
         errori = {pid: e["errore"] for pid, e in stato["esiti"].items() if e.get("esito") == "errore"}
         esito.update(automazione.dopo_verifica(c.stato["progetti"], errori))
         return [automazione.file_giro(), Path(esito["istantanea"]), Path(esito["cruscotto"])] + \
-            [Path(x["file"]) for x in esito["rapporti"]] + [Path(x) for x in esito["settimanale"]]
+            [Path(x["file"]) for x in esito["rapporti"]] + [Path(x) for x in esito["settimanale"]] + \
+            [Path(x) for x in esito["riepilogo"].values()]
 
     if piano["gia_fatto"]:
         testo = (f"giro gia' fatto il {piano['gia_fatto'][:16].replace('T', ' ')} UTC: niente da fare "

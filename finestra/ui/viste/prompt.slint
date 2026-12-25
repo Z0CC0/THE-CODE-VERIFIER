@@ -67,9 +67,14 @@ export component VistaPrompt inherits Rectangle {
     property <bool> manca-risultato: StatoPrompt.usa-risultati == 2 && StatoPrompt.risultati == "";
     property <bool> manca-domanda: StatoPrompt.usa-domanda && StatoPrompt.domanda == "";
     property <bool> copiato;
-    // PROVE: `--copia` fa crescere copia-richiesta, e il prompt va negli appunti come col bottone
-    property <int> richiesta: StatoPrompt.copia-richiesta;
-    changed richiesta => { debug("copia richiesta", richiesta, StatoPrompt.testo.character-count); area.copia(); }
+    // PROVE: `--copia` fa crescere copia-richiesta, e il prompt va negli appunti come col bottone COPIA.
+    // Un Timer e non `changed`: se la richiesta arriva prima che la vista esista, parte appena c'e'.
+    property <int> copiate;
+    Timer {
+        interval: 50ms;
+        running: StatoPrompt.copia-richiesta > root.copiate;
+        triggered => { root.copiate = StatoPrompt.copia-richiesta; area.copia(); }
+    }
     VerticalLayout {
         Testata {
             titolo: @tr("PROMPT");
@@ -122,7 +127,7 @@ export component VistaPrompt inherits Rectangle {
                 if root.c-e && StatoPrompt.usa-risultati > 0: Parametro {
                     etichetta: @tr("QUALI RISULTATI");
                     spiega: StatoPrompt.usa-risultati == 2
-                        ? @tr("Obbligatorio: l'id del risultato. Si scrive da solo con PROMPT PER CLAUDE nei Risultati.")
+                        ? @tr("Obbligatorio: l'id del risultato. Si scrive da solo se ne hai aperto uno nei Risultati.")
                         : @tr("Facoltativo: id separati da virgola. Vuoto = li sceglie TCV, dal più urgente.");
                     detto: StatoPrompt.aiuto-risultati;
                     CampoScritto {

@@ -340,8 +340,8 @@ msgstr "Nothing urgent: no serious problems, nothing to fix, recent checks."
 msgid "Non è un problema: dalla prossima verifica è nascosto, con il motivo nel report"
 msgstr "Not a problem: from the next scan it is hidden, with the reason in the report"
 
-msgid "Obbligatorio: l'id del risultato. Si scrive da solo con PROMPT PER CLAUDE nei Risultati."
-msgstr "Required: the finding id. It is filled in by itself with PROMPT FOR CLAUDE in Findings."
+msgid "Obbligatorio: l'id del risultato. Si scrive da solo se ne hai aperto uno nei Risultati."
+msgstr "Required: the finding id. It is filled in by itself if you opened one in Findings."
 
 msgid "PERCHÉ È UN PROBLEMA"
 msgstr "WHY IT IS A PROBLEM"

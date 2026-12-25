@@ -40,14 +40,14 @@ ATTIVITA: tuple[Attivita, ...] = (
              N_("I problemi confermati o piu' gravi, con file, riga e percorso dei dati: correggerli nel codice e "
                 "riverificare"), risultati="optional", gravita="high"),
     Attivita("fix_one", N_("Correggi un risultato"),
-             N_("Un risultato scelto (findings=<id>): correggerlo con una modifica piccola e riverificare"),
+             N_("Un risultato scelto: correggerlo con una modifica piccola e riverificare"),
              risultati="required", massimo=None),
     Attivita("review", N_("Rivedi i risultati da rivedere"),
              N_("I risultati senza verdetto, dal piu' urgente: giudicarli e salvare i verdetti con "
                 "verdetti.aggiungi"), risultati="optional", gravita="medium"),
     Attivita("explain", N_("Spiega un risultato a parole semplici"),
-             N_("Un risultato (findings=<id>) spiegato a chi non programma: cosa, dove, perche' conta, come si "
-                "corregge"), risultati="required", massimo=None),
+             N_("Un risultato spiegato a chi non programma: cosa, dove, perche' conta, come si corregge"),
+             risultati="required", massimo=None),
     Attivita("deps", N_("Aggiorna le dipendenze vulnerabili"),
              N_("Le librerie con vulnerabilita' note, una per pacchetto con la versione che chiude gli avvisi: "
                 "aggiornarle senza rompere il progetto")),
@@ -63,8 +63,8 @@ ATTIVITA: tuple[Attivita, ...] = (
     Attivita("handover", N_("Rapporto per un'altra chat o un collega"),
              N_("Lo stato del progetto e i problemi principali in un messaggio da inoltrare")),
     Attivita("question", N_("Una domanda sui risultati"),
-             N_("Una domanda libera (question=...): Claude cerca la risposta nei dati di TCV e cita file, riga e "
-                "id"), risultati="optional", massimo=None, domanda=True),
+             N_("Una domanda libera: Claude cerca la risposta nei dati di TCV e cita file, riga e id"),
+             risultati="optional", massimo=None, domanda=True),
 )
 PER_ID = {a.id: a for a in ATTIVITA}
 IDS = [a.id for a in ATTIVITA]

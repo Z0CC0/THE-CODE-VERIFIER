@@ -83,6 +83,7 @@ export global StatoControlla {
     in property <[Peggiore]> peggiori;
     in property <int> attivi;
     in property <int> sistemabili;            // quanti ne sistema TCV da solo
+    in property <int> tutti-attivi;           // tutti gli attivi, anche quelli che non contano (la lista della vista esperta)
     callback sistemali();                     // il prompt «Sistema i problemi», gia' fatto
     callback vedi(string);                    // i Problemi: "" tutti, "gravi", o un gruppo
     callback apri-peggiore(int);              // i Problemi con quel problema aperto

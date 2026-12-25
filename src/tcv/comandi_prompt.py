@@ -242,7 +242,8 @@ def _registra() -> None:
               example={}, run=_riassunto_leggi, read=True,
               notes=N_("Dati: project, id, path, data, checked (UTC), score, quality, state (never, fix, ok), "
                        "verdict (una frase), detail, active, serious, buckets (key security, bugs, deps, complexity "
-                       "con label, hint, count, serious), top (i 3 peggiori: id, title, where, severity, bucket), "
+                       "con label, hint, count, serious), top (i 3 peggiori, uno per titolo: id, title, where, severity, bucket, "
+                       "places = in quanti posti), all_active (tutti gli attivi, anche quelli che non contano), "
                        "fixable, report_pdf, report_txt, report_folder. Si contano i risultati attivi che contano "
                        "nel punteggio, senza un verdetto false_positive; gravi = critical o high. I testi sono "
                        "nella lingua in uso."))

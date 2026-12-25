@@ -72,7 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     viste::rileggi(&ui);
     // PROVE: `--progetto <nome>` sceglie un progetto appena i progetti sono letti; `--cerca` apre le correzioni
-    // automatiche e le cerca (TCV NE SISTEMA N DA SOLO), `--verifica` lo controlla (il bottone CONTROLLA),
+    // automatiche e le cerca (il bottone CORREZIONI AUTOMATICHE), `--verifica` lo controlla (il bottone CONTROLLA),
     // `--tutti` li controlla tutti; `--gruppo gravi|security|bugs|deps|complexity` apre i Problemi con quel gruppo;
     // `--prompt <richiesta>` apre il Prompt con quella richiesta e `--copia` lo copia negli appunti (il bottone
     // COPIA); `--chiedi explain|fix_one|review` e' CHIEDI A CLAUDE sul problema aperto nei Problemi;

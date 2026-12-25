@@ -57,10 +57,10 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
         let nome = testo(p, "nome");
         let altri: i64 = progetti.iter().map(|x| numero(x, "gravi")).sum::<i64>() - n;
         let titolo = match (en, n) {
-            (false, 1) => format!("Guarda il problema grave di {nome}"),
-            (false, _) => format!("Guarda i {n} problemi gravi di {nome}"),
-            (true, 1) => format!("Look at the serious problem in {nome}"),
-            (true, _) => format!("Look at the {n} serious problems in {nome}"),
+            (false, 1) => format!("Guarda la falla di sicurezza grave di {nome}"),
+            (false, _) => format!("Guarda le {n} falle di sicurezza gravi di {nome}"),
+            (true, 1) => format!("Look at the serious security flaw in {nome}"),
+            (true, _) => format!("Look at the {n} serious security flaws in {nome}"),
         };
         let mut dettaglio = it_en("Gravità alta o critica: sono i primi da capire e correggere.", "High or critical severity: understand and fix these first.").to_string();
         if altri > 0 {
@@ -76,10 +76,10 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
         let nome = testo(p, "nome");
         let clone = testo(p, "sorgente").starts_with("github:");
         let titolo = match (en, n) {
-            (false, 1) => format!("Una correzione automatica pronta per {nome}"),
-            (false, _) => format!("{n} correzioni automatiche pronte per {nome}"),
-            (true, 1) => format!("One automatic fix ready for {nome}"),
-            (true, _) => format!("{n} automatic fixes ready for {nome}"),
+            (false, 1) => format!("TCV sistema da solo un problema di {nome}"),
+            (false, _) => format!("TCV sistema da solo {n} problemi di {nome}"),
+            (true, 1) => format!("TCV fixes one problem in {nome} by itself"),
+            (true, _) => format!("TCV fixes {n} problems in {nome} by itself"),
         };
         let dettaglio = if clone {
             it_en("Le guardi riga per riga; si applicano nella tua copia del progetto (questa è la copia di TCV).",
@@ -176,7 +176,7 @@ mod prove {
         let p = calcola(&progetti, ora());
         assert_eq!(p.len(), 3);
         assert_eq!((p[0].azione, p[0].progetto.as_deref()), ("gravi", Some("b")));
-        assert_eq!(p[0].titolo, "Guarda i 3 problemi gravi di B");
+        assert_eq!(p[0].titolo, "Guarda le 3 falle di sicurezza gravi di B");
         assert!(p[0].dettaglio.ends_with("Altri 2 negli altri progetti."));
         assert_eq!((p[1].azione, p[1].progetto.as_deref()), ("correzioni", Some("b")));
         assert!(p[1].dettaglio.contains("tua copia"));

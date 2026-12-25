@@ -350,14 +350,26 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
     let peggiori: Vec<Peggiore> = primi.iter().map(|t| Peggiore {
         id: s(&testo_di(t, "id")),
         titolo: s(&su_una_riga(&testo_di(t, "title"))),
-        dove: s(&testo_di(t, "where")),
+        dove: s(&dove_e_posti(&testo_di(t, "where"), numero(t, "places").unwrap_or(1))),
         gravita: s(&testo_di(t, "severity")),
     }).collect();
     con(|i| i.peggiori = primi.iter().map(|t| testo_di(t, "id")).collect());
     c.set_peggiori(modello(peggiori));
     c.set_attivi(numero(d, "active").unwrap_or(0) as i32);
+    c.set_tutti_attivi(numero(d, "all_active").unwrap_or(0) as i32);
     c.set_sistemabili(numero(d, "fixable").unwrap_or(0) as i32);
     c.set_letto(true);
+}
+
+/// Dove sta uno dei peggiori: «engine/api.py:750», e se lo stesso problema e' in piu' posti «… + altri 2».
+fn dove_e_posti(dove: &str, posti: i64) -> String {
+    match (posti, inglese()) {
+        (p, _) if p <= 1 => dove.to_string(),
+        (2, false) => format!("{dove} + un altro"),
+        (2, true) => format!("{dove} + 1 more"),
+        (p, false) => format!("{dove} + altri {}", p - 1),
+        (p, true) => format!("{dove} + {} more", p - 1),
+    }
 }
 
 /// I Problemi con un gruppo scelto: "" tutti, "gravi", o la chiave di un gruppo di summary.read.
@@ -378,7 +390,7 @@ pub fn apri_peggiore(ui: &Principale, indice: i32) {
     vedi_problemi(ui, "", Some(id));
 }
 
-/// TCV NE SISTEMA N DA SOLO: le correzioni automatiche, cercate subito.
+/// CORREZIONI AUTOMATICHE: le correzioni del progetto, cercate subito.
 pub fn apri_correzioni(ui: &Principale) {
     ui.global::<Stato>().invoke_vai(s("correzioni"));
     if !ui.global::<StatoCorrezioni>().get_cercate() && !ui.global::<StatoCorrezioni>().get_caricando() {

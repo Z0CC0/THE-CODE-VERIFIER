@@ -364,3 +364,80 @@ def test_actionlint_vero_fuori_da_git(tmp_path):
     r = scan(tmp_path, only=["actionlint"], cache=False)
     assert _run(r, "actionlint").state is ToolState.OK, _run(r, "actionlint").detail
     assert [(f.path, f.line) for f in r.findings] == [(".github/workflows/ci.yml", 6)]
+
+
+# ---------------------------------------------------------------- dopo l'unione dei rami della 1.1.2
+
+@solo_windows
+def test_le_altre_visite_non_seguono_le_junction(tmp_path):
+    """La copia provvisoria delle correzioni AI e la sorveglianza di `tcv watch` saltano le junction come la
+    scansione."""
+    from tcv import correzioni_ai, osserva
+    fuori, progetto = tmp_path / "fuori", tmp_path / "progetto"
+    fuori.mkdir()
+    progetto.mkdir()
+    (fuori / "estraneo.py").write_text("x = 1\n", encoding="utf-8")
+    (progetto / "mio.py").write_text("y = 2\n", encoding="utf-8")
+    _junction(fuori, progetto / "collegata")
+    _junction(progetto, progetto / "ciclo")
+    assert set(osserva.impronte(progetto)) == {"mio.py"}
+    copia = tmp_path / "copia"
+    correzioni_ai.copia_progetto(progetto, copia)
+    assert sorted(p.relative_to(copia).as_posix() for p in copia.rglob("*") if p.is_file()) == ["mio.py"]
+
+
+def test_trivy_immagini_non_fidato_senza_configurazioni_del_progetto(tmp_path, monkeypatch):
+    """Con --untrusted anche le immagini ignorano il .trivyignore e il trivy.yaml del progetto."""
+    from tcv.config import Config
+    from tcv.tools import trivy
+    chiamate = []
+
+    class Esito:
+        returncode, stderr, timed_out = 1, "no", False
+
+    monkeypatch.setattr(trivy, "run", lambda cmd, **kw: chiamate.append(cmd) or Esito())
+    strumento = trivy.TrivyImmagini()
+    strumento._immagini = ["alpine:3.10"]
+    ctx = build_context(tmp_path)
+    for non_fidato in (False, True):
+        cfg = Config()
+        cfg.untrusted = non_fidato
+        with pytest.raises(Exception):
+            strumento.scan("trivy", ctx, cfg, tmp_path)
+    fidato, non_fidato = chiamate
+    assert "--ignorefile" not in fidato and "--config" not in fidato
+    assert "--ignorefile" in non_fidato and "--config" in non_fidato
+
+
+def test_eslint_non_fidato_ignora_i_commenti_del_progetto(tmp_path, monkeypatch):
+    """Con --untrusted i commenti /* eslint-disable */ del progetto non spengono le regole di TCV."""
+    from tcv.config import Config
+    from tcv.tools import extra
+    chiamate = []
+
+    class Esito:
+        returncode, stdout, stderr, timed_out = 0, "[]", "", False
+
+    monkeypatch.setattr(extra, "run", lambda cmd, **kw: chiamate.append(cmd) or Esito())
+    monkeypatch.setattr(extra, "_eslint_ts", lambda: None)
+    monkeypatch.setattr(extra, "_eslint_almeno_9", lambda exe: None)
+    monkeypatch.setattr(extra, "which", lambda *nomi: "C:/finto/eslint.cmd")
+    (tmp_path / "a.js").write_text("/* eslint-disable */\neval(x)\n", encoding="utf-8")
+    ctx = build_context(tmp_path)
+    for non_fidato in (False, True):
+        cfg = Config()
+        cfg.untrusted = non_fidato
+        extra.ESLint().scan("eslint", ctx, cfg, tmp_path)
+    assert "--no-inline-config" not in chiamate[0]
+    assert "--no-inline-config" in chiamate[1]
+
+
+def test_docker_assente_in_inglese(monkeypatch):
+    from tcv.tools import trivy
+    monkeypatch.setattr(trivy, "which", lambda *nomi: None)
+    lingua.imposta("en")
+    try:
+        motivo = trivy.docker_assente(lingua.tr("la scansione di ZAP"))
+    finally:
+        lingua.imposta(None)
+    assert motivo.startswith("Docker is not on this computer: the ZAP scan cannot be done")

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from tcv.context import DEFAULT_EXCLUDED_DIRS
 from tcv.hooks import FAST_TOOLS
+from tcv.letture import collegamento
 from tcv.lingua import messaggio_di, tr
 
 INTERVALLO = 2.0
@@ -25,7 +26,8 @@ def impronte(root: Path) -> dict[str, tuple[int, int]]:
     """Percorso relativo -> (data di modifica in ns, dimensione), senza le cartelle che TCV salta sempre."""
     out: dict[str, tuple[int, int]] = {}
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ESCLUSE]
+        dirnames[:] = [d for d in dirnames  # le junction portano fuori dal progetto o lo ripetono
+                       if d not in ESCLUSE and not collegamento(os.path.join(dirpath, d))]
         rel_dir = Path(dirpath).relative_to(root).as_posix()
         for nome in filenames:
             if nome.startswith(".tcv-") or nome == "events.jsonl":

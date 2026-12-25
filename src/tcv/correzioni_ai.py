@@ -285,10 +285,11 @@ def copia_progetto(root: Path, dest: Path) -> None:
     """Copia il progetto senza le cartelle escluse (.git, node_modules, .venv, tcv-report...), senza seguire
     collegamenti e senza i file troppo grandi."""
     from tcv.context import DEFAULT_EXCLUDED_DIRS
+    from tcv.letture import collegamento
 
     totale = 0
     for cartella, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = [d for d in dirs if d not in DEFAULT_EXCLUDED_DIRS and not os.path.islink(os.path.join(cartella, d))]
+        dirs[:] = [d for d in dirs if d not in DEFAULT_EXCLUDED_DIRS and not collegamento(os.path.join(cartella, d))]
         rel = Path(cartella).relative_to(root)
         (dest / rel).mkdir(parents=True, exist_ok=True)
         for nome in files:

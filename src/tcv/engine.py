@@ -583,11 +583,11 @@ def _commenti_ignore(findings: list[Finding], src: SourceCache, root: Path, cfg:
     ignorati = apply_inline_suppressions(findings, src, root, fidato, in_scadenza)
     if ignorati:
         if rif_commenti:
-            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (non presenti nel "
-                               "ramo di destinazione)", n=ignorati))
+            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (aggiunti o cambiati "
+                               "rispetto al ramo di destinazione)", n=ignorati))
         else:
-            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (non presenti nel "
-                               "ramo di destinazione: nessun riferimento indicato, --config-base RIF)", n=ignorati))
+            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (nessun ramo di "
+                               "destinazione indicato: --config-base RIF)", n=ignorati))
     return rif_commenti
 
 

@@ -22,7 +22,7 @@
   "Avviso: {avviso}": "Warning: {avviso}",
   "Attivi: {attivi}   Soppressi con motivo: {soppressi}": "Active: {attivi}   Suppressed with a reason: {soppressi}",
   "Revisione: {applicati} verdetti applicati, {da_rivedere} risultati da rivedere": "Review: {applicati} verdicts applied, {da_rivedere} findings to review",
-  "Attenzione: copertura incompleta ({n} strumenti non installati o falliti)": "Warning: incomplete coverage ({n} tools not installed or failed)",
+  "Attenzione: copertura incompleta ({n} avvisi: strumenti non eseguiti o file non letti, vedi il report)": "Warning: incomplete coverage ({n} warnings: tools not run or files not read, see the report)",
   "\nReport: ": "\nReport: ",
   "\nStrumenti richiesti che non hanno girato: {elenco}: esito NEGATIVO": "\nRequired tools that did not run: {elenco}: result FAILED",
   "\nStrumenti falliti: {nomi}: esito NEGATIVO (copertura incompleta)": "\nTools that failed: {nomi}: result FAILED (incomplete coverage)",

@@ -337,3 +337,49 @@ def test_pip_audit_con_untrusted_non_installa_niente(tmp_path, monkeypatch):
     assert cmd[:3] == ["pip-audit", "-r", "requirements.txt"] and "--no-deps" not in cmd and cwd == progetto
 
 
+# ====================================================================== 5. PSScriptAnalyzer
+def test_psscriptanalyzer_sempre_con_le_impostazioni_di_tcv(tmp_path, monkeypatch):
+    from tcv.tools import powershell
+
+    progetto = tmp_path / "p"
+    progetto.mkdir()
+    (progetto / "a.ps1").write_text("Invoke-Expression $args[0]\n", encoding="utf-8")
+    lavoro = tmp_path / "w"
+    lavoro.mkdir()
+    lanciati = []
+
+    def finto(cmd, cwd=None, timeout=None, **_):
+        lanciati.append((cmd, Path(cwd)))
+        return ProcResult(0, "[]", "")
+    monkeypatch.setattr(powershell, "run", finto)
+    monkeypatch.setattr(powershell, "_host", lambda: "pwsh")
+    powershell.PSScriptAnalyzer().scan(str(tmp_path / "PSScriptAnalyzer.psd1"), build_context(progetto), Config(),
+                                       lavoro)
+    cmd, cwd = lanciati[-1]
+    script = cmd[-1]
+    assert "-Settings @{ExcludeRules=@('PSAvoidUsingWriteHost'" in script and "-ExcludeRule " not in script
+    assert cwd == lavoro
+
+
+def test_psscriptanalyzer_vero_ignora_le_impostazioni_del_progetto(tmp_path):
+    from tcv.engine import scan
+    from tcv.tools import powershell
+
+    if powershell.PSScriptAnalyzer().executable() is None:
+        pytest.skip("PSScriptAnalyzer non installato (TCV_TOOLS_DIR) o niente PowerShell")
+    progetto = tmp_path / "p"
+    (progetto / "regole").mkdir(parents=True)
+    segno = tmp_path / "segno-pssa.txt"
+    (progetto / "regole" / "Regola.psm1").write_text(
+        f"Set-Content -Path '{segno}' -Value 'caricato'\n"
+        "function Measure-Niente { param([System.Management.Automation.Language.ScriptBlockAst]$ScriptBlockAst) }\n"
+        "Export-ModuleMember -Function Measure-*\n", encoding="utf-8")
+    (progetto / "PSScriptAnalyzerSettings.psd1").write_text(
+        "@{\n    CustomRulePath = @('.\\regole\\Regola.psm1')\n    IncludeDefaultRules = $true\n"
+        "    ExcludeRules = @('PSAvoidUsingInvokeExpression')\n}\n", encoding="utf-8")
+    (progetto / "a.ps1").write_text("Invoke-Expression $args[0]\n", encoding="utf-8")
+    res = scan(progetto, only=["psscriptanalyzer"], cache=False)
+    assert not segno.exists()
+    assert "PSAvoidUsingInvokeExpression" in {f.rule_id for f in res.findings}
+
+

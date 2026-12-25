@@ -1070,7 +1070,7 @@ def _punteggi(result) -> str:
     if result.baseline:
         testo += tr(" nuovi={new} risolti={resolved}", new=result.baseline.new, resolved=len(result.baseline.resolved))
     if result.coverage_gaps():
-        testo += f" strumenti_mancanti_o_falliti={len(result.coverage_gaps())}"
+        testo += f" coverage_gaps={len(result.coverage_gaps())}"
     return testo
 
 

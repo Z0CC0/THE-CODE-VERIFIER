@@ -101,9 +101,11 @@ def test_hook_in_inglese():
 
 def test_finestra_passa_la_lingua():
     from tcv import finestra
-    assert finestra.ambiente()["TCV_LANG"] == "it"
-    lingua.imposta("en")
-    assert finestra.ambiente()["TCV_LANG"] == "en"
+    env = finestra.ambiente()  # senza --lang ne' TCV_LANG: parte nella lingua in uso, poi segue la preferenza
+    assert "TCV_LANG" not in env and env["TCV_FINESTRA_LINGUA"] == "it"
+    lingua.imposta("en")  # come `tcv --lang en finestra`: la lingua resta quella
+    env = finestra.ambiente()
+    assert env["TCV_LANG"] == "en" and env["TCV_FINESTRA_LINGUA"] == "en"
 
 
 def test_errore_download_in_inglese():

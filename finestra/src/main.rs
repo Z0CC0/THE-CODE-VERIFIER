@@ -14,9 +14,12 @@ use slint::ComponentHandle;
 slint::include_modules!();
 
 mod bottoni;
+mod consigli;
+mod documenti;
 mod foto;
 mod guarda;
 mod lingua;
+mod prompt;
 mod tcv;
 mod viste;
 
@@ -28,8 +31,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("SLINT_BACKEND").is_none() {
         std::env::set_var("SLINT_BACKEND", "winit-skia-software");
     }
+    // LA LINGUA DI PARTENZA: TCV_LANG o quella data da `tcv finestra`; se no la preferenza salvata
+    // (preferences.read), aspettata al massimo un secondo e mezzo per non mostrare un attimo l'altra lingua
+    let preferenza = lingua::di_partenza().is_none().then(|| {
+        let (manda, ricevi) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let _ = manda.send(viste::lingua_salvata()); });
+        ricevi
+    });
     let ui = Principale::new()?;
-    lingua::applica();
+    let iniziale = match preferenza {
+        Some(ricevi) => ricevi.recv_timeout(Duration::from_millis(1500)).ok().flatten(),
+        None => lingua::di_partenza().map(str::to_string),
+    };
+    lingua::imposta(iniziale.as_deref().unwrap_or("it"));
     viste::collega(&ui);
     let stato = ui.global::<Stato>();
     stato.on_chiudi(|| { let _ = slint::quit_event_loop(); });
@@ -51,30 +65,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     viste::rileggi(&ui);
     // PROVE: `--progetto <nome>` sceglie un progetto appena i progetti sono letti; `--cerca` cerca subito
-    // le sue correzioni (il bottone CERCA), `--verifica` lo verifica (il bottone VERIFICA)
+    // le sue correzioni (il bottone CERCA), `--verifica` lo verifica (il bottone VERIFICA), `--tutti` li
+    // verifica tutti; `--prompt <attivita'>` prepara il suo prompt (il bottone PREPARA) e `--copia` lo copia
+    // negli appunti (il bottone COPIA); `--prompt-risultato` fa PROMPT PER CLAUDE sul risultato aperto;
+    // `--lingua auto|it|en` sceglie la lingua nelle Impostazioni (preferences.change: usare un TCV_HOME di prova)
     let scelta = slint::Timer::default();
     if let Some(nome) = dopo("--progetto") {
         let debole = ui.as_weak();
         let cerca = argomenti.iter().any(|a| a == "--cerca");
         let verifica = argomenti.iter().any(|a| a == "--verifica");
+        let tutti = argomenti.iter().any(|a| a == "--tutti");
+        let attivita = dopo("--prompt");
+        let copia = argomenti.iter().any(|a| a == "--copia");
+        let prompt_risultato = argomenti.iter().any(|a| a == "--prompt-risultato");
+        let lingua_chiesta = dopo("--lingua");
         let fatto = std::cell::Cell::new(false);
+        // poi, a ogni giro: PROMPT PER CLAUDE quando il risultato e' aperto, COPIA quando il prompt e' pronto
+        let da_aprire = std::cell::Cell::new(prompt_risultato);
+        let da_preparare = std::cell::RefCell::new(attivita);
+        let da_copiare = std::cell::Cell::new(copia);
         scelta.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
             let Some(ui) = debole.upgrade() else { return };
             let st = ui.global::<Stato>();
-            if fatto.get() || st.get_caricando() || st.get_nomi().row_count() == 0 {
+            if !fatto.get() {
+                if st.get_caricando() || st.get_nomi().row_count() == 0 {
+                    return;
+                }
+                fatto.set(true);
+                let nomi = st.get_nomi();
+                if let Some(i) = (0..nomi.row_count()).find(|i| nomi.row_data(*i).is_some_and(|n| n.eq_ignore_ascii_case(&nome))) {
+                    viste::scegli(&ui, i as i32);
+                    if cerca {
+                        viste::cerca_correzioni(&ui);
+                    }
+                    if verifica || tutti {
+                        ui.global::<StatoVerifica>().set_modo(if tutti { 0 } else { 1 });
+                        viste::verifica(&ui);
+                    }
+                    if let Some(l) = &lingua_chiesta {
+                        viste::cambia_lingua(&ui, match l.as_str() { "it" => 1, "en" => 2, _ => 0 });
+                    }
+                }
                 return;
             }
-            fatto.set(true);
-            let nomi = st.get_nomi();
-            if let Some(i) = (0..nomi.row_count()).find(|i| nomi.row_data(*i).is_some_and(|n| n.eq_ignore_ascii_case(&nome))) {
-                viste::scegli(&ui, i as i32);
-                if cerca {
-                    viste::cerca_correzioni(&ui);
+            // dai Risultati si aspetta il risultato aperto: le attivita' che lo vogliono lo trovano gia' scritto
+            let pronto = st.get_vista() != "risultati" || (ui.global::<StatoRisultati>().get_dettaglio() && viste::occupati() == 0);
+            if pronto && da_preparare.borrow().is_some() {
+                if let Some(a) = da_preparare.borrow_mut().take() {
+                    prompt::apri_con(&ui, &a, None, true);
                 }
-                if verifica {
-                    ui.global::<StatoVerifica>().set_modo(1);
-                    viste::verifica(&ui);
-                }
+            }
+            if da_aprire.get() && ui.global::<StatoRisultati>().get_dettaglio() && viste::occupati() == 0 {
+                da_aprire.set(false);
+                viste::prompt_per_il_risultato(&ui);
+            }
+            let pr = ui.global::<StatoPrompt>();
+            if da_copiare.get() && !da_aprire.get() && !pr.get_testo().is_empty() && !pr.get_costruendo() {
+                da_copiare.set(false);
+                pr.set_copia_richiesta(pr.get_copia_richiesta() + 1);
             }
         });
     }
@@ -90,7 +138,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     // PROVE: `--foto file.png` disegna la finestra in un file ed esce, senza mostrarla.
-    //   --vista <nome>      la sezione aperta (cruscotto, verifica, risultati, correzioni, impostazioni)
+    //   --vista <nome>      la sezione aperta (cruscotto, verifica, risultati, correzioni, prompt, impostazioni)
     //   --progetto <nome>   il progetto scelto
     //   --misura 1600x1000  la misura della finestra
     //   --attesa 1500       millisecondi minimi prima della foto (poi si aspetta che i comandi finiscano)

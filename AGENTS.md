@@ -213,7 +213,12 @@ rilegge la vista e la firma riparte. Due cose da sapere: la verifica di tutti da
 progetto=<id>` un progetto alla volta (per mostrare l'avanzamento e fermarsi dopo quello in corso), quindi lascia un
 evento per progetto invece di uno solo; e per i progetti con i report fuori dalla loro cartella usa come `--data`
 la cartella `dati` di `progetti.read` (risultati, verdetti, scansioni) e la cartella del progetto per impostazioni
-e correzioni. I verdetti salvati in `dati` valgono alla verifica successiva del progetto.
+e correzioni. I verdetti salvati in `dati` valgono alla verifica successiva del progetto. La lingua della finestra e'
+quella di `preferences.read` (campo `in_use`, letto con i progetti e guardato anche lui nella firma):
+`preferences.change` dalle Impostazioni la cambia subito, e i tcv lanciati dai bottoni la seguono da soli perche'
+la finestra non passa `TCV_LANG` (lo passa solo se era nell'ambiente o con `tcv --lang ... finestra`). Aprire un
+report (PDF, TXT, HTML, cartella) e copiare negli appunti (il prompt, un comando) sono bottoni per una persona; se il
+PDF o il TXT mancano li scrive `report.write` (il riepilogo `progetti.cruscotto`) e poi si aprono.
 I sottocomandi classici (`tcv scan`, `tcv init`, `tcv hook`, `tcv review apply`, `tcv finestra`)
 restano per le persone e la CI, e quelli che cambiano dati passano dagli stessi comandi del registro. Il controllo
 da fuori di THE COMMAND (`conformance/check.py`) trova in `conformance.json` solo il nome del programma: nessuna

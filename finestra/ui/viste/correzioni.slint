@@ -11,7 +11,7 @@ export component VistaCorrezioni inherits Rectangle {
         Testata {
             titolo: @tr("CORREZIONI");
             destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : @tr("nessun progetto scelto");
-            nota: @tr("Ciò che TCV sa correggere da solo: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).");
+            nota: @tr("Le modifiche che TCV sa fare da solo, senza rischi. Prima le cerchi e le guardi, poi scegli quali applicare.");
         }
         if StatoCorrezioni.caricando || StatoCorrezioni.applicando: Avanzamento { quota: -1; height: 2px; }
         Corpo {
@@ -21,6 +21,12 @@ export component VistaCorrezioni inherits Rectangle {
                 padding-top: 18px;
                 spacing: 16px;
                 alignment: start;
+                Text {
+                    text: @tr("Sono: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).");
+                    color: Tema.testo-spento;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: start;

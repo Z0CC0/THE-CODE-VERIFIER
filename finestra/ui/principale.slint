@@ -4,7 +4,7 @@
 // che trascina la finestra coi tre tasti, a sinistra il menu, a destra il pannello della sezione aperta.
 // Ogni dato e ogni azione passano dai comandi di tcv (THE COMMAND): qui c'e' solo il disegno.
 import { Tema } from "tema.slint";
-import { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni } from "stato.slint";
+import { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { SegnoFinestra } from "icone.slint";
 import { VistaCruscotto } from "viste/cruscotto.slint";
@@ -12,8 +12,9 @@ import { VistaVerifica } from "viste/verifica.slint";
 import { VistaRisultati, SopraRisultati } from "viste/risultati.slint";
 import { VistaCorrezioni, SopraCorrezioni } from "viste/correzioni.slint";
 import { VistaImpostazioni, SopraImpostazioni } from "viste/impostazioni.slint";
+import { VistaPrompt } from "viste/prompt.slint";
 
-export { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, Tema }
+export { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua, Tema }
 
 /// Uno dei tre tasti in alto a destra: 46 per 32 punti, il segno bianco di 10 al centro.
 component TastoFinestra inherits Rectangle {
@@ -96,6 +97,7 @@ export component Principale inherits Window {
                     if Stato.vista == "verifica": Entra { VistaVerifica { } }
                     if Stato.vista == "risultati": Entra { VistaRisultati { } }
                     if Stato.vista == "correzioni": Entra { VistaCorrezioni { } }
+                    if Stato.vista == "prompt": Entra { VistaPrompt { } }
                     if Stato.vista == "impostazioni": Entra { VistaImpostazioni { } }
                     // L'ESITO dell'ultimo comando: in basso, finche' non lo si tocca o non ne arriva un altro
                     if Stato.messaggio != "": Rectangle {

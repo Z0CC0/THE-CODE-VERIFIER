@@ -1,0 +1,51 @@
+// I REPORT DI UN PROGETTO in un menu: il PDF da leggere o stampare, il testo (TXT), la pagina HTML, la
+// cartella. Aprire un file e' per una persona (non e' un comando); se il PDF o il TXT mancano (una verifica
+// di una versione vecchia) la voce dice «crea» e il Rust lancia prima `report.write`.
+import { Tema } from "tema.slint";
+import { Stato, Progetto } from "stato.slint";
+import { MenuBottone } from "comuni.slint";
+
+export component MenuReport inherits Rectangle {
+    in property <Progetto> progetto;
+    in property <bool> a-destra;
+    width: menu.width;
+    height: menu.height;
+    menu := MenuBottone {
+        testo: @tr("REPORT");
+        a-destra: root.a-destra;
+        spento: !root.progetto.ha-report;
+        detto: root.progetto.ha-report
+            ? @tr("Il report completo dell'ultima verifica: PDF da leggere o stampare, testo semplice, pagina HTML")
+            : @tr("Nessun report: prima una verifica");
+        voci: [
+            root.progetto.ha-pdf ? @tr("Apri il PDF") : @tr("Crea il PDF e aprilo"),
+            root.progetto.ha-txt ? @tr("Apri il testo (TXT)") : @tr("Crea il TXT e aprilo"),
+            @tr("Apri la pagina HTML"),
+            @tr("Apri la cartella dei report"),
+        ];
+        scelta(i) => {
+            Stato.apri-documento(root.progetto.id, i == 0 ? "pdf" : i == 1 ? "txt" : i == 2 ? "html" : "cartella");
+        }
+    }
+}
+
+/// Il riepilogo di tutti i progetti (riepilogo.pdf e riepilogo.txt accanto al cruscotto).
+export component MenuRiepilogo inherits Rectangle {
+    in property <bool> a-destra;
+    width: menu.width;
+    height: menu.height;
+    menu := MenuBottone {
+        testo: @tr("RIEPILOGO");
+        a-destra: root.a-destra;
+        spento: Stato.progetti.length == 0;
+        detto: @tr("Un documento con tutti i progetti: punteggi, problemi gravi e cosa guardare per primo");
+        voci: [
+            Stato.riepilogo-pdf ? @tr("Apri il PDF di tutti i progetti") : @tr("Crea il PDF di tutti i progetti e aprilo"),
+            Stato.riepilogo-pdf ? @tr("Apri il testo (TXT)") : @tr("Crea il TXT e aprilo"),
+            @tr("Apri la cartella"),
+        ];
+        scelta(i) => {
+            Stato.apri-riepilogo(i == 0 ? "pdf" : i == 1 ? "txt" : "cartella");
+        }
+    }
+}

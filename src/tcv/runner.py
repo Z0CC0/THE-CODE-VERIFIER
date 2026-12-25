@@ -157,17 +157,15 @@ def cerca(nome: str, cartelle: Iterable[str] | None = None) -> str | None:
 
 
 def which(*names: str) -> str | None:
-    """Il primo programma trovato nel PATH, poi fra gli script di pip, poi fra quelli scaricati da TCV.
+    """Il primo dei programmi `names` che c'e', in ordine di preferenza: per ogni nome il PATH, le cartelle degli
+    script di pip e i programmi scaricati da TCV (tcv setup), prima di passare al nome dopo. Cosi' opengrep
+    scaricato passa davanti a semgrep installato con pip.
 
     Mai un programma nella cartella corrente (vedi cerca)."""
-    for name in names:
-        found = cerca(name) or cerca(name, python_script_dirs())
-        if found:
-            return found
     from tcv.download import find  # strumenti scaricati da TCV stesso (tcv setup)
 
     for name in names:
-        found = find(name)
+        found = cerca(name) or cerca(name, python_script_dirs()) or find(name)
         if found and not nella_cartella_corrente(found):
             return found
     return None

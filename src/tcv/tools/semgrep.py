@@ -25,14 +25,23 @@ BUNDLED_RULES = Path(__file__).resolve().parent.parent / "rules"
 class Opengrep(Tool):
     name = "opengrep"
     description = N_("SAST multi-linguaggio con taint analysis tra funzioni (fallback: semgrep)")
+    # Prima opengrep, ovunque sia (PATH, script di pip, scaricato da TCV), poi semgrep: vedi runner.which.
     executables = ("opengrep", "semgrep")
     install = {
-        "any": N_("scarica il binario da https://github.com/opengrep/opengrep/releases "
-               "(oppure: pip install semgrep, senza taint tra funzioni)"),
+        "any": N_("tcv setup --only opengrep (scarica il binario da https://github.com/opengrep/opengrep/releases)"),
     }
+    # Con solo semgrep manca la taint tra funzioni: tcv setup scarica opengrep anche senza --only.
+    completa_sempre = True
 
     def is_opengrep(self, exe: str) -> bool:
         return "opengrep" in Path(exe).name.lower()
+
+    def da_completare(self) -> bool:
+        exe = self.executable()
+        if exe is None or self.is_opengrep(exe):
+            return False
+        from tcv import download
+        return download.available("opengrep")
 
     def _run(self, exe, ctx, cfg, workdir, configs):
         out_file = workdir / "opengrep.json"

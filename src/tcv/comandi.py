@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -2051,7 +2052,7 @@ def _soppressioni_elimina(ctx, p):
 
 
 def _hook_installa(ctx, p):
-    from tcv.hooks import FAST_TOOLS, hook_script
+    from tcv.hooks import FAST_TOOLS, hook_script, prova_avvio
 
     h = ctx.stato["impostazioni"]["hook"]
     if not h["git"]:
@@ -2060,6 +2061,11 @@ def _hook_installa(ctx, p):
     if h["altro_hook"] and not p.get("forza"):
         raise ErroreComando(tr("settings.installa_hook: forza: given nothing, accepted: true (esiste già un hook "
                                "pre-commit non creato da THE CODE VERIFIER)"), "forza")
+    errore = prova_avvio(ctx.dati)  # l'hook userebbe questo Python: se TCV non parte, ogni commit sarebbe bloccato
+    if errore:
+        raise ErroreComando(tr("settings.installa_hook: python: given {python}, accepted: un Python che avvia TCV "
+                               "(python -P -m tcv --version: {errore})", python=_json(sys.executable),
+                               errore=errore), "python")
     soglia = p.get("soglia", "high")
     h.update(installato=True, soglia=soglia, altro_hook=False)
 

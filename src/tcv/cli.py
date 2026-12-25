@@ -965,6 +965,9 @@ def _registry_command(command: str, params: dict, data: Path) -> int:
 
 def cmd_hook(args) -> int:
     root = Path(args.path)
+    if args.hook_command == "run":  # cio' che fa l'hook (installato o del framework pre-commit) a ogni commit
+        from tcv.hooks import esegui
+        return esegui(root, args.fail_on)
     if args.hook_command == "uninstall":
         return _registry_command("settings.rimuovi_hook", {}, root)
     code = _registry_command("settings.installa_hook", {"soglia": args.fail_on, "forza": args.force}, root)
@@ -1336,6 +1339,11 @@ def build_parser() -> argparse.ArgumentParser:
     hu = hsub.add_parser("uninstall")
     hu.add_argument("path", nargs="?", default=".")
     hu.set_defaults(func=cmd_hook)
+    hr = hsub.add_parser("run", help=tr("la verifica dell'hook sui file nell'area di stage (la usano l'hook e "
+                                        "pre-commit)"))
+    hr.add_argument("path", nargs="?", default=".")
+    hr.add_argument("--fail-on", default="high", choices=[v.value for v in Severity])
+    hr.set_defaults(func=cmd_hook)
 
     i = sub.add_parser("init", help=tr("crea un .tcv.toml di esempio nel progetto"))
     i.add_argument("path", nargs="?", default=".")

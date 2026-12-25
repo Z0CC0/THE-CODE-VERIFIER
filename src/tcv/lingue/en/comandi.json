@@ -285,6 +285,7 @@
   "settings.crea: sovrascrivi: given nothing, accepted: true (.tcv.toml esiste già)": "settings.crea: sovrascrivi: given nothing, accepted: true (.tcv.toml already exists)",
   "settings.installa_hook: --data: given {dati}, accepted: un repository Git": "settings.installa_hook: --data: given {dati}, accepted: a Git repository",
   "settings.installa_hook: forza: given nothing, accepted: true (esiste già un hook pre-commit non creato da THE CODE VERIFIER)": "settings.installa_hook: forza: given nothing, accepted: true (there is already a pre-commit hook not created by THE CODE VERIFIER)",
+  "settings.installa_hook: python: given {python}, accepted: un Python che avvia TCV (python -P -m tcv --version: {errore})": "settings.installa_hook: python: given {python}, accepted: a Python that starts TCV (python -P -m tcv --version: {errore})",
   "sola lettura: qui si fanno solo domande (select); per agire ci sono i comandi (tcv commands)": "read-only: only questions (select) are allowed here; to act there are the commands (tcv commands)",
   "solo gli attivi senza verdetto": "only the active ones without a verdict",
   "solo i file cambiati rispetto a questo riferimento Git (HEAD = modifiche non committate, origin/main = il ramo)": "only the files changed since this Git reference (HEAD = uncommitted changes, origin/main = the branch)",

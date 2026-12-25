@@ -314,6 +314,20 @@ After downloading the repository (even onto the Desktop), once: double-click `in
 
 If you move the TCV folder, run `installa-per-claude.cmd` again from the new one. `tcv claude mostra` prints the skill, `tcv claude togli` removes it.
 
+## Ready-made prompts for Claude Code: `tcv prompt.build`
+
+To hand the work to Claude Code (or to another chat) without writing the prompt by hand:
+
+```
+tcv prompt.list                                         # the activities
+tcv prompt.build activity=fix                           # fix the serious problems of the project in --data
+tcv prompt.build activity=review project=THE-QUANT      # review the findings of a project in the list
+tcv prompt.build activity=fix_one findings=9e6e6d85     # one specific finding
+tcv prompt.build activity=question question="what should I fix before the release?"
+```
+
+The activities: `fix` (the confirmed or serious problems), `fix_one`, `review` (the verdicts to give, saved with `verdetti.aggiungi`), `explain` (one finding in plain words), `deps` (the vulnerable dependencies, one per package), `simplify` (the most complex functions), `release` (ready for a release or not, with the gate threshold), `ci_setup` (workflow, Dependabot, hook), `handover` (a report to pass on), `question` (a free question). Every prompt says where the project and the reports are, the exact tcv commands to run (with the path of `tcv.cmd` on this computer), the findings in compact form (at most 10, `max_findings=` to change it, and how many more there are), the rules (no unrelated code, tests, no commits unless asked) and when the work is done. For secrets it gives only file, line and rule, never the value or the code around it. It is in the language in use and writes no files: with `--json` you also get the ids of the included findings and the length. The window has the same thing in its Prompt screen, with a button to copy the text.
+
 ## Language
 
 Messages, help, reports, the window and the rule pages are in Italian (the default) or English. The language is chosen in this order (the first one present wins):
@@ -327,7 +341,16 @@ Messages, help, reports, the window and the rule pages are in Italian (the defau
 lingua = "en"
 ```
 
-4. otherwise Italian.
+4. the person's own preference, valid for all projects, changed from the window (Settings) or with the command:
+
+```
+tcv exec preferences.change language=en     # for all the projects of this user
+tcv exec preferences.change language=auto   # follow the system again
+tcv exec preferences.read                   # chosen language, language in use and where it comes from
+```
+
+   The preference lives in `preferences.json` in the TCV folder (`%LOCALAPPDATA%\THE-CODE-VERIFIER`, or `TCV_HOME`), never in a project;
+5. otherwise the system language: Italian if the Windows interface (or `LANG` on Linux and macOS) starts with `it`, English otherwise.
 
 Only text meant for people changes: command names, options, JSON keys and rule ids stay the same in both languages. The messages of individual findings written by the analyzers stay as the tool writes them.
 
@@ -341,7 +364,7 @@ tcv verifica . --yes                   # installs the useful missing tools witho
 tcv verifica . --claude                # also has Claude judge the findings to review (costs money)
 ```
 
-`tcv verifica` checks which tools this project would need and are missing, and offers to install them (downloaded by TCV when possible). Then it analyzes the project, compares with the previous verification (new and resolved), writes `tcv-report/` (HTML, Markdown, `review.md`) and prints the problems to look at first. With `--claude` it adds the automatic review and rewrites the report with the verdicts. It exits with 1 if the `[gate] fail_on` threshold in `.tcv.toml` is exceeded.
+`tcv verifica` checks which tools this project would need and are missing, and offers to install them (downloaded by TCV when possible). Then it analyzes the project, compares with the previous verification (new and resolved), writes `tcv-report/` (HTML, Markdown, `review.md`, `report.pdf` and `report.txt`) and prints the problems to look at first. With `--claude` it adds the automatic review and rewrites the report with the verdicts. It exits with 1 if the `[gate] fail_on` threshold in `.tcv.toml` is exceeded.
 
 ### In the GitHub CI of your projects: `tcv ci installa`
 
@@ -769,6 +792,10 @@ The tools TCV launches (and the tests, build scripts, plugins) do not receive en
 
 Code excerpts, messages, notes and data paths in the reports (JSON, HTML, Markdown, SARIF, `review.md`) go through the `secrets` rules: a secret that appears there becomes `ghp_***` (the first characters only). `tcv scan --senza-percorsi` (or `tcv exec risultati.esporta senza_percorsi=true`, which writes to `tcv-report/condividi/`) also removes absolute paths: in `report.json` `root` becomes the folder name, in SARIF `originalUriBaseIds` disappears.
 
+### Reports to read or print: `report.txt` and `report.pdf`
+
+Every scan that writes `report.json` (`tcv scan`, `tcv verifica`, `scansioni.esegui`, `progetti.verifica`, the nightly round) also writes `report.txt` and `report.pdf` next to it, with everything: header, scores and counts, what to do first, tools run, missing and failed, every active finding by severity (tool and rule, file and line, message, CWE, data path, verdict and reason, how to fix it), then the suppressed ones in short form and the resolved ones. Same secret protection as the other reports, in the language in use. TCV writes the PDF by itself (A4, standard fonts, no extra library): 3000 findings in less than a second. `tcv exec report.write` rewrites them from `report.json` (for example after changing language), `tcv exec report.read` says where they are. `progetti.verifica` also writes `riepilogo.txt` and `riepilogo.pdf` for all the projects, next to the dashboard.
+
 ### Verdicts shared across projects
 
 A «false positive» verdict given in one project (`tcv review`, `.tcv-reviews.json`) teaches the pattern: same tool, same rule, same line of code. The same code in other files and in the other followed projects becomes «probable false positive» (one level lower and a note with the project and the reason for the verdict; never hidden). The patterns live in `verdetti-condivisi.json` in the TCV folder (`tcv exec verdetti.condivisi` lists them); secrets and dependencies are not learned.
@@ -893,7 +920,7 @@ They take precedence over `.tcv.toml`; the command line takes precedence over ev
 | `TCV_JOBS`, `TCV_TIMEOUT` | tools in parallel, maximum seconds per tool |
 | `TCV_EXCLUDE`, `TCV_DISABLE` | extra folders and tools, comma-separated |
 | `TCV_AI_FORNITORE`, `TCV_AI_INDIRIZZO`, `TCV_AI_MODELLO` | who writes verdicts and fixes (`anthropic` or `locale`), address and model of the local server |
-| `TCV_LANG` | language of messages and reports (`it` or `en`) |
+| `TCV_LANG` | language of messages, reports and prompts (`it` or `en`, see «Language») |
 
 ### Untrusted projects (`--untrusted`)
 

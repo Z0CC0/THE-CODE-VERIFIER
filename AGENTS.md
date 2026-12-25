@@ -232,4 +232,5 @@ comandi che cambiano le impostazioni rifiutano un `.tcv.toml` che non si legge (
 `tcv.cmd` e `tcv.sh` usano il Python di `.venv` accanto a loro, poi `TCV_PYTHON`, poi `python`; senza Python 3.11
 o più lo dicono. Non cercano programmi nella cartella corrente (TCV imposta `NoDefaultCurrentDirectoryInExePath`,
 che vale anche per gli strumenti che lancia) e avviano Python con `-P`: si possono lanciare da dentro un progetto
-non fidato. Ogni git lanciato da TCV o dai suoi strumenti ha `core.fsmonitor=false` e `core.hooksPath` vuoto.
+non fidato. Ogni git lanciato da TCV o dai suoi strumenti ha `core.fsmonitor=false` e `core.hooksPath` vuoto;
+solo `fix --pr` senza `--untrusted` lascia girare gli hook della persona (commit, push, cambio di ramo).

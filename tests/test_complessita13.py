@@ -4106,9 +4106,10 @@ def _g5_cmd_fix(monkeypatch, capsys, tmp_path, args, proposte, note=(), risposte
     monkeypatch.setattr(correzioni, "esegui_comandi", lambda root, cs: list(esiti))
     monkeypatch.setattr(setup, "_ask", lambda domanda: chiamate.append(domanda) or risposte.pop(0))
     monkeypatch.setattr(pr, "controlla", lambda root: errore_pr("controlla", "main"))
-    monkeypatch.setattr(pr, "nuovo_ramo", lambda root: errore_pr("nuovo_ramo", "tcv/fix"))
+    monkeypatch.setattr(pr, "nuovo_ramo", lambda root, untrusted=False: errore_pr("nuovo_ramo", "tcv/fix"))
     monkeypatch.setattr(pr, "testi", lambda cs, es: ("titolo", "corpo"))
-    monkeypatch.setattr(pr, "concludi", lambda root, ramo, prima, t, c: errore_pr("concludi", ["pr aperta", "fatto"]))
+    monkeypatch.setattr(pr, "concludi", lambda root, ramo, prima, t, c, untrusted=False:
+                        errore_pr("concludi", ["pr aperta", "fatto"]))
     monkeypatch.setattr(cli, "cmd_fix_ai", lambda a, root: 55)
     codice = cli.cmd_fix(args)
     uscita = capsys.readouterr()

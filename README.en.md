@@ -514,7 +514,7 @@ It fixes by itself what has a single safe solution:
 
 **Proposals** change what the program does in some case: `tcv fix` shows them separately, each with its diff and its id, and does not apply them (not even with `--yes`); they are applied one by one with `tcv exec correzioni.applica correzioni=<id>`. In the registry they have `sicura=false`, and `correzioni.applica` with `tutte` skips and lists them (`da_scegliere`).
 
-With `--pr` the fixes go into a new branch (`tcv/correzioni-<date>`), with a commit, the push and the pull request (with `gh`; without it, TCV writes the address to open it); then it goes back to the previous branch. It needs a folder without unsaved changes.
+With `--pr` the fixes go into a new branch (`tcv/correzioni-<date>`), with a commit, the push and the pull request (with `gh`; without it, TCV writes the address to open it); then it goes back to the previous branch. It needs a folder without unsaved changes. The project's git hooks (pre-commit, commit-msg, pre-push...) run as if you made the commit yourself; with `--untrusted` they do not.
 
 It needs the network (GitHub with `git ls-remote`, Docker Hub, the vulnerability databases). What cannot be fixed is listed and left as it is; a line that changed in the meantime is skipped; files keep their line endings.
 
@@ -951,7 +951,7 @@ Analyzing a project can run its code: `cargo clippy` runs build scripts, ESLint 
 - checkov does not read the project's `.checkov.yaml` (with `external-checks-dir` it would run the project's Python, with `skip-check` it would turn checks off) and does not start from its folder;
 - pip-audit installs nothing: it checks only exact versions (`name==version`) in a copy of the requirements written by TCV, without pip; paths (`./folder`, which would run its `setup.py`), URLs, `-e`, `--index-url`, inexact versions and `-r` to files outside the project are dropped and counted in the note.
 
-Even without `--untrusted` TCV does not run the project's programs or files by mistake: it does not look for programs in the current folder (on Windows it sets `NoDefaultCurrentDirectoryInExePath`, which also holds for the programs it starts), every git started by TCV or by its tools (gitleaks, trivy, opengrep...) has `core.fsmonitor=false` and an empty `core.hooksPath`, so the `.git/config` of a downloaded project runs nothing, PSScriptAnalyzer always uses TCV's settings (never `PSScriptAnalyzerSettings.psd1`, which with `CustomRulePath` would load a module of the project and with `ExcludeRules` would turn security rules off) and checkov starts with `python -P` (a `yaml.py` of the project is not imported).
+Even without `--untrusted` TCV does not run the project's programs or files by mistake: it does not look for programs in the current folder (on Windows it sets `NoDefaultCurrentDirectoryInExePath`, which also holds for the programs it starts), every git started by TCV or by its tools (gitleaks, trivy, opengrep...) has `core.fsmonitor=false` and an empty `core.hooksPath`, so the `.git/config` of a downloaded project runs nothing (only `tcv fix --pr` without `--untrusted` lets the person's hooks run on commit, push and branch switch, as if they did it themselves; fsmonitor stays off), PSScriptAnalyzer always uses TCV's settings (never `PSScriptAnalyzerSettings.psd1`, which with `CustomRulePath` would load a module of the project and with `ExcludeRules` would turn security rules off) and checkov starts with `python -P` (a `yaml.py` of the project is not imported).
 
 ### Cache (on; `--no-cache` to turn it off)
 

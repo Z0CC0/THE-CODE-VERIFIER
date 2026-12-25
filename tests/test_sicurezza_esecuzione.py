@@ -89,7 +89,8 @@ def test_il_git_del_progetto_non_parte(dentro_al_progetto, tmp_path):
 def test_cli_spegne_la_ricerca_nella_cartella_corrente_anche_per_i_figli(monkeypatch):
     from tcv.cli import main
 
-    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    monkeypatch.setenv("NoDefaultCurrentDirectoryInExePath", "0")  # cosi' alla fine torna com'era
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath")
     with pytest.raises(SystemExit):
         main(["--version"])
     assert os.environ.get("NoDefaultCurrentDirectoryInExePath") == "1"
@@ -438,6 +439,63 @@ def test_ambiente_protetto_si_aggiunge_a_quello_che_c_e():
     assert comando_protetto(["/usr/bin/git", "status"]) == [
         "/usr/bin/git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={NUL}", "status"]
     assert comando_protetto(["gitleaks", "detect"]) == ["gitleaks", "detect"]
+    # i commit chiesti in un progetto fidato: gli hook girano, fsmonitor resta spento
+    con_hook = ambiente_protetto({}, hook_git=True)
+    assert con_hook["GIT_CONFIG_COUNT"] == "1" and con_hook["GIT_CONFIG_KEY_0"] == "core.fsmonitor"
+    assert comando_protetto(["git", "commit"], hook_git=True) == ["git", "-c", "core.fsmonitor=false", "commit"]
+
+
+def _repo_con_hook(tmp_path: Path) -> tuple[Path, Path]:
+    """Un repository con un remoto, gli hook pre-commit e pre-push e un core.fsmonitor che scrivono in segni/."""
+    remoto, repo, segni = tmp_path / "remoto.git", tmp_path / "repo", tmp_path / "segni"
+    segni.mkdir()
+
+    def git(cwd, *a):
+        subprocess.run([GIT, *a], cwd=cwd, check=True, capture_output=True)
+    git(tmp_path, "init", "-q", "--bare", str(remoto))
+    git(tmp_path, "init", "-q", "-b", "main", str(repo))
+    git(repo, "config", "user.email", "t@t")
+    git(repo, "config", "user.name", "t")
+    (repo / "a.txt").write_text("1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "inizio")
+    git(repo, "remote", "add", "origin", str(remoto))
+    for nome in ("pre-commit", "pre-push"):
+        hook = repo / ".git" / "hooks" / nome
+        hook.write_text(f"#!/bin/sh\necho x > '{(segni / nome).as_posix()}'\nexit 0\n", encoding="utf-8", newline="\n")
+        hook.chmod(0o755)
+    monitor = tmp_path / "monitor.py"
+    monitor.write_text(f"open({str(segni / 'fsmonitor')!r}, 'a').write('x')\n", encoding="utf-8")
+    git(repo, "config", "core.fsmonitor", f'"{Path(sys.executable).as_posix()}" "{monitor.as_posix()}"')
+    return repo, segni
+
+
+@pytest.mark.skipif(GIT is None, reason="serve git")
+@pytest.mark.parametrize("non_fidato", [False, True], ids=["fidato", "untrusted"])
+def test_fix_pr_fa_girare_gli_hook_della_persona_solo_se_fidato(tmp_path, monkeypatch, non_fidato):
+    """tcv fix --pr in un progetto fidato fa il commit come lo farebbe la persona: i suoi hook girano. Con
+    --untrusted no. core.fsmonitor resta spento in tutti e due i casi."""
+    from tcv import cli, correzioni, pr, runner
+
+    repo, segni = _repo_con_hook(tmp_path)
+    monkeypatch.delenv("TCV_UNTRUSTED", raising=False)
+    monkeypatch.setenv("NoDefaultCurrentDirectoryInExePath", "1")  # cli.main la imposta: alla fine torna com'era
+    correzione = correzioni.Correzione("a.txt", 1, "1", "2", "prova", "perche' si'")
+    monkeypatch.setattr(correzioni, "proponi", lambda root, regole=None, untrusted=False: ([correzione], []))
+    monkeypatch.setattr(pr, "which", lambda nome: runner.which(nome) if nome == "git" else None)  # niente gh
+    argomenti = ["fix", str(repo), "--pr", "--yes", *(["--untrusted"] if non_fidato else [])]
+    try:
+        codice = cli.main(argomenti)
+    except SystemExit as uscita:
+        codice = uscita.code
+    assert codice == 0
+    rami = subprocess.run([GIT, "branch", "--list", "tcv/*", "--format=%(refname:short)"], cwd=repo,
+                          capture_output=True, text=True, check=True).stdout.split()
+    assert len(rami) == 1
+    assert "tcv fix" in subprocess.run([GIT, "log", "-1", "--format=%s", rami[0]], cwd=repo, capture_output=True,
+                                       text=True, check=True).stdout
+    attesi = set() if non_fidato else {"pre-commit", "pre-push"}
+    assert {p.name for p in segni.iterdir()} == attesi
 
 
 # ====================================================================== 14. cache e scansioni parziali

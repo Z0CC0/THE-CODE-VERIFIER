@@ -176,14 +176,22 @@ def which(*names: str) -> str | None:
 # trivy, opengrep...), sopra la configurazione del repository: un .git/config di un progetto non fidato (per
 # esempio da uno zip con dentro .git) puo' far eseguire un programma a ogni `git status` o `git diff` con
 # core.fsmonitor, e uno dei suoi hook a un `git switch` o `git commit`.
+# Gli hook si spengono sempre tranne quando TCV fa un commit in un progetto fidato su richiesta della persona
+# (`tcv fix --pr`): li' girano come se il commit lo facesse lei (run(..., hook_git=True)). fsmonitor resta spento.
 NUL = "NUL" if sys.platform == "win32" else "/dev/null"
-GIT_PROTETTO = (("core.fsmonitor", "false"), ("core.hooksPath", NUL))
+GIT_SEMPRE = (("core.fsmonitor", "false"),)
+GIT_SENZA_HOOK = (("core.hooksPath", NUL),)
+GIT_PROTETTO = GIT_SEMPRE + GIT_SENZA_HOOK
 
 
-def ambiente_protetto(ambiente: Mapping[str, str]) -> dict[str, str]:
+def _git_protetto(hook_git: bool) -> tuple[tuple[str, str], ...]:
+    return GIT_SEMPRE if hook_git else GIT_PROTETTO
+
+
+def ambiente_protetto(ambiente: Mapping[str, str], hook_git: bool = False) -> dict[str, str]:
     """L'ambiente con le protezioni che valgono per ogni programma lanciato: i valori di GIT_PROTETTO (con
-    GIT_CONFIG_COUNT, dopo quelli che ci sono gia') e, su Windows, NoDefaultCurrentDirectoryInExePath (i programmi
-    non si cercano nella cartella corrente)."""
+    GIT_CONFIG_COUNT, dopo quelli che ci sono gia'; con `hook_git` solo GIT_SEMPRE) e, su Windows,
+    NoDefaultCurrentDirectoryInExePath (i programmi non si cercano nella cartella corrente)."""
     env = dict(ambiente)
     if sys.platform == "win32":
         env["NoDefaultCurrentDirectoryInExePath"] = "1"
@@ -195,38 +203,39 @@ def ambiente_protetto(ambiente: Mapping[str, str]) -> dict[str, str]:
         for k in [k for k in env if k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
             del env[k]
         n = 0
-    for chiave, valore in GIT_PROTETTO:
+    for chiave, valore in _git_protetto(hook_git):
         env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = chiave, valore
         n += 1
     env["GIT_CONFIG_COUNT"] = str(n)
     return env
 
 
-def comando_protetto(cmd: list[str]) -> list[str]:
+def comando_protetto(cmd: list[str], hook_git: bool = False) -> list[str]:
     """Per git, i valori di GIT_PROTETTO anche come -c (valgono anche con un git piu' vecchio della 2.31, che non
     legge GIT_CONFIG_COUNT)."""
     if cmd and os.path.splitext(os.path.basename(str(cmd[0])))[0].lower() == "git":
-        protezioni = [x for chiave, valore in GIT_PROTETTO for x in ("-c", f"{chiave}={valore}")]
+        protezioni = [x for chiave, valore in _git_protetto(hook_git) for x in ("-c", f"{chiave}={valore}")]
         return [cmd[0], *protezioni, *cmd[1:]]
     return cmd
 
 
 def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
-        env: dict | None = None, segreti: Iterable[str] = ()) -> ProcResult:
+        env: dict | None = None, segreti: Iterable[str] = (), hook_git: bool = False) -> ProcResult:
     """Lancia un programma e ne raccoglie l'uscita. L'ambiente e' quello di TCV senza le variabili con nomi da
     segreto (vedi ambiente_pulito): `segreti` dice quali di quelle servono a questo programma; `env` aggiunge o
-    cambia variabili."""
+    cambia variabili. `hook_git`: gli hook git del repository girano (solo per i commit che la persona chiede in un
+    progetto fidato)."""
     full_env = ambiente_pulito(segreti)
     # Make tools print UTF-8 on Windows consoles too.
     full_env.setdefault("PYTHONIOENCODING", "utf-8")
     full_env.setdefault("NO_COLOR", "1")
     if env:
         full_env.update(env)
-    full_env = ambiente_protetto(full_env)
+    full_env = ambiente_protetto(full_env, hook_git)
     try:
         # tcv: ignore[B603] comando come lista di argomenti, senza shell
         proc = subprocess.Popen(
-            comando_protetto(cmd),
+            comando_protetto(cmd, hook_git),
             cwd=str(cwd) if cwd else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

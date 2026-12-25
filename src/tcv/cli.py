@@ -599,7 +599,9 @@ def cmd_fix(args) -> int:
     if not _conferma_fix(args, ramo_prima):
         print(tr("Niente modificato."))
         return EXIT_OK
-    return _applica_fix(root, correzioni, ramo_prima)
+    vero = ("1", "true", "yes", "on", "si")  # come TCV_UNTRUSTED per le scansioni
+    non_fidato = args.untrusted or os.environ.get("TCV_UNTRUSTED", "").strip().lower() in vero
+    return _applica_fix(root, correzioni, ramo_prima, untrusted=non_fidato)
 
 
 def _ramo_di_partenza(args, root: Path) -> tuple[bool, str | None]:
@@ -644,14 +646,15 @@ def _conferma_fix(args, ramo_prima: str | None) -> bool:
     return bool(args.yes or _ask(domanda))
 
 
-def _applica_fix(root: Path, correzioni: list, ramo_prima: str | None) -> int:
-    """Le correzioni nei file, poi i comandi; con --pr in un ramo nuovo e con la pull request."""
+def _applica_fix(root: Path, correzioni: list, ramo_prima: str | None, untrusted: bool = False) -> int:
+    """Le correzioni nei file, poi i comandi; con --pr in un ramo nuovo e con la pull request (in un progetto fidato
+    con gli hook git della persona, come se il commit lo facesse lei)."""
     from tcv import pr
     from tcv.correzioni import applica, esegui_comandi
     ramo = None
     if ramo_prima:
         try:
-            ramo = pr.nuovo_ramo(root)
+            ramo = pr.nuovo_ramo(root, untrusted=untrusted)
         except pr.ErrorePR as exc:
             print(tr("errore: {errore}", errore=exc), file=sys.stderr)
             return EXIT_USAGE
@@ -661,16 +664,17 @@ def _applica_fix(root: Path, correzioni: list, ramo_prima: str | None) -> int:
     esiti = esegui_comandi(root, correzioni)
     for e in esiti:
         print(tr("Comando: {esito}", esito=e))
-    if ramo_prima and not _concludi_pr(root, ramo, ramo_prima, correzioni, esiti):
+    if ramo_prima and not _concludi_pr(root, ramo, ramo_prima, correzioni, esiti, untrusted):
         return EXIT_USAGE
     return EXIT_USAGE if any(": errore " in e for e in esiti) else EXIT_OK
 
 
-def _concludi_pr(root: Path, ramo, ramo_prima: str, correzioni: list, esiti: list[str]) -> bool:
+def _concludi_pr(root: Path, ramo, ramo_prima: str, correzioni: list, esiti: list[str],
+                 untrusted: bool = False) -> bool:
     from tcv import pr
     titolo, corpo = pr.testi(correzioni, esiti)
     try:
-        for e in pr.concludi(root, ramo, ramo_prima, titolo, corpo):
+        for e in pr.concludi(root, ramo, ramo_prima, titolo, corpo, untrusted=untrusted):
             print(e)
     except pr.ErrorePR as exc:
         print(tr("errore: {errore} (le modifiche restano sul ramo {ramo})", errore=exc, ramo=ramo), file=sys.stderr)

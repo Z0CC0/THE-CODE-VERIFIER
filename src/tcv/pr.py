@@ -19,13 +19,15 @@ class ErrorePR(Exception):
     pass
 
 
-def _git(root: Path, *args: str, timeout: int = 300):
+def _git(root: Path, *args: str, timeout: int = 300, hook: bool = False):
+    """`hook`: gli hook git della persona girano (switch, commit e push di un progetto fidato), come se li facesse
+    lei; altrimenti sono spenti come in ogni git di TCV (runner.GIT_PROTETTO)."""
     git = which("git")
     if not git:
         raise ErrorePR(tr("git non trovato"))
     # GH_TOKEN e GITHUB_TOKEN: per il push, se git usa le credenziali di gh
     return run([git, *args], cwd=root, timeout=timeout, env={"GIT_TERMINAL_PROMPT": "0"},
-               segreti=SEGRETI_GITHUB)
+               segreti=SEGRETI_GITHUB, hook_git=hook)
 
 
 def controlla(root: Path) -> str:
@@ -41,9 +43,9 @@ def controlla(root: Path) -> str:
     return ramo
 
 
-def nuovo_ramo(root: Path, adesso: datetime | None = None) -> str:
+def nuovo_ramo(root: Path, adesso: datetime | None = None, untrusted: bool = False) -> str:
     nome = f"tcv/correzioni-{(adesso or datetime.now()).strftime('%Y%m%d-%H%M%S')}"
-    res = _git(root, "switch", "-c", nome)
+    res = _git(root, "switch", "-c", nome, hook=not untrusted)
     if res.returncode != 0:
         raise ErrorePR(tr("ramo {nome} non creato: {errore}", nome=nome, errore=(res.stderr or res.stdout).strip()[-300:]))
     return nome
@@ -55,16 +57,19 @@ def indirizzo_confronto(url_remoto: str, ramo: str) -> str | None:
     return f"https://github.com/{m.group(1)}/{m.group(2)}/compare/{ramo}?expand=1" if m else None
 
 
-def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh: str | None = None) -> list[str]:
-    """Commit di tutto cio' che e' cambiato, push, pull request; poi si torna al ramo di prima."""
+def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh: str | None = None,
+             untrusted: bool = False) -> list[str]:
+    """Commit di tutto cio' che e' cambiato, push, pull request; poi si torna al ramo di prima. In un progetto
+    fidato gli hook della persona (pre-commit, commit-msg, pre-push...) girano; con `untrusted` no."""
     esiti = []
+    hook = not untrusted
     try:
         _git(root, "add", "-A")
-        res = _git(root, "commit", "--quiet", "-m", titolo, "-m", corpo)
+        res = _git(root, "commit", "--quiet", "-m", titolo, "-m", corpo, hook=hook)
         if res.returncode != 0:
             raise ErrorePR(tr("commit non riuscito: {errore}", errore=(res.stderr or res.stdout).strip()[-300:]))
         esiti.append(tr("commit sul ramo {ramo}", ramo=ramo))
-        res = _git(root, "push", "--quiet", "-u", "origin", ramo, timeout=600)
+        res = _git(root, "push", "--quiet", "-u", "origin", ramo, timeout=600, hook=hook)
         if res.returncode != 0:
             esiti.append(tr("push non riuscito ({errore}): il commit resta sul ramo "
                             "{ramo}, da inviare con git push -u origin {ramo}",
@@ -85,7 +90,7 @@ def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh
                      else tr("pull request da aprire dal sito del repository"))
         return esiti
     finally:
-        _git(root, "switch", "--quiet", ramo_prima)
+        _git(root, "switch", "--quiet", ramo_prima, hook=hook)
 
 
 def testi(correzioni: list, esiti_comandi: list[str]) -> tuple[str, str]:

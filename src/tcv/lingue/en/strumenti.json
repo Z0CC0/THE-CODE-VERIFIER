@@ -178,6 +178,7 @@
   "etichette del runner non valide: {runner}": "invalid runner labels: {runner}",
   "file di una libreria copiata o minificato (dal nome)": "file of a copied or minified library (from the name)",
   "file e storia Git: solo i segreti che funzionano ancora": "files and Git history: only secrets that still work",
+  "file non letti: {n} (vedi la copertura incompleta)": "files not read: {n} (see incomplete coverage)",
   "file: solo i segreti che funzionano ancora": "files: only secrets that still work",
   "git non installato": "git is not installed",
   "gravita' gia' ridotta dal contesto": "severity already lowered by the context",

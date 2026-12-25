@@ -15,6 +15,7 @@ from pathlib import Path
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.letture import albero_python, leggi_testo
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, tr
@@ -130,10 +131,11 @@ _CONTROLLI = (_scartato, _float_uguale, _modificato_nel_ciclo)
 
 
 def check_source(source: str) -> list[Risultato]:
-    try:
-        tree = ast.parse(source)
-    except (SyntaxError, ValueError):
-        return []
+    tree, _riga = albero_python(source)
+    return [] if tree is None else check_tree(tree)
+
+
+def check_tree(tree: ast.Module) -> list[Risultato]:
     return [r for node in ast.walk(tree) for controllo in _CONTROLLI if (r := controllo(node)) is not None]
 
 
@@ -151,11 +153,15 @@ class Logic(Tool):
         for rel in ctx.scan_files:
             if not rel.endswith((".py", ".pyw")):
                 continue
-            try:
-                text = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            text = leggi_testo(ctx.root / rel)
+            if text is None:
+                ctx.segna_non_testo(self.name, rel)
                 continue
-            for rule, line, msg, sev in check_source(text):
+            tree, riga = albero_python(text)
+            if tree is None:  # sintassi di un Python piu' nuovo: si dice, non si salta in silenzio
+                ctx.segna_sintassi(self.name, rel, riga)
+                continue
+            for rule, line, msg, sev in check_tree(tree):
                 out.append(Finding(tool="logic", rule_id=rule, message=msg, severity=sev,
                                    category=Category.BUG, path=rel, line=line))
         return out, ""

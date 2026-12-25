@@ -201,7 +201,6 @@
   "niente inviato": "nothing sent",
   "niente inviato (--dry-run)": "nothing sent (--dry-run)",
   "nome = data della scansione (UTC)": "name = date of the scan (UTC)",
-  "nome = strumento/regola percorso:riga. Per tutti i campi: risultati.read; per le domande: tcv py": "name = tool/rule path:line. For all fields: risultati.read; for questions: tcv py",
   "nome da mostrare (default: quello della cartella)": "name to show (default: the folder's)",
   "nome del programma da mostrare (default: la cartella)": "name of the program to show (default: the folder)",
   "nome, es. bandit": "name, e.g. bandit",
@@ -352,5 +351,8 @@
   "«params» deve essere un oggetto": "«params» must be an object",
   "«py» vuole uno script Python (o -)": "«py» wants a Python script (or -)",
   "«run» vuole un file di comandi (o -)": "«run» wants a command file (or -)",
-  "«{verbo}» non vuole argomenti, dato {dato}": "«{verbo}» takes no arguments, given {dato}"
+  "«{verbo}» non vuole argomenti, dato {dato}": "«{verbo}» takes no arguments, given {dato}",
+  "nome = strumento/regola percorso:riga. Con --json ogni voce ha anche title (il problema in parole semplici) e bucket. Per tutti i campi: risultati.read; per le domande: tcv py": "nome = tool/rule path:line. With --json every item also has title (the problem in plain words) and bucket. For all the fields: risultati.read; for questions: tcv py",
+  "solo un gruppo di summary.read: sicurezza, errori nel codice, librerie, codice difficile": "only one group of summary.read: security, bugs, libraries, hard code",
+  "solo quelli che contano nel punteggio e senza un verdetto falso positivo (i numeri di summary.read)": "only those that count in the score and have no false positive verdict (the numbers of summary.read)"
 }

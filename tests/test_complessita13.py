@@ -5216,7 +5216,7 @@ def _g6_uscite_varie(tmp_path, monkeypatch):
     n = apply_inline_suppressions(lista, Sorgente(), tmp_path, None, scad)
     out["commenti"] = [n, stato(lista), scad]
     lista = fs()
-    n = apply_inline_suppressions(lista, Sorgente(), None, lambda p, t: "fidato" not in t)
+    n = apply_inline_suppressions(lista, Sorgente(), None, lambda p, n, r: n != 15)  # 15: il commento "fidato?"
     out["commenti-non-fidato"] = [n, stato(lista)]
 
     # rapporto di Schemathesis
@@ -5260,7 +5260,7 @@ G6_VARIE = {
     "verdetti": "adf89ddb6c993bb2",
     "priorita": "6f697816b57ad14a",
     "commenti": "74b047fd22aad305",
-    "commenti-non-fidato": "82d0a6894f78ca43",
+    "commenti-non-fidato": "96673cea94af6e0d",  # 1.1.2: nota del commento non fidato riscritta (riga aggiunta o cambiata)
     "api": "aa6c585840d12986",
     "api-rotto": "7242c370423240af",
     "merge": "d754b76a48a5800a",

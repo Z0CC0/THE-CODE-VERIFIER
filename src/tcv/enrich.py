@@ -124,12 +124,33 @@ def _applica_commento(f: Finding, n: int, motivo_grezzo: str, root, in_scadenza:
         )
 
 
+def solo_commento(testo: str, m: re.Match) -> bool:
+    """La riga del commento `tcv: ignore` non contiene codice: davanti c'e' solo l'inizio del commento (`#`, `//`,
+    `/*`, `*` dentro un blocco, `--`, `;`, `<!--`, `<#`, `{#`, `%`, `'` del Visual Basic, `REM` e `::` dei .bat, le
+    virgolette triple delle docstring), con del testo dopo solo per quelli che nessuna riga di codice usa all'inizio
+    (`# nota`, `// nota`, un blocco non ancora chiuso). `#define X 1 // tcv: ...`, `*p = 0; // ...` o
+    `--i; // ...` sono codice."""
+    prima = testo[:m.start()].strip()
+    if not prima or _SOLO_SEGNO.fullmatch(prima):
+        return True
+    if re.match(r"#+\s", prima) or prima.startswith("//"):
+        return True
+    return any(prima.startswith(apre) and chiude not in prima
+               for apre, chiude in (("/*", "*/"), ("<!--", "-->"), ("<#", "#>"), ("{#", "#}")))
+
+
+_SOLO_SEGNO = re.compile(r"""\#+|/{2,}!?|/\*+!?|\*+|-{2,}|;+|%+|'+|rem|::|\"\"\"|'''|<!--|<\#|\{\#""", re.I)
+
+
 def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=None, fidato=None,
                                in_scadenza: list | None = None) -> int:
-    """A directive on the finding's line or on the line just above it. `(fino al 2027-03-31)` or
-    `(fino alla 2.0)` in the reason makes it expire. `fidato(path, riga)`: per un progetto non fidato, il commento
-    vale solo se c'era gia' nel ramo di destinazione (una pull request non puo' nascondere i propri problemi).
-    I commenti che scadono entro pochi giorni finiscono in `in_scadenza`. Restituisce i commenti non considerati."""
+    """A directive on the finding's line or on the line just above it, if that line holds only a comment (`x = 1
+    # tcv: ignore[...]` vale per la sua riga, non per quella dopo). `(fino al 2027-03-31)` or `(fino alla 2.0)` in
+    the reason makes it expire. `fidato(path, riga_del_commento, riga_del_risultato)`: per un progetto non fidato,
+    il commento vale solo se ne' la sua riga ne' quella del risultato sono state aggiunte o cambiate rispetto al
+    ramo di destinazione (una pull request non puo' nascondere i propri problemi, nemmeno copiando un commento che
+    c'era gia'). I commenti che scadono entro pochi giorni finiscono in `in_scadenza`. Restituisce i commenti non
+    considerati."""
     ignorati = 0
     for f in findings:
         if f.status is Status.SUPPRESSED or not f.line:
@@ -139,10 +160,12 @@ def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=No
             if trovato is None:
                 continue
             testo, m = trovato
-            if fidato is not None and not fidato(f.path, testo):
+            if n != f.line and not solo_commento(testo, m):
+                continue
+            if fidato is not None and not fidato(f.path, n, f.line):
                 ignorati += 1
-                f.nota(M_("Commento tcv: ignore alla riga {n} non considerato: progetto non fidato e commento "
-                          "non presente nel ramo di destinazione", n=n))
+                f.nota(M_("Commento tcv: ignore alla riga {n} non considerato: progetto non fidato, e il commento o "
+                          "la riga segnalata sono stati aggiunti o cambiati rispetto al ramo di destinazione", n=n))
             else:
                 _applica_commento(f, n, m.group(2), root, in_scadenza)
             break

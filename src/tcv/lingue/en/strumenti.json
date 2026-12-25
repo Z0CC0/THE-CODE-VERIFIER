@@ -26,7 +26,7 @@
   "Catena: {catena}": "Chain: {catena}",
   "Codice morto Python: codice irraggiungibile, funzioni e classi mai usate": "Python dead code: unreachable code, functions and classes never used",
   "Codice morto: si trova in {nome}, che nessuno chiama (vulture, e il nome non compare in nessun altro file): segnalato, ma non conta finche' resta inutilizzato": "Dead code: it is in {nome}, which nobody calls (vulture, and the name appears in no other file): reported, but it does not count while it stays unused",
-  "Commento tcv: ignore alla riga {n} non considerato: progetto non fidato e commento non presente nel ramo di destinazione": "tcv: ignore comment on line {n} not considered: untrusted project and the comment is not in the target branch",
+  "Commento tcv: ignore alla riga {n} non considerato: progetto non fidato, e il commento o la riga segnalata sono stati aggiunti o cambiati rispetto al ramo di destinazione": "tcv: ignore comment on line {n} not considered: untrusted project, and the comment or the flagged line were added or changed compared with the target branch",
   "Commento tcv: ignore alla riga {n} senza motivo: ignorato (il motivo e' obbligatorio)": "tcv: ignore comment on line {n} without a reason: ignored (the reason is required)",
   "Commento tcv: ignore alla riga {n} {passata}: l'avviso e' tornato": "tcv: ignore comment on line {n} {passata}: the finding is back",
   "Controlli interni: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker non bloccate": "Built-in checks: unpinned versions, missing lockfiles, CI actions and Docker images not pinned",

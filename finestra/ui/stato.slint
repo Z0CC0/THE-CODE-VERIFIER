@@ -25,16 +25,16 @@ export struct Progetto {
     ha-txt: bool,           // c'e' report.txt
 }
 
-/// Uno dei primi problemi del progetto piu' a rischio.
-export struct Problema { gravita: string, dove: string, messaggio: string }
-
 /// Un passo di «cosa fare adesso», calcolato dai numeri gia' letti (`src/consigli.rs`). `azione`: gravi,
 /// correzioni, rivedi, verifica, strumenti; `comando` e' il comando da copiare (per strumenti).
 export struct Consiglio { titolo: string, dettaglio: string, bottone: string, azione: string, comando: string }
 
 export global Stato {
-    // dove siamo: cruscotto | verifica | risultati | correzioni | prompt | impostazioni
-    in-out property <string> vista: "cruscotto";
+    // dove siamo: controlla | problemi | prompt | correzioni (dentro Controlla) | impostazioni
+    in-out property <string> vista: "controlla";
+    // la vista esperta (preferences.read, expert): colonne, filtri, verdetti, tabella dei progetti in piu'
+    in property <bool> esperta;
+    callback cambia-esperta(bool);
     callback chiudi();
     in property <string> versione;
     in property <string> guasto;              // tcv non si lancia: cosa manca
@@ -46,11 +46,6 @@ export global Stato {
     in property <[string]> nomi;
     in property <int> scelto: -1;             // il progetto delle viste di un progetto (indice in `progetti`)
     in property <bool> caricando;
-    in property <string> riassunto;
-    in property <[Problema]> primi;
-    in property <string> tot-gravi: "—";
-    in property <string> tot-da-rivedere: "—";
-    in property <string> tot-correggibili: "—";
     callback scegli(int);                     // sceglie un progetto
     callback apri(int);                       // lo sceglie e apre i suoi risultati
     callback rileggi();
@@ -59,7 +54,7 @@ export global Stato {
     // il riepilogo di tutti i progetti: pdf, txt o cartella; se manca, prima progetti.cruscotto
     callback apri-riepilogo(string);
     in property <bool> riepilogo-pdf;          // c'e' gia' riepilogo.pdf
-    // cosa fare adesso (al massimo tre passi)
+    // cosa fare adesso (al massimo tre passi, nella vista esperta)
     in property <[Consiglio]> consigli;
     callback segui-consiglio(int);
     callback vista-cambiata(string);
@@ -67,6 +62,35 @@ export global Stato {
         self.vista = v;
         self.vista-cambiata(v);
     }
+}
+
+/// Uno dei quattro numeri di Controlla (summary.read, buckets): Sicurezza, Errori nel codice, Librerie
+/// vecchie, Codice difficile.
+export struct Gruppo { chiave: string, nome: string, aiuto: string, numero: int, gravi: int }
+
+/// Uno dei tre problemi peggiori (summary.read, top), in parole semplici.
+export struct Peggiore { id: string, titolo: string, dove: string, gravita: string }
+
+/// CONTROLLA: il progetto scelto in una frase (summary.read) e la cartella da aggiungere.
+export global StatoControlla {
+    in property <[string]> voci;              // i progetti seguiti e, in fondo, «Aggiungi una cartella…»
+    in property <bool> letto;                 // il riassunto del progetto scelto e' arrivato
+    in property <bool> caricando;
+    in property <string> stato;               // never | fix | ok
+    in property <string> frase;               // «Da sistemare: 3 problemi gravi»
+    in property <string> dettaglio;           // «sicurezza 40/100 · controllato il 24/12 11:28 · report…»
+    in property <[Gruppo]> gruppi;
+    in property <[Peggiore]> peggiori;
+    in property <int> attivi;
+    in property <int> sistemabili;            // quanti ne sistema TCV da solo
+    callback sistemali();                     // il prompt «Sistema i problemi», gia' fatto
+    callback vedi(string);                    // i Problemi: "" tutti, "gravi", o un gruppo
+    callback apri-peggiore(int);              // i Problemi con quel problema aperto
+    callback correzioni();                    // le correzioni automatiche
+    // aggiungere una cartella (l'ultima voce della tendina dei progetti)
+    in-out property <bool> chiede-cartella;
+    in-out property <string> cartella;
+    callback aggiungi();
 }
 
 /// Com'e' andata la verifica di un progetto.
@@ -98,6 +122,9 @@ export global StatoVerifica {
 export struct Risultato {
     id: string,
     nome: string,
+    titolo: string,         // il problema in parole semplici (title di risultati.list)
+    dove: string,           // file:riga
+    regola: string,         // strumento/regola (vista esperta)
     gravita: string,
     categoria: string,
     messaggio: string,
@@ -116,7 +143,8 @@ export global StatoRisultati {
     in property <[Risultato]> risultati;
     in property <bool> caricando;
     in property <string> conteggio;
-    in-out property <int> stato;              // 0 attivi, 1 soppressi, 2 tutti
+    in-out property <int> filtro;             // 0 tutti, 1 gravi, 2 sicurezza, 3 errori, 4 librerie, 5 codice difficile
+    in-out property <int> stato;              // 0 attivi, 1 soppressi, 2 tutti (vista esperta)
     in-out property <int> gravita;            // 0 tutte, poi critical, high, medium, low
     in-out property <bool> da-rivedere;
     in-out property <bool> nuovi;
@@ -126,8 +154,10 @@ export global StatoRisultati {
     // il risultato aperto
     in property <bool> dettaglio;
     in property <string> d-nome;
+    in property <string> d-titolo;            // il problema in parole semplici, come nella lista
     in property <string> d-gravita;
     in property <string> d-categoria;
+    in property <string> d-gruppo;            // Sicurezza, Errori nel codice, Librerie vecchie, Codice difficile
     in property <string> d-messaggio;
     in property <string> d-dove;
     in property <string> d-strumento;
@@ -151,7 +181,7 @@ export global StatoRisultati {
     in property <string> s-come;
     in property <string> s-sbagliato;
     in property <string> s-corretto;
-    callback chiedi-prompt();                 // il prompt per Claude su questo risultato
+    callback chiedi(string);                  // il prompt per Claude su questo risultato: explain, fix_one, review
 }
 
 /// Una correzione proposta da `correzioni.list`.
@@ -195,34 +225,40 @@ export global StatoImpostazioni {
     callback togli();
 }
 
-/// Un'attivita' di `prompt.list`: cosa si puo' chiedere a Claude Code.
-export struct Attivita { id: string, titolo: string, descrizione: string }
+/// Una richiesta di `prompt.list` da scegliere: la tessera.
+export struct Richiesta { id: string, titolo: string, descrizione: string }
 
+/// Una voce di un campo a bottoni (`id` e' il valore per prompt.build).
+export struct Voce { id: string, testo: string, accesa: bool }
+
+/// Un campo della richiesta scelta (fields di prompt.list). `genere`: 0 bottoni, 1 una riga da scrivere (con le
+/// voci pronte), 2 piu' righe, 3 i problemi scelti nei Problemi.
+export struct Campo {
+    nome: string, etichetta: string, aiuto: string, genere: int, obbligatorio: bool,
+    valore: string, segnaposto: string, voci: [Voce], rapide: [string],
+}
+
+/// IL PROMPT: si sceglie cosa fare e la richiesta, poi i campi a bottoni; il messaggio lo scrive tcv
+/// (`prompt.build`) a ogni clic.
 export global StatoPrompt {
-    in property <[Attivita]> attivita;
     in property <bool> caricando;
-    in-out property <int> scelta: -1;
-    callback scegli(int);
-    // i parametri che l'attivita' scelta usa: risultati 0 no, 1 facoltativi, 2 obbligatori
-    in property <int> usa-risultati;
-    in property <bool> usa-massimo;
-    in property <bool> usa-gravita;
-    in property <bool> usa-domanda;
-    // l'aiuto di tcv per ogni parametro (nel suggerimento)
-    in property <string> aiuto-risultati;
-    in property <string> aiuto-massimo;
-    in property <string> aiuto-gravita;
-    in property <string> aiuto-domanda;
-    in-out property <string> risultati;
-    in-out property <string> massimo;
-    in-out property <string> domanda;
-    in property <[string]> voci-gravita;
-    in-out property <int> gravita;
-    // il prompt fatto da prompt.build
+    in property <[string]> gruppi;            // Capire, Controllare, Correggere, Migliorare
+    in property <int> gruppo: -1;
+    in property <[Richiesta]> richieste;      // quelle del gruppo scelto
+    in property <string> scelta;              // l'id della richiesta scelta
+    in property <string> descrizione;
+    in property <[Campo]> campi;
+    callback gruppo-scelto(int);
+    callback richiesta-scelta(string);
+    callback voce(string, string);            // campo, id della voce
+    callback scritto(string, string);         // campo, testo
+    callback togli-problemi();
+    // il messaggio di prompt.build, rifatto a ogni scelta
     in property <bool> costruendo;
-    callback costruisci();
     in property <string> testo;
     in property <string> conteggio;
+    in property <string> manca;               // perche' il prompt non c'e': "problema" (da scegliere) o "domanda"
+    in-out property <bool> copiato;
     in property <int> copia-richiesta;        // PROVE (--copia): quando cresce, il prompt va negli appunti
 }
 

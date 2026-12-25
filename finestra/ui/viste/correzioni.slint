@@ -1,5 +1,6 @@
-// LE CORREZIONI del progetto scelto: prima si cercano e si mostrano (`correzioni.list`), poi si applicano
-// quelle scelte con un clic (`correzioni.applica`), dopo una domanda che dice cosa cambia.
+// LE CORREZIONI AUTOMATICHE del progetto scelto, dentro Controlla (TCV NE SISTEMA N DA SOLO): prima si cercano e
+// si mostrano (`correzioni.list`), poi si applicano quelle scelte con un clic (`correzioni.applica`), dopo una
+// domanda che dice cosa cambia. INDIETRO torna a Controlla.
 import { Tema } from "../tema.slint";
 import { Stato, StatoCorrezioni } from "../stato.slint";
 import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Conferma } from "../comuni.slint";
@@ -9,7 +10,7 @@ export component VistaCorrezioni inherits Rectangle {
     property <bool> clone: self.con-progetto && Stato.progetti[Stato.scelto].clone;
     VerticalLayout {
         Testata {
-            titolo: @tr("CORREZIONI");
+            titolo: @tr("CORREZIONI AUTOMATICHE");
             destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : @tr("nessun progetto scelto");
             nota: @tr("Le modifiche che TCV sa fare da solo, senza rischi. Prima le cerchi e le guardi, poi scegli quali applicare.");
         }
@@ -21,6 +22,15 @@ export component VistaCorrezioni inherits Rectangle {
                 padding-top: 18px;
                 spacing: 16px;
                 alignment: start;
+                HorizontalLayout {
+                    alignment: start;
+                    Bottone {
+                        testo: @tr("← INDIETRO");
+                        secondario: true;
+                        detto: @tr("Torna a Controlla");
+                        premuto => { Stato.vai("controlla"); }
+                    }
+                }
                 Text {
                     text: @tr("Sono: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).");
                     color: Tema.testo-spento;

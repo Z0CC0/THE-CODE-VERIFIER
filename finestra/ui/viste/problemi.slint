@@ -1,11 +1,12 @@
-// I RISULTATI del progetto scelto: a sinistra la lista (`risultati.list`, dal piu' urgente, con i filtri),
-// a destra quello aperto (`risultati.read`) spiegato a parole (`risultati.spiega`: cos'e', perche' e' un
-// problema, come si corregge), con il codice attorno, il percorso dei dati, il verdetto (`verdetti.aggiungi`,
-// `verdetti.elimina`) e il bottone che prepara il prompt per Claude su questo risultato.
+// I PROBLEMI del progetto scelto: a sinistra la lista (`risultati.list counted=true`, dal piu' urgente, per gruppo
+// o solo i gravi), a destra quello aperto (`risultati.read`) spiegato a parole (`risultati.spiega`: cos'e', perche'
+// e' un problema, come si corregge), con il codice attorno e tre domande pronte per Claude (spiegamelo, correggilo,
+// e' un falso allarme?). Nella vista esperta: attivi/soppressi/tutti, gravita', da rivedere, nuovi, la regola e lo
+// strumento, il percorso dei dati e il verdetto (`verdetti.aggiungi`, `verdetti.elimina`).
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
-import { Stato, StatoRisultati } from "../stato.slint";
-import { Testata, Corpo, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Detto } from "../comuni.slint";
+import { Stato, StatoRisultati, Risultato } from "../stato.slint";
+import { Testata, Corpo, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto } from "../comuni.slint";
 import { MenuReport } from "../report.slint";
 
 /// Una parte della spiegazione: il titolo piccolo e il testo (gli esempi in carattere fisso).
@@ -26,14 +27,9 @@ component Parte inherits VerticalLayout {
 
 component RigaRisultato inherits Rectangle {
     in property <bool> scelto;
-    in property <string> nome;
-    in property <string> gravita;
-    in property <string> messaggio;
-    in property <bool> nuovo;
-    in property <bool> soppresso;
-    in property <string> verdetto;
+    in property <Risultato> r;
     callback premuto();
-    height: 62px;
+    height: Stato.esperta ? 70px : 58px;
     background: tocco.has-hover ? Tema.velo-04 : self.scelto ? Tema.velo-07 : transparent;
     Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo-fioco; }
     if root.scelto: Rectangle { x: 0px; width: 3px; background: Tema.rosso; }
@@ -41,43 +37,62 @@ component RigaRisultato inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.premuto(); }
     }
-    VerticalLayout {
+    HorizontalLayout {
         padding-left: 16px;
         padding-right: 14px;
-        padding-top: 9px;
-        padding-bottom: 9px;
-        spacing: 5px;
-        HorizontalLayout {
-            spacing: 8px;
-            VerticalLayout { alignment: center; Pastiglia { testo: root.gravita == "" ? "—" : root.gravita; colore: root.soppresso ? Tema.testo-spento : Tema.gravita(root.gravita); } }
-            Text { text: root.nome; color: root.soppresso ? Tema.testo-spento : Tema.grigio-c7; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-            if root.nuovo: VerticalLayout { alignment: center; SegnoNuovo { } }
-            if root.verdetto != "": VerticalLayout {
-                alignment: center;
-                Pastiglia {
-                    testo: root.verdetto == "confirmed" ? @tr("CONFERMATO") : root.verdetto == "false_positive" ? @tr("FALSO POSITIVO") : @tr("INCERTO");
-                    colore: Tema.verdetto(root.verdetto);
+        spacing: 12px;
+        VerticalLayout { alignment: center; Pallino { colore: root.r.soppresso ? Tema.testo-spento : Tema.gravita(root.r.gravita); } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Text { text: root.r.titolo; color: root.r.soppresso ? Tema.testo-spento : Tema.testo; font-size: 13px; font-weight: 600; overflow: elide; }
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.r.dove; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                if root.r.nuovo: VerticalLayout { alignment: center; SegnoNuovo { } }
+                if Stato.esperta && root.r.verdetto != "": VerticalLayout {
+                    alignment: center;
+                    Pastiglia {
+                        testo: root.r.verdetto == "confirmed" ? @tr("CONFERMATO") : root.r.verdetto == "false_positive" ? @tr("FALSO POSITIVO") : @tr("INCERTO");
+                        colore: Tema.verdetto(root.r.verdetto);
+                    }
                 }
             }
+            if Stato.esperta: Text { text: root.r.regola; color: Tema.testo-spento; font-family: Tema.mono; font-size: 10.5px; overflow: elide; }
         }
-        Text { text: root.messaggio; color: root.soppresso ? Tema.testo-spento : Tema.testo; font-size: 12.5px; overflow: elide; }
     }
 }
 
-export component VistaRisultati inherits Rectangle {
+export component VistaProblemi inherits Rectangle {
     property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
     VerticalLayout {
         Testata {
-            titolo: @tr("RISULTATI");
-            destra: root.con-progetto ? @tr("{} · sicurezza {} · {} attivi", Stato.progetti[Stato.scelto].nome, Stato.progetti[Stato.scelto].sicurezza < 0 ? "—" : "\{Stato.progetti[Stato.scelto].sicurezza}", Stato.progetti[Stato.scelto].attivi) : @tr("nessun progetto scelto");
-            nota: @tr("Ciò che TCV ha trovato nel progetto scelto, dal più urgente. Aprine uno per capire cos'è e come si corregge.");
+            titolo: @tr("PROBLEMI");
+            destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : @tr("nessun progetto scelto");
+            nota: @tr("Ciò che TCV ha trovato nel progetto scelto, dal più urgente. Aprine uno: ti dice cos'è, perché conta e come si sistema.");
         }
-        // I FILTRI: ogni scelta rilancia risultati.list con i suoi parametri
+        // I GRUPPI: ogni scelta rilancia risultati.list con i suoi parametri
         HorizontalLayout {
             height: 54px;
             padding-left: 24px;
             padding-right: 24px;
             spacing: 12px;
+            VerticalLayout { alignment: center; Segmenti {
+                stile: 2;
+                voci: [@tr("TUTTI"), @tr("GRAVI"), @tr("SICUREZZA"), @tr("ERRORI"), @tr("LIBRERIE"), @tr("CODICE DIFFICILE")];
+                scelta: StatoRisultati.filtro;
+                scelta-cambiata(i) => { StatoRisultati.filtro = i; StatoRisultati.filtri-cambiati(); }
+            } }
+            Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
+            if root.con-progetto: VerticalLayout { alignment: center; MenuReport { progetto: Stato.progetti[Stato.scelto]; a-destra: true; } }
+        }
+        // VISTA ESPERTA: i filtri di risultati.list
+        if Stato.esperta: HorizontalLayout {
+            height: 46px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 12px;
+            alignment: start;
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
                 voci: [@tr("ATTIVI"), @tr("SOPPRESSI"), @tr("TUTTI")];
@@ -104,8 +119,6 @@ export component VistaRisultati inherits Rectangle {
                 detto: @tr("Solo i nuovi rispetto alla verifica di prima");
                 premuto => { StatoRisultati.nuovi = !StatoRisultati.nuovi; StatoRisultati.filtri-cambiati(); }
             } }
-            Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
-            if root.con-progetto: VerticalLayout { alignment: center; MenuReport { progetto: Stato.progetti[Stato.scelto]; a-destra: true; } }
         }
         Rectangle {
             height: 1px;
@@ -122,12 +135,7 @@ export component VistaRisultati inherits Rectangle {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     for r[i] in StatoRisultati.risultati: RigaRisultato {
                         scelto: i == StatoRisultati.scelto;
-                        nome: r.nome;
-                        gravita: r.gravita;
-                        messaggio: r.messaggio;
-                        nuovo: r.nuovo;
-                        soppresso: r.soppresso;
-                        verdetto: r.verdetto;
+                        r: r;
                         premuto => { StatoRisultati.scegli(i); }
                     }
                 }
@@ -135,7 +143,7 @@ export component VistaRisultati inherits Rectangle {
                     x: 24px;
                     y: 20px;
                     width: parent.width - 48px;
-                    text: root.con-progetto ? @tr("Nessun risultato con questi filtri (o il progetto non è ancora stato verificato).") : @tr("Scegli un progetto nel cruscotto.");
+                    text: root.con-progetto ? @tr("Nessun problema qui (o il progetto non è ancora stato controllato).") : @tr("Scegli un progetto in Controlla.");
                     color: Tema.testo-fioco;
                     font-size: 13px;
                     wrap: word-wrap;
@@ -148,7 +156,7 @@ export component VistaRisultati inherits Rectangle {
                 if !StatoRisultati.dettaglio: Text {
                     x: 24px;
                     y: 20px;
-                    text: @tr("Scegli un risultato a sinistra.");
+                    text: @tr("Scegli un problema a sinistra.");
                     color: Tema.testo-spento;
                     font-size: 13px;
                 }
@@ -162,20 +170,37 @@ export component VistaRisultati inherits Rectangle {
                         HorizontalLayout {
                             spacing: 8px;
                             alignment: start;
-                            Pastiglia { testo: StatoRisultati.d-gravita; colore: Tema.gravita(StatoRisultati.d-gravita); }
-                            Pastiglia { testo: StatoRisultati.d-categoria; colore: Tema.testo-fioco; }
-                            Text { text: StatoRisultati.d-strumento; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+                            Pastiglia { testo: Parole.gravita(StatoRisultati.d-gravita); colore: Tema.gravita(StatoRisultati.d-gravita); }
+                            if StatoRisultati.d-gruppo != "": Pastiglia { testo: StatoRisultati.d-gruppo; colore: Tema.testo-fioco; }
+                            if Stato.esperta: Pastiglia { testo: StatoRisultati.d-categoria; colore: Tema.testo-fioco; }
+                            if Stato.esperta: Text { text: StatoRisultati.d-strumento; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
                         }
-                        Text { text: StatoRisultati.s-c-e && StatoRisultati.s-titolo != "" ? StatoRisultati.s-titolo : StatoRisultati.d-messaggio; color: Tema.bianco; font-size: 15px; font-weight: 700; wrap: word-wrap; }
+                        Text {
+                            text: StatoRisultati.d-titolo != "" ? StatoRisultati.d-titolo : StatoRisultati.s-c-e && StatoRisultati.s-titolo != "" ? StatoRisultati.s-titolo : StatoRisultati.d-messaggio;
+                            color: Tema.bianco; font-size: 15px; font-weight: 700; wrap: word-wrap;
+                        }
                         Text { text: StatoRisultati.d-dove; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; font-weight: 600; wrap: word-wrap; }
-                        if StatoRisultati.d-altro != "": Text { text: StatoRisultati.d-altro; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                        if Stato.esperta && StatoRisultati.d-altro != "": Text { text: StatoRisultati.d-altro; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 10px;
                             alignment: start;
+                            Text { text: @tr("CHIEDI A CLAUDE:"); color: Tema.grigio-a1; font-size: 10.5px; font-weight: 700; letter-spacing: 0.84px; vertical-alignment: center; }
                             Bottone {
-                                testo: @tr("PROMPT PER CLAUDE");
-                                detto: @tr("Prepara il testo da incollare in Claude Code per correggere questo risultato (si può scegliere anche «spiega»)");
-                                premuto => { StatoRisultati.chiedi-prompt(); }
+                                testo: @tr("SPIEGAMELO");
+                                secondario: true;
+                                detto: @tr("Il messaggio per Claude Code: spiegami questo problema, senza toccare il codice");
+                                premuto => { StatoRisultati.chiedi("explain"); }
+                            }
+                            Bottone {
+                                testo: @tr("CORREGGILO");
+                                detto: @tr("Il messaggio per Claude Code: correggi questo problema e ricontrolla");
+                                premuto => { StatoRisultati.chiedi("fix_one"); }
+                            }
+                            Bottone {
+                                testo: @tr("È UN FALSO ALLARME?");
+                                secondario: true;
+                                detto: @tr("Il messaggio per Claude Code: guarda il codice e dimmi se è un problema vero");
+                                premuto => { StatoRisultati.chiedi("review"); }
                             }
                         }
 
@@ -224,8 +249,8 @@ export component VistaRisultati inherits Rectangle {
                             }
                         }
 
-                        // IL PERCORSO DEI DATI
-                        if StatoRisultati.passi.length > 0: VerticalLayout {
+                        // IL PERCORSO DEI DATI (vista esperta)
+                        if Stato.esperta && StatoRisultati.passi.length > 0: VerticalLayout {
                             spacing: 6px;
                             Sezione { text: @tr("PERCORSO DEI DATI"); }
                             for p[i] in StatoRisultati.passi: HorizontalLayout {
@@ -235,15 +260,14 @@ export component VistaRisultati inherits Rectangle {
                                 Text { text: p.testo; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; overflow: elide; horizontal-stretch: 1; }
                             }
                         }
-                        if StatoRisultati.d-note != "": VerticalLayout {
+                        if Stato.esperta && StatoRisultati.d-note != "": VerticalLayout {
                             spacing: 6px;
                             Sezione { text: @tr("NOTE"); }
                             Text { text: StatoRisultati.d-note; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
                         }
 
-                        // IL VERDETTO
-                        Rectangle { height: 4px; }
-                        Rectangle {
+                        // IL VERDETTO (vista esperta)
+                        if Stato.esperta: Rectangle {
                             border-width: 1px;
                             border-color: Tema.filo-fioco;
                             border-radius: Tema.raggio-m;
@@ -289,7 +313,7 @@ export component VistaRisultati inherits Rectangle {
 }
 
 /// SOPRA LA VISTA: la domanda prima di togliere un verdetto (non si puo' annullare).
-export component SopraRisultati inherits Rectangle {
+export component SopraProblemi inherits Rectangle {
     if StatoRisultati.chiede-togli: Conferma {
         titolo: @tr("Togliere il verdetto?");
         testo: @tr("Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdetti.elimina).");

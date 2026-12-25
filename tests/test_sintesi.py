@@ -119,7 +119,7 @@ def test_progetto_dell_elenco_e_inglese(dati, tmp_path):
 def test_risultati_list_con_gli_stessi_numeri(dati):
     ctx = carica(dati)
     tutti = esegui(ctx, "risultati.list", {"counted": True})["data"]
-    assert len(tutti) == 9 and all(set(x) >= {"title", "bucket"} for x in tutti)
+    assert len(tutti) == 9 and all(set(x) >= {"title", "bucket", "where"} for x in tutti)
     for chiave, n in (("security", 3), ("bugs", 2), ("deps", 1), ("complexity", 3)):
         assert len(esegui(ctx, "risultati.list", {"counted": True, "bucket": chiave})["data"]) == n
     gravi = esegui(ctx, "risultati.list", {"counted": True, "gravita": "high"})["data"]

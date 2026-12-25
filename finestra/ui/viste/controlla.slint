@@ -1,0 +1,467 @@
+// CONTROLLA: si sceglie il progetto, si preme CONTROLLA (`progetti.verifica progetto=<id>`), e TCV dice com'e'
+// andata in una frase (`summary.read`): quattro numeri con un nome che capisce chiunque, i tre problemi peggiori,
+// e cosa fare adesso (sistemarli con Claude, aprire il report, vederli tutti, le correzioni automatiche).
+// Nella vista esperta, sotto: controlla tutti, cosa fare adesso e la tabella dei progetti con punteggi e andamento.
+import { Tema } from "../tema.slint";
+import { Stato, StatoVerifica, StatoControlla } from "../stato.slint";
+import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Tendina, MenuBottone, CampoScritto, Parole, Detto, Appunti } from "../comuni.slint";
+import { MenuRiepilogo } from "../report.slint";
+
+component Colonna inherits Etichetta {
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Numero inherits Text {
+    font-family: Tema.mono;
+    font-size: 13px;
+    font-weight: 700;
+    vertical-alignment: center;
+    color: Tema.testo-fioco;
+}
+
+/// Uno dei quattro numeri: il nome, il numero grande, quanti sono gravi. Un clic apre quei problemi.
+component Quadro inherits Rectangle {
+    in property <string> nome;
+    in property <string> aiuto;
+    in property <int> numero;
+    in property <int> gravi;
+    callback premuto();
+    horizontal-stretch: 1;
+    height: 112px;
+    border-width: 1px;
+    border-color: tocco.has-hover ? Tema.filo-scatola : Tema.filo-fioco;
+    border-radius: Tema.raggio-m;
+    background: tocco.has-hover ? Tema.velo-04 : transparent;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        Text { text: root.nome; color: Tema.grigio-c7; font-size: 12.5px; font-weight: 700; overflow: elide; }
+        Text { text: "\{root.numero}"; color: root.numero == 0 ? Tema.testo-spento : Tema.bianco; font-size: 32px; font-weight: 800; }
+        Text {
+            text: root.gravi > 0 ? (root.gravi == 1 ? @tr("1 grave") : @tr("{} gravi", root.gravi)) : @tr("nessuno grave");
+            color: root.gravi > 0 ? Tema.rosso-errore : Tema.testo-spento;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    }
+    tocco := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuto(); }
+    }
+    Detto { testo: root.aiuto; }
+}
+
+export component VistaControlla inherits Rectangle {
+    property <bool> c-e: Stato.progetti.length > 0;
+    property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
+    property <bool> mai: StatoControlla.stato == "never";
+    appunti := Appunti { }
+    VerticalLayout {
+        Testata {
+            titolo: @tr("CONTROLLA");
+            destra: StatoVerifica.in-corso && StatoVerifica.totali > 1 ? @tr("{} di {}", StatoVerifica.fatti, StatoVerifica.totali) : "";
+            nota: @tr("Scegli un progetto e premi Controlla: TCV cerca falle di sicurezza, errori, librerie vecchie e codice difficile, poi ti dice cosa fare.");
+        }
+        if Stato.caricando || StatoControlla.caricando: Avanzamento { quota: -1; height: 2px; }
+        Corpo {
+            alto: dentro.preferred-height;
+            dentro := VerticalLayout {
+                padding: 24px;
+                padding-top: 20px;
+                spacing: 18px;
+                alignment: start;
+
+                // IL PROGETTO E IL BOTTONE
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        Tendina {
+                            width: 380px;
+                            alta: 44px;
+                            opzioni: StatoControlla.voci;
+                            scelta: Stato.scelto;
+                            spenta: StatoVerifica.in-corso;
+                            scelta-cambiata(i) => {
+                                if i >= Stato.progetti.length {
+                                    StatoControlla.cartella = "";
+                                    StatoControlla.chiede-cartella = true;
+                                } else {
+                                    Stato.scegli(i);
+                                }
+                            }
+                        }
+                    }
+                    if !StatoVerifica.in-corso: Bottone {
+                        grande: true;
+                        testo: @tr("CONTROLLA");
+                        spento: !root.con-progetto;
+                        detto: @tr("Controlla di nuovo il codice del progetto scelto: può durare qualche minuto");
+                        premuto => {
+                            StatoVerifica.modo = 1;
+                            StatoVerifica.progetto = Stato.scelto;
+                            StatoVerifica.avvia();
+                        }
+                    }
+                    if StatoVerifica.in-corso: Bottone {
+                        grande: true;
+                        secondario: true;
+                        testo: StatoVerifica.fermando ? @tr("MI FERMO…") : @tr("FERMA");
+                        spento: StatoVerifica.fermando;
+                        detto: @tr("Finisce il progetto in corso (niente resta a metà) e non comincia il successivo");
+                        premuto => { StatoVerifica.ferma(); }
+                    }
+                    if Stato.esperta && !StatoVerifica.in-corso: VerticalLayout {
+                        alignment: center;
+                        Bottone {
+                            testo: @tr("CONTROLLA TUTTI");
+                            secondario: true;
+                            spento: !root.c-e;
+                            detto: @tr("Tutti i progetti seguiti, uno dopo l'altro (salta quelli che non sono cambiati)");
+                            premuto => {
+                                StatoVerifica.modo = 0;
+                                StatoVerifica.avvia();
+                            }
+                        }
+                    }
+                    if Stato.esperta && !StatoVerifica.in-corso: VerticalLayout {
+                        alignment: center;
+                        Chip {
+                            testo: @tr("RIFAI ANCHE GLI INVARIATI");
+                            attivo: StatoVerifica.tutto;
+                            detto: @tr("Senza questa scelta salta i progetti che non sono cambiati (stesso commit, controllati da meno di 20 ore). Con questa li rifà tutti (tutto=true).");
+                            premuto => { StatoVerifica.tutto = !StatoVerifica.tutto; }
+                        }
+                    }
+                }
+
+                if !root.c-e && !Stato.caricando: Text {
+                    text: @tr("Nessun progetto ancora. Apri la tendina qui sopra e scegli «Aggiungi una cartella…».");
+                    color: Tema.testo-fioco;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                // MENTRE CONTROLLA
+                if StatoVerifica.in-corso: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-scatola;
+                    border-radius: Tema.raggio-m;
+                    height: lavoro.preferred-height;
+                    lavoro := VerticalLayout {
+                        padding: 20px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 14px;
+                            Text {
+                                text: @tr("Sto controllando sicurezza, librerie, errori…");
+                                color: Tema.bianco; font-size: 18px; font-weight: 800;
+                                horizontal-stretch: 1; overflow: elide;
+                            }
+                            Text { text: StatoVerifica.tempo; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        Avanzamento { quota: -1; colore: Tema.rosso; }
+                        Text {
+                            text: StatoVerifica.totali > 1 ? @tr("{} · {} di {}", StatoVerifica.corrente, StatoVerifica.fatti + 1, StatoVerifica.totali) : StatoVerifica.corrente;
+                            color: Tema.testo-fioco; font-size: 12.5px; overflow: elide;
+                        }
+                    }
+                }
+
+                // COM'E' ANDATA (summary.read)
+                if root.con-progetto && StatoControlla.letto: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-scatola;
+                    border-radius: Tema.raggio-m;
+                    height: esito.preferred-height;
+                    esito := VerticalLayout {
+                        padding: 22px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: StatoControlla.frase;
+                                color: StatoControlla.stato == "fix" ? Tema.rosso-errore : StatoControlla.stato == "ok" ? Tema.verde : Tema.bianco;
+                                font-size: 24px;
+                                font-weight: 800;
+                                wrap: word-wrap;
+                            }
+                            Text { text: StatoControlla.dettaglio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                        }
+                        if !root.mai: HorizontalLayout {
+                            spacing: 12px;
+                            for g in StatoControlla.gruppi: Quadro {
+                                nome: g.nome;
+                                aiuto: g.aiuto;
+                                numero: g.numero;
+                                gravi: g.gravi;
+                                premuto => { StatoControlla.vedi(g.chiave); }
+                            }
+                        }
+                        if StatoControlla.peggiori.length > 0: VerticalLayout {
+                            spacing: 2px;
+                            Sezione { text: @tr("I PROBLEMI PEGGIORI"); }
+                            Rectangle { height: 6px; }
+                            for p[i] in StatoControlla.peggiori: Rectangle {
+                                height: 40px;
+                                border-radius: Tema.raggio-p;
+                                background: sopra.has-hover ? Tema.velo-04 : transparent;
+                                sopra := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { StatoControlla.apri-peggiore(i); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 12px;
+                                    Text { text: "\{i + 1}"; width: 16px; color: Tema.rosso; font-size: 15px; font-weight: 800; vertical-alignment: center; }
+                                    VerticalLayout { alignment: center; Pastiglia { testo: Parole.gravita(p.gravita); colore: Tema.gravita(p.gravita); } }
+                                    Text { text: p.titolo; color: Tema.bianco; font-size: 13.5px; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Text { text: p.dove; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; vertical-alignment: center; width: min(self.preferred-width, 300px); overflow: elide; }
+                                }
+                            }
+                        }
+                        if !root.mai: HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            if StatoControlla.attivi > 0: Bottone {
+                                testo: @tr("SISTEMALI CON CLAUDE");
+                                detto: @tr("Prepara il messaggio per Claude Code: correggere i problemi, dal più grave");
+                                premuto => { StatoControlla.sistemali(); }
+                            }
+                            Bottone {
+                                testo: @tr("APRI IL REPORT PDF");
+                                secondario: true;
+                                detto: @tr("Il report completo dell'ultimo controllo, da leggere o stampare");
+                                premuto => { Stato.apri-documento(Stato.progetti[Stato.scelto].id, "pdf"); }
+                            }
+                            MenuBottone {
+                                testo: @tr("ALTRI FORMATI");
+                                voci: [@tr("Apri il testo (TXT)"), @tr("Apri la pagina HTML"), @tr("Apri la cartella dei report")];
+                                scelta(i) => { Stato.apri-documento(Stato.progetti[Stato.scelto].id, i == 0 ? "txt" : i == 1 ? "html" : "cartella"); }
+                            }
+                            if StatoControlla.attivi > 0: Bottone {
+                                testo: @tr("VEDI TUTTI");
+                                secondario: true;
+                                premuto => { StatoControlla.vedi(""); }
+                            }
+                            if StatoControlla.sistemabili > 0: Bottone {
+                                testo: @tr("TCV NE SISTEMA {} DA SOLO", StatoControlla.sistemabili);
+                                secondario: true;
+                                detto: @tr("Modifiche sicure che TCV sa fare senza Claude: prima le guardi, poi scegli");
+                                premuto => { StatoControlla.correzioni(); }
+                            }
+                        }
+                    }
+                }
+
+                // VISTA ESPERTA: com'e' andato «controlla tutti»
+                if Stato.esperta && !StatoVerifica.in-corso && StatoVerifica.esiti.length > 1: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: tutti.preferred-height;
+                    tutti := VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Sezione { text: StatoVerifica.fermata ? @tr("CONTROLLO FERMATO") : @tr("CONTROLLATI TUTTI"); vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: StatoVerifica.fine-testo; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                            MenuRiepilogo { a-destra: true; }
+                        }
+                        for e in StatoVerifica.esiti: Rectangle {
+                            height: 34px;
+                            Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Text { text: e.nome; color: Tema.testo; font-size: 13px; font-weight: 700; width: 220px; vertical-alignment: center; overflow: elide; }
+                                Text {
+                                    text: e.testo;
+                                    color: e.tipo == 2 ? Tema.rosso-errore : e.tipo == 1 ? Tema.testo-spento : Tema.grigio-c7;
+                                    font-family: Tema.mono; font-size: 12px; font-weight: 600;
+                                    vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                                }
+                                Text { text: e.tempo; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px; vertical-alignment: center; }
+                                if e.tipo != 2: VerticalLayout {
+                                    alignment: center;
+                                    Chip { piccolo: true; testo: "PDF"; detto: @tr("Apre il report completo in PDF"); premuto => { Stato.apri-documento(e.id, "pdf"); } }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // VISTA ESPERTA: cosa fare adesso, per tutti i progetti
+                if Stato.esperta && root.c-e: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: passi.preferred-height;
+                    passi := VerticalLayout {
+                        padding-top: 16px;
+                        padding-bottom: 8px;
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        Sezione { text: @tr("COSA FARE ADESSO"); }
+                        Rectangle { height: 6px; }
+                        if Stato.consigli.length == 0: Text {
+                            height: 40px;
+                            text: @tr("Niente di urgente: nessun problema grave, niente da correggere, controlli recenti.");
+                            color: Tema.verde;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        for c[i] in Stato.consigli: Rectangle {
+                            height: 58px;
+                            if i > 0: Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Text { text: "\{i + 1}"; width: 20px; color: Tema.rosso; font-size: 18px; font-weight: 800; vertical-alignment: center; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    Text { text: c.titolo; color: Tema.bianco; font-size: 13.5px; font-weight: 700; overflow: elide; }
+                                    Text { text: c.dettaglio; color: Tema.testo-fioco; font-size: 12px; overflow: elide; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Bottone {
+                                        testo: c.bottone;
+                                        secondario: true;
+                                        detto: c.comando;
+                                        premuto => {
+                                            if c.azione == "strumenti" { appunti.copia(c.comando); }
+                                            Stato.segui-consiglio(i);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // VISTA ESPERTA: la tabella dei progetti, dal piu' a rischio
+                if Stato.esperta && root.c-e: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-fioco;
+                    border-radius: Tema.raggio-m;
+                    height: tabella.preferred-height;
+                    tabella := VerticalLayout {
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        HorizontalLayout {
+                            height: 34px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 10px;
+                            Colonna { text: @tr("PROGETTO"); horizontal-stretch: 1; }
+                            Colonna { text: @tr("SICUREZZA"); width: 80px; }
+                            Colonna { text: @tr("DIFETTI"); width: 64px; }
+                            Colonna { text: @tr("GRAVI"); width: 54px; }
+                            Colonna { text: @tr("ATTIVI"); width: 64px; }
+                            Colonna { text: @tr("NUOVI"); width: 58px; }
+                            Colonna { text: @tr("DA RIVEDERE"); width: 86px; }
+                            Colonna { text: @tr("ULTIMO CONTROLLO"); width: 124px; }
+                            Colonna { text: @tr("ANDAMENTO"); width: 96px; }
+                        }
+                        for p[i] in Stato.progetti: Rectangle {
+                            height: 50px;
+                            property <bool> scelto: i == Stato.scelto;
+                            background: tocco.has-hover ? Tema.velo-04 : self.scelto ? Tema.velo-07 : transparent;
+                            Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
+                            if i == Stato.scelto: Rectangle { x: 0px; width: 3px; background: Tema.rosso; }
+                            tocco := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Stato.scegli(i); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    Text { text: p.nome; color: Tema.testo; font-size: 13.5px; font-weight: 700; overflow: elide; }
+                                    Text { text: p.copertura != "" && p.copertura != "-" ? p.sorgente + " · " + p.copertura : p.sorgente; color: Tema.testo-spento; font-size: 11px; overflow: elide; }
+                                }
+                                HorizontalLayout {
+                                    width: 80px;
+                                    spacing: 6px;
+                                    Numero { text: p.sicurezza < 0 ? "—" : "\{p.sicurezza}"; color: Tema.punteggio(p.sicurezza); font-size: 15px; }
+                                    if p.cambio != "": Numero { text: p.cambio; font-size: 11px; color: p.peggiora ? Tema.rosso-errore : Tema.verde; }
+                                }
+                                Numero { width: 64px; text: p.difetti < 0 ? "—" : "\{p.difetti}"; color: Tema.punteggio(p.difetti); }
+                                Numero { width: 54px; text: p.gravi; color: p.gravi != "0" && p.gravi != "—" ? Tema.rosso-errore : Tema.testo-fioco; }
+                                Numero { width: 64px; text: p.attivi; }
+                                Numero { width: 58px; text: p.nuovi; }
+                                Numero { width: 86px; text: p.da-rivedere; }
+                                Numero { width: 124px; text: p.verificato; font-size: 11.5px; font-weight: 600; }
+                                Rectangle {
+                                    width: 96px;
+                                    if p.andamento != "": Path {
+                                        x: 0px;
+                                        y: (parent.height - 22px) / 2;
+                                        width: 90px;
+                                        height: 22px;
+                                        viewbox-width: 90;
+                                        viewbox-height: 22;
+                                        commands: p.andamento;
+                                        stroke: Tema.azzurro;
+                                        stroke-width: 1.5px;
+                                        fill: transparent;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// SOPRA LA VISTA: la cartella da aggiungere (l'ultima voce della tendina).
+export component SopraControlla inherits Rectangle {
+    if StatoControlla.chiede-cartella: Rectangle {
+        background: #00000099;
+        TouchArea { clicked => { StatoControlla.chiede-cartella = false; } }
+        Rectangle {
+            width: min(560px, parent.width - 48px);
+            height: dentro.preferred-height;
+            background: #000000;
+            border-width: 1px;
+            border-color: Tema.filo-scatola;
+            border-radius: Tema.raggio-g;
+            TouchArea { }
+            dentro := VerticalLayout {
+                padding-top: 20px;
+                padding-bottom: 20px;
+                padding-left: 22px;
+                padding-right: 22px;
+                spacing: 10px;
+                Text { text: @tr("Aggiungi una cartella"); color: Tema.bianco; font-size: 15px; font-weight: 800; }
+                Text {
+                    text: @tr("Il percorso di una cartella del computer, per esempio C:\\Progetti\\sito. Va bene anche github:proprietario/nome: TCV lo scarica al primo controllo.");
+                    color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap;
+                }
+                CampoScritto {
+                    testo <=> StatoControlla.cartella;
+                    segnaposto: "C:\\Progetti\\sito";
+                    inviato(t) => { StatoControlla.aggiungi(); }
+                }
+                Rectangle { height: 6px; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { StatoControlla.chiede-cartella = false; } }
+                    Bottone { testo: @tr("AGGIUNGI"); spento: StatoControlla.cartella == ""; premuto => { StatoControlla.aggiungi(); } }
+                }
+            }
+        }
+    }
+}

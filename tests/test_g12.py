@@ -59,13 +59,15 @@ def test_ogni_bottone_lancia_un_comando_del_registro():
         else:
             assert motivo == "a person is needed"   # THE COMMAND, regola 107
     comandi = {c for _, c, _ in bottoni if c}
-    # le schermate chieste: cruscotto, verifica, risultati e verdetti, correzioni, prompt, impostazioni
-    assert {"progetti.list", "progetti.read", "progetti.verifica", "risultati.list", "risultati.read",
-            "verdetti.aggiungi", "verdetti.elimina", "correzioni.list", "correzioni.applica",
-            "settings.read", "settings.cambia"} <= comandi
-    # il prompt per Claude, la spiegazione a parole, i report PDF e TXT, il riepilogo, la lingua
+    # le tre schermate: Controlla (il riassunto, la verifica, le correzioni automatiche), Problemi (con i verdetti
+    # nella vista esperta), Prompt; e le impostazioni dietro l'ingranaggio
+    assert {"progetti.list", "progetti.read", "progetti.verifica", "progetti.aggiungi", "summary.read",
+            "risultati.list", "risultati.read", "verdetti.aggiungi", "verdetti.elimina", "correzioni.list",
+            "correzioni.applica", "settings.read", "settings.cambia"} <= comandi
+    # il prompt per Claude, la spiegazione a parole, i report PDF e TXT, il riepilogo, la lingua e la vista esperta
     assert {"prompt.list", "prompt.build", "risultati.spiega", "report.read", "report.write",
             "progetti.cruscotto", "preferences.read", "preferences.change"} <= comandi
+    assert {n for n, c, _ in bottoni if c == "preferences.change"} == {"cambia_lingua", "cambia_esperta"}
     # aprire un documento e copiare negli appunti sono per una persona
     persona = {n for n, c, _ in bottoni if c is None}
     assert {"apri_documento", "apri_riepilogo", "copia_prompt", "copia_comando"} <= persona
@@ -97,10 +99,16 @@ def test_la_finestra_non_scrive_file():
             assert not trovati, f"{f.name}: {trovati}"
 
 
-def test_la_finestra_ha_le_sei_schermate_e_l_icona():
-    for vista in ("cruscotto", "verifica", "risultati", "correzioni", "prompt", "impostazioni"):
-        assert (UI / "viste" / f"{vista}.slint").is_file()
+def test_la_finestra_ha_tre_schermate_e_l_icona():
+    """Controlla, Problemi, Prompt nella barra; le correzioni automatiche dentro Controlla; le impostazioni dietro
+    l'ingranaggio. Le schermate di prima (cruscotto, verifica, risultati) non ci sono piu'."""
+    viste = {f.stem for f in (UI / "viste").glob("*.slint")}
+    assert viste == {"controlla", "problemi", "prompt", "correzioni", "impostazioni"}, viste
+    laterale = (UI / "laterale.slint").read_text(encoding="utf-8")
+    assert [m for m in re.findall(r'id: "(\w+)";', laterale)] == ["controlla", "problemi", "prompt"]
     principale = (UI / "principale.slint").read_text(encoding="utf-8")
+    for vista in sorted(viste):
+        assert f'Stato.vista == "{vista}"' in principale, vista
     assert 'icon: @image-url("../assets/icona.png")' in principale
     assert (RADICE / "finestra" / "assets" / "icona.ico").is_file()
     # target/ resta fuori da git

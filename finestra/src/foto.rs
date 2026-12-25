@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
-use crate::{viste, Principale, Stato, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoRisultati, StatoVerifica};
+use crate::{viste, Principale, Stato, StatoControlla, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoRisultati, StatoVerifica};
 
 fn salva(finestra: &slint::Window, file: &str) -> Result<(), Box<dyn std::error::Error>> {
     let immagine = finestra.take_snapshot()?;
@@ -19,6 +19,7 @@ fn salva(finestra: &slint::Window, file: &str) -> Result<(), Box<dyn std::error:
 
 fn ferma(ui: &Principale) -> bool {
     ui.global::<Stato>().get_caricando()
+        || ui.global::<StatoControlla>().get_caricando()
         || ui.global::<StatoRisultati>().get_caricando()
         || ui.global::<StatoCorrezioni>().get_caricando()
         || ui.global::<StatoImpostazioni>().get_caricando()

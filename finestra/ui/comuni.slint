@@ -3,6 +3,13 @@
 // suo: lo prende da qui, e se qui manca lo aggiunge qui.
 import { Tema } from "tema.slint";
 
+/// LE PAROLE DELLE GRAVITA' per chi non programma: GRAVISSIMO, GRAVE, MEDIO, LIEVE, INFO.
+export global Parole {
+    pure public function gravita(g: string) -> string {
+        g == "critical" ? @tr("GRAVISSIMO") : g == "high" ? @tr("GRAVE") : g == "medium" ? @tr("MEDIO") : g == "low" ? @tr("LIEVE") : @tr("INFO")
+    }
+}
+
 /// IL SUGGERIMENTO al passaggio del mouse. Si mette DENTRO l'elemento di cui parla.
 export component Detto {
     in property <string> testo;
@@ -60,17 +67,19 @@ export component Corpo inherits Flickable {
     @children
 }
 
-/// IL BOTTONE. Pieno rosso se e' l'azione (o `acceso`), col solo filo se `secondario`.
+/// IL BOTTONE. Pieno rosso se e' l'azione (o `acceso`), col solo filo se `secondario`; `grande` per l'azione
+/// principale di una vista (CONTROLLA).
 export component Bottone inherits Rectangle {
     in property <string> testo;
     in property <bool> secondario;
     in property <bool> acceso;
     in property <bool> spento;
+    in property <bool> grande;
     in property <string> detto;
     callback premuto();
     property <bool> pieno: !self.secondario || self.acceso;
-    height: 34px;
-    width: scritta.preferred-width + 36px;
+    height: self.grande ? 44px : 34px;
+    width: scritta.preferred-width + (self.grande ? 56px : 36px);
     border-radius: Tema.raggio-p;
     border-width: 1px;
     border-color: self.pieno ? Tema.rosso : Tema.filo;
@@ -79,9 +88,9 @@ export component Bottone inherits Rectangle {
     scritta := Text {
         text: root.testo;
         color: root.pieno ? #ffffff : Tema.testo-fioco;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.66px;
+        font-size: root.grande ? 13px : 11px;
+        font-weight: root.grande ? 800 : 700;
+        letter-spacing: root.grande ? 1.04px : 0.66px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -124,6 +133,116 @@ export component Chip inherits Rectangle {
         clicked => { root.premuto(); }
     }
     Detto { testo: root.detto; }
+}
+
+/// LA TESSERA: una richiesta da scegliere (le tessere del prompt di THE QUANT), alta 36, angoli di 10.
+export component Tessera inherits Rectangle {
+    in property <string> testo;
+    in property <bool> accesa;
+    in property <string> detto;
+    callback premuta();
+    height: 36px;
+    width: scritta.preferred-width + 34px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: self.accesa ? #ffffff : tocco.has-hover ? #ffffff8c : Tema.filo-pillola;
+    background: self.accesa ? Tema.velo-14 : Tema.velo-04;
+    animate border-color, background { duration: 150ms; }
+    scritta := Text {
+        text: root.testo;
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    tocco := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuta(); }
+    }
+    Detto { testo: root.detto; }
+}
+
+/// LA PILLOLA di una scelta (le voci dei campi del prompt di THE QUANT): alta 32, piena bianca se accesa.
+export component Pillola inherits Rectangle {
+    in property <string> testo;
+    in property <bool> accesa;
+    in property <string> detto;
+    callback premuta();
+    height: 32px;
+    width: scritta.preferred-width + 28px;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: self.accesa ? #ffffff : tocco.has-hover ? #ffffff8c : Tema.filo-pillola;
+    background: self.accesa ? #ffffff : transparent;
+    animate border-color, background { duration: 150ms; }
+    scritta := Text {
+        text: root.testo;
+        color: root.accesa ? #000000 : #ffffff;
+        font-size: 12.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        animate color { duration: 150ms; }
+    }
+    tocco := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuta(); }
+    }
+    Detto { testo: root.detto; }
+}
+
+/// IL PALLINO della gravita' accanto a un problema: 8 punti, del colore della gravita'.
+export component Pallino inherits Rectangle {
+    in property <color> colore;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: self.colore;
+}
+
+/// UN CAMPO DA SCRIVERE il cui valore lo tiene il Rust: cio' che si scrive gli va detto (`scritto`), e cio' che
+/// cambia lui (una voce pronta) torna qui. `lungo`: su piu' righe.
+export component CampoGuidato inherits Rectangle {
+    in property <string> valore;
+    in property <string> segnaposto;
+    in property <bool> lungo;
+    callback scritto(string);
+    height: self.lungo ? 84px : 36px;
+    border-width: 1px;
+    border-color: campo.has-focus ? #ffffff : Tema.filo-pillola;
+    border-radius: 12px;
+    background: Tema.velo-07;
+    clip: true;
+    changed valore => {
+        if campo.text != self.valore { campo.text = self.valore; }
+    }
+    init => { campo.text = self.valore; }
+    campo := TextInput {
+        x: 13px;
+        y: root.lungo ? 10px : 0px;
+        width: parent.width - 26px;
+        height: root.lungo ? parent.height - 20px : parent.height;
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        single-line: !root.lungo;
+        wrap: root.lungo ? word-wrap : no-wrap;
+        vertical-alignment: root.lungo ? top : center;
+        selection-background-color: #ffffff40;
+        selection-foreground-color: #ffffff;
+        edited => { root.scritto(self.text); }
+    }
+    if campo.text == "" && root.segnaposto != "": Text {
+        x: 13px;
+        y: root.lungo ? 10px : 0px;
+        width: parent.width - 26px;
+        height: root.lungo ? self.preferred-height : parent.height;
+        text: root.segnaposto;
+        color: Tema.testo-spento;
+        font-size: 13px;
+        vertical-alignment: root.lungo ? top : center;
+    }
 }
 
 /// LA LEVA: 40 per 22, la traccia rossa e il pomello bianco quando e' accesa.

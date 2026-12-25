@@ -1,34 +1,52 @@
-// IL PROMPT PER CLAUDE: le attivita' di `prompt.list` e il testo di `prompt.build` per il progetto scelto.
-// La finestra non scrive il prompt: lo scrive tcv con i dati dell'ultima verifica. Qui si scelgono solo i
-// parametri che l'attivita' usa (quelli che `prompt.list` le da') e si mostra cio' che torna.
+// IL PROMPT PER CLAUDE, guidato: le richieste di `prompt.list` (in quattro gruppi: Capire, Controllare, Correggere,
+// Migliorare) con i loro campi a bottoni, e il testo di `prompt.build` rifatto a ogni scelta per il progetto scelto.
+// La finestra non scrive il prompt e non sa quali scelte ci sono: gruppi, richieste, campi, voci, aiuti e valori
+// predefiniti arrivano tutti da `prompt.list`; qui si tiene solo cio' che la persona ha toccato.
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::Duration;
 
 use serde_json::{json, Map, Value};
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 
 use crate::bottoni::comando;
-use crate::lingua::{inglese, it_en};
+use crate::lingua::inglese;
 use crate::tcv;
 use crate::viste::{cartella_progetti, in_fondo, messaggio, modello, numero, progetto_scelto, s, testo_di};
-use crate::{Attivita, Principale, Stato, StatoPrompt};
+use crate::{Campo, Principale, Richiesta, Stato, StatoPrompt, Voce};
 
-/// Le gravita' che `prompt.build severity=` accetta, dalla piu' grave.
-const GRAVITA: [&str; 5] = ["critical", "high", "medium", "low", "info"];
+/// Dopo un clic si aspetta un attimo prima di rifare il prompt (cosi' tre clic di fila fanno un comando solo);
+/// dopo una lettera scritta un po' di piu'.
+const DOPO_UN_CLIC: Duration = Duration::from_millis(120);
+const DOPO_UNA_LETTERA: Duration = Duration::from_millis(450);
 
-/// Cosa fare appena le attivita' sono lette: sceglierne una (per id), scrivere i risultati, preparare subito.
-struct Richiesta {
+/// Cosa fare appena le richieste sono lette: sceglierne una, con i problemi gia' scelti e qualche campo gia' messo.
+struct Chiesta {
     attivita: String,
-    risultati: Option<String>,
-    prepara: bool,
+    problemi: Option<String>,
+    scelte: Vec<(String, String)>,
 }
 
 #[derive(Default)]
 struct Interno {
-    /// Le attivita' di `prompt.list`, con i loro parametri.
+    /// Le richieste di `prompt.list`, nel loro ordine (che e' anche quello dei gruppi).
     attivita: Vec<Value>,
-    /// Con un'attivita' la cui gravita' predefinita e' quella del progetto, la prima voce e' «del progetto».
-    gravita_del_progetto: bool,
-    richiesta: Option<Richiesta>,
+    /// I gruppi (id, nome), nell'ordine in cui compaiono.
+    gruppi: Vec<(String, String)>,
+    gruppo: usize,
+    /// La richiesta scelta e i valori dei suoi campi (quelli toccati e i predefiniti).
+    scelta: Option<String>,
+    valori: HashMap<String, String>,
+    /// I problemi scelti nei Problemi (id separati da virgola), per le richieste che li usano.
+    problemi: String,
+    chiesta: Option<Chiesta>,
+    /// Il prompt mostrato non vale piu' (altro progetto, altra lingua): si rifa' quando la vista ricompare.
+    vecchio: bool,
+    /// Per scartare le risposte vecchie, e per rifare il prompt se nel frattempo e' cambiato qualcosa.
+    giro: u64,
+    in_corso: bool,
+    di_nuovo: bool,
+    attesa: slint::Timer,
 }
 
 thread_local! {
@@ -39,10 +57,30 @@ fn con<R>(f: impl FnOnce(&mut Interno) -> R) -> R {
     P.with(|p| f(&mut p.borrow_mut()))
 }
 
-/// La vista Prompt e' comparsa: le attivita' si leggono una volta (`prompt.list`), poi restano.
+fn attivita(id: &str) -> Option<Value> {
+    con(|p| p.attivita.iter().find(|a| testo_di(a, "id") == id).cloned())
+}
+
+fn campi_di(a: &Value) -> Vec<Value> {
+    a.get("fields").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Un campo si vede se il suo `show_if` (un altro campo, e il valore con cui non si vede) lo permette.
+fn si_vede(campo: &Value, valori: &HashMap<String, String>) -> bool {
+    let Some(se) = campo.get("show_if").filter(|v| v.is_object()) else { return true };
+    let quale = testo_di(se, "field");
+    let non = testo_di(se, "not");
+    valori.get(&quale).map(String::as_str) != Some(non.as_str())
+}
+
+/// La vista Prompt e' comparsa: le richieste si leggono una volta (`prompt.list`), poi restano.
 pub fn elenco_prompt(ui: &Principale) {
     if con(|p| !p.attivita.is_empty()) {
-        esegui_richiesta(ui);
+        if con(|p| p.chiesta.is_some()) {
+            esegui_chiesta(ui);
+        } else if con(|p| p.vecchio) {
+            rifai(ui, Duration::ZERO);
+        }
         return;
     }
     let pr = ui.global::<StatoPrompt>();
@@ -52,22 +90,31 @@ pub fn elenco_prompt(ui: &Principale) {
     pr.set_caricando(true);
     let dove = cartella_progetti();
     in_fondo(ui, move || tcv::leggi(&[(comando("elenco_prompt"), json!({}))], Some(&dove)), |ui, esito| {
-        let pr = ui.global::<StatoPrompt>();
-        pr.set_caricando(false);
+        ui.global::<StatoPrompt>().set_caricando(false);
         match esito {
             Ok(v) => {
                 let lista = v.first().and_then(|x| x.get("data")).and_then(Value::as_array).cloned().unwrap_or_default();
-                let righe: Vec<Attivita> = lista.iter().map(|a| Attivita {
-                    id: s(&testo_di(a, "id")),
-                    titolo: s(&testo_di(a, "title")),
-                    descrizione: s(&testo_di(a, "description")),
-                }).collect();
-                con(|p| p.attivita = lista);
-                pr.set_attivita(modello(righe));
-                if con(|p| p.richiesta.is_some()) {
-                    esegui_richiesta(ui);
-                } else if pr.get_scelta() < 0 {
-                    scegli_attivita(ui, 0);
+                let mut gruppi: Vec<(String, String)> = vec![];
+                for a in &lista {
+                    let g = testo_di(a, "group");
+                    if !gruppi.iter().any(|(id, _)| *id == g) {
+                        gruppi.push((g, testo_di(a, "group_label")));
+                    }
+                }
+                ui.global::<StatoPrompt>().set_gruppi(modello(gruppi.iter().map(|(_, n)| s(n)).collect()));
+                let prima = con(|p| {
+                    p.attivita = lista;
+                    p.gruppi = gruppi;
+                    p.scelta.clone()
+                });
+                if con(|p| p.chiesta.is_some()) {
+                    esegui_chiesta(ui);
+                } else if prima.is_some() {
+                    // la lingua e' cambiata: la stessa richiesta, con le stesse scelte, nella lingua nuova
+                    mostra(ui);
+                    rifai(ui, Duration::ZERO);
+                } else if let Some(id) = con(|p| p.attivita.first().map(|a| testo_di(a, "id"))) {
+                    scegli_richiesta(ui, &id);
                 }
             }
             Err(e) => messaggio(ui, &e, true),
@@ -75,117 +122,229 @@ pub fn elenco_prompt(ui: &Principale) {
     });
 }
 
-/// Apre la vista Prompt con un'attivita' scelta (dai Risultati o da «cosa fare adesso»), i risultati gia'
-/// scritti e, se `prepara`, il prompt preparato subito.
-pub fn apri_con(ui: &Principale, attivita: &str, risultati: Option<String>, prepara: bool) {
-    con(|p| p.richiesta = Some(Richiesta { attivita: attivita.to_string(), risultati, prepara }));
+/// Apre la vista Prompt con una richiesta scelta (da Controlla, dai Problemi, da «cosa fare adesso»), i problemi
+/// gia' scritti e qualche campo gia' messo; il prompt si fa subito. `problemi` None: quelli di prima, o se la
+/// richiesta li vuole per forza, il problema aperto nei Problemi.
+pub fn apri_con(ui: &Principale, attivita: &str, problemi: Option<String>, scelte: &[(&str, &str)]) {
+    let scelte = scelte.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    con(|p| p.chiesta = Some(Chiesta { attivita: attivita.to_string(), problemi, scelte }));
     ui.global::<Stato>().invoke_vai(s("prompt"));
 }
 
-fn esegui_richiesta(ui: &Principale) {
-    let Some(r) = con(|p| p.richiesta.take()) else { return };
-    let Some(i) = con(|p| p.attivita.iter().position(|a| testo_di(a, "id") == r.attivita)) else { return };
-    scegli_attivita(ui, i as i32);
-    let pr = ui.global::<StatoPrompt>();
-    if let Some(id) = r.risultati {
-        pr.set_risultati(s(&id));
-    }
-    if r.prepara {
-        prepara_prompt(ui);
-    }
-}
-
-fn parametro<'a>(a: &'a Value, nome: &str) -> Option<&'a Value> {
-    a.get("params")?.as_array()?.iter().find(|p| testo_di(p, "name") == nome)
-}
-
-/// Sceglie un'attivita': si vedono solo i parametri che usa, con i loro valori predefiniti.
-pub fn scegli_attivita(ui: &Principale, indice: i32) {
-    let Some(a) = con(|p| p.attivita.get(indice.max(0) as usize).cloned()) else { return };
-    let pr = ui.global::<StatoPrompt>();
-    pr.set_scelta(indice);
-    let risultati = match testo_di(&a, "findings").as_str() {
-        "required" => 2,
-        "optional" => 1,
-        _ => 0,
-    };
-    pr.set_usa_risultati(risultati);
-    pr.set_aiuto_risultati(s(&parametro(&a, "findings").map(|p| testo_di(p, "help")).unwrap_or_default()));
-    // un risultato obbligatorio e il campo vuoto: quello aperto nei Risultati, se c'e'
-    if risultati == 2 && pr.get_risultati().is_empty() {
-        if let Some(id) = crate::viste::risultato_aperto() {
-            pr.set_risultati(s(&id));
-        }
-    }
-    let massimo = parametro(&a, "max_findings");
-    pr.set_usa_massimo(massimo.is_some());
-    pr.set_aiuto_massimo(s(&massimo.map(|p| testo_di(p, "help")).unwrap_or_default()));
-    pr.set_massimo(s(&massimo.and_then(|p| numero(p, "default")).map(|n| n.to_string()).unwrap_or_default()));
-    let gravita = parametro(&a, "severity");
-    pr.set_usa_gravita(gravita.is_some());
-    pr.set_aiuto_gravita(s(&gravita.map(|p| testo_di(p, "help")).unwrap_or_default()));
-    let predefinita = gravita.map(|p| testo_di(p, "default")).unwrap_or_default();
-    let del_progetto = gravita.is_some() && predefinita.is_empty();
-    let mut voci: Vec<SharedString> = vec![];
-    if del_progetto {
-        voci.push(s(it_en("COME IL PROGETTO", "AS THE PROJECT")));
-    }
-    voci.extend(GRAVITA.iter().map(|g| s(&g.to_uppercase())));
-    pr.set_voci_gravita(modello(voci));
-    pr.set_gravita(if del_progetto { 0 } else { GRAVITA.iter().position(|g| *g == predefinita).unwrap_or(1) as i32 });
-    con(|p| p.gravita_del_progetto = del_progetto);
-    let domanda = parametro(&a, "question");
-    pr.set_usa_domanda(domanda.is_some());
-    pr.set_aiuto_domanda(s(&domanda.map(|p| testo_di(p, "help")).unwrap_or_default()));
-    // il prompt mostrato era di un'altra attivita'
-    pr.set_testo(s(""));
-    pr.set_conteggio(s(""));
-}
-
-/// Prepara il prompt: `prompt.build` con l'attivita' scelta, il progetto scelto e i parametri che usa.
-pub fn prepara_prompt(ui: &Principale) {
-    let Some(p) = progetto_scelto() else { return };
-    let pr = ui.global::<StatoPrompt>();
-    let Some(a) = con(|x| x.attivita.get(pr.get_scelta().max(0) as usize).cloned()) else { return };
-    if pr.get_costruendo() {
+fn esegui_chiesta(ui: &Principale) {
+    let Some(c) = con(|p| p.chiesta.take()) else { return };
+    if attivita(&c.attivita).is_none() {
         return;
     }
+    if let Some(pr) = c.problemi {
+        con(|p| p.problemi = pr);
+    }
+    scegli_richiesta(ui, &c.attivita);
+    con(|p| {
+        for (k, v) in c.scelte {
+            p.valori.insert(k, v);
+        }
+    });
+    mostra(ui);
+    rifai(ui, Duration::ZERO);
+}
+
+/// Un gruppo toccato: la sua prima richiesta.
+pub fn scegli_gruppo(ui: &Principale, indice: i32) {
+    let Some(g) = con(|p| p.gruppi.get(indice.max(0) as usize).map(|(id, _)| id.clone())) else { return };
+    let Some(id) = con(|p| p.attivita.iter().find(|a| testo_di(a, "group") == g).map(|a| testo_di(a, "id"))) else { return };
+    scegli_richiesta(ui, &id);
+}
+
+/// Una richiesta toccata: i suoi campi coi valori predefiniti, e il prompt rifatto.
+pub fn scegli_richiesta(ui: &Principale, id: &str) {
+    let Some(a) = attivita(id) else { return };
+    let g = testo_di(&a, "group");
+    let mut valori = HashMap::new();
+    for c in campi_di(&a) {
+        let d = testo_di(&c, "default");
+        if !d.is_empty() && testo_di(&c, "type") != "findings" {
+            valori.insert(testo_di(&c, "name"), d);
+        }
+    }
+    let usa_problemi = campi_di(&a).iter().any(|c| testo_di(c, "type") == "findings");
+    let obbligatori = campi_di(&a).iter().any(|c| testo_di(c, "type") == "findings" && c.get("required") == Some(&Value::Bool(true)));
+    con(|p| {
+        p.gruppo = p.gruppi.iter().position(|(x, _)| *x == g).unwrap_or(0);
+        p.scelta = Some(id.to_string());
+        p.valori = valori;
+    });
+    // una richiesta su un problema solo, senza problema scelto: quello aperto nei Problemi, se c'e'
+    if usa_problemi && obbligatori && con(|p| p.problemi.is_empty()) {
+        if let Some(aperto) = crate::viste::risultato_aperto() {
+            con(|p| p.problemi = aperto);
+        }
+    }
+    mostra(ui);
+    rifai(ui, DOPO_UN_CLIC);
+}
+
+/// Una voce di un campo a bottoni.
+pub fn voce(ui: &Principale, campo: &str, id: &str) {
+    con(|p| p.valori.insert(campo.to_string(), id.to_string()));
+    mostra(ui);
+    rifai(ui, DOPO_UN_CLIC);
+}
+
+/// Un campo da scrivere (o una voce pronta sopra di lui). Il campo si aggiorna al suo posto: rifare tutti i campi
+/// toglierebbe il cursore a chi sta scrivendo.
+pub fn scritto(ui: &Principale, campo: &str, testo: &str) {
+    let lettera = con(|p| {
+        let prima = p.valori.insert(campo.to_string(), testo.to_string());
+        prima.is_some_and(|x| x.chars().count().abs_diff(testo.chars().count()) == 1)
+    });
+    let campi = ui.global::<StatoPrompt>().get_campi();
+    if let Some(n) = (0..campi.row_count()).find(|n| campi.row_data(*n).is_some_and(|c| c.nome == campo)) {
+        if let Some(mut c) = campi.row_data(n).filter(|c| c.valore != testo) {
+            c.valore = s(testo);
+            campi.set_row_data(n, c);
+        }
+    }
+    rifai(ui, if lettera { DOPO_UNA_LETTERA } else { DOPO_UN_CLIC });
+}
+
+/// TOGLI accanto ai problemi scelti: li sceglie TCV.
+pub fn togli_problemi(ui: &Principale) {
+    con(|p| p.problemi.clear());
+    mostra(ui);
+    rifai(ui, DOPO_UN_CLIC);
+}
+
+/// Cio' che la vista mostra: i gruppi, le richieste del gruppo, la richiesta scelta e i suoi campi.
+fn mostra(ui: &Principale) {
+    let pr = ui.global::<StatoPrompt>();
+    let (gruppo, gruppo_id, scelta, valori, problemi) = con(|p| (
+        p.gruppo,
+        p.gruppi.get(p.gruppo).map(|(id, _)| id.clone()).unwrap_or_default(),
+        p.scelta.clone().unwrap_or_default(),
+        p.valori.clone(),
+        p.problemi.clone(),
+    ));
+    pr.set_gruppo(gruppo as i32);
+    let richieste: Vec<Richiesta> = con(|p| p.attivita.iter().filter(|a| testo_di(a, "group") == gruppo_id).map(|a| Richiesta {
+        id: s(&testo_di(a, "id")),
+        titolo: s(&testo_di(a, "title")),
+        descrizione: s(&testo_di(a, "description")),
+    }).collect());
+    pr.set_richieste(modello(richieste));
+    pr.set_scelta(s(&scelta));
+    let a = attivita(&scelta).unwrap_or(Value::Null);
+    pr.set_descrizione(s(&testo_di(&a, "description")));
+    let campi: Vec<Campo> = campi_di(&a).iter().filter(|c| si_vede(c, &valori)).map(|c| {
+        let nome = testo_di(c, "name");
+        // i problemi scelti si mostrano con l'inizio dell'id, come nel prompt
+        let valore = if testo_di(c, "type") == "findings" {
+            problemi.split(',').map(|x| x.trim().chars().take(8).collect::<String>()).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ")
+        } else {
+            valori.get(&nome).cloned().unwrap_or_default()
+        };
+        let voci: Vec<Voce> = c.get("options").and_then(Value::as_array).map(|v| v.iter().map(|o| {
+            let id = testo_di(o, "id");
+            Voce { accesa: id == valore, id: s(&id), testo: s(&testo_di(o, "label")) }
+        }).collect()).unwrap_or_default();
+        let rapide: Vec<SharedString> = c.get("quick").and_then(Value::as_array)
+            .map(|v| v.iter().filter_map(Value::as_str).map(s).collect()).unwrap_or_default();
+        Campo {
+            genere: match testo_di(c, "type").as_str() { "text" => 1, "long" => 2, "findings" => 3, _ => 0 },
+            etichetta: s(&testo_di(c, "label").to_uppercase()),
+            aiuto: s(&testo_di(c, "help")),
+            obbligatorio: c.get("required") == Some(&Value::Bool(true)),
+            segnaposto: s(&testo_di(c, "placeholder")),
+            nome: s(&nome),
+            valore: s(&valore),
+            voci: modello(voci),
+            rapide: modello(rapide),
+        }
+    }).collect();
+    pr.set_campi(modello(campi));
+}
+
+/// Rifa' il prompt tra `fra` (un altro clic nel frattempo rimanda): `prompt.build` con la richiesta, il progetto
+/// e i campi che si vedono.
+fn rifai(ui: &Principale, fra: Duration) {
+    let debole = ui.as_weak();
+    con(|p| {
+        p.vecchio = false;
+        p.attesa.start(slint::TimerMode::SingleShot, fra.max(Duration::from_millis(1)), move || {
+            if let Some(ui) = debole.upgrade() {
+                costruisci(&ui);
+            }
+        });
+    });
+}
+
+/// Cosa manca perche' il prompt si possa fare (un problema da scegliere, la domanda), o niente.
+fn manca(a: &Value, valori: &HashMap<String, String>, problemi: &str) -> Option<&'static str> {
+    for c in campi_di(a) {
+        if c.get("required") != Some(&Value::Bool(true)) {
+            continue;
+        }
+        match testo_di(&c, "type").as_str() {
+            "findings" if problemi.is_empty() => return Some("problema"),
+            "long" | "text" if valori.get(&testo_di(&c, "name")).is_none_or(|v| v.trim().is_empty()) => return Some("domanda"),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn costruisci(ui: &Principale) {
+    let pr = ui.global::<StatoPrompt>();
+    let Some(p) = progetto_scelto() else {
+        pr.set_testo(s(""));
+        pr.set_conteggio(s(""));
+        return;
+    };
+    let (scelta, valori, problemi) = con(|x| (x.scelta.clone(), x.valori.clone(), x.problemi.clone()));
+    let Some(a) = scelta.as_deref().and_then(attivita) else { return };
+    if con(|x| x.in_corso) {
+        con(|x| x.di_nuovo = true);   // si rifa' appena torna quello in corso
+        return;
+    }
+    if let Some(cosa) = manca(&a, &valori, &problemi) {
+        pr.set_testo(s(""));
+        pr.set_conteggio(s(""));
+        pr.set_manca(s(cosa));
+        return;
+    }
+    pr.set_manca(s(""));
     let mut parametri = Map::new();
     parametri.insert("activity".into(), json!(testo_di(&a, "id")));
     parametri.insert("project".into(), json!(testo_di(&p, "id")));
-    let risultati = pr.get_risultati().trim().to_string();
-    if pr.get_usa_risultati() > 0 && !risultati.is_empty() {
-        parametri.insert("findings".into(), json!(risultati.split(|c: char| c == ',' || c.is_whitespace()).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(",")));
-    }
-    let massimo = pr.get_massimo().trim().to_string();
-    if pr.get_usa_massimo() && !massimo.is_empty() {
-        // un numero va come numero; il resto com'e', e lo rifiuta tcv con il suo messaggio
-        parametri.insert("max_findings".into(), massimo.parse::<i64>().map(Value::from).unwrap_or_else(|_| Value::from(massimo)));
-    }
-    if pr.get_usa_gravita() {
-        let del_progetto = con(|x| x.gravita_del_progetto);
-        let indice = pr.get_gravita().max(0) as usize;
-        let scelta = if del_progetto { indice.checked_sub(1).map(|i| GRAVITA[i.min(4)]) } else { Some(GRAVITA[indice.min(4)]) };
-        if let Some(g) = scelta {
-            parametri.insert("severity".into(), json!(g));
+    for c in campi_di(&a).iter().filter(|c| si_vede(c, &valori)) {
+        let nome = testo_di(c, "name");
+        let valore = if testo_di(c, "type") == "findings" { problemi.clone() } else { valori.get(&nome).cloned().unwrap_or_default() };
+        let valore = valore.trim().to_string();
+        if !valore.is_empty() {
+            parametri.insert(nome, json!(valore));
         }
     }
-    if pr.get_usa_domanda() {
-        parametri.insert("question".into(), json!(pr.get_domanda().trim()));
-    }
+    let giro = con(|x| { x.giro += 1; x.in_corso = true; x.di_nuovo = false; x.giro });
     pr.set_costruendo(true);
     let dove = cartella_progetti();
     let id_progetto = testo_di(&p, "id");
     in_fondo(ui, move || tcv::leggi(&[(comando("prepara_prompt"), Value::Object(parametri))], Some(&dove)), move |ui, esito| {
         let pr = ui.global::<StatoPrompt>();
         pr.set_costruendo(false);
-        if progetto_scelto().map(|p| testo_di(&p, "id")).as_deref() != Some(id_progetto.as_str()) {
-            return;   // nel frattempo e' stato scelto un altro progetto
+        let di_nuovo = con(|x| { x.in_corso = false; x.di_nuovo });
+        let altro_progetto = progetto_scelto().map(|p| testo_di(&p, "id")).as_deref() != Some(id_progetto.as_str());
+        if di_nuovo || altro_progetto || con(|x| x.giro != giro) {
+            rifai(&ui, Duration::ZERO);   // nel frattempo e' cambiato qualcosa: questa risposta e' vecchia
+            return;
         }
         match esito {
             Ok(v) => {
                 let d = v.into_iter().next().and_then(|x| x.get("data").cloned()).unwrap_or(Value::Null);
-                pr.set_testo(s(&testo_di(&d, "prompt")));
+                let testo = testo_di(&d, "prompt");
+                if pr.get_testo().as_str() != testo {
+                    pr.set_copiato(false);
+                }
+                pr.set_testo(s(&testo));
                 pr.set_conteggio(s(&conteggio(&d)));
             }
             Err(e) => messaggio(ui, &e, true),
@@ -193,43 +352,57 @@ pub fn prepara_prompt(ui: &Principale) {
     });
 }
 
-/// «12 risultati su 34 · 3922 caratteri» (i risultati solo per le attivita' che li usano).
+/// «5 problemi nel prompt · 3922 caratteri»; «nessun problema corrisponde» se la richiesta ne cerca e non ce ne sono.
 pub fn conteggio(d: &Value) -> String {
     let caratteri = numero(d, "characters").unwrap_or(0);
     let car = if inglese() { format!("{caratteri} characters") } else { format!("{caratteri} caratteri") };
-    let attivita = testo_di(d, "activity");
-    if matches!(attivita.as_str(), "ci_setup") {
-        return car;
-    }
-    let (Some(dentro), Some(tutti)) = (numero(d, "findings_included"), numero(d, "findings_matching")) else { return car };
-    let risultati = match (inglese(), tutti) {
-        (false, 0) => "nessun risultato corrisponde".to_string(),
-        (true, 0) => "no matching findings".to_string(),
-        (false, _) => format!("{dentro} risultat{} su {tutti} nel prompt", if dentro == 1 { "o" } else { "i" }),
-        (true, _) => format!("{dentro} of {tutti} finding{} included", if tutti == 1 { "" } else { "s" }),
+    let dentro = numero(d, "findings_included").unwrap_or(0);
+    let tutti = numero(d, "findings_matching").unwrap_or(0);
+    let cerca = d.get("choices").and_then(Value::as_object).is_some_and(|c| c.contains_key("scope") || c.contains_key("count"));
+    let problemi = match (inglese(), dentro) {
+        (_, 0) if !cerca || tutti > 0 => return car,
+        (false, 0) => "nessun problema corrisponde".to_string(),
+        (true, 0) => "no matching problems".to_string(),
+        (false, 1) => "1 problema nel prompt".to_string(),
+        (true, 1) => "1 problem in the prompt".to_string(),
+        (false, n) => format!("{n} problemi nel prompt"),
+        (true, n) => format!("{n} problems in the prompt"),
     };
-    format!("{risultati} · {car}")
+    format!("{problemi} · {car}")
 }
 
-/// Il progetto o la lingua sono cambiati: il prompt mostrato non vale piu'; con la lingua anche le attivita'
-/// (titoli e descrizioni sono nella lingua di tcv) si rileggono.
-pub fn azzera(ui: &Principale, anche_le_attivita: bool) {
+/// Il progetto o la lingua sono cambiati: il prompt mostrato non vale piu' e si rifa' quando la vista c'e'; con la
+/// lingua anche le richieste (titoli, campi e voci sono nella lingua di tcv) si rileggono, tenendo le scelte.
+pub fn azzera(ui: &Principale, anche_le_richieste: bool) {
     let pr = ui.global::<StatoPrompt>();
     pr.set_testo(s(""));
     pr.set_conteggio(s(""));
-    if anche_le_attivita {
-        // si torna alla stessa attivita' quando le attivita' sono di nuovo lette
-        let scelta = pr.get_scelta();
-        let id = (scelta >= 0).then(|| con(|p| p.attivita.get(scelta as usize).map(|a| testo_di(a, "id")))).flatten();
-        con(|p| {
-            p.attivita.clear();
-            if let (None, Some(id)) = (&p.richiesta, id) {
-                p.richiesta = Some(Richiesta { attivita: id, risultati: None, prepara: false });
-            }
-        });
-        pr.set_attivita(modello(vec![]));
-        pr.set_scelta(-1);
+    pr.set_copiato(false);
+    con(|p| p.vecchio = p.scelta.is_some());
+    if anche_le_richieste {
+        con(|p| { p.attivita.clear(); p.gruppi.clear(); });
+        pr.set_gruppi(modello(vec![]));
+        pr.set_richieste(modello(vec![]));
+        pr.set_campi(modello(vec![]));
     }
+    if ui.global::<Stato>().get_vista() == "prompt" {
+        elenco_prompt(ui);
+    }
+}
+
+/// Collega i bottoni della vista Prompt.
+pub fn collega(ui: &Principale) {
+    let pr = ui.global::<StatoPrompt>();
+    let d = ui.as_weak();
+    pr.on_gruppo_scelto(move |i| if let Some(ui) = d.upgrade() { scegli_gruppo(&ui, i) });
+    let d = ui.as_weak();
+    pr.on_richiesta_scelta(move |id| if let Some(ui) = d.upgrade() { scegli_richiesta(&ui, &id) });
+    let d = ui.as_weak();
+    pr.on_voce(move |c, id| if let Some(ui) = d.upgrade() { voce(&ui, &c, &id) });
+    let d = ui.as_weak();
+    pr.on_scritto(move |c, t| if let Some(ui) = d.upgrade() { scritto(&ui, &c, &t) });
+    let d = ui.as_weak();
+    pr.on_togli_problemi(move || if let Some(ui) = d.upgrade() { togli_problemi(&ui) });
 }
 
 #[cfg(test)]
@@ -237,11 +410,34 @@ mod prove {
     use super::*;
 
     #[test]
-    fn il_conteggio_dice_quanti_risultati_e_caratteri() {
-        let d = json!({"activity": "fix", "characters": 3922, "findings_included": 10, "findings_matching": 34});
-        assert_eq!(conteggio(&d), "10 risultati su 34 nel prompt · 3922 caratteri");
-        let d = json!({"activity": "fix", "characters": 100, "findings_included": 0, "findings_matching": 0});
-        assert_eq!(conteggio(&d), "nessun risultato corrisponde · 100 caratteri");
-        assert_eq!(conteggio(&json!({"activity": "ci_setup", "characters": 5})), "5 caratteri");
+    fn il_conteggio_dice_quanti_problemi_e_caratteri() {
+        let d = json!({"characters": 3922, "findings_included": 10, "findings_matching": 34, "choices": {"count": "10"}});
+        assert_eq!(conteggio(&d), "10 problemi nel prompt · 3922 caratteri");
+        let d = json!({"characters": 100, "findings_included": 1, "findings_matching": 1, "choices": {}});
+        assert_eq!(conteggio(&d), "1 problema nel prompt · 100 caratteri");
+        let d = json!({"characters": 100, "findings_included": 0, "findings_matching": 0, "choices": {"scope": "deps"}});
+        assert_eq!(conteggio(&d), "nessun problema corrisponde · 100 caratteri");
+        assert_eq!(conteggio(&json!({"characters": 5, "findings_included": 0, "findings_matching": 0, "choices": {"mode": "proceed"}})), "5 caratteri");
+    }
+
+    #[test]
+    fn un_campo_si_nasconde_col_suo_show_if() {
+        let c = json!({"name": "after", "show_if": {"field": "mode", "not": "list_only"}});
+        let mut v = HashMap::new();
+        assert!(si_vede(&c, &v));
+        v.insert("mode".to_string(), "list_only".to_string());
+        assert!(!si_vede(&c, &v));
+        assert!(si_vede(&json!({"name": "x", "show_if": null}), &v));
+    }
+
+    #[test]
+    fn manca_il_problema_o_la_domanda() {
+        let a = json!({"fields": [{"name": "findings", "type": "findings", "required": true}]});
+        assert_eq!(manca(&a, &HashMap::new(), ""), Some("problema"));
+        assert_eq!(manca(&a, &HashMap::new(), "9a5463eb"), None);
+        let q = json!({"fields": [{"name": "question", "type": "long", "required": true}]});
+        let mut v = HashMap::new();
+        v.insert("question".to_string(), "  ".to_string());
+        assert_eq!(manca(&q, &v, ""), Some("domanda"));
     }
 }

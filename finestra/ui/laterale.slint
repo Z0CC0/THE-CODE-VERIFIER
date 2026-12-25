@@ -1,10 +1,10 @@
-// LA BARRA LATERALE: il nome, l'ingranaggio, le cinque voci del menu con la loro icona e un segno di
-// cio' che sta succedendo li' dentro, il progetto scelto, in fondo la versione. Misure e colori della
-// barra di THE QUANT (`desktop/ui/laterale.slint`).
+// LA BARRA LATERALE: il nome, l'ingranaggio, le tre voci del menu (Controlla, Problemi, Prompt) con la loro
+// icona e un segno di cio' che sta succedendo li' dentro, il progetto scelto, in fondo la versione. Misure e
+// colori della barra di THE QUANT (`desktop/ui/laterale.slint`).
 import { Tema } from "tema.slint";
-import { Stato, StatoVerifica, StatoCorrezioni, StatoPrompt } from "stato.slint";
+import { Stato, StatoVerifica, StatoControlla, StatoPrompt } from "stato.slint";
 import { Detto } from "comuni.slint";
-import { IconaCruscotto, IconaVerifica, IconaRisultati, IconaCorrezioni, IconaPrompt, IconaImpostazioni } from "icone.slint";
+import { IconaVerifica, IconaRisultati, IconaPrompt, IconaImpostazioni } from "icone.slint";
 
 component TastoTesta inherits Rectangle {
     in property <bool> attivo;
@@ -25,11 +25,12 @@ component TastoTesta inherits Rectangle {
 
 component VoceMenu inherits Rectangle {
     in property <string> id;
+    in property <string> anche;           // un'altra vista che sta dentro questa (le correzioni in Controlla)
     in property <string> nome;
     in property <string> detto;
     in property <string> segno;           // a destra, in carattere fisso
     in property <color> colore-segno: Tema.testo-fioco;
-    out property <bool> attiva: Stato.vista == self.id;
+    out property <bool> attiva: Stato.vista == self.id || (self.anche != "" && Stato.vista == self.anche);
     out property <color> colore-glifo: self.attiva || tocco.has-hover ? Tema.bianco : Tema.testo-fioco;
     height: 44px;
     border-width: 1px;
@@ -82,7 +83,7 @@ export component Laterale inherits Rectangle {
                 alignment: center;
                 ingranaggio := TastoTesta {
                     attivo: Stato.vista == "impostazioni";
-                    detto: @tr("Impostazioni: la lingua, le scelte del progetto e i progetti seguiti");
+                    detto: @tr("Impostazioni: la lingua, la vista esperta e i progetti seguiti");
                     premuto => { Stato.vai("impostazioni"); }
                     IconaImpostazioni { colore: ingranaggio.colore; }
                 }
@@ -90,44 +91,30 @@ export component Laterale inherits Rectangle {
         }
         Rectangle { height: 10px; }
 
-        // LE CINQUE VOCI
+        // LE TRE VOCI: si controlla, si guardano i problemi, si chiede a Claude
         VerticalLayout {
             alignment: start;
             spacing: 8px;
-            cruscotto := VoceMenu {
-                id: "cruscotto";
-                nome: @tr("CRUSCOTTO");
-                detto: @tr("I progetti seguiti, dal più a rischio");
-                segno: Stato.progetti.length > 0 ? "\{Stato.progetti.length}" : "";
-                IconaCruscotto { colore: cruscotto.colore-glifo; }
-            }
-            verifica := VoceMenu {
-                id: "verifica";
-                nome: @tr("VERIFICA");
-                detto: @tr("Verifica di un progetto o di tutti, con l'avanzamento");
-                segno: StatoVerifica.in-corso ? "\{StatoVerifica.fatti}/\{StatoVerifica.totali}" : "";
+            controlla := VoceMenu {
+                id: "controlla";
+                anche: "correzioni";
+                nome: @tr("CONTROLLA");
+                detto: @tr("Controlla un progetto e guarda com'è andata");
+                segno: StatoVerifica.in-corso ? StatoVerifica.tempo : "";
                 colore-segno: Tema.giallo;
-                IconaVerifica { colore: verifica.colore-glifo; lavora: StatoVerifica.in-corso; }
+                IconaVerifica { colore: controlla.colore-glifo; lavora: StatoVerifica.in-corso; }
             }
-            risultati := VoceMenu {
-                id: "risultati";
-                nome: @tr("RISULTATI");
-                detto: @tr("I risultati del progetto scelto, con il codice attorno e i verdetti");
-                segno: root.con-progetto ? Stato.progetti[Stato.scelto].da-rivedere : "";
-                IconaRisultati { colore: risultati.colore-glifo; }
-            }
-            correzioni := VoceMenu {
-                id: "correzioni";
-                nome: @tr("CORREZIONI");
-                detto: @tr("Le correzioni automatiche del progetto scelto");
-                segno: root.con-progetto && Stato.progetti[Stato.scelto].correggibili > 0 ? "\{Stato.progetti[Stato.scelto].correggibili}" : "";
-                colore-segno: Tema.verde;
-                IconaCorrezioni { colore: correzioni.colore-glifo; }
+            problemi := VoceMenu {
+                id: "problemi";
+                nome: @tr("PROBLEMI");
+                detto: @tr("Tutti i problemi del progetto scelto, spiegati in parole semplici");
+                segno: StatoControlla.letto && StatoControlla.stato != "never" ? "\{StatoControlla.attivi}" : "";
+                IconaRisultati { colore: problemi.colore-glifo; }
             }
             prompt := VoceMenu {
                 id: "prompt";
                 nome: @tr("PROMPT");
-                detto: @tr("Prepara il testo da incollare in Claude Code per fargli fare un lavoro sul progetto scelto");
+                detto: @tr("Il messaggio da incollare in Claude Code: scegli cosa vuoi e si scrive da solo");
                 segno: StatoPrompt.testo != "" ? "✓" : "";
                 colore-segno: Tema.verde;
                 IconaPrompt { colore: prompt.colore-glifo; }
@@ -164,9 +151,9 @@ export component Laterale inherits Rectangle {
             }
             TouchArea {
                 mouse-cursor: pointer;
-                clicked => { Stato.vai("cruscotto"); }
+                clicked => { Stato.vai("controlla"); }
             }
-            Detto { testo: @tr("Un altro progetto: sceglilo nel cruscotto"); }
+            Detto { testo: @tr("Un altro progetto: sceglilo in Controlla"); }
         }
         Rectangle { vertical-stretch: 1; }
 

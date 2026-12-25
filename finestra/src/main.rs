@@ -63,11 +63,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     });
+    // PROVE: `--esperta on|off` accende o spegne la vista esperta solo per questa finestra (le preferenze della
+    // persona non cambiano)
+    if let Some(e) = dopo("--esperta") {
+        let accesa = matches!(e.as_str(), "on" | "1" | "true" | "si");
+        viste::forza_esperta(accesa);
+        stato.set_esperta(accesa);
+    }
     viste::rileggi(&ui);
-    // PROVE: `--progetto <nome>` sceglie un progetto appena i progetti sono letti; `--cerca` cerca subito
-    // le sue correzioni (il bottone CERCA), `--verifica` lo verifica (il bottone VERIFICA), `--tutti` li
-    // verifica tutti; `--prompt <attivita'>` prepara il suo prompt (il bottone PREPARA) e `--copia` lo copia
-    // negli appunti (il bottone COPIA); `--prompt-risultato` fa PROMPT PER CLAUDE sul risultato aperto;
+    // PROVE: `--progetto <nome>` sceglie un progetto appena i progetti sono letti; `--cerca` apre le correzioni
+    // automatiche e le cerca (TCV NE SISTEMA N DA SOLO), `--verifica` lo controlla (il bottone CONTROLLA),
+    // `--tutti` li controlla tutti; `--gruppo gravi|security|bugs|deps|complexity` apre i Problemi con quel gruppo;
+    // `--prompt <richiesta>` apre il Prompt con quella richiesta e `--copia` lo copia negli appunti (il bottone
+    // COPIA); `--chiedi explain|fix_one|review` e' CHIEDI A CLAUDE sul problema aperto nei Problemi;
     // `--lingua auto|it|en` sceglie la lingua nelle Impostazioni (preferences.change: usare un TCV_HOME di prova)
     let scelta = slint::Timer::default();
     if let Some(nome) = dopo("--progetto") {
@@ -75,13 +83,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let cerca = argomenti.iter().any(|a| a == "--cerca");
         let verifica = argomenti.iter().any(|a| a == "--verifica");
         let tutti = argomenti.iter().any(|a| a == "--tutti");
+        let gruppo = dopo("--gruppo");
         let attivita = dopo("--prompt");
         let copia = argomenti.iter().any(|a| a == "--copia");
-        let prompt_risultato = argomenti.iter().any(|a| a == "--prompt-risultato");
+        let chiedi = dopo("--chiedi");
         let lingua_chiesta = dopo("--lingua");
         let fatto = std::cell::Cell::new(false);
-        // poi, a ogni giro: PROMPT PER CLAUDE quando il risultato e' aperto, COPIA quando il prompt e' pronto
-        let da_aprire = std::cell::Cell::new(prompt_risultato);
+        // poi, a ogni giro: CHIEDI A CLAUDE quando il problema e' aperto, COPIA quando il prompt e' pronto
+        let da_chiedere = std::cell::RefCell::new(chiedi);
         let da_preparare = std::cell::RefCell::new(attivita);
         let da_copiare = std::cell::Cell::new(copia);
         scelta.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
@@ -96,7 +105,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(i) = (0..nomi.row_count()).find(|i| nomi.row_data(*i).is_some_and(|n| n.eq_ignore_ascii_case(&nome))) {
                     viste::scegli(&ui, i as i32);
                     if cerca {
-                        viste::cerca_correzioni(&ui);
+                        viste::apri_correzioni(&ui);
+                    }
+                    if let Some(g) = &gruppo {
+                        viste::vedi_problemi(&ui, g, None);
                     }
                     if verifica || tutti {
                         ui.global::<StatoVerifica>().set_modo(if tutti { 0 } else { 1 });
@@ -108,19 +120,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 return;
             }
-            // dai Risultati si aspetta il risultato aperto: le attivita' che lo vogliono lo trovano gia' scritto
-            let pronto = st.get_vista() != "risultati" || (ui.global::<StatoRisultati>().get_dettaglio() && viste::occupati() == 0);
+            // dai Problemi si aspetta il problema aperto: le richieste che lo vogliono lo trovano gia' scritto
+            let aperto = ui.global::<StatoRisultati>().get_dettaglio() && viste::occupati() == 0;
+            let pronto = st.get_vista() != "problemi" || aperto;
             if pronto && da_preparare.borrow().is_some() {
                 if let Some(a) = da_preparare.borrow_mut().take() {
-                    prompt::apri_con(&ui, &a, None, true);
+                    prompt::apri_con(&ui, &a, None, &[]);
                 }
             }
-            if da_aprire.get() && ui.global::<StatoRisultati>().get_dettaglio() && viste::occupati() == 0 {
-                da_aprire.set(false);
-                viste::prompt_per_il_risultato(&ui);
+            if aperto && da_chiedere.borrow().is_some() {
+                if let Some(q) = da_chiedere.borrow_mut().take() {
+                    viste::chiedi_a_claude(&ui, &q);
+                }
             }
             let pr = ui.global::<StatoPrompt>();
-            if da_copiare.get() && !da_aprire.get() && !pr.get_testo().is_empty() && !pr.get_costruendo() {
+            if da_copiare.get() && da_chiedere.borrow().is_none() && !pr.get_testo().is_empty() && !pr.get_costruendo() {
                 da_copiare.set(false);
                 pr.set_copia_richiesta(pr.get_copia_richiesta() + 1);
             }
@@ -138,7 +152,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     // PROVE: `--foto file.png` disegna la finestra in un file ed esce, senza mostrarla.
-    //   --vista <nome>      la sezione aperta (cruscotto, verifica, risultati, correzioni, prompt, impostazioni)
+    //   --vista <nome>      la sezione aperta (controlla, problemi, prompt, correzioni, impostazioni)
     //   --progetto <nome>   il progetto scelto
     //   --misura 1600x1000  la misura della finestra
     //   --attesa 1500       millisecondi minimi prima della foto (poi si aspetta che i comandi finiscano)

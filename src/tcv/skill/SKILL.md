@@ -109,10 +109,14 @@ viste `risultati`, `percorsi`, `verdetti`, `scansioni` in sola lettura (dettagli
 
 ### «Prepara il prompt» / «passalo a un'altra chat»
 
-`tcv prompt.list` elenca le attivita'; `tcv prompt.build activity=<id> --data <progetto>` (o `project=<nome>`)
-stampa il prompt pronto con percorsi, report, comandi e risultati compatti (`fix`, `fix_one findings=<id>`,
-`review`, `explain findings=<id>`, `deps`, `simplify`, `release`, `ci_setup`, `handover`,
-`question question="..."`). Il report intero da leggere o allegare e' `tcv-report/report.pdf` (o `report.txt`).
+`tcv prompt.list` elenca le richieste in quattro gruppi, con i loro campi; `tcv prompt.build activity=<id> --data
+<progetto>` (o `project=<nome>`) stampa il prompt pronto con le scelte, percorsi, report, comandi e problemi compatti:
+capire (`results`, `review`, `start`, `explain findings=<id>`, `question question="..."`), controllare (`recheck`,
+`security`, `release`), correggere (`fix`, `deps`, `simplify`, `fix_one findings=<id>`), migliorare (`tests`,
+`ci_setup`, `handover`). Campi: `scope=all|security|bugs|deps|complexity`, `count=5|10|all`,
+`mode=ask_first|proceed|list_only`, `after=recheck|commit|nothing`, `notes="..."`. Il progetto in una frase, coi
+quattro numeri e i tre problemi peggiori: `tcv summary.read project=<nome>`. Il report intero da leggere o allegare
+e' `tcv-report/report.pdf` (o `report.txt`).
 
 ## Regole
 

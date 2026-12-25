@@ -4,17 +4,16 @@
 // che trascina la finestra coi tre tasti, a sinistra il menu, a destra il pannello della sezione aperta.
 // Ogni dato e ogni azione passano dai comandi di tcv (THE COMMAND): qui c'e' solo il disegno.
 import { Tema } from "tema.slint";
-import { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua } from "stato.slint";
+import { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { SegnoFinestra } from "icone.slint";
-import { VistaCruscotto } from "viste/cruscotto.slint";
-import { VistaVerifica } from "viste/verifica.slint";
-import { VistaRisultati, SopraRisultati } from "viste/risultati.slint";
+import { VistaControlla, SopraControlla } from "viste/controlla.slint";
+import { VistaProblemi, SopraProblemi } from "viste/problemi.slint";
 import { VistaCorrezioni, SopraCorrezioni } from "viste/correzioni.slint";
 import { VistaImpostazioni, SopraImpostazioni } from "viste/impostazioni.slint";
 import { VistaPrompt } from "viste/prompt.slint";
 
-export { Stato, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua, Tema }
+export { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua, Tema }
 
 /// Uno dei tre tasti in alto a destra: 46 per 32 punti, il segno bianco di 10 al centro.
 component TastoFinestra inherits Rectangle {
@@ -93,9 +92,8 @@ export component Principale inherits Window {
                     height: parent.height - 2px;
                     border-radius: Tema.raggio-g - 1px;
                     clip: true;
-                    if Stato.vista == "cruscotto": Entra { VistaCruscotto { } }
-                    if Stato.vista == "verifica": Entra { VistaVerifica { } }
-                    if Stato.vista == "risultati": Entra { VistaRisultati { } }
+                    if Stato.vista == "controlla": Entra { VistaControlla { } }
+                    if Stato.vista == "problemi": Entra { VistaProblemi { } }
                     if Stato.vista == "correzioni": Entra { VistaCorrezioni { } }
                     if Stato.vista == "prompt": Entra { VistaPrompt { } }
                     if Stato.vista == "impostazioni": Entra { VistaImpostazioni { } }
@@ -127,7 +125,8 @@ export component Principale inherits Window {
         }
     }
     // SOPRA TUTTO: le domande prima dei comandi che cambiano o tolgono
-    SopraRisultati { }
+    SopraControlla { }
+    SopraProblemi { }
     SopraCorrezioni { }
     SopraImpostazioni { }
     // F5 rilegge

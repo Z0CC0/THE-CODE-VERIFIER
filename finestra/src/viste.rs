@@ -20,8 +20,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::bottoni::comando;
 use crate::lingua::{self, inglese, it_en};
 use crate::{consigli, documenti, guarda, prompt, tcv};
-use crate::{Consiglio, Correzione, Esito, Passo, Principale, Problema, Progetto, Risultato, RigaCodice};
-use crate::{Stato, StatoCorrezioni, StatoImpostazioni, StatoLingua, StatoPrompt, StatoRisultati, StatoVerifica};
+use crate::{Consiglio, Correzione, Esito, Gruppo, Passo, Peggiore, Principale, Progetto, Risultato, RigaCodice};
+use crate::{Stato, StatoControlla, StatoCorrezioni, StatoImpostazioni, StatoLingua, StatoRisultati, StatoVerifica};
 
 /// Cio' che la finestra ricorda tra un bottone e l'altro (vive sul filo della finestra).
 #[derive(Default)]
@@ -49,8 +49,14 @@ pub struct Interno {
     inizio: Option<Instant>,
     /// Dove stanno i riepiloghi di tutti i progetti (summary_pdf, summary_txt dell'ultimo progetti.verifica).
     pub riepilogo: Option<Value>,
-    /// I passi di «cosa fare adesso» mostrati nel cruscotto.
+    /// I passi di «cosa fare adesso» mostrati in Controlla (vista esperta).
     consigli: Vec<consigli::Passo>,
+    /// Il gruppo (bucket di risultati.list) di ogni problema nella lista.
+    gruppi_dei_risultati: Vec<(String, String)>,
+    /// I tre problemi peggiori del progetto scelto (summary.read, top): i loro id.
+    peggiori: Vec<String>,
+    /// Per scartare un riassunto vecchio.
+    giro_riassunto: u64,
     /// Il file delle preferenze della persona (da preferences.read): se cambia dal terminale, si rilegge.
     file_preferenze: Option<PathBuf>,
 }
@@ -61,6 +67,16 @@ thread_local! {
 
 /// Chiesto «ferma dopo questo».
 static FERMA: AtomicBool = AtomicBool::new(false);
+/// PROVE: `--esperta on|off` decide la vista esperta senza toccare le preferenze della persona.
+static ESPERTA_FORZATA: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+pub fn forza_esperta(v: bool) {
+    *ESPERTA_FORZATA.lock().unwrap() = Some(v);
+}
+
+fn esperta_forzata() -> Option<bool> {
+    *ESPERTA_FORZATA.lock().unwrap()
+}
 /// Una firma in calcolo (su un filo a parte: un progetto in una cartella di rete puo' rispondere piano).
 static FIRMA_IN_CORSO: AtomicBool = AtomicBool::new(false);
 
@@ -215,7 +231,7 @@ fn su_una_riga(t: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-// ---------------------------------------------------------------- il cruscotto
+// ---------------------------------------------------------------- i progetti
 
 /// Rilegge i progetti: `progetti.list` (l'ordine, dal piu' a rischio) e `progetti.read` di ognuno; nello
 /// stesso `tcv run` anche `preferences.read` (la lingua scelta dalla persona, che puo' cambiare dal terminale).
@@ -253,31 +269,10 @@ fn mostra_progetti(ui: &Principale, progetti: Vec<Value>) {
     let st = ui.global::<Stato>();
     let righe: Vec<Progetto> = progetti.iter().map(progetto).collect();
     st.set_nomi(modello(progetti.iter().map(|p| s(&testo_di(p, "nome"))).collect()));
-    let somma = |chiave: &str| -> String {
-        let n: Vec<i64> = progetti.iter().filter_map(|p| numero(p, chiave)).collect();
-        if n.is_empty() { "—".into() } else { n.iter().sum::<i64>().to_string() }
-    };
-    st.set_tot_gravi(s(&somma("gravi")));
-    st.set_tot_da_rivedere(s(&somma("da_rivedere")));
-    st.set_tot_correggibili(s(&somma("correggibili")));
-    let ultimo = progetti.iter().map(|p| testo_di(p, "verificato")).filter(|v| !v.is_empty()).max();
-    let ultimo = ultimo.map(|u| format!("{}{}", it_en(" · ultimo controllo ", " · last check "), quando(&u))).unwrap_or_default();
-    st.set_riassunto(s(&if inglese() {
-        format!("{} project{}{}", progetti.len(), if progetti.len() == 1 { "" } else { "s" }, ultimo)
-    } else {
-        format!("{} progett{}{}", progetti.len(), if progetti.len() == 1 { "o" } else { "i" }, ultimo)
-    }));
-    let primi: Vec<Problema> = progetti.first().and_then(|p| p.get("primi")).and_then(Value::as_array).map(|v| {
-        v.iter().map(|x| {
-            let riga = numero(x, "riga").map(|r| format!(":{r}")).unwrap_or_default();
-            Problema {
-                gravita: s(&testo_di(x, "gravita")),
-                dove: s(&format!("{}{riga}", testo_di(x, "file"))),
-                messaggio: s(&testo_di(x, "messaggio")),
-            }
-        }).collect()
-    }).unwrap_or_default();
-    st.set_primi(modello(primi));
+    // la tendina di Controlla: i progetti e, in fondo, la cartella da aggiungere
+    let mut voci: Vec<SharedString> = progetti.iter().map(|p| s(&testo_di(p, "nome"))).collect();
+    voci.push(s(it_en("Aggiungi una cartella…", "Add a folder…")));
+    ui.global::<StatoControlla>().set_voci(modello(voci));
     let calcolati = consigli::calcola(&progetti, chrono::Utc::now());
     let passi: Vec<Consiglio> = calcolati.iter().map(|c| Consiglio {
         titolo: s(&c.titolo), dettaglio: s(&c.dettaglio), bottone: s(&c.bottone), azione: s(c.azione), comando: s(&c.comando),
@@ -299,10 +294,120 @@ fn mostra_progetti(ui: &Principale, progetti: Vec<Value>) {
     if v.get_progetto() < 0 || v.get_progetto() as usize >= progetti.len() {
         v.set_progetto(indice.map(|n| n as i32).unwrap_or(0));
     }
-    // un altro progetto scelto di quello di prima: le sue viste si rileggono
+    // un altro progetto scelto di quello di prima: le sue viste si rileggono; se no il suo riassunto (i numeri
+    // possono essere cambiati: una verifica, un verdetto dal terminale)
     if indice.map(|n| testo_di(&progetti[n], "id")) != scelto {
         progetto_cambiato(ui);
+    } else {
+        leggi_riassunto(ui);
     }
+}
+
+// ---------------------------------------------------------------- Controlla: il riassunto
+
+/// Il progetto scelto in parole semplici: `summary.read project=<id>`.
+pub fn leggi_riassunto(ui: &Principale) {
+    let Some(p) = progetto_scelto() else {
+        ui.global::<StatoControlla>().set_letto(false);
+        return;
+    };
+    let c = ui.global::<StatoControlla>();
+    c.set_caricando(true);
+    let id_progetto = testo_di(&p, "id");
+    let chiesto = id_progetto.clone();
+    let dove = cartella_progetti();
+    let giro = con(|i| { i.giro_riassunto += 1; i.giro_riassunto });
+    in_fondo(ui, move || tcv::leggi(&[(comando("leggi_riassunto"), json!({"project": chiesto}))], Some(&dove)), move |ui, esito| {
+        if con(|i| i.giro_riassunto != giro) {
+            return;
+        }
+        let c = ui.global::<StatoControlla>();
+        c.set_caricando(false);
+        if con(|i| i.scelto.as_deref() != Some(id_progetto.as_str())) {
+            return;
+        }
+        match esito {
+            Ok(v) => mostra_riassunto(ui, v.first().and_then(|x| x.get("data")).unwrap_or(&Value::Null)),
+            Err(e) => messaggio(ui, &e, true),
+        }
+    });
+}
+
+fn mostra_riassunto(ui: &Principale, d: &Value) {
+    let c = ui.global::<StatoControlla>();
+    c.set_stato(s(&testo_di(d, "state")));
+    c.set_frase(s(&testo_di(d, "verdict")));
+    c.set_dettaglio(s(&testo_di(d, "detail")));
+    let gruppi: Vec<Gruppo> = d.get("buckets").and_then(Value::as_array).map(|v| v.iter().map(|b| Gruppo {
+        chiave: s(&testo_di(b, "key")),
+        nome: s(&testo_di(b, "label")),
+        aiuto: s(&testo_di(b, "hint")),
+        numero: numero(b, "count").unwrap_or(0) as i32,
+        gravi: numero(b, "serious").unwrap_or(0) as i32,
+    }).collect()).unwrap_or_default();
+    c.set_gruppi(modello(gruppi));
+    let primi = d.get("top").and_then(Value::as_array).cloned().unwrap_or_default();
+    let peggiori: Vec<Peggiore> = primi.iter().map(|t| Peggiore {
+        id: s(&testo_di(t, "id")),
+        titolo: s(&su_una_riga(&testo_di(t, "title"))),
+        dove: s(&testo_di(t, "where")),
+        gravita: s(&testo_di(t, "severity")),
+    }).collect();
+    con(|i| i.peggiori = primi.iter().map(|t| testo_di(t, "id")).collect());
+    c.set_peggiori(modello(peggiori));
+    c.set_attivi(numero(d, "active").unwrap_or(0) as i32);
+    c.set_sistemabili(numero(d, "fixable").unwrap_or(0) as i32);
+    c.set_letto(true);
+}
+
+/// I Problemi con un gruppo scelto: "" tutti, "gravi", o la chiave di un gruppo di summary.read.
+pub fn vedi_problemi(ui: &Principale, gruppo: &str, aperto: Option<String>) {
+    let r = ui.global::<StatoRisultati>();
+    r.set_filtro(match gruppo { "gravi" => 1, "security" => 2, "bugs" => 3, "deps" => 4, "complexity" => 5, _ => 0 });
+    r.set_stato(0);
+    r.set_gravita(0);
+    r.set_da_rivedere(false);
+    r.set_nuovi(false);
+    con(|i| { i.risultati_di = None; i.aperto = aperto; });
+    ui.global::<Stato>().invoke_vai(s("problemi"));
+}
+
+/// Uno dei tre problemi peggiori: i Problemi con quello aperto.
+pub fn apri_peggiore(ui: &Principale, indice: i32) {
+    let Some(id) = con(|i| i.peggiori.get(indice.max(0) as usize).cloned()) else { return };
+    vedi_problemi(ui, "", Some(id));
+}
+
+/// TCV NE SISTEMA N DA SOLO: le correzioni automatiche, cercate subito.
+pub fn apri_correzioni(ui: &Principale) {
+    ui.global::<Stato>().invoke_vai(s("correzioni"));
+    if !ui.global::<StatoCorrezioni>().get_cercate() && !ui.global::<StatoCorrezioni>().get_caricando() {
+        cerca_correzioni(ui);
+    }
+}
+
+/// «Aggiungi una cartella…» in fondo alla tendina: `progetti.aggiungi sorgente=<...>`, e il progetto nuovo e'
+/// quello scelto.
+pub fn aggiungi_cartella(ui: &Principale) {
+    let c = ui.global::<StatoControlla>();
+    let sorgente = c.get_cartella().trim().to_string();
+    if sorgente.is_empty() {
+        return;
+    }
+    let dove = cartella_progetti();
+    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"sorgente": sorgente}), Some(&dove)), |ui, esito| {
+        if let Ok(r) = &esito {
+            let c = ui.global::<StatoControlla>();
+            c.set_chiede_cartella(false);
+            c.set_cartella(s(""));
+            let nuovo = r.get("data").map(|d| testo_di(d, "id")).filter(|x| !x.is_empty());
+            if nuovo.is_some() {
+                con(|i| i.scelto = nuovo);
+            }
+        }
+        dopo_un_azione(ui, esito);
+        rileggi(ui);
+    });
 }
 
 /// Sceglie un progetto per le viste di un progetto.
@@ -324,6 +429,9 @@ pub fn scegli(ui: &Principale, indice: i32) {
 }
 
 fn progetto_cambiato(ui: &Principale) {
+    ui.global::<StatoControlla>().set_letto(false);
+    con(|i| i.peggiori.clear());
+    leggi_riassunto(ui);
     let r = ui.global::<StatoRisultati>();
     r.set_risultati(modello(vec![]));
     r.set_dettaglio(false);
@@ -352,14 +460,14 @@ fn progetto_cambiato(ui: &Principale) {
 pub fn vista_mostrata(ui: &Principale, vista: &str) {
     let scelto = con(|i| i.scelto.clone());
     match vista {
-        "risultati" if scelto.is_some() && con(|i| i.risultati_di != scelto) => leggi_risultati(ui),
-        "impostazioni" if scelto.is_some() => leggi_impostazioni(ui),
+        "problemi" if scelto.is_some() && con(|i| i.risultati_di != scelto) => leggi_risultati(ui),
+        "impostazioni" if scelto.is_some() && ui.global::<Stato>().get_esperta() => leggi_impostazioni(ui),
         "prompt" => prompt::elenco_prompt(ui),
         _ => {}
     }
 }
 
-/// L'id del risultato aperto nei Risultati, se ce n'e' uno.
+/// L'id del problema aperto nei Problemi, se ce n'e' uno.
 pub fn risultato_aperto() -> Option<String> {
     con(|i| i.aperto.clone())
 }
@@ -374,29 +482,17 @@ pub fn segui_consiglio(ui: &Principale, indice: i32) {
     }
     let st = ui.global::<Stato>();
     match c.azione {
-        "gravi" => {
-            // i risultati attivi gravi almeno high (risultati.list gravita=high: la gravita' minima)
-            let r = ui.global::<StatoRisultati>();
-            r.set_stato(0);
-            r.set_gravita(2);
-            r.set_da_rivedere(false);
-            r.set_nuovi(false);
-            con(|i| { i.risultati_di = None; i.aperto = None; });
-            st.invoke_vai(s("risultati"));
-        }
-        "correzioni" => {
-            st.invoke_vai(s("correzioni"));
-            if !ui.global::<StatoCorrezioni>().get_cercate() {
-                cerca_correzioni(ui);
-            }
-        }
-        "rivedi" => prompt::apri_con(ui, "review", None, true),
+        // i problemi gravi (risultati.list gravita=high: la gravita' minima)
+        "gravi" => vedi_problemi(ui, "gravi", None),
+        "correzioni" => apri_correzioni(ui),
+        "rivedi" => prompt::apri_con(ui, "review", Some(String::new()), &[]),
         "verifica" => {
             let v = ui.global::<StatoVerifica>();
             if !v.get_in_corso() {
                 v.set_modo(if c.progetto.is_some() { 1 } else { 0 });
+                verifica(ui);
             }
-            st.invoke_vai(s("verifica"));
+            st.invoke_vai(s("controlla"));
         }
         // il comando e' gia' negli appunti (lo copia la vista)
         "strumenti" => messaggio(ui, &format!("{} {}", it_en("copiato negli appunti; incollalo in un terminale:", "copied to the clipboard; paste it in a terminal:"), c.comando), false),
@@ -420,7 +516,9 @@ pub fn verifica(ui: &Principale) {
     if scelti.is_empty() {
         return;
     }
-    let tutto = v.get_tutto();
+    // un progetto solo si controlla davvero (CONTROLLA e' una richiesta esplicita); tutti saltano gli invariati,
+    // se non si chiede anche quelli
+    let tutto = v.get_tutto() || v.get_modo() == 1;
     FERMA.store(false, Ordering::SeqCst);
     v.set_in_corso(true);
     v.set_fermando(false);
@@ -472,7 +570,7 @@ pub fn verifica(ui: &Principale) {
                 v.set_esiti(modello(esiti));
                 v.set_fatti(n as i32 + 1);
                 if !ultimo {
-                    rileggi(&ui);   // i numeri nuovi si vedono subito nel cruscotto
+                    rileggi(&ui);   // i numeri nuovi si vedono subito
                 }
             });
         }
@@ -540,22 +638,41 @@ pub fn tempo(ui: &Principale) {
 const STATI: [&str; 3] = ["attivi", "soppressi", "tutti"];
 const GRAVITA: [&str; 4] = ["critical", "high", "medium", "low"];
 
-/// La lista dei risultati con i filtri scelti (`risultati.list`) e i verdetti salvati (`verdetti.list`),
+/// I gruppi dei Problemi (dopo «tutti» e «gravi»), con le chiavi di summary.read.
+const GRUPPI: [&str; 4] = ["security", "bugs", "deps", "complexity"];
+
+/// I parametri di `risultati.list` per i filtri scelti. Nella vista semplice solo i problemi che contano (gli stessi
+/// numeri di Controlla); nella vista esperta anche attivi/soppressi/tutti, la gravita', da rivedere e nuovi.
+pub fn filtri_risultati(filtro: i32, esperta: bool, stato: i32, gravita: i32, da_rivedere: bool, nuovi: bool) -> Map<String, Value> {
+    let mut filtri = Map::new();
+    if esperta {
+        filtri.insert("stato".into(), json!(STATI[stato.clamp(0, 2) as usize]));
+        if da_rivedere {
+            filtri.insert("da_rivedere".into(), json!(true));
+        }
+        if nuovi {
+            filtri.insert("nuovi".into(), json!(true));
+        }
+    } else {
+        filtri.insert("counted".into(), json!(true));
+    }
+    if esperta && gravita > 0 {
+        filtri.insert("gravita".into(), json!(GRAVITA[(gravita - 1).clamp(0, 3) as usize]));
+    } else if filtro == 1 {
+        filtri.insert("gravita".into(), json!("high"));
+    }
+    if (2..=5).contains(&filtro) {
+        filtri.insert("bucket".into(), json!(GRUPPI[(filtro - 2) as usize]));
+    }
+    filtri
+}
+
+/// La lista dei problemi con i filtri scelti (`risultati.list`) e i verdetti salvati (`verdetti.list`),
 /// nello stesso `tcv run`.
 pub fn leggi_risultati(ui: &Principale) {
     let Some(p) = progetto_scelto() else { return };
     let r = ui.global::<StatoRisultati>();
-    let mut filtri = Map::new();
-    filtri.insert("stato".into(), json!(STATI[r.get_stato().clamp(0, 2) as usize]));
-    if r.get_gravita() > 0 {
-        filtri.insert("gravita".into(), json!(GRAVITA[(r.get_gravita() - 1).clamp(0, 3) as usize]));
-    }
-    if r.get_da_rivedere() {
-        filtri.insert("da_rivedere".into(), json!(true));
-    }
-    if r.get_nuovi() {
-        filtri.insert("nuovi".into(), json!(true));
-    }
+    let filtri = filtri_risultati(r.get_filtro(), ui.global::<Stato>().get_esperta(), r.get_stato(), r.get_gravita(), r.get_da_rivedere(), r.get_nuovi());
     r.set_caricando(true);
     let dati = dati_di(&p);
     let id_progetto = testo_di(&p, "id");
@@ -580,9 +697,13 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
         .map(|v| v.iter().map(|x| (testo_di(x, "id"), x.clone())).collect()).unwrap_or_default();
     let righe: Vec<Risultato> = lista.iter().map(|f| {
         let id = testo_di(f, "id");
+        let titolo = Some(testo_di(f, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| testo_di(f, "message"));
         Risultato {
             id: s(&id),
             nome: s(&testo_di(f, "nome")),
+            titolo: s(&su_una_riga(&titolo)),
+            dove: s(&testo_di(f, "where")),
+            regola: s(testo_di(f, "nome").split_whitespace().next().unwrap_or("")),
             gravita: s(&testo_di(f, "severity")),
             categoria: s(&testo_di(f, "category")),
             messaggio: s(&su_una_riga(&testo_di(f, "message"))),
@@ -596,10 +717,12 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
     let indice = aperto.as_ref().and_then(|a| ids.iter().position(|x| x == a));
     let r = ui.global::<StatoRisultati>();
     r.set_conteggio(s(&if inglese() {
-        format!("{} finding{}", ids.len(), if ids.len() == 1 { "" } else { "s" })
+        format!("{} problem{}", ids.len(), if ids.len() == 1 { "" } else { "s" })
     } else {
-        format!("{} risultat{}", ids.len(), if ids.len() == 1 { "o" } else { "i" })
+        format!("{} problem{}", ids.len(), if ids.len() == 1 { "a" } else { "i" })
     }));
+    // il gruppo di ogni problema, per il dettaglio (Sicurezza, Errori nel codice...): i nomi sono quelli di summary.read
+    con(|i| i.gruppi_dei_risultati = lista.iter().map(|f| (testo_di(f, "id"), testo_di(f, "bucket"))).collect());
     r.set_risultati(modello(righe));
     con(|i| {
         i.risultati = ids.clone();
@@ -714,11 +837,11 @@ fn mostra_spiegazione(ui: &Principale, testo: Option<&str>) {
     r.set_s_c_e(!(sp.cosa.is_empty() && sp.perche.is_empty() && sp.come.is_empty()));
 }
 
-/// PROMPT PER CLAUDE sul risultato aperto: la vista Prompt con «correggi un risultato» e il suo id, preparato.
-pub fn prompt_per_il_risultato(ui: &Principale) {
+/// CHIEDI A CLAUDE sul problema aperto: la vista Prompt con la richiesta scelta (explain, fix_one, review), il
+/// problema gia' scritto e il prompt fatto.
+pub fn chiedi_a_claude(ui: &Principale, richiesta: &str) {
     let Some(id) = risultato_aperto() else { return };
-    ui.global::<StatoPrompt>().set_risultati(s(&id));
-    prompt::apri_con(ui, "fix_one", Some(id), true);
+    prompt::apri_con(ui, richiesta, Some(id), &[]);
 }
 
 fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
@@ -728,6 +851,12 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
     r.set_d_nome(s(&testo_di(f, "nome")));
     r.set_d_gravita(s(&testo_di(f, "severity")));
     r.set_d_categoria(s(&testo_di(f, "category")));
+    let id_f = testo_di(f, "id");
+    let gruppo = con(|i| i.gruppi_dei_risultati.iter().find(|(x, _)| *x == id_f).map(|(_, g)| g.clone())).unwrap_or_default();
+    let nome_gruppo = ui.global::<StatoControlla>().get_gruppi().iter().find(|g| g.chiave == gruppo.as_str()).map(|g| g.nome.to_string()).unwrap_or_default();
+    r.set_d_gruppo(s(&nome_gruppo));
+    let titolo = r.get_risultati().iter().find(|x| x.id == id_f.as_str()).map(|x| x.titolo.to_string()).unwrap_or_default();
+    r.set_d_titolo(s(&titolo));
     r.set_d_messaggio(s(&testo_di(f, "message")));
     r.set_d_strumento(s(&format!("{}/{}", testo_di(f, "tool"), testo_di(f, "rule_id"))));
     r.set_d_dove(s(&if percorso.is_empty() { it_en("(nessun file)", "(no file)").to_string() } else { format!("{percorso}{}", riga.map(|n| format!(":{n}")).unwrap_or_default()) }));
@@ -1055,6 +1184,12 @@ fn applica_preferenze(ui: &Principale, pref: &Value) -> bool {
     if !pref.is_object() {
         return false;
     }
+    let esperta = esperta_forzata().unwrap_or(pref.get("expert") == Some(&Value::Bool(true)));
+    let st = ui.global::<Stato>();
+    if st.get_esperta() != esperta {
+        st.set_esperta(esperta);
+        con(|i| i.risultati_di = None);   // i filtri dei Problemi cambiano
+    }
     let sl = ui.global::<StatoLingua>();
     sl.set_scelta(match testo_di(pref, "language").as_str() { "it" => 1, "en" => 2, _ => 0 });
     sl.set_sistema(s(&testo_di(pref, "system")));
@@ -1075,7 +1210,7 @@ fn applica_preferenze(ui: &Principale, pref: &Value) -> bool {
 }
 
 /// La lingua e' cambiata: i testi @tr sono gia' nuovi; si rilegge cio' che hanno scritto il Rust e tcv nella
-/// lingua di prima (i numeri del cruscotto, le attivita' e il prompt, i risultati, le correzioni trovate).
+/// lingua di prima (il riassunto di Controlla, le richieste e il prompt, i problemi, le correzioni trovate).
 fn lingua_cambiata(ui: &Principale) {
     prompt::azzera(ui, true);
     let c = ui.global::<StatoCorrezioni>();
@@ -1107,6 +1242,25 @@ pub fn cambia_lingua(ui: &Principale, scelta: i32) {
             messaggio(ui, &format!("{} TCV_LANG={f}", it_en("scelta salvata; per ora vale", "choice saved; for now it is")), false);
         }
         rileggi(ui);
+    });
+}
+
+/// La vista esperta accesa o spenta nelle Impostazioni: `preferences.change expert=<si'|no>`, poi si rilegge.
+pub fn cambia_esperta(ui: &Principale, accesa: bool) {
+    ui.global::<Stato>().set_esperta(accesa);
+    con(|i| i.risultati_di = None);
+    if esperta_forzata().is_some() {
+        forza_esperta(accesa);   // PROVE: `--esperta` non tocca le preferenze
+        vista_mostrata(ui, &ui.global::<Stato>().get_vista());
+        return;
+    }
+    let dove = cartella_progetti();
+    in_fondo(ui, move || tcv::esegui(comando("cambia_esperta"), json!({"expert": accesa}), Some(&dove)), |ui, esito| {
+        if let Err(e) = esito {
+            messaggio(ui, &e, true);
+        }
+        rileggi(ui);
+        vista_mostrata(ui, &ui.global::<Stato>().get_vista());
     });
 }
 
@@ -1156,8 +1310,10 @@ pub fn collega(ui: &Principale) {
     let d = ui.as_weak();
     st.on_apri(move |i| if let Some(ui) = d.upgrade() {
         scegli(&ui, i);
-        ui.global::<Stato>().invoke_vai(s("risultati"));
+        vedi_problemi(&ui, "", None);
     });
+    let d = ui.as_weak();
+    st.on_cambia_esperta(move |v| if let Some(ui) = d.upgrade() { cambia_esperta(&ui, v) });
     let d = ui.as_weak();
     st.on_apri_documento(move |id, f| if let Some(ui) = d.upgrade() { documenti::apri_documento(&ui, &id, &f) });
     let d = ui.as_weak();
@@ -1168,6 +1324,18 @@ pub fn collega(ui: &Principale) {
     st.on_vista_cambiata(move |v| if let Some(ui) = d.upgrade() { vista_mostrata(&ui, &v) });
     let d = ui.as_weak();
     st.on_togli_messaggio(move || if let Some(ui) = d.upgrade() { messaggio(&ui, "", false) });
+
+    let c = ui.global::<StatoControlla>();
+    let d = ui.as_weak();
+    c.on_sistemali(move || if let Some(ui) = d.upgrade() { prompt::apri_con(&ui, "fix", Some(String::new()), &[]) });
+    let d = ui.as_weak();
+    c.on_vedi(move |g| if let Some(ui) = d.upgrade() { vedi_problemi(&ui, &g, None) });
+    let d = ui.as_weak();
+    c.on_apri_peggiore(move |i| if let Some(ui) = d.upgrade() { apri_peggiore(&ui, i) });
+    let d = ui.as_weak();
+    c.on_correzioni(move || if let Some(ui) = d.upgrade() { apri_correzioni(&ui) });
+    let d = ui.as_weak();
+    c.on_aggiungi(move || if let Some(ui) = d.upgrade() { aggiungi_cartella(&ui) });
 
     let v = ui.global::<StatoVerifica>();
     let d = ui.as_weak();
@@ -1185,13 +1353,9 @@ pub fn collega(ui: &Principale) {
     let d = ui.as_weak();
     r.on_togli(move || if let Some(ui) = d.upgrade() { togli_verdetto(&ui) });
     let d = ui.as_weak();
-    r.on_chiedi_prompt(move || if let Some(ui) = d.upgrade() { prompt_per_il_risultato(&ui) });
+    r.on_chiedi(move |q| if let Some(ui) = d.upgrade() { chiedi_a_claude(&ui, &q) });
 
-    let pr = ui.global::<StatoPrompt>();
-    let d = ui.as_weak();
-    pr.on_scegli(move |i| if let Some(ui) = d.upgrade() { prompt::scegli_attivita(&ui, i) });
-    let d = ui.as_weak();
-    pr.on_costruisci(move || if let Some(ui) = d.upgrade() { prompt::prepara_prompt(&ui) });
+    prompt::collega(ui);
 
     let sl = ui.global::<StatoLingua>();
     let d = ui.as_weak();
@@ -1252,6 +1416,17 @@ mod prove {
         assert_eq!(sp.corretto, "open(base / nome)\nok()");
         let en = spiegazione("T\nx\n\nWhat happens\nA\n\nHow to fix it\nB");
         assert_eq!((en.cosa.as_str(), en.come.as_str(), en.perche.as_str()), ("A", "B", ""));
+    }
+
+    #[test]
+    fn i_filtri_dei_problemi() {
+        // semplice: solo quelli che contano; GRAVI = gravita' minima high; un gruppo = bucket
+        assert_eq!(Value::Object(filtri_risultati(0, false, 0, 0, false, false)), json!({"counted": true}));
+        assert_eq!(Value::Object(filtri_risultati(1, false, 0, 0, false, false)), json!({"counted": true, "gravita": "high"}));
+        assert_eq!(Value::Object(filtri_risultati(4, false, 0, 0, false, false)), json!({"counted": true, "bucket": "deps"}));
+        // esperta: i filtri di sempre, e la gravita' scelta vince su GRAVI
+        assert_eq!(Value::Object(filtri_risultati(1, true, 1, 3, true, false)), json!({"stato": "soppressi", "gravita": "medium", "da_rivedere": true}));
+        assert_eq!(Value::Object(filtri_risultati(5, true, 2, 0, false, true)), json!({"stato": "tutti", "nuovi": true, "bucket": "complexity"}));
     }
 
     #[test]

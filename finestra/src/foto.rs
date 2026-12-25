@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
-use crate::{viste, Principale, Stato, StatoCorrezioni, StatoImpostazioni, StatoRisultati, StatoVerifica};
+use crate::{viste, Principale, Stato, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoRisultati, StatoVerifica};
 
 fn salva(finestra: &slint::Window, file: &str) -> Result<(), Box<dyn std::error::Error>> {
     let immagine = finestra.take_snapshot()?;
@@ -23,6 +23,8 @@ fn ferma(ui: &Principale) -> bool {
         || ui.global::<StatoCorrezioni>().get_caricando()
         || ui.global::<StatoImpostazioni>().get_caricando()
         || ui.global::<StatoVerifica>().get_in_corso()
+        || ui.global::<StatoPrompt>().get_caricando()
+        || ui.global::<StatoPrompt>().get_costruendo()
 }
 
 pub fn scatta(ui: &Principale, file: &str, misura: (u32, u32), attesa: Duration) {
@@ -33,8 +35,16 @@ pub fn scatta(ui: &Principale, file: &str, misura: (u32, u32), attesa: Duration)
     let partenza = Instant::now();
     let timer = slint::Timer::default();
     let mut quiete = 0u32;
+    let mut disegnata = String::new();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(200), move || {
         let Some(ui) = debole.upgrade() else { return };
+        // la finestra nascosta non si disegna, e le sezioni (`if` di Slint) nascono solo al disegno: a ogni
+        // sezione nuova un disegno a vuoto la fa nascere, cosi' i suoi Timer girano prima della foto
+        let vista = ui.global::<Stato>().get_vista().to_string();
+        if vista != disegnata {
+            disegnata = vista;
+            let _ = ui.window().take_snapshot();
+        }
         if partenza.elapsed() < attesa {
             return;
         }

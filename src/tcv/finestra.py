@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 import tcv
-from tcv.lingua import lingua, tr
+from tcv.lingua import fonte, lingua, tr
 
 NOME = "THE CODE VERIFIER"
 ESEGUIBILE = "tcv-finestra.exe" if os.name == "nt" else "tcv-finestra"
@@ -47,7 +47,12 @@ def ambiente() -> dict[str, str]:
     env = os.environ.copy()
     env["TCV_FINESTRA_PYTHON"] = sys.executable
     env["TCV_FINESTRA_PERCORSO"] = str(cartella_pacchetto())
-    env["TCV_LANG"] = lingua()  # i tcv lanciati dai bottoni parlano la stessa lingua
+    # La lingua: con `--lang` resta quella (la finestra e i tcv dei bottoni); se no la finestra parte in
+    # quella in uso e poi segue la preferenza, che si cambia nelle sue Impostazioni (preferences.change).
+    # Un TCV_LANG gia' nell'ambiente passa cosi' com'e' e vale anche li'.
+    if fonte() == "option":
+        env["TCV_LANG"] = lingua()
+    env["TCV_FINESTRA_LINGUA"] = lingua()
     return env
 
 

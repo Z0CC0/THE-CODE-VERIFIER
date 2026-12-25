@@ -571,3 +571,202 @@ export component Riga inherits Rectangle {
         }
     }
 }
+
+/// UN CAMPO DA SCRIVERE SU PIU' RIGHE (la domanda per Claude): filo bianco, va a capo da solo.
+export component CampoTesto inherits Rectangle {
+    in-out property <string> testo;
+    in property <string> segnaposto;
+    in property <length> alto: 64px;
+    height: self.alto;
+    border-width: 1px;
+    border-color: campo.has-focus ? Tema.filo : #ffffffa6;
+    border-radius: Tema.raggio-p;
+    background: Tema.velo-07;
+    clip: true;
+    campo := TextInput {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        height: parent.height - 16px;
+        text <=> root.testo;
+        color: #ffffff;
+        font-size: 12.5px;
+        font-weight: 600;
+        single-line: false;
+        wrap: word-wrap;
+        selection-background-color: #ffffff40;
+        selection-foreground-color: #ffffff;
+    }
+    if campo.text == "" && root.segnaposto != "": Text {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        text: root.segnaposto;
+        color: Tema.testo-spento;
+        font-size: 12.5px;
+        wrap: word-wrap;
+    }
+}
+
+/// IL TESTO LUNGO da leggere e copiare (il prompt per Claude): scorre in su e in giu', si seleziona col
+/// mouse (Ctrl+C copia la selezione), non si scrive. `copia()` mette tutto il testo negli appunti.
+export component TestoLungo inherits Rectangle {
+    in property <string> testo;
+    in property <string> vuoto;                 // cosa dire finche' il testo non c'e'
+    border-width: 1px;
+    border-color: Tema.filo-scatola;
+    border-radius: Tema.raggio;
+    background: Tema.velo-04;
+    clip: true;
+    public function copia() {
+        campo.select-all();
+        campo.copy();
+        campo.clear-selection();
+    }
+    scorre := Flickable {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        content-width: self.width;
+        content-height: max(self.height, campo.preferred-height + 32px);
+        campo := TextInput {
+            x: 16px;
+            y: 16px;
+            width: scorre.width - 32px;
+            height: max(self.preferred-height, scorre.height - 32px);
+            text: root.testo;
+            read-only: true;
+            single-line: false;
+            wrap: word-wrap;
+            color: Tema.grigio-c7;
+            font-family: Tema.mono;
+            font-size: 12px;
+            selection-background-color: #ffffff40;
+            selection-foreground-color: #ffffff;
+        }
+    }
+    if root.testo == "": Text {
+        x: 16px;
+        y: 16px;
+        width: parent.width - 32px;
+        text: root.vuoto;
+        color: Tema.testo-spento;
+        font-size: 12.5px;
+        wrap: word-wrap;
+    }
+}
+
+/// GLI APPUNTI: `copia(testo)` mette un testo negli appunti (lo fa un campo invisibile, con le funzioni di
+/// Slint: niente librerie in piu').
+export component Appunti inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    public function copia(t: string) {
+        campo.text = t;
+        campo.select-all();
+        campo.copy();
+        campo.clear-selection();
+    }
+    campo := TextInput {
+        width: 0px;
+        height: 0px;
+        read-only: true;
+        opacity: 0;
+    }
+}
+
+/// IL BOTTONE CON UN MENU (i report: PDF, TXT, HTML, la cartella): col solo filo, «▾»; un clic apre le
+/// voci sotto. `a-destra` allinea il menu al bordo destro del bottone.
+export component MenuBottone inherits Rectangle {
+    in property <string> testo;
+    in property <[string]> voci;
+    in property <bool> spento;
+    in property <bool> a-destra;
+    in property <string> detto;
+    callback scelta(int);
+    property <length> riga-alta: 34px;
+    height: 34px;
+    width: riga.preferred-width + 32px;
+    border-radius: Tema.raggio-p;
+    border-width: 1px;
+    border-color: Tema.filo;
+    background: tocco.has-hover && !self.spento ? Tema.velo-07 : transparent;
+    opacity: self.spento ? 0.45 : 1;
+    riga := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Text {
+            text: root.testo;
+            color: Tema.testo-fioco;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.66px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 8px;
+                height: 5px;
+                viewbox-width: 10;
+                viewbox-height: 6;
+                commands: "M1 1l4 4 4-4";
+                stroke: Tema.testo-fioco;
+                stroke-width: 1.5px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+        }
+    }
+    tocco := TouchArea {
+        enabled: !root.spento;
+        mouse-cursor: root.spento ? not-allowed : pointer;
+        clicked => { menu.show(); }
+    }
+    Detto { testo: root.detto; }
+    menu := PopupWindow {
+        property <length> largo: max(root.width, 230px);
+        x: root.a-destra ? root.width - self.largo : 0px;
+        y: root.height + 4px;
+        width: self.largo;
+        height: root.voci.length * root.riga-alta + 18px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #1e1e20;
+            border-width: 1px;
+            border-color: #ffffff24;
+            border-radius: 14px;
+            drop-shadow-blur: 50px;
+            drop-shadow-offset-y: 18px;
+            drop-shadow-color: #000000b3;
+            clip: true;
+            VerticalLayout {
+                padding: 9px;
+                for voce[i] in root.voci: Rectangle {
+                    height: root.riga-alta;
+                    border-radius: 8px;
+                    background: sopra.has-hover ? Tema.velo-08 : transparent;
+                    Text {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        text: voce;
+                        color: #ffffff;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    sopra := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            menu.close();
+                            root.scelta(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

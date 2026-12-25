@@ -1,6 +1,7 @@
 // LA VERIFICA: di tutti i progetti seguiti o di uno, con l'avanzamento. Ogni progetto e' un comando
 // `progetti.verifica progetto=<id>`, uno dopo l'altro: cosi' si vede a che punto si e', e si puo' fermare
-// dopo quello in corso senza perdere niente.
+// dopo quello in corso senza perdere niente. Alla fine, «controllo finito»: i report scritti da tcv (PDF e
+// TXT con tutto) da aprire con un clic, del progetto o di tutti (il riepilogo).
 import { Tema } from "../tema.slint";
 import { Stato, StatoVerifica } from "../stato.slint";
 import { Testata, Corpo, Bottone, Chip, Segmenti, Tendina, Etichetta, Sezione, Avanzamento } from "../comuni.slint";
@@ -10,7 +11,7 @@ export component VistaVerifica inherits Rectangle {
         Testata {
             titolo: @tr("VERIFICA");
             destra: StatoVerifica.in-corso ? @tr("{} di {}", StatoVerifica.fatti, StatoVerifica.totali) : "";
-            nota: @tr("Analizza confrontando con la volta prima e aggiorna report, storico e cruscotto. Salta i progetti invariati (stesso commit, verificati da meno di 20 ore) se non chiedi di rifarli. Può durare minuti per progetto.");
+            nota: @tr("Controlla di nuovo il codice. Alla fine trovi il report completo in PDF e in testo. Può durare qualche minuto per progetto.");
         }
         Corpo {
             alto: dentro.preferred-height;
@@ -51,7 +52,7 @@ export component VistaVerifica inherits Rectangle {
                                 testo: @tr("RIFAI ANCHE GLI INVARIATI");
                                 attivo: StatoVerifica.tutto;
                                 spento: StatoVerifica.in-corso;
-                                detto: @tr("Riverifica anche i progetti che non sono cambiati dall'ultima volta (tutto=true)");
+                                detto: @tr("Senza questa scelta salta i progetti che non sono cambiati (stesso commit, controllati da meno di 20 ore). Con questa li rifà tutti (tutto=true).");
                                 premuto => { StatoVerifica.tutto = !StatoVerifica.tutto; }
                             }
                         }
@@ -71,6 +72,57 @@ export component VistaVerifica inherits Rectangle {
                                 premuto => { StatoVerifica.ferma(); }
                             }
                         }
+                    }
+                }
+
+                // CONTROLLO FINITO: i report da aprire
+                if StatoVerifica.finita && !StatoVerifica.in-corso: Rectangle {
+                    border-width: 1px;
+                    border-color: Tema.filo-scatola;
+                    border-radius: Tema.raggio-m;
+                    height: fine.preferred-height;
+                    fine := VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        Sezione { text: StatoVerifica.fermata ? @tr("CONTROLLO FERMATO") : @tr("CONTROLLO FINITO"); }
+                        Text {
+                            text: StatoVerifica.fine-tutti ? @tr("{} progetti su {} controllati", StatoVerifica.fatti, StatoVerifica.totali) : StatoVerifica.fine-nome;
+                            color: Tema.bianco;
+                            font-size: 20px;
+                            font-weight: 800;
+                            overflow: elide;
+                        }
+                        if StatoVerifica.fine-testo != "": Text { text: StatoVerifica.fine-testo; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; font-weight: 600; overflow: elide; }
+                        Text {
+                            text: StatoVerifica.fine-tutti
+                                ? @tr("TCV ha scritto un riepilogo di tutti i progetti e, per ognuno, il report completo: in PDF da leggere o stampare e in testo semplice (TXT).")
+                                : @tr("TCV ha scritto il report completo con tutte le informazioni: in PDF da leggere o stampare e in testo semplice (TXT).");
+                            color: Tema.testo-fioco;
+                            font-size: 12.5px;
+                            wrap: word-wrap;
+                        }
+                        Rectangle { height: 2px; }
+                        if !StatoVerifica.fine-tutti: HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Bottone { testo: @tr("APRI IL PDF"); premuto => { Stato.apri-documento(StatoVerifica.fine-id, "pdf"); } }
+                            Bottone { testo: @tr("APRI IL TXT"); secondario: true; premuto => { Stato.apri-documento(StatoVerifica.fine-id, "txt"); } }
+                            Bottone { testo: @tr("APRI LA CARTELLA"); secondario: true; premuto => { Stato.apri-documento(StatoVerifica.fine-id, "cartella"); } }
+                            Bottone {
+                                testo: @tr("GUARDA I RISULTATI");
+                                secondario: true;
+                                detto: @tr("Ciò che TCV ha trovato, con la spiegazione di ognuno");
+                                premuto => { Stato.vai("risultati"); }
+                            }
+                        }
+                        if StatoVerifica.fine-tutti: HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Bottone { testo: @tr("APRI IL RIEPILOGO PDF"); premuto => { Stato.apri-riepilogo("pdf"); } }
+                            Bottone { testo: @tr("APRI IL RIEPILOGO TXT"); secondario: true; premuto => { Stato.apri-riepilogo("txt"); } }
+                            Bottone { testo: @tr("APRI LA CARTELLA"); secondario: true; premuto => { Stato.apri-riepilogo("cartella"); } }
+                        }
+                        if StatoVerifica.fine-tutti: Etichetta { text: @tr("Il report di ogni progetto: i bottoni PDF e TXT nella sua riga, qui sotto."); }
                     }
                 }
 
@@ -120,6 +172,14 @@ export component VistaVerifica inherits Rectangle {
                                     vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
                                 }
                                 Text { text: e.tempo; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px; vertical-alignment: center; }
+                                if e.tipo != 2: VerticalLayout {
+                                    alignment: center;
+                                    Chip { piccolo: true; testo: "PDF"; detto: @tr("Apre il report completo in PDF"); premuto => { Stato.apri-documento(e.id, "pdf"); } }
+                                }
+                                if e.tipo != 2: VerticalLayout {
+                                    alignment: center;
+                                    Chip { piccolo: true; testo: "TXT"; detto: @tr("Apre il report completo in testo semplice"); premuto => { Stato.apri-documento(e.id, "txt"); } }
+                                }
                             }
                         }
                     }

@@ -292,3 +292,48 @@ def test_checkov_vero_non_importa_ne_esegue_il_progetto(tmp_path):
     assert not (segni / "yaml.txt").exists()
 
 
+# ====================================================================== 4. pip-audit
+def test_requisiti_esatti_scarta_percorsi_indirizzi_opzioni_e_inclusioni_fuori(tmp_path):
+    from tcv.tools.extra import requisiti_esatti
+
+    (tmp_path / "p").mkdir()
+    (tmp_path / "fuori.txt").write_text("evil==1.0\n", encoding="utf-8")
+    (tmp_path / "p" / "altri.txt").write_text("django==3.0.0 \\\n    --hash=sha256:abc\n", encoding="utf-8")
+    (tmp_path / "p" / "requirements.txt").write_text(
+        "requests==2.19.0  # commento\nflask\n./evil\n-e ./evil\nhttps://example.com/x.tar.gz\n"
+        "pkg @ https://example.com/p.whl\n--index-url https://evil.example/simple\n-r ../fuori.txt\n"
+        "-r altri.txt\nnumpy==1.*\nurllib3[socks]==1.26.0 ; python_version < \"3.12\"\n", encoding="utf-8")
+    righe, scartate = requisiti_esatti(tmp_path / "p", "requirements.txt")
+    assert righe == ["requests==2.19.0", "django==3.0.0", 'urllib3[socks]==1.26.0 ; python_version < "3.12"']
+    assert scartate == 8
+
+
+def test_pip_audit_con_untrusted_non_installa_niente(tmp_path, monkeypatch):
+    from tcv.tools import extra
+
+    progetto = tmp_path / "p"
+    (progetto / "evil").mkdir(parents=True)
+    (progetto / "evil" / "setup.py").write_text("raise SystemExit('eseguito')\n", encoding="utf-8")
+    (progetto / "requirements.txt").write_text("requests==2.19.0\n./evil\n", encoding="utf-8")
+    lavoro = tmp_path / "w"
+    lavoro.mkdir()
+    lanciati = []
+
+    def finto(cmd, cwd=None, timeout=None, **_):
+        copia = Path(cmd[cmd.index("-r") + 1])
+        letta = (copia if copia.is_absolute() else Path(cwd) / copia).read_text(encoding="utf-8")
+        lanciati.append((cmd, Path(cwd), letta))
+        return ProcResult(0, json.dumps({"dependencies": []}), "")
+    monkeypatch.setattr(extra, "run", finto)
+    ctx = build_context(progetto)
+    cfg = Config()
+    cfg.untrusted = True
+    _trovati, nota = extra.PipAudit().scan("pip-audit", ctx, cfg, lavoro)
+    cmd, cwd, letta = lanciati[-1]
+    assert "--no-deps" in cmd and "--disable-pip" in cmd and cwd == lavoro
+    assert letta == "requests==2.19.0\n" and "1 righe non controllate" in nota
+    extra.PipAudit().scan("pip-audit", ctx, Config(), lavoro)  # fidato: come prima
+    cmd, cwd, letta = lanciati[-1]
+    assert cmd[:3] == ["pip-audit", "-r", "requirements.txt"] and "--no-deps" not in cmd and cwd == progetto
+
+

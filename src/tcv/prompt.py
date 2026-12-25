@@ -15,7 +15,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tcv.lingua import N_, inglese, tr
+from tcv.lingua import N_, inglese, messaggio_di, percorso_di, tr
 
 GRAVITA = ("critical", "high", "medium", "low", "info")
 RANGO = {g: 4 - i for i, g in enumerate(GRAVITA)}
@@ -255,7 +255,7 @@ def _dove(f: dict) -> str:
 
 def _messaggio(f: dict, massimo: int = MAX_MESSAGGIO) -> str:
     from tcv.esporta import pulito
-    return pulito(f.get("message"), massimo)
+    return pulito(messaggio_di(f), massimo)
 
 
 def _segreto(f: dict) -> bool:
@@ -263,7 +263,7 @@ def _segreto(f: dict) -> bool:
 
 
 def _percorso_corto(f: dict) -> str:
-    passi = [p for p in f.get("trace") or [] if isinstance(p, (list, tuple)) and len(p) >= 2]
+    passi = [p for p in percorso_di(f) if isinstance(p, (list, tuple)) and len(p) >= 2]
     return " → ".join(f"{p[0]}:{p[1]}" for p in passi)
 
 
@@ -295,7 +295,7 @@ def voce_risultato(fonte: Fonte, f: dict, n: int, dettaglio: bool = False, gia: 
 
 def _passi(f: dict) -> list[str]:
     from tcv.esporta import pulito
-    passi = [p for p in f.get("trace") or [] if isinstance(p, (list, tuple)) and len(p) >= 2]
+    passi = [p for p in percorso_di(f) if isinstance(p, (list, tuple)) and len(p) >= 2]
     if not passi:
         return []
     righe = [tr("Percorso dei dati, da dove arriva l'input al punto pericoloso:")]

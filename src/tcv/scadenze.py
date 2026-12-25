@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess  # nosec B404 - solo git con argomenti fissi
 from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -56,13 +55,12 @@ def versione_progetto(root: Path) -> str | None:
                 return v
     except (OSError, ValueError):
         pass
-    try:
-        res = subprocess.run(["git", "describe", "--tags", "--abbrev=0"], cwd=root, capture_output=True,  # nosec B603 B607
-                             text=True, timeout=20)
-        if res.returncode == 0 and res.stdout.strip():
-            return res.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        pass
+    from tcv.runner import run, which  # git con la configurazione protetta e mai dalla cartella corrente
+
+    git = which("git")
+    res = run([git, "describe", "--tags", "--abbrev=0"], cwd=root, timeout=20) if git else None
+    if res is not None and res.returncode == 0 and res.stdout.strip():
+        return res.stdout.strip()
     return None
 
 

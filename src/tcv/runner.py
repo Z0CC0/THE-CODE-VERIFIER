@@ -173,6 +173,46 @@ def which(*names: str) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------- ambiente protetto dei programmi lanciati
+# Valori di configurazione di git che valgono per ogni git lanciato da TCV o da un suo strumento (gitleaks,
+# trivy, opengrep...), sopra la configurazione del repository: un .git/config di un progetto non fidato (per
+# esempio da uno zip con dentro .git) puo' far eseguire un programma a ogni `git status` o `git diff` con
+# core.fsmonitor, e uno dei suoi hook a un `git switch` o `git commit`.
+NUL = "NUL" if sys.platform == "win32" else "/dev/null"
+GIT_PROTETTO = (("core.fsmonitor", "false"), ("core.hooksPath", NUL))
+
+
+def ambiente_protetto(ambiente: Mapping[str, str]) -> dict[str, str]:
+    """L'ambiente con le protezioni che valgono per ogni programma lanciato: i valori di GIT_PROTETTO (con
+    GIT_CONFIG_COUNT, dopo quelli che ci sono gia') e, su Windows, NoDefaultCurrentDirectoryInExePath (i programmi
+    non si cercano nella cartella corrente)."""
+    env = dict(ambiente)
+    if sys.platform == "win32":
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
+    try:
+        n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        n = -1
+    if n < 0:  # un numero sbagliato fa fallire git: si ricomincia da zero
+        for k in [k for k in env if k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
+            del env[k]
+        n = 0
+    for chiave, valore in GIT_PROTETTO:
+        env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = chiave, valore
+        n += 1
+    env["GIT_CONFIG_COUNT"] = str(n)
+    return env
+
+
+def comando_protetto(cmd: list[str]) -> list[str]:
+    """Per git, i valori di GIT_PROTETTO anche come -c (valgono anche con un git piu' vecchio della 2.31, che non
+    legge GIT_CONFIG_COUNT)."""
+    if cmd and os.path.splitext(os.path.basename(str(cmd[0])))[0].lower() == "git":
+        protezioni = [x for chiave, valore in GIT_PROTETTO for x in ("-c", f"{chiave}={valore}")]
+        return [cmd[0], *protezioni, *cmd[1:]]
+    return cmd
+
+
 def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
         env: dict | None = None, segreti: Iterable[str] = ()) -> ProcResult:
     """Lancia un programma e ne raccoglie l'uscita. L'ambiente e' quello di TCV senza le variabili con nomi da
@@ -184,10 +224,11 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900,
     full_env.setdefault("NO_COLOR", "1")
     if env:
         full_env.update(env)
+    full_env = ambiente_protetto(full_env)
     try:
         # tcv: ignore[B603] comando come lista di argomenti, senza shell
         proc = subprocess.Popen(
-            cmd,
+            comando_protetto(cmd),
             cwd=str(cwd) if cwd else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

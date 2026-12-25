@@ -269,7 +269,7 @@ python -m pip install ".[scanners]"
 
 Su macOS il comando puo' chiamarsi `python3`.
 
-Senza installare niente, dalla cartella del repository: `tcv.cmd` (Windows) e `./tcv.sh` (macOS, Linux) usano il Python di `.venv` accanto a loro se c'e', poi quello di `TCV_PYTHON`, poi `python`: lo stesso ordine della finestra. Se non trovano Python 3.11 o superiore lo dicono. Non cercano mai Python (ne' altri programmi) nella cartella corrente, e lo avviano con `-P`, cosi' i moduli della cartella da cui si lancia non entrano in gioco.
+Senza installare niente, dalla cartella del repository: `tcv.cmd` (Windows) e `./tcv.sh` (macOS, Linux) usano il Python di `.venv` accanto a loro se c'e', poi quello di `TCV_PYTHON`, poi `python`: lo stesso ordine della finestra. Se non trovano Python 3.11 o superiore lo dicono. Non cercano mai Python (ne' altri programmi) nella cartella corrente, e lo avviano con `-P`, cosi' i moduli della cartella da cui si lancia non entrano in gioco. La finestra (`tcv finestra`) fa lo stesso con il tcv dei suoi bottoni.
 
 ### Oppure: l'immagine Docker con tutto dentro
 

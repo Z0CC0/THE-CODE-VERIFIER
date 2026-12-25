@@ -161,14 +161,17 @@ class PSScriptAnalyzer(Tool):
         if not host:
             raise ToolFailure(tr("serve PowerShell (powershell o pwsh)"))
         q = lambda s: "'" + str(s).replace("'", "''") + "'"  # noqa: E731
+        # Sempre le impostazioni di TCV (-Settings): senza, Invoke-ScriptAnalyzer legge il
+        # PSScriptAnalyzerSettings.psd1 del progetto, che con CustomRulePath carica (esegue) un modulo del progetto e
+        # con ExcludeRules spegne le regole di sicurezza.
+        impostazioni = "@{ExcludeRules=@(" + ",".join(q(r) for r in _STILE) + ")}"
         script = (f"Import-Module {q(exe)} -ErrorAction Stop; "
-                  f"$r = Invoke-ScriptAnalyzer -Path {q(ctx.root)} -Recurse -ExcludeRule "
-                  + ",".join(_STILE) + "; "
+                  f"$r = Invoke-ScriptAnalyzer -Path {q(ctx.root)} -Recurse -Settings {impostazioni}; "
                   "$r | Select-Object RuleName,Severity,ScriptPath,Line,Message | ConvertTo-Json -Depth 3 -Compress")
         # -ExecutionPolicy Bypass vale solo per questo processo: serve a caricare il modulo firmato da Microsoft
         # anche dove la politica del sistema e' Restricted (il predefinito di Windows)
         res = run([host, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-                  cwd=ctx.root, timeout=cfg.timeout)
+                  cwd=workdir, timeout=cfg.timeout)
         if res.timed_out:
             raise ToolFailure("timeout")
         if res.returncode != 0:

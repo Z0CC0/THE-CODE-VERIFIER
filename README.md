@@ -314,6 +314,20 @@ Dopo aver scaricato il repository (anche sul Desktop), una volta sola: doppio cl
 
 Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie.
 
+## Prompt pronti per Claude Code: `tcv prompt.build`
+
+Per dare il lavoro a Claude Code (o a un'altra chat) senza scrivere il prompt a mano:
+
+```
+tcv prompt.list                                         # le attivita'
+tcv prompt.build activity=fix                           # correggere i problemi gravi del progetto in --data
+tcv prompt.build activity=review project=THE-QUANT      # rivedere i risultati di un progetto dell'elenco
+tcv prompt.build activity=fix_one findings=9e6e6d85     # un risultato preciso
+tcv prompt.build activity=question question="cosa devo sistemare prima del rilascio?"
+```
+
+Le attivita': `fix` (i problemi confermati o gravi), `fix_one`, `review` (i verdetti da dare, salvati con `verdetti.aggiungi`), `explain` (un risultato a parole semplici), `deps` (le dipendenze vulnerabili, una per pacchetto), `simplify` (le funzioni piu' complesse), `release` (pronto o no per un rilascio, con la soglia del gate), `ci_setup` (workflow, Dependabot, hook), `handover` (un rapporto da inoltrare), `question` (una domanda libera). Ogni prompt dice dove sono il progetto e i report, i comandi tcv esatti da lanciare (con il percorso di `tcv.cmd` di questo computer), i risultati in forma compatta (al massimo 10, `max_findings=` per cambiare, e quanti altri ce ne sono), le regole (niente codice che non c'entra, collaudi, niente commit se non chiesti) e quando il lavoro e' finito. Dei segreti dice solo file, riga e regola, mai il valore ne' il codice attorno. E' nella lingua in uso e non scrive file: con `--json` arrivano anche gli id dei risultati inclusi e la lunghezza.
+
 ## Lingua
 
 I messaggi, l'aiuto, i report, la finestra e le pagine delle regole sono in italiano (predefinito) o in inglese. La lingua si sceglie, in quest'ordine (vince la prima che c'e'):
@@ -339,20 +353,6 @@ tcv exec preferences.read                   # lingua scelta, lingua in uso e da 
 5. altrimenti la lingua del sistema: italiano se l'interfaccia di Windows (o `LANG` su Linux e macOS) comincia con `it`, altrimenti inglese.
 
 Cambiano solo i testi per le persone: nomi dei comandi, opzioni, chiavi dei JSON e id delle regole restano uguali in tutte e due le lingue. I messaggi dei singoli risultati scritti dagli analizzatori restano come li scrive lo strumento.
-
-### Prompt pronti per Claude Code: `tcv prompt.build`
-
-Per dare il lavoro a Claude Code (o a un'altra chat) senza scrivere il prompt a mano:
-
-```
-tcv prompt.list                                         # le attivita'
-tcv prompt.build activity=fix                           # correggere i problemi gravi del progetto in --data
-tcv prompt.build activity=review project=THE-QUANT      # rivedere i risultati di un progetto dell'elenco
-tcv prompt.build activity=fix_one findings=9e6e6d85     # un risultato preciso
-tcv prompt.build activity=question question="cosa devo sistemare prima del rilascio?"
-```
-
-Le attivita': `fix` (i problemi confermati o gravi), `fix_one`, `review` (i verdetti da dare, salvati con `verdetti.aggiungi`), `explain` (un risultato a parole semplici), `deps` (le dipendenze vulnerabili, una per pacchetto), `simplify` (le funzioni piu' complesse), `release` (pronto o no per un rilascio, con la soglia del gate), `ci_setup` (workflow, Dependabot, hook), `handover` (un rapporto da inoltrare), `question` (una domanda libera). Ogni prompt dice dove sono il progetto e i report, i comandi tcv esatti da lanciare (con il percorso di `tcv.cmd` di questo computer), i risultati in forma compatta (al massimo 10, `max_findings=` per cambiare, e quanti altri ce ne sono), le regole (niente codice che non c'entra, collaudi, niente commit se non chiesti) e quando il lavoro e' finito. Dei segreti dice solo file, riga e regola, mai il valore ne' il codice attorno. E' nella lingua in uso e non scrive file: con `--json` arrivano anche gli id dei risultati inclusi e la lunghezza.
 
 ## Uso
 

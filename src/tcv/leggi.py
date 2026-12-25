@@ -22,6 +22,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+from tcv.lingua import N_, tr
+
 __all__ = ["sql", "uno", "mostra", "viste", "risultati", "risultato", "peggiori", "conteggi",
            "file_piu_colpiti", "regole_piu_frequenti", "andamento", "verdetti", "apri"]
 
@@ -132,20 +134,20 @@ def _connessione() -> sqlite3.Connection:
 
 
 # ------------------------------------------------------------------- SQL
-_SOLA_LETTURA = ("sola lettura: qui si fanno solo domande (select); per agire ci sono i comandi "
-                 "(tcv commands)")
+_SOLA_LETTURA = N_("sola lettura: qui si fanno solo domande (select); per agire ci sono i comandi "
+                    "(tcv commands)")
 
 
 def sql(query: str, parametri=()) -> list[dict]:
     """Una query SELECT sulle viste; restituisce una lista di dizionari."""
     primo = query.lstrip().split(None, 1)[0].lower() if query.strip() else ""
     if primo not in ("select", "with", "values"):
-        raise PermissionError(_SOLA_LETTURA)
+        raise PermissionError(tr(_SOLA_LETTURA))
     try:
         return [dict(r) for r in _connessione().execute(query, parametri).fetchall()]
     except sqlite3.DatabaseError as exc:
         if any(s in str(exc) for s in ("not authorized", "readonly", "cannot modify")):
-            raise PermissionError(_SOLA_LETTURA) from None
+            raise PermissionError(tr(_SOLA_LETTURA)) from None
         raise
 
 

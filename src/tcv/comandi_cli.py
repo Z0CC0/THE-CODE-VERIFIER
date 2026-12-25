@@ -13,7 +13,8 @@ from pathlib import Path
 
 from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, abbandona, carica,
                          commit, esegui, id_comando, in_scadenza, leggi_eventi, riassunto, righe_stato, testo_lista,
-                         valore_testo)
+                         testo_locale, valore_testo)
+from tcv.lingua import N_, tr
 
 VERBI = ("commands", "describe", "exec", "run", "inspect", "status", "events", "py")
 VERBI_V7 = {"stato": "status", "eventi": "events"}
@@ -59,16 +60,16 @@ def analizza(argv: list[str]) -> tuple[dict, list[str], list[str]]:
         if a.startswith("--"):
             a = OPZIONI_V7.get(a, a)
             if "=" in a:
-                raise e8(f"{a.split('=', 1)[0]} vuole il valore dopo uno spazio, non dopo «=»")
+                raise e8(tr("{v} vuole il valore dopo uno spazio, non dopo «=»", v=a.split('=', 1)[0]))
             if a in SENZA_VALORE:
                 opz[a] = True
             elif a in CON_VALORE:
                 if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
-                    raise e8(f"manca il valore di {a}")
+                    raise e8(tr("manca il valore di {a}", a=a))
                 opz[a] = argv[i + 1]
                 i += 1
             else:
-                raise e8(f"opzione sconosciuta {a}")
+                raise e8(tr("opzione sconosciuta {a}", a=a))
             ordine.append(a)
         else:
             pos.append(a)
@@ -121,19 +122,19 @@ def _parametri(opz: dict, coppie: list[str]) -> tuple[dict, set]:
         try:
             dati = json.loads(Path(opz["--params-file"]).read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError) as exc:
-            raise e8(f"--params-file non si legge ({exc.__class__.__name__})") from None
+            raise e8(tr("--params-file non si legge ({name})", name=exc.__class__.__name__)) from None
         except json.JSONDecodeError:
-            raise e8("--params-file non contiene JSON") from None
+            raise e8(tr("--params-file non contiene JSON")) from None
         if not isinstance(dati, dict):
-            raise e8("--params-file deve contenere un oggetto JSON")
+            raise e8(tr("--params-file deve contenere un oggetto JSON"))
         params.update(dati)
     if "--params" in opz:
         try:
             dati = json.loads(opz["--params"])
         except json.JSONDecodeError:
-            raise e8("--params non e' JSON") from None
+            raise e8(tr("--params non e' JSON")) from None
         if not isinstance(dati, dict):
-            raise e8("--params deve essere un oggetto JSON")
+            raise e8(tr("--params deve essere un oggetto JSON"))
         params.update(dati)
     term: set = set()
     for c in coppie:
@@ -158,7 +159,8 @@ def _carica(opz: dict):
     try:
         ctx = carica(Path(cartella))
     except ErroreDati:
-        raise Errore(f"{PROGRAMMA}: --data: given {_compatto(cartella)}, accepted: una cartella che esiste",
+        raise Errore(tr("{programma}: --data: given {cartella}, accepted: una cartella che esiste",
+                        programma=PROGRAMMA, cartella=_compatto(cartella)),
                      parametro="--data") from None
     if ctx.saltati:
         print(f"skipped, written by a newer version: {', '.join(ctx.saltati)}", file=sys.stderr)
@@ -177,8 +179,8 @@ def v_commands(opz, args, js):
         print(_compatto([c.descrizione() for c in comandi]))
         return
     for c in comandi:
-        print(f"{'!' if c.irreversible else ''}{c.id}  {c.summary}")
-    print(f"Not commands (a person is needed): {', '.join(n for n, _ in NON_COMANDI)}")
+        print(f"{'!' if c.irreversible else ''}{c.id}  {c.sommario()}")
+    print(f"Not commands (a person is needed): {', '.join(tr(n) for n, _ in NON_COMANDI)}")
 
 
 def esempio(c) -> str:
@@ -205,14 +207,14 @@ def v_describe(opz, args, js):
     if js:
         print(_compatto(c.descrizione()))
         return
-    righe = [f"{c.id}: {c.summary}"]
+    righe = [f"{c.id}: {c.sommario()}"]
     if c.irreversible:
         righe.append("cannot be undone")
     for nome, spec in c.params.items():
         tipo = ", ".join(spec["values"]) if spec.get("values") else spec["type"]
-        righe.append(f"  {nome}{'*' if spec.get('required') else ''}  {tipo}  {spec.get('help', '')}".rstrip())
+        righe.append(f"  {nome}{'*' if spec.get('required') else ''}  {tipo}  {testo_locale(spec.get('help', ''))}".rstrip())
     if c.notes:
-        righe.append(c.notes)
+        righe.append(c.note())
     righe.append(f"example: {esempio(c)}")
     print("\n".join(r.rstrip() for r in righe))
 
@@ -270,9 +272,9 @@ def _apri_script(sorgente: str) -> str:
             data = Path(sorgente).read_bytes()
         return data.decode("utf-8-sig")
     except OSError:
-        raise e8(f"il file {sorgente} non si apre") from None
+        raise e8(tr("il file {sorgente} non si apre", sorgente=sorgente)) from None
     except UnicodeDecodeError:
-        raise e8(f"il file {sorgente} non e' UTF-8") from None
+        raise e8(tr("il file {sorgente} non e' UTF-8", sorgente=sorgente)) from None
 
 
 def v_run(opz, args, js):
@@ -293,15 +295,15 @@ def _esegui_script(ctx, testo: str, opz, js) -> None:
         try:
             obj = json.loads(s)
         except json.JSONDecodeError:
-            raise e8("la riga non e' JSON", n) from None
+            raise e8(tr("la riga non e' JSON"), n) from None
         if not isinstance(obj, dict) or "id" not in obj:
-            raise e8('ogni riga e\' {"id": ..., "params": {...}}', n)
+            raise e8(tr('ogni riga e\' {"id": ..., "params": {...}}'), n)
         altre = [k for k in obj if k not in ("id", "params")]
         if altre:
-            raise e8(f"chiave sconosciuta «{altre[0]}»", n)
+            raise e8(tr("chiave sconosciuta «{chiave}»", chiave=altre[0]), n)
         params = obj.get("params", {})
         if not isinstance(params, dict):
-            raise e8("«params» deve essere un oggetto", n)
+            raise e8(tr("«params» deve essere un oggetto"), n)
         cid = str(obj["id"])
         try:
             res = esegui(ctx, cid, params, False)
@@ -391,7 +393,7 @@ def v_inspect(opz, args, js):
     if isinstance(valore, list):
         if chiesti is not None:
             if valore and not all(isinstance(v, dict) for v in valore):
-                raise e8("--fields does not apply to inspect di una lista di valori semplici")
+                raise e8(tr("--fields does not apply to inspect di una lista di valori semplici"))
             if valore:
                 ordine = list(valore[0])
                 chiave = "id" if "id" in ordine else ordine[0]
@@ -400,7 +402,7 @@ def v_inspect(opz, args, js):
         limite = 0 if opz.get("--full") else (LIMITE if limite is None else limite)
         valore, nota = _taglia(valore, limite)
     elif chiesti is not None:
-        raise e8("--fields does not apply to inspect di un valore che non e' una lista")
+        raise e8(tr("--fields does not apply to inspect di un valore che non e' una lista"))
     _stampa(valore, js)
     if nota:
         print(nota, file=sys.stderr)
@@ -417,11 +419,12 @@ def v_status(opz, args, js):
     # le righe e le chiavi di status sono fisse (regola 18): cio' che scade presto va su stderr, come nota
     vicine = in_scadenza(ctx)
     if vicine:
-        print(f"in scadenza entro 10 giorni: {len(vicine)}", file=sys.stderr)
+        print(tr("in scadenza entro 10 giorni: {n}", n=len(vicine)), file=sys.stderr)
         for v in vicine[:5]:
             print(f"  {scadenze.frase(v)}", file=sys.stderr)
         if len(vicine) > 5:
-            print(f"  ... e altre {len(vicine) - 5}: tcv report (riquadro «Scadono entro 10 giorni»)", file=sys.stderr)
+            print(tr("  ... e altre {n}: tcv report (riquadro «Scadono entro 10 giorni»)", n=len(vicine) - 5),
+                  file=sys.stderr)
 
 
 CAMPI_EVENTI = ["n", "when", "command", "ids", "text"]
@@ -466,7 +469,8 @@ def v_py(opz, args, js):
     testo = _apri_script(args[0])
     cartella = opz.get("--data") or os.environ.get("TCV_DATA") or "."
     if not Path(cartella).is_dir():
-        raise Errore(f"{PROGRAMMA}: --data: given {_compatto(cartella)}, accepted: una cartella che esiste",
+        raise Errore(tr("{programma}: --data: given {cartella}, accepted: una cartella che esiste",
+                        programma=PROGRAMMA, cartella=_compatto(cartella)),
                      parametro="--data")
     leggi.apri(Path(cartella))
     ambiente = {"__name__": "__main__"}
@@ -489,28 +493,29 @@ class _ScriptFallito(Exception):
 # ---------------------------------------------------------------- ingresso
 ARGOMENTI = {"commands": (0, 0), "describe": (1, 1), "run": (1, 1), "inspect": (0, 1), "status": (0, 0),
              "events": (0, 0), "py": (1, 1)}
-USO_VERBO = {"describe": "«describe» vuole un comando", "run": "«run» vuole un file di comandi (o -)",
-             "inspect": "«inspect» vuole al massimo un percorso", "py": "«py» vuole uno script Python (o -)"}
+USO_VERBO = {"describe": N_("«describe» vuole un comando"), "run": N_("«run» vuole un file di comandi (o -)"),
+             "inspect": N_("«inspect» vuole al massimo un percorso"), "py": N_("«py» vuole uno script Python (o -)")}
 
 
 def _decidi(pos: list[str]):
     """Passo 2 della regola 31: verbo o comando, numero di argomenti, E1."""
     if not pos:
-        raise e8("manca il verbo")
+        raise e8(tr("manca il verbo"))
     primo = VERBI_V7.get(pos[0], pos[0])
     if "." in primo:
         verbo, cid, resto = "exec", primo, pos[1:]
     elif primo not in VERBI:
-        raise e8(f"verbo sconosciuto «{primo}»")
+        raise e8(tr("verbo sconosciuto «{verbo}»", verbo=primo))
     elif primo == "exec":
         if len(pos) < 2:
-            raise e8("«exec» vuole un comando")
+            raise e8(tr("«exec» vuole un comando"))
         verbo, cid, resto = "exec", pos[1], pos[2:]
     else:
         verbo, cid, resto = primo, None, pos[1:]
         lo, hi = ARGOMENTI[verbo]
         if not lo <= len(resto) <= hi:
-            raise e8(USO_VERBO.get(verbo, f"«{verbo}» non vuole argomenti, dato {resto[0] if resto else ''}"))
+            raise e8(tr(USO_VERBO[verbo]) if verbo in USO_VERBO else
+                     tr("«{verbo}» non vuole argomenti, dato {dato}", verbo=verbo, dato=resto[0] if resto else ''))
         if verbo == "describe" and id_comando(resto[0]) not in REGISTRO:
             raise Errore(f'{resto[0]}: unknown command; see "commands"')
         return verbo, cid, resto
@@ -520,7 +525,7 @@ def _decidi(pos: list[str]):
     cid = id_comando(cid)
     for a in resto:
         if "=" not in a or a.startswith("="):
-            raise e8(f"argomento senza «=»: {a}")
+            raise e8(tr("argomento senza «=»: {a}", a=a))
     return verbo, cid, resto
 
 

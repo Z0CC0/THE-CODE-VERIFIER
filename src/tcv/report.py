@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from html import escape
 from pathlib import Path
 
@@ -92,7 +93,7 @@ def _percorso_html(root, trace, segrete: dict[str, set[int]] | None = None) -> s
         codice = (blocco([t for _, t in righe], linguaggio(str(percorso)), [n for n, _ in righe], ln) if righe
                   else blocco([str(testo)], linguaggio(str(percorso))))
         passi.append(f"<li class='passo{' ora' if i == 0 else ''}'><span class='ruolo'>{ruolo_passo(i, len(trace))}</span>"
-                     f"<span class='mono'>{escape(str(percorso))}:{ln}</span> {escape(str(testo))}"
+                     f"<span class='mono'>{escape(str(percorso))}:{escape(str(ln))}</span> {escape(str(testo))}"
                      f"<div class='ctx'>{codice}</div></li>")
     return ("<details open><summary>" + tr("percorso dei dati") + "</summary><div class='trace' data-i='0'><div class='nav'>"
             "<button type='button' class='prec'>&#9664;</button><span class='conta'>"
@@ -147,7 +148,7 @@ def _badge_html(f, oggi) -> str:
 
 def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict], segrete: dict[str, set[int]] | None = None) -> str:
     """La riga della tabella dei risultati per un risultato."""
-    loc = escape(f.path or "-") + (f":{f.line}" if f.line else "")
+    loc = escape(f.path or "-") + (f":{escape(str(f.line))}" if f.line else "")
     sev = f.severity.value
     orig = (" <span class='muted'>" + tr("(era {gravita})", gravita=f.original_severity.value) + "</span>"
             if f.original_severity else "")
@@ -160,7 +161,8 @@ def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict], segrete: dict[
     eta_html = ("<div class='muted'>" + tr("visto la prima volta il {giorno}", giorno=escape(f.prima_vista)) + "</div>"
                 if f.prima_vista and f.prima_vista != oggi else "")
     return (
-        f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
+        f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' "
+        f"data-base='{escape(f.baseline or '', quote=True)}'>"
         f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
         f"<td>{escape(f.category.value)}</td><td class='mono'>{loc}</td>"
         f"<td>{escape(messaggio_di(f))}{badge}{eta_html}{notes}{also}{snippet}</td>"
@@ -194,7 +196,7 @@ def _confronto_html(result: ScanResult) -> str:
     b = result.baseline
     res_rows = "".join(
         f"<li class='mono'>{escape(str(r.get('severity')))} {escape(str(r.get('tool')))}/"
-        f"{escape(str(r.get('rule_id')))} {escape(str(r.get('path')))}:{r.get('line') or ''}</li>"
+        f"{escape(str(r.get('rule_id')))} {escape(str(r.get('path')))}:{escape(str(r.get('line') or ''))}</li>"
         for r in b.resolved[:200])
     return ("<h2>" + tr("Confronto con la scansione precedente") + "</h2>"
             f"<div class='muted'>{escape(b.source if not result.senza_percorsi else Path(b.source).name)}</div>"
@@ -375,13 +377,35 @@ def _gruppi_html(findings) -> str:
             + f"<ul>{voci}</ul>")
 
 
+# I caratteri che in Markdown (GitHub) diventano HTML, link, immagini, codice, enfasi o bordi di una tabella.
+_MD_SPECIALI = re.compile(r"([\\`*_{}\[\]<>|~!#])")
+
+
+def testo_md(testo) -> str:
+    """Un testo che viene dal progetto (messaggio, nome di una regola o di una cartella) dentro una riga di
+    Markdown: su una riga sola e con i caratteri speciali scappati, cosi' `<script>`, `<img onerror>`, un link o
+    una | non diventano HTML, link o colonne in piu' della tabella."""
+    return _MD_SPECIALI.sub(r"\\\1", " ".join(str(testo).split()))
+
+
+def codice_md(testo, tabella: bool = False) -> str:
+    """Un percorso come codice in linea: il recinto di backtick e' piu' lungo di ogni fila di backtick del testo.
+    In una tabella la | si scrive \\| (GitHub la legge come bordo anche dentro il codice)."""
+    testo = " ".join(str(testo).split())
+    if tabella:
+        testo = testo.replace("|", "\\|")
+    fila = max((len(m) for m in re.findall(r"`+", testo)), default=0)
+    spazio = " " if fila else ""
+    return f"{'`' * (fila + 1)}{spazio}{testo}{spazio}{'`' * (fila + 1)}"
+
+
 def gruppi_markdown(findings) -> list[str]:
     from tcv.correzioni_dipendenze import gruppi
     righe = [g for g in gruppi(findings) if g["avvisi"] > 1]
     if not righe:
         return []
     return ([tr("**Dipendenze: un aggiornamento per pacchetto**"), ""]
-            + [f"- {g['gravita']}: {g['frase']} (`{g['percorso']}`)" for g in righe] + [""])
+            + [f"- {g['gravita']}: {testo_md(g['frase'])} ({codice_md(g['percorso'])})" for g in righe] + [""])
 
 def _scadenze_html(result: ScanResult) -> str:
     """Cio' che scade a breve (soppressioni, commenti tcv: ignore, verdetti) e i problemi fuori SLA."""
@@ -410,7 +434,7 @@ def _intestazione_markdown(result: ScanResult) -> list[str]:
     """Punteggi, confronto, scansione parziale e copertura incompleta, in Markdown."""
     s = result.scores
     lines = [
-        f"## THE CODE VERIFIER - {result.root.name}",
+        f"## THE CODE VERIFIER - {testo_md(result.root.name)}",
         "",
         tr("| Sicurezza | Probabili difetti | Attivi | Soppressi | Collaudi, esempi, codice morto (non contano) |"),
         "|---|---|---|---|---|",
@@ -424,11 +448,12 @@ def _intestazione_markdown(result: ScanResult) -> list[str]:
                   + tr("{gia} gia presenti, {risolti} risolti.", gia=b.existing, risolti=len(b.resolved)), ""]
     if result.changed:
         base = result.changed["base"]
-        quali = tr("nell'area di stage") if base == "stage" else tr("cambiati rispetto a `{base}`", base=base)
+        quali = tr("nell'area di stage") if base == "stage" else tr("cambiati rispetto a `{base}`",
+                                                                     base=" ".join(str(base).replace("`", "'").split()))
         lines += [tr("Scansione parziale: solo i file {quali} ({file}).", quali=quali, file=result.changed['files']), ""]
     gaps = result.coverage_gaps()
     if gaps:
-        lines += [tr("**Copertura incompleta:**"), ""] + [f"- {g}" for g in gaps] + [""]
+        lines += [tr("**Copertura incompleta:**"), ""] + [f"- {testo_md(g)}" for g in gaps] + [""]
     return lines
 
 
@@ -455,9 +480,9 @@ def _tabella_markdown(active: list, limit: int) -> list[str]:
     lines = gruppi_markdown(active)
     lines += [tr("| Gravita | Posizione | Descrizione | Fonte |"), "|---|---|---|---|"]
     for f in active[:limit]:
-        loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
-        msg = messaggio_di(f).replace("|", "\\|")[:160]
-        lines.append(f"| {f.severity.value}{_segni_markdown(f)} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
+        loc = codice_md(f"{f.path}:{f.line}" if f.line else f.path or "-", tabella=True)
+        msg = testo_md(" ".join(messaggio_di(f).split())[:160])  # tagliato prima: una \\ a meta' romperebbe la riga
+        lines.append(f"| {f.severity.value}{_segni_markdown(f)} | {loc} | {msg} | {testo_md(f.tool)}/{testo_md(f.rule_id)} |")
     if len(active) > limit:
         lines.append("\n" + tr("... e altri {n} (vedi report.html)", n=len(active) - limit))
     return lines

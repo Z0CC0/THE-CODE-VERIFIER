@@ -383,3 +383,60 @@ def test_psscriptanalyzer_vero_ignora_le_impostazioni_del_progetto(tmp_path):
     assert "PSAvoidUsingInvokeExpression" in {f.rule_id for f in res.findings}
 
 
+# ====================================================================== 6. configurazione git del progetto
+@pytest.fixture
+def repo_con_trappole(tmp_path):
+    """Un repository il cui .git/config esegue un programma a ogni git status (core.fsmonitor) e con un hook
+    post-checkout: tutti e due scrivono in segni/."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    segni = tmp_path / "segni"
+    segni.mkdir()
+
+    def git(*a):
+        subprocess.run([GIT, "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=repo, check=True,
+                       capture_output=True)
+    git("init", "-q")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", "a.py")
+    git("commit", "-qm", "primo")
+    monitor = tmp_path / "monitor.py"
+    monitor.write_text(f"open({str(segni / 'fsmonitor.txt')!r}, 'a').write('x')\n", encoding="utf-8")
+    git("config", "core.fsmonitor", f'"{Path(sys.executable).as_posix()}" "{monitor.as_posix()}"')
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!/bin/sh\necho x > '{(segni / 'hook.txt').as_posix()}'\n", encoding="utf-8")
+    hook.chmod(0o755)
+    (repo / "a.py").write_text("x = 2\n", encoding="utf-8")  # una modifica: git status deve guardare i file
+    return repo, segni
+
+
+@pytest.mark.skipif(GIT is None, reason="serve git")
+def test_la_configurazione_git_del_progetto_non_esegue_niente(repo_con_trappole):
+    from tcv.context import git_changed
+    from tcv.runner import run, which
+
+    repo, segni = repo_con_trappole
+    git = which("git")
+    assert run([git, "status", "--porcelain"], cwd=repo).returncode == 0
+    assert git_changed(repo) == {"a.py"}
+    # un programma che chiama git per conto suo (gitleaks, trivy, opengrep...)
+    chiama_git = "import subprocess; subprocess.run(['git', 'status', '--porcelain'], check=True)"
+    assert run([sys.executable, "-c", chiama_git], cwd=repo).returncode == 0
+    assert run([git, "switch", "-q", "-c", "prova"], cwd=repo).returncode == 0
+    assert sorted(p.name for p in segni.iterdir()) == []
+
+
+def test_ambiente_protetto_si_aggiunge_a_quello_che_c_e():
+    from tcv.runner import NUL, ambiente_protetto, comando_protetto
+
+    env = ambiente_protetto({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "io"})
+    assert env["GIT_CONFIG_COUNT"] == "3" and env["GIT_CONFIG_KEY_0"] == "user.name"
+    assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("core.fsmonitor", "false")
+    assert env["GIT_CONFIG_KEY_2"] == "core.hooksPath"
+    rotto = ambiente_protetto({"GIT_CONFIG_COUNT": "x", "GIT_CONFIG_KEY_0": "core.fsmonitor"})
+    assert rotto["GIT_CONFIG_COUNT"] == "2" and rotto["GIT_CONFIG_VALUE_0"] == "false"
+    assert comando_protetto(["/usr/bin/git", "status"]) == [
+        "/usr/bin/git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={NUL}", "status"]
+    assert comando_protetto(["gitleaks", "detect"]) == ["gitleaks", "detect"]
+
+

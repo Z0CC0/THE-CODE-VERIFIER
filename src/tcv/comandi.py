@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Callable
 
 from tcv import __version__
+from tcv.lingua import N_, inglese, tr
 from tcv import correzioni_sicurezza as _correzioni_sicurezza
 from tcv import correzioni_strumenti as _correzioni_strumenti
 
@@ -48,10 +49,10 @@ RIFERIMENTI = {"risultato": "risultati", "verdetto": "verdetti", "scansione": "s
                "strumento": "strumenti", "progetto": "progetti", "regola": "regole"}
 AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti", "regole")
 NON_COMANDI = [
-    ("installare gli strumenti di sistema", "tcv setup usa winget, brew o pip e chiede conferma per ognuno"),
-    ("guardare il report", "tcv-report/report.html si apre nel browser"),
-    ("usare la finestra", "tcv finestra la apre per una persona; i suoi bottoni lanciano questi stessi comandi"),
-    ("riverificare i file mentre cambiano", "tcv scan --watch resta acceso finche' non lo si ferma con Ctrl+C"),
+    (N_("installare gli strumenti di sistema"), N_("tcv setup usa winget, brew o pip e chiede conferma per ognuno")),
+    (N_("guardare il report"), N_("tcv-report/report.html si apre nel browser")),
+    (N_("usare la finestra"), N_("tcv finestra la apre per una persona; i suoi bottoni lanciano questi stessi comandi")),
+    (N_("riverificare i file mentre cambiano"), N_("tcv scan --watch resta acceso finche' non lo si ferma con Ctrl+C")),
 ]
 
 
@@ -110,6 +111,14 @@ def testo_cosa(cosa: dict) -> str:
     return "\n".join(righe) if righe else "nothing"
 
 
+def testo_locale(v) -> str:
+    """Un testo del registro (sommario, note, aiuto di un parametro) nella lingua in uso. Una tupla di pezzi si
+    unisce, ognuno tradotto a parte (i pezzi che non sono nel catalogo restano come sono)."""
+    if isinstance(v, tuple):
+        return "".join(tr(x) for x in v)
+    return tr(v) if v else ""
+
+
 # ------------------------------------------------------------------ registro
 @dataclass
 class Comando:
@@ -120,8 +129,16 @@ class Comando:
     run: Callable
     read: bool = False
     irreversible: bool = False
-    notes: str = ""
+    notes: str | tuple = ""   # una tupla di testi si unisce (ognuno tradotto a parte)
     fields: list[str] | None = None
+
+    def sommario(self) -> str:
+        """Il sommario nella lingua in uso."""
+        return testo_locale(self.summary)
+
+    def note(self) -> str:
+        """Le note nella lingua in uso."""
+        return testo_locale(self.notes)
 
     def descrizione(self) -> dict:
         parametri = {}
@@ -130,11 +147,11 @@ class Comando:
             if "values" in spec:
                 d["values"] = list(spec["values"])
             if "help" in spec:
-                d["help"] = spec["help"]
+                d["help"] = testo_locale(spec["help"])
             parametri[nome] = d
-        return {"id": self.id, "summary": self.summary, "params": parametri,
+        return {"id": self.id, "summary": self.sommario(), "params": parametri,
                 "example": self.example, "read": self.read,
-                "irreversible": self.irreversible, "notes": self.notes, "fields": self.fields}
+                "irreversible": self.irreversible, "notes": self.note(), "fields": self.fields}
 
     @property
     def chiave(self) -> str:
@@ -154,7 +171,7 @@ def id_comando(cid: str) -> str:
 
 
 def definisci(id: str, *, summary: str, params: dict, example: dict, run: Callable,
-              read: bool = False, irreversible: bool = False, notes: str = "",
+              read: bool = False, irreversible: bool = False, notes: str | tuple = "",
               fields: list[str] | None = None) -> None:
     REGISTRO[id] = Comando(id, summary, params, example, run, read, irreversible, notes, fields)
     area, azione = id.split(".", 1)
@@ -243,7 +260,7 @@ def carica(dati: Path) -> Contesto:
     except ValueError as exc:
         ctx.rotti[".tcv.toml"] = str(exc)
         ctx.stato["impostazioni"] = _impostazioni(ctx, "")
-        ctx.stato["impostazioni"]["avvisi"].insert(0, f".tcv.toml non si legge: {exc}")
+        ctx.stato["impostazioni"]["avvisi"].insert(0, tr(".tcv.toml non si legge: {exc}", exc=exc))
     return ctx
 
 
@@ -319,28 +336,28 @@ def _carica_scansioni(ctx: Contesto) -> list[dict]:
 # Impostazioni modificabili: nome del parametro -> (sezione, chiave, specifica)
 IMPOSTAZIONI = {
     "soglia": ("gate", "fail_on", {"type": "string", "values": ["critical", "high", "medium", "low", "info", "none"],
-                                   "help": "gravita' che fa fallire tcv scan; none = mai"}),
-    "solo_nuovi": ("gate", "only_new", {"type": "boolean", "help": "con un confronto, la soglia guarda solo i nuovi"}),
+                                   "help": N_("gravita' che fa fallire tcv scan; none = mai")}),
+    "solo_nuovi": ("gate", "only_new", {"type": "boolean", "help": N_("con un confronto, la soglia guarda solo i nuovi")}),
     "errore_strumenti": ("gate", "fail_on_tool_error",
-                         {"type": "boolean", "help": "tcv scan esce con 3 se uno strumento fallisce"}),
-    "escludi": ("scan", "exclude", {"type": "list", "help": "cartelle (con / finale) o glob da non analizzare"}),
-    "disattiva": ("scan", "disable", {"type": "list", "help": "strumenti da non eseguire"}),
-    "timeout": ("scan", "timeout", {"type": "integer", "help": "secondi massimi per strumento (10-86400)"}),
-    "regole_semgrep": ("semgrep", "config", {"type": "list", "help": "regole Opengrep/Semgrep, es. p/python"}),
-    "regole_incluse": ("semgrep", "bundled_rules", {"type": "boolean", "help": "usa anche le regole incluse"}),
-    "soglia_complessita": ("complexity", "threshold", {"type": "integer", "help": "complessita' massima (1-1000)"}),
-    "tipi_completi": ("types", "check_untyped", {"type": "boolean", "help": "mypy anche sulle funzioni senza tipi"}),
-    "pyright": ("types", "pyright", {"type": "boolean", "help": "pyright anche se il progetto non lo configura"}),
-    "dipendenze_online": ("dependencies", "online", {"type": "boolean", "help": "interroga PyPI e npm"}),
-    "cache": ("cache", "enabled", {"type": "boolean", "help": "riusa i risultati se nessun file e' cambiato"}),
+                         {"type": "boolean", "help": N_("tcv scan esce con 3 se uno strumento fallisce")}),
+    "escludi": ("scan", "exclude", {"type": "list", "help": N_("cartelle (con / finale) o glob da non analizzare")}),
+    "disattiva": ("scan", "disable", {"type": "list", "help": N_("strumenti da non eseguire")}),
+    "timeout": ("scan", "timeout", {"type": "integer", "help": N_("secondi massimi per strumento (10-86400)")}),
+    "regole_semgrep": ("semgrep", "config", {"type": "list", "help": N_("regole Opengrep/Semgrep, es. p/python")}),
+    "regole_incluse": ("semgrep", "bundled_rules", {"type": "boolean", "help": N_("usa anche le regole incluse")}),
+    "soglia_complessita": ("complexity", "threshold", {"type": "integer", "help": N_("complessita' massima (1-1000)")}),
+    "tipi_completi": ("types", "check_untyped", {"type": "boolean", "help": N_("mypy anche sulle funzioni senza tipi")}),
+    "pyright": ("types", "pyright", {"type": "boolean", "help": N_("pyright anche se il progetto non lo configura")}),
+    "dipendenze_online": ("dependencies", "online", {"type": "boolean", "help": N_("interroga PyPI e npm")}),
+    "cache": ("cache", "enabled", {"type": "boolean", "help": N_("riusa i risultati se nessun file e' cambiato")}),
     "test": ("tests", "enabled", {"type": "boolean",
-                                  "help": "esegue i test del progetto (eseguono codice: solo se sicuri)"}),
+                                  "help": N_("esegue i test del progetto (eseguono codice: solo se sicuri)")}),
     "mutazioni": ("mutation", "enabled", {"type": "boolean",
-                                          "help": "mutation testing con mutmut o Stryker: esegue i test molte volte "
-                                                  "(lento; eseguono codice: solo se sicuri)"}),
-    "link_online": ("links", "online", {"type": "boolean", "help": "lychee controlla anche i link verso internet"}),
+                                          "help": N_("mutation testing con mutmut o Stryker: esegue i test molte volte "
+                                                     "(lento; eseguono codice: solo se sicuri)")}),
+    "link_online": ("links", "online", {"type": "boolean", "help": N_("lychee controlla anche i link verso internet")}),
     "todo_giorni": ("todo", "days", {"type": "integer",
-                                     "help": "eta' in giorni oltre la quale un TODO o FIXME si segnala (1-36500)"}),
+                                     "help": N_("eta' in giorni oltre la quale un TODO o FIXME si segnala (1-36500)")}),
 }
 STATO_IMPOSTAZIONI = ("soglia", "solo_nuovi", "escludi", "disattiva", "cache", "timeout")
 
@@ -718,14 +735,16 @@ def _progetti_aggiungi(ctx, p):
     try:
         nuovo = progetti.nuovo(p["sorgente"], p.get("nome"), bool(p.get("non_fidato")), bool(p.get("report_dentro")))
     except ValueError:
-        raise ErroreComando(f"progetti.aggiungi: sorgente: given {_json(p['sorgente'])}, accepted: una cartella che "
-                            "esiste o github:proprietario/nome", "sorgente") from None
+        raise ErroreComando(tr("progetti.aggiungi: sorgente: given {sorgente}, accepted: una cartella che esiste o "
+                               "github:proprietario/nome",
+                               sorgente=_json(p['sorgente'])), "sorgente") from None
     if any(x["id"] == nuovo["id"] for x in ctx.stato["progetti"]):
-        raise ErroreComando(f"progetti.aggiungi: sorgente: given {_json(p['sorgente'])}, accepted: un progetto non "
-                            "ancora nell'elenco", "sorgente")
+        raise ErroreComando(tr("progetti.aggiungi: sorgente: given {sorgente}, accepted: un progetto non ancora nell'elenco",
+                               sorgente=_json(p['sorgente'])), "sorgente")
     ctx.stato["progetti"].append(nuovo)
     ctx.ultimo = nuovo["id"]
-    return {"text": f'aggiunto {nuovo["id"][:8]} "{nuovo["nome"]}" {nuovo["sorgente"]}', "ids": [nuovo["id"]],
+    return {"text": tr('aggiunto {id} "{nome}" {sorgente}',
+                       id=nuovo["id"][:8], nome=nuovo["nome"], sorgente=nuovo["sorgente"]), "ids": [nuovo["id"]],
             "data": nuovo}
 
 
@@ -735,7 +754,8 @@ def _progetti_togli(ctx, p):
     ctx.stato["progetti"] = [x for x in ctx.stato["progetti"] if x["id"] != pr["id"]]
     if ctx.ultimo == pr["id"]:
         ctx.ultimo = None
-    return {"text": f'tolto {pr["id"][:8]} "{pr["nome"]}" (i suoi file restano)', "ids": [pr["id"]],
+    return {"text": tr('tolto {id} "{nome}" (i suoi file restano)',
+                       id=pr["id"][:8], nome=pr["nome"]), "ids": [pr["id"]],
             "data": {"id": pr["id"]}}
 
 
@@ -757,7 +777,7 @@ def _progetti_verifica(ctx, p):
         errori: dict[str, str] = {}
         for pr, result, errore in fatti:
             if result is None:
-                errori[pr["id"]] = errore or "verifica non riuscita"
+                errori[pr["id"]] = errore or tr("verifica non riuscita")
                 continue
             out += progetti.scrivi_risultato(pr, result)
         dopo = automazione.dopo_verifica(c.stato["progetti"], errori)
@@ -765,9 +785,10 @@ def _progetti_verifica(ctx, p):
         return out + [Path(x) for x in dopo["settimanale"]]
 
     ctx.file_nuovi.append(scrivi)
-    parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else "errore") for pr, r, _ in fatti]
+    parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else tr("errore")) for pr, r, _ in fatti]
     errori = [f"{pr['nome']}: {e}" for pr, _, e in fatti if e]
-    testo = f"verificati {sum(1 for _, r, _ in fatti if r is not None)} progetti " + (" ".join(parti) or "niente")
+    testo = tr("verificati {v} progetti ",
+               v=sum(1 for _, r, _ in fatti if r is not None)) + (" ".join(parti) or tr("niente"))
     if saltati:
         testo += f" invariati={','.join(saltati)}"
     return {"text": testo + (f" errori={len(errori)}" if errori else ""), "ids": [pr["id"] for pr, _, _ in fatti],
@@ -788,7 +809,8 @@ def _progetti_cruscotto(ctx, p):
 
     ctx.file_nuovi.append(scrivi)
     path = progetti.cartella() / "cruscotto.html"
-    return {"text": f"creato cruscotto {path} progetti={len(ctx.stato['progetti'])}", "data": {"file": str(path)}}
+    return {"text": tr("creato cruscotto {path} progetti={progetti}",
+                       path=path, progetti=len(ctx.stato['progetti'])), "data": {"file": str(path)}}
 CAMPI_SOPPRESSIONI = ["posizione", "regola", "percorso", "strumento", "motivo"]
 
 
@@ -830,8 +852,9 @@ def _dipendenze_controlla(ctx, p):
     try:
         r = controllo.controlla(p["pacchetto"])
     except controllo.PacchettoNonValido as e:
-        raise ErroreComando(f"dipendenze.controlla: pacchetto: given {_json(p['pacchetto'])}, expected "
-                            f"ecosistema:nome@versione (es. npm:lodash@4.17.21): {e}", "pacchetto") from None
+        raise ErroreComando(tr("dipendenze.controlla: pacchetto: given {pacchetto}, expected ecosistema:nome@versione (es. "
+                               "npm:lodash@4.17.21): {e}",
+                               pacchetto=_json(p['pacchetto']), e=e), "pacchetto") from None
     return {"text": controllo.testo(r), "data": r}
 
 
@@ -875,7 +898,7 @@ def _risultati_attestato(ctx, p):
     try:
         testo = attestato.crea(ctx.dati / REPORT_DIR, p.get("nome"))
     except ValueError:
-        return {"text": "attestato non scritto: nessuna scansione (prima «scansioni.esegui» o tcv verifica)",
+        return {"text": tr("attestato non scritto: nessuna scansione (prima «scansioni.esegui» o tcv verifica)"),
                 "data": {"file": None}}
     path = ctx.dati / REPORT_DIR / "attestato.html"
 
@@ -883,7 +906,8 @@ def _risultati_attestato(ctx, p):
         _scrivi(path, testo)
         return [path]
     ctx.file_nuovi.append(scrivi)
-    return {"text": f"scritto attestato {REPORT_DIR}/attestato.html", "data": {"file": f"{REPORT_DIR}/attestato.html"}}
+    return {"text": tr("scritto attestato {report_dir}/attestato.html",
+                       report_dir=REPORT_DIR), "data": {"file": f"{REPORT_DIR}/attestato.html"}}
 
 
 def _risultati_chiedi(ctx, p):
@@ -892,27 +916,28 @@ def _risultati_chiedi(ctx, p):
     modello = p.get("modello") or chiedi.MODELLO
     sforzo = p.get("sforzo") or chiedi.SFORZO
     if ctx.report is None:
-        return {"text": "risposto niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"risposta": None}}
+        return {"text": tr("risposto niente: nessuna scansione (prima «scansioni.esegui»)"), "data": {"risposta": None}}
     if p.get("stima") or ctx.prova:
         s = chiedi.stima(p["domanda"], modello, sforzo)
-        perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
-        return {"text": f"stimata domanda a {modello}: di solito {s['richieste_tipiche']} richieste, "
-                        f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}: {perche}", "data": s}
+        perche = tr("niente inviato") if p.get("stima") else tr("niente inviato (--dry-run)")
+        return {"text": tr("stimata domanda a {modello}: di solito {richieste_tipiche} richieste, "
+                           "costo_stimato={costo_stimato_usd}: {perche}",
+                           modello=modello, richieste_tipiche=s['richieste_tipiche'], costo_stimato_usd=autoreview.dollari(s['costo_stimato_usd']), perche=perche), "data": s}
     try:  # chi ha scelto il modello sul PC non vuole che i dati escano: le domande sanno farle solo con Claude
         locale = autoreview.fornitore_locale(ctx.dati) is not None
     except autoreview.ErroreRevisione as exc:
-        raise ErroreComando(f"risultati.chiedi: {exc}") from None
+        raise ErroreComando(tr("risultati.chiedi: {exc}", exc=exc)) from None
     if locale:
-        raise ErroreComando("risultati.chiedi: con [ai] fornitore = \"locale\" (o TCV_AI_FORNITORE=locale) le domande "
-                            "non si fanno: usano gli strumenti di Claude e manderebbero i dati ad Anthropic")
+        raise ErroreComando(tr("risultati.chiedi: con [ai] fornitore = \"locale\" (o TCV_AI_FORNITORE=locale) le domande "
+                               "non si fanno: usano gli strumenti di Claude e manderebbero i dati ad Anthropic"))
     try:
         r = chiedi.chiedi(chiedi.Dati(ctx), p["domanda"], modello, sforzo, client=_CLIENT_AI)
     except chiedi.ErroreDomanda as exc:
-        raise ErroreComando(f"risultati.chiedi: {exc}") from None
+        raise ErroreComando(tr("risultati.chiedi: {exc}", exc=exc)) from None
     costo = r.uso.costo(modello)
-    coda = (f"(Claude {modello}: richieste={r.giri} strumenti={len(r.strumenti)} {r.uso.token_testo()} "
-            f"costo={autoreview.dollari(costo)})")
-    return {"text": f"{r.testo or '(nessuna risposta)'}\n{coda}",
+    coda = (tr("(Claude {modello}: richieste={giri} strumenti={strumenti} {token_testo} costo={costo})",
+               modello=modello, giri=r.giri, strumenti=len(r.strumenti), token_testo=r.uso.token_testo(), costo=autoreview.dollari(costo)))
+    return {"text": f"{r.testo or tr('(nessuna risposta)')}\n{coda}",
             "data": {"risposta": r.testo, "richieste": r.giri, "strumenti": r.strumenti,
                      "costo_usd": round(costo, 4) if costo is not None else None}}
 
@@ -926,10 +951,10 @@ def _risultati_esporta(ctx, p):
     except ValueError:
         formati = None
     if formati is None or "sbom" in formati:
-        raise ErroreComando(f"risultati.esporta: formati: given {_json(p.get('formati'))}, accepted: "
-                            f"{elenco(ammessi)}", "formati")
+        raise ErroreComando(tr("risultati.esporta: formati: given {v}, accepted: {ammessi}",
+                               v=_json(p.get('formati')), ammessi=elenco(ammessi)), "formati")
     if ctx.report is None:
-        return {"text": "esportato niente: nessuna scansione (prima «scansioni.esegui»)",
+        return {"text": tr("esportato niente: nessuna scansione (prima «scansioni.esegui»)"),
                 "data": {"file": []}}
 
     cartella = f"{REPORT_DIR}/condividi" if p.get("senza_percorsi") else REPORT_DIR
@@ -943,7 +968,8 @@ def _risultati_esporta(ctx, p):
 
     ctx.file_nuovi.append(scrivi)
     file = [f"{cartella}/{_NOMI_FILE[f]}" for f in formati]
-    return {"text": f"esportati risultati {', '.join(formati)} in {cartella}/", "data": {"file": file}}
+    return {"text": tr("esportati risultati {formati} in {cartella}/",
+                       formati=', '.join(formati), cartella=cartella), "data": {"file": file}}
 
 
 _NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md", "pr": "report-pr.md",
@@ -959,15 +985,16 @@ def _scansioni_esegui(ctx, p):
     try:
         formati = _formats(",".join(["json", p.get("formati") or "html"]), ["json"])
     except ValueError:
-        raise ErroreComando(f"scansioni.esegui: formati: given {_json(p.get('formati'))}, accepted: "
-                            f"{elenco(FORMATS)}", "formati") from None
+        raise ErroreComando(tr("scansioni.esegui: formati: given {v}, accepted: {formats}",
+                               v=_json(p.get('formati')), formats=elenco(FORMATS)), "formati") from None
     formati = list(dict.fromkeys(formati))
     nomi = [t.name for t in all_tools()]
     split = lambda v: [x.strip().lower() for x in v.split(",") if x.strip()] if v else None
     for chiave in ("strumenti", "salta"):
         sconosciuti = [n for n in split(p.get(chiave)) or [] if n not in nomi]
         if sconosciuti:
-            raise ErroreComando(f"scansioni.esegui: {chiave}: given {_json(p[chiave])}, accepted: {elenco(nomi)}",
+            raise ErroreComando(tr("scansioni.esegui: {chiave}: given {p}, accepted: {nomi}",
+                                   chiave=chiave, p=_json(p[chiave]), nomi=elenco(nomi)),
                                 chiave)
     base = ctx.dati / REPORT_DIR / "report.json" if p.get("confronta") and ctx.report is not None else None
     try:
@@ -978,13 +1005,15 @@ def _scansioni_esegui(ctx, p):
                       immagini=[x.strip() for x in (p.get("immagini") or "").split(",") if x.strip()] or None)
     except ValueError as exc:
         if "--immagini" in str(exc):
-            raise ErroreComando(f"scansioni.esegui: immagini: given {_json(p['immagini'])}, accepted: nomi di immagini "
-                                "Docker separati da virgola, es. mia-app:latest", "immagini") from None
+            raise ErroreComando(tr("scansioni.esegui: immagini: given {immagini}, accepted: nomi di immagini Docker separati da "
+                                   "virgola, es. mia-app:latest",
+                                   immagini=_json(p['immagini'])), "immagini") from None
         if p.get("cambiati") or p.get("in_stage"):
             chi = "cambiati" if p.get("cambiati") else "in_stage"
-            raise ErroreComando(f"scansioni.esegui: {chi}: given {_json(p[chi])}, accepted: {exc}", chi) from None
-        raise ErroreComando(f"scansioni.esegui: --data: given {_json(str(ctx.dati))}, accepted: "
-                            f"un progetto con un .tcv.toml valido ({exc})", "--data") from None
+            raise ErroreComando(tr("scansioni.esegui: {chi}: given {p}, accepted: {exc}",
+                                   chi=chi, p=_json(p[chi]), exc=exc), chi) from None
+        raise ErroreComando(tr("scansioni.esegui: --data: given {dati}, accepted: un progetto con un .tcv.toml valido ({exc})",
+                               dati=_json(str(ctx.dati)), exc=exc), "--data") from None
     voce = entry_for(result, __version__)
     voce = {"id": _id_scansione(voce), "nome": voce["date"], **voce}
     if p.get("storico", True) and result.changed is None:  # una scansione parziale non entra nello storico
@@ -1009,7 +1038,7 @@ def _punteggi(result) -> str:
     s = result.scores
     testo = f"sicurezza={s.security} difetti={s.quality} attivi={len(result.active)} soppressi={len(result.suppressed)}"
     if result.baseline:
-        testo += f" nuovi={result.baseline.new} risolti={len(result.baseline.resolved)}"
+        testo += tr(" nuovi={new} risolti={resolved}", new=result.baseline.new, resolved=len(result.baseline.resolved))
     if result.coverage_gaps():
         testo += f" strumenti_mancanti_o_falliti={len(result.coverage_gaps())}"
     return testo
@@ -1047,7 +1076,7 @@ def _scansioni_verifica(ctx, p):
     res = _scansioni_esegui(ctx, {"confronta": True, "formati": "html,md,review",
                                   "non_fidato": bool(p.get("non_fidato"))})
     result = ctx.ultima_scansione
-    parti = [f'verificato {res["ids"][0][:8]} "{res["data"]["nome"]}"']
+    parti = [tr('verificato {id} "{nome}"', id=res["ids"][0][:8], nome=res["data"]["nome"])]
     if p.get("claude"):
         rv = _verdetti_automatici(ctx, {"limite": p.get("limite_claude", 30)})
         _applica_verdetti(ctx, result)
@@ -1056,10 +1085,10 @@ def _scansioni_verifica(ctx, p):
         parti.append(_punteggi(result))
     mancanti = verifica.utili_mancanti(ctx.dati)
     if mancanti:
-        parti.append(f"mancano: {','.join(mancanti)}")
+        parti.append(tr("mancano: {mancanti}", mancanti=','.join(mancanti)))
     from tcv.scoring import by_priority
     top = [voce_risultato(f.to_dict()) for f in by_priority(result.active)[:10] if f.fingerprint]
-    parti.append("da_guardare: " + (", ".join(f'{f["id"][:8]} "{f["nome"]}"' for f in top[:3]) or "niente"))
+    parti.append("da_guardare: " + (", ".join(f'{f["id"][:8]} "{f["nome"]}"' for f in top[:3]) or tr("niente")))
     return {"text": " ".join(parti), "ids": res["ids"],
             "data": {"scansione": res["data"], "mancanti": mancanti,
                      "da_guardare": [proietta(f, CAMPI_RISULTATI) for f in top]}}
@@ -1090,7 +1119,8 @@ def _dinamica_nel_report(ctx, cid: str, run_, findings, caso, testo: str) -> dic
     if voci:
         ctx.ultimo = voci[-1]["id"]
     conta = {s: sum(1 for f in findings if f.severity.value == s) for s in _SEV}
-    return {"text": f"{testo} risultati={len(findings)}" + "".join(f" {s}={n}" for s, n in conta.items() if n),
+    return {"text": tr("{testo} risultati={findings}",
+                       testo=testo, findings=len(findings)) + "".join(f" {s}={n}" for s, n in conta.items() if n),
             "ids": [v["id"] for v in voci],
             "data": {"strumento": run_.name, "dettaglio": run_.detail,
                      "risultati": [proietta(v, CAMPI_RISULTATI) for v in voci],
@@ -1103,19 +1133,21 @@ def _scansioni_dast(ctx, p):
     try:
         indirizzo = dinamica.controlla_indirizzo(p["indirizzo"])
     except dinamica.ErroreDinamica:
-        raise ErroreComando(f"scansioni.dast: indirizzo: given {_json(p['indirizzo'])}, accepted: un indirizzo "
-                            "http:// o https:// completo", "indirizzo") from None
+        raise ErroreComando(tr("scansioni.dast: indirizzo: given {indirizzo}, accepted: un indirizzo http:// o https:// completo",
+                               indirizzo=_json(p['indirizzo'])), "indirizzo") from None
     minuti = p.get("minuti", 1)
     if not 1 <= minuti <= 60:
-        raise ErroreComando(f"scansioni.dast: minuti: given {minuti}, accepted: da 1 a 60", "minuti")
+        raise ErroreComando(tr("scansioni.dast: minuti: given {minuti}, accepted: da 1 a 60", minuti=minuti), "minuti")
     if p.get("mostra"):
         cmd = dinamica.comando_zap("docker", indirizzo, Path("<cartella provvisoria>"), minuti)
-        return {"text": "mostrato comando " + " ".join(cmd) + ": niente lanciato", "data": {"comando": cmd}}
+        return {"text": tr("mostrato comando {comando}: niente lanciato",
+                           comando=" ".join(cmd)), "data": {"comando": cmd}}
     try:
         run_, findings = dinamica.zap(indirizzo, minuti)
     except dinamica.ErroreDinamica as exc:
-        raise ErroreComando(f"scansioni.dast: {exc}") from None
-    return _dinamica_nel_report(ctx, "scansioni.dast", run_, findings, None, f"eseguita scansione dinamica {indirizzo}")
+        raise ErroreComando(tr("scansioni.dast: {exc}", exc=exc)) from None
+    return _dinamica_nel_report(ctx, "scansioni.dast", run_, findings, None, tr("eseguita scansione dinamica {indirizzo}",
+                                                                                indirizzo=indirizzo))
 
 
 def _scansioni_fuzz(ctx, p):
@@ -1125,26 +1157,30 @@ def _scansioni_fuzz(ctx, p):
     secondi, ingresso = p.get("secondi", 60), p.get("ingresso", "testo")
     attese = [x.strip() for x in (p.get("eccezioni_attese") or "ValueError").split(",") if x.strip()]
     if not dinamica._BERSAGLIO.fullmatch(p["funzione"]):
-        raise ErroreComando(f"scansioni.fuzz: funzione: given {_json(p['funzione'])}, accepted: modulo:funzione, "
-                            "es. mioprogetto.lettore:leggi", "funzione")
+        raise ErroreComando(tr("scansioni.fuzz: funzione: given {funzione}, accepted: modulo:funzione, es. mioprogetto.lettore:leggi",
+                               funzione=_json(p['funzione'])), "funzione")
     if not 1 <= secondi <= dinamica.SECONDI_MAX:
-        raise ErroreComando(f"scansioni.fuzz: secondi: given {secondi}, accepted: da 1 a {dinamica.SECONDI_MAX}",
+        raise ErroreComando(tr("scansioni.fuzz: secondi: given {secondi}, accepted: da 1 a {secondi_max}",
+                               secondi=secondi, secondi_max=dinamica.SECONDI_MAX),
                             "secondi")
     if not attese or any(not dinamica._ECCEZIONE.fullmatch(n) for n in attese):
-        raise ErroreComando(f"scansioni.fuzz: eccezioni_attese: given {_json(p.get('eccezioni_attese'))}, accepted: "
-                            "nomi di eccezioni separati da virgola, es. ValueError,json.JSONDecodeError",
+        raise ErroreComando(tr("scansioni.fuzz: eccezioni_attese: given {v}, accepted: nomi di eccezioni separati da virgola, es. "
+                               "ValueError,json.JSONDecodeError",
+                               v=_json(p.get('eccezioni_attese'))),
                             "eccezioni_attese")
     if p.get("mostra"):
         cartella = Path("<cartella provvisoria>")
         cmd = dinamica.comando_fuzz(project_python(ctx.dati), cartella / "tcv_prova_fuzz.py", cartella, secondi)
-        return {"text": "mostrato comando " + " ".join(cmd) + f" funzione={p['funzione']}: niente lanciato",
+        return {"text": tr("mostrato comando {comando} funzione={funzione}: niente lanciato",
+                           comando=" ".join(cmd), funzione=p['funzione']),
                 "data": {"comando": cmd, "funzione": p["funzione"], "ingresso": ingresso, "eccezioni_attese": attese}}
     try:
         run_, findings, caso = dinamica.fuzz(ctx.dati, p["funzione"], secondi, ingresso, attese)
     except dinamica.ErroreDinamica as exc:
-        raise ErroreComando(f"scansioni.fuzz: {exc}") from None
+        raise ErroreComando(tr("scansioni.fuzz: {exc}", exc=exc)) from None
     return _dinamica_nel_report(ctx, "scansioni.fuzz", run_, findings, caso,
-                                f"eseguito fuzzing {p['funzione']} secondi={secondi}")
+                                tr("eseguito fuzzing {funzione} secondi={secondi}",
+                                   funzione=p['funzione'], secondi=secondi))
 
 
 def _scansioni_api(ctx, p):
@@ -1152,34 +1188,37 @@ def _scansioni_api(ctx, p):
 
     esempi, minuti = p.get("esempi", 50), p.get("minuti", 5)
     if not 1 <= esempi <= dinamica.ESEMPI_MAX:
-        raise ErroreComando(f"scansioni.api: esempi: given {esempi}, accepted: da 1 a {dinamica.ESEMPI_MAX}", "esempi")
+        raise ErroreComando(tr("scansioni.api: esempi: given {esempi}, accepted: da 1 a {esempi_max}",
+                               esempi=esempi, esempi_max=dinamica.ESEMPI_MAX), "esempi")
     if not 1 <= minuti <= 60:
-        raise ErroreComando(f"scansioni.api: minuti: given {minuti}, accepted: da 1 a 60", "minuti")
+        raise ErroreComando(tr("scansioni.api: minuti: given {minuti}, accepted: da 1 a 60", minuti=minuti), "minuti")
     if p.get("indirizzo"):
         try:
             dinamica.controlla_indirizzo(p["indirizzo"])
         except dinamica.ErroreDinamica:
-            raise ErroreComando(f"scansioni.api: indirizzo: given {_json(p['indirizzo'])}, accepted: un indirizzo "
-                                "http:// o https:// completo", "indirizzo") from None
+            raise ErroreComando(tr("scansioni.api: indirizzo: given {indirizzo}, accepted: un indirizzo http:// o https:// completo",
+                                   indirizzo=_json(p['indirizzo'])), "indirizzo") from None
     try:
         schema = dinamica.controlla_api(p["schema"], p.get("indirizzo"), esempi, minuti, bool(p.get("remoto")),
                                         ctx.dati)
     except dinamica.ErroreDinamica as exc:
         parametro = ("remoto" if "remoto" in str(exc) else "indirizzo" if "serve l'indirizzo" in str(exc)
                      else "schema")
-        raise ErroreComando(f"scansioni.api: {parametro}: given {_json(p.get(parametro))}, accepted: {exc}",
+        raise ErroreComando(tr("scansioni.api: {parametro}: given {parametro2}, accepted: {exc}",
+                               parametro=parametro, parametro2=_json(p.get(parametro)), exc=exc),
                             parametro) from None
     if p.get("mostra"):
         cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path("<cartella provvisoria>"),
                                    bool(p.get("solo_lettura")))
-        return {"text": "mostrato comando " + " ".join(cmd) + ": niente lanciato", "data": {"comando": cmd}}
+        return {"text": tr("mostrato comando {comando}: niente lanciato",
+                           comando=" ".join(cmd)), "data": {"comando": cmd}}
     try:
         run_, findings = dinamica.api(ctx.dati, p["schema"], p.get("indirizzo"), esempi, minuti,
                                       bool(p.get("remoto")), solo_lettura=bool(p.get("solo_lettura")))
     except dinamica.ErroreDinamica as exc:
-        raise ErroreComando(f"scansioni.api: {exc}") from None
+        raise ErroreComando(tr("scansioni.api: {exc}", exc=exc)) from None
     return _dinamica_nel_report(ctx, "scansioni.api", run_, findings, None,
-                                f"eseguita prova delle API {p.get('indirizzo') or p['schema']}")
+                                tr("eseguita prova delle API {v}", v=p.get('indirizzo') or p['schema']))
 
 
 def _scansioni_elenco(ctx, p):
@@ -1199,7 +1238,8 @@ def _scansioni_grafico(ctx, p):
         return [path]
 
     ctx.file_nuovi.append(scrivi)
-    return {"text": f"creato grafico {REPORT_DIR}/dashboard.html scansioni={len(ctx.stato['scansioni'])}",
+    return {"text": tr("creato grafico {report_dir}/dashboard.html scansioni={scansioni}",
+                       report_dir=REPORT_DIR, scansioni=len(ctx.stato['scansioni'])),
             "data": {"file": f"{REPORT_DIR}/dashboard.html"}}
 
 
@@ -1240,19 +1280,21 @@ def _verdetti_aggiungi(ctx, p):
     f = p["risultato"]
     motivo = p["motivo"].strip()
     if not motivo:
-        raise ErroreComando(f"verdetti.aggiungi: motivo: given {_json(p['motivo'])}, accepted: un motivo non vuoto",
+        raise ErroreComando(tr("verdetti.aggiungi: motivo: given {motivo}, accepted: un motivo non vuoto",
+                               motivo=_json(p['motivo'])),
                             "motivo")
     scade = (p.get("scade") or "").strip() or None
     if scade is not None:
         from tcv.review import valida_scadenza
         if not valida_scadenza(scade):
-            raise ErroreComando(f"verdetti.aggiungi: scade: given {_json(p['scade'])}, accepted: una data AAAA-MM-GG "
-                                "o una versione del progetto (es. 2.0)", "scade")
+            raise ErroreComando(tr("verdetti.aggiungi: scade: given {scade}, accepted: una data AAAA-MM-GG o una versione del progetto "
+                                   "(es. 2.0)",
+                                   scade=_json(p['scade'])), "scade")
     voce, nuovo = _salva_verdetto(ctx, {"fingerprint": f["id"], "verdict": p["verdetto"], "reason": motivo,
                                         "severity": p.get("gravita"), "fix": p.get("correzione"),
                                         "reviewer": p.get("revisore"), "scade": scade}, f["nome"])
     ctx.ultimo = f["id"]
-    fatto = "aggiunto" if nuovo else "cambiato"
+    fatto = tr("aggiunto") if nuovo else tr("cambiato")
     return {"text": f'{fatto} {f["id"][:8]} "{f["nome"]}" {p["verdetto"]}', "ids": [f["id"]], "data": voce}
 
 
@@ -1266,8 +1308,8 @@ def _verdetti_importa(ctx, p):
     try:
         verdicts = validate_verdicts(json.loads(path.read_text(encoding="utf-8-sig")))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
-        raise ErroreComando(f"verdetti.importa: file: given {_json(p['file'])}, accepted: un file JSON di verdetti "
-                            "(formato di review.md)", "file") from None
+        raise ErroreComando(tr("verdetti.importa: file: given {file}, accepted: un file JSON di verdetti (formato di review.md)",
+                               file=_json(p['file'])), "file") from None
     nomi = {f["id"]: f["nome"] for f in ctx.lista("risultati")}
     voci, nuovi = [], 0
     for v in verdicts:
@@ -1276,7 +1318,8 @@ def _verdetti_importa(ctx, p):
         nuovi += nuovo
     if voci:
         ctx.ultimo = voci[-1]["id"]
-    return {"text": f"importati verdetti {p['file']} nuovi={nuovi} cambiati={len(voci) - nuovi}",
+    return {"text": tr("importati verdetti {file} nuovi={nuovi} cambiati={v}",
+                       file=p['file'], nuovi=nuovi, v=len(voci) - nuovi),
             "ids": [v["id"] for v in voci], "data": voci}
 
 
@@ -1326,8 +1369,8 @@ class _GiroAI:
         self.errori += esito.errori
         costo = esito.costo(modello)
         self.costo += costo or 0.0
-        self.parti.append(f"{come} {len(voci)} risultati {_conta_verdetti(voci)} richieste={esito.lotti} "
-                          f"{esito.token_testo()}" + (f" costo={autoreview.dollari(costo)}" if costo is not None else "")
+        self.parti.append(tr("{come} {voci} risultati {voci2} richieste={lotti} {token_testo}",
+                             come=come, voci=len(voci), voci2=_conta_verdetti(voci), lotti=esito.lotti, token_testo=esito.token_testo()) + (f" costo={autoreview.dollari(costo)}" if costo is not None else "")
                           + (f" errori={len(esito.errori)}" if esito.errori else ""))
 
     def risultato(self) -> dict:
@@ -1364,16 +1407,18 @@ def _ritira_lotto(ctx, giro: _GiroAI, pendente: dict, attendi: int) -> set[str]:
     giro.batch = {"id": pendente["id"], "stato": come, "conteggi": conteggi}
     if come == "in_corso":
         fatte = sum(v for k, v in conteggi.items() if k != "processing")
-        giro.parti.append(f"lotto {pendente['id']} ancora in corso ({fatte} di {fatte + conteggi.get('processing', 0)} "
-                          "richieste fatte): rilanciare piu' tardi per ritirare i verdetti")
+        giro.parti.append(tr("lotto {id} ancora in corso ({fatte} di {v} richieste fatte): rilanciare piu' tardi per ritirare i "
+                             "verdetti",
+                             id=pendente['id'], fatte=fatte, v=fatte + conteggi.get('processing', 0)))
         return {r["id"] for lt in pendente["lotti"].values() for r in lt.get("risultati", [])}
     stato_file = ctx.dati / REPORT_DIR / autoreview.STATO_BATCH
     ctx.file_nuovi.append(lambda c: [stato_file] if _togli(stato_file) else [])
     if come == "perso":
-        giro.parti.append(f"lotto {pendente['id']} non piu' disponibile (risultati tenuti 29 giorni): "
-                          "i suoi risultati tornano da rivedere")
+        giro.parti.append(tr("lotto {id} non piu' disponibile (risultati tenuti 29 giorni): i suoi risultati tornano da rivedere",
+                             id=pendente['id']))
     elif esito is not None:
-        giro.aggiungi(ctx, esito, pendente.get("modello") or giro.modello, f"ritirati dal lotto {pendente['id']}")
+        giro.aggiungi(ctx, esito, pendente.get("modello") or giro.modello, tr("ritirati dal lotto {id}",
+                                                                              id=pendente['id']))
     return set()
 
 
@@ -1381,15 +1426,15 @@ def _stima_ai(lotti, modello: str, sforzo: str, batch: bool, prova: bool, senza_
               pendente: dict | None) -> dict:
     from tcv import autoreview
     s = autoreview.stima(lotti, modello, sforzo, batch)
-    costo = (f" costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}"
-             f" (subito {autoreview.dollari(s['costo_subito_usd'])}, Batch API "
-             f"{autoreview.dollari(s['costo_batch_usd'])})") if s["costo_stimato_usd"] is not None else ""
-    testo = (f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello}"
-             f"{' con la Batch API' if batch else ''}{costo}"
-             + (" (nessun confronto: contano tutti come nuovi)" if senza_confronto else "")
-             + (": niente inviato (--dry-run)" if prova else ": niente inviato"))
+    costo = tr(" costo_stimato={stimato} (subito {subito}, Batch API {batch})",
+               stimato=autoreview.dollari(s['costo_stimato_usd']), subito=autoreview.dollari(s['costo_subito_usd']),
+               batch=autoreview.dollari(s['costo_batch_usd'])) if s["costo_stimato_usd"] is not None else ""
+    testo = (tr("stimato invio di {risultati} risultati in {richieste} richieste a {modello}{v}{costo}",
+                risultati=s['risultati'], richieste=s['richieste'], modello=modello, v=tr(' con la Batch API') if batch else '', costo=costo)
+             + (tr(" (nessun confronto: contano tutti come nuovi)") if senza_confronto else "")
+             + (tr(": niente inviato (--dry-run)") if prova else tr(": niente inviato")))
     if pendente:
-        testo += f"; lotto {pendente['id']} in sospeso, non controllato"
+        testo += tr("; lotto {id} in sospeso, non controllato", id=pendente['id'])
     return {"text": testo, "data": {**s, "lotto_in_sospeso": pendente["id"] if pendente else None}}
 
 
@@ -1410,7 +1455,7 @@ def _manda_lotto(ctx, giro: _GiroAI, lotti, n_risultati: int, sforzo: str, atten
     giro.batch = {"id": nuovo["id"], "stato": "ritirato" if come == "finito" else "inviato",
                   "richieste": len(lotti), "conteggi": conteggi}
     if come == "finito" and esito is not None:
-        giro.aggiungi(ctx, esito, giro.modello, "giudicati con la Batch API")
+        giro.aggiungi(ctx, esito, giro.modello, tr("giudicati con la Batch API"))
         return
     stato_file = ctx.dati / REPORT_DIR / autoreview.STATO_BATCH
     testo_stato = json.dumps(nuovo, ensure_ascii=False, indent=2) + "\n"
@@ -1420,10 +1465,10 @@ def _manda_lotto(ctx, giro: _GiroAI, lotti, n_risultati: int, sforzo: str, atten
         return [stato_file]
     ctx.file_nuovi.append(scrivi)
     costo = autoreview.stima(lotti, giro.modello, sforzo, True)["costo_batch_usd"]
-    giro.parti.append(f"inviati a Claude con la Batch API (meta' prezzo) {n_risultati} risultati in {len(lotti)} "
-                      f"richieste: lotto {nuovo['id']}, costo_stimato={autoreview.dollari(costo)}; le risposte "
-                      "arrivano di solito entro un'ora (al massimo 24): rilanciare lo stesso comando per ritirare "
-                      "i verdetti")
+    giro.parti.append(tr("inviati a Claude con la Batch API (meta' prezzo) {n_risultati} risultati in {lotti} richieste: "
+                         "lotto {id}, costo_stimato={costo}; le risposte arrivano di solito entro un'ora (al massimo 24): "
+                         "rilanciare lo stesso comando per ritirare i verdetti",
+                         n_risultati=n_risultati, lotti=len(lotti), id=nuovo['id'], costo=autoreview.dollari(costo)))
 
 
 def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool = False, batch: bool = False):
@@ -1431,7 +1476,7 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
 
     _controlla_verdetti(ctx, cid)
     if ctx.report is None:
-        return {"text": "giudicati niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"verdetti": []}}
+        return {"text": tr("giudicati niente: nessuna scansione (prima «scansioni.esegui»)"), "data": {"verdetti": []}}
     _controlla_intervalli(cid, p, (("limite", 0, 500), ("paralleli", 1, 16), ("attendi", 0, 1440)))
     modello, client, locale = _fornitore_ai(ctx, cid, p, autoreview.MODELLO)
     giro = _GiroAI(cid, modello)
@@ -1439,7 +1484,7 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
     batch, nuovi = p.get("batch", batch), p.get("nuovi", nuovi)
     if locale and batch:  # il modello sul PC non ha la Batch API: risponde subito
         batch = False
-        giro.parti.append("modello locale: niente Batch API, chiesto subito")
+        giro.parti.append(tr("modello locale: niente Batch API, chiesto subito"))
     solo_stima = bool(p.get("stima") or ctx.prova)
     pendente = _stato_batch(ctx)
     in_attesa = _ritira_pendente(ctx, giro, pendente, p, solo_stima, batch)
@@ -1456,7 +1501,7 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
         return _stima_ai(lotti, giro.modello, sforzo, batch, not p.get("stima"), senza_confronto, pendente)
     _chiedi_verdetti(ctx, p, giro, lotti, len(scelti), sforzo, batch, nuovi, locale, client)
     if senza_confronto and scelti:
-        giro.parti.append("nessun confronto con la scansione prima: contano tutti come nuovi")
+        giro.parti.append(tr("nessun confronto con la scansione prima: contano tutti come nuovi"))
     return giro.risultato()
 
 
@@ -1464,7 +1509,8 @@ def _controlla_intervalli(cid: str, p, intervalli) -> None:
     """I parametri numerici dentro i loro limiti: (nome, minimo, massimo), nell'ordine."""
     for nome, lo, hi in intervalli:
         if nome in p and not lo <= p[nome] <= hi:
-            raise ErroreComando(f"{cid}: {nome}: given {p[nome]}, accepted: da {lo} a {hi}", nome)
+            raise ErroreComando(tr("{cid}: {nome}: given {p}, accepted: da {lo} a {hi}",
+                                   cid=cid, nome=nome, p=p[nome], lo=lo, hi=hi), nome)
 
 
 def _ritira_pendente(ctx, giro: _GiroAI, pendente: dict | None, p, solo_stima: bool, batch: bool) -> set[str]:
@@ -1486,9 +1532,9 @@ def _chiedi_verdetti(ctx, p, giro: _GiroAI, lotti, n_scelti: int, sforzo: str, b
                                       client=client)
         except autoreview.ErroreRevisione as exc:
             raise ErroreComando(f"{giro.cid}: {exc}") from None
-        giro.aggiungi(ctx, esito, giro.modello, "giudicati")
+        giro.aggiungi(ctx, esito, giro.modello, tr("giudicati"))
     elif not giro.parti:
-        giro.parti.append("inviato niente: nessun risultato da rivedere" + (" tra i nuovi" if nuovi else ""))
+        giro.parti.append(tr("inviato niente: nessun risultato da rivedere") + (tr(" tra i nuovi") if nuovi else ""))
 
 
 def _togli(path: Path) -> bool:
@@ -1532,7 +1578,8 @@ def _strumenti_scarica(ctx, p):
     nomi = list(dict.fromkeys(x.strip().lower() for x in p["strumenti"].split(",") if x.strip()))
     ammessi = sorted(n for n in download.CATALOG if download.available(n))
     if not nomi or any(n not in ammessi for n in nomi):
-        raise ErroreComando(f"strumenti.scarica: strumenti: given {_json(p['strumenti'])}, accepted: {elenco(ammessi)}",
+        raise ErroreComando(tr("strumenti.scarica: strumenti: given {strumenti}, accepted: {ammessi}",
+                               strumenti=_json(p['strumenti']), ammessi=elenco(ammessi)),
                             "strumenti")
     pronti, errori = [], []
     for n in nomi:  # scaricati e controllati ora, installati da commit
@@ -1552,8 +1599,8 @@ def _strumenti_scarica(ctx, p):
 
     ctx.file_nuovi.append(scrivi)
     ctx.scarti += [s for _, _, s in pronti]
-    fatti = " ".join(f"{n}={i['versione']}" for n, i, _ in pronti) or "niente"
-    testo = f"scaricati strumenti {fatti}" + (f" errori={len(errori)}" if errori else "")
+    fatti = " ".join(f"{n}={i['versione']}" for n, i, _ in pronti) or tr("niente")
+    testo = tr("scaricati strumenti {fatti}", fatti=fatti) + (f" errori={len(errori)}" if errori else "")
     return {"text": testo,
             "ids": [n for n, _, _ in pronti],
             "data": {"scaricati": [{"strumento": n, "versione": i["versione"], "file": i["file"],
@@ -1583,10 +1630,10 @@ def _ci_leggi(ctx, p):
     from tcv import ci
     s = ci.stato(ctx.dati)
     if not s["installato"]:
-        testo = f"{s['file']}: " + ("c'e' ma non e' di TCV" if (ctx.dati / s["file"]).is_file() else "non c'e'")
+        testo = f"{s['file']}: " + (tr("c'e' ma non e' di TCV") if (ctx.dati / s["file"]).is_file() else tr("non c'e'"))
     else:
-        testo = f"{s['file']}: TCV {s['versione']}" + ("" if s["aggiornato"] else f" (questa e' la {__version__}: "
-                                                                                     "ci.installa per aggiornarlo)")
+        testo = f"{s['file']}: TCV {s['versione']}" + ("" if s["aggiornato"] else tr(" (questa e' la {version}: ci.installa per aggiornarlo)",
+                                                                                     version=__version__))
     return {"text": testo, "data": s}
 
 
@@ -1604,12 +1651,12 @@ def _ci_installa(ctx, p):
         contenuto = ci.testo_riutilizzabile(sha, soglia, runner) if p.get("riutilizzabile") else \
             ci.testo(sha, soglia, runner)
     except ValueError as exc:
-        raise ErroreComando(f"ci.installa: runner: given {_json(runner)}, accepted: github, self-hosted o etichette "
-                            "separate da virgola", "runner") from exc
+        raise ErroreComando(tr("ci.installa: runner: given {runner}, accepted: github, self-hosted o etichette separate da virgola",
+                               runner=_json(runner)), "runner") from exc
     ctx.file_nuovi.append(lambda c: [ci.scrivi(c.dati, contenuto)])
-    nota = "" if sha else f" (tag v{__version__} non trovato con git: azione indicata per tag)"
-    return {"text": f"scritto {ci.PERCORSO} con {ci.riferimento(sha)}{nota}"
-                    + (" (workflow riutilizzabile)" if p.get("riutilizzabile") else "")
+    nota = "" if sha else tr(" (tag v{version} non trovato con git: azione indicata per tag)", version=__version__)
+    return {"text": tr("scritto {percorso} con {sha}{nota}", percorso=ci.PERCORSO, sha=ci.riferimento(sha), nota=nota)
+                    + (tr(" (workflow riutilizzabile)") if p.get("riutilizzabile") else "")
                     + (f", runner {runner}" if runner != "github" else ""),
             "data": {"file": ci.PERCORSO, "azione": ci.riferimento(sha), "fail_on": soglia, "runner": runner,
                      "riutilizzabile": bool(p.get("riutilizzabile"))}}
@@ -1620,10 +1667,11 @@ def _ci_dependabot(ctx, p):
     from tcv.context import build_context
     path = ctx.dati / ci.DEPENDABOT
     if path.is_file() and ci.SEGNO_DEPENDABOT not in path.read_text(encoding="utf-8", errors="replace"):
-        raise ErroreComando(f"ci.dependabot: {ci.DEPENDABOT} esiste e non e' di THE CODE VERIFIER: non lo tocco")
+        raise ErroreComando(tr("ci.dependabot: {dependabot} esiste e non e' di THE CODE VERIFIER: non lo tocco",
+                               dependabot=ci.DEPENDABOT))
     voci = ci.ecosistemi(build_context(ctx.dati).files)
     if not voci:
-        return {"text": "dependabot non scritto: nessun file di dipendenze riconosciuto", "data": {"ecosistemi": []}}
+        return {"text": tr("dependabot non scritto: nessun file di dipendenze riconosciuto"), "data": {"ecosistemi": []}}
     testo = ci.testo_dependabot(voci)
 
     def scrivi(c):
@@ -1631,7 +1679,7 @@ def _ci_dependabot(ctx, p):
         _scrivi(path, testo)
         return [path]
     ctx.file_nuovi.append(scrivi)
-    return {"text": f"scritto {ci.DEPENDABOT}: {', '.join(f'{e} {d}' for e, d in voci)}",
+    return {"text": tr("scritto {dependabot}: {v}", dependabot=ci.DEPENDABOT, v=', '.join(f'{e} {d}' for e, d in voci)),
             "data": {"file": ci.DEPENDABOT, "ecosistemi": [{"ecosistema": e, "cartella": d} for e, d in voci]}}
 
 
@@ -1639,7 +1687,7 @@ def _correzioni_elenco(ctx, p):
     proposte, note = _proposte(ctx, "correzioni.list", p)
     out = _lista([c.to_dict() for c in proposte], CAMPI_CORREZIONI)
     if note:
-        out["text"] += "\n" + "\n".join(f"non corretto: {n}" for n in note)
+        out["text"] += "\n" + "\n".join(tr("non corretto: {n}", n=n) for n in note)
     return out
 
 
@@ -1669,21 +1717,21 @@ def _correzioni_scelte(proposte: list, scelte: str) -> tuple[list, list]:
     trovate = {c.id: c for c in proposte}
     mancanti = [i for i in ids if i not in trovate]
     if mancanti or not ids:
-        raise ErroreComando(f"correzioni.applica: correzioni: given {_json(scelte)}, accepted: tutte, "
-                            f"{elenco(trovate)}", "correzioni")
+        raise ErroreComando(tr("correzioni.applica: correzioni: given {scelte}, accepted: tutte, {trovate}",
+                               scelte=_json(scelte), trovate=elenco(trovate)), "correzioni")
     return [trovate[i] for i in ids], []
 
 
 def _testo_applicate(proposte: list, nuovi, note: list[str], comandi: list[dict], da_scegliere: list) -> str:
-    testo = f"applicate {len(proposte) - len(comandi)} correzioni in {len(nuovi)} file"
+    testo = tr("applicate {v} correzioni in {nuovi} file", v=len(proposte) - len(comandi), nuovi=len(nuovi))
     if note:
         testo += f" non_corretti={len(note)}"
     if da_scegliere:
         testo += f" da_scegliere={len(da_scegliere)}"
     for c in comandi:
-        testo += "\nda lanciare" + (f" in {c['cartella']}" if c["cartella"] else "") + ": " + " ".join(c["command"])
+        testo += tr("\nda lanciare") + (f" in {c['cartella']}" if c["cartella"] else "") + ": " + " ".join(c["command"])
     if da_scegliere:
-        testo += ("\nda scegliere una per una (cambiano cio' che il codice fa in qualche caso), con correzioni=<id>: "
+        testo += (tr("\nda scegliere una per una (cambiano cio' che il codice fa in qualche caso), con correzioni=<id>: ")
                   + ", ".join(f"{c.id} ({c.regola} {c.file}:{c.riga})" for c in da_scegliere[:10])
                   + (f" e altre {len(da_scegliere) - 10}" if len(da_scegliere) > 10 else ""))
     return testo
@@ -1713,7 +1761,7 @@ def _correzioni_proponi_ai(ctx, p):
     from tcv import correzioni_ai
 
     if ctx.report is None:
-        return {"text": "proposto niente: nessuna scansione (prima «scansioni.esegui»)", "data": {"proposte": []}}
+        return {"text": tr("proposto niente: nessuna scansione (prima «scansioni.esegui»)"), "data": {"proposte": []}}
     _controlla_intervalli("correzioni.proponi_ai", p, (("limite", 0, 50), ("tentativi", 1, correzioni_ai.TENTATIVI)))
     tentativi = p.get("tentativi", correzioni_ai.TENTATIVI)
     ids = _ids_da_correggere(p)
@@ -1723,20 +1771,21 @@ def _correzioni_proponi_ai(ctx, p):
     scelti = correzioni_ai.da_correggere(risultati, ctx.lista("verdetti"), p.get("limite", correzioni_ai.LIMITE),
                                          p.get("percorso"), p.get("strumento"), ids)
     if ids and not scelti:
-        raise ErroreComando(f"correzioni.proponi_ai: risultati: given {_json(p['risultati'])}, accepted: id di "
-                            "risultati attivi con file e riga, non segreti ne' dipendenze (risultati.list)",
+        raise ErroreComando(tr("correzioni.proponi_ai: risultati: given {risultati}, accepted: id di risultati attivi con file e "
+                               "riga, non segreti ne' dipendenze (risultati.list)",
+                               risultati=_json(p['risultati'])),
                             "risultati")
     if p.get("stima") or ctx.prova:
         return _stima_correzioni_ai(ctx, p, scelti, modello, sforzo, tentativi)
     if not scelti:
-        return {"text": "proposto niente: nessun problema confermato o grave da correggere (prima "
-                        "verdetti.automatici, oppure risultati=<id>)", "data": {"proposte": [], "scartate": []}}
+        return {"text": tr("proposto niente: nessun problema confermato o grave da correggere (prima "
+                           "verdetti.automatici, oppure risultati=<id>)"), "data": {"proposte": [], "scartate": []}}
     try:
         esito = correzioni_ai.proponi(ctx.dati, scelti, risultati, modello, sforzo,
                                       untrusted=bool(p.get("non_fidato")), collaudi=bool(p.get("collaudi")),
                                       client=client, paralleli=1 if locale else 4, tentativi=tentativi)
     except correzioni_ai.ErroreCorrezione as exc:
-        raise ErroreComando(f"correzioni.proponi_ai: {exc}") from None
+        raise ErroreComando(tr("correzioni.proponi_ai: {exc}", exc=exc)) from None
     _salva_proposte_ai(ctx, esito, risultati)
     costo = esito.uso.costo(modello)
     return {"text": _testo_proposte_ai(esito, costo), "ids": [v["id"] for v in esito.proposte],
@@ -1748,19 +1797,21 @@ def _ids_da_correggere(p) -> list[str] | None:
     """risultati=<id>,<id>: gli id scelti (almeno 4 caratteri), None se non dati."""
     ids = [x.strip().lower() for x in (p.get("risultati") or "").split(",") if x.strip()] or None
     if ids and any(len(i) < 4 for i in ids):
-        raise ErroreComando("correzioni.proponi_ai: risultati: given " + _json(p["risultati"]) + ", accepted: id dei "
-                            "risultati (almeno 4 caratteri), separati da virgola", "risultati")
+        raise ErroreComando(tr("correzioni.proponi_ai: risultati: given {risultati}, accepted: id dei "
+                               "risultati (almeno 4 caratteri), separati da virgola",
+                               risultati=_json(p["risultati"])), "risultati")
     return ids
 
 
 def _stima_correzioni_ai(ctx, p, scelti, modello: str, sforzo: str, tentativi: int) -> dict:
     from tcv import autoreview, correzioni_ai
     s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti), modello, sforzo, tentativi)
-    perche = "niente inviato" if p.get("stima") else "niente inviato (--dry-run)"
-    massimo = (f" (fino a {autoreview.dollari(s['costo_massimo_usd'])} se ogni correzione va riprovata "
-               f"{tentativi - 1} volte)") if tentativi > 1 and s.get("costo_massimo_usd") else ""
-    return {"text": f"stimato invio di {s['risultati']} risultati in {s['richieste']} richieste a {modello} "
-                    f"costo_stimato={autoreview.dollari(s['costo_stimato_usd'])}{massimo}: {perche}", "data": s}
+    perche = tr("niente inviato") if p.get("stima") else tr("niente inviato (--dry-run)")
+    massimo = (tr(" (fino a {costo_massimo_usd} se ogni correzione va riprovata {v} volte)",
+                  costo_massimo_usd=autoreview.dollari(s['costo_massimo_usd']), v=tentativi - 1)) if tentativi > 1 and s.get("costo_massimo_usd") else ""
+    return {"text": tr("stimato invio di {risultati} risultati in {richieste} richieste a {modello} "
+                       "costo_stimato={costo_stimato_usd}{massimo}: {perche}",
+                       risultati=s['risultati'], richieste=s['richieste'], modello=modello, costo_stimato_usd=autoreview.dollari(s['costo_stimato_usd']), massimo=massimo, perche=perche), "data": s}
 
 
 def _salva_proposte_ai(ctx, esito, risultati: list[dict]) -> None:
@@ -1783,15 +1834,17 @@ def _salva_proposte_ai(ctx, esito, risultati: list[dict]) -> None:
 
 def _testo_proposte_ai(esito, costo) -> str:
     from tcv import autoreview
-    righe = [f"proposte {len(esito.proposte)} correzioni provate, scartate {len(esito.scartate)} "
-             f"richieste={esito.uso.lotti} {esito.uso.token_testo()} costo={autoreview.dollari(costo)}"]
+    righe = [tr("proposte {proposte} correzioni provate, scartate {scartate} richieste={lotti} {token_testo} "
+                "costo={costo}",
+                proposte=len(esito.proposte), scartate=len(esito.scartate), lotti=esito.uso.lotti, token_testo=esito.uso.token_testo(), costo=autoreview.dollari(costo))]
     righe += [f"proposta {v['id']} {v['file']}: corregge {_voce_ai(v)['corregge']} (collaudi: "
-              f"{v['verifica']['collaudi']})" + (f" al tentativo {v['tentativi']}" if v.get("tentativi", 1) > 1
+              f"{v['verifica']['collaudi']})" + (tr(" al tentativo {tentativi}",
+                                                    tentativi=v['tentativi']) if v.get("tentativi", 1) > 1
                                                  else "") for v in esito.proposte]
     righe += [f"scartata {v['file']}: {v['motivo']}" for v in esito.scartate]
     righe += esito.note
     if esito.proposte:
-        righe.append("applicarle con correzioni.applica_ai (o tcv fix --ai), dopo aver letto il diff")
+        righe.append(tr("applicarle con correzioni.applica_ai (o tcv fix --ai), dopo aver letto il diff"))
     return "\n".join(righe)
 
 
@@ -1811,7 +1864,7 @@ def _correzioni_applica_ai(ctx, p):
             for file, testo in nuovi.items():
                 path = correzioni._nel_progetto(c.dati, file)
                 attuale = path.read_bytes().decode("utf-8") if path and path.is_file() else ""
-                scelte_c.append(correzioni.Correzione(file, 0, attuale, testo, "claude", "correzione provata"))
+                scelte_c.append(correzioni.Correzione(file, 0, attuale, testo, "claude", tr("correzione provata")))
             scritti = [c.dati / f for f in correzioni.applica(c.dati, scelte_c)]
             rimaste = [v for v in _correzioni_ai_salvate(c) if v["id"] not in {x["id"] for x in fatte}]
             stato_file = c.dati / REPORT_DIR / correzioni_ai.STATO
@@ -1832,20 +1885,21 @@ def _proposte_ai_scelte(proposte: list[dict], scelte: str) -> list[dict]:
     ids = [x.strip() for x in scelte.split(",") if x.strip()]
     trovate = {v["id"]: v for v in proposte}
     if not ids or any(i not in trovate for i in ids):
-        raise ErroreComando(f"correzioni.applica_ai: correzioni: given {_json(scelte)}, accepted: tutte, "
-                            f"{elenco(trovate) if trovate else 'nessuna proposta (prima correzioni.proponi_ai)'}",
+        raise ErroreComando(tr("correzioni.applica_ai: correzioni: given {scelte}, accepted: tutte, {v}",
+                               scelte=_json(scelte), v=elenco(trovate) if trovate else tr('nessuna proposta (prima correzioni.proponi_ai)')),
                             "correzioni")
     return [trovate[i] for i in ids]
 
 
 def _testo_applicate_ai(fatte: list[dict], nuovi, note: list[str]) -> str:
-    autori = sorted({"del modello locale" if str(v.get("modello") or "").startswith("locale:") else "di Claude"
-                     for v in fatte}) or ["di Claude"]
-    testo = f"applicate {len(fatte)} correzioni {' e '.join(autori)} in {len(nuovi)} file"
+    autori = sorted({tr("del modello locale") if str(v.get("modello") or "").startswith("locale:") else tr("di Claude")
+                     for v in fatte}) or [tr("di Claude")]
+    testo = tr("applicate {fatte} correzioni {autori} in {nuovi} file",
+               fatte=len(fatte), autori=tr(' e ').join(autori), nuovi=len(nuovi))
     if note:
         testo += "\n" + "\n".join(f"saltata: {n}" for n in note)
     if fatte:
-        testo += "\nrilanciare scansioni.esegui per vedere i risultati aggiornati"
+        testo += tr("\nrilanciare scansioni.esegui per vedere i risultati aggiornati")
     return testo
 
 
@@ -1856,14 +1910,15 @@ def _impostazioni_leggi(ctx, p):
 
 def _controlla_toml(ctx, cid):
     if ".tcv.toml" in ctx.rotti:
-        raise ErroreComando(f"{cid}: .tcv.toml: non si legge ({ctx.rotti['.tcv.toml']}); va corretto a mano")
+        raise ErroreComando(tr("{cid}: .tcv.toml: non si legge ({tcv_toml}); va corretto a mano",
+                               cid=cid, tcv_toml=ctx.rotti['.tcv.toml']))
 
 
 def _rileggi_toml(ctx, cid: str, testo: str) -> None:
     try:
         ctx.stato["impostazioni"] = _impostazioni(ctx, testo)
     except ValueError as exc:
-        raise ErroreComando(f"{cid}: .tcv.toml non valido dopo la modifica: {exc}") from None
+        raise ErroreComando(tr("{cid}: .tcv.toml non valido dopo la modifica: {exc}", cid=cid, exc=exc)) from None
     ctx.stato["toml"] = testo
 
 
@@ -1871,12 +1926,12 @@ def _impostazioni_crea(ctx, p):
     from tcv.config import TEMPLATE
 
     if ctx.stato["toml"] and not p.get("sovrascrivi"):
-        raise ErroreComando("settings.crea: sovrascrivi: given nothing, accepted: true (.tcv.toml esiste già)",
+        raise ErroreComando(tr("settings.crea: sovrascrivi: given nothing, accepted: true (.tcv.toml esiste già)"),
                             "sovrascrivi")
     _rileggi_toml(ctx, "settings.crea", TEMPLATE)
     ctx.rotti.pop(".tcv.toml", None)
     ctx.forza_toml = True
-    return {"text": "creato .tcv.toml con i valori predefiniti commentati", "data": ctx.stato["impostazioni"]}
+    return {"text": tr("creato .tcv.toml con i valori predefiniti commentati"), "data": ctx.stato["impostazioni"]}
 
 
 def _impostazioni_cambia(ctx, p):
@@ -1890,7 +1945,8 @@ def _impostazioni_cambia(ctx, p):
     for nome, valore in p.items():
         sez, chiave, spec = IMPOSTAZIONI[nome]
         if spec["type"] == "list" and not all(isinstance(v, str) for v in valore):
-            raise ErroreComando(f"settings.cambia: {nome}: given {_json(valore)}, accepted: una lista di testi",
+            raise ErroreComando(tr("settings.cambia: {nome}: given {valore}, accepted: una lista di testi",
+                                   nome=nome, valore=_json(valore)),
                                 nome)
         if nome == "disattiva":
             sconosciuti = [v for v in valore if v.lower() not in nomi_strumenti]
@@ -1899,18 +1955,22 @@ def _impostazioni_cambia(ctx, p):
                                     f"{elenco(nomi_strumenti)}", nome)
             valore = [v.lower() for v in valore]
         if nome == "timeout" and not 10 <= valore <= 86400:
-            raise ErroreComando(f"settings.cambia: timeout: given {valore}, accepted: da 10 a 86400", nome)
+            raise ErroreComando(tr("settings.cambia: timeout: given {valore}, accepted: da 10 a 86400",
+                                   valore=valore), nome)
         if nome == "soglia_complessita" and not 1 <= valore <= 1000:
-            raise ErroreComando(f"settings.cambia: soglia_complessita: given {valore}, accepted: da 1 a 1000",
+            raise ErroreComando(tr("settings.cambia: soglia_complessita: given {valore}, accepted: da 1 a 1000",
+                                   valore=valore),
                                 nome)
         if nome == "todo_giorni" and not 1 <= valore <= 36500:
-            raise ErroreComando(f"settings.cambia: todo_giorni: given {valore}, accepted: da 1 a 36500", nome)
+            raise ErroreComando(tr("settings.cambia: todo_giorni: given {valore}, accepted: da 1 a 36500",
+                                   valore=valore), nome)
         testo = unset_value(testo, sez, chiave) if nome == "soglia" and valore == "none" \
             else set_value(testo, sez, chiave, valore)
     if p:
         _rileggi_toml(ctx, "settings.cambia", testo)
     dettagli = " ".join(f"{k}={valore_testo(v)}" for k, v in p.items())
-    return {"text": f"cambiate impostazioni {dettagli}".rstrip(), "data": ctx.stato["impostazioni"]}
+    return {"text": tr("cambiate impostazioni {dettagli}",
+                       dettagli=dettagli).rstrip(), "data": ctx.stato["impostazioni"]}
 
 
 def _soppressioni_elenco(ctx, p):
@@ -1924,7 +1984,8 @@ def _soppressioni_aggiungi(ctx, p):
     _controlla_toml(ctx, "soppressioni.aggiungi")
     for nome in ("regola", "motivo"):
         if not p[nome].strip():
-            raise ErroreComando(f"soppressioni.aggiungi: {nome}: given {_json(p[nome])}, accepted: un testo non vuoto",
+            raise ErroreComando(tr("soppressioni.aggiungi: {nome}: given {p}, accepted: un testo non vuoto",
+                                   nome=nome, p=_json(p[nome])),
                                 nome)
     testo = append_table(ctx.stato["toml"] or TEMPLATE, "suppress",
                          {"rule": p["regola"].strip(), "path": p.get("percorso"), "tool": p.get("strumento"),
@@ -1933,7 +1994,8 @@ def _soppressioni_aggiungi(ctx, p):
     _rileggi_toml(ctx, "soppressioni.aggiungi", testo)
     pos = len(ctx.stato["impostazioni"]["soppressioni"]) - 1
     dove = f" percorso={p['percorso']}" if p.get("percorso") else ""
-    return {"text": f"aggiunta soppressione {pos} {p['regola'].strip()}{dove}", "data": ctx.stato["impostazioni"]}
+    return {"text": tr("aggiunta soppressione {pos} {strip}{dove}",
+                       pos=pos, strip=p['regola'].strip(), dove=dove), "data": ctx.stato["impostazioni"]}
 
 
 def _soppressioni_elimina(ctx, p):
@@ -1944,10 +2006,12 @@ def _soppressioni_elimina(ctx, p):
     pos = p["posizione"]
     if not 0 <= pos < len(cose):
         va = f"0 to {len(cose) - 1}" if cose else "nothing"
-        raise ErroreComando(f"soppressioni.elimina: posizione: given {pos}, accepted: {va}", "posizione")
+        raise ErroreComando(tr("soppressioni.elimina: posizione: given {pos}, accepted: {va}",
+                               pos=pos, va=va), "posizione")
     regola = cose[pos]["regola"]
     _rileggi_toml(ctx, "soppressioni.elimina", remove_table(ctx.stato["toml"], "suppress", pos))
-    return {"text": f"eliminata soppressione {pos} {regola}", "data": ctx.stato["impostazioni"]}
+    return {"text": tr("eliminata soppressione {pos} {regola}",
+                       pos=pos, regola=regola), "data": ctx.stato["impostazioni"]}
 
 
 def _hook_installa(ctx, p):
@@ -1955,11 +2019,11 @@ def _hook_installa(ctx, p):
 
     h = ctx.stato["impostazioni"]["hook"]
     if not h["git"]:
-        raise ErroreComando(f"settings.installa_hook: --data: given {_json(str(ctx.dati))}, accepted: "
-                            "un repository Git", "--data")
+        raise ErroreComando(tr("settings.installa_hook: --data: given {dati}, accepted: un repository Git",
+                               dati=_json(str(ctx.dati))), "--data")
     if h["altro_hook"] and not p.get("forza"):
-        raise ErroreComando("settings.installa_hook: forza: given nothing, accepted: true (esiste già un hook "
-                            "pre-commit non creato da THE CODE VERIFIER)", "forza")
+        raise ErroreComando(tr("settings.installa_hook: forza: given nothing, accepted: true (esiste già un hook "
+                               "pre-commit non creato da THE CODE VERIFIER)"), "forza")
     soglia = p.get("soglia", "high")
     h.update(installato=True, soglia=soglia, altro_hook=False)
 
@@ -1973,7 +2037,7 @@ def _hook_installa(ctx, p):
         return [path]
 
     ctx.file_nuovi.append(scrivi)
-    return {"text": f"installato hook pre-commit soglia={soglia}", "data": ctx.stato["impostazioni"]}
+    return {"text": tr("installato hook pre-commit soglia={soglia}", soglia=soglia), "data": ctx.stato["impostazioni"]}
 
 
 def _hook_rimuovi(ctx, p):
@@ -1981,8 +2045,8 @@ def _hook_rimuovi(ctx, p):
     if h["installato"]:
         h.update(installato=False, soglia=None)
         ctx.cancella.append(("hook", ".git/hooks/pre-commit"))
-        return {"text": "rimosso hook pre-commit", "data": ctx.stato["impostazioni"]}
-    return {"text": "rimosso hook pre-commit: niente da rimuovere", "data": ctx.stato["impostazioni"]}
+        return {"text": tr("rimosso hook pre-commit"), "data": ctx.stato["impostazioni"]}
+    return {"text": tr("rimosso hook pre-commit: niente da rimuovere"), "data": ctx.stato["impostazioni"]}
 
 
 # ----------------------------------------------------------- definizioni
@@ -1990,384 +2054,384 @@ def _ref(tipo: str, aiuto: str) -> dict:
     return {"type": tipo, "required": True, "help": aiuto}
 
 
-definisci("risultati.list", summary="i risultati dell'ultima scansione, dal piu' urgente",
+definisci("risultati.list", summary=N_("i risultati dell'ultima scansione, dal piu' urgente"),
           params={
-              "stato": {"type": "string", "values": ["attivi", "soppressi", "tutti"], "help": "default: attivi"},
-              "gravita": {"type": "string", "values": _SEV, "help": "gravita' minima"},
-              "strumento": {"type": "string", "help": "es. bandit"},
+              "stato": {"type": "string", "values": ["attivi", "soppressi", "tutti"], "help": N_("default: attivi")},
+              "gravita": {"type": "string", "values": _SEV, "help": N_("gravita' minima")},
+              "strumento": {"type": "string", "help": N_("es. bandit")},
               "categoria": {"type": "string",
                             "values": ["security", "dependency", "secret", "supply-chain", "bug", "quality"]},
-              "percorso": {"type": "string", "help": "inizio del percorso, es. src/"},
-              "nuovi": {"type": "boolean", "help": "solo i nuovi rispetto al confronto"},
-              "da_rivedere": {"type": "boolean", "help": "solo gli attivi senza verdetto"},
-              "raggruppa": {"type": "boolean", "help": "un risultato per versione di un pacchetto: gli avvisi della "
-                                                       "stessa dipendenza insieme, con la versione che li chiude"},
+              "percorso": {"type": "string", "help": N_("inizio del percorso, es. src/")},
+              "nuovi": {"type": "boolean", "help": N_("solo i nuovi rispetto al confronto")},
+              "da_rivedere": {"type": "boolean", "help": N_("solo gli attivi senza verdetto")},
+              "raggruppa": {"type": "boolean", "help": N_("un risultato per versione di un pacchetto: gli avvisi della "
+                                                          "stessa dipendenza insieme, con la versione che li chiude")},
           },
           example={"gravita": "medium"}, run=_risultati_elenco, read=True, fields=CAMPI_RISULTATI,
-          notes="nome = strumento/regola percorso:riga. Per tutti i campi: risultati.read; per le domande: tcv py")
-definisci("risultati.read", summary="un risultato con codice attorno, note e percorso dei dati",
-          params={"risultato": _ref("risultato", "id, nome (strumento/regola percorso:riga) o inizio dell'id")},
+          notes=N_("nome = strumento/regola percorso:riga. Per tutti i campi: risultati.read; per le domande: tcv py"))
+definisci("risultati.read", summary=N_("un risultato con codice attorno, note e percorso dei dati"),
+          params={"risultato": _ref("risultato", N_("id, nome (strumento/regola percorso:riga) o inizio dell'id"))},
           example={"risultato": "9e6e6d85"}, run=_risultati_leggi, read=True)
-definisci("risultati.attestato", summary="attestato di verifica da stampare per chi riceve il programma",
-          params={"nome": {"type": "string", "help": "nome del programma da mostrare (default: la cartella)"}},
+definisci("risultati.attestato", summary=N_("attestato di verifica da stampare per chi riceve il programma"),
+          params={"nome": {"type": "string", "help": N_("nome del programma da mostrare (default: la cartella)")}},
           example={"nome": "THE QUANT"}, run=_risultati_attestato,
-          notes=f"scrive {REPORT_DIR}/attestato.html dall'ultima scansione: punteggi, problemi per gravita', strumenti "
-               "con le versioni, impronte SHA-256 di report.json e sbom.cdx.json; si stampa o si salva in PDF")
-definisci("risultati.esporta", summary="riscrive il report dell'ultima scansione in altri formati",
-          params={"formati": {"type": "string", "help": "separati da virgola: html, md, sarif, review, json, "
-                                                            "dashboard, vex (default: html,md)"},
+          notes=N_("scrive tcv-report/attestato.html dall'ultima scansione: punteggi, problemi per gravita', strumenti "
+                   "con le versioni, impronte SHA-256 di report.json e sbom.cdx.json; si stampa o si salva in PDF"))
+definisci("risultati.esporta", summary=N_("riscrive il report dell'ultima scansione in altri formati"),
+          params={"formati": {"type": "string", "help": N_("separati da virgola: html, md, sarif, review, json, "
+                                                               "dashboard, vex (default: html,md)")},
                   "senza_percorsi": {"type": "boolean",
-                                     "help": "da dare ad altri: senza i percorsi assoluti delle cartelle, in "
-                                             f"{REPORT_DIR}/condividi/"}},
+                                     "help": N_("da dare ad altri: senza i percorsi assoluti delle cartelle, in "
+                                                "tcv-report/condividi/")}},
           example={"formati": "md,sarif"}, run=_risultati_esporta,
-          notes=f"scrive in {REPORT_DIR}/; non rifà la scansione. I segreti negli estratti di codice e nei messaggi "
-                "sono gia' coperti in ogni report.")
-definisci("risultati.chiedi", summary="una domanda in italiano sui risultati, con la risposta di Claude",
+          notes=N_("scrive in tcv-report/; non rifà la scansione. I segreti negli estratti di codice e nei messaggi "
+                   "sono gia' coperti in ogni report."))
+definisci("risultati.chiedi", summary=N_("una domanda in italiano sui risultati, con la risposta di Claude"),
           params={"domanda": {"type": "string", "required": True,
-                              "help": "es. quali problemi gravi ci sono nei file di rete?"},
-                  "modello": {"type": "string", "help": "default claude-opus-5-6"},
+                              "help": N_("es. quali problemi gravi ci sono nei file di rete?")},
+                  "modello": {"type": "string", "help": N_("default claude-opus-5-6")},
                   "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
-                             "help": "quanto ragiona il modello (default medium)"},
-                  "stima": {"type": "boolean", "help": "dice quanto costerebbe, senza inviare niente"}},
+                             "help": N_("quanto ragiona il modello (default medium)")},
+                  "stima": {"type": "boolean", "help": N_("dice quanto costerebbe, senza inviare niente")}},
           example={"domanda": "quali problemi gravi ci sono nei file di rete?", "stima": True}, run=_risultati_chiedi,
           read=True,
-          notes="Claude non riceve il report intero: cerca cio' che gli serve con funzioni che girano qui (cerca e "
-               "conta i risultati con dei filtri, legge un risultato, il riassunto, SQL in sola lettura). Ad "
-               "Anthropic vanno la domanda, i messaggi, i percorsi e poche righe di codice attorno ai risultati "
-               "(mai quelle dei segreti, righe con chiavi oscurate). Costa: provare prima con stima=true; con "
-               "--dry-run non chiama l'API. Serve il pacchetto anthropic e ANTHROPIC_API_KEY.")
-definisci("scansioni.esegui", summary="analizza il progetto e salva report, risultati e storico",
+          notes=N_("Claude non riceve il report intero: cerca cio' che gli serve con funzioni che girano qui (cerca e "
+                  "conta i risultati con dei filtri, legge un risultato, il riassunto, SQL in sola lettura). Ad "
+                  "Anthropic vanno la domanda, i messaggi, i percorsi e poche righe di codice attorno ai risultati "
+                  "(mai quelle dei segreti, righe con chiavi oscurate). Costa: provare prima con stima=true; con "
+                  "--dry-run non chiama l'API. Serve il pacchetto anthropic e ANTHROPIC_API_KEY."))
+definisci("scansioni.esegui", summary=N_("analizza il progetto e salva report, risultati e storico"),
           params={
-              "strumenti": {"type": "string", "help": "solo questi, separati da virgola (default: tutti)"},
-              "salta": {"type": "string", "help": "strumenti da saltare, separati da virgola"},
-              "formati": {"type": "string", "help": "oltre a json: html, md, sarif, review, sbom, dashboard "
-                                                     "(default: html)"},
-              "confronta": {"type": "boolean", "help": "confronta con il report precedente: segna nuovi e risolti"},
-              "non_fidato": {"type": "boolean", "help": "salta gli strumenti che eseguono codice del progetto"},
-              "cache": {"type": "boolean", "help": "riusa i risultati se nessun file e' cambiato"},
-              "storico": {"type": "boolean", "help": "registra in .tcv-history.jsonl (default: true)"},
-              "cambiati": {"type": "string", "help": "solo i file cambiati rispetto a questo riferimento Git "
-                                                      "(HEAD = modifiche non committate, origin/main = il ramo)"},
-              "in_stage": {"type": "boolean", "help": "solo i file nell'area di stage (il prossimo commit)"},
-              "verifica_segreti": {"type": "boolean", "help": "trufflehog chiede ai servizi se i segreti trovati "
-                                                              "funzionano ancora (manda loro i segreti)"},
-              "immagini": {"type": "string", "help": "immagini Docker gia' costruite da analizzare con trivy "
-                                                     "image, separate da virgola (serve Docker)"},
+              "strumenti": {"type": "string", "help": N_("solo questi, separati da virgola (default: tutti)")},
+              "salta": {"type": "string", "help": N_("strumenti da saltare, separati da virgola")},
+              "formati": {"type": "string", "help": N_("oltre a json: html, md, sarif, review, sbom, dashboard "
+                                                        "(default: html)")},
+              "confronta": {"type": "boolean", "help": N_("confronta con il report precedente: segna nuovi e risolti")},
+              "non_fidato": {"type": "boolean", "help": N_("salta gli strumenti che eseguono codice del progetto")},
+              "cache": {"type": "boolean", "help": N_("riusa i risultati se nessun file e' cambiato")},
+              "storico": {"type": "boolean", "help": N_("registra in .tcv-history.jsonl (default: true)")},
+              "cambiati": {"type": "string", "help": N_("solo i file cambiati rispetto a questo riferimento Git "
+                                                         "(HEAD = modifiche non committate, origin/main = il ramo)")},
+              "in_stage": {"type": "boolean", "help": N_("solo i file nell'area di stage (il prossimo commit)")},
+              "verifica_segreti": {"type": "boolean", "help": N_("trufflehog chiede ai servizi se i segreti trovati "
+                                                                 "funzionano ancora (manda loro i segreti)")},
+              "immagini": {"type": "string", "help": N_("immagini Docker gia' costruite da analizzare con trivy "
+                                                        "image, separate da virgola (serve Docker)")},
           },
           example={"strumenti": "supplychain,secrets", "confronta": True}, run=_scansioni_esegui,
-          notes="Lancia gli strumenti installati: può durare minuti. Con --dry-run analizza e non scrive niente. "
-               "Nello stesso script $last è la scansione nuova. Con cambiati o in_stage la scansione è "
-               "parziale: i risultati sostituiscono quelli salvati e non entra nello storico. verifica_segreti "
-               "manda i segreti trovati ai servizi per sapere se funzionano ancora: chiedere prima alla persona; "
-               "con non_fidato non si fa. immagini senza Docker: lo strumento trivy-immagini dice che manca.")
-definisci("scansioni.verifica", summary="analizza confrontando con la volta prima e dice cosa guardare e cosa manca",
+          notes=N_("Lancia gli strumenti installati: può durare minuti. Con --dry-run analizza e non scrive niente. "
+                  "Nello stesso script $last è la scansione nuova. Con cambiati o in_stage la scansione è "
+                  "parziale: i risultati sostituiscono quelli salvati e non entra nello storico. verifica_segreti "
+                  "manda i segreti trovati ai servizi per sapere se funzionano ancora: chiedere prima alla persona; "
+                  "con non_fidato non si fa. immagini senza Docker: lo strumento trivy-immagini dice che manca."))
+definisci("scansioni.verifica", summary=N_("analizza confrontando con la volta prima e dice cosa guardare e cosa manca"),
           params={
-              "claude": {"type": "boolean", "help": "fa giudicare a Claude i risultati da rivedere (costa)"},
-              "limite_claude": {"type": "integer", "help": "con claude: risultati al massimo (default 30)"},
-              "non_fidato": {"type": "boolean", "help": "salta gli strumenti che eseguono codice del progetto"},
+              "claude": {"type": "boolean", "help": N_("fa giudicare a Claude i risultati da rivedere (costa)")},
+              "limite_claude": {"type": "integer", "help": N_("con claude: risultati al massimo (default 30)")},
+              "non_fidato": {"type": "boolean", "help": N_("salta gli strumenti che eseguono codice del progetto")},
           },
           example={}, run=_scansioni_verifica,
-          notes="Come scansioni.esegui con confronta=true e i formati html, md e review, piu' gli strumenti utili "
-               "che mancano (si scaricano con strumenti.scarica) e i 10 risultati piu' urgenti in dati.da_guardare.")
-definisci("scansioni.dast", summary="prova dal vivo un sito o un'app web con ZAP baseline (passiva) e mette gli avvisi nel report",
+          notes=N_("Come scansioni.esegui con confronta=true e i formati html, md e review, piu' gli strumenti utili "
+                  "che mancano (si scaricano con strumenti.scarica) e i 10 risultati piu' urgenti in dati.da_guardare."))
+definisci("scansioni.dast", summary=N_("prova dal vivo un sito o un'app web con ZAP baseline (passiva) e mette gli avvisi nel report"),
           params={
               "indirizzo": {"type": "string", "required": True,
-                            "help": "l'indirizzo da provare, es. http://localhost:3000 (solo siti propri)"},
-              "minuti": {"type": "integer", "help": "minuti di visita delle pagine (default 1, da 1 a 60)"},
-              "mostra": {"type": "boolean", "help": "mostra il comando docker che lancerebbe, senza lanciarlo"},
+                            "help": N_("l'indirizzo da provare, es. http://localhost:3000 (solo siti propri)")},
+              "minuti": {"type": "integer", "help": N_("minuti di visita delle pagine (default 1, da 1 a 60)")},
+              "mostra": {"type": "boolean", "help": N_("mostra il comando docker che lancerebbe, senza lanciarlo")},
           },
           example={"indirizzo": "http://localhost:3000", "mostra": True}, run=_scansioni_dast,
-          notes="Serve Docker: ZAP gira nell'immagine ufficiale ghcr.io/zaproxy/zaproxy:stable (scaricata da "
+          notes=N_("Serve Docker: ZAP gira nell'immagine ufficiale ghcr.io/zaproxy/zaproxy:stable (scaricata da "
                "Docker la prima volta); senza Docker il comando lo dice e non fa niente. Visita l'indirizzo e "
                "guarda le risposte senza attaccare; localhost diventa host.docker.internal. Gli avvisi entrano nel "
-               f"report ({REPORT_DIR}/report.json) al posto di quelli di ZAP della volta prima, come strumento zap; "
-               "non entra nello storico. Con --dry-run la scansione si fa ma il report non cambia.")
-definisci("scansioni.fuzz", summary="prova una funzione Python di lettura dati con atheris per N secondi",
+               "report (tcv-report/report.json) al posto di quelli di ZAP della volta prima, come strumento zap; "
+               "non entra nello storico. Con --dry-run la scansione si fa ma il report non cambia."))
+definisci("scansioni.fuzz", summary=N_("prova una funzione Python di lettura dati con atheris per N secondi"),
           params={
               "funzione": {"type": "string", "required": True,
-                           "help": "modulo:funzione, es. mioprogetto.lettore:leggi (riceve un testo o dei byte)"},
-              "secondi": {"type": "integer", "help": "quanto dura la prova (default 60, da 1 a 3600)"},
+                           "help": N_("modulo:funzione, es. mioprogetto.lettore:leggi (riceve un testo o dei byte)")},
+              "secondi": {"type": "integer", "help": N_("quanto dura la prova (default 60, da 1 a 3600)")},
               "ingresso": {"type": "string", "values": ["testo", "bytes"],
-                           "help": "cosa riceve la funzione (default testo)"},
+                           "help": N_("cosa riceve la funzione (default testo)")},
               "eccezioni_attese": {"type": "string",
-                                   "help": "errori previsti per un dato sbagliato, separati da virgola "
-                                           "(default ValueError)"},
-              "mostra": {"type": "boolean", "help": "mostra il comando che lancerebbe, senza lanciarlo"},
+                                   "help": N_("errori previsti per un dato sbagliato, separati da virgola "
+                                              "(default ValueError)")},
+              "mostra": {"type": "boolean", "help": N_("mostra il comando che lancerebbe, senza lanciarlo")},
           },
           example={"funzione": "mioprogetto.lettore:leggi", "secondi": 30, "mostra": True}, run=_scansioni_fuzz,
-          notes="ESEGUE il codice del progetto in un processo separato: mai per un progetto non fidato ([scan] "
+          notes=N_("ESEGUE il codice del progetto in un processo separato: mai per un progetto non fidato ([scan] "
                "untrusted o TCV_UNTRUSTED). atheris non gira su Windows (va lanciato da WSL, Linux o macOS) e va "
                "installato nell'ambiente del progetto (pip install atheris). Un'eccezione non prevista, un dato che "
                "blocca la funzione oltre 10 secondi o le fa usare piu' di 2 GB diventano risultati dello strumento "
-               f"fuzz nel report; il dato che lo riproduce va in {REPORT_DIR}/fuzz/. Non entra nello storico.")
-definisci("scansioni.api", summary="prova un'API in funzione dal suo schema OpenAPI con Schemathesis",
+               "fuzz nel report; il dato che lo riproduce va in tcv-report/fuzz/. Non entra nello storico."))
+definisci("scansioni.api", summary=N_("prova un'API in funzione dal suo schema OpenAPI con Schemathesis"),
           params={
               "schema": {"type": "string", "required": True,
-                         "help": "indirizzo dello schema (es. http://127.0.0.1:8000/openapi.json) o file nel progetto"},
-              "indirizzo": {"type": "string", "help": "indirizzo dell'API; serve se lo schema e' un file"},
-              "esempi": {"type": "integer", "help": "richieste costruite per operazione (default 50, da 1 a 1000)"},
-              "minuti": {"type": "integer", "help": "tempo massimo (default 5, da 1 a 60)"},
-              "remoto": {"type": "boolean", "help": "permette un indirizzo che non e' questo computer"},
+                         "help": N_("indirizzo dello schema (es. http://127.0.0.1:8000/openapi.json) o file nel progetto")},
+              "indirizzo": {"type": "string", "help": N_("indirizzo dell'API; serve se lo schema e' un file")},
+              "esempi": {"type": "integer", "help": N_("richieste costruite per operazione (default 50, da 1 a 1000)")},
+              "minuti": {"type": "integer", "help": N_("tempo massimo (default 5, da 1 a 60)")},
+              "remoto": {"type": "boolean", "help": N_("permette un indirizzo che non e' questo computer")},
               "solo_lettura": {"type": "boolean",
-                               "help": "solo richieste GET: nessuna prova puo' creare, cambiare o cancellare dati"},
-              "mostra": {"type": "boolean", "help": "mostra il comando che lancerebbe, senza lanciarlo"},
+                               "help": N_("solo richieste GET: nessuna prova puo' creare, cambiare o cancellare dati")},
+              "mostra": {"type": "boolean", "help": N_("mostra il comando che lancerebbe, senza lanciarlo")},
           },
           example={"schema": "http://127.0.0.1:8000/openapi.json", "mostra": True}, run=_scansioni_api,
-          notes="L'API deve essere gia' avviata (TCV non la avvia). Le richieste di prova, anche sbagliate apposta, "
-               "possono scrivere o cancellare dati: solo un'app propria in prova; un indirizzo che non e' "
-               "localhost vuole remoto=true. Mai per un progetto non fidato. Serve Schemathesis (pip install "
-               "schemathesis in un ambiente a parte; TCV lo cerca anche in <strumenti>/schemathesis/venv). Errori "
-               "500, risposte fuori schema, stati non documentati e autenticazione ignorata entrano nel report come "
-               "strumento api, al posto di quelli della volta prima. Non entra nello storico.")
-definisci("scansioni.list", summary="le scansioni registrate, dalla piu' vecchia",
+          notes=N_("L'API deve essere gia' avviata (TCV non la avvia). Le richieste di prova, anche sbagliate apposta, "
+                  "possono scrivere o cancellare dati: solo un'app propria in prova; un indirizzo che non e' "
+                  "localhost vuole remoto=true. Mai per un progetto non fidato. Serve Schemathesis (pip install "
+                  "schemathesis in un ambiente a parte; TCV lo cerca anche in <strumenti>/schemathesis/venv). Errori "
+                  "500, risposte fuori schema, stati non documentati e autenticazione ignorata entrano nel report come "
+                  "strumento api, al posto di quelli della volta prima. Non entra nello storico."))
+definisci("scansioni.list", summary=N_("le scansioni registrate, dalla piu' vecchia"),
           params={}, example={}, run=_scansioni_elenco, read=True, fields=CAMPI_SCANSIONI,
-          notes="nome = data della scansione (UTC)")
-definisci("scansioni.read", summary="una scansione registrata: punteggi e conteggi",
-          params={"scansione": _ref("scansione", "id, data (nome) o inizio dell'id")},
+          notes=N_("nome = data della scansione (UTC)"))
+definisci("scansioni.read", summary=N_("una scansione registrata: punteggi e conteggi"),
+          params={"scansione": _ref("scansione", N_("id, data (nome) o inizio dell'id"))},
           example={"scansione": "2026-12-21T09:00:00+00:00"}, run=_scansioni_leggi, read=True)
-definisci("scansioni.grafico", summary="crea il grafico dell'andamento delle scansioni",
-          params={}, example={}, run=_scansioni_grafico, notes=f"scrive {REPORT_DIR}/dashboard.html")
-definisci("verdetti.list", summary="i verdetti della revisione salvati nel progetto",
+definisci("scansioni.grafico", summary=N_("crea il grafico dell'andamento delle scansioni"),
+          params={}, example={}, run=_scansioni_grafico, notes=N_("scrive tcv-report/dashboard.html"))
+definisci("verdetti.list", summary=N_("i verdetti della revisione salvati nel progetto"),
           params={"verdetto": {"type": "string", "values": ["false_positive", "confirmed", "uncertain"]}},
           example={}, run=_verdetti_elenco, read=True, fields=CAMPI_VERDETTI,
-          notes="l'id di un verdetto e' l'id del risultato giudicato")
-definisci("verdetti.read", summary="un verdetto con motivo e correzione",
-          params={"verdetto": _ref("verdetto", "id (quello del risultato), nome o inizio dell'id")},
+          notes=N_("l'id di un verdetto e' l'id del risultato giudicato"))
+definisci("verdetti.read", summary=N_("un verdetto con motivo e correzione"),
+          params={"verdetto": _ref("verdetto", N_("id (quello del risultato), nome o inizio dell'id"))},
           example={"verdetto": "9e6e6d85"}, run=_verdetti_leggi, read=True)
-definisci("verdetti.aggiungi", summary="decide se un risultato e' un problema reale; vale finche' il codice non cambia",
+definisci("verdetti.aggiungi", summary=N_("decide se un risultato e' un problema reale; vale finche' il codice non cambia"),
           params={
-              "risultato": _ref("risultato", "il risultato da giudicare"),
+              "risultato": _ref("risultato", N_("il risultato da giudicare")),
               "verdetto": {"type": "string", "required": True,
                            "values": ["false_positive", "confirmed", "uncertain"]},
-              "motivo": {"type": "string", "required": True, "help": "perché (obbligatorio)"},
-              "gravita": {"type": "string", "values": _SEV, "help": "gravità corretta, se diversa"},
-              "correzione": {"type": "string", "help": "correzione proposta"},
-              "revisore": {"type": "string", "help": "chi ha deciso"},
-              "scade": {"type": "string", "help": "fino a quando vale: una data AAAA-MM-GG o una versione del "
-                                                  "progetto; poi il risultato torna da rivedere"},
+              "motivo": {"type": "string", "required": True, "help": N_("perché (obbligatorio)")},
+              "gravita": {"type": "string", "values": _SEV, "help": N_("gravità corretta, se diversa")},
+              "correzione": {"type": "string", "help": N_("correzione proposta")},
+              "revisore": {"type": "string", "help": N_("chi ha deciso")},
+              "scade": {"type": "string", "help": N_("fino a quando vale: una data AAAA-MM-GG o una versione del "
+                                                     "progetto; poi il risultato torna da rivedere")},
           },
           example={"risultato": "9e6e6d85", "verdetto": "false_positive",
                    "motivo": "la colonna viene da un elenco fisso"},
           run=_verdetti_aggiungi,
-          notes="Un verdetto già presente per lo stesso risultato viene sostituito. Si vede nel report dalla "
-               "scansione successiva.")
-definisci("verdetti.importa", summary="salva i verdetti di un file JSON (formato di review.md)",
+          notes=N_("Un verdetto già presente per lo stesso risultato viene sostituito. Si vede nel report dalla "
+                  "scansione successiva."))
+definisci("verdetti.importa", summary=N_("salva i verdetti di un file JSON (formato di review.md)"),
           params={"file": {"type": "string", "required": True,
-                              "help": "percorso del file, relativo alla cartella da cui si lancia"}},
+                              "help": N_("percorso del file, relativo alla cartella da cui si lancia")}},
           example={"file": "verdetti.json"}, run=_verdetti_importa,
-          notes='Formato: {"reviews": [{"fingerprint", "verdict", "reason", "severity"?, "fix"?}]}')
+          notes=N_('Formato: {"reviews": [{"fingerprint", "verdict", "reason", "severity"?, "fix"?}]}'))
 _PARAMETRI_AI = {
-    "limite": {"type": "integer", "help": "risultati al massimo, dai piu' urgenti (default 30, 0 = tutti)"},
-    "gravita": {"type": "string", "values": _SEV, "help": "gravita' minima (default medium)"},
-    "strumento": {"type": "string", "help": "solo i risultati di questo strumento"},
-    "percorso": {"type": "string", "help": "solo i file che cominciano cosi', es. src/"},
-    "nuovi": {"type": "boolean", "help": "solo i risultati nuovi rispetto alla scansione prima"},
-    "batch": {"type": "boolean", "help": "con la Batch API: meta' prezzo, risposte entro 24 ore (si ritirano "
-                                         "rilanciando il comando)"},
-    "attendi": {"type": "integer", "help": "con batch: minuti massimi da aspettare le risposte (default 0)"},
-    "modello": {"type": "string", "help": "default claude-opus-5-6 (con [ai] fornitore = \"locale\" quello di [ai] "
-                                          "modello)"},
+    "limite": {"type": "integer", "help": N_("risultati al massimo, dai piu' urgenti (default 30, 0 = tutti)")},
+    "gravita": {"type": "string", "values": _SEV, "help": N_("gravita' minima (default medium)")},
+    "strumento": {"type": "string", "help": N_("solo i risultati di questo strumento")},
+    "percorso": {"type": "string", "help": N_("solo i file che cominciano cosi', es. src/")},
+    "nuovi": {"type": "boolean", "help": N_("solo i risultati nuovi rispetto alla scansione prima")},
+    "batch": {"type": "boolean", "help": N_("con la Batch API: meta' prezzo, risposte entro 24 ore (si ritirano "
+                                            "rilanciando il comando)")},
+    "attendi": {"type": "integer", "help": N_("con batch: minuti massimi da aspettare le risposte (default 0)")},
+    "modello": {"type": "string", "help": N_("default claude-opus-5-6 (con [ai] fornitore = \"locale\" quello di [ai] "
+                                             "modello)")},
     "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
-               "help": "quanto ragiona il modello (default high)"},
-    "paralleli": {"type": "integer", "help": "richieste contemporanee senza batch (default 4, 1 col modello locale)"},
-    "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare niente"},
+               "help": N_("quanto ragiona il modello (default high)")},
+    "paralleli": {"type": "integer", "help": N_("richieste contemporanee senza batch (default 4, 1 col modello locale)")},
+    "stima": {"type": "boolean", "help": N_("dice cosa manderebbe e quanto costerebbe, senza inviare niente")},
 }
-_NOTE_AI = ("Manda a Anthropic il codice dei file con risultati da rivedere (righe con segreti oscurate, risultati "
-            "sui segreti esclusi) e costa: provare prima con stima=true. Serve il pacchetto anthropic (pip install "
-            "\"the-code-verifier[ai]\") e ANTHROPIC_API_KEY. Con --dry-run non chiama l'API: dice solo cosa "
-            "manderebbe. Un lotto della Batch API in sospeso (tcv-report/claude-batch.json) si ritira per primo; "
-            "finche' e' in corso non se ne manda un altro. Il verdetto false_positive vale solo se il modello e' "
-            "certo (domanda a parte, falso_positivo=certo); gli altri diventano uncertain. Con [ai] fornitore = "
-            "\"locale\" in .tcv.toml (o TCV_AI_FORNITORE=locale) risponde un modello sul PC (llama-server, "
-            "[ai] indirizzo e modello): niente esce dal computer, costo zero, niente Batch API.")
-definisci("verdetti.automatici", summary="chiede a Claude un verdetto per i risultati ancora da rivedere",
+_NOTE_AI = (N_("Manda a Anthropic il codice dei file con risultati da rivedere (righe con segreti oscurate, risultati "
+               "sui segreti esclusi) e costa: provare prima con stima=true. Serve il pacchetto anthropic (pip install "
+               "\"the-code-verifier[ai]\") e ANTHROPIC_API_KEY. Con --dry-run non chiama l'API: dice solo cosa "
+               "manderebbe. Un lotto della Batch API in sospeso (tcv-report/claude-batch.json) si ritira per primo; "
+               "finche' e' in corso non se ne manda un altro. Il verdetto false_positive vale solo se il modello e' "
+               "certo (domanda a parte, falso_positivo=certo); gli altri diventano uncertain. Con [ai] fornitore = "
+               "\"locale\" in .tcv.toml (o TCV_AI_FORNITORE=locale) risponde un modello sul PC (llama-server, "
+               "[ai] indirizzo e modello): niente esce dal computer, costo zero, niente Batch API."))
+definisci("verdetti.automatici", summary=N_("chiede a Claude un verdetto per i risultati ancora da rivedere"),
           params=_PARAMETRI_AI, example={"limite": 10, "stima": True}, run=_verdetti_automatici, notes=_NOTE_AI)
-definisci("verdetti.triage", summary="fa giudicare a Claude, nel modo piu' economico, i risultati nuovi "
-                                     "dell'ultima scansione",
+definisci("verdetti.triage", summary=N_("fa giudicare a Claude, nel modo piu' economico, i risultati nuovi "
+                                        "dell'ultima scansione"),
           params={k: v for k, v in _PARAMETRI_AI.items() if k not in ("nuovi", "paralleli")},
           example={"stima": True}, run=_verdetti_triage,
-          notes="Per la verifica pianificata, dopo scansioni.esegui confronta=true: come verdetti.automatici con "
-               "nuovi=true e batch=true (default; batch=false per la risposta subito), gravita' minima medium. "
-               "Senza un confronto con la scansione prima contano tutti come nuovi. Da Python: "
-               "tcv.autoreview.triage(cartella). " + _NOTE_AI)
-definisci("verdetti.elimina", summary="toglie un verdetto: il risultato torna da rivedere",
-          params={"verdetto": _ref("verdetto", "il verdetto da togliere")},
+          notes=(N_("Per la verifica pianificata, dopo scansioni.esegui confronta=true: come verdetti.automatici con "
+                  "nuovi=true e batch=true (default; batch=false per la risposta subito), gravita' minima medium. "
+                  "Senza un confronto con la scansione prima contano tutti come nuovi. Da Python: "
+                  "tcv.autoreview.triage(cartella). "), _NOTE_AI))
+definisci("verdetti.elimina", summary=N_("toglie un verdetto: il risultato torna da rivedere"),
+          params={"verdetto": _ref("verdetto", N_("il verdetto da togliere"))},
           example={"verdetto": "9e6e6d85"}, run=_verdetti_elimina, irreversible=True)
-definisci("strumenti.list", summary="gli strumenti di analisi e se sono installati",
+definisci("strumenti.list", summary=N_("gli strumenti di analisi e se sono installati"),
           params={"stato": {"type": "string", "values": ["ok", "missing", "skipped"]}},
           example={"stato": "missing"}, run=_strumenti_elenco, read=True, fields=CAMPI_STRUMENTI)
-definisci("strumenti.read", summary="uno strumento: stato, programma, come installarlo",
-          params={"strumento": _ref("strumento", "nome, es. bandit")},
+definisci("strumenti.read", summary=N_("uno strumento: stato, programma, come installarlo"),
+          params={"strumento": _ref("strumento", N_("nome, es. bandit"))},
           example={"strumento": "supplychain"}, run=_strumenti_leggi, read=True)
-definisci("strumenti.scarica", summary="scarica da GitHub gli strumenti ufficiali e li installa nella cartella di TCV",
+definisci("strumenti.scarica", summary=N_("scarica da GitHub gli strumenti ufficiali e li installa nella cartella di TCV"),
           params={"strumenti": {"type": "string", "required": True,
-                                   "help": "nomi separati da virgola, es. gitleaks,trivy"}},
+                                   "help": N_("nomi separati da virgola, es. gitleaks,trivy")}},
           example={"strumenti": "gitleaks"}, run=_strumenti_scarica,
-          notes="Scarica programmi che poi THE CODE VERIFIER esegue: chiedere prima alla persona. Solo dai "
-               "repository ufficiali, con l'impronta SHA-256 di GitHub controllata; senza permessi di "
-               "amministratore. Con --dry-run scarica e controlla ma non installa.")
-definisci("dipendenze.controlla", summary="controlla un pacchetto prima di installarlo: vulnerabilita' e malware "
-                                         "(OSV), eta' della versione, Scorecard, nomi simili (deps.dev)",
+          notes=N_("Scarica programmi che poi THE CODE VERIFIER esegue: chiedere prima alla persona. Solo dai "
+                  "repository ufficiali, con l'impronta SHA-256 di GitHub controllata; senza permessi di "
+                  "amministratore. Con --dry-run scarica e controlla ma non installa."))
+definisci("dipendenze.controlla", summary=N_("controlla un pacchetto prima di installarlo: vulnerabilita' e malware "
+                                            "(OSV), eta' della versione, Scorecard, nomi simili (deps.dev)"),
           params={"pacchetto": {"type": "string", "required": True,
-                                "help": "ecosistema:nome@versione, es. npm:lodash@4.17.21 o pypi:requests@2.32.3 "
-                                        "(ecosistemi: npm, pypi, cargo, golang, nuget, maven; senza @versione "
-                                        "quella che si installa oggi)"}},
+                                "help": N_("ecosistema:nome@versione, es. npm:lodash@4.17.21 o pypi:requests@2.32.3 "
+                                           "(ecosistemi: npm, pypi, cargo, golang, nuget, maven; senza @versione "
+                                           "quella che si installa oggi)")}},
           example={"pacchetto": "npm:lodash@4.17.21"}, run=_dipendenze_controlla, read=True,
-          notes="Chiede a OSV e a deps.dev, mandando solo il nome del pacchetto e la versione (mai codice o nomi "
-               "del progetto). data.verdetto = no (malevolo, in quarantena) | attenzione | ok, data.motivi = il "
-               "perche'. Le risposte di deps.dev restano nella cache di TCV; OSV si chiede ogni volta. Il controllo "
-               "dei lockfile ritoccati gira invece senza rete nell'hook di commit (strumento supplychain).")
-definisci("ci.mostra", summary="se il progetto ha il controllo di TCV nella CI di GitHub, e di che versione",
+          notes=N_("Chiede a OSV e a deps.dev, mandando solo il nome del pacchetto e la versione (mai codice o nomi "
+                  "del progetto). data.verdetto = no (malevolo, in quarantena) | attenzione | ok, data.motivi = il "
+                  "perche'. Le risposte di deps.dev restano nella cache di TCV; OSV si chiede ogni volta. Il controllo "
+                  "dei lockfile ritoccati gira invece senza rete nell'hook di commit (strumento supplychain)."))
+definisci("ci.mostra", summary=N_("se il progetto ha il controllo di TCV nella CI di GitHub, e di che versione"),
           params={}, example={}, run=_ci_leggi, read=True)
-definisci("ci.installa", summary="mette TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)",
+definisci("ci.installa", summary=N_("mette TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)"),
           params={"fail_on": {"type": "string", "values": ["critical", "high", "medium", "low"],
-                                 "help": "gravita' di sicurezza che fa fallire il job (default: mai)"},
-                  "runner": {"type": "string", "help": "github (default, minuti di GitHub), self-hosted (un PC "
-                                                       "registrato come runner) o etichette separate da virgola"},
-                  "riutilizzabile": {"type": "boolean", "help": "un tcv.yml corto che chiama il workflow "
-                                                                "riutilizzabile di TCV invece dei passi"}},
+                                 "help": N_("gravita' di sicurezza che fa fallire il job (default: mai)")},
+                  "runner": {"type": "string", "help": N_("github (default, minuti di GitHub), self-hosted (un PC "
+                                                          "registrato come runner) o etichette separate da virgola")},
+                  "riutilizzabile": {"type": "boolean", "help": N_("un tcv.yml corto che chiama il workflow "
+                                                                   "riutilizzabile di TCV invece dei passi")}},
           example={}, run=_ci_installa,
-          notes="A ogni push e pull request controlla i file cambiati, ogni lunedi' tutto il progetto. L'azione e' "
-               "bloccata allo SHA della versione di TCV (serve git con accesso al repository di TCV, che e' "
-               "privato: funziona solo nei repository privati dello stesso proprietario). Il file poi va messo "
-               "nel repository con un commit. Sostituisce solo un tcv.yml scritto da TCV.")
-definisci("ci.dependabot", summary="scrive .github/dependabot.yml per gli ecosistemi del progetto",
+          notes=N_("A ogni push e pull request controlla i file cambiati, ogni lunedi' tutto il progetto. L'azione e' "
+                  "bloccata allo SHA della versione di TCV (serve git con accesso al repository di TCV, che e' "
+                  "privato: funziona solo nei repository privati dello stesso proprietario). Il file poi va messo "
+                  "nel repository con un commit. Sostituisce solo un tcv.yml scritto da TCV."))
+definisci("ci.dependabot", summary=N_("scrive .github/dependabot.yml per gli ecosistemi del progetto"),
           params={}, example={}, run=_ci_dependabot,
-          notes="Ogni settimana Dependabot apre pull request con le versioni nuove (minori e correzioni raggruppate). "
-               "Sostituisce solo un dependabot.yml scritto da TCV; poi il file va messo nel repository con un commit.")
-definisci("correzioni.list", summary="le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker, "
-                                         "dipendenze vulnerabili, codice, e quelle degli strumenti (ruff, zizmor...)",
-          params={"regole": {"type": "string", "help": "solo queste, separate da virgola: "
-                                                          + ", ".join(REGOLE_CORREGGIBILI)},
-                  "non_fidato": {"type": "boolean", "help": "progetto non fidato: niente correzioni che eseguono "
-                                                            "codice del progetto (clippy, eslint)"}},
+          notes=N_("Ogni settimana Dependabot apre pull request con le versioni nuove (minori e correzioni raggruppate). "
+                  "Sostituisce solo un dependabot.yml scritto da TCV; poi il file va messo nel repository con un commit."))
+definisci("correzioni.list", summary=N_("le correzioni automatiche possibili: azioni GitHub, requisiti, immagini Docker, "
+                                            "dipendenze vulnerabili, codice, e quelle degli strumenti (ruff, zizmor...)"),
+          params={"regole": {"type": "string", "help": (N_("solo queste, separate da virgola: "),
+                                                         ", ".join(REGOLE_CORREGGIBILI))},
+                  "non_fidato": {"type": "boolean", "help": N_("progetto non fidato: niente correzioni che eseguono "
+                                                               "codice del progetto (clippy, eslint)")}},
           example={}, run=_correzioni_elenco, read=True, fields=CAMPI_CORREZIONI,
-          notes="Interroga GitHub (git ls-remote) e Docker Hub: serve la rete. Le righe che non si possono "
-               "correggere sono elencate dopo la lista come «non corretto». sicura=false: cambia cio' che il codice "
-               "fa in qualche caso, si applica solo per id. Le correzioni degli strumenti (ruff, zizmor, eslint, "
-               "shellcheck, psscriptanalyzer) sono provate in una copia; opengrep e clippy solo chiesti in regole, "
-               "clippy mai con non_fidato.")
-definisci("correzioni.applica", summary="applica le correzioni automatiche ai file del progetto",
-          params={"correzioni": {"type": "string", "help": "tutte (default) o gli id di correzioni.list, "
-                                                               "separati da virgola"},
-                     "regole": {"type": "string", "help": "solo queste regole"},
-                     "non_fidato": {"type": "boolean", "help": "progetto non fidato: niente correzioni che eseguono "
-                                                               "codice del progetto (clippy, eslint)"}},
+          notes=N_("Interroga GitHub (git ls-remote) e Docker Hub: serve la rete. Le righe che non si possono "
+                  "correggere sono elencate dopo la lista come «non corretto». sicura=false: cambia cio' che il codice "
+                  "fa in qualche caso, si applica solo per id. Le correzioni degli strumenti (ruff, zizmor, eslint, "
+                  "shellcheck, psscriptanalyzer) sono provate in una copia; opengrep e clippy solo chiesti in regole, "
+                  "clippy mai con non_fidato."))
+definisci("correzioni.applica", summary=N_("applica le correzioni automatiche ai file del progetto"),
+          params={"correzioni": {"type": "string", "help": N_("tutte (default) o gli id di correzioni.list, "
+                                                                  "separati da virgola")},
+                     "regole": {"type": "string", "help": N_("solo queste regole")},
+                     "non_fidato": {"type": "boolean", "help": N_("progetto non fidato: niente correzioni che eseguono "
+                                                                  "codice del progetto (clippy, eslint)")}},
           example={"correzioni": "tutte"}, run=_correzioni_applica,
-          notes="Modifica i file del progetto (azioni bloccate a uno SHA, versioni fissate, digest delle immagini, "
-               "overrides delle dipendenze vulnerabili): provare prima con --dry-run o correzioni.list. Una riga "
-               "cambiata nel frattempo viene saltata. I comandi che aggiornano i lockfile (pnpm, npm, cargo) non "
-               "si lanciano da qui: sono in dati.comandi e nel testo («da lanciare»); tcv fix --yes li lancia.")
-definisci("correzioni.proponi_ai", summary="fa scrivere a Claude le correzioni dei problemi confermati o gravi e "
-                                             "propone solo quelle che passano la prova",
-          params={"risultati": {"type": "string", "help": "solo questi risultati: id o inizio dell'id, separati da "
-                                                           "virgola (default: confermati, poi critical e high)"},
-                  "limite": {"type": "integer", "help": "problemi al massimo, dai piu' urgenti (default 5)"},
-                  "percorso": {"type": "string", "help": "solo i file che cominciano cosi', es. src/"},
-                  "strumento": {"type": "string", "help": "solo i risultati di questo strumento"},
-                  "collaudi": {"type": "boolean", "help": "lancia i collaudi del progetto nella copia, prima e dopo "
-                                                          "(mai con non_fidato)"},
-                  "non_fidato": {"type": "boolean", "help": "nella prova non esegue codice del progetto"},
-                  "modello": {"type": "string", "help": "default claude-opus-5-6"},
+          notes=N_("Modifica i file del progetto (azioni bloccate a uno SHA, versioni fissate, digest delle immagini, "
+                  "overrides delle dipendenze vulnerabili): provare prima con --dry-run o correzioni.list. Una riga "
+                  "cambiata nel frattempo viene saltata. I comandi che aggiornano i lockfile (pnpm, npm, cargo) non "
+                  "si lanciano da qui: sono in dati.comandi e nel testo («da lanciare»); tcv fix --yes li lancia."))
+definisci("correzioni.proponi_ai", summary=N_("fa scrivere a Claude le correzioni dei problemi confermati o gravi e "
+                                                "propone solo quelle che passano la prova"),
+          params={"risultati": {"type": "string", "help": N_("solo questi risultati: id o inizio dell'id, separati da "
+                                                              "virgola (default: confermati, poi critical e high)")},
+                  "limite": {"type": "integer", "help": N_("problemi al massimo, dai piu' urgenti (default 5)")},
+                  "percorso": {"type": "string", "help": N_("solo i file che cominciano cosi', es. src/")},
+                  "strumento": {"type": "string", "help": N_("solo i risultati di questo strumento")},
+                  "collaudi": {"type": "boolean", "help": N_("lancia i collaudi del progetto nella copia, prima e dopo "
+                                                             "(mai con non_fidato)")},
+                  "non_fidato": {"type": "boolean", "help": N_("nella prova non esegue codice del progetto")},
+                  "modello": {"type": "string", "help": N_("default claude-opus-5-6")},
                   "sforzo": {"type": "string", "values": ["low", "medium", "high", "xhigh", "max"],
-                             "help": "quanto ragiona il modello (default high)"},
-                  "stima": {"type": "boolean", "help": "dice cosa manderebbe e quanto costerebbe, senza inviare"},
-                  "tentativi": {"type": "integer", "help": "richieste al massimo per file: se la prova scarta una "
-                                                           "correzione il motivo torna al modello e si riprova "
-                                                           "(default 3, 1 = nessun nuovo tentativo)"}},
+                             "help": N_("quanto ragiona il modello (default high)")},
+                  "stima": {"type": "boolean", "help": N_("dice cosa manderebbe e quanto costerebbe, senza inviare")},
+                  "tentativi": {"type": "integer", "help": N_("richieste al massimo per file: se la prova scarta una "
+                                                              "correzione il motivo torna al modello e si riprova "
+                                                              "(default 3, 1 = nessun nuovo tentativo)")}},
           example={"limite": 3, "stima": True}, run=_correzioni_proponi_ai,
-          notes="Manda a Anthropic il codice dei file da correggere (righe con segreti oscurate) e costa: provare "
-               "prima con stima=true; con --dry-run non chiama l'API. Ogni correzione si prova in una copia "
-               "provvisoria del progetto (la cartella vera non si tocca): il file si riverifica con gli strumenti "
-               "che avevano segnalato il problema e con quelli di base; passa solo se il problema sparisce, non ne "
-               "compaiono altri e, con collaudi=true o [tests] enabled = true, i collaudi passano. Le proposte "
-               "stanno in tcv-report/correzioni-ai.json e si applicano con correzioni.applica_ai. Segreti e "
-               "dipendenze non si mandano (hanno le loro correzioni). Una correzione che cancella codice (troppe "
-               "righe, funzioni o return tolti) o importa un pacchetto che il progetto non ha si scarta; ogni scarto "
-               "torna al modello col motivo per un nuovo tentativo. Con [ai] fornitore = \"locale\" scrive le "
-               "correzioni un modello sul PC (niente esce dal computer).")
-definisci("correzioni.list_ai", summary="le correzioni di Claude provate e in attesa di conferma",
+          notes=N_("Manda a Anthropic il codice dei file da correggere (righe con segreti oscurate) e costa: provare "
+                  "prima con stima=true; con --dry-run non chiama l'API. Ogni correzione si prova in una copia "
+                  "provvisoria del progetto (la cartella vera non si tocca): il file si riverifica con gli strumenti "
+                  "che avevano segnalato il problema e con quelli di base; passa solo se il problema sparisce, non ne "
+                  "compaiono altri e, con collaudi=true o [tests] enabled = true, i collaudi passano. Le proposte "
+                  "stanno in tcv-report/correzioni-ai.json e si applicano con correzioni.applica_ai. Segreti e "
+                  "dipendenze non si mandano (hanno le loro correzioni). Una correzione che cancella codice (troppe "
+                  "righe, funzioni o return tolti) o importa un pacchetto che il progetto non ha si scarta; ogni scarto "
+                  "torna al modello col motivo per un nuovo tentativo. Con [ai] fornitore = \"locale\" scrive le "
+                  "correzioni un modello sul PC (niente esce dal computer)."))
+definisci("correzioni.list_ai", summary=N_("le correzioni di Claude provate e in attesa di conferma"),
           params={}, example={}, run=_correzioni_elenco_ai, read=True, fields=CAMPI_CORREZIONI_AI,
-          notes="Il diff di ognuna e' in dati[].diff (o in tcv-report/correzioni-ai.json).")
-definisci("correzioni.applica_ai", summary="applica ai file del progetto le correzioni di Claude gia' provate",
-          params={"correzioni": {"type": "string", "help": "tutte (default) o gli id di correzioni.list_ai, "
-                                                           "separati da virgola"}},
+          notes=N_("Il diff di ognuna e' in dati[].diff (o in tcv-report/correzioni-ai.json)."))
+definisci("correzioni.applica_ai", summary=N_("applica ai file del progetto le correzioni di Claude gia' provate"),
+          params={"correzioni": {"type": "string", "help": N_("tutte (default) o gli id di correzioni.list_ai, "
+                                                              "separati da virgola")}},
           example={"correzioni": "tutte"}, run=_correzioni_applica_ai,
-          notes="Una correzione si applica solo se il file e' identico a quando e' stata provata; altrimenti si "
-               "salta (rilanciare correzioni.proponi_ai). Provare prima con --dry-run.")
-definisci("verdetti.condivisi", summary="i falsi positivi imparati da tutti i progetti (stesso strumento, regola e "
-                                              "riga di codice)",
+          notes=N_("Una correzione si applica solo se il file e' identico a quando e' stata provata; altrimenti si "
+                  "salta (rilanciare correzioni.proponi_ai). Provare prima con --dry-run."))
+definisci("verdetti.condivisi", summary=N_("i falsi positivi imparati da tutti i progetti (stesso strumento, regola e "
+                                                 "riga di codice)"),
           params={}, example={}, run=_verdetti_condivisi, read=True, fields=CAMPI_CONDIVISI,
-          notes="Un verdetto false_positive di qualunque progetto insegna lo schema: lo stesso codice negli altri file "
-               "e progetti diventa \"probabile falso positivo\" (un gradino in meno, mai nascosto). I segreti e le "
-               "dipendenze non si imparano. L'elenco sta in verdetti-condivisi.json nella cartella di TCV; per "
-               "dimenticare uno schema si toglie da li'.")
-definisci("progetti.list", summary="i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica",
+          notes=N_("Un verdetto false_positive di qualunque progetto insegna lo schema: lo stesso codice negli altri file "
+                  "e progetti diventa \"probabile falso positivo\" (un gradino in meno, mai nascosto). I segreti e le "
+                  "dipendenze non si imparano. L'elenco sta in verdetti-condivisi.json nella cartella di TCV; per "
+                  "dimenticare uno schema si toglie da li'."))
+definisci("progetti.list", summary=N_("i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica"),
           params={}, example={}, run=_progetti_elenco, read=True, fields=CAMPI_PROGETTI,
-          notes="L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "
-               "gravi = problemi di sicurezza critical o high attivi.")
-definisci("progetti.read", summary="un progetto: dove sta e i numeri della sua ultima verifica",
-          params={"progetto": _ref("progetto", "id, nome o inizio dell'id")},
+          notes=N_("L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "
+                  "gravi = problemi di sicurezza critical o high attivi."))
+definisci("progetti.read", summary=N_("un progetto: dove sta e i numeri della sua ultima verifica"),
+          params={"progetto": _ref("progetto", N_("id, nome o inizio dell'id"))},
           example={"progetto": "THE-QUANT"}, run=_progetti_leggi, read=True,
-          notes="dati = la cartella da dare a --data per i suoi risultati, verdetti e scansioni (per una cartella "
-               "con i report fuori e' nella cartella di TCV; impostazioni e correzioni vogliono invece percorso).")
-definisci("progetti.aggiungi", summary="aggiunge un progetto: una cartella o un repository GitHub",
+          notes=N_("dati = la cartella da dare a --data per i suoi risultati, verdetti e scansioni (per una cartella "
+                  "con i report fuori e' nella cartella di TCV; impostazioni e correzioni vogliono invece percorso)."))
+definisci("progetti.aggiungi", summary=N_("aggiunge un progetto: una cartella o un repository GitHub"),
           params={"sorgente": {"type": "string", "required": True,
-                                  "help": "percorso di una cartella oppure github:proprietario/nome"},
-                     "nome": {"type": "string", "help": "nome da mostrare (default: quello della cartella)"},
-                     "non_fidato": {"type": "boolean", "help": "verificato senza eseguire il suo codice"},
+                                  "help": N_("percorso di una cartella oppure github:proprietario/nome")},
+                     "nome": {"type": "string", "help": N_("nome da mostrare (default: quello della cartella)")},
+                     "non_fidato": {"type": "boolean", "help": N_("verificato senza eseguire il suo codice")},
                      "report_dentro": {"type": "boolean",
-                                       "help": "per una cartella: report e storico nel progetto (default: fuori)"}},
+                                       "help": N_("per una cartella: report e storico nel progetto (default: fuori)")}},
           example={"sorgente": "github:Z0CC0/THE-QUANT"}, run=_progetti_aggiungi,
-          notes="Un repository GitHub viene clonato nella cartella di TCV alla prima verifica, con il git del "
-               "computer e le sue credenziali (partendo da un tuo clone, se c'e'). Per una cartella TCV non scrive "
-               "niente nel progetto: report e storico stanno nella sua cartella (report_dentro=true per il "
-               "contrario). Va bene anche una cartella in rete, come quella del Mac.")
-definisci("progetti.togli", summary="toglie un progetto dall'elenco (i suoi file e i report restano)",
-          params={"progetto": _ref("progetto", "il progetto da togliere")},
+          notes=N_("Un repository GitHub viene clonato nella cartella di TCV alla prima verifica, con il git del "
+                  "computer e le sue credenziali (partendo da un tuo clone, se c'e'). Per una cartella TCV non scrive "
+                  "niente nel progetto: report e storico stanno nella sua cartella (report_dentro=true per il "
+                  "contrario). Va bene anche una cartella in rete, come quella del Mac."))
+definisci("progetti.togli", summary=N_("toglie un progetto dall'elenco (i suoi file e i report restano)"),
+          params={"progetto": _ref("progetto", N_("il progetto da togliere"))},
           example={"progetto": "THE-QUANT"}, run=_progetti_togli)
-definisci("progetti.verifica", summary="verifica tutti i progetti (o uno) e aggiorna il cruscotto",
-          params={"progetto": {"type": "progetto", "help": "solo questo (default: tutti)"},
-                  "tutto": {"type": "boolean", "help": "riverifica anche i progetti invariati"}},
+definisci("progetti.verifica", summary=N_("verifica tutti i progetti (o uno) e aggiorna il cruscotto"),
+          params={"progetto": {"type": "progetto", "help": N_("solo questo (default: tutti)")},
+                  "tutto": {"type": "boolean", "help": N_("riverifica anche i progetti invariati")}},
           example={}, run=_progetti_verifica,
-          notes="Salta i progetti invariati (stesso commit senza modifiche, stessa versione di TCV, verificati da "
-               "meno di 20 ore): tutto=true per rifarli. "
-               "Per ogni progetto: aggiorna il clone se e' su GitHub, analizza confrontando con la volta prima, "
-               "scrive il suo tcv-report/ e lo storico, poi il cruscotto. Lancia gli strumenti: puo' durare "
-               "minuti per progetto. Il cruscotto: dati.cruscotto.")
-definisci("progetti.cruscotto", summary="riscrive il cruscotto HTML dei progetti dai report che ci sono, senza analizzare",
+          notes=N_("Salta i progetti invariati (stesso commit senza modifiche, stessa versione di TCV, verificati da "
+                  "meno di 20 ore): tutto=true per rifarli. "
+                  "Per ogni progetto: aggiorna il clone se e' su GitHub, analizza confrontando con la volta prima, "
+                  "scrive il suo tcv-report/ e lo storico, poi il cruscotto. Lancia gli strumenti: puo' durare "
+                  "minuti per progetto. Il cruscotto: dati.cruscotto."))
+definisci("progetti.cruscotto", summary=N_("riscrive il cruscotto HTML dei progetti dai report che ci sono, senza analizzare"),
           params={}, example={}, run=_progetti_cruscotto)
-definisci("settings.read", summary="le impostazioni del progetto (.tcv.toml) e lo stato dell'hook Git",
+definisci("settings.read", summary=N_("le impostazioni del progetto (.tcv.toml) e lo stato dell'hook Git"),
           params={}, example={}, run=_impostazioni_leggi, read=True)
-definisci("settings.crea", summary="crea .tcv.toml con tutti i valori predefiniti commentati",
-          params={"sovrascrivi": {"type": "boolean", "help": "sostituisce un .tcv.toml esistente"}},
+definisci("settings.crea", summary=N_("crea .tcv.toml con tutti i valori predefiniti commentati"),
+          params={"sovrascrivi": {"type": "boolean", "help": N_("sostituisce un .tcv.toml esistente")}},
           example={"sovrascrivi": True}, run=_impostazioni_crea)
-definisci("settings.cambia", summary="cambia una o piu' impostazioni di .tcv.toml (i commenti restano)",
+definisci("settings.cambia", summary=N_("cambia una o piu' impostazioni di .tcv.toml (i commenti restano)"),
           params={nome: spec for nome, (_s, _k, spec) in IMPOSTAZIONI.items()},
           example={"soglia": "high", "escludi": ["vendor/"]}, run=_impostazioni_cambia,
-          notes="Crea .tcv.toml se manca e i valori sono diversi da quelli predefiniti.")
-definisci("settings.installa_hook", summary="hook Git che blocca i commit con nuovi problemi di sicurezza",
-          params={"soglia": {"type": "string", "values": _SEV, "help": "default: high"},
-                     "forza": {"type": "boolean", "help": "sostituisce un hook pre-commit di altri"}},
+          notes=N_("Crea .tcv.toml se manca e i valori sono diversi da quelli predefiniti."))
+definisci("settings.installa_hook", summary=N_("hook Git che blocca i commit con nuovi problemi di sicurezza"),
+          params={"soglia": {"type": "string", "values": _SEV, "help": N_("default: high")},
+                     "forza": {"type": "boolean", "help": N_("sostituisce un hook pre-commit di altri")}},
           example={"soglia": "high"}, run=_hook_installa,
-          notes="Scrive .git/hooks/pre-commit. Saltarlo una volta: git commit --no-verify")
-definisci("settings.rimuovi_hook", summary="toglie l'hook Git di THE CODE VERIFIER",
+          notes=N_("Scrive .git/hooks/pre-commit. Saltarlo una volta: git commit --no-verify"))
+definisci("settings.rimuovi_hook", summary=N_("toglie l'hook Git di THE CODE VERIFIER"),
           params={}, example={}, run=_hook_rimuovi)
-definisci("soppressioni.list", summary="le soppressioni [[suppress]] di .tcv.toml, con la posizione",
+definisci("soppressioni.list", summary=N_("le soppressioni [[suppress]] di .tcv.toml, con la posizione"),
           params={}, example={}, run=_soppressioni_elenco, read=True, fields=CAMPI_SOPPRESSIONI)
-definisci("soppressioni.aggiungi", summary="nasconde una regola (in un percorso) con il motivo, che resta nel report",
+definisci("soppressioni.aggiungi", summary=N_("nasconde una regola (in un percorso) con il motivo, che resta nel report"),
           params={
-              "regola": {"type": "string", "required": True, "help": "id della regola, es. B608"},
-              "motivo": {"type": "string", "required": True, "help": "perché non è un problema"},
-              "percorso": {"type": "string", "help": "glob relativo al progetto, es. src/db.py"},
-              "strumento": {"type": "string", "help": "solo per questo strumento"},
-              "fino_alla_correzione": {"type": "boolean", "help": "dipendenze: la soppressione decade da sola "
-                                                                 "quando esce una versione corretta"},
+              "regola": {"type": "string", "required": True, "help": N_("id della regola, es. B608")},
+              "motivo": {"type": "string", "required": True, "help": N_("perché non è un problema")},
+              "percorso": {"type": "string", "help": N_("glob relativo al progetto, es. src/db.py")},
+              "strumento": {"type": "string", "help": N_("solo per questo strumento")},
+              "fino_alla_correzione": {"type": "boolean", "help": N_("dipendenze: la soppressione decade da sola "
+                                                                    "quando esce una versione corretta")},
           },
           example={"regola": "B608", "percorso": "src/db.py", "motivo": "colonne da un elenco fisso"},
           run=_soppressioni_aggiungi)
-definisci("soppressioni.elimina", summary="toglie una soppressione da .tcv.toml",
-          params={"posizione": {"type": "integer", "required": True, "help": "da soppressioni.list"}},
+definisci("soppressioni.elimina", summary=N_("toglie una soppressione da .tcv.toml"),
+          params={"posizione": {"type": "integer", "required": True, "help": N_("da soppressioni.list")}},
           example={"posizione": 0}, run=_soppressioni_elimina, irreversible=True)
 
 

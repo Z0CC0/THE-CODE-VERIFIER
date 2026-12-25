@@ -79,6 +79,10 @@ class ResultCache:
         if directory == root or root in directory.parents:
             raise ValueError(tr("[cache].directory deve stare fuori dal progetto analizzato"))
         settings = {"exclude": cfg.exclude, "suppress": len(cfg.suppressions)}
+        if ctx.changed is not None:
+            # Scansione parziale (--files, --changed, --staged): molti strumenti leggono solo ctx.scan_files, e i
+            # loro risultati non valgono per la scansione completa ne' per un altro elenco di file.
+            settings["parziale"] = sorted(ctx.changed)
         return cls(directory, cfg.cache_ttl_hours, project_fingerprint(ctx, settings))
 
     def key(self, tool: str, version: str | None, exe: str, options: dict) -> str:

@@ -440,3 +440,27 @@ def test_ambiente_protetto_si_aggiunge_a_quello_che_c_e():
     assert comando_protetto(["gitleaks", "detect"]) == ["gitleaks", "detect"]
 
 
+# ====================================================================== 14. cache e scansioni parziali
+def _segreto() -> str:
+    return "ghp_" + "k3Jd9QzX2mLp7RtY" + "4vWb8NcF1hGs6Ae0UoIy"  # costruito qui: TCV non lo trova nei suoi collaudi
+
+
+def test_cache_scansione_parziale_poi_completa(tmp_path, monkeypatch):
+    from tcv.engine import scan
+
+    progetto = tmp_path / "p"
+    progetto.mkdir()
+    (progetto / "a.py").write_text(f'TOKEN = "{_segreto()}"\n', encoding="utf-8")
+    (progetto / "b.py").write_text("x = 1\n", encoding="utf-8")
+    (progetto / ".tcv.toml").write_text(f'[cache]\ndirectory = "{(tmp_path / "cache").as_posix()}"\n',
+                                        encoding="utf-8")
+    monkeypatch.setenv("TCV_CACHE", "1")
+
+    def segreti(res):
+        return {f.path for f in res.findings if f.tool == "secrets"}
+    assert segreti(scan(progetto, only=["secrets"], files=["b.py"])) == set()
+    assert segreti(scan(progetto, only=["secrets"])) == {"a.py"}
+    assert segreti(scan(progetto, only=["secrets"], files=["a.py"])) == {"a.py"}
+    assert scan(progetto, only=["secrets"]).cache_hits == 1  # la completa resta in cache
+
+

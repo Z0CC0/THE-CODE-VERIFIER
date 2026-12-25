@@ -545,13 +545,75 @@ class PipAudit(Tool):
         return ctx.touches(self._targets(ctx))
 
     def scan(self, exe, ctx, cfg, workdir):
-        out = []
-        for req in self._targets(ctx):
-            res = run([exe, "-r", req, "-f", "json", "--progress-spinner", "off"], cwd=ctx.root, timeout=cfg.timeout)
+        out, saltate = [], 0
+        for i, req in enumerate(self._targets(ctx)):
+            if cfg.untrusted:
+                # pip-audit con pip installa i requisiti in un ambiente provvisorio: una riga "./cartella" (o un
+                # pacchetto sorgente) esegue il setup.py del progetto. Qui solo le versioni esatte, in una copia
+                # scritta da TCV, senza pip e senza risolvere le dipendenze.
+                righe, scartate = requisiti_esatti(ctx.root, req)
+                saltate += scartate
+                if not righe:
+                    continue
+                copia = workdir / f"requisiti-{i}.txt"
+                copia.write_text("\n".join(righe) + "\n", encoding="utf-8")
+                res = run([exe, "-r", str(copia), "-f", "json", "--progress-spinner", "off", "--no-deps",
+                           "--disable-pip"], cwd=workdir, timeout=cfg.timeout)
+            else:
+                res = run([exe, "-r", req, "-f", "json", "--progress-spinner", "off"], cwd=ctx.root,
+                          timeout=cfg.timeout)
             _check(res)
             start = res.stdout.find("{")
             out += parse_pip_audit(res.stdout[start:] if start >= 0 else "", ctx, req)
-        return out, tr("risolve le dipendenze: richiede rete")
+        if not cfg.untrusted:
+            return out, tr("risolve le dipendenze: richiede rete")
+        nota = tr("progetto non fidato: solo le versioni esatte (==), senza installare nulla")
+        if saltate:
+            nota += tr("; {n} righe non controllate (percorsi, indirizzi, opzioni o versioni non esatte)", n=saltate)
+        return out, nota
+
+
+# Un requisito con la versione esatta: nome[extra]==versione, con eventuali marcatori (; python_version < "3.12").
+_REQ_ESATTO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,\s-]*\])?\s*==\s*"
+                         r"[A-Za-z0-9][A-Za-z0-9.+!_-]*(?:\s*;[^@]*)?$")
+_INCLUDE = re.compile(r"^(?:-r|--requirement|-c|--constraint)(?:\s+|=)(?P<file>\S.*)$")
+
+
+def requisiti_esatti(root: Path, req: str, _visti: set | None = None) -> tuple[list[str], int]:
+    """Le righe di un requirements*.txt che si possono controllare senza installare nulla: solo nome==versione
+    (le opzioni --hash tolte), seguendo -r e -c solo verso file dentro il progetto. Restituisce anche quante righe
+    sono state scartate: percorsi, indirizzi, -e, opzioni come --index-url, versioni non esatte, inclusioni fuori."""
+    visti = set() if _visti is None else _visti
+    radice = Path(root).resolve()
+    percorso = (radice / req).resolve()
+    if percorso in visti or not percorso.is_relative_to(radice) or not percorso.is_file() or len(visti) > 20:
+        return [], 1
+    visti.add(percorso)
+    try:
+        testo = percorso.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return [], 1
+    righe, scartate = [], 0
+    for riga in re.sub(r"\\\r?\n", " ", testo).splitlines():  # le righe che finiscono con \ continuano sotto
+        riga = re.sub(r"(?:^|\s)#.*$", "", riga).strip()
+        if not riga:
+            continue
+        incluso = _INCLUDE.match(riga)
+        if incluso:
+            dentro = (percorso.parent / incluso.group("file").strip()).resolve()
+            if dentro.is_relative_to(radice):
+                altre, perse = requisiti_esatti(radice, dentro.relative_to(radice).as_posix(), visti)
+                righe += altre
+                scartate += perse
+            else:
+                scartate += 1
+            continue
+        requisito = re.split(r"\s--?[A-Za-z]", " " + riga, maxsplit=1)[0].strip()  # via --hash=... e simili
+        if riga.startswith("-") or not _REQ_ESATTO.match(requisito):
+            scartate += 1
+            continue
+        righe.append(requisito)
+    return righe, scartate
 
 
 def parse_pip_audit(text, ctx, req):

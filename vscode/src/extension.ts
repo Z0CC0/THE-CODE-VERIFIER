@@ -282,7 +282,9 @@ async function scansiona(
     canale.appendLine(`[${ora()}] ${mostraComando(imp.comando, args)}`);
     let processo: Processo;
     try {
-      processo = avvia(imp.comando, args, cartella.uri.fsPath);
+      // La cartella di lavoro e' quella provvisoria, mai il progetto (la radice e' gia' un argomento): ne' un
+      // tcv.exe del progetto ne' i suoi moduli Python (con python -m tcv) entrano in gioco.
+      processo = avvia(imp.comando, args, tmp);
     } catch (err) {
       avvisaErrore(`TCV: "${imp.comando}" non parte: ${messaggioDi(err)}`, manuale, true);
       return { stato: "errore" };

@@ -41,6 +41,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 ID = re.compile(r"^[a-z]+\.[a-z_]+$")
 RIGA_COMANDO = re.compile(r"^!?[a-z]+\.[a-z_]+  \S")
@@ -552,8 +553,8 @@ def ufficiale_di_the_command(root: Path, nome: str, timeout: int) -> tuple[list[
 # ------------------------------------------------------------------ tool
 class Guida(Tool):
     name = "guida"
-    description = ("Interno: il programma rispetta il sistema dei comandi (AGENTS.md, lanciatori, commands, "
-                   "describe, stato, errori)?")
+    description = (N_("Interno: il programma rispetta il sistema dei comandi (AGENTS.md, lanciatori, commands, "
+                   "describe, stato, errori)?"))
     builtin = True
     runs_project_code = True  # lancia il comando da terminale del programma
 
@@ -561,7 +562,7 @@ class Guida(Tool):
         agents = ctx.root / "AGENTS.md"
         dichiarato = agents.is_file() and "commands" in agents.read_text(encoding="utf-8", errors="replace")
         if not (dichiarato or lanciatori(ctx.root)):
-            return False, "il progetto non usa il sistema dei comandi (niente AGENTS.md ne' lanciatori)"
+            return False, tr("il progetto non usa il sistema dei comandi (niente AGENTS.md ne' lanciatori)")
         return True, ""
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
@@ -571,7 +572,7 @@ class Guida(Tool):
         if not nome:
             out.append(_f("guida-lanciatori", "2.16: nessun lanciatore <nome>.cmd / <nome>.sh nella radice", None,
                           Severity.MEDIUM))
-            return out, "solo i file: nessun lanciatore da provare"
+            return out, tr("solo i file: nessun lanciatore da provare")
         out += controlla_lanciatori(ctx.root, nome, ctx)
         ufficiale = ufficiale_di_the_command(ctx.root, nome, min(cfg.timeout, 900))
         if ufficiale is not None:
@@ -583,11 +584,11 @@ class Guida(Tool):
             dati.mkdir()
             t = Terminale(ctx.root, nome, dati, min(cfg.timeout, 120))
             if not t.lanciatore.is_file():
-                return out, f"solo i file: manca {t.lanciatore.name}"
+                return out, tr("solo i file: manca {lanciatore}", lanciatore=t.lanciatore.name)
             motore = ""
             if t.motore_cfg:
                 perche = t.avvia_motore()
-                motore = "; motore di prova acceso" if perche is None else f"; motore: {perche}"
+                motore = tr("; motore di prova acceso") if perche is None else tr("; motore: {perche}", perche=perche)
             try:
                 trovati, fatti = controlla_terminale(t)
             except subprocess.SubprocessError as exc:
@@ -598,4 +599,5 @@ class Guida(Tool):
         finally:
             shutil.rmtree(t_dir, ignore_errors=True)
         out += trovati
-        return out, f"programma «{nome}»: {fatti} controlli sul terminale, su dati provvisori{motore}"
+        return out, tr("programma «{nome}»: {fatti} controlli sul terminale, su dati provvisori{motore}",
+                       nome=nome, fatti=fatti, motore=motore)

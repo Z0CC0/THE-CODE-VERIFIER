@@ -20,6 +20,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 _RIGA = re.compile(r"^(?P<file>[^(\n]+)\((?P<riga>\d+),(?P<col>\d+)\): error (?P<codice>TS\d+): (?P<msg>.*)$")
 # errori che vengono da cio' che manca intorno al codice, non dal codice
@@ -62,19 +63,19 @@ def _vuole_installare(root: Path) -> bool:
 
 class Tsc(Tool):
     name = "tsc"
-    description = "TypeScript: il controllo dei tipi del compilatore con il tsconfig.json del progetto"
+    description = N_("TypeScript: il controllo dei tipi del compilatore con il tsconfig.json del progetto")
     executables = ("tsc",)
     license = "Apache-2.0"
-    install = {"any": "tcv setup --only tsc (oppure le dipendenze del progetto, che di solito lo hanno)"}
+    install = {"any": N_("tcv setup --only tsc (oppure le dipendenze del progetto, che di solito lo hanno)")}
 
     def applicable(self, ctx: ProjectContext):
         if not (ctx.root / "tsconfig.json").is_file():
-            return False, "nessun tsconfig.json nella radice del progetto"
+            return False, tr("nessun tsconfig.json nella radice del progetto")
         locale = ctx.root / "node_modules" / ".bin" / ("tsc.cmd" if os.name == "nt" else "tsc")
         self._locale = str(locale) if locale.is_file() else None
         if not (ctx.root / "node_modules").is_dir() and not _vuole_installare(ctx.root):
-            return False, ("servono le dipendenze del progetto (node_modules): installarle (npm ci --ignore-scripts) "
-                           "o mettere [typescript] dipendenze = \"installa\" in .tcv.toml")
+            return False, (tr("servono le dipendenze del progetto (node_modules): installarle (npm ci --ignore-scripts) "
+                           "o mettere [typescript] dipendenze = \"installa\" in .tcv.toml"))
         return True, ""
 
     def executable(self):
@@ -86,14 +87,14 @@ class Tsc(Tool):
         if not moduli.is_dir():
             gestore = _gestore(ctx.root)
             if cfg.untrusted:
-                raise ToolFailure("progetto non fidato: TCV non installa le sue dipendenze")
+                raise ToolFailure(tr("progetto non fidato: TCV non installa le sue dipendenze"))
             if not gestore or not which(gestore[0]):
-                raise ToolFailure(f"nessun lockfile riconosciuto o manca {gestore[0] if gestore else 'npm'}")
+                raise ToolFailure(tr("nessun lockfile riconosciuto o manca {gestore}", gestore=gestore[0] if gestore else "npm"))
             res = run([which(gestore[0]) or gestore[0], *gestore[1]], cwd=ctx.root, timeout=min(cfg.timeout, 1200))
             if res.returncode != 0:
-                raise ToolFailure(f"{gestore[0]} non ha installato le dipendenze: "
-                                  f"{first_line(res.stderr) or first_line(res.stdout)}")
-            nota = f"; dipendenze installate con {gestore[0]} (senza script)"
+                raise ToolFailure(tr("{gestore} non ha installato le dipendenze: {messaggio}", gestore=gestore[0],
+                                     messaggio=first_line(res.stderr) or first_line(res.stdout)))
+            nota = tr("; dipendenze installate con {gestore} (senza script)", gestore=gestore[0])
         locale = moduli / ".bin" / ("tsc.cmd" if os.name == "nt" else "tsc")
         eseguibile = str(locale) if locale.is_file() else exe
         res = run([eseguibile, "-p", "tsconfig.json", "--noEmit", "--pretty", "false"], cwd=ctx.root,

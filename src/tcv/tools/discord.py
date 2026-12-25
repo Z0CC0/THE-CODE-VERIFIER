@@ -28,6 +28,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import JS_EXT, argomenti, costanti_js, js_senza_commenti, leggi, riga
+from tcv.lingua import N_, tr
 
 _DISCORD = re.compile(r"(?:^|\.)(?:discord\.com|discordapp\.com|discord\.gg|discordapp\.net|discord\.media"
                       r"|discordcdn\.com|discord\.new)$", re.I)
@@ -297,13 +298,13 @@ def usa_client_mod(ctx: ProjectContext) -> bool:
 
 class Discord(Tool):
     name = "discord"
-    description = ("Interno: plugin dei client mod di Discord (Vencord, Equicord, BetterDiscord): token letto o mandato "
-                   "fuori, firme dei ladri di account, servizi di raccolta dati, codice scaricato ed eseguito")
+    description = (N_("Interno: plugin dei client mod di Discord (Vencord, Equicord, BetterDiscord): token letto o mandato "
+                   "fuori, firme dei ladri di account, servizi di raccolta dati, codice scaricato ed eseguito"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return usa_client_mod(ctx), "non e' un client mod di Discord ne' un suo plugin"
+        return usa_client_mod(ctx), tr("non e' un client mod di Discord ne' un suo plugin")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.lower().endswith(JS_EXT)])

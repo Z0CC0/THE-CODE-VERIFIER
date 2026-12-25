@@ -24,6 +24,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.complexity import function_spans
+from tcv.lingua import N_, tr
 
 MIN_COMPLESSITA = 10
 # il punto d'ingresso di uno script legge le opzioni e chiama il resto: il rischio sta nelle funzioni che chiama
@@ -104,7 +105,7 @@ def _modulo(rel: str) -> str:
 
 class Copertura(Tool):
     name = "copertura"
-    description = "Interno: file Python con funzioni complesse che nessun collaudo esegue (dai report di copertura) o nomina"
+    description = N_("Interno: file Python con funzioni complesse che nessun collaudo esegue (dai report di copertura) o nomina")
     builtin = True
     cacheable = True
 
@@ -119,11 +120,11 @@ class Copertura(Tool):
 
     def applicable(self, ctx: ProjectContext):
         if not ctx.has_language("python"):
-            return False, "nessun file Python"
+            return False, tr("nessun file Python")
         if self._tests_acceso:
-            return False, "lo fa gia' lo strumento tests, con la copertura misurata ora ([tests] enabled = true)"
+            return False, tr("lo fa gia' lo strumento tests, con la copertura misurata ora ([tests] enabled = true)")
         if not any(ctx.is_test_path(f) and f.endswith(".py") for f in ctx.files):
-            return False, "il progetto non ha collaudi Python: non c'e' niente da incrociare"
+            return False, tr("il progetto non ha collaudi Python: non c'e' niente da incrociare")
         return True, ""
 
     def _copertura(self, ctx: ProjectContext) -> tuple[dict[str, set[int]], dict[str, float], list[str]]:

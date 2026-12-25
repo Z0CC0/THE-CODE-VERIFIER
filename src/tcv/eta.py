@@ -29,6 +29,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Finding, Status
+from tcv.lingua import inglese, tr
 
 SLA_PREDEFINITI = {"critical": 7, "high": 30, "medium": 90, "low": 180}
 GIORNI_SPARITI = 400     # un'impronta sparita da piu' tempo si dimentica
@@ -96,7 +97,8 @@ def _data_del_risultato(f: Finding, v: dict | None, oggi: str, confronto: bool) 
     f.prima_vista = oggi
     if v and v.get("sparito") and confronto and f.status is Status.ACTIVE and f.baseline == "new":
         f.baseline = "tornato"
-        f.notes.append(f"Tornato: c'era dal {v.get('prima') or '?'}, era sparito il {v['sparito']}")
+        f.notes.append(tr("Tornato: c'era dal {prima}, era sparito il {sparito}", prima=v.get("prima") or "?",
+                           sparito=v["sparito"]))
         return 1
     return 0
 
@@ -176,6 +178,13 @@ def frase_sla(scade: str | None, oggi: str | date | None = None) -> str:
     if n is None:
         return ""
     d = _data(scade)
+    if inglese():
+        data_en = d.isoformat() if d else str(scade)
+        if n < 0:
+            return f"past SLA by {-n} day{'' if n == -1 else 's'} (was due {data_en})"
+        if n == 0:
+            return f"due today ({data_en})"
+        return f"due {data_en} (in {n} day{'' if n == 1 else 's'})"
     data_it = d.strftime("%d/%m/%Y") if d else str(scade)
     if n < 0:
         return f"fuori SLA da {-n} giorn{'o' if n == -1 else 'i'} (scadeva il {data_it})"

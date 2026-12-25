@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import re
 
+from tcv.lingua import tr
+
 _VERSION_RE = re.compile(r"^(\d+)\.(\d)\.(\d)$")
 
 
 def parse(version: str) -> tuple[int, int, int]:
     m = _VERSION_RE.match(version.strip())
     if not m:
-        raise ValueError(f"versione non valida: {version!r} (formato atteso X.Y.Z, Y e Z da 0 a 9)")
+        raise ValueError(tr("versione non valida: {versione!r} (formato atteso X.Y.Z, Y e Z da 0 a 9)", versione=version))
     return int(m.group(1)), int(m.group(2)), int(m.group(3))
 
 

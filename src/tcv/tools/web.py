@@ -31,6 +31,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
                                 py_completo, py_kw, py_nome, riga, sorgenti, stringa_js)
+from tcv.lingua import N_, tr
 
 _COOKIE_SENSIBILE = re.compile(r"(?i)sess|token|auth|jwt|sid\b|login|remember|refresh|access|csrf|xsrf|user|account")
 _AUTH = re.compile(r"(?i)auth|login|logged|current_?user|get_?user|require|verify|token|jwt|bearer|permission|role"
@@ -1332,15 +1333,15 @@ _INTERESSA_JS = re.compile(r"express|cors|cookie|jsonwebtoken|redirect|Access-Co
 
 class Web(Tool):
     name = "web"
-    description = ("Interno: server web (Express, Flask, FastAPI, Django): CORS aperto con le credenziali, cookie e "
+    description = (N_("Interno: server web (Express, Flask, FastAPI, Django): CORS aperto con le credenziali, cookie e "
                    "sessioni insicuri, redirect aperti, JWT non verificati o con chiavi nel codice, route che "
                    "modificano dati senza il controllo dell'utente, numeri decimali della richiesta che accettano "
-                   "nan e inf, password e hash restituiti nelle risposte")
+                   "nan e inf, password e hash restituiti nelle risposte"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return bool(file_codice(ctx)), "niente codice Python o JavaScript"
+        return bool(file_codice(ctx)), tr("niente codice Python o JavaScript")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches(file_codice(ctx))

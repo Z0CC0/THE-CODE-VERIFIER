@@ -18,6 +18,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.binari import ESTENSIONI
+from tcv.lingua import N_, tr
 
 MAX_FILE = 10
 # spazio dei nomi di capa -> (regola, gravita', cosa vuol dire). Il primo che combacia vince.
@@ -44,7 +45,7 @@ def parse_capa(text: str, rel: str) -> list[Finding]:
     try:
         data = json.loads(text or "{}")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     gruppi: dict[str, dict] = {}
     for nome, regola in (data.get("rules") or {}).items():
         meta = regola.get("meta") or {}
@@ -90,15 +91,15 @@ def _memoria(file: Path, versione: str) -> Path | None:
 
 class Capa(Tool):
     name = "capa"
-    description = "Programmi compilati: legge il codice macchina e riconosce iniezioni, registrazione dei tasti, " \
-                  "avvio automatico, anti-analisi"
+    description = N_("Programmi compilati: legge il codice macchina e riconosce iniezioni, registrazione dei tasti, " \
+                  "avvio automatico, anti-analisi")
     executables = ("capa",)
     cacheable = True
     license = "Apache-2.0"
     install = {"any": "tcv setup --only capa"}
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith(ESTENSIONI) for f in ctx.files), "nessun programma compilato (.exe, .dll, .so...)"
+        return any(f.lower().endswith(ESTENSIONI) for f in ctx.files), tr("nessun programma compilato (.exe, .dll, .so...)")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.lower().endswith(ESTENSIONI)])

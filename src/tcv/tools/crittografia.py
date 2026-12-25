@@ -29,6 +29,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
                                 py_assegnazioni, py_completo, py_fisso, py_kw, py_nome, riga, sorgenti, stringa_js)
+from tcv.lingua import N_, tr
 
 _SEGRETO = re.compile(r"(?i)(?<![a-z])(?:token(?!iz|s?_?(?:count|len|limit|num|ids?)\b)|secret|passw|pwd|passphrase|otp|"
                       r"nonce|salt|api_?key|csrf|xsrf|session_?(?:id|key|token|secret)|sessid|reset_?(?:code|token|key)|"
@@ -634,14 +635,14 @@ def _uno_per_riga(out: list[Finding]) -> list[Finding]:
 
 class Crittografia(Tool):
     name = "crittografia"
-    description = ("Interno: chiavi e IV scritti nel codice, modalita' ECB, password con hash veloci o senza sale, "
+    description = (N_("Interno: chiavi e IV scritti nel codice, modalita' ECB, password con hash veloci o senza sale, "
                    "random e Math.random per token e segreti, firme e token confrontati con == (Python, "
-                   "JavaScript, TypeScript), controllo dei certificati spento in Node")
+                   "JavaScript, TypeScript), controllo dei certificati spento in Node"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return bool(file_codice(ctx)), "niente codice Python o JavaScript"
+        return bool(file_codice(ctx)), tr("niente codice Python o JavaScript")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches(file_codice(ctx))

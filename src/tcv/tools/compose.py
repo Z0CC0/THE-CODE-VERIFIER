@@ -27,6 +27,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import leggi, pulito_yaml, righe_yaml
+from tcv.lingua import N_, tr
 
 # porte dei database e dei servizi che di solito non hanno una password di serie
 _PORTE_DB = {"5432": "PostgreSQL", "3306": "MySQL", "33060": "MySQL", "27017": "MongoDB", "6379": "Redis",
@@ -191,13 +192,13 @@ def _ambiente(out: list[Finding], rel: str, n: int, servizio: str, chiave: str |
 
 class Compose(Tool):
     name = "compose"
-    description = ("Interno: Docker Compose, contenitori privilegiati, socket di Docker montato, rete o processi "
-                   "dell'host, porte dei database aperte a tutti, protezioni del kernel tolte, password in chiaro")
+    description = (N_("Interno: Docker Compose, contenitori privilegiati, socket di Docker montato, rete o processi "
+                   "dell'host, porte dei database aperte a tutti, protezioni del kernel tolte, password in chiaro"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return bool(ctx.iac.get("compose")), "nessun file Docker Compose"
+        return bool(ctx.iac.get("compose")), tr("nessun file Docker Compose")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches(list(ctx.iac.get("compose", [])))

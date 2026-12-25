@@ -17,6 +17,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 PURE_METHODS = {
     "strip", "lstrip", "rstrip", "replace", "lower", "upper", "title", "capitalize",
@@ -137,12 +138,12 @@ def check_source(source: str) -> list[Risultato]:
 
 class Logic(Tool):
     name = "logic"
-    description = "Interno: errori di logica Python (risultati scartati, float ==, modifiche durante i cicli)"
+    description = N_("Interno: errori di logica Python (risultati scartati, float ==, modifiche durante i cicli)")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx):
-        return ctx.has_language("python"), "nessun file Python"
+        return ctx.has_language("python"), tr("nessun file Python")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out = []

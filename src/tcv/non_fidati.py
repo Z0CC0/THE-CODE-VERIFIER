@@ -18,6 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tcv.config import testo_in_git, tracciato
+from tcv.lingua import tr
+
 
 NOME_VERDETTI = ".tcv-reviews.json"
 
@@ -50,20 +52,20 @@ def verdetti_fidati(root: Path, rif: str | None) -> tuple[dict[str, dict], str]:
         except ValueError:
             testo = None
         if not testo:
-            return {}, f"nessun verdetto nel riferimento {rif}"
+            return {}, tr("nessun verdetto nel riferimento {rif}", rif=rif)
         try:
             data = json.loads(testo)
         except ValueError:
-            return {}, f"{NOME_VERDETTI} del riferimento {rif} non si legge"
+            return {}, tr("{file} del riferimento {rif} non si legge", file=NOME_VERDETTI, rif=rif)
         return ({r["fingerprint"]: r for r in data.get("reviews", []) if isinstance(r, dict) and r.get("fingerprint")}
-                if isinstance(data, dict) else {}), f"i verdetti del riferimento {rif}"
+                if isinstance(data, dict) else {}), tr("i verdetti del riferimento {rif}", rif=rif)
     if (root / NOME_VERDETTI).is_file() and tracciato(root, NOME_VERDETTI) is False:
         try:
-            return load_reviews(root), f"{NOME_VERDETTI} scritto qui (non e' nel repository)"
+            return load_reviews(root), tr("{file} scritto qui (non e' nel repository)", file=NOME_VERDETTI)
         except ValueError:
-            return {}, f"{NOME_VERDETTI} non si legge"
+            return {}, tr("{file} non si legge", file=NOME_VERDETTI)
     if (root / NOME_VERDETTI).is_file():
-        return {}, f"{NOME_VERDETTI} del progetto non usato (e' nel repository)"
+        return {}, tr("{file} del progetto non usato (e' nel repository)", file=NOME_VERDETTI)
     return {}, ""
 
 
@@ -74,7 +76,7 @@ def requisiti_mancanti(runs, richiesti: list[str]) -> list[str]:
     for nome in richiesti:
         r = stato.get(nome)
         if r is None:
-            out.append(f"{nome}: non lanciato")
+            out.append(tr("{nome}: non lanciato", nome=nome))
         elif r.state.value != "ok":
             out.append(f"{nome}: {r.state.value}" + (f" ({r.detail[:120]})" if r.detail else ""))
     return out

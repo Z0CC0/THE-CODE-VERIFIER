@@ -16,6 +16,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 _ALTI = {"privileged-container", "privilege-escalation-container", "host-network", "host-pid", "host-ipc",
          "docker-sock", "sensitive-host-mounts", "writable-host-mount", "cluster-admin-role-binding",
@@ -70,7 +71,7 @@ def parse(testo: str, ctx: ProjectContext) -> list[Finding]:
     try:
         dati = json.loads(testo or "{}")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     chart = sorted({str(PurePosixPath(f).parent) if "/" in f else "" for f in ctx.iac.get("helm", [])},
                    key=len, reverse=True)
     return [_voce(r, ctx, chart) for r in dati.get("Reports") or [] if isinstance(r, dict)]
@@ -78,8 +79,8 @@ def parse(testo: str, ctx: ProjectContext) -> list[Finding]:
 
 class KubeLinter(Tool):
     name = "kube-linter"
-    description = ("Manifest Kubernetes e chart Helm: container privilegiati o come root, rete e processi del "
-                   "nodo condivisi, docker.sock montato, RBAC troppo larghi, segreti nelle variabili, risorse")
+    description = (N_("Manifest Kubernetes e chart Helm: container privilegiati o come root, rete e processi del "
+                   "nodo condivisi, docker.sock montato, RBAC troppo larghi, segreti nelle variabili, risorse"))
     executables = ("kube-linter",)
     version_args = ("version",)
     cacheable = True
@@ -93,7 +94,7 @@ class KubeLinter(Tool):
         return sorted(chart) + manifest
 
     def applicable(self, ctx: ProjectContext):
-        return bool(self._bersagli(ctx)), "nessun manifest Kubernetes ne' chart Helm"
+        return bool(self._bersagli(ctx)), tr("nessun manifest Kubernetes ne' chart Helm")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches(ctx.iac.get("kubernetes", []) + [f for f in ctx.files if any(

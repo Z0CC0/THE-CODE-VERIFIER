@@ -15,6 +15,7 @@ from tcv.deps import Dependency, classify_license, collect, fill_licenses, typos
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.tests_runner import project_python
+from tcv.lingua import N_, tr
 
 ABANDONED_DAYS = 2 * 365
 
@@ -310,12 +311,12 @@ def online_findings(deps: list[Dependency], now: datetime, fetch=_fetch_json) ->
 
 class Dependencies(Tool):
     name = "dependencies"
-    description = "Interno: licenze, nomi sospetti (typosquatting), pacchetti abbandonati o ritirati"
+    description = N_("Interno: licenze, nomi sospetti (typosquatting), pacchetti abbandonati o ritirati")
     builtin = True
 
     def applicable(self, ctx):
         return bool(ctx.lockfiles or ctx.requirement_files or any(
-            f.endswith(("package.json", "go.mod")) for f in ctx.files)), "nessun file di dipendenze"
+            f.endswith(("package.json", "go.mod")) for f in ctx.files)), tr("nessun file di dipendenze")
 
     def relevant(self, ctx):
         from tcv.tools.extra import dependency_files

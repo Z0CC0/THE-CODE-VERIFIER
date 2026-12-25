@@ -18,6 +18,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.complexity import function_spans
+from tcv.lingua import N_, tr
 
 UNTESTED_MIN_COMPLEXITY = 5
 
@@ -38,14 +39,14 @@ def project_python(root: Path, untrusted: bool = False) -> str:
 
 class Tests(Tool):
     name = "tests"
-    description = "Esegue i test del progetto con la copertura (opzionale, [tests] enabled = true)"
+    description = N_("Esegue i test del progetto con la copertura (opzionale, [tests] enabled = true)")
     builtin = True
 
     def applicable(self, ctx: ProjectContext):
         if not self._enabled:
-            return False, "disattivato: abilitare [tests] enabled = true in .tcv.toml"
+            return False, tr("disattivato: abilitare [tests] enabled = true in .tcv.toml")
         if not any(ctx.is_test_path(f) for f in ctx.files):
-            return False, "nessun file di test trovato"
+            return False, tr("nessun file di test trovato")
         return True, ""
 
     _enabled = False
@@ -64,7 +65,7 @@ class Tests(Tool):
         has_cov = run([py, "-c", "import coverage, pytest"], cwd=ctx.root, timeout=60).returncode == 0
         has_pytest = has_cov or run([py, "-c", "import pytest"], cwd=ctx.root, timeout=60).returncode == 0
         if not has_pytest and not cfg.tests_command:
-            raise ToolFailure(f"pytest non installato in {py} (pip install pytest coverage)")
+            raise ToolFailure(tr("pytest non installato in {python} (pip install pytest coverage)", python=py))
         test_cmd = cfg.tests_command or ["pytest", "-q"]
         if test_cmd[0] == "pytest":
             test_cmd = [*test_cmd, "-p", "no:cacheprovider", f"--junitxml={junit}"]
@@ -77,7 +78,7 @@ class Tests(Tool):
             cmd = test_cmd
         res = run(cmd, cwd=ctx.root, timeout=cfg.tests_timeout)
         if res.timed_out:
-            raise ToolFailure(f"i test non sono terminati entro {cfg.tests_timeout} s")
+            raise ToolFailure(tr("i test non sono terminati entro {secondi} s", secondi=cfg.tests_timeout))
         # pytest: 0 ok, 1 failures, 5 no tests collected
         if res.returncode not in (0, 1, 5):
             raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
@@ -104,7 +105,7 @@ def parse_junit(text: str, ctx: ProjectContext) -> list[Finding]:
     try:
         root = ET.fromstring(text)  # tcv: ignore[B314] report JUnit generato in locale da pytest
     except ET.ParseError as exc:
-        raise ToolFailure(f"report JUnit non valido: {exc}") from exc
+        raise ToolFailure(tr("report JUnit non valido: {errore}", errore=exc)) from exc
     out = []
     for case in root.iter("testcase"):
         for kind in ("failure", "error"):

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.lingua import tr
 from tcv.models import Finding, ToolRun, ToolState
 from tcv.runner import first_line, run, which
 
@@ -19,6 +20,17 @@ def current_os() -> str:
     if sys.platform == "darwin":
         return "macos"
     return "linux"
+
+
+class _Descrizione:
+    """La descrizione di uno strumento (testo segnato con N_ nella classe): letta da un'istanza esce nella lingua
+    in uso. Un'istanza che ne assegna una sua (plugin, strumenti esterni) la tiene cosi' com'e'."""
+
+    def __init__(self, testo: str):
+        self.testo = testo
+
+    def __get__(self, obj, cls=None):
+        return self.testo if obj is None else tr(self.testo)
 
 
 class Tool(ABC):
@@ -42,13 +54,18 @@ class Tool(ABC):
     # Programs the tool needs to run (golangci-lint calls go, phpstan is a PHP script, PMD runs on Java).
     needs: tuple[str, ...] = ()
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if isinstance(cls.__dict__.get("description"), str):
+            cls.description = _Descrizione(cls.__dict__["description"])
+
     def executable(self) -> str | None:
         if self.builtin:
             return sys.executable
         return which(*self.executables)
 
     def install_hint(self) -> str:
-        return self.install.get(current_os()) or self.install.get("any", "")
+        return tr(self.install.get(current_os()) or self.install.get("any", ""))
 
     def version(self, exe: str) -> str | None:
         if self.builtin:
@@ -58,12 +75,12 @@ class Tool(ABC):
 
     def availability(self) -> tuple[ToolState, str]:
         if current_os() in self.unsupported_os:
-            return ToolState.SKIPPED, f"non supportato su {current_os()}"
+            return ToolState.SKIPPED, tr("non supportato su {sistema}", sistema=current_os())
         if self.executable() is None:
             return ToolState.MISSING, self.install_hint()
         manca = [n for n in self.needs if not which(n)]
         if manca:
-            return ToolState.MISSING, f"c'e' ma per funzionare serve {', '.join(manca)}"
+            return ToolState.MISSING, tr("c'e' ma per funzionare serve {programmi}", programmi=", ".join(manca))
         return ToolState.OK, ""
 
     def applicable(self, ctx: ProjectContext) -> tuple[bool, str]:
@@ -92,16 +109,16 @@ class Tool(ABC):
 
     def execute(self, ctx: ProjectContext, cfg: Config, workdir: Path, cache=None) -> ToolRun:
         if self.name in cfg.disable:
-            return ToolRun(self.name, ToolState.SKIPPED, "disattivato in .tcv.toml")
+            return ToolRun(self.name, ToolState.SKIPPED, tr("disattivato in .tcv.toml"))
         if cfg.untrusted and self.runs_project_code:
             return ToolRun(self.name, ToolState.SKIPPED,
-                           "progetto non fidato: questo strumento esegue codice del progetto")
+                           tr("progetto non fidato: questo strumento esegue codice del progetto"))
         ok, reason = self.applicable(ctx)
         if ok and ctx.changed is not None and not self.relevant(ctx):
-            ok, reason = False, "nessun file cambiato che lo riguardi"
+            ok, reason = False, tr("nessun file cambiato che lo riguardi")
         if not ok:
-            if ctx.changed is not None and reason and "cambiat" not in reason:
-                reason += " tra i file cambiati"
+            if ctx.changed is not None and reason and "cambiat" not in reason and "changed" not in reason:
+                reason += tr(" tra i file cambiati")
             return ToolRun(self.name, ToolState.SKIPPED, reason)
         state, detail = self.availability()
         if state is not ToolState.OK:
@@ -118,7 +135,7 @@ class Tool(ABC):
             hit = cache.get(key)
             if hit is not None:
                 findings, detail = hit
-                return ToolRun(self.name, ToolState.OK, _join(detail, "dalla cache"), findings,
+                return ToolRun(self.name, ToolState.OK, _join(detail, tr("dalla cache")), findings,
                                time.monotonic() - start, version)
         try:
             findings, detail = self.scan(exe, ctx, cfg, workdir)
@@ -126,9 +143,9 @@ class Tool(ABC):
         except ToolFailure as exc:
             findings, detail, state = [], str(exc), ToolState.FAILED
         except ValueError as exc:  # invalid setting for this tool
-            findings, detail, state = [], f"configurazione non valida: {exc}", ToolState.FAILED
+            findings, detail, state = [], tr("configurazione non valida: {errore}", errore=exc), ToolState.FAILED
         except Exception as exc:  # adapter bug: report it, never crash the scan
-            findings, detail, state = [], f"errore interno dell'adattatore: {exc!r}", ToolState.FAILED
+            findings, detail, state = [], tr("errore interno dell'adattatore: {errore!r}", errore=exc), ToolState.FAILED
         if key is not None and state is ToolState.OK:
             cache.put(key, findings, detail)
         return ToolRun(

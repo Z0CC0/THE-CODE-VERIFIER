@@ -17,6 +17,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import chiesti, first_line, run
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import N_, tr
 
 _DOCUMENTI = (".md", ".markdown")
 _MANCANTE = ("file not found", "cannot find file")
@@ -44,18 +45,18 @@ def _destinazione(url: str, ctx: ProjectContext) -> str:
 
 class Lychee(Tool):
     name = "lychee"
-    description = ("Link rotti nella documentazione Markdown: file e ancore locali, senza rete (con [links] "
-                   "online = true anche gli indirizzi internet)")
+    description = (N_("Link rotti nella documentazione Markdown: file e ancore locali, senza rete (con [links] "
+                   "online = true anche gli indirizzi internet)"))
     executables = ("lychee",)
     cacheable = True
     license = "Apache-2.0 / MIT"
-    install = {"any": "tcv setup --only lychee (scaricato da GitHub con l'impronta controllata)"}
+    install = {"any": N_("tcv setup --only lychee (scaricato da GitHub con l'impronta controllata)")}
 
     def cache_options(self, cfg: Config) -> dict:
         return {"online": cfg.links_online and not cfg.untrusted}
 
     def applicable(self, ctx: ProjectContext):
-        return bool(documenti(ctx)), "nessun file Markdown"
+        return bool(documenti(ctx)), tr("nessun file Markdown")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         online = cfg.links_online and not cfg.untrusted
@@ -93,7 +94,7 @@ def parse_lychee(testo: str, ctx: ProjectContext) -> list[Finding]:
     try:
         dati = json.loads(testo or "{}")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     # error_map dalla 0.15; prima fail_map
     for sorgente, voci in {**(dati.get("fail_map") or {}), **(dati.get("error_map") or {})}.items():

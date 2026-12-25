@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from tcv.context import ProjectContext
+from tcv.lingua import tr
+
 from tcv.runner import run
 
 
@@ -201,7 +203,7 @@ def fill_licenses(deps: list[Dependency], ctx: ProjectContext, python: str) -> l
     if py:
         missing = _licenze_python(py, ctx, python)
         if missing:
-            notes.append(f"{missing} pacchetti Python non installati in {python}: licenza sconosciuta")
+            notes.append(tr("{n} pacchetti Python non installati in {python}: licenza sconosciuta", n=missing, python=python))
     nm = ctx.root / "node_modules"
     for d in deps:
         if d.ecosystem == "npm" and not d.licenses and nm.is_dir():

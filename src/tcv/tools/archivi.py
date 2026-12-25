@@ -28,6 +28,7 @@ from tcv.config import Config
 from tcv.context import LOCKFILES, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 MAX_ARCHIVI = 200
 MAX_PROGRAMMI_APP = 20       # programmi letti dentro un .apk o un .ipa
@@ -243,13 +244,13 @@ def _ipa(rel: str, plist: tuple[str, bytes] | None, programmi: list[tuple[str, b
 # --------------------------------------------------------------- strumento
 class Archivi(Tool):
     name = "archivi"
-    description = ("Interno: archivi nel progetto (zip, jar, war, tar.gz) e app .apk/.ipa aperti in memoria: "
-                   "percorsi che escono dalla cartella, programmi e segreti dentro, manifest Android, Info.plist")
+    description = (N_("Interno: archivi nel progetto (zip, jar, war, tar.gz) e app .apk/.ipa aperti in memoria: "
+                   "percorsi che escono dalla cartella, programmi e segreti dentro, manifest Android, Info.plist"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(archivi.e_archivio(f) for f in ctx.files), "nessun archivio (.zip, .jar, .tar.gz, .apk, .ipa...)"
+        return any(archivi.e_archivio(f) for f in ctx.files), tr("nessun archivio (.zip, .jar, .tar.gz, .apk, .ipa...)")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if archivi.e_archivio(f)])

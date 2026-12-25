@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Iterator
 
+from tcv.lingua import tr
+
 MAX_ARCHIVIO = 200 * 1024 * 1024     # un archivio piu' grande non si apre
 MAX_VOCE = 20 * 1024 * 1024          # byte letti di ogni voce
 MAX_VOCI = 10_000                    # voci lette, in tutto
@@ -62,7 +64,7 @@ def voci(dati: bytes, nome: str, stato: Lettura | None = None, profondita: int =
 
 def _voci(dati: bytes, nome: str, prefisso: str, profondita: int, stato: Lettura) -> Iterator[Voce]:
     if len(dati) > MAX_ARCHIVIO:
-        stato.limite = stato.limite or f"{prefisso or nome}: archivio oltre {MAX_ARCHIVIO // 2**20} MB"
+        stato.limite = stato.limite or tr("{nome}: archivio oltre {mb} MB", nome=prefisso or nome, mb=MAX_ARCHIVIO // 2**20)
         return
     basso = nome.lower()
     leggi = _zip if basso.endswith(ZIP) or (not basso.endswith(TAR) and dati[:4] == b"PK\x03\x04") else _tar
@@ -74,7 +76,8 @@ def _voci(dati: bytes, nome: str, prefisso: str, profondita: int, stato: Lettura
     except (zipfile.BadZipFile, tarfile.TarError, EOFError, OSError, ValueError, RuntimeError,
             NotImplementedError, KeyError, IndexError) as exc:
         stato.errore = stato.errore or (
-            f"{prefisso or nome}: archivio non leggibile ({exc.__class__.__name__}: {exc})")[:300]
+            tr("{nome}: archivio non leggibile ({tipo}: {errore})", nome=prefisso or nome, tipo=exc.__class__.__name__,
+               errore=exc))[:300]
 
 
 def _conta(stato: Lettura, dimensione: int) -> bool:

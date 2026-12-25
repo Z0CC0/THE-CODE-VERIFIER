@@ -10,6 +10,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_
 
 _REQ_SKIP = re.compile(r"^\s*(#|-r|-c|--|-e|$)")
 _PINNED = re.compile(r"===?\s*[\w.*+!-]+")
@@ -34,8 +35,8 @@ _LOCK_FOR = {
 
 class SupplyChain(Tool):
     name = "supplychain"
-    description = ("Controlli interni: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker "
-                   "non bloccate")
+    description = (N_("Controlli interni: versioni non fissate, lockfile mancanti, azioni CI e immagini Docker "
+                   "non bloccate"))
     builtin = True
     cacheable = True
 

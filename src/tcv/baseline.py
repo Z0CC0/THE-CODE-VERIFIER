@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tcv.lingua import tr
 from tcv.models import Finding, Status
 
 
@@ -32,9 +33,9 @@ def load_report(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"baseline non leggibile ({path}): {exc}") from exc
+        raise ValueError(tr("baseline non leggibile ({percorso}): {errore}", percorso=path, errore=exc)) from exc
     if "findings" not in data:
-        raise ValueError(f"{path} non e' un report di THE CODE VERIFIER")
+        raise ValueError(tr("{percorso} non e' un report di THE CODE VERIFIER", percorso=path))
     return data
 
 

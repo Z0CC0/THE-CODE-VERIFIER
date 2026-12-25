@@ -20,6 +20,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import argomenti, file_codice, js_senza_commenti, riga, sorgenti
+from tcv.lingua import N_, tr
 
 _SENSIBILE = re.compile(r"(?:^|_)(?:password|passwd|pwd|passphrase|secret|api_?key|access_token|refresh_token|"
                         r"auth_token|id_token|api_token|bearer_token|session_token|csrf_token|jwt|private_key|"
@@ -192,13 +193,13 @@ def analizza_js(rel: str, testo: str) -> list[Finding]:
 
 class Log(Tool):
     name = "log"
-    description = ("Interno: password, token, chiavi e numeri di carta scritti nei log (Python e JavaScript), "
-                   "intestazioni intere delle richieste nei log")
+    description = (N_("Interno: password, token, chiavi e numeri di carta scritti nei log (Python e JavaScript), "
+                   "intestazioni intere delle richieste nei log"))
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return bool(file_codice(ctx)), "nessun file Python o JavaScript/TypeScript"
+        return bool(file_codice(ctx)), tr("nessun file Python o JavaScript/TypeScript")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out: list[Finding] = []

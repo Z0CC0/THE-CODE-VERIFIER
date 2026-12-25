@@ -20,6 +20,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 # DLL di sistema: Windows le prende da System32 (KnownDLLs o cartella di sistema), il nome da solo va bene
 SISTEMA = {
@@ -93,12 +94,12 @@ def analizza(rel: str, testo: str) -> list[Finding]:
 
 class CSharp(Tool):
     name = "csharp"
-    description = "Interno: C# senza compilare, deserializzazione, certificati, SQL, DLL per nome, async void, catch vuoti"
+    description = N_("Interno: C# senza compilare, deserializzazione, certificati, SQL, DLL per nome, async void, catch vuoti")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith(".cs") for f in ctx.files), "nessun file C#"
+        return any(f.lower().endswith(".cs") for f in ctx.files), tr("nessun file C#")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if f.lower().endswith(".cs")])

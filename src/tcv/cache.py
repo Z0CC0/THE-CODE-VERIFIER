@@ -23,6 +23,8 @@ from pathlib import Path
 
 from tcv import __version__
 from tcv.context import ProjectContext
+from tcv.lingua import tr
+
 from tcv.models import Finding
 
 SCHEMA = 1
@@ -75,7 +77,7 @@ class ResultCache:
         directory = directory.resolve()
         root = ctx.root.resolve()
         if directory == root or root in directory.parents:
-            raise ValueError("[cache].directory deve stare fuori dal progetto analizzato")
+            raise ValueError(tr("[cache].directory deve stare fuori dal progetto analizzato"))
         settings = {"exclude": cfg.exclude, "suppress": len(cfg.suppressions)}
         return cls(directory, cfg.cache_ttl_hours, project_fingerprint(ctx, settings))
 

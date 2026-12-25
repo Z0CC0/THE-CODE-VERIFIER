@@ -19,6 +19,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
+from tcv.lingua import N_, tr
 
 
 def _load_json(text: str, default):
@@ -28,7 +29,7 @@ def _load_json(text: str, default):
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
 
 
 def _why(res) -> str:
@@ -61,14 +62,14 @@ def dependency_files(ctx) -> list[str]:
 # --------------------------------------------------------------- shellcheck
 class ShellCheck(Tool):
     name = "shellcheck"
-    description = "Script sh/bash: errori e problemi di quoting"
+    description = N_("Script sh/bash: errori e problemi di quoting")
     executables = ("shellcheck",)
     cacheable = True
     install = {"windows": "winget install koalaman.shellcheck", "macos": "brew install shellcheck",
                "linux": "apt install shellcheck"}
 
     def applicable(self, ctx):
-        return bool(self._targets(ctx)), "nessuno script shell"
+        return bool(self._targets(ctx)), tr("nessuno script shell")
 
     def _targets(self, ctx):
         return _files(ctx, lambda f: f.endswith((".sh", ".bash")))
@@ -108,17 +109,17 @@ def parse_shellcheck(text, ctx):
 # ----------------------------------------------------------------- hadolint
 class Hadolint(Tool):
     name = "hadolint"
-    description = "Dockerfile: buone pratiche e sicurezza"
+    description = N_("Dockerfile: buone pratiche e sicurezza")
     executables = ("hadolint",)
     cacheable = True
     install = {"windows": "winget install hadolint.hadolint", "macos": "brew install hadolint",
-               "linux": "binario da https://github.com/hadolint/hadolint/releases"}
+               "linux": N_("binario da https://github.com/hadolint/hadolint/releases")}
 
     def _targets(self, ctx):
         return _files(ctx, lambda f: PurePosixPath(f).name == "Dockerfile" or f.endswith(".Dockerfile"))
 
     def applicable(self, ctx):
-        return bool(self._targets(ctx)), "nessun Dockerfile"
+        return bool(self._targets(ctx)), tr("nessun Dockerfile")
 
     def scan(self, exe, ctx, cfg, workdir):
         res = run([exe, "-f", "json", "--no-fail", *self._targets(ctx)], cwd=ctx.root)
@@ -141,7 +142,7 @@ _IAC_EXT = (".tf", ".tfvars", ".yaml", ".yml", ".json", ".bicep")
 
 class Checkov(Tool):
     name = "checkov"
-    description = "Infrastruttura come codice: Terraform, Kubernetes, Docker, CI"
+    description = N_("Infrastruttura come codice: Terraform, Kubernetes, Docker, CI")
     executables = ("checkov",)
     install = {"any": "pip install checkov"}
 
@@ -162,7 +163,7 @@ class Checkov(Tool):
 
     def applicable(self, ctx):
         iac = ctx.iac or [f for f in ctx.files if "k8s" in f or "helm" in f]
-        return bool(iac), "nessun file di infrastruttura"
+        return bool(iac), tr("nessun file di infrastruttura")
 
     def relevant(self, ctx):
         return ctx.touches([f for files in ctx.iac.values() for f in files]) or bool(
@@ -196,13 +197,13 @@ def parse_checkov(text, ctx):
 # -------------------------------------------------------------- osv-scanner
 class OsvScanner(Tool):
     name = "osv-scanner"
-    description = "Vulnerabilita' note nelle dipendenze (database OSV di Google)"
+    description = N_("Vulnerabilita' note nelle dipendenze (database OSV di Google)")
     executables = ("osv-scanner",)
     install = {"windows": "winget install Google.OSVScanner", "macos": "brew install osv-scanner",
-               "linux": "binario da https://github.com/google/osv-scanner/releases"}
+               "linux": N_("binario da https://github.com/google/osv-scanner/releases")}
 
     def applicable(self, ctx):
-        return bool(ctx.lockfiles or ctx.requirement_files), "nessun file di dipendenze"
+        return bool(ctx.lockfiles or ctx.requirement_files), tr("nessun file di dipendenze")
 
     def relevant(self, ctx):
         return ctx.touches(dependency_files(ctx))
@@ -503,7 +504,7 @@ def _osv_pacchetto(pkg: dict, path, ctx, dirette: dict) -> list[Finding]:
 # ---------------------------------------------------------------- pip-audit
 class PipAudit(Tool):
     name = "pip-audit"
-    description = "Vulnerabilita' note nei pacchetti Python (database PyPA)"
+    description = N_("Vulnerabilita' note nei pacchetti Python (database PyPA)")
     executables = ("pip-audit",)
     install = {"any": "pip install pip-audit"}
 
@@ -512,7 +513,7 @@ class PipAudit(Tool):
                 if PurePosixPath(r).name.startswith("requirements") and r.endswith(".txt")]
 
     def applicable(self, ctx):
-        return bool(self._targets(ctx)), "nessun requirements*.txt"
+        return bool(self._targets(ctx)), tr("nessun requirements*.txt")
 
     def relevant(self, ctx):
         return ctx.touches(self._targets(ctx))
@@ -524,7 +525,7 @@ class PipAudit(Tool):
             _check(res)
             start = res.stdout.find("{")
             out += parse_pip_audit(res.stdout[start:] if start >= 0 else "", ctx, req)
-        return out, "risolve le dipendenze: richiede rete"
+        return out, tr("risolve le dipendenze: richiede rete")
 
 
 def parse_pip_audit(text, ctx, req):
@@ -620,10 +621,10 @@ def _eslint_ts() -> tuple[str, Path] | None:
 
 class ESLint(Tool):
     name = "eslint"
-    description = ("JavaScript/TypeScript: con la configurazione ESLint del progetto, o con le regole di difetti "
-                   "di TCV se il progetto non ne ha una (o non e' fidato)")
+    description = (N_("JavaScript/TypeScript: con la configurazione ESLint del progetto, o con le regole di difetti "
+                   "di TCV se il progetto non ne ha una (o non e' fidato)"))
     executables = ("eslint",)
-    install = {"any": "tcv setup --only eslint (npm install --global eslint), oppure nel progetto"}
+    install = {"any": N_("tcv setup --only eslint (npm install --global eslint), oppure nel progetto")}
     # La configurazione del progetto e' codice del progetto: con --untrusted si usa quella di TCV (scan).
 
     def executable(self):
@@ -635,11 +636,11 @@ class ESLint(Tool):
 
     def applicable(self, ctx):
         if not (ctx.has_language("javascript") or ctx.has_language("typescript")):
-            return False, "nessun file JS/TS"
+            return False, tr("nessun file JS/TS")
         self._propria = any((ctx.root / c).exists() for c in _ESLINT_CONFIGS)
         if not self._propria and not any(f.lower().endswith(_JS_PURO) for f in ctx.files) and not _eslint_ts():
-            return False, ("solo TypeScript e nessuna configurazione ESLint: tcv setup --only eslint installa "
-                           "typescript-eslint per le regole di TCV")
+            return False, (tr("solo TypeScript e nessuna configurazione ESLint: tcv setup --only eslint installa "
+                           "typescript-eslint per le regole di TCV"))
         local = ctx.root / "node_modules" / ".bin" / "eslint"
         for cand in (local, local.with_suffix(".cmd")):
             if cand.exists():
@@ -668,8 +669,8 @@ class ESLint(Tool):
 def _eslint_almeno_9(eseguibile: str) -> None:
     versione = run([eseguibile, "--version"], timeout=60).stdout.strip().lstrip("v")
     if versione[:1].isdigit() and int(versione.split(".")[0]) < 9:
-        raise ToolFailure(f"le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): "
-                          "npm install --global eslint@latest")
+        raise ToolFailure(tr("le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): "
+                             "npm install --global eslint@latest", versione=versione))
 
 
 def _eslint_comando_tcv(eseguibile: str, config: Path, exclude: list[str]) -> list[str]:
@@ -717,7 +718,7 @@ def _cppcheck_works(exe: str) -> bool:
 
 class Cppcheck(Tool):
     name = "cppcheck"
-    description = "C/C++: comportamenti indefiniti, errori di memoria"
+    description = N_("C/C++: comportamenti indefiniti, errori di memoria")
     executables = ("cppcheck",)
     cacheable = True
     install = {"windows": "winget install Cppcheck.Cppcheck", "macos": "brew install cppcheck",
@@ -734,7 +735,7 @@ class Cppcheck(Tool):
         return next((c for c in candidates if c and _cppcheck_works(c)), None)
 
     def applicable(self, ctx):
-        return ctx.has_language("c") or ctx.has_language("cpp"), "nessun file C/C++"
+        return ctx.has_language("c") or ctx.has_language("cpp"), tr("nessun file C/C++")
 
     def scan(self, exe, ctx, cfg, workdir):
         cmd = [exe, "--enable=warning,portability,performance", "--xml", "--xml-version=2",
@@ -758,7 +759,7 @@ def parse_cppcheck(xml_text, ctx):
         # tcv: ignore[B314] XML generato da cppcheck sul computer locale, non ricevuto dall'esterno
         root = ET.fromstring(xml_text[start:])
     except ET.ParseError as exc:
-        raise ToolFailure(f"output XML non valido: {exc}") from exc
+        raise ToolFailure(tr("output XML non valido: {errore}", errore=exc)) from exc
     out = []
     for err in root.iter("error"):
         if err.get("severity") == "information":
@@ -778,14 +779,14 @@ def parse_cppcheck(xml_text, ctx):
 # ------------------------------------------------------------ golangci-lint
 class GolangciLint(Tool):
     name = "golangci-lint"
-    description = "Go: linter standard + gosec per la sicurezza"
+    description = N_("Go: linter standard + gosec per la sicurezza")
     executables = ("golangci-lint",)
     needs = ("go",)
     install = {"windows": "winget install GolangCI.golangci-lint", "macos": "brew install golangci-lint",
                "linux": "https://golangci-lint.run/welcome/install/"}
 
     def applicable(self, ctx):
-        return any(PurePosixPath(f).name == "go.mod" for f in ctx.files), "nessun go.mod"
+        return any(PurePosixPath(f).name == "go.mod" for f in ctx.files), tr("nessun go.mod")
 
     def relevant(self, ctx):
         return ctx.has_language("go") or ctx.touches([f for f in ctx.files if f.endswith(("go.mod", "go.sum"))])

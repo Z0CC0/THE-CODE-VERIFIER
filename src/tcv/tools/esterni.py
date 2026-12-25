@@ -16,6 +16,7 @@ from tcv.models import Category, Finding, Severity, ToolRun, ToolState
 from tcv.plugin import Dichiarazione
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
+from tcv.lingua import tr
 
 MAX_USCITA = 50 * 1024 * 1024   # oltre, l'uscita del plugin non si legge
 MAX_RISULTATI = 20_000
@@ -31,11 +32,11 @@ class Esterno(Tool):
     def __init__(self, d: Dichiarazione, root_progetto: Path | None = None):
         self.d = d
         self.name = d.nome
-        provenienza = "plugin del progetto" if d.del_progetto else f"plugin ({d.origine})"
-        self.description = f"{d.descrizione or 'strumento esterno'} [{provenienza}]"
+        provenienza = tr("plugin del progetto") if d.del_progetto else f"plugin ({d.origine})"
+        self.description = f"{d.descrizione or tr('strumento esterno')} [{provenienza}]"
         self.runs_project_code = d.esegue_codice_del_progetto
         self.cacheable = d.cache
-        self.install = {"any": d.installa or f"vedi la dichiarazione in {d.origine}"}
+        self.install = {"any": d.installa or tr("vedi la dichiarazione in {origine}", origine=d.origine)}
         self.root_progetto = root_progetto
 
     def _argomenti(self, valori: dict[str, str]) -> list[str]:
@@ -81,15 +82,15 @@ class Esterno(Tool):
 
     def applicable(self, ctx: ProjectContext) -> tuple[bool, str]:
         if self.d.quando and not self._file(ctx):
-            return False, f"nessun file {', '.join(self.d.quando)}"
+            return False, tr("nessun file {file}", file=", ".join(self.d.quando))
         return True, ""
 
     def execute(self, ctx: ProjectContext, cfg: Config, workdir: Path, cache=None) -> ToolRun:
         # dichiarato nel progetto: solo se e' nella configurazione di questa scansione (mai con --untrusted)
         if self.d.del_progetto and (self.d.nome not in {p.nome for p in cfg.plugin} or (
                 self.root_progetto is not None and self.root_progetto != ctx.root.resolve())):
-            motivo = ("progetto non fidato: i plugin di .tcv.toml non girano" if cfg.untrusted
-                      else "dichiarato nella configurazione di un altro progetto")
+            motivo = (tr("progetto non fidato: i plugin di .tcv.toml non girano") if cfg.untrusted
+                      else tr("dichiarato nella configurazione di un altro progetto"))
             return ToolRun(self.name, ToolState.SKIPPED, motivo)
         return super().execute(ctx, cfg, workdir, cache)
 
@@ -104,27 +105,27 @@ class Esterno(Tool):
         argomenti = self._argomenti(valori)
         res = run([exe, *argomenti[1:]], cwd=ctx.root, timeout=min(self.d.timeout, cfg.timeout))
         if res.timed_out:
-            raise ToolFailure(f"non ha finito entro {min(self.d.timeout, cfg.timeout)} s")
+            raise ToolFailure(tr("non ha finito entro {secondi} s", secondi=min(self.d.timeout, cfg.timeout)))
         if res.returncode not in self.d.codici_ok:
-            raise ToolFailure(f"uscito con codice {res.returncode}: "
-                              f"{first_line(res.stderr) or first_line(res.stdout) or 'nessun messaggio'}")
+            raise ToolFailure(tr("uscito con codice {codice}: {messaggio}", codice=res.returncode,
+                                 messaggio=first_line(res.stderr) or first_line(res.stdout) or tr("nessun messaggio")))
         if self.d.uscita == "file":
             if not uscita.is_file():
-                raise ToolFailure(f"non ha scritto {uscita.name} ({{uscita}} nel comando)")
+                raise ToolFailure(tr("non ha scritto {nome} ({{uscita}} nel comando)", nome=uscita.name))
             if uscita.stat().st_size > MAX_USCITA:
-                raise ToolFailure("uscita troppo grande")
+                raise ToolFailure(tr("uscita troppo grande"))
             testo = uscita.read_text(encoding="utf-8", errors="replace")
         else:
             testo = res.stdout
         if not testo.strip():
-            return [], "nessuna uscita"
+            return [], tr("nessuna uscita")
         try:
             dati = json.loads(testo)
         except json.JSONDecodeError as exc:
-            raise ToolFailure(f"uscita non JSON ({exc.msg} alla riga {exc.lineno})") from None
+            raise ToolFailure(tr("uscita non JSON ({errore} alla riga {riga})", errore=exc.msg, riga=exc.lineno)) from None
         trovati = leggi_sarif(dati, ctx, self) if self.d.formato == "sarif" else leggi_json(dati, ctx, self)
         if len(trovati) > MAX_RISULTATI:
-            return trovati[:MAX_RISULTATI], f"tenuti i primi {MAX_RISULTATI} di {len(trovati)} risultati"
+            return trovati[:MAX_RISULTATI], tr("tenuti i primi {tenuti} di {totale} risultati", tenuti=MAX_RISULTATI, totale=len(trovati))
         return trovati, ""
 
     # --- la conversione dei campi, uguale per i due formati
@@ -168,7 +169,7 @@ def leggi_json(dati, ctx: ProjectContext, s: Esterno) -> list[Finding]:
     if isinstance(dati, dict):
         dati = dati.get("results", dati.get("risultati"))
     if not isinstance(dati, list):
-        raise ToolFailure("JSON semplice: serve una lista di risultati o {\"results\": [...]}")
+        raise ToolFailure(tr("JSON semplice: serve una lista di risultati o {\"results\": [...]}"))
     out = []
     for r in dati:
         if not isinstance(r, dict):
@@ -208,7 +209,7 @@ def _sarif_risultato(r: dict, regola: dict, ctx: ProjectContext, s: Esterno) -> 
 def leggi_sarif(dati, ctx: ProjectContext, s: Esterno) -> list[Finding]:
     """SARIF 2.1.0: runs[].results[] con ruleId, level, message.text e la prima posizione."""
     if not isinstance(dati, dict) or not isinstance(dati.get("runs"), list):
-        raise ToolFailure("SARIF: manca runs[]")
+        raise ToolFailure(tr("SARIF: manca runs[]"))
     out = []
     for run_ in (x for x in dati["runs"] if isinstance(x, dict)):
         driver = ((run_.get("tool") or {}).get("driver") or {})
@@ -226,11 +227,11 @@ class Rotto(Tool):
 
     def __init__(self, nome: str, errore: str):
         self.name = nome
-        self.description = "plugin con la dichiarazione da correggere"
+        self.description = tr("plugin con la dichiarazione da correggere")
         self.errore = errore
 
     def execute(self, ctx, cfg, workdir, cache=None) -> ToolRun:
-        return ToolRun(self.name, ToolState.FAILED, f"dichiarazione non valida: {self.errore}")
+        return ToolRun(self.name, ToolState.FAILED, tr("dichiarazione non valida: {errore}", errore=self.errore))
 
     def scan(self, exe, ctx, cfg, workdir):  # mai chiamato
         return [], ""

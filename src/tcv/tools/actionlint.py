@@ -17,6 +17,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.zizmor import _workflow
+from tcv.lingua import N_, tr
 
 _GRAVI = {"syntax-check", "expression", "job-needs", "events", "matrix", "workflow-call", "id", "if-cond",
           "action", "runner-label", "glob", "permissions"}
@@ -26,7 +27,7 @@ def parse_actionlint(testo: str, ctx: ProjectContext) -> list[Finding]:
     try:
         dati = json.loads(testo or "[]")
     except json.JSONDecodeError as exc:
-        raise ToolFailure(f"output non JSON: {exc}") from exc
+        raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for e in dati or []:
         tipo = str(e.get("kind") or "?")
@@ -41,7 +42,7 @@ def parse_actionlint(testo: str, ctx: ProjectContext) -> list[Finding]:
 
 class Actionlint(Tool):
     name = "actionlint"
-    description = "Workflow di GitHub Actions: sintassi, espressioni, job, eventi, script dei run (con shellcheck)"
+    description = N_("Workflow di GitHub Actions: sintassi, espressioni, job, eventi, script dei run (con shellcheck)")
     executables = ("actionlint",)
     cacheable = True
     license = "MIT"
@@ -49,7 +50,7 @@ class Actionlint(Tool):
 
     def applicable(self, ctx: ProjectContext):
         if not any(f.startswith(".github/workflows/") and _workflow(f) for f in ctx.files):
-            return False, "nessun workflow in .github/workflows"
+            return False, tr("nessun workflow in .github/workflows")
         return True, ""
 
     def relevant(self, ctx: ProjectContext) -> bool:

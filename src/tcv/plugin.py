@@ -19,6 +19,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tcv.lingua import tr
+
 CHIAVI = {"nome", "descrizione", "comando", "formato", "uscita", "quando", "categoria", "gravita", "timeout",
           "codici_ok", "esegue_codice_del_progetto", "cache", "installa"}
 FORMATI = ("sarif", "json")
@@ -52,7 +54,7 @@ class Dichiarazione:
 def _testo(dati: dict, chiave: str, dove: str, default: str = "") -> str:
     v = dati.get(chiave, default)
     if not isinstance(v, str):
-        raise ValueError(f"{dove}: {chiave} deve essere un testo")
+        raise ValueError(tr("{dove}: {chiave} deve essere un testo", dove=dove, chiave=chiave))
     return v.strip()
 
 
@@ -61,51 +63,53 @@ def _lista_testi(dati: dict, chiave: str, dove: str) -> list[str]:
     if isinstance(v, str):
         v = [v]
     if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
-        raise ValueError(f"{dove}: {chiave} deve essere una lista di testi")
+        raise ValueError(tr("{dove}: {chiave} deve essere una lista di testi", dove=dove, chiave=chiave))
     return [x for x in v if x.strip()]
 
 
 def dichiarazione(dati: dict, origine: str, cartella: Path | None = None, del_progetto: bool = False) -> Dichiarazione:
     """Una dichiarazione controllata; ValueError con un messaggio che dice cosa correggere."""
     if not isinstance(dati, dict):
-        raise ValueError(f"{origine}: la dichiarazione deve essere una tabella TOML")
+        raise ValueError(tr("{origine}: la dichiarazione deve essere una tabella TOML", origine=origine))
     nome = _testo(dati, "nome", origine)
     dove = f"{origine} (plugin {nome or '?'})"
     sconosciute = sorted(set(dati) - CHIAVI)
     if sconosciute:
-        raise ValueError(f"{dove}: chiavi sconosciute {', '.join(sconosciute)} (valide: {', '.join(sorted(CHIAVI))})")
+        raise ValueError(tr("{dove}: chiavi sconosciute {chiavi} (valide: {valide})", dove=dove,
+                              chiavi=", ".join(sconosciute), valide=", ".join(sorted(CHIAVI))))
     if not _NOME.fullmatch(nome):
-        raise ValueError(f"{dove}: nome deve essere di minuscole, cifre e trattini (al massimo 40), es. todo-check")
+        raise ValueError(tr("{dove}: nome deve essere di minuscole, cifre e trattini (al massimo 40), es. todo-check",
+                            dove=dove))
     comando = _lista_testi(dati, "comando", dove)
     if not comando:
-        raise ValueError(f"{dove}: comando deve essere una lista con il programma e i suoi argomenti, "
-                         "es. [\"{python}\", \"{plugin}/controllo.py\", \"{cartella}\"]")
+        raise ValueError(tr("{dove}: comando deve essere una lista con il programma e i suoi argomenti, "
+                            "es. [\"{{python}}\", \"{{plugin}}/controllo.py\", \"{{cartella}}\"]", dove=dove))
     formato = _testo(dati, "formato", dove, "sarif").lower()
     if formato not in FORMATI:
-        raise ValueError(f"{dove}: formato deve essere sarif o json")
+        raise ValueError(tr("{dove}: formato deve essere sarif o json", dove=dove))
     uscita = _testo(dati, "uscita", dove, "stdout").lower()
     if uscita not in ("stdout", "file"):
-        raise ValueError(f"{dove}: uscita deve essere stdout o file")
+        raise ValueError(tr("{dove}: uscita deve essere stdout o file", dove=dove))
     if uscita == "file" and not any("{uscita}" in a for a in comando):
-        raise ValueError(f"{dove}: con uscita = \"file\" il comando deve contenere {{uscita}}")
+        raise ValueError(tr("{dove}: con uscita = \"file\" il comando deve contenere {{uscita}}", dove=dove))
     categoria = _testo(dati, "categoria", dove, "bug")
     if categoria not in CATEGORIE:
-        raise ValueError(f"{dove}: categoria deve essere una di {', '.join(CATEGORIE)}")
+        raise ValueError(tr("{dove}: categoria deve essere una di {valori}", dove=dove, valori=", ".join(CATEGORIE)))
     gravita = _testo(dati, "gravita", dove, "medium")
     if gravita not in GRAVITA:
-        raise ValueError(f"{dove}: gravita deve essere una di {', '.join(GRAVITA)}")
+        raise ValueError(tr("{dove}: gravita deve essere una di {valori}", dove=dove, valori=", ".join(GRAVITA)))
     timeout = dati.get("timeout", 600)
     if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 86400:
-        raise ValueError(f"{dove}: timeout deve essere un numero di secondi tra 1 e 86400")
+        raise ValueError(tr("{dove}: timeout deve essere un numero di secondi tra 1 e 86400", dove=dove))
     codici = dati.get("codici_ok", [0, 1])
     if not isinstance(codici, list) or not codici or not all(isinstance(c, int) and not isinstance(c, bool)
                                                             for c in codici):
-        raise ValueError(f"{dove}: codici_ok deve essere una lista di numeri interi, es. [0, 1]")
+        raise ValueError(tr("{dove}: codici_ok deve essere una lista di numeri interi, es. [0, 1]", dove=dove))
     for chiave in ("esegue_codice_del_progetto", "cache"):
         if not isinstance(dati.get(chiave, False), bool):
-            raise ValueError(f"{dove}: {chiave} deve essere true o false")
+            raise ValueError(tr("{dove}: {chiave} deve essere true o false", dove=dove, chiave=chiave))
     if del_progetto and any("{plugin}" in a for a in comando):
-        raise ValueError(f"{dove}: {{plugin}} vale solo nella cartella dei plugin di TCV")
+        raise ValueError(tr("{dove}: {{plugin}} vale solo nella cartella dei plugin di TCV", dove=dove))
     return Dichiarazione(
         nome=nome, comando=comando, formato=formato, descrizione=_testo(dati, "descrizione", dove),
         uscita=uscita, quando=_lista_testi(dati, "quando", dove), categoria=categoria, gravita=gravita,
@@ -134,7 +138,7 @@ def dalla_cartella() -> list[Dichiarazione | tuple[str, str]]:
     for path in sorted(base.glob("*.toml")):
         try:
             if path.stat().st_size > MAX_BYTES:
-                raise ValueError(f"{path.name}: file troppo grande")
+                raise ValueError(tr("{nome}: file troppo grande", nome=path.name))
             with path.open("rb") as fh:
                 dati = tomllib.load(fh)
             out.append(dichiarazione(dati, path.name, path.parent))
@@ -148,12 +152,12 @@ def dal_toml(voci, origine: str = ".tcv.toml") -> list[Dichiarazione]:
     if voci in (None, []):
         return []
     if not isinstance(voci, list):
-        raise ValueError(f"{origine}: i plugin si dichiarano come [[plugin]] (una tabella per plugin)")
+        raise ValueError(tr("{origine}: i plugin si dichiarano come [[plugin]] (una tabella per plugin)", origine=origine))
     out = [dichiarazione(v, f"{origine} [[plugin]] n. {n}", None, del_progetto=True) for n, v in enumerate(voci, 1)]
     nomi = [d.nome for d in out]
     doppi = sorted({n for n in nomi if nomi.count(n) > 1})
     if doppi:
-        raise ValueError(f"{origine}: plugin dichiarati due volte: {', '.join(doppi)}")
+        raise ValueError(tr("{origine}: plugin dichiarati due volte: {nomi}", origine=origine, nomi=", ".join(doppi)))
     return out
 
 

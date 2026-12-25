@@ -24,6 +24,8 @@ from datetime import date
 from pathlib import Path
 
 from tcv import __version__
+from tcv.lingua import tr
+
 from tcv.models import Category, Finding, Severity
 
 URL_EPSS = "https://api.first.org/data/v1/epss"
@@ -173,18 +175,18 @@ def _alza(f: Finding, minimo: Severity, perche: str) -> None:
     if f.original_severity is None:
         f.original_severity = f.severity
     f.severity = nuova
-    f.notes.append(f"Gravita' alzata a {nuova.value}: {perche}")
+    f.notes.append(tr("Gravita' alzata a {gravita}: {perche}", gravita=nuova.value, perche=perche))
 
 
 def _segna_kev(f: Finding, nel_kev: list[dict]) -> None:
     """Data di ingresso nel KEV, nota e gravita' almeno high per un risultato gia' sfruttato."""
     voce = min(nel_kev, key=lambda v: v.get("data") or "9999")
     f.kev = voce.get("data") or "si'"
-    nota = f"Gia' sfruttata davvero (catalogo CISA KEV, dal {f.kev})"
+    nota = tr("Gia' sfruttata davvero (catalogo CISA KEV, dal {data})", data=f.kev)
     if any(v.get("ransomware") for v in nel_kev):
-        nota += ", usata anche dai ransomware"
-    f.notes.append(nota + ": da aggiornare per prima")
-    _alza(f, Severity.HIGH, "la vulnerabilita' e' gia' stata usata in attacchi veri (catalogo CISA KEV)")
+        nota += tr(", usata anche dai ransomware")
+    f.notes.append(nota + tr(": da aggiornare per prima"))
+    _alza(f, Severity.HIGH, tr("la vulnerabilita' e' gia' stata usata in attacchi veri (catalogo CISA KEV)"))
 
 
 def _segna(f: Finding, probabilita: dict[str, float], catalogo: dict[str, dict]) -> None:
@@ -196,8 +198,8 @@ def _segna(f: Finding, probabilita: dict[str, float], catalogo: dict[str, dict])
     if nel_kev:
         _segna_kev(f, nel_kev)
     if f.epss is not None and f.epss >= EPSS_ALTO:
-        f.notes.append(f"Probabilita' di un attacco nei prossimi 30 giorni: {percentuale(f.epss)} "
-                       "(EPSS di FIRST): sale nell'ordine")
+        f.notes.append(tr("Probabilita' di un attacco nei prossimi 30 giorni: {percentuale} "
+                          "(EPSS di FIRST): sale nell'ordine", percentuale=percentuale(f.epss)))
 
 
 def applica(findings: list[Finding], rete: bool = True) -> list[str]:
@@ -211,7 +213,7 @@ def applica(findings: list[Finding], rete: bool = True) -> list[str]:
     catalogo = kev(rete)
     avvisi = []
     if not catalogo:
-        avvisi.append("catalogo CISA KEV non raggiunto: le vulnerabilita' gia' sfruttate non sono segnate")
+        avvisi.append(tr("catalogo CISA KEV non raggiunto: le vulnerabilita' gia' sfruttate non sono segnate"))
     for f in dipendenze:
         _segna(f, probabilita, catalogo)
     return avvisi

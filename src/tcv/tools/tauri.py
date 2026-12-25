@@ -39,6 +39,7 @@ from tcv.tools.base import Tool
 from tcv.tools.configurazioni import senza_commenti
 from tcv.tools.rust import senza_commenti_rs
 from tcv.tools.sorgente import leggi
+from tcv.lingua import N_, tr
 
 _CONF = re.compile(r"^(?:tauri(?:\.(?:windows|macos|linux|android|ios))?\.conf\.json5?"
                    r"|Tauri(?:\.(?:windows|macos|linux|android|ios))?\.toml)$")
@@ -406,9 +407,9 @@ def _cartella_app(rel: str) -> str:
 
 class Tauri(Tool):
     name = "tauri"
-    description = ("Interno: app Tauri v1 e v2, allowlist e capability troppo larghe (file, shell, http), pagine "
+    description = (N_("Interno: app Tauri v1 e v2, allowlist e capability troppo larghe (file, shell, http), pagine "
                    "remote con i permessi, CSP assente, withGlobalTauri, devtools nella versione distribuita, "
-                   "argomenti dei comandi Rust che arrivano a programmi o file")
+                   "argomenti dei comandi Rust che arrivano a programmi o file"))
     builtin = True
     cacheable = True
 
@@ -416,7 +417,7 @@ class Tauri(Tool):
         return [f for f in ctx.files if _CONF.match(PurePosixPath(f).name)]
 
     def applicable(self, ctx: ProjectContext):
-        return bool(self._conf(ctx)), "nessuna configurazione di Tauri (tauri.conf.json, Tauri.toml)"
+        return bool(self._conf(ctx)), tr("nessuna configurazione di Tauri (tauri.conf.json, Tauri.toml)")
 
     def relevant(self, ctx: ProjectContext) -> bool:
         return ctx.touches([f for f in ctx.files if _CONF.match(PurePosixPath(f).name) or "/capabilities/" in f"/{f}"

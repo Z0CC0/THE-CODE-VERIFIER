@@ -8,6 +8,8 @@ import re
 from collections import defaultdict
 
 from tcv.context import ProjectContext
+from tcv.lingua import tr
+
 from tcv.models import Category, Finding, Severity, Status
 
 # `# tcv: ignore[B608] reason`, `// tcv: ignore[rule1, rule2] reason`, `tcv: ignore[*] reason`
@@ -112,13 +114,13 @@ def _applica_commento(f: Finding, n: int, motivo_grezzo: str, root, in_scadenza:
         in_scadenza.append({"cosa": "commento", "scade": vicina, "regola": f"{f.tool}/{f.rule_id}",
                             "percorso": f.path, "riga": n, "motivo": reason})
     if passata:
-        f.notes.append(f"Commento tcv: ignore alla riga {n} {passata}: l'avviso e' tornato")
+        f.notes.append(tr("Commento tcv: ignore alla riga {n} {passata}: l'avviso e' tornato", n=n, passata=passata))
     elif reason:
-        f.suppress(f"commento nel codice (riga {n}): {reason}")
+        f.suppress(tr("commento nel codice (riga {n}): {motivo}", n=n, motivo=reason))
     else:
         f.notes.append(
-            f"Commento tcv: ignore alla riga {n} senza motivo: ignorato "
-            "(il motivo e' obbligatorio)"
+            tr("Commento tcv: ignore alla riga {n} senza motivo: ignorato "
+               "(il motivo e' obbligatorio)", n=n)
         )
 
 
@@ -139,8 +141,8 @@ def apply_inline_suppressions(findings: list[Finding], src: SourceCache, root=No
             testo, m = trovato
             if fidato is not None and not fidato(f.path, testo):
                 ignorati += 1
-                f.notes.append(f"Commento tcv: ignore alla riga {n} non considerato: progetto non fidato e commento "
-                               "non presente nel ramo di destinazione")
+                f.notes.append(tr("Commento tcv: ignore alla riga {n} non considerato: progetto non fidato e commento "
+                                  "non presente nel ramo di destinazione", n=n))
             else:
                 _applica_commento(f, n, m.group(2), root, in_scadenza)
             break
@@ -175,7 +177,8 @@ def applica_severita(findings: list[Finding], regole: dict[str, str]) -> int:
             continue
         if f.original_severity is None:
             f.original_severity = f.severity
-        f.notes.append(f"Gravita' cambiata da .tcv.toml ([severita] \"{chiave}\"): {f.severity.value} -> {nuova.value}")
+        f.notes.append(tr("Gravita' cambiata da .tcv.toml ([severita] \"{chiave}\"): {prima} -> {dopo}", chiave=chiave,
+                          prima=f.severity.value, dopo=nuova.value))
         f.severity = nuova
         cambiati += 1
     return cambiati

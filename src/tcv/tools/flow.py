@@ -31,6 +31,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
+from tcv.lingua import N_, tr
 
 MAX_ROUNDS = 12
 MAX_TRACE = 12
@@ -1804,12 +1805,12 @@ def analyze(sources: dict[str, str]) -> tuple[list[Finding], Analysis]:
 
 class Flow(Tool):
     name = "flow"
-    description = "Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose"
+    description = N_("Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose")
     builtin = True
     cacheable = True
 
     def applicable(self, ctx):
-        return ctx.has_language("python"), "nessun file Python"
+        return ctx.has_language("python"), tr("nessun file Python")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         sources = {}

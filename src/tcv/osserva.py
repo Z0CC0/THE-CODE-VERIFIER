@@ -14,6 +14,7 @@ from pathlib import Path
 
 from tcv.context import DEFAULT_EXCLUDED_DIRS
 from tcv.hooks import FAST_TOOLS
+from tcv.lingua import tr
 
 INTERVALLO = 2.0
 MAX_FILE = 50_000   # oltre, il progetto e' troppo grande per guardarlo ogni pochi secondi
@@ -35,7 +36,7 @@ def impronte(root: Path) -> dict[str, tuple[int, int]]:
                 continue
             out[nome if rel_dir == "." else f"{rel_dir}/{nome}"] = (st.st_mtime_ns, st.st_size)
             if len(out) > MAX_FILE:
-                raise ValueError(f"piu' di {MAX_FILE} file: troppi da guardare ogni pochi secondi")
+                raise ValueError(tr("piu' di {n} file: troppi da guardare ogni pochi secondi", n=MAX_FILE))
     return out
 
 
@@ -62,8 +63,8 @@ def osserva(root: Path, strumenti: list[str] | None = None, intervallo: float = 
     root = Path(root).resolve()
     strumenti = strumenti or FAST_TOOLS.split(",")
     stato = impronte(root)
-    stampa(f"Guardo {root} ({len(stato)} file) ogni {intervallo:g} secondi, con {', '.join(strumenti)}. "
-           "Ctrl+C per fermare.")
+    stampa(tr("Guardo {cartella} ({n} file) ogni {intervallo:g} secondi, con {strumenti}. Ctrl+C per fermare.",
+              cartella=root, n=len(stato), intervallo=intervallo, strumenti=", ".join(strumenti)))
     verifiche = 0
     n = 0
     while giri is None or n < giri:
@@ -77,15 +78,15 @@ def osserva(root: Path, strumenti: list[str] | None = None, intervallo: float = 
         cambiati, cancellati = differenze(stato, nuovo)
         stato = nuovo
         for c in cancellati:
-            stampa(f"- {c} cancellato")
+            stampa(tr("- {file} cancellato", file=c))
         if not cambiati:
             continue
-        stampa(f"{time.strftime('%H:%M:%S')} cambiati: {', '.join(cambiati[:8])}"
-               + (f" e altri {len(cambiati) - 8}" if len(cambiati) > 8 else ""))
+        stampa(tr("{ora} cambiati: {file}", ora=time.strftime("%H:%M:%S"), file=", ".join(cambiati[:8]))
+               + (tr(" e altri {n}", n=len(cambiati) - 8) if len(cambiati) > 8 else ""))
         try:
             result = scan(root, only=strumenti, files=cambiati, cache=False, untrusted=untrusted)
         except (OSError, ValueError) as exc:
-            stampa(f"  verifica non riuscita: {exc}")
+            stampa(tr("  verifica non riuscita: {errore}", errore=exc))
             continue
         verifiche += 1
         _stampa_risultati([f for f in result.findings if f.status == Status.ACTIVE], stampa)
@@ -105,10 +106,10 @@ def _fermo(root: Path, nuovo: dict, intervallo: float, dormi: Callable[[float], 
 
 def _stampa_risultati(attivi: list, stampa: Callable[[str], None]) -> None:
     if not attivi:
-        stampa("  niente da segnalare")
+        stampa(tr("  niente da segnalare"))
         return
-    stampa(f"  {len(attivi)} risultati:")
+    stampa(tr("  {n} risultati:", n=len(attivi)))
     for f in attivi[:20]:
         stampa(_riga(f))
     if len(attivi) > 20:
-        stampa(f"  ... e altri {len(attivi) - 20}")
+        stampa(tr("  ... e altri {n}", n=len(attivi) - 20))

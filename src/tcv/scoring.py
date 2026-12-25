@@ -66,14 +66,19 @@ class Scores:
             "security_weight": round(self.security_weight, 1),
             "quality_weight": round(self.quality_weight, 1),
             "in_collaudi": self.in_tests,
-            "formula": tr("100 / (1 + W/20), W = somma dei pesi dei risultati attivi "
-                          "(critical 25, high 10, medium 3, low 0.5, info 0); quelli nei collaudi non contano, "
-                          "salvo segreti e dipendenze (lo stesso per esempi, documentazione e codice morto); un difetto di "
-                          "sicurezza in un file che risponde alla rete pesa 1,5 volte, in uno script di sviluppo la meta'; "
-                          "nei probabili difetti una regola pesa al massimo come i "
-                          "suoi {cap} risultati peggiori; gli avvisi della stessa versione di un pacchetto "
-                          "pesano come il piu' grave piu' un decimo degli altri (al massimo il doppio)", cap=SAME_RULE_CAP),
+            "formula": formula(),
         }
+
+
+def formula() -> str:
+    """Come si calcola il punteggio, nella lingua in uso (i report gia' scritti la ricalcolano qui)."""
+    return tr("100 / (1 + W/20), W = somma dei pesi dei risultati attivi "
+                 "(critical 25, high 10, medium 3, low 0.5, info 0); quelli nei collaudi non contano, "
+                 "salvo segreti e dipendenze (lo stesso per esempi, documentazione e codice morto); un difetto di "
+                 "sicurezza in un file che risponde alla rete pesa 1,5 volte, in uno script di sviluppo la meta'; "
+                 "nei probabili difetti una regola pesa al massimo come i "
+                 "suoi {cap} risultati peggiori; gli avvisi della stessa versione di un pacchetto "
+                 "pesano come il piu' grave piu' un decimo degli altri (al massimo il doppio)", cap=SAME_RULE_CAP)
 
 
 def _score(weight: float) -> int:

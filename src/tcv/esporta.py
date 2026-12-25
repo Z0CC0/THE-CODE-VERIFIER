@@ -187,8 +187,9 @@ def _punteggio(result, d: dict, attivi: list[dict], soppressi: list[dict]) -> li
                                     "{gia} gia' presenti, {risolti} risolti.",
                                     nuovi=b.get("new", 0), tornati=b.get("returned", 0), gia=b.get("existing", 0),
                                     risolti=len(b.get("resolved_findings") or []))))
-    if s.get("formula"):
-        blocchi.append(("nota", tr("Come si calcola il punteggio: {formula}", formula=s["formula"])))
+    if s.get("formula"):  # ricalcolata: quella salvata e' nella lingua della scansione
+        from tcv.scoring import formula
+        blocchi.append(("nota", tr("Come si calcola il punteggio: {formula}", formula=formula())))
     return blocchi
 
 

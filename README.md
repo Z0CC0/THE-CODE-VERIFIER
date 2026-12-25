@@ -352,7 +352,7 @@ tcv exec preferences.read                   # lingua scelta, lingua in uso e da 
    La preferenza sta in `preferences.json` nella cartella di TCV (`%LOCALAPPDATA%\THE-CODE-VERIFIER`, o `TCV_HOME`), mai in un progetto;
 5. altrimenti la lingua del sistema: italiano se l'interfaccia di Windows (o `LANG` su Linux e macOS) comincia con `it`, altrimenti inglese.
 
-Cambiano solo i testi per le persone: nomi dei comandi, opzioni, chiavi dei JSON e id delle regole restano uguali in tutte e due le lingue. I messaggi dei singoli risultati scritti dagli analizzatori restano come li scrive lo strumento.
+Cambiano solo i testi per le persone: nomi dei comandi, opzioni, chiavi dei JSON e id delle regole restano uguali in tutte e due le lingue. I messaggi dei controlli di TCV (e i passi del percorso dei dati) sono salvati in tutte e due le lingue, quindi un report gia' scritto si rilegge nell'altra lingua senza rifare la scansione; i messaggi degli strumenti esterni (bandit, ruff, semgrep...) restano come li scrive lo strumento, di solito in inglese.
 
 ## Uso
 

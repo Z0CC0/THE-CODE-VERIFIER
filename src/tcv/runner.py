@@ -118,24 +118,57 @@ def python_script_dirs() -> list[str]:
     return [d for d in dict.fromkeys(dirs) if d and os.path.isdir(d)]
 
 
-def which(*names: str) -> str | None:
-    """Return the first executable found on PATH, then among pip's scripts.
+def _cartella_corrente() -> str | None:
+    try:
+        return os.path.normcase(os.path.abspath(os.getcwd()))
+    except OSError:  # cartella corrente cancellata
+        return None
 
-    shutil.which already handles Windows extensions (.exe, .cmd, .bat).
-    """
+
+def nella_cartella_corrente(percorso: str) -> bool:
+    """Il programma sta nella cartella da cui e' partito TCV (spesso il progetto analizzato)?"""
+    qui = _cartella_corrente()
+    return qui is not None and os.path.normcase(os.path.dirname(os.path.abspath(percorso))) == qui
+
+
+def cerca(nome: str, cartelle: Iterable[str] | None = None) -> str | None:
+    """Come shutil.which (estensioni di Windows comprese: .exe, .cmd, .bat), ma mai nella cartella corrente.
+
+    Su Windows shutil.which guarda la cartella corrente prima del PATH, anche con `path=` (dal Python 3.12 solo
+    se manca NoDefaultCurrentDirectoryInExePath): lanciato da dentro un progetto, TCV eseguirebbe il git.bat
+    del progetto al posto di git. Qui si guarda cartella per cartella, solo nelle cartelle assolute del PATH (o di
+    `cartelle`) diverse dalla cartella corrente: "" e "." del PATH vogliono dire proprio la cartella corrente."""
+    if os.path.dirname(nome):
+        return shutil.which(nome)  # percorso dato da chi chiama: nessuna ricerca
+    if cartelle is None:
+        cartelle = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    qui = _cartella_corrente()
+    for cartella in cartelle:
+        cartella = cartella.strip().strip('"')
+        if not cartella or not os.path.isabs(cartella):
+            continue
+        if qui is not None and os.path.normcase(os.path.abspath(cartella)) == qui:
+            continue
+        # con una cartella nel nome shutil.which guarda solo li' (niente cartella corrente)
+        trovato = shutil.which(os.path.join(cartella, nome))
+        if trovato:
+            return trovato
+    return None
+
+
+def which(*names: str) -> str | None:
+    """Il primo programma trovato nel PATH, poi fra gli script di pip, poi fra quelli scaricati da TCV.
+
+    Mai un programma nella cartella corrente (vedi cerca)."""
     for name in names:
-        found = shutil.which(name)
+        found = cerca(name) or cerca(name, python_script_dirs())
         if found:
             return found
-        for folder in python_script_dirs():
-            found = shutil.which(name, path=folder)
-            if found:
-                return found
     from tcv.download import find  # strumenti scaricati da TCV stesso (tcv setup)
 
     for name in names:
         found = find(name)
-        if found:
+        if found and not nella_cartella_corrente(found):
             return found
     return None
 

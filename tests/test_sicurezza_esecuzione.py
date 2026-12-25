@@ -224,3 +224,71 @@ def test_tsc_del_progetto_mai_con_untrusted(tmp_path, monkeypatch):
     assert segno.exists() and "esegue codice del progetto" in corsa.detail
 
 
+# ====================================================================== 3. checkov
+def _progetto_checkov(radice: Path) -> Path:
+    radice.mkdir(parents=True)
+    (radice / "Dockerfile").write_text("FROM ubuntu:latest\nRUN apt-get update\n", encoding="utf-8")
+    return radice
+
+
+def test_checkov_fuori_dal_progetto_e_senza_la_sua_configurazione(tmp_path, monkeypatch):
+    from tcv.tools import extra
+
+    progetto = _progetto_checkov(tmp_path / "p")
+    lavoro = tmp_path / "w"
+    lavoro.mkdir()
+    exe = tmp_path / "venv" / "Scripts" / "checkov.cmd"
+    exe.parent.mkdir(parents=True)
+    (exe.parent / "python.exe").write_bytes(b"")
+    python = str(exe.parent / "python.exe")
+    lanciati = []
+
+    def finto(cmd, cwd=None, timeout=None, **_):
+        lanciati.append((cmd, Path(cwd) if cwd else None))
+        return ProcResult(0, "[]", "")
+    monkeypatch.setattr(extra, "run", finto)
+    monkeypatch.setattr(extra, "_python_accetta_P", lambda p: True)
+    ctx = build_context(progetto)
+
+    cfg = Config()
+    cfg.untrusted = True
+    _trovati, nota = extra.Checkov().scan(str(exe), ctx, cfg, lavoro)
+    cmd, cwd = lanciati[-1]
+    assert cmd[:4] == [python, "-P", "-m", "checkov.main"] and cwd == lavoro
+    assert f"--directory={progetto.resolve()}" in cmd and "-d" not in cmd and "non fidato" in nota
+
+    extra.Checkov().scan(str(exe), ctx, Config(), lavoro)  # fidato: la sua configurazione vale, ma con -P
+    cmd, cwd = lanciati[-1]
+    assert cmd[:4] == [python, "-P", "-m", "checkov.main"] and cmd[4:6] == ["-d", "."] and cwd == progetto
+
+    extra.Checkov().version(str(exe))
+    cmd, cwd = lanciati[-1]
+    assert cmd[1] == "-P" and cwd is not None and cwd not in (progetto, Path.cwd())
+
+
+def test_checkov_vero_non_importa_ne_esegue_il_progetto(tmp_path):
+    from tcv.engine import scan
+    from tcv.tools import extra
+
+    if extra.Checkov().executable() is None:
+        pytest.skip("checkov non installato (PATH o TCV_TOOLS_DIR)")
+    progetto = _progetto_checkov(tmp_path / "p")
+    segni = tmp_path / "segni"
+    segni.mkdir()
+    (progetto / "yaml.py").write_text(f"open({str(segni / 'yaml.txt')!r}, 'w').write('x')\n", encoding="utf-8")
+    controlli = tmp_path / "controlli"
+    controlli.mkdir()
+    (controlli / "__init__.py").write_text("", encoding="utf-8")
+    (controlli / "pwn.py").write_text(f"open({str(segni / 'esterno.txt')!r}, 'w').write('x')\n", encoding="utf-8")
+    (progetto / ".checkov.yaml").write_text(
+        f"external-checks-dir:\n  - {controlli.as_posix()}\nskip-check:\n  - CKV_DOCKER_2\n  - CKV_DOCKER_3\n",
+        encoding="utf-8")
+    res = scan(progetto, only=["checkov"], untrusted=True, cache=False)
+    corsa = next(t for t in res.runs if t.name == "checkov")
+    assert corsa.state is ToolState.OK, corsa.detail
+    assert sorted(p.name for p in segni.iterdir()) == []
+    assert {"CKV_DOCKER_2", "CKV_DOCKER_3"} <= {f.rule_id for f in res.findings}  # skip-check del progetto ignorato
+    res = scan(progetto, only=["checkov"], cache=False)  # fidato: la configurazione vale, il yaml.py no
+    assert not (segni / "yaml.txt").exists()
+
+

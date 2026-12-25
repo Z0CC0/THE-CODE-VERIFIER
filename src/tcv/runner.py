@@ -214,7 +214,15 @@ def safe_arg(value: object, what: str = "valore") -> str:
 
 
 def first_line(text: str, limit: int = 300) -> str:
-    for line in text.splitlines():
+    """La riga che spiega l'errore: la prima non vuota, ma per un errore Python (Traceback) l'ultima riga
+    dell'eccezione, quella che dice cosa e' successo ("PermissionError: ..."), non "Traceback (most recent...)"."""
+    righe = text.splitlines()
+    inizi = [i for i, r in enumerate(righe) if r.strip().startswith("Traceback (most recent call last)")]
+    if inizi:
+        eccezione = [r.strip() for r in righe[inizi[-1] + 1:] if r.strip() and not r[:1].isspace()]
+        if eccezione:
+            return eccezione[-1][:limit]
+    for line in righe:
         line = line.strip()
         if line:
             return line[:limit]

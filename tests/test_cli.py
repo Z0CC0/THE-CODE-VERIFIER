@@ -56,7 +56,7 @@ def test_gate_from_config(project, tmp_path):
 
 
 def test_bad_format(project, tmp_path):
-    assert main(["scan", str(project), "--format", "pdf", "--out", str(tmp_path / "r"), "--quiet"]) == 2
+    assert main(["scan", str(project), "--format", "docx", "--out", str(tmp_path / "r"), "--quiet"]) == 2
 
 
 def test_init(tmp_path):

@@ -81,15 +81,16 @@ def cmd_tools(args) -> int:
     return 0
 
 
-FORMATS = ("json", "html", "sarif", "md", "pr", "review", "sbom", "dashboard", "vex")
+FORMATS = ("json", "html", "sarif", "md", "pr", "review", "sbom", "dashboard", "vex", "txt", "pdf")
 FILE_NAMES = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md",
               "pr": "report-pr.md", "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html",
-              "vex": "report.openvex.json"}
+              "vex": "report.openvex.json", "txt": "report.txt", "pdf": "report.pdf"}
 
 
 def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
     """Write the requested report files. Shared by `tcv scan`, `tcv report`
-    and the command `scansioni.esegui`."""
+    and the command `scansioni.esegui`. With json (a scan) also report.txt and report.pdf (tcv.esporta)."""
+    from tcv.esporta import con_documenti, write_pdf, write_txt
     from tcv.report import _atomic_write, write_html, write_json, write_markdown, write_markdown_pr
     from tcv.review import render_review_document
     from tcv.sarif import write_sarif
@@ -115,7 +116,9 @@ def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
         return path
 
     writers = {"json": write_json, "html": write_html, "sarif": write_sarif, "md": write_markdown, "pr": write_markdown_pr,
-               "review": write_review, "sbom": write_sbom_file, "dashboard": write_dash, "vex": write_vex}
+               "review": write_review, "sbom": write_sbom_file, "dashboard": write_dash, "vex": write_vex,
+               "txt": write_txt, "pdf": write_pdf}
+    formats = con_documenti(formats)
     out_dir.mkdir(parents=True, exist_ok=True)
     return [writers[fmt](result, out_dir / FILE_NAMES[fmt]) for fmt in formats]
 

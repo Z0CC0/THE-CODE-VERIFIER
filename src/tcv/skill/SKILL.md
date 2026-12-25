@@ -107,6 +107,13 @@ Per domande su molti risultati («quali file hanno piu' problemi di sicurezza?»
 `tcv py domanda.py --data <progetto>`: ha gia' `sql(...)`, `conteggi(...)`, `peggiori(n)`, `mostra(righe)` e le
 viste `risultati`, `percorsi`, `verdetti`, `scansioni` in sola lettura (dettagli in AGENTS.md).
 
+### «Prepara il prompt» / «passalo a un'altra chat»
+
+`tcv prompt.list` elenca le attivita'; `tcv prompt.build activity=<id> --data <progetto>` (o `project=<nome>`)
+stampa il prompt pronto con percorsi, report, comandi e risultati compatti (`fix`, `fix_one findings=<id>`,
+`review`, `explain findings=<id>`, `deps`, `simplify`, `release`, `ci_setup`, `handover`,
+`question question="..."`). Il report intero da leggere o allegare e' `tcv-report/report.pdf` (o `report.txt`).
+
 ## Regole
 
 - Un progetto scaricato o di altri: aggiungi `--untrusted` (non esegue il suo codice).

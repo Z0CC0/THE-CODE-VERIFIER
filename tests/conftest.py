@@ -56,8 +56,11 @@ def _lingua_italiana(monkeypatch):
     from tcv import lingua
 
     monkeypatch.delenv("TCV_LANG", raising=False)
+    monkeypatch.setenv("TCV_SYSTEM_LANG", "it")  # "auto" vale italiano qualunque sia la lingua del computer
     lingua.imposta(None)
     lingua.imposta_da_config(None)
+    lingua.azzera()  # niente preferenza letta da un collaudo prima (TCV_HOME cambia a ogni collaudo)
     yield
     lingua.imposta(None)
     lingua.imposta_da_config(None)
+    lingua.azzera()

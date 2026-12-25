@@ -66,6 +66,9 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
 | `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti, digest delle immagini, dipendenze vulnerabili nella stessa versione principale, 7 giorni d'attesa per le versioni nuove con `regole=dipendenze-senza-attesa`, codice Python e JavaScript dove una regola di TCV segnala il caso, e quelle degli strumenti: `regole=ruff,zizmor,eslint,shellcheck,psscriptanalyzer`, `opengrep` e `clippy` solo chiesti); elenco prima, poi applica; `sicura=false` cambia cio' che il codice fa in qualche caso: `tutte` la salta e la mette in `data.da_scegliere`, si applica solo per id; `data.non_corretti` dice cosa resta a mano e da quale dipendenza diretta arriva |
 | `risultati.esporta formati=md,sarif` | riscrive il report in altri formati senza rifare la scansione; `formati=vex` scrive `report.openvex.json` (OpenVEX: gli avvisi delle dipendenze che non toccano il progetto, da passare a `trivy --vex`) |
+| `prompt.list` / `prompt.build activity=fix project=THE-QUANT max_findings=10` | il prompt pronto da dare a Claude Code per un'attività (`fix`, `fix_one`, `review`, `explain`, `deps`, `simplify`, `release`, `ci_setup`, `handover`, `question`): percorsi, report, comandi esatti, i risultati compatti (dei segreti solo file, riga e regola), regole e «fatto». `findings=<id>,<id>` sceglie i risultati, `severity=` la gravità minima, `question=` la domanda; nella lingua in uso; non scrive file |
+| `report.read project=THE-QUANT` / `report.write formats=txt,pdf` | dove sono i report dell'ultima verifica (`json`, `html`, `md`, `txt`, `pdf`…; null se manca); `report.write` riscrive `report.txt` e `report.pdf` dal `report.json` (ogni verifica li scrive già da sola) |
+| `preferences.read` / `preferences.change language=en` | la lingua della persona per tutti i progetti (`it`, `en`, `auto` = la lingua del sistema); `--lang`, `TCV_LANG` e `[generale] lingua` del `.tcv.toml` contano di più |
 
 ## Uno script `run`
 
@@ -186,12 +189,16 @@ cartella corrente.
 | `events.jsonl` | registro degli eventi (ultime 1000 righe; un vecchio `eventi.jsonl` si converte alla prima scrittura) |
 | `tcv-report/claude-batch.json` | il lotto inviato alla Batch API e non ancora ritirato (`verdetti.automatici batch=true`, `verdetti.triage`) |
 | `tcv-report/correzioni-ai.json` | le correzioni di Claude provate e in attesa di conferma (area `correzioni`, `*_ai`) |
+| `tcv-report/report.txt`, `tcv-report/report.pdf` | tutto il report da leggere o stampare, scritti a ogni scansione insieme a `report.json` (`report.write` li riscrive) |
 
 Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
 `%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto, ai cloni,
 agli stati di ogni giorno (`storico/`), al giro di ogni notte (`giro.json`, `notte.log`), ai rapporti
 (`rapporti/`, `settimanali/`). Le pagine delle regole (area `regole`) sono dati di TCV, in sola lettura. La
-configurazione delle notifiche è `notifiche.json` nella cartella di TCV (`TCV_HOME`), mai in un progetto.
+configurazione delle notifiche è `notifiche.json` nella cartella di TCV (`TCV_HOME`), mai in un progetto, come le
+preferenze della persona (`preferences.json`, la lingua). Accanto al cruscotto `progetti.verifica` e
+`progetti.cruscotto` scrivono `riepilogo.txt` e `riepilogo.pdf` (tutti i progetti, dal più a rischio;
+`data.summary_txt`, `data.summary_pdf`).
 
 ## Scelte di questo programma
 

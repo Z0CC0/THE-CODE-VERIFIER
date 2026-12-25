@@ -14,6 +14,10 @@
 //   3. il repository che contiene l'eseguibile (`finestra/target/release/` sta due cartelle sotto la
 //      radice): il Python di `.venv`, o TCV_PYTHON, o `python`, con `src` nel PYTHONPATH, come `tcv.cmd`;
 //   4. `tcv` nel PATH.
+// Python parte con `-P`, come in `tcv.cmd`: la cartella corrente della finestra (quella da cui si e' lanciato
+// `tcv finestra`, magari un progetto) non entra in sys.path, cosi' un `tcv/` o un `json.py` di quella cartella non
+// si importa. Su Windows il figlio riceve anche NoDefaultCurrentDirectoryInExePath: i programmi che lancia non si
+// cercano nella cartella corrente.
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -37,7 +41,7 @@ static TCV: OnceLock<Tcv> = OnceLock::new();
 const SENZA_CONSOLE: u32 = 0x0800_0000;
 
 fn con_python(python: PathBuf, percorso: Option<PathBuf>) -> Tcv {
-    Tcv { programma: python, prima: vec!["-m".into(), "tcv.cli".into()], pythonpath: percorso }
+    Tcv { programma: python, prima: vec!["-P".into(), "-m".into(), "tcv.cli".into()], pythonpath: percorso }
 }
 
 /// Trova tcv (vedi in cima). `argomenti` e' la riga di comando della finestra.
@@ -86,22 +90,35 @@ pub fn descrizione() -> String {
     s
 }
 
-/// Lancia tcv con questi argomenti (e, se c'e', questo ingresso su stdin). Restituisce lo stdout se
-/// tcv esce con 0, altrimenti il suo messaggio d'errore.
-fn lancia(argomenti: &[String], ingresso: Option<String>) -> Result<String, String> {
-    let t = tcv();
+/// Il PYTHONPATH del figlio: `cartella` in testa, poi quelle che c'erano, senza le voci vuote (una voce
+/// vuota, per esempio un `;` in fondo, rimetterebbe la cartella corrente in sys.path anche con `-P`).
+fn pythonpath(cartella: &Path, esistente: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    let mut cartelle = vec![cartella.to_path_buf()];
+    if let Some(prima) = esistente {
+        cartelle.extend(std::env::split_paths(&prima).filter(|c| !c.as_os_str().is_empty()));
+    }
+    std::env::join_paths(cartelle).ok()
+}
+
+/// Il comando che lancia tcv con questi argomenti (senza stdin, stdout e stderr).
+fn comando(t: &Tcv, argomenti: &[String]) -> Command {
     let mut c = Command::new(&t.programma);
     c.args(&t.prima).args(argomenti);
     c.env("PYTHONUTF8", "1").env("TCV_TERMINALE", "1");
+    #[cfg(windows)]
+    c.env("NoDefaultCurrentDirectoryInExePath", "1");
     if let Some(p) = &t.pythonpath {
-        let mut cartelle = vec![p.clone()];
-        if let Some(prima) = std::env::var_os("PYTHONPATH") {
-            cartelle.extend(std::env::split_paths(&prima));
-        }
-        if let Ok(unito) = std::env::join_paths(cartelle) {
+        if let Some(unito) = pythonpath(p, std::env::var_os("PYTHONPATH")) {
             c.env("PYTHONPATH", unito);
         }
     }
+    c
+}
+
+/// Lancia tcv con questi argomenti (e, se c'e', questo ingresso su stdin). Restituisce lo stdout se
+/// tcv esce con 0, altrimenti il suo messaggio d'errore.
+fn lancia(argomenti: &[String], ingresso: Option<String>) -> Result<String, String> {
+    let mut c = comando(tcv(), argomenti);
     c.stdin(if ingresso.is_some() { Stdio::piped() } else { Stdio::null() });
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -209,5 +226,53 @@ mod prove {
     #[test]
     fn senza_niente_dice_il_codice() {
         assert_eq!(errore("", Some(3)), "tcv e' uscito con il codice 3");
+    }
+
+    #[test]
+    fn python_parte_con_meno_p_e_senza_la_cartella_corrente() {
+        let t = con_python(PathBuf::from("python"), Some(PathBuf::from("C:/tcv/src")));
+        let c = comando(&t, &["status".to_string()]);
+        let argomenti: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(argomenti, ["-P", "-m", "tcv.cli", "status"]);
+        let ambiente: Vec<_> = c.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_os_string()))).collect();
+        let variabile = ambiente.iter().find(|(k, _)| k == "NoDefaultCurrentDirectoryInExePath");
+        if cfg!(windows) {
+            assert_eq!(variabile.map(|(_, v)| v.to_string_lossy().into_owned()), Some("1".to_string()));
+        }
+    }
+
+    #[test]
+    fn il_pythonpath_non_ha_voci_vuote() {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let unito = pythonpath(Path::new("/tcv/src"), Some(format!("/altro{sep}{sep}").into())).unwrap();
+        let voci: Vec<_> = std::env::split_paths(&unito).collect();
+        assert_eq!(voci, [PathBuf::from("/tcv/src"), PathBuf::from("/altro")]);
+    }
+
+    /// Dal vivo: lanciato da una cartella che ha un suo pacchetto `tcv`, la finestra usa quello vero.
+    /// Serve un Python 3.11 o piu' (TCV_PYTHON, o `python` nel PATH): senza, il collaudo non fa niente.
+    #[test]
+    fn un_pacchetto_tcv_nella_cartella_corrente_non_si_importa() {
+        let python = std::env::var("TCV_PYTHON").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "python".into());
+        let radice = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let cartella = std::env::temp_dir().join(format!("tcv-finestra-prova-{}", std::process::id()));
+        let finto = cartella.join("tcv");
+        std::fs::create_dir_all(&finto).unwrap();
+        std::fs::write(finto.join("__init__.py"), "").unwrap();
+        std::fs::write(finto.join("cli.py"), "print('PACCHETTO DEL PROGETTO')\n").unwrap();
+        let t = con_python(PathBuf::from(&python), Some(radice.join("src")));
+        let uscita = comando(&t, &["--version".to_string()]).current_dir(&cartella).output();
+        let _ = std::fs::remove_dir_all(&cartella);
+        let Ok(uscita) = uscita else {
+            eprintln!("salto: {python} non parte");
+            return;
+        };
+        let testo = String::from_utf8_lossy(&uscita.stdout).into_owned() + &String::from_utf8_lossy(&uscita.stderr);
+        if testo.contains("Unknown option") || testo.contains("unknown option") {
+            eprintln!("salto: {python} e' piu' vecchio di 3.11");
+            return;
+        }
+        assert!(!testo.contains("PACCHETTO DEL PROGETTO"), "{testo}");
+        assert!(testo.starts_with("tcv "), "{testo}");
     }
 }

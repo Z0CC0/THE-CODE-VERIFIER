@@ -4623,7 +4623,7 @@ _G5_ATTESI: dict = {
     "scan_ambiente": "b81fd9aba64c1efc",
     "scan_base": "9bb785120bd47d97",
     "scan_cache_rotta": "31e4ea901a2cd28b",
-    "scan_cfg_non_fidato": "dd1bd068a95bf085",
+    "scan_cfg_non_fidato": "ffdd3d5aed508718",  # 1.1.2: nota del commento non fidato riscritta
     "scan_non_fidato": "a3719dcbfcaa1ac5",  # 1.1.2: nota del commento non fidato riscritta
     "verdetti_automatici_attendi": "58218e96b13d0a10",
     "verdetti_automatici_batch": "d51d23993f0abcbd",

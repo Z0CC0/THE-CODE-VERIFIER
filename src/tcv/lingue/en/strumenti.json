@@ -214,6 +214,7 @@
   "la regola riguarda '{keyword}', ma il progetto non importa {moduli}": "the rule is about '{keyword}', but the project does not import {moduli}",
   "la vulnerabilita' e' gia' stata usata in attacchi veri (catalogo CISA KEV)": "the vulnerability has already been used in real attacks (CISA KEV catalog)",
   "le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): npm install --global eslint@latest": "TCV's rules need ESLint 9 or later (found {versione}): npm install --global eslint@latest",
+  "letti da una copia in UTF-8: {file}": "read from a UTF-8 copy: {file}",
   "livello minimo {livello}, falsi positivi probabili esclusi": "minimum level {livello}, probable false positives excluded",
   "lo fa gia' lo strumento tests, con la copertura misurata ora ([tests] enabled = true)": "the tests tool already does this, with coverage measured now ([tests] enabled = true)",
   "lo strumento stesso e' poco sicuro": "the tool itself is not very sure",

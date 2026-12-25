@@ -1557,7 +1557,7 @@ def _g2_proponi_preparato(monkeypatch, chiedi, prove, lista=None):
                                              _G2_A.Richiesta("c.py", [{"id": "fc"}], "c"),
                                              _G2_A.Richiesta("d.py", [{"id": "fd"}], "c"),
                                              _G2_A.Richiesta("f.py", [{"id": "ff"}], "c")]
-    monkeypatch.setattr(_G2_A, "richieste", lambda root, scelti: lista)
+    monkeypatch.setattr(_G2_A, "richieste", lambda root, scelti, segrete=None: lista)
     monkeypatch.setattr(autoreview, "errori_api", lambda: ((_G2Fatale,), (_G2Api,)))
     monkeypatch.setattr(autoreview, "messaggio_fatale", lambda exc, modello: f"fatale: {exc} ({modello})")
     chiamate: list = []
@@ -4223,7 +4223,7 @@ def test_g5_comandi_correzioni_proponi_ai(monkeypatch, tmp_path):
         ("locale:m", None, True) if p.get("locale") else (p.get("modello") or pred, None, False)))
     monkeypatch.setattr(correzioni_ai, "da_correggere", lambda ris, ver, limite, percorso, strumento, ids: (
         registro.append(["scegli", limite, percorso, strumento, ids]) or [r for r in ris if not ids or r["id"] in ids]))
-    monkeypatch.setattr(correzioni_ai, "richieste", lambda dati, scelti: [len(scelti)])
+    monkeypatch.setattr(correzioni_ai, "richieste", lambda dati, scelti, segrete=None: [len(scelti)])
     monkeypatch.setattr(correzioni_ai, "stima", lambda rich, modello, sforzo, tentativi: {
         "risultati": rich[0], "richieste": 1, "costo_stimato_usd": 0.5,
         "costo_massimo_usd": stato.get("massimo"), "t": tentativi})
@@ -4335,7 +4335,7 @@ def test_g5_comandi_verdetti_automatici(monkeypatch):
         registro.append(["scegli", grav, strum, perc, limite, nuovi, sorted(escludi)]) or
         [r for r in ris if r["id"] not in escludi]))
     monkeypatch.setattr(autoreview, "storia_regole", lambda ver, condivisi: {})
-    monkeypatch.setattr(autoreview, "lotti", lambda dati, scelti, storia: [[s["id"] for s in scelti]] if scelti else [])
+    monkeypatch.setattr(autoreview, "lotti", lambda dati, scelti, storia, segrete=None: [[s["id"] for s in scelti]] if scelti else [])
     monkeypatch.setattr(autoreview, "esegui", esegui)
     monkeypatch.setattr(precisione, "leggi_condivisi", dict)
     con_base = [{"id": "r1", "baseline": "new"}, {"id": "r2"}]

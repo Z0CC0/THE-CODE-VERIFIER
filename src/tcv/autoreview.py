@@ -226,15 +226,21 @@ def dollari(valore: float | None) -> str:
     return f"${valore:.4f}" if 0 < valore < 0.01 else f"${valore:.2f}"
 
 
-def _oscura(righe: list[str], nome: str) -> list[str]:
+def _oscura(righe: list[str], nome: str, segrete: set[int] | None = None, numeri: list[int] | None = None) -> list[str]:
+    """Le righe con un segreto sostituite: quelle che TCV riconosce, e quelle dei risultati di tipo segreto di
+    qualunque strumento (`segrete`: numeri di riga; `numeri`: il numero di ogni riga, se non partono da 1)."""
     from tcv.tools.secrets import check_line
 
     nudi = nome.startswith(".env") or PurePosixPath(nome).suffix.lower() in (".env", ".ini", ".cfg", ".properties")
-    return ["[riga oscurata: contiene un segreto]" if len(r) <= 2000 and check_line(r, nudi) else r for r in righe]
+    numeri = numeri or list(range(1, len(righe) + 1))
+    return ["[riga oscurata: contiene un segreto]" if (n in (segrete or ())) or (len(r) <= 2000 and check_line(r, nudi))
+            else r for n, r in zip(numeri, righe, strict=False)]
 
 
-def codice_del_file(root: Path, path: str, righe_utili: list[int]) -> tuple[str, str]:
-    """Il codice con i numeri di riga: tutto il file, o finestre attorno ai risultati se e' lungo."""
+def codice_del_file(root: Path, path: str, righe_utili: list[int],
+                    segrete: set[int] | None = None) -> tuple[str, str]:
+    """Il codice con i numeri di riga: tutto il file, o finestre attorno ai risultati se e' lungo. Le righe con un
+    segreto (anche quelle in `segrete`, dei risultati di tipo segreto di altri strumenti) sono oscurate."""
     try:
         full = (root / path).resolve()
         if root.resolve() not in full.parents or full.stat().st_size > 5_000_000:
@@ -244,7 +250,7 @@ def codice_del_file(root: Path, path: str, righe_utili: list[int]) -> tuple[str,
         return "", ""
     if b"\0" in raw[:4096]:
         return "", ""
-    righe = _oscura(raw.decode("utf-8", errors="replace").splitlines(), PurePosixPath(path).name)
+    righe = _oscura(raw.decode("utf-8", errors="replace").splitlines(), PurePosixPath(path).name, segrete)
     larg = len(str(len(righe)))
     numerata = [f"{n:>{larg}}  {r[:400]}" for n, r in enumerate(righe, 1)]
     if len(righe) <= MAX_RIGHE_INTERE or not righe_utili:
@@ -281,7 +287,10 @@ def da_rivedere(risultati: list[dict], verdetti: list[dict], gravita: str = GRAV
     return scelti[:limite] if limite else scelti  # l'ordine del report e' gia' per urgenza
 
 
-def lotti(root: Path, scelti: list[dict], storia: dict | None = None) -> list[Lotto]:
+def lotti(root: Path, scelti: list[dict], storia: dict | None = None,
+          segrete: dict[str, set[int]] | None = None) -> list[Lotto]:
+    """I risultati scelti a lotti per file, col codice. `segrete`: le righe dei risultati di tipo segreto del report
+    (enrich.righe_segrete), oscurate nel codice mandato al modello."""
     per_file: dict[str | None, list[dict]] = {}
     for f in scelti:
         per_file.setdefault(f.get("path"), []).append(f)
@@ -292,7 +301,7 @@ def lotti(root: Path, scelti: list[dict], storia: dict | None = None) -> list[Lo
             parte = gruppo[i:i + MAX_PER_FILE]
             # con piu' lotti per file il codice e' lo stesso per tutti (finestre attorno a tutti i risultati)
             righe_utili = [f["line"] for f in (gruppo if condiviso else parte) if f.get("line")]
-            codice, nota = codice_del_file(root, path, righe_utili) if path else ("", "")
+            codice, nota = codice_del_file(root, path, righe_utili, (segrete or {}).get(path)) if path else ("", "")
             out.append(Lotto(path, parte, codice, nota, condiviso=condiviso and bool(codice),
                              storia={k: v for k, v in (storia or {}).items()
                                      if any((str(f.get("tool")), str(f.get("rule_id"))) == k for f in parte)}))

@@ -919,7 +919,9 @@ def _per_pacchetto(cose: list[dict]) -> list[dict]:
 
 
 def _risultati_leggi(ctx, p):
-    return _cosa(p["risultato"])
+    from tcv.enrich import copri_voce, righe_segrete
+    # le righe dei segreti trovati da qualunque strumento, coperte nell'estratto e nei passi
+    return _cosa(copri_voce(p["risultato"], righe_segrete(ctx.lista("risultati"))))
 
 
 def _risultati_attestato(ctx, p):
@@ -1525,7 +1527,9 @@ def _verdetti_automatici(ctx, p, cid: str = "verdetti.automatici", nuovi: bool =
                                     p.get("strumento"), p.get("percorso"), p.get("limite", 30), nuovi=nuovi,
                                     escludi=in_attesa)
     from tcv.precisione import leggi_condivisi
-    lotti = autoreview.lotti(ctx.dati, scelti, autoreview.storia_regole(ctx.lista("verdetti"), leggi_condivisi()))
+    from tcv.enrich import righe_segrete
+    lotti = autoreview.lotti(ctx.dati, scelti, autoreview.storia_regole(ctx.lista("verdetti"), leggi_condivisi()),
+                             righe_segrete(risultati))
     senza_confronto = nuovi and not any(f.get("baseline") for f in risultati)
     if solo_stima:
         return _stima_ai(lotti, giro.modello, sforzo, batch, not p.get("stima"), senza_confronto, pendente)
@@ -1835,7 +1839,9 @@ def _ids_da_correggere(p) -> list[str] | None:
 
 def _stima_correzioni_ai(ctx, p, scelti, modello: str, sforzo: str, tentativi: int) -> dict:
     from tcv import autoreview, correzioni_ai
-    s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti), modello, sforzo, tentativi)
+    from tcv.enrich import righe_segrete
+    s = correzioni_ai.stima(correzioni_ai.richieste(ctx.dati, scelti, righe_segrete(ctx.lista("risultati"))),
+                            modello, sforzo, tentativi)
     perche = tr("niente inviato") if p.get("stima") else tr("niente inviato (--dry-run)")
     massimo = (tr(" (fino a {costo_massimo_usd} se ogni correzione va riprovata {v} volte)",
                   costo_massimo_usd=autoreview.dollari(s['costo_massimo_usd']), v=tentativi - 1)) if tentativi > 1 and s.get("costo_massimo_usd") else ""

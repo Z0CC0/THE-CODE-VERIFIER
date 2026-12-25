@@ -51,8 +51,10 @@ def _atomic_write(path: Path, text: str) -> None:
 MAX_FILE_PERCORSO = 2 * 1024 * 1024
 
 
-def contesto(root: Path | None, percorso: str | None, riga: int | None, attorno: int = 2) -> list[tuple[int, str]]:
-    """Le righe attorno a una riga di un file del progetto: [(numero, testo)], vuoto se il file non si legge."""
+def contesto(root: Path | None, percorso: str | None, riga: int | None, attorno: int = 2,
+             segrete: set[int] | None = None) -> list[tuple[int, str]]:
+    """Le righe attorno a una riga di un file del progetto: [(numero, testo)], vuoto se il file non si legge. Le
+    righe in `segrete` (quelle dei risultati di tipo segreto del file, vedi enrich.righe_segrete) si coprono tutte."""
     if not root or not percorso or not riga:
         return []
     try:
@@ -65,7 +67,8 @@ def contesto(root: Path | None, percorso: str | None, riga: int | None, attorno:
     da, a = max(1, riga - attorno), min(len(righe), riga + attorno)
     from tcv.tools.secrets import maschera, valori_nudi
     nudi = valori_nudi(percorso)
-    return [(n, maschera(righe[n - 1], nudi)) for n in range(da, a + 1)]
+    from tcv.enrich import copri
+    return copri([(n, maschera(righe[n - 1], nudi)) for n in range(da, a + 1)], segrete)
 
 
 def ruolo_passo(i: int, n: int) -> str:
@@ -77,11 +80,15 @@ def ruolo_passo(i: int, n: int) -> str:
     return tr("passa di qui")
 
 
-def _percorso_html(root, trace) -> str:
+def _percorso_html(root, trace, segrete: dict[str, set[int]] | None = None) -> str:
     """Il percorso dei dati, navigabile passo per passo: ogni passo con il suo codice, se il file si legge."""
     passi = []
     for i, (percorso, ln, testo) in enumerate(trace):
-        righe = contesto(root, str(percorso), ln if isinstance(ln, int) else None)
+        righe = contesto(root, str(percorso), ln if isinstance(ln, int) else None,
+                         segrete=(segrete or {}).get(str(percorso)))
+        if isinstance(ln, int) and ln in (segrete or {}).get(str(percorso), ()):
+            from tcv.enrich import copri_riga
+            testo = copri_riga(str(testo))
         codice = (blocco([t for _, t in righe], linguaggio(str(percorso)), [n for n, _ in righe], ln) if righe
                   else blocco([str(testo)], linguaggio(str(percorso))))
         passi.append(f"<li class='passo{' ora' if i == 0 else ''}'><span class='ruolo'>{ruolo_passo(i, len(trace))}</span>"
@@ -102,16 +109,19 @@ def _score_color(score: int) -> str:
 _NOVITA = {"new": N_("nuovo"), "tornato": N_("tornato")}
 
 
-def _codice_html(f, root, pagine_usate: dict[str, dict]) -> str:
+def _codice_html(f, root, pagine_usate: dict[str, dict], segrete: dict[str, set[int]] | None = None) -> str:
     """Il codice del risultato, il percorso dei dati e il collegamento alla pagina della regola (che entra in
-    `pagine_usate`)."""
+    `pagine_usate`). `segrete`: le righe dei risultati di tipo segreto, per file, da coprire."""
+    from tcv.enrich import copri
+    segrete = segrete or {}
     snippet = ""
     if f.snippet:
+        righe = copri(f.snippet, segrete.get(f.path))
         snippet = ("<details><summary>" + tr("codice") + "</summary>"
-                   + blocco([str(t) for _, t in f.snippet], linguaggio(f.path), [int(n) for n, _ in f.snippet],
+                   + blocco([str(t) for _, t in righe], linguaggio(f.path), [int(n) for n, _ in righe],
                             f.line) + "</details>")
     if f.trace:
-        snippet = _percorso_html(root, percorso_di(f)) + snippet
+        snippet = _percorso_html(root, percorso_di(f), segrete) + snippet
     pagina = trova(f.tool, f.rule_id)
     if pagina:
         pagine_usate[pagina["id"]] = pagina
@@ -135,7 +145,7 @@ def _badge_html(f, oggi) -> str:
     return badge
 
 
-def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict]) -> str:
+def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict], segrete: dict[str, set[int]] | None = None) -> str:
     """La riga della tabella dei risultati per un risultato."""
     loc = escape(f.path or "-") + (f":{f.line}" if f.line else "")
     sev = f.severity.value
@@ -145,7 +155,7 @@ def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict]) -> str:
             + "</div>" if f.also_reported_by else "")
     notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in note_di(f))
     cwe = escape(", ".join(f.cwe))
-    snippet = _codice_html(f, root, pagine_usate)
+    snippet = _codice_html(f, root, pagine_usate, segrete)
     badge = _badge_html(f, oggi)
     eta_html = ("<div class='muted'>" + tr("visto la prima volta il {giorno}", giorno=escape(f.prima_vista)) + "</div>"
                 if f.prima_vista and f.prima_vista != oggi else "")
@@ -220,7 +230,9 @@ def render_html(result: ScanResult) -> str:
     oggi = giorno(result.started) if result.started else None
     pagine_usate: dict[str, dict] = {}
     gruppi_html = _gruppi_html(result.findings)
-    rows = "".join(_riga_risultato(f, result.root, oggi, pagine_usate) for f in sorted(
+    from tcv.enrich import righe_segrete
+    segrete = righe_segrete(result.findings)
+    rows = "".join(_riga_risultato(f, result.root, oggi, pagine_usate, segrete) for f in sorted(
         result.findings,
         key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0),
     ))

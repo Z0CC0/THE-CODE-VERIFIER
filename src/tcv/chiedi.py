@@ -220,7 +220,10 @@ def leggi_risultato(dati: Dati, a: dict) -> dict:
         righe = [str(r[1]) for r in f["snippet"] if isinstance(r, (list, tuple)) and len(r) >= 2]
         nums = [r[0] for r in f["snippet"] if isinstance(r, (list, tuple)) and len(r) >= 2]
         nome = PurePosixPath(str(f.get("path") or "")).name
-        out["codice"] = "\n".join(f"{n:>5}  {r}" for n, r in zip(nums, autoreview._oscura(righe, nome), strict=True))
+        from tcv.enrich import righe_segrete
+        segrete = righe_segrete(dati.risultati).get(str(f.get("path")))
+        out["codice"] = "\n".join(f"{n:>5}  {r}" for n, r in zip(
+            nums, autoreview._oscura(righe, nome, segrete, [int(x) for x in nums]), strict=True))
     return out
 
 

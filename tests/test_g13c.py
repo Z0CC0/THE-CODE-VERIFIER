@@ -140,8 +140,8 @@ def test_estratti_e_messaggi_senza_segreti(tmp_path):
     for nome in ("report.json", "report.html", "report.sarif", "report.md", "review.md"):
         assert TOKEN_GH not in (out / nome).read_text(encoding="utf-8"), nome
     pickle = [f for f in result.findings if f.snippet and f.line == 6]
-    if pickle:  # bandit installato: l'estratto c'e' e la riga col token e' coperta
-        assert any("ghp_***" in str(r[1]) for r in pickle[0].snippet)
+    if pickle:  # bandit installato: l'estratto c'e' e la riga col token e' coperta (1.1.2: tutta, e' la riga di
+        assert any(str(r[1]) == "    token = ***" for r in pickle[0].snippet)  # un risultato di tipo segreto)
 
 
 def test_ripulisci_messaggi_note_e_percorso():

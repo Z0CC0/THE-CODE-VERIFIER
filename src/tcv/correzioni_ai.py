@@ -163,13 +163,14 @@ def da_correggere(risultati: list[dict], verdetti: list[dict], limite: int = LIM
     return out[:limite] if limite else out
 
 
-def richieste(root: Path, scelti: list[dict]) -> list[Richiesta]:
+def richieste(root: Path, scelti: list[dict], segrete: dict[str, set[int]] | None = None) -> list[Richiesta]:
+    """Una richiesta per file. `segrete`: le righe dei risultati di tipo segreto del report, oscurate."""
     per_file: dict[str, list[dict]] = {}
     for f in scelti:
         per_file.setdefault(f["path"], []).append(f)
     out = []
     for path, gruppo in per_file.items():
-        codice, nota = autoreview.codice_del_file(root, path, [f["line"] for f in gruppo])
+        codice, nota = autoreview.codice_del_file(root, path, [f["line"] for f in gruppo], (segrete or {}).get(path))
         if codice:
             out.append(Richiesta(path, gruppo, codice, nota))
     return out
@@ -825,8 +826,9 @@ def proponi(root: Path, scelti: list[dict], risultati: list[dict], modello: str 
             tentativi: int = TENTATIVI) -> Esito:
     """Chiede le correzioni (in parallelo) e le prova una per una nella copia provvisoria; una correzione
     scartata torna al modello col motivo, fino a `tentativi` richieste per file."""
+    from tcv.enrich import righe_segrete
     esito = Esito()
-    lista = richieste(root, scelti)
+    lista = richieste(root, scelti, righe_segrete(risultati))
     senza_codice = {f["path"] for f in scelti} - {r.path for r in lista}
     for path in sorted(senza_codice):
         esito.scartate.append({"file": path, "motivo": tr("codice del file non leggibile"), "risultati": []})

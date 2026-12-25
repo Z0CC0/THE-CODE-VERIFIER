@@ -60,14 +60,16 @@ def _percorso(sym: dict, ctx: ProjectContext) -> str | None:
     return ctx.rel(str(ctx.root / str(percorso).replace("\\", "/"))) if percorso else None
 
 
-def parse_zizmor(text: str, ctx: ProjectContext) -> list[Finding]:
+def parse_zizmor(text: str, ctx: ProjectContext, anche_ignorati: bool = False) -> list[Finding]:
+    """I risultati di zizmor. `anche_ignorati` (progetto non fidato, con --no-ignores): anche quelli che un commento
+    `zizmor: ignore[...]` del progetto nasconderebbe."""
     try:
         data = json.loads(text or "[]")
     except json.JSONDecodeError as exc:
         raise ToolFailure(tr("output non JSON: {errore}", errore=exc)) from exc
     out = []
     for x in data or []:
-        if x.get("ignored"):
+        if x.get("ignored") and not anche_ignorati:
             continue
         sev = _gravita(x.get("determinations") or {})
         rel, riga, nota = _posizione(x, ctx)
@@ -99,10 +101,23 @@ class Zizmor(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         cmd = [exe, "--format", "json", "--no-exit-codes", "--no-progress"] + ([] if token else ["--offline"])
-        res = run([*cmd, "."], cwd=ctx.root, timeout=min(cfg.timeout, 600),
-                  segreti=SEGRETI_GITHUB if token else ())
-        if res.timed_out:
-            raise ToolFailure("timeout")
-        if res.returncode != 0 or not res.stdout.strip().startswith("["):
-            raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
-        return parse_zizmor(res.stdout, ctx), "con i controlli online (GH_TOKEN)" if token else "solo controlli locali"
+        # Con --untrusted: niente zizmor.yml e commenti `zizmor: ignore[...]` del progetto, e i file uno per uno (con
+        # "." zizmor salta cio' che il .gitignore del progetto elenca, e una pull request lo puo' cambiare)
+        gruppi = ([["--no-config", "--no-ignores", "--", *g] for g in _a_gruppi(sorted(f for f in ctx.files
+                                                                                      if _workflow(f)))]
+                  if cfg.untrusted else [["."]])
+        out: list[Finding] = []
+        for bersagli in gruppi:
+            res = run([*cmd, *bersagli], cwd=ctx.root, timeout=min(cfg.timeout, 600),
+                      segreti=SEGRETI_GITHUB if token else ())
+            if res.timed_out:
+                raise ToolFailure("timeout")
+            if res.returncode != 0 or not res.stdout.strip().startswith("["):
+                raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
+            out += parse_zizmor(res.stdout, ctx, anche_ignorati=cfg.untrusted)
+        return out, "con i controlli online (GH_TOKEN)" if token else "solo controlli locali"
+
+
+def _a_gruppi(file: list[str], quanti: int = 200) -> list[list[str]]:
+    """I file a gruppi: la riga di comando di Windows ha un limite."""
+    return [file[i:i + quanti] for i in range(0, len(file), quanti)]

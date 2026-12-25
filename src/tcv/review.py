@@ -166,6 +166,8 @@ def render_review_document(result, src) -> str:
     ]
     if result.coverage_gaps():
         lines += [tr("Copertura incompleta: ") + "; ".join(result.coverage_gaps()), ""]
+    from tcv.enrich import righe_segrete
+    segrete = righe_segrete(result.findings)
     for i, f in enumerate(pending, 1):
         lines += [
             f"## {i}. [{f.severity.value}] {f.tool}/{f.rule_id}",
@@ -183,14 +185,16 @@ def render_review_document(result, src) -> str:
             lines.append(tr("- percorso dei dati:"))
             lines += [f"  {n}. `{p}:{ln}` {text}" for n, (p, ln, text) in enumerate(percorso_di(f), 1)]
         lines.append("")
-        code = _context(f, src)
+        code = _context(f, src, segrete.get(f.path))
         if code:
             lang = (f.path or "").rsplit(".", 1)[-1] if "." in (f.path or "") else ""
             lines += [f"```{lang}", code, "```", ""]
     return "\n".join(lines)
 
 
-def _context(f: Finding, src) -> str:
+def _context(f: Finding, src, segrete: set[int] | None = None) -> str:
+    """Le righe attorno al risultato; quelle dei risultati di tipo segreto del file (`segrete`) coperte tutte."""
+    from tcv.enrich import copri_riga
     from tcv.models import Category
 
     if f.category is Category.SECRET or not f.line:
@@ -201,5 +205,6 @@ def _context(f: Finding, src) -> str:
     from tcv.tools.secrets import maschera, valori_nudi
     nudi = valori_nudi(f.path)
     lo, hi = max(1, f.line - REVIEW_CONTEXT), min(len(lines), f.line + REVIEW_CONTEXT)
-    return "\n".join(f"{'>' if n == f.line else ' '}{n:>5}  {maschera(lines[n - 1][:300], nudi)}"
+    return "\n".join(f"{'>' if n == f.line else ' '}{n:>5}  "
+                     f"{copri_riga(lines[n - 1]) if n in (segrete or ()) else maschera(lines[n - 1][:300], nudi)}"
                      for n in range(lo, hi + 1))

@@ -42,6 +42,8 @@ class Trivy(Tool):
                "--output", str(out_file), "--quiet"]
         for e in cfg.exclude:
             cmd += ["--skip-dirs", e.rstrip("/")]
+        if cfg.untrusted:
+            cmd += opzioni_non_fidato(workdir)
         cmd.append(".")
         res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
         if res.timed_out:
@@ -50,6 +52,14 @@ class Trivy(Tool):
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
         detail = "anche infrastruttura (checkov non installato)" if misconfig and cfg.trivy_misconfig == "auto"             else ("anche infrastruttura" if misconfig else "")
         return parse(out_file.read_text(encoding="utf-8"), ctx), detail
+
+
+def opzioni_non_fidato(workdir: Path) -> list[str]:
+    """Con --untrusted: un file da ignorare e una configurazione di TCV, vuoti, al posto del `.trivyignore` e del
+    `trivy.yaml` che trivy cerca nella cartella del progetto (potrebbero nascondere ogni vulnerabilita')."""
+    from tcv.non_fidati import file_di_tcv
+    return ["--ignorefile", str(file_di_tcv(workdir, "trivyignore-tcv")),
+            "--config", str(file_di_tcv(workdir, "trivy-tcv.yaml", "{}\n"))]
 
 
 def _prima_dopo(fixed: str | None, installed: str | None) -> str | None:

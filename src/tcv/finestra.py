@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import tcv
+from tcv.lingua import lingua, tr
 
 NOME = "THE CODE VERIFIER"
 ESEGUIBILE = "tcv-finestra.exe" if os.name == "nt" else "tcv-finestra"
@@ -46,6 +47,7 @@ def ambiente() -> dict[str, str]:
     env = os.environ.copy()
     env["TCV_FINESTRA_PYTHON"] = sys.executable
     env["TCV_FINESTRA_PERCORSO"] = str(cartella_pacchetto())
+    env["TCV_LANG"] = lingua()  # i tcv lanciati dai bottoni parlano la stessa lingua
     return env
 
 
@@ -53,8 +55,8 @@ def apri(extra: list[str] | None = None, attendi: bool = False) -> int:
     """Apre la finestra. Se non e' costruita dice il comando che la costruisce (non la costruisce da sola)."""
     exe = eseguibile()
     if not exe.is_file():
-        print(f"tcv finestra: la finestra non e' ancora costruita ({exe}); costruirla con:\n  {comando_costruzione()}",
-              file=sys.stderr)
+        print(tr("tcv finestra: la finestra non e' ancora costruita ({exe}); costruirla con:\n  {comando}", exe=exe,
+                 comando=comando_costruzione()), file=sys.stderr)
         return 1
     staccata = 0
     if os.name == "nt" and not attendi:
@@ -64,7 +66,7 @@ def apri(extra: list[str] | None = None, attendi: bool = False) -> int:
                             close_fds=True, creationflags=staccata, start_new_session=os.name != "nt" and not attendi)
     if attendi:
         return proc.wait()
-    print(f"aperta la finestra di {NOME}")
+    print(tr("aperta la finestra di {nome}", nome=NOME))
     return 0
 
 
@@ -94,25 +96,26 @@ def menu_start(cartella: Path | None = None) -> int:
     from tcv.runner import run, which
 
     if os.name != "nt":
-        print("tcv finestra --menu-start: il menu Start c'e' solo su Windows", file=sys.stderr)
+        print(tr("tcv finestra --menu-start: il menu Start c'e' solo su Windows"), file=sys.stderr)
         return 1
     exe = eseguibile()
     if not exe.is_file():
-        print(f"tcv finestra: prima va costruita la finestra:\n  {comando_costruzione()}", file=sys.stderr)
+        print(tr("tcv finestra: prima va costruita la finestra:\n  {comando}", comando=comando_costruzione()),
+              file=sys.stderr)
         return 1
     ps = which("powershell", "pwsh")
     if not ps:
-        print("tcv finestra --menu-start: serve PowerShell", file=sys.stderr)
+        print(tr("tcv finestra --menu-start: serve PowerShell"), file=sys.stderr)
         return 1
     dove = cartella or cartella_menu_start()
     dove.mkdir(parents=True, exist_ok=True)
     lnk = dove / f"{NOME}.lnk"
     res = run([ps, "-NoProfile", "-NonInteractive", "-Command", _COLLEGAMENTO], timeout=60, env={
         "TCV_LNK": str(lnk), "TCV_LNK_EXE": str(exe), "TCV_LNK_ARGOMENTI": argomenti_collegamento(),
-        "TCV_LNK_CARTELLA": str(Path.home()), "TCV_LNK_DESCRIZIONE": f"{NOME}: la finestra dell'analizzatore del codice"})
+        "TCV_LNK_CARTELLA": str(Path.home()), "TCV_LNK_DESCRIZIONE": tr("{nome}: la finestra dell'analizzatore del codice", nome=NOME)})
     if res.returncode != 0 or not lnk.is_file():
-        print(f"tcv finestra --menu-start: collegamento non scritto: {res.stderr.strip() or res.returncode}",
-              file=sys.stderr)
+        print(tr("tcv finestra --menu-start: collegamento non scritto: {errore}",
+                 errore=res.stderr.strip() or res.returncode), file=sys.stderr)
         return 1
-    print(f"scritto il collegamento {lnk}")
+    print(tr("scritto il collegamento {lnk}", lnk=lnk))
     return 0

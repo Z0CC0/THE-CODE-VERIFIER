@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from tcv import __version__
+from tcv.lingua import N_, tr
 
 API = "https://api.github.com/repos/{repo}/releases/latest"
 MAX_BYTES = 400 * 1024 * 1024
@@ -255,15 +256,15 @@ def _get(url: str, accept: str = "application/octet-stream") -> bytes:
     if token and url.startswith("https://api.github.com/"):
         headers["Authorization"] = f"Bearer {token}"
     if not url.startswith("https://"):
-        raise DownloadError(f"indirizzo non https rifiutato: {url}")
+        raise DownloadError(tr("indirizzo non https rifiutato: {url}", url=url))
     req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:  # tcv: ignore[B310] solo https, indirizzi fissi
             data = resp.read(MAX_BYTES + 1)
     except OSError as exc:
-        raise DownloadError(f"rete: {exc}") from None
+        raise DownloadError(tr("rete: {exc}", exc=exc)) from None
     if len(data) > MAX_BYTES:
-        raise DownloadError("file troppo grande")
+        raise DownloadError(tr("file troppo grande"))
     return data
 
 
@@ -274,12 +275,12 @@ def _da_galleria(tool: str, modulo: str) -> dict:
     """L'ultima versione di un modulo del PowerShell Gallery, con l'impronta SHA-512 che il feed pubblica."""
     import xml.etree.ElementTree as ET  # tcv: ignore[B405] il feed viene da un indirizzo https fisso
     if not re.fullmatch(r"[A-Za-z0-9._-]+", modulo):
-        raise DownloadError(f"{tool}: nome di modulo non valido")
+        raise DownloadError(tr("{tool}: nome di modulo non valido", tool=tool))
     testo = _get(f"{GALLERIA}FindPackagesById()?id='{modulo}'", "application/atom+xml")
     try:
         radice = ET.fromstring(testo)  # tcv: ignore[B314] XML del feed ufficiale; il parser non risolve entita' esterne
     except ET.ParseError:
-        raise DownloadError(f"{tool}: risposta del PowerShell Gallery non valida") from None
+        raise DownloadError(tr("{tool}: risposta del PowerShell Gallery non valida", tool=tool)) from None
     ns = {"a": "http://www.w3.org/2005/Atom",
           "m": "http://schemas.microsoft.com/ado/2007/08/dataservices/metadata",
           "d": "http://schemas.microsoft.com/ado/2007/08/dataservices"}
@@ -293,10 +294,10 @@ def _da_galleria(tool: str, modulo: str) -> dict:
         algoritmo = (prop.findtext("d:PackageHashAlgorithm", "", ns) or "").upper()
         impronta = prop.findtext("d:PackageHash", "", ns) or ""
         if not url.startswith(f"{GALLERIA}package/") or algoritmo != "SHA512" or not impronta:
-            raise DownloadError(f"{tool}: il PowerShell Gallery non da' indirizzo e impronta SHA-512 attesi")
+            raise DownloadError(tr("{tool}: il PowerShell Gallery non da' indirizzo e impronta SHA-512 attesi", tool=tool))
         return {"versione": versione, "file": f"{modulo}.{versione}.nupkg", "url": url, "impronta": impronta,
                 "algoritmo": "sha512-base64"}
-    raise DownloadError(f"{tool}: nessuna versione pubblicata di {modulo}")
+    raise DownloadError(tr("{tool}: nessuna versione pubblicata di {modulo}", tool=tool, modulo=modulo))
 
 
 def latest(tool: str) -> dict:
@@ -306,7 +307,7 @@ def latest(tool: str) -> dict:
         return _da_galleria(tool, source.galleria)
     pattern = source.assets.get(system())
     if pattern is None:
-        raise DownloadError(f"{tool}: nessun file ufficiale per {'/'.join(system())}")
+        raise DownloadError(tr("{tool}: nessun file ufficiale per {join}", tool=tool, join='/'.join(system())))
     try:
         if source.prerelease:  # la piu' recente, anche di prova, che ha il file
             elenco = json.loads(_get(API.format(repo=source.repo).replace("/latest", "?per_page=10"),
@@ -316,18 +317,18 @@ def latest(tool: str) -> dict:
         else:
             release = json.loads(_get(API.format(repo=source.repo), "application/vnd.github+json"))
     except ValueError:
-        raise DownloadError(f"{tool}: risposta di GitHub non valida") from None
+        raise DownloadError(tr("{tool}: risposta di GitHub non valida", tool=tool)) from None
     for asset in release.get("assets", []):
         if re.fullmatch(pattern, str(asset.get("name", ""))):
             digest = str(asset.get("digest") or "")
             if not digest.startswith("sha256:"):
-                raise DownloadError(f"{tool}: GitHub non fornisce l'impronta di {asset['name']}: non scaricato")
+                raise DownloadError(tr("{tool}: GitHub non fornisce l'impronta di {name}: non scaricato", tool=tool, name=asset['name']))
             url = str(asset.get("browser_download_url", ""))
             if not url.startswith(f"https://github.com/{source.repo}/releases/download/"):
-                raise DownloadError(f"{tool}: indirizzo inatteso {url}")
+                raise DownloadError(tr("{tool}: indirizzo inatteso {url}", tool=tool, url=url))
             return {"versione": release.get("tag_name", "?"), "file": asset["name"], "url": url,
                     "impronta": digest.removeprefix("sha256:")}
-    raise DownloadError(f"{tool}: nessun file {pattern} nell'ultima versione di {source.repo}")
+    raise DownloadError(tr("{tool}: nessun file {pattern} nell'ultima versione di {repo}", tool=tool, pattern=pattern, repo=source.repo))
 
 
 # ------------------------------------------------------------- archivi
@@ -341,14 +342,14 @@ def _extract(data: bytes, name: str, dest: Path) -> None:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for member in z.namelist():
                 if not _inside(dest, dest / member):
-                    raise DownloadError(f"archivio con un percorso fuori posto: {member}")
+                    raise DownloadError(tr("archivio con un percorso fuori posto: {member}", member=member))
             z.extractall(dest)  # tcv: ignore[B202] percorsi controllati sopra
     elif name.endswith((".tar.gz", ".tgz", ".tar.xz")):
         # tcv: ignore[B202] ogni membro e' controllato qui sotto (niente percorsi fuori ne' collegamenti), poi filter="data"
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
             for voce in t.getmembers():
                 if not _inside(dest, dest / voce.name) or voce.issym() or voce.islnk():
-                    raise DownloadError(f"archivio con un elemento non ammesso: {voce.name}")
+                    raise DownloadError(tr("archivio con un elemento non ammesso: {name}", name=voce.name))
             if hasattr(tarfile, "data_filter"):  # Python 3.11.4+: il filtro della libreria in piu' al controllo
                 t.extractall(dest, filter="data")  # tcv: ignore[B202] membri controllati sopra
             else:
@@ -366,7 +367,7 @@ def _estrai_msi(data: bytes, dest: Path) -> None:
 
     msiexec = shutil.which("msiexec")
     if not msiexec:
-        raise DownloadError("per estrarre un .msi serve msiexec (Windows)")
+        raise DownloadError(tr("per estrarre un .msi serve msiexec (Windows)"))
     # Tutto nella cartella temporanea di sistema: msiexec e' un servizio di Windows e non vede le cartelle che
     # un'app impacchettata (MSIX) virtualizza, come AppData\Local; e non estrae nella cartella del pacchetto.
     cartella = Path(tempfile.mkdtemp(prefix="tcv-msi-"))
@@ -378,12 +379,12 @@ def _estrai_msi(data: bytes, dest: Path) -> None:
             res = subprocess.run([msiexec, "/a", str(pacchetto), "/qn", f"TARGETDIR={uscita}"],  # tcv: ignore[B603] lista, senza shell
                                  capture_output=True, timeout=600, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
-            raise DownloadError(f"msiexec: {exc}") from None
+            raise DownloadError(tr("msiexec: {exc}", exc=exc)) from None
         if res.returncode != 0:
-            raise DownloadError(f"msiexec /a non riuscito (codice {res.returncode})")
+            raise DownloadError(tr("msiexec /a non riuscito (codice {returncode})", returncode=res.returncode))
         for p in uscita.rglob("*"):  # nessun file fuori dalla cartella (collegamenti compresi)
             if p.is_symlink() or not _inside(uscita, p):
-                raise DownloadError(f"archivio con un percorso fuori posto: {p}")
+                raise DownloadError(tr("archivio con un percorso fuori posto: {p}", p=p))
         shutil.copytree(uscita, dest, dirs_exist_ok=True)
     finally:
         shutil.rmtree(cartella, ignore_errors=True)
@@ -398,7 +399,7 @@ def _executable(dest: Path, binary: str, asset: str) -> Path:
     exe = next((min(found, key=lambda p: len(p.parts)) for name in names
                 if (found := [p for p in files if p.name == name])), None)
     if exe is None:
-        raise DownloadError(f"nell'archivio non c'e' {binary}")
+        raise DownloadError(tr("nell'archivio non c'e' {binary}", binary=binary))
     if not sys.platform.startswith("win"):
         exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return exe
@@ -407,7 +408,7 @@ def _executable(dest: Path, binary: str, asset: str) -> Path:
 def fetch(tool: str) -> tuple[dict, Path]:
     """Scarica, controlla l'impronta ed estrae in una cartella provvisoria (nulla e' ancora installato)."""
     if tool not in CATALOG:
-        raise DownloadError(f"{tool}: non e' tra gli strumenti che TCV sa scaricare")
+        raise DownloadError(tr("{tool}: non e' tra gli strumenti che TCV sa scaricare", tool=tool))
     info = latest(tool)
     data = _get(info["url"])
     if info.get("algoritmo") == "sha512-base64":
@@ -416,8 +417,7 @@ def fetch(tool: str) -> tuple[dict, Path]:
     else:
         found = hashlib.sha256(data).hexdigest()
     if found != info["impronta"]:
-        raise DownloadError(f"{tool}: impronta diversa da quella pubblicata (atteso {info['impronta'][:12]}, "
-                            f"scaricato {found[:12]}): file scartato")
+        raise DownloadError(tr("{tool}: impronta diversa da quella pubblicata (atteso {impronta}, scaricato {found}): file scartato", tool=tool, impronta=info['impronta'][:12], found=found[:12]))
     root = tools_dir()
     root.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{tool}-", dir=root))
@@ -462,6 +462,10 @@ def _impronta(path: Path) -> str:
         for blocco in iter(lambda: fh.read(1 << 20), b""):
             h.update(blocco)
     return h.hexdigest()
+
+
+# gli stati di verifica_integrita() (valori macchina; `tcv dottore` li mostra con tr())
+STATI_INTEGRITA = (N_("integro"), N_("alterato"), N_("mancante"), N_("senza impronta"))
 
 
 def verifica_integrita() -> dict[str, str]:

@@ -16,6 +16,7 @@ import sys
 from dataclasses import dataclass
 
 from tcv import download
+from tcv.lingua import inglese, tr
 from tcv.runner import which
 from tcv.tools import all_tools
 from tcv.tools.base import current_os
@@ -156,7 +157,7 @@ def come_installare(nomi: list[str]) -> tuple[list[str], dict[str, str]]:
 
 def _ask(question: str) -> bool:
     try:
-        return input(f"{question} [s/N] ").strip().lower() in ("s", "si", "y", "yes")
+        return input(tr("{domanda} [s/N] ", domanda=question)).strip().lower() in ("s", "si", "y", "yes")
     except EOFError:
         return False
 
@@ -174,7 +175,8 @@ def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
         if dry_run:
             results[s.tool] = f"da eseguire: {shown}"
             continue
-        if not assume_yes and not _ask(f"Installare {s.tool} con {s.manager} ({s.package})?"):
+        if not assume_yes and not _ask(tr("Installare {strumento} con {gestore} ({pacchetto})?", strumento=s.tool,
+                                          gestore=s.manager, pacchetto=s.package)):
             results[s.tool] = "saltato"
             continue
         if s.manager == DOWNLOAD:
@@ -221,10 +223,38 @@ def _npm_aparte(tool: str, pacchetti: str, runner) -> str:
 
 def _download(tool: str) -> str:
     fonte = download.CATALOG[tool]
-    print(f"\nScarico {tool} da {'powershellgallery.com/' + fonte.galleria if fonte.galleria else 'github.com/' + fonte.repo}"
-          " ...", flush=True)
+    print(tr("\nScarico {strumento} da {fonte} ...", strumento=tool,
+             fonte='powershellgallery.com/' + fonte.galleria if fonte.galleria else 'github.com/' + fonte.repo),
+          flush=True)
     try:
         info = download.install(tool)
     except download.DownloadError as exc:
         return f"errore: {exc}"
     return f"scaricato {info['versione']} (impronta controllata) in {info['percorso']}"
+
+
+# Gli esiti di execute() restano in italiano (si confrontano: "installato", "errore..."); esito() li scrive
+# nella lingua in uso, solo per mostrarli.
+_ESITI = (
+    (r"installato a parte in (?P<cartella>.+)", "installed separately in {cartella}"),
+    (r"scaricato (?P<versione>\S+) \(impronta controllata\) in (?P<percorso>.+)",
+     "downloaded {versione} (checksum verified) to {percorso}"),
+    (r"errore \(codice (?P<codice>-?\d+)\)", "error (exit code {codice})"),
+    (r"errore: (?P<errore>.*)", "error: {errore}"),
+    (r"da eseguire: (?P<comando>.*)", "to run: {comando}"),
+    (r"installato", "installed"),
+    (r"manuale", "manual"),
+    (r"saltato", "skipped"),
+)
+
+
+def esito(testo: str) -> str:
+    """Un esito di execute() (o di download.install) per una persona, nella lingua in uso."""
+    import re
+    if not inglese():
+        return testo
+    for modello, inglese_ in _ESITI:
+        m = re.fullmatch(modello, testo, re.S)
+        if m:
+            return inglese_.format(**m.groupdict())
+    return testo

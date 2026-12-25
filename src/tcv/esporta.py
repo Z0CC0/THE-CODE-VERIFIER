@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tcv import __version__
-from tcv.lingua import N_, inglese, tr
+from tcv.lingua import N_, inglese, messaggio_di, note_di, percorso_di, tr
 
 GRAVITA = ("critical", "high", "medium", "low", "info")
 DOCUMENTI = ("txt", "pdf")
@@ -136,7 +136,7 @@ def documento(result) -> list[tuple]:
     blocchi += _attivi(attivi)
     blocchi += _soppressi(soppressi)
     blocchi += _risolti(d)
-    limiti = [str(x) for x in d.get("limits") or []]
+    limiti = [tr(str(x)) for x in d.get("limits") or []]  # frasi fisse: nella lingua in uso
     if limiti:
         blocchi += [("sezione", tr("Limiti"))] + [("voce", x) for x in limiti]
     return blocchi
@@ -203,8 +203,9 @@ def _scadenze(result) -> list[str]:
 
 
 def _avvisi(result, d: dict) -> list[tuple]:
-    voci = [str(g) for g in d.get("coverage_gaps") or []]
-    voci += [str(w) for w in d.get("warnings") or []]
+    # scritti nella lingua della scansione: tr() traduce quelli che sono frasi fisse del catalogo
+    voci = [tr(str(g)) for g in d.get("coverage_gaps") or []]
+    voci += [tr(str(w)) for w in d.get("warnings") or []]
     sla = d.get("sla") or {}
     if sla.get("fuori") or sla.get("entro_7_giorni"):
         voci.append(tr("Scadenze per gravita' (SLA): {fuori} problemi di sicurezza oltre la scadenza, {sette} "
@@ -223,7 +224,7 @@ def _primi(result, attivi: list[dict]) -> list[tuple]:
     blocchi.append(("testo", tr("I {n} problemi piu' urgenti (in ordine di priorita'):", n=len(primi))))
     for f in primi:
         blocchi.append(("voce", f"[{f.get('severity')}] {dove(f)}  {f.get('tool')}/{f.get('rule_id')} - "
-                                f"{pulito(f.get('message'), 160)}  (id {str(f.get('fingerprint') or '')[:8]})"))
+                                f"{pulito(messaggio_di(f), 160)}  (id {str(f.get('fingerprint') or '')[:8]})"))
     gruppi = _gruppi_dipendenze(result)
     if gruppi:
         blocchi.append(("testo", tr("Dipendenze: un aggiornamento per pacchetto chiude piu' avvisi insieme:")))
@@ -285,17 +286,19 @@ def _strumenti(d: dict) -> list[tuple]:
 def righe_risultato(f: dict, verdetti: dict | None = None, passi: bool = True) -> list[str]:
     """Le righe di dettaglio di un risultato (senza la testa), nella lingua in uso."""
     rv = verdetto(f, verdetti)
-    righe = [pulito(f.get("message")), " · ".join(_meta(f))]
+    righe = [pulito(messaggio_di(f)), " · ".join(_meta(f))]
     righe += _libreria(f)
     if f.get("also_reported_by"):
         righe.append(tr("Lo segnalano anche: {strumenti}", strumenti=", ".join(f["also_reported_by"])))
     if passi and f.get("category") != "secret":
-        righe += _percorso(f.get("trace") or [])
+        righe += _percorso(percorso_di(f))
     righe += _righe_verdetto(rv)
     come = correzione(f)
     if come:
         righe.append(tr("Come si corregge: {come}", come=come))
-    note = [n for n in f.get("notes") or [] if not (rv.get("verdict") and str(n).startswith(_NOTE_DELLA_REVISIONE))]
+    # le note della revisione si riconoscono dal testo italiano; si mostrano nella lingua in uso
+    note = [m for n, m in zip(note_di(f, "it"), note_di(f))
+            if not (rv.get("verdict") and str(n).startswith(_NOTE_DELLA_REVISIONE))]
     return righe + [tr("Nota: {nota}", nota=pulito(n, 400)) for n in note]
 
 
@@ -371,9 +374,10 @@ def _attivi(attivi: list[dict]) -> list[tuple]:
 
 
 def _motivo_soppressione(f: dict) -> str:
-    for n in f.get("notes") or []:
-        if str(n).startswith("Soppresso: "):
-            return str(n)[len("Soppresso: "):]
+    for n in note_di(f):  # nella lingua in uso quando la nota porta tutte e due le lingue
+        for prima in ("Soppresso: ", "Suppressed: "):
+            if str(n).startswith(prima):
+                return str(n)[len(prima):]
     return ""
 
 
@@ -606,7 +610,7 @@ def _progetto_riepilogo(p: dict, r: dict | None, attivi: list[dict], s: dict, er
         return testa + [("coppie", coppie), ("testo", tr("Nessun problema attivo che conta nel punteggio."))]
     return testa + [("coppie", coppie), ("testo", tr("I problemi principali:"))] + [
         ("voce", f"[{f.get('severity')}] {dove(f)}  {f.get('tool')}/{f.get('rule_id')} - "
-                 f"{pulito(f.get('message'), 160)}") for f in scelti]
+                 f"{pulito(messaggio_di(f), 160)}") for f in scelti]
 
 
 def _coppie_verifica(r: dict) -> list[tuple[str, str]]:

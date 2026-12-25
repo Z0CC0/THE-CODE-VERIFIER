@@ -271,3 +271,22 @@ def test_riepilogo_dei_progetti(progetto, tmp_path):
     letto = leggi_pdf(scritti["pdf"].read_bytes())
     assert "riepilogo dei progetti" in letto["testo"]
     assert esporta.dati_riepilogo() == {"summary_txt": str(scritti["txt"]), "summary_pdf": str(scritti["pdf"])}
+
+
+def test_report_italiano_letto_in_inglese_usa_le_traduzioni_salvate():
+    """Un report scritto in italiano, riletto in inglese: messaggio, passi e motivo della soppressione in inglese."""
+    from tcv import esporta, lingua
+    f = {"message": "messaggio italiano", "message_en": "english message", "severity": "high", "tool": "flow",
+         "rule_id": "x", "category": "security", "path": "a.py", "line": 3,
+         "trace": [["a.py", 1, "entra qui"]], "trace_en": ["comes in here"],
+         "notes": ["Soppresso: motivo"], "notes_en": {"Soppresso: motivo": "Suppressed: reason"}}
+    lingua.imposta("en")
+    try:
+        righe = esporta.righe_risultato(f)
+        assert righe[0] == "english message"
+        assert any("comes in here" in r for r in righe) and not any("entra qui" in r for r in righe)
+        assert esporta._motivo_soppressione(f) == "reason"
+    finally:
+        lingua.imposta(None)
+    assert esporta.righe_risultato(f)[0] == "messaggio italiano"
+    assert esporta._motivo_soppressione(f) == "motivo"

@@ -44,6 +44,10 @@ il comando lanciato e gli errori di TCV.
 In uno spazio di lavoro che VS Code considera non fidato, TCV gira sempre con `--untrusted` e i valori
 di `tcv.comando`, `tcv.argomenti` e `tcv.nonFidato` scritti nella cartella vengono ignorati.
 
+`tcv` si cerca solo nelle cartelle del PATH (mai nella cartella aperta) e parte da una cartella provvisoria,
+non da quella del progetto: un `tcv.exe` messo nel progetto non parte, e con `python -m tcv` i moduli del
+progetto non vengono importati.
+
 ## Ricompilare
 
 ```

@@ -4,6 +4,7 @@
  */
 
 import { execFile, spawn } from "node:child_process";
+import * as fs from "node:fs";
 import * as path from "node:path";
 
 /** Oltre questa quantita' di testo (per flusso) si tiene solo l'inizio. */
@@ -25,19 +26,79 @@ export interface Processo {
   annulla(): void;
 }
 
+/**
+ * Il percorso del programma da lanciare. Un nome senza cartella si cerca solo nelle cartelle assolute del PATH:
+ * Node su Windows guarderebbe prima nella cartella di lavoro, e un tcv.exe messo nella cartella aperta partirebbe
+ * al posto di TCV. Su Windows, senza shell, partono solo .com ed .exe (lo stesso ordine di Node).
+ * undefined se non c'e'.
+ */
+export function trovaProgramma(
+  comando: string,
+  percorsi: string = process.env.PATH ?? "",
+  piattaforma: NodeJS.Platform = process.platform,
+): string | undefined {
+  const suWindows = piattaforma === "win32";
+  const p = suWindows ? path.win32 : path.posix;
+  if (comando.includes("/") || (suWindows && comando.includes("\\"))) {
+    return comando; // un percorso scelto dalla persona (tcv.comando)
+  }
+  const estensioni = suWindows ? [...(p.extname(comando) ? [""] : []), ".com", ".exe"] : [""];
+  for (const voce of percorsi.split(suWindows ? ";" : ":")) {
+    const cartella = voce.trim().replace(/^"(.*)"$/, "$1");
+    if (cartella === "" || !p.isAbsolute(cartella)) {
+      continue; // "" e "." (e ogni cartella relativa) vogliono dire la cartella di lavoro
+    }
+    for (const estensione of estensioni) {
+      const candidato = p.join(cartella, comando + estensione);
+      try {
+        const info = fs.statSync(candidato);
+        if (info.isFile() && (suWindows || (info.mode & 0o111) !== 0)) {
+          return candidato;
+        }
+      } catch {
+        // non c'e': la cartella dopo
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Avvia `comando`. `cwd` deve stare fuori dal progetto (l'estensione usa la cartella provvisoria della verifica):
+ * con `python -m tcv` la cartella di lavoro finisce in sys.path.
+ */
 export function avvia(comando: string, argomenti: readonly string[], cwd: string): Processo {
   let annullato = false;
   const suWindows = process.platform === "win32";
 
+  const programma = trovaProgramma(comando);
+  if (programma === undefined) {
+    const errore: NodeJS.ErrnoException = Object.assign(new Error(`spawn ${comando} ENOENT`), {
+      code: "ENOENT",
+      syscall: `spawn ${comando}`,
+      path: comando,
+    });
+    return {
+      esito: Promise.resolve({ codice: null, stdout: "", stderr: "", annullato: false, erroreAvvio: errore }),
+      annulla: () => undefined,
+    };
+  }
+
   // tcv: ignore[detect-child-process] spawn senza shell, con gli argomenti in un elenco: niente da interpretare
-  const figlio = spawn(comando, [...argomenti], {
+  const figlio = spawn(programma, [...argomenti], {
     cwd,
     shell: false,
     windowsHide: true,
     // Fuori da Windows un gruppo di processi proprio, per chiudere anche i figli.
     detached: !suWindows,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, PYTHONIOENCODING: "utf-8", NO_COLOR: "1" },
+    // Su Windows anche tcv e i programmi che lancia non cercano i programmi nella cartella di lavoro.
+    env: {
+      ...process.env,
+      PYTHONIOENCODING: "utf-8",
+      NO_COLOR: "1",
+      ...(suWindows ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}),
+    },
   });
 
   const esito = new Promise<Esito>((risolvi) => {

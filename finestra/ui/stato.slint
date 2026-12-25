@@ -20,13 +20,20 @@ export struct Progetto {
     cambio: string,         // «+3», «-1» o vuoto
     peggiora: bool,         // il punteggio di sicurezza e' sceso dall'ultima volta
     clone: bool,            // un repository GitHub clonato da TCV nella sua cartella
+    ha-report: bool,        // c'e' un report (la verifica e' stata fatta)
+    ha-pdf: bool,           // c'e' report.pdf (le verifiche di una versione vecchia non lo hanno: report.write)
+    ha-txt: bool,           // c'e' report.txt
 }
 
 /// Uno dei primi problemi del progetto piu' a rischio.
 export struct Problema { gravita: string, dove: string, messaggio: string }
 
+/// Un passo di «cosa fare adesso», calcolato dai numeri gia' letti (`src/consigli.rs`). `azione`: gravi,
+/// correzioni, rivedi, verifica, strumenti; `comando` e' il comando da copiare (per strumenti).
+export struct Consiglio { titolo: string, dettaglio: string, bottone: string, azione: string, comando: string }
+
 export global Stato {
-    // dove siamo: cruscotto | verifica | risultati | correzioni | impostazioni
+    // dove siamo: cruscotto | verifica | risultati | correzioni | prompt | impostazioni
     in-out property <string> vista: "cruscotto";
     callback chiudi();
     in property <string> versione;
@@ -47,7 +54,14 @@ export global Stato {
     callback scegli(int);                     // sceglie un progetto
     callback apri(int);                       // lo sceglie e apre i suoi risultati
     callback rileggi();
-    callback apri-report();                   // il report HTML nel browser (non e' un comando)
+    // i report di un progetto (id): pdf, txt, html o cartella; se il pdf o il txt mancano, prima report.write
+    callback apri-documento(string, string);
+    // il riepilogo di tutti i progetti: pdf, txt o cartella; se manca, prima progetti.cruscotto
+    callback apri-riepilogo(string);
+    in property <bool> riepilogo-pdf;          // c'e' gia' riepilogo.pdf
+    // cosa fare adesso (al massimo tre passi)
+    in property <[Consiglio]> consigli;
+    callback segui-consiglio(int);
     callback vista-cambiata(string);
     public function vai(v: string) {
         self.vista = v;
@@ -56,7 +70,7 @@ export global Stato {
 }
 
 /// Com'e' andata la verifica di un progetto.
-export struct Esito { nome: string, testo: string, tipo: int, tempo: string }   // tipo: 0 fatto, 1 invariato, 2 errore
+export struct Esito { id: string, nome: string, testo: string, tipo: int, tempo: string }   // tipo: 0 fatto, 1 invariato, 2 errore
 
 export global StatoVerifica {
     in-out property <int> modo;               // 0 tutti i progetti, 1 uno
@@ -71,6 +85,13 @@ export global StatoVerifica {
     in property <[Esito]> esiti;
     callback avvia();
     callback ferma();
+    // la verifica e' finita: la scheda «controllo finito» con i report
+    in property <bool> finita;
+    in property <bool> fermata;               // finita prima, con «ferma dopo questo»
+    in property <bool> fine-tutti;            // erano tutti i progetti: c'e' il riepilogo
+    in property <string> fine-id;             // con un progetto solo: il suo id
+    in property <string> fine-nome;
+    in property <string> fine-testo;
 }
 
 /// Un risultato nella lista.
@@ -122,6 +143,15 @@ export global StatoRisultati {
     callback giudica(string);
     in-out property <bool> chiede-togli;
     callback togli();
+    // la spiegazione a parole (risultati.spiega): cos'e', perche' e' un problema, come si corregge
+    in property <bool> s-c-e;
+    in property <string> s-titolo;
+    in property <string> s-cosa;
+    in property <string> s-perche;
+    in property <string> s-come;
+    in property <string> s-sbagliato;
+    in property <string> s-corretto;
+    callback chiedi-prompt();                 // il prompt per Claude su questo risultato
 }
 
 /// Una correzione proposta da `correzioni.list`.
@@ -163,4 +193,43 @@ export global StatoImpostazioni {
     callback aggiungi();
     in-out property <int> da-togliere: -1;
     callback togli();
+}
+
+/// Un'attivita' di `prompt.list`: cosa si puo' chiedere a Claude Code.
+export struct Attivita { id: string, titolo: string, descrizione: string }
+
+export global StatoPrompt {
+    in property <[Attivita]> attivita;
+    in property <bool> caricando;
+    in-out property <int> scelta: -1;
+    callback scegli(int);
+    // i parametri che l'attivita' scelta usa: risultati 0 no, 1 facoltativi, 2 obbligatori
+    in property <int> usa-risultati;
+    in property <bool> usa-massimo;
+    in property <bool> usa-gravita;
+    in property <bool> usa-domanda;
+    // l'aiuto di tcv per ogni parametro (nel suggerimento)
+    in property <string> aiuto-risultati;
+    in property <string> aiuto-massimo;
+    in property <string> aiuto-gravita;
+    in property <string> aiuto-domanda;
+    in-out property <string> risultati;
+    in-out property <string> massimo;
+    in-out property <string> domanda;
+    in property <[string]> voci-gravita;
+    in-out property <int> gravita;
+    // il prompt fatto da prompt.build
+    in property <bool> costruendo;
+    callback costruisci();
+    in property <string> testo;
+    in property <string> conteggio;
+    in property <int> copia-richiesta;        // PROVE (--copia): quando cresce, il prompt va negli appunti
+}
+
+/// La lingua della persona (preferences.read / preferences.change).
+export global StatoLingua {
+    in property <int> scelta: -1;             // 0 automatica, 1 italiano, 2 inglese (-1 = non ancora letta)
+    in property <string> sistema;             // la lingua del sistema, quella di «automatica»
+    in property <string> forzata;             // TCV_LANG data all'apertura: vince sulla scelta
+    callback cambia(int);
 }

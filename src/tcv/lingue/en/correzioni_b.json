@@ -33,6 +33,7 @@
   ", solo richieste GET": ", GET requests only",
   "Schemathesis su {dove}{quante}, {esempi} esempi per operazione{sola}": "Schemathesis on {dove}{quante}, {esempi} examples per operation{sola}",
   "la cartella in rete supera {mb} MB: copiarla in locale": "the network folder is larger than {mb} MB: copy it locally",
+  "Collegamenti della cartella in rete non copiati, junction o link simbolici ({n}): {elenco}. I file a cui portano non sono stati analizzati.": "Links in the network folder not copied, junctions or symbolic links ({n}): {elenco}. The files they point to were not analysed.",
   "non e' una cartella che esiste ne' github:proprietario/nome": "not an existing folder nor github:owner/name",
   "serve git per i progetti su GitHub": "git is needed for projects on GitHub",
   "invariato dal {data} (commit {commit})": "unchanged since {data} (commit {commit})",

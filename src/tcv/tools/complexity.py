@@ -13,6 +13,7 @@ from pathlib import Path
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.letture import albero_python, leggi_testo
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, tr
@@ -35,10 +36,12 @@ def function_complexities(source: str) -> list[tuple[str, int, int]]:
 
 def function_spans(source: str) -> list[tuple[str, int, int, int]]:
     """Return (qualified name, first line, last line, complexity) for every function."""
-    try:
-        tree = ast.parse(source)
-    except (SyntaxError, ValueError):
-        return []
+    tree, _riga = albero_python(source)
+    return [] if tree is None else spans_of_tree(tree)
+
+
+def spans_of_tree(tree: ast.Module) -> list[tuple[str, int, int, int]]:
+    """Like function_spans, from a tree already parsed."""
     out = []
 
     def visit(node, prefix=""):
@@ -88,11 +91,15 @@ class Complexity(Tool):
         for rel in ctx.scan_files:
             if not rel.endswith((".py", ".pyw")) or ctx.is_test_path(rel):
                 continue
-            try:
-                text = (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            text = leggi_testo(ctx.root / rel)
+            if text is None:
+                ctx.segna_non_testo(self.name, rel)
                 continue
-            for name, line, score in function_complexities(text):
+            tree, riga = albero_python(text)
+            if tree is None:  # sintassi di un Python piu' nuovo: si dice, non si salta in silenzio
+                ctx.segna_sintassi(self.name, rel, riga)
+                continue
+            for name, line, _end, score in spans_of_tree(tree):
                 if score > limit:
                     out.append(Finding(
                         tool="complexity", rule_id="high-complexity",

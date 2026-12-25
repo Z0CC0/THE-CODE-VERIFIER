@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from tcv.context import ProjectContext
+from tcv.letture import leggi_come_testo
 from tcv.lingua import tr
 
 from tcv.runner import run
@@ -58,7 +59,7 @@ def parse_requirement(line: str) -> tuple[str, str | None] | None:
 
 
 def _read(ctx: ProjectContext, rel: str) -> str:
-    return (ctx.root / rel).read_text(encoding="utf-8", errors="replace")
+    return leggi_come_testo(ctx.root / rel)
 
 
 def _da_requirements(testo: str, rel: str):

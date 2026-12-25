@@ -160,7 +160,14 @@ class TrivyImmagini(Tool):
                    "solo per le immagini indicate ([trivy] immagini o --immagini), serve Docker"))
     executables = ("trivy",)
     install = Trivy.install
+    needs = ("docker",)  # trivy legge le immagini da Docker: senza, `tcv tools` dice MISSING e non OK
     _immagini: list[str] = []
+
+    def install_hint(self) -> str:
+        if self.executable() and not which("docker"):  # trivy c'e', manca Docker
+            return tr("serve Docker: installare Docker Desktop (https://www.docker.com/products/docker-desktop) e "
+                      "avviarlo")
+        return super().install_hint()
 
     def execute(self, ctx, cfg, workdir, cache=None):
         # applicable() non riceve la configurazione: prima le immagini, poi se Docker c'e' (senza: si dice e si va avanti)

@@ -678,7 +678,8 @@ class Crittografia(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         out: list[Finding] = []
         n = 0
-        for rel, testo, albero in sorgenti(ctx.root, ctx.scan_files, _INTERESSA, _INTERESSA):
+        for rel, testo, albero in sorgenti(ctx.root, ctx.scan_files, _INTERESSA, _INTERESSA,
+                                           lambda rel, riga: ctx.segna_sintassi(self.name, rel, riga)):
             n += 1
             out += analizza_py(rel, testo, albero) if albero is not None else analizza_js(rel, testo)
         return out, tr("{n} file con cifratura, hash o numeri casuali", n=n)

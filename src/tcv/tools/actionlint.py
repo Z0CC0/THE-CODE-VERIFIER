@@ -59,6 +59,10 @@ class Actionlint(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         sc = which("shellcheck")
         cmd = [exe, "-format", "{{json .}}", "-no-color", f"-shellcheck={sc or ''}", "-pyflakes="]
+        # i file uno per uno: senza argomenti actionlint cerca il repository git e fuori da uno fallisce
+        # ("no project was found in any parent directories")
+        cmd += [f for f in ctx.files if f.startswith(".github/workflows/") and f.count("/") == 2
+                and f.lower().endswith((".yml", ".yaml"))]
         res = run(cmd, cwd=ctx.root, timeout=min(cfg.timeout, 600))
         if res.timed_out:
             raise ToolFailure("timeout")

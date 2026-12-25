@@ -7,7 +7,13 @@ Una pull request potrebbe aggiungere un commento `tcv: ignore` sopra il proprio 
 - la configurazione viene dal ramo di destinazione (`--config-base RIF`, o il riferimento di `--changed`), o da
   un file indicato, o dalla base comune di TCV (vedi `config.fonte_fidata`); il `.tcv.toml` del progetto vale
   solo se non e' nel repository (scritto qui da chi usa TCV);
-- un commento `tcv: ignore` vale solo se la stessa riga c'era gia' nel file del ramo di destinazione;
+- un commento `tcv: ignore` vale solo se la sua riga non e' tra quelle aggiunte o cambiate rispetto al ramo di
+  destinazione (un commento copiato sopra codice nuovo non vale, anche se lo stesso testo c'era gia' altrove);
+- gli strumenti non leggono le proprie configurazioni e i propri file da ignorare scritti nel progetto
+  (`.gitleaks.toml`, `.gitleaksignore`, `.trivyignore`, `trivy.yaml`, `osv-scanner.toml`, `.bandit`,
+  `.semgrepignore`, `.hadolint.yaml`, `zizmor.yml`, `.shellcheckrc`, `[tool.vulture]`, `.golangci.yml`) ne' i
+  commenti che spengono un avviso (`gitleaks:allow`, `# hadolint ignore=`, `# zizmor: ignore[...]`,
+  `flawfinder: ignore`, `cppcheck-suppress`, `nosec`, `noqa`, `nosemgrep`): usano quelle di TCV;
 - i verdetti valgono se vengono dal ramo di destinazione o da un `.tcv-reviews.json` fuori dal repository;
 - `--require strumento,...` fa fallire la verifica se uno strumento richiesto non gira.
 """
@@ -39,6 +45,15 @@ def commenti_fidati(root: Path, rif: str | None) -> Callable[[str | None, str], 
             righe[percorso] = {r.strip() for r in (testo or "").splitlines()}
         return riga.strip() in righe[percorso]
     return fidato
+
+
+def file_di_tcv(workdir: Path, nome: str, testo: str = "") -> Path:
+    """Un file di configurazione scritto da TCV nella cartella di lavoro di uno strumento: con --untrusted lo
+    strumento legge questo e non quello del progetto (una pull request non puo' spegnere regole o ignorare
+    avvisi con .gitleaks.toml, .trivyignore, osv-scanner.toml, .bandit, .hadolint.yaml...)."""
+    percorso = workdir / nome
+    percorso.write_text(testo, encoding="utf-8")
+    return percorso
 
 
 def verdetti_fidati(root: Path, rif: str | None) -> tuple[dict[str, dict], str]:

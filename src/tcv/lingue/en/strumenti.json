@@ -281,6 +281,8 @@
   "progetto non fidato: i plugin di .tcv.toml non girano": "untrusted project: .tcv.toml plugins do not run",
   "progetto non fidato: la verifica manderebbe ai servizi i segreti trovati": "untrusted project: the check would send the secrets found to the services",
   "progetto non fidato: questo strumento esegue codice del progetto": "untrusted project: this tool runs the project's code",
+  "progetto non fidato: non si trova una cartella .git senza .gitleaksignore da dare a gitleaks": "untrusted project: no .git folder without a .gitleaksignore was found to give to gitleaks",
+  "progetto non fidato: questa versione di {programma} non permette di ignorare il .semgrepignore del progetto, che e' stato usato": "untrusted project: this version of {programma} cannot ignore the project's .semgrepignore, which was used",
   "progetto non fidato: verdetti da {fonte}": "untrusted project: verdicts from {fonte}",
   "progetto non fidato: verifica dei segreti non fatta": "untrusted project: secret verification not done",
   "progetto non fidato: {n} commenti tcv: ignore non considerati (non presenti nel ramo di destinazione)": "untrusted project: {n} tcv: ignore comments not considered (not in the target branch)",

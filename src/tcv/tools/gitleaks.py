@@ -47,22 +47,29 @@ class Gitleaks(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         report = workdir / "gitleaks.json"
-        # 'detect' scans git history when available; --no-git scans files only.
-        cmd = [exe, "detect", "--source", ".", "--report-format", "json",
-               "--report-path", str(report), "--no-banner", "--exit-code", "0"]
-        if not ctx.is_git_repo:
-            cmd += ["--no-git", "--redact"]  # senza storia non serve il segreto: resta coperto anche nel file
-        res = run(cmd, cwd=ctx.root)
-        try:
-            if res.timed_out:
-                raise ToolFailure("timeout")
-            if res.returncode != 0 or not report.exists():
-                raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
-            testo = report.read_text(encoding="utf-8") or "[]"
-        finally:
-            report.unlink(missing_ok=True)  # con la storia contiene i segreti in chiaro: via subito
+        nell_area = ctx.is_git_repo and ctx.changed_base == "stage"
+        opzioni = ["--report-format", "json", "--report-path", str(report), "--no-banner", "--exit-code", "0"]
+        if cfg.untrusted:
+            opzioni += opzioni_non_fidato(workdir)
+        if nell_area:
+            # i file nell'area di stage (cio' che il prossimo commit contiene): la storia non li ha ancora
+            sorgente = _sorgente_git(ctx, cfg)
+            testo = _esegui(exe, ["git", "--pre-commit", "--staged", sorgente, *opzioni], ctx, report,
+                            ["protect", "--staged", "--source", sorgente, *opzioni])
+        elif ctx.is_git_repo:
+            # 'detect' in un repository legge solo la storia (i commit), non i file mai salvati in un commit
+            testo = _esegui(exe, ["detect", "--source", _sorgente_git(ctx, cfg), *opzioni], ctx, report)
+        else:
+            # senza storia non serve il segreto: resta coperto anche nel file
+            righe: list = []
+            for sorgente in (sorgenti_senza_ignora(ctx.root) if cfg.untrusted else ["."]):
+                righe += json.loads(_esegui(exe, ["detect", "--no-git", "--redact", "--source", sorgente, *opzioni],
+                                            ctx, report))
+            testo = json.dumps(righe)
         findings = parse(testo, ctx)
-        scope = tr("storia Git + file") if ctx.is_git_repo else tr("solo file")
+        scope = (tr("file nell'area di stage") if nell_area
+                 else tr("solo la storia Git (i file mai salvati in un commit li guarda secrets)") if ctx.is_git_repo
+                 else tr("solo file"))
         if ctx.is_git_repo and findings:
             righe = json.loads(testo) or []
             del testo
@@ -71,6 +78,66 @@ class Gitleaks(Tool):
             if n:
                 scope += tr(", esposizione di {n} segreti", n=n)
         return findings, scope
+
+
+def _esegui(exe: str, args: list[str], ctx: ProjectContext, report: Path, vecchio: list[str] | None = None) -> str:
+    """Lancia gitleaks e restituisce il rapporto JSON, cancellato subito dal disco (con la storia contiene i
+    segreti in chiaro). `vecchio`: gli stessi argomenti per le versioni di gitleaks prima della 8.19 (senza `git`)."""
+    res = run([exe, *args], cwd=ctx.root)
+    if vecchio and res.returncode != 0 and "unknown command" in (res.stderr or "").lower():
+        res = run([exe, *vecchio], cwd=ctx.root)
+    try:
+        if res.timed_out:
+            raise ToolFailure("timeout")
+        if res.returncode != 0 or not report.exists():
+            raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
+        return report.read_text(encoding="utf-8") or "[]"
+    finally:
+        report.unlink(missing_ok=True)
+
+
+def opzioni_non_fidato(workdir: Path) -> list[str]:
+    """Con --untrusted: le regole predefinite di gitleaks senza le eccezioni del progetto (`.gitleaks.toml`, il
+    `.gitleaksignore` della cartella corrente, i commenti `gitleaks:allow`)."""
+    from tcv.non_fidati import file_di_tcv
+    config = file_di_tcv(workdir, "gitleaks-tcv.toml", "[extend]\nuseDefault = true\n")
+    vuota = workdir / "gitleaks-niente-da-ignorare"
+    vuota.mkdir(exist_ok=True)
+    return ["--config", str(config), "--gitleaks-ignore-path", str(vuota), "--ignore-gitleaks-allow"]
+
+
+def _sorgente_git(ctx: ProjectContext, cfg: Config) -> str:
+    """La cartella da dare a gitleaks nei repository. gitleaks legge sempre il `.gitleaksignore` della cartella che
+    analizza: con --untrusted gli si da' la cartella .git (stessa storia, nessun file del progetto in cima)."""
+    if not cfg.untrusted:
+        return "."
+    cartella = ctx.root / ".git"
+    if not cartella.is_dir():  # worktree o sottomodulo: .git e' un file che dice dov'e' la cartella vera
+        trovata = (_git(ctx, "rev-parse", "--absolute-git-dir") or "").strip()
+        cartella = Path(trovata) if trovata else cartella
+    if not cartella.is_dir() or (cartella / ".gitleaksignore").exists():
+        raise ToolFailure(tr("progetto non fidato: non si trova una cartella .git senza .gitleaksignore da dare a "
+                             "gitleaks"))
+    return str(cartella)
+
+
+def sorgenti_senza_ignora(root: Path, rel: str = "") -> list[str]:
+    """Le cartelle e i file da dare a gitleaks fuori da un repository perche' nessuno abbia un `.gitleaksignore` in
+    cima (gitleaks lo legge sempre dalla cartella che analizza, e un progetto non fidato puo' scriverne uno):
+    tutto il progetto se non ce n'e', altrimenti cio' che sta accanto al file, una voce alla volta."""
+    cartella = root / rel if rel else root
+    if not (cartella / ".gitleaksignore").exists():
+        return [rel or "."]
+    out: list[str] = []
+    for figlio in sorted(cartella.iterdir(), key=lambda p: p.name):
+        if figlio.name in (".gitleaksignore", ".git"):
+            continue
+        voce = f"{rel}/{figlio.name}" if rel else figlio.name
+        if figlio.is_dir() and not figlio.is_symlink():
+            out += sorgenti_senza_ignora(root, voce)
+        elif figlio.is_file():
+            out.append(voce)
+    return out
 
 
 def parse(text: str, ctx: ProjectContext) -> list[Finding]:

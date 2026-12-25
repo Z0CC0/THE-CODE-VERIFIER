@@ -320,6 +320,7 @@
   "scaduta il {data}": "expired on {data}",
   "scarica il binario da https://github.com/opengrep/opengrep/releases (oppure: pip install semgrep, senza taint tra funzioni)": "download the binary from https://github.com/opengrep/opengrep/releases (or: pip install semgrep, without taint across functions)",
   "segnalato anche da {strumenti}": "also reported by {strumenti}",
+  "serve Docker: installare Docker Desktop (https://www.docker.com/products/docker-desktop) e avviarlo": "Docker is needed: install Docker Desktop (https://www.docker.com/products/docker-desktop) and start it",
   "serve Node.js (https://nodejs.org), poi tcv setup --only flow-js": "needs Node.js (https://nodejs.org), then tcv setup --only flow-js",
   "serve PowerShell (powershell o pwsh)": "needs PowerShell (powershell or pwsh)",
   "serve la toolchain di Swift (winget install Swift.Toolchain) e poi SwiftLint; oppure l'immagine Docker di TCV, che ha gia' tutto": "needs the Swift toolchain (winget install Swift.Toolchain) and then SwiftLint; or TCV's Docker image, which already has everything",

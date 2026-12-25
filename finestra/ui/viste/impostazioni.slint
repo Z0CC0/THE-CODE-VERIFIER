@@ -1,6 +1,6 @@
-// LE IMPOSTAZIONI: la lingua della persona (`preferences.read`, `preferences.change`), le scelte essenziali
-// del progetto scelto (`settings.read`, `settings.cambia`, l'hook Git) e i progetti seguiti
-// (`progetti.aggiungi`, `progetti.togli`). Le schede e le righe di THE QUANT.
+// LE IMPOSTAZIONI: la lingua e la vista esperta (`preferences.read`, `preferences.change`); nella vista esperta
+// anche le scelte essenziali del progetto scelto (`settings.read`, `settings.cambia`, l'hook Git) e i progetti
+// seguiti (`progetti.aggiungi`, `progetti.togli`). Le schede e le righe di THE QUANT.
 import { Tema } from "../tema.slint";
 import { Stato, StatoImpostazioni, StatoLingua } from "../stato.slint";
 import { Testata, Corpo, Bottone, Leva, Segmenti, CampoScritto, Scheda, Riga, Avanzamento, Conferma, Etichetta } from "../comuni.slint";
@@ -10,8 +10,8 @@ export component VistaImpostazioni inherits Rectangle {
     VerticalLayout {
         Testata {
             titolo: @tr("IMPOSTAZIONI");
-            destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : "";
-            nota: @tr("La lingua, le scelte del controllo per il progetto scelto e i progetti che TCV segue.");
+            destra: root.con-progetto && Stato.esperta ? Stato.progetti[Stato.scelto].nome : "";
+            nota: Stato.esperta ? @tr("La lingua, la vista esperta, le scelte del controllo per il progetto scelto e i progetti che TCV segue.") : @tr("La lingua e la vista esperta, che mostra più dettagli per chi programma.");
         }
         if StatoImpostazioni.caricando: Avanzamento { quota: -1; height: 2px; }
         Corpo {
@@ -24,7 +24,7 @@ export component VistaImpostazioni inherits Rectangle {
 
                 HorizontalLayout { alignment: start; Scheda {
                     width: min(894px, root.width - 48px);
-                    etichetta: @tr("LINGUA");
+                    etichetta: @tr("LA FINESTRA");
                     Riga {
                         prima: true;
                         titolo: @tr("Lingua di TCV");
@@ -39,9 +39,14 @@ export component VistaImpostazioni inherits Rectangle {
                             scelta-cambiata(i) => { StatoLingua.cambia(i); }
                         }
                     }
+                    Riga {
+                        titolo: @tr("Vista esperta");
+                        spiega: @tr("Per chi programma: regole e strumenti, filtri e verdetti nei Problemi, la tabella di tutti i progetti, le scelte del controllo. Spenta non si perde niente: è solo nascosto.");
+                        Leva { accesa: Stato.esperta; cambiata(v) => { Stato.cambia-esperta(v); } }
+                    }
                 } }
 
-                if root.con-progetto && StatoImpostazioni.letto: HorizontalLayout { alignment: start; Scheda {
+                if Stato.esperta && root.con-progetto && StatoImpostazioni.letto: HorizontalLayout { alignment: start; Scheda {
                     width: min(894px, root.width - 48px);
                     etichetta: @tr("IL CONTROLLO DEL PROGETTO");
                     Riga {
@@ -110,7 +115,7 @@ export component VistaImpostazioni inherits Rectangle {
                     }
                 } }
 
-                HorizontalLayout { alignment: start; Scheda {
+                if Stato.esperta: HorizontalLayout { alignment: start; Scheda {
                     width: min(894px, root.width - 48px);
                     etichetta: @tr("I PROGETTI SEGUITI");
                     Riga {

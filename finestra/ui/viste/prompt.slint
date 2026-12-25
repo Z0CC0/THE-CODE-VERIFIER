@@ -1,235 +1,201 @@
-// IL PROMPT PER CLAUDE: le attivita' di `prompt.list` (a sinistra) e, per quella scelta, solo i parametri
-// che usa; PREPARA lancia `prompt.build` sul progetto scelto e il testo compare in grande, pronto da copiare
-// e incollare in Claude Code. La finestra non scrive niente: il testo lo fa tcv, gli appunti li tiene Slint.
+// IL PROMPT PER CLAUDE, guidato come quello di THE QUANT: si sceglie cosa fare (Capire, Controllare, Correggere,
+// Migliorare) e la richiesta, poi si toccano i campi a bottoni (su cosa, quanti, come, alla fine) e, se serve, si
+// scrive una nota. A ogni scelta tcv riscrive il messaggio (`prompt.build`) con i dati dell'ultimo controllo, e a
+// destra compare pronto da copiare. Le richieste, i campi e le loro voci arrivano da `prompt.list`: qui non c'e'
+// scritta nessuna scelta.
 import { Tema } from "../tema.slint";
-import { Stato, StatoPrompt } from "../stato.slint";
-import { Testata, Corpo, Bottone, Segmenti, CampoScritto, CampoTesto, TestoLungo, Etichetta, Sezione, Avanzamento, Detto } from "../comuni.slint";
+import { Stato, StatoPrompt, Campo } from "../stato.slint";
+import { Testata, Corpo, Bottone, Chip, Tessera, Pillola, CampoGuidato, TestoLungo, Sezione, Avanzamento } from "../comuni.slint";
 
-/// Un'attivita' nella lista: il titolo e la descrizione in una riga (intera nel suggerimento).
-component VoceAttivita inherits Rectangle {
-    in property <string> titolo;
-    in property <string> descrizione;
-    in property <bool> scelta;
-    callback premuto();
-    height: 58px;
-    border-width: 1px;
-    border-radius: Tema.raggio-m;
-    border-color: self.scelta || tocco.has-hover ? Tema.filo : Tema.filo-fioco;
-    background: self.scelta ? Tema.velo-10 : tocco.has-hover ? Tema.velo-04 : transparent;
-    animate border-color, background { duration: Tema.durata-veloce; }
-    tocco := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.premuto(); }
-    }
-    VerticalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        alignment: center;
-        spacing: 4px;
-        Text { text: root.titolo; color: root.scelta ? Tema.bianco : Tema.testo; font-size: 13px; font-weight: 700; overflow: elide; }
-        Text { text: root.descrizione; color: Tema.testo-fioco; font-size: 11.5px; overflow: elide; }
-    }
-    Detto { testo: root.descrizione; }
+component Titoletto inherits Text {
+    color: Tema.grigio-a1;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.84px;
+    vertical-alignment: center;
 }
 
-/// Un parametro: a sinistra cosa e', al centro il campo, a destra due parole di spiegazione.
-component Parametro inherits HorizontalLayout {
-    in property <string> etichetta;
-    in property <string> spiega;
-    in property <string> detto;
-    spacing: 14px;
+/// UN CAMPO: l'etichetta, due parole d'aiuto, e sotto le voci (o il campo da scrivere).
+component CampoVista inherits VerticalLayout {
+    in property <Campo> c;
+    spacing: 8px;
     VerticalLayout {
-        width: 150px;
-        alignment: center;
-        Etichetta { text: root.etichetta; overflow: elide; }
+        spacing: 3px;
+        Titoletto { text: root.c.etichetta; }
+        Text { text: root.c.aiuto; color: Tema.testo-spento; font-size: 11.5px; wrap: word-wrap; }
     }
-    VerticalLayout {
-        alignment: center;
-        @children
-    }
-    Rectangle {
-        horizontal-stretch: 1;
-        Text {
-            width: parent.width;
-            text: root.spiega;
-            color: Tema.testo-fioco;
-            font-size: 12px;
-            vertical-alignment: center;
-            wrap: word-wrap;
+    if root.c.genere == 0: FlexboxLayout {
+        spacing: 6px;
+        for v in root.c.voci: Pillola {
+            testo: v.testo;
+            accesa: v.accesa;
+            premuta => { StatoPrompt.voce(root.c.nome, v.id); }
         }
-        Detto { testo: root.detto; }
+    }
+    if (root.c.genere == 1 || root.c.genere == 2) && root.c.rapide.length > 0: FlexboxLayout {
+        spacing: 6px;
+        for r in root.c.rapide: Chip {
+            piccolo: true;
+            mono: false;
+            testo: r;
+            premuto => { StatoPrompt.scritto(root.c.nome, r); }
+        }
+    }
+    if root.c.genere == 1 || root.c.genere == 2: CampoGuidato {
+        valore: root.c.valore;
+        segnaposto: root.c.segnaposto;
+        lungo: root.c.genere == 2;
+        scritto(t) => { StatoPrompt.scritto(root.c.nome, t); }
+    }
+    if root.c.genere == 3: HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            height: 32px;
+            width: scelti.preferred-width + 28px;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: Tema.filo-pillola;
+            background: Tema.velo-07;
+            scelti := Text {
+                text: root.c.valore == "" ? (root.c.obbligatorio ? @tr("nessuno: scegline uno in Problemi") : @tr("nessuno: li sceglie TCV, dal più grave")) : root.c.valore;
+                color: root.c.valore == "" ? Tema.testo-spento : Tema.bianco;
+                font-family: Tema.mono;
+                font-size: 12px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if root.c.valore != "": VerticalLayout {
+            alignment: center;
+            Chip {
+                piccolo: true;
+                testo: @tr("TOGLI");
+                detto: @tr("Senza un problema scelto: li sceglie TCV, dal più grave");
+                premuto => { StatoPrompt.togli-problemi(); }
+            }
+        }
     }
 }
 
 export component VistaPrompt inherits Rectangle {
     property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
-    property <bool> c-e: StatoPrompt.scelta >= 0 && StatoPrompt.scelta < StatoPrompt.attivita.length;
-    property <bool> manca-risultato: StatoPrompt.usa-risultati == 2 && StatoPrompt.risultati == "";
-    property <bool> manca-domanda: StatoPrompt.usa-domanda && StatoPrompt.domanda == "";
-    property <bool> copiato;
     // PROVE: `--copia` fa crescere copia-richiesta, e il prompt va negli appunti come col bottone COPIA.
     // Un Timer e non `changed`: se la richiesta arriva prima che la vista esista, parte appena c'e'.
     property <int> copiate;
     Timer {
         interval: 50ms;
-        running: StatoPrompt.copia-richiesta > root.copiate;
-        triggered => { root.copiate = StatoPrompt.copia-richiesta; area.copia(); }
+        running: StatoPrompt.copia-richiesta > root.copiate && StatoPrompt.testo != "";
+        triggered => { root.copiate = StatoPrompt.copia-richiesta; area.copia(); StatoPrompt.copiato = true; }
     }
     VerticalLayout {
         Testata {
             titolo: @tr("PROMPT");
             destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : @tr("nessun progetto scelto");
-            nota: @tr("Prepara il testo da incollare in Claude Code: scegli cosa fargli fare, premi PREPARA, poi COPIA e incollalo nella sua chat.");
+            nota: @tr("Scegli cosa vuoi che faccia Claude Code: il messaggio si scrive da solo a destra. Copialo e incollalo nella sua chat.");
         }
-        if StatoPrompt.caricando || StatoPrompt.costruendo: Avanzamento { quota: -1; height: 2px; }
+        if StatoPrompt.caricando: Avanzamento { quota: -1; height: 2px; }
         HorizontalLayout {
             vertical-stretch: 1;
-            // COSA DEVE FARE CLAUDE
+            // LE SCELTE
             Rectangle {
-                width: 330px;
+                width: max(440px, parent.width * 0.47);
                 Corpo {
-                    alto: elenco.preferred-height;
-                    elenco := VerticalLayout {
-                        padding-top: 18px;
-                        padding-bottom: 24px;
+                    alto: scelte.preferred-height;
+                    scelte := VerticalLayout {
+                        padding-top: 20px;
+                        padding-bottom: 28px;
                         padding-left: 24px;
-                        padding-right: 18px;
-                        spacing: 8px;
+                        padding-right: 22px;
+                        spacing: 18px;
                         alignment: start;
-                        Sezione { text: @tr("COSA DEVE FARE CLAUDE"); }
-                        Rectangle { height: 2px; }
-                        for a[i] in StatoPrompt.attivita: VoceAttivita {
-                            titolo: a.titolo;
-                            descrizione: a.descrizione;
-                            scelta: i == StatoPrompt.scelta;
-                            premuto => { StatoPrompt.scegli(i); }
+                        VerticalLayout {
+                            spacing: 8px;
+                            Titoletto { text: @tr("COSA VUOI FARE"); }
+                            FlexboxLayout {
+                                spacing: 8px;
+                                for g[i] in StatoPrompt.gruppi: Tessera {
+                                    testo: g;
+                                    accesa: i == StatoPrompt.gruppo;
+                                    premuta => { StatoPrompt.gruppo-scelto(i); }
+                                }
+                            }
                         }
+                        if StatoPrompt.richieste.length > 0: VerticalLayout {
+                            spacing: 8px;
+                            Titoletto { text: @tr("LA RICHIESTA"); }
+                            FlexboxLayout {
+                                spacing: 6px;
+                                for r in StatoPrompt.richieste: Pillola {
+                                    testo: r.titolo;
+                                    accesa: r.id == StatoPrompt.scelta;
+                                    detto: r.descrizione;
+                                    premuta => { StatoPrompt.richiesta-scelta(r.id); }
+                                }
+                            }
+                            if StatoPrompt.descrizione != "": Text {
+                                text: StatoPrompt.descrizione;
+                                color: Tema.grigio-c7;
+                                font-size: 12.5px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if StatoPrompt.campi.length > 0: Rectangle { height: 1px; background: Tema.filo-fioco; }
+                        for c in StatoPrompt.campi: CampoVista { c: c; }
                     }
                 }
             }
             Rectangle { width: 1px; background: Tema.filo-fioco; }
-            // L'ATTIVITA' SCELTA E IL SUO PROMPT
+            // IL MESSAGGIO
             VerticalLayout {
                 horizontal-stretch: 1;
                 padding: 24px;
                 padding-top: 18px;
-                spacing: 14px;
-                if !root.c-e: Text {
-                    text: StatoPrompt.caricando ? @tr("Leggo le attività…") : @tr("Scegli a sinistra cosa vuoi far fare a Claude.");
-                    color: Tema.testo-fioco;
-                    font-size: 13px;
-                }
-                if root.c-e: VerticalLayout {
-                    spacing: 6px;
-                    Text { text: StatoPrompt.attivita[StatoPrompt.scelta].titolo; color: Tema.bianco; font-size: 17px; font-weight: 800; overflow: elide; }
-                    Text { text: StatoPrompt.attivita[StatoPrompt.scelta].descrizione; color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap; }
-                }
-                if root.c-e && StatoPrompt.usa-risultati > 0: Parametro {
-                    etichetta: @tr("QUALI RISULTATI");
-                    spiega: StatoPrompt.usa-risultati == 2
-                        ? @tr("Obbligatorio: l'id del risultato. Si scrive da solo se ne hai aperto uno nei Risultati.")
-                        : @tr("Facoltativo: id separati da virgola. Vuoto = li sceglie TCV, dal più urgente.");
-                    detto: StatoPrompt.aiuto-risultati;
-                    CampoScritto {
-                        width: 260px;
-                        testo <=> StatoPrompt.risultati;
-                        segnaposto: StatoPrompt.usa-risultati == 2 ? @tr("es. 9a5463eb") : "";
-                        inviato(t) => { if !root.manca-risultato && !root.manca-domanda { StatoPrompt.costruisci(); } }
-                    }
-                }
-                if root.c-e && StatoPrompt.usa-massimo: Parametro {
-                    etichetta: @tr("QUANTI AL MASSIMO");
-                    spiega: @tr("Da 1 a 50: più risultati, prompt più lungo.");
-                    detto: StatoPrompt.aiuto-massimo;
-                    CampoScritto {
-                        width: 80px;
-                        numero: true;
-                        testo <=> StatoPrompt.massimo;
-                        inviato(t) => { if !root.manca-risultato && !root.manca-domanda { StatoPrompt.costruisci(); } }
-                    }
-                }
-                if root.c-e && StatoPrompt.usa-gravita: Parametro {
-                    etichetta: @tr("GRAVITÀ MINIMA");
-                    spiega: @tr("Solo i risultati gravi almeno così.");
-                    detto: StatoPrompt.aiuto-gravita;
-                    Segmenti {
-                        stile: 2;
-                        voci: StatoPrompt.voci-gravita;
-                        scelta: StatoPrompt.gravita;
-                        scelta-cambiata(i) => { StatoPrompt.gravita = i; }
-                    }
-                }
-                if root.c-e && StatoPrompt.usa-domanda: VerticalLayout {
-                    spacing: 6px;
-                    Etichetta { text: @tr("LA TUA DOMANDA"); }
-                    CampoTesto {
-                        testo <=> StatoPrompt.domanda;
-                        segnaposto: @tr("Es.: quali di questi problemi si possono raggiungere da internet?");
-                    }
-                }
-                if root.c-e: HorizontalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    height: 38px;
                     spacing: 14px;
-                    alignment: start;
-                    Bottone {
-                        testo: StatoPrompt.costruendo ? @tr("PREPARO…") : @tr("PREPARA IL PROMPT");
-                        spento: !root.con-progetto || root.manca-risultato || root.manca-domanda || StatoPrompt.costruendo;
-                        detto: @tr("Lo scrive tcv con i dati dell'ultima verifica del progetto (prompt.build): non cambia niente");
-                        premuto => { StatoPrompt.costruisci(); }
-                    }
-                    Text {
-                        text: !root.con-progetto ? @tr("Prima scegli un progetto nel cruscotto.")
-                            : root.manca-risultato ? @tr("Manca l'id del risultato: aprilo nei Risultati e premi PROMPT PER CLAUDE.")
-                            : root.manca-domanda ? @tr("Scrivi la domanda.")
-                            : "";
-                        color: Tema.giallo;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                        overflow: elide;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
                         horizontal-stretch: 1;
-                    }
-                }
-                // IL PROMPT DA INCOLLARE
-                VerticalLayout {
-                    vertical-stretch: 1;
-                    spacing: 10px;
-                    HorizontalLayout {
-                        height: 34px;
-                        spacing: 14px;
-                        VerticalLayout { alignment: center; Sezione { text: @tr("IL PROMPT DA INCOLLARE"); } }
+                        Sezione { text: @tr("IL MESSAGGIO PER CLAUDE"); }
                         Text {
-                            text: StatoPrompt.conteggio;
+                            text: StatoPrompt.costruendo && StatoPrompt.testo == "" ? @tr("lo scrivo…") : StatoPrompt.conteggio;
                             color: Tema.testo-fioco;
                             font-family: Tema.mono;
                             font-size: 11.5px;
                             font-weight: 600;
-                            vertical-alignment: center;
                             overflow: elide;
-                            horizontal-stretch: 1;
-                        }
-                        Bottone {
-                            testo: root.copiato ? @tr("✓ COPIATO") : @tr("COPIA");
-                            secondario: StatoPrompt.testo == "";
-                            spento: StatoPrompt.testo == "";
-                            detto: @tr("Mette tutto il testo negli appunti: in Claude Code si incolla con Ctrl+V");
-                            premuto => {
-                                area.copia();
-                                root.copiato = true;
-                            }
                         }
                     }
-                    area := TestoLungo {
-                        vertical-stretch: 1;
-                        min-height: 160px;
-                        testo: StatoPrompt.testo;
-                        vuoto: @tr("Il prompt compare qui. COPIA lo mette negli appunti; in Claude Code incollalo con Ctrl+V e premi Invio.");
-                    }
+                    VerticalLayout { alignment: center; Bottone {
+                        testo: StatoPrompt.copiato ? @tr("✓ COPIATO") : @tr("COPIA");
+                        acceso: StatoPrompt.copiato;
+                        spento: StatoPrompt.testo == "";
+                        detto: @tr("Mette tutto il messaggio negli appunti: in Claude Code si incolla con Ctrl+V");
+                        premuto => {
+                            area.copia();
+                            StatoPrompt.copiato = true;
+                        }
+                    } }
+                }
+                area := TestoLungo {
+                    vertical-stretch: 1;
+                    min-height: 160px;
+                    testo: StatoPrompt.testo;
+                    vuoto: !root.con-progetto ? @tr("Prima scegli un progetto in Controlla.")
+                        : StatoPrompt.manca == "problema" ? @tr("Questa richiesta è su un problema solo: aprilo in Problemi e premi SPIEGAMELO o CORREGGILO.")
+                        : StatoPrompt.manca == "domanda" ? @tr("Scrivi la domanda a sinistra: il messaggio compare qui.")
+                        : @tr("Il messaggio compare qui appena scegli cosa vuoi fare.");
                 }
             }
         }
     }
     Timer {
         interval: 2s;
-        running: root.copiato;
-        triggered => { root.copiato = false; }
+        running: StatoPrompt.copiato;
+        triggered => { StatoPrompt.copiato = false; }
     }
 }

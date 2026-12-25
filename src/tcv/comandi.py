@@ -868,9 +868,11 @@ def _risultati_elenco(ctx, p):
 
 def _lista_risultati(cose: list[dict]) -> dict:
     """La lista dei risultati: il testo con i campi di sempre, nei dati anche title (il problema in parole semplici,
-    dalla pagina della regola) e bucket (security, bugs, deps, complexity: i gruppi di summary.read)."""
+    dalla pagina della regola), bucket (security, bugs, deps, complexity: i gruppi di summary.read) e where
+    (file:riga)."""
     from tcv import sintesi
-    dati = [{**proietta(v, CAMPI_RISULTATI), "title": sintesi.titolo(v), "bucket": sintesi.secchio(v)} for v in cose]
+    dati = [{**proietta(v, CAMPI_RISULTATI), "title": sintesi.titolo(v), "bucket": sintesi.secchio(v),
+             "where": sintesi.dove(v)} for v in cose]
     return {"text": testo_lista(dati, CAMPI_RISULTATI), "data": dati}
 
 
@@ -2103,7 +2105,7 @@ definisci("risultati.list", summary=N_("i risultati dell'ultima scansione, dal p
           },
           example={"gravita": "medium"}, run=_risultati_elenco, read=True, fields=CAMPI_RISULTATI,
           notes=N_("nome = strumento/regola percorso:riga. Con --json ogni voce ha anche title (il problema in parole "
-                   "semplici) e bucket. Per tutti i campi: risultati.read; per le domande: tcv py"))
+                   "semplici), bucket e where (file:riga). Per tutti i campi: risultati.read; per le domande: tcv py"))
 definisci("risultati.read", summary=N_("un risultato con codice attorno, note e percorso dei dati"),
           params={"risultato": _ref("risultato", N_("id, nome (strumento/regola percorso:riga) o inizio dell'id"))},
           example={"risultato": "9e6e6d85"}, run=_risultati_leggi, read=True)

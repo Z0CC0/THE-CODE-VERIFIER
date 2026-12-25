@@ -1,5 +1,5 @@
-// COSA FARE ADESSO: al massimo tre passi per la persona, in parole semplici, calcolati dai numeri che il
-// cruscotto ha gia' letto (`progetti.read` di ogni progetto). Nessun comando in piu': ogni passo porta a una
+// COSA FARE ADESSO (vista esperta di Controlla): al massimo tre passi per la persona, in parole semplici,
+// calcolati dai numeri che la finestra ha gia' letto (`progetti.read` di ogni progetto). Nessun comando in piu': ogni passo porta a una
 // vista che lancia i suoi. L'ordine conta: prima i problemi gravi, poi le correzioni pronte, poi i risultati
 // senza verdetto, poi i controlli vecchi, poi gli strumenti che mancano.
 use chrono::{DateTime, Utc};

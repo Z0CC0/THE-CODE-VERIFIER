@@ -15,15 +15,7 @@ component Tratto inherits Path {
     fill: transparent;
 }
 
-/// CRUSCOTTO: quattro riquadri.
-export component IconaCruscotto inherits Rectangle {
-    in property <color> colore;
-    width: 20px;
-    height: 20px;
-    Tratto { colore: root.colore; commands: "M4 4h6.5v6.5H4z M13.5 4H20v6.5h-6.5z M4 13.5h6.5V20H4z M13.5 13.5H20V20h-6.5z"; }
-}
-
-/// VERIFICA: una freccia in cerchio; la punta lampeggia a scatti quando una verifica e' in corso.
+/// CONTROLLA: una freccia in cerchio; la punta lampeggia a scatti quando una verifica e' in corso.
 export component IconaVerifica inherits Rectangle {
     in property <color> colore;
     in property <bool> lavora;
@@ -47,20 +39,12 @@ export component IconaVerifica inherits Rectangle {
     }
 }
 
-/// RISULTATI: un elenco puntato.
+/// PROBLEMI: un elenco puntato.
 export component IconaRisultati inherits Rectangle {
     in property <color> colore;
     width: 20px;
     height: 20px;
     Tratto { colore: root.colore; commands: "M9 6h11 M9 12h11 M9 18h11 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01"; }
-}
-
-/// CORREZIONI: la spunta.
-export component IconaCorrezioni inherits Rectangle {
-    in property <color> colore;
-    width: 20px;
-    height: 20px;
-    Tratto { colore: root.colore; commands: "M4.5 12.5l4.5 4.5L19.5 6.5"; }
 }
 
 /// PROMPT: un fumetto con dentro il segno del terminale (il testo da dare a Claude Code).

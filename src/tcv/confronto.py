@@ -161,9 +161,11 @@ def riassunto(c: Confronto) -> dict:
 
 
 def _riga(f: dict) -> str:
+    """Un risultato in una riga di confronto.md: i testi del progetto scappati (niente HTML o link nel Markdown)."""
+    from tcv.report import codice_md, testo_md
     dove = f"{f.get('path')}:{f['line']}" if f.get("line") else str(f.get("path") or "-")
     msg = " ".join(messaggio_di(f).split())[:160]
-    return f"{f.get('severity')} {dove} {msg} ({f.get('tool')} {f.get('rule_id')})"
+    return f"{testo_md(f.get('severity'))} {codice_md(dove)} {testo_md(msg)} ({testo_md(f.get('tool'))} {testo_md(f.get('rule_id'))})"
 
 
 def markdown(c: Confronto) -> str:

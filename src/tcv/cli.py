@@ -148,7 +148,7 @@ def print_top(result, limit: int) -> None:
     for f in active[:limit]:
         loc = f"{f.path}:{f.line}" if f.line else (f.path or "-")
         new = {"new": tr(" nuovo"), "tornato": tr(" tornato")}.get(f.baseline or "", "")
-        msg = " ".join(f.message.split())
+        msg = " ".join(lingua.messaggio_di(f).split())
         print(f"  [{f.severity.value}{new}] {loc}  {f.tool}/{f.rule_id}")
         print(f"      {msg[:150]}{'...' if len(msg) > 150 else ''}")
 

@@ -20,7 +20,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import argomenti, file_codice, js_senza_commenti, riga, sorgenti
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _SENSIBILE = re.compile(r"(?:^|_)(?:password|passwd|pwd|passphrase|secret|api_?key|access_token|refresh_token|"
                         r"auth_token|id_token|api_token|bearer_token|session_token|csrf_token|jwt|private_key|"
@@ -59,12 +59,13 @@ def sensibile(nome: str | None) -> bool:
 
 def _f(rel: str, r: int, cosa: str, js: bool) -> Finding:
     if cosa == "intestazioni":
-        testo = ("il log scrive tutte le intestazioni o i cookie della richiesta: dentro ci sono Authorization e "
-                 "i cookie di sessione, che finiscono nei file di log. Scrivere solo le intestazioni che servono")
+        testo = M_("il log scrive tutte le intestazioni o i cookie della richiesta: dentro ci sono Authorization e "
+                   "i cookie di sessione, che finiscono nei file di log. Scrivere solo le intestazioni che servono")
     else:
-        testo = (f"il log scrive {cosa}: password, token e chiavi finiscono nei file di log, nei servizi che li "
-                 "raccolgono e nelle segnalazioni di errore, e chi li legge entra al posto dell'utente. Scrivere "
-                 "solo se c'e' (" + ("Boolean(...)" if js else "bool(...)") + ") o le ultime quattro cifre")
+        testo = M_("il log scrive {cosa}: password, token e chiavi finiscono nei file di log, nei servizi che li "
+                   "raccolgono e nelle segnalazioni di errore, e chi li legge entra al posto dell'utente. Scrivere "
+                   "solo se c'e' ({funzione}) o le ultime quattro cifre", cosa=cosa,
+                   funzione="Boolean(...)" if js else "bool(...)")
     return Finding(tool="log", rule_id="log-segreto", message=testo, severity=Severity.LOW,
                    category=Category.SECURITY, path=rel, line=r, cwe=["CWE-532"], fiducia="media")
 
@@ -208,4 +209,4 @@ class Log(Tool):
         for rel, testo, albero in sorgenti(ctx.root, file, _INTERESSA, _INTERESSA):
             n += 1
             out += analizza_py(rel, albero) if albero is not None else analizza_js(rel, testo)
-        return out, f"{n} file guardati"
+        return out, tr("{n} file guardati", n=n)

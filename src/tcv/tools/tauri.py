@@ -39,7 +39,7 @@ from tcv.tools.base import Tool
 from tcv.tools.configurazioni import senza_commenti
 from tcv.tools.rust import senza_commenti_rs
 from tcv.tools.sorgente import leggi
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _CONF = re.compile(r"^(?:tauri(?:\.(?:windows|macos|linux|android|ios))?\.conf\.json5?"
                    r"|Tauri(?:\.(?:windows|macos|linux|android|ios))?\.toml)$")
@@ -133,6 +133,11 @@ def _comando_largo(voce: dict) -> Severity | None:
     return Severity.HIGH if prog in _INTERPRETI else Severity.MEDIUM
 
 
+def _azione(scrive: bool):
+    """Cosa fa la pagina con i file: «legge e scrive» o «legge» (un Testo, per i messaggi)."""
+    return M_("legge e scrive") if scrive else M_("legge")
+
+
 class _Analisi:
     def __init__(self, rel: str, testo: str):
         self.rel, self.testo = rel, testo
@@ -150,8 +155,9 @@ def _v1(a: _Analisi, conf: dict) -> None:
     tutto = _get(allow, "all") is True
     if tutto:
         a.poteri = True
-        a.f("allowlist-tutto", "allowlist con \"all\": true: la pagina puo' usare ogni API di Tauri (file, comandi, "
-            "rete, finestre, appunti); abilitare solo quelle che servono", Severity.MEDIUM, _riga_di(a.testo, "all"))
+        a.f("allowlist-tutto", M_("allowlist con \"all\": true: la pagina puo' usare ogni API di Tauri (file, "
+            "comandi, rete, finestre, appunti); abilitare solo quelle che servono"), Severity.MEDIUM,
+            _riga_di(a.testo, "all"))
     _v1_fs(a, _get(allow, "fs") or {}, tutto)
     _v1_protocollo(a, _get(allow, "protocol") or {}, tutto)
     _v1_shell(a, _get(allow, "shell") or {}, tutto)
@@ -171,9 +177,9 @@ def _v1_fs(a: _Analisi, fs, tutto: bool) -> None:
         _get(fs, k) is True for k in ("writeFile", "removeFile", "removeDir", "renameFile", "createDir", "copyFile"))
     for p in _scope(_get(fs, "scope")):
         if percorso_largo(p):
-            a.f("fs-scope", f"scope del filesystem \"{p}\": la pagina {'legge e scrive' if scrive else 'legge'} "
-                "tutti i file dell'utente (chiavi SSH, documenti, password salvate dei browser); limitarlo alle "
-                "cartelle dell'app ($APPDATA/...)", Severity.HIGH if scrive else Severity.MEDIUM,
+            a.f("fs-scope", M_("scope del filesystem \"{p}\": la pagina {azione} tutti i file dell'utente (chiavi "
+                "SSH, documenti, password salvate dei browser); limitarlo alle cartelle dell'app ($APPDATA/...)",
+                p=p, azione=_azione(scrive)), Severity.HIGH if scrive else Severity.MEDIUM,
                 _riga_di(a.testo, "scope", p), ["CWE-732"])
 
 
@@ -182,8 +188,8 @@ def _v1_protocollo(a: _Analisi, proto, tutto: bool) -> None:
         return
     for p in _scope(_get(proto, "assetScope")):
         if percorso_largo(p):
-            a.f("asset-scope", f"protocollo asset con scope \"{p}\": la pagina legge qualsiasi file con un "
-                "indirizzo asset://", Severity.MEDIUM, _riga_di(a.testo, "assetScope", p), ["CWE-732"])
+            a.f("asset-scope", M_("protocollo asset con scope \"{p}\": la pagina legge qualsiasi file con un "
+                "indirizzo asset://", p=p), Severity.MEDIUM, _riga_di(a.testo, "assetScope", p), ["CWE-732"])
 
 
 def _v1_shell(a: _Analisi, shell, tutto: bool) -> None:
@@ -195,8 +201,8 @@ def _v1_shell(a: _Analisi, shell, tutto: bool) -> None:
         _v1_comandi(a, _get(shell, "scope") or [])
     apri = _get(shell, "open")
     if isinstance(apri, str) and (apri.strip() in _VALIDATORE_LARGO or "file" in apri.lower()):
-        a.f("shell-open", f"shell.open accetta \"{apri}\": la pagina apre anche file locali o protocolli che "
-            "avviano programmi; lasciare true (solo http, https, mailto, tel)", Severity.MEDIUM,
+        a.f("shell-open", M_("shell.open accetta \"{apri}\": la pagina apre anche file locali o protocolli che "
+            "avviano programmi; lasciare true (solo http, https, mailto, tel)", apri=apri), Severity.MEDIUM,
             _riga_di(a.testo, "open"), ["CWE-939"])
 
 
@@ -205,10 +211,13 @@ def _v1_comandi(a: _Analisi, scope) -> None:
         sev = _comando_largo(voce)
         if sev:
             nome = voce.get("name") or voce.get("cmd")
-            a.f("shell", f"il comando \"{nome}\" ({voce.get('cmd')}) accetta argomenti liberi dalla pagina: "
-                + ("e' un interprete, quindi la pagina esegue qualsiasi comando sul computer"
-                   if sev is Severity.HIGH else "la pagina sceglie cosa fargli fare")
-                + "; fissare gli argomenti o controllarli con un validator stretto", sev,
+            msg = (M_("il comando \"{nome}\" ({cmd}) accetta argomenti liberi dalla pagina: e' un interprete, "
+                      "quindi la pagina esegue qualsiasi comando sul computer; fissare gli argomenti o controllarli "
+                      "con un validator stretto", nome=nome, cmd=voce.get("cmd")) if sev is Severity.HIGH else
+                   M_("il comando \"{nome}\" ({cmd}) accetta argomenti liberi dalla pagina: la pagina sceglie cosa "
+                      "fargli fare; fissare gli argomenti o controllarli con un validator stretto", nome=nome,
+                      cmd=voce.get("cmd")))
+            a.f("shell", msg, sev,
                 _riga_di(a.testo, "cmd", str(voce.get("cmd"))), ["CWE-78"])
 
 
@@ -218,8 +227,8 @@ def _v1_http(a: _Analisi, http, tutto: bool) -> None:
     a.poteri = True
     for u in _scope(_get(http, "scope")):
         if url_largo(u):
-            a.f("http-scope", f"scope http \"{u}\": la pagina chiama qualsiasi sito senza i limiti del browser "
-                "(CORS) e puo' mandare fuori i dati dell'app; elencare solo i server che servono",
+            a.f("http-scope", M_("scope http \"{u}\": la pagina chiama qualsiasi sito senza i limiti del browser "
+                "(CORS) e puo' mandare fuori i dati dell'app; elencare solo i server che servono", u=u),
                 Severity.MEDIUM, _riga_di(a.testo, "scope", u), ["CWE-918"])
 
 
@@ -229,14 +238,17 @@ def _v1_remoti(a: _Analisi, sic) -> None:
             if not isinstance(voce, dict):
                 continue
             api = _get(voce, "enableTauriAPI") is True
-            a.f("remoto", f"{chiave}: le pagine di {voce.get('domain') or voce.get('url')} chiamano i comandi "
-                f"dell'app{' e le API di Tauri' if api else ''}: chi controlla quel sito, o vi inietta uno script, "
-                "agisce sul computer", Severity.HIGH if api else Severity.MEDIUM, _riga_di(a.testo, chiave), ["CWE-749"])
+            sito = voce.get("domain") or voce.get("url")
+            msg = (M_("{chiave}: le pagine di {sito} chiamano i comandi dell'app e le API di Tauri: chi controlla "
+                      "quel sito, o vi inietta uno script, agisce sul computer", chiave=chiave, sito=sito) if api else
+                   M_("{chiave}: le pagine di {sito} chiamano i comandi dell'app: chi controlla quel sito, o vi "
+                      "inietta uno script, agisce sul computer", chiave=chiave, sito=sito))
+            a.f("remoto", msg, Severity.HIGH if api else Severity.MEDIUM, _riga_di(a.testo, chiave), ["CWE-749"])
 
 
 def _global_tauri(a: _Analisi) -> None:
-    a.f("global-tauri", "withGlobalTauri: true: window.__TAURI__ e' a disposizione di ogni script della pagina, "
-        "anche di uno iniettato; meglio importare le API dal pacchetto", Severity.LOW,
+    a.f("global-tauri", M_("withGlobalTauri: true: window.__TAURI__ e' a disposizione di ogni script della "
+        "pagina, anche di uno iniettato; meglio importare le API dal pacchetto"), Severity.LOW,
         _riga_di(a.testo, "withGlobalTauri"))
 
 
@@ -244,9 +256,12 @@ def _csp_e_modifica(a: _Analisi, sic) -> None:
     mod = _get(sic, "dangerousDisableAssetCspModification")
     if mod is True or (isinstance(mod, list) and mod):
         script = mod is True or any("script" in str(x) for x in mod)
-        a.f("csp-modifica", "dangerousDisableAssetCspModification: Tauri non aggiunge piu' i nonce e gli hash "
-            f"alla CSP{'' if mod is True else ' per ' + ', '.join(map(str, mod))}: gli script inseriti nella pagina "
-            "non vengono bloccati", Severity.MEDIUM if script else Severity.LOW,
+        msg = (M_("dangerousDisableAssetCspModification: Tauri non aggiunge piu' i nonce e gli hash alla CSP: gli "
+                  "script inseriti nella pagina non vengono bloccati") if mod is True else
+               M_("dangerousDisableAssetCspModification: Tauri non aggiunge piu' i nonce e gli hash alla CSP per "
+                  "{direttive}: gli script inseriti nella pagina non vengono bloccati",
+                  direttive=", ".join(map(str, mod))))
+        a.f("csp-modifica", msg, Severity.MEDIUM if script else Severity.LOW,
             _riga_di(a.testo, "dangerousDisableAssetCspModification"), ["CWE-1021"])
 
 
@@ -289,18 +304,18 @@ def _cap_home(a: _Analisi, c: _Cap, ids: list[str]) -> None:
     for i in ids:
         if i.startswith("fs:") and "-home" in i:
             scrive = "write" in i
-            a.f("fs-scope", f"la capability {c.nome} concede {i}: la pagina "
-                f"{'legge e scrive' if scrive else 'legge'} tutta la cartella dell'utente (chiavi, documenti, "
-                "dati dei browser); limitarla alle cartelle dell'app", Severity.HIGH if scrive else Severity.MEDIUM,
+            a.f("fs-scope", M_("la capability {nome} concede {permesso}: la pagina {azione} tutta la cartella "
+                "dell'utente (chiavi, documenti, dati dei browser); limitarla alle cartelle dell'app", nome=c.nome,
+                permesso=i, azione=_azione(scrive)), Severity.HIGH if scrive else Severity.MEDIUM,
                 _riga_di(c.testo, "identifier", i), ["CWE-732"], c.rel)
 
 
 def _cap_fs(a: _Analisi, c: _Cap, p: dict, ident: str, scrive: bool) -> None:
     for x in _scope(p):
         if percorso_largo(x):
-            a.f("fs-scope", f"la capability {c.nome} apre {ident} su \"{x}\": la pagina "
-                f"{'legge e scrive' if scrive else 'legge'} tutti i file dell'utente; limitarlo alle "
-                "cartelle dell'app ($APPDATA/...)", Severity.HIGH if scrive else Severity.MEDIUM,
+            a.f("fs-scope", M_("la capability {nome} apre {permesso} su \"{x}\": la pagina {azione} tutti i file "
+                "dell'utente; limitarlo alle cartelle dell'app ($APPDATA/...)", nome=c.nome, permesso=ident, x=x,
+                azione=_azione(scrive)), Severity.HIGH if scrive else Severity.MEDIUM,
                 _riga_di(c.testo, "path", x), ["CWE-732"], c.rel)
 
 
@@ -308,20 +323,22 @@ def _cap_shell(a: _Analisi, c: _Cap, p: dict, ident: str) -> None:
     for voce in p.get("allow") or []:
         sev = _comando_largo(voce)
         if sev:
-            a.f("shell", f"la capability {c.nome} permette {ident} di \"{voce.get('name')}\" "
-                f"({voce.get('cmd')}) con argomenti liberi: "
-                + ("e' un interprete, quindi la pagina esegue qualsiasi comando sul computer"
-                   if sev is Severity.HIGH else "la pagina sceglie cosa fargli fare")
-                + "; fissare gli argomenti o usare un validator stretto", sev,
+            valori = {"nome": c.nome, "permesso": ident, "programma": voce.get("name"), "cmd": voce.get("cmd")}
+            msg = (M_("la capability {nome} permette {permesso} di \"{programma}\" ({cmd}) con argomenti liberi: e' "
+                      "un interprete, quindi la pagina esegue qualsiasi comando sul computer; fissare gli argomenti o "
+                      "usare un validator stretto", **valori) if sev is Severity.HIGH else
+                   M_("la capability {nome} permette {permesso} di \"{programma}\" ({cmd}) con argomenti liberi: la "
+                      "pagina sceglie cosa fargli fare; fissare gli argomenti o usare un validator stretto", **valori))
+            a.f("shell", msg, sev,
                 _riga_di(c.testo, "cmd", str(voce.get("cmd"))), ["CWE-78"], c.rel)
 
 
 def _cap_http(a: _Analisi, c: _Cap, p: dict) -> None:
     for u in _scope(p):
         if url_largo(u):
-            a.f("http-scope", f"la capability {c.nome} permette richieste http a \"{u}\": la pagina chiama "
+            a.f("http-scope", M_("la capability {nome} permette richieste http a \"{u}\": la pagina chiama "
                 "qualsiasi sito senza i limiti del browser e puo' mandare fuori i dati; elencare solo i "
-                "server che servono", Severity.MEDIUM, _riga_di(c.testo, "url", u), ["CWE-918"], c.rel)
+                "server che servono", nome=c.nome, u=u), Severity.MEDIUM, _riga_di(c.testo, "url", u), ["CWE-918"], c.rel)
 
 
 def _cap_remoti(a: _Analisi, c: _Cap, cap: dict, forti: list[str]) -> None:
@@ -330,9 +347,10 @@ def _cap_remoti(a: _Analisi, c: _Cap, cap: dict, forti: list[str]) -> None:
         return
     largo = any(url_largo(u) or re.match(r"https?://\*", u) for u in remoti)
     sev = Severity.HIGH if (largo or forti) else Severity.MEDIUM
-    cosa = f"i permessi {', '.join(forti[:4])}" if forti else "i suoi permessi"
-    a.f("remoto", f"la capability {c.nome} da' {cosa} alle pagine remote {', '.join(remoti[:3])}: chi controlla "
-        "quei siti, o vi inietta uno script, li usa sul computer dell'utente", sev,
+    cosa = M_("i permessi {elenco}", elenco=", ".join(forti[:4])) if forti else M_("i suoi permessi")
+    a.f("remoto", M_("la capability {nome} da' {cosa} alle pagine remote {siti}: chi controlla quei siti, o vi "
+        "inietta uno script, li usa sul computer dell'utente", nome=c.nome, cosa=cosa, siti=", ".join(remoti[:3])),
+        sev,
         _riga_di(c.testo, "urls"), ["CWE-749"], c.rel)
 
 
@@ -345,8 +363,8 @@ def _v2(a: _Analisi, conf: dict, capability: list[tuple[str, str, dict]]) -> Non
     if isinstance(asset, dict) and _get(asset, "enable") is True:
         for p in _scope(_get(asset, "scope")):
             if percorso_largo(p):
-                a.f("asset-scope", f"protocollo asset con scope \"{p}\": la pagina legge qualsiasi file con un "
-                    "indirizzo asset://", Severity.MEDIUM, _riga_di(a.testo, "scope", p), ["CWE-732"])
+                a.f("asset-scope", M_("protocollo asset con scope \"{p}\": la pagina legge qualsiasi file con un "
+                    "indirizzo asset://", p=p), Severity.MEDIUM, _riga_di(a.testo, "scope", p), ["CWE-732"])
     for c in _get(sic, "capabilities") or []:
         if isinstance(c, dict):
             _capability(a, a.rel, a.testo, c)
@@ -380,23 +398,28 @@ def analizza(rel: str, testo: str, conf: dict, capability: list[tuple[str, str, 
         sic = _get(conf, "app", "security")
     globale = _get(conf, "build" if v1 else "app", "withGlobalTauri") is True
     if not _ha(sic, "csp") or _get(sic, "csp") in (None, "", {}):
-        come = "null" if _ha(sic, "csp") else "assente"
+        come = "null" if _ha(sic, "csp") else M_("assente")
         if _solo_siti_esterni(conf, not v1, rust):
-            a.f("csp", f"CSP {come}, ma le finestre caricano solo siti esterni: la CSP di Tauri vale per le pagine "
-                "dell'app, da impostare se un giorno ne carichera' una", Severity.INFO, _riga_di(testo, "csp"),
+            a.f("csp", M_("CSP {come}, ma le finestre caricano solo siti esterni: la CSP di Tauri vale per le "
+                "pagine dell'app, da impostare se un giorno ne carichera' una", come=come), Severity.INFO,
+                _riga_di(testo, "csp"),
                 ["CWE-1021"])
         else:
             sev = Severity.MEDIUM if (a.poteri or globale) else Severity.LOW
-            a.f("csp", f"nessuna Content Security Policy (csp {come}): uno script che finisce nella pagina (un "
-                "messaggio o un file mostrato come HTML, un pacchetto compromesso) gira senza limiti"
-                + (" e usa i permessi dell'app" if sev is Severity.MEDIUM else "")
-                + "; impostarne una, per esempio \"default-src 'self'\"", sev, _riga_di(testo, "csp"), ["CWE-1021"])
+            msg = (M_("nessuna Content Security Policy (csp {come}): uno script che finisce nella pagina (un "
+                      "messaggio o un file mostrato come HTML, un pacchetto compromesso) gira senza limiti e usa i "
+                      "permessi dell'app; impostarne una, per esempio \"default-src 'self'\"", come=come)
+                   if sev is Severity.MEDIUM else
+                   M_("nessuna Content Security Policy (csp {come}): uno script che finisce nella pagina (un "
+                      "messaggio o un file mostrato come HTML, un pacchetto compromesso) gira senza limiti; "
+                      "impostarne una, per esempio \"default-src 'self'\"", come=come))
+            a.f("csp", msg, sev, _riga_di(testo, "csp"), ["CWE-1021"])
     m = re.search(r"^\s*tauri\s*=\s*\{[^}\n]*features\s*=\s*\[[^\]]*[\"']devtools[\"']", cargo, re.M) or \
         re.search(r"^\[dependencies\.tauri\][^\[]*features\s*=\s*\[[^\]]*[\"']devtools[\"']", cargo, re.M | re.S)
     if m and rel_cargo:
-        a.f("devtools", "la feature devtools di tauri e' attiva: anche la versione distribuita apre gli strumenti "
-            "di sviluppo, da cui chiunque usi il programma chiama i comandi dell'app e legge i dati della pagina; "
-            "tenerla solo per lo sviluppo", Severity.LOW, cargo.count("\n", 0, m.start()) + 1, ["CWE-489"],
+        a.f("devtools", M_("la feature devtools di tauri e' attiva: anche la versione distribuita apre gli "
+            "strumenti di sviluppo, da cui chiunque usi il programma chiama i comandi dell'app e legge i dati della "
+            "pagina; tenerla solo per lo sviluppo"), Severity.LOW, cargo.count("\n", 0, m.start()) + 1, ["CWE-489"],
             rel_cargo)
     return a.out
 
@@ -572,17 +595,20 @@ def _avviso_comando(rel: str, regola: str, comando: str, usato: str, riga_: int,
         return Finding(
             tool="tauri", rule_id="tauri-comando-processo", category=Category.SECURITY, path=rel,
             line=riga_, cwe=["CWE-78"], severity=Severity.HIGH if programma else Severity.MEDIUM,
-            message=f"il comando {comando} passa '{usato}', che arriva dalla pagina, "
-                    + ("come programma da eseguire" if programma else "a un programma o a un'apertura")
-                    + ": uno script finito nella pagina (un XSS, un sito caricato nella finestra) lancia "
-                      "quello che vuole. Accettare solo valori di un elenco fisso")
+            message=M_("il comando {comando} passa '{usato}', che arriva dalla pagina, come programma da "
+                       "eseguire: uno script finito nella pagina (un XSS, un sito caricato nella finestra) lancia "
+                       "quello che vuole. Accettare solo valori di un elenco fisso", comando=comando, usato=usato)
+            if programma else
+            M_("il comando {comando} passa '{usato}', che arriva dalla pagina, a un programma o a un'apertura: uno "
+               "script finito nella pagina (un XSS, un sito caricato nella finestra) lancia quello che vuole. "
+               "Accettare solo valori di un elenco fisso", comando=comando, usato=usato))
     return Finding(
         tool="tauri", rule_id="tauri-comando-file", category=Category.SECURITY, path=rel, line=riga_,
         cwe=["CWE-22"], severity=Severity.MEDIUM,
-        message=f"il comando {comando} usa '{usato}', che arriva dalla pagina, come percorso di "
-                "file senza controllarlo: con ../ o un percorso intero la pagina legge o scrive "
-                "qualsiasi file. Risolvere con canonicalize e controllare starts_with sulla cartella "
-                "prevista")
+        message=M_("il comando {comando} usa '{usato}', che arriva dalla pagina, come percorso di "
+                   "file senza controllarlo: con ../ o un percorso intero la pagina legge o scrive "
+                   "qualsiasi file. Risolvere con canonicalize e controllare starts_with sulla cartella "
+                   "prevista", comando=comando, usato=usato))
 
 
 def _capability_di(ctx: ProjectContext, rel: str, prefisso: str) -> list[tuple[str, str, dict]]:

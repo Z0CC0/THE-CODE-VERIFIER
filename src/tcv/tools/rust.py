@@ -19,7 +19,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _UNSAFE = re.compile(r"\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
 
@@ -43,17 +43,22 @@ def analizza_lock(rel: str, testo: str) -> list[Finding]:
             dove = fonte.split("?")[0].split("#")[0].removeprefix("git+")
             out.append(Finding(tool="rust", rule_id="rust-dipendenza-git", severity=Severity.LOW,
                                category=Category.SUPPLY_CHAIN, path=rel, package=nome, version=ver,
-                               message=f"{nome} {ver} viene da un repository git ({dove}), non da crates.io: niente "
-                                       "versione pubblicata e controllata dagli avvisi, il codice puo' cambiare"))
+                               message=M_("{nome} {versione} viene da un repository git ({dove}), non da crates.io: "
+                                          "niente versione pubblicata e controllata dagli avvisi, il codice puo' "
+                                          "cambiare", nome=nome, versione=ver, dove=dove)))
     versioni: dict[str, set[str]] = {}
     for nome, ver, fonte in pacchetti:
         if fonte:
             versioni.setdefault(nome, set()).add(ver)
     doppi = sorted(n for n, v in versioni.items() if len(v) > 1)
     if doppi:
+        nomi = ", ".join(doppi[:8]) + (" ..." if len(doppi) > 8 else "")
+        messaggio = (M_("1 crate in piu' versioni ({nomi}): `cargo tree -d` dice chi le porta", nomi=nomi)
+                     if len(doppi) == 1 else
+                     M_("{n} crate in piu' versioni ({nomi}): `cargo tree -d` dice chi le porta", n=len(doppi),
+                        nomi=nomi))
         out.append(Finding(tool="rust", rule_id="rust-crate-doppi", severity=Severity.INFO, category=Category.QUALITY,
-                           path=rel, message=f"{len(doppi)} crate in piu' versioni ({', '.join(doppi[:8])}"
-                                             f"{' ...' if len(doppi) > 8 else ''}): `cargo tree -d` dice chi le porta"))
+                           path=rel, message=messaggio))
     return out
 
 
@@ -72,23 +77,30 @@ def analizza_rs(rel: str, testo: str) -> list[Finding]:
     out = []
     codice = senza_commenti_rs(testo)
     for m in _TLS_RS.finditer(codice):
-        nomi = "il nome del server" if "hostnames" in m.group() else "il certificato del server"
         verificatore = "set_certificate_verifier" in m.group()
+        if verificatore:
+            messaggio = M_("verificatore dei certificati fatto a mano (rustls dangerous): controllare che verifichi "
+                           "davvero catena, scadenza e nome del server")
+        elif "hostnames" in m.group():
+            messaggio = M_("il nome del server non viene controllato: chi sta in mezzo alla rete si finge il server e "
+                           "legge o cambia i dati. Per un certificato fatto in casa aggiungerlo con "
+                           "add_root_certificate")
+        else:
+            messaggio = M_("il certificato del server non viene controllato: chi sta in mezzo alla rete si finge il "
+                           "server e legge o cambia i dati. Per un certificato fatto in casa aggiungerlo con "
+                           "add_root_certificate")
         out.append(Finding(tool="rust", rule_id="rust-tls-spento", severity=Severity.LOW if verificatore else Severity.HIGH,
                            category=Category.SECURITY, path=rel, line=codice.count("\n", 0, m.start()) + 1,
-                           cwe=["CWE-295"],
-                           message=("verificatore dei certificati fatto a mano (rustls dangerous): controllare che "
-                                    "verifichi davvero catena, scadenza e nome del server" if verificatore else
-                                    f"{nomi} non viene controllato: chi sta in mezzo alla rete si finge il server e "
-                                    "legge o cambia i dati. Per un certificato fatto in casa aggiungerlo con "
-                                    "add_root_certificate")))
+                           cwe=["CWE-295"], message=messaggio))
     trovati = list(_UNSAFE.finditer(testo))
     if not trovati:
         return out
+    messaggio = (M_("1 punti unsafe nel file: li' il compilatore non controlla la memoria, vanno riletti per primi "
+                    "(ognuno con un commento SAFETY che dica perche' e' sicuro)") if len(trovati) == 1 else
+                 M_("{n} punti unsafe nel file: li' il compilatore non controlla la memoria, vanno riletti per primi "
+                    "(ognuno con un commento SAFETY che dica perche' e' sicuro)", n=len(trovati)))
     return out + [Finding(tool="rust", rule_id="rust-unsafe", severity=Severity.INFO, category=Category.SECURITY, path=rel,
-                    line=testo.count("\n", 0, trovati[0].start()) + 1, cwe=["CWE-119"],
-                    message=f"{len(trovati)} punti unsafe nel file: li' il compilatore non controlla la memoria, "
-                            "vanno riletti per primi (ognuno con un commento SAFETY che dica perche' e' sicuro)")]
+                    line=testo.count("\n", 0, trovati[0].start()) + 1, cwe=["CWE-119"], message=messaggio)]
 
 
 class Rust(Tool):

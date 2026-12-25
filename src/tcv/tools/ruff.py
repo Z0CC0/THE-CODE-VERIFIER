@@ -8,7 +8,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 # Only rules that point at probable defects. Pure style (line length,
 # import order...) is deliberately left out: it is not what this tool is for.
@@ -21,64 +21,64 @@ BASE = "F,E9,B,PLE,ASYNC,DTZ,S110,S112,RUF006"
 # PLW1510 (89, l'esito si guarda a mano), RUF012 (36, costanti di classe), PERF401 (40, stile).
 # Ogni regola: (gravita', cosa succede in parole semplici).
 DIFETTI: dict[str, tuple[Severity, str]] = {
-    "E722": (Severity.LOW, "un `except:` senza tipo prende anche Ctrl+C e sys.exit(): il programma non si ferma "
-                           "quando glielo si chiede"),
-    "W605": (Severity.LOW, "sequenza con la barra rovesciata non valida in un testo: oggi da' un avviso, nelle "
-                           "prossime versioni di Python un errore; usare r\"...\""),
-    "PLW0127": (Severity.LOW, "una variabile assegnata a se stessa: di solito e' un errore di battitura"),
-    "PLW0128": (Severity.LOW, "lo stesso nome due volte nello stesso assegnamento: uno dei due valori si perde"),
-    "PLW0129": (Severity.MEDIUM, "assert su un testo fisso: e' sempre vero, non controlla niente"),
-    "PLW0131": (Severity.LOW, "assegnamento := che non serve a niente: forse si voleva ="),
-    "PLW0133": (Severity.MEDIUM, "eccezione creata ma non sollevata (manca raise): l'errore passa sotto silenzio"),
-    "PLW0177": (Severity.MEDIUM, "confronto con NaN: e' sempre falso; usare math.isnan()"),
-    "PLW0245": (Severity.MEDIUM, "super senza parentesi: non chiama la classe madre"),
-    "PLW0406": (Severity.LOW, "il modulo importa se stesso"),
-    "PLW0642": (Severity.LOW, "self o cls riassegnati dentro un metodo: l'oggetto non cambia"),
-    "PLW0711": (Severity.MEDIUM, "`except A or B` prende solo A: per tutti e due serve `except (A, B)`"),
-    "PLW1501": (Severity.MEDIUM, "modo di apertura del file non valido: open() fallisce"),
-    "PLW1507": (Severity.LOW, "copy() di os.environ non copia davvero l'ambiente: usare os.environ.copy()"),
-    "PLW1508": (Severity.LOW, "valore di riserva di una variabile d'ambiente che non e' un testo"),
-    "PLW1514": (Severity.LOW, "file di testo aperto senza encoding: su Windows si legge con la codifica del sistema "
-                              "(cp1252) e le lettere accentate scritte in UTF-8 si rompono o fanno fallire la lettura"),
-    "PLW1641": (Severity.LOW, "la classe definisce __eq__ ma non __hash__: i suoi oggetti non si possono mettere in "
-                              "un set o usare come chiavi di un dict"),
-    "PLW2101": (Severity.MEDIUM, "with su un lock creato sul momento: non protegge niente"),
-    "PLE1141": (Severity.MEDIUM, "si scorre un dict prendendo due valori: manca .items()"),
-    "PLR0206": (Severity.LOW, "property con parametri: non si puo' chiamare"),
-    "PLR1704": (Severity.LOW, "un parametro della funzione viene sovrascritto da una variabile locale"),
-    "PLR1722": (Severity.LOW, "exit() o quit() non esistono nei programmi impacchettati (PyInstaller) o avviati senza "
-                              "il modulo site: usare sys.exit()"),
-    "PIE794": (Severity.MEDIUM, "lo stesso campo definito due volte nella classe: vale solo l'ultimo"),
-    "PIE796": (Severity.MEDIUM, "due valori uguali nella stessa Enum: il secondo diventa un sinonimo del primo"),
-    "RUF008": (Severity.MEDIUM, "valore predefinito modificabile in una dataclass: e' condiviso da tutti gli oggetti"),
-    "RUF009": (Severity.LOW, "chiamata di funzione come valore predefinito di una dataclass: viene fatta una sola "
-                             "volta e il risultato e' condiviso"),
-    "RUF016": (Severity.MEDIUM, "indice di tipo sbagliato: l'accesso fallisce"),
-    "RUF017": (Severity.LOW, "sum() di liste: il tempo cresce col quadrato del numero di liste"),
-    "RUF018": (Severity.MEDIUM, "assegnamento := dentro un assert: con python -O l'assert sparisce e la variabile non "
-                                "viene mai assegnata"),
-    "RUF024": (Severity.MEDIUM, "dict.fromkeys con un valore modificabile: tutte le chiavi condividono lo stesso "
-                                "oggetto"),
-    "RUF026": (Severity.MEDIUM, "default_factory passato come parola chiave a defaultdict: diventa una chiave, non "
-                                "la funzione dei valori"),
-    "RUF030": (Severity.LOW, "print() come messaggio di un assert: stampa subito e il messaggio dell'errore resta vuoto"),
-    "RUF032": (Severity.LOW, "Decimal costruito da un numero decimale: si porta dietro l'errore di arrotondamento "
-                             "del float; usare Decimal(\"0.1\")"),
-    "RUF033": (Severity.LOW, "valore predefinito in __post_init__: non viene mai usato"),
-    "RUF034": (Severity.LOW, "if-else con i due rami uguali: la condizione non serve, o uno dei due rami e' sbagliato"),
-    "RUF040": (Severity.LOW, "messaggio dell'assert che non e' un testo"),
-    "RUF064": (Severity.MEDIUM, "permessi di file scritti in decimale (644 invece di 0o644): il file riceve permessi "
-                                "sbagliati"),
-    "NPY001": (Severity.MEDIUM, "alias di NumPy tolti (np.float, np.int...): errore con NumPy 1.24 e successivi"),
-    "NPY201": (Severity.MEDIUM, "funzione tolta o spostata in NumPy 2: il codice si rompe con NumPy 2"),
-    "PGH005": (Severity.MEDIUM, "metodo di mock scritto male (es. assert_called_once senza parentesi o con un nome "
-                                "sbagliato): il collaudo non controlla niente"),
-    "T100": (Severity.MEDIUM, "breakpoint o debugger lasciato nel codice: il programma si ferma ad aspettare"),
-    "LOG001": (Severity.LOW, "logger creato direttamente invece che con logging.getLogger()"),
-    "LOG002": (Severity.LOW, "getLogger(__file__): il nome del logger e' un percorso, le impostazioni non si applicano"),
-    "LOG007": (Severity.LOW, "logging.exception con exc_info falso: il traceback dell'errore si perde"),
-    "YTT": (Severity.LOW, "confronto sbagliato della versione di Python (sys.version): sbaglia con Python 3.10 e "
-                          "successivi"),
+    "E722": (Severity.LOW, M_("un `except:` senza tipo prende anche Ctrl+C e sys.exit(): il programma non si ferma "
+                              "quando glielo si chiede")),
+    "W605": (Severity.LOW, M_("sequenza con la barra rovesciata non valida in un testo: oggi da' un avviso, nelle "
+                              "prossime versioni di Python un errore; usare r\"...\"")),
+    "PLW0127": (Severity.LOW, M_("una variabile assegnata a se stessa: di solito e' un errore di battitura")),
+    "PLW0128": (Severity.LOW, M_("lo stesso nome due volte nello stesso assegnamento: uno dei due valori si perde")),
+    "PLW0129": (Severity.MEDIUM, M_("assert su un testo fisso: e' sempre vero, non controlla niente")),
+    "PLW0131": (Severity.LOW, M_("assegnamento := che non serve a niente: forse si voleva =")),
+    "PLW0133": (Severity.MEDIUM, M_("eccezione creata ma non sollevata (manca raise): l'errore passa sotto silenzio")),
+    "PLW0177": (Severity.MEDIUM, M_("confronto con NaN: e' sempre falso; usare math.isnan()")),
+    "PLW0245": (Severity.MEDIUM, M_("super senza parentesi: non chiama la classe madre")),
+    "PLW0406": (Severity.LOW, M_("il modulo importa se stesso")),
+    "PLW0642": (Severity.LOW, M_("self o cls riassegnati dentro un metodo: l'oggetto non cambia")),
+    "PLW0711": (Severity.MEDIUM, M_("`except A or B` prende solo A: per tutti e due serve `except (A, B)`")),
+    "PLW1501": (Severity.MEDIUM, M_("modo di apertura del file non valido: open() fallisce")),
+    "PLW1507": (Severity.LOW, M_("copy() di os.environ non copia davvero l'ambiente: usare os.environ.copy()")),
+    "PLW1508": (Severity.LOW, M_("valore di riserva di una variabile d'ambiente che non e' un testo")),
+    "PLW1514": (Severity.LOW, M_("file di testo aperto senza encoding: su Windows si legge con la codifica del sistema "
+                                 "(cp1252) e le lettere accentate scritte in UTF-8 si rompono o fanno fallire la lettura")),
+    "PLW1641": (Severity.LOW, M_("la classe definisce __eq__ ma non __hash__: i suoi oggetti non si possono mettere in "
+                                 "un set o usare come chiavi di un dict")),
+    "PLW2101": (Severity.MEDIUM, M_("with su un lock creato sul momento: non protegge niente")),
+    "PLE1141": (Severity.MEDIUM, M_("si scorre un dict prendendo due valori: manca .items()")),
+    "PLR0206": (Severity.LOW, M_("property con parametri: non si puo' chiamare")),
+    "PLR1704": (Severity.LOW, M_("un parametro della funzione viene sovrascritto da una variabile locale")),
+    "PLR1722": (Severity.LOW, M_("exit() o quit() non esistono nei programmi impacchettati (PyInstaller) o avviati senza "
+                                 "il modulo site: usare sys.exit()")),
+    "PIE794": (Severity.MEDIUM, M_("lo stesso campo definito due volte nella classe: vale solo l'ultimo")),
+    "PIE796": (Severity.MEDIUM, M_("due valori uguali nella stessa Enum: il secondo diventa un sinonimo del primo")),
+    "RUF008": (Severity.MEDIUM, M_("valore predefinito modificabile in una dataclass: e' condiviso da tutti gli oggetti")),
+    "RUF009": (Severity.LOW, M_("chiamata di funzione come valore predefinito di una dataclass: viene fatta una sola "
+                                "volta e il risultato e' condiviso")),
+    "RUF016": (Severity.MEDIUM, M_("indice di tipo sbagliato: l'accesso fallisce")),
+    "RUF017": (Severity.LOW, M_("sum() di liste: il tempo cresce col quadrato del numero di liste")),
+    "RUF018": (Severity.MEDIUM, M_("assegnamento := dentro un assert: con python -O l'assert sparisce e la variabile non "
+                                   "viene mai assegnata")),
+    "RUF024": (Severity.MEDIUM, M_("dict.fromkeys con un valore modificabile: tutte le chiavi condividono lo stesso "
+                                   "oggetto")),
+    "RUF026": (Severity.MEDIUM, M_("default_factory passato come parola chiave a defaultdict: diventa una chiave, non "
+                                   "la funzione dei valori")),
+    "RUF030": (Severity.LOW, M_("print() come messaggio di un assert: stampa subito e il messaggio dell'errore resta vuoto")),
+    "RUF032": (Severity.LOW, M_("Decimal costruito da un numero decimale: si porta dietro l'errore di arrotondamento "
+                                "del float; usare Decimal(\"0.1\")")),
+    "RUF033": (Severity.LOW, M_("valore predefinito in __post_init__: non viene mai usato")),
+    "RUF034": (Severity.LOW, M_("if-else con i due rami uguali: la condizione non serve, o uno dei due rami e' sbagliato")),
+    "RUF040": (Severity.LOW, M_("messaggio dell'assert che non e' un testo")),
+    "RUF064": (Severity.MEDIUM, M_("permessi di file scritti in decimale (644 invece di 0o644): il file riceve permessi "
+                                   "sbagliati")),
+    "NPY001": (Severity.MEDIUM, M_("alias di NumPy tolti (np.float, np.int...): errore con NumPy 1.24 e successivi")),
+    "NPY201": (Severity.MEDIUM, M_("funzione tolta o spostata in NumPy 2: il codice si rompe con NumPy 2")),
+    "PGH005": (Severity.MEDIUM, M_("metodo di mock scritto male (es. assert_called_once senza parentesi o con un nome "
+                                   "sbagliato): il collaudo non controlla niente")),
+    "T100": (Severity.MEDIUM, M_("breakpoint o debugger lasciato nel codice: il programma si ferma ad aspettare")),
+    "LOG001": (Severity.LOW, M_("logger creato direttamente invece che con logging.getLogger()")),
+    "LOG002": (Severity.LOW, M_("getLogger(__file__): il nome del logger e' un percorso, le impostazioni non si applicano")),
+    "LOG007": (Severity.LOW, M_("logging.exception con exc_info falso: il traceback dell'errore si perde")),
+    "YTT": (Severity.LOW, M_("confronto sbagliato della versione di Python (sys.version): sbaglia con Python 3.10 e "
+                             "successivi")),
 }
 # Le regole in anteprima di ruff si accendono una per una, in un secondo passaggio: la modalita' anteprima per
 # tutte cambierebbe il comportamento delle regole gia' scelte.
@@ -165,7 +165,7 @@ def parse(stdout: str, ctx: ProjectContext) -> list[Finding]:
         out.append(Finding(
             tool="ruff",
             rule_id=code,
-            message=f"{spiega} ({msg})" if spiega else msg,
+            message=M_("{spiegazione} ({msg})", spiegazione=spiega, msg=msg) if spiega else msg,
             severity=_severity(code),
             category=Category.BUG,
             path=ctx.rel(r.get("filename")),

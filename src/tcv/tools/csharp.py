@@ -20,7 +20,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 # DLL di sistema: Windows le prende da System32 (KnownDLLs o cartella di sistema), il nome da solo va bene
 SISTEMA = {
@@ -35,30 +35,31 @@ SISTEMA = {
 }
 _REGOLE = [
     (re.compile(r"\bnew\s+(?:BinaryFormatter|NetDataContractSerializer|LosFormatter|ObjectStateFormatter|SoapFormatter)\b"),
-     "cs-deserializzazione", "deserializzazione che crea qualsiasi tipo: con dati da fuori esegue codice",
+     "cs-deserializzazione", M_("deserializzazione che crea qualsiasi tipo: con dati da fuori esegue codice"),
      Severity.HIGH, Category.SECURITY, ["CWE-502"]),
     (re.compile(r"TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects|Arrays)\b"),
-     "cs-deserializzazione", "Json.NET con TypeNameHandling: il JSON sceglie i tipi da creare (esecuzione di codice)",
+     "cs-deserializzazione",
+     M_("Json.NET con TypeNameHandling: il JSON sceglie i tipi da creare (esecuzione di codice)"),
      Severity.HIGH, Category.SECURITY, ["CWE-502"]),
     (re.compile(r"Server(?:Certificate)?(?:Custom)?ValidationCallback\s*=\s*(?:\([^)]*\)|\w+)\s*=>\s*true\b"
                 r"|Server(?:Certificate)?(?:Custom)?ValidationCallback\s*=\s*delegate[^{]*\{\s*return\s+true;"),
-     "cs-certificati", "certificati accettati comunque: chi sta in mezzo alla rete legge e cambia il traffico",
+     "cs-certificati", M_("certificati accettati comunque: chi sta in mezzo alla rete legge e cambia il traffico"),
      Severity.HIGH, Category.SECURITY, ["CWE-295"]),
     (re.compile(r"\b(?:new\s+(?:Sql|Sqlite|MySql|Npgsql|OleDb|Odbc)Command\s*\(\s*\$\"|new\s+(?:Sql|Sqlite|MySql|Npgsql"
                 r"|OleDb|Odbc)Command\s*\([^;]*\"\s*\+|\.CommandText\s*=\s*\$\"|\.CommandText\s*=[^;]*\"\s*\+)"),
-     "cs-sql", "query SQL costruita con + o $\"...\": un valore da fuori cambia la query; usare i parametri",
+     "cs-sql", M_("query SQL costruita con + o $\"...\": un valore da fuori cambia la query; usare i parametri"),
      Severity.MEDIUM, Category.SECURITY, ["CWE-89"]),
     (re.compile(r"\basync\s+void\s+(?!\w*(?:_Click|_Changed|_Loaded|_Tick|Handler|_Load|_Closing|_Closed)\b)\w+\s*\("
                 r"(?![^)]*\b(?:object|EventArgs|RoutedEventArgs)\b)"),
-     "cs-async-void", "async void fuori da un gestore di eventi: un'eccezione non si puo' prendere e chiude il "
-     "programma; usare async Task", Severity.MEDIUM, Category.BUG, []),
+     "cs-async-void", M_("async void fuori da un gestore di eventi: un'eccezione non si puo' prendere e chiude il "
+                         "programma; usare async Task"), Severity.MEDIUM, Category.BUG, []),
     (re.compile(r"\w+Async\([^;]*\)\s*\.(?:Result\b|Wait\(\))|\.GetAwaiter\(\)\.GetResult\(\)"),
-     "cs-blocco-task", "aspetta un Task in modo sincrono: in un'interfaccia o in ASP.NET puo' bloccarsi per sempre",
+     "cs-blocco-task", M_("aspetta un Task in modo sincrono: in un'interfaccia o in ASP.NET puo' bloccarsi per sempre"),
      Severity.LOW, Category.BUG, []),
     (re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"), "cs-catch-vuoto",
-     "catch vuoto: l'errore sparisce senza traccia", Severity.LOW, Category.BUG, ["CWE-390"]),
+     M_("catch vuoto: l'errore sparisce senza traccia"), Severity.LOW, Category.BUG, ["CWE-390"]),
     (re.compile(r"\b(?:MD5|SHA1)\.Create\(\)|\bnew\s+(?:MD5|SHA1)CryptoServiceProvider\b"), "cs-hash-debole",
-     "MD5/SHA1: non vanno bene per password o firme", Severity.LOW, Category.SECURITY, ["CWE-328"]),
+     M_("MD5/SHA1: non vanno bene per password o firme"), Severity.LOW, Category.SECURITY, ["CWE-328"]),
 ]
 _DLLIMPORT = re.compile(r"\[\s*(?:DllImport|LibraryImport)\s*\(\s*\"(?P<dll>[^\"]+)\"")
 _LOADLIBRARY = re.compile(r"\bLoadLibrary(?:Ex)?[AW]?\s*\(\s*@?\"(?P<dll>[^\"]+)\"")
@@ -85,9 +86,10 @@ def analizza(rel: str, testo: str) -> list[Finding]:
             dll = m.group("dll")
             if _di_sistema(dll) or re.match(r"^[A-Za-z]:[\\/]|^\\\\", dll) or (protetto and schema is _DLLIMPORT):
                 continue
-            f("cs-dll-per-nome", f"{dll} caricata per nome: Windows la cerca anche nella cartella del programma e in "
-              "quella corrente, dove un'altra DLL con lo stesso nome prende il suo posto; usare un percorso completo "
-              "o [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | System32)]",
+            f("cs-dll-per-nome", M_("{dll} caricata per nome: Windows la cerca anche nella cartella del programma e "
+                                    "in quella corrente, dove un'altra DLL con lo stesso nome prende il suo posto; "
+                                    "usare un percorso completo o [DefaultDllImportSearchPaths(DllImportSearchPath."
+                                    "AssemblyDirectory | System32)]", dll=dll),
               m.start(), Severity.MEDIUM, Category.SECURITY, ["CWE-427"])
     return out
 
@@ -113,4 +115,4 @@ class CSharp(Tool):
             except OSError:
                 continue
             out += analizza(rel, testo)
-        return out, f"{len(file)} file"
+        return out, tr("{n} file", n=len(file))

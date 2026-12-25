@@ -21,7 +21,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _PY = (".py", ".pyw")
 _JS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
@@ -168,14 +168,19 @@ def analizza(rel: str, testo: str, rete: bool) -> list[Finding]:
             continue
         visti.add(riga)
         breve = schema if len(schema) <= 60 else schema[:57] + "..."
+        if rete:
+            msg = M_("espressione regolare con una ripetizione dentro un'altra ({breve}): su un testo che quasi "
+                     "combacia ci mette un tempo esponenziale e blocca il programma (il file riceve dati dalla rete); "
+                     "riscriverla senza ripetizioni annidate o limitare la lunghezza del testo", breve=breve)
+        else:
+            msg = M_("espressione regolare con una ripetizione dentro un'altra ({breve}): su un testo che quasi "
+                     "combacia ci mette un tempo esponenziale e blocca il programma; riscriverla senza ripetizioni "
+                     "annidate o limitare la lunghezza del testo", breve=breve)
         out.append(Finding(
             tool="redos", rule_id="regex-esponenziale", path=rel, line=riga, cwe=["CWE-1333"],
             severity=Severity.MEDIUM if rete else Severity.LOW,
             category=Category.SECURITY if rete else Category.BUG,
-            message=f"espressione regolare con una ripetizione dentro un'altra ({breve}): su un testo che quasi "
-                    "combacia ci mette un tempo esponenziale e blocca il programma"
-                    + (" (il file riceve dati dalla rete)" if rete else "")
-                    + "; riscriverla senza ripetizioni annidate o limitare la lunghezza del testo"))
+            message=msg))
     return out
 
 
@@ -204,4 +209,4 @@ class Redos(Tool):
                 continue
             rete = bool((_RETE_PY if rel.lower().endswith(_PY) else _INGRESSI_RETE).search(testo))
             out += analizza(rel, testo, rete)
-        return out, f"{len(file)} file"
+        return out, tr("{n} file", n=len(file))

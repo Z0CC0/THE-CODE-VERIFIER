@@ -26,7 +26,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr, unisci
 
 MAX_COMMIT = 200            # commit diversi di cui cercare i rami (uno git branch --contains ciascuno)
 GIORNI_CACHE_VISIBILITA = 7
@@ -62,14 +62,14 @@ class Gitleaks(Tool):
         finally:
             report.unlink(missing_ok=True)  # con la storia contiene i segreti in chiaro: via subito
         findings = parse(testo, ctx)
-        scope = "storia Git + file" if ctx.is_git_repo else "solo file"
+        scope = tr("storia Git + file") if ctx.is_git_repo else tr("solo file")
         if ctx.is_git_repo and findings:
             righe = json.loads(testo) or []
             del testo
             n = esposizione(findings, righe, ctx, online=cfg.gitleaks_online and not cfg.untrusted)
             del righe
             if n:
-                scope += f", esposizione di {n} segreti"
+                scope += tr(", esposizione di {n} segreti", n=n)
         return findings, scope
 
 
@@ -238,41 +238,43 @@ def _stato_esposizione(vis: str | None, remoti: list[str], sconosciuti: int,
                        nel_codice: bool) -> tuple[Severity, str, str]:
     """(gravita', stato, consiglio) secondo quanto il segreto e' esposto."""
     if vis == "public":
-        return (Severity.CRITICAL, "pubblicato su un repository pubblico",
-                ("revoca la chiave subito: chiunque puo' averla gia' copiata, e riscrivere la storia non "
-                 "basta (copie, fork e cache la conservano)"))
+        return (Severity.CRITICAL, M_("pubblicato su un repository pubblico"),
+                M_("revoca la chiave subito: chiunque puo' averla gia' copiata, e riscrivere la storia non "
+                   "basta (copie, fork e cache la conservano)"))
     if remoti:
         return (Severity.HIGH,
-                "gia' inviato al remoto" + (" (repository privato)" if vis in ("private", "internal") else ""),
-                ("revoca la chiave: chi ha accesso al repository, e ogni sua copia, la puo' leggere; "
-                 "riscrivere la storia non basta"))
+                M_("gia' inviato al remoto (repository privato)") if vis in ("private", "internal")
+                else M_("gia' inviato al remoto"),
+                M_("revoca la chiave: chi ha accesso al repository, e ogni sua copia, la puo' leggere; "
+                   "riscrivere la storia non basta"))
     if sconosciuti:
-        return (Severity.HIGH, "esposizione non controllata (troppi commit)",
-                "controlla se il commit e' sul remoto; nel dubbio revoca la chiave")
-    return (Severity.HIGH if nel_codice else Severity.MEDIUM, "solo in locale, mai inviato a un remoto",
-            ("riscrivi la storia prima del push (git filter-repo o BFG) e togli il segreto dal codice; "
-             "se l'hai gia' condiviso in altro modo, revocalo"))
+        return (Severity.HIGH, M_("esposizione non controllata (troppi commit)"),
+                M_("controlla se il commit e' sul remoto; nel dubbio revoca la chiave"))
+    return (Severity.HIGH if nel_codice else Severity.MEDIUM, M_("solo in locale, mai inviato a un remoto"),
+            M_("riscrivi la storia prima del push (git filter-repo o BFG) e togli il segreto dal codice; "
+               "se l'hai gia' condiviso in altro modo, revocalo"))
 
 
-def _elenco_rami(titolo: str, rami: list[str]) -> str:
-    return titolo + ", ".join(rami[:5]) + (f" e altri {len(rami) - 5}" if len(rami) > 5 else "")
+def _elenco_rami(rami: list[str]) -> str:
+    return ", ".join(rami[:5]) + (M_(" e altri {n}", n=len(rami) - 5) if len(rami) > 5 else "")
 
 
 def _dove(remoti: list[str], locali: list[str], sconosciuti: int) -> list[str]:
     dove = []
     if remoti:
-        dove.append(_elenco_rami("sul remoto: ", remoti))
+        dove.append(M_("sul remoto: {rami}", rami=_elenco_rami(remoti)))
     if locali:
-        dove.append(_elenco_rami("rami locali: ", locali))
+        dove.append(M_("rami locali: {rami}", rami=_elenco_rami(locali)))
     if not remoti and not locali and not sconosciuti:
-        dove.append("in nessun ramo (commit rimasto solo in un tag, nello stash o non piu' raggiungibile)")
+        dove.append(M_("in nessun ramo (commit rimasto solo in un tag, nello stash o non piu' raggiungibile)"))
     return dove
 
 
 def _periodo(date: list[str]) -> str:
     if not date:
         return ""
-    return f"compare dal {date[0]} al {date[-1]}" if date[0] != date[-1] else f"compare il {date[0]}"
+    return M_("compare dal {da} al {a}", da=date[0], a=date[-1]) if date[0] != date[-1] else \
+        M_("compare il {giorno}", giorno=date[0])
 
 
 def _annota_esposizione(f: Finding, sev: Severity, stato: str, dettagli: list[str], nel_codice: bool,
@@ -280,14 +282,14 @@ def _annota_esposizione(f: Finding, sev: Severity, stato: str, dettagli: list[st
     if sev is not f.severity:
         f.original_severity = f.original_severity or f.severity
         f.severity = sev
-    f.message += f": {stato}"
-    f.notes.append("Esposizione: " + "; ".join(x for x in [stato, *dettagli] if x))
-    f.notes.append("Ancora nel codice attuale, nello stesso file" if nel_codice
-                   else "Non e' piu' nel file di adesso: resta nella storia Git")
-    f.notes.append(f"Consiglio: {consiglio}")
+    f.imposta_messaggio(f.testo_messaggio() + ": " + stato)
+    f.nota(M_("Esposizione: {dettagli}", dettagli=unisci("; ", [x for x in [stato, *dettagli] if x])))
+    f.nota(M_("Ancora nel codice attuale, nello stesso file") if nel_codice
+           else M_("Non e' piu' nel file di adesso: resta nella storia Git"))
+    f.nota(M_("Consiglio: {consiglio}", consiglio=consiglio))
     if chiedi_github:
-        f.notes.append("Pubblico o privato? Con [gitleaks] online = true e gh autenticato TCV lo chiede a "
-                       "GitHub (solo il nome del repository)")
+        f.nota(M_("Pubblico o privato? Con [gitleaks] online = true e gh autenticato TCV lo chiede a "
+                  "GitHub (solo il nome del repository)"))
 
 
 def _rami_del_segreto(commit: list[str],
@@ -311,7 +313,9 @@ def _esponi_gruppo(findings: list[Finding], righe: list[dict], indici: list[int]
     vis = _visibilita_remoti(ctx, remoti, visto) if online and remoti else None
     date = sorted(d for d in (_giorno(righe[i]) for i in indici) if d)
     sev, stato, consiglio = _stato_esposizione(vis, remoti, sconosciuti, nel_codice)
-    dettagli = [*_dove(remoti, locali, sconosciuti), _periodo(date), f"{len(indici)} commit con questo segreto"]
+    quanti = M_("1 commit con questo segreto") if len(indici) == 1 else \
+        M_("{n} commit con questo segreto", n=len(indici))
+    dettagli = [*_dove(remoti, locali, sconosciuti), _periodo(date), quanti]
     chiedi_github = vis is None and bool(remoti) and not online
     for i in indici:
         _annota_esposizione(findings[i], sev, stato, dettagli, nel_codice, consiglio, chiedi_github)

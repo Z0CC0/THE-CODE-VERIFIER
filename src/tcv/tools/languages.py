@@ -102,7 +102,7 @@ class PMD(Tool):
         # 0 = ok, 4 = violations, 5 = some files could not be analysed (report still written)
         text = report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
         _fail_unless(res, (0, 4, 5), text)
-        detail = "alcuni file non analizzati (errori di parsing)" if res.returncode == 5 else ""
+        detail = tr("alcuni file non analizzati (errori di parsing)") if res.returncode == 5 else ""
         return parse_pmd(text, ctx), detail
 
 
@@ -171,8 +171,8 @@ class SpotBugs(Tool):
     def scan(self, exe, ctx, cfg, workdir):
         targets = self._targets(ctx, cfg)
         if not targets:
-            return [], ("nessuna classe compilata (target/classes, build/classes...): compilare il "
-                        "progetto o indicare [spotbugs] classes")
+            return [], tr("nessuna classe compilata (target/classes, build/classes...): compilare il "
+                          "progetto o indicare [spotbugs] classes")
         report = workdir / "spotbugs.xml"
         cmd = [exe, "-textui", "-effort:default", "-low", "-xml:withMessages", "-output", str(report)]
         plugin = cfg.spotbugs_plugin or os.environ.get("TCV_FINDSECBUGS_JAR")
@@ -184,7 +184,7 @@ class SpotBugs(Tool):
         res = run(cmd + [str(t) for t in targets], cwd=ctx.root, timeout=cfg.timeout)
         text = report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
         _fail_unless(res, (0, 1), text)
-        detail = "con Find Security Bugs" if plugin else "senza Find Security Bugs: solo difetti"
+        detail = tr("con Find Security Bugs") if plugin else tr("senza Find Security Bugs: solo difetti")
         return parse_spotbugs(text, ctx), detail
 
 
@@ -270,7 +270,7 @@ class PHPStan(Tool):
             cmd += ["--level", str(cfg.phpstan_level), "."]
         res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
         _fail_unless(res, (0, 1), res.stdout)
-        note = "" if configured else f"livello {cfg.phpstan_level} (nessun phpstan.neon)"
+        note = "" if configured else tr("livello {livello} (nessun phpstan.neon)", livello=cfg.phpstan_level)
         return parse_phpstan(res.stdout, ctx), note
 
 

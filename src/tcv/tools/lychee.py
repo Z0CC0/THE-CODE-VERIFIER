@@ -17,7 +17,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import chiesti, first_line, run
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _DOCUMENTI = (".md", ".markdown")
 _MANCANTE = ("file not found", "cannot find file")
@@ -82,12 +82,13 @@ class Lychee(Tool):
 def _classifica(url: str, stato: str, dove: str) -> tuple[str, str]:
     basso = stato.lower()
     if not url.startswith("file:"):
-        return "link-esterno-rotto", f"indirizzo che non risponde come dovrebbe ({dove}): {stato}"
+        return "link-esterno-rotto", M_("indirizzo che non risponde come dovrebbe ({dove}): {stato}", dove=dove,
+                                        stato=stato)
     if any(k in basso for k in _ANCORA):
-        return "ancora-rotta", f"il link porta a un titolo che non c'e' ({dove}): rinominato o tolto?"
+        return "ancora-rotta", M_("il link porta a un titolo che non c'e' ({dove}): rinominato o tolto?", dove=dove)
     if any(k in basso for k in _MANCANTE):
-        return "file-mancante", f"il link porta a un file che non c'e' ({dove}): spostato o cancellato?"
-    return "link-locale-rotto", f"link locale che non funziona ({dove}): {stato}"
+        return "file-mancante", M_("il link porta a un file che non c'e' ({dove}): spostato o cancellato?", dove=dove)
+    return "link-locale-rotto", M_("link locale che non funziona ({dove}): {stato}", dove=dove, stato=stato)
 
 
 def parse_lychee(testo: str, ctx: ProjectContext) -> list[Finding]:

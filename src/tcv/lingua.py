@@ -18,6 +18,23 @@ Regole per chi scrive codice:
 - Un testo in una costante si segna con `N_("...")` (non fa nulla, serve al collaudo che cerca le chiavi) e si
   traduce dove si usa: `tr(COSTANTE)`.
 - Dove la frase inglese ha un'altra forma (plurali, ordine delle parole) si usa `inglese()` e si scrive il ramo.
+
+I messaggi dei risultati (Finding) scritti dai controlli di TCV sono diversi: si scrivono in tutte e due le lingue
+quando nascono, cosi' un report gia' salvato si mostra nell'altra lingua senza rifare la scansione.
+- Emissione: `M_("testo italiano {x}", x=...)` restituisce un `Testo`, una stringa italiana (il testo canonico, quello
+  che si salva in `message` e che confrontano dedup, baseline, verdetti) con la resa inglese in `.en` (dal catalogo
+  `lingue/en/messaggi.json`). Non dipende dalla lingua in uso: si puo' chiamare anche all'import. Un `Testo` passato
+  come argomento a un altro `M_` porta con se' la sua traduzione; `+` unisce due Testo (o un Testo e un pezzo che non
+  si traduce: codice, nomi), `unisci(sep, pezzi)` e' il loro join. f-string, slicing, `.strip()` danno una stringa
+  semplice e la traduzione si perde.
+- `Finding` toglie la traduzione dal Testo e la salva a parte, solo se diversa: `message_en`, `trace_en` (i testi dei
+  passi del percorso), `notes_en` / `notes_it` (le note sono nella lingua della scansione: nota -> altra lingua).
+- Visualizzazione, per tutto cio' che legge una persona (report, comandi del registro, finestra, terminale):
+  `messaggio_di(r)`, `percorso_di(r)`, `note_di(r)`, con `r` un Finding o un dizionario del report. Danno il testo
+  nella lingua in uso (o in quella del secondo argomento, `note_di(r, "it")` per chi cerca un segno italiano), o
+  quello salvato se manca la traduzione (report vecchi, strumenti esterni). Le chiavi dei JSON non cambiano.
+- Per cambiare un messaggio o aggiungere una nota a un Finding: `f.imposta_messaggio(f.testo_messaggio() + ...)` e
+  `f.nota(M_(...))` (mai `f.message += ...` o `f.notes.append(...)`, che perdono l'altra lingua).
 """
 
 from __future__ import annotations
@@ -97,6 +114,99 @@ def N_(testo: str) -> str:
     return testo
 
 
+# ------------------------------------------------------------------ messaggi dei risultati (italiano + inglese)
+class Testo(str):
+    """Un testo per le persone: il valore e' l'italiano (canonico), `.en` la resa inglese. Lo crea `M_()`.
+
+    Si comporta in tutto come la stringa italiana (confronti, hash, json). La resa inglese si calcola la prima volta
+    che serve, dal catalogo; gli argomenti che sono a loro volta Testo entrano con la loro resa inglese."""
+
+    def __new__(cls, it: str = "", en: str | None = None, *, _modello: str | None = None, _fmt: dict | None = None):
+        s = super().__new__(cls, it)
+        s._en = en
+        s._modello = _modello
+        s._fmt = _fmt
+        return s
+
+    @property
+    def en(self) -> str:
+        if self._en is None:
+            if self._modello is None:
+                self._en = str(self)
+            else:
+                modello = catalogo("en").get(self._modello, self._modello)
+                self._en = (modello.format(**{k: _en(v) for k, v in self._fmt.items()}) if self._fmt
+                            else modello)
+        return self._en
+
+    def __add__(self, altro):
+        if not isinstance(altro, str):
+            return NotImplemented
+        return Testo(str.__add__(str(self), str(altro)), self.en + _en(altro))
+
+    def __radd__(self, altro):
+        if not isinstance(altro, str):
+            return NotImplemented
+        return Testo(str.__add__(str(altro), str(self)), _en(altro) + self.en)
+
+    def __reduce__(self):  # copia e pickle tengono le due lingue
+        return (Testo, (str(self), self.en))
+
+
+def _en(valore):
+    return valore.en if isinstance(valore, Testo) else valore
+
+
+def M_(modello: str, /, **fmt) -> Testo:
+    """Un messaggio di un risultato in italiano e in inglese: `M_("'{nome}' ha complessita' {n}", nome=..., n=...)`.
+
+    `modello` e' un testo fisso (il collaudo lo cerca nel codice e vuole la sua voce in `lingue/en/messaggi.json`);
+    i segnaposto si riempiono come in str.format. Non dipende dalla lingua in uso."""
+    return Testo(modello.format(**fmt) if fmt else modello, _modello=modello, _fmt=fmt or None)
+
+
+def unisci(separatore: str, pezzi) -> Testo:
+    """`separatore.join(pezzi)` che tiene la resa inglese dei pezzi che sono Testo."""
+    pezzi = list(pezzi)
+    return Testo(separatore.join(str(p) for p in pezzi), _en(separatore).join(str(_en(p)) for p in pezzi))
+
+
+def _campo(r, nome: str):
+    return r.get(nome) if isinstance(r, dict) else getattr(r, nome, None)
+
+
+def messaggio_di(r, in_lingua: str | None = None) -> str:
+    """Il messaggio di un risultato (Finding o dizionario del report) nella lingua in uso (o in `in_lingua`):
+    `message_en` se la lingua e' l'inglese e c'e', altrimenti `message` (il testo canonico). Da usare ovunque il
+    messaggio lo legge una persona."""
+    testo = str(_campo(r, "message") or "")
+    if (in_lingua or lingua()) == "en":
+        return str(_campo(r, "message_en") or testo)
+    return testo
+
+
+def percorso_di(r, in_lingua: str | None = None) -> list:
+    """I passi del percorso dei dati (`trace`) con i testi nella lingua in uso o in `in_lingua` (`trace_en` in
+    inglese, se c'e' ed e' lungo quanto la trace). I passi restano `[percorso, riga, testo]`."""
+    trace = _campo(r, "trace") or []
+    en = _campo(r, "trace_en")
+    if (in_lingua or lingua()) != "en" or not isinstance(en, list) or len(en) != len(trace):
+        return trace
+    return [[*p[:2], e if isinstance(e, str) and e else p[2], *p[3:]] if isinstance(p, (list, tuple)) and len(p) >= 3
+            else p for p, e in zip(trace, en, strict=True)]
+
+
+def note_di(r, in_lingua: str | None = None) -> list[str]:
+    """Le note di un risultato nella lingua in uso (o in `in_lingua`). Le note si scrivono nella lingua della
+    scansione; quelle nate da un Testo hanno l'altra lingua in `notes_en` (scansione in italiano) o `notes_it`
+    (scansione in inglese)."""
+    note = _campo(r, "notes") or []
+    altre = _campo(r, "notes_en" if (in_lingua or lingua()) == "en" else "notes_it")
+    if not isinstance(altre, dict) or not altre:
+        return list(note)
+    return [altre.get(n, n) if isinstance(n, str) else n for n in note]
+
+
 def da_argv(argv: list[str]) -> list[str]:
     """Toglie `--lang X` / `--lang=X` dagli argomenti e imposta la lingua. Un valore sbagliato e' ValueError."""
     out: list[str] = []
@@ -141,8 +251,8 @@ def da_cartella(cartella) -> None:
 
 
 def chiavi_del_sorgente() -> dict[str, list[str]]:
-    """I testi da tradurre scritti nel codice: il primo argomento (un testo fisso) di ogni `tr(...)` e
-    `N_(...)`, con i file dove compaiono. Per i collaudi (chiavi mancanti o vecchie nel catalogo)."""
+    """I testi da tradurre scritti nel codice: il primo argomento (un testo fisso) di ogni `tr(...)`, `N_(...)` e
+    `M_(...)`, con i file dove compaiono. Per i collaudi (chiavi mancanti o vecchie nel catalogo)."""
     import ast
     from pathlib import Path
 
@@ -158,7 +268,7 @@ def chiavi_del_sorgente() -> dict[str, list[str]]:
                 continue
             nome = nodo.func.id if isinstance(nodo.func, ast.Name) else (
                 nodo.func.attr if isinstance(nodo.func, ast.Attribute) else None)
-            if nome not in ("tr", "N_"):
+            if nome not in ("tr", "N_", "M_"):
                 continue
             primo = nodo.args[0]
             if isinstance(primo, ast.Constant) and isinstance(primo.value, str):

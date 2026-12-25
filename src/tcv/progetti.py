@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 
-from tcv.lingua import tr
+from tcv.lingua import messaggio_di, tr
 from tcv import __version__
 from tcv.context import ANALYZED_LANGUAGES
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
@@ -415,7 +415,7 @@ def _confronto_e_scadenze(data: dict) -> dict:
 def _primo(f: dict) -> dict:
     return {"gravita": f.get("severity"), "file": f.get("path"), "riga": f.get("line"),
             "strumento": f.get("tool"), "regola": f.get("rule_id"),
-            "messaggio": " ".join(str(f.get("message") or "").split())[:140]}
+            "messaggio": " ".join(messaggio_di(f).split())[:140]}
 
 
 def _ci_vecchia(cartella: Path) -> str | None:

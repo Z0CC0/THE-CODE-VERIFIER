@@ -18,7 +18,7 @@ from tcv.context import LANGUAGE_BY_EXT, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MARCATORI = ("TODO", "FIXME", "XXX", "HACK")
 _ESTENSIONI = {*LANGUAGE_BY_EXT, ".ps1", ".psm1", ".bat", ".cmd", ".sql", ".yml", ".yaml", ".toml", ".vue",
@@ -108,13 +108,20 @@ class Todo(Tool):
                     continue
                 giorno = datetime.fromtimestamp(quando, UTC).date().isoformat()
                 cosa = f": {dopo[:160]}" if dopo else ""
+                if giorni == 1:  # l'italiano resta com'era anche al singolare; l'inglese lo distingue
+                    msg = M_("{marcatore} di 1 giorni fa ({giorno}){cosa}: un lavoro lasciato a meta' che forse "
+                             "nessuno ricorda piu'; farlo, o togliere il commento se non serve",
+                             marcatore=marcatore, giorno=giorno, cosa=cosa)
+                else:
+                    msg = M_("{marcatore} di {giorni} giorni fa ({giorno}){cosa}: un lavoro lasciato a meta' che "
+                             "forse nessuno ricorda piu'; farlo, o togliere il commento se non serve",
+                             marcatore=marcatore, giorni=giorni, giorno=giorno, cosa=cosa)
                 out.append(Finding(
                     tool="todo", rule_id=f"{marcatore.lower()}-vecchio", severity=Severity.INFO,
-                    category=Category.QUALITY, path=rel, line=n,
-                    message=f"{marcatore} di {giorni} giorni fa ({giorno}){cosa}: un lavoro lasciato a meta' che "
-                            "forse nessuno ricorda piu'; farlo, o togliere il commento se non serve"))
-        dettaglio = [f"soglia {soglia} giorni", f"{sum(map(len, candidati.values()))} commenti con un marcatore"]
+                    category=Category.QUALITY, path=rel, line=n, message=msg))
+        dettaglio = [tr("soglia {soglia} giorni", soglia=soglia),
+                     tr("{n} commenti con un marcatore", n=sum(map(len, candidati.values())))]
         superficiale = run([git, "rev-parse", "--is-shallow-repository"], cwd=ctx.root, timeout=60)
         if first_line(superficiale.stdout) == "true":
-            dettaglio.append("storia git parziale (clone superficiale): le date sono le piu' recenti possibili")
+            dettaglio.append(tr("storia git parziale (clone superficiale): le date sono le piu' recenti possibili"))
         return out, "; ".join(dettaglio)

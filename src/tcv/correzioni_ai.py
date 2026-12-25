@@ -40,7 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from tcv import autoreview
-from tcv.lingua import tr
+from tcv.lingua import messaggio_di, percorso_di, tr
 
 MODELLO = autoreview.MODELLO
 SFORZO = "high"
@@ -121,9 +121,9 @@ class Richiesta:
             cwe = f", {', '.join(f['cwe'])}" if f.get("cwe") else ""
             righe.append(f"[R{i}] {f.get('tool')}/{f.get('rule_id')} riga {f.get('line')}, gravita' "
                          f"{f.get('severity')}{cwe}")
-            righe.append(f"     messaggio: {' '.join(str(f.get('message', '')).split())}")
+            righe.append(f"     messaggio: {' '.join(messaggio_di(f).split())}")
             if f.get("trace"):
-                righe.append("     percorso dei dati: " + " -> ".join(f"{p}:{ln} {t}" for p, ln, t in f["trace"]))
+                righe.append("     percorso dei dati: " + " -> ".join(f"{p}:{ln} {t}" for p, ln, t in percorso_di(f)))
             if f.get("_suggerimento"):
                 righe.append(f"     correzione suggerita dalla revisione: {f['_suggerimento']}")
         return "\n".join(righe)

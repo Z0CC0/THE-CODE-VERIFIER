@@ -35,31 +35,31 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import argomenti, js_senza_commenti, leggi, stringa_js
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _JS = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx")
 _IMPOSTAZIONI = [
     (re.compile(r"\bnodeIntegration\s*:\s*true\b"), "nodeintegration",
-     "nodeIntegration: true: il JavaScript della pagina usa Node (file, processi)", Severity.MEDIUM),
+     M_("nodeIntegration: true: il JavaScript della pagina usa Node (file, processi)"), Severity.MEDIUM),
     (re.compile(r"\bcontextIsolation\s*:\s*false\b"), "context-isolation",
-     "contextIsolation: false: la pagina puo' toccare gli oggetti del preload e di Electron", Severity.MEDIUM),
+     M_("contextIsolation: false: la pagina puo' toccare gli oggetti del preload e di Electron"), Severity.MEDIUM),
     (re.compile(r"\bwebSecurity\s*:\s*false\b"), "web-security",
-     "webSecurity: false: niente stessa origine, la pagina legge file e siti che non sono suoi", Severity.MEDIUM),
+     M_("webSecurity: false: niente stessa origine, la pagina legge file e siti che non sono suoi"), Severity.MEDIUM),
     (re.compile(r"\ballowRunningInsecureContent\s*:\s*true\b"), "contenuti-misti",
-     "allowRunningInsecureContent: true: script http dentro una pagina https", Severity.MEDIUM),
+     M_("allowRunningInsecureContent: true: script http dentro una pagina https"), Severity.MEDIUM),
     (re.compile(r"\benableRemoteModule\s*:\s*true\b"), "remote",
-     "enableRemoteModule: true: il renderer chiama il processo principale senza filtri", Severity.MEDIUM),
+     M_("enableRemoteModule: true: il renderer chiama il processo principale senza filtri"), Severity.MEDIUM),
     (re.compile(r"\bnodeIntegrationIn(?:SubFrames|Worker)\s*:\s*true\b"), "nodeintegration",
-     "Node attivo nei frame o nei worker", Severity.MEDIUM),
+     M_("Node attivo nei frame o nei worker"), Severity.MEDIUM),
     (re.compile(r"\bsandbox\s*:\s*false\b"), "sandbox",
-     "sandbox: false: il renderer non e' isolato dal sistema", Severity.LOW),
+     M_("sandbox: false: il renderer non e' isolato dal sistema"), Severity.LOW),
     (re.compile(r"\bwebviewTag\s*:\s*true\b"), "webview",
-     "webviewTag: true: le pagine possono creare webview con impostazioni proprie", Severity.LOW),
+     M_("webviewTag: true: le pagine possono creare webview con impostazioni proprie"), Severity.LOW),
     (re.compile(r"\bexperimentalFeatures\s*:\s*true\b"), "funzioni-sperimentali",
-     "experimentalFeatures: true: funzioni di Chromium non ancora finite (e non ancora controllate) attive nella pagina",
+     M_("experimentalFeatures: true: funzioni di Chromium non ancora finite (e non ancora controllate) attive nella pagina"),
      Severity.LOW),
     (re.compile(r"\benableBlinkFeatures\s*:\s*(?![`'\"]\s*[`'\"])[`'\"\w]"), "funzioni-sperimentali",
-     "enableBlinkFeatures: funzioni di Chromium spente di serie accese a mano nella pagina", Severity.LOW),
+     M_("enableBlinkFeatures: funzioni di Chromium spente di serie accese a mano nella pagina"), Severity.LOW),
 ]
 _SWITCH = re.compile(r"""appendSwitch\(\s*[`'"](?P<s>disable-web-security|no-sandbox|disable-site-isolation-trials"""
                      r"""|remote-debugging-port|remote-debugging-pipe|allow-running-insecure-content|disable-gpu-sandbox"""
@@ -122,7 +122,7 @@ def _impostazioni(rel: str, testo: str) -> list[Finding]:
     for schema, regola, msg, sev in _IMPOSTAZIONI:
         for m in schema.finditer(testo):
             grave = esterno and sev is Severity.MEDIUM
-            out.append(_avviso(rel, testo, regola, msg + ("; la finestra carica anche un sito esterno" if grave else ""),
+            out.append(_avviso(rel, testo, regola, msg + (M_("; la finestra carica anche un sito esterno") if grave else ""),
                                m.start(), Severity.HIGH if grave else sev))
     return out
 
@@ -136,41 +136,41 @@ def _open_external(rel: str, testo: str) -> list[Finding]:
         prima = testo[max(0, m.start() - 400):m.start()].splitlines()[-4:]
         if _CONTROLLO_URL.search("\n".join(prima) + testo[m.start():m.end()]):
             continue
-        out.append(_avviso(rel, testo, "open-external", "shell.openExternal con un indirizzo non controllato: apre "
-                           "anche file://, smb:// o protocolli che avviano programmi; controllare che sia https:// prima",
-                           m.start(), Severity.MEDIUM, ["CWE-939"]))
+        out.append(_avviso(rel, testo, "open-external", M_("shell.openExternal con un indirizzo non controllato: "
+                           "apre anche file://, smb:// o protocolli che avviano programmi; controllare che sia https:// "
+                           "prima"), m.start(), Severity.MEDIUM, ["CWE-939"]))
     return out
 
 
 def _certificati_e_preload(rel: str, testo: str) -> list[Finding]:
     out = []
     for m in _CERTIFICATI.finditer(testo):
-        out.append(_avviso(rel, testo, "certificati", "errori dei certificati ignorati: chi sta in mezzo alla rete legge "
-                           "e cambia il traffico", m.start(), Severity.HIGH, ["CWE-295"]))
+        out.append(_avviso(rel, testo, "certificati", M_("errori dei certificati ignorati: chi sta in mezzo alla rete "
+                           "legge e cambia il traffico"), m.start(), Severity.HIGH, ["CWE-295"]))
     for m in _PRELOAD_TUTTO.finditer(testo):
-        out.append(_avviso(rel, testo, "preload-ipc", "il preload passa al renderer tutto ipcRenderer: la pagina manda "
-                           "qualsiasi messaggio al processo principale", m.start(), Severity.MEDIUM, ["CWE-749"]))
+        out.append(_avviso(rel, testo, "preload-ipc", M_("il preload passa al renderer tutto ipcRenderer: la pagina "
+                           "manda qualsiasi messaggio al processo principale"), m.start(), Severity.MEDIUM, ["CWE-749"]))
     esposti = _zone_esposte(testo)
     for m in _PRELOAD_CANALE.finditer(testo):
         if not any(a <= m.start() < b for a, b in esposti):
             continue  # una funzione d'aiuto del preload, usata con canali scritti nel codice
-        out.append(_avviso(rel, testo, "preload-ipc", "il preload inoltra un canale IPC scelto dalla pagina: meglio una "
-                           "funzione per ogni canale permesso", m.start(), Severity.MEDIUM, ["CWE-749"]))
+        out.append(_avviso(rel, testo, "preload-ipc", M_("il preload inoltra un canale IPC scelto dalla pagina: meglio "
+                           "una funzione per ogni canale permesso"), m.start(), Severity.MEDIUM, ["CWE-749"]))
     for m in _HTTP_REMOTO.finditer(testo):
-        out.append(_avviso(rel, testo, "http", "loadURL su http:// verso un altro computer: la pagina arriva senza "
-                           "cifratura e si puo' cambiare", m.start(), Severity.MEDIUM, ["CWE-319"]))
+        out.append(_avviso(rel, testo, "http", M_("loadURL su http:// verso un altro computer: la pagina arriva senza "
+                           "cifratura e si puo' cambiare"), m.start(), Severity.MEDIUM, ["CWE-319"]))
     return out
 
 
 def _switch_e_avvisi(rel: str, testo: str, codice: str) -> list[Finding]:
     out = []
     for m in _SWITCH.finditer(codice):
-        out.append(_avviso(rel, testo, "switch", f"appendSwitch('{m.group('s')}'): un'opzione di Chromium che toglie una "
-                           "protezione a tutte le finestre dell'app (o la lascia comandare da fuori)", m.start(),
-                           Severity.MEDIUM, ["CWE-693"]))
+        out.append(_avviso(rel, testo, "switch", M_("appendSwitch('{opzione}'): un'opzione di Chromium che toglie una "
+                           "protezione a tutte le finestre dell'app (o la lascia comandare da fuori)",
+                           opzione=m.group("s")), m.start(), Severity.MEDIUM, ["CWE-693"]))
     for m in _AVVISI.finditer(codice):
-        out.append(_avviso(rel, testo, "avvisi-spenti", "ELECTRON_DISABLE_SECURITY_WARNINGS: gli avvisi di sicurezza di "
-                           "Electron nella console non si vedono piu', anche quelli che indicano un errore vero",
+        out.append(_avviso(rel, testo, "avvisi-spenti", M_("ELECTRON_DISABLE_SECURITY_WARNINGS: gli avvisi di sicurezza "
+                           "di Electron nella console non si vedono piu', anche quelli che indicano un errore vero"),
                            m.start(), Severity.LOW, ["CWE-778"]))
     return out
 
@@ -181,20 +181,20 @@ def _protocolli_e_script(rel: str, testo: str, codice: str) -> list[Finding]:
         args, fine = argomenti(codice, m.end() - 1)
         corpo = codice[m.end():fine]
         if len(args) >= 2 and _DA_URL.search(corpo) and _A_FILE.search(corpo) and not _CONTENUTO.search(corpo):
-            out.append(_avviso(rel, testo, "protocollo", "il gestore del protocollo trasforma l'indirizzo richiesto in "
-                               "un file senza controllare che resti nella cartella dell'app: una pagina chiede ../../ e "
-                               "legge qualsiasi file del computer", m.start(), Severity.MEDIUM, ["CWE-22"]))
+            out.append(_avviso(rel, testo, "protocollo", M_("il gestore del protocollo trasforma l'indirizzo richiesto "
+                               "in un file senza controllare che resti nella cartella dell'app: una pagina chiede ../../ "
+                               "e legge qualsiasi file del computer"), m.start(), Severity.MEDIUM, ["CWE-22"]))
     for m in _ESEGUI.finditer(codice):
         args, _ = argomenti(codice, m.end() - 1)
         if args and _costruito(args[0]):
-            out.append(_avviso(rel, testo, "esegui-script", f"{m.group('m')} con un testo costruito: se dentro finisce "
+            out.append(_avviso(rel, testo, "esegui-script", M_("{metodo} con un testo costruito: se dentro finisce "
                                "un dato esterno (un titolo, un messaggio, un indirizzo) la pagina esegue codice scelto "
-                               "da altri. Passare i dati con JSON.stringify o con IPC", m.start(), Severity.LOW,
-                               ["CWE-94"]))
+                               "da altri. Passare i dati con JSON.stringify o con IPC", metodo=m.group("m")),
+                               m.start(), Severity.LOW, ["CWE-94"]))
     for m in _PREDEFINITO.finditer(codice):
-        out.append(_avviso(rel, testo, "protocollo-predefinito", "setAsDefaultProtocolClient: qualsiasi sito o "
+        out.append(_avviso(rel, testo, "protocollo-predefinito", M_("setAsDefaultProtocolClient: qualsiasi sito o "
                            "documento puo' aprire l'app con un indirizzo scelto da lui (arriva in open-url o negli "
-                           "argomenti di second-instance): va controllato prima di usarlo", m.start(), Severity.INFO,
+                           "argomenti di second-instance): va controllato prima di usarlo"), m.start(), Severity.INFO,
                            ["CWE-939"]))
     return out
 
@@ -303,19 +303,23 @@ def _navigazione(tutto: str, esterno: bool, rel0: str, riga0: int) -> list[Findi
     sempre = _APRI_SEMPRE.search(tutto)
     if not (mancano or sempre):
         return []
-    cosa = (f"manca {' e '.join(mancano)}" if mancano else "") + \
-        ("; " if mancano and sempre else "") + ("setWindowOpenHandler permette sempre nuove finestre" if sempre else "")
-    return [_avviso_progetto("navigazione", f"le finestre non limitano dove si puo' andare ({cosa}): un link o un "
-                             "redirect porta la finestra, con il suo preload, su un sito qualsiasi", rel0, riga0,
-                             Severity.MEDIUM if esterno else Severity.LOW, "CWE-1021")]
+    if len(mancano) == 2:
+        manca = M_("manca {primo} e {secondo}", primo=mancano[0], secondo=mancano[1])
+    else:
+        manca = M_("manca {nome}", nome=mancano[0]) if mancano else ""
+    cosa = manca + ("; " if mancano and sempre else "") + \
+        (M_("setWindowOpenHandler permette sempre nuove finestre") if sempre else "")
+    return [_avviso_progetto("navigazione", M_("le finestre non limitano dove si puo' andare ({cosa}): un link o un "
+                             "redirect porta la finestra, con il suo preload, su un sito qualsiasi", cosa=cosa),
+                             rel0, riga0, Severity.MEDIUM if esterno else Severity.LOW, "CWE-1021")]
 
 
 def _permessi(tutto: str, esterno: bool, rel0: str, riga0: int) -> list[Finding]:
     if re.search(r"setPermissionRequestHandler\s*\(", tutto):
         return []
-    return [_avviso_progetto("permessi", "nessun setPermissionRequestHandler: Electron concede da solo a ogni pagina "
-                             "fotocamera, microfono, posizione, notifiche e lettura degli appunti"
-                             + ("; e una finestra carica un sito esterno" if esterno else ""),
+    return [_avviso_progetto("permessi", M_("nessun setPermissionRequestHandler: Electron concede da solo a ogni "
+                             "pagina fotocamera, microfono, posizione, notifiche e lettura degli appunti")
+                             + (M_("; e una finestra carica un sito esterno") if esterno else ""),
                              rel0, riga0, Severity.MEDIUM if esterno else Severity.LOW, "CWE-276")]
 
 
@@ -325,9 +329,9 @@ def _webview_controllo(testi: dict[str, str], tutto: str) -> list[Finding]:
     for rel_w, t_w in testi.items():
         m = re.search(r"\bwebviewTag\s*:\s*true\b", t_w)
         if m:
-            return [_avviso_progetto("webview-controllo", "webviewTag attivo senza un gestore will-attach-webview: una "
-                                     "pagina puo' creare una webview con le impostazioni che vuole (anche "
-                                     "nodeIntegration) e con l'indirizzo che vuole", rel_w, _riga(t_w, m.start()),
+            return [_avviso_progetto("webview-controllo", M_("webviewTag attivo senza un gestore will-attach-webview: "
+                                     "una pagina puo' creare una webview con le impostazioni che vuole (anche "
+                                     "nodeIntegration) e con l'indirizzo che vuole"), rel_w, _riga(t_w, m.start()),
                                      Severity.MEDIUM, "CWE-1188")]
     return []
 
@@ -340,18 +344,19 @@ def _avviso_fuse(testi: dict[str, str], ctx: ProjectContext) -> list[Finding]:
     assenti = [c for c in _FUSE_CHIAVI if c not in valori]
     if cattive or (dove and assenti):
         return [_avviso_progetto(
-            "fuse", f"fuse di Electron non sicure: {', '.join(cattive + assenti)}"
-            + (" (non impostate: restano come di serie)" if assenti and not cattive else "")
-            + ". Con RunAsNode o NODE_OPTIONS chiunque puo' usare il programma firmato per eseguire altro codice; "
-            "senza il controllo dell'asar si cambia il codice dell'app senza toccare la firma",
+            "fuse", M_("fuse di Electron non sicure: {fuse}{nota}. Con RunAsNode o NODE_OPTIONS chiunque puo' usare "
+                       "il programma firmato per eseguire altro codice; senza il controllo dell'asar si cambia il "
+                       "codice dell'app senza toccare la firma", fuse=", ".join(cattive + assenti),
+                       nota=M_(" (non impostate: restano come di serie)") if assenti and not cattive else ""),
             dove or "package.json", 1,
             Severity.MEDIUM if set(cattive) & {"runAsNode", "enableNodeOptionsEnvironmentVariable",
                                                "enableNodeCliInspectArguments"} else Severity.LOW, "CWE-693")]
     if not dove:
         return [_avviso_progetto(
-            "fuse", "il programma si costruisce per la distribuzione senza impostare le fuse di Electron: RunAsNode e "
-            "NODE_OPTIONS restano attivi (chiunque usa il programma firmato per eseguire altro codice) e l'asar non "
-            "viene controllato. Impostare electronFuses in electron-builder o @electron/fuses",
+            "fuse", M_("il programma si costruisce per la distribuzione senza impostare le fuse di Electron: "
+                       "RunAsNode e NODE_OPTIONS restano attivi (chiunque usa il programma firmato per eseguire altro "
+                       "codice) e l'asar non viene controllato. Impostare electronFuses in electron-builder o "
+                       "@electron/fuses"),
             "package.json", 1, Severity.LOW, "CWE-693")]
     return []
 
@@ -417,11 +422,13 @@ def _csp(ctx: ProjectContext, testi: dict[str, str], tutto: str) -> list[Finding
     senza = _pagine_senza_csp(ctx, tutto)
     if not senza:
         return []
-    altre = f" (e altre {len(senza) - 1}: {', '.join(senza[1:4])}{' ...' if len(senza) > 4 else ''})" if senza[1:] else ""
+    altre = M_(" (e altre {n}: {pagine}{segue})", n=len(senza) - 1, pagine=", ".join(senza[1:4]),
+               segue=" ..." if len(senza) > 4 else "") if senza[1:] else ""
     return [Finding(tool="electron", rule_id="electron-csp", severity=Severity.LOW, category=Category.SECURITY,
                     path=senza[0], line=1, cwe=["CWE-1021"],
-                    message=f"la pagina dell'app non ha una Content-Security-Policy{altre}: se un testo mostrato senza "
-                            "protezione contiene uno script, la pagina lo esegue (e carica script da qualsiasi sito)")]
+                    message=M_("la pagina dell'app non ha una Content-Security-Policy{altre}: se un testo mostrato "
+                               "senza protezione contiene uno script, la pagina lo esegue (e carica script da qualsiasi "
+                               "sito)", altre=altre))]
 
 
 class Electron(Tool):
@@ -456,6 +463,6 @@ class Electron(Tool):
                 for m in re.finditer(r"<webview\b[^>]*\ballowpopups\b", testo or "", re.IGNORECASE):
                     out.append(Finding(tool="electron", rule_id="electron-webview-popup", severity=Severity.LOW,
                                        category=Category.SECURITY, path=rel, line=_riga(testo, m.start()),
-                                       cwe=["CWE-1021"], message="webview con allowpopups: la pagina dentro puo' aprire "
-                                       "nuove finestre di Electron"))
+                                       cwe=["CWE-1021"], message=M_("webview con allowpopups: la pagina dentro "
+                                       "puo' aprire nuove finestre di Electron")))
         return out, f"{len(testi)} file con Electron"

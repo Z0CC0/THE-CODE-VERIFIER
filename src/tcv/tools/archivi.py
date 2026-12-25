@@ -28,7 +28,7 @@ from tcv.config import Config
 from tcv.context import LOCKFILES, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MAX_ARCHIVI = 200
 MAX_PROGRAMMI_APP = 20       # programmi letti dentro un .apk o un .ipa
@@ -43,7 +43,8 @@ def _f(rel: str, regola: str, msg: str, sev: Severity, cat: Category = Category.
 
 
 def _esempi(nomi: list[str]) -> str:
-    return ", ".join(nomi[:_ESEMPI]) + (f" e altri {len(nomi) - _ESEMPI}" if len(nomi) > _ESEMPI else "")
+    primi = ", ".join(nomi[:_ESEMPI])
+    return M_("{nomi} e altri {n}", nomi=primi, n=len(nomi) - _ESEMPI) if len(nomi) > _ESEMPI else primi
 
 
 def _testo(nome: str, dati: bytes) -> bool:
@@ -63,10 +64,11 @@ def _segreti(rel: str, nome: str, dati: bytes) -> list[Finding]:
         if trovato and trovato[0] not in visti:
             visti.add(trovato[0])
             regola, cosa, sev = trovato
-            out.append(_f(rel, "archivio-segreto", f"{cosa} nel file {nome} dentro l'archivio (riga {riga}, "
-                          f"{regola}): chi ha l'archivio puo' leggerla. Toglierla e sostituirla, perche' va "
-                          "considerata gia' nota", sev, Category.SECRET, ["CWE-798"],
-                          "high" if sev is Severity.HIGH else "medium"))
+            out.append(_f(rel, "archivio-segreto", M_("{cosa} nel file {nome} dentro l'archivio (riga {riga}, "
+                                                      "{regola}): chi ha l'archivio puo' leggerla. Toglierla e "
+                                                      "sostituirla, perche' va considerata gia' nota", cosa=cosa,
+                                                      nome=nome, riga=riga, regola=regola),
+                          sev, Category.SECRET, ["CWE-798"], "high" if sev is Severity.HIGH else "medium"))
     return out
 
 
@@ -100,14 +102,16 @@ def analizza(rel: str, dati: bytes) -> tuple[list[Finding], archivi.Lettura]:
             out += _segreti(rel, v.nome, v.dati)
     if fuori:
         out.append(_f(rel, "archivio-percorso-fuori",
-                      f"{len(fuori)} voci dell'archivio, estratte, finirebbero fuori dalla cartella ({_esempi(fuori)}): "
-                      "un archivio costruito cosi' scrive o sostituisce file del computer di chi lo apre con un "
-                      "programma che non controlla i nomi (zip slip). Se non e' un esempio per i collaudi va tolto",
+                      M_("{n} voci dell'archivio, estratte, finirebbero fuori dalla cartella ({esempi}): un archivio "
+                         "costruito cosi' scrive o sostituisce file del computer di chi lo apre con un programma che "
+                         "non controlla i nomi (zip slip). Se non e' un esempio per i collaudi va tolto",
+                         n=len(fuori), esempi=_esempi(fuori)),
                       Severity.HIGH, cwe=["CWE-22"]))
     if sensibili:
         out.append(_f(rel, "archivio-file-sensibile",
-                      f"dentro l'archivio ci sono file che di solito contengono password, chiavi o token "
-                      f"({_esempi(sensibili)}): chi ha l'archivio li legge. Toglierli e cambiare le credenziali",
+                      M_("dentro l'archivio ci sono file che di solito contengono password, chiavi o token "
+                         "({esempi}): chi ha l'archivio li legge. Toglierli e cambiare le credenziali",
+                         esempi=_esempi(sensibili)),
                       Severity.HIGH, Category.SECRET, ["CWE-538"], "medium"))
     if app == "apk":
         out += _apk(rel, manifest, programmi)
@@ -116,9 +120,9 @@ def analizza(rel: str, dati: bytes) -> tuple[list[Finding], archivi.Lettura]:
     elif programmi:
         nomi = [n for n, _ in programmi]
         out.append(_f(rel, "archivio-programma",
-                      f"dentro l'archivio ci sono {len(nomi)} programmi compilati ({_esempi(nomi)}): non si vede da "
-                      "quale sorgente vengono e chi controlla il repository non li apre. Meglio costruirli nella CI "
-                      "o scaricarli da una release ufficiale controllando l'impronta",
+                      M_("dentro l'archivio ci sono {n} programmi compilati ({esempi}): non si vede da quale sorgente "
+                         "vengono e chi controlla il repository non li apre. Meglio costruirli nella CI o scaricarli "
+                         "da una release ufficiale controllando l'impronta", n=len(nomi), esempi=_esempi(nomi)),
                       Severity.LOW, Category.SUPPLY_CHAIN, ["CWE-1357"]))
     return out, stato
 
@@ -146,24 +150,29 @@ def controlla_manifest(rel: str, radice: axml.Elemento) -> list[Finding]:
         return out
     a = app.attributi
     if a.get("debuggable") is True:
-        out.append(_f(rel, "apk-debuggable", "l'app e' costruita in modalita' debug (android:debuggable=\"true\"): "
-                      "chi ha il telefono collegato a un computer legge i suoi dati ed esegue codice al suo posto. "
-                      "Una versione da distribuire va costruita in release", Severity.HIGH, cwe=["CWE-489"]))
+        out.append(_f(rel, "apk-debuggable", M_("l'app e' costruita in modalita' debug (android:debuggable=\"true\"): "
+                                                "chi ha il telefono collegato a un computer legge i suoi dati ed "
+                                                "esegue codice al suo posto. Una versione da distribuire va costruita "
+                                                "in release"), Severity.HIGH, cwe=["CWE-489"]))
     if a.get("allowBackup") is True:
-        out.append(_f(rel, "apk-backup", "android:allowBackup=\"true\": i dati dell'app (anche token e sessioni) "
-                      "finiscono nei backup e si copiano su un altro telefono; se l'app tiene dati riservati "
-                      "metterlo a false o escluderli con fullBackupContent", Severity.LOW, cwe=["CWE-530"]))
+        out.append(_f(rel, "apk-backup", M_("android:allowBackup=\"true\": i dati dell'app (anche token e sessioni) "
+                                            "finiscono nei backup e si copiano su un altro telefono; se l'app tiene "
+                                            "dati riservati metterlo a false o escluderli con fullBackupContent"),
+                      Severity.LOW, cwe=["CWE-530"]))
     elif "allowBackup" not in a:
-        out.append(_f(rel, "apk-backup", "android:allowBackup non e' scritto, quindi vale true: i dati dell'app "
-                      "finiscono nei backup; deciderlo esplicitamente", Severity.INFO, cwe=["CWE-530"]))
+        out.append(_f(rel, "apk-backup", M_("android:allowBackup non e' scritto, quindi vale true: i dati dell'app "
+                                            "finiscono nei backup; deciderlo esplicitamente"),
+                      Severity.INFO, cwe=["CWE-530"]))
     if a.get("usesCleartextTraffic") is True:
-        out.append(_f(rel, "apk-cleartext", "android:usesCleartextTraffic=\"true\": l'app puo' collegarsi in http "
-                      "senza cifratura, e chi sta sulla stessa rete (un Wi-Fi pubblico) legge e cambia i dati. "
-                      "Usare https, o permettere http solo ai domini che servono con networkSecurityConfig",
+        out.append(_f(rel, "apk-cleartext", M_("android:usesCleartextTraffic=\"true\": l'app puo' collegarsi in http "
+                                               "senza cifratura, e chi sta sulla stessa rete (un Wi-Fi pubblico) legge "
+                                               "e cambia i dati. Usare https, o permettere http solo ai domini che "
+                                               "servono con networkSecurityConfig"),
                       Severity.MEDIUM, cwe=["CWE-319"]))
     elif "usesCleartextTraffic" not in a and "networkSecurityConfig" not in a and target is not None and target < 28:
-        out.append(_f(rel, "apk-cleartext", f"l'app e' fatta per Android {target} (sotto il 28) e non dice nulla "
-                      "sull'http in chiaro, quindi lo permette: scrivere android:usesCleartextTraffic=\"false\"",
+        out.append(_f(rel, "apk-cleartext", M_("l'app e' fatta per Android {target} (sotto il 28) e non dice nulla "
+                                               "sull'http in chiaro, quindi lo permette: scrivere "
+                                               "android:usesCleartextTraffic=\"false\"", target=target),
                       Severity.LOW, cwe=["CWE-319"]))
     esposti = []
     for tipo in _ESPORTABILI:
@@ -179,9 +188,9 @@ def controlla_manifest(rel: str, radice: axml.Elemento) -> list[Finding]:
             esposti.append(f"{tipo} {el.attributi.get('name') or '?'}")
     if esposti:
         out.append(_f(rel, "apk-componente-esportato",
-                      f"{len(esposti)} componenti esportati senza permesso ({_esempi(esposti)}): qualunque altra app "
-                      "sul telefono puo' avviarli e mandargli dati. Se non servono ad altre app mettere "
-                      "android:exported=\"false\", altrimenti proteggerli con android:permission",
+                      M_("{n} componenti esportati senza permesso ({esempi}): qualunque altra app sul telefono puo' "
+                         "avviarli e mandargli dati. Se non servono ad altre app mettere android:exported=\"false\", "
+                         "altrimenti proteggerli con android:permission", n=len(esposti), esempi=_esempi(esposti)),
                       Severity.MEDIUM, cwe=["CWE-926"]))
     return out
 
@@ -193,8 +202,9 @@ def _apk(rel: str, manifest: bytes | None, programmi: list[tuple[str, bytes]]) -
         try:
             out += controlla_manifest(rel, axml.leggi(manifest))
         except axml.ErroreAxml as exc:
-            out.append(_f(rel, "apk-manifest-illeggibile", f"AndroidManifest.xml dentro l'APK non si legge ({exc}): "
-                          "i controlli del manifest non sono stati fatti", Severity.INFO, Category.QUALITY))
+            out.append(_f(rel, "apk-manifest-illeggibile", M_("AndroidManifest.xml dentro l'APK non si legge "
+                                                              "({errore}): i controlli del manifest non sono stati "
+                                                              "fatti", errore=exc), Severity.INFO, Category.QUALITY))
     # le librerie native ci sono per ogni processore: se ne legge uno solo (arm64 se c'e')
     abi = {PurePosixPath(n).parts[1] for n, _ in programmi if n.startswith("lib/") and len(PurePosixPath(n).parts) > 2}
     scelto = next((a for a in ("arm64-v8a", "armeabi-v7a", "x86_64", "x86") if a in abi), min(abi) if abi else "")
@@ -208,28 +218,32 @@ def controlla_plist(rel: str, nome: str, dati: bytes) -> list[Finding]:
     try:
         info = plistlib.loads(dati)
     except Exception as exc:  # plistlib da' errori di tipi diversi per un file rovinato
-        return [_f(rel, "ipa-plist-illeggibile", f"{nome} dentro l'IPA non si legge ({exc.__class__.__name__}): i "
-                   "controlli di App Transport Security non sono stati fatti", Severity.INFO, Category.QUALITY)]
+        return [_f(rel, "ipa-plist-illeggibile", M_("{nome} dentro l'IPA non si legge ({errore}): i controlli di App "
+                                                    "Transport Security non sono stati fatti", nome=nome,
+                                                    errore=exc.__class__.__name__), Severity.INFO, Category.QUALITY)]
     ats = info.get("NSAppTransportSecurity") if isinstance(info, dict) else None
     if not isinstance(ats, dict):
         return []
     out = []
     if ats.get("NSAllowsArbitraryLoads") is True:
-        out.append(_f(rel, "ipa-ats-spento", "App Transport Security spento (NSAllowsArbitraryLoads = true in "
-                      "Info.plist): l'app si collega in http senza cifratura a qualunque sito, e chi sta sulla stessa "
-                      "rete legge e cambia i dati. Toglierlo e mettere eccezioni solo per i domini che servono",
+        out.append(_f(rel, "ipa-ats-spento", M_("App Transport Security spento (NSAllowsArbitraryLoads = true in "
+                                                "Info.plist): l'app si collega in http senza cifratura a qualunque "
+                                                "sito, e chi sta sulla stessa rete legge e cambia i dati. Toglierlo e "
+                                                "mettere eccezioni solo per i domini che servono"),
                       Severity.MEDIUM, cwe=["CWE-319"]))
     elif ats.get("NSAllowsArbitraryLoadsInWebContent") is True:
-        out.append(_f(rel, "ipa-ats-spento", "NSAllowsArbitraryLoadsInWebContent = true: le pagine web dentro l'app "
-                      "possono caricare contenuti in http senza cifratura", Severity.LOW, cwe=["CWE-319"]))
+        out.append(_f(rel, "ipa-ats-spento", M_("NSAllowsArbitraryLoadsInWebContent = true: le pagine web dentro "
+                                                "l'app possono caricare contenuti in http senza cifratura"),
+                      Severity.LOW, cwe=["CWE-319"]))
     domini = ats.get("NSExceptionDomains")
     insicuri = sorted(d for d, regole in (domini.items() if isinstance(domini, dict) else [])
                       if isinstance(regole, dict) and (regole.get("NSExceptionAllowsInsecureHTTPLoads") is True
                                                        or regole.get("NSTemporaryExceptionAllowsInsecureHTTPLoads") is True))
     if insicuri:
-        out.append(_f(rel, "ipa-ats-eccezione", f"http senza cifratura permesso verso {_esempi(insicuri)} "
-                      "(NSExceptionAllowsInsecureHTTPLoads): i dati scambiati con questi domini si leggono e si "
-                      "cambiano sulla rete", Severity.LOW, cwe=["CWE-319"]))
+        out.append(_f(rel, "ipa-ats-eccezione", M_("http senza cifratura permesso verso {domini} "
+                                                   "(NSExceptionAllowsInsecureHTTPLoads): i dati scambiati con questi "
+                                                   "domini si leggono e si cambiano sulla rete",
+                                                   domini=_esempi(insicuri)), Severity.LOW, cwe=["CWE-319"]))
     return out
 
 
@@ -283,7 +297,7 @@ class Archivi(Tool):
         for f in out:
             if f.path in ignorati and f.category is Category.SECRET:
                 f.original_severity, f.severity = f.severity, Severity.INFO
-                f.notes.append("Gravita' ridotta: l'archivio e' ignorato da Git, quindi non viene pubblicato")
+                f.nota(M_("Gravita' ridotta: l'archivio e' ignorato da Git, quindi non viene pubblicato"))
         parti = [f"{letti} archivi letti in memoria"]
         if parziali:
             parti.append(f"letti solo in parte (limiti): {', '.join(parziali[:3])}")

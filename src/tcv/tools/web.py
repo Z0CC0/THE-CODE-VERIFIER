@@ -31,7 +31,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
                                 py_completo, py_kw, py_nome, riga, sorgenti, stringa_js)
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr, unisci
 
 _COOKIE_SENSIBILE = re.compile(r"(?i)sess|token|auth|jwt|sid\b|login|remember|refresh|access|csrf|xsrf|user|account")
 _AUTH = re.compile(r"(?i)auth|login|logged|current_?user|get_?user|require|verify|token|jwt|bearer|permission|role"
@@ -62,12 +62,12 @@ def _f(rel, regola, msg, sev, riga_, cwe, conf=None) -> Finding:
 
 def _cors(rel, riga_, qualsiasi: bool, credenziali: bool, dove: str) -> Finding | None:
     if credenziali and qualsiasi:
-        return _f(rel, "cors-credenziali", f"{dove}: CORS accetta l'origine di qualsiasi sito insieme alle credenziali "
-                  "(cookie, intestazione Authorization): una pagina qualunque, aperta dall'utente collegato, legge e "
-                  "modifica i suoi dati. Elencare i siti ammessi", Severity.HIGH, riga_, ["CWE-942", "CWE-346"])
+        return _f(rel, "cors-credenziali", M_("{dove}: CORS accetta l'origine di qualsiasi sito insieme alle "
+                  "credenziali (cookie, intestazione Authorization): una pagina qualunque, aperta dall'utente "
+                  "collegato, legge e modifica i suoi dati. Elencare i siti ammessi", dove=dove), Severity.HIGH, riga_, ["CWE-942", "CWE-346"])
     if qualsiasi:
-        return _f(rel, "cors-aperto", f"{dove}: CORS aperto a tutti i siti (*): va bene per un'API pubblica senza login, "
-                  "altrimenti elencare i siti ammessi", Severity.LOW, riga_, ["CWE-942"])
+        return _f(rel, "cors-aperto", M_("{dove}: CORS aperto a tutti i siti (*): va bene per un'API pubblica senza "
+                  "login, altrimenti elencare i siti ammessi", dove=dove), Severity.LOW, riga_, ["CWE-942"])
     return None
 
 
@@ -78,18 +78,19 @@ def _cookie_finding(rel, riga_, nome: str, httponly: bool | None, secure: bool |
     if not secure:
         manca.append("Secure")
     if samesite_none and secure:
-        manca.append("SameSite diverso da None")
+        manca.append(M_("SameSite diverso da None"))
     if not manca:
         return None
     sev = Severity.MEDIUM if not httponly else Severity.LOW
     perche = []
     if not httponly:
-        perche.append("uno script della pagina (un XSS) lo legge e ruba la sessione")
+        perche.append(M_("uno script della pagina (un XSS) lo legge e ruba la sessione"))
     if not secure:
-        perche.append("viaggia anche su http, leggibile da chi sta sulla stessa rete")
+        perche.append(M_("viaggia anche su http, leggibile da chi sta sulla stessa rete"))
     if samesite_none:
-        perche.append("con SameSite=None parte anche dalle richieste di altri siti (CSRF)")
-    return _f(rel, "cookie", f"il cookie {nome} non ha {', '.join(manca)}: {'; '.join(perche)}", sev, riga_,
+        perche.append(M_("con SameSite=None parte anche dalle richieste di altri siti (CSRF)"))
+    return _f(rel, "cookie", M_("il cookie {nome} non ha {manca}: {perche}", nome=nome, manca=unisci(", ", manca),
+                                perche=unisci("; ", perche)), sev, riga_,
               ["CWE-1004", "CWE-614"] if not httponly else ["CWE-614"])
 
 
@@ -107,7 +108,7 @@ def _testi(n: ast.AST | None) -> list[str]:
 
 
 def _chiave_debole(valore: str) -> str:
-    return " (e per di piu' corta o facile da indovinare)" if len(valore) < 32 or re.search(
+    return M_(" (e per di piu' corta o facile da indovinare)") if len(valore) < 32 or re.search(
         r"(?i)secret|changeme|password|example|your|test|dev|key|1234", valore) else ""
 
 
@@ -123,18 +124,18 @@ def _py_jwt_senza_firma(nodo: ast.Call) -> bool:
 def _py_jwt_decode(rel, nodo: ast.Call, out: list[Finding]) -> bool:
     """I controlli di jwt.decode; False se la firma non si verifica affatto (il resto allora non conta)."""
     if _py_jwt_senza_firma(nodo):
-        out.append(_f(rel, "jwt-non-verificato", "jwt.decode senza verificare la firma: chiunque scrive un token con "
-                      "i dati che vuole (un altro utente, admin) e viene accettato. Togliere verify_signature: False "
-                      "e passare la chiave e gli algoritmi", Severity.HIGH, nodo.lineno, ["CWE-347"]))
+        out.append(_f(rel, "jwt-non-verificato", M_("jwt.decode senza verificare la firma: chiunque scrive un token "
+                      "con i dati che vuole (un altro utente, admin) e viene accettato. Togliere verify_signature: "
+                      "False e passare la chiave e gli algoritmi"), Severity.HIGH, nodo.lineno, ["CWE-347"]))
         return False
     algoritmi = py_kw(nodo, "algorithms")
     if any(t.lower() == "none" for t in _testi(algoritmi)):
-        out.append(_f(rel, "jwt-none", "jwt.decode accetta l'algoritmo none: un token senza firma passa per buono",
-                      Severity.HIGH, nodo.lineno, ["CWE-347", "CWE-327"]))
+        out.append(_f(rel, "jwt-none", M_("jwt.decode accetta l'algoritmo none: un token senza firma passa per "
+                      "buono"), Severity.HIGH, nodo.lineno, ["CWE-347", "CWE-327"]))
     elif algoritmi is None and (len(nodo.args) > 1 or py_kw(nodo, "key") is not None):
-        out.append(_f(rel, "jwt-algoritmi", "jwt.decode senza algorithms: si fida dell'algoritmo scritto nel token "
-                      "(con le librerie che lo permettono un token firmato con la chiave pubblica o con none passa); "
-                      "indicare algorithms=[\"HS256\"] o quello usato", Severity.MEDIUM, nodo.lineno, ["CWE-347"]))
+        out.append(_f(rel, "jwt-algoritmi", M_("jwt.decode senza algorithms: si fida dell'algoritmo scritto nel "
+                      "token (con le librerie che lo permettono un token firmato con la chiave pubblica o con none "
+                      "passa); indicare algorithms=[\"HS256\"] o quello usato"), Severity.MEDIUM, nodo.lineno, ["CWE-347"]))
     return True
 
 
@@ -145,43 +146,43 @@ def _py_jwt(rel, nodo: ast.Call, nome: str, out: list[Finding]) -> None:
     else:
         alg = py_kw(nodo, "algorithm") or (nodo.args[2] if len(nodo.args) > 2 else None)
         if any(t.lower() == "none" for t in _testi(alg)):
-            out.append(_f(rel, "jwt-none", "jwt.encode con l'algoritmo none: il token non ha firma e chiunque puo' "
-                          "scriverne uno uguale", Severity.HIGH, nodo.lineno, ["CWE-347", "CWE-327"]))
+            out.append(_f(rel, "jwt-none", M_("jwt.encode con l'algoritmo none: il token non ha firma e chiunque "
+                          "puo' scriverne uno uguale"), Severity.HIGH, nodo.lineno, ["CWE-347", "CWE-327"]))
     chiave = nodo.args[1] if len(nodo.args) > 1 else py_kw(nodo, "key")
     if isinstance(chiave, ast.Constant) and isinstance(chiave.value, str) and chiave.value:
-        out.append(_f(rel, "jwt-chiave", "chiave dei JWT scritta nel codice" + _chiave_debole(chiave.value) + ": chi la "
-                      "legge firma token validi per qualsiasi utente. Leggerla da una variabile d'ambiente e cambiarla",
-                      Severity.MEDIUM, nodo.lineno, ["CWE-798", "CWE-321"]))
+        out.append(_f(rel, "jwt-chiave", M_("chiave dei JWT scritta nel codice{debole}: chi la legge firma token "
+                      "validi per qualsiasi utente. Leggerla da una variabile d'ambiente e cambiarla",
+                      debole=_chiave_debole(chiave.value)), Severity.MEDIUM, nodo.lineno, ["CWE-798", "CWE-321"]))
 
 
 _IMPOSTAZIONI_PY = {
-    "SESSION_COOKIE_HTTPONLY": (False, Severity.MEDIUM, "il cookie di sessione e' leggibile dagli script della pagina "
-                                "(un XSS ruba la sessione)", ["CWE-1004"]),
-    "REMEMBER_COOKIE_HTTPONLY": (False, Severity.MEDIUM, "il cookie «ricordami» e' leggibile dagli script della pagina",
-                                 ["CWE-1004"]),
-    "SESSION_COOKIE_SECURE": (False, Severity.LOW, "il cookie di sessione viaggia anche su http", ["CWE-614"]),
-    "CSRF_COOKIE_SECURE": (False, Severity.LOW, "il cookie CSRF viaggia anche su http", ["CWE-614"]),
-    "REMEMBER_COOKIE_SECURE": (False, Severity.LOW, "il cookie «ricordami» viaggia anche su http", ["CWE-614"]),
-    "SESSION_COOKIE_SAMESITE": (None, Severity.LOW, "il cookie di sessione parte anche dalle richieste di altri siti "
-                                "(CSRF)", ["CWE-1275"]),
+    "SESSION_COOKIE_HTTPONLY": (False, Severity.MEDIUM, M_("il cookie di sessione e' leggibile dagli script della "
+                                "pagina (un XSS ruba la sessione)"), ["CWE-1004"]),
+    "REMEMBER_COOKIE_HTTPONLY": (False, Severity.MEDIUM, M_("il cookie «ricordami» e' leggibile dagli script della "
+                                 "pagina"), ["CWE-1004"]),
+    "SESSION_COOKIE_SECURE": (False, Severity.LOW, M_("il cookie di sessione viaggia anche su http"), ["CWE-614"]),
+    "CSRF_COOKIE_SECURE": (False, Severity.LOW, M_("il cookie CSRF viaggia anche su http"), ["CWE-614"]),
+    "REMEMBER_COOKIE_SECURE": (False, Severity.LOW, M_("il cookie «ricordami» viaggia anche su http"), ["CWE-614"]),
+    "SESSION_COOKIE_SAMESITE": (None, Severity.LOW, M_("il cookie di sessione parte anche dalle richieste di altri "
+                                "siti (CSRF)"), ["CWE-1275"]),
 }
 
 
 def _impostazione(rel, nome: str, valore: ast.AST, riga_: int, out: list[Finding]) -> None:
     if nome == "SESSION_SERIALIZER" and any("PickleSerializer" in t for t in _testi(valore)):
-        out.append(_f(rel, "sessione-pickle", "le sessioni sono serializzate con pickle: se il SECRET_KEY esce (o con "
-                      "le sessioni nei cookie firmati) chi lo conosce esegue codice sul server. Usare il "
-                      "JSONSerializer predefinito", Severity.HIGH, riga_, ["CWE-502"]))
+        out.append(_f(rel, "sessione-pickle", M_("le sessioni sono serializzate con pickle: se il SECRET_KEY esce "
+                      "(o con le sessioni nei cookie firmati) chi lo conosce esegue codice sul server. Usare il "
+                      "JSONSerializer predefinito"), Severity.HIGH, riga_, ["CWE-502"]))
         return
     regola = _IMPOSTAZIONI_PY.get(nome)
     if not regola:
         return
     atteso, sev, perche, cwe = regola
     if atteso is False and _vero(valore) is False:
-        out.append(_f(rel, "sessione", f"{nome} = False: {perche}", sev, riga_, cwe))
+        out.append(_f(rel, "sessione", M_("{nome} = False: {perche}", nome=nome, perche=perche), sev, riga_, cwe))
     elif atteso is None and ((isinstance(valore, ast.Constant) and valore.value is None)
                              or any(t.lower() == "none" for t in _testi(valore))):
-        out.append(_f(rel, "sessione", f"{nome} = None: {perche}", sev, riga_, cwe))
+        out.append(_f(rel, "sessione", M_("{nome} = None: {perche}", nome=nome, perche=perche), sev, riga_, cwe))
 
 
 @dataclass
@@ -415,7 +416,7 @@ def _py_chiave_sub(rel, nodo: ast.Assign, chiave: str, credenziali: bool, prog: 
             not isinstance(nodo.value, ast.Constant)
         stella = isinstance(nodo.value, ast.Constant) and nodo.value.value == "*"
         _aggiungi(out, _cors(rel, nodo.lineno, stella or riflette, riflette and credenziali,
-                             "intestazione Access-Control-Allow-Origin"))
+                             M_("intestazione Access-Control-Allow-Origin")))
 
 
 def _py_assegnazione(rel, nodo: ast.Assign, modulo: dict[str, ast.AST], credenziali: bool, prog: _Progetto,
@@ -462,7 +463,7 @@ def _py_set_cookie(rel, nodo: ast.Call, out: list[Finding]) -> None:
     samesite = py_kw(nodo, "samesite")
     none = bool(samesite is not None and any(t.lower() == "none" for t in _testi(samesite)))
     if (nome_c and _COOKIE_SENSIBILE.search(nome_c)) or httponly is False:
-        _aggiungi(out, _cookie_finding(rel, nodo.lineno, nome_c or "(nome variabile)", httponly, secure, none))
+        _aggiungi(out, _cookie_finding(rel, nodo.lineno, nome_c or M_("(nome variabile)"), httponly, secure, none))
 
 
 _JWT_PY = ("jwt.decode", "jwt.encode", "jose.jwt.decode", "jose.jwt.encode", "jwt.api_jwt.decode", "jwt.api_jwt.encode")
@@ -536,8 +537,8 @@ _RICHIESTA_PY = re.compile(r"\brequest\.(?:args|form|values|json|get_json|query_
 _CONTROLLO_NAN = re.compile(r"isfinite|isnan|isinf|allow_inf_nan")
 _TIPI_CORPO = {"dict", "Dict", "Any", "Mapping", "list", "List", "object"}
 _DIPENDENZE_PARAM = {"Body", "Form", "Query", "Path", "Header", "Cookie"}
-_MSG_NAN = ("NaN rende falsi tutti i confronti (un limite \"se x > massimo rifiuta\" non scatta) e si propaga nei "
-            "calcoli")
+_MSG_NAN = M_("NaN rende falsi tutti i confronti (un limite \"se x > massimo rifiuta\" non scatta) e si propaga "
+              "nei calcoli")
 
 
 def _annotazione_float(n: ast.AST | None, modelli_noti: set[str] | None = None) -> bool:
@@ -696,10 +697,10 @@ def _serializzatori_drf(rel: str, albero: ast.Module) -> list[Finding]:
             continue
         out.append(Finding(tool="web", rule_id="risposta-segreto", severity=Severity.MEDIUM, category=Category.SECURITY,
                            path=rel, line=nodo.lineno, cwe=["CWE-200", "CWE-359"], fiducia="alta",
-                           message=f"{nodo.name} serializza tutti i campi di {modello} (fields = \"__all__\"), compresa "
-                                   "la password (l'hash): finisce nelle risposte dell'API e si puo' provare a "
-                                   "indovinarla fuori linea. Elencare i campi da mostrare, o mettere "
-                                   "exclude = [\"password\"]"))
+                           message=M_("{classe} serializza tutti i campi di {modello} (fields = \"__all__\"), "
+                                      "compresa la password (l'hash): finisce nelle risposte dell'API e si puo' "
+                                      "provare a indovinarla fuori linea. Elencare i campi da mostrare, o mettere "
+                                      "exclude = [\"password\"]", classe=nodo.name, modello=modello)))
     return out
 
 
@@ -721,9 +722,10 @@ def _risposte_conclusioni(prog: _Progetto) -> list[Finding]:
             out.append(Finding(tool="web", rule_id="risposta-segreto", severity=Severity.MEDIUM,
                                category=Category.SECURITY, path=rel, line=riga_, cwe=["CWE-200", "CWE-359"],
                                fiducia="alta",
-                               message=f"la route {route} restituisce il modello {nome}, che ha il campo {campi}: "
-                                       "finisce nel JSON della risposta. Usare un modello di risposta senza quel "
-                                       "campo, o Field(exclude=True)"))
+                               message=M_("la route {route} restituisce il modello {nome}, che ha il campo "
+                                          "{campi}: finisce nel JSON della risposta. Usare un modello di risposta "
+                                          "senza quel campo, o Field(exclude=True)", route=route, nome=nome,
+                                          campi=campi)))
     return out
 
 
@@ -817,10 +819,10 @@ def _float_sui_dati(rel: str, da_vedere: list) -> list[Finding]:
         chiamate = _float_esterni(fn, esterni)
         if chiamate and id(fn) not in visti:
             visti.add(id(fn))
-            out.append(_nan_finding(rel, chiamate[0].lineno, f"float() su dati della richiesta senza rifiutare nan e inf "
-                                    f"({len(chiamate)} in {fn.name}): float(\"nan\") e float(\"inf\") sono validi, e "
-                                    f"il JSON letto da Python accetta NaN e Infinity. {_MSG_NAN}. Controllare il valore "
-                                    "con math.isfinite", "media"))
+            out.append(_nan_finding(rel, chiamate[0].lineno, M_("float() su dati della richiesta senza rifiutare nan "
+                                    "e inf ({n} in {funzione}): float(\"nan\") e float(\"inf\") sono validi, e il "
+                                    "JSON letto da Python accetta NaN e Infinity. {nan}. Controllare il valore con "
+                                    "math.isfinite", n=len(chiamate), funzione=fn.name, nan=_MSG_NAN), "media"))
     return out
 
 
@@ -838,10 +840,10 @@ def _numeri_py(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Proge
     for fn in _rotte_numeri(albero):
         corpo, numeri = _parametri_route(fn, usa_fastapi, prog)
         if numeri:
-            out.append(_nan_finding(rel, fn.lineno, f"la route {fn.name} accetta nan e inf nei parametri decimali "
-                                    f"({', '.join(numeri[:5])}{' ...' if len(numeri) > 5 else ''}): FastAPI non li "
-                                    f"rifiuta se non c'e' allow_inf_nan=False (in Query, Path o Body). {_MSG_NAN}",
-                                    "bassa"))
+            elenco = ", ".join(numeri[:5]) + (" ..." if len(numeri) > 5 else "")
+            out.append(_nan_finding(rel, fn.lineno, M_("la route {funzione} accetta nan e inf nei parametri decimali "
+                                    "({elenco}): FastAPI non li rifiuta se non c'e' allow_inf_nan=False (in Query, "
+                                    "Path o Body). {nan}", funzione=fn.name, elenco=elenco, nan=_MSG_NAN), "bassa"))
         esterni = _esterni(fn, corpo)
         da_vedere.append((fn, esterni))
         # le funzioni dello stesso file a cui la route passa i dati: si seguono una volta
@@ -860,10 +862,11 @@ def _numeri_conclusioni(prog: _Progetto) -> list[Finding]:
     out = []
     for nome, (rel, riga_, campi) in sorted(prog.modelli_float.items()):
         if nome in ricevuti:
-            out.append(_nan_finding(rel, riga_, f"il modello {nome} arriva da una richiesta e accetta nan e inf nei campi "
-                                    f"decimali ({', '.join(campi[:5])}{' ...' if len(campi) > 5 else ''}): Pydantic "
-                                    "li lascia passare se non c'e' allow_inf_nan=False (nel Field o in model_config). "
-                                    f"{_MSG_NAN}", "media"))
+            elenco = ", ".join(campi[:5]) + (" ..." if len(campi) > 5 else "")
+            out.append(_nan_finding(rel, riga_, M_("il modello {nome} arriva da una richiesta e accetta nan e inf nei "
+                                    "campi decimali ({elenco}): Pydantic li lascia passare se non c'e' "
+                                    "allow_inf_nan=False (nel Field o in model_config). {nan}", nome=nome,
+                                    elenco=elenco, nan=_MSG_NAN), "media"))
     return out
 
 
@@ -926,9 +929,9 @@ def _js_cors_chiamata(rel, codice: str, m: re.Match) -> Finding | None:
     if riflette and cred:
         return _cors(rel, riga(codice, m.start()), True, True, "cors()")
     if stella and cred:
-        return _f(rel, "cors-credenziali", "cors(): origin \"*\" insieme a credentials: true. Il browser rifiuta "
-                  "questa combinazione, e il modo veloce di \"aggiustarla\" (origin: true) apre i dati degli utenti "
-                  "collegati a tutti i siti: elencare i siti ammessi", Severity.MEDIUM, riga(codice, m.start()),
+        return _f(rel, "cors-credenziali", M_("cors(): origin \"*\" insieme a credentials: true. Il browser "
+                  "rifiuta questa combinazione, e il modo veloce di \"aggiustarla\" (origin: true) apre i dati degli "
+                  "utenti collegati a tutti i siti: elencare i siti ammessi"), Severity.MEDIUM, riga(codice, m.start()),
                   ["CWE-942"])
     return _cors(rel, riga(codice, m.start()), stella or riflette, False, "cors()")
 
@@ -941,9 +944,9 @@ def _js_cors_intestazioni(rel, codice: str, out: list[Finding]) -> None:
         riflette = bool(re.search(r"(?i)req(?:uest)?\.(?:headers?\b[^,)]*origin|get\(\s*['\"]origin)", valore))
         stella = stringa_js(valore) == "*"
         _aggiungi(out, _cors(rel, riga(codice, m.start()), stella or riflette, riflette and cred,
-                             "intestazione Access-Control-Allow-Origin"))
+                             M_("intestazione Access-Control-Allow-Origin")))
     for m in re.finditer(r"key\s*:\s*['\"]Access-Control-Allow-Origin['\"]\s*,\s*value\s*:\s*['\"]\*['\"]", codice):
-        _aggiungi(out, _cors(rel, riga(codice, m.start()), True, False, "intestazioni di next.config"))
+        _aggiungi(out, _cors(rel, riga(codice, m.start()), True, False, M_("intestazioni di next.config")))
 
 
 def _js_cors(rel, codice, out: list[Finding]) -> None:
@@ -985,18 +988,19 @@ def _js_sessione(rel, codice: str, m: re.Match, pacchetto: str, out: list[Findin
     r = riga(codice, m.start())
     segreto = opz.get("secret") or opz.get("keys") or ""
     if stringa_js(segreto) or re.match(r"\[\s*['\"`]", segreto):
-        out.append(_f(rel, "sessione-segreto", f"il segreto di {pacchetto} e' scritto nel codice: chi lo "
+        out.append(_f(rel, "sessione-segreto", M_("il segreto di {pacchetto} e' scritto nel codice: chi lo "
                       "conosce firma cookie di sessione validi ed entra come qualsiasi utente. Leggerlo da "
-                      "una variabile d'ambiente", Severity.MEDIUM, r, ["CWE-798"]))
+                      "una variabile d'ambiente", pacchetto=pacchetto), Severity.MEDIUM, r, ["CWE-798"]))
     cookie = _oggetto(opz.get("cookie", "")) if opz.get("cookie", "").startswith("{") else {}
     cookie = cookie or opz
     if _vero_js(cookie.get("httpOnly")) is False:
-        out.append(_f(rel, "sessione", f"{pacchetto} con httpOnly: false: il cookie di sessione e' "
-                      "leggibile dagli script della pagina (un XSS ruba la sessione)", Severity.MEDIUM, r,
+        out.append(_f(rel, "sessione", M_("{pacchetto} con httpOnly: false: il cookie di sessione e' "
+                      "leggibile dagli script della pagina (un XSS ruba la sessione)", pacchetto=pacchetto),
+                      Severity.MEDIUM, r,
                       ["CWE-1004"]))
     if _vero_js(cookie.get("secure")) is False:
-        out.append(_f(rel, "sessione", f"{pacchetto} con secure: false: il cookie di sessione viaggia anche "
-                      "su http", Severity.LOW, r, ["CWE-614"]))
+        out.append(_f(rel, "sessione", M_("{pacchetto} con secure: false: il cookie di sessione viaggia anche "
+                      "su http", pacchetto=pacchetto), Severity.LOW, r, ["CWE-614"]))
 
 
 def _js_cookie(rel, codice, out: list[Finding]) -> None:
@@ -1027,26 +1031,26 @@ def _js_jwt_chiamata(rel, codice: str, m: re.Match, verifica: bool, costanti: di
     r = riga(codice, m.start())
     if fz == "decode":
         if not verifica:
-            out.append(_f(rel, "jwt-non-verificato", "jsonwebtoken.decode legge il token senza controllare la firma e "
-                          "nel file non c'e' nessun verify: per decidere chi e' l'utente serve jwt.verify con la "
-                          "chiave", Severity.MEDIUM, r, ["CWE-347"]))
+            out.append(_f(rel, "jwt-non-verificato", M_("jsonwebtoken.decode legge il token senza controllare la "
+                          "firma e nel file non c'e' nessun verify: per decidere chi e' l'utente serve jwt.verify con "
+                          "la chiave"), Severity.MEDIUM, r, ["CWE-347"]))
         return
     opz = _oggetto(_risolvi(args[2], codice)) if len(args) > 2 else {}
     alg = opz.get("algorithm", "") + " " + opz.get("algorithms", "")
     if re.search(r"(?i)['\"]none['\"]", alg):
-        out.append(_f(rel, "jwt-none", f"jwt.{fz} con l'algoritmo none: un token senza firma passa per buono",
-                      Severity.HIGH, r, ["CWE-347", "CWE-327"]))
+        out.append(_f(rel, "jwt-none", M_("jwt.{funzione} con l'algoritmo none: un token senza firma passa per "
+                      "buono", funzione=fz), Severity.HIGH, r, ["CWE-347", "CWE-327"]))
     if _vero_js(opz.get("ignoreExpiration")) is True:
-        out.append(_f(rel, "jwt-scadenza", "jwt.verify con ignoreExpiration: true: un token rubato vale per sempre",
-                      Severity.LOW, r, ["CWE-613"]))
+        out.append(_f(rel, "jwt-scadenza", M_("jwt.verify con ignoreExpiration: true: un token rubato vale per "
+                      "sempre"), Severity.LOW, r, ["CWE-613"]))
     if len(args) > 1:
         chiave = stringa_js(args[1])
         if chiave is None and re.fullmatch(r"[A-Za-z_$][\w$]*", args[1].strip()):
             chiave = costanti.get(args[1].strip())
         if chiave:
-            out.append(_f(rel, "jwt-chiave", "chiave dei JWT scritta nel codice" + _chiave_debole(chiave)
-                          + ": chi la legge firma token validi per qualsiasi utente. Leggerla da una variabile "
-                          "d'ambiente e cambiarla", Severity.MEDIUM, r, ["CWE-798", "CWE-321"]))
+            out.append(_f(rel, "jwt-chiave", M_("chiave dei JWT scritta nel codice{debole}: chi la legge firma token "
+                          "validi per qualsiasi utente. Leggerla da una variabile d'ambiente e cambiarla",
+                          debole=_chiave_debole(chiave)), Severity.MEDIUM, r, ["CWE-798", "CWE-321"]))
 
 
 def _js_jwt(rel, codice, out: list[Finding]) -> None:
@@ -1095,9 +1099,10 @@ def _redirect_se_esterno(rel, codice, pos, dest: str, variabili: set[str], out: 
                  r"|safe|valid|includes\(|\.has\(|\.test\(", condizioni, re.I) \
             or re.search(r"\b(?:is)?(?:safe|valid|allowed|trusted)\w*\s*\(", prima, re.I):
         return
-    out.append(_f(rel, "redirect-aperto", "la destinazione del redirect viene dalla richiesta: un link al tuo sito "
-                  "porta le persone su una pagina di phishing (spesso per rubare la password). Accettare solo percorsi "
-                  "interni (che iniziano con una sola /) o un elenco di indirizzi", Severity.MEDIUM, riga(codice, pos),
+    out.append(_f(rel, "redirect-aperto", M_("la destinazione del redirect viene dalla richiesta: un link al tuo "
+                  "sito porta le persone su una pagina di phishing (spesso per rubare la password). Accettare solo "
+                  "percorsi interni (che iniziano con una sola /) o un elenco di indirizzi"), Severity.MEDIUM,
+                  riga(codice, pos),
                   ["CWE-601"]))
 
 
@@ -1260,8 +1265,8 @@ def _gruppo(prog: _Progetto, catena: list[tuple[str, str, str]]) -> tuple[str, s
 
 
 def _django_senza_secure(prog: _Progetto) -> list[Finding]:
-    return [_f(rel, "sessione", "impostazioni di Django per la produzione (DEBUG = False) senza "
-               "SESSION_COOKIE_SECURE = True: il cookie di sessione viaggia anche su http", Severity.LOW, n,
+    return [_f(rel, "sessione", M_("impostazioni di Django per la produzione (DEBUG = False) senza "
+               "SESSION_COOKIE_SECURE = True: il cookie di sessione viaggia anche su http"), Severity.LOW, n,
                ["CWE-614"]) for rel, n in prog.django_produzione if not prog.secure_altrove]
 
 
@@ -1278,11 +1283,12 @@ def _gruppi_di_rotte(prog: _Progetto) -> dict[tuple[str, str, str], list[Rotta]]
 
 def _senza_autenticazione(r: Rotta, esempio: Rotta) -> Finding:
     metodo = "/".join(sorted(m.upper() for m in r.metodi & _METODI_SCRIVONO))
-    return _f(r.rel, "senza-autenticazione", f"la route {metodo} {r.percorso or r.funzione} modifica dati "
+    return _f(r.rel, "senza-autenticazione", M_("la route {metodo} {route} modifica dati "
               "senza controllare chi chiama, mentre altre route della stessa app lo fanno (per esempio "
-              f"{esempio.percorso or esempio.funzione} in {esempio.rel}:{esempio.riga}): chiunque "
+              "{esempio} in {file}:{riga}): chiunque "
               "raggiunga il server la puo' usare. Aggiungere lo stesso controllo, o scrivere perche' e' "
-              "pubblica", Severity.MEDIUM, r.riga, ["CWE-306", "CWE-862"], "medium")
+              "pubblica", metodo=metodo, route=r.percorso or r.funzione, esempio=esempio.percorso or esempio.funzione,
+              file=esempio.rel, riga=esempio.riga), Severity.MEDIUM, r.riga, ["CWE-306", "CWE-862"], "medium")
 
 
 def _nessun_controllo(quadro: str, scrivono: list[Rotta]) -> Finding:
@@ -1292,10 +1298,14 @@ def _nessun_controllo(quadro: str, scrivono: list[Rotta]) -> Finding:
         per_file.setdefault(r.rel, []).append(r)
     rel, lista = max(per_file.items(), key=lambda kv: len(kv[1]))
     altri = sorted(set(per_file) - {rel})
-    return _f(rel, "senza-autenticazione", f"{len(scrivono)} route che modificano dati ({quadro}"
-              + (f", anche in {', '.join(altri[:3])}" if altri else "") + ") e nessuna controlla chi "
-              "chiama: va bene se il server ascolta solo sul computer (127.0.0.1) o sta dietro un altro "
-              "controllo; se e' raggiungibile da altri, chiunque puo' usarle", Severity.INFO, lista[0].riga,
+    altrove = M_(", anche in {file}", file=", ".join(altri[:3])) if altri else ""
+    msg = (M_("1 route che modificano dati ({quadro}{altrove}) e nessuna controlla chi chiama: va bene se il server "
+              "ascolta solo sul computer (127.0.0.1) o sta dietro un altro controllo; se e' raggiungibile da altri, "
+              "chiunque puo' usarle", quadro=quadro, altrove=altrove) if len(scrivono) == 1 else
+           M_("{n} route che modificano dati ({quadro}{altrove}) e nessuna controlla chi chiama: va bene se il server "
+              "ascolta solo sul computer (127.0.0.1) o sta dietro un altro controllo; se e' raggiungibile da altri, "
+              "chiunque puo' usarle", n=len(scrivono), quadro=quadro, altrove=altrove))
+    return _f(rel, "senza-autenticazione", msg, Severity.INFO, lista[0].riga,
               ["CWE-306"], "low")
 
 

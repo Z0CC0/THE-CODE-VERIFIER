@@ -319,14 +319,21 @@ Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella 
 Per dare il lavoro a Claude Code (o a un'altra chat) senza scrivere il prompt a mano:
 
 ```
-tcv prompt.list                                         # le attivita'
-tcv prompt.build activity=fix                           # correggere i problemi gravi del progetto in --data
-tcv prompt.build activity=review project=THE-QUANT      # rivedere i risultati di un progetto dell'elenco
-tcv prompt.build activity=fix_one findings=9e6e6d85     # un risultato preciso
+tcv prompt.list                                         # le richieste, in quattro gruppi, con i loro campi
+tcv prompt.build activity=fix                           # sistemare i problemi del progetto in --data
+tcv prompt.build activity=fix project=THE-QUANT scope=security count=5 mode=proceed after=commit
+tcv prompt.build activity=fix_one findings=9e6e6d85     # un problema preciso
 tcv prompt.build activity=question question="cosa devo sistemare prima del rilascio?"
 ```
 
-Le attivita': `fix` (i problemi confermati o gravi), `fix_one`, `review` (i verdetti da dare, salvati con `verdetti.aggiungi`), `explain` (un risultato a parole semplici), `deps` (le dipendenze vulnerabili, una per pacchetto), `simplify` (le funzioni piu' complesse), `release` (pronto o no per un rilascio, con la soglia del gate), `ci_setup` (workflow, Dependabot, hook), `handover` (un rapporto da inoltrare), `question` (una domanda libera). Ogni prompt dice dove sono il progetto e i report, i comandi tcv esatti da lanciare (con il percorso di `tcv.cmd` di questo computer), i risultati in forma compatta (al massimo 10, `max_findings=` per cambiare, e quanti altri ce ne sono), le regole (niente codice che non c'entra, collaudi, niente commit se non chiesti) e quando il lavoro e' finito. Dei segreti dice solo file, riga e regola, mai il valore ne' il codice attorno. E' nella lingua in uso e non scrive file: con `--json` arrivano anche gli id dei risultati inclusi e la lunghezza.
+Le richieste sono in quattro gruppi:
+
+- **Capire**: `results` (spiegami i risultati), `review` (e' un falso allarme? i verdetti da dare, salvati con `verdetti.aggiungi`), `start` (da dove comincio), `explain` (un problema a parole semplici), `question` (una domanda libera);
+- **Controllare**: `recheck` (ricontrolla e confronta), `security` (controllo di sicurezza), `release` (pronto o no per un rilascio, con la soglia del gate);
+- **Correggere**: `fix` (sistema i problemi), `deps` (aggiorna le librerie, una per pacchetto), `simplify` (semplifica il codice difficile), `fix_one` (correggi questo problema);
+- **Migliorare**: `tests` (test per il codice a rischio), `ci_setup` (workflow, Dependabot, hook), `handover` (un rapporto da inoltrare).
+
+Ogni richiesta usa solo alcuni campi, con un valore predefinito (`prompt.list` li elenca con le voci e l'aiuto): **su cosa** (`scope=`: `all`, `security`, `bugs`, `deps`, `complexity`, i quattro numeri di `summary.read`), **quanti** (`count=`: `5`, `10`, `all`), **come** (`mode=`: `ask_first` prima spiega e aspetta l'ok, `proceed` procede da solo, `list_only` solo un elenco senza toccare il codice), **alla fine** (`after=`: `recheck` rifai il controllo di TCV e confronta, `commit` un commit senza firme di Claude e senza push, `nothing`) e **note** (`notes=`, poche parole; i segreti vengono coperti). Il prompt comincia con la richiesta e le scelte fatte, poi dice dove sono il progetto e i report, i comandi tcv esatti da lanciare (con il percorso di `tcv.cmd` di questo computer), i problemi in forma compatta, le regole (niente codice che non c'entra, collaudi, niente commit se non chiesti) e quando il lavoro e' finito. Dei segreti dice solo file, riga e regola, mai il valore ne' il codice attorno. E' nella lingua in uso e non scrive file: con `--json` arrivano anche gli id dei problemi inclusi, le scelte e la lunghezza. I nomi di prima (`max_findings=`, `severity=`) valgono ancora.
 
 ## Lingua
 
@@ -346,7 +353,8 @@ lingua = "en"
 ```
 tcv exec preferences.change language=en     # per tutti i progetti di questo utente
 tcv exec preferences.change language=auto   # torna a seguire il sistema
-tcv exec preferences.read                   # lingua scelta, lingua in uso e da dove viene
+tcv exec preferences.change expert=true     # la vista esperta della finestra (predefinita: spenta)
+tcv exec preferences.read                   # lingua scelta, lingua in uso e da dove viene, vista esperta
 ```
 
    La preferenza sta in `preferences.json` nella cartella di TCV (`%LOCALAPPDATA%\THE-CODE-VERIFIER`, o `TCV_HOME`), mai in un progetto;
@@ -427,14 +435,14 @@ Dopo ogni verifica dei progetti (notturna o a mano) TCV salva lo stato del giorn
 
 ### La finestra: `tcv finestra`
 
-Una finestra per chi preferisce i bottoni al terminale, con l'aspetto di THE QUANT (nero, rosso `#ff1f1f`, linee sottili). Sei schermate, ognuna con una riga sotto il titolo che dice a cosa serve:
+Una finestra semplice per chi preferisce i bottoni al terminale, con l'aspetto di THE QUANT (nero, rosso `#ff1f1f`, linee sottili). Tre schermate nella barra a sinistra, ognuna con una riga sotto il titolo che dice a cosa serve, e le impostazioni dietro l'ingranaggio:
 
-- **Cruscotto**: in alto **«cosa fare adesso»**, al massimo tre passi con il loro bottone (i problemi gravi da guardare, le correzioni automatiche pronte, i risultati senza verdetto da far rivedere a Claude, i progetti da ricontrollare, gli strumenti da installare: il bottone copia il comando negli appunti); poi il progetto piu' a rischio con i tre problemi da guardare per primi e il menu **REPORT** (PDF, TXT, pagina HTML, cartella), i numeri di tutti i progetti con il menu **RIEPILOGO** (il PDF e il TXT di tutti i progetti) e la tabella dei progetti seguiti con sicurezza (e quanto e' cambiata), difetti, gravi, attivi, nuovi, da rivedere, l'ultimo controllo e l'andamento;
-- **Verifica**: tutti i progetti o uno, con l'avanzamento progetto per progetto e «ferma dopo questo»; alla fine la scheda **«controllo finito»** apre subito il report completo in PDF o in testo (TXT) o la sua cartella (per tutti i progetti il riepilogo, e accanto a ogni progetto i suoi PDF e TXT);
-- **Risultati**: i risultati del progetto scelto con i filtri (attivi, soppressi, gravita', da rivedere, nuovi); per ognuno la spiegazione **in parole semplici** (cos'e', perche' e' un problema, come si corregge, l'esempio sbagliato e quello corretto, da `risultati.spiega`), il codice attorno, il percorso dei dati, il verdetto (confermato, falso positivo, incerto, con il perche') e il bottone **PROMPT PER CLAUDE**;
-- **Correzioni**: cio' che TCV sa correggere da solo, mostrato riga per riga (prima e dopo) e applicato con un clic dopo una conferma; cercarle interroga la rete;
-- **Prompt**: prepara il testo da incollare in Claude Code per fargli fare un lavoro sul progetto scelto (le attivita' di `prompt.list`: correggere i gravi o un risultato, rivedere, spiegare, dipendenze, complessita', rilascio, CI, passaggio di consegne, una domanda); si sceglie l'attivita', si danno solo i suoi parametri (i risultati, quanti al massimo, la gravita' minima, la domanda), **PREPARA** lancia `prompt.build` e **COPIA** mette il prompt negli appunti; accanto, quanti risultati sono entrati e quanti caratteri. Dai Risultati il risultato aperto si scrive da solo;
-- **Impostazioni**: la **lingua** (automatica, italiano, English: `preferences.change`; la finestra cambia subito, e i comandi e i report seguono la stessa scelta), le scelte essenziali di `.tcv.toml` (soglia, solo nuovi, cache, dipendenze in rete, test, tempo massimo, cartelle escluse), l'hook Git e l'elenco dei progetti seguiti.
+- **Controlla**: si sceglie il progetto dalla tendina (l'ultima voce, «Aggiungi una cartella…», ne aggiunge uno con `progetti.aggiungi`) e si preme **CONTROLLA**; mentre lavora dice cosa sta facendo e da quanto, con **FERMA**. Poi, e anche all'apertura, una scheda dice com'e' andata in una frase («Da sistemare: 3 problemi gravi», «Tutto a posto»), con punteggio, quando e i report salvati; **quattro numeri** (Sicurezza, Errori nel codice, Librerie vecchie, Codice difficile), ognuno con quanti sono gravi; **i tre problemi peggiori** in parole semplici con file e riga; i bottoni **SISTEMALI CON CLAUDE** (il Prompt con «Sistema i problemi» gia' fatto), **APRI IL REPORT PDF** (e TXT, pagina HTML, cartella), **VEDI TUTTI** e, se ce ne sono, **TCV NE SISTEMA N DA SOLO**: le correzioni automatiche, mostrate riga per riga (prima e dopo) e applicate dopo una conferma, con INDIETRO per tornare. Tutto viene da `summary.read`;
+- **Problemi**: i problemi del progetto scelto, dal piu' urgente, con i bottoni Tutti, Gravi, Sicurezza, Errori, Librerie, Codice difficile (gli stessi numeri di Controlla, `risultati.list counted=true bucket=...`); ogni riga ha il pallino della gravita', il problema in parole semplici e il file con la riga. Aperto, la spiegazione di `risultati.spiega` (cos'e', perche' e' un problema, come si corregge, l'esempio sbagliato e quello corretto), il codice attorno e **CHIEDI A CLAUDE: SPIEGAMELO / CORREGGILO / È UN FALSO ALLARME?**, che aprono il Prompt con quella richiesta e quel problema, gia' fatto;
+- **Prompt**: il messaggio per Claude Code, guidato come in THE QUANT. Si sceglie **cosa vuoi fare** (Capire, Controllare, Correggere, Migliorare) e la richiesta, poi si toccano i campi a bottoni (su cosa, quanti, come, alla fine) e, se serve, una nota; le scelte predefinite sono gia' accese, e a ogni clic tcv riscrive il messaggio (`prompt.build`) a destra. **COPIA** lo mette negli appunti e diventa «✓ COPIATO»; accanto, quanti problemi sono entrati e quanti caratteri. Le richieste, i campi e le voci arrivano tutti da `prompt.list`;
+- **Impostazioni** (l'ingranaggio): la **lingua** (automatica, italiano, English: `preferences.change`; la finestra cambia subito, e i comandi e i report seguono la stessa scelta) e la **vista esperta**.
+
+La **vista esperta** (spenta all'inizio, salvata in `preferences.json` come `expert`) non toglie niente, mostra di piu': in Controlla **CONTROLLA TUTTI** (con «rifai anche gli invariati» e il riepilogo di tutti i progetti), «cosa fare adesso» (al massimo tre passi con il loro bottone) e la tabella dei progetti seguiti con sicurezza (e quanto e' cambiata), difetti, gravi, attivi, nuovi, da rivedere, l'ultimo controllo e l'andamento; nei Problemi attivi, soppressi o tutti, la gravita', da rivedere, nuovi, la regola e lo strumento, il percorso dei dati e il verdetto (confermato, falso positivo, incerto, con il perche'); nelle Impostazioni le scelte essenziali di `.tcv.toml` del progetto (soglia, solo nuovi, cache, dipendenze in rete, test, tempo massimo, cartelle escluse), l'hook Git e l'elenco dei progetti seguiti.
 
 I report si aprono con il programma di Windows per quel tipo di file. Se un progetto e' stato controllato da una versione che non scriveva ancora il PDF o il TXT, il menu dice «crea» e la finestra li fa scrivere a `report.write` prima di aprirli (il riepilogo a `progetti.cruscotto`). Con `TCV_LANG` (o `tcv --lang`) la lingua resta quella data all'apertura, e le Impostazioni lo dicono.
 

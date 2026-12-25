@@ -30,10 +30,12 @@ CATEGORIE = {
 }
 
 
-def _righe_codice(f: dict, root: Path | None) -> list[tuple[int, str]]:
+def _righe_codice(f: dict, root: Path | None, segrete: dict[str, set[int]] | None = None) -> list[tuple[int, str]]:
+    from tcv.enrich import copri
+    righe_del_file = (segrete or {}).get(str(f.get("path")))
     if f.get("snippet"):
-        return [(int(n), str(t)) for n, t in f["snippet"]]
-    return contesto(root, f.get("path"), f.get("line"), attorno=3)
+        return copri([(int(n), str(t)) for n, t in f["snippet"]], righe_del_file)
+    return contesto(root, f.get("path"), f.get("line"), attorno=3, segrete=righe_del_file)
 
 
 def percorso_a_parole(trace: list) -> list[str]:
@@ -80,8 +82,8 @@ def _testa(f: dict, pagina: dict | None) -> tuple[str, list[str]]:
     return titolo, righe
 
 
-def _codice(f: dict, root: Path | None) -> list[str]:
-    codice = _righe_codice(f, root)
+def _codice(f: dict, root: Path | None, segrete: dict[str, set[int]] | None = None) -> list[str]:
+    codice = _righe_codice(f, root, segrete)
     if not codice:
         return []
     return ["", tr("Il codice")] + [f"{'>' if n == f.get('line') else ' '}{n:>5}  {t}" for n, t in codice]
@@ -120,11 +122,15 @@ def _da_sapere(f: dict) -> list[str]:
     return ["", tr("Da sapere")] + altro if altro else []
 
 
-def spiegazione(f: dict, root: Path | None = None) -> dict:
-    """La spiegazione di un risultato (un dict del report): testo per il terminale e parti per chi la usa."""
+def spiegazione(f: dict, root: Path | None = None, segrete: dict[str, set[int]] | None = None) -> dict:
+    """La spiegazione di un risultato (un dict del report): testo per il terminale e parti per chi la usa.
+    `segrete`: le righe dei risultati di tipo segreto del report, per file (enrich.righe_segrete), coperte nel
+    codice e nei passi del percorso dei dati."""
+    from tcv.enrich import copri_voce
+    f = copri_voce(f, segrete or {})
     pagina = pagine.trova(f.get("tool"), f.get("rule_id"))
     titolo, righe = _testa(f, pagina)
-    righe += _codice(f, root)
+    righe += _codice(f, root, segrete)
     passi = percorso_a_parole(percorso_di(f))
     if passi:
         righe += ["", tr("Il percorso dei dati")] + passi

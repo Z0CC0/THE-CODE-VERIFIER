@@ -207,8 +207,75 @@ def applica_severita(findings: list[Finding], regole: dict[str, str]) -> int:
     return cambiati
 
 
+def righe_segrete(findings) -> dict[str, set[int]]:
+    """Le righe dei risultati di tipo segreto, per file, chiunque li abbia trovati (gitleaks, trufflehog, secrets,
+    ...): negli estratti di codice degli altri risultati si coprono, anche quando il formato della chiave e' uno che
+    `maschera()` non conosce. Accetta Finding o voci di report.json."""
+    out: dict[str, set[int]] = {}
+    for f in findings or ():
+        if isinstance(f, dict):
+            cat, path, line = f.get("category"), f.get("path"), f.get("line")
+        else:
+            cat, path, line = f.category, f.path, f.line
+        if getattr(cat, "value", cat) == Category.SECRET.value and path and isinstance(line, int) and line > 0:
+            out.setdefault(str(path), set()).add(line)
+    return out
+
+
+def copri_riga(testo: str) -> str:
+    """Una riga con un segreto, coperta: restano il rientro e, se corto e senza token lunghi, il nome a cui e'
+    assegnato (`    token = ***`); altrimenti solo `***`."""
+    from tcv.tools.secrets import MASCHERA
+    testo = str(testo)
+    corpo = testo.strip()
+    rientro = testo[:len(testo) - len(testo.lstrip())]
+    m = re.search(r"[=:]", corpo)
+    if m and 0 < m.start() <= 60 and not re.search(r"[\w+/\-]{16,}", corpo[:m.start()]):
+        return f"{rientro}{corpo[:m.end()]} {MASCHERA}"
+    return rientro + MASCHERA
+
+
+def copri(righe, segrete) -> list:
+    """Le righe numerate di un estratto ([n, testo] o (n, testo)) con quelle in `segrete` coperte."""
+    if not segrete or not righe:
+        return righe
+    return [type(r)((r[0], copri_riga(r[1]) if _numero(r[0]) in segrete else r[1])) for r in righe]
+
+
+def _numero(n) -> int | None:
+    try:
+        return int(n)
+    except (TypeError, ValueError):
+        return None
+
+
+def _passo_segreto(passo, segrete: dict[str, set[int]]) -> bool:
+    return (isinstance(passo, (list, tuple)) and len(passo) >= 3 and isinstance(passo[2], str)
+            and _numero(passo[1]) in segrete.get(str(passo[0]), ()))
+
+
+def copri_voce(f: dict, segrete: dict[str, set[int]]) -> dict:
+    """Una voce di report.json con le righe dei segreti (vedi righe_segrete) coperte nell'estratto e nei passi del
+    percorso dei dati, anche nella traduzione: per i report scritti prima che TCV lo facesse, e per chi legge i
+    risultati senza passare dal report (risultati.leggi, risultati.spiega, il prompt per Claude)."""
+    if not segrete:
+        return f
+    nuovo = dict(f)
+    if f.get("snippet") and f.get("path") in segrete:
+        nuovo["snippet"] = copri(f["snippet"], segrete[f["path"]])
+    trace = f.get("trace")
+    if isinstance(trace, list) and any(_passo_segreto(p, segrete) for p in trace):
+        coperti = [_passo_segreto(p, segrete) for p in trace]
+        nuovo["trace"] = [[*p[:2], copri_riga(p[2]), *p[3:]] if c else p for p, c in zip(trace, coperti, strict=True)]
+        en = f.get("trace_en")
+        if isinstance(en, list) and len(en) == len(trace):
+            nuovo["trace_en"] = [copri_riga(e) if c and isinstance(e, str) else e for e, c in zip(en, coperti, strict=True)]
+    return nuovo
+
+
 def attach_snippets(findings: list[Finding], src: SourceCache) -> None:
     from tcv.tools.secrets import maschera, valori_nudi
+    segrete = righe_segrete(findings)
     for f in findings:
         # Never copy code around a secret into the report.
         if f.category is Category.SECRET or not f.line:
@@ -219,14 +286,18 @@ def attach_snippets(findings: list[Finding], src: SourceCache) -> None:
         lo = max(1, f.line - SNIPPET_CONTEXT)
         hi = min(len(lines), f.line + SNIPPET_CONTEXT)
         nudi = valori_nudi(f.path)
-        # una chiave nella riga accanto a un altro risultato: coperta come in un risultato di tipo segreto
-        f.snippet = [[n, maschera(lines[n - 1][:MAX_LINE_CHARS], nudi)] for n in range(lo, hi + 1)]
+        # una chiave nella riga accanto a un altro risultato: coperta come in un risultato di tipo segreto; la riga
+        # di un segreto trovato da un altro strumento (anche in un formato che maschera() non conosce): tutta
+        f.snippet = copri([[n, maschera(lines[n - 1][:MAX_LINE_CHARS], nudi)] for n in range(lo, hi + 1)],
+                          segrete.get(f.path))
 
 
 def ripulisci(findings: list[Finding]) -> int:
     """Copre i segreti nei testi che finiscono nei report: messaggio, note, passi del percorso dei dati (alcuni
-    strumenti ci copiano la riga di codice). Restituisce quanti testi sono cambiati."""
+    strumenti ci copiano la riga di codice; quella di un segreto trovato da un altro strumento si copre tutta).
+    Restituisce quanti testi sono cambiati."""
     from tcv.tools.secrets import maschera
+    segrete = righe_segrete(findings)
     cambiati = 0
     for f in findings:
         nuovo = maschera(f.message)
@@ -235,9 +306,12 @@ def ripulisci(findings: list[Finding]) -> int:
         note = [maschera(n) for n in f.notes]
         if note != f.notes:
             f.notes, cambiati = note, cambiati + 1
-        for passo in f.trace:
+        for i, passo in enumerate(f.trace):
             if len(passo) >= 3 and isinstance(passo[2], str):
-                testo = maschera(passo[2])
+                segreto = _passo_segreto(passo, segrete)
+                testo = copri_riga(passo[2]) if segreto else maschera(passo[2])
+                if segreto and f.trace_en and len(f.trace_en) == len(f.trace) and isinstance(f.trace_en[i], str):
+                    f.trace_en[i] = copri_riga(f.trace_en[i])
                 if testo != passo[2]:
                     passo[2], cambiati = testo, cambiati + 1
         _ripulisci_traduzioni(f, maschera)

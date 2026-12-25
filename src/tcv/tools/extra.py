@@ -156,8 +156,17 @@ class Checkov(Tool):
                     return [str(python), "-m", "checkov.main"]
         return [exe]
 
+    @staticmethod
+    def _protetto(cmd: list[str]) -> list[str]:
+        """`python -m checkov.main` mette la cartella corrente in testa a sys.path: un yaml.py del progetto verrebbe
+        importato al posto di PyYAML. Con -P (Python 3.11 o piu') no."""
+        if len(cmd) > 2 and cmd[1] == "-m" and _python_accetta_P(cmd[0]):
+            return [cmd[0], "-P", *cmd[1:]]
+        return cmd
+
     def version(self, exe):
-        res = run([*self._command(exe), "--version"], timeout=60)
+        with tempfile.TemporaryDirectory(prefix="tcv-checkov-") as vuota:  # mai dalla cartella del progetto
+            res = run([*self._protetto(self._command(exe)), "--version"], cwd=Path(vuota), timeout=60)
         return first_line(res.stdout, 80) or None
 
     def applicable(self, ctx):
@@ -169,12 +178,29 @@ class Checkov(Tool):
             _files(ctx, lambda f: "k8s" in f or "helm" in f))
 
     def scan(self, exe, ctx, cfg, workdir):
-        cmd = [*self._command(exe), "-d", ".", "-o", "json", "--quiet", "--compact", "--soft-fail"]
+        comando = self._protetto(self._command(exe))
+        radice = str(Path(ctx.root).resolve())
+        if cfg.untrusted:
+            # Ne' .checkov.yaml del progetto (external-checks-dir fa girare Python del progetto, skip-check zittisce i
+            # controlli) ne' la cartella del progetto come cartella corrente. checkov cerca la configurazione nella
+            # cartella data con "-d X" o "--directory X", non in "--directory=X": provato con checkov 3.4.
+            cartella, cwd = [f"--directory={radice}"], workdir
+        elif comando[1:2] == ["-P"] or comando == [exe]:
+            cartella, cwd = ["-d", "."], ctx.root  # la configurazione del progetto vale, con i suoi percorsi relativi
+        else:  # un Python senza -P: mai dalla radice del progetto
+            cartella, cwd = ["-d", radice], workdir
+        cmd = [*comando, *cartella, "-o", "json", "--quiet", "--compact", "--soft-fail"]
         for e in cfg.exclude:
             cmd += ["--skip-path", e.rstrip("/")]
-        res = run(cmd, cwd=ctx.root, timeout=cfg.timeout)
+        res = run(cmd, cwd=cwd, timeout=cfg.timeout)
         _check(res)
-        return parse_checkov(res.stdout, ctx), ""
+        return parse_checkov(res.stdout, ctx), (tr("progetto non fidato: senza la configurazione checkov del progetto")
+                                               if cfg.untrusted else "")
+
+
+@lru_cache
+def _python_accetta_P(python: str) -> bool:
+    return run([python, "-P", "-c", "pass"], timeout=60).returncode == 0
 
 
 def parse_checkov(text, ctx):

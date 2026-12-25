@@ -9,9 +9,9 @@ export component VistaCorrezioni inherits Rectangle {
     property <bool> clone: self.con-progetto && Stato.progetti[Stato.scelto].clone;
     VerticalLayout {
         Testata {
-            titolo: "CORREZIONI";
-            destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : "nessun progetto scelto";
-            nota: "Ciò che TCV sa correggere da solo: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).";
+            titolo: @tr("CORREZIONI");
+            destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : @tr("nessun progetto scelto");
+            nota: @tr("Ciò che TCV sa correggere da solo: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).");
         }
         if StatoCorrezioni.caricando || StatoCorrezioni.applicando: Avanzamento { quota: -1; height: 2px; }
         Corpo {
@@ -25,25 +25,25 @@ export component VistaCorrezioni inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     Bottone {
-                        testo: StatoCorrezioni.caricando ? "CERCO…" : StatoCorrezioni.cercate ? "CERCA DI NUOVO" : "CERCA LE CORREZIONI";
+                        testo: StatoCorrezioni.caricando ? @tr("CERCO…") : StatoCorrezioni.cercate ? @tr("CERCA DI NUOVO") : @tr("CERCA LE CORREZIONI");
                         secondario: StatoCorrezioni.cercate;
                         spento: !root.con-progetto || StatoCorrezioni.caricando || StatoCorrezioni.applicando;
                         premuto => { StatoCorrezioni.cerca(); }
                     }
                     if StatoCorrezioni.correzioni.length > 0: Bottone {
-                        testo: "APPLICA LE SCELTE (\{StatoCorrezioni.scelte})";
+                        testo: @tr("APPLICA LE SCELTE ({})", StatoCorrezioni.scelte);
                         spento: StatoCorrezioni.scelte == 0 || root.clone || StatoCorrezioni.applicando;
-                        detto: root.clone ? "" : "Mostra cosa cambia e chiede conferma";
+                        detto: root.clone ? "" : @tr("Mostra cosa cambia e chiede conferma");
                         premuto => { StatoCorrezioni.chiede-applica = true; }
                     }
                     if StatoCorrezioni.correzioni.length > 0: Chip {
-                        testo: "TUTTE";
+                        testo: @tr("TUTTE");
                         attivo: StatoCorrezioni.scelte == StatoCorrezioni.correzioni.length;
                         premuto => { StatoCorrezioni.tutte(StatoCorrezioni.scelte != StatoCorrezioni.correzioni.length); }
                     }
                 }
                 if root.clone && StatoCorrezioni.correzioni.length > 0: Text {
-                    text: "Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni verifica: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes).";
+                    text: @tr("Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni verifica: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes).");
                     color: Tema.giallo; font-size: 12.5px; wrap: word-wrap;
                 }
                 if StatoCorrezioni.esito != "": Rectangle {
@@ -54,12 +54,12 @@ export component VistaCorrezioni inherits Rectangle {
                     esito := VerticalLayout {
                         padding: 14px;
                         spacing: 6px;
-                        Sezione { text: "FATTO"; }
+                        Sezione { text: @tr("FATTO"); }
                         Text { text: StatoCorrezioni.esito; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; wrap: word-wrap; }
                     }
                 }
                 if StatoCorrezioni.cercate && StatoCorrezioni.correzioni.length == 0 && !StatoCorrezioni.caricando: Text {
-                    text: "Nessuna correzione automatica per questo progetto.";
+                    text: @tr("Nessuna correzione automatica per questo progetto.");
                     color: Tema.testo-fioco; font-size: 13px;
                 }
                 if StatoCorrezioni.correzioni.length > 0: Rectangle {
@@ -111,7 +111,7 @@ export component VistaCorrezioni inherits Rectangle {
                 }
                 if StatoCorrezioni.note.length > 0: VerticalLayout {
                     spacing: 6px;
-                    Sezione { text: "DA SISTEMARE A MANO"; }
+                    Sezione { text: @tr("DA SISTEMARE A MANO"); }
                     for n in StatoCorrezioni.note: Text { text: n; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
                 }
             }
@@ -122,9 +122,9 @@ export component VistaCorrezioni inherits Rectangle {
 /// SOPRA LA VISTA: la domanda prima di cambiare i file del progetto.
 export component SopraCorrezioni inherits Rectangle {
     if StatoCorrezioni.chiede-applica: Conferma {
-        titolo: "Applicare \{StatoCorrezioni.scelte} correzioni?";
-        testo: "Cambia i file del progetto " + (Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length ? Stato.progetti[Stato.scelto].nome : "") + " come mostrato nella lista. Una riga cambiata nel frattempo viene saltata. Poi vanno provate e messe in un commit.";
-        si: "APPLICA";
+        titolo: @tr("Applicare {} correzioni?", StatoCorrezioni.scelte);
+        testo: @tr("Cambia i file del progetto {} come mostrato nella lista. Una riga cambiata nel frattempo viene saltata. Poi vanno provate e messe in un commit.", Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length ? Stato.progetti[Stato.scelto].nome : "");
+        si: @tr("APPLICA");
         fatto => { StatoCorrezioni.chiede-applica = false; StatoCorrezioni.applica(); }
         annullato => { StatoCorrezioni.chiede-applica = false; }
     }

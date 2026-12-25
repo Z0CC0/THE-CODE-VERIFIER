@@ -8,9 +8,9 @@ import { Testata, Corpo, Bottone, Chip, Segmenti, Tendina, Etichetta, Sezione, A
 export component VistaVerifica inherits Rectangle {
     VerticalLayout {
         Testata {
-            titolo: "VERIFICA";
-            destra: StatoVerifica.in-corso ? "\{StatoVerifica.fatti} di \{StatoVerifica.totali}" : "";
-            nota: "Analizza confrontando con la volta prima e aggiorna report, storico e cruscotto. Salta i progetti invariati (stesso commit, verificati da meno di 20 ore) se non chiedi di rifarli. Può durare minuti per progetto.";
+            titolo: @tr("VERIFICA");
+            destra: StatoVerifica.in-corso ? @tr("{} di {}", StatoVerifica.fatti, StatoVerifica.totali) : "";
+            nota: @tr("Analizza confrontando con la volta prima e aggiorna report, storico e cruscotto. Salta i progetti invariati (stesso commit, verificati da meno di 20 ore) se non chiedi di rifarli. Può durare minuti per progetto.");
         }
         Corpo {
             alto: dentro.preferred-height;
@@ -29,12 +29,12 @@ export component VistaVerifica inherits Rectangle {
                     scelta := VerticalLayout {
                         padding: 18px;
                         spacing: 14px;
-                        Sezione { text: "COSA VERIFICARE"; }
+                        Sezione { text: @tr("COSA VERIFICARE"); }
                         HorizontalLayout {
                             spacing: 14px;
                             alignment: start;
                             Segmenti {
-                                voci: ["TUTTI I PROGETTI", "UN PROGETTO"];
+                                voci: [@tr("TUTTI I PROGETTI"), @tr("UN PROGETTO")];
                                 scelta: StatoVerifica.modo;
                                 spento: StatoVerifica.in-corso;
                                 scelta-cambiata(i) => { StatoVerifica.modo = i; }
@@ -48,10 +48,10 @@ export component VistaVerifica inherits Rectangle {
                                 scelta-cambiata(i) => { StatoVerifica.progetto = i; }
                             }
                             Chip {
-                                testo: "RIFAI ANCHE GLI INVARIATI";
+                                testo: @tr("RIFAI ANCHE GLI INVARIATI");
                                 attivo: StatoVerifica.tutto;
                                 spento: StatoVerifica.in-corso;
-                                detto: "Riverifica anche i progetti che non sono cambiati dall'ultima volta (tutto=true)";
+                                detto: @tr("Riverifica anche i progetti che non sono cambiati dall'ultima volta (tutto=true)");
                                 premuto => { StatoVerifica.tutto = !StatoVerifica.tutto; }
                             }
                         }
@@ -59,15 +59,15 @@ export component VistaVerifica inherits Rectangle {
                             spacing: 10px;
                             alignment: start;
                             if !StatoVerifica.in-corso: Bottone {
-                                testo: StatoVerifica.modo == 0 ? "VERIFICA TUTTI" : "VERIFICA";
+                                testo: StatoVerifica.modo == 0 ? @tr("VERIFICA TUTTI") : @tr("VERIFICA");
                                 spento: Stato.progetti.length == 0;
                                 premuto => { StatoVerifica.avvia(); }
                             }
                             if StatoVerifica.in-corso: Bottone {
-                                testo: StatoVerifica.fermando ? "MI FERMO DOPO QUESTO…" : "FERMA DOPO QUESTO";
+                                testo: StatoVerifica.fermando ? @tr("MI FERMO DOPO QUESTO…") : @tr("FERMA DOPO QUESTO");
                                 secondario: true;
                                 spento: StatoVerifica.fermando;
-                                detto: "Finisce il progetto in corso (niente resta a metà) e non comincia il successivo";
+                                detto: @tr("Finisce il progetto in corso (niente resta a metà) e non comincia il successivo");
                                 premuto => { StatoVerifica.ferma(); }
                             }
                         }
@@ -83,11 +83,11 @@ export component VistaVerifica inherits Rectangle {
                     punto := VerticalLayout {
                         padding: 18px;
                         spacing: 12px;
-                        Sezione { text: StatoVerifica.in-corso ? "IN CORSO" : "FATTO"; }
+                        Sezione { text: StatoVerifica.in-corso ? @tr("IN CORSO") : @tr("FATTO"); }
                         HorizontalLayout {
                             spacing: 14px;
                             Text {
-                                text: "\{StatoVerifica.fatti} di \{StatoVerifica.totali}";
+                                text: @tr("{} di {}", StatoVerifica.fatti, StatoVerifica.totali);
                                 color: Tema.bianco; font-size: 26px; font-weight: 800;
                                 vertical-alignment: center;
                             }
@@ -126,7 +126,7 @@ export component VistaVerifica inherits Rectangle {
                 }
 
                 Etichetta {
-                    text: "Dal terminale è lo stesso comando: tcv progetti.verifica (tutti) oppure tcv progetti.verifica progetto=<nome>";
+                    text: @tr("Dal terminale è lo stesso comando: tcv progetti.verifica (tutti) oppure tcv progetti.verifica progetto=<nome>");
                     wrap: word-wrap;
                 }
             }

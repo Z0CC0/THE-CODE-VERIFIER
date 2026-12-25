@@ -509,7 +509,7 @@ export component Conferma inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
                 spacing: 10px;
-                Bottone { testo: "ANNULLA"; secondario: true; premuto => { root.annullato(); } }
+                Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { root.annullato(); } }
                 Bottone { testo: root.si; premuto => { root.fatto(); } }
             }
         }

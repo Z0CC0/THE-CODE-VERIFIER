@@ -37,7 +37,7 @@ component RigaRisultato inherits Rectangle {
             if root.verdetto != "": VerticalLayout {
                 alignment: center;
                 Pastiglia {
-                    testo: root.verdetto == "confirmed" ? "CONFERMATO" : root.verdetto == "false_positive" ? "FALSO POSITIVO" : "INCERTO";
+                    testo: root.verdetto == "confirmed" ? @tr("CONFERMATO") : root.verdetto == "false_positive" ? @tr("FALSO POSITIVO") : @tr("INCERTO");
                     colore: Tema.verdetto(root.verdetto);
                 }
             }
@@ -50,8 +50,8 @@ export component VistaRisultati inherits Rectangle {
     property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
     VerticalLayout {
         Testata {
-            titolo: "RISULTATI";
-            destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome + " · sicurezza " + (Stato.progetti[Stato.scelto].sicurezza < 0 ? "—" : "\{Stato.progetti[Stato.scelto].sicurezza}") + " · " + Stato.progetti[Stato.scelto].attivi + " attivi" : "nessun progetto scelto";
+            titolo: @tr("RISULTATI");
+            destra: root.con-progetto ? @tr("{} · sicurezza {} · {} attivi", Stato.progetti[Stato.scelto].nome, Stato.progetti[Stato.scelto].sicurezza < 0 ? "—" : "\{Stato.progetti[Stato.scelto].sicurezza}", Stato.progetti[Stato.scelto].attivi) : "nessun progetto scelto";
         }
         // I FILTRI: ogni scelta rilancia risultati.list con i suoi parametri
         HorizontalLayout {
@@ -61,28 +61,28 @@ export component VistaRisultati inherits Rectangle {
             spacing: 12px;
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
-                voci: ["ATTIVI", "SOPPRESSI", "TUTTI"];
+                voci: [@tr("ATTIVI"), @tr("SOPPRESSI"), @tr("TUTTI")];
                 scelta: StatoRisultati.stato;
                 scelta-cambiata(i) => { StatoRisultati.stato = i; StatoRisultati.filtri-cambiati(); }
             } }
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
-                voci: ["TUTTE", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
+                voci: [@tr("TUTTE"), "CRITICAL", "HIGH", "MEDIUM", "LOW"];
                 scelta: StatoRisultati.gravita;
                 scelta-cambiata(i) => { StatoRisultati.gravita = i; StatoRisultati.filtri-cambiati(); }
             } }
             VerticalLayout { alignment: center; Chip {
                 piccolo: true;
-                testo: "DA RIVEDERE";
+                testo: @tr("DA RIVEDERE");
                 attivo: StatoRisultati.da-rivedere;
-                detto: "Solo i risultati attivi senza verdetto";
+                detto: @tr("Solo i risultati attivi senza verdetto");
                 premuto => { StatoRisultati.da-rivedere = !StatoRisultati.da-rivedere; StatoRisultati.filtri-cambiati(); }
             } }
             VerticalLayout { alignment: center; Chip {
                 piccolo: true;
-                testo: "NUOVI";
+                testo: @tr("NUOVI");
                 attivo: StatoRisultati.nuovi;
-                detto: "Solo i nuovi rispetto alla verifica di prima";
+                detto: @tr("Solo i nuovi rispetto alla verifica di prima");
                 premuto => { StatoRisultati.nuovi = !StatoRisultati.nuovi; StatoRisultati.filtri-cambiati(); }
             } }
             Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
@@ -90,7 +90,7 @@ export component VistaRisultati inherits Rectangle {
                 testo: "REPORT";
                 secondario: true;
                 spento: !root.con-progetto;
-                detto: "Apre il report HTML nel browser";
+                detto: @tr("Apre il report HTML nel browser");
                 premuto => { Stato.apri-report(); }
             } }
         }
@@ -122,7 +122,7 @@ export component VistaRisultati inherits Rectangle {
                     x: 24px;
                     y: 20px;
                     width: parent.width - 48px;
-                    text: root.con-progetto ? "Nessun risultato con questi filtri (o il progetto non è ancora stato verificato)." : "Scegli un progetto nel cruscotto.";
+                    text: root.con-progetto ? @tr("Nessun risultato con questi filtri (o il progetto non è ancora stato verificato).") : @tr("Scegli un progetto nel cruscotto.");
                     color: Tema.testo-fioco;
                     font-size: 13px;
                     wrap: word-wrap;
@@ -135,7 +135,7 @@ export component VistaRisultati inherits Rectangle {
                 if !StatoRisultati.dettaglio: Text {
                     x: 24px;
                     y: 20px;
-                    text: "Scegli un risultato a sinistra.";
+                    text: @tr("Scegli un risultato a sinistra.");
                     color: Tema.testo-spento;
                     font-size: 13px;
                 }
@@ -185,7 +185,7 @@ export component VistaRisultati inherits Rectangle {
                         // IL PERCORSO DEI DATI
                         if StatoRisultati.passi.length > 0: VerticalLayout {
                             spacing: 6px;
-                            Sezione { text: "PERCORSO DEI DATI"; }
+                            Sezione { text: @tr("PERCORSO DEI DATI"); }
                             for p[i] in StatoRisultati.passi: HorizontalLayout {
                                 spacing: 10px;
                                 Text { text: "\{i + 1}"; width: 18px; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px; }
@@ -195,7 +195,7 @@ export component VistaRisultati inherits Rectangle {
                         }
                         if StatoRisultati.d-note != "": VerticalLayout {
                             spacing: 6px;
-                            Sezione { text: "NOTE"; }
+                            Sezione { text: @tr("NOTE"); }
                             Text { text: StatoRisultati.d-note; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
                         }
 
@@ -209,33 +209,33 @@ export component VistaRisultati inherits Rectangle {
                             verdetto := VerticalLayout {
                                 padding: 16px;
                                 spacing: 10px;
-                                Sezione { text: "VERDETTO"; }
+                                Sezione { text: @tr("VERDETTO"); }
                                 if StatoRisultati.verdetto != "": HorizontalLayout {
                                     spacing: 10px;
                                     alignment: start;
                                     VerticalLayout { alignment: center; Pastiglia {
-                                        testo: StatoRisultati.verdetto == "confirmed" ? "CONFERMATO" : StatoRisultati.verdetto == "false_positive" ? "FALSO POSITIVO" : "INCERTO";
+                                        testo: StatoRisultati.verdetto == "confirmed" ? @tr("CONFERMATO") : StatoRisultati.verdetto == "false_positive" ? @tr("FALSO POSITIVO") : @tr("INCERTO");
                                         colore: Tema.verdetto(StatoRisultati.verdetto);
                                     } }
                                     Text { text: StatoRisultati.verdetto-motivo; color: Tema.testo; font-size: 12.5px; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
                                 }
                                 if StatoRisultati.verdetto-chi != "": Etichetta { text: StatoRisultati.verdetto-chi; }
                                 if StatoRisultati.verdetto == "": Text {
-                                    text: "Ancora da rivedere. Scrivi perché e scegli: il verdetto vale finché il codice segnalato non cambia.";
+                                    text: @tr("Ancora da rivedere. Scrivi perché e scegli: il verdetto vale finché il codice segnalato non cambia.");
                                     color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap;
                                 }
                                 CampoScritto {
                                     testo <=> StatoRisultati.motivo;
                                     mono: false;
-                                    segnaposto: "perché (obbligatorio)";
+                                    segnaposto: @tr("perché (obbligatorio)");
                                 }
                                 HorizontalLayout {
                                     spacing: 10px;
                                     alignment: start;
-                                    Bottone { testo: "CONFERMATO"; spento: StatoRisultati.lavora; detto: "È un problema vero"; premuto => { StatoRisultati.giudica("confirmed"); } }
-                                    Bottone { testo: "FALSO POSITIVO"; secondario: true; spento: StatoRisultati.lavora; detto: "Non è un problema: dalla prossima verifica è nascosto, con il motivo nel report"; premuto => { StatoRisultati.giudica("false_positive"); } }
-                                    Bottone { testo: "INCERTO"; secondario: true; spento: StatoRisultati.lavora; premuto => { StatoRisultati.giudica("uncertain"); } }
-                                    if StatoRisultati.verdetto != "": Bottone { testo: "TOGLI IL VERDETTO"; secondario: true; spento: StatoRisultati.lavora; premuto => { StatoRisultati.chiede-togli = true; } }
+                                    Bottone { testo: @tr("CONFERMATO"); spento: StatoRisultati.lavora; detto: @tr("È un problema vero"); premuto => { StatoRisultati.giudica("confirmed"); } }
+                                    Bottone { testo: @tr("FALSO POSITIVO"); secondario: true; spento: StatoRisultati.lavora; detto: @tr("Non è un problema: dalla prossima verifica è nascosto, con il motivo nel report"); premuto => { StatoRisultati.giudica("false_positive"); } }
+                                    Bottone { testo: @tr("INCERTO"); secondario: true; spento: StatoRisultati.lavora; premuto => { StatoRisultati.giudica("uncertain"); } }
+                                    if StatoRisultati.verdetto != "": Bottone { testo: @tr("TOGLI IL VERDETTO"); secondario: true; spento: StatoRisultati.lavora; premuto => { StatoRisultati.chiede-togli = true; } }
                                 }
                             }
                         }
@@ -249,9 +249,9 @@ export component VistaRisultati inherits Rectangle {
 /// SOPRA LA VISTA: la domanda prima di togliere un verdetto (non si puo' annullare).
 export component SopraRisultati inherits Rectangle {
     if StatoRisultati.chiede-togli: Conferma {
-        titolo: "Togliere il verdetto?";
-        testo: "Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdetti.elimina).";
-        si: "TOGLI";
+        titolo: @tr("Togliere il verdetto?");
+        testo: @tr("Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdetti.elimina).");
+        si: @tr("TOGLI");
         fatto => { StatoRisultati.chiede-togli = false; StatoRisultati.togli(); }
         annullato => { StatoRisultati.chiede-togli = false; }
     }

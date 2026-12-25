@@ -31,9 +31,9 @@ export component VistaCruscotto inherits Rectangle {
     property <bool> c-e: Stato.progetti.length > 0;
     VerticalLayout {
         Testata {
-            titolo: "CRUSCOTTO";
+            titolo: @tr("CRUSCOTTO");
             destra: Stato.riassunto;
-            nota: "Dal più a rischio: punteggio di sicurezza più basso, poi più problemi gravi. Un clic su un progetto apre i suoi risultati.";
+            nota: @tr("Dal più a rischio: punteggio di sicurezza più basso, poi più problemi gravi. Un clic su un progetto apre i suoi risultati.");
         }
         if Stato.caricando: Avanzamento { quota: -1; height: 2px; }
         Corpo {
@@ -45,7 +45,7 @@ export component VistaCruscotto inherits Rectangle {
                 alignment: start;
 
                 if !root.c-e && !Stato.caricando: Text {
-                    text: "Nessun progetto seguito. Aggiungine uno nelle impostazioni (l'ingranaggio in alto), oppure dal terminale: tcv progetti.aggiungi sorgente=github:proprietario/nome";
+                    text: @tr("Nessun progetto seguito. Aggiungine uno nelle impostazioni (l'ingranaggio in alto), oppure dal terminale: tcv progetti.aggiungi sorgente=github:proprietario/nome");
                     color: Tema.testo-fioco;
                     font-size: 13px;
                     wrap: word-wrap;
@@ -69,17 +69,17 @@ export component VistaCruscotto inherits Rectangle {
                                     quota: max(0, Stato.progetti[0].sicurezza) / 100;
                                     colore: Tema.punteggio(Stato.progetti[0].sicurezza);
                                     valore: Stato.progetti[0].sicurezza < 0 ? "—" : "\{Stato.progetti[0].sicurezza}";
-                                    unita: "SICUREZZA";
+                                    unita: @tr("SICUREZZA");
                                 }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 6px;
                                 alignment: start;
-                                Sezione { text: "PIÙ A RISCHIO"; }
+                                Sezione { text: @tr("PIÙ A RISCHIO"); }
                                 Text { text: Stato.progetti[0].nome; color: Tema.bianco; font-size: 20px; font-weight: 800; overflow: elide; }
                                 Text {
-                                    text: "gravi " + Stato.progetti[0].gravi + " · da rivedere " + Stato.progetti[0].da-rivedere + " · difetti " + (Stato.progetti[0].difetti < 0 ? "—" : "\{Stato.progetti[0].difetti}") + " · " + Stato.progetti[0].verificato;
+                                    text: @tr("gravi {} · da rivedere {} · difetti {} · {}", Stato.progetti[0].gravi, Stato.progetti[0].da-rivedere, Stato.progetti[0].difetti < 0 ? "—" : "\{Stato.progetti[0].difetti}", Stato.progetti[0].verificato);
                                     color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; overflow: elide;
                                 }
                                 Rectangle { height: 4px; }
@@ -93,7 +93,7 @@ export component VistaCruscotto inherits Rectangle {
                             }
                             VerticalLayout {
                                 alignment: end;
-                                Bottone { testo: "APRI I RISULTATI"; premuto => { Stato.apri(0); } }
+                                Bottone { testo: @tr("APRI I RISULTATI"); premuto => { Stato.apri(0); } }
                             }
                         }
                     }
@@ -105,20 +105,20 @@ export component VistaCruscotto inherits Rectangle {
                         VerticalLayout {
                             padding: 18px;
                             spacing: 14px;
-                            Sezione { text: "IN TUTTO"; }
+                            Sezione { text: @tr("IN TUTTO"); }
                             HorizontalLayout {
                                 spacing: 22px;
                                 alignment: start;
-                                Grande { numero: Stato.tot-gravi; etichetta: "GRAVI"; colore: Stato.tot-gravi == "0" ? Tema.bianco : Tema.rosso-errore; }
-                                Grande { numero: Stato.tot-da-rivedere; etichetta: "DA RIVEDERE"; }
-                                Grande { numero: Stato.tot-correggibili; etichetta: "CORREGGIBILI"; colore: Tema.verde; }
+                                Grande { numero: Stato.tot-gravi; etichetta: @tr("GRAVI"); colore: Stato.tot-gravi == "0" ? Tema.bianco : Tema.rosso-errore; }
+                                Grande { numero: Stato.tot-da-rivedere; etichetta: @tr("DA RIVEDERE"); }
+                                Grande { numero: Stato.tot-correggibili; etichetta: @tr("CORREGGIBILI"); colore: Tema.verde; }
                             }
                             Rectangle { vertical-stretch: 1; }
                             HorizontalLayout {
                                 spacing: 10px;
                                 alignment: start;
-                                Bottone { testo: "VERIFICA TUTTI"; premuto => { Stato.vai("verifica"); } detto: "Apre la verifica: si avvia da lì"; }
-                                Bottone { testo: "RILEGGI"; secondario: true; premuto => { Stato.rileggi(); } }
+                                Bottone { testo: @tr("VERIFICA TUTTI"); premuto => { Stato.vai("verifica"); } detto: @tr("Apre la verifica: si avvia da lì"); }
+                                Bottone { testo: @tr("RILEGGI"); secondario: true; premuto => { Stato.rileggi(); } }
                             }
                         }
                     }
@@ -138,15 +138,15 @@ export component VistaCruscotto inherits Rectangle {
                             padding-left: 16px;
                             padding-right: 16px;
                             spacing: 10px;
-                            Colonna { text: "PROGETTO"; horizontal-stretch: 1; }
-                            Colonna { text: "SICUREZZA"; width: 80px; }
-                            Colonna { text: "DIFETTI"; width: 64px; }
-                            Colonna { text: "GRAVI"; width: 54px; }
-                            Colonna { text: "ATTIVI"; width: 64px; }
-                            Colonna { text: "NUOVI"; width: 58px; }
-                            Colonna { text: "DA RIVEDERE"; width: 86px; }
-                            Colonna { text: "ULTIMO CONTROLLO"; width: 124px; }
-                            Colonna { text: "ANDAMENTO"; width: 96px; }
+                            Colonna { text: @tr("PROGETTO"); horizontal-stretch: 1; }
+                            Colonna { text: @tr("SICUREZZA"); width: 80px; }
+                            Colonna { text: @tr("DIFETTI"); width: 64px; }
+                            Colonna { text: @tr("GRAVI"); width: 54px; }
+                            Colonna { text: @tr("ATTIVI"); width: 64px; }
+                            Colonna { text: @tr("NUOVI"); width: 58px; }
+                            Colonna { text: @tr("DA RIVEDERE"); width: 86px; }
+                            Colonna { text: @tr("ULTIMO CONTROLLO"); width: 124px; }
+                            Colonna { text: @tr("ANDAMENTO"); width: 96px; }
                         }
                         for p[i] in Stato.progetti: Rectangle {
                             height: 54px;

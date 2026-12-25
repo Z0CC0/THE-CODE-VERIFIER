@@ -16,6 +16,7 @@ slint::include_modules!();
 mod bottoni;
 mod foto;
 mod guarda;
+mod lingua;
 mod tcv;
 mod viste;
 
@@ -28,6 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var("SLINT_BACKEND", "winit-skia-software");
     }
     let ui = Principale::new()?;
+    lingua::applica();
     viste::collega(&ui);
     let stato = ui.global::<Stato>();
     stato.on_chiudi(|| { let _ = slint::quit_event_loop(); });

@@ -35,7 +35,9 @@ def _prompt_costruisci(ctx, p):
     fonte = _fonte(ctx, p)
     try:
         out = prompt.costruisci(fonte, p["activity"], risultati=p.get("findings"), massimo=p.get("max_findings"),
-                                gravita=p.get("severity"), domanda=p.get("question"))
+                                gravita=p.get("severity"), domanda=p.get("question"), ambito=p.get("scope"),
+                                quanti=p.get("count"), modo=p.get("mode"), dopo=p.get("after"),
+                                note=p.get("notes"))
     except prompt.ErrorePrompt as exc:
         dato = "nothing" if exc.dato is None else _json(exc.dato)
         raise ErroreComando(f"prompt.build: {exc.parametro}: given {dato}, {exc.coda}", exc.parametro) from None
@@ -111,51 +113,70 @@ def _report_scrivi(ctx, p):
 
 
 # ---------------------------------------------------------------- preferenze della persona
+def esperta() -> bool:
+    """La vista esperta della finestra (preferences.json, chiave expert): spenta se manca."""
+    from tcv import lingua
+    return lingua.leggi_preferenze()[0].get("expert") is True
+
+
 def _riassunto_preferenze() -> dict:
     from tcv import lingua
     return {"language": lingua.preferenza(), "in_use": lingua.lingua(), "source": lingua.fonte(),
-            "system": lingua.lingua_di_sistema(), "file": str(lingua.file_preferenze())}
+            "system": lingua.lingua_di_sistema(), "expert": esperta(), "file": str(lingua.file_preferenze())}
 
 
 def _preferenze_leggi(ctx, p):
     r = _riassunto_preferenze()
     testo = tr("lingua scelta: {scelta}; in uso: {uso} (da {fonte}); lingua del sistema: {sistema}",
                scelta=r["language"], uso=r["in_use"], fonte=r["source"], sistema=r["system"])
+    testo += "; " + (tr("vista esperta: si'") if r["expert"] else tr("vista esperta: no"))
     return {"text": testo, "data": r}
 
 
 def _preferenze_cambia(ctx, p):
     from tcv import lingua
-    if "language" not in p:
-        raise ErroreComando("preferences.change: given nothing to change, accepted: language", "language")
+    if "language" not in p and "expert" not in p:
+        raise ErroreComando("preferences.change: given nothing to change, accepted: language, expert", "language")
     attuali, piu_nuovo = lingua.leggi_preferenze()
     if piu_nuovo:
         raise ErroreComando(f"preferences.change: {lingua.file_preferenze()} was written by a newer version of tcv; "
                             "update tcv to change it")
-    valore = p["language"]
-    nuove = {**attuali, "schema": lingua.SCHEMA_PREFERENZE, "language": valore}
+    cambiate = {k: p[k] for k in ("language", "expert") if k in p}
+    nuove = {**attuali, "schema": lingua.SCHEMA_PREFERENZE, **cambiate}
 
     def scrivi(_c):
         from tcv.comandi import _scrivi
         path = lingua.file_preferenze()
         _scrivi(path, json.dumps(nuove, ensure_ascii=False, indent=2) + "\n")
-        lingua.imposta_preferenza(valore)
+        if "language" in cambiate:
+            lingua.imposta_preferenza(cambiate["language"])
         return [path]
 
     ctx.file_nuovi.append(scrivi)
-    return {"text": tr("cambiate preferenze language={valore}", valore=valore),
-            "data": {"language": valore, "file": str(lingua.file_preferenze())}}
+    scritte = " ".join(f"{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in cambiate.items())
+    return {"text": tr("cambiate preferenze {valori}", valori=scritte),
+            "data": {**cambiate, "file": str(lingua.file_preferenze())}}
+
+
+# ---------------------------------------------------------------- il riassunto di un progetto
+def _riassunto_leggi(ctx, p):
+    from tcv import sintesi
+    d = sintesi.riassunto(_fonte(ctx, p))
+    return {"text": sintesi.testo(d), "data": d, "ids": [x["id"] for x in d["top"]]}
 
 
 # ---------------------------------------------------------------- registro
 def _registra() -> None:
     from tcv import prompt
     attivita = list(prompt.IDS)
-    definisci("prompt.list", summary=N_("le attivita' per cui TCV prepara un prompt da dare a Claude Code"),
+    definisci("prompt.list", summary=N_("le richieste per cui TCV prepara un prompt da dare a Claude Code"),
               params={}, example={}, run=_prompt_elenco, read=True, fields=CAMPI_PROMPT,
-              notes=N_("Con --json ogni attivita' ha anche params: i parametri di prompt.build che usa (name, "
-                       "type, values, default, required, help) e findings (none, optional, required). Titoli e "
-                       "descrizioni sono nella lingua in uso."))
+              notes=N_("In ordine di gruppo: understand (Capire), check (Controllare), fix (Correggere), improve "
+                       "(Migliorare). Con --json ogni richiesta ha anche group, group_label, kind (main: le tre del "
+                       "gruppo; extra; finding: su un risultato scelto), changes_code, findings (none, optional, "
+                       "required), fields (i campi da scegliere nella finestra: name, label, type choice, text, long "
+                       "o findings, options con id e label, default, required, quick, placeholder, show_if, help) e "
+                       "params (i parametri di prompt.build che usa). I testi sono nella lingua in uso."))
     definisci("prompt.build", summary=N_("il prompt pronto da dare a Claude Code per un'attivita' su un progetto"),
               params={"activity": {"type": "string", "required": True, "values": attivita,
                                    "help": N_("l'attivita' (prompt.list)")},
@@ -164,16 +185,31 @@ def _registra() -> None:
                       "findings": {"type": "string",
                                    "help": N_("id dei risultati separati da virgola (interi o almeno 4 caratteri); "
                                               "obbligatorio per fix_one ed explain")},
+                      "scope": {"type": "string", "values": list(prompt.SCOPE),
+                                "help": N_("su cosa: all o un gruppo di summary.read (security, bugs, deps, "
+                                           "complexity)")},
+                      "count": {"type": "string", "values": list(prompt.COUNT),
+                                "help": N_("quanti problemi: 5, 10 o all (i piu' gravi)")},
                       "max_findings": {"type": "integer",
-                                       "help": N_("quanti risultati al massimo, da 1 a 50 (predefinito 10)")},
+                                       "help": N_("quanti risultati al massimo, da 1 a 50 (come count, per "
+                                                  "numero)")},
+                      "mode": {"type": "string", "values": list(prompt.MODE),
+                               "help": N_("come: ask_first (prima il piano, poi il mio ok), proceed (da solo), "
+                                          "list_only (solo un elenco, nessun file cambiato)")},
+                      "after": {"type": "string", "values": list(prompt.AFTER),
+                                "help": N_("alla fine: recheck (ricontrolla con tcv), commit (un commit senza "
+                                           "push), nothing")},
+                      "notes": {"type": "string", "help": N_("note brevi della persona, in cima al prompt")},
                       "severity": {"type": "string", "values": list(prompt.GRAVITA),
                                    "help": N_("gravita' minima dei risultati (fix, review, release)")},
                       "question": {"type": "string", "help": N_("la domanda, per l'attivita' question")}},
-              example={"activity": "fix"}, run=_prompt_costruisci, read=True,
-              notes=N_("Non scrive file. Il testo e' il prompt, nella lingua in uso; con --json i dati hanno "
-                       "anche activity, title, project, path, data, language, findings_included, "
-                       "findings_matching, findings (gli id), characters e prompt. Dei segreti il prompt da' solo "
-                       "file, riga e regola."))
+              example={"activity": "fix", "count": "5", "mode": "ask_first"}, run=_prompt_costruisci, read=True,
+              notes=N_("Non scrive file. Il testo e' il prompt, nella lingua in uso: comincia con la richiesta in "
+                       "maiuscolo e il progetto, poi una riga «campo: valore» per campo. scope, count, mode e after "
+                       "valgono solo per le richieste che li hanno in prompt.list (fields); senza, il predefinito. "
+                       "Con --json i dati hanno anche activity, group, title, project, path, data, language, choices, "
+                       "notes, findings_included, findings_matching, findings (gli id), characters e prompt. Dei "
+                       "segreti il prompt da' solo file, riga e regola."))
     definisci("report.read", summary=N_("dove sono i report dell'ultima verifica (json, html, md, txt, pdf...)"),
               params={"project": {"type": "progetto",
                                   "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")}},
@@ -190,12 +226,26 @@ def _registra() -> None:
               params={}, example={}, run=_preferenze_leggi, read=True,
               notes=N_("source: option (--lang), env (TCV_LANG), config (.tcv.toml), preference (questa) o "
                        "default (auto: la lingua del sistema)."))
-    definisci("preferences.change", summary=N_("cambia le preferenze della persona (la lingua di TCV)"),
+    definisci("preferences.change",
+              summary=N_("cambia le preferenze della persona (la lingua di TCV, la vista esperta della finestra)"),
               params={"language": {"type": "string", "values": list(_lingue()),
-                                   "help": N_("it, en o auto (la lingua del sistema)")}},
+                                   "help": N_("it, en o auto (la lingua del sistema)")},
+                      "expert": {"type": "boolean",
+                                 "help": N_("la vista esperta della finestra: colonne, filtri, verdetti, tabella dei "
+                                            "progetti e scelte del progetto in piu'")}},
               example={"language": "auto"}, run=_preferenze_cambia,
-              notes=N_("Vale per tutti i progetti di questo utente; --lang, TCV_LANG e [generale] lingua del "
-                       ".tcv.toml contano di piu'."))
+              notes=N_("Vale per tutti i progetti di questo utente; per la lingua --lang, TCV_LANG e [generale] "
+                       "lingua del .tcv.toml contano di piu'."))
+    definisci("summary.read", summary=N_("il riassunto di un progetto in parole semplici, per la finestra"),
+              params={"project": {"type": "progetto",
+                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")}},
+              example={}, run=_riassunto_leggi, read=True,
+              notes=N_("Dati: project, id, path, data, checked (UTC), score, quality, state (never, fix, ok), "
+                       "verdict (una frase), detail, active, serious, buckets (key security, bugs, deps, complexity "
+                       "con label, hint, count, serious), top (i 3 peggiori: id, title, where, severity, bucket), "
+                       "fixable, report_pdf, report_txt, report_folder. Si contano i risultati attivi che contano "
+                       "nel punteggio, senza un verdetto false_positive; gravi = critical o high. I testi sono "
+                       "nella lingua in uso."))
 
 
 def _lingue():

@@ -854,9 +854,24 @@ def _risultati_elenco(ctx, p):
     for chiave, tiene in _FILTRI_RISULTATI:
         if p.get(chiave):
             cose = [f for f in cose if tiene(f, p[chiave])]
+    if p.get("counted") or p.get("bucket"):
+        from tcv import sintesi
+        verdetti = {v["id"]: v for v in ctx.stato["verdetti"]}
+        if p.get("counted"):
+            cose = [f for f in cose if sintesi.conta(f, verdetti.get(f["id"]))]
+        if p.get("bucket"):
+            cose = [f for f in cose if sintesi.secchio(f) == p["bucket"]]
     if p.get("raggruppa"):
         cose = _per_pacchetto(cose)
-    return _lista(cose, CAMPI_RISULTATI)
+    return _lista_risultati(cose)
+
+
+def _lista_risultati(cose: list[dict]) -> dict:
+    """La lista dei risultati: il testo con i campi di sempre, nei dati anche title (il problema in parole semplici,
+    dalla pagina della regola) e bucket (security, bugs, deps, complexity: i gruppi di summary.read)."""
+    from tcv import sintesi
+    dati = [{**proietta(v, CAMPI_RISULTATI), "title": sintesi.titolo(v), "bucket": sintesi.secchio(v)} for v in cose]
+    return {"text": testo_lista(dati, CAMPI_RISULTATI), "data": dati}
 
 
 def _dipendenze_controlla(ctx, p):
@@ -2079,9 +2094,16 @@ definisci("risultati.list", summary=N_("i risultati dell'ultima scansione, dal p
               "da_rivedere": {"type": "boolean", "help": N_("solo gli attivi senza verdetto")},
               "raggruppa": {"type": "boolean", "help": N_("un risultato per versione di un pacchetto: gli avvisi della "
                                                           "stessa dipendenza insieme, con la versione che li chiude")},
+              "bucket": {"type": "string", "values": ["security", "bugs", "deps", "complexity"],
+                         "help": N_("solo un gruppo di summary.read: sicurezza, errori nel codice, librerie, codice "
+                                    "difficile")},
+              "counted": {"type": "boolean",
+                          "help": N_("solo quelli che contano nel punteggio e senza un verdetto falso positivo (i "
+                                     "numeri di summary.read)")},
           },
           example={"gravita": "medium"}, run=_risultati_elenco, read=True, fields=CAMPI_RISULTATI,
-          notes=N_("nome = strumento/regola percorso:riga. Per tutti i campi: risultati.read; per le domande: tcv py"))
+          notes=N_("nome = strumento/regola percorso:riga. Con --json ogni voce ha anche title (il problema in parole "
+                   "semplici) e bucket. Per tutti i campi: risultati.read; per le domande: tcv py"))
 definisci("risultati.read", summary=N_("un risultato con codice attorno, note e percorso dei dati"),
           params={"risultato": _ref("risultato", N_("id, nome (strumento/regola percorso:riga) o inizio dell'id"))},
           example={"risultato": "9e6e6d85"}, run=_risultati_leggi, read=True)

@@ -1,10 +1,15 @@
-"""Prompt pronti per Claude Code: un'attivita' (correggere i problemi gravi, rivedere, spiegare, aggiornare le
-dipendenze...) su un progetto, con i dati di THE CODE VERIFIER e i comandi esatti da usare.
+"""Prompt pronti per Claude Code: una richiesta (capire i risultati, controllare, correggere, migliorare) su un progetto,
+con i dati di THE CODE VERIFIER e i comandi esatti da usare.
 
-Ogni prompt ha: dove sta il progetto e dove sono i report, come si lancia tcv e i comandi di quell'attivita', i
-risultati di cui parla (pochi e compatti, mai il report intero: quanti altri ce ne sono e come vederli), le regole
-(niente codice che non c'entra, collaudi, commit solo se chiesti) e cosa vuol dire «fatto». Dei segreti si danno
-solo file, riga e regola. Il testo e' nella lingua in uso (tcv.lingua). Non scrive file.
+Le richieste stanno in quattro gruppi (Capire, Controllare, Correggere, Migliorare), tre principali per gruppo; in
+piu' quelle su un risultato scelto (spiegalo, correggilo) e la domanda libera. Ogni richiesta ha i suoi campi, da
+scegliere con un clic nella finestra: su cosa (tutto o un gruppo di summary.read), quanti, come (prima il piano,
+da solo, solo un elenco), alla fine (ricontrolla, commit, niente) e le note. Il prompt comincia con un'intestazione
+(la richiesta in maiuscolo e il progetto, poi una riga «campo: valore» per campo), poi cio' che TCV aggiunge da solo:
+dove sta il progetto e dove sono i report, come si lancia tcv e i comandi di quella richiesta, i risultati di cui
+parla (pochi e compatti, mai il report intero: quanti altri ce ne sono e come vederli), come lavorare, le regole e
+cosa vuol dire «fatto». Dei segreti si danno solo file, riga e regola. Il testo e' nella lingua in uso
+(tcv.lingua). Non scrive file.
 """
 
 from __future__ import annotations
@@ -22,49 +27,115 @@ RANGO = {g: 4 - i for i, g in enumerate(GRAVITA)}
 MAX_PREDEFINITO = 10
 MAX_TETTO = 50
 MAX_MESSAGGIO = 300
+MAX_NOTE = 600
+
+# I gruppi, nell'ordine della finestra.
+GRUPPI = (("understand", N_("Capire")), ("check", N_("Controllare")), ("fix", N_("Correggere")),
+          ("improve", N_("Migliorare")))
+
+# I campi che una richiesta puo' avere: (nome, etichetta, voci (id, etichetta) o None per un testo, aiuto).
+SCOPE = ("all", "security", "bugs", "deps", "complexity")
+COUNT = ("5", "10", "all")
+MODE = ("ask_first", "proceed", "list_only")
+AFTER = ("recheck", "commit", "nothing")
+_VOCI = {
+    "scope": (("all", N_("Tutto")), ("security", N_("Solo sicurezza")), ("bugs", N_("Solo errori")),
+              ("deps", N_("Solo librerie")), ("complexity", N_("Solo codice difficile"))),
+    "count": (("5", N_("I 5 più gravi")), ("10", N_("I 10 più gravi")), ("all", N_("Tutti"))),
+    "mode": (("ask_first", N_("Prima spiegami e aspetta il mio ok")), ("proceed", N_("Procedi da solo")),
+             ("list_only", N_("Solo un elenco, non toccare il codice"))),
+    "after": (("recheck", N_("Ricontrolla con TCV")), ("commit", N_("Fai un commit")), ("nothing", N_("Niente"))),
+}
+_ETICHETTE = {"scope": N_("Su cosa"), "count": N_("Quanti"), "mode": N_("Come"), "after": N_("Alla fine"),
+              "notes": N_("Note"), "question": N_("Domanda"), "findings": N_("Problemi scelti")}
+_AIUTI = {
+    "scope": N_("Tutto, oppure un gruppo solo: sono i quattro numeri della schermata Controlla."),
+    "count": N_("Quanti problemi mettere nel prompt, dal più grave: più problemi, prompt più lungo."),
+    "mode": N_("Se Claude deve chiederti il permesso prima di cambiare i file, fare da solo o solo dirti cosa farebbe."),
+    "after": N_("Cosa fare quando ha finito: rifare il controllo di TCV, salvare le modifiche in un commit, o niente."),
+    "notes": N_("Facoltative: qualcosa da tenere presente, in poche parole."),
+    "question": N_("La domanda, con parole tue."),
+    "findings": N_("I problemi scelti nella schermata Problemi."),
+}
+_RAPIDE = {
+    "notes": (N_("Spiegami tutto in parole semplici"), N_("Non cambiare l'aspetto del programma"),
+              N_("Poche modifiche alla volta"), N_("Non toccare i test")),
+    "question": (N_("Quali problemi si possono raggiungere da internet?"), N_("Quali file hanno più problemi?"),
+                 N_("Cosa è cambiato dall'ultimo controllo?")),
+}
+_SEGNAPOSTO = {"notes": N_("vuoto = niente"), "question": N_("scrivi qui la domanda")}
 
 
 @dataclass(frozen=True)
 class Attivita:
     id: str
+    gruppo: str                      # understand, check, fix, improve
+    tipo: str                        # main (le tre del gruppo), extra (sempre in vista), finding (su un risultato)
     titolo: str
     descrizione: str
+    campi: tuple[str, ...] = ("notes",)  # i campi nella finestra, in ordine
     risultati: str = "none"          # none, optional, required: se usa il parametro findings
     gravita: str | None = None       # gravita' minima predefinita (parametro severity), None = non lo usa
-    massimo: int | None = MAX_PREDEFINITO  # None = non usa max_findings
+    massimo: int | None = MAX_PREDEFINITO  # risultati predefiniti (count / max_findings), None = non li usa
+    modo: str = "ask_first"          # il «come» predefinito, per chi cambia il codice
+    dopo: str = "recheck"            # l'«alla fine» predefinito
     domanda: bool = False            # vuole il parametro question
+
+    @property
+    def cambia_codice(self) -> bool:
+        return "mode" in self.campi
 
 
 ATTIVITA: tuple[Attivita, ...] = (
-    Attivita("fix", N_("Correggi i problemi gravi"),
-             N_("I problemi confermati o piu' gravi, con file, riga e percorso dei dati: correggerli nel codice e "
-                "riverificare"), risultati="optional", gravita="high"),
-    Attivita("fix_one", N_("Correggi un risultato"),
-             N_("Un risultato scelto: correggerlo con una modifica piccola e riverificare"),
-             risultati="required", massimo=None),
-    Attivita("review", N_("Rivedi i risultati da rivedere"),
-             N_("I risultati senza verdetto, dal piu' urgente: giudicarli e salvare i verdetti con "
-                "verdetti.aggiungi"), risultati="optional", gravita="medium"),
-    Attivita("explain", N_("Spiega un risultato a parole semplici"),
-             N_("Un risultato spiegato a chi non programma: cosa, dove, perche' conta, come si corregge"),
-             risultati="required", massimo=None),
-    Attivita("deps", N_("Aggiorna le dipendenze vulnerabili"),
-             N_("Le librerie con vulnerabilita' note, una per pacchetto con la versione che chiude gli avvisi: "
-                "aggiornarle senza rompere il progetto")),
-    Attivita("simplify", N_("Riduci la complessita'"),
-             N_("Le funzioni piu' complesse: dividerle senza cambiare cio' che fanno, con i collaudi verdi prima e "
-                "dopo"), risultati="optional", massimo=5),
-    Attivita("release", N_("Controllo prima di un rilascio"),
-             N_("Verifica completa, soglia del gate, cosa blocca il rilascio: alla fine un si' o un no con i "
-                "motivi"), gravita="gate"),
-    Attivita("ci_setup", N_("Metti TCV nella CI e nell'hook Git"),
-             N_("Il workflow di GitHub Actions, Dependabot e l'hook che blocca i commit con problemi nuovi"),
-             massimo=None),
-    Attivita("handover", N_("Rapporto per un'altra chat o un collega"),
-             N_("Lo stato del progetto e i problemi principali in un messaggio da inoltrare")),
-    Attivita("question", N_("Una domanda sui risultati"),
-             N_("Una domanda libera: Claude cerca la risposta nei dati di TCV e cita file, riga e id"),
-             risultati="optional", massimo=None, domanda=True),
+    # CAPIRE: non cambiano mai il codice
+    Attivita("results", "understand", "main", N_("Spiegami i risultati"),
+             N_("Cosa ha trovato TCV e cosa conta davvero, in parole semplici. Non cambia il codice."),
+             campi=("scope", "count", "notes")),
+    Attivita("review", "understand", "main", N_("È un falso allarme?"),
+             N_("Claude guarda il codice e dice se i problemi sono veri, poi salva i verdetti in TCV. Non cambia il "
+                "codice."), campi=("findings", "scope", "count", "notes"), risultati="optional", gravita="medium"),
+    Attivita("start", "understand", "main", N_("Da dove comincio?"),
+             N_("Un piano breve: cosa sistemare prima e perché. Non cambia il codice."),
+             campi=("scope", "notes"), massimo=5),
+    Attivita("explain", "understand", "finding", N_("Spiegami questo problema"),
+             N_("Il problema scelto spiegato a chi non programma: cosa, dove, perché conta, come si corregge."),
+             campi=("findings", "notes"), risultati="required", massimo=None),
+    Attivita("question", "understand", "extra", N_("Domanda libera"),
+             N_("Una domanda con parole tue: Claude cerca la risposta nei dati di TCV e cita file, riga e id."),
+             campi=("question", "findings", "notes"), risultati="optional", massimo=None, domanda=True),
+    # CONTROLLARE
+    Attivita("recheck", "check", "main", N_("Ricontrolla dopo le modifiche"),
+             N_("Rifà il controllo e lo confronta con quello di prima: cosa è risolto, cosa è nuovo, il punteggio."),
+             campi=("scope", "notes"), massimo=None),
+    Attivita("security", "check", "main", N_("Controllo di sicurezza a fondo"),
+             N_("Claude legge il codice oltre gli strumenti: da dove entrano i dati, segreti, accessi. Ti dice cosa "
+                "trova."), campi=("mode", "after", "notes"), modo="list_only"),
+    Attivita("release", "check", "main", N_("Pronto da pubblicare?"),
+             N_("Controlla se il progetto si può pubblicare e risponde PRONTO o NON PRONTO, con cosa blocca."),
+             campi=("count", "notes"), gravita="gate"),
+    # CORREGGERE
+    Attivita("fix", "fix", "main", N_("Sistema i problemi"),
+             N_("Claude corregge i problemi nel codice, dal più grave, e ricontrolla."),
+             campi=("findings", "scope", "count", "mode", "after", "notes"), risultati="optional", gravita="auto"),
+    Attivita("deps", "fix", "main", N_("Aggiorna le librerie"),
+             N_("Aggiorna le librerie con falle note, una alla volta, senza rompere il programma."),
+             campi=("count", "mode", "after", "notes")),
+    Attivita("simplify", "fix", "main", N_("Semplifica il codice difficile"),
+             N_("Divide le funzioni troppo intricate senza cambiare cosa fanno, con i test verdi prima e dopo."),
+             campi=("findings", "count", "mode", "after", "notes"), risultati="optional", massimo=5),
+    Attivita("fix_one", "fix", "finding", N_("Correggi questo problema"),
+             N_("Il problema scelto, corretto con una modifica piccola."),
+             campi=("findings", "mode", "after", "notes"), risultati="required", massimo=None),
+    # MIGLIORARE
+    Attivita("tests", "improve", "main", N_("Scrivi i test che mancano"),
+             N_("Test che si accorgono se il codice sbaglia, a partire dai punti più delicati."),
+             campi=("mode", "after", "notes"), massimo=None),
+    Attivita("ci_setup", "improve", "main", N_("Controllo automatico su GitHub"),
+             N_("TCV su GitHub a ogni modifica, e l'hook che ferma i commit con problemi nuovi."),
+             campi=("mode", "after", "notes"), massimo=None, dopo="nothing"),
+    Attivita("handover", "improve", "main", N_("Rapporto per un collega"),
+             N_("Lo stato del progetto in un messaggio da inoltrare a un'altra chat o a un collega."),
+             campi=("count", "notes")),
 )
 PER_ID = {a.id: a for a in ATTIVITA}
 IDS = [a.id for a in ATTIVITA]
@@ -81,6 +152,45 @@ class ErrorePrompt(ValueError):
 
 
 # ------------------------------------------------------------------ l'elenco delle attivita'
+def _predefinito(a: Attivita, nome: str):
+    """Il valore predefinito di un campo per una richiesta (quello gia' scelto nella finestra)."""
+    if nome == "scope":
+        return "all"
+    if nome == "count":
+        return str(a.massimo) if str(a.massimo) in COUNT else "10"
+    if nome == "mode":
+        return a.modo
+    if nome == "after":
+        return a.dopo
+    return ""
+
+
+def campi_di(a: Attivita) -> list[dict]:
+    """I campi della richiesta come li disegna la finestra: una riga di bottoni (choice), un testo breve con le
+    voci rapide (text), un testo lungo (long) o i risultati scelti (findings). `show_if`: il campo c'e' solo se un
+    altro campo ha (o non ha) un valore."""
+    out = []
+    for nome in a.campi:
+        campo = {"name": nome, "label": tr(_ETICHETTE[nome]), "help": tr(_AIUTI[nome]),
+                 "default": _predefinito(a, nome), "required": False, "options": [], "quick": [],
+                 "placeholder": "", "show_if": None}
+        if nome in _VOCI:
+            campo["type"] = "choice"
+            campo["options"] = [{"id": i, "label": tr(etichetta)} for i, etichetta in _VOCI[nome]]
+        elif nome == "findings":
+            campo["type"] = "findings"
+            campo["required"] = a.risultati == "required"
+        else:
+            campo["type"] = "long" if nome == "question" else "text"
+            campo["required"] = nome == "question"
+            campo["quick"] = [tr(x) for x in _RAPIDE.get(nome, ())]
+            campo["placeholder"] = tr(_SEGNAPOSTO.get(nome, ""))
+        if nome == "after":
+            campo["show_if"] = {"field": "mode", "not": "list_only"}
+        out.append(campo)
+    return out
+
+
 def parametri_di(a: Attivita) -> list[dict]:
     """I parametri di prompt.build che contano per un'attivita', con tipo, valori, predefinito e aiuto."""
     out = [{"name": "project", "type": "progetto", "values": None, "default": None, "required": False,
@@ -90,26 +200,35 @@ def parametri_di(a: Attivita) -> list[dict]:
                  else tr("solo questi risultati: id separati da virgola (da risultati.list)"))
         out.append({"name": "findings", "type": "string", "values": None, "default": None,
                     "required": a.risultati == "required", "help": aiuto})
-    if a.massimo is not None:
+    for nome, valori in (("scope", SCOPE), ("count", COUNT), ("mode", MODE), ("after", AFTER)):
+        if nome in a.campi:
+            out.append({"name": nome, "type": "string", "values": list(valori), "default": _predefinito(a, nome),
+                        "required": False, "help": tr(_AIUTI[nome])})
+    if "count" in a.campi:
         out.append({"name": "max_findings", "type": "integer", "values": None, "default": a.massimo,
                     "required": False, "help": tr("quanti risultati mettere al massimo (da 1 a {tetto})",
                                                   tetto=MAX_TETTO)})
     if a.gravita:
-        predefinita = a.gravita if a.gravita != "gate" else None
+        predefinita = a.gravita if a.gravita in GRAVITA else None
         aiuto = (tr("gravita' minima (predefinita: la soglia [gate] fail_on del progetto, altrimenti high)")
-                 if a.gravita == "gate" else tr("gravita' minima"))
+                 if a.gravita == "gate" else tr("gravita' minima (predefinita: tutte tranne info, dalla piu' grave)")
+                 if a.gravita == "auto" else tr("gravita' minima"))
         out.append({"name": "severity", "type": "string", "values": list(GRAVITA), "default": predefinita,
                     "required": False, "help": aiuto})
     if a.domanda:
         out.append({"name": "question", "type": "string", "values": None, "default": None, "required": True,
                     "help": tr("la domanda, nella lingua che vuoi")})
+    out.append({"name": "notes", "type": "string", "values": None, "default": None, "required": False,
+                "help": tr(_AIUTI["notes"])})
     return out
 
 
 def elenco_attivita() -> list[dict]:
-    """Le attivita' per prompt.list, nella lingua in uso."""
-    return [{"id": a.id, "title": tr(a.titolo), "description": tr(a.descrizione),
-             "findings": a.risultati, "params": parametri_di(a)} for a in ATTIVITA]
+    """Le attivita' per prompt.list, nella lingua in uso, nell'ordine dei gruppi."""
+    nomi = dict(GRUPPI)
+    return [{"id": a.id, "group": a.gruppo, "group_label": tr(nomi[a.gruppo]), "kind": a.tipo,
+             "title": tr(a.titolo), "description": tr(a.descrizione), "findings": a.risultati,
+             "changes_code": a.cambia_codice, "fields": campi_di(a), "params": parametri_di(a)} for a in ATTIVITA]
 
 
 # ------------------------------------------------------------------ da dove vengono i dati
@@ -412,11 +531,13 @@ def sezione_comandi(c: Comandi, voci: list[tuple[str, str]]) -> list[str]:
     return righe + [""]
 
 
-def regole_comuni(*extra: str) -> list[str]:
+def regole_comuni(*extra: str, commit: bool = False) -> list[str]:
+    """Le regole di ogni prompt; con `commit` (Alla fine: Fai un commit) il commit e' chiesto, il push no."""
     righe = ["## " + tr("Regole"), ""]
     righe += [f"- {x}" for x in extra]
     righe += ["- " + tr("Non scrivere mai il valore di un segreto (password, chiave, token) nelle risposte o nei file."),
-              "- " + tr("Niente commit ne' push se la persona non lo chiede."),
+              "- " + (tr("Niente push se la persona non lo chiede.") if commit
+                      else tr("Niente commit ne' push se la persona non lo chiede.")),
               "- " + tr("Rispondi in italiano.")]
     return righe + [""]
 
@@ -454,7 +575,7 @@ def soglia_gate(fonte: Fonte) -> str | None:
     return valore if valore in GRAVITA else None
 
 
-# ------------------------------------------------------------------ le attivita'
+# ------------------------------------------------------------------ le richieste
 @dataclass
 class Richiesta:
     attivita: Attivita
@@ -463,6 +584,19 @@ class Richiesta:
     massimo: int
     gravita: str | None
     domanda: str | None
+    ambito: str = "all"               # scope: all o un gruppo di summary.read
+    quanti: str = "10"                # count come scritto nell'intestazione: 5, 10, all o il numero di max_findings
+    modo: str | None = None           # mode, per le richieste che cambiano il codice
+    dopo: str | None = None           # after
+    note: str = ""
+
+    @property
+    def solo_elenco(self) -> bool:
+        return self.modo == "list_only"
+
+    @property
+    def commit(self) -> bool:
+        return self.dopo == "commit" and not self.solo_elenco
 
 
 @dataclass
@@ -476,60 +610,120 @@ def _scegli(lista: list[dict], massimo: int) -> tuple[list[dict], int]:
     return lista[:massimo], len(lista)
 
 
-def _fix(r: Richiesta, c: Comandi) -> Prompt:
-    f, minima = r.fonte, r.gravita or "high"
-    if r.scelti:
-        candidati = r.scelti
-    else:
-        candidati = [x for x in f.attivi() if f.verdetto(x).get("verdict") == "confirmed"
-                     or (_gravita_minima(x, minima) and x.get("severity") != "info")]
-        candidati.sort(key=lambda x: 0 if f.verdetto(x).get("verdict") == "confirmed" else 1)  # stabile
-    inclusi, totale = _scegli(candidati, r.massimo)
-    righe = [tr("Correggi nel codice i problemi trovati da THE CODE VERIFIER (TCV) in questo progetto: prima quelli "
-                "confermati, poi i piu' gravi (gravita' {gravita} o piu'), gia' in ordine di urgenza.", gravita=minima),
-             ""]
-    righe += sezione_progetto(f, c)
-    righe += sezione_comandi(c, [
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno, le note e il percorso dei "
-                                                       "dati")),
-        (c.dati("risultati.spiega", risultato="<id>"), tr("lo stesso risultato spiegato a parole, con la pagina della "
-                                                          "regola")),
-        (c.dati("verdetti.aggiungi", risultato="<id>", verdetto="false_positive", motivo="..."),
-         tr("se il codice dimostra che non e' un problema: il verdetto con il motivo")),
-        (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
-        (c.dati("risultati.list", nuovi="true"), tr("dopo la verifica: i risultati nuovi")),
-    ])
-    if not inclusi:
-        righe += ["## " + tr("I problemi da correggere"), "",
-                  tr("Nessun problema confermato o di gravita' {gravita} o piu' nell'ultima verifica.", gravita=minima)
-                  if f.report is not None else tr("Prima la verifica (vedi sopra), poi i problemi da `{comando}`.",
-                                                  comando=c.dati("risultati.list", gravita=minima)), ""]
-    else:
-        righe += [intestazione_risultati(tr("I problemi da correggere"), len(inclusi), totale), ""]
-        righe += blocco_risultati(f, inclusi) + [""]
-        righe += altri(totale - len(inclusi), c.dati("risultati.list", gravita=minima))
-    righe += passi(
-        tr("Per ogni problema apri il file alla riga indicata e leggi il codice attorno; se c'e' il percorso dei dati, "
-           "seguilo da dove arriva il dato esterno fino al punto pericoloso."),
-        tr("Prima di cambiare, decidi se e' un problema reale. Se il codice dimostra che non lo e', non toccarlo: salva "
-           "il verdetto con il motivo (vedi i comandi)."),
-        tr("Se e' reale, correggilo con la modifica piu' piccola che lo chiude davvero, come dice «Come si corregge» "
-           "quando c'e'. Un problema alla volta."),
-        tr("Dopo le modifiche lancia i collaudi del progetto, se ci sono, e controlla che passino come prima."),
-        tr("Riverifica con `{comando}`: i problemi corretti devono risultare risolti e non ne devono comparire di "
-           "nuovi.", comando=c.verifica()),
-    )
-    righe += _regole_correzione(inclusi)
-    righe += fatto(
-        tr("Ogni problema dell'elenco e' corretto (risolto alla nuova verifica) oppure ha un verdetto con il motivo."),
-        tr("La nuova verifica non mostra problemi nuovi e i collaudi passano."),
-        tr("Scrivi un riassunto breve: cosa hai cambiato, file per file, e cosa resta aperto con il perche'."),
-    )
-    return Prompt("\n".join(righe), inclusi, totale)
+def _nel_campo(r: Richiesta, f: dict) -> bool:
+    from tcv.sintesi import secchio
+    return r.ambito == "all" or secchio(f) == r.ambito
 
 
-def _regole_correzione(inclusi: list[dict]) -> list[str]:
-    extra = [tr("Non cambiare codice che non c'entra con questi problemi: niente rifacimenti, riformattazioni o "
+def _contati(r: Richiesta) -> list[dict]:
+    """I risultati che contano nel punteggio (i numeri della schermata Controlla), nel campo scelto, dal piu' grave."""
+    from tcv.sintesi import conta
+    f = r.fonte
+    lista = [x for x in f.findings if conta(x, f.verdetto(x)) and _nel_campo(r, x)]
+    return sorted(lista, key=lambda x: -RANGO.get(str(x.get("severity")), 0))
+
+
+def _confermato(r: Richiesta, f: dict) -> bool:
+    return r.fonte.verdetto(f).get("verdict") == "confirmed"
+
+
+def _filtro_elenco(r: Richiesta, **altri) -> dict:
+    """I parametri di risultati.list che mostrano lo stesso elenco del prompt."""
+    return {"counted": "true", "bucket": None if r.ambito == "all" else r.ambito, **altri}
+
+
+def _ambito_frase(r: Richiesta) -> list[str]:
+    if r.ambito == "all":
+        return []
+    from tcv.sintesi import AIUTI, ETICHETTE
+    return [tr("Solo il gruppo «{gruppo}»: {aiuto}", gruppo=tr(ETICHETTE[r.ambito]), aiuto=tr(AIUTI[r.ambito])), ""]
+
+
+def _punteggio(fonte: Fonte) -> str:
+    s = ((fonte.report or {}).get("scores") or {}).get("security")
+    return f"{s}/100" if s is not None else "-"
+
+
+def intestazione(r: Richiesta) -> list[str]:
+    """La richiesta in maiuscolo con il progetto, poi una riga «campo: valore» per campo scelto."""
+    a = r.attivita
+    righe = [f"# {tr(a.titolo).upper()} — {r.fonte.nome}", ""]
+    valori = {"scope": r.ambito, "count": r.quanti, "mode": r.modo, "after": r.dopo}
+    for nome in a.campi:
+        etichetta = tr(_ETICHETTE[nome])
+        if nome == "findings" and r.scelti:
+            righe.append(f"{etichetta}: " + ", ".join(_corto(f) for f in r.scelti))
+        elif nome in _VOCI:
+            if nome == "after" and r.solo_elenco:
+                continue
+            voci = dict(_VOCI[nome])
+            valore = valori[nome]
+            righe.append(f"{etichetta}: " + (tr(voci[valore]) if valore in voci else str(valore)))
+        elif nome == "notes" and r.note:
+            righe.append(f"{etichetta}: {r.note}")
+    if a.gravita and r.gravita:
+        righe.append(tr("Gravità minima: {gravita}", gravita=r.gravita))
+    return righe + [""] if len(righe) > 2 else righe
+
+
+def alla_fine(r: Richiesta, c: Comandi) -> list[str]:
+    """L'ultimo passo, secondo «Alla fine»."""
+    if r.dopo == "recheck":
+        return [tr("Ricontrolla con `{comando}` e confronta con il controllo di prima: i problemi corretti devono "
+                   "risultare risolti, non ne devono comparire di nuovi (`{nuovi}`) e il punteggio di sicurezza non "
+                   "deve scendere (adesso {punteggio}).", comando=c.verifica(),
+                   nuovi=c.dati("risultati.list", nuovi="true"), punteggio=_punteggio(r.fonte))]
+    if r.dopo == "commit":
+        return [tr("Fai un commit con le modifiche: un messaggio breve che dice cosa hai cambiato e perché. Nel "
+                   "messaggio niente righe Co-Authored-By e nessuna firma o attribuzione a strumenti o assistenti. "
+                   "Niente push.")]
+    return []
+
+
+def lavoro(r: Richiesta, c: Comandi, analisi: list[str], modifica: list[str], prova: list[str] | None = None) -> list[str]:
+    """«Cosa fare» di una richiesta che cambia il codice, secondo «Come» e «Alla fine»."""
+    voci = list(analisi)
+    if r.solo_elenco:
+        voci.append(tr("Non cambiare nessun file: scrivi solo l'elenco di cosa cambieresti, dal più importante, con "
+                       "file:riga, la modifica e il perché."))
+        return passi(*voci)
+    if r.modo == "ask_first":
+        voci.append(tr("Prima di cambiare un file spiegami il piano (cosa cambi, dove e perché) e aspetta il mio ok."))
+    voci += modifica
+    voci += prova if prova is not None else [tr("Dopo le modifiche lancia i collaudi del progetto, se ci sono, e "
+                                                "controlla che passino come prima.")]
+    voci += alla_fine(r, c)
+    return passi(*voci)
+
+
+def fatto_lavoro(r: Richiesta, *voci: str) -> list[str]:
+    if r.solo_elenco:
+        return fatto(tr("L'elenco è pronto, dal più importante, e nessun file è cambiato."))
+    extra = []
+    if r.dopo == "recheck":
+        extra.append(tr("La nuova verifica non mostra problemi nuovi."))
+    elif r.dopo == "commit":
+        extra.append(tr("Le modifiche sono in un commit, senza push."))
+    return fatto(*voci, *extra)
+
+
+def regole(r: Richiesta, *extra: str) -> list[str]:
+    """Le regole comuni con quelle della richiesta: il come, le note, il commit."""
+    voci = list(extra)
+    if r.solo_elenco:
+        voci.insert(0, tr("Non cambiare nessun file del progetto."))
+    elif r.modo == "ask_first":
+        voci.insert(0, tr("Spiega il piano e aspetta il mio ok prima di modificare i file."))
+    elif r.modo == "proceed":
+        voci.insert(0, tr("Procedi da solo, senza chiedere conferma per ogni modifica; fermati solo se serve una mia "
+                          "decisione."))
+    if r.note:
+        voci.append(tr("Le note in cima vengono dalla persona: tienine conto."))
+    return regole_comuni(*voci, commit=r.commit)
+
+
+def _regole_correzione(r: Richiesta, inclusi: list[dict], *piu: str) -> list[str]:
+    extra = [*piu,tr("Non cambiare codice che non c'entra con questi problemi: niente rifacimenti, riformattazioni o "
                 "aggiornamenti non chiesti."),
              tr("Non far sparire un problema vero con una soppressione o un commento `tcv: ignore`: servono solo per "
                 "un falso positivo, con il motivo vero."),
@@ -539,40 +733,7 @@ def _regole_correzione(inclusi: list[dict]) -> list[str]:
         extra.append(tr("Un segreto nel codice va revocato o cambiato dove e' stato creato (lo fa la persona), poi "
                         "letto da una variabile d'ambiente o da un file escluso da git; se e' gia' in un commit, "
                         "chiedi prima di riscrivere la storia di git."))
-    return regole_comuni(*extra)
-
-
-def _fix_one(r: Richiesta, c: Comandi) -> Prompt:
-    f = r.fonte
-    inclusi = r.scelti
-    righe = [tr("Correggi nel codice questo risultato di THE CODE VERIFIER (TCV).") if len(inclusi) == 1 else
-             tr("Correggi nel codice questi risultati di THE CODE VERIFIER (TCV), uno alla volta."), ""]
-    righe += sezione_progetto(f, c)
-    righe += sezione_comandi(c, [
-        (c.dati("risultati.spiega", risultato=_corto(inclusi[0])), tr("il risultato spiegato, con il codice attorno e "
-                                                                       "la pagina della regola")),
-        (c.dati("risultati.read", risultato=_corto(inclusi[0])), tr("tutti i campi del risultato")),
-        (c.dati("verdetti.aggiungi", risultato=_corto(inclusi[0]), verdetto="false_positive", motivo="..."),
-         tr("se il codice dimostra che non e' un problema: il verdetto con il motivo")),
-        (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
-    ])
-    righe += ["## " + (tr("Il risultato") if len(inclusi) == 1 else tr("I risultati")), ""]
-    righe += blocco_risultati(f, inclusi, dettaglio=True) + [""]
-    righe += _pagina(inclusi[0])
-    righe += passi(
-        tr("Apri il file alla riga indicata e capisci cosa fa quel codice e da dove arrivano i dati."),
-        tr("Se il codice dimostra che non e' un problema, non cambiarlo: salva il verdetto con il motivo."),
-        tr("Altrimenti correggilo con la modifica piu' piccola che lo chiude davvero."),
-        tr("Lancia i collaudi del progetto, se ci sono, e controlla che passino come prima."),
-        tr("Riverifica con `{comando}`.", comando=c.verifica()),
-    )
-    righe += _regole_correzione(inclusi)
-    righe += fatto(
-        tr("Il risultato non c'e' piu' alla nuova verifica (o ha un verdetto con il motivo), senza problemi nuovi, e i "
-           "collaudi passano."),
-        tr("Scrivi in due righe cosa hai cambiato e perche' chiude il problema."),
-    )
-    return Prompt("\n".join(righe), inclusi, len(inclusi))
+    return regole(r, *extra)
 
 
 def _corto(f: dict) -> str:
@@ -594,15 +755,69 @@ def _pagina(f: dict) -> list[str]:
     return righe + [""]
 
 
+def _numeri(r: Richiesta) -> list[str]:
+    """I quattro numeri della schermata Controlla (summary.read)."""
+    from tcv import sintesi
+    if r.fonte.report is None:
+        return []
+    d = sintesi.riassunto(r.fonte)
+    righe = ["## " + tr("I numeri"), "", f"- {d['verdict']} ({d['detail']})."]
+    for b in d["buckets"]:
+        gravi = " " + tr("({n} gravi)", n=b["serious"]) if b["serious"] else ""
+        righe.append(f"- {b['label']}: {b['count']}{gravi}. {b['hint']}")
+    if d["fixable"]:
+        righe.append(tr("- TCV ne sistema {n} da solo, senza Claude: `tcv correzioni.list` li mostra.", n=d["fixable"]))
+    return righe + [""]
+
+
+def _elenco(r: Richiesta, c: Comandi, titolo: str, inclusi: list[dict], totale: int, vuoto: str, **filtro) -> list[str]:
+    """Un elenco di risultati con il titolo, «altri N» e la frase per quando e' vuoto."""
+    if not inclusi:
+        return ["## " + titolo, "", vuoto if r.fonte.report is not None
+                else tr("Prima la verifica (vedi sopra)."), ""]
+    righe = [intestazione_risultati(titolo, len(inclusi), totale), ""]
+    righe += blocco_risultati(r.fonte, inclusi) + [""]
+    return righe + altri(totale - len(inclusi), c.dati("risultati.list", **(filtro or _filtro_elenco(r))))
+
+
+# ---- Capire
+def _results(r: Richiesta, c: Comandi) -> Prompt:
+    candidati = _contati(r)
+    inclusi, totale = _scegli(candidati, r.massimo)
+    righe = [tr("Spiegami in parole semplici cosa ha trovato THE CODE VERIFIER (TCV) in questo progetto e cosa conta "
+                "davvero. Il codice non si cambia."), ""]
+    righe += _ambito_frase(r)
+    righe += sezione_progetto(r.fonte, c)
+    righe += sezione_comandi(c, [
+        (c.dati("risultati.spiega", risultato="<id>"), tr("un risultato spiegato da TCV, con il codice attorno e la "
+                                                          "pagina della regola")),
+        (c.dati("risultati.list", **_filtro_elenco(r)), tr("tutti quelli che contano nel punteggio")),
+    ])
+    righe += _numeri(r)
+    righe += _elenco(r, c, tr("I problemi più gravi"), inclusi, totale, tr("Nessun problema che conta nel punteggio."))
+    righe += passi(
+        tr("Per i problemi più gravi guarda il codice (`risultati.spiega`) e capisci se sono veri."),
+        tr("Scrivi la spiegazione senza gergo (o spiegando ogni termine tecnico): com'è messo il progetto in una frase; "
+           "cosa vogliono dire i numeri; i problemi che contano davvero, ognuno con cosa succede, dove e cosa potrebbe "
+           "andare storto, con un esempio concreto; quelli che sembrano falsi allarmi, e perché."),
+        tr("Finisci con la cosa da fare per prima."),
+    )
+    righe += regole(r, tr("Non modificare file."), tr("Al massimo 400 parole."))
+    righe += fatto(tr("Una spiegazione che capisce anche chi non programma, che finisce con la cosa da fare per prima."))
+    return Prompt("\n".join(righe), inclusi, totale)
+
+
 def _review(r: Richiesta, c: Comandi) -> Prompt:
     f, minima = r.fonte, r.gravita or "medium"
     if r.scelti:
         candidati = r.scelti
     else:
-        candidati = [x for x in f.attivi() if not f.verdetto(x).get("verdict") and _gravita_minima(x, minima)]
+        candidati = [x for x in f.attivi() if not f.verdetto(x).get("verdict") and _gravita_minima(x, minima)
+                     and _nel_campo(r, x)]
     inclusi, totale = _scegli(candidati, r.massimo)
-    righe = [tr("Fai da revisore: per ogni risultato qui sotto decidi se e' un problema reale e salva il verdetto in "
-                "TCV. In questa attivita' il codice non si cambia."), ""]
+    righe = [tr("Fai da revisore: per ogni risultato qui sotto decidi se è un problema vero o un falso allarme e salva "
+                "il verdetto in TCV. Il codice non si cambia."), ""]
+    righe += _ambito_frase(r)
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
         (c.dati("risultati.read", risultato="<id>"), tr("il codice attorno, le note e il percorso dei dati")),
@@ -612,15 +827,9 @@ def _review(r: Richiesta, c: Comandi) -> Prompt:
                                                           "riga: se una riga sbaglia non si salva niente")),
         (c.dati("risultati.list", da_rivedere="true"), tr("quelli ancora senza verdetto")),
     ])
-    if not inclusi:
-        righe += ["## " + tr("I risultati da rivedere"), "",
-                  tr("Nessun risultato senza verdetto di gravita' {gravita} o piu'.", gravita=minima)
-                  if f.report is not None else tr("Prima la verifica (vedi sopra), poi i risultati da `{comando}`.",
-                                                  comando=c.dati("risultati.list", da_rivedere="true")), ""]
-    else:
-        righe += [intestazione_risultati(tr("I risultati da rivedere"), len(inclusi), totale), ""]
-        righe += blocco_risultati(f, inclusi) + [""]
-        righe += altri(totale - len(inclusi), c.dati("risultati.list", da_rivedere="true", gravita=minima))
+    filtro = {"da_rivedere": "true", "gravita": minima, "bucket": None if r.ambito == "all" else r.ambito}
+    righe += _elenco(r, c, tr("I risultati da rivedere"), inclusi, totale,
+                     tr("Nessun risultato senza verdetto di gravita' {gravita} o piu'.", gravita=minima), **filtro)
     esempio = json.dumps({"id": "verdetti.aggiungi", "params": {"risultato": "<id>", "verdetto": "confirmed",
                                                                "motivo": "...", "revisore": "claude-code"}})
     righe += passi(
@@ -633,15 +842,44 @@ def _review(r: Richiesta, c: Comandi) -> Prompt:
         tr("Per molti verdetti scrivi `verdetti.jsonl`, una riga per verdetto, e lancia `tcv run`. Una riga:")
         + f"\n   `{esempio}`",
     )
-    righe += regole_comuni(
-        tr("Non modificare i file del progetto in questa attivita'."),
+    righe += regole(
+        r, tr("Non modificare i file del progetto in questa attivita'."),
         tr("Un segreto trovato nel codice e' quasi sempre `confirmed`."),
         tr("Un verdetto vale finche' il codice segnalato non cambia: il motivo deve reggere da solo."))
     righe += fatto(
         tr("Ogni risultato dell'elenco ha un verdetto con il motivo."),
-        tr("Scrivi un riassunto: quanti confermati, falsi positivi e incerti, e i confermati piu' gravi da correggere "
-           "per primi (per correggerli: `tcv prompt.build activity=fix`)."),
+        tr("Scrivi un riassunto in parole semplici: quanti sono veri, quanti falsi allarmi e quanti incerti, e i veri "
+           "più gravi da correggere per primi (in TCV: Correggere, Sistema i problemi; oppure `tcv prompt.build "
+           "activity=fix`)."),
     )
+    return Prompt("\n".join(righe), inclusi, totale)
+
+
+def _start(r: Richiesta, c: Comandi) -> Prompt:
+    candidati = _contati(r)
+    inclusi, totale = _scegli(candidati, r.massimo)
+    righe = [tr("Dimmi da dove cominciare per sistemare questo progetto: un piano breve, con cosa fare prima e perché. "
+                "Il codice non si cambia."), ""]
+    righe += _ambito_frase(r)
+    righe += sezione_progetto(r.fonte, c)
+    righe += sezione_comandi(c, [
+        (c.dati("risultati.spiega", risultato="<id>"), tr("un risultato spiegato da TCV, con il codice attorno")),
+        (c.codice("correzioni.list"), tr("cosa TCV sa correggere da solo")),
+        (c.dati("risultati.list", **_filtro_elenco(r)), tr("tutti quelli che contano nel punteggio")),
+    ])
+    righe += _numeri(r)
+    righe += _elenco(r, c, tr("I problemi più gravi"), inclusi, totale, tr("Nessun problema che conta nel punteggio."))
+    righe += passi(
+        tr("Guarda i numeri e i problemi più gravi qui sopra; apri il codice dove serve per capire quanto sono seri."),
+        tr("Decidi l'ordine: prima cio' che TCV sistema da solo (poco lavoro), poi i problemi gravi di sicurezza "
+           "raggiungibili da fuori, poi le librerie da aggiornare, poi gli errori nel codice, per ultimo il codice "
+           "difficile."),
+        tr("Scrivi un piano di al massimo 5 passi. Per ogni passo: cosa, perché prima degli altri, quanto lavoro "
+           "(poco, medio, tanto) e quale richiesta di TCV usare (per esempio Correggere, Sistema i problemi; "
+           "Correggere, Aggiorna le librerie; Migliorare, Scrivi i test che mancano)."),
+    )
+    righe += regole(r, tr("Non modificare file."), tr("Parole semplici, niente gergo."))
+    righe += fatto(tr("Un piano di al massimo 5 passi in ordine, che si può seguire subito."))
     return Prompt("\n".join(righe), inclusi, totale)
 
 
@@ -667,10 +905,271 @@ def _explain(r: Richiesta, c: Comandi) -> Prompt:
         tr("Se secondo te e' un falso positivo, dillo e spiega perche'; il verdetto si salva solo se la persona lo "
            "chiede."),
     )
-    righe += regole_comuni(tr("Non modificare file."))
+    righe += regole(r, tr("Non modificare file."))
     righe += fatto(tr("Una spiegazione di al massimo 250 parole che una persona senza esperienza di programmazione "
                       "capisce, che finisce con la cosa da fare."))
     return Prompt("\n".join(righe), [x], 1)
+
+
+def _question(r: Richiesta, c: Comandi) -> Prompt:
+    f = r.fonte
+    inclusi = r.scelti
+    righe = [tr("Rispondi a questa domanda sui risultati di THE CODE VERIFIER (TCV) per questo progetto, usando i "
+                "dati di TCV e il codice."), "", "## " + tr("La domanda"), "", str(r.domanda).strip(), ""]
+    righe += sezione_progetto(f, c)
+    righe += sezione_comandi(c, [
+        ("tcv py domanda.py --data " + _q(f.dati), tr("uno script Python sui dati (sola lettura): nella conversazione "
+                                                     "entra solo cio' che stampa")),
+        (c.dati("risultati.list", gravita="medium") + " --json", tr("l'elenco filtrato (anche strumento=, percorso=, "
+                                                                   "categoria=, nuovi=true)")),
+        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno e il percorso dei dati")),
+    ])
+    if f.report is not None:
+        attivi = f.attivi()
+        per_file: dict[str, int] = {}
+        for x in attivi:
+            per_file[str(x.get("path") or "-")] = per_file.get(str(x.get("path") or "-"), 0) + 1
+        primi = sorted(per_file.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+        righe += ["## " + tr("I numeri in breve"), "",
+                  tr("- Attivi per gravita': {conti}.", conti=_conti(attivi)),
+                  tr("- File con piu' risultati: {file}.", file=", ".join(f"{k} ({v})" for k, v in primi) or "-"), ""]
+    if inclusi:
+        righe += ["## " + tr("I risultati di cui parla la domanda"), ""] + blocco_risultati(f, inclusi) + [""]
+    esempio = ("mostra(sql(\"select percorso, count(*) as n from risultati where stato = 'active' "
+               "group by percorso order by n desc limit 5\"))")
+    righe += passi(
+        tr("Cerca nei dati invece di scorrere liste: scrivi uno script e lancialo con `tcv py`. Ha gia' `sql(...)`, "
+           "`conteggi(\"gravita\")`, `peggiori(n)`, `file_piu_colpiti(n)`, `risultato(id)` e le viste `risultati`, "
+           "`percorsi`, `verdetti`, `scansioni`. Esempio:") + f"\n   `{esempio}`",
+        tr("Apri il codice quando la risposta dipende da cosa fa davvero."),
+        tr("Se i dati non bastano per rispondere, dillo invece di indovinare."),
+    )
+    righe += regole(
+        r, tr("Cita file:riga e l'id (i primi 8 caratteri) di ogni risultato che nomini."),
+        tr("Non modificare file."))
+    righe += fatto(tr("Una risposta diretta alla domanda, con le prove: file:riga, id e numeri presi dai dati."))
+    return Prompt("\n".join(righe), inclusi, len(inclusi))
+
+
+# ---- Controllare
+def _prima(r: Richiesta) -> list[str]:
+    """Il controllo di prima, per il confronto."""
+    from tcv import sintesi
+    f = r.fonte
+    if f.report is None:
+        return []
+    d = sintesi.riassunto(f)
+    righe = ["## " + tr("Il controllo di prima"), "",
+             tr("- {quando}: sicurezza {s}, probabili difetti {q}/100.", quando=_quando(f.report.get("started")),
+                s=_punteggio(f), q=d["quality"] if d["quality"] is not None else "-"),
+             tr("- Problemi che contano nel punteggio: {n} ({gravi} gravi).", n=d["active"], gravi=d["serious"])]
+    righe += [f"  - {b['label']}: {b['count']}" for b in d["buckets"]]
+    return righe + [""]
+
+
+def _recheck(r: Richiesta, c: Comandi) -> Prompt:
+    from tcv.sintesi import ETICHETTE
+    righe = [tr("Rifai il controllo di THE CODE VERIFIER (TCV) su questo progetto e confrontalo con quello di prima: "
+                "cosa è risolto, cosa è nuovo, com'è cambiato il punteggio. Il codice non si cambia."), ""]
+    righe += _ambito_frase(r)
+    righe += sezione_progetto(r.fonte, c)
+    righe += sezione_comandi(c, [
+        (c.verifica(), tr("il controllo di nuovo, con il codice di adesso")),
+        (c.dati("scansioni.list"), tr("i controlli registrati, con i punteggi: gli ultimi due sono prima e dopo")),
+        (c.dati("risultati.list", nuovi="true", **_filtro_elenco(r)), tr("i problemi nuovi rispetto a prima")),
+        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+    ])
+    righe += _prima(r)
+    gruppo = [tr("Guarda soprattutto il gruppo «{gruppo}».", gruppo=tr(ETICHETTE[r.ambito]))] if r.ambito != "all" else []
+    righe += passi(
+        tr("Rifai il controllo: `{comando}` (può durare qualche minuto).", comando=c.verifica()),
+        tr("Confronta: `scansioni.list` per i punteggi prima e dopo, `risultati.list nuovi=true` per i nuovi; i "
+           "risolti sono in report.txt e in report.json (baseline.resolved_findings)."),
+        *gruppo,
+        tr("Per ogni problema nuovo grave guarda il codice e dimmi se viene dalle modifiche recenti (`git log`, "
+           "`git diff`)."),
+        tr("Scrivi il confronto: punteggio prima e dopo; quanti problemi risolti e quali; quanti nuovi, con file:riga "
+           "e perché sono comparsi; cosa resta di grave."),
+    )
+    righe += regole(r, tr("Non modificare i file del progetto."))
+    righe += fatto(tr("Un confronto breve tra prima e dopo, con i numeri presi dai dati e cosa resta da fare."))
+    return Prompt("\n".join(righe), [], 0)
+
+
+def _security(r: Richiesta, c: Comandi) -> Prompt:
+    r_sicurezza = Richiesta(r.attivita, r.fonte, [], r.massimo, None, None, ambito="security")
+    candidati = _contati(r_sicurezza)
+    inclusi, totale = _scegli(candidati, r.massimo)
+    righe = [tr("Fai un controllo di sicurezza a fondo di questo progetto, oltre a cio' che hanno trovato gli "
+                "strumenti: leggi il codice da dove entrano i dati fino ai punti pericolosi."), ""]
+    righe += sezione_progetto(r.fonte, c)
+    righe += sezione_comandi(c, [
+        (c.dati("risultati.list", counted="true", bucket="security"), tr("i problemi di sicurezza trovati da TCV")),
+        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno e il percorso dei dati")),
+        (c.dati("verdetti.aggiungi", risultato="<id>", verdetto="confirmed", motivo="..."),
+         tr("il verdetto su un risultato di TCV, con il motivo")),
+        ("tcv dipendenze.controlla pacchetto=npm:nome@versione",
+         tr("una libreria: vulnerabilita', malware, eta' (manda solo nome e versione)")),
+    ])
+    righe += _elenco(r_sicurezza, c, tr("Cosa hanno già trovato gli strumenti"), inclusi, totale,
+                     tr("Gli strumenti non hanno trovato problemi di sicurezza che contano nel punteggio."),
+                     counted="true", bucket="security")
+    analisi = [
+        tr("Capisci cosa fa il programma e da dove entrano i dati: richieste web, argomenti, file letti, variabili "
+           "d'ambiente, messaggi da altri programmi."),
+        tr("Segui ogni dato che arriva da fuori fino ai punti pericolosi: query SQL, comandi di shell, percorsi di file, "
+           "deserializzazione, pagine HTML, richieste verso altri indirizzi."),
+        tr("Controlla anche: segreti nel codice e nella storia di git, configurazioni pericolose (debug acceso, "
+           "permessi larghi), accessi senza controllo di chi è l'utente, librerie con falle note."),
+        tr("Per ogni problema: file:riga, come ci si arriva da fuori, cosa potrebbe fare un attaccante, gravità e "
+           "correzione. Per i risultati di TCV qui sopra salva il verdetto."),
+    ]
+    modifica = [tr("Correggi i problemi veri, dal più grave, con la modifica più piccola che li chiude davvero. Un "
+                   "problema alla volta.")]
+    righe += lavoro(r, c, analisi, modifica)
+    attacchi = tr("Non provare attacchi contro sistemi veri o servizi online: solo lettura del codice e collaudi in "
+                  "locale.")
+    righe += regole(r, attacchi) if r.solo_elenco else _regole_correzione(r, inclusi, attacchi)
+    righe += fatto_lavoro(r, tr("Un elenco dei problemi trovati, dal più grave, con file:riga, come ci si arriva e la "
+                                "correzione; e cosa hai controllato senza trovare niente."))
+    return Prompt("\n".join(righe), inclusi, totale)
+
+
+def _situazione(report: dict | None) -> list[str]:
+    """Nuovi e risolti rispetto alla verifica prima, strumenti falliti e mancanti."""
+    if report is None:
+        return []
+    out = []
+    b = report.get("baseline") or {}
+    if b:
+        out.append(tr("- Rispetto alla verifica prima: {nuovi} nuovi, {risolti} risolti.", nuovi=b.get("new", 0),
+                      risolti=len(b.get("resolved_findings") or [])))
+    strumenti = report.get("tools") or []
+    falliti = [str(t.get("name")) for t in strumenti if t.get("state") == "failed"]
+    mancanti = [str(t.get("name")) for t in strumenti if t.get("state") == "missing"]
+    if falliti:
+        out.append(tr("- Strumenti falliti: {nomi}.", nomi=", ".join(falliti)))
+    if mancanti:
+        out.append(tr("- Strumenti non installati: {nomi}.", nomi=", ".join(mancanti)))
+    return out
+
+
+def _release(r: Richiesta, c: Comandi) -> Prompt:
+    f = r.fonte
+    gate = soglia_gate(f)
+    minima = r.gravita or gate or "high"
+    bloccano = [x for x in f.attivi() if _gravita_minima(x, minima)]
+    inclusi, totale = _scegli(bloccano, r.massimo)
+    righe = [tr("Controlla se il progetto e' pronto per un rilascio e alla fine rispondi PRONTO o NON PRONTO, con i "
+                "motivi. Il compito e' dire come stanno le cose: non correggere niente se la persona non lo chiede."),
+             ""]
+    righe += sezione_progetto(f, c)
+    righe += sezione_comandi(c, [
+        (c.verifica(), tr("la verifica completa con il codice di adesso")),
+        (c.dati("risultati.list", gravita=minima), tr("cio' che supera la soglia")),
+        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+        ("tcv strumenti.list stato=missing", tr("gli strumenti di analisi che mancano")),
+        (c.codice("ci.mostra"), tr("se la CI di TCV c'e' ed e' aggiornata")),
+    ])
+    righe += ["## " + tr("La situazione adesso"), "",
+              tr("- Soglia del gate ([gate] fail_on in .tcv.toml): {soglia}.", soglia=gate or tr("non impostata"))
+              + (" " + tr("Qui si usa {gravita}.", gravita=minima) if minima != gate else "")]
+    righe += _situazione(f.report) + [""]
+    righe += _elenco(r, c, tr("Cosa blocca adesso"), inclusi, totale,
+                     tr("Niente di gravita' {gravita} o piu' nell'ultima verifica.", gravita=minima), gravita=minima)
+    righe += passi(
+        tr("Rifai la verifica completa con il codice di adesso: `{comando}`.", comando=c.verifica()),
+        tr("Guarda cosa supera la soglia ({gravita}): ognuno va corretto o giudicato con un verdetto e il motivo "
+           "(`verdetti.aggiungi`); niente soppressioni senza un motivo vero.", gravita=minima),
+        tr("Controlla la copertura: strumenti falliti o non installati che servirebbero a questo progetto; dillo se "
+           "una parte del codice non e' stata analizzata."),
+        tr("Controlla le dipendenze vulnerabili, i segreti e se la CI di TCV e' aggiornata (`ci.mostra`)."),
+        tr("Lancia i collaudi del progetto."),
+        tr("Rispondi PRONTO o NON PRONTO, con l'elenco di cio' che blocca (file:riga, regola, perche') e cosa fare "
+           "per sbloccarlo."),
+    )
+    righe += regole(r)
+    righe += fatto(
+        tr("La risposta comincia con PRONTO o NON PRONTO, seguita dai motivi."),
+        tr("La verifica di oggi e' in tcv-report/ (report.pdf si puo' allegare al rilascio)."),
+    )
+    return Prompt("\n".join(righe), inclusi, totale)
+
+
+# ---- Correggere
+def _fix(r: Richiesta, c: Comandi) -> Prompt:
+    f = r.fonte
+    if r.scelti:
+        candidati = r.scelti
+    elif r.gravita:
+        candidati = [x for x in f.attivi() if _nel_campo(r, x) and (_confermato(r, x) or (
+            _gravita_minima(x, r.gravita) and x.get("severity") != "info"))]
+        candidati.sort(key=lambda x: 0 if _confermato(r, x) else 1)  # stabile
+    else:
+        candidati = [x for x in _contati(r) if x.get("severity") != "info" or _confermato(r, x)]
+        candidati.sort(key=lambda x: 0 if _confermato(r, x) else 1)  # stabile: poi dal piu' grave
+    inclusi, totale = _scegli(candidati, r.massimo)
+    righe = [tr("Correggi nel codice i problemi trovati da THE CODE VERIFIER (TCV) in questo progetto: prima quelli "
+                "confermati, poi dal più grave, già in ordine di urgenza.")
+             + (" " + tr("Gravita' {gravita} o piu'.", gravita=r.gravita) if r.gravita else ""), ""]
+    righe += _ambito_frase(r)
+    righe += sezione_progetto(f, c)
+    righe += sezione_comandi(c, [
+        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno, le note e il percorso dei "
+                                                       "dati")),
+        (c.dati("risultati.spiega", risultato="<id>"), tr("lo stesso risultato spiegato a parole, con la pagina della "
+                                                          "regola")),
+        (c.dati("verdetti.aggiungi", risultato="<id>", verdetto="false_positive", motivo="..."),
+         tr("se il codice dimostra che non e' un problema: il verdetto con il motivo")),
+        (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
+        (c.dati("risultati.list", nuovi="true"), tr("dopo la verifica: i risultati nuovi")),
+    ])
+    filtro = ({"gravita": r.gravita, "bucket": None if r.ambito == "all" else r.ambito} if r.gravita
+              else _filtro_elenco(r))
+    righe += _elenco(r, c, tr("I problemi da correggere"), inclusi, totale,
+                     tr("Nessun problema da correggere nell'ultima verifica."), **filtro)
+    righe += lavoro(r, c, [
+        tr("Per ogni problema apri il file alla riga indicata e leggi il codice attorno; se c'e' il percorso dei dati, "
+           "seguilo da dove arriva il dato esterno fino al punto pericoloso."),
+        tr("Prima di cambiare, decidi se e' un problema reale. Se il codice dimostra che non lo e', non toccarlo: salva "
+           "il verdetto con il motivo (vedi i comandi)."),
+    ], [
+        tr("Se e' reale, correggilo con la modifica piu' piccola che lo chiude davvero, come dice «Come si corregge» "
+           "quando c'e'. Un problema alla volta."),
+    ])
+    righe += _regole_correzione(r, inclusi)
+    righe += fatto_lavoro(
+        r, tr("Ogni problema dell'elenco e' corretto oppure ha un verdetto con il motivo, e i collaudi passano."),
+        tr("Scrivi un riassunto breve: cosa hai cambiato, file per file, e cosa resta aperto con il perche'."))
+    return Prompt("\n".join(righe), inclusi, totale)
+
+
+def _fix_one(r: Richiesta, c: Comandi) -> Prompt:
+    f = r.fonte
+    inclusi = r.scelti
+    righe = [tr("Correggi nel codice questo risultato di THE CODE VERIFIER (TCV).") if len(inclusi) == 1 else
+             tr("Correggi nel codice questi risultati di THE CODE VERIFIER (TCV), uno alla volta."), ""]
+    righe += sezione_progetto(f, c)
+    righe += sezione_comandi(c, [
+        (c.dati("risultati.spiega", risultato=_corto(inclusi[0])), tr("il risultato spiegato, con il codice attorno e "
+                                                                       "la pagina della regola")),
+        (c.dati("risultati.read", risultato=_corto(inclusi[0])), tr("tutti i campi del risultato")),
+        (c.dati("verdetti.aggiungi", risultato=_corto(inclusi[0]), verdetto="false_positive", motivo="..."),
+         tr("se il codice dimostra che non e' un problema: il verdetto con il motivo")),
+        (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
+    ])
+    righe += ["## " + (tr("Il risultato") if len(inclusi) == 1 else tr("I risultati")), ""]
+    righe += blocco_risultati(f, inclusi, dettaglio=True) + [""]
+    righe += _pagina(inclusi[0])
+    righe += lavoro(r, c, [
+        tr("Apri il file alla riga indicata e capisci cosa fa quel codice e da dove arrivano i dati."),
+        tr("Se il codice dimostra che non e' un problema, non cambiarlo: salva il verdetto con il motivo."),
+    ], [tr("Altrimenti correggilo con la modifica piu' piccola che lo chiude davvero.")])
+    righe += _regole_correzione(r, inclusi)
+    righe += fatto_lavoro(
+        r, tr("Il risultato e' corretto (o ha un verdetto con il motivo) e i collaudi passano."),
+        tr("Scrivi in due righe cosa hai cambiato e perche' chiude il problema."))
+    return Prompt("\n".join(righe), inclusi, len(inclusi))
 
 
 def _gruppi(dipendenze: list[dict]) -> list[dict]:
@@ -723,24 +1222,24 @@ def _deps(r: Richiesta, c: Comandi) -> Prompt:
                          f"{_messaggio(x, 200)}")
         righe.append("")
         righe += altri(totale - len(inclusi), c.dati("risultati.list", categoria="dependency", raggruppa="true"))
-    righe += passi(
-        tr("Prima le correzioni automatiche di TCV: `correzioni.list`, poi `correzioni.applica` con --dry-run per "
-           "vedere il diff, poi senza. Il testo dice quali comandi lanciare per aggiornare i lockfile."),
+    righe += lavoro(r, c, [
+        tr("Guarda cosa TCV sa aggiornare da solo (`correzioni.list`) e, per le altre librerie, le note di rilascio "
+           "delle versioni nuove."),
+    ], [
+        tr("Prima le correzioni automatiche di TCV: `correzioni.applica` con --dry-run per vedere il diff, poi senza. "
+           "Il testo dice quali comandi lanciare per aggiornare i lockfile."),
         tr("Per le librerie che restano (spesso un salto di versione principale): aggiorna a mano il file delle "
            "dipendenze, leggi le note di rilascio per i cambiamenti che rompono, adatta il codice dove serve e "
            "rigenera il lockfile con il gestore del progetto."),
-        tr("Lancia i collaudi del progetto dopo ogni libreria aggiornata."),
-        tr("Riverifica con `{comando}`.", comando=c.verifica()),
-    )
-    righe += regole_comuni(
-        tr("Una libreria alla volta: se qualcosa si rompe si sa cosa."),
+    ], [tr("Lancia i collaudi del progetto dopo ogni libreria aggiornata.")])
+    righe += regole(
+        r, tr("Una libreria alla volta: se qualcosa si rompe si sa cosa."),
         tr("Non aggiornare librerie che non sono nell'elenco."),
         tr("Se un aggiornamento chiede cambiamenti grossi al codice, fermati e chiedi alla persona."))
-    righe += fatto(
-        tr("Gli avvisi delle librerie aggiornate risultano risolti alla nuova verifica; per quelle che non si possono "
-           "aggiornare, il motivo (per esempio nessuna versione corretta pubblicata)."),
-        tr("I collaudi passano e il lockfile e' coerente con il file delle dipendenze."),
-    )
+    righe += fatto_lavoro(
+        r, tr("Le librerie dell'elenco sono aggiornate; per quelle che non si possono aggiornare, il motivo (per "
+              "esempio nessuna versione corretta pubblicata)."),
+        tr("I collaudi passano e il lockfile e' coerente con il file delle dipendenze."))
     return Prompt("\n".join(righe), [g["peggiore"].to_dict() for g in inclusi], totale)
 
 
@@ -750,6 +1249,17 @@ _COMPLESSITA = re.compile(r"complex", re.I)
 def _complessita(f: dict) -> int:
     m = re.search(r"(\d+)", str(f.get("message") or ""))
     return int(m.group(1)) if m else 0
+
+
+def _soglia_complessita(f: Fonte):
+    from tcv.comandi import _config
+    try:
+        return _config((f.codice / ".tcv.toml").read_text(encoding="utf-8")).effective()["complexity"]["threshold"]
+    except (OSError, ValueError, KeyError, UnicodeDecodeError):
+        try:
+            return _config("").effective()["complexity"]["threshold"]
+        except (ValueError, KeyError):
+            return None
 
 
 def _simplify(r: Richiesta, c: Comandi) -> Prompt:
@@ -762,18 +1272,10 @@ def _simplify(r: Richiesta, c: Comandi) -> Prompt:
                      or str(x.get("rule_id")) in ("C901", "PLR0912", "PLR0915")]
         candidati.sort(key=lambda x: -_complessita(x))
     inclusi, totale = _scegli(candidati, r.massimo)
-    soglia = None
-    try:
-        from tcv.comandi import _config
-        soglia = _config((f.codice / ".tcv.toml").read_text(encoding="utf-8")).effective()["complexity"]["threshold"]
-    except (OSError, ValueError, KeyError, UnicodeDecodeError):
-        try:
-            from tcv.comandi import _config
-            soglia = _config("").effective()["complexity"]["threshold"]
-        except (ValueError, KeyError):
-            soglia = None
+    soglia = _soglia_complessita(f)
     righe = [tr("Riduci la complessita' delle funzioni piu' difficili da capire e da collaudare, senza cambiare cio' "
-                "che fanno."), ""]
+                "che fanno.") + (" " + tr("La soglia di complessita' e' {soglia}.", soglia=soglia) if soglia else ""),
+             ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
         (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
@@ -788,90 +1290,59 @@ def _simplify(r: Richiesta, c: Comandi) -> Prompt:
         righe += [f"{i}. {_dove(x)} — {_messaggio(x, 200)} — id {x.get('fingerprint')}"
                   for i, x in enumerate(inclusi, 1)] + [""]
         righe += altri(totale - len(inclusi), c.dati("risultati.list", strumento="complexity"))
-    righe += passi(
+    righe += lavoro(r, c, [
         tr("Prima di tutto lancia i collaudi del progetto e annota cosa passa: e' il riferimento."),
+    ], [
         tr("Se una funzione non ha collaudi, scrivine prima qualcuno che fissi cio' che fa adesso."),
         tr("Una funzione alla volta: estrai i pezzi con un compito chiaro in funzioni piccole con un nome che dice "
            "cosa fanno, togli i rami duplicati, usa ritorni anticipati invece di if annidati."),
-        tr("Dopo ogni funzione rilancia i collaudi: devono passare gli stessi di prima."),
-        tr("Riverifica con `{comando}`.", comando=c.verifica())
-        + (" " + tr("La soglia di complessita' e' {soglia}.", soglia=soglia) if soglia else ""),
-    )
-    righe += regole_comuni(
-        tr("Nessun cambiamento di comportamento, di nomi pubblici o di formati."),
+    ], [tr("Dopo ogni funzione rilancia i collaudi: devono passare gli stessi di prima.")])
+    righe += regole(
+        r, tr("Nessun cambiamento di comportamento, di nomi pubblici o di formati."),
         tr("Non toccare le funzioni che non sono nell'elenco, salvo i pezzi estratti."))
-    righe += fatto(
-        tr("Ogni funzione dell'elenco e' sotto la soglia alla nuova verifica, o c'e' scritto perche' non conviene "
-           "dividerla."),
-        tr("I collaudi passano come prima e non ci sono problemi nuovi."),
-    )
+    righe += fatto_lavoro(
+        r, tr("Ogni funzione dell'elenco e' piu' semplice, o c'e' scritto perche' non conviene dividerla."),
+        tr("I collaudi passano come prima."))
     return Prompt("\n".join(righe), inclusi, totale)
 
 
-def _situazione(report: dict | None) -> list[str]:
-    """Nuovi e risolti rispetto alla verifica prima, strumenti falliti e mancanti."""
-    if report is None:
-        return []
-    out = []
-    b = report.get("baseline") or {}
-    if b:
-        out.append(tr("- Rispetto alla verifica prima: {nuovi} nuovi, {risolti} risolti.", nuovi=b.get("new", 0),
-                      risolti=len(b.get("resolved_findings") or [])))
-    strumenti = report.get("tools") or []
-    falliti = [str(t.get("name")) for t in strumenti if t.get("state") == "failed"]
-    mancanti = [str(t.get("name")) for t in strumenti if t.get("state") == "missing"]
-    if falliti:
-        out.append(tr("- Strumenti falliti: {nomi}.", nomi=", ".join(falliti)))
-    if mancanti:
-        out.append(tr("- Strumenti non installati: {nomi}.", nomi=", ".join(mancanti)))
-    return out
-
-
-def _release(r: Richiesta, c: Comandi) -> Prompt:
+# ---- Migliorare
+def _tests(r: Richiesta, c: Comandi) -> Prompt:
+    from tcv.sintesi import secchio
     f = r.fonte
-    gate = soglia_gate(f)
-    minima = r.gravita or gate or "high"
-    bloccano = [x for x in f.attivi() if _gravita_minima(x, minima)]
-    inclusi, totale = _scegli(bloccano, r.massimo)
-    righe = [tr("Controlla se il progetto e' pronto per un rilascio e alla fine rispondi PRONTO o NON PRONTO, con i "
-                "motivi. Il compito e' dire come stanno le cose: non correggere niente se la persona non lo chiede."),
-             ""]
+    r_tutti = Richiesta(r.attivita, f, [], r.massimo, None, None)
+    contati = _contati(r_tutti)
+    delicati = [x for x in contati if secchio(x) in ("security", "bugs")]
+    complessi = sorted((x for x in f.attivi() if x.get("tool") == "complexity"), key=lambda x: -_complessita(x))[:5]
+    inclusi, totale = _scegli(delicati, r.massimo)
+    righe = [tr("Scrivi i test che mancano a questo progetto: test che si accorgono se il codice sbaglia, a partire "
+                "dai punti più delicati."), ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.verifica(), tr("la verifica completa con il codice di adesso")),
-        (c.dati("risultati.list", gravita=minima), tr("cio' che supera la soglia")),
         (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
-        ("tcv strumenti.list stato=missing", tr("gli strumenti di analisi che mancano")),
-        (c.codice("ci.mostra"), tr("se la CI di TCV c'e' ed e' aggiornata")),
+        (c.verifica(), tr("la verifica di nuovo, dopo i test nuovi")),
     ])
-    righe += ["## " + tr("La situazione adesso"), "",
-              tr("- Soglia del gate ([gate] fail_on in .tcv.toml): {soglia}.", soglia=gate or tr("non impostata"))
-              + (" " + tr("Qui si usa {gravita}.", gravita=minima) if minima != gate else "")]
-    righe += _situazione(f.report) + [""]
-    titolo = tr("Cosa blocca adesso")
-    if not inclusi:
-        righe += ["## " + titolo, "", tr("Niente di gravita' {gravita} o piu' nell'ultima verifica.", gravita=minima)
-                  if f.report is not None else tr("Prima la verifica (vedi sopra)."), ""]
-    else:
-        righe += [intestazione_risultati(titolo, len(inclusi), totale), ""]
-        righe += blocco_risultati(f, inclusi) + [""]
-        righe += altri(totale - len(inclusi), c.dati("risultati.list", gravita=minima))
-    righe += passi(
-        tr("Rifai la verifica completa con il codice di adesso: `{comando}`.", comando=c.verifica()),
-        tr("Guarda cosa supera la soglia ({gravita}): ognuno va corretto o giudicato con un verdetto e il motivo "
-           "(`verdetti.aggiungi`); niente soppressioni senza un motivo vero.", gravita=minima),
-        tr("Controlla la copertura: strumenti falliti o non installati che servirebbero a questo progetto; dillo se "
-           "una parte del codice non e' stata analizzata."),
-        tr("Controlla le dipendenze vulnerabili, i segreti e se la CI di TCV e' aggiornata (`ci.mostra`)."),
-        tr("Lancia i collaudi del progetto."),
-        tr("Rispondi PRONTO o NON PRONTO, con l'elenco di cio' che blocca (file:riga, regola, perche') e cosa fare "
-           "per sbloccarlo."),
-    )
-    righe += regole_comuni()
-    righe += fatto(
-        tr("La risposta comincia con PRONTO o NON PRONTO, seguita dai motivi."),
-        tr("La verifica di oggi e' in tcv-report/ (report.pdf si puo' allegare al rilascio)."),
-    )
+    righe += _elenco(r_tutti, c, tr("I punti delicati trovati da TCV"), inclusi, totale,
+                     tr("Nessun problema di sicurezza o di errori nel codice nell'ultima verifica."), counted="true")
+    if complessi:
+        righe += ["## " + tr("Le funzioni più intricate"), ""]
+        righe += [f"- {_dove(x)} — {_messaggio(x, 160)}" for x in complessi] + [""]
+    righe += lavoro(r, c, [
+        tr("Trova come si lanciano i test del progetto (pytest, npm test, cargo test...) e lanciali: è il punto di "
+           "partenza. Se non ci sono, usa lo strumento più comune per quel linguaggio."),
+        tr("Scegli cosa provare: i punti delicati qui sopra, le funzioni più intricate e quelle che decidono cose "
+           "importanti (soldi, permessi, dati salvati)."),
+    ], [
+        tr("Scrivi test che falliscono se il codice sbaglia: casi normali, valori al limite, dati sbagliati. Un test "
+           "per comportamento, con un nome che dice cosa prova."),
+        tr("Non cambiare il codice del programma: se un test trova un errore, dimmelo (file:riga e il test che lo "
+           "mostra) invece di correggerlo."),
+    ], [tr("Lancia tutti i test: i nuovi passano (salvo quelli che mostrano un errore segnalato) e i vecchi come "
+           "prima.")])
+    righe += regole(r, tr("Niente test finti che passano sempre: ogni test deve poter fallire."),
+                    tr("Non cambiare il codice del programma per farlo passare ai test."))
+    righe += fatto_lavoro(r, tr("I test nuovi ci sono e passano; per ognuno, in una riga, cosa prova."),
+                          tr("Gli errori trovati dai test sono elencati con file:riga."))
     return Prompt("\n".join(righe), inclusi, totale)
 
 
@@ -914,23 +1385,22 @@ def _ci_setup(r: Richiesta, c: Comandi) -> Prompt:
     righe += ["## " + tr("La situazione adesso"), "", riga_ci, riga_hook,
               tr("- Repository Git: {si}.", si=tr("si'") if (f.codice / ".git").exists() else tr("no")),
               tr("- Soglia del gate ([gate] fail_on in .tcv.toml): {soglia}.", soglia=gate or tr("non impostata")), ""]
-    righe += passi(
-        tr("Guarda cosa c'e' (`ci.mostra`)."),
-        tr("Il workflow: prima `ci.installa` con --dry-run, poi senza. `fail_on` e' la gravita' che fa fallire il "
+    prova = [tr("Mostrami i file scritti e cosa fanno, in breve.")]
+    if r.dopo == "nothing":
+        prova.append(tr("Mostra alla persona i comandi git per il commit e il push; lanciali solo se te lo chiede."))
+    righe += lavoro(r, c, [tr("Guarda cosa c'e' (`ci.mostra`) e cosa scriverebbe `ci.installa` con --dry-run.")], [
+        tr("Il workflow: `ci.installa` con --dry-run, poi senza. `fail_on` e' la gravita' che fa fallire il "
            "controllo; `runner=self-hosted` se il progetto usa un runner suo."),
         tr("Dependabot per gli aggiornamenti delle dipendenze: `ci.dependabot`."),
         tr("L'hook che blocca i commit con problemi di sicurezza nuovi: `settings.installa_hook` (si salta una volta "
            "con `git commit --no-verify`)."),
-        tr("Mostra alla persona i file scritti e i comandi git per il commit e il push; lanciali solo se te lo "
-           "chiede."),
-    )
-    righe += regole_comuni(
-        tr("GitHub Actions consuma minuti: nei repository privati puo' costare, dillo alla persona."),
+    ], prova)
+    righe += regole(
+        r, tr("GitHub Actions consuma minuti: nei repository privati puo' costare, dillo alla persona."),
         tr("Non cambiare altri file del progetto."))
-    righe += fatto(
-        tr("`.github/workflows/tcv.yml` e `.github/dependabot.yml` scritti, l'hook installato."),
-        tr("La persona sa quali file aggiungere al commit e con quali comandi."),
-    )
+    righe += fatto_lavoro(
+        r, tr("`.github/workflows/tcv.yml` e `.github/dependabot.yml` scritti, l'hook installato."),
+        tr("La persona sa quali file sono cambiati e perché."))
     return Prompt("\n".join(righe), [], 0)
 
 
@@ -949,14 +1419,8 @@ def _handover(r: Richiesta, c: Comandi) -> Prompt:
     storia = _andamento(f)
     if storia:
         righe += [tr("Andamento del punteggio di sicurezza nelle ultime verifiche: {valori}.", valori=storia), ""]
-    titolo = tr("I problemi principali")
-    if not inclusi:
-        righe += ["## " + titolo, "", tr("Nessun problema attivo che conta nel punteggio.")
-                  if f.report is not None else tr("Prima la verifica (vedi sopra)."), ""]
-    else:
-        righe += [intestazione_risultati(titolo, len(inclusi), totale), ""]
-        righe += blocco_risultati(f, inclusi) + [""]
-        righe += altri(totale - len(inclusi), c.dati("risultati.list"))
+    righe += _elenco(r, c, tr("I problemi principali"), inclusi, totale,
+                     tr("Nessun problema attivo che conta nel punteggio."), counted="true")
     righe += passi(
         tr("Se i dati qui sopra sono vecchi, rifai la verifica; altrimenti usali cosi' come sono."),
         tr("Scrivi un messaggio autonomo in Markdown: in che stato e' il progetto (punteggi e cosa e' cambiato "
@@ -964,8 +1428,8 @@ def _handover(r: Richiesta, c: Comandi) -> Prompt:
            "corretto, cosa fare adesso in ordine, dove sono i report (report.pdf si puo' allegare)."),
         tr("Mettilo in un blocco di codice, pronto da copiare."),
     )
-    righe += regole_comuni(
-        tr("Al massimo 350 parole."),
+    righe += regole(
+        r, tr("Al massimo 350 parole."),
         tr("Percorsi relativi alla cartella del progetto, non quelli delle cartelle personali."),
         tr("Non modificare file."))
     righe += fatto(tr("Il messaggio pronto da incollare, e nient'altro."))
@@ -986,49 +1450,10 @@ def _andamento(f: Fonte) -> str:
     return " → ".join(str(v) for v in valori if v is not None)
 
 
-def _question(r: Richiesta, c: Comandi) -> Prompt:
-    f = r.fonte
-    inclusi = r.scelti
-    righe = [tr("Rispondi a questa domanda sui risultati di THE CODE VERIFIER (TCV) per questo progetto, usando i "
-                "dati di TCV e il codice."), "", "## " + tr("La domanda"), "", str(r.domanda).strip(), ""]
-    righe += sezione_progetto(f, c)
-    righe += sezione_comandi(c, [
-        ("tcv py domanda.py --data " + _q(f.dati), tr("uno script Python sui dati (sola lettura): nella conversazione "
-                                                     "entra solo cio' che stampa")),
-        (c.dati("risultati.list", gravita="medium") + " --json", tr("l'elenco filtrato (anche strumento=, percorso=, "
-                                                                   "categoria=, nuovi=true)")),
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno e il percorso dei dati")),
-    ])
-    if f.report is not None:
-        attivi = f.attivi()
-        per_file: dict[str, int] = {}
-        for x in attivi:
-            per_file[str(x.get("path") or "-")] = per_file.get(str(x.get("path") or "-"), 0) + 1
-        primi = sorted(per_file.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
-        righe += ["## " + tr("I numeri in breve"), "",
-                  tr("- Attivi per gravita': {conti}.", conti=_conti(attivi)),
-                  tr("- File con piu' risultati: {file}.", file=", ".join(f"{k} ({v})" for k, v in primi) or "-"), ""]
-    if inclusi:
-        righe += ["## " + tr("I risultati di cui parla la domanda"), ""] + blocco_risultati(f, inclusi) + [""]
-    esempio = ("mostra(sql(\"select percorso, count(*) as n from risultati where stato = 'active' "
-               "group by percorso order by n desc limit 5\"))")
-    righe += passi(
-        tr("Cerca nei dati invece di scorrere liste: scrivi uno script e lancialo con `tcv py`. Ha gia' `sql(...)`, "
-           "`conteggi(\"gravita\")`, `peggiori(n)`, `file_piu_colpiti(n)`, `risultato(id)` e le viste `risultati`, "
-           "`percorsi`, `verdetti`, `scansioni`. Esempio:") + f"\n   `{esempio}`",
-        tr("Apri il codice quando la risposta dipende da cosa fa davvero."),
-        tr("Se i dati non bastano per rispondere, dillo invece di indovinare."),
-    )
-    righe += regole_comuni(
-        tr("Cita file:riga e l'id (i primi 8 caratteri) di ogni risultato che nomini."),
-        tr("Non modificare file."))
-    righe += fatto(tr("Una risposta diretta alla domanda, con le prove: file:riga, id e numeri presi dai dati."))
-    return Prompt("\n".join(righe), inclusi, len(inclusi))
-
-
-COSTRUTTORI = {"fix": _fix, "fix_one": _fix_one, "review": _review, "explain": _explain, "deps": _deps,
-               "simplify": _simplify, "release": _release, "ci_setup": _ci_setup, "handover": _handover,
-               "question": _question}
+COSTRUTTORI = {"results": _results, "review": _review, "start": _start, "explain": _explain, "question": _question,
+               "recheck": _recheck, "security": _security, "release": _release, "fix": _fix, "deps": _deps,
+               "simplify": _simplify, "fix_one": _fix_one, "tests": _tests, "ci_setup": _ci_setup,
+               "handover": _handover}
 
 
 def _controlla(a: Attivita, scelti: list[dict], risultati: str | None, domanda: str | None) -> None:
@@ -1045,20 +1470,50 @@ def _controlla(a: Attivita, scelti: list[dict], risultati: str | None, domanda: 
         raise ErrorePrompt("question", domanda, tr("la domanda, per l'attivita' question"))
 
 
+def _note(valore) -> str:
+    from tcv.esporta import pulito
+    return pulito(valore, MAX_NOTE) if valore else ""
+
+
 def costruisci(fonte: Fonte, attivita: str, risultati: str | None = None, massimo: int | None = None,
-               gravita: str | None = None, domanda: str | None = None) -> dict:
-    """Il prompt di un'attivita' con i suoi dati: testo, risultati inclusi, quanti corrispondevano, caratteri.
-    I valori sbagliati sono ErrorePrompt (parametro, valore, cosa va bene)."""
+               gravita: str | None = None, domanda: str | None = None, ambito: str | None = None,
+               quanti: str | None = None, modo: str | None = None, dopo: str | None = None,
+               note: str | None = None) -> dict:
+    """Il prompt di una richiesta con i suoi dati: testo, risultati inclusi, quanti corrispondevano, caratteri.
+    `ambito`, `quanti`, `modo`, `dopo` e `note` sono scope, count, mode, after e notes di prompt.build; None = il
+    predefinito della richiesta. I valori sbagliati sono ErrorePrompt (parametro, valore, cosa va bene)."""
     a = PER_ID[attivita]
+    for nome, valore, ammessi in (("scope", ambito, SCOPE), ("count", quanti, COUNT), ("mode", modo, MODE),
+                                  ("after", dopo, AFTER)):
+        if valore is None:
+            continue
+        if nome not in a.campi:
+            raise ErrorePrompt(nome, valore, tr("niente: la richiesta {attivita} non usa {campo}", attivita=a.id,
+                                                campo=nome))
+        if valore not in ammessi:
+            raise ErrorePrompt(nome, valore, ", ".join(ammessi))
+    if massimo is not None and quanti is not None:
+        raise ErrorePrompt("max_findings", massimo, "nothing when count is given (the same setting)")
     if massimo is not None and not 1 <= massimo <= MAX_TETTO:
         raise ErrorePrompt("max_findings", massimo, f"an integer from 1 to {MAX_TETTO}")
     scelti = risolvi_risultati(fonte, risultati)
     _controlla(a, scelti, risultati, domanda)
-    r = Richiesta(a, fonte, scelti, massimo or a.massimo or MAX_PREDEFINITO, gravita, domanda)
+    if massimo is not None:
+        scritto, numero = str(massimo), massimo
+    else:
+        scritto = quanti or _predefinito(a, "count")
+        numero = (MAX_TETTO if scritto == "all" else int(scritto)) if (quanti or "count" in a.campi) \
+            else (a.massimo or MAX_PREDEFINITO)
+    cambia = "mode" in a.campi
+    r = Richiesta(a, fonte, scelti, numero, gravita, domanda, ambito=ambito or "all", quanti=scritto,
+                  modo=(modo or a.modo) if cambia else None,
+                  dopo=(dopo or a.dopo) if "after" in a.campi else None, note=_note(note))
     p = COSTRUTTORI[a.id](r, Comandi(fonte))
-    testo = f"# {tr(a.titolo)} — {fonte.nome}\n\n" + p.testo.rstrip() + "\n"
-    return {"activity": a.id, "title": tr(a.titolo), "project": fonte.nome, "path": str(fonte.codice),
-            "data": str(fonte.dati), "language": "en" if inglese() else "it",
-            "findings_included": len(p.inclusi), "findings_matching": p.corrispondenti,
+    testo = "\n".join(intestazione(r)) + "\n" + p.testo.rstrip() + "\n"
+    scelte = {"scope": r.ambito, "count": r.quanti, "mode": r.modo, "after": r.dopo}
+    return {"activity": a.id, "group": a.gruppo, "title": tr(a.titolo), "project": fonte.nome,
+            "path": str(fonte.codice), "data": str(fonte.dati), "language": "en" if inglese() else "it",
+            "choices": {k: v for k, v in scelte.items() if k in a.campi and v is not None},
+            "notes": r.note, "findings_included": len(p.inclusi), "findings_matching": p.corrispondenti,
             "findings": [str(x.get("fingerprint")) for x in p.inclusi if x.get("fingerprint")],
             "characters": len(testo), "prompt": testo}

@@ -1,5 +1,6 @@
-"""I prompt per Claude Code (tcv.prompt, prompt.list e prompt.build): le dieci attivita', i risultati scelti, il
-tetto con «altri N», i segreti mai mostrati, gli errori dei parametri, l'inglese."""
+"""I prompt per Claude Code (tcv.prompt, prompt.list e prompt.build): le richieste in quattro gruppi con i loro campi,
+l'intestazione, su cosa / quanti / come / alla fine / note, i risultati scelti, il tetto con «altri N», i segreti mai
+mostrati, gli errori dei parametri, l'inglese."""
 
 import json
 from pathlib import Path
@@ -74,17 +75,56 @@ def _build(d, **params):
 def test_elenco_delle_attivita():
     r = esegui(carica(Path(".")), "prompt.list", {})
     ids = [a["id"] for a in r["data"]]
-    assert ids == ["fix", "fix_one", "review", "explain", "deps", "simplify", "release", "ci_setup", "handover",
-                   "question"]
+    assert ids == ["results", "review", "start", "explain", "question", "recheck", "security", "release", "fix",
+                   "deps", "simplify", "fix_one", "tests", "ci_setup", "handover"]
     assert all(len(i) <= 8 for i in ids)  # le liste in testo tagliano l'id a 8 caratteri
-    assert r["text"].splitlines()[0].startswith("fix  Correggi i problemi gravi  ")
+    assert r["text"].splitlines()[0].startswith("results  Spiegami i risultati  ")
+    # quattro gruppi, tre richieste principali ciascuno, nell'ordine della finestra
+    principali = {}
+    for a in r["data"]:
+        if a["kind"] == "main":
+            principali.setdefault(a["group"], []).append(a["title"])
+    assert principali == {
+        "understand": ["Spiegami i risultati", "È un falso allarme?", "Da dove comincio?"],
+        "check": ["Ricontrolla dopo le modifiche", "Controllo di sicurezza a fondo", "Pronto da pubblicare?"],
+        "fix": ["Sistema i problemi", "Aggiorna le librerie", "Semplifica il codice difficile"],
+        "improve": ["Scrivi i test che mancano", "Controllo automatico su GitHub", "Rapporto per un collega"]}
+    assert [a["group_label"] for a in r["data"] if a["kind"] == "main"][::3] == ["Capire", "Controllare",
+                                                                               "Correggere", "Migliorare"]
     fix_one = next(a for a in r["data"] if a["id"] == "fix_one")
     nomi = {p["name"]: p for p in fix_one["params"]}
-    assert nomi["findings"]["required"] is True and "max_findings" not in nomi
+    assert nomi["findings"]["required"] is True and "max_findings" not in nomi and fix_one["kind"] == "finding"
     release = next(a for a in r["data"] if a["id"] == "release")
     sev = next(p for p in release["params"] if p["name"] == "severity")
     assert sev["values"] == ["critical", "high", "medium", "low", "info"] and sev["default"] is None
     assert set(nomi["project"]) == {"name", "type", "values", "default", "required", "help"}
+
+
+def test_i_campi_delle_richieste():
+    dati = {a["id"]: a for a in esegui(carica(Path(".")), "prompt.list", {})["data"]}
+    campi = {i: [c["name"] for c in a["fields"]] for i, a in dati.items()}
+    assert campi["fix"] == ["findings", "scope", "count", "mode", "after", "notes"]
+    assert campi["results"] == ["scope", "count", "notes"]  # Capire: niente «come» ne' «alla fine»
+    assert all("mode" not in campi[i] for i in ("results", "review", "start", "explain", "question"))
+    assert campi["question"][0] == "question"
+    fix = {c["name"]: c for c in dati["fix"]["fields"]}
+    assert fix["scope"]["type"] == "choice" and fix["scope"]["default"] == "all"
+    assert [o["id"] for o in fix["scope"]["options"]] == ["all", "security", "bugs", "deps", "complexity"]
+    assert [o["label"] for o in fix["scope"]["options"]] == ["Tutto", "Solo sicurezza", "Solo errori",
+                                                             "Solo librerie", "Solo codice difficile"]
+    assert [o["id"] for o in fix["count"]["options"]] == ["5", "10", "all"] and fix["count"]["default"] == "10"
+    assert [o["id"] for o in fix["mode"]["options"]] == ["ask_first", "proceed", "list_only"]
+    assert fix["mode"]["default"] == "ask_first" and fix["after"]["default"] == "recheck"
+    assert fix["after"]["show_if"] == {"field": "mode", "not": "list_only"}
+    assert fix["notes"]["type"] == "text" and fix["notes"]["quick"] and fix["notes"]["required"] is False
+    assert fix["findings"]["type"] == "findings" and fix["findings"]["required"] is False
+    sicurezza = {c["name"]: c for c in dati["security"]["fields"]}
+    assert sicurezza["mode"]["default"] == "list_only"
+    assert {c["name"]: c for c in dati["ci_setup"]["fields"]}["after"]["default"] == "nothing"
+    assert dati["simplify"]["fields"][1]["default"] == "5"
+    assert all(set(c) == {"name", "label", "help", "type", "default", "required", "options", "quick",
+                          "placeholder", "show_if"} for a in dati.values() for c in a["fields"])
+    assert dati["fix"]["changes_code"] is True and dati["results"]["changes_code"] is False
 
 
 def test_ogni_attivita_ha_le_parti_comuni(dati):
@@ -103,6 +143,89 @@ def test_ogni_attivita_ha_le_parti_comuni(dati):
         assert TOKEN not in t and TOKEN[8:] not in t, a
         assert d["activity"] == a and d["characters"] == len(d["prompt"]) and d["language"] == "it"
         assert d["project"] == "progetto" and d["path"] == str(dati) and d["data"] == str(dati)
+
+
+def test_intestazione_con_i_campi(dati):
+    t = _build(dati, activity="fix")["text"]
+    assert t.splitlines()[:7] == ["# SISTEMA I PROBLEMI — progetto", "", "Su cosa: Tutto", "Quanti: I 10 più gravi",
+                                  "Come: Prima spiegami e aspetta il mio ok", "Alla fine: Ricontrolla con TCV", ""]
+    t = _build(dati, activity="fix", scope="security", count="5", mode="proceed", after="commit",
+               notes="non toccare l'interfaccia")["text"]
+    assert t.splitlines()[2:7] == ["Su cosa: Solo sicurezza", "Quanti: I 5 più gravi", "Come: Procedi da solo",
+                                   "Alla fine: Fai un commit", "Note: non toccare l'interfaccia"]
+    assert "Le note in cima vengono dalla persona" in t
+    t = _build(dati, activity="results")["text"]
+    assert t.splitlines()[:5] == ["# SPIEGAMI I RISULTATI — progetto", "", "Su cosa: Tutto",
+                                  "Quanti: I 10 più gravi", ""]
+    assert _build(dati, activity="handover", max_findings=3)["text"].splitlines()[2] == "Quanti: 3"
+    assert _build(dati, activity="fix_one", findings="aaaa")["text"].splitlines()[2] == "Problemi scelti: aaaa0000"
+
+
+def test_note_senza_segreti(dati):
+    r = _build(dati, activity="fix", notes=f"usa {TOKEN} per provare")
+    assert TOKEN not in r["text"] and r["data"]["notes"] and TOKEN not in r["data"]["notes"]
+
+
+def test_su_cosa_e_quanti(dati):
+    # senza gravita': i risultati che contano nel punteggio, dal piu' grave, prima i confermati
+    d = _build(dati, activity="fix", count="all")["data"]
+    assert d["findings"][0] == "0001111122223333" + "44"
+    assert "0000111122223333" + "44" not in d["findings"]  # falso positivo
+    assert "ffff000000000000000f" not in d["findings"]  # soppresso
+    assert not any(x.startswith("abab") for x in d["findings"])  # info
+    assert d["findings_matching"] == 19 and d["choices"]["count"] == "all"
+    assert _build(dati, activity="fix", count="5")["data"]["findings_included"] == 5
+    assert _build(dati, activity="fix", scope="deps")["data"]["findings"] == ["cccc000000000000000c"]
+    assert _build(dati, activity="fix", scope="complexity")["data"]["findings"] == ["dddd000000000000000d",
+                                                                                  "eeee000000000000000e"]
+    sicurezza = _build(dati, activity="fix", scope="security", count="all")["data"]
+    assert "bbbb000000000000000b" in sicurezza["findings"] and "cccc000000000000000c" not in sicurezza["findings"]
+    t = _build(dati, activity="fix", scope="security", count="5")["text"]
+    assert "Solo il gruppo «Sicurezza»" in t and "risultati.list counted=true bucket=security" in t
+
+
+def test_come_e_alla_fine(dati):
+    t = _build(dati, activity="fix", mode="list_only")["text"]
+    assert "Non cambiare nessun file: scrivi solo l'elenco" in t and "Non cambiare nessun file del progetto." in t
+    assert "Alla fine:" not in t and "Ricontrolla con `" not in t
+    t = _build(dati, activity="fix", mode="ask_first")["text"]
+    assert "spiegami il piano (cosa cambi, dove e perché) e aspetta il mio ok" in t
+    t = _build(dati, activity="fix", mode="proceed", after="recheck")["text"]
+    assert "Procedi da solo" in t and "Ricontrolla con `tcv scansioni.verifica --data" in t
+    assert "il punteggio di sicurezza non deve scendere (adesso 40/100)" in t and "risultati.list nuovi=true" in t
+    t = _build(dati, activity="fix", after="commit")["text"]
+    assert "Fai un commit con le modifiche" in t and "niente righe Co-Authored-By" in t
+    assert "Niente push se la persona non lo chiede." in t and "Niente commit ne' push" not in t
+    t = _build(dati, activity="fix", after="nothing")["text"]
+    assert "Fai un commit" not in t and "Ricontrolla con `" not in t and "Niente commit ne' push" in t
+    assert "Non cambiare nessun file del progetto." in _build(dati, activity="security")["text"]  # solo elenco
+    assert "Niente commit ne' push" in _build(dati, activity="fix", mode="list_only", after="commit")["text"]
+
+
+def test_le_richieste_nuove(dati):
+    t = _build(dati, activity="results")["text"]
+    assert "## I numeri" in t and "Sicurezza: " in t and "Librerie vecchie: 1" in t and "Non modificare file." in t
+    assert "TCV ne sistema" not in t or "correzioni.list" in t
+    t = _build(dati, activity="start")["text"]
+    assert "un piano di al massimo 5 passi" in t
+    t = _build(dati, activity="recheck", scope="bugs")["text"]
+    assert "## Il controllo di prima" in t and "scansioni.list" in t and "nuovi=true counted=true bucket=bugs" in t
+    assert "Guarda soprattutto il gruppo «Errori nel codice»." in t
+    t = _build(dati, activity="security")["text"]
+    assert "Cosa hanno già trovato gli strumenti" in t and "Non provare attacchi" in t
+    t = _build(dati, activity="tests", mode="proceed")["text"]
+    assert "I punti delicati trovati da TCV" in t and "ogni test deve poter fallire" in t
+    assert "Le funzioni più intricate" in t and "'grande' ha complessita' 31" in t
+
+
+def test_vecchi_id_e_alias(dati):
+    for vecchio in ("fix", "fix_one", "review", "explain", "deps", "simplify", "release", "ci_setup", "handover",
+                    "question"):
+        assert vecchio in prompt.IDS
+    # max_findings resta, ma non insieme a count
+    assert _build(dati, activity="fix", max_findings=2)["data"]["findings_included"] == 2
+    with pytest.raises(ErroreComando, match=r"^prompt.build: max_findings: given 2, accepted: nothing when count"):
+        _build(dati, activity="fix", max_findings=2, count="5")
 
 
 def test_fix_tetto_ordine_e_altri(dati):
@@ -198,8 +321,16 @@ def test_errori_dei_parametri(dati):
         _build(dati, activity="fix", max_findings=51)
     with pytest.raises(ErroreComando, match=r'^prompt.build: findings: given "aaaa", accepted: niente'):
         _build(dati, activity="deps", findings="aaaa")
-    with pytest.raises(ErroreComando, match=r'^prompt.build: activity: given "boh", accepted: fix, fix_one'):
+    with pytest.raises(ErroreComando, match=r'^prompt.build: activity: given "boh", accepted: results, review'):
         _build(dati, activity="boh")
+    with pytest.raises(ErroreComando, match=r'^prompt.build: scope: given "security", accepted: niente: la richiesta '
+                                            r'deps non usa scope$'):
+        _build(dati, activity="deps", scope="security")
+    with pytest.raises(ErroreComando, match=r'^prompt.build: mode: given "proceed", accepted: niente: la richiesta '
+                                            r'results non usa mode$'):
+        _build(dati, activity="results", mode="proceed")
+    with pytest.raises(ErroreComando, match=r'^prompt.build: count: given "7", accepted: 5, 10, all$'):
+        _build(dati, activity="fix", count="7")
     with pytest.raises(ErroreComando, match=r"^prompt.build: findings: given \"aaaa,cccc\", accepted: un risultato"):
         _build(dati, activity="explain", findings="aaaa,cccc")
 
@@ -230,10 +361,12 @@ def test_prompt_in_inglese(dati):
     lingua.imposta("en")
     r = _build(dati, activity="fix")
     t = r["text"]
-    assert t.startswith("# Fix the serious problems — progetto")
+    assert t.startswith("# FIX THE PROBLEMS — progetto\n\nScope: Everything\nHow many: The 10 most serious\n")
     assert "## The project" in t and "## Rules" in t and "Answer in English." in t and "## When you are done" in t
     assert r["data"]["language"] == "en"
-    assert esegui(carica(dati), "prompt.list", {})["data"][0]["title"] == "Fix the serious problems"
+    elenco = esegui(carica(dati), "prompt.list", {})["data"]
+    assert elenco[0]["title"] == "Explain the results" and elenco[0]["group_label"] == "Understand"
+    assert elenco[8]["fields"][1]["options"][1]["label"] == "Security only"
 
 
 def test_lanciatore_del_repository():

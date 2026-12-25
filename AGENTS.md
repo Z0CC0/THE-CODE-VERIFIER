@@ -228,3 +228,8 @@ da fuori di THE COMMAND (`conformance/check.py`) trova in `conformance.json` sol
 area di TCV si crea dal terminale su una cartella vuota (i risultati nascono da una scansione). In più: i
 comandi che cambiano le impostazioni rifiutano un `.tcv.toml` che non si legge (va corretto a mano, oppure
 `settings.crea sovrascrivi=true`), invece di riscriverlo da capo.
+
+`tcv.cmd` e `tcv.sh` usano il Python di `.venv` accanto a loro, poi `TCV_PYTHON`, poi `python`; senza Python 3.11
+o più lo dicono. Non cercano programmi nella cartella corrente (TCV imposta `NoDefaultCurrentDirectoryInExePath`,
+che vale anche per gli strumenti che lancia) e avviano Python con `-P`: si possono lanciare da dentro un progetto
+non fidato. Ogni git lanciato da TCV o dai suoi strumenti ha `core.fsmonitor=false` e `core.hooksPath` vuoto.

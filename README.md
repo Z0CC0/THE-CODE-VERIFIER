@@ -26,7 +26,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 
 | Nome | Ruolo | Installazione |
 |---|---|---|
-| `opengrep` | SAST multi-linguaggio con taint tra funzioni (`--taint-intrafile`) + regole incluse. Se manca usa `semgrep` CE | [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
+| `opengrep` | SAST multi-linguaggio con taint tra funzioni (`--taint-intrafile`) + regole incluse. Se manca usa `semgrep` CE, ma `tcv setup` scarica comunque opengrep | [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
 | `pysa` | Taint analysis Python tra funzioni e file (sperimentale: non verificato, richiede configurazione manuale) | `pip install pyre-check` (Windows: solo WSL) |
 | `bandit` | SAST Python | `pip install bandit` |
 | `ruff` | Solo probabili difetti Python (non lo stile): oltre alle regole di base una cinquantina scelte famiglia per famiglia sui progetti veri (`__eq__` senza `__hash__`, rami `if`/`else` identici, `open()` senza `encoding`, `sys.exit` dimenticato in un `if`, assegnamenti a se stessi, datetime senza fuso...), ognuna con la spiegazione in italiano | `pip install ruff` |
@@ -35,7 +35,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `vulture` | Codice irraggiungibile e funzioni mai usate | `pip install vulture` |
 | `clippy` | Linter Rust, consapevole della piattaforma; in piu' i punti che mandano in crash il programma (`unwrap()`, `expect()`, `panic!`, `todo!`, `unimplemented!`), senza i casi innocui (`build.rs`, `.lock().unwrap()`, `.parse()` di una costante, `tauri::Builder`, `Regex::new` di un testo fisso) e senza il codice generato nella cartella di compilazione | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
 | `eslint` | JavaScript/TypeScript: con la configurazione ESLint del progetto; se il progetto non ne ha una (o non e' fidato), con le regole di difetti di TCV (`src/tcv/rules/eslint-difetti.mjs`: chiavi doppie, `typeof` sbagliati, `NaN` confrontato, `finally` che inghiotte gli errori, codice irraggiungibile... niente stile), anche sui file TypeScript con typescript-eslint installato da TCV (piu' sei regole di typescript-eslint che trovano difetti); con eslint-plugin-no-unsanitized, anch'esso installato da `tcv setup`, l'HTML costruito con dati non fissi in `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` | `tcv setup --only eslint` (npm in una cartella di TCV, senza script) |
-| `tsc` | TypeScript: il controllo dei tipi del compilatore con il `tsconfig.json` del progetto. Vuole le dipendenze installate (`node_modules`); se mancano non parte, oppure con `[typescript] dipendenze = "installa"` (o `TCV_TS_DIPENDENZE=installa`) TCV le installa con il gestore del lockfile senza eseguire script ne' `.pnpmfile.cjs` (mai per un progetto non fidato). Errori di moduli mancanti esclusi | `tcv setup --only tsc` (o quello del progetto) |
+| `tsc` | TypeScript: il controllo dei tipi del compilatore con il `tsconfig.json` del progetto. Vuole le dipendenze installate (`node_modules`); se mancano non parte, oppure con `[typescript] dipendenze = "installa"` (o `TCV_TS_DIPENDENZE=installa`) TCV le installa con il gestore del lockfile senza eseguire script ne' `.pnpmfile.cjs` (mai per un progetto non fidato). Errori di moduli mancanti esclusi | `tcv setup --only tsc` (o quello del progetto, mai con `--untrusted`) |
 | `jscpd` | Blocchi di codice copiati in oltre 150 linguaggi (almeno 100 token): una correzione fatta in un punto va fatta anche nell'altro. Low dalle 40 righe, info sotto | `tcv setup --only jscpd` |
 | `squawk` | Migrazioni SQL di PostgreSQL (cartelle `migrations`, `supabase/migrations`...) che bloccano il database: indici senza `CONCURRENTLY`, vincoli e chiavi esterne senza `NOT VALID`, cambi di tipo, colonne `NOT NULL` senza valore predefinito. Niente blocco se la tabella e' creata nello stesso file; le migrazioni di SQLite e MySQL si saltano | `tcv setup --only squawk` (scaricato da GitHub con l'impronta SHA-256) |
 | `lychee` | Link rotti nei file Markdown: file spostati o cancellati e ancore verso titoli che non ci sono piu'. Di default senza rete, solo i link locali; con `[links] online = true` anche gli indirizzi internet (mai con `--untrusted`) | `tcv setup --only lychee` (scaricato da GitHub con l'impronta SHA-256) |
@@ -99,7 +99,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `tests` | Esegue i test del progetto con la copertura (opzionale) | `pip install pytest coverage` nel progetto |
 | `mutazioni` | Mutation testing, solo su richiesta (`--only mutazioni` o `[mutation] enabled = true`): cambia il codice a piccoli passi e guarda se i collaudi se ne accorgono; le mutazioni sopravvissute sono righe che potrebbero essere sbagliate senza che nessun collaudo fallisca. mutmut per Python, Stryker per JavaScript/TypeScript, su una copia del progetto. Lento (`[mutation] timeout`, un'ora) | `pip install mutmut` nel progetto, o `npm i -D @stryker-mutator/core` |
 
-Gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, tests, mutazioni) sono segnati in `tcv tools` e saltati con `--untrusted`; eslint con `--untrusted` ignora la configurazione del progetto (che e' codice) e usa le regole di difetti di TCV. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
+Gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, tests, mutazioni) sono segnati in `tcv tools` e saltati con `--untrusted`; eslint con `--untrusted` ignora la configurazione del progetto (che e' codice) e usa le regole di difetti di TCV, mai l'ESLint di `node_modules` del progetto. Un pacchetto Python puo' aggiungere strumenti propri con l'entry point `tcv.tools` (plugin: installare solo quelli fidati).
 
 `tcv tools` mostra cosa e' installato e come installare il resto. `tcv setup` li installa da solo (vedi sotto). Gli strumenti non pertinenti al progetto (es. cppcheck senza file C) vengono saltati. Le stesse vulnerabilita' trovate da trivy, osv-scanner e pip-audit vengono unite in una sola voce (stesso pacchetto + stesso CVE/GHSA).
 
@@ -268,6 +268,8 @@ python -m pip install ".[scanners]"
 ```
 
 Su macOS il comando puo' chiamarsi `python3`.
+
+Senza installare niente, dalla cartella del repository: `tcv.cmd` (Windows) e `./tcv.sh` (macOS, Linux) usano il Python di `.venv` accanto a loro se c'e', poi quello di `TCV_PYTHON`, poi `python`: lo stesso ordine della finestra. Se non trovano Python 3.11 o superiore lo dicono. Non cercano mai Python (ne' altri programmi) nella cartella corrente, e lo avviano con `-P`, cosi' i moduli della cartella da cui si lancia non entrano in gioco.
 
 ### Oppure: l'immagine Docker con tutto dentro
 
@@ -816,7 +818,7 @@ Un programma che scrive i suoi risultati in SARIF o in un JSON semplice diventa 
 
 ## Estensione per VS Code
 
-La cartella `vscode/` contiene un'estensione che lancia `tcv scan` sul file salvato (o `--changed` su tutto il progetto, a comando) e mostra i risultati come avvisi nell'editor, con la gravita' e il link al report. Si costruisce con `npm ci --ignore-scripts && npm run pacchetto` dentro `vscode/` e si installa il `.vsix` da VS Code (Estensioni > ... > Installa da VSIX). In un workspace non attendibile usa sempre `--untrusted`. Dettagli e impostazioni in [vscode/README.md](vscode/README.md).
+La cartella `vscode/` contiene un'estensione che lancia `tcv scan` sul file salvato (o `--changed` su tutto il progetto, a comando) e mostra i risultati come avvisi nell'editor, con la gravita' e il link al report. Si costruisce con `npm ci --ignore-scripts && npm run pacchetto` dentro `vscode/` e si installa il `.vsix` da VS Code (Estensioni > ... > Installa da VSIX). In un workspace non attendibile usa sempre `--untrusted`. Lancia tcv da una cartella provvisoria e lo cerca solo nel PATH, mai nella cartella aperta: un `tcv.exe` messo nel progetto non parte. Dettagli e impostazioni in [vscode/README.md](vscode/README.md).
 
 ## Integrazione con GitHub e Git
 
@@ -940,11 +942,16 @@ Analizzare un progetto puo' eseguirne il codice: `cargo clippy` lancia i build s
 - `[tests]`, `[mutation]`, `[links] online`, `[dependencies] online` (niente EPSS, KEV, Scorecard e nomi simili), `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled`, `[gitleaks] online`, `[ambiente] passa` e `[trivy] immagini` vengono ignorati anche dalla configurazione fidata, e `--verifica-segreti` non fa niente: un progetto estraneo non decide cosa eseguire o cosa mandare ai servizi esterni;
 - `tcv fuzz` e `tcv api` si rifiutano di partire;
 - `tcv fix` non chiede le correzioni a clippy e usa ESLint con le regole di TCV; il modello locale resta su questo computer (`[ai] solo_locale` del progetto ignorato);
-- mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto.
+- mypy e il controllo delle licenze usano il Python di THE CODE VERIFIER, non quello dell'ambiente virtuale del progetto;
+- i programmi del progetto in `node_modules/.bin` (ESLint, tsc) non partono, neanche per chiedere la versione: si usano quelli di TCV (`tcv setup --only eslint,tsc`), altrimenti lo strumento salta e dice perche';
+- checkov non legge il `.checkov.yaml` del progetto (con `external-checks-dir` farebbe girare Python del progetto, con `skip-check` spegnerebbe controlli) e non parte dalla sua cartella;
+- pip-audit non installa niente: controlla solo le versioni esatte (`nome==versione`) in una copia dei requirements scritta da TCV, senza pip; percorsi (`./cartella`, che farebbe eseguire il suo `setup.py`), indirizzi, `-e`, `--index-url`, versioni non esatte e `-r` verso file fuori dal progetto vengono scartati e contati nella nota.
+
+Anche senza `--untrusted` TCV non esegue per sbaglio programmi o file del progetto: non cerca i programmi nella cartella corrente (su Windows imposta `NoDefaultCurrentDirectoryInExePath`, che vale anche per i programmi che lancia), ogni git lanciato da TCV o dai suoi strumenti (gitleaks, trivy, opengrep...) ha `core.fsmonitor=false` e `core.hooksPath` vuoto, cosi' il `.git/config` di un progetto scaricato non esegue niente, PSScriptAnalyzer usa sempre le impostazioni di TCV (mai `PSScriptAnalyzerSettings.psd1`, che con `CustomRulePath` caricherebbe un modulo del progetto e con `ExcludeRules` spegnerebbe regole di sicurezza) e checkov parte con `python -P` (un `yaml.py` del progetto non viene importato).
 
 ### Cache (accesa; `--no-cache` per spegnerla)
 
-La cache e' accesa per impostazione predefinita (`[cache] enabled = false` o `TCV_CACHE=0` per spegnerla). Se nessun file del progetto e' cambiato, gli strumenti locali e deterministici (bandit, ruff, shellcheck, cppcheck, pmd, spotbugs, phpstan, psalm, rubocop, brakeman, flawfinder e gli interni) riusano il risultato precedente. Trivy, Opengrep, osv-scanner e pip-audit no: i loro database e le regole cambiano da soli. La cache sta fuori dal progetto (`%LOCALAPPDATA%\THE-CODE-VERIFIER\cache` su Windows, `~/Library/Caches` su macOS, `~/.cache` su Linux), scade dopo 24 ore e non e' mai un errore: una voce rovinata conta come assente.
+La cache e' accesa per impostazione predefinita (`[cache] enabled = false` o `TCV_CACHE=0` per spegnerla). Se nessun file del progetto e' cambiato, gli strumenti locali e deterministici (bandit, ruff, shellcheck, cppcheck, pmd, spotbugs, phpstan, psalm, rubocop, brakeman, flawfinder e gli interni) riusano il risultato precedente. Trivy, Opengrep, osv-scanner e pip-audit no: i loro database e le regole cambiano da soli. Una scansione parziale (`--files`, `--changed`, `--staged`) ha voci sue per ogni elenco di file: i suoi risultati non passano mai a quella completa. La cache sta fuori dal progetto (`%LOCALAPPDATA%\THE-CODE-VERIFIER\cache` su Windows, `~/Library/Caches` su macOS, `~/.cache` su Linux), scade dopo 24 ore e non e' mai un errore: una voce rovinata conta come assente.
 
 ### Pysa (opzionale)
 

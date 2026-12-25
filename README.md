@@ -1,5 +1,7 @@
 # THE CODE VERIFIER
 
+English: [README.en.md](README.en.md)
+
 Orchestratore di analisi statica. Lancia piu' scanner, poi **filtra il rumore usando il contesto del progetto** e produce un report con un punteggio pesato sulla gravita'.
 
 Per comandarlo da un'AI (scansioni, risultati, verdetti, impostazioni senza aprire report): vedi [AGENTS.md](AGENTS.md), si comincia con `tcv status`. Per le domande su migliaia di risultati c'e' `tcv py`: uno script con SQL in sola lettura, e nella conversazione entra solo la risposta.
@@ -311,6 +313,23 @@ Dopo aver scaricato il repository (anche sul Desktop), una volta sola: doppio cl
 - «rispetta il sistema dei comandi?» → lo strumento `guida`.
 
 Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie.
+
+## Lingua
+
+I messaggi, l'aiuto, i report, la finestra e le pagine delle regole sono in italiano (predefinito) o in inglese. La lingua si sceglie, in quest'ordine (vince la prima che c'e'):
+
+1. l'opzione `--lang it` o `--lang en`, su qualsiasi comando (`tcv --lang en scan .`, `tcv --lang en status`);
+2. la variabile d'ambiente `TCV_LANG` (`it` o `en`);
+3. la chiave `lingua` nel `.tcv.toml` del progetto:
+
+```toml
+[generale]
+lingua = "en"
+```
+
+4. altrimenti l'italiano.
+
+Cambiano solo i testi per le persone: nomi dei comandi, opzioni, chiavi dei JSON e id delle regole restano uguali in tutte e due le lingue. I messaggi dei singoli risultati scritti dagli analizzatori restano come li scrive lo strumento.
 
 ## Uso
 
@@ -857,7 +876,7 @@ high = 14           # giorni per correggere un problema di sicurezza high (0 = n
 
 Ogni soppressione richiede un `reason`, che compare nel report; `tool = "bandit"` la limita a uno strumento. Con `scade = "2027-03-31"` (o `scade = "2.0"`, una versione del progetto letta da pyproject.toml, package.json, Cargo.toml o dall'ultimo tag git) la soppressione vale fino a quella data o versione, poi l'avviso torna con una nota.
 
-Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `fail_on_sla` e `require` (strumenti che devono girare per forza, come `--require`), `[ambiente] passa`, `[gitleaks] online`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`, `[ai] fornitore`/`indirizzo`/`modello`/`solo_locale` (il modello locale, vedi la revisione automatica). Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
+Altre sezioni: `[scan] timeout`, `[gate] fail_on_tool_error`, `fail_on_sla` e `require` (strumenti che devono girare per forza, come `--require`), `[ambiente] passa`, `[gitleaks] online`, `[cache] enabled`/`ttl_hours`/`directory`, `[trivy] misconfig` (`"auto"`, `true`, `false`) e `immagini` (immagini Docker da analizzare), `[trufflehog] enabled` (verifica dei segreti, spenta di default), `[phpstan] level`, `[flawfinder] minlevel`, `[spotbugs] classes`/`findsecbugs_jar`, `[ai] fornitore`/`indirizzo`/`modello`/`solo_locale` (il modello locale, vedi la revisione automatica), `[generale] lingua` (vedi «Lingua»). Una sezione o una chiave sconosciuta (es. `fail_ob`) viene segnalata con un suggerimento, senza fermare la scansione: `tcv config . --strict` esce con 1 se ce ne sono.
 
 ### Variabili d'ambiente
 
@@ -870,6 +889,7 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 | `TCV_JOBS`, `TCV_TIMEOUT` | strumenti in parallelo, secondi massimi per strumento |
 | `TCV_EXCLUDE`, `TCV_DISABLE` | cartelle e strumenti in piu', separati da virgola |
 | `TCV_AI_FORNITORE`, `TCV_AI_INDIRIZZO`, `TCV_AI_MODELLO` | chi scrive verdetti e correzioni (`anthropic` o `locale`), indirizzo e modello del server locale |
+| `TCV_LANG` | lingua di messaggi e report (`it` o `en`, vedi «Lingua») |
 
 ### Progetti non fidati (`--untrusted`)
 

@@ -24,6 +24,8 @@ import re
 import shlex
 from pathlib import Path, PurePosixPath
 
+from tcv.lingua import N_, tr
+
 REGOLE = ("timeout-mancante", "yaml-load", "shell-fisso", "usedforsecurity")
 _METODI_REQUESTS = {"get", "post", "put", "patch", "delete", "head", "options", "request"}
 _SUBPROCESS = {"run", "call", "check_call", "check_output", "Popen"}
@@ -102,25 +104,25 @@ class _Modifiche:
         self.note.append(f"{self.rel}:{c.lineno}: {testo}")
 
 
-_MOTIVO_TIMEOUT = "senza timeout la richiesta aspetta per sempre un server che non risponde"
+_MOTIVO_TIMEOUT = N_("senza timeout la richiesta aspetta per sempre un server che non risponde")
 
 
 def _timeout(m: _Modifiche, c: ast.Call) -> None:
     if any(k.arg == "timeout" for k in c.keywords):
         return
     if any(k.arg is None for k in c.keywords):
-        m.nota(c, "requests con **argomenti: timeout da controllare a mano")
+        m.nota(c, tr("requests con **argomenti: timeout da controllare a mano"))
         return
     righe = m.righe
     fine = c.end_lineno - 1  # type: ignore[operator]
     col = _byte_a_col(righe[fine], c.end_col_offset - 1)  # type: ignore[operator]
     if c.lineno == c.end_lineno:
-        m.cambia(fine, _aggiungi_argomento(righe[fine], col, "timeout=30"), "timeout-mancante", _MOTIVO_TIMEOUT)
+        m.cambia(fine, _aggiungi_argomento(righe[fine], col, "timeout=30"), "timeout-mancante", tr(_MOTIVO_TIMEOUT))
     elif righe[fine].strip().startswith(")") and righe[fine - 1].rstrip().endswith(","):
         ind = len(righe[fine - 1]) - len(righe[fine - 1].lstrip())
-        m.aggiunte[fine - 1] = (" " * ind + "timeout=30,", "timeout-mancante", _MOTIVO_TIMEOUT)
+        m.aggiunte[fine - 1] = (" " * ind + "timeout=30,", "timeout-mancante", tr(_MOTIVO_TIMEOUT))
     else:
-        m.nota(c, "requests senza timeout su piu' righe: da sistemare a mano")
+        m.nota(c, tr("requests senza timeout su piu' righe: da sistemare a mano"))
 
 
 def _yaml(m: _Modifiche, c: ast.Call) -> None:
@@ -129,8 +131,8 @@ def _yaml(m: _Modifiche, c: ast.Call) -> None:
     if loader is not None:
         nome = ast.unparse(loader.value if isinstance(loader, ast.keyword) else loader)
         if "Safe" not in nome:
-            m.nota(c, f"yaml.{attr} con {nome}: crea oggetti Python dal file; se i file non usano tag !!python, "
-                      "safe_load")
+            m.nota(c, tr("yaml.{attr} con {nome}: crea oggetti Python dal file; se i file non usano tag !!python, "
+                         "safe_load", attr=attr, nome=nome))
         return
     i = c.lineno - 1
     col = _byte_a_col(m.righe[i], c.func.end_col_offset)  # type: ignore[arg-type]
@@ -138,7 +140,7 @@ def _yaml(m: _Modifiche, c: ast.Call) -> None:
     if m.righe[i][inizio:col] != attr:
         return
     m.cambia(i, m.righe[i][:inizio] + "safe_" + attr + m.righe[i][col:], "yaml-load",
-             "safe_load legge solo dati (testi, numeri, elenchi), mai oggetti Python")
+             tr("safe_load legge solo dati (testi, numeri, elenchi), mai oggetti Python"))
 
 
 def _comando_fisso(c: ast.Call) -> tuple[ast.keyword, list[str]] | None:
@@ -177,8 +179,8 @@ def _shell(m: _Modifiche, c: ast.Call) -> None:
         dopo = dopo.lstrip()[1:].lstrip()  # shell=True prima di altri argomenti con nome
         dopo = (", " + dopo) if not dopo.startswith(")") else dopo
     nuova = riga[:a] + "[" + ", ".join(f'"{p}"' for p in parti) + "]" + riga[b:len(prima)] + dopo
-    m.cambia(i, nuova, "shell-fisso", "un comando fisso non ha bisogno della shell: niente interpretazione "
-                                      "di caratteri speciali, e funziona uguale su Windows e Linux")
+    m.cambia(i, nuova, "shell-fisso", tr("un comando fisso non ha bisogno della shell: niente interpretazione "
+                                         "di caratteri speciali, e funziona uguale su Windows e Linux"))
 
 
 def _hash(m: _Modifiche, c: ast.Call) -> None:
@@ -191,14 +193,14 @@ def _hash(m: _Modifiche, c: ast.Call) -> None:
     i, f = c.lineno - 1, c.end_lineno - 1  # type: ignore[operator]
     contesto = " ".join(m.righe[i:f + 1])
     if _SICUREZZA.search(contesto) or not _NON_SICUREZZA.search(contesto):
-        m.nota(c, f"hashlib.{nome}: se serve alla sicurezza usa sha256, se no aggiungi usedforsecurity=False "
-                  "(TCV non lo sa dire da qui)")
+        m.nota(c, tr("hashlib.{nome}: se serve alla sicurezza usa sha256, se no aggiungi usedforsecurity=False "
+                     "(TCV non lo sa dire da qui)", nome=nome))
         return
     if c.lineno != c.end_lineno:
         return
     col = _byte_a_col(m.righe[f], c.end_col_offset - 1)  # type: ignore[operator]
     m.cambia(f, _aggiungi_argomento(m.righe[f], col, "usedforsecurity=False"), "usedforsecurity",
-             "l'impronta serve a riconoscere un dato (cache, nome, chiave), non a proteggerlo")
+             tr("l'impronta serve a riconoscere un dato (cache, nome, chiave), non a proteggerlo"))
 
 
 # regola -> (modulo, funzioni chiamate, correzione di una chiamata), nell'ordine in cui si applicano
@@ -224,7 +226,7 @@ def codice(rel: str, testo: str, Correzione, note: list[str], vuole) -> list:
     # tutte insieme devono lasciare un file che si legge; se no nessuna
     if (cambi or aggiunte) and not _legge(testo, righe, {k: v[0] for k, v in cambi.items()},
                                           {k: v[0] for k, v in aggiunte.items()}):
-        note.append(f"{rel}: correzioni del codice non applicabili senza rompere il file: da fare a mano")
+        note.append(tr("{rel}: correzioni del codice non applicabili senza rompere il file: da fare a mano", rel=rel))
         return []
     out = [Correzione(rel, i + 1, righe[i], nuova, regola, motivo) for i, (nuova, regola, motivo) in sorted(cambi.items())]
     out += [Correzione(rel, i + 1, righe[i], testo_, regola, motivo, dopo_la_riga=True)
@@ -273,7 +275,7 @@ def sensibili(root: Path, tracciati: list[str], Correzione, note: list[str]) -> 
     esistente = gi.read_text(encoding="utf-8", errors="replace") if gi.is_file() else ""
     nuove = _voci_gitignore(trovati, {r.strip() for r in esistente.splitlines()})
     out = []
-    motivo = "file con segreti fuori dai commit successivi (resta sul disco)"
+    motivo = tr("file con segreti fuori dai commit successivi (resta sul disco)")
     if nuove:
         blocco = "\n# file con segreti (tcv fix --only file-sensibili)\n" + "\n".join(nuove)
         righe = esistente.splitlines()
@@ -285,6 +287,7 @@ def sensibili(root: Path, tracciati: list[str], Correzione, note: list[str]) -> 
     for rel, _ in trovati:
         out.append(Correzione(rel, 0, "", "", "file-sensibili", motivo, comando=["git", "rm", "--cached", "--quiet",
                                                                                   "--", rel]))
-    note.append("file sensibili: " + ", ".join(r for r, _ in trovati) + " restano nella storia di git; se contengono "
-                "chiavi o password vere vanno cambiate (chi ha il repository le ha gia')")
+    note.append(tr("file sensibili: {file} restano nella storia di git; se contengono "
+                   "chiavi o password vere vanno cambiate (chi ha il repository le ha gia')",
+                   file=", ".join(r for r, _ in trovati)))
     return out

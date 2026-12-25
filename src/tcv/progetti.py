@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 
+from tcv.lingua import tr
 from tcv import __version__
 from tcv.context import ANALYZED_LANGUAGES
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
@@ -101,7 +102,7 @@ def copia_locale(percorso: Path) -> Path:
                 totale += sorgente.stat().st_size
                 if totale > MAX_COPIA:
                     shutil.rmtree(dest, ignore_errors=True)
-                    raise RuntimeError(f"la cartella in rete supera {MAX_COPIA // 1048576} MB: copiarla in locale")
+                    raise RuntimeError(tr("la cartella in rete supera {mb} MB: copiarla in locale", mb=MAX_COPIA // 1048576))
                 shutil.copy2(sorgente, dest / rel / nome)
             except OSError:
                 continue
@@ -119,7 +120,7 @@ def nuovo(sorgente: str, nome: str | None = None, non_fidato: bool = False, repo
     else:
         p = Path(sorgente).expanduser().resolve()
         if not p.is_dir():
-            raise ValueError("non e' una cartella che esiste ne' github:proprietario/nome")
+            raise ValueError(tr("non e' una cartella che esiste ne' github:proprietario/nome"))
         # Windows e macOS non distinguono le maiuscole nei percorsi, Linux si'
         chiave = str(p).lower() if sys.platform.startswith("win") or sys.platform == "darwin" else str(p)
         percorso, nome = p, nome or p.name
@@ -168,7 +169,7 @@ def aggiorna_clone(progetto: dict) -> str:
         return ""
     git = which("git")
     if not git:
-        raise RuntimeError("serve git per i progetti su GitHub")
+        raise RuntimeError(tr("serve git per i progetti su GitHub"))
     dest = Path(progetto["percorso"])
     url = f"https://github.com/{m.group('repo')}.git"
     if (dest / ".git").is_dir():
@@ -322,7 +323,8 @@ def invariato(percorso: Path, dove: Path | None = None) -> str | None:
     sporco = run([git, "status", "--porcelain", "--untracked-files=no"], cwd=percorso, timeout=60).stdout.strip()
     if not commit or commit != ultima.get("commit") or sporco:
         return None
-    return f"invariato dal {str(ultima.get('date'))[:16].replace('T', ' ')} (commit {commit})"
+    return tr("invariato dal {data} (commit {commit})", data=str(ultima.get('date'))[:16].replace('T', ' '),
+              commit=commit)
 
 
 def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
@@ -441,11 +443,26 @@ def _correggibile(f: dict) -> bool:
 _GRAVI = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 
 
+# La nota «Catena» (tcv.filters, tcv.catene) e' scritta nella lingua della scansione e il report puo' essere letto
+# in un'altra: per ogni lingua il prefisso, la frase prima della dipendenza da aggiornare e il segno della
+# dipendenza diretta (tests/test_lingua_correzioni_b.py controlla che seguano i testi di catene.py).
+_CATENA = (("Catena: ", re.compile(r"si sistema aggiornando (\S+)$"), "dipendenza diretta"),
+           ("Chain: ", re.compile(r"fixed by updating (\S+)$"), "direct dependency"))
+
+
+def _da_aggiornare_per(f: dict) -> str | None:
+    """La dipendenza diretta da aggiornare per l'avviso `f`, dalla sua nota «Catena» (in qualunque lingua)."""
+    for nota in f.get("notes") or []:
+        for prefisso, aggiorna, diretta in _CATENA:
+            if nota.startswith(prefisso):
+                m = aggiorna.search(nota)
+                return m.group(1) if m else (f.get("package") if diretta in nota else None)
+    return None
+
+
 def _da_aggiornare(attivi: list[dict]) -> list[dict]:
     """Le dipendenze dirette da aggiornare a mano: quelle che portano un pacchetto vulnerabile la cui correzione
     cambia la versione principale (tcv fix non la fa da solo). Dalla nota «Catena» dell'avviso."""
-    import re
-
     from tcv.correzioni_dipendenze import ramo
     per: dict[str, dict] = {}
     for f in attivi:
@@ -453,9 +470,7 @@ def _da_aggiornare(attivi: list[dict]) -> list[dict]:
             continue
         if ramo(f["fixed_in"]) == ramo(f["version"]):
             continue  # la corregge tcv fix
-        nota = next((n for n in f.get("notes") or [] if n.startswith("Catena: ")), "")
-        m = re.search(r"si sistema aggiornando (\S+)$", nota)
-        chi = m.group(1) if m else (f.get("package") if "dipendenza diretta" in nota else None)
+        chi = _da_aggiornare_per(f)
         if not chi:
             continue
         voce = per.setdefault(chi, {"aggiorna": chi, "porta": [], "gravita": "info"})
@@ -473,22 +488,25 @@ def _comandi(percorso: Path, r: dict) -> list[str]:
     out = []
     if r.get("correggibili"):
         n = r["correggibili"]
-        out.append(f"tcv fix {dove} --dry-run   (poi --yes: {n} correzion{'e sicura' if n == 1 else 'i sicure'})")
+        out.append(tr("tcv fix {dove} --dry-run   (poi --yes: {n} correzione sicura)", dove=dove, n=n) if n == 1 else
+                   tr("tcv fix {dove} --dry-run   (poi --yes: {n} correzioni sicure)", dove=dove, n=n))
     for v in (r.get("aggiornare_a_mano") or [])[:5]:
-        out.append(f"aggiornare a mano {v['aggiorna']}: porta {', '.join(v['porta'][:3])} ({v['gravita']}), "
-                   "corretto solo in una versione principale nuova; cercare una versione che lo usi, poi i test")
+        out.append(tr("aggiornare a mano {aggiorna}: porta {porta} ({gravita}), corretto solo in una versione "
+                      "principale nuova; cercare una versione che lo usi, poi i test", aggiorna=v['aggiorna'],
+                      porta=', '.join(v['porta'][:3]), gravita=v['gravita']))
     if r.get("ci_vecchia"):
-        out.append(f"tcv ci installa {dove}   (il workflow di TCV nella CI e' della {r['ci_vecchia']}: lo aggiorna, "
-                   "poi un commit)")
+        out.append(tr("tcv ci installa {dove}   (il workflow di TCV nella CI e' della {versione}: lo aggiorna, "
+                      "poi un commit)", dove=dove, versione=r['ci_vecchia']))
     if r.get("installabili"):
         out.append(f"tcv setup --only {','.join(r['installabili'])}")
     for nome, come in (r.get("a_mano") or {}).items():
-        out.append(f"{nome}: qui non si installa da solo; {come}".rstrip("; "))
+        out.append(tr("{nome}: qui non si installa da solo; {come}", nome=nome, come=come).rstrip("; "))
     if r.get("falliti"):
-        out.append(f"non riusciti nell'ultima verifica: {', '.join(r['falliti'])} (il motivo e' nel report, "
-                   "sezione strumenti)")
+        out.append(tr("non riusciti nell'ultima verifica: {falliti} (il motivo e' nel report, sezione strumenti)",
+                      falliti=', '.join(r['falliti'])))
     if r.get("da_rivedere"):
-        out.append(f"tcv risultati.list da_rivedere=true --data {dove}   (o in Claude Code: «verifica e correggi»)")
+        out.append(tr("tcv risultati.list da_rivedere=true --data {dove}   (o in Claude Code: «verifica e correggi»)",
+                      dove=dove))
     return out
 
 
@@ -504,18 +522,18 @@ def copertura(r: dict) -> str:
     if r.get("verificato") is None:
         return "-"
     if not r.get("linguaggi"):
-        return "nessun codice riconosciuto"
+        return tr("nessun codice riconosciuto")
     parti = []
     if r.get("senza_strumenti"):
-        parti.append("non analizzati: " + ", ".join(r["senza_strumenti"]))
+        parti.append(tr("non analizzati: ") + ", ".join(r["senza_strumenti"]))
     if r.get("installabili"):
         n = r["installabili"]
-        parti.append("mancano: " + ", ".join(n[:4]) + (" …" if len(n) > 4 else ""))
+        parti.append(tr("mancano: ") + ", ".join(n[:4]) + (" …" if len(n) > 4 else ""))
     if r.get("a_mano"):
-        parti.append("qui non si installano: " + ", ".join(r["a_mano"]))
+        parti.append(tr("qui non si installano: ") + ", ".join(r["a_mano"]))
     if r.get("falliti"):
-        parti.append("non riusciti: " + ", ".join(r["falliti"]))
-    return "; ".join(parti) or f"{r.get('strumenti', 0)} strumenti"
+        parti.append(tr("non riusciti: ") + ", ".join(r["falliti"]))
+    return "; ".join(parti) or tr("{n} strumenti", n=r.get('strumenti', 0))
 
 
 def ordine(r: dict) -> tuple:
@@ -535,7 +553,7 @@ def per_progetto(p: dict, r: dict) -> dict:
     """I comandi di un progetto GitHub puntano alla propria copia: quella di TCV si azzera a ogni verifica."""
     if not str(p.get("sorgente", "")).startswith("github:") or not r.get("comandi"):
         return r
-    copia = f"<la tua copia di {p['sorgente'].split('/', 1)[-1]}>"
+    copia = tr("<la tua copia di {nome}>", nome=p['sorgente'].split('/', 1)[-1])
     comandi = [c.replace(f'"{p["percorso"]}"', copia) for c in r["comandi"]]
     return {**r, "comandi": [f"tcv verifica {copia} --no-installa", *comandi]}
 
@@ -543,33 +561,34 @@ def per_progetto(p: dict, r: dict) -> dict:
 def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
     r = per_progetto(p, r)
     if r.get("verificato") is None:
-        return (f"<details><summary><b>{escape(p['nome'])}</b> &middot; mai verificato</summary>"
+        return (f"<details><summary><b>{escape(p['nome'])}</b> &middot; {tr('mai verificato')}</summary>"
                 f"<p><code>tcv progetti verifica {escape(p['nome'])}</code></p></details>")
     cambio = r.get("cambio_sicurezza")
     freccia = "" if cambio in (None, 0) else (f" ({'+' if cambio > 0 else ''}{cambio})")
     novita = _novita(r)
-    testa = (f"<b>{escape(p['nome'])}</b> &middot; sicurezza <b style='color:{_colore(r.get('sicurezza'))}'>"
-             f"{r.get('sicurezza', '-')}</b>{freccia} &middot; difetti {r.get('difetti', '-')}"
-             + (f" &middot; {', '.join(novita)} dall'ultima verifica" if novita else ""))
+    testa = (f"<b>{escape(p['nome'])}</b> &middot; {tr('sicurezza')} <b style='color:{_colore(r.get('sicurezza'))}'>"
+             f"{r.get('sicurezza', '-')}</b>{freccia} &middot; {tr('difetti')} {r.get('difetti', '-')}"
+             + (tr(" &middot; {novita} dall'ultima verifica", novita=', '.join(novita)) if novita else ""))
     primi = "".join(_primo_html(x) for x in r.get("primi") or [])
     comandi = "".join(f"<li><code>{escape(c)}</code></li>" for c in r.get("comandi") or [])
-    corpo = (f"<p><b>Da guardare per primi</b></p><ol>{primi}</ol>" if primi else "<p>Niente che conti nel punteggio.</p>")
-    corpo += f"<p><b>Per sistemare</b></p><ul>{comandi}</ul>" if comandi else ""
+    corpo = (f"<p><b>{tr('Da guardare per primi')}</b></p><ol>{primi}</ol>" if primi
+             else f"<p>{tr('Niente che conti nel punteggio.')}</p>")
+    corpo += f"<p><b>{tr('Per sistemare')}</b></p><ul>{comandi}</ul>" if comandi else ""
     scadenze = _scadenze(r)
     corpo += f"<p class='sla'>{' &middot; '.join(scadenze)}</p>" if scadenze else ""
     if r.get("errore"):
-        corpo += f"<p class='err'>Ultima verifica non riuscita: {escape(r['errore'])}</p>"
+        corpo += f"<p class='err'>{tr('Ultima verifica non riuscita: ')}{escape(r['errore'])}</p>"
     return f"<details{' open' if aperto else ''}><summary>{testa}</summary>{grafico}{corpo}</details>"
 
 
 def _novita(r: dict) -> list[str]:
     novita = []
     if r.get("nuovi") is not None:
-        novita.append(f"{r['nuovi']} nuovi")
+        novita.append(tr("{n} nuovi", n=r['nuovi']))
     if r.get("risolti"):
-        novita.append(f"{r['risolti']} risolti")
+        novita.append(tr("{n} risolti", n=r['risolti']))
     if r.get("tornati"):
-        novita.append(f"{r['tornati']} tornati")
+        novita.append(tr("{n} tornati", n=r['tornati']))
     return novita
 
 
@@ -582,13 +601,13 @@ def _primo_html(x: dict) -> str:
 def _scadenze(r: dict) -> list[str]:
     scadenze = []
     if r.get("fuori_sla"):
-        scadenze.append(f"<b>{r['fuori_sla']} problemi di sicurezza fuori SLA</b> (oltre i giorni di [sla] dalla "
-                        "prima comparsa)")
+        scadenze.append(tr("<b>{n} problemi di sicurezza fuori SLA</b> (oltre i giorni di [sla] dalla prima comparsa)",
+                           n=r['fuori_sla']))
     if r.get("entro_7_giorni_sla"):
-        scadenze.append(f"{r['entro_7_giorni_sla']} escono dallo SLA entro 7 giorni")
+        scadenze.append(tr("{n} escono dallo SLA entro 7 giorni", n=r['entro_7_giorni_sla']))
     if r.get("in_scadenza"):
-        scadenze.append(f"{r['in_scadenza']} soppressioni, commenti o verdetti scadono entro 10 giorni "
-                        "(riquadro nel report)")
+        scadenze.append(tr("{n} soppressioni, commenti o verdetti scadono entro 10 giorni (riquadro nel report)",
+                           n=r['in_scadenza']))
     return scadenze
 
 

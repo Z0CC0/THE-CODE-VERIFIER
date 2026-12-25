@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from tcv.lingua import tr
 from tcv.models import Category, Finding, Severity, ToolRun, ToolState
 from tcv.runner import first_line, run, which
 
@@ -51,7 +52,8 @@ def controlla_indirizzo(indirizzo: str) -> str:
     parti = urlsplit(indirizzo.strip())
     if parti.scheme not in ("http", "https") or not parti.hostname or re.search(r"\s", indirizzo) \
             or indirizzo.startswith("-"):
-        raise ErroreDinamica(f"indirizzo non valido {indirizzo!r}: serve un indirizzo http:// o https:// completo")
+        raise ErroreDinamica(tr("indirizzo non valido {indirizzo!r}: serve un indirizzo http:// o https:// completo",
+                                  indirizzo=indirizzo))
     return indirizzo.strip()
 
 
@@ -88,7 +90,7 @@ def parse_zap(testo: str, indirizzo: str) -> list[Finding]:
     try:
         dati = json.loads(testo or "{}")
     except json.JSONDecodeError as exc:
-        raise ErroreDinamica(f"il report di ZAP non e' JSON: {exc}") from None
+        raise ErroreDinamica(tr("il report di ZAP non e' JSON: {exc}", exc=exc)) from None
     out = []
     for sito in dati.get("site") or []:
         for a in sito.get("alerts") or []:
@@ -116,10 +118,10 @@ def zap(indirizzo: str, minuti: int = 1, runner=None) -> tuple[ToolRun, list[Fin
 
     indirizzo = controlla_indirizzo(indirizzo)
     if not 1 <= minuti <= 60:
-        raise ErroreDinamica("minuti: da 1 a 60")
+        raise ErroreDinamica(tr("minuti: da 1 a 60"))
     motivo = docker_assente("la scansione di ZAP")
     if motivo:
-        raise ErroreDinamica(motivo + f" (ZAP gira nell'immagine ufficiale {IMMAGINE_ZAP})")
+        raise ErroreDinamica(motivo + tr(" (ZAP gira nell'immagine ufficiale {immagine})", immagine=IMMAGINE_ZAP))
     docker = which("docker") or "docker"
     inizio = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tcv-zap-") as tmp:
@@ -129,13 +131,13 @@ def zap(indirizzo: str, minuti: int = 1, runner=None) -> tuple[ToolRun, list[Fin
         res = (runner or run)(comando_zap(docker, indirizzo, cartella, minuti), timeout=minuti * 60 + 900)
         report = cartella / "zap.json"
         if res.timed_out:
-            raise ErroreDinamica("ZAP non ha finito in tempo")
+            raise ErroreDinamica(tr("ZAP non ha finito in tempo"))
         # 0 nessun avviso, 1 FAIL, 2 WARN; 3 = ZAP non e' riuscito (indirizzo irraggiungibile, immagine...)
         if res.returncode not in (0, 1, 2) or not report.is_file():
-            raise ErroreDinamica(f"ZAP non e' riuscito (codice {res.returncode}): "
-                                 f"{first_line(res.stderr) or first_line(res.stdout) or 'nessun report'}")
+            raise ErroreDinamica(tr("ZAP non e' riuscito (codice {codice}): {errore}", codice=res.returncode,
+                                    errore=first_line(res.stderr) or first_line(res.stdout) or tr("nessun report")))
         findings = parse_zap(report.read_text(encoding="utf-8", errors="replace"), indirizzo)
-    return ToolRun("zap", ToolState.OK, f"ZAP baseline (passiva) su {indirizzo}", findings,
+    return ToolRun("zap", ToolState.OK, tr("ZAP baseline (passiva) su {indirizzo}", indirizzo=indirizzo), findings,
                    time.monotonic() - inizio, IMMAGINE_ZAP), findings
 
 
@@ -182,14 +184,15 @@ atheris.Fuzz()
 
 def controlla_fuzz(bersaglio: str, secondi: int, ingresso: str, attese: list[str]) -> None:
     if not _BERSAGLIO.fullmatch(bersaglio or ""):
-        raise ErroreDinamica(f"funzione non valida {bersaglio!r}: serve modulo:funzione, es. mioprogetto.lettore:leggi")
+        raise ErroreDinamica(tr("funzione non valida {bersaglio!r}: serve modulo:funzione, es. mioprogetto.lettore:leggi",
+                                bersaglio=bersaglio))
     if not 1 <= secondi <= SECONDI_MAX:
-        raise ErroreDinamica(f"secondi: da 1 a {SECONDI_MAX}")
+        raise ErroreDinamica(tr("secondi: da 1 a {massimo}", massimo=SECONDI_MAX))
     if ingresso not in ("testo", "bytes"):
-        raise ErroreDinamica("ingresso: testo o bytes")
+        raise ErroreDinamica(tr("ingresso: testo o bytes"))
     for n in attese:
         if not _ECCEZIONE.fullmatch(n):
-            raise ErroreDinamica(f"eccezione attesa non valida {n!r}")
+            raise ErroreDinamica(tr("eccezione attesa non valida {n!r}", n=n))
 
 
 def comando_fuzz(python: str, prova: Path, cartella: Path, secondi: int) -> list[str]:
@@ -246,14 +249,15 @@ def fuzz(root: Path, bersaglio: str, secondi: int = 60, ingresso: str = "testo",
     attese = attese or ["ValueError"]
     controlla_fuzz(bersaglio, secondi, ingresso, attese)
     if untrusted or load_config(root).untrusted:
-        raise ErroreDinamica("progetto non fidato: il fuzzing esegue il codice del progetto e non si fa")
+        raise ErroreDinamica(tr("progetto non fidato: il fuzzing esegue il codice del progetto e non si fa"))
     if _windows():
-        raise ErroreDinamica("atheris non gira su Windows: lanciare il fuzzing da WSL, Linux o macOS "
-                             "(pip install atheris nell'ambiente del progetto)")
+        raise ErroreDinamica(tr("atheris non gira su Windows: lanciare il fuzzing da WSL, Linux o macOS "
+                                "(pip install atheris nell'ambiente del progetto)"))
     python = project_python(root)
     esegui = runner or run
     if esegui([python, "-c", "import atheris"], cwd=root, timeout=120).returncode != 0:
-        raise ErroreDinamica(f"atheris non e' installato nell'ambiente del progetto ({python}): pip install atheris")
+        raise ErroreDinamica(tr("atheris non e' installato nell'ambiente del progetto ({python}): pip install atheris",
+                                python=python))
     inizio = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tcv-fuzz-") as tmp:
         cartella = Path(tmp)
@@ -265,18 +269,20 @@ def fuzz(root: Path, bersaglio: str, secondi: int = 60, ingresso: str = "testo",
         res = esegui(comando_fuzz(python, prova, cartella, secondi), cwd=root, timeout=secondi + 300, env=env)
         uscita = (res.stdout or "") + "\n" + (res.stderr or "")
         if "No module named" in uscita and "Uncaught Python exception" not in uscita:
-            raise ErroreDinamica(f"la funzione non si importa: {_riga(uscita, 'No module named')}")
+            raise ErroreDinamica(tr("la funzione non si importa: {riga}", riga=_riga(uscita, 'No module named')))
         if re.search(r"AttributeError: module .* has no attribute", uscita) and "INITED" not in uscita:
-            raise ErroreDinamica(f"la funzione non c'e': {_riga(uscita, 'has no attribute')}")
+            raise ErroreDinamica(tr("la funzione non c'e': {riga}", riga=_riga(uscita, 'has no attribute')))
         findings, nome_caso = parse_fuzz(uscita, root, bersaglio)
         caso = None
         if nome_caso and (cartella / nome_caso).is_file():
             caso = (nome_caso, (cartella / nome_caso).read_bytes()[:MAX_CASO])
         if not findings and res.returncode != 0 and not res.timed_out:
-            raise ErroreDinamica(f"atheris non e' riuscito (codice {res.returncode}): {first_line(res.stderr)}")
+            raise ErroreDinamica(tr("atheris non e' riuscito (codice {codice}): {errore}", codice=res.returncode,
+                                    errore=first_line(res.stderr)))
     prove = re.findall(r"#(\d+)\s+(?:DONE|pulse|NEW|REDUCE|INITED)", uscita)
-    quante = f", {prove[-1]} prove" if prove else ""
-    return ToolRun("fuzz", ToolState.OK, f"atheris su {bersaglio} per {secondi} s{quante}", findings,
+    quante = tr(", {n} prove", n=prove[-1]) if prove else ""
+    return ToolRun("fuzz", ToolState.OK, tr("atheris su {bersaglio} per {secondi} s{quante}", bersaglio=bersaglio,
+                                            secondi=secondi, quante=quante), findings,
                    time.monotonic() - inizio, "atheris"), findings, caso
 
 
@@ -318,27 +324,28 @@ def classifica_api(codice: str, titolo: str) -> str:
 def controlla_api(schema: str, indirizzo: str | None, esempi: int, minuti: int, remoto: bool, root: Path) -> str:
     """Restituisce lo schema da dare a Schemathesis (indirizzo, o file dentro il progetto)."""
     if not 1 <= esempi <= ESEMPI_MAX:
-        raise ErroreDinamica(f"esempi: da 1 a {ESEMPI_MAX}")
+        raise ErroreDinamica(tr("esempi: da 1 a {massimo}", massimo=ESEMPI_MAX))
     if not 1 <= minuti <= 60:
-        raise ErroreDinamica("minuti: da 1 a 60")
+        raise ErroreDinamica(tr("minuti: da 1 a 60"))
     schema = (schema or "").strip()
     if schema.startswith(("http://", "https://")):
         controlla_indirizzo(schema)
     else:
         if schema.startswith("-") or not schema:
-            raise ErroreDinamica(f"schema non valido {schema!r}: un indirizzo http(s) o un file dello schema")
+            raise ErroreDinamica(tr("schema non valido {schema!r}: un indirizzo http(s) o un file dello schema",
+                                    schema=schema))
         path = (root / schema).resolve()
         if not path.is_file() or not path.is_relative_to(root.resolve()):
-            raise ErroreDinamica(f"schema {schema!r}: file non trovato nel progetto")
+            raise ErroreDinamica(tr("schema {schema!r}: file non trovato nel progetto", schema=schema))
         if not indirizzo:
-            raise ErroreDinamica("con uno schema da file serve l'indirizzo dell'API (es. http://127.0.0.1:8000)")
+            raise ErroreDinamica(tr("con uno schema da file serve l'indirizzo dell'API (es. http://127.0.0.1:8000)"))
         schema = str(path)
     for u in (schema, indirizzo):
         if u and u.startswith(("http://", "https://")):
             host = urlsplit(controlla_indirizzo(u)).hostname
             if host not in _LOCALI and not remoto:
-                raise ErroreDinamica(f"{host} non e' questo computer: le richieste di prova possono scrivere o "
-                                     "cancellare dati; per un'API in prova altrove serve remoto=true")
+                raise ErroreDinamica(tr("{host} non e' questo computer: le richieste di prova possono scrivere o "
+                                        "cancellare dati; per un'API in prova altrove serve remoto=true", host=host))
     return schema
 
 
@@ -385,7 +392,7 @@ def parse_api(xml_testo: str, dove: str) -> list[Finding]:
     try:
         radice = ET.fromstring(xml_testo)  # tcv: ignore[B314] idem
     except ET.ParseError as exc:
-        raise ErroreDinamica(f"il rapporto di Schemathesis non si legge: {exc}") from None
+        raise ErroreDinamica(tr("il rapporto di Schemathesis non si legge: {exc}", exc=exc)) from None
     visti: dict[tuple[str, str], Finding] = {}
     for caso in radice.iter("testcase"):
         operazione = caso.get("name") or "?"
@@ -405,16 +412,16 @@ def api(root: Path, schema: str, indirizzo: str | None = None, esempi: int = 50,
     from tcv.config import load_config
 
     if untrusted or load_config(root).untrusted:
-        raise ErroreDinamica("progetto non fidato: la prova delle API non si fa (lo schema e le richieste "
-                             "vengono dal progetto)")
+        raise ErroreDinamica(tr("progetto non fidato: la prova delle API non si fa (lo schema e le richieste "
+                                "vengono dal progetto)"))
     schema_da_usare = controlla_api(schema, indirizzo, esempi, minuti, remoto, root)
     if indirizzo:
         controlla_indirizzo(indirizzo)
     exe = schemathesis()
     if not exe:
-        raise ErroreDinamica("Schemathesis non c'e': installarlo in un ambiente a parte, es. python -m venv "
-                             "<cartella degli strumenti di TCV>/schemathesis/venv e poi pip install schemathesis "
-                             "in quell'ambiente (o pipx install schemathesis)")
+        raise ErroreDinamica(tr("Schemathesis non c'e': installarlo in un ambiente a parte, es. python -m venv "
+                                "<cartella degli strumenti di TCV>/schemathesis/venv e poi pip install schemathesis "
+                                "in quell'ambiente (o pipx install schemathesis)"))
     inizio = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tcv-api-") as tmp:
         cartella = Path(tmp)
@@ -423,17 +430,19 @@ def api(root: Path, schema: str, indirizzo: str | None = None, esempi: int = 50,
                               timeout=minuti * 60)
         rapporti = sorted(cartella.glob("junit*.xml"))
         if res.timed_out and not rapporti:
-            raise ErroreDinamica(f"Schemathesis non ha finito in {minuti} minuti: meno esempi o piu' minuti")
+            raise ErroreDinamica(tr("Schemathesis non ha finito in {minuti} minuti: meno esempi o piu' minuti",
+                                    minuti=minuti))
         # 0 tutto bene, 1 qualche controllo fallito; 2 non ha potuto lavorare (schema, indirizzo, opzioni)
         if res.returncode not in (0, 1) or not rapporti:
-            raise ErroreDinamica(f"Schemathesis non e' riuscito (codice {res.returncode}): "
-                                 f"{_riga_utile(res.stdout + chr(10) + res.stderr)}")
+            raise ErroreDinamica(tr("Schemathesis non e' riuscito (codice {codice}): {errore}", codice=res.returncode,
+                                    errore=_riga_utile(res.stdout + chr(10) + res.stderr)))
         dove = indirizzo or _base(schema)
         findings = parse_api(rapporti[-1].read_text(encoding="utf-8", errors="replace"), dove)
     operazioni = re.search(r"Tested: (\d+)", res.stdout or "")
-    quante = f", {operazioni.group(1)} operazioni" if operazioni else ""
-    sola = ", solo richieste GET" if solo_lettura else ""
-    return ToolRun("api", ToolState.OK, f"Schemathesis su {dove}{quante}, {esempi} esempi per operazione{sola}",
+    quante = tr(", {n} operazioni", n=operazioni.group(1)) if operazioni else ""
+    sola = tr(", solo richieste GET") if solo_lettura else ""
+    return ToolRun("api", ToolState.OK, tr("Schemathesis su {dove}{quante}, {esempi} esempi per operazione{sola}",
+                                           dove=dove, quante=quante, esempi=esempi, sola=sola),
                    findings, time.monotonic() - inizio, first_line(run([exe, "--version"], timeout=30).stdout)
                    if runner is None else "schemathesis"), findings
 

@@ -27,6 +27,7 @@ from pathlib import Path
 
 from tcv import __version__, correzioni_codice, correzioni_sicurezza, correzioni_strumenti, correzioni_workflow
 from tcv.context import ProjectContext, build_context
+from tcv.lingua import tr
 from tcv.runner import run, which
 from tcv.tools.supplychain import is_workflow
 
@@ -70,9 +71,9 @@ class Correzione:
         if self.comando:
             d.update(prima="", dopo="$ " + " ".join(self.comando), comando=self.comando, cartella=self.cartella)
         elif self.riga == 0:
-            d.update(prima="(file intero)", dopo="(file intero, vedi --dry-run)")
+            d.update(prima=tr("(file intero)"), dopo=tr("(file intero, vedi --dry-run)"))
         elif self.dopo_la_riga:
-            d.update(prima=f"(dopo la riga {self.riga}) {self.prima.strip()}", dopo=self.dopo)
+            d.update(prima=tr("(dopo la riga {riga}) {prima}", riga=self.riga, prima=self.prima.strip()), dopo=self.dopo)
         return d
 
 
@@ -316,7 +317,7 @@ def _proposte_sensibili(root: Path, note: list[str]) -> list[Correzione]:
     res = run(["git", "ls-files", "-z"], cwd=root, timeout=60) if which("git") else None
     if res is not None and res.returncode == 0:
         return correzioni_codice.sensibili(root, [f for f in res.stdout.split("\0") if f], Correzione, note)
-    note.append("file sensibili: non e' un repository git")
+    note.append(tr("file sensibili: non e' un repository git"))
     return []
 
 
@@ -369,13 +370,13 @@ def _mql_esiti(rel: str, righe: list[str], note: list[str]) -> list[Correzione]:
         elif nome == "OrderSend" and mql4:
             nuovo = f'if({chiamata} < 0) Print("OrderSend non riuscito: ", GetLastError());'
         elif nome == "OrderSend" and rel.lower().endswith(".mqh"):
-            note.append(f"{rel}:{n}: OrderSend in un .mqh (MQL4 o MQL5?): da sistemare a mano")
+            note.append(tr("{rel}:{n}: OrderSend in un .mqh (MQL4 o MQL5?): da sistemare a mano", rel=rel, n=n))
             continue
         else:
             nuovo = f'if(!{chiamata}) Print("{nome} non riuscito: ", GetLastError());'
         dopo = m.group("ind") + nuovo + (f"  {m.group('commento')}" if m.group("commento") else "")
         out.append(Correzione(rel, n, riga, dopo, "mql-esito-ignorato",
-                              "l'EA sa se il broker ha rifiutato l'ordine e lo scrive nel registro"))
+                              tr("l'EA sa se il broker ha rifiutato l'ordine e lo scrive nel registro")))
     return out
 
 
@@ -412,7 +413,7 @@ def _installazioni(rel: str, righe: list[str], risolutori: "Risolutori", note: l
                     continue
                 ver = risolutori.ultima_versione("npm" if npm else "pypi", p)
                 if not ver:
-                    note.append(f"{rel}:{n}: {p}: ultima versione non trovata, lasciato com'e'")
+                    note.append(tr("{rel}:{n}: {p}: ultima versione non trovata, lasciato com'e'", rel=rel, n=n, p=p))
                     cambiato.append(p)
                     continue
                 cambiato.append(f"{p}@{ver}" if npm else f"{p}=={ver}")
@@ -423,7 +424,7 @@ def _installazioni(rel: str, righe: list[str], risolutori: "Risolutori", note: l
                 nuova = nuova.replace(vecchio, m.group("cmd") + spazi + " ".join(cambiato) + coda, 1)
         if nuova != riga:
             out.append(Correzione(rel, n, riga, nuova, "installazione-senza-versione",
-                                  "la versione di oggi, non quella che sara' pubblicata domani (anche compromessa)"))
+                                  tr("la versione di oggi, non quella che sara' pubblicata domani (anche compromessa)")))
     return out
 
 
@@ -477,19 +478,21 @@ def _checkout_token(rel: str, righe: list[str], note: list[str]) -> list[Correzi
             if re.search(r"persist-credentials\s*:", passo) or re.search(r"^\s*token\s*:", passo, re.M):
                 continue
             if _USA_GIT.search(corpo):
-                note.append(f"{rel}:{i + 1}: actions/checkout tiene il token, ma il job usa git (push, commit...): "
-                            "lasciato com'e'")
+                note.append(tr("{rel}:{n}: actions/checkout tiene il token, ma il job usa git (push, commit...): "
+                               "lasciato com'e'", rel=rel, n=i + 1))
                 continue
             sp = " " * chiave
             con = next((k for k in range(i + 1, passo_fine) if re.match(rf"^{sp}with:\s*(?:#.*)?$", righe[k])), None)
             if con is not None:
                 out.append(Correzione(rel, con + 1, righe[con], f"{sp}  persist-credentials: false", "checkout-token",
-                                      "il token di GitHub non resta nella cartella per i passi dopo (nessun push nel job)",
+                                      tr("il token di GitHub non resta nella cartella per i passi dopo (nessun push "
+                                         "nel job)"),
                                       dopo_la_riga=True))
             else:
                 out.append(Correzione(rel, i + 1, righe[i], f"{sp}with:\n{sp}  persist-credentials: false",
                                       "checkout-token",
-                                      "il token di GitHub non resta nella cartella per i passi dopo (nessun push nel job)",
+                                      tr("il token di GitHub non resta nella cartella per i passi dopo (nessun push "
+                                         "nel job)"),
                                       dopo_la_riga=True))
     return out
 
@@ -510,12 +513,14 @@ def _azioni(rel, righe, ris: Risolutori, note) -> list[Correzione]:
         repo = "/".join(m.group("ref").split("/")[:2])
         sha = ris.sha_del_tag(repo, m.group("tag"))
         if not sha:
-            note.append(f"{rel}:{n}: {m.group('ref')}@{m.group('tag')}: tag non trovato su GitHub, lasciato com'e'")
+            note.append(tr("{rel}:{n}: {ref}@{tag}: tag non trovato su GitHub, lasciato com'e'",
+                           rel=rel, n=n, ref=m.group("ref"), tag=m.group("tag")))
             continue
         commento = m.group("rest") if "#" in m.group("rest") else f" # {m.group('tag')}{m.group('rest')}"
         nuova = f"{m.group('pre')}{m.group('ref')}@{sha}{m.group('post')}{commento}"
         out.append(Correzione(rel, n, riga, nuova, "unpinned-action",
-                              f"{m.group('tag')} oggi e' il commit {sha[:12]}: stesso codice, non cambia piu' da solo"))
+                              tr("{tag} oggi e' il commit {sha}: stesso codice, non cambia piu' da solo",
+                                 tag=m.group("tag"), sha=sha[:12])))
     return out
 
 
@@ -528,14 +533,14 @@ def _requisiti(rel, righe, ris: Risolutori, note) -> list[Correzione]:
             continue
         versione = ris.versione_installata(m.group("name"))
         if not versione:
-            note.append(f"{rel}:{n}: {m.group('name')}: non installato nell'ambiente del progetto, versione "
-                        "sconosciuta: lasciato com'e'")
+            note.append(tr("{rel}:{n}: {nome}: non installato nell'ambiente del progetto, versione "
+                           "sconosciuta: lasciato com'e'", rel=rel, n=n, nome=m.group("name")))
             continue
         marker = f" {m.group('marker')}" if m.group("marker") else ""
         commento = riga[len(riga.split("#")[0]):] if "#" in riga else ""
         nuova = f"{m.group('name')}{m.group('extras') or ''}=={versione}{marker}" + (f"  {commento}" if commento else "")
         out.append(Correzione(rel, n, riga, nuova, "unpinned-requirement",
-                              f"la versione installata nell'ambiente del progetto e' {versione}"))
+                              tr("la versione installata nell'ambiente del progetto e' {versione}", versione=versione)))
     return out
 
 
@@ -557,11 +562,13 @@ def _immagini(rel, righe, ris: Risolutori, note, pattern, regola) -> list[Correz
             continue
         digest = ris.digest_immagine(image)
         if not digest:
-            note.append(f"{rel}:{n}: {image}: digest non trovato (solo Docker Hub), lasciato com'e'")
+            note.append(tr("{rel}:{n}: {image}: digest non trovato (solo Docker Hub), lasciato com'e'",
+                           rel=rel, n=n, image=image))
             continue
         fissa = image if ":" in image.rsplit("/", 1)[-1] else f"{image}:latest"
         out.append(Correzione(rel, n, riga, f"{m.group('pre')}{fissa}@{digest}{m.group('rest')}", regola,
-                              f"{fissa} oggi e' {digest[:19]}…: la stessa immagine a ogni build"))
+                              tr("{fissa} oggi e' {digest}…: la stessa immagine a ogni build",
+                                 fissa=fissa, digest=digest[:19])))
     return out
 
 
@@ -692,11 +699,12 @@ def esegui_comandi(root: Path, correzioni: list[Correzione]) -> list[str]:
         exe = which(c.comando[0])
         mostra = " ".join(c.comando)
         if not exe:
-            esiti.append(f"da lanciare a mano (manca {c.comando[0]}): {mostra}")
+            esiti.append(tr("da lanciare a mano (manca {programma}): {comando}", programma=c.comando[0], comando=mostra))
             continue
         res = run([exe, *c.comando[1:]], cwd=root / c.cartella if c.cartella else root, timeout=900)
-        esiti.append(f"{mostra}: " + ("fatto" if res.returncode == 0 else
-                                       f"errore {res.returncode}: {(res.stderr or res.stdout).strip()[-300:]}"))
+        esiti.append(f"{mostra}: " + (tr("fatto") if res.returncode == 0 else
+                                       tr("errore {codice}: {testo}", codice=res.returncode,
+                                          testo=(res.stderr or res.stdout).strip()[-300:])))
     return esiti
 
 

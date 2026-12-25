@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from tcv.lingua import tr
+
 REGOLE: tuple[str, ...] = ("ruff", "zizmor", "opengrep", "eslint", "shellcheck", "psscriptanalyzer", "clippy")
 # solo chiesti per nome: clippy compila il progetto, Opengrep rifa' tutta la scansione (minuti, e le regole del
 # registro vengono dalla rete)
@@ -177,7 +179,8 @@ def _ruff_da_correggere(root: Path, ctx, base: list[str], note: list[str]) -> di
         res = run([*base, *(["--preview"] if con_anteprima else []), "--select", scelte], cwd=root, timeout=600)
         if res.timed_out or res.returncode != 0:
             if not con_anteprima:
-                note.append(f"ruff: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+                note.append(tr("{chi}: correzioni non calcolate ({errore})", chi="ruff",
+                               errore=first_line(res.stderr) or 'timeout'))
                 return {}
             continue
         for d in _json(res.stdout, []):
@@ -252,7 +255,8 @@ def _ruff_prova(copia: Copia, exe: str, rel: str, codice: str, originale: str, p
         return None
     perche = _prova_python(rel, nuovo) or _prova_conti(prima, _ruff_conta(copia, exe, rel, nuovo, con_anteprima), codice)
     if perche:
-        note.append(f"{rel}: correzione di ruff {codice} scartata: {perche}")
+        note.append(tr("{rel}: correzione di {strumento} {codice} scartata: {perche}", rel=rel, strumento="ruff",
+                       codice=codice, perche=perche))
         return None
     return Cambio(rel, nuovo, f"ruff/{codice}", motivo, sicura)
 
@@ -263,7 +267,7 @@ def _prova_python(rel: str, testo: str) -> str | None:
     try:
         ast.parse(testo.removeprefix("\ufeff"))  # il BOM in cima Python lo accetta, ast.parse no
     except (SyntaxError, ValueError) as exc:
-        return f"il file non si legge piu' ({exc.__class__.__name__})"
+        return tr("il file non si legge piu' ({errore})", errore=exc.__class__.__name__)
     return None
 
 
@@ -271,12 +275,12 @@ def _prova_conti(prima: Counter, dopo: Counter | None, regola: str | None) -> st
     """Il motivo per cui la copia corretta non passa la riverifica, o None: la regola corretta deve calare e
     nessun'altra crescere."""
     if dopo is None:
-        return "lo strumento non riverifica la copia"
+        return tr("lo strumento non riverifica la copia")
     cresciute = sorted(f"{r} ({prima[r]} -> {n})" for r, n in dopo.items() if n > prima[r])
     if cresciute:
-        return "compaiono problemi nuovi: " + ", ".join(cresciute)
+        return tr("compaiono problemi nuovi: ") + ", ".join(cresciute)
     if regola is not None and dopo[regola] >= prima[regola]:
-        return f"{regola} resta ({prima[regola]} -> {dopo[regola]})"
+        return tr("{regola} resta ({prima} -> {dopo})", regola=regola, prima=prima[regola], dopo=dopo[regola])
     return None
 
 
@@ -319,7 +323,8 @@ def _zizmor_analizza(exe: str, copia: Copia, cfg, note: list[str]) -> list[dict]
     res = run([exe, "--format", "json", "--no-exit-codes", "--no-progress", "--offline", "."], cwd=copia.dir,
               timeout=min(cfg.timeout, 600))
     if res.timed_out or not res.stdout.strip().startswith("["):
-        note.append(f"zizmor: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+        note.append(tr("{chi}: correzioni non calcolate ({errore})", chi="zizmor",
+                       errore=first_line(res.stderr) or 'timeout'))
         return None
     return _json(res.stdout, [])
 
@@ -352,7 +357,7 @@ def _zizmor_giro(exe: str, copia: Copia, cfg, note: list[str], originali: dict[s
     res = run([exe, "--offline", "--no-progress", "--no-exit-codes", f"--fix={modo}", "."], cwd=copia.dir,
               timeout=min(cfg.timeout, 600))
     if res.timed_out:
-        note.append("zizmor: correzioni non finite in tempo")
+        note.append(tr("zizmor: correzioni non finite in tempo"))
         return []
     dopo = _zizmor_analizza(exe, copia, cfg, note)
     tutti_dopo = _zizmor_conti(dopo or [], copia.dir)
@@ -363,7 +368,7 @@ def _zizmor_giro(exe: str, copia: Copia, cfg, note: list[str], originali: dict[s
             continue
         perche = _zizmor_perche(rel, trovati, tutti_prima, tutti_dopo, dopo is not None)
         if perche:
-            note.append(f"{rel}: correzioni di zizmor ({modo}) scartate: {perche}")
+            note.append(tr("{rel}: correzioni di zizmor ({modo}) scartate: {perche}", rel=rel, modo=modo, perche=perche))
             continue
         etichette = [(riga or 0, f"zizmor/{ident}", f"zizmor {ident}: {titolo}", s)
                      for r, riga, ident, s, titolo in trovati if r == rel and s == sicura]
@@ -377,7 +382,7 @@ def _zizmor_perche(rel: str, trovati: list[tuple], tutti_prima: Counter, tutti_d
     dopo_file = Counter({i: n for (r, i), n in tutti_dopo.items() if r == rel})
     perche = _prova_conti(prima_file, dopo_file if riverificata else None, None)
     if perche is None and not any(dopo_file[i] < prima_file[i] for r, _n, i, _s, _t in trovati if r == rel):
-        perche = "nessun problema sparisce"
+        perche = tr("nessun problema sparisce")
     return perche
 
 
@@ -432,7 +437,8 @@ def _eslint_del_progetto(root: Path, ctx, cfg, note: list[str], strumento) -> li
         return []
     res = run([exe, "-f", "json", "--fix-dry-run", "--fix-type", "problem", "."], cwd=root, timeout=cfg.timeout)
     if res.timed_out or res.returncode not in (0, 1):
-        note.append(f"eslint: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+        note.append(tr("{chi}: correzioni non calcolate ({errore})", chi="eslint",
+                       errore=first_line(res.stderr) or 'timeout'))
         return []
     return [c for f in _json(res.stdout, []) if (c := _eslint_corretto(root, ctx, f, note)) is not None]
 
@@ -445,10 +451,10 @@ def _eslint_corretto(root: Path, ctx, f: dict, note: list[str]) -> Cambio | None
     if not rel or not isinstance(nuovo, str) or originale is None or _uguali(nuovo, originale):
         return None
     if any(m.get("fatal") for m in f.get("messages") or []):
-        note.append(f"{rel}: correzioni di eslint scartate: il file corretto non si legge")
+        note.append(tr("{rel}: correzioni di eslint scartate: il file corretto non si legge", rel=rel))
         return None
-    return Cambio(rel, nuovo, "eslint", "ESLint: correzione automatica di una regola del progetto che "
-                                        "trova problemi (configurazione del progetto)", True)
+    return Cambio(rel, nuovo, "eslint", tr("ESLint: correzione automatica di una regola del progetto che "
+                                           "trova problemi (configurazione del progetto)"), True)
 
 
 def _eslint_comando(exe: str, config, cfg) -> list[str]:
@@ -471,7 +477,8 @@ def _eslint_regole_tcv(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
     cmd = _eslint_comando(exe, config, cfg)
     res = run([*cmd, "."], cwd=root, timeout=cfg.timeout)
     if res.timed_out or res.returncode not in (0, 1):
-        note.append(f"eslint: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+        note.append(tr("{chi}: correzioni non calcolate ({errore})", chi="eslint",
+                       errore=first_line(res.stderr) or 'timeout'))
         return []
     cambi = {c.rel: c for f in _json(res.stdout, []) if (c := _suggerimenti(root, ctx, f)) is not None}
     if not cambi:
@@ -483,7 +490,7 @@ def _eslint_regole_tcv(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
     for rel, c in cambi.items():
         perche = _eslint_perche(c, prima.get(rel, Counter()), dopo.get(rel))
         if perche:
-            note.append(f"{rel}: suggerimenti di eslint scartati: {perche}")
+            note.append(tr("{rel}: suggerimenti di eslint scartati: {perche}", rel=rel, perche=perche))
             continue
         out.append(c)
     return out
@@ -512,7 +519,7 @@ def _eslint_perche(c: Cambio, prima: Counter, conti: Counter | None) -> str | No
     perche = _prova_conti(prima, conti, None)
     corrette = {e[1].removeprefix("eslint/") for e in c.etichette}
     if perche is None and conti is not None and not any(conti[r] < prima[r] for r in corrette):
-        perche = "nessun problema sparisce"
+        perche = tr("nessun problema sparisce")
     return perche
 
 
@@ -551,7 +558,7 @@ def _suggerimenti(root: Path, ctx, f: dict) -> Cambio | None:
     except UnicodeDecodeError:
         return None
     etichette = [(riga, f"eslint/{regola}", f"ESLint {regola}: {desc}", False) for _a, _b, _t, riga, regola, desc in scelti]
-    return Cambio(rel, nuovo, "eslint", "ESLint: suggerimento", False, etichette)
+    return Cambio(rel, nuovo, "eslint", tr("ESLint: suggerimento"), False, etichette)
 
 
 def _senza_sovrapposti(pezzi: list[tuple]) -> list[tuple]:
@@ -664,14 +671,16 @@ def _shellcheck_regola(root: Path, copia: Copia, exe: str, rel: str, codice: int
     nuovo = applica_diff(originale, diff) if diff.strip() else None
     if nuovo is None or _uguali(nuovo, originale):
         if diff.strip():
-            note.append(f"{rel}: correzione di shellcheck SC{codice} non applicabile (diff che non combacia)")
+            note.append(tr("{rel}: correzione di shellcheck SC{codice} non applicabile (diff che non combacia)",
+                           rel=rel, codice=codice))
         return None
     copia.scrivi(rel, nuovo)
     dopo = Counter(f"SC{c.get('code')}" for c in _commenti_shellcheck(
         run([exe, "-f", "json1", rel], cwd=copia.dir, timeout=120).stdout))
     perche = _prova_conti(prima.get(rel, Counter()), dopo, f"SC{codice}")
     if perche:
-        note.append(f"{rel}: correzione di shellcheck SC{codice} scartata: {perche}")
+        note.append(tr("{rel}: correzione di {strumento} {codice} scartata: {perche}", rel=rel, strumento="shellcheck",
+                       codice=f"SC{codice}", perche=perche))
         return None
     return Cambio(rel, nuovo, f"shellcheck/SC{codice}", f"shellcheck SC{codice}: {messaggio}", False)
 
@@ -698,7 +707,8 @@ def _psscriptanalyzer(root: Path, ctx, cfg, note: list[str], chiesto: bool = Fal
         res = run([host, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
                    _ps_script(modulo, copia.dir)], cwd=copia.dir, timeout=cfg.timeout)
         if res.timed_out or res.returncode != 0:
-            note.append(f"psscriptanalyzer: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+            note.append(tr("{chi}: correzioni non calcolate ({errore})", chi="psscriptanalyzer",
+                           errore=first_line(res.stderr) or 'timeout'))
             return []
         return _ps_cambi(copia, originali, _json(res.stdout, {}), note)
     finally:
@@ -760,14 +770,14 @@ def _ps_cambio(cartella: Path, rel: str, nuovo: str, prima: list[dict], dopo: li
     corrette = [x for x in prima if _ps_rel(cartella, x) == rel and x.get("Correggibile")]
     perche = _prova_conti(conti_prima, conti_dopo, None)
     if perche is None and not any(conti_dopo[x.get("RuleName")] < conti_prima[x.get("RuleName")] for x in corrette):
-        perche = "nessun problema sparisce"
+        perche = tr("nessun problema sparisce")
     if perche:
-        note.append(f"{rel}: correzioni di PSScriptAnalyzer scartate: {perche}")
+        note.append(tr("{rel}: correzioni di PSScriptAnalyzer scartate: {perche}", rel=rel, perche=perche))
         return None
     etichette = [(int(x.get("Line") or 0), f"psscriptanalyzer/{x.get('RuleName')}",
                   f"PSScriptAnalyzer {x.get('RuleName')}: {' '.join(str(x.get('Message') or '').split())[:200]}",
                   False) for x in corrette]
-    return Cambio(rel, nuovo, "psscriptanalyzer", "PSScriptAnalyzer: correzione suggerita", False, etichette)
+    return Cambio(rel, nuovo, "psscriptanalyzer", tr("PSScriptAnalyzer: correzione suggerita"), False, etichette)
 
 
 # ===================================================================== Opengrep
@@ -787,7 +797,7 @@ def _opengrep(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
         try:
             dati = _opengrep_json(strumento, exe, ctx, cfg, cartella, configurazioni)
         except Exception as exc:  # noqa: BLE001 - una scansione che non riesce non deve fermare tcv fix
-            note.append(f"opengrep: correzioni non calcolate ({exc})")
+            note.append(tr("{chi}: correzioni non calcolate ({errore})", chi="opengrep", errore=exc))
             return []
     finally:
         shutil.rmtree(cartella, ignore_errors=True)
@@ -856,7 +866,8 @@ def _opengrep_cambio(root: Path, rel: str, regola: str, trovati: list[dict], not
         return None
     perche = _prova_python(rel, nuovo)
     if perche:
-        note.append(f"{rel}: correzione di opengrep {regola} scartata: {perche}")
+        note.append(tr("{rel}: correzione di {strumento} {codice} scartata: {perche}", rel=rel, strumento="opengrep",
+                       codice=regola, perche=perche))
         return None
     corto = regola.rsplit(".", 1)[-1]
     messaggio = " ".join(str((trovati[0].get("extra") or {}).get("message") or "").split())[:200]
@@ -885,7 +896,7 @@ def _clippy(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
             originale, nuovo = _testo(root, rel), copia.leggi(rel)
             if originale is None or nuovo is None or _uguali(nuovo, originale):
                 continue
-            out.append(Cambio(rel, nuovo, "clippy", "clippy: correzione applicabile a macchina", True, quali,
+            out.append(Cambio(rel, nuovo, "clippy", tr("clippy: correzione applicabile a macchina"), True, quali,
                               solo_etichettate=True))
     finally:
         copia.chiudi()
@@ -927,15 +938,17 @@ def _clippy_giri(exe: str, copia: Copia, manifest: str, cartella: Path, comune: 
                    *comune, "--", *CRASH_ARGS, *(a for lint in spente for a in ("-A", lint))],
                   cwd=copia.dir, timeout=cfg.timeout)
         if res.timed_out or res.returncode != 0:
-            note.append(f"clippy: {manifest}: correzioni non calcolate ({first_line(res.stderr) or 'timeout'})")
+            note.append(tr("{chi}: correzioni non calcolate ({errore})", chi=f"clippy: {manifest}",
+                           errore=first_line(res.stderr) or 'timeout'))
             break
         rotto = clippy_rotto(res.stderr)
         if rotto is None:
             break
         # cargo ha tolto tutte le correzioni del crate: si riprova senza quelle della regola colpevole
         colpevoli = _clippy_colpevoli(trovate, spente, rotto)
-        note.append(f"clippy: {manifest}: le correzioni di {', '.join(colpevoli) or 'clippy'} non compilano "
-                    f"({rotto[0]}:{rotto[1]})" + (", riprovo senza" if colpevoli else ", nessuna applicata"))
+        note.append(tr("clippy: {manifest}: le correzioni di {colpevoli} non compilano ({file}:{riga})",
+                       manifest=manifest, colpevoli=', '.join(colpevoli) or 'clippy', file=rotto[0], riga=rotto[1])
+                    + (tr(", riprovo senza") if colpevoli else tr(", nessuna applicata")))
         if not colpevoli:
             break
         spente += colpevoli
@@ -1072,14 +1085,15 @@ def proponi(root: Path, ctx, Correzione, note: list[str], vuole, chieste: set[st
     try:
         cfg = load_config(root, untrusted=untrusted)
     except (OSError, ValueError) as exc:
-        note.append(f"correzioni degli strumenti: impostazioni non lette ({exc})")
+        note.append(tr("correzioni degli strumenti: impostazioni non lette ({exc})", exc=exc))
         return []
     cambi: list[Cambio] = []
     for nome in REGOLE:
         if not vuole(nome) or (nome in SOLO_SU_RICHIESTA and nome not in (chieste or set())):
             continue
         if untrusted and nome in ESEGUONO_IL_PROGETTO:
-            note.append(f"{nome}: correzioni non calcolate, progetto non fidato (compila ed esegue il suo codice)")
+            note.append(tr("{nome}: correzioni non calcolate, progetto non fidato (compila ed esegue il suo codice)",
+                           nome=nome))
             continue
         try:
             if nome == "eslint":
@@ -1089,5 +1103,5 @@ def proponi(root: Path, ctx, Correzione, note: list[str], vuole, chieste: set[st
             else:
                 cambi += _SEMPLICI[nome](root, ctx, cfg, note)
         except (OSError, ValueError) as exc:
-            note.append(f"{nome}: correzioni non calcolate ({exc})")
+            note.append(tr("{chi}: correzioni non calcolate ({errore})", chi=nome, errore=exc))
     return _correzioni(root, cambi, Correzione)

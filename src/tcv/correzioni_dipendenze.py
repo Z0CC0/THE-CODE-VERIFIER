@@ -19,6 +19,7 @@ import json
 import re
 from pathlib import Path, PurePosixPath
 
+from tcv.lingua import inglese, tr
 from tcv.models import Finding
 
 
@@ -48,8 +49,9 @@ def obiettivi(findings: list[Finding]) -> tuple[dict[tuple[str, str], tuple[str,
             continue  # un pacchetto malevolo si toglie, non si aggiorna
         if not f.fixed_in or numeri(f.fixed_in) <= numeri(f.version):
             if f.severity.rank >= 2:  # medium o piu': vale la pena dirlo
-                senza[(f.path, f.package)] = (f"{f.path}: {f.package} {f.version}: nessuna versione corretta "
-                                              f"pubblicata ({f.rule_id})")
+                senza[(f.path, f.package)] = tr("{path}: {pacchetto} {versione}: nessuna versione corretta "
+                                                "pubblicata ({regola})", path=f.path, pacchetto=f.package,
+                                                versione=f.version, regola=f.rule_id)
             continue
         key = (f.path, f.package)
         cur, tgt, ids = out.get(key, (f.version, f.fixed_in, []))
@@ -91,6 +93,8 @@ def _gruppo(path: str, pkg: str, ver: str, avvisi: list[Finding]) -> dict:
 
 
 def _frase_gruppo(pkg: str, ver: str, n: int, obiettivo: str | None, senza: int) -> str:
+    if inglese():
+        return _frase_gruppo_en(pkg, ver, n, obiettivo, senza)
     frase = f"{pkg} {ver}: {n} avvis{'o' if n == 1 else 'i'}"
     if obiettivo and not senza:
         frase += f", aggiornare a {obiettivo} " + ("lo chiude" if n == 1 else "li chiude tutti")
@@ -100,6 +104,19 @@ def _frase_gruppo(pkg: str, ver: str, n: int, obiettivo: str | None, senza: int)
         frase += ", nessuna versione corretta pubblicata"
     if obiettivo and ramo(obiettivo) != ramo(ver):
         frase += " (cambia la versione principale: da provare)"
+    return frase
+
+
+def _frase_gruppo_en(pkg: str, ver: str, n: int, obiettivo: str | None, senza: int) -> str:
+    frase = f"{pkg} {ver}: {n} advisor{'y' if n == 1 else 'ies'}"
+    if obiettivo and not senza:
+        frase += f", upgrading to {obiettivo} " + ("fixes it" if n == 1 else "fixes them all")
+    elif obiettivo:
+        frase += f", upgrading to {obiettivo} fixes {n - senza} ({senza} without a fixed version)"
+    else:
+        frase += ", no fixed version published"
+    if obiettivo and ramo(obiettivo) != ramo(ver):
+        frase += " (changes the major version: test it)"
     return frase
 
 
@@ -120,15 +137,18 @@ def diretta_che_risolve(diretta: str, attuale: str, pacchetto: str, corretta: st
     versioni = [v for v in (dati.get("versions") or {}) if (vv := semver.versione(v)) and not vv[3]
                 and semver.confronta(v, attuale) > 0]
     if not versioni:
-        return f"{diretta} non ha versioni dopo la {attuale}: va sostituita con un'altra libreria"
+        return tr("{diretta} non ha versioni dopo la {attuale}: va sostituita con un'altra libreria",
+                  diretta=diretta, attuale=attuale)
     for v in sorted(versioni, key=lambda x: semver._chiave(semver.versione(x))):  # type: ignore[arg-type]
         info = (dati.get("versions") or {}).get(v) or {}
         intervallo = {**(info.get("dependencies") or {}), **(info.get("optionalDependencies") or {})}.get(pacchetto)
         if intervallo is None:
-            return f"{diretta} {v} non usa piu' {pacchetto}"
+            return tr("{diretta} {v} non usa piu' {pacchetto}", diretta=diretta, v=v, pacchetto=pacchetto)
         if semver.soddisfa(corretta, intervallo):
-            return f"{diretta} {v} usa {pacchetto} {intervallo}, che comprende la {corretta}"
-    return f"nessuna versione di {diretta} usa una versione corretta di {pacchetto}: va sostituita"
+            return tr("{diretta} {v} usa {pacchetto} {intervallo}, che comprende la {corretta}",
+                      diretta=diretta, v=v, pacchetto=pacchetto, intervallo=intervallo, corretta=corretta)
+    return tr("nessuna versione di {diretta} usa una versione corretta di {pacchetto}: va sostituita",
+              diretta=diretta, pacchetto=pacchetto)
 
 
 def proponi(root: Path, findings: list[Finding], Correzione, righe_di) -> tuple[list, list[str]]:
@@ -143,8 +163,9 @@ def proponi(root: Path, findings: list[Finding], Correzione, righe_di) -> tuple[
             if c and len(c) == 2 and PurePosixPath(lock).name in ("package-lock.json", "pnpm-lock.yaml"):
                 diretta, ver_diretta = c[0].rsplit("@", 1)
                 risolve = diretta_che_risolve(diretta, ver_diretta, pkg, tgt)
-            note.append(f"{lock}: {pkg} {cur} -> {tgt}: cambia la versione principale (puo' cambiare l'API): "
-                        "da fare a mano" + (f"; {spiega_catena(c)}" if c else "")
+            note.append(tr("{lock}: {pkg} {cur} -> {tgt}: cambia la versione principale (puo' cambiare l'API): "
+                           "da fare a mano", lock=lock, pkg=pkg, cur=cur, tgt=tgt)
+                        + (f"; {spiega_catena(c)}" if c else "")
                         + (f"; {risolve}" if risolve else ""))
             continue
         per_file.setdefault(lock, []).append((pkg, cur, tgt, ids))
@@ -166,7 +187,8 @@ def proponi(root: Path, findings: list[Finding], Correzione, righe_di) -> tuple[
                                       cartella=cartella))
         else:
             for pkg, cur, tgt, _ in voci:
-                note.append(f"{lock}: {pkg} {cur} -> {tgt}: questo tipo di file non si aggiorna da solo, da fare a mano")
+                note.append(tr("{lock}: {pkg} {cur} -> {tgt}: questo tipo di file non si aggiorna da solo, da fare a "
+                               "mano", lock=lock, pkg=pkg, cur=cur, tgt=tgt))
     return out, note
 
 
@@ -186,7 +208,8 @@ def _requisiti(root, lock, voci, Correzione, righe_di, note) -> list:
                                       f"{pkg} {cur} -> {tgt} ({', '.join(sorted(set(ids)))})"))
                 break
         else:
-            note.append(f"{lock}: {pkg} {cur}: non e' fissata con == in questo file: da aggiornare nell'ambiente")
+            note.append(tr("{lock}: {pkg} {cur}: non e' fissata con == in questo file: da aggiornare nell'ambiente",
+                           lock=lock, pkg=pkg, cur=cur))
     return out
 
 
@@ -203,17 +226,19 @@ def _node(root: Path, cartella: str, voci, gestore: str, Correzione, righe_di, n
     elif (base / "package.json").is_file():
         out += _overrides_json(rel("package.json"), base / "package.json", nuove, gestore, Correzione, note)
     else:
-        note.append(f"{rel('package.json')}: manca: le dipendenze di {cartella or 'questa cartella'} vanno aggiornate a mano")
+        note.append(tr("{file}: manca: le dipendenze di {cartella} vanno aggiornate a mano",
+                       file=rel("package.json"), cartella=cartella or tr("questa cartella")))
         return []
     if out and gestore == "npm" and re.search(r"^\s*min-release-age\s*=", _testo(base / ".npmrc"), re.M):
-        note.append(f"{rel('.npmrc')}: con min-release-age npm non installa una versione corretta uscita da pochi "
-                    "giorni: se l'aggiornamento resta fermo, mettere il pacchetto in min-release-age-exclude")
+        note.append(tr("{file}: con min-release-age npm non installa una versione corretta uscita da pochi "
+                       "giorni: se l'aggiornamento resta fermo, mettere il pacchetto in min-release-age-exclude",
+                       file=rel(".npmrc")))
     if out:
         cmd = (["pnpm", "install", "--lockfile-only", "--ignore-scripts"] if gestore == "pnpm"
                else ["npm", "install", "--package-lock-only", "--ignore-scripts"])
         lock = rel("pnpm-lock.yaml" if gestore == "pnpm" else "package-lock.json")
         out.append(Correzione(lock, 0, "", "", "vulnerable-dependency",
-                              "il lockfile prende le versioni degli overrides (senza eseguire script)",
+                              tr("il lockfile prende le versioni degli overrides (senza eseguire script)"),
                               comando=cmd, cartella=cartella))
     return out
 
@@ -243,13 +268,14 @@ def _overrides_yaml(rel: str, righe: list[str], nuove: dict, Correzione, note) -
     righe_nuove = []
     for chiave, (valore, pkg, cur, tgt, _ids) in nuove.items():
         if _gia(pkg, presenti):
-            note.append(f"{rel}: c'e' gia' un override per {pkg}: lasciato com'e' ({cur} -> {tgt} da controllare)")
+            note.append(tr("{rel}: c'e' gia' un override per {pkg}: lasciato com'e' ({cur} -> {tgt} da controllare)",
+                           rel=rel, pkg=pkg, cur=cur, tgt=tgt))
             continue
         righe_nuove.append(f'{rientro}"{chiave}": "{valore}"')
     if not righe_nuove:
         return []
-    motivo = "overrides solo per le versioni colpite: " + ", ".join(
-        f"{v[1]} {v[2]} -> {v[3]}" for k, v in nuove.items() if f'"{k}"' in "".join(righe_nuove))
+    motivo = tr("overrides solo per le versioni colpite: {versioni}", versioni=", ".join(
+        f"{v[1]} {v[2]} -> {v[3]}" for k, v in nuove.items() if f'"{k}"' in "".join(righe_nuove)))
     if inizio is not None:
         return [Correzione(rel, inizio + 1, righe[inizio], "\n".join([righe[inizio], *righe_nuove]),
                            "vulnerable-dependency", motivo)]
@@ -264,14 +290,15 @@ def _overrides_json(rel: str, path: Path, nuove: dict, gestore: str, Correzione,
         testo = path.read_text(encoding="utf-8")
         dati = json.loads(testo)
     except (OSError, ValueError):
-        note.append(f"{rel}: non e' un JSON leggibile: overrides da aggiungere a mano")
+        note.append(tr("{rel}: non e' un JSON leggibile: overrides da aggiungere a mano", rel=rel))
         return []
     contenitore = dati.setdefault("pnpm", {}) if gestore == "pnpm" else dati
     overrides = contenitore.setdefault("overrides", {})
     aggiunte = []
     for chiave, (valore, pkg, cur, tgt, _ids) in nuove.items():
         if _gia(pkg, overrides):
-            note.append(f"{rel}: c'e' gia' un override per {pkg}: lasciato com'e' ({cur} -> {tgt} da controllare)")
+            note.append(tr("{rel}: c'e' gia' un override per {pkg}: lasciato com'e' ({cur} -> {tgt} da controllare)",
+                           rel=rel, pkg=pkg, cur=cur, tgt=tgt))
             continue
         overrides[chiave] = valore
         aggiunte.append(f"{pkg} {cur} -> {tgt}")
@@ -281,7 +308,7 @@ def _overrides_json(rel: str, path: Path, nuove: dict, gestore: str, Correzione,
     rientro = m.group(1) if m else "  "
     nuovo = json.dumps(dati, indent=rientro, ensure_ascii=False) + ("\n" if testo.endswith("\n") else "")
     return [Correzione(rel, 0, testo, nuovo, "vulnerable-dependency",
-                       "overrides solo per le versioni colpite: " + ", ".join(aggiunte))]
+                       tr("overrides solo per le versioni colpite: {versioni}", versioni=", ".join(aggiunte)))]
 
 
 # ------------------------------------------------------- tempo d'attesa per le versioni nuove
@@ -314,7 +341,7 @@ def attese(root: Path, findings: list[Finding], Correzione, righe_di, note: list
     """`tcv fix` per la regola dipendenze-senza-attesa: una riga che fa aspettare 7 giorni prima di installare una
     versione appena uscita (pnpm, npm, uv, bun) o di proporla (Dependabot)."""
     out: list = []
-    motivo = f"aspettare {GIORNI_ATTESA} giorni prima di usare una versione appena uscita"
+    motivo = tr("aspettare {giorni} giorni prima di usare una versione appena uscita", giorni=GIORNI_ATTESA)
     for f in findings:
         if f.rule_id != "dipendenze-senza-attesa" or not f.path:
             continue
@@ -362,7 +389,7 @@ def _attesa_per_uv(root: Path, rel: str, cartella: str, Correzione, righe_di, no
         return [_aggiungi_in_fondo(uv_toml, righe_di(root / uv_toml), [riga], Correzione, motivo)]
     py = _vicino(cartella, "pyproject.toml")
     if not (root / py).is_file():
-        note.append(f"{rel}: manca pyproject.toml: exclude-newer va scritto a mano in uv.toml")
+        note.append(tr("{rel}: manca pyproject.toml: exclude-newer va scritto a mano in uv.toml", rel=rel))
         return []
     righe = righe_di(root / py)
     return [_dopo_intestazione(py, righe, "[tool.uv]", riga, Correzione, motivo)
@@ -422,10 +449,11 @@ def eccezioni_attesa(rel: str, righe: list[str], voci, Correzione, note: list[st
     nuove = [g for g in giovani if g not in gia]
     if not nuove:
         return []
-    note.append(f"{rel}: {', '.join(nuove)} uscite da meno di {minuti // 1440 or 1} giorni: messe in "
-                "minimumReleaseAgeExclude perche' pnpm le installi subito (correzioni di sicurezza)")
+    note.append(tr("{rel}: {versioni} uscite da meno di {giorni} giorni: messe in "
+                   "minimumReleaseAgeExclude perche' pnpm le installi subito (correzioni di sicurezza)",
+                   rel=rel, versioni=", ".join(nuove), giorni=minuti // 1440 or 1))
     righe_nuove = [f'  - "{g}"' for g in nuove]
-    motivo = "eccezione all'attesa per le versioni corrette uscite da poco"
+    motivo = tr("eccezione all'attesa per le versioni corrette uscite da poco")
     if inizio is not None:
         return [Correzione(rel, inizio + 1, righe[inizio], "\n".join(righe_nuove), "vulnerable-dependency", motivo,
                            dopo_la_riga=True)]

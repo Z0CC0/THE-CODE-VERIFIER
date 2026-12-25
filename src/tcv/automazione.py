@@ -29,6 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 
+from tcv.lingua import inglese, tr
 from tcv import progetti
 
 SCHEMA = 1
@@ -239,7 +240,7 @@ def cambi_da_ieri(elenco: list[dict], righe: dict[str, dict], quando: datetime |
 def riga_problema(x: dict, con_spiega: bool = True) -> str:
     dove = f"{x['file']}:{x['riga']}" if x.get("riga") else str(x.get("file") or "-")
     spiega = f"  (tcv spiega {x['impronta'][:8]})" if con_spiega else ""
-    tornato = " [tornato]" if x.get("novita") == "tornato" else ""
+    tornato = tr(" [tornato]") if x.get("novita") == "tornato" else ""
     return f"{x['gravita']}{tornato} {dove} {x['messaggio']} ({x['strumento']} {x['regola']}){spiega}"
 
 
@@ -249,7 +250,7 @@ def _freccia(coppia: list) -> str:
         return "-"
     if a is None or a == b:
         return f"{b}"
-    return f"{b} (era {a})"
+    return tr("{b} (era {a})", a=a, b=b)
 
 
 # ---------------------------------------------------------------- Telegram
@@ -303,7 +304,7 @@ def invia_telegram(cfg: dict, testo: str) -> None:
     t = cfg.get("telegram") or {}
     token = str(t.get("token") or "")
     if not re.fullmatch(r"\d+:[A-Za-z0-9_-]+", token):
-        raise RuntimeError("il token non ha la forma di un token di bot di Telegram (numero:lettere)")
+        raise RuntimeError(tr("il token non ha la forma di un token di bot di Telegram (numero:lettere)"))
     corpo = urllib.parse.urlencode({"chat_id": str(t.get("chat")), "text": testo[:4000],
                                     "disable_web_page_preview": "true"}).encode()
     richiesta = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=corpo,
@@ -312,11 +313,12 @@ def invia_telegram(cfg: dict, testo: str) -> None:
         with urllib.request.urlopen(richiesta, timeout=20) as risposta:  # tcv: ignore[B310] indirizzo https fisso
             esito = json.loads(risposta.read().decode("utf-8", errors="replace") or "{}")
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(nascondi(f"Telegram ha risposto {exc.code}", token)) from None
+        raise RuntimeError(nascondi(tr("Telegram ha risposto {codice}", codice=exc.code), token)) from None
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise RuntimeError(nascondi(f"Telegram non raggiunto ({exc.__class__.__name__})", token)) from None
+        raise RuntimeError(nascondi(tr("Telegram non raggiunto ({errore})", errore=exc.__class__.__name__), token)) from None
     if not esito.get("ok"):
-        raise RuntimeError(nascondi(f"Telegram ha rifiutato il messaggio: {esito.get('description', '?')}", token))
+        raise RuntimeError(nascondi(tr("Telegram ha rifiutato il messaggio: {motivo}",
+                                      motivo=esito.get('description', '?')), token))
 
 
 def file_notificati() -> Path:
@@ -330,14 +332,17 @@ def gravi_di(snap: dict) -> dict[str, dict[str, list]]:
 
 def testo_notifica(nuovi: dict[str, list[dict]], snap: dict) -> str:
     totale = sum(len(v) for v in nuovi.values())
-    righe = [f"THE CODE VERIFIER: {totale} problem{'a' if totale == 1 else 'i'} grav{'e' if totale == 1 else 'i'} "
-             f"nuov{'o' if totale == 1 else 'i'}"]
+    if inglese():
+        righe = [f"THE CODE VERIFIER: {totale} new serious problem{'' if totale == 1 else 's'}"]
+    else:
+        righe = [f"THE CODE VERIFIER: {totale} problem{'a' if totale == 1 else 'i'} grav{'e' if totale == 1 else 'i'} "
+                 f"nuov{'o' if totale == 1 else 'i'}"]
     for pid, lista in nuovi.items():
         voce = snap["progetti"][pid]
-        righe += ["", f"{voce['nome']} (sicurezza {voce.get('sicurezza')})"]
+        righe += ["", tr("{nome} (sicurezza {sicurezza})", nome=voce['nome'], sicurezza=voce.get('sicurezza'))]
         righe += [f"- {riga_problema(x)}" for x in _ordina(lista)[:5]]
         if len(lista) > 5:
-            righe.append(f"... e altri {len(lista) - 5} (nel cruscotto)")
+            righe.append(tr("... e altri {n} (nel cruscotto)", n=len(lista) - 5))
     return "\n".join(righe)
 
 
@@ -359,21 +364,22 @@ def notifica_gravi(snap: dict) -> dict:
     La prima volta (e per un progetto appena aggiunto) registra quelli che ci sono senza mandare niente."""
     cfg = leggi_notifiche()
     if not configurata(cfg):
-        return {"inviata": False, "nuovi": 0, "motivo": "notifiche non configurate"}
+        return {"inviata": False, "nuovi": 0, "motivo": tr("notifiche non configurate")}
     attuali = gravi_di(snap)
     registro = _leggi_json(file_notificati())
     nuovi = _gravi_nuovi(attuali, registro)
     esito = {"inviata": False, "nuovi": sum(len(v) for v in nuovi.values()), "motivo": ""}
     if registro is None:
-        esito["motivo"] = f"prima volta: registrati {sum(len(v) for v in attuali.values())} problemi gravi gia' presenti"
+        esito["motivo"] = tr("prima volta: registrati {n} problemi gravi gia' presenti",
+                             n=sum(len(v) for v in attuali.values()))
     elif nuovi:
         try:
             invia_telegram(cfg, testo_notifica(nuovi, snap))
-            esito.update(inviata=True, motivo=f"inviati {esito['nuovi']} problemi gravi nuovi")
+            esito.update(inviata=True, motivo=tr("inviati {n} problemi gravi nuovi", n=esito['nuovi']))
         except RuntimeError as exc:
-            return {**esito, "motivo": f"non inviata: {exc}"}  # il registro resta: si riprova la volta dopo
+            return {**esito, "motivo": tr("non inviata: {exc}", exc=exc)}  # il registro resta: si riprova la volta dopo
     else:
-        esito["motivo"] = "nessun problema grave nuovo"
+        esito["motivo"] = tr("nessun problema grave nuovo")
     _scrivi_json(file_notificati(), {"schema": SCHEMA, "progetti": {pid: sorted(v) for pid, v in attuali.items()}})
     return esito
 
@@ -399,15 +405,19 @@ def in_uscita_dallo_sla(snap: dict, oggi: date) -> dict[str, list[dict]]:
 
 def testo_avviso_sla(scadono: dict[str, list[dict]], snap: dict, oggi: date) -> str:
     totale = sum(len(v) for v in scadono.values())
-    righe = [f"THE CODE VERIFIER: {totale} problem{'a' if totale == 1 else 'i'} di sicurezza "
-             f"{'esce' if totale == 1 else 'escono'} dallo SLA entro domani"]
+    if inglese():
+        righe = [f"THE CODE VERIFIER: {totale} security problem{'' if totale == 1 else 's'} "
+                 f"{'goes' if totale == 1 else 'go'} past the SLA by tomorrow"]
+    else:
+        righe = [f"THE CODE VERIFIER: {totale} problem{'a' if totale == 1 else 'i'} di sicurezza "
+                 f"{'esce' if totale == 1 else 'escono'} dallo SLA entro domani"]
     for pid, lista in scadono.items():
         righe += ["", str(snap["progetti"][pid]["nome"])]
         for x in lista[:5]:
-            quando = "oggi" if x["scade_sla"] == oggi.isoformat() else "domani"
-            righe.append(f"- scade {quando}: {riga_problema(x)}")
+            quando = tr("oggi") if x["scade_sla"] == oggi.isoformat() else tr("domani")
+            righe.append(tr("- scade {quando}: {problema}", quando=quando, problema=riga_problema(x)))
         if len(lista) > 5:
-            righe.append(f"... e altri {len(lista) - 5} (nel cruscotto)")
+            righe.append(tr("... e altri {n} (nel cruscotto)", n=len(lista) - 5))
     return "\n".join(righe)
 
 
@@ -423,22 +433,22 @@ def avvisa_sla(snap: dict, quando: datetime | None = None) -> dict:
     problema una volta sola per scadenza (registro `progetti/sla_avvisati.json`)."""
     cfg = leggi_notifiche()
     if not configurata(cfg):
-        return {"inviato": False, "problemi": 0, "motivo": "notifiche non configurate"}
+        return {"inviato": False, "problemi": 0, "motivo": tr("notifiche non configurate")}
     oggi = giorno_locale(quando)
     registro = (_leggi_json(file_avvisi_sla()) or {}).get("avvisati") or {}
     registro = {k: v for k, v in registro.items() if str(v) >= oggi.isoformat()}  # le scadenze passate si scordano
     scadono = _da_avvisare_sla(snap, oggi, registro)
     n = sum(len(v) for v in scadono.values())
     if not n:
-        esito = {"inviato": False, "problemi": 0, "motivo": "nessun problema esce dallo SLA entro domani"}
+        esito = {"inviato": False, "problemi": 0, "motivo": tr("nessun problema esce dallo SLA entro domani")}
     else:
         try:
             invia_telegram(cfg, testo_avviso_sla(scadono, snap, oggi))
         except RuntimeError as exc:
-            return {"inviato": False, "problemi": n, "motivo": f"non inviato: {exc}"}
+            return {"inviato": False, "problemi": n, "motivo": tr("non inviato: {exc}", exc=exc)}
         for pid, lista in scadono.items():
             registro.update({f"{pid}:{x['impronta']}": x["scade_sla"] for x in lista})
-        esito = {"inviato": True, "problemi": n, "motivo": f"avvisati {n} problemi in uscita dallo SLA"}
+        esito = {"inviato": True, "problemi": n, "motivo": tr("avvisati {n} problemi in uscita dallo SLA", n=n)}
     _scrivi_json(file_avvisi_sla(), {"schema": SCHEMA, "avvisati": registro})
     return esito
 
@@ -474,7 +484,7 @@ class Documento:
                 corpo.append("<ul>" + "".join(f"<li>{escape(x)}</li>" for x in v) + "</ul>")
             else:
                 corpo.append(f"<{tipo}>{escape(v[0])}</{tipo}>")
-        return ("<!DOCTYPE html>\n<html lang='it'><head><meta charset='utf-8'>"
+        return (f"<!DOCTYPE html>\n<html lang='{'en' if inglese() else 'it'}'><head><meta charset='utf-8'>"
                 "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\">"
                 f"<title>{escape(self.titolo)}</title><style>body{{font:14px/1.5 system-ui,Segoe UI,sans-serif;"
                 "max-width:900px;margin:24px auto;padding:0 16px;color:#191919}h1{font-size:20px}h2{font-size:16px;"
@@ -519,21 +529,24 @@ def frase_tempi(tempi: dict[str, list[int]]) -> str:
     for sev in ("critical", "high", "medium", "low"):
         if tempi.get(sev):
             media = sum(tempi[sev]) / len(tempi[sev])
-            parti.append(f"{sev} {media:.0f} giorn{'o' if round(media) == 1 else 'i'} ({len(tempi[sev])})")
+            if inglese():
+                parti.append(f"{sev} {media:.0f} day{'' if round(media) == 1 else 's'} ({len(tempi[sev])})")
+            else:
+                parti.append(f"{sev} {media:.0f} giorn{'o' if round(media) == 1 else 'i'} ({len(tempi[sev])})")
     return ", ".join(parti)
 
 
 def _righe_della_settimana(prima: dict | None, media: int | None, gravi: int, c: dict) -> list[str]:
     """Sicurezza media, problemi gravi e (col confronto) nuovi, risolti e tornati in settimana."""
     if c["senza_confronto"]:
-        return [f"sicurezza media {media}", f"problemi gravi attivi {gravi}"]
+        return [tr("sicurezza media {media}", media=media), tr("problemi gravi attivi {n}", n=gravi)]
     nuovi = sum(len(x["nuovi"]) for x in c["progetti"])
     risolti = sum(len(x["risolti"]) for x in c["progetti"])
     tornati = sum(len(x.get("tornati") or []) for x in c["progetti"])
-    return [f"sicurezza media {_freccia([_media(((prima or {}).get('progetti') or {}).values()), media])}",
-            f"problemi gravi attivi {gravi}",
-            f"problemi di sicurezza nuovi in settimana: {nuovi}, risolti: {risolti}"
-            + (f", tornati dopo essere stati corretti: {tornati}" if tornati else "")]
+    return [tr("sicurezza media {media}", media=_freccia([_media(((prima or {}).get('progetti') or {}).values()), media])),
+            tr("problemi gravi attivi {n}", n=gravi),
+            tr("problemi di sicurezza nuovi in settimana: {nuovi}, risolti: {risolti}", nuovi=nuovi, risolti=risolti)
+            + (tr(", tornati dopo essere stati corretti: {n}", n=tornati) if tornati else "")]
 
 
 def _quanti_fuori_sla(voci: dict) -> int:
@@ -545,17 +558,17 @@ def _quanti_fuori_sla(voci: dict) -> int:
 def _in_breve(doc: Documento, elenco: list[dict], prima: dict | None, dopo: dict, c: dict,
               tempi: dict[str, list[int]] | None = None) -> None:
     voci = dopo["progetti"]
-    righe = [f"{len(voci)} progetti verificati su {len(elenco)} seguiti"]
+    righe = [tr("{n} progetti verificati su {seguiti} seguiti", n=len(voci), seguiti=len(elenco))]
     media = _media(voci.values())
     gravi = sum(int(v.get("gravi") or 0) for v in voci.values())
     righe += _righe_della_settimana(prima, media, gravi, c)
     if tempi and frase_tempi(tempi):
-        righe.append("tempo medio di correzione (problemi di sicurezza spariti in settimana, tra parentesi quanti): "
+        righe.append(tr("tempo medio di correzione (problemi di sicurezza spariti in settimana, tra parentesi quanti): ")
                      + frase_tempi(tempi))
     fuori = _quanti_fuori_sla(voci)
     if fuori:
-        righe.append(f"problemi di sicurezza fuori SLA: {fuori}")
-    doc.h2("In breve")
+        righe.append(tr("problemi di sicurezza fuori SLA: {n}", n=fuori))
+    doc.h2(tr("In breve"))
     doc.elenco(righe)
 
 
@@ -571,9 +584,11 @@ def _famiglie_doc(doc: Documento, elenco: list[dict], righe: dict[str, dict]) ->
     voci = []
     for nome, membri in sorted(gruppi.items()):
         i = progetti.insieme(membri)
-        voci.append(f"{nome}: sicurezza d'insieme {i['sicurezza']} (peggiore {i['peggiore']}, {i['peggiore_nome']}), "
-                    f"{i['gravi']} gravi, {i['progetti']} progetti")
-    doc.h2("Famiglie")
+        voci.append(tr("{nome}: sicurezza d'insieme {sicurezza} (peggiore {peggiore}, {peggiore_nome}), "
+                       "{gravi} gravi, {progetti} progetti", nome=nome, sicurezza=i['sicurezza'],
+                       peggiore=i['peggiore'], peggiore_nome=i['peggiore_nome'], gravi=i['gravi'],
+                       progetti=i['progetti']))
+    doc.h2(tr("Famiglie"))
     doc.elenco(voci)
 
 
@@ -581,14 +596,16 @@ def _progetto_doc(doc: Documento, x: dict, p: dict, quando: datetime) -> None:
     from tcv.history import load
     da = (quando - timedelta(days=7)).isoformat()
     verifiche = [e for e in load(progetti.dati(p)) if str(e.get("date", "")) >= da] if p else []
-    doc.p(f"{x['nome']}: sicurezza {_freccia(x['sicurezza'])}, difetti {_freccia(x['difetti'])}"
-          + (", progetto nuovo in elenco" if x["nuovo_progetto"] else "")
-          + f"; {len(verifiche)} verifiche in settimana; {len(x['nuovi'])} nuovi, {len(x['risolti'])} risolti"
-          + (f", {len(x['tornati'])} tornati." if x.get("tornati") else "."))
-    altri = [f"... e altri {len(x['nuovi']) - 10} nuovi"] if len(x["nuovi"]) > 10 else []
-    doc.elenco([f"tornato: {riga_problema(y)}" for y in (x.get("tornati") or [])[:10]]
-               + [f"nuovo: {riga_problema(y)}" for y in x["nuovi"][:10]] + altri
-               + [f"risolto: {riga_problema(y, False)}" for y in x["risolti"][:5]])
+    doc.p(tr("{nome}: sicurezza {sicurezza}, difetti {difetti}", nome=x['nome'], sicurezza=_freccia(x['sicurezza']),
+             difetti=_freccia(x['difetti']))
+          + (tr(", progetto nuovo in elenco") if x["nuovo_progetto"] else "")
+          + tr("; {verifiche} verifiche in settimana; {nuovi} nuovi, {risolti} risolti", verifiche=len(verifiche),
+               nuovi=len(x['nuovi']), risolti=len(x['risolti']))
+          + (tr(", {n} tornati.", n=len(x['tornati'])) if x.get("tornati") else "."))
+    altri = [tr("... e altri {n} nuovi", n=len(x['nuovi']) - 10)] if len(x["nuovi"]) > 10 else []
+    doc.elenco([tr("tornato: {problema}", problema=riga_problema(y)) for y in (x.get("tornati") or [])[:10]]
+               + [tr("nuovo: {problema}", problema=riga_problema(y)) for y in x["nuovi"][:10]] + altri
+               + [tr("risolto: {problema}", problema=riga_problema(y, False)) for y in x["risolti"][:5]])
 
 
 def _resto_doc(doc: Documento, elenco: list[dict], righe: dict[str, dict], voci: dict, c: dict) -> None:
@@ -596,19 +613,19 @@ def _resto_doc(doc: Documento, elenco: list[dict], righe: dict[str, dict], voci:
     con_novita = {x["id"] for x in c["progetti"]}
     fermi = sorted(per_id[pid]["nome"] for pid in voci if pid not in con_novita and pid in per_id)
     if fermi and not c["senza_confronto"]:
-        doc.h2("Senza novita'")
+        doc.h2(tr("Senza novita'"))
         doc.p(", ".join(fermi))
     if c["tolti"]:
-        doc.p("Tolti dall'elenco in settimana: " + ", ".join(str(t) for t in c["tolti"]))
+        doc.p(tr("Tolti dall'elenco in settimana: ") + ", ".join(str(t) for t in c["tolti"]))
     _non_riusciti(doc, elenco, righe, voci)
 
 
 def _non_riusciti(doc: Documento, elenco: list[dict], righe: dict[str, dict], voci: dict) -> None:
     errori = [f"{p['nome']}: {righe[p['id']]['errore']}" for p in elenco if (righe.get(p["id"]) or {}).get("errore")]
-    _sezione(doc, "Verifiche non riuscite", errori, len(errori))
+    _sezione(doc, tr("Verifiche non riuscite"), errori, len(errori))
     mai = [p["nome"] for p in elenco if p["id"] not in voci]
     if mai:
-        doc.p("Mai verificati: " + ", ".join(mai))
+        doc.p(tr("Mai verificati: ") + ", ".join(mai))
 
 
 def rapporto_settimanale(elenco: list[dict], righe: dict[str, dict], quando: datetime | None = None) -> Documento:
@@ -618,14 +635,14 @@ def rapporto_settimanale(elenco: list[dict], righe: dict[str, dict], quando: dat
     prima = di_una_settimana_fa(oggi)
     dopo = istantanea(elenco, righe, quando)
     c = cambi(prima, dopo)
-    doc = Documento(f"Rapporto settimanale di THE CODE VERIFIER, settimana {settimana(oggi)}")
-    doc.p(f"Scritto il {quando.astimezone().strftime('%Y-%m-%d %H:%M')}. "
-          + (f"Confronto con lo stato del {prima['giorno']}." if prima else
-             "Nessuno stato salvato di giorni precedenti: questo rapporto fa da punto di partenza."))
+    doc = Documento(tr("Rapporto settimanale di THE CODE VERIFIER, settimana {settimana}", settimana=settimana(oggi)))
+    doc.p(tr("Scritto il {quando}. ", quando=quando.astimezone().strftime('%Y-%m-%d %H:%M'))
+          + (tr("Confronto con lo stato del {giorno}.", giorno=prima['giorno']) if prima else
+             tr("Nessuno stato salvato di giorni precedenti: questo rapporto fa da punto di partenza.")))
     _in_breve(doc, elenco, prima, dopo, c, tempi_della_settimana(elenco, oggi))
     _famiglie_doc(doc, elenco, righe)
     if c["progetti"] and not c["senza_confronto"]:
-        doc.h2("Progetto per progetto")
+        doc.h2(tr("Progetto per progetto"))
         per_id = {p["id"]: p for p in elenco}
         for x in c["progetti"]:
             _progetto_doc(doc, x, per_id.get(x["id"], {}), quando)
@@ -653,27 +670,30 @@ def _sezione(doc: Documento, titolo: str, voci: list[str], massimo: int) -> None
     """Un titolo e un elenco (al massimo `massimo` voci, poi «e altri N»); niente se l'elenco e' vuoto."""
     if voci:
         doc.h2(titolo)
-        doc.elenco(voci[:massimo] + ([f"... e altri {len(voci) - massimo}"] if len(voci) > massimo else []))
+        doc.elenco(voci[:massimo] + ([tr("... e altri {n}", n=len(voci) - massimo)] if len(voci) > massimo else []))
 
 
 def rapporto_progetto(p: dict, r: dict, c: dict, da: str | None, quando: datetime) -> str:
     chat = p.get("chat") or p["nome"]
-    doc = Documento(f"Rapporto di THE CODE VERIFIER per «{chat}»")
+    doc = Documento(tr("Rapporto di THE CODE VERIFIER per «{chat}»", chat=chat))
     verificato = str(r.get("verificato") or "")[:16].replace("T", " ")
-    doc.p(f"Progetto {p['nome']} ({p['sorgente']}), verificato il {verificato} UTC"
-          + (f"; novita' dal {str(da)[:16].replace('T', ' ')} UTC." if da else "."))
-    doc.p(f"Sicurezza {_freccia(c['sicurezza'])}/100, probabili difetti {_freccia(c['difetti'])}/100, "
-          f"{r.get('attivi', 0)} risultati attivi, {r.get('gravi', 0)} gravi.")
-    _sezione(doc, f"Problemi tornati ({len(c.get('tornati') or [])})",
+    doc.p(tr("Progetto {nome} ({sorgente}), verificato il {verificato} UTC", nome=p['nome'], sorgente=p['sorgente'],
+             verificato=verificato)
+          + (tr("; novita' dal {da} UTC.", da=str(da)[:16].replace('T', ' ')) if da else "."))
+    doc.p(tr("Sicurezza {sicurezza}/100, probabili difetti {difetti}/100, {attivi} risultati attivi, {gravi} gravi.",
+             sicurezza=_freccia(c['sicurezza']), difetti=_freccia(c['difetti']), attivi=r.get('attivi', 0),
+             gravi=r.get('gravi', 0)))
+    _sezione(doc, tr("Problemi tornati ({n})", n=len(c.get('tornati') or [])),
              [riga_problema(x) for x in c.get("tornati") or []], 20)
-    _sezione(doc, f"Problemi di sicurezza nuovi ({len(c['nuovi'])})", [riga_problema(x) for x in c["nuovi"]], 20)
-    _sezione(doc, f"Risolti ({len(c['risolti'])})", [riga_problema(x, False) for x in c["risolti"]], 10)
-    _sezione(doc, "Da guardare per primi",
+    _sezione(doc, tr("Problemi di sicurezza nuovi ({n})", n=len(c['nuovi'])), [riga_problema(x) for x in c["nuovi"]], 20)
+    _sezione(doc, tr("Risolti ({n})", n=len(c['risolti'])), [riga_problema(x, False) for x in c["risolti"]], 10)
+    _sezione(doc, tr("Da guardare per primi"),
              [f"{x['gravita']} {x['file'] or '-'}{':' + str(x['riga']) if x.get('riga') else ''} "
               f"{x['messaggio']} ({x['strumento']} {x['regola']})" for x in r.get("primi") or []], 10)
-    _sezione(doc, "Per sistemare", progetti.per_progetto(p, r).get("comandi") or [], 20)
-    doc.p(f"Preparato il {quando.astimezone().strftime('%Y-%m-%d %H:%M')}: da inoltrare cosi' com'e' nella chat del "
-          "progetto. Un problema spiegato con il suo codice: tcv spiega <id> nella cartella del progetto.")
+    _sezione(doc, tr("Per sistemare"), progetti.per_progetto(p, r).get("comandi") or [], 20)
+    doc.p(tr("Preparato il {quando}: da inoltrare cosi' com'e' nella chat del progetto. Un problema spiegato con il "
+             "suo codice: tcv spiega <id> nella cartella del progetto.",
+             quando=quando.astimezone().strftime('%Y-%m-%d %H:%M')))
     return doc.md()
 
 
@@ -777,11 +797,12 @@ def esegui_giro(elenco: list[dict], piano: dict, stampa=lambda s: None) -> dict:
             esito = {"nome": pr["nome"], "esito": "verificato", "sicurezza": result.scores.security,
                      "difetti": result.scores.quality,
                      "nuovi": result.baseline.new if result.baseline else None}
-            stampa(f"      sicurezza {result.scores.security}, difetti {result.scores.quality}"
-                   + (f", {result.baseline.new} nuovi" if result.baseline else ""))
+            stampa(tr("      sicurezza {sicurezza}, difetti {difetti}", sicurezza=result.scores.security,
+                      difetti=result.scores.quality)
+                   + (tr(", {n} nuovi", n=result.baseline.new) if result.baseline else ""))
         elif errore:
             esito = {"nome": pr["nome"], "esito": "errore", "errore": errore}
-            stampa(f"      non riuscita: {errore}")
+            stampa(tr("      non riuscita: {errore}", errore=errore))
         else:
             esito = {"nome": pr["nome"], "esito": "invariato", "motivo": motivo}
             stampa(f"      {motivo}")

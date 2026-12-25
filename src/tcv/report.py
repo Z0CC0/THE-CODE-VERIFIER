@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tcv.engine import ScanResult
 from tcv.evidenzia import CSS, blocco, linguaggio
+from tcv.lingua import N_, inglese, tr
 from tcv.models import Severity, ToolState
 from tcv.pagine import ancora, trova
 from tcv.pagine import html as pagina_html
@@ -18,8 +19,8 @@ _SEV_COLOR = {
     "low": "#4b5563", "info": "#6b7280",
 }
 _STATE_LABEL = {
-    ToolState.OK: "eseguito", ToolState.MISSING: "non installato",
-    ToolState.SKIPPED: "saltato", ToolState.FAILED: "FALLITO",
+    ToolState.OK: N_("eseguito"), ToolState.MISSING: N_("non installato"),
+    ToolState.SKIPPED: N_("saltato"), ToolState.FAILED: N_("FALLITO"),
 }
 
 
@@ -70,10 +71,10 @@ def contesto(root: Path | None, percorso: str | None, riga: int | None, attorno:
 def ruolo_passo(i: int, n: int) -> str:
     """Il posto di un passo nel percorso dei dati, a parole."""
     if i == 0:
-        return "da qui arriva l'input"
+        return tr("da qui arriva l'input")
     if i == n - 1:
-        return "finisce qui (il punto pericoloso)"
-    return "passa di qui"
+        return tr("finisce qui (il punto pericoloso)")
+    return tr("passa di qui")
 
 
 def _percorso_html(root, trace) -> str:
@@ -86,10 +87,11 @@ def _percorso_html(root, trace) -> str:
         passi.append(f"<li class='passo{' ora' if i == 0 else ''}'><span class='ruolo'>{ruolo_passo(i, len(trace))}</span>"
                      f"<span class='mono'>{escape(str(percorso))}:{ln}</span> {escape(str(testo))}"
                      f"<div class='ctx'>{codice}</div></li>")
-    return ("<details open><summary>percorso dei dati</summary><div class='trace' data-i='0'><div class='nav'>"
-            f"<button type='button' class='prec'>&#9664;</button><span class='conta'>passo 1 di {len(trace)}</span>"
+    return ("<details open><summary>" + tr("percorso dei dati") + "</summary><div class='trace' data-i='0'><div class='nav'>"
+            "<button type='button' class='prec'>&#9664;</button><span class='conta'>"
+            + tr("passo 1 di {n}", n=len(trace)) + "</span>"
             "<button type='button' class='succ'>&#9654;</button>"
-            "<button type='button' class='tutti-btn'>mostra tutto il codice</button></div>"
+            "<button type='button' class='tutti-btn'>" + tr("mostra tutto il codice") + "</button></div>"
             f"<ol>{''.join(passi)}</ol></div></details>")
 
 
@@ -97,7 +99,7 @@ def _score_color(score: int) -> str:
     return "#15803d" if score >= 80 else "#b45309" if score >= 50 else "#b91c1c"
 
 
-_NOVITA = {"new": "nuovo", "tornato": "tornato"}
+_NOVITA = {"new": N_("nuovo"), "tornato": N_("tornato")}
 
 
 def _codice_html(f, root, pagine_usate: dict[str, dict]) -> str:
@@ -105,7 +107,7 @@ def _codice_html(f, root, pagine_usate: dict[str, dict]) -> str:
     `pagine_usate`)."""
     snippet = ""
     if f.snippet:
-        snippet = ("<details><summary>codice</summary>"
+        snippet = ("<details><summary>" + tr("codice") + "</summary>"
                    + blocco([str(t) for _, t in f.snippet], linguaggio(f.path), [int(n) for n, _ in f.snippet],
                             f.line) + "</details>")
     if f.trace:
@@ -113,20 +115,23 @@ def _codice_html(f, root, pagine_usate: dict[str, dict]) -> str:
     pagina = trova(f.tool, f.rule_id)
     if pagina:
         pagine_usate[pagina["id"]] = pagina
-        snippet += f"<div class='muted'><a href='#{ancora(pagina)}'>cos'&egrave; questa regola e come si corregge</a></div>"
+        snippet += (f"<div class='muted'><a href='#{ancora(pagina)}'>"
+                    + tr("cos'&egrave; questa regola e come si corregge") + "</a></div>")
     return snippet
 
 
 def _badge_html(f, oggi) -> str:
     """Revisione, novita' rispetto al confronto, minacce e scadenza SLA di un risultato."""
-    from tcv.eta import frase_sla
-    rv = f" <span class='badge rv'>rivisto: {escape(str(f.review.get('verdict')))}</span>" if f.review else ""
-    novita = _NOVITA.get(f.baseline or "", "gia presente")
+    from tcv.eta import frase_sla, giorni_alla_scadenza
+    rv = (" <span class='badge rv'>" + tr("rivisto: {verdetto}", verdetto=escape(str(f.review.get('verdict'))))
+          + "</span>") if f.review else ""
+    novita = tr(_NOVITA.get(f.baseline or "", N_("gia presente")))
     badge = rv + (f" <span class='badge {escape(f.baseline)}'>{novita}</span>" if f.baseline else "") \
         + _badge_minacce(f)
     if f.scade_sla and f.status.value == "active":
         frase = frase_sla(f.scade_sla, oggi)
-        badge += f" <span class='badge {'sla-fuori' if 'fuori' in frase else 'sla'}'>{escape(frase)}</span>"
+        fuori = (giorni_alla_scadenza(f.scade_sla, oggi) or 0) < 0  # come "fuori" nella frase, in ogni lingua
+        badge += f" <span class='badge {'sla-fuori' if fuori else 'sla'}'>{escape(frase)}</span>"
     return badge
 
 
@@ -134,15 +139,15 @@ def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict]) -> str:
     """La riga della tabella dei risultati per un risultato."""
     loc = escape(f.path or "-") + (f":{f.line}" if f.line else "")
     sev = f.severity.value
-    orig = (f" <span class='muted'>(era {f.original_severity.value})</span>"
+    orig = (" <span class='muted'>" + tr("(era {gravita})", gravita=f.original_severity.value) + "</span>"
             if f.original_severity else "")
-    also = (f"<div class='muted'>anche da: {escape(', '.join(f.also_reported_by))}</div>"
-            if f.also_reported_by else "")
+    also = ("<div class='muted'>" + tr("anche da: {strumenti}", strumenti=escape(', '.join(f.also_reported_by)))
+            + "</div>" if f.also_reported_by else "")
     notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in f.notes)
     cwe = escape(", ".join(f.cwe))
     snippet = _codice_html(f, root, pagine_usate)
     badge = _badge_html(f, oggi)
-    eta_html = (f"<div class='muted'>visto la prima volta il {escape(f.prima_vista)}</div>"
+    eta_html = ("<div class='muted'>" + tr("visto la prima volta il {giorno}", giorno=escape(f.prima_vista)) + "</div>"
                 if f.prima_vista and f.prima_vista != oggi else "")
     return (
         f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
@@ -156,19 +161,19 @@ def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict]) -> str:
 def _avvisi_html(result: ScanResult, d: dict) -> str:
     """I riquadri in cima: copertura incompleta, avvisi, scansione parziale, progetto non fidato, scadenze."""
     gaps = "".join(f"<li>{escape(g)}</li>" for g in d["coverage_gaps"])
-    gaps_html = (f"<div class='warn'><b>Copertura incompleta</b><ul>{gaps}</ul></div>"
+    gaps_html = ("<div class='warn'><b>" + tr("Copertura incompleta") + f"</b><ul>{gaps}</ul></div>"
                  if gaps else "")
     warns = "".join(f"<li>{escape(w)}</li>" for w in d.get("warnings") or [])
     if warns:
-        gaps_html += f"<div class='warn'><b>Avvisi</b><ul>{warns}</ul></div>"
+        gaps_html += "<div class='warn'><b>" + tr("Avvisi") + f"</b><ul>{warns}</ul></div>"
     if d.get("changed"):
         base = d["changed"]["base"]
-        quali = "nell'area di stage" if base == "stage" else f"cambiati rispetto a {escape(str(base))}"
-        gaps_html += (f"<div class='warn'><b>Scansione parziale</b>: solo i file {quali} "
-                      f"({d['changed']['files']}).</div>")
+        quali = tr("nell'area di stage") if base == "stage" else tr("cambiati rispetto a {base}", base=escape(str(base)))
+        gaps_html += tr("<div class='warn'><b>Scansione parziale</b>: solo i file {quali} ({file}).</div>",
+                        quali=quali, file=d['changed']['files'])
     if d["project"].get("untrusted"):
-        gaps_html += ("<div class='warn'><b>Progetto non fidato</b>: saltati gli strumenti che eseguono "
-                      "codice del progetto.</div>")
+        gaps_html += tr("<div class='warn'><b>Progetto non fidato</b>: saltati gli strumenti che eseguono "
+                        "codice del progetto.</div>")
     return gaps_html + _scadenze_html(result)
 
 
@@ -181,21 +186,22 @@ def _confronto_html(result: ScanResult) -> str:
         f"<li class='mono'>{escape(str(r.get('severity')))} {escape(str(r.get('tool')))}/"
         f"{escape(str(r.get('rule_id')))} {escape(str(r.get('path')))}:{r.get('line') or ''}</li>"
         for r in b.resolved[:200])
-    return (f"<h2>Confronto con la scansione precedente</h2>"
+    return ("<h2>" + tr("Confronto con la scansione precedente") + "</h2>"
             f"<div class='muted'>{escape(b.source if not result.senza_percorsi else Path(b.source).name)}</div>"
-            f"<p><b>{b.new}</b> nuovi &middot; "
-            + (f"<b>{b.returned}</b> tornati (c'erano, erano spariti) &middot; " if b.returned else "")
-            + f"<b>{b.existing}</b> gia presenti &middot; <b>{len(b.resolved)}</b> risolti</p>"
-            + (f"<details><summary>risolti</summary><ul>{res_rows}</ul></details>" if res_rows else ""))
+            + tr("<p><b>{n}</b> nuovi &middot; ", n=b.new)
+            + (tr("<b>{n}</b> tornati (c'erano, erano spariti) &middot; ", n=b.returned) if b.returned else "")
+            + tr("<b>{gia}</b> gia presenti &middot; <b>{risolti}</b> risolti</p>", gia=b.existing,
+                 risolti=len(b.resolved))
+            + ("<details><summary>" + tr("risolti") + f"</summary><ul>{res_rows}</ul></details>" if res_rows else ""))
 
 
 def _regole_html(pagine_usate: dict[str, dict]) -> str:
     """Le pagine delle regole citate nel report."""
     if not pagine_usate:
         return ""
-    return ("<h2>Le regole di questo report</h2><p class='muted'>Cosa significa ogni regola, perch&eacute; "
-            "&egrave; un problema e come si corregge (anche da terminale: <code>tcv regola &lt;id&gt;</code>; "
-            "un risultato spiegato con il suo codice: <code>tcv spiega &lt;id&gt;</code>).</p>"
+    return (tr("<h2>Le regole di questo report</h2><p class='muted'>Cosa significa ogni regola, perch&eacute; "
+               "&egrave; un problema e come si corregge (anche da terminale: <code>tcv regola &lt;id&gt;</code>; "
+               "un risultato spiegato con il suo codice: <code>tcv spiega &lt;id&gt;</code>).</p>")
             + "".join(pagina_html(pg) for pg in pagine_usate.values()))
 
 
@@ -205,7 +211,7 @@ def render_html(result: ScanResult) -> str:
 
     tool_rows = "".join(
         f"<tr class='st-{r.state.value}'><td>{escape(r.name)}</td>"
-        f"<td>{_STATE_LABEL[r.state]}</td><td>{r.found}</td>"
+        f"<td>{tr(_STATE_LABEL[r.state])}</td><td>{r.found}</td>"
         f"<td>{escape(r.version or '')}</td><td>{escape(r.detail)}</td></tr>"
         for r in result.runs
     )
@@ -226,9 +232,11 @@ def render_html(result: ScanResult) -> str:
     langs = ", ".join(f"{k} ({v})" for k, v in sorted(d["project"]["languages"].items(),
                                                       key=lambda kv: -kv[1])) or "-"
     sev_opts = "".join(f"<option value='{v.value}'>{v.value}</option>" for v in Severity)
+    js_passo = (json.dumps(tr("passo "), ensure_ascii=False).replace('"', "'"),
+                json.dumps(tr(" di "), ensure_ascii=False).replace('"', "'"))
 
     return f"""<!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8">
+<html lang="{'en' if inglese() else 'it'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
 <title>THE CODE VERIFIER - {escape(result.root.name)}</title>
@@ -270,29 +278,29 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 </style></head><body><main>
 <h1>THE CODE VERIFIER &ndash; {escape(result.root.name)}</h1>
 <div class="muted">{escape(d['started'])} &middot; {escape(d['platform'])} &middot; v{escape(d['version'])}
- &middot; {d['project']['files']} file &middot; linguaggi: {escape(langs)} &middot; infrastruttura: {escape(infra)}</div>
+ &middot; {d['project']['files']} {tr("file &middot; linguaggi:")} {escape(langs)} &middot; {tr("infrastruttura:")} {escape(infra)}</div>
 <div class="cards">
- <div class="card"><span class="muted">Sicurezza</span><b style="color:{_score_color(s.security)}">{s.security}/100</b></div>
- <div class="card"><span class="muted">Probabili difetti</span><b style="color:{_score_color(s.quality)}">{s.quality}/100</b></div>
- <div class="card"><span class="muted">Risultati attivi</span><b>{d['summary']['active']}</b></div>
- <div class="card"><span class="muted">Soppressi con motivo</span><b>{d['summary']['suppressed']}</b></div>
- <div class="card"><span class="muted">Collaudi, esempi, codice morto (non contano)</span><b>{s.in_tests}</b></div>
+ <div class="card"><span class="muted">{tr("Sicurezza")}</span><b style="color:{_score_color(s.security)}">{s.security}/100</b></div>
+ <div class="card"><span class="muted">{tr("Probabili difetti")}</span><b style="color:{_score_color(s.quality)}">{s.quality}/100</b></div>
+ <div class="card"><span class="muted">{tr("Risultati attivi")}</span><b>{d['summary']['active']}</b></div>
+ <div class="card"><span class="muted">{tr("Soppressi con motivo")}</span><b>{d['summary']['suppressed']}</b></div>
+ <div class="card"><span class="muted">{tr("Collaudi, esempi, codice morto (non contano)")}</span><b>{s.in_tests}</b></div>
 </div>
-<div class="muted" style="margin-top:6px">Punteggio: {escape(d['scores']['formula'])}</div>
+<div class="muted" style="margin-top:6px">{tr("Punteggio:")} {escape(d['scores']['formula'])}</div>
 {gaps_html}
 {base_html}
-<h2>Strumenti</h2>
-<table><tr><th>Strumento</th><th>Stato</th><th>Risultati</th><th>Versione</th><th>Dettagli</th></tr>{tool_rows}</table>
+<h2>{tr("Strumenti")}</h2>
+{tr("<table><tr><th>Strumento</th><th>Stato</th><th>Risultati</th><th>Versione</th><th>Dettagli</th></tr>")}{tool_rows}</table>
 {gruppi_html}
-<h2>Risultati</h2>
+<h2>{tr("Risultati")}</h2>
 <div class="filters">
- <label><input type="checkbox" id="showSup"> mostra soppressi</label>
- <label><input type="checkbox" id="onlyNew"> solo nuovi</label>
- <label>gravita' minima <select id="minSev"><option value="">tutte</option>{sev_opts}</select></label>
+ <label><input type="checkbox" id="showSup"> {tr("mostra soppressi")}</label>
+ <label><input type="checkbox" id="onlyNew"> {tr("solo nuovi")}</label>
+ <label>{tr("gravita' minima")} <select id="minSev"><option value="">{tr("tutte")}</option>{sev_opts}</select></label>
 </div>
-<table id="f"><tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>{rows}</table>
+<table id="f">{tr("<tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>")}{rows}</table>
 {regole_html}
-<h2>Limiti</h2><ul>{limits}</ul>
+<h2>{tr("Limiti")}</h2><ul>{limits}</ul>
 </main>
 <script>
 const rank={{critical:4,high:3,medium:2,low:1,info:0}};
@@ -315,7 +323,7 @@ function passo(t,i){{
  const li=[...t.querySelectorAll('li.passo')];
  if(i<0||i>=li.length) return;
  t.dataset.i=i; li.forEach((x,k)=>x.classList.toggle('ora',k===i));
- t.querySelector('.conta').textContent='passo '+(i+1)+' di '+li.length;
+ t.querySelector('.conta').textContent={js_passo[0]}+(i+1)+{js_passo[1]}+li.length;
 }}
 document.querySelectorAll('.trace').forEach(t=>{{
  t.querySelector('.prec').onclick=()=>passo(t,+t.dataset.i-1);
@@ -332,11 +340,12 @@ def _badge_minacce(f) -> str:
     """KEV (gia' sfruttata) ed EPSS (probabilita' di attacco nei 30 giorni) per gli avvisi delle dipendenze."""
     out = ""
     if f.kev:
-        out += f" <span class='badge kev' title='catalogo CISA KEV, dal {escape(str(f.kev))}'>gia' sfruttata</span>"
+        out += tr(" <span class='badge kev' title='catalogo CISA KEV, dal {dal}'>gia' sfruttata</span>",
+                  dal=escape(str(f.kev)))
     if f.epss is not None:
         from tcv.minacce import percentuale
-        out += (f" <span class='badge epss' title='EPSS di FIRST: probabilita di un attacco nei prossimi 30 giorni'>"
-                f"EPSS {escape(percentuale(f.epss))}</span>")
+        out += (" <span class='badge epss' title='" + tr("EPSS di FIRST: probabilita di un attacco nei prossimi 30 giorni")
+                + f"'>EPSS {escape(percentuale(f.epss))}</span>")
     return out
 
 
@@ -349,8 +358,9 @@ def _gruppi_html(findings) -> str:
     voci = "".join(f"<li><span class='sev' style='background:{_SEV_COLOR[g['gravita']]}'>{g['gravita']}</span> "
                    f"{escape(g['frase'])} <span class='muted mono'>{escape(g['percorso'])}</span></li>"
                    for g in righe)
-    return ("<h2>Dipendenze: un aggiornamento per pacchetto</h2><p class='muted'>Gli avvisi della stessa versione di "
-            f"un pacchetto si chiudono con un aggiornamento solo (il punteggio li conta come uno).</p><ul>{voci}</ul>")
+    return (tr("<h2>Dipendenze: un aggiornamento per pacchetto</h2><p class='muted'>Gli avvisi della stessa versione di "
+               "un pacchetto si chiudono con un aggiornamento solo (il punteggio li conta come uno).</p>")
+            + f"<ul>{voci}</ul>")
 
 
 def gruppi_markdown(findings) -> list[str]:
@@ -358,7 +368,7 @@ def gruppi_markdown(findings) -> list[str]:
     righe = [g for g in gruppi(findings) if g["avvisi"] > 1]
     if not righe:
         return []
-    return (["**Dipendenze: un aggiornamento per pacchetto**", ""]
+    return ([tr("**Dipendenze: un aggiornamento per pacchetto**"), ""]
             + [f"- {g['gravita']}: {g['frase']} (`{g['percorso']}`)" for g in righe] + [""])
 
 def _scadenze_html(result: ScanResult) -> str:
@@ -367,14 +377,15 @@ def _scadenze_html(result: ScanResult) -> str:
     parti = ""
     voci = [scadenze.frase(v) for v in scadenze.ordina(result.in_scadenza)]
     if voci:
-        parti += ("<div class='warn'><b>Scadono entro 10 giorni</b> (poi l'avviso torna)<ul>"
+        parti += (tr("<div class='warn'><b>Scadono entro 10 giorni</b> (poi l'avviso torna)<ul>")
                   + "".join(f"<li>{escape(v)}</li>" for v in voci) + "</ul></div>")
     sla = result.sla or {}
     if sla.get("fuori") or sla.get("entro_7_giorni"):
         giorni = ", ".join(f"{k} {v}" for k, v in (sla.get("giorni") or {}).items())
-        parti += (f"<div class='warn'><b>Scadenze per gravita' (SLA)</b>: {sla.get('fuori', 0)} problemi di "
-                  f"sicurezza oltre la scadenza, {sla.get('entro_7_giorni', 0)} scadono entro 7 giorni "
-                  f"<span class='muted'>(giorni dalla prima comparsa: {escape(giorni)})</span></div>")
+        parti += tr("<div class='warn'><b>Scadenze per gravita' (SLA)</b>: {fuori} problemi di "
+                    "sicurezza oltre la scadenza, {entro} scadono entro 7 giorni "
+                    "<span class='muted'>(giorni dalla prima comparsa: {giorni})</span></div>",
+                    fuori=sla.get('fuori', 0), entro=sla.get('entro_7_giorni', 0), giorni=escape(giorni))
     return parti
 
 
@@ -389,53 +400,54 @@ def _intestazione_markdown(result: ScanResult) -> list[str]:
     lines = [
         f"## THE CODE VERIFIER - {result.root.name}",
         "",
-        "| Sicurezza | Probabili difetti | Attivi | Soppressi | Collaudi, esempi, codice morto (non contano) |",
+        tr("| Sicurezza | Probabili difetti | Attivi | Soppressi | Collaudi, esempi, codice morto (non contano) |"),
         "|---|---|---|---|---|",
         f"| **{s.security}/100** | **{s.quality}/100** | {len(result.active)} | {len(result.suppressed)} | {s.in_tests} |",
         "",
     ]
     if result.baseline:
         b = result.baseline
-        lines += [f"Rispetto alla scansione precedente: **{b.new} nuovi**, "
-                  + (f"**{b.returned} tornati**, " if b.returned else "")
-                  + f"{b.existing} gia presenti, {len(b.resolved)} risolti.", ""]
+        lines += [tr("Rispetto alla scansione precedente: **{n} nuovi**, ", n=b.new)
+                  + (tr("**{n} tornati**, ", n=b.returned) if b.returned else "")
+                  + tr("{gia} gia presenti, {risolti} risolti.", gia=b.existing, risolti=len(b.resolved)), ""]
     if result.changed:
         base = result.changed["base"]
-        quali = "nell'area di stage" if base == "stage" else f"cambiati rispetto a `{base}`"
-        lines += [f"Scansione parziale: solo i file {quali} ({result.changed['files']}).", ""]
+        quali = tr("nell'area di stage") if base == "stage" else tr("cambiati rispetto a `{base}`", base=base)
+        lines += [tr("Scansione parziale: solo i file {quali} ({file}).", quali=quali, file=result.changed['files']), ""]
     gaps = result.coverage_gaps()
     if gaps:
-        lines += ["**Copertura incompleta:**", ""] + [f"- {g}" for g in gaps] + [""]
+        lines += [tr("**Copertura incompleta:**"), ""] + [f"- {g}" for g in gaps] + [""]
     return lines
 
 
-_NOVITA_MD = {"new": " (nuovo)", "tornato": " (tornato)"}
+_NOVITA_MD = {"new": N_(" (nuovo)"), "tornato": N_(" (tornato)")}
 
 
 def _segni_markdown(f) -> str:
     """Cio' che segue la gravita' nella tabella: nuovo o tornato, KEV, EPSS dal 10%, fuori SLA."""
     new = _NOVITA_MD.get(f.baseline or "", "")
+    new = tr(new) if new else new
     if f.kev:
-        new += " (gia' sfruttata, CISA KEV)"
+        new += tr(" (gia' sfruttata, CISA KEV)")
     if f.epss is not None and f.epss >= 0.10:
         from tcv.minacce import percentuale
         new += f" (EPSS {percentuale(f.epss)})"
     if f.scade_sla:
-        from tcv.eta import frase_sla
-        new += f" ({frase_sla(f.scade_sla)})" if frase_sla(f.scade_sla).startswith("fuori") else ""
+        from tcv.eta import frase_sla, giorni_alla_scadenza
+        new += f" ({frase_sla(f.scade_sla)})" if (giorni_alla_scadenza(f.scade_sla) or 0) < 0 else ""
     return new
 
 
 def _tabella_markdown(active: list, limit: int) -> list[str]:
     """I gruppi delle dipendenze e la tabella dei primi `limit` risultati."""
     lines = gruppi_markdown(active)
-    lines += ["| Gravita | Posizione | Descrizione | Fonte |", "|---|---|---|---|"]
+    lines += [tr("| Gravita | Posizione | Descrizione | Fonte |"), "|---|---|---|---|"]
     for f in active[:limit]:
         loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
         msg = f.message.replace("|", "\\|")[:160]
         lines.append(f"| {f.severity.value}{_segni_markdown(f)} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
     if len(active) > limit:
-        lines.append(f"\n... e altri {len(active) - limit} (vedi report.html)")
+        lines.append("\n" + tr("... e altri {n} (vedi report.html)", n=len(active) - limit))
     return lines
 
 
@@ -447,16 +459,16 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
     if solo_nuovi and result.baseline:
         gia = len([f for f in active if f.baseline not in ("new", "tornato")])
         active = [f for f in active if f.baseline in ("new", "tornato")]
-        lines += [f"**Problemi nuovi in questa modifica: {len(active)}**"
-                  + (f" ({gia} gia' presenti nei file toccati non sono elencati: sono nel report completo)" if gia
-                     else ""), ""]
+        lines += [tr("**Problemi nuovi in questa modifica: {n}**", n=len(active))
+                  + (tr(" ({gia} gia' presenti nei file toccati non sono elencati: sono nel report completo)", gia=gia)
+                     if gia else ""), ""]
         if not active:
-            lines.append("Nessun problema nuovo.")
+            lines.append(tr("Nessun problema nuovo."))
             return "\n".join(lines) + "\n"
     if active:
         lines += _tabella_markdown(active, limit)
     else:
-        lines.append("Nessun risultato attivo.")
+        lines.append(tr("Nessun risultato attivo."))
     return "\n".join(lines) + "\n"
 
 

@@ -18,12 +18,20 @@ from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from tcv.lingua import N_, inglese, tr
 from tcv.runner import first_line, run, which
 
 if TYPE_CHECKING:
     from tcv.engine import ScanResult
 
 GRAVITA = ("critical", "high", "medium", "low", "info")
+# l'esito resta in italiano nei dati (riassunto); nei testi per persone si traduce
+ESITI = {"peggiorato": N_("peggiorato"), "migliorato": N_("migliorato"), "invariato": N_("invariato"),
+         "misto": N_("misto")}
+
+
+def _esito(valore: str) -> str:
+    return tr(ESITI[valore]) if valore in ESITI else valore
 
 
 class ErroreVersione(ValueError):
@@ -86,7 +94,7 @@ def copia(progetto: Path, v: Versione) -> tuple[Path, bool]:
         return v.cartella, False
     git = which("git")
     if not git:
-        raise ErroreVersione("serve git")
+        raise ErroreVersione(tr("serve git"))
     dest = Path(tempfile.mkdtemp(prefix="tcv-versione-"))
     for args, cwd in ((["clone", "--quiet", "--shared", "--no-checkout", "-c", "core.autocrlf=false",
                         str(progetto), str(dest / "v")], None),
@@ -161,26 +169,27 @@ def _riga(f: dict) -> str:
 def markdown(c: Confronto) -> str:
     r = riassunto(c)
     p, d = r["prima"], r["dopo"]
-    righe = [f"## Confronto: {p['versione']} -> {d['versione']}", "",
-             f"Esito: **{r['esito']}**. {r['nuovi']} problemi nuovi (peggiorato), {r['risolti']} risolti (migliorato), "
-             f"{r['uguali']} uguali.", "",
+    righe = [tr("## Confronto: {prima} -> {dopo}", prima=p['versione'], dopo=d['versione']), "",
+             tr("Esito: **{esito}**. {nuovi} problemi nuovi (peggiorato), {risolti} risolti (migliorato), "
+                "{uguali} uguali.", esito=_esito(r['esito']), nuovi=r['nuovi'], risolti=r['risolti'],
+                uguali=r['uguali']), "",
              "| | " + p["versione"].replace("|", "\\|") + " | " + d["versione"].replace("|", "\\|") + " |",
              "|---|---|---|",
-             f"| Sicurezza | {p['sicurezza']}/100 | {d['sicurezza']}/100 |",
-             f"| Probabili difetti | {p['difetti']}/100 | {d['difetti']}/100 |",
-             f"| Attivi | {p['attivi']} | {d['attivi']} |"]
+             f"| {tr('Sicurezza')} | {p['sicurezza']}/100 | {d['sicurezza']}/100 |",
+             f"| {tr('Probabili difetti')} | {p['difetti']}/100 | {d['difetti']}/100 |",
+             f"| {tr('Attivi')} | {p['attivi']} | {d['attivi']} |"]
     righe += [f"| {g} | {p['per_gravita'][g]} | {d['per_gravita'][g]} |" for g in GRAVITA]
     if c.nuovi:
-        righe += ["", f"### Peggiorato: {len(c.nuovi)} nuovi", ""] + [f"- {_riga(f)}" for f in c.nuovi[:100]]
+        righe += ["", tr("### Peggiorato: {n} nuovi", n=len(c.nuovi)), ""] + [f"- {_riga(f)}" for f in c.nuovi[:100]]
         if len(c.nuovi) > 100:
-            righe.append(f"- ... e altri {len(c.nuovi) - 100}")
+            righe.append(tr("- ... e altri {n}", n=len(c.nuovi) - 100))
     if c.risolti:
-        righe += ["", f"### Migliorato: {len(c.risolti)} risolti", ""] + [f"- {_riga(f)}" for f in c.risolti[:100]]
+        righe += ["", tr("### Migliorato: {n} risolti", n=len(c.risolti)), ""] + [f"- {_riga(f)}" for f in c.risolti[:100]]
         if len(c.risolti) > 100:
-            righe.append(f"- ... e altri {len(c.risolti) - 100}")
-    righe += ["", "Le due versioni sono state verificate in copie provvisorie con gli stessi strumenti"
+            righe.append(tr("- ... e altri {n}", n=len(c.risolti) - 100))
+    righe += ["", tr("Le due versioni sono state verificate in copie provvisorie con gli stessi strumenti")
               + ("" if c.risultato_prima.config.untrusted is False else
-                 ", senza eseguire il codice del progetto") + "."]
+                 tr(", senza eseguire il codice del progetto")) + "."]
     return "\n".join(righe) + "\n"
 
 
@@ -194,14 +203,14 @@ def html(c: Confronto) -> str:
         for f in voci[:200]:
             codice = ""
             if con_codice and f.get("snippet"):
-                codice = ("<details><summary>codice</summary>"
+                codice = ("<details><summary>" + tr("codice") + "</summary>"
                           + blocco([str(t) for _, t in f["snippet"]], linguaggio(f.get("path")),
                                    [int(n) for n, _ in f["snippet"]], f.get("line")) + "</details>")
             out.append(f"<li><span class='sev sev-{escape(str(f.get('severity')))}'>{escape(str(f.get('severity')))}"
                        f"</span> <code>{escape(str(f.get('path') or '-'))}{':' + str(f['line']) if f.get('line') else ''}"
                        f"</code> {escape(' '.join(str(f.get('message') or '').split()))} <small>({escape(str(f.get('tool')))} "
                        f"{escape(str(f.get('rule_id')))})</small>{codice}</li>")
-        resto = f"<li>... e altri {len(voci) - 200}</li>" if len(voci) > 200 else ""
+        resto = "<li>" + tr("... e altri {n}", n=len(voci) - 200) + "</li>" if len(voci) > 200 else ""
         return f"<ul>{''.join(out)}{resto}</ul>"
 
     def cella(a, b, alto_meglio=True) -> str:
@@ -210,15 +219,21 @@ def html(c: Confronto) -> str:
         meglio = (b > a) == alto_meglio
         return f"<td class='{'meglio' if meglio else 'peggio'}'>{b} <small>({b - a:+d})</small></td>"
 
-    righe = (f"<tr><th>Sicurezza</th><td>{p['sicurezza']}</td>{cella(p['sicurezza'], d['sicurezza'])}</tr>"
-             f"<tr><th>Probabili difetti</th><td>{p['difetti']}</td>{cella(p['difetti'], d['difetti'])}</tr>"
-             f"<tr><th>Attivi</th><td>{p['attivi']}</td>{cella(p['attivi'], d['attivi'], False)}</tr>"
+    righe = (f"<tr><th>{tr('Sicurezza')}</th><td>{p['sicurezza']}</td>{cella(p['sicurezza'], d['sicurezza'])}</tr>"
+             f"<tr><th>{tr('Probabili difetti')}</th><td>{p['difetti']}</td>{cella(p['difetti'], d['difetti'])}</tr>"
+             f"<tr><th>{tr('Attivi')}</th><td>{p['attivi']}</td>{cella(p['attivi'], d['attivi'], False)}</tr>"
              + "".join(f"<tr><th>{g}</th><td>{p['per_gravita'][g]}</td>"
                        f"{cella(p['per_gravita'][g], d['per_gravita'][g], False)}</tr>" for g in GRAVITA))
+    niente = "<p>" + tr("Niente.") + "</p>"
+    h_peggio, h_meglio = tr("Peggiorato: {n} nuovi", n=len(c.nuovi)), tr("Migliorato: {n} risolti", n=len(c.risolti))
+    esito = tr("<p>Esito: <b>{esito}</b>. {nuovi} problemi nuovi (peggiorato), {risolti} risolti (migliorato),\n"
+               "{uguali} uguali. Versioni verificate in copie provvisorie, con gli stessi strumenti; la cartella del "
+               "progetto non\ne' stata toccata.</p>", esito=escape(_esito(r['esito'])), nuovi=r['nuovi'],
+               risolti=r['risolti'], uguali=r['uguali'])
     return f"""<!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="{'en' if inglese() else 'it'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Confronto {escape(p['versione'])} - {escape(d['versione'])}</title>
+<title>{tr("Confronto")} {escape(p['versione'])} - {escape(d['versione'])}</title>
 <style>
 body{{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;color:#191919;background:#f9f9f9}}
 main{{max-width:1100px;margin:0 auto;padding:24px}} h1{{font-size:20px}} h2{{font-size:16px;margin-top:24px}}
@@ -230,13 +245,11 @@ small{{color:#666}} code{{background:#f3f4f6;padding:1px 5px;border-radius:4px;f
 pre{{background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;overflow:auto;font-size:12px}}
 pre .hl{{background:#7c2d12;display:inline-block;width:100%}} {CSS}
 </style></head><body><main>
-<h1>Confronto: {escape(p['versione'])} &rarr; {escape(d['versione'])}</h1>
-<p>Esito: <b>{escape(r['esito'])}</b>. {r['nuovi']} problemi nuovi (peggiorato), {r['risolti']} risolti (migliorato),
-{r['uguali']} uguali. Versioni verificate in copie provvisorie, con gli stessi strumenti; la cartella del progetto non
-e' stata toccata.</p>
+<h1>{tr("Confronto:")} {escape(p['versione'])} &rarr; {escape(d['versione'])}</h1>
+{esito}
 <table><tr><th></th><th>{escape(p['versione'])}{' <small>' + escape(str(p['commit'])) + '</small>' if p['commit'] else ''}</th>
 <th>{escape(d['versione'])}{' <small>' + escape(str(d['commit'])) + '</small>' if d['commit'] else ''}</th></tr>{righe}</table>
-<h2>Peggiorato: {len(c.nuovi)} nuovi</h2>{elenco(c.nuovi, True) if c.nuovi else '<p>Niente.</p>'}
-<h2>Migliorato: {len(c.risolti)} risolti</h2>{elenco(c.risolti, False) if c.risolti else '<p>Niente.</p>'}
+<h2>{h_peggio}</h2>{elenco(c.nuovi, True) if c.nuovi else niente}
+<h2>{h_meglio}</h2>{elenco(c.risolti, False) if c.risolti else niente}
 </main></body></html>
 """

@@ -14,6 +14,7 @@ from typing import Any
 
 from tcv import __version__
 from tcv.engine import ScanResult
+from tcv.lingua import N_, tr
 from tcv.models import SECURITY_CATEGORIES, Severity, Status
 
 _LEVEL = {Severity.CRITICAL: "error", Severity.HIGH: "error", Severity.MEDIUM: "warning",
@@ -26,14 +27,14 @@ _FENCE = {"testo": "", "csharp": "csharp", "mql": "cpp", "dockerfile": "dockerfi
 
 def _markdown(p: dict) -> str:
     """La pagina della regola in Markdown (GitHub la mostra accanto all'avviso)."""
-    righe = [f"**{p['titolo']}**", "", "**Cosa significa**", "", p["significa"], "",
-             "**Perche' e' un problema**", "", p["perche"], "", "**Come correggerlo**", "", p["correggi"]]
-    for titolo, chiave in (("Sbagliato", "sbagliato"), ("Corretto", "corretto")):
+    righe = [f"**{p['titolo']}**", "", tr("**Cosa significa**"), "", p["significa"], "",
+             tr("**Perche' e' un problema**"), "", p["perche"], "", tr("**Come correggerlo**"), "", p["correggi"]]
+    for titolo, chiave in ((N_("Sbagliato"), "sbagliato"), (N_("Corretto"), "corretto")):
         if p.get(chiave):
             fence = "````" if "```" in p[chiave] else "```"
-            righe += ["", f"**{titolo}**", "", fence + _FENCE.get(p["linguaggio"], p["linguaggio"]), p[chiave], fence]
+            righe += ["", f"**{tr(titolo)}**", "", fence + _FENCE.get(p["linguaggio"], p["linguaggio"]), p[chiave], fence]
     if p.get("anche"):
-        righe += ["", "Vale anche per: " + ", ".join(f"`{a}`" for a in p["anche"])]
+        righe += ["", tr("Vale anche per: ") + ", ".join(f"`{a}`" for a in p["anche"])]
     return "\n".join(righe)
 
 

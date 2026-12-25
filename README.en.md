@@ -26,7 +26,7 @@ No finding is hidden: suppressed ones stay in the report with the reason.
 
 | Name | Role | Installation |
 |---|---|---|
-| `opengrep` | Multi-language SAST with taint across functions (`--taint-intrafile`) + bundled rules. Falls back to `semgrep` CE if missing | [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
+| `opengrep` | Multi-language SAST with taint across functions (`--taint-intrafile`) + bundled rules. Falls back to `semgrep` CE if missing, but `tcv setup` still downloads opengrep | [github.com/opengrep/opengrep/releases](https://github.com/opengrep/opengrep/releases) |
 | `pysa` | Python taint analysis across functions and files (experimental: not verified, needs manual configuration) | `pip install pyre-check` (Windows: WSL only) |
 | `bandit` | Python SAST | `pip install bandit` |
 | `ruff` | Only probable Python defects (not style): besides the base rules, about fifty picked family by family on real projects (`__eq__` without `__hash__`, identical `if`/`else` branches, `open()` without `encoding`, `sys.exit` forgotten in an `if`, self-assignments, datetimes without a time zone...), each with an explanation | `pip install ruff` |
@@ -35,7 +35,7 @@ No finding is hidden: suppressed ones stay in the report with the reason.
 | `vulture` | Unreachable code and functions never used | `pip install vulture` |
 | `clippy` | Rust linter, platform-aware; plus the spots that crash the program (`unwrap()`, `expect()`, `panic!`, `todo!`, `unimplemented!`), without the harmless cases (`build.rs`, `.lock().unwrap()`, `.parse()` of a constant, `tauri::Builder`, `Regex::new` of a fixed string) and without the generated code in the build folder | [rustup.rs](https://rustup.rs) + `rustup component add clippy` |
 | `eslint` | JavaScript/TypeScript: with the project's ESLint configuration; if the project has none (or is not trusted), with TCV's defect rules (`src/tcv/rules/eslint-difetti.mjs`: duplicate keys, wrong `typeof`, compared `NaN`, `finally` that swallows errors, unreachable code... no style), also on TypeScript files with typescript-eslint installed by TCV (plus six typescript-eslint rules that find defects); with eslint-plugin-no-unsanitized, also installed by `tcv setup`, HTML built from non-fixed data in `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` | `tcv setup --only eslint` (npm in a TCV folder, no scripts) |
-| `tsc` | TypeScript: the compiler's type check with the project's `tsconfig.json`. Needs the dependencies installed (`node_modules`); if missing it does not run, or with `[typescript] dipendenze = "installa"` (or `TCV_TS_DIPENDENZE=installa`) TCV installs them with the lockfile's package manager without running scripts or `.pnpmfile.cjs` (never for an untrusted project). Missing-module errors excluded | `tcv setup --only tsc` (or the project's own) |
+| `tsc` | TypeScript: the compiler's type check with the project's `tsconfig.json`. Needs the dependencies installed (`node_modules`); if missing it does not run, or with `[typescript] dipendenze = "installa"` (or `TCV_TS_DIPENDENZE=installa`) TCV installs them with the lockfile's package manager without running scripts or `.pnpmfile.cjs` (never for an untrusted project). Missing-module errors excluded | `tcv setup --only tsc` (or the project's own, never with `--untrusted`) |
 | `jscpd` | Copied blocks of code in over 150 languages (at least 100 tokens): a fix made in one place must also be made in the other. Low from 40 lines, info below | `tcv setup --only jscpd` |
 | `squawk` | PostgreSQL SQL migrations (`migrations`, `supabase/migrations`... folders) that lock the database: indexes without `CONCURRENTLY`, constraints and foreign keys without `NOT VALID`, type changes, `NOT NULL` columns without a default. No lock if the table is created in the same file; SQLite and MySQL migrations are skipped | `tcv setup --only squawk` (downloaded from GitHub with the SHA-256 digest) |
 | `lychee` | Broken links in Markdown files: moved or deleted files and anchors to headings that no longer exist. Offline by default, local links only; with `[links] online = true` also internet addresses (never with `--untrusted`) | `tcv setup --only lychee` (downloaded from GitHub with the SHA-256 digest) |
@@ -99,7 +99,7 @@ No finding is hidden: suppressed ones stay in the report with the reason.
 | `tests` | Runs the project's tests with coverage (optional) | `pip install pytest coverage` in the project |
 | `mutazioni` | Mutation testing, only on request (`--only mutazioni` or `[mutation] enabled = true`): changes the code in small steps and checks whether the tests notice; surviving mutations are lines that could be wrong without any test failing. mutmut for Python, Stryker for JavaScript/TypeScript, on a copy of the project. Slow (`[mutation] timeout`, one hour) | `pip install mutmut` in the project, or `npm i -D @stryker-mutator/core` |
 
-The tools that run project code (clippy, phpstan, psalm, rubocop, dotnet, tests, mutazioni) are marked in `tcv tools` and skipped with `--untrusted`; with `--untrusted` eslint ignores the project's configuration (which is code) and uses TCV's defect rules. A Python package can add its own tools with the `tcv.tools` entry point (plugins: install only trusted ones).
+The tools that run project code (clippy, phpstan, psalm, rubocop, dotnet, tests, mutazioni) are marked in `tcv tools` and skipped with `--untrusted`; with `--untrusted` eslint ignores the project's configuration (which is code) and uses TCV's defect rules, never the ESLint in the project's `node_modules`. A Python package can add its own tools with the `tcv.tools` entry point (plugins: install only trusted ones).
 
 `tcv tools` shows what is installed and how to install the rest. `tcv setup` installs them by itself (see below). Tools not relevant to the project (e.g. cppcheck without C files) are skipped. The same vulnerabilities found by trivy, osv-scanner and pip-audit are merged into a single entry (same package + same CVE/GHSA).
 
@@ -268,6 +268,8 @@ python -m pip install ".[scanners]"
 ```
 
 On macOS the command may be called `python3`.
+
+Without installing anything, from the repository folder: `tcv.cmd` (Windows) and `./tcv.sh` (macOS, Linux) use the Python of the `.venv` next to them if there is one, then the one in `TCV_PYTHON`, then `python`: the same order as the window. If they find no Python 3.11 or later they say so. They never look for Python (or other programs) in the current folder, and they start it with `-P`, so the modules of the folder you launch from do not come into play.
 
 ### Or: the Docker image with everything inside
 
@@ -817,7 +819,7 @@ A program that writes its findings in SARIF or in a simple JSON becomes a TCV to
 
 ## VS Code extension
 
-The `vscode/` folder contains an extension that runs `tcv scan` on the saved file (or `--changed` on the whole project, on command) and shows the findings as warnings in the editor, with the severity and the link to the report. Build it with `npm ci --ignore-scripts && npm run pacchetto` inside `vscode/` and install the `.vsix` from VS Code (Extensions > ... > Install from VSIX). In an untrusted workspace it always uses `--untrusted`. Details and settings in [vscode/README.md](vscode/README.md).
+The `vscode/` folder contains an extension that runs `tcv scan` on the saved file (or `--changed` on the whole project, on command) and shows the findings as warnings in the editor, with the severity and the link to the report. Build it with `npm ci --ignore-scripts && npm run pacchetto` inside `vscode/` and install the `.vsix` from VS Code (Extensions > ... > Install from VSIX). In an untrusted workspace it always uses `--untrusted`. It starts tcv from a temporary folder and looks for it only on the PATH, never in the open folder: a `tcv.exe` placed in the project does not run. Details and settings in [vscode/README.md](vscode/README.md).
 
 ## Integration with GitHub and Git
 
@@ -944,11 +946,16 @@ Analyzing a project can run its code: `cargo clippy` runs build scripts, ESLint 
 - `[tests]`, `[mutation]`, `[links] online`, `[dependencies] online` (no EPSS, KEV, Scorecard and similar names), `[spotbugs] findsecbugs_jar`, `[cache] directory`, `[trufflehog] enabled`, `[gitleaks] online`, `[ambiente] passa` and `[trivy] immagini` are ignored even from the trusted configuration, and `--verifica-segreti` does nothing: a foreign project does not decide what to run or what to send to external services;
 - `tcv fuzz` and `tcv api` refuse to start;
 - `tcv fix` does not ask clippy for fixes and uses ESLint with TCV's rules; the local model stays on this computer (the project's `[ai] solo_locale` is ignored);
-- mypy and the license check use THE CODE VERIFIER's Python, not that of the project's virtual environment.
+- mypy and the license check use THE CODE VERIFIER's Python, not that of the project's virtual environment;
+- the project's programs in `node_modules/.bin` (ESLint, tsc) do not run, not even to ask their version: TCV's own are used (`tcv setup --only eslint,tsc`), otherwise the tool is skipped and says why;
+- checkov does not read the project's `.checkov.yaml` (with `external-checks-dir` it would run the project's Python, with `skip-check` it would turn checks off) and does not start from its folder;
+- pip-audit installs nothing: it checks only exact versions (`name==version`) in a copy of the requirements written by TCV, without pip; paths (`./folder`, which would run its `setup.py`), URLs, `-e`, `--index-url`, inexact versions and `-r` to files outside the project are dropped and counted in the note.
+
+Even without `--untrusted` TCV does not run the project's programs or files by mistake: it does not look for programs in the current folder (on Windows it sets `NoDefaultCurrentDirectoryInExePath`, which also holds for the programs it starts), every git started by TCV or by its tools (gitleaks, trivy, opengrep...) has `core.fsmonitor=false` and an empty `core.hooksPath`, so the `.git/config` of a downloaded project runs nothing, PSScriptAnalyzer always uses TCV's settings (never `PSScriptAnalyzerSettings.psd1`, which with `CustomRulePath` would load a module of the project and with `ExcludeRules` would turn security rules off) and checkov starts with `python -P` (a `yaml.py` of the project is not imported).
 
 ### Cache (on; `--no-cache` to turn it off)
 
-The cache is on by default (`[cache] enabled = false` or `TCV_CACHE=0` to turn it off). If no project file has changed, the local and deterministic tools (bandit, ruff, shellcheck, cppcheck, pmd, spotbugs, phpstan, psalm, rubocop, brakeman, flawfinder and the built-in ones) reuse the previous result. Trivy, Opengrep, osv-scanner and pip-audit do not: their databases and rules change by themselves. The cache lives outside the project (`%LOCALAPPDATA%\THE-CODE-VERIFIER\cache` on Windows, `~/Library/Caches` on macOS, `~/.cache` on Linux), expires after 24 hours and is never an error: a corrupted entry counts as missing.
+The cache is on by default (`[cache] enabled = false` or `TCV_CACHE=0` to turn it off). If no project file has changed, the local and deterministic tools (bandit, ruff, shellcheck, cppcheck, pmd, spotbugs, phpstan, psalm, rubocop, brakeman, flawfinder and the built-in ones) reuse the previous result. Trivy, Opengrep, osv-scanner and pip-audit do not: their databases and rules change by themselves. A partial scan (`--files`, `--changed`, `--staged`) has its own entries for each list of files: its findings never pass to the full scan. The cache lives outside the project (`%LOCALAPPDATA%\THE-CODE-VERIFIER\cache` on Windows, `~/Library/Caches` on macOS, `~/.cache` on Linux), expires after 24 hours and is never an error: a corrupted entry counts as missing.
 
 ### Pysa (optional)
 

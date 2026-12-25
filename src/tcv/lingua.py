@@ -4,7 +4,9 @@ Si sceglie, in quest'ordine:
 1. l'opzione `--lang it|en` sulla riga di comando (vale per ogni comando, anche quelli del registro);
 2. la variabile d'ambiente `TCV_LANG`;
 3. la chiave `lingua` della sezione `[generale]` del `.tcv.toml` (`lingua = "en"`);
-4. l'italiano.
+4. la preferenza della persona, `preferences.json` nella cartella di TCV (`preferences.change language=en`);
+5. "auto" (nessuna scelta): la lingua dell'interfaccia del sistema, italiano se comincia con "it", altrimenti
+   inglese. `TCV_SYSTEM_LANG` finge la lingua del sistema (i collaudi la fissano a `it`).
 
 I testi nel codice restano in italiano: `tr("testo italiano {x}", x=...)` restituisce la traduzione inglese
 presa dal catalogo (`lingue/en/*.json`, chiave = il testo italiano esatto) quando la lingua e' l'inglese,
@@ -51,16 +53,101 @@ def imposta_da_config(valore) -> None:
 
 def lingua() -> str:
     """La lingua in uso: `it` o `en`."""
-    return (_scelta["opzione"] or _valida(os.environ.get(AMBIENTE)) or _scelta["config"] or PREDEFINITA)
+    return (_scelta["opzione"] or _valida(os.environ.get(AMBIENTE)) or _scelta["config"]
+            or _valida(preferenza()) or lingua_di_sistema())
 
 
 def fonte() -> str:
-    """Da dove viene la lingua in uso: `option`, `env`, `config` o `default`."""
+    """Da dove viene la lingua in uso: `option`, `env`, `config`, `preference` o `default` (auto: il sistema)."""
     if _scelta["opzione"]:
         return "option"
     if _valida(os.environ.get(AMBIENTE)):
         return "env"
-    return "config" if _scelta["config"] else "default"
+    if _scelta["config"]:
+        return "config"
+    return "preference" if _valida(preferenza()) else "default"
+
+
+# ------------------------------------------------------------------ preferenza della persona e sistema
+PREFERENZE = "preferences.json"
+SCHEMA_PREFERENZE = 1
+SCELTE = ("auto", *LINGUE)
+SISTEMA = "TCV_SYSTEM_LANG"
+_memoria: dict = {}  # "preferenza" e "sistema", letti una volta per processo (tr() chiede la lingua spesso)
+
+
+def file_preferenze():
+    """`preferences.json` nella cartella di TCV (TCV_HOME o quella del sistema), mai in un progetto."""
+    from tcv import luoghi
+    return luoghi.base() / PREFERENZE
+
+
+def leggi_preferenze() -> tuple[dict, bool]:
+    """(preferenze, piu_nuovo): il contenuto di `preferences.json` ({} se manca o non si legge) e se e' stato
+    scritto da una versione piu' nuova (allora non si usa e non si tocca)."""
+    try:
+        dati = json.loads(file_preferenze().read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}, False
+    if not isinstance(dati, dict):
+        return {}, False
+    s = dati.get("schema", 1)
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or s > SCHEMA_PREFERENZE:
+        return {}, True
+    return dati, False
+
+
+def preferenza() -> str:
+    """La lingua scelta dalla persona: `it`, `en` o `auto` (nessuna scelta)."""
+    if "preferenza" not in _memoria:
+        v = str(leggi_preferenze()[0].get("language") or "").strip().lower()
+        _memoria["preferenza"] = v if v in LINGUE else "auto"
+    return _memoria["preferenza"]
+
+
+def imposta_preferenza(valore: str) -> None:
+    """La preferenza appena salvata vale subito anche in questo processo."""
+    v = str(valore or "").strip().lower()
+    _memoria["preferenza"] = v if v in LINGUE else "auto"
+
+
+def lingua_di_sistema() -> str:
+    """`it` se la lingua dell'interfaccia del sistema comincia con "it", altrimenti `en`."""
+    finta = _valida(os.environ.get(SISTEMA))
+    if finta:
+        return finta
+    if "sistema" not in _memoria:
+        codice = _codice_di_sistema().lower()
+        _memoria["sistema"] = "it" if codice.startswith("it") else "en"
+    return _memoria["sistema"]
+
+
+def _codice_di_sistema() -> str:
+    """Il codice della lingua dell'interfaccia (es. `it_IT`), "" se non si sa."""
+    import sys
+    if sys.platform.startswith("win"):
+        try:  # la lingua dell'interfaccia di Windows, non il formato dei numeri; LANG di Git Bash non conta
+            import ctypes
+            import locale
+            ui = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            return locale.windows_locale.get(ui) or ("it" if ui & 0x3FF == 0x10 else "en")
+        except (AttributeError, OSError, ValueError):
+            return ""
+    for nome in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        v = os.environ.get(nome, "").strip()
+        if v and v.split(".")[0] not in ("C", "POSIX"):
+            return v
+    try:
+        import locale
+        return locale.getlocale()[0] or ""
+    except (ValueError, TypeError):
+        return ""
+
+
+def azzera() -> None:
+    """Dimentica ogni scelta e cio' che e' stato letto (per i collaudi e per chi cambia TCV_HOME)."""
+    _scelta["opzione"] = _scelta["config"] = None
+    _memoria.clear()
 
 
 def inglese() -> bool:

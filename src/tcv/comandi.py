@@ -760,7 +760,7 @@ def _progetti_togli(ctx, p):
 
 
 def _progetti_verifica(ctx, p):
-    from tcv import automazione, progetti
+    from tcv import automazione, esporta, progetti
 
     scelti = [p["progetto"]] if p.get("progetto") else list(ctx.lista("progetti"))
     fatti: list[tuple[dict, object, str | None]] = []
@@ -782,7 +782,7 @@ def _progetti_verifica(ctx, p):
             out += progetti.scrivi_risultato(pr, result)
         dopo = automazione.dopo_verifica(c.stato["progetti"], errori)
         out += [Path(dopo["istantanea"]), Path(dopo["cruscotto"])] + [Path(x["file"]) for x in dopo["rapporti"]]
-        return out + [Path(x) for x in dopo["settimanale"]]
+        return out + [Path(x) for x in dopo["settimanale"]] + [Path(x) for x in dopo["riepilogo"].values()]
 
     ctx.file_nuovi.append(scrivi)
     parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else tr("errore")) for pr, r, _ in fatti]
@@ -797,20 +797,23 @@ def _progetti_verifica(ctx, p):
                                    "difetti": r.scores.quality if r is not None else None, "errore": e}
                                   for pr, r, e in fatti],
                      "invariati": saltati,
-                     "cruscotto": str(progetti.cartella() / "cruscotto.html")}}
+                     "cruscotto": str(progetti.cartella() / "cruscotto.html"),
+                     **esporta.dati_riepilogo()}}
 
 
 def _progetti_cruscotto(ctx, p):
-    from tcv import progetti
+    from tcv import esporta, progetti
 
     def scrivi(c):
         righe = {x["id"]: progetti.riassunto(progetti.dati(x), Path(x["percorso"])) for x in c.stato["progetti"]}
-        return [progetti.scrivi_cruscotto(c.stato["progetti"], righe)]
+        return [progetti.scrivi_cruscotto(c.stato["progetti"], righe),
+                *esporta.scrivi_riepilogo(c.stato["progetti"]).values()]
 
     ctx.file_nuovi.append(scrivi)
     path = progetti.cartella() / "cruscotto.html"
     return {"text": tr("creato cruscotto {path} progetti={progetti}",
-                       path=path, progetti=len(ctx.stato['progetti'])), "data": {"file": str(path)}}
+                       path=path, progetti=len(ctx.stato['progetti'])),
+            "data": {"file": str(path), **esporta.dati_riepilogo()}}
 CAMPI_SOPPRESSIONI = ["posizione", "regola", "percorso", "strumento", "motivo"]
 
 
@@ -973,7 +976,8 @@ def _risultati_esporta(ctx, p):
 
 
 _NOMI_FILE = {"json": "report.json", "html": "report.html", "sarif": "report.sarif", "md": "report.md", "pr": "report-pr.md",
-              "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html", "vex": "report.openvex.json"}
+              "review": "review.md", "sbom": "sbom.cdx.json", "dashboard": "dashboard.html", "vex": "report.openvex.json",
+              "txt": "report.txt", "pdf": "report.pdf"}
 
 
 def _scansioni_esegui(ctx, p):
@@ -2436,6 +2440,7 @@ definisci("soppressioni.elimina", summary=N_("toglie una soppressione da .tcv.to
 
 
 from tcv import comandi_rapporti  # noqa: E402,F401  i comandi di report, cruscotto e automazione
+from tcv import comandi_prompt  # noqa: E402,F401  prompt per Claude, report.txt/pdf, preferenze della persona
 
 
 # ----------------------------------------------------------------- stato

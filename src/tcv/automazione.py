@@ -829,6 +829,8 @@ def dopo_verifica(elenco: list[dict], errori: dict[str, str] | None = None, sett
     snap = istantanea(elenco, righe, quando)
     out: dict = {"istantanea": str(salva_istantanea(snap))}
     out["cruscotto"] = str(progetti.scrivi_cruscotto(elenco, righe))
+    from tcv.esporta import scrivi_riepilogo  # riepilogo.txt e riepilogo.pdf accanto al cruscotto
+    out["riepilogo"] = {k: str(v) for k, v in scrivi_riepilogo(elenco, errori).items()}
     out["rapporti"] = prepara_rapporti(elenco, righe, quando)
     out["notifica"] = notifica_gravi(snap)
     out["avviso_sla"] = avvisa_sla(snap, quando)

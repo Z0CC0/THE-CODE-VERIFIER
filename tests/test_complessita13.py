@@ -4479,7 +4479,7 @@ _G5_ATTESI: dict = {
     "cmd_scan_changed": "175e5c8999f41824",
     "cmd_scan_errore_scan": "a2f2f4e31c728aef",
     "cmd_scan_falliti_ma_nessuno": "0cf07d429c7ce904",
-    "cmd_scan_formato_errato": "f3cb3d55cf7574a7",
+    "cmd_scan_formato_errato": "d0e7f7321a22628d",  # txt e pdf fra i formati
     "cmd_scan_gate_cfg": "1f45f5f8b1cf560c",
     "cmd_scan_only_new": "cdbd754b8431feb6",
     "cmd_scan_quiet_gate": "2e70da70a91c9915",
@@ -4582,10 +4582,10 @@ _G5_ATTESI: dict = {
     "proponi_ai_stima_un_tentativo": "00b009187239b7f1",
     "proponi_ai_tentativi": "98b2deb9a958ed08",
     "proponi_ai_tentativi_alti": "99e1bc31f421e2e7",
-    "riassunto_minimo": "1f8a5164c663c403",
-    "riassunto_pieno": "9f373311db2aa9c1",
+    "riassunto_minimo": "1c8e97d73f12af3c",  # report_pdf e report_txt
+    "riassunto_pieno": "d5fc164aa772f6f9",  # report_pdf e report_txt
     "riassunto_rotto": "628b20fd8dcc4322",
-    "riassunto_storia_rotta": "00f6d9c8273f7453",
+    "riassunto_storia_rotta": "b5307d0007d36a59",  # report_pdf e report_txt
     "riassunto_vuoto": "628b20fd8dcc4322",
     "risultati_elenco0": "893b387af4f42454",
     "risultati_elenco1": "75d638ccb63d9f66",

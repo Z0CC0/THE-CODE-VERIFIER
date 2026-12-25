@@ -375,7 +375,15 @@ def _numeri_report(data: dict, attivi: list[dict], percorso: Path) -> dict:
         "mancanti": _nomi_per_stato(strumenti, "missing"),
         "falliti": _nomi_per_stato(strumenti, "failed"),
         "report": str(percorso / "tcv-report" / "report.html"),
+        **_documenti(percorso),
     }
+
+
+def _documenti(percorso: Path) -> dict:
+    """report.pdf e report.txt accanto al report HTML (None se non sono ancora stati scritti: report.write)."""
+    base = percorso / "tcv-report"
+    return {f"report_{k}": str(base / f"report.{k}") if (base / f"report.{k}").is_file() else None
+            for k in ("pdf", "txt")}
 
 
 def _guida(strumenti: list[dict], attivi: list[dict]) -> int | None:

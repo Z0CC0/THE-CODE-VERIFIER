@@ -16,7 +16,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _JSON = {"package.json", "composer.json", "renovate.json", ".eslintrc.json", "app.json", "manifest.json",
          ".babelrc", "lerna.json", "turbo.json", "vercel.json", "netlify.json", "firebase.json", "deno.json",
@@ -67,8 +67,9 @@ def controlla(rel: str, testo: str) -> list[Finding]:
     except json.JSONDecodeError as exc:
         return [Finding(tool="configurazioni", rule_id="config-non-valida", severity=Severity.MEDIUM,
                         category=Category.BUG, path=rel, line=exc.lineno,
-                        message=f"{PurePosixPath(rel).name} non e' JSON valido ({exc.msg}, colonna {exc.colno}): "
-                                "chi lo legge si ferma o ignora le impostazioni")]
+                        message=M_("{nome} non e' JSON valido ({errore}, colonna {colonna}): chi lo legge si ferma "
+                                   "o ignora le impostazioni", nome=PurePosixPath(rel).name, errore=exc.msg,
+                                   colonna=exc.colno))]
     out = []
     if PurePosixPath(rel).name == "package.json" and isinstance(dati, dict):
         for campo, tipo_atteso in (("scripts", dict), ("dependencies", dict), ("devDependencies", dict),
@@ -76,14 +77,15 @@ def controlla(rel: str, testo: str) -> list[Finding]:
             if campo in dati and not isinstance(dati[campo], tipo_atteso):
                 out.append(Finding(tool="configurazioni", rule_id="package-json-campo", severity=Severity.MEDIUM,
                                    category=Category.BUG, path=rel, line=1,
-                                   message=f"package.json: \"{campo}\" dovrebbe essere "
-                                           f"{'un oggetto' if tipo_atteso is dict else 'un testo'}"))
+                                   message=M_("package.json: \"{campo}\" dovrebbe essere un oggetto", campo=campo)
+                                   if tipo_atteso is dict else
+                                   M_("package.json: \"{campo}\" dovrebbe essere un testo", campo=campo)))
         for nome in (dati.get("dependencies") or {}) if isinstance(dati.get("dependencies"), dict) else []:
             if nome in (dati.get("devDependencies") or {}):
                 out.append(Finding(tool="configurazioni", rule_id="package-json-doppione", severity=Severity.LOW,
                                    category=Category.QUALITY, path=rel, line=1,
-                                   message=f"package.json: {nome} e' sia in dependencies sia in devDependencies "
-                                           "(una delle due versioni viene ignorata)"))
+                                   message=M_("package.json: {nome} e' sia in dependencies sia in devDependencies "
+                                              "(una delle due versioni viene ignorata)", nome=nome)))
     return out
 
 

@@ -25,6 +25,20 @@ from tcv.tools.base import ToolFailure
 from tcv.tools.dependencies import online_findings
 from tcv.tools.extra import parse_osv
 
+# Le impronte qui sotto sono state prese prima dei messaggi in inglese: le traduzioni che un risultato salva a parte
+# (message_en, trace_en, notes_en, notes_it) non contano; le controlla tests/test_lingua_messaggi.py.
+_TRADUZIONI = {"message_en", "trace_en", "notes_en", "notes_it"}
+
+
+def _senza_traduzioni(v):
+    if isinstance(v, dict):
+        return {k: _senza_traduzioni(x) for k, x in v.items() if k not in _TRADUZIONI}
+    if isinstance(v, list):
+        return [_senza_traduzioni(x) for x in v]
+    if isinstance(v, tuple):
+        return tuple(_senza_traduzioni(x) for x in v)
+    return v
+
 
 def _in_json(o):
     if dataclasses.is_dataclass(o) and not isinstance(o, type):
@@ -33,7 +47,8 @@ def _in_json(o):
 
 
 def _impronta(valore) -> str:
-    testo = json.dumps(valore, sort_keys=True, ensure_ascii=False, default=_in_json)
+    testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                       default=lambda o: _senza_traduzioni(_in_json(o)))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -1152,7 +1167,7 @@ Native.manda(tk);
 
 
 def _impronta_web(dati) -> str:
-    testo = json.dumps(dati, sort_keys=True, default=_conv)
+    testo = json.dumps(_senza_traduzioni(dati), sort_keys=True, default=lambda o: _senza_traduzioni(_conv(o)))
     return hashlib.sha1(testo.encode(), usedforsecurity=False).hexdigest()[:16]
 
 

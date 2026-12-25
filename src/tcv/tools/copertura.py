@@ -24,7 +24,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.complexity import function_spans
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MIN_COMPLESSITA = 10
 # il punto d'ingresso di uno script legge le opzioni e chiama il resto: il rischio sta nelle funzioni che chiama
@@ -184,8 +184,8 @@ class Copertura(Tool):
             if rel in coperte and modificato <= quando[rel] + 1:
                 mai = [f for f in complesse if not any(f[1] < n <= f[2] for n in coperte[rel])]
                 if mai:
-                    out.append(self._risultato(rel, mai, "mai eseguite dai collaudi secondo il report di copertura",
-                                               molto=mai[0][3] >= 2 * soglia))
+                    out.append(self._risultato(rel, mai, M_("mai eseguite dai collaudi secondo il report di "
+                                                            "copertura"), molto=mai[0][3] >= 2 * soglia))
                 continue
             vecchi += rel in coperte
             if collaudi is None:
@@ -193,8 +193,9 @@ class Copertura(Tool):
             modulo = _modulo(rel)
             # il trattino basso conta come separatore: test_tests_runner_end_to_end nomina tests_runner
             if not re.search(rf"(?<![a-z0-9]){re.escape(modulo.lower())}(?![a-z0-9])", collaudi):
-                out.append(self._risultato(rel, complesse, f"funzioni complesse in un file che nessun collaudo "
-                                                           f"nomina (modulo '{modulo}')", molto=False))
+                out.append(self._risultato(rel, complesse, M_("funzioni complesse in un file che nessun collaudo "
+                                                              "nomina (modulo '{modulo}')", modulo=modulo),
+                                           molto=False))
         dettaglio = [f"funzioni con complessita' da {soglia} in su"]
         if letti:
             dettaglio.append("copertura da " + ", ".join(letti))
@@ -221,9 +222,10 @@ class Copertura(Tool):
     @staticmethod
     def _risultato(rel: str, funzioni: list, perche: str, molto: bool) -> Finding:
         nome, riga, _fine, punti = funzioni[0]
-        altre = {1: "", 2: " e un'altra"}.get(len(funzioni), f" e altre {len(funzioni) - 1}")
+        altre = ("" if len(funzioni) == 1 else M_(" e un'altra") if len(funzioni) == 2
+                 else M_(" e altre {n}", n=len(funzioni) - 1))
         return Finding(
             tool="copertura", rule_id="funzioni-complesse-senza-collaudi", category=Category.QUALITY,
             severity=Severity.LOW if molto else Severity.INFO, path=rel, line=riga,
-            message=f"'{nome}' (complessita' {punti}){altre}: {perche}; un errore qui non lo trova nessun collaudo, "
-                    "e' il primo posto dove scriverne uno")
+            message=M_("'{nome}' (complessita' {punti}){altre}: {perche}; un errore qui non lo trova nessun collaudo, "
+                       "e' il primo posto dove scriverne uno", nome=nome, punti=punti, altre=altre, perche=perche))

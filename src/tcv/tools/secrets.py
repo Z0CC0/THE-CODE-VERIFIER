@@ -23,7 +23,7 @@ from tcv.context import LOCKFILES, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 MAX_BYTES = 1_000_000
 MAX_LINE = 2_000  # longer lines are minified code or data
@@ -36,27 +36,27 @@ SKIP_EXT = {
 _B64 = r"[A-Za-z0-9_\-]"
 # (rule id, what it is, cheap text that must be on the line, pattern)
 KNOWN: list[tuple[str, str, str, re.Pattern]] = [
-    ("private-key", "chiave privata", "PRIVATE KEY",
+    ("private-key", M_("chiave privata"), "PRIVATE KEY",
      re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----")),
-    ("aws-access-key", "chiave di accesso AWS", "A",
+    ("aws-access-key", M_("chiave di accesso AWS"), "A",
      re.compile(r"\b((?:AKIA|ASIA)[A-Z2-7]{16})\b")),
-    ("github-token", "token GitHub", "gh", re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{36,})\b")),
-    ("github-token", "token GitHub", "github_pat_", re.compile(r"\b(github_pat_[A-Za-z0-9_]{60,})\b")),
-    ("gitlab-token", "token GitLab", "glpat-", re.compile(rf"\b(glpat-{_B64}{{20,}})")),
-    ("slack-token", "token Slack", "xox", re.compile(r"\b(xox[abeoprs]-[A-Za-z0-9-]{20,})")),
-    ("slack-webhook", "webhook Slack", "hooks.slack.com",
+    ("github-token", M_("token GitHub"), "gh", re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{36,})\b")),
+    ("github-token", M_("token GitHub"), "github_pat_", re.compile(r"\b(github_pat_[A-Za-z0-9_]{60,})\b")),
+    ("gitlab-token", M_("token GitLab"), "glpat-", re.compile(rf"\b(glpat-{_B64}{{20,}})")),
+    ("slack-token", M_("token Slack"), "xox", re.compile(r"\b(xox[abeoprs]-[A-Za-z0-9-]{20,})")),
+    ("slack-webhook", M_("webhook Slack"), "hooks.slack.com",
      re.compile(r"(https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,})")),
-    ("discord-webhook", "webhook Discord", "/api/webhooks/",
+    ("discord-webhook", M_("webhook Discord"), "/api/webhooks/",
      re.compile(rf"(https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d{{17,20}}/{_B64}{{60,}})")),
-    ("telegram-bot-token", "token di un bot Telegram", ":AA", re.compile(rf"(?<!\d)(\d{{8,10}}:AA{_B64}{{33}})(?![\w-])")),
-    ("stripe-key", "chiave Stripe di produzione", "k_live_", re.compile(r"\b([rs]k_live_[A-Za-z0-9]{20,})\b")),
-    ("google-api-key", "chiave API Google", "AIza", re.compile(rf"\b(AIza{_B64}{{35}})(?![\w-])")),
-    ("ai-service-key", "chiave di un servizio IA", "sk-",
+    ("telegram-bot-token", M_("token di un bot Telegram"), ":AA", re.compile(rf"(?<!\d)(\d{{8,10}}:AA{_B64}{{33}})(?![\w-])")),
+    ("stripe-key", M_("chiave Stripe di produzione"), "k_live_", re.compile(r"\b([rs]k_live_[A-Za-z0-9]{20,})\b")),
+    ("google-api-key", M_("chiave API Google"), "AIza", re.compile(rf"\b(AIza{_B64}{{35}})(?![\w-])")),
+    ("ai-service-key", M_("chiave di un servizio IA"), "sk-",
      re.compile(rf"(?<![\w-])(sk-(?:[a-z]+\d*-)+{_B64}{{40,}}|sk-[A-Za-z0-9]{{48}})(?![\w-])")),
-    ("sendgrid-key", "chiave SendGrid", "SG.", re.compile(rf"\b(SG\.{_B64}{{22}}\.{_B64}{{43}})(?![\w-])")),
-    ("npm-token", "token npm", "npm_", re.compile(r"\b(npm_[A-Za-z0-9]{36})\b")),
-    ("pypi-token", "token PyPI", "pypi-", re.compile(rf"\b(pypi-AgE{_B64}{{50,}})")),
-    ("password-in-url", "password dentro un indirizzo", "://",
+    ("sendgrid-key", M_("chiave SendGrid"), "SG.", re.compile(rf"\b(SG\.{_B64}{{22}}\.{_B64}{{43}})(?![\w-])")),
+    ("npm-token", M_("token npm"), "npm_", re.compile(r"\b(npm_[A-Za-z0-9]{36})\b")),
+    ("pypi-token", M_("token PyPI"), "pypi-", re.compile(rf"\b(pypi-AgE{_B64}{{50,}})")),
+    ("password-in-url", M_("password dentro un indirizzo"), "://",
      re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s:/@\"'<>{}$%]+:([^\s:/@\"'<>{}$%]{6,})@[\w.\-]+", re.I)),
 ]
 
@@ -106,7 +106,7 @@ def check_line(line: str, bare_values: bool = False) -> tuple[str, str, Severity
     for m in _GENERIC.finditer(line):
         value = m.group("quoted") or (m.group("bare") if bare_values else None)
         if value and not _NOT_A_SECRET.search(m.group("name")) and looks_random(value):
-            return "generic-secret", f"valore riservato in '{m.group('name')}'", Severity.MEDIUM
+            return "generic-secret", M_("valore riservato in '{nome}'", nome=m.group("name")), Severity.MEDIUM
     return None
 
 
@@ -212,18 +212,19 @@ def file_sensibili(ctx: ProjectContext) -> list[Finding]:
     for rel in _in_git(ctx):
         motivo = None
         if _SENSIBILI.search(rel):
-            motivo = "di solito contiene password, chiavi o token"
+            motivo = M_("di solito contiene password, chiavi o token")
         elif _CREDENZIALI_IN.search(rel):
             try:
                 if _TOKEN_IN.search((ctx.root / rel).read_text(encoding="utf-8", errors="replace")):
-                    motivo = "contiene un token o una password del registro dei pacchetti"
+                    motivo = M_("contiene un token o una password del registro dei pacchetti")
             except OSError:
                 continue
         if motivo:
             out.append(Finding(
                 tool="secrets", rule_id="file-sensibile", severity=Severity.HIGH, category=Category.SECRET, path=rel,
-                message=f"{PurePosixPath(rel).name} e' salvato nel repository e {motivo}: toglierlo da git "
-                        "(git rm --cached), aggiungerlo a .gitignore e cambiare le credenziali, che restano nella storia",
+                message=M_("{nome} e' salvato nel repository e {motivo}: toglierlo da git (git rm --cached), "
+                           "aggiungerlo a .gitignore e cambiare le credenziali, che restano nella storia",
+                           nome=PurePosixPath(rel).name, motivo=motivo),
                 cwe=["CWE-538"], confidence="medium"))
     return out
 
@@ -257,13 +258,14 @@ class Secrets(Tool):
                     rule, label, sev = hit
                     out.append(Finding(
                         tool=self.name, rule_id=rule, severity=sev, category=Category.SECRET, path=rel, line=n,
-                        message=f"{label} nel file: chi legge il codice puo' usarla. Spostarla in una variabile "
-                                "d'ambiente e sostituirla, perche' va considerata gia' nota",
+                        message=M_("{cosa} nel file: chi legge il codice puo' usarla. Spostarla in una variabile "
+                                   "d'ambiente e sostituirla, perche' va considerata gia' nota", cosa=label),
                         cwe=["CWE-798"], confidence="high" if sev is Severity.HIGH else "medium"))
         ignored = _git_ignored(ctx, sorted({f.path for f in out if f.path}))
         for f in out:
             if f.path in ignored:
                 f.original_severity, f.severity = f.severity, Severity.INFO
-                f.notes.append("Gravita' ridotta: il file e' ignorato da Git, quindi non viene pubblicato")
+                f.nota(M_("Gravita' ridotta: {motivo}",
+                          motivo=M_("il file e' ignorato da Git, quindi non viene pubblicato")))
         out += file_sensibili(ctx)
         return out, tr("solo i file attuali: per la storia Git serve gitleaks") if ctx.is_git_repo else ""

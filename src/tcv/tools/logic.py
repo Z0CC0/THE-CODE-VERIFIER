@@ -17,7 +17,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 PURE_METHODS = {
     "strip", "lstrip", "rstrip", "replace", "lower", "upper", "title", "capitalize",
@@ -80,11 +80,12 @@ def _scartato(node: ast.AST) -> Risultato | None:
             and len(call.args) >= MIN_ARGS.get(f.attr, 0)
             and (_name(f.value) or "").split(".")[0] not in SIDE_EFFECT_MODULES):
         return ("result-discarded", node.lineno,
-                f"il risultato di .{f.attr}() viene scartato: la chiamata non modifica "
-                "l'oggetto originale (assegnare il risultato)", Severity.MEDIUM)
+                M_("il risultato di .{metodo}() viene scartato: la chiamata non modifica l'oggetto originale "
+                   "(assegnare il risultato)", metodo=f.attr), Severity.MEDIUM)
     if isinstance(f, ast.Name) and f.id in PURE_FUNCTIONS:
         return ("result-discarded", node.lineno,
-                f"il risultato di {f.id}() viene scartato: la riga non ha effetto", Severity.MEDIUM)
+                M_("il risultato di {funzione}() viene scartato: la riga non ha effetto", funzione=f.id),
+                Severity.MEDIUM)
     return None
 
 
@@ -98,8 +99,8 @@ def _float_uguale(node: ast.AST) -> Risultato | None:
             isinstance(x, ast.Constant) and isinstance(x.value, float) for x in (left, right)
         ):
             return ("float-equality", node.lineno,
-                    "confronto esatto con un numero decimale: gli arrotondamenti lo "
-                    "rendono inaffidabile (usare una tolleranza, math.isclose o Decimal)", Severity.LOW)
+                    M_("confronto esatto con un numero decimale: gli arrotondamenti lo rendono inaffidabile "
+                       "(usare una tolleranza, math.isclose o Decimal)"), Severity.LOW)
     return None
 
 
@@ -115,13 +116,13 @@ def _modificato_nel_ciclo(node: ast.AST) -> Risultato | None:
                 and inner.func.attr in MUTATORS and _name(inner.func.value) == target
                 and not _leaves_loop_after(node, inner.lineno)):
             return ("mutated-while-iterating", inner.lineno,
-                    f"'{target}' viene modificato mentre lo si scorre con for: "
-                    "elementi saltati o errori (scorrere una copia: list(...))", Severity.MEDIUM)
+                    M_("'{nome}' viene modificato mentre lo si scorre con for: elementi saltati o errori (scorrere "
+                       "una copia: list(...))", nome=target), Severity.MEDIUM)
         if (isinstance(inner, ast.Delete) and any(
                 isinstance(t, ast.Subscript) and _name(t.value) == target for t in inner.targets)
                 and not _leaves_loop_after(node, inner.lineno)):
             return ("mutated-while-iterating", inner.lineno,
-                    f"elementi di '{target}' cancellati mentre lo si scorre con for", Severity.MEDIUM)
+                    M_("elementi di '{nome}' cancellati mentre lo si scorre con for", nome=target), Severity.MEDIUM)
     return None
 
 

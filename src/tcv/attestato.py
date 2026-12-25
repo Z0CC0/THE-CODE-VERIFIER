@@ -15,7 +15,7 @@ from html import escape
 from pathlib import Path
 
 from tcv import __version__
-from tcv.lingua import N_, tr
+from tcv.lingua import N_, messaggio_di, tr
 
 SICUREZZA = {"security", "secret", "dependency", "supply-chain"}
 ORDINE = ["critical", "high", "medium", "low", "info"]
@@ -37,7 +37,7 @@ def _leggi(report: Path) -> dict:
 
 def _riga_grave(f: dict) -> str:
     dove = escape(str(f.get("path") or "-")) + (":" + str(f["line"]) if f.get("line") else "")
-    cosa = escape(" ".join(str(f.get("message") or "").split())[:160])
+    cosa = escape(" ".join(messaggio_di(f).split())[:160])
     return (f"<tr><td>{escape(str(f.get('severity')))}</td><td>{escape(str(f.get('tool')))}</td>"
             f"<td><code>{dove}</code></td><td>{cosa}</td></tr>")
 

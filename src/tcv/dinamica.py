@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from tcv.lingua import tr
+from tcv.lingua import M_, tr
 from tcv.models import Category, Finding, Severity, ToolRun, ToolState
 from tcv.runner import first_line, run, which
 
@@ -98,14 +98,18 @@ def parse_zap(testo: str, indirizzo: str) -> list[Finding]:
                 continue
             istanze = a.get("instances") or []
             esempio = next((str(i.get("uri")) for i in istanze if i.get("uri")), indirizzo)
-            nome = _pulito(str(a.get("alert") or a.get("name") or "avviso di ZAP"), 120)
+            grezzo = a.get("alert") or a.get("name")
+            nome = _pulito(str(grezzo), 120) if grezzo else M_("avviso di ZAP")
             quanti = int(a.get("count") or len(istanze) or 1)
             rimedio = _pulito(str(a.get("solution") or ""))
             cwe = str(a.get("cweid") or "")
             out.append(Finding(
                 tool="zap", rule_id=f"zap-{a.get('pluginid') or '?'}",
-                message=f"{nome}: su {quanti} {'indirizzo' if quanti == 1 else 'indirizzi'} di {indirizzo} "
-                        f"(es. {esempio})" + (f". Rimedio: {rimedio}" if rimedio else ""),
+                message=(M_("{nome}: su 1 indirizzo di {indirizzo} (es. {esempio})", nome=nome, indirizzo=indirizzo,
+                            esempio=esempio) if quanti == 1
+                         else M_("{nome}: su {n} indirizzi di {indirizzo} (es. {esempio})", nome=nome, n=quanti,
+                                 indirizzo=indirizzo, esempio=esempio))
+                        + (M_(". Rimedio: {rimedio}", rimedio=rimedio) if rimedio else ""),
                 severity=_RISCHIO.get(str(a.get("riskcode")), Severity.INFO), category=Category.SECURITY,
                 cwe=[f"CWE-{cwe}"] if cwe.isdigit() and int(cwe) > 0 else [],
                 confidence=_FIDUCIA.get(str(a.get("confidence")))))
@@ -205,11 +209,11 @@ def parse_fuzz(uscita: str, root: Path, bersaglio: str) -> tuple[list[Finding], 
     risultati e il nome del file con il caso che li riproduce (vuoto se non c'e')."""
     caso = re.search(r"Test unit written to (\S+)", uscita)
     nome_caso = Path(caso.group(1)).name if caso else ""
-    dove = f" Il caso che lo riproduce e' in tcv-report/fuzz/{nome_caso}." if nome_caso else ""
+    dove = M_(" Il caso che lo riproduce e' in tcv-report/fuzz/{nome}.", nome=nome_caso) if nome_caso else ""
     funzione = bersaglio.split(":", 1)[1]
     if "Uncaught Python exception" in uscita:
         dopo = uscita.split("Uncaught Python exception", 1)[1].splitlines()[1:]
-        eccezione = next((r.strip() for r in dopo if r.strip()), "eccezione")
+        eccezione = next((r.strip()[:200] for r in dopo if r.strip()), None) or M_("eccezione")
         frame = re.findall(r'File "([^"]+)", line (\d+)', "\n".join(dopo[:200]))
         percorso = riga = None
         for file, n in reversed(frame):
@@ -223,19 +227,22 @@ def parse_fuzz(uscita: str, root: Path, bersaglio: str) -> tuple[list[Finding], 
                 break
         return [Finding(tool="fuzz", rule_id="fuzz-eccezione", severity=Severity.MEDIUM, category=Category.BUG,
                         path=percorso, line=riga, cwe=["CWE-248"],
-                        message=f"con un dato costruito dal fuzzing {funzione} si ferma con {eccezione[:200]}: un "
-                                "ingresso malformato fa cadere il programma invece di essere rifiutato con un errore "
-                                f"previsto.{dove}")], nome_caso
+                        message=M_("con un dato costruito dal fuzzing {funzione} si ferma con {eccezione}: un "
+                                   "ingresso malformato fa cadere il programma invece di essere rifiutato con un "
+                                   "errore previsto.{dove}", funzione=funzione, eccezione=eccezione,
+                                   dove=dove))], nome_caso
     if re.search(r"libFuzzer: timeout", uscita):
         return [Finding(tool="fuzz", rule_id="fuzz-tempo", severity=Severity.MEDIUM, category=Category.BUG,
                         cwe=["CWE-400"],
-                        message=f"con un dato costruito dal fuzzing {funzione} non finisce entro 10 secondi: un "
-                                f"ingresso fatto apposta puo' bloccare il programma.{dove}")], nome_caso
+                        message=M_("con un dato costruito dal fuzzing {funzione} non finisce entro 10 secondi: un "
+                                   "ingresso fatto apposta puo' bloccare il programma.{dove}", funzione=funzione,
+                                   dove=dove))], nome_caso
     if re.search(r"libFuzzer: out-of-memory", uscita):
         return [Finding(tool="fuzz", rule_id="fuzz-memoria", severity=Severity.MEDIUM, category=Category.BUG,
                         cwe=["CWE-400"],
-                        message=f"con un dato costruito dal fuzzing {funzione} usa piu' di 2 GB di memoria: un "
-                                f"ingresso fatto apposta puo' esaurire la memoria.{dove}")], nome_caso
+                        message=M_("con un dato costruito dal fuzzing {funzione} usa piu' di 2 GB di memoria: un "
+                                   "ingresso fatto apposta puo' esaurire la memoria.{dove}", funzione=funzione,
+                                   dove=dove))], nome_caso
     return [], nome_caso
 
 
@@ -369,7 +376,10 @@ def _risultati_api(errore, operazione: str, dove: str, visti: dict[tuple[str, st
     testo = errore.text or ""
     stato = re.search(r"Received: (\d{3})", testo) or re.search(r"^\[(\d{3})\]", testo, re.M)
     riproduci = re.search(r"^\s*(curl .+)$", testo, re.M)
-    punti = _PUNTO_ST.findall(testo) or [("", _pulito(errore.get("message") or "fallimento", 80))]
+    messaggio = errore.get("message")
+    # il titolo senza spazi ai lati (come lo scriveva il messaggio); senza punti STnnn, quello del rapporto
+    punti = ([(c, t.strip()) for c, t in _PUNTO_ST.findall(testo)]
+             or [("", _pulito(messaggio, 80) if messaggio else M_("fallimento"))])
     regole = [classifica_api(c, t) for c, t in punti]
     for (codice, titolo), regola in zip(punti, regole, strict=True):
         if (operazione, regola) in visti:
@@ -377,11 +387,14 @@ def _risultati_api(errore, operazione: str, dove: str, visti: dict[tuple[str, st
         if regola == "api-difforme-dallo-schema" and "api-errore-server" in regole:
             continue  # lo stato 500 non documentato e' lo stesso errore del server: uno basta
         sev, cat = REGOLE_API[regola]
-        msg = (f"{titolo.strip()}{' (' + codice + ')' if codice else ''} su {operazione} di {dove}"
-               + (f": risposta {stato.group(1)}" if stato else ""))
+        msg = (M_("{titolo} ({codice}) su {operazione} di {dove}", titolo=titolo, codice=codice, operazione=operazione,
+                  dove=dove) if codice
+               else M_("{titolo} su {operazione} di {dove}", titolo=titolo, operazione=operazione, dove=dove))
+        if stato:
+            msg += M_(": risposta {stato}", stato=stato.group(1))
         f = Finding(tool="api", rule_id=regola, message=msg, severity=sev, category=cat)
         if riproduci:
-            f.notes.append("Per riprodurlo: " + _pulito(riproduci.group(1), 400))
+            f.nota(M_("Per riprodurlo: {comando}", comando=_pulito(riproduci.group(1), 400)))
         visti[(operazione, regola)] = f
 
 

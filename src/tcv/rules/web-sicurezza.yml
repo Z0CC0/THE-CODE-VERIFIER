@@ -11,6 +11,7 @@ rules:
       CORS accetta l'origine di qualsiasi sito insieme alle credenziali (cookie): una pagina
       qualunque, aperta dall'utente collegato, legge e modifica i suoi dati. Elencare i siti ammessi.
     metadata:
+      message_en: "CORS accepts any site's origin together with credentials (cookies): any page, opened by the logged-in user, can read and change their data. List the allowed sites."
       category: security
       cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
       confidence: HIGH
@@ -24,6 +25,7 @@ rules:
     message: >-
       JWT con l'algoritmo none: un token senza firma passa per buono e chiunque ne scrive uno.
     metadata:
+      message_en: "JWT with the none algorithm: an unsigned token is accepted as valid and anyone can forge one."
       category: security
       cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
       confidence: HIGH
@@ -42,6 +44,7 @@ rules:
       Chiave dei JWT scritta nel codice: chi la legge firma token validi per qualsiasi utente.
       Leggerla da una variabile d'ambiente e cambiarla.
     metadata:
+      message_en: "JWT key written in the code: whoever reads it can sign valid tokens for any user. Read it from an environment variable and rotate it."
       category: security
       cwe: ["CWE-798: Use of Hard-coded Credentials"]
       confidence: MEDIUM
@@ -60,6 +63,7 @@ rules:
       Modalita' ECB: blocchi uguali danno cifrati uguali, si vede la forma dei dati. Usare GCM
       (o CBC con un IV casuale e un controllo di integrita').
     metadata:
+      message_en: "ECB mode: equal blocks give equal ciphertexts, so the shape of the data shows. Use GCM (or CBC with a random IV and an integrity check)."
       category: security
       cwe: ["CWE-327: Use of a Broken or Risky Cryptographic Algorithm"]
       confidence: HIGH
@@ -75,6 +79,7 @@ rules:
       jwt.decode senza verificare la firma: chiunque scrive un token con i dati che vuole e viene
       accettato. Passare la chiave e algorithms=[...], senza verify_signature False.
     metadata:
+      message_en: "jwt.decode without verifying the signature: anyone can write a token with whatever data they want and it is accepted. Pass the key and algorithms=[...], without verify_signature False."
       category: security
       cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
       confidence: HIGH
@@ -90,6 +95,7 @@ rules:
       l'origine di chi chiama, quindi una pagina qualunque legge i dati dell'utente collegato.
       Elencare i siti ammessi.
     metadata:
+      message_en: "CORS accepts any site together with credentials: Starlette, FastAPI and Flask-CORS echo the caller's origin, so any page can read the logged-in user's data. List the allowed sites."
       category: security
       cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
       confidence: HIGH
@@ -108,6 +114,7 @@ rules:
       Modalita' ECB: blocchi uguali danno cifrati uguali, si vede la forma dei dati. Usare GCM
       (o CBC con un IV casuale e un controllo di integrita').
     metadata:
+      message_en: "ECB mode: equal blocks give equal ciphertexts, so the shape of the data shows. Use GCM (or CBC with a random IV and an integrity check)."
       category: security
       cwe: ["CWE-327: Use of a Broken or Risky Cryptographic Algorithm"]
       confidence: HIGH

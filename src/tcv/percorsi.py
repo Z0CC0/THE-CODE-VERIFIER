@@ -26,7 +26,8 @@ DESTINAZIONI = {
     "path": "nel percorso di un file",
     "url": "nell'indirizzo che il programma contatta",
 }
-# In inglese (le parole che flow scrive nella trace restano in italiano: qui si traducono le piu' comuni).
+# In inglese. La trace salvata e' in italiano (qui si traducono le origini piu' comuni); quella gia' in inglese
+# (lingua.percorso_di, con trace_en) si riconosce dalle sue parole: "comes in:", "passed to", "returned by", "used here".
 DESTINAZIONI_EN = {
     "shell": "in a system command",
     "code": "in code that gets executed",
@@ -110,7 +111,7 @@ def _dove_en(percorso: str, riga: int | None, file_prima: str | None) -> str:
 
 
 def _origine_en(testo: str) -> str:
-    m = re.match(r"^entra:\s*(.+)$", testo)
+    m = re.match(r"^(?:entra|comes in):\s*(.+)$", testo)
     if m:
         cosa = m.group(1)
         for modello, inglese_ in _ORIGINI_EN:
@@ -122,10 +123,10 @@ def _origine_en(testo: str) -> str:
 
 
 def _intermedio_en(testo: str, dove: str) -> str:
-    m = re.match(r"^passa a (.+)$", testo)
+    m = re.match(r"^(?:passa a|passed to) (.+)$", testo)
     if m:
         return f"goes to {m.group(1)} {dove}"
-    m = re.match(r"^restituito da (.+)$", testo)
+    m = re.match(r"^(?:restituito da|returned by) (.+)$", testo)
     if m:
         return f"comes back from {m.group(1)} {dove}"
     return f"goes through {_codice(testo)} {dove}" if testo else f"goes on {dove}"
@@ -149,17 +150,18 @@ def _spiega_en(passi, regola: str | None) -> str:
     tipo = (regola or "").rsplit("external-to-", 1)[-1] if regola and "external-to-" in regola else ""
     destinazione = DESTINAZIONI_EN.get(tipo)
     if destinazione is None:
-        destinazione = "at the reported spot" if not tf or tf == "usati qui" else f"in {_codice(tf)}"
+        destinazione = "at the reported spot" if not tf or tf in ("usati qui", "used here") else f"in {_codice(tf)}"
     fine = f"ends up {destinazione} {_dove_en(pf, rf, file_prima)}"
     return (", ".join(parti) + f" and {fine}.").replace(" ,", ",")
 
 
-def spiega(trace, regola: str | None = None) -> str | None:
-    """La frase che racconta il percorso; None se la trace ha meno di due passi."""
+def spiega(trace, regola: str | None = None, en: bool | None = None) -> str | None:
+    """La frase che racconta il percorso (in inglese con `en`, di serie nella lingua in uso); None se la trace ha
+    meno di due passi."""
     passi = _passi(trace)
     if len(passi) < 2:
         return None
-    if inglese():
+    if inglese() if en is None else en:
         return _spiega_en(passi, regola)
     (p0, r0, t0), (pf, rf, tf) = passi[0], passi[-1]
     parti = [f"L'input arriva {_origine(t0)} {_dove(p0, r0, None)}"]
@@ -189,11 +191,11 @@ _DAL_CWE = {"CWE-78": "shell", "CWE-77": "shell", "CWE-94": "code", "CWE-95": "c
             "CWE-89": "sql", "CWE-22": "path", "CWE-23": "path", "CWE-73": "path", "CWE-918": "url"}
 
 
-def spiega_risultato(risultato: dict) -> str | None:
+def spiega_risultato(risultato: dict, en: bool | None = None) -> str | None:
     """La frase per un risultato del report (dizionario con `trace`, `rule_id` e `cwe`)."""
     regola = str(risultato.get("rule_id") or "")
     if "external-to-" not in regola:
         tipo = next((_DAL_CWE[c] for c in risultato.get("cwe") or [] if c in _DAL_CWE), None)
         if tipo:
             regola = f"external-to-{tipo}"
-    return spiega(risultato.get("trace"), regola or None)
+    return spiega(risultato.get("trace"), regola or None, en)

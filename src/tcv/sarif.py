@@ -14,7 +14,7 @@ from typing import Any
 
 from tcv import __version__
 from tcv.engine import ScanResult
-from tcv.lingua import N_, tr
+from tcv.lingua import N_, messaggio_di, note_di, percorso_di, tr
 from tcv.models import SECURITY_CATEGORIES, Severity, Status
 
 _LEVEL = {Severity.CRITICAL: "error", Severity.HIGH: "error", Severity.MEDIUM: "warning",
@@ -66,7 +66,7 @@ def _risultato(f, rid: str) -> dict[str, Any]:
     res: dict[str, Any] = {
         "ruleId": rid,
         "level": _LEVEL[f.severity],
-        "message": {"text": f.message + ("\n" + "\n".join(f.notes) if f.notes else "")},
+        "message": {"text": messaggio_di(f) + ("\n" + "\n".join(note_di(f)) if f.notes else "")},
         "partialFingerprints": {"tcv/v1": f.fingerprint or ""},
         "properties": {"severity": f.severity.value, "category": f.category.value,
                        "alsoReportedBy": f.also_reported_by, "review": f.review},
@@ -80,10 +80,10 @@ def _risultato(f, rid: str) -> dict[str, Any]:
         res["codeFlows"] = [{"threadFlows": [{"locations": [
             {"location": {"physicalLocation": {
                 "artifactLocation": {"uri": p, "uriBaseId": "%SRCROOT%"}, "region": {"startLine": line}},
-                "message": {"text": text}}} for p, line, text in f.trace]}]}]
+                "message": {"text": text}}} for p, line, text in percorso_di(f)]}]}]
     if f.status is Status.SUPPRESSED:
         res["suppressions"] = [{"kind": "external",
-                                "justification": "; ".join(f.notes)[:1000]}]
+                                "justification": "; ".join(note_di(f))[:1000]}]
     if f.baseline:
         res["baselineState"] = "new" if f.baseline in ("new", "tornato") else "unchanged"
     return res

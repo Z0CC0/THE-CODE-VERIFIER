@@ -18,7 +18,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.complexity import function_spans
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 UNTESTED_MIN_COMPLEXITY = 5
 
@@ -84,7 +84,7 @@ class Tests(Tool):
             raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
         findings = parse_junit(junit.read_text(encoding="utf-8"), ctx) if junit.exists() else []
         if res.returncode == 1 and not findings:
-            findings.append(Finding(tool="tests", rule_id="tests-failed", message="la suite di test fallisce",
+            findings.append(Finding(tool="tests", rule_id="tests-failed", message=M_("la suite di test fallisce"),
                                     severity=Severity.HIGH, category=Category.BUG))
         detail = "senza copertura (pip install coverage)"
         if has_cov and data_file.exists():
@@ -119,7 +119,8 @@ def parse_junit(text: str, ctx: ProjectContext) -> list[Finding]:
             msg = msg if isinstance(msg, str) else msg[0]
             out.append(Finding(
                 tool="tests", rule_id=f"test-{kind}",
-                message=f"test {'fallito' if kind == 'failure' else 'in errore'}: {case.get('name')}: {msg[:300]}",
+                message=(M_("test fallito: {nome}: {msg}", nome=case.get("name"), msg=msg[:300]) if kind == "failure"
+                         else M_("test in errore: {nome}: {msg}", nome=case.get("name"), msg=msg[:300])),
                 severity=Severity.HIGH, category=Category.BUG,
                 path=ctx.rel(path) if path else None,
                 line=int(case.get("line") or 0) + 1 if (case.get("line") or "").isdigit() else None,
@@ -144,7 +145,7 @@ def untested_functions(cov: dict, ctx: ProjectContext) -> list[Finding]:
             if not any(start < n <= end for n in executed):
                 out.append(Finding(
                     tool="tests", rule_id="untested-complex-function",
-                    message=f"'{name}' (complessita' {score}) non viene mai eseguita dai test",
+                    message=M_("'{nome}' (complessita' {n}) non viene mai eseguita dai test", nome=name, n=score),
                     severity=Severity.MEDIUM if score >= 10 else Severity.LOW,
                     category=Category.QUALITY, path=rel, line=start,
                 ))

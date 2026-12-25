@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 
-from tcv.lingua import tr
+from tcv.lingua import M_, Testo, inglese
 
 
 class Severity(str, Enum):
@@ -117,18 +117,70 @@ class Finding:
     kev: str | None = None                  # dipendenze: data di ingresso nel catalogo CISA KEV (gia' sfruttata)
     prima_vista: str | None = None          # giorno della prima comparsa (AAAA-MM-GG), dal report precedente
     scade_sla: str | None = None            # entro quando correggerlo, per gravita' ([sla] in .tcv.toml)
+    # Le traduzioni dei testi scritti da TCV (vedi lingua.py: M_, messaggio_di, percorso_di, note_di), solo se diverse.
+    message_en: str | None = field(default=None, repr=False)  # il messaggio in inglese (message resta l'italiano)
+    trace_en: list | None = field(default=None, repr=False)   # i testi dei passi della trace in inglese, uno per passo
+    notes_en: dict | None = field(default=None, repr=False)   # nota (scansione in italiano) -> la stessa in inglese
+    notes_it: dict | None = field(default=None, repr=False)   # nota (scansione in inglese) -> la stessa in italiano
+
+    def __post_init__(self) -> None:
+        # I Testo (M_) diventano stringhe semplici: la resa inglese va nei campi *_en.
+        if isinstance(self.message, Testo):
+            self.imposta_messaggio(self.message)
+        if any(isinstance(p, (list, tuple)) and len(p) >= 3 and isinstance(p[2], Testo) for p in self.trace):
+            en = [p[2].en if isinstance(p, (list, tuple)) and len(p) >= 3 and isinstance(p[2], Testo)
+                  else (p[2] if isinstance(p, (list, tuple)) and len(p) >= 3 else None) for p in self.trace]
+            self.trace = [[*p[:2], str(p[2]), *p[3:]] if isinstance(p, (list, tuple)) and len(p) >= 3 else p
+                          for p in self.trace]
+            if any(e is not None and e != p[2] for e, p in zip(en, self.trace, strict=True)):
+                self.trace_en = en
+        if any(isinstance(n, Testo) for n in self.notes):
+            self.notes = [self._nota(n) for n in self.notes]
+
+    def imposta_messaggio(self, testo) -> None:
+        """Cambia il messaggio: un Testo (M_) porta con se' la resa inglese, una stringa semplice la toglie."""
+        en = testo.en if isinstance(testo, Testo) else None
+        self.message = str(testo)
+        self.message_en = en if en is not None and en != self.message else None
+
+    def testo_messaggio(self) -> Testo:
+        """Il messaggio come Testo (italiano + inglese), per comporlo in un messaggio nuovo con M_ o +."""
+        return Testo(self.message, self.message_en or self.message)
+
+    def _nota(self, testo) -> str:
+        if not isinstance(testo, Testo):
+            return testo
+        it, en = str(testo), testo.en
+        if it == en:
+            return it
+        if inglese():
+            self.notes_it = {**(self.notes_it or {}), en: it}
+            return en
+        self.notes_en = {**(self.notes_en or {}), it: en}
+        return it
+
+    def nota(self, testo, inizio: bool = False) -> None:
+        """Aggiunge una nota nella lingua della scansione (in fondo, o in cima con `inizio`); se e' un Testo (M_)
+        tiene anche l'altra lingua."""
+        nota = self._nota(testo)
+        if inizio:
+            self.notes.insert(0, nota)
+        else:
+            self.notes.append(nota)
 
     def suppress(self, reason: str) -> None:
         self.status = Status.SUPPRESSED
-        self.notes.append(tr("Soppresso: {motivo}", motivo=reason))
+        self.nota(M_("Soppresso: {motivo}", motivo=reason))
 
     def downgrade(self, reason: str, steps: int = 1) -> None:
         if self.original_severity is None:
             self.original_severity = self.severity
         self.severity = self.severity.lowered(steps)
-        self.notes.append(tr("Gravita' ridotta: {motivo}", motivo=reason))
+        self.nota(M_("Gravita' ridotta: {motivo}", motivo=reason))
 
     def to_dict(self) -> dict:
+        if isinstance(self.message, Testo):  # assegnato dopo la creazione senza imposta_messaggio
+            self.imposta_messaggio(self.message)
         d = asdict(self)
         d["severity"] = self.severity.value
         d["category"] = self.category.value
@@ -138,6 +190,9 @@ class Finding:
         )
         for k in ("cvss", "epss", "kev", "prima_vista", "scade_sla"):  # solo quando ci sono
             if d[k] is None:
+                del d[k]
+        for k in ("message_en", "trace_en", "notes_en", "notes_it"):
+            if not d[k]:
                 del d[k]
         return d
 

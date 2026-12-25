@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tcv.engine import ScanResult
 from tcv.evidenzia import CSS, blocco, linguaggio
-from tcv.lingua import N_, inglese, tr
+from tcv.lingua import N_, inglese, messaggio_di, note_di, percorso_di, tr
 from tcv.models import Severity, ToolState
 from tcv.pagine import ancora, trova
 from tcv.pagine import html as pagina_html
@@ -111,7 +111,7 @@ def _codice_html(f, root, pagine_usate: dict[str, dict]) -> str:
                    + blocco([str(t) for _, t in f.snippet], linguaggio(f.path), [int(n) for n, _ in f.snippet],
                             f.line) + "</details>")
     if f.trace:
-        snippet = _percorso_html(root, f.trace) + snippet
+        snippet = _percorso_html(root, percorso_di(f)) + snippet
     pagina = trova(f.tool, f.rule_id)
     if pagina:
         pagine_usate[pagina["id"]] = pagina
@@ -143,7 +143,7 @@ def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict]) -> str:
             if f.original_severity else "")
     also = ("<div class='muted'>" + tr("anche da: {strumenti}", strumenti=escape(', '.join(f.also_reported_by)))
             + "</div>" if f.also_reported_by else "")
-    notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in f.notes)
+    notes = "".join(f"<div class='note'>{escape(n)}</div>" for n in note_di(f))
     cwe = escape(", ".join(f.cwe))
     snippet = _codice_html(f, root, pagine_usate)
     badge = _badge_html(f, oggi)
@@ -153,7 +153,7 @@ def _riga_risultato(f, root, oggi, pagine_usate: dict[str, dict]) -> str:
         f"<tr data-status='{f.status.value}' data-sev='{sev}' data-cat='{f.category.value}' data-base='{f.baseline or ''}'>"
         f"<td><span class='sev' style='background:{_SEV_COLOR[sev]}'>{sev}</span>{orig}</td>"
         f"<td>{escape(f.category.value)}</td><td class='mono'>{loc}</td>"
-        f"<td>{escape(f.message)}{badge}{eta_html}{notes}{also}{snippet}</td>"
+        f"<td>{escape(messaggio_di(f))}{badge}{eta_html}{notes}{also}{snippet}</td>"
         f"<td class='mono'>{escape(f.tool)}<br>{escape(f.rule_id)}<br>{cwe}</td></tr>"
     )
 
@@ -444,7 +444,7 @@ def _tabella_markdown(active: list, limit: int) -> list[str]:
     lines += [tr("| Gravita | Posizione | Descrizione | Fonte |"), "|---|---|---|---|"]
     for f in active[:limit]:
         loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path or '-'}`"
-        msg = f.message.replace("|", "\\|")[:160]
+        msg = messaggio_di(f).replace("|", "\\|")[:160]
         lines.append(f"| {f.severity.value}{_segni_markdown(f)} | {loc} | {msg} | {f.tool}/{f.rule_id} |")
     if len(active) > limit:
         lines.append("\n" + tr("... e altri {n} (vedi report.html)", n=len(active) - limit))

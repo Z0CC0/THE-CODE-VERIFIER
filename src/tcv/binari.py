@@ -16,6 +16,8 @@ import struct
 from collections import Counter
 from dataclasses import dataclass, field
 
+from tcv.lingua import M_
+
 MAX_DLL = 512
 MAX_FUNZIONI = 8192
 
@@ -35,7 +37,7 @@ class Binario:
     tipo: str = ""                      # "eseguibile", "libreria"
     dotnet: bool = False
     firmato: bool = False
-    protezioni: dict[str, bool] = field(default_factory=dict)   # nome -> attiva
+    protezioni: dict[str, bool] = field(default_factory=dict)   # nome (testo M_ se e' in italiano) -> attiva
     importazioni: dict[str, list[str]] = field(default_factory=dict)  # libreria -> funzioni
     sezioni: list[Sezione] = field(default_factory=list)
     librerie: list[str] = field(default_factory=list)   # Mach-O: le librerie caricate (LC_LOAD_DYLIB...)
@@ -134,7 +136,7 @@ def _pe_opzionale(d: bytes, opt: int, b: Binario) -> list[tuple[int, int]]:
     b.protezioni = {"ASLR": bool(dll_caratt & 0x40), "DEP": bool(dll_caratt & 0x100),
                     "CFG": bool(dll_caratt & 0x4000)}
     if b.bit == 64:
-        b.protezioni["ASLR a 64 bit"] = bool(dll_caratt & 0x20)
+        b.protezioni[M_("ASLR a 64 bit")] = bool(dll_caratt & 0x20)
     b.firmato = cartelle[4][1] > 0          # tabella dei certificati (Authenticode)
     b.dotnet = cartelle[14][1] > 0          # intestazione CLR
     return cartelle
@@ -209,7 +211,7 @@ def _elf(d: bytes) -> Binario:
     interprete, stack_x, relro, dinamica = _elf_programmi(d, e, a64, phoff, phent, phnum)
     b.tipo = "eseguibile" if e_type == 2 or (e_type == 3 and interprete) else "libreria"
     adesso = _elf_bind_now(d, e, a64, dinamica) if dinamica else False
-    b.protezioni = {"NX": stack_x is False, "RELRO": bool(relro), "RELRO completo": bool(relro and adesso)}
+    b.protezioni = {"NX": stack_x is False, "RELRO": bool(relro), M_("RELRO completo"): bool(relro and adesso)}
     if b.tipo == "eseguibile":
         b.protezioni["PIE"] = e_type == 3
     # funzioni importate: i simboli non definiti di .dynsym

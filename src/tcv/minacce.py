@@ -24,7 +24,7 @@ from datetime import date
 from pathlib import Path
 
 from tcv import __version__
-from tcv.lingua import tr
+from tcv.lingua import M_, tr
 
 from tcv.models import Category, Finding, Severity
 
@@ -175,18 +175,18 @@ def _alza(f: Finding, minimo: Severity, perche: str) -> None:
     if f.original_severity is None:
         f.original_severity = f.severity
     f.severity = nuova
-    f.notes.append(tr("Gravita' alzata a {gravita}: {perche}", gravita=nuova.value, perche=perche))
+    f.nota(M_("Gravita' alzata a {gravita}: {perche}", gravita=nuova.value, perche=perche))
 
 
 def _segna_kev(f: Finding, nel_kev: list[dict]) -> None:
     """Data di ingresso nel KEV, nota e gravita' almeno high per un risultato gia' sfruttato."""
     voce = min(nel_kev, key=lambda v: v.get("data") or "9999")
     f.kev = voce.get("data") or "si'"
-    nota = tr("Gia' sfruttata davvero (catalogo CISA KEV, dal {data})", data=f.kev)
+    nota = M_("Gia' sfruttata davvero (catalogo CISA KEV, dal {data})", data=f.kev)
     if any(v.get("ransomware") for v in nel_kev):
-        nota += tr(", usata anche dai ransomware")
-    f.notes.append(nota + tr(": da aggiornare per prima"))
-    _alza(f, Severity.HIGH, tr("la vulnerabilita' e' gia' stata usata in attacchi veri (catalogo CISA KEV)"))
+        nota += M_(", usata anche dai ransomware")
+    f.nota(nota + M_(": da aggiornare per prima"))
+    _alza(f, Severity.HIGH, M_("la vulnerabilita' e' gia' stata usata in attacchi veri (catalogo CISA KEV)"))
 
 
 def _segna(f: Finding, probabilita: dict[str, float], catalogo: dict[str, dict]) -> None:
@@ -198,8 +198,8 @@ def _segna(f: Finding, probabilita: dict[str, float], catalogo: dict[str, dict])
     if nel_kev:
         _segna_kev(f, nel_kev)
     if f.epss is not None and f.epss >= EPSS_ALTO:
-        f.notes.append(tr("Probabilita' di un attacco nei prossimi 30 giorni: {percentuale} "
-                          "(EPSS di FIRST): sale nell'ordine", percentuale=percentuale(f.epss)))
+        f.nota(M_("Probabilita' di un attacco nei prossimi 30 giorni: {percentuale} "
+                  "(EPSS di FIRST): sale nell'ordine", percentuale=percentuale(f.epss)))
 
 
 def applica(findings: list[Finding], rete: bool = True) -> list[str]:

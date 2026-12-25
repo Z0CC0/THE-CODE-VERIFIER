@@ -17,7 +17,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tcv.lingua import tr
+from tcv.lingua import M_, messaggio_di, note_di, percorso_di, tr
 from tcv.models import Finding, Severity, Status
 
 REVIEWS_FILENAME = ".tcv-reviews.json"
@@ -111,23 +111,23 @@ def apply_reviews(findings: list[Finding], reviews: dict[str, dict], root: Path 
             continue
         passata = scaduta(str(r["scade"]), root or Path(".")) if r.get("scade") else None
         if passata:
-            f.notes.append(tr("Verdetto {verdetto} {passata}: il risultato torna da rivedere ({motivo})",
-                              verdetto=r.get('verdict'), passata=passata, motivo=r.get('reason')))
+            f.nota(M_("Verdetto {verdetto} {passata}: il risultato torna da rivedere ({motivo})",
+                      verdetto=r.get('verdict'), passata=passata, motivo=r.get('reason')))
             continue
         applied += 1
         f.review = {k: r.get(k) for k in ("verdict", "reason", "severity", "fix", "reviewer", "date", "scade")}
         if r["verdict"] == "false_positive":
-            f.suppress(tr("revisione: falso positivo - {motivo}", motivo=r['reason']))
+            f.suppress(M_("revisione: falso positivo - {motivo}", motivo=r['reason']))
             continue
-        label = tr("confermato") if r["verdict"] == "confirmed" else tr("incerto")
-        f.notes.append(tr("Revisione ({esito}): {motivo}", esito=label, motivo=r['reason']))
+        label = M_("confermato") if r["verdict"] == "confirmed" else M_("incerto")
+        f.nota(M_("Revisione ({esito}): {motivo}", esito=label, motivo=r['reason']))
         if r.get("severity") and r["severity"] != f.severity.value:
             if f.original_severity is None:
                 f.original_severity = f.severity
             f.severity = Severity(r["severity"])
-            f.notes.append(tr("Gravita' impostata in revisione: {gravita}", gravita=r['severity']))
+            f.nota(M_("Gravita' impostata in revisione: {gravita}", gravita=r['severity']))
         if r.get("fix"):
-            f.notes.append(tr("Correzione proposta: {correzione}", correzione=r['fix']))
+            f.nota(M_("Correzione proposta: {correzione}", correzione=r['fix']))
     return applied
 
 
@@ -173,15 +173,15 @@ def render_review_document(result, src) -> str:
             f"- id: `{f.fingerprint}`",
             tr("- posizione: `{dove}`", dove=f"{f.path}:{f.line}") if f.line else tr("- posizione: `{dove}`", dove=f.path),
             tr("- categoria: {categoria}", categoria=f.category.value) + (f" - {', '.join(f.cwe)}" if f.cwe else ""),
-            tr("- descrizione: {messaggio}", messaggio=f.message),
+            tr("- descrizione: {messaggio}", messaggio=messaggio_di(f)),
         ]
         if f.also_reported_by:
             lines.append(tr("- segnalato anche da: {strumenti}", strumenti=', '.join(f.also_reported_by)))
-        for n in f.notes:
+        for n in note_di(f):
             lines.append(tr("- nota: {nota}", nota=n))
         if f.trace:
             lines.append(tr("- percorso dei dati:"))
-            lines += [f"  {n}. `{p}:{ln}` {text}" for n, (p, ln, text) in enumerate(f.trace, 1)]
+            lines += [f"  {n}. `{p}:{ln}` {text}" for n, (p, ln, text) in enumerate(percorso_di(f), 1)]
         lines.append("")
         code = _context(f, src)
         if code:

@@ -27,7 +27,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import leggi, pulito_yaml, righe_yaml
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 # porte dei database e dei servizi che di solito non hanno una password di serie
 _PORTE_DB = {"5432": "PostgreSQL", "3306": "MySQL", "33060": "MySQL", "27017": "MongoDB", "6379": "Redis",
@@ -65,8 +65,8 @@ def _porta_pubblicata(voce: str) -> tuple[str | None, str | None]:
     return None, None  # solo la porta del contenitore: Docker ne sceglie una a caso, sempre su tutte le interfacce
 
 
-_HOST = {"network_mode": "la rete", "pid": "i processi", "ipc": "la memoria condivisa", "userns_mode": "gli utenti",
-         "uts": "il nome del computer"}
+_HOST = {"network_mode": M_("la rete"), "pid": M_("i processi"), "ipc": M_("la memoria condivisa"),
+         "userns_mode": M_("gli utenti"), "uts": M_("il nome del computer")}
 _CAPACITA_PERICOLOSE = ("ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "DAC_READ_SEARCH")
 
 
@@ -79,8 +79,8 @@ def _cap_add(out: list[Finding], rel: str, n: int, servizio: str, chiave: str | 
              trattino: bool) -> None:
     for cap in _voci("cap_add", chiave, valore, trattino):
         if cap.upper().removeprefix("CAP_") in _CAPACITA_PERICOLOSE:
-            out.append(_f("capacita", f"il servizio {servizio} aggiunge la capacita' {cap}: con questa il "
-                          "contenitore puo' uscire verso il computer che lo ospita", rel, n,
+            out.append(_f("capacita", M_("il servizio {servizio} aggiunge la capacita' {cap}: con questa il "
+                          "contenitore puo' uscire verso il computer che lo ospita", servizio=servizio, cap=cap), rel, n,
                           Severity.HIGH if cap.upper() in ("ALL", "SYS_ADMIN") else Severity.MEDIUM, "CWE-250"))
 
 
@@ -89,8 +89,9 @@ def _security_opt(out: list[Finding], rel: str, n: int, servizio: str, chiave: s
     for opz in _voci("security_opt", chiave, valore, trattino):
         if re.match(r"(?i)(?:seccomp|apparmor|label)[:=]\s*(?:unconfined|disable)", opz) or \
                 re.match(r"(?i)no-new-privileges[:=]\s*false", opz):
-            out.append(_f("senza-protezioni", f"il servizio {servizio} toglie una protezione del kernel "
-                          f"({opz}): un difetto nel contenitore arriva piu' facilmente al computer", rel, n,
+            out.append(_f("senza-protezioni", M_("il servizio {servizio} toglie una protezione del kernel "
+                          "({opz}): un difetto nel contenitore arriva piu' facilmente al computer",
+                          servizio=servizio, opz=opz), rel, n,
                           Severity.MEDIUM, "CWE-693"))
 
 
@@ -98,8 +99,9 @@ def _volumi(out: list[Finding], rel: str, n: int, servizio: str, chiave: str | N
             trattino: bool) -> None:
     sorgente = valore.split(":")[0] if (trattino and not chiave) else valore if chiave == "source" else ""
     if re.search(r"(?:^|/)docker\.sock$|^//\./pipe/docker_engine$", sorgente):
-        out.append(_f("socket-docker", f"il servizio {servizio} monta il socket di Docker ({sorgente}): chi "
-                      "comanda il contenitore comanda Docker, quindi tutto il computer", rel, n,
+        out.append(_f("socket-docker", M_("il servizio {servizio} monta il socket di Docker ({sorgente}): chi "
+                      "comanda il contenitore comanda Docker, quindi tutto il computer", servizio=servizio,
+                      sorgente=sorgente), rel, n,
                       Severity.HIGH, "CWE-250"))
 
 
@@ -118,13 +120,15 @@ def _impostazione_host(out: list[Finding], rel: str, n: int, servizio: str, chia
                        valore: str) -> bool:
     """privileged: true e network_mode/pid/ipc/userns_mode/uts: host scritti direttamente nel servizio."""
     if chiave == "privileged" and valore.lower() in ("true", "yes"):
-        out.append(_f("privilegiato", f"il servizio {servizio} gira con privileged: true: il contenitore vede tutti "
-                      "i dispositivi e puo' prendere il controllo del computer che lo ospita", rel, n,
+        out.append(_f("privilegiato", M_("il servizio {servizio} gira con privileged: true: il contenitore vede "
+                      "tutti i dispositivi e puo' prendere il controllo del computer che lo ospita",
+                      servizio=servizio), rel, n,
                       Severity.HIGH, "CWE-250"))
         return True
     if chiave in _HOST and valore.lower() == "host":
-        out.append(_f("host", f"il servizio {servizio} usa {chiave}: host, quindi condivide {_HOST[chiave]} del "
-                      "computer che lo ospita invece di averne di suoi", rel, n,
+        out.append(_f("host", M_("il servizio {servizio} usa {chiave}: host, quindi condivide {cosa} del "
+                      "computer che lo ospita invece di averne di suoi", servizio=servizio, chiave=chiave,
+                      cosa=_HOST[chiave]), rel, n,
                       Severity.MEDIUM if chiave in ("network_mode", "pid") else Severity.LOW, "CWE-653"))
         return True
     return False
@@ -167,10 +171,10 @@ def _porta_db(out: list[Finding], rel: str, n: int, servizio: str, ip: str | Non
         return
     nome = _PORTE_DB.get(porta.strip("\"'"))
     if nome:
-        out.append(_f("porta-aperta", f"il servizio {servizio} pubblica la porta {porta} ({nome}) su tutte le "
+        out.append(_f("porta-aperta", M_("il servizio {servizio} pubblica la porta {porta} ({nome}) su tutte le "
                       "interfacce: chiunque raggiunga il computer (la rete di casa, un Wi-Fi pubblico, internet su "
-                      f"un server) arriva al database. Scrivere 127.0.0.1:{porta}:... se serve solo da questo "
-                      "computer", rel, n, Severity.MEDIUM, "CWE-668"))
+                      "un server) arriva al database. Scrivere 127.0.0.1:{porta}:... se serve solo da questo "
+                      "computer", servizio=servizio, porta=porta, nome=nome), rel, n, Severity.MEDIUM, "CWE-668"))
 
 
 def _ambiente(out: list[Finding], rel: str, n: int, servizio: str, chiave: str | None, valore: str, trattino: bool,
@@ -185,9 +189,10 @@ def _ambiente(out: list[Finding], rel: str, n: int, servizio: str, chiave: str |
     val = pulito_yaml(val)
     if not _NOME_SEGRETO.search(nome) or not val or _SEGNAPOSTO.match(val) or "${" in val or val.startswith("$"):
         return
-    out.append(_f("segreto-in-chiaro", f"il servizio {servizio} ha {nome} scritto in chiaro nel file: finisce nel "
-                  "repository e in docker inspect. Metterlo in un file .env (fuori dal repository) e scrivere "
-                  f"{nome}: ${{{nome}}}, oppure usare i secrets di compose", rel, n, Severity.LOW, "CWE-798"))
+    out.append(_f("segreto-in-chiaro", M_("il servizio {servizio} ha {nome} scritto in chiaro nel file: finisce "
+                  "nel repository e in docker inspect. Metterlo in un file .env (fuori dal repository) e scrivere "
+                  "{nome}: ${{{nome}}}, oppure usare i secrets di compose", servizio=servizio, nome=nome), rel, n,
+                  Severity.LOW, "CWE-798"))
 
 
 class Compose(Tool):

@@ -18,7 +18,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run
 from tcv.tools.base import Tool, ToolFailure, current_os
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr
 
 _TARGET_CFG_RE = re.compile(r"\[target\.['\"]?cfg\(\s*(windows|unix|target_os\s*=\s*\"(\w+)\")")
 
@@ -34,11 +34,11 @@ _LINT_SEVERITY = {
 # integer_division (3, divisori costanti: non e' un crash). Nel codice di prova non contano: clippy non compila i
 # collaudi (niente --all-targets).
 CRASH_LINTS = {
-    "clippy::unwrap_used": "unwrap(): se il valore manca (None o Err) il programma va in crash",
-    "clippy::expect_used": "expect(): se il valore manca (None o Err) il programma va in crash con quel messaggio",
-    "clippy::panic": "panic! lasciato nel codice del programma: lo ferma di colpo",
-    "clippy::todo": "todo!() lasciato nel codice: se ci si arriva il programma va in crash",
-    "clippy::unimplemented": "unimplemented!() lasciato nel codice: se ci si arriva il programma va in crash",
+    "clippy::unwrap_used": M_("unwrap(): se il valore manca (None o Err) il programma va in crash"),
+    "clippy::expect_used": M_("expect(): se il valore manca (None o Err) il programma va in crash con quel messaggio"),
+    "clippy::panic": M_("panic! lasciato nel codice del programma: lo ferma di colpo"),
+    "clippy::todo": M_("todo!() lasciato nel codice: se ci si arriva il programma va in crash"),
+    "clippy::unimplemented": M_("unimplemented!() lasciato nel codice: se ci si arriva il programma va in crash"),
 }
 CRASH_ARGS = [a for lint in CRASH_LINTS for a in ("-W", lint)]
 
@@ -173,7 +173,8 @@ def parse(stdout: str, ctx: ProjectContext) -> tuple[list[Finding], list[str], b
         findings.append(Finding(
             tool="clippy",
             rule_id=code,
-            message=f"{CRASH_LINTS[code]} ({text})" if code in CRASH_LINTS else text,
+            message=(M_("{spiegazione} ({msg})", spiegazione=CRASH_LINTS[code], msg=text) if code in CRASH_LINTS
+                     else text),
             severity=_LINT_SEVERITY.get(group or "", Severity.HIGH if level == "error" else Severity.LOW),
             category=Category.BUG,
             path=path,

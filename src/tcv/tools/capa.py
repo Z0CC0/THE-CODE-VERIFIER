@@ -18,26 +18,26 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.binari import ESTENSIONI
-from tcv.lingua import N_, tr
+from tcv.lingua import M_, N_, tr, unisci
 
 MAX_FILE = 10
 # spazio dei nomi di capa -> (regola, gravita', cosa vuol dire). Il primo che combacia vince.
 CAPACITA: list[tuple[str, str, Severity, str]] = [
     ("host-interaction/process/inject", "capa-iniezione", Severity.MEDIUM,
-     "scrive codice nella memoria di un altro processo e lo avvia"),
-    ("load-code/shellcode", "capa-codice-caricato", Severity.MEDIUM, "prepara ed esegue codice caricato in memoria"),
-    ("collection/keylog", "capa-tasti", Severity.MEDIUM, "registra i tasti premuti"),
-    ("collection/screenshot", "capa-schermo", Severity.LOW, "cattura lo schermo"),
-    ("collection/browser", "capa-browser", Severity.MEDIUM, "legge i dati salvati dai browser"),
-    ("collection/password-manager", "capa-password", Severity.MEDIUM, "legge le password salvate"),
-    ("persistence", "capa-persistenza", Severity.LOW, "si fa riavviare da solo (avvio automatico, servizi, attivita')"),
-    ("anti-analysis/anti-vm", "capa-anti-analisi", Severity.LOW, "si accorge di girare in una macchina virtuale"),
-    ("anti-analysis/anti-av", "capa-anti-analisi", Severity.LOW, "cerca o ostacola gli antivirus"),
-    ("anti-analysis/packer", "capa-anti-analisi", Severity.LOW, "e' compresso o impacchettato"),
-    ("anti-analysis/obfuscation", "capa-anti-analisi", Severity.LOW, "nasconde il proprio codice o i propri testi"),
-    ("anti-analysis/anti-debugging", "capa-anti-debug", Severity.INFO, "si accorge di un debugger"),
-    ("impact/inhibit-system-recovery", "capa-danno", Severity.HIGH, "cancella i punti di ripristino o i backup"),
-    ("impact/wipe-disk", "capa-danno", Severity.HIGH, "cancella il disco"),
+     M_("scrive codice nella memoria di un altro processo e lo avvia")),
+    ("load-code/shellcode", "capa-codice-caricato", Severity.MEDIUM, M_("prepara ed esegue codice caricato in memoria")),
+    ("collection/keylog", "capa-tasti", Severity.MEDIUM, M_("registra i tasti premuti")),
+    ("collection/screenshot", "capa-schermo", Severity.LOW, M_("cattura lo schermo")),
+    ("collection/browser", "capa-browser", Severity.MEDIUM, M_("legge i dati salvati dai browser")),
+    ("collection/password-manager", "capa-password", Severity.MEDIUM, M_("legge le password salvate")),
+    ("persistence", "capa-persistenza", Severity.LOW, M_("si fa riavviare da solo (avvio automatico, servizi, attivita')")),
+    ("anti-analysis/anti-vm", "capa-anti-analisi", Severity.LOW, M_("si accorge di girare in una macchina virtuale")),
+    ("anti-analysis/anti-av", "capa-anti-analisi", Severity.LOW, M_("cerca o ostacola gli antivirus")),
+    ("anti-analysis/packer", "capa-anti-analisi", Severity.LOW, M_("e' compresso o impacchettato")),
+    ("anti-analysis/obfuscation", "capa-anti-analisi", Severity.LOW, M_("nasconde il proprio codice o i propri testi")),
+    ("anti-analysis/anti-debugging", "capa-anti-debug", Severity.INFO, M_("si accorge di un debugger")),
+    ("impact/inhibit-system-recovery", "capa-danno", Severity.HIGH, M_("cancella i punti di ripristino o i backup")),
+    ("impact/wipe-disk", "capa-danno", Severity.HIGH, M_("cancella il disco")),
 ]
 
 
@@ -66,9 +66,10 @@ def parse_capa(text: str, rel: str) -> list[Finding]:
     for regola, g in gruppi.items():
         prove = ", ".join(g["regole"][:5]) + (" …" if len(g["regole"]) > 5 else "")
         attack = f" [ATT&CK {', '.join(sorted(g['attack']))}]" if g["attack"] else ""
-        out.append(Finding(tool="capa", rule_id=regola, message=f"{'; '.join(g['cosa'])} (capa: {prove}){attack}: "
-                           "da verificare che serva", severity=g["sev"], category=Category.SECURITY, path=rel,
-                           cwe=["CWE-506"]))
+        out.append(Finding(tool="capa", rule_id=regola,
+                           message=M_("{cosa} (capa: {prove}){attack}: da verificare che serva",
+                                      cosa=unisci("; ", g["cosa"]), prove=prove, attack=attack),
+                           severity=g["sev"], category=Category.SECURITY, path=rel, cwe=["CWE-506"]))
     return out
 
 

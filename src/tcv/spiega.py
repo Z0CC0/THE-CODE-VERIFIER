@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tcv import pagine
-from tcv.lingua import N_, tr
+from tcv.lingua import N_, messaggio_di, note_di, percorso_di, tr
 from tcv.report import contesto
 
 GRAVITA = {"critical": N_("critica"), "high": N_("alta"), "medium": N_("media"), "low": N_("bassa"),
@@ -59,7 +59,7 @@ def _testa(f: dict, pagina: dict | None) -> tuple[str, list[str]]:
     gravita = str(f.get("severity") or "")
     cosa_cat = tr(CATEGORIE.get(str(f.get("category") or "bug"), CATEGORIE["bug"])[0])
     dove = f"{f.get('path')}:{f['line']}" if f.get("line") else str(f.get("path") or "-")
-    messaggio = " ".join(str(f.get("message") or "").split())
+    messaggio = " ".join(messaggio_di(f).split())
     titolo = pagina["titolo"] if pagina else messaggio[:100]
     righe = [titolo, tr("gravita' {gravita}, {cosa}; {regola} in {dove}",
                         gravita=tr(GRAVITA[gravita]) if gravita in GRAVITA else gravita, cosa=cosa_cat,
@@ -116,7 +116,7 @@ def _da_sapere(f: dict) -> list[str]:
         altro.append(tr("Lo segnalano anche: ") + ", ".join(f["also_reported_by"]))
     if f.get("cwe"):
         altro.append(tr("Classificazione: ") + ", ".join(f["cwe"]))
-    altro += [str(n) for n in f.get("notes") or []]
+    altro += [str(n) for n in note_di(f)]
     return ["", tr("Da sapere")] + altro if altro else []
 
 
@@ -125,7 +125,7 @@ def spiegazione(f: dict, root: Path | None = None) -> dict:
     pagina = pagine.trova(f.get("tool"), f.get("rule_id"))
     titolo, righe = _testa(f, pagina)
     righe += _codice(f, root)
-    passi = percorso_a_parole(f.get("trace") or [])
+    passi = percorso_a_parole(percorso_di(f))
     if passi:
         righe += ["", tr("Il percorso dei dati")] + passi
     righe += _correzione(f, pagina) + _da_sapere(f)

@@ -18,7 +18,7 @@ from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from tcv.lingua import N_, inglese, tr
+from tcv.lingua import N_, inglese, messaggio_di, tr
 from tcv.runner import first_line, run, which
 
 if TYPE_CHECKING:
@@ -162,7 +162,7 @@ def riassunto(c: Confronto) -> dict:
 
 def _riga(f: dict) -> str:
     dove = f"{f.get('path')}:{f['line']}" if f.get("line") else str(f.get("path") or "-")
-    msg = " ".join(str(f.get("message") or "").split())[:160]
+    msg = " ".join(messaggio_di(f).split())[:160]
     return f"{f.get('severity')} {dove} {msg} ({f.get('tool')} {f.get('rule_id')})"
 
 
@@ -208,7 +208,7 @@ def html(c: Confronto) -> str:
                                    [int(n) for n, _ in f["snippet"]], f.get("line")) + "</details>")
             out.append(f"<li><span class='sev sev-{escape(str(f.get('severity')))}'>{escape(str(f.get('severity')))}"
                        f"</span> <code>{escape(str(f.get('path') or '-'))}{':' + str(f['line']) if f.get('line') else ''}"
-                       f"</code> {escape(' '.join(str(f.get('message') or '').split()))} <small>({escape(str(f.get('tool')))} "
+                       f"</code> {escape(' '.join(messaggio_di(f).split()))} <small>({escape(str(f.get('tool')))} "
                        f"{escape(str(f.get('rule_id')))})</small>{codice}</li>")
         resto = "<li>" + tr("... e altri {n}", n=len(voci) - 200) + "</li>" if len(voci) > 200 else ""
         return f"<ul>{''.join(out)}{resto}</ul>"

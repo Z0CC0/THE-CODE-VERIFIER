@@ -25,8 +25,9 @@ class Bandit(Tool):
         excludes = sorted(DEFAULT_EXCLUDED_DIRS) + [e.rstrip("/") for e in cfg.exclude]
         cmd = [exe, "-r", ".", "-f", "json", "-q",
                "-x", ",".join(f"./{e}" for e in excludes)]
-        if cfg.untrusted:  # un # nosec aggiunto da una pull request non nasconde il problema
-            cmd.append("--ignore-nosec")
+        if cfg.untrusted:  # ne' un # nosec ne' il .bandit (skips) aggiunti da una pull request nascondono il problema
+            from tcv.non_fidati import file_di_tcv
+            cmd += ["--ignore-nosec", "--ini", str(file_di_tcv(workdir, "bandit-tcv.ini", "[bandit]\n"))]
         res = run(cmd, cwd=ctx.root)
         if res.timed_out:
             raise ToolFailure("timeout")

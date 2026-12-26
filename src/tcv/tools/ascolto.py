@@ -137,41 +137,52 @@ class Ascolti:
             return
         info = self._info[rel] = _leggi_info(albero, rel)
         for nodo in ast.walk(albero):
-            if isinstance(nodo, (ast.List, ast.Tuple)):
-                pezzi = [p for e in nodo.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)
-                         for p in _PEZZI.findall(e.value)]
-                self._da_comando(rel, nodo.lineno, pezzi)
-            elif isinstance(nodo, ast.Constant) and isinstance(nodo.value, str) and " " in nodo.value:
-                self._da_comando(rel, nodo.lineno, _PEZZI.findall(nodo.value))
+            self._comando_scritto(rel, nodo)
             if not isinstance(nodo, ast.Call):
                 continue
             nome = _nome_pieno(nodo.func, info)
             if nome in _AVVII_PY:
-                predefinito, pos = _AVVII_PY[nome]
-                app = nodo.args[0] if nodo.args else _kw(nodo, "app")
-                host = _kw(nodo, "host")
-                if host is None and pos is not None and len(nodo.args) > pos:
-                    host = nodo.args[pos]
-                if host is None and nome == "waitress.serve":
-                    host = _kw(nodo, "listen")
-                if _kw(nodo, "uds") is not None:
-                    valore = "unix:"
-                elif host is None:
-                    valore = predefinito
-                else:
-                    valore = host.value if isinstance(host, ast.Constant) and isinstance(host.value, str) else ""
-                self._aggiungi(rel, nodo.lineno, self._bersagli(app, rel, info), valore)
+                self._avvio_noto(rel, nodo, nome, info)
             elif (isinstance(nodo.func, ast.Attribute) and nodo.func.attr == "run"
                   and isinstance(nodo.func.value, ast.Name) and self._app_con_run(nodo.func.value.id, rel, info)):
-                ricevente = nodo.func.value.id
-                socketio = info.chiamati.get(ricevente) == "SocketIO"
-                app = (nodo.args[0] if nodo.args else _kw(nodo, "app")) if socketio else nodo.func.value
-                host = _kw(nodo, "host")
-                if host is None and nodo.args and not socketio:
-                    host = nodo.args[0]
-                valore = "127.0.0.1" if host is None else (
-                    host.value if isinstance(host, ast.Constant) and isinstance(host.value, str) else "")
-                self._aggiungi(rel, nodo.lineno, self._bersagli(app, rel, info), valore)
+                self._avvio_con_run(rel, nodo, info)
+
+    def _comando_scritto(self, rel: str, nodo: ast.AST) -> None:
+        """Una riga di comando scritta nel codice, come lista di parole o come testo con spazi."""
+        if isinstance(nodo, (ast.List, ast.Tuple)):
+            pezzi = [p for e in nodo.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                     for p in _PEZZI.findall(e.value)]
+            self._da_comando(rel, nodo.lineno, pezzi)
+        elif isinstance(nodo, ast.Constant) and isinstance(nodo.value, str) and " " in nodo.value:
+            self._da_comando(rel, nodo.lineno, _PEZZI.findall(nodo.value))
+
+    def _avvio_noto(self, rel: str, nodo: ast.Call, nome: str, info: _InfoPy) -> None:
+        """uvicorn.run, waitress.serve e simili: l'app e l'indirizzo dagli argomenti, se no quello predefinito."""
+        predefinito, pos = _AVVII_PY[nome]
+        app = nodo.args[0] if nodo.args else _kw(nodo, "app")
+        host = _kw(nodo, "host")
+        if host is None and pos is not None and len(nodo.args) > pos:
+            host = nodo.args[pos]
+        if host is None and nome == "waitress.serve":
+            host = _kw(nodo, "listen")
+        if _kw(nodo, "uds") is not None:
+            valore = "unix:"
+        elif host is None:
+            valore = predefinito
+        else:
+            valore = _testo_fisso(host)
+        self._aggiungi(rel, nodo.lineno, self._bersagli(app, rel, info), valore)
+
+    def _avvio_con_run(self, rel: str, nodo: ast.Call, info: _InfoPy) -> None:
+        """app.run(...) di Flask e simili, socketio.run(app, ...): senza host ascolta su 127.0.0.1."""
+        ricevente = nodo.func.value.id
+        socketio = info.chiamati.get(ricevente) == "SocketIO"
+        app = (nodo.args[0] if nodo.args else _kw(nodo, "app")) if socketio else nodo.func.value
+        host = _kw(nodo, "host")
+        if host is None and nodo.args and not socketio:
+            host = nodo.args[0]
+        valore = "127.0.0.1" if host is None else _testo_fisso(host)
+        self._aggiungi(rel, nodo.lineno, self._bersagli(app, rel, info), valore)
 
     def _app_con_run(self, nome: str, rel: str, info: _InfoPy) -> bool:
         if info.chiamati.get(nome) in _APP_CON_RUN:
@@ -323,6 +334,11 @@ def _nome_pieno(nodo, info: _InfoPy) -> str:
     else:
         testa = nodo.id
     return ".".join([testa, *reversed(parti)])
+
+
+def _testo_fisso(nodo) -> str:
+    """Il testo scritto nel codice; "" se l'indirizzo viene da una variabile o da un calcolo."""
+    return nodo.value if isinstance(nodo, ast.Constant) and isinstance(nodo.value, str) else ""
 
 
 def _kw(nodo: ast.Call, nome: str):

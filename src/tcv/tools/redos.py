@@ -77,17 +77,22 @@ def _caratteri(op, av) -> set[str] | None:
     if op is sre_parse.CATEGORY and av in _CATEGORIE:
         return {c for c in _ALFABETO if _CATEGORIE[av](c)}
     if op is sre_parse.IN:
-        negato = any(o is sre_parse.NEGATE for o, _ in av)
-        dentro: set[str] = set()
-        for o, a in av:
-            if o is sre_parse.LITERAL:
-                dentro.add(chr(a))
-            elif o is sre_parse.RANGE:
-                dentro |= {c for c in _ALFABETO if a[0] <= ord(c) <= a[1]}
-            elif o is sre_parse.CATEGORY and a in _CATEGORIE:
-                dentro |= {c for c in _ALFABETO if _CATEGORIE[a](c)}
-        return set(_ALFABETO) - dentro if negato else dentro
+        return _caratteri_della_classe(av)
     return None
+
+
+def _caratteri_della_classe(av) -> set[str]:
+    """I caratteri di una classe [...]: lettere, intervalli e categorie, tutti gli altri se comincia con ^."""
+    negato = any(o is sre_parse.NEGATE for o, _ in av)
+    dentro: set[str] = set()
+    for o, a in av:
+        if o is sre_parse.LITERAL:
+            dentro.add(chr(a))
+        elif o is sre_parse.RANGE:
+            dentro |= {c for c in _ALFABETO if a[0] <= ord(c) <= a[1]}
+        elif o is sre_parse.CATEGORY and a in _CATEGORIE:
+            dentro |= {c for c in _ALFABETO if _CATEGORIE[a](c)}
+    return set(_ALFABETO) - dentro if negato else dentro
 
 
 def _ambiguo(corpo) -> bool:

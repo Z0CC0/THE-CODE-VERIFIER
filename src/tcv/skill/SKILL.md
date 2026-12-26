@@ -51,18 +51,18 @@ Se mancano strumenti utili, chiedi se installarli (`tcv setup --dry-run` mostra 
    pacchetto («si sistema aggiornando svgo»). Riferiscile all'utente; non aggiornare a mano senza il suo si'.
 3. Revisione: **sei tu il revisore**, senza API e senza costi. Prendi i risultati da rivedere, dal piu' urgente:
    ```
-   tcv risultati.list da_rivedere=true --limit 20 --data <progetto>
-   tcv risultati.read risultato=<id> --data <progetto>
+   tcv findings.list pending_review=true --limit 20 --data <progetto>
+   tcv findings.read finding=<id> --data <progetto>
    ```
    Apri il file e il codice attorno, segui da dove arrivano i dati, poi registra il verdetto (motivo obbligatorio):
    ```
-   tcv verdetti.aggiungi risultato=<id> verdetto=confirmed motivo="..." revisore=claude-code --data <progetto>
+   tcv verdicts.add finding=<id> verdict=confirmed reason="..." reviewer=claude-code --data <progetto>
    ```
    `false_positive` solo se il codice dimostra che non e' un problema; `uncertain` se manca il contesto. Per molti
    verdetti usa uno script `run` (un JSON per riga, vedi AGENTS.md): se un passo sbaglia non si salva niente.
 4. Correggi nel codice i `confirmed`, uno alla volta, con modifiche piccole.
 5. Riverifica: `tcv verifica <progetto> --no-installa` deve mostrarli come risolti, senza nuovi problemi.
-6. Non sopprimere un problema vero per farlo sparire: una soppressione (`soppressioni.aggiungi`) solo per un falso
+6. Non sopprimere un problema vero per farlo sparire: una soppressione (`suppressions.add`) solo per un falso
    positivo, con il motivo vero. Niente commit se l'utente non lo chiede.
 
 ### «Controlla tutti i miei progetti»
@@ -74,7 +74,7 @@ tcv progetti verifica --apri
 
 `tcv progetti aggiungi <cartella>` o `tcv progetti aggiungi github:Z0CC0/<nome>` per aggiungerne uno. Riferisci i
 progetti piu' a rischio (prima riga del cruscotto) e il percorso del cruscotto. Per un progetto,
-`tcv progetti.read progetto=<nome> --json` da' in `data.comandi` cosa fare (correzioni sicure, dipendenze dirette da
+`tcv projects.read project=<nome> --json` da' in `data.commands` cosa fare (correzioni sicure, dipendenze dirette da
 aggiornare a mano in `aggiornare_a_mano`, workflow di TCV vecchio in `ci_vecchia`, strumenti da installare); per i
 progetti GitHub i comandi vanno lanciati sulla copia dell'utente, non su quella di TCV.
 
@@ -140,7 +140,7 @@ e' `tcv-report/report.pdf` (o `report.txt`).
 ## Regole
 
 - Un progetto scaricato o di altri: aggiungi `--untrusted` (non esegue il suo codice).
-- `tcv verifica --claude`, `tcv review auto` e `verdetti.automatici` mandano il codice ad Anthropic e costano: qui non
+- `tcv verifica --claude`, `tcv review auto` e `verdicts.auto` mandano il codice ad Anthropic e costano: qui non
   servono (il revisore sei tu); usali solo se l'utente lo chiede.
 - `--verifica-segreti` (trufflehog chiede ai servizi se i segreti funzionano ancora, quindi glieli manda),
   `tcv dast` (ZAP su un sito, serve Docker) e `tcv fuzz` (esegue il codice del progetto, non su Windows): solo se

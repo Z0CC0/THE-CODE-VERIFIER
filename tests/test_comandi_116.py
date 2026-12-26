@@ -377,3 +377,51 @@ def test_74_report_riletto_in_inglese(tmp_path):
         assert "W = sum of the weights" in html and "somma dei pesi" not in html and "regole di difetti" not in html
     lingua.imposta(None)
     assert ScanResult.from_report(dati).to_dict()["scores"]["formula"].startswith("100 / (1 + W/20), W = somma")
+
+
+# 76. gli esempi delle pagine delle regole in inglese: i commenti e il testo per le persone, non il codice
+_PAROLE_IT = set("""il lo la gli le di del della dei degli delle che non con una uno un nel nella nei nelle dal dalla
+dai sono e' c'e' senza solo quando dopo prima questo questa ogni niente anche piu' gia' ancora sotto sopra dentro fuori
+tutti tutte altri altre legge scritto scritta vero vera viene resta diventa serve qui cosi' perche' oppure poi mai
+sempre nessun nessuna nessuno ma se da al alla si cosa dove risposta giorni migrazione""".split())  # niente «per», «ai»
+
+
+def _italiano(testo: str) -> bool:
+    """Un pezzo con parole italiane comuni; i nomi delle regole fra parentesi quadre (ignore[non-literal-import]) no."""
+    import re
+    testo = re.sub(r"\[[^\]]*\]", "", testo)
+    return any(p.lower() in _PAROLE_IT for p in re.findall(r"[A-Za-zàèéìòù]+'?", testo))
+
+
+def _pezzi_degli_esempi(pagine_):
+    from tcv import pagine
+    for pid, p in pagine_.items():
+        for campo in ("sbagliato", "corretto"):
+            for riga in p[campo].splitlines():
+                for inizio, fine in pagine.commenti(riga, p["linguaggio"]):
+                    yield pid, campo, riga[inizio:fine]
+
+
+def test_76_esempi_delle_pagine_in_inglese():
+    from tcv import lingua, pagine
+    it = pagine.tutte()
+    lingua.imposta("en")
+    en = pagine.tutte()
+    assert en["lychee/ancora-rotta"]["corretto"] == (
+        "## How to install (Windows)\n\nBefore you start, read [the installation](#how-to-install-windows).")
+    assert en["bandit/B603"]["corretto"].endswith("# tcv: ignore[B603] program from a fixed list")
+    assert 'if (ruolo !== "utente") { /* end of the admin check */ return; }' in en["testo/testo-bidi"]["sbagliato"]
+    assert "Before you start" in pagine.testo(en["lychee/ancora-rotta"])
+    restano = [f"{pid} {campo}: {pezzo}" for pid, campo, pezzo in _pezzi_degli_esempi(en) if _italiano(pezzo)]
+    assert not restano, restano[:10]
+    lingua.imposta(None)
+    assert pagine.tutte() == it  # l'italiano non cambia
+    assert it["bandit/B603"]["corretto"].endswith("# tcv: ignore[B603] programma da un elenco fisso")
+
+
+def test_76_ogni_riga_tradotta_e_ancora_in_un_esempio():
+    from tcv import pagine
+    nelle_pagine = {pezzo for _, _, pezzo in _pezzi_degli_esempi(pagine.tutte())}
+    assert len(pagine.esempi_en()) > 150
+    vecchie = [k for k in pagine.esempi_en() if k not in nelle_pagine]
+    assert not vecchie, vecchie[:10]

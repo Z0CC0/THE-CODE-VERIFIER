@@ -5,6 +5,9 @@ Stanno in `src/tcv/regole/<strumento>.pagine.toml`, una tabella per regola: la c
 lo strumento (`B608`, `unpinned-action`), `"*"` vale per tutte le regole dello strumento che non hanno una pagina
 propria (gli avvisi di osv-scanner, uno per vulnerabilita'). Il report HTML le mostra accanto ai risultati,
 `tcv spiega` le usa, `tcv regola <id>` le stampa.
+
+I testi in inglese stanno accanto agli italiani (`titolo_en`...); le righe in italiano degli esempi (i commenti, il
+testo per le persone) hanno la loro resa in `regole/esempi.en.toml`, che vale per tutte le pagine.
 """
 
 from __future__ import annotations
@@ -25,6 +28,14 @@ LINGUAGGI = ("python", "javascript", "typescript", "yaml", "toml", "json", "shel
 
 
 SUFFISSO = ".pagine.toml"  # mai <strumento>.toml: ruff.toml, clippy.toml, osv-scanner.toml sono configurazioni
+ESEMPI_EN = "esempi.en.toml"  # le righe degli esempi in inglese (non finisce con SUFFISSO: non e' uno strumento)
+# dove comincia un commento negli esempi, per linguaggio; un commento a blocco finisce alla sua chiusura
+SEGNI = {"python": ("#",), "yaml": ("#",), "toml": ("#",), "shell": ("#",), "powershell": ("#",),
+         "dockerfile": ("#",), "ruby": ("#",), "ini": (";", "#"), "php": ("//", "#"), "sql": ("--",),
+         "html": ("<!--",), "javascript": ("//", "/*"), "typescript": ("//", "/*"), "csharp": ("//", "/*"),
+         "rust": ("//", "/*"), "mql": ("//", "/*"), "go": ("//", "/*"), "java": ("//", "/*"), "c": ("//", "/*"),
+         "json": ("//",), "testo": ("#", "<!--")}
+CHIUSURE = {"/*": "*/", "<!--": "-->"}
 
 
 def _file():
@@ -64,11 +75,62 @@ def _pagina(strumento: str, regola: str, voce: dict) -> dict:
 
 
 def _in_lingua(pagina: dict, inglese: bool) -> dict:
-    """La pagina senza il campo interno `_en`; in inglese con i testi inglesi dove ci sono."""
+    """La pagina senza il campo interno `_en`; in inglese con i testi inglesi dove ci sono, anche negli esempi."""
     out = {k: v for k, v in pagina.items() if k != "_en"}
     if inglese:
         out.update({k: v for k, v in pagina["_en"].items() if v})
+        out.update({k: _esempio_in_inglese(out[k], out["linguaggio"]) for k in ("sbagliato", "corretto") if out[k]})
     return out
+
+
+def commenti(riga: str, linguaggio: str) -> list[tuple[int, int]]:
+    """Dove sono, in una riga di un esempio, i pezzi scritti per le persone: (inizio, fine) di ogni commento, dopo
+    il segno che lo apre (per un commento a blocco fino alla chiusura) e, negli esempi di testo, la riga intera;
+    senza gli spazi ai lati."""
+    pezzi: list[tuple[int, int]] = []
+
+    def aggiungi(inizio: int, fine: int) -> None:
+        while inizio < fine and riga[inizio].isspace():
+            inizio += 1
+        while fine > inizio and riga[fine - 1].isspace():
+            fine -= 1
+        if inizio < fine:
+            pezzi.append((inizio, fine))
+
+    if linguaggio == "testo":
+        aggiungi(0, len(riga))
+    for segno in SEGNI.get(linguaggio, ("#", "//")):
+        i = riga.find(segno)
+        while i >= 0:
+            chiusura = riga.find(CHIUSURE[segno], i + len(segno)) if segno in CHIUSURE else -1
+            aggiungi(i + len(segno), chiusura if chiusura >= 0 else len(riga))
+            i = riga.find(segno, i + 1)
+    return pezzi
+
+
+@lru_cache(maxsize=1)
+def esempi_en() -> dict[str, str]:
+    """Le righe in italiano degli esempi e la loro resa inglese (regole/esempi.en.toml)."""
+    f = resources.files("tcv") / "regole" / ESEMPI_EN
+    try:
+        dati = tomllib.loads(f.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return {}
+    return {k: v for k, v in dati.items() if isinstance(v, str)}
+
+
+def _esempio_in_inglese(codice: str, linguaggio: str) -> str:
+    """Un esempio con i commenti (e negli esempi di testo le righe) in inglese; il codice resta com'e'."""
+    rese = esempi_en()
+    righe = []
+    for riga in codice.split("\n"):
+        for inizio, fine in commenti(riga, linguaggio):
+            resa = rese.get(riga[inizio:fine])
+            if resa is not None:
+                riga = riga[:inizio] + resa + riga[fine:]
+                break
+        righe.append(riga)
+    return "\n".join(righe)
 
 
 @lru_cache(maxsize=2)

@@ -592,6 +592,72 @@ _RETE_PY = re.compile(
     r"|\bsocket\.socket\b|\brequests\.(?:get|post|put|request)\b|\burlopen\s*\(|\bhttpx\b")
 
 
+# Nome non definito: ruff F821, mypy name-defined, pyright reportUndefinedVariable.
+_NOME_NON_DEFINITO = {("ruff", "F821"), ("mypy", "name-defined"), ("pyright", "reportUndefinedVariable")}
+# Librerie che leggono le annotazioni quando il programma gira (modelli, parametri, controlli dei tipi): li' un nome
+# non definito in un'annotazione fa fallire il programma anche tra virgolette.
+_VALUTANO_ANNOTAZIONI = re.compile(
+    r"^\s*(?:from|import)\s+(?:pydantic|fastapi|sqlmodel|typer|strawberry|beartype|typeguard|msgspec|cattrs|"
+    r"dataclasses_json|marshmallow_dataclass)\b|\bget_type_hints\b|\bget_annotations\b", re.M)
+
+
+def _annotazioni(nodo) -> list:
+    """Le annotazioni di una funzione (argomenti e ritorno) o di un assegnamento annotato."""
+    import ast
+    if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        a = nodo.args
+        argomenti = [*a.posonlyargs, *a.args, *a.kwonlyargs, *(x for x in (a.vararg, a.kwarg) if x)]
+        return [x.annotation for x in argomenti if x.annotation is not None] + ([nodo.returns] if nodo.returns else [])
+    if isinstance(nodo, ast.AnnAssign):
+        return [nodo.annotation]
+    return []
+
+
+def _nome_solo_in_annotazioni(testo: str, riga: int, nome: str) -> bool:
+    """Sulla riga `riga` il nome compare solo in annotazioni che Python non valuta quando il programma gira: tra
+    virgolette (`-> "Serie"`), o qualunque annotazione con `from __future__ import annotations`."""
+    import ast
+    try:
+        albero = ast.parse(testo)
+    except (SyntaxError, ValueError):
+        return False
+    rimandate = any(isinstance(n, ast.ImportFrom) and n.module == "__future__"
+                    and any(a.name == "annotations" for a in n.names) for n in albero.body)
+    dentro: set[int] = set()  # id dei nodi Name dentro annotazioni non valutate
+    trovato = False
+    for nodo in ast.walk(albero):
+        for ann in _annotazioni(nodo):
+            if not (ann.lineno <= riga <= (ann.end_lineno or ann.lineno)):
+                continue
+            for x in ast.walk(ann):
+                if isinstance(x, ast.Name) and rimandate:
+                    dentro.add(id(x))
+                    trovato = trovato or x.id == nome
+                elif isinstance(x, ast.Constant) and isinstance(x.value, str):
+                    try:
+                        sotto = ast.parse(x.value.strip(), mode="eval")
+                    except (SyntaxError, ValueError):
+                        continue
+                    trovato = trovato or any(isinstance(y, ast.Name) and y.id == nome for y in ast.walk(sotto))
+    if not trovato:
+        return False
+    usi = [n for n in ast.walk(albero) if isinstance(n, ast.Name) and n.id == nome and n.lineno <= riga
+           <= (n.end_lineno or n.lineno)]
+    return all(id(n) in dentro for n in usi)  # nessun uso vero sulla stessa riga
+
+
+def _nome_in_annotazione(ctx: ProjectContext, f: Finding) -> str | None:
+    """Il nome non definito, se compare solo in annotazioni non valutate e il file non usa librerie che le leggono."""
+    m = re.search(r"`(\w+)`|\"(\w+)\"", f.message or "")
+    if not m or not f.line:
+        return None
+    nome = m.group(1) or m.group(2)
+    testo = "\n".join(_file_lines(ctx, f))
+    if _VALUTANO_ANNOTAZIONI.search(testo) or not _nome_solo_in_annotazioni(testo, f.line, nome):
+        return None
+    return nome
+
+
 def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> None:
     rete: dict[str, bool] = {}
     for f in findings:
@@ -599,7 +665,11 @@ def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> Non
                 or f.severity is Severity.INFO):
             continue
         rule, rid = _norm(f), f.rule_id.lower()
-        if rule in _SQL_RULES or rid.endswith("formatted-sql-query"):
+        if (f.tool, f.rule_id) in _NOME_NON_DEFINITO:
+            if f.severity.rank > Severity.LOW.rank and (nome := _nome_in_annotazione(ctx, f)):
+                f.downgrade(M_("{nome} compare solo in un'annotazione tra virgolette (o rimandata da from __future__ import annotations): Python non la valuta quando il programma gira, quindi non lo fa fallire; resta da sistemare per chi controlla i tipi", nome=nome),
+                            steps=f.severity.rank - Severity.LOW.rank)
+        elif rule in _SQL_RULES or rid.endswith("formatted-sql-query"):
             origine = _sql_identificatori_fissi(ctx, f)
             if origine:
                 f.downgrade(M_("i nomi messi nella query vengono da elenchi fissi ({origine}): chi sta fuori non li sceglie", origine=origine), steps=f.severity.rank)

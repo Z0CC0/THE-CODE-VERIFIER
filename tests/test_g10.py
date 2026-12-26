@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import warnings
 import xml.etree.ElementTree as ET
@@ -314,7 +315,12 @@ def test_watch_riverifica_solo_i_file_toccati(tmp_path):
     testo = "\n".join(righe)
     assert fatte == 1 and "cambiati: uno.py" in testo
     assert "uno.py:2" in testo and "due.py" not in testo.split("cambiati:", 1)[1]
-    assert "tcv spiega" in testo
+    # 1.1.5, punto 70: prima suggeriva `tcv spiega <id>`, che senza report non trova il risultato; ora la pagina
+    # della regola, e il comando suggerito funziona davvero
+    assert "tcv spiega" not in testo
+    suggerito = re.search(r"tcv regola (\S+)", testo)
+    assert suggerito and suggerito.group(1).startswith("bandit/")
+    assert main(["regola", suggerito.group(1)]) == 0
     assert build_parser().parse_args(["scan", "--watch", "--intervallo", "5"]).watch
 
 

@@ -646,7 +646,7 @@ tcv scan . --watch                      # Ctrl+C to stop
 tcv scan . --watch --only bandit,secrets --intervallo 5
 ```
 
-It stays on and every two seconds looks at the date and size of the project's files (no new dependencies); when a file changes it waits for the save to finish and verifies **only the touched files** again, only with the fast tools (the same as the pre-commit hook), printing the findings with the command to explain them. It writes neither report nor history.
+It stays on and every two seconds looks at the date and size of the project's files (no new dependencies); when a file changes it waits for the save to finish and verifies **only the touched files** again, only with the fast tools (the same as the pre-commit hook), printing the findings with the page of their rule (`tcv regola bandit/B301`: what it means, why it is a problem, how to fix it). It writes neither report nor history: `tcv spiega <id>` needs a normal scan.
 
 ### Trend over time
 

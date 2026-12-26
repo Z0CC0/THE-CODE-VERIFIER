@@ -644,7 +644,7 @@ tcv scan . --watch                      # Ctrl+C per fermare
 tcv scan . --watch --only bandit,secrets --intervallo 5
 ```
 
-Resta acceso e ogni due secondi guarda data e dimensione dei file del progetto (niente dipendenze nuove); quando un file cambia aspetta che il salvataggio finisca e riverifica **solo i file toccati**, solo con gli strumenti veloci (gli stessi dell'hook prima del commit), stampando i risultati con il comando per spiegarli. Non scrive report ne' storico.
+Resta acceso e ogni due secondi guarda data e dimensione dei file del progetto (niente dipendenze nuove); quando un file cambia aspetta che il salvataggio finisca e riverifica **solo i file toccati**, solo con gli strumenti veloci (gli stessi dell'hook prima del commit), stampando i risultati con la pagina della loro regola (`tcv regola bandit/B301`: cosa significa, perche' e' un problema, come si corregge). Non scrive report ne' storico: per `tcv spiega <id>` serve una verifica normale.
 
 ### Andamento nel tempo
 

@@ -331,7 +331,7 @@ Dopo aver scaricato il repository (anche sul Desktop), una volta sola: doppio cl
 - «controlla tutti i miei progetti» → `tcv progetti verifica` e il cruscotto;
 - «rispetta il sistema dei comandi?» → lo strumento `guida`.
 
-Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie.
+Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. Dopo un aggiornamento di TCV la skill installata resta quella di prima: `tcv dottore` e `tcv verifica` avvisano quando e' di un'altra versione (o indica una cartella che non c'e' piu') e scrivono il comando per aggiornarla (`tcv claude installa`, oppure di nuovo `installa-per-claude.cmd`). `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie.
 
 ## Prompt pronti per Claude Code: `tcv prompt.build`
 

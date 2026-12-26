@@ -10,6 +10,7 @@ andare a prendere TCV e quali comandi usare.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 from importlib import resources
@@ -56,6 +57,9 @@ def manuale(root: Path | None = None) -> Path | None:
     return copia if copia.is_file() else None
 
 
+SEGNAPOSTO = ("{RADICE}", "{COMANDO}", "{MANUALE}")
+
+
 def _modello() -> str:
     return resources.files("tcv").joinpath("skill/SKILL.md").read_text(encoding="utf-8")
 
@@ -66,6 +70,50 @@ def testo(root: Path | None = None) -> str:
     libro = manuale(root)
     return (_modello().replace("{RADICE}", dove).replace("{COMANDO}", comando(root))
             .replace("{MANUALE}", str(libro) if libro else "AGENTS.md"))
+
+
+def stato_installata() -> tuple[str, Path]:
+    """La skill installata in Claude Code rispetto a quella di questo TCV: "assente", "aggiornata", "vecchia"
+    (il testo e' di un'altra versione: mancano comandi o regole), "spostata" (stesso testo, ma la cartella di TCV
+    che indica non c'e' piu') o "altra" (al suo posto c'e' un'altra skill). Il confronto non guarda la cartella e
+    il comando scritti dentro, che cambiano da computer a computer."""
+    dest = cartella_skill() / NOME / "SKILL.md"
+    try:
+        installata = dest.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+    except OSError:
+        return "assente", dest
+    if SEGNO not in installata:
+        return "altra", dest
+    pezzi = re.split("(" + "|".join(re.escape(x) for x in SEGNAPOSTO) + ")", _modello().replace("\r\n", "\n"))
+    schema, visti = "", set()
+    for pezzo in pezzi:
+        if pezzo in SEGNAPOSTO:
+            nome = pezzo.strip("{}")
+            schema += f"(?P={nome})" if nome in visti else f"(?P<{nome}>[^\n]*)"
+            visti.add(nome)
+        else:
+            schema += re.escape(pezzo)
+    m = re.fullmatch(schema, installata)
+    if not m:
+        return "vecchia", dest
+    dove = m.groupdict().get("RADICE") or ""
+    if dove and not dove.startswith("(") and not Path(dove).is_dir():
+        return "spostata", dest
+    return "aggiornata", dest
+
+
+def avviso_skill() -> str | None:
+    """Una riga per la persona se la skill installata in Claude Code va aggiornata, con il comando; None se va bene
+    (o se non e' installata: non tutti usano Claude Code)."""
+    from tcv.prompt import lanciatore
+    stato, dest = stato_installata()
+    if stato == "vecchia":
+        return tr("La skill di Claude Code ({file}) e' di un'altra versione di TCV: per aggiornarla {comando}",
+                  file=dest, comando=f"{lanciatore()} claude installa")
+    if stato == "spostata":
+        return tr("La skill di Claude Code ({file}) indica una cartella di TCV che non c'e' piu': per aggiornarla "
+                  "{comando}", file=dest, comando=f"{lanciatore()} claude installa")
+    return None
 
 
 def installa(root: Path | None = None) -> Path:

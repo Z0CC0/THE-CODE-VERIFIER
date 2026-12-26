@@ -214,6 +214,9 @@ perche = """
 L'errore sparisce senza traccia: il programma va avanti come se tutto fosse andato bene e il problema salta
 fuori piu' tardi, altrove, molto piu' difficile da capire. Per esempio un file che non si e' potuto salvare
 risulta salvato.
+Un catch vuoto scritto sulla stessa riga del try (try { ... } catch { }) e' l'idioma «prova, se no
+niente», di solito voluto: TCV lo tiene come informazione. Quelli su piu' righe di uno stesso file sono una
+voce sola, con il numero e l'elenco delle righe.
 """
 correggi = """
 Prendere solo l'eccezione che ci si aspetta (IOException, non tutte) e almeno scriverla in un registro, o
@@ -228,6 +231,9 @@ anything.
 perche_en = """
 The error disappears without a trace: the program carries on as if everything went well and the problem shows up
 later, somewhere else, much harder to understand. For example a file that could not be saved appears saved.
+An empty catch written on the same line as the try (try { ... } catch { }) is the "try, otherwise nothing"
+idiom, usually intended: TCV keeps it as information. The multi-line ones in the same file are one entry, with
+the count and the list of lines.
 """
 correggi_en = """
 Catch only the exception you expect (IOException, not all of them) and at least write it to a log, or rethrow it.

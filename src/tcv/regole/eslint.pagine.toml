@@ -568,7 +568,9 @@ anche i campi dell'interfaccia.
 """
 perche = """
 TypeScript crede che la classe abbia quei campi, ma nessuno li crea davvero: il compilatore non segnala niente e,
-quando il programma gira, valgono undefined.
+quando il programma gira, valgono undefined. ESLint lo dice due volte, per l'interfaccia e per la classe: TCV ne
+fa una voce sola. Se il costruttore copia i campi con Object.assign(this, ...) i campi ci sono: e' un idioma, e
+resta come informazione di stile.
 """
 correggi = """
 Dare all'interfaccia un nome diverso e dire che la classe la implementa (class Finestra implements
@@ -581,7 +583,9 @@ the interface's fields.
 """
 perche_en = """
 TypeScript believes the class has those fields, but nobody actually creates them: the compiler reports nothing and,
-when the program runs, they are undefined.
+when the program runs, they are undefined. ESLint says it twice, for the interface and for the class: TCV makes it
+one entry. If the constructor copies the fields with Object.assign(this, ...) the fields are there: it is an idiom,
+and it stays as a style note.
 """
 correggi_en = """
 Give the interface a different name and say that the class implements it (class Window implements WindowOptions):

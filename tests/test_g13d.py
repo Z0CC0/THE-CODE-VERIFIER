@@ -1534,7 +1534,7 @@ def test_verdetti_col_modello_locale(rev, server, monkeypatch):
     ctx = carica(rev)
     res = esegui(ctx, "verdicts.triage", {})  # di default con la Batch API, che il modello locale non ha
     commit(ctx)
-    assert "niente Batch API" in res["text"] and "costo=$0.00" in res["text"]
+    assert "niente Batch API" in res["text"] and "cost=$0.00" in res["text"]
     assert {v["reviewer"] for v in res["data"]["verdetti"]} == {"locale:qwen-prova"}
     assert len(s.richieste) == 1 and s.richieste[0]["corpo"]["model"] == "qwen-prova"
     assert not (rev / "tcv-report" / autoreview.STATO_BATCH).exists()

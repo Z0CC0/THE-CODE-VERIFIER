@@ -10,6 +10,25 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.7] - 2026-12-26
+
+### In breve
+
+La finestra fa cio' che dice: il primo clic non si perde, i numeri sono gli stessi su ogni schermata, gli errori arrivano in parole semplici e un TCV che non risponde non la blocca piu'. Prima parte del sesto controllo, dedicato alla finestra (punti 1-25 e 42).
+
+- **Clic e tastiera**: il primo clic dopo l'apertura, dopo aver scritto in un campo o in una domanda di conferma non va piu' perso; F5 rilegge sempre; Esc e Invio funzionano nelle conferme anche dopo un clic. Il dialogo «Aggiungi una cartella» ha la tastiera nel campo, Esc chiude, Invio aggiunge, e l'errore di un percorso sbagliato si legge dentro il dialogo. La tendina si chiude anche con Esc o con un clic fuori.
+- **Dati sempre freschi**: la variazione della sicurezza torna visibile (la 1.1.6 aveva rinominato il dato e la finestra lo cercava ancora col nome vecchio); una modifica fatta dal terminale mentre la finestra legge fa rileggere; il prompt si rifa' quando cambiano i dati e COPIA non copia un prompt vecchio; «Togliere X dall'elenco?» segue il progetto e non la posizione; un verdetto va sempre al risultato che si vede; AGGIUNGI, TOGLI e gli interruttori si spengono mentre lavorano.
+- **TCV che non risponde**: ogni comando ha un tempo massimo; dopo un'attesa compare «TCV non ha ancora risposto» con SMETTI DI ASPETTARE; FERMA ferma subito anche il progetto in corso (i report restano com'erano); chiudendo la finestra non restano processi appesi (Job Object di Windows). I comandi partono da una cartella neutra, cosi' la lingua scelta vale sempre.
+- **Errori in parole semplici**: se TCV non parte la finestra dice cosa e' successo e cosa fare, invece di «Nessun progetto ancora»; se il controllo di un progetto fallisce lo dice sempre, anche nella vista semplice; i messaggi lunghi scorrono invece di coprire la finestra; gli errori tecnici diventano frasi nelle due lingue, con il dettaglio dopo.
+- **Report rovinato**: `scans.run` e `projects.verify` mettono da parte un `report.json` che non si legge (`report.rotto-<data>.json`) e rifanno il controllo; `summary.read` dice «report illeggibile» invece di «mai controllato».
+- **Gli stessi numeri ovunque**: la tabella della vista esperta, i consigli e la scheda contano i problemi allo stesso modo, e un consiglio non porta mai a una lista vuota; la vista esperta dice la scomposizione («322 risultati attivi: 230 contano · 81 informativi · 11 nel codice mai usato»); i voti si leggono come voti («voto sicurezza 38/100»); il prompt usa gli stessi numeri e cita i problemi scelti col titolo.
+- **Cio' che i numeri non dicono**: la vista semplice dice quanti risultati non contano e dove vederli, se il controllo e' incompleto (strumenti mancanti, spenti o falliti) e se e' vecchio o fatto con una versione vecchia di TCV; la data porta l'anno quando non e' quello corrente. `summary.read` ha i campi nuovi `not_counted`, `notes` e la copertura; `projects.read` ha `counted`.
+- **Parole per tutti**: CONTROLLA ovunque (niente piu' «verifica» e bottoni che non esistono); nella vista semplice niente sigle nelle Correzioni automatiche, che elencano tutti i tipi trovati; «COS'E'» mostra il testo di TCV nella lingua scelta e il messaggio originale dello strumento solo nella vista esperta; gravita' e NUOVO tradotti; gli apostrofi dei testi italiani mostrati come accenti; la tendina vuota e CONTROLLA spento dicono cosa fare.
+- **Progetti non fidati**: il dialogo «Aggiungi una cartella» ha l'interruttore «Non fidato», e le Correzioni automatiche lo rispettano (`untrusted` a `fixes.list` e `fixes.apply`).
+- **Testi mostrati bene**: niente prefisso `\\?\` nei percorsi; i caratteri di controllo e di direzione del codice si vedono come `<U+202E>` invece di rigirare la riga; ⟦ ⟧ leggibili nell'anteprima del prompt; esempi generici al posto del nome di un repository privato.
+- **Collaudi della finestra**: un collaudo confronta ogni dato che la finestra legge con le risposte vere di TCV (avrebbe preso la variazione della sicurezza sparita); nove collaudi di clic e tastiera col motore di prova di Slint. Collaudi Rust da 24 a 55.
+- **Versione**: pubblicata dopo i collaudi completi sul PC (1736 verdi, 55 della finestra).
+
 ## [1.1.6] - 2026-12-26
 
 ### In breve

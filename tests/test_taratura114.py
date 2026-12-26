@@ -103,3 +103,58 @@ def test_variabili_globali_powershell_informazione_di_stile(ctx):
         ("PSAvoidGlobalVars", Severity.INFO, Category.QUALITY, Severity.LOW),
         ("PSUseDeclaredVarsMoreThanAssignments", Severity.LOW, Category.BUG, None)]
     assert "scelta di stile" in out[0].notes[-1] and out[0].status is Status.ACTIVE
+
+
+# --- 45: jscpd guarda solo il codice ------------------------------------------------------------------------------
+
+def _doppione(formato: str, a: str, b: str, righe: int = 60) -> dict:
+    return {"format": formato, "lines": righe, "tokens": 400, "firstFile": {"name": a, "start": 1, "end": righe},
+            "secondFile": {"name": b, "start": 1, "end": righe}}
+
+
+def test_jscpd_scarta_testi_e_dati(ctx):
+    from tcv.tools.jscpd import parse_jscpd
+    report = {"duplicates": [_doppione("csv", "dati/a.csv", "dati/b.csv"), _doppione("txt", "LICENSE.txt", "x/L.txt"),
+                             _doppione("markdown", "README.md", "docs/README.md"),
+                             _doppione("python", "a.py", "b.py"), _doppione("markup", "a.html", "b.html")]}
+    assert [f.path for f in parse_jscpd(json.dumps(report), ctx)] == ["a.py", "a.html"]
+
+
+def test_jscpd_non_legge_csv_txt_md(ctx, monkeypatch):
+    """Il comando chiede a jscpd di saltare i file di testi e di dati (piu' veloce e senza doppioni di dati)."""
+    from tcv.config import Config
+    from tcv.runner import ProcResult
+    from tcv.tools import jscpd
+    visti = []
+
+    def finto(cmd, cwd=None, timeout=900, **kw):
+        visti.append(cmd)
+        uscita = cmd[cmd.index("--output") + 1]
+        from pathlib import Path
+        Path(uscita).mkdir(parents=True, exist_ok=True)
+        (Path(uscita) / "jscpd-report.json").write_text('{"duplicates": []}', encoding="utf-8")
+        return ProcResult(0, "", "")
+    monkeypatch.setattr(jscpd, "run", finto)
+    jscpd.Jscpd().scan("jscpd", ctx, Config(), ctx.root / "lavoro")
+    ignora = visti[0][visti[0].index("--ignore") + 1].split(",")
+    assert {"**/*.csv", "**/*.txt", "**/*.md", "**/*.json"} <= set(ignora) and "**/*.py" not in ignora
+
+
+def test_jscpd_vero_salta_i_dati(tmp_path):
+    """Con jscpd installato (TCV_TOOLS_DIR della CI o di chi sviluppa): un csv copiato non conta, un .py si'."""
+    import pytest
+    from tcv.config import Config
+    from tcv.tools.jscpd import Jscpd
+    exe = Jscpd().executable()
+    if not exe:
+        pytest.skip("jscpd non installato")
+    codice = "".join(f"def funzione_{i}(a, b):\n    totale = a * {i} + b - {i}\n    return totale if totale > 0 else -totale\n\n"
+                     for i in range(30))
+    dati = "".join(f"riga{i},{i * 3},{i * 7},valore {i}\n" for i in range(400))
+    for nome, testo in (("a.py", codice), ("b.py", codice), ("x.csv", dati), ("y.csv", dati), ("n.txt", dati),
+                        ("m.txt", dati)):
+        (tmp_path / nome).write_text(testo, encoding="utf-8")
+    lavoro = tmp_path.parent / (tmp_path.name + "-lavoro")
+    lavoro.mkdir()
+    out, _ = Jscpd().scan(exe, build_context(tmp_path), Config(), lavoro)
+    assert out and {f.path.rsplit(".", 1)[-1] for f in out} == {"py"}

@@ -352,7 +352,7 @@ After downloading the repository (even onto the Desktop), once: double-click `in
 - «check all my projects» → `tcv progetti verifica` and the dashboard;
 - «does it follow the command system?» → the `guida` tool.
 
-If you move the TCV folder, run `installa-per-claude.cmd` again from the new one. After TCV is updated the installed skill stays the old one: `tcv dottore` and `tcv verifica` warn when it is from another version (or points to a folder that no longer exists) and write the command that updates it (`tcv claude installa`, or `installa-per-claude.cmd` again). `tcv claude mostra` prints the skill, `tcv claude togli` removes it.
+If you move the TCV folder, run `installa-per-claude.cmd` again from the new one. After TCV is updated the installed skill stays the old one: `tcv dottore` and `tcv verifica` warn when it is from another version (or points to a folder that no longer exists) and write the command that updates it (`tcv claude installa`, or `installa-per-claude.cmd` again). `tcv claude mostra` prints the skill, `tcv claude togli` removes it. To have TCV check every file while Claude edits it there is also the Claude Code hook (`tcv claude hook install`, see [Claude Code hooks](#claude-code-hooks-the-check-while-claude-works)): only if you want it.
 
 ## Ready-made prompts for Claude Code: `tcv prompt.build`
 
@@ -646,7 +646,7 @@ tcv scan . --watch                      # Ctrl+C to stop
 tcv scan . --watch --only bandit,secrets --intervallo 5
 ```
 
-It stays on and every two seconds looks at the date and size of the project's files (no new dependencies); when a file changes it waits for the save to finish and verifies **only the touched files** again, only with the fast tools (the same as the pre-commit hook), printing the findings with the command to explain them. It writes neither report nor history.
+It stays on and every two seconds looks at the date and size of the project's files (no new dependencies); when a file changes it waits for the save to finish and verifies **only the touched files** again, only with the fast tools (the same as the pre-commit hook), printing the findings with the page of their rule (`tcv regola bandit/B301`: what it means, why it is a problem, how to fix it). It writes neither report nor history: `tcv spiega <id>` needs a normal scan.
 
 ### Trend over time
 
@@ -868,7 +868,7 @@ A program that writes its findings in SARIF or in a simple JSON becomes a TCV to
 
 ## VS Code extension
 
-The `vscode/` folder contains an extension that runs `tcv scan` on the saved file (or `--changed` on the whole project, on command) and shows the findings as warnings in the editor, with the severity and the link to the report. Build it with `npm ci --ignore-scripts && npm run pacchetto` inside `vscode/` and install the `.vsix` from VS Code (Extensions > ... > Install from VSIX). In an untrusted workspace it always uses `--untrusted`. It starts tcv from a temporary folder and looks for it only on the PATH, never in the open folder: a `tcv.exe` placed in the project does not run. Details and settings in [vscode/README.md](vscode/README.md).
+The `vscode/` folder contains an extension that runs `tcv scan` on the saved file, only that one and with the fast tools of the commit hook (a few seconds), and shows the findings as warnings in the editor, with the severity and the link to the report; the full check (the open file, the changed files, the whole project, with every tool) is on command. It finds TCV without pip too: the repository's `tcv.cmd` on the PATH, on the Desktop, in `source\repos` or in the folder written in the Claude Code skill, started the way it does (the `.venv` Python, no shell); or `tcv.comando` = the path of `tcv.cmd`. Build it with `npm ci --ignore-scripts && npm run pacchetto` inside `vscode/` and install the `.vsix` from VS Code (Extensions > ... > Install from VSIX). In an untrusted workspace it always uses `--untrusted`. It starts tcv from a temporary folder and never looks for it in the open folder: a `tcv.exe` placed in the project does not run. Details and settings in [vscode/README.md](vscode/README.md).
 
 ## Integration with GitHub and Git
 
@@ -887,12 +887,16 @@ jobs:
   tcv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: Z0CC0/THE-CODE-VERIFIER@main
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.4   # a released version, never @main (tcv ci installa pins it to the SHA of its commit)
         with:
           fail-on: high              # optional: makes the job fail
           extra-tools: semgrep,pip-audit
 ```
+
+The checkout is pinned to the SHA of the commit (with the tag in a comment) and does not leave the token in the folder; TCV to a released version, never to `@main`, which changes at every commit. `tcv ci installa` writes a complete workflow with TCV pinned to the SHA as well (see above).
 
 In pull requests from forks use `untrusted: true` with `changed: ${{ github.event.pull_request.base.sha }}`: configuration, `tcv: ignore` comments and verdicts apply as they are in the target branch, not as the pull request changes them; `require: gitleaks` makes the job fail if gitleaks does not run.
 
@@ -909,6 +913,19 @@ tcv hook uninstall
 ```
 
 The hook runs `tcv hook run`: the fast tools (`secrets` included) on the files in the staging area, gitleaks on what is staged (`gitleaks git --staged`), only the Opengrep rules bundled with TCV. If `tcv-report/report.json` exists, it blocks only problems that are **new** compared with that report. When it blocks it prints one line per problem (file:line, severity, rule, message) and writes only `.git/tcv-hook/report.json`. The script uses the Python it was installed with, with `PYTHONPATH` set to TCV's folder and `-P` (a `tcv/` in the repository is not imported in place of TCV); `tcv hook install` first checks that TCV starts, and if it later does not start the hook prints «TCV does not start: run tcv hook install again». To skip it once: `git commit --no-verify`. The pre-commit framework uses the same check (`id: tcv`, entry `tcv hook run --fail-on high`).
+
+### Claude Code hooks: the check while Claude works
+
+```
+tcv claude hook install <project>               # only in that project: <project>/.claude/settings.local.json
+tcv claude hook install <project> --scope user  # in every project: ~/.claude/settings.json
+tcv claude hook status <project>
+tcv claude hook uninstall <project>             # (--scope user for the other one)
+```
+
+To install only if you want it: afterwards, every file Claude Code edits (Edit, Write, MultiEdit, NotebookEdit) is checked right away with the fast tools (the same as the commit hook), and if **new** flaws appear Claude gets them in a few lines next to the edit (file:line, severity, rule, what to do) and fixes them; if there is nothing, silence. New means they were not there before the first edit of that file in the session (a PreToolUse hook takes its baseline, or uses `tcv-report/report.json` if it is newer than the file) and have not been reported already. At the end (Stop hook) TCV checks the files changed in the session together and, if new `high` or `critical` security flaws remain, tells Claude once (never while Claude is already continuing because of a Stop hook: no endless loops).
+
+Every check has a time cap (`--seconds`, 15 by default; Stop four times as much): past it, it lets go without blocking, and a TCV error never stops Claude. The handlers are in exec form (TCV's Python and `src/tcv/claude_hook_avvio.py`, with `-P`): no shell, they work without Git Bash too. Installing merges, it does not replace: the other hooks and settings stay as they are, running it again updates the paths without duplicates, `uninstall` removes only TCV's handlers. `.claude/settings.local.json` goes into `.git/info/exclude`. The state of the sessions lives in TCV's folder (`claude-hook/`), never in the project. From the registry: `settings.install_claude_hook scope=project|user seconds=15`, `settings.remove_claude_hook`, `settings.read` (field `claude_hook`).
 
 ## Per-project configuration (`.tcv.toml`)
 

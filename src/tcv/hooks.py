@@ -65,6 +65,33 @@ exit $status
 """
 
 
+def escludi_da_git(root: Path, voci: list[str]) -> Path | None:
+    """Mette `voci` (file di stato di TCV, es. events.jsonl) in `.git/info/exclude` del repository in `root`, se
+    mancano: git non li propone piu' fra i file nuovi, e il `.gitignore` della persona resta com'era. Solo se `root`
+    e' la radice di un repository (con la cartella .git). Il file scritto, o None."""
+    git = Path(root) / ".git"
+    if not git.is_dir():
+        return None
+    path = git / "info" / "exclude"
+    try:
+        testo = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    except OSError:
+        return None
+    presenti = {r.strip() for r in testo.splitlines()}
+    nuove = [v for v in voci if v not in presenti and "/" + v not in presenti]
+    if not nuove:
+        return None
+    a_capo = "" if not testo or testo.endswith("\n") else "\n"
+    titolo = "" if "# THE CODE VERIFIER" in presenti else "# THE CODE VERIFIER\n"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(a_capo + titolo + "".join(v + "\n" for v in nuove))
+    except OSError:
+        return None
+    return path
+
+
 def prova_avvio(cartella: Path) -> str | None:
     """Prima di scrivere l'hook: `python -P -m tcv --version` con il PYTHONPATH dello script, dalla cartella del
     repository. None se parte, altrimenti cosa e' andato storto."""

@@ -65,9 +65,15 @@ export function trovaProgramma(
 
 /**
  * Avvia `comando`. `cwd` deve stare fuori dal progetto (l'estensione usa la cartella provvisoria della verifica):
- * con `python -m tcv` la cartella di lavoro finisce in sys.path.
+ * con `python -m tcv` la cartella di lavoro finisce in sys.path. `envInPiu`: variabili aggiunte a quelle di VS Code
+ * (es. PYTHONPATH per TCV avviato come fa tcv.cmd).
  */
-export function avvia(comando: string, argomenti: readonly string[], cwd: string): Processo {
+export function avvia(
+  comando: string,
+  argomenti: readonly string[],
+  cwd: string,
+  envInPiu: Readonly<Record<string, string>> = {},
+): Processo {
   let annullato = false;
   const suWindows = process.platform === "win32";
 
@@ -95,6 +101,7 @@ export function avvia(comando: string, argomenti: readonly string[], cwd: string
     // Su Windows anche tcv e i programmi che lancia non cercano i programmi nella cartella di lavoro.
     env: {
       ...process.env,
+      ...envInPiu,
       PYTHONIOENCODING: "utf-8",
       NO_COLOR: "1",
       ...(suWindows ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}),

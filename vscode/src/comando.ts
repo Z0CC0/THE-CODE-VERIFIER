@@ -11,7 +11,17 @@ import * as path from "node:path";
 export type Modo =
   /** Un file solo. `elenco`: file con un percorso per riga, usato per i nomi strani. */
   | { tipo: "file"; relativo: string; elenco?: string }
-  | { tipo: "cambiati" };
+  | { tipo: "cambiati" }
+  /** Tutto il progetto: la verifica completa. */
+  | { tipo: "tutto" };
+
+/**
+ * Gli strumenti veloci, gli stessi dell'hook dei commit e dell'hook di Claude Code (FAST_TOOLS in src/tcv/hooks.py:
+ * un collaudo Python controlla che restino uguali). Al salvataggio, con tcv.strumentiAlSalvataggio vuoto, girano
+ * questi: qualche secondo invece dei minuti di tutti gli strumenti.
+ */
+export const STRUMENTI_VELOCI =
+  "opengrep,bandit,ruff,gitleaks,secrets,flow,supplychain,logic,supabase,web,crittografia,tauri,discord";
 
 export interface OpzioniScansione {
   /** Argomenti fissi prima di `scan` (tcv.argomenti, es. ["-m", "tcv"]). */
@@ -23,6 +33,17 @@ export interface OpzioniScansione {
   /** tcv.strumenti: elenco separato da virgole, vuoto = tutti. */
   strumenti: string;
   nonFidato: boolean;
+}
+
+/**
+ * Gli strumenti da passare a `--only` ("" = tutti). Al salvataggio: tcv.strumentiAlSalvataggio, vuoto = gli
+ * strumenti veloci; nei comandi (verifica del file, dei file cambiati, del progetto): tcv.strumenti, vuoto = tutti.
+ */
+export function strumentiPer(salvataggio: boolean, strumenti: string, strumentiAlSalvataggio: string): string {
+  if (!salvataggio) {
+    return normalizzaStrumenti(strumenti);
+  }
+  return normalizzaStrumenti(strumentiAlSalvataggio) || STRUMENTI_VELOCI;
 }
 
 /** " secrets , flow,, bandit " -> "secrets,flow,bandit" */
@@ -58,7 +79,7 @@ export function argomentiScansione(o: OpzioniScansione): string[] {
   const args = [...o.argomenti, "scan", o.radice];
   if (o.modo.tipo === "file") {
     args.push("--files", o.modo.elenco !== undefined ? `@${o.modo.elenco}` : o.modo.relativo);
-  } else {
+  } else if (o.modo.tipo === "cambiati") {
     args.push("--changed");
   }
   args.push("--format", "json", "--out", o.out, "--no-history", "--quiet");
@@ -86,28 +107,6 @@ export function percorsoRelativo(
     return undefined;
   }
   return rel.split(p.sep).join("/");
-}
-
-/**
- * Messaggio d'errore se `comando` non si puo' avviare senza shell, altrimenti undefined.
- * Node rifiuta .cmd e .bat senza shell (e una shell non la vogliamo).
- */
-export function problemaComando(comando: string): string | undefined {
-  const c = comando.trim();
-  if (c === "") {
-    return "L'impostazione tcv.comando e' vuota: indica il programma tcv o il python dove e' installato TCV.";
-  }
-  const estensione = /\.(cmd|bat|ps1)$/i.exec(c);
-  if (estensione) {
-    const tipo = estensione[1]!.toLowerCase();
-    return (
-      `tcv.comando punta a uno script .${tipo} (${c}): l'estensione avvia i programmi senza shell, ` +
-      `cosi' un nome di file non puo' diventare un comando, e senza shell uno script .${tipo} non parte. ` +
-      `Metti in tcv.comando il python dove e' installato TCV ` +
-      `(es. C:\\percorso\\.venv\\Scripts\\python.exe) e in tcv.argomenti ["-m", "tcv"].`
-    );
-  }
-  return undefined;
 }
 
 /** Riga di comando leggibile per il canale di uscita (solo da mostrare, mai da eseguire). */

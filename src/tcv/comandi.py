@@ -1200,6 +1200,13 @@ def _scansioni_esegui(ctx, p):
                                    chi=chi, p=_json(p[chi]), exc=exc), chi) from None
         raise CommandError(tr("scans.run: --data: given {dati}, accepted: un progetto con un .tcv.toml valido ({exc})",
                                dati=_json(str(ctx.dati)), exc=exc), "--data") from None
+    from tcv.baseline import metti_da_parte, nome_da_parte, rotto
+    vecchio = ctx.dati / REPORT_DIR / "report.json"
+    if ctx.report is None and vecchio.is_file() and rotto(vecchio):  # si mette da parte scrivendo, non si perde
+        from tcv.lingua import M_
+        result.warnings.append(M_("Il report di prima (report.json) era rovinato: messo da parte come {nome} "
+                                  "e rifatto il controllo senza confronto con la volta prima.",
+                                  nome=nome_da_parte(vecchio)))
     voce = entry_for(result, __version__)
     voce = {"id": _id_scansione(voce), "nome": voce["date"], **voce}
     if p.get("storico", True) and result.changed is None:  # una scansione parziale non entra nello storico
@@ -1211,6 +1218,7 @@ def _scansioni_esegui(ctx, p):
     def scrivi(c):
         from tcv.cli import write_outputs
         _applica_verdetti(c, result)  # anche quelli dati dopo, nello stesso script
+        metti_da_parte(c.dati / REPORT_DIR / "report.json")  # un report rovinato si rinomina, non si sovrascrive
         return write_outputs(result, c.dati / REPORT_DIR, formati)
 
     ctx.file_nuovi.append(scrivi)
@@ -2674,13 +2682,14 @@ definisci("verdicts.shared", summary=N_("i falsi positivi imparati da tutti i pr
 definisci("projects.list", summary=N_("i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica"),
           params={}, example={}, run=_progetti_elenco, read=True, fields=CAMPI_PROGETTI,
           notes=N_("L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "
-                  "serious = problemi di sicurezza critical o high attivi. installable = gli strumenti che "
-                  "mancano al progetto e che tcv setup installa da solo; install = il comando (tcv setup "
+                  "serious = problemi critical o high che contano nei numeri (come summary.read). "
+                  "installable = gli strumenti che mancano al progetto e che tcv setup installa da solo; "
+                  "install = il comando (tcv setup "
                   "--progetti: quelli di tutti i progetti, con i MB e una domanda sola; chiedere prima alla "
                   "persona)."))
 definisci("projects.read", summary=N_("un progetto: dove sta e i numeri della sua ultima verifica"),
           params={"progetto": _ref("progetto", N_("id, nome o inizio dell'id"))},
-          example={"progetto": "THE-QUANT"}, run=_progetti_leggi, read=True,
+          example={"progetto": "my-app"}, run=_progetti_leggi, read=True,
           notes=N_("data_folder = la cartella da dare a --data per i suoi risultati, verdetti e scansioni (per una cartella "
                   "con i report fuori e' nella cartella di TCV; impostazioni e correzioni vogliono invece path)."))
 definisci("projects.add", summary=N_("aggiunge un progetto: una cartella o un repository GitHub"),

@@ -1,0 +1,8 @@
+# Segreti finti dei collaudi rimasti nella storia Git. Dalla 1.1.4 i collaudi li scrivono a pezzi (non sono piu'
+# nei file di adesso), nei commit vecchi restano interi. Un'impronta per ogni comparsa (commit:file:regola:riga):
+# un segreto nuovo, anche nello stesso file, gitleaks lo trova lo stesso.
+3b619c9f23d074f51cb00d814335bcfef397d437:tests/test_complessita13.py:generic-api-key:3420
+3b619c9f23d074f51cb00d814335bcfef397d437:tests/test_complessita13.py:generic-api-key:3421
+3b619c9f23d074f51cb00d814335bcfef397d437:tests/test_complessita13.py:generic-api-key:3424
+56b4938dc9e1d542b6ce058f261074551c97d591:tests/test_g13c.py:generic-api-key:116
+56b4938dc9e1d542b6ce058f261074551c97d591:tests/test_g13c.py:generic-api-key:117

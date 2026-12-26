@@ -217,6 +217,9 @@ def _progetti_pianifica(ctx, p):
                                        codice=codice, uscita=uscita[:200]))
             return []
 
+        if ctx.prova:  # l'Utilita' di pianificazione sta fuori da TCV: con --dry-run si dice cosa farebbe
+            return {"text": tr("toglierebbe l'attivita' \"{nome}\" (--dry-run: niente tolto)",
+                               nome=automazione.NOME_ATTIVITA), "data": {"comando": args}}
         ctx.file_nuovi.append(togli)
         return {"text": tr("tolta attivita' \"{nome}\"", nome=automazione.NOME_ATTIVITA), "data": {"comando": args}}
     ora = str(p.get("ora") or "03:00")
@@ -251,6 +254,9 @@ def _progetti_pianifica(ctx, p):
                                    codice=codice, uscita=uscita[:200]))
         return [script, xml]
 
+    if ctx.prova:
+        return {"text": tr("pianificherebbe l'attivita' \"{nome}\" alle {ora} di ogni notte (--dry-run: niente creato)",
+                           nome=automazione.NOME_ATTIVITA, ora=ora), "data": dati}
     ctx.file_nuovi.append(crea)
     return {"text": tr("pianificata attivita' \"{nome}\" alle {ora} di ogni notte, all'accesso "
                        "se il giro era rimasto a meta'; uscita in {registro}", nome=automazione.NOME_ATTIVITA,
@@ -351,9 +357,12 @@ def _notifiche_prova(ctx, p):
             raise CommandError(f"notifications.test: Telegram: {exc}") from None
         return []
 
+    chat = (cfg.get("telegram") or {}).get("chat")
+    if ctx.prova:  # un effetto fuori da TCV: con --dry-run si dice cosa farebbe, non che l'ha fatto
+        return {"text": tr("manderebbe un messaggio di prova alla chat {chat} (--dry-run: niente inviato)", chat=chat),
+                "data": {"inviata": False}}
     ctx.file_nuovi.append(invia)
-    return {"text": tr("inviato messaggio di prova alla chat {chat}", chat=(cfg.get('telegram') or {}).get('chat')),
-            "data": {"inviata": True}}
+    return {"text": tr("inviato messaggio di prova alla chat {chat}", chat=chat), "data": {"inviata": True}}
 
 
 # ---------------------------------------------------------------- definizioni

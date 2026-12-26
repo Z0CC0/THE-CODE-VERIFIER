@@ -520,6 +520,11 @@ def test_schtasks_vero_vietato_nei_collaudi():
 def test_pianifica_con_schtasks_finto(capsys):
     chiamate: list = []
     automazione._SCHTASKS = _registra(chiamate, 0, "OPERAZIONE RIUSCITA")
+    # --dry-run: l'attivita' sta fuori da TCV, il testo dice cosa farebbe e schtasks non parte
+    assert main(["projects.schedule", "time=02:15", "--dry-run"]) == 0
+    assert capsys.readouterr().out.startswith("pianificherebbe l'attivita'") and chiamate == []
+    assert main(["projects.schedule", "remove=true", "--dry-run"]) == 0
+    assert capsys.readouterr().out.startswith("toglierebbe l'attivita'") and chiamate == []
     assert main(["projects.schedule", "ora=02:15"]) == 0
     assert "pianificata attivita'" in capsys.readouterr().out
     xml = automazione.file_attivita()
@@ -569,7 +574,9 @@ def test_telegram_configurazione_senza_mostrare_il_token(tmp_path, capsys):
     # prova: finta; con --dry-run non parte niente
     inviati: list = []
     automazione._INVIA = _ricorda(inviati)
+    capsys.readouterr()
     assert main(["notifications.test", "--dry-run"]) == 0 and inviati == []
+    assert capsys.readouterr().out.startswith("manderebbe un messaggio di prova alla chat 123456 (--dry-run")
     assert main(["notifiche", "prova"]) == 0 and len(inviati) == 1
     assert main(["notifiche", "spegni"]) == 0
     assert main(["notifiche", "prova"]) == 0

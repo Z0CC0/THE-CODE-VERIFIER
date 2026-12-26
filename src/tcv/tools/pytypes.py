@@ -8,11 +8,13 @@ another file, a value that may be None used as a number, a missing attribute.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
 from pathlib import Path
 
+from tcv import cache_strumenti
 from tcv.config import Config
 from tcv.context import DEFAULT_EXCLUDED_DIRS, NON_LETTO_ALTRO, ProjectContext
 from tcv.models import Category, Finding, Severity
@@ -40,8 +42,17 @@ class Mypy(Tool):
         return ctx.has_language("python"), tr("nessun file Python")
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        # la cache di mypy resta fra una scansione e l'altra (cache_strumenti): ricontrolla solo i moduli cambiati
+        lavoro, stabile = cache_strumenti.per_scansione("mypy", ctx, cfg, workdir)
+        try:
+            return self._controlla(exe, ctx, cfg, workdir, lavoro)
+        finally:
+            if stabile:
+                cache_strumenti.rispetta_tetto("mypy", tenere=lavoro)
+
+    def _controlla(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path, lavoro: Path):
         cmd = [exe, "-O", "json", "--no-error-summary", "--show-error-codes",
-               "--ignore-missing-imports", "--cache-dir", str(workdir / "mypy-cache"),
+               "--ignore-missing-imports", "--cache-dir", str(lavoro / "mypy-cache"),
                "--python-executable", project_python(ctx.root, cfg.untrusted),
                "--exclude", "|".join(re.escape(d) for d in sorted(DEFAULT_EXCLUDED_DIRS)
                                      + [e.rstrip("/") for e in cfg.exclude])]
@@ -60,11 +71,11 @@ class Mypy(Tool):
             res = run([*cmd, "--explicit-package-bases", "."], cwd=ctx.root, timeout=cfg.timeout,
                       env={"MYPYPATH": os.pathsep.join(radici)} if radici else None)
         if _moduli_doppi(res, _DOPPIO):  # ancora due moduli con lo stesso nome: una passata per gruppo di cartelle
-            return self._a_gruppi(cmd, ctx, cfg, workdir), "; ".join([mode, tr("a gruppi di cartelle (moduli con lo "
-                                                                      "stesso nome in cartelle diverse)")])
+            return self._a_gruppi(cmd, ctx, cfg, lavoro), "; ".join([mode, tr("a gruppi di cartelle (moduli con lo "
+                                                                     "stesso nome in cartelle diverse)")])
         return parse_mypy(_uscita_mypy(res), ctx), mode
 
-    def _a_gruppi(self, cmd: list[str], ctx: ProjectContext, cfg: Config, workdir: Path) -> list[Finding]:
+    def _a_gruppi(self, cmd: list[str], ctx: ProjectContext, cfg: Config, lavoro: Path) -> list[Finding]:
         """mypy una volta per cartella principale (e una per i file nella radice): due `main.py` in cartelle senza
         `__init__.py` non fanno piu' fallire tutto. Un gruppo che fallisce lo stesso finisce fra le lacune."""
         file_py = [f for f in ctx.files if f.endswith((".py", ".pyi"))]
@@ -76,10 +87,13 @@ class Mypy(Tool):
         out: list[Finding] = []
         visti: set[tuple] = set()
         riuscite = 0
-        for i, (bersagli, env, nome) in enumerate(passate):
+        for bersagli, env, nome in passate:
             # una cache per passata: con lo stesso nome di modulo mypy prenderebbe per gia' controllato l'altro file
-            # (e non ne direbbe gli errori)
-            res = run([*cmd, "--explicit-package-bases", "--cache-dir", str(workdir / f"mypy-cache-{i}"), *bersagli],
+            # (e non ne direbbe gli errori). Il nome viene dal gruppo, non dal posto nell'elenco: con la cache che resta
+            # fra le scansioni un gruppo nuovo non prende quella di un altro
+            gruppo = hashlib.sha256(nome.encode("utf-8", "surrogateescape")).hexdigest()[:12]
+            res = run([*cmd, "--explicit-package-bases", "--cache-dir", str(lavoro / f"mypy-cache-{gruppo}"),
+                       *bersagli],
                       cwd=ctx.root, timeout=cfg.timeout, env=env)
             try:
                 trovati = parse_mypy(_uscita_mypy(res), ctx)

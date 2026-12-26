@@ -895,13 +895,26 @@ def cmd_finestra(args) -> int:
     return finestra.apri(attendi=args.attendi)
 
 
+def _stampa_cache_strumenti() -> None:
+    """Quanto occupano le cartelle che clippy e mypy tengono fra una scansione e l'altra (cache_strumenti)."""
+    from tcv import cache_strumenti
+    leggibile = cache_strumenti.leggibile
+    parti = [tr("{strumento} {spazio} in {n} progetti (tetto {tetto})", strumento=strumento, spazio=leggibile(peso),
+                n=n, tetto=leggibile(cache_strumenti.TETTI[strumento]))
+             for strumento, (peso, n) in cache_strumenti.occupazione().items()]
+    print(f"  {tr('cache strumenti'):<16} {', '.join(parti)}  ({tr('tcv dottore --svuota-cache le cancella')})")
+
+
 def cmd_dottore(args) -> int:
     """Diagnosi: dove stanno i file, cosa manca, se gli strumenti scaricati sono ancora quelli installati."""
     import shutil as _sh
 
-    from tcv import download, luoghi
+    from tcv import cache_strumenti, download, luoghi
     print(f"THE CODE VERIFIER {__version__} (Python {sys.version.split()[0]}, {current_os()})")
     problemi = 0
+    if args.svuota_cache:
+        print(tr("  cache strumenti  svuotata: liberati {spazio}",
+                 spazio=cache_strumenti.leggibile(cache_strumenti.svuota())))
     for nome, cartella in ((tr("cartella di TCV"), luoghi.base()), (tr("strumenti"), luoghi.strumenti()),
                            (tr("progetti"), luoghi.progetti()), ("cache", luoghi.cache())):
         try:
@@ -913,6 +926,7 @@ def cmd_dottore(args) -> int:
         except OSError as exc:
             stato, problemi = tr("NON scrivibile ({errore})", errore=exc.__class__.__name__), problemi + 1
         print(f"  {nome:<16} {cartella}  [{stato}]")
+    _stampa_cache_strumenti()
     _stampa_cartelle_vecchie()
     from tcv import claude
     stato_skill, file_skill = claude.stato_installata()
@@ -1373,6 +1387,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     dt = sub.add_parser("dottore", help=tr("controlla che TCV sia a posto: cartelle, strumenti, impronte, versione"))
     dt.add_argument("--rete", action="store_true", help=tr("controlla anche le versioni nuove (usa la rete)"))
+    dt.add_argument("--svuota-cache", action="store_true",
+                    help=tr("cancella le cartelle che clippy e mypy tengono fra una scansione e l'altra e le versioni "
+                            "dei programmi ricordate (la prossima scansione ricompila da zero)"))
     dt.set_defaults(func=cmd_dottore)
 
     fn = sub.add_parser("finestra", help=tr("apre la finestra (cruscotto, verifica, risultati, correzioni, "

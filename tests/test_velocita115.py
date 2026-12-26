@@ -406,3 +406,131 @@ def test_gli_import_python_si_ricordano_finche_il_file_non_cambia(tmp_path, monk
     monkeypatch.setenv("TCV_CACHE", "0")  # cache spenta: si rilegge tutto
     assert build_context(progetto).python_imports == {"django", "requests"} and len(letti) == 3
 
+
+# ====================================================================== 66. cartelle di lavoro di clippy e mypy
+def test_cartella_stabile_per_progetto_solo_se_fidato_e_con_la_cache(tmp_path):
+    from tcv import cache_strumenti, luoghi
+    from tcv.config import Config
+    a, b, provvisoria = tmp_path / "a", tmp_path / "b", tmp_path / "w"
+    a.mkdir()
+    b.mkdir()
+    dove, stabile = cache_strumenti.per_scansione("clippy", build_context(a), Config(), provvisoria)
+    assert stabile and luoghi.cache() in dove.parents and (dove / cache_strumenti.SEGNO).is_file()
+    assert cache_strumenti.per_scansione("clippy", build_context(a), Config(), provvisoria)[0] == dove
+    assert cache_strumenti.per_scansione("clippy", build_context(b), Config(), provvisoria)[0] != dove
+    assert cache_strumenti.per_scansione("mypy", build_context(a), Config(), provvisoria)[0] != dove
+    assert cache_strumenti.per_scansione("clippy", build_context(a), Config(untrusted=True), provvisoria) == (
+        provvisoria, False)  # un progetto non fidato non lascia niente nelle cartelle di TCV
+    assert cache_strumenti.per_scansione("clippy", build_context(a), Config(cache_enabled=False), provvisoria) == (
+        provvisoria, False)
+
+
+def _cartella_usata(cache_strumenti, strumento, nome, byte, ore_fa):
+    import os
+    import time
+    dove = cache_strumenti.radice() / strumento / nome
+    dove.mkdir(parents=True)
+    (dove / "dati.bin").write_bytes(b"x" * byte)
+    (dove / cache_strumenti.SEGNO).write_text(nome, encoding="utf-8")
+    quando = time.time() - ore_fa * 3600
+    os.utime(dove / cache_strumenti.SEGNO, (quando, quando))
+    return dove
+
+
+def test_il_tetto_cancella_le_cartelle_usate_meno_di_recente(tmp_path, monkeypatch):
+    from tcv import cache_strumenti
+    monkeypatch.setitem(cache_strumenti.TETTI, "clippy", 2500)
+    vecchia = _cartella_usata(cache_strumenti, "clippy", "vecchia", 1000, 50)
+    media = _cartella_usata(cache_strumenti, "clippy", "media", 1000, 30)
+    in_uso = _cartella_usata(cache_strumenti, "clippy", "in-uso", 1000, 1)  # usata da poco: forse c'e' una scansione
+    adesso = _cartella_usata(cache_strumenti, "clippy", "adesso", 1000, 100)  # quella appena usata: resta sempre
+    assert cache_strumenti.rispetta_tetto("clippy", tenere=adesso) == [vecchia, media]
+    assert in_uso.is_dir() and adesso.is_dir()
+    assert cache_strumenti.rispetta_tetto("clippy", tenere=adesso) == []  # sopra il tetto, ma nessuna si puo' togliere
+    assert cache_strumenti.occupazione()["clippy"][1] == 2
+
+
+def test_svuota_cancella_solo_le_cartelle_di_tcv(tmp_path):
+    from tcv import cache_strumenti, luoghi
+    _cartella_usata(cache_strumenti, "clippy", "p1", 300, 0)
+    _cartella_usata(cache_strumenti, "mypy", "p2", 200, 0)
+    estranea = cache_strumenti.radice() / "clippy" / "non-di-tcv"
+    estranea.mkdir()
+    (luoghi.cache() / "versioni.json").write_text("{}", encoding="utf-8")
+    assert cache_strumenti.svuota() >= 500
+    assert cache_strumenti.occupazione() == {"clippy": (0, 0), "mypy": (0, 0)}
+    assert estranea.is_dir() and not (luoghi.cache() / "versioni.json").exists()
+
+
+def test_clippy_usa_la_cartella_stabile_e_rispetta_il_tetto(tmp_path, monkeypatch):
+    from tcv import cache_strumenti
+    from tcv.config import Config
+    from tcv.runner import ProcResult
+    from tcv.tools import clippy
+    progetto, work = tmp_path / "p", tmp_path / "w"
+    (progetto / "src").mkdir(parents=True)
+    work.mkdir()
+    (progetto / "Cargo.toml").write_text('[package]\nname = "p"\nversion = "0.1.0"\n', encoding="utf-8")
+    (progetto / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    comandi, tetti = [], []
+    finito = '{"reason":"build-finished","success":true}\n'
+    monkeypatch.setattr(clippy, "run", lambda cmd, **k: comandi.append(cmd) or ProcResult(0, finito, ""))
+    monkeypatch.setattr(cache_strumenti, "rispetta_tetto", lambda s, tenere=None: tetti.append((s, tenere)) or [])
+    ctx = build_context(progetto)
+    clippy.Clippy().scan("cargo", ctx, Config(), work)
+    stabile = cache_strumenti.cartella("clippy", progetto)
+    assert comandi[-1][comandi[-1].index("--target-dir") + 1] == str(stabile) and tetti == [("clippy", stabile)]
+    clippy.Clippy().scan("cargo", ctx, Config(cache_enabled=False), work)
+    assert comandi[-1][comandi[-1].index("--target-dir") + 1] == str(work / "cargo-target") and len(tetti) == 1
+
+
+def test_mypy_usa_la_cartella_stabile(tmp_path, monkeypatch):
+    from tcv import cache_strumenti
+    from tcv.config import Config
+    from tcv.runner import ProcResult
+    from tcv.tools import pytypes
+    progetto, work = tmp_path / "p", tmp_path / "w"
+    progetto.mkdir()
+    work.mkdir()
+    (progetto / "a.py").write_text("x: int = 1\n", encoding="utf-8")
+    comandi = []
+    monkeypatch.setattr(pytypes, "run", lambda cmd, **k: comandi.append(cmd) or ProcResult(0, "", ""))
+    pytypes.Mypy().scan("mypy", build_context(progetto), Config(), work)
+    stabile = cache_strumenti.cartella("mypy", progetto)
+    assert comandi[-1][comandi[-1].index("--cache-dir") + 1] == str(stabile / "mypy-cache")
+
+
+def test_dottore_dice_quanto_occupano_e_svuota(tmp_path, capsys):
+    from tcv import cache_strumenti
+    _cartella_usata(cache_strumenti, "clippy", "p1", 3 * 1024 * 1024, 0)
+    main(["dottore"])
+    riga = next(r for r in capsys.readouterr().out.splitlines() if "cache strumenti" in r)
+    assert "clippy 3 MB in 1 progetti (tetto 2.0 GB)" in riga and "mypy 0 KB in 0 progetti" in riga
+    main(["dottore", "--svuota-cache"])
+    uscita = capsys.readouterr().out
+    assert "svuotata: liberati 3 MB" in uscita and cache_strumenti.occupazione()["clippy"] == (0, 0)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("cargo"), reason="Rust non installato")
+def test_clippy_vero_la_seconda_passata_riusa_la_compilazione(tmp_path):
+    import subprocess
+
+    from tcv import cache_strumenti
+    from tcv.config import Config
+    from tcv.tools import clippy
+    if subprocess.run(["cargo", "clippy", "--version"], capture_output=True).returncode != 0:
+        pytest.skip("clippy non installato")
+    progetto, work = tmp_path / "p", tmp_path / "w"
+    (progetto / "src").mkdir(parents=True)
+    work.mkdir()
+    (progetto / "Cargo.toml").write_text('[package]\nname = "p"\nversion = "0.1.0"\nedition = "2021"\n',
+                                         encoding="utf-8")
+    (progetto / "src" / "main.rs").write_text('fn main() {\n    let v: Option<u8> = None;\n    v.unwrap();\n}\n',
+                                              encoding="utf-8")
+    ctx = build_context(progetto)
+    prima, _ = clippy.Clippy().scan("cargo", ctx, Config(), work)
+    target = cache_strumenti.cartella("clippy", progetto)
+    assert any(target.iterdir()) and not (work / "cargo-target").exists()
+    dopo, _ = clippy.Clippy().scan("cargo", ctx, Config(), work)
+    assert [(f.rule_id, f.path, f.line) for f in dopo] == [(f.rule_id, f.path, f.line) for f in prima]
+    assert any(f.rule_id == "clippy::unwrap_used" for f in dopo)  # gli avvisi ripetuti da cargo, non persi

@@ -14,6 +14,7 @@ import re
 import tomllib
 from pathlib import Path, PurePosixPath
 
+from tcv import cache_strumenti
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.letture import senza_prefisso as letture_senza_prefisso
@@ -103,6 +104,20 @@ class Clippy(Tool):
         findings: list[Finding] = []
         failures: list[str] = []
         notes: list[str] = []
+        # la cartella delle compilazioni resta fra una scansione e l'altra (cache_strumenti): cargo ricompila solo
+        # cio' che e' cambiato e ripete gli avvisi gia' trovati
+        target, stabile = cache_strumenti.per_scansione("clippy", ctx, cfg, workdir / "cargo-target")
+        try:
+            self._manifest(exe, ctx, cfg, target, read, findings, failures, notes)
+        finally:
+            if stabile:
+                cache_strumenti.rispetta_tetto("clippy", tenere=target)
+        if failures and not findings:
+            raise ToolFailure("; ".join(failures + notes))
+        return findings, "; ".join(failures + notes)
+
+    def _manifest(self, exe, ctx: ProjectContext, cfg: Config, target: Path, read, findings: list[Finding],
+                  failures: list[str], notes: list[str]) -> None:
         for manifest in top_level_manifests(ctx.cargo_manifests, read):
             constraints = platform_constraints(read(manifest))
             if constraints:
@@ -114,7 +129,7 @@ class Clippy(Tool):
             try:
                 res = run([exe, "clippy", "--manifest-path", str(ctx.root / manifest),
                            "--message-format=json", "--quiet",
-                           "--target-dir", str(workdir / "cargo-target"), "--", *CRASH_ARGS],
+                           "--target-dir", str(target), "--", *CRASH_ARGS],
                           cwd=ctx.root, timeout=cfg.timeout)
             finally:
                 if not had_lock and lock.exists():
@@ -133,9 +148,6 @@ class Clippy(Tool):
                 failures.append(f"{manifest}: non compila su questa macchina: {why}{hint}")
                 continue
             findings.extend(lints)
-        if failures and not findings:
-            raise ToolFailure("; ".join(failures + notes))
-        return findings, "; ".join(failures + notes)
 
 
 def percorso_dal_crate(file_name: str | None, ctx: ProjectContext, base: str = "") -> str | None:

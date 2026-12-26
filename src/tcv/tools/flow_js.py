@@ -1165,32 +1165,52 @@ class Walker:
         if not pat or not init:
             return
         if pat[0] == "id":
-            self.checks.pop(pat[2], None)
-            if init[0] in ("bin", "log", "un", "call"):
-                found = self.guards(init, env)
-                if found[0] or found[1]:
-                    self.checks[pat[2]] = found
-        if init[0] == "call" and pat[0] == "id":
-            callee = self.callee_name(init[2], env) or ""
-            if callee.endswith("path.relative") and len(init[3]) > 1:
-                target = self.checked(init[3][1])
-                if target:
-                    self.relative[pat[2]] = target
-            if callee == "URL" and init[4] and init[3]:
-                src = self.checked(init[3][0])
-                if src:
-                    self.urls[pat[2]] = (src, None)
-        if init[0] == "call" and pat[0] == "opat" and self.callee_name(init[2], env) == "URL" and init[4] and init[3]:
+            self._track_check(pat[2], init, env)
+            if init[0] == "call":
+                self._track_call(pat[2], init, env)
+            elif init[0] == "mem":
+                self._track_url_member(pat[2], init, env)
+        elif pat[0] == "opat" and init[0] == "call":
+            self._track_url_fields(pat, init, env)
+
+    def _track_check(self, name: str, init: Node, env: Env) -> None:
+        """ok = <controllo>: poi `if (ok)` vale quanto il controllo."""
+        self.checks.pop(name, None)
+        if init[0] in ("bin", "log", "un", "call"):
+            found = self.guards(init, env)
+            if found[0] or found[1]:
+                self.checks[name] = found
+
+    def _track_call(self, name: str, init: Node, env: Env) -> None:
+        """rel = path.relative(base, x); u = new URL(x)."""
+        callee = self.callee_name(init[2], env) or ""
+        if callee.endswith("path.relative") and len(init[3]) > 1:
+            target = self.checked(init[3][1])
+            if target:
+                self.relative[name] = target
+        if callee == "URL" and init[4] and init[3]:
             src = self.checked(init[3][0])
-            for prop in pat[2]:
-                if src and prop[0] == "pp" and prop[1] and prop[3] and prop[3][0] == "id":
-                    self.urls[prop[3][2]] = (src, prop[1])
-        if init[0] == "mem" and pat[0] == "id" and init[3] and init[2] and init[2][0] == "call":
-            inner = init[2]
-            if self.callee_name(inner[2], env) == "URL" and inner[4] and inner[3]:
-                src = self.checked(inner[3][0])
-                if src:
-                    self.urls[pat[2]] = (src, init[3])
+            if src:
+                self.urls[name] = (src, None)
+
+    def _track_url_fields(self, pat: Node, init: Node, env: Env) -> None:
+        """const { hostname, protocol } = new URL(x)."""
+        if not (self.callee_name(init[2], env) == "URL" and init[4] and init[3]):
+            return
+        src = self.checked(init[3][0])
+        for prop in pat[2]:
+            if src and prop[0] == "pp" and prop[1] and prop[3] and prop[3][0] == "id":
+                self.urls[prop[3][2]] = (src, prop[1])
+
+    def _track_url_member(self, name: str, init: Node, env: Env) -> None:
+        """host = new URL(x).hostname."""
+        inner = init[2]
+        if not (init[3] and inner and inner[0] == "call"):
+            return
+        if self.callee_name(inner[2], env) == "URL" and inner[4] and inner[3]:
+            src = self.checked(inner[3][0])
+            if src:
+                self.urls[name] = (src, init[3])
 
     def assign_member(self, target: Node, v: Value, env: Env) -> None:
         _, line, obj, key, comp = target

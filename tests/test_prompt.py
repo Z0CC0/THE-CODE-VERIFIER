@@ -181,7 +181,7 @@ def test_su_cosa_e_quanti(dati):
     sicurezza = _build(dati, activity="fix", scope="security", count="all")["data"]
     assert "bbbb000000000000000b" in sicurezza["findings"] and "cccc000000000000000c" not in sicurezza["findings"]
     t = _build(dati, activity="fix", scope="security", count="5")["text"]
-    assert "Solo il gruppo «Sicurezza»" in t and "risultati.list counted=true bucket=security" in t
+    assert "Solo il gruppo «Sicurezza»" in t and "findings.list counted=true bucket=security" in t
 
 
 def test_come_e_alla_fine(dati):
@@ -191,8 +191,8 @@ def test_come_e_alla_fine(dati):
     t = _build(dati, activity="fix", mode="ask_first")["text"]
     assert "spiegami il piano (cosa cambi, dove e perché) e aspetta il mio ok" in t
     t = _build(dati, activity="fix", mode="proceed", after="recheck")["text"]
-    assert "Procedi da solo" in t and "Ricontrolla con `tcv scansioni.verifica --data" in t
-    assert "il punteggio di sicurezza non deve scendere (adesso 40/100)" in t and "risultati.list nuovi=true" in t
+    assert "Procedi da solo" in t and "Ricontrolla con `tcv scans.verify --data" in t
+    assert "il punteggio di sicurezza non deve scendere (adesso 40/100)" in t and "findings.list new=true" in t
     t = _build(dati, activity="fix", after="commit")["text"]
     assert "Fai un commit con le modifiche" in t and "niente righe Co-Authored-By" in t
     assert "Niente push se la persona non lo chiede." in t and "Niente commit ne' push" not in t
@@ -205,11 +205,11 @@ def test_come_e_alla_fine(dati):
 def test_le_richieste_nuove(dati):
     t = _build(dati, activity="results")["text"]
     assert "## I numeri" in t and "Sicurezza: " in t and "Librerie vecchie: 1" in t and "Non modificare file." in t
-    assert "TCV ne sistema" not in t or "correzioni.list" in t
+    assert "TCV ne sistema" not in t or "fixes.list" in t
     t = _build(dati, activity="start")["text"]
     assert "un piano di al massimo 5 passi" in t
     t = _build(dati, activity="recheck", scope="bugs")["text"]
-    assert "## Il controllo di prima" in t and "scansioni.list" in t and "nuovi=true counted=true bucket=bugs" in t
+    assert "## Il controllo di prima" in t and "scans.list" in t and "new=true counted=true bucket=bugs" in t
     assert "Guarda soprattutto il gruppo «Errori nel codice»." in t
     t = _build(dati, activity="security")["text"]
     assert "Cosa hanno già trovato gli strumenti" in t and "Non provare attacchi" in t
@@ -235,7 +235,7 @@ def test_fix_tetto_ordine_e_altri(dati):
     # 18 attivi di gravita' >= medium meno quello giudicato falso positivo
     assert d["findings_matching"] == 17
     assert d["findings"][0] == "0001111122223333" + "44"  # il confermato prima di tutto
-    assert "Altri 14 non sono nell'elenco" in r["text"] and "risultati.list gravita=medium" in r["text"]
+    assert "Altri 14 non sono nell'elenco" in r["text"] and "findings.list severity=medium" in r["text"]
     assert "0000111122223333" + "44" not in d["findings"]  # falso positivo escluso
     assert r["ids"] == d["findings"]
 
@@ -245,7 +245,7 @@ def test_fix_con_dati_del_risultato(dati):
     assert "[high] bandit/B608 — src/db.py:33 — id aaaa000000000000000a" in t
     assert "Percorso dei dati: src/db.py:2 → src/db.py:33" in t
     assert "Come si corregge:" in t
-    assert "scansioni.verifica --data" in t and "verdetti.aggiungi" in t
+    assert "scans.verify --data" in t and "verdicts.add" in t
 
 
 def test_segreto_solo_dove_e_regola(dati):
@@ -261,7 +261,7 @@ def test_dettaglio_con_codice_coperto(dati):
     assert ">   33  q = f'SELECT {c} FROM t'" in t
     assert TOKEN not in t  # la riga 32 accanto ha il token: coperto
     assert "1. src/db.py:2  \u27e6c = input()\u27e7" in t  # 1.1.2: i testi del progetto tra ⟦ ⟧
-    assert "risultati.spiega risultato=aaaa0000" in t
+    assert "findings.explain finding=aaaa0000" in t
 
 
 def test_i_testi_del_progetto_sono_dati_non_istruzioni(dati):
@@ -296,15 +296,15 @@ def test_review_solo_senza_verdetto(dati):
     assert "0000111122223333" + "44" not in d["findings"] and "0001111122223333" + "44" not in d["findings"]
     assert "cccc000000000000000c" in d["findings"] and "dddd000000000000000d" not in d["findings"]  # low < medium
     t = _build(dati, activity="review")["text"]
-    assert '"id": "verdetti.aggiungi"' in t and "tcv run verdetti.jsonl" in t
+    assert '"id": "verdicts.add"' in t and "tcv run verdetti.jsonl" in t
 
 
 def test_deps_raggruppa_per_pacchetto(dati):
     r = _build(dati, activity="deps")
     t = r["text"]
     assert "flask 0.12 (requirements.txt): 1 avvisi, aggiornare a 2.2.5 li chiude tutti" in t
-    assert "CVE-2023-30861" in t and "correzioni.list regole=vulnerable-dependency" in t
-    assert "correzioni.applica regole=vulnerable-dependency --data" in t and "--dry-run" in t
+    assert "CVE-2023-30861" in t and "fixes.list rules=vulnerable-dependency" in t
+    assert "fixes.apply rules=vulnerable-dependency --data" in t and "--dry-run" in t
     assert r["data"]["findings"] == ["cccc000000000000000c"]
 
 
@@ -324,7 +324,7 @@ def test_release_usa_la_soglia_del_gate(dati):
 def test_ci_setup_stato_e_comandi(dati):
     t = _build(dati, activity="ci_setup")["text"]
     assert "CI di TCV: non installata." in t and "Hook Git di TCV: non installato." in t
-    assert "ci.installa fail_on=medium --data" in t and "--dry-run" in t and "settings.installa_hook soglia=high" in t
+    assert "ci.install fail_on=medium --data" in t and "--dry-run" in t and "settings.install_hook fail_on=high" in t
 
 
 def test_question_e_handover(dati):
@@ -366,7 +366,7 @@ def test_senza_report_comincia_dalla_verifica(tmp_path):
     vuota = tmp_path / "nuovo"
     vuota.mkdir()
     r = esegui(carica(vuota), "prompt.build", {"activity": "fix"})
-    assert "Nessuna verifica ancora: comincia con `tcv scansioni.verifica --data" in r["text"]
+    assert "Nessuna verifica ancora: comincia con `tcv scans.verify --data" in r["text"]
     assert r["data"]["findings_included"] == 0
 
 
@@ -376,7 +376,7 @@ def test_progetto_dell_elenco(dati, tmp_path):
     progetti.scrivi_elenco([p])
     r = esegui(carica(tmp_path), "prompt.build", {"activity": "fix", "project": "MIO"})
     assert r["data"]["project"] == "MIO" and r["data"]["path"] == str(dati)
-    assert f"progetti.verifica progetto={p['id']} tutto=true" in r["text"]
+    assert f"projects.verify project={p['id']} all=true" in r["text"]
     # report fuori dal progetto: i dati sono nella cartella dei report di TCV
     p2 = progetti.nuovo(str(dati), nome="FUORI")
     progetti.scrivi_elenco([p2])

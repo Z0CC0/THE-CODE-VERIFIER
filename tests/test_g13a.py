@@ -538,8 +538,8 @@ def test_controllo_verdetti(servizi_finti):
 
 def test_controllo_come_comando(servizi_finti, tmp_path):
     from tcv.comandi import ErroreComando, REGISTRO, Contesto
-    c = REGISTRO["dipendenze.controlla"]
-    assert c.read and c.example == {"pacchetto": "npm:lodash@4.17.21"}
+    c = REGISTRO["dependencies.check"]
+    assert c.read and c.example == {"package": "npm:lodash@4.17.21"}
     ctx = Contesto(dati=tmp_path, stato={})
     out = c.run(ctx, {"pacchetto": "npm:buono@2.0"})
     assert out["data"]["versione"] == "2.0" and out["text"].startswith("npm:buono@2.0")
@@ -557,9 +557,9 @@ def test_controllo_osv_non_raggiunto(servizi_finti, monkeypatch):
 def test_soppressioni_aggiungi_fino_alla_correzione(tmp_path):
     from tcv.comandi import carica, commit, esegui
     ctx = carica(tmp_path)
-    esegui(ctx, "soppressioni.aggiungi", {"regola": "GHSA-x", "motivo": "nessuna correzione",
+    esegui(ctx, "suppressions.add", {"regola": "GHSA-x", "motivo": "nessuna correzione",
                                           "fino_alla_correzione": True})
-    esegui(ctx, "soppressioni.aggiungi", {"regola": "B608", "motivo": "colonne fisse"})
+    esegui(ctx, "suppressions.add", {"regola": "B608", "motivo": "colonne fisse"})
     assert commit(ctx)
     toml = (tmp_path / ".tcv.toml").read_text(encoding="utf-8")
     assert toml.splitlines().count("fino_alla_correzione = true") == 1

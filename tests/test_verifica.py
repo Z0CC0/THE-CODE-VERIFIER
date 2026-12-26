@@ -52,6 +52,6 @@ def test_claude_step_applies_verdicts(project, monkeypatch, capsys):
 
 def test_command_for_an_ai(project, capsys):
     from tcv.comandi_cli import main as comandi
-    assert comandi(["scansioni.verifica", "--data", str(project)]) == 0
+    assert comandi(["scans.verify", "--data", str(project)]) == 0
     out = capsys.readouterr().out
     assert out.startswith("verificato ") and "sicurezza=" in out and "da_guardare:" in out

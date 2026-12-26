@@ -78,16 +78,16 @@ def test_install_dice_cosa_ha_fatto(project, capsys):
     _git_repo(project)
     assert main(["hook", "install", str(project)]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("installato hook pre-commit soglia=high")
+    assert out.startswith("installato hook pre-commit fail_on=high")
     assert "Senza tcv-report/report.json" in out  # non c'e' il report: lo dice
     assert main(["hook", "install", str(project), "--fail-on", "medium"]) == 0
-    assert capsys.readouterr().out.startswith("aggiornato hook pre-commit soglia=medium")
+    assert capsys.readouterr().out.startswith("aggiornato hook pre-commit fail_on=medium")
     (project / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\necho mio\n", encoding="utf-8")
     (project / "tcv-report").mkdir()
     (project / "tcv-report" / "report.json").write_text("{}", encoding="utf-8")
     assert main(["hook", "install", str(project), "--force"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("installato hook pre-commit soglia=high al posto di quello che c'era")
+    assert out.startswith("installato hook pre-commit fail_on=high al posto di quello che c'era")
     assert "report.json" not in out  # il report c'e': niente consiglio di farlo
 
 
@@ -109,5 +109,5 @@ def test_i_file_di_stato_non_restano_fra_i_file_nuovi(project):
 
 def test_events_escluso_da_ogni_comando_in_un_repository(project):
     _git_repo(project)
-    assert main(["exec", "settings.cambia", "soglia=high", "--data", str(project)]) == 0
+    assert main(["exec", "settings.change", "soglia=high", "--data", str(project)]) == 0
     assert "events.jsonl" not in _git_status(project)

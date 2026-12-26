@@ -144,7 +144,7 @@ def test_registro_dry_run_e_script(tmp_path, capsys):
     # in uno script, un cambio di .tcv.toml dopo l'installazione non perde l'hook da scrivere
     ctx = carica(p)
     esegui(ctx, "settings.install_claude_hook", {"scope": "project"})
-    esegui(ctx, "settings.cambia", {"soglia": "high"})
+    esegui(ctx, "settings.change", {"soglia": "high"})
     assert ctx.stato["impostazioni"]["claude_hook"]["project"] is True
     commit(ctx)
     assert len(claude_hook.nostri(json.loads((p / ".claude" / "settings.local.json").read_text("utf-8")))) == 3

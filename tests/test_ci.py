@@ -31,18 +31,18 @@ def test_foreign_workflow_untouched_and_bad_threshold(tmp_path):
     ctx = carica(tmp_path)
     ctx.risolutori = Finti(tmp_path)
     with pytest.raises(ErroreComando, match="fail_on"):
-        esegui(ctx, "ci.installa", {"fail_on": "tutto"})
+        esegui(ctx, "ci.install", {"fail_on": "tutto"})
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     (tmp_path / ci.PERCORSO).write_text("name: mio\n", encoding="utf-8")
     with pytest.raises(ErroreComando, match="non e' di THE CODE VERIFIER"):
-        esegui(carica(tmp_path), "ci.installa", {})
+        esegui(carica(tmp_path), "ci.install", {})
     assert (tmp_path / ci.PERCORSO).read_text(encoding="utf-8") == "name: mio\n"
 
 
 def test_tag_when_the_sha_cannot_be_asked(tmp_path):
     ctx = carica(tmp_path)
     ctx.risolutori = type("Nessuno", (Finti,), {"sha_del_tag": lambda self, r, t: None})(tmp_path)
-    res = esegui(ctx, "ci.installa", {})
+    res = esegui(ctx, "ci.install", {})
     commit(ctx)
     assert "non trovato con git" in res["text"]
     assert f"uses: {ci.REPO}@v{__version__}" in (tmp_path / ci.PERCORSO).read_text(encoding="utf-8")

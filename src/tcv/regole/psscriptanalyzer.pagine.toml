@@ -48,6 +48,9 @@ perche = """
 L'errore sparisce senza traccia: lo script va avanti come se tutto fosse andato bene e il problema salta fuori
 piu' tardi, altrove, molto piu' difficile da capire. Per esempio un file che non si e' potuto salvare risulta
 salvato.
+Un catch vuoto scritto sulla stessa riga del try (try { ... } catch { }) e' l'idioma «prova, se no
+niente», di solito voluto: TCV lo tiene come informazione. Quelli su piu' righe di uno stesso file sono una
+voce sola, con il numero e l'elenco delle righe.
 """
 correggi = """
 Nel catch scrivere almeno un avviso con il motivo (Write-Warning o Write-Error), o rilanciare l'errore con
@@ -62,6 +65,9 @@ anything.
 perche_en = """
 The error disappears without a trace: the script carries on as if everything went fine and the problem shows up
 later, somewhere else, much harder to understand. For example a file that could not be saved looks saved.
+An empty catch written on the same line as the try (try { ... } catch { }) is the "try, otherwise nothing"
+idiom, usually intended: TCV keeps it as information. The multi-line ones in the same file are one entry, with
+the count and the list of lines.
 """
 correggi_en = """
 In the catch, at least write a warning with the reason (Write-Warning or Write-Error), or rethrow the error with
@@ -91,6 +97,8 @@ perche = """
 Una variabile globale vive in tutta la sessione di PowerShell: resta anche dopo che lo script e' finito, si
 vede da tutti gli altri script e moduli e puo' scontrarsi con una loro variabile con lo stesso nome. Il
 risultato dello script allora dipende da cosa e' girato prima nella stessa finestra.
+Spesso pero' e' voluta (una cache, uno stato condiviso fra script caricati con il dot-sourcing): TCV la tiene
+come informazione di stile, non come difetto.
 """
 correggi = """
 Usare $script: al posto di $global:: la variabile vale in tutto lo script o modulo, ma non esce da li'. Meglio
@@ -104,6 +112,8 @@ perche_en = """
 A global variable lives for the whole PowerShell session: it stays after the script ends, is visible to every other
 script and module, and can clash with one of their variables of the same name. The script's result then depends on
 what ran before in the same window.
+Often, though, it is intended (a cache, a state shared between scripts loaded by dot-sourcing): TCV keeps it as
+a style note, not as a defect.
 """
 correggi_en = """
 Use $script: instead of $global:: the variable is valid in the whole script or module but does not leak out of it.

@@ -280,7 +280,9 @@ requests==2.32.3
 [versione-recente]
 titolo = "Versione di una dipendenza pubblicata da pochi giorni"
 significa = """
-Il progetto usa una versione di un pacchetto pubblicata meno di 7 giorni fa (il dato arriva da deps.dev).
+Il progetto usa una versione di un pacchetto pubblicata meno di 7 giorni fa (il dato arriva da deps.dev). Le
+varianti per sistema e processore della stessa release (@esbuild/win32-x64, @esbuild/linux-arm64...) sono una
+voce sola, quella del pacchetto principale, con le varianti elencate in una nota.
 """
 perche = """
 Quando l'account di chi mantiene un pacchetto viene rubato, la versione malevola di solito viene scoperta e
@@ -293,7 +295,9 @@ versioni pubblicate da almeno qualche giorno (per esempio minimumReleaseAge in p
 """
 titolo_en = "Dependency version published only a few days ago"
 significa_en = """
-The project uses a version of a package published less than 7 days ago (the data comes from deps.dev).
+The project uses a version of a package published less than 7 days ago (the data comes from deps.dev). The
+per-system and per-processor variants of the same release (@esbuild/win32-x64, @esbuild/linux-arm64...) are one
+entry, the main package's, with the variants listed in a note.
 """
 perche_en = """
 When a maintainer's account is stolen, the malicious version is usually discovered and pulled within the first few

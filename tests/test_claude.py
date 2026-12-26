@@ -50,3 +50,11 @@ def test_package_data_and_frontmatter():
     modello = resources.files("tcv").joinpath("skill/SKILL.md").read_text(encoding="utf-8")
     fm = modello.split("---")[1]
     assert re.search(r"^name: the-code-verifier$", fm, re.M) and len(re.search(r"^description: (.+)$", fm, re.M)[1]) < 1024
+
+
+def test_la_skill_avvisa_del_tempo():
+    """1.1.5, punto 71: la skill non diceva che una verifica completa dura piu' dei 2 minuti del terminale di Claude
+    Code (il comando veniva fermato a meta'). Ora lo dice, con i modi giusti."""
+    testo = claude.testo(ROOT)
+    assert "2 minuti" in testo and "run_in_background" in testo and "600000" in testo
+    assert "--changed" in testo and "--files" in testo

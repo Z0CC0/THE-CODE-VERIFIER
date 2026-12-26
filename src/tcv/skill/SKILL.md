@@ -30,6 +30,12 @@ Qui sotto `tcv` sta per il comando sopra. `<progetto>` e' la cartella del proget
 tcv verifica <progetto> --no-installa
 ```
 
+**Tempo**: una verifica completa dura spesso piu' dei 2 minuti che il terminale di Claude Code da' a un comando (su un
+progetto grande anche 5-10 minuti): lanciala in background (`run_in_background`) e aspetta la notifica, oppure con un
+timeout piu' lungo (fino a 600000 ms). Per ricontrollare solo cio' che hai cambiato bastano
+`tcv scan <progetto> --changed` (le modifiche non ancora committate) o `tcv scan <progetto> --files a.py,b.py`,
+molto piu' veloci.
+
 Riferisci in poche righe: i due punteggi, quanti nuovi e risolti rispetto alla volta prima, i 3-5 problemi da
 guardare per primi (file:riga e cosa), gli strumenti utili che mancano, e il percorso di `tcv-report/report.html`.
 Se mancano strumenti utili, chiedi se installarli (`tcv setup --dry-run` mostra cosa farebbe; poi

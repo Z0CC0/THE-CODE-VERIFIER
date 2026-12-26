@@ -50,7 +50,9 @@ RIFERIMENTI = {"risultato": "risultati", "verdetto": "verdetti", "scansione": "s
                "strumento": "strumenti", "progetto": "progetti", "regola": "regole"}
 AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti", "regole")
 NON_COMANDI = [
-    (N_("installare gli strumenti di sistema"), N_("tcv setup usa winget, brew o pip e chiede conferma per ognuno")),
+    (N_("installare gli strumenti di sistema"), N_("tcv setup installa quelli che servono ai progetti seguiti (pip, npm, "
+                                                 "winget, brew o scaricati da GitHub): dice quanto pesano e chiede una "
+                                                 "volta sola")),
     (N_("guardare il report"), N_("tcv-report/report.html si apre nel browser")),
     (N_("usare la finestra"), N_("tcv finestra la apre per una persona; i suoi bottoni lanciano questi stessi comandi")),
     (N_("riverificare i file mentre cambiano"), N_("tcv scan --watch resta acceso finche' non lo si ferma con Ctrl+C")),
@@ -716,7 +718,11 @@ def _progetti_elenco(ctx, p):
     from tcv import progetti
     righe = sorted((_con_riassunto(pr) for pr in ctx.lista("progetti")),
                    key=lambda r: (*progetti.ordine(r), r["nome"].lower()))
-    return _lista(righe, CAMPI_PROGETTI)
+    out = _lista(righe, CAMPI_PROGETTI)
+    for voce, r in zip(out["data"], righe):  # gli strumenti che mancano e tcv setup installa da solo
+        voce["installabili"] = list(r.get("installabili") or [])
+        voce["installa"] = "tcv setup --progetti" if voce["installabili"] else None
+    return out
 
 
 CAMPI_CONDIVISI = ["chiave", "strumento", "regola", "progetto", "file", "motivo", "data"]
@@ -797,18 +803,33 @@ def _progetti_verifica(ctx, p):
     ctx.file_nuovi.append(scrivi)
     parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else tr("errore")) for pr, r, _ in fatti]
     errori = [f"{pr['nome']}: {e}" for pr, _, e in fatti if e]
+    installabili = _installabili_verificati([r for _, r, _ in fatti if r is not None])
     testo = tr("verificati {v} progetti ",
                v=sum(1 for _, r, _ in fatti if r is not None)) + (" ".join(parti) or tr("niente"))
     if saltati:
         testo += f" invariati={','.join(saltati)}"
+    if installabili:
+        testo += f" mancano={','.join(installabili)} (tcv setup --progetti)"
     return {"text": testo + (f" errori={len(errori)}" if errori else ""), "ids": [pr["id"] for pr, _, _ in fatti],
             "data": {"progetti": [{"id": pr["id"], "nome": pr["nome"],
                                    "sicurezza": r.scores.security if r is not None else None,
                                    "difetti": r.scores.quality if r is not None else None, "errore": e}
                                   for pr, r, e in fatti],
                      "invariati": saltati,
+                     "installabili": installabili,
+                     "installa": "tcv setup --progetti" if installabili else None,
                      "cruscotto": str(progetti.cartella() / "cruscotto.html"),
                      **esporta.dati_riepilogo()}}
+
+
+def _installabili_verificati(risultati: list) -> list[str]:
+    """Gli strumenti mancanti nelle verifiche appena fatte che tcv setup installa da solo su questo computer."""
+    from tcv import setup
+    from tcv.models import ToolState
+    mancanti: list[str] = []
+    for r in risultati:
+        mancanti += [t.name for t in r.runs if t.state is ToolState.MISSING and t.name not in mancanti]
+    return setup.come_installare(mancanti)[0] if mancanti else []
 
 
 def _progetti_cruscotto(ctx, p):
@@ -2418,7 +2439,10 @@ definisci("verdetti.condivisi", summary=N_("i falsi positivi imparati da tutti i
 definisci("progetti.list", summary=N_("i progetti seguiti da TCV, dal piu' a rischio, con l'ultima verifica"),
           params={}, example={}, run=_progetti_elenco, read=True, fields=CAMPI_PROGETTI,
           notes=N_("L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "
-                  "gravi = problemi di sicurezza critical o high attivi."))
+                  "gravi = problemi di sicurezza critical o high attivi. installabili = gli strumenti che "
+                  "mancano al progetto e che tcv setup installa da solo; installa = il comando (tcv setup "
+                  "--progetti: quelli di tutti i progetti, con i MB e una domanda sola; chiedere prima alla "
+                  "persona)."))
 definisci("progetti.read", summary=N_("un progetto: dove sta e i numeri della sua ultima verifica"),
           params={"progetto": _ref("progetto", N_("id, nome o inizio dell'id"))},
           example={"progetto": "THE-QUANT"}, run=_progetti_leggi, read=True,
@@ -2447,7 +2471,8 @@ definisci("progetti.verifica", summary=N_("verifica tutti i progetti (o uno) e a
                   "meno di 20 ore): tutto=true per rifarli. "
                   "Per ogni progetto: aggiorna il clone se e' su GitHub, analizza confrontando con la volta prima, "
                   "scrive il suo tcv-report/ e lo storico, poi il cruscotto. Lancia gli strumenti: puo' durare "
-                  "minuti per progetto. Il cruscotto: dati.cruscotto."))
+                  "minuti per progetto. Il cruscotto: dati.cruscotto. dati.installabili = gli strumenti mancanti "
+                  "che tcv setup installa da solo, dati.installa il comando (chiedere prima alla persona)."))
 definisci("progetti.cruscotto", summary=N_("riscrive il cruscotto HTML dei progetti dai report che ci sono, senza analizzare"),
           params={}, example={}, run=_progetti_cruscotto)
 definisci("settings.read", summary=N_("le impostazioni del progetto (.tcv.toml) e lo stato dell'hook Git"),

@@ -331,6 +331,18 @@ def _carte(righe: dict[str, dict], cambi: dict) -> str:
     return "\n".join(f' <div class="carta"><span>{tr(nome)}</span><b>{valore}</b></div>' for nome, valore in carte)
 
 
+def _da_installare(righe: dict[str, dict]) -> str:
+    """Gli strumenti che mancano ai progetti e che tcv setup installa da solo: una riga con il comando, solo se
+    ce ne sono (senza, un punteggio alto vale meno: lychee mancante = documenti non controllati)."""
+    from tcv.setup import installabili_dei_progetti
+    nomi = installabili_dei_progetti(righe.values())
+    if not nomi:
+        return ""
+    return ("<p>" + tr("Mancano strumenti che servono ai progetti: {nomi}. Li installa, dicendo quanto pesano e "
+                       "chiedendo una volta sola:", nomi=escape(", ".join(nomi)))
+            + " <code>tcv setup --progetti</code></p>")
+
+
 def _js(testo: str) -> str:
     """Un testo come stringa JavaScript tra apici singoli (per lo script della pagina)."""
     return "'" + testo.replace("\\", "\\\\").replace("'", "\\'") + "'"
@@ -438,6 +450,7 @@ border-radius:6px;padding:6px 10px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,
 <div class="carte">
 {_carte(righe, cambi)}
 </div>
+{_da_installare(righe)}
 <div class="filtri" role="search">
  <input type="search" id="cerca" placeholder="{T['cerca']}" aria-label="{T['cerca']}">
  <label>{T['famiglia']} <select id="famiglia"><option value="">{T['tutte']}</option>{opzioni_fam}</select></label>

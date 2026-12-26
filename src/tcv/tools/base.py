@@ -156,7 +156,8 @@ class Tool(ABC):
     # `tcv setup` completes the tool (see da_completare) even without --only: what is missing removes checks.
     completa_sempre: bool = False
     # Ha senso solo su tutto il progetto (tipi, codice morto, doppioni, la guida del programma): nelle scansioni
-    # parziali (--files, --changed, --staged) non gira, salvo che sia chiesto per nome (--only).
+    # parziali (--files, --changed, --staged) non gira, salvo che sia chiesto per nome (--only) o obbligatorio
+    # ([gate] require).
     solo_progetto_intero: bool = False
     # La versione detta dal programma si puo' ricordare fra una scansione e l'altra (versione_ricordata): no per i
     # lanciatori che restano uguali quando cambia il programma vero (cargo di rustup, dotnet).
@@ -243,7 +244,8 @@ class Tool(ABC):
             if ctx.changed is not None and reason and "cambiat" not in reason and "changed" not in reason:
                 reason += tr(" tra i file cambiati")
             return ToolRun(self.name, ToolState.SKIPPED, reason)
-        if ctx.changed is not None and self.solo_progetto_intero and self.name not in (cfg.richiesti or ()):
+        if (ctx.changed is not None and self.solo_progetto_intero
+                and self.name not in {*(cfg.richiesti or ()), *(cfg.gate_require or ())}):  # chiesto o obbligatorio
             return ToolRun(self.name, ToolState.SKIPPED,
                            tr("ha senso solo su tutto il progetto: nelle scansioni parziali gira solo se chiesto per "
                               "nome (--only {nome})", nome=self.name))

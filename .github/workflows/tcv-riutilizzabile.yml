@@ -45,7 +45,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # la stessa versione di questo file: il tag lo aggiorna scripts/bump_version.py a ogni versione
-      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.2 # tcv: ignore[unpinned-action] stesso repository, tag della stessa versione di questo file
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.3 # tcv: ignore[unpinned-action] stesso repository, tag della stessa versione di questo file
         with:
           path: ${{ inputs.path }}
           fail-on: ${{ inputs.fail-on }}

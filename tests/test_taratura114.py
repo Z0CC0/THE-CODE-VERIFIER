@@ -140,8 +140,8 @@ def test_jscpd_non_legge_csv_txt_md(ctx, monkeypatch):
     assert {"**/*.csv", "**/*.txt", "**/*.md", "**/*.json"} <= set(ignora) and "**/*.py" not in ignora
 
 
-def test_jscpd_vero_salta_i_dati(tmp_path):
-    """Con jscpd installato (TCV_TOOLS_DIR della CI o di chi sviluppa): un csv copiato non conta, un .py si'."""
+def test_jscpd_vero_salta_i_dati(tmp_path, strumenti_veri):
+    """Con jscpd installato (anche nella cartella degli strumenti di TCV): un csv copiato non conta, un .py si'."""
     import pytest
     from tcv.config import Config
     from tcv.tools.jscpd import Jscpd
@@ -316,7 +316,7 @@ def test_sc1017_una_voce_per_file_e_low_se_git_ha_lf(tmp_path):
         assert cr[rel].message.startswith("3 righe finiscono con CR (il fine riga di Windows), dalla riga 1")
 
 
-def test_sc1017_shellcheck_vero(tmp_path):
+def test_sc1017_shellcheck_vero(tmp_path, strumenti_veri):
     """Con shellcheck installato: dalla scansione vera una voce per file, non una per riga."""
     import pytest
     from tcv.config import Config

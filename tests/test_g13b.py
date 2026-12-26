@@ -971,7 +971,7 @@ def _leggi_alberi(cartella: Path, sorgenti: dict[str, str]) -> dict[str, dict]:
     return {d["p"]: d for d in map(json.loads, uscita.read_text(encoding="utf-8").splitlines())}
 
 
-def test_flow_js_alberi_g13b_come_il_lettore(tmp_path):
+def test_flow_js_alberi_g13b_come_il_lettore(tmp_path, strumenti_veri):
     """Con @babel/parser installato: gli alberi salvati sono quelli che il lettore scrive oggi."""
     import pytest
 

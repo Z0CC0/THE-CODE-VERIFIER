@@ -1,7 +1,8 @@
 """Every external scanner, for real, on a tiny project with a known defect.
 
-Skipped when the tool is not installed. The "Strumenti reali" workflow installs
-them all on GitHub's machines and sets TCV_REAL_TOOLS to the list that must be
+Skipped when the tool is not installed. The tools are looked for on PATH and, read-only, in TCV's own tools folder
+(fixture strumenti_veri: TCV_TOOLS_DIR if set, otherwise the person's): nothing a test writes ends up there. The
+"Strumenti reali" workflow installs them all on GitHub's machines and sets TCV_REAL_TOOLS to the list that must be
 present: there, a missing tool is a failure.
 """
 
@@ -19,6 +20,7 @@ from tcv.engine import scan
 from tcv.models import ToolState
 from tcv.tools import all_tools
 
+pytestmark = pytest.mark.usefixtures("strumenti_veri")
 REQUIRED = {t for t in os.environ.get("TCV_REAL_TOOLS", "").split(",") if t}
 TOOLS = {t.name: t for t in all_tools()}
 # Built at run time so that no scanner (or GitHub) sees a token in this file.

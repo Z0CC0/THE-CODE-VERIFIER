@@ -354,6 +354,141 @@ def explain_known_patterns(findings: list[Finding], ctx: ProjectContext) -> None
         elif rule in _PASS_RULES and f.severity.rank > Severity.INFO.rank and _commented_except(ctx, f):
             f.downgrade(M_("errore ignorato di proposito, con il motivo scritto accanto"),
                         steps=f.severity.rank - Severity.INFO.rank)
+        elif rule == "B604" and (chi := _shell_senza_processi(ctx, f)):
+            f.suppress(M_("shell= e' un argomento di {funzione} ({dove}), una funzione del progetto che non avvia "
+                          "processi: nessuna shell parte", funzione=chi[0], dove=chi[1]))
+
+
+# ------------------------------------------------------------------ B604: shell= a una funzione qualunque
+# Chiamate che avviano un processo (nome pieno, risolti gli import). Un metodo con uno di questi nomi su un oggetto
+# che non si conosce conta lo stesso.
+_AVVIANO = re.compile(r"^(?:subprocess\.|asyncio\.create_subprocess_|os\.(?:system|popen|startfile|exec\w*|spawn\w*|"
+                      r"posix_spawn\w*)$|pexpect\.|pty\.spawn$|sh\.|plumbum\.|invoke\.|fabric\.|commands\.)")
+_METODI_CHE_AVVIANO = {"Popen", "check_output", "check_call", "getoutput", "getstatusoutput", "create_subprocess_exec",
+                       "create_subprocess_shell", "system", "popen", "spawn", "startfile"}
+
+
+def _shell_senza_processi(ctx: ProjectContext, f: Finding) -> tuple[str, str] | None:
+    """(funzione, file:riga) se la chiamata con shell= sulla riga del risultato va a una funzione del progetto che non
+    avvia processi, ne' da sola ne' con le funzioni del progetto che chiama (fino a otto passi), e non passa shell= a
+    funzioni che non si trovano. Altrimenti None: chi avvia processi, un metodo, una libreria esterna restano."""
+    import ast
+    if not f.path or not f.line or not f.path.endswith((".py", ".pyw")):
+        return None
+    moduli = _ModuliPy(ctx)
+    albero = moduli.albero(f.path)
+    if albero is None:
+        return None
+    chiamate = [c for c in ast.walk(albero) if isinstance(c, ast.Call) and any(k.arg == "shell" for k in c.keywords)
+                and c.lineno <= f.line <= (c.end_lineno or c.lineno)]
+    if not chiamate:
+        return None
+    chiamata = min(chiamate, key=lambda c: (c.end_lineno or c.lineno) - c.lineno)
+    if not isinstance(chiamata.func, ast.Name):
+        return None
+    trovata = moduli.definizione(f.path, chiamata.func.id)
+    if trovata is None or moduli.avvia(*trovata, profondita=8):
+        return None
+    rel, funzione = trovata
+    return chiamata.func.id, f"{rel}:{funzione.lineno}"
+
+
+class _ModuliPy:
+    """Gli alberi dei file Python del progetto e dove sono definite le funzioni, per seguire le chiamate."""
+
+    def __init__(self, ctx: ProjectContext):
+        self.ctx = ctx
+        self._alberi: dict[str, object] = {}
+        self._avvia: dict[tuple[str, int], bool] = {}
+
+    def albero(self, rel: str):
+        import ast
+        if rel not in self._alberi:
+            try:
+                self._alberi[rel] = ast.parse((self.ctx.root / rel).read_text(encoding="utf-8", errors="replace"))
+            except (OSError, SyntaxError, ValueError):
+                self._alberi[rel] = None
+        return self._alberi[rel]
+
+    def _file_del_modulo(self, rel: str, modulo: str, livello: int) -> str | None:
+        from pathlib import PurePosixPath
+        if livello:
+            base = list(PurePosixPath(rel).parent.parts)
+            base = base[:len(base) - (livello - 1)] if livello > 1 else base
+            parti = [*base, *(modulo.split(".") if modulo else [])]
+        else:
+            parti = modulo.split(".")
+        for radice in ("", "src/"):
+            for candidato in (radice + "/".join(parti) + ".py", radice + "/".join(parti) + "/__init__.py"):
+                if (self.ctx.root / candidato).is_file():
+                    return candidato
+        return None
+
+    def definizione(self, rel: str, nome: str):
+        """(file, FunctionDef) della funzione `nome` usata in `rel`: definita li' o importata da un file del progetto."""
+        import ast
+        albero = self.albero(rel)
+        if albero is None:
+            return None
+        for nodo in albero.body:
+            if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)) and nodo.name == nome:
+                return rel, nodo
+            if isinstance(nodo, ast.ImportFrom):
+                for a in nodo.names:
+                    if (a.asname or a.name) == nome:
+                        altro = self._file_del_modulo(rel, nodo.module or "", nodo.level)
+                        return self.definizione(altro, a.name) if altro and altro != rel else None
+        return None
+
+    def _nome_pieno(self, rel: str, nodo) -> str:
+        import ast
+        parti = []
+        while isinstance(nodo, ast.Attribute):
+            parti.append(nodo.attr)
+            nodo = nodo.value
+        if not isinstance(nodo, ast.Name):
+            return ""
+        testa = nodo.id
+        albero = self.albero(rel)
+        for imp in (albero.body if albero is not None else []):
+            if isinstance(imp, ast.Import):
+                for a in imp.names:
+                    if (a.asname or a.name.split(".")[0]) == nodo.id:
+                        testa = a.name if a.asname else a.name.split(".")[0]
+            elif isinstance(imp, ast.ImportFrom) and not imp.level:
+                for a in imp.names:
+                    if (a.asname or a.name) == nodo.id:
+                        testa = f"{imp.module}.{a.name}"
+        return ".".join([testa, *reversed(parti)])
+
+    def avvia(self, rel: str, funzione, profondita: int) -> bool:
+        """La funzione avvia (o puo' avviare) un processo: chiama subprocess, os.system e simili, una funzione del
+        progetto che lo fa, o passa shell= a una funzione che non si trova. Oltre `profondita` passi: si'."""
+        chiave = (rel, funzione.lineno)
+        if chiave not in self._avvia:
+            self._avvia[chiave] = False  # una funzione che richiama se stessa non avvia nulla per questo
+            self._avvia[chiave] = profondita < 0 or self._avvia_corpo(rel, funzione, profondita)
+        return self._avvia[chiave]
+
+    def _avvia_corpo(self, rel: str, funzione, profondita: int) -> bool:
+        import ast
+        for nodo in ast.walk(funzione):
+            if not isinstance(nodo, ast.Call):
+                continue
+            nome = self._nome_pieno(rel, nodo.func)
+            ultimo = nome.rsplit(".", 1)[-1]
+            if _AVVIANO.match(nome) or (isinstance(nodo.func, ast.Attribute) and ultimo in _METODI_CHE_AVVIANO):
+                return True
+            passa_shell = any(k.arg == "shell" or k.arg is None for k in nodo.keywords)
+            if isinstance(nodo.func, ast.Name):
+                trovata = self.definizione(rel, nodo.func.id)
+                if trovata is not None:
+                    if trovata[1] is not funzione and self.avvia(*trovata, profondita - 1):
+                        return True
+                    continue
+            if any(k.arg == "shell" for k in nodo.keywords) or (passa_shell and isinstance(nodo.func, ast.Name)):
+                return True  # shell= (o **opzioni) a una funzione che non si trova
+        return False
 
 
 def _usa_mypy(ctx: ProjectContext) -> bool:

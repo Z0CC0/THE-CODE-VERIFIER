@@ -1858,7 +1858,7 @@ def _ci_dependabot(ctx, p):
     from tcv import ci
     from tcv.context import build_context
     path = ctx.dati / ci.DEPENDABOT
-    if path.is_file() and ci.SEGNO_DEPENDABOT not in path.read_text(encoding="utf-8", errors="replace"):
+    if path.is_file() and not ci.segno_in(path.read_text(encoding="utf-8", errors="replace"), ci.SEGNO_DEPENDABOT):
         raise CommandError(tr("ci.dependabot: {dependabot} esiste e non e' di THE CODE VERIFIER: non lo tocco",
                                dependabot=ci.DEPENDABOT))
     voci = ci.ecosistemi(build_context(ctx.dati).files)

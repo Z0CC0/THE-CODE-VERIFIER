@@ -425,3 +425,50 @@ def test_76_ogni_riga_tradotta_e_ancora_in_un_esempio():
     assert len(pagine.esempi_en()) > 150
     vecchie = [k for k in pagine.esempi_en() if k not in nelle_pagine]
     assert not vecchie, vecchie[:10]
+
+
+# 77. i file che TCV scrive nei progetti (tcv.yml, dependabot.yml, le righe aggiunte dalle correzioni) nella lingua
+# in uso; il segno di TCV si riconosce nelle due lingue
+def _commenti_yaml(testo: str) -> list[str]:
+    from tcv import pagine
+    return [riga[a:b] for riga in testo.splitlines() for a, b in pagine.commenti(riga, "yaml")]
+
+
+def test_77_tcv_yml_e_dependabot_in_inglese(tmp_path):
+    from tcv import __version__, ci, lingua
+    lingua.imposta("en")
+    for scritto in (ci.testo("a" * 40), ci.testo_riutilizzabile("a" * 40, "high")):
+        assert scritto.startswith(f"# Written by THE CODE VERIFIER (tcv ci installa) {__version__}")
+        restano = [c for c in _commenti_yaml(scritto) if _italiano(c)]
+        assert not restano, restano
+    assert "every Monday: the whole project" in ci.testo(None)
+    dependabot = ci.testo_dependabot([("pip", "/"), ("npm", "/web")])
+    assert dependabot.startswith(f"# Written by THE CODE VERIFIER (tcv ci dependabot) {__version__}.\n# Every week")
+    assert "minor-updates:" in dependabot and not [c for c in _commenti_yaml(dependabot) if _italiano(c)]
+    ci.scrivi(tmp_path, ci.testo_riutilizzabile(None))
+    lingua.imposta(None)
+    # scritto in inglese, riletto in italiano: e' di TCV e aggiornato (anche il riutilizzabile)
+    stato = ci.stato(tmp_path)
+    assert stato["di_tcv"] and stato["versione"] == __version__ and stato["aggiornato"]
+    ci.controlla(tmp_path, "")  # si puo' riscrivere
+    assert ci.testo("a" * 40).startswith(f"# Scritto da THE CODE VERIFIER (tcv ci installa) {__version__}.\n")
+    assert ci.segno_in(dependabot, ci.SEGNO_DEPENDABOT)
+
+
+def test_77_righe_aggiunte_dalle_correzioni_in_inglese(tmp_path):
+    from tcv import correzioni, lingua
+    for rel, testo in {"pnpm-lock.yaml": "", "pnpm-workspace.yaml": "packages:\n  - app\n",
+                       "bun.lock": "", ".gitignore": "dist/\n", ".env": "TOKEN=abc\n"}.items():
+        (tmp_path / rel).write_text(testo, encoding="utf-8")
+    for codice, attese in (("en", ("minimumReleaseAge: 10080  # minutes: 7 days", "# seconds: 7 days")),
+                           ("it", ("minimumReleaseAge: 10080  # minuti: 7 giorni", "# secondi: 7 giorni"))):
+        lingua.imposta(codice)
+        cs, _ = correzioni.proponi(tmp_path, regole={"dipendenze-senza-attesa"})
+        nuovi = correzioni.testi_nuovi(tmp_path, cs)
+        assert attese[0] in nuovi["pnpm-workspace.yaml"] and attese[1] in nuovi["bunfig.toml"], nuovi
+    lingua.imposta("en")
+    from tcv.correzioni import Correzione
+    from tcv.correzioni_codice import sensibili
+    gitignore = sensibili(tmp_path, [".env"], Correzione, [])[0]
+    assert gitignore.file == ".gitignore" and "# files with secrets (tcv fix --only file-sensibili)" in gitignore.dopo
+    lingua.imposta(None)

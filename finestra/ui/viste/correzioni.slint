@@ -31,8 +31,11 @@ export component VistaCorrezioni inherits Rectangle {
                         premuto => { Stato.vai("controlla"); }
                     }
                 }
+                // nella vista semplice senza sigle; l'esperta dice i nomi tecnici
                 Text {
-                    text: @tr("Sono: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).");
+                    text: Stato.esperta
+                        ? @tr("Sono: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).")
+                        : @tr("Sono modifiche piccole e sicure: fissano le versioni esatte delle librerie, delle immagini Docker e delle azioni di GitHub, aggiornano le librerie con falle note senza cambiare versione principale e sistemano alcune righe di codice. Per cercarle TCV chiede a GitHub, a Docker Hub e agli elenchi delle falle note.");
                     color: Tema.testo-spento;
                     font-size: 12px;
                     wrap: word-wrap;
@@ -58,8 +61,15 @@ export component VistaCorrezioni inherits Rectangle {
                         premuto => { StatoCorrezioni.tutte(StatoCorrezioni.scelte != StatoCorrezioni.correzioni.length); }
                     }
                 }
+                // cosa sono quelle trovate, tutti i tipi; e perche' possono essere piu' dei problemi contati
+                if StatoCorrezioni.cercate && StatoCorrezioni.correzioni.length > 0 && StatoCorrezioni.trovate != "": Text {
+                    text: StatoCorrezioni.trovate;
+                    color: Tema.grigio-c7;
+                    font-size: 12.5px;
+                    wrap: word-wrap;
+                }
                 if root.clone && StatoCorrezioni.correzioni.length > 0: Text {
-                    text: @tr("Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni verifica: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes).");
+                    text: @tr("Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni controllo: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes).");
                     color: Tema.giallo; font-size: 12.5px; wrap: word-wrap;
                 }
                 if StatoCorrezioni.esito != "": Rectangle {
@@ -116,7 +126,7 @@ export component VistaCorrezioni inherits Rectangle {
                                     HorizontalLayout {
                                         spacing: 10px;
                                         Text { text: c.dove; color: Tema.testo; font-family: Tema.mono; font-size: 12px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
-                                        VerticalLayout { alignment: center; Pastiglia { testo: c.regola; colore: Tema.testo-fioco; } }
+                                        VerticalLayout { alignment: center; Pastiglia { testo: Stato.esperta ? c.regola : c.tipo; colore: Tema.testo-fioco; } }
                                     }
                                     if c.prima != "": Text { text: "− " + c.prima; color: Tema.rosso-errore; font-family: Tema.mono; font-size: 11.5px; overflow: elide; }
                                     Text { text: "+ " + c.dopo; color: Tema.verde; font-family: Tema.mono; font-size: 11.5px; overflow: elide; }

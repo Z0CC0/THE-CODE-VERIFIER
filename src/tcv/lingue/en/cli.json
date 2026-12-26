@@ -254,7 +254,7 @@
   "controlla che TCV sia a posto: cartelle, strumenti, impronte, versione": "check that TCV is in order: folders, tools, checksums, version",
   "controlla anche le versioni nuove (usa la rete)": "also check for new versions (uses the network)",
   "cancella le cartelle che clippy e mypy tengono fra una scansione e l'altra e le versioni dei programmi ricordate (la prossima scansione ricompila da zero)": "delete the folders clippy and mypy keep between scans and the remembered program versions (the next scan compiles from scratch)",
-  "apre la finestra (cruscotto, verifica, risultati, correzioni, impostazioni): fa gli stessi comandi del terminale": "open the window (dashboard, check, findings, fixes, settings): it runs the same commands as the terminal",
+  "apre la finestra (Controlla, Problemi, Prompt, correzioni automatiche, impostazioni): fa gli stessi comandi del terminale": "open the window (Check, Problems, Prompt, automatic fixes, settings): it runs the same commands as the terminal",
   "mette \"THE CODE VERIFIER\" nel menu Start di Windows (un collegamento alla finestra)": "put \"THE CODE VERIFIER\" in the Windows Start menu (a shortcut to the window)",
   "resta in attesa finche' la finestra non si chiude": "wait until the window is closed",
   "grafico dell'andamento delle scansioni registrate": "chart of the recorded scans over time",

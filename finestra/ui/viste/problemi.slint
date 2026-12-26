@@ -5,7 +5,7 @@
 // strumento, il percorso dei dati e il verdetto (`verdicts.add`, `verdicts.delete`).
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
-import { Stato, StatoRisultati, Risultato } from "../stato.slint";
+import { Stato, StatoRisultati, StatoControlla, Risultato } from "../stato.slint";
 import { Testata, Corpo, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto } from "../comuni.slint";
 import { MenuReport } from "../report.slint";
 
@@ -101,7 +101,7 @@ export component VistaProblemi inherits Rectangle {
             } }
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
-                voci: [@tr("TUTTE"), "CRITICAL", "HIGH", "MEDIUM", "LOW"];
+                voci: [@tr("TUTTE"), Parole.gravita("critical"), Parole.gravita("high"), Parole.gravita("medium"), Parole.gravita("low")];
                 scelta: StatoRisultati.gravita;
                 scelta-cambiata(i) => { StatoRisultati.gravita = i; StatoRisultati.filtri-cambiati(); }
             } }
@@ -116,9 +116,24 @@ export component VistaProblemi inherits Rectangle {
                 piccolo: true;
                 testo: @tr("NUOVI");
                 attivo: StatoRisultati.nuovi;
-                detto: @tr("Solo i nuovi rispetto alla verifica di prima");
+                detto: @tr("Solo i nuovi rispetto al controllo di prima");
                 premuto => { StatoRisultati.nuovi = !StatoRisultati.nuovi; StatoRisultati.filtri-cambiati(); }
             } }
+        }
+        // la lista esperta di TUTTI ha anche chi non conta nei numeri: quanti e perche' (gli stessi della scheda)
+        if Stato.esperta && root.con-progetto && StatoRisultati.filtro == 0 && StatoRisultati.stato == 0 && StatoControlla.scomposizione != "": HorizontalLayout {
+            height: 26px;
+            padding-left: 24px;
+            padding-right: 24px;
+            Text {
+                text: StatoControlla.scomposizione;
+                color: Tema.testo-fioco;
+                font-family: Tema.mono;
+                font-size: 11.5px;
+                font-weight: 600;
+                vertical-alignment: top;
+                overflow: elide;
+            }
         }
         Rectangle {
             height: 1px;
@@ -143,7 +158,13 @@ export component VistaProblemi inherits Rectangle {
                     x: 24px;
                     y: 20px;
                     width: parent.width - 48px;
-                    text: root.con-progetto ? @tr("Nessun problema qui (o il progetto non è ancora stato controllato).") : @tr("Scegli un progetto in Controlla.");
+                    text: !root.con-progetto ? @tr("Scegli un progetto in Controlla.")
+                        : StatoControlla.stato == "never" ? @tr("Questo progetto non è ancora stato controllato: vai in Controlla e premi CONTROLLA.")
+                        : StatoControlla.stato == "unreadable" ? @tr("Il report di questo progetto è rovinato: vai in Controlla e premi CONTROLLA per rifarlo.")
+                        : Stato.esperta && (StatoRisultati.stato != 0 || StatoRisultati.gravita != 0 || StatoRisultati.da-rivedere || StatoRisultati.nuovi)
+                            ? @tr("Nessun problema con questi filtri.")
+                        : StatoRisultati.filtro > 0 ? @tr("Nessun problema in questo gruppo.")
+                        : @tr("Nessun problema da sistemare: TCV non ha trovato niente che conti.");
                     color: Tema.testo-fioco;
                     font-size: 13px;
                     wrap: word-wrap;
@@ -219,6 +240,10 @@ export component VistaProblemi inherits Rectangle {
                                 if StatoRisultati.s-come != "": Parte { titolo: @tr("COME SI CORREGGE"); testo: StatoRisultati.s-come; }
                                 if StatoRisultati.s-sbagliato != "": Parte { titolo: @tr("ESEMPIO SBAGLIATO"); testo: StatoRisultati.s-sbagliato; codice: true; }
                                 if StatoRisultati.s-corretto != "": Parte { titolo: @tr("ESEMPIO CORRETTO"); testo: StatoRisultati.s-corretto; codice: true; }
+                                if Stato.esperta && StatoRisultati.s-strumento != "" && StatoRisultati.s-strumento != StatoRisultati.s-cosa: Parte {
+                                    titolo: @tr("MESSAGGIO ORIGINALE DELLO STRUMENTO");
+                                    testo: StatoRisultati.s-strumento;
+                                }
                             }
                         }
 
@@ -299,7 +324,7 @@ export component VistaProblemi inherits Rectangle {
                                     spacing: 10px;
                                     alignment: start;
                                     Bottone { testo: @tr("CONFERMATO"); spento: StatoRisultati.lavora; detto: @tr("È un problema vero"); premuto => { StatoRisultati.giudica("confirmed"); } }
-                                    Bottone { testo: @tr("FALSO POSITIVO"); secondario: true; spento: StatoRisultati.lavora; detto: @tr("Non è un problema: dalla prossima verifica è nascosto, con il motivo nel report"); premuto => { StatoRisultati.giudica("false_positive"); } }
+                                    Bottone { testo: @tr("FALSO POSITIVO"); secondario: true; spento: StatoRisultati.lavora; detto: @tr("Non è un problema: dal prossimo controllo è nascosto, con il motivo nel report"); premuto => { StatoRisultati.giudica("false_positive"); } }
                                     Bottone { testo: @tr("INCERTO"); secondario: true; spento: StatoRisultati.lavora; premuto => { StatoRisultati.giudica("uncertain"); } }
                                     if StatoRisultati.verdetto != "": Bottone { testo: @tr("TOGLI IL VERDETTO"); secondario: true; spento: StatoRisultati.lavora; premuto => { StatoRisultati.chiede-togli = true; } }
                                 }

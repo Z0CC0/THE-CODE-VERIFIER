@@ -95,7 +95,7 @@ def test_il_controllo_dei_percorsi():
 @pytest.fixture(scope="module")
 def risposte(tmp_path_factory):
     """Le risposte vere di ogni comando di chiavi.json, su un progetto di prova controllato due volte, con un
-    verdetto e una correzione da proporre."""
+    verdetto e una correzione da proporre; e un secondo progetto, non fidato, col report rovinato."""
     base = tmp_path_factory.mktemp("chiavi")
     casa, neutra, progetto = base / "casa", base / "neutra", base / "piccolo"
     for c in (casa / "progetti", neutra, progetto):
@@ -136,6 +136,15 @@ def risposte(tmp_path_factory):
     con_scelte = next(a["id"] for a in r["prompt.list"] if {f["name"] for f in a.get("fields", [])} >= {"scope", "count"})
     r["prompt.build"] = t.leggi([("prompt.build", {"activity": con_scelte, "project": pid})], progetti)[0]["data"]
     r["report.write"] = t.esegui("report.write", {"project": pid, "formats": "txt,pdf"}, progetti)["data"]
+    # il report rovinato (report_unreadable): un secondo progetto, non fidato, controllato e poi col report.json rotto
+    altro = base / "rovinato"
+    altro.mkdir()
+    (altro / "main.py").write_text("print(eval(input()))\n", encoding="utf-8")
+    rid = t.esegui("projects.add", {"source": str(altro), "untrusted": True}, progetti)["data"]["id"]
+    t.esegui("projects.verify", {"project": rid, "all": True}, progetti)
+    dati_rovinato = Path(t.leggi([("projects.read", {"project": rid})], progetti)[0]["data"]["data_folder"])
+    (dati_rovinato / "tcv-report" / "report.json").write_text("{rovinato", encoding="utf-8")
+    r["projects.read (report rovinato)"] = t.leggi([("projects.read", {"project": rid})], progetti)[0]["data"]
     # la busta: data e text di ogni risposta, ok ed error di un rifiuto, version di tcv status
     busta = dict(preferenze)
     busta.update(t.rifiuto("verdicts.add", {"finding": scelto["id"], "verdict": "confirmed", "reason": ""}, dati))

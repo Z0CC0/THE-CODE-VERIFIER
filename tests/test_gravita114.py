@@ -380,3 +380,69 @@ def test_56_grave_solo_con_fiducia_almeno_media(tmp_path, monkeypatch):
     assert per_regola["scelta"].severity is Severity.HIGH
     # la complessita' di qualunque strumento non e' mai grave (punto 55)
     assert per_regola["complexity"].severity is Severity.MEDIUM
+
+
+# ---------------------------------------------------------------- 57. F821 su un nome solo in un'annotazione tra virgolette
+_ANNOTAZIONI = {
+    "oracolo.py": """\
+        def costruisci(n: int, spinta: float = 0.0) -> "Serie":
+            return [n]
+
+
+        def specchia(s: "list[Serie]") -> "Serie":
+            return s
+
+
+        def avvia():
+            return sys.argv
+        """,
+    "rimandate.py": """\
+        from __future__ import annotations
+
+
+        def prendi(x: Serie) -> Serie:
+            return x
+
+
+        def usa(x: "Serie"):
+            return Serie(x)
+        """,
+    "modelli.py": """\
+        from pydantic import BaseModel
+
+
+        class Conto(BaseModel):
+            saldo: "Serie"
+        """,
+}
+
+
+def _f821(path, line, nome):
+    return F(tool="ruff", rule_id="F821", category=Category.BUG, severity=Severity.HIGH, path=path, line=line,
+             message=f"Undefined name `{nome}`")
+
+
+def test_57_f821_in_un_annotazione_tra_virgolette_e_low(tmp_path):
+    ctx = build_context(_progetto(tmp_path, {**_ANNOTAZIONI, "mypy.ini": "[mypy]\n"}))  # mypy configurato
+    trovati = [_f821("oracolo.py", 1, "Serie"), _f821("oracolo.py", 5, "Serie"), _f821("oracolo.py", 10, "sys"),
+               _f821("rimandate.py", 4, "Serie"), _f821("rimandate.py", 9, "Serie"), _f821("modelli.py", 5, "Serie"),
+               F(tool="mypy", rule_id="name-defined", category=Category.BUG, severity=Severity.MEDIUM,
+                 path="oracolo.py", line=1, message='Name "Serie" is not defined')]
+    triage(trovati, ctx, Config())
+    gravita = [f.severity for f in trovati]
+    assert gravita == [Severity.LOW, Severity.LOW, Severity.HIGH, Severity.LOW, Severity.HIGH, Severity.HIGH,
+                       Severity.LOW]
+    assert "annotazione" in trovati[0].notes[-1]
+    # pydantic (e FastAPI, Typer...) valuta le annotazioni quando il programma gira: li' resta grave
+
+
+def test_57_con_ruff_vero_il_difetto_vero_viene_per_primo(tmp_path):
+    from tcv.scoring import by_priority
+    from tcv.tools import ruff
+    if ruff.Ruff().availability()[0].value != "ok":
+        pytest.skip("ruff non installato")
+    root = _progetto(tmp_path / "p", {"oracolo.py": _ANNOTAZIONI["oracolo.py"]})
+    trovati, _ = ruff.Ruff().scan(ruff.Ruff().executable(), build_context(root), Config(), tmp_path)
+    trovati = triage([f for f in trovati if f.rule_id == "F821"], build_context(root), Config())
+    ordine = [(f.line, f.severity) for f in by_priority(trovati)]
+    assert ordine[0] == (10, Severity.HIGH) and all(s is Severity.LOW for _, s in ordine[1:]) and len(ordine) >= 3

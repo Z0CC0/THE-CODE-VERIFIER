@@ -13,6 +13,8 @@ import pytest
 
 from tcv import download, luoghi, progetti
 
+_SPOSTA_VERA = luoghi._sposta_una_volta  # conftest la spegne in ogni collaudo; qui si riaccende con cartelle finte
+
 
 def _scrivi(path: Path, testo: str = "x") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -33,6 +35,7 @@ def windows_finto(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(locale))
     monkeypatch.setattr(luoghi, "_windows", lambda: True, raising=False)  # raising: fallisce l'assert, non la preparazione
     monkeypatch.setattr(luoghi, "_controllate", set(), raising=False)
+    monkeypatch.setattr(luoghi, "_sposta_una_volta", _SPOSTA_VERA)
     return casa, locale
 
 
@@ -190,6 +193,17 @@ def test_niente_da_spostare_niente_cartelle(windows_finto, capsys):
     casa, _ = windows_finto
     assert luoghi.base() == casa / ".the-code-verifier"
     assert not (casa / ".the-code-verifier").exists() and capsys.readouterr().err == ""
+
+
+def test_i_collaudi_senza_cartelle_finte_non_spostano_mai_i_dati_veri(tmp_path, monkeypatch):
+    """Un collaudo qualsiasi che toglie TCV_HOME (come test_g10) chiede luoghi.base(): niente spostamento."""
+    monkeypatch.delenv("TCV_HOME")
+    chiamate = []
+    monkeypatch.setattr(luoghi, "sposta", lambda nuova: chiamate.append(nuova))
+    monkeypatch.setattr(luoghi, "_controllate", set())
+    luoghi.base()
+    luoghi.strumenti()
+    assert chiamate == [] and luoghi._sposta_una_volta is not _SPOSTA_VERA
 
 
 def test_su_macos_e_linux_niente_cambia(tmp_path, monkeypatch):

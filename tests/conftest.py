@@ -44,6 +44,10 @@ def _niente_scaricamenti(tmp_path_factory, monkeypatch):
         monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path_factory.mktemp("strumenti")))
     monkeypatch.setenv("TCV_PROGETTI_DIR", str(tmp_path_factory.mktemp("progetti")))  # mai l'elenco vero
     monkeypatch.setenv("TCV_SKILLS_DIR", str(tmp_path_factory.mktemp("skills")))  # mai le skill vere
+    # Un collaudo che toglie TCV_HOME non deve mai spostare i dati veri da AppData al profilo (luoghi.base() lo fa
+    # al primo uso su Windows): lo spostamento lo provano solo i collaudi con profilo e AppData finti (test_dati_113).
+    from tcv import luoghi
+    monkeypatch.setattr(luoghi, "_sposta_una_volta", lambda nuova: None)
     if not os.environ.get("TCV_DOWNLOAD_TESTS"):
         def vietato(url, accept=""):
             raise download.DownloadError(f"collaudo: rete vietata ({url})")

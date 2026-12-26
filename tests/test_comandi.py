@@ -591,9 +591,9 @@ def test_terminale_processo_vero(dati, tmp_path):
 def test_lanciatori_letti_e_sh(dati, tmp_path):
     """Regola 29: l'altro lanciatore si controlla leggendolo e, se c'e' sh, lanciandolo."""
     cmd = (ROOT / "tcv.cmd").read_text(encoding="utf-8")
-    assert '"%PY%" -m tcv.cli %*' in cmd and "TCV_PYTHON" in cmd and "PYTHONUTF8=1" in cmd
+    assert '"%PY%" -P -m tcv.cli %*' in cmd and "TCV_PYTHON" in cmd and "PYTHONUTF8=1" in cmd
     sh = (ROOT / "tcv.sh").read_text(encoding="utf-8")
-    assert sh.startswith("#!/bin/sh\n") and 'exec "$PY" -m tcv.cli "$@"' in sh and "\r" not in sh
+    assert sh.startswith("#!/bin/sh\n") and 'exec "$PY" -P -m tcv.cli "$@"' in sh and "\r" not in sh
     if not shutil.which("sh"):
         pytest.skip("sh non disponibile")
     r = _lanciatore(["status", "--json"], tmp_path, data=dati, sh=True)

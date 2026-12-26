@@ -516,6 +516,7 @@ def test_trivy_immagini_con_docker_finto(tmp_path, monkeypatch):
             return ProcResult(0, "", "")
         return ProcResult(0, "Version: 0.58.0", "")
     monkeypatch.setattr("tcv.tools.trivy.which", lambda *n: "docker")
+    monkeypatch.setattr("tcv.tools.base.which", lambda *n: "docker")  # needs = ("docker",)
     monkeypatch.setattr("tcv.tools.trivy.run", finto)
     monkeypatch.setattr("tcv.tools.base.run", finto)
     monkeypatch.setattr(TrivyImmagini, "executable", lambda self: "trivy")

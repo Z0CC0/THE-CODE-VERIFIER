@@ -1469,8 +1469,8 @@ def build_parser() -> argparse.ArgumentParser:
                             "dei programmi ricordate (la prossima scansione ricompila da zero)"))
     dt.set_defaults(func=cmd_dottore)
 
-    fn = sub.add_parser("finestra", help=tr("apre la finestra (cruscotto, verifica, risultati, correzioni, "
-                                         "impostazioni): fa gli stessi comandi del terminale"))
+    fn = sub.add_parser("finestra", help=tr("apre la finestra (Controlla, Problemi, Prompt, correzioni "
+                                         "automatiche, impostazioni): fa gli stessi comandi del terminale"))
     fn.add_argument("--menu-start", action="store_true",
                     help=tr("mette \"THE CODE VERIFIER\" nel menu Start di Windows (un collegamento alla finestra)"))
     fn.add_argument("--cartella", help=argparse.SUPPRESS)  # per i collaudi: dove scrivere il collegamento

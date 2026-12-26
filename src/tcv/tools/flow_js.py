@@ -1761,6 +1761,15 @@ class Walker:
         name = owner.name or ""
         text = _dotted(node) if node else None
         root = obj_node[2] if obj_node and obj_node[0] == "id" else None
+        found = self._global_source(name, key, text, line)
+        if found is None:
+            found = self._request_source(owner, name, key, text, root, line)
+        if found is None:
+            found = self._framework_source(name, key, text, line)
+        return found
+
+    def _global_source(self, name: str, key: str | None, text: str | None, line: int) -> Value | None:
+        """process.argv, env e stdin; l'indirizzo della pagina (location, document.URL...); window.name."""
         if name == "process" and key in ("argv", "env", "stdin"):
             what = {"argv": M_("argomenti del comando"), "env": M_("variabile d'ambiente"),
                     "stdin": M_("testo in ingresso")}[key]
@@ -1775,6 +1784,11 @@ class Walker:
             return Value(name="location")
         if name in GLOBAL_OBJECTS and key == "name":
             return self._src("page", M_("nome della finestra (window.name)"), line)
+        return None
+
+    def _request_source(self, owner: Value, name: str, key: str | None, text: str | None, root: str | None,
+                        line: int) -> Value | None:
+        """La richiesta web di Express (req, request) e di Koa (ctx, context), anche come parametro qualunque."""
         request_like = name == REQUEST or (root in ("req", "request") and root in self.params and not owner.cls)
         if request_like and key:
             if key in REQ_ATTRS:
@@ -1786,6 +1800,10 @@ class Walker:
                 return Value(name=REQUEST)
             if key in KOA_ATTRS and name != "@nextctx":
                 return self._src("web", M_("richiesta web ({codice})", codice=text or "ctx." + key), line)
+        return None
+
+    def _framework_source(self, name: str, key: str | None, text: str | None, line: int) -> Value | None:
+        """Il contesto di getServerSideProps, i messaggi fra finestre (event.data), il router di Next.js."""
         if name == "@nextctx" and key in ("query", "params", "searchParams", "resolvedUrl"):
             return self._src("web", M_("richiesta web ({codice})", codice=text or "context." + key), line)
         if name == "@nextctx" and key == "req":

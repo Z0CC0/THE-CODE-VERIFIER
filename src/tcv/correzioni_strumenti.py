@@ -467,14 +467,22 @@ def _eslint_comando(exe: str, config, cfg) -> list[str]:
 
 
 def _eslint_regole_tcv(root: Path, ctx, cfg, note: list[str]) -> list[Cambio]:
-    from tcv.runner import first_line, run, which
-    from tcv.tools.extra import TCV_ESLINT, _eslint_ts
+    from tcv.runner import which
+    from tcv.tools.extra import TCV_ESLINT, _config_ts, _eslint_ts
 
     con_ts = _eslint_ts() if any(f.lower().endswith(_TS) for f in ctx.files) else None
-    exe, config = con_ts if con_ts else (which("eslint"), TCV_ESLINT)
+    exe = con_ts or which("eslint")
     if not exe:
         return []
-    cmd = _eslint_comando(exe, config, cfg)
+    # la configurazione per TypeScript si scrive in una cartella provvisoria: mai in quella degli strumenti,
+    # condivisa dalle copie di TCV e magari in sola lettura (anche con --dry-run)
+    with tempfile.TemporaryDirectory(prefix="tcv-eslint-") as lavoro:
+        config = _config_ts(Path(lavoro)) if con_ts else TCV_ESLINT
+        return _eslint_regole_tcv_con(root, ctx, cfg, note, _eslint_comando(exe, config, cfg))
+
+
+def _eslint_regole_tcv_con(root: Path, ctx, cfg, note: list[str], cmd: list[str]) -> list[Cambio]:
+    from tcv.runner import first_line, run
     res = run([*cmd, "."], cwd=root, timeout=cfg.timeout)
     if res.timed_out or res.returncode not in (0, 1):
         note.append(tr("{chi}: correzioni non calcolate ({errore})", chi="eslint",

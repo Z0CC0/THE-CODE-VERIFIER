@@ -191,7 +191,8 @@ def test_eslint_del_progetto_mai_con_untrusted(tmp_path, monkeypatch):
     eslint_tcv = _finto(tmp_path / "strumenti", "eslint-tcv", segno_tcv)
     config = tmp_path / "strumenti" / "config.mjs"
     config.write_text("export default [];\n", encoding="utf-8")
-    monkeypatch.setattr(extra, "_eslint_ts", lambda: (str(eslint_tcv), config))
+    monkeypatch.setattr(extra, "_eslint_ts", lambda: str(eslint_tcv))
+    monkeypatch.setattr(extra, "_config_ts", lambda lavoro: config)
     progetto_ts = _progetto_node(tmp_path / "p2", "eslint", segno, **{"a.ts": "let x = 1\n"})
     extra.ESLint().execute(build_context(progetto_ts), cfg, tmp_path / "w")
     assert not segno.exists() and "--version" in segno_tcv.read_text(encoding="utf-8")

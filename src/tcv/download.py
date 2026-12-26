@@ -118,7 +118,6 @@ CATALOG: dict[str, Source] = {
                       "phpstan.phar", needs="php"),
     "psalm": Source("vimeo/psalm", _everywhere(r"psalm\.phar", [s for s in SYSTEMS if s[0] != "windows"]),
                     "psalm.phar", needs="php"),
-    # su Windows SwiftLint vuole la toolchain di Swift (sourcekitdInProc.dll): il binario da solo non parte
     # cppcheck pubblica per Windows solo l'installatore .msi: TCV ne estrae i file (msiexec /a), senza installarlo
     "cppcheck": Source("cppcheck-opensource/cppcheck", {("windows", "x64"): r"cppcheck-[\d.]+-x64-Setup\.msi"}, "cppcheck"),
     "capa": Source("mandiant/capa", {
@@ -145,7 +144,11 @@ CATALOG: dict[str, Source] = {
     }, "actionlint"),
     "psscriptanalyzer": Source("PowerShell/PSScriptAnalyzer", _everywhere(r".*"), "PSScriptAnalyzer.psd1",
                                galleria="PSScriptAnalyzer"),
+    # su Windows lo zip ufficiale ha solo swiftlint.exe, senza la toolchain di Swift (sourcekitdInProc.dll): TCV lo
+    # lancia con --disable-sourcekit, e le sue regole (tools/mobile.py) non usano SourceKit
     "swiftlint": Source("realm/SwiftLint", {
+        ("windows", "x64"): r"SwiftLint\.amd64\.zip",
+        ("windows", "arm64"): r"SwiftLint\.arm64\.zip",
         ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
         ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",
         ("macos", "x64"): r"portable_swiftlint\.zip",
@@ -278,7 +281,7 @@ def find(name: str) -> str | None:
 
 
 # ------------------------------------------------------------------ rete
-def _get(url: str, accept: str = "application/octet-stream") -> bytes:
+def _get(url: str, accept: str = "application/octet-stream", timeout: int = 120) -> bytes:
     headers = {"User-Agent": f"the-code-verifier/{__version__}", "Accept": accept}
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if token and url.startswith("https://api.github.com/"):
@@ -287,7 +290,7 @@ def _get(url: str, accept: str = "application/octet-stream") -> bytes:
         raise DownloadError(tr("indirizzo non https rifiutato: {url}", url=url))
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:  # tcv: ignore[B310] solo https, indirizzi fissi
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # tcv: ignore[B310] solo https, indirizzi fissi
             data = resp.read(MAX_BYTES + 1)
     except OSError as exc:
         raise DownloadError(tr("rete: {exc}", exc=exc)) from None
@@ -498,7 +501,8 @@ STATI_INTEGRITA = (N_("integro"), N_("alterato"), N_("mancante"), N_("senza impr
 
 def verifica_integrita() -> dict[str, str]:
     """Strumento -> "integro", "alterato" (l'eseguibile non e' piu' quello installato), "mancante" o
-    "senza impronta" (installato prima che TCV la registrasse: si rimedia con tcv setup --aggiorna)."""
+    "senza impronta" (installato prima che TCV la registrasse: tcv setup --aggiorna la registra senza
+    riscaricare, vedi registra_impronte)."""
     out = {}
     for tool, info in _manifest().items():
         if not isinstance(info, dict):
@@ -514,8 +518,8 @@ def verifica_integrita() -> dict[str, str]:
 
 
 def aggiornamenti() -> dict[str, tuple[str, str]]:
-    """Strumento scaricato -> (versione installata, ultima pubblicata), solo quelli con una versione nuova o
-    senza impronta dell'eseguibile."""
+    """Strumento scaricato -> (versione installata, ultima pubblicata), solo quelli con una versione nuova (chi e'
+    solo senza impronta la registra con registra_impronte(), senza riscaricare)."""
     out = {}
     for tool, info in installed().items():
         if tool not in CATALOG:
@@ -524,9 +528,42 @@ def aggiornamenti() -> dict[str, tuple[str, str]]:
             ultima = latest(tool)["versione"]
         except DownloadError:
             continue
-        if ultima != info.get("versione") or not info.get("impronta_eseguibile"):
+        if ultima != info.get("versione"):
             out[tool] = (str(info.get("versione")), str(ultima))
     return out
+
+
+ARCHIVI = (".zip", ".nupkg", ".tar.gz", ".tgz", ".tar.xz", ".msi")
+
+
+def registra_impronte(solo: list[str] | None = None, scrivi: bool = True) -> dict[str, str]:
+    """Registra l'impronta dell'eseguibile degli strumenti scaricati prima che TCV la tenesse («senza impronta»),
+    senza riscaricarli. Strumento -> esito (valori macchina; tcv setup --aggiorna li spiega, setup._impronta_detta):
+    - "uguale alla release": la release pubblica l'eseguibile cosi' com'e' (osv-scanner, hadolint): la sua impronta
+      e' quella della release, controllata allo scaricamento e scritta nel manifesto, e il file e' ancora quello;
+    - "dal file installato": la release pubblica solo l'impronta dell'archivio (zip, tar.gz, msi, nupkg), che
+      senza riscaricarlo non dice niente sul file estratto: si registra il file com'e' (da qui in poi ogni
+      modifica si vede; per confrontarlo con la release lo si riscarica, `strumenti.scarica`);
+    - "diverso dalla release": l'eseguibile non e' quello pubblicato: niente impronta, va riscaricato.
+    Con `scrivi=False` (--dry-run) dice solo cosa farebbe."""
+    presenti = installed()
+    manifesto = _manifest()
+    esiti: dict[str, str] = {}
+    for tool, info in presenti.items():
+        if (solo and tool not in solo) or info.get("impronta_eseguibile") or tool not in manifesto:
+            continue
+        impronta = _impronta(Path(info["percorso"]))
+        archivio = str(info.get("file", "")).lower().endswith(ARCHIVI) or info.get("algoritmo") == "sha512-base64"
+        if not archivio and impronta != info.get("impronta"):
+            esiti[tool] = "diverso dalla release"
+            continue
+        esiti[tool] = "dal file installato" if archivio else "uguale alla release"
+        manifesto[tool]["impronta_eseguibile"] = impronta
+        manifesto[tool]["impronta_eseguibile_da"] = "file" if archivio else "release"
+    if scrivi and any(e != "diverso dalla release" for e in esiti.values()):
+        (tools_dir() / MANIFEST).write_text(json.dumps(manifesto, indent=2, ensure_ascii=False) + "\n",
+                                            encoding="utf-8")
+    return esiti
 
 
 def remove(tool: str) -> bool:

@@ -151,7 +151,14 @@ class PSScriptAnalyzer(Tool):
         return modulo if modulo and _host() else None
 
     def version(self, exe):
-        return Path(exe).parent.name or None
+        """ModuleVersion del manifesto del modulo (PSScriptAnalyzer.psd1): la cartella non dice la versione quando
+        il modulo e' quello scaricato da TCV (strumenti\\psscriptanalyzer)."""
+        try:
+            testo = Path(exe).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            return None
+        m = re.search(r"""ModuleVersion\s*=\s*['"]([^'"]+)['"]""", testo)
+        return m.group(1) if m else None
 
     def applicable(self, ctx: ProjectContext):
         return any(f.lower().endswith((".ps1", ".psm1")) for f in ctx.files), tr("nessuno script PowerShell")

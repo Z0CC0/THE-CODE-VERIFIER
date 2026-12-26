@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from abc import ABC, abstractmethod
@@ -22,6 +23,18 @@ def current_os() -> str:
     return "linux"
 
 
+# un numero di versione: 1.9.4, v10.17.0, 2.0.0-alpha.8; non dentro un'altra parola (go1.27.4, python3.12)
+_VERSIONE = re.compile(r"(?<![\w.])v?(\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.]*)?)(?![\w.]*\w)")
+
+
+def numero_versione(testo: str | None) -> str | None:
+    """Il numero di versione in cio' che un programma dice con --version, senza il nome del programma ne'
+    l'estensione: «bandit.EXE 1.9.4» -> 1.9.4, «Version: 0.77.0» -> 0.77.0, «golangci-lint has version 2.16.0
+    built with go1.27.4» -> 2.16.0; ShellCheck lo scrive alla seconda riga. None se non c'e' un numero."""
+    m = _VERSIONE.search(testo or "")
+    return m.group(1) if m else None
+
+
 class _Descrizione:
     """La descrizione di uno strumento (testo segnato con N_ nella classe): letta da un'istanza esce nella lingua
     in uso. Un'istanza che ne assegna una sua (plugin, strumenti esterni) la tiene cosi' com'e'."""
@@ -38,6 +51,7 @@ class Tool(ABC):
     description: str = ""
     executables: tuple[str, ...] = ()
     version_args: tuple[str, ...] = ("--version",)
+    versione_di: str = ""  # di chi e' la versione, se non dello strumento (flow-js: @babel/parser)
     # Per-OS install hints; key "any" is used as fallback.
     install: dict[str, str] = {}
     # Platforms where the tool does not run natively.
@@ -67,13 +81,28 @@ class Tool(ABC):
         return which(*self.executables)
 
     def install_hint(self) -> str:
-        return tr(self.install.get(current_os()) or self.install.get("any", ""))
+        """Come installarlo: prima `tcv setup --only <nome>` se TCV sa farlo da solo su questo computer (scaricato,
+        pip, npm...), poi gli altri modi scritti in `install`."""
+        from tcv.setup import consiglio
+        return consiglio(self.name, tr(self.install.get(current_os()) or self.install.get("any", "")))
 
     def version(self, exe: str) -> str | None:
+        """Cio' che il programma dice di se': la prima riga con un numero di versione (ShellCheck lo scrive alla
+        seconda), se no la prima riga. Fa parte della chiave della cache; nel report va versione_corta()."""
         if self.builtin:
             return None
         res = run([exe, *self.version_args], timeout=30)
-        return first_line(res.stdout or res.stderr, 80) or None
+        testo = res.stdout or res.stderr
+        con_numero = next((r for r in testo.splitlines() if numero_versione(r)), "")
+        return first_line(con_numero or testo, 80) or None
+
+    def versione_corta(self, detto: str | None) -> str | None:
+        """Il numero di versione senza il nome del programma ne' l'estensione («bandit.EXE 1.9.4» -> 1.9.4); con
+        `versione_di` davanti il componente di cui e' la versione, se non e' lo strumento stesso."""
+        numero = numero_versione(detto)
+        if not numero:
+            return detto
+        return f"{self.versione_di} {numero}" if self.versione_di else numero
 
     def availability(self) -> tuple[ToolState, str]:
         if current_os() in self.unsupported_os:
@@ -129,11 +158,12 @@ class Tool(ABC):
         if exe is None:
             return ToolRun(self.name, ToolState.MISSING, self.install_hint())
         start = time.monotonic()
-        version = self.version(exe)
+        detto = self.version(exe)
+        version = self.versione_corta(detto)
         key = None
         if cache is not None and self.cacheable:
             # con --untrusted alcuni strumenti ignorano i commenti di soppressione: risultati diversi
-            key = cache.key(self.name, version, exe, {**self.cache_options(cfg), "non_fidato": cfg.untrusted})
+            key = cache.key(self.name, detto, exe, {**self.cache_options(cfg), "non_fidato": cfg.untrusted})
             hit = cache.get(key)
             if hit is not None:
                 findings, detail = hit

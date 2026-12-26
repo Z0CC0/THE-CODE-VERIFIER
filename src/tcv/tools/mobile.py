@@ -15,7 +15,7 @@ from pathlib import Path
 import shutil
 
 from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
-from tcv.models import Category, Finding, Severity, ToolState
+from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure, current_os
 from tcv.lingua import N_, tr
@@ -64,17 +64,14 @@ class SwiftLint(Tool):
     executables = ("swiftlint",)
     cacheable = True
     license = "MIT"
-    install = {"macos": N_("brew install swiftlint (oppure tcv setup --only swiftlint)"),
-               "linux": "tcv setup --only swiftlint",
-               "windows": N_("serve la toolchain di Swift (winget install Swift.Toolchain) e poi SwiftLint; "
-                          "oppure l'immagine Docker di TCV, che ha gia' tutto")}
+    install = {"macos": "brew install swiftlint", "any": "tcv setup --only swiftlint"}
 
-    def availability(self):
-        state, hint = super().availability()
-        if state is ToolState.OK and current_os() == "windows" and not shutil.which("sourcekitdInProc.dll"):
-            return ToolState.MISSING, tr("SwiftLint c'e' ma senza la toolchain di Swift (sourcekitdInProc.dll) non "
-                                         "parte: {come}", come=tr(self.install["windows"]))
-        return state, hint
+    @staticmethod
+    def _senza_sourcekit() -> bool:
+        """Su Windows senza la toolchain di Swift (sourcekitdInProc.dll) SwiftLint va in crash appena carica
+        SourceKit: con --disable-sourcekit non lo carica, e le regole di TCV non lo usano (`swiftlint rules`,
+        colonna «uses sourcekit»: no per tutte e 23)."""
+        return current_os() == "windows" and not shutil.which("sourcekitdInProc.dll")
 
     def applicable(self, ctx):
         return ctx.has_language("swift"), tr("nessun file Swift")
@@ -85,12 +82,18 @@ class SwiftLint(Tool):
 
     def scan(self, exe, ctx, cfg, workdir):
         config = _swiftlint_config(workdir, cfg.exclude)
-        res = run([exe, "lint", "--reporter", "json", "--quiet", "--no-cache", "--config", str(config)],
-                  cwd=ctx.root, timeout=cfg.timeout)
+        senza = self._senza_sourcekit()
+        res = run([exe, "lint", "--reporter", "json", "--quiet", "--no-cache", "--config", str(config),
+                   *(["--disable-sourcekit"] if senza else [])], cwd=ctx.root, timeout=cfg.timeout)
         if res.timed_out:
             raise ToolFailure("timeout")
         if res.returncode not in (0, 2) or not res.stdout.strip().startswith("["):
             errore = first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}"
+            if senza and ("disable-sourcekit" in errore or "sourcekitdInProc" in (res.stderr or "")):
+                # una SwiftLint vecchia (senza --disable-sourcekit) o costruita per la toolchain
+                raise ToolFailure(tr("questa SwiftLint ({exe}) vuole la toolchain di Swift (sourcekitdInProc.dll): "
+                                     "tcv setup --only swiftlint scarica quella ufficiale per Windows, che parte "
+                                     "senza", exe=exe))
             libreria = re.search(r"loading shared libraries: (\S+?):", errore)
             if libreria:  # il binario per Linux vuole librerie di sistema (libxml2.so.2, libcurl)
                 errore = tr("manca la libreria di sistema {libreria} (su Debian/Ubuntu: apt install {pacchetto}); "

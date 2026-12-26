@@ -55,14 +55,14 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `soppressioni.aggiungi regola=B608 percorso=src/db.py motivo="..."` | nasconde una regola con il motivo, che resta nel report |
 | `settings.cambia soglia=high` | cambia `.tcv.toml` (i commenti restano) |
 | `ci.installa fail_on=critical runner=self-hosted riutilizzabile=true` / `ci.mostra` / `ci.dependabot` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit); `ci.dependabot` scrive `.github/dependabot.yml` |
-| `progetti.list` / `progetti.verifica` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`data.cruscotto`) |
+| `progetti.list` / `progetti.verifica` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`data.cruscotto`); `installabili` e `installa` dicono gli strumenti che mancano e il comando, `tcv setup --progetti` (chiedere prima alla persona) |
 | `progetti.aggiungi sorgente=github:Z0CC0/THE-QUANT` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
 | `progetti.cambia progetto=THE-QUANT famiglia=QUANT chat="THE QUANT WINDOWS"` / `progetti.famiglie` | famiglia (`-` nessuna, `auto` dal nome), chat dei rapporti e nome di un progetto; le famiglie con il punteggio d'insieme |
 | `progetti.notte` | il giro di ogni notte: verifica tutti i progetti salvando dopo ognuno, riprende un giro rimasto a metà; poi cruscotto, rapporti, notifica, settimanale (`--dry-run` dice solo cosa farebbe) |
 | `progetti.pianifica ora=03:00 prova=true` | l'attività di Windows (schtasks) che lancia il giro ogni notte; **sempre prima `prova=true`** e chiedere alla persona prima di crearla davvero; `togli=true` la toglie |
 | `progetti.rapporti` / `progetti.settimanale` | i rapporti pronti da inoltrare alle chat dei progetti (`progetti/rapporti/*.md`); il rapporto della settimana adesso |
 | `notifiche.read` / `notifiche.cambia token=... chat=... attive=true` / `notifiche.prova` | la notifica su Telegram dei problemi gravi nuovi; il token non si mostra mai: lo scrive la persona (`tcv notifiche telegram --chat N` lo chiede senza mostrarlo). `notifiche.prova` manda un messaggio vero |
-| `strumenti.list stato=missing` | cosa manca e come installarlo |
+| `strumenti.list stato=missing` | cosa manca e come installarlo (il consiglio comincia con `tcv setup --only <nome>` quando TCV lo installa da solo) |
 | `strumenti.scarica strumenti=gitleaks,trivy` | scarica gli strumenti ufficiali da GitHub nella cartella di TCV (chiedere prima alla persona) |
 | `correzioni.list` / `correzioni.applica correzioni=tutte` | correzioni automatiche (azioni GitHub allo SHA, `persist-credentials: false` nei checkout senza push, versioni dei requisiti, digest delle immagini, dipendenze vulnerabili nella stessa versione principale, 7 giorni d'attesa per le versioni nuove con `regole=dipendenze-senza-attesa`, codice Python e JavaScript dove una regola di TCV segnala il caso, e quelle degli strumenti: `regole=ruff,zizmor,eslint,shellcheck,psscriptanalyzer`, `opengrep` e `clippy` solo chiesti); elenco prima, poi applica; `sicura=false` cambia cio' che il codice fa in qualche caso: `tutte` la salta e la mette in `data.da_scegliere`, si applica solo per id; `data.non_corretti` dice cosa resta a mano e da quale dipendenza diretta arriva |
 | `risultati.esporta formati=md,sarif` | riscrive il report in altri formati senza rifare la scansione; `formati=vex` scrive `report.openvex.json` (OpenVEX: gli avvisi delle dipendenze che non toccano il progetto, da passare a `trivy --vex`) |
@@ -158,9 +158,9 @@ si scrive niente e non si stampa niente.
 - `progetti.pianifica` (senza `prova`) crea un'attività nell'Utilità di pianificazione e `notifiche.prova` manda un
   messaggio su Telegram: chiedere prima alla persona. Il giro notturno contatta Telegram solo se la persona l'ha
   configurato.
-- **Non sono comandi** (serve una persona): installare gli strumenti di sistema (`tcv setup` con winget, brew o pip
-  chiede conferma per ognuno), guardare `tcv-report/report.html` nel browser, usare la finestra (`tcv finestra`) e
-  `tcv scan --watch`, che riverifica i file mentre cambiano e resta acceso finché non lo si ferma con Ctrl+C.
+- **Non sono comandi** (serve una persona): installare gli strumenti (`tcv setup`: quelli che servono ai progetti
+  seguiti o a una cartella, con i MB e una domanda sola; `--all` tutti, `--aggiorna` versioni nuove e impronte), guardare
+  `tcv-report/report.html`, usare la finestra (`tcv finestra`) e `tcv scan --watch`, acceso finché non lo si ferma con Ctrl+C.
 
 ### Domande sui dati (`py`)
 

@@ -714,8 +714,14 @@ _TS = (".ts", ".tsx", ".mts", ".cts")
 # TypeScript fa gia' meglio, piu' sei di typescript-eslint che trovano difetti (nessuna di stile, nessuna che
 # vuole i tipi del progetto).
 _CONFIG_TS = """// Scritto da THE CODE VERIFIER: le sue regole di difetti anche per TypeScript.
+import {{ createRequire }} from "node:module";
+import {{ pathToFileURL }} from "node:url";
 import base from "{base}";
-import tseslint from "typescript-eslint";{importa}
+
+// Questo file sta nella cartella di lavoro della scansione: i pacchetti si cercano nella cartella degli strumenti di TCV.
+const cerca = createRequire({pacchetti});
+const carica = async (nome) => {{ const m = await import(pathToFileURL(cerca.resolve(nome)).href); return m.default ?? m; }};
+const tseslint = await carica("typescript-eslint");{importa}
 
 export default [
   ...base,
@@ -755,23 +761,34 @@ _CONFIG_HTML = """
   }},"""
 
 
-def _eslint_ts() -> tuple[str, Path] | None:
-    """(eseguibile, configurazione) di ESLint con typescript-eslint installati da TCV (tcv setup --only eslint)."""
+def _eslint_ts() -> str | None:
+    """L'ESLint installato da TCV con typescript-eslint (tcv setup --only eslint), o None."""
     from tcv.setup import node_dir
     cartella = node_dir("eslint")
     if not (cartella / "node_modules" / "typescript-eslint").is_dir():
         return None
-    exe = cerca("eslint", [str(cartella / "node_modules" / ".bin")])
-    if not exe:
-        return None
-    config = cartella / "eslint-tcv-ts.config.mjs"
-    html = (cartella / "node_modules" / _PLUGIN_HTML).is_dir()
+    return cerca("eslint", [str(cartella / "node_modules" / ".bin")])
+
+
+def _eslint_html() -> bool:
+    """C'e' eslint-plugin-no-unsanitized accanto all'ESLint di TCV."""
+    from tcv.setup import node_dir
+    return (node_dir("eslint") / "node_modules" / _PLUGIN_HTML).is_dir()
+
+
+def _config_ts(workdir: Path) -> Path:
+    """La configurazione di ESLint per TypeScript, scritta nella cartella di lavoro di questa scansione: mai nella
+    cartella degli strumenti, condivisa da tutte le copie di TCV (e che puo' essere in sola lettura). I pacchetti
+    (typescript-eslint, il plugin dell'HTML) li cerca nella cartella degli strumenti con createRequire."""
+    from tcv.setup import node_dir
+    html = _eslint_html()
     testo = _CONFIG_TS.format(base=TCV_ESLINT.as_uri(),
-                              importa=f'\nimport nounsanitized from "{_PLUGIN_HTML}";' if html else "",
+                              pacchetti=json.dumps(str(node_dir("eslint") / "package.json")),
+                              importa=f'\nconst nounsanitized = await carica("{_PLUGIN_HTML}");' if html else "",
                               sanifica=_CONFIG_HTML.format() if html else "")
-    if not config.is_file() or config.read_text(encoding="utf-8") != testo:
-        config.write_text(testo, encoding="utf-8")
-    return exe, config
+    config = workdir / "eslint-tcv-ts.config.mjs"
+    config.write_text(testo, encoding="utf-8")
+    return config
 
 
 class ESLint(Tool):
@@ -793,8 +810,7 @@ class ESLint(Tool):
         return getattr(self, "_programma", None) or getattr(self, "_local", None) or which("eslint")
 
     def da_completare(self) -> bool:
-        from tcv.setup import node_dir
-        return _eslint_ts() is None or not (node_dir("eslint") / "node_modules" / _PLUGIN_HTML).is_dir()
+        return _eslint_ts() is None or not _eslint_html()
 
     def applicable(self, ctx):
         if not (ctx.has_language("javascript") or ctx.has_language("typescript")):
@@ -813,8 +829,8 @@ class ESLint(Tool):
         if not (self._propria and not non_fidato):  # regole di TCV: lo stesso programma che scegliera' scan
             con_ts = _eslint_ts()
             ts = any(f.lower().endswith(_TS) for f in ctx.files)
-            if con_ts and (ts or "no-unsanitized" in con_ts[1].read_text(encoding="utf-8")):
-                self._programma = con_ts[0]
+            if con_ts and (ts or _eslint_html()):
+                self._programma = con_ts
             else:
                 self._programma = which("eslint") or self._local
         return True, ""
@@ -827,10 +843,12 @@ class ESLint(Tool):
             return parse_eslint(res.stdout, ctx), ""
         ts = any(f.lower().endswith(_TS) for f in ctx.files)
         con_ts = _eslint_ts()
-        if con_ts and not ts and "no-unsanitized" not in con_ts[1].read_text(encoding="utf-8"):
+        html = bool(con_ts) and _eslint_html()
+        if con_ts and not ts and not html:
             con_ts = None  # solo JavaScript: le regole del plugin dell'HTML sono l'unico motivo per usare questo
-        eseguibile, config = con_ts if con_ts else (which("eslint") or exe, TCV_ESLINT)
+        eseguibile = con_ts or which("eslint") or exe
         _eslint_almeno_9(eseguibile)
+        config = _config_ts(workdir) if con_ts else TCV_ESLINT
         # con --untrusted i commenti /* eslint-disable */ del progetto non spengono le regole di TCV
         inline = ["--no-inline-config"] if cfg.untrusted else []
         res = run([*_eslint_comando_tcv(eseguibile, config, cfg.exclude), *inline, "."], cwd=ctx.root,
@@ -840,7 +858,7 @@ class ESLint(Tool):
                   else tr("il progetto non ha una configurazione"))
         return (parse_eslint(res.stdout, ctx, solo_regole=True),
                 tr("regole di difetti di TCV ({perche}; {quali})", perche=perche,
-                   quali=_eslint_quali(con_ts, ts, config)))
+                   quali=_eslint_quali(con_ts, ts, html)))
 
 
 def _eslint_almeno_9(eseguibile: str) -> None:
@@ -857,10 +875,10 @@ def _eslint_comando_tcv(eseguibile: str, config: Path, exclude: list[str]) -> li
     return cmd
 
 
-def _eslint_quali(con_ts, ts: bool, config: Path) -> str:
+def _eslint_quali(con_ts, ts: bool, html: bool) -> str:
     """Quali file e regole controlla ESLint con la configurazione di TCV, per la nota del risultato."""
     quali = tr("JavaScript e TypeScript") if con_ts and ts else "JavaScript" if con_ts else tr("solo JavaScript")
-    if con_ts and "no-unsanitized" in config.read_text(encoding="utf-8"):
+    if con_ts and html:
         quali += tr(", HTML costruito con dati non fissi")
     return quali
 

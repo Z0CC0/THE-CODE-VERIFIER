@@ -2700,6 +2700,7 @@ class FlowJS(Tool):
     executables = ("node",)
     cacheable = True
     license = "MIT"
+    versione_di = "@babel/parser"
     install = {"any": N_("tcv setup --only flow-js (npm in una cartella di TCV, senza script; serve Node.js)")}
 
     def availability(self) -> tuple[ToolState, str]:

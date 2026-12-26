@@ -54,7 +54,7 @@ No finding is hidden: suppressed ones stay in the report with the reason.
 | `psalm` | PHP: types and the path of external data to dangerous spots (needs `psalm.xml`) | `composer global require vimeo/psalm` |
 | `rubocop` | Ruby: only the Lint and Security departments | `gem install rubocop` |
 | `brakeman` | Ruby on Rails: SQL injection, XSS, redirects (non-OSI license: check it for commercial use) | `gem install brakeman` |
-| `swiftlint` | Swift: likely crashes (`as!`, `try!`, `!`), strong delegates (reference cycles), duplicate conditions and keys; only 23 defect rules, no style | macOS and Linux: `tcv setup --only swiftlint`; Windows: needs the Swift toolchain, or the Docker image |
+| `swiftlint` | Swift: likely crashes (`as!`, `try!`, `!`), strong delegates (reference cycles), duplicate conditions and keys; only 23 defect rules, no style | `tcv setup --only swiftlint` (on Windows the official zip: without the Swift toolchain TCV runs it with `--disable-sourcekit`, and the 23 rules do not need it) |
 | `detekt` | Kotlin: probable defects, exceptions, coroutines (the style, naming and complexity sets do not run) | `tcv setup --only detekt` (needs Java; downloads 2.x because 1.23 has no published digest) |
 | `dotnet` | C#/.NET: builds with the security and reliability analyzers (without style); build files go outside the project | [.NET SDK](https://dotnet.microsoft.com/download) 8 or later |
 | `golangci-lint` | Go, including gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
@@ -295,16 +295,34 @@ The first line is for the Windows Command Prompt, the second for macOS, Linux an
 ### Installing the tools: `tcv setup`
 
 ```
-tcv setup             # lists the missing ones and asks for confirmation for each
-tcv setup --dry-run   # only shows the commands
-tcv setup --yes       # installs everything without asking
+tcv setup                  # the missing ones the followed projects need: MB of each, total, one question
+tcv setup <folder>         # the ones a folder needs (without followed projects: the current folder)
+tcv setup --all            # all the ones missing on this computer
 tcv setup --only gitleaks,trivy
-tcv setup --aggiorna  # updates the tools downloaded by TCV that have a new version
-tcv dottore           # folders, missing tools, executable digests (--rete: also new versions)
+tcv setup --dry-run        # only shows the commands
+tcv setup --yes            # without the question
+tcv setup --aggiorna       # new versions (downloaded by TCV, pip and npm) and missing digests, without downloading again
+tcv dottore                # folders, missing tools, digests, new versions (--rete: asks for them)
 ```
 
+"Need" means the check would use them, according to each project's files and `.tcv.toml`: no SpotBugs without Java.
+A project on the network or no longer found counts for the missing tools of its last check. The MB are those of the
+December 2026 releases (an estimate for pip and npm): a new version may weigh a bit more or less. A tool that came
+with a new TCV version (lychee, SwiftLint on Windows) does not install itself: `tcv progetti.list` (fields
+`installabili` and `installa`), `tcv progetti verifica` and the dashboard say which ones are missing and the command,
+`tcv setup --progetti`. Install hints (`tcv tools`, reports) start with `tcv setup --only <name>` when TCV installs
+the tool by itself; winget, brew and websites come after.
+
 TCV remembers the digest of every executable it downloads: `tcv dottore` says whether it has changed in the meantime (and
-`tcv setup --aggiorna` downloads it again). All TCV folders (tools, projects, cache) live in the **TCV
+`tcv setup --aggiorna` downloads it again). For those downloaded before TCV kept the digest, `tcv setup --aggiorna`
+records it without downloading again: an executable published as is (osv-scanner, hadolint) is compared with the
+release digest, already in the manifest; one extracted from an archive (zip, tar.gz, msi) is recorded as it is,
+because the release only has the archive's digest (to compare it: `tcv strumenti.scarica strumenti=<name>`, which
+downloads it again). New versions of the tools installed with pip and npm (checkov, eslint, tsc, jscpd, pyright,
+flow-js, and bandit, ruff, mypy in TCV's environment) are asked from PyPI and the npm registry at most once a day;
+without a network the last answer holds. For a package TCV pins to a range (`typescript@~6.0.0`) the latest version
+inside the range counts. The versions in the report are the number (`1.9.4`, not `bandit.EXE 1.9.4`).
+All TCV folders (tools, projects, cache) live in the **TCV
 folder**: `%USERPROFILE%\.the-code-verifier` on Windows, `~/Library/Application Support/THE-CODE-VERIFIER` on macOS,
 `~/.local/share/the-code-verifier` on Linux; `TCV_HOME` moves them together wherever you want. On Windows it is in the
 profile and not in AppData on purpose: a program launched from the Claude app (or another Microsoft Store app) writes
@@ -315,7 +333,7 @@ start TCV moves everything from there, and from the apps' private copies, into t
 `tcv dottore` says where the data is and whether something was left in an old folder. The paths TCV saves in its
 folder (`strumenti.json`, `progetti.json`) are relative: moving it loses nothing.
 
-The tools that publish an executable on GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck on Windows (TCV extracts the files from the official installer with `msiexec /a`, without installing it), swiftlint on macOS and Linux, and if Java or PHP are there also pmd, spotbugs, detekt, phpstan and psalm) are **downloaded by THE CODE VERIFIER itself**, without package managers or administrator rights:
+The tools that publish an executable on GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck on Windows (TCV extracts the files from the official installer with `msiexec /a`, without installing it), swiftlint, and if Java or PHP are there also pmd, spotbugs, detekt, phpstan and psalm) are **downloaded by THE CODE VERIFIER itself**, without package managers or administrator rights:
 
 - only from each tool's official repository, written in TCV's code;
 - only files for which GitHub publishes the SHA-256 digest, checked again after the download: a different file is thrown away;

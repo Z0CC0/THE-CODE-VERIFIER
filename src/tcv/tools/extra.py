@@ -80,7 +80,7 @@ class ShellCheck(Tool):
         # che comincia con - non diventa un'opzione
         res = run([exe, "-f", "json1", *(["--norc"] if cfg.untrusted else []), "--", *self._targets(ctx)], cwd=ctx.root)
         _check(res)
-        return parse_shellcheck(res.stdout, ctx), ""
+        return fine_riga_cr(parse_shellcheck(res.stdout, ctx), ctx), ""
 
 
 _SC_SEV = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "info": Severity.LOW, "style": Severity.INFO}
@@ -107,6 +107,58 @@ def parse_shellcheck(text, ctx):
             path=ctx.rel(c.get("file")), line=c.get("line"),
             cwe=["CWE-78"] if c.get("code") in (2086, 2046, 2091) else []))
     return out
+
+
+def fine_riga_in_git(ctx: ProjectContext, file: list[str]) -> dict[str, str]:
+    """Il fine riga dei file com'e' nell'indice di git (git ls-files --eol): "lf", "crlf", "mixed", "none"...; i
+    file non tracciati, o un progetto senza git, non ci sono."""
+    git = which("git")
+    if not git or not file:
+        return {}
+    res = run([git, "ls-files", "--eol", "-z", "--", *file], cwd=ctx.root, timeout=60)
+    if res.returncode != 0:
+        return {}
+    out = {}
+    for voce in res.stdout.split("\0"):
+        info, tab, rel = voce.partition("\t")
+        m = re.match(r"i/(\S*)", info)
+        if tab and m and m.group(1):
+            out[rel] = m.group(1)
+    return out
+
+
+def fine_riga_cr(trovati: list[Finding], ctx: ProjectContext, in_git: dict[str, str] | None = None) -> list[Finding]:
+    """SC1017 (una riga che finisce con CR, il fine riga di Windows) shellcheck lo dice per ogni riga: diventa una
+    voce per file. Se in git il file ha i fine riga LF, i CR li ha messi git estraendo i file (core.autocrlf=true):
+    lo script nel repository e' giusto e si rompe solo questa copia se finisce su Linux, quindi la voce e' low."""
+    per_file: dict[str, list[Finding]] = {}
+    for f in trovati:
+        if f.rule_id == "SC1017" and f.path:
+            per_file.setdefault(f.path, []).append(f)
+    if not per_file:
+        return trovati
+    if in_git is None:
+        in_git = fine_riga_in_git(ctx, sorted(per_file))
+    via: set[int] = set()
+    for rel, voci in per_file.items():
+        voci.sort(key=lambda f: f.line or 0)
+        primo = voci[0]
+        if in_git.get(rel) in ("lf", "none"):
+            primo.imposta_messaggio(M_(
+                "{n} righe finiscono con CR solo nella copia di lavoro: in git lo script ha i fine riga LF, i CR li "
+                "aggiunge git quando estrae i file (core.autocrlf=true). Si rompe se questa copia finisce su Linux, in "
+                "un container o in un archivio (bash: $'\\r': command not found); perche' non dipenda dalla "
+                "configurazione di git: *.sh text eol=lf in .gitattributes", n=len(voci)))
+            if primo.severity.rank > Severity.LOW.rank:
+                primo.downgrade(M_("in git il file ha i fine riga LF: i CR sono solo nella copia di lavoro"),
+                                steps=primo.severity.rank - Severity.LOW.rank)
+        else:
+            primo.imposta_messaggio(M_(
+                "{n} righe finiscono con CR (il fine riga di Windows), dalla riga {riga}: bash legge il CR come parte "
+                "del comando e lo script si rompe ($'\\r': command not found); salvarlo con i fine riga LF e "
+                "aggiungere *.sh text eol=lf in .gitattributes", n=len(voci), riga=primo.line))
+        via.update(id(f) for f in voci[1:])
+    return [f for f in trovati if id(f) not in via]
 
 
 # ----------------------------------------------------------------- hadolint

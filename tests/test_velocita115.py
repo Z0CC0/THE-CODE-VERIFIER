@@ -197,11 +197,20 @@ def test_opengrep_solo_sui_file_dati_e_con_il_semgrepignore(tmp_path, monkeypatc
     assert semgrep.Opengrep().scan("non-parte", _ctx(root, "README.md"), cfg, work) == ([], "")
 
 
-@pytest.mark.skipif(not __import__("tcv.runner").runner.which("gitleaks"), reason="gitleaks non installato")
+def _gitleaks_o_salta() -> str:
+    """Il controllo va fatto mentre il collaudo gira: alla raccolta TCV_TOOLS_DIR non e' ancora quella del collaudo
+    (conftest), e la cartella vera degli strumenti farebbe credere che gitleaks ci sia."""
+    from tcv.runner import which
+    exe = which("gitleaks")
+    if not exe:
+        pytest.skip("gitleaks non installato")
+    return exe
+
+
 def test_gitleaks_solo_sui_file_dati(tmp_path, monkeypatch):
     from tcv.config import Config
-    from tcv.runner import which
     from tcv.tools import gitleaks
+    exe = _gitleaks_o_salta()
     progetto, work = tmp_path / "p", tmp_path / "w"
     progetto.mkdir()
     work.mkdir()
@@ -212,14 +221,14 @@ def test_gitleaks_solo_sui_file_dati(tmp_path, monkeypatch):
     (progetto / "a.py").write_text(f'TOKEN = "{_segreto()}"\n', encoding="utf-8")  # non ancora in un commit
     (progetto / "b.py").write_text(f'ALTRO = "{_segreto()}"\n', encoding="utf-8")
     comandi = _spia(monkeypatch, gitleaks)
-    trovati, dettaglio = gitleaks.Gitleaks().scan(which("gitleaks"), _ctx(progetto, "a.py"), Config(), work)
+    trovati, dettaglio = gitleaks.Gitleaks().scan(exe, _ctx(progetto, "a.py"), Config(), work)
     assert {f.path for f in trovati} == {"a.py"} and [c[1] for c in comandi] == ["dir"]
     assert "storia" in dettaglio
 
 
-@pytest.mark.skipif(not __import__("tcv.runner").runner.which("gitleaks"), reason="gitleaks non installato")
 def test_gitleaks_changed_rif_guarda_i_commit_del_ramo(tmp_path, monkeypatch):
     from tcv.tools import gitleaks
+    _gitleaks_o_salta()
     progetto = tmp_path / "p"
     progetto.mkdir()
     (progetto / "a.py").write_text("x = 1\n", encoding="utf-8")

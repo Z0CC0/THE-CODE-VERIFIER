@@ -371,3 +371,57 @@ def test_argomenti_intatti_fuori_da_windows(monkeypatch):
     from tcv import cli
     monkeypatch.setattr(cli.sys, "platform", "linux")
     assert cli._argomenti_di_powershell(['a" -b']) == ['a" -b']
+
+
+# ------------------------------------------------------------------ 37. PowerShell 5.1: lettere accentate catturate
+def _powershell_in_una_console(script: str, tmp_path: Path) -> str:
+    """Lancia Windows PowerShell 5.1 in una console sua (code page OEM, come un terminale vero) e restituisce cio'
+    che lo script scrive in esito.txt."""
+    import shutil
+    import subprocess
+    import sys
+    if sys.platform != "win32" or not shutil.which("powershell.exe"):
+        pytest.skip("serve Windows PowerShell")
+    esito = tmp_path / "esito.txt"
+    ps1 = tmp_path / "prova.ps1"
+    ps1.write_text(script.replace("{ESITO}", str(esito)), encoding="utf-8-sig")
+    info = subprocess.STARTUPINFO()
+    info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    info.wShowWindow = 0
+    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
+                   creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=info, timeout=180)
+    return esito.read_text(encoding="utf-8-sig")
+
+
+def test_uscita_catturata_da_powershell_5_con_le_lettere_giuste(tmp_path, monkeypatch):
+    import sys
+    sorgenti = str(RADICE / "src")
+    monkeypatch.setenv("PYTHONPATH", sorgenti)
+    monkeypatch.setenv("TCV_SKILLS_DIR", str(tmp_path / "skills"))
+    py = sys.executable
+    lettore = _scrivi(tmp_path / "lettore.py", (
+        "import subprocess, sys\n"
+        "r = subprocess.run([sys.executable, '-m', 'tcv.cli', 'claude', 'mostra'], capture_output=True)\n"
+        "print('utf8' if '\\u00abVerifica il progetto\\u00bb' in r.stdout.decode('utf-8', 'replace') else 'rotto')\n"))
+    script = f"""
+$atteso = [string][char]0xAB + "Verifica il progetto" + [string][char]0xBB
+$r = @("cp=" + [Console]::OutputEncoding.CodePage)
+$x = & "{py}" -m tcv.cli claude mostra
+$r += "variabile=" + (($x -join "`n").Contains($atteso))
+& "{py}" -m tcv.cli claude mostra > "{tmp_path}\\out.txt"
+$r += "file=" + ((Get-Content "{tmp_path}\\out.txt" -Raw).Contains($atteso))
+cmd /c "`"{py}`" -m tcv.cli claude mostra > `"{tmp_path}\\cmd.txt`""
+$r += "cmd=" + ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes("{tmp_path}\\cmd.txt")).Contains($atteso))
+$r += "python=" + (& "{py}" "{lettore}")
+$r | Out-File -Encoding utf8 "{{ESITO}}"
+"""
+    esito = dict(r.split("=", 1) for r in _powershell_in_una_console(script, tmp_path).split())
+    if esito["cp"] == "65001":
+        pytest.skip("la console di questo computer e' gia' UTF-8")
+    assert esito == {"cp": esito["cp"], "variabile": "True", "file": "True", "cmd": "True", "python": "utf8"}
+
+
+def test_uscita_utf8_se_nessuno_la_legge_con_un_altra_code_page(monkeypatch):
+    from tcv import cli
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    assert cli._codifiche_per_powershell() == (None, None)

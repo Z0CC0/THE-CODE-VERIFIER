@@ -34,12 +34,68 @@ def _split(value: str | None) -> list[str] | None:
 
 
 def _configure_stdout() -> None:
-    # Windows consoles default to a legacy code page.
-    for stream in (sys.stdout, sys.stderr):
+    """UTF-8 sempre (la console di Windows la scrive Python in Unicode), salvo un caso: l'uscita catturata da
+    PowerShell (`$x = tcv ...`, `tcv ... > file` in Windows PowerShell 5.1, `tcv ... | Select-String`), che la
+    decodifica con la code page della console ([Console]::OutputEncoding, di solito 850 o 437): li' si scrive in
+    quella, e le lettere accentate arrivano giuste. Cambiarla per la durata di tcv (chcp 65001 in tcv.cmd) non basta:
+    PowerShell la legge una volta sola, all'avvio. Con `[Console]::OutputEncoding = [Text.Encoding]::UTF8` la
+    console e' UTF-8 e si scrive UTF-8. La finestra, l'estensione di VS Code e `cmd /c tcv ... > file` restano
+    UTF-8: non sono PowerShell. Il sistema dei comandi (comandi_cli) torna sempre a UTF-8: lo vuole la regola 86 di
+    THE COMMAND."""
+    codifiche = _codifiche_per_powershell()
+    for stream, codifica in zip((sys.stdout, sys.stderr), codifiche):
         try:
-            getattr(stream, "reconfigure")(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
+            getattr(stream, "reconfigure")(encoding=codifica or "utf-8", errors="replace")
+        except (AttributeError, ValueError, LookupError):
             pass
+
+
+def _codifiche_per_powershell() -> tuple[str | None, str | None]:
+    """Per stdout e stderr: la code page della console se quel canale e' una pipe creata da PowerShell (chi l'ha
+    creata e' chi legge: PowerShell anche se in mezzo c'e' il cmd.exe di tcv.cmd, un programma Python o Rust se
+    e' lui a lanciare tcv, anche da dentro PowerShell), altrimenti None (UTF-8)."""
+    if sys.platform != "win32":
+        return None, None
+    try:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        cp = k.GetConsoleOutputCP()
+        if not cp or cp == 65001:
+            return None, None
+        out: list[str | None] = []
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                handle = msvcrt.get_osfhandle(stream.fileno())
+            except (AttributeError, OSError, ValueError):
+                out.append(None)
+                continue
+            server = wintypes.ULONG()
+            if k.GetFileType(wintypes.HANDLE(handle)) != 3 or not k.GetNamedPipeServerProcessId(
+                    wintypes.HANDLE(handle), ctypes.byref(server)):
+                out.append(None)  # 3: FILE_TYPE_PIPE
+                continue
+            out.append(f"cp{cp}" if _nome_processo(k, server.value) in ("powershell.exe", "pwsh.exe") else None)
+        return out[0], out[1]
+    except (OSError, AttributeError, ValueError):
+        return None, None
+
+
+def _nome_processo(k, pid: int) -> str:
+    import ctypes
+    from ctypes import wintypes
+    k.OpenProcess.restype = wintypes.HANDLE
+    aperto = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not aperto:
+        return ""
+    h = wintypes.HANDLE(aperto)
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wintypes.DWORD(len(buf))
+        return os.path.basename(buf.value).lower() if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    finally:
+        k.CloseHandle(h)
 
 
 def tool_rows() -> list[dict]:

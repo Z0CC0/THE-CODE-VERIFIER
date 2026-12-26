@@ -106,6 +106,9 @@ si scrive niente e non si stampa niente.
   `--dry-run`, che esegue tutto e non scrive niente.
 - **Trappole di Windows**: PowerShell rompe le virgolette passate a un `.cmd`, e cmd.exe interpreta `& | < > ^ %` anche
   dentro `nome=valore`. Per liste, oggetti e valori con quei caratteri usare `--params-file` o uno script `run`.
+  L'uscita è UTF-8, ma Windows PowerShell 5.1 la legge con la code page della console: prima di catturarla
+  (`$x = ... --json`) `[Console]::OutputEncoding = [Text.Encoding]::UTF8`. Un percorso tra virgolette che finisce con
+  `\` (`"C:\a b\"`, dal completamento con Tab) TCV lo rimette a posto da solo.
 - `scansioni.esegui` lancia gli strumenti installati: può durare minuti. `non_fidato=true` per un progetto scaricato:
   salta gli strumenti che eseguono codice del progetto (clippy, phpstan, psalm, rubocop, dotnet, test, mutazioni);
   eslint usa allora le regole di TCV invece della configurazione del progetto. `pyright` e `mutazioni` sono spenti di

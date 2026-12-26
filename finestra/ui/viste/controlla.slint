@@ -138,13 +138,13 @@ export component VistaControlla inherits Rectangle {
                     }
                 }
 
-                // TCV NON PARTE: cosa e' successo e cosa fare, non «nessun progetto»
-                if !root.c-e && Stato.guasto-fare != "": Guasto {
+                // TCV NON PARTE (o i progetti non si leggono): cosa e' successo e cosa fare, non «nessun progetto»
+                if !root.c-e && Stato.guasto != "": Guasto {
                     frase: Stato.guasto;
                     fare: Stato.guasto-fare;
                     dettaglio: Stato.guasto-dettaglio;
                 }
-                if !root.c-e && !Stato.caricando && Stato.guasto-fare == "": Text {
+                if !root.c-e && !Stato.caricando && Stato.guasto == "": Text {
                     text: @tr("Nessun progetto ancora. Apri la tendina qui sopra e scegli «Aggiungi una cartella…».");
                     color: Tema.testo-fioco;
                     font-size: 13px;

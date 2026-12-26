@@ -82,19 +82,24 @@ runs:
           python -m pip install --quiet $(echo "$EXTRA" | tr ',' ' ')
         fi
 
-    # hashFiles legge solo dentro la cartella del repository: l'azione, usata da un altro repository, sta fuori
+    # La chiave della cache: il catalogo degli strumenti e la loro lista, in un'impronta (la chiave non puo'
+    # contenere virgole, e hashFiles legge solo dentro il repository: l'azione, usata da un altro, sta fuori)
     - name: Impronta del catalogo degli strumenti
       id: catalogo
       if: inputs.setup != ''
       shell: bash
-      run: echo "impronta=$(python -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()[:16])' "$GITHUB_ACTION_PATH/src/tcv/download.py")" >> "$GITHUB_OUTPUT"
+      env:
+        SETUP: ${{ inputs.setup }}
+      run: |
+        impronta=$(python -c 'import hashlib,os,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read() + os.environ["SETUP"].encode()).hexdigest()[:16])' "$GITHUB_ACTION_PATH/src/tcv/download.py")
+        echo "impronta=$impronta" >> "$GITHUB_OUTPUT"
 
     - name: Cache degli strumenti
       if: inputs.setup != ''
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/tcv-strumenti
-        key: tcv-strumenti-${{ runner.os }}-${{ steps.catalogo.outputs.impronta }}-${{ inputs.setup }}
+        key: tcv-strumenti-${{ runner.os }}-${{ steps.catalogo.outputs.impronta }}
 
     - name: Strumenti scaricati da TCV
       if: inputs.setup != ''

@@ -2548,9 +2548,22 @@ def test_g3_web_annotazione_float():
 _G4_DIR = Path(__file__).parent
 
 
+# un percorso dopo un segnaposto: nel JSON il separatore di Windows e' una coppia di barre (una barra sola e' un
+# carattere protetto, come \n); in un testo (HTML, Markdown) e' una barra sola
+_SEGNAPOSTO_JSON = re.compile(r"<(?:tcv|tmp|cartella|base|TMP)>(?:\\\\|[^\"'<>\s\\])*")
+_SEGNAPOSTO_TESTO = re.compile(r"<(?:tcv|tmp|cartella|base|TMP)>[^\"'<>\s]*")
+
+
+def _barre(testo: str, in_json: bool = True) -> str:
+    """I percorsi dopo un segnaposto (<tmp>, <base>...) con la barra di Linux: la stessa impronta su ogni sistema."""
+    if in_json:
+        return _SEGNAPOSTO_JSON.sub(lambda m: m.group(0).replace("\\\\", "/"), testo)
+    return _SEGNAPOSTO_TESTO.sub(lambda m: m.group(0).replace("\\", "/"), testo)
+
+
 def _g4_impronta(valore) -> str:
-    testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
-                       default=lambda o: _senza_traduzioni(_g4_in_json(o)))
+    testo = _barre(json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                              default=lambda o: _senza_traduzioni(_g4_in_json(o))))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -3274,7 +3287,7 @@ def test_g4_eslint_scan(monkeypatch, tmp_path):
         except ToolFailure as e:
             risultati.append([nome, str(e), list(comandi)])
     assert [r[2] if len(r) == 4 else r[1] for r in risultati] == ['', '', 'regole di difetti di TCV (progetto non fidato; solo JavaScript)', 'regole di difetti di TCV (il progetto non ha una configurazione; JavaScript e TypeScript, HTML costruito con dati non fissi)', 'regole di difetti di TCV (il progetto non ha una configurazione; JavaScript e TypeScript)', 'regole di difetti di TCV (il progetto non ha una configurazione; JavaScript, HTML costruito con dati non fissi)', 'regole di difetti di TCV (il progetto non ha una configurazione; solo JavaScript)', 'regole di difetti di TCV (il progetto non ha una configurazione; solo JavaScript)', "le regole di TCV vogliono ESLint 9 o piu' (c'e' la 8.57.0): npm install --global eslint@latest"]
-    assert _g4_impronta(risultati) == '2876e4fb9775ec48'
+    assert _g4_impronta(risultati) == '0e4bc6c1b5fd572b'
     stato["versione"] = "v9.0.0"
     with pytest.raises(ValueError):
         cfg = Config()
@@ -3608,8 +3621,8 @@ def _g5_json(o):
 
 
 def _g5_impronta(valore) -> str:
-    testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
-                       default=lambda o: _senza_traduzioni(_g5_json(o)))
+    testo = _barre(json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                              default=lambda o: _senza_traduzioni(_g5_json(o))))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -4609,10 +4622,10 @@ _G5_ATTESI: dict = {
     "proponi_ai_stima_un_tentativo": "00b009187239b7f1",
     "proponi_ai_tentativi": "a2201294b630aed2",
     "proponi_ai_tentativi_alti": "ad41efc8ed32a5bf",
-    "riassunto_minimo": "904bbb5e2598c553",  # report_pdf e report_txt; contati (1.1.7)
-    "riassunto_pieno": "63fb58219c169663",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_minimo": "a6d32520f916c076",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_pieno": "56449c4d1f00fbb2",  # report_pdf e report_txt; contati (1.1.7)
     "riassunto_rotto": "898fb5975dc9867d",  # report_illeggibile (1.1.7): il report rovinato non e' «mai controllato»
-    "riassunto_storia_rotta": "56c7b7e561aaa15f",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_storia_rotta": "028a510f505e8d25",  # report_pdf e report_txt; contati (1.1.7)
     "riassunto_vuoto": "628b20fd8dcc4322",
     "risultati_elenco0": "df8bc91d7842d448",
     "risultati_elenco1": "31773b79b41ae9a3",
@@ -4629,10 +4642,10 @@ _G5_ATTESI: dict = {
     "risultati_elenco8": "bc6ab64886f7961e",
     "risultati_elenco9": "70b2f5508ca197a9",
     "scan_ambiente": "fbf7fd57e8eda4c9",
-    "scan_base": "dc19ed3cadeaf4a0",  # 1.1.4: complessita' al massimo medium (e il punteggio di qualita')
-    "scan_cache_rotta": "ab55e595ef2a5485",  # 1.1.4: complessita' al massimo medium
-    "scan_cfg_non_fidato": "429fd5c7a36d6113",  # 1.1.4: complessita' al massimo medium
-    "scan_non_fidato": "1c26e09f4d6ce334",  # 1.1.4: complessita' al massimo medium
+    "scan_base": "7a05e5f87ba636ed",  # 1.1.4: complessita' al massimo medium (e il punteggio di qualita')
+    "scan_cache_rotta": "b5ec48a2b5aabb07",  # 1.1.4: complessita' al massimo medium
+    "scan_cfg_non_fidato": "7e19cdb96f8774a1",  # 1.1.4: complessita' al massimo medium
+    "scan_non_fidato": "3e1ee2644c148e6b",  # 1.1.4: complessita' al massimo medium
     "verdetti_automatici_attendi": "f12fd5b74f6deb05",
     "verdetti_automatici_batch": "d6a0233afa17f218",
     "verdetti_automatici_batch_pendente_attesa": "3b5c552ba6dfed94",
@@ -4666,10 +4679,10 @@ def _g6_in_json(o):
 
 def _g6_impronta(valore) -> str:
     if isinstance(valore, str):
-        testo = valore
+        testo = _barre(valore, in_json=False)
     else:
-        testo = json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
-                           default=lambda o: _senza_traduzioni(_g6_in_json(o)))
+        testo = _barre(json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
+                                  default=lambda o: _senza_traduzioni(_g6_in_json(o))))
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -4763,7 +4776,7 @@ def _g6_uscite_report(tmp_path, monkeypatch):
 
 
 G6_REPORT = {
-    "html-ricco": "6ad9bcb8320b7077",
+    "html-ricco": "e3f5c4a91d4c04a8",
     "md-ricco": "cf9b6f79593186bd",
     "md2-ricco": "52ca2de6c224baab",
     "mdpr-ricco": "d4f66fd9e7c8ef2d",
@@ -4771,7 +4784,7 @@ G6_REPORT = {
     "md-senza": "cf9b6f79593186bd",
     "md2-senza": "52ca2de6c224baab",
     "mdpr-senza": "d4f66fd9e7c8ef2d",
-    "html-vecchi": "ac9c1ec5adcc0db5",
+    "html-vecchi": "3e4225d84a852070",
     "md-vecchi": "1fa2b8f1deead284",
     "md2-vecchi": "1fa2b8f1deead284",
     "mdpr-vecchi": "4ba0f516e76e0d76",
@@ -4779,11 +4792,11 @@ G6_REPORT = {
     "md-vuoto": "f36a64e7360b970f",
     "md2-vuoto": "f36a64e7360b970f",
     "mdpr-vuoto": "f36a64e7360b970f",
-    "html-nuovi": "060d8a85272e5ee2",
+    "html-nuovi": "4b4f31a3a1eb7efd",
     "md-nuovi": "7f50c39f89e631bb",
     "md2-nuovi": "7f50c39f89e631bb",
     "mdpr-nuovi": "5b0da28790340187",
-    "html-senza_inizio": "48e125ee53eee3ff",
+    "html-senza_inizio": "30be31c7037584fb",
     "md-senza_inizio": "1fa2b8f1deead284",
     "md2-senza_inizio": "1fa2b8f1deead284",
     "mdpr-senza_inizio": "4ba0f516e76e0d76",

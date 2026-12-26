@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.4] - 2026-12-26
+
+### In breve
+
+Meno falsi allarmi: i numeri e i «problemi gravi» dicono quello che conta davvero. Su THE-QUANT i risultati che contano passano da 1049 a 367 e i gravi da 34 a 1, e il primo dei «tre peggiori» e' il difetto vero (`sys` usato senza importarlo) e non piu' un falso allarme.
+
+- **Riassunto e gravita'**: i risultati informativi non entrano piu' nei quattro numeri (restano nel report); la complessita' e i duplicati non sono mai «gravi» (la misura resta, al massimo medium); un risultato e' grave solo con fiducia almeno media, salvo segreti e vulnerabilita' note delle dipendenze; a parita' di priorita' viene prima il piu' grave. `[severita]` del `.tcv.toml` vince su tutto.
+- **Python**: mypy senza configurazione del progetto e `var-annotated` diventano informazioni; vulture non da' piu' per mai usate le route di FastAPI e gli altri decoratori; ruff B008 conosce `Body()`, `Depends()` e gli altri parametri di FastAPI e Typer; `== 0.0` non e' piu' un confronto fra decimali sospetto; B904 e F541 sono stile; F821 su un nome che compare solo in un'annotazione tra virgolette scende a low; B608 con i segnaposto presi dai pezzi della query scende a low; B604 non segnala piu' le funzioni del progetto che non avviano processi.
+- **Server solo locali**: un flusso da una richiesta web verso un'app che ascolta solo su 127.0.0.1 (uvicorn, Flask, Quart, Sanic, gunicorn/hypercorn negli script, `esposto` nel `.tcv.toml`) scende di un livello, con una nota; con 0.0.0.0 o senza avvio trovato non cambia niente.
+- **Segreti**: una chiave privata conta solo se dopo l'intestazione c'e' il corpo; i segreti finti dei collaudi di TCV sono costruiti mentre il collaudo gira (TCV su se stesso: sicurezza da 32 a 100 per i soli segreti).
+- **PowerShell e C#**: un catch vuoto sulla stessa riga del try («prova, se no niente») e' un'informazione; quelli su piu' righe diventano una voce per file con tutte le righe; `PSAvoidGlobalVars` e' stile.
+- **Altri strumenti**: jscpd non legge piu' csv, txt e Markdown; collaudi riconosciuti anche in cartelle `-test`/`_test`/`.test`, file `collaudo*.py` e `*.Tests.ps1`; niente CFG chiesto agli assembly .NET; una voce sola per le varianti di piattaforma della stessa release (TypeScript 7.1.2: da 21 voci a una) e «1 giorno fa»; SC1017 una voce per file, low se le righe Windows vengono solo da `core.autocrlf`; percorsi di clippy giusti quando il crate sta in una sottocartella; `no-unsafe-declaration-merging` una voce sola, e `mql-esito-ignorato` low per le modifiche di ordini e posizioni.
+- **Numeri di riga**: un carattere come `\x0b` o U+2028 in un file non sposta piu' estratti, commenti `tcv: ignore` e correzioni, e una correzione non lo trasforma piu' in un a capo.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (1514 verdi).
+
 ## [1.1.3] - 2026-12-26
 
 ### In breve

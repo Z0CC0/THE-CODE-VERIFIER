@@ -54,4 +54,4 @@ def test_command_for_an_ai(project, capsys):
     from tcv.comandi_cli import main as comandi
     assert comandi(["scans.verify", "--data", str(project)]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("verificato ") and "sicurezza=" in out and "da_guardare:" in out
+    assert out.startswith("verificato ") and "security=" in out and "to_look_at:" in out

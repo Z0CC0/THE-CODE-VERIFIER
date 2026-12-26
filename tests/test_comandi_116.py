@@ -308,3 +308,24 @@ def test_78_testi_nella_lingua_giusta(dati, capsys):
                                      "list); usage: ")
     assert main(["preferences.read", "--data", str(dati)]) == 0
     assert "(da nessuna scelta, quella del sistema)" in _io(capsys)[0]
+
+
+# 73. niente italiano nell'uscita inglese: testi scritti senza tr(), valori e chiavi dei dati
+def test_73_niente_italiano_in_inglese(dati, capsys):
+    from tcv.cli import main
+    en = ["--lang", "en"]
+    assert main([*en, "notifications.read", "--data", str(dati), "--json"]) == 0
+    out = json.loads(_io(capsys)[0])
+    assert out["data"]["telegram"] == "not configured" and out["text"].startswith("telegram: not configured\n")
+    assert "\nenabled: true\n" in out["text"]
+    assert main(["notifications.read", "--data", str(dati)]) == 0
+    assert _io(capsys)[0].startswith("telegram: non configurata\n")
+    assert main([*en, "scans.dast", "url=http://localhost:3000", "show=true", "--data", str(dati)]) == 0
+    assert "<temporary folder>" in _io(capsys)[0]
+    assert main([*en, "verdicts.delete", "verdict=9e6e6d85", "--data", str(dati), "--dry-run"]) == 0
+    assert _io(capsys)[0].startswith('deleted 9e6e6d85 "')
+    from tcv import nomi
+    assert nomi.in_inglese({"codice_morto": False, "esposizione": None, "fiducia": "alta", "prima_vista": None,
+                            "scade_sla": None, "esempio": False}) == {
+        "dead_code": False, "exposure": None, "trust": "alta", "first_seen": None, "sla_due": None,
+        "in_example": False}

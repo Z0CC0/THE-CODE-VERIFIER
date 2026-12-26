@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from functools import lru_cache
 from importlib import resources
 
@@ -206,6 +207,104 @@ def tr_n(uno: str, molti: str, /, n: int, **fmt) -> str:
     I due testi vanno scritti con `N_()`, perche' il collaudo del catalogo li trovi:
     `tr_n(N_("{n} correzione"), N_("{n} correzioni"), n=quante)`. Per i messaggi dei risultati vale `M_()`."""
     return tr(uno if n == 1 else molti, n=n, **fmt)
+
+
+def tr_in(codice: str, testo: str, /, **fmt) -> str:
+    """Come `tr()`, ma nella lingua `codice` invece che in quella in uso (per scrivere un testo nelle due lingue)."""
+    if codice == "en":
+        testo = catalogo("en").get(testo, testo)
+    return testo.format(**fmt) if fmt else testo
+
+
+# ------------------------------------------------------------------ testi gia' scritti, nell'altra lingua
+_SEGNAPOSTO = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?:![rsa])?(?::[^{}]*)?\}")
+
+
+@lru_cache(maxsize=2)
+def _modelli(verso: str) -> tuple[dict, list]:
+    """I testi del catalogo da riconoscere, nel verso voluto ("en": dall'italiano all'inglese, "it": al contrario):
+    quelli fissi in un dizionario, quelli con segnaposto come espressioni (prefisso fisso, espressione, arrivo)."""
+    coppie = catalogo("en").items() if verso == "en" else ((v, k) for k, v in catalogo("en").items())
+    fissi: dict[str, str] = {}
+    modelli = []
+    for da, a in coppie:
+        if "{{" in da or "}}" in da or "{{" in a:
+            continue
+        if not _SEGNAPOSTO.search(da):
+            fissi.setdefault(da, a)
+            continue
+        pezzi = _SEGNAPOSTO.split(da)  # testo, nome, testo, nome, ..., testo
+        letterale = "".join(pezzi[0::2])
+        if sum(c.isalpha() for c in letterale) < 4:  # troppo poco testo fisso: riconoscerebbe qualunque cosa
+            continue
+        visti, espressione = set(), ""
+        for i, p in enumerate(pezzi):
+            if i % 2 == 0:
+                espressione += re.escape(p)
+            elif p in visti:
+                espressione += f"(?P={p})"
+            else:
+                visti.add(p)
+                espressione += f"(?P<{p}>.+?)"
+        modelli.append((pezzi[0], re.compile(espressione, re.DOTALL), a, len(letterale)))
+    return fissi, modelli
+
+
+def traduci(testo: str, codice: str | None = None) -> str:
+    """Un testo gia' scritto (per esempio in un report) nella lingua `codice` (quella in uso se manca): se e' un testo
+    del catalogo, fisso o con segnaposto, si riscrive nell'altra lingua (anche i pezzi messi nei segnaposto); se no
+    resta com'e'. Serve per i testi che TCV scrive in una lingua sola (i dettagli degli strumenti) e per i report
+    scritti prima che TCV salvasse questi testi nelle due lingue."""
+    if not isinstance(testo, str) or not testo:
+        return testo
+    return _traduci(testo, codice or lingua(), 0)[0]
+
+
+def _traduci(testo: str, verso: str, profondita: int) -> tuple[str, int]:
+    """Il testo riscritto e quanti caratteri del catalogo vi si sono riconosciuti. Un testo fatto di pezzi separati
+    da «; » (un dettaglio con le sue note) si legge a gruppi di pezzi consecutivi: vince la divisione che riconosce
+    piu' testo (un modello puo' contenere «; » e coprire piu' pezzi)."""
+    pezzi = testo.split("; ")
+    if len(pezzi) == 1 or len(pezzi) > 12:
+        return _intero(testo, verso, profondita)
+    migliori: list[tuple[list[str], int]] = [([], 0)] * (len(pezzi) + 1)
+    for i in reversed(range(len(pezzi))):
+        candidati = []
+        for j in range(i + 1, len(pezzi) + 1):
+            resa, riconosciuti = _intero("; ".join(pezzi[i:j]), verso, profondita)
+            candidati.append(([resa, *migliori[j][0]], riconosciuti + migliori[j][1]))
+        migliori[i] = max(candidati, key=lambda c: c[1])
+    return "; ".join(migliori[0][0]), migliori[0][1]
+
+
+def _intero(testo: str, verso: str, profondita: int) -> tuple[str, int]:
+    """Come _traduci per un testo preso tutto intero: un testo fisso del catalogo o un modello con segnaposto (il
+    modello con piu' testo fisso; i valori dei segnaposto si riscrivono a loro volta)."""
+    fissi, modelli = _modelli(verso)
+    if testo in fissi:
+        return fissi[testo], len(testo)
+    if verso == "en" and testo in catalogo("en").values() or verso == "it" and testo in catalogo("en"):
+        return testo, len(testo)  # e' gia' nella lingua voluta
+    migliore = (testo, 0)
+    if profondita > 3:
+        return migliore
+    for prefisso, espressione, arrivo, peso in modelli:
+        if testo.startswith(prefisso):
+            m = espressione.fullmatch(testo)
+            if m:
+                valori = {k: _traduci(v, verso, profondita + 1) for k, v in m.groupdict().items()}
+                resa = _SEGNAPOSTO.sub(lambda x, valori=valori: valori.get(x.group(1), (x.group(0),))[0], arrivo)
+                riconosciuti = peso + sum(v[1] for v in valori.values())
+                if riconosciuti > migliore[1]:
+                    migliore = (resa, riconosciuti)
+    return migliore
+
+
+def due_lingue(testo: str) -> Testo:
+    """Un testo gia' scritto nella lingua in uso (il dettaglio di uno strumento) come Testo con le due lingue."""
+    if isinstance(testo, Testo):
+        return testo
+    return Testo(traduci(testo, "it"), traduci(testo, "en"))
 
 
 # ------------------------------------------------------------------ messaggi dei risultati (italiano + inglese)

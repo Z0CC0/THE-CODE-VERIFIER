@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from pathlib import Path
 
 from tcv.lingua import N_, tr
@@ -138,17 +139,56 @@ _SOLA_LETTURA = N_("sola lettura: qui si fanno solo domande (select); per agire 
                     "(tcv commands)")
 
 
+class QueryTroppoLunga(ValueError):
+    """La query ha superato il tempo concesso da sql_con_tetti ed e' stata fermata."""
+
+
 def sql(query: str, parametri=()) -> list[dict]:
     """Una query SELECT sulle viste; restituisce una lista di dizionari."""
-    primo = query.lstrip().split(None, 1)[0].lower() if query.strip() else ""
-    if primo not in ("select", "with", "values"):
-        raise PermissionError(tr(_SOLA_LETTURA))
+    _solo_domande(query)
     try:
         return [dict(r) for r in _connessione().execute(query, parametri).fetchall()]
     except sqlite3.DatabaseError as exc:
-        if any(s in str(exc) for s in ("not authorized", "readonly", "cannot modify")):
-            raise PermissionError(tr(_SOLA_LETTURA)) from None
+        _rifiutata(exc)
         raise
+
+
+def sql_con_tetti(query: str, max_righe: int, max_secondi: float, parametri=()) -> tuple[list[dict], bool]:
+    """Come sql(), per le query scritte da altri (le domande di `tcv chiedi`): legge al massimo `max_righe` righe
+    (il secondo valore dice se ce n'erano altre) e ferma la query dopo `max_secondi` di lavoro di SQLite
+    (QueryTroppoLunga): una CTE ricorsiva senza fine o un prodotto di tabelle enorme non bloccano la domanda."""
+    _solo_domande(query)
+    conn = _connessione()  # prima del tempo: caricare i dati del progetto non conta
+    scadenza = time.monotonic() + max_secondi
+    conn.set_progress_handler(lambda: time.monotonic() > scadenza, 1000)
+    try:
+        cursore = conn.execute(query, parametri)
+        righe = cursore.fetchmany(max_righe + 1)
+        cursore.close()
+    except sqlite3.DatabaseError as exc:
+        if time.monotonic() > scadenza and "interrupt" in str(exc):
+            raise QueryTroppoLunga(tr(_TROPPO_LUNGA, secondi=f"{max_secondi:g}")) from None
+        _rifiutata(exc)
+        raise
+    finally:
+        conn.set_progress_handler(None, 0)
+    return [dict(r) for r in righe[:max_righe]], len(righe) > max_righe
+
+
+_TROPPO_LUNGA = N_("la query ha superato il tempo massimo di {secondi} s ed e' stata fermata: restringerla (where, "
+                   "limit) o dividerla in domande piu' piccole")
+
+
+def _solo_domande(query: str) -> None:
+    primo = query.lstrip().split(None, 1)[0].lower() if query.strip() else ""
+    if primo not in ("select", "with", "values"):
+        raise PermissionError(tr(_SOLA_LETTURA))
+
+
+def _rifiutata(exc: sqlite3.DatabaseError) -> None:
+    """L'autorizzatore o query_only hanno rifiutato una scrittura: lo si dice con il messaggio della sola lettura."""
+    if any(s in str(exc) for s in ("not authorized", "readonly", "cannot modify")):
+        raise PermissionError(tr(_SOLA_LETTURA)) from None
 
 
 def uno(query: str, parametri=()):

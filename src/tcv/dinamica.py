@@ -40,7 +40,13 @@ SECONDI_MAX = 3600
 
 
 class ErroreDinamica(Exception):
-    """La prova non si puo' fare (Docker o atheris mancanti, Windows, progetto non fidato, valore sbagliato)."""
+    """La prova non si puo' fare (Docker o atheris mancanti, Windows, progetto non fidato, valore sbagliato).
+    `parametro` e' il parametro del comando da cambiare, quando non e' quello principale (il testo e' tradotto: chi
+    chiama non lo deve cercare li')."""
+
+    def __init__(self, messaggio: str, parametro: str | None = None):
+        super().__init__(messaggio)
+        self.parametro = parametro
 
 
 def _windows() -> bool:
@@ -346,14 +352,16 @@ def controlla_api(schema: str, indirizzo: str | None, esempi: int, minuti: int, 
         if not path.is_file() or not path.is_relative_to(root.resolve()):
             raise ErroreDinamica(tr("schema {schema!r}: file non trovato nel progetto", schema=schema))
         if not indirizzo:
-            raise ErroreDinamica(tr("con uno schema da file serve l'indirizzo dell'API (es. http://127.0.0.1:8000)"))
+            raise ErroreDinamica(tr("con uno schema da file serve l'indirizzo dell'API (es. http://127.0.0.1:8000)"),
+                                 "indirizzo")
         schema = str(path)
     for u in (schema, indirizzo):
         if u and u.startswith(("http://", "https://")):
             host = urlsplit(controlla_indirizzo(u)).hostname
             if host not in _LOCALI and not remoto:
                 raise ErroreDinamica(tr("{host} non e' questo computer: le richieste di prova possono scrivere o "
-                                        "cancellare dati; per un'API in prova altrove serve remote=true", host=host))
+                                        "cancellare dati; per un'API in prova altrove serve remote=true", host=host),
+                                     "remoto")
     return schema
 
 

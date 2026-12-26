@@ -91,6 +91,7 @@ export global StatoControlla {
     in property <int> tutti-attivi;           // tutti gli attivi, anche quelli che non contano (la lista della vista esperta)
     in property <string> scomposizione;       // «322 risultati attivi: 230 contano · 81 informativi · …» (vista esperta)
     in property <[string]> note;              // le frasi di summary.read notes: chi non conta, controllo vecchio o incompleto
+    in property <int> non-contati;            // quanti risultati non entrano nei numeri (summary.read not_counted.total)
     in property <string> errore;              // l'ultimo controllo del progetto scelto non e' riuscito: perche' (parole di tcv)
     in-out property <bool> non-fidato;        // la casella del dialogo «Aggiungi una cartella» (projects.add untrusted)
     callback sistemali();                     // il prompt «Sistema i problemi», gia' fatto

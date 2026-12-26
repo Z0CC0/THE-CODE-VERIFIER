@@ -431,6 +431,6 @@
   "sono spenti nelle impostazioni del progetto {elenco}": "turned off in the project's settings: {elenco}",
   "altre {n} cose non controllate (sono nel report)": "{n} other things not checked (they are in the report)",
   "Controllo incompleto: {parti}.": "Incomplete check: {parti}.",
-  "Altri {n} risultati non entrano nei numeri ({perche}): li vedi nella vista esperta.": "{n} other findings are not in the numbers ({perche}): you see them in the expert view.",
-  "Un altro risultato non entra nei numeri ({perche}): lo vedi nella vista esperta.": "One other finding is not in the numbers ({perche}): you see it in the expert view."
+  "Altri {n} risultati non entrano nei numeri ({perche}).": "{n} other findings are not in the numbers ({perche}).",
+  "Un altro risultato non entra nei numeri ({perche}).": "One other finding is not in the numbers ({perche})."
 }

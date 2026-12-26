@@ -476,6 +476,7 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
         .map(|n| s(&lingua::percorso(&lingua::accenti(n)))).collect()).unwrap_or_default();
     c.set_note(modello(note));
     c.set_scomposizione(s(&scomposizione(d)));
+    c.set_non_contati(d.get("not_counted").and_then(|n| n.get("total")).and_then(Value::as_i64).unwrap_or(0) as i32);
     c.set_errore(s(&errore_del_controllo(ui, &testo_di(d, "id"))));
     let gruppi: Vec<Gruppo> = d.get("buckets").and_then(Value::as_array).map(|v| v.iter().map(|b| Gruppo {
         chiave: s(&testo_di(b, "key")),

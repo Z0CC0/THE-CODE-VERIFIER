@@ -163,19 +163,35 @@ def a_capo(testo: str, font: str, corpo: float, larghezza_max: float, prima: flo
                 riga.append(parola)
                 usata += spazio + lw
                 continue
-            while lw > limite and len(parola) > 1:  # parola piu' lunga di una riga intera: a pezzi
-                taglio, acc = 0, 0.0
-                for c in parola:
-                    if acc + w[c] * scala > limite and taglio:
-                        break
-                    acc += w[c] * scala
-                    taglio += 1
-                righe.append(parola[:taglio])
-                parola, limite = parola[taglio:], larghezza_max
-                lw = sum(map(w.__getitem__, parola)) * scala
+            if lw > limite and len(parola) > 1:  # parola piu' lunga di una riga intera: a pezzi
+                parola, lw = _a_pezzi(parola, w, scala, limite, larghezza_max, righe)
+                limite = larghezza_max
             riga, usata = [parola], lw
         righe.append(b" ".join(riga))
     return righe
+
+
+def _a_pezzi(parola: bytes, w: list[int], scala: float, limite: float, larghezza_max: float,
+             righe: list[bytes]) -> tuple[bytes, float]:
+    """Spezza una parola piu' larga della riga: i pezzi pieni vanno in `righe`, restituisce l'ultimo pezzo e la sua
+    larghezza. Una passata sola sulla parola (prima ogni pezzo ricopiava e rimisurava tutto il resto: una parola di
+    200 000 caratteri chiedeva secondi); i tagli sono gli stessi di prima."""
+    inizio, n = 0, len(parola)
+    resto = sum(map(w.__getitem__, parola))  # larghezza in millesimi: interi, le sottrazioni sono esatte
+    lw = resto * scala
+    while lw > limite and n - inizio > 1:
+        fine, acc = inizio, 0.0
+        while fine < n:
+            c = w[parola[fine]]
+            if acc + c * scala > limite and fine > inizio:
+                break
+            acc += c * scala
+            resto -= c
+            fine += 1
+        righe.append(parola[inizio:fine])
+        inizio, limite = fine, larghezza_max
+        lw = resto * scala
+    return parola[inizio:], lw
 
 
 class Pdf:

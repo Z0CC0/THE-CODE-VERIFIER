@@ -573,16 +573,6 @@ def _immagini(value, what: str) -> list[str]:
     return nomi
 
 
-def read_toml(path: Path) -> dict:
-    if path.stat().st_size > MAX_CONFIG_BYTES:
-        raise ValueError(tr("{name}: file troppo grande", name=path.name))
-    with path.open("rb") as fh:
-        try:
-            return tomllib.load(fh)
-        except tomllib.TOMLDecodeError as exc:
-            raise ValueError(tr("{name} non valido: {exc}", name=path.name, exc=exc)) from exc
-
-
 # ---------------------------------------------------------------- da dove si legge la configurazione
 class Fonte:
     """Un .tcv.toml da leggere: un file sul disco, oppure un file in un riferimento git (il ramo di destinazione

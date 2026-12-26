@@ -759,7 +759,19 @@ def _nome_solo_in_annotazioni(testo: str, riga: int, nome: str) -> bool:
         return False
     rimandate = any(isinstance(n, ast.ImportFrom) and n.module == "__future__"
                     and any(a.name == "annotations" for a in n.names) for n in albero.body)
-    dentro: set[int] = set()  # id dei nodi Name dentro annotazioni non valutate
+    dentro, trovato = _annotazioni_sulla_riga(albero, riga, nome, rimandate)
+    if not trovato:
+        return False
+    usi = [n for n in ast.walk(albero) if isinstance(n, ast.Name) and n.id == nome and n.lineno <= riga
+           <= (n.end_lineno or n.lineno)]
+    return all(id(n) in dentro for n in usi)  # nessun uso vero sulla stessa riga
+
+
+def _annotazioni_sulla_riga(albero, riga: int, nome: str, rimandate: bool) -> tuple[set[int], bool]:
+    """Gli id dei nodi Name dentro le annotazioni non valutate che toccano la riga (rimandate da from __future__),
+    e se il nome compare in una di quelle annotazioni, anche tra virgolette."""
+    import ast
+    dentro: set[int] = set()
     trovato = False
     for nodo in ast.walk(albero):
         for ann in _annotazioni(nodo):
@@ -770,16 +782,18 @@ def _nome_solo_in_annotazioni(testo: str, riga: int, nome: str) -> bool:
                     dentro.add(id(x))
                     trovato = trovato or x.id == nome
                 elif isinstance(x, ast.Constant) and isinstance(x.value, str):
-                    try:
-                        sotto = ast.parse(x.value.strip(), mode="eval")
-                    except (SyntaxError, ValueError):
-                        continue
-                    trovato = trovato or any(isinstance(y, ast.Name) and y.id == nome for y in ast.walk(sotto))
-    if not trovato:
+                    trovato = trovato or _nome_tra_virgolette(x.value, nome)
+    return dentro, trovato
+
+
+def _nome_tra_virgolette(testo: str, nome: str) -> bool:
+    """Il nome compare nell'annotazione scritta come testo (`-> "Serie"`), se si legge come espressione."""
+    import ast
+    try:
+        sotto = ast.parse(testo.strip(), mode="eval")
+    except (SyntaxError, ValueError):
         return False
-    usi = [n for n in ast.walk(albero) if isinstance(n, ast.Name) and n.id == nome and n.lineno <= riga
-           <= (n.end_lineno or n.lineno)]
-    return all(id(n) in dentro for n in usi)  # nessun uso vero sulla stessa riga
+    return any(isinstance(y, ast.Name) and y.id == nome for y in ast.walk(sotto))
 
 
 def _nome_in_annotazione(ctx: ProjectContext, f: Finding) -> str | None:
@@ -802,9 +816,7 @@ def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> Non
             continue
         rule, rid = _norm(f), f.rule_id.lower()
         if (f.tool, f.rule_id) in _NOME_NON_DEFINITO:
-            if f.severity.rank > Severity.LOW.rank and (nome := _nome_in_annotazione(ctx, f)):
-                f.downgrade(M_("{nome} compare solo in un'annotazione tra virgolette (o rimandata da from __future__ import annotations): Python non la valuta quando il programma gira, quindi non lo fa fallire; resta da sistemare per chi controlla i tipi", nome=nome),
-                            steps=f.severity.rank - Severity.LOW.rank)
+            _spiega_nome_non_definito(ctx, f)
         elif rule in _SQL_RULES or rid.endswith("formatted-sql-query"):
             origine = _sql_identificatori_fissi(ctx, f)
             if origine:
@@ -814,19 +826,34 @@ def explain_python_patterns(findings: list[Finding], ctx: ProjectContext) -> Non
                 f.downgrade(M_("dal Python 3.7.1 ElementTree, minidom e sax non risolvono le entita' esterne (XXE) e con expat 2.4.1+ resistono al «billion laughs»; defusedxml serve solo con Python vecchi"),
                             steps=f.severity.rank - Severity.LOW.rank)
         elif rid.endswith("non-literal-import"):
-            righe = _file_lines(ctx, f)
-            riga = righe[f.line - 1] if f.line and 0 < f.line <= len(righe) else ""
-            if re.search(r"import_module\(\s*f?[\"'](?:\{__name__\}|\{__package__\}|[A-Za-z_][\w.]*)\.", riga):
-                f.downgrade(M_("si importano solo moduli dentro il pacchetto stesso (prefisso fisso)"),
-                            steps=f.severity.rank)
+            _spiega_import_del_pacchetto(ctx, f)
         elif rid in ("tcv-python-external-to-path", "external-to-path"):
-            if f.path not in rete:
-                rete[f.path] = bool(_RETE_PY.search("\n".join(_file_lines(ctx, f))))
-            fonte = " ".join(str(s[2]) for s in (f.trace or [])[:1] if isinstance(s, (list, tuple)) and len(s) > 2).lower()
-            da_rete = rete[f.path] or bool(fonte and not re.search(r"argv|argparse|environ|getenv|input\(", fonte))
-            if not da_rete:
-                f.downgrade(M_("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma; nel file non c'e' nessun ingresso dalla rete (server web, richieste, socket)"),
-                            steps=f.severity.rank)
+            _spiega_percorso_dal_terminale(ctx, f, rete)
+
+
+def _spiega_nome_non_definito(ctx: ProjectContext, f: Finding) -> None:
+    if f.severity.rank > Severity.LOW.rank and (nome := _nome_in_annotazione(ctx, f)):
+        f.downgrade(M_("{nome} compare solo in un'annotazione tra virgolette (o rimandata da from __future__ import annotations): Python non la valuta quando il programma gira, quindi non lo fa fallire; resta da sistemare per chi controlla i tipi", nome=nome),
+                    steps=f.severity.rank - Severity.LOW.rank)
+
+
+def _spiega_import_del_pacchetto(ctx: ProjectContext, f: Finding) -> None:
+    righe = _file_lines(ctx, f)
+    riga = righe[f.line - 1] if f.line and 0 < f.line <= len(righe) else ""
+    if re.search(r"import_module\(\s*f?[\"'](?:\{__name__\}|\{__package__\}|[A-Za-z_][\w.]*)\.", riga):
+        f.downgrade(M_("si importano solo moduli dentro il pacchetto stesso (prefisso fisso)"),
+                    steps=f.severity.rank)
+
+
+def _spiega_percorso_dal_terminale(ctx: ProjectContext, f: Finding, rete: dict[str, bool]) -> None:
+    """Un percorso che viene dal terminale o dall'ambiente, in un file che non riceve niente dalla rete."""
+    if f.path not in rete:
+        rete[f.path] = bool(_RETE_PY.search("\n".join(_file_lines(ctx, f))))
+    fonte = " ".join(str(s[2]) for s in (f.trace or [])[:1] if isinstance(s, (list, tuple)) and len(s) > 2).lower()
+    da_rete = rete[f.path] or bool(fonte and not re.search(r"argv|argparse|environ|getenv|input\(", fonte))
+    if not da_rete:
+        f.downgrade(M_("i dati arrivano dal terminale o dall'ambiente, che sceglie chi lancia il programma; nel file non c'e' nessun ingresso dalla rete (server web, richieste, socket)"),
+                    steps=f.severity.rank)
 
 
 _COMPAT = re.compile(r"\.compatibility\.python(\d)(\d+)\.")

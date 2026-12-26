@@ -25,6 +25,7 @@ import re
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -36,7 +37,6 @@ from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.flow import SQL_TEXT, Param, Source, _cut, anchored_chars, merge_envs
 from tcv.lingua import M_, N_, tr
 
-PARSER = "@babel/parser@7.29.21"
 SCRIPT = Path(__file__).resolve().parent.parent / "rules" / "flow-js.mjs"
 JS_EXT = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
 SKIP_DIRS = {"out", ".next", ".nuxt", ".output", "coverage", "vendor", "bower_components", "storybook-static",
@@ -125,7 +125,6 @@ SHELL_FLAGS = {"-c", "/c", "/k", "-command", "-encodedcommand", "/s"}
 CODE_CALLS = {"eval", "Function", "vm.runInNewContext", "vm.runInThisContext", "vm.runInContext",
               "vm.compileFunction", "vm.Script", "vm.SourceTextModule"}
 TIMERS = {"setTimeout", "setInterval", "setImmediate"}
-FS_ROOTS = ("fs", "fs.promises", "fs-extra", "fs-extra.promises", "graceful-fs", "original-fs", "fs/promises")
 FS_METHODS = {
     "readFile", "readFileSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync", "createReadStream",
     "createWriteStream", "unlink", "unlinkSync", "rm", "rmSync", "rmdir", "rmdirSync", "readdir", "readdirSync",
@@ -272,24 +271,45 @@ def join(values: Iterable[Value | None]) -> Value:
         return Value()
     if len(vs) == 1:
         return vs[0]
+    labels = _join_labels(vs)
+    props = _join_props(vs) if any(v.props for v in vs) else None  # le due funzioni solo se servono: join e'
+    items = _join_items(vs) if any(v.items for v in vs) else None  # chiamata molto spesso
+    name, cls, ctor = _join_names(vs)
+    return Value(labels, frozenset().union(*(v.funcs for v in vs)), name, cls, ctor, props, items,
+                 any(v.sql for v in vs), any(v.html for v in vs))
+
+
+def _join_labels(vs: list[Value]) -> dict:
+    """Ogni origine una volta: sicura solo per le operazioni per cui lo e' in tutti i valori, con i passi del primo."""
     labels: dict = {}
     for v in vs:
         for o, (c, t) in v.labels.items():
             old = labels.get(o)
             labels[o] = (c, t) if old is None else (c & old[0], old[1])
-    props: dict | None = None
-    if any(v.props for v in vs):
-        props = {}
-        for v in vs:
-            for k, x in (v.props or {}).items():
-                props[k] = join([props[k], x]) if k in props else x
+    return labels
+
+
+def _join_props(vs: list[Value]) -> dict:
+    """Le proprieta' conosciute di tutti, unite chiave per chiave."""
+    props: dict = {}
+    for v in vs:
+        for k, x in (v.props or {}).items():
+            props[k] = join([props[k], x]) if k in props else x
+    return props
+
+
+def _join_names(vs: list[Value]) -> tuple[str | None, str | None, str | None]:
+    """Il primo nome, la prima classe e il primo costruttore non vuoti."""
+    return (next((v.name for v in vs if v.name), None), next((v.cls for v in vs if v.cls), None),
+            next((v.ctor for v in vs if v.ctor), None))
+
+
+def _join_items(vs: list[Value]) -> tuple | None:
+    """Gli elementi uniti posto per posto, se tutti i valori con un contenuto sono liste della stessa lunghezza."""
     shaped = [v for v in vs if v.labels or v.items or v.props]
-    items = None
     if shaped and all(v.items and len(v.items) == len(shaped[0].items or ()) for v in shaped):
-        items = tuple(join(x) for x in zip(*(v.items or () for v in shaped), strict=True))
-    return Value(labels, frozenset().union(*(v.funcs for v in vs)), next((v.name for v in vs if v.name), None),
-                 next((v.cls for v in vs if v.cls), None), next((v.ctor for v in vs if v.ctor), None), props, items,
-                 any(v.sql for v in vs), any(v.html for v in vs))
+        return tuple(join(x) for x in zip(*(v.items or () for v in shaped), strict=True))
+    return None
 
 
 def shape(v: Value, depth: int = 0):
@@ -324,6 +344,15 @@ MSGEVENT = "@msgevent"
 IPCEVENT = "@ipcevent"
 MARKERS = {REQUEST, SOCKET, MSGEVENT, "@nextctx", "@router"}
 SPECIAL = {*MARKERS, RESPONSE, IPCEVENT, "@super"}
+
+
+@lru_cache(maxsize=8192)
+def _short(full: str) -> str:
+    """Il nome di una funzione senza window., globalThis. e simili davanti (window.location.assign -> location.assign)."""
+    short = full
+    for g in GLOBAL_OBJECTS:
+        short = short.removeprefix(g + ".")
+    return short
 
 
 def _special(name: str | None) -> bool:
@@ -786,6 +815,55 @@ class _Chiamata:
                 self.out[i] = seed
 
 
+@dataclass(slots=True)
+class _Pozzo:
+    """Una chiamata fuori dal progetto vista da _sinks_of, con cio' che le sue regole leggono."""
+    full: str
+    method: str | None
+    owner: Value | None
+    owner_node: Node
+    args: list[Value]
+    arg_nodes: list
+    is_new: bool
+    first: Value = field(init=False)
+    short: str = field(init=False)
+    root: str | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.first = self.args[0] if self.args else Value()
+        self.short = _short(self.full)
+        self.root = _root(self.owner_node) if self.owner_node else None
+
+    def della_risposta(self) -> bool:
+        """Un metodo della risposta web: res.sendFile, reply.send, un parametro che riceve la risposta."""
+        return self.root in RESPONSE_NAMES or bool(self.owner and self.owner.name == RESPONSE)
+
+    def html_di_jquery(self) -> bool:
+        """$(...).html(x), jQuery.html(x)."""
+        return self.method == "html" and (self.root in ("$", "jQuery") or bool(
+            self.owner_node and self.owner_node[0] == "call" and _root(self.owner_node) in ("$", "jQuery")))
+
+
+@dataclass(slots=True)
+class _Risultato:
+    """Una chiamata fuori dal progetto vista da library_result, con cio' che le sue regole leggono."""
+    e: Node
+    full: str
+    method: str | None
+    owner: Value | None
+    args: list[Value]
+    cb: Value | None  # cio' che restituiscono le funzioni passate come argomento
+    line: int
+    short: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.short = _short(self.full)
+
+    def uniti(self) -> Value:
+        """Gli argomenti mescolati in un solo valore."""
+        return join(a.plain() for a in self.args)
+
+
 class Walker:
     """Walks one function (or the top level of a module). A nested function is walked inside the one that
     contains it (`parent`), seeing its variables; what it finds about their parameters goes in their summary."""
@@ -1110,32 +1188,52 @@ class Walker:
         if not pat or not init:
             return
         if pat[0] == "id":
-            self.checks.pop(pat[2], None)
-            if init[0] in ("bin", "log", "un", "call"):
-                found = self.guards(init, env)
-                if found[0] or found[1]:
-                    self.checks[pat[2]] = found
-        if init[0] == "call" and pat[0] == "id":
-            callee = self.callee_name(init[2], env) or ""
-            if callee.endswith("path.relative") and len(init[3]) > 1:
-                target = self.checked(init[3][1])
-                if target:
-                    self.relative[pat[2]] = target
-            if callee == "URL" and init[4] and init[3]:
-                src = self.checked(init[3][0])
-                if src:
-                    self.urls[pat[2]] = (src, None)
-        if init[0] == "call" and pat[0] == "opat" and self.callee_name(init[2], env) == "URL" and init[4] and init[3]:
+            self._track_check(pat[2], init, env)
+            if init[0] == "call":
+                self._track_call(pat[2], init, env)
+            elif init[0] == "mem":
+                self._track_url_member(pat[2], init, env)
+        elif pat[0] == "opat" and init[0] == "call":
+            self._track_url_fields(pat, init, env)
+
+    def _track_check(self, name: str, init: Node, env: Env) -> None:
+        """ok = <controllo>: poi `if (ok)` vale quanto il controllo."""
+        self.checks.pop(name, None)
+        if init[0] in ("bin", "log", "un", "call"):
+            found = self.guards(init, env)
+            if found[0] or found[1]:
+                self.checks[name] = found
+
+    def _track_call(self, name: str, init: Node, env: Env) -> None:
+        """rel = path.relative(base, x); u = new URL(x)."""
+        callee = self.callee_name(init[2], env) or ""
+        if callee.endswith("path.relative") and len(init[3]) > 1:
+            target = self.checked(init[3][1])
+            if target:
+                self.relative[name] = target
+        if callee == "URL" and init[4] and init[3]:
             src = self.checked(init[3][0])
-            for prop in pat[2]:
-                if src and prop[0] == "pp" and prop[1] and prop[3] and prop[3][0] == "id":
-                    self.urls[prop[3][2]] = (src, prop[1])
-        if init[0] == "mem" and pat[0] == "id" and init[3] and init[2] and init[2][0] == "call":
-            inner = init[2]
-            if self.callee_name(inner[2], env) == "URL" and inner[4] and inner[3]:
-                src = self.checked(inner[3][0])
-                if src:
-                    self.urls[pat[2]] = (src, init[3])
+            if src:
+                self.urls[name] = (src, None)
+
+    def _track_url_fields(self, pat: Node, init: Node, env: Env) -> None:
+        """const { hostname, protocol } = new URL(x)."""
+        if not (self.callee_name(init[2], env) == "URL" and init[4] and init[3]):
+            return
+        src = self.checked(init[3][0])
+        for prop in pat[2]:
+            if src and prop[0] == "pp" and prop[1] and prop[3] and prop[3][0] == "id":
+                self.urls[prop[3][2]] = (src, prop[1])
+
+    def _track_url_member(self, name: str, init: Node, env: Env) -> None:
+        """host = new URL(x).hostname."""
+        inner = init[2]
+        if not (init[3] and inner and inner[0] == "call"):
+            return
+        if self.callee_name(inner[2], env) == "URL" and inner[4] and inner[3]:
+            src = self.checked(inner[3][0])
+            if src:
+                self.urls[name] = (src, init[3])
 
     def assign_member(self, target: Node, v: Value, env: Env) -> None:
         _, line, obj, key, comp = target
@@ -1312,44 +1410,62 @@ class Walker:
             if proven:
                 return proven, {}
         if callee[0] == "mem":
-            method, owner_node = callee[3], callee[2]
-            first = args[0] if args else None
-            if method in ("includes", "has") and first is not None:
-                name = self.checked(first)
-                owner = self.eval(owner_node, env)
-                if name and not owner.labels:  # a list written in the program: an allowlist
-                    return self._url_part(name, first, ALL) or {name: (ALL, first)}, {}
-                own = self.checked(owner_node)
-                if own and ".." in (_text(first) or ""):
-                    return {}, {own: (frozenset({"path"}), owner_node)}
-                return None
-            if method in ("test", "exec") and first is not None:
-                name = self.checked(first)
-                kinds = self._regex_kinds(owner_node, env)
-                if name and not kinds and self._host_regex(owner_node, env):
-                    host = self._url_part(name, first, frozenset({"url", "redirect", "external"}))
-                    return (host, {}) if host else None
-                return ({name: (kinds, first)}, {}) if name and kinds else None
-            if method == "match" and first is not None:
-                name = self.checked(owner_node)
-                kinds = self._regex_kinds(first, env)
-                return ({name: (kinds, owner_node)}, {}) if name and kinds else None
-            if method == "startsWith" and first is not None:
-                name = self.checked(owner_node)
-                if not name:
-                    return None
-                if name in self.relative and (_text(first) or "").startswith(".."):
-                    target = self.relative[name]
-                    return {}, {name: (frozenset({"path"}), owner_node), target: (frozenset({"path"}), None)}
-                return self._url_part(name, owner_node, _prefix_kinds(_text(first))) or {
-                    name: (_prefix_kinds(_text(first)), owner_node)}, {}
-            if method in VALIDATOR_CALLS or (method == "validate" and _root(owner_node) in ("uuid", "uuidValidate")):
-                name = self.checked(first) if first is not None else None
-                return ({name: (ALL, first)}, {}) if name else None
-            if method == "isEmail" and first is not None:
-                name = self.checked(first)
-                return ({name: (frozenset({"path"}), first)}, {}) if name else None
+            return self._guards_method(callee[3], callee[2], args[0] if args else None, env)
+        return self._guards_function(callee, args, env)
+
+    def _guards_method(self, method: str | None, owner_node: Node, first: Node, env: Env):
+        """x.includes(...), re.test(x), x.match(re), x.startsWith(...), validator.isInt(x), validator.isEmail(x).
+        Senza argomenti non si prova niente."""
+        if first is None:
             return None
+        if method in ("includes", "has"):
+            return self._guards_includes(owner_node, first, env)
+        if method in ("test", "exec"):
+            return self._guards_regex_test(owner_node, first, env)
+        if method == "match":
+            name = self.checked(owner_node)
+            kinds = self._regex_kinds(first, env)
+            return ({name: (kinds, owner_node)}, {}) if name and kinds else None
+        if method == "startsWith":
+            return self._guards_starts_with(owner_node, first)
+        if method in VALIDATOR_CALLS or (method == "validate" and _root(owner_node) in ("uuid", "uuidValidate")):
+            name = self.checked(first)
+            return ({name: (ALL, first)}, {}) if name else None
+        if method == "isEmail":
+            name = self.checked(first)
+            return ({name: (frozenset({"path"}), first)}, {}) if name else None
+        return None
+
+    def _guards_includes(self, owner_node: Node, first: Node, env: Env):
+        name = self.checked(first)
+        owner = self.eval(owner_node, env)
+        if name and not owner.labels:  # a list written in the program: an allowlist
+            return self._url_part(name, first, ALL) or {name: (ALL, first)}, {}
+        own = self.checked(owner_node)
+        if own and ".." in (_text(first) or ""):
+            return {}, {own: (frozenset({"path"}), owner_node)}
+        return None
+
+    def _guards_regex_test(self, owner_node: Node, first: Node, env: Env):
+        name = self.checked(first)
+        kinds = self._regex_kinds(owner_node, env)
+        if name and not kinds and self._host_regex(owner_node, env):
+            host = self._url_part(name, first, frozenset({"url", "redirect", "external"}))
+            return (host, {}) if host else None
+        return ({name: (kinds, first)}, {}) if name and kinds else None
+
+    def _guards_starts_with(self, owner_node: Node, first: Node):
+        name = self.checked(owner_node)
+        if not name:
+            return None
+        if name in self.relative and (_text(first) or "").startswith(".."):
+            target = self.relative[name]
+            return {}, {name: (frozenset({"path"}), owner_node), target: (frozenset({"path"}), None)}
+        return self._url_part(name, owner_node, _prefix_kinds(_text(first))) or {
+            name: (_prefix_kinds(_text(first)), owner_node)}, {}
+
+    def _guards_function(self, callee: Node, args: list, env: Env):
+        """isFinite(x), Number.isInteger(x), isNaN(x), o una funzione del progetto che controlla i parametri."""
         proven = self._truth_of(callee, args, env)
         if proven:
             return proven, {}
@@ -1688,6 +1804,15 @@ class Walker:
         name = owner.name or ""
         text = _dotted(node) if node else None
         root = obj_node[2] if obj_node and obj_node[0] == "id" else None
+        found = self._global_source(name, key, text, line)
+        if found is None:
+            found = self._request_source(owner, name, key, text, root, line)
+        if found is None:
+            found = self._framework_source(name, key, text, line)
+        return found
+
+    def _global_source(self, name: str, key: str | None, text: str | None, line: int) -> Value | None:
+        """process.argv, env e stdin; l'indirizzo della pagina (location, document.URL...); window.name."""
         if name == "process" and key in ("argv", "env", "stdin"):
             what = {"argv": M_("argomenti del comando"), "env": M_("variabile d'ambiente"),
                     "stdin": M_("testo in ingresso")}[key]
@@ -1702,6 +1827,11 @@ class Walker:
             return Value(name="location")
         if name in GLOBAL_OBJECTS and key == "name":
             return self._src("page", M_("nome della finestra (window.name)"), line)
+        return None
+
+    def _request_source(self, owner: Value, name: str, key: str | None, text: str | None, root: str | None,
+                        line: int) -> Value | None:
+        """La richiesta web di Express (req, request) e di Koa (ctx, context), anche come parametro qualunque."""
         request_like = name == REQUEST or (root in ("req", "request") and root in self.params and not owner.cls)
         if request_like and key:
             if key in REQ_ATTRS:
@@ -1713,6 +1843,10 @@ class Walker:
                 return Value(name=REQUEST)
             if key in KOA_ATTRS and name != "@nextctx":
                 return self._src("web", M_("richiesta web ({codice})", codice=text or "ctx." + key), line)
+        return None
+
+    def _framework_source(self, name: str, key: str | None, text: str | None, line: int) -> Value | None:
+        """Il contesto di getServerSideProps, i messaggi fra finestre (event.data), il router di Next.js."""
         if name == "@nextctx" and key in ("query", "params", "searchParams", "resolvedUrl"):
             return self._src("web", M_("richiesta web ({codice})", codice=text or "context." + key), line)
         if name == "@nextctx" and key == "req":
@@ -1805,20 +1939,39 @@ class Walker:
 
     def _e_call(self, e, env: Env) -> Value:
         _, line, callee, arg_nodes, is_new = e
-        owner: Value | None = None
-        owner_node = None
-        method = None
-        if callee and callee[0] == "mem":
-            owner_node = callee[2]
-            owner = self.eval(owner_node, env)
-            method = callee[3]
-            if callee[4] is not None:
-                self.eval(callee[4], env)
-            fval = self.member_value(owner, method, callee, owner_node, line, env) if method else Value()
-        elif callee and callee[0] == "super":
+        if callee and callee[0] == "super":
             return self._super_call(line, [self.eval(a, env) for a in arg_nodes], env)
+        fval, owner, owner_node, method = self._callee_value(callee, line, env)
+        args, deferred, spread_at = self._call_args(arg_nodes, env)
+        full = fval.name or ""
+        if full == "require" and not is_new and "require" not in env:
+            return self._require(arg_nodes, args, line)
+        if method in ("call", "apply", "bind") and owner is not None and owner.funcs:
+            return self._call_apply_bind(method, owner, args, line, env)
+        progetto = self._call_project(e, fval, owner, method, args, deferred, spread_at, env)
+        if progetto is None:
+            seeds = self._call_outside(e, fval, owner, owner_node, method, args, spread_at, env)
         else:
-            fval = self.eval(callee, env)
+            seeds = progetto[1]
+        returns = self._callback_returns(arg_nodes, args, deferred, seeds, progetto is not None, line, env)
+        if progetto is not None:
+            return join(progetto[0])
+        return self.library_result(e, full, method, owner, args, returns, line, env)
+
+    def _callee_value(self, callee: Node, line: int, env: Env) -> tuple[Value, Value | None, Node, str | None]:
+        """Cosa si chiama: il valore della funzione e, per obj.metodo(...), l'oggetto, il suo nodo e il metodo."""
+        if not (callee and callee[0] == "mem"):
+            return self.eval(callee, env), None, None, None
+        owner_node, method = callee[2], callee[3]
+        owner = self.eval(owner_node, env)
+        if callee[4] is not None:
+            self.eval(callee[4], env)
+        fval = self.member_value(owner, method, callee, owner_node, line, env) if method else Value()
+        return fval, owner, owner_node, method
+
+    def _call_args(self, arg_nodes: list, env: Env) -> tuple[list[Value], dict[int, Node], int | None]:
+        """Gli argomenti; una funzione scritta li' si percorre dopo, con cio' che riceve (deferred); dove comincia
+        il primo ...x (spread_at)."""
         args: list[Value] = []
         deferred: dict[int, Node] = {}
         spread_at: int | None = None
@@ -1833,16 +1986,18 @@ class Walker:
                 args.append(self.eval(a[2], env).iterated())
             else:
                 args.append(self.eval(a, env))
-        full = fval.name or ""
-        if full == "require" and not is_new and "require" not in env:
-            return self._require(arg_nodes, args, line)
-        if method in ("call", "apply", "bind") and owner is not None and owner.funcs:
-            return self._call_apply_bind(method, owner, args, line, env)
+        return args, deferred, spread_at
+
+    def _call_project(self, e: Node, fval: Value, owner: Value | None, method: str | None, args: list[Value],
+                      deferred: dict, spread_at: int | None, env: Env) -> tuple[list[Value], dict] | None:
+        """Una funzione o una classe del progetto: i risultati dai riassunti e cio' che le funzioni chiamate danno a
+        quelle passate come argomento. None se non e' del progetto."""
+        _, line, callee, _, is_new = e
+        if not fval.funcs and not (fval.ctor and is_new):
+            return None
         result: list[Value] = []
         seeds: dict[int, dict[int, Value]] = {}
-        handled = False
         if fval.funcs:
-            handled = True
             for fid in sorted(fval.funcs):
                 v, cb = self.apply(fid, line, args, deferred, this=owner, spread_at=spread_at)
                 result.append(v)
@@ -1850,19 +2005,29 @@ class Walker:
             if HTML_HELPER.match((method or _dotted(callee) or "").split(".")[-1]):
                 result = [join(result).cleaned({"html"})]
         if fval.ctor and is_new:
-            handled = True
             result.append(self._construct(fval.ctor, line, args, deferred))
-        if not handled and fval.labels and not fval.name:
+        return result, seeds
+
+    def _call_outside(self, e: Node, fval: Value, owner: Value | None, owner_node: Node, method: str | None,
+                      args: list[Value], spread_at: int | None, env: Env) -> dict[int, dict[int, Value]]:
+        """Una chiamata fuori dal progetto: un parametro chiamato come funzione, push e set su una variabile, i pozzi
+        e cio' che la libreria da' alle funzioni passate come argomento."""
+        _, line, _, arg_nodes, is_new = e
+        full = fval.name or ""
+        if fval.labels and not fval.name:
             self._record_param_call(fval, args, spread_at)
-        if not handled and owner_node is not None and owner_node[0] in ("id", "mem") and owner is not None \
+        if owner_node is not None and owner_node[0] in ("id", "mem") and owner is not None \
                 and not owner.cls and not _special(owner.name):
             if method in ("push", "unshift", "add", "append") and args:
                 self.absorb(owner_node, join(args), env)
             elif method == "set" and len(args) == 2:
                 self.absorb(owner_node, args[1], env)
-        if not handled:
-            self.check_sinks(line, full, method, owner, owner_node, args, arg_nodes, bool(is_new), env)
-            seeds = self.library_callbacks(full, method, owner, owner_node, args, arg_nodes, line, env)
+        self.check_sinks(line, full, method, owner, owner_node, args, arg_nodes, bool(is_new), env)
+        return self.library_callbacks(full, method, owner, owner_node, args, arg_nodes, line, env)
+
+    def _callback_returns(self, arg_nodes: list, args: list[Value], deferred: dict, seeds: dict, handled: bool,
+                          line: int, env: Env) -> dict[int, Value]:
+        """Le funzioni passate come argomento, chiamate con cio' che ricevono: cosa restituiscono."""
         returns: dict[int, Value] = {}
         for i, a in enumerate(arg_nodes):
             if not args[i].funcs or a is None:
@@ -1872,9 +2037,7 @@ class Walker:
                 returns[i] = self.call_literal(a, line, s, env, quiet=True)
             elif s and not handled:
                 returns[i] = join(self.call_function(fid, line, s, env, quiet=True) for fid in sorted(args[i].funcs))
-        if handled:
-            return join(result)
-        return self.library_result(e, full, method, owner, args, returns, line, env)
+        return returns
 
     def call_literal(self, node: Node, line: int, seeds: dict[int, Value], env: Env, quiet: bool = False) -> Value:
         """A function written as an argument: walked here, with what the callee gives it."""
@@ -2032,67 +2195,83 @@ class Walker:
 
     def _sinks_of(self, full: str, method: str | None, owner: Value | None, owner_node: Node, args: list[Value],
                   arg_nodes: list, is_new: bool, env: Env) -> list[tuple[str, Value]]:
-        first = args[0] if args else Value()
-        short = full
-        for g in GLOBAL_OBJECTS:
-            short = short.removeprefix(g + ".")
-        root = _root(owner_node) if owner_node else None
+        p = _Pozzo(full, method, owner, owner_node, args, arg_nodes, is_new)
         out: list[tuple[str, Value]] = []
-        # commands and code
-        if full in SHELL_ALWAYS:
-            out.append(("shell", first))
-        elif full in SHELL_MAYBE:
-            out += self._spawn(args, arg_nodes)
-        if short in CODE_CALLS or (method == "executeJavaScript" and args):
-            out.append(("code", join(args) if short == "Function" else first))
-        elif short in TIMERS and first.labels:
-            out.append(("code", first))
-        # SQL
-        sql = self._sql_value(full, method, owner_node, args, arg_nodes)
-        if sql is not None:
-            out.append(("sql", sql))
-        # files
-        m = re.fullmatch(r"(fs|fs\.promises|fs-extra|fs-extra\.promises|graceful-fs|original-fs)\.(\w+)", full)
-        if m and m.group(2) in FS_METHODS:
-            out.append(("path", join(args[:2]) if m.group(2) in FS_TWO else first))
-        elif method in ("sendFile", "download", "render") and (root in RESPONSE_NAMES or (owner and owner.name == RESPONSE)):
-            out.append(("path", first))
-        # addresses to contact
-        if full in NET_CALLS or (is_new and short in WS_CLIENTS):
-            out.append(("url", self._url_arg(first, arg_nodes)))
-        # redirects
-        if method == "redirect" and (root in RESPONSE_NAMES or root in ("NextResponse", "Response")
-                                     or (owner and owner.name in (RESPONSE, None))):
-            out.append(("redirect", join(args)))
-        elif full in ("next.navigation.redirect", "next.navigation.permanentRedirect", "next/navigation.redirect"):
-            out.append(("redirect", first))
-        elif method in ("setHeader", "set", "header", "append") and len(args) > 1 and \
-                (_text(arg_nodes[0]) or "").lower() == "location":
-            out.append(("redirect", args[1]))
-        elif method == "writeHead" and len(args) > 1 and args[1].props:
-            loc = args[1].props.get("Location") or args[1].props.get("location")
-            if loc is not None:
-                out.append(("redirect", loc))
-        elif short in ("location.assign", "location.replace") or full in ("window.open", "open") and \
-                not self._imported("open"):
-            out.append(("redirect", first))
-        # HTML
-        if short in ("document.write", "document.writeln"):
-            out.append(("html", join(args)))
-        elif method == "insertAdjacentHTML" and len(args) > 1:
-            out.append(("html", args[1]))
-        elif method == "createContextualFragment" or method == "html" and (root in ("$", "jQuery") or (owner_node and owner_node[0] == "call"
-                                                                and _root(owner_node) in ("$", "jQuery"))) or method in ("send", "write", "end") and first.html and (root in RESPONSE_NAMES or (owner and owner.name == RESPONSE)):
-            out.append(("html", first))
-        # opened with the program of the system
-        if short == "electron.shell.openPath" or (method == "openPath" and root == "shell"):
-            out.append(("external", first.map(lambda o, c, t: (o, c | {"external"} if "path" in c else c, t))))
-        elif short == "electron.shell.openExternal" or (
-                full in ("open", "opn") and self._imported(full)) or \
-                (method == "openExternal" and root == "shell") or method == "loadURL":
-            out.append(("external", first))
+        for regola in self.REGOLE_POZZI:
+            out += regola(self, p)
         return out
 
+    # Le regole di _sinks_of, una per famiglia di operazioni pericolose, nell'ordine dei risultati.
+    def _pozzi_comandi(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        """Comandi di sistema e codice eseguito."""
+        out: list[tuple[str, Value]] = []
+        if p.full in SHELL_ALWAYS:
+            out.append(("shell", p.first))
+        elif p.full in SHELL_MAYBE:
+            out += self._spawn(p.args, p.arg_nodes)
+        if p.short in CODE_CALLS or (p.method == "executeJavaScript" and p.args):
+            out.append(("code", join(p.args) if p.short == "Function" else p.first))
+        elif p.short in TIMERS and p.first.labels:
+            out.append(("code", p.first))
+        return out
+
+    def _pozzi_sql(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        sql = self._sql_value(p.full, p.method, p.owner_node, p.args, p.arg_nodes)
+        return [("sql", sql)] if sql is not None else []
+
+    def _pozzi_file(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        m = re.fullmatch(r"(fs|fs\.promises|fs-extra|fs-extra\.promises|graceful-fs|original-fs)\.(\w+)", p.full)
+        if m and m.group(2) in FS_METHODS:
+            return [("path", join(p.args[:2]) if m.group(2) in FS_TWO else p.first)]
+        if p.method in ("sendFile", "download", "render") and p.della_risposta():
+            return [("path", p.first)]
+        return []
+
+    def _pozzi_rete(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        """Indirizzi che il programma contatta."""
+        if p.full in NET_CALLS or (p.is_new and p.short in WS_CLIENTS):
+            return [("url", self._url_arg(p.first, p.arg_nodes))]
+        return []
+
+    def _pozzi_redirect(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        method, args = p.method, p.args
+        if method == "redirect" and (p.root in RESPONSE_NAMES or p.root in ("NextResponse", "Response")
+                                     or (p.owner and p.owner.name in (RESPONSE, None))):
+            return [("redirect", join(args))]
+        if p.full in ("next.navigation.redirect", "next.navigation.permanentRedirect", "next/navigation.redirect"):
+            return [("redirect", p.first)]
+        if method in ("setHeader", "set", "header", "append") and len(args) > 1 and \
+                (_text(p.arg_nodes[0]) or "").lower() == "location":
+            return [("redirect", args[1])]
+        if method == "writeHead" and len(args) > 1 and args[1].props:
+            loc = args[1].props.get("Location") or args[1].props.get("location")
+            return [("redirect", loc)] if loc is not None else []
+        if p.short in ("location.assign", "location.replace") or p.full in ("window.open", "open") and \
+                not self._imported("open"):
+            return [("redirect", p.first)]
+        return []
+
+    def _pozzi_html(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        if p.short in ("document.write", "document.writeln"):
+            return [("html", join(p.args))]
+        if p.method == "insertAdjacentHTML" and len(p.args) > 1:
+            return [("html", p.args[1])]
+        if p.method == "createContextualFragment" or p.html_di_jquery() or (
+                p.method in ("send", "write", "end") and p.first.html and p.della_risposta()):
+            return [("html", p.first)]
+        return []
+
+    def _pozzi_esterni(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        """Aperti con il programma del sistema (un percorso controllato vale anche qui)."""
+        if p.short == "electron.shell.openPath" or (p.method == "openPath" and p.root == "shell"):
+            return [("external", p.first.map(lambda o, c, t: (o, c | {"external"} if "path" in c else c, t)))]
+        if p.short == "electron.shell.openExternal" or (p.full in ("open", "opn") and self._imported(p.full)) or \
+                (p.method == "openExternal" and p.root == "shell") or p.method == "loadURL":
+            return [("external", p.first)]
+        return []
+
+    REGOLE_POZZI = (_pozzi_comandi, _pozzi_sql, _pozzi_file, _pozzi_rete, _pozzi_redirect, _pozzi_html,
+                    _pozzi_esterni)
     def _imported(self, lib: str) -> bool:
         """The module imports the package `lib` (import or require)."""
         if any(v == ("lib", lib) for v in self.mod.imports.values()):
@@ -2362,74 +2541,112 @@ class Walker:
     def library_result(self, e: Node, full: str, method: str | None, owner: Value | None, args: list[Value],
                        returns: dict[int, Value], line: int, env: Env) -> Value:
         """A call outside the project: what its result still carries of the arguments."""
-        short = full
-        for g in GLOBAL_OBJECTS:
-            short = short.removeprefix(g + ".")
-        cb = join(returns.values()) if returns else None
-        # data from outside
-        if full in NET_CALLS or (e[4] and short in WS_CLIENTS):
-            return self._src("net", M_("risposta di rete ({codice})", codice=full), line)
-        if full in NET_FACTORIES:
-            return Value(name=NET_FACTORIES[full])
-        if short.split(".")[-1] in ("useSearchParams", "useParams") and (
-                full.startswith(("next", "react-router")) or short in ("useSearchParams", "useParams")):
-            return self._src("page", M_("indirizzo della pagina ({codice})", codice=short.split(".")[-1]), line)
-        if short.split(".")[-1] == "useRouter":
+        r = _Risultato(e, full, method, owner, args, join(returns.values()) if returns else None, line)
+        for regola in self.REGOLE_RISULTATO:
+            v = regola(self, r)
+            if v is not None:
+                return v
+        parts = [owner.plain() if owner is not None and not owner.name else
+                 (Value(dict(owner.labels)) if owner is not None else None), *(a.plain() for a in args)]
+        out = join(parts)
+        return Value(out.labels, sql=out.sql, html=out.html)
+
+    # Le regole di library_result, provate in ordine: la prima che riconosce la chiamata da' il risultato (None:
+    # non e' sua). Dati che arrivano da fuori:
+    def _ris_rete(self, r: _Risultato) -> Value | None:
+        if r.full in NET_CALLS or (r.e[4] and r.short in WS_CLIENTS):
+            return self._src("net", M_("risposta di rete ({codice})", codice=r.full), r.line)
+        if r.full in NET_FACTORIES:
+            return Value(name=NET_FACTORIES[r.full])
+        return None
+
+    def _ris_next(self, r: _Risultato) -> Value | None:
+        """Gli hook di Next.js e di React Router che leggono l'indirizzo, cookies() e headers() di Next.js."""
+        nome = r.short.split(".")[-1]
+        if nome in ("useSearchParams", "useParams") and (
+                r.full.startswith(("next", "react-router")) or r.short in ("useSearchParams", "useParams")):
+            return self._src("page", M_("indirizzo della pagina ({codice})", codice=nome), r.line)
+        if nome == "useRouter":
             return Value(name="@router")
-        if full in ("next.headers.cookies", "next.headers.headers"):
-            return Value(self._src("web", M_("richiesta web ({codice})", codice=f"{full.split('.')[-1]}()"), line).labels)
-        obj = e[2][2] if e[2] and e[2][0] == "mem" else None
-        if owner is not None and method in REQ_METHODS and (owner.name == REQUEST or (
+        if r.full in ("next.headers.cookies", "next.headers.headers"):
+            codice = f"{r.full.split('.')[-1]}()"
+            return Value(self._src("web", M_("richiesta web ({codice})", codice=codice), r.line).labels)
+        return None
+
+    def _ris_richiesta(self, r: _Risultato) -> Value | None:
+        """req.json(), req.get("X-..."), ctx.get(...): i dati della richiesta web."""
+        obj = r.e[2][2] if r.e[2] and r.e[2][0] == "mem" else None
+        if r.owner is not None and r.method in REQ_METHODS and (r.owner.name == REQUEST or (
                 obj and obj[0] == "id" and obj[2] in ("req", "request", "ctx") and obj[2] in self.params)):
-            return self._src("web", M_("richiesta web ({codice})", codice=f"{_dotted(e[2]) or method}()"), line)
-        if short == "RegExp":
-            pattern = _text(e[3][0]) if e[3] else None
-            flags = (_text(e[3][1]) or "") if len(e[3]) > 1 else ""
-            return Value(name=f"@regex:{pattern}/{flags}") if pattern is not None else Value()
-        # results without the text of the arguments
-        if short in CLEAN_CALLS or short.startswith("Math.") or method in CLEAN_METHODS:
+            return self._src("web", M_("richiesta web ({codice})", codice=f"{_dotted(r.e[2]) or r.method}()"), r.line)
+        return None
+
+    def _ris_regexp(self, r: _Risultato) -> Value | None:
+        if r.short != "RegExp":
+            return None
+        nodi = r.e[3]
+        pattern = _text(nodi[0]) if nodi else None
+        flags = (_text(nodi[1]) or "") if len(nodi) > 1 else ""
+        return Value(name=f"@regex:{pattern}/{flags}") if pattern is not None else Value()
+
+    # risultati senza il testo degli argomenti, o ripuliti per alcune operazioni
+    def _ris_puliti(self, r: _Risultato) -> Value | None:
+        if r.short in CLEAN_CALLS or r.short.startswith("Math.") or r.method in CLEAN_METHODS:
             return Value()
-        if short in PARTIAL_CALLS:
-            return join(a.plain() for a in args).cleaned(PARTIAL_CALLS[short])
-        if method in PARTIAL_METHODS:
-            return join(a.plain() for a in args).cleaned(PARTIAL_METHODS[method])
-        if HTML_HELPER.match((method or short).split(".")[-1]):
-            return join(a.plain() for a in args).cleaned({"html"})
-        # values moved without changing them
-        if method == "then":
-            return cb if cb is not None else (owner or Value())
-        if method in ("catch", "finally"):
-            return join([owner, cb])
+        if r.short in PARTIAL_CALLS:
+            return r.uniti().cleaned(PARTIAL_CALLS[r.short])
+        if r.method in PARTIAL_METHODS:
+            return r.uniti().cleaned(PARTIAL_METHODS[r.method])
+        if HTML_HELPER.match((r.method or r.short).split(".")[-1]):
+            return r.uniti().cleaned({"html"})
+        return None
+
+    # valori passati senza cambiarli
+    def _ris_promesse(self, r: _Risultato) -> Value | None:
+        if r.method == "then":
+            return r.cb if r.cb is not None else (r.owner or Value())
+        if r.method in ("catch", "finally"):
+            return join([r.owner, r.cb])
+        return None
+
+    def _ris_liste(self, r: _Risultato) -> Value | None:
+        method, cb, owner = r.method, r.cb, r.owner
         if method == "map" and cb is not None:
             return Value(dict(cb.labels), props={ELEM: cb}, sql=cb.sql, html=cb.html)
         if method == "flatMap" and cb is not None:
             return cb
         if method in ("filter", "find", "findLast", "slice", "sort", "reverse", "at", "toSorted", "toReversed",
                       "concat", "flat", "pop", "shift") and owner is not None:
-            return join([owner, *(a.plain() for a in args if method == "concat")])
+            return join([owner, *(a.plain() for a in r.args if method == "concat")])
         if method == "forEach":
             return Value()
         if method in ("reduce", "reduceRight"):
-            return join([cb, args[1] if len(args) > 1 else None])
-        if full in ("Promise.all", "Promise.allSettled", "Promise.race", "Promise.any", "Promise.resolve"):
-            return args[0] if args else Value()
-        if full in ("Object.keys", "Object.values", "Object.entries", "Object.assign", "Object.freeze",
-                    "structuredClone", "JSON.parse", "Object.fromEntries", "Array.from", "Array.of"):
-            return join(a.plain() for a in args)
-        if method in ("replace", "replaceAll") and owner is not None and len(e[3]) == 2:
-            if _quote_doubled(e[3][0], e[3][1]):  # ' -> '' : testo protetto dentro '...' (SQL, PowerShell)
-                return owner.plain().cleaned({"sql", "shell"})
-            left = _left_by_replace(e[3][0], e[3][1])
+            return join([cb, r.args[1] if len(r.args) > 1 else None])
+        return None
+
+    def _ris_copie(self, r: _Risultato) -> Value | None:
+        if r.full in ("Promise.all", "Promise.allSettled", "Promise.race", "Promise.any", "Promise.resolve"):
+            return r.args[0] if r.args else Value()
+        if r.full in ("Object.keys", "Object.values", "Object.entries", "Object.assign", "Object.freeze",
+                      "structuredClone", "JSON.parse", "Object.fromEntries", "Array.from", "Array.of"):
+            return r.uniti()
+        return None
+
+    def _ris_testo(self, r: _Risultato) -> Value | None:
+        """replace() che toglie dei caratteri o raddoppia le virgolette; util.format("... %s", x)."""
+        nodi = r.e[3]
+        if r.method in ("replace", "replaceAll") and r.owner is not None and len(nodi) == 2:
+            if _quote_doubled(nodi[0], nodi[1]):  # ' -> '' : testo protetto dentro '...' (SQL, PowerShell)
+                return r.owner.plain().cleaned({"sql", "shell"})
+            left = _left_by_replace(nodi[0], nodi[1])
             if left is not None:
-                return owner.plain().cleaned(safe_with(left))
-        if full == "util.format" and e[3]:
-            return self.composed(join(a.plain() for a in args), re.sub(r"%[sdifjoO]", " x ", _text(e[3][0]) or ""))
-        parts = [owner.plain() if owner is not None and not owner.name else
-                 (Value(dict(owner.labels)) if owner is not None else None), *(a.plain() for a in args)]
-        out = join(parts)
-        return Value(out.labels, sql=out.sql, html=out.html)
+                return r.owner.plain().cleaned(safe_with(left))
+        if r.full == "util.format" and nodi:
+            return self.composed(r.uniti(), re.sub(r"%[sdifjoO]", " x ", _text(nodi[0]) or ""))
+        return None
 
-
+    REGOLE_RISULTATO = (_ris_rete, _ris_next, _ris_richiesta, _ris_regexp, _ris_puliti, _ris_promesse, _ris_liste,
+                        _ris_copie, _ris_testo)
 _STATEMENTS = {
     "var": Walker._s_var, "expr": Walker._s_expr, "ret": Walker._s_ret, "throw": Walker._s_throw,
     "if": Walker._s_if, "block": Walker._s_block, "for": Walker._s_for, "forin": Walker._s_forin,

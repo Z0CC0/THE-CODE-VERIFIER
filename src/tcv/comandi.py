@@ -1388,10 +1388,11 @@ def _scansioni_api(ctx, p):
         schema = dinamica.controlla_api(p["schema"], p.get("indirizzo"), esempi, minuti, bool(p.get("remoto")),
                                         ctx.dati)
     except dinamica.ErroreDinamica as exc:
-        parametro = ("remoto" if "remoto" in str(exc) else "indirizzo" if "serve l'indirizzo" in str(exc)
-                     else "schema")
+        parametro = exc.parametro or "schema"  # il parametro lo dice l'errore: il testo e' gia' tradotto
+        valore = p.get(parametro)
         raise CommandError(tr("scans.api: {parametro}: given {parametro2}, accepted: {exc}",
-                               parametro=parametro, parametro2=_json(p.get(parametro)), exc=exc),
+                               parametro=_nomi.parametro(parametro),
+                               parametro2="nothing" if valore is None else _json(valore), exc=exc),
                             parametro) from None
     if p.get("mostra"):
         cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path("<cartella provvisoria>"),

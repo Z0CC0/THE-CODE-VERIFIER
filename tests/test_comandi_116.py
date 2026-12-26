@@ -275,3 +275,17 @@ def test_81_singolare_e_plurale_nei_testi():
             assert (testo(1, 1), testo(3, 2)) == (uno, tre)
         finally:
             lingua.imposta("it")
+
+
+# 75. scans.api: in inglese l'errore nomina il parametro giusto e scrive «nothing» per un valore non dato
+@pytest.mark.parametrize("parametri, atteso", [
+    (["schema=https://api.esempio.it/openapi.json"], "scans.api: remote: given nothing, accepted: api.esempio.it "),
+    (["schema=https://api.esempio.it/openapi.json", "remote=false"], "scans.api: remote: given false, accepted: "),
+    (["schema=openapi.json"], "scans.api: url: given nothing, accepted: "),
+])
+def test_75_scans_api_parametro_giusto_in_inglese(dati, capsys, parametri, atteso):
+    from tcv.cli import main
+    (dati / "openapi.json").write_text('{"openapi": "3.0.0", "paths": {}}', encoding="utf-8")
+    assert main(["--lang", "en", "scans.api", *parametri, "--data", str(dati), "--json"]) == 1
+    err = json.loads(_io(capsys)[1])
+    assert err["error"].startswith(atteso) and err["param"] == atteso.split(": ")[1], err

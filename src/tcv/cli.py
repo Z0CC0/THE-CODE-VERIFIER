@@ -16,7 +16,7 @@ from pathlib import Path
 
 from tcv import __version__, lingua
 from tcv.letture import cifre
-from tcv.lingua import LINGUE, tr
+from tcv.lingua import LINGUE, N_, tr, tr_n
 from tcv.models import Severity, ToolState
 from tcv.tools.base import current_os
 
@@ -322,8 +322,8 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
                  applicati=result.reviews_applied, da_rivedere=pending))
     if result.baseline:
         b = result.baseline
-        print(tr("Rispetto al confronto: {n} nuovi, ", n=b.new)
-              + (tr("{n} tornati, ", n=b.returned) if b.returned else "")
+        print(tr_n(N_("Rispetto al confronto: {n} nuovo, "), N_("Rispetto al confronto: {n} nuovi, "), n=b.new)
+              + (tr_n(N_("{n} tornato, "), N_("{n} tornati, "), n=b.returned) if b.returned else "")
               + tr("{gia} gia presenti, {risolti} risolti", gia=b.existing, risolti=len(b.resolved)))
     gaps = result.coverage_gaps()
     if gaps:
@@ -343,9 +343,12 @@ def _esito_scan(args, result, richiesti: list[str]) -> int:
     hits = gate_failures(result, fail_on, only_new)
     if hits:
         if only_new and result.baseline:
-            print(tr("\n{n} risultati di sicurezza nuovi >= {soglia}: esito NEGATIVO", n=len(hits), soglia=fail_on))
+            print(tr_n(N_("\n{n} risultato di sicurezza nuovo >= {soglia}: esito NEGATIVO"),
+                       N_("\n{n} risultati di sicurezza nuovi >= {soglia}: esito NEGATIVO"),
+                       n=len(hits), soglia=fail_on))
         else:
-            print(tr("\n{n} risultati di sicurezza >= {soglia}: esito NEGATIVO", n=len(hits), soglia=fail_on))
+            print(tr_n(N_("\n{n} risultato di sicurezza >= {soglia}: esito NEGATIVO"),
+                       N_("\n{n} risultati di sicurezza >= {soglia}: esito NEGATIVO"), n=len(hits), soglia=fail_on))
         return EXIT_GATE
     if _fuori_sla_scan(args, result):
         return EXIT_GATE
@@ -359,7 +362,8 @@ def _fuori_sla_scan(args, result) -> bool:
     fuori = eta.fuori_sla(result.active) if chiesto else []
     if not fuori:
         return False
-    print(tr("\n{n} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO", n=len(fuori)))
+    print(tr_n(N_("\n{n} problema di sicurezza oltre la scadenza ([sla]): esito NEGATIVO"),
+               N_("\n{n} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO"), n=len(fuori)))
     for f in fuori[:5]:
         print(f"  [{f.severity.value}] {f.path or '-'}:{f.line or ''} {f.tool}/{f.rule_id}: "
               f"{eta.frase_sla(f.scade_sla)}")
@@ -561,9 +565,10 @@ def _stampa_verifica(args, esito, result) -> None:
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
     if result.baseline:
         b = result.baseline
-        print(tr("Rispetto alla verifica precedente: {n} nuovi, ", n=b.new)
-              + (tr("{n} tornati, ", n=b.returned) if b.returned else "")
-              + tr("{n} risolti", n=len(b.resolved)))
+        print(tr_n(N_("Rispetto alla verifica precedente: {n} nuovo, "),
+                   N_("Rispetto alla verifica precedente: {n} nuovi, "), n=b.new)
+              + (tr_n(N_("{n} tornato, "), N_("{n} tornati, "), n=b.returned) if b.returned else "")
+              + tr_n(N_("{n} risolto"), N_("{n} risolti"), n=len(b.resolved)))
     if esito.revisione:
         print(f"Claude: {esito.revisione}")
     pending = sum(1 for f in result.active if not f.review)
@@ -579,11 +584,14 @@ def _esito_verifica(result) -> int:
     cfg = result.config
     hits = gate_failures(result, cfg.gate_fail_on, cfg.gate_only_new)
     if hits:
-        print(tr("\n{n} risultati di sicurezza >= {soglia}: esito NEGATIVO", n=len(hits), soglia=cfg.gate_fail_on))
+        print(tr_n(N_("\n{n} risultato di sicurezza >= {soglia}: esito NEGATIVO"),
+                   N_("\n{n} risultati di sicurezza >= {soglia}: esito NEGATIVO"),
+                   n=len(hits), soglia=cfg.gate_fail_on))
         return EXIT_GATE
     fuori = eta.fuori_sla(result.active) if cfg.gate_fail_on_sla else []
     if fuori:
-        print(tr("\n{n} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO", n=len(fuori)))
+        print(tr_n(N_("\n{n} problema di sicurezza oltre la scadenza ([sla]): esito NEGATIVO"),
+                   N_("\n{n} problemi di sicurezza oltre la scadenza ([sla]): esito NEGATIVO"), n=len(fuori)))
         return EXIT_GATE
     return EXIT_OK
 
@@ -697,8 +705,10 @@ def _stampa_correzioni(root: Path, correzioni: list) -> None:
     print(diff(root, correzioni))
     files = sorted({c.file for c in correzioni if not c.comando})
     comandi = sum(1 for c in correzioni if c.comando)
-    print(tr("\n{n} correzioni in {file} file", n=len(correzioni) - comandi, file=len(files))
-          + (tr(", poi {n} comandi (lockfile, git).", n=comandi) if comandi else "."))
+    print(tr_n(N_("\n{n} correzione"), N_("\n{n} correzioni"), n=len(correzioni) - comandi)
+          + tr_n(N_(" in un file"), N_(" in {n} file"), n=len(files))
+          + (tr_n(N_(", poi {n} comando (lockfile, git)."), N_(", poi {n} comandi (lockfile, git)."), n=comandi)
+             if comandi else "."))
 
 
 def _conferma_fix(args, ramo_prima: str | None) -> bool:
@@ -1011,7 +1021,7 @@ def cmd_dottore(args) -> int:
         if tag:
             print(tr("  TCV              questa {questa}, ultima pubblicata {ultima}", questa=__version__,
                      ultima=tag[-1].lstrip('v')))
-    print(tr("Tutto a posto.") if not problemi else tr("{n} problemi.", n=problemi))
+    print(tr("Tutto a posto.") if not problemi else tr_n(N_("{n} problema."), N_("{n} problemi."), n=problemi))
     return 0 if not problemi else 1
 
 

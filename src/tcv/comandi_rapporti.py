@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from tcv.comandi import (REPORT_DIR, CommandError, _cosa, _json, _lista, _ref, _scrivi, definisci, elenco)
-from tcv.lingua import N_, tr
+from tcv.lingua import N_, tr, tr_n
 
 CAMPI_REGOLE = ["id", "nome", "strumento", "titolo"]
 # l'avanzamento del giro di ogni notte: muto per l'AI (lo stdout e' solo il risultato), stampato da
@@ -107,7 +107,7 @@ def _scansioni_confronta(ctx, p):
                d2=do['difetti'], nuovi=r['nuovi'], risolti=r['risolti'], uguali=r['uguali'])
     righe = [testo] + [tr("  peggiorato: {riga}", riga=confronto._riga(f)) for f in c.nuovi[:10]]
     if len(c.nuovi) > 10:
-        righe.append(tr("  ... e altri {n} nuovi", n=len(c.nuovi) - 10))
+        righe.append(tr_n(N_("  ... e un altro nuovo"), N_("  ... e altri {n} nuovi"), n=len(c.nuovi) - 10))
     righe += [tr("  migliorato: {riga}", riga=confronto._riga(f)) for f in c.risolti[:5]]
     righe.append(f"  report: {cartella / 'confronto.html'}")
     return {"text": "\n".join(righe), "data": {**r, "file": str(cartella / "confronto.html")}}

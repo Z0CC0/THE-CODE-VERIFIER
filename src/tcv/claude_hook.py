@@ -34,7 +34,7 @@ import threading
 import time
 from pathlib import Path
 
-from tcv.lingua import N_, tr
+from tcv.lingua import N_, tr, tr_n
 
 STRUMENTI_DI_MODIFICA = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 MATCHER = "|".join(STRUMENTI_DI_MODIFICA)
@@ -394,7 +394,8 @@ def _post(root: Path, rel: str, cartella: Path, tetto: float, scansione) -> dict
     _scrivi_json(path_stato, st)
     if not nuove:
         return None
-    righe = [tr("THE CODE VERIFIER: {n} falle nuove in {file} dopo questa modifica:", n=len(nuove), file=rel)]
+    righe = [tr_n(N_("THE CODE VERIFIER: {n} falla nuova in {file} dopo questa modifica:"),
+                  N_("THE CODE VERIFIER: {n} falle nuove in {file} dopo questa modifica:"), n=len(nuove), file=rel)]
     righe += _elenco(nuove)
     if st["base"] == "nessuna":
         righe.append(tr("(Nessun confronto possibile: niente report del progetto ne' linea di base, quindi possono "
@@ -418,8 +419,10 @@ def _stop(root: Path, cartella: Path, tetto: float, scansione) -> dict | None:
     if not gravi:
         return None
     _scrivi_json(path_stop, {"segnalati": sorted(detti | {f.fingerprint for f in gravi})})
-    righe = [tr("THE CODE VERIFIER: alla fine del lavoro restano {n} falle di sicurezza gravi nuove nei file cambiati "
-                "in questa sessione:", n=len(gravi))]
+    righe = [tr_n(N_("THE CODE VERIFIER: alla fine del lavoro resta {n} falla di sicurezza grave nuova nei file "
+                     "cambiati in questa sessione:"),
+                  N_("THE CODE VERIFIER: alla fine del lavoro restano {n} falle di sicurezza gravi nuove nei file "
+                     "cambiati in questa sessione:"), n=len(gravi))]
     righe += _elenco(gravi)
     righe.append(tr("Da correggere prima di chiudere, oppure da spiegare all'utente se restano.") + " "
                  + _falso_allarme() + " " + tr("Questo avviso non si ripete."))

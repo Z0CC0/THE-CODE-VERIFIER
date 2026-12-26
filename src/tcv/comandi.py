@@ -36,7 +36,7 @@ from typing import Callable
 
 from tcv import __version__
 from tcv import nomi as _nomi
-from tcv.lingua import N_, inglese, tr
+from tcv.lingua import N_, inglese, tr, tr_n
 from tcv import correzioni_sicurezza as _correzioni_sicurezza
 from tcv import correzioni_strumenti as _correzioni_strumenti
 
@@ -1911,11 +1911,12 @@ def _correzioni_scelte(proposte: list, scelte: str) -> tuple[list, list]:
 
 
 def _testo_applicate(proposte: list, nuovi, note: list[str], comandi: list[dict], da_scegliere: list) -> str:
-    testo = tr("applicate {v} correzioni in {nuovi} file", v=len(proposte) - len(comandi), nuovi=len(nuovi))
+    testo = (tr_n(N_("applicata {n} correzione"), N_("applicate {n} correzioni"), n=len(proposte) - len(comandi))
+             + tr_n(N_(" in un file"), N_(" in {n} file"), n=len(nuovi)))
     if note:
-        testo += f" non_corretti={len(note)}"
+        testo += f" not_fixed={len(note)}"
     if da_scegliere:
-        testo += f" da_scegliere={len(da_scegliere)}"
+        testo += f" to_choose={len(da_scegliere)}"
     for c in comandi:
         testo += tr("\nda lanciare") + (f" in {c['cartella']}" if c["cartella"] else "") + ": " + " ".join(c["command"])
     if da_scegliere:
@@ -2084,10 +2085,11 @@ def _proposte_ai_scelte(proposte: list[dict], scelte: str) -> list[dict]:
 def _testo_applicate_ai(fatte: list[dict], nuovi, note: list[str]) -> str:
     autori = sorted({tr("del modello locale") if str(v.get("modello") or "").startswith("locale:") else tr("di Claude")
                      for v in fatte}) or [tr("di Claude")]
-    testo = tr("applicate {fatte} correzioni {autori} in {nuovi} file",
-               fatte=len(fatte), autori=tr(' e ').join(autori), nuovi=len(nuovi))
+    testo = (tr_n(N_("applicata {n} correzione {autori}"), N_("applicate {n} correzioni {autori}"), n=len(fatte),
+                  autori=tr(" e ").join(autori))
+             + tr_n(N_(" in un file"), N_(" in {n} file"), n=len(nuovi)))
     if note:
-        testo += "\n" + "\n".join(f"saltata: {n}" for n in note)
+        testo += "\n" + "\n".join(tr("saltata: {nota}", nota=n) for n in note)
     if fatte:
         testo += tr("\nrilanciare scans.run per vedere i risultati aggiornati")
     return testo

@@ -380,7 +380,7 @@ def test_correzione_provata_proposta_e_applicata(da_fixare, monkeypatch):
     assert elenco["data"][0]["id"] == prop["id"] and "flow/external-to-code riga 6" in elenco["data"][0]["corregge"]
     ctx = carica(da_fixare)
     res = esegui(ctx, "fixes.apply_ai", {"correzioni": prop["id"]})
-    assert res["text"].startswith("applicate 1 correzioni di Claude in 1 file")
+    assert res["text"].startswith("applicata 1 correzione di Claude in un file")
     commit(ctx)
     assert "ast.literal_eval(testo)" in (da_fixare / "src" / "calc.py").read_text(encoding="utf-8")
     assert not (da_fixare / "tcv-report" / correzioni_ai.STATO).exists()
@@ -481,7 +481,7 @@ def test_fix_ai_dalla_riga_di_comando(da_fixare, monkeypatch, capsys):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione("    return eval(testo)", "    return ast.literal_eval(testo)"))
     assert main(["fix", str(da_fixare), "--ai", "--yes"]) == 0
     out = capsys.readouterr().out
-    assert "+    return ast.literal_eval(testo)" in out and "applicate 1 correzioni di Claude" in out
+    assert "+    return ast.literal_eval(testo)" in out and "applicata 1 correzione di Claude" in out
     assert "ast.literal_eval" in (da_fixare / "src" / "calc.py").read_text(encoding="utf-8")
 
 

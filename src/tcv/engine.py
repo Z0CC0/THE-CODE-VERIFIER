@@ -19,7 +19,7 @@ from tcv.dedup import deduplicate
 from tcv.enrich import (SourceCache, apply_inline_suppressions, applica_severita, assign_fingerprints,
                         attach_snippets, ripulisci)
 from tcv.filters import triage
-from tcv.lingua import LINGUE, M_, Testo, catalogo, lingua, tr, unisci
+from tcv.lingua import LINGUE, M_, N_, Testo, catalogo, lingua, tr, tr_n, unisci
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
 from tcv.scoring import Scores, by_priority, compute, priority
@@ -588,11 +588,15 @@ def _commenti_ignore(findings: list[Finding], src: SourceCache, root: Path, cfg:
     ignorati = apply_inline_suppressions(findings, src, root, fidato, in_scadenza)
     if ignorati:
         if rif_commenti:
-            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (aggiunti o cambiati "
-                               "rispetto al ramo di destinazione)", n=ignorati))
+            warnings.append(tr_n(N_("progetto non fidato: {n} commento tcv: ignore non considerato (aggiunto o "
+                                    "cambiato rispetto al ramo di destinazione)"),
+                                 N_("progetto non fidato: {n} commenti tcv: ignore non considerati (aggiunti o "
+                                    "cambiati rispetto al ramo di destinazione)"), n=ignorati))
         else:
-            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (nessun ramo di "
-                               "destinazione indicato: --config-base RIF)", n=ignorati))
+            warnings.append(tr_n(N_("progetto non fidato: {n} commento tcv: ignore non considerato (nessun ramo di "
+                                    "destinazione indicato: --config-base RIF)"),
+                                 N_("progetto non fidato: {n} commenti tcv: ignore non considerati (nessun ramo di "
+                                    "destinazione indicato: --config-base RIF)"), n=ignorati))
     return rif_commenti
 
 

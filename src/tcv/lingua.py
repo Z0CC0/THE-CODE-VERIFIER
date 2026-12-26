@@ -201,6 +201,13 @@ def N_(testo: str) -> str:
     return testo
 
 
+def tr_n(uno: str, molti: str, /, n: int, **fmt) -> str:
+    """Come `tr()`, al singolare quando `n` e' 1: «1 correzione», «3 correzioni» (in inglese «1 fix», «3 fixes»).
+    I due testi vanno scritti con `N_()`, perche' il collaudo del catalogo li trovi:
+    `tr_n(N_("{n} correzione"), N_("{n} correzioni"), n=quante)`. Per i messaggi dei risultati vale `M_()`."""
+    return tr(uno if n == 1 else molti, n=n, **fmt)
+
+
 # ------------------------------------------------------------------ messaggi dei risultati (italiano + inglese)
 class Testo(str):
     """Un testo per le persone: il valore e' l'italiano (canonico), `.en` la resa inglese. Lo crea `M_()`.

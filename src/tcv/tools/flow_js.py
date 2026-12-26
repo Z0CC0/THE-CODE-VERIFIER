@@ -25,6 +25,7 @@ import re
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -270,9 +271,12 @@ def join(values: Iterable[Value | None]) -> Value:
         return Value()
     if len(vs) == 1:
         return vs[0]
-    labels, props, items = _join_labels(vs), _join_props(vs), _join_items(vs)
-    return Value(labels, frozenset().union(*(v.funcs for v in vs)), _first(vs, "name"), _first(vs, "cls"),
-                 _first(vs, "ctor"), props, items, any(v.sql for v in vs), any(v.html for v in vs))
+    labels = _join_labels(vs)
+    props = _join_props(vs) if any(v.props for v in vs) else None  # le due funzioni solo se servono: join e'
+    items = _join_items(vs) if any(v.items for v in vs) else None  # chiamata molto spesso
+    name, cls, ctor = _join_names(vs)
+    return Value(labels, frozenset().union(*(v.funcs for v in vs)), name, cls, ctor, props, items,
+                 any(v.sql for v in vs), any(v.html for v in vs))
 
 
 def _join_labels(vs: list[Value]) -> dict:
@@ -285,15 +289,19 @@ def _join_labels(vs: list[Value]) -> dict:
     return labels
 
 
-def _join_props(vs: list[Value]) -> dict | None:
-    """Le proprieta' conosciute di tutti, unite chiave per chiave; None se nessuno ne ha."""
-    if not any(v.props for v in vs):
-        return None
+def _join_props(vs: list[Value]) -> dict:
+    """Le proprieta' conosciute di tutti, unite chiave per chiave."""
     props: dict = {}
     for v in vs:
         for k, x in (v.props or {}).items():
             props[k] = join([props[k], x]) if k in props else x
     return props
+
+
+def _join_names(vs: list[Value]) -> tuple[str | None, str | None, str | None]:
+    """Il primo nome, la prima classe e il primo costruttore non vuoti."""
+    return (next((v.name for v in vs if v.name), None), next((v.cls for v in vs if v.cls), None),
+            next((v.ctor for v in vs if v.ctor), None))
 
 
 def _join_items(vs: list[Value]) -> tuple | None:
@@ -302,11 +310,6 @@ def _join_items(vs: list[Value]) -> tuple | None:
     if shaped and all(v.items and len(v.items) == len(shaped[0].items or ()) for v in shaped):
         return tuple(join(x) for x in zip(*(v.items or () for v in shaped), strict=True))
     return None
-
-
-def _first(vs: list[Value], attr: str):
-    """Il primo valore non vuoto di un attributo (name, cls, ctor)."""
-    return next((getattr(v, attr) for v in vs if getattr(v, attr)), None)
 
 
 def shape(v: Value, depth: int = 0):
@@ -343,6 +346,7 @@ MARKERS = {REQUEST, SOCKET, MSGEVENT, "@nextctx", "@router"}
 SPECIAL = {*MARKERS, RESPONSE, IPCEVENT, "@super"}
 
 
+@lru_cache(maxsize=8192)
 def _short(full: str) -> str:
     """Il nome di una funzione senza window., globalThis. e simili davanti (window.location.assign -> location.assign)."""
     short = full
@@ -811,7 +815,7 @@ class _Chiamata:
                 self.out[i] = seed
 
 
-@dataclass
+@dataclass(slots=True)
 class _Pozzo:
     """Una chiamata fuori dal progetto vista da _sinks_of, con cio' che le sue regole leggono."""
     full: str
@@ -840,7 +844,7 @@ class _Pozzo:
             self.owner_node and self.owner_node[0] == "call" and _root(self.owner_node) in ("$", "jQuery")))
 
 
-@dataclass
+@dataclass(slots=True)
 class _Risultato:
     """Una chiamata fuori dal progetto vista da library_result, con cio' che le sue regole leggono."""
     e: Node

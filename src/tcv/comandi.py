@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Callable
 
 from tcv import __version__
-from tcv.lingua import N_, inglese, tr
+from tcv.lingua import N_, tr
 from tcv import correzioni_sicurezza as _correzioni_sicurezza
 from tcv import correzioni_strumenti as _correzioni_strumenti
 

@@ -28,13 +28,12 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from tcv.models import NUOVI, SECURITY_CATEGORIES, Finding, Status
+from tcv.models import SECURITY_CATEGORIES, Finding, Status
 from tcv.lingua import M_, inglese
 
 SLA_PREDEFINITI = {"critical": 7, "high": 30, "medium": 90, "low": 180}
 GIORNI_SPARITI = 400     # un'impronta sparita da piu' tempo si dimentica
 MAX_IMPRONTE = 20000     # per report
-GIORNI_IN_SCADENZA = 10  # soppressioni, commenti e verdetti che scadono entro tanti giorni: elencati
 
 
 def oggi_locale() -> date:
@@ -219,8 +218,3 @@ def tempi_di_correzione(impronte: dict[str, dict], da: str, a: str) -> dict[str,
         out.setdefault(str(v.get("gravita")), []).append(max(0, (sparito - prima).days))
     return out
 
-
-def nuovi_o_tornati(f) -> bool:
-    """Un risultato da guardare come nuovo (anche un problema tornato)."""
-    valore = f.get("baseline") if isinstance(f, dict) else f.baseline
-    return valore in NUOVI

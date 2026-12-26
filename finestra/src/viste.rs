@@ -26,7 +26,7 @@ use crate::{Stato, StatoControlla, StatoCorrezioni, StatoImpostazioni, StatoLing
 /// Cio' che la finestra ricorda tra un bottone e l'altro (vive sul filo della finestra).
 #[derive(Default)]
 pub struct Interno {
-    /// `progetti.read` di ogni progetto, nell'ordine di `progetti.list` (dal piu' a rischio).
+    /// `projects.read` di ogni progetto, nell'ordine di `projects.list` (dal piu' a rischio).
     progetti: Vec<Value>,
     /// L'id del progetto scelto.
     scelto: Option<String>,
@@ -47,11 +47,11 @@ pub struct Interno {
     giro: u64,
     /// Quando e' cominciata la verifica del progetto in corso.
     inizio: Option<Instant>,
-    /// Dove stanno i riepiloghi di tutti i progetti (summary_pdf, summary_txt dell'ultimo progetti.verifica).
+    /// Dove stanno i riepiloghi di tutti i progetti (summary_pdf, summary_txt dell'ultimo projects.verify).
     pub riepilogo: Option<Value>,
     /// I passi di «cosa fare adesso» mostrati in Controlla (vista esperta).
     consigli: Vec<consigli::Passo>,
-    /// Il gruppo (bucket di risultati.list) di ogni problema nella lista.
+    /// Il gruppo (bucket di findings.list) di ogni problema nella lista.
     gruppi_dei_risultati: Vec<(String, String)>,
     /// I tre problemi peggiori del progetto scelto (summary.read, top): i loro id.
     peggiori: Vec<String>,
@@ -136,15 +136,15 @@ pub fn progetto_scelto() -> Option<Value> {
     })
 }
 
-/// La cartella dei dati di un progetto (report, storico, verdetti): `dati` di `progetti.read`.
+/// La cartella dei dati di un progetto (report, storico, verdetti): `dati` di `projects.read`.
 fn dati_di(p: &Value) -> PathBuf {
-    let d = testo_di(p, "dati");
-    PathBuf::from(if d.is_empty() { testo_di(p, "percorso") } else { d })
+    let d = testo_di(p, "data_folder");
+    PathBuf::from(if d.is_empty() { testo_di(p, "path") } else { d })
 }
 
 /// La cartella del progetto (i suoi file, `.tcv.toml`).
 fn percorso_di(p: &Value) -> PathBuf {
-    PathBuf::from(testo_di(p, "percorso"))
+    PathBuf::from(testo_di(p, "path"))
 }
 
 /// I file la cui firma dice se rileggere: l'elenco dei progetti, i file di stato di ognuno, e del
@@ -202,24 +202,24 @@ pub fn tracciato(valori: &[Value]) -> String {
 
 fn progetto(p: &Value) -> Progetto {
     let cambio = numero(p, "cambio_sicurezza");
-    let verificato = testo_di(p, "verificato");
+    let verificato = testo_di(p, "checked");
     Progetto {
         id: s(&testo_di(p, "id")),
-        nome: s(&testo_di(p, "nome")),
-        sorgente: s(&testo_di(p, "sorgente")),
-        sicurezza: numero(p, "sicurezza").unwrap_or(-1) as i32,
-        difetti: numero(p, "difetti").unwrap_or(-1) as i32,
-        gravi: s(&conto(p, "gravi")),
-        attivi: s(&conto(p, "attivi")),
-        nuovi: s(&conto(p, "nuovi")),
-        da_rivedere: s(&conto(p, "da_rivedere")),
-        correggibili: numero(p, "correggibili").unwrap_or(0) as i32,
+        nome: s(&testo_di(p, "name")),
+        sorgente: s(&testo_di(p, "source")),
+        sicurezza: numero(p, "security").unwrap_or(-1) as i32,
+        difetti: numero(p, "defects").unwrap_or(-1) as i32,
+        gravi: s(&conto(p, "serious")),
+        attivi: s(&conto(p, "active")),
+        nuovi: s(&conto(p, "new")),
+        da_rivedere: s(&conto(p, "pending_review")),
+        correggibili: numero(p, "fixable").unwrap_or(0) as i32,
         verificato: s(&if verificato.is_empty() { it_en("mai", "never").to_string() } else { quando(&verificato) }),
-        copertura: s(&testo_di(p, "copertura")),
-        andamento: s(&tracciato(p.get("andamento").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))),
+        copertura: s(&testo_di(p, "coverage")),
+        andamento: s(&tracciato(p.get("trend").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))),
         cambio: s(&match cambio { Some(c) if c > 0 => format!("+{c}"), Some(c) if c < 0 => c.to_string(), _ => String::new() }),
         peggiora: cambio.is_some_and(|c| c < 0),
-        clone: testo_di(p, "sorgente").starts_with("github:"),
+        clone: testo_di(p, "source").starts_with("github:"),
         ha_report: !testo_di(p, "report").is_empty() && Path::new(&testo_di(p, "report")).is_file(),
         ha_pdf: !testo_di(p, "report_pdf").is_empty(),
         ha_txt: !testo_di(p, "report_txt").is_empty(),
@@ -233,7 +233,7 @@ fn su_una_riga(t: &str) -> String {
 
 // ---------------------------------------------------------------- i progetti
 
-/// Rilegge i progetti: `progetti.list` (l'ordine, dal piu' a rischio) e `progetti.read` di ognuno; nello
+/// Rilegge i progetti: `projects.list` (l'ordine, dal piu' a rischio) e `projects.read` di ognuno; nello
 /// stesso `tcv run` anche `preferences.read` (la lingua scelta dalla persona, che puo' cambiare dal terminale).
 pub fn rileggi(ui: &Principale) {
     let st = ui.global::<Stato>();
@@ -248,7 +248,7 @@ pub fn rileggi(ui: &Principale) {
         if ids.is_empty() {
             return Ok((vec![], preferenze));
         }
-        let righe: Vec<(&str, Value)> = ids.iter().map(|id| (comando("dettagli"), json!({"progetto": id}))).collect();
+        let righe: Vec<(&str, Value)> = ids.iter().map(|id| (comando("dettagli"), json!({"project": id}))).collect();
         Ok((tcv::leggi(&righe, Some(&dove))?.into_iter().filter_map(|r| r.get("data").cloned()).collect(), preferenze))
     }, |ui, esito| {
         let st = ui.global::<Stato>();
@@ -268,9 +268,9 @@ pub fn rileggi(ui: &Principale) {
 fn mostra_progetti(ui: &Principale, progetti: Vec<Value>) {
     let st = ui.global::<Stato>();
     let righe: Vec<Progetto> = progetti.iter().map(progetto).collect();
-    st.set_nomi(modello(progetti.iter().map(|p| s(&testo_di(p, "nome"))).collect()));
+    st.set_nomi(modello(progetti.iter().map(|p| s(&testo_di(p, "name"))).collect()));
     // la tendina di Controlla: i progetti e, in fondo, la cartella da aggiungere
-    let mut voci: Vec<SharedString> = progetti.iter().map(|p| s(&testo_di(p, "nome"))).collect();
+    let mut voci: Vec<SharedString> = progetti.iter().map(|p| s(&testo_di(p, "name"))).collect();
     voci.push(s(it_en("Aggiungi una cartella…", "Add a folder…")));
     ui.global::<StatoControlla>().set_voci(modello(voci));
     let calcolati = consigli::calcola(&progetti, chrono::Utc::now());
@@ -398,7 +398,7 @@ pub fn apri_correzioni(ui: &Principale) {
     }
 }
 
-/// «Aggiungi una cartella…» in fondo alla tendina: `progetti.aggiungi sorgente=<...>`, e il progetto nuovo e'
+/// «Aggiungi una cartella…» in fondo alla tendina: `projects.add source=<...>`, e il progetto nuovo e'
 /// quello scelto.
 pub fn aggiungi_cartella(ui: &Principale) {
     let c = ui.global::<StatoControlla>();
@@ -407,7 +407,7 @@ pub fn aggiungi_cartella(ui: &Principale) {
         return;
     }
     let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"sorgente": sorgente}), Some(&dove)), |ui, esito| {
+    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"source": sorgente}), Some(&dove)), |ui, esito| {
         if let Ok(r) = &esito {
             let c = ui.global::<StatoControlla>();
             c.set_chiede_cartella(false);
@@ -494,7 +494,7 @@ pub fn segui_consiglio(ui: &Principale, indice: i32) {
     }
     let st = ui.global::<Stato>();
     match c.azione {
-        // i problemi gravi (risultati.list gravita=high: la gravita' minima)
+        // i problemi gravi (findings.list severity=high: la gravita' minima)
         "gravi" => vedi_problemi(ui, "gravi", None),
         "correzioni" => apri_correzioni(ui),
         "rivedi" => prompt::apri_con(ui, "review", Some(String::new()), &[]),
@@ -519,7 +519,7 @@ pub fn verifica(ui: &Principale) {
     if v.get_in_corso() {
         return;
     }
-    let tutti: Vec<(String, String)> = con(|i| i.progetti.iter().map(|p| (testo_di(p, "id"), testo_di(p, "nome"))).collect());
+    let tutti: Vec<(String, String)> = con(|i| i.progetti.iter().map(|p| (testo_di(p, "id"), testo_di(p, "name"))).collect());
     let scelti: Vec<(String, String)> = if v.get_modo() == 0 {
         tutti
     } else {
@@ -558,9 +558,9 @@ pub fn verifica(ui: &Principale) {
                 con(|i| i.inizio = Some(Instant::now()));
             });
             let partito = Instant::now();
-            let mut parametri = json!({"progetto": id});
+            let mut parametri = json!({"project": id});
             if tutto {
-                parametri["tutto"] = Value::Bool(true);
+                parametri["all"] = Value::Bool(true);
             }
             let esito = tcv::esegui(comando("verifica"), parametri, Some(&dove));
             let secondi = partito.elapsed().as_secs();
@@ -616,17 +616,17 @@ pub fn verifica(ui: &Principale) {
     });
 }
 
-/// Il riassunto di `progetti.verifica` per un progetto: testo e tipo (0 fatto, 1 invariato, 2 errore).
+/// Il riassunto di `projects.verify` per un progetto: testo e tipo (0 fatto, 1 invariato, 2 errore).
 fn esito_verifica(r: &Value) -> (String, i32) {
     let dati = r.get("data").cloned().unwrap_or(Value::Null);
-    if let Some(p) = dati.get("progetti").and_then(Value::as_array).and_then(|v| v.first()) {
-        let errore = testo_di(p, "errore");
+    if let Some(p) = dati.get("projects").and_then(Value::as_array).and_then(|v| v.first()) {
+        let errore = testo_di(p, "error");
         if !errore.is_empty() {
             return (format!("{}{errore}", it_en("errore: ", "error: ")), 2);
         }
-        return (format!("{} {} · {} {}", it_en("sicurezza", "security"), conto(p, "sicurezza"), it_en("difetti", "defects"), conto(p, "difetti")), 0);
+        return (format!("{} {} · {} {}", it_en("sicurezza", "security"), conto(p, "security"), it_en("difetti", "defects"), conto(p, "defects")), 0);
     }
-    if dati.get("invariati").and_then(Value::as_array).is_some_and(|v| !v.is_empty()) {
+    if dati.get("unchanged").and_then(Value::as_array).is_some_and(|v| !v.is_empty()) {
         return (it_en("invariato: nessun cambiamento dall'ultima verifica", "unchanged: nothing changed since the last scan").into(), 1);
     }
     (testo_di(r, "text"), 0)
@@ -647,31 +647,31 @@ pub fn tempo(ui: &Principale) {
 
 // ---------------------------------------------------------------- i risultati
 
-const STATI: [&str; 3] = ["attivi", "soppressi", "tutti"];
+const STATI: [&str; 3] = ["active", "suppressed", "all"];
 const GRAVITA: [&str; 4] = ["critical", "high", "medium", "low"];
 
 /// I gruppi dei Problemi (dopo «tutti» e «gravi»), con le chiavi di summary.read.
 const GRUPPI: [&str; 4] = ["security", "bugs", "deps", "complexity"];
 
-/// I parametri di `risultati.list` per i filtri scelti. Nella vista semplice solo i problemi che contano (gli stessi
+/// I parametri di `findings.list` per i filtri scelti. Nella vista semplice solo i problemi che contano (gli stessi
 /// numeri di Controlla); nella vista esperta anche attivi/soppressi/tutti, la gravita', da rivedere e nuovi.
 pub fn filtri_risultati(filtro: i32, esperta: bool, stato: i32, gravita: i32, da_rivedere: bool, nuovi: bool) -> Map<String, Value> {
     let mut filtri = Map::new();
     if esperta {
-        filtri.insert("stato".into(), json!(STATI[stato.clamp(0, 2) as usize]));
+        filtri.insert("status".into(), json!(STATI[stato.clamp(0, 2) as usize]));
         if da_rivedere {
-            filtri.insert("da_rivedere".into(), json!(true));
+            filtri.insert("pending_review".into(), json!(true));
         }
         if nuovi {
-            filtri.insert("nuovi".into(), json!(true));
+            filtri.insert("new".into(), json!(true));
         }
     } else {
         filtri.insert("counted".into(), json!(true));
     }
     if esperta && gravita > 0 {
-        filtri.insert("gravita".into(), json!(GRAVITA[(gravita - 1).clamp(0, 3) as usize]));
+        filtri.insert("severity".into(), json!(GRAVITA[(gravita - 1).clamp(0, 3) as usize]));
     } else if filtro == 1 {
-        filtri.insert("gravita".into(), json!("high"));
+        filtri.insert("severity".into(), json!("high"));
     }
     if (2..=5).contains(&filtro) {
         filtri.insert("bucket".into(), json!(GRUPPI[(filtro - 2) as usize]));
@@ -679,7 +679,7 @@ pub fn filtri_risultati(filtro: i32, esperta: bool, stato: i32, gravita: i32, da
     filtri
 }
 
-/// La lista dei problemi con i filtri scelti (`risultati.list`) e i verdetti salvati (`verdetti.list`),
+/// La lista dei problemi con i filtri scelti (`findings.list`) e i verdetti salvati (`verdicts.list`),
 /// nello stesso `tcv run`.
 pub fn leggi_risultati(ui: &Principale) {
     let Some(p) = progetto_scelto() else { return };
@@ -712,10 +712,10 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
         let titolo = Some(testo_di(f, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| testo_di(f, "message"));
         Risultato {
             id: s(&id),
-            nome: s(&testo_di(f, "nome")),
+            nome: s(&testo_di(f, "name")),
             titolo: s(&su_una_riga(&titolo)),
             dove: s(&testo_di(f, "where")),
-            regola: s(testo_di(f, "nome").split_whitespace().next().unwrap_or("")),
+            regola: s(testo_di(f, "name").split_whitespace().next().unwrap_or("")),
             gravita: s(&testo_di(f, "severity")),
             categoria: s(&testo_di(f, "category")),
             messaggio: s(&su_una_riga(&testo_di(f, "message"))),
@@ -755,8 +755,8 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
     }
 }
 
-/// Apre un risultato della lista: `risultati.read` (codice attorno, note, percorso dei dati) e, nello stesso
-/// `tcv run`, `risultati.spiega` (lo stesso risultato a parole: cos'e', perche' e' un problema, come si corregge).
+/// Apre un risultato della lista: `findings.read` (codice attorno, note, percorso dei dati) e, nello stesso
+/// `tcv run`, `findings.explain` (lo stesso risultato a parole: cos'e', perche' e' un problema, come si corregge).
 pub fn apri_risultato(ui: &Principale, indice: i32) {
     let Some(p) = progetto_scelto() else { return };
     let Some(id) = con(|i| i.risultati.get(indice.max(0) as usize).cloned()) else { return };
@@ -769,8 +769,8 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
     r.set_scelto(indice);
     let dati = dati_di(&p);
     let chiesto = id.clone();
-    in_fondo(ui, move || tcv::leggi(&[(comando("apri_risultato"), json!({"risultato": chiesto})),
-                                      (comando("spiega_risultato"), json!({"risultato": chiesto}))], Some(&dati)),
+    in_fondo(ui, move || tcv::leggi(&[(comando("apri_risultato"), json!({"finding": chiesto})),
+                                      (comando("spiega_risultato"), json!({"finding": chiesto}))], Some(&dati)),
         move |ui, esito| {
             if con(|i| i.aperto.as_deref() != Some(id.as_str())) {
                 return;
@@ -778,7 +778,7 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
             match esito {
                 Ok(v) => {
                     if let Some(f) = v.first().and_then(|x| x.get("data")) {
-                        mostra_spiegazione(ui, v.get(1).and_then(|x| x.get("data")).map(|d| testo_di(d, "testo")).as_deref());
+                        mostra_spiegazione(ui, v.get(1).and_then(|x| x.get("data")).map(|d| testo_di(d, "text")).as_deref());
                         mostra_risultato(ui, f, cambiato);
                     }
                 }
@@ -787,7 +787,7 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
         });
 }
 
-/// Le parti della spiegazione di `risultati.spiega` (il suo testo, diviso dai titoli delle sezioni). Il
+/// Le parti della spiegazione di `findings.explain` (il suo testo, diviso dai titoli delle sezioni). Il
 /// codice e il percorso dei dati la vista li mostra gia' a modo suo; «da sapere» sta nelle note.
 #[derive(Debug, Default, PartialEq)]
 pub struct Spiegazione {
@@ -799,7 +799,7 @@ pub struct Spiegazione {
     pub corretto: String,
 }
 
-/// I titoli delle sezioni di `risultati.spiega` (src/tcv/spiega.py), in italiano e in inglese, e dove vanno:
+/// I titoli delle sezioni di `findings.explain` (src/tcv/spiega.py), in italiano e in inglese, e dove vanno:
 /// 1 cos'e', 2 perche', 3 come, 4 esempio sbagliato, 5 esempio corretto, 0 non si mostra qui.
 const SEZIONI: [(&str, &str, usize); 8] = [
     ("Cosa succede", "What happens", 1),
@@ -860,7 +860,7 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
     let r = ui.global::<StatoRisultati>();
     let riga = numero(f, "line");
     let percorso = testo_di(f, "path");
-    r.set_d_nome(s(&testo_di(f, "nome")));
+    r.set_d_nome(s(&testo_di(f, "name")));
     r.set_d_gravita(s(&testo_di(f, "severity")));
     r.set_d_categoria(s(&testo_di(f, "category")));
     let id_f = testo_di(f, "id");
@@ -934,12 +934,12 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
     r.set_dettaglio(true);
 }
 
-/// Il verdetto sul risultato aperto: `verdetti.aggiungi`. Il motivo lo controlla tcv.
+/// Il verdetto sul risultato aperto: `verdicts.add`. Il motivo lo controlla tcv.
 pub fn giudica(ui: &Principale, verdetto: &str) {
     let (Some(p), Some(id)) = (progetto_scelto(), con(|i| i.aperto.clone())) else { return };
     let r = ui.global::<StatoRisultati>();
     r.set_lavora(true);
-    let parametri = json!({"risultato": id, "verdetto": verdetto, "motivo": r.get_motivo().to_string()});
+    let parametri = json!({"finding": id, "verdict": verdetto, "reason": r.get_motivo().to_string()});
     let dati = dati_di(&p);
     in_fondo(ui, move || tcv::esegui(comando("giudica"), parametri, Some(&dati)), |ui, esito| {
         ui.global::<StatoRisultati>().set_lavora(false);
@@ -948,14 +948,14 @@ pub fn giudica(ui: &Principale, verdetto: &str) {
     });
 }
 
-/// Toglie il verdetto del risultato aperto: `verdetti.elimina` (non si puo' annullare: la finestra ha
+/// Toglie il verdetto del risultato aperto: `verdicts.delete` (non si puo' annullare: la finestra ha
 /// chiesto prima).
 pub fn togli_verdetto(ui: &Principale) {
     let (Some(p), Some(id)) = (progetto_scelto(), con(|i| i.aperto.clone())) else { return };
     let r = ui.global::<StatoRisultati>();
     r.set_lavora(true);
     let dati = dati_di(&p);
-    in_fondo(ui, move || tcv::esegui(comando("togli_verdetto"), json!({"verdetto": id}), Some(&dati)), |ui, esito| {
+    in_fondo(ui, move || tcv::esegui(comando("togli_verdetto"), json!({"verdict": id}), Some(&dati)), |ui, esito| {
         ui.global::<StatoRisultati>().set_lavora(false);
         let fatto = esito.is_ok();
         dopo_un_azione(ui, esito);
@@ -976,7 +976,7 @@ fn dopo_un_azione(ui: &Principale, esito: Result<Value, String>) {
 
 // ---------------------------------------------------------------- le correzioni
 
-/// Cerca le correzioni del progetto scelto: `correzioni.list` (interroga GitHub e Docker Hub).
+/// Cerca le correzioni del progetto scelto: `fixes.list` (interroga GitHub e Docker Hub).
 pub fn cerca_correzioni(ui: &Principale) {
     let Some(p) = progetto_scelto() else { return };
     let c = ui.global::<StatoCorrezioni>();
@@ -995,13 +995,13 @@ pub fn cerca_correzioni(ui: &Principale) {
                 let risposta = v.into_iter().next().unwrap_or(Value::Null);
                 let lista = risposta.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
                 let righe: Vec<Correzione> = lista.iter().map(|x| {
-                    let riga = numero(x, "riga").unwrap_or(0);
+                    let riga = numero(x, "line").unwrap_or(0);
                     Correzione {
                         id: s(&testo_di(x, "id")),
                         dove: s(&if riga > 0 { format!("{}:{riga}", testo_di(x, "file")) } else { testo_di(x, "file") }),
-                        regola: s(&testo_di(x, "regola")),
-                        prima: s(&testo_di(x, "prima").trim().to_string()),
-                        dopo: s(&testo_di(x, "dopo").trim().to_string()),
+                        regola: s(&testo_di(x, "rule")),
+                        prima: s(&testo_di(x, "before").trim().to_string()),
+                        dopo: s(&testo_di(x, "after").trim().to_string()),
                         scelta: true,
                     }
                 }).collect();
@@ -1044,7 +1044,7 @@ pub fn tutte_le_correzioni(ui: &Principale, scelta: bool) {
     }
 }
 
-/// Applica le correzioni scelte: `correzioni.applica correzioni=<id,id>` (la finestra ha chiesto prima).
+/// Applica le correzioni scelte: `fixes.apply fixes=<id,id>` (la finestra ha chiesto prima).
 pub fn applica_correzioni(ui: &Principale) {
     let Some(p) = progetto_scelto() else { return };
     let scelte: Vec<String> = con(|i| i.correzioni.iter().filter(|x| x.1).map(|x| x.0.clone()).collect());
@@ -1054,7 +1054,7 @@ pub fn applica_correzioni(ui: &Principale) {
     let c = ui.global::<StatoCorrezioni>();
     c.set_applicando(true);
     let percorso = percorso_di(&p);
-    in_fondo(ui, move || tcv::esegui(comando("applica_correzioni"), json!({"correzioni": scelte.join(",")}), Some(&percorso)),
+    in_fondo(ui, move || tcv::esegui(comando("applica_correzioni"), json!({"fixes": scelte.join(",")}), Some(&percorso)),
         |ui, esito| {
             let c = ui.global::<StatoCorrezioni>();
             c.set_applicando(false);
@@ -1105,32 +1105,32 @@ pub fn leggi_impostazioni(ui: &Principale) {
 fn mostra_impostazioni(ui: &Principale, d: &Value) {
     let im = ui.global::<StatoImpostazioni>();
     let si = |k: &str| d.get(k) == Some(&Value::Bool(true));
-    im.set_soglia(SOGLIE.iter().position(|x| *x == testo_di(d, "soglia")).unwrap_or(5) as i32);
-    im.set_solo_nuovi(si("solo_nuovi"));
+    im.set_soglia(SOGLIE.iter().position(|x| *x == testo_di(d, "fail_on")).unwrap_or(5) as i32);
+    im.set_solo_nuovi(si("only_new"));
     im.set_cache(si("cache"));
-    im.set_online(si("dipendenze_online"));
-    im.set_test(si("test"));
+    im.set_online(si("online_dependencies"));
+    im.set_test(si("tests"));
     im.set_timeout(s(&conto(d, "timeout").replace('—', "")));
-    let escludi: Vec<String> = d.get("escludi").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let escludi: Vec<String> = d.get("exclude").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     im.set_escludi(s(&escludi.join(", ")));
     let hook = d.get("hook").cloned().unwrap_or(Value::Null);
     im.set_git(hook.get("git") == Some(&Value::Bool(true)));
-    im.set_hook(hook.get("installato") == Some(&Value::Bool(true)));
-    let avvisi: Vec<String> = d.get("avvisi").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    im.set_hook(hook.get("installed") == Some(&Value::Bool(true)));
+    let avvisi: Vec<String> = d.get("warnings").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     im.set_avvisi(s(&avvisi.join("\n")));
     let file = progetto_scelto().map(|p| percorso_di(&p).join(".tcv.toml").display().to_string()).unwrap_or_default();
     im.set_file(s(&if si("file") { file } else { format!("{file} {}", it_en("non c'è ancora: si crea alla prima scelta diversa da quelle predefinite", "does not exist yet: it is created with the first choice that differs from the defaults")) }));
     im.set_letto(true);
 }
 
-/// Cambia un'impostazione: `settings.cambia <nome>=<valore>`. Il valore scritto diventa il tipo che il
+/// Cambia un'impostazione: `settings.change <nome>=<valore>`. Il valore scritto diventa il tipo che il
 /// comando vuole; se non va bene, lo dice tcv.
 pub fn cambia_impostazione(ui: &Principale, nome: &str, valore: &str) {
     let Some(p) = progetto_scelto() else { return };
     let v = match nome {
-        "solo_nuovi" | "cache" | "dipendenze_online" | "test" => Value::Bool(valore == "true"),
+        "only_new" | "cache" | "online_dependencies" | "tests" => Value::Bool(valore == "true"),
         "timeout" => valore.trim().parse::<i64>().map(Value::from).unwrap_or_else(|_| Value::from(valore)),
-        "escludi" => Value::Array(valore.split(',').map(str::trim).filter(|x| !x.is_empty()).map(Value::from).collect()),
+        "exclude" => Value::Array(valore.split(',').map(str::trim).filter(|x| !x.is_empty()).map(Value::from).collect()),
         _ => Value::from(valore),
     };
     let mut parametri = Map::new();
@@ -1142,7 +1142,7 @@ pub fn cambia_impostazione(ui: &Principale, nome: &str, valore: &str) {
     });
 }
 
-/// Mette o toglie l'hook Git: `settings.installa_hook` / `settings.rimuovi_hook`.
+/// Mette o toglie l'hook Git: `settings.install_hook` / `settings.remove_hook`.
 pub fn hook(ui: &Principale, acceso: bool) {
     let Some(p) = progetto_scelto() else { return };
     let percorso = percorso_di(&p);
@@ -1153,12 +1153,12 @@ pub fn hook(ui: &Principale, acceso: bool) {
     });
 }
 
-/// Aggiunge un progetto all'elenco: `progetti.aggiungi sorgente=<...>`.
+/// Aggiunge un progetto all'elenco: `projects.add source=<...>`.
 pub fn aggiungi_progetto(ui: &Principale) {
     let im = ui.global::<StatoImpostazioni>();
     let sorgente = im.get_sorgente().to_string();
     let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"sorgente": sorgente}), Some(&dove)), |ui, esito| {
+    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"source": sorgente}), Some(&dove)), |ui, esito| {
         if esito.is_ok() {
             ui.global::<StatoImpostazioni>().set_sorgente(s(""));
         }
@@ -1167,14 +1167,14 @@ pub fn aggiungi_progetto(ui: &Principale) {
     });
 }
 
-/// Toglie un progetto dall'elenco: `progetti.togli` (la finestra ha chiesto prima).
+/// Toglie un progetto dall'elenco: `projects.remove` (la finestra ha chiesto prima).
 pub fn togli_progetto(ui: &Principale) {
     let im = ui.global::<StatoImpostazioni>();
     let indice = im.get_da_togliere();
     im.set_da_togliere(-1);
     let Some(id) = con(|i| i.progetti.get(indice.max(0) as usize).map(|p| testo_di(p, "id"))) else { return };
     let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("togli_progetto"), json!({"progetto": id}), Some(&dove)), |ui, esito| {
+    in_fondo(ui, move || tcv::esegui(comando("togli_progetto"), json!({"project": id}), Some(&dove)), |ui, esito| {
         dopo_un_azione(ui, esito);
         rileggi(ui);
     });
@@ -1407,7 +1407,7 @@ mod prove {
 
     #[test]
     fn un_progetto_mai_verificato_ha_i_trattini() {
-        let p = progetto(&json!({"id": "abc", "nome": "X", "sorgente": "github:a/b", "verificato": null}));
+        let p = progetto(&json!({"id": "abc", "name": "X", "source": "github:a/b", "checked": null}));
         assert_eq!(p.sicurezza, -1);
         assert_eq!(p.gravi.as_str(), "—");
         assert_eq!(p.verificato.as_str(), "mai");
@@ -1434,20 +1434,20 @@ mod prove {
     fn i_filtri_dei_problemi() {
         // semplice: solo quelli che contano; GRAVI = gravita' minima high; un gruppo = bucket
         assert_eq!(Value::Object(filtri_risultati(0, false, 0, 0, false, false)), json!({"counted": true}));
-        assert_eq!(Value::Object(filtri_risultati(1, false, 0, 0, false, false)), json!({"counted": true, "gravita": "high"}));
+        assert_eq!(Value::Object(filtri_risultati(1, false, 0, 0, false, false)), json!({"counted": true, "severity": "high"}));
         assert_eq!(Value::Object(filtri_risultati(4, false, 0, 0, false, false)), json!({"counted": true, "bucket": "deps"}));
         // esperta: i filtri di sempre, e la gravita' scelta vince su GRAVI
-        assert_eq!(Value::Object(filtri_risultati(1, true, 1, 3, true, false)), json!({"stato": "soppressi", "gravita": "medium", "da_rivedere": true}));
-        assert_eq!(Value::Object(filtri_risultati(5, true, 2, 0, false, true)), json!({"stato": "tutti", "nuovi": true, "bucket": "complexity"}));
+        assert_eq!(Value::Object(filtri_risultati(1, true, 1, 3, true, false)), json!({"status": "suppressed", "severity": "medium", "pending_review": true}));
+        assert_eq!(Value::Object(filtri_risultati(5, true, 2, 0, false, true)), json!({"status": "all", "new": true, "bucket": "complexity"}));
     }
 
     #[test]
     fn l_esito_di_una_verifica() {
-        let r = json!({"text": "x", "data": {"progetti": [{"id": "a", "nome": "A", "sicurezza": 90, "difetti": 70, "errore": null}], "invariati": []}});
+        let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": 90, "defects": 70, "error": null}], "unchanged": []}});
         assert_eq!(esito_verifica(&r), ("sicurezza 90 · difetti 70".to_string(), 0));
-        let r = json!({"text": "x", "data": {"progetti": [], "invariati": ["A"]}});
+        let r = json!({"text": "x", "data": {"projects": [], "unchanged": ["A"]}});
         assert_eq!(esito_verifica(&r).1, 1);
-        let r = json!({"text": "x", "data": {"progetti": [{"id": "a", "nome": "A", "sicurezza": null, "difetti": null, "errore": "git clone: no"}]}});
+        let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": null, "defects": null, "error": "git clone: no"}]}});
         assert_eq!(esito_verifica(&r), ("errore: git clone: no".to_string(), 2));
     }
 }

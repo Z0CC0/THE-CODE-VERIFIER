@@ -213,8 +213,8 @@ mod prove {
 
     #[test]
     fn l_errore_di_un_rifiuto_e_il_messaggio_di_tcv() {
-        let e = errore("{\"ok\":false,\"error\":\"line 1: verdetti.aggiungi: motivo: given \\\"\\\", accepted: un motivo non vuoto\",\"line\":1,\"param\":\"motivo\"}\n", Some(1));
-        assert_eq!(e, "verdetti.aggiungi: motivo: given \"\", accepted: un motivo non vuoto");
+        let e = errore("{\"ok\":false,\"error\":\"line 1: verdicts.add: reason: given \\\"\\\", accepted: un motivo non vuoto\",\"line\":1,\"param\":\"reason\"}\n", Some(1));
+        assert_eq!(e, "verdicts.add: reason: given \"\", accepted: un motivo non vuoto");
     }
 
     #[test]

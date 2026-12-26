@@ -478,14 +478,14 @@ export component CampoScritto inherits Rectangle {
     }
 }
 
-/// IL SEGNO «NEW»: verde, scritta nera (il risultato e' nuovo rispetto alla verifica di prima).
+/// IL SEGNO «NUOVO»: verde, scritta nera (il risultato e' nuovo rispetto al controllo di prima).
 export component SegnoNuovo inherits Rectangle {
     width: scritta.preferred-width + 10px;
     height: 14px;
     border-radius: 4px;
     background: #32d74b;
     scritta := Text {
-        text: "NEW";
+        text: @tr("NUOVO");
         color: #000000;
         font-size: 8.5px;
         font-weight: 800;

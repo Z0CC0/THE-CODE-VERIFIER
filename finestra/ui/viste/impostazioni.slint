@@ -3,7 +3,7 @@
 // seguiti (`projects.add`, `projects.remove`). Le schede e le righe di THE QUANT.
 import { Tema } from "../tema.slint";
 import { Stato, StatoImpostazioni, StatoLingua } from "../stato.slint";
-import { Testata, Corpo, Bottone, Leva, Segmenti, CampoScritto, Scheda, Riga, Avanzamento, Conferma, Etichetta } from "../comuni.slint";
+import { Testata, Corpo, Bottone, Leva, Segmenti, CampoScritto, Scheda, Riga, Avanzamento, Conferma, Etichetta, Parole } from "../comuni.slint";
 
 export component VistaImpostazioni inherits Rectangle {
     property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
@@ -30,7 +30,7 @@ export component VistaImpostazioni inherits Rectangle {
                         titolo: @tr("Lingua di TCV");
                         spiega: StatoLingua.forzata != ""
                             ? @tr("Adesso vale TCV_LANG={}, data all'apertura della finestra: la scelta si salva e vale quando la finestra si apre senza TCV_LANG.", StatoLingua.forzata)
-                            : @tr("Per la finestra, i comandi di tcv e i report scritti da ora in poi. Automatica = la lingua di Windows ({}).", StatoLingua.sistema == "en" ? "English" : "italiano");
+                            : @tr("Per la finestra, i comandi di tcv e i report scritti da ora in poi. Automatica = la lingua di Windows ({}).", StatoLingua.sistema == "en" ? @tr("inglese") : @tr("italiano"));
                         colore-spiega: StatoLingua.forzata != "" ? Tema.giallo : Tema.testo-fioco;
                         Segmenti {
                             voci: [@tr("AUTOMATICA"), "ITALIANO", "ENGLISH"];
@@ -52,9 +52,9 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         prima: true;
                         titolo: @tr("Soglia");
-                        spiega: @tr("La gravità che fa fallire tcv scan (e la CI); none = mai.");
+                        spiega: @tr("La gravità che fa fallire tcv scan (e la CI), da quella scelta in su; nel file è fail_on = critical, high, medium, low, info o none.");
                         Segmenti {
-                            voci: ["critical", "high", "medium", "low", "info", "none"];
+                            voci: [Parole.gravita("critical"), Parole.gravita("high"), Parole.gravita("medium"), Parole.gravita("low"), Parole.gravita("info"), @tr("MAI")];
                             scelta: StatoImpostazioni.soglia;
                             scelta-cambiata(i) => {
                                 StatoImpostazioni.cambia("fail_on", i == 0 ? "critical" : i == 1 ? "high" : i == 2 ? "medium" : i == 3 ? "low" : i == 4 ? "info" : "none");
@@ -68,7 +68,7 @@ export component VistaImpostazioni inherits Rectangle {
                     }
                     Riga {
                         titolo: @tr("Riusa i risultati");
-                        spiega: @tr("Se nessun file è cambiato, la verifica riusa i risultati della volta prima (cache).");
+                        spiega: @tr("Se nessun file è cambiato, il controllo riusa i risultati della volta prima (cache).");
                         Leva { accesa: StatoImpostazioni.cache; cambiata(v) => { StatoImpostazioni.cambia("cache", v ? "true" : "false"); } }
                     }
                     Riga {
@@ -110,7 +110,7 @@ export component VistaImpostazioni inherits Rectangle {
                     if StatoImpostazioni.avvisi != "": Riga { spiega: StatoImpostazioni.avvisi; colore-spiega: Tema.giallo; }
                     Riga { spiega: StatoImpostazioni.file; colore-spiega: Tema.testo-spento; }
                     if Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length && Stato.progetti[Stato.scelto].clone: Riga {
-                        spiega: @tr("È la copia di TCV di un repository GitHub: le scelte valgono per le verifiche fatte da TCV, ma un .tcv.toml che il repository ha già torna com'era a ogni verifica.");
+                        spiega: @tr("È la copia di TCV di un repository GitHub: le scelte valgono per i controlli fatti da TCV, ma un .tcv.toml che il repository ha già torna com'era a ogni controllo.");
                         colore-spiega: Tema.giallo;
                     }
                 } }
@@ -121,13 +121,13 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         prima: true;
                         titolo: @tr("Aggiungi un progetto");
-                        spiega: @tr("Una cartella del computer, oppure github:proprietario/nome (si clona alla prima verifica).");
+                        spiega: @tr("Una cartella del computer, oppure github:proprietario/nome (si clona al primo controllo).");
                         HorizontalLayout {
                             spacing: 10px;
                             CampoScritto {
                                 width: 320px;
                                 testo <=> StatoImpostazioni.sorgente;
-                                segnaposto: "github:Z0CC0/THE-QUANT";
+                                segnaposto: @tr("github:proprietario/nome");
                                 inviato(t) => { StatoImpostazioni.aggiungi(); }
                             }
                             Bottone { testo: @tr("AGGIUNGI"); premuto => { StatoImpostazioni.aggiungi(); } }

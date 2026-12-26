@@ -177,10 +177,12 @@ fn conto(v: &Value, chiave: &str) -> String {
     numero(v, chiave).map(|n| n.to_string()).unwrap_or_else(|| "—".into())
 }
 
-/// Una data di tcv (UTC, ISO) nell'ora di questo computer: «24/12 11:28».
+/// Una data di tcv (UTC, ISO) nell'ora di questo computer: «24/12 11:28», con l'anno se non e' quello di
+/// adesso («14/03/2025 10:00»); in inglese «Dec 24 11:28».
 pub fn quando(iso: &str) -> String {
+    use chrono::Datelike;
     match chrono::DateTime::parse_from_rfc3339(iso) {
-        Ok(t) => t.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string(),
+        Ok(t) => lingua::data(&t.with_timezone(&chrono::Local), chrono::Local::now().year()),
         Err(_) => iso.chars().take(16).collect::<String>().replace('T', " "),
     }
 }
@@ -203,18 +205,26 @@ pub fn tracciato(valori: &[Value]) -> String {
 fn progetto(p: &Value) -> Progetto {
     let cambio = numero(p, "cambio_sicurezza");
     let verificato = testo_di(p, "checked");
+    let illeggibile = p.get("report_unreadable") == Some(&Value::Bool(true));
     Progetto {
         id: s(&testo_di(p, "id")),
         nome: s(&testo_di(p, "name")),
-        sorgente: s(&testo_di(p, "source")),
+        sorgente: s(&lingua::percorso(&testo_di(p, "source"))),
         sicurezza: numero(p, "security").unwrap_or(-1) as i32,
         difetti: numero(p, "defects").unwrap_or(-1) as i32,
         gravi: s(&conto(p, "serious")),
-        attivi: s(&conto(p, "active")),
+        // i problemi che contano, come nella scheda di Controlla (summary.read active); tutti gli attivi sono «active»
+        attivi: s(&conto(p, "counted")),
         nuovi: s(&conto(p, "new")),
         da_rivedere: s(&conto(p, "pending_review")),
         correggibili: numero(p, "fixable").unwrap_or(0) as i32,
-        verificato: s(&if verificato.is_empty() { it_en("mai", "never").to_string() } else { quando(&verificato) }),
+        verificato: s(&if illeggibile {
+            it_en("report illeggibile", "report unreadable").to_string()
+        } else if verificato.is_empty() {
+            it_en("mai", "never").to_string()
+        } else {
+            quando(&verificato)
+        }),
         copertura: s(&testo_di(p, "coverage")),
         andamento: s(&tracciato(p.get("trend").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))),
         cambio: s(&match cambio { Some(c) if c > 0 => format!("+{c}"), Some(c) if c < 0 => c.to_string(), _ => String::new() }),
@@ -223,6 +233,7 @@ fn progetto(p: &Value) -> Progetto {
         ha_report: !testo_di(p, "report").is_empty() && Path::new(&testo_di(p, "report")).is_file(),
         ha_pdf: !testo_di(p, "report_pdf").is_empty(),
         ha_txt: !testo_di(p, "report_txt").is_empty(),
+        illeggibile,
     }
 }
 
@@ -336,12 +347,18 @@ pub fn leggi_riassunto(ui: &Principale) {
 fn mostra_riassunto(ui: &Principale, d: &Value) {
     let c = ui.global::<StatoControlla>();
     c.set_stato(s(&testo_di(d, "state")));
-    c.set_frase(s(&testo_di(d, "verdict")));
-    c.set_dettaglio(s(&testo_di(d, "detail")));
+    c.set_frase(s(&lingua::accenti(&testo_di(d, "verdict"))));
+    c.set_dettaglio(s(&lingua::accenti(&testo_di(d, "detail"))));
+    // le frasi che la vista semplice deve dire: chi non conta, controllo vecchio o incompleto, report messo da parte
+    let note: Vec<SharedString> = d.get("notes").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str)
+        .map(|n| s(&lingua::percorso(&lingua::accenti(n)))).collect()).unwrap_or_default();
+    c.set_note(modello(note));
+    c.set_scomposizione(s(&scomposizione(d)));
+    c.set_errore(s(&errore_del_controllo(ui, &testo_di(d, "id"))));
     let gruppi: Vec<Gruppo> = d.get("buckets").and_then(Value::as_array).map(|v| v.iter().map(|b| Gruppo {
         chiave: s(&testo_di(b, "key")),
         nome: s(&testo_di(b, "label")),
-        aiuto: s(&testo_di(b, "hint")),
+        aiuto: s(&lingua::accenti(&testo_di(b, "hint"))),
         numero: numero(b, "count").unwrap_or(0) as i32,
         gravi: numero(b, "serious").unwrap_or(0) as i32,
     }).collect()).unwrap_or_default();
@@ -349,7 +366,7 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
     let primi = d.get("top").and_then(Value::as_array).cloned().unwrap_or_default();
     let peggiori: Vec<Peggiore> = primi.iter().map(|t| Peggiore {
         id: s(&testo_di(t, "id")),
-        titolo: s(&su_una_riga(&testo_di(t, "title"))),
+        titolo: s(&lingua::accenti(&su_una_riga(&testo_di(t, "title")))),
         dove: s(&dove_e_posti(&testo_di(t, "where"), numero(t, "places").unwrap_or(1))),
         gravita: s(&testo_di(t, "severity")),
     }).collect();
@@ -359,6 +376,51 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
     c.set_tutti_attivi(numero(d, "all_active").unwrap_or(0) as i32);
     c.set_sistemabili(numero(d, "fixable").unwrap_or(0) as i32);
     c.set_letto(true);
+}
+
+/// Per la vista esperta, che mostra tutti gli attivi: quanti contano e perche' gli altri no (summary.read
+/// not_counted). «322 risultati attivi: 230 contano · 81 informativi · 11 nel codice mai usato»; "" se contano tutti.
+fn scomposizione(d: &Value) -> String {
+    let nc = d.get("not_counted").cloned().unwrap_or(Value::Null);
+    if numero(&nc, "total").unwrap_or(0) == 0 {
+        return String::new();
+    }
+    let en = inglese();
+    let (tutti, contano) = (numero(d, "all_active").unwrap_or(0), numero(d, "active").unwrap_or(0));
+    let mut parti = vec![if en { format!("{tutti} active findings: {contano} count") } else { format!("{tutti} risultati attivi: {contano} contano") }];
+    for chiave in ["info", "tests", "examples", "unused", "false_positive"] {
+        let n = numero(&nc, chiave).unwrap_or(0);
+        if n == 0 {
+            continue;
+        }
+        parti.push(match (chiave, en) {
+            ("info", false) => format!("{n} {}", if n == 1 { "informativo" } else { "informativi" }),
+            ("info", true) => format!("{n} informational"),
+            ("tests", false) => format!("{n} nei collaudi"),
+            ("tests", true) => format!("{n} in tests"),
+            ("examples", false) => format!("{n} negli esempi"),
+            ("examples", true) => format!("{n} in examples"),
+            ("unused", false) => format!("{n} nel codice mai usato"),
+            ("unused", true) => format!("{n} in code that is never used"),
+            (_, false) => format!("{n} {}", if n == 1 { "falso allarme" } else { "falsi allarmi" }),
+            (_, true) => format!("{n} false alarm{}", if n == 1 { "" } else { "s" }),
+        });
+    }
+    parti.join(" · ")
+}
+
+/// Se l'ultimo controllo di questo progetto (in questa finestra) non e' riuscito: il perche', con le parole di
+/// tcv e senza «errore:» davanti (la scheda lo dice gia' col titolo). "" se e' riuscito o non c'e' stato.
+fn errore_del_controllo(ui: &Principale, id: &str) -> String {
+    let esiti: Vec<Esito> = ui.global::<StatoVerifica>().get_esiti().iter().collect();
+    match esiti.iter().rev().find(|e| e.id.as_str() == id) {
+        Some(e) if e.tipo == 2 => {
+            let t = e.testo.as_str();
+            let t = t.strip_prefix("errore: ").or_else(|| t.strip_prefix("error: ")).unwrap_or(t);
+            lingua::percorso(&lingua::accenti(t))
+        }
+        _ => String::new(),
+    }
 }
 
 /// Dove sta uno dei peggiori: «engine/api.py:750», e se lo stesso problema e' in piu' posti «… + altri 2».
@@ -407,11 +469,16 @@ pub fn aggiungi_cartella(ui: &Principale) {
         return;
     }
     let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"source": sorgente}), Some(&dove)), |ui, esito| {
+    let mut parametri = json!({"source": sorgente});
+    if c.get_non_fidato() {
+        parametri["untrusted"] = Value::Bool(true);
+    }
+    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), parametri, Some(&dove)), |ui, esito| {
         if let Ok(r) = &esito {
             let c = ui.global::<StatoControlla>();
             c.set_chiede_cartella(false);
             c.set_cartella(s(""));
+            c.set_non_fidato(false);
             let nuovo = r.get("data").map(|d| testo_di(d, "id")).filter(|x| !x.is_empty());
             if nuovo.is_some() {
                 con(|i| i.scelto = nuovo);
@@ -624,10 +691,12 @@ fn esito_verifica(r: &Value) -> (String, i32) {
         if !errore.is_empty() {
             return (format!("{}{errore}", it_en("errore: ", "error: ")), 2);
         }
-        return (format!("{} {} · {} {}", it_en("sicurezza", "security"), conto(p, "security"), it_en("difetti", "defects"), conto(p, "defects")), 0);
+        // le stesse parole della barra e della tabella: i due voti su 100
+        return (format!("{} {}/100 · {} {}/100", it_en("voto sicurezza", "security score"), conto(p, "security"),
+                        it_en("voto codice", "code score"), conto(p, "defects")), 0);
     }
     if dati.get("unchanged").and_then(Value::as_array).is_some_and(|v| !v.is_empty()) {
-        return (it_en("invariato: nessun cambiamento dall'ultima verifica", "unchanged: nothing changed since the last scan").into(), 1);
+        return (it_en("invariato: nessun cambiamento dall'ultimo controllo", "unchanged: nothing changed since the last check").into(), 1);
     }
     (testo_di(r, "text"), 0)
 }
@@ -659,6 +728,10 @@ pub fn filtri_risultati(filtro: i32, esperta: bool, stato: i32, gravita: i32, da
     let mut filtri = Map::new();
     if esperta {
         filtri.insert("status".into(), json!(STATI[stato.clamp(0, 2) as usize]));
+        // GRAVI e i gruppi sono i numeri della scheda e dei consigli: la loro lista ha quei problemi, non di piu'
+        if filtro >= 1 && stato == 0 {
+            filtri.insert("counted".into(), json!(true));
+        }
         if da_rivedere {
             filtri.insert("pending_review".into(), json!(true));
         }
@@ -713,7 +786,7 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
         Risultato {
             id: s(&id),
             nome: s(&testo_di(f, "name")),
-            titolo: s(&su_una_riga(&titolo)),
+            titolo: s(&lingua::accenti(&su_una_riga(&titolo))),
             dove: s(&testo_di(f, "where")),
             regola: s(testo_di(f, "name").split_whitespace().next().unwrap_or("")),
             gravita: s(&testo_di(f, "severity")),
@@ -778,7 +851,7 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
             match esito {
                 Ok(v) => {
                     if let Some(f) = v.first().and_then(|x| x.get("data")) {
-                        mostra_spiegazione(ui, v.get(1).and_then(|x| x.get("data")).map(|d| testo_di(d, "text")).as_deref());
+                        mostra_spiegazione(ui, v.get(1).and_then(|x| x.get("data")));
                         mostra_risultato(ui, f, cambiato);
                     }
                 }
@@ -837,15 +910,22 @@ pub fn spiegazione(testo: &str) -> Spiegazione {
     Spiegazione { titolo, cosa: unisci(1), perche: unisci(2), come: unisci(3), sbagliato: unisci(4), corretto: unisci(5) }
 }
 
-fn mostra_spiegazione(ui: &Principale, testo: Option<&str>) {
+/// `findings.explain`: le parti del testo, ma «cos'e'» e' `meaning` (un testo di TCV nella lingua scelta) e il
+/// messaggio dello strumento, spesso in inglese, va a parte (`tool_message`, solo nella vista esperta). I testi
+/// da leggere prendono gli accenti giusti; gli esempi di codice restano come sono.
+fn mostra_spiegazione(ui: &Principale, dati: Option<&Value>) {
     let r = ui.global::<StatoRisultati>();
-    let sp = testo.map(spiegazione).unwrap_or_default();
-    r.set_s_titolo(s(&sp.titolo));
-    r.set_s_cosa(s(&sp.cosa));
-    r.set_s_perche(s(&sp.perche));
-    r.set_s_come(s(&sp.come));
-    r.set_s_sbagliato(s(&sp.sbagliato));
-    r.set_s_corretto(s(&sp.corretto));
+    let testo = dati.map(|d| testo_di(d, "text"));
+    let sp = testo.as_deref().map(spiegazione).unwrap_or_default();
+    let significa = dati.map(|d| testo_di(d, "meaning")).filter(|t| !t.is_empty()).unwrap_or_else(|| sp.cosa.clone());
+    r.set_s_titolo(s(&lingua::accenti(&sp.titolo)));
+    r.set_s_cosa(s(&lingua::accenti(&significa)));
+    r.set_s_perche(s(&lingua::accenti(&sp.perche)));
+    r.set_s_come(s(&lingua::accenti(&sp.come)));
+    r.set_s_sbagliato(s(&lingua::visibile(&sp.sbagliato)));
+    r.set_s_corretto(s(&lingua::visibile(&sp.corretto)));
+    r.set_s_strumento(s(&dati.map(|d| testo_di(d, "tool_message")).unwrap_or_default()));
+    let sp = Spiegazione { cosa: significa, ..sp };
     r.set_s_c_e(!(sp.cosa.is_empty() && sp.perche.is_empty() && sp.come.is_empty()));
 }
 
@@ -900,7 +980,8 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
     r.set_d_note(s(&note.join("\n")));
     let codice: Vec<RigaCodice> = f.get("snippet").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| {
         let n = x.get(0)?.as_i64()?;
-        let t = x.get(1)?.as_str()?.replace('\t', "    ");
+        // i caratteri di controllo e di direzione (trojan source) si vedono, non girano la riga
+        let t = lingua::visibile(&x.get(1)?.as_str()?.replace('\t', "    "));
         Some(RigaCodice { n: s(&n.to_string()), testo: s(&t), segnata: Some(n) == riga })
     }).collect()).unwrap_or_default();
     r.set_codice(modello(codice));
@@ -984,7 +1065,8 @@ pub fn cerca_correzioni(ui: &Principale) {
     c.set_esito(s(""));
     let percorso = percorso_di(&p);
     let id_progetto = testo_di(&p, "id");
-    in_fondo(ui, move || tcv::leggi(&[(comando("cerca_correzioni"), json!({}))], Some(&percorso)), move |ui, esito| {
+    let parametri = parametri_correzioni(&p, json!({}));
+    in_fondo(ui, move || tcv::leggi(&[(comando("cerca_correzioni"), parametri)], Some(&percorso)), move |ui, esito| {
         let c = ui.global::<StatoCorrezioni>();
         c.set_caricando(false);
         if con(|i| i.scelto.as_deref() != Some(id_progetto.as_str())) {
@@ -1000,11 +1082,14 @@ pub fn cerca_correzioni(ui: &Principale) {
                         id: s(&testo_di(x, "id")),
                         dove: s(&if riga > 0 { format!("{}:{riga}", testo_di(x, "file")) } else { testo_di(x, "file") }),
                         regola: s(&testo_di(x, "rule")),
-                        prima: s(&testo_di(x, "before").trim().to_string()),
-                        dopo: s(&testo_di(x, "after").trim().to_string()),
+                        tipo: s(etichetta_correzione(tipo_di_correzione(&testo_di(x, "file"), &testo_di(x, "rule")))),
+                        prima: s(&lingua::visibile(testo_di(x, "before").trim())),
+                        dopo: s(&lingua::visibile(testo_di(x, "after").trim())),
                         scelta: true,
                     }
                 }).collect();
+                let tipi: Vec<&str> = lista.iter().map(|x| tipo_di_correzione(&testo_di(x, "file"), &testo_di(x, "rule"))).collect();
+                c.set_trovate(s(&correzioni_trovate(&tipi, ui.global::<StatoControlla>().get_sistemabili() as usize)));
                 let note: Vec<SharedString> = testo_di(&risposta, "text").lines()
                     .filter_map(|r| ["non corretto: ", "not fixed: "].iter().find_map(|p| r.strip_prefix(p))).map(s).collect();
                 con(|i| {
@@ -1054,7 +1139,8 @@ pub fn applica_correzioni(ui: &Principale) {
     let c = ui.global::<StatoCorrezioni>();
     c.set_applicando(true);
     let percorso = percorso_di(&p);
-    in_fondo(ui, move || tcv::esegui(comando("applica_correzioni"), json!({"fixes": scelte.join(",")}), Some(&percorso)),
+    let parametri = parametri_correzioni(&p, json!({"fixes": scelte.join(",")}));
+    in_fondo(ui, move || tcv::esegui(comando("applica_correzioni"), parametri, Some(&percorso)),
         |ui, esito| {
             let c = ui.global::<StatoCorrezioni>();
             c.set_applicando(false);
@@ -1073,6 +1159,91 @@ pub fn applica_correzioni(ui: &Principale) {
                 Err(e) => messaggio(ui, &e, true),
             }
         });
+}
+
+/// I parametri di fixes.list e fixes.apply: con un progetto non fidato `untrusted=true` (niente correzioni che
+/// eseguono programmi del progetto), come le sue verifiche.
+fn parametri_correzioni(p: &Value, mut parametri: Value) -> Value {
+    if p.get("untrusted") == Some(&Value::Bool(true)) {
+        parametri["untrusted"] = Value::Bool(true);
+    }
+    parametri
+}
+
+/// Che cosa tocca una correzione, per dirlo senza sigle: github (azioni e permessi dei workflow), librerie
+/// (versioni fissate), falle (librerie con falle note da aggiornare), docker (immagini), codice (il resto).
+pub fn tipo_di_correzione(file: &str, regola: &str) -> &'static str {
+    let f = file.replace('\\', "/").to_lowercase();
+    let nome = f.rsplit('/').next().unwrap_or(&f).to_string();
+    if regola == "vulnerable-dependency" {
+        "falle"
+    } else if f.starts_with(".github/") || f.contains("/.github/") {
+        "github"
+    } else if nome.starts_with("dockerfile") || nome.ends_with(".dockerfile") || (nome.contains("compose") && (nome.ends_with(".yml") || nome.ends_with(".yaml"))) {
+        "docker"
+    } else if nome.starts_with("requirements") || ["pyproject.toml", "setup.cfg", "pipfile", "package.json", "cargo.toml", "go.mod", "gemfile",
+        "composer.json", "pom.xml", "build.gradle"].contains(&nome.as_str()) || nome.ends_with(".csproj") {
+        "librerie"
+    } else {
+        "codice"
+    }
+}
+
+/// La scritta breve di un tipo, al posto della regola nella vista semplice.
+fn etichetta_correzione(tipo: &str) -> &'static str {
+    match tipo {
+        "github" => "GITHUB",
+        "docker" => "DOCKER",
+        "librerie" => it_en("LIBRERIE", "LIBRARIES"),
+        "falle" => it_en("FALLA NOTA", "KNOWN FLAW"),
+        _ => it_en("CODICE", "CODE"),
+    }
+}
+
+/// Cosa sono le correzioni trovate, in parole semplici e con tutti i tipi che ci sono; e, se sono piu' dei
+/// problemi che TCV sistema da solo fra quelli contati (`sistemabili`, summary.read fixable), perche'.
+pub fn correzioni_trovate(tipi: &[&str], sistemabili: usize) -> String {
+    if tipi.is_empty() {
+        return String::new();
+    }
+    let en = inglese();
+    let mut parti = vec![];
+    for tipo in ["github", "librerie", "docker", "falle", "codice"] {
+        let n = tipi.iter().filter(|t| **t == tipo).count();
+        if n == 0 {
+            continue;
+        }
+        parti.push(match (tipo, en) {
+            ("github", false) => format!("{n} nelle impostazioni di GitHub"),
+            ("github", true) => format!("{n} in the GitHub settings"),
+            ("librerie", false) => format!("{n} nelle versioni delle librerie"),
+            ("librerie", true) => format!("{n} in the library versions"),
+            ("docker", false) => format!("{n} nelle immagini Docker"),
+            ("docker", true) => format!("{n} in the Docker images"),
+            ("falle", false) => format!("{n} per librerie con falle note da aggiornare"),
+            ("falle", true) => format!("{n} for libraries with known flaws to upgrade"),
+            (_, false) => if n == 1 { "1 piccola correzione nel codice".to_string() } else { format!("{n} piccole correzioni nel codice") },
+            (_, true) => if n == 1 { "1 small fix in the code".to_string() } else { format!("{n} small fixes in the code") },
+        });
+    }
+    let tutte = tipi.len();
+    let mut t = match (en, tutte) {
+        (false, 1) => format!("Trovata 1: {}.", parti.join(", ")),
+        (false, _) => format!("Trovate {tutte}: {}.", parti.join(", ")),
+        (true, _) => format!("Found {tutte}: {}.", parti.join(", ")),
+    };
+    if tutte > sistemabili {
+        t.push(' ');
+        t.push_str(&match (en, sistemabili) {
+            (false, 0) => "Nessuna sistema un problema contato nei numeri: rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi).".to_string(),
+            (true, 0) => "None of them fixes a problem counted in the numbers: they make the project safer where the numbers do not count (tests, examples, code that is never used, informational findings).".to_string(),
+            (false, 1) => "1 sistema un problema contato nei numeri; le altre rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi).".to_string(),
+            (true, 1) => "1 fixes a problem counted in the numbers; the others make the project safer where the numbers do not count (tests, examples, code that is never used, informational findings).".to_string(),
+            (false, k) => format!("{k} sistemano problemi contati nei numeri; le altre rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi)."),
+            (true, k) => format!("{k} fix problems counted in the numbers; the others make the project safer where the numbers do not count (tests, examples, code that is never used, informational findings)."),
+        });
+    }
+    t
 }
 
 // ---------------------------------------------------------------- le impostazioni
@@ -1439,12 +1610,56 @@ mod prove {
         // esperta: i filtri di sempre, e la gravita' scelta vince su GRAVI
         assert_eq!(Value::Object(filtri_risultati(1, true, 1, 3, true, false)), json!({"status": "suppressed", "severity": "medium", "pending_review": true}));
         assert_eq!(Value::Object(filtri_risultati(5, true, 2, 0, false, true)), json!({"status": "all", "new": true, "bucket": "complexity"}));
+        // esperta, attivi: GRAVI e i gruppi hanno i problemi che contano (i numeri della scheda e dei consigli);
+        // TUTTI resta con tutti gli attivi
+        assert_eq!(Value::Object(filtri_risultati(1, true, 0, 0, false, false)), json!({"status": "active", "counted": true, "severity": "high"}));
+        assert_eq!(Value::Object(filtri_risultati(2, true, 0, 0, false, false)), json!({"status": "active", "counted": true, "bucket": "security"}));
+        assert_eq!(Value::Object(filtri_risultati(0, true, 0, 0, false, false)), json!({"status": "active"}));
+    }
+
+    #[test]
+    fn la_tabella_conta_come_la_scheda() {
+        let p = progetto(&json!({"id": "a", "name": "A", "checked": "2026-12-24T10:00:00+00:00", "active": 322, "counted": 230,
+                                 "report_unreadable": false, "source": r"\\?\C:\lungo\progetto"}));
+        assert_eq!(p.attivi.as_str(), "230");
+        assert_eq!(p.sorgente.as_str(), r"C:\lungo\progetto");
+        let p = progetto(&json!({"id": "a", "name": "A", "checked": null, "report_unreadable": true}));
+        assert!(p.illeggibile);
+        assert_eq!(p.verificato.as_str(), "report illeggibile");
+    }
+
+    #[test]
+    fn chi_non_conta_si_dice() {
+        let d = json!({"all_active": 322, "active": 230, "not_counted": {"total": 92, "info": 81, "tests": 0, "examples": 0, "unused": 11, "false_positive": 0}});
+        assert_eq!(scomposizione(&d), "322 risultati attivi: 230 contano · 81 informativi · 11 nel codice mai usato");
+        let d = json!({"all_active": 3, "active": 1, "not_counted": {"total": 2, "info": 1, "false_positive": 1}});
+        assert_eq!(scomposizione(&d), "3 risultati attivi: 1 contano · 1 informativo · 1 falso allarme");
+        assert_eq!(scomposizione(&json!({"all_active": 5, "active": 5, "not_counted": {"total": 0}})), "");
+        assert_eq!(scomposizione(&json!({"state": "never"})), "");
+    }
+
+    #[test]
+    fn le_correzioni_in_parole_semplici() {
+        assert_eq!(tipo_di_correzione(".github/workflows/ci.yml", "unpinned-action"), "github");
+        assert_eq!(tipo_di_correzione(r"app\requirements-dev.txt", "unpinned-requirement"), "librerie");
+        assert_eq!(tipo_di_correzione("requirements.txt", "vulnerable-dependency"), "falle");
+        assert_eq!(tipo_di_correzione("docker/Dockerfile", "unpinned-image"), "docker");
+        assert_eq!(tipo_di_correzione("compose.yaml", "unpinned-image"), "docker");
+        assert_eq!(tipo_di_correzione("src/app.py", "yaml-load"), "codice");
+        // prima: «azioni GitHub bloccate allo SHA, versioni fissate…» anche con solo correzioni nel codice
+        assert_eq!(correzioni_trovate(&["codice"; 4], 0), "Trovate 4: 4 piccole correzioni nel codice. Nessuna sistema un problema \
+            contato nei numeri: rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi).");
+        assert_eq!(correzioni_trovate(&["github", "codice", "github"], 3), "Trovate 3: 2 nelle impostazioni di GitHub, 1 piccola correzione nel codice.");
+        assert!(correzioni_trovate(&["falle", "librerie", "docker"], 1).starts_with("Trovate 3: 1 nelle versioni delle librerie, 1 nelle immagini Docker, 1 per librerie con falle note da aggiornare. 1 sistema un problema"));
+        assert_eq!(correzioni_trovate(&[], 0), "");
+        assert_eq!(parametri_correzioni(&json!({"untrusted": true}), json!({})), json!({"untrusted": true}));
+        assert_eq!(parametri_correzioni(&json!({"untrusted": false}), json!({"fixes": "a,b"})), json!({"fixes": "a,b"}));
     }
 
     #[test]
     fn l_esito_di_una_verifica() {
         let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": 90, "defects": 70, "error": null}], "unchanged": []}});
-        assert_eq!(esito_verifica(&r), ("sicurezza 90 · difetti 70".to_string(), 0));
+        assert_eq!(esito_verifica(&r), ("voto sicurezza 90/100 · voto codice 70/100".to_string(), 0));
         let r = json!({"text": "x", "data": {"projects": [], "unchanged": ["A"]}});
         assert_eq!(esito_verifica(&r).1, 1);
         let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": null, "defects": null, "error": "git clone: no"}]}});

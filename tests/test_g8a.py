@@ -15,6 +15,13 @@ from tcv.runner import which
 from tcv.tools.semgrep import BUNDLED_RULES
 
 
+def _motore_o_salta() -> None:
+    """Opengrep o semgrep, cercati mentre il collaudo gira (con strumenti_veri anche nella cartella degli strumenti di
+    TCV, in sola lettura): alla raccolta l'ambiente non e' ancora quello del collaudo."""
+    if not which("opengrep", "semgrep"):
+        pytest.skip("opengrep/semgrep non installato")
+
+
 def _progetto(tmp_path, files: dict):
     for rel, text in files.items():
         p = tmp_path / rel
@@ -664,8 +671,8 @@ def test_strumenti_registrati():
         assert tools[nome].builtin and tools[nome].cacheable and not tools[nome].runs_project_code
 
 
-@pytest.mark.skipif(not which("opengrep", "semgrep"), reason="opengrep/semgrep non installato")
-def test_regole_web_sul_motore_vero(tmp_path):
+def test_regole_web_sul_motore_vero(tmp_path, strumenti_veri):
+    _motore_o_salta()
     (tmp_path / "app.js").write_text(textwrap.dedent("""\
         const express = require('express');
         const cors = require('cors');

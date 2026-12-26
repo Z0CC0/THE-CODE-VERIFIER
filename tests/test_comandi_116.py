@@ -500,3 +500,27 @@ def test_81_riassunto_dei_verdetti(monkeypatch):
         assert giro.parti[-1].startswith("judged 1 finding ")
     finally:
         lingua.imposta(None)
+
+
+# 73. le parti chiave=valore scritte senza tr() coi nomi inglesi dei dati, come not_fixed= e to_choose=:
+# in tools.download e in projects.verify «errori=», «invariati=» e «mancano=» restavano in italiano
+def test_73_chiave_valore_coi_nomi_inglesi(monkeypatch, tmp_path):
+    from tcv import download, lingua
+    from tcv.comandi import carica, esegui
+
+    def rotto(nome):
+        raise download.DownloadError("rete assente")
+
+    monkeypatch.setattr(download, "available", lambda n: True)
+    monkeypatch.setattr(download, "fetch", rotto)
+    lingua.imposta("en")
+    try:
+        res = esegui(carica(tmp_path), "tools.download", {"strumenti": "gitleaks"})
+    finally:
+        lingua.imposta(None)
+    assert res["text"] == "downloaded tools nothing errors=1"
+    import inspect
+
+    from tcv import comandi
+    sorgente = inspect.getsource(comandi)
+    assert not [p for p in ('f" errori=', 'f" invariati=', 'f" mancano=') if p in sorgente]

@@ -314,17 +314,31 @@ def _aggiorna(args, only: list[str] | None) -> int:
     """tcv setup --aggiorna: versioni nuove degli strumenti scaricati da TCV (GitHub) e di quelli installati con
     pip e npm (PyPI, registro npm). Una domanda sola per tutto."""
     from tcv import aggiornamenti
+    # le impronte che mancano (scaricati prima che TCV le tenesse): si registrano senza riscaricare
+    impronte = download.registra_impronte(only, scrivi=not args.dry_run)
+    for tool, esito_impronta in sorted(impronte.items()):
+        print(f"  {tool:<16} " + _impronta_detta(tool, esito_impronta))
+    rotti = {t: tr("non e' l'eseguibile pubblicato: si riscarica") for t, e in impronte.items()
+             if e == "diverso dalla release"}
+    rotti.update({t: tr("cambiato dopo l'installazione: si riscarica") for t, s in download.verifica_integrita().items()
+                  if s == "alterato" and (not only or t in only)})
     try:
         nuovi = {t: v for t, v in download.aggiornamenti().items() if not only or t in only}
     except Exception as exc:  # la rete puo' mancare: si fa cio' che si puo'
         nuovi = {}
         print(tr("Versioni nuove su GitHub non controllate ({errore})", errore=exc))
     pacchetti = aggiornamenti.per_strumento(aggiornamenti.da_aggiornare(rete=True, solo=only))
-    if not nuovi and not pacchetti:
-        print(tr("Gli strumenti di TCV sono all'ultima versione."))
+    if impronte and args.dry_run:
+        print(tr("(--dry-run: nessuna impronta scritta)"))
+    if not nuovi and not pacchetti and not rotti:
+        if not impronte:
+            print(tr("Gli strumenti di TCV sono all'ultima versione."))
         return 0
     for tool, (ora, ultima) in sorted(nuovi.items()):
         print(f"  {tool:<16} {ora} -> {ultima}")
+    for tool, perche in sorted(rotti.items()):
+        print(f"  {tool:<16} {perche}")
+    nuovi = {**{t: ("", "") for t in rotti}, **nuovi}  # si scaricano allo stesso modo
     for tool, voci in sorted(pacchetti.items()):
         print(f"  {tool:<16} " + ", ".join(f"{v.pacchetto} {v.installata} -> {v.ultima}" for v in voci))
     if args.dry_run:
@@ -346,6 +360,15 @@ def _aggiorna(args, only: list[str] | None) -> int:
         errori += outcome.startswith("errore")
         print(f"  {tool:<16} {esito(outcome)}")
     return 1 if errori else 0
+
+
+def _impronta_detta(tool: str, esito_impronta: str) -> str:
+    if esito_impronta == "uguale alla release":
+        return tr("impronta registrata: e' l'eseguibile pubblicato nella release (impronta di GitHub)")
+    if esito_impronta == "dal file installato":
+        return tr("impronta registrata dal file installato (la release ha solo quella dell'archivio; per confrontarlo "
+                  "va riscaricato: tcv strumenti.scarica strumenti={strumento})", strumento=tool)
+    return tr("impronta non registrata: l'eseguibile non e' quello della release")
 
 
 def righe_versioni_nuove(rete: bool) -> list[str]:

@@ -473,7 +473,8 @@ STATI_INTEGRITA = (N_("integro"), N_("alterato"), N_("mancante"), N_("senza impr
 
 def verifica_integrita() -> dict[str, str]:
     """Strumento -> "integro", "alterato" (l'eseguibile non e' piu' quello installato), "mancante" o
-    "senza impronta" (installato prima che TCV la registrasse: si rimedia con tcv setup --aggiorna)."""
+    "senza impronta" (installato prima che TCV la registrasse: tcv setup --aggiorna la registra senza
+    riscaricare, vedi registra_impronte)."""
     out = {}
     for tool, info in _manifest().items():
         if not isinstance(info, dict):
@@ -489,8 +490,8 @@ def verifica_integrita() -> dict[str, str]:
 
 
 def aggiornamenti() -> dict[str, tuple[str, str]]:
-    """Strumento scaricato -> (versione installata, ultima pubblicata), solo quelli con una versione nuova o
-    senza impronta dell'eseguibile."""
+    """Strumento scaricato -> (versione installata, ultima pubblicata), solo quelli con una versione nuova (chi e'
+    solo senza impronta la registra con registra_impronte(), senza riscaricare)."""
     out = {}
     for tool, info in installed().items():
         if tool not in CATALOG:
@@ -499,9 +500,42 @@ def aggiornamenti() -> dict[str, tuple[str, str]]:
             ultima = latest(tool)["versione"]
         except DownloadError:
             continue
-        if ultima != info.get("versione") or not info.get("impronta_eseguibile"):
+        if ultima != info.get("versione"):
             out[tool] = (str(info.get("versione")), str(ultima))
     return out
+
+
+ARCHIVI = (".zip", ".nupkg", ".tar.gz", ".tgz", ".tar.xz", ".msi")
+
+
+def registra_impronte(solo: list[str] | None = None, scrivi: bool = True) -> dict[str, str]:
+    """Registra l'impronta dell'eseguibile degli strumenti scaricati prima che TCV la tenesse («senza impronta»),
+    senza riscaricarli. Strumento -> esito (valori macchina; tcv setup --aggiorna li spiega, setup._impronta_detta):
+    - "uguale alla release": la release pubblica l'eseguibile cosi' com'e' (osv-scanner, hadolint): la sua impronta
+      e' quella della release, controllata allo scaricamento e scritta nel manifesto, e il file e' ancora quello;
+    - "dal file installato": la release pubblica solo l'impronta dell'archivio (zip, tar.gz, msi, nupkg), che
+      senza riscaricarlo non dice niente sul file estratto: si registra il file com'e' (da qui in poi ogni
+      modifica si vede; per confrontarlo con la release lo si riscarica, `strumenti.scarica`);
+    - "diverso dalla release": l'eseguibile non e' quello pubblicato: niente impronta, va riscaricato.
+    Con `scrivi=False` (--dry-run) dice solo cosa farebbe."""
+    presenti = installed()
+    manifesto = _manifest()
+    esiti: dict[str, str] = {}
+    for tool, info in presenti.items():
+        if (solo and tool not in solo) or info.get("impronta_eseguibile") or tool not in manifesto:
+            continue
+        impronta = _impronta(Path(info["percorso"]))
+        archivio = str(info.get("file", "")).lower().endswith(ARCHIVI) or info.get("algoritmo") == "sha512-base64"
+        if not archivio and impronta != info.get("impronta"):
+            esiti[tool] = "diverso dalla release"
+            continue
+        esiti[tool] = "dal file installato" if archivio else "uguale alla release"
+        manifesto[tool]["impronta_eseguibile"] = impronta
+        manifesto[tool]["impronta_eseguibile_da"] = "file" if archivio else "release"
+    if scrivi and any(e != "diverso dalla release" for e in esiti.values()):
+        (tools_dir() / MANIFEST).write_text(json.dumps(manifesto, indent=2, ensure_ascii=False) + "\n",
+                                            encoding="utf-8")
+    return esiti
 
 
 def remove(tool: str) -> bool:

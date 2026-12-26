@@ -867,6 +867,8 @@ def cmd_dottore(args) -> int:
     for tool, stato in sorted(integrita.items()):
         if stato != "integro":
             print(f"  {tool:<16} {tr(stato)}")
+    if "senza impronta" in integrita.values():
+        print(tr("  tcv setup --aggiorna registra le impronte che mancano, senza riscaricare"))
     if alterati:
         problemi += 1
         print(tr("  ATTENZIONE: {elenco} non sono piu' quelli scaricati: tcv setup --aggiorna li riscarica",

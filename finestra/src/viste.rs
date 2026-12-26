@@ -171,8 +171,9 @@ pub fn errore(ui: &Principale, e: &Errore) {
     }
 }
 
-/// TCV non parte (Python o il repository non sono dove li cerca la finestra, manca una libreria): al posto dei
-/// progetti, Controlla dice cosa e' successo e cosa fare; in fondo al menu la frase breve. None: tcv ha risposto.
+/// TCV non parte (Python o il repository non sono dove li cerca la finestra, manca una libreria), o i progetti non
+/// si leggono: al posto dei progetti, Controlla dice cosa e' successo, cosa fare e il dettaglio; in fondo al menu la
+/// frase breve. None: tcv ha risposto.
 pub fn mostra_guasto(ui: &Principale, e: Option<&Errore>) {
     let st = ui.global::<Stato>();
     match e {
@@ -363,6 +364,8 @@ pub fn rileggi(ui: &Principale) {
                     prompt::dati_cambiati(ui);
                 }
             }
+            // senza progetti mostrati, Controlla dice perche' non si leggono (non «nessun progetto ancora»)
+            Err(e) if e.tipo != Tipo::Fermato && con(|i| i.progetti.is_empty()) => mostra_guasto(ui, Some(&e)),
             Err(e) => errore(ui, &e),
         }
     });

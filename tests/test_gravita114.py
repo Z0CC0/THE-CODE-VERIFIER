@@ -285,3 +285,41 @@ def test_53_b608_segnaposto_da_una_tupla_o_da_un_elenco(tmp_path):
     assert lista.severity is Severity.LOW
     # niente segnaposto: i nomi presi da fuori e un elenco senza ? restano come sono
     assert libera.severity is Severity.MEDIUM and nomi.severity is Severity.MEDIUM
+
+
+# ---------------------------------------------------------------- 54. chiave privata: serve il corpo, non la sola intestazione
+_INTESTAZIONE = "-----BEGIN RSA " + "PRIVATE KEY-----"
+_CORPO = "MIIEowIBAAKCAQEA" + "q8Zr3Lp0Xv7Nw2Ty5Ub9Kc4" * 3  # finto, costruito a pezzi
+
+
+def test_54_chiave_privata_solo_con_il_corpo(tmp_path):
+    from tcv.tools.secrets import Secrets
+    root = _progetto(tmp_path, {
+        "solo_intestazione.py": f'TESTATA = "{_INTESTAZIONE}"\nassert TESTATA.startswith("-----")\n',
+        "corpo_corto.py": f'X = "{_INTESTAZIONE}\\nMIIEow\\n-----END RSA PRIVATE KEY-----"\n',
+        "chiave.pem": f"{_INTESTAZIONE}\n{_CORPO}\n{_CORPO}\n-----END RSA PRIVATE KEY-----\n",
+        "in_una_riga.py": f'K = "{_INTESTAZIONE}\\n{_CORPO}\\n-----END RSA PRIVATE KEY-----"\n',
+        "cifrata.key": f"{_INTESTAZIONE}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\n{_CORPO}\n",
+    })
+    trovati, _ = Secrets().scan(None, build_context(root), Config(), tmp_path)
+    chiavi = sorted(f.path for f in trovati if f.rule_id == "private-key")
+    assert chiavi == ["chiave.pem", "cifrata.key", "in_una_riga.py"]
+    # una riga con la sola intestazione e un altro segreto: l'altro segreto si trova lo stesso
+    from tcv.tools.secrets import check_line
+    token = 'tok = "ghp_' + "Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp9Oo8" + '"'
+    assert check_line(f"{_INTESTAZIONE} {token}", dopo="")[0] == "github-token"
+    assert check_line(_INTESTAZIONE, dopo="") is None
+    assert check_line(_INTESTAZIONE)[0] == "private-key"  # senza il seguito (estratti, binari): come prima
+
+
+def test_54_anche_dentro_gli_archivi():
+    import io
+    import zipfile
+    from tcv.tools.archivi import analizza
+    dati = io.BytesIO()
+    with zipfile.ZipFile(dati, "w") as z:
+        z.writestr("test_chiavi.py", f'TESTATA = "{_INTESTAZIONE}"\n')
+        z.writestr("vera.pem", f"{_INTESTAZIONE}\n{_CORPO}\n-----END RSA PRIVATE KEY-----\n")
+    trovati, _ = analizza("a.zip", dati.getvalue())
+    segreti = [f.message for f in trovati if f.rule_id == "archivio-segreto"]
+    assert len(segreti) == 1 and "vera.pem" in segreti[0]

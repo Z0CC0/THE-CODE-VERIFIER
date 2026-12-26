@@ -88,13 +88,29 @@ def looks_random(value: str) -> bool:
     return entropy(value) >= (3.0 if len(value) < 16 else 3.4)
 
 
-def check_line(line: str, bare_values: bool = False) -> tuple[str, str, Severity] | None:
-    """(rule, what it is, severity) of the secret on this line, if any."""
+# Il corpo di una chiave privata dopo l'intestazione: almeno 40 caratteri base64 di fila (una riga PEM ne ha 64).
+_CORPO_CHIAVE = re.compile(r"[A-Za-z0-9+/]{40,}")
+RIGHE_DEL_CORPO = 5  # righe guardate dopo l'intestazione (Proc-Type e DEK-Info delle chiavi cifrate, una riga vuota)
+
+
+def ha_corpo(resto: str) -> bool:
+    """Dopo l'intestazione `-----BEGIN ... PRIVATE KEY-----` (`resto`: cio' che la segue sulla riga e le righe dopo)
+    c'e' il corpo della chiave, anche dentro un testo scritto su una riga con \\n. La sola intestazione (in un
+    collaudo, in un'espressione regolare, in un messaggio) non e' una chiave."""
+    resto = resto.split("-----END", 1)[0].replace("\\n", "\n").replace("\\r", "\n")
+    return bool(_CORPO_CHIAVE.search(resto))
+
+
+def check_line(line: str, bare_values: bool = False, dopo: str | None = None) -> tuple[str, str, Severity] | None:
+    """(rule, what it is, severity) of the secret on this line, if any. `dopo`: the lines that follow; with it a
+    private key needs its body (see ha_corpo), without it (snippets, strings of a binary) the header is enough."""
     for rule, label, hint, pattern in KNOWN:
         if hint not in line:
             continue
         m = pattern.search(line)
         if not m:
+            continue
+        if rule == "private-key" and dopo is not None and not ha_corpo(line[m.end():] + "\n" + dopo):
             continue
         value = m.group(1) if pattern.groups else ""
         if rule == "password-in-url":
@@ -273,11 +289,12 @@ class Secrets(Tool):
                 continue  # binary (UTF-16 e UTF-32 con BOM sono testo)
             bare = valori_nudi(rel)
             lunghe = 0
-            for n, line in enumerate(decodifica(raw).splitlines(), 1):
+            righe = decodifica(raw).splitlines()
+            for n, line in enumerate(righe, 1):
                 if len(line) > MAX_LINE:  # codice minimizzato o dati: la riga non si guarda, ma si conta
                     lunghe += 1
                     continue
-                hit = check_line(line, bare)
+                hit = check_line(line, bare, "\n".join(righe[n:n + RIGHE_DEL_CORPO]))
                 if hit:
                     rule, label, sev = hit
                     out.append(Finding(

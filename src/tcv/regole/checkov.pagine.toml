@@ -17,7 +17,7 @@ completo.
 correggi = """
 Leggere il messaggio, che dice la condizione da rispettare, e cambiare l'impostazione nella riga indicata.
 Se nel progetto quella regola non ha senso (per esempio un Dockerfile usato solo per i collaudi), ignorare il
-risultato con una soppressione motivata (tcv soppressioni.aggiungi).
+risultato con una soppressione motivata (tcv suppressions.add).
 """
 titolo_en = "Insecure infrastructure configuration"
 significa_en = """
@@ -32,7 +32,7 @@ a port open to everyone or broad permissions turn a small problem into full acce
 correggi_en = """
 Read the message, which states the condition to meet, and change the setting on the line shown. If the rule makes
 no sense in the project (for example a Dockerfile used only for tests), ignore the finding with a suppression that
-gives the reason (tcv soppressioni.aggiungi).
+gives the reason (tcv suppressions.add).
 """
 linguaggio = "dockerfile"
 sbagliato = '''

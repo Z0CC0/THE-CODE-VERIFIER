@@ -107,12 +107,12 @@ def test_errori_dei_verdetti_e_pr():
 def test_descrizione_dei_comandi_dei_rapporti():
     from tcv import comandi
     import tcv.comandi_rapporti  # noqa: F401  registra i comandi
-    c = comandi.REGISTRO["scansioni.confronta"]
+    c = comandi.REGISTRO["scans.compare"]
     assert "peggiorato" in c.descrizione()["summary"]
     lingua.imposta("en")
     d = c.descrizione()
-    assert "two versions" in d["summary"] and d["params"]["prima"]["help"].startswith("the starting")
-    assert d["id"] == "scansioni.confronta" and set(d["params"]) == {"prima", "dopo", "strumenti", "fidato", "cartella"}
+    assert "two versions" in d["summary"] and d["params"]["before"]["help"].startswith("the starting")
+    assert d["id"] == "scans.compare" and set(d["params"]) == {"before", "after", "tools", "trusted", "folder"}
 
 
 def test_confronto_in_inglese():

@@ -1,7 +1,7 @@
 """Un segreto non passa in chiaro dal codice attorno a un altro risultato.
 
 Il caso dell'elenco: gitleaks trova un token Shopify alla riga 3, bandit un B602 alla riga 2; l'estratto di codice
-del B602 mostrava la riga 3 in chiaro in report.json, report.html, risultati.read, risultati.spiega e nel prompt
+del B602 mostrava la riga 3 in chiaro in report.json, report.html, findings.read, findings.explain e nel prompt
 `fix_one` mandato a Claude, perche' `maschera()` conosceva solo i formati di TCV. Adesso in ogni estratto le righe
 dei risultati di tipo segreto dello stesso file sono coperte, chiunque li abbia trovati, e `maschera()` conosce
 anche hf_, AccountKey di Azure, shpat_, SK di Twilio, JWT, Bearer, Doppler e Linear.
@@ -106,11 +106,11 @@ def test_report_html(progetto):
 def test_risultati_read_e_spiega(progetto):
     ctx = carica(progetto)
     for fp in (FP_B602, FP_VICINO):
-        letto = esegui(ctx, "risultati.read", {"risultato": fp})
+        letto = esegui(ctx, "findings.read", {"risultato": fp})
         _senza_segreti(json.dumps(letto, ensure_ascii=False))
-        spiegato = esegui(ctx, "risultati.spiega", {"risultato": fp})
+        spiegato = esegui(ctx, "findings.explain", {"risultato": fp})
         _senza_segreti(spiegato["text"] + json.dumps(spiegato["data"], ensure_ascii=False))
-    assert "subprocess.call(altro, shell=True)" in esegui(ctx, "risultati.spiega", {"risultato": FP_VICINO})["text"]
+    assert "subprocess.call(altro, shell=True)" in esegui(ctx, "findings.explain", {"risultato": FP_VICINO})["text"]
 
 
 def test_prompt_fix_one_per_claude(progetto):

@@ -165,7 +165,7 @@ def test_binari_legge_i_file_senza_estensione(tmp_path):
     (tmp_path / "LICENSE").write_text("MIT\n", encoding="utf-8")
     trovati, dettaglio = Binari().scan(None, build_context(tmp_path), Config(), tmp_path)
     assert [(f.rule_id, f.path) for f in trovati] == [("binario-non-firmato", "bin/strumento")]
-    assert dettaglio == "1 programmi compilati letti"
+    assert dettaglio == "1 programma compilato letto"
 
 
 # --------------------------------------------------------------- archivi
@@ -689,8 +689,8 @@ def test_comando_dast_mette_gli_avvisi_nel_report(tmp_path, monkeypatch):
     assert any(f["tool"] == "zap" for f in prima["findings"])
     _docker_finto(monkeypatch)
     ctx = carica(tmp_path)
-    res = esegui(ctx, "scansioni.dast", {"indirizzo": "http://localhost:3000"})
-    assert res["text"] == "eseguita scansione dinamica http://localhost:3000 risultati=2 medium=1 info=1"
+    res = esegui(ctx, "scans.dast", {"indirizzo": "http://localhost:3000"})
+    assert res["text"] == "eseguita scansione dinamica http://localhost:3000 findings=2 medium=1 info=1"
     commit(ctx)
     dopo = json.loads((tmp_path / "tcv-report" / "report.json").read_text(encoding="utf-8"))
     zap = sorted(f["rule_id"] for f in dopo["findings"] if f["tool"] == "zap")
@@ -778,8 +778,8 @@ def test_comando_fuzz_con_atheris_finto_salva_il_caso(tmp_path, monkeypatch):
                           .replace("/tmp/tcv-fuzz-x/", str(cartella) + "/"))  # tcv: ignore[B108] testo d'esempio sostituito
     monkeypatch.setattr(dinamica, "run", finto)
     ctx = carica(tmp_path)
-    res = esegui(ctx, "scansioni.fuzz", {"funzione": "lettore:leggi", "secondi": 5, "eccezioni_attese": "ValueError,KeyError"})
-    assert res["text"] == "eseguito fuzzing lettore:leggi secondi=5 risultati=1 medium=1"
+    res = esegui(ctx, "scans.fuzz", {"funzione": "lettore:leggi", "secondi": 5, "eccezioni_attese": "ValueError,KeyError"})
+    assert res["text"] == "eseguito fuzzing lettore:leggi seconds=5 findings=1 medium=1"
     assert res["data"]["caso"] == "tcv-report/fuzz/crash-da39a3ee5e6b4b0d"
     cmd, kw = lanciati[1]
     assert cmd[2:] == ["-max_total_time=5", cmd[3], "-timeout=10", "-rss_limit_mb=2048"]
@@ -789,8 +789,8 @@ def test_comando_fuzz_con_atheris_finto_salva_il_caso(tmp_path, monkeypatch):
     assert (tmp_path / "tcv-report" / "fuzz" / "crash-da39a3ee5e6b4b0d").read_bytes() == b"a,b"
     report = json.loads((tmp_path / "tcv-report" / "report.json").read_text(encoding="utf-8"))
     assert [(f["tool"], f["path"], f["line"]) for f in report["findings"]] == [("fuzz", "src/lettore.py", 7)]
-    with pytest.raises(ErroreComando, match="scansioni.fuzz: funzione: given"):
-        esegui(carica(tmp_path), "scansioni.fuzz", {"funzione": "non valida"})
+    with pytest.raises(ErroreComando, match="scans.fuzz: function: given"):
+        esegui(carica(tmp_path), "scans.fuzz", {"funzione": "non valida"})
 
 
 def test_banco_di_prova_si_compila():
@@ -801,11 +801,11 @@ def test_banco_di_prova_si_compila():
 def test_scansioni_esegui_immagini_e_verifica_segreti(tmp_path, monkeypatch):
     from tcv.comandi import ErroreComando, carica, esegui
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
-    with pytest.raises(ErroreComando, match="scansioni.esegui: immagini: given"):
-        esegui(carica(tmp_path), "scansioni.esegui", {"strumenti": "trivy-immagini", "immagini": "--config=x"})
+    with pytest.raises(ErroreComando, match="scans.run: images: given"):
+        esegui(carica(tmp_path), "scans.run", {"strumenti": "trivy-immagini", "immagini": "--config=x"})
     monkeypatch.setattr("tcv.tools.trivy.which", lambda *n: None)
     ctx = carica(tmp_path)
-    esegui(ctx, "scansioni.esegui", {"strumenti": "trivy-immagini,trufflehog", "immagini": "a:1",
+    esegui(ctx, "scans.run", {"strumenti": "trivy-immagini,trufflehog", "immagini": "a:1",
                                      "verifica_segreti": True, "non_fidato": True})
     report = ctx.report or {}
     stati = {t["name"]: t for t in report["tools"]}

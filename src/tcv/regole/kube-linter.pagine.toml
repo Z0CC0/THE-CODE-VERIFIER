@@ -19,7 +19,7 @@ correggi = """
 Seguire il rimedio scritto nel messaggio. Se la configurazione e' voluta (per esempio un agente di
 monitoraggio che deve vedere il nodo), dirlo a kube-linter con un'annotazione nei metadata dell'oggetto:
 ignore-check.kube-linter.io/<controllo>: "motivo". Oppure una soppressione motivata di TCV
-(tcv soppressioni.aggiungi).
+(tcv suppressions.add).
 """
 titolo_en = "Kubernetes manifest to fix"
 significa_en = """
@@ -36,7 +36,7 @@ correggi_en = """
 Follow the remedy written in the message. If the configuration is intended (for example a monitoring agent that
 must see the node), tell kube-linter with an annotation in the object's metadata:
 ignore-check.kube-linter.io/<check>: "reason". Or a TCV suppression that gives the reason (tcv
-soppressioni.aggiungi).
+suppressions.add).
 """
 
 [privileged-container]

@@ -1,5 +1,5 @@
 // COSA FARE ADESSO (vista esperta di Controlla): al massimo tre passi per la persona, in parole semplici,
-// calcolati dai numeri che la finestra ha gia' letto (`progetti.read` di ogni progetto). Nessun comando in piu': ogni passo porta a una
+// calcolati dai numeri che la finestra ha gia' letto (`projects.read` di ogni progetto). Nessun comando in piu': ogni passo porta a una
 // vista che lancia i suoi. L'ordine conta: prima i problemi gravi, poi le correzioni pronte, poi i risultati
 // senza verdetto, poi i controlli vecchi, poi gli strumenti che mancano.
 use chrono::{DateTime, Utc};
@@ -53,9 +53,9 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
     let mut passi = vec![];
 
     // 1. i problemi gravi (sicurezza, gravita' high o critical)
-    if let Some((p, n)) = il_piu(progetti, "gravi", 1) {
-        let nome = testo(p, "nome");
-        let altri: i64 = progetti.iter().map(|x| numero(x, "gravi")).sum::<i64>() - n;
+    if let Some((p, n)) = il_piu(progetti, "serious", 1) {
+        let nome = testo(p, "name");
+        let altri: i64 = progetti.iter().map(|x| numero(x, "serious")).sum::<i64>() - n;
         let titolo = match (en, n) {
             (false, 1) => format!("Guarda la falla di sicurezza grave di {nome}"),
             (false, _) => format!("Guarda le {n} falle di sicurezza gravi di {nome}"),
@@ -72,9 +72,9 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
     }
 
     // 2. le correzioni automatiche pronte
-    if let Some((p, n)) = il_piu(progetti, "correggibili", 1) {
-        let nome = testo(p, "nome");
-        let clone = testo(p, "sorgente").starts_with("github:");
+    if let Some((p, n)) = il_piu(progetti, "fixable", 1) {
+        let nome = testo(p, "name");
+        let clone = testo(p, "source").starts_with("github:");
         let titolo = match (en, n) {
             (false, 1) => format!("TCV sistema da solo un problema di {nome}"),
             (false, _) => format!("TCV sistema da solo {n} problemi di {nome}"),
@@ -92,8 +92,8 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
     }
 
     // 3. tanti risultati senza verdetto: Claude li puo' rivedere
-    if let Some((p, n)) = il_piu(progetti, "da_rivedere", DA_RIVEDERE) {
-        let nome = testo(p, "nome");
+    if let Some((p, n)) = il_piu(progetti, "pending_review", DA_RIVEDERE) {
+        let nome = testo(p, "name");
         let titolo = if en { format!("{n} findings in {nome} are waiting for a verdict") } else { format!("{n} risultati di {nome} aspettano un verdetto") };
         passi.push(Passo {
             titolo,
@@ -106,8 +106,8 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
 
     // 4. un progetto mai controllato, o controlli vecchi
     let dettaglio_verifica = it_en("La verifica scrive anche il report completo in PDF e in testo.", "The check also writes the full report as PDF and as text.");
-    if let Some(p) = progetti.iter().find(|p| testo(p, "verificato").is_empty()) {
-        let nome = testo(p, "nome");
+    if let Some(p) = progetti.iter().find(|p| testo(p, "checked").is_empty()) {
+        let nome = testo(p, "name");
         passi.push(Passo {
             titolo: if en { format!("{nome} has never been checked") } else { format!("{nome} non è mai stato controllato") },
             dettaglio: dettaglio_verifica.into(), bottone: it_en("VAI ALLA VERIFICA", "GO TO VERIFY").into(),
@@ -115,13 +115,13 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
         });
     } else {
         let vecchi: Vec<(&Value, i64)> = progetti.iter().filter_map(|p| {
-            let t = DateTime::parse_from_rfc3339(&testo(p, "verificato")).ok()?;
+            let t = DateTime::parse_from_rfc3339(&testo(p, "checked")).ok()?;
             let giorni = (adesso - t.with_timezone(&Utc)).num_days();
             (giorni >= GIORNI).then_some((p, giorni))
         }).collect();
         if let Some((p, giorni)) = vecchi.iter().max_by_key(|(_, g)| *g) {
             let (titolo, progetto) = if vecchi.len() == 1 {
-                let nome = testo(p, "nome");
+                let nome = testo(p, "name");
                 (if en { format!("{nome} was last checked {giorni} days ago") } else { format!("L'ultimo controllo di {nome} è di {giorni} giorni fa") },
                  Some(testo(p, "id")))
             } else {
@@ -137,7 +137,7 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
     // 5. strumenti utili che mancano e che TCV sa installare
     let mut strumenti: Vec<String> = vec![];
     for p in progetti {
-        for s in p.get("installabili").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        for s in p.get("installable").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             if !strumenti.iter().any(|x| x == s) {
                 strumenti.push(s.to_string());
             }
@@ -170,8 +170,8 @@ mod prove {
     #[test]
     fn prima_i_gravi_poi_le_correzioni_poi_i_verdetti() {
         let progetti = vec![
-            json!({"id": "a", "nome": "A", "gravi": 2, "correggibili": 0, "da_rivedere": 40, "verificato": "2026-12-24T10:00:00+00:00"}),
-            json!({"id": "b", "nome": "B", "gravi": 3, "correggibili": 4, "da_rivedere": 2, "sorgente": "github:x/b", "verificato": "2026-12-24T10:00:00+00:00"}),
+            json!({"id": "a", "name": "A", "serious": 2, "fixable": 0, "pending_review": 40, "checked": "2026-12-24T10:00:00+00:00"}),
+            json!({"id": "b", "name": "B", "serious": 3, "fixable": 4, "pending_review": 2, "source": "github:x/b", "checked": "2026-12-24T10:00:00+00:00"}),
         ];
         let p = calcola(&progetti, ora());
         assert_eq!(p.len(), 3);
@@ -185,15 +185,15 @@ mod prove {
 
     #[test]
     fn a_parita_il_piu_a_rischio() {
-        let progetti = vec![json!({"id": "a", "nome": "A", "gravi": 1}), json!({"id": "b", "nome": "B", "gravi": 1})];
+        let progetti = vec![json!({"id": "a", "name": "A", "serious": 1}), json!({"id": "b", "name": "B", "serious": 1})];
         assert_eq!(calcola(&progetti, ora())[0].progetto.as_deref(), Some("a"));
     }
 
     #[test]
     fn controlli_vecchi_e_strumenti() {
         let progetti = vec![
-            json!({"id": "a", "nome": "A", "verificato": "2026-12-01T10:00:00+00:00", "installabili": ["lychee"]}),
-            json!({"id": "b", "nome": "B", "verificato": "2026-12-24T10:00:00+00:00", "installabili": ["lychee", "trivy"]}),
+            json!({"id": "a", "name": "A", "checked": "2026-12-01T10:00:00+00:00", "installable": ["lychee"]}),
+            json!({"id": "b", "name": "B", "checked": "2026-12-24T10:00:00+00:00", "installable": ["lychee", "trivy"]}),
         ];
         let p = calcola(&progetti, ora());
         assert_eq!(p.len(), 2);
@@ -204,8 +204,8 @@ mod prove {
 
     #[test]
     fn mai_controllato_e_niente_da_fare() {
-        let p = calcola(&[json!({"id": "a", "nome": "A", "verificato": null})], ora());
+        let p = calcola(&[json!({"id": "a", "name": "A", "checked": null})], ora());
         assert_eq!((p[0].azione, p[0].titolo.as_str()), ("verifica", "A non è mai stato controllato"));
-        assert!(calcola(&[json!({"id": "a", "nome": "A", "verificato": "2026-12-24T10:00:00+00:00", "da_rivedere": 4})], ora()).is_empty());
+        assert!(calcola(&[json!({"id": "a", "name": "A", "checked": "2026-12-24T10:00:00+00:00", "pending_review": 4})], ora()).is_empty());
     }
 }

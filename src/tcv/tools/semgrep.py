@@ -17,7 +17,7 @@ from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg
 from tcv.tools.base import Tool, ToolFailure, elenco_parziale
-from tcv.lingua import N_, Testo, tr
+from tcv.lingua import N_, Testo, tr, tr_n
 
 # Default rulesets when .tcv.toml does not specify [semgrep].config.
 # NOTE: registry rulesets need network access on first run.
@@ -80,23 +80,25 @@ class Opengrep(Tool):
         notes = []
         try:
             findings, errors = self._run(exe, ctx, cfg, workdir, registry + bundled)
-            used = registry + (["regole incluse"] if bundled else [])
+            used = registry + ([tr("regole incluse")] if bundled else [])
         except ToolFailure as exc:
             if not bundled:
                 raise
             # Registry rules need network: fall back to the bundled ones.
             findings, errors = self._run(exe, ctx, cfg, workdir, bundled)
-            used = ["regole incluse"]
-            notes.append(f"regole {', '.join(registry)} non disponibili ({exc}); usate solo quelle incluse")
+            used = [tr("regole incluse")]
+            notes.append(tr("regole {elenco} non disponibili ({errore}); usate solo quelle incluse",
+                            elenco=", ".join(registry), errore=exc))
         engine = ("opengrep + taint-intrafile" if self.is_opengrep(exe)
-                  else "semgrep CE (senza taint tra funzioni)")
-        detail = f"{engine}; regole: {', '.join(used)}"
+                  else tr("semgrep CE (senza taint tra funzioni)"))
+        detail = tr("{motore}; regole: {elenco}", motore=engine, elenco=", ".join(used))
         if cfg.untrusted and not senza_semgrepignore(exe) and any(
                 f.rsplit("/", 1)[-1] == ".semgrepignore" for f in ctx.files):
             notes.append(tr("progetto non fidato: questa versione di {programma} non permette di ignorare il "
                             ".semgrepignore del progetto, che e' stato usato", programma=Path(exe).stem))
         if errors:
-            detail += f"; {errors} errori di parsing su singoli file"
+            detail += tr_n(N_("; {n} errore di parsing in un file"), N_("; {n} errori di parsing su singoli file"),
+                           n=errors)
         return findings, "; ".join([detail, *notes])
 
 

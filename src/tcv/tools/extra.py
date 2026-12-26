@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 from tcv.context import NON_LETTO_ALTRO, ProjectContext
-from tcv.letture import leggi_come_testo, leggi_testo, multibyte, percorso_lungo
+from tcv.letture import leggi_come_testo, leggi_testo, multibyte, percorso_lungo, cifre
 from tcv.models import Category, Finding, Severity
 from tcv.runner import cerca, first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, come_argomenti, current_os, elenco_parziale
@@ -925,7 +925,7 @@ class ESLint(Tool):
 
 def _eslint_almeno_9(eseguibile: str) -> None:
     versione = run([eseguibile, "--version"], timeout=60).stdout.strip().lstrip("v")
-    if versione[:1].isdigit() and int(versione.split(".")[0]) < 9:
+    if cifre(versione.split(".")[0]) and int(versione.split(".")[0]) < 9:
         raise ToolFailure(tr("le regole di TCV vogliono ESLint 9 o piu' (c'e' la {versione}): "
                              "npm install --global eslint@latest", versione=versione))
 

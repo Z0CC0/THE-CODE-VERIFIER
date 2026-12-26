@@ -95,7 +95,7 @@ def _correzione(f: dict, pagina: dict | None) -> list[str]:
     righe = ["", tr("Perche' e' un problema"), pagina["perche"] if pagina else perche_cat.capitalize() + "."]
     correggi = [pagina["correggi"]] if pagina else [
         tr("Leggere il messaggio dello strumento e il codice qui sopra; se non e' un problema reale, salvare un "
-           "verdetto con il motivo (tcv verdetti.aggiungi ... verdetto=false_positive).")]
+           "verdetto con il motivo (tcv verdicts.add ... verdict=false_positive).")]
     if f.get("fixed_in") and f.get("package"):
         correggi.append(tr("Aggiornare {pacchetto} almeno alla {versione}.", pacchetto=f["package"],
                            versione=f["fixed_in"]))

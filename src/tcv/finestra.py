@@ -4,7 +4,7 @@ La finestra non ha logica sua: ogni bottone lancia un comando del registro (`tcv
 le letture con `tcv run - --json`) e mostra il JSON che torna, cosi' finestra e terminale fanno la stessa
 cosa. Qui si trova l'eseguibile costruito, lo si apre dicendogli quale Python usare, e si scrive il
 collegamento per il menu Start (solo quando la persona lo chiede: `tcv finestra --menu-start`).
-Aprire la finestra non e' un comando del registro: e' per una persona (vedi NON_COMANDI in comandi.py).
+Aprire la finestra non e' un comando del registro: e' per una persona (vedi NOT_COMMANDS in comandi.py).
 """
 
 from __future__ import annotations

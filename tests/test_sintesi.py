@@ -1,4 +1,4 @@
-"""Il riassunto di un progetto in parole semplici (tcv.sintesi, summary.read) e i filtri di risultati.list che danno
+"""Il riassunto di un progetto in parole semplici (tcv.sintesi, summary.read) e i filtri di findings.list che danno
 gli stessi numeri (bucket, counted)."""
 
 import json
@@ -118,17 +118,17 @@ def test_progetto_dell_elenco_e_inglese(dati, tmp_path):
 
 def test_risultati_list_con_gli_stessi_numeri(dati):
     ctx = carica(dati)
-    tutti = esegui(ctx, "risultati.list", {"counted": True})["data"]
+    tutti = esegui(ctx, "findings.list", {"counted": True})["data"]
     assert len(tutti) == 9 and all(set(x) >= {"title", "bucket", "where"} for x in tutti)
     for chiave, n in (("security", 3), ("bugs", 2), ("deps", 1), ("complexity", 3)):
-        assert len(esegui(ctx, "risultati.list", {"counted": True, "bucket": chiave})["data"]) == n
-    gravi = esegui(ctx, "risultati.list", {"counted": True, "gravita": "high"})["data"]
+        assert len(esegui(ctx, "findings.list", {"counted": True, "bucket": chiave})["data"]) == n
+    gravi = esegui(ctx, "findings.list", {"counted": True, "gravita": "high"})["data"]
     assert len(gravi) == 5
     # il testo resta quello di sempre: i campi nuovi sono solo nei dati
-    r = esegui(ctx, "risultati.list", {"bucket": "deps"})
+    r = esegui(ctx, "findings.list", {"bucket": "deps"})
     assert r["text"].split("  ")[0] == ("a3" * 10)[:8] and "title" not in r["text"]
-    with pytest.raises(ErroreComando, match=r'^risultati.list: bucket: given "boh", accepted: security, bugs'):
-        esegui(ctx, "risultati.list", {"bucket": "boh"})
+    with pytest.raises(ErroreComando, match=r'^findings.list: bucket: given "boh", accepted: security, bugs'):
+        esegui(ctx, "findings.list", {"bucket": "boh"})
 
 
 def test_i_peggiori_uno_per_titolo():

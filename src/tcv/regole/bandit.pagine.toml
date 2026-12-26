@@ -95,7 +95,7 @@ posto del programma vero. Nei programmi che girano solo sul proprio computer e' 
 """
 correggi = """
 Trovare il percorso completo con shutil.which, controllare che esista e usare quello. Se il nome e' fisso e il
-programma gira solo in cartelle tue, si puo' ignorare con una soppressione motivata (tcv soppressioni.aggiungi,
+programma gira solo in cartelle tue, si puo' ignorare con una soppressione motivata (tcv suppressions.add,
 oppure il commento # tcv: ignore[B607] seguito dal motivo).
 """
 titolo_en = "Program started without its full path"
@@ -110,7 +110,7 @@ real program. In programs that only run on your own computer it is almost always
 """
 correggi_en = """
 Find the full path with shutil.which, check that it exists and use that. If the name is fixed and the program only
-runs in your own folders, it can be ignored with a suppression that gives the reason (tcv soppressioni.aggiungi, or
+runs in your own folders, it can be ignored with a suppression that gives the reason (tcv suppressions.add, or
 the comment # tcv: ignore[B607] followed by the reason).
 """
 linguaggio = "python"
@@ -140,7 +140,7 @@ su quasi ogni chiamata a subprocess.
 correggi = """
 Controllare che il programma sia fisso o scelto da un elenco, e che un argomento esterno non possa diventare
 un'opzione (un nome di file che inizia con - viene letto come opzione: mettergli davanti ./). Se tutto e' fisso
-o controllato, ignorare con una soppressione motivata (tcv soppressioni.aggiungi, oppure il commento
+o controllato, ignorare con una soppressione motivata (tcv suppressions.add, oppure il commento
 # tcv: ignore[B603] seguito dal motivo).
 """
 titolo_en = "External program started: check what is passed to it"
@@ -157,7 +157,7 @@ subprocess call.
 correggi_en = """
 Check that the program is fixed or picked from a list, and that an outside argument cannot turn into an option (a
 file name starting with - is read as an option: put ./ in front of it). If everything is fixed or checked, ignore
-it with a suppression that gives the reason (tcv soppressioni.aggiungi, or the comment # tcv: ignore[B603] followed
+it with a suppression that gives the reason (tcv suppressions.add, or the comment # tcv: ignore[B603] followed
 by the reason).
 """
 linguaggio = "python"
@@ -184,7 +184,7 @@ injection). Pero' i punti da guardare sono le chiamate (segnalate a parte come B
 """
 correggi = """
 Sull'import non c'e' niente da correggere. Controllare le chiamate a subprocess del file; se sono a posto,
-ignorare questa segnalazione con una soppressione motivata (tcv soppressioni.aggiungi, oppure il commento
+ignorare questa segnalazione con una soppressione motivata (tcv suppressions.add, oppure il commento
 # tcv: ignore[B404] seguito dal motivo).
 """
 titolo_en = "Use of the subprocess module"
@@ -198,7 +198,7 @@ injection). But the places to look at are the calls (reported separately as B602
 """
 correggi_en = """
 There is nothing to fix on the import. Check the subprocess calls in the file; if they are fine, ignore this
-warning with a suppression that gives the reason (tcv soppressioni.aggiungi, or the comment # tcv: ignore[B404]
+warning with a suppression that gives the reason (tcv suppressions.add, or the comment # tcv: ignore[B404]
 followed by the reason).
 """
 linguaggio = "python"
@@ -1316,7 +1316,7 @@ backtest, mescolare una lista o scegliere un colore va benissimo: li' e' un fals
 """
 correggi = """
 Per tutto cio' che deve restare segreto usare il modulo secrets (secrets.token_urlsafe, secrets.choice). Se l'uso
-non ha niente a che fare con la sicurezza, ignorare con una soppressione motivata (tcv soppressioni.aggiungi,
+non ha niente a che fare con la sicurezza, ignorare con una soppressione motivata (tcv suppressions.add,
 oppure il commento # tcv: ignore[B311] seguito dal motivo).
 """
 titolo_en = "Random numbers not suitable for security"
@@ -1330,7 +1330,7 @@ shuffling a list or picking a colour it is perfectly fine: there it is a false a
 """
 correggi_en = """
 For anything that must stay secret use the secrets module (secrets.token_urlsafe, secrets.choice). If the use has
-nothing to do with security, ignore it with a suppression that gives the reason (tcv soppressioni.aggiungi, or the
+nothing to do with security, ignore it with a suppression that gives the reason (tcv suppressions.add, or the
 comment # tcv: ignore[B311] followed by the reason).
 """
 linguaggio = "python"

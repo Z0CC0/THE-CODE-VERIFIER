@@ -15,7 +15,7 @@ mai collegata, una condizione sbagliata). Pero' vulture non vede gli usi "dinami
 """
 correggi = """
 Cercare il nome in tutto il progetto, anche come testo tra virgolette. Se nessuno lo usa davvero, toglierlo. Se e'
-usato in modo dinamico, lasciarlo e segnarlo con il motivo (tcv soppressioni.aggiungi, oppure il commento
+usato in modo dinamico, lasciarlo e segnarlo con il motivo (tcv suppressions.add, oppure il commento
 # tcv: ignore[regola] seguito dal motivo).
 """
 titolo_en = "Code that seems unused"
@@ -30,7 +30,7 @@ command registries), by framework decorators, by libraries, by tests or by anoth
 """
 correggi_en = """
 Search for the name across the whole project, also as quoted text. If nobody really uses it, remove it. If it is
-used dynamically, keep it and mark it with the reason (tcv soppressioni.aggiungi, or the comment # tcv:
+used dynamically, keep it and mark it with the reason (tcv suppressions.add, or the comment # tcv:
 ignore[rule] followed by the reason).
 """
 

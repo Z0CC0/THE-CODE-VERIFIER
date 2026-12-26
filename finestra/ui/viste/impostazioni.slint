@@ -1,6 +1,6 @@
 // LE IMPOSTAZIONI: la lingua e la vista esperta (`preferences.read`, `preferences.change`); nella vista esperta
-// anche le scelte essenziali del progetto scelto (`settings.read`, `settings.cambia`, l'hook Git) e i progetti
-// seguiti (`progetti.aggiungi`, `progetti.togli`). Le schede e le righe di THE QUANT.
+// anche le scelte essenziali del progetto scelto (`settings.read`, `settings.change`, l'hook Git) e i progetti
+// seguiti (`projects.add`, `projects.remove`). Le schede e le righe di THE QUANT.
 import { Tema } from "../tema.slint";
 import { Stato, StatoImpostazioni, StatoLingua } from "../stato.slint";
 import { Testata, Corpo, Bottone, Leva, Segmenti, CampoScritto, Scheda, Riga, Avanzamento, Conferma, Etichetta } from "../comuni.slint";
@@ -57,14 +57,14 @@ export component VistaImpostazioni inherits Rectangle {
                             voci: ["critical", "high", "medium", "low", "info", "none"];
                             scelta: StatoImpostazioni.soglia;
                             scelta-cambiata(i) => {
-                                StatoImpostazioni.cambia("soglia", i == 0 ? "critical" : i == 1 ? "high" : i == 2 ? "medium" : i == 3 ? "low" : i == 4 ? "info" : "none");
+                                StatoImpostazioni.cambia("fail_on", i == 0 ? "critical" : i == 1 ? "high" : i == 2 ? "medium" : i == 3 ? "low" : i == 4 ? "info" : "none");
                             }
                         }
                     }
                     Riga {
                         titolo: @tr("Solo i problemi nuovi");
                         spiega: @tr("Con un confronto, la soglia guarda solo ciò che è nuovo rispetto alla volta prima.");
-                        Leva { accesa: StatoImpostazioni.solo-nuovi; cambiata(v) => { StatoImpostazioni.cambia("solo_nuovi", v ? "true" : "false"); } }
+                        Leva { accesa: StatoImpostazioni.solo-nuovi; cambiata(v) => { StatoImpostazioni.cambia("only_new", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Riusa i risultati");
@@ -74,13 +74,13 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         titolo: @tr("Chiedi a PyPI e npm");
                         spiega: @tr("Controlla le dipendenze anche in rete: pacchetti nuovi, deprecati, abbandonati.");
-                        Leva { accesa: StatoImpostazioni.online; cambiata(v) => { StatoImpostazioni.cambia("dipendenze_online", v ? "true" : "false"); } }
+                        Leva { accesa: StatoImpostazioni.online; cambiata(v) => { StatoImpostazioni.cambia("online_dependencies", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Esegui i test del progetto");
                         spiega: @tr("I test eseguono il codice del progetto: accenderlo solo per i progetti di cui ti fidi.");
                         colore-spiega: StatoImpostazioni.test ? Tema.giallo : Tema.testo-fioco;
-                        Leva { accesa: StatoImpostazioni.test; cambiata(v) => { StatoImpostazioni.cambia("test", v ? "true" : "false"); } }
+                        Leva { accesa: StatoImpostazioni.test; cambiata(v) => { StatoImpostazioni.cambia("tests", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Tempo massimo per strumento");
@@ -99,7 +99,7 @@ export component VistaImpostazioni inherits Rectangle {
                             width: 300px;
                             testo <=> StatoImpostazioni.escludi;
                             segnaposto: "vendor/, build/";
-                            inviato(t) => { StatoImpostazioni.cambia("escludi", t); }
+                            inviato(t) => { StatoImpostazioni.cambia("exclude", t); }
                         }
                     }
                     Riga {

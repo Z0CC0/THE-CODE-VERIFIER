@@ -280,7 +280,8 @@ def _overrides_yaml(rel: str, righe: list[str], nuove: dict, Correzione, note) -
         return [Correzione(rel, inizio + 1, righe[inizio], "\n".join([righe[inizio], *righe_nuove]),
                            "vulnerable-dependency", motivo)]
     ultima = len(righe)
-    blocco = "\n".join(["", "# versioni corrette di dipendenze vulnerabili (tcv fix)", "overrides:", *righe_nuove])
+    blocco = "\n".join(["", "# " + tr("versioni corrette di dipendenze vulnerabili (tcv fix)"), "overrides:",
+                        *righe_nuove])
     return [Correzione(rel, ultima, righe[-1] if righe else "", (righe[-1] if righe else "") + "\n" + blocco,
                        "vulnerable-dependency", motivo)]
 
@@ -364,7 +365,8 @@ def _righe_se_c_e(root: Path, rel: str, righe_di) -> list[str]:
 def _attesa_per_pnpm(root: Path, rel: str, cartella: str, Correzione, righe_di, note: list[str], motivo: str) -> list:
     ws = _vicino(cartella, "pnpm-workspace.yaml")
     return [_aggiungi_in_fondo(ws, _righe_se_c_e(root, ws, righe_di),
-                               [f"minimumReleaseAge: {GIORNI_ATTESA * 1440}  # minuti: {GIORNI_ATTESA} giorni"],
+                               [f"minimumReleaseAge: {GIORNI_ATTESA * 1440}  # "
+                                + tr("minuti: {giorni} giorni", giorni=GIORNI_ATTESA)],
                                Correzione, motivo)]
 
 
@@ -377,7 +379,7 @@ def _attesa_per_npm(root: Path, rel: str, cartella: str, Correzione, righe_di, n
 def _attesa_per_bun(root: Path, rel: str, cartella: str, Correzione, righe_di, note: list[str], motivo: str) -> list:
     bunfig = _vicino(cartella, "bunfig.toml")
     righe = _righe_se_c_e(root, bunfig, righe_di)
-    riga = f"minimumReleaseAge = {GIORNI_ATTESA * 86400}  # secondi: {GIORNI_ATTESA} giorni"
+    riga = f"minimumReleaseAge = {GIORNI_ATTESA * 86400}  # " + tr("secondi: {giorni} giorni", giorni=GIORNI_ATTESA)
     return [_dopo_intestazione(bunfig, righe, "[install]", riga, Correzione, motivo)
             or _aggiungi_in_fondo(bunfig, righe, ["[install]", riga], Correzione, motivo)]
 

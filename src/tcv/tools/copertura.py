@@ -25,6 +25,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.complexity import function_spans
 from tcv.lingua import M_, N_, tr
+from tcv.letture import cifre
 
 MIN_COMPLESSITA = 10
 # il punto d'ingresso di uno script legge le opzioni e chiama il resto: il rischio sta nelle funzioni che chiama
@@ -60,7 +61,7 @@ def leggi_lcov(testo: str) -> dict[str, set[int]]:
             attuale = out.setdefault(riga[3:], set())
         elif riga.startswith("DA:") and attuale is not None:
             parti = riga[3:].split(",")
-            if len(parti) >= 2 and parti[0].isdigit() and parti[1].lstrip("-").isdigit() and int(parti[1]) > 0:
+            if len(parti) >= 2 and cifre(parti[0]) and cifre(parti[1].lstrip("-")) and int(parti[1]) > 0:
                 attuale.add(int(parti[0]))
         elif riga == "end_of_record":
             attuale = None

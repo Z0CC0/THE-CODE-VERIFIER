@@ -19,6 +19,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
 from tcv.lingua import N_, tr
+from tcv.letture import cifre
 
 
 def _json(text: str, default):
@@ -128,7 +129,7 @@ def parse_pmd(text: str, ctx: ProjectContext) -> list[Finding]:
             out.append(Finding(
                 tool="pmd", rule_id=v.get("rule", "?"), message=" ".join((v.text or "").split()),
                 severity=sev, category=cat, path=path,
-                line=int(line) if line and line.isdigit() else None,
+                line=int(line) if cifre(line) else None,
             ))
     return out
 
@@ -212,8 +213,8 @@ def parse_spotbugs(text: str, ctx: ProjectContext) -> list[Finding]:
         out.append(Finding(
             tool="spotbugs", rule_id=btype, message=long or short or btype, severity=sev, category=cat,
             path=_source_path(ctx, source.get("sourcepath") if source is not None else None),
-            line=int(line) if line and line.isdigit() and int(line) > 0 else None,
-            cwe=[f"CWE-{cwe}"] if cwe and cwe.isdigit() and cwe != "0" else [],
+            line=int(line) if cifre(line) and int(line) > 0 else None,
+            cwe=[f"CWE-{cwe}"] if cifre(cwe) and cwe != "0" else [],
         ))
     return out
 

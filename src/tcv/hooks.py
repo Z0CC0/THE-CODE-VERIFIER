@@ -1,6 +1,6 @@
 """Git pre-commit hook: block a commit when new security problems appear.
 
-`tcv hook install` (command `settings.installa_hook`) writes `.git/hooks/pre-commit`; the pre-commit framework uses
+`tcv hook install` (command `settings.install_hook`) writes `.git/hooks/pre-commit`; the pre-commit framework uses
 `.pre-commit-hooks.yaml` in the root of this repository. Both run the same command, `tcv hook run`: the fast tools
 (FAST_TOOLS, `secrets` included) on the files in the staging area, gitleaks on what is staged (`gitleaks git
 --staged`), the rules shipped with TCV only (TCV_REGOLE_INCLUSE=1, no download at every commit), compared with the
@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from tcv.lingua import tr
+from tcv.lingua import N_, tr, tr_n
 
 MARKER = "# installed by the-code-verifier"
 FAST_TOOLS = "opengrep,bandit,ruff,gitleaks,secrets,flow,supplychain,logic,supabase,web,crittografia,tauri,discord"
@@ -137,7 +137,8 @@ def esegui(root: Path, fail_on: str = "high", stampa=print) -> int:
     hits = gate_failures(result, fail_on, only_new=base.is_file())
     if not hits:
         return 0
-    stampa(tr("THE CODE VERIFIER: commit bloccato, {n} problemi di sicurezza nuovi >= {soglia}:", n=len(hits),
+    stampa(tr_n(N_("THE CODE VERIFIER: commit bloccato, {n} problema di sicurezza nuovo >= {soglia}:"),
+                N_("THE CODE VERIFIER: commit bloccato, {n} problemi di sicurezza nuovi >= {soglia}:"), n=len(hits),
               soglia=fail_on))
     for f in hits[:RIGHE_MOSTRATE]:
         stampa("  " + riga(f))

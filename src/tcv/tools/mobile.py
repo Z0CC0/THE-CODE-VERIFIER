@@ -19,6 +19,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure, current_os
 from tcv.lingua import N_, tr
+from tcv.letture import cifre
 
 # ----------------------------------------------------------------- SwiftLint
 # regola -> gravita'. Tutte nella categoria «probabili difetti».
@@ -117,7 +118,7 @@ def parse_swiftlint(text: str, ctx: ProjectContext) -> list[Finding]:
         line = v.get("line")
         out.append(Finding(tool="swiftlint", rule_id=rule, message=str(v.get("reason") or v.get("type") or rule),
                            severity=sev, category=Category.BUG, path=ctx.rel(v.get("file")),
-                           line=int(line) if isinstance(line, int) or str(line).isdigit() else None))
+                           line=int(line) if isinstance(line, int) or cifre(str(line)) else None))
     return out
 
 

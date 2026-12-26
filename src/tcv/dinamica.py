@@ -2,7 +2,7 @@
 prova delle API dallo schema OpenAPI con Schemathesis.
 
 Non fanno parte di una scansione normale: si lanciano con un comando apposta (`tcv dast`, `tcv fuzz`, `tcv api`,
-`scansioni.dast`, `scansioni.fuzz`, `scansioni.api`) e i loro risultati entrano nel report gia' scritto, al posto
+`scans.dast`, `scans.fuzz`, `scans.api`) e i loro risultati entrano nel report gia' scritto, al posto
 di quelli della volta prima dello stesso tipo (gli altri restano).
 
 - ZAP baseline (passiva): l'immagine Docker ufficiale di ZAP visita l'indirizzo dato dalla persona e guarda le
@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from tcv.letture import cifre
 from tcv.lingua import M_, tr
 from tcv.models import Category, Finding, Severity, ToolRun, ToolState
 from tcv.runner import first_line, run, which
@@ -39,7 +40,13 @@ SECONDI_MAX = 3600
 
 
 class ErroreDinamica(Exception):
-    """La prova non si puo' fare (Docker o atheris mancanti, Windows, progetto non fidato, valore sbagliato)."""
+    """La prova non si puo' fare (Docker o atheris mancanti, Windows, progetto non fidato, valore sbagliato).
+    `parametro` e' il parametro del comando da cambiare, quando non e' quello principale (il testo e' tradotto: chi
+    chiama non lo deve cercare li')."""
+
+    def __init__(self, messaggio: str, parametro: str | None = None):
+        super().__init__(messaggio)
+        self.parametro = parametro
 
 
 def _windows() -> bool:
@@ -111,7 +118,7 @@ def parse_zap(testo: str, indirizzo: str) -> list[Finding]:
                                  indirizzo=indirizzo, esempio=esempio))
                         + (M_(". Rimedio: {rimedio}", rimedio=rimedio) if rimedio else ""),
                 severity=_RISCHIO.get(str(a.get("riskcode")), Severity.INFO), category=Category.SECURITY,
-                cwe=[f"CWE-{cwe}"] if cwe.isdigit() and int(cwe) > 0 else [],
+                cwe=[f"CWE-{cwe}"] if cifre(cwe) and int(cwe) > 0 else [],
                 confidence=_FIDUCIA.get(str(a.get("confidence")))))
     return out
 
@@ -345,14 +352,16 @@ def controlla_api(schema: str, indirizzo: str | None, esempi: int, minuti: int, 
         if not path.is_file() or not path.is_relative_to(root.resolve()):
             raise ErroreDinamica(tr("schema {schema!r}: file non trovato nel progetto", schema=schema))
         if not indirizzo:
-            raise ErroreDinamica(tr("con uno schema da file serve l'indirizzo dell'API (es. http://127.0.0.1:8000)"))
+            raise ErroreDinamica(tr("con uno schema da file serve l'indirizzo dell'API (es. http://127.0.0.1:8000)"),
+                                 "indirizzo")
         schema = str(path)
     for u in (schema, indirizzo):
         if u and u.startswith(("http://", "https://")):
             host = urlsplit(controlla_indirizzo(u)).hostname
             if host not in _LOCALI and not remoto:
                 raise ErroreDinamica(tr("{host} non e' questo computer: le richieste di prova possono scrivere o "
-                                        "cancellare dati; per un'API in prova altrove serve remoto=true", host=host))
+                                        "cancellare dati; per un'API in prova altrove serve remote=true", host=host),
+                                     "remoto")
     return schema
 
 

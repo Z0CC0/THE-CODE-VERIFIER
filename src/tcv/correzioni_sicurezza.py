@@ -941,7 +941,8 @@ def _lock(f: _File) -> None:
                 continue
             nome_lock = _nome_del_lock(f, n, usati)
             cambi.append((f.inizio(c), f.fine(c), nome_lock))
-            righe_nuove.append(f"{nome_lock} = {locale}()  # uno solo per tutte le chiamate: cosi' protegge davvero")
+            righe_nuove.append(f"{nome_lock} = {locale}()  # "
+                               + tr("uno solo per tutte le chiamate: cosi' protegge davvero"))
     if not cambi:
         return
     nuovo = f.sostituito(cambi)

@@ -121,7 +121,8 @@ class Clippy(Tool):
         for manifest in top_level_manifests(ctx.cargo_manifests, read):
             constraints = platform_constraints(read(manifest))
             if constraints:
-                notes.append(f"{manifest}: codice specifico per {', '.join(sorted(constraints))}")
+                notes.append(tr("{manifest}: codice specifico per {elenco}", manifest=manifest,
+                                elenco=", ".join(sorted(constraints))))
             # cargo writes Cargo.lock next to the manifest when it is missing:
             # remove it afterwards so the scan leaves the project untouched.
             lock = (ctx.root / manifest).parent / "Cargo.lock"

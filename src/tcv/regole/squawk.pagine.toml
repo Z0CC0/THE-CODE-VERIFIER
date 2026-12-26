@@ -26,7 +26,7 @@ ban-concurrent-index-creation-in-transaction). Se la costruzione si interrompe a
 valido: cancellarlo con DROP INDEX CONCURRENTLY e rifarlo.
 
 Su una tabella piccola (poche migliaia di righe) il blocco dura un attimo e si puo' lasciare con una
-soppressione motivata (tcv soppressioni.aggiungi, oppure il commento -- tcv: ignore[nome-regola] seguito dal
+soppressione motivata (tcv suppressions.add, oppure il commento -- tcv: ignore[nome-regola] seguito dal
 motivo, sulla riga dell'istruzione o su quella sopra).
 """
 titolo_en = "Index created without CONCURRENTLY"
@@ -45,7 +45,7 @@ many migration tools run each file in a transaction, so put the statement in a f
 option that runs it outside a transaction (see ban-concurrent-index-creation-in-transaction). If the build stops
 halfway, an invalid index is left behind: drop it with DROP INDEX CONCURRENTLY and build it again. On a small table
 (a few thousand rows) the lock lasts a moment and can be left with a suppression that gives the reason (tcv
-soppressioni.aggiungi, or the comment -- tcv: ignore[rule-name] followed by the reason, on the statement's line or
+suppressions.add, or the comment -- tcv: ignore[rule-name] followed by the reason, on the statement's line or
 the one above).
 """
 linguaggio = "sql"

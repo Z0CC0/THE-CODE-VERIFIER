@@ -15,7 +15,7 @@ chi controlla un'azione usata, di rubare quei segreti o di pubblicare codice a n
 """
 correggi = """
 Leggere il messaggio e la riga indicata e sistemare cio' che dice. Se in quel punto il costrutto e' voluto e
-sicuro, ignorare il risultato con una soppressione motivata (tcv soppressioni.aggiungi) o con un commento
+sicuro, ignorare il risultato con una soppressione motivata (tcv suppressions.add) o con un commento
 # zizmor: ignore[<regola>] sulla riga.
 """
 titolo_en = "Security problem in a GitHub Actions workflow"
@@ -30,7 +30,7 @@ an action in use, steal those secrets or publish code in the project's name.
 """
 correggi_en = """
 Read the message and the indicated line and fix what it says. If the construct is intended and safe at that point,
-ignore the finding with a justified suppression (tcv soppressioni.aggiungi) or with a # zizmor: ignore[<rule>]
+ignore the finding with a justified suppression (tcv suppressions.add) or with a # zizmor: ignore[<rule>]
 comment on the line.
 """
 

@@ -1,6 +1,8 @@
 """I verbi del sistema dei comandi (THE COMMAND, guida v8): commands, describe, exec, run, inspect,
 status, events, piu' `py` per le domande sui dati (vedi AGENTS.md).
-I nomi della guida v7 (stato, eventi, --campi, --limite, --dopo) restano come sinonimi.
+I nomi della guida v7 (stato, eventi, --campi, --limite, --dopo) restano come sinonimi, e cosi' i nomi italiani
+dei comandi, dei parametri e dei campi fino alla 1.1.5 (nomi.py): le chiavi dei dati si traducono qui, quando si
+stampano.
 Si arriva qui da `tcv.cli.main`."""
 
 from __future__ import annotations
@@ -11,9 +13,11 @@ import sys
 import traceback
 from pathlib import Path
 
-from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, abbandona, carica,
-                         commit, esegui, id_comando, in_scadenza, leggi_eventi, riassunto, righe_stato, testo_lista,
-                         testo_locale, valore_testo)
+from tcv.comandi import (LIMITE, NOT_COMMANDS, PROGRAMMA, REGISTRO, CommandError, ErroreDati, NonJSON, abbandona,
+                         carica, commit, esegui, id_comando, in_scadenza, json_rigoroso, leggi_eventi, riassunto,
+                         righe_stato, testo_lista, testo_locale, valore_testo)
+from tcv import nomi as _nomi
+from tcv.letture import cifre
 from tcv.lingua import N_, tr
 
 VERBI = ("commands", "describe", "exec", "run", "inspect", "status", "events", "py")
@@ -77,11 +81,14 @@ def analizza(argv: list[str]) -> tuple[dict, list[str], list[str]]:
     return opz, pos, ordine
 
 
+MASSIMO_INTERO = 2 ** 63 - 1  # regola 110: gli interi stanno in 64 bit
+
+
 def _numero(opz: dict, nome: str, dove: str) -> int | None:
     if nome not in opz:
         return None
     v = opz[nome]
-    if not v.isdigit():
+    if not cifre(v) or int(v) > MASSIMO_INTERO:
         raise Errore(f"{dove}: {nome}: given {_compatto(v)}, accepted: an integer from 0 up", parametro=nome)
     return int(v)
 
@@ -99,7 +106,9 @@ def _campi_chiesti(opz: dict) -> list[str] | None:
 
 def _filtra_campi(voci: list[dict], chiesti: list[str], ordine: list[str], chiave: str,
                   dove: str) -> tuple[list[dict], list[str]]:
-    """--fields: tiene la chiave e i campi chiesti, nell'ordine dei campi (regola 58)."""
+    """--fields: tiene la chiave e i campi chiesti, nell'ordine dei campi (regola 58). Un campo si puo' chiedere
+    anche con il nome italiano di prima."""
+    chiesti = [c if c in ordine else _nomi.campo(c, dove) for c in chiesti]
     for c in chiesti:
         if c not in ordine:
             raise Errore(f"{dove}: --fields: given {_compatto(c)}, accepted: {', '.join(ordine)}",
@@ -115,30 +124,32 @@ def _taglia(voci: list, limite: int, dall_ultimo: bool = False) -> tuple[list, s
     return scelte, f"({len(voci)} items, {len(scelte)} shown; --limit to change)"
 
 
-def _parametri(opz: dict, coppie: list[str]) -> tuple[dict, set]:
-    """--params-file, poi --params, poi nome=valore (l'ultimo vince)."""
+def _parametri(opz: dict, coppie: list[str], adesso=lambda n: n) -> tuple[dict, set]:
+    """--params-file, poi --params, poi nome=valore (l'ultimo vince, anche fra il nome di adesso e quello italiano
+    di prima: `adesso` da' il nome di adesso)."""
     params: dict = {}
     if "--params-file" in opz:
         try:
-            dati = json.loads(Path(opz["--params-file"]).read_text(encoding="utf-8-sig"))
+            dati = json_rigoroso(Path(opz["--params-file"]).read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError) as exc:
             raise e8(tr("--params-file non si legge ({name})", name=exc.__class__.__name__)) from None
-        except json.JSONDecodeError:
+        except NonJSON:
             raise e8(tr("--params-file non contiene JSON")) from None
         if not isinstance(dati, dict):
             raise e8(tr("--params-file deve contenere un oggetto JSON"))
-        params.update(dati)
+        params.update({adesso(k): v for k, v in dati.items()})
     if "--params" in opz:
         try:
-            dati = json.loads(opz["--params"])
-        except json.JSONDecodeError:
+            dati = json_rigoroso(opz["--params"])
+        except NonJSON:
             raise e8(tr("--params non e' JSON")) from None
         if not isinstance(dati, dict):
             raise e8(tr("--params deve essere un oggetto JSON"))
-        params.update(dati)
+        params.update({adesso(k): v for k, v in dati.items()})
     term: set = set()
     for c in coppie:
         nome, valore = c.split("=", 1)
+        nome = adesso(nome) if "." not in nome else ".".join([adesso(nome.split(".", 1)[0]), nome.split(".", 1)[1]])
         if "." in nome:  # dati.testo=ciao -> {"dati": {"testo": "ciao"}}
             testa, *resto = nome.split(".")
             esistente = params.get(testa)
@@ -172,6 +183,11 @@ def _testo(res: dict) -> str:
     return str(res["text"])
 
 
+def _risposta(cid: str, res: dict) -> dict:
+    """La risposta di un comando come si stampa con --json: le chiavi dei dati con i nomi inglesi."""
+    return {"id": cid, "ok": True, "ids": res["ids"], "data": _nomi.in_inglese(res["data"], cid), "text": _testo(res)}
+
+
 # ------------------------------------------------------------------- verbi
 def v_commands(opz, args, js):
     comandi = sorted(REGISTRO.values(), key=lambda c: c.id)
@@ -180,7 +196,7 @@ def v_commands(opz, args, js):
         return
     for c in comandi:
         print(f"{'!' if c.irreversible else ''}{c.id}  {c.sommario()}")
-    print(f"Not commands (a person is needed): {', '.join(tr(n) for n, _ in NON_COMANDI)}")
+    print(f"Not commands (a person is needed): {', '.join(tr(n) for n, _ in NOT_COMMANDS)}")
 
 
 def esempio(c) -> str:
@@ -221,10 +237,10 @@ def v_describe(opz, args, js):
 
 def _mostra_lettura(c, res, opz, js, limite):
     """Una lettura: lista (con campi) o cosa sola."""
-    dati = res["data"]
+    dati = _nomi.in_inglese(res["data"], c.id)
     if c.fields is None or not isinstance(dati, list):
         if js:
-            print(_compatto({"id": c.id, "ok": True, "ids": res["ids"], "data": dati, "text": _testo(res)}))
+            print(_compatto(_risposta(c.id, res)))
         else:
             print(_testo(res))
         return
@@ -247,7 +263,7 @@ def _mostra_lettura(c, res, opz, js, limite):
 def v_exec(opz, args, js, cid, coppie):
     c = REGISTRO[cid]
     limite = _numero(opz, "--limit", cid)
-    params, term = _parametri(opz, coppie)
+    params, term = _parametri(opz, coppie, lambda n: n if n in c.params else c.sinonimi.get(n, n))
     ctx = _carica(opz)
     try:
         res = esegui(ctx, cid, params, term)
@@ -259,7 +275,7 @@ def v_exec(opz, args, js, cid, coppie):
     finally:
         abbandona(ctx)
     if js:
-        print(_compatto({"id": cid, "ok": True, "ids": res["ids"], "data": res["data"], "text": _testo(res)}))
+        print(_compatto(_risposta(cid, res)))
     else:
         print(_testo(res))
 
@@ -272,9 +288,9 @@ def _apri_script(sorgente: str) -> str:
             data = Path(sorgente).read_bytes()
         return data.decode("utf-8-sig")
     except OSError:
-        raise e8(tr("il file {sorgente} non si apre", sorgente=sorgente)) from None
+        raise e8(tr("il file {sorgente} non si apre", sorgente=_mostra(sorgente))) from None
     except UnicodeDecodeError:
-        raise e8(tr("il file {sorgente} non e' UTF-8", sorgente=sorgente)) from None
+        raise e8(tr("il file {sorgente} non e' UTF-8", sorgente=_mostra(sorgente))) from None
 
 
 def v_run(opz, args, js):
@@ -288,26 +304,30 @@ def v_run(opz, args, js):
 
 def _esegui_script(ctx, testo: str, opz, js) -> None:
     risultati, scrive = [], False
-    for n, riga in enumerate(testo.splitlines(), 1):  # una alla volta, dall'alto (regola 63)
-        s = riga.strip()
+    # una alla volta, dall'alto (regola 63); a capo solo con U+000A, e intorno si tolgono spazi, tab e U+000D
+    # (regola 106: splitlines() e strip() dividerebbero e toglierebbero anche U+2028, U+0085, \x0c...)
+    for n, riga in enumerate(testo.split("\n"), 1):
+        s = riga.strip(" \t\r")
         if not s or s.startswith("#") or s.startswith("//"):
             continue
         try:
-            obj = json.loads(s)
-        except json.JSONDecodeError:
+            obj = json_rigoroso(s)
+        except NonJSON:
             raise e8(tr("la riga non e' JSON"), n) from None
-        if not isinstance(obj, dict) or "id" not in obj:
+        if not isinstance(obj, dict):
             raise e8(tr('ogni riga e\' {"id": ..., "params": {...}}'), n)
         altre = [k for k in obj if k not in ("id", "params")]
         if altre:
             raise e8(tr("chiave sconosciuta «{chiave}»", chiave=altre[0]), n)
+        if not isinstance(obj.get("id"), str):
+            raise e8(tr("«id» manca o non e' un testo"), n)
         params = obj.get("params", {})
         if not isinstance(params, dict):
             raise e8(tr("«params» deve essere un oggetto"), n)
-        cid = str(obj["id"])
+        cid = obj["id"]
         try:
             res = esegui(ctx, cid, params, False)
-        except ErroreComando as exc:
+        except CommandError as exc:
             raise Errore(f"line {n}: {exc}", n, exc.parametro) from None
         cid = id_comando(cid)
         scrive = scrive or not REGISTRO[cid].read
@@ -315,8 +335,7 @@ def _esegui_script(ctx, testo: str, opz, js) -> None:
     if scrive and not opz.get("--dry-run"):
         commit(ctx)
     if js:
-        print(_compatto([{"id": cid, "ok": True, "ids": r["ids"], "data": r["data"], "text": _testo(r)}
-                         for cid, r in risultati]))
+        print(_compatto([_risposta(cid, r) for cid, r in risultati]))
         return
     for cid, r in risultati:
         print(f"ok {cid}: {_testo(r).split(chr(10), 1)[0]}")
@@ -345,10 +364,12 @@ def _c_e(valore) -> str:
 def _passo(valore, pezzo: str, percorso: str):
     """Un pezzo del percorso dentro un valore; None se non trova niente."""
     if isinstance(valore, dict):
+        if pezzo not in valore:  # un nome italiano di prima (area o chiave)
+            pezzo = _nomi.AREE.get(pezzo) or _nomi.CHIAVI.get(pezzo) or pezzo
         return (True, valore[pezzo]) if pezzo in valore and not _INTERNE(pezzo) else (False, None)
     if not isinstance(valore, list):
         return False, None
-    if pezzo.isdigit():
+    if cifre(pezzo):
         i = int(pezzo)
         return (True, valore[i]) if i < len(valore) else (False, None)
     if valore and all(isinstance(v, dict) and "id" in v for v in valore):
@@ -356,11 +377,11 @@ def _passo(valore, pezzo: str, percorso: str):
             return False, None
         trovate = [v for v in valore if str(v["id"]) == pezzo]
         if not trovate:
-            trovate = [v for v in valore if str(v.get("nome", "")).lower() == pezzo.lower()]
+            trovate = [v for v in valore if str(v.get("name", "")).lower() == pezzo.lower()]
         if not trovate and len(pezzo) >= 4:
             trovate = [v for v in valore if str(v["id"]).lower().startswith(pezzo.lower())]
         if len(trovate) > 1:
-            voci = ", ".join(f'{str(v["id"])[:8]} "{v.get("nome", "")}"' for v in trovate[:20])
+            voci = ", ".join(f'{str(v["id"])[:8]} "{v.get("name", "")}"' for v in trovate[:20])
             voci += ", …" if len(trovate) > 20 else ""
             raise Errore(f'inspect: {percorso}: given "{pezzo}", matches {len(trovate)}: {voci}; use the id')
         return (True, trovate[0]) if trovate else (False, None)
@@ -387,13 +408,13 @@ def naviga(radice, percorso: str):
 def v_inspect(opz, args, js):
     limite = _numero(opz, "--limit", "inspect")
     ctx = _carica(opz)
-    valore = _pulisci(naviga(ctx.radice(), args[0] if args else ""))
+    valore = _pulisci(naviga(_nomi.in_inglese(ctx.radice()), args[0] if args else ""))
     chiesti = _campi_chiesti(opz)
     nota = None
     if isinstance(valore, list):
         if chiesti is not None:
             if valore and not all(isinstance(v, dict) for v in valore):
-                raise e8(tr("--fields does not apply to inspect di una lista di valori semplici"))
+                raise e8("--fields does not apply to inspect (" + tr("qui c'e' una lista di valori semplici") + ")")
             if valore:
                 ordine = list(valore[0])
                 chiave = "id" if "id" in ordine else ordine[0]
@@ -402,7 +423,7 @@ def v_inspect(opz, args, js):
         limite = 0 if opz.get("--full") else (LIMITE if limite is None else limite)
         valore, nota = _taglia(valore, limite)
     elif chiesti is not None:
-        raise e8(tr("--fields does not apply to inspect di un valore che non e' una lista"))
+        raise e8("--fields does not apply to inspect (" + tr("qui c'e' un valore che non e' una lista") + ")")
     _stampa(valore, js)
     if nota:
         print(nota, file=sys.stderr)
@@ -515,7 +536,7 @@ def _decidi(pos: list[str]):
         lo, hi = ARGOMENTI[verbo]
         if not lo <= len(resto) <= hi:
             raise e8(tr(USO_VERBO[verbo]) if verbo in USO_VERBO else
-                     tr("«{verbo}» non vuole argomenti, dato {dato}", verbo=verbo, dato=resto[0] if resto else ''))
+                     tr("«{verbo}» non vuole argomenti, dato {dato}", verbo=verbo, dato=_mostra(resto[0])))
         if verbo == "describe" and id_comando(resto[0]) not in REGISTRO:
             raise Errore(f'{resto[0]}: unknown command; see "commands"')
         return verbo, cid, resto
@@ -524,9 +545,16 @@ def _decidi(pos: list[str]):
         raise Errore(f'{cid}: unknown command; see "commands"')
     cid = id_comando(cid)
     for a in resto:
-        if "=" not in a or a.startswith("="):
-            raise e8(tr("argomento senza «=»: {a}", a=a))
+        if "=" not in a:
+            raise e8(tr("argomento senza «=»: {a}", a=_mostra(a)))
+        if "" in a.split("=", 1)[0].split("."):
+            raise e8(tr("nome vuoto prima di «=»: {a}", a=_mostra(a)))
     return verbo, cid, resto
+
+
+def _mostra(arg: str) -> str:
+    """Un argomento in un messaggio: com'e' scritto, tra virgolette (JSON) se e' vuoto o ha spazi."""
+    return _compatto(arg) if not arg or any(c.isspace() for c in arg) else arg
 
 
 def _controlla_posto(ordine: list[str], verbo: str, cid: str | None) -> None:
@@ -534,10 +562,10 @@ def _controlla_posto(ordine: list[str], verbo: str, cid: str | None) -> None:
     c = REGISTRO.get(id_comando(cid)) if cid else None
     dove = cid or verbo
     for o in ordine:
+        if verbo == "py" and o != "--data":  # code mode: --data si', --json e le altre no (regola 134)
+            raise e8(f"{o} does not apply to {dove}")
         if o in ("--json", "--data"):
             continue
-        if verbo == "py":
-            raise e8(f"{o} does not apply to {dove}")
         posti = DOVE[o]
         ok = verbo in posti or (verbo == "exec" and c is not None and c.read and "lettura" in posti)
         if o == "--fields" and ok and verbo == "exec" and (c is None or c.fields is None):
@@ -565,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Errore as exc:
         _errore(str(exc), exc.riga, exc.parametro, js)
-    except ErroreComando as exc:
+    except CommandError as exc:
         _errore(str(exc), None, exc.parametro, js)
     except _ScriptFallito:
         pass
@@ -576,6 +604,12 @@ def main(argv: list[str] | None = None) -> int:
 
 VERBI_FN = {"commands": v_commands, "describe": v_describe, "run": v_run, "inspect": v_inspect,
             "status": v_status, "events": v_events, "py": v_py}
+
+
+def errore_di_uso(cosa: str, js: bool) -> int:
+    """Un errore della riga di comando trovato prima di arrivare qui (--lang sbagliato): E8, uscita 1."""
+    _errore(str(e8(cosa)), None, None, js)
+    return 1
 
 
 def _errore(msg: str, riga, parametro, js: bool) -> None:

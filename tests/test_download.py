@@ -112,19 +112,19 @@ def test_command_downloads_only_on_commit(monkeypatch, tmp_path, cartella):
     progetto = tmp_path / "p"
     progetto.mkdir()
     ctx = carica(progetto)
-    res = esegui(ctx, "strumenti.scarica", {"strumenti": "gitleaks"})
+    res = esegui(ctx, "tools.download", {"strumenti": "gitleaks"})
     assert res["text"] == "scaricati strumenti gitleaks=v9.9.9" and download.find("gitleaks") is None
     commit(ctx)
     assert download.find("gitleaks") and not any(p.name.startswith(".") for p in cartella.glob("*"))
-    with pytest.raises(ErroreComando, match='strumenti: given "bandit", accepted: .*gitleaks'):
-        esegui(carica(progetto), "strumenti.scarica", {"strumenti": "bandit"})
+    with pytest.raises(ErroreComando, match='tools: given "bandit", accepted: .*gitleaks'):
+        esegui(carica(progetto), "tools.download", {"strumenti": "bandit"})
 
 
 def test_dry_run_leaves_nothing(monkeypatch, tmp_path, cartella, capsys):
     from tcv.comandi_cli import main
     FintoGitHub(monkeypatch, "gitleaks", "gitleaks_9.9.9_windows_x64.zip", _zip({"gitleaks.exe": b"MZ"}))
     (tmp_path / "p").mkdir()
-    assert main(["strumenti.scarica", "strumenti=gitleaks", "--dry-run", "--data", str(tmp_path / "p")]) == 0
+    assert main(["tools.download", "strumenti=gitleaks", "--dry-run", "--data", str(tmp_path / "p")]) == 0
     assert download.find("gitleaks") is None and list(cartella.glob("*")) == []
 
 

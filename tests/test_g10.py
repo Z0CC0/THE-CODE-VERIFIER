@@ -159,9 +159,9 @@ def test_regola_da_terminale(capsys):
     assert main(["regola", "--strumento", "gitleaks"]) == 0
     righe = capsys.readouterr().out.splitlines()
     assert righe and all(r.split("  ")[2] == "gitleaks" for r in righe)  # id corto, regola, strumento, titolo
-    assert main(["regole.read", "regola=B608"]) == 0
-    assert "anche: " in capsys.readouterr().out
-    assert main(["regole.list", "cerca=pickle"]) == 0
+    assert main(["rules.read", "regola=B608"]) == 0
+    assert "see_also: " in capsys.readouterr().out
+    assert main(["rules.list", "cerca=pickle"]) == 0
     assert "  B301  bandit  " in capsys.readouterr().out
 
 
@@ -228,10 +228,10 @@ def test_spiega(tmp_path, capsys):
                   "Perche' e' un problema", "Come correggerlo", "Esempio corretto", "tcv regola flow/external-to-sql"):
         assert parte in out, parte
     # una regola senza pagina: testo generico dalla categoria, senza inventare
-    assert main(["risultati.spiega", f"risultato={FP2[:8]}", "--data", str(d)]) == 0
+    assert main(["findings.explain", f"risultato={FP2[:8]}", "--data", str(d)]) == 0
     out = capsys.readouterr().out
     assert "un probabile difetto" in out and "tcv regola" not in out
-    assert main(["risultati.spiega", "risultato=zzzzzzzz", "--data", str(d)]) == 1
+    assert main(["findings.explain", "risultato=zzzzzzzz", "--data", str(d)]) == 1
 
 
 # ---------------------------------------------------------------- 73. confronto tra due versioni
@@ -278,8 +278,8 @@ def test_confronto_tra_due_tag_senza_toccare_il_progetto(tmp_path, capsys):
     assert {p.name for p in out.iterdir()} == {"confronto.html", "confronto.md", "confronto.json"}
     assert "Peggiorato" in (out / "confronto.md").read_text(encoding="utf-8")
     assert not (repo / "tcv-report").exists()
-    assert main(["scansioni.confronta", "prima=v9", "--data", str(repo)]) == 1
-    assert 'scansioni.confronta: prima: given "v9"' in capsys.readouterr().err
+    assert main(["scans.compare", "prima=v9", "--data", str(repo)]) == 1
+    assert 'scans.compare: before: given "v9"' in capsys.readouterr().err
 
 
 def test_confronto_tra_due_cartelle(tmp_path, capsys):
@@ -287,10 +287,10 @@ def test_confronto_tra_due_cartelle(tmp_path, capsys):
         (tmp_path / nome).mkdir()
         (tmp_path / nome / "m.py").write_text(codice, encoding="utf-8")
     (tmp_path / "prog").mkdir()
-    assert main(["scansioni.confronta", "prima=a", "dopo=b", "strumenti=bandit", "--data", str(tmp_path / "prog"),
+    assert main(["scans.compare", "prima=a", "dopo=b", "strumenti=bandit", "--data", str(tmp_path / "prog"),
                  "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "migliorato" in out and "nuovi=0" in out
+    assert "migliorato" in out and "new=0" in out
     assert not (tmp_path / "prog" / "tcv-report").exists()  # --dry-run non scrive
 
 
@@ -348,7 +348,7 @@ def test_cambia_famiglia_e_chat(tmp_path, capsys):
               _progetto(tmp_path, "THE-QUANT", [])]
     progetti.scrivi_elenco(elenco)
     assert main(["progetti", "cambia", "THE-QUANT", "--famiglia", "QUANT", "--chat", "THE QUANT WINDOWS"]) == 0
-    assert 'famiglia=QUANT chat="THE QUANT WINDOWS"' in capsys.readouterr().out
+    assert 'family=QUANT chat="THE QUANT WINDOWS"' in capsys.readouterr().out
     quant = next(p for p in progetti.carica()[0] if p["nome"] == "THE-QUANT")
     assert quant["famiglia"] == "QUANT" and quant["chat"] == "THE QUANT WINDOWS"
     assert main(["progetti", "famiglie"]) == 0
@@ -356,7 +356,7 @@ def test_cambia_famiglia_e_chat(tmp_path, capsys):
     assert out.startswith("ATLAS  70") and "QUANT" in out
     assert main(["progetti", "cambia", "THE-QUANT", "--famiglia", "auto"]) == 0
     assert "famiglia" not in next(p for p in progetti.carica()[0] if p["nome"] == "THE-QUANT")
-    assert main(["progetti.cambia", "progetto=THE-QUANT"]) == 1
+    assert main(["projects.change", "progetto=THE-QUANT"]) == 1
     assert "given nothing to change" in capsys.readouterr().err
 
 
@@ -472,7 +472,7 @@ def test_comando_notte(tmp_path, monkeypatch, capsys):
     progetti.scrivi_elenco(elenco)
     monkeypatch.setattr(progetti, "analizza", lambda pr, tutto=False: (None, "clone non riuscito", None)
                         if pr["nome"] == "due" else (None, None, "invariato dal ieri"))
-    assert main(["progetti.notte", "--dry-run"]) == 0
+    assert main(["projects.nightly", "--dry-run"]) == 0
     assert capsys.readouterr().out.startswith("giro nuovo: da verificare 2 (uno, due)")
     assert not automazione.file_giro().exists()
     assert main(["progetti", "notte"]) == 0
@@ -481,7 +481,7 @@ def test_comando_notte(tmp_path, monkeypatch, capsys):
     assert _dato(automazione.stato_giro())["finito"] and automazione.giorni_salvati()
     assert (progetti.cartella() / "cruscotto.html").is_file()
     assert "clone non riuscito" in (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")
-    assert main(["progetti.notte"]) == 0
+    assert main(["projects.nightly"]) == 0
     assert "giro gia' fatto" in capsys.readouterr().out
 
 
@@ -493,10 +493,10 @@ def test_pianifica_prova_non_cambia_niente(capsys):
     out = capsys.readouterr().out
     assert out.startswith("prova: alle 03:30 di ogni notte") and "schtasks /Create /TN" in out
     assert chiamate == [] and not automazione.file_attivita().exists() and not automazione.file_script_notte().exists()
-    assert main(["progetti.pianifica", "togli=true", "prova=true"]) == 0
+    assert main(["projects.schedule", "togli=true", "prova=true"]) == 0
     assert "schtasks /Delete /TN" in capsys.readouterr().out and chiamate == []
-    assert main(["progetti.pianifica", "ora=25:00", "prova=true"]) == 1
-    assert 'progetti.pianifica: ora: given "25:00", accepted: HH:MM' in capsys.readouterr().err
+    assert main(["projects.schedule", "ora=25:00", "prova=true"]) == 1
+    assert 'projects.schedule: time: given "25:00", accepted: HH:MM' in capsys.readouterr().err
 
 
 def test_attivita_usa_le_cartelle_vere(tmp_path, monkeypatch):
@@ -520,7 +520,12 @@ def test_schtasks_vero_vietato_nei_collaudi():
 def test_pianifica_con_schtasks_finto(capsys):
     chiamate: list = []
     automazione._SCHTASKS = _registra(chiamate, 0, "OPERAZIONE RIUSCITA")
-    assert main(["progetti.pianifica", "ora=02:15"]) == 0
+    # --dry-run: l'attivita' sta fuori da TCV, il testo dice cosa farebbe e schtasks non parte
+    assert main(["projects.schedule", "time=02:15", "--dry-run"]) == 0
+    assert capsys.readouterr().out.startswith("pianificherebbe l'attivita'") and chiamate == []
+    assert main(["projects.schedule", "remove=true", "--dry-run"]) == 0
+    assert capsys.readouterr().out.startswith("toglierebbe l'attivita'") and chiamate == []
+    assert main(["projects.schedule", "ora=02:15"]) == 0
     assert "pianificata attivita'" in capsys.readouterr().out
     xml = automazione.file_attivita()
     assert chiamate == [["schtasks", "/Create", "/TN", automazione.NOME_ATTIVITA, "/XML", str(xml), "/F"]]
@@ -553,12 +558,12 @@ def _tutti_i_file(*cartelle: Path) -> str:
 def test_telegram_configurazione_senza_mostrare_il_token(tmp_path, capsys):
     assert main(["notifiche"]) == 0
     assert "telegram: non configurata" in capsys.readouterr().out
-    assert main(["notifiche.cambia", "token=sbagliato-segreto", "chat=123"]) == 1
+    assert main(["notifications.change", "token=sbagliato-segreto", "chat=123"]) == 1
     err = capsys.readouterr().err
     assert "sbagliato-segreto" not in err and "not shown" in err
     assert main(["notifiche", "telegram", "--chat", "123456", "--token", TOKEN]) == 0
-    assert main(["notifiche.read"]) == 0
-    assert main(["notifiche.read", "--json"]) == 0
+    assert main(["notifications.read"]) == 0
+    assert main(["notifications.read", "--json"]) == 0
     assert main(["events"]) == 0
     out = capsys.readouterr().out
     assert TOKEN not in out and "telegram: configurata" in out and "chat: 123456" in out
@@ -569,7 +574,9 @@ def test_telegram_configurazione_senza_mostrare_il_token(tmp_path, capsys):
     # prova: finta; con --dry-run non parte niente
     inviati: list = []
     automazione._INVIA = _ricorda(inviati)
-    assert main(["notifiche.prova", "--dry-run"]) == 0 and inviati == []
+    capsys.readouterr()
+    assert main(["notifications.test", "--dry-run"]) == 0 and inviati == []
+    assert capsys.readouterr().out.startswith("manderebbe un messaggio di prova alla chat 123456 (--dry-run")
     assert main(["notifiche", "prova"]) == 0 and len(inviati) == 1
     assert main(["notifiche", "spegni"]) == 0
     assert main(["notifiche", "prova"]) == 0
@@ -651,7 +658,7 @@ def test_rapporti_per_le_chat(tmp_path, capsys):
     assert main(["progetti", "rapporti"]) == 0
     out = capsys.readouterr().out
     assert "THE-QUANT  THE QUANT WINDOWS" in out and "THE-PC" not in out
-    assert main(["progetti.rapporti", "--json"]) == 0
+    assert main(["projects.reports", "--json"]) == 0
     voci = json.loads(capsys.readouterr().out)["data"]
     assert voci[0]["chat"] == "THE QUANT WINDOWS" and voci[0]["file"].endswith(".md")
 
@@ -661,6 +668,6 @@ def test_verifica_dei_progetti_aggiorna_istantanea_e_rapporti(tmp_path, monkeypa
     progetti.scrivi_elenco(elenco)
     monkeypatch.setattr(progetti, "analizza", lambda pr, tutto=False: (None, "rete assente", None))
     assert main(["progetti", "verifica"]) == 0
-    assert "errori=1" in capsys.readouterr().out
+    assert "errors=1" in capsys.readouterr().out
     assert automazione.giorni_salvati() and (progetti.cartella() / "cruscotto.html").is_file()
     assert (automazione.cartella_rapporti() / "indice.json").is_file()

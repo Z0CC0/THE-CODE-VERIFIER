@@ -4,7 +4,7 @@ Lo strumento cambia il codice a piccoli passi (un `<` che diventa `<=`, un `+` c
 che diventa `return None`) e per ogni cambio fa girare i collaudi. Se passano lo stesso, la mutazione
 "sopravvive": quella riga potrebbe essere sbagliata e nessun collaudo se ne accorgerebbe. E' il modo piu' diretto
 di misurare quanto valgono i collaudi, ma e' lento (i collaudi girano centinaia di volte) ed esegue il codice del
-progetto: spento di default, mai con --untrusted. Si accende con `--only mutazioni` (o `strumenti=mutazioni`) o
+progetto: spento di default, mai con --untrusted. Si accende con `--only mutazioni` (o `tools=mutazioni`) o
 con `[mutation] enabled = true`.
 
 Lavora su una copia del progetto nella cartella provvisoria di TCV: mutmut e Stryker scrivono i file mutati e i

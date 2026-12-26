@@ -54,7 +54,7 @@ def test_preferences_change_scrive_e_vale_subito(tmp_path):
     r = esegui(carica(tmp_path), "preferences.read", {})
     assert r["data"] == {"language": "en", "in_use": "en", "source": "preference", "system": "it",
                          "expert": False, "file": str(file)}
-    assert r["text"].startswith("chosen language: en; in use: en (from preference)")
+    assert r["text"].startswith("chosen language: en; in use: en (from the saved preference)")
     assert r["text"].endswith("; expert view: no")
 
 

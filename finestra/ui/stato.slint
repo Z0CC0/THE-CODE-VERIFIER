@@ -2,7 +2,7 @@
 // L'interfaccia non decide niente da sola: ogni dato arriva da un comando di tcv, e ogni bottone
 // chiede al Rust di lanciarne uno (la tabella dei bottoni e' in `src/bottoni.rs`).
 
-/// Un progetto seguito, come lo danno `progetti.list` e `progetti.read`.
+/// Un progetto seguito, come lo danno `projects.list` e `projects.read`.
 export struct Progetto {
     id: string,
     nome: string,
@@ -51,7 +51,7 @@ export global Stato {
     callback rileggi();
     // i report di un progetto (id): pdf, txt, html o cartella; se il pdf o il txt mancano, prima report.write
     callback apri-documento(string, string);
-    // il riepilogo di tutti i progetti: pdf, txt o cartella; se manca, prima progetti.cruscotto
+    // il riepilogo di tutti i progetti: pdf, txt o cartella; se manca, prima projects.dashboard
     callback apri-riepilogo(string);
     in property <bool> riepilogo-pdf;          // c'e' gia' riepilogo.pdf
     // cosa fare adesso (al massimo tre passi, nella vista esperta)
@@ -123,7 +123,7 @@ export global StatoVerifica {
 export struct Risultato {
     id: string,
     nome: string,
-    titolo: string,         // il problema in parole semplici (title di risultati.list)
+    titolo: string,         // il problema in parole semplici (title di findings.list)
     dove: string,           // file:riga
     regola: string,         // strumento/regola (vista esperta)
     gravita: string,
@@ -174,7 +174,7 @@ export global StatoRisultati {
     callback giudica(string);
     in-out property <bool> chiede-togli;
     callback togli();
-    // la spiegazione a parole (risultati.spiega): cos'e', perche' e' un problema, come si corregge
+    // la spiegazione a parole (findings.explain): cos'e', perche' e' un problema, come si corregge
     in property <bool> s-c-e;
     in property <string> s-titolo;
     in property <string> s-cosa;
@@ -185,7 +185,7 @@ export global StatoRisultati {
     callback chiedi(string);                  // il prompt per Claude su questo risultato: explain, fix_one, review
 }
 
-/// Una correzione proposta da `correzioni.list`.
+/// Una correzione proposta da `fixes.list`.
 export struct Correzione { id: string, dove: string, regola: string, prima: string, dopo: string, scelta: bool }
 
 export global StatoCorrezioni {

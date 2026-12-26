@@ -17,7 +17,7 @@ legale. Se il programma resta solo tuo e non lo dai a nessuno, non ci sono obbli
 """
 correggi = """
 Se il programma non si distribuisce, nascondere il risultato con una soppressione motivata (tcv
-soppressioni.aggiungi). Altrimenti sostituire il pacchetto con uno a licenza permissiva (MIT, BSD, Apache), o
+suppressions.add). Altrimenti sostituire il pacchetto con uno a licenza permissiva (MIT, BSD, Apache), o
 accettare di pubblicare il programma con licenza GPL.
 """
 titolo_en = "Dependency with a GPL licence"
@@ -32,7 +32,7 @@ yours alone and you give it to nobody, there are no obligations.
 """
 correggi_en = """
 If the program is not distributed, hide the finding with a suppression that gives the reason (tcv
-soppressioni.aggiungi). Otherwise replace the package with one under a permissive licence (MIT, BSD, Apache), or
+suppressions.add). Otherwise replace the package with one under a permissive licence (MIT, BSD, Apache), or
 accept publishing the program under the GPL.
 """
 
@@ -111,7 +111,7 @@ resi disponibili con licenza MPL.
 """
 correggi = """
 Usare la libreria cosi' com'e', o pubblicare le modifiche ai suoi file, e citarne licenza e autori. Se va bene
-cosi', nascondere il risultato con una soppressione motivata (tcv soppressioni.aggiungi).
+cosi', nascondere il risultato con una soppressione motivata (tcv suppressions.add).
 """
 titolo_en = "Dependency with an MPL licence"
 significa_en = """
@@ -125,7 +125,7 @@ under the MPL.
 """
 correggi_en = """
 Use the library as it is, or publish the changes to its files, and credit its licence and authors. If that is fine,
-hide the finding with a suppression that gives the reason (tcv soppressioni.aggiungi).
+hide the finding with a suppression that gives the reason (tcv suppressions.add).
 """
 
 [license-epl]

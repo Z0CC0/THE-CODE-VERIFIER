@@ -15,7 +15,7 @@ def test_scan_then_compare_with_previous(project, capsys):
     (project / "requirements.txt").write_text("pandas\nnumpy==1.26.4\nflask\n", encoding="utf-8")
     assert main(["verifica", str(project), "--no-installa"]) == 0
     out = capsys.readouterr().out
-    assert "Rispetto alla verifica precedente: 1 nuovi" in out
+    assert "Rispetto alla verifica precedente: 1 nuovo" in out
     assert len((project / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()) == 2
 
 
@@ -52,6 +52,6 @@ def test_claude_step_applies_verdicts(project, monkeypatch, capsys):
 
 def test_command_for_an_ai(project, capsys):
     from tcv.comandi_cli import main as comandi
-    assert comandi(["scansioni.verifica", "--data", str(project)]) == 0
+    assert comandi(["scans.verify", "--data", str(project)]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("verificato ") and "sicurezza=" in out and "da_guardare:" in out
+    assert out.startswith("verificato ") and "security=" in out and "to_look_at:" in out

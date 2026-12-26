@@ -27,7 +27,7 @@ scritto come codice, tra apici inversi: lychee non lo controlla.
 
 Alcuni siti rifiutano le richieste automatiche (stato 403 o 429) o vogliono un login, mentre dal browser
 funzionano. In quel caso, o se il sito era fermo solo per un momento, il risultato e' un falso allarme:
-soppressione motivata (tcv soppressioni.aggiungi).
+soppressione motivata (tcv suppressions.add).
 """
 titolo_en = "Link to the internet that does not work"
 significa_en = """
@@ -45,7 +45,7 @@ Open the link by hand. If the page has moved, put in the new address; if it is g
 web.archive.org) or remove the link. An example address that must not be opened should be written as code, in
 backticks: lychee does not check it. Some sites refuse automated requests (status 403 or 429) or require a login,
 while they work from the browser. In that case, or if the site was only down for a moment, the finding is a false
-alarm: add a suppression with the reason (tcv soppressioni.aggiungi).
+alarm: add a suppression with the reason (tcv suppressions.add).
 """
 linguaggio = "testo"
 sbagliato = '''
@@ -164,7 +164,7 @@ correggi = """
 Leggere l'errore di lychee nel messaggio e aprire il link a mano. Per una cartella, linkare direttamente il file
 da mostrare (cartella/README.md) oppure aggiungere il file indice che lychee.toml chiede. Se il link funziona
 davvero (si apre su GitHub e sul computer) ed e' lychee a non capirlo, soppressione motivata (tcv
-soppressioni.aggiungi).
+suppressions.add).
 """
 titolo_en = "Local link that lychee cannot check"
 significa_en = """
@@ -181,7 +181,7 @@ correggi_en = """
 Read lychee's error in the message and open the link by hand. For a folder, link directly to the file to show
 (folder/README.md) or add the index file that lychee.toml asks for. If the link really works (it opens on GitHub
 and on the computer) and it is lychee that does not understand it, add a suppression with the reason (tcv
-soppressioni.aggiungi).
+suppressions.add).
 """
 linguaggio = "testo"
 sbagliato = '''

@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tcv.dedup import CONTROLLI_TIPI, famiglia_tipo
-from tcv.lingua import tr
+from tcv.lingua import N_, lingua, tr_in
 
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status
 
@@ -70,15 +70,16 @@ class Scores:
         }
 
 
-def formula() -> str:
-    """Come si calcola il punteggio, nella lingua in uso (i report gia' scritti la ricalcolano qui)."""
-    return tr("100 / (1 + W/20), W = somma dei pesi dei risultati attivi "
-                 "(critical 25, high 10, medium 3, low 0.5, info 0); quelli nei collaudi non contano, "
-                 "salvo segreti e dipendenze (lo stesso per esempi, documentazione e codice morto); un difetto di "
-                 "sicurezza in un file che risponde alla rete pesa 1,5 volte, in uno script di sviluppo la meta'; "
-                 "nei probabili difetti una regola pesa al massimo come i "
-                 "suoi {cap} risultati peggiori; gli avvisi della stessa versione di un pacchetto "
-                 "pesano come il piu' grave piu' un decimo degli altri (al massimo il doppio)", cap=SAME_RULE_CAP)
+def formula(codice: str | None = None) -> str:
+    """Come si calcola il punteggio, nella lingua in uso o in `codice` (il report la salva nelle due lingue)."""
+    testo = N_("100 / (1 + W/20), W = somma dei pesi dei risultati attivi "
+               "(critical 25, high 10, medium 3, low 0.5, info 0); quelli nei collaudi non contano, "
+               "salvo segreti e dipendenze (lo stesso per esempi, documentazione e codice morto); un difetto di "
+               "sicurezza in un file che risponde alla rete pesa 1,5 volte, in uno script di sviluppo la meta'; "
+               "nei probabili difetti una regola pesa al massimo come i "
+               "suoi {cap} risultati peggiori; gli avvisi della stessa versione di un pacchetto "
+               "pesano come il piu' grave piu' un decimo degli altri (al massimo il doppio)")
+    return tr_in(codice or lingua(), testo, cap=SAME_RULE_CAP)
 
 
 def _score(weight: float) -> int:

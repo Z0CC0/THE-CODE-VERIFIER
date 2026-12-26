@@ -329,3 +329,51 @@ def test_73_niente_italiano_in_inglese(dati, capsys):
                             "scade_sla": None, "esempio": False}) == {
         "dead_code": False, "exposure": None, "trust": "alta", "first_seen": None, "sla_due": None,
         "in_example": False}
+
+
+# 74. il report riletto nell'altra lingua: limiti, formula del punteggio e dettagli degli strumenti
+def _report_74(root):
+    from tcv import scoring
+    limiti = ["L'analisi statica non trova errori di logica (es. ordini rifiutati, calcoli sbagliati): servono test che "
+              "eseguono il programma.", "Il punteggio e' indicativo e dipende dagli strumenti effettivamente eseguiti."]
+    return {"schema": 1, "tool": "THE CODE VERIFIER", "version": "0", "started": "2026-12-26T09:00:00+00:00",
+            "platform": "test", "root": str(root),
+            "project": {"files": 1, "languages": {"python": 1}, "stack": {}, "git_repo": False, "config": None},
+            "scores": {"security": 100, "quality": 100, "security_weight": 0.0, "quality_weight": 0.0,
+                       "formula": scoring.formula()},  # in italiano
+            "baseline": None, "coverage_gaps": [], "warnings": [],
+            "tools": [{"name": "ruff", "state": "ok", "detail": "regole: F,E9 e 45 regole di difetti", "findings": 0,
+                       "duration_s": 0.1, "version": "1"},
+                      {"name": "lychee", "state": "ok", "findings": 0, "duration_s": 0.1, "version": "1",
+                       "detail": "3 file Markdown; solo link locali e ancore, senza rete"}],
+            "summary": {"active": 0, "suppressed": 0, "reviews_applied": 0, "pending_review": 0, "cache_hits": 0},
+            "findings": [], "limits": limiti}
+
+
+def test_74_report_riletto_in_inglese(tmp_path):
+    from tcv import lingua
+    from tcv.engine import ScanResult
+    from tcv.report import render_html
+    limiti_en = ["Static analysis does not find logic errors (e.g. rejected orders, wrong calculations): you need "
+                 "tests that run the program.", "The score is indicative and depends on the tools that actually ran."]
+    dettagli_en = ["rules: F,E9 and 45 defect rules", "3 Markdown files; local links and anchors only, no network"]
+    # una scansione nuova (in italiano) salva i testi di TCV nelle due lingue
+    nuova = ScanResult.from_report(_report_74(tmp_path))
+    nuova.saved = None
+    dati = json.loads(json.dumps(nuova.to_dict()))
+    en = dati["by_language"]["en"]
+    assert en["limits"] == limiti_en and en["formula"].startswith("100 / (1 + W/20), W = sum of the weights")
+    assert list(en["tools"].values()) == dettagli_en
+    assert dati["by_language"]["it"]["tools"]["ruff"] == "regole: F,E9 e 45 regole di difetti"
+    # riletta in inglese: tutto in inglese, anche nel report HTML
+    lingua.imposta("en")
+    for report in (dati, _report_74(tmp_path)):  # dalla 1.1.6 con by_language, e uno di prima (dal catalogo)
+        r = ScanResult.from_report(report)
+        d = r.to_dict()
+        assert d["limits"] == limiti_en, d["limits"]
+        assert d["scores"]["formula"].startswith("100 / (1 + W/20), W = sum of the weights")
+        assert [t["detail"] for t in d["tools"]] == [x.detail for x in r.runs] == dettagli_en
+        html = render_html(r)
+        assert "W = sum of the weights" in html and "somma dei pesi" not in html and "regole di difetti" not in html
+    lingua.imposta(None)
+    assert ScanResult.from_report(dati).to_dict()["scores"]["formula"].startswith("100 / (1 + W/20), W = somma")

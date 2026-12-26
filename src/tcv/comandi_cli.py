@@ -414,7 +414,7 @@ def v_inspect(opz, args, js):
     if isinstance(valore, list):
         if chiesti is not None:
             if valore and not all(isinstance(v, dict) for v in valore):
-                raise e8(tr("--fields does not apply to inspect di una lista di valori semplici"))
+                raise e8("--fields does not apply to inspect (" + tr("qui c'e' una lista di valori semplici") + ")")
             if valore:
                 ordine = list(valore[0])
                 chiave = "id" if "id" in ordine else ordine[0]
@@ -423,7 +423,7 @@ def v_inspect(opz, args, js):
         limite = 0 if opz.get("--full") else (LIMITE if limite is None else limite)
         valore, nota = _taglia(valore, limite)
     elif chiesti is not None:
-        raise e8(tr("--fields does not apply to inspect di un valore che non e' una lista"))
+        raise e8("--fields does not apply to inspect (" + tr("qui c'e' un valore che non e' una lista") + ")")
     _stampa(valore, js)
     if nota:
         print(nota, file=sys.stderr)

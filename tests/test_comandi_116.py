@@ -289,3 +289,22 @@ def test_75_scans_api_parametro_giusto_in_inglese(dati, capsys, parametri, attes
     assert main(["--lang", "en", "scans.api", *parametri, "--data", str(dati), "--json"]) == 1
     err = json.loads(_io(capsys)[1])
     assert err["error"].startswith(atteso) and err["param"] == atteso.split(": ")[1], err
+
+
+# 78. niente inglese nell'uscita italiana (fuori dalle parti fisse della guida), niente italiano in quella inglese
+def test_78_testi_nella_lingua_giusta(dati, capsys):
+    from tcv.cli import main
+    assert main(["report.write", "formats=docx", "--data", str(dati)]) == 1
+    assert _io(capsys)[1].strip() == ('report.write: formats: given "docx", accepted: txt, pdf o txt,pdf '
+                                      '(separati da virgola)')
+    assert main(["--lang", "en", "report.write", "formats=docx", "--data", str(dati)]) == 1
+    assert "accepted: txt, pdf or txt,pdf (separated by commas)" in _io(capsys)[1]
+    assert main(["settings.change", 'exclude=["vendor/"]', "--data", str(dati)]) == 0
+    _io(capsys)
+    assert main(["inspect", "settings.exclude", "--fields", "id", "--data", str(dati)]) == 1
+    assert _io(capsys)[1].startswith("tcv: --fields does not apply to inspect (qui c'e' una lista di valori semplici)")
+    assert main(["--lang", "en", "inspect", "settings.fail_on", "--fields", "id", "--data", str(dati)]) == 1
+    assert _io(capsys)[1].startswith("tcv: --fields does not apply to inspect (here there is a value that is not a "
+                                     "list); usage: ")
+    assert main(["preferences.read", "--data", str(dati)]) == 0
+    assert "(da nessuna scelta, quella del sistema)" in _io(capsys)[0]

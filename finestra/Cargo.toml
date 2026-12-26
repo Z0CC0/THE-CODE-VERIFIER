@@ -17,6 +17,12 @@ png = "0.17"
 serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
+# I tcv lanciati dalla finestra legati a lei (Job Object di Windows): si chiudono con la finestra, e FERMA o il tempo
+# massimo li fermano con tutti i programmi che hanno lanciato. La stessa windows-sys che Slint usa gia' (nessun
+# pacchetto in piu').
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
 [build-dependencies]
 slint-build = "1.19"
 winresource = "0.1"

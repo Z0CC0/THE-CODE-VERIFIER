@@ -158,3 +158,26 @@ def test_jscpd_vero_salta_i_dati(tmp_path):
     lavoro.mkdir()
     out, _ = Jscpd().scan(exe, build_context(tmp_path), Config(), lavoro)
     assert out and {f.path.rsplit(".", 1)[-1] for f in out} == {"py"}
+
+
+# --- 46: collaudi con nomi composti o in italiano -----------------------------------------------------------------
+
+def test_collaudi_riconosciuti_con_regole_strette():
+    from tcv.context import ProjectContext
+    collaudi = ["atlas-test/run-all.sh", "atlas-test/generated/opus.it/F_codice.txt", "pkg/integration_tests/a.py",
+                "web/e2e.test/login.js", "engine/collaudo.py", "engine/collaudo_campo.py", "engine/collaudi_rete.py",
+                "engine/campo_collaudo.py", "moduli/Rete.Tests.ps1", "collaudi/x.py"]
+    programma = ["engine/mt5/tester.py", "engine/bench.py", "contest/main.py", "latest/a.py", "pytest_plugin/a.py",
+                 "engine/collaudatore.py", "engine/ricollaudo.py", "src/test-utils/a.js", "atlas-test.py",
+                 "native/test-memoria.ps1", "src/attestato.py"]
+    assert [p for p in collaudi if not ProjectContext.is_test_path(p)] == []
+    assert [p for p in programma if ProjectContext.is_test_path(p)] == []
+
+
+def test_collaudi_composti_non_contano_nella_scansione(tmp_path):
+    from tcv.engine import scan
+    for rel in ("atlas-test/prova.cs", "app/main.cs"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("class A { void F() { var h = MD5.Create(); } }\n", encoding="utf-8")
+    r = scan(tmp_path, only=["csharp"])
+    assert sorted((f.path, f.in_test) for f in r.findings) == [("app/main.cs", False), ("atlas-test/prova.cs", True)]

@@ -10,6 +10,20 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.5] - 2026-12-26
+
+### In breve
+
+TCV veloce mentre si lavora: la cache funziona davvero, un file si controlla in pochi secondi invece di 20, e un hook (da installare solo se lo si chiede) fa controllare a TCV ogni file che Claude Code modifica, rimandandogli subito le falle nuove.
+
+- **Cache che serve davvero**: `.tcv-history.jsonl`, `.tcv-reviews.json` e `events.jsonl` sono file di stato di TCV e non cambiano piu' l'impronta del progetto (prima ogni scansione aggiungeva una riga allo storico e la cache non veniva mai usata). Su THE-QUANT la seconda scansione completa passa da 125 a 37 secondi, con gli stessi risultati.
+- **Pochi file, poco lavoro**: con `--files` e `--changed` bandit, ruff, opengrep/semgrep, gitleaks, ESLint, cppcheck e PSScriptAnalyzer ricevono solo i file indicati; flow guarda quei file e i loro vicini; mypy, pyright, tsc, vulture, jscpd, pysa e guida (che hanno senso sul progetto intero) si saltano dicendolo, salvo `--only` o `[gate] require`. Nelle parziali gitleaks guarda i file di adesso (e con `--changed RIF` i commit da RIF), la storia intera resta della scansione completa. Su THE-QUANT un file con gli strumenti veloci passa da 17-25 a 5-6 secondi, `--changed` con un file da 34-40 a 6-9 secondi e da 2 a 0,6 GB di memoria.
+- **clippy e mypy non ripartono da zero**: ogni progetto ha le sue cartelle di lavoro nella cache di TCV (2 GB al massimo per clippy, 512 MB per mypy, le piu' vecchie si cancellano); la seconda passata di clippy su THE-QUANT passa da 123 a 12 secondi e da 3,6 a 0,2 GB. `tcv dottore` dice quanto occupano, `tcv dottore --svuota-cache` le cancella.
+- **Hook per Claude Code**: `tcv claude hook install <progetto>` (o `--scope user` per tutti i progetti) aggiunge alle impostazioni di Claude Code tre controlli. Dopo ogni modifica di un file TCV lo controlla con gli strumenti veloci e rimanda a Claude solo le falle nuove (mai due volte), cosi' le corregge subito; alla fine del lavoro ricontrolla i file della sessione e segnala una volta le falle di sicurezza gravi rimaste. Non blocca mai Claude per un errore di TCV, ha un tetto di tempo, unisce le impostazioni senza toccare il resto; `uninstall` e `status`.
+- **Estensione VS Code**: al salvataggio controlla solo il file salvato con gli strumenti veloci (la verifica completa resta un comando) e trova TCV anche quando si usa da `tcv.cmd`, con il Python del suo `.venv`.
+- **Piccole cose**: `--watch` suggerisce `tcv regola <id>`, che funziona; la skill avvisa che una verifica completa supera i 2 minuti del terminale di Claude; `events.jsonl`, `tcv-report/` e le impostazioni locali di Claude finiscono in `.git/info/exclude`; messaggi di `hook install` e `hook uninstall` chiari; negli esempi di GitHub Actions TCV a una versione e il checkout a uno SHA, mai `@main`.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (1568 verdi).
+
 ## [1.1.4] - 2026-12-26
 
 ### In breve

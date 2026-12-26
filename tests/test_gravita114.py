@@ -609,3 +609,19 @@ def test_60_con_bandit_vero(tmp_path):
     triage(b604, build_context(root), Config())
     soppressi = {f.line for f in b604 if f.status.value == "suppressed"}
     assert soppressi and soppressi <= {7, 12}
+
+
+# ---------------------------------------------------------------- 63. B904 e F541: stile, non difetti
+def test_63_b904_e_f541_sono_stile(tmp_path):
+    import json as _json
+    from tcv.tools.ruff import parse
+    ctx = build_context(_progetto(tmp_path, {"a.py": "x = 1\n"}))
+    righe = [{"code": c, "message": m, "filename": str(tmp_path / "a.py"), "location": {"row": 1}}
+             for c, m in (("B904", "Within an `except` clause, raise exceptions with `raise ... from err`"),
+                          ("F541", "f-string without any placeholders"),
+                          ("B006", "Do not use mutable data structures for argument defaults"))]
+    b904, f541, b006 = parse(_json.dumps(righe), ctx)
+    for f in (b904, f541):
+        assert f.severity is Severity.INFO and f.category is Category.QUALITY
+    assert "traceback" in b904.message and "raise ... from err" in b904.message
+    assert b006.severity is Severity.LOW and b006.category is Category.BUG

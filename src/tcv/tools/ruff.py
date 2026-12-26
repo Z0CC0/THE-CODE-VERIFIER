@@ -138,6 +138,14 @@ _BUG_SEVERITY = {
 }
 
 
+# Regole di B e F che segnalano lo stile, non un difetto: restano nel report a info, categoria qualita'.
+STILE = {
+    "B904": M_("raise dentro un except senza `from`: l'errore di partenza non si perde, resta nel traceback come "
+               "\"durante la gestione di...\"; con `raise ... from e` (o `from None`) si dice se e' la causa"),
+    "F541": M_("f-string senza segnaposto: il testo e' giusto, la f davanti non serve"),
+}
+
+
 def _severity(code: str) -> Severity:
     for prefix in sorted(_BUG_SEVERITY, key=len, reverse=True):
         if code.startswith(prefix):
@@ -203,13 +211,13 @@ def parse(stdout: str, ctx: ProjectContext) -> list[Finding]:
     for r in data:
         code = r.get("code") or "syntax-error"
         msg = r.get("message", "")
-        spiega = _spiegazione(code)
+        spiega = STILE.get(code) or _spiegazione(code)
         out.append(Finding(
             tool="ruff",
             rule_id=code,
             message=M_("{spiegazione} ({msg})", spiegazione=spiega, msg=msg) if spiega else msg,
-            severity=_severity(code),
-            category=Category.BUG,
+            severity=Severity.INFO if code in STILE else _severity(code),
+            category=Category.QUALITY if code in STILE else Category.BUG,
             path=ctx.rel(r.get("filename")),
             line=(r.get("location") or {}).get("row"),
         ))

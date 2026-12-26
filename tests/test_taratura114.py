@@ -205,3 +205,72 @@ def test_cfg_non_si_chiede_al_dotnet_solo_il():
     assert analizza("lib/Gestito.dll", solo_il) == []
     [f] = analizza("lib/Misto.dll", misto)  # C++/CLI: ha codice macchina, CFG conta
     assert f.rule_id == "binario-protezioni" and f.message.endswith("protezioni spente: CFG")
+
+
+# --- 50: versione recente, una voce per release (non per variante di piattaforma) e «1 giorno fa» ----------------
+
+def _recenti(nomi: list[tuple[str, str]], path: str = "vscode/package-lock.json") -> list:
+    from datetime import datetime, timedelta, timezone
+    from tcv.deps import Dependency
+    from tcv.tools.dependencies import _aggiungi_da_depsdev, unisci_piattaforme
+    adesso = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    out: list = []
+    for nome, versione in nomi:
+        info = {"published": (adesso - timedelta(days=6, hours=2)).isoformat()}
+        _aggiungi_da_depsdev(Dependency(nome, versione, "npm", path), info, adesso, False, out)
+    return unisci_piattaforme(out)
+
+
+def test_versione_recente_una_voce_per_release():
+    piattaforme = ["win32-x64", "win32-arm64", "linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "aix-ppc64",
+                   "linux-loong64", "linux-s390x", "freebsd-x64"]
+    nomi = ([("typescript", "7.1.2")] + [(f"@typescript/typescript-{p}", "7.1.2") for p in piattaforme]
+            + [(f"@esbuild/{p}", "0.25.1") for p in piattaforme[:4]]
+            + [("is-windows", "1.0.2"), ("@img/sharp-win32-x64", "0.34.0"), ("marked", "18.4.4")])
+    out = _recenti(nomi)
+    assert [(f.package, f.version) for f in out] == [
+        ("typescript", "7.1.2"), ("@esbuild/linux-arm64", "0.25.1"), ("is-windows", "1.0.2"),
+        ("@img/sharp-win32-x64", "0.34.0"), ("marked", "18.4.4")]
+    ts = out[0]
+    assert ts.message.startswith("typescript 7.1.2 e' stata pubblicata 6 giorni fa")
+    assert "(10)" in ts.notes[-1] and "@typescript/typescript-win32-x64" in ts.notes[-1]
+    assert "(3)" in out[1].notes[-1] and "@esbuild/win32-x64" in out[1].notes[-1]
+    assert not out[2].notes and not out[3].notes  # una variante da sola resta com'e'
+
+
+def test_versione_recente_stessa_radice_in_altri_file_o_versioni_resta_divisa():
+    out = _recenti([("@esbuild/win32-x64", "0.25.1"), ("@esbuild/linux-x64", "0.24.0")])
+    assert len(out) == 2
+    out = _recenti([("esbuild", "0.25.1")], "a/package-lock.json") + _recenti([("@esbuild/win32-x64", "0.25.1")],
+                                                                              "b/package-lock.json")
+    assert len(out) == 2
+
+
+def test_versione_recente_singolare_e_meno_di_un_giorno():
+    from datetime import datetime, timedelta, timezone
+    from tcv.deps import Dependency
+    from tcv.tools.dependencies import _aggiungi_da_depsdev
+    adesso = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    testi = []
+    for ore in (30, 5):
+        out: list = []
+        _aggiungi_da_depsdev(Dependency("axios", "1.23.0", "npm", "package-lock.json"),
+                             {"published": (adesso - timedelta(hours=ore)).isoformat()}, adesso, False, out)
+        testi.append((out[0].message, out[0].message_en))
+    assert testi[0][0].startswith("axios 1.23.0 e' stata pubblicata 1 giorno fa:")
+    assert testi[0][1].startswith("axios 1.23.0 was published 1 day ago:")
+    assert testi[1][0].startswith("axios 1.23.0 e' stata pubblicata meno di un giorno fa:")
+    assert testi[1][1].startswith("axios 1.23.0 was published less than a day ago:")
+
+
+def test_controllo_dipendenze_singolare(monkeypatch):
+    from tcv import controllo
+    r = {"ecosistema": "npm", "pacchetto": "axios", "versione": "1.23.0", "verdetto": "attenzione", "motivi": [],
+         "eta_giorni": 1, "scorecard": None, "repository": None, "note": []}
+    assert "(uscita 1 giorno fa)" in controllo.testo(r)
+    assert "(uscita meno di un giorno fa)" in controllo.testo({**r, "eta_giorni": 0})
+    motivi: list = []
+    adesso = __import__("datetime").datetime.now(__import__("datetime").UTC)
+    monkeypatch.setattr(controllo, "_giorni", lambda _v: 1)
+    controllo._motivi_versione({"published": adesso.isoformat()}, [], motivi)
+    assert motivi[0].startswith("versione uscita 1 giorno fa: i pacchetti compromessi")

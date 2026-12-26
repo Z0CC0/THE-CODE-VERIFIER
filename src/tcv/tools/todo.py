@@ -108,8 +108,8 @@ class Todo(Tool):
                     continue
                 giorno = datetime.fromtimestamp(quando, UTC).date().isoformat()
                 cosa = f": {dopo[:160]}" if dopo else ""
-                if giorni == 1:  # l'italiano resta com'era anche al singolare; l'inglese lo distingue
-                    msg = M_("{marcatore} di 1 giorni fa ({giorno}){cosa}: un lavoro lasciato a meta' che forse "
+                if giorni == 1:
+                    msg = M_("{marcatore} di 1 giorno fa ({giorno}){cosa}: un lavoro lasciato a meta' che forse "
                              "nessuno ricorda piu'; farlo, o togliere il commento se non serve",
                              marcatore=marcatore, giorno=giorno, cosa=cosa)
                 else:

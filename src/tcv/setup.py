@@ -176,8 +176,8 @@ def consiglio(nome: str, altro: str) -> str:
 
 def come_installare(nomi: list[str]) -> tuple[list[str], dict[str, str]]:
     """Dei nomi dati (strumenti mancanti): quelli che `tcv setup` installa da solo su questo computer, e per
-    gli altri come si fa a mano (SwiftLint su Windows vuole la toolchain di Swift). I nomi gia' installati o
-    che qui non hanno senso (pysa su Windows) non compaiono."""
+    gli altri come si fa a mano (clippy vuole Rust). I nomi gia' installati o che qui non hanno senso (pysa su
+    Windows) non compaiono."""
     passi = {s.tool: s for s in plan(nomi)} if nomi else {}
     auto, mano = [], {}
     for n in nomi:
@@ -296,9 +296,98 @@ def esito(testo: str) -> str:
     return testo
 
 
-# ------------------------------------------------------------------ tcv setup
+# ------------------------------------------------------------------ quanto si scarica
+# MB da scaricare. Per i programmi scaricati da TCV (o da winget e brew, che prendono gli stessi): la release di
+# dicembre 2026, per Windows x64, Linux x64 e macOS arm64 (None: non c'e' per quel sistema). Per pip e npm una
+# stima del pacchetto con le sue dipendenze. Servono solo a dire quanto si scarica prima di chiedere: una versione
+# nuova puo' pesare un po' di piu' o di meno.
+_MB_RELEASE: dict[str, tuple[float | None, float | None, float | None]] = {
+    "gitleaks": (8.4, 8.2, 7.9), "trivy": (54.3, 53.1, 50.1), "osv-scanner": (64.2, 62.9, 60.4),
+    "hadolint": (79.9, 51.4, 95.7), "opengrep": (44.3, 162.0, 176.1), "shellcheck": (2.1, 2.0, 9.5),
+    "golangci-lint": (16.0, 15.7, 15.0), "pmd": (135.3, 135.3, 135.3), "spotbugs": (16.0, 15.9, 15.9),
+    "phpstan": (None, 32.7, 32.7), "psalm": (None, 82.0, 82.0), "cppcheck": (25.0, None, None),
+    "capa": (36.1, 47.6, 36.0), "zizmor": (9.3, 10.3, 9.5), "actionlint": (2.5, 2.4, 2.2),
+    "psscriptanalyzer": (14.7, 14.7, 14.7), "swiftlint": (28.5, 67.1, 12.0), "squawk": (20.1, 24.8, 16.7),
+    "lychee": (6.9, 7.6, 7.0), "detekt": (98.9, 98.9, 98.9), "trufflehog": (78.9, 36.9, 77.2),
+    "kube-linter": (16.9, 16.5, 15.3),
+}
+_MB_PACCHETTI = {"bandit": 1, "ruff": 11, "pip-audit": 3, "checkov": 80, "mypy": 12, "vulture": 1,
+                 "flawfinder": 1, "pysa": 47, "eslint": 15, "tsc": 5, "jscpd": 10, "pyright": 6, "flow-js": 1}
+
+
+def peso_mb(passo: Step) -> float | None:
+    """Circa quanti MB scarica il passo (None se non c'e' una stima)."""
+    if passo.manager in (PIP, PIP_APARTE, NPM, NPM_APARTE):
+        return _MB_PACCHETTI.get(passo.tool)
+    valori = _MB_RELEASE.get(passo.tool)
+    sistemi = ("windows", "linux", "macos")
+    return valori[sistemi.index(current_os())] if valori and current_os() in sistemi else None
+
+
 def _mb(x: float) -> str:
     return f"{x:.0f} MB" if x >= 10 else f"{x:.1f} MB"
+
+
+def _totale(passi: list[Step]) -> str:
+    """«circa 42 MB», con quelli senza stima se ce ne sono; "" se non se ne sa niente."""
+    pesi = [peso_mb(s) for s in passi]
+    noti = [x for x in pesi if x is not None]
+    if not noti:
+        return ""
+    testo = tr("circa {mb}", mb=_mb(sum(noti)))
+    ignoti = len(pesi) - len(noti)
+    return testo + (tr(", piu' {n} senza stima", n=ignoti) if ignoti else "")
+
+
+# ------------------------------------------------------------------ cosa serve
+def applicabili(radice, non_fidato: bool = False) -> list[str]:
+    """Gli strumenti che servono a questa cartella (installati o no): quelli che la verifica userebbe, secondo i
+    suoi file e il suo .tcv.toml."""
+    from tcv.config import load_config
+    from tcv.context import build_context
+    cfg = load_config(radice, untrusted=non_fidato)
+    ctx = build_context(radice, exclude=cfg.exclude)
+    out = []
+    for tool in all_tools():
+        if tool.name in cfg.disable or (non_fidato and tool.runs_project_code):
+            continue
+        try:
+            if tool.applicable(ctx)[0]:
+                out.append(tool.name)
+        except Exception:  # un adattatore che sbaglia qui non deve fermare tcv setup
+            continue
+    return out
+
+
+def utili_ai_progetti() -> tuple[list[str], int]:
+    """(strumenti che servono ai progetti seguiti, quanti progetti). Per una cartella raggiungibile si guardano i
+    file di oggi (cosi' contano anche gli strumenti arrivati dopo l'ultima verifica); per una in rete o che non c'e'
+    piu', gli strumenti mancanti della sua ultima verifica."""
+    from pathlib import Path
+
+    from tcv import progetti
+    elenco, _ = progetti.carica()
+    nomi: list[str] = []
+    for pr in elenco:
+        percorso = Path(pr["percorso"])
+        if percorso.is_dir() and not progetti.in_rete(percorso):
+            trovati = applicabili(percorso, bool(pr.get("non_fidato")))
+        else:
+            trovati = progetti.riassunto(progetti.dati(pr), percorso).get("mancanti") or []
+        nomi += [n for n in trovati if n not in nomi]
+    return nomi, len(elenco)
+
+
+def installabili_dei_progetti(righe) -> list[str]:
+    """Dai riassunti dei progetti (progetti.riassunto): gli strumenti che mancano e che tcv setup installa da solo,
+    una volta sola, nell'ordine in cui compaiono."""
+    out: list[str] = []
+    for r in righe:
+        out += [n for n in (r.get("installabili") or []) if n not in out]
+    return out
+
+
+# ------------------------------------------------------------------ tcv setup
 
 
 def passo_aggiornamento(strumento: str) -> Step | None:
@@ -383,30 +472,75 @@ def righe_versioni_nuove(rete: bool) -> list[str]:
             + f" ({elenco[0].comando})" for tool, elenco in sorted(voci.items())]
 
 
+def _quali(args, only: list[str] | None) -> tuple[list[str] | None, str]:
+    """(nomi da dare a plan(), per chi). --only: quelli; --all: tutti (None); cartelle date: quelli che servono a
+    loro; senza niente (o con --progetti): quelli che servono ai progetti seguiti, se ce ne sono, se no alla
+    cartella corrente."""
+    from pathlib import Path
+    if only:
+        return only, ""
+    if getattr(args, "all", False):
+        return None, ""
+    cartelle = [Path(c) for c in (getattr(args, "cartelle", None) or [])]
+    if not cartelle:
+        nomi, n = utili_ai_progetti()
+        if n or getattr(args, "progetti", False):
+            return nomi, tr("ai {n} progetti seguiti", n=n) if n != 1 else tr("al progetto seguito")
+        cartelle = [Path(".")]
+    nomi = []
+    for c in cartelle:
+        if not c.is_dir():
+            raise ValueError(tr("tcv setup: {cartella} non e' una cartella", cartella=c))
+        nomi += [n for n in applicabili(c) if n not in nomi]
+    dove = ", ".join(str(c.resolve()) for c in cartelle)
+    return nomi, tr("a {cartella}", cartella=dove)
+
+
 def comando(args, only: list[str] | None) -> int:
-    """tcv setup."""
+    """tcv setup: installa gli strumenti che mancano e servono (ai progetti seguiti o alle cartelle date; con --all
+    tutti, con --only quelli), con quanto pesano e una domanda sola."""
     if getattr(args, "aggiorna", False):
         return _aggiorna(args, only)
-    steps = plan(only)
+    try:
+        nomi, dove = _quali(args, only)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    steps = plan(nomi) if nomi is None or nomi else []  # plan([]) vorrebbe dire tutti
     if not steps:
-        print(tr("Tutti gli strumenti applicabili a questo sistema sono gia' installati."))
+        print(tr("Gli strumenti che servono {dove} ci sono gia'.", dove=dove) if dove else
+              tr("Tutti gli strumenti applicabili a questo sistema sono gia' installati."))
         _stampa_versioni_nuove()
         return 0
     auto = [s for s in steps if s.automatic]
     manual = [s for s in steps if not s.automatic]
-    print(tr("Sistema: {sistema} - strumenti mancanti: {n}\n", sistema=current_os(), n=len(steps)))
+    if dove:
+        print(tr("Strumenti che servono {dove} e mancano su questo computer: {n}\n", dove=dove, n=len(steps)))
+    else:
+        print(tr("Sistema: {sistema} - strumenti mancanti: {n}\n", sistema=current_os(), n=len(steps)))
     for s in auto:
-        print(f"  {s.tool:<14} {s.manager}: {s.package}")
+        peso = peso_mb(s)
+        print(f"  {s.tool:<16} {_mb(peso) if peso is not None else '?':>8}  {s.manager}: {s.package}")
     for s in manual:
-        print(f"  {s.tool:<14} " + tr("manuale: {come}", come=s.manual_hint))
+        print(f"  {s.tool:<16} {'':>8}  " + tr("manuale: {come}", come=s.manual_hint))
+    totale = _totale(auto)
+    if auto and totale:
+        print("\n" + tr("Da scaricare: {totale}.", totale=totale))
+    if dove:
+        print(tr("(tcv setup --all: tutti gli strumenti che mancano su questo computer)"))
     _stampa_versioni_nuove()
     if not auto:
         return 0
+    if not args.yes and not args.dry_run:
+        domanda = (tr("Installare questi {n} strumenti?", n=len(auto)) if len(auto) > 1 else
+                   tr("Installare {strumento}?", strumento=auto[0].tool))
+        if not _ask(f"{domanda[:-1]} ({totale})?" if totale else domanda):
+            return 0
     print()
-    results = execute(steps, assume_yes=args.yes, dry_run=args.dry_run)
+    results = execute(steps, assume_yes=True, dry_run=args.dry_run)
     print(tr("\nEsito:"))
     for tool, outcome in results.items():
-        print(f"  {tool:<14} {esito(outcome)}")
+        print(f"  {tool:<16} {esito(outcome)}")
     if any(o == "installato" for o in results.values()):
         print(tr("\nSe un programma risulta ancora mancante, chiudere e riaprire il terminale "
                  "(il PATH si aggiorna solo nelle nuove finestre), poi: tcv tools"))

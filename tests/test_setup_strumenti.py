@@ -228,3 +228,74 @@ def test_le_impronte_mancanti_si_registrano_senza_riscaricare(monkeypatch, capsy
     testo = capsys.readouterr().out
     assert "e' l'eseguibile pubblicato nella release" in testo and "strumenti.scarica strumenti=gitleaks" in testo
     assert "non e' l'eseguibile pubblicato: si riscarica" in testo
+
+
+# ------------------------------------------------------------------ tcv setup: solo cio' che serve
+class _StrumentoFinto:
+    completa_sempre = False
+    runs_project_code = False
+
+    def __init__(self, name, serve, installato=False):
+        self.name, self._serve, self._installato = name, serve, installato
+
+    def applicable(self, ctx):
+        return self._serve(ctx), ""
+
+    def availability(self):
+        from tcv.models import ToolState
+        return (ToolState.OK if self._installato else ToolState.MISSING), ""
+
+    def da_completare(self):
+        return False
+
+    def install_hint(self):
+        return f"a mano: {self.name}"
+
+
+def _sistema_finto(monkeypatch, chiesto: list[str], fatti: list[str]):
+    from tcv import download, setup
+    markdown = lambda ctx: any(f.endswith(".md") for f in ctx.files)  # noqa: E731
+    finti = [_StrumentoFinto("bandit", lambda ctx: ctx.has_language("python")),
+             _StrumentoFinto("gitleaks", lambda ctx: True, installato=True),
+             _StrumentoFinto("lychee", markdown),
+             _StrumentoFinto("spotbugs", lambda ctx: ctx.has_language("java")),
+             _StrumentoFinto("clippy", lambda ctx: ctx.has_language("python"))]
+    monkeypatch.setattr(setup, "all_tools", lambda: finti)
+    monkeypatch.setattr(setup, "current_os", lambda: "windows")
+    monkeypatch.setattr(download, "available", lambda t: t in ("lychee", "spotbugs"))
+    monkeypatch.setattr(setup, "_ask", lambda domanda: chiesto.append(domanda) or True)
+    monkeypatch.setattr(setup, "execute", lambda passi, **k: fatti.extend(p.tool for p in passi if p.automatic)
+                        or {p.tool: "installato" if p.automatic else "manuale" for p in passi})
+    monkeypatch.setattr(setup, "righe_versioni_nuove", lambda rete: [])
+
+
+def test_tcv_setup_propone_solo_cio_che_serve_con_i_mb_e_una_domanda(monkeypatch, capsys, tmp_path):
+    """Un progetto Python con documenti Markdown: tcv setup <cartella> propone bandit e lychee (non SpotBugs, che
+    serve a Java), con i MB di ognuno e il totale, e chiede una volta sola; --all propone tutto cio' che manca;
+    senza cartella valgono i progetti seguiti."""
+    from tcv import progetti
+    from tcv.cli import main
+    progetto = tmp_path / "prog"
+    progetto.mkdir()
+    (progetto / "app.py").write_text("print(1)\n", encoding="utf-8")
+    (progetto / "LEGGIMI.md").write_text("# Ciao\n[sito](https://example.com)\n", encoding="utf-8")
+    chiesto: list[str] = []
+    fatti: list[str] = []
+    _sistema_finto(monkeypatch, chiesto, fatti)
+
+    assert main(["setup", str(progetto)]) == 0
+    testo = capsys.readouterr().out
+    assert fatti == ["bandit", "lychee"] and len(chiesto) == 1
+    assert chiesto[0] == "Installare questi 2 strumenti (circa 7.9 MB)?"
+    assert "1.0 MB  pip: bandit" in testo and "6.9 MB  scarica: github.com/lycheeverse/lychee" in testo
+    assert "clippy" in testo and "a mano: clippy" in testo and "spotbugs" not in testo  # clippy: a mano, non chiesto
+
+    chiesto.clear(), fatti.clear()
+    assert main(["setup", "--all", "--dry-run"]) == 0
+    assert fatti == ["bandit", "lychee", "spotbugs"] and not chiesto  # --dry-run: niente domande
+
+    fatti.clear()
+    progetti.scrivi_elenco([{"id": "abc123def456", "nome": "prog", "sorgente": str(progetto),
+                             "percorso": str(progetto), "non_fidato": False}])
+    assert main(["setup", "--yes"]) == 0
+    assert fatti == ["bandit", "lychee"] and not chiesto and "ai 1 progetti" not in capsys.readouterr().out

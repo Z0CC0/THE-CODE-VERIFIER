@@ -1264,7 +1264,12 @@ def build_parser() -> argparse.ArgumentParser:
     ch.add_argument("--estimate", action="store_true", help=tr("dice quanto costerebbe, senza inviare niente"))
     ch.set_defaults(func=cmd_chiedi)
 
-    st = sub.add_parser("setup", help=tr("installa gli strumenti mancanti (chiede conferma per ognuno)"))
+    st = sub.add_parser("setup", help=tr("installa gli strumenti che servono ai progetti seguiti (o alle cartelle "
+                                         "date) e mancano, con quanto pesano e una domanda sola"))
+    st.add_argument("cartelle", nargs="*", help=tr("le cartelle a cui servono (default: i progetti seguiti, se ce ne "
+                                                    "sono, se no la cartella corrente)"))
+    st.add_argument("--progetti", action="store_true", help=tr("quelli che servono ai progetti seguiti"))
+    st.add_argument("--all", action="store_true", help=tr("tutti quelli che mancano su questo computer"))
     st.add_argument("--only", help=tr("solo questi strumenti, es. gitleaks,trivy"))
     st.add_argument("--yes", action="store_true", help=tr("installa senza chiedere conferma"))
     st.add_argument("--dry-run", action="store_true", help=tr("mostra i comandi senza eseguirli"))

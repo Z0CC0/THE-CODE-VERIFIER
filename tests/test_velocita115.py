@@ -502,8 +502,10 @@ def test_mypy_usa_la_cartella_stabile(tmp_path, monkeypatch):
     assert comandi[-1][comandi[-1].index("--cache-dir") + 1] == str(stabile / "mypy-cache")
 
 
-def test_dottore_dice_quanto_occupano_e_svuota(tmp_path, capsys):
+def test_dottore_dice_quanto_occupano_e_svuota(tmp_path, capsys, monkeypatch):
     from tcv import cache_strumenti
+    # tcv dottore prova a scrivere in ogni cartella di TCV: mai in quella vera degli strumenti
+    monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path / "strumenti"))
     _cartella_usata(cache_strumenti, "clippy", "p1", 3 * 1024 * 1024, 0)
     main(["dottore"])
     riga = next(r for r in capsys.readouterr().out.splitlines() if "cache strumenti" in r)

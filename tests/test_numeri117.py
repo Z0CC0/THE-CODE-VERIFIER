@@ -100,6 +100,8 @@ def test_gravi_e_correggibili_uguali_in_summary_projects_e_findings(dati, tmp_pa
     # prima projects.read contava 5 falle di sicurezza (anche nei collaudi, negli esempi, nel codice mai usato e il
     # falso allarme salvato dopo) e lasciava fuori l'errore grave nel codice: la tabella non tornava con la scheda
     assert letto["gravi"] == riassunto["serious"] == len(gravi) == 2
+    # la tabella mostra gli stessi problemi della scheda (counted), gli attivi sono tutti
+    assert letto["contati"] == riassunto["active"] == 3 and letto["attivi"] == riassunto["all_active"] == 8
     assert letto["correggibili"] == riassunto["fixable"] == 1
     elenco = esegui(ctx, "projects.list", {})["data"]
     assert elenco[0]["gravi"] == 2

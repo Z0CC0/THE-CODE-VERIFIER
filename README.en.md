@@ -394,6 +394,17 @@ tcv verifica . --claude                # also has Claude judge the findings to r
 
 `tcv verifica` checks which tools this project would need and are missing, and offers to install them (downloaded by TCV when possible). Then it analyzes the project, compares with the previous verification (new and resolved), writes `tcv-report/` (HTML, Markdown, `review.md`, `report.pdf` and `report.txt`) and prints the problems to look at first. With `--claude` it adds the automatic review and rewrites the report with the verdicts. It exits with 1 if the `[gate] fail_on` threshold in `.tcv.toml` is exceeded.
 
+**In Windows PowerShell 5.1** (Windows' own `powershell.exe`) two things that TCV fixes by itself:
+
+- a quoted path ending with `\`, as Tab completion writes it (`tcv scan "C:\my projects\bot\" --only secrets`), becomes for PowerShell 5.1 `C:\my projects\bot" --only secrets`, a single argument that swallows the options: TCV splits it again as it was written;
+- captured output (`$x = tcv ...`, `tcv ... > file.txt`, `tcv ... | Select-String ...`) is read by PowerShell with the console code page (usually 850), not as UTF-8: TCV notices and writes in that code page, so accented letters arrive intact (characters the code page lacks become `?`). The command system (`tcv exec ... --json`, `tcv run`, `tcv commands`...) instead always writes UTF-8, as THE COMMAND requires: to capture it from PowerShell 5.1, once per session (or in the profile):
+
+```
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+```
+
+With this line the other TCV outputs stay UTF-8 too, with no character lost. The Command Prompt (`cmd /c tcv ... > file.txt` writes UTF-8), output shown on screen, the window and the VS Code extension do not need it.
+
 ### In the GitHub CI of your projects: `tcv ci installa`
 
 ```

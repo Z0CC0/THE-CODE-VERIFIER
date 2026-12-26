@@ -52,6 +52,11 @@
         "category": "TCV"
       },
       {
+        "command": "tcv.verificaProgetto",
+        "title": "verifica tutto il progetto",
+        "category": "TCV"
+      },
+      {
         "command": "tcv.togliAvvisi",
         "title": "togli gli avvisi",
         "category": "TCV"
@@ -66,6 +71,10 @@
         {
           "command": "tcv.verificaCambiati",
           "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "tcv.verificaProgetto",
+          "when": "workspaceFolderCount > 0"
         }
       ]
     },
@@ -76,13 +85,13 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "Verifica ogni file quando lo salvi. Gli avvisi di quel file vengono sostituiti da quelli nuovi; un salvataggio nuovo annulla la verifica precedente ancora in corso."
+          "markdownDescription": "Verifica ogni file quando lo salvi: solo quel file, con gli strumenti veloci (`tcv.strumentiAlSalvataggio`). Gli avvisi di quel file vengono sostituiti da quelli nuovi; un salvataggio nuovo annulla la verifica precedente ancora in corso. La verifica completa è il comando *TCV: verifica tutto il progetto*."
         },
         "tcv.comando": {
           "type": "string",
           "default": "tcv",
           "scope": "machine-overridable",
-          "markdownDescription": "Il programma da lanciare: `tcv` (quello installato con pip, se è nel PATH) oppure il percorso di un python, es. `C:\\percorso\\.venv\\Scripts\\python.exe`, insieme a `tcv.argomenti` = `[\"-m\", \"tcv\"]`. Viene avviato senza shell: uno script `.cmd` o `.bat` non funziona, usa il python."
+          "markdownDescription": "Il programma da lanciare. `tcv` (default): quello installato con pip se è nel PATH, altrimenti il `tcv.cmd` del repository di TCV trovato nel PATH, in `Desktop\\THE-CODE-VERIFIER`, in `source\\repos\\THE-CODE-VERIFIER` o nella cartella scritta nella skill di Claude Code. Oppure il percorso completo di `tcv.cmd` (avviato come fa lui: il python di `.venv` accanto, senza shell), o di un python con `tcv.argomenti` = `[\"-m\", \"tcv\"]`. Altri script `.cmd`, `.bat` e `.ps1` non partono: niente shell."
         },
         "tcv.argomenti": {
           "type": "array",
@@ -97,7 +106,13 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "markdownDescription": "Strumenti da eseguire, separati da virgola (passati a `--only`). Vuoto: tutti quelli che TCV trova adatti. Limitarli rende la verifica al salvataggio molto più veloce, es. `secrets,flow,bandit,ruff,supplychain`. L'elenco completo lo dà `tcv tools`."
+          "markdownDescription": "Strumenti dei comandi (verifica del file aperto, dei file cambiati, del progetto), separati da virgola (passati a `--only`). Vuoto: tutti quelli che TCV trova adatti. L'elenco completo lo dà `tcv tools`."
+        },
+        "tcv.strumentiAlSalvataggio": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Strumenti della verifica al salvataggio, separati da virgola. Vuoto: gli strumenti veloci, gli stessi dell'hook dei commit (`opengrep,bandit,ruff,gitleaks,secrets,flow,supplychain,logic,supabase,web,crittografia,tauri,discord`), con le sole regole di Opengrep incluse in TCV: qualche secondo per file."
         },
         "tcv.nonFidato": {
           "type": "boolean",

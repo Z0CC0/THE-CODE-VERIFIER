@@ -50,9 +50,14 @@ def differenze(prima: dict, dopo: dict) -> tuple[list[str], list[str]]:
 
 
 def _riga(f) -> str:
+    """Una riga per risultato. Il comando suggerito e' la pagina della regola (`tcv regola`), che non ha bisogno di un
+    report: il watch non scrive tcv-report/report.json, quindi `tcv spiega <id>` non troverebbe il risultato."""
+    from tcv import pagine
     dove = f"{f.path}:{f.line}" if f.line else str(f.path or "-")
     msg = " ".join(messaggio_di(f).split())[:140]
-    return f"  {f.severity.value:<8} {dove}  {msg}  ({f.tool} {f.rule_id})  tcv spiega {f.fingerprint[:8]}"
+    pagina = pagine.trova(f.tool, f.rule_id)
+    return f"  {f.severity.value:<8} {dove}  {msg}  ({f.tool} {f.rule_id})" + (f"  tcv regola {pagina['id']}"
+                                                                              if pagina else "")
 
 
 def osserva(root: Path, strumenti: list[str] | None = None, intervallo: float = INTERVALLO,

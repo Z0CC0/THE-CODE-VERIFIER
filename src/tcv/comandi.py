@@ -11,7 +11,7 @@ che THE CODE VERIFIER usa gia':
 - `.tcv-history.jsonl`      -> area `scansioni`
 - `.tcv.toml`               -> `impostazioni` (sotto-cose: `soppressioni`)
 - gli strumenti installati  -> area `strumenti` (sola lettura)
-- `eventi.jsonl`            -> il registro degli eventi
+- `events.jsonl`            -> il registro degli eventi (in un repository Git finisce in `.git/info/exclude`)
 
 I comandi lavorano sullo stato in memoria e segnano cosa scrivere; solo
 `commit` tocca il disco.
@@ -387,6 +387,7 @@ def _config(toml_text: str):
 
 
 def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
+    from tcv import claude_hook
     from tcv.hooks import MARKER
 
     eff = _config(toml_text).effective()
@@ -407,6 +408,7 @@ def _impostazioni(ctx: Contesto, toml_text: str) -> dict:
         "hook": {"git": (ctx.dati / ".git").is_dir(), "installato": MARKER in testo,
                  "soglia": m.group(1) if MARKER in testo and m else None,
                  "altro_hook": bool(testo) and MARKER not in testo},
+        "claude_hook": {ambito: voce["installed"] for ambito, voce in claude_hook.stato(ctx.dati).items()},
     }
 
 
@@ -640,6 +642,10 @@ def commit(ctx: Contesto) -> list[str]:
             n += 1
             righe.append(_json({"n": n, "when": quando, "command": e["command"], "ids": e["ids"], "text": e["text"]}))
         _scrivi(path, "\n".join(righe[-MAX_EVENTI:]) + "\n")
+        from tcv.hooks import escludi_da_git
+        escluso = escludi_da_git(ctx.dati, [EVENTI])  # in un repository: in .git/info/exclude, non nel .gitignore
+        if escluso:
+            scritti.append(str(escluso))
         vecchio = ctx.dati / EVENTI_V7
         if vecchio.is_file() and path.is_file():
             vecchio.unlink()  # convertito in events.jsonl
@@ -1974,9 +1980,13 @@ def _controlla_toml(ctx, cid):
 
 def _rileggi_toml(ctx, cid: str, testo: str) -> None:
     try:
-        ctx.stato["impostazioni"] = _impostazioni(ctx, testo)
+        nuove = _impostazioni(ctx, testo)
     except ValueError as exc:
         raise ErroreComando(tr("{cid}: .tcv.toml non valido dopo la modifica: {exc}", cid=cid, exc=exc)) from None
+    for chiave in ("hook", "claude_hook"):  # non vengono da .tcv.toml: resta lo stato in memoria, anche da scrivere
+        if chiave in ctx.stato.get("impostazioni", {}):
+            nuove[chiave] = ctx.stato["impostazioni"][chiave]
+    ctx.stato["impostazioni"] = nuove
     ctx.stato["toml"] = testo
 
 
@@ -2073,7 +2083,7 @@ def _soppressioni_elimina(ctx, p):
 
 
 def _hook_installa(ctx, p):
-    from tcv.hooks import FAST_TOOLS, hook_script, prova_avvio
+    from tcv.hooks import FAST_TOOLS, escludi_da_git, hook_script, prova_avvio
 
     h = ctx.stato["impostazioni"]["hook"]
     if not h["git"]:
@@ -2088,6 +2098,12 @@ def _hook_installa(ctx, p):
                                "(python -P -m tcv --version: {errore})", python=_json(sys.executable),
                                errore=errore), "python")
     soglia = p.get("soglia", "high")
+    if h["installato"]:
+        testo = tr("aggiornato hook pre-commit soglia={soglia}", soglia=soglia)
+    elif h["altro_hook"]:
+        testo = tr("installato hook pre-commit soglia={soglia} al posto di quello che c'era", soglia=soglia)
+    else:
+        testo = tr("installato hook pre-commit soglia={soglia}", soglia=soglia)
     h.update(installato=True, soglia=soglia, altro_hook=False)
 
     def scrivi(c):
@@ -2097,10 +2113,12 @@ def _hook_installa(ctx, p):
         _scrivi(path, hook_script(c.stato["impostazioni"]["hook"]["soglia"], FAST_TOOLS))
         if os.name != "nt":
             path.chmod(path.stat().st_mode | 0o111)
-        return [path]
+        # i file di stato che l'hook e il suo report di confronto lasciano nel progetto: fuori da `git status`
+        escluso = escludi_da_git(c.dati, [EVENTI, REPORT_DIR + "/"])
+        return [path] + ([escluso] if escluso else [])
 
     ctx.file_nuovi.append(scrivi)
-    return {"text": tr("installato hook pre-commit soglia={soglia}", soglia=soglia), "data": ctx.stato["impostazioni"]}
+    return {"text": testo, "data": ctx.stato["impostazioni"]}
 
 
 def _hook_rimuovi(ctx, p):
@@ -2109,7 +2127,89 @@ def _hook_rimuovi(ctx, p):
         h.update(installato=False, soglia=None)
         ctx.cancella.append(("hook", ".git/hooks/pre-commit"))
         return {"text": tr("rimosso hook pre-commit"), "data": ctx.stato["impostazioni"]}
-    return {"text": tr("rimosso hook pre-commit: niente da rimuovere"), "data": ctx.stato["impostazioni"]}
+    if not h["git"]:
+        testo = tr("rimosso niente: {cartella} non e' un repository Git", cartella=_json(str(ctx.dati)))
+    elif h["altro_hook"]:
+        testo = tr("rimosso niente: l'hook pre-commit che c'e' non e' di THE CODE VERIFIER e resta com'e'")
+    else:
+        testo = tr("rimosso niente: nessun hook pre-commit")
+    return {"text": testo, "data": ctx.stato["impostazioni"]}
+
+
+def _impostazioni_di_claude(cid: str, ambito: str, path: Path, secondi: int | None = None) -> dict:
+    """Le impostazioni di Claude Code in `path` (con `secondi`: prova anche ad aggiungerci gli hook), o l'errore per
+    l'AI se il file non va (allora non si tocca)."""
+    from tcv import claude_hook
+    try:
+        dati = claude_hook.leggi_impostazioni(path)
+        if secondi is not None:
+            claude_hook.con_hook(dati, secondi)
+    except ValueError as exc:
+        raise ErroreComando(tr("{cid}: scope: given {ambito}, accepted: un ambito con un file di impostazioni di "
+                               "Claude Code leggibile ({file}: {errore}; va corretto a mano)", cid=cid,
+                               ambito=_json(ambito), file=path, errore=exc), "scope") from None
+    return dati
+
+
+def _claude_hook_installa(ctx, p):
+    from tcv import claude_hook
+
+    ambito = p.get("scope", "project")
+    secondi = p.get("seconds", claude_hook.SECONDI)
+    if not 1 <= secondi <= 120:
+        raise ErroreComando(f"settings.install_claude_hook: seconds: given {_json(secondi)}, accepted: "
+                            + tr("un intero da 1 a 120"), "seconds")
+    path = claude_hook.file_impostazioni(ambito, ctx.dati)
+    _impostazioni_di_claude("settings.install_claude_hook", ambito, path, secondi)
+    stato = ctx.stato["impostazioni"]["claude_hook"]
+    gia = stato[ambito]
+    stato[ambito] = True
+
+    def scrivi(c):
+        if not c.stato["impostazioni"]["claude_hook"][ambito]:
+            return []  # tolto di nuovo nello stesso script
+        _scrivi(path, claude_hook.testo_impostazioni(claude_hook.con_hook(claude_hook.leggi_impostazioni(path),
+                                                                          secondi)))
+        scritti = [path]
+        if ambito == "project":  # come fa Claude Code: settings.local.json non va nel repository
+            from tcv.hooks import escludi_da_git
+            escluso = escludi_da_git(c.dati, [".claude/settings.local.json"])
+            scritti += [escluso] if escluso else []
+        return scritti
+
+    ctx.file_nuovi.append(scrivi)
+    modello = (N_("aggiornato hook di Claude Code scope={scope} seconds={secondi} file={file}") if gia else
+               N_("installato hook di Claude Code scope={scope} seconds={secondi} file={file}"))
+    return {"text": tr(modello, scope=ambito, secondi=secondi, file=path), "data": ctx.stato["impostazioni"]}
+
+
+def _claude_hook_togli(ctx, p):
+    from tcv import claude_hook
+
+    ambito = p.get("scope", "project")
+    path = claude_hook.file_impostazioni(ambito, ctx.dati)
+    _impostazioni_di_claude("settings.remove_claude_hook", ambito, path)
+    stato = ctx.stato["impostazioni"]["claude_hook"]
+    if not stato[ambito]:
+        return {"text": tr("rimosso niente: nessun hook di THE CODE VERIFIER in {file}", file=path),
+                "data": ctx.stato["impostazioni"]}
+    stato[ambito] = False
+
+    def scrivi(c):
+        if c.stato["impostazioni"]["claude_hook"][ambito]:
+            return []  # rimesso nello stesso script
+        nuovo, tolti = claude_hook.senza_hook(claude_hook.leggi_impostazioni(path))
+        if not tolti:
+            return []
+        if not nuovo:  # restava solo cio' che aveva scritto TCV: il file se ne va
+            path.unlink()
+        else:
+            _scrivi(path, claude_hook.testo_impostazioni(nuovo))
+        return [path]
+
+    ctx.file_nuovi.append(scrivi)
+    return {"text": tr("rimosso hook di Claude Code scope={scope} file={file}", scope=ambito, file=path),
+            "data": ctx.stato["impostazioni"]}
 
 
 # ----------------------------------------------------------- definizioni
@@ -2491,6 +2591,22 @@ definisci("settings.installa_hook", summary=N_("hook Git che blocca i commit con
           notes=N_("Scrive .git/hooks/pre-commit. Saltarlo una volta: git commit --no-verify"))
 definisci("settings.rimuovi_hook", summary=N_("toglie l'hook Git di THE CODE VERIFIER"),
           params={}, example={}, run=_hook_rimuovi)
+_AMBITO = {"type": "string", "values": ["project", "user"],
+           "help": N_("project: <progetto>/.claude/settings.local.json (default); user: ~/.claude/settings.json, "
+                      "tutti i progetti")}
+definisci("settings.install_claude_hook",
+          summary=N_("hook di Claude Code: TCV controlla ogni file che Claude modifica e gli rimanda le falle nuove"),
+          params={"scope": _AMBITO,
+                  "seconds": {"type": "integer", "help": N_("tetto di tempo di un controllo, da 1 a 120 (default 15; "
+                                                            "Stop quattro volte tanto)")}},
+          example={"scope": "project"}, run=_claude_hook_installa,
+          notes=N_("Solo se la persona lo chiede. Aggiunge tre gestori (PreToolUse e PostToolUse su "
+                   "Edit|Write|MultiEdit|NotebookEdit, Stop) senza toccare gli altri hook ne' le altre impostazioni; "
+                   "rilanciato li aggiorna. Dopo ogni modifica Claude riceve le falle nuove del file (strumenti "
+                   "veloci), a fine lavoro quelle gravi rimaste, una volta. Stato: settings.read campo claude_hook."))
+definisci("settings.remove_claude_hook", summary=N_("toglie gli hook di THE CODE VERIFIER dalle impostazioni di Claude Code"),
+          params={"scope": _AMBITO}, example={"scope": "project"}, run=_claude_hook_togli,
+          notes=N_("Toglie solo i gestori scritti da TCV; un file rimasto vuoto se ne va."))
 definisci("soppressioni.list", summary=N_("le soppressioni [[suppress]] di .tcv.toml, con la posizione"),
           params={}, example={}, run=_soppressioni_elenco, read=True, fields=CAMPI_SOPPRESSIONI)
 definisci("soppressioni.aggiungi", summary=N_("nasconde una regola (in un percorso) con il motivo, che resta nel report"),

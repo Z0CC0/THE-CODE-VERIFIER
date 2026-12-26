@@ -14,6 +14,8 @@ use slint::ComponentHandle;
 slint::include_modules!();
 
 mod bottoni;
+#[cfg(test)]
+mod collaudi_chiavi;
 mod consigli;
 mod documenti;
 mod foto;

@@ -535,6 +535,21 @@ def comando(args, only: list[str] | None) -> int:
         _stampa_versioni_nuove()
         return 0
     auto = [s for s in steps if s.automatic]
+    totale = _stampa_piano(steps, auto, dove)
+    _stampa_versioni_nuove()
+    if not auto:
+        return 0
+    if not args.yes and not args.dry_run:
+        domanda = (tr("Installare questi {n} strumenti?", n=len(auto)) if len(auto) > 1 else
+                   tr("Installare {strumento}?", strumento=auto[0].tool))
+        if not _ask(f"{domanda[:-1]} ({totale})?" if totale else domanda):
+            return 0
+    print()
+    return _installa(steps, args.dry_run)
+
+
+def _stampa_piano(steps: list[Step], auto: list[Step], dove: str) -> str:
+    """Gli strumenti che mancano, con quanto pesano o come installarli a mano; restituisce il peso totale."""
     manual = [s for s in steps if not s.automatic]
     if dove:
         print(tr("Strumenti che servono {dove} e mancano su questo computer: {n}\n", dove=dove, n=len(steps)))
@@ -550,16 +565,12 @@ def comando(args, only: list[str] | None) -> int:
         print("\n" + tr("Da scaricare: {totale}.", totale=totale))
     if dove:
         print(tr("(tcv setup --all: tutti gli strumenti che mancano su questo computer)"))
-    _stampa_versioni_nuove()
-    if not auto:
-        return 0
-    if not args.yes and not args.dry_run:
-        domanda = (tr("Installare questi {n} strumenti?", n=len(auto)) if len(auto) > 1 else
-                   tr("Installare {strumento}?", strumento=auto[0].tool))
-        if not _ask(f"{domanda[:-1]} ({totale})?" if totale else domanda):
-            return 0
-    print()
-    results = execute(steps, assume_yes=True, dry_run=args.dry_run)
+    return totale
+
+
+def _installa(steps: list[Step], dry_run: bool) -> int:
+    """Esegue i passi e stampa l'esito di ognuno; 1 se uno e' fallito."""
+    results = execute(steps, assume_yes=True, dry_run=dry_run)
     print(tr("\nEsito:"))
     for tool, outcome in results.items():
         print(f"  {tool:<16} {esito(outcome)}")

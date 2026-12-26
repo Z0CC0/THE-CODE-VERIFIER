@@ -290,6 +290,28 @@ def parse_pyright(text: str, ctx: ProjectContext) -> list[Finding]:
 
 _VULTURE_RE = re.compile(r"^(?P<path>.+?):(?P<line>\d+): (?P<msg>.+?) \((?P<conf>\d+)% confidence")
 
+# Funzioni che chiama il framework, non il codice del progetto: vulture non vede chi le usa e le darebbe per morte
+# (route web, proprieta', fixture di pytest, comandi da terminale, validatori, eventi). Schemi di --ignore-decorators
+# (fnmatch sul nome del decoratore, senza gli argomenti: `@app.get("/x")` e' `@app.get`).
+DECORATORI_DEL_FRAMEWORK = (
+    "@app.*", "@router.*", "@*.get", "@*.post", "@*.put", "@*.patch", "@*.delete", "@*.head", "@*.options",
+    "@*.route", "@*.api_route", "@*.websocket", "@*.on_event", "@*.middleware", "@*.exception_handler",
+    "@property", "@cached_property", "@functools.cached_property", "@pytest.fixture", "@fixture",
+    "@*.command", "@*.group", "@*.callback", "@validator", "@root_validator", "@field_validator",
+    "@model_validator", "@*.validator", "@receiver", "@*.event", "@*.listener", "@*.hookimpl",
+)
+
+
+def _decoratori_del_progetto(root: Path) -> list[str]:
+    """ignore_decorators di [tool.vulture] nel pyproject.toml del progetto: la riga di comando li sostituirebbe."""
+    import tomllib
+    try:
+        dati = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return []
+    valori = ((dati.get("tool") or {}).get("vulture") or {}).get("ignore_decorators")
+    return [str(v) for v in valori] if isinstance(valori, list) else []
+
 
 class Vulture(Tool):
     name = "vulture"
@@ -306,8 +328,11 @@ class Vulture(Tool):
         # con --untrusted non il [tool.vulture] del pyproject.toml del progetto (ignore_names, exclude)
         from tcv.non_fidati import file_di_tcv
         config = ["--config", str(file_di_tcv(workdir, "vulture-tcv.toml", "[tool.vulture]\n"))] if cfg.untrusted else []
-        res = run([exe, ".", "--min-confidence", "60", "--exclude", excludes.strip(","), *config],
-                  cwd=ctx.root, timeout=cfg.timeout)
+        decoratori = list(DECORATORI_DEL_FRAMEWORK)
+        if not cfg.untrusted:
+            decoratori += [d for d in _decoratori_del_progetto(ctx.root) if d not in decoratori]
+        res = run([exe, ".", "--min-confidence", "60", "--exclude", excludes.strip(","),
+                   "--ignore-decorators", ",".join(decoratori), *config], cwd=ctx.root, timeout=cfg.timeout)
         if res.timed_out:
             raise ToolFailure("timeout")
         # 0 = nothing, 3 = dead code found; 1/2 = errors

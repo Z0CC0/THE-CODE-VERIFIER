@@ -19,10 +19,10 @@ from tcv.dedup import deduplicate
 from tcv.enrich import (SourceCache, apply_inline_suppressions, applica_severita, assign_fingerprints,
                         attach_snippets, ripulisci)
 from tcv.filters import triage
-from tcv.lingua import LINGUE, M_, Testo, catalogo, lingua, tr, unisci
+from tcv.lingua import LINGUE, M_, N_, Testo, due_lingue, lingua, tr, tr_in, tr_n, traduci, unisci
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
-from tcv.scoring import Scores, by_priority, compute, priority
+from tcv.scoring import Scores, by_priority, compute, formula, priority
 from tcv.tools import Tool, all_tools
 
 REPORT_SCHEMA = 1
@@ -71,7 +71,7 @@ class ScanResult:
         gaps: list = []
         for r in self.runs:
             if r.state is ToolState.FAILED:
-                gaps.append(M_("{nome}: fallito ({dettaglio})", nome=r.name, dettaglio=r.detail))
+                gaps.append(M_("{nome}: fallito ({dettaglio})", nome=r.name, dettaglio=due_lingue(r.detail)))
             elif r.state is ToolState.MISSING:
                 gaps.append(M_("{nome}: non installato", nome=r.name))
         return gaps + list(self.lacune)
@@ -82,9 +82,16 @@ class ScanResult:
     def to_dict(self) -> dict:
         findings = [f.to_dict() for f in sorted(
             self.findings, key=lambda f: (f.status.value, -priority(f), -f.severity.rank, f.path or "", f.line or 0))]
-        if self.saved is not None:  # lacune e avvisi nella lingua in uso, se il report le ha nelle due lingue
-            return self._condivisibile({**self.saved, "findings": findings, "coverage_gaps": self.coverage_gaps(),
-                                        "warnings": [nella_lingua(w) for w in self.warnings]})
+        if self.saved is not None:  # i testi di TCV nella lingua in uso: dalle due lingue salvate, o dal catalogo
+            s = self.saved
+            return self._condivisibile({**s, "findings": findings, "coverage_gaps": self.coverage_gaps(),
+                                        "warnings": [nella_lingua(w) for w in self.warnings],
+                                        "limits": _salvati(s, "limits", s.get("limits") or []),
+                                        "scores": {**(s.get("scores") or {}),
+                                                   "formula": _salvati(s, "formula",
+                                                                       (s.get("scores") or {}).get("formula"))},
+                                        "tools": [{**t, "detail": _dettaglio_salvato(s, t)}
+                                                  for t in s.get("tools") or []]})
         return self._condivisibile(self._dati(findings))
 
     def _condivisibile(self, d: dict) -> dict:
@@ -101,8 +108,14 @@ class ScanResult:
         d["warnings"] = [str(w).replace(cartella, d["root"]) for w in d.get("warnings") or []]
         d["coverage_gaps"] = [str(w).replace(cartella, d["root"]) for w in d.get("coverage_gaps") or []]
         if isinstance(d.get("by_language"), dict):
-            d["by_language"] = {codice: {k: [str(w).replace(cartella, d["root"]) for w in v] for k, v in voci.items()}
-                                for codice, voci in d["by_language"].items() if isinstance(voci, dict)}
+            def senza(v):
+                if isinstance(v, dict):
+                    return {k: senza(x) for k, x in v.items()}
+                if isinstance(v, list):
+                    return [senza(x) for x in v]
+                return str(v).replace(cartella, d["root"])
+            d["by_language"] = {codice: senza(voci) for codice, voci in d["by_language"].items()
+                                if isinstance(voci, dict)}
         return d
 
     def _dati(self, findings: list[dict]) -> dict:
@@ -110,10 +123,15 @@ class ScanResult:
         lacune, avvisi = self._lacune(), list(self.warnings)
         # le stesse nelle due lingue, per rileggere il report nell'altra (coverage_gaps e warnings sono nella lingua
         # della scansione); solo se servono: le frasi fisse senza M_ si traducono anche rileggendo (nella_lingua)
-        per_lingua = ({"by_language": {codice: {"coverage_gaps": [nella_lingua(g, codice) for g in lacune],
-                                                "warnings": [nella_lingua(w, codice) for w in avvisi]}
-                                       for codice in LINGUE}}
-                      if any(isinstance(v, Testo) for v in lacune + avvisi) else {})
+        # i testi di TCV nelle due lingue, per rileggere il report nell'altra: lacune e avvisi, limiti, la formula
+        # del punteggio e i dettagli degli strumenti (questi scritti nella lingua della scansione, dal catalogo)
+        dettagli = {r.name: due_lingue(r.detail) for r in self.runs if r.detail}
+        per_lingua = {"by_language": {codice: {"coverage_gaps": [nella_lingua(g, codice) for g in lacune],
+                                               "warnings": [nella_lingua(w, codice) for w in avvisi],
+                                               "limits": [tr_in(codice, x) for x in LIMITI],
+                                               "formula": formula(codice),
+                                               "tools": {n: nella_lingua(d, codice) for n, d in dettagli.items()}}
+                                      for codice in LINGUE}}
         return {
             "schema": REPORT_SCHEMA,
             "tool": "THE CODE VERIFIER",
@@ -149,11 +167,7 @@ class ScanResult:
             "sla": self.sla,
             "in_scadenza": self.in_scadenza,
             "impronte": eta.da_salvare(self.impronte, self.findings),
-            "limits": [
-                tr("L'analisi statica non trova errori di logica (es. ordini rifiutati, "
-                   "calcoli sbagliati): servono test che eseguono il programma."),
-                tr("Il punteggio e' indicativo e dipende dagli strumenti effettivamente eseguiti."),
-            ],
+            "limits": [tr(x) for x in LIMITI],
         }
 
     @classmethod
@@ -171,7 +185,7 @@ class ScanResult:
         s = data["scores"]
         scores = Scores(int(s["security"]), int(s["quality"]), float(s.get("security_weight", 0)),
                         float(s.get("quality_weight", 0)), int(s.get("in_collaudi", 0)))
-        runs = [ToolRun(r["name"], ToolState(r["state"]), r.get("detail", ""), [], float(r.get("duration_s", 0)),
+        runs = [ToolRun(r["name"], ToolState(r["state"]), _dettaglio_salvato(data, r), [], float(r.get("duration_s", 0)),
                         r.get("version"), count=int(r.get("findings", 0))) for r in data.get("tools", [])]
         b = data.get("baseline")
         diff = BaselineDiff(b["source"], b.get("new", 0), b.get("existing", 0),
@@ -187,11 +201,37 @@ class ScanResult:
 
 def nella_lingua(testo, in_lingua: str | None = None) -> str:
     """Un avviso o una lacuna nella lingua in uso (o in `in_lingua`): un Testo (M_) ha le due lingue; una stringa
-    semplice e' gia' nella lingua della scansione (in inglese si prova il catalogo, per le frasi fisse)."""
+    semplice e' nella lingua della scansione: se e' un testo del catalogo si riscrive nell'altra (traduci)."""
     voluta = in_lingua or lingua()
     if isinstance(testo, Testo):
         return testo.en if voluta == "en" else str(testo)
-    return catalogo("en").get(testo, testo) if voluta == "en" else str(testo)
+    return traduci(str(testo), voluta)
+
+
+# i limiti dell'analisi, scritti in ogni report
+LIMITI = (N_("L'analisi statica non trova errori di logica (es. ordini rifiutati, calcoli sbagliati): servono test "
+             "che eseguono il programma."),
+          N_("Il punteggio e' indicativo e dipende dagli strumenti effettivamente eseguiti."))
+
+
+def _salvati(dati: dict, chiave: str, scritto):
+    """Un testo di un report salvato (limits, formula) nella lingua in uso: da `by_language` (report dalla 1.1.6),
+    altrimenti quello scritto, riscritto dal catalogo se e' nell'altra lingua."""
+    per_lingua = (dati.get("by_language") or {}).get(lingua()) if isinstance(dati.get("by_language"), dict) else None
+    if isinstance(per_lingua, dict) and per_lingua.get(chiave):
+        return per_lingua[chiave]
+    if isinstance(scritto, list):
+        return [traduci(str(x)) for x in scritto]
+    return traduci(scritto) if isinstance(scritto, str) else scritto
+
+
+def _dettaglio_salvato(dati: dict, run: dict) -> str:
+    """Il dettaglio di uno strumento di un report salvato, nella lingua in uso (come _salvati)."""
+    per_lingua = (dati.get("by_language") or {}).get(lingua()) if isinstance(dati.get("by_language"), dict) else None
+    voci = per_lingua.get("tools") if isinstance(per_lingua, dict) else None
+    if isinstance(voci, dict) and isinstance(voci.get(run.get("name")), str):
+        return voci[run["name"]]
+    return traduci(str(run.get("detail") or ""))
 
 
 def _avvisi_salvati(dati: dict, chiave: str) -> list[str]:
@@ -510,7 +550,8 @@ def _chiesti_e_non_eseguiti(tools: list[Tool], runs: list[ToolRun], ctx: Project
         except Exception:  # un adattatore difettoso non ferma il report: lo si considera da controllare
             da_controllare = True
         if da_controllare:
-            out.append(M_("{nome}: chiesto ma non eseguito ({dettaglio})", nome=r.name, dettaglio=r.detail))
+            out.append(M_("{nome}: chiesto ma non eseguito ({dettaglio})", nome=r.name,
+                          dettaglio=due_lingue(r.detail)))
     return out
 
 
@@ -588,11 +629,15 @@ def _commenti_ignore(findings: list[Finding], src: SourceCache, root: Path, cfg:
     ignorati = apply_inline_suppressions(findings, src, root, fidato, in_scadenza)
     if ignorati:
         if rif_commenti:
-            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (aggiunti o cambiati "
-                               "rispetto al ramo di destinazione)", n=ignorati))
+            warnings.append(tr_n(N_("progetto non fidato: {n} commento tcv: ignore non considerato (aggiunto o "
+                                    "cambiato rispetto al ramo di destinazione)"),
+                                 N_("progetto non fidato: {n} commenti tcv: ignore non considerati (aggiunti o "
+                                    "cambiati rispetto al ramo di destinazione)"), n=ignorati))
         else:
-            warnings.append(tr("progetto non fidato: {n} commenti tcv: ignore non considerati (nessun ramo di "
-                               "destinazione indicato: --config-base RIF)", n=ignorati))
+            warnings.append(tr_n(N_("progetto non fidato: {n} commento tcv: ignore non considerato (nessun ramo di "
+                                    "destinazione indicato: --config-base RIF)"),
+                                 N_("progetto non fidato: {n} commenti tcv: ignore non considerati (nessun ramo di "
+                                    "destinazione indicato: --config-base RIF)"), n=ignorati))
     return rif_commenti
 
 

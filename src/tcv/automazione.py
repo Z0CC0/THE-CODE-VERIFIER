@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 
-from tcv.lingua import inglese, tr
+from tcv.lingua import N_, inglese, tr, tr_n
 from tcv import progetti
 
 SCHEMA = 1
@@ -283,7 +283,8 @@ def configurata(cfg: dict) -> bool:
 def riassunto_notifiche(cfg: dict) -> dict:
     """Cosa si puo' mostrare della configurazione: mai il token."""
     t = cfg.get("telegram") or {}
-    return {"telegram": "configurata" if t.get("token") and t.get("chat") else "non configurata",
+    # telegram: un valore fisso (inglese) nei dati; il testo di notifications.read lo dice a parole
+    return {"telegram": "configured" if t.get("token") and t.get("chat") else "not configured",
             "chat": t.get("chat") or None, "attive": cfg.get("attive", True) is not False,
             "file": str(file_notifiche())}
 
@@ -374,12 +375,14 @@ def notifica_gravi(snap: dict) -> dict:
     nuovi = _gravi_nuovi(attuali, registro)
     esito = {"inviata": False, "nuovi": sum(len(v) for v in nuovi.values()), "motivo": ""}
     if registro is None:
-        esito["motivo"] = tr("prima volta: registrati {n} problemi gravi gia' presenti",
+        esito["motivo"] = tr_n(N_("prima volta: registrato {n} problema grave gia' presente"),
+                               N_("prima volta: registrati {n} problemi gravi gia' presenti"),
                              n=sum(len(v) for v in attuali.values()))
     elif nuovi:
         try:
             invia_telegram(cfg, testo_notifica(nuovi, snap))
-            esito.update(inviata=True, motivo=tr("inviati {n} problemi gravi nuovi", n=esito['nuovi']))
+            esito.update(inviata=True, motivo=tr_n(N_("inviato {n} problema grave nuovo"),
+                                                   N_("inviati {n} problemi gravi nuovi"), n=esito['nuovi']))
         except RuntimeError as exc:
             return {**esito, "motivo": tr("non inviata: {exc}", exc=exc)}  # il registro resta: si riprova la volta dopo
     else:
@@ -452,7 +455,8 @@ def avvisa_sla(snap: dict, quando: datetime | None = None) -> dict:
             return {"inviato": False, "problemi": n, "motivo": tr("non inviato: {exc}", exc=exc)}
         for pid, lista in scadono.items():
             registro.update({f"{pid}:{x['impronta']}": x["scade_sla"] for x in lista})
-        esito = {"inviato": True, "problemi": n, "motivo": tr("avvisati {n} problemi in uscita dallo SLA", n=n)}
+        esito = {"inviato": True, "problemi": n, "motivo": tr_n(N_("avvisato {n} problema in uscita dallo SLA"),
+                                                                N_("avvisati {n} problemi in uscita dallo SLA"), n=n)}
     _scrivi_json(file_avvisi_sla(), {"schema": SCHEMA, "avvisati": registro})
     return esito
 
@@ -605,8 +609,9 @@ def _progetto_doc(doc: Documento, x: dict, p: dict, quando: datetime) -> None:
           + (tr(", progetto nuovo in elenco") if x["nuovo_progetto"] else "")
           + tr("; {verifiche} verifiche in settimana; {nuovi} nuovi, {risolti} risolti", verifiche=len(verifiche),
                nuovi=len(x['nuovi']), risolti=len(x['risolti']))
-          + (tr(", {n} tornati.", n=len(x['tornati'])) if x.get("tornati") else "."))
-    altri = [tr("... e altri {n} nuovi", n=len(x['nuovi']) - 10)] if len(x["nuovi"]) > 10 else []
+          + (tr_n(N_(", {n} tornato."), N_(", {n} tornati."), n=len(x['tornati'])) if x.get("tornati") else "."))
+    altri = [tr_n(N_("... e un altro nuovo"),
+                  N_("... e altri {n} nuovi"), n=len(x['nuovi']) - 10)] if len(x["nuovi"]) > 10 else []
     doc.elenco([tr("tornato: {problema}", problema=riga_problema(y)) for y in (x.get("tornati") or [])[:10]]
                + [tr("nuovo: {problema}", problema=riga_problema(y)) for y in x["nuovi"][:10]] + altri
                + [tr("risolto: {problema}", problema=riga_problema(y, False)) for y in x["risolti"][:5]])
@@ -803,7 +808,7 @@ def esegui_giro(elenco: list[dict], piano: dict, stampa=lambda s: None) -> dict:
                      "nuovi": result.baseline.new if result.baseline else None}
             stampa(tr("      sicurezza {sicurezza}, difetti {difetti}", sicurezza=result.scores.security,
                       difetti=result.scores.quality)
-                   + (tr(", {n} nuovi", n=result.baseline.new) if result.baseline else ""))
+                   + (tr_n(N_(", {n} nuovo"), N_(", {n} nuovi"), n=result.baseline.new) if result.baseline else ""))
         elif errore:
             esito = {"nome": pr["nome"], "esito": "errore", "errore": errore}
             stampa(tr("      non riuscita: {errore}", errore=errore))

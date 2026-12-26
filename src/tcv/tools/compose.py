@@ -27,7 +27,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import leggi, pulito_yaml, righe_yaml
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 
 # porte dei database e dei servizi che di solito non hanno una password di serie
 _PORTE_DB = {"5432": "PostgreSQL", "3306": "MySQL", "33060": "MySQL", "27017": "MongoDB", "6379": "Redis",
@@ -213,4 +213,4 @@ class Compose(Tool):
         file = [r for r in ctx.iac.get("compose", []) if r in set(ctx.scan_files)]
         for rel in file:
             out += analizza(rel, leggi(ctx.root / rel))
-        return out, f"{len(file)} file compose"
+        return out, tr_n(N_("un file compose"), N_("{n} file compose"), n=len(file))

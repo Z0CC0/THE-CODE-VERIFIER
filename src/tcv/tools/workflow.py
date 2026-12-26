@@ -20,7 +20,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import SCARICA_ESEGUE, leggi, righe_yaml
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 
 _SEGRETO = re.compile(r"\$\{\{\s*secrets\.(\w+)\s*\}\}")
 _SEGRETI_INNOCUI = {"GITHUB_TOKEN"}  # il token del workflow: c'e' comunque, i permessi si guardano a parte
@@ -74,4 +74,4 @@ class Workflow(Tool):
         file = [r for r in ctx.scan_files if is_workflow(r)]
         for rel in file:
             out += analizza(rel, leggi(ctx.root / rel))
-        return out, f"{len(file)} workflow"
+        return out, tr_n(N_("un workflow"), N_("{n} workflow"), n=len(file))

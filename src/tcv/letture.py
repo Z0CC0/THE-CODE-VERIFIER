@@ -53,6 +53,12 @@ def decodifica(raw: bytes) -> str:
     return raw.decode(codifica_bom(raw) or "utf-8", errors="replace")
 
 
+def cifre(testo) -> bool:
+    """Solo le cifre 0-9. `str.isdigit()` accetta anche «²», «³» e le cifre di altri alfabeti: `int()` poi rifiuta
+    le prime (una traccia Python invece di un errore) e legge le seconde come numeri."""
+    return isinstance(testo, str) and testo.isascii() and testo.isdigit()
+
+
 _A_CAPO = re.compile(r"\r\n|\r|\n")
 
 

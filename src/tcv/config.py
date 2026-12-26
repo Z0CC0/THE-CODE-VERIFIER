@@ -102,7 +102,7 @@ ENV_VARS = {
 }
 
 
-# Il modello di `tcv init` (settings.crea): `config.TEMPLATE` lo da' nella lingua in uso (vedi __getattr__).
+# Il modello di `tcv init` (settings.create): `config.TEMPLATE` lo da' nella lingua in uso (vedi __getattr__).
 _TEMPLATE_IT = """# Configurazione di THE CODE VERIFIER per questo progetto.
 # Tutte le sezioni sono facoltative. Una chiave sconosciuta viene segnalata, non bloccata.
 

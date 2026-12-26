@@ -1,4 +1,4 @@
-# Pagine delle regole di fuzz (prova dal vivo, solo su richiesta: tcv fuzz / scansioni.fuzz prova una funzione
+# Pagine delle regole di fuzz (prova dal vivo, solo su richiesta: tcv fuzz / scans.fuzz prova una funzione
 # Python che legge dati con atheris, con ingressi costruiti apposta). Formato: vedi src/tcv/pagine.py.
 # I risultati entrano nel report gia' scritto; il caso che li riproduce e' in tcv-report/fuzz/.
 

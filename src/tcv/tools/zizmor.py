@@ -115,7 +115,7 @@ class Zizmor(Tool):
             if res.returncode != 0 or not res.stdout.strip().startswith("["):
                 raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
             out += parse_zizmor(res.stdout, ctx, anche_ignorati=cfg.untrusted)
-        return out, "con i controlli online (GH_TOKEN)" if token else "solo controlli locali"
+        return out, tr("con i controlli online (GH_TOKEN)") if token else tr("solo controlli locali")
 
 
 def _a_gruppi(file: list[str], quanti: int = 200) -> list[list[str]]:

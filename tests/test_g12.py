@@ -2,7 +2,7 @@
 
 Qui si controlla la parte di TCV: la tabella dei bottoni della finestra punta a comandi che esistono, la
 finestra non scrive file da sola, `tcv finestra` la apre (o dice come costruirla), il collegamento del menu
-Start, e cio' che la finestra chiede ai comandi (`dati` in progetti.read, i verdetti dei progetti con i
+Start, e cio' che la finestra chiede ai comandi (`dati` in projects.read, i verdetti dei progetti con i
 report fuori). La finestra non si costruisce nei collaudi: serve cargo.
 """
 
@@ -43,7 +43,7 @@ TAVOLOZZA_THE_QUANT = {
 
 def _bottoni() -> list[tuple[str, str | None, str | None]]:
     testo = (SORGENTI / "bottoni.rs").read_text(encoding="utf-8")
-    corpo = testo.split("pub const BOTTONI", 1)[1].split("];", 1)[0]
+    corpo = testo.split("pub const BUTTONS", 1)[1].split("];", 1)[0]
     voce = re.compile(r'\("(\w+)",\s*(?:Some\("([\w.]+)"\)|None),\s*(?:Some\("([^"]+)"\)|None)\)')
     return [(m.group(1), m.group(2), m.group(3)) for m in voce.finditer(corpo)]
 
@@ -61,12 +61,12 @@ def test_ogni_bottone_lancia_un_comando_del_registro():
     comandi = {c for _, c, _ in bottoni if c}
     # le tre schermate: Controlla (il riassunto, la verifica, le correzioni automatiche), Problemi (con i verdetti
     # nella vista esperta), Prompt; e le impostazioni dietro l'ingranaggio
-    assert {"progetti.list", "progetti.read", "progetti.verifica", "progetti.aggiungi", "summary.read",
-            "risultati.list", "risultati.read", "verdetti.aggiungi", "verdetti.elimina", "correzioni.list",
-            "correzioni.applica", "settings.read", "settings.cambia"} <= comandi
+    assert {"projects.list", "projects.read", "projects.verify", "projects.add", "summary.read",
+            "findings.list", "findings.read", "verdicts.add", "verdicts.delete", "fixes.list",
+            "fixes.apply", "settings.read", "settings.change"} <= comandi
     # il prompt per Claude, la spiegazione a parole, i report PDF e TXT, il riepilogo, la lingua e la vista esperta
-    assert {"prompt.list", "prompt.build", "risultati.spiega", "report.read", "report.write",
-            "progetti.cruscotto", "preferences.read", "preferences.change"} <= comandi
+    assert {"prompt.list", "prompt.build", "findings.explain", "report.read", "report.write",
+            "projects.dashboard", "preferences.read", "preferences.change"} <= comandi
     assert {n for n, c, _ in bottoni if c == "preferences.change"} == {"cambia_lingua", "cambia_esperta"}
     # aprire un documento e copiare negli appunti sono per una persona
     persona = {n for n, c, _ in bottoni if c is None}
@@ -198,13 +198,13 @@ def progetto(tmp_path, monkeypatch):
     d.mkdir()
     (d / "app.py").write_text("import os\n\n\ndef lancia():\n    os.system(input())\n", encoding="utf-8")
     ctx = carica(tmp_path)
-    esegui(ctx, "progetti.aggiungi", {"sorgente": str(d)})
+    esegui(ctx, "projects.add", {"sorgente": str(d)})
     commit(ctx)
     return d
 
 
 def test_progetti_read_dice_dove_stanno_i_dati(progetto, tmp_path):
-    letto = esegui(carica(tmp_path), "progetti.read", {"progetto": "piccolo"})["data"]
+    letto = esegui(carica(tmp_path), "projects.read", {"progetto": "piccolo"})["data"]
     pr = progetti.carica()[0][0]
     assert letto["dati"] == str(progetti.dati(pr))
     assert Path(letto["dati"]).parent == progetti.cartella() / "report"   # report fuori dal progetto
@@ -214,17 +214,17 @@ def test_i_verdetti_dei_report_fuori_valgono_alla_verifica(progetto, tmp_path, c
     """La finestra salva i verdetti con --data <dati> (accanto ai report): la verifica dopo li applica."""
     assert main(["progetti", "verifica"]) == 0
     capsys.readouterr()
-    dati = Path(esegui(carica(tmp_path), "progetti.read", {"progetto": "piccolo"})["data"]["dati"])
+    dati = Path(esegui(carica(tmp_path), "projects.read", {"progetto": "piccolo"})["data"]["dati"])
     ctx = carica(dati)
-    righe = esegui(ctx, "risultati.list", {})["data"]
+    righe = esegui(ctx, "findings.list", {})["data"]
     assert righe, "la verifica del progetto piccolo deve trovare os.system(input())"
     scelto = next(r for r in righe if r["category"] == "security")
-    esegui(ctx, "verdetti.aggiungi", {"risultato": scelto["id"], "verdetto": "false_positive",
+    esegui(ctx, "verdicts.add", {"risultato": scelto["id"], "verdetto": "false_positive",
                                       "motivo": "input() arriva solo da chi lancia il programma"})
     commit(ctx)
     assert (dati / ".tcv-reviews.json").is_file() and not (progetto / ".tcv-reviews.json").exists()
     ctx = carica(tmp_path)
-    esegui(ctx, "progetti.verifica", {"progetto": "piccolo", "tutto": True})
+    esegui(ctx, "projects.verify", {"progetto": "piccolo", "tutto": True})
     commit(ctx)
     report = json.loads((dati / "tcv-report" / "report.json").read_text(encoding="utf-8"))
     trovato = next(f for f in report["findings"] if f.get("id", f.get("fingerprint")) == scelto["id"])
@@ -233,8 +233,8 @@ def test_i_verdetti_dei_report_fuori_valgono_alla_verifica(progetto, tmp_path, c
 
 def test_un_verdetto_rotto_fuori_non_ferma_la_verifica(progetto, tmp_path, capsys):
     assert main(["progetti", "verifica"]) == 0
-    dati = Path(esegui(carica(tmp_path), "progetti.read", {"progetto": "piccolo"})["data"]["dati"])
+    dati = Path(esegui(carica(tmp_path), "projects.read", {"progetto": "piccolo"})["data"]["dati"])
     (dati / ".tcv-reviews.json").write_text("{rotto", encoding="utf-8")
     ctx = carica(tmp_path)
-    res = esegui(ctx, "progetti.verifica", {"progetto": "piccolo", "tutto": True})
+    res = esegui(ctx, "projects.verify", {"progetto": "piccolo", "tutto": True})
     assert res["data"]["progetti"][0]["errore"] is None

@@ -11,7 +11,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from tcv.lingua import tr
+from tcv.lingua import N_, tr, tr_n
 from tcv.runner import SEGRETI_GITHUB, run, which
 
 
@@ -96,7 +96,7 @@ def concludi(root: Path, ramo: str, ramo_prima: str, titolo: str, corpo: str, gh
 def testi(correzioni: list, esiti_comandi: list[str]) -> tuple[str, str]:
     regole = sorted({c.regola for c in correzioni})
     file = sorted({c.file for c in correzioni if not c.comando})
-    titolo = tr("tcv fix: {n} correzioni ({regole})", n=len(correzioni),
+    titolo = tr_n(N_("tcv fix: {n} correzione ({regole})"), N_("tcv fix: {n} correzioni ({regole})"), n=len(correzioni),
                 regole=', '.join(regole[:4]) + ('...' if len(regole) > 4 else ''))
     righe = [tr("Correzioni con una sola soluzione sicura, scritte da THE CODE VERIFIER (`tcv fix`)."), ""]
     righe += [f"- `{c.file}`" + (f":{c.riga}" if c.riga else "") + f" ({c.regola}): {c.motivo}"

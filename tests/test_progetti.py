@@ -32,16 +32,16 @@ def due(tmp_path):
 
 def test_add_list_remove(due, tmp_path):
     ctx = carica(tmp_path)
-    res = esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0])})
+    res = esegui(ctx, "projects.add", {"sorgente": str(due[0])})
     assert res["text"].startswith('aggiunto ') and res["text"].endswith(f'"alfa" {due[0]}')
-    esegui(ctx, "progetti.aggiungi", {"sorgente": "github:Z0CC0/THE-QUANT", "non_fidato": True})
+    esegui(ctx, "projects.add", {"sorgente": "github:Z0CC0/THE-QUANT", "non_fidato": True})
     with pytest.raises(ErroreComando, match="un progetto non ancora nell'elenco"):
-        esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0])})
+        esegui(ctx, "projects.add", {"sorgente": str(due[0])})
     if sys.platform.startswith("win"):  # stessa cartella scritta con altre maiuscole
         with pytest.raises(ErroreComando, match="un progetto non ancora nell'elenco"):
-            esegui(ctx, "progetti.aggiungi", {"sorgente": str(due[0]).upper()})
+            esegui(ctx, "projects.add", {"sorgente": str(due[0]).upper()})
     with pytest.raises(ErroreComando, match="una cartella che esiste o github:proprietario/nome"):
-        esegui(ctx, "progetti.aggiungi", {"sorgente": "github:solo-un-nome"})
+        esegui(ctx, "projects.add", {"sorgente": "github:solo-un-nome"})
     assert not progetti.file_elenco().exists()
     commit(ctx)
     data = json.loads(progetti.file_elenco().read_text(encoding="utf-8"))
@@ -49,8 +49,8 @@ def test_add_list_remove(due, tmp_path):
     quant = data["progetti"][1]
     assert quant["non_fidato"] and quant["percorso"].replace("\\", "/").endswith("cloni/Z0CC0__THE-QUANT")
     ctx = carica(due[1])  # l'elenco e' lo stesso da qualunque cartella
-    assert esegui(ctx, "progetti.list", {})["text"].splitlines()[0].split("  ")[1] == "alfa"
-    esegui(ctx, "progetti.togli", {"progetto": "the-quant"})
+    assert esegui(ctx, "projects.list", {})["text"].splitlines()[0].split("  ")[1] == "alfa"
+    esegui(ctx, "projects.remove", {"progetto": "the-quant"})
     commit(ctx)
     assert [p["nome"] for p in progetti.carica()[0]] == ["alfa"]
 
@@ -70,7 +70,7 @@ def test_verify_all_and_dashboard(due, tmp_path, capsys):
         assert not (d / "tcv-report").exists() and not (d / ".tcv-history.jsonl").exists()
     html = (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")
     assert "Content-Security-Policy" in html and "<b>alfa</b>" in html and "<b>beta</b>" in html
-    righe = esegui(carica(tmp_path), "progetti.list", {})["data"]
+    righe = esegui(carica(tmp_path), "projects.list", {})["data"]
     assert {r["nome"] for r in righe} == {"alfa", "beta"} and all(r["sicurezza"] is not None for r in righe)
     assert [r["sicurezza"] for r in righe] == sorted(r["sicurezza"] for r in righe)  # dal piu' a rischio
     assert all(r["copertura"] for r in righe) and "Copertura" in html
@@ -109,7 +109,7 @@ def test_newer_list_is_not_touched(tmp_path):
     ctx = carica(tmp_path)
     assert str(progetti.file_elenco()) in ctx.saltati
     with pytest.raises(ErroreComando, match="written by a newer version; left untouched"):
-        esegui(ctx, "progetti.aggiungi", {"sorgente": str(tmp_path)})
+        esegui(ctx, "projects.add", {"sorgente": str(tmp_path)})
 
 
 def test_score_100_without_tools_is_flagged():

@@ -7,8 +7,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from tcv.comandi import (REPORT_DIR, ErroreComando, _cosa, _json, _lista, _ref, _scrivi, definisci, elenco)
-from tcv.lingua import N_, tr
+from tcv import nomi as _nomi
+from tcv.comandi import (REPORT_DIR, CommandError, _cosa, _json, _lista, _ref, _scrivi, definisci, elenco)
+from tcv.lingua import N_, tr, tr_n
 
 CAMPI_REGOLE = ["id", "nome", "strumento", "titolo"]
 # l'avanzamento del giro di ogni notte: muto per l'AI (lo stdout e' solo il risultato), stampato da
@@ -62,29 +63,29 @@ def _strumenti(cid: str, valore) -> list[str] | None:
     nomi = [t.name for t in all_tools()]
     scelti = [x.strip().lower() for x in str(valore).split(",") if x.strip()]
     if any(n not in nomi for n in scelti):
-        raise ErroreComando(tr("{cid}: strumenti: given {valore}, accepted: {nomi}", cid=cid, valore=_json(valore),
+        raise CommandError(tr("{cid}: tools: given {valore}, accepted: {nomi}", cid=cid, valore=_json(valore),
                                nomi=elenco(nomi)), "strumenti")
     return scelti
 
 
 def _scansioni_confronta(ctx, p):
     from tcv import confronto
-    strumenti = _strumenti("scansioni.confronta", p.get("strumenti"))
+    strumenti = _strumenti("scans.compare", p.get("strumenti"))
     valori = {"prima": p["prima"], "dopo": p.get("dopo") or "HEAD"}
     for chi, valore in valori.items():
         try:
             confronto.versione(ctx.dati, valore)
         except confronto.ErroreVersione:
-            raise ErroreComando(tr("scansioni.confronta: {chi}: given {valore}, accepted: un tag, un commit o "
+            raise CommandError(tr("scans.compare: {chi}: given {valore}, accepted: un tag, un commit o "
                                    "un ramo del progetto in --data, oppure una cartella che esiste", chi=chi,
                                    valore=_json(valore)), chi) from None
     try:
         c = confronto.confronta(ctx.dati, valori["prima"], valori["dopo"], strumenti, bool(p.get("fidato")))
     except confronto.ErroreVersione:
-        raise ErroreComando(tr("scansioni.confronta: git: not found, accepted: git installato (per confrontare tag o "
+        raise CommandError(tr("scans.compare: git: not found, accepted: git installato (per confrontare tag o "
                                "commit; due cartelle si confrontano anche senza)"), "prima") from None
     except RuntimeError as exc:
-        raise ErroreComando(tr("scansioni.confronta: copia provvisoria non riuscita: {errore}", errore=exc)) from None
+        raise CommandError(tr("scans.compare: copia provvisoria non riuscita: {errore}", errore=exc)) from None
     r = confronto.riassunto(c)
     cartella = Path(p["cartella"]) if p.get("cartella") else ctx.dati / REPORT_DIR
 
@@ -101,13 +102,13 @@ def _scansioni_confronta(ctx, p):
 
     ctx.file_nuovi.append(scrivi)
     pr, do = r["prima"], r["dopo"]
-    testo = tr("confrontate {prima} -> {dopo}: {esito}; sicurezza {s1} -> {s2}, difetti {d1} -> {d2}; nuovi={nuovi} "
-               "risolti={risolti} uguali={uguali}", prima=pr['versione'], dopo=do['versione'],
+    testo = tr("confrontate {prima} -> {dopo}: {esito}; sicurezza {s1} -> {s2}, difetti {d1} -> {d2}; new={nuovi} "
+               "resolved={risolti} unchanged={uguali}", prima=pr['versione'], dopo=do['versione'],
                esito=confronto._esito(r['esito']), s1=pr['sicurezza'], s2=do['sicurezza'], d1=pr['difetti'],
                d2=do['difetti'], nuovi=r['nuovi'], risolti=r['risolti'], uguali=r['uguali'])
     righe = [testo] + [tr("  peggiorato: {riga}", riga=confronto._riga(f)) for f in c.nuovi[:10]]
     if len(c.nuovi) > 10:
-        righe.append(tr("  ... e altri {n} nuovi", n=len(c.nuovi) - 10))
+        righe.append(tr_n(N_("  ... e un altro nuovo"), N_("  ... e altri {n} nuovi"), n=len(c.nuovi) - 10))
     righe += [tr("  migliorato: {riga}", riga=confronto._riga(f)) for f in c.risolti[:5]]
     righe.append(f"  report: {cartella / 'confronto.html'}")
     return {"text": "\n".join(righe), "data": {**r, "file": str(cartella / "confronto.html")}}
@@ -120,7 +121,7 @@ def _controlla(ctx, cid):
 
 
 def _progetti_cambia(ctx, p):
-    _controlla(ctx, "progetti.cambia")
+    _controlla(ctx, "projects.change")
     pr = next(x for x in ctx.stato["progetti"] if x["id"] == p["progetto"]["id"])
     cambi = []
     if "famiglia" in p:
@@ -129,7 +130,7 @@ def _progetti_cambia(ctx, p):
             pr.pop("famiglia", None)
         else:
             pr["famiglia"] = "" if f in ("", "-") else f
-        cambi.append(f"famiglia={f or '-'}")
+        cambi.append(f"family={f or '-'}")
     if "chat" in p:
         c = str(p["chat"]).strip()
         if c:
@@ -140,12 +141,12 @@ def _progetti_cambia(ctx, p):
     if "nome" in p:
         n = str(p["nome"]).strip()
         if not n:
-            raise ErroreComando(tr("progetti.cambia: nome: given {nome}, accepted: un nome non vuoto",
+            raise CommandError(tr("projects.change: name: given {nome}, accepted: un nome non vuoto",
                                    nome=_json(p['nome'])), "nome")
         pr["nome"] = n
-        cambi.append(f"nome={_json(n)}")
+        cambi.append(f"name={_json(n)}")
     if not cambi:
-        raise ErroreComando("progetti.cambia: given nothing to change, accepted: famiglia, chat or nome", "famiglia")
+        raise CommandError("projects.change: given nothing to change, accepted: family, chat or name", "famiglia")
     ctx.ultimo = pr["id"]
     return {"text": tr('cambiato {id} "{nome}" ', id=pr["id"][:8], nome=pr["nome"]) + " ".join(cambi),
             "ids": [pr["id"]], "data": pr}
@@ -169,7 +170,7 @@ def _progetti_famiglie(ctx, p):
 
 def _progetti_notte(ctx, p):
     from tcv import automazione
-    _controlla(ctx, "progetti.notte")
+    _controlla(ctx, "projects.nightly")
     elenco_ = ctx.lista("progetti")
     piano = automazione.piano_giro(elenco_, bool(p.get("tutto")))
     per_id = {x["id"]: x["nome"] for x in elenco_}
@@ -184,7 +185,7 @@ def _progetti_notte(ctx, p):
             [Path(x) for x in esito["riepilogo"].values()]
 
     if piano["gia_fatto"]:
-        testo = tr("giro gia' fatto il {quando} UTC: niente da fare (tutto=true per rifarlo)",
+        testo = tr("giro gia' fatto il {quando} UTC: niente da fare (all=true per rifarlo)",
                    quando=piano['gia_fatto'][:16].replace('T', ' '))
     else:
         ctx.file_nuovi.append(scrivi)
@@ -207,21 +208,24 @@ def _progetti_pianifica(ctx, p):
         if p.get("prova"):
             return {"text": tr("prova: lancerebbe {comando}", comando=testo), "data": {"comando": args, "prova": True}}
         if os.name != "nt":
-            raise ErroreComando(tr("progetti.pianifica: togli: given true, accepted: solo su Windows (Utilita' di "
-                                   "pianificazione); altrove prova=true mostra il comando"), "togli")
+            raise CommandError(tr("projects.schedule: remove: given true, accepted: solo su Windows (Utilita' di "
+                                   "pianificazione); altrove show=true mostra il comando"), "togli")
 
         def togli(_c):
             codice, uscita = automazione.esegui_schtasks(args)
             if codice != 0 and "non esiste" not in uscita.lower() and "cannot find" not in uscita.lower():
-                raise ErroreComando(tr("progetti.pianifica: schtasks: non riuscito ({codice}): {uscita}",
+                raise CommandError(tr("projects.schedule: schtasks: non riuscito ({codice}): {uscita}",
                                        codice=codice, uscita=uscita[:200]))
             return []
 
+        if ctx.prova:  # l'Utilita' di pianificazione sta fuori da TCV: con --dry-run si dice cosa farebbe
+            return {"text": tr("toglierebbe l'attivita' \"{nome}\" (--dry-run: niente tolto)",
+                               nome=automazione.NOME_ATTIVITA), "data": {"comando": args}}
         ctx.file_nuovi.append(togli)
         return {"text": tr("tolta attivita' \"{nome}\"", nome=automazione.NOME_ATTIVITA), "data": {"comando": args}}
     ora = str(p.get("ora") or "03:00")
     if not automazione.ora_valida(ora):
-        raise ErroreComando(tr("progetti.pianifica: ora: given {ora}, accepted: HH:MM, es. 03:00", ora=_json(ora)), "ora")
+        raise CommandError(tr("projects.schedule: time: given {ora}, accepted: HH:MM, es. 03:00", ora=_json(ora)), "ora")
     ora = automazione.normalizza_ora(ora)
     script, xml = automazione.file_script_notte(), automazione.file_attivita()
     utente = os.environ.get("USERNAME")
@@ -236,8 +240,8 @@ def _progetti_pianifica(ctx, p):
                            comando=automazione.testo_comando(args), script=script, xml=xml),
                 "data": dati}
     if os.name != "nt":
-        raise ErroreComando(tr("progetti.pianifica: given a computer without Windows, accepted: solo su Windows "
-                               "(Utilita' di pianificazione); altrove prova=true mostra il comando"), "prova")
+        raise CommandError(tr("projects.schedule: given a computer without Windows, accepted: solo su Windows "
+                               "(Utilita' di pianificazione); altrove show=true mostra il comando"), "prova")
 
     def crea(_c):
         script.parent.mkdir(parents=True, exist_ok=True)
@@ -247,10 +251,13 @@ def _progetti_pianifica(ctx, p):
                                                 cartella, chi), encoding="utf-16")
         codice, uscita = automazione.esegui_schtasks(automazione.comando_crea(cartella / xml.name))
         if codice != 0:
-            raise ErroreComando(tr("progetti.pianifica: schtasks: non riuscito ({codice}): {uscita}",
+            raise CommandError(tr("projects.schedule: schtasks: non riuscito ({codice}): {uscita}",
                                    codice=codice, uscita=uscita[:200]))
         return [script, xml]
 
+    if ctx.prova:
+        return {"text": tr("pianificherebbe l'attivita' \"{nome}\" alle {ora} di ogni notte (--dry-run: niente creato)",
+                           nome=automazione.NOME_ATTIVITA, ora=ora), "data": dati}
     ctx.file_nuovi.append(crea)
     return {"text": tr("pianificata attivita' \"{nome}\" alle {ora} di ogni notte, all'accesso "
                        "se il giro era rimasto a meta'; uscita in {registro}", nome=automazione.NOME_ATTIVITA,
@@ -277,11 +284,22 @@ def _progetti_rapporti(ctx, p):
 
 
 # ---------------------------------------------------------------- notifiche
+_TELEGRAM = {"configured": N_("configurata"), "not configured": N_("non configurata")}
+
+
+def _testo_notifiche(r: dict) -> str:
+    """Il riassunto delle notifiche in righe «chiave: valore», con le chiavi dei dati e lo stato a parole."""
+    def valore(k, v):
+        if k == "telegram" and v in _TELEGRAM:
+            return tr(_TELEGRAM[v])
+        return "-" if v is None else str(v).lower() if isinstance(v, bool) else v
+    return "\n".join(f"{_nomi.campo(k)}: {valore(k, v)}" for k, v in r.items())
+
+
 def _notifiche_leggi(ctx, p):
     from tcv import automazione
-    return {"text": "\n".join(f"{k}: {'-' if v is None else str(v).lower() if isinstance(v, bool) else v}"
-                              for k, v in automazione.riassunto_notifiche(automazione.leggi_notifiche()).items()),
-            "data": automazione.riassunto_notifiche(automazione.leggi_notifiche())}
+    r = automazione.riassunto_notifiche(automazione.leggi_notifiche())
+    return {"text": _testo_notifiche(r), "data": r}
 
 
 def _telegram_nuovo(tg: dict, p: dict) -> dict:
@@ -291,14 +309,14 @@ def _telegram_nuovo(tg: dict, p: dict) -> dict:
     if "token" in p:
         token = str(p["token"]).strip()
         if not re.fullmatch(r"\d{5,}:[A-Za-z0-9_-]{20,}", token):
-            raise ErroreComando(tr("notifiche.cambia: token: given a value of {n} characters (not shown), "
+            raise CommandError(tr("notifications.change: token: given a value of {n} characters (not shown), "
                                    "accepted: il token di un bot di Telegram (numero:lettere, da @BotFather)",
                                    n=len(token)), "token")
         tg["token"] = token
     if "chat" in p:
         chat = str(p["chat"]).strip()
         if not re.fullmatch(r"-?\d+|@[A-Za-z0-9_]{4,}", chat):
-            raise ErroreComando(tr("notifiche.cambia: chat: given {chat}, accepted: il numero della chat "
+            raise CommandError(tr("notifications.change: chat: given {chat}, accepted: il numero della chat "
                                    "(es. 123456789 o -100...) o @nomecanale", chat=_json(chat)), "chat")
         tg["chat"] = chat
     return tg
@@ -317,7 +335,7 @@ def _notifiche_nuove(cfg: dict, p: dict) -> dict:
 def _notifiche_cambia(ctx, p):
     from tcv import automazione
     if not p.get("togli") and not any(k in p for k in ("token", "chat", "attive")):
-        raise ErroreComando("notifiche.cambia: given nothing to change, accepted: token, chat, attive or togli",
+        raise CommandError("notifications.change: given nothing to change, accepted: token, chat, enabled or remove",
                             "token")
     nuovo = {} if p.get("togli") else _notifiche_nuove(automazione.leggi_notifiche(), p)
 
@@ -331,7 +349,8 @@ def _notifiche_cambia(ctx, p):
     ctx.file_nuovi.append(scrivi)
     r = automazione.riassunto_notifiche(nuovo)
     testo = (tr("tolte notifiche") if p.get("togli") else
-             tr("cambiate notifiche telegram={telegram} chat={chat} attive={attive}", telegram=r['telegram'],
+             tr("cambiate notifiche telegram={telegram} chat={chat} enabled={attive}",
+                telegram=tr(_TELEGRAM.get(r["telegram"], r["telegram"])),
                 chat=r['chat'] or '-', attive=str(r['attive']).lower()))
     return {"text": testo, "data": r}
 
@@ -340,7 +359,7 @@ def _notifiche_prova(ctx, p):
     from tcv import automazione
     cfg = automazione.leggi_notifiche()
     if not automazione.configurata(cfg):
-        motivo = (tr("spente (attive=false)") if (cfg.get("telegram") or {}).get("token") else tr("non configurate"))
+        motivo = (tr("spente (enabled=false)") if (cfg.get("telegram") or {}).get("token") else tr("non configurate"))
         return {"text": tr("inviato niente: notifiche {motivo}", motivo=motivo), "data": {"inviata": False}}
 
     def invia(_c):
@@ -348,34 +367,37 @@ def _notifiche_prova(ctx, p):
             automazione.invia_telegram(cfg, tr("THE CODE VERIFIER: prova delle notifiche. Qui arrivano i problemi "
                                                "gravi nuovi dei progetti seguiti."))
         except RuntimeError as exc:
-            raise ErroreComando(f"notifiche.prova: Telegram: {exc}") from None
+            raise CommandError(f"notifications.test: Telegram: {exc}") from None
         return []
 
+    chat = (cfg.get("telegram") or {}).get("chat")
+    if ctx.prova:  # un effetto fuori da TCV: con --dry-run si dice cosa farebbe, non che l'ha fatto
+        return {"text": tr("manderebbe un messaggio di prova alla chat {chat} (--dry-run: niente inviato)", chat=chat),
+                "data": {"inviata": False}}
     ctx.file_nuovi.append(invia)
-    return {"text": tr("inviato messaggio di prova alla chat {chat}", chat=(cfg.get('telegram') or {}).get('chat')),
-            "data": {"inviata": True}}
+    return {"text": tr("inviato messaggio di prova alla chat {chat}", chat=chat), "data": {"inviata": True}}
 
 
 # ---------------------------------------------------------------- definizioni
-definisci("regole.list", summary=N_("le pagine delle regole: cosa significa, perche' e' un problema, come si corregge"),
+definisci("rules.list", summary=N_("le pagine delle regole: cosa significa, perche' e' un problema, come si corregge"),
           params={"strumento": {"type": "string", "help": N_("solo quelle di uno strumento, es. bandit")},
                   "cerca": {"type": "string", "help": N_("parole da cercare nell'id, nel titolo e nel testo")}},
           example={"strumento": "bandit"}, run=_regole_elenco, read=True, fields=CAMPI_REGOLE,
           notes=N_("Le pagine sono di TCV (src/tcv/regole/<strumento>.pagine.toml), uguali per ogni progetto. id = "
-               "strumento/regola; nome = la regola; strumento/* = la pagina generica di uno strumento. Il report "
+               "strumento/regola; name = la regola; strumento/* = la pagina generica di uno strumento. Il report "
                "HTML e tcv spiega ci rimandano."))
-definisci("regole.read", summary=N_("la pagina di una regola, con un esempio sbagliato e uno corretto"),
+definisci("rules.read", summary=N_("la pagina di una regola, con un esempio sbagliato e uno corretto"),
           params={"regola": _ref("regola", N_("id strumento/regola, nome della regola (es. B608) o inizio dell'id"))},
           example={"regola": "bandit/B608"}, run=_regole_leggi, read=True,
-          notes=N_("campo anche = le regole di altri strumenti che dicono la stessa cosa (es. ruff/S608 per "
+          notes=N_("campo see_also = le regole di altri strumenti che dicono la stessa cosa (es. ruff/S608 per "
                "bandit/B608); tcv regola S608 le trova anche cosi'."))
-definisci("risultati.spiega", summary=N_("un risultato spiegato in italiano semplice: codice, perche', come correggerlo"),
+definisci("findings.explain", summary=N_("un risultato spiegato in italiano semplice: codice, perche', come correggerlo"),
           params={"risultato": _ref("risultato", N_("id, nome (strumento/regola percorso:riga) o inizio dell'id"))},
           example={"risultato": "9e6e6d85"}, run=_risultati_spiega, read=True,
           notes=N_("Senza AI: il testo viene dai dati del risultato (messaggio, codice attorno, percorso dei dati, "
-               "verdetto) e dalla pagina della sua regola (regole.read). dati.percorso = il percorso dei dati a "
-               "parole, dati.regola = l'id della pagina."))
-definisci("scansioni.confronta", summary=N_("verifica due versioni (tag, commit o cartelle) e dice cosa e' peggiorato e "
+               "verdetto) e dalla pagina della sua regola (rules.read). data.path = il percorso dei dati a "
+               "parole, data.rule = l'id della pagina."))
+definisci("scans.compare", summary=N_("verifica due versioni (tag, commit o cartelle) e dice cosa e' peggiorato e "
                                          "cosa migliorato"),
           params={"prima": {"type": "string", "required": True,
                             "help": N_("la versione di partenza: tag, commit o ramo del progetto, oppure una cartella")},
@@ -389,7 +411,7 @@ definisci("scansioni.confronta", summary=N_("verifica due versioni (tag, commit 
                "commit) che poi si cancella: la cartella del progetto e le sue modifiche non salvate non cambiano. "
                "Una cartella relativa si cerca dalla cartella corrente. Scrive confronto.html, .md e .json; "
                "lancia gli strumenti due volte: puo' durare minuti."))
-definisci("progetti.cambia", summary=N_("cambia famiglia, chat dei rapporti o nome di un progetto"),
+definisci("projects.change", summary=N_("cambia famiglia, chat dei rapporti o nome di un progetto"),
           params={"progetto": _ref("progetto", N_("id, nome o inizio dell'id")),
                   "famiglia": {"type": "string", "help": N_("nome della famiglia; - = nessuna; auto = dedotta dal nome")},
                   "chat": {"type": "string", "help": N_("la chat a cui inoltrare i suoi rapporti (default: il nome)")},
@@ -397,11 +419,11 @@ definisci("progetti.cambia", summary=N_("cambia famiglia, chat dei rapporti o no
           example={"progetto": "THE-QUANT", "famiglia": "QUANT"}, run=_progetti_cambia,
           notes=N_("Senza famiglia impostata vale quella dedotta dal nome: l'inizio in comune con un altro progetto "
                "(ATLAS-code e ATLAS-max -> ATLAS), mai solo un articolo (THE-QUANT e THE-PC no)."))
-definisci("progetti.famiglie", summary=N_("le famiglie di progetti con il punteggio d'insieme"),
+definisci("projects.families", summary=N_("le famiglie di progetti con il punteggio d'insieme"),
           params={}, example={}, run=_progetti_famiglie, read=True,
           fields=["id", "sicurezza", "peggiore", "peggiore_nome", "gravi", "progetti", "membri"],
-          notes=N_("sicurezza = media dei progetti verificati della famiglia; peggiore = il piu' debole."))
-definisci("progetti.notte", summary=N_("il giro di ogni notte: verifica tutti i progetti, riprende quello rimasto a meta'"),
+          notes=N_("security = media dei progetti verificati della famiglia; worst = il piu' debole."))
+definisci("projects.nightly", summary=N_("il giro di ogni notte: verifica tutti i progetti, riprende quello rimasto a meta'"),
           params={"tutto": {"type": "boolean", "help": N_("rifa' anche un giro finito da poco e i progetti invariati")}},
           example={}, run=_progetti_notte,
           notes=N_("Report e storico di ogni progetto si scrivono appena e' verificato, lo stato del giro in "
@@ -410,7 +432,7 @@ definisci("progetti.notte", summary=N_("il giro di ogni notte: verifica tutti i 
                "(per «cosa e' cambiato da ieri»), cruscotto, rapporti per le chat, notifica dei problemi gravi "
                "nuovi (se configurata) e rapporto settimanale se e' cominciata una settimana. Con --dry-run dice "
                "solo cosa farebbe."))
-definisci("progetti.pianifica", summary=N_("crea o toglie l'attivita' di Windows che lancia il giro di ogni notte"),
+definisci("projects.schedule", summary=N_("crea o toglie l'attivita' di Windows che lancia il giro di ogni notte"),
           params={"ora": {"type": "string", "help": N_("HH:MM (default: 03:00)")},
                   "togli": {"type": "boolean", "help": N_("toglie l'attivita'")},
                   "prova": {"type": "boolean", "help": N_("mostra il comando che lancerebbe e non cambia niente")}},
@@ -419,20 +441,20 @@ definisci("progetti.pianifica", summary=N_("crea o toglie l'attivita' di Windows
                "era spento, e 10 minuti dopo l'accesso (un giro rimasto a meta' riparte; uno gia' fatto non si "
                "rifa'). Senza permessi di amministratore e senza finestra (pythonw); l'uscita va in "
                "progetti/notte.log. Solo su Windows."))
-definisci("progetti.settimanale", summary=N_("scrive adesso il rapporto della settimana (Markdown e HTML)"),
+definisci("projects.weekly", summary=N_("scrive adesso il rapporto della settimana (Markdown e HTML)"),
           params={}, example={}, run=_progetti_settimanale,
           notes=N_("In progetti/settimanali/AAAA-Www.md e .html: cosa e' cambiato in 7 giorni, progetto per progetto, "
                "dagli stati salvati a ogni verifica. Il giro di ogni notte lo scrive da solo all'inizio di ogni "
                "settimana."))
-definisci("progetti.rapporti", summary=N_("i rapporti pronti da inoltrare alle chat dei progetti, dal piu' recente"),
+definisci("projects.reports", summary=N_("i rapporti pronti da inoltrare alle chat dei progetti, dal piu' recente"),
           params={}, example={}, run=_progetti_rapporti, read=True, fields=CAMPI_RAPPORTI,
           notes=N_("Dopo ogni verifica TCV scrive progetti/rapporti/<progetto>.md per ogni progetto con novita' "
                "(problemi nuovi o risolti, punteggi cambiati), con solo cio' che riguarda quel progetto. "
-               "chat = a chi inoltrarlo (progetti.cambia chat=...)."))
-definisci("notifiche.read", summary=N_("se la notifica su Telegram dei problemi gravi nuovi e' configurata"),
+               "chat = a chi inoltrarlo (projects.change chat=...)."))
+definisci("notifications.read", summary=N_("se la notifica su Telegram dei problemi gravi nuovi e' configurata"),
           params={}, example={}, run=_notifiche_leggi, read=True,
           notes=N_("Il token non si mostra mai. Il file e' notifiche.json nella cartella di TCV, fuori dai progetti."))
-definisci("notifiche.cambia", summary=N_("configura la notifica su Telegram dei problemi gravi nuovi"),
+definisci("notifications.change", summary=N_("configura la notifica su Telegram dei problemi gravi nuovi"),
           params={"token": {"type": "string", "help": N_("token del bot (da @BotFather); non si mostra mai")},
                   "chat": {"type": "string", "help": N_("numero della chat o @canale")},
                   "attive": {"type": "boolean", "help": N_("accese o spente")},
@@ -441,7 +463,7 @@ definisci("notifiche.cambia", summary=N_("configura la notifica su Telegram dei 
           notes=N_("Scrive notifiche.json nella cartella di TCV (mai nei progetti, nei report o nei log). Dopo ogni "
                "verifica dei progetti parte un messaggio solo se compare un problema di sicurezza critical o high "
                "nuovo; la prima volta registra quelli che ci sono senza mandare niente."))
-definisci("notifiche.prova", summary=N_("manda un messaggio di prova alla chat di Telegram configurata"),
+definisci("notifications.test", summary=N_("manda un messaggio di prova alla chat di Telegram configurata"),
           params={}, example={}, run=_notifiche_prova,
           notes=N_("Contatta Telegram (api.telegram.org); un messaggio mandato non si ritira. Senza configurazione "
                "non manda niente. Con --dry-run non manda niente."))

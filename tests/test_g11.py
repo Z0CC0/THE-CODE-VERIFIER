@@ -145,7 +145,7 @@ def test_percorso_di_codice_e_lungo():
 # ------------------------------------------------------------------ 92: revisione piu' economica
 def test_default_solo_medium_e_sopra_e_stima_con_batch(rev, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientVietato())
-    res = esegui(carica(rev), "verdetti.automatici", {"stima": True})
+    res = esegui(carica(rev), "verdicts.auto", {"stima": True})
     s = res["data"]
     assert s["risultati"] == 2  # B101 e' low: di default non si manda
     assert s["costo_batch_usd"] == pytest.approx(s["costo_subito_usd"] / 2, abs=1e-4)
@@ -157,15 +157,15 @@ def test_dry_run_non_chiama_l_api(rev, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientVietato())
     ctx = carica(rev)
     ctx.prova = True
-    for cid, p in (("verdetti.automatici", {}), ("verdetti.triage", {}), ("risultati.chiedi", {"domanda": "come va?"}),
-                   ("correzioni.proponi_ai", {"risultati": "aaaa"})):
+    for cid, p in (("verdicts.auto", {}), ("verdicts.triage", {}), ("findings.ask", {"domanda": "come va?"}),
+                   ("fixes.propose_ai", {"risultati": "aaaa"})):
         assert "(--dry-run)" in esegui(ctx, cid, p)["text"], cid
 
 
 def test_dry_run_dalla_riga_di_comando(rev, monkeypatch, capsys):
     from tcv.cli import main
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientVietato())
-    assert main(["exec", "verdetti.automatici", "--data", str(rev), "--dry-run"]) == 0
+    assert main(["exec", "verdicts.auto", "--data", str(rev), "--dry-run"]) == 0
     assert "niente inviato (--dry-run)" in capsys.readouterr().out
 
 
@@ -198,7 +198,7 @@ def test_file_diviso_in_piu_lotti_usa_la_cache(tmp_path):
 
 def test_batch_invia_poi_ritira(rev, finto):
     ctx = carica(rev)
-    res = esegui(ctx, "verdetti.automatici", {"batch": True})
+    res = esegui(ctx, "verdicts.auto", {"batch": True})
     assert "Batch API" in res["text"] and "msgbatch_1" in res["text"] and finto.richieste == []
     params = finto.lotti[0][0]["params"]
     assert "fallbacks" not in params and params["model"] == "claude-opus-5-6"
@@ -207,12 +207,12 @@ def test_batch_invia_poi_ritira(rev, finto):
     stato = json.loads((rev / "tcv-report" / autoreview.STATO_BATCH).read_text(encoding="utf-8"))
     assert stato["id"] == "msgbatch_1" and len(stato["lotti"]) == 2
     # ancora in corso: non se ne manda un altro
-    res = esegui(carica(rev), "verdetti.automatici", {"batch": True})
+    res = esegui(carica(rev), "verdicts.auto", {"batch": True})
     assert "ancora in corso" in res["text"] and len(finto.lotti) == 1
     # finito: si ritira, a meta' prezzo, e lo stato sparisce
     finto.stato_lotto = "ended"
     ctx = carica(rev)
-    res = esegui(ctx, "verdetti.automatici", {"batch": True})
+    res = esegui(ctx, "verdicts.auto", {"batch": True})
     assert "ritirati dal lotto msgbatch_1 2 risultati" in res["text"] and len(finto.lotti) == 1
     pieno = autoreview.Esito(token_in=2000, token_out=400, token_cache=1000, token_scritti=200).costo("claude-opus-5-6")
     assert pieno is not None and res["data"]["costo_usd"] == pytest.approx(round(pieno / 2, 4))
@@ -226,7 +226,7 @@ def test_batch_con_attesa(rev, finto, monkeypatch):
     monkeypatch.setattr(autoreview, "ATTESA_TRA_CONTROLLI", 0)
     finto.stato_lotto = "ended"
     ctx = carica(rev)
-    res = esegui(ctx, "verdetti.automatici", {"batch": True, "attendi": 1})
+    res = esegui(ctx, "verdicts.auto", {"batch": True, "attendi": 1})
     assert res["text"].startswith("giudicati con la Batch API 2 risultati") and res["data"]["batch"]["stato"] == "ritirato"
     commit(ctx)
     assert not (rev / "tcv-report" / autoreview.STATO_BATCH).exists()
@@ -235,7 +235,7 @@ def test_batch_con_attesa(rev, finto, monkeypatch):
 # ------------------------------------------------------------------ 95: triage dei risultati nuovi
 def test_triage_solo_i_nuovi(rev, finto):
     finto.stato_lotto = "ended"
-    res = esegui(carica(rev), "verdetti.triage", {"batch": False, "gravita": "low"})
+    res = esegui(carica(rev), "verdicts.triage", {"batch": False, "gravita": "low"})
     inviati = "\n".join(_ids_e_testo(r) for r in finto.richieste)
     assert "B608" in inviati and "B101" in inviati and "B307" not in inviati  # B307 c'era gia'
     assert res["text"].startswith("giudicati 2 risultati")
@@ -252,14 +252,14 @@ def test_triage_di_default_con_batch_e_funzione_python(rev, finto):
     assert (rev / "tcv-report" / autoreview.STATO_BATCH).is_file()  # salvato: la funzione fa anche il commit
     finto.stato_lotto = "ended"
     res = autoreview.triage(rev)
-    assert "ritirati dal lotto msgbatch_1 1 risultati" in res["text"]
+    assert "ritirati dal lotto msgbatch_1 1 risultato " in res["text"]
     assert not (rev / "tcv-report" / autoreview.STATO_BATCH).exists()
 
 
 def test_triage_senza_confronto_conta_tutti(tmp_path, finto):
     p = _progetto(tmp_path, [_finding("a" * 20, "B608", "x.py", 1)], {"x.py": "x = 1\n"})
-    res = esegui(carica(p), "verdetti.triage", {"batch": False})
-    assert "contano tutti come nuovi" in res["text"] and res["text"].startswith("giudicati 1 risultati")
+    res = esegui(carica(p), "verdicts.triage", {"batch": False})
+    assert "contano tutti come nuovi" in res["text"] and res["text"].startswith("giudicati 1 risultato ")
 
 
 # ------------------------------------------------------------------ 94: tcv chiedi
@@ -284,7 +284,7 @@ def test_chiedi_usa_gli_strumenti(rev, monkeypatch):
         return SimpleNamespace(stop_reason="end_turn", usage=USO, content=[
             SimpleNamespace(type="text", text="Nel file src/db.py c'e' un problema grave (aaaaaaaa).")])
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientFinto(risposta))
-    res = esegui(carica(rev), "risultati.chiedi", {"domanda": "quali problemi gravi ci sono nei file del database?"})
+    res = esegui(carica(rev), "findings.ask", {"domanda": "quali problemi gravi ci sono nei file del database?"})
     assert res["data"]["risposta"].startswith("Nel file src/db.py") and res["data"]["richieste"] == 3
     assert [s["nome"] for s in res["data"]["strumenti"]] == ["conta_risultati", "leggi_risultato", "cerca_risultati"]
     primo = giri[0]
@@ -298,7 +298,7 @@ def test_chiedi_usa_gli_strumenti(rev, monkeypatch):
     assert risultati[1]["is_error"] is True and "nessun risultato" in risultati[1]["content"]
     trovati = json.loads(giri[2]["messages"][4]["content"][0]["content"])
     assert trovati["totale"] == 1 and trovati["risultati"][0]["regola"] == "bandit/B608"
-    assert "costo=$" in res["text"]
+    assert "cost=$" in res["text"]
 
 
 def test_chiedi_funzioni_sui_dati(rev):
@@ -328,15 +328,15 @@ def test_chiedi_stima_e_cli(rev, monkeypatch, capsys):
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientVietato())
     assert main(["chiedi", "ci sono problemi gravi?", "--progetto", str(rev), "--estimate"]) == 0
     assert "stimata domanda a claude-opus-5-6" in capsys.readouterr().out
-    with pytest.raises(ErroreComando, match="domanda"):
-        esegui(carica(rev), "risultati.chiedi", {})
+    with pytest.raises(ErroreComando, match="question"):
+        esegui(carica(rev), "findings.ask", {})
 
 
 def test_chiedi_rifiuto(rev, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientFinto(lambda kw: SimpleNamespace(
         stop_reason="refusal", usage=USO, content=[])))
     with pytest.raises(ErroreComando, match="rifiutato"):
-        esegui(carica(rev), "risultati.chiedi", {"domanda": "?"})
+        esegui(carica(rev), "findings.ask", {"domanda": "?"})
 
 
 # ------------------------------------------------------------------ 63 + 93: correzioni provate
@@ -366,7 +366,7 @@ def test_correzione_provata_proposta_e_applicata(da_fixare, monkeypatch):
     client = _correzione("    return eval(testo)", "    return ast.literal_eval(testo)")
     monkeypatch.setattr(comandi, "_CLIENT_AI", client)
     ctx = carica(da_fixare)
-    res = esegui(ctx, "correzioni.proponi_ai", {})
+    res = esegui(ctx, "fixes.propose_ai", {})
     assert res["text"].startswith("proposte 1 correzioni provate, scartate 0"), res["text"]
     inviato = client.richieste[0]["messages"][0]["content"]
     assert "external-to-code" in inviato and "github-pat" not in inviato  # i segreti non si mandano
@@ -376,11 +376,11 @@ def test_correzione_provata_proposta_e_applicata(da_fixare, monkeypatch):
     assert "non lanciati" in prop["verifica"]["collaudi"]
     assert (da_fixare / "src" / "calc.py").read_text(encoding="utf-8") == CALC  # la cartella vera non si tocca
     commit(ctx)
-    elenco = esegui(carica(da_fixare), "correzioni.list_ai", {})
+    elenco = esegui(carica(da_fixare), "fixes.list_ai", {})
     assert elenco["data"][0]["id"] == prop["id"] and "flow/external-to-code riga 6" in elenco["data"][0]["corregge"]
     ctx = carica(da_fixare)
-    res = esegui(ctx, "correzioni.applica_ai", {"correzioni": prop["id"]})
-    assert res["text"].startswith("applicate 1 correzioni di Claude in 1 file")
+    res = esegui(ctx, "fixes.apply_ai", {"correzioni": prop["id"]})
+    assert res["text"].startswith("applicata 1 correzione di Claude in un file")
     commit(ctx)
     assert "ast.literal_eval(testo)" in (da_fixare / "src" / "calc.py").read_text(encoding="utf-8")
     assert not (da_fixare / "tcv-report" / correzioni_ai.STATO).exists()
@@ -389,7 +389,7 @@ def test_correzione_provata_proposta_e_applicata(da_fixare, monkeypatch):
 def test_correzione_che_peggiora_scartata(da_fixare, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione("    return eval(testo)",
                                                            "    import os\n    return os.system(testo)"))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert res["data"]["proposte"] == [] and "compaiono problemi nuovi" in res["data"]["scartate"][0]["motivo"]
     assert "external-to-shell" in res["data"]["scartate"][0]["motivo"]
 
@@ -402,13 +402,13 @@ def test_correzione_che_peggiora_scartata(da_fixare, monkeypatch):
 ])
 def test_correzioni_sbagliate_scartate(da_fixare, monkeypatch, vecchio, nuovo, motivo):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione(vecchio, nuovo))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert res["data"]["proposte"] == [] and motivo in res["data"]["scartate"][0]["motivo"]
 
 
 def test_correzione_rifiutata_da_claude(da_fixare, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione("x", "y", corretto=False))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert "Claude non lo corregge: eval esegue il testo" in res["data"]["scartate"][0]["motivo"]
 
 
@@ -420,32 +420,32 @@ def test_collaudi_nella_copia(da_fixare, monkeypatch):
         return [sys.executable, "-c", "print('1 passed')"]
     monkeypatch.setattr(correzioni_ai.Prova, "_comando", comando)
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione("    return eval(testo)", "    return ast.literal_eval(testo)"))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"collaudi": True})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"collaudi": True})
     assert res["data"]["proposte"][0]["verifica"]["collaudi"] == "passati prima e dopo"
     assert comandi_lanciati and comandi_lanciati[0] != da_fixare and not comandi_lanciati[0].exists()  # copia buttata
     # mai con un progetto non fidato
     comandi_lanciati.clear()
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"collaudi": True, "non_fidato": True})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"collaudi": True, "non_fidato": True})
     assert comandi_lanciati == [] and "non fidato" in res["data"]["proposte"][0]["verifica"]["collaudi"]
 
 
 def test_collaudi_che_falliscono_gia_prima(da_fixare, monkeypatch):
     monkeypatch.setattr(correzioni_ai.Prova, "_comando", lambda self: [sys.executable, "-c", "raise SystemExit(1)"])
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione("    return eval(testo)", "    return ast.literal_eval(testo)"))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"collaudi": True})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"collaudi": True})
     assert "falliscono gia' prima" in res["data"]["note"][0] and res["data"]["proposte"]
 
 
 def test_applica_salta_un_file_cambiato(da_fixare, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione("    return eval(testo)", "    return ast.literal_eval(testo)"))
     ctx = carica(da_fixare)
-    esegui(ctx, "correzioni.proponi_ai", {})
+    esegui(ctx, "fixes.propose_ai", {})
     commit(ctx)
     (da_fixare / "src" / "calc.py").write_text(CALC + "# cambiato\n", encoding="utf-8")
-    res = esegui(carica(da_fixare), "correzioni.applica_ai", {})
+    res = esegui(carica(da_fixare), "fixes.apply_ai", {})
     assert res["text"].startswith("applicate 0") and "cambiato dopo la prova" in res["text"]
-    with pytest.raises(ErroreComando, match="correzioni: given"):
-        esegui(carica(da_fixare), "correzioni.applica_ai", {"correzioni": "nessuna"})
+    with pytest.raises(ErroreComando, match="fixes: given"):
+        esegui(carica(da_fixare), "fixes.apply_ai", {"correzioni": "nessuna"})
 
 
 def test_applica_modifiche_esatte():
@@ -481,7 +481,7 @@ def test_fix_ai_dalla_riga_di_comando(da_fixare, monkeypatch, capsys):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _correzione("    return eval(testo)", "    return ast.literal_eval(testo)"))
     assert main(["fix", str(da_fixare), "--ai", "--yes"]) == 0
     out = capsys.readouterr().out
-    assert "+    return ast.literal_eval(testo)" in out and "applicate 1 correzioni di Claude" in out
+    assert "+    return ast.literal_eval(testo)" in out and "applicata 1 correzione di Claude" in out
     assert "ast.literal_eval" in (da_fixare / "src" / "calc.py").read_text(encoding="utf-8")
 
 

@@ -1,8 +1,8 @@
-// I PROBLEMI del progetto scelto: a sinistra la lista (`risultati.list counted=true`, dal piu' urgente, per gruppo
-// o solo i gravi), a destra quello aperto (`risultati.read`) spiegato a parole (`risultati.spiega`: cos'e', perche'
+// I PROBLEMI del progetto scelto: a sinistra la lista (`findings.list counted=true`, dal piu' urgente, per gruppo
+// o solo i gravi), a destra quello aperto (`findings.read`) spiegato a parole (`findings.explain`: cos'e', perche'
 // e' un problema, come si corregge), con il codice attorno e tre domande pronte per Claude (spiegamelo, correggilo,
 // e' un falso allarme?). Nella vista esperta: attivi/soppressi/tutti, gravita', da rivedere, nuovi, la regola e lo
-// strumento, il percorso dei dati e il verdetto (`verdetti.aggiungi`, `verdetti.elimina`).
+// strumento, il percorso dei dati e il verdetto (`verdicts.add`, `verdicts.delete`).
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
 import { Stato, StatoRisultati, Risultato } from "../stato.slint";
@@ -71,7 +71,7 @@ export component VistaProblemi inherits Rectangle {
             destra: root.con-progetto ? Stato.progetti[Stato.scelto].nome : @tr("nessun progetto scelto");
             nota: @tr("Ciò che TCV ha trovato nel progetto scelto, dal più urgente. Aprine uno: ti dice cos'è, perché conta e come si sistema.");
         }
-        // I GRUPPI: ogni scelta rilancia risultati.list con i suoi parametri
+        // I GRUPPI: ogni scelta rilancia findings.list con i suoi parametri
         HorizontalLayout {
             height: 54px;
             padding-left: 24px;
@@ -86,7 +86,7 @@ export component VistaProblemi inherits Rectangle {
             Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
             if root.con-progetto: VerticalLayout { alignment: center; MenuReport { progetto: Stato.progetti[Stato.scelto]; a-destra: true; } }
         }
-        // VISTA ESPERTA: i filtri di risultati.list
+        // VISTA ESPERTA: i filtri di findings.list
         if Stato.esperta: HorizontalLayout {
             height: 46px;
             padding-left: 24px;
@@ -204,7 +204,7 @@ export component VistaProblemi inherits Rectangle {
                             }
                         }
 
-                        // IN PAROLE SEMPLICI (risultati.spiega)
+                        // IN PAROLE SEMPLICI (findings.explain)
                         if StatoRisultati.s-c-e: Rectangle {
                             border-width: 1px;
                             border-color: Tema.filo-fioco;
@@ -316,7 +316,7 @@ export component VistaProblemi inherits Rectangle {
 export component SopraProblemi inherits Rectangle {
     if StatoRisultati.chiede-togli: Conferma {
         titolo: @tr("Togliere il verdetto?");
-        testo: @tr("Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdetti.elimina).");
+        testo: @tr("Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdicts.delete).");
         si: @tr("TOGLI");
         fatto => { StatoRisultati.chiede-togli = false; StatoRisultati.togli(); }
         annullato => { StatoRisultati.chiede-togli = false; }

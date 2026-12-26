@@ -278,7 +278,7 @@ def sensibili(root: Path, tracciati: list[str], Correzione, note: list[str]) -> 
     out = []
     motivo = tr("file con segreti fuori dai commit successivi (resta sul disco)")
     if nuove:
-        blocco = "\n# file con segreti (tcv fix --only file-sensibili)\n" + "\n".join(nuove)
+        blocco = "\n# " + tr("file con segreti (tcv fix --only file-sensibili)") + "\n" + "\n".join(nuove)
         righe = righe_di(esistente)
         if righe:
             out.append(Correzione(".gitignore", len(righe), righe[-1], blocco, "file-sensibili", motivo,

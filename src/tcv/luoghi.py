@@ -29,6 +29,8 @@ import time
 from contextlib import suppress
 from pathlib import Path, PurePath, PurePosixPath
 
+from tcv.letture import cifre
+
 NOME_WINDOWS = ".the-code-verifier"
 NOME_VECCHIO = "THE-CODE-VERIFIER"          # la cartella in AppData fino alla 1.1.2
 SPOSTATA = "SPOSTATA.txt"                   # lasciato nella cartella vecchia: dice dove sono andati i dati
@@ -384,7 +386,7 @@ def _blocco_abbandonato(blocco: Path) -> bool:
         return False
     if eta > BLOCCO_VECCHIO:
         return True
-    return testo.isdigit() and not _vivo(int(testo))
+    return cifre(testo) and not _vivo(int(testo))
 
 
 def _vivo(pid: int) -> bool:

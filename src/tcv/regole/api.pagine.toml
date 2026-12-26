@@ -1,4 +1,4 @@
-# Pagine delle regole di api (prova dal vivo, solo su richiesta: tcv api / scansioni.api manda a un'API gia'
+# Pagine delle regole di api (prova dal vivo, solo su richiesta: tcv api / scans.api manda a un'API gia'
 # avviata le richieste che Schemathesis costruisce dal suo schema OpenAPI). Formato: vedi src/tcv/pagine.py.
 # Il messaggio dice il controllo di Schemathesis (codice STnnn), l'operazione e la risposta; nelle note c'e' il
 # comando curl che lo riproduce.

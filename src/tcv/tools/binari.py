@@ -31,7 +31,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
-from tcv.lingua import M_, N_, tr, unisci
+from tcv.lingua import M_, N_, tr, tr_n, unisci
 
 ESTENSIONI = (".exe", ".dll", ".sys", ".ocx", ".cpl", ".scr", ".so", ".node", ".pyd", ".dylib")
 MAX_SENZA_ESTENSIONE = 2000  # file senza estensione di cui si guardano i primi byte
@@ -302,4 +302,4 @@ class Binari(Tool):
                       "versione resta per sempre nella storia del repository; meglio scaricarlo da una release "
                       "ufficiale controllando l'impronta"))
             out.append(_f(rel, "binario-nel-repository", msg, Severity.LOW, Category.SUPPLY_CHAIN, cwe=["CWE-1357"]))
-        return out, f"{letti} programmi compilati letti"
+        return out, tr_n(N_("{n} programma compilato letto"), N_("{n} programmi compilati letti"), n=letti)

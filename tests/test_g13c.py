@@ -175,7 +175,7 @@ def test_esporta_senza_percorsi(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     write_outputs(scan(tmp_path, only=["secrets"]), tmp_path / "tcv-report", ["json"])
     ctx = carica(tmp_path)
-    res = esegui(ctx, "risultati.esporta", {"formati": "json,sarif", "senza_percorsi": True})
+    res = esegui(ctx, "findings.export", {"formati": "json,sarif", "senza_percorsi": True})
     commit(ctx)
     assert res["data"]["file"] == ["tcv-report/condividi/report.json", "tcv-report/condividi/report.sarif"]
     assert json.loads((tmp_path / "tcv-report" / "condividi" / "report.json").read_text(encoding="utf-8"))["root"] \
@@ -512,11 +512,11 @@ def test_verdetti_aggiungi_con_scadenza(tmp_path, capsys):
     rep = {"schema": 1, "findings": [{"fingerprint": "abcdef1234", "tool": "bandit", "rule_id": "B101",
                                       "path": "a.py", "line": 1, "severity": "low"}]}
     (tmp_path / "tcv-report" / "report.json").write_text(json.dumps(rep), encoding="utf-8")
-    assert cmd(["exec", "verdetti.aggiungi", "risultato=abcdef12", "verdetto=false_positive", "motivo=solo test",
+    assert cmd(["exec", "verdicts.add", "risultato=abcdef12", "verdetto=false_positive", "motivo=solo test",
                 "scade=domani", "--data", str(tmp_path)]) == 1
-    assert "scade" in capsys.readouterr().err
+    assert "verdicts.add: expires: given" in capsys.readouterr().err
     tra2 = (oggi_locale() + timedelta(days=2)).isoformat()
-    assert cmd(["exec", "verdetti.aggiungi", "risultato=abcdef12", "verdetto=false_positive", "motivo=solo test",
+    assert cmd(["exec", "verdicts.add", "risultato=abcdef12", "verdetto=false_positive", "motivo=solo test",
                 f"scade={tra2}", "--data", str(tmp_path)]) == 0
     salvato = json.loads((tmp_path / ".tcv-reviews.json").read_text(encoding="utf-8"))
     assert salvato["reviews"][0]["scade"] == tra2
@@ -799,7 +799,7 @@ def test_scansioni_api_con_uscita_finta(tmp_path, monkeypatch, capsys):
         return runner.ProcResult(1, "Tested: 3\n", "")
     monkeypatch.setattr(dinamica, "run", finto)
     monkeypatch.setattr(dinamica, "schemathesis", lambda: "schemathesis")
-    assert cmd(["exec", "scansioni.api", "schema=http://127.0.0.1:8765/openapi.json", "esempi=20",
+    assert cmd(["exec", "scans.api", "schema=http://127.0.0.1:8765/openapi.json", "esempi=20",
                 "--data", str(tmp_path)]) == 0
     assert lanciati[0][:3] == ["schemathesis", "run", "http://127.0.0.1:8765/openapi.json"]
     assert "--max-examples" in lanciati[0] and lanciati[0][lanciati[0].index("--max-examples") + 1] == "20"
@@ -807,19 +807,19 @@ def test_scansioni_api_con_uscita_finta(tmp_path, monkeypatch, capsys):
     assert {f["rule_id"] for f in rep["findings"] if f["tool"] == "api"} >= {"api-errore-server"}
     assert any(t["name"] == "api" for t in rep["tools"])
     capsys.readouterr()
-    # un indirizzo che non e' questo computer vuole remoto=true; mai con un progetto non fidato
-    assert cmd(["exec", "scansioni.api", "schema=https://api.esempio.it/openapi.json", "--data", str(tmp_path)]) == 1
-    assert "remoto" in capsys.readouterr().err
+    # un indirizzo che non e' questo computer vuole remote=true; mai con un progetto non fidato
+    assert cmd(["exec", "scans.api", "schema=https://api.esempio.it/openapi.json", "--data", str(tmp_path)]) == 1
+    assert "remote=true" in capsys.readouterr().err
     (tmp_path / ".tcv.toml").write_text("[scan]\nuntrusted = true\n", encoding="utf-8")
     monkeypatch.setenv("TCV_UNTRUSTED", "1")
-    assert cmd(["exec", "scansioni.api", "schema=http://127.0.0.1:8765/openapi.json", "--data", str(tmp_path)]) == 1
+    assert cmd(["exec", "scans.api", "schema=http://127.0.0.1:8765/openapi.json", "--data", str(tmp_path)]) == 1
     assert "non fidato" in capsys.readouterr().err and len(lanciati) == 1
     # mostra: solo il comando
     monkeypatch.delenv("TCV_UNTRUSTED")
-    assert cmd(["exec", "scansioni.api", "schema=openapi.yaml", "--data", str(tmp_path), "mostra=true"]) == 1
+    assert cmd(["exec", "scans.api", "schema=openapi.yaml", "--data", str(tmp_path), "mostra=true"]) == 1
     assert "file non trovato" in capsys.readouterr().err
     (tmp_path / "openapi.yaml").write_text("openapi: 3.0.0\n", encoding="utf-8")
-    assert cmd(["exec", "scansioni.api", "schema=openapi.yaml", "indirizzo=http://127.0.0.1:9", "mostra=true",
+    assert cmd(["exec", "scans.api", "schema=openapi.yaml", "indirizzo=http://127.0.0.1:9", "mostra=true",
                 "--data", str(tmp_path)]) == 0
     assert "niente lanciato" in capsys.readouterr().out and len(lanciati) == 1
 

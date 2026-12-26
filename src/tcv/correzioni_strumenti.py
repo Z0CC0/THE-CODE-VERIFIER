@@ -1,5 +1,5 @@
 """Le correzioni che gli strumenti lanciati da TCV sanno fare da soli, mostrate come diff e applicate come le altre
-correzioni di `tcv fix` (`correzioni.list`, `correzioni.applica`).
+correzioni di `tcv fix` (`fixes.list`, `fixes.apply`).
 
 Ogni strumento corregge in una copia provvisoria dei file che servono (mai nella cartella vera); TCV confronta la
 copia con l'originale e ne fa una correzione per pezzo cambiato, con la regola dello strumento che l'ha chiesta

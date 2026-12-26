@@ -144,7 +144,7 @@ def test_registro_dry_run_e_script(tmp_path, capsys):
     # in uno script, un cambio di .tcv.toml dopo l'installazione non perde l'hook da scrivere
     ctx = carica(p)
     esegui(ctx, "settings.install_claude_hook", {"scope": "project"})
-    esegui(ctx, "settings.cambia", {"soglia": "high"})
+    esegui(ctx, "settings.change", {"soglia": "high"})
     assert ctx.stato["impostazioni"]["claude_hook"]["project"] is True
     commit(ctx)
     assert len(claude_hook.nostri(json.loads((p / ".claude" / "settings.local.json").read_text("utf-8")))) == 3
@@ -162,7 +162,7 @@ def test_post_dice_solo_le_falle_nuove_e_una_volta(tmp_path, capsys):
     r = _hook("post", _ingresso(p, "PostToolUse", "app.py"), capsys)
     assert r["decision"] == "block"
     righe = r["reason"].splitlines()
-    assert righe[0] == "THE CODE VERIFIER: 1 falle nuove in app.py dopo questa modifica:"
+    assert righe[0] == "THE CODE VERIFIER: 1 falla nuova in app.py dopo questa modifica:"
     assert righe[1].startswith("- app.py:3  high  ") and ("secrets/github-token" in righe[1]
                                                           or "gitleaks/github-pat" in righe[1])
     assert righe[2].startswith("  cosa fare: ") and "tcv: ignore[" in r["reason"]
@@ -253,7 +253,7 @@ def test_in_inglese(tmp_path, capsys, monkeypatch):
     assert _hook("pre", _ingresso(p, "PreToolUse", "nuovo.py"), capsys) is None
     (p / "nuovo.py").write_text(f'k = "{TOKEN}"\n', encoding="utf-8")
     r = _hook("post", _ingresso(p, "PostToolUse", "nuovo.py"), capsys)
-    assert r["reason"].startswith("THE CODE VERIFIER: 1 new flaws in nuovo.py after this edit:")
+    assert r["reason"].startswith("THE CODE VERIFIER: 1 new flaw in nuovo.py after this edit:")
     assert "what to do: " in r["reason"]
 
 

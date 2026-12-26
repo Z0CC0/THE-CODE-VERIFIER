@@ -253,7 +253,7 @@ def test_progetti_read_ha_pdf_e_txt(progetto):
     p = progetti.nuovo(str(progetto), nome="PROG", report_dentro=True)
     progetti.scrivi_elenco([p])
     esporta.scrivi_da_json(progetto, ["txt", "pdf"])
-    r = esegui(carica(progetto), "progetti.read", {"progetto": "PROG"})
+    r = esegui(carica(progetto), "projects.read", {"progetto": "PROG"})
     assert r["data"]["report_pdf"].endswith("report.pdf") and r["data"]["report_txt"].endswith("report.txt")
 
 

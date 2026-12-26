@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tcv.comandi import ErroreComando, _json, definisci, testo_lista
+from tcv.comandi import CommandError, _json, definisci, testo_lista
 from tcv.lingua import N_, tr
 
 CAMPI_PROMPT = ["id", "title", "description"]
@@ -40,7 +40,7 @@ def _prompt_costruisci(ctx, p):
                                 note=p.get("notes"))
     except prompt.ErrorePrompt as exc:
         dato = "nothing" if exc.dato is None else _json(exc.dato)
-        raise ErroreComando(f"prompt.build: {exc.parametro}: given {dato}, {exc.coda}", exc.parametro) from None
+        raise CommandError(f"prompt.build: {exc.parametro}: given {dato}, {exc.coda}", exc.parametro) from None
     return {"text": out["prompt"].rstrip("\n"), "data": out, "ids": out["findings"]}
 
 
@@ -69,7 +69,7 @@ def _report_leggi(ctx, p):
     out = {"project": nome, "path": str(codice), "data": str(dati), "folder": str(dati / "tcv-report"),
            "scanned": _quando_report(dati), **file}
     if file.get("json") is None:
-        testo = tr("{progetto}: nessun report ancora (prima una verifica: scansioni.verifica o progetti.verifica)",
+        testo = tr("{progetto}: nessun report ancora (prima una verifica: scans.verify o projects.verify)",
                    progetto=nome)
     else:
         testo = "\n".join(f"{k}: {v if v is not None else '-'}" for k, v in out.items())
@@ -80,8 +80,8 @@ def _formati(valore) -> list[str]:
     """txt, pdf o tutti e due (predefinito), nell'ordine fisso."""
     formati = [x.strip().lower() for x in str(valore or ",".join(DOCUMENTI)).split(",") if x.strip()]
     if not formati or any(x not in DOCUMENTI for x in formati):
-        raise ErroreComando(f"report.write: formats: given {_json(valore)}, accepted: txt, pdf or txt,pdf "
-                            "(separated by commas)", "formats")
+        raise CommandError(tr("report.write: formats: given {valore}, accepted: txt, pdf o txt,pdf (separati da virgola)",
+                              valore=_json(valore)), "formats")
     return [x for x in DOCUMENTI if x in formati]
 
 
@@ -98,7 +98,7 @@ def _report_scrivi(ctx, p):
     try:
         json.loads(sorgente.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        raise ErroreComando(f"report.write: {sorgente}: given a report.json that does not parse, accepted: a report "
+        raise CommandError(f"report.write: {sorgente}: given a report.json that does not parse, accepted: a report "
                             "written by tcv (run the verification again)", "project") from None
     radice = codice if codice.is_dir() else None
 
@@ -125,10 +125,17 @@ def _riassunto_preferenze() -> dict:
             "system": lingua.lingua_di_sistema(), "expert": esperta(), "file": str(lingua.file_preferenze())}
 
 
+# Da dove viene la lingua in uso, a parole (in data.source resta il nome fisso inglese).
+_FONTI = {"option": N_("l'opzione --lang"), "env": N_("la variabile TCV_LANG"),
+          "config": N_("[generale] lingua del .tcv.toml"), "preference": N_("la preferenza salvata"),
+          "default": N_("nessuna scelta, quella del sistema")}
+
+
 def _preferenze_leggi(ctx, p):
     r = _riassunto_preferenze()
+    fonte = _FONTI.get(r["source"])
     testo = tr("lingua scelta: {scelta}; in uso: {uso} (da {fonte}); lingua del sistema: {sistema}",
-               scelta=r["language"], uso=r["in_use"], fonte=r["source"], sistema=r["system"])
+               scelta=r["language"], uso=r["in_use"], fonte=tr(fonte) if fonte else r["source"], sistema=r["system"])
     testo += "; " + (tr("vista esperta: si'") if r["expert"] else tr("vista esperta: no"))
     return {"text": testo, "data": r}
 
@@ -136,10 +143,10 @@ def _preferenze_leggi(ctx, p):
 def _preferenze_cambia(ctx, p):
     from tcv import lingua
     if "language" not in p and "expert" not in p:
-        raise ErroreComando("preferences.change: given nothing to change, accepted: language, expert", "language")
+        raise CommandError("preferences.change: given nothing to change, accepted: language, expert", "language")
     attuali, piu_nuovo = lingua.leggi_preferenze()
     if piu_nuovo:
-        raise ErroreComando(f"preferences.change: {lingua.file_preferenze()} was written by a newer version of tcv; "
+        raise CommandError(f"preferences.change: {lingua.file_preferenze()} was written by a newer version of tcv; "
                             "update tcv to change it")
     cambiate = {k: p[k] for k in ("language", "expert") if k in p}
     nuove = {**attuali, "schema": lingua.SCHEMA_PREFERENZE, **cambiate}
@@ -181,7 +188,7 @@ def _registra() -> None:
               params={"activity": {"type": "string", "required": True, "values": attivita,
                                    "help": N_("l'attivita' (prompt.list)")},
                       "project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")},
                       "findings": {"type": "string",
                                    "help": N_("id dei risultati separati da virgola (interi o almeno 4 caratteri); "
                                               "obbligatorio per fix_one ed explain")},
@@ -212,12 +219,12 @@ def _registra() -> None:
                        "segreti il prompt da' solo file, riga e regola."))
     definisci("report.read", summary=N_("dove sono i report dell'ultima verifica (json, html, md, txt, pdf...)"),
               params={"project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")}},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")}},
               example={}, run=_report_leggi, read=True,
               notes=N_("Un percorso e' null se quel file non c'e'. scanned e' l'ora della verifica (UTC)."))
     definisci("report.write", summary=N_("riscrive report.txt e report.pdf dal report.json dell'ultima verifica"),
               params={"project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")},
                       "formats": {"type": "string", "help": N_("txt, pdf o txt,pdf (predefinito: tutti e due)")}},
               example={}, run=_report_scrivi,
               notes=N_("Ogni verifica li scrive gia' da sola: serve per un report di una versione vecchia o dopo "
@@ -238,14 +245,14 @@ def _registra() -> None:
                        "lingua del .tcv.toml contano di piu'."))
     definisci("summary.read", summary=N_("il riassunto di un progetto in parole semplici, per la finestra"),
               params={"project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")}},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")}},
               example={}, run=_riassunto_leggi, read=True,
               notes=N_("Dati: project, id, path, data, checked (UTC), score, quality, state (never, fix, ok), "
                        "verdict (una frase), detail, active, serious, buckets (key security, bugs, deps, complexity "
                        "con label, hint, count, serious), top (i 3 peggiori, uno per titolo: id, title, where, severity, bucket, "
                        "places = in quanti posti), all_active (tutti gli attivi, anche quelli che non contano), "
                        "fixable, report_pdf, report_txt, report_folder. Si contano i risultati attivi che contano "
-                       "nel punteggio, senza un verdetto false_positive; gravi = critical o high. I testi sono "
+                       "nel punteggio, senza un verdetto false_positive; serious = critical o high. I testi sono "
                        "nella lingua in uso."))
 
 

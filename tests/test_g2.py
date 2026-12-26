@@ -66,7 +66,9 @@ def test_tsc_needs_dependencies(tmp_path, monkeypatch):
     assert Tsc().applicable(build_context(tmp_path))[0]
 
 
-def test_eslint_ts_config_is_written_next_to_typescript_eslint(tmp_path, monkeypatch):
+def test_eslint_ts_config_is_written_in_the_scan_workdir(tmp_path, monkeypatch):
+    """La configurazione per TypeScript va nella cartella di lavoro della scansione e cerca typescript-eslint
+    nella cartella degli strumenti: in quella, condivisa dalle copie di TCV, non si scrive niente."""
     from tcv import setup
     from tcv.tools import extra
     cartella = tmp_path / "eslint" / "node"
@@ -78,9 +80,14 @@ def test_eslint_ts_config_is_written_next_to_typescript_eslint(tmp_path, monkeyp
     for nome in ("eslint", "eslint.cmd"):
         (binario / nome).write_text("x", encoding="utf-8")
         (binario / nome).chmod(0o755)
-    exe, config = extra._eslint_ts()
+    assert extra._eslint_ts()
+    lavoro = tmp_path / "lavoro"
+    lavoro.mkdir()
+    config = extra._config_ts(lavoro)
     testo = config.read_text(encoding="utf-8")
-    assert config.parent == cartella and 'from "typescript-eslint"' in testo and extra.TCV_ESLINT.as_uri() in testo
+    assert config.parent == lavoro and 'carica("typescript-eslint")' in testo and extra.TCV_ESLINT.as_uri() in testo
+    assert f"createRequire({json.dumps(str(cartella / 'package.json'))})" in testo
     assert "no-unsanitized" not in testo and extra.ESLint().da_completare()  # manca il plugin dell'HTML
+    assert sorted(p.name for p in cartella.iterdir()) == ["node_modules"]
     (cartella / "node_modules" / "eslint-plugin-no-unsanitized").mkdir()
     assert not extra.ESLint().da_completare()

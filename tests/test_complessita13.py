@@ -1027,7 +1027,8 @@ def _g2_eslint_preparato(monkeypatch, ts=None, eseguibile="eslint", which="eslin
     import tcv.runner
     from tcv.tools import extra
 
-    monkeypatch.setattr(extra, "_eslint_ts", lambda: ts)
+    monkeypatch.setattr(extra, "_eslint_ts", lambda: ts[0] if ts else None)
+    monkeypatch.setattr(extra, "_config_ts", lambda lavoro: ts[1])
     monkeypatch.setattr(extra.ESLint, "executable", lambda self: eseguibile)
     monkeypatch.setattr(tcv.runner, "which", lambda *n: which if "eslint" in n else None)
 
@@ -3251,7 +3252,10 @@ def test_g4_eslint_scan(monkeypatch, tmp_path):
     ]
     for nome, propria, untrusted, con_ts, files, exclude, versione in casi:
         stato["versione"] = versione
-        monkeypatch.setattr(extra, "_eslint_ts", lambda c=con_ts: c)
+        monkeypatch.setattr(extra, "_eslint_ts", lambda c=con_ts: c[0] if c else None)
+        monkeypatch.setattr(extra, "_eslint_html", lambda c=con_ts: bool(c) and "no-unsanitized" in c[1].read_text(
+            encoding="utf-8"))
+        monkeypatch.setattr(extra, "_config_ts", lambda lavoro, c=con_ts: c[1])
         strumento = extra.ESLint()
         if nome != "nessun-ts":
             strumento._propria = propria

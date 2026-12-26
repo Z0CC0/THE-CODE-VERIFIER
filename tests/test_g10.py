@@ -668,6 +668,6 @@ def test_verifica_dei_progetti_aggiorna_istantanea_e_rapporti(tmp_path, monkeypa
     progetti.scrivi_elenco(elenco)
     monkeypatch.setattr(progetti, "analizza", lambda pr, tutto=False: (None, "rete assente", None))
     assert main(["progetti", "verifica"]) == 0
-    assert "errori=1" in capsys.readouterr().out
+    assert "errors=1" in capsys.readouterr().out
     assert automazione.giorni_salvati() and (progetti.cartella() / "cruscotto.html").is_file()
     assert (automazione.cartella_rapporti() / "indice.json").is_file()

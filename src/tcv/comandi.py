@@ -939,10 +939,10 @@ def _progetti_verifica(ctx, p):
     testo = tr("verificati {v} progetti ",
                v=sum(1 for _, r, _ in fatti if r is not None)) + (" ".join(parti) or tr("niente"))
     if saltati:
-        testo += f" invariati={','.join(saltati)}"
+        testo += f" unchanged={','.join(saltati)}"
     if installabili:
-        testo += f" mancano={','.join(installabili)} (tcv setup --progetti)"
-    return {"text": testo + (f" errori={len(errori)}" if errori else ""), "ids": [pr["id"] for pr, _, _ in fatti],
+        testo += f" missing={','.join(installabili)} (tcv setup --progetti)"
+    return {"text": testo + (f" errors={len(errori)}" if errori else ""), "ids": [pr["id"] for pr, _, _ in fatti],
             "data": {"progetti": [{"id": pr["id"], "nome": pr["nome"],
                                    "sicurezza": r.scores.security if r is not None else None,
                                    "difetti": r.scores.quality if r is not None else None, "errore": e}
@@ -1795,7 +1795,7 @@ def _strumenti_scarica(ctx, p):
     ctx.file_nuovi.append(scrivi)
     ctx.scarti += [s for _, _, s in pronti]
     fatti = " ".join(f"{n}={i['versione']}" for n, i, _ in pronti) or tr("niente")
-    testo = tr("scaricati strumenti {fatti}", fatti=fatti) + (f" errori={len(errori)}" if errori else "")
+    testo = tr("scaricati strumenti {fatti}", fatti=fatti) + (f" errors={len(errori)}" if errori else "")
     return {"text": testo,
             "ids": [n for n, _, _ in pronti],
             "data": {"scaricati": [{"strumento": n, "versione": i["versione"], "file": i["file"],

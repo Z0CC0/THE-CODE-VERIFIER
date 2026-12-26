@@ -19,10 +19,17 @@ use crate::{Principale, Progetto, Stato, StatoControlla, StatoRisultati, StatoVe
 
 type Fatti = Rc<RefCell<Vec<String>>>;
 
+/// Il motore di prova di Slint su questo filo (senza ciclo degli eventi, tempo finto). Gia' acceso (i collaudi
+/// sullo stesso filo, con --test-threads=1): resta quello.
+pub fn motore_di_prova() {
+    let opzioni = i_slint_backend_testing::TestingBackendOptions { mock_time: true, threading: false, ..Default::default() };
+    let _ = slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(opzioni)));
+}
+
 /// La finestra, mostrata al motore di prova (non sullo schermo), con un progetto scelto e la vista chiesta; i
 /// callback che contano scrivono in `fatti`.
 fn finestra(vista: &str) -> (Principale, Fatti) {
-    i_slint_backend_testing::init_no_event_loop();
+    motore_di_prova();
     let ui = Principale::new().unwrap();
     ui.window().set_size(LogicalSize::new(1400.0, 900.0));
     let st = ui.global::<Stato>();
@@ -219,6 +226,22 @@ fn la_tendina_torna_chiusa_anche_con_esc_o_un_clic_fuori() {
     assert_eq!(tendina().accessible_expanded(), Some(true));
     clic_in(&ui, LogicalPosition::new(1300.0, 850.0));
     assert_eq!(tendina().accessible_expanded(), Some(false), "chiusa con un clic fuori torna chiusa");
+}
+
+#[test]
+fn copia_non_copia_un_prompt_vecchio() {
+    let (ui, _) = finestra("prompt");
+    let pr = ui.global::<crate::StatoPrompt>();
+    pr.set_testo("Il prompt di prima".into());
+    pr.set_vecchio(true);   // i dati sono cambiati e il prompt si sta rifacendo (prompt::dati_cambiati)
+    avanti(&ui);
+    clic_in(&ui, LogicalPosition::new(150.0, 800.0));   // un clic sul vuoto prima: qui si prova COPIA, non il primo clic
+    clic(&ui, "COPIA");
+    assert!(!pr.get_copiato(), "COPIA spento finche' il prompt e' vecchio");
+    pr.set_vecchio(false);
+    avanti(&ui);
+    clic(&ui, "COPIA");
+    assert!(pr.get_copiato(), "rifatto, COPIA copia");
 }
 
 #[test]

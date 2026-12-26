@@ -428,6 +428,29 @@ pub fn collega(ui: &Principale) {
 mod prove {
     use super::*;
 
+    /// Punto 10 (1.1.7): dopo un controllo, un verdetto o un file cambiato, il prompt mostrato puo' dire cose
+    /// vecchie: COPIA si spegne finche' non e' rifatto, e il prompt si rifa' quando la vista Prompt ricompare
+    /// (prima restava quello di prima, pronto da copiare).
+    #[test]
+    fn con_i_dati_nuovi_il_prompt_di_prima_non_si_copia() {
+        crate::collaudi_ui::motore_di_prova();
+        let ui = Principale::new().unwrap();
+        ui.global::<Stato>().set_vista("problemi".into());
+        let pr = ui.global::<StatoPrompt>();
+        pr.set_testo("Il prompt di prima".into());
+        pr.set_copiato(true);
+        con(|p| p.scelta = Some("explain".into()));
+        dati_cambiati(&ui);
+        assert!(pr.get_vecchio(), "COPIA spento");
+        assert!(!pr.get_copiato());
+        assert!(con(|p| p.vecchio), "si rifa' quando la vista Prompt ricompare");
+        // senza una richiesta scelta non c'e' niente da rifare
+        con(|p| { p.scelta = None; p.vecchio = false; });
+        pr.set_vecchio(false);
+        dati_cambiati(&ui);
+        assert!(!pr.get_vecchio());
+    }
+
     #[test]
     fn il_conteggio_dice_quanti_problemi_e_caratteri() {
         let d = json!({"characters": 3922, "findings_included": 10, "findings_matching": 34, "choices": {"count": "10"}});

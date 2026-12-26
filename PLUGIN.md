@@ -11,7 +11,7 @@ Lo strumento aggiunto si comporta come quelli interni: compare in `tcv tools`, s
 
 ## Dove si mette la dichiarazione
 
-- **Nella cartella dei plugin di TCV**: vale per tutti i progetti. E' `plugin` dentro la cartella di TCV: `%LOCALAPPDATA%\THE-CODE-VERIFIER\plugin` su Windows, `~/Library/Application Support/THE-CODE-VERIFIER/plugin` su macOS, `~/.local/share/the-code-verifier/plugin` su Linux (con `TCV_HOME` impostata: `$TCV_HOME/plugin`; `TCV_PLUGIN_DIR` la sposta dove si vuole). Un file `.toml` per strumento, accanto agli eventuali script. E' come installare un programma: mettere solo cio' di cui ci si fida.
+- **Nella cartella dei plugin di TCV**: vale per tutti i progetti. E' `plugin` dentro la cartella di TCV: `%USERPROFILE%\.the-code-verifier\plugin` su Windows, `~/Library/Application Support/THE-CODE-VERIFIER/plugin` su macOS, `~/.local/share/the-code-verifier/plugin` su Linux (con `TCV_HOME` impostata: `$TCV_HOME/plugin`; `TCV_PLUGIN_DIR` la sposta dove si vuole). Un file `.toml` per strumento, accanto agli eventuali script. E' come installare un programma: mettere solo cio' di cui ci si fida.
 - **Nel progetto**, in `.tcv.toml`, come `[[plugin]]`: vale solo per quel progetto. Poiche' fa eseguire un comando scelto dal progetto, **con `--untrusted` la dichiarazione si ignora** (lo strumento compare come saltato) e conta sempre come "esegue codice del progetto".
 
 ## L'esempio che funziona
@@ -20,8 +20,8 @@ In `esempi/plugin/` c'e' un plugin completo: segnala le istruzioni di debug dime
 
 ```bash
 # Windows (PowerShell): la cartella dei plugin
-mkdir "$env:LOCALAPPDATA\THE-CODE-VERIFIER\plugin"
-copy esempi\plugin\* "$env:LOCALAPPDATA\THE-CODE-VERIFIER\plugin\"
+mkdir "$env:USERPROFILE\.the-code-verifier\plugin"
+copy esempi\plugin\* "$env:USERPROFILE\.the-code-verifier\plugin\"
 tcv tools                                  # compare debug-rimasti
 tcv scan C:\percorso\progetto --only debug-rimasti
 ```

@@ -10,7 +10,7 @@ senza gestori di pacchetti e senza permessi di amministratore:
 - gli archivi si estraggono senza uscire dalla cartella dello strumento.
 
 La cartella: TCV_TOOLS_DIR se impostata, altrimenti
-%LOCALAPPDATA%\\THE-CODE-VERIFIER\\strumenti (Windows),
+%USERPROFILE%\\.the-code-verifier\\strumenti (Windows),
 ~/Library/Application Support/THE-CODE-VERIFIER/strumenti (macOS),
 ~/.local/share/the-code-verifier/strumenti (Linux).
 """
@@ -217,10 +217,38 @@ def available(tool: str) -> bool:
 
 
 def _manifest() -> dict:
+    """strumenti.json con i percorsi assoluti (nel file sono relativi alla cartella degli strumenti; quelli assoluti
+    scritti fino alla 1.1.2 si ribasano se la cartella si e' spostata)."""
+    from tcv import luoghi
     try:
-        return json.loads((tools_dir() / MANIFEST).read_text(encoding="utf-8"))
+        dati = json.loads((tools_dir() / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    if not isinstance(dati, dict):
+        return {}
+    root = tools_dir()
+    for tool, info in dati.items():
+        if isinstance(info, dict) and isinstance(info.get("percorso"), str) and info["percorso"]:
+            info["percorso"] = str(luoghi.assoluto(info["percorso"], root, segmento=tool))
+    return dati
+
+
+def _scrivi_manifest(manifest: dict) -> None:
+    """Scrive strumenti.json con i percorsi relativi alla cartella degli strumenti, senza lasciarlo mai a meta'."""
+    from tcv import luoghi
+    root = tools_dir()
+    su_disco = {tool: {**info, "percorso": luoghi.relativo(info["percorso"], root)}
+                if isinstance(info, dict) and isinstance(info.get("percorso"), str) else info
+                for tool, info in manifest.items()}
+    root.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=root, prefix=f".{MANIFEST}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(su_disco, indent=2, ensure_ascii=False) + "\n")
+        os.replace(tmp, root / MANIFEST)
+    except OSError:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def installed() -> dict:
@@ -452,7 +480,7 @@ def place(tool: str, info: dict, staging: Path) -> dict:
     exe = _executable(final, CATALOG[tool].binary, info["file"])
     manifest = _manifest()
     manifest[tool] = {**info, "percorso": str(exe), "impronta_eseguibile": _impronta(exe)}
-    (root / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _scrivi_manifest(manifest)
     return manifest[tool]
 
 
@@ -507,5 +535,5 @@ def remove(tool: str) -> bool:
         return False
     shutil.rmtree(tools_dir() / tool, ignore_errors=True)
     del manifest[tool]
-    (tools_dir() / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _scrivi_manifest(manifest)
     return True

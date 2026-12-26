@@ -252,14 +252,14 @@ def test_triage_di_default_con_batch_e_funzione_python(rev, finto):
     assert (rev / "tcv-report" / autoreview.STATO_BATCH).is_file()  # salvato: la funzione fa anche il commit
     finto.stato_lotto = "ended"
     res = autoreview.triage(rev)
-    assert "ritirati dal lotto msgbatch_1 1 risultati" in res["text"]
+    assert "ritirati dal lotto msgbatch_1 1 risultato " in res["text"]
     assert not (rev / "tcv-report" / autoreview.STATO_BATCH).exists()
 
 
 def test_triage_senza_confronto_conta_tutti(tmp_path, finto):
     p = _progetto(tmp_path, [_finding("a" * 20, "B608", "x.py", 1)], {"x.py": "x = 1\n"})
     res = esegui(carica(p), "verdicts.triage", {"batch": False})
-    assert "contano tutti come nuovi" in res["text"] and res["text"].startswith("giudicati 1 risultati")
+    assert "contano tutti come nuovi" in res["text"] and res["text"].startswith("giudicati 1 risultato ")
 
 
 # ------------------------------------------------------------------ 94: tcv chiedi

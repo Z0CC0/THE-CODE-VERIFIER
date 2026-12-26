@@ -348,7 +348,7 @@ def test_cambia_famiglia_e_chat(tmp_path, capsys):
               _progetto(tmp_path, "THE-QUANT", [])]
     progetti.scrivi_elenco(elenco)
     assert main(["progetti", "cambia", "THE-QUANT", "--famiglia", "QUANT", "--chat", "THE QUANT WINDOWS"]) == 0
-    assert 'famiglia=QUANT chat="THE QUANT WINDOWS"' in capsys.readouterr().out
+    assert 'family=QUANT chat="THE QUANT WINDOWS"' in capsys.readouterr().out
     quant = next(p for p in progetti.carica()[0] if p["nome"] == "THE-QUANT")
     assert quant["famiglia"] == "QUANT" and quant["chat"] == "THE QUANT WINDOWS"
     assert main(["progetti", "famiglie"]) == 0

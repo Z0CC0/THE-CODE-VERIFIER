@@ -1422,10 +1422,31 @@ def _protezioni_processo() -> None:
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 
+def _sembra_un_percorso(testo: str) -> bool:
+    return any(c in testo for c in "\\/") or (len(testo) == 2 and testo[1] == ":") or os.path.exists(testo)
+
+
+def _argomenti_di_powershell(argv: list[str]) -> list[str]:
+    """Windows PowerShell 5.1 passa un argomento tra virgolette che finisce con `\\` (il completamento con Tab di
+    una cartella: `tcv scan "C:\\progetto\\" --only secrets`) cosi' com'e', e per le regole di Windows `\\"` e' una
+    virgoletta vera: a Python arriva `C:\\progetto" --only secrets`, un argomento solo che si mangia le opzioni.
+    Si rimette come lo voleva la persona: il percorso con la sua `\\` finale e il resto diviso agli spazi. Solo
+    un argomento con una sola `"`, seguita da spazi e altro (o in fondo a un percorso); mai un JSON."""
+    if sys.platform != "win32":
+        return argv
+    out: list[str] = []
+    for a in argv:
+        testa, _, coda = a.partition('"')
+        if a.count('"') != 1 or not testa or testa.startswith(("{", "[")) or (coda and not coda[0].isspace()) \
+                or not (coda.strip() or _sembra_un_percorso(testa)):
+            out.append(a)
+            continue
+        out += [testa + "\\", *coda.split()]
+    return out
 def main(argv: list[str] | None = None) -> int:
     _protezioni_processo()
     _configure_stdout()
-    argv = list(sys.argv[1:] if argv is None else argv)
+    argv = _argomenti_di_powershell(list(sys.argv[1:] if argv is None else argv))
     lingua.imposta(None)
     lingua.imposta_da_config(None)
     try:

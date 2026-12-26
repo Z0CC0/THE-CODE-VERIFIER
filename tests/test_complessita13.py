@@ -18,7 +18,6 @@ import dataclasses
 import hashlib
 import json
 import re
-import sys
 import textwrap
 import zlib
 from collections import Counter
@@ -1844,13 +1843,22 @@ log.info(*args)
 '''
 
 
+def _g3_forma(n):
+    """La forma di un nodo, senza ctx: ast.dump cambia da una versione di Python all'altra (3.13 omette Load() e i
+    campi vuoti)."""
+    if isinstance(n, ast.AST):
+        return [type(n).__name__, {f: _g3_forma(getattr(n, f, None)) for f in n._fields if f != "ctx"}]
+    if isinstance(n, list):
+        return [_g3_forma(x) for x in n]
+    return repr(n)
+
+
 def test_g3_log_valori_e_analizza():
     from tcv.tools import log
     albero = ast.parse(_G3_LOG)
     chiamate = [n for n in ast.walk(albero) if isinstance(n, ast.Call)]
-    come_312 = {"show_empty": True} if sys.version_info >= (3, 13) else {}  # 3.13 omette i campi vuoti
-    valori = [[ast.dump(v, **come_312) for v in log._valori_py(c)] for c in chiamate]
-    assert _g3_impronta(valori) == "7e4b9ab4745428c1"
+    valori = [[_g3_forma(v) for v in log._valori_py(c)] for c in chiamate]
+    assert _g3_impronta(valori) == "5a650e54e409baa0"
     assert _g3_impronta(_g3_risultati(log.analizza_py("a.py", albero))) == "ef82cc6331113c42"
 
 

@@ -56,6 +56,9 @@ jobs:
   action:
     name: action (uses ./)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # l'azione carica il SARIF nella scheda Security (repository pubblico)
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

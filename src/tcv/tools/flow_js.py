@@ -36,7 +36,6 @@ from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.flow import SQL_TEXT, Param, Source, _cut, anchored_chars, merge_envs
 from tcv.lingua import M_, N_, tr
 
-PARSER = "@babel/parser@7.29.21"
 SCRIPT = Path(__file__).resolve().parent.parent / "rules" / "flow-js.mjs"
 JS_EXT = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
 SKIP_DIRS = {"out", ".next", ".nuxt", ".output", "coverage", "vendor", "bower_components", "storybook-static",
@@ -125,7 +124,6 @@ SHELL_FLAGS = {"-c", "/c", "/k", "-command", "-encodedcommand", "/s"}
 CODE_CALLS = {"eval", "Function", "vm.runInNewContext", "vm.runInThisContext", "vm.runInContext",
               "vm.compileFunction", "vm.Script", "vm.SourceTextModule"}
 TIMERS = {"setTimeout", "setInterval", "setImmediate"}
-FS_ROOTS = ("fs", "fs.promises", "fs-extra", "fs-extra.promises", "graceful-fs", "original-fs", "fs/promises")
 FS_METHODS = {
     "readFile", "readFileSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync", "createReadStream",
     "createWriteStream", "unlink", "unlinkSync", "rm", "rmSync", "rmdir", "rmdirSync", "readdir", "readdirSync",

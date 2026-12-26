@@ -21,7 +21,6 @@ import os
 import re
 import stat
 import sys
-from pathlib import Path
 
 MAX_PATH = 260         # Windows: da qui in su un programma senza prefisso \\?\ non apre il file (zero finale compreso)
 SOGLIA_PREFISSO = 248  # TCV aggiunge il prefisso da qui in su: 248 e' gia' il limite per le cartelle

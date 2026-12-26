@@ -154,6 +154,7 @@
   "codice minificato (poche righe lunghissime)": "minified code (few very long lines)",
   "codice prodotto da un bundler o da Emscripten": "code produced by a bundler or by Emscripten",
   "comando passato come lista, senza shell: gli argomenti non passano dalla shell": "command passed as a list, without a shell: the arguments do not go through the shell",
+  "shell= e' un argomento di {funzione} ({dove}), una funzione del progetto che non avvia processi: nessuna shell parte": "shell= is an argument of {funzione} ({dove}), a project function that starts no process: no shell is started",
   "commento nel codice (riga {n}): {motivo}": "comment in the code (line {n}): {motivo}",
   "commento tcv: ignore[{regola}] in {percorso}:{riga}": "tcv: ignore[{regola}] comment in {percorso}:{riga}",
   "composer global require vimeo/psalm (poi la cartella vendor/bin globale nel PATH)": "composer global require vimeo/psalm (then the global vendor/bin folder in PATH)",

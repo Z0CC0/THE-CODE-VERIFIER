@@ -11,7 +11,7 @@ che THE CODE VERIFIER usa gia':
 - `.tcv-history.jsonl`      -> area `scansioni`
 - `.tcv.toml`               -> `impostazioni` (sotto-cose: `soppressioni`)
 - gli strumenti installati  -> area `strumenti` (sola lettura)
-- `eventi.jsonl`            -> il registro degli eventi
+- `events.jsonl`            -> il registro degli eventi (in un repository Git finisce in `.git/info/exclude`)
 
 I comandi lavorano sullo stato in memoria e segnano cosa scrivere; solo
 `commit` tocca il disco.
@@ -640,6 +640,10 @@ def commit(ctx: Contesto) -> list[str]:
             n += 1
             righe.append(_json({"n": n, "when": quando, "command": e["command"], "ids": e["ids"], "text": e["text"]}))
         _scrivi(path, "\n".join(righe[-MAX_EVENTI:]) + "\n")
+        from tcv.hooks import escludi_da_git
+        escluso = escludi_da_git(ctx.dati, [EVENTI])  # in un repository: in .git/info/exclude, non nel .gitignore
+        if escluso:
+            scritti.append(str(escluso))
         vecchio = ctx.dati / EVENTI_V7
         if vecchio.is_file() and path.is_file():
             vecchio.unlink()  # convertito in events.jsonl
@@ -2073,7 +2077,7 @@ def _soppressioni_elimina(ctx, p):
 
 
 def _hook_installa(ctx, p):
-    from tcv.hooks import FAST_TOOLS, hook_script, prova_avvio
+    from tcv.hooks import FAST_TOOLS, escludi_da_git, hook_script, prova_avvio
 
     h = ctx.stato["impostazioni"]["hook"]
     if not h["git"]:
@@ -2088,6 +2092,12 @@ def _hook_installa(ctx, p):
                                "(python -P -m tcv --version: {errore})", python=_json(sys.executable),
                                errore=errore), "python")
     soglia = p.get("soglia", "high")
+    if h["installato"]:
+        testo = tr("aggiornato hook pre-commit soglia={soglia}", soglia=soglia)
+    elif h["altro_hook"]:
+        testo = tr("installato hook pre-commit soglia={soglia} al posto di quello che c'era", soglia=soglia)
+    else:
+        testo = tr("installato hook pre-commit soglia={soglia}", soglia=soglia)
     h.update(installato=True, soglia=soglia, altro_hook=False)
 
     def scrivi(c):
@@ -2097,10 +2107,12 @@ def _hook_installa(ctx, p):
         _scrivi(path, hook_script(c.stato["impostazioni"]["hook"]["soglia"], FAST_TOOLS))
         if os.name != "nt":
             path.chmod(path.stat().st_mode | 0o111)
-        return [path]
+        # i file di stato che l'hook e il suo report di confronto lasciano nel progetto: fuori da `git status`
+        escluso = escludi_da_git(c.dati, [EVENTI, REPORT_DIR + "/"])
+        return [path] + ([escluso] if escluso else [])
 
     ctx.file_nuovi.append(scrivi)
-    return {"text": tr("installato hook pre-commit soglia={soglia}", soglia=soglia), "data": ctx.stato["impostazioni"]}
+    return {"text": testo, "data": ctx.stato["impostazioni"]}
 
 
 def _hook_rimuovi(ctx, p):
@@ -2109,7 +2121,13 @@ def _hook_rimuovi(ctx, p):
         h.update(installato=False, soglia=None)
         ctx.cancella.append(("hook", ".git/hooks/pre-commit"))
         return {"text": tr("rimosso hook pre-commit"), "data": ctx.stato["impostazioni"]}
-    return {"text": tr("rimosso hook pre-commit: niente da rimuovere"), "data": ctx.stato["impostazioni"]}
+    if not h["git"]:
+        testo = tr("rimosso niente: {cartella} non e' un repository Git", cartella=_json(str(ctx.dati)))
+    elif h["altro_hook"]:
+        testo = tr("rimosso niente: l'hook pre-commit che c'e' non e' di THE CODE VERIFIER e resta com'e'")
+    else:
+        testo = tr("rimosso niente: nessun hook pre-commit")
+    return {"text": testo, "data": ctx.stato["impostazioni"]}
 
 
 # ----------------------------------------------------------- definizioni

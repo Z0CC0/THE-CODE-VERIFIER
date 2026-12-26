@@ -181,7 +181,7 @@ non apre o non sposta lo stop quando dovrebbe.
 correggi = """
 Confrontare con una tolleranza (la differenza piu' piccola di mezzo punto) oppure arrotondare prima i due
 valori con NormalizeDouble. Il confronto con 0 per sapere se un prezzo manca e' l'unico caso in cui == va
-bene: li' si puo' ignorare con una soppressione motivata (tcv soppressioni.aggiungi).
+bene: li' si puo' ignorare con una soppressione motivata (tcv suppressions.add).
 """
 titolo_en = "Prices compared with == or !="
 significa_en = """
@@ -195,7 +195,7 @@ it should.
 correggi_en = """
 Compare with a tolerance (a difference smaller than half a point) or round both values first with NormalizeDouble.
 Comparing with 0 to find out whether a price is missing is the only case where == is fine: there it can be ignored
-with a suppression that gives the reason (tcv soppressioni.aggiungi).
+with a suppression that gives the reason (tcv suppressions.add).
 """
 linguaggio = "mql"
 sbagliato = '''

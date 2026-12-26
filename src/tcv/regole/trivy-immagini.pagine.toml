@@ -36,7 +36,7 @@ ricostruire. Fissare le versioni (immagine con un tag preciso o con l'impronta s
 versione) per sapere cosa c'e' dentro, e aggiornarle di proposito.
 
 Quando non c'e' una versione corretta e il pacchetto non e' usato dal programma, il risultato si puo'
-sopprimere scrivendo il motivo (tcv soppressioni.aggiungi regola=CVE-... motivo="..."), da rivedere quando
+sopprimere scrivendo il motivo (tcv suppressions.add rule=CVE-... reason="..."), da rivedere quando
 la correzione esce.
 """
 titolo_en = "Known vulnerability inside a Docker image"
@@ -71,7 +71,7 @@ the version in the dependency file and rebuild. Pin the versions (image with an 
 digest, packages with their version) to know what is inside, and update them on purpose.
 
 When there is no fixed version and the package is not used by the program, the finding can be suppressed with the
-reason (tcv soppressioni.aggiungi regola=CVE-... motivo="..."), to be reviewed when the fix comes out.
+reason (tcv suppressions.add rule=CVE-... reason="..."), to be reviewed when the fix comes out.
 """
 linguaggio = "dockerfile"
 sbagliato = '''

@@ -158,6 +158,7 @@
   "jinja2-autoescape: import di jinja2 non riconosciuto, da sistemare a mano": "jinja2-autoescape: jinja2 import not recognised, to fix by hand",
   "dataclass-mutabile: import di dataclasses non riconosciuto, da sistemare a mano": "dataclass-mutabile: dataclasses import not recognised, to fix by hand",
   "lock-inutile: Lock importato dentro una funzione, da sistemare a mano": "lock-inutile: Lock imported inside a function, to fix by hand",
+  "uno solo per tutte le chiamate: cosi' protegge davvero": "a single one for all the calls: this way it really protects",
   "confronto-non-costante: == si ferma al primo carattere diverso, e dal tempo di risposta si indovina la firma un carattere alla volta; compare_digest impiega sempre lo stesso tempo (i due valori devono essere entrambi testi ASCII o entrambi bytes)": "confronto-non-costante: == stops at the first different character, and the response time lets the signature be guessed one character at a time; compare_digest always takes the same time (both values must be ASCII text or both bytes)",
   "confronto-non-costante: nessun confronto == da correggere sulla riga, da sistemare a mano": "confronto-non-costante: no == comparison to fix on the line, to fix by hand",
   "confronto-non-costante: piu' confronti sulla riga, da sistemare a mano": "confronto-non-costante: several comparisons on the line, to fix by hand",

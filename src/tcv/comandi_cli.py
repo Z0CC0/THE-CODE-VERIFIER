@@ -14,6 +14,7 @@ from pathlib import Path
 from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, abbandona, carica,
                          commit, esegui, id_comando, in_scadenza, leggi_eventi, riassunto, righe_stato, testo_lista,
                          testo_locale, valore_testo)
+from tcv.letture import cifre
 from tcv.lingua import N_, tr
 
 VERBI = ("commands", "describe", "exec", "run", "inspect", "status", "events", "py")
@@ -77,11 +78,14 @@ def analizza(argv: list[str]) -> tuple[dict, list[str], list[str]]:
     return opz, pos, ordine
 
 
+MASSIMO_INTERO = 2 ** 63 - 1  # regola 110: gli interi stanno in 64 bit
+
+
 def _numero(opz: dict, nome: str, dove: str) -> int | None:
     if nome not in opz:
         return None
     v = opz[nome]
-    if not v.isdigit():
+    if not cifre(v) or int(v) > MASSIMO_INTERO:
         raise Errore(f"{dove}: {nome}: given {_compatto(v)}, accepted: an integer from 0 up", parametro=nome)
     return int(v)
 
@@ -348,7 +352,7 @@ def _passo(valore, pezzo: str, percorso: str):
         return (True, valore[pezzo]) if pezzo in valore and not _INTERNE(pezzo) else (False, None)
     if not isinstance(valore, list):
         return False, None
-    if pezzo.isdigit():
+    if cifre(pezzo):
         i = int(pezzo)
         return (True, valore[i]) if i < len(valore) else (False, None)
     if valore and all(isinstance(v, dict) and "id" in v for v in valore):

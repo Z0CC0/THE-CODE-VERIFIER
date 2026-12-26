@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from tcv.letture import cifre
 from tcv.lingua import M_, tr
 from tcv.models import Category, Finding, Severity, ToolRun, ToolState
 from tcv.runner import first_line, run, which
@@ -111,7 +112,7 @@ def parse_zap(testo: str, indirizzo: str) -> list[Finding]:
                                  indirizzo=indirizzo, esempio=esempio))
                         + (M_(". Rimedio: {rimedio}", rimedio=rimedio) if rimedio else ""),
                 severity=_RISCHIO.get(str(a.get("riskcode")), Severity.INFO), category=Category.SECURITY,
-                cwe=[f"CWE-{cwe}"] if cwe.isdigit() and int(cwe) > 0 else [],
+                cwe=[f"CWE-{cwe}"] if cifre(cwe) and int(cwe) > 0 else [],
                 confidence=_FIDUCIA.get(str(a.get("confidence")))))
     return out
 

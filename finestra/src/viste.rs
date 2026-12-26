@@ -3,15 +3,19 @@
 // dei progetti, i filtri, i verdetti, le correzioni li decide tcv; qui si scrivono in bella.
 //
 // REGOLE
-//   - mai un comando sul filo della finestra: `in_fondo(ui, lavoro, poi)`; `poi` torna sul filo della
-//     finestra con la risposta;
-//   - se un comando rifiuta, lo stato della finestra non cambia e il messaggio di tcv si vede in basso;
-//   - dopo ogni comando che cambia qualcosa, la vista si rilegge da tcv.
+//   - mai un comando (e mai il disco) sul filo della finestra: `in_fondo(ui, lavoro, poi)` per le letture,
+//     `in_fondo_azione` per i comandi che scrivono; `poi` torna sul filo della finestra con la risposta;
+//   - se un comando rifiuta, lo stato della finestra non cambia e il messaggio di tcv si vede in basso; gli altri
+//     guasti (tcv che non parte, una risposta illeggibile) sono una frase per la persona (`tcv::Errore`);
+//   - dopo ogni comando che cambia qualcosa, la vista si rilegge da tcv;
+//   - un bottone che scrive non parte due volte: mentre il suo comando gira, il secondo clic non fa niente
+//     (`prendi`), e la vista lo mostra spento.
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 use serde_json::{json, Map, Value};
@@ -19,6 +23,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::bottoni::comando;
 use crate::lingua::{self, inglese, it_en};
+use crate::tcv::{Attesa, Errore, Fermo, Tipo};
 use crate::{consigli, documenti, guarda, prompt, tcv};
 use crate::{Consiglio, Correzione, Esito, Gruppo, Passo, Peggiore, Principale, Progetto, Risultato, RigaCodice};
 use crate::{Stato, StatoControlla, StatoCorrezioni, StatoImpostazioni, StatoLingua, StatoRisultati, StatoVerifica};
@@ -33,16 +38,24 @@ pub struct Interno {
     /// Gli id dei risultati nella lista, e i verdetti salvati (per id del risultato).
     risultati: Vec<String>,
     verdetti: HashMap<String, Value>,
-    /// Il risultato aperto.
+    /// Il risultato aperto (quello scelto nella lista) e quello di cui la vista mostra il dettaglio: sono diversi
+    /// mentre arriva il dettaglio di un altro; un verdetto va solo a quello mostrato, e solo quando sono uguali.
     aperto: Option<String>,
+    mostrato: Option<String>,
+    carica_dettaglio: bool,
+    giudicando: bool,
     /// Le correzioni trovate: id e se e' scelta.
     correzioni: Vec<(String, bool)>,
     /// Di quale progetto sono la lista dei risultati e le correzioni mostrate.
     risultati_di: Option<String>,
     correzioni_di: Option<String>,
-    /// Comandi lanciati dalla finestra e non ancora tornati (mentre ce ne sono, non si guarda la firma).
+    /// Comandi lanciati dalla finestra e non ancora tornati, la verifica compresa (mentre ce ne sono, non si
+    /// guardano i file).
     occupati: usize,
-    firma: u64,
+    /// L'impronta dei file di stato che corrisponde a cio' che la finestra mostra (guarda.rs).
+    base: Option<guarda::Impronte>,
+    /// I bottoni che scrivono con il loro comando in corso ("cartella", "impostazioni").
+    in_volo: HashSet<&'static str>,
     /// Per scartare le risposte vecchie: ogni lettura nuova alza il numero.
     giro: u64,
     /// Quando e' cominciata la verifica del progetto in corso.
@@ -65,8 +78,10 @@ thread_local! {
     static I: RefCell<Interno> = RefCell::new(Interno::default());
 }
 
-/// Chiesto «ferma dopo questo».
+/// Chiesto FERMA: la verifica non comincia il progetto successivo...
 static FERMA: AtomicBool = AtomicBool::new(false);
+/// ...e il comando del progetto in corso si ferma subito (con i programmi che ha lanciato: tcv.rs, Job Object).
+static FERMO_VERIFICA: Mutex<Option<Fermo>> = Mutex::new(None);
 /// PROVE: `--esperta on|off` decide la vista esperta senza toccare le preferenze della persona.
 static ESPERTA_FORZATA: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
 
@@ -92,18 +107,52 @@ pub fn modello<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
-/// Un lavoro lontano dalla finestra; `poi` torna sul filo della finestra con il suo esito.
+/// Un lavoro lontano dalla finestra (una lettura); `poi` torna sul filo della finestra con il suo esito. La base
+/// dei file guardati non cambia: cio' che e' cambiato nel frattempo si vede al giro di guardia dopo.
 pub fn in_fondo<T: Send + 'static>(ui: &Principale, lavoro: impl FnOnce() -> T + Send + 'static, poi: impl FnOnce(&Principale, T) + Send + 'static) {
     con(|i| i.occupati += 1);
     let debole = ui.as_weak();
     std::thread::spawn(move || {
         let esito = lavoro();
         let _ = debole.upgrade_in_event_loop(move |ui| {
-            // i file cambiati dal comando non sono una novita' da rileggere: la firma riparte da qui
-            con(|i| { i.occupati -= 1; i.firma = 0; });
+            con(|i| i.occupati -= 1);
             poi(&ui, esito);
         });
     });
+}
+
+/// Un comando che scrive: come `in_fondo`, e le impronte dei file guardati prima e dopo di lui aggiornano la base
+/// (`guarda::adotta`): le sue scritture non fanno rileggere, una modifica dal terminale arrivata nel frattempo si'.
+pub fn in_fondo_azione<T: Send + 'static>(ui: &Principale, lavoro: impl FnOnce() -> T + Send + 'static, poi: impl FnOnce(&Principale, T) + Send + 'static) {
+    let file = file_guardati();
+    in_fondo(ui, move || {
+        let prima = guarda::impronte(&file);
+        let esito = lavoro();
+        (esito, prima, guarda::impronte(&file))
+    }, move |ui, (esito, prima, dopo)| {
+        con(|i| if let Some(b) = i.base.as_mut() { guarda::adotta(b, &prima, &dopo) });
+        poi(ui, esito);
+    });
+}
+
+/// Un bottone che scrive comincia il suo comando: false se ce n'e' gia' uno in corso (il secondo clic non fa niente).
+fn prendi(ui: &Principale, chi: &'static str) -> bool {
+    let preso = con(|i| i.in_volo.insert(chi));
+    if preso {
+        segna_in_volo(ui);
+    }
+    preso
+}
+
+fn lascia(ui: &Principale, chi: &'static str) {
+    con(|i| i.in_volo.remove(chi));
+    segna_in_volo(ui);
+}
+
+fn segna_in_volo(ui: &Principale) {
+    let (cartella, impostazioni) = con(|i| (i.in_volo.contains("cartella"), i.in_volo.contains("impostazioni")));
+    ui.global::<StatoControlla>().set_aggiungendo(cartella);
+    ui.global::<StatoImpostazioni>().set_lavora(impostazioni);
 }
 
 pub fn messaggio(ui: &Principale, testo: &str, errore: bool) {
@@ -112,13 +161,43 @@ pub fn messaggio(ui: &Principale, testo: &str, errore: bool) {
     st.set_messaggio_errore(errore);
 }
 
+/// Un comando andato male, in basso: cosa e' successo, cosa fare e il dettaglio. Fermato da chi usa la finestra:
+/// non e' un errore. TCV che non parte proprio: lo dicono Controlla e il menu (`mostra_guasto`).
+pub fn errore(ui: &Principale, e: &Errore) {
+    match e.tipo {
+        Tipo::Fermato => messaggio(ui, &e.frase, false),
+        _ if e.non_parte() => mostra_guasto(ui, Some(e)),
+        _ => messaggio(ui, &e.to_string(), true),
+    }
+}
+
+/// TCV non parte (Python o il repository non sono dove li cerca la finestra, manca una libreria), o i progetti non
+/// si leggono: al posto dei progetti, Controlla dice cosa e' successo, cosa fare e il dettaglio; in fondo al menu la
+/// frase breve. None: tcv ha risposto.
+pub fn mostra_guasto(ui: &Principale, e: Option<&Errore>) {
+    let st = ui.global::<Stato>();
+    match e {
+        Some(e) => {
+            st.set_guasto(s(&e.frase));
+            st.set_guasto_fare(s(&e.fare));
+            st.set_guasto_dettaglio(s(&e.dettaglio));
+        }
+        None if !st.get_guasto().is_empty() => {
+            st.set_guasto(s(""));
+            st.set_guasto_fare(s(""));
+            st.set_guasto_dettaglio(s(""));
+        }
+        None => {}
+    }
+}
+
 // ---------------------------------------------------------------- dove stanno i dati
 
 /// Dove i comandi dei progetti lasciano i loro eventi: la cartella dei progetti seguiti (se non c'e'
-/// ancora, la cartella provvisoria del sistema).
+/// ancora, la cartella provvisoria del sistema). Guarda il disco: si chiama nel lavoro in fondo, mai sul filo della
+/// finestra (un disco di rete staccato la bloccherebbe).
 pub fn cartella_progetti() -> PathBuf {
-    let c = guarda::cartella_progetti();
-    if c.is_dir() { c } else { std::env::temp_dir() }
+    tcv::cartella_neutra()
 }
 
 pub fn testo_di(v: &Value, chiave: &str) -> String {
@@ -177,10 +256,12 @@ fn conto(v: &Value, chiave: &str) -> String {
     numero(v, chiave).map(|n| n.to_string()).unwrap_or_else(|| "—".into())
 }
 
-/// Una data di tcv (UTC, ISO) nell'ora di questo computer: «24/12 11:28».
+/// Una data di tcv (UTC, ISO) nell'ora di questo computer: «24/12 11:28», con l'anno se non e' quello di
+/// adesso («14/03/2025 10:00»); in inglese «Dec 24 11:28».
 pub fn quando(iso: &str) -> String {
+    use chrono::Datelike;
     match chrono::DateTime::parse_from_rfc3339(iso) {
-        Ok(t) => t.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string(),
+        Ok(t) => lingua::data(&t.with_timezone(&chrono::Local), chrono::Local::now().year()),
         Err(_) => iso.chars().take(16).collect::<String>().replace('T', " "),
     }
 }
@@ -201,30 +282,43 @@ pub fn tracciato(valori: &[Value]) -> String {
 }
 
 fn progetto(p: &Value) -> Progetto {
-    let cambio = numero(p, "cambio_sicurezza");
+    let cambio = numero(p, "security_change");
     let verificato = testo_di(p, "checked");
+    let illeggibile = p.get("report_unreadable") == Some(&Value::Bool(true));
     Progetto {
         id: s(&testo_di(p, "id")),
         nome: s(&testo_di(p, "name")),
-        sorgente: s(&testo_di(p, "source")),
+        sorgente: s(&lingua::percorso(&testo_di(p, "source"))),
         sicurezza: numero(p, "security").unwrap_or(-1) as i32,
         difetti: numero(p, "defects").unwrap_or(-1) as i32,
         gravi: s(&conto(p, "serious")),
-        attivi: s(&conto(p, "active")),
+        // i problemi che contano, come nella scheda di Controlla (summary.read active); tutti gli attivi sono «active»
+        attivi: s(&conto(p, "counted")),
         nuovi: s(&conto(p, "new")),
         da_rivedere: s(&conto(p, "pending_review")),
         correggibili: numero(p, "fixable").unwrap_or(0) as i32,
-        verificato: s(&if verificato.is_empty() { it_en("mai", "never").to_string() } else { quando(&verificato) }),
+        verificato: s(&if illeggibile {
+            it_en("report illeggibile", "report unreadable").to_string()
+        } else if verificato.is_empty() {
+            it_en("mai", "never").to_string()
+        } else {
+            quando(&verificato)
+        }),
         copertura: s(&testo_di(p, "coverage")),
         andamento: s(&tracciato(p.get("trend").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))),
         cambio: s(&match cambio { Some(c) if c > 0 => format!("+{c}"), Some(c) if c < 0 => c.to_string(), _ => String::new() }),
         peggiora: cambio.is_some_and(|c| c < 0),
         clone: testo_di(p, "source").starts_with("github:"),
-        ha_report: !testo_di(p, "report").is_empty() && Path::new(&testo_di(p, "report")).is_file(),
+        ha_report: p.get(REPORT_C_E) == Some(&Value::Bool(true)),   // guardato su disco da rileggi, in fondo
         ha_pdf: !testo_di(p, "report_pdf").is_empty(),
         ha_txt: !testo_di(p, "report_txt").is_empty(),
+        illeggibile,
     }
 }
+
+/// Dove `rileggi` segna, in ogni progetto letto, se il suo report c'e' davvero sul disco (lo guarda nel lavoro in
+/// fondo: mai il disco sul filo della finestra).
+const REPORT_C_E: &str = "_report_c_e";
 
 /// Una riga sola, per le liste.
 fn su_una_riga(t: &str) -> String {
@@ -235,34 +329,70 @@ fn su_una_riga(t: &str) -> String {
 
 /// Rilegge i progetti: `projects.list` (l'ordine, dal piu' a rischio) e `projects.read` di ognuno; nello
 /// stesso `tcv run` anche `preferences.read` (la lingua scelta dalla persona, che puo' cambiare dal terminale).
+///
+/// L'impronta dei file guardati si prende prima dei comandi e diventa la base: un file cambiato mentre si legge
+/// (un verdetto tolto dal terminale) resta diverso dalla base, e il giro di guardia dopo rilegge di nuovo.
 pub fn rileggi(ui: &Principale) {
     let st = ui.global::<Stato>();
     st.set_caricando(true);
-    let dove = cartella_progetti();
-    in_fondo(ui, move || -> Result<(Vec<Value>, Value), String> {
-        let lista = tcv::leggi(&[(comando("rileggi"), json!({})), (comando("leggi_preferenze"), json!({}))], Some(&dove))?;
-        let preferenze = lista.get(1).and_then(|r| r.get("data")).cloned().unwrap_or(Value::Null);
-        let ids: Vec<String> = lista.first().and_then(|r| r.get("data")).and_then(Value::as_array)
-            .map(|v| v.iter().filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_string)).collect())
-            .unwrap_or_default();
-        if ids.is_empty() {
-            return Ok((vec![], preferenze));
-        }
-        let righe: Vec<(&str, Value)> = ids.iter().map(|id| (comando("dettagli"), json!({"project": id}))).collect();
-        Ok((tcv::leggi(&righe, Some(&dove))?.into_iter().filter_map(|r| r.get("data").cloned()).collect(), preferenze))
-    }, |ui, esito| {
+    let file = file_guardati();
+    in_fondo(ui, move || {
+        let prima = guarda::impronte(&file);
+        let dove = cartella_progetti();
+        let letto = (|| -> Result<(Vec<Value>, Value), Errore> {
+            let lista = tcv::leggi(&[(comando("rileggi"), json!({})), (comando("leggi_preferenze"), json!({}))], Some(&dove))?;
+            let preferenze = lista.get(1).and_then(|r| r.get("data")).cloned().unwrap_or(Value::Null);
+            let ids: Vec<String> = lista.first().and_then(|r| r.get("data")).and_then(Value::as_array)
+                .map(|v| v.iter().filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_string)).collect())
+                .unwrap_or_default();
+            if ids.is_empty() {
+                return Ok((vec![], preferenze));
+            }
+            let righe: Vec<(&str, Value)> = ids.iter().map(|id| (comando("dettagli"), json!({"project": id}))).collect();
+            let mut progetti: Vec<Value> = tcv::leggi(&righe, Some(&dove))?.into_iter().filter_map(|r| r.get("data").cloned()).collect();
+            // il disco qui, non sul filo della finestra: il report di ogni progetto c'e' davvero?
+            for p in progetti.iter_mut() {
+                let report = testo_di(p, "report");
+                let c_e = !report.is_empty() && std::path::Path::new(&report).is_file();
+                if let Some(o) = p.as_object_mut() {
+                    o.insert(REPORT_C_E.into(), Value::Bool(c_e));
+                }
+            }
+            Ok((progetti, preferenze))
+        })();
+        (letto, prima)
+    }, |ui, (esito, prima)| {
         let st = ui.global::<Stato>();
         st.set_caricando(false);
+        con(|i| i.base = Some(prima));
         match esito {
             Ok((progetti, preferenze)) => {
+                mostra_guasto(ui, None);
                 // prima la lingua: se cambia, i testi scritti qui sotto sono gia' nella lingua nuova
                 if !applica_preferenze(ui, &preferenze) {
                     mostra_progetti(ui, progetti);
+                    leggi_riepilogo(ui);
+                    prompt::dati_cambiati(ui);
                 }
             }
-            Err(e) => messaggio(ui, &e, true),
+            // senza progetti mostrati, Controlla dice perche' non si leggono (non «nessun progetto ancora»)
+            Err(e) if e.tipo != Tipo::Fermato && con(|i| i.progetti.is_empty()) => mostra_guasto(ui, Some(&e)),
+            Err(e) => errore(ui, &e),
         }
     });
+}
+
+/// C'e' gia' il riepilogo di tutti i progetti (il PDF)? Lo guarda in fondo, non sul filo della finestra.
+fn leggi_riepilogo(ui: &Principale) {
+    let pdf = documenti::riepilogo("pdf");
+    in_fondo(ui, move || pdf.is_file(), |ui, c_e| ui.global::<Stato>().set_riepilogo_pdf(c_e));
+}
+
+/// Dove sta, nella lista nuova, il progetto che stava a `indice` nella vecchia (per id): -1 se non c'e' piu'.
+/// Serve alle cose che puntano a una riga mentre la lista si riordina (la domanda «Togliere X dall'elenco?»).
+pub fn stesso_progetto(vecchi: &[Value], nuovi: &[Value], indice: i32) -> i32 {
+    let Some(id) = usize::try_from(indice).ok().and_then(|n| vecchi.get(n)).map(|p| testo_di(p, "id")) else { return -1 };
+    nuovi.iter().position(|p| testo_di(p, "id") == id).map(|n| n as i32).unwrap_or(-1)
 }
 
 fn mostra_progetti(ui: &Principale, progetti: Vec<Value>) {
@@ -279,11 +409,15 @@ fn mostra_progetti(ui: &Principale, progetti: Vec<Value>) {
     }).collect();
     con(|i| i.consigli = calcolati);
     st.set_consigli(modello(passi));
-    st.set_riepilogo_pdf(documenti::riepilogo("pdf").is_file());
     // il progetto scelto resta lo stesso (per id); se non c'e' piu', il piu' a rischio
     let scelto = con(|i| i.scelto.clone());
     let indice = scelto.as_ref().and_then(|id| progetti.iter().position(|p| p.get("id").and_then(Value::as_str) == Some(id)))
         .or(if progetti.is_empty() { None } else { Some(0) });
+    // la domanda «Togliere X dall'elenco?» aperta resta sullo stesso progetto anche se la lista si riordina
+    let im = ui.global::<StatoImpostazioni>();
+    if im.get_da_togliere() >= 0 {
+        im.set_da_togliere(con(|i| stesso_progetto(&i.progetti, &progetti, im.get_da_togliere())));
+    }
     con(|i| {
         i.progetti = progetti.clone();
         i.scelto = indice.map(|n| testo_di(&progetti[n], "id"));
@@ -315,9 +449,8 @@ pub fn leggi_riassunto(ui: &Principale) {
     c.set_caricando(true);
     let id_progetto = testo_di(&p, "id");
     let chiesto = id_progetto.clone();
-    let dove = cartella_progetti();
     let giro = con(|i| { i.giro_riassunto += 1; i.giro_riassunto });
-    in_fondo(ui, move || tcv::leggi(&[(comando("leggi_riassunto"), json!({"project": chiesto}))], Some(&dove)), move |ui, esito| {
+    in_fondo(ui, move || tcv::leggi(&[(comando("leggi_riassunto"), json!({"project": chiesto}))], Some(&cartella_progetti())), move |ui, esito| {
         if con(|i| i.giro_riassunto != giro) {
             return;
         }
@@ -328,7 +461,7 @@ pub fn leggi_riassunto(ui: &Principale) {
         }
         match esito {
             Ok(v) => mostra_riassunto(ui, v.first().and_then(|x| x.get("data")).unwrap_or(&Value::Null)),
-            Err(e) => messaggio(ui, &e, true),
+            Err(e) => errore(ui, &e),
         }
     });
 }
@@ -336,12 +469,18 @@ pub fn leggi_riassunto(ui: &Principale) {
 fn mostra_riassunto(ui: &Principale, d: &Value) {
     let c = ui.global::<StatoControlla>();
     c.set_stato(s(&testo_di(d, "state")));
-    c.set_frase(s(&testo_di(d, "verdict")));
-    c.set_dettaglio(s(&testo_di(d, "detail")));
+    c.set_frase(s(&lingua::accenti(&testo_di(d, "verdict"))));
+    c.set_dettaglio(s(&lingua::accenti(&testo_di(d, "detail"))));
+    // le frasi che la vista semplice deve dire: chi non conta, controllo vecchio o incompleto, report messo da parte
+    let note: Vec<SharedString> = d.get("notes").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str)
+        .map(|n| s(&lingua::percorso(&lingua::accenti(n)))).collect()).unwrap_or_default();
+    c.set_note(modello(note));
+    c.set_scomposizione(s(&scomposizione(d)));
+    c.set_errore(s(&errore_del_controllo(ui, &testo_di(d, "id"))));
     let gruppi: Vec<Gruppo> = d.get("buckets").and_then(Value::as_array).map(|v| v.iter().map(|b| Gruppo {
         chiave: s(&testo_di(b, "key")),
         nome: s(&testo_di(b, "label")),
-        aiuto: s(&testo_di(b, "hint")),
+        aiuto: s(&lingua::accenti(&testo_di(b, "hint"))),
         numero: numero(b, "count").unwrap_or(0) as i32,
         gravi: numero(b, "serious").unwrap_or(0) as i32,
     }).collect()).unwrap_or_default();
@@ -349,7 +488,7 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
     let primi = d.get("top").and_then(Value::as_array).cloned().unwrap_or_default();
     let peggiori: Vec<Peggiore> = primi.iter().map(|t| Peggiore {
         id: s(&testo_di(t, "id")),
-        titolo: s(&su_una_riga(&testo_di(t, "title"))),
+        titolo: s(&lingua::accenti(&su_una_riga(&testo_di(t, "title")))),
         dove: s(&dove_e_posti(&testo_di(t, "where"), numero(t, "places").unwrap_or(1))),
         gravita: s(&testo_di(t, "severity")),
     }).collect();
@@ -359,6 +498,51 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
     c.set_tutti_attivi(numero(d, "all_active").unwrap_or(0) as i32);
     c.set_sistemabili(numero(d, "fixable").unwrap_or(0) as i32);
     c.set_letto(true);
+}
+
+/// Per la vista esperta, che mostra tutti gli attivi: quanti contano e perche' gli altri no (summary.read
+/// not_counted). «322 risultati attivi: 230 contano · 81 informativi · 11 nel codice mai usato»; "" se contano tutti.
+fn scomposizione(d: &Value) -> String {
+    let nc = d.get("not_counted").cloned().unwrap_or(Value::Null);
+    if numero(&nc, "total").unwrap_or(0) == 0 {
+        return String::new();
+    }
+    let en = inglese();
+    let (tutti, contano) = (numero(d, "all_active").unwrap_or(0), numero(d, "active").unwrap_or(0));
+    let mut parti = vec![if en { format!("{tutti} active findings: {contano} count") } else { format!("{tutti} risultati attivi: {contano} contano") }];
+    for chiave in ["info", "tests", "examples", "unused", "false_positive"] {
+        let n = numero(&nc, chiave).unwrap_or(0);
+        if n == 0 {
+            continue;
+        }
+        parti.push(match (chiave, en) {
+            ("info", false) => format!("{n} {}", if n == 1 { "informativo" } else { "informativi" }),
+            ("info", true) => format!("{n} informational"),
+            ("tests", false) => format!("{n} nei collaudi"),
+            ("tests", true) => format!("{n} in tests"),
+            ("examples", false) => format!("{n} negli esempi"),
+            ("examples", true) => format!("{n} in examples"),
+            ("unused", false) => format!("{n} nel codice mai usato"),
+            ("unused", true) => format!("{n} in code that is never used"),
+            (_, false) => format!("{n} {}", if n == 1 { "falso allarme" } else { "falsi allarmi" }),
+            (_, true) => format!("{n} false alarm{}", if n == 1 { "" } else { "s" }),
+        });
+    }
+    parti.join(" · ")
+}
+
+/// Se l'ultimo controllo di questo progetto (in questa finestra) non e' riuscito: il perche', con le parole di
+/// tcv e senza «errore:» davanti (la scheda lo dice gia' col titolo). "" se e' riuscito o non c'e' stato.
+fn errore_del_controllo(ui: &Principale, id: &str) -> String {
+    let esiti: Vec<Esito> = ui.global::<StatoVerifica>().get_esiti().iter().collect();
+    match esiti.iter().rev().find(|e| e.id.as_str() == id) {
+        Some(e) if e.tipo == 2 => {
+            let t = e.testo.as_str();
+            let t = t.strip_prefix("errore: ").or_else(|| t.strip_prefix("error: ")).unwrap_or(t);
+            lingua::percorso(&lingua::accenti(t))
+        }
+        _ => String::new(),
+    }
 }
 
 /// Dove sta uno dei peggiori: «engine/api.py:750», e se lo stesso problema e' in piu' posti «… + altri 2».
@@ -400,25 +584,41 @@ pub fn apri_correzioni(ui: &Principale) {
 
 /// «Aggiungi una cartella…» in fondo alla tendina: `projects.add source=<...>`, e il progetto nuovo e'
 /// quello scelto.
+///
+/// Un percorso sbagliato: il dialogo resta aperto con il rifiuto di tcv dentro (non dietro il velo).
 pub fn aggiungi_cartella(ui: &Principale) {
     let c = ui.global::<StatoControlla>();
     let sorgente = c.get_cartella().trim().to_string();
-    if sorgente.is_empty() {
+    if sorgente.is_empty() || !prendi(ui, "cartella") {
         return;
     }
-    let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"source": sorgente}), Some(&dove)), |ui, esito| {
-        if let Ok(r) = &esito {
-            let c = ui.global::<StatoControlla>();
-            c.set_chiede_cartella(false);
-            c.set_cartella(s(""));
-            let nuovo = r.get("data").map(|d| testo_di(d, "id")).filter(|x| !x.is_empty());
-            if nuovo.is_some() {
-                con(|i| i.scelto = nuovo);
+    c.set_errore_cartella(s(""));
+    let mut parametri = json!({"source": sorgente});
+    if c.get_non_fidato() {
+        parametri["untrusted"] = Value::Bool(true);
+    }
+    in_fondo_azione(ui, move || tcv::esegui(comando("aggiungi_progetto"), parametri, Some(&cartella_progetti())), |ui, esito| {
+        lascia(ui, "cartella");
+        let c = ui.global::<StatoControlla>();
+        match esito {
+            Ok(r) => {
+                c.set_chiede_cartella(false);
+                c.set_cartella(s(""));
+                c.set_non_fidato(false);
+                let nuovo = r.get("data").map(|d| testo_di(d, "id")).filter(|x| !x.is_empty());
+                if nuovo.is_some() {
+                    con(|i| i.scelto = nuovo);
+                }
+                messaggio(ui, &testo_di(&r, "text"), false);
+                rileggi(ui);
+            }
+            Err(e) => {
+                c.set_errore_cartella(s(&e.to_string()));
+                if e.non_parte() {
+                    mostra_guasto(ui, Some(&e));
+                }
             }
         }
-        dopo_un_azione(ui, esito);
-        rileggi(ui);
     });
 }
 
@@ -450,6 +650,7 @@ fn progetto_cambiato(ui: &Principale) {
     r.set_scelto(-1);
     r.set_conteggio(s(""));
     r.set_s_c_e(false);
+    r.set_chiede_togli(false);
     prompt::azzera(ui, false);
     let c = ui.global::<StatoCorrezioni>();
     c.set_correzioni(modello(vec![]));
@@ -461,6 +662,8 @@ fn progetto_cambiato(ui: &Principale) {
     con(|i| {
         i.risultati.clear();
         i.aperto = None;
+        i.mostrato = None;
+        i.carica_dettaglio = false;
         i.correzioni.clear();
         i.risultati_di = None;
         i.correzioni_di = None;
@@ -532,6 +735,8 @@ pub fn verifica(ui: &Principale) {
     // se non si chiede anche quelli
     let tutto = v.get_tutto() || v.get_modo() == 1;
     FERMA.store(false, Ordering::SeqCst);
+    // la verifica conta fra i comandi in corso: intanto non si guardano i file (rilegge lei, dopo ogni progetto)
+    con(|i| i.occupati += 1);
     v.set_in_corso(true);
     v.set_fermando(false);
     v.set_finita(false);
@@ -545,10 +750,13 @@ pub fn verifica(ui: &Principale) {
     v.set_esiti(modello(vec![]));
     v.set_tempo(s("0:00"));
     let debole = ui.as_weak();
-    let dove = cartella_progetti();
     std::thread::spawn(move || {
+        let dove = cartella_progetti();
         let totali = scelti.len();
         for (n, (id, nome)) in scelti.into_iter().enumerate() {
+            // FERMA ferma anche il comando in corso: ognuno ha il suo segnale
+            let fermo = Fermo::nuovo();
+            *FERMO_VERIFICA.lock().unwrap() = Some(fermo.clone());
             if FERMA.load(Ordering::SeqCst) {
                 break;
             }
@@ -562,11 +770,15 @@ pub fn verifica(ui: &Principale) {
             if tutto {
                 parametri["all"] = Value::Bool(true);
             }
-            let esito = tcv::esegui(comando("verifica"), parametri, Some(&dove));
+            // senza tempo massimo (un progetto grande dura anche mezz'ora): lo ferma FERMA
+            let attesa = Attesa { massimo: None, fermo, generale: false };
+            let esito = tcv::esegui_con(comando("verifica"), parametri, Some(&dove), &attesa);
             let secondi = partito.elapsed().as_secs();
             let (testo, tipo) = match &esito {
                 Ok(r) => esito_verifica(r),
-                Err(e) => (e.clone(), 2),
+                // fermato a meta': tcv scrive i suoi file tutti insieme alla fine, quindi il progetto resta com'era
+                Err(e) if e.tipo == Tipo::Fermato => (it_en("fermato: il progetto resta com'era prima", "stopped: the project stays as it was").to_string(), 1),
+                Err(e) => (e.per_la_persona(), 2),
             };
             // dove tcv ha scritto il riepilogo di tutti i progetti (summary_pdf, summary_txt)
             let riepilogo = esito.as_ref().ok().and_then(|r| r.get("data")).filter(|d| d.get("summary_pdf").is_some()).cloned();
@@ -586,7 +798,9 @@ pub fn verifica(ui: &Principale) {
                 }
             });
         }
+        *FERMO_VERIFICA.lock().unwrap() = None;
         let _ = debole.upgrade_in_event_loop(|ui| {
+            con(|i| i.occupati -= 1);
             let v = ui.global::<StatoVerifica>();
             v.set_in_corso(false);
             v.set_fermando(false);
@@ -624,24 +838,47 @@ fn esito_verifica(r: &Value) -> (String, i32) {
         if !errore.is_empty() {
             return (format!("{}{errore}", it_en("errore: ", "error: ")), 2);
         }
-        return (format!("{} {} · {} {}", it_en("sicurezza", "security"), conto(p, "security"), it_en("difetti", "defects"), conto(p, "defects")), 0);
+        // le stesse parole della barra e della tabella: i due voti su 100
+        return (format!("{} {}/100 · {} {}/100", it_en("voto sicurezza", "security score"), conto(p, "security"),
+                        it_en("voto codice", "code score"), conto(p, "defects")), 0);
     }
     if dati.get("unchanged").and_then(Value::as_array).is_some_and(|v| !v.is_empty()) {
-        return (it_en("invariato: nessun cambiamento dall'ultima verifica", "unchanged: nothing changed since the last scan").into(), 1);
+        return (it_en("invariato: nessun cambiamento dall'ultimo controllo", "unchanged: nothing changed since the last check").into(), 1);
     }
     (testo_di(r, "text"), 0)
 }
 
+/// FERMA: la verifica si ferma subito, anche a meta' del progetto in corso (tcv e i programmi che ha lanciato si
+/// chiudono), e i successivi non cominciano.
 pub fn ferma(ui: &Principale) {
     FERMA.store(true, Ordering::SeqCst);
+    if let Some(f) = FERMO_VERIFICA.lock().unwrap().as_ref() {
+        f.ferma();
+    }
     ui.global::<StatoVerifica>().set_fermando(true);
 }
 
-/// Ogni secondo, durante una verifica: da quanto lavora sul progetto in corso.
+/// Dopo quanti secondi di attesa la finestra offre di smettere di aspettare.
+const ATTESA_LUNGA: u64 = 4;
+
+/// Ogni secondo: da quanto la verifica lavora sul progetto in corso, e da quanto la finestra aspetta un comando
+/// (oltre qualche secondo compare «smetti di aspettare»).
 pub fn tempo(ui: &Principale) {
     if let Some(t) = con(|i| i.inizio) {
         let secondi = t.elapsed().as_secs();
         ui.global::<StatoVerifica>().set_tempo(s(&format!("{}:{:02}", secondi / 60, secondi % 60)));
+    }
+    let attesa = tcv::in_attesa_da().map(|d| d.as_secs()).filter(|s| *s >= ATTESA_LUNGA).unwrap_or(0);
+    let st = ui.global::<Stato>();
+    if st.get_attesa() != attesa as i32 {
+        st.set_attesa(attesa as i32);
+    }
+}
+
+/// «Smetti di aspettare»: ferma i comandi in corso (non la verifica, che ha FERMA). Lo stato resta com'era.
+pub fn smetti_di_aspettare(ui: &Principale) {
+    if tcv::ferma_attese() > 0 {
+        ui.global::<Stato>().set_attesa(0);
     }
 }
 
@@ -659,6 +896,10 @@ pub fn filtri_risultati(filtro: i32, esperta: bool, stato: i32, gravita: i32, da
     let mut filtri = Map::new();
     if esperta {
         filtri.insert("status".into(), json!(STATI[stato.clamp(0, 2) as usize]));
+        // GRAVI e i gruppi sono i numeri della scheda e dei consigli: la loro lista ha quei problemi, non di piu'
+        if filtro >= 1 && stato == 0 {
+            filtri.insert("counted".into(), json!(true));
+        }
         if da_rivedere {
             filtri.insert("pending_review".into(), json!(true));
         }
@@ -698,7 +939,7 @@ pub fn leggi_risultati(ui: &Principale) {
             r.set_caricando(false);
             match esito {
                 Ok(v) => mostra_risultati(ui, &v, id_progetto),
-                Err(e) => messaggio(ui, &e, true),
+                Err(e) => errore(ui, &e),
             }
         });
 }
@@ -713,7 +954,7 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
         Risultato {
             id: s(&id),
             nome: s(&testo_di(f, "name")),
-            titolo: s(&su_una_riga(&titolo)),
+            titolo: s(&lingua::accenti(&su_una_riga(&titolo))),
             dove: s(&testo_di(f, "where")),
             regola: s(testo_di(f, "name").split_whitespace().next().unwrap_or("")),
             gravita: s(&testo_di(f, "severity")),
@@ -750,8 +991,25 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
         None => {
             r.set_scelto(-1);
             r.set_dettaglio(false);
-            con(|i| i.aperto = None);
+            r.set_chiede_togli(false);
+            con(|i| { i.aperto = None; i.mostrato = None; i.carica_dettaglio = false; });
+            segna_lavora(ui);
         }
+    }
+}
+
+/// I bottoni del verdetto sono spenti mentre arriva il dettaglio di un altro problema o mentre si salva un verdetto.
+fn segna_lavora(ui: &Principale) {
+    let lavora = con(|i| i.carica_dettaglio || i.giudicando);
+    ui.global::<StatoRisultati>().set_lavora(lavora);
+}
+
+/// Il problema a cui va un verdetto: quello di cui la vista mostra il dettaglio, e solo se e' quello scelto e non
+/// sta arrivando il dettaglio di un altro (cosi' il verdetto e il motivo scritto vanno al problema che si vede).
+pub fn bersaglio_del_verdetto(aperto: Option<&str>, mostrato: Option<&str>, carica_dettaglio: bool) -> Option<String> {
+    match (aperto, mostrato) {
+        (Some(a), Some(m)) if a == m && !carica_dettaglio => Some(m.to_string()),
+        _ => None,
     }
 }
 
@@ -763,10 +1021,17 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
     let cambiato = con(|i| {
         let c = i.aperto.as_deref() != Some(id.as_str());
         i.aperto = Some(id.clone());
+        if i.mostrato.as_deref() != Some(id.as_str()) {
+            i.carica_dettaglio = true;   // i verdetti aspettano il dettaglio di questo
+        }
         c
     });
     let r = ui.global::<StatoRisultati>();
     r.set_scelto(indice);
+    if cambiato {
+        r.set_chiede_togli(false);   // la domanda era sul problema di prima
+    }
+    segna_lavora(ui);
     let dati = dati_di(&p);
     let chiesto = id.clone();
     in_fondo(ui, move || tcv::leggi(&[(comando("apri_risultato"), json!({"finding": chiesto})),
@@ -778,12 +1043,17 @@ pub fn apri_risultato(ui: &Principale, indice: i32) {
             match esito {
                 Ok(v) => {
                     if let Some(f) = v.first().and_then(|x| x.get("data")) {
-                        mostra_spiegazione(ui, v.get(1).and_then(|x| x.get("data")).map(|d| testo_di(d, "text")).as_deref());
-                        mostra_risultato(ui, f, cambiato);
+                        mostra_spiegazione(ui, v.get(1).and_then(|x| x.get("data")));
+                        // il motivo scritto e' del problema mostrato: si rimette solo se ne arriva un altro
+                        let nuovo = con(|i| i.mostrato.as_deref() != Some(id.as_str()));
+                        mostra_risultato(ui, f, cambiato || nuovo);
+                        con(|i| i.mostrato = Some(id.clone()));
                     }
                 }
-                Err(e) => messaggio(ui, &e, true),
+                Err(e) => errore(ui, &e),
             }
+            con(|i| i.carica_dettaglio = false);
+            segna_lavora(ui);
         });
 }
 
@@ -837,15 +1107,22 @@ pub fn spiegazione(testo: &str) -> Spiegazione {
     Spiegazione { titolo, cosa: unisci(1), perche: unisci(2), come: unisci(3), sbagliato: unisci(4), corretto: unisci(5) }
 }
 
-fn mostra_spiegazione(ui: &Principale, testo: Option<&str>) {
+/// `findings.explain`: le parti del testo, ma «cos'e'» e' `meaning` (un testo di TCV nella lingua scelta) e il
+/// messaggio dello strumento, spesso in inglese, va a parte (`tool_message`, solo nella vista esperta). I testi
+/// da leggere prendono gli accenti giusti; gli esempi di codice restano come sono.
+fn mostra_spiegazione(ui: &Principale, dati: Option<&Value>) {
     let r = ui.global::<StatoRisultati>();
-    let sp = testo.map(spiegazione).unwrap_or_default();
-    r.set_s_titolo(s(&sp.titolo));
-    r.set_s_cosa(s(&sp.cosa));
-    r.set_s_perche(s(&sp.perche));
-    r.set_s_come(s(&sp.come));
-    r.set_s_sbagliato(s(&sp.sbagliato));
-    r.set_s_corretto(s(&sp.corretto));
+    let testo = dati.map(|d| testo_di(d, "text"));
+    let sp = testo.as_deref().map(spiegazione).unwrap_or_default();
+    let significa = dati.map(|d| testo_di(d, "meaning")).filter(|t| !t.is_empty()).unwrap_or_else(|| sp.cosa.clone());
+    r.set_s_titolo(s(&lingua::accenti(&sp.titolo)));
+    r.set_s_cosa(s(&lingua::accenti(&significa)));
+    r.set_s_perche(s(&lingua::accenti(&sp.perche)));
+    r.set_s_come(s(&lingua::accenti(&sp.come)));
+    r.set_s_sbagliato(s(&lingua::visibile(&sp.sbagliato)));
+    r.set_s_corretto(s(&lingua::visibile(&sp.corretto)));
+    r.set_s_strumento(s(&dati.map(|d| testo_di(d, "tool_message")).unwrap_or_default()));
+    let sp = Spiegazione { cosa: significa, ..sp };
     r.set_s_c_e(!(sp.cosa.is_empty() && sp.perche.is_empty() && sp.come.is_empty()));
 }
 
@@ -883,8 +1160,9 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
         }
         altro.push(t.trim().to_string());
     }
-    for (chiave, prima) in [("cwe", ""), ("aliases", ""), ("also_reported_by", it_en("anche da: ", "also from: "))] {
-        if let Some(v) = f.get(chiave).and_then(Value::as_array).filter(|v| !v.is_empty()) {
+    // le chiavi scritte per intero: il collaudo delle chiavi (collaudi_chiavi.rs) le trova solo cosi'
+    for (lista, prima) in [(f.get("cwe"), ""), (f.get("aliases"), ""), (f.get("also_reported_by"), it_en("anche da: ", "also from: "))] {
+        if let Some(v) = lista.and_then(Value::as_array).filter(|v| !v.is_empty()) {
             altro.push(format!("{prima}{}", v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
         }
     }
@@ -900,7 +1178,8 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
     r.set_d_note(s(&note.join("\n")));
     let codice: Vec<RigaCodice> = f.get("snippet").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| {
         let n = x.get(0)?.as_i64()?;
-        let t = x.get(1)?.as_str()?.replace('\t', "    ");
+        // i caratteri di controllo e di direzione (trojan source) si vedono, non girano la riga
+        let t = lingua::visibile(&x.get(1)?.as_str()?.replace('\t', "    "));
         Some(RigaCodice { n: s(&n.to_string()), testo: s(&t), segnata: Some(n) == riga })
     }).collect()).unwrap_or_default();
     r.set_codice(modello(codice));
@@ -915,9 +1194,8 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
         Some(v) => {
             r.set_verdetto(s(&testo_di(&v, "verdict")));
             r.set_verdetto_motivo(s(&testo_di(&v, "reason")));
-            let chi = [testo_di(&v, "reviewer"), testo_di(&v, "date").chars().take(16).collect::<String>().replace('T', " ")]
-                .into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
-            r.set_verdetto_chi(s(&chi));
+            // verdicts.list non da' la data del verdetto (solo id, nome, verdetto, revisore, motivo): solo chi l'ha dato
+            r.set_verdetto_chi(s(&testo_di(&v, "reviewer")));
             if nuovo {
                 r.set_motivo(s(&testo_di(&v, "reason")));
             }
@@ -935,42 +1213,60 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
 }
 
 /// Il verdetto sul risultato aperto: `verdicts.add`. Il motivo lo controlla tcv.
+///
+/// Va al problema di cui si vede il dettaglio (`bersaglio_del_verdetto`), mai a uno il cui dettaglio sta
+/// arrivando; un secondo clic mentre si salva non fa niente. Dopo, si rileggono la lista e i numeri dei progetti
+/// (da rivedere), e il prompt si rifa'.
 pub fn giudica(ui: &Principale, verdetto: &str) {
-    let (Some(p), Some(id)) = (progetto_scelto(), con(|i| i.aperto.clone())) else { return };
+    let Some(p) = progetto_scelto() else { return };
+    let Some(id) = con(|i| bersaglio_del_verdetto(i.aperto.as_deref(), i.mostrato.as_deref(), i.carica_dettaglio)
+        .filter(|_| !i.giudicando)) else { return };
     let r = ui.global::<StatoRisultati>();
-    r.set_lavora(true);
+    con(|i| i.giudicando = true);
+    segna_lavora(ui);
     let parametri = json!({"finding": id, "verdict": verdetto, "reason": r.get_motivo().to_string()});
     let dati = dati_di(&p);
-    in_fondo(ui, move || tcv::esegui(comando("giudica"), parametri, Some(&dati)), |ui, esito| {
-        ui.global::<StatoRisultati>().set_lavora(false);
+    in_fondo_azione(ui, move || tcv::esegui(comando("giudica"), parametri, Some(&dati)), |ui, esito| {
+        con(|i| i.giudicando = false);
+        segna_lavora(ui);
+        let fatto = esito.is_ok();
         dopo_un_azione(ui, esito);
         leggi_risultati(ui);
+        if fatto {
+            rileggi(ui);
+        }
     });
 }
 
 /// Toglie il verdetto del risultato aperto: `verdicts.delete` (non si puo' annullare: la finestra ha
 /// chiesto prima).
 pub fn togli_verdetto(ui: &Principale) {
-    let (Some(p), Some(id)) = (progetto_scelto(), con(|i| i.aperto.clone())) else { return };
-    let r = ui.global::<StatoRisultati>();
-    r.set_lavora(true);
+    let Some(p) = progetto_scelto() else { return };
+    let Some(id) = con(|i| bersaglio_del_verdetto(i.aperto.as_deref(), i.mostrato.as_deref(), i.carica_dettaglio)
+        .filter(|_| !i.giudicando)) else { return };
+    con(|i| i.giudicando = true);
+    segna_lavora(ui);
     let dati = dati_di(&p);
-    in_fondo(ui, move || tcv::esegui(comando("togli_verdetto"), json!({"verdict": id}), Some(&dati)), |ui, esito| {
-        ui.global::<StatoRisultati>().set_lavora(false);
+    in_fondo_azione(ui, move || tcv::esegui(comando("togli_verdetto"), json!({"verdict": id}), Some(&dati)), |ui, esito| {
+        con(|i| i.giudicando = false);
+        segna_lavora(ui);
         let fatto = esito.is_ok();
         dopo_un_azione(ui, esito);
         if fatto {
             ui.global::<StatoRisultati>().set_motivo(s(""));
         }
         leggi_risultati(ui);
+        if fatto {
+            rileggi(ui);
+        }
     });
 }
 
 /// L'esito di un'azione in basso: il testo di tcv, o il suo rifiuto.
-fn dopo_un_azione(ui: &Principale, esito: Result<Value, String>) {
+fn dopo_un_azione(ui: &Principale, esito: Result<Value, Errore>) {
     match esito {
         Ok(r) => messaggio(ui, &testo_di(&r, "text"), false),
-        Err(e) => messaggio(ui, &e, true),
+        Err(e) => errore(ui, &e),
     }
 }
 
@@ -984,7 +1280,9 @@ pub fn cerca_correzioni(ui: &Principale) {
     c.set_esito(s(""));
     let percorso = percorso_di(&p);
     let id_progetto = testo_di(&p, "id");
-    in_fondo(ui, move || tcv::leggi(&[(comando("cerca_correzioni"), json!({}))], Some(&percorso)), move |ui, esito| {
+    let parametri = parametri_correzioni(&p, json!({}));
+    // fixes.list chiede a GitHub e a Docker Hub: aspetta piu' delle altre letture
+    in_fondo(ui, move || tcv::leggi_con(&[(comando("cerca_correzioni"), parametri)], Some(&percorso), &Attesa::lettura().per(tcv::TEMPO_RETE)), move |ui, esito| {
         let c = ui.global::<StatoCorrezioni>();
         c.set_caricando(false);
         if con(|i| i.scelto.as_deref() != Some(id_progetto.as_str())) {
@@ -1000,11 +1298,14 @@ pub fn cerca_correzioni(ui: &Principale) {
                         id: s(&testo_di(x, "id")),
                         dove: s(&if riga > 0 { format!("{}:{riga}", testo_di(x, "file")) } else { testo_di(x, "file") }),
                         regola: s(&testo_di(x, "rule")),
-                        prima: s(&testo_di(x, "before").trim().to_string()),
-                        dopo: s(&testo_di(x, "after").trim().to_string()),
+                        tipo: s(etichetta_correzione(tipo_di_correzione(&testo_di(x, "file"), &testo_di(x, "rule")))),
+                        prima: s(&lingua::visibile(testo_di(x, "before").trim())),
+                        dopo: s(&lingua::visibile(testo_di(x, "after").trim())),
                         scelta: true,
                     }
                 }).collect();
+                let tipi: Vec<&str> = lista.iter().map(|x| tipo_di_correzione(&testo_di(x, "file"), &testo_di(x, "rule"))).collect();
+                c.set_trovate(s(&correzioni_trovate(&tipi, ui.global::<StatoControlla>().get_sistemabili() as usize)));
                 let note: Vec<SharedString> = testo_di(&risposta, "text").lines()
                     .filter_map(|r| ["non corretto: ", "not fixed: "].iter().find_map(|p| r.strip_prefix(p))).map(s).collect();
                 con(|i| {
@@ -1016,7 +1317,7 @@ pub fn cerca_correzioni(ui: &Principale) {
                 c.set_note(modello(note));
                 c.set_cercate(true);
             }
-            Err(e) => messaggio(ui, &e, true),
+            Err(e) => errore(ui, &e),
         }
     });
 }
@@ -1054,7 +1355,8 @@ pub fn applica_correzioni(ui: &Principale) {
     let c = ui.global::<StatoCorrezioni>();
     c.set_applicando(true);
     let percorso = percorso_di(&p);
-    in_fondo(ui, move || tcv::esegui(comando("applica_correzioni"), json!({"fixes": scelte.join(",")}), Some(&percorso)),
+    let parametri = parametri_correzioni(&p, json!({"fixes": scelte.join(",")}));
+    in_fondo_azione(ui, move || tcv::esegui(comando("applica_correzioni"), parametri, Some(&percorso)),
         |ui, esito| {
             let c = ui.global::<StatoCorrezioni>();
             c.set_applicando(false);
@@ -1070,9 +1372,94 @@ pub fn applica_correzioni(ui: &Principale) {
                     c.set_scelte(0);
                     con(|i| i.correzioni.clear());
                 }
-                Err(e) => messaggio(ui, &e, true),
+                Err(e) => errore(ui, &e),
             }
         });
+}
+
+/// I parametri di fixes.list e fixes.apply: con un progetto non fidato `untrusted=true` (niente correzioni che
+/// eseguono programmi del progetto), come le sue verifiche.
+fn parametri_correzioni(p: &Value, mut parametri: Value) -> Value {
+    if p.get("untrusted") == Some(&Value::Bool(true)) {
+        parametri["untrusted"] = Value::Bool(true);
+    }
+    parametri
+}
+
+/// Che cosa tocca una correzione, per dirlo senza sigle: github (azioni e permessi dei workflow), librerie
+/// (versioni fissate), falle (librerie con falle note da aggiornare), docker (immagini), codice (il resto).
+pub fn tipo_di_correzione(file: &str, regola: &str) -> &'static str {
+    let f = file.replace('\\', "/").to_lowercase();
+    let nome = f.rsplit('/').next().unwrap_or(&f).to_string();
+    if regola == "vulnerable-dependency" {
+        "falle"
+    } else if f.starts_with(".github/") || f.contains("/.github/") {
+        "github"
+    } else if nome.starts_with("dockerfile") || nome.ends_with(".dockerfile") || (nome.contains("compose") && (nome.ends_with(".yml") || nome.ends_with(".yaml"))) {
+        "docker"
+    } else if nome.starts_with("requirements") || ["pyproject.toml", "setup.cfg", "pipfile", "package.json", "cargo.toml", "go.mod", "gemfile",
+        "composer.json", "pom.xml", "build.gradle"].contains(&nome.as_str()) || nome.ends_with(".csproj") {
+        "librerie"
+    } else {
+        "codice"
+    }
+}
+
+/// La scritta breve di un tipo, al posto della regola nella vista semplice.
+fn etichetta_correzione(tipo: &str) -> &'static str {
+    match tipo {
+        "github" => "GITHUB",
+        "docker" => "DOCKER",
+        "librerie" => it_en("LIBRERIE", "LIBRARIES"),
+        "falle" => it_en("FALLA NOTA", "KNOWN FLAW"),
+        _ => it_en("CODICE", "CODE"),
+    }
+}
+
+/// Cosa sono le correzioni trovate, in parole semplici e con tutti i tipi che ci sono; e, se sono piu' dei
+/// problemi che TCV sistema da solo fra quelli contati (`sistemabili`, summary.read fixable), perche'.
+pub fn correzioni_trovate(tipi: &[&str], sistemabili: usize) -> String {
+    if tipi.is_empty() {
+        return String::new();
+    }
+    let en = inglese();
+    let mut parti = vec![];
+    for tipo in ["github", "librerie", "docker", "falle", "codice"] {
+        let n = tipi.iter().filter(|t| **t == tipo).count();
+        if n == 0 {
+            continue;
+        }
+        parti.push(match (tipo, en) {
+            ("github", false) => format!("{n} nelle impostazioni di GitHub"),
+            ("github", true) => format!("{n} in the GitHub settings"),
+            ("librerie", false) => format!("{n} nelle versioni delle librerie"),
+            ("librerie", true) => format!("{n} in the library versions"),
+            ("docker", false) => format!("{n} nelle immagini Docker"),
+            ("docker", true) => format!("{n} in the Docker images"),
+            ("falle", false) => format!("{n} per librerie con falle note da aggiornare"),
+            ("falle", true) => format!("{n} for libraries with known flaws to upgrade"),
+            (_, false) => if n == 1 { "1 piccola correzione nel codice".to_string() } else { format!("{n} piccole correzioni nel codice") },
+            (_, true) => if n == 1 { "1 small fix in the code".to_string() } else { format!("{n} small fixes in the code") },
+        });
+    }
+    let tutte = tipi.len();
+    let mut t = match (en, tutte) {
+        (false, 1) => format!("Trovata 1: {}.", parti.join(", ")),
+        (false, _) => format!("Trovate {tutte}: {}.", parti.join(", ")),
+        (true, _) => format!("Found {tutte}: {}.", parti.join(", ")),
+    };
+    if tutte > sistemabili {
+        t.push(' ');
+        t.push_str(&match (en, sistemabili) {
+            (false, 0) => "Nessuna sistema un problema contato nei numeri: rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi).".to_string(),
+            (true, 0) => "None of them fixes a problem counted in the numbers: they make the project safer where the numbers do not count (tests, examples, code that is never used, informational findings).".to_string(),
+            (false, 1) => "1 sistema un problema contato nei numeri; le altre rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi).".to_string(),
+            (true, 1) => "1 fixes a problem counted in the numbers; the others make the project safer where the numbers do not count (tests, examples, code that is never used, informational findings).".to_string(),
+            (false, k) => format!("{k} sistemano problemi contati nei numeri; le altre rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi)."),
+            (true, k) => format!("{k} fix problems counted in the numbers; the others make the project safer where the numbers do not count (tests, examples, code that is never used, informational findings)."),
+        });
+    }
+    t
 }
 
 // ---------------------------------------------------------------- le impostazioni
@@ -1097,7 +1484,7 @@ pub fn leggi_impostazioni(ui: &Principale) {
                 let d = v.into_iter().next().and_then(|x| x.get("data").cloned()).unwrap_or(Value::Null);
                 mostra_impostazioni(ui, &d);
             }
-            Err(e) => messaggio(ui, &e, true),
+            Err(e) => errore(ui, &e),
         }
     });
 }
@@ -1127,6 +1514,9 @@ fn mostra_impostazioni(ui: &Principale, d: &Value) {
 /// comando vuole; se non va bene, lo dice tcv.
 pub fn cambia_impostazione(ui: &Principale, nome: &str, valore: &str) {
     let Some(p) = progetto_scelto() else { return };
+    if !prendi(ui, "impostazioni") {
+        return;   // un altro cambio e' in corso: le leve sono spente, e un doppio clic non scrive due volte
+    }
     let v = match nome {
         "only_new" | "cache" | "online_dependencies" | "tests" => Value::Bool(valore == "true"),
         "timeout" => valore.trim().parse::<i64>().map(Value::from).unwrap_or_else(|_| Value::from(valore)),
@@ -1136,7 +1526,8 @@ pub fn cambia_impostazione(ui: &Principale, nome: &str, valore: &str) {
     let mut parametri = Map::new();
     parametri.insert(nome.to_string(), v);
     let percorso = percorso_di(&p);
-    in_fondo(ui, move || tcv::esegui(comando("cambia_impostazione"), Value::Object(parametri), Some(&percorso)), |ui, esito| {
+    in_fondo_azione(ui, move || tcv::esegui(comando("cambia_impostazione"), Value::Object(parametri), Some(&percorso)), |ui, esito| {
+        lascia(ui, "impostazioni");
         dopo_un_azione(ui, esito);
         leggi_impostazioni(ui);
     });
@@ -1145,9 +1536,13 @@ pub fn cambia_impostazione(ui: &Principale, nome: &str, valore: &str) {
 /// Mette o toglie l'hook Git: `settings.install_hook` / `settings.remove_hook`.
 pub fn hook(ui: &Principale, acceso: bool) {
     let Some(p) = progetto_scelto() else { return };
+    if !prendi(ui, "impostazioni") {
+        return;
+    }
     let percorso = percorso_di(&p);
     let bottone = if acceso { "installa_hook" } else { "rimuovi_hook" };
-    in_fondo(ui, move || tcv::esegui(comando(bottone), json!({}), Some(&percorso)), |ui, esito| {
+    in_fondo_azione(ui, move || tcv::esegui(comando(bottone), json!({}), Some(&percorso)), |ui, esito| {
+        lascia(ui, "impostazioni");
         dopo_un_azione(ui, esito);
         leggi_impostazioni(ui);
     });
@@ -1157,8 +1552,11 @@ pub fn hook(ui: &Principale, acceso: bool) {
 pub fn aggiungi_progetto(ui: &Principale) {
     let im = ui.global::<StatoImpostazioni>();
     let sorgente = im.get_sorgente().to_string();
-    let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"source": sorgente}), Some(&dove)), |ui, esito| {
+    if !prendi(ui, "impostazioni") {
+        return;   // AGGIUNGI premuto due volte: un progetto solo
+    }
+    in_fondo_azione(ui, move || tcv::esegui(comando("aggiungi_progetto"), json!({"source": sorgente}), Some(&cartella_progetti())), |ui, esito| {
+        lascia(ui, "impostazioni");
         if esito.is_ok() {
             ui.global::<StatoImpostazioni>().set_sorgente(s(""));
         }
@@ -1168,13 +1566,19 @@ pub fn aggiungi_progetto(ui: &Principale) {
 }
 
 /// Toglie un progetto dall'elenco: `projects.remove` (la finestra ha chiesto prima).
+///
+/// La domanda segue il progetto per id anche se la lista si riordina mentre e' aperta (`mostra_progetti`): qui
+/// l'indice e la lista sono quelli che la domanda mostra.
 pub fn togli_progetto(ui: &Principale) {
     let im = ui.global::<StatoImpostazioni>();
     let indice = im.get_da_togliere();
     im.set_da_togliere(-1);
-    let Some(id) = con(|i| i.progetti.get(indice.max(0) as usize).map(|p| testo_di(p, "id"))) else { return };
-    let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("togli_progetto"), json!({"project": id}), Some(&dove)), |ui, esito| {
+    let Some(id) = con(|i| usize::try_from(indice).ok().and_then(|n| i.progetti.get(n)).map(|p| testo_di(p, "id"))) else { return };
+    if !prendi(ui, "impostazioni") {
+        return;
+    }
+    in_fondo_azione(ui, move || tcv::esegui(comando("togli_progetto"), json!({"project": id}), Some(&cartella_progetti())), |ui, esito| {
+        lascia(ui, "impostazioni");
         dopo_un_azione(ui, esito);
         rileggi(ui);
     });
@@ -1246,10 +1650,9 @@ fn lingua_cambiata(ui: &Principale) {
 pub fn cambia_lingua(ui: &Principale, scelta: i32) {
     let valore = ["auto", "it", "en"][scelta.clamp(0, 2) as usize];
     ui.global::<StatoLingua>().set_scelta(scelta);
-    let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("cambia_lingua"), json!({"language": valore}), Some(&dove)), |ui, esito| {
+    in_fondo_azione(ui, move || tcv::esegui(comando("cambia_lingua"), json!({"language": valore}), Some(&cartella_progetti())), |ui, esito| {
         if let Err(e) = esito {
-            messaggio(ui, &e, true);
+            errore(ui, &e);
         } else if let Some(f) = lingua::forzata() {
             messaggio(ui, &format!("{} TCV_LANG={f}", it_en("scelta salvata; per ora vale", "choice saved; for now it is")), false);
         }
@@ -1266,19 +1669,24 @@ pub fn cambia_esperta(ui: &Principale, accesa: bool) {
         vista_mostrata(ui, &ui.global::<Stato>().get_vista());
         return;
     }
-    let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::esegui(comando("cambia_esperta"), json!({"expert": accesa}), Some(&dove)), |ui, esito| {
+    if !prendi(ui, "impostazioni") {
+        ui.global::<Stato>().set_esperta(!accesa);   // un altro cambio e' in corso: la leva torna com'era
+        return;
+    }
+    in_fondo_azione(ui, move || tcv::esegui(comando("cambia_esperta"), json!({"expert": accesa}), Some(&cartella_progetti())), |ui, esito| {
+        lascia(ui, "impostazioni");
         if let Err(e) = esito {
-            messaggio(ui, &e, true);
+            errore(ui, &e);
         }
         rileggi(ui);
         vista_mostrata(ui, &ui.global::<Stato>().get_vista());
     });
 }
 
-// ---------------------------------------------------------------- la firma
+// ---------------------------------------------------------------- i file guardati
 
-/// Una volta al secondo: se i file di stato sono cambiati (per esempio dal terminale), la finestra rilegge.
+/// Una volta al secondo: se i file di stato sono cambiati rispetto alla base (per esempio dal terminale, anche
+/// mentre la finestra leggeva), la finestra rilegge tutto. La base nuova la da' la rilettura (guarda.rs).
 pub fn guarda(ui: &Principale) {
     if con(|i| i.occupati) > 0 || FIRMA_IN_CORSO.swap(true, Ordering::SeqCst) {
         return;
@@ -1286,21 +1694,40 @@ pub fn guarda(ui: &Principale) {
     let file = file_guardati();
     let debole = ui.as_weak();
     std::thread::spawn(move || {
-        let f = guarda::firma(&file);
+        let ora = guarda::impronte(&file);
         let _ = debole.upgrade_in_event_loop(move |ui| {
             FIRMA_IN_CORSO.store(false, Ordering::SeqCst);
             if con(|i| i.occupati) > 0 {
-                return;   // e' partito un comando: alla sua fine la firma riparte
+                return;   // e' partito un comando: si riguarda quando ha finito
             }
-            let prima = con(|i| std::mem::replace(&mut i.firma, f));
-            if prima == f || prima == 0 {
-                return;
+            let cambiato = con(|i| match i.base.as_mut() {
+                Some(b) => guarda::cambiati(b, &ora),
+                None => false,   // la prima rilettura non e' ancora tornata: la base la mette lei
+            });
+            if cambiato {
+                rileggi_tutto(&ui);
             }
-            rileggi(&ui);
-            con(|i| i.risultati_di = None);
-            vista_mostrata(&ui, &ui.global::<Stato>().get_vista());
         });
     });
+}
+
+/// Una volta al secondo: se nessun elemento ha la tastiera (quello che l'aveva e' sparito: un campo rifatto, una
+/// sezione nascosta), la riprende la finestra, cosi' F5 funziona sempre. Slint non lo dice con un'API pubblica: si
+/// guarda dentro la finestra con l'API interna della stessa versione (1.19, fissata in Cargo.lock; a un cambio di
+/// versione di Slint, se cambia, non compila e si vede subito).
+pub fn tastiera(ui: &Principale) {
+    use slint::private_unstable_api::re_exports::WindowInner;
+    let persa = WindowInner::from_pub(ui.window()).focus_item.borrow().upgrade().is_none();
+    if persa {
+        ui.invoke_rimetti_tastiera();
+    }
+}
+
+/// Rilegge i progetti e la vista aperta (F5, i file cambiati).
+pub fn rileggi_tutto(ui: &Principale) {
+    rileggi(ui);
+    con(|i| i.risultati_di = None);
+    vista_mostrata(ui, &ui.global::<Stato>().get_vista());
 }
 
 /// Quanti comandi stanno girando (per le foto: si aspetta che finiscano).
@@ -1312,11 +1739,9 @@ pub fn occupati() -> usize {
 pub fn collega(ui: &Principale) {
     let st = ui.global::<Stato>();
     let d = ui.as_weak();
-    st.on_rileggi(move || if let Some(ui) = d.upgrade() {
-        rileggi(&ui);
-        con(|i| i.risultati_di = None);
-        vista_mostrata(&ui, &ui.global::<Stato>().get_vista());
-    });
+    st.on_rileggi(move || if let Some(ui) = d.upgrade() { rileggi_tutto(&ui) });
+    let d = ui.as_weak();
+    st.on_smetti_di_aspettare(move || if let Some(ui) = d.upgrade() { smetti_di_aspettare(&ui) });
     let d = ui.as_weak();
     st.on_scegli(move |i| if let Some(ui) = d.upgrade() { scegli(&ui, i) });
     let d = ui.as_weak();
@@ -1398,6 +1823,30 @@ pub fn collega(ui: &Principale) {
 mod prove {
     use super::*;
 
+    /// Punto 9 (1.1.7): «Togliere X?» resta su X anche se l'elenco si rilegge mentre la domanda e' aperta (un
+    /// progetto aggiunto o tolto dal terminale sposta gli indici); se X non c'e' piu', la domanda si chiude.
+    #[test]
+    fn la_domanda_di_togliere_segue_il_progetto_non_la_posizione() {
+        let prima = vec![json!({"id": "a"}), json!({"id": "b"}), json!({"id": "c"})];
+        let dopo = vec![json!({"id": "nuovo"}), json!({"id": "a"}), json!({"id": "c"})];
+        assert_eq!(stesso_progetto(&prima, &dopo, 2), 2);    // c resta c
+        assert_eq!(stesso_progetto(&prima, &dopo, 0), 1);    // a si e' spostato
+        assert_eq!(stesso_progetto(&prima, &dopo, 1), -1);   // b non c'e' piu': la domanda si chiude
+        assert_eq!(stesso_progetto(&prima, &dopo, -1), -1);  // nessuna domanda aperta
+        assert_eq!(stesso_progetto(&prima, &dopo, 7), -1);
+    }
+
+    /// Punto 9 (1.1.7): un verdetto va al risultato che si sta guardando, mai a quello di prima: finche' il
+    /// dettaglio del risultato appena aperto non e' arrivato, i bottoni del verdetto non hanno un bersaglio.
+    #[test]
+    fn il_verdetto_va_al_risultato_che_si_vede() {
+        assert_eq!(bersaglio_del_verdetto(Some("f2"), Some("f2"), false).as_deref(), Some("f2"));
+        assert_eq!(bersaglio_del_verdetto(Some("f2"), Some("f1"), true), None);   // si vede ancora f1
+        assert_eq!(bersaglio_del_verdetto(Some("f2"), Some("f2"), true), None);   // f2 si sta ricaricando
+        assert_eq!(bersaglio_del_verdetto(Some("f2"), None, false), None);
+        assert_eq!(bersaglio_del_verdetto(None, Some("f1"), false), None);
+    }
+
     #[test]
     fn il_tracciato_va_da_sinistra_a_destra() {
         assert_eq!(tracciato(&[json!(0), json!(100)]), "M0.0 21.0 L90.0 1.0");
@@ -1412,6 +1861,17 @@ mod prove {
         assert_eq!(p.gravi.as_str(), "—");
         assert_eq!(p.verificato.as_str(), "mai");
         assert!(p.clone);
+    }
+
+    /// Punto 2 (1.1.7): la variazione della sicurezza si legge da `security_change`, il nome che projects.read
+    /// usa dalla 1.1.6 (prima la finestra leggeva `cambio_sicurezza` e la variazione non compariva mai).
+    #[test]
+    fn la_variazione_della_sicurezza_si_vede() {
+        let su = progetto(&json!({"id": "a", "name": "A", "security": 80, "security_change": 3}));
+        assert_eq!((su.cambio.as_str(), su.peggiora), ("+3", false));
+        let giu = progetto(&json!({"id": "a", "name": "A", "security": 70, "security_change": -5}));
+        assert_eq!((giu.cambio.as_str(), giu.peggiora), ("-5", true));
+        assert_eq!(progetto(&json!({"id": "a", "security_change": 0})).cambio.as_str(), "");
     }
 
     #[test]
@@ -1439,12 +1899,56 @@ mod prove {
         // esperta: i filtri di sempre, e la gravita' scelta vince su GRAVI
         assert_eq!(Value::Object(filtri_risultati(1, true, 1, 3, true, false)), json!({"status": "suppressed", "severity": "medium", "pending_review": true}));
         assert_eq!(Value::Object(filtri_risultati(5, true, 2, 0, false, true)), json!({"status": "all", "new": true, "bucket": "complexity"}));
+        // esperta, attivi: GRAVI e i gruppi hanno i problemi che contano (i numeri della scheda e dei consigli);
+        // TUTTI resta con tutti gli attivi
+        assert_eq!(Value::Object(filtri_risultati(1, true, 0, 0, false, false)), json!({"status": "active", "counted": true, "severity": "high"}));
+        assert_eq!(Value::Object(filtri_risultati(2, true, 0, 0, false, false)), json!({"status": "active", "counted": true, "bucket": "security"}));
+        assert_eq!(Value::Object(filtri_risultati(0, true, 0, 0, false, false)), json!({"status": "active"}));
+    }
+
+    #[test]
+    fn la_tabella_conta_come_la_scheda() {
+        let p = progetto(&json!({"id": "a", "name": "A", "checked": "2026-12-24T10:00:00+00:00", "active": 322, "counted": 230,
+                                 "report_unreadable": false, "source": r"\\?\C:\lungo\progetto"}));
+        assert_eq!(p.attivi.as_str(), "230");
+        assert_eq!(p.sorgente.as_str(), r"C:\lungo\progetto");
+        let p = progetto(&json!({"id": "a", "name": "A", "checked": null, "report_unreadable": true}));
+        assert!(p.illeggibile);
+        assert_eq!(p.verificato.as_str(), "report illeggibile");
+    }
+
+    #[test]
+    fn chi_non_conta_si_dice() {
+        let d = json!({"all_active": 322, "active": 230, "not_counted": {"total": 92, "info": 81, "tests": 0, "examples": 0, "unused": 11, "false_positive": 0}});
+        assert_eq!(scomposizione(&d), "322 risultati attivi: 230 contano · 81 informativi · 11 nel codice mai usato");
+        let d = json!({"all_active": 3, "active": 1, "not_counted": {"total": 2, "info": 1, "false_positive": 1}});
+        assert_eq!(scomposizione(&d), "3 risultati attivi: 1 contano · 1 informativo · 1 falso allarme");
+        assert_eq!(scomposizione(&json!({"all_active": 5, "active": 5, "not_counted": {"total": 0}})), "");
+        assert_eq!(scomposizione(&json!({"state": "never"})), "");
+    }
+
+    #[test]
+    fn le_correzioni_in_parole_semplici() {
+        assert_eq!(tipo_di_correzione(".github/workflows/ci.yml", "unpinned-action"), "github");
+        assert_eq!(tipo_di_correzione(r"app\requirements-dev.txt", "unpinned-requirement"), "librerie");
+        assert_eq!(tipo_di_correzione("requirements.txt", "vulnerable-dependency"), "falle");
+        assert_eq!(tipo_di_correzione("docker/Dockerfile", "unpinned-image"), "docker");
+        assert_eq!(tipo_di_correzione("compose.yaml", "unpinned-image"), "docker");
+        assert_eq!(tipo_di_correzione("src/app.py", "yaml-load"), "codice");
+        // prima: «azioni GitHub bloccate allo SHA, versioni fissate…» anche con solo correzioni nel codice
+        assert_eq!(correzioni_trovate(&["codice"; 4], 0), "Trovate 4: 4 piccole correzioni nel codice. Nessuna sistema un problema \
+            contato nei numeri: rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi).");
+        assert_eq!(correzioni_trovate(&["github", "codice", "github"], 3), "Trovate 3: 2 nelle impostazioni di GitHub, 1 piccola correzione nel codice.");
+        assert!(correzioni_trovate(&["falle", "librerie", "docker"], 1).starts_with("Trovate 3: 1 nelle versioni delle librerie, 1 nelle immagini Docker, 1 per librerie con falle note da aggiornare. 1 sistema un problema"));
+        assert_eq!(correzioni_trovate(&[], 0), "");
+        assert_eq!(parametri_correzioni(&json!({"untrusted": true}), json!({})), json!({"untrusted": true}));
+        assert_eq!(parametri_correzioni(&json!({"untrusted": false}), json!({"fixes": "a,b"})), json!({"fixes": "a,b"}));
     }
 
     #[test]
     fn l_esito_di_una_verifica() {
         let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": 90, "defects": 70, "error": null}], "unchanged": []}});
-        assert_eq!(esito_verifica(&r), ("sicurezza 90 · difetti 70".to_string(), 0));
+        assert_eq!(esito_verifica(&r), ("voto sicurezza 90/100 · voto codice 70/100".to_string(), 0));
         let r = json!({"text": "x", "data": {"projects": [], "unchanged": ["A"]}});
         assert_eq!(esito_verifica(&r).1, 1);
         let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": null, "defects": null, "error": "git clone: no"}]}});

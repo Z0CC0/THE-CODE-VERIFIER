@@ -40,6 +40,9 @@ msgstr "Right now TCV_LANG={} applies, given when the window was opened: the cho
 msgid "Aggiungi un progetto"
 msgstr "Add a project"
 
+msgid "Aggiungi un progetto: apri qui"
+msgstr "Add a project: open here"
+
 msgid "Aggiungi una cartella"
 msgstr "Add a folder"
 
@@ -163,9 +166,6 @@ msgstr "TO REVIEW"
 msgid "DA SISTEMARE A MANO"
 msgstr "TO FIX BY HAND"
 
-msgid "DIFETTI"
-msgstr "DEFECTS"
-
 msgid "ERRORI"
 msgstr "BUGS"
 
@@ -187,17 +187,11 @@ msgstr "DONE"
 msgid "FERMA"
 msgstr "STOP"
 
-msgid "Finisce il progetto in corso (niente resta a metà) e non comincia il successivo"
-msgstr "Finishes the current project (nothing is left half done) and does not start the next one"
-
 msgid "GRAVE"
 msgstr "SERIOUS"
 
 msgid "GRAVI"
 msgstr "SERIOUS"
-
-msgid "FALLE GRAVI"
-msgstr "SERIOUS FLAWS"
 
 msgid "GRAVISSIMO"
 msgstr "CRITICAL"
@@ -210,6 +204,9 @@ msgstr "THE WORST PROBLEMS"
 
 msgid "I PROGETTI SEGUITI"
 msgstr "TRACKED PROJECTS"
+
+msgid "I numeri qui sotto sono quelli dell'ultimo controllo riuscito. Sistema la causa e premi di nuovo CONTROLLA."
+msgstr "The numbers below are from the last check that worked. Fix the cause and press CHECK again."
 
 msgid "I test eseguono il codice del progetto: accenderlo solo per i progetti di cui ti fidi."
 msgstr "Tests run the project's code: turn this on only for projects you trust."
@@ -235,6 +232,9 @@ msgstr "UNCERTAIN"
 msgid "INFO"
 msgstr "INFO"
 
+msgid "Il controllo di {} non è riuscito"
+msgstr "The check of {} did not work"
+
 msgid "Il messaggio compare qui appena scegli cosa vuoi fare."
 msgstr "The message appears here as soon as you choose what you want to do."
 
@@ -256,11 +256,14 @@ msgstr "The path of a folder on this computer, for example C:\\Projects\\site. g
 msgid "Il progetto non è un repository Git."
 msgstr "The project is not a Git repository."
 
-msgid "Il report completo dell'ultima verifica: PDF da leggere o stampare, testo semplice, pagina HTML"
-msgstr "The full report of the last check: PDF to read or print, plain text, HTML page"
-
 msgid "Il report completo dell'ultimo controllo, da leggere o stampare"
 msgstr "The full report of the last check, to read or print"
+
+msgid "Il report completo dell'ultimo controllo: PDF da leggere o stampare, testo semplice, pagina HTML"
+msgstr "The full report of the last check: PDF to read or print, plain text, HTML page"
+
+msgid "Il report di questo progetto è rovinato: vai in Controlla e premi CONTROLLA per rifarlo."
+msgstr "This project's report is damaged: go to Check and press CHECK to make it again."
 
 msgid "Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdicts.delete)."
 msgstr "The finding goes back to review. This cannot be undone: the written reason is lost (verdicts.delete)."
@@ -283,8 +286,8 @@ msgstr "LIBRARIES"
 msgid "LIEVE"
 msgstr "LOW"
 
-msgid "La gravità che fa fallire tcv scan (e la CI); none = mai."
-msgstr "The severity that makes tcv scan (and CI) fail; none = never."
+msgid "La gravità che fa fallire tcv scan (e la CI), da quella scelta in su; nel file è fail_on = critical, high, medium, low, info o none."
+msgstr "The severity that makes tcv scan (and CI) fail, from the chosen one up; in the file it is fail_on = critical, high, medium, low, info or none."
 
 msgid "La lingua e la vista esperta, che mostra più dettagli per chi programma."
 msgstr "The language and the expert view, which shows more details for programmers."
@@ -301,8 +304,14 @@ msgstr "TCV language"
 msgid "Lo toglie dall'elenco: i suoi file e i report restano"
 msgstr "Removes it from the list: its files and reports stay"
 
+msgid "MAI"
+msgstr "NEVER"
+
 msgid "MEDIO"
 msgstr "MEDIUM"
+
+msgid "MESSAGGIO ORIGINALE DELLO STRUMENTO"
+msgstr "THE TOOL'S ORIGINAL MESSAGE"
 
 msgid "MI FERMO…"
 msgstr "STOPPING…"
@@ -322,14 +331,23 @@ msgstr "NOTES"
 msgid "NUOVI"
 msgstr "NEW"
 
-msgid "Nessun problema qui (o il progetto non è ancora stato controllato)."
-msgstr "No problems here (or the project has not been checked yet)."
+msgid "NUOVO"
+msgstr "NEW"
 
-msgid "Nessun progetto ancora. Apri la tendina qui sopra e scegli «Aggiungi una cartella…»."
-msgstr "No projects yet. Open the menu above and choose «Add a folder…»."
+msgid "Nessun problema con questi filtri."
+msgstr "No problems with these filters."
 
-msgid "Nessun report: prima una verifica"
-msgstr "No report: check it first"
+msgid "Nessun problema da sistemare: TCV non ha trovato niente che conti."
+msgstr "No problems to fix: TCV found nothing that counts."
+
+msgid "Nessun problema in questo gruppo."
+msgstr "No problems in this group."
+
+msgid "Nessun progetto ancora: CONTROLLA si accende quando ne aggiungi uno. Apri la tendina qui sopra e scegli «Aggiungi una cartella…»."
+msgstr "No projects yet: CHECK turns on when you add one. Open the menu above and choose “Add a folder…”."
+
+msgid "Nessun report: prima premi CONTROLLA"
+msgstr "No report: press CHECK first"
 
 msgid "Nessuna correzione automatica per questo progetto."
 msgstr "No automatic fixes for this project."
@@ -337,8 +355,11 @@ msgstr "No automatic fixes for this project."
 msgid "Niente di urgente: nessun problema grave, niente da correggere, controlli recenti."
 msgstr "Nothing urgent: no serious problems, nothing to fix, recent checks."
 
-msgid "Non è un problema: dalla prossima verifica è nascosto, con il motivo nel report"
-msgstr "Not a problem: from the next scan it is hidden, with the reason in the report"
+msgid "Non fidato: TCV lo controlla senza eseguire niente del progetto. Accendilo per il codice scaricato o scritto da altri."
+msgstr "Untrusted: TCV checks it without running anything from the project. Turn it on for code you downloaded or that others wrote."
+
+msgid "Non è un problema: dal prossimo controllo è nascosto, con il motivo nel report"
+msgstr "Not a problem: from the next check it is hidden, with the reason in the report"
 
 msgid "PERCHÉ È UN PROBLEMA"
 msgstr "WHY IT IS A PROBLEM"
@@ -370,8 +391,11 @@ msgstr "First choose a project in Check."
 msgid "Questa richiesta è su un problema solo: aprilo in Problemi e premi SPIEGAMELO o CORREGGILO."
 msgstr "This request is about a single problem: open it in Problems and press EXPLAIN IT or FIX IT."
 
-msgid "Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni verifica: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes)."
-msgstr "This project is a GitHub clone in TCV's folder, which resyncs it with the repository on every scan: a fix made here would be lost. Apply fixes in your own copy of the project (tcv fix <folder> --dry-run, then --yes)."
+msgid "Questo progetto non è ancora stato controllato: vai in Controlla e premi CONTROLLA."
+msgstr "This project has not been checked yet: go to Check and press CHECK."
+
+msgid "Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni controllo: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes)."
+msgstr "This project is a GitHub clone in TCV's folder, which resyncs it with the repository on every check: a fix made here would be lost. Apply fixes in your own copy of the project (tcv fix <folder> --dry-run, then --yes)."
 
 msgid "REPORT"
 msgstr "REPORT"
@@ -403,17 +427,23 @@ msgstr "Choose what you want Claude Code to do: the message writes itself on the
 msgid "Scegli un problema a sinistra."
 msgstr "Choose a problem on the left."
 
-msgid "Scegli un progetto e premi Controlla: TCV cerca falle di sicurezza, errori, librerie vecchie e codice difficile, poi ti dice cosa fare."
-msgstr "Choose a project and press Check: TCV looks for security holes, bugs, old libraries and hard code, then tells you what to do."
+msgid "Scegli un progetto e premi CONTROLLA: TCV cerca falle di sicurezza, errori, librerie vecchie e codice difficile, poi ti dice cosa fare."
+msgstr "Choose a project and press CHECK: TCV looks for security holes, bugs, old libraries and hard code, then tells you what to do."
 
 msgid "Scegli un progetto in Controlla."
 msgstr "Choose a project in Check."
 
+msgid "Scegli un progetto nella tendina: CONTROLLA si accende quando ce n'è uno scelto."
+msgstr "Choose a project in the menu: CHECK turns on when one is chosen."
+
+msgid "Scegli un progetto…"
+msgstr "Choose a project…"
+
 msgid "Scrivi la domanda a sinistra: il messaggio compare qui."
 msgstr "Write the question on the left: the message appears here."
 
-msgid "Se nessun file è cambiato, la verifica riusa i risultati della volta prima (cache)."
-msgstr "If no file has changed, the scan reuses the previous results (cache)."
+msgid "Se nessun file è cambiato, il controllo riusa i risultati della volta prima (cache)."
+msgstr "If no file has changed, the check reuses the previous results (cache)."
 
 msgid "Senza questa scelta salta i progetti che non sono cambiati (stesso commit, controllati da meno di 20 ore). Con questa li rifà tutti (tutto=true)."
 msgstr "Without this choice it skips the projects that have not changed (same commit, checked less than 20 hours ago). With it, it redoes them all (tutto=true)."
@@ -424,17 +454,23 @@ msgstr "Without a chosen problem: TCV picks them, most serious first"
 msgid "Separate da virgola; una cartella finisce con /, es. vendor/, build/. Invio per salvare."
 msgstr "Comma separated; a folder ends with /, e.g. vendor/, build/. Press Enter to save."
 
+msgid "Sistema la causa (per esempio la cartella spostata o cancellata) e premi di nuovo CONTROLLA."
+msgstr "Fix the cause (for example a folder that was moved or deleted) and press CHECK again."
+
 msgid "Soglia"
 msgstr "Gate"
 
-msgid "Solo i nuovi rispetto alla verifica di prima"
-msgstr "Only findings new since the previous scan"
+msgid "Solo i nuovi rispetto al controllo di prima"
+msgstr "Only findings new since the previous check"
 
 msgid "Solo i problemi nuovi"
 msgstr "Only new findings"
 
 msgid "Solo i risultati attivi senza verdetto"
 msgstr "Only active findings without a verdict"
+
+msgid "Sono modifiche piccole e sicure: fissano le versioni esatte delle librerie, delle immagini Docker e delle azioni di GitHub, aggiornano le librerie con falle note senza cambiare versione principale e sistemano alcune righe di codice. Per cercarle TCV chiede a GitHub, a Docker Hub e agli elenchi delle falle note."
+msgstr "They are small, safe changes: they pin the exact versions of libraries, Docker images and GitHub actions, upgrade libraries with known flaws without changing the major version and fix a few lines of code. To find them TCV asks GitHub, Docker Hub and the lists of known flaws."
 
 msgid "Sono: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit)."
 msgstr "They are: GitHub actions pinned to the SHA, pinned versions, Docker images with the digest, vulnerable dependencies within the same major version. Looking for them queries the network: GitHub, Docker Hub and the vulnerability databases (osv-scanner, trivy, pip-audit)."
@@ -484,8 +520,8 @@ msgstr "Another project: choose it in Check"
 msgid "Un documento con tutti i progetti: punteggi, problemi gravi e cosa guardare per primo"
 msgstr "One document with all projects: scores, serious problems and what to look at first"
 
-msgid "Una cartella del computer, oppure github:proprietario/nome (si clona alla prima verifica)."
-msgstr "A folder on this computer, or github:owner/name (cloned on the first scan)."
+msgid "Una cartella del computer, oppure github:proprietario/nome (si clona al primo controllo)."
+msgstr "A folder on this computer, or github:owner/name (cloned on the first check)."
 
 msgid "VEDI TUTTI"
 msgstr "SEE ALL"
@@ -493,17 +529,29 @@ msgstr "SEE ALL"
 msgid "VERDETTO"
 msgstr "VERDICT"
 
+msgid "VOTO CODICE"
+msgstr "CODE SCORE"
+
+msgid "VOTO SICUREZZA"
+msgstr "SECURITY SCORE"
+
 msgid "Vista esperta"
 msgstr "Expert view"
 
-msgid "difetti {}"
-msgstr "defects {}"
+msgid "github:proprietario/nome"
+msgstr "github:owner/name"
+
+msgid "inglese"
+msgstr "English"
+
+msgid "italiano"
+msgstr "Italian"
 
 msgid "lo scrivo…"
 msgstr "writing it…"
 
-msgid "mai verificato"
-msgstr "never scanned"
+msgid "mai controllato"
+msgstr "never checked"
 
 msgid "nessun progetto scelto"
 msgstr "no project selected"
@@ -520,8 +568,14 @@ msgstr "none: choose one in Problems"
 msgid "perché (obbligatorio)"
 msgstr "why (required)"
 
-msgid "sicurezza {}"
-msgstr "security {}"
+msgid "report illeggibile"
+msgstr "report unreadable"
+
+msgid "voto codice {}/100"
+msgstr "code score {}/100"
+
+msgid "voto sicurezza {}/100"
+msgstr "security score {}/100"
 
 msgid "{} di {}"
 msgstr "{} of {}"
@@ -535,8 +589,8 @@ msgstr "{} · {} of {}"
 msgid "È UN FALSO ALLARME?"
 msgstr "IS IT A FALSE ALARM?"
 
-msgid "È la copia di TCV di un repository GitHub: le scelte valgono per le verifiche fatte da TCV, ma un .tcv.toml che il repository ha già torna com'era a ogni verifica."
-msgstr "This is TCV's copy of a GitHub repository: the choices apply to TCV's scans, but a .tcv.toml the repository already has is restored on every scan."
+msgid "È la copia di TCV di un repository GitHub: le scelte valgono per i controlli fatti da TCV, ma un .tcv.toml che il repository ha già torna com'era a ogni controllo."
+msgstr "This is TCV's copy of a GitHub repository: the choices apply to TCV's checks, but a .tcv.toml the repository already has is restored on every check."
 
 msgid "È un problema vero"
 msgstr "It is a real problem"
@@ -546,3 +600,22 @@ msgstr "← BACK"
 
 msgid "✓ COPIATO"
 msgstr "✓ COPIED"
+
+# 1.1.7, il comportamento della finestra (tempo massimo, FERMA, tcv che non parte, il dialogo della cartella)
+msgid "TCV non ha ancora risposto ({} s): aspetto ancora, o smetti e riprova."
+msgstr "TCV has not answered yet ({} s): I can keep waiting, or stop and try again."
+
+msgid "SMETTI DI ASPETTARE"
+msgstr "STOP WAITING"
+
+msgid "Ferma il comando che la finestra sta aspettando: niente cambia, e puoi riprovare (F5)"
+msgstr "Stops the command the window is waiting for: nothing changes, and you can try again (F5)"
+
+msgid "Ferma subito il controllo: il progetto in corso resta com'era prima e i successivi non cominciano"
+msgstr "Stops the check right away: the current project stays as it was and the next ones do not start"
+
+msgid "Dettaglio: {}"
+msgstr "Detail: {}"
+
+msgid "AGGIUNGO…"
+msgstr "ADDING…"

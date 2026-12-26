@@ -158,7 +158,9 @@ def test_intestazione_con_i_campi(dati):
     assert t.splitlines()[:5] == ["# SPIEGAMI I RISULTATI — progetto", "", "Su cosa: Tutto",
                                   "Quanti: I 10 più gravi", ""]
     assert _build(dati, activity="handover", max_findings=3)["text"].splitlines()[2] == "Quanti: 3"
-    assert _build(dati, activity="fix_one", findings="aaaa")["text"].splitlines()[2] == "Problemi scelti: aaaa0000"
+    # il problema scelto si cita col titolo (l'id resta tra parentesi, per ritrovarlo)
+    assert _build(dati, activity="fix_one", findings="aaaa")["text"].splitlines()[2] == \
+        "Problemi scelti: Query SQL costruita unendo pezzi di testo (aaaa0000)"
 
 
 def test_note_senza_segreti(dati):

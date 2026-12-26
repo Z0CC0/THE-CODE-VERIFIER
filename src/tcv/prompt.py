@@ -168,7 +168,8 @@ def _predefinito(a: Attivita, nome: str):
 def campi_di(a: Attivita) -> list[dict]:
     """I campi della richiesta come li disegna la finestra: una riga di bottoni (choice), un testo breve con le
     voci rapide (text), un testo lungo (long) o i risultati scelti (findings). `show_if`: il campo c'e' solo se un
-    altro campo ha (o non ha) un valore."""
+    altro campo non ha un valore (`not`) o, con `empty`, solo finche' l'altro campo e' vuoto (scope e count non si
+    vedono quando ci sono dei problemi scelti)."""
     out = []
     for nome in a.campi:
         campo = {"name": nome, "label": tr(_ETICHETTE[nome]), "help": tr(_AIUTI[nome]),
@@ -187,6 +188,8 @@ def campi_di(a: Attivita) -> list[dict]:
             campo["placeholder"] = tr(_SEGNAPOSTO.get(nome, ""))
         if nome == "after":
             campo["show_if"] = {"field": "mode", "not": "list_only"}
+        elif nome in ("scope", "count") and "findings" in a.campi:  # con dei problemi scelti valgono solo quelli
+            campo["show_if"] = {"field": "findings", "empty": True}
         out.append(campo)
     return out
 
@@ -241,6 +244,7 @@ class Fonte:
     verdetti: dict[str, dict] = field(default_factory=dict)   # impronta -> verdetto in vigore adesso
     progetto: dict | None = None
     github: str | None = None         # proprietario/nome per i progetti presi da GitHub
+    illeggibile: bool = False         # report.json c'e' ma e' rovinato (report e' None: non e' «mai controllato»)
 
     @property
     def findings(self) -> list[dict]:
@@ -284,7 +288,14 @@ def fonte_da_contesto(ctx) -> Fonte:
     verdetti = {str(v["id"]): {"verdict": v.get("verdict"), "reason": v.get("reason"), "fix": v.get("fix"),
                                "reviewer": v.get("reviewer"), "severity": v.get("severity")}
                 for v in ctx.stato.get("verdetti", [])}
-    return Fonte(nome=ctx.dati.name, codice=ctx.dati, dati=ctx.dati, report=ctx.report, verdetti=verdetti)
+    return Fonte(nome=ctx.dati.name, codice=ctx.dati, dati=ctx.dati, report=ctx.report, verdetti=verdetti,
+                 illeggibile=ctx.report is None and _rotto(ctx.dati))
+
+
+def _rotto(dati: Path) -> bool:
+    from tcv.baseline import rotto
+    path = Path(dati) / "tcv-report" / "report.json"
+    return path.is_file() and rotto(path)
 
 
 def fonte_da_progetto(p: dict) -> Fonte:
@@ -296,8 +307,10 @@ def fonte_da_progetto(p: dict) -> Fonte:
     verdetti = {**_verdetti_di(codice), **_verdetti_di(dati)} if dati != codice else _verdetti_di(dati)
     sorgente = str(p.get("sorgente") or "")
     github = sorgente.split(":", 1)[1] if sorgente.startswith("github:") else None
+    buono = isinstance(report, dict) and isinstance(report.get("findings", []), list)
     return Fonte(nome=str(p.get("nome") or p.get("id")), codice=codice, dati=dati,
-                 report=report if isinstance(report, dict) else None, verdetti=verdetti, progetto=p, github=github)
+                 report=report if buono else None, verdetti=verdetti, progetto=p, github=github,
+                 illeggibile=not buono and _rotto(dati))
 
 
 # ------------------------------------------------------------------ comandi da scrivere nel prompt
@@ -524,20 +537,33 @@ def sezione_progetto(fonte: Fonte, c: Comandi) -> list[str]:
                         cartella=_q(fonte.dati)))
     r = fonte.report
     if r is None:
-        righe.append(tr("- Nessuna verifica ancora: comincia con `{comando}`.", comando=c.verifica()))
+        righe.append(tr("- Il report dell'ultima verifica (report.json) è rovinato: rifai la verifica con `{comando}` "
+                        "(TCV mette da parte quello rovinato).", comando=c.verifica()) if fonte.illeggibile
+                     else tr("- Nessuna verifica ancora: comincia con `{comando}`.", comando=c.verifica()))
         return righe + [""]
     s = r.get("scores") or {}
-    attivi = fonte.attivi()
     righe.append(tr("- Ultima verifica: {quando}, THE CODE VERIFIER {versione}: sicurezza {s}/100, probabili difetti "
                     "{q}/100.", quando=_quando(r.get("started")), versione=r.get("version") or "-",
                     s=s.get("security", "-"), q=s.get("quality", "-")))
-    da_rivedere = sum(1 for f in attivi if not fonte.verdetto(f).get("verdict"))
-    righe.append(tr("- Risultati attivi: {n} ({conti}); senza verdetto: {k}.", n=len(attivi), conti=_conti(attivi),
-                    k=da_rivedere))
+    righe += _righe_conteggi(fonte)
     base = fonte.dati / "tcv-report"
     righe.append(tr("- I report sono in {cartella}: report.json (tutti i dati), report.html (da aprire nel browser), "
                     "report.pdf e report.txt (tutto il report da leggere o stampare).", cartella=_q(base)))
     return righe + [""]
+
+
+def _righe_conteggi(fonte: Fonte) -> list[str]:
+    """I conteggi con le stesse parole e gli stessi numeri della schermata Controlla (summary.read): i problemi che
+    contano nei numeri e, a parte, gli altri risultati attivi con il perche'."""
+    from tcv.sintesi import dividi, frase_non_contati
+    contati, nc = dividi(fonte)
+    da_rivedere = sum(1 for f in contati if not fonte.verdetto(f).get("verdict"))
+    righe = [tr("- Problemi che contano nei numeri: {n} ({conti}); senza verdetto: {k}.", n=len(contati),
+                conti=_conti(contati), k=da_rivedere)]
+    if nc["total"]:
+        righe.append(tr("- Altri {n} risultati attivi non contano: {perche}. In tutto {tutti} risultati attivi.",
+                        n=nc["total"], perche=frase_non_contati(nc), tutti=len(contati) + nc["total"]))
+    return righe
 
 
 def sezione_comandi(c: Comandi, voci: list[tuple[str, str]]) -> list[str]:
@@ -684,9 +710,14 @@ def intestazione(r: Richiesta) -> list[str]:
     for nome in a.campi:
         etichetta = tr(_ETICHETTE[nome])
         if nome == "findings" and r.scelti:
-            righe.append(f"{etichetta}: " + ", ".join(_corto(f) for f in r.scelti))
+            if len(r.scelti) == 1:
+                righe.append(f"{etichetta}: {_scelto(r.scelti[0])}")
+            else:
+                righe += [f"{etichetta}:"] + [f"- {_scelto(f)}" for f in r.scelti]
         elif nome in _VOCI:
             if nome == "after" and r.solo_elenco:
+                continue
+            if nome in ("scope", "count") and r.scelti:  # con dei problemi scelti valgono solo quelli
                 continue
             voci = dict(_VOCI[nome])
             valore = valori[nome]
@@ -770,6 +801,17 @@ def _regole_correzione(r: Richiesta, inclusi: list[dict], *piu: str) -> list[str
 
 def _corto(f: dict) -> str:
     return str(f.get("fingerprint") or "")[:8]
+
+
+def _scelto(f: dict) -> str:
+    """Un problema scelto nell'intestazione: il titolo (quello della pagina della regola, testo di TCV; senza pagina
+    il messaggio dello strumento, tra i segni dei dati) e l'inizio dell'id."""
+    from tcv import pagine
+    from tcv.sintesi import titolo
+    p = pagine.trova(f.get("tool"), f.get("rule_id"))
+    di_tcv = bool(p and p.get("nome") != "*") or bool(f.get("category") == "dependency" and f.get("package"))
+    t = titolo(f)
+    return f"{t if di_tcv else dato(t)} ({_corto(f)})"
 
 
 def _pagina(f: dict) -> list[str]:
@@ -1438,7 +1480,7 @@ def _ci_setup(r: Richiesta, c: Comandi) -> Prompt:
 
 def _handover(r: Richiesta, c: Comandi) -> Prompt:
     f = r.fonte
-    candidati = [x for x in f.attivi() if _conta(x)]
+    candidati = _contati(r)  # gli stessi della schermata Controlla e di findings.list counted=true
     inclusi, totale = _scegli(candidati, r.massimo)
     righe = [tr("Scrivi un rapporto sullo stato di questo progetto da mandare a un'altra chat o a un collega che non "
                 "sa niente di questo lavoro."), ""]
@@ -1466,11 +1508,6 @@ def _handover(r: Richiesta, c: Comandi) -> Prompt:
         tr("Non modificare file."))
     righe += fatto(tr("Il messaggio pronto da incollare, e nient'altro."))
     return Prompt("\n".join(righe), inclusi, totale)
-
-
-def _conta(f: dict) -> bool:
-    from tcv.esporta import contano
-    return contano(f)
 
 
 def _andamento(f: Fonte) -> str:
@@ -1536,8 +1573,11 @@ def costruisci(fonte: Fonte, attivita: str, risultati: str | None = None, massim
         scritto = quanti or _predefinito(a, "count")
         numero = (MAX_TETTO if scritto == "all" else int(scritto)) if (quanti or "count" in a.campi) \
             else (a.massimo or MAX_PREDEFINITO)
+        if scelti:  # i problemi scelti entrano tutti: «I 10 più gravi» vale quando li sceglie TCV
+            numero = max(numero, min(len(scelti), MAX_TETTO))
     cambia = "mode" in a.campi
-    r = Richiesta(a, fonte, scelti, numero, gravita, domanda, ambito=ambito or "all", quanti=scritto,
+    r = Richiesta(a, fonte, scelti, numero, gravita, domanda, quanti=scritto,
+                  ambito="all" if scelti else ambito or "all",  # con dei problemi scelti valgono solo quelli
                   modo=(modo or a.modo) if cambia else None,
                   dopo=(dopo or a.dopo) if "after" in a.campi else None, note=_note(note))
     p = COSTRUTTORI[a.id](r, Comandi(fonte))

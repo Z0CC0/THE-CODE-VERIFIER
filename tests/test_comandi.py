@@ -81,7 +81,7 @@ def dati(tmp_path, monkeypatch):
     monkeypatch.setenv("TCV_DATA", str(d))
     _niente_rete(tmp_path, monkeypatch)
     from tcv import progetti  # un progetto nell'elenco (cartella locale: niente rete)
-    progetti.scrivi_elenco([progetti.nuovo(str(d), nome="THE-QUANT")])
+    progetti.scrivi_elenco([progetti.nuovo(str(d), nome="my-app")])
     return d
 
 

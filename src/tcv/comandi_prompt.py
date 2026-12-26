@@ -247,13 +247,16 @@ def _registra() -> None:
               params={"project": {"type": "progetto",
                                   "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")}},
               example={}, run=_riassunto_leggi, read=True,
-              notes=N_("Dati: project, id, path, data, checked (UTC), score, quality, state (never, fix, ok), "
-                       "verdict (una frase), detail, active, serious, buckets (key security, bugs, deps, complexity "
-                       "con label, hint, count, serious), top (i 3 peggiori, uno per titolo: id, title, where, severity, bucket, "
-                       "places = in quanti posti), all_active (tutti gli attivi, anche quelli che non contano), "
-                       "fixable, report_pdf, report_txt, report_folder. Si contano i risultati attivi che contano "
-                       "nel punteggio, senza un verdetto false_positive; serious = critical o high. I testi sono "
-                       "nella lingua in uso."))
+              notes=N_("Dati: project, id, path, data, checked (UTC), score, quality, state (never, unreadable = "
+                       "report.json rovinato, fix, ok), verdict (una frase), detail, active, serious, buckets (key "
+                       "security, bugs, deps, complexity con label, hint, count, serious), top (i 3 peggiori, uno per "
+                       "titolo: id, title, where, severity, bucket, places = in quanti posti), all_active (tutti gli "
+                       "attivi, anche quelli che non contano), not_counted (quelli che non contano, per motivo: info, "
+                       "tests, examples, unused, false_positive, e total), coverage (complete, missing, failed, "
+                       "disabled, gaps), age_days, tcv_version, notes (frasi da mostrare: controllo vecchio, versione "
+                       "vecchia, controllo incompleto, risultati che non contano), fixable, report_pdf, report_txt, "
+                       "report_folder. Si contano i risultati attivi che contano nel punteggio, senza un verdetto "
+                       "false_positive; serious = critical o high. I testi sono nella lingua in uso."))
 
 
 def _lingue():

@@ -80,7 +80,7 @@ def test_spiegazione_italiana_invariata():
 def test_spiegazione_inglese():
     lingua.imposta("en")
     s = spiegazione(_RISULTATO)
-    assert set(s) == {"id", "titolo", "testo", "regola", "percorso"}  # chiavi del JSON invariate
+    assert set(s) == {"id", "titolo", "testo", "regola", "percorso", "significa", "messaggio_strumento"}  # + 1.1.7
     testo = s["testo"]
     assert "severity high, a possible security problem in the code; nessuno/X1 in a.py:3" in testo
     assert "(suppressed: does not count in the score)" in testo

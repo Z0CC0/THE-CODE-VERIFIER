@@ -38,6 +38,7 @@
   "Correzione proposta nella revisione: {correzione}": "Fix proposed in the review: {correzione}",
   "La pagina della regola: tcv regola {id}": "The rule page: tcv regola {id}",
   "L'input arriva da qui: {dove}  {testo}": "The input comes from here: {dove}  {testo}",
+  "{cosa}: {perche}.": "{cosa}: {perche}.",
   "Verdetto: {verdetto}": "Verdict: {verdetto}",
   "Lo segnalano anche: ": "Also reported by: ",
   "Classificazione: ": "Classification: ",

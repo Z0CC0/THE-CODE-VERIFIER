@@ -1860,20 +1860,39 @@ class Walker:
 
     def _e_call(self, e, env: Env) -> Value:
         _, line, callee, arg_nodes, is_new = e
-        owner: Value | None = None
-        owner_node = None
-        method = None
-        if callee and callee[0] == "mem":
-            owner_node = callee[2]
-            owner = self.eval(owner_node, env)
-            method = callee[3]
-            if callee[4] is not None:
-                self.eval(callee[4], env)
-            fval = self.member_value(owner, method, callee, owner_node, line, env) if method else Value()
-        elif callee and callee[0] == "super":
+        if callee and callee[0] == "super":
             return self._super_call(line, [self.eval(a, env) for a in arg_nodes], env)
+        fval, owner, owner_node, method = self._callee_value(callee, line, env)
+        args, deferred, spread_at = self._call_args(arg_nodes, env)
+        full = fval.name or ""
+        if full == "require" and not is_new and "require" not in env:
+            return self._require(arg_nodes, args, line)
+        if method in ("call", "apply", "bind") and owner is not None and owner.funcs:
+            return self._call_apply_bind(method, owner, args, line, env)
+        progetto = self._call_project(e, fval, owner, method, args, deferred, spread_at, env)
+        if progetto is None:
+            seeds = self._call_outside(e, fval, owner, owner_node, method, args, spread_at, env)
         else:
-            fval = self.eval(callee, env)
+            seeds = progetto[1]
+        returns = self._callback_returns(arg_nodes, args, deferred, seeds, progetto is not None, line, env)
+        if progetto is not None:
+            return join(progetto[0])
+        return self.library_result(e, full, method, owner, args, returns, line, env)
+
+    def _callee_value(self, callee: Node, line: int, env: Env) -> tuple[Value, Value | None, Node, str | None]:
+        """Cosa si chiama: il valore della funzione e, per obj.metodo(...), l'oggetto, il suo nodo e il metodo."""
+        if not (callee and callee[0] == "mem"):
+            return self.eval(callee, env), None, None, None
+        owner_node, method = callee[2], callee[3]
+        owner = self.eval(owner_node, env)
+        if callee[4] is not None:
+            self.eval(callee[4], env)
+        fval = self.member_value(owner, method, callee, owner_node, line, env) if method else Value()
+        return fval, owner, owner_node, method
+
+    def _call_args(self, arg_nodes: list, env: Env) -> tuple[list[Value], dict[int, Node], int | None]:
+        """Gli argomenti; una funzione scritta li' si percorre dopo, con cio' che riceve (deferred); dove comincia
+        il primo ...x (spread_at)."""
         args: list[Value] = []
         deferred: dict[int, Node] = {}
         spread_at: int | None = None
@@ -1888,16 +1907,18 @@ class Walker:
                 args.append(self.eval(a[2], env).iterated())
             else:
                 args.append(self.eval(a, env))
-        full = fval.name or ""
-        if full == "require" and not is_new and "require" not in env:
-            return self._require(arg_nodes, args, line)
-        if method in ("call", "apply", "bind") and owner is not None and owner.funcs:
-            return self._call_apply_bind(method, owner, args, line, env)
+        return args, deferred, spread_at
+
+    def _call_project(self, e: Node, fval: Value, owner: Value | None, method: str | None, args: list[Value],
+                      deferred: dict, spread_at: int | None, env: Env) -> tuple[list[Value], dict] | None:
+        """Una funzione o una classe del progetto: i risultati dai riassunti e cio' che le funzioni chiamate danno a
+        quelle passate come argomento. None se non e' del progetto."""
+        _, line, callee, _, is_new = e
+        if not fval.funcs and not (fval.ctor and is_new):
+            return None
         result: list[Value] = []
         seeds: dict[int, dict[int, Value]] = {}
-        handled = False
         if fval.funcs:
-            handled = True
             for fid in sorted(fval.funcs):
                 v, cb = self.apply(fid, line, args, deferred, this=owner, spread_at=spread_at)
                 result.append(v)
@@ -1905,19 +1926,29 @@ class Walker:
             if HTML_HELPER.match((method or _dotted(callee) or "").split(".")[-1]):
                 result = [join(result).cleaned({"html"})]
         if fval.ctor and is_new:
-            handled = True
             result.append(self._construct(fval.ctor, line, args, deferred))
-        if not handled and fval.labels and not fval.name:
+        return result, seeds
+
+    def _call_outside(self, e: Node, fval: Value, owner: Value | None, owner_node: Node, method: str | None,
+                      args: list[Value], spread_at: int | None, env: Env) -> dict[int, dict[int, Value]]:
+        """Una chiamata fuori dal progetto: un parametro chiamato come funzione, push e set su una variabile, i pozzi
+        e cio' che la libreria da' alle funzioni passate come argomento."""
+        _, line, _, arg_nodes, is_new = e
+        full = fval.name or ""
+        if fval.labels and not fval.name:
             self._record_param_call(fval, args, spread_at)
-        if not handled and owner_node is not None and owner_node[0] in ("id", "mem") and owner is not None \
+        if owner_node is not None and owner_node[0] in ("id", "mem") and owner is not None \
                 and not owner.cls and not _special(owner.name):
             if method in ("push", "unshift", "add", "append") and args:
                 self.absorb(owner_node, join(args), env)
             elif method == "set" and len(args) == 2:
                 self.absorb(owner_node, args[1], env)
-        if not handled:
-            self.check_sinks(line, full, method, owner, owner_node, args, arg_nodes, bool(is_new), env)
-            seeds = self.library_callbacks(full, method, owner, owner_node, args, arg_nodes, line, env)
+        self.check_sinks(line, full, method, owner, owner_node, args, arg_nodes, bool(is_new), env)
+        return self.library_callbacks(full, method, owner, owner_node, args, arg_nodes, line, env)
+
+    def _callback_returns(self, arg_nodes: list, args: list[Value], deferred: dict, seeds: dict, handled: bool,
+                          line: int, env: Env) -> dict[int, Value]:
+        """Le funzioni passate come argomento, chiamate con cio' che ricevono: cosa restituiscono."""
         returns: dict[int, Value] = {}
         for i, a in enumerate(arg_nodes):
             if not args[i].funcs or a is None:
@@ -1927,9 +1958,7 @@ class Walker:
                 returns[i] = self.call_literal(a, line, s, env, quiet=True)
             elif s and not handled:
                 returns[i] = join(self.call_function(fid, line, s, env, quiet=True) for fid in sorted(args[i].funcs))
-        if handled:
-            return join(result)
-        return self.library_result(e, full, method, owner, args, returns, line, env)
+        return returns
 
     def call_literal(self, node: Node, line: int, seeds: dict[int, Value], env: Env, quiet: bool = False) -> Value:
         """A function written as an argument: walked here, with what the callee gives it."""

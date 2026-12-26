@@ -240,3 +240,48 @@ def test_52_confronto_con_zero_non_e_float_equality():
         """)
     righe = sorted(r[1] for r in check_source(codice) if r[0] == "float-equality")
     assert righe == [6, 8]
+
+
+# ---------------------------------------------------------------- 53. B608: segnaposto che arrivano con i pezzi della query
+def test_53_b608_segnaposto_da_una_tupla_o_da_un_elenco(tmp_path):
+    root = _progetto(tmp_path, {"db.py": """\
+        def filtro(alias):
+            return f"({alias}.macchina = ?)", ["pc1"]
+
+
+        def chiavi(cx):
+            di_chi, nomi = filtro("e")
+            q = "SELECT e.chiave FROM esecuzione e WHERE e.ok" + (f" AND {di_chi}" if di_chi else "")
+            return cx.execute(q, tuple(nomi)).fetchall()
+
+
+        def elenco(cx, simbolo, minimo):
+            dove, val = ["1 = 1"], []
+            if simbolo:
+                dove.append("e.simbolo = ?")
+                val.append(simbolo)
+            if minimo:
+                dove.append(f"e.n >= {'?'}")
+                val.append(minimo)
+            q = f"SELECT * FROM esecuzione e WHERE {' AND '.join(dove)}"
+            return cx.execute(q, val).fetchall()
+
+
+        def libera(cx, richiesta):
+            tabella, colonne = richiesta.args["t"], richiesta.args["c"]
+            return cx.execute(f"SELECT {colonne} FROM {tabella}").fetchall()
+
+
+        def campi(cx, nomi):
+            scelti = []
+            for n in nomi:
+                scelti.append(n)
+            return cx.execute(f"SELECT {', '.join(scelti)} FROM t").fetchall()
+        """})
+    ctx = build_context(root)
+    tupla, lista, libera, nomi = (F(rule_id="B608", path="db.py", line=n) for n in (7, 19, 25, 32))
+    triage([tupla, lista, libera, nomi], ctx, Config())
+    assert tupla.severity is Severity.LOW and "parametri" in tupla.notes[-1]
+    assert lista.severity is Severity.LOW
+    # niente segnaposto: i nomi presi da fuori e un elenco senza ? restano come sono
+    assert libera.severity is Severity.MEDIUM and nomi.severity is Severity.MEDIUM

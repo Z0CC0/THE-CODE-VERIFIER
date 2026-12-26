@@ -236,7 +236,7 @@ def render_html(result: ScanResult) -> str:
     segrete = righe_segrete(result.findings)
     rows = "".join(_riga_risultato(f, result.root, oggi, pagine_usate, segrete) for f in sorted(
         result.findings,
-        key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0),
+        key=lambda f: (f.status.value, -priority(f), -f.severity.rank, f.path or "", f.line or 0),
     ))
     gaps_html = _avvisi_html(result, d)
     infra = ", ".join(sorted((d["project"].get("stack") or {}).get("infrastructure", {}))) or "-"

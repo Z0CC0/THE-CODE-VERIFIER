@@ -137,7 +137,9 @@ def priority(f: Finding) -> float:
 
 
 def by_priority(findings: list[Finding]) -> list[Finding]:
-    return sorted(findings, key=lambda f: (-priority(f), f.path or "", f.line or 0, f.rule_id))
+    """Dal piu' urgente. A parita' di priorita' (un medium con tutte le spinte vale quanto un high nudo) viene prima
+    il piu' grave, poi file, riga e regola."""
+    return sorted(findings, key=lambda f: (-priority(f), -f.severity.rank, f.path or "", f.line or 0, f.rule_id))
 
 
 def compute(findings: list[Finding]) -> Scores:

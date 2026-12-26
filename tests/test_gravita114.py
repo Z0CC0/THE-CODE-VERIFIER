@@ -625,3 +625,17 @@ def test_63_b904_e_f541_sono_stile(tmp_path):
         assert f.severity is Severity.INFO and f.category is Category.QUALITY
     assert "traceback" in b904.message and "raise ... from err" in b904.message
     assert b006.severity is Severity.LOW and b006.category is Category.BUG
+
+
+def test_57_a_parita_di_priorita_viene_prima_il_piu_grave():
+    # un medium con tutte le spinte (sicurezza, percorso, fiducia alta, due strumenti) vale quanto un high nudo:
+    # a parita' l'ordine lo decide la gravita', non il nome del file (prima i THE-QUANT: pickle 841 davanti a F821 1235)
+    from tcv.scoring import by_priority, priority
+    medio = F(tool="opengrep", rule_id="avoid-pickle", severity=Severity.MEDIUM, path="engine/ricerca.py", line=841,
+              trace=[["a.py", 1, "entra"]], also_reported_by=["bandit", "flow"])
+    medio.fiducia = "alta"
+    alto = F(tool="ruff", rule_id="F821", category=Category.BUG, severity=Severity.HIGH, path="engine/ricerca.py",
+             line=1235)
+    alto.fiducia = "media"
+    assert priority(medio) == priority(alto)
+    assert [f.rule_id for f in by_priority([medio, alto])] == ["F821", "avoid-pickle"]

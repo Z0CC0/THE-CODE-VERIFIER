@@ -793,6 +793,35 @@ class _Chiamata:
 
 
 @dataclass
+class _Pozzo:
+    """Una chiamata fuori dal progetto vista da _sinks_of, con cio' che le sue regole leggono."""
+    full: str
+    method: str | None
+    owner: Value | None
+    owner_node: Node
+    args: list[Value]
+    arg_nodes: list
+    is_new: bool
+    first: Value = field(init=False)
+    short: str = field(init=False)
+    root: str | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.first = self.args[0] if self.args else Value()
+        self.short = _short(self.full)
+        self.root = _root(self.owner_node) if self.owner_node else None
+
+    def della_risposta(self) -> bool:
+        """Un metodo della risposta web: res.sendFile, reply.send, un parametro che riceve la risposta."""
+        return self.root in RESPONSE_NAMES or bool(self.owner and self.owner.name == RESPONSE)
+
+    def html_di_jquery(self) -> bool:
+        """$(...).html(x), jQuery.html(x)."""
+        return self.method == "html" and (self.root in ("$", "jQuery") or bool(
+            self.owner_node and self.owner_node[0] == "call" and _root(self.owner_node) in ("$", "jQuery")))
+
+
+@dataclass
 class _Risultato:
     """Una chiamata fuori dal progetto vista da library_result, con cio' che le sue regole leggono."""
     e: Node
@@ -2058,67 +2087,83 @@ class Walker:
 
     def _sinks_of(self, full: str, method: str | None, owner: Value | None, owner_node: Node, args: list[Value],
                   arg_nodes: list, is_new: bool, env: Env) -> list[tuple[str, Value]]:
-        first = args[0] if args else Value()
-        short = full
-        for g in GLOBAL_OBJECTS:
-            short = short.removeprefix(g + ".")
-        root = _root(owner_node) if owner_node else None
+        p = _Pozzo(full, method, owner, owner_node, args, arg_nodes, is_new)
         out: list[tuple[str, Value]] = []
-        # commands and code
-        if full in SHELL_ALWAYS:
-            out.append(("shell", first))
-        elif full in SHELL_MAYBE:
-            out += self._spawn(args, arg_nodes)
-        if short in CODE_CALLS or (method == "executeJavaScript" and args):
-            out.append(("code", join(args) if short == "Function" else first))
-        elif short in TIMERS and first.labels:
-            out.append(("code", first))
-        # SQL
-        sql = self._sql_value(full, method, owner_node, args, arg_nodes)
-        if sql is not None:
-            out.append(("sql", sql))
-        # files
-        m = re.fullmatch(r"(fs|fs\.promises|fs-extra|fs-extra\.promises|graceful-fs|original-fs)\.(\w+)", full)
-        if m and m.group(2) in FS_METHODS:
-            out.append(("path", join(args[:2]) if m.group(2) in FS_TWO else first))
-        elif method in ("sendFile", "download", "render") and (root in RESPONSE_NAMES or (owner and owner.name == RESPONSE)):
-            out.append(("path", first))
-        # addresses to contact
-        if full in NET_CALLS or (is_new and short in WS_CLIENTS):
-            out.append(("url", self._url_arg(first, arg_nodes)))
-        # redirects
-        if method == "redirect" and (root in RESPONSE_NAMES or root in ("NextResponse", "Response")
-                                     or (owner and owner.name in (RESPONSE, None))):
-            out.append(("redirect", join(args)))
-        elif full in ("next.navigation.redirect", "next.navigation.permanentRedirect", "next/navigation.redirect"):
-            out.append(("redirect", first))
-        elif method in ("setHeader", "set", "header", "append") and len(args) > 1 and \
-                (_text(arg_nodes[0]) or "").lower() == "location":
-            out.append(("redirect", args[1]))
-        elif method == "writeHead" and len(args) > 1 and args[1].props:
-            loc = args[1].props.get("Location") or args[1].props.get("location")
-            if loc is not None:
-                out.append(("redirect", loc))
-        elif short in ("location.assign", "location.replace") or full in ("window.open", "open") and \
-                not self._imported("open"):
-            out.append(("redirect", first))
-        # HTML
-        if short in ("document.write", "document.writeln"):
-            out.append(("html", join(args)))
-        elif method == "insertAdjacentHTML" and len(args) > 1:
-            out.append(("html", args[1]))
-        elif method == "createContextualFragment" or method == "html" and (root in ("$", "jQuery") or (owner_node and owner_node[0] == "call"
-                                                                and _root(owner_node) in ("$", "jQuery"))) or method in ("send", "write", "end") and first.html and (root in RESPONSE_NAMES or (owner and owner.name == RESPONSE)):
-            out.append(("html", first))
-        # opened with the program of the system
-        if short == "electron.shell.openPath" or (method == "openPath" and root == "shell"):
-            out.append(("external", first.map(lambda o, c, t: (o, c | {"external"} if "path" in c else c, t))))
-        elif short == "electron.shell.openExternal" or (
-                full in ("open", "opn") and self._imported(full)) or \
-                (method == "openExternal" and root == "shell") or method == "loadURL":
-            out.append(("external", first))
+        for regola in self.REGOLE_POZZI:
+            out += regola(self, p)
         return out
 
+    # Le regole di _sinks_of, una per famiglia di operazioni pericolose, nell'ordine dei risultati.
+    def _pozzi_comandi(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        """Comandi di sistema e codice eseguito."""
+        out: list[tuple[str, Value]] = []
+        if p.full in SHELL_ALWAYS:
+            out.append(("shell", p.first))
+        elif p.full in SHELL_MAYBE:
+            out += self._spawn(p.args, p.arg_nodes)
+        if p.short in CODE_CALLS or (p.method == "executeJavaScript" and p.args):
+            out.append(("code", join(p.args) if p.short == "Function" else p.first))
+        elif p.short in TIMERS and p.first.labels:
+            out.append(("code", p.first))
+        return out
+
+    def _pozzi_sql(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        sql = self._sql_value(p.full, p.method, p.owner_node, p.args, p.arg_nodes)
+        return [("sql", sql)] if sql is not None else []
+
+    def _pozzi_file(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        m = re.fullmatch(r"(fs|fs\.promises|fs-extra|fs-extra\.promises|graceful-fs|original-fs)\.(\w+)", p.full)
+        if m and m.group(2) in FS_METHODS:
+            return [("path", join(p.args[:2]) if m.group(2) in FS_TWO else p.first)]
+        if p.method in ("sendFile", "download", "render") and p.della_risposta():
+            return [("path", p.first)]
+        return []
+
+    def _pozzi_rete(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        """Indirizzi che il programma contatta."""
+        if p.full in NET_CALLS or (p.is_new and p.short in WS_CLIENTS):
+            return [("url", self._url_arg(p.first, p.arg_nodes))]
+        return []
+
+    def _pozzi_redirect(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        method, args = p.method, p.args
+        if method == "redirect" and (p.root in RESPONSE_NAMES or p.root in ("NextResponse", "Response")
+                                     or (p.owner and p.owner.name in (RESPONSE, None))):
+            return [("redirect", join(args))]
+        if p.full in ("next.navigation.redirect", "next.navigation.permanentRedirect", "next/navigation.redirect"):
+            return [("redirect", p.first)]
+        if method in ("setHeader", "set", "header", "append") and len(args) > 1 and \
+                (_text(p.arg_nodes[0]) or "").lower() == "location":
+            return [("redirect", args[1])]
+        if method == "writeHead" and len(args) > 1 and args[1].props:
+            loc = args[1].props.get("Location") or args[1].props.get("location")
+            return [("redirect", loc)] if loc is not None else []
+        if p.short in ("location.assign", "location.replace") or p.full in ("window.open", "open") and \
+                not self._imported("open"):
+            return [("redirect", p.first)]
+        return []
+
+    def _pozzi_html(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        if p.short in ("document.write", "document.writeln"):
+            return [("html", join(p.args))]
+        if p.method == "insertAdjacentHTML" and len(p.args) > 1:
+            return [("html", p.args[1])]
+        if p.method == "createContextualFragment" or p.html_di_jquery() or (
+                p.method in ("send", "write", "end") and p.first.html and p.della_risposta()):
+            return [("html", p.first)]
+        return []
+
+    def _pozzi_esterni(self, p: _Pozzo) -> list[tuple[str, Value]]:
+        """Aperti con il programma del sistema (un percorso controllato vale anche qui)."""
+        if p.short == "electron.shell.openPath" or (p.method == "openPath" and p.root == "shell"):
+            return [("external", p.first.map(lambda o, c, t: (o, c | {"external"} if "path" in c else c, t)))]
+        if p.short == "electron.shell.openExternal" or (p.full in ("open", "opn") and self._imported(p.full)) or \
+                (p.method == "openExternal" and p.root == "shell") or p.method == "loadURL":
+            return [("external", p.first)]
+        return []
+
+    REGOLE_POZZI = (_pozzi_comandi, _pozzi_sql, _pozzi_file, _pozzi_rete, _pozzi_redirect, _pozzi_html,
+                    _pozzi_esterni)
     def _imported(self, lib: str) -> bool:
         """The module imports the package `lib` (import or require)."""
         if any(v == ("lib", lib) for v in self.mod.imports.values()):

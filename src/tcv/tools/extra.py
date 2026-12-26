@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 from tcv.context import NON_LETTO_ALTRO, ProjectContext
-from tcv.letture import leggi_come_testo, multibyte, percorso_lungo
+from tcv.letture import leggi_come_testo, leggi_testo, multibyte, percorso_lungo
 from tcv.models import Category, Finding, Severity
 from tcv.runner import cerca, first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
@@ -950,7 +950,64 @@ def parse_eslint(text, ctx, solo_regole=False):
                 path=ctx.rel(f.get("filePath")), line=m.get("line"),
                 cwe=["CWE-79"] if rid.startswith("no-unsanitized/") else [],
             ))
-    return out
+    return fusioni_di_dichiarazioni(out, ctx)
+
+
+FUSIONE = "@typescript-eslint/no-unsafe-declaration-merging"
+_DICHIARATO = re.compile(r"\b(interface|class)\s+([A-Za-z_$][\w$]*)")
+
+
+def _corpo_della_classe(righe: list[str], da: int) -> str:
+    """Il testo della classe dichiarata alla riga `da` (contata da 0), dalla prima graffa alla sua chiusa."""
+    testo, livello, aperta = [], 0, False
+    for riga in righe[da:da + 3000]:
+        testo.append(riga)
+        for c in riga:
+            if c == "{":
+                livello, aperta = livello + 1, True
+            elif c == "}":
+                livello -= 1
+        if aperta and livello <= 0:
+            break
+    return "\n".join(testo)
+
+
+def fusioni_di_dichiarazioni(trovati: list[Finding], ctx) -> list[Finding]:
+    """no-unsafe-declaration-merging: interfaccia e classe con lo stesso nome, cosi' la classe dichiara i campi
+    dell'interfaccia senza che TypeScript controlli che li assegni. ESLint lo dice due volte, alla riga
+    dell'interfaccia e a quella della classe: resta una voce, alla classe. Se il costruttore li copia tutti con
+    Object.assign(this, ...) e' l'idioma per dare a una classe i campi di un tipo di dati: i campi ci sono, resta
+    un'informazione di stile."""
+    fusioni = [f for f in trovati if f.rule_id == FUSIONE and f.path and f.line]
+    if not fusioni:
+        return trovati
+    righe_di: dict[str, list[str]] = {}
+    gruppi: dict[tuple[str, str], list[tuple[Finding, str]]] = {}
+    for f in fusioni:
+        if f.path not in righe_di:
+            testo = leggi_testo(ctx.root / f.path, 5_000_000) or ""
+            righe_di[f.path] = testo.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        righe = righe_di[f.path]
+        m = _DICHIARATO.search(righe[f.line - 1]) if f.line <= len(righe) else None
+        if m:
+            gruppi.setdefault((f.path, m.group(2)), []).append((f, m.group(1)))
+    via: set[int] = set()
+    for (rel, _nome), voci in gruppi.items():
+        tenuta = next((f for f, tipo in voci if tipo == "class"), voci[0][0])
+        altre = [f for f, _tipo in voci if f is not tenuta]
+        for f in altre:
+            tenuta.nota(M_("ESLint lo segnala anche alla riga {riga} (l'altra meta' della stessa fusione): una voce "
+                           "sola", riga=f.line))
+        via.update(id(f) for f in altre)
+        if any(tipo == "class" for _f, tipo in voci) and re.search(
+                r"\bObject\.assign\(\s*this\s*,", _corpo_della_classe(righe_di[rel], tenuta.line - 1)):
+            tenuta.category = Category.QUALITY
+            if tenuta.severity.rank > Severity.INFO.rank:
+                tenuta.downgrade(M_("il costruttore copia i campi con Object.assign(this, ...): l'interfaccia "
+                                    "con lo stesso nome serve a dare alla classe i campi di un tipo di dati, "
+                                    "che ci sono; e' una scelta di stile, non un difetto"),
+                                 steps=tenuta.severity.rank - Severity.INFO.rank)
+    return [f for f in trovati if id(f) not in via]
 
 
 # ----------------------------------------------------------------- cppcheck

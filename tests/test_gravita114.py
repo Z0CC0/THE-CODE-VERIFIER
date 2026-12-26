@@ -334,3 +334,49 @@ def test_55_complessita_al_massimo_medium(tmp_path):
     root = _progetto(tmp_path, {"lunga.py": f"def lunga(x):\n    y = 0\n{rami}\n    return y\n"})
     (trovato,), _ = Complexity().scan(None, build_context(root), Config(), tmp_path)
     assert trovato.severity is Severity.MEDIUM and "complessita' 51" in trovato.message  # la misura resta
+
+
+# ---------------------------------------------------------------- 56. grave solo con fiducia almeno media
+def _gravi_finti(rel: str) -> list[Finding]:
+    return [
+        F(tool="finto", rule_id="spawn-shell-true", severity=Severity.HIGH, path=rel, line=1, confidence="low"),
+        F(tool="finto", rule_id="detect-child-process", severity=Severity.CRITICAL, path=rel, line=2,
+          confidence="low"),
+        F(tool="finto", rule_id="vero", severity=Severity.HIGH, path=rel, line=3, confidence="medium"),
+        F(tool="finto", rule_id="token", severity=Severity.HIGH, category=Category.SECRET, path=rel, line=4,
+          confidence="low"),
+        F(tool="finto", rule_id="CVE-1", severity=Severity.CRITICAL, category=Category.DEPENDENCY, path=rel,
+          line=5, confidence="low"),
+        F(tool="finto", rule_id="scelta", severity=Severity.HIGH, path=rel, line=6, confidence="low"),
+        F(tool="finto", rule_id="complexity", severity=Severity.HIGH, category=Category.QUALITY, path=rel, line=7,
+          confidence="high"),
+    ]
+
+
+def test_56_grave_solo_con_fiducia_almeno_media(tmp_path, monkeypatch):
+    from tcv import engine
+    from tcv.tools.base import Tool
+
+    class Finto(Tool):
+        name = "finto"
+        builtin = True
+
+        def scan(self, exe, ctx, cfg, workdir):
+            return _gravi_finti("a.py"), ""
+
+    root = _progetto(tmp_path / "p", {"a.py": "\n".join(f"x{i} = {i}" for i in range(9)) + "\n",
+                                       ".tcv.toml": '[severita]\n"finto/scelta" = "high"\n'})
+    monkeypatch.setattr(engine, "select_tools", lambda only, skip: [Finto()])
+    r = engine.scan(root, cache=False)
+    per_regola = {f.rule_id: f for f in r.findings}
+    assert per_regola["spawn-shell-true"].fiducia == "bassa"
+    assert per_regola["spawn-shell-true"].severity is Severity.MEDIUM
+    assert per_regola["detect-child-process"].severity is Severity.MEDIUM
+    assert "fiducia" in per_regola["spawn-shell-true"].notes[-1].lower()
+    assert per_regola["vero"].severity is Severity.HIGH and per_regola["vero"].fiducia == "media"
+    # segreti, vulnerabilita' note delle dipendenze e la gravita' scelta in [severita] restano gravi
+    assert per_regola["token"].severity is Severity.HIGH
+    assert per_regola["CVE-1"].severity is Severity.CRITICAL
+    assert per_regola["scelta"].severity is Severity.HIGH
+    # la complessita' di qualunque strumento non e' mai grave (punto 55)
+    assert per_regola["complexity"].severity is Severity.MEDIUM

@@ -275,9 +275,10 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     verdetti = _verdetti(root, cfg, rif_commenti, warnings)
     in_scadenza += scadenze.verdetti_vicini(verdetti)
     applied = apply_reviews(findings, verdetti, root)
-    from tcv.precisione import applica_condivisi, calcola_fiducia
+    from tcv.precisione import applica_condivisi, calcola_fiducia, gravita_finale
     applica_condivisi(findings, src, root.resolve().name)
     calcola_fiducia(findings)
+    gravita_finale(findings, cfg.severita)
     _spiega_percorsi(findings)
     diff, impronte, oggi = _eta_e_confronto(findings, root, runs, ctx, started, baseline_data, baseline_path)
     giorni_sla = cfg.sla_giorni if cfg.sla_attivo else None

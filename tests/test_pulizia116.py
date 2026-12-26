@@ -6,11 +6,13 @@
   sola lettura.
 """
 
+import base64
 import hashlib
 import json
 import random
 import time
-from datetime import datetime, timezone
+import zlib
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -53,7 +55,7 @@ def test_a_capo_uguale_a_prima():
 class _Adesso:
     @staticmethod
     def now(tz=None):
-        return datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc)
+        return datetime(2026, 12, 26, 12, 0, 0, tzinfo=UTC)
 
 
 def test_pdf_di_un_report_uguale_a_prima(monkeypatch):
@@ -588,9 +590,8 @@ _ALBERO_A_MANO = {"mano.js": {"p": "mano.js", "f": [], "c": [], "b": [
 
 
 def _tutti_gli_alberi() -> list[dict]:
-    from test_complessita13 import _G4_ALBERI_JS  # gli alberi del giro 13 (casi delle callback e assegnazioni)
-    import base64
-    import zlib
+    # gli alberi del giro 13 (casi delle callback e delle assegnazioni)
+    from test_complessita13 import _G4_ALBERI_JS
     serie = [json.loads(zlib.decompress(base64.b64decode("".join(_G4_ALBERI_JS)))), _ALBERO_A_MANO]
     for nome in ("flow_js_alberi.json", "flow_js_alberi_g13b.json", "flow_js_alberi_116.json"):
         percorso = Path(__file__).with_name(nome)

@@ -1136,7 +1136,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     t = sub.add_parser("tools", help=tr("mostra gli strumenti installati e come installare i mancanti"))
-    t.add_argument("--json", action="store_true")
+    t.add_argument("--json", action="store_true", help=tr("uscita in JSON"))
     t.set_defaults(func=cmd_tools)
 
     s = sub.add_parser("scan", help=tr("analizza una cartella"))
@@ -1182,7 +1182,8 @@ def build_parser() -> argparse.ArgumentParser:
     cache = s.add_mutually_exclusive_group()
     cache.add_argument("--cache", dest="cache", action="store_true", default=None,
                        help=tr("riusa i risultati degli strumenti se nessun file e' cambiato"))
-    cache.add_argument("--no-cache", dest="cache", action="store_false")
+    cache.add_argument("--no-cache", dest="cache", action="store_false",
+                       help=tr("rilancia tutti gli strumenti anche se niente e' cambiato"))
     s.add_argument("--timeout", type=int, help=tr("secondi massimi per ogni strumento (default 1800)"))
     s.add_argument("--jobs", type=int, help=tr("strumenti eseguiti in parallelo (default: fino a 4)"))
     s.add_argument("--top", type=int, default=10, help=tr("risultati da mostrare nel terminale (default 10)"))
@@ -1191,7 +1192,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--senza-percorsi", action="store_true",
                    help=tr("report da dare ad altri: senza i percorsi assoluti delle cartelle (root in report.json, "
                         "originalUriBaseIds nel SARIF)"))
-    s.add_argument("--quiet", action="store_true")
+    s.add_argument("--quiet", action="store_true",
+                   help=tr("senza l'avanzamento e senza l'elenco dei risultati: restano strumenti, punteggi, conti e report"))
     s.add_argument("--verbose", action="store_true", help=tr("mostra anche gli strumenti saltati"))
     s.add_argument("--watch", action="store_true",
                    help=tr("resta acceso e riverifica i file man mano che cambiano (solo gli strumenti veloci e solo i "
@@ -1271,7 +1273,7 @@ def build_parser() -> argparse.ArgumentParser:
     pgs.add_parser("elenco", help=tr("i progetti seguiti, dal piu' a rischio")).set_defaults(func=cmd_progetti)
     pa = pgs.add_parser("aggiungi", help=tr("aggiunge una cartella o github:proprietario/nome"))
     pa.add_argument("sorgente")
-    pa.add_argument("--nome")
+    pa.add_argument("--nome", help=tr("nome da mostrare (default: quello della cartella)"))
     pa.add_argument("--untrusted", action="store_true", help=tr("verificalo senza eseguire il suo codice"))
     pa.add_argument("--report-dentro", action="store_true",
                     help=tr("per una cartella: report e storico nel progetto (di solito stanno nella cartella di TCV)"))
@@ -1331,7 +1333,8 @@ def build_parser() -> argparse.ArgumentParser:
         x.set_defaults(func=cmd_claude)
     xr = clhs.add_parser("run", help=tr("cio' che fa l'hook: legge da stdin il JSON di Claude Code"))
     xr.add_argument("evento", choices=["pre", "post", "stop"])
-    xr.add_argument("--seconds", type=int, default=None)
+    xr.add_argument("--seconds", type=int, default=None,
+                    help=tr("tetto di tempo di un controllo (default 15; Stop quattro volte tanto)"))
     xr.set_defaults(func=cmd_claude)
 
     ci_p = sub.add_parser("ci", help=tr("TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)"))
@@ -1389,8 +1392,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sub.add_parser("config", help=tr("mostra la configurazione effettiva e le chiavi sconosciute"))
     c.add_argument("path", nargs="?", default=".")
-    c.add_argument("--json", action="store_true")
-    c.add_argument("--untrusted", action="store_true")
+    c.add_argument("--json", action="store_true", help=tr("uscita in JSON"))
+    c.add_argument("--untrusted", action="store_true",
+                   help=tr("la configurazione come la vede una scansione di un progetto non fidato"))
     c.add_argument("--strict", action="store_true", help=tr("esci con codice 1 se ci sono avvisi"))
     c.set_defaults(func=cmd_config)
 
@@ -1414,7 +1418,8 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--attendi", type=int, default=0, metavar="MINUTI",
                     help=tr("con --batch: minuti massimi da aspettare le risposte"))
     rv.add_argument("--model", help=tr("modello Claude (default claude-opus-5-6)"))
-    rv.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
+    rv.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"],
+                    help=tr("default high"))
     rv.add_argument("--jobs", type=int, default=4, help=tr("richieste contemporanee"))
     rv.add_argument("--estimate", action="store_true", help=tr("mostra cosa verrebbe inviato e il costo stimato"))
     rv.set_defaults(func=cmd_review_auto)
@@ -1470,7 +1475,8 @@ def build_parser() -> argparse.ArgumentParser:
     hsub = h.add_subparsers(dest="hook_command", required=True)
     hi = hsub.add_parser("install")
     hi.add_argument("path", nargs="?", default=".")
-    hi.add_argument("--fail-on", default="high", choices=[v.value for v in Severity])
+    hi.add_argument("--fail-on", default="high", choices=[v.value for v in Severity],
+                    help=tr("blocca il commit con problemi nuovi di questa gravita' o superiore (default high)"))
     hi.add_argument("--force", action="store_true", help=tr("sostituisce un hook pre-commit esistente"))
     hi.set_defaults(func=cmd_hook)
     hu = hsub.add_parser("uninstall")
@@ -1479,12 +1485,13 @@ def build_parser() -> argparse.ArgumentParser:
     hr = hsub.add_parser("run", help=tr("la verifica dell'hook sui file nell'area di stage (la usano l'hook e "
                                         "pre-commit)"))
     hr.add_argument("path", nargs="?", default=".")
-    hr.add_argument("--fail-on", default="high", choices=[v.value for v in Severity])
+    hr.add_argument("--fail-on", default="high", choices=[v.value for v in Severity],
+                    help=tr("blocca il commit con problemi nuovi di questa gravita' o superiore (default high)"))
     hr.set_defaults(func=cmd_hook)
 
     i = sub.add_parser("init", help=tr("crea un .tcv.toml di esempio nel progetto"))
     i.add_argument("path", nargs="?", default=".")
-    i.add_argument("--force", action="store_true")
+    i.add_argument("--force", action="store_true", help=tr("sovrascrive un .tcv.toml che c'e' gia'"))
     i.set_defaults(func=cmd_init)
     return p
 

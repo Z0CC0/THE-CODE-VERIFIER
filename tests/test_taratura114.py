@@ -389,6 +389,12 @@ class Pigro {
   saluta(): string { return this.nome.toUpperCase(); }
 }
 class Altro { constructor(d: object) { Object.assign(this, d); } }
+interface Copiata { nome: string; }
+class Copiata {
+  constructor({ nome }: { nome: string }) { if (nome) { this.avvia(); } }
+  aggiorna(d: object) { Object.assign(this, d); }
+  avvia() {}
+}
 """
 
 
@@ -399,16 +405,17 @@ def test_eslint_fusione_di_dichiarazioni_una_voce_e_idioma_object_assign(tmp_pat
     ctx = build_context(tmp_path)
     regola = "@typescript-eslint/no-unsafe-declaration-merging"
     messaggi = [{"ruleId": regola, "severity": 1, "line": n, "message": "Unsafe declaration merging between classes "
-                 "and interfaces."} for n in (2, 3, 7, 8)]
+                 "and interfaces."} for n in (2, 3, 7, 8, 12, 13)]
     messaggi.append({"ruleId": "no-unused-vars", "severity": 1, "line": 11, "message": "x"})
     uscita = json.dumps([{"filePath": str(tmp_path / "src" / "tipi.ts"), "messages": messaggi}])
     out = parse_eslint(uscita, ctx)
     fusioni = [(f.line, f.severity.value, f.category.value) for f in out if f.rule_id == regola]
-    assert fusioni == [(3, "info", "quality"), (8, "low", "bug")]  # una per coppia, alla riga della classe
-    volume, pigro = (f for f in out if f.rule_id == regola)
+    # una per coppia, alla riga della classe; Object.assign fuori dal costruttore non basta
+    assert fusioni == [(3, "info", "quality"), (8, "low", "bug"), (13, "low", "bug")]
+    volume, pigro, _copiata = (f for f in out if f.rule_id == regola)
     assert volume.original_severity is Severity.LOW and any("Object.assign(this" in n for n in volume.notes)
     assert any("anche alla riga 2" in n for n in volume.notes) and any("anche alla riga 7" in n for n in pigro.notes)
-    assert len(out) == 3
+    assert len(out) == 4
 
 
 def test_mql_modifica_senza_esito_low_chiusura_medium():

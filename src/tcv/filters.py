@@ -338,15 +338,20 @@ def _usa_mypy(ctx: ProjectContext) -> bool:
 
 
 def soften_mypy_without_config(findings: list[Finding], ctx: ProjectContext) -> None:
-    """In un progetto che non usa mypy (o pyright) i suoi avvisi sono suggerimenti sui tipi, non difetti dichiarati."""
+    """In un progetto che non usa mypy (o pyright) i suoi avvisi sono suggerimenti sui tipi, non difetti dichiarati.
+    mypy gira sempre: senza la sua configurazione i risultati passano a info (restano nel report, non nei numeri del
+    riassunto). pyright gira solo se chiesto: senza configurazione del progetto scende di un gradino."""
     from tcv.tools.pytypes import usa_pyright
 
-    for strumento, usa, dove in (("mypy", lambda: _usa_mypy(ctx), "mypy.ini, [tool.mypy]"),
-                                 ("pyright", lambda: usa_pyright(ctx.root), "pyrightconfig.json, [tool.pyright]")):
-        trovati = [f for f in findings if f.tool == strumento and f.status is Status.ACTIVE and f.severity.rank > 1]
+    for strumento, usa, dove, minimo in (("mypy", lambda: _usa_mypy(ctx), "mypy.ini, [tool.mypy]", 0),
+                                         ("pyright", lambda: usa_pyright(ctx.root),
+                                          "pyrightconfig.json, [tool.pyright]", 1)):
+        trovati = [f for f in findings
+                   if f.tool == strumento and f.status is Status.ACTIVE and f.severity.rank > minimo]
         if trovati and not usa():
             for f in trovati:
-                f.downgrade(M_("il progetto non configura {strumento} ({dove}): un errore di tipo qui e' un indizio, non un difetto dichiarato", strumento=strumento, dove=dove))
+                f.downgrade(M_("il progetto non configura {strumento} ({dove}): un errore di tipo qui e' un indizio, non un difetto dichiarato", strumento=strumento, dove=dove),
+                            steps=f.severity.rank if strumento == "mypy" else 1)
 
 
 # Chiavi che stanno nel codice pubblico di un servizio e non sono segreti: si riconoscono dall'impronta SHA-256

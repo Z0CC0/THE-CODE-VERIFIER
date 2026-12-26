@@ -31,10 +31,10 @@ pub fn apri_documento(ui: &Principale, id: &str, formato: &str) {
     if id.is_empty() {
         return;
     }
-    let dove = cartella_progetti();
     let id = id.to_string();
     let formato = formato.to_string();
     in_fondo(ui, move || -> Result<(PathBuf, Option<String>), String> {
+        let dove = cartella_progetti();   // guarda il disco: qui, non sul filo della finestra
         let letto = tcv::leggi(&[(comando("leggi_report"), json!({"project": id}))], Some(&dove))?;
         let dati = letto.into_iter().next().and_then(|x| x.get("data").cloned()).unwrap_or(Value::Null);
         let chiave = if formato == "cartella" { "folder" } else { formato.as_str() };
@@ -79,9 +79,9 @@ pub fn riepilogo(formato: &str) -> PathBuf {
 /// Apre il riepilogo di tutti i progetti: pdf, txt o cartella. Se manca, prima `projects.dashboard`.
 pub fn apri_riepilogo(ui: &Principale, formato: &str) {
     let formato = formato.to_string();
-    let dove = cartella_progetti();
     let percorso = if formato == "cartella" { guarda::cartella_progetti() } else { riepilogo(&formato) };
     in_fondo(ui, move || -> Result<(PathBuf, Option<Value>), String> {
+        let dove = cartella_progetti();
         if percorso.exists() {
             return Ok((percorso, None));
         }

@@ -12,7 +12,7 @@ use slint::{ComponentHandle, Model, SharedString};
 use crate::bottoni::comando;
 use crate::lingua::inglese;
 use crate::tcv;
-use crate::viste::{cartella_progetti, in_fondo, messaggio, modello, numero, progetto_scelto, s, testo_di};
+use crate::viste::{cartella_progetti, errore, in_fondo, modello, numero, progetto_scelto, s, testo_di};
 use crate::{Campo, Principale, Richiesta, Stato, StatoPrompt, Voce};
 
 /// Dopo un clic si aspetta un attimo prima di rifare il prompt (cosi' tre clic di fila fanno un comando solo);
@@ -88,8 +88,7 @@ pub fn elenco_prompt(ui: &Principale) {
         return;
     }
     pr.set_caricando(true);
-    let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::leggi(&[(comando("elenco_prompt"), json!({}))], Some(&dove)), |ui, esito| {
+    in_fondo(ui, move || tcv::leggi(&[(comando("elenco_prompt"), json!({}))], Some(&cartella_progetti())), |ui, esito| {
         ui.global::<StatoPrompt>().set_caricando(false);
         match esito {
             Ok(v) => {
@@ -117,7 +116,7 @@ pub fn elenco_prompt(ui: &Principale) {
                     scegli_richiesta(ui, &id);
                 }
             }
-            Err(e) => messaggio(ui, &e, true),
+            Err(e) => errore(ui, &e),
         }
     });
 }
@@ -298,6 +297,7 @@ fn costruisci(ui: &Principale) {
     let Some(p) = progetto_scelto() else {
         pr.set_testo(s(""));
         pr.set_conteggio(s(""));
+        pr.set_vecchio(false);
         return;
     };
     let (scelta, valori, problemi) = con(|x| (x.scelta.clone(), x.valori.clone(), x.problemi.clone()));
@@ -309,6 +309,7 @@ fn costruisci(ui: &Principale) {
     if let Some(cosa) = manca(&a, &valori, &problemi) {
         pr.set_testo(s(""));
         pr.set_conteggio(s(""));
+        pr.set_vecchio(false);
         pr.set_manca(s(cosa));
         return;
     }
@@ -326,9 +327,8 @@ fn costruisci(ui: &Principale) {
     }
     let giro = con(|x| { x.giro += 1; x.in_corso = true; x.di_nuovo = false; x.giro });
     pr.set_costruendo(true);
-    let dove = cartella_progetti();
     let id_progetto = testo_di(&p, "id");
-    in_fondo(ui, move || tcv::leggi(&[(comando("prepara_prompt"), Value::Object(parametri))], Some(&dove)), move |ui, esito| {
+    in_fondo(ui, move || tcv::leggi(&[(comando("prepara_prompt"), Value::Object(parametri))], Some(&cartella_progetti())), move |ui, esito| {
         let pr = ui.global::<StatoPrompt>();
         pr.set_costruendo(false);
         let di_nuovo = con(|x| { x.in_corso = false; x.di_nuovo });
@@ -346,8 +346,9 @@ fn costruisci(ui: &Principale) {
                 }
                 pr.set_testo(s(&testo));
                 pr.set_conteggio(s(&conteggio(&d)));
+                pr.set_vecchio(false);
             }
-            Err(e) => messaggio(ui, &e, true),
+            Err(e) => errore(ui, &e),
         }
     });
 }
@@ -378,6 +379,7 @@ pub fn azzera(ui: &Principale, anche_le_richieste: bool) {
     pr.set_testo(s(""));
     pr.set_conteggio(s(""));
     pr.set_copiato(false);
+    pr.set_vecchio(false);
     con(|p| p.vecchio = p.scelta.is_some());
     if anche_le_richieste {
         con(|p| { p.attivita.clear(); p.gruppi.clear(); });
@@ -387,6 +389,23 @@ pub fn azzera(ui: &Principale, anche_le_richieste: bool) {
     }
     if ui.global::<Stato>().get_vista() == "prompt" {
         elenco_prompt(ui);
+    }
+}
+
+/// I dati sono cambiati (una rilettura dopo un controllo, un verdetto, un file cambiato dal terminale): il prompt
+/// mostrato puo' dire cose vecchie. COPIA si spegne finche' non e' rifatto: subito se la vista Prompt e' aperta,
+/// se no quando ricompare.
+pub fn dati_cambiati(ui: &Principale) {
+    let pr = ui.global::<StatoPrompt>();
+    if con(|p| p.scelta.is_none()) || pr.get_testo().is_empty() {
+        return;
+    }
+    pr.set_vecchio(true);
+    pr.set_copiato(false);
+    if ui.global::<Stato>().get_vista() == "prompt" {
+        rifai(ui, Duration::ZERO);
+    } else {
+        con(|p| p.vecchio = true);
     }
 }
 

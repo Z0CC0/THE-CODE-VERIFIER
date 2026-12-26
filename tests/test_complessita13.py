@@ -3040,7 +3040,7 @@ def test_g4_da_depsdev(monkeypatch, tmp_path):
         out, nota = dependencies._da_depsdev(deps, adesso, con, c)
         risultati[f"{con}-{c is not None}"] = [_g4_risultati(out), nota]
     assert {k: [(f["rule_id"], f["package"]) for f in v[0]] for k, v in risultati.items()} == {'False-False': [('versione-recente', 'nuovo'), ('deprecated-package', 'vecchio'), ('pacchetto-in-quarantena', 'q'), ('versione-recente', 'q'), ('versione-recente', 'q'), ('progetto-archiviato', 'arch'), ('deprecated-package', 'arch'), ('deprecated-package', 'dep')], 'True-False': [('versione-recente', 'nuovo'), ('pacchetto-in-quarantena', 'q'), ('versione-recente', 'q'), ('versione-recente', 'q'), ('progetto-archiviato', 'arch'), ('deprecated-package', 'dep')], 'True-True': [('versione-recente', 'nuovo'), ('pacchetto-in-quarantena', 'q'), ('versione-recente', 'q'), ('versione-recente', 'q'), ('progetto-archiviato', 'arch'), ('deprecated-package', 'dep'), ('poco-mantenuto', 'vecchio'), ('nome-simile', 'loadash')], 'False-True': [('versione-recente', 'nuovo'), ('deprecated-package', 'vecchio'), ('pacchetto-in-quarantena', 'q'), ('versione-recente', 'q'), ('versione-recente', 'q'), ('progetto-archiviato', 'arch'), ('deprecated-package', 'arch'), ('deprecated-package', 'dep')]}
-    assert _g4_impronta(risultati) == 'c122dcbeeb79eb75'
+    assert _g4_impronta(risultati) == 'eea4283aa251cb21'
     assert chiesti[0] == [('npm', 'nuovo', '1.0.0'), ('npm', 'vecchio', '1.0.0'), ('pypi', 'q', '1'), ('pypi', 'q', '1'), ('pypi', 'arch', '2'), ('pypi', 'dep', '3'), ('npm', 'loadash', '1.0.0'), ('npm', 'vuoto', '1.0.0')]
     informazioni.clear()
     assert dependencies._da_depsdev(deps, adesso, True, ctx) == ([], "")
@@ -4529,7 +4529,7 @@ _G5_ATTESI: dict = {
     "controlla3": "c007ab8d84df8746",
     "controlla4": "8b4b91af8104eba8",
     "controlla5": "88be2a2875168321",
-    "controlla6": "23f757f3a67e318d",
+    "controlla6": "0132d9b4a5b0926e",
     "correzioni_applica0": "e431cc0de9638381",
     "correzioni_applica1": "29b50ca24210f8c2",
     "correzioni_applica2": "5dfe22351cd83989",

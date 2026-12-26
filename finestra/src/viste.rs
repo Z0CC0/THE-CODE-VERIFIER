@@ -201,7 +201,7 @@ pub fn tracciato(valori: &[Value]) -> String {
 }
 
 fn progetto(p: &Value) -> Progetto {
-    let cambio = numero(p, "cambio_sicurezza");
+    let cambio = numero(p, "security_change");
     let verificato = testo_di(p, "checked");
     Progetto {
         id: s(&testo_di(p, "id")),
@@ -883,8 +883,9 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
         }
         altro.push(t.trim().to_string());
     }
-    for (chiave, prima) in [("cwe", ""), ("aliases", ""), ("also_reported_by", it_en("anche da: ", "also from: "))] {
-        if let Some(v) = f.get(chiave).and_then(Value::as_array).filter(|v| !v.is_empty()) {
+    // le chiavi scritte per intero: il collaudo delle chiavi (collaudi_chiavi.rs) le trova solo cosi'
+    for (lista, prima) in [(f.get("cwe"), ""), (f.get("aliases"), ""), (f.get("also_reported_by"), it_en("anche da: ", "also from: "))] {
+        if let Some(v) = lista.and_then(Value::as_array).filter(|v| !v.is_empty()) {
             altro.push(format!("{prima}{}", v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
         }
     }
@@ -915,9 +916,8 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
         Some(v) => {
             r.set_verdetto(s(&testo_di(&v, "verdict")));
             r.set_verdetto_motivo(s(&testo_di(&v, "reason")));
-            let chi = [testo_di(&v, "reviewer"), testo_di(&v, "date").chars().take(16).collect::<String>().replace('T', " ")]
-                .into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
-            r.set_verdetto_chi(s(&chi));
+            // verdicts.list non da' la data del verdetto (solo id, nome, verdetto, revisore, motivo): solo chi l'ha dato
+            r.set_verdetto_chi(s(&testo_di(&v, "reviewer")));
             if nuovo {
                 r.set_motivo(s(&testo_di(&v, "reason")));
             }
@@ -1412,6 +1412,17 @@ mod prove {
         assert_eq!(p.gravi.as_str(), "—");
         assert_eq!(p.verificato.as_str(), "mai");
         assert!(p.clone);
+    }
+
+    /// Punto 2 (1.1.7): la variazione della sicurezza si legge da `security_change`, il nome che projects.read
+    /// usa dalla 1.1.6 (prima la finestra leggeva `cambio_sicurezza` e la variazione non compariva mai).
+    #[test]
+    fn la_variazione_della_sicurezza_si_vede() {
+        let su = progetto(&json!({"id": "a", "name": "A", "security": 80, "security_change": 3}));
+        assert_eq!((su.cambio.as_str(), su.peggiora), ("+3", false));
+        let giu = progetto(&json!({"id": "a", "name": "A", "security": 70, "security_change": -5}));
+        assert_eq!((giu.cambio.as_str(), giu.peggiora), ("-5", true));
+        assert_eq!(progetto(&json!({"id": "a", "security_change": 0})).cambio.as_str(), "");
     }
 
     #[test]

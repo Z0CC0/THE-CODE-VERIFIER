@@ -561,8 +561,7 @@ def registra_impronte(solo: list[str] | None = None, scrivi: bool = True) -> dic
         manifesto[tool]["impronta_eseguibile"] = impronta
         manifesto[tool]["impronta_eseguibile_da"] = "file" if archivio else "release"
     if scrivi and any(e != "diverso dalla release" for e in esiti.values()):
-        (tools_dir() / MANIFEST).write_text(json.dumps(manifesto, indent=2, ensure_ascii=False) + "\n",
-                                            encoding="utf-8")
+        _scrivi_manifest(manifesto)  # percorsi relativi, mai a meta'
     return esiti
 
 

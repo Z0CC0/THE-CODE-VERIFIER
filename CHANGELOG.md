@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.2] - 2026-12-26
+
+### In breve
+
+Sicurezza e risultati persi: un progetto controllato non puo' piu' far eseguire codice a TCV ne' zittirlo, e quando TCV non legge qualcosa lo dice invece di dare 100/100.
+
+- **Programmi del progetto mai eseguiti**: riga di comando, `tcv.cmd`, finestra ed estensione VS Code non cercano piu' programmi nella cartella corrente (un `git.bat` o un `python.bat` nel progetto partiva); `tcv.cmd` e `tcv.sh` usano prima il `.venv` di TCV e senza Python lo dicono. Con `--untrusted`: niente ESLint e tsc di `node_modules`, checkov senza il `yaml.py` e il `.checkov.yaml` del progetto, pip-audit senza costruire pacchetti (solo righe `nome==versione`), PSScriptAnalyzer con le impostazioni di TCV. Ogni git lanciato da TCV ignora `core.fsmonitor` e gli hook del progetto; gli hook girano solo per `tcv fix --pr` su un progetto fidato.
+- **Configurazioni che zittivano gli strumenti**: con `--untrusted` gitleaks, trivy (anche sulle immagini), osv-scanner, bandit, semgrep/opengrep, hadolint, shellcheck, zizmor, vulture, flawfinder ed ESLint ignorano allowlist, file da ignorare e commenti di soppressione del progetto. Un commento `tcv: ignore` vale solo se ne' il commento ne' la riga segnalata sono stati aggiunti o cambiati rispetto al ramo di destinazione.
+- **Segreti**: le righe con un segreto, trovato da qualsiasi strumento, sono coperte in ogni estratto di codice (report, spiegazioni, prompt, revisione e correzioni AI); riconosciuti anche Hugging Face, Azure, Shopify, Twilio, JWT, Bearer, Doppler e Linear.
+- **Hook dei commit**: nuovo `tcv hook run`, usato da `tcv hook install` e dal framework pre-commit. Controlla anche i segreti dei file in stage (prima passavano), parte anche se installato da `tcv.cmd` (prima bloccava ogni commit con «No module named tcv») e quando blocca elenca file, riga, gravita' e regola.
+- **Report e prompt**: `report.md` e `report-pr.md` scappano HTML e Markdown presi dal progetto; `prompt.build` delimita il testo del progetto e dice a Claude che sono dati, non istruzioni.
+- **Copertura incompleta detta, non piu' silenziosa**: vanno fra le lacune del report i file con sintassi di un Python piu' nuovo, i percorsi oltre 260 caratteri, le junction e i link simbolici (non piu' seguiti, ne' nella scansione ne' nelle copie), i file aperti in esclusiva da un altro programma (esclusi senza far fallire lo strumento intero), gli strumenti chiesti e non eseguiti (le immagini senza Docker: `tcv tools` dice MISSING), i file e le righe troppo grandi per lo strumento dei segreti.
+- **Strumenti**: Opengrep usato davvero quando c'e' (vinceva sempre il semgrep di pip); la cache non passa piu' i risultati di una scansione parziale a quella completa; `requirements.txt` in UTF-16 (`pip freeze >` di PowerShell 5.1) letto come in UTF-8; mypy non fallisce piu' con due `main.py` in cartelle diverse; actionlint funziona anche fuori da un repository git.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (1441 verdi).
+
 ## [1.1.1] - 2026-12-25
 
 ### In breve

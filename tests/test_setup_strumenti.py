@@ -184,3 +184,47 @@ def test_le_versioni_nuove_di_pip_e_npm_si_vedono_e_si_installano(monkeypatch, c
 
     (aggiornamenti._file_cache()).unlink()  # niente cache e niente rete: niente da dire, nessun errore
     assert aggiornamenti.da_aggiornare() == [] and setup.righe_versioni_nuove(rete=False) == []
+
+
+# ------------------------------------------------------------------ impronte senza riscaricare
+def test_le_impronte_mancanti_si_registrano_senza_riscaricare(monkeypatch, capsys):
+    """Strumenti scaricati prima che TCV tenesse l'impronta dell'eseguibile, alla versione giusta: tcv setup
+    --aggiorna non li riscarica (erano 470 MB). Un eseguibile pubblicato cosi' com'e' (osv-scanner) si confronta
+    con l'impronta della release, gia' nel manifesto; uno estratto da un archivio (gitleaks) si registra com'e';
+    uno che non e' quello della release (hadolint) si riscarica."""
+    import hashlib
+
+    from tcv import download
+    from tcv.cli import main
+    radice = download.tools_dir()
+
+    def metti(tool, nome, dati, file, impronta=None):
+        exe = radice / tool / nome
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(dati)
+        return {"versione": "v1", "file": file, "url": f"https://github.com/x/{file}",
+                "impronta": impronta or hashlib.sha256(dati).hexdigest(), "percorso": str(exe)}
+    manifesto = {"osv-scanner": metti("osv-scanner", "osv-scanner_windows_amd64.exe", b"MZ osv",
+                                      "osv-scanner_windows_amd64.exe"),
+                 "gitleaks": metti("gitleaks", "gitleaks.exe", b"MZ gitleaks", "gitleaks_1_windows_x64.zip", "ab" * 32),
+                 "hadolint": metti("hadolint", "hadolint-windows-x86_64.exe", b"MZ cambiato",
+                                   "hadolint-windows-x86_64.exe", "cd" * 32)}
+    (radice / download.MANIFEST).write_text(json.dumps(manifesto), encoding="utf-8")
+    assert set(download.verifica_integrita().values()) == {"senza impronta"}
+    monkeypatch.setattr(download, "latest", lambda tool: {"versione": "v1"})  # nessuna versione nuova
+    riscaricati: list[str] = []
+    monkeypatch.setattr(download, "install", lambda tool: riscaricati.append(tool) or {"versione": "v1"})
+
+    assert main(["setup", "--aggiorna", "--dry-run"]) == 0  # dice cosa farebbe, non scrive
+    assert "impronta_eseguibile" not in (radice / download.MANIFEST).read_text(encoding="utf-8") and not riscaricati
+
+    assert main(["setup", "--aggiorna", "--yes"]) == 0
+    assert riscaricati == ["hadolint"]
+    scritto = json.loads((radice / download.MANIFEST).read_text(encoding="utf-8"))
+    assert scritto["osv-scanner"]["impronta_eseguibile_da"] == "release"
+    assert scritto["gitleaks"]["impronta_eseguibile_da"] == "file"
+    assert download.verifica_integrita() == {"osv-scanner": "integro", "gitleaks": "integro",
+                                             "hadolint": "senza impronta"}  # install() e' finto
+    testo = capsys.readouterr().out
+    assert "e' l'eseguibile pubblicato nella release" in testo and "strumenti.scarica strumenti=gitleaks" in testo
+    assert "non e' l'eseguibile pubblicato: si riscarica" in testo

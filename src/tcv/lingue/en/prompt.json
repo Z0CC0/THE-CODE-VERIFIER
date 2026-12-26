@@ -1,5 +1,11 @@
 {
   "lingua scelta: {scelta}; in uso: {uso} (da {fonte}); lingua del sistema: {sistema}": "chosen language: {scelta}; in use: {uso} (from {fonte}); system language: {sistema}",
+  "l'opzione --lang": "the --lang option",
+  "la variabile TCV_LANG": "the TCV_LANG variable",
+  "[generale] lingua del .tcv.toml": "[generale] lingua in .tcv.toml",
+  "la preferenza salvata": "the saved preference",
+  "nessuna scelta, quella del sistema": "no choice, the system's",
+  "report.write: formats: given {valore}, accepted: txt, pdf o txt,pdf (separati da virgola)": "report.write: formats: given {valore}, accepted: txt, pdf or txt,pdf (separated by commas)",
   "{progetto}: nessun report ancora (prima una verifica: scans.verify o projects.verify)": "{progetto}: no report yet (run a verification first: scans.verify or projects.verify)",
   "scritti {file}": "written {file}",
   "scritto niente: {progetto} non ha ancora un report.json (prima una verifica)": "written nothing: {progetto} has no report.json yet (run a verification first)",

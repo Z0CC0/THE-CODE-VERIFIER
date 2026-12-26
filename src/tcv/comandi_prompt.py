@@ -80,8 +80,8 @@ def _formati(valore) -> list[str]:
     """txt, pdf o tutti e due (predefinito), nell'ordine fisso."""
     formati = [x.strip().lower() for x in str(valore or ",".join(DOCUMENTI)).split(",") if x.strip()]
     if not formati or any(x not in DOCUMENTI for x in formati):
-        raise CommandError(f"report.write: formats: given {_json(valore)}, accepted: txt, pdf or txt,pdf "
-                            "(separated by commas)", "formats")
+        raise CommandError(tr("report.write: formats: given {valore}, accepted: txt, pdf o txt,pdf (separati da virgola)",
+                              valore=_json(valore)), "formats")
     return [x for x in DOCUMENTI if x in formati]
 
 
@@ -125,10 +125,17 @@ def _riassunto_preferenze() -> dict:
             "system": lingua.lingua_di_sistema(), "expert": esperta(), "file": str(lingua.file_preferenze())}
 
 
+# Da dove viene la lingua in uso, a parole (in data.source resta il nome fisso inglese).
+_FONTI = {"option": N_("l'opzione --lang"), "env": N_("la variabile TCV_LANG"),
+          "config": N_("[generale] lingua del .tcv.toml"), "preference": N_("la preferenza salvata"),
+          "default": N_("nessuna scelta, quella del sistema")}
+
+
 def _preferenze_leggi(ctx, p):
     r = _riassunto_preferenze()
+    fonte = _FONTI.get(r["source"])
     testo = tr("lingua scelta: {scelta}; in uso: {uso} (da {fonte}); lingua del sistema: {sistema}",
-               scelta=r["language"], uso=r["in_use"], fonte=r["source"], sistema=r["system"])
+               scelta=r["language"], uso=r["in_use"], fonte=tr(fonte) if fonte else r["source"], sistema=r["system"])
     testo += "; " + (tr("vista esperta: si'") if r["expert"] else tr("vista esperta: no"))
     return {"text": testo, "data": r}
 

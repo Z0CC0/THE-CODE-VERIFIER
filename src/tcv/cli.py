@@ -794,6 +794,8 @@ def cmd_progetti(args) -> int:
 def cmd_claude(args) -> int:
     from tcv import claude
 
+    if args.claude_command == "hook":
+        return _claude_hook(args)
     if args.claude_command == "mostra":
         print(claude.testo())
         return EXIT_OK
@@ -811,6 +813,41 @@ def cmd_claude(args) -> int:
     print(tr("Dalla prossima sessione di Claude Code basta chiedere, per esempio: «verifica il progetto C:\\progetti\\bot»,"))
     print(tr("«verifica e correggi questo progetto», «controlla tutti i miei progetti»."))
     return EXIT_OK
+
+
+def _claude_hook(args) -> int:
+    """`tcv claude hook install|uninstall|status|run`."""
+    from tcv import claude_hook
+
+    comando = args.claude_hook_command
+    if comando == "run":  # lanciato da Claude Code (claude_hook_avvio.py), con il JSON su stdin
+        ingresso = sys.stdin.buffer.read().decode("utf-8", errors="replace") if sys.stdin else ""
+        return claude_hook.esegui(args.evento, ingresso, args.seconds or claude_hook.SECONDI)
+    root = Path(args.path).resolve()
+    if comando == "status":
+        for ambito, voce in claude_hook.stato(root).items():
+            if voce["error"]:
+                stato = tr("file non leggibile: {errore}", errore=voce["error"])
+            elif not voce["installed"]:
+                stato = tr("non installato")
+            elif voce["paths_ok"] is False:
+                stato = tr("installato, ma Python o TCV non sono piu' dove dice: rilanciare tcv claude hook install")
+            else:
+                stato = tr("installato ({eventi})", eventi=", ".join(voce["events"]))
+            print(f"{ambito}: {stato}  {voce['file']}")
+        return EXIT_OK
+    if comando == "uninstall":
+        return _registry_command("settings.remove_claude_hook", {"scope": args.scope}, root)
+    params: dict = {"scope": args.scope}
+    if args.seconds is not None:
+        params["seconds"] = args.seconds
+    code = _registry_command("settings.install_claude_hook", params, root)
+    if code == 0:
+        print(tr("Claude Code legge le impostazioni da solo: da adesso ogni file che Claude modifica in {cartella} "
+                 "viene controllato con gli strumenti veloci. Per toglierli: {comando}",
+                 cartella=root if args.scope == "project" else tr("ogni progetto"),
+                 comando="tcv claude hook uninstall" + (" --scope user" if args.scope == "user" else "")))
+    return code
 
 
 def cmd_ci(args) -> int:
@@ -1260,6 +1297,27 @@ def build_parser() -> argparse.ArgumentParser:
     cls.add_parser("installa", help=tr("copia la skill nelle skill di Claude Code dell'utente")).set_defaults(func=cmd_claude)
     cls.add_parser("togli", help=tr("toglie la skill")).set_defaults(func=cmd_claude)
     cls.add_parser("mostra", help=tr("stampa la skill che verrebbe installata")).set_defaults(func=cmd_claude)
+    clh = cls.add_parser("hook", help=tr("hook di Claude Code: TCV controlla ogni file che Claude modifica e gli "
+                                         "rimanda le falle nuove"))
+    clhs = clh.add_subparsers(dest="claude_hook_command", required=True)
+    for nome, aiuto in (("install", tr("aggiunge gli hook alle impostazioni di Claude Code (solo se la persona lo "
+                                       "chiede)")),
+                        ("uninstall", tr("toglie gli hook di TCV dalle impostazioni di Claude Code")),
+                        ("status", tr("dice se gli hook sono installati, e dove"))):
+        x = clhs.add_parser(nome, help=aiuto)
+        x.add_argument("path", nargs="?", default=".")
+        if nome != "status":
+            x.add_argument("--scope", choices=["project", "user"], default="project",
+                           help=tr("project: <progetto>/.claude/settings.local.json (default); user: "
+                                   "~/.claude/settings.json, tutti i progetti"))
+        if nome == "install":
+            x.add_argument("--seconds", type=int, help=tr("tetto di tempo di un controllo (default 15; Stop quattro "
+                                                          "volte tanto)"))
+        x.set_defaults(func=cmd_claude)
+    xr = clhs.add_parser("run", help=tr("cio' che fa l'hook: legge da stdin il JSON di Claude Code"))
+    xr.add_argument("evento", choices=["pre", "post", "stop"])
+    xr.add_argument("--seconds", type=int, default=None)
+    xr.set_defaults(func=cmd_claude)
 
     ci_p = sub.add_parser("ci", help=tr("TCV nella CI di GitHub del progetto (.github/workflows/tcv.yml)"))
     cis = ci_p.add_subparsers(dest="ci_command", required=True)

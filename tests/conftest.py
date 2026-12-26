@@ -44,6 +44,8 @@ def _niente_scaricamenti(tmp_path_factory, monkeypatch):
         monkeypatch.setenv("TCV_TOOLS_DIR", str(tmp_path_factory.mktemp("strumenti")))
     monkeypatch.setenv("TCV_PROGETTI_DIR", str(tmp_path_factory.mktemp("progetti")))  # mai l'elenco vero
     monkeypatch.setenv("TCV_SKILLS_DIR", str(tmp_path_factory.mktemp("skills")))  # mai le skill vere
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path_factory.mktemp("claude")))  # mai la .claude vera
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)  # i collaudi lanciati da Claude Code: non il progetto vero
     # Un collaudo che toglie TCV_HOME non deve mai spostare i dati veri da AppData al profilo (luoghi.base() lo fa
     # al primo uso su Windows): lo spostamento lo provano solo i collaudi con profilo e AppData finti (test_dati_113).
     from tcv import luoghi

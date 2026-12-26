@@ -271,6 +271,8 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     from tcv import scadenze
     in_scadenza: list[dict] = scadenze.soppressioni_vicine(cfg)
     rif_commenti = _commenti_ignore(findings, src, root, cfg, rif_fidato, in_scadenza, warnings)
+    from tcv import catch_vuoti  # dopo i commenti tcv: ignore, che valgono per ogni catch
+    findings = catch_vuoti.rifinisci(findings, ctx)
     findings = _rifinisci(findings, ctx, cfg, src, warnings)
     verdetti = _verdetti(root, cfg, rif_commenti, warnings)
     in_scadenza += scadenze.verdetti_vicini(verdetti)

@@ -46,12 +46,16 @@ ANALYZED_LANGUAGES = {"python", "rust", "javascript", "typescript", "go", "java"
                       "shell", "swift", "kotlin", "mql"}
 
 _TEST_DIR_NAMES = {"tests", "test", "testing", "__tests__", "spec", "collaudi", "collaudo"}
+# cartelle di collaudi con un nome composto che finisce con test/tests: atlas-test, integration_tests, e2e.test
+_TEST_DIR_RE = re.compile(r"^.+[-_.]tests?$", re.IGNORECASE)
 # codice che non arriva a chi usa il programma: esempi, dati dei collaudi, documentazione, prove di velocita'
 _ESEMPI_DIR_NAMES = {"fixtures", "fixture", "examples", "example", "samples", "sample", "docs", "doc", "demo",
                      "demos", "testdata", "test-data", "test_data", "esempi", "esempio", "benchmarks", "benchmark",
                      "__fixtures__", "__mocks__", "mocks", "stories", "storybook"}
+# collaudo.py, collaudo_campo.py, campo_collaudo.py: i collaudi scritti in italiano; Nome.Tests.ps1: Pester (PowerShell)
 _TEST_FILE_RE = re.compile(
-    r"(^test_.*\.py$|.*_test\.py$|^conftest\.py$|.*\.(test|spec)\.[jt]sx?$|.*_test\.go$)"
+    r"(^test_.*\.py$|.*_test\.py$|^conftest\.py$|.*\.(test|spec)\.[jt]sx?$|.*_test\.go$"
+    r"|^collaud[oi](?:[_.-].*)?\.py$|.*_collaud[oi]\.py$|.*\.[Tt]ests\.ps1$)"
 )
 _IMPORT_RE = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", re.M)
 
@@ -197,7 +201,7 @@ class ProjectContext:
         if not path:
             return False
         parts = PurePosixPath(path).parts
-        if any(part.lower() in _TEST_DIR_NAMES for part in parts[:-1]):
+        if any(part.lower() in _TEST_DIR_NAMES or _TEST_DIR_RE.match(part) for part in parts[:-1]):
             return True
         return bool(_TEST_FILE_RE.match(parts[-1])) if parts else False
 

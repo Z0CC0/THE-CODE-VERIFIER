@@ -199,7 +199,7 @@ cartella corrente.
 | `.tcv-reviews.json` | verdetti (area `verdetti`) |
 | `.tcv-history.jsonl` | una riga per scansione (area `scansioni`) |
 | `.tcv.toml` | impostazioni e soppressioni |
-| `events.jsonl` | registro degli eventi (ultime 1000 righe; un vecchio `eventi.jsonl` si converte alla prima scrittura) |
+| `events.jsonl` | registro degli eventi (ultime 1000 righe; un vecchio `eventi.jsonl` si converte alla prima scrittura; in un repository Git TCV lo mette in `.git/info/exclude`, mai nel `.gitignore`) |
 | `tcv-report/claude-batch.json` | il lotto inviato alla Batch API e non ancora ritirato (`verdetti.automatici batch=true`, `verdetti.triage`) |
 | `tcv-report/correzioni-ai.json` | le correzioni di Claude provate e in attesa di conferma (area `correzioni`, `*_ai`) |
 | `tcv-report/report.txt`, `tcv-report/report.pdf` | tutto il report da leggere o stampare, scritti a ogni scansione insieme a `report.json` (`report.write` li riscrive) |

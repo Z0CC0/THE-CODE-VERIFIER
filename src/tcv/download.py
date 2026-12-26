@@ -118,7 +118,6 @@ CATALOG: dict[str, Source] = {
                       "phpstan.phar", needs="php"),
     "psalm": Source("vimeo/psalm", _everywhere(r"psalm\.phar", [s for s in SYSTEMS if s[0] != "windows"]),
                     "psalm.phar", needs="php"),
-    # su Windows SwiftLint vuole la toolchain di Swift (sourcekitdInProc.dll): il binario da solo non parte
     # cppcheck pubblica per Windows solo l'installatore .msi: TCV ne estrae i file (msiexec /a), senza installarlo
     "cppcheck": Source("cppcheck-opensource/cppcheck", {("windows", "x64"): r"cppcheck-[\d.]+-x64-Setup\.msi"}, "cppcheck"),
     "capa": Source("mandiant/capa", {
@@ -145,7 +144,11 @@ CATALOG: dict[str, Source] = {
     }, "actionlint"),
     "psscriptanalyzer": Source("PowerShell/PSScriptAnalyzer", _everywhere(r".*"), "PSScriptAnalyzer.psd1",
                                galleria="PSScriptAnalyzer"),
+    # su Windows lo zip ufficiale ha solo swiftlint.exe, senza la toolchain di Swift (sourcekitdInProc.dll): TCV lo
+    # lancia con --disable-sourcekit, e le sue regole (tools/mobile.py) non usano SourceKit
     "swiftlint": Source("realm/SwiftLint", {
+        ("windows", "x64"): r"SwiftLint\.amd64\.zip",
+        ("windows", "arm64"): r"SwiftLint\.arm64\.zip",
         ("linux", "x64"): r"swiftlint_linux_amd64\.zip",
         ("linux", "arm64"): r"swiftlint_linux_arm64\.zip",
         ("macos", "x64"): r"portable_swiftlint\.zip",

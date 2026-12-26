@@ -814,13 +814,13 @@ def test_eslint_plugin_html(tmp_path, monkeypatch):
     for nome in ("eslint", "eslint.cmd"):
         (moduli / ".bin" / nome).write_text("x", encoding="utf-8")
         (moduli / ".bin" / nome).chmod(0o755)
-    trovato = extra._eslint_ts()
-    assert trovato is not None and "no-unsanitized" not in trovato[1].read_text(encoding="utf-8")
+    lavoro = tmp_path / "lavoro"
+    lavoro.mkdir()
+    assert extra._eslint_ts() is not None and "no-unsanitized" not in extra._config_ts(lavoro).read_text(encoding="utf-8")
     (moduli / "eslint-plugin-no-unsanitized").mkdir()
-    trovato = extra._eslint_ts()
-    assert trovato is not None
-    testo = trovato[1].read_text(encoding="utf-8")
-    assert 'import nounsanitized from "eslint-plugin-no-unsanitized";' in testo
+    assert extra._eslint_ts() is not None and extra._eslint_html()
+    testo = extra._config_ts(lavoro).read_text(encoding="utf-8")
+    assert 'const nounsanitized = await carica("eslint-plugin-no-unsanitized");' in testo
     assert '"no-unsanitized/method": "error"' in testo and '"no-unsanitized/property": "error"' in testo
     assert "no-unsanitized" in setup.PACKAGES["eslint"][setup.NPM_APARTE]
     uscita = '[{"filePath": "%s", "messages": [{"ruleId": "no-unsanitized/property", "severity": 2, "line": 3, ' \

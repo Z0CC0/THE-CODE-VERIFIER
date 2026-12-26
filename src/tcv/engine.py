@@ -222,13 +222,15 @@ def default_jobs() -> int:
 
 
 def fuori_analisi(path: str | None, exclude: list[str]) -> bool:
-    """Un risultato dentro una cartella esclusa (node_modules, build, release, [scan].exclude...): alcuni strumenti
-    (gitleaks, trivy su una cartella) guardano tutti i file e non sanno delle esclusioni di TCV."""
+    """Un risultato dentro una cartella esclusa (node_modules, build, release, [scan].exclude...) o in un file che TCV
+    stesso scrive nel progetto (lo storico, i verdetti...): alcuni strumenti (gitleaks, trivy su una cartella) guardano
+    tutti i file e non sanno delle esclusioni di TCV."""
     if not path:
         return False
-    from tcv.context import DEFAULT_EXCLUDED_DIRS, _excluded
-    parti = path.replace("\\", "/").split("/")
-    return any(p in DEFAULT_EXCLUDED_DIRS for p in parti[:-1]) or _excluded(path.replace("\\", "/"), exclude)
+    from tcv.context import DEFAULT_EXCLUDED_DIRS, _excluded, di_stato
+    norm = path.replace("\\", "/")
+    parti = norm.split("/")
+    return any(p in DEFAULT_EXCLUDED_DIRS for p in parti[:-1]) or di_stato(norm) or _excluded(norm, exclude)
 
 
 def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = None,

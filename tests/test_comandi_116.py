@@ -235,3 +235,27 @@ def test_82_chiavi_inglesi_nelle_risposte(dati, capsys, argv):
                 giro(x)
     giro(json.loads(_io(capsys)[0]))
     assert not trovate, (argv, trovate)
+
+
+# 81. ogni opzione dei comandi classici ha il suo aiuto, nelle due lingue
+@pytest.mark.parametrize("lingua", ["it", "en"])
+def test_81_ogni_opzione_ha_un_aiuto(lingua):
+    import argparse
+
+    from tcv import lingua as _lingua
+    from tcv.cli import build_parser
+    _lingua.imposta(lingua)
+    try:
+        senza = []
+
+        def giro(p, nome):
+            for a in p._actions:
+                if isinstance(a, argparse._SubParsersAction):
+                    for n, sp in a.choices.items():
+                        giro(sp, f"{nome} {n}")
+                elif a.option_strings and not isinstance(a, argparse._HelpAction) and not a.help:
+                    senza.append(f"{nome} {a.option_strings[0]}")
+        giro(build_parser(), "tcv")
+    finally:
+        _lingua.imposta("it")
+    assert not senza, senza

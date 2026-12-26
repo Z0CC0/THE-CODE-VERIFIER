@@ -283,7 +283,8 @@ def configurata(cfg: dict) -> bool:
 def riassunto_notifiche(cfg: dict) -> dict:
     """Cosa si puo' mostrare della configurazione: mai il token."""
     t = cfg.get("telegram") or {}
-    return {"telegram": "configurata" if t.get("token") and t.get("chat") else "non configurata",
+    # telegram: un valore fisso (inglese) nei dati; il testo di notifications.read lo dice a parole
+    return {"telegram": "configured" if t.get("token") and t.get("chat") else "not configured",
             "chat": t.get("chat") or None, "attive": cfg.get("attive", True) is not False,
             "file": str(file_notifiche())}
 

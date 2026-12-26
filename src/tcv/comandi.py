@@ -1216,13 +1216,15 @@ def _scansioni_esegui(ctx, p):
     ctx.file_nuovi.append(scrivi)
     ctx.ultimo = voce["id"]
     ctx.ultima_scansione = result
-    return {"text": f'eseguita {voce["id"][:8]} "{voce["nome"]}" ' + _punteggi(result), "ids": [voce["id"]],
+    return {"text": tr('eseguita {id} "{nome}" ', id=voce["id"][:8], nome=voce["nome"]) + _punteggi(result),
+            "ids": [voce["id"]],
             "data": voce}
 
 
 def _punteggi(result) -> str:
     s = result.scores
-    testo = f"sicurezza={s.security} difetti={s.quality} attivi={len(result.active)} soppressi={len(result.suppressed)}"
+    # le chiavi come in data (security, quality, active, suppressed), nelle due lingue
+    testo = f"security={s.security} quality={s.quality} active={len(result.active)} suppressed={len(result.suppressed)}"
     if result.baseline:
         testo += tr(" new={new} resolved={resolved}", new=result.baseline.new, resolved=len(result.baseline.resolved))
     if result.coverage_gaps():
@@ -1274,7 +1276,7 @@ def _scansioni_verifica(ctx, p):
         parti.append(tr("mancano: {mancanti}", mancanti=','.join(mancanti)))
     from tcv.scoring import by_priority
     top = [voce_risultato(f.to_dict()) for f in by_priority(result.active)[:10] if f.fingerprint]
-    parti.append("da_guardare: " + (", ".join(f'{f["id"][:8]} "{f["nome"]}"' for f in top[:3]) or tr("niente")))
+    parti.append("to_look_at: " + (", ".join(f'{f["id"][:8]} "{f["nome"]}"' for f in top[:3]) or tr("niente")))
     return {"text": " ".join(parti), "ids": res["ids"],
             "data": {"scansione": res["data"], "mancanti": mancanti,
                      "da_guardare": [proietta(f, CAMPI_RISULTATI) for f in top]}}
@@ -1325,7 +1327,7 @@ def _scansioni_dast(ctx, p):
     if not 1 <= minuti <= 60:
         raise CommandError(tr("scans.dast: minutes: given {minuti}, accepted: da 1 a 60", minuti=minuti), "minuti")
     if p.get("mostra"):
-        cmd = dinamica.comando_zap("docker", indirizzo, Path("<cartella provvisoria>"), minuti)
+        cmd = dinamica.comando_zap("docker", indirizzo, Path(tr("<cartella provvisoria>")), minuti)
         return {"text": tr("mostrato comando {comando}: niente lanciato",
                            comando=" ".join(cmd)), "data": {"comando": cmd}}
     try:
@@ -1355,7 +1357,7 @@ def _scansioni_fuzz(ctx, p):
                                v=_json(p.get('eccezioni_attese'))),
                             "eccezioni_attese")
     if p.get("mostra"):
-        cartella = Path("<cartella provvisoria>")
+        cartella = Path(tr("<cartella provvisoria>"))
         cmd = dinamica.comando_fuzz(project_python(ctx.dati), cartella / "tcv_prova_fuzz.py", cartella, secondi)
         return {"text": tr("mostrato comando {comando} function={funzione}: niente lanciato",
                            comando=" ".join(cmd), funzione=p['funzione']),
@@ -1395,7 +1397,7 @@ def _scansioni_api(ctx, p):
                                parametro2="nothing" if valore is None else _json(valore), exc=exc),
                             parametro) from None
     if p.get("mostra"):
-        cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path("<cartella provvisoria>"),
+        cmd = dinamica.comando_api("schemathesis", schema, p.get("indirizzo"), esempi, Path(tr("<cartella provvisoria>")),
                                    bool(p.get("solo_lettura")))
         return {"text": tr("mostrato comando {comando}: niente lanciato",
                            comando=" ".join(cmd)), "data": {"comando": cmd}}
@@ -1747,7 +1749,8 @@ def _verdetti_elimina(ctx, p):
     ctx.stato["verdetti"] = [x for x in ctx.stato["verdetti"] if x["id"] != r["id"]]
     if ctx.ultimo == r["id"]:
         ctx.ultimo = None
-    return {"text": f'eliminato {r["id"][:8]} "{r["nome"]}"', "ids": [r["id"]], "data": {"id": r["id"]}}
+    return {"text": tr('eliminato {id} "{nome}"', id=r["id"][:8], nome=r["nome"]), "ids": [r["id"]],
+            "data": {"id": r["id"]}}
 
 
 def _strumenti_elenco(ctx, p):
@@ -2029,11 +2032,11 @@ def _testo_proposte_ai(esito, costo) -> str:
     righe = [tr("proposte {proposte} correzioni provate, scartate {scartate} requests={lotti} {token_testo} "
                 "cost={costo}",
                 proposte=len(esito.proposte), scartate=len(esito.scartate), lotti=esito.uso.lotti, token_testo=esito.uso.token_testo(), costo=autoreview.dollari(costo))]
-    righe += [f"proposta {v['id']} {v['file']}: corregge {_voce_ai(v)['corregge']} (collaudi: "
-              f"{v['verifica']['collaudi']})" + (tr(" al tentativo {tentativi}",
-                                                    tentativi=v['tentativi']) if v.get("tentativi", 1) > 1
-                                                 else "") for v in esito.proposte]
-    righe += [f"scartata {v['file']}: {v['motivo']}" for v in esito.scartate]
+    righe += [tr("proposta {id} {file}: corregge {corregge} (collaudi: {collaudi})", id=v["id"], file=v["file"],
+                 corregge=_voce_ai(v)["corregge"], collaudi=v["verifica"]["collaudi"])
+              + (tr(" al tentativo {tentativi}", tentativi=v['tentativi']) if v.get("tentativi", 1) > 1 else "")
+              for v in esito.proposte]
+    righe += [tr("scartata {file}: {motivo}", file=v["file"], motivo=v["motivo"]) for v in esito.scartate]
     righe += esito.note
     if esito.proposte:
         righe.append(tr("applicarle con fixes.apply_ai (o tcv fix --ai), dopo aver letto il diff"))

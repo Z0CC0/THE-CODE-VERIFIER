@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from tcv import nomi as _nomi
 from tcv.comandi import (REPORT_DIR, CommandError, _cosa, _json, _lista, _ref, _scrivi, definisci, elenco)
 from tcv.lingua import N_, tr, tr_n
 
@@ -283,11 +284,22 @@ def _progetti_rapporti(ctx, p):
 
 
 # ---------------------------------------------------------------- notifiche
+_TELEGRAM = {"configured": N_("configurata"), "not configured": N_("non configurata")}
+
+
+def _testo_notifiche(r: dict) -> str:
+    """Il riassunto delle notifiche in righe «chiave: valore», con le chiavi dei dati e lo stato a parole."""
+    def valore(k, v):
+        if k == "telegram" and v in _TELEGRAM:
+            return tr(_TELEGRAM[v])
+        return "-" if v is None else str(v).lower() if isinstance(v, bool) else v
+    return "\n".join(f"{_nomi.campo(k)}: {valore(k, v)}" for k, v in r.items())
+
+
 def _notifiche_leggi(ctx, p):
     from tcv import automazione
-    return {"text": "\n".join(f"{k}: {'-' if v is None else str(v).lower() if isinstance(v, bool) else v}"
-                              for k, v in automazione.riassunto_notifiche(automazione.leggi_notifiche()).items()),
-            "data": automazione.riassunto_notifiche(automazione.leggi_notifiche())}
+    r = automazione.riassunto_notifiche(automazione.leggi_notifiche())
+    return {"text": _testo_notifiche(r), "data": r}
 
 
 def _telegram_nuovo(tg: dict, p: dict) -> dict:
@@ -337,7 +349,8 @@ def _notifiche_cambia(ctx, p):
     ctx.file_nuovi.append(scrivi)
     r = automazione.riassunto_notifiche(nuovo)
     testo = (tr("tolte notifiche") if p.get("togli") else
-             tr("cambiate notifiche telegram={telegram} chat={chat} enabled={attive}", telegram=r['telegram'],
+             tr("cambiate notifiche telegram={telegram} chat={chat} enabled={attive}",
+                telegram=tr(_TELEGRAM.get(r["telegram"], r["telegram"])),
                 chat=r['chat'] or '-', attive=str(r['attive']).lower()))
     return {"text": testo, "data": r}
 

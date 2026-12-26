@@ -1,0 +1,63 @@
+"""1.1.4, meno falsi allarmi: gravita', conteggi del riassunto e strumenti Python (punti 41-63 della lista).
+
+La misura non si perde: un risultato vero cambia gravita' o categoria, sparisce solo quando e' falso. Ogni collaudo
+costruisce il suo caso in tmp_path (o in memoria) e fallisce senza la correzione del suo punto.
+"""
+
+import json
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from tcv import sintesi
+from tcv.comandi import carica, esegui
+from tcv.config import Config
+from tcv.context import build_context
+from tcv.filters import triage
+from tcv.models import Category, Finding, Severity, Status
+
+
+def F(**kw):
+    base = dict(tool="bandit", rule_id="X", message="m", severity=Severity.MEDIUM,
+                category=Category.SECURITY, path="a.py", line=1)
+    base.update(kw)
+    return Finding(**base)
+
+
+def _progetto(tmp_path: Path, file: dict[str, str]) -> Path:
+    for rel, testo in file.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(textwrap.dedent(testo), encoding="utf-8")
+    return tmp_path
+
+
+def _d(fp, tool, rule, sev, cat="bug", path="src/a.py", line=1):
+    """Un risultato come sta in report.json."""
+    return {"tool": tool, "rule_id": rule, "message": f"{rule} in {path}", "severity": sev, "category": cat,
+            "path": path, "line": line, "cwe": [], "confidence": None, "status": "active", "notes": [],
+            "also_reported_by": [], "original_severity": None, "package": None, "fixed_in": None, "aliases": [],
+            "snippet": [], "trace": [], "fingerprint": fp, "baseline": None, "review": None}
+
+
+# ---------------------------------------------------------------- 41. info fuori dai quattro numeri
+def test_41_info_non_entra_nei_quattro_numeri(tmp_path, monkeypatch):
+    d = tmp_path / "progetto"
+    (d / "tcv-report").mkdir(parents=True)
+    findings = [_d("a1" * 10, "bandit", "B602", "high", cat="security"),
+                _d("a2" * 10, "bandit", "B404", "info", cat="security", line=2),
+                _d("a3" * 10, "vulture", "unused-function", "info", cat="quality", line=3),
+                _d("a4" * 10, "ruff", "F401", "low", line=4)]
+    report = {"schema": 1, "version": "0", "started": "2026-12-26T09:00:00+00:00", "root": str(d),
+              "scores": {"security": 50, "quality": 90}, "findings": findings, "tools": []}
+    (d / "tcv-report" / "report.json").write_text(json.dumps(report), encoding="utf-8")
+    monkeypatch.setenv("TCV_DATA", str(d))
+    assert not sintesi.conta(findings[1]) and sintesi.conta(findings[0]) and sintesi.conta(findings[3])
+    dati = esegui(carica(d), "summary.read", {})["data"]
+    numeri = {b["key"]: b["count"] for b in dati["buckets"]}
+    assert numeri == {"security": 1, "bugs": 1, "deps": 0, "complexity": 0} and dati["active"] == 2
+    assert dati["all_active"] == 4  # restano fra gli attivi del report
+    # risultati.list: senza counted ci sono tutti, con counted gli stessi numeri del riassunto
+    assert len(esegui(carica(d), "risultati.list", {})["data"]) == 4
+    assert len(esegui(carica(d), "risultati.list", {"counted": True})["data"]) == 2

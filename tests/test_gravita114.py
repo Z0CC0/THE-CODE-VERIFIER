@@ -446,3 +446,95 @@ def test_57_con_ruff_vero_il_difetto_vero_viene_per_primo(tmp_path):
     trovati = triage([f for f in trovati if f.rule_id == "F821"], build_context(root), Config())
     ordine = [(f.line, f.severity) for f in by_priority(trovati)]
     assert ordine[0] == (10, Severity.HIGH) and all(s is Severity.LOW for _, s in ordine[1:]) and len(ordine) >= 3
+
+
+# ---------------------------------------------------------------- 58. flussi web verso un server che ascolta solo qui
+_ROUTE = textwrap.dedent("""\
+    from pathlib import Path
+    from fastapi import FastAPI
+    import uvicorn
+
+    app = FastAPI()
+
+
+    @app.post("/apri")
+    def apri(nome: str):
+        return Path(nome).read_text()
+    """)
+
+
+def _flussi(tmp_path: Path, file: dict[str, str], cfg: Config | None = None):
+    from tcv.tools.flow import Flow
+    root = _progetto(tmp_path, file)
+    trovati, _ = Flow().scan(None, build_context(root), cfg or Config(), tmp_path)
+    return {f.path: f for f in trovati if f.rule_id == "external-to-path"}
+
+
+def test_58_server_solo_su_127_scende_di_un_livello(tmp_path):
+    locale = _flussi(tmp_path / "a", {"api.py": _ROUTE + '\n\nif __name__ == "__main__":\n'
+                                                       '    uvicorn.run(app, host="127.0.0.1", port=8731)\n'})
+    f = locale["api.py"]
+    assert f.severity is Severity.MEDIUM and f.original_severity is Severity.HIGH
+    assert "127.0.0.1" in f.notes[-1] and "api.py:" in f.notes[-1]
+    # tutta la rete, host non scritto in modo leggibile, nessun avvio trovato: niente cambia
+    for caso, avvio in (("b", 'uvicorn.run(app, host="0.0.0.0")'), ("c", "uvicorn.run(app, host=leggi_host())"),
+                        ("d", "")):
+        f = _flussi(tmp_path / caso, {"api.py": _ROUTE + "\n" + avvio + "\n"})["api.py"]
+        assert f.severity is Severity.HIGH and f.original_severity is None, caso
+
+
+def test_58_avvio_da_un_altro_file_o_da_uno_script(tmp_path):
+    # uvicorn engine.api:app senza --host ascolta su 127.0.0.1 (il valore predefinito di uvicorn)
+    script = _flussi(tmp_path / "a", {"engine/__init__.py": "", "engine/api.py": _ROUTE,
+                                       "avvia.cmd": "@echo off\npython -m uvicorn engine.api:app --port 8731\n",
+                                       ".claude/launch.json": '{"runtimeArgs": ["-m", "uvicorn", "engine.api:app",\n'
+                                                              '  "--port", "8731"]}\n'})
+    assert script["engine/api.py"].severity is Severity.MEDIUM
+    # lo stesso modulo avviato anche su tutta la rete da un Dockerfile: niente cambia
+    doppio = _flussi(tmp_path / "b", {"engine/__init__.py": "", "engine/api.py": _ROUTE,
+                                       "avvia.cmd": "python -m uvicorn engine.api:app --port 8731\n",
+                                       "Dockerfile": 'CMD ["uvicorn", "engine.api:app", "--host", "0.0.0.0"]\n'})
+    assert doppio["engine/api.py"].severity is Severity.HIGH
+    # avviato da un altro file che lo importa
+    importato = _flussi(tmp_path / "c", {"web/__init__.py": "", "web/rotte.py": _ROUTE,
+                                          "main.py": "import uvicorn\nfrom web.rotte import app\n\n"
+                                                     "uvicorn.run(app, host='localhost')\n"})
+    assert importato["web/rotte.py"].severity is Severity.MEDIUM
+    # un altro server su tutta la rete, ma con un'app sua: non conta per questo
+    altro = _flussi(tmp_path / "d", {"api.py": _ROUTE + '\nuvicorn.run(app, host="127.0.0.1")\n',
+                                      "rete.py": "import uvicorn\nfrom fastapi import FastAPI\n\n\n"
+                                                 "def crea_app():\n    return FastAPI()\n\n\n"
+                                                 'uvicorn.run(crea_app(), host="0.0.0.0")\n'})
+    assert altro["api.py"].severity is Severity.MEDIUM
+
+
+def test_58_dichiarato_in_tcv_toml(tmp_path):
+    f = _flussi(tmp_path / "a", {"api.py": _ROUTE}, Config(esposto="locale"))["api.py"]
+    assert f.severity is Severity.MEDIUM and ".tcv.toml" in f.notes[-1]
+    f = _flussi(tmp_path / "b", {"api.py": _ROUTE + '\nuvicorn.run(app, host="127.0.0.1")\n'},
+                Config(esposto="internet"))["api.py"]
+    assert f.severity is Severity.HIGH  # dichiarato su internet: l'host scritto nel codice non basta
+
+
+_FLASK = textwrap.dedent("""\
+    from flask import Flask, request
+
+    app = Flask(__name__)
+
+
+    @app.route("/apri")
+    def apri():
+        return open(request.args["nome"]).read()
+    """)
+
+
+def test_58_flask_e_collaudi(tmp_path):
+    # app.run() di Flask senza host ascolta su 127.0.0.1
+    f = _flussi(tmp_path / "a", {"web.py": _FLASK + '\n\nif __name__ == "__main__":\n    app.run(port=5000)\n'})
+    assert f["web.py"].severity is Severity.MEDIUM
+    f = _flussi(tmp_path / "b", {"web.py": _FLASK + '\napp.run("0.0.0.0", 5000)\n'})
+    assert f["web.py"].severity is Severity.HIGH
+    # un collaudo che avvia il server di prova su 127.0.0.1 non dice dove gira il programma vero
+    f = _flussi(tmp_path / "c", {"web.py": _FLASK, "tests/test_web.py": "from web import app\n\n\n"
+                                                                     "def test_avvio():\n    app.run(port=5001)\n"})
+    assert f["web.py"].severity is Severity.HIGH

@@ -759,7 +759,19 @@ def _nome_solo_in_annotazioni(testo: str, riga: int, nome: str) -> bool:
         return False
     rimandate = any(isinstance(n, ast.ImportFrom) and n.module == "__future__"
                     and any(a.name == "annotations" for a in n.names) for n in albero.body)
-    dentro: set[int] = set()  # id dei nodi Name dentro annotazioni non valutate
+    dentro, trovato = _annotazioni_sulla_riga(albero, riga, nome, rimandate)
+    if not trovato:
+        return False
+    usi = [n for n in ast.walk(albero) if isinstance(n, ast.Name) and n.id == nome and n.lineno <= riga
+           <= (n.end_lineno or n.lineno)]
+    return all(id(n) in dentro for n in usi)  # nessun uso vero sulla stessa riga
+
+
+def _annotazioni_sulla_riga(albero, riga: int, nome: str, rimandate: bool) -> tuple[set[int], bool]:
+    """Gli id dei nodi Name dentro le annotazioni non valutate che toccano la riga (rimandate da from __future__),
+    e se il nome compare in una di quelle annotazioni, anche tra virgolette."""
+    import ast
+    dentro: set[int] = set()
     trovato = False
     for nodo in ast.walk(albero):
         for ann in _annotazioni(nodo):
@@ -770,16 +782,18 @@ def _nome_solo_in_annotazioni(testo: str, riga: int, nome: str) -> bool:
                     dentro.add(id(x))
                     trovato = trovato or x.id == nome
                 elif isinstance(x, ast.Constant) and isinstance(x.value, str):
-                    try:
-                        sotto = ast.parse(x.value.strip(), mode="eval")
-                    except (SyntaxError, ValueError):
-                        continue
-                    trovato = trovato or any(isinstance(y, ast.Name) and y.id == nome for y in ast.walk(sotto))
-    if not trovato:
+                    trovato = trovato or _nome_tra_virgolette(x.value, nome)
+    return dentro, trovato
+
+
+def _nome_tra_virgolette(testo: str, nome: str) -> bool:
+    """Il nome compare nell'annotazione scritta come testo (`-> "Serie"`), se si legge come espressione."""
+    import ast
+    try:
+        sotto = ast.parse(testo.strip(), mode="eval")
+    except (SyntaxError, ValueError):
         return False
-    usi = [n for n in ast.walk(albero) if isinstance(n, ast.Name) and n.id == nome and n.lineno <= riga
-           <= (n.end_lineno or n.lineno)]
-    return all(id(n) in dentro for n in usi)  # nessun uso vero sulla stessa riga
+    return any(isinstance(y, ast.Name) and y.id == nome for y in ast.walk(sotto))
 
 
 def _nome_in_annotazione(ctx: ProjectContext, f: Finding) -> str | None:

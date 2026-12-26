@@ -537,6 +537,8 @@
   "token di un bot Telegram": "Telegram bot token",
   "token npm": "npm token",
   "un `except:` senza tipo prende anche Ctrl+C e sys.exit(): il programma non si ferma quando glielo si chiede": "a bare `except:` also catches Ctrl+C and sys.exit(): the program does not stop when asked to",
+  "f-string senza segnaposto: il testo e' giusto, la f davanti non serve": "f-string without placeholders: the text is right, the f in front is not needed",
+  "raise dentro un except senza `from`: l'errore di partenza non si perde, resta nel traceback come \"durante la gestione di...\"; con `raise ... from e` (o `from None`) si dice se e' la causa": "raise inside an except without `from`: the original error is not lost, it stays in the traceback as \"during handling of...\"; `raise ... from e` (or `from None`) says whether it is the cause",
   "un marcatore {marcatore} che si usa per dare ordini nascosti a un modello": "a {marcatore} marker, used to give hidden orders to a model",
   "un ordine che apre posizioni dentro un while senza break: se la condizione non cambia l'EA apre una posizione dopo l'altra": "an order that opens positions inside a while loop without break: if the condition does not change, the EA opens one position after another",
   "un parametro della funzione viene sovrascritto da una variabile locale": "a function parameter is overwritten by a local variable",

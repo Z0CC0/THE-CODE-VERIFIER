@@ -1367,44 +1367,62 @@ class Walker:
             if proven:
                 return proven, {}
         if callee[0] == "mem":
-            method, owner_node = callee[3], callee[2]
-            first = args[0] if args else None
-            if method in ("includes", "has") and first is not None:
-                name = self.checked(first)
-                owner = self.eval(owner_node, env)
-                if name and not owner.labels:  # a list written in the program: an allowlist
-                    return self._url_part(name, first, ALL) or {name: (ALL, first)}, {}
-                own = self.checked(owner_node)
-                if own and ".." in (_text(first) or ""):
-                    return {}, {own: (frozenset({"path"}), owner_node)}
-                return None
-            if method in ("test", "exec") and first is not None:
-                name = self.checked(first)
-                kinds = self._regex_kinds(owner_node, env)
-                if name and not kinds and self._host_regex(owner_node, env):
-                    host = self._url_part(name, first, frozenset({"url", "redirect", "external"}))
-                    return (host, {}) if host else None
-                return ({name: (kinds, first)}, {}) if name and kinds else None
-            if method == "match" and first is not None:
-                name = self.checked(owner_node)
-                kinds = self._regex_kinds(first, env)
-                return ({name: (kinds, owner_node)}, {}) if name and kinds else None
-            if method == "startsWith" and first is not None:
-                name = self.checked(owner_node)
-                if not name:
-                    return None
-                if name in self.relative and (_text(first) or "").startswith(".."):
-                    target = self.relative[name]
-                    return {}, {name: (frozenset({"path"}), owner_node), target: (frozenset({"path"}), None)}
-                return self._url_part(name, owner_node, _prefix_kinds(_text(first))) or {
-                    name: (_prefix_kinds(_text(first)), owner_node)}, {}
-            if method in VALIDATOR_CALLS or (method == "validate" and _root(owner_node) in ("uuid", "uuidValidate")):
-                name = self.checked(first) if first is not None else None
-                return ({name: (ALL, first)}, {}) if name else None
-            if method == "isEmail" and first is not None:
-                name = self.checked(first)
-                return ({name: (frozenset({"path"}), first)}, {}) if name else None
+            return self._guards_method(callee[3], callee[2], args[0] if args else None, env)
+        return self._guards_function(callee, args, env)
+
+    def _guards_method(self, method: str | None, owner_node: Node, first: Node, env: Env):
+        """x.includes(...), re.test(x), x.match(re), x.startsWith(...), validator.isInt(x), validator.isEmail(x).
+        Senza argomenti non si prova niente."""
+        if first is None:
             return None
+        if method in ("includes", "has"):
+            return self._guards_includes(owner_node, first, env)
+        if method in ("test", "exec"):
+            return self._guards_regex_test(owner_node, first, env)
+        if method == "match":
+            name = self.checked(owner_node)
+            kinds = self._regex_kinds(first, env)
+            return ({name: (kinds, owner_node)}, {}) if name and kinds else None
+        if method == "startsWith":
+            return self._guards_starts_with(owner_node, first)
+        if method in VALIDATOR_CALLS or (method == "validate" and _root(owner_node) in ("uuid", "uuidValidate")):
+            name = self.checked(first)
+            return ({name: (ALL, first)}, {}) if name else None
+        if method == "isEmail":
+            name = self.checked(first)
+            return ({name: (frozenset({"path"}), first)}, {}) if name else None
+        return None
+
+    def _guards_includes(self, owner_node: Node, first: Node, env: Env):
+        name = self.checked(first)
+        owner = self.eval(owner_node, env)
+        if name and not owner.labels:  # a list written in the program: an allowlist
+            return self._url_part(name, first, ALL) or {name: (ALL, first)}, {}
+        own = self.checked(owner_node)
+        if own and ".." in (_text(first) or ""):
+            return {}, {own: (frozenset({"path"}), owner_node)}
+        return None
+
+    def _guards_regex_test(self, owner_node: Node, first: Node, env: Env):
+        name = self.checked(first)
+        kinds = self._regex_kinds(owner_node, env)
+        if name and not kinds and self._host_regex(owner_node, env):
+            host = self._url_part(name, first, frozenset({"url", "redirect", "external"}))
+            return (host, {}) if host else None
+        return ({name: (kinds, first)}, {}) if name and kinds else None
+
+    def _guards_starts_with(self, owner_node: Node, first: Node):
+        name = self.checked(owner_node)
+        if not name:
+            return None
+        if name in self.relative and (_text(first) or "").startswith(".."):
+            target = self.relative[name]
+            return {}, {name: (frozenset({"path"}), owner_node), target: (frozenset({"path"}), None)}
+        return self._url_part(name, owner_node, _prefix_kinds(_text(first))) or {
+            name: (_prefix_kinds(_text(first)), owner_node)}, {}
+
+    def _guards_function(self, callee: Node, args: list, env: Env):
+        """isFinite(x), Number.isInteger(x), isNaN(x), o una funzione del progetto che controlla i parametri."""
         proven = self._truth_of(callee, args, env)
         if proven:
             return proven, {}

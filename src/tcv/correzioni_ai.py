@@ -41,6 +41,7 @@ from pathlib import Path, PurePosixPath
 
 from tcv import autoreview
 from tcv.lingua import messaggio_di, percorso_di, tr
+from tcv.letture import righe
 
 MODELLO = autoreview.MODELLO
 SFORZO = "high"
@@ -277,7 +278,7 @@ def _id(file: str, modifiche: list[dict]) -> str:
 
 
 def diff(file: str, prima: str, dopo: str) -> str:
-    return "\n".join(difflib.unified_diff(prima.splitlines(), dopo.splitlines(), f"a/{file}", f"b/{file}", lineterm=""))
+    return "\n".join(difflib.unified_diff(righe(prima), righe(dopo), f"a/{file}", f"b/{file}", lineterm=""))
 
 
 # ------------------------------------------------------------------ la copia provvisoria
@@ -519,7 +520,7 @@ def guardia(rel: str, prima: str, dopo: str) -> str | None:
     """Il motivo per cui una correzione cancella troppo codice, o None. Una correzione piccola non toglie decine
     di righe, ne' funzioni, classi o return: un modello che "corregge" togliendo il codice segnalato fa sparire
     il risultato senza correggere niente."""
-    a, b = prima.splitlines(), dopo.splitlines()
+    a, b = righe(prima), righe(dopo)
     tolte = aggiunte = 0
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if tag in ("replace", "delete"):

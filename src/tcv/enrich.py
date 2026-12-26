@@ -11,6 +11,7 @@ from tcv.context import ProjectContext
 from tcv.lingua import M_
 
 from tcv.models import Category, Finding, Severity, Status
+from tcv.letture import righe
 
 # `# tcv: ignore[B608] reason`, `// tcv: ignore[rule1, rule2] reason`, `tcv: ignore[*] reason`
 INLINE_RE = re.compile(r"tcv:\s*ignore\[([^\]]+)\]\s*[:\-]?\s*(.*)", re.I)
@@ -32,7 +33,7 @@ class SourceCache:
                 if full.stat().st_size > 5_000_000:
                     self._cache[path] = None
                 else:
-                    self._cache[path] = full.read_text(encoding="utf-8", errors="replace").splitlines()
+                    self._cache[path] = righe(full.read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 self._cache[path] = None
         return self._cache[path]

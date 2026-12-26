@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 from tcv.lingua import inglese, messaggio_di, note_di, percorso_di, tr
+from tcv.letture import righe as righe_di
 
 MODELLO = "claude-opus-5-6"
 SFORZO = "high"
@@ -250,7 +251,7 @@ def codice_del_file(root: Path, path: str, righe_utili: list[int],
         return "", ""
     if b"\0" in raw[:4096]:
         return "", ""
-    righe = _oscura(raw.decode("utf-8", errors="replace").splitlines(), PurePosixPath(path).name, segrete)
+    righe = _oscura(righe_di(raw.decode("utf-8", errors="replace")), PurePosixPath(path).name, segrete)
     larg = len(str(len(righe)))
     numerata = [f"{n:>{larg}}  {r[:400]}" for n, r in enumerate(righe, 1)]
     if len(righe) <= MAX_RIGHE_INTERE or not righe_utili:

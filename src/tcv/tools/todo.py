@@ -19,6 +19,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
 from tcv.tools.base import Tool, ToolFailure
 from tcv.lingua import M_, N_, tr
+from tcv.letture import righe
 
 MARCATORI = ("TODO", "FIXME", "XXX", "HACK")
 _ESTENSIONI = {*LANGUAGE_BY_EXT, ".ps1", ".psm1", ".bat", ".cmd", ".sql", ".yml", ".yaml", ".toml", ".vue",
@@ -33,7 +34,7 @@ MAX_RIGA = 400
 def commenti(testo: str) -> list[tuple[int, str, str]]:
     """(riga, marcatore, testo che segue) per ogni commento con un marcatore."""
     out = []
-    for n, riga in enumerate(testo.splitlines(), 1):
+    for n, riga in enumerate(righe(testo), 1):
         if len(riga) > MAX_RIGA or not any(m in riga for m in MARCATORI):
             continue
         m = _COMMENTO.search(riga)

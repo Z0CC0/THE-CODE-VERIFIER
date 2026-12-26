@@ -12,6 +12,7 @@ from tcv.letture import leggi_come_testo
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_
+from tcv.letture import righe
 
 _REQ_SKIP = re.compile(r"^\s*(#|-r|-c|--|-e|$)")
 _PINNED = re.compile(r"===?\s*[\w.*+!-]+")
@@ -71,7 +72,7 @@ def is_workflow(rel: str) -> bool:
 
 def check_requirements(rel: str, text: str) -> list[Finding]:
     out = []
-    for i, line in enumerate(text.splitlines(), 1):
+    for i, line in enumerate(righe(text), 1):
         if _REQ_SKIP.match(line) or "@" in line or "://" in line:
             continue
         spec = line.split("#")[0].split(";")[0].strip()

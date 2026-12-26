@@ -29,6 +29,7 @@ from tcv.context import LOCKFILES, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, tr
+from tcv.letture import righe as righe_di
 
 MAX_ARCHIVI = 200
 MAX_PROGRAMMI_APP = 20       # programmi letti dentro un .apk o un .ipa
@@ -59,7 +60,7 @@ def _segreti(rel: str, nome: str, dati: bytes) -> list[Finding]:
     n = PurePosixPath(nome).name
     bare = n.startswith(".env") or PurePosixPath(n).suffix.lower() in _BARE_VALUES
     out, visti = [], set()
-    righe = dati.decode("utf-8", "replace").splitlines()
+    righe = righe_di(dati.decode("utf-8", "replace"))
     for riga, linea in enumerate(righe, 1):
         trovato = check_line(linea, bare, "\n".join(righe[riga:riga + RIGHE_DEL_CORPO])) if len(linea) <= MAX_LINE else None
         if trovato and trovato[0] not in visti:

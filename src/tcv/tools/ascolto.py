@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from tcv.letture import leggi_testo
+from tcv.letture import righe as righe_di
 
 _COMANDI = ("uvicorn", "gunicorn", "hypercorn")
 _SCRIPT = (".cmd", ".bat", ".ps1", ".sh", ".bash", ".zsh", ".json", ".toml", ".yml", ".yaml", ".ini", ".cfg",
@@ -204,7 +205,7 @@ class Ascolti:
 
     # ------------------------------------------------------------------ righe di comando
     def _avvii_testo(self, rel: str, testo: str) -> None:
-        righe = testo.splitlines()
+        righe = righe_di(testo)
         strutturato = rel.lower().endswith((".json", ".toml", ".yml", ".yaml"))
         for n, riga in enumerate(righe, 1):
             if not any(c in riga for c in _COMANDI):

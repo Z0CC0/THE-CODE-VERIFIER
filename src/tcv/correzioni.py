@@ -30,6 +30,7 @@ from tcv.context import ProjectContext, build_context
 from tcv.lingua import tr
 from tcv.runner import run, which
 from tcv.tools.supplychain import is_workflow
+from tcv.letture import righe as righe_di
 
 _USES = re.compile(r"^(?P<pre>\s*-?\s*uses:\s*['\"]?)(?P<ref>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s'\"]*)?)@"
                    r"(?P<tag>[^\s'\"#]+)(?P<post>['\"]?)(?P<rest>.*)$")
@@ -499,7 +500,7 @@ def _checkout_token(rel: str, righe: list[str], note: list[str]) -> list[Correzi
 
 def _righe(path: Path) -> list[str]:
     try:
-        return path.read_text(encoding="utf-8").splitlines()
+        return righe_di(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         return []
 
@@ -588,7 +589,7 @@ def diff(root: Path, correzioni: list[Correzione]) -> str:
     for file in sorted(nuovi):
         path = _nel_progetto(root, file)
         prima = _righe(path) if path else []
-        righe += difflib.unified_diff(prima, nuovi[file].splitlines(), f"a/{file}", f"b/{file}", lineterm="")
+        righe += difflib.unified_diff(prima, righe_di(nuovi[file]), f"a/{file}", f"b/{file}", lineterm="")
     for c in correzioni:
         if c.comando:
             dove = f" (in {c.cartella})" if c.cartella else ""
@@ -643,8 +644,8 @@ def da_testi(rel: str, prima: str, dopo: str, regola: str, motivo: str, sicura: 
     """Le correzioni che portano il testo `prima` del file `rel` a `dopo`, un pezzo cambiato per correzione (cosi'
     ognuna si vede e si sceglie da sola). Una riga aggiunta o tolta porta con se' la riga sopra (o sotto), perche'
     una correzione sostituisce sempre righe di oggi con altre righe."""
-    a = prima.replace("\r\n", "\n").splitlines()
-    b = dopo.replace("\r\n", "\n").splitlines()
+    a = righe_di(prima)
+    b = righe_di(dopo)
     pezzi: list[tuple[int, int, int, int]] = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if tag == "equal":
@@ -681,7 +682,7 @@ def testi_nuovi(root: Path, correzioni: list[Correzione]) -> dict[str, str]:
                 nuovo = intero.dopo.replace("\r\n", "\n")
                 out[file] = nuovo.replace("\n", "\r\n") if crlf else nuovo
             continue
-        righe = _con_le_correzioni(testo.splitlines(), [c for c in correzioni if c.file == file and not c.comando],
+        righe = _con_le_correzioni(righe_di(testo), [c for c in correzioni if c.file == file and not c.comando],
                                    crlf)
         nuovo = ("\r\n" if crlf else "\n").join(righe) + ("\r\n" if crlf else "\n") if testo.endswith(("\n", "\r")) \
             else ("\r\n" if crlf else "\n").join(righe)

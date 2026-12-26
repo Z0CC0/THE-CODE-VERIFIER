@@ -12,6 +12,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.lingua import M_, tr, unisci
 from tcv.models import Category, Finding, Severity, Status
+from tcv.letture import righe
 
 # Keyword found in a rule id -> Python modules that make the rule relevant.
 FRAMEWORK_MODULES: dict[str, tuple[str, ...]] = {
@@ -64,7 +65,7 @@ def _source_line(ctx: ProjectContext, f: Finding, piu: int = 0) -> str:
     if not f.path or not f.line:
         return ""
     try:
-        lines = (ctx.root / f.path).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = righe((ctx.root / f.path).read_text(encoding="utf-8", errors="replace"))
         return "\n".join(lines[f.line - 1:f.line + piu]) if 0 < f.line <= len(lines) else ""
     except OSError:
         return ""
@@ -211,7 +212,7 @@ def _window(ctx: ProjectContext, f: Finding, after: int = 4) -> list[str]:
     if not f.path or not f.line:
         return []
     try:
-        lines = (ctx.root / f.path).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = righe((ctx.root / f.path).read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return []
     return lines[f.line - 1:f.line + after]
@@ -219,7 +220,7 @@ def _window(ctx: ProjectContext, f: Finding, after: int = 4) -> list[str]:
 
 def _file_lines(ctx: ProjectContext, f: Finding) -> list[str]:
     try:
-        return (ctx.root / f.path).read_text(encoding="utf-8", errors="replace").splitlines() if f.path else []
+        return righe((ctx.root / f.path).read_text(encoding="utf-8", errors="replace")) if f.path else []
     except OSError:
         return []
 

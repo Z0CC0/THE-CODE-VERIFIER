@@ -26,6 +26,21 @@ DEFAULT_EXCLUDED_DIRS = {
     "tcv-report", "release",  # release: dove electron-builder e simili mettono i programmi costruiti
 }
 
+# I file che TCV stesso scrive nel progetto mentre lavora (stato, non configurazione: AGENTS.md, «Dove sta lo stato»).
+# Non sono codice del progetto: restano fuori dai file del progetto, dall'impronta della cache e dai file cambiati.
+# Senza, ogni scansione (che aggiunge una riga allo storico) cambierebbe l'impronta della successiva, che non
+# troverebbe mai niente in cache, e --changed li conterebbe fra le modifiche. `.tcv.toml` e' configurazione e resta:
+# cambiarlo cambia i risultati. `tcv-report/` e' gia' fra le cartelle escluse.
+STATO_OVUNQUE = frozenset({".tcv-history.jsonl", ".tcv-reviews.json"})  # nomi solo di TCV: in ogni cartella
+STATO_IN_CIMA = frozenset({"events.jsonl", "eventi.jsonl"})  # nomi comuni: solo nella cartella analizzata
+
+
+def di_stato(rel: str) -> bool:
+    """Il file (posix, relativo alla cartella analizzata) e' uno di quelli che TCV scrive mentre lavora."""
+    cartella, _, nome = rel.rpartition("/")
+    return nome in STATO_OVUNQUE or (not cartella and nome in STATO_IN_CIMA)
+
+
 LANGUAGE_BY_EXT = {
     ".py": "python", ".pyw": "python",
     ".rs": "rust",
@@ -161,7 +176,7 @@ class ProjectContext:
         return self.changed is None or any(p in self.changed for p in paths)
 
     def limit_to(self, changed: set[str], base: str) -> None:
-        self.changed = set(changed)
+        self.changed = {f for f in changed if not di_stato(f)}  # lo storico e gli altri file di TCV non sono modifiche
         self.changed_base = base
         self.changed_languages = {}
         for f in self.scan_files:
@@ -331,7 +346,7 @@ def _visita(ctx: ProjectContext, root: Path, patterns: list[str]):
                     continue
                 sotto.append((v.path, rel))
                 continue
-            if _excluded(rel, patterns):
+            if _excluded(rel, patterns) or di_stato(rel):
                 continue
             if v.is_symlink():
                 if not os.path.exists(v.path):

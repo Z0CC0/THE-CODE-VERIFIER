@@ -4,7 +4,7 @@
 // Nella vista esperta, sotto: controlla tutti, cosa fare adesso e la tabella dei progetti con punteggi e andamento.
 import { Tema } from "../tema.slint";
 import { Stato, StatoVerifica, StatoControlla } from "../stato.slint";
-import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Tendina, MenuBottone, CampoScritto, Parole, Detto, Appunti } from "../comuni.slint";
+import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Tendina, MenuBottone, CampoScritto, Parole, Detto, Appunti, Guasto } from "../comuni.slint";
 import { MenuRiepilogo } from "../report.slint";
 
 component Colonna inherits Etichetta {
@@ -87,6 +87,7 @@ export component VistaControlla inherits Rectangle {
                             scelta-cambiata(i) => {
                                 if i >= Stato.progetti.length {
                                     StatoControlla.cartella = "";
+                                    StatoControlla.errore-cartella = "";
                                     StatoControlla.chiede-cartella = true;
                                 } else {
                                     Stato.scegli(i);
@@ -110,7 +111,7 @@ export component VistaControlla inherits Rectangle {
                         secondario: true;
                         testo: StatoVerifica.fermando ? @tr("MI FERMO…") : @tr("FERMA");
                         spento: StatoVerifica.fermando;
-                        detto: @tr("Finisce il progetto in corso (niente resta a metà) e non comincia il successivo");
+                        detto: @tr("Ferma subito il controllo: il progetto in corso resta com'era prima e i successivi non cominciano");
                         premuto => { StatoVerifica.ferma(); }
                     }
                     if Stato.esperta && !StatoVerifica.in-corso: VerticalLayout {
@@ -137,7 +138,13 @@ export component VistaControlla inherits Rectangle {
                     }
                 }
 
-                if !root.c-e && !Stato.caricando: Text {
+                // TCV NON PARTE: cosa e' successo e cosa fare, non «nessun progetto»
+                if !root.c-e && Stato.guasto-fare != "": Guasto {
+                    frase: Stato.guasto;
+                    fare: Stato.guasto-fare;
+                    dettaglio: Stato.guasto-dettaglio;
+                }
+                if !root.c-e && !Stato.caricando && Stato.guasto-fare == "": Text {
                     text: @tr("Nessun progetto ancora. Apri la tendina qui sopra e scegli «Aggiungi una cartella…».");
                     color: Tema.testo-fioco;
                     font-size: 13px;
@@ -425,41 +432,70 @@ export component VistaControlla inherits Rectangle {
     }
 }
 
-/// SOPRA LA VISTA: la cartella da aggiungere (l'ultima voce della tendina).
+/// SOPRA LA VISTA: la cartella da aggiungere (l'ultima voce della tendina). Il campo ha la tastiera appena il
+/// dialogo si apre; Invio aggiunge, Esc chiude; un percorso sbagliato si legge dentro il dialogo, sopra il velo.
 export component SopraControlla inherits Rectangle {
     if StatoControlla.chiede-cartella: Rectangle {
         background: #00000099;
-        TouchArea { clicked => { StatoControlla.chiede-cartella = false; } }
-        Rectangle {
-            width: min(560px, parent.width - 48px);
-            height: dentro.preferred-height;
-            background: #000000;
-            border-width: 1px;
-            border-color: Tema.filo-scatola;
-            border-radius: Tema.raggio-g;
-            TouchArea { }
-            dentro := VerticalLayout {
-                padding-top: 20px;
-                padding-bottom: 20px;
-                padding-left: 22px;
-                padding-right: 22px;
-                spacing: 10px;
-                Text { text: @tr("Aggiungi una cartella"); color: Tema.bianco; font-size: 15px; font-weight: 800; }
-                Text {
-                    text: @tr("Il percorso di una cartella del computer, per esempio C:\\Progetti\\sito. Va bene anche github:proprietario/nome: TCV lo scarica al primo controllo.");
-                    color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap;
+        init => { campo.prendi-tastiera(); }
+        tasti := FocusScope {
+            key-pressed(tasto) => {
+                if tasto.text == Key.Escape {
+                    StatoControlla.chiede-cartella = false;
+                    return accept;
                 }
-                CampoScritto {
-                    testo <=> StatoControlla.cartella;
-                    segnaposto: "C:\\Progetti\\sito";
-                    inviato(t) => { StatoControlla.aggiungi(); }
+                if tasto.text == Key.Return {
+                    if StatoControlla.cartella != "" && !StatoControlla.aggiungendo { StatoControlla.aggiungi(); }
+                    return accept;
                 }
-                Rectangle { height: 6px; }
-                HorizontalLayout {
-                    alignment: end;
+                return reject;
+            }
+            TouchArea { clicked => { StatoControlla.chiede-cartella = false; } }
+            Rectangle {
+                width: min(560px, parent.width - 48px);
+                height: dentro.preferred-height;
+                background: #000000;
+                border-width: 1px;
+                border-color: Tema.filo-scatola;
+                border-radius: Tema.raggio-g;
+                // un clic sul fondo del dialogo rida' la tastiera al dialogo (Esc e Invio), non la lascia ai campi dietro
+                TouchArea { clicked => { tasti.focus(); } }
+                dentro := VerticalLayout {
+                    padding-top: 20px;
+                    padding-bottom: 20px;
+                    padding-left: 22px;
+                    padding-right: 22px;
                     spacing: 10px;
-                    Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { StatoControlla.chiede-cartella = false; } }
-                    Bottone { testo: @tr("AGGIUNGI"); spento: StatoControlla.cartella == ""; premuto => { StatoControlla.aggiungi(); } }
+                    Text { text: @tr("Aggiungi una cartella"); color: Tema.bianco; font-size: 15px; font-weight: 800; }
+                    Text {
+                        text: @tr("Il percorso di una cartella del computer, per esempio C:\\Progetti\\sito. Va bene anche github:proprietario/nome: TCV lo scarica al primo controllo.");
+                        color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap;
+                    }
+                    campo := CampoScritto {
+                        testo <=> StatoControlla.cartella;
+                        segnaposto: "C:\\Progetti\\sito";
+                        inviato(t) => { if !StatoControlla.aggiungendo { StatoControlla.aggiungi(); } }
+                        cambiato(t) => { StatoControlla.errore-cartella = ""; }
+                    }
+                    if StatoControlla.errore-cartella != "": Text {
+                        text: StatoControlla.errore-cartella;
+                        color: Tema.rosso-errore;
+                        font-family: Tema.mono;
+                        font-size: 12px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 6px; }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 10px;
+                        Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { StatoControlla.chiede-cartella = false; } }
+                        Bottone {
+                            testo: StatoControlla.aggiungendo ? @tr("AGGIUNGO…") : @tr("AGGIUNGI");
+                            spento: StatoControlla.cartella == "" || StatoControlla.aggiungendo;
+                            premuto => { StatoControlla.aggiungi(); }
+                        }
+                    }
                 }
             }
         }

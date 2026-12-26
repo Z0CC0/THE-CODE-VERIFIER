@@ -173,7 +173,7 @@ export component VistaPrompt inherits Rectangle {
                     VerticalLayout { alignment: center; Bottone {
                         testo: StatoPrompt.copiato ? @tr("✓ COPIATO") : @tr("COPIA");
                         acceso: StatoPrompt.copiato;
-                        spento: StatoPrompt.testo == "";
+                        spento: StatoPrompt.testo == "" || StatoPrompt.vecchio;
                         detto: @tr("Mette tutto il messaggio negli appunti: in Claude Code si incolla con Ctrl+V");
                         premuto => {
                             area.copia();

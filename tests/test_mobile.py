@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from tcv.models import Category, Severity, ToolState
 from tcv.tools import mobile
 
@@ -23,14 +25,35 @@ def test_swiftlint_config_has_only_defect_rules(tmp_path):
     assert '  - "vendor"' in testo and '  - "Pods"' in testo
 
 
-def test_swiftlint_on_windows_needs_the_swift_toolchain(monkeypatch):
+def test_swiftlint_on_windows_runs_without_the_swift_toolchain(monkeypatch, tmp_path):
+    """Lo zip ufficiale per Windows ha solo swiftlint.exe: senza sourcekitdInProc.dll parte con
+    --disable-sourcekit (le regole di TCV non usano SourceKit); con la toolchain si lancia come prima."""
+    from tcv.config import Config
+    from tcv.context import build_context
+    from tcv.runner import ProcResult
+    from tcv.tools.base import ToolFailure
+
+    (tmp_path / "a.swift").write_text("let b = a as! Int\n", encoding="utf-8")
     monkeypatch.setattr(mobile, "current_os", lambda: "windows")
     monkeypatch.setattr(mobile.SwiftLint, "executable", lambda self: "C:/x/swiftlint.exe")
     monkeypatch.setattr(mobile.shutil, "which", lambda name: None)
-    state, hint = mobile.SwiftLint().availability()
-    assert state is ToolState.MISSING and "toolchain di Swift" in hint
-    monkeypatch.setattr(mobile.shutil, "which", lambda name: "C:/Swift/bin/sourcekitdInProc.dll")
+    monkeypatch.setattr("tcv.tools.base.which", lambda *n: None)
     assert mobile.SwiftLint().availability()[0] is ToolState.OK
+    chiamate = []
+    risposta = ProcResult(2, json.dumps([{"file": str(tmp_path / "a.swift"), "line": 1, "rule_id": "force_cast",
+                                          "severity": "Error", "reason": "Force casts should be avoided"}]), "", False)
+    monkeypatch.setattr(mobile, "run", lambda cmd, **kw: chiamate.append(cmd) or risposta)
+    ctx = build_context(tmp_path)
+    findings, _ = mobile.SwiftLint().scan("C:/x/swiftlint.exe", ctx, Config(), tmp_path)
+    assert [f.rule_id for f in findings] == ["force_cast"] and chiamate[-1][-1] == "--disable-sourcekit"
+    monkeypatch.setattr(mobile, "run", lambda cmd, **kw: chiamate.append(cmd) or ProcResult(
+        132, "", "library_wrapper.swift:63: Fatal error: Loading sourcekitdInProc.dll failed.", False))
+    with pytest.raises(ToolFailure, match="tcv setup --only swiftlint"):
+        mobile.SwiftLint().scan("C:/x/swiftlint.exe", ctx, Config(), tmp_path)
+    monkeypatch.setattr(mobile.shutil, "which", lambda name: "C:/Swift/bin/sourcekitdInProc.dll")
+    monkeypatch.setattr(mobile, "run", lambda cmd, **kw: chiamate.append(cmd) or risposta)
+    mobile.SwiftLint().scan("C:/x/swiftlint.exe", ctx, Config(), tmp_path)
+    assert "--disable-sourcekit" not in chiamate[-1]
 
 
 def test_parse_detekt_keeps_only_defects(ctx):

@@ -111,6 +111,13 @@ _SICUREZZA = {"PSAvoidUsingInvokeExpression", "PSAvoidUsingPlainTextForPassword"
               "PSUsePSCredentialType", "PSAvoidUsingBrokenHashAlgorithms"}
 _GRAVITA = {"error": Severity.MEDIUM, "parseerror": Severity.MEDIUM, "warning": Severity.LOW,
             "information": Severity.INFO}
+# Regole vere ma di stile: il risultato resta nel report come informazione (categoria qualita'), con il motivo.
+# PSAvoidGlobalVars: $global: serve spesso apposta, per una cache o uno stato condiviso fra script caricati con
+# il dot-sourcing (. .\comune.ps1); conta solo se due script usano lo stesso nome per cose diverse.
+_DI_STILE = {
+    "PSAvoidGlobalVars": M_("variabile globale ($global:): di solito voluta, per una cache o uno stato condiviso fra "
+                            "script caricati con il dot-sourcing; e' una scelta di stile, non un difetto"),
+}
 
 
 def parse_pssa(testo: str, ctx: ProjectContext) -> list[Finding]:
@@ -127,10 +134,15 @@ def parse_pssa(testo: str, ctx: ProjectContext) -> list[Finding]:
         regola = str(d.get("RuleName") or "?")
         sev = d.get("Severity")
         sev = {0: "information", 1: "warning", 2: "error", 3: "parseerror"}.get(sev, str(sev)) if sev is not None else ""
-        out.append(Finding(tool="psscriptanalyzer", rule_id=regola, message=str(d.get("Message") or regola),
-                           severity=_GRAVITA.get(str(sev).lower(), Severity.LOW),
-                           category=Category.SECURITY if regola in _SICUREZZA else Category.BUG,
-                           path=ctx.rel(str(d.get("ScriptPath") or "")), line=d.get("Line")))
+        f = Finding(tool="psscriptanalyzer", rule_id=regola, message=str(d.get("Message") or regola),
+                    severity=_GRAVITA.get(str(sev).lower(), Severity.LOW),
+                    category=Category.SECURITY if regola in _SICUREZZA else Category.BUG,
+                    path=ctx.rel(str(d.get("ScriptPath") or "")), line=d.get("Line"))
+        if regola in _DI_STILE:
+            f.category = Category.QUALITY
+            if f.severity is not Severity.INFO:
+                f.downgrade(_DI_STILE[regola], steps=f.severity.rank - Severity.INFO.rank)
+        out.append(f)
     return out
 
 

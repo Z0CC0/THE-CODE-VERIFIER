@@ -162,9 +162,10 @@ def _motivi_versione(info: dict, motivi_no: list[str], motivi: list[str]) -> int
                          "indice conosce puo' essere un errore di battitura), oppure deps.dev non e' raggiungibile"))
     eta = _giorni(info.get("published"))
     if eta is not None and eta < GIORNI_RECENTE:
-        motivi.append(tr("versione uscita {eta} giorni fa: i pacchetti compromessi di solito vengono scoperti nei primi "
-                         "giorni, meglio aspettare almeno {giorni} giorni o usare la versione precedente", eta=eta,
-                         giorni=GIORNI_RECENTE))
+        uscita = (tr("versione uscita meno di un giorno fa") if eta <= 0 else tr("versione uscita 1 giorno fa")
+                  if eta == 1 else tr("versione uscita {eta} giorni fa", eta=eta))
+        motivi.append(tr("{uscita}: i pacchetti compromessi di solito vengono scoperti nei primi giorni, meglio aspettare "
+                         "almeno {giorni} giorni o usare la versione precedente", uscita=uscita, giorni=GIORNI_RECENTE))
     if info.get("status") == "quarantined":
         motivi_no.append(tr("PyPI ha messo il progetto in quarantena (sospetto malware)"))
     elif info.get("status") in ("archived", "deprecated") or info.get("deprecated"):
@@ -204,7 +205,10 @@ def testo(r: dict) -> str:
     parole = {"no": tr("NON installare"), "attenzione": tr("da valutare"), "ok": tr("nessun problema trovato")}
     righe = [f"{r['ecosistema']}:{r['pacchetto']}@{r['versione']}: {parole[r['verdetto']]}"]
     righe += [f"- {m}" for m in r["motivi"]]
-    dati = [x for x in (tr("uscita {giorni} giorni fa", giorni=r["eta_giorni"]) if r["eta_giorni"] is not None else "",
+    eta = r["eta_giorni"]
+    uscita = ("" if eta is None else tr("uscita meno di un giorno fa") if eta <= 0 else tr("uscita 1 giorno fa")
+              if eta == 1 else tr("uscita {giorni} giorni fa", giorni=eta))
+    dati = [x for x in (uscita,
                         f"Scorecard {r['scorecard']}/10" if r["scorecard"] is not None else "",
                         f"repository {r['repository']}" if r["repository"] else "") if x]
     if dati:

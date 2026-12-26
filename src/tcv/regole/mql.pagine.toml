@@ -11,6 +11,9 @@ perche = """
 Il broker puo' rifiutare l'ordine: il prezzo e' cambiato, il margine non basta, il mercato e' chiuso. Se
 l'esito non si guarda, l'EA va avanti convinto di aver aperto o chiuso la posizione: per esempio crede di
 aver messo lo stop loss e invece la posizione e' rimasta senza protezione.
+Per le modifiche (OrderModify, PositionModify) la gravita' e' low: se il broker le rifiuta l'ordine resta
+com'era, e un trailing di solito riprova al tick dopo. Una posizione aperta senza stop loss, che la modifica
+doveva proteggere, la segnala gia' mql-senza-stop-loss.
 """
 correggi = """
 Mettere la chiamata dentro un if e, se fallisce, scrivere nel registro il codice d'errore
@@ -27,6 +30,9 @@ perche_en = """
 The broker can reject the order: the price has moved, the margin is not enough, the market is closed. If the result
 is not checked, the EA carries on convinced it opened or closed the position: for example it believes it set the
 stop loss while the position has actually been left unprotected.
+For changes (OrderModify, PositionModify) the severity is low: if the broker rejects them the order stays as it
+was, and a trailing stop usually retries on the next tick. A position opened without a stop loss, which the change
+was meant to protect, is already reported by mql-senza-stop-loss.
 """
 correggi_en = """
 Put the call inside an if and, if it fails, write the error code to the log (trade.ResultRetcode() in MQL5,

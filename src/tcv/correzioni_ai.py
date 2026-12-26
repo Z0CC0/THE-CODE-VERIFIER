@@ -1,4 +1,4 @@
-"""Correzioni scritte da Claude e provate prima di proporle (`tcv fix --ai`, `correzioni.proponi_ai`).
+"""Correzioni scritte da Claude e provate prima di proporle (`tcv fix --ai`, `fixes.propose_ai`).
 
 Per i problemi confermati (verdetto confirmed) o gravi (critical, high) Claude scrive la correzione piu' piccola;
 TCV la prova in una copia provvisoria del progetto, mai nella cartella vera:
@@ -8,12 +8,12 @@ TCV la prova in una copia provvisoria del progetto, mai nella cartella vera:
 3. riverifica il file con gli strumenti che avevano segnalato i problemi e con quelli di base (segreti,
    percorsi dei dati, logica; bandit e ruff per Python, eslint e tsc per JS/TS se ci sono): il problema deve
    sparire e non ne devono comparire altri;
-4. se richiesto (`collaudi=true` o `[tests] enabled = true`) e solo per un progetto fidato, lancia i collaudi del
+4. se richiesto (`tests=true` o `[tests] enabled = true`) e solo per un progetto fidato, lancia i collaudi del
    progetto nella copia, prima e dopo: nessun collaudo che passava prima deve fallire dopo (quelli che fallivano
    gia' non contano; con pytest si confrontano uno per uno).
 Se la prova fallisce, il motivo torna al modello nella stessa conversazione e si riprova (fino a 3 tentativi in
 tutto, `tentativi`). Solo cio' che passa viene proposto, come diff, e si ricorda in
-`tcv-report/correzioni-ai.json`; si applica dopo conferma (`correzioni.applica_ai`, `tcv fix --ai`), e solo se il
+`tcv-report/correzioni-ai.json`; si applica dopo conferma (`fixes.apply_ai`, `tcv fix --ai`), e solo se il
 file non e' cambiato nel frattempo.
 
 Ad Anthropic va il codice dei file da correggere (righe con segreti oscurate); i problemi sui segreti e sulle
@@ -337,7 +337,7 @@ class Prova:
         if untrusted:
             self.nota_collaudi = tr("non lanciati: progetto non fidato")
         elif not (collaudi or self.cfg.tests_enabled):
-            self.nota_collaudi = tr("non lanciati (collaudi=true o [tests] enabled = true per lanciarli)")
+            self.nota_collaudi = tr("non lanciati (tests=true o [tests] enabled = true per lanciarli)")
         else:
             self.comando_collaudi = self._comando()
             if self.comando_collaudi is None:
@@ -964,7 +964,7 @@ def testi_nuovi(root: Path, proposte: list[dict]) -> tuple[dict[str, str], list[
             note.append(tr("{file}: non si legge", file=p["file"]))
             continue
         if _sha(testo) != p.get("sha_prima"):
-            note.append(tr("{file}: cambiato dopo la prova, correzione saltata (rilanciare correzioni.proponi_ai)",
+            note.append(tr("{file}: cambiato dopo la prova, correzione saltata (rilanciare fixes.propose_ai)",
                            file=p["file"]))
             continue
         try:

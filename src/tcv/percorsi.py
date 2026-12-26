@@ -8,7 +8,7 @@ quello in cui fa danno. Qui la si trasforma in una frase in italiano semplice, s
     alla riga 12, passa a esegui() in src/db.py alla riga 30 e finisce nel testo di una query SQL
     alla riga 41.
 
-La frase e' pensata per le note del risultato (report, revisione, `risultati.read`).
+La frase e' pensata per le note del risultato (report, revisione, `findings.read`).
 """
 
 from __future__ import annotations

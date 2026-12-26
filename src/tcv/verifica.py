@@ -33,7 +33,7 @@ class Esito:
     result: "ScanResult | None" = None
     mancanti: list[str] = field(default_factory=list)      # utili e non installati
     installati: dict[str, str] = field(default_factory=dict)  # strumento -> esito dell'installazione
-    revisione: str | None = None                           # testo del comando verdetti.automatici
+    revisione: str | None = None                           # testo del comando verdicts.auto
     report: list[Path] = field(default_factory=list)
 
 
@@ -89,14 +89,14 @@ def verifica(root: Path, *, installa_mancanti: bool = False, conferma: Callable[
 
 
 def _claude(root: Path, result, limite: int) -> str:
-    """verdetti.automatici sul report appena scritto, poi i verdetti entrano nel risultato."""
+    """verdicts.auto sul report appena scritto, poi i verdetti entrano nel risultato."""
     from tcv.comandi import CommandError, carica, commit, esegui
     from tcv.review import apply_reviews, load_reviews
     from tcv.scoring import by_priority, compute
 
     ctx = carica(root)
     try:
-        res = esegui(ctx, "verdetti.automatici", {"limite": limite})
+        res = esegui(ctx, "verdicts.auto", {"limite": limite})
     except CommandError as exc:
         return tr("revisione con Claude non fatta: {errore}", errore=str(exc).split(": ", 1)[-1])
     commit(ctx)

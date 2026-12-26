@@ -19,7 +19,7 @@
   "Scadenze per gravita' (SLA): {fuori} problemi di sicurezza oltre la scadenza, {sette} scadono entro 7 giorni.": "Deadlines by severity (SLA): {fuori} security problems past the deadline, {sette} due within 7 days.",
   "Cosa fare per primo": "What to do first",
   "I {n} problemi piu' urgenti (in ordine di priorita'):": "The {n} most urgent problems (in order of priority):",
-  "Prossimi passi: «tcv risultati.spiega risultato=<id>» spiega un risultato a parole semplici; «tcv prompt.build activity=fix» prepara il testo da dare a Claude Code per correggere i problemi gravi; «tcv prompt.list» elenca le altre attivita'.": "Next steps: «tcv risultati.spiega risultato=<id>» explains a finding in plain words; «tcv prompt.build activity=fix» prepares the text to give Claude Code to fix the serious problems; «tcv prompt.list» lists the other activities.",
+  "Prossimi passi: «tcv risultati.spiega risultato=<id>» spiega un risultato a parole semplici; «tcv prompt.build activity=fix» prepara il testo da dare a Claude Code per correggere i problemi gravi; «tcv prompt.list» elenca le altre attivita'.": "Next steps: «tcv findings.explain risultato=<id>» explains a finding in plain words; «tcv prompt.build activity=fix» prepares the text to give Claude Code to fix the serious problems; «tcv prompt.list» lists the other activities.",
   "{testa}: {n} avvisi, aggiornare a {obiettivo} ne chiude {chiusi} ({senza} senza versione corretta)": "{testa}: {n} advisories, updating to {obiettivo} closes {chiusi} ({senza} without a fixed version)",
   "{testa}: {n} avvisi, nessuna versione corretta pubblicata": "{testa}: {n} advisories, no fixed version published",
   "(cambia la versione principale: da provare)": "(changes the major version: to be tested)",

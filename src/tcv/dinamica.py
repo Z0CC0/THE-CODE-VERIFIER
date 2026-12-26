@@ -2,7 +2,7 @@
 prova delle API dallo schema OpenAPI con Schemathesis.
 
 Non fanno parte di una scansione normale: si lanciano con un comando apposta (`tcv dast`, `tcv fuzz`, `tcv api`,
-`scansioni.dast`, `scansioni.fuzz`, `scansioni.api`) e i loro risultati entrano nel report gia' scritto, al posto
+`scans.dast`, `scans.fuzz`, `scans.api`) e i loro risultati entrano nel report gia' scritto, al posto
 di quelli della volta prima dello stesso tipo (gli altri restano).
 
 - ZAP baseline (passiva): l'immagine Docker ufficiale di ZAP visita l'indirizzo dato dalla persona e guarda le
@@ -353,7 +353,7 @@ def controlla_api(schema: str, indirizzo: str | None, esempi: int, minuti: int, 
             host = urlsplit(controlla_indirizzo(u)).hostname
             if host not in _LOCALI and not remoto:
                 raise ErroreDinamica(tr("{host} non e' questo computer: le richieste di prova possono scrivere o "
-                                        "cancellare dati; per un'API in prova altrove serve remoto=true", host=host))
+                                        "cancellare dati; per un'API in prova altrove serve remote=true", host=host))
     return schema
 
 

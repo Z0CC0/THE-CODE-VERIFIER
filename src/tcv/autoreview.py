@@ -1,4 +1,4 @@
-"""Revisione automatica con Claude: `tcv review auto` e il comando `verdetti.automatici`.
+"""Revisione automatica con Claude: `tcv review auto` e il comando `verdicts.auto`.
 
 Per ogni file con risultati da rivedere manda a Claude i risultati e il codice
 del file (con i numeri di riga) e riceve un verdetto per risultato:
@@ -627,7 +627,7 @@ def verdetti_dalla_risposta(messaggio, risultati: list[dict]) -> list[dict]:
 def storia_regole(verdetti: list[dict], condivisi: dict | None = None) -> dict:
     """(strumento, regola) -> {"false_positive", "confirmed", "uncertain", "condivisi", "esempi"}: i verdetti
     gia' dati alla stessa regola in questo progetto (il nome del verdetto comincia con strumento/regola) e i
-    falsi positivi imparati dagli altri progetti (verdetti.condivisi)."""
+    falsi positivi imparati dagli altri progetti (verdicts.shared)."""
     out: dict = {}
 
     def voce(chiave):
@@ -802,11 +802,11 @@ def aspetta_batch(stato: dict, minuti: int, client=None) -> tuple[str, Esito | N
 
 def triage(dati: Path, **parametri) -> dict:
     """La revisione economica dei risultati nuovi dopo una verifica (per la verifica pianificata): comando
-    `verdetti.triage` sul progetto `dati`, salvato su disco. `parametri` come quelli del comando (batch,
+    `verdicts.triage` sul progetto `dati`, salvato su disco. `parametri` come quelli del comando (batch,
     attendi, gravita, limite, modello, sforzo, stima). Restituisce {"text", "ids", "data"}."""
     from tcv.comandi import carica, commit, esegui as esegui_comando
 
     ctx = carica(Path(dati))
-    res = esegui_comando(ctx, "verdetti.triage", parametri)
+    res = esegui_comando(ctx, "verdicts.triage", parametri)
     commit(ctx)
     return res

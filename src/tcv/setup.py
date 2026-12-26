@@ -456,7 +456,7 @@ def _impronta_detta(tool: str, esito_impronta: str) -> str:
         return tr("impronta registrata: e' l'eseguibile pubblicato nella release (impronta di GitHub)")
     if esito_impronta == "dal file installato":
         return tr("impronta registrata dal file installato (la release ha solo quella dell'archivio; per confrontarlo "
-                  "va riscaricato: tcv strumenti.scarica strumenti={strumento})", strumento=tool)
+                  "va riscaricato: tcv tools.download tools={strumento})", strumento=tool)
     return tr("impronta non registrata: l'eseguibile non e' quello della release")
 
 

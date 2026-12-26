@@ -10,8 +10,8 @@ I quattro gruppi (`secchio`), presi dalla categoria e dallo strumento di ogni ri
 - bugs: tutto il resto, cioe' i probabili difetti (Errori nel codice).
 Si contano i risultati attivi che contano nel punteggio (tcv.esporta.contano: non nei collaudi, negli esempi o nel
 codice morto, salvo segreti e librerie), di gravita' almeno low e senza un verdetto «falso positivo» in vigore: quelli
-di livello info (indizi, usi da guardare, stile) restano nel report e in risultati.list, ma non nei quattro numeri.
-Gravi = critical o high. Lo stesso conto lo fa `risultati.list counted=true bucket=...`, cosi' i numeri della finestra
+di livello info (indizi, usi da guardare, stile) restano nel report e in findings.list, ma non nei quattro numeri.
+Gravi = critical o high. Lo stesso conto lo fa `findings.list counted=true bucket=...`, cosi' i numeri della finestra
 tornano.
 """
 
@@ -173,5 +173,5 @@ def testo(d: dict) -> str:
             " " + tr("(e un altro posto)") if x.get("places", 1) == 2 else "")
         righe.append(f"{i}. [{x['severity']}] {x['title']} — {x['where']}{altri} (id {x['id'][:8]})")
     if d["fixable"]:
-        righe.append(tr("TCV ne sistema {n} da solo: tcv correzioni.list", n=d["fixable"]))
+        righe.append(tr("TCV ne sistema {n} da solo: tcv fixes.list", n=d["fixable"]))
     return "\n".join(righe)

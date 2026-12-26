@@ -543,7 +543,7 @@ def registra_impronte(solo: list[str] | None = None, scrivi: bool = True) -> dic
       e' quella della release, controllata allo scaricamento e scritta nel manifesto, e il file e' ancora quello;
     - "dal file installato": la release pubblica solo l'impronta dell'archivio (zip, tar.gz, msi, nupkg), che
       senza riscaricarlo non dice niente sul file estratto: si registra il file com'e' (da qui in poi ogni
-      modifica si vede; per confrontarlo con la release lo si riscarica, `strumenti.scarica`);
+      modifica si vede; per confrontarlo con la release lo si riscarica, `tools.download`);
     - "diverso dalla release": l'eseguibile non e' quello pubblicato: niente impronta, va riscaricato.
     Con `scrivi=False` (--dry-run) dice solo cosa farebbe."""
     presenti = installed()

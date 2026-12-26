@@ -258,7 +258,7 @@ def _passo_segreto(passo, segrete: dict[str, set[int]]) -> bool:
 def copri_voce(f: dict, segrete: dict[str, set[int]]) -> dict:
     """Una voce di report.json con le righe dei segreti (vedi righe_segrete) coperte nell'estratto e nei passi del
     percorso dei dati, anche nella traduzione: per i report scritti prima che TCV lo facesse, e per chi legge i
-    risultati senza passare dal report (risultati.read, risultati.spiega, il prompt per Claude)."""
+    risultati senza passare dal report (findings.read, findings.explain, il prompt per Claude)."""
     if not segrete:
         return f
     nuovo = dict(f)

@@ -42,7 +42,7 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         titolo: @tr("Vista esperta");
                         spiega: @tr("Per chi programma: regole e strumenti, filtri e verdetti nei Problemi, la tabella di tutti i progetti, le scelte del controllo. Spenta non si perde niente: è solo nascosto.");
-                        Leva { accesa: Stato.esperta; cambiata(v) => { Stato.cambia-esperta(v); } }
+                        Leva { accesa: Stato.esperta; spenta: StatoImpostazioni.lavora; cambiata(v) => { Stato.cambia-esperta(v); } }
                     }
                 } }
 
@@ -56,6 +56,7 @@ export component VistaImpostazioni inherits Rectangle {
                         Segmenti {
                             voci: ["critical", "high", "medium", "low", "info", "none"];
                             scelta: StatoImpostazioni.soglia;
+                            spento: StatoImpostazioni.lavora;
                             scelta-cambiata(i) => {
                                 StatoImpostazioni.cambia("fail_on", i == 0 ? "critical" : i == 1 ? "high" : i == 2 ? "medium" : i == 3 ? "low" : i == 4 ? "info" : "none");
                             }
@@ -64,23 +65,23 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         titolo: @tr("Solo i problemi nuovi");
                         spiega: @tr("Con un confronto, la soglia guarda solo ciò che è nuovo rispetto alla volta prima.");
-                        Leva { accesa: StatoImpostazioni.solo-nuovi; cambiata(v) => { StatoImpostazioni.cambia("only_new", v ? "true" : "false"); } }
+                        Leva { accesa: StatoImpostazioni.solo-nuovi; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("only_new", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Riusa i risultati");
                         spiega: @tr("Se nessun file è cambiato, la verifica riusa i risultati della volta prima (cache).");
-                        Leva { accesa: StatoImpostazioni.cache; cambiata(v) => { StatoImpostazioni.cambia("cache", v ? "true" : "false"); } }
+                        Leva { accesa: StatoImpostazioni.cache; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("cache", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Chiedi a PyPI e npm");
                         spiega: @tr("Controlla le dipendenze anche in rete: pacchetti nuovi, deprecati, abbandonati.");
-                        Leva { accesa: StatoImpostazioni.online; cambiata(v) => { StatoImpostazioni.cambia("online_dependencies", v ? "true" : "false"); } }
+                        Leva { accesa: StatoImpostazioni.online; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("online_dependencies", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Esegui i test del progetto");
                         spiega: @tr("I test eseguono il codice del progetto: accenderlo solo per i progetti di cui ti fidi.");
                         colore-spiega: StatoImpostazioni.test ? Tema.giallo : Tema.testo-fioco;
-                        Leva { accesa: StatoImpostazioni.test; cambiata(v) => { StatoImpostazioni.cambia("tests", v ? "true" : "false"); } }
+                        Leva { accesa: StatoImpostazioni.test; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("tests", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Tempo massimo per strumento");
@@ -105,7 +106,7 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         titolo: @tr("Hook Git");
                         spiega: StatoImpostazioni.git ? @tr("Blocca i commit con nuovi problemi di sicurezza gravi (high o più). Saltarlo una volta: git commit --no-verify.") : @tr("Il progetto non è un repository Git.");
-                        Leva { accesa: StatoImpostazioni.hook; spenta: !StatoImpostazioni.git; cambiata(v) => { StatoImpostazioni.hook-cambia(v); } }
+                        Leva { accesa: StatoImpostazioni.hook; spenta: !StatoImpostazioni.git || StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.hook-cambia(v); } }
                     }
                     if StatoImpostazioni.avvisi != "": Riga { spiega: StatoImpostazioni.avvisi; colore-spiega: Tema.giallo; }
                     Riga { spiega: StatoImpostazioni.file; colore-spiega: Tema.testo-spento; }
@@ -130,7 +131,7 @@ export component VistaImpostazioni inherits Rectangle {
                                 segnaposto: "github:Z0CC0/THE-QUANT";
                                 inviato(t) => { StatoImpostazioni.aggiungi(); }
                             }
-                            Bottone { testo: @tr("AGGIUNGI"); premuto => { StatoImpostazioni.aggiungi(); } }
+                            Bottone { testo: @tr("AGGIUNGI"); spento: StatoImpostazioni.lavora; premuto => { StatoImpostazioni.aggiungi(); } }
                         }
                     }
                     for p[i] in Stato.progetti: Riga {
@@ -139,6 +140,7 @@ export component VistaImpostazioni inherits Rectangle {
                         Bottone {
                             testo: @tr("TOGLI");
                             secondario: true;
+                            spento: StatoImpostazioni.lavora;
                             detto: @tr("Lo toglie dall'elenco: i suoi file e i report restano");
                             premuto => { StatoImpostazioni.da-togliere = i; }
                         }

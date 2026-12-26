@@ -78,6 +78,8 @@ export component Bottone inherits Rectangle {
     in property <string> detto;
     callback premuto();
     property <bool> pieno: !self.secondario || self.acceso;
+    accessible-role: button;
+    accessible-label: self.testo;
     height: self.grande ? 44px : 34px;
     width: scritta.preferred-width + (self.grande ? 56px : 36px);
     border-radius: Tema.raggio-p;
@@ -318,8 +320,12 @@ export component Tendina inherits Rectangle {
     in property <bool> spenta;
     in property <length> alta: 38px;
     callback scelta-cambiata(int);
-    property <bool> aperta;
+    // aperta finche' il menu e' aperto davvero: si chiude anche con un clic fuori o con Esc, non solo con una voce
+    property <bool> aperta: menu.is-open;
     property <length> riga-alta: 34px;
+    accessible-role: combobox;
+    accessible-expandable: true;
+    accessible-expanded: self.aperta;
     height: self.alta;
     min-width: 60px;
     border-width: 1px;
@@ -359,10 +365,7 @@ export component Tendina inherits Rectangle {
     }
     tocco := TouchArea {
         enabled: !root.spenta;
-        clicked => {
-            root.aperta = true;
-            menu.show();
-        }
+        clicked => { menu.show(); }
     }
     menu := PopupWindow {
         property <length> alto: min(360px, root.opzioni.length * root.riga-alta + 18px);
@@ -409,7 +412,6 @@ export component Tendina inherits Rectangle {
                         voce := TouchArea {
                             clicked => {
                                 menu.close();
-                                root.aperta = false;
                                 if i != root.scelta { root.scelta-cambiata(i); }
                             }
                         }
@@ -445,6 +447,7 @@ export component CampoScritto inherits Rectangle {
     in property <bool> mono: true;
     callback inviato(string);
     callback cambiato(string);
+    public function prendi-tastiera() { campo.focus(); }
     height: self.alto;
     border-width: 1px;
     border-color: campo.has-focus ? Tema.filo : #ffffffa6;
@@ -586,6 +589,9 @@ export component Avanzamento inherits Rectangle {
 }
 
 /// LA DOMANDA prima di un comando: titolo, spiegazione, ANNULLA e il bottone rosso che fa.
+/// `tasti` contiene il velo e la scatola: ha la tastiera appena la domanda compare e la tiene qualunque clic si
+/// faccia (i clic vanno prima al velo e ai bottoni), quindi Esc annulla e Invio fa sempre; Tab non la porta
+/// fuori, sui campi dietro il velo.
 export component Conferma inherits Rectangle {
     in property <string> titolo;
     in property <string> testo;
@@ -593,7 +599,7 @@ export component Conferma inherits Rectangle {
     callback fatto();
     callback annullato();
     background: #00000099;
-    TouchArea { clicked => { root.annullato(); } }
+    init => { tasti.focus(); }
     tasti := FocusScope {
         key-pressed(tasto) => {
             if tasto.text == Key.Escape {
@@ -604,33 +610,60 @@ export component Conferma inherits Rectangle {
                 root.fatto();
                 return accept;
             }
+            if tasto.text == Key.Tab || tasto.text == Key.Backtab {
+                return accept;
+            }
             return reject;
         }
-    }
-    init => { tasti.focus(); }
-    Rectangle {
-        width: min(480px, parent.width - 48px);
-        height: dentro.preferred-height;
-        background: #000000;
-        border-width: 1px;
-        border-color: Tema.filo-scatola;
-        border-radius: Tema.raggio-g;
-        TouchArea { }
-        dentro := VerticalLayout {
-            padding-top: 20px;
-            padding-bottom: 20px;
-            padding-left: 22px;
-            padding-right: 22px;
-            spacing: 10px;
-            Text { text: root.titolo; color: Tema.bianco; font-size: 15px; font-weight: 800; wrap: word-wrap; }
-            Text { text: root.testo; color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap; }
-            Rectangle { height: 6px; }
-            HorizontalLayout {
-                alignment: end;
+        TouchArea { clicked => { root.annullato(); } }
+        Rectangle {
+            width: min(480px, parent.width - 48px);
+            height: dentro.preferred-height;
+            background: #000000;
+            border-width: 1px;
+            border-color: Tema.filo-scatola;
+            border-radius: Tema.raggio-g;
+            TouchArea { }
+            dentro := VerticalLayout {
+                padding-top: 20px;
+                padding-bottom: 20px;
+                padding-left: 22px;
+                padding-right: 22px;
                 spacing: 10px;
-                Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { root.annullato(); } }
-                Bottone { testo: root.si; premuto => { root.fatto(); } }
+                Text { text: root.titolo; color: Tema.bianco; font-size: 15px; font-weight: 800; wrap: word-wrap; }
+                Text { text: root.testo; color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap; }
+                Rectangle { height: 6px; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { root.annullato(); } }
+                    Bottone { testo: root.si; premuto => { root.fatto(); } }
+                }
             }
+        }
+    }
+}
+
+/// TCV NON PARTE: cosa e' successo, cosa fare e il dettaglio tecnico (in Controlla, al posto dei progetti).
+export component Guasto inherits Rectangle {
+    in property <string> frase;
+    in property <string> fare;
+    in property <string> dettaglio;
+    border-width: 1px;
+    border-color: Tema.rosso;
+    border-radius: Tema.raggio-m;
+    height: dentro.preferred-height;
+    dentro := VerticalLayout {
+        padding: 18px;
+        spacing: 8px;
+        Text { text: root.frase; color: Tema.bianco; font-size: 15px; font-weight: 800; wrap: word-wrap; }
+        if root.fare != "": Text { text: root.fare; color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap; }
+        if root.dettaglio != "": Text {
+            text: @tr("Dettaglio: {}", root.dettaglio);
+            color: Tema.testo-fioco;
+            font-family: Tema.mono;
+            font-size: 11.5px;
+            wrap: word-wrap;
         }
     }
 }

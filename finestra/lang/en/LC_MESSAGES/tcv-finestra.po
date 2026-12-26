@@ -187,9 +187,6 @@ msgstr "DONE"
 msgid "FERMA"
 msgstr "STOP"
 
-msgid "Finisce il progetto in corso (niente resta a metà) e non comincia il successivo"
-msgstr "Finishes the current project (nothing is left half done) and does not start the next one"
-
 msgid "GRAVE"
 msgstr "SERIOUS"
 
@@ -546,3 +543,22 @@ msgstr "← BACK"
 
 msgid "✓ COPIATO"
 msgstr "✓ COPIED"
+
+# 1.1.7, il comportamento della finestra (tempo massimo, FERMA, tcv che non parte, il dialogo della cartella)
+msgid "TCV non ha ancora risposto ({} s): aspetto ancora, o smetti e riprova."
+msgstr "TCV has not answered yet ({} s): I can keep waiting, or stop and try again."
+
+msgid "SMETTI DI ASPETTARE"
+msgstr "STOP WAITING"
+
+msgid "Ferma il comando che la finestra sta aspettando: niente cambia, e puoi riprovare (F5)"
+msgstr "Stops the command the window is waiting for: nothing changes, and you can try again (F5)"
+
+msgid "Ferma subito il controllo: il progetto in corso resta com'era prima e i successivi non cominciano"
+msgstr "Stops the check right away: the current project stays as it was and the next ones do not start"
+
+msgid "Dettaglio: {}"
+msgstr "Detail: {}"
+
+msgid "AGGIUNGO…"
+msgstr "ADDING…"

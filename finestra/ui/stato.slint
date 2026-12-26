@@ -37,7 +37,11 @@ export global Stato {
     callback cambia-esperta(bool);
     callback chiudi();
     in property <string> versione;
-    in property <string> guasto;              // tcv non si lancia: cosa manca
+    in property <string> guasto;              // tcv non si lancia: cosa e' successo (in fondo al menu e in Controlla)
+    in property <string> guasto-fare;         // ...cosa fare
+    in property <string> guasto-dettaglio;    // ...e il dettaglio tecnico
+    in property <int> attesa;                 // da quanti secondi la finestra aspetta tcv (0 = non aspetta, o da poco)
+    callback smetti-di-aspettare();           // ferma i comandi in corso (non la verifica: ha FERMA)
     in property <string> messaggio;           // l'esito dell'ultimo comando lanciato da un bottone
     in property <bool> messaggio-errore;      // vero = il comando ha rifiutato (rosso)
     callback togli-messaggio();
@@ -91,6 +95,8 @@ export global StatoControlla {
     // aggiungere una cartella (l'ultima voce della tendina dei progetti)
     in-out property <bool> chiede-cartella;
     in-out property <string> cartella;
+    in-out property <string> errore-cartella; // il rifiuto di tcv, mostrato dentro il dialogo
+    in property <bool> aggiungendo;           // projects.add in corso: AGGIUNGI e Invio non ripartono
     callback aggiungi();
 }
 
@@ -224,6 +230,7 @@ export global StatoImpostazioni {
     callback aggiungi();
     in-out property <int> da-togliere: -1;
     callback togli();
+    in property <bool> lavora;                // un cambio e' in corso: leve, scelte e bottoni aspettano
 }
 
 /// Una richiesta di `prompt.list` da scegliere: la tessera.
@@ -257,6 +264,7 @@ export global StatoPrompt {
     // il messaggio di prompt.build, rifatto a ogni scelta
     in property <bool> costruendo;
     in property <string> testo;
+    in property <bool> vecchio;               // i dati sono cambiati e il prompt si sta rifacendo: COPIA aspetta
     in property <string> conteggio;
     in property <string> manca;               // perche' il prompt non c'e': "problema" (da scegliere) o "domanda"
     in-out property <bool> copiato;

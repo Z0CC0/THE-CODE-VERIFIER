@@ -65,12 +65,24 @@ MANAGERS = {"windows": (PIP, PIP_APARTE, DOWNLOAD, WINGET, NPM_APARTE, NPM),
             "linux": (PIP, PIP_APARTE, DOWNLOAD, BREW, NPM_APARTE, NPM)}
 
 
-def venv_dir(tool: str):
-    return download.tools_dir() / tool / "venv"
+def _cartella_aparte(tool: str, tipo: str, scrivi: bool):
+    """La cartella dove `tcv setup` ha installato a parte lo strumento (tipo "venv" o "node"). Per leggere (versione,
+    pacchetti, parser): quella di lavoro se c'e', altrimenti quella solo da leggere (TCV_TOOLS_READONLY_DIR) se ce l'ha.
+    Per scrivere (`scrivi=True`, le installazioni): sempre e solo quella di lavoro."""
+    from tcv import luoghi
+    cartella = download.tools_dir() / tool / tipo
+    altra = None if scrivi or cartella.exists() else luoghi.strumenti_in_lettura()
+    if altra is not None and (altra / tool / tipo).is_dir():
+        return altra / tool / tipo
+    return cartella
 
 
-def node_dir(tool: str):
-    return download.tools_dir() / tool / "node"
+def venv_dir(tool: str, scrivi: bool = False):
+    return _cartella_aparte(tool, "venv", scrivi)
+
+
+def node_dir(tool: str, scrivi: bool = False):
+    return _cartella_aparte(tool, "node", scrivi)
 
 
 def _venv_python(venv) -> str:
@@ -129,9 +141,9 @@ def metodo(nome: str) -> tuple[str, str, list[str]] | None:
             continue
         cmd = _command(manager, nome if manager == DOWNLOAD else pkgs[manager])
         if cmd and manager == PIP_APARTE:
-            cmd[-1] = str(venv_dir(nome))
+            cmd[-1] = str(venv_dir(nome, scrivi=True))
         if cmd and manager == NPM_APARTE:
-            cmd[-1] = str(node_dir(nome))
+            cmd[-1] = str(node_dir(nome, scrivi=True))
         if cmd:
             return manager, pkgs[manager], cmd
     return None
@@ -232,7 +244,7 @@ def execute(steps: list[Step], assume_yes: bool = False, dry_run: bool = False,
 
 def _pip_aparte(tool: str, package: str, runner) -> str:
     """Ambiente virtuale solo per questo strumento, poi pip install li' dentro."""
-    venv = venv_dir(tool)
+    venv = venv_dir(tool, scrivi=True)
     for cmd in ([sys.executable, "-m", "venv", str(venv)],
                 [_venv_python(venv), "-m", "pip", "install", "--upgrade", "--disable-pip-version-check", package]):
         print(f"\n$ {' '.join(cmd)}", flush=True)
@@ -245,7 +257,7 @@ def _pip_aparte(tool: str, package: str, runner) -> str:
 def _npm_aparte(tool: str, pacchetti: str, runner) -> str:
     """npm install in una cartella solo per questo strumento, senza eseguire gli script dei pacchetti."""
     import json as _json
-    cartella = node_dir(tool)
+    cartella = node_dir(tool, scrivi=True)
     cartella.mkdir(parents=True, exist_ok=True)
     manifesto = cartella / "package.json"
     if not manifesto.is_file():

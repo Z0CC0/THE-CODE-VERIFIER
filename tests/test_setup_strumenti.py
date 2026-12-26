@@ -83,3 +83,41 @@ def test_il_primo_consiglio_e_tcv_setup_quando_tcv_lo_installa_da_solo(monkeypat
     sbagliati = [n for n, c in consigli.items() if setup.metodo(n) and not c.startswith(f"tcv setup --only {n}")
                  and n not in setup._PROGRAMMA]
     assert not sbagliati, sbagliati
+
+
+# ------------------------------------------------------------------ versioni lette giuste
+def test_la_versione_e_il_numero_senza_nome_ne_estensione(monkeypatch, tmp_path):
+    """Nel report va il numero di versione, non «bandit.EXE 1.9.4» o il nome della cartella del modulo; ShellCheck
+    scrive la versione alla seconda riga."""
+    from tcv.config import Config
+    from tcv.context import build_context
+    from tcv.runner import ProcResult
+    from tcv.tools import base
+    from tcv.tools.bandit import Bandit
+    from tcv.tools.extra import ShellCheck
+    from tcv.tools.powershell import PSScriptAnalyzer
+
+    assert base.numero_versione("bandit.EXE 1.9.4\n  python version = 3.12.4") == "1.9.4"
+    assert base.numero_versione("golangci-lint has version 2.16.0 built with go1.27.4 from 4142a21") == "2.16.0"
+    assert base.numero_versione("Haskell Dockerfile Linter 2.17.0") == "2.17.0"
+    assert base.numero_versione("Version: 0.77.0") == "0.77.0"
+    assert base.numero_versione("detekt 2.0.0-alpha.8") == "2.0.0-alpha.8"
+    assert base.numero_versione("psscriptanalyzer") is None
+
+    uscite = {"bandit": "bandit.EXE 1.9.4\n  python version = 3.12.4\n",
+              "shellcheck": "ShellCheck - shell script analysis tool\nversion: 0.12.0\nlicense: GPLv3\n"}
+    monkeypatch.setattr(base, "run", lambda cmd, **k: ProcResult(0, uscite[Path(cmd[0]).stem], ""))
+    assert ShellCheck().version("C:/x/shellcheck.exe") == "version: 0.12.0"  # la riga col numero: chiave della cache
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    ctx = build_context(tmp_path)
+    bandit = Bandit()
+    monkeypatch.setattr(bandit, "executable", lambda: "C:/x/bandit.EXE")
+    monkeypatch.setattr(bandit, "availability", lambda: (base.ToolState.OK, ""))
+    monkeypatch.setattr(bandit, "scan", lambda *a: ([], ""))
+    assert bandit.execute(ctx, Config(), tmp_path).version == "1.9.4"
+
+    modulo = tmp_path / "psscriptanalyzer" / "PSScriptAnalyzer.psd1"
+    modulo.parent.mkdir()
+    modulo.write_text("@{\n    RootModule = 'PSScriptAnalyzer.psm1'\n    ModuleVersion = '1.25.0'\n}\n", encoding="utf-8-sig")
+    assert PSScriptAnalyzer().version(str(modulo)) == "1.25.0"

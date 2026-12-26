@@ -3,7 +3,8 @@
 - result-discarded: the return value of a pure function/method is thrown
   away (`s.strip()` on its own line does nothing: strings are immutable).
 - float-equality: `==`/`!=` against a float literal (rounding makes it
-  unreliable: use a tolerance, math.isclose or Decimal for money).
+  unreliable: use a tolerance, math.isclose or Decimal for money). Not 0.0:
+  zero is exact, and `x != 0.0` guards a division.
 - mutated-while-iterating: a list/dict/set is modified inside a `for` loop
   over the same object.
 """
@@ -91,13 +92,14 @@ def _scartato(node: ast.AST) -> Risultato | None:
 
 
 def _float_uguale(node: ast.AST) -> Risultato | None:
-    """2. == o != con un numero decimale scritto nel codice."""
+    """2. == o != con un numero decimale scritto nel codice. Lo zero no: e' esatto in virgola mobile, e `x == 0.0`
+    o `x != 0.0` e' la guardia contro la divisione per zero."""
     if not isinstance(node, ast.Compare):
         return None
     operands = [node.left, *node.comparators]
     for op, left, right in zip(node.ops, operands, operands[1:], strict=False):
         if isinstance(op, (ast.Eq, ast.NotEq)) and any(
-            isinstance(x, ast.Constant) and isinstance(x.value, float) for x in (left, right)
+            isinstance(x, ast.Constant) and isinstance(x.value, float) and x.value != 0.0 for x in (left, right)
         ):
             return ("float-equality", node.lineno,
                     M_("confronto esatto con un numero decimale: gli arrotondamenti lo rendono inaffidabile "

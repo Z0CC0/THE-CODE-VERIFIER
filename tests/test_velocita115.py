@@ -134,6 +134,8 @@ def test_strumenti_di_tutto_il_progetto_solo_se_chiesti(tmp_path):
     assert saltato.state.value == "skipped" and "--only intero" in saltato.detail
     cfg.richiesti = {"intero"}
     assert Intero().execute(_ctx(tmp_path, "a.py"), cfg, tmp_path).detail == "girato"
+    obbligatorio = Config(gate_require=["intero"])  # [gate] require: deve girare, anche nelle parziali
+    assert Intero().execute(_ctx(tmp_path, "a.py"), obbligatorio, tmp_path).detail == "girato"
     assert {t.name for t in all_tools() if t.solo_progetto_intero} == {"guida", "jscpd", "mypy", "pyright", "pysa",
                                                                          "tsc", "vulture"}
 

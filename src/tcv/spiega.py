@@ -138,4 +138,26 @@ def spiegazione(f: dict, root: Path | None = None, segrete: dict[str, set[int]] 
     if pagina:
         righe += ["", tr("La pagina della regola: tcv regola {id}", id=pagina["id"])]
     return {"id": f.get("fingerprint"), "titolo": titolo, "testo": "\n".join(righe),
-            "regola": pagina["id"] if pagina else None, "percorso": passi}
+            "regola": pagina["id"] if pagina else None, "percorso": passi, "significa": significato(f, pagina),
+            "messaggio_strumento": " ".join(messaggio_di(f).split())}
+
+
+def significato(f: dict, pagina: dict | None = None) -> str:
+    """Cos'e' il problema con un testo di TCV nella lingua in uso (mai il messaggio inglese dello strumento): la
+    pagina della regola, il messaggio dei controlli di TCV (scritto nelle due lingue), altrimenti la frase della
+    sua categoria; per una libreria anche nome, versione e correzione."""
+    if pagina and pagina.get("significa") and pagina.get("nome") != "*":
+        testo = " ".join(str(pagina["significa"]).split())
+    elif f.get("message_en"):  # un controllo di TCV: il messaggio c'e' nelle due lingue
+        testo = " ".join(messaggio_di(f).split())
+    else:
+        cosa, perche = CATEGORIE.get(str(f.get("category") or "bug"), CATEGORIE["bug"])
+        testo = tr("{cosa}: {perche}.", cosa=tr(cosa), perche=tr(perche))
+        testo = testo[:1].upper() + testo[1:]
+    if f.get("package"):
+        versione = f" {f['version']}" if f.get("version") else ""
+        corretto = tr(", corretta in {versione}", versione=f["fixed_in"]) if f.get("fixed_in") else \
+            tr(", senza una versione corretta nota")
+        testo += " " + tr("Libreria: {pacchetto}{versione}{corretto}.", pacchetto=f["package"], versione=versione,
+                          corretto=corretto)
+    return testo

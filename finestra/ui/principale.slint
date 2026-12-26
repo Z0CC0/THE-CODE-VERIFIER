@@ -7,6 +7,7 @@ import { Tema } from "tema.slint";
 import { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { SegnoFinestra } from "icone.slint";
+import { Bottone } from "comuni.slint";
 import { VistaControlla, SopraControlla } from "viste/controlla.slint";
 import { VistaProblemi, SopraProblemi } from "viste/problemi.slint";
 import { VistaCorrezioni, SopraCorrezioni } from "viste/correzioni.slint";
@@ -30,6 +31,72 @@ component TastoFinestra inherits Rectangle {
     SegnoFinestra { quale: root.segno; }
     tocco := TouchArea {
         clicked => { root.premuto(); }
+    }
+}
+
+/// L'ESITO dell'ultimo comando, in basso: alto al massimo `massimo`, e se il testo e' piu' lungo scorre con la
+/// rotella (tutto il testo resta leggibile). Un clic lo toglie.
+component Messaggio inherits Rectangle {
+    in property <length> massimo;
+    property <length> alto-testo: frase.preferred-height + 22px;
+    preferred-height: min(self.alto-testo, max(64px, self.massimo));
+    background: #000000;
+    border-width: 1px;
+    border-color: Stato.messaggio-errore ? Tema.rosso : Tema.filo-scatola;
+    border-radius: Tema.raggio;
+    clip: true;
+    scorre := Flickable {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        content-width: self.width;
+        content-height: max(self.height, root.alto-testo);
+        frase := Text {
+            y: 11px;
+            width: parent.width;
+            text: Stato.messaggio;
+            color: Stato.messaggio-errore ? Tema.rosso-errore : Tema.grigio-c7;
+            font-family: Tema.mono;
+            font-size: 12px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+    }
+    // la rotella passa allo scorrimento qui sotto; un clic toglie il messaggio
+    TouchArea { clicked => { Stato.togli-messaggio(); } }
+}
+
+/// LA FINESTRA ASPETTA TCV da qualche secondo: lo dice, e si puo' smettere di aspettare (il comando si ferma e lo
+/// stato resta com'era).
+component Attesa inherits Rectangle {
+    height: 46px;
+    background: #000000;
+    border-width: 1px;
+    border-color: Tema.filo-scatola;
+    border-radius: Tema.raggio;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 12px;
+        Text {
+            text: @tr("TCV non ha ancora risposto ({} s): aspetto ancora, o smetti e riprova.", Stato.attesa);
+            color: Tema.grigio-c7;
+            font-family: Tema.mono;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Bottone {
+                testo: @tr("SMETTI DI ASPETTARE");
+                secondario: true;
+                detto: @tr("Ferma il comando che la finestra sta aspettando: niente cambia, e puoi riprovare (F5)");
+                premuto => { Stato.smetti-di-aspettare(); }
+            }
+        }
     }
 }
 
@@ -60,83 +127,87 @@ export component Principale inherits Window {
     default-font-size: 14px;
     default-font-weight: 500;
 
-    VerticalLayout {
-        // LA STRISCIA DEL TITOLO: nera come il resto, trascina la finestra
-        Rectangle {
-            height: 32px;
-            WindowMoveArea { }
-            HorizontalLayout {
-                alignment: end;
-                TastoFinestra { segno: "riduci"; premuto => { root.minimized = true; } }
-                TastoFinestra { segno: root.maximized ? "ripristina" : "allarga"; premuto => { root.maximized = !root.maximized; } }
-                TastoFinestra { segno: "chiudi"; rosso: true; premuto => { Stato.chiudi(); } }
-            }
-        }
-        HorizontalLayout {
-            padding-top: 2px;
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-bottom: 16px;
-            spacing: 14px;
-            Laterale { }
-            // IL PANNELLO della sezione aperta
-            Rectangle {
-                horizontal-stretch: 1;
-                border-width: 1px;
-                border-color: Tema.filo;
-                border-radius: Tema.raggio-g;
-                Rectangle {
-                    x: 1px;
-                    y: 1px;
-                    width: parent.width - 2px;
-                    height: parent.height - 2px;
-                    border-radius: Tema.raggio-g - 1px;
-                    clip: true;
-                    if Stato.vista == "controlla": Entra { VistaControlla { } }
-                    if Stato.vista == "problemi": Entra { VistaProblemi { } }
-                    if Stato.vista == "correzioni": Entra { VistaCorrezioni { } }
-                    if Stato.vista == "prompt": Entra { VistaPrompt { } }
-                    if Stato.vista == "impostazioni": Entra { VistaImpostazioni { } }
-                    // L'ESITO dell'ultimo comando: in basso, finche' non lo si tocca o non ne arriva un altro
-                    if Stato.messaggio != "": Rectangle {
-                        x: 16px;
-                        y: parent.height - self.height - 16px;
-                        width: parent.width - 32px;
-                        height: frase.preferred-height + 22px;
-                        background: #000000;
-                        border-width: 1px;
-                        border-color: Stato.messaggio-errore ? Tema.rosso : Tema.filo-scatola;
-                        border-radius: Tema.raggio;
-                        frase := Text {
-                            x: 14px;
-                            width: parent.width - 28px;
-                            text: Stato.messaggio;
-                            color: Stato.messaggio-errore ? Tema.rosso-errore : Tema.grigio-c7;
-                            font-family: Tema.mono;
-                            font-size: 12px;
-                            font-weight: 600;
-                            wrap: word-wrap;
-                            vertical-alignment: center;
-                        }
-                        TouchArea { clicked => { Stato.togli-messaggio(); } }
-                    }
-                }
-            }
+    // LA TASTIERA. `tasti` contiene tutta la finestra: F5 la rilegge da qualsiasi punto, anche mentre si scrive in
+    // un campo (capture-key-pressed passa prima dei figli), e non prende mai un clic che un elemento vuole (prima i
+    // figli; tasti solo i clic sul vuoto). Ha la tastiera all'avvio, e la riprende quando si chiude una domanda o
+    // cambia la vista (l'elemento che l'aveva non c'e' piu'); `rimetti-tastiera` la ridà se e' andata persa
+    // altrove (la chiama il Rust una volta al secondo, src/viste.rs).
+    property <bool> domanda-aperta: StatoControlla.chiede-cartella || StatoRisultati.chiede-togli || StatoCorrezioni.chiede-applica || StatoImpostazioni.da-togliere >= 0;
+    property <string> vista: Stato.vista;
+    changed domanda-aperta => { if !self.domanda-aperta { tasti.focus(); } }
+    changed vista => { if !self.domanda-aperta { tasti.focus(); } }
+    init => { tasti.focus(); }
+    public function rimetti-tastiera() {
+        if !self.domanda-aperta {
+            tasti.focus();
         }
     }
-    // SOPRA TUTTO: le domande prima dei comandi che cambiano o tolgono
-    SopraControlla { }
-    SopraProblemi { }
-    SopraCorrezioni { }
-    SopraImpostazioni { }
-    // F5 rilegge
-    FocusScope {
-        key-pressed(tasto) => {
+
+    tasti := FocusScope {
+        capture-key-pressed(tasto) => {
             if tasto.text == Key.F5 {
                 Stato.rileggi();
                 return accept;
             }
             return reject;
         }
+
+        VerticalLayout {
+            // LA STRISCIA DEL TITOLO: nera come il resto, trascina la finestra
+            Rectangle {
+                height: 32px;
+                WindowMoveArea { }
+                HorizontalLayout {
+                    alignment: end;
+                    TastoFinestra { segno: "riduci"; premuto => { root.minimized = true; } }
+                    TastoFinestra { segno: root.maximized ? "ripristina" : "allarga"; premuto => { root.maximized = !root.maximized; } }
+                    TastoFinestra { segno: "chiudi"; rosso: true; premuto => { Stato.chiudi(); } }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 2px;
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-bottom: 16px;
+                spacing: 14px;
+                Laterale { }
+                // IL PANNELLO della sezione aperta
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-width: 1px;
+                    border-color: Tema.filo;
+                    border-radius: Tema.raggio-g;
+                    pannello := Rectangle {
+                        x: 1px;
+                        y: 1px;
+                        width: parent.width - 2px;
+                        height: parent.height - 2px;
+                        border-radius: Tema.raggio-g - 1px;
+                        clip: true;
+                        if Stato.vista == "controlla": Entra { VistaControlla { } }
+                        if Stato.vista == "problemi": Entra { VistaProblemi { } }
+                        if Stato.vista == "correzioni": Entra { VistaCorrezioni { } }
+                        if Stato.vista == "prompt": Entra { VistaPrompt { } }
+                        if Stato.vista == "impostazioni": Entra { VistaImpostazioni { } }
+                        // IN BASSO: da quanto la finestra aspetta tcv, e l'esito dell'ultimo comando (finche' non lo si
+                        // tocca o non ne arriva un altro), alto al massimo due quinti del pannello
+                        VerticalLayout {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            height: self.preferred-height;
+                            y: parent.height - self.height - 16px;
+                            spacing: 8px;
+                            if Stato.attesa > 0: Attesa { }
+                            if Stato.messaggio != "": Messaggio { massimo: pannello.height * 0.4; }
+                        }
+                    }
+                }
+            }
+        }
+        // SOPRA TUTTO: le domande prima dei comandi che cambiano o tolgono
+        SopraControlla { }
+        SopraProblemi { }
+        SopraCorrezioni { }
+        SopraImpostazioni { }
     }
 }

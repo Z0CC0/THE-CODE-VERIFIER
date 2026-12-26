@@ -12,7 +12,7 @@ use slint::{ComponentHandle, Model, SharedString};
 use crate::bottoni::comando;
 use crate::lingua::inglese;
 use crate::tcv;
-use crate::viste::{cartella_progetti, in_fondo, messaggio, modello, numero, progetto_scelto, s, testo_di};
+use crate::viste::{cartella_progetti, errore, in_fondo, modello, numero, progetto_scelto, s, testo_di};
 use crate::{Campo, Principale, Richiesta, Stato, StatoPrompt, Voce};
 
 /// Dopo un clic si aspetta un attimo prima di rifare il prompt (cosi' tre clic di fila fanno un comando solo);
@@ -69,8 +69,18 @@ fn campi_di(a: &Value) -> Vec<Value> {
 fn si_vede(campo: &Value, valori: &HashMap<String, String>) -> bool {
     let Some(se) = campo.get("show_if").filter(|v| v.is_object()) else { return true };
     let quale = testo_di(se, "field");
+    // `empty`: solo finche' l'altro campo e' vuoto (Su cosa e Quanti non servono coi problemi scelti)
+    if se.get("empty") == Some(&Value::Bool(true)) {
+        return valori.get(&quale).is_none_or(|v| v.trim().is_empty());
+    }
     let non = testo_di(se, "not");
     valori.get(&quale).map(String::as_str) != Some(non.as_str())
+}
+
+/// I valori per `si_vede`: quelli dei campi piu' i problemi scelti, che stanno a parte.
+fn con_i_problemi(mut valori: HashMap<String, String>, problemi: &str) -> HashMap<String, String> {
+    valori.insert("findings".into(), problemi.to_string());
+    valori
 }
 
 /// La vista Prompt e' comparsa: le richieste si leggono una volta (`prompt.list`), poi restano.
@@ -88,8 +98,7 @@ pub fn elenco_prompt(ui: &Principale) {
         return;
     }
     pr.set_caricando(true);
-    let dove = cartella_progetti();
-    in_fondo(ui, move || tcv::leggi(&[(comando("elenco_prompt"), json!({}))], Some(&dove)), |ui, esito| {
+    in_fondo(ui, move || tcv::leggi(&[(comando("elenco_prompt"), json!({}))], Some(&cartella_progetti())), |ui, esito| {
         ui.global::<StatoPrompt>().set_caricando(false);
         match esito {
             Ok(v) => {
@@ -117,7 +126,7 @@ pub fn elenco_prompt(ui: &Principale) {
                     scegli_richiesta(ui, &id);
                 }
             }
-            Err(e) => messaggio(ui, &e, true),
+            Err(e) => errore(ui, &e),
         }
     });
 }
@@ -225,6 +234,7 @@ fn mostra(ui: &Principale) {
         p.valori.clone(),
         p.problemi.clone(),
     ));
+    let valori = con_i_problemi(valori, &problemi);
     pr.set_gruppo(gruppo as i32);
     let richieste: Vec<Richiesta> = con(|p| p.attivita.iter().filter(|a| testo_di(a, "group") == gruppo_id).map(|a| Richiesta {
         id: s(&testo_di(a, "id")),
@@ -298,6 +308,7 @@ fn costruisci(ui: &Principale) {
     let Some(p) = progetto_scelto() else {
         pr.set_testo(s(""));
         pr.set_conteggio(s(""));
+        pr.set_vecchio(false);
         return;
     };
     let (scelta, valori, problemi) = con(|x| (x.scelta.clone(), x.valori.clone(), x.problemi.clone()));
@@ -309,6 +320,7 @@ fn costruisci(ui: &Principale) {
     if let Some(cosa) = manca(&a, &valori, &problemi) {
         pr.set_testo(s(""));
         pr.set_conteggio(s(""));
+        pr.set_vecchio(false);
         pr.set_manca(s(cosa));
         return;
     }
@@ -316,7 +328,8 @@ fn costruisci(ui: &Principale) {
     let mut parametri = Map::new();
     parametri.insert("activity".into(), json!(testo_di(&a, "id")));
     parametri.insert("project".into(), json!(testo_di(&p, "id")));
-    for c in campi_di(&a).iter().filter(|c| si_vede(c, &valori)) {
+    let visibili = con_i_problemi(valori.clone(), &problemi);
+    for c in campi_di(&a).iter().filter(|c| si_vede(c, &visibili)) {
         let nome = testo_di(c, "name");
         let valore = if testo_di(c, "type") == "findings" { problemi.clone() } else { valori.get(&nome).cloned().unwrap_or_default() };
         let valore = valore.trim().to_string();
@@ -326,9 +339,8 @@ fn costruisci(ui: &Principale) {
     }
     let giro = con(|x| { x.giro += 1; x.in_corso = true; x.di_nuovo = false; x.giro });
     pr.set_costruendo(true);
-    let dove = cartella_progetti();
     let id_progetto = testo_di(&p, "id");
-    in_fondo(ui, move || tcv::leggi(&[(comando("prepara_prompt"), Value::Object(parametri))], Some(&dove)), move |ui, esito| {
+    in_fondo(ui, move || tcv::leggi(&[(comando("prepara_prompt"), Value::Object(parametri))], Some(&cartella_progetti())), move |ui, esito| {
         let pr = ui.global::<StatoPrompt>();
         pr.set_costruendo(false);
         let di_nuovo = con(|x| { x.in_corso = false; x.di_nuovo });
@@ -345,9 +357,11 @@ fn costruisci(ui: &Principale) {
                     pr.set_copiato(false);
                 }
                 pr.set_testo(s(&testo));
+                pr.set_anteprima(s(&crate::lingua::anteprima(&testo)));
                 pr.set_conteggio(s(&conteggio(&d)));
+                pr.set_vecchio(false);
             }
-            Err(e) => messaggio(ui, &e, true),
+            Err(e) => errore(ui, &e),
         }
     });
 }
@@ -378,6 +392,7 @@ pub fn azzera(ui: &Principale, anche_le_richieste: bool) {
     pr.set_testo(s(""));
     pr.set_conteggio(s(""));
     pr.set_copiato(false);
+    pr.set_vecchio(false);
     con(|p| p.vecchio = p.scelta.is_some());
     if anche_le_richieste {
         con(|p| { p.attivita.clear(); p.gruppi.clear(); });
@@ -387,6 +402,23 @@ pub fn azzera(ui: &Principale, anche_le_richieste: bool) {
     }
     if ui.global::<Stato>().get_vista() == "prompt" {
         elenco_prompt(ui);
+    }
+}
+
+/// I dati sono cambiati (una rilettura dopo un controllo, un verdetto, un file cambiato dal terminale): il prompt
+/// mostrato puo' dire cose vecchie. COPIA si spegne finche' non e' rifatto: subito se la vista Prompt e' aperta,
+/// se no quando ricompare.
+pub fn dati_cambiati(ui: &Principale) {
+    let pr = ui.global::<StatoPrompt>();
+    if con(|p| p.scelta.is_none()) || pr.get_testo().is_empty() {
+        return;
+    }
+    pr.set_vecchio(true);
+    pr.set_copiato(false);
+    if ui.global::<Stato>().get_vista() == "prompt" {
+        rifai(ui, Duration::ZERO);
+    } else {
+        con(|p| p.vecchio = true);
     }
 }
 
@@ -409,6 +441,29 @@ pub fn collega(ui: &Principale) {
 mod prove {
     use super::*;
 
+    /// Punto 10 (1.1.7): dopo un controllo, un verdetto o un file cambiato, il prompt mostrato puo' dire cose
+    /// vecchie: COPIA si spegne finche' non e' rifatto, e il prompt si rifa' quando la vista Prompt ricompare
+    /// (prima restava quello di prima, pronto da copiare).
+    #[test]
+    fn con_i_dati_nuovi_il_prompt_di_prima_non_si_copia() {
+        crate::collaudi_ui::motore_di_prova();
+        let ui = Principale::new().unwrap();
+        ui.global::<Stato>().set_vista("problemi".into());
+        let pr = ui.global::<StatoPrompt>();
+        pr.set_testo("Il prompt di prima".into());
+        pr.set_copiato(true);
+        con(|p| p.scelta = Some("explain".into()));
+        dati_cambiati(&ui);
+        assert!(pr.get_vecchio(), "COPIA spento");
+        assert!(!pr.get_copiato());
+        assert!(con(|p| p.vecchio), "si rifa' quando la vista Prompt ricompare");
+        // senza una richiesta scelta non c'e' niente da rifare
+        con(|p| { p.scelta = None; p.vecchio = false; });
+        pr.set_vecchio(false);
+        dati_cambiati(&ui);
+        assert!(!pr.get_vecchio());
+    }
+
     #[test]
     fn il_conteggio_dice_quanti_problemi_e_caratteri() {
         let d = json!({"characters": 3922, "findings_included": 10, "findings_matching": 34, "choices": {"count": "10"}});
@@ -428,6 +483,10 @@ mod prove {
         v.insert("mode".to_string(), "list_only".to_string());
         assert!(!si_vede(&c, &v));
         assert!(si_vede(&json!({"name": "x", "show_if": null}), &v));
+        // con problemi scelti Su cosa e Quanti («Tutto · I 10 più gravi») non si vedono e non vanno nel prompt
+        let su_cosa = json!({"name": "scope", "show_if": {"field": "findings", "empty": true}});
+        assert!(si_vede(&su_cosa, &con_i_problemi(HashMap::new(), "")));
+        assert!(!si_vede(&su_cosa, &con_i_problemi(HashMap::new(), "aaaa0000bbbb")));
     }
 
     #[test]

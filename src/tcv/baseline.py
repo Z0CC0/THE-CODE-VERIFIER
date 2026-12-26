@@ -34,9 +34,51 @@ def load_report(path: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(tr("baseline non leggibile ({percorso}): {errore}", percorso=path, errore=exc)) from exc
-    if "findings" not in data:
+    if not isinstance(data, dict) or "findings" not in data:
         raise ValueError(tr("{percorso} non e' un report di THE CODE VERIFIER", percorso=path))
     return data
+
+
+def rotto(path: Path) -> bool:
+    """report.json c'e' ma non si legge: JSON rovinato o non e' un report di TCV (un file bloccato da un altro
+    programma non e' rotto: si riprova la volta dopo)."""
+    try:
+        testo = Path(path).read_text(encoding="utf-8-sig")
+    except OSError:
+        return False
+    try:
+        data = json.loads(testo)
+    except ValueError:
+        return True
+    return not isinstance(data, dict) or not isinstance(data.get("findings"), list)
+
+
+def nome_da_parte(path: Path) -> str:
+    """Il nome che prende un report rotto messo da parte: report.rotto-AAAAMMGG-HHMMSS.json, con l'ora del file
+    (lo stesso nome prima e dopo il controllo)."""
+    from datetime import datetime
+    try:
+        quando = datetime.fromtimestamp(Path(path).stat().st_mtime)
+    except OSError:
+        quando = datetime.now()
+    return f"report.rotto-{quando:%Y%m%d-%H%M%S}.json"
+
+
+def metti_da_parte(path: Path) -> Path | None:
+    """Se report.json e' rotto lo rinomina accanto (nome_da_parte: non si cancella niente) e dice dove; None se il
+    report si legge, non c'e' o non si puo' spostare."""
+    path = Path(path)
+    if not path.is_file() or not rotto(path):
+        return None
+    nome = nome_da_parte(path)
+    nuovo, n = path.with_name(nome), 2
+    while nuovo.exists():  # un altro report rotto con la stessa ora: non si sovrascrive
+        nuovo, n = path.with_name(nome.replace(".json", f"-{n}.json")), n + 1
+    try:
+        path.rename(nuovo)
+    except OSError:
+        return None
+    return nuovo
 
 
 def compare(findings: list[Finding], baseline: dict, source: str) -> BaselineDiff:

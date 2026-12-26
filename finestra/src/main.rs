@@ -11,9 +11,18 @@ use slint::Model;
 
 use slint::ComponentHandle;
 
+#[cfg(not(test))]
 slint::include_modules!();
+// i collaudi dei clic e dei tasti (src/collaudi_ui.rs) cercano gli elementi: la stessa interfaccia, compilata con le
+// informazioni di prova di Slint (build.rs); l'eseguibile vero non le porta
+#[cfg(test)]
+include!(concat!(env!("OUT_DIR"), "/principale_prova.rs"));
 
 mod bottoni;
+#[cfg(test)]
+mod collaudi_chiavi;
+#[cfg(test)]
+mod collaudi_ui;
 mod consigli;
 mod documenti;
 mod foto;
@@ -50,16 +59,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(v) = dopo("--vista") {
         stato.set_vista(v.into());
     }
+    // PROVE: `--aggiungi <percorso>` apre «Aggiungi una cartella» con quel percorso e preme AGGIUNGI (con un
+    // percorso sbagliato la foto mostra il rifiuto di tcv dentro il dialogo)
+    if let Some(c) = dopo("--aggiungi") {
+        let sc = ui.global::<StatoControlla>();
+        sc.set_cartella(c.into());
+        sc.set_chiede_cartella(true);
+        viste::aggiungi_cartella(&ui);
+    }
 
-    // la versione (e se tcv si lancia davvero)
+    // la versione (e se tcv si lancia davvero: se no Controlla dice cosa e' successo e cosa fare)
     let debole = ui.as_weak();
     std::thread::spawn(move || {
-        let esito = tcv::stato(&std::env::temp_dir());
+        let esito = tcv::stato(&tcv::cartella_neutra());
         let _ = debole.upgrade_in_event_loop(move |ui| {
             let st = ui.global::<Stato>();
             match esito {
                 Ok(v) => st.set_versione(v.get("version").and_then(|x| x.as_str()).unwrap_or("").into()),
-                Err(e) => st.set_guasto(e.into()),
+                Err(e) if e.non_parte() => viste::mostra_guasto(&ui, Some(&e)),
+                Err(e) => st.set_guasto(e.per_la_persona().into()),
             }
         });
     });
@@ -141,13 +159,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // una volta al secondo: la firma dei file di stato (THE COMMAND 2.14) e il tempo della verifica
+    // una volta al secondo: i file di stato (THE COMMAND 2.14), il tempo della verifica e da quanto si aspetta tcv
     let debole = ui.as_weak();
     let battito = slint::Timer::default();
     battito.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
         if let Some(ui) = debole.upgrade() {
             viste::guarda(&ui);
             viste::tempo(&ui);
+            viste::tastiera(&ui);
         }
     });
 
@@ -156,6 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     //   --progetto <nome>   il progetto scelto
     //   --misura 1600x1000  la misura della finestra
     //   --attesa 1500       millisecondi minimi prima della foto (poi si aspetta che i comandi finiscano)
+    //   --aggiungi <percorso>  il dialogo «Aggiungi una cartella» con quel percorso, AGGIUNGI gia' premuto
     if let Some(file) = dopo("--foto") {
         let misura = dopo("--misura").and_then(|m| { let (w, h) = m.split_once('x')?; Some((w.parse().ok()?, h.parse().ok()?)) }).unwrap_or((1600, 1000));
         let attesa = dopo("--attesa").and_then(|a| a.parse().ok()).unwrap_or(1500);
@@ -164,5 +184,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     ui.run()?;
+    // i tcv ancora accesi si chiudono con la finestra (Job Object, tcv.rs): anche se qui non si arrivasse
     Ok(())
 }

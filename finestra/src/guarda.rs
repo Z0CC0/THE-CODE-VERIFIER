@@ -9,9 +9,14 @@ use std::time::UNIX_EPOCH;
 pub const FILE_DI_STATO: [&str; 5] = ["tcv-report/report.json", ".tcv-reviews.json", ".tcv-history.jsonl", ".tcv.toml", "events.jsonl"];
 
 /// La cartella dei progetti seguiti, con la regola di `src/tcv/luoghi.py`: TCV_PROGETTI_DIR, poi
-/// TCV_HOME/progetti, poi la cartella di sistema di THE CODE VERIFIER.
+/// TCV_HOME/progetti, poi la cartella di THE CODE VERIFIER (su Windows `%USERPROFILE%\.the-code-verifier`, fuori
+/// da AppData: dentro un'app impacchettata AppData e' una copia privata; i dati della cartella vecchia li sposta
+/// tcv al primo comando).
 pub fn cartella_progetti() -> PathBuf {
-    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+    cartella_progetti_da(|n| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from))
+}
+
+fn cartella_progetti_da(var: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
     if let Some(p) = var("TCV_PROGETTI_DIR") {
         return p;
     }
@@ -20,7 +25,7 @@ pub fn cartella_progetti() -> PathBuf {
     }
     let casa = var("USERPROFILE").or_else(|| var("HOME")).unwrap_or_default();
     let base = if cfg!(windows) {
-        var("LOCALAPPDATA").unwrap_or_else(|| casa.join("AppData").join("Local")).join("THE-CODE-VERIFIER")
+        casa.join(".the-code-verifier")
     } else if cfg!(target_os = "macos") {
         casa.join("Library").join("Application Support").join("THE-CODE-VERIFIER")
     } else {
@@ -65,5 +70,27 @@ mod prove {
         std::fs::write(cartella.join(".tcv-reviews.json"), "{}").unwrap();
         assert_ne!(prima, firma(&file));
         std::fs::remove_dir_all(&cartella).unwrap();
+    }
+
+    #[test]
+    fn la_cartella_dei_progetti_segue_la_regola_di_tcv() {
+        let casa = PathBuf::from("casa-finta");
+        let solo = |nomi: &'static [(&'static str, &'static str)]| {
+            move |n: &str| nomi.iter().find(|(k, _)| *k == n).map(|(_, v)| PathBuf::from(v))
+        };
+        let attesa = if cfg!(windows) {
+            casa.join(".the-code-verifier").join("progetti")
+        } else if cfg!(target_os = "macos") {
+            casa.join("Library").join("Application Support").join("THE-CODE-VERIFIER").join("progetti")
+        } else {
+            casa.join(".local").join("share").join("the-code-verifier").join("progetti")
+        };
+        // LOCALAPPDATA non conta piu': i dati stanno nel profilo, fuori da AppData
+        let senza = solo(&[("USERPROFILE", "casa-finta"), ("HOME", "casa-finta"), ("LOCALAPPDATA", "appdata-finta")]);
+        assert_eq!(cartella_progetti_da(senza), attesa);
+        let home = solo(&[("USERPROFILE", "casa-finta"), ("TCV_HOME", "dati-tcv")]);
+        assert_eq!(cartella_progetti_da(home), PathBuf::from("dati-tcv").join("progetti"));
+        let precisa = solo(&[("TCV_HOME", "dati-tcv"), ("TCV_PROGETTI_DIR", "progetti-tcv")]);
+        assert_eq!(cartella_progetti_da(precisa), PathBuf::from("progetti-tcv"));
     }
 }

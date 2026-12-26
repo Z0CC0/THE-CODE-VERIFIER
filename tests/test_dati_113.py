@@ -1,0 +1,264 @@
+"""1.1.3, gruppo 3: la cartella dei dati fuori da AppData (e lo spostamento da quella vecchia), i percorsi relativi.
+
+Nessun collaudo tocca le cartelle vere: profilo, AppData e TCV_HOME sono cartelle finte in tmp_path."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+import pytest
+
+from tcv import download, luoghi, progetti
+
+
+def _scrivi(path: Path, testo: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(testo, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def windows_finto(tmp_path, monkeypatch):
+    """Un Windows senza TCV_HOME, con il profilo e AppData in tmp_path (anche sulla CI di Linux e macOS)."""
+    for v in ("TCV_HOME", "TCV_TOOLS_DIR", "TCV_PROGETTI_DIR", "TCV_CACHE_DIR"):
+        monkeypatch.delenv(v, raising=False)
+    casa = tmp_path / "casa"
+    locale = casa / "AppData" / "Local"
+    locale.mkdir(parents=True)
+    monkeypatch.setenv("USERPROFILE", str(casa))
+    monkeypatch.setenv("HOME", str(casa))
+    monkeypatch.setenv("LOCALAPPDATA", str(locale))
+    monkeypatch.setattr(luoghi, "_windows", lambda: True, raising=False)  # raising: fallisce l'assert, non la preparazione
+    monkeypatch.setattr(luoghi, "_controllate", set(), raising=False)
+    return casa, locale
+
+
+# ------------------------------------------------------------------ 25. la cartella nuova
+def test_cartella_predefinita_su_windows_e_nel_profilo_fuori_da_appdata(windows_finto):
+    casa, locale = windows_finto
+    nuova = casa / ".the-code-verifier"
+    assert luoghi.base() == nuova
+    assert luoghi.strumenti() == nuova / "strumenti" == download.tools_dir()
+    assert luoghi.progetti() == nuova / "progetti" == progetti.cartella()
+    assert luoghi.cache() == nuova / "cache"
+    assert not (locale / "THE-CODE-VERIFIER").exists()  # niente piu' in AppData
+
+
+def test_tcv_home_e_le_variabili_precise_vincono_ancora(windows_finto, tmp_path, monkeypatch):
+    monkeypatch.setenv("TCV_HOME", str(tmp_path / "scelta"))
+    monkeypatch.setenv("TCV_CACHE_DIR", str(tmp_path / "cache-scelta"))
+    assert luoghi.base() == tmp_path / "scelta" and luoghi.strumenti() == tmp_path / "scelta" / "strumenti"
+    assert luoghi.cache() == tmp_path / "cache-scelta"
+
+
+def _cartelle_vecchie_come_su_questo_pc(locale: Path) -> tuple[Path, Path]:
+    """Come sul PC dell'utente: i dati veri nella copia del pacchetto dell'app di Claude (percorsi assoluti scritti
+    da dentro il pacchetto, cioe' con %LOCALAPPDATA%\\THE-CODE-VERIFIER), in AppData solo cache e flow-js."""
+    vista = locale / "THE-CODE-VERIFIER"
+    pacchetto = locale / "Packages" / "Claude_finto" / "LocalCache" / "Local" / "THE-CODE-VERIFIER"
+    _scrivi(pacchetto / "strumenti" / "gitleaks" / "gitleaks.exe", "MZ")
+    _scrivi(pacchetto / "strumenti" / "strumenti.json", json.dumps({"gitleaks": {
+        "versione": "v1", "percorso": str(vista / "strumenti" / "gitleaks" / "gitleaks.exe")}}))
+    _scrivi(pacchetto / "progetti" / "cloni" / "o__r" / "README.md")
+    _scrivi(pacchetto / "progetti" / "progetti.json", json.dumps({"schema": 1, "progetti": [
+        {"id": "aaaaaaaaaaaa", "nome": "r", "sorgente": "github:o/r",
+         "percorso": str(vista / "progetti" / "cloni" / "o__r")},
+        {"id": "bbbbbbbbbbbb", "nome": "da-clonare", "sorgente": "github:o/nuovo",
+         "percorso": str(vista / "progetti" / "cloni" / "o__nuovo")}]}))
+    _scrivi(pacchetto / "cache" / "comune.json", "dal pacchetto")
+    _scrivi(pacchetto / "preferences.json", json.dumps({"schema": 1, "language": "it"}))
+    _scrivi(vista / "cache" / "comune.json", "da appdata")      # c'e' anche nella nuova: resta dov'e'
+    _scrivi(vista / "cache" / "solo-qui.json", "da appdata")
+    _scrivi(vista / "strumenti" / "flow-js" / "index.js")
+    return vista, pacchetto
+
+
+def test_spostamento_dalle_due_cartelle_vecchie(windows_finto, capsys):
+    casa, locale = windows_finto
+    vista, pacchetto = _cartelle_vecchie_come_su_questo_pc(locale)
+    nuova = luoghi.base()  # il primo uso sposta
+    assert nuova == casa / ".the-code-verifier"
+    err = capsys.readouterr().err
+    assert str(nuova) in err and str(pacchetto) in err and err.count("THE CODE VERIFIER:") == 1
+    # tutto nella nuova: prima il pacchetto (la piu' completa), poi da AppData solo cio' che mancava
+    assert (nuova / "strumenti" / "gitleaks" / "gitleaks.exe").read_text(encoding="utf-8") == "MZ"
+    assert (nuova / "progetti" / "cloni" / "o__r" / "README.md").is_file()
+    assert (nuova / "cache" / "comune.json").read_text(encoding="utf-8") == "dal pacchetto"
+    assert (nuova / "cache" / "solo-qui.json").is_file() and (nuova / "strumenti" / "flow-js" / "index.js").is_file()
+    assert (nuova / "preferences.json").is_file()
+    # nelle vecchie resta SPOSTATA.txt con il percorso nuovo, e il doppione che non si e' spostato
+    assert luoghi.contenuto(pacchetto) == []
+    assert str(nuova) in (pacchetto / "SPOSTATA.txt").read_text(encoding="utf-8")
+    assert luoghi.contenuto(vista) == ["cache"] and (vista / "cache" / "comune.json").is_file()
+    assert not (casa / ".the-code-verifier.spostamento").exists() and not (casa / ".the-code-verifier.lock").exists()
+    # i percorsi assoluti vecchi si ribasano sulla cartella nuova
+    assert download.find("gitleaks") == str(nuova / "strumenti" / "gitleaks" / "gitleaks.exe")
+    elenco = {p["id"]: p for p in progetti.carica()[0]}
+    assert elenco["aaaaaaaaaaaa"]["percorso"] == str(nuova / "progetti" / "cloni" / "o__r")
+    assert elenco["bbbbbbbbbbbb"]["percorso"] == str(nuova / "progetti" / "cloni" / "o__nuovo")  # mai la vecchia
+    # una volta sola: il processo dopo non sposta e non dice niente
+    luoghi._controllate.clear()
+    assert luoghi.base() == nuova and capsys.readouterr().err == ""
+
+
+def test_pezzo_in_uso_resta_dove_e_e_si_riprova(windows_finto, capsys, monkeypatch):
+    casa, locale = windows_finto
+    vista, pacchetto = _cartelle_vecchie_come_su_questo_pc(locale)
+    vero = luoghi._muovi
+
+    def occupato(da, a):  # come un gitleaks.exe in esecuzione: la sua cartella (e quelle sopra) non si rinominano
+        if "gitleaks" in str(da) or Path(da).name in ("strumenti", "THE-CODE-VERIFIER"):
+            raise PermissionError(13, "in uso")
+        vero(da, a)
+    monkeypatch.setattr(luoghi, "_muovi", occupato)
+    nuova = luoghi.base()
+    err = capsys.readouterr().err
+    assert "gitleaks" in err and "riprova" in err
+    assert (pacchetto / "strumenti" / "gitleaks" / "gitleaks.exe").is_file()  # non perso: e' rimasto li'
+    assert (nuova / "progetti" / "cloni" / "o__r" / "README.md").is_file()      # il resto e' arrivato
+    assert (nuova / luoghi.DA_SPOSTARE).is_file()
+    # al processo dopo il file non e' piu' in uso: si sposta, in silenzio
+    monkeypatch.setattr(luoghi, "_muovi", vero)
+    luoghi._controllate.clear()
+    assert luoghi.base() == nuova and capsys.readouterr().err == ""
+    assert (nuova / "strumenti" / "gitleaks" / "gitleaks.exe").is_file()
+    assert not (nuova / luoghi.DA_SPOSTARE).exists() and luoghi.contenuto(pacchetto) == []
+
+
+def test_due_tcv_che_partono_insieme_spostano_una_volta(windows_finto, capsys):
+    casa, locale = windows_finto
+    _, pacchetto = _cartelle_vecchie_come_su_questo_pc(locale)
+    nuova = casa / ".the-code-verifier"
+    messaggi, errori = [], []
+
+    def parti():
+        try:
+            messaggi.append(luoghi.sposta(nuova))
+        except Exception as exc:  # pragma: no cover - lo dice l'assert
+            errori.append(exc)
+    fili = [threading.Thread(target=parti) for _ in range(4)]
+    for f in fili:
+        f.start()
+    for f in fili:
+        f.join(30)
+    assert not errori
+    assert sum(1 for m in messaggi if m) == 1  # uno solo ha spostato e lo dice
+    assert (nuova / "strumenti" / "gitleaks" / "gitleaks.exe").is_file() and luoghi.contenuto(pacchetto) == []
+    assert not (casa / ".the-code-verifier.lock").exists()
+
+
+def test_blocco_di_un_processo_morto_si_toglie_quello_vivo_si_aspetta(windows_finto, monkeypatch):
+    casa, locale = windows_finto
+    _cartelle_vecchie_come_su_questo_pc(locale)
+    nuova = casa / ".the-code-verifier"
+    blocco = _scrivi(casa / ".the-code-verifier.lock", f"{os.getpid()}\n")  # vivo: si aspetta e non si tocca niente
+    monkeypatch.setattr(luoghi, "ATTESA_BLOCCO", 0.3)
+    assert luoghi.sposta(nuova) is None and not nuova.exists()
+    monkeypatch.setattr(luoghi, "_vivo", lambda pid: False)  # fermato a meta': il blocco si toglie e si sposta
+    assert luoghi.sposta(nuova) and (nuova / "strumenti" / "strumenti.json").is_file() and not blocco.exists()
+
+
+def test_spostamento_interrotto_riprende(windows_finto):
+    casa, locale = windows_finto
+    _, pacchetto = _cartelle_vecchie_come_su_questo_pc(locale)
+    nuova = casa / ".the-code-verifier"
+    provvisoria = casa / ".the-code-verifier.spostamento"
+    provvisoria.mkdir()  # un TCV spento a meta': i progetti erano gia' arrivati qui
+    os.rename(pacchetto / "progetti", provvisoria / "progetti")
+    assert luoghi.sposta(nuova)
+    assert (nuova / "progetti" / "progetti.json").is_file() and (nuova / "strumenti" / "strumenti.json").is_file()
+    assert not provvisoria.exists()
+
+
+def test_elenchi_uniti_se_ci_sono_in_tutte_e_due(windows_finto):
+    casa, locale = windows_finto
+    vista, pacchetto = _cartelle_vecchie_come_su_questo_pc(locale)
+    _scrivi(vista / "progetti" / "progetti.json", json.dumps({"schema": 1, "progetti": [
+        {"id": "cccccccccccc", "nome": "solo-in-appdata", "sorgente": str(casa), "percorso": str(casa)},
+        {"id": "aaaaaaaaaaaa", "nome": "doppione", "sorgente": "github:o/r", "percorso": "x"}]}))
+    nuova = luoghi.base()
+    nomi = {p["id"]: p["nome"] for p in progetti.carica()[0]}
+    assert nomi == {"aaaaaaaaaaaa": "r", "bbbbbbbbbbbb": "da-clonare", "cccccccccccc": "solo-in-appdata"}
+    assert not (vista / "progetti" / "progetti.json").exists()  # unito: non resta come doppione
+    assert (nuova / "progetti" / "progetti.json").is_file()
+
+
+def test_niente_da_spostare_niente_cartelle(windows_finto, capsys):
+    casa, _ = windows_finto
+    assert luoghi.base() == casa / ".the-code-verifier"
+    assert not (casa / ".the-code-verifier").exists() and capsys.readouterr().err == ""
+
+
+def test_su_macos_e_linux_niente_cambia(tmp_path, monkeypatch):
+    for v in ("TCV_HOME", "TCV_TOOLS_DIR", "TCV_PROGETTI_DIR", "TCV_CACHE_DIR", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(luoghi, "_windows", lambda: False)
+    monkeypatch.setattr(luoghi.sys, "platform", "linux")
+    assert luoghi.base() == tmp_path / ".local" / "share" / "the-code-verifier"
+    assert luoghi.cache() == tmp_path / ".cache" / "the-code-verifier"
+    monkeypatch.setattr(luoghi.sys, "platform", "darwin")
+    assert luoghi.base() == tmp_path / "Library" / "Application Support" / "THE-CODE-VERIFIER"
+    assert luoghi.cartelle_vecchie() == []
+
+
+# ------------------------------------------------------------------ 25. percorsi relativi nei file di TCV
+def test_strumenti_e_progetti_salvati_con_percorsi_relativi(tmp_path, monkeypatch):
+    for v in ("TCV_TOOLS_DIR", "TCV_PROGETTI_DIR"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("TCV_HOME", str(tmp_path / "prima"))
+    staging = tmp_path / "prima" / "strumenti" / ".staging"  # come fetch(): dentro la cartella degli strumenti
+    _scrivi(staging / "gitleaks.exe", "MZ")
+    _scrivi(staging / "gitleaks", "MZ")
+    download.place("gitleaks", {"versione": "v1", "file": "gitleaks_1_windows_x64.zip"}, staging)
+    locale = tmp_path / "un progetto"
+    locale.mkdir()
+    progetti.scrivi_elenco([progetti.nuovo("github:o/r"), progetti.nuovo(str(locale))])
+    su_disco = json.loads((tmp_path / "prima" / "strumenti" / "strumenti.json").read_text(encoding="utf-8"))
+    assert su_disco["gitleaks"]["percorso"] in ("gitleaks/gitleaks.exe", "gitleaks/gitleaks")
+    elenco = json.loads((tmp_path / "prima" / "progetti" / "progetti.json").read_text(encoding="utf-8"))["progetti"]
+    assert elenco[0]["percorso"] == "cloni/o__r"
+    assert elenco[1]["percorso"] == str(locale.resolve())  # fuori dalla cartella di TCV: assoluto
+    # la cartella spostata a mano: niente si perde
+    os.rename(tmp_path / "prima", tmp_path / "dopo")
+    monkeypatch.setenv("TCV_HOME", str(tmp_path / "dopo"))
+    assert download.find("gitleaks") is not None
+    assert Path(download.find("gitleaks")).parent == tmp_path / "dopo" / "strumenti" / "gitleaks"
+    assert download.verifica_integrita() == {"gitleaks": "integro"}
+    assert progetti.carica()[0][0]["percorso"] == str(tmp_path / "dopo" / "progetti" / "cloni" / "o__r")
+
+
+def test_assoluti_scritti_con_tcv_home_si_ritrovano_dopo_lo_spostamento(tmp_path, monkeypatch):
+    """strumenti.json e progetti.json della 1.1.2, con i percorsi assoluti di una TCV_HOME poi spostata."""
+    for v in ("TCV_TOOLS_DIR", "TCV_PROGETTI_DIR"):
+        monkeypatch.delenv(v, raising=False)
+    dopo = tmp_path / "dopo"
+    _scrivi(dopo / "strumenti" / "trivy" / "trivy.exe", "MZ")
+    _scrivi(dopo / "strumenti" / "strumenti.json", json.dumps({"trivy": {
+        "versione": "v1", "percorso": str(tmp_path / "prima" / "strumenti" / "trivy" / "trivy.exe")}}))
+    _scrivi(dopo / "progetti" / "cloni" / "o__r" / "README.md")
+    _scrivi(dopo / "progetti" / "progetti.json", json.dumps({"schema": 1, "progetti": [
+        {"id": "aaaaaaaaaaaa", "nome": "r", "sorgente": "github:o/r",
+         "percorso": str(tmp_path / "prima" / "progetti" / "cloni" / "o__r")}]}))
+    monkeypatch.setenv("TCV_HOME", str(dopo))
+    assert download.find("trivy") == str(dopo / "strumenti" / "trivy" / "trivy.exe")
+    assert progetti.carica()[0][0]["percorso"] == str(dopo / "progetti" / "cloni" / "o__r")
+
+
+def test_dottore_mostra_la_cartella_vecchia_con_dentro_qualcosa(windows_finto, capsys, monkeypatch):
+    from tcv import cli
+    casa, locale = windows_finto
+    vista, _ = _cartelle_vecchie_come_su_questo_pc(locale)
+    luoghi.base()
+    capsys.readouterr()
+    monkeypatch.setattr(cli, "tool_rows", lambda: [])
+    monkeypatch.setattr(cli, "current_os", lambda: "windows")
+    cli.main(["dottore"])
+    out = capsys.readouterr().out
+    assert str(casa / ".the-code-verifier") in out
+    assert f"cartella vecchia {vista}" in out and "cache" in out
+    assert "copia privata" not in out  # la nota di prima non serve piu'

@@ -2,7 +2,7 @@
 # (breakpoint(), pdb.set_trace(), debugger;, console.log). Vedi PLUGIN.md.
 #
 # Per usarlo in tutti i progetti: copiare questo file e debug_rimasti.py nella cartella dei plugin di TCV
-# (tcv exec strumenti.list la mostra in "plugin"; di solito %LOCALAPPDATA%\THE-CODE-VERIFIER\plugin).
+# (tcv exec strumenti.list la mostra in "plugin"; di solito %USERPROFILE%\.the-code-verifier\plugin).
 
 nome = "debug-rimasti"
 descrizione = "Istruzioni di debug dimenticate nel codice (breakpoint, pdb, debugger, console.log)"

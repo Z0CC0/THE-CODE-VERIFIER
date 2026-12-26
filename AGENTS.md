@@ -202,13 +202,16 @@ cartella corrente.
 | `tcv-report/report.txt`, `tcv-report/report.pdf` | tutto il report da leggere o stampare, scritti a ogni scansione insieme a `report.json` (`report.write` li riscrive) |
 
 Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
-`%LOCALAPPDATA%\THE-CODE-VERIFIER\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto, ai cloni,
+`%USERPROFILE%\.the-code-verifier\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto, ai cloni,
 agli stati di ogni giorno (`storico/`), al giro di ogni notte (`giro.json`, `notte.log`), ai rapporti
 (`rapporti/`, `settimanali/`). Le pagine delle regole (area `regole`) sono dati di TCV, in sola lettura. La
 configurazione delle notifiche è `notifiche.json` nella cartella di TCV (`TCV_HOME`), mai in un progetto, come le
 preferenze della persona (`preferences.json`, la lingua e la vista esperta). Accanto al cruscotto `progetti.verifica` e
 `progetti.cruscotto` scrivono `riepilogo.txt` e `riepilogo.pdf` (tutti i progetti, dal più a rischio;
-`data.summary_txt`, `data.summary_pdf`).
+`data.summary_txt`, `data.summary_pdf`). La cartella di TCV è `%USERPROFILE%\.the-code-verifier` su Windows
+(fuori da AppData, che dentro l'app di Claude è una copia privata), `~/Library/Application Support/THE-CODE-VERIFIER`
+su macOS, `~/.local/share/the-code-verifier` su Linux, oppure `TCV_HOME`; quella di prima della 1.1.3
+(`%LOCALAPPDATA%\THE-CODE-VERIFIER`) TCV la sposta da solo al primo avvio. `tcv dottore` dice dove sta.
 
 ## Scelte di questo programma
 

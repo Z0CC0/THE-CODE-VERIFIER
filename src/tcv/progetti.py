@@ -1,7 +1,7 @@
 """Tutti i progetti in un posto: elenco, verifica di ognuno e cruscotto.
 
 L'elenco sta nella cartella di THE CODE VERIFIER (non in un progetto):
-%LOCALAPPDATA%\\THE-CODE-VERIFIER\\progetti\\progetti.json su Windows,
+%USERPROFILE%\\.the-code-verifier\\progetti\\progetti.json su Windows,
 ~/Library/Application Support/THE-CODE-VERIFIER/progetti su macOS,
 ~/.local/share/the-code-verifier/progetti su Linux; TCV_PROGETTI_DIR per sceglierla.
 
@@ -24,7 +24,7 @@ from html import escape
 from pathlib import Path
 
 from tcv.lingua import messaggio_di, tr
-from tcv import __version__
+from tcv import __version__, luoghi
 from tcv.context import ANALYZED_LANGUAGES
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
 
@@ -33,7 +33,6 @@ GITHUB = re.compile(r"^github:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$")
 
 
 def cartella() -> Path:
-    from tcv import luoghi
     return luoghi.progetti()
 
 
@@ -50,11 +49,21 @@ def carica() -> tuple[list[dict], bool]:
     s = data.get("schema", 1) if isinstance(data, dict) else 1
     if isinstance(s, bool) or not isinstance(s, (int, float)) or s > SCHEMA:
         return [], True
-    return [p for p in data.get("progetti", []) if isinstance(p, dict) and p.get("id")], False
+    elenco = [p for p in data.get("progetti", []) if isinstance(p, dict) and p.get("id")]
+    for p in elenco:  # nel file i cloni sono relativi alla cartella dei progetti; qui tutti assoluti
+        if isinstance(p.get("percorso"), str) and p["percorso"]:
+            clone = str(p.get("sorgente", "")).startswith("github:")
+            p["percorso"] = str(luoghi.assoluto(p["percorso"], cartella(), segmento="cloni" if clone else None))
+    return elenco, False
 
 
 def testo_elenco(progetti: list[dict]) -> str:
-    return json.dumps({"schema": SCHEMA, "progetti": progetti}, indent=2, ensure_ascii=False) + "\n"
+    """Il testo di progetti.json: i percorsi dentro la cartella dei progetti (i cloni di TCV) relativi, cosi' la
+    cartella si puo' spostare; quelli fuori (le cartelle dei progetti) assoluti."""
+    radice = cartella()
+    su_disco = [{**p, "percorso": luoghi.relativo(p["percorso"], radice)} if isinstance(p.get("percorso"), str) else p
+                for p in progetti]
+    return json.dumps({"schema": SCHEMA, "progetti": su_disco}, indent=2, ensure_ascii=False) + "\n"
 
 
 def scrivi_elenco(progetti: list[dict]) -> Path:

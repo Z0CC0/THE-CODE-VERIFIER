@@ -853,8 +853,7 @@ def cmd_dottore(args) -> int:
         except OSError as exc:
             stato, problemi = tr("NON scrivibile ({errore})", errore=exc.__class__.__name__), problemi + 1
         print(f"  {nome:<16} {cartella}  [{stato}]")
-    if "TCV_HOME" not in os.environ and current_os() == "windows":
-        print(tr("  nota: dentro l'app di Claude AppData e' una copia privata; TCV_HOME sceglie una cartella normale"))
+    _stampa_cartelle_vecchie()
     for prog in ("git", "python", "node", "java", "go", "cargo", "dotnet"):
         print(f"  {prog:<16} {tr('si') if _sh.which(prog) else 'no'}")
     righe = tool_rows()
@@ -889,6 +888,25 @@ def cmd_dottore(args) -> int:
                      ultima=tag[-1].lstrip('v')))
     print(tr("Tutto a posto.") if not problemi else tr("{n} problemi.", n=problemi))
     return 0 if not problemi else 1
+
+
+def _stampa_cartelle_vecchie() -> None:
+    """Le cartelle dei dati di prima della 1.1.3 (Windows) in cui e' rimasto qualcosa, e i pezzi non spostati."""
+    from tcv import luoghi
+    for vecchia in luoghi.cartelle_vecchie():
+        resto = luoghi.contenuto(vecchia)
+        if resto:
+            print(tr("  cartella vecchia {cartella}: ci sono ancora {elenco} (TCV usa {nuova})", cartella=vecchia,
+                     elenco=", ".join(resto[:6]) + (" ..." if len(resto) > 6 else ""), nuova=luoghi.base()))
+    marcatore = luoghi.base() / luoghi.DA_SPOSTARE
+    try:
+        non_spostati = json.loads(marcatore.read_text(encoding="utf-8")).get("non_spostati") or []
+    except (OSError, ValueError, AttributeError):
+        non_spostati = []
+    if non_spostati:
+        print(tr("  da spostare      {n} pezzi erano in uso ({elenco}): TCV riprova a ogni avvio",
+                 n=len(non_spostati), elenco=", ".join(str(x) for x in non_spostati[:3])
+                 + (" ..." if len(non_spostati) > 3 else "")))
 
 
 def cmd_setup(args) -> int:

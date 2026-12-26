@@ -297,6 +297,8 @@
   "settings.installa_hook: forza: given nothing, accepted: true (esiste già un hook pre-commit non creato da THE CODE VERIFIER)": "settings.installa_hook: forza: given nothing, accepted: true (there is already a pre-commit hook not created by THE CODE VERIFIER)",
   "settings.installa_hook: python: given {python}, accepted: un Python che avvia TCV (python -P -m tcv --version: {errore})": "settings.installa_hook: python: given {python}, accepted: a Python that starts TCV (python -P -m tcv --version: {errore})",
   "sola lettura: qui si fanno solo domande (select); per agire ci sono i comandi (tcv commands)": "read-only: only questions (select) are allowed here; to act there are the commands (tcv commands)",
+  "la query ha superato il tempo massimo di {secondi} s ed e' stata fermata: restringerla (where, limit) o dividerla in domande piu' piccole": "the query went over the time limit of {secondi} s and was stopped: narrow it (where, limit) or split it into smaller questions",
+  "la query restituisce piu' di {n} righe: lette e contate solo le prime {n}. Per i totali usare count(*), per gli elenchi filtri piu' stretti o limit": "the query returns more than {n} rows: only the first {n} were read and counted. For totals use count(*), for lists narrower filters or limit",
   "solo gli attivi senza verdetto": "only the active ones without a verdict",
   "solo i file cambiati rispetto a questo riferimento Git (HEAD = modifiche non committate, origin/main = il ramo)": "only the files changed since this Git reference (HEAD = uncommitted changes, origin/main = the branch)",
   "solo i file nell'area di stage (il prossimo commit)": "only the files in the staging area (the next commit)",

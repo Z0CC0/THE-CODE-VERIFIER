@@ -23,6 +23,8 @@ SFORZO = "medium"
 MAX_GIRI = 8              # richieste al massimo (ogni giro: Claude chiede uno o piu' strumenti)
 MAX_RIGHE = 50            # righe restituite al massimo da uno strumento
 MAX_TESTO = 12_000        # caratteri al massimo della risposta di uno strumento
+MAX_RIGHE_SQL = 5_000     # righe lette al massimo da una query scritta da Claude (contate; ne vanno MAX_RIGHE)
+MAX_SECONDI_SQL = 5.0     # tempo massimo di una query scritta da Claude, poi SQLite la ferma
 RANGO = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 
 SISTEMA = """Rispondi a domande sui risultati di THE CODE VERIFIER, un programma che analizza il codice di un \
@@ -252,9 +254,14 @@ def sql(dati: Dati, a: dict) -> dict:
     if not dati.sql_aperto:  # i dati di questo progetto, letti da capo
         leggi.apri(dati.cartella)
         dati.sql_aperto = True
-    righe = leggi.sql(str(a.get("query") or ""))
+    righe, altre = leggi.sql_con_tetti(str(a.get("query") or ""), MAX_RIGHE_SQL, MAX_SECONDI_SQL)
     corte = [{k: (_pulito(v)[:300] if isinstance(v, str) else v) for k, v in r.items()} for r in righe[:MAX_RIGHE]]
-    return {"righe": len(righe), "mostrate": len(corte), "dati": corte}
+    out = {"righe": len(righe), "mostrate": len(corte), "dati": corte}
+    if altre:
+        out["troncata"] = True
+        out["nota"] = tr("la query restituisce piu' di {n} righe: lette e contate solo le prime {n}. Per i totali "
+                         "usare count(*), per gli elenchi filtri piu' stretti o limit", n=MAX_RIGHE_SQL)
+    return out
 
 
 FUNZIONI = {"cerca_risultati": cerca_risultati, "conta_risultati": conta_risultati,

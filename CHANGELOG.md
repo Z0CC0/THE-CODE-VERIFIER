@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.3] - 2026-12-26
+
+### In breve
+
+TCV funziona uguale da ogni posto di questo PC: una sola cartella dei dati, vista sia dall'app di Claude sia dal menu Start e dal terminale, e strumenti che si installano e si aggiornano solo quando servono, dicendo quanto pesano.
+
+- **Cartella dei dati**: su Windows ora e' `%USERPROFILE%\.the-code-verifier`. Prima stava in AppData, che per i programmi lanciati dall'app di Claude e' una copia privata: da fuori TCV non vedeva progetti ne' strumenti, e disinstallando l'app sarebbe sparito tutto. Al primo avvio TCV sposta li' i dati delle cartelle vecchie (una volta sola, lasciando `SPOSTATA.txt`); `strumenti.json` e `progetti.json` salvano percorsi relativi, quindi la cartella si puo' spostare con `TCV_HOME` senza perdere niente. `tcv dottore` dice dove sono i dati e se in una cartella vecchia e' rimasto qualcosa. Anche la finestra segue la regola nuova.
+- **Installazione di TCV**: il README spiega il venv nella cartella del repository con `pip install -e` (quello che `tcv.cmd` e la finestra cercano per primo, e che resta aggiornato dopo `git pull`); AGENTS.md viaggia nel pacchetto. `tcv dottore` e `tcv verifica` avvisano quando la skill di Claude Code e' di un'altra versione, con il comando `tcv claude installa`.
+- **`tcv setup`**: propone solo gli strumenti che servono ai progetti seguiti (o alla cartella indicata), con i MB di ognuno e il totale, e una domanda sola; `--all` per tutti, `--progetti`, `--only` come prima. `progetti.list`, `progetti.verifica` e il cruscotto dicono quali strumenti mancano ai progetti (oggi lychee, SwiftLint, opengrep) e il comando.
+- **Aggiornamenti**: `tcv dottore` e `tcv setup --aggiorna` controllano anche gli strumenti installati con pip e npm (checkov, eslint, tsc, jscpd, pyright, flow-js e quelli dell'ambiente di TCV), al massimo una volta al giorno e senza errori senza rete. Gli strumenti scaricati prima che TCV tenesse l'impronta si registrano senza riscaricare (erano 470 MB). Le versioni nel report sono il numero (`1.9.4`, non `bandit.EXE 1.9.4`).
+- **Strumenti**: SwiftLint ufficiale per Windows, scaricato con l'impronta verificata; i consigli d'installazione cominciano con `tcv setup --only <nome>` quando TCV sa installarlo da solo; la configurazione di ESLint per TypeScript si scrive nella cartella della scansione e non piu' in quella condivisa degli strumenti.
+- **PowerShell 5.1**: un percorso tra virgolette che finisce con `\` (quello del completamento con Tab) non si mangia piu' le opzioni che seguono; le lettere accentate non escono piu' storpiate quando si cattura l'uscita in una variabile o in un file (per `--json` vale `[Console]::OutputEncoding = [Text.Encoding]::UTF8`, scritto nel README).
+- **Lingua**: con `--data` o `--project` conta la lingua del `.tcv.toml` del progetto indicato, non solo quella della cartella corrente.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (1470 verdi).
+
 ## [1.1.2] - 2026-12-26
 
 ### In breve

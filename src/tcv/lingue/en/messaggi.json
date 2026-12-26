@@ -178,6 +178,8 @@
   "caratteri «tag» invisibili {dove} (righe {riga}): contengono un testo che non si vede ma che un assistente AI legge e puo' seguire come un ordine": "invisible \"tag\" characters {dove} (line {riga}): they hold text that cannot be seen but that an AI assistant reads and may follow as an instruction",
   "caratteri «tag» invisibili {dove} (righe {righe}): contengono un testo che non si vede ma che un assistente AI legge e puo' seguire come un ordine": "invisible \"tag\" characters {dove} (lines {righe}): they hold text that cannot be seen but that an AI assistant reads and may follow as an instruction",
   "catch vuoto: l'errore sparisce senza traccia": "empty catch: the error vanishes without a trace",
+  "{n} catch vuoti in questo file, alle righe {righe}: {messaggio}": "{n} empty catch blocks in this file, at lines {righe}: {messaggio}",
+  "catch vuoto scritto sulla stessa riga del try: e' l'idioma «prova, se no niente», di solito voluto; resta come informazione": "empty catch written on the same line as the try: it is the \"try, otherwise nothing\" idiom, usually intended; kept as information",
   "cattura lo schermo": "captures the screen",
   "cerca o ostacola gli antivirus": "looks for or interferes with antivirus software",
   "cerca token di Discord (il loro formato o la cartella Local Storage/leveldb del client): e' il modo di lavorare dei programmi che rubano account. Un plugin non ne ha bisogno: le richieste a Discord si fanno con RestAPI del motore": "searches for Discord tokens (their format or the client's Local Storage/leveldb folder): this is how account-stealing programs work. A plugin does not need it: requests to Discord are made through the engine's RestAPI",

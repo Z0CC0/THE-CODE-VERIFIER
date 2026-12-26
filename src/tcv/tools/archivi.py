@@ -55,12 +55,13 @@ def _testo(nome: str, dati: bytes) -> bool:
 
 
 def _segreti(rel: str, nome: str, dati: bytes) -> list[Finding]:
-    from tcv.tools.secrets import _BARE_VALUES, MAX_LINE, check_line
+    from tcv.tools.secrets import _BARE_VALUES, MAX_LINE, RIGHE_DEL_CORPO, check_line
     n = PurePosixPath(nome).name
     bare = n.startswith(".env") or PurePosixPath(n).suffix.lower() in _BARE_VALUES
     out, visti = [], set()
-    for riga, linea in enumerate(dati.decode("utf-8", "replace").splitlines(), 1):
-        trovato = check_line(linea, bare) if len(linea) <= MAX_LINE else None
+    righe = dati.decode("utf-8", "replace").splitlines()
+    for riga, linea in enumerate(righe, 1):
+        trovato = check_line(linea, bare, "\n".join(righe[riga:riga + RIGHE_DEL_CORPO])) if len(linea) <= MAX_LINE else None
         if trovato and trovato[0] not in visti:
             visti.add(trovato[0])
             regola, cosa, sev = trovato

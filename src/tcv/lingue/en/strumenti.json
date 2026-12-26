@@ -123,6 +123,8 @@
   "Stryker non ha finito entro {secondi} s ([mutation] timeout)": "Stryker did not finish within {secondi} s ([mutation] timeout)",
   "Stryker non installato nel progetto: npm i -D @stryker-mutator/core": "Stryker is not installed in the project: npm i -D @stryker-mutator/core",
   "Swift: crash probabili (as!, try!), cicli di riferimenti, condizioni doppie (senza lo stile)": "Swift: probable crashes (as!, try!), reference cycles, duplicate conditions (no style rules)",
+  "con fiducia bassa un risultato non e' grave (resta da guardare): al massimo medium": "with low confidence a finding is not serious (it is still worth a look): medium at most",
+  "la complessita' e il codice duplicato rendono il codice difficile da capire e da correggere, ma non sono un difetto grave: al massimo medium": "complexity and duplicated code make the code hard to understand and to fix, but they are not a serious defect: medium at most",
   "questa SwiftLint ({exe}) vuole la toolchain di Swift (sourcekitdInProc.dll): tcv setup --only swiftlint scarica quella ufficiale per Windows, che parte senza": "this SwiftLint ({exe}) needs the Swift toolchain (sourcekitdInProc.dll): tcv setup --only swiftlint downloads the official Windows build, which runs without it",
   "Taint analysis Python tra funzioni e file (sperimentale, richiede .pyre_configuration)": "Python taint analysis across functions and files (experimental, needs .pyre_configuration)",
   "Tornato: c'era dal {prima}, era sparito il {sparito}": "Back again: it was there since {prima}, it had disappeared on {sparito}",

@@ -2133,8 +2133,8 @@ definisci("risultati.list", summary=N_("i risultati dell'ultima scansione, dal p
                          "help": N_("solo un gruppo di summary.read: sicurezza, errori nel codice, librerie, codice "
                                     "difficile")},
               "counted": {"type": "boolean",
-                          "help": N_("solo quelli che contano nel punteggio e senza un verdetto falso positivo (i "
-                                     "numeri di summary.read)")},
+                          "help": N_("solo quelli che contano nel punteggio, non di livello info e senza un "
+                                     "verdetto falso positivo (i numeri di summary.read)")},
           },
           example={"gravita": "medium"}, run=_risultati_elenco, read=True, fields=CAMPI_RISULTATI,
           notes=N_("nome = strumento/regola percorso:riga. Con --json ogni voce ha anche title (il problema in parole "

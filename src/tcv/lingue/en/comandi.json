@@ -355,5 +355,5 @@
   "«{verbo}» non vuole argomenti, dato {dato}": "«{verbo}» takes no arguments, given {dato}",
   "nome = strumento/regola percorso:riga. Con --json ogni voce ha anche title (il problema in parole semplici), bucket e where (file:riga). Per tutti i campi: risultati.read; per le domande: tcv py": "nome = tool/rule path:line. With --json every item also has title (the problem in plain words), bucket and where (file:line). For all the fields: risultati.read; for questions: tcv py",
   "solo un gruppo di summary.read: sicurezza, errori nel codice, librerie, codice difficile": "only one group of summary.read: security, bugs, libraries, hard code",
-  "solo quelli che contano nel punteggio e senza un verdetto falso positivo (i numeri di summary.read)": "only those that count in the score and have no false positive verdict (the numbers of summary.read)"
+  "solo quelli che contano nel punteggio, non di livello info e senza un verdetto falso positivo (i numeri di summary.read)": "only those that count in the score, not at info level and with no false positive verdict (the numbers of summary.read)"
 }

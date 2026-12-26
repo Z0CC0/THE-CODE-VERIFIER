@@ -9,8 +9,10 @@ I quattro gruppi (`secchio`), presi dalla categoria e dallo strumento di ogni ri
   ogni regola con «complex» nel nome) e il codice duplicato di jscpd (Codice difficile);
 - bugs: tutto il resto, cioe' i probabili difetti (Errori nel codice).
 Si contano i risultati attivi che contano nel punteggio (tcv.esporta.contano: non nei collaudi, negli esempi o nel
-codice morto, salvo segreti e librerie) e senza un verdetto «falso positivo» in vigore. Gravi = critical o high.
-Lo stesso conto lo fa `risultati.list counted=true bucket=...`, cosi' i numeri della finestra tornano.
+codice morto, salvo segreti e librerie), di gravita' almeno low e senza un verdetto «falso positivo» in vigore: quelli
+di livello info (indizi, usi da guardare, stile) restano nel report e in risultati.list, ma non nei quattro numeri.
+Gravi = critical o high. Lo stesso conto lo fa `risultati.list counted=true bucket=...`, cosi' i numeri della finestra
+tornano.
 """
 
 from __future__ import annotations
@@ -50,11 +52,12 @@ def secchio(f: dict) -> str:
 
 
 def conta(f: dict, verdetto: dict | None = None) -> bool:
-    """Attivo, conta nel punteggio e non ha un verdetto «falso positivo» in vigore (`verdetto`: quello salvato
-    adesso, se c'e'; altrimenti quello entrato nel report)."""
+    """Attivo, conta nel punteggio, non e' di livello info e non ha un verdetto «falso positivo» in vigore
+    (`verdetto`: quello salvato adesso, se c'e'; altrimenti quello entrato nel report)."""
     from tcv.esporta import contano
     rv = verdetto if verdetto is not None else (f.get("review") or {})
-    return f.get("status") == "active" and contano(f) and rv.get("verdict") != "false_positive"
+    return (f.get("status") == "active" and f.get("severity") != "info" and contano(f)
+            and rv.get("verdict") != "false_positive")
 
 
 _TITOLI: dict[tuple, str] = {}

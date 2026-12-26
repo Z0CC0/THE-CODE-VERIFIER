@@ -208,9 +208,9 @@ def _avvisi(r: dict, nc: dict, copertura: dict, eta: int | None) -> list[str]:
     if parti:
         out.append(tr("Controllo incompleto: {parti}.", parti="; ".join(parti)))
     if nc["total"]:
-        out.append(tr("Altri {n} risultati non entrano nei numeri ({perche}): li vedi nella vista esperta.",
+        out.append(tr("Altri {n} risultati non entrano nei numeri ({perche}).",
                       n=nc["total"], perche=frase_non_contati(nc)) if nc["total"] > 1 else
-                   tr("Un altro risultato non entra nei numeri ({perche}): lo vedi nella vista esperta.",
+                   tr("Un altro risultato non entra nei numeri ({perche}).",
                       perche=frase_non_contati(nc)))
     return out
 

@@ -619,3 +619,9 @@ msgstr "Detail: {}"
 
 msgid "AGGIUNGO…"
 msgstr "ADDING…"
+
+msgid "Li vedi accendendo la vista esperta nelle impostazioni."
+msgstr "You can see them by turning on the expert view in the settings."
+
+msgid "Lo vedi accendendo la vista esperta nelle impostazioni."
+msgstr "You can see it by turning on the expert view in the settings."

@@ -73,20 +73,20 @@ def test_ogni_risultato_attivo_ha_il_suo_posto(dati):
     assert d["not_counted"] == {"total": 5, "info": 1, "tests": 1, "examples": 1, "unused": 1, "false_positive": 1}
     assert d["active"] + d["not_counted"]["total"] == d["all_active"]
     assert ("Altri 5 risultati non entrano nei numeri (1 informativo, 1 nei collaudi, 1 negli esempi, 1 nel codice "
-            "mai usato, 1 falso allarme): li vedi nella vista esperta.") in d["notes"]
+            "mai usato, 1 falso allarme).") in d["notes"]
 
 
 def test_un_solo_risultato_fuori_e_l_inglese(tmp_path):
     d = tmp_path / "uno"
     _report(d, [FINDINGS[0], FINDINGS[3], FINDINGS[3] | {"fingerprint": "b4" * 10}])
     r = esegui(carica(d), "summary.read", {})["data"]
-    assert "Altri 2 risultati non entrano nei numeri (2 informativi): li vedi nella vista esperta." in r["notes"]
+    assert "Altri 2 risultati non entrano nei numeri (2 informativi)." in r["notes"]
     _report(d, [FINDINGS[0], FINDINGS[4]])
     r = esegui(carica(d), "summary.read", {})["data"]
-    assert "Un altro risultato non entra nei numeri (1 nel codice mai usato): lo vedi nella vista esperta." in r["notes"]
+    assert "Un altro risultato non entra nei numeri (1 nel codice mai usato)." in r["notes"]
     lingua.imposta("en")
     r = esegui(carica(d), "summary.read", {})["data"]
-    assert "One other finding is not in the numbers (1 in code that is never used): you see it in the expert view." \
+    assert "One other finding is not in the numbers (1 in code that is never used)." \
         in r["notes"]
 
 

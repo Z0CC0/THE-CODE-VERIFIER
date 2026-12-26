@@ -972,6 +972,27 @@ def _corpo_della_classe(righe: list[str], da: int) -> str:
     return "\n".join(testo)
 
 
+def _costruttore(classe: str) -> str:
+    """Il corpo del costruttore nel testo di una classe ("" se non c'e'): dopo le parentesi dei parametri (che
+    possono avere graffe, constructor({ a }: T)), dalla graffa aperta alla sua chiusa."""
+    m = re.search(r"\bconstructor\s*\(", classe)
+    if not m:
+        return ""
+    i, livello = m.end(), 1
+    while i < len(classe) and livello:
+        livello += {"(": 1, ")": -1}.get(classe[i], 0)
+        i += 1
+    inizio = classe.find("{", i)
+    if inizio < 0:
+        return ""
+    livello = 0
+    for j in range(inizio, len(classe)):
+        livello += {"{": 1, "}": -1}.get(classe[j], 0)
+        if livello == 0:
+            return classe[inizio:j + 1]
+    return classe[inizio:]
+
+
 def fusioni_di_dichiarazioni(trovati: list[Finding], ctx) -> list[Finding]:
     """no-unsafe-declaration-merging: interfaccia e classe con lo stesso nome, cosi' la classe dichiara i campi
     dell'interfaccia senza che TypeScript controlli che li assegni. ESLint lo dice due volte, alla riga
@@ -1000,7 +1021,7 @@ def fusioni_di_dichiarazioni(trovati: list[Finding], ctx) -> list[Finding]:
                            "sola", riga=f.line))
         via.update(id(f) for f in altre)
         if any(tipo == "class" for _f, tipo in voci) and re.search(
-                r"\bObject\.assign\(\s*this\s*,", _corpo_della_classe(righe_di[rel], tenuta.line - 1)):
+                r"\bObject\.assign\(\s*this\s*,", _costruttore(_corpo_della_classe(righe_di[rel], tenuta.line - 1))):
             tenuta.category = Category.QUALITY
             if tenuta.severity.rank > Severity.INFO.rank:
                 tenuta.downgrade(M_("il costruttore copia i campi con Object.assign(this, ...): l'interfaccia "

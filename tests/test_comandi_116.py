@@ -259,3 +259,19 @@ def test_81_ogni_opzione_ha_un_aiuto(lingua):
     finally:
         _lingua.imposta("it")
     assert not senza, senza
+
+
+# 81. un solo plurale sbagliato in meno: «1 correzione», non «1 correzioni» (né «1 fixes»)
+def test_81_singolare_e_plurale_nei_testi():
+    from tcv import lingua
+    from tcv.lingua import N_, tr_n
+    for lingua_, uno, tre in (("it", "applicata 1 correzione in un file", "applicate 3 correzioni in 2 file"),
+                              ("en", "applied 1 fix in one file", "applied 3 fixes in 2 files")):
+        lingua.imposta(lingua_)
+        try:
+            def testo(n, f):
+                return (tr_n(N_("applicata {n} correzione"), N_("applicate {n} correzioni"), n=n)
+                        + tr_n(N_(" in un file"), N_(" in {n} file"), n=f))
+            assert (testo(1, 1), testo(3, 2)) == (uno, tre)
+        finally:
+            lingua.imposta("it")

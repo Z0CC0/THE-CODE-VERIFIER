@@ -15,7 +15,7 @@ def test_scan_then_compare_with_previous(project, capsys):
     (project / "requirements.txt").write_text("pandas\nnumpy==1.26.4\nflask\n", encoding="utf-8")
     assert main(["verifica", str(project), "--no-installa"]) == 0
     out = capsys.readouterr().out
-    assert "Rispetto alla verifica precedente: 1 nuovi" in out
+    assert "Rispetto alla verifica precedente: 1 nuovo" in out
     assert len((project / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()) == 2
 
 

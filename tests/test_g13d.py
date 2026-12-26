@@ -82,7 +82,7 @@ def test_ruff_applica_tutte_solo_sicure_poi_per_id(tmp_path):
     assert {c["sicura"] for c in elenco["data"]} == {True, False}
     res = esegui(ctx, "fixes.apply", {"regole": "ruff"})
     commit(ctx)
-    assert "da_scegliere=1" in res["text"] and [c["regola"] for c in res["data"]["da_scegliere"]] == ["ruff/B006"]
+    assert "to_choose=1" in res["text"] and [c["regola"] for c in res["data"]["da_scegliere"]] == ["ruff/B006"]
     testo = (tmp_path / "src/m.py").read_text(encoding="utf-8")
     assert "import os" not in testo and "def g(a=[]):" in testo
     ctx = carica(tmp_path)
@@ -979,7 +979,7 @@ def test_tutte_applica_solo_le_sicure_le_altre_per_id(tmp_path):
     regole = "debugger-dimenticato,tar-senza-filtro"
     ctx = carica(tmp_path)
     res = esegui(ctx, "fixes.apply", {"correzioni": "tutte", "regole": regole})
-    assert "applicate 1 correzioni" in res["text"] and "da_scegliere=1" in res["text"]
+    assert "applicata 1 correzione" in res["text"] and "to_choose=1" in res["text"]
     assert [c["regola"] for c in res["data"]["da_scegliere"]] == ["tar-senza-filtro"]
     commit(ctx)
     testo = (tmp_path / "a.py").read_text(encoding="utf-8")

@@ -483,6 +483,114 @@ def _esiti_spiega(tmp_path) -> list:
              f.notes] for f in casi]
 
 
+# ------------------------------------------------------------------ precisione.calcola_fiducia
+def _esiti_fiducia() -> list:
+    from tcv.lingua import tr
+    rnd = random.Random(1161)
+    casi = []
+    for _ in range(3000):
+        f = _f(rule_id=rnd.choice(["B404", "python.x.B603", "generic-api-key", "B605", "x.y.detect-object-injection"]),
+               category=rnd.choice([Category.SECURITY, Category.DEPENDENCY, Category.BUG]),
+               package=rnd.choice([None, "requests"]), confidence=rnd.choice([None, "HIGH", "low", "medium", ""]),
+               also_reported_by=rnd.sample(["opengrep", "ruff", "bandit"], rnd.randint(0, 3)),
+               trace=rnd.choice([[], [["a.py", 1, "x"]]]),
+               status=rnd.choice([Status.ACTIVE] * 5 + [Status.SUPPRESSED]),
+               severity=rnd.choice([Severity.HIGH, Severity.LOW]),
+               original_severity=rnd.choice([None, Severity.CRITICAL, Severity.LOW]),
+               notes=rnd.choice([[], ["Probabile falso positivo: x"], [tr("Probabile falso positivo") + " y"],
+                                 ["altro"]]))
+        f.review = rnd.choice([None, {}, {"verdict": "confirmed"}, {"verdict": "uncertain"}, {"verdict": "x"}])
+        casi.append(f)
+    precisione.calcola_fiducia(casi)
+    return [[f.fiducia, f.notes] for f in casi]
+
+
+# ------------------------------------------------------------------ redos._caratteri
+_REGEX = [r"a+", r"[^a]+", r".*", r"\w+", r"\W*", r"\d{2,}", r"\D+", r"\s+\S+", r"[a-z0-9_]+", r"[^\w\s]+",
+          r"(?:ab)+", r"(a)+", r"(?:a|b)+", r"[\d.]+", r"[^\d-]+", r"(?:x)*?", r"\b\w+\b", r"^a$", r"[\s\S]+",
+          r"(?:(?:a))+", r"a{0,1000}", r"[A-Fa-f]+", r"[^\n]+", r"(ab|cd)*", r"\\.", r"[à-é]+", r"\t+"]
+
+
+def _esiti_caratteri() -> list:
+    from re import _parser as sre_parse
+
+    from tcv.tools import redos
+    esiti = []
+
+    def visita(voci):
+        for op, av in voci:
+            r = redos._caratteri(op, av)
+            esiti.append([str(op), None if r is None else "".join(sorted(r))])
+            if op is sre_parse.SUBPATTERN:
+                visita(av[3])
+            elif op in redos._RIPETIZIONI:
+                visita(av[2])
+            elif op is sre_parse.BRANCH:
+                for ramo in av[1]:
+                    visita(ramo)
+    for regex in _REGEX:
+        visita(sre_parse.parse(regex))
+    for categoria in (*redos._CATEGORIE, sre_parse.CATEGORY_LINEBREAK):  # una categoria fuori da [...]
+        visita([(sre_parse.CATEGORY, categoria)])
+    return esiti
+
+
+# ------------------------------------------------------------------ filters._nome_solo_in_annotazioni
+_TESTI_ANNOTAZIONI = [
+    ("from __future__ import annotations\ndef f(x: Serie, *a: Serie, k: int = Serie, **kw: Serie) -> Serie:\n"
+     "    return Serie\ny: Serie = Serie\nz: 'Serie'\n"),
+    ("def g(x: 'Serie') -> 'list[Serie]':\n    return x\nw: 'Serie' = 1\nv: 'Serie(' = 2\nu: Serie = 3\n"
+     "def h(a: 'Serie', b=Serie): pass\n"),
+    "class C:\n    def m(self, /, p: 'Serie', *, q: 'int') -> None: ...\n    x: \"Serie | None\"\n",
+    "from __future__ import division\nx: Serie = 1\n",
+    "def rotto(:\n",
+    "lambda_: 'Serie' = lambda s: s\nasync def a(x: 'Serie'):\n    await x\n",
+]
+
+
+def _esiti_annotazioni() -> list:
+    from tcv.filters import _nome_solo_in_annotazioni
+    esiti = []
+    for testo in _TESTI_ANNOTAZIONI:
+        for riga in range(1, testo.count("\n") + 2):
+            for nome in ("Serie", "int", "list", "x"):
+                esiti.append([riga, nome, _nome_solo_in_annotazioni(testo, riga, nome)])
+    return esiti
+
+
+# ------------------------------------------------------------------ plugin.dichiarazione
+def _esiti_dichiarazione() -> list:
+    from tcv import plugin
+    buona = {"nome": "todo-check", "comando": ["{python}", "{plugin}/c.py", "{cartella}"], "descrizione": "d"}
+    cambi: list = [{}, {"nome": "Todo"}, {"nome": ""}, {"nome": 3}, {"altra": 1, "zeta": 2}, {"comando": []},
+                   {"comando": "x"}, {"comando": [1]}, {"formato": "JSON"}, {"formato": "xml"}, {"uscita": "FILE"},
+                   {"uscita": "file", "comando": ["p", "{uscita}"]}, {"uscita": "rete"}, {"categoria": "secret"},
+                   {"categoria": "Bug"}, {"gravita": "low"}, {"gravita": "grave"}, {"timeout": True},
+                   {"timeout": 0}, {"timeout": 86400}, {"timeout": 86401}, {"timeout": "5"}, {"codici_ok": []},
+                   {"codici_ok": [0, True]}, {"codici_ok": "0"}, {"codici_ok": [0, 2, 3]},
+                   {"esegue_codice_del_progetto": 1}, {"esegue_codice_del_progetto": True}, {"cache": "si"},
+                   {"cache": True}, {"quando": ["*.py"]}, {"quando": "x"}, {"installa": "pip install x"},
+                   {"descrizione": 5}, {"comando": ["p", "{cartella}"]}]
+    esiti = []
+    for cambio in cambi:
+        for del_progetto in (False, True):
+            dati = {**buona, **cambio}
+            try:
+                d = plugin.dichiarazione(dati, "plugin.toml", Path("c"), del_progetto)
+                esiti.append(["ok", {k: str(v) for k, v in sorted(vars(d).items())}])
+            except ValueError as exc:
+                esiti.append(["errore", str(exc)])
+    esiti.append(["non tabella", _errore(lambda: plugin.dichiarazione([], "x.toml"))])
+    return esiti
+
+
+def _errore(fa) -> str:
+    try:
+        return str(fa())
+    except ValueError as exc:
+        return str(exc)
+
+
 def _nuova(cartelle) -> Path:
     c = next(cartelle)
     c.mkdir()
@@ -499,6 +607,10 @@ IMPRONTE = {
     "execute": "b1c5b358d0f0a910",
     "codice_morto": "41798b2488d83a50",
     "spiega": "d594ed7e2a0fa1b9",
+    "fiducia": "bcfaf4ece401757e",
+    "caratteri": "84ef59fa2103cb3c",
+    "annotazioni": "50fdf2089abefa30",
+    "dichiarazione": "0f969b0913fe2f1e",
 }
 
 
@@ -534,6 +646,22 @@ def test_explain_python_patterns_come_prima(tmp_path):
     assert _impronta(_esiti_spiega(tmp_path)) == IMPRONTE["spiega"]
 
 
+def test_calcola_fiducia_come_prima():
+    assert _impronta(_esiti_fiducia()) == IMPRONTE["fiducia"]
+
+
+def test_redos_caratteri_come_prima():
+    assert _impronta(_esiti_caratteri()) == IMPRONTE["caratteri"]
+
+
+def test_nome_solo_in_annotazioni_come_prima():
+    assert _impronta(_esiti_annotazioni()) == IMPRONTE["annotazioni"]
+
+
+def test_plugin_dichiarazione_come_prima():
+    assert _impronta(_esiti_dichiarazione()) == IMPRONTE["dichiarazione"]
+
+
 if __name__ == "__main__":  # stampa le impronte di adesso (da copiare in IMPRONTE solo sul codice vecchio)
     import tempfile
 
@@ -545,5 +673,7 @@ if __name__ == "__main__":  # stampa le impronte di adesso (da copiare in IMPRON
                          ("spotbugs", lambda: _esiti_spotbugs(_nuova(cartelle))),
                          ("execute", lambda: _esiti_execute(_nuova(cartelle), mp)),
                          ("codice_morto", lambda: _esiti_codice_morto(_nuova(cartelle))),
-                         ("spiega", lambda: _esiti_spiega(_nuova(cartelle)))):
+                         ("spiega", lambda: _esiti_spiega(_nuova(cartelle))), ("fiducia", _esiti_fiducia),
+                         ("caratteri", _esiti_caratteri), ("annotazioni", _esiti_annotazioni),
+                         ("dichiarazione", _esiti_dichiarazione)):
             print(f'    "{nome}": "{_impronta(fa())}",')

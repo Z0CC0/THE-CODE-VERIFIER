@@ -901,7 +901,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.6   # a released version, never @main (tcv ci installa pins it to the SHA of its commit)
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.7   # a released version, never @main (tcv ci installa pins it to the SHA of its commit)
         with:
           fail-on: high              # optional: makes the job fail
           extra-tools: semgrep,pip-audit

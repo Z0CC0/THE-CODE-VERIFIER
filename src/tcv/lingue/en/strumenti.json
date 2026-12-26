@@ -206,6 +206,8 @@
   "il progetto non usa il sistema dei comandi (niente AGENTS.md ne' lanciatori)": "the project does not use the command system (no AGENTS.md or launchers)",
   "il progetto richiede Python {richiesto} o piu', la regola riguarda Python {vecchio}": "the project requires Python {richiesto} or later, the rule is about Python {vecchio}",
   "il programma gira solo in locale ([contesto] esposto = \"locale\" in .tcv.toml) e l'avviso richiede un attacco dalla rete (CVSS AV:N)": "the program runs only locally ([contesto] esposto = \"locale\" in .tcv.toml) and the advisory needs an attack from the network (CVSS AV:N)",
+  "il server web che risponde a questa richiesta ascolta solo su questo computer ({host}; avvio in {dove}): dalla rete non si raggiunge": "the web server that answers this request listens only on this computer ({host}; started in {dove}): it cannot be reached from the network",
+  "il programma gira solo in locale ([contesto] esposto = \"locale\" in .tcv.toml): la richiesta web arriva solo da questo computer": "the program runs only locally ([contesto] esposto = \"locale\" in .tcv.toml): the web request comes only from this computer",
   "il programma si cerca nel PATH: e' un rischio solo se altri possono cambiare il PATH": "the program is looked up in PATH: a risk only if others can change PATH",
   "il testo passa per l'escape dei caratteri speciali prima di diventare un'espressione regolare": "the text goes through escaping of special characters before becoming a regular expression",
   "importare subprocess non e' un problema: conta come lo si chiama": "importing subprocess is not a problem: what counts is how it is called",

@@ -538,3 +538,74 @@ def test_58_flask_e_collaudi(tmp_path):
     f = _flussi(tmp_path / "c", {"web.py": _FLASK, "tests/test_web.py": "from web import app\n\n\n"
                                                                      "def test_avvio():\n    app.run(port=5001)\n"})
     assert f["web.py"].severity is Severity.HIGH
+
+
+# ---------------------------------------------------------------- 60. B604 su una funzione che non avvia processi
+_SHELL = {
+    "pkg/__init__.py": "",
+    "pkg/lingua.py": """\
+        def tr(testo, **fmt):
+            return testo.format(**fmt) if fmt else testo
+        """,
+    "pkg/lancia.py": """\
+        import subprocess
+
+
+        def esegui(comando, shell=False):
+            return subprocess.run(comando, shell=shell)
+
+
+        def passa(comando, **opzioni):
+            return esegui(comando, **opzioni)
+
+
+        def gira(comando, shell=False):
+            return chissa(comando, shell=shell)
+        """,
+    "pkg/uso.py": """\
+        from .lingua import tr
+        from .lancia import esegui, gira, passa
+        from esterno import avvia
+
+
+        def messaggi(shell):
+            a = tr("shell {shell}", shell=shell or "non nota")
+            b = esegui("ls", shell=True)
+            c = passa("ls", shell=True)
+            d = avvia("ls", shell=True)
+            e = gira("ls", shell=True)
+            f = scrivi("x", shell=True)
+            return a, b, c, d, e, f
+
+
+        def scrivi(testo, shell=False):
+            print(testo, shell)
+        """,
+}
+
+
+def test_60_b604_su_una_funzione_del_progetto_che_non_avvia_processi(tmp_path):
+    ctx = build_context(_progetto(tmp_path, _SHELL))
+    trovati = [F(tool="bandit", rule_id="B604", severity=Severity.MEDIUM, path="pkg/uso.py", line=n,
+                 confidence="low", message="Function call with shell=True parameter identified")
+               for n in range(7, 13)]
+    triage(trovati, ctx, Config())
+    stati = [f.status.value for f in trovati]
+    # tr e scrivi non avviano processi: falso. esegui e passa (che inoltra le opzioni) li avviano, avvia viene da
+    # fuori, gira passa shell a una funzione che non si trova: restano
+    assert stati == ["suppressed", "active", "active", "active", "active", "suppressed"]
+    assert "tr" in trovati[0].notes[-1] and "pkg/lingua.py" in trovati[0].notes[-1]
+
+
+def test_60_con_bandit_vero(tmp_path):
+    from tcv.tools.bandit import Bandit
+    b = Bandit()
+    if b.availability()[0].value != "ok":
+        pytest.skip("bandit non installato")
+    root = _progetto(tmp_path / "p", _SHELL)
+    trovati, _ = b.scan(b.executable(), build_context(root), Config(), tmp_path)
+    b604 = [f for f in trovati if f.rule_id == "B604"]
+    assert b604
+    triage(b604, build_context(root), Config())
+    soppressi = {f.line for f in b604 if f.status.value == "suppressed"}
+    assert soppressi and soppressi <= {7, 12}

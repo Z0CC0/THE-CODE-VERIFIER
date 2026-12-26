@@ -887,12 +887,16 @@ jobs:
   tcv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: Z0CC0/THE-CODE-VERIFIER@main
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.4   # a released version, never @main (tcv ci installa pins it to the SHA of its commit)
         with:
           fail-on: high              # optional: makes the job fail
           extra-tools: semgrep,pip-audit
 ```
+
+The checkout is pinned to the SHA of the commit (with the tag in a comment) and does not leave the token in the folder; TCV to a released version, never to `@main`, which changes at every commit. `tcv ci installa` writes a complete workflow with TCV pinned to the SHA as well (see above).
 
 In pull requests from forks use `untrusted: true` with `changed: ${{ github.event.pull_request.base.sha }}`: configuration, `tcv: ignore` comments and verdicts apply as they are in the target branch, not as the pull request changes them; `require: gitleaks` makes the job fail if gitleaks does not run.
 

@@ -46,3 +46,18 @@ def test_tag_when_the_sha_cannot_be_asked(tmp_path):
     commit(ctx)
     assert "non trovato con git" in res["text"]
     assert f"uses: {ci.REPO}@v{__version__}" in (tmp_path / ci.PERCORSO).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("nome", ["README.md", "README.en.md"])
+def test_esempio_del_readme_bloccato(nome):
+    """1.1.5, punto 71: l'esempio del workflow usava actions/checkout@v5 e THE-CODE-VERIFIER@main, cioe' proprio cio'
+    che TCV segnala negli altri progetti (unpinned-uses). Ora il checkout e' quello di `tcv ci` (SHA) e TCV un tag."""
+    import re
+    from pathlib import Path
+
+    testo = (Path(__file__).resolve().parents[1] / nome).read_text(encoding="utf-8")
+    blocco = testo.split("# .github/workflows/tcv.yml", 1)[1].split("```", 1)[0]
+    usi = re.findall(r"uses:\s*(\S+)", blocco)
+    assert usi[0] == ci.CHECKOUT.split(" #")[0] and "persist-credentials: false" in blocco
+    assert re.fullmatch(re.escape(ci.REPO) + r"@v\d+\.\d+\.\d+", usi[1]), usi
+    assert "@main" not in "".join(usi)

@@ -885,12 +885,16 @@ jobs:
   tcv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: Z0CC0/THE-CODE-VERIFIER@main
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.4   # una versione rilasciata, mai @main (tcv ci installa la blocca allo SHA del suo commit)
         with:
           fail-on: high              # facoltativo: fa fallire il job
           extra-tools: semgrep,pip-audit
 ```
+
+Il checkout e' bloccato allo SHA del commit (con il tag in un commento) e non lascia il token nella cartella; TCV a una versione rilasciata, mai a `@main`, che cambia a ogni commit. `tcv ci installa` scrive un workflow completo con anche TCV bloccato allo SHA (vedi sopra).
 
 Nelle pull request da fork conviene `untrusted: true` con `changed: ${{ github.event.pull_request.base.sha }}`: configurazione, commenti `tcv: ignore` e verdetti valgono come sono nel ramo di destinazione, non come li cambia la pull request; `require: gitleaks` fa fallire il job se gitleaks non gira.
 

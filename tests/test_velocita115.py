@@ -140,11 +140,11 @@ def test_strumenti_di_tutto_il_progetto_solo_se_chiesti(tmp_path):
                                                                          "tsc", "vulture"}
 
 
-@pytest.mark.skipif(not __import__("tcv.runner").runner.which("bandit"), reason="bandit non installato")
-def test_bandit_solo_sui_file_dati(tmp_path, monkeypatch):
+def test_bandit_solo_sui_file_dati(tmp_path, monkeypatch, strumenti_veri):
     from tcv.config import Config
     from tcv.runner import which
     from tcv.tools import bandit
+    _o_salta("bandit")
     for nome in ("a.py", "b.py"):
         (tmp_path / nome).write_text("import subprocess\nsubprocess.call('ls', shell=True)\n", encoding="utf-8")
     comandi = _spia(monkeypatch, bandit)
@@ -155,11 +155,11 @@ def test_bandit_solo_sui_file_dati(tmp_path, monkeypatch):
     assert {f.path for f in trovati} == {"a.py", "b.py"} and "-r" in comandi[-1]
 
 
-@pytest.mark.skipif(not __import__("tcv.runner").runner.which("ruff"), reason="ruff non installato")
-def test_ruff_solo_sui_file_dati_con_le_esclusioni_del_progetto(tmp_path, monkeypatch):
+def test_ruff_solo_sui_file_dati_con_le_esclusioni_del_progetto(tmp_path, monkeypatch, strumenti_veri):
     from tcv.config import Config
     from tcv.runner import which
     from tcv.tools import ruff
+    _o_salta("ruff")
     (tmp_path / "pyproject.toml").write_text('[tool.ruff]\nexclude = ["esclusa"]\n', encoding="utf-8")
     (tmp_path / "esclusa").mkdir()
     for nome in ("a.py", "b.py", "c.pyw", "esclusa/d.py"):
@@ -172,12 +172,11 @@ def test_ruff_solo_sui_file_dati_con_le_esclusioni_del_progetto(tmp_path, monkey
     assert "--force-exclude" in comandi[0] and "./a.py" in comandi[0] and "." not in comandi[0]
 
 
-@pytest.mark.skipif(not __import__("tcv.runner").runner.which("opengrep", "semgrep"),
-                    reason="opengrep/semgrep non installato")
-def test_opengrep_solo_sui_file_dati_e_con_il_semgrepignore(tmp_path, monkeypatch):
+def test_opengrep_solo_sui_file_dati_e_con_il_semgrepignore(tmp_path, monkeypatch, strumenti_veri):
     from tcv.config import Config
     from tcv.runner import which
     from tcv.tools import semgrep
+    _o_salta("opengrep", "semgrep")
     root, work = tmp_path / "p", tmp_path / "w"
     (root / "ign").mkdir(parents=True)
     work.mkdir()
@@ -197,17 +196,22 @@ def test_opengrep_solo_sui_file_dati_e_con_il_semgrepignore(tmp_path, monkeypatc
     assert semgrep.Opengrep().scan("non-parte", _ctx(root, "README.md"), cfg, work) == ([], "")
 
 
-def _gitleaks_o_salta() -> str:
-    """Il controllo va fatto mentre il collaudo gira: alla raccolta TCV_TOOLS_DIR non e' ancora quella del collaudo
-    (conftest), e la cartella vera degli strumenti farebbe credere che gitleaks ci sia."""
+def _o_salta(*nomi: str) -> str:
+    """Il primo dei programmi che c'e', o salta il collaudo. Il controllo va fatto mentre il collaudo gira (con la
+    fixture strumenti_veri, che rende visibile in sola lettura la cartella vera degli strumenti): alla raccolta
+    TCV_TOOLS_DIR non e' ancora quella del collaudo (conftest)."""
     from tcv.runner import which
-    exe = which("gitleaks")
+    exe = which(*nomi)
     if not exe:
-        pytest.skip("gitleaks non installato")
+        pytest.skip(f"{'/'.join(nomi)} non installato")
     return exe
 
 
-def test_gitleaks_solo_sui_file_dati(tmp_path, monkeypatch):
+def _gitleaks_o_salta() -> str:
+    return _o_salta("gitleaks")
+
+
+def test_gitleaks_solo_sui_file_dati(tmp_path, monkeypatch, strumenti_veri):
     from tcv.config import Config
     from tcv.tools import gitleaks
     exe = _gitleaks_o_salta()
@@ -226,7 +230,7 @@ def test_gitleaks_solo_sui_file_dati(tmp_path, monkeypatch):
     assert "storia" in dettaglio
 
 
-def test_gitleaks_changed_rif_guarda_i_commit_del_ramo(tmp_path, monkeypatch):
+def test_gitleaks_changed_rif_guarda_i_commit_del_ramo(tmp_path, monkeypatch, strumenti_veri):
     from tcv.tools import gitleaks
     _gitleaks_o_salta()
     progetto = tmp_path / "p"

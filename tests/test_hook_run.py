@@ -137,7 +137,7 @@ def test_lo_script_esporta_pythonpath():
     assert "--fail-on medium" in script  # lo legge lo stato delle impostazioni (settings)
 
 
-def test_gitleaks_vero_legge_l_area_di_stage(tmp_path):
+def test_gitleaks_vero_legge_l_area_di_stage(tmp_path, strumenti_veri):
     gitleaks = next(t for t in all_tools() if t.name == "gitleaks")
     if gitleaks.availability()[0] is not ToolState.OK:
         pytest.skip("gitleaks non installato")

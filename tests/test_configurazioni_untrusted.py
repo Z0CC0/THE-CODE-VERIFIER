@@ -5,10 +5,10 @@ Una pull request da fork puo' aggiungere `.gitleaks.toml`, `.trivyignore`, `osv-
 avviso (`gitleaks:allow`, `# hadolint ignore=`, `# zizmor: ignore[...]`, `flawfinder: ignore`): da fidato lo
 strumento li rispetta (e' la scelta di chi possiede il progetto), da non fidato no.
 
-Due parti: la riga di comando costruita (con un `run` finto, gira sempre) e lo strumento vero (saltato se non e'
-installato: per provarli tutti, `TCV_TOOLS_DIR` sulla cartella degli strumenti di TCV). Ogni prova vera fa due
-scansioni dello stesso progetto: da fidato il file del progetto nasconde il problema (la prova ha senso), da non
-fidato il problema c'e'.
+Due parti: la riga di comando costruita (con un `run` finto, gira sempre) e lo strumento vero (la fixture
+strumenti_veri lo prende in sola lettura dalla cartella degli strumenti di TCV; saltato se non c'e'). Ogni prova
+vera fa due scansioni dello stesso progetto: da fidato il file del progetto nasconde il problema (la prova ha senso),
+da non fidato il problema c'e'.
 """
 
 from __future__ import annotations
@@ -219,7 +219,7 @@ def test_osv_scanner_toml_non_sopprime_gli_avvisi_degli_altri_da_non_fidato(tmp_
 
 
 # ------------------------------------------------------------------ gli strumenti veri
-def test_gitleaks_vero_fuori_da_git(tmp_path):
+def test_gitleaks_vero_fuori_da_git(tmp_path, strumenti_veri):
     _serve("gitleaks")
     root = _progetto(tmp_path / "p", {
         "conf.py": f'mailgun = "{MAILGUN}"\n',
@@ -235,7 +235,7 @@ def test_gitleaks_vero_fuori_da_git(tmp_path):
                    ("shopify-access-token", "b.py")]
 
 
-def test_gitleaks_vero_nella_storia(tmp_path):
+def test_gitleaks_vero_nella_storia(tmp_path, strumenti_veri):
     _serve("gitleaks")
     root = _progetto(tmp_path / "p", {"conf.py": f'mailgun = "{MAILGUN}"\n'})
     _git(root, "init", "-q")
@@ -247,7 +247,7 @@ def test_gitleaks_vero_nella_storia(tmp_path):
     assert fidato == [] and non == [("mailgun-private-api-token", "conf.py")]
 
 
-def test_trivy_vero(tmp_path):
+def test_trivy_vero(tmp_path, strumenti_veri):
     _serve("trivy")
     root = _progetto(tmp_path / "p", {"requirements.txt": "urllib3==1.26.4\n",
                                       ".trivyignore": "CVE-2021-33503\n",
@@ -257,7 +257,7 @@ def test_trivy_vero(tmp_path):
     assert ("CVE-2021-33503", "requirements.txt") in non
 
 
-def test_osv_vero(tmp_path):
+def test_osv_vero(tmp_path, strumenti_veri):
     _serve("osv-scanner")
     root = _progetto(tmp_path / "p", {"requirements.txt": "urllib3==1.26.4\n", "sub/requirements.txt": "jinja2==2.10\n"})
     a = _gira("osv-scanner", root, tmp_path, False)
@@ -274,14 +274,14 @@ def test_osv_vero(tmp_path):
     assert {p for _, p in non} == {"requirements.txt", "sub/requirements.txt"}
 
 
-def test_bandit_vero(tmp_path):
+def test_bandit_vero(tmp_path, strumenti_veri):
     _serve("bandit")
     root = _progetto(tmp_path / "p", {"a.py": SHELL_PY, ".bandit": "[bandit]\nskips = B602,B404\n"})
     fidato, non = _due("bandit", root, tmp_path)
     assert fidato == [] and ("B602", "a.py") in non
 
 
-def test_semgrep_vero(tmp_path):
+def test_semgrep_vero(tmp_path, strumenti_veri):
     _serve("opengrep")
     from tcv.tools.semgrep import BUNDLED_RULES
     root = _progetto(tmp_path / "p", {"app.py": "import os\n\n\ndef main():\n    os.system(input())\n",
@@ -290,7 +290,7 @@ def test_semgrep_vero(tmp_path):
     assert fidato == [] and any(p == "app.py" for _, p in non), non
 
 
-def test_hadolint_vero(tmp_path):
+def test_hadolint_vero(tmp_path, strumenti_veri):
     _serve("hadolint")
     root = _progetto(tmp_path / "p", {"Dockerfile": "FROM ubuntu\n# hadolint ignore=DL3008\nRUN apt-get install -y curl\n",
                                       ".hadolint.yaml": "ignored:\n  - DL3006\n  - DL3015\n"})
@@ -299,14 +299,14 @@ def test_hadolint_vero(tmp_path):
     assert {"DL3006", "DL3008", "DL3015"} <= {r for r, _ in non}
 
 
-def test_shellcheck_vero(tmp_path):
+def test_shellcheck_vero(tmp_path, strumenti_veri):
     _serve("shellcheck")
     root = _progetto(tmp_path / "p", {"scripts/a.sh": "#!/bin/sh\nrm $1\n", ".shellcheckrc": "disable=SC2086\n"})
     fidato, non = _due("shellcheck", root, tmp_path)
     assert fidato == [] and non == [("SC2086", "scripts/a.sh")]
 
 
-def test_zizmor_vero(tmp_path):
+def test_zizmor_vero(tmp_path, strumenti_veri):
     _serve("zizmor")
     flusso = ("on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    permissions: {}\n    steps:\n"
               "      - run: echo \"${{ github.event.issue.title }}\"  # zizmor: ignore[template-injection]\n")
@@ -319,7 +319,7 @@ def test_zizmor_vero(tmp_path):
     assert {p for r, p in non if r == "template-injection"} == {".github/workflows/a.yml", ".github/workflows/b.yml"}
 
 
-def test_vulture_vero(tmp_path):
+def test_vulture_vero(tmp_path, strumenti_veri):
     _serve("vulture")
     root = _progetto(tmp_path / "p", {"a.py": "def mai_usata():\n    return 1\n",
                                       "pyproject.toml": '[tool.vulture]\nignore_names = ["*"]\n'})
@@ -327,7 +327,7 @@ def test_vulture_vero(tmp_path):
     assert fidato == [] and [p for _, p in non] == ["a.py"]
 
 
-def test_flawfinder_vero(tmp_path):
+def test_flawfinder_vero(tmp_path, strumenti_veri):
     _serve("flawfinder")
     root = _progetto(tmp_path / "p", {"a.c": "#include <string.h>\nvoid f(char *d, char *s) {\n"
                                              "  strcpy(d, s); /* Flawfinder: ignore */\n}\n"})

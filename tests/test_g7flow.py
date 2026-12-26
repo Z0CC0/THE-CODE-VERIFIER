@@ -298,7 +298,7 @@ def test_flowjs_command_line_and_network_origins():
     ]
 
 
-def test_flowjs_saved_trees_match_the_parser(tmp_path):
+def test_flowjs_saved_trees_match_the_parser(tmp_path, strumenti_veri):
     """Con @babel/parser installato: gli alberi salvati sono quelli che il lettore scrive oggi."""
     if not _parser_ok():
         pytest.skip("Node.js o @babel/parser non installati (tcv setup --only flow-js)")
@@ -312,7 +312,7 @@ def test_flowjs_saved_trees_match_the_parser(tmp_path):
             f"alberi di {name} vecchi: rifarli (vedi l'inizio di questo file)"
 
 
-def test_flowjs_real_scan(tmp_path):
+def test_flowjs_real_scan(tmp_path, strumenti_veri):
     """Con @babel/parser installato: lo strumento intero, dalla lettura dei file al risultato."""
     if not _parser_ok():
         pytest.skip("Node.js o @babel/parser non installati (tcv setup --only flow-js)")
@@ -579,7 +579,7 @@ SQLA_OPENGREP = {
 }
 
 
-def test_real_opengrep_sqlalchemy_rules(tmp_path):
+def test_real_opengrep_sqlalchemy_rules(tmp_path, strumenti_veri):
     """Con opengrep installato: select()/bindparams non sono segnalati, text() e raw() composti si'."""
     from tcv.config import Config
     from tcv.tools.semgrep import BUNDLED_RULES

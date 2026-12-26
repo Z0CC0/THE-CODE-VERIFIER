@@ -268,12 +268,12 @@ def test_checkov_fuori_dal_progetto_e_senza_la_sua_configurazione(tmp_path, monk
     assert cmd[1] == "-P" and cwd is not None and cwd not in (progetto, Path.cwd())
 
 
-def test_checkov_vero_non_importa_ne_esegue_il_progetto(tmp_path):
+def test_checkov_vero_non_importa_ne_esegue_il_progetto(tmp_path, strumenti_veri):
     from tcv.engine import scan
     from tcv.tools import extra
 
     if extra.Checkov().executable() is None:
-        pytest.skip("checkov non installato (PATH o TCV_TOOLS_DIR)")
+        pytest.skip("checkov non installato (PATH o cartella degli strumenti di TCV)")
     progetto = _progetto_checkov(tmp_path / "p")
     segni = tmp_path / "segni"
     segni.mkdir()
@@ -363,12 +363,12 @@ def test_psscriptanalyzer_sempre_con_le_impostazioni_di_tcv(tmp_path, monkeypatc
     assert cwd == lavoro
 
 
-def test_psscriptanalyzer_vero_ignora_le_impostazioni_del_progetto(tmp_path):
+def test_psscriptanalyzer_vero_ignora_le_impostazioni_del_progetto(tmp_path, strumenti_veri):
     from tcv.engine import scan
     from tcv.tools import powershell
 
     if powershell.PSScriptAnalyzer().executable() is None:
-        pytest.skip("PSScriptAnalyzer non installato (TCV_TOOLS_DIR) o niente PowerShell")
+        pytest.skip("PSScriptAnalyzer non installato (cartella degli strumenti di TCV) o niente PowerShell")
     progetto = tmp_path / "p"
     (progetto / "regole").mkdir(parents=True)
     segno = tmp_path / "segno-pssa.txt"

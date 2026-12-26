@@ -543,13 +543,22 @@ def test_code_mode(dati, capsys):
 
 
 # 11. il terminale come processo vero, con i lanciatori
+def _sh() -> str | None:
+    """sh nel PATH o, su Windows, quello di Git per Windows (<Git>\\cmd\\git.exe -> <Git>\\bin\\sh.exe)."""
+    sh = shutil.which("sh")
+    if sh or os.name != "nt" or not shutil.which("git"):
+        return sh
+    radice = Path(shutil.which("git")).resolve().parent.parent
+    return next((str(c) for c in (radice / "bin" / "sh.exe", radice / "usr" / "bin" / "sh.exe") if c.is_file()), None)
+
+
 def _lanciatore(args, cwd, data=None, sh=False):
     env = {**os.environ, "TCV_PYTHON": sys.executable}
     env.pop("TCV_DATA", None)
     if data:
         env["TCV_DATA"] = str(data)
     if sh:
-        cmd = [shutil.which("sh"), str(ROOT / "tcv.sh").replace("\\", "/"), *args]
+        cmd = [_sh(), str(ROOT / "tcv.sh").replace("\\", "/"), *args]
     elif os.name == "nt":
         cmd = ["cmd", "/c", str(ROOT / "tcv.cmd"), *args]
     else:
@@ -594,7 +603,7 @@ def test_lanciatori_letti_e_sh(dati, tmp_path):
     assert '"%PY%" -P -m tcv.cli %*' in cmd and "TCV_PYTHON" in cmd and "PYTHONUTF8=1" in cmd
     sh = (ROOT / "tcv.sh").read_text(encoding="utf-8")
     assert sh.startswith("#!/bin/sh\n") and 'exec "$PY" -P -m tcv.cli "$@"' in sh and "\r" not in sh
-    if not shutil.which("sh"):
+    if not _sh():  # su Windows lo sh di Git per Windows
         pytest.skip("sh non disponibile")
     r = _lanciatore(["status", "--json"], tmp_path, data=dati, sh=True)
     assert r.returncode == 0, r.stderr

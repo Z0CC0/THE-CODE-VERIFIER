@@ -4,6 +4,7 @@ with network access) abandoned or yanked packages."""
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -185,12 +186,18 @@ def _aggiungi_da_depsdev(d: Dependency, info: dict, now: datetime, con_registri:
     quando = _parse_time(str(info.get("published") or ""))
     if quando and (now - quando).days < GIORNI_RECENTE:
         giorni = (now - quando).days
-        messaggio = (M_("{nome} {versione} e' stata pubblicata 1 giorni fa: i pacchetti malevoli di solito vengono "
-                        "scoperti e ritirati nei primi giorni, aspettare riduce il rischio", nome=d.name,
-                        versione=d.version) if giorni == 1 else
-                     M_("{nome} {versione} e' stata pubblicata {giorni} giorni fa: i pacchetti malevoli di solito "
-                        "vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio", nome=d.name,
-                        versione=d.version, giorni=giorni))
+        if giorni <= 0:
+            messaggio = M_("{nome} {versione} e' stata pubblicata meno di un giorno fa: i pacchetti malevoli di solito "
+                           "vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio", nome=d.name,
+                           versione=d.version)
+        elif giorni == 1:
+            messaggio = M_("{nome} {versione} e' stata pubblicata 1 giorno fa: i pacchetti malevoli di solito vengono "
+                           "scoperti e ritirati nei primi giorni, aspettare riduce il rischio", nome=d.name,
+                           versione=d.version)
+        else:
+            messaggio = M_("{nome} {versione} e' stata pubblicata {giorni} giorni fa: i pacchetti malevoli di solito "
+                           "vengono scoperti e ritirati nei primi giorni, aspettare riduce il rischio", nome=d.name,
+                           versione=d.version, giorni=giorni)
         out.append(Finding(
             tool="dependencies", rule_id="versione-recente", severity=Severity.LOW,
             category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version, message=messaggio))
@@ -199,6 +206,68 @@ def _aggiungi_da_depsdev(d: Dependency, info: dict, now: datetime, con_registri:
             tool="dependencies", rule_id="deprecated-package", severity=Severity.MEDIUM,
             category=Category.SUPPLY_CHAIN, path=d.source, package=d.name, version=d.version,
             message=M_("{nome} {versione} e' dichiarata deprecata dagli autori", nome=d.name, versione=d.version)))
+
+
+# Le varianti per piattaforma: la stessa release pubblicata come un pacchetto per ogni sistema e processore
+# (@esbuild/win32-x64, @typescript/typescript-linux-arm64, @rollup/rollup-darwin-arm64, lightningcss-win32-x64-msvc,
+# windows_x86_64_msvc). Si riconoscono dalle ultime parti del nome, staccate da - _ o /: almeno una e' un sistema o
+# un processore, le altre possono dire la libreria C o l'ABI (gnu, musl, msvc...).
+_SISTEMI = ("win32", "windows", "win", "darwin", "macos", "osx", "linux", "freebsd", "openbsd", "netbsd", "dragonfly",
+            "sunos", "solaris", "illumos", "aix", "android", "ios", "wasi", "wasm32", "emscripten")
+_PROCESSORI = ("x86_64", "x64", "amd64", "x86", "ia32", "i686", "i386", "aarch64", "arm64", "armv7l", "armv7",
+               "armv6", "armhf", "arm", "ppc64le", "ppc64", "s390x", "riscv64", "loong64", "loongarch64", "mips64el",
+               "mipsel", "universal")
+_ABI = ("gnullvm", "gnueabihf", "musleabihf", "androideabi", "gnux32", "gnu", "musl", "msvc", "eabi")
+_PEZZO = "|".join(_SISTEMI + _PROCESSORI + _ABI)
+_VARIANTE = re.compile(rf"(?:[-_/](?:{_PEZZO}))+$", re.IGNORECASE)
+_SISTEMA_O_PROCESSORE = re.compile(rf"[-_/](?:{'|'.join(_SISTEMI + _PROCESSORI)})(?=[-_/]|$)", re.IGNORECASE)
+
+
+def radice_piattaforma(nome: str) -> str | None:
+    """Il nome senza la parte che dice sistema e processore ("@esbuild/win32-x64" -> "@esbuild",
+    "@typescript/typescript-linux-arm64" -> "@typescript/typescript"); None se il nome non finisce cosi'."""
+    m = _VARIANTE.search(nome)
+    if not m or not m.start() or not _SISTEMA_O_PROCESSORE.search(m.group(0)):
+        return None
+    return nome[:m.start()]
+
+
+def _principali(radice: str) -> list[str]:
+    """I nomi che puo' avere il pacchetto principale delle varianti, nell'ordine: la radice, il nome senza scope,
+    lo scope ("@swc/core" -> @swc/core; "@typescript/typescript" -> typescript; "@esbuild" -> esbuild;
+    "@next/swc" -> swc, next)."""
+    nomi = [radice]
+    if radice.startswith("@"):
+        scope, _, resto = radice[1:].partition("/")
+        nomi += [n for n in (resto, scope) if n]
+    return nomi
+
+
+def unisci_piattaforme(findings: list[Finding]) -> list[Finding]:
+    """Le versioni recenti delle varianti per piattaforma di una stessa release (stesso file, stessa versione,
+    stessa radice) diventano una voce sola: quella del pacchetto principale se c'e', se no la prima variante.
+    Le varianti restano elencate in una nota."""
+    recenti = [f for f in findings if f.rule_id == "versione-recente" and f.package]
+    per_nome = {(f.path, f.package, f.version): f for f in recenti}
+    gruppi: dict[tuple, list[Finding]] = {}
+    for f in recenti:
+        radice = radice_piattaforma(f.package or "")
+        if radice:
+            gruppi.setdefault((f.path, radice, f.version), []).append(f)
+    via: set[int] = set()
+    for (path, radice, versione), varianti in gruppi.items():
+        principale = next((per_nome[(path, n, versione)] for n in _principali(radice) if (path, n, versione) in per_nome),
+                          None)
+        if principale is None and len(varianti) < 2:
+            continue
+        varianti = sorted(varianti, key=lambda f: f.package or "")
+        if principale is None:
+            principale, varianti = varianti[0], varianti[1:]
+        elenco = ", ".join(f.package or "" for f in varianti)
+        principale.nota(M_("Stessa release pubblicata anche come pacchetti per i singoli sistemi e processori ({n}), "
+                           "contati in questa voce: {elenco}", n=len(varianti), elenco=elenco))
+        via.update(id(f) for f in varianti)
+    return [f for f in findings if id(f) not in via]
 
 
 def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool,
@@ -214,6 +283,7 @@ def _da_depsdev(deps: list[Dependency], now: datetime, con_registri: bool,
         if info:
             firmati += bool(info.get("provenance"))
             _aggiungi_da_depsdev(d, info, now, con_registri, out)
+    out = unisci_piattaforme(out)
     if con_registri and ctx is not None and voci:
         gia = {f.package or "" for f in out if f.rule_id in ("progetto-archiviato", "deprecated-package")}
         out += _salute(deps, voci, dirette(ctx, deps), gia)

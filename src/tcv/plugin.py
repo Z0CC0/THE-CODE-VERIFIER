@@ -84,27 +84,9 @@ def dichiarazione(dati: dict, origine: str, cartella: Path | None = None, del_pr
     if not comando:
         raise ValueError(tr("{dove}: comando deve essere una lista con il programma e i suoi argomenti, "
                             "es. [\"{{python}}\", \"{{plugin}}/controllo.py\", \"{{cartella}}\"]", dove=dove))
-    formato = _testo(dati, "formato", dove, "sarif").lower()
-    if formato not in FORMATI:
-        raise ValueError(tr("{dove}: formato deve essere sarif o json", dove=dove))
-    uscita = _testo(dati, "uscita", dove, "stdout").lower()
-    if uscita not in ("stdout", "file"):
-        raise ValueError(tr("{dove}: uscita deve essere stdout o file", dove=dove))
-    if uscita == "file" and not any("{uscita}" in a for a in comando):
-        raise ValueError(tr("{dove}: con uscita = \"file\" il comando deve contenere {{uscita}}", dove=dove))
-    categoria = _testo(dati, "categoria", dove, "bug")
-    if categoria not in CATEGORIE:
-        raise ValueError(tr("{dove}: categoria deve essere una di {valori}", dove=dove, valori=", ".join(CATEGORIE)))
-    gravita = _testo(dati, "gravita", dove, "medium")
-    if gravita not in GRAVITA:
-        raise ValueError(tr("{dove}: gravita deve essere una di {valori}", dove=dove, valori=", ".join(GRAVITA)))
-    timeout = dati.get("timeout", 600)
-    if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 86400:
-        raise ValueError(tr("{dove}: timeout deve essere un numero di secondi tra 1 e 86400", dove=dove))
-    codici = dati.get("codici_ok", [0, 1])
-    if not isinstance(codici, list) or not codici or not all(isinstance(c, int) and not isinstance(c, bool)
-                                                            for c in codici):
-        raise ValueError(tr("{dove}: codici_ok deve essere una lista di numeri interi, es. [0, 1]", dove=dove))
+    formato, uscita = _formato_e_uscita(dati, comando, dove)
+    categoria, gravita = _categoria_e_gravita(dati, dove)
+    timeout, codici = _timeout_e_codici(dati, dove)
     for chiave in ("esegue_codice_del_progetto", "cache"):
         if not isinstance(dati.get(chiave, False), bool):
             raise ValueError(tr("{dove}: {chiave} deve essere true o false", dove=dove, chiave=chiave))
@@ -118,6 +100,41 @@ def dichiarazione(dati: dict, origine: str, cartella: Path | None = None, del_pr
         esegue_codice_del_progetto=bool(dati.get("esegue_codice_del_progetto", False)) or del_progetto,
         cache=bool(dati.get("cache", False)), installa=_testo(dati, "installa", dove), origine=origine,
         cartella=cartella, del_progetto=del_progetto)
+
+
+def _formato_e_uscita(dati: dict, comando: list[str], dove: str) -> tuple[str, str]:
+    """sarif o json, su stdout o in un file (allora il comando deve dire dove, con {uscita})."""
+    formato = _testo(dati, "formato", dove, "sarif").lower()
+    if formato not in FORMATI:
+        raise ValueError(tr("{dove}: formato deve essere sarif o json", dove=dove))
+    uscita = _testo(dati, "uscita", dove, "stdout").lower()
+    if uscita not in ("stdout", "file"):
+        raise ValueError(tr("{dove}: uscita deve essere stdout o file", dove=dove))
+    if uscita == "file" and not any("{uscita}" in a for a in comando):
+        raise ValueError(tr("{dove}: con uscita = \"file\" il comando deve contenere {{uscita}}", dove=dove))
+    return formato, uscita
+
+
+def _categoria_e_gravita(dati: dict, dove: str) -> tuple[str, str]:
+    categoria = _testo(dati, "categoria", dove, "bug")
+    if categoria not in CATEGORIE:
+        raise ValueError(tr("{dove}: categoria deve essere una di {valori}", dove=dove, valori=", ".join(CATEGORIE)))
+    gravita = _testo(dati, "gravita", dove, "medium")
+    if gravita not in GRAVITA:
+        raise ValueError(tr("{dove}: gravita deve essere una di {valori}", dove=dove, valori=", ".join(GRAVITA)))
+    return categoria, gravita
+
+
+def _timeout_e_codici(dati: dict, dove: str) -> tuple[int, list]:
+    """I secondi concessi (1-86400) e i codici di uscita che vogliono dire «ha finito» (interi, almeno uno)."""
+    timeout = dati.get("timeout", 600)
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 86400:
+        raise ValueError(tr("{dove}: timeout deve essere un numero di secondi tra 1 e 86400", dove=dove))
+    codici = dati.get("codici_ok", [0, 1])
+    if not isinstance(codici, list) or not codici or not all(isinstance(c, int) and not isinstance(c, bool)
+                                                            for c in codici):
+        raise ValueError(tr("{dove}: codici_ok deve essere una lista di numeri interi, es. [0, 1]", dove=dove))
+    return timeout, codici
 
 
 def cartella() -> Path:

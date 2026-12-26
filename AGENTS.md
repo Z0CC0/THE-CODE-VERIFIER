@@ -56,7 +56,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `settings.change fail_on=high` | cambia `.tcv.toml` (i commenti restano) |
 | `ci.install fail_on=critical runner=self-hosted reusable=true` / `ci.show` / `ci.dependabot` | TCV nella CI di GitHub del progetto in `--data` (`.github/workflows/tcv.yml`, poi un commit); `ci.dependabot` scrive `.github/dependabot.yml` |
 | `projects.list` / `projects.verify` | tutti i progetti seguiti da TCV (cartelle o `github:proprietario/nome`): l'elenco dal piu' a rischio, la verifica di tutti con il cruscotto HTML (`data.dashboard`); `installabili` e `installa` dicono gli strumenti che mancano e il comando, `tcv setup --progetti` (chiedere prima alla persona) |
-| `projects.add source=github:Z0CC0/THE-QUANT` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
+| `projects.add source=github:proprietario/nome` | aggiunge un progetto all'elenco (vale da qualunque `--data`) |
 | `projects.change project=THE-QUANT family=QUANT chat="THE QUANT WINDOWS"` / `projects.families` | famiglia (`-` nessuna, `auto` dal nome), chat dei rapporti e nome di un progetto; le famiglie con il punteggio d'insieme |
 | `projects.nightly` | il giro di ogni notte: verifica tutti i progetti salvando dopo ognuno, riprende un giro rimasto a metà; poi cruscotto, rapporti, notifica, settimanale (`--dry-run` dice solo cosa farebbe) |
 | `projects.schedule time=03:00 show=true` | l'attività di Windows (schtasks) che lancia il giro ogni notte; **sempre prima `show=true`** e chiedere alla persona prima di crearla davvero; `remove=true` la toglie |

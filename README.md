@@ -450,7 +450,7 @@ Il repository di TCV e' privato: l'azione la possono usare solo i **repository p
 
 ```
 tcv progetti aggiungi C:\progetti\bot          # una cartella
-tcv progetti aggiungi github:Z0CC0/THE-QUANT    # un repository GitHub (clonato da TCV)
+tcv progetti aggiungi github:proprietario/nome  # un repository GitHub (clonato da TCV)
 tcv progetti aggiungi C:\progetti\bot --nome BOT   # con un nome scelto (default: quello della cartella o del repository)
 tcv progetti verifica --apri                    # verifica tutti e apre il cruscotto
 tcv progetti verifica THE-QUANT                 # solo uno

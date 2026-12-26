@@ -172,8 +172,13 @@ def test_detekt_comes_from_the_newest_release_with_a_digest(monkeypatch):
     assert download.find("detekt").endswith(jar)
 
 
-def test_swiftlint_is_not_downloaded_on_windows():
-    assert not download.available("swiftlint")  # system() e' windows in questi collaudi
+def test_swiftlint_is_downloaded_on_windows(monkeypatch):
+    """SwiftLint pubblica per Windows SwiftLint.amd64.zip (con l'impronta): TCV lo scarica come gli altri."""
+    assert download.available("swiftlint")  # system() e' windows in questi collaudi
+    FintoGitHub(monkeypatch, "swiftlint", "SwiftLint.amd64.zip", _zip({"swiftlint.exe": b"MZ"}))
+    assert download.install("swiftlint")["percorso"].endswith("swiftlint.exe")
+    monkeypatch.setattr(download, "system", lambda: ("windows", "arm64"))
+    assert download.CATALOG["swiftlint"].assets[download.system()] == r"SwiftLint\.arm64\.zip"
 
 
 def test_cppcheck_msi_is_extracted_not_installed(monkeypatch):

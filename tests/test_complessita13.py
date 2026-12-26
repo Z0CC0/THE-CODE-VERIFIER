@@ -4626,10 +4626,10 @@ _G5_ATTESI: dict = {
     "risultati_elenco8": "bc6ab64886f7961e",
     "risultati_elenco9": "70b2f5508ca197a9",
     "scan_ambiente": "b81fd9aba64c1efc",
-    "scan_base": "9bb785120bd47d97",
-    "scan_cache_rotta": "31e4ea901a2cd28b",
-    "scan_cfg_non_fidato": "9f7c3d8207df4c5f",  # 1.1.2: nota del commento non fidato riscritta
-    "scan_non_fidato": "0b97c194522eac3d",  # 1.1.2: nota del commento non fidato riscritta
+    "scan_base": "cce17bd2b8f25e5b",  # 1.1.4: complessita' al massimo medium (e il punteggio di qualita')
+    "scan_cache_rotta": "f5da7fad777012e7",  # 1.1.4: complessita' al massimo medium
+    "scan_cfg_non_fidato": "d10c6ace177b64ad",  # 1.1.4: complessita' al massimo medium
+    "scan_non_fidato": "0bdc1ef1303fe479",  # 1.1.4: complessita' al massimo medium
     "verdetti_automatici_attendi": "58218e96b13d0a10",
     "verdetti_automatici_batch": "d51d23993f0abcbd",
     "verdetti_automatici_batch_pendente_attesa": "1c1780f52a1d77a8",

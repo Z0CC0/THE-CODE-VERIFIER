@@ -12,12 +12,13 @@ import {
   mostraComando,
   percorsoImpossibile,
   percorsoRelativo,
-  problemaComando,
   serveElenco,
+  strumentiPer,
   type Modo,
 } from "./comando";
 import { avvia, type Processo } from "./esegui";
 import { convertiReport, eGravita, type Conversione, type DiagnosticaPura, type Gravita } from "./report";
+import { ambienteVero, discoVero, trovaTcv } from "./trova";
 
 const NOME = "THE CODE VERIFIER";
 const SU_WINDOWS = process.platform === "win32";
@@ -34,6 +35,7 @@ interface Impostazioni {
   comando: string;
   argomenti: string[];
   strumenti: string;
+  strumentiAlSalvataggio: string;
   nonFidato: boolean;
   gravitaMinima: Gravita;
   barraDiStato: boolean;
@@ -51,6 +53,8 @@ const inCorso = new Map<string, Processo>();
 const turni = new Map<string, object>();
 /** Errori gia' mostrati in un riquadro durante i salvataggi (per non ripeterli a ogni salvataggio). */
 const erroriMostrati = new Set<string>();
+/** Da dove parte TCV, gia' scritto nel canale (lo si scrive una volta, e di nuovo quando cambia). */
+let origineScritta = "";
 let scansioniAttive = 0;
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -66,6 +70,7 @@ export function activate(context: vscode.ExtensionContext): void {
     barra,
     vscode.commands.registerCommand("tcv.verificaFile", verificaFileAperto),
     vscode.commands.registerCommand("tcv.verificaCambiati", verificaCambiati),
+    vscode.commands.registerCommand("tcv.verificaProgetto", verificaProgetto),
     vscode.commands.registerCommand("tcv.togliAvvisi", togliAvvisi),
     vscode.workspace.onDidSaveTextDocument(alSalvataggio),
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -94,6 +99,7 @@ function impostazioni(cartella: vscode.WorkspaceFolder | undefined): Impostazion
     comando: (c.get<string>("comando", "tcv") || "").trim(),
     argomenti: Array.isArray(argomenti) ? argomenti.filter((a): a is string => typeof a === "string") : [],
     strumenti: c.get<string>("strumenti", "") || "",
+    strumentiAlSalvataggio: c.get<string>("strumentiAlSalvataggio", "") || "",
     // In uno spazio di lavoro non fidato TCV non esegue mai codice del progetto.
     nonFidato: c.get<boolean>("nonFidato", false) || !vscode.workspace.isTrusted,
     gravitaMinima: eGravita(gravita) ? gravita : "low",
@@ -179,6 +185,15 @@ async function verificaUri(uri: vscode.Uri, cartella: vscode.WorkspaceFolder, ma
 }
 
 async function verificaCambiati(): Promise<void> {
+  await verificaCartelle({ tipo: "cambiati" }, "cambiati", "sui file cambiati");
+}
+
+/** La verifica completa: tutto il progetto, con tutti gli strumenti (o tcv.strumenti). Puo' durare minuti. */
+async function verificaProgetto(): Promise<void> {
+  await verificaCartelle({ tipo: "tutto" }, "tutto", "nel progetto");
+}
+
+async function verificaCartelle(modo: Modo, nome: string, dove: string): Promise<void> {
   const cartelle = vscode.workspace.workspaceFolders ?? [];
   if (cartelle.length === 0) {
     void vscode.window.showInformationMessage("TCV: apri prima la cartella di un progetto.");
@@ -186,7 +201,7 @@ async function verificaCambiati(): Promise<void> {
   }
   const riuscite: { cartella: vscode.WorkspaceFolder; conv: Conversione }[] = [];
   for (const cartella of cartelle) {
-    const r = await scansiona(cartella, { tipo: "cambiati" }, `cambiati:${chiaveDi(cartella.uri.fsPath)}`, true);
+    const r = await scansiona(cartella, modo, `${nome}:${chiaveDi(cartella.uri.fsPath)}`, true);
     if (r.stato === "superata") {
       return; // una richiesta piu' nuova (o "togli gli avvisi") ha preso il suo posto
     }
@@ -211,8 +226,8 @@ async function verificaCambiati(): Promise<void> {
   }
   aggiornaBarra();
   if (riuscite.length > 0) {
-    canale.appendLine(`  ${totale} avvisi sui file cambiati`);
-    vscode.window.setStatusBarMessage(`TCV: ${totale} avvisi sui file cambiati`, 5000);
+    canale.appendLine(`  ${totale} avvisi ${dove}`);
+    vscode.window.setStatusBarMessage(`TCV: ${totale} avvisi ${dove}`, 5000);
   }
 }
 
@@ -238,11 +253,19 @@ async function scansiona(
   const attuale = (): boolean => turni.get(chiave) === turno;
 
   const imp = impostazioni(cartella);
-  const problema = problemaComando(imp.comando);
-  if (problema) {
-    avvisaErrore(`TCV: ${problema}`, manuale, true);
+  const trovato = trovaTcv(imp.comando, imp.argomenti, ambienteVero(), discoVero);
+  if (!trovato.ok) {
+    avvisaErrore(`TCV: ${trovato.errore}`, manuale, true);
     return { stato: "errore" };
   }
+  const tcv = trovato.avvio;
+  if (tcv.origine !== origineScritta) {
+    origineScritta = tcv.origine;
+    canale.appendLine(`[${ora()}] TCV: ${tcv.origine}`);
+  }
+  // Al salvataggio (non manuale) solo il file e gli strumenti veloci, con le sole regole di Opengrep incluse in TCV
+  // (niente download): come l'hook dei commit.
+  const salvataggio = !manuale && modo.tipo === "file";
 
   let tmp: string;
   try {
@@ -268,25 +291,25 @@ async function scansiona(
       modoEffettivo = { tipo: "file", relativo: modo.relativo, elenco };
     }
     const args = argomentiScansione({
-      argomenti: imp.argomenti,
+      argomenti: tcv.argomenti,
       radice: cartella.uri.fsPath,
       modo: modoEffettivo,
       out,
-      strumenti: imp.strumenti,
+      strumenti: strumentiPer(salvataggio, imp.strumenti, imp.strumentiAlSalvataggio),
       nonFidato: imp.nonFidato,
     });
     if (!attuale()) {
       return { stato: "superata" };
     }
 
-    canale.appendLine(`[${ora()}] ${mostraComando(imp.comando, args)}`);
+    canale.appendLine(`[${ora()}] ${mostraComando(tcv.programma, args)}`);
     let processo: Processo;
     try {
       // La cartella di lavoro e' quella provvisoria, mai il progetto (la radice e' gia' un argomento): ne' un
       // tcv.exe del progetto ne' i suoi moduli Python (con python -m tcv) entrano in gioco.
-      processo = avvia(imp.comando, args, tmp);
+      processo = avvia(tcv.programma, args, tmp, salvataggio ? { ...tcv.env, TCV_REGOLE_INCLUSE: "1" } : tcv.env);
     } catch (err) {
-      avvisaErrore(`TCV: "${imp.comando}" non parte: ${messaggioDi(err)}`, manuale, true);
+      avvisaErrore(`TCV: "${tcv.programma}" non parte: ${messaggioDi(err)}`, manuale, true);
       return { stato: "errore" };
     }
     inCorso.set(chiave, processo);
@@ -312,9 +335,9 @@ async function scansiona(
       const e = esito.erroreAvvio;
       const msg =
         e.code === "ENOENT"
-          ? `TCV: non trovo il programma "${imp.comando}". Installa TCV con pip, oppure metti in tcv.comando ` +
-            `il python dove e' installato e in tcv.argomenti ["-m", "tcv"].`
-          : `TCV: "${imp.comando}" non parte (${e.code ?? e.message}).`;
+          ? `TCV: non trovo il programma "${tcv.programma}". Metti in tcv.comando il percorso di tcv.cmd di TCV, ` +
+            `oppure il python dove e' installato e in tcv.argomenti ["-m", "tcv"].`
+          : `TCV: "${tcv.programma}" non parte (${e.code ?? e.message}).`;
       avvisaErrore(msg, manuale, true);
       return { stato: "errore" };
     }

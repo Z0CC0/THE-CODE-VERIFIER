@@ -204,6 +204,19 @@ cartella corrente.
 | `tcv-report/correzioni-ai.json` | le correzioni di Claude provate e in attesa di conferma (area `correzioni`, `*_ai`) |
 | `tcv-report/report.txt`, `tcv-report/report.pdf` | tutto il report da leggere o stampare, scritti a ogni scansione insieme a `report.json` (`report.write` li riscrive) |
 
+Questi file sono stato, non codice: non entrano nell'impronta della cache, nei file del progetto ne' fra i cambiati
+di `cambiati=`/`--changed` (`.tcv.toml` si': e' configurazione). Una scansione parziale (`cambiati=`, `in_stage=`,
+`--files`) passa agli strumenti che lo accettano solo quei file e salta quelli che hanno senso solo su tutto il
+progetto (mypy, pyright, tsc, vulture, jscpd, pysa, guida), con il motivo nel loro dettaglio: per farli girare
+chiederli per nome (`--only mypy`) o metterli in `[gate] require`. gitleaks in una parziale guarda i file come sono adesso e, con un riferimento
+(`cambiati=origin/main`), i commit da li' in poi; la storia intera la guarda la scansione completa.
+
+Fuori dal progetto, nella cartella cache di TCV (`tcv dottore` dice dove): i risultati riusabili, le versioni dei
+programmi (`versioni.json`), gli import Python (`import-python/`) e le cartelle di lavoro di clippy e mypy
+(`lavoro-strumenti/<strumento>/<progetto>-<impronta>`, tetto 2 GB per clippy e 512 MB per mypy, le meno usate di
+recente si cancellano). `tcv dottore` dice quanto occupano, `tcv dottore --svuota-cache` le cancella. Con
+`--untrusted` o la cache spenta clippy e mypy usano la cartella provvisoria della scansione.
+
 Fa eccezione l'elenco dei progetti (area `progetti`): e' di THE CODE VERIFIER, non del progetto, e sta in
 `%USERPROFILE%\.the-code-verifier\progetti\progetti.json` (o `TCV_PROGETTI_DIR`) insieme al cruscotto, ai cloni,
 agli stati di ogni giorno (`storico/`), al giro di ogni notte (`giro.json`, `notte.log`), ai rapporti

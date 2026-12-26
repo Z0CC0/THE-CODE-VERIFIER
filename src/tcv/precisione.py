@@ -90,6 +90,23 @@ def segna_codice_morto(findings: list[Finding], ctx: ProjectContext) -> None:
             morte.append((f.path, f.line, m.group(1)))
     if not morte:
         return
+    intervalli = _intervalli_morti(morte, ctx)
+    for f in findings:
+        if f.status is not Status.ACTIVE or f.tool == "vulture" or not f.path or not f.line:
+            continue
+        if f.category in (Category.SECRET, Category.DEPENDENCY, Category.SUPPLY_CHAIN):
+            continue
+        for a, b, nome in intervalli.get(f.path, []):
+            if a <= f.line <= b:
+                f.codice_morto = True
+                f.nota(M_("Codice morto: si trova in {nome}, che nessuno chiama (vulture, e il nome non compare "
+                          "in nessun altro file): segnalato, ma non conta finche' resta inutilizzato", nome=nome))
+                break
+
+
+def _intervalli_morti(morte: list[tuple[str, int, str]], ctx: ProjectContext) -> dict[str, list[tuple[int, int, str]]]:
+    """Per file, le righe (prima, ultima, nome) delle funzioni morte davvero: senza decoratori e con un nome che non
+    compare altrove."""
     testi: dict[str, str] = {}
 
     def testo(rel: str) -> str:
@@ -115,17 +132,7 @@ def segna_codice_morto(findings: list[Finding], ctx: ProjectContext) -> None:
         if altrove or len(parola.findall(testo(rel))) > 1:
             continue  # il nome compare altrove: forse chiamata per nome
         intervalli.setdefault(rel, []).append((nodo.lineno, nodo.end_lineno, nome))
-    for f in findings:
-        if f.status is not Status.ACTIVE or f.tool == "vulture" or not f.path or not f.line:
-            continue
-        if f.category in (Category.SECRET, Category.DEPENDENCY, Category.SUPPLY_CHAIN):
-            continue
-        for a, b, nome in intervalli.get(f.path, []):
-            if a <= f.line <= b:
-                f.codice_morto = True
-                f.nota(M_("Codice morto: si trova in {nome}, che nessuno chiama (vulture, e il nome non compare "
-                          "in nessun altro file): segnalato, ma non conta finche' resta inutilizzato", nome=nome))
-                break
+    return intervalli
 
 
 # ------------------------------------------------------------------ fiducia combinata

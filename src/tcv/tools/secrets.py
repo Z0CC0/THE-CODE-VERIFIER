@@ -25,6 +25,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import run, which
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, tr
+from tcv.letture import righe as righe_di
 
 MAX_BYTES = 1_000_000
 MAX_LINE = 2_000  # longer lines are minified code or data
@@ -289,7 +290,7 @@ class Secrets(Tool):
                 continue  # binary (UTF-16 e UTF-32 con BOM sono testo)
             bare = valori_nudi(rel)
             lunghe = 0
-            righe = decodifica(raw).splitlines()
+            righe = righe_di(decodifica(raw))
             for n, line in enumerate(righe, 1):
                 if len(line) > MAX_LINE:  # codice minimizzato o dati: la riga non si guarda, ma si conta
                     lunghe += 1

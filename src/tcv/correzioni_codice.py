@@ -25,6 +25,7 @@ import shlex
 from pathlib import Path, PurePosixPath
 
 from tcv.lingua import N_, tr
+from tcv.letture import righe as righe_di
 
 REGOLE = ("timeout-mancante", "yaml-load", "shell-fisso", "usedforsecurity")
 _METODI_REQUESTS = {"get", "post", "put", "patch", "delete", "head", "options", "request"}
@@ -217,7 +218,7 @@ def codice(rel: str, testo: str, Correzione, note: list[str], vuole) -> list:
         albero = ast.parse(testo)
     except SyntaxError:
         return []
-    m = _Modifiche(rel, testo.splitlines(), note)
+    m = _Modifiche(rel, righe_di(testo), note)
     for regola, modulo, metodi, correggi in _REGOLE_CODICE:
         if vuole(regola):
             for c in _chiamate(albero, _alias(albero, modulo), metodi):
@@ -278,7 +279,7 @@ def sensibili(root: Path, tracciati: list[str], Correzione, note: list[str]) -> 
     motivo = tr("file con segreti fuori dai commit successivi (resta sul disco)")
     if nuove:
         blocco = "\n# file con segreti (tcv fix --only file-sensibili)\n" + "\n".join(nuove)
-        righe = esistente.splitlines()
+        righe = righe_di(esistente)
         if righe:
             out.append(Correzione(".gitignore", len(righe), righe[-1], blocco, "file-sensibili", motivo,
                                   dopo_la_riga=True))

@@ -18,6 +18,7 @@ from __future__ import annotations
 import ast
 import codecs
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -51,6 +52,22 @@ def binario(raw: bytes) -> bool:
 def decodifica(raw: bytes) -> str:
     """Il testo dei byte: nella codifica del BOM se c'e', altrimenti UTF-8 (i byte non validi diventano U+FFFD)."""
     return raw.decode(codifica_bom(raw) or "utf-8", errors="replace")
+
+
+_A_CAPO = re.compile(r"\r\n|\r|\n")
+
+
+def righe(testo: str) -> list[str]:
+    """Come `str.splitlines()`, ma a capo solo con \\n, \\r\\n o \\r, come contano le righe Python (ast), i compilatori e
+    gli strumenti esterni. `splitlines()` divide anche su \\x0b, \\x0c, \\x1c-\\x1e, \\x85, U+2028 e U+2029: un solo
+    carattere cosi' in un file spostava di una riga estratti, soppressioni e correzioni da li' in poi, e una correzione
+    riscritta con \\n lo trasformava in un a capo."""
+    if not testo:
+        return []
+    parti = _A_CAPO.split(testo)
+    if parti[-1] == "":
+        parti.pop()
+    return parti
 
 
 def leggi_testo(path: str | os.PathLike, max_bytes: int | None = None) -> str | None:

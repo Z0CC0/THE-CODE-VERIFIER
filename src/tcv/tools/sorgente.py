@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tcv.letture import albero_python, leggi_testo
+from tcv.letture import righe as righe_di
 
 JS_EXT = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx")
 PY_EXT = (".py", ".pyw")
@@ -297,7 +298,7 @@ def righe_yaml(testo: str):
     """(riga, percorso delle chiavi sopra, chiave, valore, e' un elemento di lista) per ogni riga utile. Un testo su
     piu' righe (chiave: |) arriva come un solo valore con le righe unite da \\n, alla riga della chiave."""
     pila: list[tuple[int, str]] = []
-    righe = testo.splitlines()
+    righe = righe_di(testo)
     i = 0
     while i < len(righe):
         n, riga = i + 1, righe[i].replace("\t", "  ")

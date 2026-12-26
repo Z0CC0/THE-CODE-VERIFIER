@@ -14,6 +14,7 @@ from tcv.models import Severity, ToolState
 from tcv.pagine import ancora, trova
 from tcv.pagine import html as pagina_html
 from tcv.scoring import by_priority, priority
+from tcv.letture import righe as letture_righe
 
 _SEV_COLOR = {
     "critical": "#7f1d1d", "high": "#b91c1c", "medium": "#b45309",
@@ -62,7 +63,7 @@ def contesto(root: Path | None, percorso: str | None, riga: int | None, attorno:
         f = (Path(root) / percorso).resolve()
         if not f.is_relative_to(Path(root).resolve()) or not f.is_file() or f.stat().st_size > MAX_FILE_PERCORSO:
             return []
-        righe = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        righe = letture_righe(f.read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return []
     da, a = max(1, riga - attorno), min(len(righe), riga + attorno)

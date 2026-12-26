@@ -23,6 +23,7 @@ from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.lingua import M_, N_, tr
+from tcv.letture import righe
 
 _CARTELLE = {"migrations", "migration", "migrate"}
 # SQL che non e' di PostgreSQL: SQLite (AUTOINCREMENT, PRAGMA) o MySQL (AUTO_INCREMENT, ENGINE=, `nomi`)
@@ -173,7 +174,7 @@ def parse_squawk(testo: str, ctx: ProjectContext) -> tuple[list[Finding], set[st
         fine = int(v.get("line_end") or riga - 1) + 1
         if rel not in testi:
             try:
-                testi[rel] = (ctx.root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+                testi[rel] = righe((ctx.root / rel).read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 testi[rel] = []
         if regola in _BLOCCHI and _tabella_nuova(testi[rel], riga, fine):

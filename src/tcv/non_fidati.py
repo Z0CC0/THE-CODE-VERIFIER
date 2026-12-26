@@ -26,6 +26,7 @@ from pathlib import Path
 
 from tcv.config import testo_in_git, tracciato
 from tcv.lingua import tr
+from tcv.letture import righe
 
 
 NOME_VERDETTI = ".tcv-reviews.json"
@@ -58,7 +59,7 @@ def righe_invariate(root: Path, rif: str, percorso: str) -> set[int]:
         return set()
     if not prima:
         return set()
-    blocchi = difflib.SequenceMatcher(None, prima.splitlines(), adesso.splitlines(), autojunk=False)
+    blocchi = difflib.SequenceMatcher(None, righe(prima), righe(adesso), autojunk=False)
     return {n for b in blocchi.get_matching_blocks() for n in range(b.b + 1, b.b + b.size + 1)}
 
 

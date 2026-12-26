@@ -24,6 +24,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, tr
+from tcv.letture import righe
 
 MAX_BYTES = 2_000_000
 API_ROLES = {"anon", "public", "authenticated"}
@@ -476,7 +477,7 @@ def check_config(rel: str, text: str) -> list[Finding]:
         return []
     out = []
     auth = data.get("auth") or {}
-    lines = text.splitlines()
+    lines = righe(text)
 
     def line_of(key: str) -> int | None:
         return next((i for i, ln in enumerate(lines, 1) if re.match(rf"\s*{key}\s*=", ln)), None)
@@ -527,7 +528,7 @@ def check_keys(rel: str, text: str) -> list[Finding]:
     out = []
     front = is_frontend(rel)
     env = PurePosixPath(rel).name.startswith(".env")
-    for n, line in enumerate(text.splitlines(), 1):
+    for n, line in enumerate(righe(text), 1):
         if len(line) > 5000:
             continue
         for m in _JWT.finditer(line):
@@ -567,7 +568,7 @@ def check_browser(rel: str, text: str, spa: bool) -> list[Finding]:
     if not (_usa_client(text) or (spa and is_frontend(rel))):
         return []
     out = []
-    for n, line in enumerate(text.splitlines(), 1):
+    for n, line in enumerate(righe(text), 1):
         m = _ENV_SERVIZIO.search(line)
         if m:
             out.append(_finding(

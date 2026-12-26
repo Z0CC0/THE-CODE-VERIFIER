@@ -739,17 +739,19 @@ export component TestoLungo inherits Rectangle {
     background: Tema.velo-04;
     clip: true;
     public function copia() {
+        vero.text = root.testo;
         vero.select-all();
         vero.copy();
         vero.clear-selection();
+        vero.text = "";
     }
-    // il testo vero, da copiare: quello che si vede puo' avere dei segni al posto di quelli che il carattere non ha
+    // il testo vero, da copiare (quello che si vede puo' avere dei segni al posto di quelli che il carattere non
+    // ha): ci sta solo mentre copia, se no la sua riga lunghissima allargherebbe il riquadro
     vero := TextInput {
         width: 0px;
         height: 0px;
         read-only: true;
         opacity: 0;
-        text: root.testo;
     }
     scorre := Flickable {
         x: 1px;

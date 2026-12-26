@@ -133,7 +133,7 @@ CHIAVI = {
     "attivi": "active", "avvisi": "warnings", "avviso_sla": "sla_warning", "azione": "action",
     "codice_morto": "dead_code",
     "cambio_difetti": "defects_change", "cambio_sicurezza": "security_change", "chiave": "key",
-    "comandi": "commands", "comando": "command", "copertura": "coverage", "correggi": "fix",
+    "comandi": "commands", "comando": "command", "contati": "counted", "copertura": "coverage", "correggi": "fix",
     "correggibili": "fixable", "corregge": "fixes", "corretto": "correct", "costo_batch_usd": "batch_cost_usd",
     "costo_massimo_usd": "max_cost_usd", "costo_stimato_usd": "estimated_cost_usd",
     "costo_subito_usd": "immediate_cost_usd", "cruscotto": "dashboard", "da_fare": "to_do",

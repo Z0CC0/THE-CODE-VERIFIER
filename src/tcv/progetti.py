@@ -419,9 +419,9 @@ def _contati(data: dict, percorso: Path, progetto: Path | None) -> list[dict]:
 
 
 def _numeri_report(data: dict, attivi: list[dict], percorso: Path, contati: list[dict]) -> dict:
-    """Punteggi, strumenti, linguaggi e conteggi del report. gravi = i problemi critical o high che contano nei
-    numeri (`contati`), di qualunque gruppo: lo stesso numero di summary.read e di findings.list counted=true
-    severity=high."""
+    """Punteggi, strumenti, linguaggi e conteggi del report. attivi = tutti i risultati attivi; contati = quelli che
+    contano nei numeri (summary.read active); gravi = i critical o high fra i contati, di qualunque gruppo: lo stesso
+    numero di summary.read e di findings.list counted=true severity=high."""
     gravi = sum(1 for f in contati if f.get("severity") in ("critical", "high"))
     strumenti = data.get("tools", [])
     eseguiti = _nomi_per_stato(strumenti, "ok")
@@ -432,7 +432,7 @@ def _numeri_report(data: dict, attivi: list[dict], percorso: Path, contati: list
         "strumenti": len(eseguiti), "linguaggi": sorted(linguaggi),
         "senza_strumenti": sorted(set(linguaggi) - ANALYZED_LANGUAGES),
         "sicurezza": punteggi.get("security"), "difetti": punteggi.get("quality"),
-        "attivi": len(attivi), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
+        "attivi": len(attivi), "contati": len(contati), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
         "da_rivedere": sum(1 for f in attivi if not f.get("review")),
         "guida": _guida(strumenti, attivi),
         "mancanti": _nomi_per_stato(strumenti, "missing"),

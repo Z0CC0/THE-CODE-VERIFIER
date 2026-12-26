@@ -76,8 +76,10 @@ pub fn accenti(t: &str) -> String {
         }
         let parola: String = c[inizio..=i].iter().collect();
         let tra_apici = inizio > 0 && c[inizio - 1] == '\'' && !(inizio > 1 && c[inizio - 2].is_alphabetic());
+        // attaccata a una cifra, a un \ o a un _ e' un pezzo di codice ('\u202e', x2e'), non una parola
+        let codice = inizio > 0 && (c[inizio - 1].is_alphanumeric() || c[inizio - 1] == '\\' || c[inizio - 1] == '_');
         let da_sola = inizio == i;
-        let tieni = tra_apici || parola.eq_ignore_ascii_case("po") || (da_sola && !"eE".contains(x));
+        let tieni = tra_apici || codice || parola.eq_ignore_ascii_case("po") || (da_sola && !"eE".contains(x));
         if tieni {
             fuori.push(x);
             i += 1;
@@ -186,6 +188,9 @@ mod prove_testi {
         assert_eq!(accenti("a' o' i'"), "a' o' i'");
         assert_eq!(accenti("niente apostrofi"), "niente apostrofi");
         assert_eq!(accenti("cosi'."), "così.");
+        // i pezzi di codice nei messaggi degli strumenti restano
+        assert_eq!(accenti(r"control characters ('\u202e')."), r"control characters ('\u202e').");
+        assert_eq!(accenti("usa x2e' o a_e'"), "usa x2e' o a_e'");
     }
 
     #[test]

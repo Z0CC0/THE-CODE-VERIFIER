@@ -299,3 +299,39 @@ def test_tcv_setup_propone_solo_cio_che_serve_con_i_mb_e_una_domanda(monkeypatch
                              "percorso": str(progetto), "non_fidato": False}])
     assert main(["setup", "--yes"]) == 0
     assert fatti == ["bandit", "lychee"] and not chiesto and "ai 1 progetti" not in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ progetti: gli strumenti arrivati dopo
+def test_progetti_list_e_cruscotto_dicono_cosa_installare(monkeypatch, tmp_path):
+    """lychee e' arrivato dopo e manca a tutti i progetti: progetti.list lo dice nel JSON (installabili e il comando
+    tcv setup --progetti), come progetti.verifica e il cruscotto."""
+    from tcv import download, progetti, setup
+    from tcv.comandi import _installabili_verificati, carica, commit, esegui
+    from tcv.models import ToolRun, ToolState
+    monkeypatch.setattr(setup, "current_os", lambda: "windows")
+    monkeypatch.setattr("tcv.tools.base.current_os", lambda: "windows")
+    monkeypatch.setattr(download, "system", lambda: ("windows", "x64"))
+    monkeypatch.setattr(download, "available", lambda t: t == "lychee")
+    cartella = tmp_path / "prog"
+    cartella.mkdir()
+    (cartella / "LEGGIMI.md").write_text("# Ciao\n", encoding="utf-8")
+    pr = progetti.nuovo(str(cartella))
+    progetti.scrivi_elenco([pr])
+    report = progetti.dati(pr) / "tcv-report" / "report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(json.dumps({"started": "2026-12-25T10:00:00+00:00", "version": "1.1.2", "findings": [],
+                                  "project": {"languages": {"markdown": 1}}, "scores": {"security": 100},
+                                  "tools": [{"name": "lychee", "state": "missing"},
+                                            {"name": "gitleaks", "state": "ok"}]}), encoding="utf-8")
+
+    ctx = carica(tmp_path)
+    voce = esegui(ctx, "progetti.list", {})["data"][0]
+    assert voce["installabili"] == ["lychee"] and voce["installa"] == "tcv setup --progetti"
+
+    corse = [type("Risultato", (), {"runs": [ToolRun("lychee", ToolState.MISSING), ToolRun("gitleaks", ToolState.OK)]})]
+    assert _installabili_verificati(corse) == ["lychee"]
+
+    esegui(ctx, "progetti.cruscotto", {})
+    commit(ctx)
+    html = (progetti.cartella() / "cruscotto.html").read_text(encoding="utf-8")
+    assert "Mancano strumenti che servono ai progetti: lychee." in html and "<code>tcv setup --progetti</code>" in html

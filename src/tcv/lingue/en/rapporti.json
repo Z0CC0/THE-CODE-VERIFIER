@@ -153,6 +153,7 @@
   "Problemi gravi attivi": "Active serious issues",
   "Nuovi da ieri": "New since yesterday",
   "Progetti con novit&agrave;": "Projects with news",
+  "Mancano strumenti che servono ai progetti: {nomi}. Li installa, dicendo quanto pesano e chiedendo una volta sola:": "Tools the projects need are missing: {nomi}. This installs them, saying how much they weigh and asking once:",
   " di ": " of ",
   " progetti": " projects",
   "Nessun progetto: tcv progetti aggiungi &lt;cartella o github:proprietario/nome&gt;": "No projects: tcv progetti aggiungi &lt;folder or github:owner/name&gt;",

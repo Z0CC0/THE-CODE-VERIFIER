@@ -94,7 +94,7 @@ def test_mai_controllato_e_tutto_a_posto(tmp_path, dati):
     vuota = tmp_path / "vuota"
     vuota.mkdir()
     d = esegui(carica(vuota), "summary.read", {})["data"]
-    assert d["state"] == "never" and d["verdict"] == "Mai controllato: premi Controlla" and d["top"] == []
+    assert d["state"] == "never" and d["verdict"] == "Mai controllato: premi CONTROLLA" and d["top"] == []
     assert [b["count"] for b in d["buckets"]] == [0, 0, 0, 0] and d["score"] is None
     report = json.loads((dati / "tcv-report" / "report.json").read_text(encoding="utf-8"))
     report["findings"] = [f for f in FINDINGS if f["severity"] not in ("high", "critical")]

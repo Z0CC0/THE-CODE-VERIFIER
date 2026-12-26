@@ -43,7 +43,7 @@ pub fn apri_documento(ui: &Principale, id: &str, formato: &str) {
         }
         if c_e(&dati, "json").is_none() {
             return Err(format!("{}: {}", testo_di(&dati, "project"),
-                it_en("non c'è ancora un report, prima va verificato (VERIFICA)", "there is no report yet, check it first (VERIFY)")));
+                it_en("non c'è ancora un report: premi CONTROLLA", "there is no report yet: press CHECK")));
         }
         if formato != "pdf" && formato != "txt" {
             return Err(format!("{}: {}", testo_di(&dati, "project"), it_en("questo file del report non c'è", "this report file is missing")));

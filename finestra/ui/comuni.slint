@@ -481,14 +481,14 @@ export component CampoScritto inherits Rectangle {
     }
 }
 
-/// IL SEGNO «NEW»: verde, scritta nera (il risultato e' nuovo rispetto alla verifica di prima).
+/// IL SEGNO «NUOVO»: verde, scritta nera (il risultato e' nuovo rispetto al controllo di prima).
 export component SegnoNuovo inherits Rectangle {
     width: scritta.preferred-width + 10px;
     height: 14px;
     border-radius: 4px;
     background: #32d74b;
     scritta := Text {
-        text: "NEW";
+        text: @tr("NUOVO");
         color: #000000;
         font-size: 8.5px;
         font-weight: 800;
@@ -765,15 +765,26 @@ export component CampoTesto inherits Rectangle {
 export component TestoLungo inherits Rectangle {
     in property <string> testo;
     in property <string> vuoto;                 // cosa dire finche' il testo non c'e'
+    in property <string> mostra;                // se c'e': come si vede il testo (copia() copia sempre `testo`)
     border-width: 1px;
     border-color: Tema.filo-scatola;
     border-radius: Tema.raggio;
     background: Tema.velo-04;
     clip: true;
     public function copia() {
-        campo.select-all();
-        campo.copy();
-        campo.clear-selection();
+        vero.text = root.testo;
+        vero.select-all();
+        vero.copy();
+        vero.clear-selection();
+        vero.text = "";
+    }
+    // il testo vero, da copiare (quello che si vede puo' avere dei segni al posto di quelli che il carattere non
+    // ha): ci sta solo mentre copia, se no la sua riga lunghissima allargherebbe il riquadro
+    vero := TextInput {
+        width: 0px;
+        height: 0px;
+        read-only: true;
+        opacity: 0;
     }
     scorre := Flickable {
         x: 1px;
@@ -787,7 +798,7 @@ export component TestoLungo inherits Rectangle {
             y: 16px;
             width: scorre.width - 32px;
             height: max(self.preferred-height, scorre.height - 32px);
-            text: root.testo;
+            text: root.mostra != "" ? root.mostra : root.testo;
             read-only: true;
             single-line: false;
             wrap: word-wrap;

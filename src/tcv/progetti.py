@@ -239,13 +239,19 @@ def analizza(progetto: dict, tutto: bool = False):
             if motivo:
                 return None, None, motivo
         base = dati(progetto) / "tcv-report" / "report.json"
+        from tcv.baseline import nome_da_parte, rotto
+        da_parte = base.is_file() and rotto(base)  # si rifa' senza confronto; scrivi_risultato lo mette da parte
         saltati: list[str] = []
         copia = copia_locale(root, saltati) if in_rete(root) else None
         try:
-            result = scan(copia or root, baseline_path=base if base.is_file() else None,
+            result = scan(copia or root, baseline_path=base if base.is_file() and not da_parte else None,
                           untrusted=bool(progetto.get("non_fidato")))
+            from tcv.lingua import M_
+            if da_parte:
+                result.warnings.append(M_("Il report di prima (report.json) era rovinato: messo da parte come {nome} "
+                                          "e rifatto il controllo senza confronto con la volta prima.",
+                                          nome=nome_da_parte(base)))
             if saltati:  # i collegamenti della cartella in rete non sono entrati nella copia analizzata
-                from tcv.lingua import M_
                 result.warnings.append(M_("Collegamenti della cartella in rete non copiati, junction o link "
                                           "simbolici ({n}): {elenco}. I file a cui portano non sono stati analizzati.",
                                           n=len(saltati), elenco=", ".join(saltati[:5])
@@ -263,11 +269,13 @@ def analizza(progetto: dict, tutto: bool = False):
 
 def scrivi_risultato(progetto: dict, result) -> list[Path]:
     """Report e storico di un progetto appena analizzato, nella sua cartella dei dati."""
+    from tcv.baseline import metti_da_parte
     from tcv.cli import write_outputs
     from tcv.history import append, entry_for
     from tcv.verifica import FORMATI
     dove = dati(progetto)
     dove.mkdir(parents=True, exist_ok=True)
+    metti_da_parte(dove / "tcv-report" / "report.json")  # un report rovinato non si sovrascrive: si rinomina
     scritti = write_outputs(result, dove / "tcv-report", FORMATI)
     append(dove, entry_for(result, __version__))
     return scritti
@@ -365,19 +373,26 @@ def invariato(percorso: Path, dove: Path | None = None) -> str | None:
 def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
     """I numeri dell'ultima verifica di un progetto, dal suo tcv-report/report.json e dallo storico.
     `percorso` e' dove stanno report e storico; `progetto` la cartella del progetto, se e' altrove."""
+    from tcv.baseline import rotto
     out: dict = {"verificato": None}
+    file = percorso / "tcv-report" / "report.json"
     try:
-        data = json.loads((percorso / "tcv-report" / "report.json").read_text(encoding="utf-8"))
+        data = json.loads(file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("findings", []), list):
+        if file.is_file() and rotto(file):  # c'e' ma e' rovinato: non e' «mai verificato»
+            out["report_illeggibile"] = True
         return out
     attivi = [f for f in data.get("findings", []) if f.get("status") == "active"]
-    out.update(_numeri_report(data, attivi, percorso))
+    contati = _contati(data, percorso, progetto)
+    out.update(_numeri_report(data, attivi, percorso, contati))
     out["andamento"] = _andamento(percorso)
     out["cambio_sicurezza"] = _cambio(out["andamento"])
     out.update(_confronto_e_scadenze(data))
     contano = [f for f in attivi if not (f.get("in_test") and f.get("category") not in _SEMPRE)]
     out["primi"] = [_primo(f) for f in contano[:3]]  # il report e' gia' in ordine di priorita'
-    out["correggibili"] = sum(1 for f in contano if _correggibile(f))
+    out["correggibili"] = sum(1 for f in contati if _correggibile(f))  # come summary.read fixable
     from tcv import setup
     out["installabili"], out["a_mano"] = setup.come_installare(
         [m for m in out["mancanti"] if m not in ("tests", "guida")])
@@ -391,10 +406,23 @@ def _nomi_per_stato(strumenti: list[dict], stato: str) -> list[str]:
     return [t["name"] for t in strumenti if t.get("state") == stato]
 
 
-def _numeri_report(data: dict, attivi: list[dict], percorso: Path) -> dict:
-    """Punteggi, strumenti, linguaggi e conteggi del report."""
-    gravi = sum(1 for f in attivi if f.get("severity") in ("critical", "high")
-                and f.get("category") in ("security", "secret", "dependency", "supply-chain"))
+def _contati(data: dict, percorso: Path, progetto: Path | None) -> list[dict]:
+    """I risultati che contano nei quattro numeri di summary.read (tcv.sintesi.conta), con i verdetti salvati dopo
+    la verifica accanto ai report e nel progetto: gravi e correggibili sono gli stessi della schermata Controlla."""
+    from tcv.prompt import _verdetti_di
+    from tcv.sintesi import conta
+    verdetti = _verdetti_di(percorso)
+    if progetto is not None and Path(progetto) != percorso:
+        verdetti = {**_verdetti_di(Path(progetto)), **verdetti}
+    return [f for f in data.get("findings", []) if isinstance(f, dict)
+            and conta(f, verdetti.get(str(f.get("fingerprint"))) or f.get("review") or {})]
+
+
+def _numeri_report(data: dict, attivi: list[dict], percorso: Path, contati: list[dict]) -> dict:
+    """Punteggi, strumenti, linguaggi e conteggi del report. attivi = tutti i risultati attivi; contati = quelli che
+    contano nei numeri (summary.read active); gravi = i critical o high fra i contati, di qualunque gruppo: lo stesso
+    numero di summary.read e di findings.list counted=true severity=high."""
+    gravi = sum(1 for f in contati if f.get("severity") in ("critical", "high"))
     strumenti = data.get("tools", [])
     eseguiti = _nomi_per_stato(strumenti, "ok")
     linguaggi = (data.get("project") or {}).get("languages") or {}
@@ -404,7 +432,7 @@ def _numeri_report(data: dict, attivi: list[dict], percorso: Path) -> dict:
         "strumenti": len(eseguiti), "linguaggi": sorted(linguaggi),
         "senza_strumenti": sorted(set(linguaggi) - ANALYZED_LANGUAGES),
         "sicurezza": punteggi.get("security"), "difetti": punteggi.get("quality"),
-        "attivi": len(attivi), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
+        "attivi": len(attivi), "contati": len(contati), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
         "da_rivedere": sum(1 for f in attivi if not f.get("review")),
         "guida": _guida(strumenti, attivi),
         "mancanti": _nomi_per_stato(strumenti, "missing"),

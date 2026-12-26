@@ -52,15 +52,16 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
     let en = inglese();
     let mut passi = vec![];
 
-    // 1. i problemi gravi (sicurezza, gravita' high o critical)
+    // 1. i problemi gravi (gravita' high o critical fra quelli che contano: i «gravi» della scheda e della tabella)
     if let Some((p, n)) = il_piu(progetti, "serious", 1) {
         let nome = testo(p, "name");
         let altri: i64 = progetti.iter().map(|x| numero(x, "serious")).sum::<i64>() - n;
         let titolo = match (en, n) {
-            (false, 1) => format!("Guarda la falla di sicurezza grave di {nome}"),
-            (false, _) => format!("Guarda le {n} falle di sicurezza gravi di {nome}"),
-            (true, 1) => format!("Look at the serious security flaw in {nome}"),
-            (true, _) => format!("Look at the {n} serious security flaws in {nome}"),
+            // senza articolo davanti al numero («gli 82», «i 3»): il numero viene prima
+            (false, 1) => format!("1 problema grave in {nome}: guardalo per primo"),
+            (false, _) => format!("{n} problemi gravi in {nome}: guardali per primi"),
+            (true, 1) => format!("1 serious problem in {nome}: look at it first"),
+            (true, _) => format!("{n} serious problems in {nome}: look at them first"),
         };
         let mut dettaglio = it_en("Gravità alta o critica: sono i primi da capire e correggere.", "High or critical severity: understand and fix these first.").to_string();
         if altri > 0 {
@@ -104,13 +105,19 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
         });
     }
 
-    // 4. un progetto mai controllato, o controlli vecchi
-    let dettaglio_verifica = it_en("La verifica scrive anche il report completo in PDF e in testo.", "The check also writes the full report as PDF and as text.");
+    // 4. un progetto mai controllato (o col report rovinato), o controlli vecchi; il bottone fa il controllo
+    let dettaglio_verifica = it_en("Il controllo scrive anche il report completo in PDF e in testo.", "The check also writes the full report as PDF and as text.");
     if let Some(p) = progetti.iter().find(|p| testo(p, "checked").is_empty()) {
         let nome = testo(p, "name");
+        let rovinato = p.get("report_unreadable") == Some(&Value::Bool(true));
         passi.push(Passo {
-            titolo: if en { format!("{nome} has never been checked") } else { format!("{nome} non è mai stato controllato") },
-            dettaglio: dettaglio_verifica.into(), bottone: it_en("VAI ALLA VERIFICA", "GO TO VERIFY").into(),
+            titolo: match (en, rovinato) {
+                (false, false) => format!("{nome} non è mai stato controllato"),
+                (true, false) => format!("{nome} has never been checked"),
+                (false, true) => format!("Il report di {nome} è rovinato: va rifatto il controllo"),
+                (true, true) => format!("The report of {nome} is damaged: the check must be done again"),
+            },
+            dettaglio: dettaglio_verifica.into(), bottone: it_en("CONTROLLA", "CHECK").into(),
             azione: "verifica", progetto: Some(testo(p, "id")), comando: String::new(),
         });
     } else {
@@ -129,7 +136,8 @@ pub fn calcola(progetti: &[Value], adesso: DateTime<Utc>) -> Vec<Passo> {
                 (if en { format!("{k} projects have not been checked for more than {GIORNI} days") } else { format!("{k} progetti non sono controllati da più di {GIORNI} giorni") },
                  None)
             };
-            passi.push(Passo { titolo, dettaglio: dettaglio_verifica.into(), bottone: it_en("VAI ALLA VERIFICA", "GO TO VERIFY").into(),
+            let bottone = if progetto.is_some() { it_en("CONTROLLA", "CHECK") } else { it_en("CONTROLLA TUTTI", "CHECK ALL") };
+            passi.push(Passo { titolo, dettaglio: dettaglio_verifica.into(), bottone: bottone.into(),
                                azione: "verifica", progetto, comando: String::new() });
         }
     }
@@ -176,7 +184,7 @@ mod prove {
         let p = calcola(&progetti, ora());
         assert_eq!(p.len(), 3);
         assert_eq!((p[0].azione, p[0].progetto.as_deref()), ("gravi", Some("b")));
-        assert_eq!(p[0].titolo, "Guarda le 3 falle di sicurezza gravi di B");
+        assert_eq!(p[0].titolo, "3 problemi gravi in B: guardali per primi");
         assert!(p[0].dettaglio.ends_with("Altri 2 negli altri progetti."));
         assert_eq!((p[1].azione, p[1].progetto.as_deref()), ("correzioni", Some("b")));
         assert!(p[1].dettaglio.contains("tua copia"));
@@ -205,7 +213,9 @@ mod prove {
     #[test]
     fn mai_controllato_e_niente_da_fare() {
         let p = calcola(&[json!({"id": "a", "name": "A", "checked": null})], ora());
-        assert_eq!((p[0].azione, p[0].titolo.as_str()), ("verifica", "A non è mai stato controllato"));
+        assert_eq!((p[0].azione, p[0].titolo.as_str(), p[0].bottone.as_str()), ("verifica", "A non è mai stato controllato", "CONTROLLA"));
+        let p = calcola(&[json!({"id": "a", "name": "A", "checked": null, "report_unreadable": true})], ora());
+        assert_eq!(p[0].titolo, "Il report di A è rovinato: va rifatto il controllo");
         assert!(calcola(&[json!({"id": "a", "name": "A", "checked": "2026-12-24T10:00:00+00:00", "pending_review": 4})], ora()).is_empty());
     }
 }

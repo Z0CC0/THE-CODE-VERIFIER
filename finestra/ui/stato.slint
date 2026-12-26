@@ -23,6 +23,7 @@ export struct Progetto {
     ha-report: bool,        // c'e' un report (la verifica e' stata fatta)
     ha-pdf: bool,           // c'e' report.pdf (le verifiche di una versione vecchia non lo hanno: report.write)
     ha-txt: bool,           // c'e' report.txt
+    illeggibile: bool,      // il suo report.json e' rovinato (non e' «mai controllato»: il prossimo controllo lo mette da parte)
 }
 
 /// Un passo di «cosa fare adesso», calcolato dai numeri gia' letti (`src/consigli.rs`). `azione`: gravi,
@@ -80,7 +81,7 @@ export global StatoControlla {
     in property <[string]> voci;              // i progetti seguiti e, in fondo, «Aggiungi una cartella…»
     in property <bool> letto;                 // il riassunto del progetto scelto e' arrivato
     in property <bool> caricando;
-    in property <string> stato;               // never | fix | ok
+    in property <string> stato;               // never | unreadable | fix | ok
     in property <string> frase;               // «Da sistemare: 3 problemi gravi»
     in property <string> dettaglio;           // «sicurezza 40/100 · controllato il 24/12 11:28 · report…»
     in property <[Gruppo]> gruppi;
@@ -88,6 +89,10 @@ export global StatoControlla {
     in property <int> attivi;
     in property <int> sistemabili;            // quanti ne sistema TCV da solo
     in property <int> tutti-attivi;           // tutti gli attivi, anche quelli che non contano (la lista della vista esperta)
+    in property <string> scomposizione;       // «322 risultati attivi: 230 contano · 81 informativi · …» (vista esperta)
+    in property <[string]> note;              // le frasi di summary.read notes: chi non conta, controllo vecchio o incompleto
+    in property <string> errore;              // l'ultimo controllo del progetto scelto non e' riuscito: perche' (parole di tcv)
+    in-out property <bool> non-fidato;        // la casella del dialogo «Aggiungi una cartella» (projects.add untrusted)
     callback sistemali();                     // il prompt «Sistema i problemi», gia' fatto
     callback vedi(string);                    // i Problemi: "" tutti, "gravi", o un gruppo
     callback apri-peggiore(int);              // i Problemi con quel problema aperto
@@ -188,15 +193,17 @@ export global StatoRisultati {
     in property <string> s-come;
     in property <string> s-sbagliato;
     in property <string> s-corretto;
+    in property <string> s-strumento;         // il messaggio dello strumento com'e' (vista esperta)
     callback chiedi(string);                  // il prompt per Claude su questo risultato: explain, fix_one, review
 }
 
 /// Una correzione proposta da `fixes.list`.
-export struct Correzione { id: string, dove: string, regola: string, prima: string, dopo: string, scelta: bool }
+export struct Correzione { id: string, dove: string, regola: string, tipo: string, prima: string, dopo: string, scelta: bool }
 
 export global StatoCorrezioni {
     in property <[Correzione]> correzioni;
     in property <[string]> note;
+    in property <string> trovate;             // cosa sono le correzioni trovate, in parole semplici
     in property <bool> cercate;
     in property <bool> caricando;
     in property <bool> applicando;
@@ -261,6 +268,7 @@ export global StatoPrompt {
     callback voce(string, string);            // campo, id della voce
     callback scritto(string, string);         // campo, testo
     callback togli-problemi();
+    in property <string> anteprima;           // il prompt come si vede: ‹ › al posto di ⟦ ⟧, che Consolas non ha
     // il messaggio di prompt.build, rifatto a ogni scelta
     in property <bool> costruendo;
     in property <string> testo;

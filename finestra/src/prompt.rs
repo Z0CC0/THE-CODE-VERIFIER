@@ -69,8 +69,18 @@ fn campi_di(a: &Value) -> Vec<Value> {
 fn si_vede(campo: &Value, valori: &HashMap<String, String>) -> bool {
     let Some(se) = campo.get("show_if").filter(|v| v.is_object()) else { return true };
     let quale = testo_di(se, "field");
+    // `empty`: solo finche' l'altro campo e' vuoto (Su cosa e Quanti non servono coi problemi scelti)
+    if se.get("empty") == Some(&Value::Bool(true)) {
+        return valori.get(&quale).is_none_or(|v| v.trim().is_empty());
+    }
     let non = testo_di(se, "not");
     valori.get(&quale).map(String::as_str) != Some(non.as_str())
+}
+
+/// I valori per `si_vede`: quelli dei campi piu' i problemi scelti, che stanno a parte.
+fn con_i_problemi(mut valori: HashMap<String, String>, problemi: &str) -> HashMap<String, String> {
+    valori.insert("findings".into(), problemi.to_string());
+    valori
 }
 
 /// La vista Prompt e' comparsa: le richieste si leggono una volta (`prompt.list`), poi restano.
@@ -224,6 +234,7 @@ fn mostra(ui: &Principale) {
         p.valori.clone(),
         p.problemi.clone(),
     ));
+    let valori = con_i_problemi(valori, &problemi);
     pr.set_gruppo(gruppo as i32);
     let richieste: Vec<Richiesta> = con(|p| p.attivita.iter().filter(|a| testo_di(a, "group") == gruppo_id).map(|a| Richiesta {
         id: s(&testo_di(a, "id")),
@@ -317,7 +328,8 @@ fn costruisci(ui: &Principale) {
     let mut parametri = Map::new();
     parametri.insert("activity".into(), json!(testo_di(&a, "id")));
     parametri.insert("project".into(), json!(testo_di(&p, "id")));
-    for c in campi_di(&a).iter().filter(|c| si_vede(c, &valori)) {
+    let visibili = con_i_problemi(valori.clone(), &problemi);
+    for c in campi_di(&a).iter().filter(|c| si_vede(c, &visibili)) {
         let nome = testo_di(c, "name");
         let valore = if testo_di(c, "type") == "findings" { problemi.clone() } else { valori.get(&nome).cloned().unwrap_or_default() };
         let valore = valore.trim().to_string();
@@ -345,6 +357,7 @@ fn costruisci(ui: &Principale) {
                     pr.set_copiato(false);
                 }
                 pr.set_testo(s(&testo));
+                pr.set_anteprima(s(&crate::lingua::anteprima(&testo)));
                 pr.set_conteggio(s(&conteggio(&d)));
                 pr.set_vecchio(false);
             }
@@ -470,6 +483,10 @@ mod prove {
         v.insert("mode".to_string(), "list_only".to_string());
         assert!(!si_vede(&c, &v));
         assert!(si_vede(&json!({"name": "x", "show_if": null}), &v));
+        // con problemi scelti Su cosa e Quanti («Tutto · I 10 più gravi») non si vedono e non vanno nel prompt
+        let su_cosa = json!({"name": "scope", "show_if": {"field": "findings", "empty": true}});
+        assert!(si_vede(&su_cosa, &con_i_problemi(HashMap::new(), "")));
+        assert!(!si_vede(&su_cosa, &con_i_problemi(HashMap::new(), "aaaa0000bbbb")));
     }
 
     #[test]

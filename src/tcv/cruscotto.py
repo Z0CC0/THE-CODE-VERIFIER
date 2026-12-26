@@ -364,7 +364,7 @@ def _testi_pagina() -> dict[str, str]:
         "h_progetti": tr("Progetti"),
         "spiega_progetti": tr(
             "<p class=\"muted\">Prima i progetti con il punteggio di sicurezza piu' basso; un clic su una colonna ordina.\n"
-            "<i>Gravi</i>: problemi di sicurezza critical o high attivi. <i>Nuovi</i>: rispetto alla verifica precedente;\n"
+            "<i>Gravi</i>: problemi critical o high che contano nei numeri. <i>Nuovi</i>: rispetto alla verifica precedente;\n"
             "<i>da ieri</i>: problemi di sicurezza comparsi dall'ultimo stato di un giorno prima.\n"
             "<i>Guida</i>: controllo del sistema dei comandi. <i>Copertura</i>: un punteggio alto vale solo se gli strumenti\n"
             "adatti a quei linguaggi sono stati eseguiti; &laquo;mancano&raquo; = strumenti utili non installati (tcv setup).</p>"),

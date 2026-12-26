@@ -108,7 +108,8 @@ export component Laterale inherits Rectangle {
                 id: "problemi";
                 nome: @tr("PROBLEMI");
                 detto: @tr("Tutti i problemi del progetto scelto, spiegati in parole semplici");
-                segno: StatoControlla.letto && StatoControlla.stato != "never" ? "\{Stato.esperta ? StatoControlla.tutti-attivi : StatoControlla.attivi}" : "";
+                // i problemi che contano: lo stesso numero della scheda di Controlla, in tutte e due le viste
+                segno: StatoControlla.letto && StatoControlla.stato != "never" && StatoControlla.stato != "unreadable" ? "\{StatoControlla.attivi}" : "";
                 IconaRisultati { colore: problemi.colore-glifo; }
             }
             prompt := VoceMenu {
@@ -133,19 +134,20 @@ export component Laterale inherits Rectangle {
                 spacing: 6px;
                 Text { text: @tr("PROGETTO"); color: Tema.rosso; font-size: 10.5px; font-weight: 700; letter-spacing: 0.84px; }
                 Text { text: Stato.progetti[Stato.scelto].nome; color: Tema.bianco; font-size: 14px; font-weight: 700; overflow: elide; }
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    Text {
-                        text: Stato.progetti[Stato.scelto].sicurezza < 0 ? @tr("mai verificato") : @tr("sicurezza {}", Stato.progetti[Stato.scelto].sicurezza);
-                        color: Tema.punteggio(Stato.progetti[Stato.scelto].sicurezza);
-                        font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
-                    }
-                    if Stato.progetti[Stato.scelto].sicurezza >= 0: Text {
-                        text: @tr("difetti {}", Stato.progetti[Stato.scelto].difetti);
-                        color: Tema.punteggio(Stato.progetti[Stato.scelto].difetti);
-                        font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
-                    }
+                // i due voti su 100, con le parole della scheda e della tabella
+                Text {
+                    text: Stato.progetti[Stato.scelto].illeggibile ? @tr("report illeggibile")
+                        : Stato.progetti[Stato.scelto].sicurezza < 0 ? @tr("mai controllato")
+                        : @tr("voto sicurezza {}/100", Stato.progetti[Stato.scelto].sicurezza);
+                    color: Stato.progetti[Stato.scelto].illeggibile ? Tema.giallo : Tema.punteggio(Stato.progetti[Stato.scelto].sicurezza);
+                    font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
+                    overflow: elide;
+                }
+                if Stato.progetti[Stato.scelto].sicurezza >= 0 && !Stato.progetti[Stato.scelto].illeggibile: Text {
+                    text: @tr("voto codice {}/100", Stato.progetti[Stato.scelto].difetti);
+                    color: Tema.punteggio(Stato.progetti[Stato.scelto].difetti);
+                    font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
+                    overflow: elide;
                 }
                 Text { text: Stato.progetti[Stato.scelto].verificato; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px; overflow: elide; }
             }

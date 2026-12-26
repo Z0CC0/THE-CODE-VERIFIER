@@ -12,7 +12,8 @@ Si contano i risultati attivi che contano nel punteggio (tcv.esporta.contano: no
 codice morto, salvo segreti e librerie), di gravita' almeno low e senza un verdetto «falso positivo» in vigore: quelli
 di livello info (indizi, usi da guardare, stile) restano nel report e in findings.list, ma non nei quattro numeri.
 Gravi = critical o high. Lo stesso conto lo fa `findings.list counted=true bucket=...`, cosi' i numeri della finestra
-tornano.
+tornano. Gli altri risultati attivi sono in `not_counted`, ognuno con un motivo solo (perche_non_conta): la somma dei
+quattro numeri e di not_counted.total fa all_active.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from tcv.lingua import N_, inglese, messaggio_di, tr
+from tcv.lingua import N_, inglese, messaggio_di, tr, tr_n
 
 SECCHI = ("security", "bugs", "deps", "complexity")
 ETICHETTE = {"security": N_("Sicurezza"), "bugs": N_("Errori nel codice"), "deps": N_("Librerie vecchie"),
@@ -84,15 +85,138 @@ def dove(f: dict) -> str:
     return (f.get("path") or "-") + (f":{f['line']}" if f.get("line") else "")
 
 
-def ora_locale(iso) -> str:
-    """Una data ISO nell'ora di questo computer: «24/12 11:28»."""
+_MESI_EN = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def ora_locale(iso, oggi: datetime | None = None) -> str:
+    """Una data ISO nell'ora di questo computer: «24/12 11:28», con l'anno se non e' quello di adesso
+    («14/03/2025 10:00»); in inglese col nome del mese («Dec 24 11:28», «Mar 14 2025 10:00»)."""
     try:
         d = datetime.fromisoformat(str(iso))
     except (TypeError, ValueError):
         return str(iso or "-")
     if d.tzinfo is not None:
         d = d.astimezone()
-    return d.strftime("%d/%m %H:%M")
+    stesso_anno = d.year == (oggi or datetime.now()).year
+    if inglese():
+        return f"{_MESI_EN[d.month - 1]} {d.day}" + ("" if stesso_anno else f" {d.year}") + d.strftime(" %H:%M")
+    return d.strftime("%d/%m %H:%M" if stesso_anno else "%d/%m/%Y %H:%M")
+
+
+VECCHIO_GIORNI = 30  # un controllo piu' vecchio di cosi' si segnala: le basi delle falle cambiano ogni giorno
+NON_CONTATI = ("info", "tests", "examples", "unused", "false_positive")
+_NON_CONTATI_PAROLE = {"info": (N_("{n} informativo"), N_("{n} informativi")),
+                       "tests": (N_("{n} nei collaudi"), N_("{n} nei collaudi")),
+                       "examples": (N_("{n} negli esempi"), N_("{n} negli esempi")),
+                       "unused": (N_("{n} nel codice mai usato"), N_("{n} nel codice mai usato")),
+                       "false_positive": (N_("{n} falso allarme"), N_("{n} falsi allarmi"))}
+
+
+def perche_non_conta(f: dict, verdetto: dict | None = None) -> str | None:
+    """Perche' un risultato attivo resta fuori dai quattro numeri (una chiave di NON_CONTATI), None se conta.
+    Un motivo solo per risultato, in quest'ordine: falso allarme, collaudi, esempi, codice mai usato, informativo."""
+    from tcv.esporta import contano
+    if f.get("status") != "active":
+        return None
+    rv = verdetto if verdetto is not None else (f.get("review") or {})
+    if rv.get("verdict") == "false_positive":
+        return "false_positive"
+    if not contano(f):
+        return "tests" if f.get("in_test") else "examples" if f.get("esempio") else "unused"
+    return "info" if f.get("severity") == "info" else None
+
+
+def dividi(fonte) -> tuple[list[dict], dict]:
+    """(i risultati che contano nei quattro numeri, quanti degli altri attivi per motivo con il totale)."""
+    contati, nc = [], {"total": 0, **{k: 0 for k in NON_CONTATI}}
+    for f in fonte.findings:
+        v = fonte.verdetto(f)
+        if conta(f, v):
+            contati.append(f)
+        elif (motivo := perche_non_conta(f, v)) is not None:
+            nc[motivo] += 1
+            nc["total"] += 1
+    return contati, nc
+
+
+def frase_non_contati(nc: dict) -> str:
+    """«81 informativi, 11 nel codice mai usato»: i motivi con almeno un risultato, nell'ordine di NON_CONTATI."""
+    return ", ".join(tr_n(*_NON_CONTATI_PAROLE[k], n=nc[k]) for k in NON_CONTATI if nc.get(k))
+
+
+def _copertura(r: dict) -> dict:
+    """Cosa il controllo non ha guardato: strumenti mancanti, non riusciti, spenti nel .tcv.toml del progetto e le
+    altre lacune del report (file non letti, strumenti chiesti e non partiti)."""
+    from tcv.lingua import tr_in
+    spento = {"disattivato in .tcv.toml", tr_in("en", "disattivato in .tcv.toml")}
+    strumenti = [t for t in r.get("tools") or [] if isinstance(t, dict)]
+    per_stato = lambda s: sorted(str(t.get("name")) for t in strumenti if t.get("state") == s)
+    mancanti, falliti = per_stato("missing"), per_stato("failed")
+    spenti = sorted(str(t.get("name")) for t in strumenti if t.get("state") == "skipped"
+                    and str(t.get("detail") or "") in spento)
+    altre = [g for g in r.get("coverage_gaps") or [] if isinstance(g, str)
+             and not any(g.startswith(f"{n}:") for n in mancanti + falliti)]
+    return {"complete": not (mancanti or falliti or spenti or altre), "missing": mancanti, "failed": falliti,
+            "disabled": spenti, "gaps": len(altre)}
+
+
+def _eta(r: dict) -> int | None:
+    """Quanti giorni ha il controllo (None se la data non si legge)."""
+    from datetime import timezone
+    try:
+        d = datetime.fromisoformat(str(r.get("started")))
+    except (TypeError, ValueError):
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return max(0, (datetime.now(timezone.utc) - d).days)
+
+
+def versione_vecchia(versione) -> bool:
+    """Fatto con una versione di TCV di una serie precedente (1.0.x quando c'e' la 1.1): i numeri di oggi possono
+    essere diversi."""
+    from tcv import __version__
+    serie = lambda v: tuple(int(x) for x in re.findall(r"\d+", str(v))[:2])
+    vecchia, adesso = serie(versione), serie(__version__)
+    return len(vecchia) == 2 and len(adesso) == 2 and vecchia < adesso
+
+
+def _avvisi(r: dict, nc: dict, copertura: dict, eta: int | None) -> list[str]:
+    """Le frasi da leggere sotto il riassunto: controllo vecchio o fatto con una versione vecchia, controllo
+    incompleto, risultati che non entrano nei numeri."""
+    out = []
+    for w in r.get("warnings") or []:  # questo controllo ha messo da parte un report.json rovinato
+        if messo := re.search(r"report\.rotto-[0-9-]+\.json", str(w)):
+            out.append(tr("Il report di prima era rovinato: è stato messo da parte come {nome} (non cancellato) e "
+                          "il controllo è stato rifatto da capo, senza confronto con la volta prima.",
+                          nome=messo.group(0)))
+            break
+    if eta is not None and eta > VECCHIO_GIORNI:
+        out.append(tr("Il controllo ha {n} giorni: rifallo con CONTROLLA per avere numeri di oggi.", n=eta))
+    if versione_vecchia(r.get("version")):
+        out.append(tr("Fatto con TCV {versione}, una versione vecchia: rifallo con CONTROLLA, i numeri di oggi "
+                      "possono essere diversi.", versione=r.get("version")))
+    parti = []
+    if copertura["missing"]:
+        parti.append(tr("mancano {elenco}", elenco=_elenco(copertura["missing"])))
+    if copertura["failed"]:
+        parti.append(tr("non sono riusciti {elenco}", elenco=_elenco(copertura["failed"])))
+    if copertura["disabled"]:
+        parti.append(tr("sono spenti nelle impostazioni del progetto {elenco}", elenco=_elenco(copertura["disabled"])))
+    if copertura["gaps"]:
+        parti.append(tr("altre {n} cose non controllate (sono nel report)", n=copertura["gaps"]))
+    if parti:
+        out.append(tr("Controllo incompleto: {parti}.", parti="; ".join(parti)))
+    if nc["total"]:
+        out.append(tr("Altri {n} risultati non entrano nei numeri ({perche}): li vedi nella vista esperta.",
+                      n=nc["total"], perche=frase_non_contati(nc)) if nc["total"] > 1 else
+                   tr("Un altro risultato non entra nei numeri ({perche}): lo vedi nella vista esperta.",
+                      perche=frase_non_contati(nc)))
+    return out
+
+
+def _elenco(nomi: list[str], massimo: int = 4) -> str:
+    return ", ".join(nomi[:massimo]) + (f" (+{len(nomi) - massimo})" if len(nomi) > massimo else "")
 
 
 def riassunto(fonte) -> dict:
@@ -104,11 +228,19 @@ def riassunto(fonte) -> dict:
             "report_folder": str(fonte.dati / "tcv-report")}
     r = fonte.report
     if r is None:
-        return {**base, "checked": None, "score": None, "quality": None, "state": "never", "all_active": 0,
-                "verdict": tr("Mai controllato: premi Controlla"),
-                "detail": tr("TCV non ha ancora guardato questo progetto."), "active": 0, "serious": 0,
-                "buckets": [_secchio_vuoto(k) for k in SECCHI], "top": [], "fixable": 0}
-    contati = [f for f in fonte.findings if conta(f, fonte.verdetto(f))]
+        illeggibile = bool(getattr(fonte, "illeggibile", False))
+        vuoto = {"checked": None, "score": None, "quality": None, "all_active": 0, "active": 0, "serious": 0,
+                 "buckets": [_secchio_vuoto(k) for k in SECCHI], "top": [], "fixable": 0,
+                 "not_counted": {"total": 0, **{k: 0 for k in NON_CONTATI}}, "coverage": None, "age_days": None,
+                 "tcv_version": None, "notes": []}
+        if illeggibile:
+            return {**base, **vuoto, "state": "unreadable",
+                    "verdict": tr("Report illeggibile: premi CONTROLLA per rifarlo"),
+                    "detail": tr("Il file report.json dell'ultimo controllo è rovinato. Il prossimo controllo lo "
+                                 "mette da parte (non lo cancella) e ne scrive uno nuovo.")}
+        return {**base, **vuoto, "state": "never", "verdict": tr("Mai controllato: premi CONTROLLA"),
+                "detail": tr("TCV non ha ancora guardato questo progetto.")}
+    contati, nc = dividi(fonte)
     conti = {k: [0, 0] for k in SECCHI}
     for f in contati:
         c = conti[secchio(f)]
@@ -121,12 +253,15 @@ def riassunto(fonte) -> dict:
     else:
         frase = tr("Tutto a posto: nessun problema grave")
     s = r.get("scores") or {}
+    copertura, eta = _copertura(r), _eta(r)
     return {**base, "checked": r.get("started"), "score": s.get("security"), "quality": s.get("quality"),
             "state": "fix" if gravi else "ok", "verdict": frase, "detail": _dettaglio(r, s, file),
             "active": len(contati), "serious": gravi,
             "buckets": [{**_secchio_vuoto(k), "count": conti[k][0], "serious": conti[k][1]} for k in SECCHI],
             "top": _peggiori(contati), "all_active": sum(1 for f in fonte.findings if f.get("status") == "active"),
-            "fixable": sum(1 for f in contati if progetti._correggibile(f))}
+            "fixable": sum(1 for f in contati if progetti._correggibile(f)), "not_counted": nc,
+            "coverage": copertura, "age_days": eta, "tcv_version": r.get("version"),
+            "notes": _avvisi(r, nc, copertura, eta)}
 
 
 def _peggiori(contati: list[dict]) -> list[dict]:
@@ -150,7 +285,9 @@ def _secchio_vuoto(k: str) -> dict:
 def _dettaglio(r: dict, s: dict, file: dict) -> str:
     parti = []
     if s.get("security") is not None:
-        parti.append(tr("sicurezza {n}/100", n=s["security"]))
+        parti.append(tr("voto sicurezza {n}/100", n=s["security"]))
+    if s.get("quality") is not None:
+        parti.append(tr("voto codice {n}/100", n=s["quality"]))
     parti.append(tr("controllato il {quando}", quando=ora_locale(r.get("started"))))
     if file.get("pdf") and file.get("txt"):
         parti.append(tr("report PDF e TXT salvati"))
@@ -162,12 +299,13 @@ def _dettaglio(r: dict, s: dict, file: dict) -> str:
 def testo(d: dict) -> str:
     """Il riassunto da leggere nel terminale."""
     righe = [f"{d['project']}: {d['verdict']}", d["detail"]]
-    if d["state"] == "never":
+    if d["state"] in ("never", "unreadable"):
         return "\n".join(righe)
     parti = []
     for b in d["buckets"]:
         parti.append(f"{b['label']} {b['count']}" + (" " + tr("({n} gravi)", n=b["serious"]) if b["serious"] else ""))
     righe.append(" · ".join(parti))
+    righe += d.get("notes") or []
     for i, x in enumerate(d["top"], 1):
         altri = " " + tr("(e altri {n} posti)", n=x["places"] - 1) if x.get("places", 1) > 2 else (
             " " + tr("(e un altro posto)") if x.get("places", 1) == 2 else "")

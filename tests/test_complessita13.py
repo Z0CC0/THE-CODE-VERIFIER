@@ -4606,10 +4606,10 @@ _G5_ATTESI: dict = {
     "proponi_ai_stima_un_tentativo": "00b009187239b7f1",
     "proponi_ai_tentativi": "a2201294b630aed2",
     "proponi_ai_tentativi_alti": "ad41efc8ed32a5bf",
-    "riassunto_minimo": "31e6f26348ee1ef6",  # report_pdf e report_txt
-    "riassunto_pieno": "d29174885752002a",  # report_pdf e report_txt
-    "riassunto_rotto": "628b20fd8dcc4322",
-    "riassunto_storia_rotta": "ce5673005a548940",  # report_pdf e report_txt
+    "riassunto_minimo": "904bbb5e2598c553",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_pieno": "63fb58219c169663",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_rotto": "898fb5975dc9867d",  # report_illeggibile (1.1.7): il report rovinato non e' «mai controllato»
+    "riassunto_storia_rotta": "56c7b7e561aaa15f",  # report_pdf e report_txt; contati (1.1.7)
     "riassunto_vuoto": "628b20fd8dcc4322",
     "risultati_elenco0": "df8bc91d7842d448",
     "risultati_elenco1": "31773b79b41ae9a3",

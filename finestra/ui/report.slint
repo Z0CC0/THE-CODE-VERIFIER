@@ -15,8 +15,8 @@ export component MenuReport inherits Rectangle {
         a-destra: root.a-destra;
         spento: !root.progetto.ha-report;
         detto: root.progetto.ha-report
-            ? @tr("Il report completo dell'ultima verifica: PDF da leggere o stampare, testo semplice, pagina HTML")
-            : @tr("Nessun report: prima una verifica");
+            ? @tr("Il report completo dell'ultimo controllo: PDF da leggere o stampare, testo semplice, pagina HTML")
+            : @tr("Nessun report: prima premi CONTROLLA");
         voci: [
             root.progetto.ha-pdf ? @tr("Apri il PDF") : @tr("Crea il PDF e aprilo"),
             root.progetto.ha-txt ? @tr("Apri il testo (TXT)") : @tr("Crea il TXT e aprilo"),

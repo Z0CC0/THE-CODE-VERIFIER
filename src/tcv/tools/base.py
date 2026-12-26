@@ -67,7 +67,10 @@ class Tool(ABC):
         return which(*self.executables)
 
     def install_hint(self) -> str:
-        return tr(self.install.get(current_os()) or self.install.get("any", ""))
+        """Come installarlo: prima `tcv setup --only <nome>` se TCV sa farlo da solo su questo computer (scaricato,
+        pip, npm...), poi gli altri modi scritti in `install`."""
+        from tcv.setup import consiglio
+        return consiglio(self.name, tr(self.install.get(current_os()) or self.install.get("any", "")))
 
     def version(self, exe: str) -> str | None:
         if self.builtin:

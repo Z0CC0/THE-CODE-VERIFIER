@@ -146,43 +146,55 @@ def calcola_fiducia(findings: list[Finding]) -> None:
     for f in findings:
         if f.status is not Status.ACTIVE:
             continue
-        punti = 0
-        perche = []
-        if f.review and f.review.get("verdict") == "confirmed":
-            punti += 3
-            perche.append(M_("confermato in revisione"))
-        elif f.review and f.review.get("verdict") == "uncertain":
-            punti -= 1
-            perche.append(M_("incerto in revisione"))
-        if f.also_reported_by:
-            punti += min(len(f.also_reported_by), 2)
-            perche.append(M_("segnalato anche da {strumenti}", strumenti=", ".join(f.also_reported_by)))
-        if f.trace:
-            punti += 1
-            perche.append(M_("c'e' il percorso dei dati"))
-        if f.category is Category.DEPENDENCY and f.package:
-            punti += 1
-            perche.append(M_("avviso pubblicato per quella versione"))
-        conf = (f.confidence or "").lower()
-        if conf == "high":
-            punti += 1
-        elif conf == "low":
-            punti -= 1
-            perche.append(M_("lo strumento stesso e' poco sicuro"))
-        nome = f.rule_id.rsplit(".", 1)[-1]
-        if (f.rule_id in _RUMOROSE or nome in _RUMOROSE) and not f.also_reported_by:
-            punti -= 1
-            perche.append(M_("regola che segnala un uso, non un difetto"))
-        if f.original_severity is not None and f.original_severity.rank > f.severity.rank:
-            punti -= 1
-            perche.append(M_("gravita' gia' ridotta dal contesto"))
-        if any(n.startswith(("Probabile falso positivo", tr("Probabile falso positivo"))) for n in f.notes):
-            punti -= 2
+        perche: list = []
+        punti = _punti_dalle_prove(f, perche) + _punti_dal_contesto(f, perche)
         f.fiducia = "alta" if punti >= 2 else ("bassa" if punti <= -1 else "media")
         if perche and f.fiducia != "media":
             motivi = unisci("; ", perche)
             f.nota(M_("Fiducia alta: {motivi}", motivi=motivi) if f.fiducia == "alta"
                    else M_("Fiducia bassa: {motivi}", motivi=motivi))
+
+
+def _punti_dalle_prove(f: Finding, perche: list) -> int:
+    """La revisione, gli altri strumenti che lo segnalano, il percorso dei dati, l'avviso sulla versione."""
+    punti = 0
+    if f.review and f.review.get("verdict") == "confirmed":
+        punti += 3
+        perche.append(M_("confermato in revisione"))
+    elif f.review and f.review.get("verdict") == "uncertain":
+        punti -= 1
+        perche.append(M_("incerto in revisione"))
+    if f.also_reported_by:
+        punti += min(len(f.also_reported_by), 2)
+        perche.append(M_("segnalato anche da {strumenti}", strumenti=", ".join(f.also_reported_by)))
+    if f.trace:
+        punti += 1
+        perche.append(M_("c'e' il percorso dei dati"))
+    if f.category is Category.DEPENDENCY and f.package:
+        punti += 1
+        perche.append(M_("avviso pubblicato per quella versione"))
+    return punti
+
+
+def _punti_dal_contesto(f: Finding, perche: list) -> int:
+    """La sicurezza dichiarata dallo strumento, le regole rumorose, la gravita' gia' ridotta, il falso positivo."""
+    punti = 0
+    conf = (f.confidence or "").lower()
+    if conf == "high":
+        punti += 1
+    elif conf == "low":
+        punti -= 1
+        perche.append(M_("lo strumento stesso e' poco sicuro"))
+    nome = f.rule_id.rsplit(".", 1)[-1]
+    if (f.rule_id in _RUMOROSE or nome in _RUMOROSE) and not f.also_reported_by:
+        punti -= 1
+        perche.append(M_("regola che segnala un uso, non un difetto"))
+    if f.original_severity is not None and f.original_severity.rank > f.severity.rank:
+        punti -= 1
+        perche.append(M_("gravita' gia' ridotta dal contesto"))
+    if any(n.startswith(("Probabile falso positivo", tr("Probabile falso positivo"))) for n in f.notes):
+        punti -= 2
+    return punti
 
 
 # ------------------------------------------------------------------ gravita' finale

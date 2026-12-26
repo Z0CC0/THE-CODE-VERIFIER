@@ -324,6 +324,14 @@ MARKERS = {REQUEST, SOCKET, MSGEVENT, "@nextctx", "@router"}
 SPECIAL = {*MARKERS, RESPONSE, IPCEVENT, "@super"}
 
 
+def _short(full: str) -> str:
+    """Il nome di una funzione senza window., globalThis. e simili davanti (window.location.assign -> location.assign)."""
+    short = full
+    for g in GLOBAL_OBJECTS:
+        short = short.removeprefix(g + ".")
+    return short
+
+
 def _special(name: str | None) -> bool:
     """A name made up by the analysis (request object, module, regex), not a package like @prisma/client."""
     return bool(name) and (name in SPECIAL or name.startswith(("@mod:", "@regex:")))  # type: ignore[union-attr]
@@ -782,6 +790,26 @@ class _Chiamata:
         for i in self.fn_args:
             if i >= start:
                 self.out[i] = seed
+
+
+@dataclass
+class _Risultato:
+    """Una chiamata fuori dal progetto vista da library_result, con cio' che le sue regole leggono."""
+    e: Node
+    full: str
+    method: str | None
+    owner: Value | None
+    args: list[Value]
+    cb: Value | None  # cio' che restituiscono le funzioni passate come argomento
+    line: int
+    short: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.short = _short(self.full)
+
+    def uniti(self) -> Value:
+        """Gli argomenti mescolati in un solo valore."""
+        return join(a.plain() for a in self.args)
 
 
 class Walker:
@@ -2360,74 +2388,112 @@ class Walker:
     def library_result(self, e: Node, full: str, method: str | None, owner: Value | None, args: list[Value],
                        returns: dict[int, Value], line: int, env: Env) -> Value:
         """A call outside the project: what its result still carries of the arguments."""
-        short = full
-        for g in GLOBAL_OBJECTS:
-            short = short.removeprefix(g + ".")
-        cb = join(returns.values()) if returns else None
-        # data from outside
-        if full in NET_CALLS or (e[4] and short in WS_CLIENTS):
-            return self._src("net", M_("risposta di rete ({codice})", codice=full), line)
-        if full in NET_FACTORIES:
-            return Value(name=NET_FACTORIES[full])
-        if short.split(".")[-1] in ("useSearchParams", "useParams") and (
-                full.startswith(("next", "react-router")) or short in ("useSearchParams", "useParams")):
-            return self._src("page", M_("indirizzo della pagina ({codice})", codice=short.split(".")[-1]), line)
-        if short.split(".")[-1] == "useRouter":
+        r = _Risultato(e, full, method, owner, args, join(returns.values()) if returns else None, line)
+        for regola in self.REGOLE_RISULTATO:
+            v = regola(self, r)
+            if v is not None:
+                return v
+        parts = [owner.plain() if owner is not None and not owner.name else
+                 (Value(dict(owner.labels)) if owner is not None else None), *(a.plain() for a in args)]
+        out = join(parts)
+        return Value(out.labels, sql=out.sql, html=out.html)
+
+    # Le regole di library_result, provate in ordine: la prima che riconosce la chiamata da' il risultato (None:
+    # non e' sua). Dati che arrivano da fuori:
+    def _ris_rete(self, r: _Risultato) -> Value | None:
+        if r.full in NET_CALLS or (r.e[4] and r.short in WS_CLIENTS):
+            return self._src("net", M_("risposta di rete ({codice})", codice=r.full), r.line)
+        if r.full in NET_FACTORIES:
+            return Value(name=NET_FACTORIES[r.full])
+        return None
+
+    def _ris_next(self, r: _Risultato) -> Value | None:
+        """Gli hook di Next.js e di React Router che leggono l'indirizzo, cookies() e headers() di Next.js."""
+        nome = r.short.split(".")[-1]
+        if nome in ("useSearchParams", "useParams") and (
+                r.full.startswith(("next", "react-router")) or r.short in ("useSearchParams", "useParams")):
+            return self._src("page", M_("indirizzo della pagina ({codice})", codice=nome), r.line)
+        if nome == "useRouter":
             return Value(name="@router")
-        if full in ("next.headers.cookies", "next.headers.headers"):
-            return Value(self._src("web", M_("richiesta web ({codice})", codice=f"{full.split('.')[-1]}()"), line).labels)
-        obj = e[2][2] if e[2] and e[2][0] == "mem" else None
-        if owner is not None and method in REQ_METHODS and (owner.name == REQUEST or (
+        if r.full in ("next.headers.cookies", "next.headers.headers"):
+            codice = f"{r.full.split('.')[-1]}()"
+            return Value(self._src("web", M_("richiesta web ({codice})", codice=codice), r.line).labels)
+        return None
+
+    def _ris_richiesta(self, r: _Risultato) -> Value | None:
+        """req.json(), req.get("X-..."), ctx.get(...): i dati della richiesta web."""
+        obj = r.e[2][2] if r.e[2] and r.e[2][0] == "mem" else None
+        if r.owner is not None and r.method in REQ_METHODS and (r.owner.name == REQUEST or (
                 obj and obj[0] == "id" and obj[2] in ("req", "request", "ctx") and obj[2] in self.params)):
-            return self._src("web", M_("richiesta web ({codice})", codice=f"{_dotted(e[2]) or method}()"), line)
-        if short == "RegExp":
-            pattern = _text(e[3][0]) if e[3] else None
-            flags = (_text(e[3][1]) or "") if len(e[3]) > 1 else ""
-            return Value(name=f"@regex:{pattern}/{flags}") if pattern is not None else Value()
-        # results without the text of the arguments
-        if short in CLEAN_CALLS or short.startswith("Math.") or method in CLEAN_METHODS:
+            return self._src("web", M_("richiesta web ({codice})", codice=f"{_dotted(r.e[2]) or r.method}()"), r.line)
+        return None
+
+    def _ris_regexp(self, r: _Risultato) -> Value | None:
+        if r.short != "RegExp":
+            return None
+        nodi = r.e[3]
+        pattern = _text(nodi[0]) if nodi else None
+        flags = (_text(nodi[1]) or "") if len(nodi) > 1 else ""
+        return Value(name=f"@regex:{pattern}/{flags}") if pattern is not None else Value()
+
+    # risultati senza il testo degli argomenti, o ripuliti per alcune operazioni
+    def _ris_puliti(self, r: _Risultato) -> Value | None:
+        if r.short in CLEAN_CALLS or r.short.startswith("Math.") or r.method in CLEAN_METHODS:
             return Value()
-        if short in PARTIAL_CALLS:
-            return join(a.plain() for a in args).cleaned(PARTIAL_CALLS[short])
-        if method in PARTIAL_METHODS:
-            return join(a.plain() for a in args).cleaned(PARTIAL_METHODS[method])
-        if HTML_HELPER.match((method or short).split(".")[-1]):
-            return join(a.plain() for a in args).cleaned({"html"})
-        # values moved without changing them
-        if method == "then":
-            return cb if cb is not None else (owner or Value())
-        if method in ("catch", "finally"):
-            return join([owner, cb])
+        if r.short in PARTIAL_CALLS:
+            return r.uniti().cleaned(PARTIAL_CALLS[r.short])
+        if r.method in PARTIAL_METHODS:
+            return r.uniti().cleaned(PARTIAL_METHODS[r.method])
+        if HTML_HELPER.match((r.method or r.short).split(".")[-1]):
+            return r.uniti().cleaned({"html"})
+        return None
+
+    # valori passati senza cambiarli
+    def _ris_promesse(self, r: _Risultato) -> Value | None:
+        if r.method == "then":
+            return r.cb if r.cb is not None else (r.owner or Value())
+        if r.method in ("catch", "finally"):
+            return join([r.owner, r.cb])
+        return None
+
+    def _ris_liste(self, r: _Risultato) -> Value | None:
+        method, cb, owner = r.method, r.cb, r.owner
         if method == "map" and cb is not None:
             return Value(dict(cb.labels), props={ELEM: cb}, sql=cb.sql, html=cb.html)
         if method == "flatMap" and cb is not None:
             return cb
         if method in ("filter", "find", "findLast", "slice", "sort", "reverse", "at", "toSorted", "toReversed",
                       "concat", "flat", "pop", "shift") and owner is not None:
-            return join([owner, *(a.plain() for a in args if method == "concat")])
+            return join([owner, *(a.plain() for a in r.args if method == "concat")])
         if method == "forEach":
             return Value()
         if method in ("reduce", "reduceRight"):
-            return join([cb, args[1] if len(args) > 1 else None])
-        if full in ("Promise.all", "Promise.allSettled", "Promise.race", "Promise.any", "Promise.resolve"):
-            return args[0] if args else Value()
-        if full in ("Object.keys", "Object.values", "Object.entries", "Object.assign", "Object.freeze",
-                    "structuredClone", "JSON.parse", "Object.fromEntries", "Array.from", "Array.of"):
-            return join(a.plain() for a in args)
-        if method in ("replace", "replaceAll") and owner is not None and len(e[3]) == 2:
-            if _quote_doubled(e[3][0], e[3][1]):  # ' -> '' : testo protetto dentro '...' (SQL, PowerShell)
-                return owner.plain().cleaned({"sql", "shell"})
-            left = _left_by_replace(e[3][0], e[3][1])
+            return join([cb, r.args[1] if len(r.args) > 1 else None])
+        return None
+
+    def _ris_copie(self, r: _Risultato) -> Value | None:
+        if r.full in ("Promise.all", "Promise.allSettled", "Promise.race", "Promise.any", "Promise.resolve"):
+            return r.args[0] if r.args else Value()
+        if r.full in ("Object.keys", "Object.values", "Object.entries", "Object.assign", "Object.freeze",
+                      "structuredClone", "JSON.parse", "Object.fromEntries", "Array.from", "Array.of"):
+            return r.uniti()
+        return None
+
+    def _ris_testo(self, r: _Risultato) -> Value | None:
+        """replace() che toglie dei caratteri o raddoppia le virgolette; util.format("... %s", x)."""
+        nodi = r.e[3]
+        if r.method in ("replace", "replaceAll") and r.owner is not None and len(nodi) == 2:
+            if _quote_doubled(nodi[0], nodi[1]):  # ' -> '' : testo protetto dentro '...' (SQL, PowerShell)
+                return r.owner.plain().cleaned({"sql", "shell"})
+            left = _left_by_replace(nodi[0], nodi[1])
             if left is not None:
-                return owner.plain().cleaned(safe_with(left))
-        if full == "util.format" and e[3]:
-            return self.composed(join(a.plain() for a in args), re.sub(r"%[sdifjoO]", " x ", _text(e[3][0]) or ""))
-        parts = [owner.plain() if owner is not None and not owner.name else
-                 (Value(dict(owner.labels)) if owner is not None else None), *(a.plain() for a in args)]
-        out = join(parts)
-        return Value(out.labels, sql=out.sql, html=out.html)
+                return r.owner.plain().cleaned(safe_with(left))
+        if r.full == "util.format" and nodi:
+            return self.composed(r.uniti(), re.sub(r"%[sdifjoO]", " x ", _text(nodi[0]) or ""))
+        return None
 
-
+    REGOLE_RISULTATO = (_ris_rete, _ris_next, _ris_richiesta, _ris_regexp, _ris_puliti, _ris_promesse, _ris_liste,
+                        _ris_copie, _ris_testo)
 _STATEMENTS = {
     "var": Walker._s_var, "expr": Walker._s_expr, "ret": Walker._s_ret, "throw": Walker._s_throw,
     "if": Walker._s_if, "block": Walker._s_block, "for": Walker._s_for, "forin": Walker._s_forin,

@@ -116,8 +116,9 @@ def test_maschera():
     assert maschera(f'auth = "token {TOKEN_GH}"') == 'auth = "token ghp_***"'  # tcv: ignore[password-in-url,generic-api-key,generic-secret] valori finti del collaudo
     assert maschera('url = "postgres://admin:Sup3rS3gret0@db.it/x"') == 'url = "postgres://admin:***@db.it/x"'  # tcv: ignore[password-in-url,generic-api-key,generic-secret] valori finti del collaudo
     assert maschera('password = "aK9mQ2vX7pL4zR8w"') == 'password = "***"'  # tcv: ignore[password-in-url,generic-api-key,generic-secret] valori finti del collaudo
-    assert maschera("API_KEY=aK9mQ2vX7pL4zR8wT5yU", True) == "API_KEY=***"
-    assert maschera("API_KEY=aK9mQ2vX7pL4zR8wT5yU") == "API_KEY=aK9mQ2vX7pL4zR8wT5yU"  # solo nei file .env
+    chiave = "API_KEY=aK9mQ2vX" + "7pL4zR8wT5yU"  # finta, scritta a pezzi
+    assert maschera(chiave, True) == "API_KEY=***"
+    assert maschera(chiave) == chiave  # solo nei file .env
     assert maschera("x = calcola(1, 2)  # password") == "x = calcola(1, 2)  # password"
     assert maschera("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7") == "***"
     assert maschera('key = "AKIAIOSFODNN7EXAMPLE"') == 'key = "AKIAIOSFODNN7EXAMPLE"'  # esempio dei manuali

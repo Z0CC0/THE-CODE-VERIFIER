@@ -252,6 +252,7 @@
   "manuale: {come}": "manual: {come}",
   "apre il cruscotto nel browser": "open the dashboard in the browser",
   "installa: {come}": "install: {come}",
+  "{primo}; oppure {altro}": "{primo}; or {altro}",
   "nota: {nota}": "note: {nota}",
   "esegue codice del progetto: saltato con --untrusted": "runs the project's code: skipped with --untrusted",
   " nuovo": " new",

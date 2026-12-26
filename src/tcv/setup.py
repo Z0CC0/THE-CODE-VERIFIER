@@ -113,37 +113,65 @@ def _command(manager: str, package: str) -> list[str] | None:
     return None
 
 
+def metodo(nome: str) -> tuple[str, str, list[str]] | None:
+    """Come `tcv setup` installerebbe da solo lo strumento su questo computer: (gestore, pacchetto, comando),
+    nell'ordine di MANAGERS (prima pip, poi lo scaricamento di TCV, poi winget o brew, poi npm); None se qui
+    va installato a mano."""
+    if nome == "pysa" and current_os() == "windows":
+        return None  # not supported natively
+    pkgs = dict(PACKAGES.get(nome, {}))
+    if download.available(nome):
+        fonte = download.CATALOG[nome]
+        pkgs[DOWNLOAD] = (f"powershellgallery.com/{fonte.galleria}" if fonte.galleria
+                          else f"github.com/{fonte.repo}")
+    for manager in MANAGERS[current_os()]:
+        if manager not in pkgs:
+            continue
+        cmd = _command(manager, nome if manager == DOWNLOAD else pkgs[manager])
+        if cmd and manager == PIP_APARTE:
+            cmd[-1] = str(venv_dir(nome))
+        if cmd and manager == NPM_APARTE:
+            cmd[-1] = str(node_dir(nome))
+        if cmd:
+            return manager, pkgs[manager], cmd
+    return None
+
+
 def plan(only: list[str] | None = None) -> list[Step]:
     """Steps for every missing tool (or only the requested ones)."""
     os_name = current_os()
+    if only:  # trivy-immagini e' trivy: si installa quello
+        only = list(dict.fromkeys([*only, *(_PROGRAMMA[n] for n in only if n in _PROGRAMMA)]))
     steps = []
     for tool in all_tools():
         if only and tool.name not in only:
             continue
+        if tool.name == "pysa" and os_name == "windows":
+            continue  # not supported natively
         state, _ = tool.availability()
         da_completare = state is ToolState.OK and (only or tool.completa_sempre) and tool.da_completare()
         if state is not ToolState.MISSING and not da_completare:
             continue
-        pkgs = dict(PACKAGES.get(tool.name, {}))
-        if download.available(tool.name):
-            fonte = download.CATALOG[tool.name]
-            pkgs[DOWNLOAD] = (f"powershellgallery.com/{fonte.galleria}" if fonte.galleria
-                              else f"github.com/{fonte.repo}")
-        step = Step(tool.name, None, None, None, tool.install_hint())
-        for manager in MANAGERS[os_name]:
-            if manager in pkgs:
-                cmd = _command(manager, tool.name if manager == DOWNLOAD else pkgs[manager])
-                if cmd and manager == PIP_APARTE:
-                    cmd[-1] = str(venv_dir(tool.name))
-                if cmd and manager == NPM_APARTE:
-                    cmd[-1] = str(node_dir(tool.name))
-                if cmd:
-                    step = Step(tool.name, manager, pkgs[manager], cmd, tool.install_hint())
-                    break
-        if tool.name == "pysa" and os_name == "windows":
-            continue  # not supported natively
-        steps.append(step)
-    return steps
+        come = None if tool.name in _PROGRAMMA else metodo(tool.name)
+        steps.append(Step(tool.name, *come, tool.install_hint()) if come
+                     else Step(tool.name, None, None, None, tool.install_hint()))
+    # trivy-immagini manca perche' manca trivy: basta il passo di trivy (se no resta il suo consiglio, Docker)
+    da_fare = {s.tool for s in steps}
+    return [s for s in steps if _PROGRAMMA.get(s.tool) not in da_fare]
+
+
+# strumenti che sono un altro programma gia' nell'elenco: si installano con il nome di quello
+_PROGRAMMA = {"trivy-immagini": "trivy"}
+
+
+def consiglio(nome: str, altro: str) -> str:
+    """Il consiglio d'installazione di uno strumento: prima `tcv setup --only <nome>` se TCV lo installa da solo su
+    questo computer, poi gli altri modi (`altro`, gia' nella lingua in uso)."""
+    nome = _PROGRAMMA.get(nome, nome)
+    primo = f"tcv setup --only {nome}"
+    if metodo(nome) is None or altro.startswith(primo):
+        return altro
+    return tr("{primo}; oppure {altro}", primo=primo, altro=altro) if altro else primo
 
 
 def come_installare(nomi: list[str]) -> tuple[list[str], dict[str, str]]:
@@ -151,9 +179,16 @@ def come_installare(nomi: list[str]) -> tuple[list[str], dict[str, str]]:
     gli altri come si fa a mano (SwiftLint su Windows vuole la toolchain di Swift). I nomi gia' installati o
     che qui non hanno senso (pysa su Windows) non compaiono."""
     passi = {s.tool: s for s in plan(nomi)} if nomi else {}
-    auto = [n for n in nomi if n in passi and passi[n].automatic]
-    mano = {n: passi[n].manual_hint for n in nomi if n in passi and not passi[n].automatic}
-    return auto, mano
+    auto, mano = [], {}
+    for n in nomi:
+        passo = passi.get(n) or passi.get(_PROGRAMMA.get(n, n))  # trivy-immagini senza trivy: si installa trivy
+        if passo is None:
+            continue
+        if passo.automatic:
+            auto.append(passo.tool)
+        else:
+            mano[n] = passo.manual_hint
+    return list(dict.fromkeys(auto)), mano
 
 
 def _ask(question: str) -> bool:

@@ -54,3 +54,32 @@ def test_eslint_non_scrive_nella_cartella_degli_strumenti(tmp_path, monkeypatch)
     usata = Path(comandi[-1][comandi[-1].index("-c") + 1])
     assert usata.name == "eslint-tcv-ts.config.mjs" and cartella not in usata.parents
     assert sorted(p.relative_to(cartella) for p in cartella.rglob("*")) == prima
+
+
+# ------------------------------------------------------------------ consigli: prima tcv setup
+def _windows_con_tutto(monkeypatch, gestori=("winget", "npm")):
+    from tcv import download, setup
+    monkeypatch.setattr(setup, "current_os", lambda: "windows")
+    monkeypatch.setattr("tcv.tools.base.current_os", lambda: "windows")
+    monkeypatch.setattr(download, "system", lambda: ("windows", "x64"))
+    monkeypatch.setattr(download, "available", lambda t: t in download.CATALOG and ("windows", "x64") in
+                        download.CATALOG[t].assets)
+    monkeypatch.setattr(setup, "which", lambda n: f"C:/bin/{n}.exe" if n in gestori else None)
+
+
+def test_il_primo_consiglio_e_tcv_setup_quando_tcv_lo_installa_da_solo(monkeypatch):
+    """Per gli strumenti che tcv setup installa da solo (scaricati, pip, npm, winget) il consiglio comincia con
+    `tcv setup --only <nome>`; winget, brew e i siti vengono dopo. Gli altri restano come sono."""
+    from tcv import setup
+    from tcv.tools import all_tools
+    _windows_con_tutto(monkeypatch)
+    consigli = {t.name: t.install_hint() for t in all_tools()}
+    assert consigli["shellcheck"] == "tcv setup --only shellcheck; oppure winget install koalaman.shellcheck"
+    assert consigli["gitleaks"].startswith("tcv setup --only gitleaks; oppure winget install Gitleaks.Gitleaks")
+    assert consigli["bandit"] == "tcv setup --only bandit; oppure pip install bandit"
+    assert consigli["lychee"] == "tcv setup --only lychee (scaricato da GitHub con l'impronta controllata)"
+    assert consigli["trivy-immagini"].startswith("tcv setup --only trivy; oppure")
+    assert consigli["clippy"].startswith("installa Rust da https://rustup.rs")  # TCV non lo installa
+    sbagliati = [n for n, c in consigli.items() if setup.metodo(n) and not c.startswith(f"tcv setup --only {n}")
+                 and n not in setup._PROGRAMMA]
+    assert not sbagliati, sbagliati

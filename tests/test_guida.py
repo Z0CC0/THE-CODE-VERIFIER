@@ -190,13 +190,13 @@ def _controllo_v8(check: Path, cartella: Path) -> Path | None:
     import re
     import subprocess
     import tarfile
-    m = re.search(r"^SPEC = \((\d+),", check.read_text(encoding="utf-8"), re.M)
+    m = re.search(r"^SPEC = \((\d+),", check.read_text(encoding="utf-8"), re.MULTILINE)
     if not m or m[1] == "8":
         return check
     repo = check.parent.parent
     archivio = cartella / "v8.tar"
     fatto = subprocess.run(["git", "-C", str(repo), "archive", "-o", str(archivio), "v8.0.0", "conformance"],
-                           capture_output=True)
+                           capture_output=True, check=False)
     if fatto.returncode or not archivio.is_file():
         return None
     with tarfile.open(archivio) as t:
@@ -208,6 +208,7 @@ def _controllo_v8(check: Path, cartella: Path) -> Path | None:
 def test_this_project_passes_the_official_checker_when_available(monkeypatch, tmp_path):
     """Con TCV_COMMAND_CHECK si usa il controllo ufficiale di THE COMMAND (se e' su questo computer)."""
     import os
+
     import pytest
     scelto = os.environ.get("TCV_COMMAND_CHECK")
     check = Path(scelto or Path.home() / "Desktop" / "HUB" / "3. APP" / "CLAUDE" /
@@ -251,6 +252,7 @@ def test_silent_engine_does_not_hang(tmp_path):
     """Un motore che non stampa niente e non si chiude: TCV smette di aspettare, non resta bloccato."""
     import sys
     import time
+
     from tcv.tools import guida
     (tmp_path / "conformance.json").write_text('{"program": "muto", "engine": {"launcher": "muto-engine", '
                                               '"ready": "muto engine on"}}', encoding="utf-8")

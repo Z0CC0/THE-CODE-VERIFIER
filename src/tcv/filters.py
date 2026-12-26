@@ -288,6 +288,38 @@ def _sql_with_placeholders(ctx: ProjectContext, f: Finding) -> bool:
         rhs = _assigned(lines, f.line or 0, nome, back=30)
         if rhs and any(re.search(r"\?|%s", s) for s in re.findall(r"""("[^"]*"|'[^']*')""", rhs)):
             return True
+    return _pezzi_con_i_valori(lines, f.line or 0)
+
+
+_INIZIO_FUNZIONE = re.compile(r"\s*(?:async\s+)?def\s")
+_CON_SEGNAPOSTO = re.compile(r"""(?:[rfbu]{0,2})("[^"]*\?[^"]*"|'[^']*\?[^']*'|"[^"]*%s[^"]*"|'[^']*%s[^']*')""", re.I)
+
+
+def _pezzi_con_i_valori(lines: list[str], riga: int) -> bool:
+    """I pezzi messi nella query arrivano insieme ai loro valori, nella stessa funzione: `sql, valori = pezzo(...)`
+    con i valori passati come parametri nella chiamata (`tuple(valori)`, `*valori`), oppure un elenco di condizioni
+    riempito con i segnaposto (`dove.append("a = ?")` e poi `' AND '.join(dove)`)."""
+    dopo = []
+    for r in lines[max(riga - 1, 0):riga + 9]:  # la query e la chiamata, fino alla funzione dopo
+        if dopo and _INIZIO_FUNZIONE.match(r):
+            break
+        dopo.append(r)
+    testo = " ".join(dopo)
+    campi = {n for e in re.findall(r"\{([^{}]+)\}", testo) for n in re.findall(r"[A-Za-z_]\w*", e)}
+    for i in range(min(riga - 2, len(lines) - 1), max(riga - 42, -1), -1):
+        r = lines[i]
+        tupla = re.match(r"\s*(\w+(?:\s*,\s*\w+)+)\s*=(?!=)", r)
+        if tupla and i >= riga - 32:
+            parti = [x.strip() for x in tupla.group(1).split(",")]
+            for pezzo in (x for x in parti if x in campi):
+                for altro in (x for x in parti if x != pezzo):
+                    if re.search(rf"(?:\btuple\(|\blist\(|\*)\s*{altro}\b|[(,]\s*{altro}\s*[,)]", testo):
+                        return True
+        elenco = re.match(r"\s*(\w+)\s*(?:\.(?:append|extend|insert)\s*\(|\+=)", r)
+        if elenco and elenco.group(1) in campi and _CON_SEGNAPOSTO.search(r):
+            return True
+        if _INIZIO_FUNZIONE.match(r):
+            break
     return False
 
 

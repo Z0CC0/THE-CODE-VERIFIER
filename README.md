@@ -54,7 +54,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `psalm` | PHP: tipi e percorso dei dati esterni fino ai punti pericolosi (serve `psalm.xml`) | `composer global require vimeo/psalm` |
 | `rubocop` | Ruby: solo i reparti Lint e Security | `gem install rubocop` |
 | `brakeman` | Ruby on Rails: SQL injection, XSS, redirect (licenza non OSI: verificarla per l'uso commerciale) | `gem install brakeman` |
-| `swiftlint` | Swift: crash probabili (`as!`, `try!`, `!`), delegate forti (cicli di riferimenti), condizioni e chiavi doppie; solo 23 regole di difetti, niente stile | macOS e Linux: `tcv setup --only swiftlint`; Windows: serve la toolchain di Swift, oppure l'immagine Docker |
+| `swiftlint` | Swift: crash probabili (`as!`, `try!`, `!`), delegate forti (cicli di riferimenti), condizioni e chiavi doppie; solo 23 regole di difetti, niente stile | `tcv setup --only swiftlint` (su Windows lo zip ufficiale: senza la toolchain di Swift TCV lo lancia con `--disable-sourcekit`, e le 23 regole non ne hanno bisogno) |
 | `detekt` | Kotlin: probabili difetti, eccezioni, coroutine (le serie di stile, nomi e complessita' non partono) | `tcv setup --only detekt` (serve Java; scarica la 2.x perche' la 1.23 non ha l'impronta pubblicata) |
 | `dotnet` | C#/.NET: compila con gli analizzatori di sicurezza e affidabilita' (senza lo stile); i file di compilazione vanno fuori dal progetto | [.NET SDK](https://dotnet.microsoft.com/download) 8 o successivo |
 | `golangci-lint` | Go, incluso gosec | Windows: `winget install GolangCI.golangci-lint` - macOS: `brew install golangci-lint` |
@@ -285,19 +285,37 @@ La prima riga e' per il Prompt dei comandi di Windows, la seconda per macOS, Lin
 ### Installare gli strumenti: `tcv setup`
 
 ```
-tcv setup             # elenca i mancanti e chiede conferma per ognuno
-tcv setup --dry-run   # mostra solo i comandi
-tcv setup --yes       # installa tutto senza chiedere
+tcv setup                  # quelli che servono ai progetti seguiti e mancano: MB di ognuno, totale, una domanda
+tcv setup <cartella>       # quelli che servono a una cartella (senza progetti seguiti: la cartella corrente)
+tcv setup --all            # tutti quelli che mancano su questo computer
 tcv setup --only gitleaks,trivy
-tcv setup --aggiorna  # aggiorna gli strumenti scaricati da TCV che hanno una versione nuova
-tcv dottore           # cartelle, strumenti mancanti, impronte degli eseguibili (--rete: anche le versioni nuove)
+tcv setup --dry-run        # mostra solo i comandi
+tcv setup --yes            # senza la domanda
+tcv setup --aggiorna       # versioni nuove (scaricati da TCV, pip e npm) e impronte mancanti, senza riscaricare
+tcv dottore                # cartelle, strumenti mancanti, impronte, versioni nuove (--rete: le richiede)
 ```
 
-TCV ricorda l'impronta di ogni eseguibile che scarica: `tcv dottore` dice se nel frattempo e' cambiato (e
-`tcv setup --aggiorna` lo riscarica). Tutte le cartelle di TCV (strumenti, progetti, cache) si spostano insieme con
-`TCV_HOME`: utile dentro l'app di Claude, dove `AppData` e' una copia privata che il terminale non vede.
+«Servono» vuol dire che la verifica li userebbe, secondo i file e il `.tcv.toml` di ogni progetto: niente SpotBugs
+senza Java. Un progetto in rete o che non si trova piu' vale per gli strumenti mancanti della sua ultima verifica.
+I MB sono quelli delle release di dicembre 2026 (per pip e npm una stima): una versione nuova puo' pesare un po' di
+piu' o di meno. Uno strumento arrivato con una versione nuova di TCV (lychee, SwiftLint su Windows) non si installa
+da solo: `tcv progetti.list` (campi `installabili` e `installa`), `tcv progetti verifica` e il cruscotto dicono quali
+mancano e il comando, `tcv setup --progetti`. I consigli d'installazione (`tcv tools`, report) cominciano con
+`tcv setup --only <nome>` quando TCV lo installa da solo; winget, brew e i siti vengono dopo.
 
-Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint su macOS e Linux, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+TCV ricorda l'impronta di ogni eseguibile che scarica: `tcv dottore` dice se nel frattempo e' cambiato (e
+`tcv setup --aggiorna` lo riscarica). Per quelli scaricati prima che TCV tenesse l'impronta, `tcv setup --aggiorna`
+la registra senza riscaricare: un eseguibile pubblicato cosi' com'e' (osv-scanner, hadolint) si confronta con
+l'impronta della release, gia' nel manifesto; uno estratto da un archivio (zip, tar.gz, msi) si registra com'e',
+perche' la release ha solo l'impronta dell'archivio (per confrontarlo: `tcv strumenti.scarica strumenti=<nome>`, che
+lo riscarica). Le versioni nuove degli strumenti installati con pip e npm (checkov, eslint, tsc, jscpd, pyright,
+flow-js, e bandit, ruff, mypy nell'ambiente di TCV) si chiedono a PyPI e al registro npm al massimo una volta al
+giorno; senza rete vale l'ultima risposta. Per un pacchetto che TCV fissa a un intervallo (`typescript@~6.0.0`)
+conta l'ultima versione dentro l'intervallo. Le versioni nel report sono il numero (`1.9.4`, non `bandit.EXE 1.9.4`).
+Tutte le cartelle di TCV (strumenti, progetti, cache) si spostano insieme con `TCV_HOME`: utile dentro l'app di
+Claude, dove `AppData` e' una copia privata che il terminale non vede.
+
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
 
 - solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
 - solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;

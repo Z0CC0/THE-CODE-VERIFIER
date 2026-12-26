@@ -1838,6 +1838,62 @@ def _solo_qui(ctx: ProjectContext, cfg: Config, sources: dict[str, str]):
     return motivo
 
 
+# Gli import di un file letti senza analizzarlo (vicini(): costa poco anche su centinaia di file)
+_IMPORT = re.compile(r"^[ \t]*import[ \t]+([\w. \t,]+)", re.MULTILINE)
+_FROM = re.compile(r"^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]*)", re.MULTILINE)
+
+
+def _modulo(rel: str) -> tuple[str, bool]:
+    """Il nome del modulo di un file e se e' un pacchetto (__init__.py), come li calcola Analysis."""
+    parts = list(PurePosixPath(rel).with_suffix("").parts)
+    package = bool(parts) and parts[-1] == "__init__"
+    if package:
+        parts.pop()
+    return ".".join(parts) or "__init__", package
+
+
+def _importati(rel: str, testo: str) -> set[str]:
+    """I nomi dei moduli che il file importa (con i possibili sottomoduli di `from x import a`), relativi risolti."""
+    nome, package = _modulo(rel)
+    out: set[str] = set()
+    for m in _IMPORT.finditer(testo):
+        out |= {n.split()[0] for n in m.group(1).split(",") if n.split()}
+    for m in _FROM.finditer(testo):
+        punti, base = len(m.group(1)), m.group(2)
+        if punti:
+            parti = nome.split(".")
+            parti = parti[:len(parti) - punti + (1 if package else 0)]
+            base = ".".join([*parti, *([base] if base else [])])
+        elenco = re.sub(r"#[^\n]*", "", m.group(3)).strip("() \t\\")
+        nomi = [n.split()[0] for n in elenco.split(",") if n.split()]
+        out |= {base} | {f"{base}.{n}" if base else n for n in nomi if n != "*"}
+    return {n for n in out if n}
+
+
+# Chi usa un server web o la rete: da li' entrano i dati esterni che contano di piu' (vicini())
+_RETE = re.compile(r"flask|fastapi|starlette|django|aiohttp|tornado|bottle|falcon|sanic|litestar|quart|websocket"
+                   r"|socket|requests|httpx|urllib")
+
+
+def vicini(scelti: list[str], sources: dict[str, str]) -> list[str]:
+    """Scansione parziale: i file dati, quelli che importano e, fra quelli che li importano, chi usa un server web o
+    la rete (da li' entrano i dati che arrivano ai file dati). Un passo in ogni verso; un nome di modulo vale per
+    tutti i file con quel nome in fondo al percorso: meglio un file in piu' che uno in meno."""
+    per_suffisso: dict[str, set[str]] = {}
+    for rel in sources:
+        parti = _modulo(rel)[0].split(".")
+        for i in range(len(parti)):
+            per_suffisso.setdefault(".".join(parti[i:]), set()).add(rel)
+    importa = {rel: {f for n in _importati(rel, testo) for f in per_suffisso.get(n, ())} - {rel}
+               for rel, testo in sources.items()}
+    dati = {rel for rel in scelti if rel in sources}
+    vicini_ = set(dati)
+    for rel in dati:
+        vicini_ |= importa[rel]
+    vicini_ |= {rel for rel, quali in importa.items() if quali & dati and _RETE.search(sources[rel])}
+    return sorted(vicini_)
+
+
 class Flow(Tool):
     name = "flow"
     description = N_("Interno: segue i dati esterni tra funzioni, classi e file Python fino alle operazioni pericolose")
@@ -1859,10 +1915,19 @@ class Flow(Tool):
                     ctx.segna_non_testo(self.name, rel)
                     continue
                 sources[rel] = testo
-        findings, an = analyze(sources, _solo_qui(ctx, cfg, sources))
+        analizzati = sources
+        if ctx.changed is not None:
+            # scansione parziale: l'analisi di tutto il progetto costa secondi; i flussi che passano dai file dati
+            # entrano o escono quasi sempre da un file vicino. Gli altri li segue la scansione completa.
+            analizzati = {rel: sources[rel] for rel in vicini(ctx.scan_files, sources)}
+        findings, an = analyze(analizzati, _solo_qui(ctx, cfg, sources))
         for rel in an.unreadable:  # sintassi di un Python piu' nuovo: finisce fra le lacune di copertura
             ctx.segna_sintassi(self.name, rel, albero_python(sources[rel])[1])
         detail = f"{len(an.functions)} funzioni in {len(an.modules)} file"
+        if ctx.changed is not None:
+            detail += tr("; scansione parziale: i file dati, quelli che importano e quelli che li importano e usano la "
+                         "rete ({n} su {tutti}; tutti i flussi li segue la scansione completa)",
+                         n=len(analizzati), tutti=len(sources))
         if an.unreadable:
             detail += f"; non leggibili: {', '.join(an.unreadable[:5])}"
         if an.too_deep:

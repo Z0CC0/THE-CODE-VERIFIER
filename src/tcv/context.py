@@ -242,6 +242,19 @@ def _excluded(rel: str, patterns: list[str]) -> bool:
     return False
 
 
+def _istruzioni(nodi: list):
+    """Tutte le istruzioni dell'albero, anche quelle dentro funzioni, classi e blocchi, senza scendere nelle
+    espressioni (dove un import non puo' stare): molto piu' veloce di ast.walk, con gli stessi import."""
+    pila = list(nodi)
+    while pila:
+        nodo = pila.pop()
+        yield nodo
+        for campo in ("body", "orelse", "finalbody", "handlers", "cases"):
+            figli = getattr(nodo, campo, None)
+            if isinstance(figli, list):
+                pila.extend(figli)
+
+
 def _python_imports(source: str) -> set[str]:
     names: set[str] = set()
     try:
@@ -251,7 +264,7 @@ def _python_imports(source: str) -> set[str]:
             mod = m.group(1) or m.group(2)
             names.add(mod.split(".")[0].lower())
         return names
-    for node in ast.walk(tree):
+    for node in _istruzioni(tree.body):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 names.add(alias.name.split(".")[0].lower())

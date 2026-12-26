@@ -53,6 +53,7 @@ def parse_jscpd(testo: str, ctx: ProjectContext) -> list[Finding]:
 
 class Jscpd(Tool):
     name = "jscpd"
+    solo_progetto_intero = True
     description = N_("Blocchi di codice copiati (oltre 150 linguaggi): le copie che divergono portano difetti")
     executables = ("jscpd",)
     cacheable = True

@@ -519,6 +519,7 @@ class Dotnet(Tool):
     name = "dotnet"
     description = N_("C#/.NET: compilazione con gli analizzatori di sicurezza e affidabilita' (senza lo stile)")
     executables = ("dotnet",)
+    versione_ricordabile = False  # lanciatore che resta uguale quando si aggiorna il programma vero
     runs_project_code = True  # MSBuild targets, source generators and analyzers of the project
     license = "MIT"
     install = {"windows": "winget install Microsoft.DotNet.SDK.8", "macos": "brew install --cask dotnet-sdk",

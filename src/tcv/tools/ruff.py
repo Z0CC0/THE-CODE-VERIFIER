@@ -7,7 +7,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
-from tcv.tools.base import Tool, ToolFailure
+from tcv.tools.base import Tool, ToolFailure, come_argomenti, elenco_parziale
 from tcv.lingua import M_, N_, tr
 
 # Only rules that point at probable defects. Pure style (line length,
@@ -174,7 +174,13 @@ class Ruff(Tool):
         return {"select": SELECT, "preview": PREVIEW}
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
-        base = [exe, "check", ".", "--output-format", "json", "--no-cache", "--exit-zero"]
+        # scansione parziale: solo i file dati. Le esclusioni del progetto valgono anche per loro (--force-exclude),
+        # e solo i tipi che ruff guarda da se' nella cartella: un file passato per nome lo leggerebbe come Python
+        elenco = elenco_parziale(ctx, (".py", ".pyi", ".ipynb"))
+        if elenco == []:
+            return [], ""
+        dove = ["."] if elenco is None else ["--force-exclude", *come_argomenti(elenco)]
+        base = [exe, "check", *dove, "--output-format", "json", "--no-cache", "--exit-zero"]
         if cfg.untrusted:  # ne' i # noqa ne' la configurazione di ruff del progetto (per-file-ignores, exclude)
             base += ["--ignore-noqa", "--isolated"]
         for e in cfg.exclude:

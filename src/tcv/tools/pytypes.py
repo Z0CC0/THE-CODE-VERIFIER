@@ -31,6 +31,7 @@ ANNOTAZIONE = {"var-annotated"}
 
 class Mypy(Tool):
     name = "mypy"
+    solo_progetto_intero = True
     description = N_("Controllo dei tipi su tutto il progetto Python (errori tra file diversi, None usati come valori)")
     executables = ("mypy",)
     install = {"any": "pip install mypy"}
@@ -167,6 +168,7 @@ def usa_pyright(root: Path) -> bool:
 
 class Pyright(Tool):
     name = "pyright"
+    solo_progetto_intero = True
     description = (N_("Controllo dei tipi Python con pyright (vede errori che mypy non vede): parte se il progetto lo "
                    "configura o se lo si chiede"))
     executables = ("pyright",)
@@ -315,6 +317,7 @@ def _decoratori_del_progetto(root: Path) -> list[str]:
 
 class Vulture(Tool):
     name = "vulture"
+    solo_progetto_intero = True
     description = N_("Codice morto Python: codice irraggiungibile, funzioni e classi mai usate")
     executables = ("vulture",)
     install = {"any": "pip install vulture"}

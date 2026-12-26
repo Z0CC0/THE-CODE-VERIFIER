@@ -19,7 +19,7 @@ from tcv.context import NON_LETTO_ALTRO, ProjectContext
 from tcv.letture import leggi_come_testo, leggi_testo, multibyte, percorso_lungo
 from tcv.models import Category, Finding, Severity
 from tcv.runner import cerca, first_line, run, safe_arg, which
-from tcv.tools.base import Tool, ToolFailure, current_os
+from tcv.tools.base import Tool, ToolFailure, come_argomenti, current_os, elenco_parziale
 from tcv.lingua import M_, N_, tr
 
 
@@ -889,10 +889,20 @@ class ESLint(Tool):
 
     def scan(self, exe, ctx, cfg, workdir):
         propria = getattr(self, "_propria", False) and not cfg.untrusted
+        # Scansione parziale: solo i file dati. Con la configurazione nuova (eslint.config.*, e quella di TCV) un file
+        # che la configurazione non copre o esclude e' solo "ignorato", come nella cartella; con quella vecchia
+        # (.eslintrc) un file passato per nome si leggerebbe anche se la cartella lo salta: li' tutto, come prima.
+        elenco = elenco_parziale(ctx)
+        if elenco == []:
+            return [], ""
+        if elenco is not None and propria and not any(
+                (ctx.root / c).exists() for c in _ESLINT_CONFIGS if c.startswith("eslint.config.")):
+            elenco = None
+        bersagli = ["."] if elenco is None else come_argomenti(elenco)
         if propria:
-            res = run([self.executable() or exe, "-f", "json", "."], cwd=ctx.root, timeout=cfg.timeout)
+            res = run([self.executable() or exe, "-f", "json", *bersagli], cwd=ctx.root, timeout=cfg.timeout)
             _check(res)
-            return parse_eslint(res.stdout, ctx), ""
+            return parse_eslint(res.stdout, ctx, senza_ignorati=elenco is not None), ""
         ts = any(f.lower().endswith(_TS) for f in ctx.files)
         con_ts = _eslint_ts()
         html = bool(con_ts) and _eslint_html()
@@ -903,7 +913,7 @@ class ESLint(Tool):
         config = _config_ts(workdir) if con_ts else TCV_ESLINT
         # con --untrusted i commenti /* eslint-disable */ del progetto non spengono le regole di TCV
         inline = ["--no-inline-config"] if cfg.untrusted else []
-        res = run([*_eslint_comando_tcv(eseguibile, config, cfg.exclude), *inline, "."], cwd=ctx.root,
+        res = run([*_eslint_comando_tcv(eseguibile, config, cfg.exclude), *inline, *bersagli], cwd=ctx.root,
                   timeout=cfg.timeout)
         _check(res)
         perche = (tr("progetto non fidato") if getattr(self, "_propria", False)
@@ -935,12 +945,14 @@ def _eslint_quali(con_ts, ts: bool, html: bool) -> str:
     return quali
 
 
-def parse_eslint(text, ctx, solo_regole=False):
+def parse_eslint(text, ctx, solo_regole=False, senza_ignorati=False):
     out = []
     for f in _load_json(text, []):
         for m in f.get("messages", []):
             if solo_regole and not m.get("ruleId"):
                 continue  # con le regole di TCV un file che non si legge (TypeScript in un .js, JSX strano) non conta
+            if senza_ignorati and not m.get("ruleId") and str(m.get("message") or "").startswith("File ignored"):
+                continue  # un file dato per nome che la configurazione esclude: nella cartella non si vedrebbe
             rid = m.get("ruleId") or "parse-error"
             sec = rid.startswith(("security/", "no-eval", "no-implied-eval", "no-new-func", "no-unsanitized/"))
             out.append(Finding(
@@ -1041,6 +1053,10 @@ def _cppcheck_works(exe: str) -> bool:
         return run([exe, "--quiet", "a.c"], cwd=Path(tmp), timeout=60).returncode == 0
 
 
+_INTESTAZIONI = (".h", ".hpp", ".hh", ".hxx", ".h++")
+_C_CPP = (".c", ".cpp", ".cc", ".cxx", ".c++", ".tpp", ".txx", ".ipp", *_INTESTAZIONI)  # i file di cppcheck
+
+
 class Cppcheck(Tool):
     name = "cppcheck"
     description = N_("C/C++: comportamenti indefiniti, errori di memoria")
@@ -1068,7 +1084,14 @@ class Cppcheck(Tool):
             cmd.append("--inline-suppr")
         for e in cfg.exclude:
             cmd += ["-i", e.rstrip("/")]
-        res = run(cmd + ["."], cwd=ctx.root, timeout=cfg.timeout)
+        # scansione parziale: solo i file sorgente dati. Un'intestazione (.h) cppcheck la legge dai file che la
+        # includono: se ne e' cambiata una, tutto il progetto come prima
+        elenco = elenco_parziale(ctx, _C_CPP)
+        if elenco and any(f.lower().endswith(_INTESTAZIONI) for f in elenco):
+            elenco = None
+        if elenco == []:
+            return [], ""
+        res = run(cmd + (["."] if elenco is None else come_argomenti(elenco)), cwd=ctx.root, timeout=cfg.timeout)
         _check(res, ok_codes=(0,), output=res.stderr[max(res.stderr.find("<?xml"), 0):] if "<?xml" in res.stderr else "")
         return parse_cppcheck(res.stderr, ctx), ""
 

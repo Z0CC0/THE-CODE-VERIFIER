@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import sys
+import tempfile
+import threading
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -33,6 +37,88 @@ def numero_versione(testo: str | None) -> str | None:
     built with go1.27.4» -> 2.16.0; ShellCheck lo scrive alla seconda riga. None se non c'e' un numero."""
     m = _VERSIONE.search(testo or "")
     return m.group(1) if m else None
+
+
+# Scansioni parziali: l'elenco dei file va sulla riga di comando dello strumento al posto della cartella intera.
+# Oltre questa lunghezza (Windows accetta 32767 caratteri in tutto) lo strumento analizza il progetto intero come
+# prima, e dei risultati restano quelli dei file dati.
+MAX_ELENCO_CARATTERI = 16000
+
+
+def elenco_parziale(ctx: ProjectContext, estensioni: tuple[str, ...] | None = None) -> list[str] | None:
+    """Scansione parziale (--files, --changed, --staged): i file da passare allo strumento al posto della cartella
+    intera, con `estensioni` solo quelli che finiscono cosi' (minuscole). None in una scansione completa o se
+    l'elenco e' troppo lungo per la riga di comando: allora lo strumento analizza tutto, come prima."""
+    if ctx.changed is None:
+        return None
+    file = [f for f in ctx.scan_files if estensioni is None or f.lower().endswith(estensioni)]
+    return file if sum(len(f) + 3 for f in file) <= MAX_ELENCO_CARATTERI else None
+
+
+def come_argomenti(file: list[str]) -> list[str]:
+    """I file sulla riga di comando con ./ davanti: un file che comincia con - non diventa un'opzione."""
+    return [f"./{f}" for f in file]
+
+
+# La versione di un programma esterno si ricorda (versione_ricordata) per non chiederla a ogni scansione: semgrep e i
+# programmi Python impiegano fino a 2 secondi solo per dirla. Vale finche' il file del programma non cambia, e al
+# massimo per queste ore.
+VERSIONE_ORE = 6
+_VERSIONI_LUCCHETTO = threading.Lock()
+
+
+def _file_versioni() -> Path:
+    from tcv import luoghi
+    return luoghi.cache() / "versioni.json"
+
+
+def _firma_programma(exe: str) -> list | None:
+    """Percorso vero, dimensione e data di modifica del programma: un aggiornamento (pip, npm, tcv setup, un nuovo
+    collegamento di Homebrew) ne cambia almeno uno."""
+    try:
+        vero = os.path.realpath(exe)
+        info = os.stat(vero)
+    except OSError:
+        return None
+    return [os.path.normcase(vero), info.st_size, info.st_mtime_ns]
+
+
+def versione_ricordata(tool: Tool, exe: str) -> str | None:
+    """Cio' che il programma dice di se' (Tool.version), ricordato nella cartella cache di TCV finche' il programma
+    non cambia (_firma_programma) e per non piu' di VERSIONE_ORE. Gli strumenti che passano da un lanciatore che non
+    cambia quando cambia il programma vero (cargo di rustup, dotnet) la chiedono ogni volta."""
+    firma = _firma_programma(exe) if tool.versione_ricordabile and not tool.builtin else None
+    if firma is None:
+        return tool.version(exe)
+    chiave = f"{tool.name}|{os.path.normcase(exe)}"
+    with _VERSIONI_LUCCHETTO:
+        try:
+            ricordate = json.loads(_file_versioni().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            ricordate = {}
+        voce = ricordate.get(chiave) if isinstance(ricordate, dict) else None
+        if (isinstance(voce, dict) and voce.get("firma") == firma
+                and 0 <= time.time() - float(voce.get("quando") or 0) < VERSIONE_ORE * 3600):
+            return voce.get("versione")
+    detto = tool.version(exe)
+    if detto is None:
+        return None  # forse il programma non ha risposto (occupato, tempo scaduto): si richiede la prossima volta
+    with _VERSIONI_LUCCHETTO:
+        try:
+            ricordate = json.loads(_file_versioni().read_text(encoding="utf-8"))
+            ricordate = ricordate if isinstance(ricordate, dict) else {}
+        except (OSError, ValueError):
+            ricordate = {}
+        ricordate[chiave] = {"firma": firma, "versione": detto, "quando": time.time()}
+        try:
+            _file_versioni().parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=_file_versioni().parent, prefix=".tcv-versioni-", suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(ricordate, fh)
+            os.replace(tmp, _file_versioni())
+        except OSError:
+            pass  # e' solo un risparmio di tempo: la prossima volta la si richiede
+    return detto
 
 
 class _Descrizione:
@@ -69,6 +155,12 @@ class Tool(ABC):
     needs: tuple[str, ...] = ()
     # `tcv setup` completes the tool (see da_completare) even without --only: what is missing removes checks.
     completa_sempre: bool = False
+    # Ha senso solo su tutto il progetto (tipi, codice morto, doppioni, la guida del programma): nelle scansioni
+    # parziali (--files, --changed, --staged) non gira, salvo che sia chiesto per nome (--only).
+    solo_progetto_intero: bool = False
+    # La versione detta dal programma si puo' ricordare fra una scansione e l'altra (versione_ricordata): no per i
+    # lanciatori che restano uguali quando cambia il programma vero (cargo di rustup, dotnet).
+    versione_ricordabile: bool = True
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -151,6 +243,10 @@ class Tool(ABC):
             if ctx.changed is not None and reason and "cambiat" not in reason and "changed" not in reason:
                 reason += tr(" tra i file cambiati")
             return ToolRun(self.name, ToolState.SKIPPED, reason)
+        if ctx.changed is not None and self.solo_progetto_intero and self.name not in (cfg.richiesti or ()):
+            return ToolRun(self.name, ToolState.SKIPPED,
+                           tr("ha senso solo su tutto il progetto: nelle scansioni parziali gira solo se chiesto per "
+                              "nome (--only {nome})", nome=self.name))
         state, detail = self.availability()
         if state is not ToolState.OK:
             return ToolRun(self.name, state, detail)
@@ -158,7 +254,8 @@ class Tool(ABC):
         if exe is None:
             return ToolRun(self.name, ToolState.MISSING, self.install_hint())
         start = time.monotonic()
-        detto = self.version(exe)
+        # con la cache spenta (--no-cache, TCV_CACHE=0) si richiede anche la versione
+        detto = versione_ricordata(self, exe) if cache is not None else self.version(exe)
         version = self.versione_corta(detto)
         key = None
         if cache is not None and self.cacheable:

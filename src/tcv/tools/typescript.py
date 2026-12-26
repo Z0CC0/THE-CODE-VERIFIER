@@ -63,6 +63,7 @@ def _vuole_installare(root: Path) -> bool:
 
 class Tsc(Tool):
     name = "tsc"
+    solo_progetto_intero = True
     description = N_("TypeScript: il controllo dei tipi del compilatore con il tsconfig.json del progetto")
     executables = ("tsc",)
     license = "Apache-2.0"

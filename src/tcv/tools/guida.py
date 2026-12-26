@@ -568,6 +568,7 @@ def ufficiale_di_the_command(root: Path, nome: str, timeout: int) -> tuple[list[
 # ------------------------------------------------------------------ tool
 class Guida(Tool):
     name = "guida"
+    solo_progetto_intero = True
     description = (N_("Interno: il programma rispetta il sistema dei comandi (AGENTS.md, lanciatori, commands, "
                    "describe, stato, errori)?"))
     builtin = True

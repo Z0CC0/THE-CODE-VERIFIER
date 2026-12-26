@@ -20,6 +20,7 @@ from tcv.lingua import N_, tr
 
 class Pysa(Tool):
     name = "pysa"
+    solo_progetto_intero = True
     description = N_("Taint analysis Python tra funzioni e file (sperimentale, richiede .pyre_configuration)")
     executables = ("pyre",)
     install = {"any": N_("pip install pyre-check (su Windows solo tramite WSL)")}

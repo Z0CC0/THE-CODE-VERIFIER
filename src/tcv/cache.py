@@ -4,8 +4,12 @@ On by default (off with `--no-cache`, `[cache] enabled = false` or `TCV_CACHE=0`
 marked `cacheable` use it: local and deterministic, no rule feeds or
 vulnerability databases that update on their own.
 
-The key covers the content of every analysed file, the tool and its version,
-the settings that change its output and the version of THE CODE VERIFIER.
+The key covers the content of every analysed file (in a partial scan the
+content of the given files, size and modification time of the others), the
+tool and its version, the settings that change its output and the version of
+THE CODE VERIFIER. The files TCV itself writes into the project (history,
+verdicts, events: context.di_stato) are not part of it, so a scan does not
+change the key of the next one.
 The cache lives outside the project, so a scan never writes into the code it
 analyses, and a cached result never leaves the computer.
 """
@@ -38,8 +42,11 @@ def default_cache_dir() -> Path:
     return luoghi.cache()
 
 
-def project_fingerprint(ctx: ProjectContext, extra: dict | None = None) -> str:
-    """Hash of the analysed files (names and content) plus the project settings."""
+def project_fingerprint(ctx: ProjectContext, extra: dict | None = None, contenuto: set[str] | None = None) -> str:
+    """Hash of the analysed files (names and content) plus the project settings.
+
+    `contenuto`: only these files are read; for the others size and modification time are enough (a partial scan,
+    where reading the whole project would cost more than the scan itself: any edit changes the modification time)."""
     digest = hashlib.sha256()
     digest.update(json.dumps(extra or {}, sort_keys=True, default=str).encode())
     for rel in ctx.files:
@@ -50,7 +57,7 @@ def project_fingerprint(ctx: ProjectContext, extra: dict | None = None) -> str:
             continue
         digest.update(b"F\0" + rel.encode("utf-8", "surrogateescape") + b"\0")
         digest.update(f"{info.st_size}\0".encode())
-        if info.st_size > MAX_HASHED_FILE:
+        if info.st_size > MAX_HASHED_FILE or (contenuto is not None and rel not in contenuto):
             digest.update(f"{info.st_mtime_ns}\0".encode())
             continue
         try:
@@ -81,8 +88,10 @@ class ResultCache:
         settings = {"exclude": cfg.exclude, "suppress": len(cfg.suppressions)}
         if ctx.changed is not None:
             # Scansione parziale (--files, --changed, --staged): molti strumenti leggono solo ctx.scan_files, e i
-            # loro risultati non valgono per la scansione completa ne' per un altro elenco di file.
+            # loro risultati non valgono per la scansione completa ne' per un altro elenco di file. Si legge il
+            # contenuto dei soli file dati: degli altri bastano dimensione e data di modifica.
             settings["parziale"] = sorted(ctx.changed)
+            return cls(directory, cfg.cache_ttl_hours, project_fingerprint(ctx, settings, set(ctx.changed)))
         return cls(directory, cfg.cache_ttl_hours, project_fingerprint(ctx, settings))
 
     def key(self, tool: str, version: str | None, exe: str, options: dict) -> str:

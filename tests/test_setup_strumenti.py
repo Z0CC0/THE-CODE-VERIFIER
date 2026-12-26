@@ -177,7 +177,7 @@ def test_le_versioni_nuove_di_pip_e_npm_si_vedono_e_si_installano(monkeypatch, c
 
     fatti = []
     monkeypatch.setattr(setup, "execute", lambda passi, **k: fatti.extend(passi) or {p.tool: "installato" for p in passi})
-    monkeypatch.setattr(download, "aggiornamenti", lambda: {})
+    monkeypatch.setattr(download, "aggiornamenti", dict)
     assert main(["setup", "--aggiorna", "--yes"]) == 0
     assert [(p.tool, p.manager) for p in fatti] == [("checkov", setup.PIP_APARTE), ("eslint", setup.NPM_APARTE)]
     assert "checkov 3.4.15 -> 3.4.17" in capsys.readouterr().out
@@ -254,7 +254,7 @@ class _StrumentoFinto:
 
 def _sistema_finto(monkeypatch, chiesto: list[str], fatti: list[str]):
     from tcv import download, setup
-    markdown = lambda ctx: any(f.endswith(".md") for f in ctx.files)  # noqa: E731
+    markdown = lambda ctx: any(f.endswith(".md") for f in ctx.files)
     finti = [_StrumentoFinto("bandit", lambda ctx: ctx.has_language("python")),
              _StrumentoFinto("gitleaks", lambda ctx: True, installato=True),
              _StrumentoFinto("lychee", markdown),

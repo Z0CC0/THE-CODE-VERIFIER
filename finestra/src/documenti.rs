@@ -1,7 +1,7 @@
 // I REPORT DA APRIRE con un clic: il PDF, il testo (TXT), la pagina HTML e la cartella di un progetto, e il
 // riepilogo di tutti i progetti. Dove stanno lo dice tcv (`report.read`); se il PDF o il TXT mancano (una
 // verifica fatta con una versione vecchia) li scrive tcv (`report.write`), se manca il riepilogo lo scrive
-// `progetti.cruscotto`, e solo dopo si aprono. Aprire un file e' per una persona davanti allo schermo, non
+// `projects.dashboard`, e solo dopo si aprono. Aprire un file e' per una persona davanti allo schermo, non
 // e' un comando: lo fa il sistema (explorer su Windows, open sul Mac, xdg-open su Linux).
 use std::path::{Path, PathBuf};
 
@@ -76,7 +76,7 @@ pub fn riepilogo(formato: &str) -> PathBuf {
         .unwrap_or_else(|| guarda::cartella_progetti().join(format!("riepilogo.{formato}")))
 }
 
-/// Apre il riepilogo di tutti i progetti: pdf, txt o cartella. Se manca, prima `progetti.cruscotto`.
+/// Apre il riepilogo di tutti i progetti: pdf, txt o cartella. Se manca, prima `projects.dashboard`.
 pub fn apri_riepilogo(ui: &Principale, formato: &str) {
     let formato = formato.to_string();
     let dove = cartella_progetti();

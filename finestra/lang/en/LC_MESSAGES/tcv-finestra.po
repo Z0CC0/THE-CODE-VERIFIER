@@ -262,8 +262,8 @@ msgstr "The full report of the last check: PDF to read or print, plain text, HTM
 msgid "Il report completo dell'ultimo controllo, da leggere o stampare"
 msgstr "The full report of the last check, to read or print"
 
-msgid "Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdetti.elimina)."
-msgstr "The finding goes back to review. This cannot be undone: the written reason is lost (verdetti.elimina)."
+msgid "Il risultato torna da rivedere. Non si può annullare: il motivo scritto si perde (verdicts.delete)."
+msgstr "The finding goes back to review. This cannot be undone: the written reason is lost (verdicts.delete)."
 
 msgid "Impostazioni: la lingua, la vista esperta e i progetti seguiti"
 msgstr "Settings: the language, the expert view and the followed projects"

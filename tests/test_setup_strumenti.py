@@ -223,6 +223,8 @@ def test_le_impronte_mancanti_si_registrano_senza_riscaricare(monkeypatch, capsy
     scritto = json.loads((radice / download.MANIFEST).read_text(encoding="utf-8"))
     assert scritto["osv-scanner"]["impronta_eseguibile_da"] == "release"
     assert scritto["gitleaks"]["impronta_eseguibile_da"] == "file"
+    # il manifest riscritto tiene i percorsi relativi alla cartella degli strumenti (1.1.3, cartella dei dati spostabile)
+    assert scritto["osv-scanner"]["percorso"] == "osv-scanner/osv-scanner_windows_amd64.exe"
     assert download.verifica_integrita() == {"osv-scanner": "integro", "gitleaks": "integro",
                                              "hadolint": "senza impronta"}  # install() e' finto
     testo = capsys.readouterr().out

@@ -3,6 +3,9 @@
 Una copia che poi diverge porta difetti: si corregge un punto e non l'altro. Si segnalano
 solo i blocchi lunghi (almeno 100 token); quelli nei collaudi e nel codice generato non
 contano. Gravita' low dalle 40 righe in su, info sotto.
+
+Solo il codice: testi e dati (csv, txt, Markdown, licenze, traduzioni) non si leggono, perche' due righe
+uguali in un file di dati non sono una correzione da fare due volte.
 """
 
 from __future__ import annotations
@@ -18,6 +21,12 @@ from tcv.tools.base import Tool, ToolFailure
 from tcv.lingua import M_, N_, tr
 
 MIN_TOKEN = 100
+# Formati di jscpd che non sono codice: testi e dati. Non si leggono (FUORI) e, se jscpd li riconosce da un'altra
+# estensione, i loro doppioni si scartano (NON_CODICE).
+NON_CODICE = {"csv", "txt", "markdown", "asciidoc", "rest", "textile", "wiki", "latex", "log", "arff", "gettext",
+              "diff"}
+FUORI = ("csv", "tsv", "txt", "md", "markdown", "rst", "adoc", "asciidoc", "textile", "tex", "log", "arff", "po",
+         "pot", "diff", "patch")
 
 
 def parse_jscpd(testo: str, ctx: ProjectContext) -> list[Finding]:
@@ -27,6 +36,8 @@ def parse_jscpd(testo: str, ctx: ProjectContext) -> list[Finding]:
         raise ToolFailure(tr("report non JSON: {errore}", errore=exc)) from exc
     out = []
     for d in dati.get("duplicates") or []:
+        if str(d.get("format") or "").lower() in NON_CODICE:
+            continue
         a, b = d.get("firstFile") or {}, d.get("secondFile") or {}
         righe = int(d.get("lines") or 0)
         pa, pb = ctx.rel(str(ctx.root / str(a.get("name", "")))), ctx.rel(str(ctx.root / str(b.get("name", ""))))
@@ -54,7 +65,8 @@ class Jscpd(Tool):
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         escludi = sorted({*DEFAULT_EXCLUDED_DIRS, "dist", "build", "tcv-report", "coverage",
                           *(e.rstrip("/") for e in cfg.exclude)})
-        ignora = ",".join(f"**/{e}/**" for e in escludi) + ",**/*.min.js,**/*.lock,**/*-lock.*,**/*.svg,**/*.json"
+        ignora = ",".join([*(f"**/{e}/**" for e in escludi), "**/*.min.js", "**/*.lock", "**/*-lock.*", "**/*.svg",
+                           "**/*.json", *(f"**/*.{x}" for x in FUORI)])
         uscita = workdir / "jscpd"
         res = run([exe, "--silent", "--reporters", "json", "--output", str(uscita), "--min-tokens", str(MIN_TOKEN),
                    "--ignore", ignora, "."], cwd=ctx.root, timeout=cfg.timeout)

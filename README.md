@@ -360,7 +360,7 @@ Per dare il lavoro a Claude Code (o a un'altra chat) senza scrivere il prompt a 
 ```
 tcv prompt.list                                         # le richieste, in quattro gruppi, con i loro campi
 tcv prompt.build activity=fix                           # sistemare i problemi del progetto in --data
-tcv prompt.build activity=fix project=THE-QUANT scope=security count=5 mode=proceed after=commit
+tcv prompt.build activity=fix project=my-app scope=security count=5 mode=proceed after=commit
 tcv prompt.build activity=fix_one findings=9e6e6d85     # un problema preciso
 tcv prompt.build activity=question question="cosa devo sistemare prima del rilascio?"
 ```
@@ -453,7 +453,7 @@ tcv progetti aggiungi C:\progetti\bot          # una cartella
 tcv progetti aggiungi github:proprietario/nome  # un repository GitHub (clonato da TCV)
 tcv progetti aggiungi C:\progetti\bot --nome BOT   # con un nome scelto (default: quello della cartella o del repository)
 tcv progetti verifica --apri                    # verifica tutti e apre il cruscotto
-tcv progetti verifica THE-QUANT                 # solo uno
+tcv progetti verifica my-app                    # solo uno
 tcv progetti verifica --tutto                   # anche quelli invariati
 tcv progetti elenco                             # dal piu' a rischio
 ```
@@ -462,7 +462,7 @@ L'elenco e' di TCV, non di un progetto: sta in `%USERPROFILE%\.the-code-verifier
 
 **Il cruscotto** (`cruscotto.html`, un file solo, senza librerie ne' indirizzi esterni): in alto i numeri d'insieme e **cosa e' cambiato da ieri** (problemi di sicurezza comparsi e risolti, punteggi saliti o scesi, rispetto allo stato salvato l'ultimo giorno prima di oggi); poi l'**andamento di tutti i progetti** in un grafico (una linea per progetto e la media, con i valori al passaggio del mouse e la tabella dei numeri), le **famiglie** con il punteggio d'insieme, la tabella dei progetti con **ricerca, filtri** (famiglia, solo con problemi gravi, solo con novita' da ieri, solo con verifiche non riuscite) e **ordinamento** cliccando le colonne, e per ogni progetto il grafico di sicurezza e probabili difetti nel tempo. Chiaro o scuro come il sistema.
 
-**Famiglie**: i progetti con lo stesso inizio del nome stanno insieme (ATLAS, ATLAS-code, ATLAS-max -> ATLAS; THE-CORD e THE-CORD-LITE -> THE-CORD; un inizio fatto solo di articoli, come THE in THE-QUANT e THE-PC, non conta). La sicurezza d'insieme e' la media dei progetti verificati, con accanto il piu' debole. Per sceglierla a mano: `tcv progetti cambia THE-QUANT --famiglia QUANT` (`-` nessuna, `auto` di nuovo dal nome); `tcv progetti famiglie` le elenca.
+**Famiglie**: i progetti con lo stesso inizio del nome stanno insieme (shop, shop-web, shop-app -> shop; un inizio fatto solo di articoli, come THE in THE-SHOP e THE-BLOG, non conta). La sicurezza d'insieme e' la media dei progetti verificati, con accanto il piu' debole. Per sceglierla a mano: `tcv progetti cambia my-app --famiglia apps` (`-` nessuna, `auto` di nuovo dal nome); `tcv progetti famiglie` le elenca.
 
 ```
 tcv progetti notte                       # il giro di ogni notte, a mano
@@ -471,8 +471,8 @@ tcv progetti pianifica --prova           # mostra il comando schtasks che lancer
 tcv progetti pianifica --togli           # toglie l'attivita'
 tcv progetti settimanale                 # scrive adesso il rapporto della settimana
 tcv progetti rapporti                    # i rapporti pronti da inoltrare alle chat dei progetti
-tcv progetti cambia THE-QUANT --chat "THE QUANT WINDOWS"
-tcv progetti cambia THE-QUANT --nome QUANT   # il nome da mostrare
+tcv progetti cambia my-app --chat "My App"
+tcv progetti cambia my-app --nome App      # il nome da mostrare
 tcv notifiche telegram --chat 123456789  # chiede il token del bot senza mostrarlo
 tcv notifiche telegram --chat 123456789 --token <token>   # senza domanda (il token resta nella cronologia del terminale)
 tcv notifiche prova | spegni | accendi | togli
@@ -482,7 +482,7 @@ tcv notifiche prova | spegni | accendi | togli
 
 Dopo ogni verifica dei progetti (notturna o a mano) TCV salva lo stato del giorno (`progetti\storico\AAAA-MM-GG.json`, tenuto 400 giorni), riscrive il cruscotto e:
 
-- **rapporti per le chat dei progetti**: per ogni progetto con novita' (problemi nuovi o risolti, punteggi cambiati) scrive `progetti\rapporti\<progetto>.md`, con solo cio' che riguarda quel progetto, pronto da inoltrare alla sua chat (per esempio «THE QUANT WINDOWS»: `--chat` di `tcv progetti cambia`, se no il nome del progetto). `tcv progetti rapporti` li elenca dal piu' recente.
+- **rapporti per le chat dei progetti**: per ogni progetto con novita' (problemi nuovi o risolti, punteggi cambiati) scrive `progetti\rapporti\<progetto>.md`, con solo cio' che riguarda quel progetto, pronto da inoltrare alla sua chat (per esempio «My App»: `--chat` di `tcv progetti cambia`, se no il nome del progetto). `tcv progetti rapporti` li elenca dal piu' recente.
 - **rapporto settimanale**: all'inizio di ogni settimana `progetti\settimanali\AAAA-Www.md` e `.html`, con cosa e' cambiato in sette giorni, famiglia per famiglia e progetto per progetto.
 - **notifica su Telegram**, solo se configurata: un messaggio quando compare un problema di sicurezza **critical o high nuovo** (la prima volta registra quelli che ci sono, senza mandare niente). Token del bot e chat stanno in `notifiche.json` nella cartella di TCV (`%USERPROFILE%\.the-code-verifier`), mai nei progetti, nei report o nei log, e il token non si mostra mai. Se Telegram non risponde, il messaggio si riprova alla verifica dopo. E' l'unica cosa del giro che contatta un servizio esterno, e solo se la si configura.
 

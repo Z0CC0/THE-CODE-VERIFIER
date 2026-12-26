@@ -361,7 +361,7 @@ To hand the work to Claude Code (or to another chat) without writing the prompt 
 ```
 tcv prompt.list                                         # the requests, in four groups, with their fields
 tcv prompt.build activity=fix                           # fix the problems of the project in --data
-tcv prompt.build activity=fix project=THE-QUANT scope=security count=5 mode=proceed after=commit
+tcv prompt.build activity=fix project=my-app scope=security count=5 mode=proceed after=commit
 tcv prompt.build activity=fix_one findings=9e6e6d85     # one specific problem
 tcv prompt.build activity=question question="what should I fix before the release?"
 ```
@@ -454,7 +454,7 @@ tcv progetti aggiungi C:\projects\bot          # a folder
 tcv progetti aggiungi github:owner/name         # a GitHub repository (cloned by TCV)
 tcv progetti aggiungi C:\projects\bot --nome BOT   # with a chosen name (default: the folder's or the repository's)
 tcv progetti verifica --apri                    # verifies all of them and opens the dashboard
-tcv progetti verifica THE-QUANT                 # only one
+tcv progetti verifica my-app                    # only one
 tcv progetti verifica --tutto                   # unchanged ones too
 tcv progetti elenco                             # riskiest first
 ```
@@ -463,7 +463,7 @@ The list belongs to TCV, not to a project: it lives in `%USERPROFILE%\.the-code-
 
 **The dashboard** (`cruscotto.html`, a single file, with no external libraries or addresses): at the top the overall numbers and **what changed since yesterday** (security problems that appeared and were resolved, scores up or down, compared with the state saved on the last day before today); then the **trend of all projects** in a chart (one line per project and the average, with values on hover and the table of numbers), the **families** with the overall score, the projects table with **search, filters** (family, only with severe problems, only with news since yesterday, only with failed verifications) and **sorting** by clicking the columns, and for each project the chart of security and probable defects over time. Light or dark like the system.
 
-**Families**: projects whose names start the same way stay together (ATLAS, ATLAS-code, ATLAS-max -> ATLAS; THE-CORD and THE-CORD-LITE -> THE-CORD; a start made only of articles, like THE in THE-QUANT and THE-PC, does not count). The overall security is the average of the verified projects, with the weakest next to it. To choose it by hand: `tcv progetti cambia THE-QUANT --famiglia QUANT` (`-` none, `auto` from the name again); `tcv progetti famiglie` lists them.
+**Families**: projects whose names start the same way stay together (shop, shop-web, shop-app -> shop; a start made only of articles, like THE in THE-SHOP and THE-BLOG, does not count). The overall security is the average of the verified projects, with the weakest next to it. To choose it by hand: `tcv progetti cambia my-app --famiglia apps` (`-` none, `auto` from the name again); `tcv progetti famiglie` lists them.
 
 ```
 tcv progetti notte                       # the nightly round, by hand
@@ -472,8 +472,8 @@ tcv progetti pianifica --prova           # shows the schtasks command it would r
 tcv progetti pianifica --togli           # removes the task
 tcv progetti settimanale                 # writes the weekly report now
 tcv progetti rapporti                    # the reports ready to forward to the projects' chats
-tcv progetti cambia THE-QUANT --chat "THE QUANT WINDOWS"
-tcv progetti cambia THE-QUANT --nome QUANT   # the name to show
+tcv progetti cambia my-app --chat "My App"
+tcv progetti cambia my-app --nome App      # the name to show
 tcv notifiche telegram --chat 123456789  # asks for the bot token without showing it
 tcv notifiche telegram --chat 123456789 --token <token>   # without asking (the token stays in the terminal history)
 tcv notifiche prova | spegni | accendi | togli
@@ -483,7 +483,7 @@ tcv notifiche prova | spegni | accendi | togli
 
 After every verification of the projects (nightly or by hand) TCV saves the state of the day (`progetti\storico\YYYY-MM-DD.json`, kept 400 days), rewrites the dashboard and:
 
-- **reports for the projects' chats**: for each project with news (new or resolved problems, changed scores) it writes `progetti\rapporti\<project>.md`, with only what concerns that project, ready to forward to its chat (for example «THE QUANT WINDOWS»: `--chat` of `tcv progetti cambia`, otherwise the project name). `tcv progetti rapporti` lists them, most recent first.
+- **reports for the projects' chats**: for each project with news (new or resolved problems, changed scores) it writes `progetti\rapporti\<project>.md`, with only what concerns that project, ready to forward to its chat (for example “My App”: `--chat` of `tcv progetti cambia`, otherwise the project name). `tcv progetti rapporti` lists them, most recent first.
 - **weekly report**: at the start of each week `progetti\settimanali\YYYY-Www.md` and `.html`, with what changed in seven days, family by family and project by project.
 - **Telegram notification**, only if configured: a message when a **new critical or high** security problem appears (the first time it records the existing ones, without sending anything). The bot token and chat live in `notifiche.json` in the TCV folder (`%USERPROFILE%\.the-code-verifier`), never in the projects, reports or logs, and the token is never shown. If Telegram does not answer, the message is retried at the next verification. It is the only thing in the round that contacts an external service, and only if you configure it.
 

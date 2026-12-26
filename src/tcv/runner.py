@@ -113,8 +113,11 @@ def python_script_dirs() -> list[str]:
     They are often not on PATH: virtual environment not activated, or Python
     installed on Windows without "Add Python to PATH".
     """
-    dirs = [sysconfig.get_path("scripts"),
-            sysconfig.get_path("scripts", sysconfig.get_preferred_scheme("user"))]
+    dirs = [sysconfig.get_path("scripts")]
+    try:
+        dirs.append(sysconfig.get_path("scripts", sysconfig.get_preferred_scheme("user")))
+    except (AttributeError, KeyError):  # senza cartella dell'utente (HOME assente): sysconfig non sa calcolarla
+        pass
     return [d for d in dict.fromkeys(dirs) if d and os.path.isdir(d)]
 
 

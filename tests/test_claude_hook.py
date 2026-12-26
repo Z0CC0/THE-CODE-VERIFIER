@@ -264,7 +264,7 @@ def test_il_lanciatore_come_lo_avvia_claude_code(tmp_path):
     (p / "tcv").mkdir()
     (p / "tcv" / "__init__.py").write_text("open('PRESO-IL-FINTO', 'w').write('x')\n", encoding="utf-8")
     (p / "app.py").write_text(f'chiave = "{TOKEN}"\n', encoding="utf-8")
-    h = claude_hook.gestore("post")
+    h = claude_hook.gestore("post", 60)  # tetto largo: sui runner di GitHub la prima importazione supera i 15 secondi
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"CLAUDE_PROJECT_DIR": str(p)}
     inizio = time.perf_counter()
     res = subprocess.run([h["command"], *h["args"]], input=_ingresso(p, "PostToolUse", "app.py").encode(), cwd=p,

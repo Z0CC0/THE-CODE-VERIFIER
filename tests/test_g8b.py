@@ -6,6 +6,7 @@ sono finti (si controlla il comando che verrebbe lanciato e si da' l'uscita che 
 
 import io
 import json
+import os
 import plistlib
 import re
 import struct
@@ -410,8 +411,8 @@ def test_trufflehog_parse_solo_verificati_e_mai_il_valore(tmp_path):
     from tcv.tools.trufflehog import parse
     ctx = build_context(tmp_path)
     testo = "\n".join([
-        _riga_th(True, Filesystem={"file": "conf\\app.py", "line": 3}),
-        _riga_th(True, Filesystem={"file": "conf\\app.py", "line": 3}),        # stesso segreto: una volta
+        _riga_th(True, Filesystem={"file": f"conf{os.sep}app.py", "line": 3}),
+        _riga_th(True, Filesystem={"file": f"conf{os.sep}app.py", "line": 3}),  # stesso segreto: una volta
         _riga_th(False, Filesystem={"file": "altro.py", "line": 1}),           # non verificato: fuori
         _riga_th(True, Git={"file": "vecchio.env", "line": 2, "commit": "65543222d968cdbc"}),
         '{"level":"info-0","msg":"finished scanning"}', "non json"])

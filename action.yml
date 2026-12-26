@@ -82,12 +82,19 @@ runs:
           python -m pip install --quiet $(echo "$EXTRA" | tr ',' ' ')
         fi
 
+    # hashFiles legge solo dentro la cartella del repository: l'azione, usata da un altro repository, sta fuori
+    - name: Impronta del catalogo degli strumenti
+      id: catalogo
+      if: inputs.setup != ''
+      shell: bash
+      run: echo "impronta=$(python -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()[:16])' "$GITHUB_ACTION_PATH/src/tcv/download.py")" >> "$GITHUB_OUTPUT"
+
     - name: Cache degli strumenti
       if: inputs.setup != ''
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/tcv-strumenti
-        key: tcv-strumenti-${{ runner.os }}-${{ hashFiles(format('{0}/src/tcv/download.py', github.action_path)) }}-${{ inputs.setup }}
+        key: tcv-strumenti-${{ runner.os }}-${{ steps.catalogo.outputs.impronta }}-${{ inputs.setup }}
 
     - name: Strumenti scaricati da TCV
       if: inputs.setup != ''
@@ -160,11 +167,14 @@ runs:
         print(f"active={d['summary']['active']}")
         EOF
         echo "report-dir=$out" >> "$GITHUB_OUTPUT"
+        # quali file ci sono, per i passi dopo (hashFiles non legge fuori dalla cartella del repository)
+        [ -f "$out/report.md" ] && echo "md=true" >> "$GITHUB_OUTPUT"
+        [ -f "$out/report.sarif" ] && echo "sarif=true" >> "$GITHUB_OUTPUT"
         if [ -f "$out/report.md" ]; then cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
         if [ "$code" -gt 1 ]; then exit "$code"; fi
 
     - name: Commento sulla pull request
-      if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && hashFiles(format('{0}/tcv-report/report.md', runner.temp)) != ''
+      if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.md == 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -185,7 +195,7 @@ runs:
         fi
 
     - name: Risultati nella scheda Security
-      if: inputs.sarif == 'true' && hashFiles(format('{0}/tcv-report/report.sarif', runner.temp)) != ''
+      if: inputs.sarif == 'true' && steps.scan.outputs.sarif == 'true'
       continue-on-error: true   # repository privato senza Code Security: il report resta nel riepilogo e nell'artifact
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:

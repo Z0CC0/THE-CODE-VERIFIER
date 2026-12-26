@@ -358,6 +358,7 @@ def test_skill_installata_vecchia_avvisata_da_dottore_e_verifica(tmp_path, monke
 def come_windows(monkeypatch):
     from tcv import cli
     monkeypatch.setattr(cli.sys, "platform", "win32")
+    monkeypatch.setattr(cli, "_codifiche_per_powershell", lambda: (None, None))  # msvcrt c'e' solo su Windows vero
     return cli
 
 

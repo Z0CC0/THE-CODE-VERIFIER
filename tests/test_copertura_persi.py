@@ -60,7 +60,7 @@ def test_bandit_errori_di_lettura_vanno_fra_le_lacune(tmp_path):
     """bandit mette i file che non legge in `errors`, che TCV prima ignorava."""
     from tcv.tools.bandit import parse
     ctx = build_context(tmp_path)
-    dati = {"results": [], "errors": [{"filename": ".\\nuovo.py", "reason": "syntax error while parsing AST from file"},
+    dati = {"results": [], "errors": [{"filename": f".{os.sep}nuovo.py", "reason": "syntax error while parsing AST from file"},
                                       {"filename": "./altro.py", "reason": "Exception while scanning file"}]}
     assert parse(json.dumps(dati), ctx) == []
     assert ctx.non_letti_di("bandit") == {"nuovo.py": (NON_LETTO_SINTASSI, ""),
@@ -325,12 +325,13 @@ def test_strumento_chiesto_senza_niente_da_controllare_non_e_una_lacuna(tmp_path
 # ---------------------------------------------------------------- 23: limiti dello strumento dei segreti
 
 def test_segreti_file_grandi_e_righe_lunghe_contati(tmp_path):
-    (tmp_path / "grande.py").write_text(f'TOKEN = "{TOKEN}"\n' + "# riempitivo\n" * 90000, encoding="utf-8")
+    (tmp_path / "grande.py").write_text(f'TOKEN = "{TOKEN}"\n' + "# riempitivo\n" * 90000, encoding="utf-8",
+                                       newline="\n")  # stessa dimensione su ogni sistema
     (tmp_path / "minificato.js").write_text("var a=1;" * 400 + f'var t="{TOKEN}";\n', encoding="utf-8")
     r = scan(tmp_path, only=["secrets"], cache=False)
     dettaglio = _run(r, "secrets").detail
     assert "file oltre 1 MB non letti: 1" in dettaglio and "righe oltre 2000 caratteri: 1" in dettaglio
-    assert "grande.py (1.3 MB)" in _gap(r, "secrets", "dimensione")
+    assert "grande.py (1.2 MB)" in _gap(r, "secrets", "dimensione")
     assert "minificato.js (righe lunghe: 1)" in _gap(r, "secrets", "2000")
 
 

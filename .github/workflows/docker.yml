@@ -44,7 +44,8 @@ jobs:
           python3 - <<'EOF'
           import json
           rows = {r["name"]: r["state"] for r in json.load(open("tools.json"))}
-          missing = sorted(n for n, s in rows.items() if s != "ok" and n not in ("pysa",))
+          # pysa: solo su richiesta; trivy-immagini legge le immagini da Docker, che dentro l'immagine non gira
+          missing = sorted(n for n, s in rows.items() if s != "ok" and n not in ("pysa", "trivy-immagini"))
           print(json.dumps(rows, indent=1))
           assert not missing, f"mancano nell'immagine: {missing}"
           EOF

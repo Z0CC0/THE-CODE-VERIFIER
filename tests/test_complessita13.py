@@ -18,6 +18,7 @@ import dataclasses
 import hashlib
 import json
 import re
+import sys
 import textwrap
 import zlib
 from collections import Counter
@@ -1606,7 +1607,8 @@ def test_g2_proponi_ai_ogni_ramo(tmp_path, monkeypatch):
     esito = _G2_A.proponi(tmp_path, scelti, [{"path": "a.py", "id": "x"}], modello="m", client=object(), tentativi=3)
     _g2_fisso((esito.proposte, esito.scartate, esito.note, esito.uso.lotti, esito.uso.token_in, esito.uso.token_out),
               "57d72ec0ca91be1294e70cb865d07c57d7ceebdf")
-    _g2_fisso(chiamate, "c4c871130d82473943c6785b28d2f559919722c9")
+    # le richieste partono in parallelo: l'ordine dipende dai thread, l'insieme no
+    _g2_fisso(sorted(chiamate, key=repr), "e10784eeb3af51da08532ba82560926687d9e08f")
 
 
 def test_g2_proponi_ai_casi_di_uscita(tmp_path, monkeypatch):
@@ -1846,7 +1848,8 @@ def test_g3_log_valori_e_analizza():
     from tcv.tools import log
     albero = ast.parse(_G3_LOG)
     chiamate = [n for n in ast.walk(albero) if isinstance(n, ast.Call)]
-    valori = [[ast.dump(v) for v in log._valori_py(c)] for c in chiamate]
+    come_312 = {"show_empty": True} if sys.version_info >= (3, 13) else {}  # 3.13 omette i campi vuoti
+    valori = [[ast.dump(v, **come_312) for v in log._valori_py(c)] for c in chiamate]
     assert _g3_impronta(valori) == "7e4b9ab4745428c1"
     assert _g3_impronta(_g3_risultati(log.analizza_py("a.py", albero))) == "ef82cc6331113c42"
 

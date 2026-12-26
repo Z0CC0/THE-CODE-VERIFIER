@@ -87,6 +87,7 @@ def test_capa_result_is_remembered_per_file(tmp_path, monkeypatch):
 
 def test_integrity_and_updates(monkeypatch, tmp_path):
     from tests.test_download import FintoGitHub, _zip
+    monkeypatch.setattr(download, "system", lambda: ("windows", "x64"))
     FintoGitHub(monkeypatch, "gitleaks", "gitleaks_9.9.9_windows_x64.zip", _zip({"gitleaks.exe": b"MZ"}))
     info = download.install("gitleaks")
     assert len(info["impronta_eseguibile"]) == 64

@@ -337,3 +337,37 @@ def test_skill_installata_vecchia_avvisata_da_dottore_e_verifica(tmp_path, monke
     # al suo posto un'altra skill: non e' affar nostro
     dest.write_text("---\nname: altra\n---\n", encoding="utf-8")
     assert claude.stato_installata()[0] == "altra" and claude.avviso_skill() is None
+
+
+# ------------------------------------------------------------------ 36. PowerShell 5.1: "C:\percorso\" --opzioni
+@pytest.fixture
+def come_windows(monkeypatch):
+    from tcv import cli
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+    return cli
+
+
+def test_argomento_spezzato_come_lo_scrive_powershell_5(come_windows):
+    ripara = come_windows._argomenti_di_powershell
+    # l'argv esatto che arriva a Python da `tcv scan "C:\progetto prova\" --only secrets --no-cache` in PowerShell 5.1
+    assert ripara(["scan", 'C:\\progetto prova" --only secrets --no-cache']) == \
+        ["scan", "C:\\progetto prova\\", "--only", "secrets", "--no-cache"]
+    assert ripara(["scan", 'C:\\progetto prova"']) == ["scan", "C:\\progetto prova\\"]
+    assert ripara(["scan", 'C:"']) == ["scan", "C:\\"]  # la radice di un disco, non la cartella corrente di C:
+    # niente da toccare: JSON, virgolette in mezzo a un valore, argomenti normali
+    for giusto in (['exec', 'x', '--params', '{"a": "b c"}'], ['testo=ciao"mondo'], ['scan', 'C:\\a b\\', '--json'],
+                   ['testo=lui disse "ciao" a tutti']):
+        assert ripara(giusto) == giusto
+
+
+def test_argomento_di_powershell_dalla_riga_di_comando(come_windows, tmp_path, capsys):
+    cartella = tmp_path / "progetto prova"
+    cartella.mkdir()
+    assert come_windows.main(["config", f'{cartella}" --json']) == 0
+    assert json.loads(capsys.readouterr().out)["file"] is None  # --json arrivato come opzione, la cartella giusta
+
+
+def test_argomenti_intatti_fuori_da_windows(monkeypatch):
+    from tcv import cli
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    assert cli._argomenti_di_powershell(['a" -b']) == ['a" -b']

@@ -3,7 +3,7 @@ e i file senza estensione che dai primi byte sono programmi).
 
 Legge le intestazioni con `tcv.binari` (niente si esegue) e segnala:
 - binario-protezioni: ASLR o DEP/NX spenti, PIE spento in un eseguibile Mach-O (medium); CFG, RELRO o PIE
-  mancanti (low/info);
+  mancanti (low/info); CFG non si chiede agli assembly .NET con solo codice intermedio, dove non si applica;
 - binario-non-firmato: un .exe o un eseguibile Mach-O senza firma digitale (non si puo' verificare chi
   l'ha fatto); firmato solo ad-hoc su macOS (info);
 - binario-percorso-scrivibile: un Mach-O che cerca librerie (LC_RPATH, LC_LOAD_DYLIB) in cartelle che
@@ -101,7 +101,9 @@ def _chi(b: Binario, dentro: str) -> str:
 
 
 def _protezioni(rel: str, b: Binario, chi: str, dati: bytes) -> list[Finding]:
-    spente = [n for n, attiva in b.protezioni.items() if not attiva]
+    # CFG protegge le chiamate indirette del codice macchina: un assembly .NET con solo codice intermedio non ne ha
+    # (lo compila il runtime, e il compilatore C# non chiede CFG), quindi li' non si applica.
+    spente = [n for n, attiva in b.protezioni.items() if not attiva and not (n == "CFG" and b.solo_il)]
     if not spente:
         return []
     gravi = [n for n in spente if n in ("ASLR", "DEP", "NX") or (n == "PIE" and b.formato == "macho")]

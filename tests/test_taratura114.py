@@ -181,3 +181,27 @@ def test_collaudi_composti_non_contano_nella_scansione(tmp_path):
         (tmp_path / rel).write_text("class A { void F() { var h = MD5.Create(); } }\n", encoding="utf-8")
     r = scan(tmp_path, only=["csharp"])
     assert sorted((f.path, f.in_test) for f in r.findings) == [("app/main.cs", False), ("atlas-test/prova.cs", True)]
+
+
+# --- 49: CFG non si chiede agli assembly .NET con solo codice intermedio -------------------------------------------
+
+def _pe_dotnet(flag_clr: int) -> bytes:
+    """Una libreria PE firmata senza CFG, con l'intestazione CLR (IMAGE_COR20_HEADER) e i flag dati."""
+    import struct
+    from tests.test_binari import pe
+    clr = struct.pack("<IHHIII", 72, 2, 5, 0, 0, flag_clr) + b"\0" * 52
+    dati = bytearray(pe({"mscoree.dll": ["_CorDllMain"]}, dll=True, cfg=False, firmato=True, extra=b"CLR!" + clr))
+    rva = dati.index(b"CLR!") + 4 - 0x200 + 0x1000          # sezione: file 0x200 -> indirizzo 0x1000
+    struct.pack_into("<II", dati, 0x58 + 112 + 8 * 14, rva, 72)  # cartella 14 dell'intestazione opzionale
+    return bytes(dati)
+
+
+def test_cfg_non_si_chiede_al_dotnet_solo_il():
+    from tcv.binari import leggi
+    from tcv.tools.binari import analizza
+    solo_il, misto = _pe_dotnet(0x1), _pe_dotnet(0x0)
+    assert (leggi(solo_il).dotnet, leggi(solo_il).solo_il) == (True, True)
+    assert (leggi(misto).dotnet, leggi(misto).solo_il) == (True, False)
+    assert analizza("lib/Gestito.dll", solo_il) == []
+    [f] = analizza("lib/Misto.dll", misto)  # C++/CLI: ha codice macchina, CFG conta
+    assert f.rule_id == "binario-protezioni" and f.message.endswith("protezioni spente: CFG")

@@ -1035,7 +1035,7 @@ def _dipendenze_controlla(ctx, p):
     try:
         r = controllo.controlla(p["pacchetto"])
     except controllo.PacchettoNonValido as e:
-        raise CommandError(tr("dependencies.check: package: given {pacchetto}, expected ecosistema:nome@versione (es. "
+        raise CommandError(tr("dependencies.check: package: given {pacchetto}, accepted: ecosistema:nome@versione (es. "
                                "npm:lodash@4.17.21): {e}",
                                pacchetto=_json(p['pacchetto']), e=e), "pacchetto") from None
     return {"text": controllo.testo(r), "data": r}

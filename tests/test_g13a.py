@@ -543,7 +543,7 @@ def test_controllo_come_comando(servizi_finti, tmp_path):
     ctx = Contesto(dati=tmp_path, stato={})
     out = c.run(ctx, {"pacchetto": "npm:buono@2.0"})
     assert out["data"]["versione"] == "2.0" and out["text"].startswith("npm:buono@2.0")
-    with pytest.raises(ErroreComando, match="expected ecosistema:nome@versione"):
+    with pytest.raises(ErroreComando, match="package: given \"buono\", accepted: ecosistema:nome@versione"):
         c.run(ctx, {"pacchetto": "buono"})
 
 

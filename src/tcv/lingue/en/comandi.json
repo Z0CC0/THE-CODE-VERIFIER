@@ -111,7 +111,7 @@
   "di Claude": "by Claude",
   "dice cosa manderebbe e quanto costerebbe, senza inviare": "says what it would send and how much it would cost, without sending",
   "dice cosa manderebbe e quanto costerebbe, senza inviare niente": "says what it would send and how much it would cost, without sending anything",
-  "dependencies.check: package: given {pacchetto}, expected ecosistema:nome@versione (es. npm:lodash@4.17.21): {e}": "dependencies.check: package: given {pacchetto}, expected ecosystem:name@version (e.g. npm:lodash@4.17.21): {e}",
+  "dependencies.check: package: given {pacchetto}, accepted: ecosistema:nome@versione (es. npm:lodash@4.17.21): {e}": "dependencies.check: package: given {pacchetto}, accepted: ecosystem:name@version (e.g. npm:lodash@4.17.21): {e}",
   "dipendenze: la soppressione decade da sola quando esce una versione corretta": "dependencies: the suppression lapses by itself when a fixed version comes out",
   "ecosistema:nome@versione, es. npm:lodash@4.17.21 o pypi:requests@2.32.3 (ecosistemi: npm, pypi, cargo, golang, nuget, maven; senza @versione quella che si installa oggi)": "ecosystem:name@version, e.g. npm:lodash@4.17.21 or pypi:requests@2.32.3 (ecosystems: npm, pypi, cargo, golang, nuget, maven; without @version the one that would be installed today)",
   "eliminata soppressione {pos} {regola}": "deleted suppression {pos} {regola}",

@@ -136,7 +136,7 @@ def render_review_document(result, src) -> str:
     pending = [f for f in result.active if not f.review]
     from tcv.scoring import priority
 
-    pending.sort(key=lambda f: (-priority(f), f.path or "", f.line or 0))
+    pending.sort(key=lambda f: (-priority(f), -f.severity.rank, f.path or "", f.line or 0))
     lines = [
         tr("# Revisione - {nome}", nome=result.root.name),
         "",

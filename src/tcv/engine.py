@@ -81,7 +81,7 @@ class ScanResult:
 
     def to_dict(self) -> dict:
         findings = [f.to_dict() for f in sorted(
-            self.findings, key=lambda f: (f.status.value, -priority(f), f.path or "", f.line or 0))]
+            self.findings, key=lambda f: (f.status.value, -priority(f), -f.severity.rank, f.path or "", f.line or 0))]
         if self.saved is not None:  # lacune e avvisi nella lingua in uso, se il report le ha nelle due lingue
             return self._condivisibile({**self.saved, "findings": findings, "coverage_gaps": self.coverage_gaps(),
                                         "warnings": [nella_lingua(w) for w in self.warnings]})

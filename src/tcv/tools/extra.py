@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 from tcv.context import NON_LETTO_ALTRO, ProjectContext
-from tcv.letture import leggi_come_testo, multibyte, percorso_lungo
+from tcv.letture import leggi_come_testo, leggi_testo, multibyte, percorso_lungo
 from tcv.models import Category, Finding, Severity
 from tcv.runner import cerca, first_line, run, safe_arg, which
 from tcv.tools.base import Tool, ToolFailure, current_os
@@ -80,7 +80,7 @@ class ShellCheck(Tool):
         # che comincia con - non diventa un'opzione
         res = run([exe, "-f", "json1", *(["--norc"] if cfg.untrusted else []), "--", *self._targets(ctx)], cwd=ctx.root)
         _check(res)
-        return parse_shellcheck(res.stdout, ctx), ""
+        return fine_riga_cr(parse_shellcheck(res.stdout, ctx), ctx), ""
 
 
 _SC_SEV = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "info": Severity.LOW, "style": Severity.INFO}
@@ -107,6 +107,58 @@ def parse_shellcheck(text, ctx):
             path=ctx.rel(c.get("file")), line=c.get("line"),
             cwe=["CWE-78"] if c.get("code") in (2086, 2046, 2091) else []))
     return out
+
+
+def fine_riga_in_git(ctx: ProjectContext, file: list[str]) -> dict[str, str]:
+    """Il fine riga dei file com'e' nell'indice di git (git ls-files --eol): "lf", "crlf", "mixed", "none"...; i
+    file non tracciati, o un progetto senza git, non ci sono."""
+    git = which("git")
+    if not git or not file:
+        return {}
+    res = run([git, "ls-files", "--eol", "-z", "--", *file], cwd=ctx.root, timeout=60)
+    if res.returncode != 0:
+        return {}
+    out = {}
+    for voce in res.stdout.split("\0"):
+        info, tab, rel = voce.partition("\t")
+        m = re.match(r"i/(\S*)", info)
+        if tab and m and m.group(1):
+            out[rel] = m.group(1)
+    return out
+
+
+def fine_riga_cr(trovati: list[Finding], ctx: ProjectContext, in_git: dict[str, str] | None = None) -> list[Finding]:
+    """SC1017 (una riga che finisce con CR, il fine riga di Windows) shellcheck lo dice per ogni riga: diventa una
+    voce per file. Se in git il file ha i fine riga LF, i CR li ha messi git estraendo i file (core.autocrlf=true):
+    lo script nel repository e' giusto e si rompe solo questa copia se finisce su Linux, quindi la voce e' low."""
+    per_file: dict[str, list[Finding]] = {}
+    for f in trovati:
+        if f.rule_id == "SC1017" and f.path:
+            per_file.setdefault(f.path, []).append(f)
+    if not per_file:
+        return trovati
+    if in_git is None:
+        in_git = fine_riga_in_git(ctx, sorted(per_file))
+    via: set[int] = set()
+    for rel, voci in per_file.items():
+        voci.sort(key=lambda f: f.line or 0)
+        primo = voci[0]
+        if in_git.get(rel) in ("lf", "none"):
+            primo.imposta_messaggio(M_(
+                "{n} righe finiscono con CR solo nella copia di lavoro: in git lo script ha i fine riga LF, i CR li "
+                "aggiunge git quando estrae i file (core.autocrlf=true). Si rompe se questa copia finisce su Linux, in "
+                "un container o in un archivio (bash: $'\\r': command not found); perche' non dipenda dalla "
+                "configurazione di git: *.sh text eol=lf in .gitattributes", n=len(voci)))
+            if primo.severity.rank > Severity.LOW.rank:
+                primo.downgrade(M_("in git il file ha i fine riga LF: i CR sono solo nella copia di lavoro"),
+                                steps=primo.severity.rank - Severity.LOW.rank)
+        else:
+            primo.imposta_messaggio(M_(
+                "{n} righe finiscono con CR (il fine riga di Windows), dalla riga {riga}: bash legge il CR come parte "
+                "del comando e lo script si rompe ($'\\r': command not found); salvarlo con i fine riga LF e "
+                "aggiungere *.sh text eol=lf in .gitattributes", n=len(voci), riga=primo.line))
+        via.update(id(f) for f in voci[1:])
+    return [f for f in trovati if id(f) not in via]
 
 
 # ----------------------------------------------------------------- hadolint
@@ -898,7 +950,85 @@ def parse_eslint(text, ctx, solo_regole=False):
                 path=ctx.rel(f.get("filePath")), line=m.get("line"),
                 cwe=["CWE-79"] if rid.startswith("no-unsanitized/") else [],
             ))
-    return out
+    return fusioni_di_dichiarazioni(out, ctx)
+
+
+FUSIONE = "@typescript-eslint/no-unsafe-declaration-merging"
+_DICHIARATO = re.compile(r"\b(interface|class)\s+([A-Za-z_$][\w$]*)")
+
+
+def _corpo_della_classe(righe: list[str], da: int) -> str:
+    """Il testo della classe dichiarata alla riga `da` (contata da 0), dalla prima graffa alla sua chiusa."""
+    testo, livello, aperta = [], 0, False
+    for riga in righe[da:da + 3000]:
+        testo.append(riga)
+        for c in riga:
+            if c == "{":
+                livello, aperta = livello + 1, True
+            elif c == "}":
+                livello -= 1
+        if aperta and livello <= 0:
+            break
+    return "\n".join(testo)
+
+
+def _costruttore(classe: str) -> str:
+    """Il corpo del costruttore nel testo di una classe ("" se non c'e'): dopo le parentesi dei parametri (che
+    possono avere graffe, constructor({ a }: T)), dalla graffa aperta alla sua chiusa."""
+    m = re.search(r"\bconstructor\s*\(", classe)
+    if not m:
+        return ""
+    i, livello = m.end(), 1
+    while i < len(classe) and livello:
+        livello += {"(": 1, ")": -1}.get(classe[i], 0)
+        i += 1
+    inizio = classe.find("{", i)
+    if inizio < 0:
+        return ""
+    livello = 0
+    for j in range(inizio, len(classe)):
+        livello += {"{": 1, "}": -1}.get(classe[j], 0)
+        if livello == 0:
+            return classe[inizio:j + 1]
+    return classe[inizio:]
+
+
+def fusioni_di_dichiarazioni(trovati: list[Finding], ctx) -> list[Finding]:
+    """no-unsafe-declaration-merging: interfaccia e classe con lo stesso nome, cosi' la classe dichiara i campi
+    dell'interfaccia senza che TypeScript controlli che li assegni. ESLint lo dice due volte, alla riga
+    dell'interfaccia e a quella della classe: resta una voce, alla classe. Se il costruttore li copia tutti con
+    Object.assign(this, ...) e' l'idioma per dare a una classe i campi di un tipo di dati: i campi ci sono, resta
+    un'informazione di stile."""
+    fusioni = [f for f in trovati if f.rule_id == FUSIONE and f.path and f.line]
+    if not fusioni:
+        return trovati
+    righe_di: dict[str, list[str]] = {}
+    gruppi: dict[tuple[str, str], list[tuple[Finding, str]]] = {}
+    for f in fusioni:
+        if f.path not in righe_di:
+            testo = leggi_testo(ctx.root / f.path, 5_000_000) or ""
+            righe_di[f.path] = testo.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        righe = righe_di[f.path]
+        m = _DICHIARATO.search(righe[f.line - 1]) if f.line <= len(righe) else None
+        if m:
+            gruppi.setdefault((f.path, m.group(2)), []).append((f, m.group(1)))
+    via: set[int] = set()
+    for (rel, _nome), voci in gruppi.items():
+        tenuta = next((f for f, tipo in voci if tipo == "class"), voci[0][0])
+        altre = [f for f, _tipo in voci if f is not tenuta]
+        for f in altre:
+            tenuta.nota(M_("ESLint lo segnala anche alla riga {riga} (l'altra meta' della stessa fusione): una voce "
+                           "sola", riga=f.line))
+        via.update(id(f) for f in altre)
+        if any(tipo == "class" for _f, tipo in voci) and re.search(
+                r"\bObject\.assign\(\s*this\s*,", _costruttore(_corpo_della_classe(righe_di[rel], tenuta.line - 1))):
+            tenuta.category = Category.QUALITY
+            if tenuta.severity.rank > Severity.INFO.rank:
+                tenuta.downgrade(M_("il costruttore copia i campi con Object.assign(this, ...): l'interfaccia "
+                                    "con lo stesso nome serve a dare alla classe i campi di un tipo di dati, "
+                                    "che ci sono; e' una scelta di stile, non un difetto"),
+                                 steps=tenuta.severity.rank - Severity.INFO.rank)
+    return [f for f in trovati if id(f) not in via]
 
 
 # ----------------------------------------------------------------- cppcheck

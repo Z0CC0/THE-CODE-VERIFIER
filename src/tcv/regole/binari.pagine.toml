@@ -14,7 +14,8 @@ perche = """
 Se il programma ha un difetto di memoria (un buffer troppo piccolo, un puntatore sbagliato), senza queste
 protezioni sfruttarlo per far eseguire codice a un attaccante diventa molto piu' facile. Con le protezioni lo
 stesso difetto di solito fa solo chiudere il programma. Per i programmi .NET, CFG conta poco: il codice gestito
-non ha questi difetti di memoria.
+non ha questi difetti di memoria. Agli assembly .NET con solo codice intermedio (il flag ILONLY
+dell'intestazione CLR) TCV non la chiede: li' non si applica.
 """
 correggi = """
 Si attivano con le opzioni del compilatore e del linker: con Visual C++ /DYNAMICBASE e /NXCOMPAT (gia' attive
@@ -33,7 +34,8 @@ perche_en = """
 If the program has a memory defect (a buffer that is too small, a wrong pointer), without these protections
 exploiting it to make the program run an attacker's code becomes much easier. With the protections the same defect
 usually just makes the program close. For .NET programs CFG matters little: managed code does not have these memory
-defects.
+defects. TCV does not ask for it in .NET assemblies with intermediate code only (the ILONLY flag of the CLR header):
+it does not apply there.
 """
 correggi_en = """
 They are turned on with compiler and linker options: with Visual C++ /DYNAMICBASE and /NXCOMPAT (already on in

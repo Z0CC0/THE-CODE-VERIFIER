@@ -29,8 +29,6 @@ from tcv.lingua import M_, N_, tr
 MIN_COMPLESSITA = 10
 # il punto d'ingresso di uno script legge le opzioni e chiama il resto: il rischio sta nelle funzioni che chiama
 _INGRESSI = {"main", "_main", "main_async", "cli", "run_cli"}
-# script di collaudo che le regole generali non riconoscono come tali (engine/collaudo_campo.py)
-_SCRIPT_DI_COLLAUDO = ("collaudo_", "collaudi_")
 MAX_REPORT = 50 * 1024 * 1024
 REPORT = ("coverage.xml", "cobertura.xml", "cobertura-coverage.xml", "lcov.info", "coverage.json")
 
@@ -84,8 +82,7 @@ def leggi_json(testo: str) -> dict[str, set[int]]:
 
 def _funzioni_complesse(ctx: ProjectContext, rel: str, soglia: int) -> tuple[list, float] | None:
     """Le funzioni da `soglia` in su di un file Python del programma (dalla piu' complessa), con la data del file."""
-    if (not rel.endswith((".py", ".pyw")) or ctx.is_test_path(rel)
-            or PurePosixPath(rel).name.startswith(_SCRIPT_DI_COLLAUDO)):
+    if not rel.endswith((".py", ".pyw")) or ctx.is_test_path(rel):  # anche collaudo_*.py (ProjectContext)
         return None
     try:
         percorso = ctx.root / rel

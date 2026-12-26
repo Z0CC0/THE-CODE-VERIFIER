@@ -36,6 +36,7 @@ class Binario:
     bit: int = 0
     tipo: str = ""                      # "eseguibile", "libreria"
     dotnet: bool = False
+    solo_il: bool = False               # .NET con solo codice intermedio (COMIMAGE_FLAGS_ILONLY): niente codice macchina
     firmato: bool = False
     protezioni: dict[str, bool] = field(default_factory=dict)   # nome (testo M_ se e' in italiano) -> attiva
     importazioni: dict[str, list[str]] = field(default_factory=dict)  # libreria -> funzioni
@@ -120,6 +121,8 @@ def _pe(d: bytes) -> Binario:
                 tipo="libreria" if caratt & 0x2000 else "eseguibile")
     cartelle = _pe_opzionale(d, opt, b)
     tabella = _pe_sezioni(d, opt + opt_dim, nsez, b)
+    if b.dotnet:
+        b.solo_il = _pe_solo_il(d, tabella, cartelle[14][0])
     rva_imp, dim_imp = cartelle[1]
     if rva_imp and dim_imp:
         _pe_importazioni(d, tabella, rva_imp, b)
@@ -154,6 +157,16 @@ def _pe_sezioni(d: bytes, sez_pos: int, nsez: int, b: Binario) -> list[tuple[int
         b.sezioni.append(Sezione(nome, bool(flag & 0x20000000 or flag & 0x20),
                                  round(entropia(grezzo[:4_000_000]), 2), rdim))
     return tabella
+
+
+def _pe_solo_il(d: bytes, tabella: list[tuple[int, int, int]], rva_clr: int) -> bool:
+    """L'intestazione CLR (IMAGE_COR20_HEADER, Flags a +16) dice COMIMAGE_FLAGS_ILONLY: l'assembly .NET ha solo codice
+    intermedio, che compila il runtime; un assembly misto (C++/CLI) ha anche codice macchina. Se non si legge: no."""
+    try:
+        (flag,) = _u(d, "<I", _pe_offset(tabella, rva_clr) + 16)
+    except ValueError:
+        return False
+    return bool(flag & 0x1)
 
 
 def _pe_offset(tabella: list[tuple[int, int, int]], rva: int) -> int:

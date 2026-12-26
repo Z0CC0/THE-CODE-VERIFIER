@@ -181,15 +181,44 @@ def test_v8_program_is_checked_with_english_texts(tmp_path):
     assert "2.18: AGENTS.md non ha la parte «the seven verbs»" in trovati
 
 
-def test_this_project_passes_the_official_checker_when_available(monkeypatch):
+def _controllo_v8(check: Path, cartella: Path) -> Path | None:
+    """Il check.py della versione 8: TCV segue la 8 (conformance.json senza «spec»).
+
+    Se il controllo trovato verifica un'altra versione (THE COMMAND e' passato alla 9 il 26/12/2026),
+    si prende quello della 8 dal tag v8.0.0 dello stesso repository, in una cartella provvisoria.
+    """
+    import re
+    import subprocess
+    import tarfile
+    m = re.search(r"^SPEC = \((\d+),", check.read_text(encoding="utf-8"), re.M)
+    if not m or m[1] == "8":
+        return check
+    repo = check.parent.parent
+    archivio = cartella / "v8.tar"
+    fatto = subprocess.run(["git", "-C", str(repo), "archive", "-o", str(archivio), "v8.0.0", "conformance"],
+                           capture_output=True)
+    if fatto.returncode or not archivio.is_file():
+        return None
+    with tarfile.open(archivio) as t:
+        t.extractall(cartella, filter="data")
+    v8 = cartella / "conformance" / "check.py"
+    return v8 if v8.is_file() else None
+
+
+def test_this_project_passes_the_official_checker_when_available(monkeypatch, tmp_path):
     """Con TCV_COMMAND_CHECK si usa il controllo ufficiale di THE COMMAND (se e' su questo computer)."""
     import os
-    check = os.environ.get("TCV_COMMAND_CHECK") or str(Path.home() / "Desktop" / "HUB" / "3. APP" / "CLAUDE" /
-                                                         "THE HUB" / "THE COMMAND" / "conformance" / "check.py")
-    if not Path(check).is_file():
-        import pytest
+    import pytest
+    scelto = os.environ.get("TCV_COMMAND_CHECK")
+    check = Path(scelto or Path.home() / "Desktop" / "HUB" / "3. APP" / "CLAUDE" /
+                 "THE HUB" / "THE COMMAND" / "conformance" / "check.py")
+    if not check.is_file():
         pytest.skip("THE COMMAND non e' su questo computer")
-    monkeypatch.setenv("TCV_COMMAND_CHECK", check)
+    if not scelto:
+        check = _controllo_v8(check, tmp_path)
+        if check is None:
+            pytest.skip("il controllo di THE COMMAND e' di un'altra versione e manca il tag v8.0.0")
+    monkeypatch.setenv("TCV_COMMAND_CHECK", str(check))
     findings, detail = _scan(ROOT)
     assert [(f.rule_id, f.message) for f in findings] == [] and "controllo ufficiale di THE COMMAND" in detail
 

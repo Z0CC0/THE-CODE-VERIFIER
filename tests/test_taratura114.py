@@ -328,3 +328,48 @@ def test_sc1017_shellcheck_vero(tmp_path):
     out, _ = ShellCheck().scan(exe, ctx, Config(), tmp_path)
     cr = sorted((f.path, f.severity.value) for f in out if f.rule_id == "SC1017")
     assert cr == [("a.sh", "low"), ("b.sh", "high"), ("c.sh", "high")]
+
+
+# --- 61: clippy, percorsi relativi al progetto anche con il crate in una sottocartella -----------------------------
+
+def _clippy_msg(file_name: str, riga: int) -> str:
+    return json.dumps({"reason": "compiler-message", "message": {
+        "level": "warning", "message": "needless return", "code": {"code": "clippy::needless_return"},
+        "spans": [{"file_name": file_name, "line_start": riga, "is_primary": True}],
+        "children": [{"message": "`#[warn(clippy::style)]` on by default"}]}})
+
+
+def test_clippy_percorsi_dal_crate_in_sottocartella(tmp_path):
+    from tcv.tools import clippy
+    for rel in ("desktop/Cargo.toml", "desktop/src/main.rs", "desktop/crates/motore/src/lib.rs", "src/lib.rs",
+                "condiviso/src/lib.rs"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("\n", encoding="utf-8")
+    ctx = build_context(tmp_path)
+    uscita = "\n".join([_clippy_msg("src/main.rs", 3),                  # il crate desktop/
+                        _clippy_msg("crates/motore/src/lib.rs", 7),     # un membro del workspace desktop/
+                        _clippy_msg("../condiviso/src/lib.rs", 2),      # una dipendenza per percorso, fuori da desktop/
+                        _clippy_msg(str(tmp_path / "desktop" / "src" / "main.rs"), 9),  # percorso assoluto
+                        _clippy_msg("src/nuovo.rs", 4),                 # file che non c'e': dalla cartella del manifest
+                        json.dumps({"reason": "build-finished", "success": True})])
+    trovati, errori, ok = clippy.parse(uscita, ctx, "desktop")
+    assert ok and not errori
+    assert [(f.path, f.line) for f in trovati] == [
+        ("desktop/src/main.rs", 3), ("desktop/crates/motore/src/lib.rs", 7), ("condiviso/src/lib.rs", 2),
+        ("desktop/src/main.rs", 9), ("desktop/src/nuovo.rs", 4)]
+    # il crate nella cartella del progetto (o una chiamata senza cartella) resta com'era
+    assert [f.path for f in clippy.parse(_clippy_msg("src/lib.rs", 1), ctx, ".")[0]] == ["src/lib.rs"]
+    assert [f.path for f in clippy.parse(_clippy_msg("src/lib.rs", 1), ctx)[0]] == ["src/lib.rs"]
+
+
+def test_clippy_scan_passa_la_cartella_del_manifest(tmp_path, monkeypatch):
+    from tcv.config import Config
+    from tcv.runner import ProcResult
+    from tcv.tools import clippy
+    (tmp_path / "finestra" / "src").mkdir(parents=True)
+    (tmp_path / "finestra" / "Cargo.toml").write_text('[package]\nname = "f"\nversion = "0.1.0"\n', encoding="utf-8")
+    (tmp_path / "finestra" / "src" / "bottoni.rs").write_text("\n", encoding="utf-8")
+    uscita = "\n".join([_clippy_msg("src/bottoni.rs", 5), json.dumps({"reason": "build-finished", "success": True})])
+    monkeypatch.setattr(clippy, "run", lambda *a, **k: ProcResult(0, uscita, ""))
+    trovati, _ = clippy.Clippy().scan("cargo", build_context(tmp_path), Config(), tmp_path / "lavoro")
+    assert [(f.path, f.line) for f in trovati] == [("finestra/src/bottoni.rs", 5)]

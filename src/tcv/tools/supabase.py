@@ -23,7 +23,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 from tcv.letture import righe
 
 MAX_BYTES = 2_000_000
@@ -653,7 +653,9 @@ class Supabase(Tool):
         spa = _solo_browser(ctx)
         for rel in ctx.scan_files:
             out += _controlla_file(ctx, rel, spa)
-        return out, f"{len(sql)} file SQL; solo i file del progetto, il database reale puo' essere diverso"
+        return out, tr_n(N_("un file SQL; solo i file del progetto, il database reale puo' essere diverso"),
+                         N_("{n} file SQL; solo i file del progetto, il database reale puo' essere diverso"),
+                         n=len(sql))
 
 
 def _controlla_file(ctx: ProjectContext, rel: str, spa: bool) -> list[Finding]:

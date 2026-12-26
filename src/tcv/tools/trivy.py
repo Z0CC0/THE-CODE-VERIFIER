@@ -50,7 +50,10 @@ class Trivy(Tool):
             raise ToolFailure("timeout")
         if res.returncode != 0 or not out_file.exists():
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
-        detail = "anche infrastruttura (checkov non installato)" if misconfig and cfg.trivy_misconfig == "auto"             else ("anche infrastruttura" if misconfig else "")
+        if misconfig and cfg.trivy_misconfig == "auto":
+            detail = tr("anche infrastruttura (checkov non installato)")
+        else:
+            detail = tr("anche infrastruttura") if misconfig else ""
         return parse(out_file.read_text(encoding="utf-8"), ctx), detail
 
 

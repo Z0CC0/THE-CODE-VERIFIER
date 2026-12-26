@@ -28,7 +28,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import JS_EXT, argomenti, costanti_js, js_senza_commenti, leggi, riga
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 
 _DISCORD = re.compile(r"(?:^|\.)(?:discord\.com|discordapp\.com|discord\.gg|discordapp\.net|discord\.media"
                       r"|discordcdn\.com|discord\.new)$", re.I)
@@ -319,4 +319,4 @@ class Discord(Tool):
             testo = leggi(ctx.root / rel)
             if testo:
                 out += analizza(rel, testo)
-        return out, f"{len(file)} file"
+        return out, tr_n(N_("un file"), N_("{n} file"), n=len(file))

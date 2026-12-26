@@ -594,7 +594,8 @@ class Guida(Tool):
         ufficiale = ufficiale_di_the_command(ctx.root, nome, min(cfg.timeout, 900))
         if ufficiale is not None:
             trovati, sintesi = ufficiale
-            return out + trovati, f"programma «{nome}»: controllo ufficiale di THE COMMAND, {sintesi}"
+            return out + trovati, tr("programma «{nome}»: controllo ufficiale di THE COMMAND, {sintesi}", nome=nome,
+                                     sintesi=sintesi)
         t_dir = tempfile.mkdtemp(prefix="tcv-guida-")
         try:
             dati = Path(t_dir) / "dati"

@@ -149,7 +149,7 @@ def test_binary_saved_in_git_with_source_next_to_it(tmp_path):
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
     findings, detail = Binari().scan(None, build_context(tmp_path), Config(), tmp_path)
-    assert detail == "1 programmi compilati letti"
+    assert detail == "1 programma compilato letto"
     assert [(f.rule_id, f.path) for f in findings] == [("binario-nel-repository", "app/x.exe")]
     assert "Cargo.toml" in findings[0].message
 

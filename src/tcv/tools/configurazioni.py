@@ -16,7 +16,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 
 _JSON = {"package.json", "composer.json", "renovate.json", ".eslintrc.json", "app.json", "manifest.json",
          ".babelrc", "lerna.json", "turbo.json", "vercel.json", "netlify.json", "firebase.json", "deno.json",
@@ -110,4 +110,4 @@ class Configurazioni(Tool):
             except OSError:
                 continue
             out += controlla(rel, testo)
-        return out, f"{len(file)} file"
+        return out, tr_n(N_("un file"), N_("{n} file"), n=len(file))

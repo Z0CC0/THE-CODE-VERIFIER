@@ -87,7 +87,7 @@ class Tests(Tool):
         if res.returncode == 1 and not findings:
             findings.append(Finding(tool="tests", rule_id="tests-failed", message=M_("la suite di test fallisce"),
                                     severity=Severity.HIGH, category=Category.BUG))
-        detail = "senza copertura (pip install coverage)"
+        detail = tr("senza copertura (pip install coverage)")
         if has_cov and data_file.exists():
             cov_json = workdir / "coverage.json"
             run([py, "-m", "coverage", "json", f"--data-file={data_file}", "-o", str(cov_json)],

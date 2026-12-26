@@ -165,7 +165,7 @@ def test_binari_legge_i_file_senza_estensione(tmp_path):
     (tmp_path / "LICENSE").write_text("MIT\n", encoding="utf-8")
     trovati, dettaglio = Binari().scan(None, build_context(tmp_path), Config(), tmp_path)
     assert [(f.rule_id, f.path) for f in trovati] == [("binario-non-firmato", "bin/strumento")]
-    assert dettaglio == "1 programmi compilati letti"
+    assert dettaglio == "1 programma compilato letto"
 
 
 # --------------------------------------------------------------- archivi

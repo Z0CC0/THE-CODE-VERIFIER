@@ -121,3 +121,66 @@ def test_la_versione_e_il_numero_senza_nome_ne_estensione(monkeypatch, tmp_path)
     modulo.parent.mkdir()
     modulo.write_text("@{\n    RootModule = 'PSScriptAnalyzer.psm1'\n    ModuleVersion = '1.25.0'\n}\n", encoding="utf-8-sig")
     assert PSScriptAnalyzer().version(str(modulo)) == "1.25.0"
+
+
+# ------------------------------------------------------------------ versioni nuove di pip e npm
+_RSS = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>PyPI recent updates for {nome}</title>
+{voci}</channel></rss>"""
+
+
+def _strumenti_pip_npm(cartella: Path) -> None:
+    """checkov 3.4.15 in un ambiente suo; ESLint 10.16.0 con typescript 6.0.2 e @babel/parser fissato di flow-js."""
+    (cartella / "checkov" / "venv" / "Lib" / "site-packages" / "checkov-3.4.15.dist-info").mkdir(parents=True)
+    for strumento, nome, versione in (("eslint", "eslint", "10.16.0"), ("eslint", "typescript", "6.0.2"),
+                                      ("eslint", "typescript-eslint", "8.77.0"),
+                                      ("flow-js", "@babel/parser", "7.29.21")):
+        pacchetto = cartella / strumento / "node" / "node_modules" / nome / "package.json"
+        pacchetto.parent.mkdir(parents=True)
+        pacchetto.write_text(json.dumps({"name": nome, "version": versione}), encoding="utf-8")
+
+
+def _registri_finti(monkeypatch, chiesti: list[str]):
+    from tcv import aggiornamenti
+    rss = _RSS.format(nome="checkov", voci="".join(f"<item><title>{v}</title></item>"
+                                                   for v in ("3.5.0rc1", "3.4.17", "3.4.16", "3.4.15")))
+    npm = {"eslint": "10.17.0", "typescript": "7.1.2", "typescript-eslint": "8.77.0", "@babel/parser": "8.1.9"}
+
+    def scarica(url, accept):
+        chiesti.append(url)
+        if url == "https://pypi.org/rss/project/checkov/releases.xml":
+            return rss.encode()
+        nome = url.removeprefix("https://registry.npmjs.org/").removesuffix("/latest")
+        return json.dumps({"name": nome, "version": npm[nome]}).encode() if nome in npm else None
+    monkeypatch.setattr(aggiornamenti, "_scarica", scarica)
+    monkeypatch.setattr(aggiornamenti, "_nel_python_di_tcv", lambda pacchetto: None)
+
+
+def test_le_versioni_nuove_di_pip_e_npm_si_vedono_e_si_installano(monkeypatch, capsys):
+    """checkov 3.4.15 con la 3.4.17 su PyPI e ESLint 10.16.0 con la 10.17.0 su npm: tcv dottore e tcv setup lo dicono
+    con il comando; tcv setup --aggiorna li aggiorna. typescript 7 e' fuori da ~6.0.0, @babel/parser e' fissato:
+    niente. Le risposte restano un giorno in cache; senza rete e senza cache non si dice niente, mai un errore."""
+    from tcv import aggiornamenti, download, setup
+    from tcv.cli import main
+    _strumenti_pip_npm(download.tools_dir())
+    chiesti: list[str] = []
+    _registri_finti(monkeypatch, chiesti)
+    monkeypatch.setattr(setup, "which", lambda n: f"C:/bin/{n}.cmd" if n == "npm" else None)
+
+    trovati = {(a.strumento, a.pacchetto, a.installata, a.ultima) for a in aggiornamenti.da_aggiornare()}
+    assert trovati == {("checkov", "checkov", "3.4.15", "3.4.17"), ("eslint", "eslint", "10.16.0", "10.17.0")}
+    assert not any("babel" in u for u in chiesti)  # versione fissata da TCV: niente rete
+
+    monkeypatch.setattr(aggiornamenti, "_scarica", lambda url, accept: None)  # senza rete: la cache di un giorno
+    assert setup.righe_versioni_nuove(rete=True) == [
+        "checkov          checkov 3.4.15 -> 3.4.17 (tcv setup --aggiorna --only checkov)",
+        "eslint           eslint 10.16.0 -> 10.17.0 (tcv setup --aggiorna --only eslint)"]
+
+    fatti = []
+    monkeypatch.setattr(setup, "execute", lambda passi, **k: fatti.extend(passi) or {p.tool: "installato" for p in passi})
+    monkeypatch.setattr(download, "aggiornamenti", lambda: {})
+    assert main(["setup", "--aggiorna", "--yes"]) == 0
+    assert [(p.tool, p.manager) for p in fatti] == [("checkov", setup.PIP_APARTE), ("eslint", setup.NPM_APARTE)]
+    assert "checkov 3.4.15 -> 3.4.17" in capsys.readouterr().out
+
+    (aggiornamenti._file_cache()).unlink()  # niente cache e niente rete: niente da dire, nessun errore
+    assert aggiornamenti.da_aggiornare() == [] and setup.righe_versioni_nuove(rete=False) == []

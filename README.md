@@ -351,7 +351,7 @@ Dopo aver scaricato il repository (anche sul Desktop), una volta sola: doppio cl
 - «controlla tutti i miei progetti» → `tcv progetti verifica` e il cruscotto;
 - «rispetta il sistema dei comandi?» → lo strumento `guida`.
 
-Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. Dopo un aggiornamento di TCV la skill installata resta quella di prima: `tcv dottore` e `tcv verifica` avvisano quando e' di un'altra versione (o indica una cartella che non c'e' piu') e scrivono il comando per aggiornarla (`tcv claude installa`, oppure di nuovo `installa-per-claude.cmd`). `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie.
+Se si sposta la cartella di TCV, rilanciare `installa-per-claude.cmd` da quella nuova. Dopo un aggiornamento di TCV la skill installata resta quella di prima: `tcv dottore` e `tcv verifica` avvisano quando e' di un'altra versione (o indica una cartella che non c'e' piu') e scrivono il comando per aggiornarla (`tcv claude installa`, oppure di nuovo `installa-per-claude.cmd`). `tcv claude mostra` stampa la skill, `tcv claude togli` la toglie. Per far controllare a TCV ogni file mentre Claude lo modifica c'e' anche l'hook per Claude Code (`tcv claude hook install`, vedi [Hook per Claude Code](#hook-per-claude-code-il-controllo-mentre-claude-lavora)): solo se lo si vuole.
 
 ## Prompt pronti per Claude Code: `tcv prompt.build`
 
@@ -911,6 +911,19 @@ tcv hook uninstall
 ```
 
 L'hook lancia `tcv hook run`: gli strumenti veloci (anche `secrets`) sui file dell'area di stage, gitleaks su cio' che e' nell'area (`gitleaks git --staged`), solo le regole di Opengrep incluse in TCV. Se esiste `tcv-report/report.json`, blocca solo i problemi **nuovi** rispetto a quel report. Quando blocca scrive una riga per problema (file:riga, gravita', regola, messaggio) e solo `.git/tcv-hook/report.json`. Lo script usa il Python con cui e' stato installato, con `PYTHONPATH` verso la cartella di TCV e `-P` (un `tcv/` nel repository non viene importato al posto di TCV); `tcv hook install` prova prima che TCV parta, e se poi non parte l'hook scrive «TCV non parte: rilanciare tcv hook install». Per saltarlo una volta: `git commit --no-verify`. Il framework pre-commit usa la stessa verifica (`id: tcv`, voce `tcv hook run --fail-on high`).
+
+### Hook per Claude Code: il controllo mentre Claude lavora
+
+```
+tcv claude hook install <progetto>               # solo in quel progetto: <progetto>/.claude/settings.local.json
+tcv claude hook install <progetto> --scope user  # in tutti i progetti: ~/.claude/settings.json
+tcv claude hook status <progetto>
+tcv claude hook uninstall <progetto>             # (--scope user per l'altro)
+```
+
+Da installare solo se lo si vuole: dopo, ogni file che Claude Code modifica (Edit, Write, MultiEdit, NotebookEdit) viene controllato subito con gli strumenti veloci (gli stessi dell'hook dei commit), e se compaiono falle **nuove** Claude le riceve in poche righe accanto alla modifica (file:riga, gravita', regola, cosa fare) e le corregge; se non c'e' niente, silenzio. Nuove vuol dire che non c'erano prima della prima modifica di quel file nella sessione (un hook PreToolUse ne prende la linea di base, oppure usa `tcv-report/report.json` se e' piu' recente del file) e che non sono gia' state dette. Alla fine (hook Stop) TCV ricontrolla insieme i file cambiati nella sessione e, se restano falle di sicurezza nuove `high` o `critical`, lo dice a Claude una volta sola (mai quando Claude sta gia' continuando per un hook Stop: niente giri infiniti).
+
+Ogni controllo ha un tetto di tempo (`--seconds`, 15 di default; Stop quattro volte tanto): oltre lascia stare senza bloccare, e un errore di TCV non ferma mai Claude. I gestori sono in forma exec (il Python di TCV e `src/tcv/claude_hook_avvio.py`, con `-P`): niente shell, vanno anche senza Git Bash. L'installazione unisce, non sostituisce: gli altri hook e le altre impostazioni restano come sono, rilanciarla aggiorna i percorsi senza doppioni, `uninstall` toglie solo i gestori di TCV. `.claude/settings.local.json` finisce in `.git/info/exclude`. Lo stato delle sessioni sta nella cartella di TCV (`claude-hook/`), mai nel progetto. Dal registro: `settings.install_claude_hook scope=project|user seconds=15`, `settings.remove_claude_hook`, `settings.read` (campo `claude_hook`).
 
 ## Configurazione per progetto (`.tcv.toml`)
 

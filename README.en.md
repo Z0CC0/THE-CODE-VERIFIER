@@ -352,7 +352,7 @@ After downloading the repository (even onto the Desktop), once: double-click `in
 - «check all my projects» → `tcv progetti verifica` and the dashboard;
 - «does it follow the command system?» → the `guida` tool.
 
-If you move the TCV folder, run `installa-per-claude.cmd` again from the new one. After TCV is updated the installed skill stays the old one: `tcv dottore` and `tcv verifica` warn when it is from another version (or points to a folder that no longer exists) and write the command that updates it (`tcv claude installa`, or `installa-per-claude.cmd` again). `tcv claude mostra` prints the skill, `tcv claude togli` removes it.
+If you move the TCV folder, run `installa-per-claude.cmd` again from the new one. After TCV is updated the installed skill stays the old one: `tcv dottore` and `tcv verifica` warn when it is from another version (or points to a folder that no longer exists) and write the command that updates it (`tcv claude installa`, or `installa-per-claude.cmd` again). `tcv claude mostra` prints the skill, `tcv claude togli` removes it. To have TCV check every file while Claude edits it there is also the Claude Code hook (`tcv claude hook install`, see [Claude Code hooks](#claude-code-hooks-the-check-while-claude-works)): only if you want it.
 
 ## Ready-made prompts for Claude Code: `tcv prompt.build`
 
@@ -913,6 +913,19 @@ tcv hook uninstall
 ```
 
 The hook runs `tcv hook run`: the fast tools (`secrets` included) on the files in the staging area, gitleaks on what is staged (`gitleaks git --staged`), only the Opengrep rules bundled with TCV. If `tcv-report/report.json` exists, it blocks only problems that are **new** compared with that report. When it blocks it prints one line per problem (file:line, severity, rule, message) and writes only `.git/tcv-hook/report.json`. The script uses the Python it was installed with, with `PYTHONPATH` set to TCV's folder and `-P` (a `tcv/` in the repository is not imported in place of TCV); `tcv hook install` first checks that TCV starts, and if it later does not start the hook prints «TCV does not start: run tcv hook install again». To skip it once: `git commit --no-verify`. The pre-commit framework uses the same check (`id: tcv`, entry `tcv hook run --fail-on high`).
+
+### Claude Code hooks: the check while Claude works
+
+```
+tcv claude hook install <project>               # only in that project: <project>/.claude/settings.local.json
+tcv claude hook install <project> --scope user  # in every project: ~/.claude/settings.json
+tcv claude hook status <project>
+tcv claude hook uninstall <project>             # (--scope user for the other one)
+```
+
+To install only if you want it: afterwards, every file Claude Code edits (Edit, Write, MultiEdit, NotebookEdit) is checked right away with the fast tools (the same as the commit hook), and if **new** flaws appear Claude gets them in a few lines next to the edit (file:line, severity, rule, what to do) and fixes them; if there is nothing, silence. New means they were not there before the first edit of that file in the session (a PreToolUse hook takes its baseline, or uses `tcv-report/report.json` if it is newer than the file) and have not been reported already. At the end (Stop hook) TCV checks the files changed in the session together and, if new `high` or `critical` security flaws remain, tells Claude once (never while Claude is already continuing because of a Stop hook: no endless loops).
+
+Every check has a time cap (`--seconds`, 15 by default; Stop four times as much): past it, it lets go without blocking, and a TCV error never stops Claude. The handlers are in exec form (TCV's Python and `src/tcv/claude_hook_avvio.py`, with `-P`): no shell, they work without Git Bash too. Installing merges, it does not replace: the other hooks and settings stay as they are, running it again updates the paths without duplicates, `uninstall` removes only TCV's handlers. `.claude/settings.local.json` goes into `.git/info/exclude`. The state of the sessions lives in TCV's folder (`claude-hook/`), never in the project. From the registry: `settings.install_claude_hook scope=project|user seconds=15`, `settings.remove_claude_hook`, `settings.read` (field `claude_hook`).
 
 ## Per-project configuration (`.tcv.toml`)
 

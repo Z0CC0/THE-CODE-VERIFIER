@@ -216,6 +216,19 @@ preferenze della persona (`preferences.json`, la lingua e la vista esperta). Acc
 su macOS, `~/.local/share/the-code-verifier` su Linux, oppure `TCV_HOME`; quella di prima della 1.1.3
 (`%LOCALAPPDATA%\THE-CODE-VERIFIER`) TCV la sposta da solo al primo avvio. `tcv dottore` dice dove sta.
 
+**Hook di Claude Code** (`settings.install_claude_hook`, o `tcv claude hook install <progetto>`): solo se la persona
+lo chiede. Aggiunge a `<progetto>/.claude/settings.local.json` (con `scope=user` a `~/.claude/settings.json`, tutti
+i progetti) tre gestori in forma exec (il Python di TCV e `src/tcv/claude_hook_avvio.py`), senza toccare gli altri
+hook ne' le altre impostazioni: PreToolUse su Edit|Write|MultiEdit|NotebookEdit prende la linea di base del file
+(salvo un `tcv-report/report.json` piu' recente del file), PostToolUse controlla il file appena modificato con gli
+strumenti veloci e rimanda a Claude solo le falle nuove (file:riga, gravita', regola, cosa fare), Stop ricontrolla i
+file cambiati nella sessione e dice una volta sola le falle di sicurezza >= high rimaste (mai con
+`stop_hook_active`). Ogni controllo ha un tetto di `seconds` secondi (15; Stop quattro volte tanto): oltre lascia
+stare, e un errore di TCV non blocca mai Claude. `settings.remove_claude_hook` toglie solo i gestori di TCV;
+`settings.read` campo `claude_hook` dice dove sono installati, `tcv claude hook status` anche se Python e TCV sono
+ancora dove dicono. Lo stato di una sessione (linee di base, falle gia' dette) sta in `claude-hook/` nella cartella di
+TCV, mai nel progetto; le sessioni ferme da 7 giorni si cancellano.
+
 ## Scelte di questo programma
 
 La finestra (`tcv finestra`, in Rust e Slint nella cartella `finestra/`, un eseguibile a parte come permette la 2.19)

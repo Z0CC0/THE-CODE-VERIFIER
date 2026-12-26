@@ -1499,6 +1499,19 @@ def _argomenti_di_powershell(argv: list[str]) -> list[str]:
             continue
         out += [testa + "\\", *coda.split()]
     return out
+
+
+def _cartella_del_progetto(argv: list[str]) -> str | None:
+    """La cartella del progetto scritta sulla riga di comando (--data, --project, --progetto) o in TCV_DATA."""
+    for i, a in enumerate(argv):
+        for opzione in ("--data", "--project", "--progetto"):
+            if a == opzione and i + 1 < len(argv):
+                return argv[i + 1]
+            if a.startswith(opzione + "="):
+                return a.split("=", 1)[1]
+    return os.environ.get("TCV_DATA") or None
+
+
 def main(argv: list[str] | None = None) -> int:
     _protezioni_processo()
     _configure_stdout()
@@ -1510,13 +1523,19 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"tcv: {exc}", file=sys.stderr)
         return EXIT_USAGE
+    # `[generale] lingua` del .tcv.toml: prima il progetto indicato, poi la cartella corrente
     lingua.da_cartella(os.getcwd())
+    progetto = _cartella_del_progetto(argv)
+    if progetto:
+        lingua.da_cartella(progetto)
     # Regola 140 di THE COMMAND: dal lanciatore (che imposta TCV_TERMINALE), senza argomenti e' E8;
     # `tcv` installato con pip, senza argomenti, mostra l'aiuto di sempre.
     if _is_command_system(argv) or (not argv and os.environ.get("TCV_TERMINALE")):
         from tcv.comandi_cli import main as comandi_main
         return comandi_main(argv)
     args = build_parser().parse_args(argv)
+    if not progetto and isinstance(getattr(args, "path", None), str):  # la cartella di scan, verifica, fix...
+        lingua.da_cartella(args.path)
     return args.func(args)
 
 

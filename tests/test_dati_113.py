@@ -425,3 +425,36 @@ def test_uscita_utf8_se_nessuno_la_legge_con_un_altra_code_page(monkeypatch):
     from tcv import cli
     monkeypatch.setattr(cli.sys, "platform", "linux")
     assert cli._codifiche_per_powershell() == (None, None)
+
+
+# ------------------------------------------------------------------ 39. la lingua del .tcv.toml del progetto indicato
+def test_lingua_del_progetto_indicato_poi_della_cartella_corrente(tmp_path, monkeypatch):
+    from tcv import cli, lingua
+    import tcv.comandi_cli
+    progetto = tmp_path / "progetto"
+    corrente = tmp_path / "corrente"
+    progetto.mkdir()
+    corrente.mkdir()
+    _scrivi(progetto / ".tcv.toml", '[generale]\nlingua = "en"\n')
+    monkeypatch.chdir(corrente)
+    viste = []
+    monkeypatch.setattr(tcv.comandi_cli, "main", lambda argv: viste.append(lingua.lingua()) or 0)
+    monkeypatch.setattr(cli, "cmd_config", lambda args: viste.append(lingua.lingua()) or 0)
+    monkeypatch.setattr(cli, "cmd_review_apply", lambda args: viste.append(lingua.lingua()) or 0)
+    cli.main(["status", "--data", str(progetto)])
+    cli.main(["exec", "summary.read", f"--data={progetto}"])
+    cli.main(["config", str(progetto)])
+    cli.main(["review", "apply", "verdetti.json", "--project", str(progetto)])
+    monkeypatch.setenv("TCV_DATA", str(progetto))
+    cli.main(["status"])
+    monkeypatch.delenv("TCV_DATA")
+    assert viste == ["en"] * 5
+    # il progetto vince sulla cartella corrente; senza lingua nel progetto vale quella della cartella corrente
+    _scrivi(corrente / ".tcv.toml", '[generale]\nlingua = "it"\n')
+    cli.main(["status", "--data", str(progetto)])
+    _scrivi(progetto / ".tcv.toml", "[gate]\nfail_on = \"high\"\n")
+    _scrivi(corrente / ".tcv.toml", '[generale]\nlingua = "en"\n')
+    cli.main(["status", "--data", str(progetto)])
+    _scrivi(progetto / ".tcv.toml", '[generale]\nlingua = "xx"\n')  # sbagliata: non cancella quella della corrente
+    cli.main(["status", "--data", str(progetto)])
+    assert viste[5:] == ["en", "en", "en"]

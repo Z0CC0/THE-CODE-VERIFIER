@@ -15,7 +15,7 @@ storto.
 correggi = """
 Leggere il messaggio e la riga indicata e sistemare cio' che dice. Le regole di solo stile (spazi, nomi dei
 comandi, alias) TCV le ha gia' tolte. Se in quel punto il costrutto e' voluto, ignorare il risultato con una
-soppressione motivata (tcv soppressioni.aggiungi).
+soppressione motivata (tcv suppressions.add).
 """
 titolo_en = "Possible defect in a PowerShell script"
 significa_en = """
@@ -29,7 +29,7 @@ error, but the script does something other than intended, and you often find out
 correggi_en = """
 Read the message and the line it points to and fix what it says. TCV has already removed the style-only rules
 (spacing, command names, aliases). If the construct is intended at that spot, ignore the finding with a suppression
-that gives the reason (tcv soppressioni.aggiungi).
+that gives the reason (tcv suppressions.add).
 """
 linguaggio = "powershell"
 sbagliato = '''

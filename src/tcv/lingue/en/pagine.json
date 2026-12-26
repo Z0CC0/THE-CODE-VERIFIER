@@ -33,7 +33,7 @@
   ", senza una versione corretta nota": ", with no known fixed version",
   "Libreria: {pacchetto}{versione}{corretto}.": "Library: {pacchetto}{versione}{corretto}.",
   "Il codice": "The code",
-  "Leggere il messaggio dello strumento e il codice qui sopra; se non e' un problema reale, salvare un verdetto con il motivo (tcv verdetti.aggiungi ... verdetto=false_positive).": "Read the tool's message and the code above; if it is not a real problem, save a verdict with the reason (tcv verdetti.aggiungi ... verdetto=false_positive).",
+  "Leggere il messaggio dello strumento e il codice qui sopra; se non e' un problema reale, salvare un verdetto con il motivo (tcv verdicts.add ... verdict=false_positive).": "Read the tool's message and the code above; if it is not a real problem, save a verdict with the reason (tcv verdicts.add ... verdict=false_positive).",
   "Aggiornare {pacchetto} almeno alla {versione}.": "Upgrade {pacchetto} to at least {versione}.",
   "Correzione proposta nella revisione: {correzione}": "Fix proposed in the review: {correzione}",
   "La pagina della regola: tcv regola {id}": "The rule page: tcv regola {id}",

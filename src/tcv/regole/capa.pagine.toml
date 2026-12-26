@@ -15,7 +15,7 @@ usano anche debugger, strumenti per le mod dei giochi, alcuni antivirus e strume
 """
 correggi = """
 Verificare che serva: se il programma e' tuo e la funzione e' voluta, nascondere il risultato con una
-soppressione motivata (tcv soppressioni.aggiungi). Se il file e' di altri e non sai perche' lo fa, non eseguirlo
+soppressione motivata (tcv suppressions.add). Se il file e' di altri e non sai perche' lo fa, non eseguirlo
 e scaricarlo di nuovo da una fonte ufficiale, controllandone l'impronta.
 """
 titolo_en = "The program writes code into another process's memory"
@@ -29,7 +29,7 @@ game modding tools, some antivirus programs and accessibility tools use it too.
 """
 correggi_en = """
 Check that it is needed: if the program is yours and the feature is intended, hide the finding with a suppression
-that states the reason (tcv soppressioni.aggiungi). If the file is someone else's and you do not know why it does
+that states the reason (tcv suppressions.add). If the file is someone else's and you do not know why it does
 this, do not run it, and download it again from an official source, checking its hash.
 """
 

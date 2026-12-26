@@ -1,4 +1,4 @@
-# Pagine delle regole di zap (prova dal vivo, solo su richiesta: tcv dast / scansioni.dast visita un sito proprio
+# Pagine delle regole di zap (prova dal vivo, solo su richiesta: tcv dast / scans.dast visita un sito proprio
 # con ZAP baseline, passiva, senza attaccare; serve Docker). Formato: vedi src/tcv/pagine.py.
 # L'id e' zap- seguito dal numero della regola di ZAP (pluginid): una sola pagina generica.
 

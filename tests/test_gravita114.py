@@ -223,3 +223,20 @@ def test_48_ruff_vero_niente_b008_su_depends(tmp_path):
     trovati, _ = ruff.Ruff().scan(ruff.Ruff().executable(), build_context(root), Config(), tmp_path)
     b008 = [f for f in trovati if f.rule_id == "B008"]
     assert len(b008) == 1 and "time.time" in b008[0].message
+
+
+# ---------------------------------------------------------------- 52. float == 0.0: guardia contro la divisione per zero
+def test_52_confronto_con_zero_non_e_float_equality():
+    from tcv.tools.logic import check_source
+    codice = textwrap.dedent("""\
+        def media(somma, n, peso):
+            if n == 0.0 or peso != 0.:
+                return 0.0
+            if -0.0 == somma:
+                return 1
+            if somma == 0.1:
+                return 2
+            return somma / n if 1.5 != n else 3
+        """)
+    righe = sorted(r[1] for r in check_source(codice) if r[0] == "float-equality")
+    assert righe == [6, 8]

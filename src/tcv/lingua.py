@@ -321,7 +321,8 @@ def da_argv(argv: list[str]) -> list[str]:
 
 
 def da_cartella(cartella) -> None:
-    """Legge `[generale] lingua` dal `.tcv.toml` di una cartella (se c'e' ed e' leggibile)."""
+    """Legge `[generale] lingua` dal `.tcv.toml` di una cartella (se c'e', e' leggibile e la lingua e' valida: un
+    valore sbagliato non cancella quello letto prima da un'altra cartella)."""
     import tomllib
     from pathlib import Path
 
@@ -333,7 +334,7 @@ def da_cartella(cartella) -> None:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return
     generale = dati.get("generale")
-    if isinstance(generale, dict) and "lingua" in generale:
+    if isinstance(generale, dict) and _valida(generale.get("lingua")):
         imposta_da_config(generale.get("lingua"))
 
 

@@ -2,8 +2,6 @@ import os
 import subprocess
 import sys
 
-import pytest
-
 from tcv.cli import main
 from tcv.hooks import MARKER
 
@@ -37,8 +35,9 @@ def test_not_a_repo(tmp_path):
     assert main(["hook", "install", str(tmp_path)]) == 2
 
 
-@pytest.mark.skipif(os.name == "nt", reason="esecuzione dello script sh")
 def test_hook_blocks_commit(project):
+    """Il commit vero: git esegue lo script installato (su Windows con lo sh di Git per Windows, come per chi fa
+    il commit)."""
     _git_repo(project)
     subprocess.run(["git", "-C", str(project), "config", "user.email", "t@t"], check=True)
     subprocess.run(["git", "-C", str(project), "config", "user.name", "t"], check=True)

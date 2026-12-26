@@ -2,7 +2,8 @@
 di copertura (`coverage_gaps`) o gli avvisi (`warnings`) del report, con cosa fare.
 
 Ogni collaudo costruisce il suo progetto finto in tmp_path. Quelli che usano uno strumento vero (bandit, mypy,
-vulture, osv-scanner, actionlint) si saltano se manca; trivy, osv-scanner e actionlint li trova TCV_TOOLS_DIR.
+vulture, osv-scanner, actionlint) si saltano se manca; trivy, osv-scanner e actionlint li prende la fixture
+strumenti_veri, in sola lettura, dalla cartella degli strumenti di TCV.
 """
 
 import json
@@ -39,9 +40,9 @@ def _run(result, nome):
 
 def _serve(programma: str) -> None:
     """Salta il collaudo se manca lo strumento. Al momento del collaudo, non alla raccolta: conftest cambia
-    TCV_TOOLS_DIR solo durante il collaudo."""
+    TCV_TOOLS_DIR e TCV_TOOLS_READONLY_DIR (fixture strumenti_veri) solo durante il collaudo."""
     if not which(programma):
-        pytest.skip(f"{programma} non installato (TCV_TOOLS_DIR per quelli che scarica TCV)")
+        pytest.skip(f"{programma} non installato (ne' nel PATH ne' nella cartella degli strumenti di TCV)")
 
 
 # ---------------------------------------------------------------- 16: sintassi di un Python piu' nuovo
@@ -66,7 +67,7 @@ def test_bandit_errori_di_lettura_vanno_fra_le_lacune(tmp_path):
                                           "altro.py": ("altro", "Exception while scanning file")}
 
 
-def test_bandit_vero_dice_i_file_che_non_legge(tmp_path):
+def test_bandit_vero_dice_i_file_che_non_legge(tmp_path, strumenti_veri):
     _serve("bandit")
     (tmp_path / "nuovo.py").write_text("import subprocess\n" + PY314, encoding="utf-8")
     (tmp_path / "vecchio.py").write_text("import subprocess\nsubprocess.call(input(), shell=True)\n", encoding="utf-8")
@@ -159,7 +160,7 @@ def test_junction_non_seguite_e_dette_negli_avvisi(tmp_path):
 
 
 @solo_windows
-def test_strumenti_esterni_non_seguono_le_junction(tmp_path):
+def test_strumenti_esterni_non_seguono_le_junction(tmp_path, strumenti_veri):
     """bandit visita la cartella da solo: senza le esclusioni seguiva la junction (e il ciclo) all'infinito."""
     _serve("bandit")
     fuori, progetto = tmp_path / "fuori", tmp_path / "progetto"
@@ -231,7 +232,7 @@ def test_file_bloccato_escluso_e_detto(tmp_path):
 
 
 @solo_windows
-def test_file_bloccato_non_fa_fallire_gli_esterni(tmp_path):
+def test_file_bloccato_non_fa_fallire_gli_esterni(tmp_path, strumenti_veri):
     """vulture falliva del tutto (PermissionError) per un solo file aperto in esclusiva."""
     _serve("vulture")
     (tmp_path / "aperto.py").write_text("x = 1\n", encoding="utf-8")
@@ -275,7 +276,7 @@ def test_manifest_utf16_letti_dagli_strumenti_interni(tmp_path):
     assert _run(r, "dependencies").detail.startswith("2 dipendenze")
 
 
-def test_osv_scanner_legge_i_manifest_utf16_da_una_copia(tmp_path):
+def test_osv_scanner_legge_i_manifest_utf16_da_una_copia(tmp_path, strumenti_veri):
     _serve("osv-scanner")
     (tmp_path / "requirements.txt").write_text("django==2.0.0\n", encoding="utf-16")
     r = scan(tmp_path, only=["osv-scanner"], cache=False)
@@ -287,7 +288,7 @@ def test_osv_scanner_legge_i_manifest_utf16_da_una_copia(tmp_path):
 # ---------------------------------------------------------------- 21: mypy e moduli con lo stesso nome
 
 @pytest.mark.parametrize("file", [("app/main.py", "strumenti/main.py"), ("main.py", "src/main.py")])
-def test_mypy_con_due_main(tmp_path, file):
+def test_mypy_con_due_main(tmp_path, file, strumenti_veri):
     _serve("mypy")
     for rel in file:
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +358,7 @@ def test_actionlint_riceve_i_file_dei_workflow(tmp_path, monkeypatch):
     assert visti[0][-2:] == [".github/workflows/ci.yml", ".github/workflows/rilascio.yaml"]
 
 
-def test_actionlint_vero_fuori_da_git(tmp_path):
+def test_actionlint_vero_fuori_da_git(tmp_path, strumenti_veri):
     _serve("actionlint")
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     (tmp_path / ".github" / "workflows" / "ci.yml").write_text(WORKFLOW, encoding="utf-8")

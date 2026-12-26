@@ -3,13 +3,13 @@
 Analizza il codice di un progetto con molti strumenti (SAST, segreti, dipendenze, infrastruttura, Supabase),
 toglie il rumore usando il contesto del progetto e dà un punteggio pesato sulla gravità.
 
-## Da dove si comincia
+## Da dove si comincia (where to start)
 
 1. `.\tcv.cmd status --data <progetto>`: quanti risultati, verdetti e scansioni ci sono, le impostazioni, l'ultimo evento.
 2. `.\tcv.cmd commands`: l'elenco dei comandi (con `!` quelli che non si possono annullare).
 3. `.\tcv.cmd describe <comando>`: parametri, valori ammessi, un esempio pronto da copiare.
 
-## I sette verbi
+## I sette verbi (the seven verbs)
 
 Dalla cartella di questo repository (`tcv` se il pacchetto è installato con pip):
 
@@ -30,7 +30,7 @@ In più, per le **domande sui dati**: `.\tcv.cmd py domanda.py --data C:\progett
 Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n` (0 = tutte), `--after n`, `--full`,
 `--params '<json>'`, `--params-file <file>`. Uscita `0` riuscito, `1` qualsiasi errore (messaggio su stderr).
 
-## I comandi che fanno il grosso del lavoro
+## I comandi che fanno il grosso del lavoro (the commands that do most of the work)
 
 | Comando | A cosa serve |
 |---|---|
@@ -40,11 +40,11 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `scansioni.dast indirizzo=http://localhost:3000` | prova dal vivo un sito proprio con ZAP baseline (passiva, serve Docker); gli avvisi entrano nel report. `mostra=true` scrive solo il comando |
 | `scansioni.fuzz funzione=pacchetto.modulo:funzione secondi=60` | prova una funzione Python che legge dati con atheris (esegue il codice del progetto; non su Windows, mai con un progetto non fidato) |
 | `scansioni.api schema=http://127.0.0.1:8000/openapi.json` | prova un'API gia' avviata dal suo schema OpenAPI con Schemathesis (le richieste possono scrivere dati: solo app proprie in prova; `remoto=true` per un indirizzo che non e' localhost; mai con un progetto non fidato) |
-| `risultati.list gravita=medium da_rivedere=true` | i risultati dal piÃ¹ urgente; filtri per strumento, categoria, percorso, nuovi; `raggruppa=true` mette gli avvisi della stessa versione di un pacchetto in una voce sola, con la versione che li chiude tutti; `counted=true` solo quelli che contano (i numeri di `summary.read`), `bucket=` un gruppo solo (`security`, `bugs`, `deps`, `complexity`); con `--json` ogni voce ha anche `title` (il problema in parole semplici), `bucket` e `where` |
-| `dipendenze.controlla pacchetto=npm:lodash@4.17.21` | prima di installare un pacchetto: vulnerabilitÃ  e malware (OSV), etÃ  della versione, Scorecard, nomi simili (deps.dev); `data.verdetto` = no, attenzione o ok, `data.motivi` il perchÃ©. Manda solo nome e versione del pacchetto |
+| `risultati.list gravita=medium da_rivedere=true` | i risultati dal più urgente; filtri per strumento, categoria, percorso, nuovi; `raggruppa=true` mette gli avvisi della stessa versione di un pacchetto in una voce sola, con la versione che li chiude tutti; `counted=true` solo quelli che contano (i numeri di `summary.read`), `bucket=` un gruppo solo (`security`, `bugs`, `deps`, `complexity`); con `--json` ogni voce ha anche `title` (il problema in parole semplici), `bucket` e `where` |
+| `dipendenze.controlla pacchetto=npm:lodash@4.17.21` | prima di installare un pacchetto: vulnerabilità e malware (OSV), età della versione, Scorecard, nomi simili (deps.dev); `data.verdetto` = no, attenzione o ok, `data.motivi` il perché. Manda solo nome e versione del pacchetto |
 | `risultati.read risultato=<id>` | un risultato con il codice attorno, le note e il percorso dei dati (le righe dei segreti trovati da qualunque strumento sono coperte) |
 | `risultati.spiega risultato=<id>` | lo stesso risultato spiegato in italiano semplice (senza AI): codice, percorso dei dati a parole, perché è un problema, come correggerlo; da mostrare alla persona così com'è |
-| `regole.list strumento=bandit cerca=pickle` / `regole.read regola=bandit/B608` | le pagine delle regole (dati di TCV, 648): cosa significa, perché, come correggere, esempio sbagliato e corretto; `anche` = le regole di altri strumenti uguali (ruff/S608) |
+| `regole.list strumento=bandit cerca=pickle` / `regole.read regola=bandit/B608` | le pagine delle regole (dati di TCV, 719): cosa significa, perché, come correggere, esempio sbagliato e corretto; `anche` = le regole di altri strumenti uguali (ruff/S608) |
 | `scansioni.confronta prima=v0.8.3 dopo=v0.8.4 strumenti=bandit,secrets` | verifica due versioni (tag, commit, ramo o cartella) in cloni provvisori e dice cosa è peggiorato e cosa migliorato; scrive `tcv-report/confronto.*`; lancia gli strumenti due volte |
 | `verdetti.aggiungi risultato=<id> verdetto=false_positive motivo="..."` | decide se è un problema reale; vale finché il codice non cambia |
 | `verdetti.importa file=verdetti.json` | salva molti verdetti in una volta (formato di `review.md`) |
@@ -71,7 +71,7 @@ Opzioni: `--json`, `--dry-run`, `--data <cartella>`, `--fields a,b`, `--limit n`
 | `report.read project=THE-QUANT` / `report.write formats=txt,pdf` | dove sono i report dell'ultima verifica (`json`, `html`, `md`, `txt`, `pdf`…; null se manca); `report.write` riscrive `report.txt` e `report.pdf` dal `report.json` (ogni verifica li scrive già da sola) |
 | `preferences.read` / `preferences.change language=en expert=true` | le preferenze della persona per tutti i progetti: la lingua (`it`, `en`, `auto` = la lingua del sistema; `--lang`, `TCV_LANG` e `[generale] lingua` del `.tcv.toml` contano di più) e la vista esperta della finestra (`expert`, predefinita `false`) |
 
-## Uno script `run`
+## Uno script `run` (a run script)
 
 Un oggetto JSON per riga; righe vuote e commenti (`#`, `//`) ignorati; `-` legge da stdin. Se un passo sbaglia non
 si scrive niente e non si stampa niente.
@@ -85,7 +85,7 @@ si scrive niente e non si stampa niente.
 {"id": "scansioni.grafico"}
 ```
 
-## Cosa sapere
+## Cosa sapere (good to know)
 
 - **Sistema dei comandi**: segue THE COMMAND, guida v8. I nomi fissi sono in inglese (verbi `status` ed
   `events`, opzioni `--fields`, `--limit`, `--after`, letture `<area>.list` e `<area>.read`, area `settings`,
@@ -182,13 +182,13 @@ del percorso dei dati), `peggiori(n)`, `conteggi(per)`, `file_piu_colpiti(n)`, `
 
 | Vista | Colonne |
 |---|---|
-| `risultati` | `id` (impronta), `strumento`, `regola`, `gravita` (criticalâ€¦info), `rango` (4â€¦0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, tornato, existing o null senza confronto), `cwe` (separati da virgola), `anche_da` (altri strumenti che lo segnalano), `corretto_in` (versione con la correzione), `pacchetto`, `confidenza`, `priorita` (ordine di urgenza dei report), `note`, `verdetto` (false_positive, confirmed, uncertain o null), `passi` (lunghezza del percorso dei dati), `epss` (dipendenze: probabilita' di attacco nei prossimi 30 giorni, 0-1, solo con `[dependencies] online`), `kev` (dipendenze: data di ingresso nel catalogo CISA KEV delle vulnerabilita' gia' sfruttate, o null), `prima_vista` (giorno della prima comparsa), `scade_sla` (giorno in cui esce dallo SLA, null se non ha SLA) |
+| `risultati` | `id` (impronta), `strumento`, `regola`, `gravita` (critical…info), `rango` (4…0), `categoria` (security, secret, dependency, supply-chain, bug, quality), `percorso`, `riga`, `messaggio`, `stato` (active, suppressed), `novita` (new, tornato, existing o null senza confronto), `cwe` (separati da virgola), `anche_da` (altri strumenti che lo segnalano), `corretto_in` (versione con la correzione), `pacchetto`, `confidenza`, `priorita` (ordine di urgenza dei report), `note`, `verdetto` (false_positive, confirmed, uncertain o null), `passi` (lunghezza del percorso dei dati), `epss` (dipendenze: probabilita' di attacco nei prossimi 30 giorni, 0-1, solo con `[dependencies] online`), `kev` (dipendenze: data di ingresso nel catalogo CISA KEV delle vulnerabilita' gia' sfruttate, o null), `prima_vista` (giorno della prima comparsa), `scade_sla` (giorno in cui esce dallo SLA, null se non ha SLA) |
 | `percorsi` | `risultato` (id), `passo` (da 1), `percorso`, `riga`, `testo`: il percorso dei dati esterni fino al punto pericoloso |
 | `verdetti` | `id` (quello del risultato), `nome`, `verdetto`, `motivo`, `gravita`, `correzione`, `revisore`, `data`, `scade` (data o versione fino a cui vale, o null) |
 | `scansioni` | `id`, `data` (UTC), `versione`, `commit_git`, `sicurezza` e `difetti` (0-100), `attivi`, `soppressi`, `nuovi`, `risolti`, `da_rivedere`, `critici`, `alti`, `medi`, `bassi`, `info` |
 | `strumenti` | gli strumenti dell'ultima scansione: `nome`, `stato` (ok, missing, failed, skipped), `risultati`, `durata_s`, `versione`, `dettaglio` |
 
-## Dove sta lo stato
+## Dove sta lo stato (where the state lives)
 
 La cartella dei dati è il progetto analizzato: `--data <cartella>`, oppure la variabile `TCV_DATA`, altrimenti la
 cartella corrente.
@@ -242,7 +242,7 @@ stare, e un errore di TCV non blocca mai Claude. `settings.remove_claude_hook` t
 ancora dove dicono. Lo stato di una sessione (linee di base, falle gia' dette) sta in `claude-hook/` nella cartella di
 TCV, mai nel progetto; le sessioni ferme da 7 giorni si cancellano.
 
-## Scelte di questo programma
+## Scelte di questo programma (choices of this program)
 
 La finestra (`tcv finestra`, in Rust e Slint nella cartella `finestra/`, un eseguibile a parte come permette la 2.19)
 non ha logica sua: ogni bottone lancia un comando del registro con `tcv exec <comando> --json` (le letture con

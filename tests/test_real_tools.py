@@ -1,8 +1,10 @@
 """Every external scanner, for real, on a tiny project with a known defect.
 
-Skipped when the tool is not installed. The "Strumenti reali" workflow installs
-them all on GitHub's machines and sets TCV_REAL_TOOLS to the list that must be
-present: there, a missing tool is a failure.
+Skipped when the tool is not installed. The tools are looked for on PATH and, read-only, in TCV's own tools folder
+(fixture strumenti_veri: TCV_TOOLS_DIR if set, otherwise the person's): nothing a test writes ends up there. The
+"Strumenti reali" workflow installs them all on GitHub's machines and sets TCV_REAL_TOOLS to the list that must be
+present: there, a missing tool is a failure. test_every_external_tool_has_a_real_case keeps the list complete: an
+external tool has its case here or is in SENZA_CASO with the reason.
 """
 
 import os
@@ -19,6 +21,7 @@ from tcv.engine import scan
 from tcv.models import ToolState
 from tcv.tools import all_tools
 
+pytestmark = pytest.mark.usefixtures("strumenti_veri")
 REQUIRED = {t for t in os.environ.get("TCV_REAL_TOOLS", "").split(",") if t}
 TOOLS = {t.name: t for t in all_tools()}
 # Built at run time so that no scanner (or GitHub) sees a token in this file.
@@ -54,8 +57,34 @@ KUBE_DEPLOY = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\ns
 
 ZIZMOR_WF = ("on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
              "      - run: echo \"${{ github.event.issue.title }}\"\n")
+ACTIONLINT_WF = ("on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+                 "      - run: echo \"${{ github.evnt_name }}\"\n")
+PS1 = '$p = ConvertTo-SecureString "Segreta123" -AsPlainText -Force\nInvoke-Expression $args[0]\n'
+# jscpd vuole almeno 100 token uguali (MIN_TOKEN): una funzione vera, copiata in due file
+DUP_JS = """function calcolaTotale(righe) {
+  let totale = 0;
+  for (const riga of righe) {
+    if (riga.quantita > 0 && riga.prezzo > 0) {
+      const sconto = riga.sconto ? riga.prezzo * riga.sconto / 100 : 0;
+      totale += (riga.prezzo - sconto) * riga.quantita;
+    } else if (riga.omaggio) {
+      totale += 0;
+    } else {
+      throw new Error("riga non valida: " + JSON.stringify(riga));
+    }
+  }
+  const iva = totale * 0.22;
+  const spedizione = totale > 100 ? 0 : 7.5;
+  return { totale, iva, spedizione, complessivo: totale + iva + spedizione };
+}
+"""
+JS_ACROSS_FUNCTIONS = ("const { exec } = require('child_process');\n"
+                       "function runIt(cmd) {\n"
+                       "  exec('ls ' + cmd);\n"
+                       "}\n"
+                       "app.get('/a', (req, res) => { runIt(req.query.name); });\n")
 
-# tool -> (files, expected rule, expected path, expected line or None)
+# tool -> (files, expected rule or None, expected path or None, expected line or None)
 CASES = {
     "bandit": ({"a.py": "import pickle\npickle.loads(b'')\n"}, "B301", "a.py", 2),
     "ruff": ({"a.py": "print(missing_name)\n"}, "F821", "a.py", 1),
@@ -93,7 +122,32 @@ CASES = {
     "swiftlint": ({"a.swift": "let a: Any = 1\nlet b = a as! Int\n"}, "force_cast", "a.swift", 2),
     # senza classpath detekt salta le regole che vogliono i tipi (UnsafeCallOnNullableType): una che non li vuole
     "detekt": ({"src/a.kt": "fun f() {\n    System.gc()\n}\n"}, "ExplicitGarbageCollectionCall", "src/a.kt", 2),
+    # lychee senza rete (--offline): un link a un file che non c'e'
+    "lychee": ({"README.md": "# Prova\n\nVedi la [guida](docs/manca.md).\n"}, "file-mancante", "README.md", 3),
+    "squawk": ({"migrations/001_indice.sql": "CREATE INDEX idx_utenti_email ON utenti (email);\n"},
+               "require-concurrent-index-creation", "migrations/001_indice.sql", 1),
+    "actionlint": ({".github/workflows/ci.yml": ACTIONLINT_WF}, "expression", ".github/workflows/ci.yml", 6),
+    "psscriptanalyzer": ({"script.ps1": PS1}, "PSAvoidUsingConvertToSecureStringWithPlainText", "script.ps1", 1),
+    # tsc parte solo con le dipendenze del progetto (node_modules): qui non ne servono
+    "tsc": ({"tsconfig.json": '{"compilerOptions": {"strict": true, "noEmit": true}, "include": ["src"]}\n',
+             "src/a.ts": 'const n: number = "x";\nexport { n };\n', "node_modules/.keep": ""},
+            "TS2322", "src/a.ts", 1),
+    # quale dei due file jscpd nomina dipende dall'ordine in cui li legge
+    "jscpd": ({"src/dup1.js": DUP_JS, "src/dup2.js": DUP_JS}, "codice-duplicato", None, 1),
+    "pyright": ({"b.py": "def f(n: int) -> int:\n    return n\n\n\nf('x')\n"}, "reportArgumentType", "b.py", 5),
+    "flow-js": ({"app.js": JS_ACROSS_FUNCTIONS}, "external-to-shell", "app.js", 3),
 }
+# Strumenti esterni senza un caso qui, ciascuno con il perche'
+SENZA_CASO = {
+    "capa": "test_real_capa_reads_a_program: legge un programma vero del sistema",
+    "trufflehog": ("test_real_trufflehog_runs_and_skips_unverified: un segreto che funziona davvero non puo' stare "
+                   "in un collaudo; si prova che gira e che uno finto non viene riportato"),
+    "pysa": ("sperimentale: parte solo con la .pyre_configuration e i modelli di taint del progetto; pyre non gira "
+             "su Windows"),
+    "trivy-immagini": "serve Docker e un'immagine scaricata (test_real_tools prova trivy sulle dipendenze)",
+}
+# Configurazione per strumento: pyright parte da solo solo se il progetto lo configura
+CONFIG = {"pyright": {"types_pyright": True}, "trufflehog": {"trufflehog_enabled": True}}
 
 
 def _project(root: Path, files: dict) -> Path:
@@ -131,10 +185,17 @@ def _need(name: str):
         pytest.skip(f"{name} non installato")
 
 
-def _config() -> Config:
+def _config(name: str = "") -> Config:
     # Only the bundled rules: no registry download, same result everywhere.
     from tcv.tools.semgrep import BUNDLED_RULES
-    return Config(semgrep_config=[str(BUNDLED_RULES)], bundled_rules=False)
+    return Config(semgrep_config=[str(BUNDLED_RULES)], bundled_rules=False, **CONFIG.get(name, {}))
+
+
+def test_every_external_tool_has_a_real_case():
+    """Ogni strumento esterno ha il suo caso con un difetto noto, o e' in SENZA_CASO con il perche'."""
+    esterni = {t.name for t in all_tools() if not t.builtin}
+    assert sorted(esterni - set(CASES) - set(SENZA_CASO)) == []
+    assert not set(SENZA_CASO) & set(CASES) and set(SENZA_CASO) <= esterni and set(CASES) <= esterni
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -147,10 +208,10 @@ def test_real_tool_finds_known_defect(name, tmp_path):
     work.mkdir()
     _prepare(name, root)
     before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if "__pycache__" not in p.parts)
-    run = TOOLS[name].execute(build_context(root), _config(), work)
+    run = TOOLS[name].execute(build_context(root), _config(name), work)
     assert run.state is ToolState.OK, run.detail
     found = [(f.rule_id, f.path, f.line) for f in run.findings]
-    assert any((rule is None or r == rule) and p == path and (line is None or n == line)
+    assert any((rule is None or r == rule) and (path is None or p == path) and (line is None or n == line)
                for r, p, n in found), found
     assert run.version, "versione non riconosciuta"
     after = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if "__pycache__" not in p.parts)
@@ -190,11 +251,16 @@ def test_real_dependency_scanners_are_merged(tmp_path):
     assert {hits[0].tool, *hits[0].also_reported_by} == set(names)
 
 
-JS_ACROSS_FUNCTIONS = ("const { exec } = require('child_process');\n"
-                       "function runIt(cmd) {\n"
-                       "  exec('ls ' + cmd);\n"
-                       "}\n"
-                       "app.get('/a', (req, res) => { runIt(req.query.name); });\n")
+def test_real_trufflehog_runs_and_skips_unverified(tmp_path):
+    """trufflehog vero: gira, la versione si riconosce, e il token finto (che GitHub rifiuta) non viene riportato:
+    TCV tiene solo i segreti che funzionano ancora."""
+    _need("trufflehog")
+    root, work = _project(tmp_path / "p", CASES["gitleaks"][0]), tmp_path / "w"
+    work.mkdir()
+    run = TOOLS["trufflehog"].execute(build_context(root), _config("trufflehog"), work)
+    assert run.state is ToolState.OK, run.detail
+    assert run.findings == [] and run.version
+    assert sorted(p.name for p in root.iterdir()) == ["conf.py"]
 
 
 def test_real_opengrep_follows_javascript_across_functions(tmp_path):

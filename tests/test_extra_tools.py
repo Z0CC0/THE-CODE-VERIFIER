@@ -13,6 +13,13 @@ from tcv.tools.complexity import function_complexities, severity_for
 from tcv.tools.semgrep import BUNDLED_RULES, Opengrep, parse as parse_semgrep
 
 
+def _motore_o_salta() -> None:
+    """Opengrep o semgrep, cercati mentre il collaudo gira (con strumenti_veri anche nella cartella degli strumenti di
+    TCV, in sola lettura): alla raccolta l'ambiente non e' ancora quello del collaudo."""
+    if not which("opengrep", "semgrep"):
+        pytest.skip("opengrep/semgrep non installato")
+
+
 def test_shellcheck(ctx):
     out = json.dumps({"comments": [{"file": "run.sh", "line": 3, "level": "warning",
                                     "code": 2086, "message": "Double quote"}]})
@@ -132,9 +139,8 @@ def test_bundled_rule_ids_are_shortened(ctx):
     assert f.rule_id == "tcv-python-external-to-shell"
 
 
-@pytest.mark.skipif(not which("opengrep", "semgrep"),
-                    reason="opengrep/semgrep non installato")
-def test_bundled_rules_on_real_engine(tmp_path):
+def test_bundled_rules_on_real_engine(tmp_path, strumenti_veri):
+    _motore_o_salta()
     import subprocess
     (tmp_path / "a.py").write_text(
         "import os, subprocess, sqlite3\n"
@@ -175,8 +181,8 @@ def test_report_in_system_code_page_does_not_fail(ctx, tmp_path, monkeypatch):
     assert [f.rule_id for f in findings] == ["r"] and seen["PYTHONUTF8"] == "1"
 
 
-@pytest.mark.skipif(not which("opengrep", "semgrep"), reason="opengrep/semgrep non installato")
-def test_adapter_on_real_engine_with_non_ascii_source(tmp_path):
+def test_adapter_on_real_engine_with_non_ascii_source(tmp_path, strumenti_veri):
+    _motore_o_salta()
     root, work = tmp_path / "p", tmp_path / "w"
     root.mkdir()
     work.mkdir()
@@ -255,8 +261,8 @@ document.write(location.hash);
 """
 
 
-@pytest.mark.skipif(not which("opengrep", "semgrep"), reason="opengrep/semgrep non installato")
-def test_bundled_js_rules_on_real_engine(tmp_path):
+def test_bundled_js_rules_on_real_engine(tmp_path, strumenti_veri):
+    _motore_o_salta()
     import subprocess
     (tmp_path / "app.js").write_text(JS_APP, encoding="utf-8")
     (tmp_path / "page.ts").write_text(TS_PAGE, encoding="utf-8")

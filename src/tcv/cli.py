@@ -1544,6 +1544,19 @@ def _argomenti_di_powershell(argv: list[str]) -> list[str]:
     return out
 
 
+def _senza_lang(argv: list[str]) -> list[str]:
+    """Gli argomenti senza `--lang X` e `--lang=X` (per decidere chi risponde a un --lang sbagliato)."""
+    out, salta = [], False
+    for a in argv:
+        if salta:
+            salta = False
+        elif a == "--lang":
+            salta = True
+        elif not a.startswith("--lang="):
+            out.append(a)
+    return out
+
+
 def _cartella_del_progetto(argv: list[str]) -> str | None:
     """La cartella del progetto scritta sulla riga di comando (--data, --project, --progetto) o in TCV_DATA."""
     for i, a in enumerate(argv):
@@ -1564,6 +1577,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         argv = lingua.da_argv(argv)
     except ValueError as exc:
+        resto = _senza_lang(argv)
+        if _is_command_system(resto) or (not resto and os.environ.get("TCV_TERMINALE")):
+            from tcv.comandi_cli import errore_di_uso  # sistema dei comandi: E8, uscita 1 (non 2)
+            return errore_di_uso(str(exc), "--json" in resto)
         print(f"tcv: {exc}", file=sys.stderr)
         return EXIT_USAGE
     # `[generale] lingua` del .tcv.toml: prima il progetto indicato, poi la cartella corrente

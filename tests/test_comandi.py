@@ -293,7 +293,8 @@ def test_script_forme_sbagliate(dati, capsys, monkeypatch):
     import io
     casi = [('\ufeff{"id": "verdetti.list", "parametri": {}}', "line 1: tcv: chiave sconosciuta «parametri»; "),
             ('{"id": "verdetti.list", "params": null}', "line 1: tcv: «params» deve essere un oggetto; "),
-            ('{"params": {}}', 'line 1: tcv: ogni riga e\' {"id": ..., "params": {...}}; '),
+            ('{"params": {}}', "line 1: tcv: «id» manca o non e' un testo; "),
+            ('[]', 'line 1: tcv: ogni riga e\' {"id": ..., "params": {...}}; '),
             ("\n\nnon json", "line 3: tcv: la riga non e' JSON; ")]
     for testo, inizio in casi:
         Path("s.jsonl").write_text(testo, encoding="utf-8")

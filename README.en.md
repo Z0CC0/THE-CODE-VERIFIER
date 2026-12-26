@@ -332,7 +332,7 @@ After downloading the repository (even onto the Desktop), once: double-click `in
 - «check all my projects» → `tcv progetti verifica` and the dashboard;
 - «does it follow the command system?» → the `guida` tool.
 
-If you move the TCV folder, run `installa-per-claude.cmd` again from the new one. `tcv claude mostra` prints the skill, `tcv claude togli` removes it.
+If you move the TCV folder, run `installa-per-claude.cmd` again from the new one. After TCV is updated the installed skill stays the old one: `tcv dottore` and `tcv verifica` warn when it is from another version (or points to a folder that no longer exists) and write the command that updates it (`tcv claude installa`, or `installa-per-claude.cmd` again). `tcv claude mostra` prints the skill, `tcv claude togli` removes it.
 
 ## Ready-made prompts for Claude Code: `tcv prompt.build`
 

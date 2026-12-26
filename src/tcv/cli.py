@@ -474,6 +474,10 @@ def cmd_verifica(args) -> int:
     result = esito.result
     assert result is not None  # verifica() lo riempie sempre
     _stampa_verifica(args, esito, result)
+    from tcv.claude import avviso_skill
+    avviso = avviso_skill()
+    if avviso:
+        print("\n" + avviso)
     return _esito_verifica(result)
 
 
@@ -854,6 +858,14 @@ def cmd_dottore(args) -> int:
             stato, problemi = tr("NON scrivibile ({errore})", errore=exc.__class__.__name__), problemi + 1
         print(f"  {nome:<16} {cartella}  [{stato}]")
     _stampa_cartelle_vecchie()
+    from tcv import claude
+    stato_skill, file_skill = claude.stato_installata()
+    avviso = claude.avviso_skill()
+    if avviso:
+        problemi += 1
+        print("  " + tr("ATTENZIONE: {avviso}", avviso=avviso))
+    elif stato_skill == "aggiornata":
+        print(f"  {tr('skill di Claude'):<16} {file_skill}  [{tr('aggiornata')}]")
     for prog in ("git", "python", "node", "java", "go", "cargo", "dotnet"):
         print(f"  {prog:<16} {tr('si') if _sh.which(prog) else 'no'}")
     righe = tool_rows()

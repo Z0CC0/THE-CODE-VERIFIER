@@ -302,3 +302,38 @@ def test_installato_con_pip_skill_prompt_e_aiuto_indicano_il_manuale_del_pacchet
     assert claude.manuale() == copia
     from tcv.prompt import sezione_comandi  # la parte dei comandi di prompt.build
     assert any(str(copia) in r for r in sezione_comandi(None, []))  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------ 29. la skill installata vecchia si dice
+def test_skill_installata_vecchia_avvisata_da_dottore_e_verifica(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from tcv import claude, cli
+    assert claude.stato_installata()[0] == "assente" and claude.avviso_skill() is None
+    dest = claude.installa()
+    assert claude.stato_installata() == ("aggiornata", dest) and claude.avviso_skill() is None
+    # installata da un'altra copia di TCV che c'e': stesso testo, nessun allarme
+    dest.write_text(claude.testo(tmp_path), encoding="utf-8")
+    assert claude.stato_installata()[0] == "aggiornata"
+    # di un'altra versione (come quella del 24/12, senza prompt.build): si dice, con il comando
+    righe = [r for r in claude.testo().splitlines() if "prompt.build" not in r]
+    dest.write_text("\n".join(righe) + "\n", encoding="utf-8")
+    assert claude.stato_installata()[0] == "vecchia"
+    avviso = claude.avviso_skill()
+    assert avviso and str(dest) in avviso and "claude installa" in avviso
+    monkeypatch.setattr(cli, "tool_rows", lambda: [])
+    assert cli.main(["dottore"]) == 1
+    assert "ATTENZIONE: " + avviso in capsys.readouterr().out
+    import tcv.verifica
+    monkeypatch.setattr(tcv.verifica, "verifica", lambda *a, **k: SimpleNamespace(installati={}, mancanti=[],
+                                                                                  result=object()))
+    monkeypatch.setattr(cli, "_stampa_verifica", lambda *a: None)
+    monkeypatch.setattr(cli, "_esito_verifica", lambda r: 0)
+    assert cli.main(["verifica", str(tmp_path), "--no-installa"]) == 0
+    assert avviso in capsys.readouterr().out
+    # indica una cartella di TCV che non c'e' piu'
+    dest.write_text(claude.testo(tmp_path / "sparita"), encoding="utf-8")
+    assert claude.stato_installata()[0] == "spostata" and "non c'e' piu'" in claude.avviso_skill()
+    # al suo posto un'altra skill: non e' affar nostro
+    dest.write_text("---\nname: altra\n---\n", encoding="utf-8")
+    assert claude.stato_installata()[0] == "altra" and claude.avviso_skill() is None

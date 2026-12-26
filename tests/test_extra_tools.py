@@ -120,7 +120,7 @@ class K:
     assert got["simple"] == 1
     assert got["busy"] == 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2  # if, boolop(3 values), for, if, elif, while, except, comp+if
     assert got["K.m"] == 1 and got["K.m.inner"] == 2
-    assert severity_for(16, 15) is Severity.LOW and severity_for(45, 15) is Severity.HIGH
+    assert severity_for(16, 15) is Severity.LOW and severity_for(45, 15) is Severity.MEDIUM  # 1.1.4: mai grave
 
 
 def test_bundled_rule_ids_are_shortened(ctx):

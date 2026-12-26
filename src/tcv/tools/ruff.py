@@ -196,7 +196,7 @@ class Ruff(Tool):
         if res.returncode != 0:
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
         findings = parse(res.stdout, ctx)
-        detail = f"regole: {BASE} e {len(DIFETTI)} regole di difetti"
+        detail = tr("regole: {base} e {n} regole di difetti", base=BASE, n=len(DIFETTI))
         base += immutabili
         # un ruff vecchio senza le regole in anteprima non deve far perdere il resto
         anteprima = run([*base, "--preview", "--select", PREVIEW], cwd=ctx.root)

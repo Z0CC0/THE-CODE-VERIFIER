@@ -17,7 +17,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import chiesti, first_line, run
 from tcv.tools.base import Tool, ToolFailure
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 
 _DOCUMENTI = (".md", ".markdown")
 _MANCANTE = ("file not found", "cannot find file")
@@ -75,8 +75,8 @@ class Lychee(Tool):
             if res.returncode not in (0, 2) or not res.stdout.lstrip().startswith("{"):
                 raise ToolFailure(first_line(res.stderr) or first_line(res.stdout) or f"exit code {res.returncode}")
             out += parse_lychee(res.stdout, ctx)
-        quali = "anche i link verso internet" if online else "solo link locali e ancore, senza rete"
-        return out, f"{len(file)} file Markdown; {quali}"
+        quali = tr("anche i link verso internet") if online else tr("solo link locali e ancore, senza rete")
+        return out, tr_n(N_("un file Markdown; {quali}"), N_("{n} file Markdown; {quali}"), n=len(file), quali=quali)
 
 
 def _classifica(url: str, stato: str, dove: str) -> tuple[str, str]:

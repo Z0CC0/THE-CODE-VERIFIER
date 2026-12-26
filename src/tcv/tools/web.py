@@ -1374,4 +1374,4 @@ class Web(Tool):
         out += conclusioni(prog)
         if ctx.changed is not None:
             out = [f for f in out if f.path in ctx.changed]
-        return out, f"{n} file letti, {len(prog.rotte)} route"
+        return out, tr("{n} file letti, {rotte} route", n=n, rotte=len(prog.rotte))

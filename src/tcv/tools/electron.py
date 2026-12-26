@@ -35,7 +35,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import argomenti, js_senza_commenti, leggi, stringa_js
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 
 _JS = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx")
 _IMPOSTAZIONI = [
@@ -465,4 +465,4 @@ class Electron(Tool):
                                        category=Category.SECURITY, path=rel, line=_riga(testo, m.start()),
                                        cwe=["CWE-1021"], message=M_("webview con allowpopups: la pagina dentro "
                                        "puo' aprire nuove finestre di Electron")))
-        return out, f"{len(testi)} file con Electron"
+        return out, tr_n(N_("un file con Electron"), N_("{n} file con Electron"), n=len(testi))

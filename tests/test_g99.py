@@ -1536,7 +1536,7 @@ def test_binari_scan_salta_file_grandi_e_non_programmi(tmp_path, monkeypatch):
     (tmp_path / "app.vcxproj").write_text("<Project/>", encoding="utf-8")
     monkeypatch.setattr(t, "MAX_BYTES", len(pe32()) + 10)
     trovati, dettaglio = t.Binari().scan(None, build_context(tmp_path), Config(), tmp_path)
-    assert dettaglio == "1 programmi compilati letti"
+    assert dettaglio == "1 programma compilato letto"
     assert [(f.rule_id, f.path) for f in trovati] == [("binario-protezioni", "a.exe"), ("binario-non-firmato", "a.exe")]
     monkeypatch.setattr(t, "MAX_FILE", 0)
     assert t.Binari().scan(None, build_context(tmp_path), Config(), tmp_path)[1] == "0 programmi compilati letti"
@@ -1728,7 +1728,7 @@ def test_supabase_scan_salta_lockfile_e_minificati(tmp_path):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(testo, encoding="utf-8")
     trovati, dettaglio = Supabase().scan(None, build_context(tmp_path), Config(), tmp_path)
-    assert dettaglio.startswith("1 file SQL")
+    assert dettaglio.startswith("un file SQL")
     assert [(f.rule_id, f.path) for f in trovati] == [("SB-KEY-001", ".env.local"),
                                                      ("SB-AUTH-006", "supabase/config.toml")]
 

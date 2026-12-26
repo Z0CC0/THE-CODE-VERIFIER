@@ -39,7 +39,7 @@ from tcv.tools.base import Tool
 from tcv.tools.configurazioni import senza_commenti
 from tcv.tools.rust import senza_commenti_rs
 from tcv.tools.sorgente import leggi
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, tr, tr_n
 
 _CONF = re.compile(r"^(?:tauri(?:\.(?:windows|macos|linux|android|ios))?\.conf\.json5?"
                    r"|Tauri(?:\.(?:windows|macos|linux|android|ios))?\.toml)$")
@@ -451,7 +451,7 @@ class Tauri(Tool):
         confs = self._conf(ctx)
         for rel in confs:
             out += _app_tauri(ctx, rel)
-        return _senza_doppioni(out), f"{len(confs)} configurazioni"
+        return _senza_doppioni(out), tr_n(N_("{n} configurazione"), N_("{n} configurazioni"), n=len(confs))
 
 
 def _rs_dell_app(rel: str, prefisso: str) -> bool:

@@ -16,22 +16,22 @@ def _esegui(capsys, *argv):
 
 
 def test_describe_inglese(capsys, tmp_path):
-    codice, out, _ = _esegui(capsys, "--lang", "en", "describe", "verdetti.aggiungi", "--data", str(tmp_path))
+    codice, out, _ = _esegui(capsys, "--lang", "en", "describe", "verdicts.add", "--data", str(tmp_path))
     assert codice in (0, None)
-    assert out.startswith("verdetti.aggiungi: decides whether a finding is a real problem")
+    assert out.startswith("verdicts.add: decides whether a finding is a real problem")
     assert "why (required)" in out
-    assert "example: tcv exec verdetti.aggiungi" in out
+    assert "example: tcv exec verdicts.add" in out
 
 
 def test_describe_italiano_invariato(capsys, tmp_path):
-    _, out, _ = _esegui(capsys, "describe", "verdetti.aggiungi", "--data", str(tmp_path))
-    assert out.startswith("verdetti.aggiungi: decide se un risultato e' un problema reale")
+    _, out, _ = _esegui(capsys, "describe", "verdicts.add", "--data", str(tmp_path))
+    assert out.startswith("verdicts.add: decide se un risultato e' un problema reale")
     assert "perché (obbligatorio)" in out
 
 
 def test_describe_json_stesse_chiavi(capsys, tmp_path):
-    _, it, _ = _esegui(capsys, "describe", "scansioni.esegui", "--json", "--data", str(tmp_path))
-    _, en, _ = _esegui(capsys, "--lang", "en", "describe", "scansioni.esegui", "--json", "--data", str(tmp_path))
+    _, it, _ = _esegui(capsys, "describe", "scans.run", "--json", "--data", str(tmp_path))
+    _, en, _ = _esegui(capsys, "--lang", "en", "describe", "scans.run", "--json", "--data", str(tmp_path))
     a, b = json.loads(it), json.loads(en)
     assert list(a) == list(b) and list(a["params"]) == list(b["params"])
     assert a["id"] == b["id"] and a["example"] == b["example"]
@@ -41,7 +41,7 @@ def test_describe_json_stesse_chiavi(capsys, tmp_path):
 
 def test_commands_inglese(capsys, tmp_path):
     _, out, _ = _esegui(capsys, "--lang", "en", "commands", "--data", str(tmp_path))
-    assert "verdetti.list  the review verdicts saved in the project" in out
+    assert "verdicts.list  the review verdicts saved in the project" in out
     assert "use the window" in out
 
 
@@ -59,10 +59,10 @@ def test_errore_inglese(capsys):
 
 def test_errore_parametro_inglese(capsys, tmp_path, monkeypatch):
     monkeypatch.setenv("TCV_LANG", "en")
-    _, out, err = _esegui(capsys, "exec", "settings.cambia", "timeout=5", "--data", str(tmp_path))
-    assert "settings.cambia: timeout: given 5, accepted: from 10 to 86400" in out + err
+    _, out, err = _esegui(capsys, "exec", "settings.change", "timeout=5", "--data", str(tmp_path))
+    assert "settings.change: timeout: given 5, accepted: from 10 to 86400" in out + err
     monkeypatch.delenv("TCV_LANG")
-    _, out, err = _esegui(capsys, "exec", "settings.cambia", "timeout=5", "--data", str(tmp_path))
+    _, out, err = _esegui(capsys, "exec", "settings.change", "timeout=5", "--data", str(tmp_path))
     assert "accepted: da 10 a 86400" in out + err
 
 

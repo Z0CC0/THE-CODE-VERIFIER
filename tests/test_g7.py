@@ -134,7 +134,7 @@ def test_comando_verdetti_condivisi(tmp_path):
     from tcv.comandi import carica, esegui
     precisione._scrivi_condivisi({"k": {"chiave": "k", "strumento": "bandit", "regola": "B602", "progetto": "p",
                                         "file": "a.py", "motivo": "m", "data": "2026-12-24"}})
-    res = esegui(carica(tmp_path), "verdetti.condivisi", {})
+    res = esegui(carica(tmp_path), "verdicts.shared", {})
     assert res["data"][0]["regola"] == "B602"
     assert json.loads(Path(precisione._file_condivisi()).read_text(encoding="utf-8"))["versione"] == 1
 

@@ -58,9 +58,9 @@ def test_41_info_non_entra_nei_quattro_numeri(tmp_path, monkeypatch):
     numeri = {b["key"]: b["count"] for b in dati["buckets"]}
     assert numeri == {"security": 1, "bugs": 1, "deps": 0, "complexity": 0} and dati["active"] == 2
     assert dati["all_active"] == 4  # restano fra gli attivi del report
-    # risultati.list: senza counted ci sono tutti, con counted gli stessi numeri del riassunto
-    assert len(esegui(carica(d), "risultati.list", {})["data"]) == 4
-    assert len(esegui(carica(d), "risultati.list", {"counted": True})["data"]) == 2
+    # findings.list: senza counted ci sono tutti, con counted gli stessi numeri del riassunto
+    assert len(esegui(carica(d), "findings.list", {})["data"]) == 4
+    assert len(esegui(carica(d), "findings.list", {"counted": True})["data"]) == 2
 
 
 # ---------------------------------------------------------------- 42. mypy senza configurazione: indizi, non errori

@@ -10,7 +10,7 @@ from tests.test_comandi import USO, _io, dati  # noqa: F401  (dati e' la fixture
 
 # 72. cifre che non sono 0-9: un errore per l'AI, mai una traccia Python
 @pytest.mark.parametrize("argv, dove, opzione, valore", [
-    (["risultati.list", "--limit", "²"], "risultati.list", "--limit", "²"),
+    (["findings.list", "--limit", "²"], "findings.list", "--limit", "²"),
     (["events", "--limit", "٣"], "events", "--limit", "٣"),      # una cifra araba: isdigit() e int() la accettano
     (["events", "--after", "³"], "events", "--after", "³"),
     (["inspect", "risultati", "--limit", "1²"], "inspect", "--limit", "1²"),
@@ -26,10 +26,10 @@ def test_72_inspect_e_parametri_solo_cifre_ascii(dati, capsys):
     assert cli(["inspect", "risultati.²"]) == 1
     err = _io(capsys)[1]
     assert "Traceback" not in err and err.strip() == 'inspect: risultati.²: no "²" here; there is: positions 0 to 2'
-    assert cli(["settings.cambia", "timeout=٣٠٠", "--dry-run"]) == 1
-    assert _io(capsys)[1].strip() == 'settings.cambia: timeout: given "٣٠٠", accepted: integer'
-    assert cli(["scansioni.dast", "indirizzo=http://localhost:3000", "minuti=²", "--dry-run"]) == 1
-    assert _io(capsys)[1].strip() == 'scansioni.dast: minuti: given "²", accepted: integer'
+    assert cli(["settings.change", "timeout=٣٠٠", "--dry-run"]) == 1
+    assert _io(capsys)[1].strip() == 'settings.change: timeout: given "٣٠٠", accepted: integer'
+    assert cli(["scans.dast", "indirizzo=http://localhost:3000", "minuti=²", "--dry-run"]) == 1
+    assert _io(capsys)[1].strip() == 'scans.dast: minutes: given "²", accepted: integer'
 
 
 def test_72_cifre():
@@ -44,7 +44,7 @@ def test_81_lang_sbagliata_nel_sistema_dei_comandi_e_E8(capsys):
     assert main(["--lang", "xx", "status"]) == 1
     err = _io(capsys)[1].strip()
     assert err.startswith("tcv: --lang xx: ") and err.endswith(f"; {USO}")
-    assert main(["risultati.list", "--lang=xx", "--json"]) == 1
+    assert main(["findings.list", "--lang=xx", "--json"]) == 1
     assert json.loads(_io(capsys)[1])["error"].endswith(f"; {USO}")
     assert main(["--lang", "xx", "tools"]) == 2  # i sottocomandi classici restano come argparse
 
@@ -62,14 +62,14 @@ def _script(tmp_path, testo: str):
 
 
 def test_81_run_righe_solo_su_a_capo(dati, capsys, tmp_path):
-    riga = json.dumps({"id": "verdetti.list"})
+    riga = json.dumps({"id": "verdicts.list"})
     # U+2028, U+0085, \x0c non dividono le righe e non si tolgono: la riga 1 non e' JSON (regola 106)
     for sep in ("\u2028", "\x85", "\x0c"):
         assert cli(_script(tmp_path, riga + sep + riga + "\n")) == 1
         assert _io(capsys)[1].strip() == f"line 1: tcv: la riga non e' JSON; {USO}"
     # spazi, tab e \r intorno si tolgono; \r\n vale come a capo
     assert cli(_script(tmp_path, " \t" + riga + " \r\n\r\n# c\r\n" + riga + "\r\n")) == 0
-    assert _io(capsys)[0].count("ok verdetti.list: ") == 2
+    assert _io(capsys)[0].count("ok verdicts.list: ") == 2
     assert cli(_script(tmp_path, "\u2028# commento\n")) == 1  # non e' un commento: comincia con U+2028
     assert _io(capsys)[1].startswith("line 1: tcv: la riga non e' JSON;")
 
@@ -80,12 +80,12 @@ def test_81_run_righe_solo_su_a_capo(dati, capsys, tmp_path):
     ('{"params": {}}', "«id» manca o non e' un testo"),
     ('{"id": null}', "«id» manca o non e' un testo"),
     ('{"id": 5, "x": 1}', "chiave sconosciuta «x»"),       # prima la chiave sconosciuta, poi l'id (regola 106)
-    ('{"id": "verdetti.list", "params": null}', "«params» deve essere un oggetto"),
-    ('{"id": "verdetti.list", "params": {"verdetto": NaN}}', "la riga non e' JSON"),
-    ('{"id": "verdetti.list", "params": {"n": 99999999999999999999}}', "la riga non e' JSON"),
-    ('{"id": "verdetti.list", "params": {"n": 1e400}}', "la riga non e' JSON"),
-    ('{"id": "verdetti.list", "params": {"n": "\\ud800"}}', "la riga non e' JSON"),
-    ('{"id": "verdetti.list", "params": ' + "[" * 100 + "]" * 100 + "}", "la riga non e' JSON"),
+    ('{"id": "verdicts.list", "params": null}', "«params» deve essere un oggetto"),
+    ('{"id": "verdicts.list", "params": {"verdetto": NaN}}', "la riga non e' JSON"),
+    ('{"id": "verdicts.list", "params": {"n": 99999999999999999999}}', "la riga non e' JSON"),
+    ('{"id": "verdicts.list", "params": {"n": 1e400}}', "la riga non e' JSON"),
+    ('{"id": "verdicts.list", "params": {"n": "\\ud800"}}', "la riga non e' JSON"),
+    ('{"id": "verdicts.list", "params": ' + "[" * 100 + "]" * 100 + "}", "la riga non e' JSON"),
 ])
 def test_81_run_controlli_della_riga(dati, capsys, tmp_path, riga, cosa):
     assert cli(_script(tmp_path, riga + "\n")) == 1
@@ -93,29 +93,29 @@ def test_81_run_controlli_della_riga(dati, capsys, tmp_path, riga, cosa):
 
 
 def test_81_numeri_enormi(dati, capsys, tmp_path):
-    assert cli(["risultati.list", "--limit", "99999999999999999999"]) == 1
-    assert _io(capsys)[1].strip() == 'risultati.list: --limit: given "99999999999999999999", accepted: an integer from 0 up'
+    assert cli(["findings.list", "--limit", "99999999999999999999"]) == 1
+    assert _io(capsys)[1].strip() == 'findings.list: --limit: given "99999999999999999999", accepted: an integer from 0 up'
     assert cli(["events", "--after", "9223372036854775808"]) == 1
     assert cli(["events", "--after", "9223372036854775807"]) == 0
     _io(capsys)
-    assert cli(["settings.cambia", "timeout=99999999999999999999", "--dry-run"]) == 1
-    assert _io(capsys)[1].strip() == 'settings.cambia: timeout: given "99999999999999999999", accepted: integer'
-    assert cli(["settings.cambia", "--params", '{"timeout": 99999999999999999999}', "--dry-run"]) == 1
+    assert cli(["settings.change", "timeout=99999999999999999999", "--dry-run"]) == 1
+    assert _io(capsys)[1].strip() == 'settings.change: timeout: given "99999999999999999999", accepted: integer'
+    assert cli(["settings.change", "--params", '{"timeout": 99999999999999999999}', "--dry-run"]) == 1
     assert _io(capsys)[1].strip() == f"tcv: --params non e' JSON; {USO}"
     (tmp_path / "p.json").write_text('{"timeout": NaN}', encoding="utf-8")
-    assert cli(["settings.cambia", "--params-file", str(tmp_path / "p.json"), "--dry-run"]) == 1
+    assert cli(["settings.change", "--params-file", str(tmp_path / "p.json"), "--dry-run"]) == 1
     assert _io(capsys)[1].strip() == f"tcv: --params-file non contiene JSON; {USO}"
-    assert cli(["settings.cambia", "escludi=[1e999]", "--dry-run"]) == 1  # una lista dal terminale: JSON rigoroso
-    assert _io(capsys)[1].strip() == 'settings.cambia: escludi: given "[1e999]", accepted: list'
+    assert cli(["settings.change", "escludi=[1e999]", "--dry-run"]) == 1  # una lista dal terminale: JSON rigoroso
+    assert _io(capsys)[1].strip() == 'settings.change: exclude: given "[1e999]", accepted: list'
 
 
 def test_81_argomenti_vuoti(dati, capsys):
     casi = [(["status", ""], '«status» non vuole argomenti, dato ""'),
-            (["verdetti.list", ""], 'argomento senza «=»: ""'),
-            (["verdetti.list", "a b"], 'argomento senza «=»: "a b"'),
-            (["verdetti.list", "=x"], "nome vuoto prima di «=»: =x"),
-            (["verdetti.list", "a..b=x"], "nome vuoto prima di «=»: a..b=x"),
-            (["verdetti.list", ".a=x"], "nome vuoto prima di «=»: .a=x"),
+            (["verdicts.list", ""], 'argomento senza «=»: ""'),
+            (["verdicts.list", "a b"], 'argomento senza «=»: "a b"'),
+            (["verdicts.list", "=x"], "nome vuoto prima di «=»: =x"),
+            (["verdicts.list", "a..b=x"], "nome vuoto prima di «=»: a..b=x"),
+            (["verdicts.list", ".a=x"], "nome vuoto prima di «=»: .a=x"),
             (["run", ""], 'il file "" non si apre')]
     for argv, cosa in casi:
         assert cli(argv) == 1, argv
@@ -137,3 +137,101 @@ def test_80_niente_nomi_v7_nell_aiuto_e_nelle_pagine(capsys):
     assert "stato" not in Guida.description
     # i nomi della v8 (2.4, regola 26), con quelli di prima ancora importabili
     assert comandi.CommandError is comandi.ErroreComando and comandi.NOT_COMMANDS is comandi.NON_COMANDI
+
+
+# 82. nomi fissi in inglese in tutto il registro, i nomi italiani di prima come sinonimi
+_GIA_INGLESI = {  # i nomi che erano gia' inglesi prima della 1.1.6 (gli altri vengono dalle tabelle di nomi.py)
+    "10", "5", "activity", "ask_first", "baseline", "batch", "bucket", "bug", "bugs", "build", "bytes", "cache", "chat",
+    "ci_setup", "claude", "commit", "complexity", "confirmed", "count", "counted", "critical", "date", "dependabot",
+    "dependency", "deps", "description", "en", "expert", "false_positive", "file", "fix_one", "handover", "high", "id",
+    "info", "install_claude_hook", "it", "list_only", "low", "max", "max_findings", "medium", "message", "mode",
+    "none", "nothing", "ok", "preferences", "proceed", "prompt", "pyright", "quality", "recheck", "release",
+    "remove_claude_hook", "report", "results", "review", "runner", "schema", "scope", "secret", "simplify", "start",
+    "state", "supply-chain", "timeout", "token", "uncertain", "user", "write", "xhigh"}
+
+
+def _inglesi() -> set:
+    from tcv import nomi
+    out = set(_GIA_INGLESI) | set(nomi.PARAMETRI.values()) | set(nomi.CHIAVI.values()) | set(nomi.AREE.values())
+    out |= set(nomi.TIPI.values()) | set(nomi.VALORI.values())
+    for cid in nomi.COMANDI.values():
+        out |= set(cid.split("."))
+    return out
+
+
+def _italiani() -> set:
+    """I nomi italiani di prima che non sono anche nomi inglesi (come «test» o «cache»)."""
+    from tcv import nomi
+    vecchi = set(nomi.PARAMETRI) | set(nomi.CHIAVI) | set(nomi.AREE) | set(nomi.TIPI) | set(nomi.VALORI)
+    for cid in nomi.COMANDI:
+        vecchi |= set(cid.split("."))
+    return vecchi - _inglesi()
+
+
+def test_82_ogni_nome_del_registro_e_inglese():
+    """Area, azione, parametro, tipo, valore fisso e campo: ognuno nelle tabelle di nomi.py o gia' inglese.
+    Un nome nuovo in italiano fa fallire questo collaudo: va scritto in inglese o aggiunto a nomi.py."""
+    from tcv.comandi import AREE, REGISTRO, RIFERIMENTI, TIPI_BASE
+    inglesi, italiani = _inglesi(), _italiani()
+    assert {"risultati", "gravita", "soglia", "aggiungi", "nome", "attivi"} <= italiani
+    for cid, c in REGISTRO.items():
+        nomi = set(cid.split(".")) | set(c.params) | set(c.fields or []) | set(c.example)
+        nomi |= {s["type"] for s in c.params.values()} - set(TIPI_BASE)
+        nomi |= {v for s in c.params.values() for v in s.get("values") or []}
+        assert nomi <= inglesi and not nomi & italiani, (cid, sorted(nomi - inglesi), sorted(nomi & italiani))
+    assert set(AREE) <= inglesi and set(RIFERIMENTI) <= inglesi and set(RIFERIMENTI.values()) <= inglesi
+
+
+def test_82_i_nomi_italiani_di_prima_restano_accettati(dati):
+    from tcv import nomi
+    from tcv.comandi import REGISTRO, controlla, id_comando
+    vecchi = dict(nomi.COMANDI)
+    vecchi.update({"risultati.elenco": "findings.list", "impostazioni.leggi": "settings.read", "ci.mostra": "ci.show",
+                   "impostazioni.cambia": "settings.change", "verdetti.leggi": "verdicts.read", "ci.leggi": "ci.show"})
+    for vecchio, nuovo in vecchi.items():
+        assert nuovo in REGISTRO and id_comando(vecchio) == nuovo, vecchio
+    for cid, c in REGISTRO.items():  # ogni esempio scritto con i nomi italiani dei parametri da' gli stessi valori
+        italiano = {c.interni[k]: v for k, v in c.example.items()}
+        assert controlla(cid, italiano) == controlla(cid, c.example), cid
+    assert controlla("risultati.list", {"stato": "attivi", "gravita": "high"}) == {"status": "active",
+                                                                                  "severity": "high"}
+    assert controlla("scansioni.fuzz", {"funzione": "a:b", "ingresso": "testo"})["input"] == "text"
+    with pytest.raises(Exception, match="severity: given twice"):  # lo stesso parametro con i due nomi
+        controlla("findings.list", {"gravita": "high", "severity": "low"})
+
+
+def test_82_dalla_riga_di_comando(dati, capsys, tmp_path):
+    assert cli(["risultati.list", "gravita=high", "--fields", "nome,gravita", "--json"]) == 0  # tutto italiano
+    out = json.loads(_io(capsys)[0])
+    assert out["id"] == "findings.list" and list(out["data"][0]) == ["id", "name", "severity"]
+    assert cli(["exec", "findings.list", "--params", '{"stato": "tutti"}', "status=active", "--json"]) == 0
+    assert len(json.loads(_io(capsys)[0])["data"]) == 2  # l'ultimo vince, anche con un nome di prima
+    assert cli(["describe", "settings.cambia"]) == 0
+    assert _io(capsys)[0].startswith("settings.change: ")
+    assert cli(["inspect", "settings.soppressioni.0.regola"]) == 0 and _io(capsys)[0].strip() == '"B101"'
+    script = tmp_path / "s.jsonl"
+    script.write_text('{"id": "verdetti.list", "params": {"verdetto": "confirmed"}}\n'
+                      '{"id": "progetti.list", "params": {}}\n', encoding="utf-8")
+    assert cli(["run", str(script), "--json"]) == 0
+    assert [r["id"] for r in json.loads(_io(capsys)[0])] == ["verdicts.list", "projects.list"]
+
+
+@pytest.mark.parametrize("argv", [
+    ["findings.read", "finding=9e6e6d85"], ["findings.list"], ["projects.list"], ["settings.read"], ["scans.list"],
+    ["tools.list", "--limit", "2"], ["rules.read", "rule=bandit/B608"], ["suppressions.list"], ["verdicts.list"],
+    ["inspect", "settings"], ["inspect", "projects"], ["status"]])
+def test_82_chiavi_inglesi_nelle_risposte(dati, capsys, argv):
+    italiane = _italiani()
+    assert cli(argv + ["--json"]) == 0, _io(capsys)
+    trovate = set()
+
+    def giro(v):
+        if isinstance(v, dict):
+            trovate.update(k for k in v if k in italiane)
+            for x in v.values():
+                giro(x)
+        elif isinstance(v, list):
+            for x in v:
+                giro(x)
+    giro(json.loads(_io(capsys)[0]))
+    assert not trovate, (argv, trovate)

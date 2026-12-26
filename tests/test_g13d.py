@@ -78,16 +78,16 @@ def test_ruff_sicure_e_proposte(tmp_path):
 def test_ruff_applica_tutte_solo_sicure_poi_per_id(tmp_path):
     _scrivi(tmp_path, {"src/m.py": PY_DIFETTI})
     ctx = carica(tmp_path)
-    elenco = esegui(ctx, "correzioni.list", {"regole": "ruff"})
+    elenco = esegui(ctx, "fixes.list", {"regole": "ruff"})
     assert {c["sicura"] for c in elenco["data"]} == {True, False}
-    res = esegui(ctx, "correzioni.applica", {"regole": "ruff"})
+    res = esegui(ctx, "fixes.apply", {"regole": "ruff"})
     commit(ctx)
     assert "da_scegliere=1" in res["text"] and [c["regola"] for c in res["data"]["da_scegliere"]] == ["ruff/B006"]
     testo = (tmp_path / "src/m.py").read_text(encoding="utf-8")
     assert "import os" not in testo and "def g(a=[]):" in testo
     ctx = carica(tmp_path)
-    b006 = next(c["id"] for c in esegui(ctx, "correzioni.list", {"regole": "ruff"})["data"] if c["regola"] == "ruff/B006")
-    esegui(ctx, "correzioni.applica", {"regole": "ruff", "correzioni": b006})
+    b006 = next(c["id"] for c in esegui(ctx, "fixes.list", {"regole": "ruff"})["data"] if c["regola"] == "ruff/B006")
+    esegui(ctx, "fixes.apply", {"regole": "ruff", "correzioni": b006})
     commit(ctx)
     assert "def g(a=None):\n    if a is None:\n        a = []\n    return a" in (tmp_path / "src/m.py").read_text(
         encoding="utf-8")
@@ -499,7 +499,7 @@ def test_tcv_fix_mostra_le_proposte_a_parte(tmp_path, capsys):
     _scrivi(tmp_path, {"m.py": PY_DIFETTI})
     assert main(["fix", str(tmp_path), "--yes", "--only", "ruff"]) == 0
     out = capsys.readouterr().out
-    assert "ruff/B006" in out and "correzioni=<id> regole=ruff" in out
+    assert "ruff/B006" in out and "fixes=<id> rules=ruff" in out
     testo = (tmp_path / "m.py").read_text(encoding="utf-8")
     assert "import os" not in testo and "def g(a=[]):" in testo
 
@@ -978,16 +978,16 @@ def test_tutte_applica_solo_le_sicure_le_altre_per_id(tmp_path):
                         "        t.extractall('d')\n")
     regole = "debugger-dimenticato,tar-senza-filtro"
     ctx = carica(tmp_path)
-    res = esegui(ctx, "correzioni.applica", {"correzioni": "tutte", "regole": regole})
+    res = esegui(ctx, "fixes.apply", {"correzioni": "tutte", "regole": regole})
     assert "applicate 1 correzioni" in res["text"] and "da_scegliere=1" in res["text"]
     assert [c["regola"] for c in res["data"]["da_scegliere"]] == ["tar-senza-filtro"]
     commit(ctx)
     testo = (tmp_path / "a.py").read_text(encoding="utf-8")
     assert "breakpoint" not in testo and "t.extractall('d')\n" in testo
-    tar = esegui(carica(tmp_path), "correzioni.list", {"regole": "tar-senza-filtro"})["data"][0]
+    tar = esegui(carica(tmp_path), "fixes.list", {"regole": "tar-senza-filtro"})["data"][0]
     assert not correzioni.proponi(tmp_path, regole={"tar-senza-filtro"})[0][0].sicura
     ctx = carica(tmp_path)
-    esegui(ctx, "correzioni.applica", {"correzioni": tar["id"], "regole": "tar-senza-filtro"})
+    esegui(ctx, "fixes.apply", {"correzioni": tar["id"], "regole": "tar-senza-filtro"})
     commit(ctx)
     assert "t.extractall('d', filter=\"data\")" in (tmp_path / "a.py").read_text(encoding="utf-8")
 
@@ -1150,7 +1150,7 @@ def test_scartata_poi_corretta_al_secondo_tentativo(da_fixare, monkeypatch):
     client = _in_sequenza(_correzione("    return eval(testo)", "    return eval(testo)  # noqa"),
                           _correzione(*BUONA))
     monkeypatch.setattr(comandi, "_CLIENT_AI", client)
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert len(client.richieste) == 2, res["text"]
     prop = res["data"]["proposte"][0]
     assert prop["tentativi"] == 2 and "il problema non sparisce" in prop["scartate_prima"][0]
@@ -1168,17 +1168,17 @@ def test_un_solo_tentativo_non_riprova(da_fixare, monkeypatch):
     client = _in_sequenza(_correzione("    return eval(testo)", "    return eval(testo)  # noqa"),
                           _correzione(*BUONA))
     monkeypatch.setattr(comandi, "_CLIENT_AI", client)
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"tentativi": 1})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"tentativi": 1})
     assert len(client.richieste) == 1 and res["data"]["proposte"] == []
     assert res["data"]["scartate"][0]["motivo"].startswith("il problema non sparisce")
-    with pytest.raises(ErroreComando, match="tentativi: given 0"):
-        esegui(carica(da_fixare), "correzioni.proponi_ai", {"tentativi": 0})
+    with pytest.raises(ErroreComando, match="attempts: given 0"):
+        esegui(carica(da_fixare), "fixes.propose_ai", {"tentativi": 0})
 
 
 def test_tentativi_finiti_dicono_tutti_i_motivi(da_fixare, monkeypatch):
     client = _in_sequenza(_correzione("    return eval(testo)", "    return eval(testo)  # noqa"))
     monkeypatch.setattr(comandi, "_CLIENT_AI", client)
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert len(client.richieste) == correzioni_ai.TENTATIVI
     scartata = res["data"]["scartate"][0]
     assert len(scartata["tentativi"]) == 3 and "dopo 3 tentativi" in scartata["motivo"]
@@ -1188,24 +1188,24 @@ def test_scarti_che_non_si_riprovano(da_fixare, monkeypatch):
     # il modello dice che non si corregge: non si insiste
     client = _in_sequenza(_correzione("x", "y", corretto=False))
     monkeypatch.setattr(comandi, "_CLIENT_AI", client)
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert len(client.richieste) == 1 and "Claude non lo corregge" in res["data"]["scartate"][0]["motivo"]
     # lo strumento che deve confermare non gira nella copia: un'altra correzione non cambierebbe niente
     from collections import Counter
     monkeypatch.setattr(correzioni_ai.Prova, "verifica", lambda self, rel, strumenti: (Counter(), {"flow": "missing"}))
     client = _in_sequenza(_correzione(*BUONA))
     monkeypatch.setattr(comandi, "_CLIENT_AI", client)
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert len(client.richieste) == 1 and "non verificabile: flow" in res["data"]["scartate"][0]["motivo"]
 
 
 def test_stima_con_il_costo_massimo_dei_tentativi(da_fixare, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientVietato())
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"stima": True})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"stima": True})
     s = res["data"]
     assert s["tentativi"] == 3 and s["costo_massimo_usd"] > s["costo_stimato_usd"] > 0
     assert "se ogni correzione va riprovata 2 volte" in res["text"]
-    uno = esegui(carica(da_fixare), "correzioni.proponi_ai", {"stima": True, "tentativi": 1})["data"]
+    uno = esegui(carica(da_fixare), "fixes.propose_ai", {"stima": True, "tentativi": 1})["data"]
     assert uno["costo_massimo_usd"] == uno["costo_stimato_usd"]
 
 
@@ -1233,7 +1233,7 @@ def test_guardia_righe_funzioni_e_return():
 
 def test_correzione_che_toglie_il_return_scartata(da_fixare, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _in_sequenza(_correzione("    return eval(testo)", "    pass")))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"tentativi": 1})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"tentativi": 1})
     assert res["data"]["proposte"] == []
     assert "cancella codice: toglie dei return da calcola" in res["data"]["scartate"][0]["motivo"]
 
@@ -1262,7 +1262,7 @@ def test_import_mancanti_javascript(tmp_path):
 def test_correzione_con_un_pacchetto_che_non_c_e_scartata(da_fixare, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", _in_sequenza(_correzione(
         "    return eval(testo)", "    import simpleeval\n    return simpleeval.simple_eval(testo)")))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"tentativi": 1})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"tentativi": 1})
     assert "importa simpleeval, che il progetto non ha" in res["data"]["scartate"][0]["motivo"]
 
 
@@ -1277,13 +1277,13 @@ COLLAUDI = ("import pathlib\n"
 def test_collaudi_uno_per_uno(da_fixare, monkeypatch):
     monkeypatch.setattr(correzioni_ai.Prova, "_comando", lambda self: [sys.executable, "-c", COLLAUDI])
     monkeypatch.setattr(comandi, "_CLIENT_AI", _in_sequenza(_correzione(*BUONA)))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"collaudi": True})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"collaudi": True})
     # il collaudo che falliva gia' non conta: prima l'esito complessivo cattivo li avrebbe spenti tutti
     assert "1 passati, 1 falliti gia' prima" in res["data"]["note"][0]
     assert res["data"]["proposte"][0]["verifica"]["collaudi"].startswith("nessun collaudo cambia esito")
     rompe = _correzione("    return eval(testo)", "    return ast.literal_eval(testo)  # rompe")
     monkeypatch.setattr(comandi, "_CLIENT_AI", _in_sequenza(rompe))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"collaudi": True, "tentativi": 1})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"collaudi": True, "tentativi": 1})
     assert res["data"]["proposte"] == []
     assert "1 collaudi che passavano ora falliscono: tests/test_calc.py::test_a" in res["data"]["scartate"][0]["motivo"]
 
@@ -1291,7 +1291,7 @@ def test_collaudi_uno_per_uno(da_fixare, monkeypatch):
 def test_collaudi_senza_esiti_singoli_come_prima(da_fixare, monkeypatch):
     monkeypatch.setattr(correzioni_ai.Prova, "_comando", lambda self: [sys.executable, "-c", "print('ok')"])
     monkeypatch.setattr(comandi, "_CLIENT_AI", _in_sequenza(_correzione(*BUONA)))
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {"collaudi": True})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {"collaudi": True})
     assert res["data"]["proposte"][0]["verifica"]["collaudi"] == "passati prima e dopo"
 
 
@@ -1359,7 +1359,7 @@ def test_verdetti_automatici_con_il_triage_asimmetrico(rev, monkeypatch):
     client = ClientFinto(risposta)
     monkeypatch.setattr(comandi, "_CLIENT_AI", client)
     ctx = carica(rev)
-    res = esegui(ctx, "verdetti.automatici", {})
+    res = esegui(ctx, "verdicts.auto", {})
     commit(ctx)
     inviati = "\n".join(_testo(r["messages"][0]["content"]) for r in client.richieste)
     assert "verdetti passati sulla stessa regola: 1 false_positive in questo progetto" in inviati
@@ -1529,10 +1529,10 @@ def test_verdetti_col_modello_locale(rev, server, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", None)
     s = server(_verdetti_per)
     _toml(rev, f'[ai]\nfornitore = "locale"\nindirizzo = "{s.indirizzo}"\nmodello = "qwen-prova"\n')
-    stima = esegui(carica(rev), "verdetti.automatici", {"stima": True})
+    stima = esegui(carica(rev), "verdicts.auto", {"stima": True})
     assert stima["data"]["costo_stimato_usd"] == 0 and "locale:qwen-prova" in stima["text"] and not s.richieste
     ctx = carica(rev)
-    res = esegui(ctx, "verdetti.triage", {})  # di default con la Batch API, che il modello locale non ha
+    res = esegui(ctx, "verdicts.triage", {})  # di default con la Batch API, che il modello locale non ha
     commit(ctx)
     assert "niente Batch API" in res["text"] and "costo=$0.00" in res["text"]
     assert {v["reviewer"] for v in res["data"]["verdetti"]} == {"locale:qwen-prova"}
@@ -1550,11 +1550,11 @@ def test_modello_locale_spento_ferma_tutto(rev, monkeypatch):
         porta = sock.getsockname()[1]
     _toml(rev, f'[ai]\nfornitore = "locale"\nindirizzo = "http://127.0.0.1:{porta}/v1"\n')
     with pytest.raises(ErroreComando, match="non risponde su"):
-        esegui(carica(rev), "verdetti.automatici", {})
+        esegui(carica(rev), "verdicts.auto", {})
     _toml(rev, '[ai]\nfornitore = "locale"\nindirizzo = "http://192.0.2.10:8091/v1"\n')
     with pytest.raises(ErroreComando, match="non e' su questo PC"):
-        esegui(carica(rev), "verdetti.automatici", {})
-    # permesso dal progetto, ma l'ultima scansione l'ha trattato come non fidato (scansioni.verifica non_fidato=true
+        esegui(carica(rev), "verdicts.auto", {})
+    # permesso dal progetto, ma l'ultima scansione l'ha trattato come non fidato (scans.verify untrusted=true
     # claude=true, tcv verifica --untrusted --claude): il codice non va a un server scelto da lui
     _toml(rev, '[ai]\nfornitore = "locale"\nindirizzo = "http://192.0.2.10:8091/v1"\nsolo_locale = false\n')
     report = json.loads((rev / "tcv-report" / "report.json").read_text(encoding="utf-8"))
@@ -1569,13 +1569,13 @@ def test_correzioni_col_modello_locale(da_fixare, server, monkeypatch):
     monkeypatch.setattr(comandi, "_CLIENT_AI", None)
     s = server(lambda corpo: _openai(json.dumps(_correzione(*BUONA))))
     _toml(da_fixare, f'[ai]\nfornitore = "locale"\nindirizzo = "{s.indirizzo}"\n')
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     prop = res["data"]["proposte"][0]
     assert prop["modello"] == "locale:Qwen3.5-9B" and "+    return ast.literal_eval(testo)" in prop["diff"]
     assert res["data"]["costo_usd"] == 0
     s2 = server(lambda corpo: _openai(json.dumps(_correzione("x", "y", corretto=False, motivo="serve altro file"))))
     _toml(da_fixare, f'[ai]\nfornitore = "locale"\nindirizzo = "{s2.indirizzo}"\n')
-    res = esegui(carica(da_fixare), "correzioni.proponi_ai", {})
+    res = esegui(carica(da_fixare), "fixes.propose_ai", {})
     assert "il modello locale non lo corregge: serve altro file" in res["data"]["scartate"][0]["motivo"]
 
 
@@ -1583,6 +1583,6 @@ def test_domande_rifiutate_col_modello_locale(rev, monkeypatch):
     monkeypatch.delenv("TCV_AI_FORNITORE", raising=False)
     monkeypatch.setattr(comandi, "_CLIENT_AI", ClientVietato())
     _toml(rev, '[ai]\nfornitore = "locale"\n')
-    assert "niente inviato" in esegui(carica(rev), "risultati.chiedi", {"domanda": "?", "stima": True})["text"]
+    assert "niente inviato" in esegui(carica(rev), "findings.ask", {"domanda": "?", "stima": True})["text"]
     with pytest.raises(ErroreComando, match="manderebbero i dati ad Anthropic"):
-        esegui(carica(rev), "risultati.chiedi", {"domanda": "quali file?"})
+        esegui(carica(rev), "findings.ask", {"domanda": "quali file?"})

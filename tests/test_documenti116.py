@@ -27,3 +27,22 @@ def test_il_numero_delle_pagine_delle_regole_e_quello_vero():
              "README.en.md": re.findall(r"pagine\.toml`, (\d+) pages\)", _testo("README.en.md"))}
     for nome, numeri in dette.items():
         assert numeri and all(int(x) == vere for x in numeri), (nome, numeri, vere)
+
+
+# ------------------------------------------------------------------ 83. i titoli di AGENTS.md per THE COMMAND
+def test_agents_md_ha_le_parti_della_2_18_in_italiano_con_la_glossa_inglese():
+    """check.py di THE COMMAND riconosce le parti dalle parole inglesi della 2.18 («where to start»...): senza, salta
+    la riga («the page is not in English»). La glossa tra parentesi tiene il titolo italiano."""
+    titoli = [h.strip().lower() for h in re.findall(r"^#{2,3}\s+(.+)$", _testo("AGENTS.md"), re.M)]
+    volute = ["where to start", "good to know", "where the state lives", "choices of this program"]
+    posizioni = [next((i for i, t in enumerate(titoli) if v in t), -1) for v in volute]  # come check.py
+    assert all(p >= 0 for p in posizioni) and posizioni == sorted(posizioni), titoli
+    for italiano, inglese in (("da dove si comincia", "where to start"), ("cosa sapere", "good to know"),
+                              ("dove sta lo stato", "where the state lives"),
+                              ("scelte di questo programma", "choices of this program")):
+        assert f"{italiano} ({inglese})" in titoli, italiano
+
+
+def test_la_guida_di_tcv_trova_ancora_tutte_le_parti_di_agents_md():
+    from tcv.tools import guida
+    assert [f.message for f in guida.controlla_file(RADICE, "tcv") if f.rule_id == "guida-agents"] == []

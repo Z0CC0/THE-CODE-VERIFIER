@@ -280,6 +280,7 @@
   "nessuna migrazione SQL (cartelle migrations, supabase/migrations...)": "no SQL migrations (migrations folders, supabase/migrations...)",
   "nessuna uscita": "no output",
   "nessuno script PowerShell": "no PowerShell scripts",
+  "nessuno dei file dati usa server web, cookie o JWT": "none of the given files uses a web server, cookies or JWT",
   "nessuno script shell": "no shell scripts",
   "niente codice Python o JavaScript": "no Python or JavaScript code",
   "nome o versione non validi in {spec!r}": "invalid name or version in {spec!r}",

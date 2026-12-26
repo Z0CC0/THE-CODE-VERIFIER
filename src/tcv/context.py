@@ -9,14 +9,17 @@ from __future__ import annotations
 
 import ast
 import copy
+import hashlib
+import json
 import os
 import re
 import stat
+import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from tcv import letture
+from tcv import letture, luoghi
 from tcv.lingua import M_, tr
 
 DEFAULT_EXCLUDED_DIRS = {
@@ -302,6 +305,7 @@ def build_context(root: Path, exclude: list[str] | None = None,
     ctx = ProjectContext(root=radice(root), excluded=list(exclude or []))
     ctx.is_git_repo = (root / ".git").exists()
     patterns = list(exclude or [])
+    ricordati = _ImportRicordati(ctx.root, max_python_bytes)
     for rel, full in _visita(ctx, root, patterns):
         name = rel.rsplit("/", 1)[-1]
         ctx.files.append(rel)
@@ -325,10 +329,60 @@ def build_context(root: Path, exclude: list[str] | None = None,
             ctx.markers.setdefault(marker, []).append(rel)
         _classify_iac(ctx, Path(full), rel, lower, ext)
         if lang == "python":
-            text = letture.leggi_testo(full, max_python_bytes)
-            if text is not None:
-                ctx.python_imports |= _python_imports(text)
+            ctx.python_imports |= ricordati.di(rel, full)
+    ricordati.salva()
     return ctx
+
+
+class _ImportRicordati:
+    """Gli import di ogni file Python ricordati fra una scansione e l'altra nella cartella cache di TCV, finche' il
+    file ha la stessa dimensione e la stessa data di modifica: leggerli con ast costa mezzo secondo su 300 file, a
+    ogni scansione, anche a quella di un file solo. Mai un errore: una cache che non si legge o non si scrive conta
+    come assente. Spenta con TCV_CACHE=0."""
+
+    def __init__(self, root: Path, max_byte: int):
+        self.max_byte = max_byte
+        self.prima: dict = {}
+        self.adesso: dict = {}
+        self.file: Path | None = None
+        if os.environ.get("TCV_CACHE", "").strip().lower() in ("0", "false", "no", "off"):
+            return
+        try:
+            chiave = hashlib.sha256(os.path.normcase(str(root)).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+            self.file = luoghi.cache() / "import-python" / f"{chiave}.json"
+            dati = json.loads(self.file.read_text(encoding="utf-8"))
+            if isinstance(dati, dict) and dati.get("max_byte") == max_byte and isinstance(dati.get("file"), dict):
+                self.prima = dati["file"]
+        except (OSError, ValueError):
+            pass
+
+    def di(self, rel: str, full: str) -> set[str]:
+        try:
+            info = os.stat(full)
+            firma = [info.st_size, info.st_mtime_ns]
+        except OSError:
+            firma = None
+        voce = self.prima.get(rel)
+        if firma and isinstance(voce, list) and len(voce) == 3 and voce[:2] == firma and isinstance(voce[2], list):
+            self.adesso[rel] = voce
+            return set(voce[2])
+        text = letture.leggi_testo(full, self.max_byte)
+        nomi = _python_imports(text) if text is not None else set()
+        if firma and text is not None:
+            self.adesso[rel] = [*firma, sorted(nomi)]
+        return nomi
+
+    def salva(self) -> None:
+        if self.file is None or self.adesso == self.prima:
+            return
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.file.parent, prefix=".tcv-import-", suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"max_byte": self.max_byte, "file": self.adesso}, fh)
+            os.replace(tmp, self.file)
+        except OSError:
+            pass
 
 
 def _visita(ctx: ProjectContext, root: Path, patterns: list[str]):

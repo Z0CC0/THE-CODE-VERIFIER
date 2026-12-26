@@ -373,3 +373,36 @@ def test_impronta_parziale_legge_solo_i_file_dati(tmp_path):
     info = os.stat(tmp_path / "b.py")
     os.utime(tmp_path / "b.py", ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))  # un altro file cambiato
     assert project_fingerprint(ctx, {}, {"a.py"}) != dopo
+
+
+def test_web_parziale_senza_file_web_non_legge_il_progetto(tmp_path):
+    from tcv.config import Config
+    from tcv.tools.web import Web
+    (tmp_path / "a.py").write_text("def somma(a, b):\n    return a + b\n", encoding="utf-8")
+    (tmp_path / "server.py").write_text(
+        "from fastapi import FastAPI\nfrom fastapi.middleware.cors import CORSMiddleware\n\napp = FastAPI()\n"
+        "app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_credentials=True)\n", encoding="utf-8")
+    trovati, dettaglio = Web().scan(None, _ctx(tmp_path, "a.py"), Config(), tmp_path)
+    assert trovati == [] and dettaglio == "nessuno dei file dati usa server web, cookie o JWT"
+    nel_server, dettaglio = Web().scan(None, _ctx(tmp_path, "server.py"), Config(), tmp_path)
+    assert "1 file letti" in dettaglio and nel_server
+    completa, _ = Web().scan(None, build_context(tmp_path), Config(), tmp_path)
+    assert [(f.path, f.rule_id) for f in completa] == [(f.path, f.rule_id) for f in nel_server]
+
+
+def test_gli_import_python_si_ricordano_finche_il_file_non_cambia(tmp_path, monkeypatch):
+    monkeypatch.setenv("TCV_CACHE", "1")
+    progetto = tmp_path / "p"
+    progetto.mkdir()
+    (progetto / "a.py").write_text("import flask\n", encoding="utf-8")
+    (progetto / "b.py").write_text("import requests\n", encoding="utf-8")
+    assert build_context(progetto).python_imports == {"flask", "requests"}
+    letti = []
+    vero = context._python_imports
+    monkeypatch.setattr(context, "_python_imports", lambda testo: letti.append(testo) or vero(testo))
+    assert build_context(progetto).python_imports == {"flask", "requests"} and letti == []  # dalla cache
+    (progetto / "a.py").write_bytes(b"import django\n")  # cambiato: si rilegge solo lui
+    assert build_context(progetto).python_imports == {"django", "requests"} and letti == ["import django\n"]
+    monkeypatch.setenv("TCV_CACHE", "0")  # cache spenta: si rilegge tutto
+    assert build_context(progetto).python_imports == {"django", "requests"} and len(letti) == 3
+

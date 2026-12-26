@@ -178,6 +178,35 @@ def calcola_fiducia(findings: list[Finding]) -> None:
                    else M_("Fiducia bassa: {motivi}", motivi=motivi))
 
 
+# ------------------------------------------------------------------ gravita' finale
+def gravita_finale(findings: list[Finding], regole_persona: dict[str, str] | None = None) -> int:
+    """Gli ultimi due limiti della gravita', dopo la fiducia. Restituisce i risultati cambiati.
+
+    - Grave (critical o high) solo con fiducia almeno media: con fiducia bassa scende a medium. Restano gravi i
+      segreti e le vulnerabilita' note delle dipendenze (un avviso pubblicato non e' un'ipotesi).
+    - La complessita' (e il codice duplicato) non e' mai grave: al massimo medium, di qualunque strumento.
+    La gravita' scelta dalla persona in [severita] di .tcv.toml vince su tutti e due."""
+    from tcv.enrich import _regola_uguale
+    from tcv.sintesi import secchio
+    regole = list(regole_persona or {})
+    cambiati = 0
+    for f in findings:
+        if f.status is not Status.ACTIVE or f.severity.rank <= Severity.MEDIUM.rank:
+            continue
+        if any(_regola_uguale(k, f) for k in regole):
+            continue
+        if secchio({"category": f.category.value, "tool": f.tool, "rule_id": f.rule_id}) == "complexity":
+            motivo = M_("la complessita' e il codice duplicato rendono il codice difficile da capire e da "
+                        "correggere, ma non sono un difetto grave: al massimo medium")
+        elif f.fiducia == "bassa" and f.category not in (Category.SECRET, Category.DEPENDENCY):
+            motivo = M_("con fiducia bassa un risultato non e' grave (resta da guardare): al massimo medium")
+        else:
+            continue
+        f.downgrade(motivo, steps=f.severity.rank - Severity.MEDIUM.rank)
+        cambiati += 1
+    return cambiati
+
+
 # ------------------------------------------------------------------ verdetti condivisi
 def _file_condivisi() -> Path:
     from tcv.luoghi import base

@@ -335,11 +335,11 @@ start TCV moves everything from there, and from the apps' private copies, into t
 `tcv dottore` says where the data is and whether something was left in an old folder. The paths TCV saves in its
 folder (`strumenti.json`, `progetti.json`) are relative: moving it loses nothing.
 
-The tools that publish an executable on GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck on Windows (TCV extracts the files from the official installer with `msiexec /a`, without installing it), swiftlint, and if Java or PHP are there also pmd, spotbugs, detekt, phpstan and psalm) are **downloaded by THE CODE VERIFIER itself**, without package managers or administrator rights:
+The tools that publish an executable on GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint (if Go is there), capa, zizmor, kube-linter, trufflehog, actionlint, squawk, lychee, cppcheck on Windows (TCV extracts the files from the official installer with `msiexec /a`, without installing it), swiftlint, if Java is there also pmd, spotbugs and detekt, and only on Linux and macOS, if PHP is there, phpstan and psalm: on Windows they are installed with composer) are **downloaded by THE CODE VERIFIER itself**, without package managers or administrator rights; PSScriptAnalyzer comes from the PowerShell Gallery, with its SHA-512 digest checked:
 
 - only from each tool's official repository, written in TCV's code;
 - only files for which GitHub publishes the SHA-256 digest, checked again after the download: a different file is thrown away;
-- into the folder `%USERPROFILE%\.the-code-verifier\strumenti` (Windows), `~/Library/Application Support/THE-CODE-VERIFIER/strumenti` (macOS) or `~/.local/share/the-code-verifier/strumenti` (Linux), or into `TCV_TOOLS_DIR`. TCV finds them by itself, without touching the PATH.
+- into the folder `%USERPROFILE%\.the-code-verifier\strumenti` (Windows), `~/Library/Application Support/THE-CODE-VERIFIER/strumenti` (macOS) or `~/.local/share/the-code-verifier/strumenti` (Linux), or into `TCV_TOOLS_DIR`. TCV finds them by itself, without touching the PATH. With `TCV_TOOLS_READONLY_DIR` TCV also looks in another tools folder, which it only reads: installs, updates and the manifest stay in the usual one (this is how TCV's tests use the real tools without being able to touch them).
 
 For the others it uses `pip` (Python tools), `winget` on Windows and `brew` on macOS; those without an available package are listed with the link for manual installation.
 
@@ -452,6 +452,7 @@ The TCV repository is private: only **private repositories** of the same owner c
 ```
 tcv progetti aggiungi C:\projects\bot          # a folder
 tcv progetti aggiungi github:Z0CC0/THE-QUANT    # a GitHub repository (cloned by TCV)
+tcv progetti aggiungi C:\projects\bot --nome BOT   # with a chosen name (default: the folder's or the repository's)
 tcv progetti verifica --apri                    # verifies all of them and opens the dashboard
 tcv progetti verifica THE-QUANT                 # only one
 tcv progetti verifica --tutto                   # unchanged ones too
@@ -472,7 +473,9 @@ tcv progetti pianifica --togli           # removes the task
 tcv progetti settimanale                 # writes the weekly report now
 tcv progetti rapporti                    # the reports ready to forward to the projects' chats
 tcv progetti cambia THE-QUANT --chat "THE QUANT WINDOWS"
+tcv progetti cambia THE-QUANT --nome QUANT   # the name to show
 tcv notifiche telegram --chat 123456789  # asks for the bot token without showing it
+tcv notifiche telegram --chat 123456789 --token <token>   # without asking (the token stays in the terminal history)
 tcv notifiche prova | spegni | accendi | togli
 ```
 
@@ -571,9 +574,12 @@ All the commands:
 
 ```
 tcv tools                              # available tools
+tcv --version                          # TCV's version
 tcv init                               # creates a commented .tcv.toml in the project
+tcv init --force                       # rewrites it even if it already exists
 tcv scan C:\path\to\project            # analyzes a folder
 tcv scan . --only bandit,gitleaks      # only some tools
+tcv scan . --skip trivy,checkov        # all but these
 tcv scan . --format json,html,sarif,md # report formats
 tcv scan . --baseline old/report.json          # marks new / already present / resolved
 tcv scan . --baseline old/report.json --fail-on high --only-new   # blocks only new problems
@@ -587,6 +593,9 @@ tcv scan . --changed origin/main       # only what the branch changed (pull requ
 tcv scan . --staged                    # only the files of the next commit (used by the Git hook)
 tcv scan . --cache                     # reuses the results if no file has changed
 tcv scan . --fail-on-tool-error        # exits with 3 if a tool fails to run
+tcv scan . --timeout 600 --jobs 2      # at most 600 seconds per tool (default 1800), 2 at a time (default up to 4)
+tcv scan . --quiet                     # no progress and no top ten: summary and report only
+tcv scan . --verbose                   # the summary also lists the skipped tools
 tcv report tcv-report/report.json --format md,sarif   # rewrites the report without scanning again
 tcv config .                           # effective configuration and unknown keys in .tcv.toml
 tcv --lang en scan .                   # messages and reports in English (see «Language»)
@@ -611,7 +620,7 @@ The report ends up in `<project>/tcv-report/`:
 | `dashboard.html` | trend of scores and findings across scans, with `--format dashboard` or `tcv dashboard` |
 | `sbom.cdx.json` | list of all dependencies with version and license (CycloneDX 1.5), written by `tcv verifica` or with `--format sbom`; licenses of packages not installed come from deps.dev (`[dependencies] licenze_online = false` not to ask) |
 | `report.openvex.json` | with `--format vex`: the dependency vulnerabilities that do not affect the project, in OpenVEX format (see «VEX» below) |
-| `attestato.html` | verification certificate to print or save as PDF for whoever receives the program: scores, problems by severity, tools with version, SHA-256 digests of report and SBOM; with `tcv attestato` |
+| `attestato.html` | verification certificate to print or save as PDF for whoever receives the program: scores, problems by severity, tools with version, SHA-256 digests of report and SBOM; with `tcv attestato` (`--nome` for the program name to show) |
 
 The comparison recognizes the same problem even if the code has moved to another line.
 
@@ -757,7 +766,7 @@ It uses the project's Python (`.venv`, `venv` or `env` if present) and, if insta
 The other analyses read files; these run something, so they start only when asked and never by themselves in a scan. The findings go into the project's report (`tcv-report/`), replacing those of the previous test of the same kind; the history does not change.
 
 - **`tcv dast <address>`** (command `scansioni.dast`): [ZAP](https://www.zaproxy.org/docs/docker/baseline-scan/) visits the site for a few minutes (`--minuti`, default 1) and looks at the responses without attacking it (*baseline* scan, passive): missing security headers, cookies without `Secure` or `HttpOnly`, too much information in errors. It runs in the official Docker image `ghcr.io/zaproxy/zaproxy:stable`: without Docker it says so and does nothing. For a site on your own computer (`http://localhost:3000`) TCV lets Docker see the computer through `host.docker.internal`. Only your own sites: even a passive visit leaves traces in the logs of whoever receives it. `--mostra` prints the command without running it.
-- **`tcv fuzz <module:function>`** (command `scansioni.fuzz`): [atheris](https://github.com/google/atheris) calls for `--secondi` (default 60) a Python function that reads data (a parser, a file reader) with inputs built on purpose to make it fail, in a separate process. An exception other than those expected for bad data (`--attese`, default `ValueError`), a hang or running out of memory becomes a finding, with the spot in the code and the input that causes it saved in `tcv-report/fuzz/`. It runs the project's code: never with `--untrusted`. atheris does not run on Windows: TCV says so and suggests WSL, Linux or macOS (`pip install atheris` in the project's environment).
+- **`tcv fuzz <module:function>`** (command `scansioni.fuzz`): [atheris](https://github.com/google/atheris) calls for `--secondi` (default 60) a Python function that reads data (a parser, a file reader) with inputs built on purpose to make it fail, in a separate process (`--ingresso bytes` if the function receives bytes instead of text; default `testo`). An exception other than those expected for bad data (`--attese`, default `ValueError`), a hang or running out of memory becomes a finding, with the spot in the code and the input that causes it saved in `tcv-report/fuzz/`. It runs the project's code: never with `--untrusted`. atheris does not run on Windows: TCV says so and suggests WSL, Linux or macOS (`pip install atheris` in the project's environment).
 - **`tcv api <schema>`** (command `scansioni.api`): [Schemathesis](https://schemathesis.readthedocs.io/) reads the OpenAPI schema of an **already running** API (`http://127.0.0.1:8000/openapi.json`, or a project file with `--indirizzo`) and sends it requests built from the schema, including deliberately wrong ones (`--esempi` per operation, default 50; `--minuti`, default 5). They become findings of the `api` tool: server errors (500), responses that do not follow the schema, protected operations that answer even without credentials, deleted resources that can still be read, invalid data accepted, undocumented statuses and formats; the notes contain the `curl` command that reproduces it. TCV does not start the app. The requests can write or delete data: only your own app under test; an address that is not `localhost` needs `--remoto`. With `--solo-lettura` it sends only GET requests: no test can create, change or delete data (useful on a copy of the app with an empty data folder). Never with `--untrusted`. Schemathesis is a separate program: `pip install schemathesis` in its own environment (TCV looks for it on the PATH and in `<tools folder>/schemathesis/venv`); without it, the command says how to install it. Tried on a FastAPI app with two planted errors: both found, plus a 400 that really was undocumented.
 
 ### Assisted review
@@ -777,7 +786,7 @@ Tools do not know whether a warning is real in your context. The review is for d
 ]}
 ```
 
-3. `tcv review apply verdetti.json` saves them in `.tcv-reviews.json` in the project (to keep in the repository).
+3. `tcv review apply verdetti.json` saves them in `.tcv-reviews.json` in the project (to keep in the repository; `--project <folder>` for a project that is not the current folder).
 4. From the next scan the false positives are suppressed with the reason, the confirmed ones show the proposed fix and the report says how many findings are left to review.
 
 If the flagged code changes, its id changes and the finding goes back to review. Verdicts: `false_positive`, `confirmed`, `uncertain`; the reason is required.
@@ -791,6 +800,8 @@ pip install "the-code-verifier[ai]"        # the anthropic package, only for the
 ant auth login                             # or: export ANTHROPIC_API_KEY=...
 tcv review auto . --estimate               # what would be sent and what it would cost, now and with the Batch API
 tcv review auto . --limit 30               # by default only critical, high and medium
+tcv review auto . --tool bandit --path-prefix src/   # only bandit's findings in files under src/
+tcv review auto . --jobs 8                 # concurrent requests (default 4)
 tcv review auto . --batch                  # half price, answers within 24 hours: run it again to collect them
 tcv review auto . --batch --attendi 30     # as above, waiting up to 30 minutes
 tcv scan .                                 # the report with the verdicts applied
@@ -909,6 +920,7 @@ Since this repository is private, other repositories can use the action only aft
 ```
 tcv hook install              # blocks commits with new security problems >= high
 tcv hook install --fail-on medium
+tcv hook install --force      # replaces an existing pre-commit hook
 tcv hook uninstall
 ```
 
@@ -1115,7 +1127,7 @@ python -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-CI runs the tests on Linux, Windows and macOS on every push. The "Strumenti reali" workflow installs the scanners on GitHub's machines and checks that each one finds a known defect: it starts when an adapter changes and can be run by hand from *Actions > Strumenti reali > Run workflow*. Not covered: Pysa.
+CI runs the tests on Linux and Windows on every push, on macOS once a week and by hand. The "Strumenti reali" workflow installs the scanners on GitHub's machines and checks that each one finds a known defect (`tests/test_real_tools.py`, one case per tool; a test checks that none is missing): on Linux it starts when an adapter changes, on Windows also once a week, on macOS only by hand (*Actions > Strumenti reali > Run workflow*). Without a known defect: capa (reads a real program of the system), trufflehog (a secret that really works cannot sit in a test: it is checked that it runs and that a fake one is not reported), Pysa and trivy's Docker images.
 
 ## Planned next steps
 

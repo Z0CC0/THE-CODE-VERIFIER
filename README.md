@@ -334,11 +334,11 @@ da li', e dalle copie private delle app, tutto nella cartella nuova (una volta s
 sono i dati e se in una cartella vecchia e' rimasto qualcosa. I percorsi che TCV salva nella sua cartella
 (`strumenti.json`, `progetti.json`) sono relativi: spostandola non si perde niente.
 
-Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint, capa, zizmor, kube-linter, trufflehog, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint, e se Java o PHP ci sono anche pmd, spotbugs, detekt, phpstan e psalm) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore:
+Gli strumenti che pubblicano un eseguibile su GitHub (gitleaks, trivy, osv-scanner, hadolint, opengrep, shellcheck, golangci-lint (se c'e' Go), capa, zizmor, kube-linter, trufflehog, actionlint, squawk, lychee, cppcheck su Windows (dall'installatore ufficiale TCV estrae i file con `msiexec /a`, senza installarlo), swiftlint, se c'e' Java anche pmd, spotbugs e detekt, e solo su Linux e macOS, se c'e' PHP, phpstan e psalm: su Windows si installano con composer) li **scarica THE CODE VERIFIER stesso**, senza gestori di pacchetti ne' permessi di amministratore; PSScriptAnalyzer viene dal PowerShell Gallery, con l'impronta SHA-512 controllata:
 
 - solo dal repository ufficiale di ogni strumento, scritto nel codice di TCV;
 - solo file di cui GitHub pubblica l'impronta SHA-256, ricontrollata dopo lo scaricamento: un file diverso viene buttato;
-- nella cartella `%USERPROFILE%\.the-code-verifier\strumenti` (Windows), `~/Library/Application Support/THE-CODE-VERIFIER/strumenti` (macOS) o `~/.local/share/the-code-verifier/strumenti` (Linux), oppure in `TCV_TOOLS_DIR`. TCV li trova da solo, senza toccare il PATH.
+- nella cartella `%USERPROFILE%\.the-code-verifier\strumenti` (Windows), `~/Library/Application Support/THE-CODE-VERIFIER/strumenti` (macOS) o `~/.local/share/the-code-verifier/strumenti` (Linux), oppure in `TCV_TOOLS_DIR`. TCV li trova da solo, senza toccare il PATH. Con `TCV_TOOLS_READONLY_DIR` TCV cerca anche in un'altra cartella di strumenti, che legge soltanto: installazioni, aggiornamenti e il manifesto restano in quella di prima (cosi' i collaudi di TCV usano gli strumenti veri senza poterli toccare).
 
 Per gli altri usa `pip` (strumenti Python), `winget` su Windows e `brew` su macOS; quelli senza un pacchetto disponibile vengono indicati con il link per l'installazione manuale.
 
@@ -451,6 +451,7 @@ Il repository di TCV e' privato: l'azione la possono usare solo i **repository p
 ```
 tcv progetti aggiungi C:\progetti\bot          # una cartella
 tcv progetti aggiungi github:Z0CC0/THE-QUANT    # un repository GitHub (clonato da TCV)
+tcv progetti aggiungi C:\progetti\bot --nome BOT   # con un nome scelto (default: quello della cartella o del repository)
 tcv progetti verifica --apri                    # verifica tutti e apre il cruscotto
 tcv progetti verifica THE-QUANT                 # solo uno
 tcv progetti verifica --tutto                   # anche quelli invariati
@@ -471,7 +472,9 @@ tcv progetti pianifica --togli           # toglie l'attivita'
 tcv progetti settimanale                 # scrive adesso il rapporto della settimana
 tcv progetti rapporti                    # i rapporti pronti da inoltrare alle chat dei progetti
 tcv progetti cambia THE-QUANT --chat "THE QUANT WINDOWS"
+tcv progetti cambia THE-QUANT --nome QUANT   # il nome da mostrare
 tcv notifiche telegram --chat 123456789  # chiede il token del bot senza mostrarlo
+tcv notifiche telegram --chat 123456789 --token <token>   # senza domanda (il token resta nella cronologia del terminale)
 tcv notifiche prova | spegni | accendi | togli
 ```
 
@@ -570,9 +573,12 @@ Tutti i comandi:
 
 ```
 tcv tools                              # strumenti disponibili
+tcv --version                          # versione di TCV
 tcv init                               # crea un .tcv.toml commentato nel progetto
+tcv init --force                       # lo riscrive anche se c'e' gia'
 tcv scan C:\percorso\progetto          # analizza una cartella
 tcv scan . --only bandit,gitleaks      # solo alcuni strumenti
+tcv scan . --skip trivy,checkov        # tutti tranne questi
 tcv scan . --format json,html,sarif,md # formati del report
 tcv scan . --baseline vecchio/report.json          # segna nuovi / gia presenti / risolti
 tcv scan . --baseline vecchio/report.json --fail-on high --only-new   # blocca solo i problemi nuovi
@@ -586,8 +592,12 @@ tcv scan . --changed origin/main       # solo cio' che il ramo ha cambiato (pull
 tcv scan . --staged                    # solo i file del prossimo commit (lo usa l'hook Git)
 tcv scan . --cache                     # riusa i risultati se nessun file e' cambiato
 tcv scan . --fail-on-tool-error        # esce con 3 se uno strumento non riesce a girare
+tcv scan . --timeout 600 --jobs 2      # al massimo 600 secondi per strumento (default 1800), 2 alla volta (default fino a 4)
+tcv scan . --quiet                     # senza avanzamento e senza i dieci da guardare: riepilogo e report
+tcv scan . --verbose                   # nel riepilogo anche gli strumenti saltati
 tcv report tcv-report/report.json --format md,sarif   # riscrive il report senza rifare la scansione
 tcv config .                           # configurazione effettiva e chiavi sconosciute in .tcv.toml
+tcv --lang en scan .                   # messaggi e report in inglese (vedi «Lingua»)
 ```
 
 Con `--changed`, `--staged` o `--files` restano solo i risultati nei file dati (e quelli il cui percorso dei dati passa da uno di loro), e gli strumenti che quei file non riguardano vengono saltati: cambiare solo un README non lancia bandit ne' trivy. Gli strumenti che lo permettono ricevono solo quei file invece del progetto intero: bandit, ruff, Opengrep (un `--include` per file, cosi' valgono `.semgrepignore` ed `--exclude`), gitleaks (i file come sono adesso e, con `--changed RIF`, i commit da RIF in poi: la storia intera la guarda la scansione completa), ESLint (con le regole di TCV o con un `eslint.config.*`), cppcheck (se e' cambiata un'intestazione `.h`, tutto il progetto), PSScriptAnalyzer, come gia' shellcheck e flawfinder; flow segue i dati nei file dati, in quelli che importano e in quelli che li importano e usano la rete o un server web. Gli strumenti che hanno senso solo su tutto il progetto (mypy, pyright, tsc, vulture, jscpd, pysa, la guida del programma) nelle scansioni parziali si saltano, con il motivo nel dettaglio, salvo che li si chieda per nome (`--only mypy`) o che siano in `[gate] require`. Gli altri (dipendenze, trivy, clippy...) girano su tutto il progetto come prima, se fra i file dati c'e' qualcosa che li riguarda. Sulla copia di THE-QUANT un file con gli strumenti dell'hook passa da 20-24 secondi a circa 4, e `--changed` con un file cambiato da 34-40 a 6-9. Una scansione parziale non entra nello storico. Nell'azione GitHub: `changed: ${{ github.event.pull_request.base.sha }}` con `actions/checkout` e `fetch-depth: 0`.
@@ -609,7 +619,7 @@ Il report finisce in `<progetto>/tcv-report/`:
 | `dashboard.html` | andamento di punteggi e risultati tra le scansioni, con `--format dashboard` o `tcv dashboard` |
 | `sbom.cdx.json` | elenco di tutte le dipendenze con versione e licenza (CycloneDX 1.5), scritto da `tcv verifica` o con `--format sbom`; le licenze dei pacchetti non installati vengono da deps.dev (`[dependencies] licenze_online = false` per non chiederle) |
 | `report.openvex.json` | con `--format vex`: le vulnerabilita' delle dipendenze che non toccano il progetto, in formato OpenVEX (vedi «VEX» sotto) |
-| `attestato.html` | attestato di verifica da stampare o salvare in PDF per chi riceve il programma: punteggi, problemi per gravita', strumenti con versione, impronte SHA-256 di report e SBOM; con `tcv attestato` |
+| `attestato.html` | attestato di verifica da stampare o salvare in PDF per chi riceve il programma: punteggi, problemi per gravita', strumenti con versione, impronte SHA-256 di report e SBOM; con `tcv attestato` (`--nome` per il nome del programma da mostrare) |
 
 Il confronto riconosce lo stesso problema anche se il codice si e' spostato di riga.
 
@@ -625,6 +635,8 @@ tcv regola --strumento zizmor           # le pagine di uno strumento; --cerca pi
 `tcv spiega` mette insieme, senza AI, cio' che si sa del risultato: cosa succede, il codice attorno (la riga segnata con `>`), il percorso dei dati a parole («l'input arriva da qui, passa di qui, finisce li'»), perche' e' un problema, come correggerlo con un esempio sbagliato e uno corretto, il verdetto della revisione e gli altri strumenti che lo segnalano. L'id e' quello del report (bastano i primi 8 caratteri; `tcv risultati.list` li elenca).
 
 Le pagine delle regole sono dati di TCV (`src/tcv/regole/<strumento>.pagine.toml`, 719 pagine): tutte le regole interne di TCV, una pagina generica per gli strumenti aggiunti come plugin e le piu' frequenti degli strumenti esterni (bandit e le regole S di ruff che dicono la stessa cosa, ruff, opengrep, zizmor, actionlint, gitleaks, eslint, mypy, PSScriptAnalyzer, clippy, shellcheck, osv-scanner, trivy, pip-audit...), con una pagina generica per le regole di uno strumento che non ne hanno una propria. Sui report veri dei progetti seguiti il 99% dei risultati ha la sua pagina. Il report HTML ci rimanda da ogni risultato, `tcv spiega` le usa, `tcv regola` le mostra; per un'AI: `regole.list`, `regole.read`, `risultati.spiega`.
+
+Ogni pagina ha il suo testo italiano e, accanto, quello inglese (`titolo_en`, `significa_en`, `perche_en`, `correggi_en`), mostrato con `--lang en`.
 
 ### Confronto tra due versioni: `tcv confronta`
 
@@ -755,7 +767,7 @@ Usa il Python del progetto (`.venv`, `venv` o `env` se presenti) e, se installat
 Le altre analisi leggono i file; queste fanno girare qualcosa, quindi partono solo quando le si chiede e mai da sole in una scansione. I risultati entrano nel report del progetto (`tcv-report/`), al posto di quelli della prova precedente dello stesso tipo; lo storico non cambia.
 
 - **`tcv dast <indirizzo>`** (comando `scansioni.dast`): [ZAP](https://www.zaproxy.org/docs/docker/baseline-scan/) visita il sito per qualche minuto (`--minuti`, default 1) e guarda le risposte senza attaccarlo (scansione *baseline*, passiva): intestazioni di sicurezza mancanti, cookie senza `Secure` o `HttpOnly`, informazioni di troppo negli errori. Gira nell'immagine Docker ufficiale `ghcr.io/zaproxy/zaproxy:stable`: senza Docker lo dice e non fa niente. Per un sito sul proprio computer (`http://localhost:3000`) TCV fa vedere a Docker il computer con `host.docker.internal`. Solo siti propri: anche una visita passiva lascia tracce nei log di chi la riceve. `--mostra` scrive il comando senza lanciarlo.
-- **`tcv fuzz <modulo:funzione>`** (comando `scansioni.fuzz`): [atheris](https://github.com/google/atheris) chiama per `--secondi` (default 60) una funzione Python che legge dati (un parser, un lettore di file) con testi costruiti apposta per farla sbagliare, in un processo a parte. Un'eccezione diversa da quelle previste per un dato sbagliato (`--attese`, default `ValueError`), un blocco o la memoria esaurita diventano un risultato, con il punto del codice e il dato che lo provoca salvato in `tcv-report/fuzz/`. Esegue il codice del progetto: mai con `--untrusted`. atheris non gira su Windows: TCV lo dice e consiglia WSL, Linux o macOS (`pip install atheris` nell'ambiente del progetto).
+- **`tcv fuzz <modulo:funzione>`** (comando `scansioni.fuzz`): [atheris](https://github.com/google/atheris) chiama per `--secondi` (default 60) una funzione Python che legge dati (un parser, un lettore di file) con testi costruiti apposta per farla sbagliare, in un processo a parte (`--ingresso bytes` se la funzione riceve byte invece di testo; default `testo`). Un'eccezione diversa da quelle previste per un dato sbagliato (`--attese`, default `ValueError`), un blocco o la memoria esaurita diventano un risultato, con il punto del codice e il dato che lo provoca salvato in `tcv-report/fuzz/`. Esegue il codice del progetto: mai con `--untrusted`. atheris non gira su Windows: TCV lo dice e consiglia WSL, Linux o macOS (`pip install atheris` nell'ambiente del progetto).
 - **`tcv api <schema>`** (comando `scansioni.api`): [Schemathesis](https://schemathesis.readthedocs.io/) legge lo schema OpenAPI di un'API **gia' avviata** (`http://127.0.0.1:8000/openapi.json`, oppure un file del progetto con `--indirizzo`) e le manda richieste costruite dallo schema, anche sbagliate apposta (`--esempi` per operazione, default 50; `--minuti`, default 5). Diventano risultati dello strumento `api`: errori del server (500), risposte che non rispettano lo schema, operazioni protette che rispondono anche senza credenziali, risorse cancellate che si leggono ancora, dati non validi accettati, stati e formati non documentati; nelle note c'e' il comando `curl` che lo riproduce. TCV non avvia l'app. Le richieste possono scrivere o cancellare dati: solo un'app propria in prova; un indirizzo che non e' `localhost` vuole `--remoto`. Con `--solo-lettura` manda solo richieste GET: nessuna prova puo' creare, cambiare o cancellare dati (utile su una copia dell'app con una cartella dati vuota). Mai con `--untrusted`. Schemathesis e' un programma a parte: `pip install schemathesis` in un ambiente suo (TCV lo cerca sul PATH e in `<cartella degli strumenti>/schemathesis/venv`); senza, il comando dice come installarlo. Provato su un'app FastAPI con due errori messi apposta: trovati tutti e due, piu' un 400 davvero non documentato.
 
 ### Revisione assistita
@@ -775,7 +787,7 @@ Gli strumenti non sanno se una segnalazione e' reale nel tuo contesto. La revisi
 ]}
 ```
 
-3. `tcv review apply verdetti.json` li salva in `.tcv-reviews.json` nel progetto (da tenere nel repository).
+3. `tcv review apply verdetti.json` li salva in `.tcv-reviews.json` nel progetto (da tenere nel repository; `--project <cartella>` per un progetto che non e' la cartella corrente).
 4. Dalla scansione successiva i falsi positivi sono soppressi con il motivo, i confermati mostrano la correzione proposta e il report indica quanti risultati restano da rivedere.
 
 Se il codice segnalato cambia, il suo id cambia e il risultato torna da rivedere. Verdetti: `false_positive`, `confirmed`, `uncertain`; il motivo e' obbligatorio.
@@ -789,6 +801,8 @@ pip install "the-code-verifier[ai]"        # il pacchetto anthropic, solo per le
 ant auth login                             # oppure: export ANTHROPIC_API_KEY=...
 tcv review auto . --estimate               # cosa verrebbe inviato e quanto costerebbe, subito e con la Batch API
 tcv review auto . --limit 30               # di default solo critical, high e medium
+tcv review auto . --tool bandit --path-prefix src/   # solo i risultati di bandit nei file sotto src/
+tcv review auto . --jobs 8                 # richieste contemporanee (default 4)
 tcv review auto . --batch                  # meta' prezzo, risposte entro 24 ore: rilanciarlo per ritirarle
 tcv review auto . --batch --attendi 30     # come sopra, aspettando fino a 30 minuti
 tcv scan .                                 # il report con i verdetti applicati
@@ -907,6 +921,7 @@ Poiche' questo repository e' privato, gli altri repository possono usare l'azion
 ```
 tcv hook install              # blocca i commit con nuovi problemi di sicurezza >= high
 tcv hook install --fail-on medium
+tcv hook install --force      # sostituisce un hook pre-commit che c'e' gia'
 tcv hook uninstall
 ```
 
@@ -960,6 +975,9 @@ timeout = 3600
 [contesto]
 esposto = "locale"  # "internet" o "locale": con locale gli avvisi attaccabili solo dalla rete e le richieste web di flow scendono di un gradino
 
+[generale]
+lingua = "en"       # lingua di messaggi e report: "it" (default) o "en"
+
 [[suppress]]
 rule = "B608"
 path = "src/db.py"
@@ -994,7 +1012,7 @@ Prevalgono su `.tcv.toml`; la riga di comando prevale su tutto. Un valore vuoto 
 | `TCV_JOBS`, `TCV_TIMEOUT` | strumenti in parallelo, secondi massimi per strumento |
 | `TCV_EXCLUDE`, `TCV_DISABLE` | cartelle e strumenti in piu', separati da virgola |
 | `TCV_AI_FORNITORE`, `TCV_AI_INDIRIZZO`, `TCV_AI_MODELLO` | chi scrive verdetti e correzioni (`anthropic` o `locale`), indirizzo e modello del server locale |
-| `TCV_LANG` | lingua di messaggi e report (`it` o `en`, vedi «Lingua») |
+| `TCV_LANG` | lingua di messaggi, report e prompt (`it` o `en`, vedi «Lingua») |
 
 ### Progetti non fidati (`--untrusted`)
 
@@ -1110,7 +1128,7 @@ python -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-La CI esegue i test su Linux, Windows e macOS a ogni push. Il workflow "Strumenti reali" installa gli scanner sulle macchine di GitHub e verifica che ognuno trovi un difetto noto: parte quando cambia un adattatore e si puo' avviare a mano da *Actions > Strumenti reali > Run workflow*. Non coperto: Pysa.
+La CI esegue i test su Linux e Windows a ogni push, su macOS una volta a settimana e a mano. Il workflow "Strumenti reali" installa gli scanner sulle macchine di GitHub e verifica che ognuno trovi un difetto noto (`tests/test_real_tools.py`, un caso per strumento; un collaudo controlla che non ne manchi nessuno): su Linux parte quando cambia un adattatore, su Windows anche una volta a settimana, su macOS solo a mano (*Actions > Strumenti reali > Run workflow*). Senza un difetto noto: capa (legge un programma vero del sistema), trufflehog (un segreto che funziona davvero non puo' stare in un collaudo: si prova che gira e che uno finto non viene riportato), Pysa e le immagini Docker di trivy.
 
 ## Prossimi passi previsti
 

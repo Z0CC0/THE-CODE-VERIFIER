@@ -396,7 +396,8 @@ definisci("findings.explain", summary=N_("un risultato spiegato in italiano semp
           example={"risultato": "9e6e6d85"}, run=_risultati_spiega, read=True,
           notes=N_("Senza AI: il testo viene dai dati del risultato (messaggio, codice attorno, percorso dei dati, "
                "verdetto) e dalla pagina della sua regola (rules.read). data.path = il percorso dei dati a "
-               "parole, data.rule = l'id della pagina."))
+               "parole, data.rule = l'id della pagina, data.meaning = cos'e' il problema con un testo di TCV nella "
+               "lingua in uso, data.tool_message = il messaggio dello strumento com'e' (spesso in inglese)."))
 definisci("scans.compare", summary=N_("verifica due versioni (tag, commit o cartelle) e dice cosa e' peggiorato e "
                                          "cosa migliorato"),
           params={"prima": {"type": "string", "required": True,
@@ -416,9 +417,9 @@ definisci("projects.change", summary=N_("cambia famiglia, chat dei rapporti o no
                   "famiglia": {"type": "string", "help": N_("nome della famiglia; - = nessuna; auto = dedotta dal nome")},
                   "chat": {"type": "string", "help": N_("la chat a cui inoltrare i suoi rapporti (default: il nome)")},
                   "nome": {"type": "string", "help": N_("nome da mostrare")}},
-          example={"progetto": "THE-QUANT", "famiglia": "QUANT"}, run=_progetti_cambia,
+          example={"progetto": "my-app", "famiglia": "apps"}, run=_progetti_cambia,
           notes=N_("Senza famiglia impostata vale quella dedotta dal nome: l'inizio in comune con un altro progetto "
-               "(ATLAS-code e ATLAS-max -> ATLAS), mai solo un articolo (THE-QUANT e THE-PC no)."))
+               "(shop-web e shop-app -> shop), mai solo un articolo (THE-SHOP e THE-BLOG no)."))
 definisci("projects.families", summary=N_("le famiglie di progetti con il punteggio d'insieme"),
           params={}, example={}, run=_progetti_famiglie, read=True,
           fields=["id", "sicurezza", "peggiore", "peggiore_nome", "gravi", "progetti", "membri"],

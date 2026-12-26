@@ -2387,7 +2387,7 @@ definisci("findings.read", summary=N_("un risultato con codice attorno, note e p
           example={"risultato": "9e6e6d85"}, run=_risultati_leggi, read=True)
 definisci("findings.certificate", summary=N_("attestato di verifica da stampare per chi riceve il programma"),
           params={"nome": {"type": "string", "help": N_("nome del programma da mostrare (default: la cartella)")}},
-          example={"nome": "THE QUANT"}, run=_risultati_attestato,
+          example={"nome": "My App"}, run=_risultati_attestato,
           notes=N_("scrive tcv-report/attestato.html dall'ultima scansione: punteggi, problemi per gravita', strumenti "
                    "con le versioni, impronte SHA-256 di report.json e sbom.cdx.json; si stampa o si salva in PDF"))
 definisci("findings.export", summary=N_("riscrive il report dell'ultima scansione in altri formati"),
@@ -2699,14 +2699,14 @@ definisci("projects.add", summary=N_("aggiunge un progetto: una cartella o un re
                      "non_fidato": {"type": "boolean", "help": N_("verificato senza eseguire il suo codice")},
                      "report_dentro": {"type": "boolean",
                                        "help": N_("per una cartella: report e storico nel progetto (default: fuori)")}},
-          example={"sorgente": "github:Z0CC0/THE-QUANT"}, run=_progetti_aggiungi,
+          example={"sorgente": "github:owner/name"}, run=_progetti_aggiungi,
           notes=N_("Un repository GitHub viene clonato nella cartella di TCV alla prima verifica, con il git del "
                   "computer e le sue credenziali (partendo da un tuo clone, se c'e'). Per una cartella TCV non scrive "
                   "niente nel progetto: report e storico stanno nella sua cartella (report_in_project=true per il "
                   "contrario). Va bene anche una cartella in rete, come quella del Mac."))
 definisci("projects.remove", summary=N_("toglie un progetto dall'elenco (i suoi file e i report restano)"),
           params={"progetto": _ref("progetto", N_("il progetto da togliere"))},
-          example={"progetto": "THE-QUANT"}, run=_progetti_togli)
+          example={"progetto": "my-app"}, run=_progetti_togli)
 definisci("projects.verify", summary=N_("verifica tutti i progetti (o uno) e aggiorna il cruscotto"),
           params={"progetto": {"type": "progetto", "help": N_("solo questo (default: tutti)")},
                   "tutto": {"type": "boolean", "help": N_("riverifica anche i progetti invariati")}},

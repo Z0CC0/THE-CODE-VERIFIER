@@ -451,7 +451,7 @@ The TCV repository is private: only **private repositories** of the same owner c
 
 ```
 tcv progetti aggiungi C:\projects\bot          # a folder
-tcv progetti aggiungi github:Z0CC0/THE-QUANT    # a GitHub repository (cloned by TCV)
+tcv progetti aggiungi github:owner/name         # a GitHub repository (cloned by TCV)
 tcv progetti aggiungi C:\projects\bot --nome BOT   # with a chosen name (default: the folder's or the repository's)
 tcv progetti verifica --apri                    # verifies all of them and opens the dashboard
 tcv progetti verifica THE-QUANT                 # only one

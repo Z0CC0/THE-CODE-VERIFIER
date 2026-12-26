@@ -254,6 +254,7 @@ export global StatoPrompt {
     callback voce(string, string);            // campo, id della voce
     callback scritto(string, string);         // campo, testo
     callback togli-problemi();
+    in property <string> anteprima;           // il prompt come si vede: ‹ › al posto di ⟦ ⟧, che Consolas non ha
     // il messaggio di prompt.build, rifatto a ogni scelta
     in property <bool> costruendo;
     in property <string> testo;

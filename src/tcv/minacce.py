@@ -33,7 +33,6 @@ URL_KEV = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulner
 ORE = 24
 PER_RICHIESTA = 80          # CVE per richiesta a EPSS (l'indirizzo resta corto)
 EPSS_ALTO = 0.10            # sopra: spinta nell'ordine e nota
-EPSS_BASSO = 0.01           # sotto (e non nel KEV): piccola riduzione dell'ordine
 CVE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.I)
 
 

@@ -415,19 +415,8 @@ def _aggiorna(args, only: list[str] | None) -> int:
     """tcv setup --aggiorna: versioni nuove degli strumenti scaricati da TCV (GitHub) e di quelli installati con
     pip e npm (PyPI, registro npm). Una domanda sola per tutto."""
     from tcv import aggiornamenti
-    # le impronte che mancano (scaricati prima che TCV le tenesse): si registrano senza riscaricare
-    impronte = download.registra_impronte(only, scrivi=not args.dry_run)
-    for tool, esito_impronta in sorted(impronte.items()):
-        print(f"  {tool:<16} " + _impronta_detta(tool, esito_impronta))
-    rotti = {t: tr("non e' l'eseguibile pubblicato: si riscarica") for t, e in impronte.items()
-             if e == "diverso dalla release"}
-    rotti.update({t: tr("cambiato dopo l'installazione: si riscarica") for t, s in download.verifica_integrita().items()
-                  if s == "alterato" and (not only or t in only)})
-    try:
-        nuovi = {t: v for t, v in download.aggiornamenti().items() if not only or t in only}
-    except Exception as exc:  # la rete puo' mancare: si fa cio' che si puo'
-        nuovi = {}
-        print(tr("Versioni nuove su GitHub non controllate ({errore})", errore=exc))
+    impronte, rotti = _impronte_e_rotti(args, only)
+    nuovi = _nuovi_su_github(only)
     pacchetti = aggiornamenti.per_strumento(aggiornamenti.da_aggiornare(rete=True, solo=only))
     if impronte and args.dry_run:
         print(tr("(--dry-run: nessuna impronta scritta)"))
@@ -435,6 +424,40 @@ def _aggiorna(args, only: list[str] | None) -> int:
         if not impronte:
             print(tr("Gli strumenti di TCV sono all'ultima versione."))
         return 0
+    nuovi = _stampa_aggiornamenti(nuovi, rotti, pacchetti)
+    if args.dry_run:
+        return 0
+    n = len(nuovi) + len(pacchetti)
+    if not args.yes and not _ask(tr("Aggiornare questi {n} strumenti?", n=n) if n > 1 else
+                                 tr("Aggiornare {strumento}?", strumento=next(iter({**nuovi, **pacchetti})))):
+        return 0
+    return 1 if _esegui_aggiornamenti(nuovi, pacchetti) else 0
+
+
+def _impronte_e_rotti(args, only: list[str] | None) -> tuple[dict[str, str], dict[str, str]]:
+    """Le impronte che mancano (scaricati prima che TCV le tenesse) si registrano senza riscaricare; gli eseguibili
+    diversi da quelli pubblicati o cambiati dopo l'installazione (rotti) si riscaricano."""
+    impronte = download.registra_impronte(only, scrivi=not args.dry_run)
+    for tool, esito_impronta in sorted(impronte.items()):
+        print(f"  {tool:<16} " + _impronta_detta(tool, esito_impronta))
+    rotti = {t: tr("non e' l'eseguibile pubblicato: si riscarica") for t, e in impronte.items()
+             if e == "diverso dalla release"}
+    rotti.update({t: tr("cambiato dopo l'installazione: si riscarica") for t, s in download.verifica_integrita().items()
+                  if s == "alterato" and (not only or t in only)})
+    return impronte, rotti
+
+
+def _nuovi_su_github(only: list[str] | None) -> dict:
+    """Le versioni nuove su GitHub degli strumenti scaricati; senza rete nessuna, con una riga che lo dice."""
+    try:
+        return {t: v for t, v in download.aggiornamenti().items() if not only or t in only}
+    except Exception as exc:  # la rete puo' mancare: si fa cio' che si puo'
+        print(tr("Versioni nuove su GitHub non controllate ({errore})", errore=exc))
+        return {}
+
+
+def _stampa_aggiornamenti(nuovi: dict, rotti: dict[str, str], pacchetti: dict) -> dict:
+    """Una riga per strumento; restituisce gli scaricati da TCV da aggiornare, rotti compresi."""
     for tool, (ora, ultima) in sorted(nuovi.items()):
         print(f"  {tool:<16} {ora} -> {ultima}")
     for tool, perche in sorted(rotti.items()):
@@ -442,12 +465,11 @@ def _aggiorna(args, only: list[str] | None) -> int:
     nuovi = {**{t: ("", "") for t in rotti}, **nuovi}  # si scaricano allo stesso modo
     for tool, voci in sorted(pacchetti.items()):
         print(f"  {tool:<16} " + ", ".join(f"{v.pacchetto} {v.installata} -> {v.ultima}" for v in voci))
-    if args.dry_run:
-        return 0
-    n = len(nuovi) + len(pacchetti)
-    if not args.yes and not _ask(tr("Aggiornare questi {n} strumenti?", n=n) if n > 1 else
-                                 tr("Aggiornare {strumento}?", strumento=next(iter({**nuovi, **pacchetti})))):
-        return 0
+    return nuovi
+
+
+def _esegui_aggiornamenti(nuovi: dict, pacchetti: dict) -> int:
+    """Riscarica da GitHub e aggiorna con pip e npm; restituisce quanti errori."""
     errori = 0
     for tool in sorted(nuovi):
         try:
@@ -460,7 +482,7 @@ def _aggiorna(args, only: list[str] | None) -> int:
     for tool, outcome in execute(passi, assume_yes=True).items():
         errori += outcome.startswith("errore")
         print(f"  {tool:<16} {esito(outcome)}")
-    return 1 if errori else 0
+    return errori
 
 
 def _impronta_detta(tool: str, esito_impronta: str) -> str:
@@ -525,6 +547,21 @@ def comando(args, only: list[str] | None) -> int:
         _stampa_versioni_nuove()
         return 0
     auto = [s for s in steps if s.automatic]
+    totale = _stampa_piano(steps, auto, dove)
+    _stampa_versioni_nuove()
+    if not auto:
+        return 0
+    if not args.yes and not args.dry_run:
+        domanda = (tr("Installare questi {n} strumenti?", n=len(auto)) if len(auto) > 1 else
+                   tr("Installare {strumento}?", strumento=auto[0].tool))
+        if not _ask(f"{domanda[:-1]} ({totale})?" if totale else domanda):
+            return 0
+    print()
+    return _installa(steps, args.dry_run)
+
+
+def _stampa_piano(steps: list[Step], auto: list[Step], dove: str) -> str:
+    """Gli strumenti che mancano, con quanto pesano o come installarli a mano; restituisce il peso totale."""
     manual = [s for s in steps if not s.automatic]
     if dove:
         print(tr("Strumenti che servono {dove} e mancano su questo computer: {n}\n", dove=dove, n=len(steps)))
@@ -540,16 +577,12 @@ def comando(args, only: list[str] | None) -> int:
         print("\n" + tr("Da scaricare: {totale}.", totale=totale))
     if dove:
         print(tr("(tcv setup --all: tutti gli strumenti che mancano su questo computer)"))
-    _stampa_versioni_nuove()
-    if not auto:
-        return 0
-    if not args.yes and not args.dry_run:
-        domanda = (tr("Installare questi {n} strumenti?", n=len(auto)) if len(auto) > 1 else
-                   tr("Installare {strumento}?", strumento=auto[0].tool))
-        if not _ask(f"{domanda[:-1]} ({totale})?" if totale else domanda):
-            return 0
-    print()
-    results = execute(steps, assume_yes=True, dry_run=args.dry_run)
+    return totale
+
+
+def _installa(steps: list[Step], dry_run: bool) -> int:
+    """Esegue i passi e stampa l'esito di ognuno; 1 se uno e' fallito."""
+    results = execute(steps, assume_yes=True, dry_run=dry_run)
     print(tr("\nEsito:"))
     for tool, outcome in results.items():
         print(f"  {tool:<16} {esito(outcome)}")

@@ -377,7 +377,6 @@
   "{CONFIG_FILENAME}: [severita]: regola vuota o troppo lunga": "{CONFIG_FILENAME}: [severita]: empty or too long rule",
   "{what}: {n!r} non e' il nome di una variabile d'ambiente": "{what}: {n!r} is not an environment variable name",
   "{file}: sezione sconosciuta [{sezione}], ignorata": "{file}: unknown section [{sezione}], ignored",
-  "{name} non valido: {exc}": "{name} is not valid: {exc}",
   "extends: {valore!r}: dopo tcv: va il nome di una base (lettere, cifre, . _ -)": "extends: {valore!r}: after tcv: comes the name of a base (letters, digits, . _ -)",
   "extends: {valore!r} esce dal repository": "extends: {valore!r} goes outside the repository",
   "{file}: chiave sconosciuta [{sezione}].{chiave}, ignorata": "{file}: unknown key [{sezione}].{chiave}, ignored",

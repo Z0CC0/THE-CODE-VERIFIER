@@ -205,27 +205,9 @@ def parse_spotbugs(text: str, ctx: ProjectContext) -> list[Finding]:
         if _local(bug.tag) != "BugInstance":
             continue
         btype = bug.get("type", "?")
-        short = long = ""
-        source = None
-        for child in bug:
-            tag = _local(child.tag)
-            if tag == "ShortMessage":
-                short = (child.text or "").strip()
-            elif tag == "LongMessage":
-                long = (child.text or "").strip()
-            elif tag == "SourceLine" and source is None:
-                source = child
-        if source is None:
-            source = next((n for n in bug.iter() if _local(n.tag) == "SourceLine"), None)
+        short, long, source = _spotbugs_testi(bug)
         line = source.get("start") if source is not None else None
-        kind = (bug.get("category") or "").upper()
-        sev = _SPOT_SEV.get(bug.get("priority", "3"), Severity.LOW)
-        if kind in ("SECURITY", "MALICIOUS_CODE"):
-            cat = Category.SECURITY
-        elif kind in ("CORRECTNESS", "MT_CORRECTNESS"):
-            cat = Category.BUG
-        else:
-            cat, sev = Category.QUALITY, sev.lowered()
+        cat, sev = _spotbugs_categoria(bug)
         cwe = cwe_by_type.get(btype)
         out.append(Finding(
             tool="spotbugs", rule_id=btype, message=long or short or btype, severity=sev, category=cat,
@@ -234,6 +216,34 @@ def parse_spotbugs(text: str, ctx: ProjectContext) -> list[Finding]:
             cwe=[f"CWE-{cwe}"] if cwe and cwe.isdigit() and cwe != "0" else [],
         ))
     return out
+
+
+def _spotbugs_testi(bug) -> tuple[str, str, object]:
+    """Messaggio breve, messaggio lungo e la prima SourceLine (figlia diretta, se no una qualunque dentro)."""
+    short = long = ""
+    source = None
+    for child in bug:
+        tag = _local(child.tag)
+        if tag == "ShortMessage":
+            short = (child.text or "").strip()
+        elif tag == "LongMessage":
+            long = (child.text or "").strip()
+        elif tag == "SourceLine" and source is None:
+            source = child
+    if source is None:
+        source = next((n for n in bug.iter() if _local(n.tag) == "SourceLine"), None)
+    return short, long, source
+
+
+def _spotbugs_categoria(bug) -> tuple[Category, Severity]:
+    """Sicurezza e correttezza restano tali; il resto e' qualita', di un livello piu' basso."""
+    kind = (bug.get("category") or "").upper()
+    sev = _SPOT_SEV.get(bug.get("priority", "3"), Severity.LOW)
+    if kind in ("SECURITY", "MALICIOUS_CODE"):
+        return Category.SECURITY, sev
+    if kind in ("CORRECTNESS", "MT_CORRECTNESS"):
+        return Category.BUG, sev
+    return Category.QUALITY, sev.lowered()
 
 
 # ------------------------------------------------------------------ PHPStan

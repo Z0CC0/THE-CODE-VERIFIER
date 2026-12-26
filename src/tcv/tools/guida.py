@@ -380,38 +380,56 @@ def _commands_json(t: Terminale, k: Controlli, righe: list[str], versione: int |
     k.ok(all(ID.match(i) for i in ids), "guida-nomi",
          M_("2.2: nomi non nella forma area.azione: {nomi}", nomi=[i for i in ids if not ID.match(i)][:3]))
     if versione:
-        v = TESTI[versione]
-        chiavi = v["chiavi"]
-        senza = [x.get("id") for x in lista if not chiavi <= set(x)]
-        k.ok(not senza, "guida-json", M_("2.10: in commands --json mancano chiavi ({chiavi}) in: {comandi}",
-                                         chiavi=", ".join(sorted(chiavi)), comandi=senza[:3]))
-        P, E, O = v["params"], v["example"], v["required"]
-        monchi = [x["id"] for x in lista if isinstance(x.get(P), dict) and isinstance(x.get(E), dict)
-                  and any(isinstance(s, dict) and s.get(O) and n not in x[E] for n, s in x[P].items())]
-        k.ok(not monchi, "guida-esempi", M_("2.3: esempi senza tutti i parametri obbligatori: {comandi}",
-                                            comandi=monchi[:3]))
-        irreversibili = {x["id"] for x in lista if x.get(v["irreversible"])}
-        k.ok(irreversibili == {r[1:].split("  ")[0] for r in righe if r.startswith("!")}, "guida-commands",
-             M_("2.7: i comandi con ! in commands devono essere quelli irreversibili"))
-        aree = {i.split(".")[0] for i in ids}
-        imp, elenco, leggi_ = v["settings"], v["list"], v["read"]
-        if imp in aree:
-            k.ok(f"{imp}.{leggi_}" in ids, "guida-letture", M_("2.2: manca {comando}", comando=f"{imp}.{leggi_}"))
-        per_id = {str(x.get("id")): x for x in lista}
-        # v8, regola 146: le aree con id sono quelle che status conta (si controllano dopo, in _letture_v8);
-        # le altre aree possono essere cose sole con il solo .read. Nella v7 si deduce dai parametri di .leggi.
-        for area in sorted(aree - {imp}) if versione == 7 else []:
-            leggi = per_id.get(f"{area}.{leggi_}")
-            parametri = leggi.get(P) if leggi else None
-            # un'area con id si legge indicando quale cosa; senza parametri obbligatori e' una cosa sola,
-            # come le impostazioni, e non ha un elenco
-            rif = [s.get(v["type"]) for s in (parametri or {}).values() if isinstance(s, dict) and s.get(O)]
-            # ...e se il riferimento e' a un'altra area (calcoli.leggi lavoro=<n>), l'elenco e' quello dell'altra
-            propria = [x for x in rif if x in TIPI or _stessa_area(str(x), area)]
-            if propria:
-                k.ok(f"{area}.{elenco}" in ids, "guida-letture",
-                     M_("2.2: c'e' {lettura} ma manca {elenco}", lettura=f"{area}.{leggi_}", elenco=f"{area}.{elenco}"))
+        _commands_json_della_versione(k, lista, righe, ids, versione)
     return lista
+
+
+def _commands_json_della_versione(k: Controlli, lista: list[dict], righe: list[str], ids: list[str],
+                                  versione: int) -> None:
+    """Coi nomi della versione: le chiavi di ogni comando, gli esempi, i comandi irreversibili, le letture."""
+    v = TESTI[versione]
+    chiavi = v["chiavi"]
+    senza = [x.get("id") for x in lista if not chiavi <= set(x)]
+    k.ok(not senza, "guida-json", M_("2.10: in commands --json mancano chiavi ({chiavi}) in: {comandi}",
+                                     chiavi=", ".join(sorted(chiavi)), comandi=senza[:3]))
+    _esempi_completi(k, lista, v)
+    irreversibili = {x["id"] for x in lista if x.get(v["irreversible"])}
+    k.ok(irreversibili == {r[1:].split("  ")[0] for r in righe if r.startswith("!")}, "guida-commands",
+         M_("2.7: i comandi con ! in commands devono essere quelli irreversibili"))
+    aree = {i.split(".")[0] for i in ids}
+    imp, leggi_ = v["settings"], v["read"]
+    if imp in aree:
+        k.ok(f"{imp}.{leggi_}" in ids, "guida-letture", M_("2.2: manca {comando}", comando=f"{imp}.{leggi_}"))
+    # v8, regola 146: le aree con id sono quelle che status conta (si controllano dopo, in _letture_v8);
+    # le altre aree possono essere cose sole con il solo .read. Nella v7 si deduce dai parametri di .leggi.
+    if versione == 7:
+        _elenchi_v7(k, lista, ids, sorted(aree - {imp}), v)
+
+
+def _esempi_completi(k: Controlli, lista: list[dict], v: dict) -> None:
+    """2.3: l'esempio di un comando ha tutti i suoi parametri obbligatori."""
+    P, E, O = v["params"], v["example"], v["required"]
+    monchi = [x["id"] for x in lista if isinstance(x.get(P), dict) and isinstance(x.get(E), dict)
+              and any(isinstance(s, dict) and s.get(O) and n not in x[E] for n, s in x[P].items())]
+    k.ok(not monchi, "guida-esempi", M_("2.3: esempi senza tutti i parametri obbligatori: {comandi}",
+                                        comandi=monchi[:3]))
+
+
+def _elenchi_v7(k: Controlli, lista: list[dict], ids: list[str], aree: list[str], v: dict) -> None:
+    """v7: un'area che si legge indicando quale cosa deve avere anche il suo elenco."""
+    P, O, elenco, leggi_ = v["params"], v["required"], v["list"], v["read"]
+    per_id = {str(x.get("id")): x for x in lista}
+    for area in aree:
+        leggi = per_id.get(f"{area}.{leggi_}")
+        parametri = leggi.get(P) if leggi else None
+        # un'area con id si legge indicando quale cosa; senza parametri obbligatori e' una cosa sola,
+        # come le impostazioni, e non ha un elenco
+        rif = [s.get(v["type"]) for s in (parametri or {}).values() if isinstance(s, dict) and s.get(O)]
+        # ...e se il riferimento e' a un'altra area (calcoli.leggi lavoro=<n>), l'elenco e' quello dell'altra
+        propria = [x for x in rif if x in TIPI or _stessa_area(str(x), area)]
+        if propria:
+            k.ok(f"{area}.{elenco}" in ids, "guida-letture",
+                 M_("2.2: c'e' {lettura} ma manca {elenco}", lettura=f"{area}.{leggi_}", elenco=f"{area}.{elenco}"))
 
 
 def _letture_v8(k: Controlli, ids: set[str]) -> None:

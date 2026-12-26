@@ -232,23 +232,9 @@ class Tool(ABC):
         """
 
     def execute(self, ctx: ProjectContext, cfg: Config, workdir: Path, cache=None) -> ToolRun:
-        if self.name in cfg.disable:
-            return ToolRun(self.name, ToolState.SKIPPED, tr("disattivato in .tcv.toml"))
-        if cfg.untrusted and self.runs_project_code:
-            return ToolRun(self.name, ToolState.SKIPPED,
-                           tr("progetto non fidato: questo strumento esegue codice del progetto"))
-        ok, reason = self.applicable(ctx)
-        if ok and ctx.changed is not None and not self.relevant(ctx):
-            ok, reason = False, tr("nessun file cambiato che lo riguardi")
-        if not ok:
-            if ctx.changed is not None and reason and "cambiat" not in reason and "changed" not in reason:
-                reason += tr(" tra i file cambiati")
-            return ToolRun(self.name, ToolState.SKIPPED, reason)
-        if (ctx.changed is not None and self.solo_progetto_intero
-                and self.name not in {*(cfg.richiesti or ()), *(cfg.gate_require or ())}):  # chiesto o obbligatorio
-            return ToolRun(self.name, ToolState.SKIPPED,
-                           tr("ha senso solo su tutto il progetto: nelle scansioni parziali gira solo se chiesto per "
-                              "nome (--only {nome})", nome=self.name))
+        saltato = self._motivo_per_saltare(ctx, cfg)
+        if saltato is not None:
+            return saltato
         state, detail = self.availability()
         if state is not ToolState.OK:
             return ToolRun(self.name, state, detail)
@@ -268,15 +254,7 @@ class Tool(ABC):
                 findings, detail = hit
                 return ToolRun(self.name, ToolState.OK, _join(detail, tr("dalla cache")), findings,
                                time.monotonic() - start, version)
-        try:
-            findings, detail = self.scan(exe, ctx, cfg, workdir)
-            state = ToolState.OK
-        except ToolFailure as exc:
-            findings, detail, state = [], str(exc), ToolState.FAILED
-        except ValueError as exc:  # invalid setting for this tool
-            findings, detail, state = [], tr("configurazione non valida: {errore}", errore=exc), ToolState.FAILED
-        except Exception as exc:  # adapter bug: report it, never crash the scan
-            findings, detail, state = [], tr("errore interno dell'adattatore: {errore!r}", errore=exc), ToolState.FAILED
+        findings, detail, state = self._scan_senza_eccezioni(exe, ctx, cfg, workdir)
         if key is not None and state is ToolState.OK:
             cache.put(key, findings, detail)
         return ToolRun(
@@ -287,6 +265,47 @@ class Tool(ABC):
             duration_s=time.monotonic() - start,
             version=version,
         )
+
+    def _motivo_per_saltare(self, ctx: ProjectContext, cfg: Config) -> ToolRun | None:
+        """Il motivo per non far girare lo strumento (spento, progetto non fidato, non applicabile, scansione
+        parziale), o None se va fatto girare."""
+        if self.name in cfg.disable:
+            return ToolRun(self.name, ToolState.SKIPPED, tr("disattivato in .tcv.toml"))
+        if cfg.untrusted and self.runs_project_code:
+            return ToolRun(self.name, ToolState.SKIPPED,
+                           tr("progetto non fidato: questo strumento esegue codice del progetto"))
+        ok, reason = self._applicabile_qui(ctx)
+        if not ok:
+            return ToolRun(self.name, ToolState.SKIPPED, reason)
+        if (ctx.changed is not None and self.solo_progetto_intero
+                and self.name not in {*(cfg.richiesti or ()), *(cfg.gate_require or ())}):  # chiesto o obbligatorio
+            return ToolRun(self.name, ToolState.SKIPPED,
+                           tr("ha senso solo su tutto il progetto: nelle scansioni parziali gira solo se chiesto per "
+                              "nome (--only {nome})", nome=self.name))
+        return None
+
+    def _applicabile_qui(self, ctx: ProjectContext) -> tuple[bool, str]:
+        """applicable(), e in una scansione parziale anche relevant(): il motivo dice «tra i file cambiati»."""
+        ok, reason = self.applicable(ctx)
+        if ok and ctx.changed is not None and not self.relevant(ctx):
+            ok, reason = False, tr("nessun file cambiato che lo riguardi")
+        if not ok and ctx.changed is not None and reason and "cambiat" not in reason and "changed" not in reason:
+            reason += tr(" tra i file cambiati")
+        return ok, reason
+
+    def _scan_senza_eccezioni(self, exe: str, ctx: ProjectContext, cfg: Config,
+                              workdir: Path) -> tuple[list[Finding], str, ToolState]:
+        """scan(); un suo errore diventa lo stato FAILED con il motivo, mai un'eccezione che ferma la scansione."""
+        try:
+            findings, detail = self.scan(exe, ctx, cfg, workdir)
+            state = ToolState.OK
+        except ToolFailure as exc:
+            findings, detail, state = [], str(exc), ToolState.FAILED
+        except ValueError as exc:  # invalid setting for this tool
+            findings, detail, state = [], tr("configurazione non valida: {errore}", errore=exc), ToolState.FAILED
+        except Exception as exc:  # adapter bug: report it, never crash the scan
+            findings, detail, state = [], tr("errore interno dell'adattatore: {errore!r}", errore=exc), ToolState.FAILED
+        return findings, detail, state
 
 
 def _join(*parts: str) -> str:

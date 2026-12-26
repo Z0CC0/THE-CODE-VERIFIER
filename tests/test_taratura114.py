@@ -89,3 +89,17 @@ def test_catch_vuoto_da_solo_resta_com_e(tmp_path):
     [f] = catch_vuoti.rifinisci([_pssa("b.ps1", 3)], build_context(tmp_path))
     assert f.severity is Severity.LOW and f.message.startswith("Empty catch") and f.original_severity is None
 
+
+# --- 44: PSAvoidGlobalVars e' una regola di stile -----------------------------------------------------------------
+
+def test_variabili_globali_powershell_informazione_di_stile(ctx):
+    from tcv.tools.powershell import parse_pssa
+    out = parse_pssa(json.dumps([
+        {"RuleName": "PSAvoidGlobalVars", "Severity": 1, "ScriptPath": str(ctx.root / "c.ps1"), "Line": 4,
+         "Message": "Found global variable 'Global:Cache'."},
+        {"RuleName": "PSUseDeclaredVarsMoreThanAssignments", "Severity": 1, "ScriptPath": str(ctx.root / "c.ps1"),
+         "Line": 9, "Message": "The variable 'x' is assigned but never used."}]), ctx)
+    assert [(f.rule_id, f.severity, f.category, f.original_severity) for f in out] == [
+        ("PSAvoidGlobalVars", Severity.INFO, Category.QUALITY, Severity.LOW),
+        ("PSUseDeclaredVarsMoreThanAssignments", Severity.LOW, Category.BUG, None)]
+    assert "scelta di stile" in out[0].notes[-1] and out[0].status is Status.ACTIVE

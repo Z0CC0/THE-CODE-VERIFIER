@@ -178,6 +178,7 @@
   "caratteri «tag» invisibili {dove} (righe {riga}): contengono un testo che non si vede ma che un assistente AI legge e puo' seguire come un ordine": "invisible \"tag\" characters {dove} (line {riga}): they hold text that cannot be seen but that an AI assistant reads and may follow as an instruction",
   "caratteri «tag» invisibili {dove} (righe {righe}): contengono un testo che non si vede ma che un assistente AI legge e puo' seguire come un ordine": "invisible \"tag\" characters {dove} (lines {righe}): they hold text that cannot be seen but that an AI assistant reads and may follow as an instruction",
   "catch vuoto: l'errore sparisce senza traccia": "empty catch: the error vanishes without a trace",
+  "variabile globale ($global:): di solito voluta, per una cache o uno stato condiviso fra script caricati con il dot-sourcing; e' una scelta di stile, non un difetto": "global variable ($global:): usually intended, for a cache or a state shared between scripts loaded by dot-sourcing; it is a matter of style, not a defect",
   "{n} catch vuoti in questo file, alle righe {righe}: {messaggio}": "{n} empty catch blocks in this file, at lines {righe}: {messaggio}",
   "catch vuoto scritto sulla stessa riga del try: e' l'idioma «prova, se no niente», di solito voluto; resta come informazione": "empty catch written on the same line as the try: it is the \"try, otherwise nothing\" idiom, usually intended; kept as information",
   "cattura lo schermo": "captures the screen",

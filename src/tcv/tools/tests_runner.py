@@ -19,6 +19,7 @@ from tcv.runner import first_line, run
 from tcv.tools.base import Tool, ToolFailure
 from tcv.tools.complexity import function_spans
 from tcv.lingua import M_, N_, tr
+from tcv.letture import cifre
 
 UNTESTED_MIN_COMPLEXITY = 5
 
@@ -123,7 +124,7 @@ def parse_junit(text: str, ctx: ProjectContext) -> list[Finding]:
                          else M_("test in errore: {nome}: {msg}", nome=case.get("name"), msg=msg[:300])),
                 severity=Severity.HIGH, category=Category.BUG,
                 path=ctx.rel(path) if path else None,
-                line=int(case.get("line") or 0) + 1 if (case.get("line") or "").isdigit() else None,
+                line=int(case.get("line") or 0) + 1 if cifre(case.get("line") or "") else None,
             ))
     return out
 

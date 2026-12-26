@@ -435,14 +435,14 @@ def _converti(cid: str, nome: str, spec: dict, valore, da_terminale: bool):
         s = str(valore)
         if tipo == "string" or tipo in RIFERIMENTI:
             return s
-        if tipo == "integer":
-            if not re.fullmatch(r"[+-]?\d+", s):
+        if tipo == "integer":  # solo le cifre 0-9: \d accetta anche quelle di altri alfabeti
+            if not re.fullmatch(r"[+-]?[0-9]+", s):
                 raise errore()
             return int(s)
         if tipo == "number":
-            if re.fullmatch(r"[+-]?\d+", s):
+            if re.fullmatch(r"[+-]?[0-9]+", s):
                 return int(s)
-            if not re.fullmatch(r"[+-]?\d+\.\d+", s):
+            if not re.fullmatch(r"[+-]?[0-9]+\.[0-9]+", s):
                 raise errore()
             return float(s)
         if tipo == "boolean":

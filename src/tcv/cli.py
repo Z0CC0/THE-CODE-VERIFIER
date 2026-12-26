@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from tcv import __version__, lingua
+from tcv.letture import cifre
 from tcv.lingua import LINGUE, tr
 from tcv.models import Severity, ToolState
 from tcv.tools.base import current_os
@@ -1006,7 +1007,7 @@ def cmd_dottore(args) -> int:
         res = run(["git", "ls-remote", "--tags", "https://github.com/Z0CC0/THE-CODE-VERIFIER.git"], timeout=60,
                   env={"GIT_TERMINAL_PROMPT": "0"})
         tag = sorted({ln.rsplit("/", 1)[-1].removesuffix("^{}") for ln in res.stdout.splitlines() if "refs/tags/v" in ln},
-                     key=lambda v: [int(x) for x in v.lstrip("v").split(".") if x.isdigit()])
+                     key=lambda v: [int(x) for x in v.lstrip("v").split(".") if cifre(x)])
         if tag:
             print(tr("  TCV              questa {questa}, ultima pubblicata {ultima}", questa=__version__,
                      ultima=tag[-1].lstrip('v')))

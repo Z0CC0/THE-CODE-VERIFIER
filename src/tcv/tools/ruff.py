@@ -80,6 +80,42 @@ DIFETTI: dict[str, tuple[Severity, str]] = {
     "YTT": (Severity.LOW, M_("confronto sbagliato della versione di Python (sys.version): sbaglia con Python 3.10 e "
                              "successivi")),
 }
+# Parametri che i framework dichiarano con una chiamata come valore predefinito (FastAPI: Depends(), Query(), Body()...;
+# Typer: Option(), Argument()): il framework legge la chiamata come una dichiarazione, non c'e' nessun valore condiviso
+# fra le chiamate. B008 li prenderebbe tutti; glielo si dice con extend-immutable-calls, salvo che il progetto abbia
+# la sua lista (o estenda un'altra configurazione, che potrebbe averla).
+_PARAMETRI_FASTAPI = ("Body", "Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security")
+CHIAMATE_IMMUTABILI = (*(f"fastapi.{n}" for n in _PARAMETRI_FASTAPI),
+                       *(f"fastapi.params.{n}" for n in _PARAMETRI_FASTAPI),
+                       "typer.Argument", "typer.Option", "typer.params.Argument", "typer.params.Option")
+
+
+def _immutabili_del_progetto(root: Path) -> bool:
+    """La configurazione di ruff del progetto dice da se' quali chiamate sono immutabili, o ne estende un'altra."""
+    import tomllib
+    for nome, dentro in ((".ruff.toml", ()), ("ruff.toml", ()), ("pyproject.toml", ("tool", "ruff"))):
+        try:
+            dati = tomllib.loads((root / nome).read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        for chiave in dentro:
+            dati = dati.get(chiave) if isinstance(dati, dict) else None
+        if not isinstance(dati, dict):
+            continue
+        bugbear = [(dati.get("lint") or {}).get("flake8-bugbear"), dati.get("flake8-bugbear")]
+        if dati.get("extend") or any(isinstance(b, dict) and "extend-immutable-calls" in b for b in bugbear):
+            return True
+    return False
+
+
+def opzioni_immutabili(root: Path, untrusted: bool) -> list[str]:
+    """`--config` con la lista di TCV (con --untrusted ruff ignora la configurazione del progetto: sempre)."""
+    if not untrusted and _immutabili_del_progetto(root):
+        return []
+    lista = ", ".join(f'"{c}"' for c in CHIAMATE_IMMUTABILI)
+    return ["--config", f"lint.flake8-bugbear.extend-immutable-calls = [{lista}]"]
+
+
 # Le regole in anteprima di ruff si accendono una per una, in un secondo passaggio: la modalita' anteprima per
 # tutte cambierebbe il comportamento delle regole gia' scelte.
 PREVIEW = "PLW1514,PLE1141"
@@ -135,13 +171,19 @@ class Ruff(Tool):
             base += ["--ignore-noqa", "--isolated"]
         for e in cfg.exclude:
             base += ["--extend-exclude", e.rstrip("/")]
-        res = run([*base, "--select", SELECT], cwd=ctx.root)
+        immutabili = opzioni_immutabili(ctx.root, cfg.untrusted)
+        res = run([*base, *immutabili, "--select", SELECT], cwd=ctx.root)
+        if immutabili and res.returncode != 0 and not res.timed_out:
+            # un ruff vecchio senza --config "chiave = valore": la lista di TCV si perde, il resto no
+            immutabili = []
+            res = run([*base, "--select", SELECT], cwd=ctx.root)
         if res.timed_out:
             raise ToolFailure("timeout")
         if res.returncode != 0:
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
         findings = parse(res.stdout, ctx)
         detail = f"regole: {BASE} e {len(DIFETTI)} regole di difetti"
+        base += immutabili
         # un ruff vecchio senza le regole in anteprima non deve far perdere il resto
         anteprima = run([*base, "--preview", "--select", PREVIEW], cwd=ctx.root)
         if anteprima.returncode == 0 and not anteprima.timed_out:

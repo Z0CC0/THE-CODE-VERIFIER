@@ -160,3 +160,66 @@ def test_47_vulture_vero_non_da_per_morte_le_route(tmp_path):
     (tmp_path / "w").mkdir()
     trovati, _ = pytypes.Vulture().scan(pytypes.Vulture().executable(), build_context(root), Config(), tmp_path / "w")
     assert [f.message.split("'")[1] for f in trovati] == ["mai_chiamata"]
+
+
+# ---------------------------------------------------------------- 48. ruff B008 sui parametri di FastAPI
+_FASTAPI = """\
+    import time
+    from fastapi import Depends, FastAPI, Header
+
+    app = FastAPI()
+
+
+    def utente():
+        return 1
+
+
+    @app.get("/x")
+    def x(u=Depends(utente), lingua: str = Header("it"), quando=time.time()):
+        return u
+    """
+
+
+def _comandi_ruff(monkeypatch, root: Path, cfg: Config) -> list[list[str]]:
+    from tcv import runner
+    from tcv.tools import ruff
+    visti = []
+
+    def finto(cmd, cwd=None, timeout=None, env=None, **_):
+        visti.append(cmd)
+        return runner.ProcResult(0, "[]", "")
+    monkeypatch.setattr(ruff, "run", finto)
+    ruff.Ruff().scan("ruff", build_context(root), cfg, root)
+    return visti
+
+
+def _immutabili(cmd: list[str]) -> str | None:
+    return next((cmd[i + 1] for i, x in enumerate(cmd[:-1]) if x == "--config" and "immutable" in cmd[i + 1]), None)
+
+
+def test_48_ruff_sa_che_i_parametri_di_fastapi_non_sono_chiamate(monkeypatch, tmp_path):
+    root = _progetto(tmp_path / "senza", {"app.py": _FASTAPI})
+    for cmd in _comandi_ruff(monkeypatch, root, Config()):
+        assert '"fastapi.Depends"' in _immutabili(cmd) and '"fastapi.params.Depends"' in _immutabili(cmd)
+    assert all(_immutabili(c) for c in _comandi_ruff(monkeypatch, root, Config(untrusted=True)))
+    # una configurazione di ruff che non ne parla: si aggiunge la lista di TCV
+    altra = _progetto(tmp_path / "altra", {"app.py": _FASTAPI, "ruff.toml": "line-length = 100\n"})
+    assert all(_immutabili(c) for c in _comandi_ruff(monkeypatch, altra, Config()))
+    # il progetto ha la sua lista (o estende un'altra configurazione): si usa la sua
+    sua = _progetto(tmp_path / "sua", {"app.py": _FASTAPI, "pyproject.toml": (
+        '[tool.ruff.lint.flake8-bugbear]\nextend-immutable-calls = ["mio.Dipende"]\n')})
+    assert not any(_immutabili(c) for c in _comandi_ruff(monkeypatch, sua, Config()))
+    estende = _progetto(tmp_path / "estende", {"app.py": _FASTAPI, ".ruff.toml": 'extend = "../base.toml"\n'})
+    assert not any(_immutabili(c) for c in _comandi_ruff(monkeypatch, estende, Config()))
+    # da non fidato la configurazione del progetto non conta (--isolated): la lista di TCV c'e' sempre
+    assert all(_immutabili(c) for c in _comandi_ruff(monkeypatch, sua, Config(untrusted=True)))
+
+
+def test_48_ruff_vero_niente_b008_su_depends(tmp_path):
+    from tcv.tools import ruff
+    if ruff.Ruff().availability()[0].value != "ok":
+        pytest.skip("ruff non installato")
+    root = _progetto(tmp_path / "p", {"app.py": _FASTAPI})
+    trovati, _ = ruff.Ruff().scan(ruff.Ruff().executable(), build_context(root), Config(), tmp_path)
+    b008 = [f for f in trovati if f.rule_id == "B008"]
+    assert len(b008) == 1 and "time.time" in b008[0].message

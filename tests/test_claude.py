@@ -58,3 +58,10 @@ def test_la_skill_avvisa_del_tempo():
     testo = claude.testo(ROOT)
     assert "2 minuti" in testo and "run_in_background" in testo and "600000" in testo
     assert "--changed" in testo and "--files" in testo
+
+
+def test_la_skill_dice_dell_hook_solo_se_chiesto():
+    """1.1.5, punto 67: la skill spiega l'hook di Claude Code, da installare solo se l'utente lo chiede."""
+    testo = claude.testo(ROOT)
+    assert "tcv claude hook install <progetto>" in testo and "Solo se l'utente lo chiede" in testo
+    assert "tcv claude hook uninstall" in testo

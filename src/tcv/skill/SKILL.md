@@ -87,6 +87,19 @@ tcv ci installa <progetto>
 Scrive `.github/workflows/tcv.yml`; poi chiedi se fare commit e push (sono passi dell'utente). Funziona solo nei
 repository GitHub privati dello stesso proprietario di TCV e consuma minuti di GitHub Actions: dillo.
 
+### «Controlla il codice mentre lavori» / «metti l'hook di Claude Code»
+
+```
+tcv claude hook install <progetto>
+```
+
+Solo se l'utente lo chiede, mai di tua iniziativa. Aggiunge a `<progetto>/.claude/settings.local.json` (con
+`--scope user` a `~/.claude/settings.json`, tutti i progetti) gli hook che dopo ogni tua modifica controllano il
+file con gli strumenti veloci e ti rimandano solo le falle nuove; alla fine, una volta, quelle di sicurezza gravi
+rimaste. Gli altri hook e impostazioni restano. Quando arrivano, correggile con modifiche piccole; un falso allarme
+si segna sulla riga (`tcv: ignore[<regola>] <motivo>`), mai per zittire un problema vero. `tcv claude hook status
+<progetto>` dice se ci sono, `tcv claude hook uninstall <progetto>` li toglie.
+
 ### «Rispetta il sistema dei comandi?»
 
 ```

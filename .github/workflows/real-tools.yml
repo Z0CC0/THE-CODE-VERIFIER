@@ -2,13 +2,16 @@ name: Strumenti reali
 
 # Installs every external scanner on GitHub's machines and checks that the
 # adapters read their real output (tests/test_real_tools.py). Linux runs when an
-# adapter changes; Windows and macOS, which cost more minutes, only when started by hand
+# adapter changes; Windows also once a week (started only by hand, it had not run since
+# 21/12), macOS, which costs 10 times the minutes of Linux, only when started by hand
 # and on request. They install through `tcv setup`, so that is verified too.
 on:
   push:
     branches: [main, "ci/**"]
-    paths: ["src/tcv/tools/**", "src/tcv/setup.py", "src/tcv/runner.py", "src/tcv/rules/**",
-            "tests/test_real_tools.py", ".github/workflows/real-tools.yml"]
+    paths: ["src/tcv/tools/**", "src/tcv/setup.py", "src/tcv/runner.py", "src/tcv/download.py", "src/tcv/luoghi.py",
+            "src/tcv/rules/**", "tests/test_real_tools.py", "tests/conftest.py", ".github/workflows/real-tools.yml"]
+  schedule:
+    - cron: "37 4 * * 2"
   workflow_dispatch:
     inputs:
       solo_linux:
@@ -29,7 +32,7 @@ jobs:
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
-      TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,flawfinder,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit,pmd,spotbugs,phpstan,psalm,rubocop,brakeman,dotnet
+      TCV_REAL_TOOLS: bandit,ruff,mypy,vulture,clippy,eslint,cppcheck,flawfinder,golangci-lint,shellcheck,gitleaks,checkov,hadolint,opengrep,trivy,osv-scanner,pip-audit,pmd,spotbugs,phpstan,psalm,rubocop,brakeman,dotnet,actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -61,6 +64,11 @@ jobs:
           for d in "$HOME"/opt/*/bin; do chmod +x "$d"/*; echo "$d" >> "$GITHUB_PATH"; done
           ls "$HOME/bin" "$HOME"/opt
           java -version 2>&1 | head -1; php --version | head -1; ruby --version; dotnet --version
+      - name: Cartella degli strumenti
+        shell: bash
+        run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
+      # Scaricati da TCV (impronta controllata) o messi con npm in una cartella sua; PSScriptAnalyzer gira con pwsh
+      - run: tcv setup --yes --only actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js
       - run: tcv tools
       - name: Real scanners
         shell: bash
@@ -75,11 +83,11 @@ jobs:
 
   scaricati:
     # The tools that THE CODE VERIFIER downloads by itself (tcv setup -> tcv.download), on a clean machine.
-    # Linux at every run; Windows when the workflow is started by hand.
+    # Linux at every run; Windows once a week and when the workflow is started by hand.
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON(github.event_name != 'push' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     name: scaricati da TCV (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -87,7 +95,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TCV_DOWNLOAD_TESTS: "1"
       # SwiftLint: su Windows vuole la toolchain di Swift, su Ubuntu 26.04 manca libxml2.so.2; si prova su macOS
-      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt,capa,zizmor,kube-linter
+      TCV_REAL_TOOLS: gitleaks,trivy,osv-scanner,hadolint,opengrep,golangci-lint,detekt,capa,zizmor,kube-linter,actionlint,lychee,squawk,trufflehog,psscriptanalyzer
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -99,27 +107,25 @@ jobs:
       - name: Cartella degli strumenti
         shell: bash
         run: echo "TCV_TOOLS_DIR=$RUNNER_TEMP/strumenti" >> "$GITHUB_ENV"
-      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt,capa,zizmor,kube-linter
+      - run: tcv setup --yes --only gitleaks,trivy,osv-scanner,hadolint,opengrep,shellcheck,golangci-lint,detekt,capa,zizmor,kube-linter,actionlint,lychee,squawk,trufflehog,psscriptanalyzer
       - run: tcv tools
       - name: Gli strumenti scaricati funzionano
         shell: bash
-        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa or zizmor or kube"
+        run: python -m pytest -q -rsf --tb=short tests/test_real_tools.py -k "gitleaks or trivy or osv or hadolint or opengrep or golangci or shellcheck or swiftlint or detekt or capa or zizmor or kube or actionlint or lychee or squawk or trufflehog or psscriptanalyzer"
 
   setup:
-    # Windows e macOS solo a mano (Run workflow): costano 2 e 10 volte i minuti di Linux
-    if: github.event_name == 'workflow_dispatch' && !inputs.solo_linux
+    # Windows una volta a settimana e a mano (Run workflow), macOS solo a mano: costano 2 e 10 volte i minuti di Linux
+    if: github.event_name != 'push' && !inputs.solo_linux
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest, tools: "bandit,ruff,mypy,vulture,clippy,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit" }
-          # sulle macchine macOS di GitHub non c'e' Go: golangci-lint resta «manca Go», com'e' giusto
-          - { os: macos-latest, tools: "bandit,ruff,mypy,vulture,clippy,cppcheck,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit,swiftlint" }
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-latest", "macos-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}   # senza, le macchine macOS di GitHub finiscono le richieste anonime all'API
-      TCV_REAL_TOOLS: ${{ matrix.tools }}
+      # sulle macchine macOS di GitHub non c'e' Go: golangci-lint resta «manca Go», com'e' giusto
+      TCV_REAL_TOOLS: ${{ matrix.os == 'windows-latest' && 'bandit,ruff,mypy,vulture,clippy,cppcheck,golangci-lint,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit,actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js' || 'bandit,ruff,mypy,vulture,clippy,cppcheck,shellcheck,gitleaks,checkov,hadolint,trivy,osv-scanner,pip-audit,swiftlint,actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -134,6 +140,8 @@ jobs:
       - run: tcv setup --yes
         # un gestore di pacchetti che sbaglia (brakeman con brew) non ferma la prova: decide TCV_REAL_TOOLS
         continue-on-error: true
+      - name: Gli strumenti che il progetto di TCV non chiede
+        run: tcv setup --yes --only actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js
       - name: Tool discovery in a new shell
         shell: pwsh
         run: |

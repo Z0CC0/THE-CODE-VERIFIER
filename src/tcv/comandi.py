@@ -91,6 +91,62 @@ def _json(v) -> str:
     return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
 
 
+INTERO_MIN, INTERO_MAX = -2 ** 63, 2 ** 63 - 1   # regola 110: gli interi stanno in 64 bit
+PROFONDITA_MAX = 100                             # regola 111
+_SURROGATO = re.compile("[\ud800-\udfff]")
+
+
+class NonJSON(ValueError):
+    """Un testo che la regola 99 (e 110-112) non considera JSON."""
+
+
+def _intero_json(testo: str) -> int:
+    v = int(testo)
+    if not INTERO_MIN <= v <= INTERO_MAX:
+        raise NonJSON(testo)
+    return v
+
+
+def _decimale_json(testo: str):
+    v = float(testo)
+    if v != v or v in (float("inf"), float("-inf")):
+        raise NonJSON(testo)   # troppo grande per un numero a 64 bit
+    if v.is_integer():         # giudicato dopo la conversione: 9223372036854775807.0 arriva a 2^63
+        if not INTERO_MIN <= v < 2 ** 63:
+            raise NonJSON(testo)
+        return int(v)          # un numero intero torna con le sue cifre esatte (3.0 -> 3)
+    return v
+
+
+def _costante_json(nome: str):
+    raise NonJSON(nome)        # NaN, Infinity, -Infinity
+
+
+def json_rigoroso(testo: str):
+    """Il JSON dato al programma (--params, --params-file, righe di run, valori object e list dal terminale), come lo
+    vuole THE COMMAND: niente NaN e Infinity, interi solo in 64 bit, numeri che stanno in un double, al massimo 100
+    livelli, niente meta' di una coppia surrogata. Altrimenti NonJSON (un ValueError)."""
+    try:
+        v = json.loads(testo, parse_int=_intero_json, parse_float=_decimale_json, parse_constant=_costante_json)
+    except RecursionError:
+        raise NonJSON("troppi livelli") from None
+    except json.JSONDecodeError as exc:
+        raise NonJSON(str(exc)) from None
+    da_vedere = [(v, 1)]
+    while da_vedere:
+        x, livello = da_vedere.pop()
+        if isinstance(x, (dict, list)):
+            if livello > PROFONDITA_MAX:
+                raise NonJSON("troppi livelli")
+            for k, figlio in (x.items() if isinstance(x, dict) else enumerate(x)):
+                if isinstance(k, str) and _SURROGATO.search(k):
+                    raise NonJSON("surrogato")
+                da_vedere.append((figlio, livello + 1))
+        elif isinstance(x, str) and _SURROGATO.search(x):
+            raise NonJSON("surrogato")
+    return v
+
+
 def proietta(voce: dict, campi: list[str]) -> dict:
     return {c: voce.get(c) for c in campi}
 
@@ -435,23 +491,23 @@ def _converti(cid: str, nome: str, spec: dict, valore, da_terminale: bool):
         s = str(valore)
         if tipo == "string" or tipo in RIFERIMENTI:
             return s
-        if tipo == "integer":  # solo le cifre 0-9: \d accetta anche quelle di altri alfabeti
-            if not re.fullmatch(r"[+-]?[0-9]+", s):
-                raise errore()
+        if tipo in ("integer", "number") and re.fullmatch(r"[+-]?[0-9]+", s):  # solo 0-9: \d prende altri alfabeti
+            if not INTERO_MIN <= int(s) <= INTERO_MAX:
+                raise errore()  # regola 110: oltre i 64 bit
             return int(s)
         if tipo == "number":
-            if re.fullmatch(r"[+-]?[0-9]+", s):
-                return int(s)
-            if not re.fullmatch(r"[+-]?[0-9]+\.[0-9]+", s):
+            if not re.fullmatch(r"[+-]?[0-9]+\.[0-9]+", s) or not abs(float(s)) < 2 ** 63:
                 raise errore()
             return float(s)
+        if tipo == "integer":
+            raise errore()
         if tipo == "boolean":
             if s.lower() not in _BOOL:
                 raise errore()
             return _BOOL[s.lower()]
         try:
-            out = json.loads(s)
-        except json.JSONDecodeError:
+            out = json_rigoroso(s)
+        except NonJSON:
             raise errore() from None
         if not isinstance(out, dict if tipo == "object" else list):
             raise errore()

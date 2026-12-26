@@ -118,6 +118,8 @@ La gravita' dipende da chi controlla il dato:
 | Destinazione di un redirect (`redirect`, `HttpResponseRedirect`, `RedirectResponse`) | media | - | - |
 | Pagina HTML (`HTMLResponse`, `Markup`, `mark_safe`, `HttpResponse` e `make_response` senza un tipo diverso, testo HTML restituito da una route di Flask) | media | - | - |
 
+Una richiesta web verso un server che ascolta **solo su questo computer** pesa un livello in meno, con una nota che dice dove si avvia: tutti gli avvii che servono quel file devono ascoltare su `127.0.0.1`, `localhost` o `::1`. TCV legge `uvicorn.run` e `uvicorn.Config` (senza `host` e' 127.0.0.1), `app.run` di Flask, Quart e Sanic, le righe di comando `uvicorn modulo:app`, `gunicorn` e `hypercorn` (in script, `Dockerfile`, `Procfile`, `launch.json`, liste di argomenti in Python), e `[contesto] esposto = "locale"` di `.tcv.toml`. Se un avvio ascolta su `0.0.0.0`, se l'host non si legge (una variabile) o se l'avvio non si trova, la gravita' resta quella della tabella; `esposto = "internet"` la lascia sempre. Gli avvii nei collaudi non contano.
+
 Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`; per i redirect `startswith("/")` insieme al rifiuto di `//` (da solo non basta: `//altro-sito` comincia con `/`), un prefisso che fissa la pagina (`startswith("/ordini/")`), `url_for`, `reverse` e le funzioni come `url_has_allowed_host_and_scheme` o `is_safe_url`.
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
@@ -700,7 +702,7 @@ reason = "la funzione colpita non e' usata"
 
 Valgono anche per gli stessi avvisi trovati da trivy e pip-audit, per i file della stessa cartella; dopo la data l'avviso torna con una nota.
 
-**Dove gira il programma.** Con `[contesto] esposto = "locale"` in `.tcv.toml` (un programma che non risponde alla rete: un'app desktop, uno strumento da terminale), gli avvisi delle dipendenze attaccabili solo dalla rete (CVSS `AV:N`) scendono di un gradino con la nota; `esposto = "internet"` lascia tutto com'e'.
+**Dove gira il programma.** Con `[contesto] esposto = "locale"` in `.tcv.toml` (un programma che non risponde alla rete: un'app desktop, uno strumento da terminale), gli avvisi delle dipendenze attaccabili solo dalla rete (CVSS `AV:N`) e i percorsi dei dati che partono da una richiesta web (`flow`) scendono di un gradino con la nota; `esposto = "internet"` lascia tutto com'e'.
 
 **VEX.** `--format vex` (o `risultati.esporta formati=vex`) scrive `tcv-report/report.openvex.json` in formato OpenVEX: gli avvisi delle dipendenze giudicati falsi positivi in una revisione e quelli in cui la funzione vulnerabile non viene mai chiamata o la dipendenza non viene mai importata, come `not_affected` con la giustificazione. Le stime (Rust e Go senza compilare, solo sviluppo, contesto) restano fuori. Altri strumenti lo leggono e smettono di mostrare quegli avvisi, per esempio trivy:
 
@@ -939,7 +941,7 @@ enabled = false     # mutation testing (lento, esegue i collaudi)
 timeout = 3600
 
 [contesto]
-esposto = "locale"  # "internet" o "locale": con locale gli avvisi attaccabili solo dalla rete scendono di un gradino
+esposto = "locale"  # "internet" o "locale": con locale gli avvisi attaccabili solo dalla rete e le richieste web di flow scendono di un gradino
 
 [[suppress]]
 rule = "B608"
@@ -1019,7 +1021,14 @@ W = somma dei pesi dei risultati attivi: critical 25, high 10, medium 3, low 0.5
 
 Due problemi "high" danno 50/100. Mille note "low" soppresse non contano nulla. Piu' avvisi sullo stesso pacchetto alla stessa versione contano come il piu' grave piu' un decimo degli altri (al massimo il doppio): si chiudono tutti con un solo aggiornamento. Il punteggio di sicurezza e quello dei probabili difetti sono separati.
 
-Nei **probabili difetti** una regola pesa al massimo come i suoi 5 risultati peggiori: trecento errori di tipo uguali dicono una cosa sola (il progetto non usa i tipi), non trecento. Si vedono tutti nel report. La sicurezza conta invece ogni risultato per intero. Se il progetto non configura mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), i suoi avvisi scendono di un gradino: sono indizi, non difetti dichiarati; lo stesso per pyright (`pyrightconfig.json`, `[tool.pyright]`). Per mypy e pyright la "regola" e' il tipo di errore (attributo, argomento, indice, ritorno...), uguale per i due: accenderli insieme non raddoppia il peso.
+Nei **probabili difetti** una regola pesa al massimo come i suoi 5 risultati peggiori: trecento errori di tipo uguali dicono una cosa sola (il progetto non usa i tipi), non trecento. Si vedono tutti nel report. La sicurezza conta invece ogni risultato per intero. Se il progetto non configura mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), i suoi avvisi passano a info: sono indizi, non difetti dichiarati; pyright, che gira solo se chiesto, senza la sua configurazione (`pyrightconfig.json`, `[tool.pyright]`) scende di un gradino. `var-annotated` di mypy (manca l'annotazione di una variabile) e' sempre info, nella qualita'. Per mypy e pyright la "regola" e' il tipo di errore (attributo, argomento, indice, ritorno...), uguale per i due: accenderli insieme non raddoppia il peso.
+
+**I quattro numeri** del riassunto (Sicurezza, Errori nel codice, Librerie vecchie, Codice difficile: `summary.read`, la schermata Controlla, `risultati.list counted=true`) contano i problemi attivi che contano nel punteggio, **non di livello info** e senza un verdetto falso positivo. I risultati info restano nel report e in `risultati.list`.
+
+**Gravita' finale**, dopo il contesto e la fiducia:
+- grave (critical o high) solo con fiducia almeno media: con fiducia bassa scende a medium, con una nota. Restano gravi i segreti e le vulnerabilita' note delle dipendenze;
+- la complessita' (e il codice duplicato) non e' mai grave, di nessuno strumento: low sopra la soglia, medium dal doppio in su. La misura resta nel messaggio;
+- la gravita' scelta in `[severita]` di `.tcv.toml` vince su tutte e due.
 
 Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`…, file `test_*.py`, `*.test.js`…) restano nel report ma **non contano**: un collaudo che confronta decimali o importa con `*` non dice niente del programma. Contano comunque i segreti, le dipendenze vulnerabili e la catena di fornitura. Lo stesso vale per esempi, dati dei collaudi e documentazione (cartelle `examples`, `samples`, `fixtures`, `testdata`, `docs`, `demo`, `benchmarks`, file `*.stories.*`…) e per il **codice morto**: un difetto dentro una funzione che vulture dice mai usata, senza decoratori e il cui nome non compare in nessun altro file, si vede ma non conta. Il report dice quanti sono ("Collaudi, esempi, codice morto").
 
@@ -1036,7 +1045,14 @@ Ogni caso lascia una nota nel risultato, che resta nel report:
 | lo stesso avviso da ruff (`S110`) e da bandit (`B110`) | uno solo, "anche da" l'altro | e' la stessa regola |
 | `B404`, `B603`, `B607` (subprocess) | gravita' info | importare subprocess o chiamarlo con una lista, senza shell, non e' un problema; il PATH lo e' solo se altri possono cambiarlo |
 | `B310` e urllib dinamico | soppresso | se l'indirizzo e' scritto nel codice: locale (127.0.0.1, localhost) o con lo schema http/https fisso; TCV segue la variabile o la costante fino a quattro passi indietro, senza indovinare |
-| `B608` e SQL composto | un gradino in meno | se i valori passano come parametri (`?`, `%s`, `:nome`, anche in una variabile messa poco sopra); resta da controllare che i nomi di colonna non vengano da fuori |
+| `B608` e SQL composto | un gradino in meno | se i valori passano come parametri (`?`, `%s`, `:nome`, anche in una variabile messa poco sopra, o con i pezzi della query: `sql, valori = pezzo()`, `dove.append("a = ?")`); resta da controllare che i nomi di colonna non vengano da fuori |
+| `B604` (`shell=` a una funzione qualunque) | soppresso | se la funzione e' del progetto e non avvia processi, ne' lei ne' quelle che chiama (come `tr(..., shell=...)`); chi avvia processi, un metodo o una libreria esterna restano |
+| `F821` su un nome solo in un'annotazione tra virgolette (`-> "Serie"`) o con `from __future__ import annotations` | low | Python non la valuta quando il programma gira; resta grave nei file che usano pydantic, FastAPI, Typer e le altre librerie che leggono le annotazioni |
+| `B904` (raise in un except senza `from`), `F541` (f-string senza segnaposto) | info, qualita' | lo stile: l'errore di partenza resta nel traceback, il testo della f-string e' giusto |
+| `B008` su `Depends()`, `Query()`, `Body()` e gli altri parametri di FastAPI e Typer | non segnalato | il framework legge la chiamata come una dichiarazione; TCV lo dice a ruff (`extend-immutable-calls`), salvo che il progetto abbia la sua lista |
+| vulture su funzioni con i decoratori dei framework (route, `@property`, fixture, comandi di click e typer, validatori di pydantic, `@receiver`) | non segnalato | le chiama il framework; si aggiungono gli `ignore_decorators` di `[tool.vulture]` del progetto |
+| confronto con `0.0` (`x == 0.0`) | non segnalato | lo zero e' esatto: non e' il confronto tra decimali che sbaglia |
+| l'intestazione `-----BEGIN ... PRIVATE KEY-----` senza il corpo della chiave | non segnalato | in un collaudo, un'espressione regolare o un messaggio non e' una chiave; con il corpo (anche in un testo su una riga con `\n`) si', come prima |
 | `except: pass` / `continue` con un commento accanto | gravita' info | l'errore e' ignorato di proposito e il motivo e' scritto |
 | http verso 127.0.0.1 o localhost | soppresso | i dati non escono dal computer |
 | JavaScript/TypeScript: `path.join`, `new RegExp` o un percorso dal terminale con una variabile, in un file senza ingressi dalla rete (nessun server o richiesta HTTP, `fetch`, indirizzo della pagina, messaggi tra finestre, IPC di Electron) | info | in uno script, un hook o uno strumento da terminale il valore lo sceglie chi lancia il programma, non chi sta fuori |

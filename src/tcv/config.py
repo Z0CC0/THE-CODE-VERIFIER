@@ -211,7 +211,8 @@ days = 180
 
 [contesto]
 # Dove gira il programma: "internet" (raggiungibile dalla rete) o "locale" (solo su questo computer). Con "locale"
-# gli avvisi delle dipendenze attaccabili solo dalla rete scendono di un gradino, con il perche'.
+# gli avvisi delle dipendenze attaccabili solo dalla rete e i percorsi dei dati che partono da una richiesta web
+# scendono di un gradino, con il perche'. Con "internet" i percorsi non scendono mai, nemmeno con un server su 127.0.0.1.
 # esposto = "locale"
 
 [ambiente]
@@ -350,7 +351,8 @@ days = 180
 
 [contesto]
 # Where the program runs: "internet" (reachable from the network) or "locale" (only on this computer). With
-# "locale", dependency advisories that can only be exploited over the network drop one step, with the reason.
+# "locale", dependency advisories that can only be exploited over the network and data paths that start from a web
+# request drop one step, with the reason. With "internet" data paths never drop, not even with a server on 127.0.0.1.
 # esposto = "locale"
 
 [ambiente]

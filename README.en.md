@@ -118,6 +118,8 @@ The severity depends on who controls the data:
 | Redirect target (`redirect`, `HttpResponseRedirect`, `RedirectResponse`) | medium | - | - |
 | HTML page (`HTMLResponse`, `Markup`, `mark_safe`, `HttpResponse` and `make_response` without a different type, HTML text returned by a Flask route) | medium | - | - |
 
+A web request to a server that listens **only on this computer** weighs one level less, with a note saying where it is started: every start that serves that file must listen on `127.0.0.1`, `localhost` or `::1`. TCV reads `uvicorn.run` and `uvicorn.Config` (without `host` it is 127.0.0.1), `app.run` of Flask, Quart and Sanic, the command lines `uvicorn module:app`, `gunicorn` and `hypercorn` (in scripts, `Dockerfile`, `Procfile`, `launch.json`, argument lists in Python), and `[contesto] esposto = "locale"` in `.tcv.toml`. If a start listens on `0.0.0.0`, if the host cannot be read (a variable) or if no start is found, the severity stays as in the table; `esposto = "internet"` always leaves it. Starts in tests do not count.
+
 It recognizes the checks already in place: conversions to numbers, `shlex.quote`, `os.path.basename`, `?` parameters, comparison with a list of allowed values, `isalnum`, `fullmatch`, `is_relative_to`; for redirects `startswith("/")` together with rejecting `//` (on its own it is not enough: `//other-site` starts with `/`), a prefix that pins the page (`startswith("/orders/")`), `url_for`, `reverse` and functions like `url_has_allowed_host_and_scheme` or `is_safe_url`.
 
 It also recognizes character-by-character cleaning (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", name)`) and looks at which symbols remain: a name with `-` is harmless as a file, not inside an SQL query, where `--` opens a comment. If `/`, `\` or `:` remain, the path is still reported.
@@ -702,7 +704,7 @@ reason = "the affected function is not used"
 
 They also apply to the same advisories found by trivy and pip-audit, for the files in the same folder; after the date the advisory comes back with a note.
 
-**Where the program runs.** With `[contesto] esposto = "locale"` in `.tcv.toml` (a program that does not answer on the network: a desktop app, a terminal tool), dependency advisories that can only be attacked over the network (CVSS `AV:N`) drop one level with a note; `esposto = "internet"` leaves everything as it is.
+**Where the program runs.** With `[contesto] esposto = "locale"` in `.tcv.toml` (a program that does not answer on the network: a desktop app, a terminal tool), dependency advisories that can only be attacked over the network (CVSS `AV:N`) and data paths that start from a web request (`flow`) drop one level with a note; `esposto = "internet"` leaves everything as it is.
 
 **VEX.** `--format vex` (or `risultati.esporta formati=vex`) writes `tcv-report/report.openvex.json` in OpenVEX format: dependency advisories judged false positives in a review and those where the vulnerable function is never called or the dependency is never imported, as `not_affected` with the justification. Estimates (Rust and Go without compiling, dev only, context) stay out. Other tools read it and stop showing those advisories, for example trivy:
 
@@ -941,7 +943,7 @@ enabled = false     # mutation testing (slow, runs the tests)
 timeout = 3600
 
 [contesto]
-esposto = "locale"  # "internet" or "locale": with locale, warnings attackable only over the network drop one level
+esposto = "locale"  # "internet" or "locale": with locale, warnings attackable only over the network and web-request data paths of flow drop one level
 
 [generale]
 lingua = "en"       # language of messages and reports: "it" (default) or "en"
@@ -1024,7 +1026,14 @@ W = sum of the weights of the active findings: critical 25, high 10, medium 3, l
 
 Two "high" problems give 50/100. A thousand suppressed "low" notes count for nothing. Several advisories on the same package at the same version count as the most severe plus a tenth of the others (at most double): they all close with a single update. The security score and the probable-defects score are separate.
 
-In **probable defects** a rule weighs at most as much as its 5 worst findings: three hundred identical type errors say one thing (the project does not use types), not three hundred. They are all visible in the report. Security instead counts every finding in full. If the project does not configure mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), its warnings drop one level: they are hints, not declared defects; the same for pyright (`pyrightconfig.json`, `[tool.pyright]`). For mypy and pyright the "rule" is the error type (attribute, argument, index, return...), the same for both: turning them on together does not double the weight.
+In **probable defects** a rule weighs at most as much as its 5 worst findings: three hundred identical type errors say one thing (the project does not use types), not three hundred. They are all visible in the report. Security instead counts every finding in full. If the project does not configure mypy (`mypy.ini`, `[tool.mypy]`, `[mypy]` in `setup.cfg`), its warnings become info: they are hints, not declared defects; pyright, which runs only when asked, drops one level without its configuration (`pyrightconfig.json`, `[tool.pyright]`). mypy's `var-annotated` (a variable needs an annotation) is always info, under quality. For mypy and pyright the "rule" is the error type (attribute, argument, index, return...), the same for both: turning them on together does not double the weight.
+
+**The four numbers** of the summary (Security, Errors in the code, Old libraries, Hard code: `summary.read`, the Check screen, `risultati.list counted=true`) count the active problems that count in the score, **not at info level** and without a false positive verdict. Info findings stay in the report and in `risultati.list`.
+
+**Final severity**, after the context and the confidence:
+- serious (critical or high) only with at least medium confidence: with low confidence it drops to medium, with a note. Secrets and known vulnerabilities of dependencies stay serious;
+- complexity (and duplicated code) is never serious, from any tool: low above the threshold, medium from twice the threshold up. The measure stays in the message;
+- the severity chosen in `[severita]` of `.tcv.toml` wins over both.
 
 Warnings in test code (`tests`, `test`, `collaudi`… folders, `test_*.py`, `*.test.js`… files) stay in the report but **do not count**: a test that compares floats or imports with `*` says nothing about the program. Secrets, vulnerable dependencies and the supply chain still count. The same goes for examples, test data and documentation (`examples`, `samples`, `fixtures`, `testdata`, `docs`, `demo`, `benchmarks` folders, `*.stories.*` files…) and for **dead code**: a defect inside a function that vulture says is never used, without decorators and whose name appears in no other file, is visible but does not count. The report says how many there are ("Tests, examples, dead code").
 
@@ -1041,7 +1050,14 @@ Each case leaves a note on the finding, which stays in the report:
 | the same warning from ruff (`S110`) and bandit (`B110`) | a single one, "also by" the other | it is the same rule |
 | `B404`, `B603`, `B607` (subprocess) | severity info | importing subprocess or calling it with a list, without a shell, is not a problem; the PATH is only one if others can change it |
 | `B310` and dynamic urllib | suppressed | if the address is written in the code: local (127.0.0.1, localhost) or with a fixed http/https scheme; TCV follows the variable or constant up to four steps back, without guessing |
-| `B608` and composed SQL | one level lower | if the values are passed as parameters (`?`, `%s`, `:name`, also in a variable set just above); it remains to check that column names do not come from outside |
+| `B608` and composed SQL | one level lower | if the values are passed as parameters (`?`, `%s`, `:name`, also in a variable set just above, or with the pieces of the query: `sql, values = piece()`, `where.append("a = ?")`); it remains to check that column names do not come from outside |
+| `B604` (`shell=` to any function) | suppressed | if the function belongs to the project and starts no process, neither itself nor the ones it calls (like `tr(..., shell=...)`); functions that start processes, methods and external libraries stay |
+| `F821` on a name only in a quoted annotation (`-> "Series"`) or with `from __future__ import annotations` | low | Python does not evaluate it while the program runs; it stays serious in files that use pydantic, FastAPI, Typer and the other libraries that read annotations |
+| `B904` (raise in an except without `from`), `F541` (f-string without placeholders) | info, quality | style: the original error stays in the traceback, the text of the f-string is right |
+| `B008` on `Depends()`, `Query()`, `Body()` and the other parameters of FastAPI and Typer | not reported | the framework reads the call as a declaration; TCV tells ruff (`extend-immutable-calls`), unless the project has its own list |
+| vulture on functions with framework decorators (routes, `@property`, fixtures, click and typer commands, pydantic validators, `@receiver`) | not reported | the framework calls them; the `ignore_decorators` of the project's `[tool.vulture]` are added |
+| comparison with `0.0` (`x == 0.0`) | not reported | zero is exact: it is not the decimal comparison that goes wrong |
+| the header `-----BEGIN ... PRIVATE KEY-----` without the body of the key | not reported | in a test, a regular expression or a message it is not a key; with the body (also in a one-line text with `\n`) it is, as before |
 | `except: pass` / `continue` with a comment next to it | severity info | the error is ignored on purpose and the reason is written |
 | http to 127.0.0.1 or localhost | suppressed | the data does not leave the computer |
 | JavaScript/TypeScript: `path.join`, `new RegExp` or a path from the terminal with a variable, in a file with no network inputs (no server or HTTP request, `fetch`, page address, messages between windows, Electron IPC) | info | in a script, a hook or a terminal tool the value is chosen by whoever runs the program, not by an outsider |

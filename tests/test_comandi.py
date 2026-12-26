@@ -608,7 +608,7 @@ def test_lanciatori_letti_e_sh(dati, tmp_path):
         pytest.skip("sh non disponibile")
     r = _lanciatore(["status", "--json"], tmp_path, data=dati, sh=True)
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout)["areas"]["verdetti"] == 1
+    assert json.loads(r.stdout)["areas"]["verdicts"] == 1
 
 
 def test_sottocomandi_classici_usano_il_registro(dati, capsys):

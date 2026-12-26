@@ -4,7 +4,8 @@ Nessuno strumento pubblico analizza MQL, e sono i programmi che muovono soldi ve
 regole guardano solo cio' che costa denaro o fa sparire un errore:
 
 - mql-esito-ignorato: un ordine (OrderSend, OrderClose, OrderModify, trade.Buy/Sell,
-  PositionClose/Modify...) il cui esito non si guarda: se il broker lo rifiuta, l'EA non lo sa;
+  PositionClose/Modify...) il cui esito non si guarda: se il broker lo rifiuta, l'EA non lo sa
+  (medium; low per le modifiche, OrderModify e PositionModify: se rifiutate l'ordine resta com'era);
 - mql-senza-stop-loss: un ordine aperto con stop loss 0 (o senza): la posizione puo' perdere
   senza limite, almeno finche' qualcos'altro non lo mette;
 - mql-magic-zero: ordini senza magic number (MQL4) o CTrade senza SetExpertMagicNumber (MQL5):
@@ -36,6 +37,7 @@ CTRADE = {"Buy": 3, "Sell": 3, "PositionOpen": 4, "BuyLimit": 3, "SellLimit": 3,
           "OrderOpen": 5, "PositionClose": None, "PositionClosePartial": None, "PositionModify": None,
           "OrderModify": None, "OrderDelete": None, "PositionCloseBy": None}
 APRONO = {k for k, v in {**MQL4, **CTRADE}.items() if v is not None}
+MODIFICANO = {"OrderModify", "PositionModify"}  # cambiano stop loss e take profit di un ordine che c'e' gia'
 _CHIAMATA = re.compile(r"(?:\b([A-Za-z_]\w*)\s*(?:\.|->)\s*)?\b(" + "|".join(sorted(set(MQL4) | set(CTRADE))) + r")\s*\(")
 _ZERO = re.compile(r"^\(?\s*0+(\.0*)?\s*\)?$")
 _PREZZO = r"(?:\bAsk\b|\bBid\b|\b(?:Close|Open|High|Low)\s*\[[^\]]*\]|SymbolInfoDouble\s*\([^)]*\)|\.(?:Ask|Bid)\s*\(\s*\))"
@@ -148,7 +150,12 @@ def _chiamata_di_trading(codice: str, m: re.Match, mql5: bool, f) -> None:
     oggetto, nome = m.group(1), m.group(2)
     args, fine = argomenti(codice, m.end() - 1)
     chi = f"{oggetto}.{nome}" if oggetto else nome
-    if _esito_ignorato(codice, m.start(), fine):
+    if _esito_ignorato(codice, m.start(), fine) and nome in MODIFICANO:
+        f("mql-esito-ignorato", M_("{chi}(...): l'esito non si guarda; se il broker rifiuta la modifica, l'ordine resta "
+                                   "com'era (stesso stop loss e take profit) e l'EA non lo sa; un trailing di solito "
+                                   "riprova al tick dopo: controllare il risultato (e ResultRetcode()/GetLastError())",
+                                   chi=chi), m.start(), Severity.LOW)
+    elif _esito_ignorato(codice, m.start(), fine):
         f("mql-esito-ignorato", M_("{chi}(...): l'esito non si guarda; se il broker rifiuta l'ordine (prezzo "
                                    "cambiato, margine, mercato chiuso) l'EA non lo sa: controllare il risultato "
                                    "(e ResultRetcode()/GetLastError())", chi=chi), m.start(), Severity.MEDIUM)

@@ -373,3 +373,59 @@ def test_clippy_scan_passa_la_cartella_del_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(clippy, "run", lambda *a, **k: ProcResult(0, uscita, ""))
     trovati, _ = clippy.Clippy().scan("cargo", build_context(tmp_path), Config(), tmp_path / "lavoro")
     assert [(f.path, f.line) for f in trovati] == [("finestra/src/bottoni.rs", 5)]
+
+
+# --- 63: ESLint no-unsafe-declaration-merging e MQL mql-esito-ignorato --------------------------------------------
+
+_FUSIONI_TS = """\
+export interface VolumeDati { id: string; total: number; free: number; }
+export interface Volume extends VolumeDati {}
+export class Volume {
+  constructor(d: VolumeDati) { Object.assign(this, d); }
+  get used(): number { return this.total - this.free; }
+}
+interface Pigro { nome: string; }
+class Pigro {
+  saluta(): string { return this.nome.toUpperCase(); }
+}
+class Altro { constructor(d: object) { Object.assign(this, d); } }
+"""
+
+
+def test_eslint_fusione_di_dichiarazioni_una_voce_e_idioma_object_assign(tmp_path):
+    from tcv.tools.extra import parse_eslint
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "tipi.ts").write_text(_FUSIONI_TS, encoding="utf-8")
+    ctx = build_context(tmp_path)
+    regola = "@typescript-eslint/no-unsafe-declaration-merging"
+    messaggi = [{"ruleId": regola, "severity": 1, "line": n, "message": "Unsafe declaration merging between classes "
+                 "and interfaces."} for n in (2, 3, 7, 8)]
+    messaggi.append({"ruleId": "no-unused-vars", "severity": 1, "line": 11, "message": "x"})
+    uscita = json.dumps([{"filePath": str(tmp_path / "src" / "tipi.ts"), "messages": messaggi}])
+    out = parse_eslint(uscita, ctx)
+    fusioni = [(f.line, f.severity.value, f.category.value) for f in out if f.rule_id == regola]
+    assert fusioni == [(3, "info", "quality"), (8, "low", "bug")]  # una per coppia, alla riga della classe
+    volume, pigro = (f for f in out if f.rule_id == regola)
+    assert volume.original_severity is Severity.LOW and any("Object.assign(this" in n for n in volume.notes)
+    assert any("anche alla riga 2" in n for n in volume.notes) and any("anche alla riga 7" in n for n in pigro.notes)
+    assert len(out) == 3
+
+
+def test_mql_modifica_senza_esito_low_chiusura_medium():
+    from tcv.tools.mql import analizza
+    ea = """#include <Trade/Trade.mqh>
+CTrade trade;
+void OnTick() {
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      trade.PositionModify(PositionGetTicket(i), sl, tp);
+      trade.PositionClose(PositionGetTicket(i));
+   }
+   OrderModify(ticket, prezzo, sl, tp, 0);
+   if(!trade.PositionModify(ticket, sl, tp)) Print(trade.ResultRetcode());
+}
+"""
+    esiti = [(f.line, f.severity.value, f.message.split("(")[0]) for f in analizza("ea.mq5", ea)
+             if f.rule_id == "mql-esito-ignorato"]
+    assert esiti == [(5, "low", "trade.PositionModify"), (6, "medium", "trade.PositionClose"), (8, "low", "OrderModify")]
+    modifica = next(f for f in analizza("ea.mq5", ea) if f.line == 5)
+    assert "l'ordine resta com'era" in modifica.message and "the order stays as it was" in modifica.message_en

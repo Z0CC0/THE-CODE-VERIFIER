@@ -69,8 +69,8 @@ def spans_of_tree(tree: ast.Module) -> list[tuple[str, int, int, int]]:
 
 
 def severity_for(score: int, threshold: int) -> Severity:
-    if score >= threshold * 3:
-        return Severity.HIGH
+    """Low sopra la soglia, medium dal doppio in su. Mai grave: una funzione lunga e' difficile da capire e da
+    correggere, non e' un difetto che fa sbagliare il programma (la complessita' resta scritta nel messaggio)."""
     if score >= threshold * 2:
         return Severity.MEDIUM
     return Severity.LOW

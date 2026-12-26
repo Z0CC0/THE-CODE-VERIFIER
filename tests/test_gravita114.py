@@ -323,3 +323,14 @@ def test_54_anche_dentro_gli_archivi():
     trovati, _ = analizza("a.zip", dati.getvalue())
     segreti = [f.message for f in trovati if f.rule_id == "archivio-segreto"]
     assert len(segreti) == 1 and "vera.pem" in segreti[0]
+
+
+# ---------------------------------------------------------------- 55. la complessita' non e' mai grave
+def test_55_complessita_al_massimo_medium(tmp_path):
+    from tcv.tools.complexity import Complexity, severity_for
+    assert severity_for(16, 15) is Severity.LOW and severity_for(30, 15) is Severity.MEDIUM
+    assert severity_for(45, 15) is Severity.MEDIUM and severity_for(200, 15) is Severity.MEDIUM
+    rami = "\n".join(f"    if x == {i}:\n        y += {i}" for i in range(50))
+    root = _progetto(tmp_path, {"lunga.py": f"def lunga(x):\n    y = 0\n{rami}\n    return y\n"})
+    (trovato,), _ = Complexity().scan(None, build_context(root), Config(), tmp_path)
+    assert trovato.severity is Severity.MEDIUM and "complessita' 51" in trovato.message  # la misura resta

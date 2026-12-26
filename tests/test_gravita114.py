@@ -61,3 +61,20 @@ def test_41_info_non_entra_nei_quattro_numeri(tmp_path, monkeypatch):
     # risultati.list: senza counted ci sono tutti, con counted gli stessi numeri del riassunto
     assert len(esegui(carica(d), "risultati.list", {})["data"]) == 4
     assert len(esegui(carica(d), "risultati.list", {"counted": True})["data"]) == 2
+
+
+# ---------------------------------------------------------------- 42. mypy senza configurazione: indizi, non errori
+def test_42_mypy_senza_configurazione_passa_a_info(tmp_path):
+    ctx = build_context(_progetto(tmp_path, {"a.py": "x = 1\n"}))
+    medio = F(tool="mypy", rule_id="arg-type", category=Category.BUG, severity=Severity.MEDIUM)
+    basso = F(tool="mypy", rule_id="no-redef", category=Category.BUG, severity=Severity.LOW, line=2)
+    triage([medio, basso], ctx, Config())
+    assert medio.severity is Severity.INFO and basso.severity is Severity.INFO
+    assert medio.original_severity is Severity.MEDIUM and basso.original_severity is Severity.LOW
+    assert "non configura mypy" in medio.notes[-1] and "non configura mypy" in basso.notes[-1]
+    # con la configurazione di mypy restano come sono
+    (tmp_path / "setup.cfg").write_text("[mypy]\nstrict = True\n", encoding="utf-8")
+    medio = F(tool="mypy", rule_id="arg-type", category=Category.BUG, severity=Severity.MEDIUM)
+    basso = F(tool="mypy", rule_id="no-redef", category=Category.BUG, severity=Severity.LOW, line=2)
+    triage([medio, basso], build_context(tmp_path), Config())
+    assert medio.severity is Severity.MEDIUM and basso.severity is Severity.LOW and not medio.notes

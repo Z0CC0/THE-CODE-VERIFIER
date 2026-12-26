@@ -196,7 +196,7 @@ def test_mypy_softer_without_its_configuration(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     f = F(tool="mypy", rule_id="arg-type", category=Category.BUG, path="a.py", severity=Severity.MEDIUM)
     triage([f], build_context(tmp_path), Config())
-    assert f.severity is Severity.LOW and "non configura mypy" in f.notes[-1]
+    assert f.severity is Severity.INFO and "non configura mypy" in f.notes[-1]  # 1.1.4: indizio, a info
     (tmp_path / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
     g = F(tool="mypy", rule_id="arg-type", category=Category.BUG, path="a.py", severity=Severity.MEDIUM)
     triage([g], build_context(tmp_path), Config())

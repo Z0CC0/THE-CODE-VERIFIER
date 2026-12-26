@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import posixpath
 import re
 import tomllib
 from pathlib import Path, PurePosixPath
 
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.letture import senza_prefisso as letture_senza_prefisso
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run
 from tcv.tools.base import Tool, ToolFailure, current_os
@@ -119,7 +121,7 @@ class Clippy(Tool):
             if res.timed_out:
                 failures.append(f"{manifest}: timeout")
                 continue
-            lints, compile_errors, build_ok = parse(res.stdout, ctx)
+            lints, compile_errors, build_ok = parse(res.stdout, ctx, PurePosixPath(manifest).parent.as_posix())
             # Deny-by-default lints (the most serious ones) make the build fail
             # too: only a failure without lints means "does not compile here".
             if compile_errors or (not build_ok and not lints):
@@ -135,8 +137,25 @@ class Clippy(Tool):
         return findings, "; ".join(failures + notes)
 
 
-def parse(stdout: str, ctx: ProjectContext) -> tuple[list[Finding], list[str], bool]:
-    """Return (lint findings, compile error messages, build succeeded)."""
+def percorso_dal_crate(file_name: str | None, ctx: ProjectContext, base: str = "") -> str | None:
+    """Il percorso di un file citato da cargo, relativo al progetto. Cargo lo scrive relativo alla radice del
+    workspace del crate controllato (desktop/ per desktop/Cargo.toml), non alla cartella del progetto: "src/main.rs"
+    di desktop/ e' desktop/src/main.rs. Si prova dalla cartella del manifest risalendo fino al progetto (il workspace
+    puo' stare piu' in alto) e si prende il primo file che esiste; se nessuno esiste, quello dalla cartella del
+    manifest."""
+    if file_name is None:
+        return None
+    rel = ctx.rel(file_name)
+    if not rel or not base or base == "." or Path(letture_senza_prefisso(file_name)).is_absolute():
+        return rel
+    cartelle = PurePosixPath(base)
+    candidati = [posixpath.normpath((c / rel).as_posix()) for c in (cartelle, *cartelle.parents)]
+    return next((c for c in candidati if (ctx.root / c).is_file()), candidati[0])
+
+
+def parse(stdout: str, ctx: ProjectContext, base: str = "") -> tuple[list[Finding], list[str], bool]:
+    """Return (lint findings, compile error messages, build succeeded). base: la cartella del Cargo.toml
+    controllato, relativa al progetto (i percorsi di cargo sono relativi a quella)."""
     findings: list[Finding] = []
     errors: list[str] = []
     build_ok = True
@@ -166,7 +185,7 @@ def parse(stdout: str, ctx: ProjectContext) -> tuple[list[Finding], list[str], b
         if not code.startswith("clippy::") or level not in ("warning", "error"):
             continue
         span = next((s for s in m.get("spans", []) if s.get("is_primary")), None)
-        path = ctx.rel(span.get("file_name")) if span else None
+        path = percorso_dal_crate(span.get("file_name"), ctx, base) if span else None
         if _da_saltare(code, span, path):
             continue
         group = _lint_group(m)

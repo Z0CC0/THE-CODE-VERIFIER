@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tcv.comandi import ErroreComando, _json, definisci, testo_lista
+from tcv.comandi import CommandError, _json, definisci, testo_lista
 from tcv.lingua import N_, tr
 
 CAMPI_PROMPT = ["id", "title", "description"]
@@ -40,7 +40,7 @@ def _prompt_costruisci(ctx, p):
                                 note=p.get("notes"))
     except prompt.ErrorePrompt as exc:
         dato = "nothing" if exc.dato is None else _json(exc.dato)
-        raise ErroreComando(f"prompt.build: {exc.parametro}: given {dato}, {exc.coda}", exc.parametro) from None
+        raise CommandError(f"prompt.build: {exc.parametro}: given {dato}, {exc.coda}", exc.parametro) from None
     return {"text": out["prompt"].rstrip("\n"), "data": out, "ids": out["findings"]}
 
 
@@ -80,7 +80,7 @@ def _formati(valore) -> list[str]:
     """txt, pdf o tutti e due (predefinito), nell'ordine fisso."""
     formati = [x.strip().lower() for x in str(valore or ",".join(DOCUMENTI)).split(",") if x.strip()]
     if not formati or any(x not in DOCUMENTI for x in formati):
-        raise ErroreComando(f"report.write: formats: given {_json(valore)}, accepted: txt, pdf or txt,pdf "
+        raise CommandError(f"report.write: formats: given {_json(valore)}, accepted: txt, pdf or txt,pdf "
                             "(separated by commas)", "formats")
     return [x for x in DOCUMENTI if x in formati]
 
@@ -98,7 +98,7 @@ def _report_scrivi(ctx, p):
     try:
         json.loads(sorgente.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        raise ErroreComando(f"report.write: {sorgente}: given a report.json that does not parse, accepted: a report "
+        raise CommandError(f"report.write: {sorgente}: given a report.json that does not parse, accepted: a report "
                             "written by tcv (run the verification again)", "project") from None
     radice = codice if codice.is_dir() else None
 
@@ -136,10 +136,10 @@ def _preferenze_leggi(ctx, p):
 def _preferenze_cambia(ctx, p):
     from tcv import lingua
     if "language" not in p and "expert" not in p:
-        raise ErroreComando("preferences.change: given nothing to change, accepted: language, expert", "language")
+        raise CommandError("preferences.change: given nothing to change, accepted: language, expert", "language")
     attuali, piu_nuovo = lingua.leggi_preferenze()
     if piu_nuovo:
-        raise ErroreComando(f"preferences.change: {lingua.file_preferenze()} was written by a newer version of tcv; "
+        raise CommandError(f"preferences.change: {lingua.file_preferenze()} was written by a newer version of tcv; "
                             "update tcv to change it")
     cambiate = {k: p[k] for k in ("language", "expert") if k in p}
     nuove = {**attuali, "schema": lingua.SCHEMA_PREFERENZE, **cambiate}

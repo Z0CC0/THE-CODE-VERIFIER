@@ -16,8 +16,9 @@ Due versioni della specifica:
   italiano; negli altri solo i formati che non dipendono dalla lingua.
 La versione si riconosce dall'ultima riga di `commands`.
 
-Programmi con un motore sempre acceso (2.20): se `stato` risponde che il
-motore e' spento, `stato`, `stato --json` e `inspect` non si possono provare e
+Programmi con un motore sempre acceso (2.20): se `status` (`stato` nella v7)
+risponde che il motore e' spento, `status`, `status --json` e `inspect` non si
+possono provare e
 lo strumento lo dice con un avviso informativo invece di segnarli come errori.
 
 Lancia il programma, quindi esegue codice del progetto: con --untrusted non
@@ -570,7 +571,7 @@ class Guida(Tool):
     name = "guida"
     solo_progetto_intero = True
     description = (N_("Interno: il programma rispetta il sistema dei comandi (AGENTS.md, lanciatori, commands, "
-                   "describe, stato, errori)?"))
+                   "describe, status, errori)?"))
     builtin = True
     runs_project_code = True  # lancia il comando da terminale del programma
 

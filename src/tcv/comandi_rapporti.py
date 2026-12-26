@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from tcv.comandi import (REPORT_DIR, ErroreComando, _cosa, _json, _lista, _ref, _scrivi, definisci, elenco)
+from tcv.comandi import (REPORT_DIR, CommandError, _cosa, _json, _lista, _ref, _scrivi, definisci, elenco)
 from tcv.lingua import N_, tr
 
 CAMPI_REGOLE = ["id", "nome", "strumento", "titolo"]
@@ -62,7 +62,7 @@ def _strumenti(cid: str, valore) -> list[str] | None:
     nomi = [t.name for t in all_tools()]
     scelti = [x.strip().lower() for x in str(valore).split(",") if x.strip()]
     if any(n not in nomi for n in scelti):
-        raise ErroreComando(tr("{cid}: strumenti: given {valore}, accepted: {nomi}", cid=cid, valore=_json(valore),
+        raise CommandError(tr("{cid}: strumenti: given {valore}, accepted: {nomi}", cid=cid, valore=_json(valore),
                                nomi=elenco(nomi)), "strumenti")
     return scelti
 
@@ -75,16 +75,16 @@ def _scansioni_confronta(ctx, p):
         try:
             confronto.versione(ctx.dati, valore)
         except confronto.ErroreVersione:
-            raise ErroreComando(tr("scansioni.confronta: {chi}: given {valore}, accepted: un tag, un commit o "
+            raise CommandError(tr("scansioni.confronta: {chi}: given {valore}, accepted: un tag, un commit o "
                                    "un ramo del progetto in --data, oppure una cartella che esiste", chi=chi,
                                    valore=_json(valore)), chi) from None
     try:
         c = confronto.confronta(ctx.dati, valori["prima"], valori["dopo"], strumenti, bool(p.get("fidato")))
     except confronto.ErroreVersione:
-        raise ErroreComando(tr("scansioni.confronta: git: not found, accepted: git installato (per confrontare tag o "
+        raise CommandError(tr("scansioni.confronta: git: not found, accepted: git installato (per confrontare tag o "
                                "commit; due cartelle si confrontano anche senza)"), "prima") from None
     except RuntimeError as exc:
-        raise ErroreComando(tr("scansioni.confronta: copia provvisoria non riuscita: {errore}", errore=exc)) from None
+        raise CommandError(tr("scansioni.confronta: copia provvisoria non riuscita: {errore}", errore=exc)) from None
     r = confronto.riassunto(c)
     cartella = Path(p["cartella"]) if p.get("cartella") else ctx.dati / REPORT_DIR
 
@@ -140,12 +140,12 @@ def _progetti_cambia(ctx, p):
     if "nome" in p:
         n = str(p["nome"]).strip()
         if not n:
-            raise ErroreComando(tr("progetti.cambia: nome: given {nome}, accepted: un nome non vuoto",
+            raise CommandError(tr("progetti.cambia: nome: given {nome}, accepted: un nome non vuoto",
                                    nome=_json(p['nome'])), "nome")
         pr["nome"] = n
         cambi.append(f"nome={_json(n)}")
     if not cambi:
-        raise ErroreComando("progetti.cambia: given nothing to change, accepted: famiglia, chat or nome", "famiglia")
+        raise CommandError("progetti.cambia: given nothing to change, accepted: famiglia, chat or nome", "famiglia")
     ctx.ultimo = pr["id"]
     return {"text": tr('cambiato {id} "{nome}" ', id=pr["id"][:8], nome=pr["nome"]) + " ".join(cambi),
             "ids": [pr["id"]], "data": pr}
@@ -207,13 +207,13 @@ def _progetti_pianifica(ctx, p):
         if p.get("prova"):
             return {"text": tr("prova: lancerebbe {comando}", comando=testo), "data": {"comando": args, "prova": True}}
         if os.name != "nt":
-            raise ErroreComando(tr("progetti.pianifica: togli: given true, accepted: solo su Windows (Utilita' di "
+            raise CommandError(tr("progetti.pianifica: togli: given true, accepted: solo su Windows (Utilita' di "
                                    "pianificazione); altrove prova=true mostra il comando"), "togli")
 
         def togli(_c):
             codice, uscita = automazione.esegui_schtasks(args)
             if codice != 0 and "non esiste" not in uscita.lower() and "cannot find" not in uscita.lower():
-                raise ErroreComando(tr("progetti.pianifica: schtasks: non riuscito ({codice}): {uscita}",
+                raise CommandError(tr("progetti.pianifica: schtasks: non riuscito ({codice}): {uscita}",
                                        codice=codice, uscita=uscita[:200]))
             return []
 
@@ -221,7 +221,7 @@ def _progetti_pianifica(ctx, p):
         return {"text": tr("tolta attivita' \"{nome}\"", nome=automazione.NOME_ATTIVITA), "data": {"comando": args}}
     ora = str(p.get("ora") or "03:00")
     if not automazione.ora_valida(ora):
-        raise ErroreComando(tr("progetti.pianifica: ora: given {ora}, accepted: HH:MM, es. 03:00", ora=_json(ora)), "ora")
+        raise CommandError(tr("progetti.pianifica: ora: given {ora}, accepted: HH:MM, es. 03:00", ora=_json(ora)), "ora")
     ora = automazione.normalizza_ora(ora)
     script, xml = automazione.file_script_notte(), automazione.file_attivita()
     utente = os.environ.get("USERNAME")
@@ -236,7 +236,7 @@ def _progetti_pianifica(ctx, p):
                            comando=automazione.testo_comando(args), script=script, xml=xml),
                 "data": dati}
     if os.name != "nt":
-        raise ErroreComando(tr("progetti.pianifica: given a computer without Windows, accepted: solo su Windows "
+        raise CommandError(tr("progetti.pianifica: given a computer without Windows, accepted: solo su Windows "
                                "(Utilita' di pianificazione); altrove prova=true mostra il comando"), "prova")
 
     def crea(_c):
@@ -247,7 +247,7 @@ def _progetti_pianifica(ctx, p):
                                                 cartella, chi), encoding="utf-16")
         codice, uscita = automazione.esegui_schtasks(automazione.comando_crea(cartella / xml.name))
         if codice != 0:
-            raise ErroreComando(tr("progetti.pianifica: schtasks: non riuscito ({codice}): {uscita}",
+            raise CommandError(tr("progetti.pianifica: schtasks: non riuscito ({codice}): {uscita}",
                                    codice=codice, uscita=uscita[:200]))
         return [script, xml]
 
@@ -291,14 +291,14 @@ def _telegram_nuovo(tg: dict, p: dict) -> dict:
     if "token" in p:
         token = str(p["token"]).strip()
         if not re.fullmatch(r"\d{5,}:[A-Za-z0-9_-]{20,}", token):
-            raise ErroreComando(tr("notifiche.cambia: token: given a value of {n} characters (not shown), "
+            raise CommandError(tr("notifiche.cambia: token: given a value of {n} characters (not shown), "
                                    "accepted: il token di un bot di Telegram (numero:lettere, da @BotFather)",
                                    n=len(token)), "token")
         tg["token"] = token
     if "chat" in p:
         chat = str(p["chat"]).strip()
         if not re.fullmatch(r"-?\d+|@[A-Za-z0-9_]{4,}", chat):
-            raise ErroreComando(tr("notifiche.cambia: chat: given {chat}, accepted: il numero della chat "
+            raise CommandError(tr("notifiche.cambia: chat: given {chat}, accepted: il numero della chat "
                                    "(es. 123456789 o -100...) o @nomecanale", chat=_json(chat)), "chat")
         tg["chat"] = chat
     return tg
@@ -317,7 +317,7 @@ def _notifiche_nuove(cfg: dict, p: dict) -> dict:
 def _notifiche_cambia(ctx, p):
     from tcv import automazione
     if not p.get("togli") and not any(k in p for k in ("token", "chat", "attive")):
-        raise ErroreComando("notifiche.cambia: given nothing to change, accepted: token, chat, attive or togli",
+        raise CommandError("notifiche.cambia: given nothing to change, accepted: token, chat, attive or togli",
                             "token")
     nuovo = {} if p.get("togli") else _notifiche_nuove(automazione.leggi_notifiche(), p)
 
@@ -348,7 +348,7 @@ def _notifiche_prova(ctx, p):
             automazione.invia_telegram(cfg, tr("THE CODE VERIFIER: prova delle notifiche. Qui arrivano i problemi "
                                                "gravi nuovi dei progetti seguiti."))
         except RuntimeError as exc:
-            raise ErroreComando(f"notifiche.prova: Telegram: {exc}") from None
+            raise CommandError(f"notifiche.prova: Telegram: {exc}") from None
         return []
 
     ctx.file_nuovi.append(invia)

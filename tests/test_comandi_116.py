@@ -120,3 +120,20 @@ def test_81_argomenti_vuoti(dati, capsys):
     for argv, cosa in casi:
         assert cli(argv) == 1, argv
         assert _io(capsys)[1].strip() == f"tcv: {cosa}; {USO}", argv
+
+
+# 80. nomi della versione 7 rimasti
+def test_80_niente_nomi_v7_nell_aiuto_e_nelle_pagine(capsys):
+    from pathlib import Path
+
+    from tcv import comandi
+    from tcv.cli import main
+    radice = Path(__file__).resolve().parents[1]
+    assert "tcv stato" not in (radice / "CLAUDE.md").read_text(encoding="utf-8")
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "tcv stato" not in _io(capsys)[0]
+    from tcv.tools.guida import Guida
+    assert "stato" not in Guida.description
+    # i nomi della v8 (2.4, regola 26), con quelli di prima ancora importabili
+    assert comandi.CommandError is comandi.ErroreComando and comandi.NOT_COMMANDS is comandi.NON_COMANDI

@@ -92,7 +92,7 @@
   "Senza tcv-report/report.json l'hook blocca ogni problema >= {soglia} dei file nel commit, anche quelli che c'erano gia': per bloccare solo i nuovi, prima un report (tcv scan .).": "Without tcv-report/report.json the hook blocks every problem >= {soglia} in the files of the commit, also those that were already there: to block only the new ones, make a report first (tcv scan .).",
   "Rilanciare `tcv scan` per vedere il report con i verdetti applicati.": "Run `tcv scan` again to see the report with the verdicts applied.",
   "Rilanciare `tcv scan` (o `tcv report tcv-report/report.json`) per vedere i verdetti nel report.": "Run `tcv scan` again (or `tcv report tcv-report/report.json`) to see the verdicts in the report.",
-  "THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto. Per un'AI: tcv stato, tcv commands (vedi AGENTS.md).": "THE CODE VERIFIER: static analysis with context-based noise filtering. For an AI: tcv status, tcv commands (see AGENTS.md).",
+  "THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto. Per un'AI: tcv status, tcv commands (vedi AGENTS.md).": "THE CODE VERIFIER: static analysis with context-based noise filtering. For an AI: tcv status, tcv commands (see AGENTS.md).",
   "mostra gli strumenti installati e come installare i mancanti": "show the installed tools and how to install the missing ones",
   "analizza una cartella": "analyse a folder",
   "cartella del report (default: <path>/tcv-report)": "report folder (default: <path>/tcv-report)",

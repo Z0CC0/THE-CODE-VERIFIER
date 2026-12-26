@@ -7,6 +7,7 @@ Opengrep keeps cross-function taint analysis open source; with it we pass
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -15,7 +16,7 @@ from tcv.config import Config
 from tcv.context import DEFAULT_EXCLUDED_DIRS, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, safe_arg
-from tcv.tools.base import Tool, ToolFailure
+from tcv.tools.base import Tool, ToolFailure, elenco_parziale
 from tcv.lingua import N_, Testo, tr
 
 # Default rulesets when .tcv.toml does not specify [semgrep].config.
@@ -61,7 +62,7 @@ class Opengrep(Tool):
             cmd += ["--config", safe_arg(c, "[semgrep].config")]
         for e in sorted(DEFAULT_EXCLUDED_DIRS) + cfg.exclude:
             cmd += ["--exclude", e.rstrip("/")]
-        cmd.append(".")
+        cmd += bersagli(ctx)
         # On Windows semgrep writes the report in the system code page, not UTF-8.
         res = run(cmd, cwd=ctx.root, timeout=cfg.timeout, env={"PYTHONUTF8": "1"})
         if res.timed_out:
@@ -72,6 +73,8 @@ class Opengrep(Tool):
         return parse(out_file.read_text(encoding="utf-8", errors="replace"), ctx)
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
+        if elenco_parziale(ctx) == []:
+            return [], ""
         registry = cfg.semgrep_config or DEFAULT_CONFIG
         bundled = [str(BUNDLED_RULES)] if cfg.bundled_rules and BUNDLED_RULES.is_dir() else []
         notes = []
@@ -95,6 +98,22 @@ class Opengrep(Tool):
         if errors:
             detail += f"; {errors} errori di parsing su singoli file"
         return findings, "; ".join([detail, *notes])
+
+
+# un nome di file con i caratteri speciali dei modelli di --include (gitignore) non si puo' scrivere come modello
+_SPECIALI = re.compile(r"[\[\]*?!#\\]|^\s|\s$")
+
+
+def bersagli(ctx: ProjectContext) -> list[str]:
+    """Cosa analizzare: la cartella. Nelle scansioni parziali la cartella con un --include per ogni file dato, cosi'
+    analizza solo quelli e valgono .semgrepignore ed --exclude come nella scansione completa (un file passato per nome
+    li salterebbe). Un nome di file in cima vale anche per i file con lo stesso nome nelle sottocartelle: quei
+    risultati li toglie il filtro dei file cambiati. Con un nome che non si scrive come modello (*, ?, [...]): tutta
+    la cartella, come prima."""
+    elenco = elenco_parziale(ctx)
+    if not elenco or any(_SPECIALI.search(parte) for f in elenco for parte in f.split("/")):
+        return ["."]
+    return [*(f"--include={f}" for f in elenco), "."]
 
 
 @lru_cache(maxsize=8)

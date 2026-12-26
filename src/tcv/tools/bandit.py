@@ -7,7 +7,7 @@ from tcv.config import Config
 from tcv.context import DEFAULT_EXCLUDED_DIRS, NON_LETTO_ALTRO, ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run
-from tcv.tools.base import Tool, ToolFailure
+from tcv.tools.base import Tool, ToolFailure, come_argomenti, elenco_parziale
 from tcv.lingua import N_, tr
 
 
@@ -23,7 +23,10 @@ class Bandit(Tool):
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         excludes = sorted(DEFAULT_EXCLUDED_DIRS) + [e.rstrip("/") for e in cfg.exclude]
-        cmd = [exe, "-r", ".", "-f", "json", "-q",
+        elenco = elenco_parziale(ctx, (".py", ".pyw"))  # scansione parziale: solo i file dati, non tutto il progetto
+        if elenco == []:
+            return [], ""
+        cmd = [exe, *(["-r", "."] if elenco is None else come_argomenti(elenco)), "-f", "json", "-q",
                "-x", ",".join(f"./{e}" for e in excludes)]
         if cfg.untrusted:  # ne' un # nosec ne' il .bandit (skips) aggiunti da una pull request nascondono il problema
             from tcv.non_fidati import file_di_tcv

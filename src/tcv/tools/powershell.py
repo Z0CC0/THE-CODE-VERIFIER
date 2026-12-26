@@ -18,10 +18,11 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import first_line, run, which
-from tcv.tools.base import Tool, ToolFailure
+from tcv.tools.base import Tool, ToolFailure, elenco_parziale
 from tcv.lingua import M_, N_, tr
 
 _PS = (".ps1", ".psm1", ".psd1")
+_PSSA = (".ps1", ".psm1")  # gli script che PSScriptAnalyzer analizza
 _REGOLE = [
     (re.compile(r"(?:\biex\b|Invoke-Expression)[^\n]*(?:DownloadString|Invoke-WebRequest|\biwr\b|Invoke-RestMethod|\birm\b"
                 r"|Net\.WebClient)|(?:DownloadString|Invoke-WebRequest|\biwr\b|Invoke-RestMethod|\birm\b)[^\n]*\|\s*"
@@ -173,7 +174,10 @@ class PSScriptAnalyzer(Tool):
         return m.group(1) if m else None
 
     def applicable(self, ctx: ProjectContext):
-        return any(f.lower().endswith((".ps1", ".psm1")) for f in ctx.files), tr("nessuno script PowerShell")
+        return any(f.lower().endswith(_PSSA) for f in ctx.files), tr("nessuno script PowerShell")
+
+    def relevant(self, ctx: ProjectContext) -> bool:
+        return ctx.touches([f for f in ctx.files if f.lower().endswith(_PSSA)])
 
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         host = _host()
@@ -184,8 +188,14 @@ class PSScriptAnalyzer(Tool):
         # PSScriptAnalyzerSettings.psd1 del progetto, che con CustomRulePath carica (esegue) un modulo del progetto e
         # con ExcludeRules spegne le regole di sicurezza.
         impostazioni = "@{ExcludeRules=@(" + ",".join(q(r) for r in _STILE) + ")}"
-        script = (f"Import-Module {q(exe)} -ErrorAction Stop; "
-                  f"$r = Invoke-ScriptAnalyzer -Path {q(ctx.root)} -Recurse -Settings {impostazioni}; "
+        elenco = elenco_parziale(ctx, _PSSA)  # scansione parziale: uno script alla volta, solo quelli dati
+        if elenco is None:
+            analisi = f"$r = Invoke-ScriptAnalyzer -Path {q(ctx.root)} -Recurse -Settings {impostazioni}; "
+        else:
+            percorsi = ",".join(q(ctx.root / f) for f in elenco)
+            analisi = (f"$r = @(foreach ($p in @({percorsi})) {{ Invoke-ScriptAnalyzer -Path $p -Settings "
+                       f"{impostazioni} }}); ")
+        script = (f"Import-Module {q(exe)} -ErrorAction Stop; {analisi}"
                   "$r | Select-Object RuleName,Severity,ScriptPath,Line,Message | ConvertTo-Json -Depth 3 -Compress")
         # -ExecutionPolicy Bypass vale solo per questo processo: serve a caricare il modulo firmato da Microsoft
         # anche dove la politica del sistema e' Restricted (il predefinito di Windows)

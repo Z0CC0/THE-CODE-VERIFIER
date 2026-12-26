@@ -88,6 +88,7 @@ class Clippy(Tool):
     name = "clippy"
     description = N_("Linter Rust (cargo clippy), consapevole della piattaforma")
     executables = ("cargo",)
+    versione_ricordabile = False  # lanciatore che resta uguale quando si aggiorna il programma vero
     runs_project_code = True  # build.rs and procedural macros run during the build
     install = {"any": N_("installa Rust da https://rustup.rs, poi: rustup component add clippy")}
 

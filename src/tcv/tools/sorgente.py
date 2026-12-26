@@ -192,10 +192,21 @@ def sorgenti(root: Path, files, interessa_py: re.Pattern, interessa_js: re.Patte
         yield rel, testo, albero
 
 
+def tutti_i_nodi(albero: ast.AST) -> list[ast.AST]:
+    """ast.walk(albero) fatto una volta sola e tenuto sull'albero stesso: le analisi di un file (web, crittografia)
+    lo scorrono una decina di volte, e ast.walk era meta' del loro tempo. Stesso ordine di ast.walk; vale finche'
+    nessuno cambia l'albero (qui nessuno lo fa)."""
+    nodi = getattr(albero, "_tcv_nodi", None)
+    if nodi is None:
+        nodi = list(ast.walk(albero))
+        albero._tcv_nodi = nodi
+    return nodi
+
+
 def py_alias(albero: ast.Module) -> dict[str, str]:
     """Nome locale -> nome completo, dagli import del modulo (`from jose import jwt` -> jwt: jose.jwt)."""
     out: dict[str, str] = {}
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if isinstance(nodo, ast.Import):
             for a in nodo.names:
                 out[(a.asname or a.name).split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
@@ -235,7 +246,7 @@ def py_kw(chiamata: ast.Call, nome: str) -> ast.expr | None:
 def py_assegnazioni(albero: ast.Module) -> dict[str, list[ast.expr]]:
     """Nome -> valori assegnati in tutto il modulo (per capire se dietro un nome c'e' un testo fisso)."""
     out: dict[str, list[ast.expr]] = {}
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if isinstance(nodo, ast.Assign):
             for t in nodo.targets:
                 if isinstance(t, ast.Name):

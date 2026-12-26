@@ -30,7 +30,7 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
-                                py_completo, py_kw, py_nome, riga, sorgenti, stringa_js)
+                                py_completo, py_kw, py_nome, riga, sorgenti, stringa_js, tutti_i_nodi)
 from tcv.lingua import M_, N_, tr, unisci
 
 _COOKIE_SENSIBILE = re.compile(r"(?i)sess|token|auth|jwt|sid\b|login|remember|refresh|access|csrf|xsrf|user|account")
@@ -371,7 +371,7 @@ def _quadri_importati(alias: dict[str, str]) -> tuple[bool, bool]:
 
 def _funzioni_auth(albero: ast.Module, alias: dict[str, str]) -> set[str]:
     """Le funzioni che a loro volta dipendono da un controllo (def owner(user = Depends(get_current_user)))."""
-    return {n.name for n in ast.walk(albero) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    return {n.name for n in tutti_i_nodi(albero) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
             and _dipendenze_auth(n.args, alias, set())}
 
 
@@ -380,15 +380,15 @@ def _py_rotte(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Proget
     if not (usa_fastapi or usa_flask):
         return
     r = _RottePy(rel, alias, prog, usa_fastapi, usa_flask)
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if isinstance(nodo, ast.Assign) and isinstance(nodo.value, ast.Call) and len(nodo.targets) == 1 \
                 and isinstance(nodo.targets[0], ast.Name):
             _py_oggetto(r, nodo.targets[0].id, nodo.value)
     r.funzioni_auth = _funzioni_auth(albero, alias)
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute):
             _py_chiamata_rotte(r, nodo, nodo.func)
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
             corpo = ast.unparse(ast.Module(body=nodo.body, type_ignores=[]))
             for dec in nodo.decorator_list:
@@ -492,7 +492,7 @@ def _django_cors(rel, albero: ast.Module, modulo: dict[str, ast.AST], out: list[
         _TUTTE.match(t) for t in _testi(modulo.get("CORS_ALLOWED_ORIGIN_REGEXES")))
     if not tutte:
         return
-    n = next((x.lineno for x in ast.walk(albero) if isinstance(x, ast.Assign) and any(
+    n = next((x.lineno for x in tutti_i_nodi(albero) if isinstance(x, ast.Assign) and any(
         isinstance(t, ast.Name) and t.id in ("CORS_ALLOW_ALL_ORIGINS", "CORS_ORIGIN_ALLOW_ALL",
                                              "CORS_ALLOWED_ORIGIN_REGEXES") for t in x.targets)), None)
     _aggiungi(out, _cors(rel, n, True, _vero(modulo.get("CORS_ALLOW_CREDENTIALS")) is True, "django-cors-headers"))
@@ -513,7 +513,7 @@ def analizza_py(rel: str, testo: str, albero: ast.Module, prog: _Progetto | None
     out: list[Finding] = []
     modulo: dict[str, ast.AST] = {}
     intestazioni_cred = bool(re.search(r"(?i)Access-Control-Allow-Credentials['\"]\s*\]?\s*[=:,]\s*['\"]?true", testo))
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if isinstance(nodo, ast.Assign):
             _py_assegnazione(rel, nodo, modulo, intestazioni_cred, prog, out)
         if isinstance(nodo, ast.Call):
@@ -620,7 +620,7 @@ def _un_modello(rel: str, nodo: ast.ClassDef, basi: set[str], prog: _Progetto) -
 def _modelli_pydantic(rel: str, albero: ast.Module, alias: dict[str, str], prog: _Progetto) -> None:
     """Le classi BaseModel con campi float che accettano nan e inf, e i modelli usati nei loro campi."""
     basi_modello = {"BaseModel", "SQLModel"}
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if not isinstance(nodo, ast.ClassDef):
             continue
         basi = {(py_nome(b) or "").split(".")[-1] for b in nodo.bases}
@@ -690,7 +690,7 @@ def _serializzatori_drf(rel: str, albero: ast.Module) -> list[Finding]:
     """ModelSerializer di Django REST Framework con fields = "__all__" sul modello degli utenti: c'e' anche la
     password (l'hash), che finisce in ogni risposta."""
     out = []
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         valori = _meta_serializzatore(nodo)
         modello = _utente_con_password(valori) if valori is not None else None
         if modello is None:
@@ -731,7 +731,7 @@ def _risposte_conclusioni(prog: _Progetto) -> list[Finding]:
 
 def _rotte_numeri(albero: ast.Module) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     out = []
-    for nodo in ast.walk(albero):
+    for nodo in tutti_i_nodi(albero):
         if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for dec in nodo.decorator_list:
                 f = dec.func if isinstance(dec, ast.Call) else dec

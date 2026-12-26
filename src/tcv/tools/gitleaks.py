@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -25,7 +26,7 @@ from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
-from tcv.tools.base import Tool, ToolFailure
+from tcv.tools.base import Tool, ToolFailure, elenco_parziale
 from tcv.lingua import M_, N_, tr, unisci
 
 MAX_COMMIT = 200            # commit diversi di cui cercare i rami (uno git branch --contains ciascuno)
@@ -51,6 +52,9 @@ class Gitleaks(Tool):
         opzioni = ["--report-format", "json", "--report-path", str(report), "--no-banner", "--exit-code", "0"]
         if cfg.untrusted:
             opzioni += opzioni_non_fidato(workdir)
+        elenco = None if nell_area else elenco_parziale(ctx)
+        if elenco is not None:
+            return self._parziale(exe, ctx, cfg, workdir, opzioni, report, elenco)
         if nell_area:
             # i file nell'area di stage (cio' che il prossimo commit contiene): la storia non li ha ancora
             sorgente = _sorgente_git(ctx, cfg)
@@ -79,13 +83,65 @@ class Gitleaks(Tool):
                 scope += tr(", esposizione di {n} segreti", n=n)
         return findings, scope
 
+    def _parziale(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path, opzioni: list[str], report: Path,
+                  elenco: list[str]) -> tuple[list[Finding], str]:
+        """Scansione parziale (--files, --changed): i file dati come sono adesso e, con --changed RIF, i commit da RIF
+        in poi (un segreto messo e poi tolto in quei commit resta nella storia). Non tutta la storia: quella la guarda
+        la scansione completa, e i file non ancora salvati in un commit non ci sono."""
+        findings = _file_dati(exe, ctx, cfg, workdir, opzioni, report, elenco)
+        rif = ctx.changed_base or ""
+        if not (ctx.is_git_repo and rif not in ("", "HEAD", "elenco")):
+            return findings, tr("solo i file dati, come sono adesso (scansione parziale: la storia Git la guarda la "
+                                "scansione completa)")
+        sorgente, intervallo = _sorgente_git(ctx, cfg), f"{rif}..HEAD"
+        testo = _esegui(exe, ["git", "--log-opts", intervallo, sorgente, *opzioni], ctx, report,
+                        ["detect", "--log-opts", intervallo, "--source", sorgente, *opzioni])
+        dalla_storia = parse(testo, ctx)
+        if dalla_storia:
+            esposizione(dalla_storia, json.loads(testo) or [], ctx, online=cfg.gitleaks_online and not cfg.untrusted)
+        # lo stesso segreto nel file e nei commit: resta l'avviso dei commit, che dice anche quanto e' esposto
+        visti = {(f.path, f.line, f.rule_id) for f in dalla_storia}
+        findings = [f for f in findings if (f.path, f.line, f.rule_id) not in visti]
+        return findings + dalla_storia, tr("i file dati come sono adesso e i commit da {rif} (scansione parziale)",
+                                           rif=rif)
 
-def _esegui(exe: str, args: list[str], ctx: ProjectContext, report: Path, vecchio: list[str] | None = None) -> str:
+
+def _file_dati(exe: str, ctx: ProjectContext, cfg: Config, workdir: Path, opzioni: list[str], report: Path,
+               elenco: list[str]) -> list[Finding]:
+    """I file dati copiati in una cartella provvisoria con gli stessi percorsi relativi, e una sola chiamata di
+    gitleaks (`dir` accetta un solo percorso). Nel rapporto i percorsi sono quelli del progetto: valgono il
+    .gitleaksignore e il .gitleaks.toml del progetto come nella scansione completa (con --untrusted quelli di TCV, gia'
+    in `opzioni`). Il segreto resta coperto (--redact): qui non serve sapere se e' ancora nel file."""
+    if not elenco:
+        return []
+    copia = workdir / "file-dati"
+    copia.mkdir(exist_ok=True)
+    for rel in elenco:
+        if cfg.untrusted and rel == ".gitleaksignore":
+            continue  # gitleaks lo leggerebbe dalla cartella che analizza anche con --gitleaks-ignore-path
+        try:
+            (copia / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ctx.root / rel, copia / rel)
+        except OSError:
+            ctx.segna_non_testo("gitleaks", rel)
+    if not cfg.untrusted:
+        config = ctx.root / ".gitleaks.toml"
+        da_variabile = os.environ.get("GITLEAKS_CONFIG") or os.environ.get("GITLEAKS_CONFIG_TOML")
+        opzioni = [*(["--config", str(config)] if config.is_file() and not da_variabile else []),
+                   "--gitleaks-ignore-path", str(ctx.root), *opzioni]
+    testo = _esegui(exe, ["dir", "--redact", *opzioni, "."], ctx, report,
+                    ["detect", "--no-git", "--redact", "--source", ".", *opzioni], cwd=copia)
+    return parse(testo, ctx)
+
+
+def _esegui(exe: str, args: list[str], ctx: ProjectContext, report: Path, vecchio: list[str] | None = None,
+            cwd: Path | None = None) -> str:
     """Lancia gitleaks e restituisce il rapporto JSON, cancellato subito dal disco (con la storia contiene i
-    segreti in chiaro). `vecchio`: gli stessi argomenti per le versioni di gitleaks prima della 8.19 (senza `git`)."""
-    res = run([exe, *args], cwd=ctx.root)
+    segreti in chiaro). `vecchio`: gli stessi argomenti per le versioni di gitleaks prima della 8.19 (senza `git`).
+    `cwd`: la cartella da cui parte (la radice del progetto se non data)."""
+    res = run([exe, *args], cwd=cwd or ctx.root)
     if vecchio and res.returncode != 0 and "unknown command" in (res.stderr or "").lower():
-        res = run([exe, *vecchio], cwd=ctx.root)
+        res = run([exe, *vecchio], cwd=cwd or ctx.root)
     try:
         if res.timed_out:
             raise ToolFailure("timeout")

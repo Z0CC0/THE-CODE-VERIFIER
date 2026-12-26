@@ -32,7 +32,7 @@ from tcv.context import ProjectContext
 from tcv.letture import albero_python, leggi_testo
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
-from tcv.lingua import M_, N_, tr
+from tcv.lingua import M_, N_, Testo, tr
 
 MAX_ROUNDS = 12
 MAX_TRACE = 12
@@ -1790,7 +1790,9 @@ def _safe_loader(e: ast.Call) -> bool:
     return any("Safe" in (_dotted(x) or "") or "Base" in (_dotted(x) or "") for x in loaders)
 
 
-def analyze(sources: dict[str, str]) -> tuple[list[Finding], Analysis]:
+def analyze(sources: dict[str, str], solo_qui=None) -> tuple[list[Finding], Analysis]:
+    """`solo_qui(file)`: perche' le richieste web che entrano da quel file arrivano solo da questo computer (un testo
+    per la nota), o None. Con un motivo il risultato scende di un livello (vedi ascolto.py)."""
     an = Analysis(sources)
     an.run()
     out = []
@@ -1798,12 +1800,42 @@ def analyze(sources: dict[str, str]) -> tuple[list[Finding], Analysis]:
         steps = [(origin.path, origin.line, M_("entra: {cosa}", cosa=origin.what)), *trace, (path, line, M_("usati qui"))]
         files = {p for p, _, _ in steps}
         # The message has no line numbers of its own: they are in the trace.
-        out.append(Finding(
+        f = Finding(
             tool="flow", rule_id=f"external-to-{kind}", severity=SEVERITY[kind][origin.who], category=Category.SECURITY,
             message=M_("Dati esterni ({cosa}) {perche}", cosa=origin.what, perche=MESSAGE[kind]), path=path, line=line, cwe=[CWE[kind]],
             confidence="high" if len(files) == 1 and not trace else "medium",
-            trace=[list(s) for s in steps]))
+            trace=[list(s) for s in steps])
+        if origin.who == "web" and solo_qui is not None and (motivo := solo_qui(origin.path)):
+            f.downgrade(motivo)
+        out.append(f)
     return out, an
+
+
+def _solo_qui(ctx: ProjectContext, cfg: Config, sources: dict[str, str]):
+    """Il motivo per cui le richieste web di un file arrivano solo da questo computer: [contesto] esposto = "locale",
+    o tutti i server che servono quel file ascoltano su 127.0.0.1, localhost o ::1."""
+    if cfg.esposto == "internet":
+        return None
+    if cfg.esposto == "locale":
+        motivo = M_('il programma gira solo in locale ([contesto] esposto = "locale" in .tcv.toml): la richiesta web '
+                    "arriva solo da questo computer")
+        return lambda rel: motivo
+    if not any(re.search(r"uvicorn|gunicorn|hypercorn|waitress|aiohttp|\.run\(", t) for t in sources.values()) \
+            and not any(PurePosixPath(f).name.lower().startswith(("dockerfile", "procfile")) for f in ctx.files):
+        return None
+    from tcv.tools.ascolto import Ascolti
+    ascolti = Ascolti(ctx.root, ctx.files, sources, ctx.is_test_path)
+    visti: dict[str, Testo | None] = {}
+
+    def motivo(rel: str):
+        if rel not in visti:
+            avvii = ascolti.servito_solo_qui(rel)
+            visti[rel] = None if not avvii else M_(
+                "il server web che risponde a questa richiesta ascolta solo su questo computer ({host}; avvio in "
+                "{dove}): dalla rete non si raggiunge", host=", ".join(dict.fromkeys(a.host for a in avvii)),
+                dove=", ".join(a.dove for a in avvii[:3]) + (f" (+{len(avvii) - 3})" if len(avvii) > 3 else ""))
+        return visti[rel]
+    return motivo
 
 
 class Flow(Tool):
@@ -1815,6 +1847,9 @@ class Flow(Tool):
     def applicable(self, ctx):
         return ctx.has_language("python"), tr("nessun file Python")
 
+    def cache_options(self, cfg: Config) -> dict:
+        return {"esposto": cfg.esposto}
+
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         sources = {}
         for rel in ctx.files:
@@ -1824,7 +1859,7 @@ class Flow(Tool):
                     ctx.segna_non_testo(self.name, rel)
                     continue
                 sources[rel] = testo
-        findings, an = analyze(sources)
+        findings, an = analyze(sources, _solo_qui(ctx, cfg, sources))
         for rel in an.unreadable:  # sintassi di un Python piu' nuovo: finisce fra le lacune di copertura
             ctx.segna_sintassi(self.name, rel, albero_python(sources[rel])[1])
         detail = f"{len(an.functions)} funzioni in {len(an.modules)} file"

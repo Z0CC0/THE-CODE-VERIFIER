@@ -11,11 +11,18 @@ use slint::Model;
 
 use slint::ComponentHandle;
 
+#[cfg(not(test))]
 slint::include_modules!();
+// i collaudi dei clic e dei tasti (src/collaudi_ui.rs) cercano gli elementi: la stessa interfaccia, compilata con le
+// informazioni di prova di Slint (build.rs); l'eseguibile vero non le porta
+#[cfg(test)]
+include!(concat!(env!("OUT_DIR"), "/principale_prova.rs"));
 
 mod bottoni;
 #[cfg(test)]
 mod collaudi_chiavi;
+#[cfg(test)]
+mod collaudi_ui;
 mod consigli;
 mod documenti;
 mod foto;

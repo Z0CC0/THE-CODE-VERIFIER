@@ -42,11 +42,30 @@ def comando(root: Path | None) -> str:
     return f'`"{root / "tcv.sh"}"`'
 
 
+def _copia_nel_pacchetto() -> Path:
+    return Path(__file__).resolve().parent / "AGENTS.md"
+
+
+def manuale(root: Path | None = None) -> Path | None:
+    """AGENTS.md, il manuale di tutti i comandi: accanto ai lanciatori nel repository, altrimenti la copia che
+    l'installazione con pip mette nel pacchetto (`tcv/AGENTS.md`, la scrive setup.py)."""
+    root = radice() if root is None else root
+    if root is not None:
+        return root / "AGENTS.md"
+    copia = _copia_nel_pacchetto()
+    return copia if copia.is_file() else None
+
+
+def _modello() -> str:
+    return resources.files("tcv").joinpath("skill/SKILL.md").read_text(encoding="utf-8")
+
+
 def testo(root: Path | None = None) -> str:
     root = radice() if root is None else root
-    modello = resources.files("tcv").joinpath("skill/SKILL.md").read_text(encoding="utf-8")
     dove = str(root) if root else "(installato con pip: nessuna cartella)"
-    return modello.replace("{RADICE}", dove).replace("{COMANDO}", comando(root))
+    libro = manuale(root)
+    return (_modello().replace("{RADICE}", dove).replace("{COMANDO}", comando(root))
+            .replace("{MANUALE}", str(libro) if libro else "AGENTS.md"))
 
 
 def installa(root: Path | None = None) -> Path:

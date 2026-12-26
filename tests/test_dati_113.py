@@ -262,3 +262,43 @@ def test_dottore_mostra_la_cartella_vecchia_con_dentro_qualcosa(windows_finto, c
     assert str(casa / ".the-code-verifier") in out
     assert f"cartella vecchia {vista}" in out and "cache" in out
     assert "copia privata" not in out  # la nota di prima non serve piu'
+
+
+# ------------------------------------------------------------------ 28. installazione: venv, -e, AGENTS.md nel pacchetto
+RADICE = Path(__file__).resolve().parents[1]
+
+
+def test_readme_installa_con_venv_e_modificabile():
+    for nome in ("README.md", "README.en.md"):
+        testo = (RADICE / nome).read_text(encoding="utf-8")
+        assert "python -m venv .venv" in testo, nome
+        assert '.venv\\Scripts\\python -m pip install -e ".[scanners]"' in testo, nome
+        assert 'python -m pip install ".[scanners]"' not in testo, nome  # quella non modificabile
+
+
+def test_agents_md_va_nel_pacchetto_installato_con_pip(tmp_path):
+    """setup.py copia AGENTS.md in tcv/ quando costruisce il pacchetto (non con -e: li' vale quello della radice)."""
+    setup = (RADICE / "setup.py").read_text(encoding="utf-8")
+    assert 'RADICE / "AGENTS.md"' in setup and '"tcv" / "AGENTS.md"' in setup and "editable_mode" in setup
+    assert "include AGENTS.md" in (RADICE / "MANIFEST.in").read_text(encoding="utf-8")  # anche nel sorgente (sdist)
+    pytest.importorskip("setuptools")
+    import subprocess
+    import sys
+    dest = tmp_path / "lib"
+    subprocess.run([sys.executable, str(RADICE / "setup.py"), "-q", "build_py", "-d", str(dest)], cwd=RADICE,
+                   check=True, capture_output=True, timeout=300)
+    assert (dest / "tcv" / "AGENTS.md").read_bytes() == (RADICE / "AGENTS.md").read_bytes()
+
+
+def test_installato_con_pip_skill_prompt_e_aiuto_indicano_il_manuale_del_pacchetto(tmp_path, monkeypatch):
+    from tcv import claude
+    from tcv.cli import build_parser
+    copia = _scrivi(tmp_path / "site-packages" / "tcv" / "AGENTS.md", "# manuale")
+    monkeypatch.setattr(claude, "radice", lambda: None)
+    monkeypatch.setattr(claude, "_copia_nel_pacchetto", lambda: copia, raising=False)
+    testo = claude.testo()
+    assert f"`{copia}`" in testo and "nessuna cartella)/AGENTS.md" not in testo
+    assert str(copia) in (build_parser().epilog or "")
+    assert claude.manuale() == copia
+    from tcv.prompt import sezione_comandi  # la parte dei comandi di prompt.build
+    assert any(str(copia) in r for r in sezione_comandi(None, []))  # type: ignore[arg-type]

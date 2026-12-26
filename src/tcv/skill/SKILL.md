@@ -18,7 +18,7 @@ nei suoi file (`tcv-report/`, `.tcv-reviews.json`, `.tcv.toml`); si comanda da t
   `git clone https://github.com/Z0CC0/THE-CODE-VERIFIER` sul Desktop (repository privato: serve git o `gh`
   autenticati), poi `tcv.cmd claude installa` dalla cartella scaricata per aggiornare questo file.
 - Serve Python 3.11 o superiore; il nucleo non ha dipendenze. Il manuale completo dei comandi:
-  `{RADICE}/AGENTS.md` (leggilo quando serve un comando non elencato qui).
+  `{MANUALE}` (leggilo quando serve un comando non elencato qui).
 
 Qui sotto `tcv` sta per il comando sopra. `<progetto>` e' la cartella del progetto da verificare (assoluta).
 

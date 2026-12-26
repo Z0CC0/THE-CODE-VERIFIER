@@ -540,7 +540,7 @@ def sezione_progetto(fonte: Fonte, c: Comandi) -> list[str]:
 
 
 def sezione_comandi(c: Comandi, voci: list[tuple[str, str]]) -> list[str]:
-    from tcv.claude import radice
+    from tcv.claude import manuale, radice
     lancia = lanciatore()
     righe = ["## " + tr("Come si usa THE CODE VERIFIER"), ""]
     if lancia == "tcv":
@@ -549,10 +549,10 @@ def sezione_comandi(c: Comandi, voci: list[tuple[str, str]]) -> list[str]:
         righe.append(tr("Nei comandi qui sotto `tcv` sta per {lanciatore}.", lanciatore=lancia)
                      + (" " + tr("In PowerShell: `& {lanciatore} ...`.", lanciatore=lancia)
                         if sys.platform.startswith("win") else ""))
-    root = radice()
-    if root is not None:
+    libro = manuale(radice())  # nel repository, o la copia nel pacchetto installato con pip
+    if libro is not None:
         righe.append(tr("Il manuale di tutti i comandi: {file}. Con `--json` l'uscita e' in JSON.",
-                        file=_q(root / "AGENTS.md")))
+                        file=_q(libro)))
     righe.append("")
     righe += [f"- `{cmd}`: {cosa}" for cmd, cosa in voci]
     return righe + [""]

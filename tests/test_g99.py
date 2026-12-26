@@ -652,7 +652,7 @@ ATTESI: dict = {'attestato': {'molti': 'a342d17f67f62a89', 'nome': 'abb9090520e1
             ('float-equality', 13, 'low'),
             ('float-equality', 13, 'low')],
  'logica_impronta': 'ea185c7112825518',
- 'mql': 'ffd9b5b700600756',
+ 'mql': '81f23abd08276ad9',
  'mql_regole': {'mq4': [('mql-senza-stop-loss', 3),
                         ('mql-magic-zero', 3),
                         ('mql-esito-ignorato', 4),

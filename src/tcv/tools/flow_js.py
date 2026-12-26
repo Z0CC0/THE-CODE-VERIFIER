@@ -270,24 +270,43 @@ def join(values: Iterable[Value | None]) -> Value:
         return Value()
     if len(vs) == 1:
         return vs[0]
+    labels, props, items = _join_labels(vs), _join_props(vs), _join_items(vs)
+    return Value(labels, frozenset().union(*(v.funcs for v in vs)), _first(vs, "name"), _first(vs, "cls"),
+                 _first(vs, "ctor"), props, items, any(v.sql for v in vs), any(v.html for v in vs))
+
+
+def _join_labels(vs: list[Value]) -> dict:
+    """Ogni origine una volta: sicura solo per le operazioni per cui lo e' in tutti i valori, con i passi del primo."""
     labels: dict = {}
     for v in vs:
         for o, (c, t) in v.labels.items():
             old = labels.get(o)
             labels[o] = (c, t) if old is None else (c & old[0], old[1])
-    props: dict | None = None
-    if any(v.props for v in vs):
-        props = {}
-        for v in vs:
-            for k, x in (v.props or {}).items():
-                props[k] = join([props[k], x]) if k in props else x
+    return labels
+
+
+def _join_props(vs: list[Value]) -> dict | None:
+    """Le proprieta' conosciute di tutti, unite chiave per chiave; None se nessuno ne ha."""
+    if not any(v.props for v in vs):
+        return None
+    props: dict = {}
+    for v in vs:
+        for k, x in (v.props or {}).items():
+            props[k] = join([props[k], x]) if k in props else x
+    return props
+
+
+def _join_items(vs: list[Value]) -> tuple | None:
+    """Gli elementi uniti posto per posto, se tutti i valori con un contenuto sono liste della stessa lunghezza."""
     shaped = [v for v in vs if v.labels or v.items or v.props]
-    items = None
     if shaped and all(v.items and len(v.items) == len(shaped[0].items or ()) for v in shaped):
-        items = tuple(join(x) for x in zip(*(v.items or () for v in shaped), strict=True))
-    return Value(labels, frozenset().union(*(v.funcs for v in vs)), next((v.name for v in vs if v.name), None),
-                 next((v.cls for v in vs if v.cls), None), next((v.ctor for v in vs if v.ctor), None), props, items,
-                 any(v.sql for v in vs), any(v.html for v in vs))
+        return tuple(join(x) for x in zip(*(v.items or () for v in shaped), strict=True))
+    return None
+
+
+def _first(vs: list[Value], attr: str):
+    """Il primo valore non vuoto di un attributo (name, cls, ctor)."""
+    return next((getattr(v, attr) for v in vs if getattr(v, attr)), None)
 
 
 def shape(v: Value, depth: int = 0):

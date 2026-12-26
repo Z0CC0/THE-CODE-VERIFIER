@@ -30,7 +30,8 @@ from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
-                                py_completo, py_kw, py_nome, riga, sorgenti, stringa_js, tutti_i_nodi)
+                                py_completo, py_kw, py_nome, riga, sorgenti, stringa_js, testo_che_interessa,
+                                tutti_i_nodi)
 from tcv.lingua import M_, N_, tr, unisci
 
 _COOKIE_SENSIBILE = re.compile(r"(?i)sess|token|auth|jwt|sid\b|login|remember|refresh|access|csrf|xsrf|user|account")
@@ -1360,6 +1361,11 @@ class Web(Tool):
         out: list[Finding] = []
         prog = _Progetto()
         n = 0
+        if ctx.changed is not None and not any(testo_che_interessa(ctx.root, rel, _INTERESSA_PY, _INTERESSA_JS)
+                                               for rel in ctx.scan_files):
+            # ogni avviso sta in un file che usa un server web, i cookie o i JWT: se nessuno dei file dati li usa,
+            # leggere il resto del progetto non puo' trovare niente in loro
+            return [], tr("nessuno dei file dati usa server web, cookie o JWT")
         # le route si confrontano su tutto il progetto anche con --changed: si leggono tutti i file
         for rel, testo, albero in sorgenti(ctx.root, ctx.files, _INTERESSA_PY, _INTERESSA_JS,
                                            lambda rel, riga: ctx.segna_sintassi(self.name, rel, riga)):

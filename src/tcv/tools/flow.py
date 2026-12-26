@@ -1824,12 +1824,14 @@ def _solo_qui(ctx: ProjectContext, cfg: Config, sources: dict[str, str]):
             and not any(PurePosixPath(f).name.lower().startswith(("dockerfile", "procfile")) for f in ctx.files):
         return None
     from tcv.tools.ascolto import Ascolti
-    ascolti = Ascolti(ctx.root, ctx.files, sources, ctx.is_test_path)
+    ascolti: list = []  # letti alla prima richiesta web trovata: cercare gli avvii dei server costa
     visti: dict[str, Testo | None] = {}
 
     def motivo(rel: str):
         if rel not in visti:
-            avvii = ascolti.servito_solo_qui(rel)
+            if not ascolti:
+                ascolti.append(Ascolti(ctx.root, ctx.files, sources, ctx.is_test_path))
+            avvii = ascolti[0].servito_solo_qui(rel)
             visti[rel] = None if not avvii else M_(
                 "il server web che risponde a questa richiesta ascolta solo su questo computer ({host}; avvio in "
                 "{dove}): dalla rete non si raggiunge", host=", ".join(dict.fromkeys(a.host for a in avvii)),

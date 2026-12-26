@@ -22,6 +22,7 @@ import os
 import re
 import stat
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -75,6 +76,8 @@ class ResultCache:
         self.ttl = ttl_hours * 3600
         self.project_hash = project_hash
         self.hits = 0
+        self._pulita = False  # le voci scadute si cancellano una volta per scansione, non a ogni strumento
+        self._lucchetto = threading.Lock()
 
     @classmethod
     def open(cls, ctx: ProjectContext, cfg) -> "ResultCache":
@@ -128,7 +131,10 @@ class ResultCache:
             if self.directory.is_symlink():
                 return
             self.directory.mkdir(parents=True, exist_ok=True)
-            self._prune()
+            with self._lucchetto:
+                if not self._pulita:
+                    self._pulita = True
+                    self._prune()
             text = json.dumps({"schema": SCHEMA, "key": key, "saved_at": time.time(),
                                "detail": detail, "findings": [f.to_dict() for f in findings]},
                               ensure_ascii=False)

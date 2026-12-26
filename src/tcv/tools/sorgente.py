@@ -168,20 +168,27 @@ def file_codice(ctx) -> list[str]:
     return [f for f in ctx.files if f.lower().endswith(PY_EXT + JS_EXT)]
 
 
+def testo_che_interessa(root: Path, rel: str, interessa_py: re.Pattern, interessa_js: re.Pattern) -> str | None:
+    """Il testo di un file Python o JavaScript/TypeScript che contiene una delle parole cercate, altrimenti None."""
+    low = rel.lower()
+    if not low.endswith(PY_EXT + JS_EXT) or low.endswith((".min.js", ".d.ts")):
+        return None
+    testo = leggi(root / rel)
+    if not testo or not (interessa_py if low.endswith(PY_EXT) else interessa_js).search(testo):
+        return None
+    return testo
+
+
 def sorgenti(root: Path, files, interessa_py: re.Pattern, interessa_js: re.Pattern,
              non_letto: Callable[[str, int | None], None] | None = None):
     """I file Python e JavaScript/TypeScript che contengono una delle parole cercate, come (rel, testo, albero):
     l'albero e' None per JavaScript. I file Python che non si leggono come Python si saltano e si passano a
     `non_letto(rel, riga dell'errore)` (di solito ctx.segna_sintassi, perche' il report lo dica)."""
     for rel in files:
-        low = rel.lower()
-        if not low.endswith(PY_EXT + JS_EXT) or low.endswith((".min.js", ".d.ts")):
+        testo = testo_che_interessa(root, rel, interessa_py, interessa_js)
+        if testo is None:
             continue
-        testo = leggi(root / rel)
-        py = low.endswith(PY_EXT)
-        if not testo or not (interessa_py if py else interessa_js).search(testo):
-            continue
-        if not py:
+        if not rel.lower().endswith(PY_EXT):
             yield rel, testo, None
             continue
         albero, riga_errore = albero_python(testo)

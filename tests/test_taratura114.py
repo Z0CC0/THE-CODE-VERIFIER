@@ -274,3 +274,57 @@ def test_controllo_dipendenze_singolare(monkeypatch):
     monkeypatch.setattr(controllo, "_giorni", lambda _v: 1)
     controllo._motivi_versione({"published": adesso.isoformat()}, [], motivi)
     assert motivi[0].startswith("versione uscita 1 giorno fa: i pacchetti compromessi")
+
+
+# --- 59: shellcheck SC1017 (righe con CR) una voce per file, low se in git il file ha LF ---------------------------
+
+def _git_con_fine_riga(tmp_path):
+    """Un repository: a.sh con LF in git e CRLF nella copia (come lo lascia core.autocrlf=true), b.sh con CRLF anche
+    in git, c.sh non tracciato con CRLF."""
+    import subprocess
+    import pytest
+    from tcv.runner import which
+    git = which("git")
+    if not git:
+        pytest.skip("git non installato")
+    script = "#!/bin/bash\necho uno\necho due\n"
+    (tmp_path / "a.sh").write_bytes(script.encode())
+    (tmp_path / "b.sh").write_bytes(script.replace("\n", "\r\n").encode())
+    subprocess.run([git, "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run([git, "-c", "core.autocrlf=false", "add", "a.sh", "b.sh"], cwd=tmp_path, check=True)
+    (tmp_path / "a.sh").write_bytes(script.replace("\n", "\r\n").encode())
+    (tmp_path / "c.sh").write_bytes(script.replace("\n", "\r\n").encode())
+    return build_context(tmp_path)
+
+
+def test_sc1017_una_voce_per_file_e_low_se_git_ha_lf(tmp_path):
+    from tcv.tools.extra import fine_riga_cr, fine_riga_in_git, parse_shellcheck
+    ctx = _git_con_fine_riga(tmp_path)
+    assert fine_riga_in_git(ctx, ["a.sh", "b.sh", "c.sh"]) == {"a.sh": "lf", "b.sh": "crlf"}
+    commenti = [{"file": f, "line": n, "code": 1017, "level": "error",
+                 "message": "Literal carriage return. Run script through tr -d '\\r' ."}
+                for f in ("a.sh", "b.sh", "c.sh") for n in (1, 2, 3)]
+    commenti.append({"file": "b.sh", "line": 2, "code": 2086, "level": "info", "message": "Double quote"})
+    out = fine_riga_cr(parse_shellcheck(json.dumps({"comments": commenti}), ctx), ctx)
+    cr = {f.path: f for f in out if f.rule_id == "SC1017"}
+    assert len(out) == 4 and set(cr) == {"a.sh", "b.sh", "c.sh"}
+    assert cr["a.sh"].severity is Severity.LOW and cr["a.sh"].original_severity is Severity.HIGH
+    assert cr["a.sh"].message.startswith("3 righe finiscono con CR solo nella copia di lavoro")
+    assert "core.autocrlf" in cr["a.sh"].message and ".gitattributes" in cr["a.sh"].message
+    for rel in ("b.sh", "c.sh"):
+        assert cr[rel].severity is Severity.HIGH and cr[rel].line == 1
+        assert cr[rel].message.startswith("3 righe finiscono con CR (il fine riga di Windows), dalla riga 1")
+
+
+def test_sc1017_shellcheck_vero(tmp_path):
+    """Con shellcheck installato: dalla scansione vera una voce per file, non una per riga."""
+    import pytest
+    from tcv.config import Config
+    from tcv.tools.extra import ShellCheck
+    exe = ShellCheck().executable()
+    if not exe:
+        pytest.skip("shellcheck non installato")
+    ctx = _git_con_fine_riga(tmp_path)
+    out, _ = ShellCheck().scan(exe, ctx, Config(), tmp_path)
+    cr = sorted((f.path, f.severity.value) for f in out if f.rule_id == "SC1017")
+    assert cr == [("a.sh", "low"), ("b.sh", "high"), ("c.sh", "high")]

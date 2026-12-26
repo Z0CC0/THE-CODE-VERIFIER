@@ -10,6 +10,7 @@
   "Applicare le correzioni in un ramo nuovo e aprire la pull request?": "Apply the fixes on a new branch and open the pull request?",
   "Applicare le correzioni?": "Apply the fixes?",
   "Skill installata: {dove}": "Skill installed: {dove}",
+  "AGENTS.md, il manuale di tutti i comandi: {file}": "AGENTS.md, the manual of all the commands: {file}",
   "Dalla prossima sessione di Claude Code basta chiedere, per esempio: «verifica il progetto C:\\progetti\\bot»,": "From the next Claude Code session just ask, for example: \"check the project C:\\projects\\bot\",",
   "«verifica e correggi questo progetto», «controlla tutti i miei progetti».": "\"check and fix this project\", \"check all my projects\".",
   "Sistema: {sistema} - strumenti mancanti: {n}\n": "System: {sistema} - missing tools: {n}\n",

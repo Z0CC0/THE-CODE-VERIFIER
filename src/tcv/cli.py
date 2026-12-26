@@ -1040,10 +1040,13 @@ def cmd_review_auto(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from tcv.claude import manuale
+    libro = manuale()
     p = argparse.ArgumentParser(
         prog="tcv",
         description=tr("THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto. "
                     "Per un'AI: tcv stato, tcv commands (vedi AGENTS.md)."),
+        epilog=tr("AGENTS.md, il manuale di tutti i comandi: {file}", file=libro) if libro else None,
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("--lang", choices=LINGUE, help=tr("lingua dei messaggi: it (predefinita) o en; "

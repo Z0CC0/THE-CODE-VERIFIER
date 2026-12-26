@@ -261,13 +261,23 @@ You need Python 3.11 or later ([python.org](https://www.python.org/downloads/); 
 
 1. Download the repository (GitHub Desktop: *Clone repository*, or *Code > Download ZIP*).
 2. Open a terminal in the repository folder (Windows: right-click in the folder > *Open in Terminal*; macOS: Terminal, then `cd ` and drag the folder in).
-3. Run:
+3. Run (Windows):
 
 ```
-python -m pip install ".[scanners]"
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[scanners]"
 ```
 
-On macOS the command may be called `python3`.
+On macOS and Linux: `python3 -m venv .venv` and then `.venv/bin/python -m pip install -e ".[scanners]"`.
+
+The first command creates `.venv`, a Python environment just for TCV inside the repository folder; the second installs
+TCV there **editable** (`-e`): the code stays the one in the folder, so after a `git pull` the new version applies
+right away, and it also installs bandit, ruff, mypy and vulture. From then on you launch it with `tcv.cmd` (Windows)
+or `./tcv.sh` from the repository folder, or with `.venv\Scripts\tcv`. Do not use `pip install .` without `-e`: it
+copies TCV into Python, which stays at the old version after a `git pull`, and the Claude Code skill and the window,
+which look for the repository's `.venv`, do not see it. When it is installed that way anyway (the GitHub action
+does, for example), AGENTS.md, the manual of the commands, travels inside the package: `tcv --help` says at the
+bottom where it is.
 
 Without installing anything, from the repository folder: `tcv.cmd` (Windows) and `./tcv.sh` (macOS, Linux) use the Python of the `.venv` next to them if there is one, then the one in `TCV_PYTHON`, then `python`: the same order as the window. If they find no Python 3.11 or later they say so. They never look for Python (or other programs) in the current folder, and they start it with `-P`, so the modules of the folder you launch from do not come into play. The window (`tcv finestra`) does the same with the tcv behind its buttons.
 
@@ -1036,8 +1046,9 @@ Each case leaves a note on the finding, which stays in the report:
 Tests on Linux without GitHub minutes: `scripts\collaudo-linux.cmd` runs them in WSL if present, otherwise in Docker (image `python:3.12-slim`), on a copy of the project. This PC currently has neither WSL nor Docker: WSL needs `wsl --install -d Ubuntu` as administrator and a reboot.
 
 ```
-python -m pip install -e ".[dev,scanners]"
-python -m pytest
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev,scanners]"
+.venv\Scripts\python -m pytest
 ```
 
 CI runs the tests on Linux, Windows and macOS on every push. The "Strumenti reali" workflow installs the scanners on GitHub's machines and checks that each one finds a known defect: it starts when an adapter changes and can be run by hand from *Actions > Strumenti reali > Run workflow*. Not covered: Pysa.

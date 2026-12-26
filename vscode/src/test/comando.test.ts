@@ -8,8 +8,9 @@ import {
   normalizzaStrumenti,
   percorsoImpossibile,
   percorsoRelativo,
-  problemaComando,
   serveElenco,
+  STRUMENTI_VELOCI,
+  strumentiPer,
 } from "../comando";
 
 test("un file: argomenti nell'ordine chiesto, senza --only ne' --untrusted", () => {
@@ -78,18 +79,29 @@ test("un nome di file con caratteri da shell resta un solo argomento, intatto", 
   assert.equal(args[args.indexOf("--files") + 1], nome);
 });
 
-test("tcv.comando: .cmd, .bat e .ps1 rifiutati con la spiegazione; python e tcv accettati", () => {
-  for (const c of ["C:\\TCV\\tcv.cmd", "tcv.BAT", "x.ps1", "  C:\\a\\tcv.Cmd  "]) {
-    const p = problemaComando(c);
-    assert.ok(p, c);
-    assert.match(p, /-m", "tcv"/);
-    assert.match(p, /senza shell/);
-  }
-  assert.ok(problemaComando(""));
-  assert.ok(problemaComando("   "));
-  assert.equal(problemaComando("tcv"), undefined);
-  assert.equal(problemaComando("C:\\progetto\\.venv\\Scripts\\python.exe"), undefined);
-  assert.equal(problemaComando("/usr/bin/python3"), undefined);
+test("al salvataggio gli strumenti veloci; nei comandi tcv.strumenti, vuoto = tutti", () => {
+  assert.equal(strumentiPer(true, "", ""), STRUMENTI_VELOCI);
+  assert.equal(strumentiPer(true, "trivy,osv", ""), STRUMENTI_VELOCI); // tcv.strumenti vale per i comandi
+  assert.equal(strumentiPer(true, "", " ruff , secrets "), "ruff,secrets");
+  assert.equal(strumentiPer(false, "", "ruff"), "");
+  assert.equal(strumentiPer(false, "bandit, ruff", ""), "bandit,ruff");
+  const args = argomentiScansione({
+    argomenti: [],
+    radice: "/p",
+    modo: { tipo: "file", relativo: "a.py" },
+    out: "/t/r",
+    strumenti: strumentiPer(true, "", ""),
+    nonFidato: false,
+  });
+  assert.deepEqual(args.slice(2, 4), ["--files", "a.py"]);
+  assert.equal(args[args.indexOf("--only") + 1], STRUMENTI_VELOCI);
+});
+
+test("tutto il progetto: niente --files ne' --changed", () => {
+  assert.deepEqual(
+    argomentiScansione({ argomenti: ["-P", "-m", "tcv.cli"], radice: "/p", modo: { tipo: "tutto" }, out: "/t/r", strumenti: "", nonFidato: false }),
+    ["-P", "-m", "tcv.cli", "scan", "/p", "--format", "json", "--out", "/t/r", "--no-history", "--quiet"],
+  );
 });
 
 test("percorso relativo con / ; fuori dalla radice -> undefined", () => {

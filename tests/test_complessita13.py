@@ -4608,7 +4608,7 @@ _G5_ATTESI: dict = {
     "proponi_ai_tentativi_alti": "ad41efc8ed32a5bf",
     "riassunto_minimo": "31e6f26348ee1ef6",  # report_pdf e report_txt
     "riassunto_pieno": "d29174885752002a",  # report_pdf e report_txt
-    "riassunto_rotto": "628b20fd8dcc4322",
+    "riassunto_rotto": "898fb5975dc9867d",  # report_illeggibile (1.1.7): il report rovinato non e' «mai controllato»
     "riassunto_storia_rotta": "ce5673005a548940",  # report_pdf e report_txt
     "riassunto_vuoto": "628b20fd8dcc4322",
     "risultati_elenco0": "df8bc91d7842d448",

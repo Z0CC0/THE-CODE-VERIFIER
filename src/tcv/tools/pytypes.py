@@ -25,6 +25,8 @@ from tcv.lingua import M_, N_, tr
 LIKELY_RUNTIME = {"union-attr", "operator", "attr-defined", "call-arg", "arg-type", "index",
                   "return-value", "call-overload", "has-type", "func-returns-value",
                   "name-defined", "assignment", "list-item", "dict-item", "typeddict-item"}
+# mypy error codes that ask for an annotation instead of pointing at a defect: info (quality).
+ANNOTAZIONE = {"var-annotated"}
 
 
 class Mypy(Tool):
@@ -129,10 +131,13 @@ def parse_mypy(text: str, ctx: ProjectContext) -> list[Finding]:
         msg = r.get("message", "")
         if r.get("hint"):
             msg += f" ({r['hint'].splitlines()[0]})"
+        if code in ANNOTAZIONE:
+            gravita, categoria = Severity.INFO, Category.QUALITY
+        else:
+            gravita, categoria = (Severity.MEDIUM if code in LIKELY_RUNTIME else Severity.LOW), Category.BUG
         out.append(Finding(
-            tool="mypy", rule_id=code, message=msg,
-            severity=Severity.MEDIUM if code in LIKELY_RUNTIME else Severity.LOW,
-            category=Category.BUG, path=ctx.rel(r.get("file")), line=r.get("line"),
+            tool="mypy", rule_id=code, message=msg, severity=gravita,
+            category=categoria, path=ctx.rel(r.get("file")), line=r.get("line"),
         ))
     return out
 

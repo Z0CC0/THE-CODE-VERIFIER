@@ -78,3 +78,15 @@ def test_42_mypy_senza_configurazione_passa_a_info(tmp_path):
     basso = F(tool="mypy", rule_id="no-redef", category=Category.BUG, severity=Severity.LOW, line=2)
     triage([medio, basso], build_context(tmp_path), Config())
     assert medio.severity is Severity.MEDIUM and basso.severity is Severity.LOW and not medio.notes
+
+
+# ---------------------------------------------------------------- 51. mypy var-annotated chiede un'annotazione
+def test_51_mypy_var_annotated_e_info(tmp_path):
+    from tcv.tools.pytypes import parse_mypy
+    ctx = build_context(_progetto(tmp_path, {"a.py": "x = []\n"}))
+    righe = [{"file": "a.py", "line": 1, "severity": "error", "code": "var-annotated",
+              "message": 'Need type annotation for "x"', "hint": 'Hint: "x: list[<type>] = ..."'},
+             {"file": "a.py", "line": 2, "severity": "error", "code": "arg-type", "message": "boh"}]
+    chiede, vero = parse_mypy("\n".join(json.dumps(r) for r in righe), ctx)
+    assert chiede.severity is Severity.INFO and chiede.category is Category.QUALITY
+    assert vero.severity is Severity.MEDIUM and vero.category is Category.BUG

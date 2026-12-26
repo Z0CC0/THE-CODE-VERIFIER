@@ -900,7 +900,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.5   # una versione rilasciata, mai @main (tcv ci installa la blocca allo SHA del suo commit)
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.6   # una versione rilasciata, mai @main (tcv ci installa la blocca allo SHA del suo commit)
         with:
           fail-on: high              # facoltativo: fa fallire il job
           extra-tools: semgrep,pip-audit

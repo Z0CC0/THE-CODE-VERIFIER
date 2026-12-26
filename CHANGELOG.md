@@ -10,6 +10,21 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.6] - 2026-12-26
+
+### In breve
+
+L'ultima versione della lista di lavoro su Windows: i comandi hanno nomi inglesi (quelli italiani restano accettati), l'italiano non compare piu' nell'uscita inglese e viceversa, la documentazione dice cio' che il programma fa, i collaudi provano davvero gli strumenti installati e il codice piu' complesso e' diviso in pezzi piccoli.
+
+- **Comandi in inglese**: aree, comandi, parametri, valori e campi del registro hanno nomi inglesi, come vuole la versione 8 di THE COMMAND (`findings.list severity=high`, `scans.run`, `verdicts.add finding=<id> verdict=false_positive reason="..."`, `dependencies.check package=...`, `settings.change fail_on=high`). I nomi italiani fino alla 1.1.5 e quelli della v7 funzionano ancora come sinonimi, anche nei file di `run` e nella finestra; TCV stampa solo quelli inglesi. La tabella completa e' in `src/tcv/nomi.py`. Restano come sono le chiavi di `tcv-report/report.json` e le viste SQL di `tcv py`, che altri programmi leggono.
+- **Due lingue pulite**: niente italiano nell'uscita inglese (notifiche, verdetti, dettagli di 17 strumenti, cartella provvisoria, errori di Docker) e niente inglese nell'uscita italiana fuori dai nomi fissi. Lacune, avvisi, limiti, formula e dettagli degli strumenti sono salvati nel report in tutte e due le lingue, cosi' un report si rilegge nell'altra senza rifare la scansione (i report vecchi passano dal catalogo). In inglese sono tradotti anche i commenti degli esempi nelle pagine delle regole, e i file che TCV scrive in un progetto (`tcv.yml`, `dependabot.yml`, le righe di `tcv fix`) hanno i commenti nella lingua in uso.
+- **Riga di comando piu' rigorosa**: un «²» in `--limit` o `inspect` da' un errore per l'AI invece di una traccia Python; `--lang` sbagliato esce con 1; `py` rifiuta `--json`; `run` divide le righe solo sugli a capo; numeri enormi e argomenti vuoti rifiutati; `--dry-run` al condizionale; singolare e plurale giusti in tutte e due le lingue («1 problema», «1 fix»); un aiuto per ogni opzione.
+- **Documentazione**: AGENTS.md senza caratteri rotti e con i titoli glossati in inglese, cosi' la conformita' a THE COMMAND passa una riga in piu' (64/64, resta saltata per scelta solo la riga dell'area); 719 pagine delle regole dove si diceva 648; le 17 opzioni che c'erano solo in `--help` sono nei due README, allineati fra loro; phpstan e psalm detti solo per Linux e macOS.
+- **Collaudi con gli strumenti veri**: la cartella degli strumenti installati si legge in sola lettura (`TCV_TOOLS_READONLY_DIR`) e nessun collaudo puo' scriverci: se cambia, la sessione dei collaudi fallisce. I collaudi saltati scendono da 47 a 15; l'hook dei commit si prova anche su Windows con lo sh di Git. Il workflow «Strumenti reali» ha un caso con un difetto noto anche per lychee, squawk, actionlint, PSScriptAnalyzer, tsc, jscpd, pyright, flow-js e trufflehog, e la parte Windows gira ogni settimana.
+- **Codice piu' semplice**: le funzioni sopra complessita' 25 scendono da 24 a 5 (la peggiore da 69 a 31), con il comportamento fissato prima da collaudi a impronta; tolto il codice morto sicuro. Lo scrittore PDF spezza le parole lunghissime in una passata (200 000 caratteri: da 1,46 a 0,04 secondi); le query SQL di `tcv chiedi` hanno un tetto di 5 secondi e 5000 righe.
+- **THE COMMAND 9**: il collaudo della conformita' usa il controllo della versione 8 (dal tag `v8.0.0`) anche ora che THE COMMAND e' passato alla 9.0.0-alpha: TCV segue la 8.
+- **Versione**: pubblicata senza la CI di GitHub (minuti di dicembre finiti): collaudi completi sul PC (1701 verdi).
+
 ## [1.1.5] - 2026-12-26
 
 ### In breve

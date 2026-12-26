@@ -1558,9 +1558,12 @@ class _GiroAI:
         self.errori += esito.errori
         costo = esito.costo(modello)
         self.costo += costo or 0.0
-        self.parti.append(tr("{come} {voci} risultati {voci2} requests={lotti} {token_testo}",
-                             come=come, voci=len(voci), voci2=_conta_verdetti(voci), lotti=esito.lotti, token_testo=esito.token_testo()) + (f" costo={autoreview.dollari(costo)}" if costo is not None else "")
-                          + (f" errori={len(esito.errori)}" if esito.errori else ""))
+        self.parti.append(tr_n(N_("{come} {n} risultato {voci2} requests={lotti} {token_testo}"),
+                               N_("{come} {n} risultati {voci2} requests={lotti} {token_testo}"), n=len(voci),
+                               come=come, voci2=_conta_verdetti(voci), lotti=esito.lotti,
+                               token_testo=esito.token_testo())
+                          + (f" cost={autoreview.dollari(costo)}" if costo is not None else "")
+                          + (f" errors={len(esito.errori)}" if esito.errori else ""))
 
     def risultato(self) -> dict:
         return {"text": "; ".join(self.parti), "ids": [v["id"] for v in self.voci],

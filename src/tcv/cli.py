@@ -324,7 +324,8 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
         b = result.baseline
         print(tr_n(N_("Rispetto al confronto: {n} nuovo, "), N_("Rispetto al confronto: {n} nuovi, "), n=b.new)
               + (tr_n(N_("{n} tornato, "), N_("{n} tornati, "), n=b.returned) if b.returned else "")
-              + tr("{gia} gia presenti, {risolti} risolti", gia=b.existing, risolti=len(b.resolved)))
+              + tr_n(N_("{n} gia presente, "), N_("{n} gia presenti, "), n=b.existing)
+              + tr_n(N_("{n} risolto"), N_("{n} risolti"), n=len(b.resolved)))
     gaps = result.coverage_gaps()
     if gaps:
         print(tr("Attenzione: copertura incompleta ({n} avvisi: strumenti non eseguiti o file non letti, vedi il report)",

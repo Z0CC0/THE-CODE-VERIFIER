@@ -472,3 +472,31 @@ def test_77_righe_aggiunte_dalle_correzioni_in_inglese(tmp_path):
     gitignore = sensibili(tmp_path, [".env"], Correzione, [])[0]
     assert gitignore.file == ".gitignore" and "# files with secrets (tcv fix --only file-sensibili)" in gitignore.dopo
     lingua.imposta(None)
+
+
+# 81. singolare e plurale anche nel riassunto di verdicts.auto (il confronto di tcv scan e' nelle impronte
+# di test_complessita13); 73. le parti chiave=valore del riassunto coi nomi inglesi, come requests= e token=
+def test_81_riassunto_dei_verdetti(monkeypatch):
+    from tcv import comandi, lingua
+
+    class Esito:
+        errori = ("x",)
+        lotti = 1
+
+        def costo(self, modello):
+            return 0.25
+
+        def token_testo(self):
+            return "token=5"
+
+    monkeypatch.setattr(comandi, "_salva_esito", lambda ctx, esito, modello: [{"id": "a", "verdict": "false_positive"}])
+    giro = comandi._GiroAI(cid="c", modello="m")
+    giro.aggiungi(None, Esito(), "m", "giudicati")
+    assert giro.parti[-1].startswith("giudicati 1 risultato ")
+    assert "cost=$0.25" in giro.parti[-1] and giro.parti[-1].endswith("errors=1")
+    lingua.imposta("en")
+    try:
+        giro.aggiungi(None, Esito(), "m", "judged")
+        assert giro.parti[-1].startswith("judged 1 finding ")
+    finally:
+        lingua.imposta(None)

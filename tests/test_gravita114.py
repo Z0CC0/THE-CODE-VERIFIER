@@ -90,3 +90,73 @@ def test_51_mypy_var_annotated_e_info(tmp_path):
     chiede, vero = parse_mypy("\n".join(json.dumps(r) for r in righe), ctx)
     assert chiede.severity is Severity.INFO and chiede.category is Category.QUALITY
     assert vero.severity is Severity.MEDIUM and vero.category is Category.BUG
+
+
+# ---------------------------------------------------------------- 47. vulture e le funzioni chiamate dal framework
+def _comando_vulture(monkeypatch, root: Path, cfg: Config, work: Path) -> list[str]:
+    from tcv import runner
+    from tcv.tools import pytypes
+    visti = []
+
+    def finto(cmd, cwd=None, timeout=None, env=None, **_):
+        visti.append(cmd)
+        return runner.ProcResult(0, "", "")
+    monkeypatch.setattr(pytypes, "run", finto)
+    pytypes.Vulture().scan("vulture", build_context(root), cfg, work)
+    return visti[-1]
+
+
+def test_47_vulture_ignora_i_decoratori_dei_framework(monkeypatch, tmp_path):
+    root = _progetto(tmp_path / "p", {"a.py": "x = 1\n",
+                                       "pyproject.toml": '[tool.vulture]\nignore_decorators = ["@mio.registra"]\n'})
+    (tmp_path / "w").mkdir()
+    cmd = _comando_vulture(monkeypatch, root, Config(), tmp_path / "w")
+    decoratori = cmd[cmd.index("--ignore-decorators") + 1].split(",")
+    assert {"@app.*", "@router.*", "@*.get", "@*.post", "@property", "@pytest.fixture"} <= set(decoratori)
+    assert "@mio.registra" in decoratori  # quelli del progetto restano (la riga di comando li sostituirebbe)
+    non = _comando_vulture(monkeypatch, root, Config(untrusted=True), tmp_path / "w")
+    assert "@mio.registra" not in non[non.index("--ignore-decorators") + 1].split(",")
+
+
+def test_47_vulture_vero_non_da_per_morte_le_route(tmp_path):
+    from tcv.tools import pytypes
+    if pytypes.Vulture().availability()[0].value != "ok":
+        pytest.skip("vulture non installato")
+    root = _progetto(tmp_path / "p", {"app.py": """\
+        import pytest
+        from fastapi import APIRouter, FastAPI
+
+        app = FastAPI()
+        router = APIRouter()
+
+
+        @app.get("/stato")
+        def stato():
+            return {"ok": True}
+
+
+        @router.post("/lavori")
+        async def nuovo_lavoro():
+            return {}
+
+
+        class Conto:
+            @property
+            def saldo(self):
+                return 1
+
+
+        print(Conto)
+
+
+        @pytest.fixture
+        def cartella():
+            return 1
+
+
+        def mai_chiamata():
+            return 2
+        """})
+    (tmp_path / "w").mkdir()
+    trovati, _ = pytypes.Vulture().scan(pytypes.Vulture().executable(), build_context(root), Config(), tmp_path / "w")
+    assert [f.message.split("'")[1] for f in trovati] == ["mai_chiamata"]

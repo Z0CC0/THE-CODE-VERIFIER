@@ -253,7 +253,7 @@ def find(name: str) -> str | None:
 
 
 # ------------------------------------------------------------------ rete
-def _get(url: str, accept: str = "application/octet-stream") -> bytes:
+def _get(url: str, accept: str = "application/octet-stream", timeout: int = 120) -> bytes:
     headers = {"User-Agent": f"the-code-verifier/{__version__}", "Accept": accept}
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if token and url.startswith("https://api.github.com/"):
@@ -262,7 +262,7 @@ def _get(url: str, accept: str = "application/octet-stream") -> bytes:
         raise DownloadError(tr("indirizzo non https rifiutato: {url}", url=url))
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:  # tcv: ignore[B310] solo https, indirizzi fissi
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # tcv: ignore[B310] solo https, indirizzi fissi
             data = resp.read(MAX_BYTES + 1)
     except OSError as exc:
         raise DownloadError(tr("rete: {exc}", exc=exc)) from None

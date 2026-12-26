@@ -294,3 +294,105 @@ def esito(testo: str) -> str:
         if m:
             return inglese_.format(**m.groupdict())
     return testo
+
+
+# ------------------------------------------------------------------ tcv setup
+def _mb(x: float) -> str:
+    return f"{x:.0f} MB" if x >= 10 else f"{x:.1f} MB"
+
+
+def passo_aggiornamento(strumento: str) -> Step | None:
+    """Il passo che aggiorna uno strumento installato con pip o npm: lo stesso dell'installazione (pip install
+    --upgrade; npm install dei pacchetti senza versione prende l'ultima, quelli con un intervallo l'ultima dentro)."""
+    come = metodo(strumento)
+    if come is None or come[0] not in (PIP, PIP_APARTE, NPM_APARTE):
+        return None
+    return Step(strumento, *come)
+
+
+def _aggiorna(args, only: list[str] | None) -> int:
+    """tcv setup --aggiorna: versioni nuove degli strumenti scaricati da TCV (GitHub) e di quelli installati con
+    pip e npm (PyPI, registro npm). Una domanda sola per tutto."""
+    from tcv import aggiornamenti
+    try:
+        nuovi = {t: v for t, v in download.aggiornamenti().items() if not only or t in only}
+    except Exception as exc:  # la rete puo' mancare: si fa cio' che si puo'
+        nuovi = {}
+        print(tr("Versioni nuove su GitHub non controllate ({errore})", errore=exc))
+    pacchetti = aggiornamenti.per_strumento(aggiornamenti.da_aggiornare(rete=True, solo=only))
+    if not nuovi and not pacchetti:
+        print(tr("Gli strumenti di TCV sono all'ultima versione."))
+        return 0
+    for tool, (ora, ultima) in sorted(nuovi.items()):
+        print(f"  {tool:<16} {ora} -> {ultima}")
+    for tool, voci in sorted(pacchetti.items()):
+        print(f"  {tool:<16} " + ", ".join(f"{v.pacchetto} {v.installata} -> {v.ultima}" for v in voci))
+    if args.dry_run:
+        return 0
+    n = len(nuovi) + len(pacchetti)
+    if not args.yes and not _ask(tr("Aggiornare questi {n} strumenti?", n=n) if n > 1 else
+                                 tr("Aggiornare {strumento}?", strumento=next(iter({**nuovi, **pacchetti})))):
+        return 0
+    errori = 0
+    for tool in sorted(nuovi):
+        try:
+            info = download.install(tool)
+            print(f"  {tool:<16} " + tr("aggiornato a {versione} (impronta controllata)", versione=info['versione']))
+        except download.DownloadError as exc:
+            errori += 1
+            print(f"  {tool:<16} " + tr("errore: {errore}", errore=exc))
+    passi = [p for p in (passo_aggiornamento(t) for t in sorted(pacchetti)) if p]
+    for tool, outcome in execute(passi, assume_yes=True).items():
+        errori += outcome.startswith("errore")
+        print(f"  {tool:<16} {esito(outcome)}")
+    return 1 if errori else 0
+
+
+def righe_versioni_nuove(rete: bool) -> list[str]:
+    """Per tcv dottore e tcv setup: una riga per strumento installato con pip o npm che ha una versione nuova, con
+    il comando che lo aggiorna. Senza `rete` solo cio' che e' gia' in cache; mai un errore."""
+    from tcv import aggiornamenti
+    try:
+        voci = aggiornamenti.per_strumento(aggiornamenti.da_aggiornare(rete=rete))
+    except Exception:  # un controllo in piu': non deve mai fermare niente
+        return []
+    return [f"{tool:<16} " + ", ".join(f"{v.pacchetto} {v.installata} -> {v.ultima}" for v in elenco)
+            + f" ({elenco[0].comando})" for tool, elenco in sorted(voci.items())]
+
+
+def comando(args, only: list[str] | None) -> int:
+    """tcv setup."""
+    if getattr(args, "aggiorna", False):
+        return _aggiorna(args, only)
+    steps = plan(only)
+    if not steps:
+        print(tr("Tutti gli strumenti applicabili a questo sistema sono gia' installati."))
+        _stampa_versioni_nuove()
+        return 0
+    auto = [s for s in steps if s.automatic]
+    manual = [s for s in steps if not s.automatic]
+    print(tr("Sistema: {sistema} - strumenti mancanti: {n}\n", sistema=current_os(), n=len(steps)))
+    for s in auto:
+        print(f"  {s.tool:<14} {s.manager}: {s.package}")
+    for s in manual:
+        print(f"  {s.tool:<14} " + tr("manuale: {come}", come=s.manual_hint))
+    _stampa_versioni_nuove()
+    if not auto:
+        return 0
+    print()
+    results = execute(steps, assume_yes=args.yes, dry_run=args.dry_run)
+    print(tr("\nEsito:"))
+    for tool, outcome in results.items():
+        print(f"  {tool:<14} {esito(outcome)}")
+    if any(o == "installato" for o in results.values()):
+        print(tr("\nSe un programma risulta ancora mancante, chiudere e riaprire il terminale "
+                 "(il PATH si aggiorna solo nelle nuove finestre), poi: tcv tools"))
+    return 1 if any(o.startswith("errore") for o in results.values()) else 0
+
+
+def _stampa_versioni_nuove() -> None:
+    righe = righe_versioni_nuove(rete=True)
+    if righe:
+        print(tr("\nVersioni nuove:"))
+        for r in righe:
+            print("  " + r)

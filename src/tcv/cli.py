@@ -871,6 +871,9 @@ def cmd_dottore(args) -> int:
         problemi += 1
         print(tr("  ATTENZIONE: {elenco} non sono piu' quelli scaricati: tcv setup --aggiorna li riscarica",
                  elenco=", ".join(alterati)))
+    from tcv.setup import righe_versioni_nuove
+    for riga in righe_versioni_nuove(rete=args.rete):  # pip e npm: senza --rete quelle gia' viste (cache di un giorno)
+        print("  " + riga)
     if args.rete:
         try:
             nuovi = download.aggiornamenti()
@@ -878,7 +881,7 @@ def cmd_dottore(args) -> int:
             nuovi = {}
             print(tr("  aggiornamenti    non controllati ({errore})", errore=exc))
         for tool, (ora, ultima) in sorted(nuovi.items()):
-            print(f"  {tool:<16} {ora} -> {ultima} (tcv setup --aggiorna)")
+            print(f"  {tool:<16} {ora} -> {ultima} (tcv setup --aggiorna --only {tool})")
         from tcv.runner import run
         res = run(["git", "ls-remote", "--tags", "https://github.com/Z0CC0/THE-CODE-VERIFIER.git"], timeout=60,
                   env={"GIT_TERMINAL_PROMPT": "0"})
@@ -892,53 +895,8 @@ def cmd_dottore(args) -> int:
 
 
 def cmd_setup(args) -> int:
-    from tcv.setup import esito as setup_esito
-    from tcv.setup import execute, plan
-
-    if getattr(args, "aggiorna", False):
-        from tcv import download
-        from tcv.setup import _ask as _chiedi
-        nuovi = download.aggiornamenti()
-        if not nuovi:
-            print(tr("Gli strumenti scaricati da TCV sono all'ultima versione."))
-            return 0
-        for tool, (ora, ultima) in sorted(nuovi.items()):
-            perche = f"{ora} -> {ultima}" if ora != ultima else tr("{ora} (si riscarica per registrare l'impronta)",
-                                                                    ora=ora)
-            if args.dry_run:
-                print(f"  {tool:<14} {perche}")
-                continue
-            if not args.yes and not _chiedi(tr("Aggiornare {strumento}: {perche}?", strumento=tool, perche=perche)):
-                continue
-            try:
-                info = download.install(tool)
-                print(f"  {tool:<14} " + tr("aggiornato a {versione} (impronta controllata)", versione=info['versione']))
-            except download.DownloadError as exc:
-                print(f"  {tool:<14} " + tr("errore: {errore}", errore=exc))
-        return 0
-
-    steps = plan(_split(args.only))
-    if not steps:
-        print(tr("Tutti gli strumenti applicabili a questo sistema sono gia' installati."))
-        return 0
-    auto = [s for s in steps if s.automatic]
-    manual = [s for s in steps if not s.automatic]
-    print(tr("Sistema: {sistema} - strumenti mancanti: {n}\n", sistema=current_os(), n=len(steps)))
-    for s in auto:
-        print(f"  {s.tool:<14} {s.manager}: {s.package}")
-    for s in manual:
-        print(f"  {s.tool:<14} " + tr("manuale: {come}", come=s.manual_hint))
-    if not auto:
-        return 0
-    print()
-    results = execute(steps, assume_yes=args.yes, dry_run=args.dry_run)
-    print(tr("\nEsito:"))
-    for tool, outcome in results.items():
-        print(f"  {tool:<14} {setup_esito(outcome)}")
-    if any(o == "installato" for o in results.values()):
-        print(tr("\nSe un programma risulta ancora mancante, chiudere e riaprire il terminale "
-                 "(il PATH si aggiorna solo nelle nuove finestre), poi: tcv tools"))
-    return 1 if any(o.startswith("errore") for o in results.values()) else 0
+    from tcv.setup import comando
+    return comando(args, _split(args.only))
 
 
 def cmd_dashboard(args) -> int:
@@ -1309,7 +1267,7 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--yes", action="store_true", help=tr("installa senza chiedere conferma"))
     st.add_argument("--dry-run", action="store_true", help=tr("mostra i comandi senza eseguirli"))
     st.add_argument("--aggiorna", action="store_true",
-                    help=tr("aggiorna gli strumenti scaricati da TCV che hanno una versione nuova"))
+                    help=tr("aggiorna gli strumenti di TCV che hanno una versione nuova (scaricati, pip e npm)"))
     st.set_defaults(func=cmd_setup)
 
     at = sub.add_parser("attestato", help=tr("attestato di verifica da stampare (dall'ultima verifica)"))

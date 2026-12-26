@@ -2,8 +2,8 @@
 
 Two ways in, one code:
 - the classic subcommands for people and CI: `tcv scan`, `tcv tools`, `tcv report`...
-- the command system for an AI (see AGENTS.md): `tcv stato`, `tcv commands`,
-  `tcv describe <comando>`, `tcv <area.azione> nome=valore`, `tcv run <file>`...
+- the command system for an AI (see AGENTS.md): `tcv status`, `tcv commands`,
+  `tcv describe <command>`, `tcv <area.action> name=value`, `tcv run <file>`...
 """
 
 from __future__ import annotations
@@ -382,12 +382,12 @@ def _strumenti_scan(args, result, richiesti: list[str]) -> int:
 
 def _dinamica(args, cid: str, params: dict) -> int:
     """tcv dast / tcv fuzz: lo stesso comando del registro, poi i risultati nel terminale."""
-    from tcv.comandi import ErroreComando, ErroreDati, carica, commit, esegui
+    from tcv.comandi import CommandError, ErroreDati, carica, commit, esegui
 
     try:
         ctx = carica(Path(args.progetto))
         res = esegui(ctx, cid, params)
-    except (ErroreComando, ErroreDati) as exc:
+    except (CommandError, ErroreDati) as exc:
         print(tr("errore: {errore}", errore=str(exc).split(': ', 1)[-1] if str(exc).startswith(cid) else exc),
               file=sys.stderr)
         return EXIT_USAGE
@@ -590,7 +590,7 @@ def _esito_verifica(result) -> int:
 
 def cmd_fix_ai(args, root: Path) -> int:
     """`tcv fix --ai`: stima, conferma, correzioni di Claude provate nella copia, diff, conferma, applica."""
-    from tcv.comandi import ErroreComando, carica, commit, esegui
+    from tcv.comandi import CommandError, carica, commit, esegui
     from tcv.setup import _ask
 
     params: dict = {"limite": args.limit, "collaudi": args.collaudi, "non_fidato": args.untrusted}
@@ -617,7 +617,7 @@ def cmd_fix_ai(args, root: Path) -> int:
             return EXIT_OK
         res = esegui(ctx, "correzioni.proponi_ai", params)
         commit(ctx)
-    except ErroreComando as exc:
+    except CommandError as exc:
         print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     for v in res["data"]["proposte"]:
@@ -1053,13 +1053,13 @@ def cmd_dashboard(args) -> int:
 def _registry_command(command: str, params: dict, data: Path) -> int:
     """Run one command of the registry and commit it: the classic subcommands
     that change data go through the same code as the AI commands."""
-    from tcv.comandi import ErroreComando, carica, commit, esegui
+    from tcv.comandi import CommandError, carica, commit, esegui
 
     try:
         ctx = carica(data)
         res = esegui(ctx, command, params)
         commit(ctx)
-    except ErroreComando as exc:
+    except CommandError as exc:
         print(tr("errore: {errore}", errore=exc), file=sys.stderr)
         return EXIT_USAGE
     print(res["text"])
@@ -1127,7 +1127,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tcv",
         description=tr("THE CODE VERIFIER: analisi statica con filtro del rumore basato sul contesto. "
-                    "Per un'AI: tcv stato, tcv commands (vedi AGENTS.md)."),
+                    "Per un'AI: tcv status, tcv commands (vedi AGENTS.md)."),
         epilog=tr("AGENTS.md, il manuale di tutti i comandi: {file}", file=libro) if libro else None,
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")

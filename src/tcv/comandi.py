@@ -49,7 +49,7 @@ TIPI_BASE = ("string", "integer", "number", "boolean", "object", "list")
 RIFERIMENTI = {"risultato": "risultati", "verdetto": "verdetti", "scansione": "scansioni",
                "strumento": "strumenti", "progetto": "progetti", "regola": "regole"}
 AREE = ("risultati", "verdetti", "scansioni", "strumenti", "progetti", "regole")
-NON_COMANDI = [
+NOT_COMMANDS = [
     (N_("installare gli strumenti di sistema"), N_("tcv setup installa quelli che servono ai progetti seguiti (pip, npm, "
                                                  "winget, brew o scaricati da GitHub): dice quanto pesano e chiede una "
                                                  "volta sola")),
@@ -59,12 +59,17 @@ NON_COMANDI = [
 ]
 
 
-class ErroreComando(Exception):
+class CommandError(Exception):
     """Errore di chi chiama (parametro sbagliato, riferimento non trovato...)."""
 
     def __init__(self, messaggio: str, parametro: str | None = None):
         super().__init__(messaggio)
         self.parametro = parametro
+
+
+# I nomi della guida v7 restano per chi li importa ancora (collaudi, script).
+ErroreComando = CommandError
+NON_COMANDI = NOT_COMMANDS
 
 
 # ------------------------------------------------------------------- testi
@@ -483,7 +488,7 @@ def _converti(cid: str, nome: str, spec: dict, valore, da_terminale: bool):
     tipo = spec["type"]
 
     def errore():
-        return ErroreComando(f"{cid}: {nome}: given {_json(valore)}, accepted: {tipo}", nome)
+        return CommandError(f"{cid}: {nome}: given {_json(valore)}, accepted: {tipo}", nome)
 
     if da_terminale and tipo == "object" and isinstance(valore, dict):
         return valore  # costruito con nome.chiave=valore
@@ -541,16 +546,16 @@ def controlla(cid: str, params: dict, da_terminale: bool | set = False) -> dict:
     """
     cmd = REGISTRO.get(ALIAS.get(cid, cid))
     if cmd is None:
-        raise ErroreComando(f'{cid}: unknown command; see "commands"')
+        raise CommandError(f'{cid}: unknown command; see "commands"')
     cid = cmd.id
     term = (lambda n: n in da_terminale) if isinstance(da_terminale, set) else (lambda n: bool(da_terminale))
     for nome in params:
         if nome not in cmd.params:
-            raise ErroreComando(f"{cid}: {nome}: unknown parameter; accepted: {elenco(cmd.params)}", nome)
+            raise CommandError(f"{cid}: {nome}: unknown parameter; accepted: {elenco(cmd.params)}", nome)
     presenti = {n: v for n, v in params.items() if not (v is None and not term(n))}  # null = mancante
     for nome, spec in cmd.params.items():
         if spec.get("required") and nome not in presenti:
-            raise ErroreComando(f"{cid}: {nome}: given nothing, accepted: {_va_bene(spec)}", nome)
+            raise CommandError(f"{cid}: {nome}: given nothing, accepted: {_va_bene(spec)}", nome)
     valori = {}
     for nome, spec in cmd.params.items():
         if nome in presenti:
@@ -562,7 +567,7 @@ def controlla(cid: str, params: dict, da_terminale: bool | set = False) -> dict:
                     valori[nome] = v
                     break
             else:
-                raise ErroreComando(f"{cid}: {nome}: given {_json(presenti[nome])}, accepted: {elenco(spec['values'])}",
+                raise CommandError(f"{cid}: {nome}: given {_json(presenti[nome])}, accepted: {elenco(spec['values'])}",
                                     nome)
     return valori
 
@@ -586,9 +591,9 @@ def risolvi(ctx: Contesto, cid: str, nome: str, tipo: str, valore: str) -> dict:
     if len(trovate) == 1:
         return trovate[0]
     if len(trovate) > 1:
-        raise ErroreComando(f"{cid}: {nome}: given {_json(valore)}, matches {len(trovate)}: "
+        raise CommandError(f"{cid}: {nome}: given {_json(valore)}, matches {len(trovate)}: "
                             f"{_corti(trovate)}; use the id", nome)
-    raise ErroreComando(f"{cid}: {nome}: given {_json(valore)}, accepted: one of these: {_corti(cose)}", nome)
+    raise CommandError(f"{cid}: {nome}: given {_json(valore)}, accepted: one of these: {_corti(cose)}", nome)
 
 
 def esegui(ctx: Contesto, cid: str, params: dict, da_terminale: bool | set = False) -> dict:
@@ -803,7 +808,7 @@ def _progetti_leggi(ctx, p):
 def _controlla_progetti(ctx, cid):
     from tcv import progetti
     if str(progetti.file_elenco()) in ctx.saltati:
-        raise ErroreComando(f"{cid}: {progetti.file_elenco().name}: written by a newer version; left untouched")
+        raise CommandError(f"{cid}: {progetti.file_elenco().name}: written by a newer version; left untouched")
 
 
 def _progetti_aggiungi(ctx, p):
@@ -813,11 +818,11 @@ def _progetti_aggiungi(ctx, p):
     try:
         nuovo = progetti.nuovo(p["sorgente"], p.get("nome"), bool(p.get("non_fidato")), bool(p.get("report_dentro")))
     except ValueError:
-        raise ErroreComando(tr("progetti.aggiungi: sorgente: given {sorgente}, accepted: una cartella che esiste o "
+        raise CommandError(tr("progetti.aggiungi: sorgente: given {sorgente}, accepted: una cartella che esiste o "
                                "github:proprietario/nome",
                                sorgente=_json(p['sorgente'])), "sorgente") from None
     if any(x["id"] == nuovo["id"] for x in ctx.stato["progetti"]):
-        raise ErroreComando(tr("progetti.aggiungi: sorgente: given {sorgente}, accepted: un progetto non ancora nell'elenco",
+        raise CommandError(tr("progetti.aggiungi: sorgente: given {sorgente}, accepted: un progetto non ancora nell'elenco",
                                sorgente=_json(p['sorgente'])), "sorgente")
     ctx.stato["progetti"].append(nuovo)
     ctx.ultimo = nuovo["id"]
@@ -965,7 +970,7 @@ def _dipendenze_controlla(ctx, p):
     try:
         r = controllo.controlla(p["pacchetto"])
     except controllo.PacchettoNonValido as e:
-        raise ErroreComando(tr("dipendenze.controlla: pacchetto: given {pacchetto}, expected ecosistema:nome@versione (es. "
+        raise CommandError(tr("dipendenze.controlla: pacchetto: given {pacchetto}, expected ecosistema:nome@versione (es. "
                                "npm:lodash@4.17.21): {e}",
                                pacchetto=_json(p['pacchetto']), e=e), "pacchetto") from None
     return {"text": controllo.testo(r), "data": r}
@@ -1041,14 +1046,14 @@ def _risultati_chiedi(ctx, p):
     try:  # chi ha scelto il modello sul PC non vuole che i dati escano: le domande sanno farle solo con Claude
         locale = autoreview.fornitore_locale(ctx.dati) is not None
     except autoreview.ErroreRevisione as exc:
-        raise ErroreComando(tr("risultati.chiedi: {exc}", exc=exc)) from None
+        raise CommandError(tr("risultati.chiedi: {exc}", exc=exc)) from None
     if locale:
-        raise ErroreComando(tr("risultati.chiedi: con [ai] fornitore = \"locale\" (o TCV_AI_FORNITORE=locale) le domande "
+        raise CommandError(tr("risultati.chiedi: con [ai] fornitore = \"locale\" (o TCV_AI_FORNITORE=locale) le domande "
                                "non si fanno: usano gli strumenti di Claude e manderebbero i dati ad Anthropic"))
     try:
         r = chiedi.chiedi(chiedi.Dati(ctx), p["domanda"], modello, sforzo, client=_CLIENT_AI)
     except chiedi.ErroreDomanda as exc:
-        raise ErroreComando(tr("risultati.chiedi: {exc}", exc=exc)) from None
+        raise CommandError(tr("risultati.chiedi: {exc}", exc=exc)) from None
     costo = r.uso.costo(modello)
     coda = (tr("(Claude {modello}: richieste={giri} strumenti={strumenti} {token_testo} costo={costo})",
                modello=modello, giri=r.giri, strumenti=len(r.strumenti), token_testo=r.uso.token_testo(), costo=autoreview.dollari(costo)))
@@ -1066,7 +1071,7 @@ def _risultati_esporta(ctx, p):
     except ValueError:
         formati = None
     if formati is None or "sbom" in formati:
-        raise ErroreComando(tr("risultati.esporta: formati: given {v}, accepted: {ammessi}",
+        raise CommandError(tr("risultati.esporta: formati: given {v}, accepted: {ammessi}",
                                v=_json(p.get('formati')), ammessi=elenco(ammessi)), "formati")
     if ctx.report is None:
         return {"text": tr("esportato niente: nessuna scansione (prima «scansioni.esegui»)"),
@@ -1101,7 +1106,7 @@ def _scansioni_esegui(ctx, p):
     try:
         formati = _formats(",".join(["json", p.get("formati") or "html"]), ["json"])
     except ValueError:
-        raise ErroreComando(tr("scansioni.esegui: formati: given {v}, accepted: {formats}",
+        raise CommandError(tr("scansioni.esegui: formati: given {v}, accepted: {formats}",
                                v=_json(p.get('formati')), formats=elenco(FORMATS)), "formati") from None
     formati = list(dict.fromkeys(formati))
     nomi = [t.name for t in all_tools()]
@@ -1109,7 +1114,7 @@ def _scansioni_esegui(ctx, p):
     for chiave in ("strumenti", "salta"):
         sconosciuti = [n for n in split(p.get(chiave)) or [] if n not in nomi]
         if sconosciuti:
-            raise ErroreComando(tr("scansioni.esegui: {chiave}: given {p}, accepted: {nomi}",
+            raise CommandError(tr("scansioni.esegui: {chiave}: given {p}, accepted: {nomi}",
                                    chiave=chiave, p=_json(p[chiave]), nomi=elenco(nomi)),
                                 chiave)
     base = ctx.dati / REPORT_DIR / "report.json" if p.get("confronta") and ctx.report is not None else None
@@ -1121,14 +1126,14 @@ def _scansioni_esegui(ctx, p):
                       immagini=[x.strip() for x in (p.get("immagini") or "").split(",") if x.strip()] or None)
     except ValueError as exc:
         if "--immagini" in str(exc):
-            raise ErroreComando(tr("scansioni.esegui: immagini: given {immagini}, accepted: nomi di immagini Docker separati da "
+            raise CommandError(tr("scansioni.esegui: immagini: given {immagini}, accepted: nomi di immagini Docker separati da "
                                    "virgola, es. mia-app:latest",
                                    immagini=_json(p['immagini'])), "immagini") from None
         if p.get("cambiati") or p.get("in_stage"):
             chi = "cambiati" if p.get("cambiati") else "in_stage"
-            raise ErroreComando(tr("scansioni.esegui: {chi}: given {p}, accepted: {exc}",
+            raise CommandError(tr("scansioni.esegui: {chi}: given {p}, accepted: {exc}",
                                    chi=chi, p=_json(p[chi]), exc=exc), chi) from None
-        raise ErroreComando(tr("scansioni.esegui: --data: given {dati}, accepted: un progetto con un .tcv.toml valido ({exc})",
+        raise CommandError(tr("scansioni.esegui: --data: given {dati}, accepted: un progetto con un .tcv.toml valido ({exc})",
                                dati=_json(str(ctx.dati)), exc=exc), "--data") from None
     voce = entry_for(result, __version__)
     voce = {"id": _id_scansione(voce), "nome": voce["date"], **voce}
@@ -1249,11 +1254,11 @@ def _scansioni_dast(ctx, p):
     try:
         indirizzo = dinamica.controlla_indirizzo(p["indirizzo"])
     except dinamica.ErroreDinamica:
-        raise ErroreComando(tr("scansioni.dast: indirizzo: given {indirizzo}, accepted: un indirizzo http:// o https:// completo",
+        raise CommandError(tr("scansioni.dast: indirizzo: given {indirizzo}, accepted: un indirizzo http:// o https:// completo",
                                indirizzo=_json(p['indirizzo'])), "indirizzo") from None
     minuti = p.get("minuti", 1)
     if not 1 <= minuti <= 60:
-        raise ErroreComando(tr("scansioni.dast: minuti: given {minuti}, accepted: da 1 a 60", minuti=minuti), "minuti")
+        raise CommandError(tr("scansioni.dast: minuti: given {minuti}, accepted: da 1 a 60", minuti=minuti), "minuti")
     if p.get("mostra"):
         cmd = dinamica.comando_zap("docker", indirizzo, Path("<cartella provvisoria>"), minuti)
         return {"text": tr("mostrato comando {comando}: niente lanciato",
@@ -1261,7 +1266,7 @@ def _scansioni_dast(ctx, p):
     try:
         run_, findings = dinamica.zap(indirizzo, minuti)
     except dinamica.ErroreDinamica as exc:
-        raise ErroreComando(tr("scansioni.dast: {exc}", exc=exc)) from None
+        raise CommandError(tr("scansioni.dast: {exc}", exc=exc)) from None
     return _dinamica_nel_report(ctx, "scansioni.dast", run_, findings, None, tr("eseguita scansione dinamica {indirizzo}",
                                                                                 indirizzo=indirizzo))
 
@@ -1273,14 +1278,14 @@ def _scansioni_fuzz(ctx, p):
     secondi, ingresso = p.get("secondi", 60), p.get("ingresso", "testo")
     attese = [x.strip() for x in (p.get("eccezioni_attese") or "ValueError").split(",") if x.strip()]
     if not dinamica._BERSAGLIO.fullmatch(p["funzione"]):
-        raise ErroreComando(tr("scansioni.fuzz: funzione: given {funzione}, accepted: modulo:funzione, es. mioprogetto.lettore:leggi",
+        raise CommandError(tr("scansioni.fuzz: funzione: given {funzione}, accepted: modulo:funzione, es. mioprogetto.lettore:leggi",
                                funzione=_json(p['funzione'])), "funzione")
     if not 1 <= secondi <= dinamica.SECONDI_MAX:
-        raise ErroreComando(tr("scansioni.fuzz: secondi: given {secondi}, accepted: da 1 a {secondi_max}",
+        raise CommandError(tr("scansioni.fuzz: secondi: given {secondi}, accepted: da 1 a {secondi_max}",
                                secondi=secondi, secondi_max=dinamica.SECONDI_MAX),
                             "secondi")
     if not attese or any(not dinamica._ECCEZIONE.fullmatch(n) for n in attese):
-        raise ErroreComando(tr("scansioni.fuzz: eccezioni_attese: given {v}, accepted: nomi di eccezioni separati da virgola, es. "
+        raise CommandError(tr("scansioni.fuzz: eccezioni_attese: given {v}, accepted: nomi di eccezioni separati da virgola, es. "
                                "ValueError,json.JSONDecodeError",
                                v=_json(p.get('eccezioni_attese'))),
                             "eccezioni_attese")
@@ -1293,7 +1298,7 @@ def _scansioni_fuzz(ctx, p):
     try:
         run_, findings, caso = dinamica.fuzz(ctx.dati, p["funzione"], secondi, ingresso, attese)
     except dinamica.ErroreDinamica as exc:
-        raise ErroreComando(tr("scansioni.fuzz: {exc}", exc=exc)) from None
+        raise CommandError(tr("scansioni.fuzz: {exc}", exc=exc)) from None
     return _dinamica_nel_report(ctx, "scansioni.fuzz", run_, findings, caso,
                                 tr("eseguito fuzzing {funzione} secondi={secondi}",
                                    funzione=p['funzione'], secondi=secondi))
@@ -1304,15 +1309,15 @@ def _scansioni_api(ctx, p):
 
     esempi, minuti = p.get("esempi", 50), p.get("minuti", 5)
     if not 1 <= esempi <= dinamica.ESEMPI_MAX:
-        raise ErroreComando(tr("scansioni.api: esempi: given {esempi}, accepted: da 1 a {esempi_max}",
+        raise CommandError(tr("scansioni.api: esempi: given {esempi}, accepted: da 1 a {esempi_max}",
                                esempi=esempi, esempi_max=dinamica.ESEMPI_MAX), "esempi")
     if not 1 <= minuti <= 60:
-        raise ErroreComando(tr("scansioni.api: minuti: given {minuti}, accepted: da 1 a 60", minuti=minuti), "minuti")
+        raise CommandError(tr("scansioni.api: minuti: given {minuti}, accepted: da 1 a 60", minuti=minuti), "minuti")
     if p.get("indirizzo"):
         try:
             dinamica.controlla_indirizzo(p["indirizzo"])
         except dinamica.ErroreDinamica:
-            raise ErroreComando(tr("scansioni.api: indirizzo: given {indirizzo}, accepted: un indirizzo http:// o https:// completo",
+            raise CommandError(tr("scansioni.api: indirizzo: given {indirizzo}, accepted: un indirizzo http:// o https:// completo",
                                    indirizzo=_json(p['indirizzo'])), "indirizzo") from None
     try:
         schema = dinamica.controlla_api(p["schema"], p.get("indirizzo"), esempi, minuti, bool(p.get("remoto")),
@@ -1320,7 +1325,7 @@ def _scansioni_api(ctx, p):
     except dinamica.ErroreDinamica as exc:
         parametro = ("remoto" if "remoto" in str(exc) else "indirizzo" if "serve l'indirizzo" in str(exc)
                      else "schema")
-        raise ErroreComando(tr("scansioni.api: {parametro}: given {parametro2}, accepted: {exc}",
+        raise CommandError(tr("scansioni.api: {parametro}: given {parametro2}, accepted: {exc}",
                                parametro=parametro, parametro2=_json(p.get(parametro)), exc=exc),
                             parametro) from None
     if p.get("mostra"):
@@ -1332,7 +1337,7 @@ def _scansioni_api(ctx, p):
         run_, findings = dinamica.api(ctx.dati, p["schema"], p.get("indirizzo"), esempi, minuti,
                                       bool(p.get("remoto")), solo_lettura=bool(p.get("solo_lettura")))
     except dinamica.ErroreDinamica as exc:
-        raise ErroreComando(tr("scansioni.api: {exc}", exc=exc)) from None
+        raise CommandError(tr("scansioni.api: {exc}", exc=exc)) from None
     return _dinamica_nel_report(ctx, "scansioni.api", run_, findings, None,
                                 tr("eseguita prova delle API {v}", v=p.get('indirizzo') or p['schema']))
 
@@ -1372,7 +1377,7 @@ def _verdetti_leggi(ctx, p):
 
 def _controlla_verdetti(ctx, cid):
     if ".tcv-reviews.json" in ctx.saltati:
-        raise ErroreComando(f"{cid}: .tcv-reviews.json: written by a newer version; left untouched")
+        raise CommandError(f"{cid}: .tcv-reviews.json: written by a newer version; left untouched")
 
 
 def _salva_verdetto(ctx, v: dict, etichetta: str | None) -> tuple[dict, bool]:
@@ -1396,14 +1401,14 @@ def _verdetti_aggiungi(ctx, p):
     f = p["risultato"]
     motivo = p["motivo"].strip()
     if not motivo:
-        raise ErroreComando(tr("verdetti.aggiungi: motivo: given {motivo}, accepted: un motivo non vuoto",
+        raise CommandError(tr("verdetti.aggiungi: motivo: given {motivo}, accepted: un motivo non vuoto",
                                motivo=_json(p['motivo'])),
                             "motivo")
     scade = (p.get("scade") or "").strip() or None
     if scade is not None:
         from tcv.review import valida_scadenza
         if not valida_scadenza(scade):
-            raise ErroreComando(tr("verdetti.aggiungi: scade: given {scade}, accepted: una data AAAA-MM-GG o una versione del progetto "
+            raise CommandError(tr("verdetti.aggiungi: scade: given {scade}, accepted: una data AAAA-MM-GG o una versione del progetto "
                                    "(es. 2.0)",
                                    scade=_json(p['scade'])), "scade")
     voce, nuovo = _salva_verdetto(ctx, {"fingerprint": f["id"], "verdict": p["verdetto"], "reason": motivo,
@@ -1424,7 +1429,7 @@ def _verdetti_importa(ctx, p):
     try:
         verdicts = validate_verdicts(json.loads(path.read_text(encoding="utf-8-sig")))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
-        raise ErroreComando(tr("verdetti.importa: file: given {file}, accepted: un file JSON di verdetti (formato di review.md)",
+        raise CommandError(tr("verdetti.importa: file: given {file}, accepted: un file JSON di verdetti (formato di review.md)",
                                file=_json(p['file'])), "file") from None
     nomi = {f["id"]: f["nome"] for f in ctx.lista("risultati")}
     voci, nuovi = [], 0
@@ -1505,7 +1510,7 @@ def _fornitore_ai(ctx, cid: str, p, predefinito: str) -> tuple[str, object, bool
     try:
         loc = autoreview.fornitore_locale(ctx.dati, non_fidato)
     except autoreview.ErroreRevisione as exc:
-        raise ErroreComando(f"{cid}: {exc}") from None
+        raise CommandError(f"{cid}: {exc}") from None
     if loc is None:
         return p.get("modello") or predefinito, _CLIENT_AI, False
     if p.get("modello"):
@@ -1519,7 +1524,7 @@ def _ritira_lotto(ctx, giro: _GiroAI, pendente: dict, attendi: int) -> set[str]:
     try:
         come, esito, conteggi = autoreview.aspetta_batch(pendente, attendi, _CLIENT_AI)
     except autoreview.ErroreRevisione as exc:
-        raise ErroreComando(f"{giro.cid}: {exc}") from None
+        raise CommandError(f"{giro.cid}: {exc}") from None
     giro.batch = {"id": pendente["id"], "stato": come, "conteggi": conteggi}
     if come == "in_corso":
         fatte = sum(v for k, v in conteggi.items() if k != "processing")
@@ -1560,7 +1565,7 @@ def _manda_lotto(ctx, giro: _GiroAI, lotti, n_risultati: int, sforzo: str, atten
     try:
         nuovo = autoreview.invia_batch(lotti, giro.modello, sforzo, _CLIENT_AI)
     except autoreview.ErroreRevisione as exc:
-        raise ErroreComando(f"{giro.cid}: {exc}") from None
+        raise CommandError(f"{giro.cid}: {exc}") from None
     come, esito = "in_corso", None
     conteggi: dict = {}
     if attendi:
@@ -1627,7 +1632,7 @@ def _controlla_intervalli(cid: str, p, intervalli) -> None:
     """I parametri numerici dentro i loro limiti: (nome, minimo, massimo), nell'ordine."""
     for nome, lo, hi in intervalli:
         if nome in p and not lo <= p[nome] <= hi:
-            raise ErroreComando(tr("{cid}: {nome}: given {p}, accepted: da {lo} a {hi}",
+            raise CommandError(tr("{cid}: {nome}: given {p}, accepted: da {lo} a {hi}",
                                    cid=cid, nome=nome, p=p[nome], lo=lo, hi=hi), nome)
 
 
@@ -1649,7 +1654,7 @@ def _chiedi_verdetti(ctx, p, giro: _GiroAI, lotti, n_scelti: int, sforzo: str, b
             esito = autoreview.esegui(lotti, giro.modello, sforzo, p.get("paralleli", 1 if locale else 4),
                                       client=client)
         except autoreview.ErroreRevisione as exc:
-            raise ErroreComando(f"{giro.cid}: {exc}") from None
+            raise CommandError(f"{giro.cid}: {exc}") from None
         giro.aggiungi(ctx, esito, giro.modello, tr("giudicati"))
     elif not giro.parti:
         giro.parti.append(tr("inviato niente: nessun risultato da rivedere") + (tr(" tra i nuovi") if nuovi else ""))
@@ -1696,7 +1701,7 @@ def _strumenti_scarica(ctx, p):
     nomi = list(dict.fromkeys(x.strip().lower() for x in p["strumenti"].split(",") if x.strip()))
     ammessi = sorted(n for n in download.CATALOG if download.available(n))
     if not nomi or any(n not in ammessi for n in nomi):
-        raise ErroreComando(tr("strumenti.scarica: strumenti: given {strumenti}, accepted: {ammessi}",
+        raise CommandError(tr("strumenti.scarica: strumenti: given {strumenti}, accepted: {ammessi}",
                                strumenti=_json(p['strumenti']), ammessi=elenco(ammessi)),
                             "strumenti")
     pronti, errori = [], []
@@ -1739,7 +1744,7 @@ def _proposte(ctx, cid: str, p) -> tuple[list, list[str]]:
 
     regole = [x.strip() for x in (p.get("regole") or "").split(",") if x.strip()]
     if any(r not in REGOLE_CORREGGIBILI for r in regole):
-        raise ErroreComando(f"{cid}: regole: given {_json(p['regole'])}, accepted: {elenco(REGOLE_CORREGGIBILI)}", "regole")
+        raise CommandError(f"{cid}: regole: given {_json(p['regole'])}, accepted: {elenco(REGOLE_CORREGGIBILI)}", "regole")
     return correzioni.proponi(ctx.dati, getattr(ctx, "risolutori", None), set(regole) or None,
                               untrusted=bool(p.get("non_fidato")))
 
@@ -1761,7 +1766,7 @@ def _ci_installa(ctx, p):
     try:
         ci.controlla(ctx.dati, soglia)
     except FileExistsError as exc:
-        raise ErroreComando(f"ci.installa: {exc}") from None
+        raise CommandError(f"ci.installa: {exc}") from None
     ris = getattr(ctx, "risolutori", None) or correzioni.Risolutori(ctx.dati)
     sha = ris.sha_del_tag(ci.REPO, f"v{__version__}")
     runner = (p.get("runner") or "github").strip()
@@ -1769,7 +1774,7 @@ def _ci_installa(ctx, p):
         contenuto = ci.testo_riutilizzabile(sha, soglia, runner) if p.get("riutilizzabile") else \
             ci.testo(sha, soglia, runner)
     except ValueError as exc:
-        raise ErroreComando(tr("ci.installa: runner: given {runner}, accepted: github, self-hosted o etichette separate da virgola",
+        raise CommandError(tr("ci.installa: runner: given {runner}, accepted: github, self-hosted o etichette separate da virgola",
                                runner=_json(runner)), "runner") from exc
     ctx.file_nuovi.append(lambda c: [ci.scrivi(c.dati, contenuto)])
     nota = "" if sha else tr(" (tag v{version} non trovato con git: azione indicata per tag)", version=__version__)
@@ -1785,7 +1790,7 @@ def _ci_dependabot(ctx, p):
     from tcv.context import build_context
     path = ctx.dati / ci.DEPENDABOT
     if path.is_file() and ci.SEGNO_DEPENDABOT not in path.read_text(encoding="utf-8", errors="replace"):
-        raise ErroreComando(tr("ci.dependabot: {dependabot} esiste e non e' di THE CODE VERIFIER: non lo tocco",
+        raise CommandError(tr("ci.dependabot: {dependabot} esiste e non e' di THE CODE VERIFIER: non lo tocco",
                                dependabot=ci.DEPENDABOT))
     voci = ci.ecosistemi(build_context(ctx.dati).files)
     if not voci:
@@ -1835,7 +1840,7 @@ def _correzioni_scelte(proposte: list, scelte: str) -> tuple[list, list]:
     trovate = {c.id: c for c in proposte}
     mancanti = [i for i in ids if i not in trovate]
     if mancanti or not ids:
-        raise ErroreComando(tr("correzioni.applica: correzioni: given {scelte}, accepted: tutte, {trovate}",
+        raise CommandError(tr("correzioni.applica: correzioni: given {scelte}, accepted: tutte, {trovate}",
                                scelte=_json(scelte), trovate=elenco(trovate)), "correzioni")
     return [trovate[i] for i in ids], []
 
@@ -1889,7 +1894,7 @@ def _correzioni_proponi_ai(ctx, p):
     scelti = correzioni_ai.da_correggere(risultati, ctx.lista("verdetti"), p.get("limite", correzioni_ai.LIMITE),
                                          p.get("percorso"), p.get("strumento"), ids)
     if ids and not scelti:
-        raise ErroreComando(tr("correzioni.proponi_ai: risultati: given {risultati}, accepted: id di risultati attivi con file e "
+        raise CommandError(tr("correzioni.proponi_ai: risultati: given {risultati}, accepted: id di risultati attivi con file e "
                                "riga, non segreti ne' dipendenze (risultati.list)",
                                risultati=_json(p['risultati'])),
                             "risultati")
@@ -1903,7 +1908,7 @@ def _correzioni_proponi_ai(ctx, p):
                                       untrusted=bool(p.get("non_fidato")), collaudi=bool(p.get("collaudi")),
                                       client=client, paralleli=1 if locale else 4, tentativi=tentativi)
     except correzioni_ai.ErroreCorrezione as exc:
-        raise ErroreComando(tr("correzioni.proponi_ai: {exc}", exc=exc)) from None
+        raise CommandError(tr("correzioni.proponi_ai: {exc}", exc=exc)) from None
     _salva_proposte_ai(ctx, esito, risultati)
     costo = esito.uso.costo(modello)
     return {"text": _testo_proposte_ai(esito, costo), "ids": [v["id"] for v in esito.proposte],
@@ -1915,7 +1920,7 @@ def _ids_da_correggere(p) -> list[str] | None:
     """risultati=<id>,<id>: gli id scelti (almeno 4 caratteri), None se non dati."""
     ids = [x.strip().lower() for x in (p.get("risultati") or "").split(",") if x.strip()] or None
     if ids and any(len(i) < 4 for i in ids):
-        raise ErroreComando(tr("correzioni.proponi_ai: risultati: given {risultati}, accepted: id dei "
+        raise CommandError(tr("correzioni.proponi_ai: risultati: given {risultati}, accepted: id dei "
                                "risultati (almeno 4 caratteri), separati da virgola",
                                risultati=_json(p["risultati"])), "risultati")
     return ids
@@ -2005,7 +2010,7 @@ def _proposte_ai_scelte(proposte: list[dict], scelte: str) -> list[dict]:
     ids = [x.strip() for x in scelte.split(",") if x.strip()]
     trovate = {v["id"]: v for v in proposte}
     if not ids or any(i not in trovate for i in ids):
-        raise ErroreComando(tr("correzioni.applica_ai: correzioni: given {scelte}, accepted: tutte, {v}",
+        raise CommandError(tr("correzioni.applica_ai: correzioni: given {scelte}, accepted: tutte, {v}",
                                scelte=_json(scelte), v=elenco(trovate) if trovate else tr('nessuna proposta (prima correzioni.proponi_ai)')),
                             "correzioni")
     return [trovate[i] for i in ids]
@@ -2030,7 +2035,7 @@ def _impostazioni_leggi(ctx, p):
 
 def _controlla_toml(ctx, cid):
     if ".tcv.toml" in ctx.rotti:
-        raise ErroreComando(tr("{cid}: .tcv.toml: non si legge ({tcv_toml}); va corretto a mano",
+        raise CommandError(tr("{cid}: .tcv.toml: non si legge ({tcv_toml}); va corretto a mano",
                                cid=cid, tcv_toml=ctx.rotti['.tcv.toml']))
 
 
@@ -2038,7 +2043,7 @@ def _rileggi_toml(ctx, cid: str, testo: str) -> None:
     try:
         nuove = _impostazioni(ctx, testo)
     except ValueError as exc:
-        raise ErroreComando(tr("{cid}: .tcv.toml non valido dopo la modifica: {exc}", cid=cid, exc=exc)) from None
+        raise CommandError(tr("{cid}: .tcv.toml non valido dopo la modifica: {exc}", cid=cid, exc=exc)) from None
     for chiave in ("hook", "claude_hook"):  # non vengono da .tcv.toml: resta lo stato in memoria, anche da scrivere
         if chiave in ctx.stato.get("impostazioni", {}):
             nuove[chiave] = ctx.stato["impostazioni"][chiave]
@@ -2050,7 +2055,7 @@ def _impostazioni_crea(ctx, p):
     from tcv.config import TEMPLATE
 
     if ctx.stato["toml"] and not p.get("sovrascrivi"):
-        raise ErroreComando(tr("settings.crea: sovrascrivi: given nothing, accepted: true (.tcv.toml esiste già)"),
+        raise CommandError(tr("settings.crea: sovrascrivi: given nothing, accepted: true (.tcv.toml esiste già)"),
                             "sovrascrivi")
     _rileggi_toml(ctx, "settings.crea", TEMPLATE)
     ctx.rotti.pop(".tcv.toml", None)
@@ -2069,24 +2074,24 @@ def _impostazioni_cambia(ctx, p):
     for nome, valore in p.items():
         sez, chiave, spec = IMPOSTAZIONI[nome]
         if spec["type"] == "list" and not all(isinstance(v, str) for v in valore):
-            raise ErroreComando(tr("settings.cambia: {nome}: given {valore}, accepted: una lista di testi",
+            raise CommandError(tr("settings.cambia: {nome}: given {valore}, accepted: una lista di testi",
                                    nome=nome, valore=_json(valore)),
                                 nome)
         if nome == "disattiva":
             sconosciuti = [v for v in valore if v.lower() not in nomi_strumenti]
             if sconosciuti:
-                raise ErroreComando(f"settings.cambia: disattiva: given {_json(valore)}, accepted: "
+                raise CommandError(f"settings.cambia: disattiva: given {_json(valore)}, accepted: "
                                     f"{elenco(nomi_strumenti)}", nome)
             valore = [v.lower() for v in valore]
         if nome == "timeout" and not 10 <= valore <= 86400:
-            raise ErroreComando(tr("settings.cambia: timeout: given {valore}, accepted: da 10 a 86400",
+            raise CommandError(tr("settings.cambia: timeout: given {valore}, accepted: da 10 a 86400",
                                    valore=valore), nome)
         if nome == "soglia_complessita" and not 1 <= valore <= 1000:
-            raise ErroreComando(tr("settings.cambia: soglia_complessita: given {valore}, accepted: da 1 a 1000",
+            raise CommandError(tr("settings.cambia: soglia_complessita: given {valore}, accepted: da 1 a 1000",
                                    valore=valore),
                                 nome)
         if nome == "todo_giorni" and not 1 <= valore <= 36500:
-            raise ErroreComando(tr("settings.cambia: todo_giorni: given {valore}, accepted: da 1 a 36500",
+            raise CommandError(tr("settings.cambia: todo_giorni: given {valore}, accepted: da 1 a 36500",
                                    valore=valore), nome)
         testo = unset_value(testo, sez, chiave) if nome == "soglia" and valore == "none" \
             else set_value(testo, sez, chiave, valore)
@@ -2108,7 +2113,7 @@ def _soppressioni_aggiungi(ctx, p):
     _controlla_toml(ctx, "soppressioni.aggiungi")
     for nome in ("regola", "motivo"):
         if not p[nome].strip():
-            raise ErroreComando(tr("soppressioni.aggiungi: {nome}: given {p}, accepted: un testo non vuoto",
+            raise CommandError(tr("soppressioni.aggiungi: {nome}: given {p}, accepted: un testo non vuoto",
                                    nome=nome, p=_json(p[nome])),
                                 nome)
     testo = append_table(ctx.stato["toml"] or TEMPLATE, "suppress",
@@ -2130,7 +2135,7 @@ def _soppressioni_elimina(ctx, p):
     pos = p["posizione"]
     if not 0 <= pos < len(cose):
         va = f"0 to {len(cose) - 1}" if cose else "nothing"
-        raise ErroreComando(tr("soppressioni.elimina: posizione: given {pos}, accepted: {va}",
+        raise CommandError(tr("soppressioni.elimina: posizione: given {pos}, accepted: {va}",
                                pos=pos, va=va), "posizione")
     regola = cose[pos]["regola"]
     _rileggi_toml(ctx, "soppressioni.elimina", remove_table(ctx.stato["toml"], "suppress", pos))
@@ -2143,14 +2148,14 @@ def _hook_installa(ctx, p):
 
     h = ctx.stato["impostazioni"]["hook"]
     if not h["git"]:
-        raise ErroreComando(tr("settings.installa_hook: --data: given {dati}, accepted: un repository Git",
+        raise CommandError(tr("settings.installa_hook: --data: given {dati}, accepted: un repository Git",
                                dati=_json(str(ctx.dati))), "--data")
     if h["altro_hook"] and not p.get("forza"):
-        raise ErroreComando(tr("settings.installa_hook: forza: given nothing, accepted: true (esiste già un hook "
+        raise CommandError(tr("settings.installa_hook: forza: given nothing, accepted: true (esiste già un hook "
                                "pre-commit non creato da THE CODE VERIFIER)"), "forza")
     errore = prova_avvio(ctx.dati)  # l'hook userebbe questo Python: se TCV non parte, ogni commit sarebbe bloccato
     if errore:
-        raise ErroreComando(tr("settings.installa_hook: python: given {python}, accepted: un Python che avvia TCV "
+        raise CommandError(tr("settings.installa_hook: python: given {python}, accepted: un Python che avvia TCV "
                                "(python -P -m tcv --version: {errore})", python=_json(sys.executable),
                                errore=errore), "python")
     soglia = p.get("soglia", "high")
@@ -2201,7 +2206,7 @@ def _impostazioni_di_claude(cid: str, ambito: str, path: Path, secondi: int | No
         if secondi is not None:
             claude_hook.con_hook(dati, secondi)
     except ValueError as exc:
-        raise ErroreComando(tr("{cid}: scope: given {ambito}, accepted: un ambito con un file di impostazioni di "
+        raise CommandError(tr("{cid}: scope: given {ambito}, accepted: un ambito con un file di impostazioni di "
                                "Claude Code leggibile ({file}: {errore}; va corretto a mano)", cid=cid,
                                ambito=_json(ambito), file=path, errore=exc), "scope") from None
     return dati
@@ -2213,7 +2218,7 @@ def _claude_hook_installa(ctx, p):
     ambito = p.get("scope", "project")
     secondi = p.get("seconds", claude_hook.SECONDI)
     if not 1 <= secondi <= 120:
-        raise ErroreComando(f"settings.install_claude_hook: seconds: given {_json(secondi)}, accepted: "
+        raise CommandError(f"settings.install_claude_hook: seconds: given {_json(secondi)}, accepted: "
                             + tr("un intero da 1 a 120"), "seconds")
     path = claude_hook.file_impostazioni(ambito, ctx.dati)
     _impostazioni_di_claude("settings.install_claude_hook", ambito, path, secondi)

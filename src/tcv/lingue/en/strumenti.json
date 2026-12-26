@@ -72,7 +72,7 @@
   "Interno: errori di logica Python (risultati scartati, float ==, modifiche durante i cicli)": "Built-in: Python logic errors (discarded results, float ==, changes while looping)",
   "Interno: espressioni regolari con tempo esponenziale (ripetizioni annidate), Python e JS/TS": "Built-in: regular expressions with exponential time (nested repetitions), Python and JS/TS",
   "Interno: file Python con funzioni complesse che nessun collaudo esegue (dai report di copertura) o nomina": "Built-in: Python files with complex functions that no test runs (from coverage reports) or names",
-  "Interno: il programma rispetta il sistema dei comandi (AGENTS.md, lanciatori, commands, describe, stato, errori)?": "Built-in: does the program follow the command system (AGENTS.md, launchers, commands, describe, status, errors)?",
+  "Interno: il programma rispetta il sistema dei comandi (AGENTS.md, lanciatori, commands, describe, status, errori)?": "Built-in: does the program follow the command system (AGENTS.md, launchers, commands, describe, status, errors)?",
   "Interno: impostazioni di Claude Code, hook, server MCP, istruzioni per l'AI e VS Code: permessi senza conferma, comandi scaricati ed eseguiti, istruzioni nascoste": "Built-in: Claude Code settings, hooks, MCP servers, AI instructions and VS Code: permissions without confirmation, commands downloaded and run, hidden instructions",
   "Interno: licenze, nomi sospetti (typosquatting), pacchetti abbandonati o ritirati": "Built-in: licenses, suspicious names (typosquatting), abandoned or withdrawn packages",
   "Interno: package.json, tsconfig.json e altri file di configurazione JSON che non si leggono": "Built-in: package.json, tsconfig.json and other JSON configuration files that cannot be read",

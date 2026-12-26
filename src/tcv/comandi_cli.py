@@ -11,7 +11,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from tcv.comandi import (LIMITE, NON_COMANDI, PROGRAMMA, REGISTRO, ErroreComando, ErroreDati, NonJSON, abbandona,
+from tcv.comandi import (LIMITE, NOT_COMMANDS, PROGRAMMA, REGISTRO, CommandError, ErroreDati, NonJSON, abbandona,
                          carica, commit, esegui, id_comando, in_scadenza, json_rigoroso, leggi_eventi, riassunto,
                          righe_stato, testo_lista, testo_locale, valore_testo)
 from tcv.letture import cifre
@@ -184,7 +184,7 @@ def v_commands(opz, args, js):
         return
     for c in comandi:
         print(f"{'!' if c.irreversible else ''}{c.id}  {c.sommario()}")
-    print(f"Not commands (a person is needed): {', '.join(tr(n) for n, _ in NON_COMANDI)}")
+    print(f"Not commands (a person is needed): {', '.join(tr(n) for n, _ in NOT_COMMANDS)}")
 
 
 def esempio(c) -> str:
@@ -315,7 +315,7 @@ def _esegui_script(ctx, testo: str, opz, js) -> None:
         cid = obj["id"]
         try:
             res = esegui(ctx, cid, params, False)
-        except ErroreComando as exc:
+        except CommandError as exc:
             raise Errore(f"line {n}: {exc}", n, exc.parametro) from None
         cid = id_comando(cid)
         scrive = scrive or not REGISTRO[cid].read
@@ -580,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Errore as exc:
         _errore(str(exc), exc.riga, exc.parametro, js)
-    except ErroreComando as exc:
+    except CommandError as exc:
         _errore(str(exc), None, exc.parametro, js)
     except _ScriptFallito:
         pass

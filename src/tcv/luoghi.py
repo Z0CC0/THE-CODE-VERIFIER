@@ -11,6 +11,10 @@ La cartella dei dati:
 TCV_HOME sposta tutto in una cartella scelta; le variabili piu' precise (TCV_TOOLS_DIR, TCV_PROGETTI_DIR,
 TCV_CACHE_DIR) vincono su TCV_HOME. I percorsi che TCV salva dentro le sue cartelle (strumenti.json, progetti.json)
 sono relativi (`relativo()`, `assoluto()`): spostando la cartella non si perde niente.
+
+TCV_TOOLS_READONLY_DIR e' una seconda cartella di strumenti, solo da leggere (`strumenti_in_lettura()`): TCV ci cerca
+i programmi dopo quella di lavoro e non ci scrive mai. La usano i collaudi, per lanciare gli strumenti veri della
+persona senza poterli toccare.
 """
 
 from __future__ import annotations
@@ -62,6 +66,18 @@ def strumenti() -> Path:
     if os.environ.get("TCV_TOOLS_DIR"):
         return Path(os.environ["TCV_TOOLS_DIR"]).expanduser()
     return base() / "strumenti"
+
+
+def strumenti_in_lettura() -> Path | None:
+    """La cartella di strumenti solo da leggere (TCV_TOOLS_READONLY_DIR), o None: non impostata o uguale a quella
+    di lavoro. Chi scrive (setup, manifesto, npm, ambienti virtuali) usa sempre e solo strumenti()."""
+    valore = os.environ.get("TCV_TOOLS_READONLY_DIR")
+    if not valore:
+        return None
+    cartella = Path(valore).expanduser()
+    if os.path.normcase(os.path.abspath(cartella)) == os.path.normcase(os.path.abspath(strumenti())):
+        return None
+    return cartella
 
 
 def progetti() -> Path:

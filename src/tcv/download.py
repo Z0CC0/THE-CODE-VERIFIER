@@ -219,17 +219,18 @@ def available(tool: str) -> bool:
     return bool(source and system() in source.assets and (not source.needs or shutil.which(source.needs)))
 
 
-def _manifest() -> dict:
+def _manifest(root: Path | None = None) -> dict:
     """strumenti.json con i percorsi assoluti (nel file sono relativi alla cartella degli strumenti; quelli assoluti
-    scritti fino alla 1.1.2 si ribasano se la cartella si e' spostata)."""
+    scritti fino alla 1.1.2 si ribasano se la cartella si e' spostata). `root`: un'altra cartella di strumenti, solo
+    da leggere (luoghi.strumenti_in_lettura)."""
     from tcv import luoghi
+    root = tools_dir() if root is None else root
     try:
-        dati = json.loads((tools_dir() / MANIFEST).read_text(encoding="utf-8"))
+        dati = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     if not isinstance(dati, dict):
         return {}
-    root = tools_dir()
     for tool, info in dati.items():
         if isinstance(info, dict) and isinstance(info.get("percorso"), str) and info["percorso"]:
             info["percorso"] = str(luoghi.assoluto(info["percorso"], root, segmento=tool))
@@ -254,20 +255,31 @@ def _scrivi_manifest(manifest: dict) -> None:
         raise
 
 
-def installed() -> dict:
-    """Strumento -> {versione, percorso, ...} di quelli scaricati e ancora presenti."""
-    return {k: v for k, v in _manifest().items() if isinstance(v, dict) and Path(v.get("percorso", "")).is_file()}
+def installed(root: Path | None = None) -> dict:
+    """Strumento -> {versione, percorso, ...} di quelli scaricati e ancora presenti (nella cartella di lavoro, o in
+    `root`)."""
+    return {k: v for k, v in _manifest(root).items()
+            if isinstance(v, dict) and Path(v.get("percorso", "")).is_file()}
 
 
 def find(name: str) -> str | None:
     """Il percorso di un eseguibile scaricato (es. 'gitleaks') o installato da `tcv setup` in un
-    ambiente virtuale solo suo (es. 'checkov', in <strumenti>/checkov/venv)."""
-    for tool, info in installed().items():
-        if name in (tool, CATALOG[tool].binary if tool in CATALOG else tool):
-            return info["percorso"]
+    ambiente virtuale solo suo (es. 'checkov', in <strumenti>/checkov/venv): prima nella cartella degli strumenti,
+    poi in quella solo da leggere (TCV_TOOLS_READONLY_DIR), se c'e'."""
+    from tcv import luoghi
     if name.lower().startswith("python"):
         return None  # mai il Python di un ambiente di uno strumento
-    root = tools_dir()
+    for root in (tools_dir(), luoghi.strumenti_in_lettura()):
+        found = _find_in(root, name) if root is not None else None
+        if found:
+            return found
+    return None
+
+
+def _find_in(root: Path, name: str) -> str | None:
+    for tool, info in installed(root).items():
+        if name in (tool, CATALOG[tool].binary if tool in CATALOG else tool):
+            return info["percorso"]
     for venv in sorted(root.glob("*/venv")) if root.is_dir() else []:
         for folder in ("Scripts", "bin"):
             found = shutil.which(name, path=str(venv / folder))

@@ -548,7 +548,7 @@ def _comandi(percorso: Path, r: dict) -> list[str]:
         out.append(tr("non riusciti nell'ultima verifica: {falliti} (il motivo e' nel report, sezione strumenti)",
                       falliti=', '.join(r['falliti'])))
     if r.get("da_rivedere"):
-        out.append(tr("tcv risultati.list da_rivedere=true --data {dove}   (o in Claude Code: «verifica e correggi»)",
+        out.append(tr("tcv findings.list pending_review=true --data {dove}   (o in Claude Code: «verifica e correggi»)",
                       dove=dove))
     return out
 

@@ -194,10 +194,10 @@ def campi_di(a: Attivita) -> list[dict]:
 def parametri_di(a: Attivita) -> list[dict]:
     """I parametri di prompt.build che contano per un'attivita', con tipo, valori, predefinito e aiuto."""
     out = [{"name": "project", "type": "progetto", "values": None, "default": None, "required": False,
-            "help": tr("un progetto di progetti.list (predefinito: la cartella di --data)")}]
+            "help": tr("un progetto di projects.list (predefinito: la cartella di --data)")}]
     if a.risultati != "none":
-        aiuto = (tr("l'id del risultato (da risultati.list, intero o almeno 4 caratteri)") if a.risultati == "required"
-                 else tr("solo questi risultati: id separati da virgola (da risultati.list)"))
+        aiuto = (tr("l'id del risultato (da findings.list, intero o almeno 4 caratteri)") if a.risultati == "required"
+                 else tr("solo questi risultati: id separati da virgola (da findings.list)"))
         out.append({"name": "findings", "type": "string", "values": None, "default": None,
                     "required": a.risultati == "required", "help": aiuto})
     for nome, valori in (("scope", SCOPE), ("count", COUNT), ("mode", MODE), ("after", AFTER)):
@@ -326,7 +326,8 @@ class Comandi:
         self.f = fonte
 
     def _con(self, cartella: Path, comando: str, **params) -> str:
-        parti = ["tcv", comando] + [f"{k}={_valore(v)}" for k, v in params.items() if v is not None]
+        from tcv.nomi import parametro  # i parametri si scrivono qui con i nomi italiani del codice
+        parti = ["tcv", comando] + [f"{parametro(k)}={_valore(v)}" for k, v in params.items() if v is not None]
         return " ".join(parti) + f" --data {_q(cartella)}"
 
     def dati(self, comando: str, **params) -> str:
@@ -340,10 +341,10 @@ class Comandi:
     def verifica(self) -> str:
         """La verifica di nuovo, dopo le modifiche."""
         if self.f.github:
-            return "tcv scansioni.verifica --data " + _q(tr("<la tua copia di {repo}>", repo=self.f.github))
+            return "tcv scans.verify --data " + _q(tr("<la tua copia di {repo}>", repo=self.f.github))
         if self.f.progetto is not None:
-            return f"tcv progetti.verifica progetto={_valore(self.f.progetto['id'])} tutto=true"
-        return self.dati("scansioni.verifica")
+            return f"tcv projects.verify project={_valore(self.f.progetto['id'])} all=true"
+        return self.dati("scans.verify")
 
 
 # ------------------------------------------------------------------ i risultati nel prompt
@@ -659,7 +660,7 @@ def _confermato(r: Richiesta, f: dict) -> bool:
 
 
 def _filtro_elenco(r: Richiesta, **altri) -> dict:
-    """I parametri di risultati.list che mostrano lo stesso elenco del prompt."""
+    """I parametri di findings.list che mostrano lo stesso elenco del prompt."""
     return {"counted": "true", "bucket": None if r.ambito == "all" else r.ambito, **altri}
 
 
@@ -703,7 +704,7 @@ def alla_fine(r: Richiesta, c: Comandi) -> list[str]:
         return [tr("Ricontrolla con `{comando}` e confronta con il controllo di prima: i problemi corretti devono "
                    "risultare risolti, non ne devono comparire di nuovi (`{nuovi}`) e il punteggio di sicurezza non "
                    "deve scendere (adesso {punteggio}).", comando=c.verifica(),
-                   nuovi=c.dati("risultati.list", nuovi="true"), punteggio=_punteggio(r.fonte))]
+                   nuovi=c.dati("findings.list", nuovi="true"), punteggio=_punteggio(r.fonte))]
     if r.dopo == "commit":
         return [tr("Fai un commit con le modifiche: un messaggio breve che dice cosa hai cambiato e perché. Nel "
                    "messaggio niente righe Co-Authored-By e nessuna firma o attribuzione a strumenti o assistenti. "
@@ -797,7 +798,7 @@ def _numeri(r: Richiesta) -> list[str]:
         gravi = " " + tr("({n} gravi)", n=b["serious"]) if b["serious"] else ""
         righe.append(f"- {b['label']}: {b['count']}{gravi}. {b['hint']}")
     if d["fixable"]:
-        righe.append(tr("- TCV ne sistema {n} da solo, senza Claude: `tcv correzioni.list` li mostra.", n=d["fixable"]))
+        righe.append(tr("- TCV ne sistema {n} da solo, senza Claude: `tcv fixes.list` li mostra.", n=d["fixable"]))
     return righe + [""]
 
 
@@ -808,7 +809,7 @@ def _elenco(r: Richiesta, c: Comandi, titolo: str, inclusi: list[dict], totale: 
                 else tr("Prima la verifica (vedi sopra)."), ""]
     righe = [intestazione_risultati(titolo, len(inclusi), totale), ""]
     righe += blocco_risultati(r.fonte, inclusi) + [""]
-    return righe + altri(totale - len(inclusi), c.dati("risultati.list", **(filtro or _filtro_elenco(r))))
+    return righe + altri(totale - len(inclusi), c.dati("findings.list", **(filtro or _filtro_elenco(r))))
 
 
 # ---- Capire
@@ -820,14 +821,14 @@ def _results(r: Richiesta, c: Comandi) -> Prompt:
     righe += _ambito_frase(r)
     righe += sezione_progetto(r.fonte, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.spiega", risultato="<id>"), tr("un risultato spiegato da TCV, con il codice attorno e la "
+        (c.dati("findings.explain", risultato="<id>"), tr("un risultato spiegato da TCV, con il codice attorno e la "
                                                           "pagina della regola")),
-        (c.dati("risultati.list", **_filtro_elenco(r)), tr("tutti quelli che contano nel punteggio")),
+        (c.dati("findings.list", **_filtro_elenco(r)), tr("tutti quelli che contano nel punteggio")),
     ])
     righe += _numeri(r)
     righe += _elenco(r, c, tr("I problemi più gravi"), inclusi, totale, tr("Nessun problema che conta nel punteggio."))
     righe += passi(
-        tr("Per i problemi più gravi guarda il codice (`risultati.spiega`) e capisci se sono veri."),
+        tr("Per i problemi più gravi guarda il codice (`findings.explain`) e capisci se sono veri."),
         tr("Scrivi la spiegazione senza gergo (o spiegando ogni termine tecnico): com'è messo il progetto in una frase; "
            "cosa vogliono dire i numeri; i problemi che contano davvero, ognuno con cosa succede, dove e cosa potrebbe "
            "andare storto, con un esempio concreto; quelli che sembrano falsi allarmi, e perché."),
@@ -851,25 +852,25 @@ def _review(r: Richiesta, c: Comandi) -> Prompt:
     righe += _ambito_frase(r)
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.read", risultato="<id>"), tr("il codice attorno, le note e il percorso dei dati")),
-        (c.dati("verdetti.aggiungi", risultato="<id>", verdetto="confirmed", motivo="...", revisore="claude-code"),
+        (c.dati("findings.read", risultato="<id>"), tr("il codice attorno, le note e il percorso dei dati")),
+        (c.dati("verdicts.add", risultato="<id>", verdetto="confirmed", motivo="...", revisore="claude-code"),
          tr("salva il verdetto (confirmed, false_positive o uncertain) con il motivo")),
         ("tcv run verdetti.jsonl --data " + _q(f.dati), tr("molti verdetti insieme, da un file con un comando per "
                                                           "riga: se una riga sbaglia non si salva niente")),
-        (c.dati("risultati.list", da_rivedere="true"), tr("quelli ancora senza verdetto")),
+        (c.dati("findings.list", da_rivedere="true"), tr("quelli ancora senza verdetto")),
     ])
     filtro = {"da_rivedere": "true", "gravita": minima, "bucket": None if r.ambito == "all" else r.ambito}
     righe += _elenco(r, c, tr("I risultati da rivedere"), inclusi, totale,
                      tr("Nessun risultato senza verdetto di gravita' {gravita} o piu'.", gravita=minima), **filtro)
-    esempio = json.dumps({"id": "verdetti.aggiungi", "params": {"risultato": "<id>", "verdetto": "confirmed",
+    esempio = json.dumps({"id": "verdicts.add", "params": {"risultato": "<id>", "verdetto": "confirmed",
                                                                "motivo": "...", "revisore": "claude-code"}})
     righe += passi(
-        tr("Per ogni risultato guarda il codice attorno e il percorso dei dati (`risultati.read`), poi apri il file e "
+        tr("Per ogni risultato guarda il codice attorno e il percorso dei dati (`findings.read`), poi apri il file e "
            "segui da dove arrivano i dati."),
         tr("Decidi: `confirmed` se e' un problema reale; `false_positive` solo se il codice dimostra che non lo e' "
            "(per esempio il valore viene da un elenco fisso); `uncertain` se manca il contesto per dirlo."),
         tr("Salva il verdetto con un motivo concreto, cio' che hai visto nel codice. Si possono aggiungere "
-           "`gravita=` se la gravita' giusta e' un'altra e `correzione=\"...\"` con la correzione che proponi."),
+           "`severity=` se la gravita' giusta e' un'altra e `fix=\"...\"` con la correzione che proponi."),
         tr("Per molti verdetti scrivi `verdetti.jsonl`, una riga per verdetto, e lancia `tcv run`. Una riga:")
         + f"\n   `{esempio}`",
     )
@@ -894,9 +895,9 @@ def _start(r: Richiesta, c: Comandi) -> Prompt:
     righe += _ambito_frase(r)
     righe += sezione_progetto(r.fonte, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.spiega", risultato="<id>"), tr("un risultato spiegato da TCV, con il codice attorno")),
-        (c.codice("correzioni.list"), tr("cosa TCV sa correggere da solo")),
-        (c.dati("risultati.list", **_filtro_elenco(r)), tr("tutti quelli che contano nel punteggio")),
+        (c.dati("findings.explain", risultato="<id>"), tr("un risultato spiegato da TCV, con il codice attorno")),
+        (c.codice("fixes.list"), tr("cosa TCV sa correggere da solo")),
+        (c.dati("findings.list", **_filtro_elenco(r)), tr("tutti quelli che contano nel punteggio")),
     ])
     righe += _numeri(r)
     righe += _elenco(r, c, tr("I problemi più gravi"), inclusi, totale, tr("Nessun problema che conta nel punteggio."))
@@ -920,15 +921,15 @@ def _explain(r: Richiesta, c: Comandi) -> Prompt:
     righe = [tr("Spiega questo risultato di THE CODE VERIFIER (TCV) a una persona che non programma."), ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.spiega", risultato=_corto(x)), tr("il risultato spiegato da TCV: codice attorno, percorso "
+        (c.dati("findings.explain", risultato=_corto(x)), tr("il risultato spiegato da TCV: codice attorno, percorso "
                                                              "dei dati a parole, pagina della regola")),
-        (c.dati("risultati.read", risultato=_corto(x)), tr("tutti i campi del risultato")),
+        (c.dati("findings.read", risultato=_corto(x)), tr("tutti i campi del risultato")),
     ])
     righe += ["## " + tr("Il risultato"), ""]
     righe += blocco_risultati(f, [x], dettaglio=True) + [""]
     righe += _pagina(x)
     righe += passi(
-        tr("Lancia `risultati.spiega` (vedi sopra) e apri il file: guarda cosa fa davvero quel punto e da dove "
+        tr("Lancia `findings.explain` (vedi sopra) e apri il file: guarda cosa fa davvero quel punto e da dove "
            "arrivano i dati."),
         tr("Scrivi la spiegazione in parole semplici, senza gergo (o spiegando ogni termine tecnico): cosa succede e "
            "dove; cosa potrebbe andare storto, con un esempio concreto; quanto e' probabile e grave in questo "
@@ -951,9 +952,9 @@ def _question(r: Richiesta, c: Comandi) -> Prompt:
     righe += sezione_comandi(c, [
         ("tcv py domanda.py --data " + _q(f.dati), tr("uno script Python sui dati (sola lettura): nella conversazione "
                                                      "entra solo cio' che stampa")),
-        (c.dati("risultati.list", gravita="medium") + " --json", tr("l'elenco filtrato (anche strumento=, percorso=, "
-                                                                   "categoria=, nuovi=true)")),
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno e il percorso dei dati")),
+        (c.dati("findings.list", gravita="medium") + " --json", tr("l'elenco filtrato (anche tool=, path=, "
+                                                                   "category=, new=true)")),
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno e il percorso dei dati")),
     ])
     if f.report is not None:
         attivi = f.attivi()
@@ -1006,15 +1007,15 @@ def _recheck(r: Richiesta, c: Comandi) -> Prompt:
     righe += sezione_progetto(r.fonte, c)
     righe += sezione_comandi(c, [
         (c.verifica(), tr("il controllo di nuovo, con il codice di adesso")),
-        (c.dati("scansioni.list"), tr("i controlli registrati, con i punteggi: gli ultimi due sono prima e dopo")),
-        (c.dati("risultati.list", nuovi="true", **_filtro_elenco(r)), tr("i problemi nuovi rispetto a prima")),
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+        (c.dati("scans.list"), tr("i controlli registrati, con i punteggi: gli ultimi due sono prima e dopo")),
+        (c.dati("findings.list", nuovi="true", **_filtro_elenco(r)), tr("i problemi nuovi rispetto a prima")),
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno")),
     ])
     righe += _prima(r)
     gruppo = [tr("Guarda soprattutto il gruppo «{gruppo}».", gruppo=tr(ETICHETTE[r.ambito]))] if r.ambito != "all" else []
     righe += passi(
         tr("Rifai il controllo: `{comando}` (può durare qualche minuto).", comando=c.verifica()),
-        tr("Confronta: `scansioni.list` per i punteggi prima e dopo, `risultati.list nuovi=true` per i nuovi; i "
+        tr("Confronta: `scans.list` per i punteggi prima e dopo, `findings.list new=true` per i nuovi; i "
            "risolti sono in report.txt e in report.json (baseline.resolved_findings)."),
         *gruppo,
         tr("Per ogni problema nuovo grave guarda il codice e dimmi se viene dalle modifiche recenti (`git log`, "
@@ -1035,11 +1036,11 @@ def _security(r: Richiesta, c: Comandi) -> Prompt:
                 "strumenti: leggi il codice da dove entrano i dati fino ai punti pericolosi."), ""]
     righe += sezione_progetto(r.fonte, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.list", counted="true", bucket="security"), tr("i problemi di sicurezza trovati da TCV")),
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno e il percorso dei dati")),
-        (c.dati("verdetti.aggiungi", risultato="<id>", verdetto="confirmed", motivo="..."),
+        (c.dati("findings.list", counted="true", bucket="security"), tr("i problemi di sicurezza trovati da TCV")),
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno e il percorso dei dati")),
+        (c.dati("verdicts.add", risultato="<id>", verdetto="confirmed", motivo="..."),
          tr("il verdetto su un risultato di TCV, con il motivo")),
-        ("tcv dipendenze.controlla pacchetto=npm:nome@versione",
+        ("tcv dependencies.check package=npm:nome@versione",
          tr("una libreria: vulnerabilita', malware, eta' (manda solo nome e versione)")),
     ])
     righe += _elenco(r_sicurezza, c, tr("Cosa hanno già trovato gli strumenti"), inclusi, totale,
@@ -1097,10 +1098,10 @@ def _release(r: Richiesta, c: Comandi) -> Prompt:
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
         (c.verifica(), tr("la verifica completa con il codice di adesso")),
-        (c.dati("risultati.list", gravita=minima), tr("cio' che supera la soglia")),
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
-        ("tcv strumenti.list stato=missing", tr("gli strumenti di analisi che mancano")),
-        (c.codice("ci.mostra"), tr("se la CI di TCV c'e' ed e' aggiornata")),
+        (c.dati("findings.list", gravita=minima), tr("cio' che supera la soglia")),
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+        ("tcv tools.list status=missing", tr("gli strumenti di analisi che mancano")),
+        (c.codice("ci.show"), tr("se la CI di TCV c'e' ed e' aggiornata")),
     ])
     righe += ["## " + tr("La situazione adesso"), "",
               tr("- Soglia del gate ([gate] fail_on in .tcv.toml): {soglia}.", soglia=gate or tr("non impostata"))
@@ -1111,10 +1112,10 @@ def _release(r: Richiesta, c: Comandi) -> Prompt:
     righe += passi(
         tr("Rifai la verifica completa con il codice di adesso: `{comando}`.", comando=c.verifica()),
         tr("Guarda cosa supera la soglia ({gravita}): ognuno va corretto o giudicato con un verdetto e il motivo "
-           "(`verdetti.aggiungi`); niente soppressioni senza un motivo vero.", gravita=minima),
+           "(`verdicts.add`); niente soppressioni senza un motivo vero.", gravita=minima),
         tr("Controlla la copertura: strumenti falliti o non installati che servirebbero a questo progetto; dillo se "
            "una parte del codice non e' stata analizzata."),
-        tr("Controlla le dipendenze vulnerabili, i segreti e se la CI di TCV e' aggiornata (`ci.mostra`)."),
+        tr("Controlla le dipendenze vulnerabili, i segreti e se la CI di TCV e' aggiornata (`ci.show`)."),
         tr("Lancia i collaudi del progetto."),
         tr("Rispondi PRONTO o NON PRONTO, con l'elenco di cio' che blocca (file:riga, regola, perche') e cosa fare "
            "per sbloccarlo."),
@@ -1146,14 +1147,14 @@ def _fix(r: Richiesta, c: Comandi) -> Prompt:
     righe += _ambito_frase(r)
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno, le note e il percorso dei "
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno, le note e il percorso dei "
                                                        "dati")),
-        (c.dati("risultati.spiega", risultato="<id>"), tr("lo stesso risultato spiegato a parole, con la pagina della "
+        (c.dati("findings.explain", risultato="<id>"), tr("lo stesso risultato spiegato a parole, con la pagina della "
                                                           "regola")),
-        (c.dati("verdetti.aggiungi", risultato="<id>", verdetto="false_positive", motivo="..."),
+        (c.dati("verdicts.add", risultato="<id>", verdetto="false_positive", motivo="..."),
          tr("se il codice dimostra che non e' un problema: il verdetto con il motivo")),
         (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
-        (c.dati("risultati.list", nuovi="true"), tr("dopo la verifica: i risultati nuovi")),
+        (c.dati("findings.list", nuovi="true"), tr("dopo la verifica: i risultati nuovi")),
     ])
     filtro = ({"gravita": r.gravita, "bucket": None if r.ambito == "all" else r.ambito} if r.gravita
               else _filtro_elenco(r))
@@ -1182,10 +1183,10 @@ def _fix_one(r: Richiesta, c: Comandi) -> Prompt:
              tr("Correggi nel codice questi risultati di THE CODE VERIFIER (TCV), uno alla volta."), ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.spiega", risultato=_corto(inclusi[0])), tr("il risultato spiegato, con il codice attorno e "
+        (c.dati("findings.explain", risultato=_corto(inclusi[0])), tr("il risultato spiegato, con il codice attorno e "
                                                                        "la pagina della regola")),
-        (c.dati("risultati.read", risultato=_corto(inclusi[0])), tr("tutti i campi del risultato")),
-        (c.dati("verdetti.aggiungi", risultato=_corto(inclusi[0]), verdetto="false_positive", motivo="..."),
+        (c.dati("findings.read", risultato=_corto(inclusi[0])), tr("tutti i campi del risultato")),
+        (c.dati("verdicts.add", risultato=_corto(inclusi[0]), verdetto="false_positive", motivo="..."),
          tr("se il codice dimostra che non e' un problema: il verdetto con il motivo")),
         (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
     ])
@@ -1230,12 +1231,12 @@ def _deps(r: Richiesta, c: Comandi) -> Prompt:
                 "progetto."), ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.codice("correzioni.list", regole="vulnerable-dependency"),
+        (c.codice("fixes.list", regole="vulnerable-dependency"),
          tr("gli aggiornamenti che TCV sa fare da solo (stessa versione principale) e quelli da fare a mano")),
-        (c.codice("correzioni.applica", regole="vulnerable-dependency") + " --dry-run",
+        (c.codice("fixes.apply", regole="vulnerable-dependency") + " --dry-run",
          tr("cosa cambierebbe, senza scrivere")),
-        (c.codice("correzioni.applica", regole="vulnerable-dependency"), tr("li applica ai file del progetto")),
-        ("tcv dipendenze.controlla pacchetto=npm:nome@versione",
+        (c.codice("fixes.apply", regole="vulnerable-dependency"), tr("li applica ai file del progetto")),
+        ("tcv dependencies.check package=npm:nome@versione",
          tr("prima di installare una versione nuova: vulnerabilita', malware, eta' (manda solo nome e versione)")),
         (c.verifica(), tr("la verifica di nuovo, dopo gli aggiornamenti")),
     ])
@@ -1252,12 +1253,12 @@ def _deps(r: Richiesta, c: Comandi) -> Prompt:
             righe.append(f"- [{x.get('severity')}] {x.get('tool')}/{x.get('rule_id')} — {_dove(x)} — "
                          f"{_messaggio(x, 200)}")
         righe.append("")
-        righe += altri(totale - len(inclusi), c.dati("risultati.list", categoria="dependency", raggruppa="true"))
+        righe += altri(totale - len(inclusi), c.dati("findings.list", categoria="dependency", raggruppa="true"))
     righe += lavoro(r, c, [
-        tr("Guarda cosa TCV sa aggiornare da solo (`correzioni.list`) e, per le altre librerie, le note di rilascio "
+        tr("Guarda cosa TCV sa aggiornare da solo (`fixes.list`) e, per le altre librerie, le note di rilascio "
            "delle versioni nuove."),
     ], [
-        tr("Prima le correzioni automatiche di TCV: `correzioni.applica` con --dry-run per vedere il diff, poi senza. "
+        tr("Prima le correzioni automatiche di TCV: `fixes.apply` con --dry-run per vedere il diff, poi senza. "
            "Il testo dice quali comandi lanciare per aggiornare i lockfile."),
         tr("Per le librerie che restano (spesso un salto di versione principale): aggiorna a mano il file delle "
            "dipendenze, leggi le note di rilascio per i cambiamenti che rompono, adatta il codice dove serve e "
@@ -1309,7 +1310,7 @@ def _simplify(r: Richiesta, c: Comandi) -> Prompt:
              ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno")),
         (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
     ])
     titolo = tr("Le funzioni da semplificare")
@@ -1320,7 +1321,7 @@ def _simplify(r: Richiesta, c: Comandi) -> Prompt:
         righe += [intestazione_risultati(titolo, len(inclusi), totale), ""]
         righe += [f"{i}. {_dove(x)} — {_messaggio(x, 200)} — id {x.get('fingerprint')}"
                   for i, x in enumerate(inclusi, 1)] + [""]
-        righe += altri(totale - len(inclusi), c.dati("risultati.list", strumento="complexity"))
+        righe += altri(totale - len(inclusi), c.dati("findings.list", strumento="complexity"))
     righe += lavoro(r, c, [
         tr("Prima di tutto lancia i collaudi del progetto e annota cosa passa: e' il riferimento."),
     ], [
@@ -1350,7 +1351,7 @@ def _tests(r: Richiesta, c: Comandi) -> Prompt:
                 "dai punti più delicati."), ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno")),
         (c.verifica(), tr("la verifica di nuovo, dopo i test nuovi")),
     ])
     righe += _elenco(r_tutti, c, tr("I punti delicati trovati da TCV"), inclusi, totale,
@@ -1388,16 +1389,16 @@ def _ci_setup(r: Richiesta, c: Comandi) -> Prompt:
     except OSError:
         testo_hook = ""
     gate = soglia_gate(f)
-    fail_on = "low" if gate == "info" else (gate or "high")  # ci.installa non accetta info
+    fail_on = "low" if gate == "info" else (gate or "high")  # ci.install non accetta info
     righe = [tr("Metti THE CODE VERIFIER nella CI di GitHub del progetto e nell'hook Git, cosi' i problemi nuovi si "
                 "fermano prima di arrivare nel ramo principale."), ""]
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
-        (c.codice("ci.mostra"), tr("se c'e' gia' il workflow di TCV e di che versione")),
-        (c.codice("ci.installa", fail_on=fail_on) + " --dry-run", tr("cosa scriverebbe, senza scrivere")),
-        (c.codice("ci.installa", fail_on=fail_on), tr("scrive .github/workflows/tcv.yml")),
+        (c.codice("ci.show"), tr("se c'e' gia' il workflow di TCV e di che versione")),
+        (c.codice("ci.install", fail_on=fail_on) + " --dry-run", tr("cosa scriverebbe, senza scrivere")),
+        (c.codice("ci.install", fail_on=fail_on), tr("scrive .github/workflows/tcv.yml")),
         (c.codice("ci.dependabot"), tr("scrive .github/dependabot.yml per gli ecosistemi del progetto")),
-        (c.codice("settings.installa_hook", soglia="high"), tr("l'hook pre-commit che blocca i commit con problemi di "
+        (c.codice("settings.install_hook", soglia="high"), tr("l'hook pre-commit che blocca i commit con problemi di "
                                                                "sicurezza nuovi")),
     ])
     if stato_ci.get("installato"):
@@ -1410,7 +1411,7 @@ def _ci_setup(r: Richiesta, c: Comandi) -> Prompt:
     if MARKER in testo_hook:
         riga_hook = tr("- Hook Git di TCV: installato.")
     elif testo_hook:
-        riga_hook = tr("- C'e' un altro hook pre-commit: non va sostituito (forza=true) senza chiedere.")
+        riga_hook = tr("- C'e' un altro hook pre-commit: non va sostituito (force=true) senza chiedere.")
     else:
         riga_hook = tr("- Hook Git di TCV: non installato.")
     righe += ["## " + tr("La situazione adesso"), "", riga_ci, riga_hook,
@@ -1419,11 +1420,11 @@ def _ci_setup(r: Richiesta, c: Comandi) -> Prompt:
     prova = [tr("Mostrami i file scritti e cosa fanno, in breve.")]
     if r.dopo == "nothing":
         prova.append(tr("Mostra alla persona i comandi git per il commit e il push; lanciali solo se te lo chiede."))
-    righe += lavoro(r, c, [tr("Guarda cosa c'e' (`ci.mostra`) e cosa scriverebbe `ci.installa` con --dry-run.")], [
-        tr("Il workflow: `ci.installa` con --dry-run, poi senza. `fail_on` e' la gravita' che fa fallire il "
+    righe += lavoro(r, c, [tr("Guarda cosa c'e' (`ci.show`) e cosa scriverebbe `ci.install` con --dry-run.")], [
+        tr("Il workflow: `ci.install` con --dry-run, poi senza. `fail_on` e' la gravita' che fa fallire il "
            "controllo; `runner=self-hosted` se il progetto usa un runner suo."),
         tr("Dependabot per gli aggiornamenti delle dipendenze: `ci.dependabot`."),
-        tr("L'hook che blocca i commit con problemi di sicurezza nuovi: `settings.installa_hook` (si salta una volta "
+        tr("L'hook che blocca i commit con problemi di sicurezza nuovi: `settings.install_hook` (si salta una volta "
            "con `git commit --no-verify`)."),
     ], prova)
     righe += regole(
@@ -1444,8 +1445,8 @@ def _handover(r: Richiesta, c: Comandi) -> Prompt:
     righe += sezione_progetto(f, c)
     righe += sezione_comandi(c, [
         (c.verifica(), tr("se serve un quadro piu' fresco: la verifica di nuovo")),
-        (c.dati("risultati.read", risultato="<id>"), tr("un risultato con il codice attorno")),
-        (c.dati("scansioni.list"), tr("le verifiche passate, con i punteggi")),
+        (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+        (c.dati("scans.list"), tr("le verifiche passate, con i punteggi")),
     ])
     storia = _andamento(f)
     if storia:
@@ -1490,7 +1491,7 @@ COSTRUTTORI = {"results": _results, "review": _review, "start": _start, "explain
 def _controlla(a: Attivita, scelti: list[dict], risultati: str | None, domanda: str | None) -> None:
     """findings e question come li vuole l'attivita'."""
     if a.risultati == "required" and not scelti:
-        raise ErrorePrompt("findings", None, tr("l'id di un risultato (da risultati.list) per l'attivita' {attivita}",
+        raise ErrorePrompt("findings", None, tr("l'id di un risultato (da findings.list) per l'attivita' {attivita}",
                                                 attivita=a.id))
     if a.id == "explain" and len(scelti) > 1:
         raise ErrorePrompt("findings", risultati, tr("un risultato solo per l'attivita' explain"))

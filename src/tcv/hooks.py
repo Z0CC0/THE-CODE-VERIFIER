@@ -1,6 +1,6 @@
 """Git pre-commit hook: block a commit when new security problems appear.
 
-`tcv hook install` (command `settings.installa_hook`) writes `.git/hooks/pre-commit`; the pre-commit framework uses
+`tcv hook install` (command `settings.install_hook`) writes `.git/hooks/pre-commit`; the pre-commit framework uses
 `.pre-commit-hooks.yaml` in the root of this repository. Both run the same command, `tcv hook run`: the fast tools
 (FAST_TOOLS, `secrets` included) on the files in the staging area, gitleaks on what is staged (`gitleaks git
 --staged`), the rules shipped with TCV only (TCV_REGOLE_INCLUSE=1, no download at every commit), compared with the

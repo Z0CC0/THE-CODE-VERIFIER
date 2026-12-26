@@ -146,7 +146,7 @@ FILE_NAMES = {"json": "report.json", "html": "report.html", "sarif": "report.sar
 
 def write_outputs(result, out_dir: Path, formats: list[str]) -> list[Path]:
     """Write the requested report files. Shared by `tcv scan`, `tcv report`
-    and the command `scansioni.esegui`. With json (a scan) also report.txt and report.pdf (tcv.esporta)."""
+    and the command `scans.run`. With json (a scan) also report.txt and report.pdf (tcv.esporta)."""
     from tcv.esporta import con_documenti, write_pdf, write_txt
     from tcv.report import _atomic_write, write_html, write_json, write_markdown, write_markdown_pr
     from tcv.review import render_review_document
@@ -400,7 +400,7 @@ def _dinamica(args, cid: str, params: dict) -> int:
 
 
 def cmd_dast(args) -> int:
-    return _dinamica(args, "scansioni.dast", {"indirizzo": args.indirizzo, "minuti": args.minuti,
+    return _dinamica(args, "scans.dast", {"indirizzo": args.indirizzo, "minuti": args.minuti,
                                               "mostra": args.mostra})
 
 
@@ -408,7 +408,7 @@ def cmd_fuzz(args) -> int:
     params = {"funzione": args.funzione, "secondi": args.secondi, "ingresso": args.ingresso, "mostra": args.mostra}
     if args.attese:
         params["eccezioni_attese"] = args.attese
-    return _dinamica(args, "scansioni.fuzz", params)
+    return _dinamica(args, "scans.fuzz", params)
 
 
 def cmd_api(args) -> int:
@@ -416,7 +416,7 @@ def cmd_api(args) -> int:
               "mostra": args.mostra, "solo_lettura": args.solo_lettura}
     if args.indirizzo:
         params["indirizzo"] = args.indirizzo
-    return _dinamica(args, "scansioni.api", params)
+    return _dinamica(args, "scans.api", params)
 
 
 def cmd_osserva(args) -> int:
@@ -435,7 +435,7 @@ def cmd_osserva(args) -> int:
 
 def cmd_spiega(args) -> int:
     """`tcv spiega <id>`: un risultato dell'ultima verifica spiegato in italiano semplice."""
-    return _registry_command("risultati.spiega", {"risultato": args.risultato}, Path(args.path))
+    return _registry_command("findings.explain", {"risultato": args.risultato}, Path(args.path))
 
 
 def cmd_regola(args) -> int:
@@ -443,7 +443,7 @@ def cmd_regola(args) -> int:
     from tcv import pagine
     if not args.regola:
         params = {k: v for k, v in (("strumento", args.strumento), ("cerca", args.cerca)) if v}
-        return _registry_command("regole.list", params, Path.cwd())
+        return _registry_command("rules.list", params, Path.cwd())
     trovate = pagine.cerca(args.regola)
     if len(trovate) == 1:
         print(pagine.testo(trovate[0]))
@@ -472,20 +472,20 @@ def cmd_confronta(args) -> int:
         params["cartella"] = str(Path(args.out).resolve())
     print(tr("Confronto di {prima} con {dopo} (puo' durare minuti: due verifiche)...", prima=args.prima,
              dopo=args.dopo or 'HEAD'), flush=True)
-    return _registry_command("scansioni.confronta", params, Path(args.path))
+    return _registry_command("scans.compare", params, Path(args.path))
 
 
 def cmd_notifiche(args) -> int:
     """`tcv notifiche ...`: la notifica su Telegram dei problemi gravi nuovi."""
     azione = args.notifiche_command or "mostra"
     if azione == "mostra":
-        return _registry_command("notifiche.read", {}, Path.cwd())
+        return _registry_command("notifications.read", {}, Path.cwd())
     if azione == "prova":
-        return _registry_command("notifiche.prova", {}, Path.cwd())
+        return _registry_command("notifications.test", {}, Path.cwd())
     if azione in ("accendi", "spegni"):
-        return _registry_command("notifiche.cambia", {"attive": azione == "accendi"}, Path.cwd())
+        return _registry_command("notifications.change", {"attive": azione == "accendi"}, Path.cwd())
     if azione == "togli":
-        return _registry_command("notifiche.cambia", {"togli": True}, Path.cwd())
+        return _registry_command("notifications.change", {"togli": True}, Path.cwd())
     token = args.token
     if not token and sys.stdin.isatty():
         import getpass
@@ -493,7 +493,7 @@ def cmd_notifiche(args) -> int:
     params = {"chat": args.chat, "attive": True}
     if token:
         params["token"] = token
-    return _registry_command("notifiche.cambia", params, Path.cwd())
+    return _registry_command("notifications.change", params, Path.cwd())
 
 
 def _ask_once():
@@ -599,7 +599,7 @@ def cmd_fix_ai(args, root: Path) -> int:
             params[chiave] = valore
     try:
         ctx = carica(root)
-        s = esegui(ctx, "correzioni.proponi_ai", {**params, "stima": True})
+        s = esegui(ctx, "fixes.propose_ai", {**params, "stima": True})
         if not s["data"].get("richieste"):
             print(tr("Niente da far correggere a Claude: nessun problema confermato o grave con file e riga "
                      "(prima `tcv review auto`, oppure --risultati <id>)."))
@@ -615,7 +615,7 @@ def cmd_fix_ai(args, root: Path) -> int:
         if not args.yes and not _ask(domanda):
             print(tr("Niente inviato."))
             return EXIT_OK
-        res = esegui(ctx, "correzioni.proponi_ai", params)
+        res = esegui(ctx, "fixes.propose_ai", params)
         commit(ctx)
     except CommandError as exc:
         print(tr("errore: {errore}", errore=exc), file=sys.stderr)
@@ -630,9 +630,9 @@ def cmd_fix_ai(args, root: Path) -> int:
     if not res["data"]["proposte"]:
         return EXIT_OK
     if not args.yes and not _ask(tr("Applicare le correzioni provate?")):
-        print(tr("Niente modificato: restano in tcv-report/correzioni-ai.json (tcv exec correzioni.applica_ai)."))
+        print(tr("Niente modificato: restano in tcv-report/correzioni-ai.json (tcv exec fixes.apply_ai)."))
         return EXIT_OK
-    return _registry_command("correzioni.applica_ai", {"correzioni": "tutte"}, root)
+    return _registry_command("fixes.apply_ai", {"correzioni": "tutte"}, root)
 
 
 def cmd_fix(args) -> int:
@@ -687,8 +687,8 @@ def _stampa_da_scegliere(args, root: Path, da_scegliere: list) -> None:
     for c in da_scegliere:
         print(f"# {c.id} {c.regola} {c.file}:{c.riga}: {c.motivo}")
         print(diff(root, [c]))
-    solo = f" regole={','.join(_split(args.only) or [])}" if args.only else ""
-    print(tr("Per applicarne una: tcv exec correzioni.applica correzioni=<id>{solo} --data {cartella}\n", solo=solo,
+    solo = f" rules={','.join(_split(args.only) or [])}" if args.only else ""
+    print(tr("Per applicarne una: tcv exec fixes.apply fixes=<id>{solo} --data {cartella}\n", solo=solo,
              cartella=root))
 
 
@@ -773,7 +773,7 @@ def cmd_progetti(args) -> int:
 
     azione = args.progetti_command
     params = _parametri_progetti(azione, args) or {}
-    comando = {"elenco": "progetti.list"}.get(azione, f"progetti.{azione}")
+    comando = {"elenco": "projects.list"}.get(azione, f"progetti.{azione}")
     if azione not in ("verifica", "cruscotto", "notte"):
         return _registry_command(comando, params, Path.cwd())
     if azione == "notte":
@@ -854,7 +854,7 @@ def _claude_hook(args) -> int:
 def cmd_ci(args) -> int:
     root = Path(args.path).resolve()
     if args.ci_command == "leggi":
-        return _registry_command("ci.mostra", {}, root)
+        return _registry_command("ci.show", {}, root)
     if args.ci_command == "dependabot":
         return _registry_command("ci.dependabot", {}, root)
     params: dict = {"fail_on": args.fail_on} if args.fail_on else {}
@@ -862,7 +862,7 @@ def cmd_ci(args) -> int:
         params["runner"] = args.runner
     if args.riutilizzabile:
         params["riutilizzabile"] = True
-    code = _registry_command("ci.installa", params, root)
+    code = _registry_command("ci.install", params, root)
     if code == 0:
         print(tr("Ora: git add .github/workflows/tcv.yml && git commit -m \"CI: THE CODE VERIFIER\" && git push"))
     return code
@@ -922,7 +922,7 @@ def cmd_config(args) -> int:
 
 def cmd_attestato(args) -> int:
     params = {"nome": args.nome} if args.nome else {}
-    return _registry_command("risultati.attestato", params, Path(args.path).resolve())
+    return _registry_command("findings.certificate", params, Path(args.path).resolve())
 
 
 def cmd_finestra(args) -> int:
@@ -1072,8 +1072,8 @@ def cmd_hook(args) -> int:
         from tcv.hooks import esegui
         return esegui(root, args.fail_on)
     if args.hook_command == "uninstall":
-        return _registry_command("settings.rimuovi_hook", {}, root)
-    code = _registry_command("settings.installa_hook", {"soglia": args.fail_on, "forza": args.force}, root)
+        return _registry_command("settings.remove_hook", {}, root)
+    code = _registry_command("settings.install_hook", {"soglia": args.fail_on, "forza": args.force}, root)
     if code == 0 and not (root / "tcv-report" / "report.json").is_file():
         print(tr("Senza tcv-report/report.json l'hook blocca ogni problema >= {soglia} dei file nel commit, anche "
                  "quelli che c'erano gia': per bloccare solo i nuovi, prima un report (tcv scan .).",
@@ -1088,11 +1088,11 @@ def cmd_init(args) -> int:
     if target.exists() and not args.force:
         print(tr("{file} esiste gia (usa --force per sovrascriverlo)", file=target), file=sys.stderr)
         return EXIT_USAGE
-    return _registry_command("settings.crea", {"sovrascrivi": bool(args.force)}, Path(args.path))
+    return _registry_command("settings.create", {"sovrascrivi": bool(args.force)}, Path(args.path))
 
 
 def cmd_review_apply(args) -> int:
-    code = _registry_command("verdetti.importa", {"file": str(Path(args.verdicts).resolve())},
+    code = _registry_command("verdicts.import", {"file": str(Path(args.verdicts).resolve())},
                              Path(args.project))
     if code == 0:
         print(tr("Rilanciare `tcv scan` per vedere il report con i verdetti applicati."))
@@ -1104,7 +1104,7 @@ def cmd_chiedi(args) -> int:
     for chiave, valore in (("modello", args.model), ("sforzo", args.effort)):
         if valore:
             params[chiave] = valore
-    return _registry_command("risultati.chiedi", params, Path(args.progetto))
+    return _registry_command("findings.ask", params, Path(args.progetto))
 
 
 def cmd_review_auto(args) -> int:
@@ -1115,7 +1115,7 @@ def cmd_review_auto(args) -> int:
     for chiave, valore in (("strumento", args.tool), ("percorso", args.path_prefix), ("modello", args.model)):
         if valore:
             params[chiave] = valore
-    code = _registry_command("verdetti.automatici", params, Path(args.project))
+    code = _registry_command("verdicts.auto", params, Path(args.project))
     if code == 0 and not args.estimate:
         print(tr("Rilanciare `tcv scan` (o `tcv report tcv-report/report.json`) per vedere i verdetti nel report."))
     return code
@@ -1247,7 +1247,7 @@ def build_parser() -> argparse.ArgumentParser:
     fx = sub.add_parser("fix", help=tr("corregge da solo cio' che ha una sola soluzione sicura (azioni GitHub, "
                                     "requisiti e immagini Docker senza versione), dopo aver mostrato le modifiche"))
     fx.add_argument("path", nargs="?", default=".")
-    fx.add_argument("--only", help=tr("solo queste regole, separate da virgola (elenco: tcv describe correzioni.list)"))
+    fx.add_argument("--only", help=tr("solo queste regole, separate da virgola (elenco: tcv describe fixes.list)"))
     fx.add_argument("--yes", action="store_true", help=tr("applica senza chiedere"))
     fx.add_argument("--dry-run", action="store_true", help=tr("mostra le modifiche e non tocca niente"))
     fx.add_argument("--pr", action="store_true", help=tr("le correzioni in un ramo nuovo con commit, push e pull request "

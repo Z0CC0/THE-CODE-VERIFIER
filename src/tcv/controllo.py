@@ -1,4 +1,4 @@
-"""Controllo di un pacchetto prima di installarlo: `tcv exec dipendenze.controlla pacchetto=npm:nome@versione`.
+"""Controllo di un pacchetto prima di installarlo: `tcv exec dependencies.check package=npm:nome@versione`.
 
 Quattro domande, a servizi pubblici, mandando solo il nome del pacchetto e la versione:
 - OSV (https://osv.dev): vulnerabilita' note e pacchetti malevoli (id MAL-);

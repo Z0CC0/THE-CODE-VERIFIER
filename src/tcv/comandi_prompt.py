@@ -69,7 +69,7 @@ def _report_leggi(ctx, p):
     out = {"project": nome, "path": str(codice), "data": str(dati), "folder": str(dati / "tcv-report"),
            "scanned": _quando_report(dati), **file}
     if file.get("json") is None:
-        testo = tr("{progetto}: nessun report ancora (prima una verifica: scansioni.verifica o progetti.verifica)",
+        testo = tr("{progetto}: nessun report ancora (prima una verifica: scans.verify o projects.verify)",
                    progetto=nome)
     else:
         testo = "\n".join(f"{k}: {v if v is not None else '-'}" for k, v in out.items())
@@ -181,7 +181,7 @@ def _registra() -> None:
               params={"activity": {"type": "string", "required": True, "values": attivita,
                                    "help": N_("l'attivita' (prompt.list)")},
                       "project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")},
                       "findings": {"type": "string",
                                    "help": N_("id dei risultati separati da virgola (interi o almeno 4 caratteri); "
                                               "obbligatorio per fix_one ed explain")},
@@ -212,12 +212,12 @@ def _registra() -> None:
                        "segreti il prompt da' solo file, riga e regola."))
     definisci("report.read", summary=N_("dove sono i report dell'ultima verifica (json, html, md, txt, pdf...)"),
               params={"project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")}},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")}},
               example={}, run=_report_leggi, read=True,
               notes=N_("Un percorso e' null se quel file non c'e'. scanned e' l'ora della verifica (UTC)."))
     definisci("report.write", summary=N_("riscrive report.txt e report.pdf dal report.json dell'ultima verifica"),
               params={"project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")},
                       "formats": {"type": "string", "help": N_("txt, pdf o txt,pdf (predefinito: tutti e due)")}},
               example={}, run=_report_scrivi,
               notes=N_("Ogni verifica li scrive gia' da sola: serve per un report di una versione vecchia o dopo "
@@ -238,14 +238,14 @@ def _registra() -> None:
                        "lingua del .tcv.toml contano di piu'."))
     definisci("summary.read", summary=N_("il riassunto di un progetto in parole semplici, per la finestra"),
               params={"project": {"type": "progetto",
-                                  "help": N_("un progetto di progetti.list (predefinito: la cartella di --data)")}},
+                                  "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")}},
               example={}, run=_riassunto_leggi, read=True,
               notes=N_("Dati: project, id, path, data, checked (UTC), score, quality, state (never, fix, ok), "
                        "verdict (una frase), detail, active, serious, buckets (key security, bugs, deps, complexity "
                        "con label, hint, count, serious), top (i 3 peggiori, uno per titolo: id, title, where, severity, bucket, "
                        "places = in quanti posti), all_active (tutti gli attivi, anche quelli che non contano), "
                        "fixable, report_pdf, report_txt, report_folder. Si contano i risultati attivi che contano "
-                       "nel punteggio, senza un verdetto false_positive; gravi = critical o high. I testi sono "
+                       "nel punteggio, senza un verdetto false_positive; serious = critical o high. I testi sono "
                        "nella lingua in uso."))
 
 

@@ -1022,8 +1022,10 @@ def cmd_hook(args) -> int:
     if args.hook_command == "uninstall":
         return _registry_command("settings.rimuovi_hook", {}, root)
     code = _registry_command("settings.installa_hook", {"soglia": args.fail_on, "forza": args.force}, root)
-    if code == 0:
-        print(tr("Per confrontare solo i problemi nuovi, tenere un report in tcv-report/report.json (tcv scan .)."))
+    if code == 0 and not (root / "tcv-report" / "report.json").is_file():
+        print(tr("Senza tcv-report/report.json l'hook blocca ogni problema >= {soglia} dei file nel commit, anche "
+                 "quelli che c'erano gia': per bloccare solo i nuovi, prima un report (tcv scan .).",
+                 soglia=args.fail_on))
     return code
 
 

@@ -20,7 +20,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tcv.lingua import N_, inglese, messaggio_di, percorso_di, tr
+from tcv.lingua import N_, inglese, messaggio_di, percorso_di, riscrittura_di, tr
+from tcv.models import SEMPLIFICA
 
 GRAVITA = ("critical", "high", "medium", "low", "info")
 RANGO = {g: 4 - i for i, g in enumerate(GRAVITA)}
@@ -121,7 +122,8 @@ ATTIVITA: tuple[Attivita, ...] = (
              N_("Aggiorna le librerie con falle note, una alla volta, senza rompere il programma."),
              campi=("count", "mode", "after", "notes")),
     Attivita("simplify", "fix", "main", N_("Semplifica il codice difficile"),
-             N_("Divide le funzioni troppo intricate senza cambiare cosa fanno, con i test verdi prima e dopo."),
+             N_("Accorcia il codice che si scrive con meno righe e divide le funzioni troppo intricate, senza cambiare "
+                "cosa fanno, con i test verdi prima e dopo."),
              campi=("findings", "count", "mode", "after", "notes"), risultati="optional", massimo=5),
     Attivita("fix_one", "fix", "finding", N_("Correggi questo problema"),
              N_("Il problema scelto, corretto con una modifica piccola."),
@@ -264,7 +266,15 @@ class Fonte:
         return self._segrete[1]
 
     def attivi(self) -> list[dict]:
-        """I risultati attivi senza un verdetto «falso positivo» dato dopo la scansione."""
+        """I problemi attivi senza un verdetto «falso positivo» dato dopo la scansione."""
+        return [f for f in self._in_piedi() if f.get("tool") != SEMPLIFICA]
+
+    def da_semplificare(self) -> list[dict]:
+        """Il codice che si puo' accorciare (non sono problemi), dal risparmio piu' grande."""
+        from tcv.sintesi import righe_in_meno
+        return sorted((f for f in self._in_piedi() if f.get("tool") == SEMPLIFICA), key=lambda f: -righe_in_meno(f))
+
+    def _in_piedi(self) -> list[dict]:
         return [f for f in self.findings if f.get("status") == "active"
                 and self.verdetto(f).get("verdict") != "false_positive"]
 
@@ -1338,48 +1348,119 @@ def _soglia_complessita(f: Fonte):
             return None
 
 
+def _intricata(x: dict) -> bool:
+    return (x.get("tool") == "complexity" or bool(_COMPLESSITA.search(str(x.get("rule_id") or "")))
+            or str(x.get("rule_id")) in ("C901", "PLR0912", "PLR0915"))
+
+
+def _gruppi_simplify(r: Richiesta) -> tuple[list[dict], list[dict], list[dict]]:
+    """Il codice da accorciare, le funzioni gemelle e le funzioni intricate; con dei risultati scelti solo quelli."""
+    punti = [x for x in r.scelti if x.get("tool") == SEMPLIFICA] if r.scelti else r.fonte.da_semplificare()
+    intricate = [x for x in r.scelti if x.get("tool") != SEMPLIFICA] if r.scelti else sorted(
+        (x for x in r.fonte.attivi() if _intricata(x)), key=lambda x: -_complessita(x))
+    return ([x for x in punti if x.get("rule_id") != "twin-functions"],
+            [x for x in punti if x.get("rule_id") == "twin-functions"], intricate)
+
+
+def _spartiti(gruppi: tuple[list[dict], ...], massimo: int | None) -> list[list[dict]]:
+    """I primi di ogni gruppo, in ordine, senza superare il massimo: un posto per ogni gruppo che ha qualcosa, il resto
+    ai primi gruppi."""
+    liberi = massimo or MAX_TETTO
+    posti = []
+    for g in gruppi:
+        posti.append(min(1, len(g), liberi))
+        liberi -= posti[-1]
+    for i, g in enumerate(gruppi):
+        piu = min(len(g) - posti[i], liberi)
+        posti[i], liberi = posti[i] + piu, liberi - piu
+    return [g[:n] for g, n in zip(gruppi, posti, strict=True)]
+
+
+def _codice(titolo: str, testo: str, massimo: int = 60) -> list[str]:
+    righe = [x.replace(APRE, "").replace(CHIUDE, "").rstrip()[:200] for x in testo.split("\n")]
+    tagliate = [*righe[:massimo], "..."] if len(righe) > massimo else righe
+    return [titolo, "  " + APRE, *("  " + x for x in tagliate), "  " + CHIUDE]
+
+
+def _voce_simplify(x: dict, n: int) -> list[str]:
+    """Un punto da accorciare: dove, da quante a quante righe, prima, dopo e cosa controllare."""
+    s = riscrittura_di(x) or {}
+    posti = s.get("places") or []
+    prima = int(s.get("end") or 0) - int(s.get("start") or 0) + 1
+    if len(posti) > 1:
+        corpo = [tr("Le copie, {n} righe in meno in tutto: {posti}", n=s.get("saved"),
+                    posti=", ".join(_dove({"path": p[0], "line": p[1]}) for p in posti[:12]))]
+    else:
+        corpo = [tr("Righe: da {prima} a {dopo}.", prima=prima, dopo=prima - int(s.get("saved") or 0))
+                 + (" " + tr("Stesso risultato.") if s.get("level") == "safe" else "")]
+    corpo += _codice(tr("Prima:"), str(s.get("before") or ""))
+    if s.get("after"):
+        corpo += _codice(tr("Dopo, uno schema:") if s.get("level") == "idea" else tr("Dopo:"), str(s["after"]))
+    if s.get("risk"):
+        corpo.append(tr("Da controllare: {rischio}", rischio=dato(s["risk"])))
+    return [f"{n}. {_dove(x)} — {_messaggio(x, 240)} — id {x.get('fingerprint')}", *("   " + y for y in corpo)]
+
+
+def _sezioni_simplify(r: Richiesta, c: Comandi, gruppi, inclusi: list[list[dict]]) -> list[str]:
+    titoli = (tr("Il codice che si scrive con meno righe"), tr("Le funzioni gemelle"), tr("Le funzioni più intricate"))
+    if not any(inclusi):
+        return ["## " + tr("Il codice da semplificare"), "",
+                tr("Niente da accorciare e nessuna funzione oltre la soglia di complessita' nell'ultima verifica.")
+                if r.fonte.report is not None else tr("Prima la verifica (vedi sopra)."), ""]
+    righe = []
+    for i, (titolo, tutti, scelti) in enumerate(zip(titoli, gruppi, inclusi, strict=True)):
+        if not scelti:
+            continue
+        righe += [intestazione_risultati(titolo, len(scelti), len(tutti)), ""]
+        for n, x in enumerate(scelti, 1):
+            righe += [f"{n}. {_dove(x)} — {_messaggio(x, 200)} — id {x.get('fingerprint')}"] if i == 2 \
+                else _voce_simplify(x, n)
+        righe.append("")
+        righe += altri(len(tutti) - len(scelti), c.dati("findings.list", strumento="complexity") if i == 2
+                       else c.dati("findings.list", bucket="simplify"))
+    return righe
+
+
 def _simplify(r: Richiesta, c: Comandi) -> Prompt:
     f = r.fonte
-    if r.scelti:
-        candidati = r.scelti
-    else:
-        candidati = [x for x in f.attivi() if x.get("tool") == "complexity"
-                     or _COMPLESSITA.search(str(x.get("rule_id") or ""))
-                     or str(x.get("rule_id")) in ("C901", "PLR0912", "PLR0915")]
-        candidati.sort(key=lambda x: -_complessita(x))
-    inclusi, totale = _scegli(candidati, r.massimo)
-    soglia = _soglia_complessita(f)
-    righe = [tr("Riduci la complessita' delle funzioni piu' difficili da capire e da collaudare, senza cambiare cio' "
-                "che fanno.") + (" " + tr("La soglia di complessita' e' {soglia}.", soglia=soglia) if soglia else ""),
-             ""]
+    gruppi = _gruppi_simplify(r)
+    corti, gemelle, intricate = inclusi = _spartiti(gruppi, r.massimo)
+    soglia = _soglia_complessita(f) if intricate else None
+    righe = [tr("Rendi questo codice piu' corto e piu' facile da capire, senza cambiare cio' che fa.")
+             + (" " + tr("La soglia di complessita' e' {soglia}.", soglia=soglia) if soglia else ""), ""]
     righe += sezione_progetto(f, c)
+    pronte = sorted({"semplifica/" + str(x["rule_id"]) for x in corti if (x.get("rewrite") or {}).get("after")})
     righe += sezione_comandi(c, [
         (c.dati("findings.read", risultato="<id>"), tr("un risultato con il codice attorno")),
+        *([(c.codice("fixes.list", regole=",".join(pronte)), tr("le riscritture pronte, ognuna con il suo id: `tcv "
+                                                               "fixes.apply fixes=<id>` ne applica una"))] if pronte else []),
         (c.verifica(), tr("la verifica di nuovo, dopo le modifiche")),
     ])
-    titolo = tr("Le funzioni da semplificare")
-    if not inclusi:
-        righe += ["## " + titolo, "", tr("Nessuna funzione oltre la soglia di complessita' nell'ultima verifica.")
-                  if f.report is not None else tr("Prima la verifica (vedi sopra)."), ""]
-    else:
-        righe += [intestazione_risultati(titolo, len(inclusi), totale), ""]
-        righe += [f"{i}. {_dove(x)} — {_messaggio(x, 200)} — id {x.get('fingerprint')}"
-                  for i, x in enumerate(inclusi, 1)] + [""]
-        righe += altri(totale - len(inclusi), c.dati("findings.list", strumento="complexity"))
+    righe += _sezioni_simplify(r, c, gruppi, inclusi)
     righe += lavoro(r, c, [
-        tr("Prima di tutto lancia i collaudi del progetto e annota cosa passa: e' il riferimento."),
+        tr("Lancia i collaudi del progetto e annota cosa passa: e' il riferimento."),
+        tr("Per ogni punto leggi il pezzo e chi lo usa, e di' in una riga cosa fa."),
+        *([] if r.scelti else [tr("Negli stessi file cerca anche cio' che uno strumento non vede: codice che rifa' una "
+                                  "funzione della libreria standard, o una che il progetto ha gia'.")]),
     ], [
-        tr("Se una funzione non ha collaudi, scrivine prima qualcuno che fissi cio' che fa adesso."),
-        tr("Una funzione alla volta: estrai i pezzi con un compito chiaro in funzioni piccole con un nome che dice "
-           "cosa fanno, togli i rami duplicati, usa ritorni anticipati invece di if annidati."),
-    ], [tr("Dopo ogni funzione rilancia i collaudi: devono passare gli stessi di prima.")])
+        tr("Se nessun collaudo copre il pezzo, scrivine prima uno che fissa cio' che fa oggi."),
+        tr("Riscrivi un punto alla volta. Il «dopo» e' una proposta: se c'e' qualcosa da controllare, controllalo prima. "
+           "Se la versione corta si legge peggio, lascia tutto com'e' e dillo."),
+        *([tr("Funzioni gemelle: tieni quella indicata, falla usare agli altri posti e togli le copie. Se devono poter "
+              "cambiare una senza l'altra, lasciale.")] if gemelle else []),
+        *([tr("Funzioni intricate: estrai i pezzi con un compito chiaro in funzioni piccole con un nome che dice cosa "
+              "fanno, togli i rami duplicati, usa ritorni anticipati invece di if annidati.")] if intricate else []),
+    ], [tr("Dopo ogni punto rilancia i collaudi: verdi come prima. Prova anche gli ingressi strani: vuoto, un elemento "
+           "solo, `None`.")])
     righe += regole(
         r, tr("Nessun cambiamento di comportamento, di nomi pubblici o di formati."),
-        tr("Non toccare le funzioni che non sono nell'elenco, salvo i pezzi estratti."))
+        tr("Non toccare altro codice.") if r.scelti else
+        tr("Non toccare altro codice, salvo i pezzi estratti e cio' che hai trovato tu con le stesse regole."))
     righe += fatto_lavoro(
-        r, tr("Ogni funzione dell'elenco e' piu' semplice, o c'e' scritto perche' non conviene dividerla."),
-        tr("I collaudi passano come prima."))
-    return Prompt("\n".join(righe), inclusi, totale)
+        r, tr("I collaudi passano come prima."),
+        tr("In fondo una tabella: file, righe prima, righe dopo, cosa e' cambiato. Anche i punti lasciati com'erano, "
+           "con il perche'."))
+    return Prompt("\n".join(righe), [x for g in inclusi for x in g], sum(len(g) for g in gruppi))
 
 
 # ---- Migliorare

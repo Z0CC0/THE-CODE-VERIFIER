@@ -386,7 +386,7 @@ def semplificazione(f: dict) -> str:
         misura = tr("{n} righe in meno in {posti} posti", n=saved, posti=len(r["places"]))
     else:
         prima = int(r.get("end") or 0) - int(r.get("start") or 0) + 1
-        misura = tr("da {prima} a {dopo} righe", prima=prima, dopo=max(0, prima - saved))
+        misura = tr("righe: da {prima} a {dopo}", prima=prima, dopo=max(0, prima - saved))
     livello = {"safe": tr("stesso risultato"), "check": tr("da controllare"),
                "idea": tr("da valutare")}.get(str(r.get("level")), "")
     return f"{dove(f)} ({misura}; {livello}) {pulito(messaggio_di(f), 200)}"

@@ -656,6 +656,7 @@ def cmd_fix_ai(args, root: Path) -> int:
 
 def cmd_fix(args) -> int:
     from tcv.correzioni import proponi
+    from tcv.correzioni_semplifica import PREFISSO, provate
 
     root = Path(args.path).resolve()
     if not root.is_dir():
@@ -669,7 +670,12 @@ def cmd_fix(args) -> int:
     tutte, note = proponi(root, regole=set(_split(args.only) or []) or None, untrusted=args.untrusted)
     for n in note:
         print(tr("Non corretto: {nota}", nota=n))
-    correzioni = [c for c in tutte if c.sicura]
+    if not args.only:  # il codice da accorciare solo se la regola e' chiesta per nome
+        tutte = [c for c in tutte if not c.regola.startswith(PREFISSO)]
+    annullate: list[str] = []
+    correzioni = provate(root, [c for c in tutte if c.sicura], annullate)
+    for n in annullate:
+        print(tr("Non corretto: {nota}", nota=n))
     _stampa_da_scegliere(args, root, [c for c in tutte if not c.sicura])
     if not correzioni:
         print(tr("Niente da correggere automaticamente."))

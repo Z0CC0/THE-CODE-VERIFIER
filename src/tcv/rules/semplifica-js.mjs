@@ -668,6 +668,8 @@ function daIf(blocco, i) {
 
 function guardaTabella(ambito, blocco, i) {
   const s = blocco[i];
+  const sopra = i && s.type === "IfStatement" && blocco[i - 1].type === "IfStatement" ? daIf(blocco, i - 1) : null;
+  if (sopra && sopra.tolti.includes(s)) return null;  // la catena comincia prima: si dice intera, dal suo inizio
   const c = s.type === "SwitchStatement" ? daSwitch(s) : daIf(blocco, i);
   if (!c || c.casi.length < MIN_CASI || !semplice(c.soggetto)) return null;
   let tolti = c.tolti || [s], riserva = c.riserva, testa = "return ";
@@ -724,6 +726,7 @@ function guardaRipetute(ambito, blocco, i) {
     && !trova(x, (y) => y.type === "AwaitExpression" || y.type === "YieldExpression");
   if (!adatta(s)) return null;
   const f = forma(s), fila = [s];
+  if (i && adatta(blocco[i - 1]) && forma(blocco[i - 1]) === f) return null;  // la fila comincia prima
   for (let j = i + 1; j < blocco.length && adatta(blocco[j]) && forma(blocco[j]) === f; j++) fila.push(blocco[j]);
   if (fila.length < MIN_RIPETUTE) return null;
   const tab = fila.map((x) => valori(x));

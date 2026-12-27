@@ -75,11 +75,27 @@ def righe_in_meno(f: dict) -> int:
     return int(riscrittura.get("saved") or 0) if isinstance(riscrittura, dict) else 0
 
 
-def in_vigore(risultati: list[dict], verdetti: dict[str, dict]) -> list[dict]:
+def in_vigore(risultati: list[dict], verdetti: dict[str, dict], report: dict | None, dati) -> list[dict]:
     """I risultati di un report con i verdetti di adesso (impronta -> verdetto): un punto da semplificare messo da parte
     da un «falso positivo» che poi e' stato tolto torna attivo subito, senza aspettare un'altra scansione. Solo quelli:
-    non sono problemi, e lo stato di prima si rimette sapendo com'era."""
-    return [_rimesso(f) if _senza_piu_verdetto(f, verdetti) else f for f in risultati]
+    non sono problemi, e lo stato di prima si rimette sapendo com'era. In un progetto non fidato i verdetti vengono da
+    un riferimento Git, non dal file: li' decide la scansione."""
+    if ((report or {}).get("project") or {}).get("untrusted") or not any(_senza_piu_verdetto(f, verdetti) for f in risultati):
+        return risultati
+    tutti = {**_verdetti_del_codice(report, dati), **verdetti}
+    return [_rimesso(f) if _senza_piu_verdetto(f, tutti) else f for f in risultati]
+
+
+def _verdetti_del_codice(report: dict | None, dati) -> dict[str, dict]:
+    """I verdetti nella cartella del codice, quando i report stanno in un'altra."""
+    from pathlib import Path
+
+    from tcv.review import load_reviews
+    codice = str((report or {}).get("root") or "")
+    try:
+        return load_reviews(Path(codice)) if codice and Path(codice).resolve() != Path(dati).resolve() else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _senza_piu_verdetto(f: dict, verdetti: dict[str, dict]) -> bool:

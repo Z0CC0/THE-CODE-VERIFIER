@@ -33,6 +33,8 @@ def tabella(mod: Modulo, ambito: ast.AST, blocco: list[ast.stmt], i: int) -> Cam
     if isinstance(s, ast.Match):
         catena = _da_match(blocco, i)
     elif isinstance(s, ast.If):
+        if i and (sopra := _da_if(blocco, i - 1)) and s in sopra.tolti:
+            return None  # la catena comincia prima: si dice intera, dal suo inizio
         catena = _da_if(blocco, i)
     else:
         return None
@@ -242,6 +244,8 @@ def _fila(blocco: list[ast.stmt], i: int) -> list[ast.stmt]:
     if not _ripetibile(s):
         return []
     forma, fila = _forma(s), [s]
+    if i and type(blocco[i - 1]) is type(s) and _ripetibile(blocco[i - 1]) and _forma(blocco[i - 1]) == forma:
+        return []  # la fila comincia prima: si dice intera, dal suo inizio
     for t in blocco[i + 1:]:
         if type(t) is not type(s) or not _ripetibile(t) or _forma(t) != forma:
             break

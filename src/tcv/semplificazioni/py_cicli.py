@@ -578,8 +578,10 @@ def con_gruppi(p: Punto, giro: Giro) -> Cambio | None:
     k = giro.espr(chiave)
     if conta:
         counter = p.mod.importato("collections", "Counter")
-        testo = impagina(testa, Scelta(k, giro.bersaglio, giro.sorgente, None),
-                         Involucro(f"dict({counter or 'Counter'}(", "))"), p.rientro, p.mod.limite)
+        testo = f"{p.rientro}{testa}dict({counter or 'Counter'}({giro.scrittore.di(giro.ciclo.iter).testo}))"
+        if k.testo != giro.bersaglio.testo or len(testo) > p.mod.limite:
+            testo = impagina(testa, Scelta(k, giro.bersaglio, giro.sorgente, None),
+                             Involucro(f"dict({counter or 'Counter'}(", "))"), p.rientro, p.mod.limite)
         return Cambio("group-by", tolti, testo, M_("il ciclo conta quante volte compare ogni valore: e' `Counter`"),
                       rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo,
                       importa=[] if counter else ["from collections import Counter"])

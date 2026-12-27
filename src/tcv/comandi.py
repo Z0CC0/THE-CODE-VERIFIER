@@ -37,6 +37,7 @@ from typing import Callable
 from tcv import __version__
 from tcv import nomi as _nomi
 from tcv.lingua import N_, tr, tr_n
+from tcv import correzioni_semplifica as _correzioni_semplifica
 from tcv import correzioni_sicurezza as _correzioni_sicurezza
 from tcv import correzioni_strumenti as _correzioni_strumenti
 
@@ -296,7 +297,8 @@ class Contesto:
         area = _AREA_INTERNA.get(area, area)
         if area == "risultati":
             from tcv.sintesi import in_vigore
-            return in_vigore(self.stato[area], {v["id"]: v for v in self.stato.get("verdetti") or []})
+            return in_vigore(self.stato[area], {v["id"]: v for v in self.stato.get("verdetti") or []}, self.report,
+                             self.dati)
         if area == "regole":  # le pagine delle regole: dati di TCV, uguali per ogni progetto (sola lettura)
             from tcv import pagine
             return list(pagine.tutte().values())
@@ -1830,7 +1832,7 @@ REGOLE_CORREGGIBILI = ["unpinned-action", "checkout-token", "mql-esito-ignorato"
                        "usedforsecurity", "file-sensibili", "unpinned-requirement", "unpinned-base-image", "unpinned-compose-image",
                         "vulnerable-dependency", "dipendenze-senza-attesa", *_correzioni_sicurezza.REGOLE,
                         *(r for r in _correzioni_sicurezza.REGOLE_JS if r not in _correzioni_sicurezza.REGOLE),
-                        *_correzioni_strumenti.REGOLE]
+                        *_correzioni_strumenti.REGOLE, *_correzioni_semplifica.REGOLE]
 CAMPI_CORREZIONI = ["id", "file", "riga", "regola", "sicura", "prima", "dopo"]
 
 
@@ -1913,7 +1915,9 @@ def _correzioni_applica(ctx, p):
     from tcv import correzioni
 
     proposte, note = _proposte(ctx, "fixes.apply", p)
-    proposte, da_scegliere = _correzioni_scelte(proposte, p.get("correzioni", "all").strip())
+    regole = {x.strip() for x in (p.get("regole") or "").split(",")}
+    proposte, da_scegliere, piu_corte = _correzioni_scelte(proposte, p.get("correzioni", "all").strip(), regole)
+    proposte = _correzioni_semplifica.provate(ctx.dati, proposte, note)
     nuovi = correzioni.testi_nuovi(ctx.dati, proposte)
 
     def scrivi(c):
@@ -1922,22 +1926,31 @@ def _correzioni_applica(ctx, p):
     if nuovi:
         ctx.file_nuovi.append(scrivi)
     comandi = [{"command": c.comando, "cartella": c.cartella} for c in proposte if c.comando]
-    return {"text": _testo_applicate(proposte, nuovi, note, comandi, da_scegliere), "ids": [c.id for c in proposte],
+    testo = _testo_applicate(proposte, nuovi, note, comandi, da_scegliere)
+    if piu_corte:
+        testo += tr_n(N_("\n{n} riscrittura piu' corta non applicata: chiederla per id, o con rules=semplifica/<regola>"),
+                      N_("\n{n} riscritture piu' corte non applicate: chiederle per id, o con rules=semplifica/<regola>"),
+                      n=piu_corte)
+    return {"text": testo, "ids": [c.id for c in proposte],
             "data": {"correzioni": [c.to_dict() for c in proposte], "file": sorted(nuovi), "non_corretti": note,
                      "comandi": comandi, "da_scegliere": [c.to_dict() for c in da_scegliere]}}
 
 
-def _correzioni_scelte(proposte: list, scelte: str) -> tuple[list, list]:
-    """(da applicare, da scegliere una per una): con «tutte» solo le sicure, le altre si applicano solo per id."""
+def _correzioni_scelte(proposte: list, scelte: str, regole: set[str]) -> tuple[list, list, int]:
+    """(da applicare, da scegliere una per una, quante riscritture piu' corte lasciate stare): con «tutte» solo le
+    sicure, le altre si applicano solo per id. Il codice da accorciare non e' un problema: con «tutte» si tocca solo se
+    la sua regola e' chiesta per nome."""
     if scelte in ("all", "tutte"):  # quelle che cambiano cio' che il codice fa in qualche caso solo scelte una per una
-        return [c for c in proposte if c.sicura], [c for c in proposte if not c.sicura]
+        chieste = [c for c in proposte
+                   if not c.regola.startswith(_correzioni_semplifica.PREFISSO) or c.regola in regole]
+        return ([c for c in chieste if c.sicura], [c for c in chieste if not c.sicura], len(proposte) - len(chieste))
     ids = [x.strip() for x in scelte.split(",") if x.strip()]
     trovate = {c.id: c for c in proposte}
     mancanti = [i for i in ids if i not in trovate]
     if mancanti or not ids:
         raise CommandError(tr("fixes.apply: fixes: given {scelte}, accepted: all, {trovate}",
                                scelte=_json(scelte), trovate=elenco(trovate)), "correzioni")
-    return [trovate[i] for i in ids], []
+    return [trovate[i] for i in ids], [], 0
 
 
 def _testo_applicate(proposte: list, nuovi, note: list[str], comandi: list[dict], da_scegliere: list) -> str:

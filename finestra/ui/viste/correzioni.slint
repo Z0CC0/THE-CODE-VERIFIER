@@ -61,8 +61,8 @@ export component VistaCorrezioni inherits Rectangle {
                         nome: @tr("Scegli tutte");
                         accessible-role: checkbox;
                         accendibile: true;
-                        attivo: StatoCorrezioni.scelte == StatoCorrezioni.correzioni.length;
-                        premuto => { StatoCorrezioni.tutte(StatoCorrezioni.scelte != StatoCorrezioni.correzioni.length); }
+                        attivo: StatoCorrezioni.tutte-scelte;
+                        premuto => { StatoCorrezioni.tutte(!StatoCorrezioni.tutte-scelte); }
                     }
                 }
                 // cosa sono quelle trovate, tutti i tipi; e perche' possono essere piu' dei problemi contati

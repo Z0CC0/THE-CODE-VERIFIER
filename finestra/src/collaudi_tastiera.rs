@@ -22,9 +22,9 @@ use crate::{
 /// Chi ha la tastiera, come lo vede il Narratore: il ruolo, il nome e la misura dell'elemento accessibile piu'
 /// vicino (un bottone ha dentro la sua `Tastiera` larga 0: il Narratore dice il bottone).
 #[derive(Debug, Clone, PartialEq)]
-struct Fuoco {
-    ruolo: String,
-    nome: String,
+pub(crate) struct Fuoco {
+    pub ruolo: String,
+    pub nome: String,
     largo: f32,
     alto: f32,
 }
@@ -42,7 +42,7 @@ fn chi_ha_la_tastiera(ui: &Principale) -> Option<Fuoco> {
     })
 }
 
-fn fuoco(ui: &Principale) -> Fuoco {
+pub(crate) fn fuoco(ui: &Principale) -> Fuoco {
     chi_ha_la_tastiera(ui).expect("qualcuno deve avere la tastiera")
 }
 
@@ -68,7 +68,7 @@ fn giro(vista: &str, volte: usize, t: Key) -> Vec<(String, String)> {
 }
 
 /// Tab fino a un elemento con quel ruolo e quel nome (al massimo 60 volte): se non c'e', il collaudo cade.
-fn tab_fino_a(ui: &Principale, ruolo: &str, nome: &str) {
+pub(crate) fn tab_fino_a(ui: &Principale, ruolo: &str, nome: &str) {
     for _ in 0..60 {
         tasto(ui, Key::Tab);
         let f = fuoco(ui);
@@ -93,7 +93,7 @@ const ATTIVI: [AccessibleRole; 9] = [
 ];
 
 /// Ogni elemento attivo che si vede ha un nome; torna quanti sono (per sapere che il controllo ha guardato qualcosa).
-fn tutti_con_un_nome(ui: &Principale, dove: &str) -> usize {
+pub(crate) fn tutti_con_un_nome(ui: &Principale, dove: &str) -> usize {
     let mut visti = 0;
     for e in ElementQuery::from_root(ui).match_descendants().find_all() {
         let Some(ruolo) = e.accessible_role() else { continue };
@@ -664,7 +664,7 @@ fn nei_problemi_tab_passa_dai_filtri_alla_lista_e_poi_al_problema_aperto() {
     r.set_scelto(0);
     r.set_dettaglio(true);
     avanti(&ui);
-    tab_fino_a(&ui, "RadioButton", "CODICE DIFFICILE");
+    tab_fino_a(&ui, "RadioButton", "SI PUÒ SEMPLIFICARE");
     tasto(&ui, Key::Tab);
     assert_eq!((fuoco(&ui).ruolo.as_str(), fuoco(&ui).nome.as_str()), ("List", "Problemi"), "dopo i filtri, la lista");
     tasto(&ui, Key::Tab);

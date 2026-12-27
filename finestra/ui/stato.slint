@@ -89,13 +89,17 @@ export global StatoControlla {
     in property <int> attivi;
     in property <int> sistemabili;            // quanti ne sistema TCV da solo
     in property <int> tutti-attivi;           // tutti gli attivi, anche quelli che non contano (la lista della vista esperta)
+    // quanto si puo' semplificare (summary.read simplify): «12 punti si possono semplificare: 85 righe in meno»; vuoto
+    // se non c'e' niente (o tcv e' di una versione prima). Non e' un quinto numero: non e' un errore
+    in property <string> semplifica;
+    in property <string> semplifica-aiuto;
     in property <string> scomposizione;       // «322 risultati attivi: 230 contano · 81 informativi · …» (vista esperta)
     in property <[string]> note;              // le frasi di summary.read notes: chi non conta, controllo vecchio o incompleto
     in property <int> non-contati;            // quanti risultati non entrano nei numeri (summary.read not_counted.total)
     in property <string> errore;              // l'ultimo controllo del progetto scelto non e' riuscito: perche' (parole di tcv)
     in-out property <bool> non-fidato;        // la casella del dialogo «Aggiungi una cartella» (projects.add untrusted)
     callback sistemali();                     // il prompt «Sistema i problemi», gia' fatto
-    callback vedi(string);                    // i Problemi: "" tutti, "gravi", o un gruppo
+    callback vedi(string);                    // i Problemi: "" tutti, "gravi", un gruppo o "simplify"
     callback apri-peggiore(int);              // i Problemi con quel problema aperto
     callback correzioni();                    // le correzioni automatiche
     // aggiungere una cartella (l'ultima voce della tendina dei progetti)
@@ -144,6 +148,7 @@ export struct Risultato {
     nuovo: bool,
     soppresso: bool,
     verdetto: string,
+    in-meno: int,           // le righe che si risparmiano semplificando (saved); 0 per gli altri risultati
 }
 
 /// Una riga del codice attorno a un risultato; `segnata` e' la riga del risultato.
@@ -156,7 +161,7 @@ export global StatoRisultati {
     in property <[Risultato]> risultati;
     in property <bool> caricando;
     in property <string> conteggio;
-    in-out property <int> filtro;             // 0 tutti, 1 gravi, 2 sicurezza, 3 errori, 4 librerie, 5 codice difficile
+    in-out property <int> filtro;             // 0 tutti, 1 gravi, 2 sicurezza, 3 errori, 4 librerie, 5 codice difficile, 6 si puo' semplificare
     in-out property <int> stato;              // 0 attivi, 1 soppressi, 2 tutti (vista esperta)
     in-out property <int> gravita;            // 0 tutte, poi critical, high, medium, low
     in-out property <bool> da-rivedere;
@@ -195,7 +200,20 @@ export global StatoRisultati {
     in property <string> s-sbagliato;
     in property <string> s-corretto;
     in property <string> s-strumento;         // il messaggio dello strumento com'e' (vista esperta)
-    callback chiedi(string);                  // il prompt per Claude su questo risultato: explain, fix_one, review
+    callback chiedi(string);                  // il prompt per Claude su questo risultato: explain, fix_one, review, simplify
+    // SI PUO' SEMPLIFICARE: il risultato aperto ha un «prima» e un «dopo» (findings.read, rewrite)
+    in property <bool> r-c-e;
+    in property <int> r-in-meno;              // quante righe in meno
+    in property <string> r-livello;           // safe (fa la stessa cosa), check (da controllare), idea
+    in property <[RigaCodice]> r-prima;
+    in property <[RigaCodice]> r-dopo;        // vuoto: non c'e' un «dopo» pronto
+    in property <string> r-rischio;           // a cosa stare attenti, a parole
+    in property <[string]> r-posti;           // gli altri posti con gli stessi passaggi, file:riga
+    // NON MI SERVE toglie il punto dalla lista (verdicts.add) e lo mette da parte; RIMETTILO lo riporta (verdicts.delete)
+    in-out property <bool> da-parte;          // la lista mostra quelli messi da parte
+    in property <int> messi-da-parte;         // quanti sono
+    callback non-mi-serve();
+    callback rimetti();
 }
 
 /// Una correzione proposta da `fixes.list`.
@@ -209,6 +227,7 @@ export global StatoCorrezioni {
     in property <bool> caricando;
     in property <bool> applicando;
     in property <int> scelte;
+    in property <bool> tutte-scelte;          // scelte tutte quelle che sceglie TUTTE (non chi accorcia il codice e basta)
     in property <string> esito;
     callback cerca();
     callback scegli(int, bool);

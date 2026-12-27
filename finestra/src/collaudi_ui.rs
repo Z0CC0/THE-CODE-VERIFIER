@@ -278,7 +278,7 @@ fn senza_nessuno_con_la_tastiera_la_finestra_la_riprende() {
 /// La barra di scorrimento con quell'id (`Corpo::verticale`, `Corpo::orizzontale`...) che serve adesso, e quanto
 /// il suo pomello e' sceso (o andato a destra) dall'inizio: 0 = in cima. None se non serve: il pomello e' lungo
 /// quanto tutta la barra (il contenuto ci sta).
-fn barra(ui: &Principale, id: &str) -> Option<(ElementHandle, f32)> {
+pub(crate) fn barra(ui: &Principale, id: &str) -> Option<(ElementHandle, f32)> {
     let pomelli: Vec<ElementHandle> = ElementHandle::find_by_element_id(ui, "Barra::pomello").collect();
     ElementHandle::find_by_element_id(ui, id).find_map(|b| {
         let (bp, bd) = (b.absolute_position(), b.size());

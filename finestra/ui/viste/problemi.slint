@@ -3,10 +3,12 @@
 // e' un problema, come si corregge), con il codice attorno e tre domande pronte per Claude (spiegamelo, correggilo,
 // e' un falso allarme?). Nella vista esperta: attivi/soppressi/tutti, gravita', da rivedere, nuovi, la regola e lo
 // strumento, il percorso dei dati e il verdetto (`verdicts.add`, `verdicts.delete`).
+// L'ultimo gruppo, SI PUO' SEMPLIFICARE, non e' fatto di errori: ogni riga dice quante righe si risparmiano, e quello
+// aperto mostra il codice com'e' e come diventa (`rewrite` di findings.read).
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
-import { Stato, StatoRisultati, StatoControlla, Risultato } from "../stato.slint";
-import { Frecce, Testata, Corpo, Barra, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto, Fuoco } from "../comuni.slint";
+import { Stato, StatoRisultati, StatoControlla, Risultato, RigaCodice } from "../stato.slint";
+import { Frecce, Testata, Corpo, Barra, ScorreDiLato, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto, Fuoco } from "../comuni.slint";
 import { MenuReport } from "../report.slint";
 
 /// Una parte della spiegazione: il titolo piccolo e il testo (gli esempi in carattere fisso).
@@ -25,16 +27,107 @@ component Parte inherits VerticalLayout {
     }
 }
 
+/// UNA RIGA DI CODICE: il numero e il testo; `segnata`, col filo rosso. `intera`: larga quanto il testo (chi la mostra
+/// scorre di lato), se no il testo che non ci sta finisce con «…».
+component RigaDiCodice inherits Rectangle {
+    in property <RigaCodice> c;
+    in property <bool> intera;
+    in property <length> largo-numeri: 44px * max(1, Tema.scala);
+    height: max(20px, 12px * Tema.scala * 1.25 + 4px);
+    background: self.c.segnata ? Tema.velo-10 : transparent;
+    if root.c.segnata: Rectangle { x: 0px; width: 3px; background: Tema.rosso; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+        Text { text: root.c.n; width: root.largo-numeri; color: root.c.segnata ? Tema.bianco : Tema.testo-spento; font-family: Tema.mono; font-size: 12px * Tema.scala; horizontal-alignment: right; vertical-alignment: center; }
+        Text { text: root.c.testo; color: root.c.segnata ? Tema.bianco : Tema.grigio-c7; font-family: Tema.mono; font-size: 12px * Tema.scala; vertical-alignment: center; overflow: root.intera ? clip : elide; horizontal-stretch: 1; }
+    }
+}
+
+/// UN PEZZO DI CODICE INTERO (com'e', come diventa), nello stile di IL CODICE: le righe lunghe scorrono di lato dentro
+/// il riquadro. Tab ci si ferma: destra e sinistra lo scorrono e ai due capi passano al pezzo vicino. Per il Narratore
+/// e' un gruppo che si chiama `titolo`, e dentro si leggono le righe. `comodo`: la larghezza con cui non scorre.
+component RiquadroCodice inherits Rectangle {
+    in property <string> titolo;
+    in property <[RigaCodice]> righe;
+    out property <length> comodo: codice.preferred-width + 2px;
+    height: scatola.y + scatola.height;
+    etichetta := Etichetta { x: 0px; y: 0px; text: root.titolo; accessible-role: none; }
+    // i numeri larghi quanto l'ultimo (il piu' lungo): il posto serve al codice
+    ultimo := Text { visible: false; text: root.righe[root.righe.length - 1].n; font-family: Tema.mono; font-size: 12px * Tema.scala; accessible-role: none; }
+    scatola := Rectangle {
+        x: 0px;
+        y: etichetta.preferred-height + 6px;
+        height: di-lato.height + 2px;
+        border-width: 1px;
+        border-color: Tema.filo-scatola;
+        border-radius: Tema.raggio;
+        accessible-role: groupbox;
+        accessible-label: root.titolo;
+        di-lato := ScorreDiLato {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            largo: codice.preferred-width;
+            alto: codice.preferred-height;
+            codice := VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                for r in root.righe: RigaDiCodice { c: r; intera: true; largo-numeri: ultimo.preferred-width; }
+            }
+        }
+        tasti := FocusScope {
+            x: 0px;
+            width: 0px;
+            key-pressed(t) => {
+                if Frecce.da-sola(t.modifiers) && (t.text == Key.LeftArrow || t.text == Key.RightArrow) {
+                    let avanti = t.text == Key.RightArrow;
+                    // finito di scorrere, la freccia passa oltre (tenuta giu' no)
+                    if !di-lato.sposta(avanti) && !t.repeat { Frecce.passa(avanti); }
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        Fuoco { acceso: tasti.has-focus; raggio: Tema.raggio; }
+    }
+}
+
+/// COM'E' E COME DIVENTA: affiancati se tutti e due ci stanno senza scorrere di lato, se no uno sotto l'altro.
+component PrimaEDopo inherits Rectangle {
+    property <length> mezzo: (self.width - 12px) / 2;
+    property <bool> affiancati: max(prima.comodo, dopo.comodo) <= self.mezzo;
+    height: self.affiancati ? max(prima.height, dopo.height) : prima.height + 12px + dopo.height;
+    prima := RiquadroCodice {
+        x: 0px;
+        y: 0px;
+        width: root.affiancati ? root.mezzo : root.width;
+        titolo: @tr("COM'È");
+        righe: StatoRisultati.r-prima;
+    }
+    dopo := RiquadroCodice {
+        x: root.affiancati ? root.mezzo + 12px : 0px;
+        y: root.affiancati ? 0px : prima.height + 12px;
+        width: root.affiancati ? root.mezzo : root.width;
+        titolo: @tr("COME DIVENTA");
+        righe: StatoRisultati.r-dopo;
+    }
+}
+
 /// UNA RIGA DELLA LISTA: la gravita' detta anche a parole (la pastiglia accanto al pallino colorato), il titolo,
 /// dove. Per il Narratore e' una voce dell'elenco: «GRAVE: titolo, dove». `evidenziata`: ci stanno le frecce.
+/// Uno da semplificare non ha gravita': al suo posto le righe in meno («−8 RIGHE»).
 component RigaRisultato inherits Rectangle {
     in property <bool> scelto;
     in property <bool> evidenziata;
     in property <int> indice;
     in property <Risultato> r;
     callback premuto();
+    property <bool> semplifica: self.r.in-meno > 0;
+    property <color> colore: self.r.soppresso ? Tema.testo-spento : self.semplifica ? Tema.grigio-c7 : Tema.gravita(self.r.gravita);
     accessible-role: list-item;
-    accessible-label: Parole.gravita(self.r.gravita) + ": " + self.r.titolo;
+    accessible-label: (self.semplifica ? Parole.righe-in-meno-lette(self.r.in-meno) : Parole.gravita(self.r.gravita)) + ": " + self.r.titolo;
     accessible-description: self.r.dove + (self.r.nuovo ? ", " + @tr("nuovo") : "") + (self.r.soppresso ? ", " + @tr("soppresso") : "");
     accessible-item-index: self.indice;
     accessible-item-selectable: true;
@@ -52,7 +145,7 @@ component RigaRisultato inherits Rectangle {
         padding-left: 16px;
         padding-right: 14px;
         spacing: 12px;
-        VerticalLayout { alignment: center; Pallino { colore: root.r.soppresso ? Tema.testo-spento : Tema.gravita(root.r.gravita); } }
+        VerticalLayout { alignment: center; Pallino { colore: root.colore; } }
         colonna := VerticalLayout {
             alignment: center;
             spacing: 4px;
@@ -60,7 +153,7 @@ component RigaRisultato inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 // la gravita' a parole, non solo il colore del pallino
-                VerticalLayout { alignment: center; Pastiglia { testo: Parole.gravita(root.r.gravita); colore: root.r.soppresso ? Tema.testo-spento : Tema.gravita(root.r.gravita); accessible-role: none; } }
+                VerticalLayout { alignment: center; Pastiglia { testo: root.semplifica ? Parole.righe-in-meno(root.r.in-meno) : Parole.gravita(root.r.gravita); colore: root.colore; accessible-role: none; } }
                 Text { accessible-role: none; text: root.r.dove; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px * Tema.scala; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                 if root.r.nuovo: VerticalLayout { alignment: center; SegnoNuovo { } }
                 if Stato.esperta && root.r.verdetto != "": VerticalLayout {
@@ -103,9 +196,10 @@ export component VistaProblemi inherits Rectangle {
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
                 nome: @tr("Gruppo");
-                voci: [@tr("TUTTI"), @tr("GRAVI"), @tr("SICUREZZA"), @tr("ERRORI"), @tr("LIBRERIE"), @tr("CODICE DIFFICILE")];
+                largo-massimo: root.width - 48px;
+                voci: [@tr("TUTTI"), @tr("GRAVI"), @tr("SICUREZZA"), @tr("ERRORI"), @tr("LIBRERIE"), @tr("CODICE DIFFICILE"), @tr("SI PUÒ SEMPLIFICARE")];
                 scelta: StatoRisultati.filtro;
-                scelta-cambiata(i) => { StatoRisultati.filtro = i; StatoRisultati.filtri-cambiati(); }
+                scelta-cambiata(i) => { StatoRisultati.filtro = i; StatoRisultati.da-parte = false; StatoRisultati.filtri-cambiati(); }
             } }
             HorizontalLayout {
                 spacing: 12px;
@@ -120,21 +214,22 @@ export component VistaProblemi inherits Rectangle {
             padding-top: 6px;
             padding-bottom: 6px;
             spacing: 12px;
-            VerticalLayout { alignment: center; Segmenti {
+            // SI PUO' SEMPLIFICARE: niente gravita' ne' da rivedere (non sono errori), e i tolti stanno in MESSI DA PARTE
+            if StatoRisultati.filtro != 6: VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
                 nome: @tr("Stato");
                 voci: [@tr("ATTIVI"), @tr("SOPPRESSI"), @tr("TUTTI")];
                 scelta: StatoRisultati.stato;
                 scelta-cambiata(i) => { StatoRisultati.stato = i; StatoRisultati.filtri-cambiati(); }
             } }
-            VerticalLayout { alignment: center; Segmenti {
+            if StatoRisultati.filtro != 6: VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
                 nome: @tr("Gravità");
                 voci: [@tr("TUTTE"), Parole.gravita("critical"), Parole.gravita("high"), Parole.gravita("medium"), Parole.gravita("low")];
                 scelta: StatoRisultati.gravita;
                 scelta-cambiata(i) => { StatoRisultati.gravita = i; StatoRisultati.filtri-cambiati(); }
             } }
-            VerticalLayout { alignment: center; Chip {
+            if StatoRisultati.filtro != 6: VerticalLayout { alignment: center; Chip {
                 piccolo: true;
                 testo: @tr("DA RIVEDERE");
                 accessible-role: checkbox;
@@ -152,6 +247,23 @@ export component VistaProblemi inherits Rectangle {
                 detto: @tr("Solo i nuovi rispetto al controllo di prima");
                 premuto => { StatoRisultati.nuovi = !StatoRisultati.nuovi; StatoRisultati.filtri-cambiati(); }
             } }
+        }
+        // SI PUO' SEMPLIFICARE: quelli tolti con NON MI SERVE non si perdono, si guardano da qui e si rimettono
+        if StatoRisultati.filtro == 6 && StatoRisultati.messi-da-parte > 0: HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 2px;
+            padding-bottom: 10px;
+            alignment: start;
+            Chip {
+                piccolo: true;
+                testo: @tr("MESSI DA PARTE ({})", StatoRisultati.messi-da-parte);
+                accessible-role: checkbox;
+                accendibile: true;
+                attivo: StatoRisultati.da-parte;
+                detto: @tr("Quelli tolti dalla lista con NON MI SERVE: aprine uno per rimetterlo");
+                premuto => { StatoRisultati.da-parte = !StatoRisultati.da-parte; StatoRisultati.filtri-cambiati(); }
+            }
         }
         // la lista esperta di TUTTI ha anche chi non conta nei numeri: quanti e perche' (gli stessi della scheda)
         if Stato.esperta && root.con-progetto && StatoRisultati.filtro == 0 && StatoRisultati.stato == 0 && StatoControlla.scomposizione != "": HorizontalLayout {
@@ -256,6 +368,8 @@ export component VistaProblemi inherits Rectangle {
                         : StatoControlla.stato == "unreadable" ? @tr("Il report di questo progetto è rovinato: vai in Controlla e premi CONTROLLA per rifarlo.")
                         : Stato.esperta && (StatoRisultati.stato != 0 || StatoRisultati.gravita != 0 || StatoRisultati.da-rivedere || StatoRisultati.nuovi)
                             ? @tr("Nessun problema con questi filtri.")
+                        : StatoRisultati.filtro == 6 && StatoRisultati.messi-da-parte > 0 ? @tr("Nient'altro da semplificare: gli altri punti li hai messi da parte.")
+                        : StatoRisultati.filtro == 6 ? @tr("Niente da semplificare: TCV non ha trovato pezzi che si accorciano davvero.")
                         : StatoRisultati.filtro > 0 ? @tr("Nessun problema in questo gruppo.")
                         : @tr("Nessun problema da sistemare: TCV non ha trovato niente che conti.");
                     color: Tema.testo-fioco;
@@ -284,7 +398,9 @@ export component VistaProblemi inherits Rectangle {
                         alignment: start;
                         FlexboxLayout {
                             spacing: 8px;
-                            Pastiglia { testo: Parole.gravita(StatoRisultati.d-gravita); colore: Tema.gravita(StatoRisultati.d-gravita); }
+                            if !StatoRisultati.r-c-e: Pastiglia { testo: Parole.gravita(StatoRisultati.d-gravita); colore: Tema.gravita(StatoRisultati.d-gravita); }
+                            if StatoRisultati.r-c-e: Pastiglia { testo: Parole.righe-in-meno(StatoRisultati.r-in-meno); nome: Parole.righe-in-meno-lette(StatoRisultati.r-in-meno); colore: Tema.grigio-c7; }
+                            if StatoRisultati.r-c-e: Pastiglia { testo: Parole.livello(StatoRisultati.r-livello); colore: Tema.livello(StatoRisultati.r-livello); }
                             if StatoRisultati.d-gruppo != "": Pastiglia { testo: StatoRisultati.d-gruppo; colore: Tema.testo-fioco; }
                             if Stato.esperta: Pastiglia { testo: StatoRisultati.d-categoria; colore: Tema.testo-fioco; }
                             if Stato.esperta: Text { text: StatoRisultati.d-strumento; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 600; vertical-alignment: center; }
@@ -302,20 +418,45 @@ export component VistaProblemi inherits Rectangle {
                             Bottone {
                                 testo: @tr("SPIEGAMELO");
                                 secondario: true;
-                                detto: @tr("Il messaggio per Claude Code: spiegami questo problema, senza toccare il codice");
+                                detto: StatoRisultati.r-c-e ? @tr("Il messaggio per Claude Code: spiegami questa semplificazione, senza toccare il codice") : @tr("Il messaggio per Claude Code: spiegami questo problema, senza toccare il codice");
                                 premuto => { StatoRisultati.chiedi("explain"); }
                             }
                             Bottone {
-                                testo: @tr("CORREGGILO");
-                                detto: @tr("Il messaggio per Claude Code: correggi questo problema e ricontrolla");
-                                premuto => { StatoRisultati.chiedi("fix_one"); }
+                                testo: StatoRisultati.r-c-e ? @tr("SEMPLIFICALO") : @tr("CORREGGILO");
+                                detto: StatoRisultati.r-c-e ? @tr("Il messaggio per Claude Code: semplifica questo punto senza cambiare cosa fa, e ricontrolla") : @tr("Il messaggio per Claude Code: correggi questo problema e ricontrolla");
+                                premuto => { StatoRisultati.chiedi(StatoRisultati.r-c-e ? "simplify" : "fix_one"); }
                             }
-                            Bottone {
+                            if StatoRisultati.r-c-e && StatoRisultati.verdetto != "false_positive": Bottone {
+                                testo: @tr("NON MI SERVE");
+                                secondario: true;
+                                spento: StatoRisultati.lavora;
+                                detto: @tr("Toglie questo punto dalla lista: lo ritrovi in MESSI DA PARTE e puoi rimetterlo");
+                                premuto => { StatoRisultati.non-mi-serve(); }
+                            }
+                            if StatoRisultati.r-c-e && StatoRisultati.verdetto == "false_positive": Bottone {
+                                testo: @tr("RIMETTILO NELLA LISTA");
+                                secondario: true;
+                                spento: StatoRisultati.lavora;
+                                detto: @tr("Toglie il «non mi serve»: il punto torna fra quelli da semplificare");
+                                premuto => { StatoRisultati.rimetti(); }
+                            }
+                            if !StatoRisultati.r-c-e: Bottone {
                                 testo: @tr("È UN FALSO ALLARME?");
                                 secondario: true;
                                 detto: @tr("Il messaggio per Claude Code: guarda il codice e dimmi se è un problema vero");
                                 premuto => { StatoRisultati.chiedi("review"); }
                             }
+                        }
+
+                        // SI PUO' SEMPLIFICARE: com'e' e come diventa (senza un «dopo» pronto, solo com'e'), a cosa stare
+                        // attenti e gli altri posti con gli stessi passaggi
+                        if StatoRisultati.r-c-e && StatoRisultati.r-dopo.length == 0: RiquadroCodice { titolo: @tr("COM'È"); righe: StatoRisultati.r-prima; }
+                        if StatoRisultati.r-c-e && StatoRisultati.r-dopo.length > 0: PrimaEDopo { }
+                        if StatoRisultati.r-c-e && StatoRisultati.r-rischio != "": Parte { titolo: @tr("ATTENZIONE A"); testo: StatoRisultati.r-rischio; }
+                        if StatoRisultati.r-c-e && StatoRisultati.r-posti.length > 0: VerticalLayout {
+                            spacing: 4px;
+                            Etichetta { text: @tr("GLI STESSI PASSAGGI ANCHE IN"); }
+                            for p in StatoRisultati.r-posti: Text { text: p; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px * Tema.scala; font-weight: 600; wrap: word-wrap; }
                         }
 
                         // IN PAROLE SEMPLICI (findings.explain)
@@ -329,7 +470,7 @@ export component VistaProblemi inherits Rectangle {
                                 spacing: 12px;
                                 Sezione { text: @tr("IN PAROLE SEMPLICI"); }
                                 if StatoRisultati.s-cosa != "": Parte { titolo: @tr("COS'È"); testo: StatoRisultati.s-cosa; }
-                                if StatoRisultati.s-perche != "": Parte { titolo: @tr("PERCHÉ È UN PROBLEMA"); testo: StatoRisultati.s-perche; }
+                                if StatoRisultati.s-perche != "": Parte { titolo: StatoRisultati.r-c-e ? @tr("PERCHÉ CONVIENE") : @tr("PERCHÉ È UN PROBLEMA"); testo: StatoRisultati.s-perche; }
                                 if StatoRisultati.s-come != "": Parte { titolo: @tr("COME SI CORREGGE"); testo: StatoRisultati.s-come; }
                                 if StatoRisultati.s-sbagliato != "": Parte { titolo: @tr("ESEMPIO SBAGLIATO"); testo: StatoRisultati.s-sbagliato; codice: true; }
                                 if StatoRisultati.s-corretto != "": Parte { titolo: @tr("ESEMPIO CORRETTO"); testo: StatoRisultati.s-corretto; codice: true; }
@@ -340,10 +481,10 @@ export component VistaProblemi inherits Rectangle {
                             }
                         }
 
-                        // IL CODICE ATTORNO
-                        if StatoRisultati.codice.length > 0: Sezione { text: @tr("IL CODICE"); }
+                        // IL CODICE ATTORNO (quello da semplificare e' gia' sopra, in COM'È)
+                        if !StatoRisultati.r-c-e && StatoRisultati.codice.length > 0: Sezione { text: @tr("IL CODICE"); }
 
-                        if StatoRisultati.codice.length > 0: Rectangle {
+                        if !StatoRisultati.r-c-e && StatoRisultati.codice.length > 0: Rectangle {
                             border-width: 1px;
                             border-color: Tema.filo-scatola;
                             border-radius: Tema.raggio;
@@ -352,18 +493,7 @@ export component VistaProblemi inherits Rectangle {
                             righe := VerticalLayout {
                                 padding-top: 6px;
                                 padding-bottom: 6px;
-                                for c in StatoRisultati.codice: Rectangle {
-                                    height: max(20px, 12px * Tema.scala * 1.25 + 4px);
-                                    background: c.segnata ? Tema.velo-10 : transparent;
-                                    if c.segnata: Rectangle { x: 0px; width: 3px; background: Tema.rosso; }
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        spacing: 14px;
-                                        Text { text: c.n; width: 44px * max(1, Tema.scala); color: c.segnata ? Tema.bianco : Tema.testo-spento; font-family: Tema.mono; font-size: 12px * Tema.scala; horizontal-alignment: right; vertical-alignment: center; }
-                                        Text { text: c.testo; color: c.segnata ? Tema.bianco : Tema.grigio-c7; font-family: Tema.mono; font-size: 12px * Tema.scala; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                    }
-                                }
+                                for c in StatoRisultati.codice: RigaDiCodice { c: c; }
                             }
                         }
 

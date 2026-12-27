@@ -23,6 +23,8 @@ mod bottoni;
 #[cfg(test)]
 mod collaudi_chiavi;
 #[cfg(test)]
+mod collaudi_semplifica;
+#[cfg(test)]
 mod collaudi_tastiera;
 #[cfg(test)]
 mod collaudi_ui;
@@ -166,9 +168,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     viste::rileggi(&ui);
     // PROVE: `--progetto <nome>` sceglie un progetto appena i progetti sono letti; `--cerca` apre le correzioni
     // automatiche e le cerca (il bottone CORREZIONI AUTOMATICHE), `--verifica` lo controlla (il bottone CONTROLLA),
-    // `--tutti` li controlla tutti; `--gruppo gravi|security|bugs|deps|complexity` apre i Problemi con quel gruppo;
+    // `--tutti` li controlla tutti; `--gruppo gravi|security|bugs|deps|complexity|simplify` apre i Problemi con quel gruppo;
     // `--prompt <richiesta>` apre il Prompt con quella richiesta e `--copia` lo copia negli appunti (il bottone
-    // COPIA); `--chiedi explain|fix_one|review` e' CHIEDI A CLAUDE sul problema aperto nei Problemi;
+    // COPIA); `--chiedi explain|fix_one|review|simplify` e' CHIEDI A CLAUDE sul problema aperto nei Problemi;
+    // `--premi non-mi-serve,messi-da-parte,rimetti` preme in fila quei bottoni di SI PUO' SEMPLIFICARE (scrive i
+    // verdetti: usare un TCV_HOME di prova);
     // `--lingua auto|it|en` sceglie la lingua nelle Impostazioni (preferences.change: usare un TCV_HOME di prova)
     let scelta = slint::Timer::default();
     if let Some(nome) = dopo("--progetto") {
@@ -186,6 +190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let da_chiedere = std::cell::RefCell::new(chiedi);
         let da_preparare = std::cell::RefCell::new(attivita);
         let da_copiare = std::cell::Cell::new(copia);
+        let da_premere = std::cell::RefCell::new(dopo("--premi").map(|p| p.split(',').map(str::to_string).collect::<std::collections::VecDeque<_>>()).unwrap_or_default());
         scelta.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
             let Some(ui) = debole.upgrade() else { return };
             let st = ui.global::<Stato>();
@@ -224,6 +229,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if aperto && da_chiedere.borrow().is_some() {
                 if let Some(q) = da_chiedere.borrow_mut().take() {
                     viste::chiedi_a_claude(&ui, &q);
+                }
+            }
+            if st.get_vista() == "problemi" && viste::occupati() == 0 {
+                let r = ui.global::<StatoRisultati>();
+                match da_premere.borrow_mut().pop_front().as_deref() {
+                    Some("non-mi-serve") => r.invoke_non_mi_serve(),
+                    Some("rimetti") => r.invoke_rimetti(),
+                    Some("messi-da-parte") => {
+                        r.set_da_parte(!r.get_da_parte());
+                        r.invoke_filtri_cambiati();
+                    }
+                    _ => {}
                 }
             }
             let pr = ui.global::<StatoPrompt>();

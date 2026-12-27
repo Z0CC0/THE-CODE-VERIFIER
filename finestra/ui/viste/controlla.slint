@@ -308,6 +308,23 @@ export component VistaControlla inherits Rectangle {
                                 premuto => { StatoControlla.vedi(g.chiave); }
                             }
                         }
+                        // SI PUO' SEMPLIFICARE: una riga, non un quinto numero (non e' un errore); apre i Problemi su quel gruppo
+                        if !root.mai && StatoControlla.semplifica != "": RigaAttiva {
+                            height: max(40px, punti.preferred-height + 12px);
+                            border-radius: Tema.raggio-p;
+                            background: self.sopra ? Tema.velo-04 : transparent;
+                            nome: StatoControlla.semplifica;
+                            descrizione: StatoControlla.semplifica-aiuto;
+                            premuta => { StatoControlla.vedi("simplify"); }
+                            punti := HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 12px;
+                                Text { text: StatoControlla.semplifica; color: Tema.grigio-c7; font-size: 13.5px * Tema.scala; font-weight: 700; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; accessible-role: none; }
+                                Text { text: "›"; color: Tema.testo-fioco; font-size: 18px * Tema.scala; font-weight: 700; vertical-alignment: center; accessible-role: none; }
+                            }
+                            Detto { testo: StatoControlla.semplifica-aiuto; }
+                        }
                         if StatoControlla.peggiori.length > 0: VerticalLayout {
                             spacing: 2px;
                             Sezione { text: @tr("I PROBLEMI PEGGIORI"); }

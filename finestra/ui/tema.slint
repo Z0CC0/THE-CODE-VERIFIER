@@ -56,6 +56,11 @@ export global Tema {
         g == "critical" ? #ff453a : g == "high" ? #ff9f0a : g == "medium" ? #ffd60a : g == "low" ? #64d2ff : #8e8e93
     }
 
+    /// Il colore di una semplificazione (safe, check, idea): quanto ci si puo' fidare del «dopo».
+    pure public function livello(l: string) -> color {
+        l == "safe" ? #32d74b : l == "check" ? #ffd60a : #8e8e93
+    }
+
     /// Il colore di un verdetto (confirmed, false_positive, uncertain).
     pure public function verdetto(v: string) -> color {
         v == "confirmed" ? #ff453a : v == "false_positive" ? #32d74b : v == "uncertain" ? #ffd60a : #6e6e73

@@ -29,6 +29,9 @@ pub const BUTTONS: &[(&str, Option<&str>, Option<&str>)] = &[
     ("spiega_risultato", Some("findings.explain"), None),
     ("giudica", Some("verdicts.add"), None),
     ("togli_verdetto", Some("verdicts.delete"), None),
+    // si puo' semplificare: NON MI SERVE salva un verdetto col motivo gia' scritto, RIMETTILO NELLA LISTA lo toglie
+    ("non_mi_serve", Some("verdicts.add"), None),
+    ("rimetti", Some("verdicts.delete"), None),
     // le correzioni
     ("cerca_correzioni", Some("fixes.list"), None),
     ("applica_correzioni", Some("fixes.apply"), None),

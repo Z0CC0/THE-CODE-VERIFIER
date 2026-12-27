@@ -7,6 +7,9 @@ msgstr ""
 msgid "1 grave"
 msgstr "1 serious"
 
+msgid "1 riga in meno"
+msgstr "1 fewer line"
+
 msgid "AGGIUNGI"
 msgstr "ADD"
 
@@ -27,6 +30,9 @@ msgstr "APPLY SELECTED ({})"
 
 msgid "APRI IL REPORT PDF"
 msgstr "OPEN THE PDF REPORT"
+
+msgid "ATTENZIONE A"
+msgstr "WATCH OUT FOR"
 
 msgid "ATTIVI"
 msgstr "ACTIVE"
@@ -90,6 +96,12 @@ msgstr "ASK CLAUDE:"
 
 msgid "CODICE DIFFICILE"
 msgstr "HARD CODE"
+
+msgid "COM'È"
+msgstr "AS IT IS"
+
+msgid "COME DIVENTA"
+msgstr "WHAT IT BECOMES"
 
 msgid "COME SI CORREGGE"
 msgstr "HOW TO FIX IT"
@@ -160,6 +172,9 @@ msgstr "Create the PDF and open it"
 msgid "Crea il TXT e aprilo"
 msgstr "Create the TXT and open it"
 
+msgid "DA CONTROLLARE"
+msgstr "TO BE CHECKED"
+
 msgid "DA RIVEDERE"
 msgstr "TO REVIEW"
 
@@ -178,6 +193,9 @@ msgstr "WRONG EXAMPLE"
 msgid "Esegui i test del progetto"
 msgstr "Run the project's tests"
 
+msgid "FA LA STESSA COSA"
+msgstr "DOES THE SAME THING"
+
 msgid "FALSO POSITIVO"
 msgstr "FALSE POSITIVE"
 
@@ -186,6 +204,9 @@ msgstr "DONE"
 
 msgid "FERMA"
 msgstr "STOP"
+
+msgid "GLI STESSI PASSAGGI ANCHE IN"
+msgstr "THE SAME STEPS ALSO IN"
 
 msgid "GRAVE"
 msgstr "SERIOUS"
@@ -246,6 +267,12 @@ msgstr "The message for Claude Code: fix this problem and check again"
 
 msgid "Il messaggio per Claude Code: guarda il codice e dimmi se è un problema vero"
 msgstr "The message for Claude Code: look at the code and tell me whether it is a real problem"
+
+msgid "Il messaggio per Claude Code: semplifica questo punto senza cambiare cosa fa, e ricontrolla"
+msgstr "The message for Claude Code: simplify this spot without changing what it does, and check again"
+
+msgid "Il messaggio per Claude Code: spiegami questa semplificazione, senza toccare il codice"
+msgstr "The message for Claude Code: explain this simplification to me, without touching the code"
 
 msgid "Il messaggio per Claude Code: spiegami questo problema, senza toccare il codice"
 msgstr "The message for Claude Code: explain this problem to me, without touching the code"
@@ -313,6 +340,9 @@ msgstr "MEDIUM"
 msgid "MESSAGGIO ORIGINALE DELLO STRUMENTO"
 msgstr "THE TOOL'S ORIGINAL MESSAGE"
 
+msgid "MESSI DA PARTE ({})"
+msgstr "SET ASIDE ({})"
+
 msgid "MI FERMO…"
 msgstr "STOPPING…"
 
@@ -324,6 +354,9 @@ msgstr "Safe changes TCV can make without Claude: look at them first, then choos
 
 msgid "Mostra cosa cambia e chiede conferma"
 msgstr "Shows what changes and asks for confirmation"
+
+msgid "NON MI SERVE"
+msgstr "I DON'T NEED IT"
 
 msgid "NOTE"
 msgstr "NOTES"
@@ -352,6 +385,12 @@ msgstr "No report: press CHECK first"
 msgid "Nessuna correzione automatica per questo progetto."
 msgstr "No automatic fixes for this project."
 
+msgid "Nient'altro da semplificare: gli altri punti li hai messi da parte."
+msgstr "Nothing else to simplify: you set the other spots aside."
+
+msgid "Niente da semplificare: TCV non ha trovato pezzi che si accorciano davvero."
+msgstr "Nothing to simplify: TCV found no pieces that really get shorter."
+
 msgid "Niente di urgente: nessun problema grave, niente da correggere, controlli recenti."
 msgstr "Nothing urgent: no serious problems, nothing to fix, recent checks."
 
@@ -360,6 +399,9 @@ msgstr "Untrusted: TCV checks it without running anything from the project. Turn
 
 msgid "Non è un problema: dal prossimo controllo è nascosto, con il motivo nel report"
 msgstr "Not a problem: from the next check it is hidden, with the reason in the report"
+
+msgid "PERCHÉ CONVIENE"
+msgstr "WHY IT IS WORTH IT"
 
 msgid "PERCHÉ È UN PROBLEMA"
 msgstr "WHY IT IS A PROBLEM"
@@ -388,6 +430,9 @@ msgstr "Prepares the message for Claude Code: fix the problems, most serious fir
 msgid "Prima scegli un progetto in Controlla."
 msgstr "First choose a project in Check."
 
+msgid "Quelli tolti dalla lista con NON MI SERVE: aprine uno per rimetterlo"
+msgstr "The ones removed from the list with I DON'T NEED IT: open one to put it back"
+
 msgid "Questa richiesta è su un problema solo: aprilo in Problemi e premi SPIEGAMELO o CORREGGILO."
 msgstr "This request is about a single problem: open it in Problems and press EXPLAIN IT or FIX IT."
 
@@ -406,8 +451,17 @@ msgstr "SUMMARY"
 msgid "RIFAI ANCHE GLI INVARIATI"
 msgstr "REDO UNCHANGED ONES TOO"
 
+msgid "RIMETTILO NELLA LISTA"
+msgstr "PUT IT BACK ON THE LIST"
+
 msgid "Riusa i risultati"
 msgstr "Reuse results"
+
+msgid "SEMPLIFICALO"
+msgstr "SIMPLIFY IT"
+
+msgid "SI PUÒ SEMPLIFICARE"
+msgstr "CAN BE SIMPLIFIED"
 
 msgid "SICUREZZA"
 msgstr "SECURITY"
@@ -496,6 +550,12 @@ msgstr "ALL"
 msgid "Tempo massimo per strumento"
 msgstr "Time limit per tool"
 
+msgid "Toglie il «non mi serve»: il punto torna fra quelli da semplificare"
+msgstr "Undoes «I don't need it»: the spot goes back among those to simplify"
+
+msgid "Toglie questo punto dalla lista: lo ritrovi in MESSI DA PARTE e puoi rimetterlo"
+msgstr "Removes this spot from the list: you find it under SET ASIDE and can put it back"
+
 msgid "Togliere il verdetto?"
 msgstr "Remove the verdict?"
 
@@ -513,6 +573,9 @@ msgstr "All the followed projects, one after the other (skips the ones that did 
 
 msgid "ULTIMO CONTROLLO"
 msgstr "LAST CHECK"
+
+msgid "UN'IDEA"
+msgstr "AN IDEA"
 
 msgid "Un altro progetto: sceglilo in Controlla"
 msgstr "Another project: choose it in Check"
@@ -583,6 +646,9 @@ msgstr "{} of {}"
 msgid "{} gravi"
 msgstr "{} serious"
 
+msgid "{} righe in meno"
+msgstr "{} fewer lines"
+
 msgid "{} · {} di {}"
 msgstr "{} · {} of {}"
 
@@ -597,6 +663,12 @@ msgstr "It is a real problem"
 
 msgid "← INDIETRO"
 msgstr "← BACK"
+
+msgid "−1 RIGA"
+msgstr "−1 LINE"
+
+msgid "−{} RIGHE"
+msgstr "−{} LINES"
 
 msgid "✓ COPIATO"
 msgstr "✓ COPIED"

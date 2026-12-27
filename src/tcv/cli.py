@@ -302,6 +302,14 @@ def _riga_strumento(r) -> str:
     return line
 
 
+def _stampa_da_semplificare(result) -> None:
+    from tcv.engine import righe_in_meno
+    from tcv.sintesi import frase_da_semplificare
+    punti = result.semplificazioni
+    if punti:
+        print(frase_da_semplificare(len(punti), sum(righe_in_meno(f) for f in punti)))
+
+
 def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
     s = result.scores
     print()
@@ -316,6 +324,7 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
     print(tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
              soppressi=len(result.suppressed))
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
+    _stampa_da_semplificare(result)
     if result.reviews_applied or "review" in formats:
         pending = sum(1 for f in result.active if not f.review)
         print(tr("Revisione: {applicati} verdetti applicati, {da_rivedere} risultati da rivedere",
@@ -564,6 +573,7 @@ def _stampa_verifica(args, esito, result) -> None:
           + tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
                soppressi=len(result.suppressed))
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
+    _stampa_da_semplificare(result)
     if result.baseline:
         b = result.baseline
         print(tr_n(N_("Rispetto alla verifica precedente: {n} nuovo, "),
@@ -646,6 +656,7 @@ def cmd_fix_ai(args, root: Path) -> int:
 
 def cmd_fix(args) -> int:
     from tcv.correzioni import proponi
+    from tcv.correzioni_semplifica import provate, senza_non_chieste
 
     root = Path(args.path).resolve()
     if not root.is_dir():
@@ -656,10 +667,12 @@ def cmd_fix(args) -> int:
     pronto, ramo_prima = _ramo_di_partenza(args, root)
     if not pronto:
         return EXIT_USAGE
-    tutte, note = proponi(root, regole=set(_split(args.only) or []) or None, untrusted=args.untrusted)
+    regole = set(_split(args.only) or [])
+    tutte, note = proponi(root, regole=regole or None, untrusted=args.untrusted)
+    tutte = senza_non_chieste(tutte, regole)
+    correzioni = provate(root, [c for c in tutte if c.sicura], note)
     for n in note:
         print(tr("Non corretto: {nota}", nota=n))
-    correzioni = [c for c in tutte if c.sicura]
     _stampa_da_scegliere(args, root, [c for c in tutte if not c.sicura])
     if not correzioni:
         print(tr("Niente da correggere automaticamente."))

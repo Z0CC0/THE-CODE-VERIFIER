@@ -23,6 +23,7 @@ import pytest
 
 import tcv.dinamica
 from tcv import deps, pagine
+from tcv.semplificazioni import REGOLE
 from tcv.tools import (
     builtin_tools,
     clippy,
@@ -222,6 +223,7 @@ MANUALI = {
     "dependencies": lambda: {f"license-{f.lower().replace(' ', '-')}" for _, f, _ in deps._COPYLEFT},
     "flow": lambda: {f"external-to-{k}" for k in flow.SEVERITY},
     "flow-js": lambda: {f"external-to-{k}" for k in flow_js.SEVERITY},
+    "semplifica": lambda: set(REGOLE),
     "todo": lambda: {f"{m.lower()}-vecchio" for m in todo.MARCATORI},
     # dopo il riordino del punto 99 ogni controllo restituisce la sua tupla (id, riga, messaggio, gravita')
     "logic": lambda: set(__import__("re").findall(r'return \("([a-z-]+)"', inspect.getsource(logic))),

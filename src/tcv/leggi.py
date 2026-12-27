@@ -97,10 +97,10 @@ def _connessione() -> sqlite3.Connection:
     ctx = carica(_DATI)
     conn = sqlite3.connect(":memory:")
     conn.executescript(_TABELLE)
-    for f in ctx.stato["risultati"]:
+    for f in ctx.lista("risultati"):
         trace = f.get("trace") or []
         conn.execute("insert into _risultati values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-            f["id"], f.get("tool"), f.get("rule_id"), f.get("severity"), _RANGO.get(f.get("severity"), 0),
+            f["id"], f.get("tool"), f.get("rule_id"), f.get("severity"), _RANGO.get(str(f.get("severity")), 0),
             f.get("category"), f.get("path"), f.get("line"), f.get("message"), f.get("status"), f.get("baseline"),
             ",".join(f.get("cwe") or []), ",".join(f.get("also_reported_by") or []), f.get("fixed_in"),
             f.get("package"), f.get("confidence"), _priorita({**f, "fingerprint": f["id"]}),

@@ -83,6 +83,10 @@ class Status(str, Enum):
     SUPPRESSED = "suppressed"
 
 
+# Lo strumento che propone codice piu' corto: i suoi risultati non sono problemi (vedi Finding.da_semplificare).
+SEMPLIFICA = "semplifica"
+
+
 @dataclass
 class Finding:
     tool: str
@@ -117,6 +121,10 @@ class Finding:
     kev: str | None = None                  # dipendenze: data di ingresso nel catalogo CISA KEV (gia' sfruttata)
     prima_vista: str | None = None          # giorno della prima comparsa (AAAA-MM-GG), dal report precedente
     scade_sla: str | None = None            # entro quando correggerlo, per gravita' ([sla] in .tcv.toml)
+    # Come riscriverlo piu' corto (strumento semplifica): start, end, before, after (None: serve una persona), saved
+    # (righe in meno), level (safe, check, idea), risk (a parole, con risk_en) o None, places ([[file, da, a], ...]: per
+    # le funzioni gemelle tutte le copie) e, se il «dopo» ne ha bisogno, imports (righe di import da aggiungere).
+    rewrite: dict | None = None
     # Le traduzioni dei testi scritti da TCV (vedi lingua.py: M_, messaggio_di, percorso_di, note_di), solo se diverse.
     message_en: str | None = field(default=None, repr=False)  # il messaggio in inglese (message resta l'italiano)
     trace_en: list | None = field(default=None, repr=False)   # i testi dei passi della trace in inglese, uno per passo
@@ -136,6 +144,16 @@ class Finding:
                 self.trace_en = en
         if any(isinstance(n, Testo) for n in self.notes):
             self.notes = [self._nota(n) for n in self.notes]
+        if self.rewrite and isinstance(rischio := self.rewrite.get("risk"), Testo):
+            self.rewrite = {**self.rewrite, "risk": str(rischio)}
+            if rischio.en != str(rischio):
+                self.rewrite["risk_en"] = rischio.en
+
+    @property
+    def da_semplificare(self) -> bool:
+        """Codice che si puo' riscrivere piu' corto: un gruppo a parte, fuori dal voto, dai conti e dagli elenchi dei
+        problemi."""
+        return self.tool == SEMPLIFICA
 
     def imposta_messaggio(self, testo) -> None:
         """Cambia il messaggio: un Testo (M_) porta con se' la resa inglese, una stringa semplice la toglie."""
@@ -188,7 +206,7 @@ class Finding:
         d["original_severity"] = (
             self.original_severity.value if self.original_severity else None
         )
-        for k in ("cvss", "epss", "kev", "prima_vista", "scade_sla"):  # solo quando ci sono
+        for k in ("cvss", "epss", "kev", "prima_vista", "scade_sla", "rewrite"):  # solo quando ci sono
             if d[k] is None:
                 del d[k]
         for k in ("message_en", "trace_en", "notes_en", "notes_it"):

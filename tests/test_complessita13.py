@@ -3629,9 +3629,16 @@ def _g5_json(o):
     return getattr(o, "value", repr(o) if not isinstance(o, Path) else o.as_posix())
 
 
+# Cio' che lo strumento `semplifica` aggiunge quando non c'e' niente da accorciare: si toglie prima dell'impronta, cosi'
+# le impronte restano quelle di prima e dicono che il resto non e' cambiato.
+_G5_SEMPLIFICA = r'"(?:saved": 0|simplify": \{"count": 0, "lines": 0\}|semplifica": \{"min_saved": 3\})'
+_G5_NUOVI = re.compile(rf"{_G5_SEMPLIFICA}, |, {_G5_SEMPLIFICA}(?=\}})|, semplifica(?=, )")
+
+
 def _g5_impronta(valore) -> str:
     testo = _barre(json.dumps(_senza_traduzioni(valore), sort_keys=True, ensure_ascii=False,
                               default=lambda o: _senza_traduzioni(_g5_json(o))))
+    testo = _G5_NUOVI.sub("", testo)
     return hashlib.sha1(testo.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 

@@ -636,13 +636,18 @@ _GENERATO_BUNDLE = re.compile(r"__webpack_require__|\bASM_CONSTS\b|\bwasmMemory\
 
 def _generato(ctx: ProjectContext, rel: str) -> str | None:
     """Perche' il file e' generato o di terzi, o None."""
-    if _GENERATO_PERCORSO.search(rel):
-        return M_("file di una libreria copiata o minificato (dal nome)")
     try:
         with open(ctx.root / rel, "rb") as fh:
             testo = fh.read(2_000_000).decode("utf-8", "replace")
     except OSError:
-        return None
+        testo = ""
+    return motivo_generato(rel, testo)
+
+
+def motivo_generato(rel: str, testo: str) -> str | None:
+    """Come _generato, dal testo gia' letto."""
+    if _GENERATO_PERCORSO.search(rel):
+        return M_("file di una libreria copiata o minificato (dal nome)")
     m = _GENERATO_COMMENTO.search("\n".join(testo[:8192].splitlines()[:15]))  # nelle prime righe
     if m:
         return M_("codice generato («{inizio}»)", inizio=m.group(0).strip()[:50])

@@ -70,7 +70,7 @@ def _nel_elenco(d: Path, nome="MIO") -> dict:
 def test_ogni_risultato_attivo_ha_il_suo_posto(dati):
     d = esegui(carica(dati), "summary.read", {})["data"]
     assert d["active"] == 3 and d["serious"] == 2 and d["all_active"] == 8
-    assert d["not_counted"] == {"total": 5, "info": 1, "tests": 1, "examples": 1, "unused": 1, "false_positive": 1}
+    assert d["not_counted"] == {"total": 5, "info": 1, "simplify": 0, "tests": 1, "examples": 1, "unused": 1, "false_positive": 1}
     assert d["active"] + d["not_counted"]["total"] == d["all_active"]
     assert ("Altri 5 risultati non entrano nei numeri (1 informativo, 1 nei collaudi, 1 negli esempi, 1 nel codice "
             "mai usato, 1 falso allarme).") in d["notes"]

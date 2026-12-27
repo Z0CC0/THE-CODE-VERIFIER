@@ -98,7 +98,7 @@ def _data_del_risultato(f: Finding, v: dict | None, oggi: str, confronto: bool) 
         f.baseline = "tornato"
         f.nota(M_("Tornato: c'era dal {prima}, era sparito il {sparito}", prima=v.get("prima") or "?",
                            sparito=v["sparito"]))
-        return 1
+        return 0 if f.da_semplificare else 1  # non e' un problema tornato
     return 0
 
 

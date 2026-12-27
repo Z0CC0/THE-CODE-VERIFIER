@@ -1,0 +1,515 @@
+# Pagine delle regole di semplifica (strumento interno: codice che si puo' riscrivere molto piu' corto).
+# Non sono errori e non cambiano il voto: «perche» dice che cosa si guadagna. Formato: vedi src/tcv/pagine.py.
+
+[any-all]
+titolo = "Un ciclo che risponde solo sì o no"
+significa = """
+Il ciclo guarda gli elementi uno per uno e alla fine dice solo se uno va bene, o se vanno bene tutti. `any` e `all`
+(in JavaScript `some` ed `every`) dicono la stessa cosa in un'espressione, e si fermano anche loro al primo che decide.
+"""
+perche = """
+Chi legge deve seguire la variabile dal valore di partenza alla fine del ciclo per capire che è una domanda. Scritta in
+una riga, la domanda si vede subito e non si può dimenticare un `break`.
+"""
+correggi = """
+Mettere la domanda al posto del ciclo, come nel «dopo». Se c'è scritto qualcosa da controllare, controllarlo prima: di
+solito è il tipo dell'elenco o il valore che resta nella variabile.
+"""
+titolo_en = "A loop that only answers yes or no"
+significa_en = """
+The loop looks at the items one by one and in the end only says whether one of them fits, or whether all of them do.
+`any` and `all` (in JavaScript `some` and `every`) say the same thing in one expression, and they also stop at the
+first item that decides.
+"""
+perche_en = """
+The reader has to follow the variable from its first value to the end of the loop to see that it is a question.
+Written on one line, the question is plain and a `break` cannot be forgotten.
+"""
+correggi_en = """
+Put the question in place of the loop, as in the "after". If there is something to check, check it first: usually it is
+the type of the list or the value left in the variable.
+"""
+linguaggio = "python"
+sbagliato = '''
+def ha_scaduti(fatture, oggi):
+    trovato = False
+    for f in fatture:
+        if f.scadenza < oggi:
+            trovato = True
+            break
+    return trovato
+'''
+corretto = '''
+def ha_scaduti(fatture, oggi):
+    return any(f.scadenza < oggi for f in fatture)
+'''
+
+[first-match]
+titolo = "Un ciclo che cerca il primo che va bene"
+significa = """
+Il ciclo scorre gli elementi e si ferma al primo che passa la prova, con un valore di riserva se non ce n'è nessuno.
+`next(..., riserva)` (in JavaScript `find`) fa la stessa cosa in un'espressione.
+"""
+perche = """
+«Prendi il primo che va bene» è un'idea sola: in quattro o cinque righe si confonde con il resto della funzione, e il
+caso in cui non si trova niente finisce lontano, dopo il ciclo.
+"""
+correggi = """
+Usare `next` con il generatore e il valore di riserva, o `find`. In Python il valore di riserva ci vuole: senza, quando
+non si trova niente `next` solleva StopIteration.
+"""
+titolo_en = "A loop that looks for the first match"
+significa_en = """
+The loop goes through the items and stops at the first one that passes the test, with a fallback value if there is
+none. `next(..., fallback)` (in JavaScript `find`) does the same thing in one expression.
+"""
+perche_en = """
+"Take the first one that fits" is a single idea: spread over four or five lines it blends into the rest of the
+function, and the case where nothing is found ends up far away, after the loop.
+"""
+correggi_en = """
+Use `next` with the generator and the fallback value, or `find`. In Python the fallback is needed: without it, when
+nothing is found `next` raises StopIteration.
+"""
+linguaggio = "python"
+sbagliato = '''
+def trova(utenti, email):
+    for u in utenti:
+        if u.email == email:
+            return u
+    return None
+'''
+corretto = '''
+def trova(utenti, email):
+    return next((u for u in utenti if u.email == email), None)
+'''
+
+[comprehension]
+titolo = "Un ciclo che serve solo a riempire una lista"
+significa = """
+Una lista (o un insieme, o un dizionario) nasce vuota e il ciclo ci aggiunge gli elementi, magari solo alcuni. Una
+comprensione, in JavaScript `filter` e `map`, in PowerShell il ciclo assegnato alla variabile, la scrive tutta insieme.
+"""
+perche = """
+Così si vede in un colpo che cosa c'è nella lista: da dove vengono gli elementi, quali si tengono e come cambiano. In
+PowerShell si guadagna anche tempo: `+=` ricopia tutta la lista a ogni giro.
+"""
+correggi = """
+Scrivere la lista in un'espressione, come nel «dopo». Se la condizione o il valore sono lunghi, dar loro un nome (una
+piccola funzione) o lasciare il ciclo: una comprensione che non si legge non è un guadagno.
+"""
+titolo_en = "A loop that only fills a list"
+significa_en = """
+A list (or a set, or a dictionary) starts empty and the loop adds items to it, perhaps only some of them. A
+comprehension, in JavaScript `filter` and `map`, in PowerShell the loop assigned to the variable, writes it in one go.
+"""
+perche_en = """
+What is in the list is plain at a glance: where the items come from, which ones are kept and how they change. In
+PowerShell it also saves time: `+=` copies the whole list on every round.
+"""
+correggi_en = """
+Write the list in one expression, as in the "after". If the condition or the value is long, give it a name (a small
+function) or keep the loop: a comprehension that is hard to read is no gain.
+"""
+linguaggio = "python"
+sbagliato = '''
+def nomi_attivi(utenti):
+    nomi = []
+    for u in utenti:
+        if u.attivo:
+            nomi.append(u.nome.strip())
+    return nomi
+'''
+corretto = '''
+def nomi_attivi(utenti):
+    return [u.nome.strip() for u in utenti if u.attivo]
+'''
+
+[sum-count]
+titolo = "Un ciclo che somma, conta o cerca il massimo"
+significa = """
+Il ciclo tiene un totale, un conteggio, un testo da allungare o il valore più grande visto finora. `sum`, `max`, `min` e
+`join` (in JavaScript `reduce`, `filter(...).length` e `join`) fanno lo stesso conto in un'espressione.
+"""
+perche = """
+Il nome della funzione dice che cosa si calcola, senza dover leggere il ciclo per capire se si parte da zero, se si salta
+qualcosa o se il primo elemento è un caso a parte.
+"""
+correggi = """
+Usare la funzione già pronta. Per massimo e minimo ricordarsi l'elenco vuoto: `default=` dice che cosa rispondere,
+senza, `max` solleva ValueError.
+"""
+titolo_en = "A loop that adds up, counts or looks for the largest"
+significa_en = """
+The loop keeps a total, a count, a text to extend or the largest value seen so far. `sum`, `max`, `min` and `join` (in
+JavaScript `reduce`, `filter(...).length` and `join`) do the same work in one expression.
+"""
+perche_en = """
+The name of the function says what is being computed, with no need to read the loop to see whether it starts from zero,
+skips something or treats the first item differently.
+"""
+correggi_en = """
+Use the ready-made function. For the largest and the smallest, remember the empty list: `default=` says what to answer;
+without it `max` raises ValueError.
+"""
+linguaggio = "python"
+sbagliato = '''
+def totale(righe):
+    somma = 0
+    for r in righe:
+        if not r.annullata:
+            somma += r.prezzo * r.quantita
+    return somma
+'''
+corretto = '''
+def totale(righe):
+    return sum(r.prezzo * r.quantita for r in righe if not r.annullata)
+'''
+
+[group-by]
+titolo = "Conteggi e gruppi fatti a mano in un dizionario"
+significa = """
+A ogni giro il codice guarda se la chiave c'è già nel dizionario, la crea se manca e poi aggiunge o conta. `Counter`
+conta da solo; `setdefault` (o `defaultdict`) crea il gruppo la prima volta.
+"""
+perche = """
+Il controllo «c'è già?» si ripete uguale in ogni programma e sbagliarlo è facile: un ramo dimenticato e il primo
+elemento di ogni gruppo si perde.
+"""
+correggi = """
+Per contare usare `collections.Counter`; per raggruppare `d.setdefault(chiave, []).append(valore)`.
+"""
+titolo_en = "Counts and groups kept by hand in a dictionary"
+significa_en = """
+On every round the code checks whether the key is already in the dictionary, creates it if it is missing and then adds
+or counts. `Counter` counts by itself; `setdefault` (or `defaultdict`) creates the group the first time.
+"""
+perche_en = """
+The "is it there already?" check is the same in every program and easy to get wrong: one forgotten branch and the first
+item of every group is lost.
+"""
+correggi_en = """
+To count, use `collections.Counter`; to group, `d.setdefault(key, []).append(value)`.
+"""
+linguaggio = "python"
+sbagliato = '''
+def per_citta(clienti):
+    gruppi = {}
+    for c in clienti:
+        if c.citta in gruppi:
+            gruppi[c.citta].append(c)
+        else:
+            gruppi[c.citta] = [c]
+    return gruppi
+'''
+corretto = '''
+def per_citta(clienti):
+    gruppi = {}
+    for c in clienti:
+        gruppi.setdefault(c.citta, []).append(c)
+    return gruppi
+'''
+
+[stdlib]
+titolo = "Codice che rifà una funzione già pronta"
+significa = """
+Queste righe fanno a mano ciò che il linguaggio ha già: togliere i doppioni tenendo l'ordine, tenere un numero dentro un
+minimo e un massimo, e simili.
+"""
+perche = """
+La funzione pronta è provata da anni e ha un nome che dice che cosa fa. La copia a mano va letta, capita e corretta
+ogni volta.
+"""
+correggi = """
+Usare la funzione del linguaggio indicata nel «dopo».
+"""
+titolo_en = "Code that rewrites a ready-made function"
+significa_en = """
+These lines do by hand what the language already has: removing duplicates while keeping the order, keeping a number
+between a minimum and a maximum, and the like.
+"""
+perche_en = """
+The ready-made function has been tested for years and its name says what it does. The hand-made copy has to be read,
+understood and fixed every time.
+"""
+correggi_en = """
+Use the language's own function, shown in the "after".
+"""
+linguaggio = "python"
+sbagliato = '''
+def senza_doppioni(voci):
+    viste = []
+    for v in voci:
+        if v not in viste:
+            viste.append(v)
+    return viste
+'''
+corretto = '''
+def senza_doppioni(voci):
+    return list(dict.fromkeys(voci))
+'''
+
+[lookup-table]
+titolo = "Una fila di confronti che è una tabella"
+significa = """
+Lo stesso valore si confronta con quattro o più valori fissi, e ogni volta la risposta è fissa: `if x == "a": return 1`,
+`if x == "b": return 2`... oppure un `match` o uno `switch` con soli valori. È una tabella scritta come codice.
+"""
+perche = """
+In una tabella si vedono tutte le coppie insieme, aggiungerne una è una riga sola e una coppia ripetuta salta
+all'occhio. In mezzo agli `if` un caso dimenticato non si nota.
+"""
+correggi = """
+Un dizionario (in JavaScript un oggetto) con le coppie, e il valore di riserva di prima. In Python la chiave deve poter
+stare in un dizionario; in JavaScript un nome come "constructor" esiste in ogni oggetto: se il valore viene da fuori
+usare una `Map`.
+"""
+titolo_en = "A row of comparisons that is really a table"
+significa_en = """
+The same value is compared with four or more fixed values, and the answer is fixed each time: `if x == "a": return 1`,
+`if x == "b": return 2`... or a `match` or a `switch` with plain values only. It is a table written as code.
+"""
+perche_en = """
+In a table all the pairs are visible together, adding one takes a single line and a repeated pair stands out. Among
+the `if` statements a forgotten case goes unnoticed.
+"""
+correggi_en = """
+A dictionary (in JavaScript an object) with the pairs, and the same fallback as before. In Python the key must be able
+to live in a dictionary; in JavaScript a name such as "constructor" exists in every object: if the value comes from
+outside, use a `Map`.
+"""
+linguaggio = "python"
+sbagliato = '''
+def aliquota(categoria):
+    if categoria == "libri":
+        return 4
+    if categoria == "cibo":
+        return 10
+    if categoria == "vestiti":
+        return 22
+    if categoria == "auto":
+        return 22
+    return 0
+'''
+corretto = '''
+def aliquota(categoria):
+    return {"libri": 4, "cibo": 10, "vestiti": 22, "auto": 22}.get(categoria, 0)
+'''
+
+[repeated-lines]
+titolo = "La stessa istruzione ripetuta con valori diversi"
+significa = """
+Cinque o più istruzioni di fila sono uguali tranne qualche valore fisso: la stessa chiamata con un nome e un numero
+diversi. Un ciclo su una tabella di valori scrive l'istruzione una volta sola.
+"""
+perche = """
+Quando l'istruzione deve cambiare si cambia in un posto solo, e i valori, uno sotto l'altro, si controllano a colpo
+d'occhio. Nelle copie basta saltarne una perché una voce resti indietro.
+"""
+correggi = """
+Mettere i valori in una tabella e scorrerla, come nel «dopo». Se i nomi proposti (name, value) non dicono abbastanza,
+sceglierne di migliori.
+"""
+titolo_en = "The same statement repeated with different values"
+significa_en = """
+Five or more statements in a row are the same except for a few fixed values: the same call with a different name and
+number. A loop over a table of values writes the statement only once.
+"""
+perche_en = """
+When the statement has to change, it changes in one place, and the values, one below the other, can be checked at a
+glance. Among the copies, skipping one is enough to leave an entry behind.
+"""
+correggi_en = """
+Put the values in a table and loop over it, as in the "after". If the proposed names (name, value) do not say enough,
+choose better ones.
+"""
+linguaggio = "python"
+sbagliato = '''
+def prepara(tabella):
+    tabella.aggiungi("nome", 40)
+    tabella.aggiungi("citta", 30)
+    tabella.aggiungi("telefono", 15)
+    tabella.aggiungi("email", 60)
+    tabella.aggiungi("note", 200)
+'''
+corretto = '''
+def prepara(tabella):
+    for nome, larghezza in (("nome", 40), ("citta", 30), ("telefono", 15), ("email", 60), ("note", 200)):
+        tabella.aggiungi(nome, larghezza)
+'''
+
+[with-close]
+titolo = "Un file o una connessione chiusi a mano"
+significa = """
+Il codice apre qualcosa, lo usa dentro un `try` e lo chiude nel `finally`. `with` fa la stessa cosa: chiude da solo alla
+fine del blocco, anche se c'è un errore.
+"""
+perche = """
+Con `with` la chiusura non si può dimenticare e il codice che conta non è annegato fra `try` e `finally`.
+"""
+correggi = """
+Usare `with`; per un oggetto che ha solo `close()` c'è `contextlib.closing`.
+"""
+titolo_en = "A file or a connection closed by hand"
+significa_en = """
+The code opens something, uses it inside a `try` and closes it in the `finally`. `with` does the same: it closes by
+itself at the end of the block, even if there is an error.
+"""
+perche_en = """
+With `with` the closing cannot be forgotten, and the code that matters is not buried between `try` and `finally`.
+"""
+correggi_en = """
+Use `with`; for an object that only has `close()` there is `contextlib.closing`.
+"""
+linguaggio = "python"
+sbagliato = '''
+def leggi(percorso):
+    f = open(percorso, encoding="utf-8")
+    try:
+        return f.read()
+    finally:
+        f.close()
+'''
+corretto = '''
+def leggi(percorso):
+    with open(percorso, encoding="utf-8") as f:
+        return f.read()
+'''
+
+[promise-wrapper]
+titolo = "Una promessa nuova attorno a una che c'è già"
+significa = """
+`new Promise` contiene solo un'altra promessa, e ne passa il risultato e l'errore. È la stessa promessa, con un giro in
+più.
+"""
+perche = """
+Il giro in più si scrive a mano e si sbaglia: se manca il `catch`, un errore lascia chi aspetta fermo per sempre.
+"""
+correggi = """
+Restituire direttamente la promessa che c'è già.
+"""
+titolo_en = "A new promise around one that already exists"
+significa_en = """
+`new Promise` only contains another promise and passes on its result and its error. It is the same promise, with an
+extra step.
+"""
+perche_en = """
+The extra step is written by hand and easy to get wrong: if the `catch` is missing, an error leaves the caller waiting
+forever.
+"""
+correggi_en = """
+Return the promise that already exists.
+"""
+linguaggio = "javascript"
+sbagliato = '''
+function leggi(indirizzo) {
+  return new Promise((resolve, reject) => {
+    fetch(indirizzo).then(resolve).catch(reject);
+  });
+}
+'''
+corretto = '''
+function leggi(indirizzo) {
+  return fetch(indirizzo);
+}
+'''
+
+[clippy-rewrite]
+titolo = "Codice Rust che ha una forma più corta"
+significa = """
+Clippy, che TCV lancia già, propone di riscrivere queste righe con una forma del linguaggio fatta apposta: `let ... else`,
+`?`, `map`, `find`, `unwrap_or`, `matches!`, `#[derive(Default)]`. Qui arrivano solo le proposte che tolgono almeno tre
+righe; le altre restano fra i risultati di clippy, o non si dicono.
+"""
+perche = """
+La forma pronta dice l'intenzione in una riga, e chi conosce Rust la riconosce subito.
+"""
+correggi = """
+Prendere il «dopo» e ricompilare. Quando clippy non garantisce il cambio c'è scritto: rileggerlo prima.
+"""
+titolo_en = "Rust code that has a shorter form"
+significa_en = """
+Clippy, which TCV already runs, suggests rewriting these lines with a form made for the purpose: `let ... else`, `?`,
+`map`, `find`, `unwrap_or`, `matches!`, `#[derive(Default)]`. Only the suggestions that remove at least three lines
+end up here; the others stay among clippy's findings, or are not reported.
+"""
+perche_en = """
+The ready-made form states the intention on one line, and anyone who knows Rust recognises it at once.
+"""
+correggi_en = """
+Take the "after" and compile again. When clippy does not guarantee the change it says so: read it again first.
+"""
+linguaggio = "rust"
+sbagliato = '''
+fn porta(testo: Option<&str>) -> u16 {
+    let valore = match testo {
+        Some(valore) => valore,
+        None => return 8080,
+    };
+    valore.parse().unwrap_or(8080)
+}
+'''
+corretto = '''
+fn porta(testo: Option<&str>) -> u16 {
+    let Some(valore) = testo else { return 8080 };
+    valore.parse().unwrap_or(8080)
+}
+'''
+
+[twin-functions]
+titolo = "La stessa funzione scritta in più posti"
+significa = """
+Due o più funzioni del progetto fanno la stessa cosa: cambiano solo i nomi delle variabili, i commenti o al massimo tre
+valori fissi. TCV confronta le funzioni con almeno cinque istruzioni, chiamate comprese, e lascia fuori i collaudi, il
+codice generato e i metodi che ogni classe deve avere per conto suo.
+"""
+perche = """
+Un errore corretto in una copia resta nelle altre, e dopo un po' le copie non sono più uguali senza che nessuno l'abbia
+deciso.
+"""
+correggi = """
+Tenere una sola funzione (TCV dice quale conviene) e importarla negli altri posti; se cambiano dei valori, farne dei
+parametri. Se sono separate apposta, per due programmi che non devono dipendere uno dall'altro, lasciarle.
+"""
+titolo_en = "The same function written in several places"
+significa_en = """
+Two or more functions of the project do the same thing: only the variable names, the comments or at most three fixed
+values change. TCV compares functions with at least five statements, including what they call, and leaves out tests,
+generated code and the methods each class must have on its own.
+"""
+perche_en = """
+A bug fixed in one copy stays in the others, and after a while the copies are no longer the same without anyone having
+decided it.
+"""
+correggi_en = """
+Keep a single function (TCV says which one is best) and import it in the other places; if some values change, make them
+parameters. If they are separate on purpose, for two programs that must not depend on each other, leave them.
+"""
+linguaggio = "python"
+sbagliato = '''
+def conto_libro(voce):
+    base = voce.prezzo * voce.quantita
+    sconto = base * voce.sconto / 100
+    netto = round(base - sconto, 2)
+    imposta = round(netto * 0.04, 2)
+    voce.totale = netto + imposta
+    return {"netto": netto, "imposta": imposta, "sconto": round(sconto, 2)}
+
+
+def conto_vestito(voce):
+    base = voce.prezzo * voce.quantita
+    sconto = base * voce.sconto / 100
+    netto = round(base - sconto, 2)
+    imposta = round(netto * 0.22, 2)
+    voce.totale = netto + imposta
+    return {"netto": netto, "imposta": imposta, "sconto": round(sconto, 2)}
+'''
+corretto = '''
+def conto(voce, aliquota):
+    base = voce.prezzo * voce.quantita
+    sconto = base * voce.sconto / 100
+    netto = round(base - sconto, 2)
+    imposta = round(netto * aliquota, 2)
+    voce.totale = netto + imposta
+    return {"netto": netto, "imposta": imposta, "sconto": round(sconto, 2)}
+'''

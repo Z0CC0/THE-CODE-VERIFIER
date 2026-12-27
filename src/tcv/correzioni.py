@@ -7,7 +7,8 @@
 - immagini Docker Hub senza tag o con `latest` (`FROM python`, `image: postgres`) -> il
   digest dell'immagine di oggi (`python:latest@sha256:...`);
 - dipendenze vulnerabili con una versione corretta nella stessa linea (vedi
-  `correzioni_dipendenze`): requisiti fissati, overrides di pnpm/npm, `cargo update --precise`.
+  `correzioni_dipendenze`): requisiti fissati, overrides di pnpm/npm, `cargo update --precise`;
+- il codice che si puo' riscrivere piu' corto (vedi `correzioni_semplifica`): solo chiesto per id o per regola.
 
 Nulla viene scritto senza conferma: prima si mostrano le modifiche. Servono la rete
 (GitHub, Docker Hub) e git; cio' che non si puo' risolvere viene detto e lasciato com'e'.
@@ -22,12 +23,14 @@ import os
 import re
 import tempfile
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from tcv import __version__, correzioni_codice, correzioni_sicurezza, correzioni_strumenti, correzioni_workflow
+from tcv import (__version__, correzioni_codice, correzioni_semplifica, correzioni_sicurezza, correzioni_strumenti,
+                 correzioni_workflow)
 from tcv.context import ProjectContext, build_context
 from tcv.lingua import tr
+from tcv.models import SEMPLIFICA
 from tcv.runner import run, which
 from tcv.tools.supplychain import is_workflow
 from tcv.letture import righe as righe_di
@@ -56,6 +59,7 @@ class Correzione:
     righe: int = 1                     # righe di oggi sostituite da `dopo`, da `riga` in giu' (`prima` e' il loro testo)
     sicura: bool = True                # False: cambia cio' che il codice fa in qualche caso: si applica solo scelta
     #                                    per id, mai con «tutte»
+    anche: list["Correzione"] = field(default_factory=list)  # quelle che la accompagnano (un import che le serve)
 
     @property
     def id(self) -> str:
@@ -65,8 +69,11 @@ class Correzione:
                             usedforsecurity=False).hexdigest()[:12]
 
     def to_dict(self) -> dict:
+        motivo = self.motivo
+        if self.anche:
+            motivo += tr(" (aggiunge: {righe})", righe="; ".join(c.dopo.strip() for c in self.anche))
         d = {"id": self.id, "file": self.file, "riga": self.riga, "regola": self.regola, "prima": self.prima,
-             "dopo": self.dopo, "motivo": self.motivo, "sicura": self.sicura}
+             "dopo": self.dopo, "motivo": motivo, "sicura": self.sicura}
         if self.righe != 1:
             d["righe"] = self.righe
         if self.comando:
@@ -214,12 +221,9 @@ def segnalati(root: Path) -> dict[str, list[dict]]:
         return {}
     if root in _SEGNALATI and _SEGNALATI[root][0] == quando:
         return _SEGNALATI[root][1]
-    try:
-        dati = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        dati = {}
+    dati = _ultimo_report(root)
     per_file: dict[str, list[dict]] = {}
-    for f in dati.get("findings") or [] if isinstance(dati, dict) else []:
+    for f in dati.get("findings") or []:
         if not isinstance(f, dict) or f.get("status") != "active" or not f.get("path") or not f.get("line"):
             continue
         if (f.get("review") or {}).get("verdict") == "false_positive":
@@ -227,6 +231,30 @@ def segnalati(root: Path) -> dict[str, list[dict]]:
         per_file.setdefault(str(f["path"]), []).append(f)
     _SEGNALATI[root] = (quando, per_file)
     return per_file
+
+
+def _ultimo_report(root: Path) -> dict:
+    try:
+        dati = json.loads((root / "tcv-report" / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return dati if isinstance(dati, dict) else {}
+
+
+def _da_semplificare(root: Path) -> list[dict]:
+    """I punti da semplificare dell'ultima scansione, senza quelli messi da parte."""
+    from tcv.review import load_reviews
+    from tcv.sintesi import SEMPLIFICABILE, in_vigore, perche_non_conta
+    report = _ultimo_report(root)
+    punti = [f for f in report.get("findings") or [] if isinstance(f, dict) and f.get("tool") == SEMPLIFICA]
+    if not punti:
+        return []
+    try:
+        verdetti = load_reviews(root)
+    except (OSError, ValueError):
+        verdetti = {}
+    return [f for f in in_vigore(punti, verdetti, report, root)
+            if perche_non_conta(f, verdetti.get(str(f.get("fingerprint")))) == SEMPLIFICABILE]
 
 
 def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] | None = None,
@@ -244,6 +272,8 @@ def proponi(root: Path, risolutori: Risolutori | None = None, regole: set[str] |
     if regole and "file-sensibili" in regole:  # solo su richiesta: cambia cosa contiene il repository
         out += _proposte_sensibili(root, note)
     out += _proposte_dipendenze(root, ctx, risolutori, vuole, note)
+    if any(vuole(r) for r in correzioni_semplifica.REGOLE):
+        out += correzioni_semplifica.proponi(root, ctx, _da_semplificare(root), Correzione, note, vuole)
     if any(vuole(r) for r in correzioni_strumenti.REGOLE):
         out += correzioni_strumenti.proponi(root, ctx, Correzione, note, vuole, regole, untrusted)
     return out, note
@@ -669,6 +699,7 @@ def da_testi(rel: str, prima: str, dopo: str, regola: str, motivo: str, sicura: 
 def testi_nuovi(root: Path, correzioni: list[Correzione]) -> dict[str, str]:
     """File -> nuovo contenuto. Una correzione la cui riga e' cambiata nel frattempo si salta."""
     out: dict[str, str] = {}
+    correzioni = [x for c in correzioni for x in (c, *c.anche)]
     for file in sorted({c.file for c in correzioni if not c.comando}):
         path = _nel_progetto(root, file)
         if path is None:

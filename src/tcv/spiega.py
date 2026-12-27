@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tcv import pagine
-from tcv.lingua import N_, messaggio_di, note_di, percorso_di, tr
+from tcv.lingua import N_, messaggio_di, note_di, percorso_di, riscrittura_di, tr
 from tcv.report import contesto
 
 GRAVITA = {"critical": N_("critica"), "high": N_("alta"), "medium": N_("media"), "low": N_("bassa"),
@@ -102,10 +102,26 @@ def _correzione(f: dict, pagina: dict | None) -> list[str]:
     rv = f.get("review") or {}
     if rv.get("fix"):
         correggi.append(tr("Correzione proposta nella revisione: {correzione}", correzione=rv["fix"]))
-    righe += ["", tr("Come correggerlo")] + correggi
+    righe += ["", tr("Come correggerlo")] + correggi + _riscrittura(f)
     if pagina and pagina.get("sbagliato") and pagina.get("corretto"):
         righe += ["", tr("Esempio sbagliato")] + ["    " + r for r in pagina["sbagliato"].splitlines()]
         righe += [tr("Esempio corretto")] + ["    " + r for r in pagina["corretto"].splitlines()]
+    return righe
+
+
+def _riscrittura(f: dict) -> list[str]:
+    """Per il codice che si puo' accorciare: il «dopo» di questo punto, dove sono le altre copie e cosa controllare."""
+    r = riscrittura_di(f)
+    if not r:
+        return []
+    righe = [tr("Righe in meno: {n}.", n=r.get("saved"))]
+    if r.get("after"):
+        righe += [tr("Qui diventa:") if r.get("level") != "idea" else tr("Qui, uno schema:")]
+        righe += ["    " + x for x in str(r["after"]).split("\n")]
+    if len(posti := r.get("places") or []) > 1:
+        righe.append(tr("Tutti i posti: {posti}", posti=", ".join(f"{p[0]}:{p[1]}" for p in posti)))
+    if r.get("risk"):
+        righe.append(tr("Da controllare: {rischio}", rischio=r["risk"]))
     return righe
 
 

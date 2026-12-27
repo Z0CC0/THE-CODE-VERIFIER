@@ -733,7 +733,7 @@ ATTESI: dict = {'attestato': {'molti': 'a342d17f67f62a89', 'nome': 'abb9090520e1
                 ('MANCA-3', 'medium', None, 'package-lock.json'),
                 ('GHSA-b', 'critical', None, 'package-lock.json')],
  'permessi': '6a71b227acc27f4c',
- 'sensibili': 'c94d22999fa8b3ce',  # con i campi righe e sicura di Correzione (gruppo 13 D); senza: cc5105b2c82621d3
+ 'sensibili': '7d19cc110d168e9b',  # con il campo anche di Correzione (semplifica); senza: c94d22999fa8b3ce
  'zizmor': 'd024a7961fb8e2ce',
  'zizmor_regole': [('template-injection', 'medium', '.github/workflows/ci.yml', 10, 'security'),
                    ('unpinned-uses', 'info', 'action.yml', None, 'supply-chain'),

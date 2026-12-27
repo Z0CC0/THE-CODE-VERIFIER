@@ -17,9 +17,11 @@ from pathlib import Path, PurePosixPath
 from tcv import cache_strumenti
 from tcv.config import Config
 from tcv.context import ProjectContext
+from tcv.letture import leggi_testo, righe
 from tcv.letture import senza_prefisso as letture_senza_prefisso
 from tcv.models import Category, Finding, Severity
 from tcv.runner import run
+from tcv.semplificazioni import rust
 from tcv.tools.base import Tool, ToolFailure, current_os
 from tcv.lingua import M_, N_, tr
 
@@ -130,7 +132,8 @@ class Clippy(Tool):
             try:
                 res = run([exe, "clippy", "--manifest-path", str(ctx.root / manifest),
                            "--message-format=json", "--quiet",
-                           "--target-dir", str(target), "--", *CRASH_ARGS],
+                           "--target-dir", str(target), "--", *CRASH_ARGS,
+                           *(rust.ARGOMENTI if cfg.semplifica_attiva else [])],
                           cwd=ctx.root, timeout=cfg.timeout)
             finally:
                 if not had_lock and lock.exists():
@@ -138,7 +141,8 @@ class Clippy(Tool):
             if res.timed_out:
                 failures.append(f"{manifest}: timeout")
                 continue
-            lints, compile_errors, build_ok = parse(res.stdout, ctx, PurePosixPath(manifest).parent.as_posix())
+            lints, compile_errors, build_ok = parse(res.stdout, ctx, PurePosixPath(manifest).parent.as_posix(),
+                                                    cfg.semplifica_min_saved if cfg.semplifica_attiva else None)
             # Deny-by-default lints (the most serious ones) make the build fail
             # too: only a failure without lints means "does not compile here".
             if compile_errors or (not build_ok and not lints):
@@ -167,9 +171,33 @@ def percorso_dal_crate(file_name: str | None, ctx: ProjectContext, base: str = "
     return next((c for c in candidati if (ctx.root / c).is_file()), candidati[0])
 
 
-def parse(stdout: str, ctx: ProjectContext, base: str = "") -> tuple[list[Finding], list[str], bool]:
+class _Riscritture:
+    """I suggerimenti di clippy che accorciano il codice, letti nella stessa uscita: diventano risultati di semplifica
+    e spariscono dall'elenco dei difetti. `minimo` None: semplifica e' spento, resta tutto a clippy."""
+
+    def __init__(self, ctx: ProjectContext, minimo: int | None):
+        self.ctx, self.minimo = ctx, minimo
+        self.righe: dict[str, list[str]] = {}
+        self.limite = rust.limite_rustfmt(next((t for n in ("rustfmt.toml", ".rustfmt.toml") if n in ctx.files
+                                                and (t := leggi_testo(ctx.root / n))), None)) if minimo else 0
+
+    def risultato(self, messaggio: dict, path: str | None) -> Finding | None:
+        from tcv.tools.semplifica import risultato
+        if self.minimo is None or not path or not _nel_progetto(path) or self.ctx.is_test_path(path) \
+                or self.ctx.is_example_path(path):
+            return None
+        if path not in self.righe:
+            self.righe[path] = righe(leggi_testo(self.ctx.root / path) or "")
+        proposta = rust.proposta(messaggio, self.righe[path], self.limite, self.minimo)
+        return risultato(path, proposta) if proposta else None
+
+
+def parse(stdout: str, ctx: ProjectContext, base: str = "",
+          accorcia: int | None = None) -> tuple[list[Finding], list[str], bool]:
     """Return (lint findings, compile error messages, build succeeded). base: la cartella del Cargo.toml
-    controllato, relativa al progetto (i percorsi di cargo sono relativi a quella)."""
+    controllato, relativa al progetto (i percorsi di cargo sono relativi a quella). accorcia: le righe che deve
+    togliere un suggerimento per passare a semplifica (None: nessuno ci passa)."""
+    riscritture = _Riscritture(ctx, accorcia)
     findings: list[Finding] = []
     errors: list[str] = []
     build_ok = True
@@ -201,6 +229,11 @@ def parse(stdout: str, ctx: ProjectContext, base: str = "") -> tuple[list[Findin
         span = next((s for s in m.get("spans", []) if s.get("is_primary")), None)
         path = percorso_dal_crate(span.get("file_name"), ctx, base) if span else None
         if _da_saltare(code, span, path):
+            continue
+        piu_corto = riscritture.risultato(m, path)
+        if piu_corto is not None:
+            findings.append(piu_corto)
+        if piu_corto is not None or code in rust.LINT_IN_PIU:
             continue
         group = _lint_group(m)
         findings.append(Finding(

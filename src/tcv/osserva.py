@@ -66,7 +66,6 @@ def osserva(root: Path, strumenti: list[str] | None = None, intervallo: float = 
     """Guarda il progetto e riverifica i file toccati. `giri` (per i collaudi) ferma dopo tanti controlli.
     Restituisce quante verifiche ha fatto."""
     from tcv.engine import scan
-    from tcv.models import Status
     root = Path(root).resolve()
     strumenti = strumenti or FAST_TOOLS.split(",")
     stato = impronte(root)
@@ -96,7 +95,7 @@ def osserva(root: Path, strumenti: list[str] | None = None, intervallo: float = 
             stampa(tr("  verifica non riuscita: {errore}", errore=exc))
             continue
         verifiche += 1
-        _stampa_risultati([f for f in result.findings if f.status == Status.ACTIVE], stampa)
+        _stampa_risultati(result.active, stampa)
     return verifiche
 
 

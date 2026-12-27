@@ -83,6 +83,7 @@ Nessun risultato viene nascosto: i soppressi restano nel report con la motivazio
 | `agenti` | Interno: impostazioni di Claude Code, hook, server MCP, file di istruzioni per l'AI e impostazioni di VS Code nel repository: permessi che saltano le conferme o approvano tutto, indirizzo dell'API cambiato, hook e server MCP che scaricano ed eseguono codice, server MCP senza versione fissa o su http, chiavi in chiaro, istruzioni nascoste rivolte all'agente, interpreti e task di VS Code presi dal repository o avviati all'apertura | incluso |
 | `testo` | Interno: in ogni file di testo, caratteri che invertono la direzione del testo (Trojan Source), caratteri invisibili, caratteri tag e selettori di variante (testo nascosto per l'AI), conflitti di git rimasti (`<<<<<<<`) | incluso |
 | `complexity` | Interno: complessita' ciclomatica delle funzioni Python | incluso |
+| `semplifica` | Interno: codice che si puo' riscrivere molto piu' corto, con il prima, il dopo, le righe risparmiate e cosa controllare: Python, JavaScript/TypeScript, PowerShell e, dai suggerimenti di clippy, Rust; anche le funzioni scritte due volte nel progetto. Non sono errori e non cambiano il voto (vedi «Codice da semplificare») | incluso (JavaScript/TypeScript: Node.js e `tcv setup --only flow-js`; Rust: clippy) |
 | `copertura` | Interno: file Python con funzioni complesse (da 10 in su) che nessun collaudo esegue, dai report di copertura gia' nel progetto (`coverage.xml`, `lcov.info`, `coverage.json`); senza report, quelle in file che nessun collaudo nomina. Esclusi i `main` degli script. Informativo (low se la funzione mai eseguita e' molto complessa); con `[tests] enabled = true` lo fa lo strumento `tests` | incluso |
 | `todo` | Interno: commenti `TODO`, `FIXME`, `XXX` e `HACK` piu' vecchi di `[todo] days` (180 giorni), con la data presa da `git blame`; le righe non committate sono nuove. Informativo | incluso (serve git) |
 | `dependencies` | Interno: licenze copyleft o non commerciali, nomi simili a pacchetti famosi (typosquatting), pacchetti abbandonati o ritirati (online, opzionale) | incluso |
@@ -375,7 +376,7 @@ Le richieste sono in quattro gruppi:
 
 - **Capire**: `results` (spiegami i risultati), `review` (e' un falso allarme? i verdetti da dare, salvati con `verdicts.add`), `start` (da dove comincio), `explain` (un problema a parole semplici), `question` (una domanda libera);
 - **Controllare**: `recheck` (ricontrolla e confronta), `security` (controllo di sicurezza), `release` (pronto o no per un rilascio, con la soglia del gate);
-- **Correggere**: `fix` (sistema i problemi), `deps` (aggiorna le librerie, una per pacchetto), `simplify` (semplifica il codice difficile), `fix_one` (correggi questo problema);
+- **Correggere**: `fix` (sistema i problemi), `deps` (aggiorna le librerie, una per pacchetto), `simplify` (accorcia il codice: le riscritture trovate da TCV, le funzioni gemelle e quelle troppo intricate), `fix_one` (correggi questo problema);
 - **Migliorare**: `tests` (test per il codice a rischio), `ci_setup` (workflow, Dependabot, hook), `handover` (un rapporto da inoltrare).
 
 Ogni richiesta usa solo alcuni campi, con un valore predefinito (`prompt.list` li elenca con le voci e l'aiuto): **su cosa** (`scope=`: `all`, `security`, `bugs`, `deps`, `complexity`, i quattro numeri di `summary.read`), **quanti** (`count=`: `5`, `10`, `all`), **come** (`mode=`: `ask_first` prima spiega e aspetta l'ok, `proceed` procede da solo, `list_only` solo un elenco senza toccare il codice), **alla fine** (`after=`: `recheck` rifai il controllo di TCV e confronta, `commit` un commit senza firme di Claude e senza push, `nothing`) e **note** (`notes=`, poche parole; i segreti vengono coperti). Il prompt comincia con la richiesta e le scelte fatte, poi dice dove sono il progetto e i report, i comandi tcv esatti da lanciare (con il percorso di `tcv.cmd` di questo computer), i problemi in forma compatta, le regole (niente codice che non c'entra, collaudi, niente commit se non chiesti) e quando il lavoro e' finito. Dei segreti dice solo file, riga e regola, mai il valore ne' il codice attorno. E' nella lingua in uso e non scrive file: con `--json` arrivano anche gli id dei problemi inclusi, le scelte e la lunghezza. I nomi di prima (`max_findings=`, `severity=`) valgono ancora.
@@ -640,7 +641,7 @@ tcv regola --strumento zizmor           # le pagine di uno strumento; --cerca pi
 
 `tcv spiega` mette insieme, senza AI, cio' che si sa del risultato: cosa succede, il codice attorno (la riga segnata con `>`), il percorso dei dati a parole («l'input arriva da qui, passa di qui, finisce li'»), perche' e' un problema, come correggerlo con un esempio sbagliato e uno corretto, il verdetto della revisione e gli altri strumenti che lo segnalano. L'id e' quello del report (bastano i primi 8 caratteri; `tcv findings.list` li elenca).
 
-Le pagine delle regole sono dati di TCV (`src/tcv/regole/<strumento>.pagine.toml`, 734 pagine): tutte le regole interne di TCV, una pagina generica per gli strumenti aggiunti come plugin e le piu' frequenti degli strumenti esterni (bandit e le regole S di ruff che dicono la stessa cosa, ruff, opengrep, zizmor, actionlint, gitleaks, eslint, mypy, PSScriptAnalyzer, clippy, shellcheck, osv-scanner, trivy, pip-audit...), con una pagina generica per le regole di uno strumento che non ne hanno una propria. Sui report veri dei progetti seguiti il 99% dei risultati ha la sua pagina. Il report HTML ci rimanda da ogni risultato, `tcv spiega` le usa, `tcv regola` le mostra; per un'AI: `rules.list`, `rules.read`, `findings.explain`. Ogni pagina ha il suo testo italiano e, accanto, quello inglese (`titolo_en`, `significa_en`, `perche_en`, `correggi_en`), mostrato con `--lang en`; in inglese anche i commenti e le righe di testo degli esempi sono tradotti (`src/tcv/regole/esempi.en.toml`, una riga per commento, valida in tutte le pagine).
+Le pagine delle regole sono dati di TCV (`src/tcv/regole/<strumento>.pagine.toml`, 746 pagine): tutte le regole interne di TCV, una pagina generica per gli strumenti aggiunti come plugin e le piu' frequenti degli strumenti esterni (bandit e le regole S di ruff che dicono la stessa cosa, ruff, opengrep, zizmor, actionlint, gitleaks, eslint, mypy, PSScriptAnalyzer, clippy, shellcheck, osv-scanner, trivy, pip-audit...), con una pagina generica per le regole di uno strumento che non ne hanno una propria. Sui report veri dei progetti seguiti il 99% dei risultati ha la sua pagina. Il report HTML ci rimanda da ogni risultato, `tcv spiega` le usa, `tcv regola` le mostra; per un'AI: `rules.list`, `rules.read`, `findings.explain`. Ogni pagina ha il suo testo italiano e, accanto, quello inglese (`titolo_en`, `significa_en`, `perche_en`, `correggi_en`), mostrato con `--lang en`; in inglese anche i commenti e le righe di testo degli esempi sono tradotti (`src/tcv/regole/esempi.en.toml`, una riga per commento, valida in tutte le pagine).
 
 ### Confronto tra due versioni: `tcv confronta`
 
@@ -765,6 +766,24 @@ command = ["pytest", "-q", "tests/unit"]   # facoltativo, default: pytest -q
 ```
 
 Usa il Python del progetto (`.venv`, `venv` o `env` se presenti) e, se installato, `coverage` per sapere quali funzioni non vengono mai eseguite.
+
+### Codice da semplificare (`semplifica`)
+
+Trova il codice che si puo' scrivere molto piu' corto e mostra il prima, il dopo e quante righe si risparmiano. Parla solo quando ne spariscono almeno tre, contate sul «dopo» gia' impaginato con la lunghezza di riga del progetto, e quando il «dopo» si legge meglio. Ogni punto ha un livello: `safe` (stesso risultato), `check` (c'e' una cosa da controllare, scritta a parole) o `idea` (solo uno schema).
+
+| Regola | Cosa trova |
+|---|---|
+| `any-all`, `first-match` | cicli che rispondono si' o no, o che cercano il primo che va bene: `any`, `all`, `in`, `next` (in JavaScript `some`, `every`, `find`) |
+| `comprehension` | cicli che riempiono una lista, un insieme o un dizionario (`filter`, `map`; in PowerShell il `+=` dentro un `foreach`) |
+| `sum-count`, `group-by`, `stdlib` | somme, conteggi, massimi, gruppi e doppioni fatti a mano: `sum`, `max`, `Counter`, `setdefault`, `dict.fromkeys` |
+| `lookup-table`, `repeated-lines` | una fila di `if` o uno `switch` di soli valori che e' una tabella; cinque o piu' istruzioni uguali tranne i valori |
+| `with-close`, `promise-wrapper` | `try`/`finally` che chiude un file; `new Promise` attorno a una promessa che c'e' gia' |
+| `clippy-rewrite` | Rust: i suggerimenti di clippy che tolgono almeno tre righe, dalla stessa esecuzione di sempre |
+| `twin-functions` | la stessa funzione scritta in piu' posti del progetto, uguale a meno dei nomi delle variabili o di tre valori: dice quale tenere e dove |
+
+Non sono errori: stanno in un gruppo a parte («Si puo' semplificare», `simplify` in `summary.read` e `tcv findings.list bucket=simplify`, dal risparmio piu' grande), non entrano nei quattro numeri e non cambiano il voto. Nei report c'e' una sezione breve con i dieci che tolgono piu' righe. TCV non esegue mai il codice del progetto per provarli: che prima e dopo diano lo stesso lo provano i collaudi di TCV, su codice scritto apposta.
+
+Le riscritture pronte sono anche in `fixes.list` (`semplifica/<regola>`), ma non si applicano mai con «tutte»: solo per id (`tcv fixes.apply fixes=<id>`) o per regola (`rules=semplifica/any-all`, `tcv fix --only semplifica/any-all`). Dopo ogni cambio il file deve ancora leggersi e il punto sparire, altrimenti quella riscrittura si annulla. `tcv prompt.build activity=simplify` prepara la richiesta per Claude Code, anche per un punto solo (`findings=<id>`).
 
 ### Prove dal vivo: `tcv dast`, `tcv fuzz` e `tcv api` (solo su richiesta)
 
@@ -962,6 +981,9 @@ only_new = true    # con --baseline, solo quelli nuovi
 
 [complexity]
 threshold = 15
+
+[semplifica]
+min_saved = 3       # righe da risparmiare perche' TCV proponga una riscrittura
 
 [types]
 pyright = true      # pyright anche se il progetto non lo configura

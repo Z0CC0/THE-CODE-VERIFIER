@@ -11,6 +11,8 @@ I quattro gruppi (`secchio`), presi dalla categoria e dallo strumento di ogni ri
 Si contano i risultati attivi che contano nel punteggio (tcv.esporta.contano: non nei collaudi, negli esempi o nel
 codice morto, salvo segreti e librerie), di gravita' almeno low e senza un verdetto «falso positivo» in vigore: quelli
 di livello info (indizi, usi da guardare, stile) restano nel report e in findings.list, ma non nei quattro numeri.
+Il codice che si puo' riscrivere piu' corto (lo strumento semplifica) non e' un errore: ha un gruppo suo, `simplify`,
+accanto ai quattro e fuori dai loro numeri, con quanti punti sono e quante righe si tolgono.
 Gravi = critical o high. Lo stesso conto lo fa `findings.list counted=true bucket=...`, cosi' i numeri della finestra
 tornano. Gli altri risultati attivi sono in `not_counted`, ognuno con un motivo solo (perche_non_conta): la somma dei
 quattro numeri e di not_counted.total fa all_active.
@@ -22,15 +24,19 @@ import re
 from datetime import datetime
 
 from tcv.lingua import N_, inglese, messaggio_di, tr, tr_n
+from tcv.models import SEMPLIFICA
 
 SECCHI = ("security", "bugs", "deps", "complexity")
+SEMPLIFICABILE = "simplify"  # il gruppo a parte: non e' uno dei quattro numeri
 ETICHETTE = {"security": N_("Sicurezza"), "bugs": N_("Errori nel codice"), "deps": N_("Librerie vecchie"),
-             "complexity": N_("Codice difficile")}
+             "complexity": N_("Codice difficile"), SEMPLIFICABILE: N_("Si puo' semplificare")}
 AIUTI = {
     "security": N_("Falle che qualcuno potrebbe sfruttare: dati che arrivano da fuori, segreti nel codice, permessi."),
     "bugs": N_("Punti dove il programma probabilmente sbaglia o si blocca."),
     "deps": N_("Librerie usate dal programma con difetti di sicurezza noti: vanno aggiornate."),
     "complexity": N_("Funzioni troppo lunghe o intricate, e codice copiato: difficili da capire e da correggere."),
+    SEMPLIFICABILE: N_("Non sono errori: e' codice che si puo' scrivere molto piu' corto. Per ogni punto ci sono il "
+                       "prima, il dopo e cosa controllare."),
 }
 GRAVI = ("critical", "high")
 PRIMI = 3
@@ -40,7 +46,9 @@ _REGOLE_COMPLESSITA = {"C901", "PLR0912", "PLR0915"}
 
 
 def secchio(f: dict) -> str:
-    """Il gruppo di un risultato: security, deps, complexity o bugs."""
+    """Il gruppo di un risultato: security, deps, complexity, bugs, o simplify (fuori dai quattro numeri)."""
+    if f.get("tool") == SEMPLIFICA:
+        return SEMPLIFICABILE
     categoria = str(f.get("category") or "")
     if categoria in _SICUREZZA:
         return "security"
@@ -53,12 +61,55 @@ def secchio(f: dict) -> str:
 
 
 def conta(f: dict, verdetto: dict | None = None) -> bool:
-    """Attivo, conta nel punteggio, non e' di livello info e non ha un verdetto «falso positivo» in vigore
+    """Attivo, conta nel punteggio, e' un problema (non codice da accorciare), non e' di livello info e non ha un verdetto «falso positivo» in vigore
     (`verdetto`: quello salvato adesso, se c'e'; altrimenti quello entrato nel report)."""
     from tcv.esporta import contano
     rv = verdetto if verdetto is not None else (f.get("review") or {})
-    return (f.get("status") == "active" and f.get("severity") != "info" and contano(f)
+    return (f.get("status") == "active" and f.get("severity") != "info" and contano(f) and f.get("tool") != SEMPLIFICA
             and rv.get("verdict") != "false_positive")
+
+
+def righe_in_meno(f: dict) -> int:
+    """Le righe che toglie una riscrittura piu' corta (Finding.rewrite saved); 0 per gli altri risultati."""
+    riscrittura = f.get("rewrite")
+    return int(riscrittura.get("saved") or 0) if isinstance(riscrittura, dict) else 0
+
+
+def in_vigore(risultati: list[dict], verdetti: dict[str, dict], report: dict | None, dati) -> list[dict]:
+    """I risultati di un report con i verdetti di adesso (impronta -> verdetto): un punto da semplificare messo da parte
+    da un «falso positivo» che poi e' stato tolto torna attivo subito, senza aspettare un'altra scansione. Solo quelli:
+    non sono problemi, e lo stato di prima si rimette sapendo com'era. In un progetto non fidato i verdetti vengono da
+    un riferimento Git, non dal file: li' decide la scansione."""
+    if ((report or {}).get("project") or {}).get("untrusted") or not any(_senza_piu_verdetto(f, verdetti) for f in risultati):
+        return risultati
+    tutti = {**_verdetti_del_codice(report, dati), **verdetti}
+    return [_rimesso(f) if _senza_piu_verdetto(f, tutti) else f for f in risultati]
+
+
+def _verdetti_del_codice(report: dict | None, dati) -> dict[str, dict]:
+    """I verdetti nella cartella del codice, quando i report stanno in un'altra."""
+    from pathlib import Path
+
+    from tcv.review import load_reviews
+    codice = str((report or {}).get("root") or "")
+    try:
+        return load_reviews(Path(codice)) if codice and Path(codice).resolve() != Path(dati).resolve() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _senza_piu_verdetto(f: dict, verdetti: dict[str, dict]) -> bool:
+    if f.get("tool") != SEMPLIFICA or f.get("status") != "suppressed":
+        return False
+    impronta = str(f.get("fingerprint") or f.get("id"))
+    return ((f.get("review") or {}).get("verdict") == "false_positive"
+            and (verdetti.get(impronta) or {}).get("verdict") != "false_positive")
+
+
+def _rimesso(f: dict) -> dict:
+    motivo = str((f.get("review") or {}).get("reason") or "")
+    resto = [n for n in f.get("notes") or [] if not (motivo and str(n).endswith(motivo))]
+    return {**f, "status": "active", "review": None, "notes": resto}
 
 
 _TITOLI: dict[tuple, str] = {}
@@ -104,8 +155,9 @@ def ora_locale(iso, oggi: datetime | None = None) -> str:
 
 
 VECCHIO_GIORNI = 30  # un controllo piu' vecchio di cosi' si segnala: le basi delle falle cambiano ogni giorno
-NON_CONTATI = ("info", "tests", "examples", "unused", "false_positive")
+NON_CONTATI = ("info", SEMPLIFICABILE, "tests", "examples", "unused", "false_positive")
 _NON_CONTATI_PAROLE = {"info": (N_("{n} informativo"), N_("{n} informativi")),
+                       SEMPLIFICABILE: (N_("{n} da semplificare"), N_("{n} da semplificare")),
                        "tests": (N_("{n} nei collaudi"), N_("{n} nei collaudi")),
                        "examples": (N_("{n} negli esempi"), N_("{n} negli esempi")),
                        "unused": (N_("{n} nel codice mai usato"), N_("{n} nel codice mai usato")),
@@ -114,13 +166,16 @@ _NON_CONTATI_PAROLE = {"info": (N_("{n} informativo"), N_("{n} informativi")),
 
 def perche_non_conta(f: dict, verdetto: dict | None = None) -> str | None:
     """Perche' un risultato attivo resta fuori dai quattro numeri (una chiave di NON_CONTATI), None se conta.
-    Un motivo solo per risultato, in quest'ordine: falso allarme, collaudi, esempi, codice mai usato, informativo."""
+    Un motivo solo per risultato, in quest'ordine: falso allarme, da semplificare, collaudi, esempi, codice mai usato,
+    informativo."""
     from tcv.esporta import contano
     if f.get("status") != "active":
         return None
     rv = verdetto if verdetto is not None else (f.get("review") or {})
     if rv.get("verdict") == "false_positive":
         return "false_positive"
+    if f.get("tool") == SEMPLIFICA:
+        return SEMPLIFICABILE
     if not contano(f):
         return "tests" if f.get("in_test") else "examples" if f.get("esempio") else "unused"
     return "info" if f.get("severity") == "info" else None
@@ -137,6 +192,14 @@ def dividi(fonte) -> tuple[list[dict], dict]:
             nc[motivo] += 1
             nc["total"] += 1
     return contati, nc
+
+
+def da_semplificare(fonte) -> dict:
+    """Il gruppo `simplify` di summary.read: quanti punti si possono accorciare e quante righe si tolgono in tutto,
+    senza quelli messi da parte (anche con un verdetto salvato dopo la scansione)."""
+    punti = [f for f in fonte.findings if perche_non_conta(f, fonte.verdetto(f)) == SEMPLIFICABILE]
+    return {"key": SEMPLIFICABILE, "label": tr(ETICHETTE[SEMPLIFICABILE]), "hint": tr(AIUTI[SEMPLIFICABILE]),
+            "count": len(punti), "lines": sum(righe_in_meno(f) for f in punti)}
 
 
 def frase_non_contati(nc: dict) -> str:
@@ -225,7 +288,7 @@ def riassunto(fonte) -> dict:
     file = esporta.file_del_report(fonte.dati)
     base = {"project": fonte.nome, "id": (fonte.progetto or {}).get("id"), "path": str(fonte.codice),
             "data": str(fonte.dati), "report_pdf": file.get("pdf"), "report_txt": file.get("txt"),
-            "report_folder": str(fonte.dati / "tcv-report")}
+            "report_folder": str(fonte.dati / "tcv-report"), SEMPLIFICABILE: da_semplificare(fonte)}
     r = fonte.report
     if r is None:
         illeggibile = bool(getattr(fonte, "illeggibile", False))
@@ -296,6 +359,12 @@ def _dettaglio(r: dict, s: dict, file: dict) -> str:
     return " · ".join(parti)
 
 
+def frase_da_semplificare(punti: int, righe: int) -> str:
+    """«Si puo' semplificare: 12 punti, 85 righe in meno»."""
+    return tr("Si puo' semplificare: {punti}, {righe}", punti=tr_n(N_("{n} punto"), N_("{n} punti"), n=punti),
+              righe=tr_n(N_("{n} riga in meno"), N_("{n} righe in meno"), n=righe))
+
+
 def testo(d: dict) -> str:
     """Il riassunto da leggere nel terminale."""
     righe = [f"{d['project']}: {d['verdict']}", d["detail"]]
@@ -306,6 +375,8 @@ def testo(d: dict) -> str:
         parti.append(f"{b['label']} {b['count']}" + (" " + tr("({n} gravi)", n=b["serious"]) if b["serious"] else ""))
     righe.append(" · ".join(parti))
     righe += d.get("notes") or []
+    if (punti := d.get(SEMPLIFICABILE) or {"count": 0})["count"]:
+        righe.append(frase_da_semplificare(punti["count"], punti["lines"]) + ": tcv findings.list bucket=simplify")
     for i, x in enumerate(d["top"], 1):
         altri = " " + tr("(e altri {n} posti)", n=x["places"] - 1) if x.get("places", 1) > 2 else (
             " " + tr("(e un altro posto)") if x.get("places", 1) == 2 else "")

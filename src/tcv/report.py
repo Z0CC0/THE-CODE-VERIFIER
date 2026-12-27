@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tcv.engine import ScanResult
 from tcv.evidenzia import CSS, blocco, linguaggio
-from tcv.lingua import N_, inglese, messaggio_di, note_di, percorso_di, tr
+from tcv.lingua import N_, inglese, messaggio_di, note_di, percorso_di, riscrittura_di, tr
 from tcv.models import Severity, ToolState
 from tcv.pagine import ancora, trova
 from tcv.pagine import html as pagina_html
@@ -236,7 +236,7 @@ def render_html(result: ScanResult) -> str:
     from tcv.enrich import righe_segrete
     segrete = righe_segrete(result.findings)
     rows = "".join(_riga_risultato(f, result.root, oggi, pagine_usate, segrete) for f in sorted(
-        result.findings,
+        (f for f in result.findings if not f.da_semplificare),
         key=lambda f: (f.status.value, -priority(f), -f.severity.rank, f.path or "", f.line or 0),
     ))
     gaps_html = _avvisi_html(result, d)
@@ -313,7 +313,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
  <label><input type="checkbox" id="onlyNew"> {tr("solo nuovi")}</label>
  <label>{tr("gravita' minima")} <select id="minSev"><option value="">{tr("tutte")}</option>{sev_opts}</select></label>
 </div>
-<table id="f">{tr("<tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>")}{rows}</table>
+<table id="f">{tr("<tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>")}{rows}</table>{_semplifica_html(result)}
 {regole_html}
 <h2>{tr("Limiti")}</h2><ul>{limits}</ul>
 </main>
@@ -426,6 +426,37 @@ def _scadenze_html(result: ScanResult) -> str:
     return parti
 
 
+def _semplifica_html(result: ScanResult) -> str:
+    """La sezione del codice che si puo' accorciare: quanti punti, quante righe, i primi con prima e dopo."""
+    from tcv import esporta
+    punti = result.semplificazioni
+    if not punti:
+        return ""
+    voci = []
+    for f in punti[:esporta.PRIMI_DA_SEMPLIFICARE]:
+        r = riscrittura_di(f) or {}
+        dopo = f"<h4>{tr('Dopo')}</h4><pre>{escape(r['after'])}</pre>" if r.get("after") else ""
+        voci.append(f"<details class='pagina'><summary>{escape(esporta.semplificazione(f.to_dict()))}</summary>"
+                    f"<h4>{tr('Prima')}</h4><pre>{escape(r['before'])}</pre>{dopo}"
+                    + (f"<p>{escape(tr('Da controllare: {rischio}', rischio=r['risk']))}</p>" if r.get("risk") else "")
+                    + "</details>")
+    altri = len(punti) - len(voci)
+    titolo = escape(tr("Si puo' semplificare"))
+    resto = escape(tr("... e altri {n}: «tcv findings.list bucket=simplify» li elenca tutti.", n=altri))
+    return (f"\n<h2 id='semplifica'>{titolo}</h2><p>{escape(esporta.frase_semplificazioni(punti))}</p>{''.join(voci)}"
+            + (f"<p class='muted'>{resto}</p>" if altri else ""))
+
+
+def _semplifica_markdown(result: ScanResult) -> list[str]:
+    from tcv import esporta
+    punti = result.semplificazioni
+    if not punti:
+        return []
+    lines = ["", "### " + tr("Si puo' semplificare"), "", testo_md(esporta.frase_semplificazioni(punti)), ""]
+    lines += [f"- {testo_md(esporta.semplificazione(f.to_dict()))}" for f in punti[:esporta.PRIMI_DA_SEMPLIFICARE]]
+    return lines
+
+
 def write_html(result: ScanResult, path: Path) -> Path:
     _atomic_write(path, render_html(result))
     return path
@@ -507,6 +538,8 @@ def render_markdown(result: ScanResult, limit: int = 25, solo_nuovi: bool = Fals
         lines += _tabella_markdown(active, limit)
     else:
         lines.append(tr("Nessun risultato attivo."))
+    if not solo_nuovi:  # nel commento di una pull request solo i problemi
+        lines += _semplifica_markdown(result)
     return "\n".join(lines) + "\n"
 
 

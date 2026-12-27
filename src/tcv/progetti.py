@@ -26,6 +26,7 @@ from pathlib import Path
 from tcv.lingua import messaggio_di, tr
 from tcv import __version__, luoghi
 from tcv.context import ANALYZED_LANGUAGES
+from tcv.models import SEMPLIFICA
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
 
 SCHEMA = 1
@@ -384,7 +385,7 @@ def riassunto(percorso: Path, progetto: Path | None = None) -> dict:
         if file.is_file() and rotto(file):  # c'e' ma e' rovinato: non e' «mai verificato»
             out["report_illeggibile"] = True
         return out
-    attivi = [f for f in data.get("findings", []) if f.get("status") == "active"]
+    attivi = [f for f in data.get("findings", []) if f.get("status") == "active" and f.get("tool") != SEMPLIFICA]
     contati = _contati(data, percorso, progetto)
     out.update(_numeri_report(data, attivi, percorso, contati))
     out["andamento"] = _andamento(percorso)

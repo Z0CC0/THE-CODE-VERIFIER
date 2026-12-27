@@ -19,6 +19,9 @@ Example:
     [complexity]
     threshold = 15       # cyclomatic complexity above which a function is reported
 
+    [semplifica]
+    min_saved = 3        # lines a shorter rewrite must remove to be reported
+
     [[suppress]]
     rule = "B608"
     path = "src/db.py"
@@ -52,6 +55,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "semgrep": {"config", "bundled_rules"},
     "gate": {"fail_on", "only_new", "fail_on_tool_error", "fail_on_sla", "require"},
     "complexity": {"threshold"},
+    "semplifica": {"min_saved"},
     "types": {"check_untyped", "pyright"},
     "dependencies": {"online", "licenze_online"},
     "tests": {"enabled", "command", "timeout"},
@@ -153,6 +157,10 @@ fail_on_tool_error = false
 [complexity]
 # Funzioni Python con complessita' ciclomatica superiore vengono segnalate.
 threshold = 15
+
+[semplifica]
+# Il codice che si puo' riscrivere piu' corto si segnala solo se toglie almeno queste righe.
+min_saved = 3
 
 [types]
 # mypy controlla anche le funzioni senza annotazioni di tipo (piu' errori trovati).
@@ -294,6 +302,10 @@ fail_on_tool_error = false
 # Python functions with a higher cyclomatic complexity are reported.
 threshold = 15
 
+[semplifica]
+# Code that can be rewritten shorter is reported only when it removes at least this many lines.
+min_saved = 3
+
 [types]
 # mypy also checks functions without type annotations (more errors found).
 check_untyped = true
@@ -433,6 +445,7 @@ class Config:
     gitleaks_online: bool = False          # chiede a GitHub (gh) se il repository e' pubblico
     basi: list[str] = field(default_factory=list)  # da dove viene la configurazione (extends, ramo di destinazione)
     complexity_threshold: int = 15
+    semplifica_min_saved: int = 3          # righe nette da togliere perche' una riscrittura si segnali
     types_check_untyped: bool = True
     deps_online: bool = False
     licenze_online: bool = True            # licenze da deps.dev per i pacchetti non installati
@@ -471,6 +484,7 @@ class Config:
     warnings: list[str] = field(default_factory=list)
     # Strumenti chiesti per nome (--only, strumenti=...): quelli spenti di default partono lo stesso.
     richiesti: set[str] = field(default_factory=set)
+    semplifica_attiva: bool = False  # lo strumento semplifica fa parte di questa scansione: clippy gli passa i suoi
 
     def effective(self) -> dict:
         """The configuration actually used, for `tcv config` and the report."""
@@ -487,6 +501,7 @@ class Config:
             "gitleaks": {"online": self.gitleaks_online},
             "basi": list(self.basi),
             "complexity": {"threshold": self.complexity_threshold},
+            "semplifica": {"min_saved": self.semplifica_min_saved},
             "types": {"check_untyped": self.types_check_untyped, "pyright": self.types_pyright},
             "dependencies": {"online": self.deps_online, "licenze_online": self.licenze_online},
             "tests": {"enabled": self.tests_enabled, "command": self.tests_command,
@@ -803,6 +818,7 @@ def _from_dict(data: dict) -> Config:
         severita=_severita(data.get("severita", {})),
         gitleaks_online=bool(data.get("gitleaks", {}).get("online", False)),
         complexity_threshold=_int(complexity.get("threshold", 15), "[complexity].threshold", 1, 1000),
+        semplifica_min_saved=_int(data.get("semplifica", {}).get("min_saved", 3), "[semplifica].min_saved", 1, 1000),
         types_check_untyped=bool(types.get("check_untyped", True)),
         types_pyright=bool(types.get("pyright", False)),
         mutation_enabled=bool(mutation.get("enabled", False)),

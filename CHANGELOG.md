@@ -10,6 +10,24 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.9] - 2026-12-27
+
+### In breve
+
+La finestra entra in ogni schermo e si usa anche senza mouse: barre di scorrimento, misura e posizione ricordate, tutta la tastiera, i nomi per il Narratore, la dimensione del testo di Windows. Seconda parte del controllo della finestra (punti 26-33).
+
+- **Barre di scorrimento**: dove il contenuto non ci sta c'e' una barra che si vede e si trascina (viste, lista dei problemi, testo del prompt, tendina dei progetti, messaggio in basso). La tabella dei progetti della vista esperta scorre di lato da sola.
+- **Niente esce dal pannello**: «E' UN FALSO ALLARME?» e le altre file di bottoni vanno a capo quando lo spazio e' poco.
+- **Schermi**: la finestra si apre dentro l'area di lavoro, anche su un 1080p al 150-200%, dove prima i tasti chiudi e riduci finivano fuori. Misura, posizione e «ingrandita» restano ricordate da un avvio all'altro e tornano dentro lo schermo se questo cambia. `preferences.change` accetta `window`, e `preferences.read` lo restituisce.
+- **Barra del titolo**: il doppio clic ingrandisce e ripristina; il tasto □ si presenta a Windows 11 come il tasto «ingrandisci», per i layout di Snap.
+- **Tastiera**: ogni bottone, interruttore e lista si raggiunge con Tab e si preme con Invio o Spazio; un bordo mostra dove si e', solo quando si usa la tastiera. Ctrl+1/2/3 aprono Controlla, Problemi e Prompt, Esc torna indietro, F5 rilegge. Le fermate invisibili non ci sono piu'; tendina, menu e lista si usano con le frecce.
+- **Narratore**: la finestra parla con i lettori di schermo: ogni elemento ha il suo ruolo, il suo nome nella lingua scelta e il suo stato; i messaggi vengono letti da soli.
+- **Testo**: nessuna scritta sotto gli 11 punti; la «Dimensione testo» di Windows (100-225%) viene seguita anche a finestra aperta; nella lista dei problemi la gravita' e' scritta a parole, non solo col colore.
+- **Non ancora**: il contrasto elevato di Windows e una pagina di aiuto con F1.
+- **README**: il repository, l'azione e l'immagine Docker sono pubblici, e ora il testo lo dice (parlava ancora di accesso da abilitare).
+- **Collaudi della finestra**: da 55 a 92, con tasti, nomi per il Narratore, misure su schermi e scale diverse.
+- **Versione**: pubblicata dopo i collaudi completi sul PC (1744 verdi, 92 della finestra).
+
 ## [1.1.8] - 2026-12-27
 
 ### In breve

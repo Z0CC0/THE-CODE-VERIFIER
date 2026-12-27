@@ -292,7 +292,7 @@ docker run --rm -v "%cd%:/progetto" ghcr.io/z0cc0/the-code-verifier verifica /pr
 docker run --rm -v "$PWD:/progetto" ghcr.io/z0cc0/the-code-verifier scan /progetto
 ```
 
-The first line is for the Windows Command Prompt, the second for macOS, Linux and PowerShell (`${PWD}`). It contains Python, Java, PHP, Ruby, Node, Go, Rust, .NET and all the tools in `tcv tools`; tools published on GitHub are downloaded by TCV itself, with the digest checked. It is rebuilt and published with every version (`:latest` and `:<version>`). The repository is private, and so is the image: first `docker login ghcr.io` with a GitHub token that has `read:packages`.
+The first line is for the Windows Command Prompt, the second for macOS, Linux and PowerShell (`${PWD}`). It contains Python, Java, PHP, Ruby, Node, Go, Rust, .NET and all the tools in `tcv tools`; tools published on GitHub are downloaded by TCV itself, with the digest checked. It is rebuilt and published with every version (`:latest` and `:<version>`). The image is public: no sign-in is needed to pull it.
 
 ### Installing the tools: `tcv setup`
 
@@ -445,7 +445,7 @@ In pull requests the comment lists only the **new problems**: the action also an
 
 Then the file goes into the repository with a commit. On every push and pull request TCV checks the changed files, every Monday the whole project (for vulnerabilities published in the meantime), and by hand whenever you like. The summary goes to the job page and to a pull request comment, the full report to the `tcv-report` artifact, the findings to the **Security** tab if the repository has it (public, or private with GitHub Code Security: if it is missing, that step does not stop the job). Before the scan the action downloads gitleaks, trivy, osv-scanner, opengrep, shellcheck and hadolint by itself, with the digest checked. The action is pinned to the commit SHA of the TCV version.
 
-The TCV repository is private: only **private repositories** of the same owner can use the action (setting «Accessible from repositories owned by the user», already on). Each run uses GitHub Actions minutes of the plan (about 3-6 minutes; push checks only look at the changed files).
+The action is public: any repository can use it. In a private repository each run uses GitHub Actions minutes of the plan (about 3-6 minutes; push checks only look at the changed files): when the minutes or the spending limit run out, the job does not start and shows as failed after a few seconds.
 
 ### All projects in one place: `tcv progetti`
 
@@ -901,7 +901,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.8   # a released version, never @main (tcv ci installa pins it to the SHA of its commit)
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.9   # a released version, never @main (tcv ci installa pins it to the SHA of its commit)
         with:
           fail-on: high              # optional: makes the job fail
           extra-tools: semgrep,pip-audit
@@ -913,7 +913,7 @@ In pull requests from forks use `untrusted: true` with `changed: ${{ github.even
 
 It does: installation, scan, summary on the workflow page, an updated comment on the pull request, the report as an artifact, errors annotated on the code lines. Outputs: `security`, `quality`, `active`, `report-dir`.
 
-Since this repository is private, other repositories can use the action only after enabling in this repository: Settings > Actions > General > Access > "Accessible from repositories owned by the user".
+This repository is public: others can use the action with nothing to set up.
 
 ### Pre-commit hook
 

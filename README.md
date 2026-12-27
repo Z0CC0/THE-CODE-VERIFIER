@@ -291,7 +291,7 @@ docker run --rm -v "%cd%:/progetto" ghcr.io/z0cc0/the-code-verifier verifica /pr
 docker run --rm -v "$PWD:/progetto" ghcr.io/z0cc0/the-code-verifier scan /progetto
 ```
 
-La prima riga e' per il Prompt dei comandi di Windows, la seconda per macOS, Linux e PowerShell (`${PWD}`). Contiene Python, Java, PHP, Ruby, Node, Go, Rust, .NET e tutti gli strumenti di `tcv tools`; gli strumenti pubblicati su GitHub li scarica TCV stesso, con l'impronta controllata. Viene ricostruita e pubblicata a ogni versione (`:latest` e `:<versione>`). Il repository e' privato, quindi anche l'immagine: prima `docker login ghcr.io` con un token GitHub che abbia `read:packages`.
+La prima riga e' per il Prompt dei comandi di Windows, la seconda per macOS, Linux e PowerShell (`${PWD}`). Contiene Python, Java, PHP, Ruby, Node, Go, Rust, .NET e tutti gli strumenti di `tcv tools`; gli strumenti pubblicati su GitHub li scarica TCV stesso, con l'impronta controllata. Viene ricostruita e pubblicata a ogni versione (`:latest` e `:<versione>`). L'immagine e' pubblica: si scarica senza accesso.
 
 ### Installare gli strumenti: `tcv setup`
 
@@ -444,7 +444,7 @@ Nelle pull request il commento elenca solo i **problemi nuovi**: l'azione analiz
 
 Poi il file va nel repository con un commit. A ogni push e pull request TCV controlla i file cambiati, ogni lunedi' tutto il progetto (per le vulnerabilita' pubblicate nel frattempo), e a mano quando si vuole. Il riepilogo va nella pagina del job e in un commento della pull request, il report completo nell'artifact `tcv-report`, i risultati nella scheda **Security** se il repository la ha (pubblico, o privato con GitHub Code Security: se manca, quel passo non ferma il job). Prima della scansione l'azione scarica da sola gitleaks, trivy, osv-scanner, opengrep, shellcheck e hadolint, con l'impronta controllata. L'azione e' bloccata allo SHA del commit della versione di TCV.
 
-Il repository di TCV e' privato: l'azione la possono usare solo i **repository privati** dello stesso proprietario (impostazione «Accessible from repositories owned by the user», gia' attiva). Ogni esecuzione consuma minuti di GitHub Actions del piano (circa 3-6 minuti; i controlli dei push guardano solo i file cambiati).
+L'azione e' pubblica: la puo' usare ogni repository. In un repository privato ogni esecuzione consuma minuti di GitHub Actions del piano (circa 3-6 minuti; i controlli dei push guardano solo i file cambiati): se i minuti o il limite di spesa finiscono, il job non parte e risulta fallito dopo pochi secondi.
 
 ### Tutti i progetti in un posto: `tcv progetti`
 
@@ -900,7 +900,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.8   # una versione rilasciata, mai @main (tcv ci installa la blocca allo SHA del suo commit)
+      - uses: Z0CC0/THE-CODE-VERIFIER@v1.1.9   # una versione rilasciata, mai @main (tcv ci installa la blocca allo SHA del suo commit)
         with:
           fail-on: high              # facoltativo: fa fallire il job
           extra-tools: semgrep,pip-audit
@@ -912,7 +912,7 @@ Nelle pull request da fork conviene `untrusted: true` con `changed: ${{ github.e
 
 Fa: installazione, scansione, riepilogo nella pagina del workflow, commento aggiornato sulla pull request, report come artifact, errori annotati sulle righe del codice. Uscite: `security`, `quality`, `active`, `report-dir`.
 
-Poiche' questo repository e' privato, gli altri repository possono usare l'azione solo dopo aver abilitato in questo repository: Settings > Actions > General > Access > "Accessible from repositories owned by the user".
+Questo repository e' pubblico: gli altri possono usare l'azione senza impostare niente.
 
 ### Hook prima del commit
 

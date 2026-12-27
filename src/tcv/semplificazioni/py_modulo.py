@@ -254,6 +254,19 @@ class Modulo:
                 return True
         return False
 
+    def dichiarata_fuori(self, nome: str, ambito: ast.AST) -> bool:
+        """In questa funzione il nome e' global o nonlocal: la variabile resta anche dopo, a chi l'ha dichiarata."""
+        return nome in self._dichiarati.get(id(ambito), ())
+
+    def letta_da_altre(self, nome: str, ambito: ast.AST) -> bool:
+        """Un'altra funzione (anche una lambda) legge la stessa variabile."""
+        if self.dichiarata_fuori(nome, ambito) or isinstance(ambito, ast.Module):
+            usi = [u for u in self.usi.get(nome, ()) if not (
+                isinstance(u.ambito, (*FUNZIONI, ast.Lambda)) and self._lega(u.ambito, nome))]
+        else:
+            usi = self.usi_in(nome, ambito)
+        return any(u.legge and u.ambito is not ambito for u in usi)
+
     # ------------------------------------------------------------ che cosa e' un valore
     def valori_di(self, nome: str, ambito: ast.AST) -> list[ast.expr] | None:
         """Tutti i valori assegnati al nome in quell'ambito, o None se uno non si conosce (parametro, ciclo...)."""

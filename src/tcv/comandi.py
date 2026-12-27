@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Callable
 
 from tcv import __version__
+from tcv import models
 from tcv import nomi as _nomi
 from tcv.lingua import N_, tr, tr_n
 from tcv import correzioni_semplifica as _correzioni_semplifica
@@ -1017,7 +1018,7 @@ def _risultati_elenco(ctx, p):
         if p.get(chiave):
             cose = [f for f in cose if tiene(f, p[chiave])]
     if p.get("da_rivedere") and p.get("bucket") != "simplify":  # il codice da accorciare non aspetta un verdetto
-        cose = [f for f in cose if f.get("tool") != SEMPLIFICA]
+        cose = [f for f in cose if f.get("tool") != models.SEMPLIFICA]
     if p.get("counted") or p.get("bucket"):
         cose = _del_gruppo(ctx, cose, p.get("bucket"), bool(p.get("counted")))
     if p.get("raggruppa"):

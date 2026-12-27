@@ -6,7 +6,7 @@ import ast
 from dataclasses import dataclass
 
 from tcv.lingua import M_, Testo
-from tcv.semplificazioni.py_cicli import _costante, _di_riserva
+from tcv.semplificazioni.py_cicli import _costante, _di_riserva, _nome_letto
 from tcv.semplificazioni.py_forma import UNITA, Cambio
 from tcv.semplificazioni.py_modulo import FUNZIONI, Modulo, nomi_legati
 from tcv.semplificazioni.py_testo import NonSiPuo, Scrittore, con_forza, rilegge, semplice
@@ -29,43 +29,48 @@ class _Catena:
 
 
 def tabella(mod: Modulo, ambito: ast.AST, blocco: list[ast.stmt], i: int) -> Cambio | None:
-    s = blocco[i]
-    if isinstance(s, ast.Match):
-        catena = _da_match(blocco, i)
-    elif isinstance(s, ast.If):
-        if i and (sopra := _da_if(blocco, i - 1)) and s in sopra.tolti:
-            return None  # la catena comincia prima: si dice intera, dal suo inizio
-        catena = _da_if(blocco, i)
-    else:
+    catena, rientro = _catena(blocco, i), mod.rientro(blocco[i])
+    if catena is None or rientro is None or not _tabella_buona(catena) or not _finisce_bene(catena, ambito):
         return None
-    if catena is None or not _tabella_buona(catena):
-        return None
-    if not catena.variabile:
-        if not isinstance(ambito, FUNZIONI):
-            return None
-        if catena.riserva is None and catena.tolti[-1] is not ambito.body[-1]:
-            return None  # finita la catena la funzione continua: senza un valore di riserva non si sa che fare
     scr = Scrittore(mod)
-    soggetto, voci = scr.di(catena.soggetto), []
-    for chiave, valore in catena.casi:
-        voci.append(f"{scr.di(chiave).testo}: {scr.di(valore).testo}")
-    riserva = f", {scr.di(catena.riserva).testo}" if catena.riserva is not None and not _costante(
-        catena.riserva, None) else ""
-    rientro = mod.rientro(s)
-    if rientro is None:
-        return None
-    testa = f"{rientro}{catena.variabile} = {{" if catena.variabile else f"{rientro}return {{"
-    coda = f"}}.get({soggetto.testo}{riserva})"
-    una = f"{testa}{', '.join(voci)}{coda}"
-    dopo = una if len(una) <= min(mod.limite, 100) else "\n".join(
-        [testa, *(f"{rientro}{UNITA}{v}," for v in voci), rientro + coda])
+    dopo = _scrivi_tabella(scr, catena, rientro, mod.limite)
     if max(len(r) for r in dopo.split("\n")) > mod.limite:
         return None
+    sicura = _si_puo_cercare(mod, ambito, catena.soggetto)
     return Cambio("lookup-table", catena.tolti, dopo,
                   M_("{n} confronti di fila sullo stesso valore, ognuno con la sua risposta fissa: una tabella li dice "
                      "tutti insieme", n=len(catena.casi)),
-                  rischio=None if _si_puo_cercare(mod, ambito, catena.soggetto) else _chiave_non_valida(soggetto.testo),
-                  unite=scr.unite)
+                  rischio=None if sicura else _chiave_non_valida(scr.di(catena.soggetto).testo), unite=scr.unite)
+
+
+def _catena(blocco: list[ast.stmt], i: int) -> _Catena | None:
+    s = blocco[i]
+    if isinstance(s, ast.Match):
+        return _da_match(blocco, i)
+    if not isinstance(s, ast.If):
+        return None
+    if i and (sopra := _da_if(blocco, i - 1)) and s in sopra.tolti:
+        return None  # la catena comincia prima: si dice intera, dal suo inizio
+    return _da_if(blocco, i)
+
+
+def _finisce_bene(c: _Catena, ambito: ast.AST) -> bool:
+    """Con i `return` si sa che cosa succede quando nessun caso va bene: c'e' un valore di riserva, o la funzione
+    finisce li'."""
+    return bool(c.variabile) or isinstance(ambito, FUNZIONI) and (
+        c.riserva is not None or c.tolti[-1] is ambito.body[-1])
+
+
+def _scrivi_tabella(scr: Scrittore, c: _Catena, rientro: str, limite: int) -> str:
+    voci = [f"{scr.di(chiave).testo}: {scr.di(valore).testo}" for chiave, valore in c.casi]
+    senza = c.riserva is None or _costante(c.riserva, None)
+    riserva = "" if senza else f", {scr.di(c.riserva).testo}"
+    testa = f"{rientro}{c.variabile} = {{" if c.variabile else f"{rientro}return {{"
+    coda = f"}}.get({scr.di(c.soggetto).testo}{riserva})"
+    una = f"{testa}{', '.join(voci)}{coda}"
+    if len(una) <= min(limite, 100):
+        return una
+    return "\n".join([testa, *(f"{rientro}{UNITA}{v}," for v in voci), rientro + coda])
 
 
 def _chiave_non_valida(soggetto: str) -> Testo:
@@ -132,43 +137,49 @@ def _risposta(corpo: list[ast.stmt]) -> tuple[str, ast.expr] | None:
     return None
 
 
+def _rami(s: ast.stmt) -> list[ast.If]:
+    """I rami di `if/elif/elif`, senza l'`else`; nessuno se uno non e' un confronto con una risposta fissa."""
+    rami = []
+    while isinstance(s, ast.If):
+        if _confronto(s.test) is None or _risposta(s.body) is None:
+            return []
+        rami.append(s)
+        s = s.orelse[0] if len(s.orelse) == 1 else None
+    return rami
+
+
 def _da_if(blocco: list[ast.stmt], i: int) -> _Catena | None:
     """Una catena `if/elif`, o piu' `if ...: return` di fila."""
     rami, tolti, altrimenti = [], [], None
     for s in blocco[i:]:
-        if not isinstance(s, ast.If):
-            break
-        ramo, n = [], s
-        while True:
-            ramo.append(n)
-            if len(n.orelse) == 1 and isinstance(n.orelse[0], ast.If):
-                n = n.orelse[0]
-                continue
-            break
-        if any(_confronto(r.test) is None or _risposta(r.body) is None for r in ramo):
+        ramo = _rami(s)
+        if not ramo:
             break
         rami += ramo
         tolti.append(s)
-        if n.orelse:
-            altrimenti = _risposta(n.orelse)
+        if ramo[-1].orelse:
+            altrimenti = _risposta(ramo[-1].orelse)
             if altrimenti is None:
                 return None
             break
         if _risposta(ramo[-1].body)[0]:
             break  # assegnamenti: solo una catena if/elif, due if di fila possono valere tutti e due
-    if not rami:
-        return None
-    soggetto = _confronto(rami[0].test)[0]
+    return _con_riserva(blocco, i, _unita(rami, tolti, altrimenti)) if rami else None
+
+
+def _unita(rami: list[ast.If], tolti: list[ast.stmt], altrimenti: tuple[str, ast.expr] | None) -> _Catena | None:
+    """I rami come catena, se guardano tutti lo stesso valore e rispondono tutti allo stesso modo."""
+    soggetti = [_confronto(r.test)[0] for r in rami]
     nomi = {_risposta(r.body)[0] for r in rami} | ({altrimenti[0]} if altrimenti else set())
-    if len(nomi) != 1 or any(ast.unparse(_confronto(r.test)[0]) != ast.unparse(soggetto) for r in rami):
+    if len(nomi) != 1 or len({ast.unparse(s) for s in soggetti}) != 1:
         return None
     casi = [(k, _risposta(r.body)[1]) for r in rami for k in _confronto(r.test)[1]]
-    return _con_riserva(blocco, i, _Catena(soggetto, casi, altrimenti[1] if altrimenti else None, tolti, nomi.pop()))
+    return _Catena(soggetti[0], casi, altrimenti[1] if altrimenti else None, tolti, nomi.pop())
 
 
-def _con_riserva(blocco: list[ast.stmt], i: int, c: _Catena) -> _Catena | None:
+def _con_riserva(blocco: list[ast.stmt], i: int, c: _Catena | None) -> _Catena | None:
     """Il valore quando nessun caso va bene: il return che segue, o cio' che la variabile valeva appena prima."""
-    if c.riserva is not None:
+    if c is None or c.riserva is not None:
         return c
     dopo = i + len(c.tolti)
     if not c.variabile:
@@ -210,26 +221,21 @@ def _da_match(blocco: list[ast.stmt], i: int) -> _Catena | None:
 def ripetute(mod: Modulo, ambito: ast.AST, blocco: list[ast.stmt], i: int) -> Cambio | None:
     """Da `blocco[i]` in poi, istruzioni di fila che cambiano solo in qualche valore fisso."""
     fila = _fila(blocco, i)
-    if len(fila) < MIN_RIPETUTE:
+    rientro = mod.rientro(blocco[i])
+    if len(fila) < MIN_RIPETUTE or rientro is None:
         return None
     costanti = [_costanti(s) for s in fila]
-    colonne = [j for j in range(len(costanti[0])) if len({_chiave(c[j]) for c in costanti}) > 1]
-    gruppi = _colonne_uguali(costanti, colonne)
-    if not gruppi or len(gruppi) > MAX_COLONNE:
-        return None
-    nomi = _nomi_colonne(mod, fila[0], [costanti[0][g[0]] for g in gruppi])
+    gruppi = _colonne_uguali(costanti)
+    nomi = _nomi_colonne(mod, fila[0], [costanti[0][g[0]] for g in gruppi]) if len(gruppi) in range(1, MAX_COLONNE + 1) \
+        else None
     if nomi is None:
         return None
     scr = Scrittore(mod)
     try:
-        cambi = {id(costanti[0][j]): (n, g) for n, g in zip(nomi, gruppi, strict=True) for j in g}
-        corpo = _istruzione_con_nomi(scr, fila[0], {k: n for k, (n, _g) in cambi.items()})
+        cambi = {id(costanti[0][j]): n for n, g in zip(nomi, gruppi, strict=True) for j in g}
+        corpo = _istruzione_con_nomi(scr, fila[0], cambi)
         righe = [[scr.di(c[g[0]]).testo for g in gruppi] for c in costanti]
     except NonSiPuo:
-        return None
-    scr.unite = 0
-    rientro = mod.rientro(fila[0])
-    if rientro is None or corpo is None:
         return None
     dopo = _ciclo_su_tabella(rientro, nomi, righe, corpo, mod.limite)
     if dopo is None:
@@ -292,12 +298,12 @@ def _forma(s: ast.stmt) -> str:
     return di(s)
 
 
-def _colonne_uguali(costanti: list[list[ast.Constant]], colonne: list[int]) -> list[list[int]]:
-    """Le posizioni che cambiano, unite quando hanno lo stesso valore in ogni istruzione."""
+def _colonne_uguali(costanti: list[list[ast.Constant]]) -> list[list[int]]:
+    """Le posizioni dei valori che cambiano, unite quando hanno lo stesso valore in ogni istruzione."""
     gruppi: dict[tuple, list[int]] = {}
-    for j in colonne:
+    for j in range(len(costanti[0])):
         gruppi.setdefault(tuple(_chiave(c[j]) for c in costanti), []).append(j)
-    return list(gruppi.values())
+    return [posti for valori, posti in gruppi.items() if len(set(valori)) > 1]
 
 
 def _nomi_colonne(mod: Modulo, s: ast.stmt, primi: list[ast.Constant]) -> list[str] | None:
@@ -317,7 +323,7 @@ def _nomi_colonne(mod: Modulo, s: ast.stmt, primi: list[ast.Constant]) -> list[s
     return out
 
 
-def _istruzione_con_nomi(scr: Scrittore, s: ast.stmt, nomi: dict[int, str]) -> str | None:
+def _istruzione_con_nomi(scr: Scrittore, s: ast.stmt, nomi: dict[int, str]) -> str:
     """Il testo dell'istruzione con i nomi al posto dei valori che cambiano, su una riga."""
     from tcv.semplificazioni.py_testo import nome
     cambi = {k: nome(n) for k, n in nomi.items()}
@@ -351,44 +357,44 @@ def _ciclo_su_tabella(rientro: str, nomi: list[str], righe: list[list[str]], cor
 # ---------------------------------------------------------------- try/finally che chiude -> with
 def chiusura(mod: Modulo, ambito: ast.AST, blocco: list[ast.stmt], i: int) -> Cambio | None:
     """`f = open(...)`, poi `try: ... finally: f.close()`; o `lock.acquire()` e `lock.release()`."""
-    if i == 0 or not isinstance(blocco[i], ast.Try):
+    prova, prima = blocco[i], blocco[i - 1] if i else None
+    if prima is None or not isinstance(prova, ast.Try) or prova.handlers or prova.orelse or len(prova.finalbody) != 1:
         return None
-    prova, prima = blocco[i], blocco[i - 1]
-    if prova.handlers or prova.orelse or len(prova.finalbody) != 1:
-        return None
-    letto = _chiude(prova.finalbody[0])
-    if letto is None:
-        return None
-    risorsa, metodo = letto
+    risorsa, metodo = _chiude(prova.finalbody[0]) or (None, "")
     scr = Scrittore(mod)
-    rischio, importa = None, []
-    if metodo == "release":
-        if not _apre(prima, risorsa):
-            return None
-        testa = f"with {scr.di(risorsa).testo}:"
-        if not _lucchetto(mod, ambito, risorsa):
-            rischio = M_("vale se `{nome}` si puo' usare con `with` (i lucchetti di threading, multiprocessing e "
-                         "asyncio si')", nome=ast.unparse(risorsa))
-        messaggio = M_("acquire e release scritti a mano: `with` rilascia il lucchetto da solo, anche se c'e' un errore")
-    else:
-        if not (isinstance(prima, ast.Assign) and len(prima.targets) == 1 and isinstance(prima.targets[0], ast.Name)
-                and isinstance(risorsa, ast.Name) and prima.targets[0].id == risorsa.id
-                and isinstance(prima.value, ast.Call)) or _cambia(prova.body, risorsa.id):
-            return None
-        valore = scr.di(prima.value)
-        if isinstance(prima.value.func, ast.Name) and prima.value.func.id == "open":
-            testa = f"with {valore.testo} as {risorsa.id}:"
-        else:
-            closing = mod.importato("contextlib", "closing")
-            testa = f"with {closing or 'closing'}({valore.testo}) as {risorsa.id}:"
-            importa = [] if closing else ["from contextlib import closing"]
-        messaggio = M_("la risorsa si chiude a mano in un `finally`: `with` la chiude da solo, anche se c'e' un errore")
+    c = _con_release(mod, ambito, scr, prima, risorsa) if metodo == "release" else \
+        _con_close(mod, scr, prima, prova, risorsa) if metodo == "close" else None
     rientro = mod.rientro(prova)
-    if rientro is None or len(rientro + testa) > mod.limite or prova.body[0].lineno == prova.lineno:
+    if c is None or rientro is None or len(rientro + c.dopo) > mod.limite or prova.body[0].lineno == prova.lineno:
         return None
     corpo = mod.testo_righe(prova.lineno + 1, prova.body[-1].end_lineno)
-    return Cambio("with-close", [prima, prova], f"{rientro}{testa}\n{corpo}", messaggio, rischio=rischio,
-                  importa=importa, unite=scr.unite)
+    c.tolti, c.dopo, c.unite = [prima, prova], f"{rientro}{c.dopo}\n{corpo}", scr.unite
+    return c
+
+
+def _con_release(mod: Modulo, ambito: ast.AST, scr: Scrittore, prima: ast.stmt, risorsa: ast.expr) -> Cambio | None:
+    if not _apre(prima, risorsa):
+        return None
+    rischio = None if _lucchetto(mod, ambito, risorsa) else \
+        M_("vale se `{nome}` si puo' usare con `with` (i lucchetti di threading, multiprocessing e asyncio si')",
+           nome=ast.unparse(risorsa))
+    return Cambio("with-close", [], f"with {scr.di(risorsa).testo}:",
+                  M_("acquire e release scritti a mano: `with` rilascia il lucchetto da solo, anche se c'e' un errore"),
+                  rischio=rischio)
+
+
+def _con_close(mod: Modulo, scr: Scrittore, prima: ast.stmt, prova: ast.Try, risorsa: ast.expr) -> Cambio | None:
+    if not isinstance(risorsa, ast.Name) or _nome_letto(prima) != risorsa.id or not isinstance(prima.value, ast.Call) \
+            or _cambia(prova.body, risorsa.id):
+        return None
+    valore, importa = scr.di(prima.value).testo, []
+    if not (isinstance(prima.value.func, ast.Name) and prima.value.func.id == "open"):
+        closing = mod.importato("contextlib", "closing")
+        valore = f"{closing or 'closing'}({valore})"
+        importa = [] if closing else ["from contextlib import closing"]
+    return Cambio("with-close", [], f"with {valore} as {risorsa.id}:",
+                  M_("la risorsa si chiude a mano in un `finally`: `with` la chiude da solo, anche se c'e' un errore"),
+                  importa=importa)
 
 
 def _chiude(s: ast.stmt) -> tuple[ast.expr, str] | None:

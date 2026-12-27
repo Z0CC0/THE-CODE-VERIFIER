@@ -442,10 +442,10 @@ def _semplifica_html(result: ScanResult) -> str:
                     + (f"<p>{escape(tr('Da controllare: {rischio}', rischio=r['risk']))}</p>" if r.get("risk") else "")
                     + "</details>")
     altri = len(punti) - len(voci)
-    return (f"<h2 id='semplifica'>{escape(tr("Si puo' semplificare"))}</h2><p>{escape(esporta.frase_semplificazioni(punti))}</p>"
-            + "".join(voci)
-            + (f"<p class='muted'>{escape(tr('... e altri {n}: «tcv findings.list bucket=simplify» li elenca tutti.', n=altri))}</p>"
-               if altri else ""))
+    titolo = escape(tr("Si puo' semplificare"))
+    resto = escape(tr("... e altri {n}: «tcv findings.list bucket=simplify» li elenca tutti.", n=altri))
+    return (f"<h2 id='semplifica'>{titolo}</h2><p>{escape(esporta.frase_semplificazioni(punti))}</p>{''.join(voci)}"
+            + (f"<p class='muted'>{resto}</p>" if altri else ""))
 
 
 def _semplifica_markdown(result: ScanResult) -> list[str]:

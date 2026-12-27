@@ -8,11 +8,9 @@ livello `check` c'e' anche l'ingresso in cui i due sono diversi: il rischio scri
 
 from __future__ import annotations
 
-import ast
 import itertools
 import sys
 import textwrap
-import threading
 from dataclasses import dataclass
 
 import pytest

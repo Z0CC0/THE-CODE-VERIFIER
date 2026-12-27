@@ -30,6 +30,16 @@ def nomi_legati(bersaglio: ast.AST) -> list[str]:
     return [n.id for n in ast.walk(bersaglio) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
 
 
+def nomina(nodo: ast.AST, nome: str) -> bool:
+    """`nome` si legge o si scrive da qualche parte dentro `nodo`."""
+    return any(isinstance(n, ast.Name) and n.id == nome for n in ast.walk(nodo))
+
+
+def confronto(nodo: ast.AST, *segni: type) -> bool:
+    """Un confronto solo (`a > b`, non `a > b > c`) con uno di quei segni."""
+    return isinstance(nodo, ast.Compare) and len(nodo.ops) == 1 and isinstance(nodo.ops[0], segni)
+
+
 def nome_chiamato(nodo: ast.AST) -> str:
     """L'ultima parte del nome di cio' che si chiama: `np.array` -> array."""
     f = nodo.func if isinstance(nodo, ast.Call) else nodo

@@ -14,7 +14,7 @@ from tcv.lingua import M_, Testo
 from tcv.semplificazioni.base import CHECK, SAFE
 from tcv.semplificazioni.py_forma import Cambio, Involucro, Scelta, impagina
 from tcv.semplificazioni.py_giro import Giro, leggi_giro
-from tcv.semplificazioni.py_modulo import FUNZIONI, Modulo
+from tcv.semplificazioni.py_modulo import FUNZIONI, Modulo, confronto, nomina
 from tcv.semplificazioni.py_testo import (E, NonSiPuo, Scrittore, con_forza, leggibile, negata, nome, rilegge,
                                           semplice, senza_effetti)
 
@@ -60,7 +60,7 @@ class Punto:
                 if isinstance(s, ast.AnnAssign):
                     testa = f"{variabile}: {scr.di(s.annotation).testo} = "
                 return j, letto, testa
-            if any(isinstance(n, ast.Name) and n.id == variabile for n in ast.walk(s)):
+            if nomina(s, variabile):
                 return None
         return None
 
@@ -73,6 +73,13 @@ def _ridato(p: Punto, variabile: str, tolti: list[ast.stmt], in_mezzo: list[ast.
             and not in_mezzo and not p.mod.serve_fuori(variabile, p.ambito, p.blocco, [*tolti, dopo]):
         return [*tolti, dopo], "return ", None
     return tolti, testa, _a_meta(variabile) if p.mod.visto_a_meta(variabile, p.ambito, p.ciclo) else None
+
+
+def _nel_limite(p: Punto, riga: str) -> str:
+    """La riga al suo rientro, se ci sta."""
+    if len(p.rientro + riga) > p.mod.limite:
+        raise NonSiPuo
+    return p.rientro + riga
 
 
 def _assegnamento(s: ast.stmt, variabile: str) -> ast.expr | None:
@@ -140,20 +147,21 @@ def _riletto_uguale(p: Punto, sorgente: ast.expr) -> bool:
 def _in_lista(p: Punto, giro: Giro, cond: E) -> str | None:
     """`any(x == "a" for x in voci)` -> `"a" in voci`, solo se `voci` e' di sicuro una lista e il valore e' fisso."""
     n, bersaglio = cond.nodo, giro.ciclo.target
-    if not (isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], ast.Eq)
-            and isinstance(bersaglio, ast.Name)):
+    if not confronto(n, ast.Eq) or not isinstance(bersaglio, ast.Name) or not _e_lista(p, giro.ciclo.iter):
         return None
     lati = [n.left, n.comparators[0]]
     fisso = next((x for x in lati if isinstance(x, ast.Constant) and isinstance(x.value, (str, int))), None)
     if fisso is None or not any(isinstance(x, ast.Name) and x.id == bersaglio.id for x in lati):
         return None
-    s = giro.ciclo.iter
-    e_lista = (isinstance(s, (ast.List, ast.Tuple, ast.ListComp))
-               or isinstance(s, ast.Call) and isinstance(s.func, ast.Attribute) and s.func.attr in ("split",
-                                                                                                    "splitlines")
-               or isinstance(s, ast.Name) and all(isinstance(v, (ast.List, ast.Tuple, ast.ListComp))
-                                                  for v in p.mod.valori_di(s.id, p.ambito) or [s]))
-    return f"{giro.scrittore.di(fisso).testo} in {con_forza(giro.sorgente, 7)}" if e_lista else None
+    return f"{giro.scrittore.di(fisso).testo} in {con_forza(giro.sorgente, 7)}"
+
+
+def _e_lista(p: Punto, s: ast.expr) -> bool:
+    liste = (ast.List, ast.Tuple, ast.ListComp)
+    if isinstance(s, ast.Name):
+        return all(isinstance(v, liste) for v in p.mod.valori_di(s.id, p.ambito) or [s])
+    return isinstance(s, liste) or isinstance(s, ast.Call) and isinstance(s.func, ast.Attribute) \
+        and s.func.attr in ("split", "splitlines")
 
 
 def _vero_falso(p: Punto, giro: Giro, testa: str, vero: bool, tolti: list[ast.stmt], ferma: bool,
@@ -170,10 +178,7 @@ def _vero_falso(p: Punto, giro: Giro, testa: str, vero: bool, tolti: list[ast.st
             cond, funzione = girata, "all"
     diretto = _in_lista(p, giro, giro.cond) if vero else None
     if diretto:
-        dopo = f"{p.rientro}{testa}{diretto}"
-        if len(dopo) > p.mod.limite:
-            raise NonSiPuo
-        funzione = "in"
+        dopo, funzione = _nel_limite(p, f"{testa}{diretto}"), "in"
     else:
         scelta = Scelta(cond, giro.bersaglio, giro.sorgente, None)
         dopo = impagina(testa, scelta, Involucro(f"{funzione}(", ")"), p.rientro, p.mod.limite)
@@ -309,15 +314,10 @@ def con_raccolta(p: Punto, giro: Giro) -> Cambio | None:
     j, _prima, testa = trovato
     in_mezzo = p.blocco[j + 1:p.i]
     tolti, testa, rischio = _ridato(p, messo.variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
-    apri, chiudi = ("[", "]") if messo.modo == "append" else ("{", "}")
     if messo.modo == "append" and giro.cond is None and _identico(elemento, giro):
-        apri, chiudi, scelta = "list(", ")", None
-    if scelta is None:
-        testo = f"{p.rientro}{testa}{apri}{giro.sorgente.testo}{chiudi}"
-        if len(testo) > p.mod.limite:
-            raise NonSiPuo
+        testo = _nel_limite(p, f"{testa}list({giro.sorgente.testo})")
     else:
-        testo = impagina(testa, scelta, Involucro(apri, chiudi), p.rientro, p.mod.limite)
+        testo = impagina(testa, scelta, Involucro(*("[]" if messo.modo == "append" else "{}")), p.rientro, p.mod.limite)
     return Cambio("comprehension", tolti, testo, _messaggio_raccolta(messo.modo),
                   rischio=rischio or _ordine_chiave(messo, valori), unite=giro.scrittore.unite, in_mezzo=in_mezzo)
 
@@ -443,35 +443,36 @@ def _e_intero(n: ast.expr) -> bool:
 # ---------------------------------------------------------------- il piu' grande, il piu' piccolo
 def con_massimo(p: Punto, giro: Giro) -> Cambio | None:
     """`if migliore is None or x.voto > migliore.voto: migliore = x`."""
-    s = giro.finale[0]
-    if len(giro.finale) != 1 or giro.cond is not None or not isinstance(s, ast.If) or s.orelse or len(s.body) != 1:
+    letto = _piu_grande(giro)
+    trovato = p.iniziale(letto[0]) if letto else None
+    if trovato is None or not _costante(trovato[1], None):
         return None
-    variabile, x = _nome_letto(s.body[0]), giro.ciclo.target
-    if not variabile or not isinstance(x, ast.Name) or not isinstance(s.body[0].value, ast.Name) \
-            or s.body[0].value.id != x.id:
-        return None
-    confronto = _senza_primo(s.test, variabile)
-    trovato = p.iniziale(variabile)
-    if confronto is None or trovato is None or not _costante(trovato[1], None):
-        return None
-    chiave = _stessa_chiave(confronto, x.id, variabile)
-    if chiave is None or not leggibile(chiave) or not senza_effetti(chiave):
-        return None
-    j, _prima, testa = trovato
+    (variabile, funzione, chiave), (j, _prima, testa) = letto, trovato
     in_mezzo = p.blocco[j + 1:p.i]
     tolti, testa, meta = _ridato(p, variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
-    funzione = "max" if isinstance(confronto.ops[0], ast.Gt) else "min"
-    e = giro.scrittore.di(chiave)
     nuda = isinstance(chiave, ast.Name)
-    dopo = f"{p.rientro}{testa}{funzione}({giro.scrittore.di(giro.ciclo.iter).testo}, " \
-           f"{'' if nuda else f'key=lambda {x.id}: {e.testo}, '}default=None)"
-    if len(dopo) > p.mod.limite:
-        raise NonSiPuo
+    come = "" if nuda else f"key=lambda {giro.ciclo.target.id}: {giro.scrittore.di(chiave).testo}, "
+    dopo = _nel_limite(p, f"{testa}{funzione}({giro.scrittore.di(giro.ciclo.iter).testo}, {come}default=None)")
     rischio = M_("vale se nessun elemento e' None: `{funzione}` li confronta tutti, il ciclo ricomincia da capo dopo un "
-                 "None", funzione=funzione) if nuda else None
+                 "None", funzione=funzione) if nuda else meta
     return Cambio("sum-count", tolti, dopo,
                   M_("il ciclo cerca l'elemento piu' alto o piu' basso: `{funzione}(...)` lo trova in un'espressione",
-                     funzione=funzione), rischio=rischio or meta, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
+                     funzione=funzione), rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
+
+
+def _piu_grande(giro: Giro) -> tuple[str, str, ast.expr] | None:
+    """(variabile, max o min, cio' che si confronta) di `if v is None or x.voto > v.voto: v = x`."""
+    s, x = giro.finale[0], giro.ciclo.target
+    if len(giro.finale) != 1 or giro.cond is not None or not isinstance(s, ast.If) or s.orelse or len(s.body) != 1:
+        return None
+    variabile = _nome_letto(s.body[0])
+    if not variabile or not isinstance(x, ast.Name) or not rilegge(x.id, s.body[0].value):
+        return None
+    c = _senza_primo(s.test, variabile)
+    chiave = _stessa_chiave(c, x.id, variabile) if c else None
+    if chiave is None or not leggibile(chiave) or not senza_effetti(chiave):
+        return None
+    return variabile, "max" if isinstance(c.ops[0], ast.Gt) else "min", chiave
 
 
 def _senza_primo(test: ast.expr, variabile: str) -> ast.Compare | None:
@@ -479,18 +480,14 @@ def _senza_primo(test: ast.expr, variabile: str) -> ast.Compare | None:
     if not (isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or) and len(test.values) == 2):
         return None
     primo, c = test.values
-    vuoto = (isinstance(primo, ast.Compare) and isinstance(primo.left, ast.Name) and primo.left.id == variabile
-             and isinstance(primo.ops[0], ast.Is) and _costante(primo.comparators[0], None))
-    return c if vuoto and isinstance(c, ast.Compare) and len(c.ops) == 1 and isinstance(c.ops[0], (ast.Gt, ast.Lt)) \
-        else None
+    vuoto = confronto(primo, ast.Is) and rilegge(variabile, primo.left) and _costante(primo.comparators[0], None)
+    return c if vuoto and confronto(c, ast.Gt, ast.Lt) else None
 
 
 def _stessa_chiave(c: ast.Compare, x: str, migliore: str) -> ast.expr | None:
     """`x.voto > migliore.voto`: la stessa espressione, prima sull'elemento e poi sul migliore."""
     sinistra, destra = ast.unparse(c.left), ast.unparse(c.comparators[0])
-    usa_x = any(isinstance(n, ast.Name) and n.id == x for n in ast.walk(c.left))
-    usa_altro = any(isinstance(n, ast.Name) and n.id == migliore for n in ast.walk(c.left))
-    if not usa_x or usa_altro:
+    if not nomina(c.left, x) or nomina(c.left, migliore):
         return None
     girata = _Rinomina(x, migliore).visit(ast.parse(sinistra, mode="eval").body)
     return c.left if ast.unparse(girata) == destra else None
@@ -509,18 +506,15 @@ def con_doppioni(p: Punto, giro: Giro) -> Cambio | None:
     """`if x not in visti: visti.add(x); out.append(x)`: e' `list(dict.fromkeys(...))`."""
     if giro.cond is None or not 1 <= len(giro.finale) <= 2:
         return None
-    messi = [_messo(s) for s in giro.finale]
-    if any(m is None or m.modo == "setitem" for m in messi):
-        return None
-    lista = next((m for m in messi if m.modo == "append"), None)
-    segno = next((m for m in messi if m.modo == "add"), lista)
-    if lista is None or len(messi) == 2 and segno is lista:
+    messi = {m.modo: m for s in giro.finale if (m := _messo(s))}
+    lista = messi.get("append")
+    segno = messi.get("add", lista)
+    if lista is None or "setitem" in messi or len(messi) != len(giro.finale):
         return None
     elemento, visto = giro.espr(lista.valori[0]), giro.espr(segno.valori[0])
     n = giro.cond.nodo
-    if not (isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], ast.NotIn)
-            and rilegge(segno.variabile, n.comparators[0]) and rilegge(elemento.testo, n.left)
-            and rilegge(visto.testo, n.left) and senza_effetti(n.left)):
+    if not confronto(n, ast.NotIn) or not rilegge(segno.variabile, n.comparators[0]) or not senza_effetti(n.left) \
+            or not (rilegge(elemento.testo, n.left) and rilegge(visto.testo, n.left)):
         return None
     return _senza_doppioni(p, giro, lista.variabile, segno.variabile, elemento)
 
@@ -541,9 +535,7 @@ def _senza_doppioni(p: Punto, giro: Giro, lista: str, segno: str, elemento: E) -
         rischio = M_("vale se gli elementi si possono mettere in un insieme (testi, numeri, tuple): con liste o "
                      "dizionari `dict.fromkeys` solleva TypeError")
     if _identico(elemento, giro):
-        testo = f"{p.rientro}{testa}list(dict.fromkeys({giro.scrittore.di(giro.ciclo.iter).testo}))"
-        if len(testo) > p.mod.limite:
-            raise NonSiPuo
+        testo = _nel_limite(p, f"{testa}list(dict.fromkeys({giro.scrittore.di(giro.ciclo.iter).testo}))")
     else:
         testo = impagina(testa, Scelta(elemento, giro.bersaglio, giro.sorgente, None),
                          Involucro("list(dict.fromkeys(", "))"), p.rientro, p.mod.limite)
@@ -578,83 +570,76 @@ def _solo_elenco(p: Punto, sorgente: ast.expr) -> bool:
 
 def con_gruppi(p: Punto, giro: Giro) -> Cambio | None:
     """`if k not in d: d[k] = []` e poi `d[k].append(v)`; o `d[k] = 0` e poi `d[k] += 1`."""
-    if giro.cond is not None or not 1 <= len(giro.finale) <= 2 or not isinstance(giro.finale[0], ast.If):
+    letto = _gruppo(giro.finale) if giro.cond is None else None
+    trovato = p.iniziale(letto[0]) if letto else None
+    if trovato is None or _vuoto(trovato[1]) != "dict":
         return None
-    letto = _gruppo(giro.finale)
-    if letto is None:
-        return None
-    diz, chiave, valore, conta = letto
-    trovato = p.iniziale(diz.id)
-    if trovato is None or _vuoto(trovato[1]) != "dict" or not senza_effetti(chiave):
+    diz, chiave, valore = letto
+    if not senza_effetti(chiave) or nomina(chiave, diz) or valore is not None and nomina(valore, diz):
         return None
     j, _prima, testa = trovato
-    if any(isinstance(n, ast.Name) and n.id == diz.id for v in (chiave, valore) if v is not None for n in ast.walk(v)):
-        return None
-    rischio = _a_meta(diz.id) if p.mod.visto_a_meta(diz.id, p.ambito, p.ciclo) else None
     tolti, in_mezzo = [p.blocco[j], p.ciclo], p.blocco[j + 1:p.i]
-    k = giro.espr(chiave)
-    if conta:
-        tolti, testa, rischio = _ridato(p, diz.id, tolti, in_mezzo, testa)
-        counter = p.mod.importato("collections", "Counter")
-        testo = f"{p.rientro}{testa}dict({counter or 'Counter'}({giro.scrittore.di(giro.ciclo.iter).testo}))"
-        if k.testo != giro.bersaglio.testo or len(testo) > p.mod.limite or not _solo_elenco(p, giro.ciclo.iter):
-            testo = impagina(testa, Scelta(k, giro.bersaglio, giro.sorgente, None),
-                             Involucro(f"dict({counter or 'Counter'}(", "))"), p.rientro, p.mod.limite)
-        return Cambio("group-by", tolti, testo, M_("il ciclo conta quante volte compare ogni valore: e' `Counter`"),
-                      rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo,
-                      importa=[] if counter else ["from collections import Counter"])
-    su = p.rientro + "    "
-    testo = "\n".join([f"{p.rientro}{testa}{{}}",
-                       f"{p.rientro}for {giro.bersaglio.testo} in {giro.scrittore.di(giro.ciclo.iter).testo}:",
-                       f"{su}{diz.id}.setdefault({k.testo}, []).append({giro.espr(valore).testo})"])
-    if any(len(r) > p.mod.limite for r in testo.split("\n")):
-        raise NonSiPuo
-    return Cambio("group-by", tolti, testo,
-                  M_("il ciclo raggruppa a mano: `setdefault` crea il gruppo la prima volta e ci aggiunge l'elemento"),
-                  rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
-
-
-def _voce(n: ast.expr) -> tuple[ast.Name, ast.expr] | None:
-    """`d[k]` -> (d, k)."""
-    return (n.value, n.slice) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) else None
-
-
-def _gruppo(finale: list[ast.stmt]) -> tuple[ast.Name, ast.expr, ast.expr | None, bool] | None:
-    """(dizionario, chiave, valore aggiunto, si conta) nei modi in cui si scrive: con `not in` e poi, o con l'else."""
-    se = finale[0]
-    if len(finale) == 1 and not se.orelse or len(se.body) != 1:
-        return None
-    test, rovescio = se.test, False
-    if not (isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], (ast.In, ast.NotIn))
-            and isinstance(test.comparators[0], ast.Name)):
-        return None
-    if len(finale) == 1:
-        if len(se.orelse) != 1:
-            return None
-        rovescio = isinstance(test.ops[0], ast.In)
-        nasce, cresce = (se.orelse[0], se.body[0]) if rovescio else (se.body[0], se.orelse[0])
-    elif se.orelse or not isinstance(test.ops[0], ast.NotIn):
-        return None
+    if valore is None:
+        c = _contati(p, giro, _ridato(p, diz, tolti, in_mezzo, testa), chiave)
     else:
-        nasce, cresce = se.body[0], finale[1]
-    diz, chiave = test.comparators[0], test.left
-    stessa = f"{diz.id}[{ast.unparse(chiave)}]"
-    if not (isinstance(nasce, ast.Assign) and len(nasce.targets) == 1 and ast.unparse(nasce.targets[0]) == stessa):
+        testo = [_nel_limite(p, r) for r in (
+            f"{testa}{{}}", f"for {giro.bersaglio.testo} in {giro.scrittore.di(giro.ciclo.iter).testo}:",
+            f"    {diz}.setdefault({giro.espr(chiave).testo}, []).append({giro.espr(valore).testo})")]
+        c = Cambio("group-by", tolti, "\n".join(testo),
+                   M_("il ciclo raggruppa a mano: `setdefault` crea il gruppo la prima volta e ci aggiunge l'elemento"),
+                   rischio=_a_meta(diz) if p.mod.visto_a_meta(diz, p.ambito, p.ciclo) else None)
+    c.unite, c.in_mezzo = giro.scrittore.unite, in_mezzo
+    return c
+
+
+def _contati(p: Punto, giro: Giro, ridato: tuple, chiave: ast.expr) -> Cambio:
+    """`dict(Counter(...))`: resta un dizionario, `Counter` da solo risponde 0 dove oggi c'e' un KeyError."""
+    tolti, testa, rischio = ridato
+    counter, k = p.mod.importato("collections", "Counter"), giro.espr(chiave)
+    apri = f"dict({counter or 'Counter'}("
+    testo = f"{p.rientro}{testa}{apri}{giro.scrittore.di(giro.ciclo.iter).testo}))"
+    if k.testo != giro.bersaglio.testo or len(testo) > p.mod.limite or not _solo_elenco(p, giro.ciclo.iter):
+        testo = impagina(testa, Scelta(k, giro.bersaglio, giro.sorgente, None), Involucro(apri, "))"), p.rientro,
+                         p.mod.limite)
+    return Cambio("group-by", tolti, testo, M_("il ciclo conta quante volte compare ogni valore: e' `Counter`"),
+                  rischio=rischio, importa=[] if counter else ["from collections import Counter"])
+
+
+def _gruppo(finale: list[ast.stmt]) -> tuple[str, ast.expr, ast.expr | None] | None:
+    """(dizionario, chiave, valore aggiunto o None se si conta) nei modi in cui si scrive: con `not in` e poi, o con
+    l'else."""
+    se = finale[0]
+    if len(finale) > 2 or not isinstance(se, ast.If) or len(se.body) != 1 or len(se.orelse) != 2 - len(finale) \
+            or not confronto(se.test, ast.In, ast.NotIn) or not isinstance(se.test.comparators[0], ast.Name):
         return None
-    return _cresce(diz, chiave, nasce.value, cresce, stessa, len(finale) == 1)
+    nasce, cresce = se.body[0], [*se.orelse, *finale[1:]][0]
+    if isinstance(se.test.ops[0], ast.In):
+        if len(finale) == 2:
+            return None
+        nasce, cresce = cresce, nasce
+    diz, chiave = se.test.comparators[0].id, se.test.left
+    stessa = f"{diz}[{ast.unparse(chiave)}]"
+    if not isinstance(nasce, ast.Assign) or [ast.unparse(t) for t in nasce.targets] != [stessa]:
+        return None
+    if _conta(nasce.value, cresce, stessa, len(finale) == 1):
+        return diz, chiave, None
+    valore = _aggiunto(nasce.value, cresce, stessa, len(finale) == 1)
+    return (diz, chiave, valore) if valore is not None else None
 
 
-def _cresce(diz: ast.Name, chiave: ast.expr, primo: ast.expr, s: ast.stmt, stessa: str,
-            con_altrimenti: bool) -> tuple[ast.Name, ast.expr, ast.expr | None, bool] | None:
-    if isinstance(s, ast.AugAssign) and isinstance(s.op, ast.Add) and _costante(s.value, 1):
-        return (diz, chiave, None, True) if ast.unparse(s.target) == stessa and _costante(
-            primo, 1 if con_altrimenti else 0) else None
-    if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and len(s.value.args) == 1 and not s.value.keywords \
-            and ast.unparse(s.value.func) == f"{stessa}.append":
-        v = s.value.args[0]
-        atteso = f"[{ast.unparse(v)}]" if con_altrimenti else "[]"
-        return (diz, chiave, v, False) if ast.unparse(primo) == atteso else None
-    return None
+def _conta(primo: ast.expr, s: ast.stmt, stessa: str, con_altrimenti: bool) -> bool:
+    """`d[k] += 1`, partendo da 1 con l'else e da 0 senza."""
+    return isinstance(s, ast.AugAssign) and isinstance(s.op, ast.Add) and _costante(s.value, 1) \
+        and ast.unparse(s.target) == stessa and _costante(primo, 1 if con_altrimenti else 0)
+
+
+def _aggiunto(primo: ast.expr, s: ast.stmt, stessa: str, con_altrimenti: bool) -> ast.expr | None:
+    """`d[k].append(v)`, partendo da `[v]` con l'else e da `[]` senza: il valore v."""
+    c = s.value if isinstance(s, ast.Expr) else None
+    if not isinstance(c, ast.Call) or len(c.args) != 1 or c.keywords or ast.unparse(c.func) != f"{stessa}.append":
+        return None
+    atteso = f"[{ast.unparse(c.args[0])}]" if con_altrimenti else "[]"
+    return c.args[0] if ast.unparse(primo) == atteso else None
 
 
 _CONTROLLI = (con_return, con_segnale, con_doppioni, con_raccolta, con_somma, con_massimo, con_gruppi)

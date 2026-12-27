@@ -375,7 +375,7 @@ def testo(d: dict) -> str:
         parti.append(f"{b['label']} {b['count']}" + (" " + tr("({n} gravi)", n=b["serious"]) if b["serious"] else ""))
     righe.append(" · ".join(parti))
     righe += d.get("notes") or []
-    if (punti := d[SEMPLIFICABILE])["count"]:
+    if (punti := d.get(SEMPLIFICABILE) or {"count": 0})["count"]:
         righe.append(frase_da_semplificare(punti["count"], punti["lines"]) + ": tcv findings.list bucket=simplify")
     for i, x in enumerate(d["top"], 1):
         altri = " " + tr("(e altri {n} posti)", n=x["places"] - 1) if x.get("places", 1) > 2 else (

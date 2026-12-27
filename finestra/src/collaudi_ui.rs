@@ -49,6 +49,7 @@ pub(crate) fn finestra(vista: &str) -> (Principale, Fatti) {
     ui.global::<StatoRisultati>().on_togli(move || f.borrow_mut().push("togli".into()));
     let f = fatti.clone();
     ui.global::<StatoControlla>().on_aggiungi(move || f.borrow_mut().push("aggiungi".into()));
+    crate::frecce::collega(&ui);
     ui.show().unwrap();
     avanti(&ui);
     (ui, fatti)

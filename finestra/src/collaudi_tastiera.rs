@@ -48,12 +48,23 @@ fn fuoco(ui: &Principale) -> Fuoco {
 
 /// Un tasto con Ctrl tenuto giu' (Slint tiene i modificatori dai tasti premuti, come fa Windows).
 fn con_ctrl(ui: &Principale, t: &str) {
-    let w = ui.window();
-    w.dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
-    w.dispatch_event(WindowEvent::KeyPressed { text: t.into() });
-    w.dispatch_event(WindowEvent::KeyReleased { text: t.into() });
-    w.dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
+    con(ui, Key::Control, t);
+}
+
+/// Un tasto con un modificatore (Ctrl, Alt, Maiuscole) tenuto giu'.
+fn con(ui: &Principale, modificatore: Key, t: impl Into<SharedString>) {
+    let (w, m, t): (_, SharedString, SharedString) = (ui.window(), modificatore.into(), t.into());
+    w.dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
+    w.dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
+    w.dispatch_event(WindowEvent::KeyReleased { text: t });
+    w.dispatch_event(WindowEvent::KeyReleased { text: m });
     avanti(ui);
+}
+
+/// Chi ha la tastiera dopo ognuna di `volte` pressioni di quel tasto, dalla finestra appena aperta su quella vista.
+fn giro(vista: &str, volte: usize, t: Key) -> Vec<(String, String)> {
+    let (ui, _) = finestra(vista);
+    (0..volte).map(|_| { tasto(&ui, t); chi_ha_la_tastiera(&ui).map(|f| (f.ruolo, f.nome)).unwrap_or_default() }).collect()
 }
 
 /// Tab fino a un elemento con quel ruolo e quel nome (al massimo 60 volte): se non c'e', il collaudo cade.
@@ -252,8 +263,8 @@ fn la_tendina_si_apre_e_sceglie_con_la_tastiera() {
     let tendina = || col_ruolo(&ui, AccessibleRole::Combobox, 10.0).into_iter().next().expect("la tendina");
     assert_eq!(tendina().accessible_value().as_deref(), Some("alfa"), "il Narratore dice la scelta");
     tab_fino_a(&ui, "Combobox", "Progetto");
-    tasto(&ui, Key::DownArrow);
-    assert_eq!(tendina().accessible_expanded(), Some(true), "la freccia giu' la apre");
+    con(&ui, Key::Alt, Key::DownArrow);
+    assert_eq!(tendina().accessible_expanded(), Some(true), "Alt+freccia giu' la apre, come in Windows");
     tasto(&ui, Key::DownArrow);   // sulla seconda voce: «Aggiungi una cartella…»
     tasto(&ui, Key::Return);
     assert_eq!(tendina().accessible_expanded(), Some(false), "Invio la chiude");
@@ -389,6 +400,119 @@ fn nel_dialogo_della_cartella_tab_gira_fra_campo_leva_e_bottoni() {
     tasto(&ui, Key::Return);
     assert!(!c.get_chiede_cartella(), "Invio su ANNULLA chiude");
     assert_eq!(quanti(&fatti, "aggiungi"), 0);
+}
+
+// ---- LE FRECCE (1.2.0): passano da un pezzo all'altro come Tab, dove un pezzo non le usa per se'
+
+#[test]
+fn le_frecce_passano_da_un_pezzo_all_altro_come_tab_in_ogni_vista() {
+    for vista in ["controlla", "problemi", "prompt", "correzioni", "impostazioni"] {
+        let tab = giro(vista, 45, Key::Tab);
+        assert!(tab.iter().collect::<std::collections::HashSet<_>>().len() > 5, "{vista}: il giro di Tab tocca piu' pezzi: {tab:?}");
+        assert_eq!(giro(vista, 45, Key::DownArrow), tab, "{vista}: freccia giu' = Tab");
+        assert_eq!(giro(vista, 45, Key::UpArrow), giro(vista, 45, Key::Backtab), "{vista}: freccia su = Maiusc+Tab");
+    }
+}
+
+#[test]
+fn destra_e_sinistra_vanno_avanti_e_indietro_e_si_vede_il_bordo() {
+    let (ui, _) = finestra("problemi");
+    tab_fino_a(&ui, "RadioButton", "GRAVI");
+    tasto(&ui, Key::RightArrow);
+    assert_eq!(fuoco(&ui).nome, "SICUREZZA");
+    assert_eq!(anelli(&ui).len(), 1, "il bordo azzurro segue la freccia");
+    tasto(&ui, Key::LeftArrow);
+    tasto(&ui, Key::LeftArrow);
+    assert_eq!(fuoco(&ui).nome, "TUTTI");
+    // con Ctrl, Alt o Maiuscole la freccia non sposta niente
+    for m in [Key::Control, Key::Alt, Key::Shift] {
+        con(&ui, m, Key::RightArrow);
+        assert_eq!(fuoco(&ui).nome, "TUTTI");
+    }
+}
+
+#[test]
+fn dalla_lista_dei_problemi_le_frecce_escono_ai_due_capi_ma_non_tenendole_premute() {
+    let (ui, _) = finestra("problemi");
+    ui.global::<StatoRisultati>().set_risultati(modello(vec![un_risultato("Uno", "high"), un_risultato("Due", "low")]));
+    avanti(&ui);
+    tab_fino_a(&ui, "RadioButton", "CODICE DIFFICILE");
+    tasto(&ui, Key::Tab);
+    while fuoco(&ui).ruolo != "List" { tasto(&ui, Key::DownArrow); }
+    tasto(&ui, Key::DownArrow);   // la seconda riga, l'ultima
+    assert_eq!(fuoco(&ui).ruolo, "List");
+    ui.window().dispatch_event(WindowEvent::KeyPressRepeated { text: Key::DownArrow.into() });
+    avanti(&ui);
+    assert_eq!(fuoco(&ui).ruolo, "List", "tenuta premuta, la freccia si ferma sull'ultima riga");
+    tasto(&ui, Key::DownArrow);
+    assert_ne!(fuoco(&ui).ruolo, "List", "premuta ancora sull'ultima riga, esce");
+    tasto(&ui, Key::UpArrow);
+    assert_eq!(fuoco(&ui).ruolo, "List");
+    tasto(&ui, Key::Home);
+    tasto(&ui, Key::UpArrow);
+    assert_ne!(fuoco(&ui).ruolo, "List", "su dalla prima riga torna a cio' che c'e' prima");
+    tasto(&ui, Key::DownArrow);
+    assert_eq!(fuoco(&ui).ruolo, "List");
+    tasto(&ui, Key::LeftArrow);
+    assert_ne!(fuoco(&ui).ruolo, "List", "sinistra esce subito dalla lista");
+}
+
+#[test]
+fn con_una_domanda_aperta_le_frecce_girano_solo_dentro_la_domanda() {
+    let (ui, fatti) = finestra("problemi");
+    ui.global::<StatoRisultati>().set_chiede_togli(true);
+    avanti(&ui);
+    let visti: Vec<String> = [Key::RightArrow, Key::RightArrow, Key::LeftArrow, Key::DownArrow].into_iter()
+        .map(|t| { tasto(&ui, t); fuoco(&ui).nome }).collect();
+    assert_eq!(visti, ["ANNULLA", "TOGLI", "ANNULLA", "TOGLI"]);
+    assert_eq!(quanti(&fatti, "togli"), 0, "le frecce non premono niente");
+    // il dialogo della cartella: dal campo si esce con su e giu', destra e sinistra muovono il cursore
+    let (ui, _) = finestra("controlla");
+    ui.global::<StatoControlla>().set_chiede_cartella(true);
+    avanti(&ui);
+    tasto(&ui, Key::RightArrow);
+    assert_eq!(fuoco(&ui).nome, "Cartella da aggiungere");
+    tasto(&ui, Key::DownArrow);
+    assert_eq!(fuoco(&ui).nome, "Non fidato");
+    tasto(&ui, Key::UpArrow);
+    assert_eq!(fuoco(&ui).nome, "Cartella da aggiungere");
+}
+
+#[test]
+fn nei_testi_lunghi_le_frecce_scorrono_e_ai_due_capi_passano_oltre() {
+    let (ui, _) = finestra("prompt");
+    let pr = ui.global::<StatoPrompt>();
+    // un campo a piu' righe: su e giu' vanno fra le righe, e dall'ultima o dalla prima si esce
+    pr.set_campi(modello(vec![Campo {
+        nome: "notes".into(), etichetta: "NOTE".into(), genere: 2, valore: "una\ndue\ntre".into(), ..Default::default()
+    }]));
+    let lungo: String = (0..80).map(|i| format!("riga {i}\n")).collect();
+    pr.set_testo(lungo.as_str().into());
+    pr.set_anteprima(lungo.as_str().into());
+    avanti(&ui);
+    tab_fino_a(&ui, "TextInput", "NOTE");
+    con(&ui, Key::Control, Key::Home);
+    tasto(&ui, Key::DownArrow);
+    tasto(&ui, Key::DownArrow);
+    assert_eq!(fuoco(&ui).nome, "NOTE", "dalla prima alla terza riga si resta nel campo");
+    tasto(&ui, Key::DownArrow);
+    assert_ne!(fuoco(&ui).nome, "NOTE", "dalla terza, l'ultima, si esce");
+    tab_fino_a(&ui, "TextInput", "NOTE");
+    con(&ui, Key::Control, Key::Home);
+    tasto(&ui, Key::UpArrow);
+    assert_ne!(fuoco(&ui).nome, "NOTE", "su dalla prima riga si esce");
+    // il messaggio, che si legge soltanto: la freccia lo scorre fino in fondo, poi esce
+    tab_fino_a(&ui, "TextInput", "Il messaggio per Claude");
+    let mut passi = 0;
+    while fuoco(&ui).nome == "Il messaggio per Claude" {
+        tasto(&ui, Key::DownArrow);
+        passi += 1;
+        assert!(passi < 100, "la freccia non esce mai dal messaggio");
+    }
+    assert!(passi > 5, "prima di uscire scorre: {passi}");
+    tab_fino_a(&ui, "TextInput", "Il messaggio per Claude");
+    tasto(&ui, Key::LeftArrow);
+    assert_ne!(fuoco(&ui).nome, "Il messaggio per Claude", "sinistra esce subito");
 }
 
 // ---- I NOMI PER IL NARRATORE

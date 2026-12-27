@@ -29,6 +29,7 @@ mod collaudi_ui;
 mod consigli;
 mod documenti;
 mod foto;
+mod frecce;
 mod guarda;
 mod lingua;
 mod prompt;
@@ -111,6 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // la «Dimensione testo» di Windows (o `--testo <percentuale>` per le prove), prima di disegnare
     testo::imposta(&ui, &argomenti);
     viste::collega(&ui);
+    frecce::collega(&ui);
     let stato = ui.global::<Stato>();
     {
         // CHIUDI e Alt+F4: prima si guarda dov'e' la finestra (da mostrata), per ricordarlo

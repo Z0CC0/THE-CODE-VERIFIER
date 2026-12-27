@@ -13,6 +13,14 @@
 // sotto 11px; le altezze fisse crescono con il testo (`max(...)`), cosi' a 100% la finestra resta com'era.
 import { Tema } from "tema.slint";
 
+/// LE FRECCE passano da un pezzo all'altro come Tab: giu' e destra al prossimo, su e sinistra a quello prima. Le
+/// raccoglie la finestra (`principale.slint`) quando nessun pezzo le ha usate; il passo lo fa src/frecce.rs.
+export global Frecce {
+    callback passa(bool);                      // vero = avanti (Tab), falso = indietro (Maiusc+Tab)
+    // solo le frecce da sole: con Ctrl, Alt o Maiuscole restano a chi le usa (la selezione in un testo, il menu)
+    pure public function da-sola(m: KeyboardModifiers) -> bool { !m.control && !m.alt && !m.shift && !m.meta }
+}
+
 /// LE PAROLE DELLE GRAVITA' per chi non programma: GRAVISSIMO, GRAVE, MEDIO, LIEVE, INFO.
 export global Parole {
     pure public function gravita(g: string) -> string {
@@ -429,6 +437,7 @@ export component CampoGuidato inherits Rectangle {
     in property <string> segnaposto;
     in property <string> nome;
     in property <bool> lungo;
+    property <length> cursore-y;
     callback scritto(string);
     height: self.lungo ? 84px * max(1, Tema.scala) : max(36px, campo.preferred-height + 16px);
     border-width: 1px;
@@ -456,6 +465,18 @@ export component CampoGuidato inherits Rectangle {
         accessible-label: root.nome;
         accessible-placeholder-text: root.segnaposto;
         edited => { root.scritto(self.text); }
+        // su e giu' muovono il cursore fra le righe; dalla prima e dall'ultima passano al pezzo vicino
+        cursor-position-changed(p) => { root.cursore-y = p.y; }
+        key-pressed(t) => {
+            if (t.text == Key.DownArrow || t.text == Key.UpArrow) && Frecce.da-sola(t.modifiers) {
+                let giu = t.text == Key.DownArrow;
+                if !root.lungo || (giu ? root.cursore-y + 19.5px * Tema.scala > self.preferred-height : root.cursore-y < 1px) {
+                    if !root.lungo || !t.repeat { Frecce.passa(giu); }
+                    return accept;
+                }
+            }
+            return reject;
+        }
     }
     if campo.text == "" && root.segnaposto != "": Text {
         x: 13px;
@@ -570,7 +591,7 @@ export component Segmenti inherits Rectangle {
 }
 
 /// LA TENDINA: il bottone alto 38 e, sotto, il menu con la scelta in grassetto e il «✓». Con la tastiera: Invio,
-/// Spazio o le frecce la aprono; nel menu le frecce scelgono la voce, Invio la prende, Esc chiude senza cambiare.
+/// Spazio o Alt+freccia la aprono; nel menu le frecce scelgono la voce, Invio la prende, Esc chiude senza cambiare.
 export component Tendina inherits Rectangle {
     in property <[string]> opzioni;
     in property <int> scelta;
@@ -647,7 +668,8 @@ export component Tendina inherits Rectangle {
         width: 0px;
         enabled: !root.spenta;
         key-pressed(t) => {
-            if t.text == Key.Return || t.text == Key.Space || t.text == Key.DownArrow || t.text == Key.UpArrow || t.text == Key.F4 {
+            if t.text == Key.Return || t.text == Key.Space || t.text == Key.F4
+                || (t.modifiers.alt && (t.text == Key.DownArrow || t.text == Key.UpArrow)) {
                 root.apri(true);
                 return accept;
             }
@@ -817,6 +839,14 @@ export component CampoScritto inherits Rectangle {
             accessible-placeholder-text: root.segnaposto;
             accepted => { root.inviato(self.text); }
             edited => { root.cambiato(self.text); }
+            // una riga sola: su e giu' passano al pezzo vicino, destra e sinistra muovono il cursore
+            key-pressed(t) => {
+                if (t.text == Key.DownArrow || t.text == Key.UpArrow) && Frecce.da-sola(t.modifiers) {
+                    Frecce.passa(t.text == Key.DownArrow);
+                    return accept;
+                }
+                return reject;
+            }
         }
     }
     if campo.text == "" && root.segnaposto != "": Text {
@@ -1178,6 +1208,27 @@ export component TestoLungo inherits Rectangle {
             selection-foreground-color: #ffffff;
             accessible-label: root.nome;
             accessible-placeholder-text: root.testo == "" ? root.vuoto : "";
+            // si legge soltanto: su e giu' lo fanno scorrere e ai due capi passano al pezzo vicino, come destra e sinistra
+            key-pressed(t) => {
+                if !Frecce.da-sola(t.modifiers) { return reject; }
+                if t.text == Key.LeftArrow || t.text == Key.RightArrow {
+                    Frecce.passa(t.text == Key.RightArrow);
+                    return accept;
+                }
+                if t.text == Key.DownArrow || t.text == Key.UpArrow {
+                    let giu = t.text == Key.DownArrow;
+                    let fondo = min(0px, scorre.height - scorre.content-height);
+                    if giu && scorre.content-y > fondo + 0.5px {
+                        scorre.content-y = max(fondo, scorre.content-y - 48px * Tema.scala);
+                    } else if !giu && scorre.content-y < -0.5px {
+                        scorre.content-y = min(0px, scorre.content-y + 48px * Tema.scala);
+                    } else if !t.repeat {
+                        Frecce.passa(giu);
+                    }
+                    return accept;
+                }
+                return reject;
+            }
         }
     }
     Barra {
@@ -1221,8 +1272,8 @@ export component Appunti inherits Rectangle {
 }
 
 /// IL BOTTONE CON UN MENU (i report: PDF, TXT, HTML, la cartella): col solo filo, «▾»; un clic apre le
-/// voci sotto. `a-destra` allinea il menu al bordo destro del bottone. Con la tastiera: Invio, Spazio o la freccia
-/// giu' lo aprono; nel menu le frecce scelgono, Invio apre la voce, Esc chiude.
+/// voci sotto. `a-destra` allinea il menu al bordo destro del bottone. Con la tastiera: Invio, Spazio o
+/// Alt+freccia giu' lo aprono; nel menu le frecce scelgono, Invio apre la voce, Esc chiude.
 export component MenuBottone inherits Rectangle {
     in property <string> testo;
     in property <[string]> voci;
@@ -1294,7 +1345,7 @@ export component MenuBottone inherits Rectangle {
         width: 0px;
         enabled: !root.spento;
         key-pressed(t) => {
-            if !t.repeat && (t.text == Key.Return || t.text == Key.Space || t.text == Key.DownArrow) {
+            if !t.repeat && (t.text == Key.Return || t.text == Key.Space || (t.modifiers.alt && t.text == Key.DownArrow)) {
                 root.apri(true);
                 return accept;
             }

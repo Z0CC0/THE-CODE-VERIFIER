@@ -6,7 +6,7 @@
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
 import { Stato, StatoRisultati, StatoControlla, Risultato } from "../stato.slint";
-import { Testata, Corpo, Barra, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto, Fuoco } from "../comuni.slint";
+import { Frecce, Testata, Corpo, Barra, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto, Fuoco } from "../comuni.slint";
 import { MenuReport } from "../report.slint";
 
 /// Una parte della spiegazione: il titolo piccolo e il testo (gli esempi in carattere fisso).
@@ -226,6 +226,11 @@ export component VistaProblemi inherits Rectangle {
                         let n = StatoRisultati.risultati.length;
                         if n == 0 { return reject; }
                         let ora = root.riga-tastiera;
+                        // premuta ancora sulla prima o sull'ultima riga, la freccia esce dalla lista (tenuta giu' no)
+                        if !t.repeat && Frecce.da-sola(t.modifiers)
+                            && ((t.text == Key.UpArrow && ora == 0) || (t.text == Key.DownArrow && ora == n - 1)) {
+                            return reject;
+                        }
                         if t.text == Key.DownArrow || t.text == Key.UpArrow || t.text == Key.PageDown || t.text == Key.PageUp || t.text == Key.Home || t.text == Key.End {
                             root.evidenziata = t.text == Key.Home ? 0 : t.text == Key.End ? n - 1
                                 : t.text == Key.DownArrow ? min(n - 1, ora + 1)

@@ -7,14 +7,14 @@ import { Tema } from "tema.slint";
 import { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { SegnoFinestra } from "icone.slint";
-import { Bottone, Barra, Fuoco, Tastiera } from "comuni.slint";
+import { Bottone, Barra, Frecce, Fuoco, Tastiera } from "comuni.slint";
 import { VistaControlla, SopraControlla } from "viste/controlla.slint";
 import { VistaProblemi, SopraProblemi } from "viste/problemi.slint";
 import { VistaCorrezioni, SopraCorrezioni } from "viste/correzioni.slint";
 import { VistaImpostazioni, SopraImpostazioni } from "viste/impostazioni.slint";
 import { VistaPrompt } from "viste/prompt.slint";
 
-export { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua, Tema }
+export { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua, Tema, Frecce }
 
 /// Uno dei tre tasti in alto a destra: 46 per 32 punti, il segno bianco di 10 al centro. Le misure (46 e 32) le usa
 /// anche src/barra.rs per dire a Windows dove sono la barra del titolo e il tasto □.
@@ -216,6 +216,12 @@ export component Principale inherits Window {
                     Stato.vai(root.vista-di-prima);
                     return accept;
                 }
+            }
+            // le frecce che nessun pezzo ha usato passano da un pezzo all'altro, come Tab
+            if Frecce.da-sola(tasto.modifiers) && (tasto.text == Key.DownArrow || tasto.text == Key.RightArrow
+                || tasto.text == Key.UpArrow || tasto.text == Key.LeftArrow) {
+                Frecce.passa(tasto.text == Key.DownArrow || tasto.text == Key.RightArrow);
+                return accept;
             }
             return reject;
         }

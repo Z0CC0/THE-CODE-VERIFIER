@@ -62,12 +62,12 @@ def _componi(testa: str, condizione: str, elemento: str, azione: str, salta: boo
 
 
 def _ingressi() -> list:
-    caso = random.Random(120)
+    caso = random.Random(120)  # tcv: ignore[B311] elenchi di prova sempre uguali
     valori = [None, 0, 1, 2, 3, 3, -1, 0.5, True, False, "", "ab"]
     elenchi = [[], [None], [0], [1], [3, 3, 1], [0, 0, 2, 2], [1, None, 3], ["", "ab", "ab"], [[1], 2], [{}, 1]]
     elenchi += [[caso.choice(valori) for _ in range(caso.randrange(2, 9))] for _ in range(8)]
     elenchi += [[caso.randrange(-3, 5) for _ in range(12)] for _ in range(4)]
-    out = [(lambda e=e: list(e), c) for e in elenchi for c in (1, None)]
+    out: list[tuple] = [(lambda e=e: list(e), c) for e in elenchi for c in (1, None)]
     out += [(lambda e=e: (x for x in e), 3) for e in elenchi]
     return [*out, (lambda: None, 1), (lambda: {1: 7, 3: 9}, 3), (lambda: "aba", "a"), (lambda: range(5), 4)]
 
@@ -93,15 +93,15 @@ def _pronta(testo: str) -> tuple:
         return v
 
     spazio = {"segna": segna}
-    exec(compile(testo, "<collaudo>", "exec"), spazio)  # noqa: S102 - solo il codice composto in questo file
+    exec(compile(testo, "<collaudo>", "exec"), spazio)  # noqa: S102  # tcv: ignore[B102] solo il codice composto in questo file
     return spazio["f"], segnate
 
 
 def _diversi(testo: str, nuovo: str) -> list[str]:
-    prima, dopo = _pronta(testo), _pronta(nuovo)
+    (f, segnate), (g, segnate_dopo) = _pronta(testo), _pronta(nuovo)
     out = []
     for crea, cercato in INGRESSI:
-        a, b = _esito(*prima, crea(), cercato), _esito(*dopo, crea(), cercato)
+        a, b = _esito(f, segnate, crea(), cercato), _esito(g, segnate_dopo, crea(), cercato)
         if a != b:
             out.append(f"{crea()!r}, {cercato!r}: prima {a}; dopo {b}")
     return out

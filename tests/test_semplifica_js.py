@@ -73,7 +73,7 @@ def _diversi(cartella, coppie: list[tuple[str, str]], ingressi: list[str]) -> li
     banco, dati = cartella / "banco.cjs", cartella / "dati.json"
     banco.write_text(BANCO, encoding="utf-8")
     dati.write_text(json.dumps({"funzioni": coppie, "ingressi": ingressi}), encoding="utf-8")
-    res = run([which("node"), str(banco), str(dati)], timeout=120)
+    res = run([str(which("node")), str(banco), str(dati)], timeout=120)
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
 

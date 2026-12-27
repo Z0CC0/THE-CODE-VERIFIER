@@ -14,7 +14,6 @@ import sys
 import tempfile
 import tomllib
 from collections import defaultdict
-from itertools import takewhile
 from pathlib import Path
 
 from tcv.letture import albero_python, leggi_testo, righe
@@ -30,7 +29,7 @@ _PY = (".py", ".pyw")
 
 def proponi(root: Path, ctx, risultati: list[dict], Correzione, note: list[str], vuole) -> list:
     """Le riscritture pronte (`after`) dei punti di `risultati`, controllate sul codice di adesso."""
-    attesi = _applicabili(risultati, vuole)
+    attesi = _applicabili(ctx.root, risultati, vuole)
     if not attesi:
         return []
     lettore = _Lettore(ctx)
@@ -50,12 +49,15 @@ def senza_non_chieste(correzioni: list, regole: set[str]) -> list:
     return [c for c in correzioni if not c.regola.startswith(PREFISSO) or c.regola in regole]
 
 
-def _applicabili(risultati: list[dict], vuole) -> dict[str, dict[tuple[str, str], dict]]:
-    """Per ogni file i punti della scansione con un «dopo» da applicare, per regola e codice di prima."""
+def _applicabili(root: Path, risultati: list[dict], vuole) -> dict[str, dict[tuple[str, str], dict]]:
+    """Per ogni file i punti della scansione con un «dopo» da applicare, per regola e codice di prima. Un percorso fuori
+    dal progetto (un report cambiato a mano) non conta."""
+    from tcv.correzioni import _nel_progetto
     attesi: dict[str, dict[tuple[str, str], dict]] = defaultdict(dict)
     for f in risultati:
         r = f.get("rewrite") or {}
-        if r.get("after") and r.get("level") in (SAFE, CHECK) and vuole(PREFISSO + str(f.get("rule_id"))):
+        if r.get("after") and r.get("level") in (SAFE, CHECK) and vuole(PREFISSO + str(f.get("rule_id"))) \
+                and _nel_progetto(root, str(f["path"])):
             attesi[str(f["path"])][str(f["rule_id"]), str(r["before"])] = f
     return attesi
 
@@ -95,16 +97,21 @@ def _import_python(root: Path, rel: str, riga: str, Correzione, di):
     se no fra gli import in cima."""
     testo = leggi_testo(root / rel) or ""
     linee, (albero, _errore) = righe(testo), albero_python(testo)
-    nodo, corpo = ast.parse(riga).body[0], _senza_docstring(albero)
-    in_cima = list(takewhile(lambda n: isinstance(n, (ast.Import, ast.ImportFrom)), corpo))
+    _da, modulo, _importa, nuovo = riga.split()
+    corpo = _senza_docstring(albero)
+    in_cima: list[ast.Import | ast.ImportFrom] = []
+    for n in corpo:
+        if not isinstance(n, (ast.Import, ast.ImportFrom)):
+            break
+        in_cima.append(n)
     motivo = tr("l'import che serve alla riscrittura della riga {riga}", riga=di.riga)
-    stesso = next((n for n in in_cima if _ci_si_aggiunge(n, nodo.module, linee)), None)
+    stesso = next((n for n in in_cima if _ci_si_aggiunge(n, modulo, linee)), None)
     if stesso is not None:
-        nomi = sorted({a.name for a in (*stesso.names, *nodo.names)}, key=str.lower)
-        return Correzione(rel, stesso.lineno, linee[stesso.lineno - 1], f"from {nodo.module} import {', '.join(nomi)}",
+        nomi = sorted({nuovo, *(a.name for a in stesso.names)}, key=str.lower)
+        return Correzione(rel, stesso.lineno, linee[stesso.lineno - 1], f"from {modulo} import {', '.join(nomi)}",
                           di.regola, motivo, sicura=di.sicura)
     if in_cima:
-        dove = ([n for n in in_cima if _viene_prima(n, nodo.module)] or in_cima)[-1].end_lineno or 1
+        dove = ([n for n in in_cima if _viene_prima(n, modulo)] or in_cima)[-1].end_lineno or 1
         return Correzione(rel, dove, linee[dove - 1], riga, di.regola, motivo, sicura=di.sicura, dopo_la_riga=True)
     dove = min(n.lineno for n in (corpo[0], *getattr(corpo[0], "decorator_list", []))) if corpo else 1
     return Correzione(rel, dove, linee[dove - 1], f"{riga}\n\n{linee[dove - 1]}", di.regola, motivo, sicura=di.sicura)
@@ -116,18 +123,18 @@ def _senza_docstring(albero: ast.Module | None) -> list[ast.stmt]:
     return corpo[1:] if c_e else corpo
 
 
-def _ci_si_aggiunge(n: ast.stmt, modulo: str | None, linee: list[str]) -> bool:
+def _ci_si_aggiunge(n: ast.Import | ast.ImportFrom, modulo: str, linee: list[str]) -> bool:
     """`from modulo import a, b` su una riga, senza commenti ne' nomi cambiati: ci si mette un altro nome."""
     return (isinstance(n, ast.ImportFrom) and n.module == modulo and not n.level and n.lineno == n.end_lineno
             and "#" not in linee[n.lineno - 1] and all(a.asname is None and a.name != "*" for a in n.names))
 
 
-def _viene_prima(n: ast.Import | ast.ImportFrom, modulo: str | None) -> bool:
+def _viene_prima(n: ast.Import | ast.ImportFrom, modulo: str) -> bool:
     """L'import nuovo, che e' della libreria di Python, va dopo questo: gli `import x` della libreria e i
     `from x import` che vengono prima in ordine alfabetico."""
     if isinstance(n, ast.Import):
         return _della_libreria(n.names[0].name)
-    return n.module == "__future__" or _della_libreria(n.module) and str(n.module) < str(modulo)
+    return n.module == "__future__" or _della_libreria(n.module) and str(n.module) < modulo
 
 
 def _della_libreria(modulo: str | None) -> bool:
@@ -201,9 +208,9 @@ def provate(root: Path, correzioni: list, note: list[str]) -> list:
 
 def _non_va(root: Path, lettore: _Lettore, tenute: list, c) -> str | None:
     """Perche' il file con questa riscrittura non va bene, o None."""
-    from tcv.correzioni import testi_nuovi
-    stesse = [x for x in tenute if x.file == c.file]
-    senza = testi_nuovi(root, stesse).get(c.file) or leggi_testo(root / c.file) or ""
+    from tcv.correzioni import _nel_progetto, testi_nuovi
+    path, stesse = _nel_progetto(root, c.file), [x for x in tenute if x.file == c.file]
+    senza = testi_nuovi(root, stesse).get(c.file) or (leggi_testo(path) if path else None) or ""
     con = testi_nuovi(root, [*stesse, c]).get(c.file)
     if con is None or con == senza:
         return tr("il codice e' cambiato dopo la scansione, o un'altra correzione tocca le stesse righe")
@@ -229,7 +236,10 @@ def _punti(lettore: _Lettore, c, testo: str) -> int | None:
 def _copia(rel: str, testo: str) -> tempfile.TemporaryDirectory:
     """Una cartella provvisoria con il solo file `rel`."""
     cartella = tempfile.TemporaryDirectory(prefix="tcv-semplifica-")
-    path = Path(cartella.name) / rel
+    base = Path(cartella.name).resolve()
+    path = (base / rel).resolve()
+    if not path.is_relative_to(base):  # un percorso con ../ scritto a mano nel report
+        raise ValueError(rel)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(testo, encoding="utf-8", newline="")
     return cartella

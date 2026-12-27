@@ -171,7 +171,7 @@ def test_min_saved_nella_configurazione(tmp_path):
     d = _progetto(tmp_path / "p", **{".tcv.toml": "[semplifica]\nmin_saved = 5\n"})
     trovati = engine.scan(d, only=["semplifica"], cache=False).findings
     assert {f.rule_id for f in trovati} == {"any-all", "group-by", "twin-functions"}
-    assert all(f.rewrite["saved"] >= 5 for f in trovati)
+    assert all((f.rewrite or {})["saved"] >= 5 for f in trovati)
     (d / ".tcv.toml").write_text('[scan]\ndisable = ["semplifica"]\n', encoding="utf-8")
     assert not [f for f in engine.scan(d, cache=False, only=["semplifica", "complexity"]).findings if f.tool == "semplifica"]
 
@@ -221,6 +221,20 @@ def test_per_regola_e_per_id_con_l_import(progetto):
 def test_se_il_codice_e_cambiato_non_si_propone(progetto):
     (progetto / "uno.py").write_text(UNO.replace("v == nome", "v == nome and v"), encoding="utf-8", newline="\n")
     assert not [c for c in _fai(progetto, "fixes.list") if c["regola"] == "semplifica/any-all"]
+
+
+def test_un_percorso_fuori_dal_progetto_non_si_tocca(progetto):
+    """Un report cambiato a mano con `../` nel percorso: niente proposte, e nessun file scritto fuori dalla copia."""
+    fuori = progetto.parent / "fuori.py"
+    fuori.write_text(UNO, encoding="utf-8", newline="\n")
+    report = progetto / "tcv-report" / "report.json"
+    testo = report.read_text(encoding="utf-8")
+    assert '"uno.py"' in testo
+    report.write_text(testo.replace('"uno.py"', '"../fuori.py"'), encoding="utf-8")
+    assert not [c for c in _fai(progetto, "fixes.list") if c["file"] != "due.js"]
+    assert fuori.read_text(encoding="utf-8") == UNO
+    with pytest.raises(ValueError, match="fuori"):
+        correzioni_semplifica._copia("../fuori.py", UNO)
 
 
 def test_una_riscrittura_che_non_si_legge_si_annulla(progetto, monkeypatch):
@@ -288,7 +302,7 @@ def test_powershell():
     p, = powershell.proposte(PS)
     assert (p.regola, p.livello, p.inizio, p.fine, p.risparmio) == ("comprehension", CHECK, 2, 8, 6)
     assert p.dopo == "    $out = @(foreach ($v in $voci) { $n = $v * 2; if ($n -gt 10) { $n } })"
-    assert "`@(...)` serve" in p.rischio
+    assert "`@(...)` serve" in str(p.rischio)
 
 
 @pytest.mark.parametrize("cambia", [
@@ -309,7 +323,7 @@ def test_powershell_da_lo_stesso(tmp_path):
         pytest.skip("PowerShell non c'e'")
     p, = powershell.proposte(PS)
     righe = PS.split("\n")
-    righe[p.inizio - 1:p.fine] = [p.dopo]
+    righe[p.inizio - 1:p.fine] = [str(p.dopo)]
     prova = ("$casi = @(@(), @(1), @(9), @(1, 6, 9, 9), @(20, $null, 'ab')); foreach ($c in $casi) { "
              "try { $r = Grandi $c; \"$($r.GetType().Name) $($r.Count) $($r -join ',')\" } catch { 'errore' } }\n")
     uscite = []
@@ -342,11 +356,12 @@ def _messaggio(lint="clippy::manual_let_else", nuovo="let Some(valore) = testo e
 
 def test_rust():
     p = rust.proposta(_messaggio(), RS.split("\n"))
+    assert p is not None
     assert (p.regola, p.livello, p.rischio, p.inizio, p.fine, p.risparmio) == ("clippy-rewrite", SAFE, None, 3, 6, 3)
     assert p.dopo == "    let Some(valore) = testo else { return 8080 };"
     assert p.messaggio.endswith("(clippy manual_let_else)")
     p = rust.proposta(_messaggio(sicuro="MaybeIncorrect"), RS.split("\n"))
-    assert p.livello == CHECK and "clippy non garantisce" in p.rischio
+    assert p is not None and p.livello == CHECK and "clippy non garantisce" in str(p.rischio)
 
 
 @pytest.mark.parametrize("messaggio", [
@@ -364,7 +379,7 @@ def test_rust_non_scatta(messaggio):
 def test_rust_un_commento_non_si_perde():
     testo = RS.replace("        None => return 8080,", "        None => return 8080, // la comune")
     p = rust.proposta(_messaggio(), testo.split("\n"))
-    assert p is None or "// la comune" in p.dopo
+    assert p is None or "// la comune" in str(p.dopo)
 
 
 def test_clippy_passa_i_suggerimenti_a_semplifica(tmp_path):
@@ -376,7 +391,7 @@ def test_clippy_passa_i_suggerimenti_a_semplifica(tmp_path):
     uscita = json.dumps({"reason": "compiler-message", "message": m}) + '\n{"reason": "build-finished", "success": true}\n'
     ctx = build_context(d)
     trovati, errori, riuscita = parse(uscita, ctx, "", 3)
-    assert [(f.tool, f.rule_id, f.rewrite["saved"]) for f in trovati] == [("semplifica", "clippy-rewrite", 3)]
+    assert [(f.tool, f.rule_id, (f.rewrite or {})["saved"]) for f in trovati] == [("semplifica", "clippy-rewrite", 3)]
     assert riuscita and not errori
     # con un minimo piu' alto il lint acceso apposta non finisce fra i difetti di clippy
     assert parse(uscita, ctx, "", 5)[0] == []
@@ -394,6 +409,8 @@ def test_gli_esempi_delle_pagine_scattano():
             continue
         def regole(testo):
             testo = textwrap.dedent(testo).strip("\n") + "\n"
-            return [p.regola for p in proposte("x.py", testo, albero_python(testo)[0])]
+            albero, errore = albero_python(testo)
+            assert albero is not None, errore
+            return [p.regola for p in proposte("x.py", testo, albero)]
         assert regole(pagina["sbagliato"]) == [regola]
         assert regole(pagina["corretto"]) == []

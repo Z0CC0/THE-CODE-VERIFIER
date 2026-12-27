@@ -6,9 +6,9 @@ import ast
 from dataclasses import dataclass
 
 from tcv.lingua import M_, Testo
-from tcv.semplificazioni.py_cicli import _costante, _di_riserva, _nome_letto
+from tcv.semplificazioni.py_cicli import _assegna, _costante, _di_riserva
 from tcv.semplificazioni.py_forma import UNITA, Cambio
-from tcv.semplificazioni.py_modulo import FUNZIONI, Modulo, nomi_legati
+from tcv.semplificazioni.py_modulo import FUNZIONI, Modulo, fine_di
 from tcv.semplificazioni.py_testo import NonSiPuo, Scrittore, con_forza, rilegge, semplice
 
 MIN_CASI = 4        # rami di una catena, perche' la tabella si legga meglio
@@ -46,7 +46,7 @@ def tabella(mod: Modulo, ambito: ast.AST, blocco: list[ast.stmt], i: int) -> Cam
 def _catena(blocco: list[ast.stmt], i: int) -> _Catena | None:
     s = blocco[i]
     if isinstance(s, ast.Match):
-        return _da_match(blocco, i)
+        return _da_match(blocco, i, s)
     if not isinstance(s, ast.If):
         return None
     if i and (sopra := _da_if(blocco, i - 1)) and s in sopra.tolti:
@@ -63,8 +63,7 @@ def _finisce_bene(c: _Catena, ambito: ast.AST) -> bool:
 
 def _scrivi_tabella(scr: Scrittore, c: _Catena, rientro: str, limite: int) -> str:
     voci = [f"{scr.di(chiave).testo}: {scr.di(valore).testo}" for chiave, valore in c.casi]
-    senza = c.riserva is None or _costante(c.riserva, None)
-    riserva = "" if senza else f", {scr.di(c.riserva).testo}"
+    riserva = "" if c.riserva is None or _costante(c.riserva, None) else f", {scr.di(c.riserva).testo}"
     testa = f"{rientro}{c.variabile} = {{" if c.variabile else f"{rientro}return {{"
     coda = f"}}.get({scr.di(c.soggetto).testo}{riserva})"
     una = f"{testa}{', '.join(voci)}{coda}"
@@ -137,44 +136,58 @@ def _risposta(corpo: list[ast.stmt]) -> tuple[str, ast.expr] | None:
     return None
 
 
-def _rami(s: ast.stmt) -> list[ast.If]:
-    """I rami di `if/elif/elif`, senza l'`else`; nessuno se uno non e' un confronto con una risposta fissa."""
-    rami = []
-    while isinstance(s, ast.If):
-        if _confronto(s.test) is None or _risposta(s.body) is None:
-            return []
-        rami.append(s)
-        s = s.orelse[0] if len(s.orelse) == 1 else None
-    return rami
+@dataclass
+class _Ramo:
+    """`if soggetto == chiave: return risposta`, o `if soggetto in (chiavi): variabile = risposta`."""
+
+    soggetto: ast.expr
+    chiavi: list[ast.expr]
+    variabile: str
+    risposta: ast.expr
+
+
+def _rami(s: ast.stmt) -> tuple[list[_Ramo], list[ast.stmt]]:
+    """(i rami di `if/elif/elif`, cio' che c'e' nell'`else`); nessun ramo se uno non e' un confronto con una risposta
+    fissa."""
+    rami: list[_Ramo] = []
+    altrimenti: list[ast.stmt] = [s]
+    while len(altrimenti) == 1 and isinstance(altrimenti[0], ast.If):
+        n = altrimenti[0]
+        confrontato, risposta = _confronto(n.test), _risposta(n.body)
+        if confrontato is None or risposta is None:
+            return [], []
+        rami.append(_Ramo(*confrontato, *risposta))
+        altrimenti = n.orelse
+    return rami, altrimenti
 
 
 def _da_if(blocco: list[ast.stmt], i: int) -> _Catena | None:
     """Una catena `if/elif`, o piu' `if ...: return` di fila."""
-    rami, tolti, altrimenti = [], [], None
+    rami: list[_Ramo] = []
+    tolti, altrimenti = [], None
     for s in blocco[i:]:
-        ramo = _rami(s)
+        ramo, resto = _rami(s)
         if not ramo:
             break
         rami += ramo
         tolti.append(s)
-        if ramo[-1].orelse:
-            altrimenti = _risposta(ramo[-1].orelse)
+        if resto:
+            altrimenti = _risposta(resto)
             if altrimenti is None:
                 return None
             break
-        if _risposta(ramo[-1].body)[0]:
+        if ramo[-1].variabile:
             break  # assegnamenti: solo una catena if/elif, due if di fila possono valere tutti e due
     return _con_riserva(blocco, i, _unita(rami, tolti, altrimenti)) if rami else None
 
 
-def _unita(rami: list[ast.If], tolti: list[ast.stmt], altrimenti: tuple[str, ast.expr] | None) -> _Catena | None:
+def _unita(rami: list[_Ramo], tolti: list[ast.stmt], altrimenti: tuple[str, ast.expr] | None) -> _Catena | None:
     """I rami come catena, se guardano tutti lo stesso valore e rispondono tutti allo stesso modo."""
-    soggetti = [_confronto(r.test)[0] for r in rami]
-    nomi = {_risposta(r.body)[0] for r in rami} | ({altrimenti[0]} if altrimenti else set())
-    if len(nomi) != 1 or len({ast.unparse(s) for s in soggetti}) != 1:
+    nomi = {r.variabile for r in rami} | ({altrimenti[0]} if altrimenti else set())
+    if len(nomi) != 1 or len({ast.unparse(r.soggetto) for r in rami}) != 1:
         return None
-    casi = [(k, _risposta(r.body)[1]) for r in rami for k in _confronto(r.test)[1]]
-    return _Catena(soggetti[0], casi, altrimenti[1] if altrimenti else None, tolti, nomi.pop())
+    casi = [(k, r.risposta) for r in rami for k in r.chiavi]
+    return _Catena(rami[0].soggetto, casi, altrimenti[1] if altrimenti else None, tolti, nomi.pop())
 
 
 def _con_riserva(blocco: list[ast.stmt], i: int, c: _Catena | None) -> _Catena | None:
@@ -197,8 +210,9 @@ def _con_riserva(blocco: list[ast.stmt], i: int, c: _Catena | None) -> _Catena |
     return None
 
 
-def _da_match(blocco: list[ast.stmt], i: int) -> _Catena | None:
-    s, casi, altrimenti, nomi = blocco[i], [], None, set()
+def _da_match(blocco: list[ast.stmt], i: int, s: ast.Match) -> _Catena | None:
+    casi: list[tuple[ast.expr, ast.expr]] = []
+    altrimenti, nomi = None, set()
     for caso in s.cases:
         letto = _risposta(caso.body)
         if letto is None or caso.guard is not None:
@@ -209,9 +223,10 @@ def _da_match(blocco: list[ast.stmt], i: int) -> _Catena | None:
             altrimenti = letto[1]
             continue
         parti = p.patterns if isinstance(p, ast.MatchOr) else [p]
-        if not all(isinstance(x, ast.MatchValue) and isinstance(x.value, ast.Constant) for x in parti):
+        chiavi = [x.value for x in parti if isinstance(x, ast.MatchValue) and isinstance(x.value, ast.Constant)]
+        if len(chiavi) != len(parti):
             return None
-        casi += [(x.value, letto[1]) for x in parti]
+        casi += [(k, letto[1]) for k in chiavi]
     if len(nomi) != 1:
         return None
     return _con_riserva(blocco, i, _Catena(s.subject, casi, altrimenti, [s], nomi.pop()))
@@ -269,7 +284,8 @@ def _ripetibile(s: ast.stmt) -> bool:
 
 def _costanti(s: ast.stmt) -> list[ast.Constant]:
     """I valori fissi dell'istruzione, sempre nello stesso ordine; quelli dentro le f-string no."""
-    out, pila = [], [s]
+    out: list[ast.Constant] = []
+    pila: list[ast.AST] = [s]
     while pila:
         n = pila.pop(0)
         if isinstance(n, ast.JoinedStr):
@@ -327,9 +343,11 @@ def _istruzione_con_nomi(scr: Scrittore, s: ast.stmt, nomi: dict[int, str]) -> s
     """Il testo dell'istruzione con i nomi al posto dei valori che cambiano, su una riga."""
     from tcv.semplificazioni.py_testo import nome
     cambi = {k: nome(n) for k, n in nomi.items()}
-    if isinstance(s, ast.Expr):
-        return scr.di(s.value, cambi).testo
-    return f"{scr.di(s.targets[0], cambi).testo} = {scr.di(s.value, cambi).testo}"
+    if isinstance(s, ast.Assign):
+        return f"{scr.di(s.targets[0], cambi).testo} = {scr.di(s.value, cambi).testo}"
+    if not isinstance(s, ast.Expr):
+        raise NonSiPuo
+    return scr.di(s.value, cambi).testo
 
 
 def _ciclo_su_tabella(rientro: str, nomi: list[str], righe: list[list[str]], corpo: str, limite: int) -> str | None:
@@ -360,14 +378,16 @@ def chiusura(mod: Modulo, ambito: ast.AST, blocco: list[ast.stmt], i: int) -> Ca
     prova, prima = blocco[i], blocco[i - 1] if i else None
     if prima is None or not isinstance(prova, ast.Try) or prova.handlers or prova.orelse or len(prova.finalbody) != 1:
         return None
-    risorsa, metodo = _chiude(prova.finalbody[0]) or (None, "")
-    scr = Scrittore(mod)
+    chiuso, scr = _chiude(prova.finalbody[0]), Scrittore(mod)
+    if chiuso is None:
+        return None
+    risorsa, metodo = chiuso
     c = _con_release(mod, ambito, scr, prima, risorsa) if metodo == "release" else \
-        _con_close(mod, scr, prima, prova, risorsa) if metodo == "close" else None
+        _con_close(mod, scr, prima, prova, risorsa)
     rientro = mod.rientro(prova)
     if c is None or rientro is None or len(rientro + c.dopo) > mod.limite or prova.body[0].lineno == prova.lineno:
         return None
-    corpo = mod.testo_righe(prova.lineno + 1, prova.body[-1].end_lineno)
+    corpo = mod.testo_righe(prova.lineno + 1, fine_di(prova.body[-1]))
     c.tolti, c.dopo, c.unite = [prima, prova], f"{rientro}{c.dopo}\n{corpo}", scr.unite
     return c
 
@@ -384,15 +404,16 @@ def _con_release(mod: Modulo, ambito: ast.AST, scr: Scrittore, prima: ast.stmt, 
 
 
 def _con_close(mod: Modulo, scr: Scrittore, prima: ast.stmt, prova: ast.Try, risorsa: ast.expr) -> Cambio | None:
-    if not isinstance(risorsa, ast.Name) or _nome_letto(prima) != risorsa.id or not isinstance(prima.value, ast.Call) \
-            or _cambia(prova.body, risorsa.id):
+    letto = _assegna(prima)
+    if letto is None or not rilegge(letto[0], risorsa) or not isinstance(letto[1], ast.Call) \
+            or _cambia(prova.body, letto[0]):
         return None
-    valore, importa = scr.di(prima.value).testo, []
-    if not (isinstance(prima.value.func, ast.Name) and prima.value.func.id == "open"):
+    valore, importa = scr.di(letto[1]).testo, []
+    if ast.unparse(letto[1].func) != "open":
         closing = mod.importato("contextlib", "closing")
         valore = f"{closing or 'closing'}({valore})"
         importa = [] if closing else ["from contextlib import closing"]
-    return Cambio("with-close", [], f"with {valore} as {risorsa.id}:",
+    return Cambio("with-close", [], f"with {valore} as {letto[0]}:",
                   M_("la risorsa si chiude a mano in un `finally`: `with` la chiude da solo, anche se c'e' un errore"),
                   importa=importa)
 
@@ -459,4 +480,4 @@ def _limite(s: ast.stmt) -> tuple[str, str, ast.expr] | None:
     return c.left.id, "max" if isinstance(c.ops[0], ast.Lt) else "min", t.value
 
 
-__all__ = ["chiusura", "limiti", "nomi_legati", "ripetute", "tabella"]
+__all__ = ["chiusura", "limiti", "ripetute", "tabella"]

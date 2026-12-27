@@ -4,6 +4,8 @@ Per ogni forma: il codice di partenza (scritto qui, mai quello di un progetto) e
 stessi ingressi: vuoti, un elemento, None, doppioni, valori falsi, generatori, elenchi che si rompono a meta'. Deve
 essere uguale tutto cio' che chi chiama puo' vedere: il risultato, l'eccezione, cio' che resta del generatore. Per il
 livello `check` c'e' anche l'ingresso in cui i due sono diversi: il rischio scritto accanto e' vero.
+
+Si passa sempre da `python.proposte`, che usa py_modulo, py_giro, py_cicli, py_blocchi, py_testo e py_forma.
 """
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ OGGETTI = [[], [V("a", 1)], [V("a", 0, False)], [V("a", 1), V("b", 5), V("a", 9)
 SOLO_CHIAVI = [("a",), ("b",), ("c",), ("d",), ("",), ("A",), (None,), (1,), (0,), (True,), (2.0,)]
 
 
-def _forme(elenchi: list[list]) -> list:
+def _forme(elenchi: list) -> list:
     """Per ogni elenco: la lista, la tupla, un generatore e un generatore che si rompe alla fine."""
     out = []
     for e in elenchi:
@@ -84,7 +86,7 @@ def _esito(f, argomenti: tuple):
             esito = ("ok", list(esito[1]))
     except Exception as exc:  # noqa: BLE001 - si confronta anche l'eccezione
         esito = ("errore", type(exc).__name__)
-    resto = []
+    resto: list = []
     for a in argomenti:
         if hasattr(a, "__next__"):
             try:
@@ -98,7 +100,7 @@ def _esito(f, argomenti: tuple):
 
 def _funzione(testo: str, **nomi):
     spazio = {"V": V, **nomi}
-    exec(compile(testo, "<collaudo>", "exec"), spazio)  # noqa: S102 - solo il codice scritto in questo file
+    exec(compile(testo, "<collaudo>", "exec"), spazio)  # noqa: S102  # tcv: ignore[B102] solo il codice scritto in questo file
     return spazio["f"]
 
 
@@ -425,7 +427,7 @@ def test_prima_e_dopo_danno_lo_stesso(caso):
     testo, p = _proposta(caso)
     assert p.livello == caso.livello, (p.livello, p.rischio)
     assert (p.rischio is None) == (caso.livello == SAFE)
-    assert p.risparmio >= 3 and caso.contiene in p.dopo
+    assert p.risparmio >= 3 and caso.contiene in str(p.dopo)
     prima, dopo = _funzione(testo), _funzione(riscritto(testo, p))
     assert caso.ingressi
     for i, ingresso in enumerate(caso.ingressi):

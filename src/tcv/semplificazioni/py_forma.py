@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from tcv.lingua import Testo
 from tcv.semplificazioni.base import CHECK, IDEA, RISPARMIO, SAFE, Proposta, numero_righe
-from tcv.semplificazioni.py_modulo import Modulo
+from tcv.semplificazioni.py_modulo import Modulo, fine_di
 from tcv.semplificazioni.py_testo import E, NonSiPuo, con_forza
 
 UNITA = "    "
@@ -78,7 +78,7 @@ def proposta(mod: Modulo, c: Cambio, minimo: int = RISPARMIO) -> Proposta | None
     rientro = mod.rientro(primo)
     if rientro is None or not mod.finisce_la_riga(ultimo) or not rilegge_istruzioni(c.dopo, rientro):
         return None
-    inizio, fine = primo.lineno, ultimo.end_lineno
+    inizio, fine = primo.lineno, fine_di(ultimo)
     restano = _restano(mod, c, rientro)
     if restano is None:
         return None
@@ -94,15 +94,17 @@ def proposta(mod: Modulo, c: Cambio, minimo: int = RISPARMIO) -> Proposta | None
 def _restano(mod: Modulo, c: Cambio, rientro: str) -> list[str] | None:
     """Le righe da tenere sopra il «dopo»: i commenti e le istruzioni in mezzo. None se un commento non si puo'
     spostare."""
-    primo, fine, tenute = c.tolti[0], c.tolti[-1].end_lineno, []
-    prima_di, dopo_di = mod.commenti_fra(primo.lineno, fine), []
+    primo, fine = c.tolti[0], fine_di(c.tolti[-1])
+    tenute: list[str] = []
+    dopo_di: list[str] | None = []
+    prima_di = mod.commenti_fra(primo.lineno, fine)
     if c.in_mezzo:
         a, b = c.in_mezzo[0], c.in_mezzo[-1]
         if mod.rientro(a) is None or not mod.finisce_la_riga(b):
             return None
-        prima_di = mod.commenti_fra(primo.lineno, primo.end_lineno)
-        dopo_di = mod.commenti_fra(b.end_lineno + 1, fine)
-        tenute = mod.testo_righe(primo.end_lineno + 1, b.end_lineno).split("\n")
+        prima_di = mod.commenti_fra(primo.lineno, fine_di(primo))
+        dopo_di = mod.commenti_fra(fine_di(b) + 1, fine)
+        tenute = mod.testo_righe(fine_di(primo) + 1, fine_di(b)).split("\n")
     if prima_di is None or dopo_di is None:
         return None
     return [*(rientro + x for x in prima_di), *tenute, *(rientro + x for x in dopo_di)]

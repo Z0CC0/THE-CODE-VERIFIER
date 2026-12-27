@@ -84,7 +84,7 @@ def _passi(giro: Giro, corpo: list[ast.stmt], condizioni: list[E]) -> None:
                 condizioni.append(giro.espr(s.test))
                 _passi(giro, s.body, condizioni)
                 return
-        if resto and _di_comodo(s) and not isinstance(resto[0], (ast.Break, ast.Continue)):
+        if resto and isinstance(s, ast.Assign) and _di_comodo(s) and not isinstance(resto[0], (ast.Break, ast.Continue)):
             _sciogli(giro, s, resto)
             continue
         giro.finale = corpo[i:]
@@ -98,14 +98,13 @@ def _tocca_se_stesso(s: ast.If) -> bool:
     return any(isinstance(n, ast.Name) and n.id in assegnati for n in ast.walk(s.test))
 
 
-def _di_comodo(s: ast.stmt) -> bool:
-    return (isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name)
-            and not isinstance(s.value, ast.Constant))
+def _di_comodo(s: ast.Assign) -> bool:
+    return len(s.targets) == 1 and isinstance(s.targets[0], ast.Name) and not isinstance(s.value, ast.Constant)
 
 
 def _sciogli(giro: Giro, s: ast.Assign, resto: list[ast.stmt]) -> None:
     """Toglie `x = valore` mettendo il valore dove si usa."""
-    nome = s.targets[0].id
+    nome, = nomi_legati(s.targets[0])
     nel_ciclo, letture = _con_nome([giro.ciclo], nome), _con_nome(resto, nome)
     # legato una volta sola, letto solo dopo
     if not letture or len(nel_ciclo) != len(letture) + 1 or any(isinstance(n.ctx, ast.Store) for n in letture):

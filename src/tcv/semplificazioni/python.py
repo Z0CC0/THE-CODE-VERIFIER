@@ -15,8 +15,9 @@ _BLOCCHI = (tabella, chiusura, limiti, ripetute)
 
 
 def _guarda(mod: Modulo, ambito: ast.AST, blocco: list[ast.stmt], i: int) -> list[Cambio]:
-    if isinstance(blocco[i], ast.For):
-        c = guarda_ciclo(Punto(mod, ambito, blocco, i))
+    s = blocco[i]
+    if isinstance(s, ast.For):
+        c = guarda_ciclo(Punto(mod, ambito, blocco, i, s))
         return [c] if c else []
     out = []
     for controllo in _BLOCCHI:
@@ -33,7 +34,7 @@ def proposte(rel: str, testo: str, albero: ast.Module, limite: int = LIMITE,
              minimo: int = RISPARMIO) -> list[Proposta]:
     """Tutte le proposte per un file, senza sovrapposizioni, in ordine di riga."""
     mod = Modulo(rel, testo, albero, limite)
-    out = []
+    out: list[Proposta] = []
     for ambito in mod.nodi_ambito:
         if mod.vietato(ambito):
             continue

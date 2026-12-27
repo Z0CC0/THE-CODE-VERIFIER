@@ -78,7 +78,7 @@ def _fino_alla_graffa(righe: list[str], da: int, rientro: str) -> tuple[int, lis
 
 def _corpo(corpo: list[str], nome: str) -> str | None:
     """Le istruzioni del ciclo su una riga, con il valore al posto di `$nome += valore`; None se fa altro."""
-    passi = []
+    passi: list[str] = []
     while corpo and _ASSEGNA.match(corpo[0]) and not _aggiunta(corpo[0], nome):
         if _CONTINUA.search(corpo[0]) or _nomina(corpo[0], nome) or len(passi) == MAX_PASSI:
             return None

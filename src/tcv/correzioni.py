@@ -69,12 +69,13 @@ class Correzione:
                             usedforsecurity=False).hexdigest()[:12]
 
     def to_dict(self) -> dict:
+        motivo = self.motivo
+        if self.anche:
+            motivo += tr(" (aggiunge: {righe})", righe="; ".join(c.dopo.strip() for c in self.anche))
         d = {"id": self.id, "file": self.file, "riga": self.riga, "regola": self.regola, "prima": self.prima,
-             "dopo": self.dopo, "motivo": self.motivo, "sicura": self.sicura}
+             "dopo": self.dopo, "motivo": motivo, "sicura": self.sicura}
         if self.righe != 1:
             d["righe"] = self.righe
-        if self.anche:
-            d["motivo"] += tr(" (aggiunge: {righe})", righe="; ".join(c.dopo.strip() for c in self.anche))
         if self.comando:
             d.update(prima="", dopo="$ " + " ".join(self.comando), comando=self.comando, cartella=self.cartella)
         elif self.riga == 0:

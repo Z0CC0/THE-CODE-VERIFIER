@@ -9,8 +9,10 @@ from __future__ import annotations
 import ast
 import io
 import tokenize
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
+from typing import TypeGuard
 
 from tcv.letture import righe
 from tcv.semplificazioni.base import COMMENTI_COMANDO
@@ -35,7 +37,12 @@ def nomina(nodo: ast.AST, nome: str) -> bool:
     return any(isinstance(n, ast.Name) and n.id == nome for n in ast.walk(nodo))
 
 
-def confronto(nodo: ast.AST, *segni: type) -> bool:
+def fine_di(nodo: ast.stmt | ast.expr) -> int:
+    """L'ultima riga di un nodo letto da un file (li' c'e' sempre)."""
+    return nodo.end_lineno or nodo.lineno
+
+
+def confronto(nodo: ast.AST, *segni: type) -> TypeGuard[ast.Compare]:
     """Un confronto solo (`a > b`, non `a > b > c`) con uno di quei segni."""
     return isinstance(nodo, ast.Compare) and len(nodo.ops) == 1 and isinstance(nodo.ops[0], segni)
 
@@ -108,7 +115,7 @@ class Modulo:
 
     def finisce_la_riga(self, nodo: ast.stmt) -> bool:
         """Dopo l'istruzione sulla sua ultima riga c'e' al massimo un commento (niente `; altro`)."""
-        coda = self.righe[nodo.end_lineno - 1].encode()[nodo.end_col_offset:].decode(errors="replace").strip()
+        coda = self.righe[fine_di(nodo) - 1].encode()[nodo.end_col_offset:].decode(errors="replace").strip()
         return not coda or coda.startswith("#")
 
     # ------------------------------------------------------------ dove si usa un nome
@@ -150,16 +157,17 @@ class Modulo:
 
     def _altro_nome(self, uso: Uso, ambito: ast.AST) -> bool:
         """Lo stesso nome ma un'altra variabile: di una comprensione o di una funzione che la lega per conto suo."""
-        nome, sotto = uso.nodo.id, uso.nodo
+        nome = uso.nodo.id
+        sotto: ast.AST = uso.nodo
         for n in self.antenati(uso.nodo):
             if n is ambito:
                 return False
-            if isinstance(n, COMPRENSIONI) and any(nome in nomi_legati(g.target) for g in n.generators) \
-                    and sotto is not n.generators[0]:
-                return True
-            if isinstance(n, COMPRENSIONI) and sotto is n.generators[0] and nome in nomi_legati(sotto.target) \
-                    and not self._sotto(uso.nodo, sotto.iter):
-                return True
+            if isinstance(n, COMPRENSIONI):
+                primo = n.generators[0]
+                if sotto is not primo and any(nome in nomi_legati(g.target) for g in n.generators):
+                    return True
+                if sotto is primo and nome in nomi_legati(primo.target) and not self._sotto(uso.nodo, primo.iter):
+                    return True
             if isinstance(n, (*FUNZIONI, ast.Lambda)) and self._lega(n, nome):
                 return True
             sotto = n
@@ -168,7 +176,7 @@ class Modulo:
     def _sotto(self, nodo: ast.AST, sopra: ast.AST) -> bool:
         return nodo is sopra or any(n is sopra for n in self.antenati(nodo))
 
-    def _lega(self, funzione: ast.AST, nome: str) -> bool:
+    def _lega(self, funzione: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, nome: str) -> bool:
         a = funzione.args
         parametri = [*a.posonlyargs, *a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else []),
                      *([a.kwarg] if a.kwarg else [])]
@@ -187,7 +195,8 @@ class Modulo:
         if not self.locale(nome, ambito):
             return True
         interni = {id(n) for t in tolti for n in ast.walk(t)}
-        cicli = [n for n in self.antenati(tolti[0]) if isinstance(n, CICLI) and self.ambito_di(n) is ambito]
+        cicli: list[ast.AST] = [n for n in self.antenati(tolti[0])
+                                if isinstance(n, CICLI) and self.ambito_di(n) is ambito]
         for u in self.usi_in(nome, ambito):
             if id(u.nodo) in interni or isinstance(u.nodo.ctx, ast.Store):
                 continue
@@ -200,13 +209,13 @@ class Modulo:
     def _vede(self, nodo: ast.AST, nome: str, tolti: list[ast.stmt], cicli: list[ast.AST]) -> bool:
         """La lettura in `nodo` puo' vedere il valore dato dalle istruzioni tolte: viene dopo, o sta nello stesso
         ciclo, e nessuna istruzione fatta sempre prima di lei ridà un valore al nome."""
-        fine = tolti[-1].end_lineno
         sotto, dopo = nodo, False
         for n in self.antenati(nodo):
             for lista in _liste(n):
-                if any(x is sotto for x in lista):
-                    dopo = dopo or sotto.lineno > fine
-                    if self._ridato(lista, sotto, nome, tolti):
+                qui = next((x for x in lista if x is sotto), None)
+                if qui is not None:
+                    dopo = dopo or qui.lineno > fine_di(tolti[-1])
+                    if self._ridato(lista, qui, nome, tolti):
                         return False
             if isinstance(n, (ast.For, ast.AsyncFor)) and nome in nomi_legati(n.target) and sotto in n.body \
                     and not self._sotto(tolti[0], n):
@@ -215,12 +224,12 @@ class Modulo:
         return dopo or any(self._sotto(nodo, c) for c in cicli)
 
     @staticmethod
-    def _ridato(lista: list[ast.stmt], fino: ast.AST, nome: str, tolti: list[ast.stmt]) -> bool:
+    def _ridato(lista: list[ast.stmt], fino: ast.stmt, nome: str, tolti: list[ast.stmt]) -> bool:
         prima_dei_tolti = fino.lineno <= tolti[0].lineno
         for s in lista:
             if s is fino:
                 return False
-            if (s.lineno > tolti[-1].end_lineno or prima_dei_tolti) and _da_un_valore(s, nome):
+            if (s.lineno > fine_di(tolti[-1]) or prima_dei_tolti) and _da_un_valore(s, nome):
                 return True
         return False
 
@@ -288,7 +297,7 @@ class Modulo:
         return None
 
 
-def _liste(nodo: ast.AST):
+def _liste(nodo: ast.AST) -> Iterator[list[ast.stmt]]:
     """Le liste di istruzioni di un nodo: corpo, else, finally, gestori, rami di un match."""
     for campo in ("body", "orelse", "finalbody"):
         lista = getattr(nodo, campo, None)

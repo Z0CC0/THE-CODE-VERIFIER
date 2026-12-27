@@ -202,8 +202,9 @@ class _Origini:
         if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
             i = _Impronta(s)
             return "def " + _digest([*i.pezzi, *i.valori, *(self.di(n) for n in i.liberi)])[:16]
-        if s is not None:
-            return "= " + _digest([ast.dump(s.value)])[:16] if _non_cambia(s.value, nome) else f"? {self.rel} {nome}"
+        if isinstance(s, (ast.Assign, ast.AnnAssign)):
+            v = s.value
+            return f"? {self.rel} {nome}" if v is None or not _non_cambia(v, nome) else "= " + _digest([ast.dump(v)])[:16]
         if nome in self.importi:
             return self.importi[nome]
         return "" if nome in _BUILTIN else f"? {self.rel} {nome}"
@@ -222,10 +223,10 @@ def _non_cambia(v: ast.expr, nome: str) -> bool:
     """Un valore fisso: testi, numeri, tuple, espressioni regolari; liste e dizionari solo se il nome e' tutto
     maiuscolo e dentro ci sono solo valori fissi."""
     parti = _parti_fisse(v, nome.isupper())
-    return parti is not None and all(p is not None and _non_cambia(p, nome) for p in parti)
+    return parti is not None and all(_non_cambia(p, nome) for p in parti)
 
 
-def _parti_fisse(v: ast.expr, anche_liste: bool) -> list[ast.expr | None] | None:
+def _parti_fisse(v: ast.expr, anche_liste: bool) -> list[ast.expr] | None:
     """Le parti che devono essere fisse perche' lo sia anche `v`; None se `v` non lo e' comunque."""
     if isinstance(v, ast.Constant):
         return []
@@ -239,7 +240,9 @@ def _parti_fisse(v: ast.expr, anche_liste: bool) -> list[ast.expr | None] | None
         return [a for a in v.args if not ast.unparse(a).startswith("re.")]
     if anche_liste and isinstance(v, (ast.List, ast.Set)):
         return v.elts or None
-    return [*v.keys, *v.values] or None if anche_liste and isinstance(v, ast.Dict) else None
+    if not anche_liste or not isinstance(v, ast.Dict) or None in v.keys:  # {**altro}: non si sa che cosa c'e' dentro
+        return None
+    return [*(k for k in v.keys if k is not None), *v.values] or None
 
 
 @dataclass
@@ -336,7 +339,8 @@ def raggruppa(funzioni: list[Funzione], programma=lambda rel: "") -> list[Gruppo
     for insieme in per_forma.values():
         resto = sorted(insieme, key=lambda f: f.posto)
         while len(resto) > 1:
-            gruppo, altre = [resto[0]], []
+            gruppo = [resto[0]]
+            altre: list[Funzione] = []
             for f in resto[1:]:
                 (gruppo if len(_colonne([*gruppo, f])) <= MAX_VALORI else altre).append(f)
             if len(gruppo) > 1:
@@ -483,10 +487,8 @@ def proposta_gemelle(g: Gruppo, p: Progetto, minimo: int = RISPARMIO) -> Propost
     qui = altre[0]
     prima = "\n".join(p.righe(qui.file)[qui.inizio - 1:qui.fine])
     ordinate = [qui, *(f for f in g.copie if f is not qui)]
-    if g.colonne:
-        messaggio, dopo = _messaggio_quasi(g, resta), _schema(g, resta)
-    else:
-        messaggio, dopo = _messaggio_uguali(g, resta, tieni), _import(resta, qui, p) or None
+    messaggio = _messaggio_quasi(g, resta) if g.colonne else _messaggio_uguali(g, resta, tieni)
+    dopo = _schema(g, resta) if g.colonne else _import(resta, qui, p) or None
     return Proposta("twin-functions", qui.inizio, qui.fine, prima, dopo, risparmio, messaggio, IDEA,
                     _rischio(g, tieni), posti=[f.posto for f in ordinate])
 

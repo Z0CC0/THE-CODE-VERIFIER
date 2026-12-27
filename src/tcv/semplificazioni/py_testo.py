@@ -8,6 +8,7 @@ unita male cambia il significato, la proposta non esce.
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 import copy
 from dataclasses import dataclass
 
@@ -88,6 +89,10 @@ def _unisci(testo: str) -> str:
     return out
 
 
+def _fine(nodo: ast.expr) -> tuple[int, int]:
+    return nodo.end_lineno or 0, nodo.end_col_offset or 0
+
+
 def _testo_lungo(nodo: ast.AST) -> bool:
     """Dentro c'e' un testo su piu' righe."""
     return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "\n" in n.value for n in ast.walk(nodo))
@@ -112,7 +117,7 @@ class Scrittore:
         dentro = {id(n) for n in ast.walk(nodo)}
         cambi = {k: v for k, v in (cambi or {}).items() if k in dentro}
         nuovo = _Sostituto(cambi).visit(nodo) if cambi else nodo
-        self.unite += nodo.end_lineno - nodo.lineno
+        self.unite += (nodo.end_lineno or nodo.lineno) - nodo.lineno
         testo = self._con_cambi(nodo, cambi)
         if testo is None or not rilegge(testo, nuovo):
             if _testo_lungo(nodo):
@@ -134,16 +139,15 @@ class Scrittore:
         return True
 
     def _con_cambi(self, nodo: ast.expr, cambi: dict[int, E]) -> str | None:
-        fine = (nodo.end_lineno, nodo.end_col_offset)
         da, out = (nodo.lineno, nodo.col_offset), ""
-        tocca = sorted((n for n in ast.walk(nodo) if id(n) in cambi), key=lambda n: (n.lineno, n.col_offset))
+        tocca = sorted((n for n in ast.walk(nodo) if id(n) in cambi and isinstance(n, ast.expr)), key=lambda n: (n.lineno, n.col_offset))
         for n in tocca:
             if any(isinstance(p, ast.JoinedStr) for p in self.mod.antenati(n)):
                 raise NonSiPuo  # dentro una f-string la posizione dei nodi cambia fra una versione di Python e l'altra
             e = cambi[id(n)]
             out += self.grezzo(da, (n.lineno, n.col_offset)) + (con_forza(e, _ATOMO) if n is not nodo else e.testo)
-            da = (n.end_lineno, n.end_col_offset)
-        out += self.grezzo(da, fine)
+            da = _fine(n)
+        out += self.grezzo(da, _fine(nodo))
         return None if "#" in out and "\n" in out else _unisci(out)
 
 
@@ -226,7 +230,7 @@ def _parti_logiche(e: E) -> list[E] | None:
         letto = ast.parse(e.testo, mode="eval").body
     except SyntaxError:
         return None
-    if not isinstance(letto, ast.BoolOp) or len(letto.values) != len(n.values):
+    if not isinstance(letto, ast.BoolOp) or not isinstance(n, ast.BoolOp) or len(letto.values) != len(n.values):
         return None
     grezzo = e.testo.encode()
     out = []
@@ -297,7 +301,7 @@ def spostabile(nodo: ast.AST) -> bool:
     return True
 
 
-def letta_una_volta_subito(espr: ast.expr, bersaglio: ast.Name) -> bool:
+def letta_una_volta_subito(espr: ast.expr | ast.keyword, bersaglio: ast.Name) -> bool:
     """`bersaglio` si legge sempre e prima di ogni altra cosa che conti: mettere li' il valore non cambia l'ordine."""
     if espr is bersaglio:
         return True
@@ -309,7 +313,7 @@ def letta_una_volta_subito(espr: ast.expr, bersaglio: ast.Name) -> bool:
     return False
 
 
-def _in_ordine(n: ast.AST) -> list[ast.AST]:
+def _in_ordine(n: ast.AST) -> Sequence[ast.expr | ast.keyword]:
     """I figli valutati sempre, nell'ordine in cui Python li valuta."""
     if isinstance(n, ast.BoolOp):
         return n.values[:1]
@@ -323,7 +327,7 @@ def _in_ordine(n: ast.AST) -> list[ast.AST]:
         return [n.generators[0].iter]
     if isinstance(n, (ast.Lambda, ast.JoinedStr)):
         return []
-    return [f for f in ast.iter_child_nodes(n) if isinstance(f, (ast.expr, ast.keyword, ast.Slice))]
+    return [f for f in ast.iter_child_nodes(n) if isinstance(f, (ast.expr, ast.keyword))]
 
 
 def primo_letto(espr: ast.expr) -> ast.expr:

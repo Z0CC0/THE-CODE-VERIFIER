@@ -34,8 +34,9 @@ def _trovate(file: dict[str, str], minimo: int = 3) -> list:
     """Le proposte sulle funzioni Python di `file`, come le fa lo strumento."""
     alberi = {}
     for rel, testo in file.items():
-        alberi[rel], errore = albero_python(textwrap.dedent(testo))
-        assert alberi[rel] is not None, errore
+        albero, errore = albero_python(textwrap.dedent(testo))
+        assert albero is not None, errore
+        alberi[rel] = albero
     imp = Importazioni(set(file))
     for rel, albero in alberi.items():
         imp.leggi_python(rel, albero)
@@ -122,12 +123,15 @@ def test_javascript_come_si_importa():
         return Funzione(file, nome, 1, 8, "x", ["1"], ["s"], linguaggio="js", moduli=moduli)
     file = {"src/a.ts": "\n" * 9, "src/viste/b.ts": "\n" * 9}
     p = Progetto({}, lambda rel: file[rel].split("\n"), set(file))
-    g, = raggruppa([f("src/a.ts", "esm"), f("src/viste/b.ts", "esm", "quanto")])
-    assert proposta_gemelle(g, p).dopo == 'import { durata as quanto } from "../a";'
-    g, = raggruppa([f("src/a.ts", "cjs"), f("src/viste/b.ts", "cjs")])
-    assert proposta_gemelle(g, p).dopo == 'const { durata } = require("../a");'
-    g, = raggruppa([f("src/a.ts", "script"), f("src/viste/b.ts", "script")])
-    assert "caricare quel file" in proposta_gemelle(g, p).messaggio
+
+    def trovata(moduli, nome="durata"):
+        g, = raggruppa([f("src/a.ts", moduli), f("src/viste/b.ts", moduli, nome)])
+        fatta = proposta_gemelle(g, p)
+        assert fatta is not None
+        return fatta
+    assert trovata("esm", "quanto").dopo == 'import { durata as quanto } from "../a";'
+    assert trovata("cjs").dopo == 'const { durata } = require("../a");'
+    assert "caricare quel file" in trovata("script").messaggio
 
 
 def test_ogni_messaggio_ha_l_inglese():

@@ -223,6 +223,18 @@ def test_se_il_codice_e_cambiato_non_si_propone(progetto):
     assert not [c for c in _fai(progetto, "fixes.list") if c["regola"] == "semplifica/any-all"]
 
 
+def test_edizione_di_rust(tmp_path):
+    """Il Cargo.toml piu' vicino al file; quello sopra il progetto non si guarda."""
+    from tcv.correzioni_semplifica import _edizione
+    p = tmp_path / "p"
+    (p / "dentro" / "src").mkdir(parents=True)
+    (tmp_path / "Cargo.toml").write_text('[package]\nedition = "2015"\n', encoding="utf-8")
+    assert _edizione(p, "src/main.rs") == "2021"
+    (p / "Cargo.toml").write_text('[package]\nedition = "2018"\n', encoding="utf-8")
+    (p / "dentro" / "Cargo.toml").write_text('[package]\nedition = "2024"\n', encoding="utf-8")
+    assert [_edizione(p, f) for f in ("src/main.rs", "dentro/src/lib.rs", "../fuori.rs")] == ["2018", "2024", "2021"]
+
+
 def test_un_percorso_fuori_dal_progetto_non_si_tocca(progetto):
     """Un report cambiato a mano con `../` nel percorso: niente proposte, e nessun file scritto fuori dalla copia."""
     fuori = progetto.parent / "fuori.py"

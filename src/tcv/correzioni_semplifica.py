@@ -278,14 +278,16 @@ def _rust_si_legge(root: Path, rel: str, testo: str) -> str | None:
 
 
 def _edizione(root: Path, rel: str) -> str:
-    for cartella in (root / rel).parents:
-        testo = leggi_testo(cartella / "Cargo.toml") if (cartella / "Cargo.toml").is_file() else None
-        if testo is not None:
+    """L'edizione di Rust scritta nel `Cargo.toml` piu' vicino al file, senza uscire dal progetto."""
+    base = root.resolve()
+    for cartella in (base / rel).resolve().parents:
+        if not cartella.is_relative_to(base):
+            break
+        testo = _testo(base, (cartella / "Cargo.toml").relative_to(base).as_posix())
+        if testo:
             try:
                 edizione = (tomllib.loads(testo).get("package") or {}).get("edition")
             except tomllib.TOMLDecodeError:
                 edizione = None
             return edizione if isinstance(edizione, str) else "2021"
-        if cartella == root:
-            break
     return "2021"

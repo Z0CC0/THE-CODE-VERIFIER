@@ -6,7 +6,7 @@
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
 import { Stato, StatoRisultati, StatoControlla, Risultato } from "../stato.slint";
-import { Testata, Corpo, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto } from "../comuni.slint";
+import { Testata, Corpo, Barra, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto } from "../comuni.slint";
 import { MenuReport } from "../report.slint";
 
 /// Una parte della spiegazione: il titolo piccolo e il testo (gli esempi in carattere fisso).
@@ -86,13 +86,13 @@ export component VistaProblemi inherits Rectangle {
             Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
             if root.con-progetto: VerticalLayout { alignment: center; MenuReport { progetto: Stato.progetti[Stato.scelto]; a-destra: true; } }
         }
-        // VISTA ESPERTA: i filtri di findings.list
-        if Stato.esperta: HorizontalLayout {
-            height: 46px;
+        // VISTA ESPERTA: i filtri di findings.list (in una finestra stretta vanno a capo invece di uscire dal pannello)
+        if Stato.esperta: FlexboxLayout {
             padding-left: 24px;
             padding-right: 24px;
+            padding-top: 6px;
+            padding-bottom: 6px;
             spacing: 12px;
-            alignment: start;
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
                 voci: [@tr("ATTIVI"), @tr("SOPPRESSI"), @tr("TUTTI")];
@@ -142,9 +142,9 @@ export component VistaProblemi inherits Rectangle {
         }
         HorizontalLayout {
             vertical-stretch: 1;
-            // LA LISTA
+            // LA LISTA (360 punti o il 42%; in un pannello stretto meno, perche' il dettaglio ci stia)
             Rectangle {
-                width: max(360px, parent.width * 0.42);
+                width: max(min(360px, parent.width * 0.45), parent.width * 0.42);
                 lista := ListView {
                     vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
@@ -153,6 +153,15 @@ export component VistaProblemi inherits Rectangle {
                         r: r;
                         premuto => { StatoRisultati.scegli(i); }
                     }
+                }
+                // la barra del tema al posto di quella della libreria (che ha colori suoi)
+                Barra {
+                    x: parent.width - self.width - 1px;
+                    y: 4px;
+                    height: parent.height - 8px;
+                    visibile: lista.visible-height;
+                    contenuto: lista.content-height;
+                    posizione <=> lista.content-y;
                 }
                 if StatoRisultati.risultati.length == 0 && !StatoRisultati.caricando: Text {
                     x: 24px;
@@ -183,14 +192,14 @@ export component VistaProblemi inherits Rectangle {
                 }
                 if StatoRisultati.dettaglio: Corpo {
                     alto: dettaglio.preferred-height;
+                    largo: dettaglio.min-width;
                     dettaglio := VerticalLayout {
                         padding: 24px;
                         padding-top: 20px;
                         spacing: 12px;
                         alignment: start;
-                        HorizontalLayout {
+                        FlexboxLayout {
                             spacing: 8px;
-                            alignment: start;
                             Pastiglia { testo: Parole.gravita(StatoRisultati.d-gravita); colore: Tema.gravita(StatoRisultati.d-gravita); }
                             if StatoRisultati.d-gruppo != "": Pastiglia { testo: StatoRisultati.d-gruppo; colore: Tema.testo-fioco; }
                             if Stato.esperta: Pastiglia { testo: StatoRisultati.d-categoria; colore: Tema.testo-fioco; }
@@ -202,9 +211,9 @@ export component VistaProblemi inherits Rectangle {
                         }
                         Text { text: StatoRisultati.d-dove; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; font-weight: 600; wrap: word-wrap; }
                         if Stato.esperta && StatoRisultati.d-altro != "": Text { text: StatoRisultati.d-altro; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
-                        HorizontalLayout {
+                        // le tre domande: se il pannello e' stretto vanno a capo e restano dentro (punto 27)
+                        domande := FlexboxLayout {
                             spacing: 10px;
-                            alignment: start;
                             Text { text: @tr("CHIEDI A CLAUDE:"); color: Tema.grigio-a1; font-size: 10.5px; font-weight: 700; letter-spacing: 0.84px; vertical-alignment: center; }
                             Bottone {
                                 testo: @tr("SPIEGAMELO");
@@ -320,9 +329,8 @@ export component VistaProblemi inherits Rectangle {
                                     mono: false;
                                     segnaposto: @tr("perché (obbligatorio)");
                                 }
-                                HorizontalLayout {
+                                FlexboxLayout {
                                     spacing: 10px;
-                                    alignment: start;
                                     Bottone { testo: @tr("CONFERMATO"); spento: StatoRisultati.lavora; detto: @tr("È un problema vero"); premuto => { StatoRisultati.giudica("confirmed"); } }
                                     Bottone { testo: @tr("FALSO POSITIVO"); secondario: true; spento: StatoRisultati.lavora; detto: @tr("Non è un problema: dal prossimo controllo è nascosto, con il motivo nel report"); premuto => { StatoRisultati.giudica("false_positive"); } }
                                     Bottone { testo: @tr("INCERTO"); secondario: true; spento: StatoRisultati.lavora; premuto => { StatoRisultati.giudica("uncertain"); } }

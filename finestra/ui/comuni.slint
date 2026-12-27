@@ -58,13 +58,130 @@ export component Testata inherits Rectangle {
     Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo-fioco; }
 }
 
-/// IL CORPO di una vista: scorre in su e in giu', senza barra. Dentro va UNA disposizione verticale;
-/// `alto` e' la sua altezza.
-export component Corpo inherits Flickable {
+/// LA BARRA DI SCORRIMENTO di un'area che scorre (il corpo delle viste, il prompt, la lista dei problemi, il
+/// messaggio in basso): c'e' solo quando il contenuto e' piu' lungo dello spazio, e allora si vede sempre, cosi' si
+/// capisce che sotto (o a destra) c'e' altro. Il pomello si trascina, un clic sulla traccia scorre di una pagina,
+/// la rotella sulla barra scorre. Si mette sopra il Flickable, con `posizione <=> <flickable>.content-y` (o
+/// content-x se `orizzontale`): 0 in cima, -(contenuto - visibile) in fondo. Colori del tema, nessuno nuovo.
+export component Barra inherits Rectangle {
+    in property <bool> orizzontale;
+    in property <length> visibile;          // lo spazio che si vede (altezza o larghezza del Flickable)
+    in property <length> contenuto;         // quanto e' lungo il contenuto
+    in-out property <length> posizione;
+    out property <bool> serve: self.corsa > 0.5px;
+    property <length> corsa: max(0px, self.contenuto - self.visibile);
+    property <length> traccia: self.orizzontale ? self.width : self.height;
+    property <length> lungo: self.contenuto <= 0px ? 0px : max(min(28px, self.traccia), self.traccia * self.visibile / self.contenuto);
+    property <length> da: self.corsa <= 0px ? 0px : (self.traccia - self.lungo) * clamp(-self.posizione / self.corsa, 0, 1);
+    property <bool> attiva: tocco.has-hover || tocco.pressed;
+    visible: self.serve;
+    width: self.orizzontale ? 100px : 12px;
+    height: self.orizzontale ? 12px : 100px;
+    function vai(p: length) { root.posizione = clamp(p, -root.corsa, 0px); }
+    // il pomello: i collaudi (src/collaudi_ui.rs) lo cercano per nome, per sapere se la barra serve e dove e' arrivata
+    pomello := Rectangle {
+        x: root.orizzontale ? root.da : root.width - self.width - 3px;
+        y: root.orizzontale ? root.height - self.height - 3px : root.da;
+        width: root.orizzontale ? root.lungo : (root.attiva ? 8px : 6px);
+        height: root.orizzontale ? (root.attiva ? 8px : 6px) : root.lungo;
+        border-radius: 4px;
+        background: root.attiva ? Tema.testo-fioco : Tema.filo-scatola;
+        animate width, height, background { duration: Tema.durata-veloce; }
+    }
+    tocco := TouchArea {
+        property <length> da-posizione;
+        property <length> da-mouse;
+        property <bool> trascina;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                let m = root.orizzontale ? self.mouse-x : self.mouse-y;
+                self.trascina = m >= root.da && m <= root.da + root.lungo;
+                self.da-posizione = root.posizione;
+                self.da-mouse = m;
+                // fuori dal pomello: una pagina verso il clic
+                if !self.trascina {
+                    root.vai(root.posizione + (m < root.da ? 1 : -1) * root.visibile * 0.9);
+                }
+            }
+            if e.kind == PointerEventKind.up {
+                self.trascina = false;
+            }
+        }
+        moved => {
+            if self.trascina && self.pressed && root.traccia > root.lungo {
+                let m = root.orizzontale ? self.mouse-x : self.mouse-y;
+                root.vai(self.da-posizione - (m - self.da-mouse) * root.corsa / (root.traccia - root.lungo));
+            }
+        }
+        scroll-event(e) => {
+            let d = root.orizzontale ? (e.delta-x != 0px ? e.delta-x : e.delta-y) : e.delta-y;
+            if d == 0px {
+                return reject;
+            }
+            root.vai(root.posizione + d);
+            accept
+        }
+    }
+}
+
+/// IL CORPO di una vista: scorre in su e in giu' (e di lato se la finestra e' piu' stretta del contenuto), con le
+/// barre quando serve. Dentro va UNA disposizione verticale; `alto` e' la sua altezza, `largo` la larghezza sotto
+/// cui non si stringe (di solito il suo min-width; 0 = segue sempre la larghezza del corpo).
+export component Corpo inherits Rectangle {
     in property <length> alto;
-    content-width: self.width;
-    content-height: max(self.height, self.alto);
-    @children
+    in property <length> largo;
+    scorre := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: max(self.width, root.largo);
+        content-height: max(self.height, root.alto);
+        @children
+    }
+    verticale := Barra {
+        x: root.width - self.width - 1px;
+        y: 4px;
+        height: root.height - 8px - (orizzontale.serve ? orizzontale.height : 0px);
+        visibile: scorre.height;
+        contenuto: scorre.content-height;
+        posizione <=> scorre.content-y;
+    }
+    orizzontale := Barra {
+        orizzontale: true;
+        x: 4px;
+        y: root.height - self.height - 1px;
+        width: root.width - 8px - (verticale.serve ? verticale.width : 0px);
+        visibile: scorre.width;
+        contenuto: scorre.content-width;
+        posizione <=> scorre.content-x;
+    }
+}
+
+/// UNA TABELLA LARGA che scorre di lato da sola, con la barra sotto quando serve: in una finestra stretta (175-200%
+/// su uno schermo 1080p) solo lei va oltre il bordo, e il resto della vista resta largo quanto il pannello. Dentro
+/// va UN elemento, largo `parent.width`; `largo` e' la larghezza sotto cui non si stringe, `alto` la sua altezza. La
+/// rotella in su e in giu' passa al corpo che scorre.
+export component ScorreDiLato inherits Rectangle {
+    in property <length> largo;
+    in property <length> alto;
+    height: self.alto + (lato.serve ? lato.height + 2px : 0px);
+    scorre := Flickable {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.alto;
+        content-width: max(self.width, root.largo);
+        content-height: root.alto;
+        @children
+    }
+    lato := Barra {
+        orizzontale: true;
+        x: 4px;
+        y: root.alto + 2px;
+        width: root.width - 8px;
+        visibile: scorre.width;
+        contenuto: scorre.content-width;
+        posizione <=> scorre.content-x;
+    }
 }
 
 /// IL BOTTONE. Pieno rosso se e' l'azione (o `acceso`), col solo filo se `secondario`; `grande` per l'azione
@@ -383,7 +500,7 @@ export component Tendina inherits Rectangle {
             drop-shadow-offset-y: 18px;
             drop-shadow-color: #000000b3;
             clip: true;
-            Flickable {
+            voci := Flickable {
                 x: 9px;
                 y: 9px;
                 width: parent.width - 18px;
@@ -417,6 +534,15 @@ export component Tendina inherits Rectangle {
                         }
                     }
                 }
+            }
+            // molti progetti: la barra dice che la lista continua
+            Barra {
+                x: parent.width - self.width - 1px;
+                y: 9px;
+                height: parent.height - 18px;
+                visibile: voci.height;
+                contenuto: voci.content-height;
+                posizione <=> voci.content-y;
             }
         }
     }
@@ -808,6 +934,14 @@ export component TestoLungo inherits Rectangle {
             selection-background-color: #ffffff40;
             selection-foreground-color: #ffffff;
         }
+    }
+    Barra {
+        x: root.width - self.width - 2px;
+        y: 6px;
+        height: root.height - 12px;
+        visibile: scorre.height;
+        contenuto: scorre.content-height;
+        posizione <=> scorre.content-y;
     }
     if root.testo == "": Text {
         x: 16px;

@@ -4,7 +4,7 @@
 // Nella vista esperta, sotto: controlla tutti, cosa fare adesso e la tabella dei progetti con punteggi e andamento.
 import { Tema } from "../tema.slint";
 import { Stato, StatoVerifica, StatoControlla } from "../stato.slint";
-import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Tendina, MenuBottone, CampoScritto, Parole, Detto, Appunti, Leva, Guasto } from "../comuni.slint";
+import { Testata, Corpo, ScorreDiLato, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Tendina, MenuBottone, CampoScritto, Parole, Detto, Appunti, Leva, Guasto } from "../comuni.slint";
 import { MenuRiepilogo } from "../report.slint";
 
 component Colonna inherits Etichetta {
@@ -66,16 +66,16 @@ export component VistaControlla inherits Rectangle {
         if Stato.caricando || StatoControlla.caricando: Avanzamento { quota: -1; height: 2px; }
         Corpo {
             alto: dentro.preferred-height;
+            largo: dentro.min-width;
             dentro := VerticalLayout {
                 padding: 24px;
                 padding-top: 20px;
                 spacing: 18px;
                 alignment: start;
 
-                // IL PROGETTO E IL BOTTONE
-                HorizontalLayout {
+                // IL PROGETTO E IL BOTTONE (in una finestra stretta i bottoni vanno a capo)
+                FlexboxLayout {
                     spacing: 14px;
-                    alignment: start;
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
@@ -290,9 +290,9 @@ export component VistaControlla inherits Rectangle {
                                 }
                             }
                         }
-                        if !root.mai: HorizontalLayout {
+                        // cosa fare: in una finestra stretta i bottoni vanno a capo invece di uscire dalla scheda
+                        if !root.mai: FlexboxLayout {
                             spacing: 10px;
-                            alignment: start;
                             if StatoControlla.attivi > 0: Bottone {
                                 testo: @tr("SISTEMALI CON CLAUDE");
                                 detto: @tr("Prepara il messaggio per Claude Code: correggere i problemi, dal più grave");
@@ -411,12 +411,17 @@ export component VistaControlla inherits Rectangle {
                     }
                 }
 
-                // VISTA ESPERTA: la tabella dei progetti, dal piu' a rischio
-                if Stato.esperta && root.c-e: Rectangle {
+                // VISTA ESPERTA: la tabella dei progetti, dal piu' a rischio (in una finestra stretta scorre di lato da
+                // sola, il resto della vista resta largo quanto il pannello)
+                if Stato.esperta && root.c-e: ScorreDiLato {
+                  largo: tabella.min-width;
+                  alto: tabella.preferred-height;
+                  Rectangle {
+                    width: parent.width;
+                    height: tabella.preferred-height;
                     border-width: 1px;
                     border-color: Tema.filo-fioco;
                     border-radius: Tema.raggio-m;
-                    height: tabella.preferred-height;
                     tabella := VerticalLayout {
                         padding-top: 4px;
                         padding-bottom: 4px;
@@ -486,6 +491,7 @@ export component VistaControlla inherits Rectangle {
                             }
                         }
                     }
+                  }
                 }
             }
         }

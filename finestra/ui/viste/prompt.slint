@@ -50,14 +50,20 @@ component CampoVista inherits VerticalLayout {
     if root.c.genere == 3: HorizontalLayout {
         spacing: 10px;
         alignment: start;
+        // in una colonna stretta la pillola si stringe e il testo finisce con «…»
         Rectangle {
             height: 32px;
-            width: scelti.preferred-width + 28px;
+            min-width: 120px;
+            preferred-width: scelti.preferred-width + 28px;
+            max-width: scelti.preferred-width + 28px;
             border-radius: 16px;
             border-width: 1px;
             border-color: Tema.filo-pillola;
             background: Tema.velo-07;
             scelti := Text {
+                x: 14px;
+                width: parent.width - 28px;
+                overflow: elide;
                 text: root.c.valore == "" ? (root.c.obbligatorio ? @tr("nessuno: scegline uno in Problemi") : @tr("nessuno: li sceglie TCV, dal più grave")) : root.c.valore;
                 color: root.c.valore == "" ? Tema.testo-spento : Tema.bianco;
                 font-family: Tema.mono;
@@ -98,11 +104,12 @@ export component VistaPrompt inherits Rectangle {
         if StatoPrompt.caricando: Avanzamento { quota: -1; height: 2px; }
         HorizontalLayout {
             vertical-stretch: 1;
-            // LE SCELTE
+            // LE SCELTE (440 punti o il 47%; in un pannello stretto meno, perche' a destra ci stiano il messaggio e COPIA)
             Rectangle {
-                width: max(440px, parent.width * 0.47);
+                width: min(max(440px, parent.width * 0.47), max(parent.width * 0.4, parent.width - 320px));
                 Corpo {
                     alto: scelte.preferred-height;
+                    largo: scelte.min-width;
                     scelte := VerticalLayout {
                         padding-top: 20px;
                         padding-bottom: 28px;

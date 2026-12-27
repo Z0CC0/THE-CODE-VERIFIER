@@ -17,6 +17,7 @@ export component VistaCorrezioni inherits Rectangle {
         if StatoCorrezioni.caricando || StatoCorrezioni.applicando: Avanzamento { quota: -1; height: 2px; }
         Corpo {
             alto: dentro.preferred-height;
+            largo: dentro.min-width;
             dentro := VerticalLayout {
                 padding: 24px;
                 padding-top: 18px;

@@ -14,6 +14,7 @@ import ast
 import builtins
 import hashlib
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -40,7 +41,7 @@ class Funzione:
     classe: str = ""                      # la classe che la contiene, «» se non e' un metodo
     liberi: tuple[str, ...] = ()          # i nomi presi da fuori e da dove vengono, in ordine
     linguaggio: str = "python"
-    cjs: bool = False                     # JavaScript con require/module.exports
+    moduli: str = ""                      # JavaScript: esm, cjs (require) o script (nessuno dei due)
 
     @property
     def righe(self) -> int:
@@ -164,30 +165,75 @@ def _ossatura(corpo: list[ast.stmt]) -> list[str]:
     return out
 
 
-def _origini(albero: ast.Module, rel: str) -> dict[str, str]:
-    """Da dove viene ogni nome del modulo: `modulo.nome` per un import, la forma della definizione per il resto."""
-    out: dict[str, str] = {}
-    cartella = PurePosixPath(rel).parent
-    for s in ast.walk(albero):
-        if isinstance(s, ast.Import):
-            for a in s.names:
-                out[a.asname or a.name.split(".")[0]] = f"import {a.name if a.asname else a.name.split('.')[0]}"
-        elif isinstance(s, ast.ImportFrom):
-            base = s.module or ""
-            if s.level:
-                su = [cartella, *cartella.parents]
-                base = f"{su[min(s.level - 1, len(su) - 1)].as_posix()}/{base.replace('.', '/')}"
-            for a in s.names:
-                out[a.asname or a.name] = f"from {base} import {a.name}"
-    for s in albero.body:
-        if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            out[s.name] = "def " + hashlib.sha256(ast.dump(s).encode()).hexdigest()[:16]
-        elif isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value is not None:
-            for t in s.targets if isinstance(s, ast.Assign) else [s.target]:
-                for n in ast.walk(t):
-                    if isinstance(n, ast.Name):
-                        out[n.id] = "= " + hashlib.sha256(ast.dump(s.value).encode()).hexdigest()[:16]
-    return out
+class _Origini:
+    """Che cosa vuol dire, in un modulo, ogni nome preso da fuori. Due copie si possono unire solo se per tutt'e due
+    vuol dire lo stesso: lo stesso import, la stessa funzione (con dentro le stesse cose), lo stesso valore fisso. Una
+    variabile del modulo che puo' cambiare (`_CACHE = {}`) e' di quel modulo e basta."""
+
+    def __init__(self, albero: ast.Module, rel: str):
+        self.rel = rel
+        self.importi: dict[str, str] = {}
+        self.definiti: dict[str, ast.stmt] = {}
+        self.gia: dict[str, str] = {}
+        cartella = PurePosixPath(rel).parent
+        for s in ast.walk(albero):
+            if isinstance(s, ast.Import):
+                for a in s.names:
+                    self.importi[a.asname or a.name.split(".")[0]] = f"import {a.name if a.asname else a.name.split('.')[0]}"
+            elif isinstance(s, ast.ImportFrom):
+                base = s.module or ""
+                if s.level:
+                    su = [cartella, *cartella.parents]
+                    base = f"{su[min(s.level - 1, len(su) - 1)].as_posix()}/{base.replace('.', '/')}"
+                for a in s.names:
+                    self.importi[a.asname or a.name] = f"from {base} import {a.name}"
+        for s in albero.body:
+            if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.definiti[s.name] = s
+            elif isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value is not None:
+                for t in s.targets if isinstance(s, ast.Assign) else [s.target]:
+                    if isinstance(t, ast.Name):
+                        self.definiti[t.id] = s
+
+    def di(self, nome: str) -> str:
+        if nome not in self.gia:
+            self.gia[nome] = "in giro"  # una funzione che richiama se stessa passando per un'altra
+            self.gia[nome] = self._cerca(nome)
+        return self.gia[nome]
+
+    def _cerca(self, nome: str) -> str:
+        s = self.definiti.get(nome)
+        if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            i = _Impronta(s)
+            return "def " + _digest([*i.pezzi, *i.valori, *(self.di(n) for n in i.liberi)])[:16]
+        if s is not None:
+            return "= " + _digest([ast.dump(s.value)])[:16] if _non_cambia(s.value, nome) else f"? {self.rel} {nome}"
+        if nome in self.importi:
+            return self.importi[nome]
+        return "" if nome in _BUILTIN else f"? {self.rel} {nome}"
+
+
+def _non_cambia(v: ast.expr, nome: str) -> bool:
+    """Un valore fisso: testi, numeri, tuple, espressioni regolari; liste e dizionari solo se il nome e' tutto
+    maiuscolo e dentro ci sono solo valori fissi."""
+    if isinstance(v, ast.Constant):
+        return True
+    if isinstance(v, ast.UnaryOp):
+        return _non_cambia(v.operand, nome)
+    if isinstance(v, ast.BinOp):
+        return _non_cambia(v.left, nome) and _non_cambia(v.right, nome)
+    if isinstance(v, ast.Call):
+        chi = ast.unparse(v.func)
+        return chi in ("re.compile", "frozenset", "tuple") and all(_non_cambia(a, nome) or ast.unparse(a).startswith("re.")
+                                                                  for a in v.args)
+    if isinstance(v, ast.Tuple):
+        return all(_non_cambia(e, nome) for e in v.elts)
+    if not nome.isupper():
+        return False
+    if isinstance(v, (ast.List, ast.Set)):
+        return bool(v.elts) and all(_non_cambia(e, nome) for e in v.elts)
+    return isinstance(v, ast.Dict) and bool(v.keys) and all(k is not None and _non_cambia(k, nome) for k in v.keys) \
+        and all(_non_cambia(x, nome) for x in v.values)
 
 
 @dataclass
@@ -227,14 +273,14 @@ def funzioni_python(alberi: dict[str, ast.Module]) -> list[Funzione]:
     for rel, albero in alberi.items():
         for b in _bozze(rel, albero):
             per_ossatura[b.ossatura].append(b)
-    origini: dict[str, dict[str, str]] = {}
+    origini: dict[str, _Origini] = {}
     out = []
     for insieme in per_ossatura.values():
         if len(insieme) < 2:
             continue
         for b in insieme:
             if b.rel not in origini:
-                origini[b.rel] = _origini(alberi[b.rel], b.rel)
+                origini[b.rel] = _Origini(alberi[b.rel], b.rel)
             sopra = {n for f in b.contenitori for n in _nomi_locali(f)}
             letta = _funzione_python(b.rel, b.nodo, b.classe, sopra, origini[b.rel])
             if letta:
@@ -242,11 +288,11 @@ def funzioni_python(alberi: dict[str, ast.Module]) -> list[Funzione]:
     return out
 
 
-def _funzione_python(rel: str, f, classe: str, sopra: set[str], origini: dict[str, str]) -> Funzione | None:
+def _funzione_python(rel: str, f, classe: str, sopra: set[str], origini: _Origini) -> Funzione | None:
     i = _Impronta(f)
     if len(i.pezzi) < MIN_PEZZI or any(n in sopra for n in i.liberi):
         return None
-    liberi = tuple(origini.get(n, "" if n in _BUILTIN else f"? {rel} {n}") for n in i.liberi)
+    liberi = tuple(origini.di(n) for n in i.liberi)
     a = f.args
     parametri = [p.arg for p in [*a.posonlyargs, *a.args, *a.kwonlyargs]]
     inizio = min([f.lineno, *(d.lineno for d in f.decorator_list)])
@@ -331,7 +377,8 @@ class Progetto:
     """Cio' che serve per scegliere quale copia tenere: chi importa chi, le righe dei file, i moduli."""
 
     importa: dict[str, set[str]]        # file -> file del progetto che importa
-    righe: dict[str, list[str]]
+    righe: Callable[[str], list[str]]   # le righe di un file, lette solo se servono
+    file: set[str]
     nomi: dict[str, str] = field(default_factory=dict)  # file -> nome con cui gli altri lo importano gia'
 
     def raggiunge(self, da: str, a: str) -> bool:
@@ -376,12 +423,14 @@ def _import(tieni: Funzione, copia: Funzione, p: Progetto) -> str:
         if tieni.file == copia.file:
             return f"{copia.nome} = {tieni.nome}" if copia.nome != tieni.nome else ""
         come = f" as {copia.nome}" if copia.nome != tieni.nome else ""
-        modulo = p.nomi.get(tieni.file) or modulo_python(tieni.file, set(p.righe))
+        modulo = p.nomi.get(tieni.file) or modulo_python(tieni.file, p.file)
         return f"from {modulo} import {tieni.nome}{come}"
     if tieni.file == copia.file:
         return f"const {copia.nome} = {tieni.nome};" if copia.nome != tieni.nome else ""
+    if copia.moduli == "script":
+        return ""
     percorso = _relativo(copia.file, tieni.file)
-    if copia.cjs:
+    if copia.moduli == "cjs":
         come = f": {copia.nome}" if copia.nome != tieni.nome else ""
         return f"const {{ {tieni.nome}{come} }} = require(\"{percorso}\");"
     come = f" as {copia.nome}" if copia.nome != tieni.nome else ""
@@ -426,7 +475,7 @@ def proposta_gemelle(g: Gruppo, p: Progetto, minimo: int = RISPARMIO) -> Propost
     if risparmio < minimo:
         return None
     qui = altre[0]
-    prima = "\n".join(p.righe[qui.file][qui.inizio - 1:qui.fine])
+    prima = "\n".join(p.righe(qui.file)[qui.inizio - 1:qui.fine])
     ordinate = [qui, *(f for f in g.copie if f is not qui)]
     if g.colonne:
         messaggio, dopo = _messaggio_quasi(g, resta), _schema(g, resta)
@@ -444,6 +493,12 @@ def _messaggio_uguali(g: Gruppo, resta: Funzione, tieni: Funzione | None) -> Tes
     if tieni is None:
         return M_("`{nome}` e' scritta uguale in {n} posti: metterla in un modulo che gli altri possono importare e "
                   "togliere le copie", nome=resta.nome, n=len(g.copie))
+    if resta.moduli == "script" and any(f.file != resta.file for f in g.copie):
+        return M_("`{nome}` e' scritta uguale in {n} posti: tenere quella in {dove} e caricare quel file anche dove "
+                  "stanno le altre", nome=resta.nome, n=len(g.copie), dove=dove)
+    if all(f.file == resta.file for f in g.copie):
+        return M_("`{nome}` e' scritta uguale in {n} posti dello stesso file: tenere quella alla riga {riga}",
+                  nome=resta.nome, n=len(g.copie), riga=resta.inizio)
     return M_("`{nome}` e' scritta uguale in {n} posti: tenere quella in {dove} e importarla negli altri",
               nome=resta.nome, n=len(g.copie), dove=dove)
 

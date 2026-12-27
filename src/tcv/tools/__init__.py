@@ -43,6 +43,7 @@ from tcv.tools.rust import Rust
 from tcv.tools.server import ServerAperti
 from tcv.tools.secrets import Secrets
 from tcv.tools.semgrep import Opengrep
+from tcv.tools.semplifica import Semplifica
 from tcv.tools.squawk import Squawk
 from tcv.tools.supabase import Supabase
 from tcv.tools.supplychain import SupplyChain
@@ -81,7 +82,7 @@ def builtin_tools() -> list[Tool]:
         Secrets(), Flow(), FlowJS(), SupplyChain(), Dependencies(), Complexity(), Logic(), Mql(), Binari(), Redos(),
         Configurazioni(), Electron(), PowerShell(), CSharp(), Trading(), Rust(), ServerAperti(), Supabase(), Tauri(),
         Discord(), Web(), Crittografia(), Guida(), Archivi(), Todo(), Copertura(), Agenti(), Testo(),
-        Compose(), Workflow(), Log(),
+        Compose(), Workflow(), Log(), Semplifica(),
         # project test suite (opt-in)
         Tests(), Mutazioni(),
     ]

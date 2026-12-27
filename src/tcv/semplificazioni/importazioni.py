@@ -1,7 +1,7 @@
 """Chi importa chi, fra i file del progetto: due copie si possono unire solo se stanno nello stesso programma.
 
 Molti repository contengono piu' programmi separati (la vecchia versione tenuta da parte, un esempio per ogni lingua,
-un video per cartella): lì la stessa funzione e' copiata apposta. Due file sono dello stesso programma se stanno nella
+un video per cartella): li' la stessa funzione e' copiata apposta. Due file sono dello stesso programma se stanno nella
 stessa cartella o se una catena di import li collega.
 """
 
@@ -11,6 +11,9 @@ import ast
 import sys
 from collections import defaultdict
 from pathlib import PurePosixPath
+
+
+_SORGENTI = {"src", "lib", "source", "python"}
 
 
 class Importazioni:
@@ -69,9 +72,10 @@ class Importazioni:
             modulo = (p.parent if p.stem == "__init__" else p.with_suffix("")).as_posix()
             if modulo != coda and not modulo.endswith("/" + coda):
                 continue
-            radice = modulo[:-len(coda)].rstrip("/")
-            sopra = PurePosixPath(radice).parent if radice else PurePosixPath()
-            if len(parti) > 1 or qui.is_relative_to(sopra):
+            # la cartella da cui si importa contiene chi importa, o e' la cartella dei sorgenti accanto (src/): senza,
+            # il modulo che manca a una vecchia copia del programma si troverebbe in quella nuova
+            radice = PurePosixPath(modulo[:-len(coda)].rstrip("/"))
+            if qui.is_relative_to(radice) or radice.name in _SORGENTI and qui.is_relative_to(radice.parent):
                 candidati.append((-_in_comune(rel, f), f))
         return min(candidati)[1] if candidati else None
 

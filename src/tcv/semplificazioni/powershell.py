@@ -1,0 +1,87 @@
+"""PowerShell: la lista vuota riempita con `+=` in un `foreach` e' il ciclo stesso, assegnato alla variabile.
+
+Non c'e' un lettore di PowerShell fuori da PowerShell: si guardano solo i cicli corti scritti su righe semplici, il
+resto si lascia com'e'.
+"""
+
+from __future__ import annotations
+
+import re
+
+from tcv.lingua import M_
+from tcv.letture import righe as in_righe
+from tcv.semplificazioni.base import CHECK, LIMITE, RISPARMIO, Proposta, numero_righe
+
+ESTENSIONI = (".ps1", ".psm1")
+_VUOTA = re.compile(r"^(\s*)\$(\w+)\s*=\s*@\(\s*\)\s*$")
+_CICLO = re.compile(r"^(\s*)foreach\s*\((.+)\)\s*\{\s*$", re.I)
+_SE = re.compile(r"^if\s*\((.+)\)\s*\{$", re.I)
+_SE_CORTO = re.compile(r"^if\s*\((.+)\)\s*\{\s*(\S.*?)\s*\}$", re.I)
+_ASSEGNA = re.compile(r"^\$(\w+)\s*=\s*(?!=)\S.*$")
+_CONTINUA = re.compile(r"[({\[,|+`]$|-\w+$|=$")   # la riga dopo ne fa parte: non e' un'istruzione intera
+MAX_PASSI = 2       # assegnamenti prima del `+=`: di piu', su una riga, si leggono male
+
+
+def proposte(testo: str, limite: int = LIMITE, minimo: int = RISPARMIO) -> list[Proposta]:
+    righe = in_righe(testo)
+    out = []
+    for i, riga in enumerate(righe):
+        m = _VUOTA.match(riga)
+        p = _ciclo(righe, i, m.group(1), m.group(2), limite, minimo) if m else None
+        if p:
+            out.append(p)
+    return out
+
+
+def _ciclo(righe: list[str], i: int, rientro: str, nome: str, limite: int, minimo: int) -> Proposta | None:
+    testa = _CICLO.match(righe[i + 1]) if i + 1 < len(righe) else None
+    if testa is None or testa.group(1) != rientro or _nomina(testa.group(2), nome):
+        return None
+    fine = next((j for j in range(i + 2, min(i + 14, len(righe))) if righe[j].rstrip() == rientro + "}"), None)
+    if fine is None:
+        return None
+    commenti = [r.strip() for r in righe[i + 2:fine] if r.strip().startswith("#")]
+    corpo = [r.strip() for r in righe[i + 2:fine] if r.strip() and not r.strip().startswith("#")]
+    dentro = _corpo(corpo, nome)
+    if dentro is None:
+        return None
+    dopo = "\n".join([*(rientro + c for c in commenti),
+                      f"{rientro}${nome} = @(foreach ({testa.group(2).strip()}) {{ {dentro} }})"])
+    risparmio = fine - i + 1 - numero_righe(dopo)
+    if risparmio < minimo or max(len(r) for r in dopo.split("\n")) > limite:
+        return None
+    return Proposta("comprehension", i + 1, fine + 1, "\n".join(righe[i:fine + 1]), dopo, risparmio,
+                    M_("la lista si riempie con `+=`, che ogni volta la ricopia tutta: il ciclo si puo' assegnare "
+                       "direttamente alla variabile"), CHECK,
+                    M_("`@(...)` serve: senza, con zero o un elemento `${nome}` non sarebbe piu' una lista. Se il ciclo "
+                       "si interrompe per un errore, oggi `${nome}` tiene cio' che c'era gia'", nome=nome))
+
+
+def _corpo(corpo: list[str], nome: str) -> str | None:
+    """Le istruzioni del ciclo su una riga, con il valore al posto di `$nome += valore`; None se fa altro."""
+    passi = []
+    while corpo and _ASSEGNA.match(corpo[0]) and not _aggiunta(corpo[0], nome):
+        if _CONTINUA.search(corpo[0]) or _nomina(corpo[0], nome) or len(passi) == MAX_PASSI:
+            return None
+        passi.append(corpo.pop(0))
+    if len(corpo) == 3 and corpo[2] == "}" and (m := _SE.match(corpo[0])):
+        corpo = [f"if ({m.group(1)}) {{ {corpo[1]} }}"]
+    if len(corpo) != 1:
+        return None
+    se = _SE_CORTO.match(corpo[0])
+    valore = _aggiunta(se.group(2) if se else corpo[0], nome)
+    if valore is None or _nomina(valore, nome) or se and _nomina(se.group(1), nome):
+        return None
+    return "; ".join([*passi, f"if ({se.group(1)}) {{ {valore} }}" if se else valore])
+
+
+def _aggiunta(istruzione: str, nome: str) -> str | None:
+    """Il valore di `$nome += valore`, se l'istruzione e' solo quella."""
+    m = re.match(rf"^\${re.escape(nome)}\s*\+=\s*(\S.*)$", istruzione, re.I)
+    if m is None or _CONTINUA.search(m.group(1)) or ";" in m.group(1) or "#" in m.group(1):
+        return None
+    return m.group(1)
+
+
+def _nomina(testo: str, nome: str) -> bool:
+    return bool(re.search(rf"\$\{{?{re.escape(nome)}\b", testo, re.I))

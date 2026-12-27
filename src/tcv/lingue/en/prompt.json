@@ -226,6 +226,7 @@
   "alla fine: recheck (ricontrolla con tcv), commit (un commit senza push), nothing": "at the end: recheck (check again with tcv), commit (a commit without push), nothing",
   "note brevi della persona, in cima al prompt": "short notes from the person, at the top of the prompt",
   "la vista esperta della finestra: colonne, filtri, verdetti, tabella dei progetti e scelte del progetto in piu'": "the expert view of the window: extra columns, filters, verdicts, projects table and project choices",
+  "misura e posizione della finestra per la prossima apertura: x, y, width, height (interi, pixel dello schermo) e maximized; la scrive la finestra quando si chiude, preferences.read la rilegge (null se non c'e')": "size and position of the window for the next start: x, y, width, height (integers, pixels of the screen) and maximized; the window writes it when it closes, preferences.read reads it back (null if there is none)",
   "Su cosa": "Scope",
   "Quanti": "How many",
   "Come": "How",

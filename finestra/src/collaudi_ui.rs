@@ -269,3 +269,162 @@ fn senza_nessuno_con_la_tastiera_la_finestra_la_riprende() {
     tasto(&ui, Key::F5);
     assert_eq!(quanti(&fatti, "rileggi"), 1, "dopo il battito F5 torna a funzionare");
 }
+
+// ---- PUNTI 26-29: barre di scorrimento, bottoni che vanno a capo, la barra del titolo
+
+/// La barra di scorrimento con quell'id (`Corpo::verticale`, `Corpo::orizzontale`...) che serve adesso, e quanto
+/// il suo pomello e' sceso (o andato a destra) dall'inizio: 0 = in cima. None se non serve: il pomello e' lungo
+/// quanto tutta la barra (il contenuto ci sta).
+fn barra(ui: &Principale, id: &str) -> Option<(ElementHandle, f32)> {
+    let pomelli: Vec<ElementHandle> = ElementHandle::find_by_element_id(ui, "Barra::pomello").collect();
+    ElementHandle::find_by_element_id(ui, id).find_map(|b| {
+        let (bp, bd) = (b.absolute_position(), b.size());
+        if bd.width < 1.0 || bd.height < 1.0 {
+            return None;
+        }
+        let orizzontale = bd.width > bd.height;
+        let p = pomelli.iter().find(|t| {
+            let c = centro_di(t);
+            c.x >= bp.x && c.x <= bp.x + bd.width && c.y >= bp.y && c.y <= bp.y + bd.height && t.size().width > 0.0 && t.size().height > 0.0
+        })?;
+        let (tp, td) = (p.absolute_position(), p.size());
+        let (lungo, traccia, da) = if orizzontale { (td.width, bd.width, tp.x - bp.x) } else { (td.height, bd.height, tp.y - bp.y) };
+        (lungo < traccia - 0.5).then_some((b, da))
+    })
+}
+
+fn rotella(ui: &Principale, dove: LogicalPosition, quanto: f32) {
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: dove });
+    ui.window().dispatch_event(WindowEvent::PointerScrolled { position: dove, delta_x: 0.0, delta_y: quanto });
+    avanti(ui);
+}
+
+#[test]
+fn la_tabella_lunga_dei_progetti_scorre_e_la_barra_lo_dice() {
+    // punto 26: prima la tabella della vista esperta finiva sotto il bordo, tagliata, senza un segno
+    let (ui, _) = finestra("controlla");
+    let st = ui.global::<Stato>();
+    let progetti: Vec<Progetto> = (0..30).map(|i| Progetto {
+        id: format!("p{i}").into(), nome: format!("progetto-{i:02}").into(), sicurezza: 80, difetti: 70, ..Default::default()
+    }).collect();
+    st.set_progetti(ModelRc::from(Rc::new(VecModel::from(progetti))));
+    st.set_esperta(true);
+    avanti(&ui);
+    let (_, in_cima) = barra(&ui, "Corpo::verticale").expect("con 30 progetti la barra verticale deve comparire");
+    assert_eq!(in_cima, 0.0);
+    // il motore di prova trova solo cio' che si vede (non tagliato via dal pannello che scorre)
+    let si_vede = |nome: &str| ElementHandle::find_by_accessible_label(&ui, nome).any(|e| e.size().width > 1.0);
+    let ultimo = || centro(&ui, "progetto-29", None).y;
+    assert!(si_vede("progetto-00") && !si_vede("progetto-29"), "l'ultimo progetto parte sotto il bordo");
+    // la rotella sul pannello scende fino in fondo: l'ultimo progetto si vede, la barra e' scesa
+    rotella(&ui, LogicalPosition::new(800.0, 500.0), -5000.0);
+    let (b, giu) = barra(&ui, "Corpo::verticale").unwrap();
+    assert!(giu > 0.0, "il pomello della barra segue lo scorrimento ({giu})");
+    assert!(ultimo() < 900.0, "in fondo l'ultimo progetto si vede ({})", ultimo());
+    // un clic sulla barra sopra il pomello risale di una pagina
+    let (p, d) = (b.absolute_position(), b.size());
+    clic_in(&ui, LogicalPosition::new(p.x + d.width / 2.0, p.y + 10.0));
+    let (_, su) = barra(&ui, "Corpo::verticale").unwrap();
+    assert!(su < giu, "un clic sopra il pomello risale ({giu} -> {su})");
+    // e senza la tabella (vista semplice, un progetto) la barra non c'e'
+    st.set_esperta(false);
+    st.set_progetti(ModelRc::from(Rc::new(VecModel::from(vec![Progetto { id: "abc".into(), nome: "alfa".into(), sicurezza: -1, difetti: -1, ..Default::default() }]))));
+    avanti(&ui);
+    assert!(barra(&ui, "Corpo::verticale").is_none(), "quando tutto ci sta la barra non si vede");
+}
+
+#[test]
+fn al_200_per_cento_scorre_di_lato_solo_la_tabella() {
+    // punto 28: uno schermo 1080p al 200% e' largo 960 punti; la tabella dei progetti non ci sta e scorre di lato
+    // da sola, il resto della vista resta largo quanto il pannello (niente barra orizzontale del corpo)
+    let (ui, _) = finestra("controlla");
+    ui.set_minimo_largo(960.0);
+    ui.set_minimo_alto(492.0);
+    ui.window().set_size(LogicalSize::new(960.0, 492.0));
+    let st = ui.global::<Stato>();
+    st.set_esperta(true);
+    avanti(&ui);
+    assert!(barra(&ui, "Corpo::orizzontale").is_none(), "il corpo di Controlla non deve scorrere di lato a 960 punti");
+    rotella(&ui, LogicalPosition::new(700.0, 300.0), -5000.0);
+    let (b, in_cima) = barra(&ui, "ScorreDiLato::lato").expect("la tabella stretta ha la sua barra orizzontale");
+    assert_eq!(in_cima, 0.0);
+    // la rotella sulla barra la porta di lato
+    let (p, d) = (b.absolute_position(), b.size());
+    let sopra = LogicalPosition::new(p.x + d.width / 2.0, p.y + d.height / 2.0);
+    rotella(&ui, sopra, -300.0);
+    let (_, di_lato) = barra(&ui, "ScorreDiLato::lato").unwrap();
+    assert!(di_lato > 0.0, "la rotella sulla barra sposta la tabella di lato ({di_lato})");
+    // larga, la tabella ci sta e la barra non c'e'
+    ui.window().set_size(LogicalSize::new(1600.0, 900.0));
+    avanti(&ui);
+    rotella(&ui, LogicalPosition::new(900.0, 300.0), -5000.0);
+    assert!(barra(&ui, "ScorreDiLato::lato").is_none());
+}
+
+#[test]
+fn e_un_falso_allarme_resta_nel_pannello_anche_stretto() {
+    // punto 27: a 1280 punti di larghezza «È UN FALSO ALLARME?» usciva dal pannello del dettaglio
+    let (ui, _) = finestra("problemi");
+    ui.window().set_size(LogicalSize::new(1280.0, 800.0));
+    let r = ui.global::<StatoRisultati>();
+    r.set_d_titolo("Un problema con un titolo".into());
+    r.set_dettaglio(true);
+    avanti(&ui);
+    let corpo = ElementHandle::find_by_element_type_name(&ui, "Corpo").last().expect("il dettaglio");
+    let (cp, cd) = (corpo.absolute_position(), corpo.size());
+    for nome in ["È UN FALSO ALLARME?", "SPIEGAMELO", "CORREGGILO"] {
+        let b = ElementHandle::find_by_accessible_label(&ui, nome)
+            .find(|e| e.size().width > 1.0 && e.accessible_role() == Some(AccessibleRole::Button))
+            .unwrap_or_else(|| panic!("non si vede «{nome}»"));
+        let (p, d) = (b.absolute_position(), b.size());
+        assert!(p.x >= cp.x && p.x + d.width <= cp.x + cd.width + 0.5,
+                "«{nome}» da {} a {} esce dal pannello ({} - {})", p.x, p.x + d.width, cp.x, cp.x + cd.width);
+    }
+    // e non serve scorrere di lato per vederlo
+    assert!(barra(&ui, "Corpo::orizzontale").is_none(), "il dettaglio non deve scorrere di lato a 1280 punti");
+}
+
+#[test]
+fn il_tasto_allarga_sta_dove_lo_cerca_windows() {
+    // punto 29: src/barra.rs dice a Windows dov'e' il tasto □ (per i layout di Windows 11) con le misure di
+    // ui/principale.slint; se il disegno cambia, i conti di barra.rs vanno rifatti
+    let (ui, _) = finestra("controlla");
+    let largo = 1400.0;
+    let t = ElementHandle::find_by_element_id(&ui, "Principale::allarga").next().expect("il tasto allarga");
+    let (p, d) = (t.absolute_position(), t.size());
+    assert_eq!((d.width, d.height), (crate::barra::TASTO, crate::barra::ALTA));
+    assert_eq!((p.x, p.y), (largo - 2.0 * crate::barra::TASTO, 0.0));
+    let z = |x: f32, y: f32| crate::barra::zona(x, y, largo, 1.0, false);
+    assert_eq!(z(p.x + d.width / 2.0, d.height / 2.0), crate::barra::Zona::Allarga);
+    assert_eq!(z(p.x - d.width / 2.0, d.height / 2.0), crate::barra::Zona::Finestra, "riduci, a sinistra");
+    assert_eq!(z(p.x + d.width * 1.5, d.height / 2.0), crate::barra::Zona::Finestra, "chiudi, a destra");
+    assert_eq!(z(p.x - 2.0 * d.width, d.height / 2.0), crate::barra::Zona::Titolo);
+}
+
+#[test]
+fn il_doppio_clic_sulla_barra_del_titolo_ingrandisce_e_ripristina() {
+    // punto 29: fuori da Windows (e se la barra di Windows non si collegasse) lo fa Slint
+    let (ui, _) = finestra("controlla");
+    let doppio = |p: LogicalPosition| {
+        let w = ui.window();
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1000));   // staccato dai clic di prima
+        w.dispatch_event(WindowEvent::PointerMoved { position: p });
+        for _ in 0..2 {
+            w.dispatch_event(WindowEvent::PointerPressed { position: p, button: PointerEventButton::Left });
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(30));
+            w.dispatch_event(WindowEvent::PointerReleased { position: p, button: PointerEventButton::Left });
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(30));
+        }
+        avanti(&ui);
+    };
+    assert!(!ui.window().is_maximized());
+    doppio(LogicalPosition::new(600.0, 16.0));
+    assert!(ui.window().is_maximized(), "il doppio clic sulla striscia ingrandisce");
+    doppio(LogicalPosition::new(600.0, 16.0));
+    assert!(!ui.window().is_maximized(), "e ripristina");
+    // un clic solo non fa niente; un doppio clic sotto la striscia nemmeno
+    clic_in(&ui, LogicalPosition::new(600.0, 16.0));
+    assert!(!ui.window().is_maximized());
+    doppio(LogicalPosition::new(600.0, 300.0));
+    assert!(!ui.window().is_maximized());
+}

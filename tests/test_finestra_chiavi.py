@@ -113,6 +113,9 @@ def risposte(tmp_path_factory):
     pid = r["projects.add"]["id"]
     t.esegui("projects.verify", {"project": pid, "all": True}, progetti)
     r["projects.verify"] = t.esegui("projects.verify", {"all": True}, progetti)["data"]   # tutti: anche il riepilogo
+    # la finestra ricordata (la scrive la finestra quando si chiude): perche' preferences.read dia window.*
+    t.esegui("preferences.change", {"window": {"x": 10, "y": 20, "width": 1600, "height": 970, "maximized": False}},
+             progetti)
     lista, preferenze = t.leggi([("projects.list", {}), ("preferences.read", {})], progetti)
     r["projects.list"], r["preferences.read"] = lista["data"], preferenze["data"]
     letto, riassunto, report = t.leggi([("projects.read", {"project": pid}), ("summary.read", {"project": pid}),

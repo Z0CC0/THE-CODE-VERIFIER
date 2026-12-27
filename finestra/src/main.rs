@@ -18,6 +18,7 @@ slint::include_modules!();
 #[cfg(test)]
 include!(concat!(env!("OUT_DIR"), "/principale_prova.rs"));
 
+mod barra;
 mod bottoni;
 #[cfg(test)]
 mod collaudi_chiavi;
@@ -29,8 +30,37 @@ mod foto;
 mod guarda;
 mod lingua;
 mod prompt;
+mod schermo;
 mod tcv;
 mod viste;
+
+/// `1600x1000` -> (1600, 1000)
+fn misura_di(m: &str) -> Option<(u32, u32)> {
+    let (w, h) = m.split_once('x')?;
+    Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+}
+
+/// Il posto della finestra adesso: il rettangolo «normale» (solo quando non e' ingrandita ne' ridotta a icona) e
+/// se e' ingrandita. Si segue una volta al secondo e alla chiusura, per ricordarlo (src/schermo.rs).
+fn segui_posto(ui: &Principale, posto: &std::cell::Cell<Option<schermo::Posto>>) {
+    let w = ui.window();
+    if w.is_minimized() {
+        return;
+    }
+    let ingrandita = w.is_maximized();
+    let rett = match (ingrandita, posto.get()) {
+        (true, Some(p)) => p.rett,
+        (true, None) => return,
+        (false, _) => {
+            let (p, d) = (w.position(), w.size());
+            if d.width == 0 || d.height == 0 {
+                return;
+            }
+            schermo::Rett::new(p.x, p.y, d.width as i32, d.height as i32)
+        }
+    };
+    posto.set(Some(schermo::Posto { rett, ingrandita }));
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argomenti: Vec<String> = std::env::args().collect();
@@ -40,22 +70,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("SLINT_BACKEND").is_none() {
         std::env::set_var("SLINT_BACKEND", "winit-skia-software");
     }
-    // LA LINGUA DI PARTENZA: TCV_LANG o quella data da `tcv finestra`; se no la preferenza salvata
-    // (preferences.read), aspettata al massimo un secondo e mezzo per non mostrare un attimo l'altra lingua
-    let preferenza = lingua::di_partenza().is_none().then(|| {
+    let foto = dopo("--foto");
+    // LA LINGUA DI PARTENZA E IL POSTO DELLA FINESTRA: TCV_LANG o la lingua data da `tcv finestra`, e il posto
+    // dell'ultima volta che `tcv finestra` ha gia' letto (TCV_FINESTRA_GEOMETRIA, vuota se non c'e'); cio' che manca
+    // si legge dalle preferenze salvate (preferences.read), aspettate al massimo un secondo e mezzo per non mostrare
+    // un attimo l'altra lingua o la finestra nel posto sbagliato
+    let geometria_data = std::env::var("TCV_FINESTRA_GEOMETRIA").ok();
+    let da_leggere = lingua::di_partenza().is_none() || (foto.is_none() && geometria_data.is_none());
+    let preferenza = da_leggere.then(|| {
         let (manda, ricevi) = std::sync::mpsc::channel();
-        std::thread::spawn(move || { let _ = manda.send(viste::lingua_salvata()); });
+        std::thread::spawn(move || { let _ = manda.send(viste::preferenze_di_partenza()); });
         ricevi
     });
     let ui = Principale::new()?;
-    let iniziale = match preferenza {
-        Some(ricevi) => ricevi.recv_timeout(Duration::from_millis(1500)).ok().flatten(),
-        None => lingua::di_partenza().map(str::to_string),
-    };
+    let preferenze = preferenza.and_then(|ricevi| ricevi.recv_timeout(Duration::from_millis(1500)).ok().flatten());
+    let iniziale = lingua::di_partenza().map(str::to_string).or_else(|| preferenze.as_ref().and_then(viste::lingua_di));
     lingua::imposta(iniziale.as_deref().unwrap_or("it"));
+    let ricordato = match &geometria_data {
+        Some(t) => serde_json::from_str::<serde_json::Value>(t).ok().as_ref().and_then(schermo::Posto::da_json),
+        None => preferenze.as_ref().and_then(viste::posto_di),
+    };
+    // DOVE E QUANTO GRANDE: dentro l'area di lavoro dello schermo, con la misura minima che ci sta (src/schermo.rs)
+    let posto: std::rc::Rc<std::cell::Cell<Option<schermo::Posto>>> = std::rc::Rc::default();
+    if foto.is_none() {
+        if let Some(a) = schermo::apertura(ricordato, &schermo::schermi()) {
+            ui.set_minimo_largo(a.minimo.0);
+            ui.set_minimo_alto(a.minimo.1);
+            let r = a.posto.rett;
+            ui.window().set_size(slint::PhysicalSize::new(r.largo as u32, r.alto as u32));
+            ui.window().set_position(slint::PhysicalPosition::new(r.x, r.y));
+            if a.posto.ingrandita {
+                ui.window().set_maximized(true);
+            }
+            posto.set(Some(a.posto));
+        }
+    }
     viste::collega(&ui);
     let stato = ui.global::<Stato>();
-    stato.on_chiudi(|| { let _ = slint::quit_event_loop(); });
+    {
+        // CHIUDI e Alt+F4: prima si guarda dov'e' la finestra (da mostrata), per ricordarlo
+        let (debole, p) = (ui.as_weak(), posto.clone());
+        stato.on_chiudi(move || {
+            if let Some(ui) = debole.upgrade() {
+                segui_posto(&ui, &p);
+            }
+            let _ = slint::quit_event_loop();
+        });
+        let (debole, p) = (ui.as_weak(), posto.clone());
+        ui.window().on_close_requested(move || {
+            if let Some(ui) = debole.upgrade() {
+                segui_posto(&ui, &p);
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
     if let Some(v) = dopo("--vista") {
         stato.set_vista(v.into());
     }
@@ -159,31 +227,65 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // una volta al secondo: i file di stato (THE COMMAND 2.14), il tempo della verifica e da quanto si aspetta tcv
+    // una volta al secondo: i file di stato (THE COMMAND 2.14), il tempo della verifica e da quanto si aspetta tcv;
+    // e (finestra vera) il posto da ricordare e la misura minima dello schermo su cui sta adesso
     let debole = ui.as_weak();
     let battito = slint::Timer::default();
+    let (p, vera) = (posto.clone(), foto.is_none());
     battito.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
         if let Some(ui) = debole.upgrade() {
             viste::guarda(&ui);
             viste::tempo(&ui);
             viste::tastiera(&ui);
+            if vera {
+                segui_posto(&ui, &p);
+                if let Some(minimo) = p.get().and_then(|x| schermo::minimo_per(&x.rett, &schermo::schermi())) {
+                    if (ui.get_minimo_largo(), ui.get_minimo_alto()) != minimo {
+                        ui.set_minimo_largo(minimo.0);
+                        ui.set_minimo_alto(minimo.1);
+                    }
+                }
+            }
         }
     });
 
     // PROVE: `--foto file.png` disegna la finestra in un file ed esce, senza mostrarla.
     //   --vista <nome>      la sezione aperta (controlla, problemi, prompt, correzioni, impostazioni)
     //   --progetto <nome>   il progetto scelto
-    //   --misura 1600x1000  la misura della finestra
+    //   --misura 1600x1000  la misura della finestra (in pixel; ed e' anche lo schermo: la misura minima ci sta)
+    //   --schermo 1920x1032 uno schermo finto con quell'area di lavoro (in pixel, alla scala di SLINT_SCALE_FACTOR):
+    //                       la finestra si apre come la prima volta su quello schermo (misura e minimo di src/schermo.rs)
     //   --attesa 1500       millisecondi minimi prima della foto (poi si aspetta che i comandi finiscano)
     //   --aggiungi <percorso>  il dialogo «Aggiungi una cartella» con quel percorso, AGGIUNGI gia' premuto
-    if let Some(file) = dopo("--foto") {
-        let misura = dopo("--misura").and_then(|m| { let (w, h) = m.split_once('x')?; Some((w.parse().ok()?, h.parse().ok()?)) }).unwrap_or((1600, 1000));
+    if let Some(file) = foto {
+        let scala = schermo::scala_forzata().unwrap_or(1.0);
+        let finto = dopo("--schermo").as_deref().and_then(misura_di);
+        let (largo, alto) = finto.or_else(|| dopo("--misura").as_deref().and_then(misura_di)).unwrap_or((1600, 1000));
+        let s = schermo::Schermo { lavoro: schermo::Rett::new(0, 0, largo as i32, alto as i32), scala, principale: true };
+        let misura = match (finto, schermo::apertura(None, &[s])) {
+            (Some(_), Some(a)) => (a.posto.rett.largo as u32, a.posto.rett.alto as u32),
+            _ => (largo, alto),
+        };
+        let minimo = schermo::minimo(&s);
+        ui.set_minimo_largo(minimo.0);
+        ui.set_minimo_alto(minimo.1);
         let attesa = dopo("--attesa").and_then(|a| a.parse().ok()).unwrap_or(1500);
         foto::scatta(&ui, &file, misura, Duration::from_millis(attesa));
         slint::run_event_loop()?;
         return Ok(());
     }
-    ui.run()?;
-    // i tcv ancora accesi si chiudono con la finestra (Job Object, tcv.rs): anche se qui non si arrivasse
+    // la barra del titolo per Windows: doppio clic, Snap, i layout di Windows 11 sul tasto □ (src/barra.rs)
+    let _barra = barra::collega(&ui);
+    ui.show()?;
+    slint::run_event_loop()?;
+    segui_posto(&ui, &posto);
+    ui.hide()?;
+    // MISURA E POSIZIONE PER LA PROSSIMA VOLTA, se sono cambiate: a finestra gia' nascosta (preferences.change
+    // impiega un attimo); i tcv ancora accesi si chiudono con la finestra (Job Object, tcv.rs)
+    if let Some(p) = posto.get() {
+        if Some(p) != ricordato {
+            let _ = viste::ricorda_posto(&p);
+        }
+    }
     Ok(())
 }

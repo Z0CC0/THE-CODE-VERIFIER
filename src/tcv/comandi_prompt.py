@@ -8,6 +8,7 @@ versione 8 per i nomi nuovi."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from tcv.comandi import CommandError, _json, definisci, testo_lista
@@ -119,10 +120,65 @@ def esperta() -> bool:
     return lingua.leggi_preferenze()[0].get("expert") is True
 
 
+FINESTRA_INTERI = ("x", "y", "width", "height")
+FINESTRA_CHIAVI = (*FINESTRA_INTERI, "maximized")
+# pixel dello schermo: abbastanza per molti schermi affiancati, e una finestra non piu' piccola di cosi'
+FINESTRA_LIMITE = 100_000
+FINESTRA_MINIMA = 100
+
+
+def _finestra_valida(v) -> str | None:
+    """Il motivo per cui `window` non va bene (None se va bene): un oggetto con x, y, width, height interi in pixel
+    dello schermo (width e height almeno 100) e maximized vero o falso."""
+    if not isinstance(v, dict):
+        return "not an object"
+    altre = sorted(set(v) - set(FINESTRA_CHIAVI))
+    if altre:
+        return f"unknown keys {', '.join(altre)}"
+    mancanti = [k for k in FINESTRA_INTERI if k not in v]
+    if mancanti:
+        return f"missing {', '.join(mancanti)}"
+    for k in FINESTRA_INTERI:
+        n = v[k]
+        if isinstance(n, bool) or not isinstance(n, int) or abs(n) > FINESTRA_LIMITE:
+            return f"{k} is {json.dumps(n)}"
+        if k in ("width", "height") and n < FINESTRA_MINIMA:
+            return f"{k} is {n}"
+    if "maximized" in v and not isinstance(v["maximized"], bool):
+        return f"maximized is {json.dumps(v['maximized'])}"
+    return None
+
+
+def _finestra_da_terminale(v):
+    """Dal terminale (`window.x=160 window.maximized=false`) i valori arrivano come testo: i numeri interi e i
+    vero/falso tornano numeri e booleani; dal JSON restano come sono."""
+    from tcv.comandi import _BOOL
+    if not isinstance(v, dict):
+        return v
+    out = {}
+    for k, x in v.items():
+        if isinstance(x, str) and k in FINESTRA_INTERI and re.fullmatch(r"[+-]?[0-9]{1,7}", x.strip()):
+            x = int(x)
+        elif isinstance(x, str) and k == "maximized" and x.strip().lower() in _BOOL:
+            x = _BOOL[x.strip().lower()]
+        out[k] = x
+    return out
+
+
+def finestra() -> dict | None:
+    """La misura e la posizione della finestra ricordate (preferences.json, chiave window), o None."""
+    from tcv import lingua
+    v = lingua.leggi_preferenze()[0].get("window")
+    if _finestra_valida(v) is not None:
+        return None
+    return {**{k: v[k] for k in FINESTRA_INTERI}, "maximized": v.get("maximized") is True}
+
+
 def _riassunto_preferenze() -> dict:
     from tcv import lingua
     return {"language": lingua.preferenza(), "in_use": lingua.lingua(), "source": lingua.fonte(),
-            "system": lingua.lingua_di_sistema(), "expert": esperta(), "file": str(lingua.file_preferenze())}
+            "system": lingua.lingua_di_sistema(), "expert": esperta(), "window": finestra(),
+            "file": str(lingua.file_preferenze())}
 
 
 # Da dove viene la lingua in uso, a parole (in data.source resta il nome fisso inglese).
@@ -142,13 +198,25 @@ def _preferenze_leggi(ctx, p):
 
 def _preferenze_cambia(ctx, p):
     from tcv import lingua
-    if "language" not in p and "expert" not in p:
-        raise CommandError("preferences.change: given nothing to change, accepted: language, expert", "language")
+    if not any(k in p for k in ("language", "expert", "window")):
+        raise CommandError("preferences.change: given nothing to change, accepted: language, expert, window",
+                           "language")
+    if "window" in p:
+        p = {**p, "window": _finestra_da_terminale(p["window"])}
+        motivo = _finestra_valida(p["window"])
+        if motivo is not None:
+            raise CommandError(f"preferences.change: window: given {json.dumps(p['window'])} ({motivo}), accepted: "
+                               "an object with x, y, width, height (integers, pixels of the screen; width and "
+                               f"height at least {FINESTRA_MINIMA}) and maximized (true or false), e.g. "
+                               '{"x": 160, "y": 31, "width": 1600, "height": 970, "maximized": false}', "window")
     attuali, piu_nuovo = lingua.leggi_preferenze()
     if piu_nuovo:
         raise CommandError(f"preferences.change: {lingua.file_preferenze()} was written by a newer version of tcv; "
                             "update tcv to change it")
-    cambiate = {k: p[k] for k in ("language", "expert") if k in p}
+    cambiate = {k: p[k] for k in ("language", "expert", "window") if k in p}
+    if "window" in cambiate:
+        cambiate["window"] = {**{k: cambiate["window"][k] for k in FINESTRA_INTERI},
+                              "maximized": cambiate["window"].get("maximized") is True}
     nuove = {**attuali, "schema": lingua.SCHEMA_PREFERENZE, **cambiate}
 
     def scrivi(_c):
@@ -160,7 +228,13 @@ def _preferenze_cambia(ctx, p):
         return [path]
 
     ctx.file_nuovi.append(scrivi)
-    scritte = " ".join(f"{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in cambiate.items())
+
+    def valore(v) -> str:
+        if isinstance(v, bool):
+            return str(v).lower()
+        return json.dumps(v, separators=(",", ":")) if isinstance(v, dict) else str(v)
+
+    scritte = " ".join(f"{k}={valore(v)}" for k, v in cambiate.items())
     return {"text": tr("cambiate preferenze {valori}", valori=scritte),
             "data": {**cambiate, "file": str(lingua.file_preferenze())}}
 
@@ -239,7 +313,11 @@ def _registra() -> None:
                                    "help": N_("it, en o auto (la lingua del sistema)")},
                       "expert": {"type": "boolean",
                                  "help": N_("la vista esperta della finestra: colonne, filtri, verdetti, tabella dei "
-                                            "progetti e scelte del progetto in piu'")}},
+                                            "progetti e scelte del progetto in piu'")},
+                      "window": {"type": "object",
+                                 "help": N_("misura e posizione della finestra per la prossima apertura: x, y, width, "
+                                            "height (interi, pixel dello schermo) e maximized; la scrive la finestra "
+                                            "quando si chiude, preferences.read la rilegge (null se non c'e')")}},
               example={"language": "auto"}, run=_preferenze_cambia,
               notes=N_("Vale per tutti i progetti di questo utente; per la lingua --lang, TCV_LANG e [generale] "
                        "lingua del .tcv.toml contano di piu'."))

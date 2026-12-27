@@ -36,9 +36,11 @@ pub const BUTTONS: &[(&str, Option<&str>, Option<&str>)] = &[
     ("elenco_prompt", Some("prompt.list"), None),
     ("prepara_prompt", Some("prompt.build"), None),
     ("copia_prompt", None, Some("a person is needed")),
-    // le impostazioni (la lingua e la vista esperta sono lo stesso comando, con un parametro diverso)
+    // le impostazioni (la lingua e la vista esperta sono lo stesso comando, con un parametro diverso); alla chiusura,
+    // ancora lui ricorda misura, posizione e «ingrandita» della finestra (src/schermo.rs)
     ("cambia_lingua", Some("preferences.change"), None),
     ("cambia_esperta", Some("preferences.change"), None),
+    ("ricorda_finestra", Some("preferences.change"), None),
     ("leggi_impostazioni", Some("settings.read"), None),
     ("cambia_impostazione", Some("settings.change"), None),
     ("installa_hook", Some("settings.install_hook"), None),

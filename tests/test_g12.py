@@ -67,7 +67,8 @@ def test_ogni_bottone_lancia_un_comando_del_registro():
     # il prompt per Claude, la spiegazione a parole, i report PDF e TXT, il riepilogo, la lingua e la vista esperta
     assert {"prompt.list", "prompt.build", "findings.explain", "report.read", "report.write",
             "projects.dashboard", "preferences.read", "preferences.change"} <= comandi
-    assert {n for n, c, _ in bottoni if c == "preferences.change"} == {"cambia_lingua", "cambia_esperta"}
+    assert {n for n, c, _ in bottoni if c == "preferences.change"} == {"cambia_lingua", "cambia_esperta",
+                                                                        "ricorda_finestra"}
     # aprire un documento e copiare negli appunti sono per una persona
     persona = {n for n, c, _ in bottoni if c is None}
     assert {"apri_documento", "apri_riepilogo", "copia_prompt", "copia_comando"} <= persona

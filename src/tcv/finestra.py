@@ -9,6 +9,7 @@ Aprire la finestra non e' un comando del registro: e' per una persona (vedi NOT_
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -53,6 +54,11 @@ def ambiente() -> dict[str, str]:
     if fonte() == "option":
         env["TCV_LANG"] = lingua()
     env["TCV_FINESTRA_LINGUA"] = lingua()
+    # Misura e posizione dell'ultima volta (preferenze, chiave window; vuota se non c'e'): la finestra si apre
+    # subito li', senza leggere le preferenze da sola (finestra/src/schermo.rs le riporta dentro lo schermo).
+    from tcv.comandi_prompt import finestra
+    posto = finestra()
+    env["TCV_FINESTRA_GEOMETRIA"] = json.dumps(posto, separators=(",", ":")) if posto else ""
     return env
 
 

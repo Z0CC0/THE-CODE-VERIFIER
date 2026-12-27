@@ -53,7 +53,7 @@ def test_preferences_change_scrive_e_vale_subito(tmp_path):
     assert lingua.preferenza() == "en"
     r = esegui(carica(tmp_path), "preferences.read", {})
     assert r["data"] == {"language": "en", "in_use": "en", "source": "preference", "system": "it",
-                         "expert": False, "file": str(file)}
+                         "expert": False, "window": None, "file": str(file)}
     assert r["text"].startswith("chosen language: en; in use: en (from the saved preference)")
     assert r["text"].endswith("; expert view: no")
 
@@ -101,8 +101,68 @@ def test_auto_torna_al_sistema(tmp_path):
 def test_valori_sbagliati_e_niente_da_cambiare(tmp_path):
     with pytest.raises(ErroreComando, match=r'^preferences.change: language: given "fr", accepted: auto, it, en$'):
         esegui(carica(tmp_path), "preferences.change", {"language": "fr"})
-    with pytest.raises(ErroreComando, match=r"^preferences.change: given nothing to change, accepted: language, expert$"):
+    with pytest.raises(ErroreComando,
+                       match=r"^preferences.change: given nothing to change, accepted: language, expert, window$"):
         esegui(carica(tmp_path), "preferences.change", {})
+
+
+def test_misura_della_finestra(tmp_path):
+    """La finestra ricorda misura, posizione e «ingrandita» (finestra/src/schermo.rs): preferences.change window=...
+    alla chiusura, preferences.read (e `tcv finestra`, in TCV_FINESTRA_GEOMETRIA) alla prossima apertura."""
+    assert esegui(carica(tmp_path), "preferences.read", {})["data"]["window"] is None
+    posto = {"x": -1500, "y": 31, "width": 1600, "height": 970, "maximized": True}
+    ctx = carica(tmp_path)
+    r = esegui(ctx, "preferences.change", {"window": posto})
+    commit(ctx)
+    assert r["text"] == 'cambiate preferenze window={"x":-1500,"y":31,"width":1600,"height":970,"maximized":true}'
+    assert r["data"]["window"] == posto
+    assert json.loads(lingua.file_preferenze().read_text(encoding="utf-8")) == {"schema": 1, "window": posto}
+    assert esegui(carica(tmp_path), "preferences.read", {})["data"]["window"] == posto
+    # senza maximized vale false; la lingua cambiata dopo non tocca la finestra
+    ctx = carica(tmp_path)
+    esegui(ctx, "preferences.change", {"window": {"x": 0, "y": 0, "width": 1180, "height": 680}})
+    commit(ctx)
+    _cambia(tmp_path, "it")
+    letto = esegui(carica(tmp_path), "preferences.read", {})["data"]["window"]
+    assert letto == {"x": 0, "y": 0, "width": 1180, "height": 680, "maximized": False}
+    from tcv import finestra
+    assert json.loads(finestra.ambiente()["TCV_FINESTRA_GEOMETRIA"]) == letto
+
+
+def test_misura_della_finestra_dal_terminale(tmp_path):
+    """Da terminale con nome.chiave=valore: i numeri e il vero/falso arrivano come testo e tornano numeri."""
+    ctx = carica(tmp_path)
+    esegui(ctx, "preferences.change", {"window": {"x": "160", "y": "-20", "width": "1600", "height": "970",
+                                                  "maximized": "false"}}, da_terminale=True)
+    commit(ctx)
+    assert esegui(carica(tmp_path), "preferences.read", {})["data"]["window"] == {
+        "x": 160, "y": -20, "width": 1600, "height": 970, "maximized": False}
+
+
+@pytest.mark.parametrize("finestra, motivo", [
+    ("1600x970", "not an object"),
+    ({"x": 1, "y": 2, "width": 1600}, "missing height"),
+    ({"x": 1, "y": 2, "width": 1600, "height": 970, "colore": "rosso"}, "unknown keys colore"),
+    ({"x": 1.5, "y": 2, "width": 1600, "height": 970}, "x is 1.5"),
+    ({"x": 1, "y": 2, "width": 40, "height": 970}, "width is 40"),
+    ({"x": 1, "y": 2, "width": 1600, "height": 970, "maximized": "forse"}, 'maximized is "forse"'),
+])
+def test_misura_della_finestra_sbagliata(tmp_path, finestra, motivo):
+    import re
+    atteso = (r"^preferences.change: window: given .* \(" + re.escape(motivo)
+              + r"\), accepted: an object with x, y, width, height")
+    if not isinstance(finestra, dict):  # il controllo comune dei tipi (regola 10) viene prima
+        atteso = r'^preferences.change: window: given "1600x970", accepted: object$'
+    with pytest.raises(ErroreComando, match=atteso):
+        esegui(carica(tmp_path), "preferences.change", {"window": finestra})
+    assert not lingua.file_preferenze().exists()  # niente scritto
+    # una finestra rovinata a mano nel file non si legge (null), e il resto delle preferenze vale
+    file = lingua.file_preferenze()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"schema": 1, "expert": True, "window": finestra}), encoding="utf-8")
+    lingua.azzera()
+    letto = esegui(carica(tmp_path), "preferences.read", {})["data"]
+    assert letto["window"] is None and letto["expert"] is True
 
 
 def test_file_di_una_versione_piu_nuova(tmp_path):

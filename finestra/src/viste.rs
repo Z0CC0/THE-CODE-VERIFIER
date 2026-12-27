@@ -1587,12 +1587,28 @@ pub fn togli_progetto(ui: &Principale) {
 
 // ---------------------------------------------------------------- la lingua
 
-/// La lingua in uso secondo la preferenza salvata (`preferences.read`, campo in_use): per partire gia'
-/// nella lingua giusta. None se tcv non risponde.
-pub fn lingua_salvata() -> Option<String> {
+/// Le preferenze salvate (`preferences.read`), lette prima di mostrare la finestra: per partire gia' nella lingua
+/// giusta e con la misura e la posizione dell'ultima volta. None se tcv non risponde.
+pub fn preferenze_di_partenza() -> Option<Value> {
     let r = tcv::leggi(&[(comando("leggi_preferenze"), json!({}))], Some(&cartella_progetti())).ok()?;
-    let in_uso = r.first().and_then(|x| x.get("data")).map(|d| testo_di(d, "in_use"))?;
+    r.into_iter().next().and_then(|x| x.get("data").cloned())
+}
+
+/// La lingua in uso nelle preferenze lette (campo in_use).
+pub fn lingua_di(pref: &Value) -> Option<String> {
+    let in_uso = testo_di(pref, "in_use");
     (!in_uso.is_empty()).then_some(in_uso)
+}
+
+/// La finestra ricordata nelle preferenze lette (campo window: x, y, width, height, maximized), se c'e'.
+pub fn posto_di(pref: &Value) -> Option<crate::schermo::Posto> {
+    pref.get("window").and_then(crate::schermo::Posto::da_json)
+}
+
+/// Ricorda misura, posizione e «ingrandita» della finestra per la prossima volta: `preferences.change window=...`
+/// (alla chiusura, solo se sono cambiate).
+pub fn ricorda_posto(p: &crate::schermo::Posto) -> Result<Value, tcv::Errore> {
+    tcv::esegui(comando("ricorda_finestra"), json!({"window": p.in_json()}), Some(&cartella_progetti()))
 }
 
 /// Le preferenze lette (`preferences.read`): la scelta mostrata nelle Impostazioni e, se TCV_LANG non la

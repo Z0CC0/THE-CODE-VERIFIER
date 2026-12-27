@@ -148,6 +148,8 @@ _GIA_INGLESI = {  # i nomi che erano gia' inglesi prima della 1.1.6 (gli altri v
     "none", "nothing", "ok", "preferences", "proceed", "prompt", "pyright", "quality", "recheck", "release",
     "remove_claude_hook", "report", "results", "review", "runner", "schema", "scope", "secret", "simplify", "start",
     "state", "supply-chain", "timeout", "token", "uncertain", "user", "write", "xhigh"}
+# i nomi nati gia' in inglese dopo la 1.1.6 (senza un nome italiano di prima, quindi non in nomi.py)
+_GIA_INGLESI |= {"window"}  # preferences.change window=... (la misura della finestra, finestra/src/schermo.rs)
 
 
 def _inglesi() -> set:

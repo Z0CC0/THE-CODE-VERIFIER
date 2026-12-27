@@ -7,7 +7,7 @@ import { Tema } from "tema.slint";
 import { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { SegnoFinestra } from "icone.slint";
-import { Bottone } from "comuni.slint";
+import { Bottone, Barra } from "comuni.slint";
 import { VistaControlla, SopraControlla } from "viste/controlla.slint";
 import { VistaProblemi, SopraProblemi } from "viste/problemi.slint";
 import { VistaCorrezioni, SopraCorrezioni } from "viste/correzioni.slint";
@@ -16,17 +16,21 @@ import { VistaPrompt } from "viste/prompt.slint";
 
 export { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua, Tema }
 
-/// Uno dei tre tasti in alto a destra: 46 per 32 punti, il segno bianco di 10 al centro.
+/// Uno dei tre tasti in alto a destra: 46 per 32 punti, il segno bianco di 10 al centro. Le misure (46 e 32) le usa
+/// anche src/barra.rs per dire a Windows dove sono la barra del titolo e il tasto □.
 component TastoFinestra inherits Rectangle {
     in property <string> segno;
     in property <bool> rosso;
+    // il mouse sopra e il tasto premuto quando li vede Windows e non la finestra (il tasto □, src/barra.rs)
+    in property <bool> sopra-fuori;
+    in property <bool> premuto-fuori;
     callback premuto();
     width: 46px;
     height: 32px;
     Rectangle {
         x: 1px;
         width: parent.width - 1px;
-        background: tocco.pressed ? (root.rosso ? #8a0a15 : #434343) : tocco.has-hover ? (root.rosso ? #e81123 : #222222) : transparent;
+        background: tocco.pressed || root.premuto-fuori ? (root.rosso ? #8a0a15 : #434343) : tocco.has-hover || root.sopra-fuori ? (root.rosso ? #e81123 : #222222) : transparent;
     }
     SegnoFinestra { quale: root.segno; }
     tocco := TouchArea {
@@ -64,6 +68,15 @@ component Messaggio inherits Rectangle {
     }
     // la rotella passa allo scorrimento qui sotto; un clic toglie il messaggio
     TouchArea { clicked => { Stato.togli-messaggio(); } }
+    // sopra il clic che toglie: la barra si trascina senza togliere il messaggio
+    Barra {
+        x: root.width - self.width - 2px;
+        y: 4px;
+        height: root.height - 8px;
+        visibile: scorre.height;
+        contenuto: scorre.content-height;
+        posizione <=> scorre.content-y;
+    }
 }
 
 /// LA FINESTRA ASPETTA TCV da qualche secondo: lo dice, e si puo' smettere di aspettare (il comando si ferma e lo
@@ -119,10 +132,17 @@ export component Principale inherits Window {
     background: Tema.nero;
     no-frame: true;
     resize-border-width: 5px;
-    min-width: 1180px;
-    min-height: 680px;
+    // LA MISURA MINIMA: 1180x680, o meno se l'area di lavoro dello schermo e' piu' piccola (175-200% su uno schermo
+    // 1080p): la sceglie il Rust (src/schermo.rs), cosi' la finestra ci sta sempre, tasti compresi
+    in property <length> minimo-largo: 1180px;
+    in property <length> minimo-alto: 680px;
+    min-width: self.minimo-largo;
+    min-height: self.minimo-alto;
     preferred-width: 1600px;
     preferred-height: 1000px;
+    // il tasto □ quando lo gestisce Windows (Snap Layouts, src/barra.rs): il mouse sopra e il tasto premuto
+    in property <bool> allarga-sopra;
+    in property <bool> allarga-premuto;
     default-font-family: Tema.carattere;
     default-font-size: 14px;
     default-font-weight: 500;
@@ -153,14 +173,24 @@ export component Principale inherits Window {
         }
 
         VerticalLayout {
-            // LA STRISCIA DEL TITOLO: nera come il resto, trascina la finestra
-            Rectangle {
+            // LA STRISCIA DEL TITOLO: nera come il resto, trascina la finestra; il doppio clic la ingrandisce o la
+            // ripristina. Su Windows la striscia e il tasto □ sono la barra del titolo di Windows (src/barra.rs):
+            // trascinare, il doppio clic, lo Snap e i layout di Windows 11 li fa Windows stesso; questi qui sotto
+            // valgono dove Windows non li fa.
+            striscia := Rectangle {
                 height: 32px;
-                WindowMoveArea { }
+                WindowMoveArea {
+                    TouchArea { double-clicked => { root.maximized = !root.maximized; } }
+                }
                 HorizontalLayout {
                     alignment: end;
                     TastoFinestra { segno: "riduci"; premuto => { root.minimized = true; } }
-                    TastoFinestra { segno: root.maximized ? "ripristina" : "allarga"; premuto => { root.maximized = !root.maximized; } }
+                    allarga := TastoFinestra {
+                        segno: root.maximized ? "ripristina" : "allarga";
+                        sopra-fuori: root.allarga-sopra;
+                        premuto-fuori: root.allarga-premuto;
+                        premuto => { root.maximized = !root.maximized; }
+                    }
                     TastoFinestra { segno: "chiudi"; rosso: true; premuto => { Stato.chiudi(); } }
                 }
             }

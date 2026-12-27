@@ -10,6 +10,19 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.1.8] - 2026-12-27
+
+### In breve
+
+GitHub di nuovo in ordine: la CI torna verde su Linux e Windows, l'azione di GitHub con gli strumenti scaricati funziona, l'immagine Docker ha tutti gli strumenti e si pubblica, le release ci sono tutte.
+
+- **Release**: su GitHub mancavano le release dalla 0.6.7 alla 1.1.7 (38), rimaste indietro mentre la CI era spenta; ora ci sono tutte, con il testo preso dal CHANGELOG.
+- **Azione di GitHub**: con `setup` (gli strumenti scaricati da TCV) l'azione si fermava prima di partire: la chiave della cache usava `hashFiles` fuori dal repository e conteneva virgole. Ora la chiave e' un'impronta del catalogo e della lista degli strumenti; il commento sulla pull request e il SARIF guardano i file del report senza `hashFiles`.
+- **Immagine Docker**: mancavano 10 strumenti aggiunti dopo la 0.6.5 (actionlint, squawk, lychee, trufflehog, kube-linter, PSScriptAnalyzer con PowerShell, tsc, jscpd, pyright, flow-js) e la 1.1.7 non era stata pubblicata; ora ci sono tutti. trivy-immagini resta fuori dal controllo: legge le immagini da Docker, che dentro l'immagine non gira.
+- **Linux**: TCV non si ferma piu' quando Python non sa calcolare la cartella degli script dell'utente (senza HOME, per esempio dentro un hook di git). I collaudi non dipendono piu' dal sistema: percorsi con la barra giusta, dimensioni dei file uguali, impronte calcolate sui percorsi con la barra di Linux, la forma dei nodi di Python uguale dalla 3.11 alla 3.13, l'ordine dei thread ignorato dove non conta.
+- **Workflow**: le azioni `cache` e `upload-artifact` alle versioni su Node 24 (GitHub sta togliendo Node 20).
+- **Versione**: pubblicata dopo i collaudi completi sul PC (1736 verdi) e la CI di GitHub verde su Linux (Python 3.11 e 3.13) e Windows.
+
 ## [1.1.7] - 2026-12-26
 
 ### In breve

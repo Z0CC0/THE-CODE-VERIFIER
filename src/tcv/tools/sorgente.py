@@ -2,15 +2,20 @@
 
 JavaScript/TypeScript: i commenti tolti lasciando righe e colonne al loro posto (i testi tra
 virgolette restano: servono indirizzi, nomi di algoritmi, chiavi), gli argomenti di una chiamata
-con le parentesi bilanciate. Python: il nome completo di una chiamata con gli alias degli import,
-il valore scritto nel codice dietro un nome.
+con le parentesi bilanciate, le funzioni di un file con il loro nome e dove comincia e finisce il corpo
+(CodiceJs). Python: il nome completo di una chiamata con gli alias degli import, il valore scritto nel
+codice dietro un nome.
 """
 
 from __future__ import annotations
 
 import ast
 import re
+from bisect import bisect_right
 from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import cached_property
+from itertools import islice
 from pathlib import Path
 
 from tcv.letture import albero_python, leggi_testo
@@ -160,6 +165,206 @@ def costanti_js(codice: str) -> dict[str, str]:
         if v and "${" not in v.group(2):
             out[m.group(1)] = v.group(2)
     return out
+
+
+
+def parole(nome: str) -> list[str]:
+    """Le parole di un nome, minuscole: canEditPost e can_edit_post -> can, edit, post."""
+    return [p for p in re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", nome).lower().split("_") if p]
+
+
+# una condizione che parla di sviluppo o di produzione: cio' che ci sta dentro non gira sempre
+SVILUPPO = re.compile(r"(?i)NODE_ENV|\bis_?dev\w*|\bdev(?:elopment)?\b|\bdebug\b|\bis_?prod\w*|\bproduction\b|FLASK_ENV"
+                      r"|APP_ENV|\bENV\b|sviluppo")
+
+
+# ------------------------------------------------------------------ la forma di un file JavaScript
+# Per sapere «che cosa c'e' dentro questa funzione» bastano le parentesi: si coprono i testi e le espressioni regolari
+# (che possono contenere parentesi spaiate) e si appaiano le altre.
+_GRAFFE = re.compile(r"[()\[\]{}]")
+_FUNCTION = re.compile(r"\bfunction\b\s*\*?\s*([A-Za-z_$][\w$]*)?\s*(?:<[^<>()]*>\s*)?\(")
+_FRECCIA = re.compile(r"=>")
+_METODO = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(")
+_NON_METODI = {"if", "for", "while", "switch", "catch", "function", "with", "return", "await", "typeof", "super", "new"}
+_NOME_PRIMA = re.compile(r"(?<![\w$])([A-Za-z_$][\w$]*)['\"]?\s*(?::[^=;{}()]{1,80})?\s*[=:]\s*(?:await\s+)?(?:[A-Za-z_$][\w$.]*\s*\(\s*)?"
+                         r"(?:async\s*)?$")
+_TIPO_RITORNO = re.compile(r"\s*(?::\s*[^{};=]{1,120}?)?\s*\{")
+
+
+@dataclass
+class FunzioneJs:
+    nome: str            # "" se non ne ha uno
+    parametri: str       # il testo tra le parentesi
+    inizio: int          # dove comincia (function, il primo parametro)
+    da: int              # il corpo: codice[da:a], con le graffe se ci sono
+    a: int
+
+
+def js_maschera(codice: str) -> str:
+    """Stessa lunghezza di `codice` (gia' senza commenti), con l'interno dei testi e delle espressioni regolari
+    sostituito da spazi: le parentesi che restano sono quelle del programma."""
+    out = list(codice)
+    i, n = 0, len(codice)
+    while i < n:
+        m = _INTERESSANTE.search(codice, i)
+        if not m:
+            break
+        i = m.start()
+        if codice[i] == "/":
+            fine = _fine_regex(codice, i) if _apre_regex(codice, i) else i + 1
+        else:
+            fine = _fine_stringa(codice, i)
+        for k in range(i + 1, fine - 1):
+            if out[k] != "\n":
+                out[k] = " "
+        i = max(fine, i + 1)
+    return "".join(out)
+
+
+@dataclass
+class CodiceJs:
+    """Un file JavaScript/TypeScript letto una volta: il codice senza commenti, le parentesi appaiate, le funzioni."""
+    codice: str
+    maschera: str = ""
+    coppie: dict[int, int] = field(default_factory=dict)     # parentesi aperta -> chiusa
+    aperte: dict[int, int] = field(default_factory=dict)     # parentesi chiusa -> aperta
+
+    def __post_init__(self) -> None:
+        self.maschera = js_maschera(self.codice)
+        pila: list[int] = []
+        for m in _GRAFFE.finditer(self.maschera):
+            if m.group() in "([{":
+                pila.append(m.start())
+            elif pila:
+                aperta = pila.pop()
+                self.coppie[aperta] = m.start()
+                self.aperte[m.start()] = aperta
+
+    @cached_property
+    def funzioni(self) -> list[FunzioneJs]:
+        """Tutte le funzioni del file, in ordine di posizione. Si cercano solo se servono: e' la parte che costa."""
+        return sorted(self._function() + self._frecce() + self._metodi(), key=lambda f: (f.inizio, -f.a))
+
+    @cached_property
+    def _inizi(self) -> list[int]:
+        return [f.inizio for f in self.funzioni]
+
+    def fine(self, aperta: int) -> int:
+        """La posizione dopo la parentesi che chiude quella in `aperta` (la fine del file se manca)."""
+        return self.coppie.get(aperta, len(self.codice) - 1) + 1
+
+    def corpo(self, f: FunzioneJs) -> str:
+        return self.codice[f.da:f.a]
+
+    def attorno(self, pos: int) -> list[FunzioneJs]:
+        """Le funzioni che contengono la posizione, dalla piu' interna."""
+        dentro = [f for f in islice(self.funzioni, bisect_right(self._inizi, pos)) if f.a > pos]
+        return sorted(dentro, key=lambda f: f.a - f.inizio)
+
+    def per_nome(self) -> dict[str, FunzioneJs]:
+        return {f.nome: f for f in reversed(self.funzioni) if f.nome}
+
+    def solo_sviluppo(self, pos: int) -> bool:
+        """La posizione sta in un blocco `if (...)` che parla di sviluppo, o sulla stessa riga dopo una condizione cosi'."""
+        inizio = self.codice.rfind("\n", 0, pos) + 1
+        if re.search(r"\bif\s*\(|&&|\?(?![?.])", self.maschera[inizio:pos]) and SVILUPPO.search(self.codice[inizio:pos]):
+            return True
+        for aperta, chiusa in self.coppie.items():
+            if not (aperta < pos < chiusa and self.codice[aperta] == "{"):
+                continue
+            da = max(0, aperta - 200)
+            prima = self.maschera[da:aperta].rstrip()
+            tonda = self.aperte.get(da + len(prima) - 1) if prima.endswith(")") else None
+            if tonda is not None and self.maschera[max(0, tonda - 10):tonda].rstrip().endswith("if") \
+                    and SVILUPPO.search(self.codice[tonda:aperta]):
+                return True
+        return False
+
+    def _nome_prima(self, pos: int) -> str:
+        prima = self.maschera[max(0, pos - 160):pos].rstrip()
+        if not prima.removesuffix("async").rstrip().endswith(("=", ":", "(")):
+            return ""
+        m = _NOME_PRIMA.search(prima)
+        return m.group(1) if m else ""
+
+    def _con_corpo(self, nome: str, inizio: int, aperta: int) -> FunzioneJs | None:
+        """La funzione con i parametri nella parentesi `aperta` e il corpo tra graffe subito dopo."""
+        chiusa = self.coppie.get(aperta)
+        if chiusa is None:
+            return None
+        m = _TIPO_RITORNO.match(self.maschera, chiusa + 1)
+        if not m:
+            return None
+        graffa = m.end() - 1
+        return FunzioneJs(nome, self.codice[aperta + 1:chiusa], inizio, graffa, self.fine(graffa))
+
+    def _function(self) -> list[FunzioneJs]:
+        out = []
+        for m in _FUNCTION.finditer(self.maschera):
+            f = self._con_corpo(m.group(1) or self._nome_prima(m.start()), m.start(), m.end() - 1)
+            if f:
+                out.append(f)
+        return out
+
+    def _metodi(self) -> list[FunzioneJs]:
+        out = []
+        for m in _METODO.finditer(self.maschera):
+            prima = self.maschera[max(0, m.start() - 20):m.start()].rstrip()
+            if m.group(1) in _NON_METODI or prima.endswith("function"):
+                continue
+            f = self._con_corpo(m.group(1), m.start(), m.end() - 1)
+            if f:
+                out.append(f)
+        return out
+
+    def _parametri_freccia(self, pos: int) -> tuple[int, str] | None:
+        """(dove cominciano, testo) dei parametri della freccia in `pos`: (a, b) => oppure a =>."""
+        k = pos - 1
+        while k >= 0 and self.maschera[k].isspace():
+            k -= 1
+        if k < 0:
+            return None
+        if self.maschera[k] != ")":
+            tipo = re.search(r"\)\s*:\s*[^;{}()=]{1,120}$", self.maschera[max(0, k - 130):k + 1])  # (a): Tipo =>
+            if tipo is None:
+                m = re.search(r"[A-Za-z_$][\w$]*$", self.maschera[max(0, k - 60):k + 1])
+                return (k + 1 - len(m.group()), m.group()) if m else None
+            k = max(0, k - 130) + tipo.start()
+        aperta = self.aperte.get(k)
+        return None if aperta is None else (aperta, self.codice[aperta + 1:k])
+
+    def _frecce(self) -> list[FunzioneJs]:
+        out = []
+        for m in _FRECCIA.finditer(self.maschera):
+            par = self._parametri_freccia(m.start())
+            if par is None:
+                continue
+            da = m.end()
+            while da < len(self.maschera) and self.maschera[da].isspace():
+                da += 1
+            if da < len(self.maschera) and self.maschera[da] == "{":
+                fine = self.fine(da)
+            else:
+                fine = self.fine_espressione(da)
+            out.append(FunzioneJs(self._nome_prima(par[0]), par[1], par[0], da, fine))
+        return out
+
+    def fine_espressione(self, da: int) -> int:
+        """Dove finisce l'espressione che comincia in `da`: una virgola, un punto e virgola o una parentesi che chiude
+        fuori da ogni parentesi, o un a capo dopo cui comincia un'altra istruzione."""
+        i, n = da, len(self.maschera)
+        while i < n:
+            c = self.maschera[i]
+            if c in "([{":
+                i = self.fine(i)
+                continue
+            if c in ",;)]}":
+                return i
+            if c == "\n" and re.match(r"\s*(?:const|let|var|function|async|export|import|if|return|class|\w[\w$.]*\s*[=(])",
+                                      self.maschera[i:i + 80]) and not re.search(r"[=(,?:&|+\-*]\s*$", self.maschera[da:i]):
+                return i
+            i += 1
+        return n
 
 
 # --------------------------------------------------------------------------- Python

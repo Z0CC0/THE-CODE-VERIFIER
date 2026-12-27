@@ -1174,7 +1174,10 @@ def _impronta_web(dati) -> str:
 def _conv(o):
     if isinstance(o, (set, frozenset)):
         return sorted(o, key=repr)
-    return _in_json(o)
+    dati = _in_json(o)
+    if isinstance(dati, dict):
+        dati.pop("accessi", None)  # le regole di accessi.py hanno i loro collaudi
+    return dati
 
 
 def _breve(findings):

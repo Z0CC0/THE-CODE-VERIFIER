@@ -12,7 +12,9 @@
 - in JavaScript: cifrari superati (DES, 3DES, RC4, RC2, Blowfish), chiavi RSA o DSA sotto i 2048
   bit, decifratura GCM che accetta tag corti, controllo dei certificati spento e protocolli TLS
   vecchi;
-- firme, token e segreti confrontati con == invece che in tempo costante.
+- firme, token e segreti confrontati con == invece che in tempo costante;
+- segreti con un valore di riserva scritto nel codice, e codici di recupero, invito o accesso fatti con
+  l'orario o con un contatore: sono in `indovinabili.py`.
 
 MD5 e SHA1 in generale li segnala gia' bandit; qui si guarda come sono usati.
 """
@@ -26,6 +28,7 @@ from pathlib import Path
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
+from tcv.tools import indovinabili
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
                                 py_assegnazioni, py_completo, py_fisso, py_kw, py_nome, riga, sorgenti, stringa_js)
@@ -134,7 +137,12 @@ def analizza_py(rel: str, testo: str, albero: ast.Module | None = None) -> list[
             out.append(_password_veloce(rel, nodo.lineno, hash_e_dati[0], _ha_sale(hash_e_dati[1])))
     out += _random_py(rel, albero, alias)
     out += _confronti_py(rel, albero)
-    return out
+    return out + indovinabili.analizza_py(rel, testo, albero, alias, _righe_casuali(out))
+
+
+def _righe_casuali(out: list[Finding]) -> set[int]:
+    """Le righe dove si e' gia' detto che un segreto viene da random: non serve dirlo due volte."""
+    return {f.line for f in out if f.rule_id == "cripto-random-segreto" and f.line is not None}
 
 
 # --------------------------------------------------- confronto non costante
@@ -524,7 +532,7 @@ def analizza_js(rel: str, testo: str) -> list[Finding]:
         nome = _nome_di(codice, m.start())
         if nome and _segreto(nome):
             out.append(_casuale(rel, riga(codice, m.start()), nome, True))
-    return _uno_per_riga(out)
+    return _uno_per_riga(out) + indovinabili.analizza_js(rel, codice, _righe_casuali(out))
 
 
 def _js_cipheriv(rel: str, codice: str, costanti: dict[str, str], out: list[Finding]) -> None:
@@ -665,7 +673,8 @@ class Crittografia(Tool):
     name = "crittografia"
     description = (N_("Interno: chiavi e IV scritti nel codice, modalita' ECB, password con hash veloci o senza sale, "
                    "random e Math.random per token e segreti, firme e token confrontati con == (Python, "
-                   "JavaScript, TypeScript), controllo dei certificati spento in Node"))
+                   "JavaScript, TypeScript), controllo dei certificati spento in Node, segreti con un valore di riserva "
+                   "nel codice, codici di recupero e d'invito che si indovinano"))
     builtin = True
     cacheable = True
 
@@ -687,4 +696,5 @@ class Crittografia(Tool):
 
 _INTERESSA = re.compile(r"Cipher|cipher|hashlib|createHash|CryptoJS|MODE_ECB|Fernet|AESGCM|random|md5|sha1|sha256"
                         r"|rejectUnauthorized|NODE_TLS_REJECT|strictSSL|checkServerIdentity|secureProtocol|minVersion"
-                        r"|signature|hmac|token|secret|api_?key|digest|modulusLength|generateKeyPair|NodeRSA", re.IGNORECASE)
+                        r"|signature|hmac|token|secret|api_?key|digest|modulusLength|generateKeyPair|NodeRSA|"
+                        + indovinabili.INTERESSA.pattern.removeprefix("(?i)"), re.IGNORECASE)

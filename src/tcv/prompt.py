@@ -1089,23 +1089,33 @@ def _security(r: Richiesta, c: Comandi) -> Prompt:
                      tr("Gli strumenti non hanno trovato problemi di sicurezza che contano nel punteggio."),
                      counted="true", bucket="security")
     analisi = [
-        tr("Capisci cosa fa il programma e da dove entrano i dati: richieste web, argomenti, file letti, variabili "
-           "d'ambiente, messaggi da altri programmi."),
+        tr("Capisci cosa fa il programma e scrivi l'elenco dei suoi ingressi: route, comandi, file letti, variabili "
+           "d'ambiente, messaggi da altri programmi, lavori a orario. È la lista da seguire: alla fine di' quanti ne "
+           "hai guardati su quanti."),
         tr("Segui ogni dato che arriva da fuori fino ai punti pericolosi: query SQL, comandi di shell, percorsi di file, "
            "deserializzazione, pagine HTML, richieste verso altri indirizzi."),
         tr("Controlla anche: segreti nel codice e nella storia di git, configurazioni pericolose (debug acceso, "
            "permessi larghi), accessi senza controllo di chi è l'utente, librerie con falle note."),
+        tr("Cerca i difetti di logica, che gli strumenti non vedono: il dato di un altro utente che si raggiunge "
+           "cambiando l'id; due richieste insieme che spendono lo stesso saldo o usano lo stesso codice; un passaggio "
+           "che si salta chiamando direttamente quello dopo; un campo che l'utente non dovrebbe poter cambiare (ruolo, "
+           "prezzo, proprietario) preso così com'è dalla richiesta."),
         tr("Per ogni problema: file:riga, come ci si arriva da fuori, cosa potrebbe fare un attaccante, gravità e "
-           "correzione. Per i risultati di TCV qui sopra salva il verdetto."),
+           "correzione. Senza una strada concreta per arrivarci non è grave."),
+        tr("Rileggi ogni problema provando a smentirlo: c'è un controllo prima, il dato non arriva davvero da fuori, la "
+           "libreria lo ferma già? Tieni solo quelli che reggono e di' quanti ne hai scartati. Per i risultati di TCV "
+           "qui sopra salva il verdetto."),
     ]
     modifica = [tr("Correggi i problemi veri, dal più grave, con la modifica più piccola che li chiude davvero. Un "
-                   "problema alla volta.")]
+                   "problema alla volta."),
+                tr("Per ogni correzione scrivi un collaudo che fallisce con il codice di prima e passa con quello nuovo.")]
     righe += lavoro(r, c, analisi, modifica)
     attacchi = tr("Non provare attacchi contro sistemi veri o servizi online: solo lettura del codice e collaudi in "
                   "locale.")
     righe += regole(r, attacchi) if r.solo_elenco else _regole_correzione(r, inclusi, attacchi)
     righe += fatto_lavoro(r, tr("Un elenco dei problemi trovati, dal più grave, con file:riga, come ci si arriva e la "
-                                "correzione; e cosa hai controllato senza trovare niente."))
+                                "correzione; quanti ingressi hai guardato su quanti; e cosa hai controllato senza "
+                                "trovare niente."))
     return Prompt("\n".join(righe), inclusi, totale)
 
 

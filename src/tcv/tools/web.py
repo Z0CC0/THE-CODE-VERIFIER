@@ -14,6 +14,9 @@
   scritte nel codice;
 - route che modificano dati (POST, PUT, PATCH, DELETE) senza il controllo dell'utente che le altre
   route della stessa app usano. Se l'app non controlla mai l'utente, una sola nota informativa;
+- chi puo' fare che cosa (permessi che in caso di errore dicono si', elenchi di ammessi vuoti, ambiente mostrato,
+  route di debug, GraphQL aperto, accessi senza limite di tentativi o che rivelano gli utenti, sessioni non
+  rinnovate, quante righe leggere senza un massimo): sono in `accessi.py`;
 - `numero-nan`: float() su dati della richiesta, parametri decimali delle route FastAPI e campi float dei
   modelli Pydantic ricevuti dalle route, senza rifiutare nan e inf (allow_inf_nan=False, math.isfinite).
 """
@@ -28,6 +31,7 @@ from pathlib import Path, PurePosixPath
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
+from tcv.tools import accessi
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import (argomenti, file_codice, costanti_js, js_senza_commenti, py_alias,
                                 py_completo, py_kw, py_nome, riga, sorgenti, stringa_js, testo_che_interessa,
@@ -213,6 +217,7 @@ class _Progetto:
     # risposta-segreto: modelli con campi password, hash o chiavi private, e i modelli che le route restituiscono
     modelli_segreti: dict[str, tuple[str, int, list[str]]] = field(default_factory=dict)
     modelli_risposta: list[tuple[str, str, int, str]] = field(default_factory=list)  # (modello, file, riga, route)
+    accessi: accessi.Accessi = field(default_factory=accessi.Accessi)  # le regole di accessi.py
 
 
 def _dipendenze_auth(n: ast.AST | None, alias, funzioni_auth: set[str]) -> bool:
@@ -525,7 +530,7 @@ def analizza_py(rel: str, testo: str, albero: ast.Module, prog: _Progetto | None
     out += _numeri_py(rel, albero, alias, prog)
     if any(v.startswith("rest_framework") for v in alias.values()):
         out += _serializzatori_drf(rel, albero)
-    return out
+    return out + accessi.analizza_py(rel, testo, albero, alias, _rotte_numeri(albero), prog.accessi)
 
 
 # ======================================================== numero-nan (Python)
@@ -1222,7 +1227,7 @@ def analizza_js(rel: str, testo: str, prog: _Progetto | None = None) -> list[Fin
     _js_redirect(rel, codice, out)
     if re.search(r"\bexpress\b|\bRouter\s*\(", codice):
         _js_rotte(rel, codice, prog, _moduli_js(rel, codice))
-    return out
+    return out + accessi.analizza_js(rel, codice, prog.accessi)
 
 
 def _senza_estensione(rel: str) -> str:
@@ -1338,8 +1343,9 @@ def conclusioni(prog: _Progetto) -> list[Finding]:
 
 
 _INTERESSA_PY = re.compile(r"flask|fastapi|starlette|django|jwt|jose|set_cookie|SESSION_|CORS|Access-Control|pydantic"
-                          r"|sqlmodel|rest_framework")
-_INTERESSA_JS = re.compile(r"express|cors|cookie|jsonwebtoken|redirect|Access-Control|session|Router|location")
+                          r"|sqlmodel|rest_framework|" + accessi.INTERESSA_PY.pattern.replace("(?i)", "(?i:", 1) + ")")
+_INTERESSA_JS = re.compile(r"express|cors|cookie|jsonwebtoken|redirect|Access-Control|session|Router|location|"
+                           + accessi.INTERESSA_JS.pattern.replace("(?i)", "(?i:", 1) + ")")
 
 
 class Web(Tool):
@@ -1347,7 +1353,8 @@ class Web(Tool):
     description = (N_("Interno: server web (Express, Flask, FastAPI, Django): CORS aperto con le credenziali, cookie e "
                    "sessioni insicuri, redirect aperti, JWT non verificati o con chiavi nel codice, route che "
                    "modificano dati senza il controllo dell'utente, numeri decimali della richiesta che accettano "
-                   "nan e inf, password e hash restituiti nelle risposte"))
+                   "nan e inf, password e hash restituiti nelle risposte, permessi che in caso di errore dicono si', "
+                   "ambiente mostrato, accessi senza limite di tentativi"))
     builtin = True
     cacheable = True
 
@@ -1371,7 +1378,7 @@ class Web(Tool):
                                            lambda rel, riga: ctx.segna_sintassi(self.name, rel, riga)):
             n += 1
             out += analizza_py(rel, testo, albero, prog) if albero is not None else analizza_js(rel, testo, prog)
-        out += conclusioni(prog)
+        out += conclusioni(prog) + accessi.conclusioni(ctx, prog.accessi, prog.rotte)
         if ctx.changed is not None:
             out = [f for f in out if f.path in ctx.changed]
         return out, tr("{n} file letti, {rotte} route", n=n, rotte=len(prog.rotte))

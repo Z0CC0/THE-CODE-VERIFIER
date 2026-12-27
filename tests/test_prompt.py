@@ -145,6 +145,19 @@ def test_ogni_attivita_ha_le_parti_comuni(dati):
         assert d["project"] == "progetto" and d["path"] == str(dati) and d["data"] == str(dati)
 
 
+def test_controllo_di_sicurezza_ingressi_logica_e_smentita(dati):
+    t = _build(dati, activity="security")["text"]
+    assert "scrivi l'elenco dei suoi ingressi" in t and "quanti ne hai guardati su quanti" in t
+    assert "Cerca i difetti di logica" in t and "cambiando l'id" in t and "Senza una strada concreta" in t
+    assert t.index("Per ogni problema: file:riga") < t.index("Rileggi ogni problema provando a smentirlo")
+    assert "collaudo che fallisce" not in t  # solo elenco: niente correzioni
+    t = _build(dati, activity="security", mode="proceed")["text"]
+    assert "un collaudo che fallisce con il codice di prima" in t and "quanti ingressi hai guardato su quanti" in t
+    lingua.imposta("en")
+    t = _build(dati, activity="security", mode="proceed")["text"]
+    assert "Look for the logic flaws" in t and "ingressi" not in t
+
+
 def test_intestazione_con_i_campi(dati):
     t = _build(dati, activity="fix")["text"]
     assert t.splitlines()[:7] == ["# SISTEMA I PROBLEMI — progetto", "", "Su cosa: Tutto", "Quanti: I 10 più gravi",

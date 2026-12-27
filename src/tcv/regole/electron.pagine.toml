@@ -896,3 +896,122 @@ corretto = '''
   "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false,
   "enableEmbeddedAsarIntegrityValidation": true, "onlyLoadAppFromAsar": true } } }
 '''
+
+[electron-aggiornamento-indietro]
+titolo = "L'aggiornamento automatico accetta versioni piu' vecchie"
+significa = """
+autoUpdater.allowDowngrade e' acceso: se il sito degli aggiornamenti annuncia una versione piu' vecchia di quella installata, il
+programma la installa lo stesso.
+"""
+perche = """
+La firma non protegge da questo, perche' una versione vecchia e' firmata davvero. Chi riesce a cambiare cio' che il sito annuncia
+rimette in giro una versione con un difetto gia' noto e la fa installare a tutti, da sola.
+"""
+correggi = """
+Togliere l'opzione: di serie e' spenta. Per tornare indietro dopo un rilascio sbagliato, pubblicare il codice vecchio con un numero di
+versione nuovo. Se serve per passare da un canale di prova a quello stabile, accenderla solo in quel momento.
+"""
+titolo_en = "The automatic update accepts older versions"
+significa_en = """
+autoUpdater.allowDowngrade is on: if the update site announces a version older than the installed one, the program installs it anyway.
+"""
+perche_en = """
+The signature does not protect from this, because an old version really is signed. Whoever manages to change what the site announces
+puts a version with an already known flaw back into circulation and has it installed by everyone, automatically.
+"""
+correggi_en = """
+Remove the option: it is off by default. To go back after a bad release, publish the old code with a new version number. If it is needed
+to move from a test channel to the stable one, turn it on only at that moment.
+"""
+linguaggio = "javascript"
+sbagliato = """
+autoUpdater.allowDowngrade = true;
+autoUpdater.checkForUpdates();
+"""
+corretto = """
+autoUpdater.allowDowngrade = false;
+autoUpdater.checkForUpdates();
+"""
+
+[electron-aggiornamento-senza-firma]
+titolo = "Aggiornamento automatico senza cifratura o senza controllo della firma"
+significa = """
+Nel codice o nella configurazione di electron-builder l'aggiornamento automatico scarica da un indirizzo http://, oppure ha
+verifyUpdateCodeSignature spento: il programma scaricato si installa senza guardare chi l'ha firmato.
+"""
+perche = """
+L'aggiornamento automatico esegue sul computer di tutti cio' che trova sul sito. Con http:// chi sta in mezzo alla rete cambia sia la
+versione annunciata sia il file; senza il controllo della firma basta entrare nel sito degli aggiornamenti.
+"""
+correggi = """
+Usare un indirizzo https:// e lasciare acceso il controllo della firma (e' cosi' di serie su Windows quando il programma e' firmato).
+Firmare ogni versione pubblicata.
+"""
+titolo_en = "Automatic update without encryption or without a signature check"
+significa_en = """
+In the code or in the electron-builder configuration the automatic update downloads from an http:// address, or has
+verifyUpdateCodeSignature turned off: the downloaded program is installed without looking at who signed it.
+"""
+perche_en = """
+The automatic update runs on everyone's computer whatever it finds on the site. With http:// whoever sits in the middle of the network
+changes both the announced version and the file; without the signature check it is enough to get into the update site.
+"""
+correggi_en = """
+Use an https:// address and leave the signature check on (it is on by default on Windows when the program is signed). Sign every
+published version.
+"""
+linguaggio = "javascript"
+sbagliato = """
+autoUpdater.setFeedURL({ provider: "generic", url: "http://aggiorna.example/app" });
+"""
+corretto = """
+autoUpdater.setFeedURL({ provider: "generic", url: "https://aggiorna.example/app" });
+"""
+
+[electron-ipc-senza-mittente]
+titolo = "Canali IPC che non guardano quale pagina chiama"
+significa = """
+Dei canali di ipcMain scrivono file, avviano programmi o aprono indirizzi senza guardare event.senderFrame o event.sender, e le finestre
+dell'app possono finire su un altro sito (caricano una pagina esterna, o niente limita la navigazione). E' un risultato solo per
+progetto, con l'elenco dei canali. BrowserWindow.fromWebContents(event.sender) dice da quale finestra arriva il messaggio, ma non quale
+pagina c'e' dentro: non conta come controllo.
+"""
+perche = """
+Il preload resta attaccato alla finestra, qualunque pagina ci sia. Se un link, un redirect o un banner porta la finestra su un altro sito,
+quel sito trova le stesse funzioni della pagina dell'app e le usa sul computer della persona. Serve prima un modo per portarcela, per
+questo la gravita' e' bassa.
+"""
+correggi = """
+All'inizio di ogni gestore controllare che event.senderFrame.url sia della pagina dell'app, meglio con una sola funzione che registra tutti
+i canali. E chiudere la porta prima: will-navigate che rifiuta gli altri siti e setWindowOpenHandler che nega le finestre nuove.
+"""
+titolo_en = "IPC channels that do not look at which page is calling"
+significa_en = """
+Some ipcMain channels write files, launch programs or open addresses without looking at event.senderFrame or event.sender, and the app's
+windows can end up on another site (they load an external page, or nothing limits navigation). It is a single finding per project, with the
+list of channels. BrowserWindow.fromWebContents(event.sender) tells which window the message comes from, but not which page is inside it: it
+does not count as a check.
+"""
+perche_en = """
+The preload stays attached to the window, whatever page is in it. If a link, a redirect or a banner takes the window to another site, that
+site finds the same functions as the app's page and uses them on the person's computer. A way to take it there is needed first, which is why
+severity is low.
+"""
+correggi_en = """
+At the start of every handler check that event.senderFrame.url belongs to the app's page, preferably with a single function that registers all
+the channels. And close the door first: will-navigate that rejects other sites and setWindowOpenHandler that denies new windows.
+"""
+linguaggio = "javascript"
+sbagliato = """
+ipcMain.handle("salva", (event, nome, testo) => {
+  fs.writeFileSync(path.join(cartella, path.basename(nome)), testo);
+});
+"""
+corretto = """
+const PAGINA = pathToFileURL(path.join(__dirname, "index.html")).href;
+
+ipcMain.handle("salva", (event, nome, testo) => {
+  if (!event.senderFrame.url.startsWith(PAGINA)) throw new Error("pagina non ammessa");
+  fs.writeFileSync(path.join(cartella, path.basename(nome)), testo);
+});
+"""

@@ -69,3 +69,55 @@ import uvicorn
 
 uvicorn.run(app, host="127.0.0.1", port=8000)  # solo da questo computer
 '''
+
+[server-locale-senza-controllo]
+titolo = "Server locale che prende ordini da chiunque su questo computer"
+significa = """
+Un server HTTP o un WebSocket ascolta su 127.0.0.1 (o localhost), e chi lo chiama puo' fargli scrivere file o avviare programmi,
+senza che il codice guardi l'intestazione Origin, l'intestazione Host o un token. TCV segue il gestore dentro le funzioni dello
+stesso file e dei file che importa. Un server che da' solo dati, che scrive solo un registro o che usa un collegamento grezzo (net,
+una named pipe) non viene segnalato.
+"""
+perche = """
+127.0.0.1 tiene fuori gli altri computer, non le pagine web: una pagina qualsiasi aperta nel browser di questo computer puo'
+collegarsi a un WebSocket locale, perche' il browser non applica la regola della stessa origine ai WebSocket, e mandargli ordini. Con
+HTTP succede con le richieste semplici, o con un dominio che si fa puntare a 127.0.0.1 dopo l'apertura della pagina: per questo
+serve controllare anche Host.
+"""
+correggi = """
+Creare un token a caso all'avvio, darlo solo alla propria interfaccia e chiederlo a ogni richiesta o alla prima riga del WebSocket.
+In alternativa, o in piu', rifiutare i collegamenti con un Origin diverso dal proprio e le richieste con un Host diverso da
+127.0.0.1:porta.
+"""
+titolo_en = "Local server that takes orders from anyone on this computer"
+significa_en = """
+An HTTP server or a WebSocket listens on 127.0.0.1 (or localhost), and whoever calls it can make it write files or launch programs,
+without the code looking at the Origin header, the Host header or a token. TCV follows the handler into the functions of the same
+file and of the files it imports. A server that only gives data, that only writes a log or that uses a raw connection (net, a named
+pipe) is not reported.
+"""
+perche_en = """
+127.0.0.1 keeps other computers out, not web pages: any page open in this computer's browser can connect to a local WebSocket,
+because the browser does not apply the same-origin rule to WebSockets, and send it orders. With HTTP it happens with simple requests,
+or with a domain made to point to 127.0.0.1 after the page is opened: that is why Host must be checked too.
+"""
+correggi_en = """
+Create a random token at startup, give it only to your own interface and ask for it on every request or on the first line of the
+WebSocket. Alternatively, or in addition, reject connections with an Origin other than your own and requests with a Host other than
+127.0.0.1:port.
+"""
+linguaggio = "javascript"
+sbagliato = """
+const wss = new WebSocketServer({ host: "127.0.0.1", port: 7777 });
+wss.on("connection", (ws) => {
+  ws.on("message", (m) => fs.writeFileSync("note.txt", m));
+});
+"""
+corretto = """
+const token = crypto.randomUUID();  // lo riceve solo la finestra del programma
+const wss = new WebSocketServer({ host: "127.0.0.1", port: 7777 });
+wss.on("connection", (ws, req) => {
+  if (new URL(req.url, "http://x").searchParams.get("token") !== token) return ws.close();
+  ws.on("message", (m) => fs.writeFileSync("note.txt", m));
+});
+"""

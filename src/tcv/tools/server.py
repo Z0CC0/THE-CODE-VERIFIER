@@ -4,6 +4,9 @@
 un albergo, gli altri PC dell'ufficio) puo' collegarsi. Per un motore o un'interfaccia usati solo da questo PC
 basta `127.0.0.1`. Se il server deve essere raggiungibile da altri, serve almeno un token. Bandit lo segnala gia'
 come B104, ma per ogni stringa "0.0.0.0": qui si guarda il server vero e se nel file c'e' un controllo d'accesso.
+
+Anche un server su 127.0.0.1 riceve richieste da fuori, dalle pagine web aperte nel browser: se scrive file o avvia
+programmi senza guardare chi chiama lo dice `server-locale-senza-controllo` (in `locali.py`).
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
+from tcv.tools import locali
 from tcv.tools.base import Tool
 from tcv.lingua import M_, N_, tr
 
@@ -57,7 +61,8 @@ def _js_tutta_la_rete(args: str) -> bool:
 
 class ServerAperti(Tool):
     name = "server-aperti"
-    description = N_("Interno: server che ascoltano su tutta la rete (0.0.0.0, ::, listen senza indirizzo) e se hanno un token")
+    description = N_("Interno: server che ascoltano su tutta la rete (0.0.0.0, ::, listen senza indirizzo) e se hanno un token, e "
+                     "server su 127.0.0.1 che scrivono file o avviano programmi senza controllare chi chiama")
     builtin = True
     cacheable = True
 
@@ -91,7 +96,7 @@ class ServerAperti(Tool):
                 punti += [m.start() for m in _JS_ASCOLTA.finditer(testo) if _js_tutta_la_rete(m.group("args"))]
             for pos in sorted(set(punti)):
                 out.append(self._risultato(rel, _riga(testo, pos), bool(_ACCESSO.search(testo)), contenitore))
-        return out, ""
+        return out + locali.server_senza_controllo(ctx), ""
 
     @staticmethod
     def _risultato(rel: str, riga: int, accesso: bool, contenitore: bool) -> Finding:

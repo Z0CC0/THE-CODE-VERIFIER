@@ -655,3 +655,385 @@ class UtenteOut(BaseModel):
 def leggi(uid: int):
     return carica_utente(uid)
 '''
+
+[web-permesso-in-errore]
+titolo = "Controllo di permesso che in caso di errore dice si'"
+significa = """
+Una funzione che decide chi puo' fare qualcosa (is_admin, can_edit, has_access, un middleware requireAuth) ha un
+except o un catch che risponde vero, o che passa la richiesta avanti con next(). Contano solo le funzioni che
+altrove sanno anche dire di no; quelle con un nome al contrario (is_expired, is_blocked) o facoltativo (optionalAuth)
+non si segnalano.
+"""
+perche = """
+Quando il controllo si rompe (il database non risponde, un dato malformato, un token troncato) passano tutti. E
+l'errore spesso si puo' provocare da fuori: basta mandare un valore che la funzione non si aspetta.
+"""
+correggi = """
+Nel dubbio si nega: nell'except restituire False, o rispondere con un errore 403 o 500, e registrare che cosa e'
+successo. Se il servizio deve restare aperto anche quando il controllo non funziona, scriverlo in modo esplicito e
+solo per cio' che non e' riservato.
+"""
+titolo_en = "Permission check that says yes when it fails"
+significa_en = """
+A function that decides who may do something (is_admin, can_edit, has_access, a requireAuth middleware) has an except
+or a catch that answers true, or that passes the request on with next(). Only functions that can also say no elsewhere
+count; those with an opposite name (is_expired, is_blocked) or an optional one (optionalAuth) are not reported.
+"""
+perche_en = """
+When the check breaks (the database does not answer, malformed data, a truncated token) everyone gets through. And the
+error can often be caused from outside: it is enough to send a value the function does not expect.
+"""
+correggi_en = """
+When in doubt, deny: return False in the except, or answer with a 403 or 500 error, and log what happened. If the
+service must stay open even when the check does not work, write that explicitly and only for what is not restricted.
+"""
+linguaggio = "python"
+sbagliato = """
+def is_admin(utente):
+    try:
+        return leggi_ruolo(utente) == "admin"
+    except Exception:
+        return True
+"""
+corretto = """
+def is_admin(utente):
+    try:
+        return leggi_ruolo(utente) == "admin"
+    except Exception:
+        log.exception("ruolo non letto")
+        return False
+"""
+
+[web-elenco-vuoto]
+titolo = "Elenco di ammessi che da vuoto vale «tutti»"
+significa = """
+Un elenco di origini, indirizzi o utenti ammessi si controlla cosi': se e' vuoto va bene chiunque, altrimenti chi chiama
+dev'esserci dentro (lista.length === 0 || lista.includes(x), if not AMMESSI: return True). I filtri di una pagina e gli
+elenchi di estensioni o formati non contano.
+"""
+perche = """
+L'elenco arriva quasi sempre da una variabile d'ambiente o da un file. Se la variabile manca, ha un errore di battitura o
+il file non si legge, l'elenco resta vuoto e il controllo sparisce senza un avviso: il programma funziona, e fa entrare
+tutti.
+"""
+correggi = """
+Vuoto deve voler dire nessuno. Se serve un modo per ammettere tutti, usare un valore scritto apposta (per esempio "*") e
+fermare l'avvio, o almeno avvisare, quando l'elenco e' vuoto.
+"""
+titolo_en = "Allow list that means \"everyone\" when empty"
+significa_en = """
+A list of allowed origins, addresses or users is checked like this: if it is empty anyone is fine, otherwise the caller
+must be in it (list.length === 0 || list.includes(x), if not ALLOWED: return True). Page filters and lists of extensions
+or formats do not count.
+"""
+perche_en = """
+The list almost always comes from an environment variable or a file. If the variable is missing or misspelled, or the
+file cannot be read, the list stays empty and the check disappears without a warning: the program works, and lets
+everyone in.
+"""
+correggi_en = """
+Empty must mean nobody. If you need a way to allow everyone, use a value written on purpose (for example "*") and stop
+at startup, or at least warn, when the list is empty.
+"""
+linguaggio = "javascript"
+sbagliato = """
+function origineAmmessa(origine) {
+  return ammesse.length === 0 || ammesse.includes(origine);
+}
+"""
+corretto = """
+function origineAmmessa(origine) {
+  return ammesse.includes("*") || ammesse.includes(origine);
+}
+"""
+
+[web-mostra-ambiente]
+titolo = "Una route risponde con tutto l'ambiente o la configurazione"
+significa = """
+Una route restituisce process.env, os.environ o app.config per intero (in JSON, in una pagina o in un testo). La
+gravita' e' alta se la route non controlla chi chiama; bassa se controlla l'utente, se esiste solo in sviluppo o se il
+server ascolta solo su questo computer.
+"""
+perche = """
+Nell'ambiente e nella configurazione ci sono le cose piu' riservate del programma: la password del database, le chiavi dei
+servizi a pagamento, il segreto che firma le sessioni. Basta aprire l'indirizzo, e i programmi che cercano questi
+indirizzi (/env, /debug/env, /config) girano su internet tutto il giorno.
+"""
+correggi = """
+Togliere la route. Se serve per capire com'e' configurato il programma, restituire solo i valori innocui, uno per uno
+(la versione, il nome dell'ambiente), dietro il controllo dell'amministratore. Se e' gia' stata raggiungibile da fuori,
+cambiare tutte le chiavi che mostrava.
+"""
+titolo_en = "A route answers with the whole environment or configuration"
+significa_en = """
+A route returns process.env, os.environ or app.config in full (as JSON, in a page or in a text). Severity is high if the
+route does not check who is calling; low if it checks the user, if it exists only in development or if the server listens
+only on this computer.
+"""
+perche_en = """
+The environment and the configuration hold the most private things of the program: the database password, the keys of paid
+services, the secret that signs the sessions. Opening the address is enough, and programs that look for these addresses
+(/env, /debug/env, /config) run on the internet all day.
+"""
+correggi_en = """
+Remove the route. If it is needed to see how the program is configured, return only harmless values, one by one (the
+version, the name of the environment), behind the administrator check. If it has already been reachable from outside,
+change every key it showed.
+"""
+linguaggio = "javascript"
+sbagliato = """
+app.get("/debug/env", (req, res) => {
+  res.json(process.env);
+});
+"""
+corretto = """
+app.get("/versione", requireAdmin, (req, res) => {
+  res.json({ versione: process.env.APP_VERSION });
+});
+"""
+
+[web-rotta-debug]
+titolo = "Route di debug aperta a tutti"
+significa = """
+Una route con un nome da debug (/debug, /heapdump, /pprof, /profiler, /phpinfo, /dump) non controlla chi chiama e non e'
+registrata solo in sviluppo. Su un server che ascolta solo su questo computer e' una nota.
+"""
+perche = """
+Le pagine di debug mostrano dati interni (code, sessioni, memoria, versioni) o permettono di fare cose che agli utenti non
+servono. Chi cerca un punto d'ingresso prova per primi questi indirizzi.
+"""
+correggi = """
+Registrare la route solo in sviluppo, o metterla dietro lo stesso controllo delle pagine dell'amministratore. Se non serve
+piu', toglierla.
+"""
+titolo_en = "Debug route open to everyone"
+significa_en = """
+A route with a debug name (/debug, /heapdump, /pprof, /profiler, /phpinfo, /dump) does not check who is calling and is not
+registered only in development. On a server that listens only on this computer it is a note.
+"""
+perche_en = """
+Debug pages show internal data (queues, sessions, memory, versions) or allow things that users do not need. Whoever looks
+for a way in tries these addresses first.
+"""
+correggi_en = """
+Register the route only in development, or put it behind the same check as the administrator pages. If it is no longer
+needed, remove it.
+"""
+linguaggio = "javascript"
+sbagliato = """
+app.get("/debug/code", (req, res) => res.json(code.stato()));
+"""
+corretto = """
+if (process.env.NODE_ENV !== "production") {
+  app.get("/debug/code", (req, res) => res.json(code.stato()));
+}
+"""
+
+[web-graphql-aperto]
+titolo = "Schema GraphQL leggibile da tutti"
+significa = """
+Il server GraphQL ha l'introspezione (introspection: true) o l'interfaccia di prova (graphiql, playground) accese con un
+valore fisso, quindi anche in produzione. Con una condizione sull'ambiente non si segnala.
+"""
+perche = """
+Con l'introspezione chiunque scarica l'elenco completo di tipi, campi e operazioni, anche di quelle che l'app non usa e che
+qualcuno ha dimenticato di proteggere. Non apre niente da sola, ma toglie a chi attacca tutto il lavoro di ricerca.
+"""
+correggi = """
+Accenderle solo in sviluppo. Non basta nasconderle: ogni operazione deve comunque controllare chi chiama. Se l'API e'
+pubblica e documentata, si puo' tenere con una soppressione motivata.
+"""
+titolo_en = "GraphQL schema readable by everyone"
+significa_en = """
+The GraphQL server has introspection (introspection: true) or the test interface (graphiql, playground) turned on with a
+fixed value, so in production too. With a condition on the environment it is not reported.
+"""
+perche_en = """
+With introspection anyone downloads the complete list of types, fields and operations, including those the app does not use
+and that someone forgot to protect. It opens nothing by itself, but it saves an attacker all the research work.
+"""
+correggi_en = """
+Turn them on only in development. Hiding them is not enough: every operation must still check who is calling. If the API
+is public and documented, it can be kept with a suppression that gives the reason.
+"""
+linguaggio = "javascript"
+sbagliato = """
+const server = new ApolloServer({ typeDefs, resolvers, introspection: true });
+"""
+corretto = """
+const server = new ApolloServer({
+  typeDefs, resolvers, introspection: process.env.NODE_ENV !== "production",
+});
+"""
+
+[web-login-senza-limite]
+titolo = "Accesso senza un limite di tentativi"
+significa = """
+Il progetto ha una route di accesso, di recupero della password o di verifica di un codice, e da nessuna parte (codice,
+dipendenze, configurazione del server davanti) c'e' qualcosa che limiti i tentativi. E' una nota sola per progetto, sul
+primo accesso trovato. Chi delega l'accesso a un servizio esterno non viene segnalato.
+"""
+perche = """
+Un programma prova migliaia di password al minuto, prese dagli elenchi rubati ad altri siti: con abbastanza utenti qualcuno
+che ha riusato la password si trova sempre. Con un codice di sei cifre basta provarle tutte.
+"""
+correggi = """
+Contare i tentativi falliti per utente e per indirizzo e, dopo i primi, rallentare o chiedere di aspettare. Ci sono librerie
+gia' pronte per ogni quadro (express-rate-limit, slowapi, Flask-Limiter, django-axes), oppure limit_req in nginx. Per i
+codici: pochi tentativi, poi il codice non vale piu'. Se il limite sta fuori dal progetto (un firewall, il fornitore), si
+puo' tenere con una soppressione motivata.
+"""
+titolo_en = "Login without a limit on attempts"
+significa_en = """
+The project has a route for logging in, recovering the password or verifying a code, and nowhere (code, dependencies,
+configuration of the server in front) is there anything that limits the attempts. It is a single note per project, on the
+first login found. Projects that hand the login over to an external service are not reported.
+"""
+perche_en = """
+A program tries thousands of passwords a minute, taken from the lists stolen from other sites: with enough users, someone
+who reused a password is always found. With a six-digit code it is enough to try them all.
+"""
+correggi_en = """
+Count the failed attempts per user and per address and, after the first few, slow down or ask to wait. There are ready-made
+libraries for every framework (express-rate-limit, slowapi, Flask-Limiter, django-axes), or limit_req in nginx. For codes:
+a few attempts, then the code is no longer valid. If the limit is outside the project (a firewall, the provider), it can be
+kept with a suppression that gives the reason.
+"""
+linguaggio = "javascript"
+sbagliato = """
+app.post("/login", async (req, res) => {
+  await entra(req.body.email, req.body.password, res);
+});
+"""
+corretto = """
+const limite = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+
+app.post("/login", limite, async (req, res) => {
+  await entra(req.body.email, req.body.password, res);
+});
+"""
+
+[web-login-rivela-utente]
+titolo = "L'accesso dice se un utente esiste"
+significa = """
+Nella stessa route di accesso la risposta per un utente che non esiste e quella per una password sbagliata sono diverse, nel
+testo o nel codice (404 contro 401). Se cambia solo cio' che si scrive nei registri non conta.
+"""
+perche = """
+Provando un elenco di indirizzi si scopre chi e' iscritto. Per certi servizi e' gia' un'informazione riservata; per tutti e'
+il primo passo per provare le password solo dove serve, o per scrivere messaggi truffa credibili.
+"""
+correggi = """
+Rispondere nello stesso modo nei due casi: stesso codice, stesso testo («email o password sbagliata»). Fare la verifica
+della password anche quando l'utente manca, contro un hash finto, cosi' anche il tempo di risposta e' uguale. Lo stesso vale
+per il recupero della password: «se l'indirizzo e' iscritto riceverai un messaggio».
+"""
+titolo_en = "The login tells whether a user exists"
+significa_en = """
+In the same login route the answer for a user that does not exist and the one for a wrong password are different, in the
+text or in the code (404 versus 401). If only what is written to the logs changes, it does not count.
+"""
+perche_en = """
+By trying a list of addresses one finds out who is registered. For some services that is already private information; for all
+of them it is the first step to trying passwords only where it matters, or to writing convincing scam messages.
+"""
+correggi_en = """
+Answer the same way in both cases: same code, same text ("wrong email or password"). Verify the password even when the user
+is missing, against a fake hash, so that the response time is the same too. The same goes for password recovery: "if the
+address is registered you will receive a message".
+"""
+linguaggio = "javascript"
+sbagliato = """
+if (!utente) return res.status(404).json({ errore: "utente inesistente" });
+if (!(await bcrypt.compare(password, utente.hash))) {
+  return res.status(401).json({ errore: "password sbagliata" });
+}
+"""
+corretto = """
+const giusta = await bcrypt.compare(password, utente ? utente.hash : HASH_FINTO);
+if (!utente || !giusta) {
+  return res.status(401).json({ errore: "email o password sbagliata" });
+}
+"""
+
+[web-sessione-non-rinnovata]
+titolo = "Sessione non rinnovata dopo l'accesso"
+significa = """
+In Express, il gestore dell'accesso scrive l'utente in req.session senza chiamare prima req.session.regenerate(): la
+sessione di chi e' entrato ha lo stesso identificativo di quando non era nessuno. Le sessioni tenute tutte nel cookie
+(cookie-session, iron-session) non hanno questo problema e non si segnalano; Flask e Django ci pensano da soli.
+"""
+perche = """
+Se qualcuno riesce a mettere nel browser della persona un cookie di sessione che conosce (da un altro sito sullo stesso
+dominio, da una connessione non cifrata, da un computer condiviso), appena la persona entra quel cookie vale il suo accesso.
+E' un attacco che chiede una condizione in piu', per questo la gravita' e' bassa.
+"""
+correggi = """
+Chiamare req.session.regenerate() subito dopo aver controllato la password e scrivere l'utente nella sessione nuova. Fare lo
+stesso quando cambiano i permessi, e req.session.destroy() quando si esce.
+"""
+titolo_en = "Session not renewed after login"
+significa_en = """
+In Express, the login handler writes the user into req.session without first calling req.session.regenerate(): the session of
+whoever logged in has the same identifier it had when it was nobody. Sessions kept entirely in the cookie (cookie-session,
+iron-session) do not have this problem and are not reported; Flask and Django take care of it themselves.
+"""
+perche_en = """
+If someone manages to put a session cookie they know into the person's browser (from another site on the same domain, from an
+unencrypted connection, from a shared computer), as soon as the person logs in that cookie is worth their access. It is an
+attack that needs one more condition, which is why severity is low.
+"""
+correggi_en = """
+Call req.session.regenerate() right after checking the password and write the user into the new session. Do the same when
+permissions change, and req.session.destroy() on logout.
+"""
+linguaggio = "javascript"
+sbagliato = """
+req.session.userId = utente.id;
+res.json({ ok: true });
+"""
+corretto = """
+req.session.regenerate((errore) => {
+  if (errore) return res.sendStatus(500);
+  req.session.userId = utente.id;
+  res.json({ ok: true });
+});
+"""
+
+[web-limite-senza-massimo]
+titolo = "Quante righe leggere lo decide la richiesta, senza un massimo"
+significa = """
+Il numero di righe di una ricerca nel database (limit, take, LIMIT) viene dalla richiesta e niente lo ferma: ne' un minimo tra
+il valore e un tetto, ne' un controllo, ne' uno schema con un massimo. Su un server che ascolta solo su questo computer e' una
+nota.
+"""
+perche = """
+Una richiesta sola con limit=100000000 fa leggere tutta la tabella, la tiene in memoria e la trasforma in JSON. Poche
+richieste cosi' rallentano o fermano il server per tutti, e danno a chi le fa una copia completa dei dati in un colpo.
+"""
+correggi = """
+Mettere un tetto: Math.min(Number(limit) || 20, 100) in JavaScript, min(limit, 100) in Python, Query(20, le=100) in FastAPI. Per
+scaricare tutto, fare una route apposta, a pezzi e con il controllo di chi chiama.
+"""
+titolo_en = "How many rows to read is decided by the request, with no maximum"
+significa_en = """
+The number of rows of a database search (limit, take, LIMIT) comes from the request and nothing stops it: neither a minimum
+between the value and a cap, nor a check, nor a schema with a maximum. On a server that listens only on this computer it is a
+note.
+"""
+perche_en = """
+A single request with limit=100000000 makes the server read the whole table, keep it in memory and turn it into JSON. A few
+requests like that slow down or stop the server for everyone, and give whoever makes them a complete copy of the data at once.
+"""
+correggi_en = """
+Set a cap: Math.min(Number(limit) || 20, 100) in JavaScript, min(limit, 100) in Python, Query(20, le=100) in FastAPI. To
+download everything, make a dedicated route, in pieces and with a check on who is calling.
+"""
+linguaggio = "javascript"
+sbagliato = """
+const voci = await Voce.find().limit(Number(req.query.limit));
+"""
+corretto = """
+const quante = Math.min(Number(req.query.limit) || 20, 100);
+const voci = await Voce.find().limit(quante);
+"""

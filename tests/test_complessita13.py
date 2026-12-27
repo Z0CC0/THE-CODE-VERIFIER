@@ -2531,7 +2531,8 @@ def test_g3_web_numeri_e_modelli():
     ris.append(_g3_risultati(web._risposte_conclusioni(prog)))
     assert any(r for r in ris)
     assert _g3_impronta(ris) == "f7c6fee5ef9f600a"
-    assert _g3_impronta(_g3_normale(prog)) == "53638f0440b1595b"
+    stato = {k: v for k, v in dataclasses.asdict(prog).items() if k != "accessi"}  # le regole di accessi.py hanno i loro collaudi
+    assert _g3_impronta(_g3_normale(stato)) == "53638f0440b1595b"
 
 
 def test_g3_web_annotazione_float():

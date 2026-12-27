@@ -476,3 +476,101 @@ corretto = '''
 const decifra = crypto.createDecipheriv("aes-256-gcm", chiave, iv, { authTagLength: 16 });
 decifra.setAuthTag(tag);
 '''
+
+[cripto-segreto-riserva]
+titolo = "Segreto con un valore di riserva nel codice"
+significa = """
+Una chiave che firma token o sessioni, una chiave di cifratura o una password d'accesso si legge dall'ambiente, ma se la
+variabile manca il programma usa un valore scritto nel codice: process.env.JWT_SECRET || "dev", os.environ.get("SECRET_KEY",
+"dev"), un default nello schema della configurazione. Non conta se la riserva e' vuota, se senza la variabile il programma si
+ferma con un errore, se vale solo in sviluppo, o se e' la chiave di un servizio di altri. Per la password del database la
+gravita' e' bassa: serve anche raggiungere il database.
+"""
+perche = """
+Il giorno in cui la variabile manca (un server nuovo, un nome scritto male, un container senza il suo file) il programma parte
+lo stesso e nessuno se ne accorge. Da quel momento chi conosce il valore di riserva, perche' ha letto il codice o ha provato
+«dev» e «secret», si fabbrica un token valido per l'utente che vuole.
+"""
+correggi = """
+Leggere la variabile senza riserva e fermare l'avvio con un errore chiaro quando manca. Per lo sviluppo mettere il valore in un
+file .env che non va in git, o generarne uno a caso a ogni avvio. Se il valore di riserva puo' essere stato usato in produzione,
+cambiare la chiave: i token firmati con quella restano validi.
+"""
+titolo_en = "Secret with a fallback value in the code"
+significa_en = """
+A key that signs tokens or sessions, an encryption key or a login password is read from the environment, but if the variable is
+missing the program uses a value written in the code: process.env.JWT_SECRET || "dev", os.environ.get("SECRET_KEY", "dev"), a
+default in the configuration schema. It does not count if the fallback is empty, if the program stops with an error without the
+variable, if it applies only in development, or if it is the key of someone else's service. For the database password severity is
+low: one also has to reach the database.
+"""
+perche_en = """
+The day the variable is missing (a new server, a misspelled name, a container without its file) the program starts anyway and
+nobody notices. From then on whoever knows the fallback value, because they read the code or tried "dev" and "secret", makes a
+valid token for any user they like.
+"""
+correggi_en = """
+Read the variable without a fallback and stop at startup with a clear error when it is missing. For development put the value in a
+.env file that does not go into git, or generate a random one at every start. If the fallback value may have been used in
+production, change the key: tokens signed with it stay valid.
+"""
+linguaggio = "python"
+sbagliato = """
+import os
+
+app.secret_key = os.environ.get("SECRET_KEY", "dev")
+"""
+corretto = """
+import os
+
+app.secret_key = os.environ["SECRET_KEY"]  # senza la variabile il programma non parte
+"""
+
+[cripto-codice-prevedibile]
+titolo = "Codice di recupero, invito o accesso che si indovina"
+significa = """
+Un codice che dimostra chi si e' (recupero della password, invito, OTP, token, sessione) si ricava dall'orario, da un contatore o
+da numeri casuali fatti per i giochi (random, Math.random). TCV lo dice solo quando tutto il valore viene da li': se dentro c'e'
+anche un pezzo casuale vero, una firma o un segreto, non conta. Un numero casuale con un nome qualsiasi (il codice di una stanza)
+non viene segnalato.
+"""
+perche = """
+Chi chiede il recupero della password di un'altra persona sa a che secondo il codice e' stato creato: gli restano da provare
+pochissimi valori. Un contatore e' anche piu' semplice: basta chiedere un codice per se' e provare quello prima e quello dopo. E
+passare l'orario in un hash non aiuta, perche' l'hash lo sa calcolare chiunque.
+"""
+correggi = """
+Usare un generatore fatto per i segreti: secrets.token_urlsafe(32) in Python, crypto.randomBytes(32) o crypto.randomUUID() in
+JavaScript; per un codice di poche cifre secrets.randbelow o crypto.randomInt, con pochi tentativi e una scadenza breve.
+"""
+titolo_en = "Recovery, invite or login code that can be guessed"
+significa_en = """
+A code that proves who you are (password recovery, invite, OTP, token, session) comes from the time, from a counter or from random
+numbers made for games (random, Math.random). TCV says so only when the whole value comes from there: if it also contains a truly
+random piece, a signature or a secret, it does not count. A random number with an ordinary name (the code of a room) is not
+reported.
+"""
+perche_en = """
+Whoever asks to recover another person's password knows in which second the code was created: very few values are left to try. A
+counter is even simpler: ask for a code for yourself and try the one before and the one after. And putting the time through a hash
+does not help, because anyone can compute the hash.
+"""
+correggi_en = """
+Use a generator made for secrets: secrets.token_urlsafe(32) in Python, crypto.randomBytes(32) or crypto.randomUUID() in JavaScript;
+for a code of a few digits secrets.randbelow or crypto.randomInt, with few attempts and a short expiry.
+"""
+linguaggio = "python"
+sbagliato = """
+import time
+
+def chiedi_recupero(email):
+    token = str(int(time.time()))
+    manda_email(email, token)
+"""
+corretto = """
+import secrets
+
+def chiedi_recupero(email):
+    token = secrets.token_urlsafe(32)
+    manda_email(email, token)
+"""

@@ -193,3 +193,5 @@
 "credenziali da variabili d'ambiente, profilo o ruolo" = "credentials from environment variables, profile or role"
 "CSP, X-Content-Type-Options, HSTS, X-Frame-Options e altre intestazioni" = "CSP, X-Content-Type-Options, HSTS, X-Frame-Options and other headers"
 "eslint sta nelle devDependencies, con il suo package-lock.json" = "eslint is in devDependencies, with its package-lock.json"
+"senza la variabile il programma non parte" = "without the variable the program does not start"
+"lo riceve solo la finestra del programma" = "only the program's window receives it"

@@ -18,7 +18,9 @@ Nelle finestre (BrowserWindow, WebContentsView, webview) e nel preload:
   nessun `setPermissionRequestHandler` (Electron concede da solo fotocamera, microfono, notifiche...), pagine
   HTML senza Content-Security-Policy, webview senza `will-attach-webview`, e le fuse del programma distribuito
   (RunAsNode, NODE_OPTIONS, integrita' dell'asar) quando lo si costruisce con electron-builder, Forge o
-  @electron/fuses.
+  @electron/fuses;
+- l'aggiornamento automatico che accetta versioni piu' vecchie, o le scarica senza cifratura o senza guardare la
+  firma, e i canali di ipcMain che fanno cose sul computer senza controllare chi chiama (in `locali.py`).
 
 Le impostazioni solo per lo sviluppo (`webSecurity: !isDev`) non contano. Gravita' piu' alta
 quando la stessa finestra carica un sito esterno.
@@ -33,6 +35,7 @@ from pathlib import Path, PurePosixPath
 from tcv.config import Config
 from tcv.context import ProjectContext
 from tcv.models import Category, Finding, Severity
+from tcv.tools import locali
 from tcv.tools.base import Tool
 from tcv.tools.sorgente import argomenti, js_senza_commenti, leggi, stringa_js
 from tcv.lingua import M_, N_, tr, tr_n
@@ -371,8 +374,49 @@ def analizza_progetto(ctx: ProjectContext, testi: dict[str, str]) -> list[Findin
     esterno = bool(_ESTERNO.search(tutto))
     rel0, pos0, t0 = finestre[0]
     riga0 = _riga(t0, pos0)
-    return (_navigazione(tutto, esterno, rel0, riga0) + _permessi(tutto, esterno, rel0, riga0)
-            + _webview_controllo(testi, tutto) + _csp(ctx, testi, tutto) + _avviso_fuse(testi, ctx))
+    navigazione = _navigazione(tutto, esterno, rel0, riga0)
+    return (navigazione + _permessi(tutto, esterno, rel0, riga0) + _webview_controllo(testi, tutto)
+            + _csp(ctx, testi, tutto) + _avviso_fuse(testi, ctx)
+            + (locali.ipc_senza_mittente(ctx, testi) if navigazione or esterno else []))
+
+
+# ------------------------------------------------------------------ aggiornamento automatico
+_VERSIONI_VECCHIE = re.compile(r"\ballowDowngrade\s*=\s*true\b")
+# nella configurazione di electron-builder o nel codice: la firma del programma scaricato non si guarda, o il programma
+# si scarica da un indirizzo http
+_SENZA_FIRMA = re.compile(r"\bverifyUpdateCodeSignature['\"]?\s*[:=]\s*(?:false\b|(?:async\s*)?\([^()]*\)\s*=>\s*(?:Promise\s*\.\s*resolve"
+                          r"\(\s*null\s*\)|null\b))")
+_DA_HTTP = re.compile(r"\b(?:setFeedURL\s*\(\s*(?:\{[^{}]*\burl\s*:\s*)?|autoUpdater\b[^;\n]*\burl\s*:\s*)[`'\"]http://(?!127\.0\.0\.1|localhost)")
+_PUBBLICA_HTTP = re.compile(r"\bpublish['\"]?\s*:[^{}\[\]]*[\[{\n][^}\]]{0,300}?\burl['\"]?\s*:\s*['\"]?http://(?!127\.0\.0\.1|localhost)")
+
+
+def _aggiornamento(rel: str, testo: str) -> list[Finding]:
+    """`testo`: codice senza commenti, o la configurazione di electron-builder."""
+    out = [_avviso(rel, testo, "aggiornamento-indietro", M_("allowDowngrade = true: l'aggiornamento automatico installa anche "
+                   "una versione piu' vecchia. Chi riesce a pubblicare (o a rimettere in giro) una versione vecchia con un "
+                   "difetto noto la fa installare a tutti. Accenderlo solo per il tempo che serve a tornare indietro"),
+                   m.start(), Severity.LOW, ["CWE-1328"]) for m in _VERSIONI_VECCHIE.finditer(testo)]
+    out += [_avviso(rel, testo, "aggiornamento-senza-firma", M_("verifyUpdateCodeSignature spento: l'aggiornamento si installa "
+                    "senza guardare chi ha firmato il programma scaricato. Chi arriva al sito degli aggiornamenti installa "
+                    "quello che vuole su tutti i computer. Togliere l'opzione e firmare le versioni"), m.start(),
+                    Severity.MEDIUM, ["CWE-347", "CWE-494"]) for m in _SENZA_FIRMA.finditer(testo)]
+    out += [_avviso(rel, testo, "aggiornamento-senza-firma", M_("gli aggiornamenti si scaricano da un indirizzo http://, senza "
+                    "cifratura: chi sta in mezzo alla rete cambia la versione annunciata e il file scaricato. Usare https://"),
+                    m.start(), Severity.MEDIUM, ["CWE-319", "CWE-494"])
+            for schema in (_DA_HTTP, _PUBBLICA_HTTP) for m in schema.finditer(testo)]
+    return out
+
+
+def _aggiornamenti(ctx: ProjectContext, testi: dict[str, str]) -> list[Finding]:
+    out: list[Finding] = []
+    for rel in ctx.scan_files:
+        if ctx.is_test_path(rel) or ctx.is_example_path(rel):
+            continue
+        if rel in testi:
+            out += _aggiornamento(rel, js_senza_commenti(testi[rel]))
+        elif rel == "package.json" or _BUILDER_FILE.search(rel):
+            out += _aggiornamento(rel, leggi(ctx.root / rel) or "")
+    return out
 
 
 _USCITA = {"dist", "out", "build", "..", ".", "app", "renderer-dist", "__dirname"}
@@ -434,7 +478,8 @@ def _csp(ctx: ProjectContext, testi: dict[str, str], tutto: str) -> list[Finding
 class Electron(Tool):
     name = "electron"
     description = (N_("Interno: app Electron, nodeIntegration, contextIsolation, webSecurity, openExternal, preload, "
-                   "certificati, navigazione, permessi, CSP, protocolli, fuse"))
+                   "certificati, navigazione, permessi, CSP, protocolli, fuse, aggiornamento automatico, chi manda i "
+                   "messaggi IPC"))
     builtin = True
     cacheable = True
 
@@ -456,7 +501,7 @@ class Electron(Tool):
         for rel, testo in testi.items():
             if ctx.changed is None or rel in ctx.changed:
                 out += analizza(rel, testo)
-        out += analizza_progetto(ctx, testi)
+        out += analizza_progetto(ctx, testi) + _aggiornamenti(ctx, testi)
         for rel in ctx.scan_files:
             if rel.lower().endswith((".html", ".htm", ".jsx", ".tsx", ".vue")) and not ctx.is_test_path(rel):
                 testo = leggi(ctx.root / rel)

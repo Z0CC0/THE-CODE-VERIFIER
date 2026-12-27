@@ -228,21 +228,16 @@ def _non_cambia(v: ast.expr, nome: str) -> bool:
 
 def _parti_fisse(v: ast.expr, anche_liste: bool) -> list[ast.expr] | None:
     """Le parti che devono essere fisse perche' lo sia anche `v`; None se `v` non lo e' comunque."""
-    if isinstance(v, ast.Constant):
-        return []
-    if isinstance(v, ast.UnaryOp):
-        return [v.operand]
-    if isinstance(v, ast.BinOp):
-        return [v.left, v.right]
-    if isinstance(v, ast.Tuple):
-        return v.elts
+    if anche_liste and isinstance(v, (ast.List, ast.Set, ast.Dict)):
+        parti = [*v.keys, *v.values] if isinstance(v, ast.Dict) else v.elts
+        return [p for p in parti if p is not None] if parti and None not in parti else None  # {**altro}: non si sa
     if isinstance(v, ast.Call) and ast.unparse(v.func) in ("re.compile", "frozenset", "tuple"):
         return [a for a in v.args if not ast.unparse(a).startswith("re.")]
-    if anche_liste and isinstance(v, (ast.List, ast.Set)):
-        return v.elts or None
-    if not anche_liste or not isinstance(v, ast.Dict) or None in v.keys:  # {**altro}: non si sa che cosa c'e' dentro
-        return None
-    return [*(k for k in v.keys if k is not None), *v.values] or None
+    if isinstance(v, ast.BinOp):
+        return [v.left, v.right]
+    if isinstance(v, (ast.Tuple, ast.UnaryOp)):
+        return v.elts if isinstance(v, ast.Tuple) else [v.operand]
+    return [] if isinstance(v, ast.Constant) else None
 
 
 @dataclass

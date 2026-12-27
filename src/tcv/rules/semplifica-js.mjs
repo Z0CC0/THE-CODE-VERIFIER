@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 const [, , cartella, elenco, uscita] = process.argv;
 const { parse } = createRequire(join(cartella, "package.json"))("@babel/parser");
-const { limite: LIMITE, file: FILE } = JSON.parse(readFileSync(elenco, "utf8"));
+const { limite: LIMITE, file: FILE } = JSON.parse(readFileSync(elenco, "utf8"));  // tcv: ignore[tcv-js-external-to-path] percorsi scritti da TCV
 
 const MIN_CASI = 4;        // rami di una catena, perche' la tabella si legga meglio
 const MIN_RIPETUTE = 5;    // istruzioni di fila uguali tranne i valori
@@ -1040,7 +1040,7 @@ function opzioni(percorso, tipo) {
     allowUndeclaredExports: true, allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true };
 }
 
-const fd = openSync(uscita, "w");
+const fd = openSync(uscita, "w");  // tcv: ignore[tcv-js-external-to-path] percorsi scritti da TCV
 for (const [rel, assoluto] of FILE) {
   let out;
   try {

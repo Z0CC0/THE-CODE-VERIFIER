@@ -208,9 +208,9 @@ def provate(root: Path, correzioni: list, note: list[str]) -> list:
 
 def _non_va(root: Path, lettore: _Lettore, tenute: list, c) -> str | None:
     """Perche' il file con questa riscrittura non va bene, o None."""
-    from tcv.correzioni import _nel_progetto, testi_nuovi
-    path, stesse = _nel_progetto(root, c.file), [x for x in tenute if x.file == c.file]
-    senza = testi_nuovi(root, stesse).get(c.file) or (leggi_testo(path) if path else None) or ""
+    from tcv.correzioni import testi_nuovi
+    stesse = [x for x in tenute if x.file == c.file]
+    senza = testi_nuovi(root, stesse).get(c.file) or _testo(root, c.file)
     con = testi_nuovi(root, [*stesse, c]).get(c.file)
     if con is None or con == senza:
         return tr("il codice e' cambiato dopo la scansione, o un'altra correzione tocca le stesse righe")
@@ -222,6 +222,12 @@ def _non_va(root: Path, lettore: _Lettore, tenute: list, c) -> str | None:
     if dopo is None or (c.file.lower().endswith(powershell.ESTENSIONI) and not _powershell_si_legge(con)):
         return tr("il file non si leggerebbe piu'")
     return tr("il punto resterebbe com'e'") if dopo >= (prima or 0) else None
+
+
+def _testo(root: Path, rel: str) -> str:
+    base = root.resolve()
+    path = (base / rel).resolve()
+    return (leggi_testo(path) or "") if path.is_relative_to(base) else ""
 
 
 def _punti(lettore: _Lettore, c, testo: str) -> int | None:

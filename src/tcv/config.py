@@ -484,6 +484,7 @@ class Config:
     warnings: list[str] = field(default_factory=list)
     # Strumenti chiesti per nome (--only, strumenti=...): quelli spenti di default partono lo stesso.
     richiesti: set[str] = field(default_factory=set)
+    semplifica_attiva: bool = False  # lo strumento semplifica fa parte di questa scansione: clippy gli passa i suoi
 
     def effective(self) -> dict:
         """The configuration actually used, for `tcv config` and the report."""

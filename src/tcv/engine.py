@@ -20,7 +20,7 @@ from tcv.enrich import (SourceCache, apply_inline_suppressions, applica_severita
                         attach_snippets, ripulisci)
 from tcv.filters import triage
 from tcv.lingua import LINGUE, M_, N_, Testo, due_lingue, lingua, tr, tr_in, tr_n, traduci, unisci
-from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status, ToolRun, ToolState
+from tcv.models import NUOVI, SECURITY_CATEGORIES, SEMPLIFICA, Category, Finding, Severity, Status, ToolRun, ToolState
 from tcv.review import apply_reviews, load_reviews
 from tcv.scoring import Scores, by_priority, compute, formula, priority
 from tcv.tools import Tool, all_tools
@@ -315,6 +315,7 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     baseline_data = _limita_ai_cambiati(ctx, root, changed, staged, files, baseline_data)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     tools = select_tools(only, skip)
+    cfg.semplifica_attiva = SEMPLIFICA not in cfg.disable and any(t.name == SEMPLIFICA for t in tools)
     warnings = _avvisi_config(cfg, richieste) + _avvisi_collegamenti(ctx)
     result_cache = _apri_cache(ctx, cfg, warnings)
     esterni = _vista_esterni(ctx)

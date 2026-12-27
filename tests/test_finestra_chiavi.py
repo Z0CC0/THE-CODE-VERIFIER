@@ -95,7 +95,7 @@ def test_il_controllo_dei_percorsi():
 @pytest.fixture(scope="module")
 def risposte(tmp_path_factory):
     """Le risposte vere di ogni comando di chiavi.json, su un progetto di prova controllato due volte, con un
-    verdetto e una correzione da proporre; e un secondo progetto, non fidato, col report rovinato."""
+    verdetto, una correzione da proporre e un pezzo da semplificare; e un secondo progetto, non fidato, col report rovinato."""
     base = tmp_path_factory.mktemp("chiavi")
     casa, neutra, progetto = base / "casa", base / "neutra", base / "piccolo"
     for c in (casa / "progetti", neutra, progetto):
@@ -104,6 +104,8 @@ def risposte(tmp_path_factory):
         "import os\nimport subprocess\n\nimport requests\n\n\ndef lancia():\n    os.system(input())\n\n\n"
         "def calcola(x):\n    return eval(x)\n\n\ndef esegui(c):\n    subprocess.call(c, shell=True)\n\n\n"
         "def stato():\n    subprocess.run(\"git status\", shell=True)\n\n\ndef prendi(u):\n    return requests.get(u)\n\n\n"
+        # un pezzo che si accorcia (gruppo simplify): return any(r.attiva for r in righe)
+        "def c_e_una_attiva(righe):\n    for r in righe:\n        if r.attiva:\n            return True\n    return False\n\n\n"
         "if __name__ == \"__main__\":\n    lancia()\n    calcola(input())\n    esegui(input())\n    stato()\n    prendi(input())\n",
         encoding="utf-8")
     t = Tcv(casa, neutra)
@@ -131,6 +133,11 @@ def risposte(tmp_path_factory):
     dettaglio, spiegazione = t.leggi([("findings.read", {"finding": scelto["id"]}),
                                       ("findings.explain", {"finding": scelto["id"]})], dati)
     r["findings.read"], r["findings.explain"] = dettaglio["data"], spiegazione["data"]
+    # uno che si puo' semplificare: la proposta (rewrite) con tutti i suoi campi. Se tcv non ne trova, l'elenco e'
+    # vuoto e cade solo il controllo di queste chiavi
+    corto = next((f for f in trovati["data"] if f.get("bucket") == "simplify"), None)
+    r["findings.read (da semplificare)"] = (
+        t.leggi([("findings.read", {"finding": corto["id"]})], dati)[0]["data"] if corto else {})
     impostazioni, correzioni = t.leggi([("settings.read", {}), ("fixes.list", {})], progetto)
     r["settings.read"], r["fixes.list"] = impostazioni["data"], correzioni["data"]
     richieste = t.leggi([("prompt.list", {})], progetti)[0]

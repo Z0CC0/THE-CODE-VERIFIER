@@ -46,6 +46,13 @@ pub struct Interno {
     giudicando: bool,
     /// Le correzioni trovate: id e se e' scelta.
     correzioni: Vec<(String, bool)>,
+    /// Quelle che accorciano il codice (`semplifica/...`): si scelgono una per una, mai con TUTTE.
+    semplificazioni: HashSet<String>,
+    /// I risultati a cui e' stato tolto il verdetto da questa finestra: uno messo da parte prima dell'ultimo controllo
+    /// nel report e' ancora soppresso, ma nella lista di SI PUO' SEMPLIFICARE torna subito.
+    rimessi: HashSet<String>,
+    /// Il posto nella lista di quello appena messo da parte (o rimesso): si apre chi prende il suo posto.
+    posto: Option<usize>,
     /// Di quale progetto sono la lista dei risultati e le correzioni mostrate.
     risultati_di: Option<String>,
     correzioni_di: Option<String>,
@@ -466,7 +473,7 @@ pub fn leggi_riassunto(ui: &Principale) {
     });
 }
 
-fn mostra_riassunto(ui: &Principale, d: &Value) {
+pub(crate) fn mostra_riassunto(ui: &Principale, d: &Value) {
     let c = ui.global::<StatoControlla>();
     c.set_stato(s(&testo_di(d, "state")));
     c.set_frase(s(&lingua::accenti(&testo_di(d, "verdict"))));
@@ -476,7 +483,12 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
         .map(|n| s(&lingua::percorso(&lingua::accenti(n)))).collect()).unwrap_or_default();
     c.set_note(modello(note));
     c.set_scomposizione(s(&scomposizione(d)));
-    c.set_non_contati(d.get("not_counted").and_then(|n| n.get("total")).and_then(Value::as_i64).unwrap_or(0) as i32);
+    let semplifica = d.get("simplify").cloned().unwrap_or(Value::Null);
+    c.set_semplifica(s(&riga_semplifica(numero(&semplifica, "count").unwrap_or(0), numero(&semplifica, "lines").unwrap_or(0), inglese())));
+    c.set_semplifica_aiuto(s(&lingua::accenti(&testo_di(&semplifica, "hint"))));
+    // quanti si vedono solo con la vista esperta: quelli da semplificare hanno gia' la loro riga e il loro gruppo
+    let non_contati = d.get("not_counted").cloned().unwrap_or(Value::Null);
+    c.set_non_contati((numero(&non_contati, "total").unwrap_or(0) - numero(&non_contati, "simplify").unwrap_or(0)).max(0) as i32);
     c.set_errore(s(&errore_del_controllo(ui, &testo_di(d, "id"))));
     let gruppi: Vec<Gruppo> = d.get("buckets").and_then(Value::as_array).map(|v| v.iter().map(|b| Gruppo {
         chiave: s(&testo_di(b, "key")),
@@ -501,6 +513,28 @@ fn mostra_riassunto(ui: &Principale, d: &Value) {
     c.set_letto(true);
 }
 
+/// La riga di Controlla sotto i quattro numeri: quanti punti si possono semplificare e quante righe si risparmiano
+/// (summary.read simplify). "" se non ce ne sono, o se tcv e' di una versione che non lo dice.
+fn riga_semplifica(punti: i64, righe: i64, en: bool) -> String {
+    if punti <= 0 {
+        return String::new();
+    }
+    let mut t = match (punti, en) {
+        (1, false) => "1 punto si può semplificare".to_string(),
+        (1, true) => "1 spot can be simplified".to_string(),
+        (n, false) => format!("{n} punti si possono semplificare"),
+        (n, true) => format!("{n} spots can be simplified"),
+    };
+    match (righe, en) {
+        (r, _) if r <= 0 => {}
+        (1, false) => t.push_str(": 1 riga in meno"),
+        (1, true) => t.push_str(": 1 fewer line"),
+        (r, false) => t.push_str(&format!(": {r} righe in meno")),
+        (r, true) => t.push_str(&format!(": {r} fewer lines")),
+    }
+    t
+}
+
 /// Per la vista esperta, che mostra tutti gli attivi: quanti contano e perche' gli altri no (summary.read
 /// not_counted). «322 risultati attivi: 230 contano · 81 informativi · 11 nel codice mai usato»; "" se contano tutti.
 fn scomposizione(d: &Value) -> String {
@@ -511,7 +545,7 @@ fn scomposizione(d: &Value) -> String {
     let en = inglese();
     let (tutti, contano) = (numero(d, "all_active").unwrap_or(0), numero(d, "active").unwrap_or(0));
     let mut parti = vec![if en { format!("{tutti} active findings: {contano} count") } else { format!("{tutti} risultati attivi: {contano} contano") }];
-    for chiave in ["info", "tests", "examples", "unused", "false_positive"] {
+    for chiave in ["info", "simplify", "tests", "examples", "unused", "false_positive"] {
         let n = numero(&nc, chiave).unwrap_or(0);
         if n == 0 {
             continue;
@@ -519,6 +553,8 @@ fn scomposizione(d: &Value) -> String {
         parti.push(match (chiave, en) {
             ("info", false) => format!("{n} {}", if n == 1 { "informativo" } else { "informativi" }),
             ("info", true) => format!("{n} informational"),
+            ("simplify", false) => format!("{n} da semplificare"),
+            ("simplify", true) => format!("{n} to simplify"),
             ("tests", false) => format!("{n} nei collaudi"),
             ("tests", true) => format!("{n} in tests"),
             ("examples", false) => format!("{n} negli esempi"),
@@ -557,10 +593,11 @@ fn dove_e_posti(dove: &str, posti: i64) -> String {
     }
 }
 
-/// I Problemi con un gruppo scelto: "" tutti, "gravi", o la chiave di un gruppo di summary.read.
+/// I Problemi con un gruppo scelto: "" tutti, "gravi", la chiave di un gruppo di summary.read, o "simplify".
 pub fn vedi_problemi(ui: &Principale, gruppo: &str, aperto: Option<String>) {
     let r = ui.global::<StatoRisultati>();
-    r.set_filtro(match gruppo { "gravi" => 1, "security" => 2, "bugs" => 3, "deps" => 4, "complexity" => 5, _ => 0 });
+    r.set_filtro(match gruppo { "gravi" => 1, "security" => 2, "bugs" => 3, "deps" => 4, "complexity" => 5, "simplify" => SEMPLIFICA, _ => 0 });
+    r.set_da_parte(false);
     r.set_stato(0);
     r.set_gravita(0);
     r.set_da_rivedere(false);
@@ -651,6 +688,9 @@ fn progetto_cambiato(ui: &Principale) {
     r.set_scelto(-1);
     r.set_conteggio(s(""));
     r.set_s_c_e(false);
+    r.set_r_c_e(false);
+    r.set_da_parte(false);
+    r.set_messi_da_parte(0);
     r.set_chiede_togli(false);
     prompt::azzera(ui, false);
     let c = ui.global::<StatoCorrezioni>();
@@ -666,6 +706,8 @@ fn progetto_cambiato(ui: &Principale) {
         i.mostrato = None;
         i.carica_dettaglio = false;
         i.correzioni.clear();
+        i.rimessi.clear();
+        i.posto = None;
         i.risultati_di = None;
         i.correzioni_di = None;
     });
@@ -891,10 +933,22 @@ const GRAVITA: [&str; 4] = ["critical", "high", "medium", "low"];
 /// I gruppi dei Problemi (dopo «tutti» e «gravi»), con le chiavi di summary.read.
 const GRUPPI: [&str; 4] = ["security", "bugs", "deps", "complexity"];
 
+/// Il filtro SI PUO' SEMPLIFICARE, l'ultimo: non sono errori, quindi non passa da «quelli che contano» ne' dalla gravita'.
+const SEMPLIFICA: i32 = 6;
+
 /// I parametri di `findings.list` per i filtri scelti. Nella vista semplice solo i problemi che contano (gli stessi
 /// numeri di Controlla); nella vista esperta anche attivi/soppressi/tutti, la gravita', da rivedere e nuovi.
 pub fn filtri_risultati(filtro: i32, esperta: bool, stato: i32, gravita: i32, da_rivedere: bool, nuovi: bool) -> Map<String, Value> {
     let mut filtri = Map::new();
+    if filtro == SEMPLIFICA {
+        // tutti, anche i soppressi: quelli tolti con NON MI SERVE si guardano e si rimettono (`da_semplificare`)
+        filtri.insert("bucket".into(), json!("simplify"));
+        filtri.insert("status".into(), json!("all"));
+        if esperta && nuovi {
+            filtri.insert("new".into(), json!(true));
+        }
+        return filtri;
+    }
     if esperta {
         filtri.insert("status".into(), json!(STATI[stato.clamp(0, 2) as usize]));
         // GRAVI e i gruppi sono i numeri della scheda e dei consigli: la loro lista ha quei problemi, non di piu'
@@ -940,15 +994,63 @@ pub fn leggi_risultati(ui: &Principale) {
             r.set_caricando(false);
             match esito {
                 Ok(v) => mostra_risultati(ui, &v, id_progetto),
+                Err(e) if r.get_filtro() == SEMPLIFICA && gruppo_sconosciuto(&e) => mostra_risultati(ui, &[], id_progetto),
                 Err(e) => errore(ui, &e),
             }
         });
 }
 
-fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
-    let lista = risposte.first().and_then(|x| x.get("data")).and_then(Value::as_array).cloned().unwrap_or_default();
+/// Un tcv di una versione prima non conosce il gruppo `simplify` e rifiuta il parametro `bucket`: per la finestra non e'
+/// un guasto, vuol dire che non c'e' niente da semplificare.
+fn gruppo_sconosciuto(e: &Errore) -> bool {
+    e.tipo == Tipo::Rifiuto && e.frase.contains("bucket") && e.frase.contains("simplify")
+}
+
+/// I risultati di SI PUO' SEMPLIFICARE divisi in due, dal risparmio piu' grande: quelli da fare, e quelli messi da parte
+/// con NON MI SERVE (il loro verdetto salvato e' `false_positive`). Un soppresso per un altro motivo (una regola
+/// spenta) non sta in nessuno dei due; uno a cui si e' appena tolto il verdetto torna fra quelli da fare.
+fn da_semplificare(lista: &[Value], verdetti: &HashMap<String, Value>, rimessi: &HashSet<String>) -> (Vec<Value>, Vec<Value>) {
+    let (mut da_fare, mut messi) = (vec![], vec![]);
+    for f in lista {
+        let id = testo_di(f, "id");
+        if verdetti.get(&id).is_some_and(|v| testo_di(v, "verdict") == "false_positive") {
+            messi.push(f.clone());
+        } else if testo_di(f, "status") != "suppressed" || rimessi.contains(&id) {
+            da_fare.push(f.clone());
+        }
+    }
+    for v in [&mut da_fare, &mut messi] {
+        v.sort_by_key(|f| -numero(f, "saved").unwrap_or(0));
+    }
+    (da_fare, messi)
+}
+
+/// Quanti sono nella lista: problemi, o punti da semplificare (che problemi non sono).
+fn quanti_nella_lista(n: usize, semplifica: bool, en: bool) -> String {
+    match (semplifica, en) {
+        (false, false) => format!("{n} problem{}", if n == 1 { "a" } else { "i" }),
+        (false, true) => format!("{n} problem{}", if n == 1 { "" } else { "s" }),
+        (true, false) => format!("{n} punt{}", if n == 1 { "o" } else { "i" }),
+        (true, true) => format!("{n} spot{}", if n == 1 { "" } else { "s" }),
+    }
+}
+
+pub(crate) fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
+    let mut lista = risposte.first().and_then(|x| x.get("data")).and_then(Value::as_array).cloned().unwrap_or_default();
     let verdetti: HashMap<String, Value> = risposte.get(1).and_then(|x| x.get("data")).and_then(Value::as_array)
         .map(|v| v.iter().map(|x| (testo_di(x, "id"), x.clone())).collect()).unwrap_or_default();
+    let r = ui.global::<StatoRisultati>();
+    let semplifica = r.get_filtro() == SEMPLIFICA;
+    let mut posto = 0;   // chi si apre se quello aperto non c'e' piu': il piu' urgente
+    if semplifica {
+        let (da_fare, messi) = con(|i| da_semplificare(&lista, &verdetti, &i.rimessi));
+        r.set_messi_da_parte(messi.len() as i32);
+        if messi.is_empty() {
+            r.set_da_parte(false);
+        }
+        lista = if r.get_da_parte() { messi } else { da_fare };
+        posto = con(|i| i.posto.take()).unwrap_or(0).min(lista.len().saturating_sub(1));
+    }
     let righe: Vec<Risultato> = lista.iter().map(|f| {
         let id = testo_di(f, "id");
         let titolo = Some(testo_di(f, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| testo_di(f, "message"));
@@ -964,17 +1066,13 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
             nuovo: testo_di(f, "baseline") == "new",
             soppresso: testo_di(f, "status") == "suppressed",
             verdetto: s(&verdetti.get(&id).map(|v| testo_di(v, "verdict")).unwrap_or_default()),
+            in_meno: numero(f, "saved").unwrap_or(0) as i32,
         }
     }).collect();
     let ids: Vec<String> = lista.iter().map(|f| testo_di(f, "id")).collect();
     let aperto = con(|i| i.aperto.clone());
     let indice = aperto.as_ref().and_then(|a| ids.iter().position(|x| x == a));
-    let r = ui.global::<StatoRisultati>();
-    r.set_conteggio(s(&if inglese() {
-        format!("{} problem{}", ids.len(), if ids.len() == 1 { "" } else { "s" })
-    } else {
-        format!("{} problem{}", ids.len(), if ids.len() == 1 { "a" } else { "i" })
-    }));
+    r.set_conteggio(s(&quanti_nella_lista(ids.len(), semplifica, inglese())));
     // il gruppo di ogni problema, per il dettaglio (Sicurezza, Errori nel codice...): i nomi sono quelli di summary.read
     con(|i| i.gruppi_dei_risultati = lista.iter().map(|f| (testo_di(f, "id"), testo_di(f, "bucket"))).collect());
     r.set_risultati(modello(righe));
@@ -988,7 +1086,7 @@ fn mostra_risultati(ui: &Principale, risposte: &[Value], id_progetto: String) {
             r.set_scelto(n as i32);
             apri_risultato(ui, n as i32);
         }
-        None if !ids.is_empty() => apri_risultato(ui, 0),   // il piu' urgente, aperto subito
+        None if !ids.is_empty() => apri_risultato(ui, posto as i32),   // il piu' urgente, aperto subito
         None => {
             r.set_scelto(-1);
             r.set_dettaglio(false);
@@ -1111,7 +1209,7 @@ pub fn spiegazione(testo: &str) -> Spiegazione {
 /// `findings.explain`: le parti del testo, ma «cos'e'» e' `meaning` (un testo di TCV nella lingua scelta) e il
 /// messaggio dello strumento, spesso in inglese, va a parte (`tool_message`, solo nella vista esperta). I testi
 /// da leggere prendono gli accenti giusti; gli esempi di codice restano come sono.
-fn mostra_spiegazione(ui: &Principale, dati: Option<&Value>) {
+pub(crate) fn mostra_spiegazione(ui: &Principale, dati: Option<&Value>) {
     let r = ui.global::<StatoRisultati>();
     let testo = dati.map(|d| testo_di(d, "text"));
     let sp = testo.as_deref().map(spiegazione).unwrap_or_default();
@@ -1127,15 +1225,48 @@ fn mostra_spiegazione(ui: &Principale, dati: Option<&Value>) {
     r.set_s_c_e(!(sp.cosa.is_empty() && sp.perche.is_empty() && sp.come.is_empty()));
 }
 
-/// CHIEDI A CLAUDE sul problema aperto: la vista Prompt con la richiesta scelta (explain, fix_one, review), il
+/// CHIEDI A CLAUDE sul problema aperto: la vista Prompt con la richiesta scelta (explain, fix_one, review, simplify), il
 /// problema gia' scritto e il prompt fatto.
 pub fn chiedi_a_claude(ui: &Principale, richiesta: &str) {
     let Some(id) = risultato_aperto() else { return };
     prompt::apri_con(ui, richiesta, Some(id), &[]);
 }
 
-fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
+/// Il codice di una proposta, riga per riga, coi numeri del file a partire da `prima_riga`.
+fn righe_di_codice(testo: &str, prima_riga: i64) -> Vec<RigaCodice> {
+    testo.trim_end_matches('\n').split('\n').zip(prima_riga..).map(|(t, n)| RigaCodice {
+        n: s(&n.to_string()),
+        testo: s(&lingua::visibile(&t.trim_end_matches('\r').replace('\t', "    "))),
+        segnata: false,
+    }).collect()
+}
+
+/// SI PUO' SEMPLIFICARE: la proposta di un risultato (findings.read, `rewrite`): il codice com'e' e come diventa, quante
+/// righe si risparmiano, quanto ci si puo' fidare e gli altri posti uguali. Senza proposta il dettaglio e' quello di sempre.
+fn mostra_proposta(ui: &Principale, proposta: Option<&Value>) {
     let r = ui.global::<StatoRisultati>();
+    let Some(p) = proposta.filter(|p| p.is_object()) else {
+        r.set_r_c_e(false);
+        return;
+    };
+    let inizio = numero(p, "start").unwrap_or(1);
+    r.set_r_in_meno(numero(p, "saved").unwrap_or(0) as i32);
+    r.set_r_livello(s(&testo_di(p, "level")));
+    r.set_r_rischio(s(&lingua::accenti(&testo_di(p, "risk"))));
+    r.set_r_prima(modello(righe_di_codice(&testo_di(p, "before"), inizio)));
+    // null: un'idea senza il codice pronto. Un testo vuoto invece vuol dire che quelle righe spariscono
+    let dopo = p.get("after").and_then(Value::as_str).map(|t| righe_di_codice(t, inizio)).unwrap_or_default();
+    r.set_r_dopo(modello(dopo));
+    let posti: Vec<SharedString> = p.get("places").and_then(Value::as_array).map(|v| v.iter().skip(1).filter_map(|x| {
+        Some(s(&format!("{}:{}", x.get(0)?.as_str()?, x.get(1)?.as_i64()?)))
+    }).collect()).unwrap_or_default();
+    r.set_r_posti(modello(posti));
+    r.set_r_c_e(true);
+}
+
+pub(crate) fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
+    let r = ui.global::<StatoRisultati>();
+    mostra_proposta(ui, f.get("rewrite"));
     let riga = numero(f, "line");
     let percorso = testo_di(f, "path");
     r.set_d_nome(s(&testo_di(f, "name")));
@@ -1219,19 +1350,36 @@ fn mostra_risultato(ui: &Principale, f: &Value, nuovo: bool) {
 /// arrivando; un secondo clic mentre si salva non fa niente. Dopo, si rileggono la lista e i numeri dei progetti
 /// (da rivedere), e il prompt si rifa'.
 pub fn giudica(ui: &Principale, verdetto: &str) {
+    let motivo = ui.global::<StatoRisultati>().get_motivo().to_string();
+    salva_verdetto(ui, "giudica", verdetto, motivo, None);
+}
+
+/// NON MI SERVE su un punto da semplificare: un verdetto `false_positive` col motivo scritto da noi, e il punto passa fra
+/// quelli messi da parte. Si torna indietro con RIMETTILO NELLA LISTA (`togli_verdetto`).
+pub fn non_mi_serve(ui: &Principale) {
+    let motivo = it_en("Non mi serve: semplificazione messa da parte dalla finestra", "I don't need it: simplification set aside from the window");
+    let detto = it_en("Messo da parte: lo ritrovi in MESSI DA PARTE, da dove puoi rimetterlo.", "Set aside: you find it under SET ASIDE, where you can put it back.");
+    salva_verdetto(ui, "non_mi_serve", "false_positive", motivo.to_string(), Some(detto));
+}
+
+/// `bottone`: chi l'ha chiesto (la tabella BUTTONS dice il comando); `detto`: la frase in basso quando riesce, al
+/// posto di quella di tcv.
+fn salva_verdetto(ui: &Principale, bottone: &'static str, verdetto: &str, motivo: String, detto: Option<&'static str>) {
     let Some(p) = progetto_scelto() else { return };
     let Some(id) = con(|i| bersaglio_del_verdetto(i.aperto.as_deref(), i.mostrato.as_deref(), i.carica_dettaglio)
         .filter(|_| !i.giudicando)) else { return };
-    let r = ui.global::<StatoRisultati>();
-    con(|i| i.giudicando = true);
+    con(|i| { i.giudicando = true; i.posto = i.risultati.iter().position(|x| *x == id); });
     segna_lavora(ui);
-    let parametri = json!({"finding": id, "verdict": verdetto, "reason": r.get_motivo().to_string()});
+    let parametri = json!({"finding": id, "verdict": verdetto, "reason": motivo});
     let dati = dati_di(&p);
-    in_fondo_azione(ui, move || tcv::esegui(comando("giudica"), parametri, Some(&dati)), |ui, esito| {
+    in_fondo_azione(ui, move || tcv::esegui(comando(bottone), parametri, Some(&dati)), move |ui, esito| {
         con(|i| i.giudicando = false);
         segna_lavora(ui);
         let fatto = esito.is_ok();
         dopo_un_azione(ui, esito);
+        if let Some(t) = detto.filter(|_| fatto) {
+            messaggio(ui, t, false);
+        }
         leggi_risultati(ui);
         if fatto {
             rileggi(ui);
@@ -1239,21 +1387,35 @@ pub fn giudica(ui: &Principale, verdetto: &str) {
     });
 }
 
+/// RIMETTILO NELLA LISTA: toglie il «non mi serve» (senza chiedere: NON MI SERVE lo rimette da parte).
+pub fn rimetti(ui: &Principale) {
+    cancella_verdetto(ui, "rimetti", Some(it_en("Rimesso fra i punti da semplificare.", "Back among the spots to simplify.")));
+}
+
 /// Toglie il verdetto del risultato aperto: `verdicts.delete` (non si puo' annullare: la finestra ha
 /// chiesto prima).
 pub fn togli_verdetto(ui: &Principale) {
+    cancella_verdetto(ui, "togli_verdetto", None);
+}
+
+fn cancella_verdetto(ui: &Principale, bottone: &'static str, detto: Option<&'static str>) {
     let Some(p) = progetto_scelto() else { return };
     let Some(id) = con(|i| bersaglio_del_verdetto(i.aperto.as_deref(), i.mostrato.as_deref(), i.carica_dettaglio)
         .filter(|_| !i.giudicando)) else { return };
-    con(|i| i.giudicando = true);
+    con(|i| { i.giudicando = true; i.posto = i.risultati.iter().position(|x| *x == id); });
     segna_lavora(ui);
     let dati = dati_di(&p);
-    in_fondo_azione(ui, move || tcv::esegui(comando("togli_verdetto"), json!({"verdict": id}), Some(&dati)), |ui, esito| {
+    let tolto = id.clone();
+    in_fondo_azione(ui, move || tcv::esegui(comando(bottone), json!({"verdict": id}), Some(&dati)), move |ui, esito| {
         con(|i| i.giudicando = false);
         segna_lavora(ui);
         let fatto = esito.is_ok();
         dopo_un_azione(ui, esito);
+        if let Some(t) = detto.filter(|_| fatto) {
+            messaggio(ui, t, false);
+        }
         if fatto {
+            con(|i| i.rimessi.insert(tolto));
             ui.global::<StatoRisultati>().set_motivo(s(""));
         }
         leggi_risultati(ui);
@@ -1293,6 +1455,8 @@ pub fn cerca_correzioni(ui: &Principale) {
             Ok(v) => {
                 let risposta = v.into_iter().next().unwrap_or(Value::Null);
                 let lista = risposta.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+                // chi accorcia il codice non corregge un problema: si propone, ma lo sceglie la persona
+                let semplificazioni: HashSet<String> = lista.iter().filter(|x| e_una_semplificazione(&testo_di(x, "rule"))).map(|x| testo_di(x, "id")).collect();
                 let righe: Vec<Correzione> = lista.iter().map(|x| {
                     let riga = numero(x, "line").unwrap_or(0);
                     Correzione {
@@ -1302,7 +1466,7 @@ pub fn cerca_correzioni(ui: &Principale) {
                         tipo: s(etichetta_correzione(tipo_di_correzione(&testo_di(x, "file"), &testo_di(x, "rule")))),
                         prima: s(&lingua::visibile(testo_di(x, "before").trim())),
                         dopo: s(&lingua::visibile(testo_di(x, "after").trim())),
-                        scelta: true,
+                        scelta: !semplificazioni.contains(&testo_di(x, "id")),
                     }
                 }).collect();
                 let tipi: Vec<&str> = lista.iter().map(|x| tipo_di_correzione(&testo_di(x, "file"), &testo_di(x, "rule"))).collect();
@@ -1310,11 +1474,12 @@ pub fn cerca_correzioni(ui: &Principale) {
                 let note: Vec<SharedString> = testo_di(&risposta, "text").lines()
                     .filter_map(|r| ["non corretto: ", "not fixed: "].iter().find_map(|p| r.strip_prefix(p))).map(s).collect();
                 con(|i| {
-                    i.correzioni = lista.iter().map(|x| (testo_di(x, "id"), true)).collect();
+                    i.correzioni = righe.iter().map(|x| (x.id.to_string(), x.scelta)).collect();
+                    i.semplificazioni = semplificazioni;
                     i.correzioni_di = Some(id_progetto);
                 });
-                c.set_scelte(righe.len() as i32);
                 c.set_correzioni(modello(righe));
+                conta_scelte(ui);
                 c.set_note(modello(note));
                 c.set_cercate(true);
             }
@@ -1330,20 +1495,34 @@ pub fn scegli_correzione(ui: &Principale, indice: i32, scelta: bool) {
         riga.scelta = scelta;
         modello_c.set_row_data(indice as usize, riga);
     }
-    let n = con(|i| {
-        if let Some(x) = i.correzioni.get_mut(indice.max(0) as usize) {
-            x.1 = scelta;
-        }
-        i.correzioni.iter().filter(|x| x.1).count()
-    });
-    c.set_scelte(n as i32);
+    con(|i| if let Some(x) = i.correzioni.get_mut(indice.max(0) as usize) { x.1 = scelta; });
+    conta_scelte(ui);
 }
 
+/// Quante correzioni sono scelte, e se TUTTE e' acceso: lo e' quando sono scelte tutte quelle che TUTTE sceglie.
+fn conta_scelte(ui: &Principale) {
+    let (scelte, tutte) = con(|i| {
+        let mut correzioni = i.correzioni.iter().filter(|x| !i.semplificazioni.contains(&x.0)).peekable();
+        (i.correzioni.iter().filter(|x| x.1).count(), correzioni.peek().is_some() && correzioni.all(|x| x.1))
+    });
+    let c = ui.global::<StatoCorrezioni>();
+    c.set_scelte(scelte as i32);
+    c.set_tutte_scelte(tutte);
+}
+
+/// TUTTE: sceglie (o toglie) tutte le correzioni. Le semplificazioni si scelgono solo una per una: TUTTE le puo' togliere,
+/// non mettere.
 pub fn tutte_le_correzioni(ui: &Principale, scelta: bool) {
-    let n = con(|i| i.correzioni.len());
-    for k in 0..n {
+    let quali: Vec<usize> = con(|i| i.correzioni.iter().enumerate()
+        .filter(|(_, x)| !(scelta && i.semplificazioni.contains(&x.0))).map(|(k, _)| k).collect());
+    for k in quali {
         scegli_correzione(ui, k as i32, scelta);
     }
+}
+
+/// Una correzione che accorcia il codice senza correggere un problema (`semplifica/<regola>`).
+fn e_una_semplificazione(regola: &str) -> bool {
+    regola.starts_with("semplifica/")
 }
 
 /// Applica le correzioni scelte: `fixes.apply fixes=<id,id>` (la finestra ha chiesto prima).
@@ -1388,11 +1567,14 @@ fn parametri_correzioni(p: &Value, mut parametri: Value) -> Value {
 }
 
 /// Che cosa tocca una correzione, per dirlo senza sigle: github (azioni e permessi dei workflow), librerie
-/// (versioni fissate), falle (librerie con falle note da aggiornare), docker (immagini), codice (il resto).
+/// (versioni fissate), falle (librerie con falle note da aggiornare), docker (immagini), semplifica (il codice si
+/// accorcia e basta), codice (il resto).
 pub fn tipo_di_correzione(file: &str, regola: &str) -> &'static str {
     let f = file.replace('\\', "/").to_lowercase();
     let nome = f.rsplit('/').next().unwrap_or(&f).to_string();
-    if regola == "vulnerable-dependency" {
+    if e_una_semplificazione(regola) {
+        "semplifica"
+    } else if regola == "vulnerable-dependency" {
         "falle"
     } else if f.starts_with(".github/") || f.contains("/.github/") {
         "github"
@@ -1413,6 +1595,7 @@ fn etichetta_correzione(tipo: &str) -> &'static str {
         "docker" => "DOCKER",
         "librerie" => it_en("LIBRERIE", "LIBRARIES"),
         "falle" => it_en("FALLA NOTA", "KNOWN FLAW"),
+        "semplifica" => it_en("SI ACCORCIA", "GETS SHORTER"),
         _ => it_en("CODICE", "CODE"),
     }
 }
@@ -1425,7 +1608,7 @@ pub fn correzioni_trovate(tipi: &[&str], sistemabili: usize) -> String {
     }
     let en = inglese();
     let mut parti = vec![];
-    for tipo in ["github", "librerie", "docker", "falle", "codice"] {
+    for tipo in ["github", "librerie", "docker", "falle", "codice", "semplifica"] {
         let n = tipi.iter().filter(|t| **t == tipo).count();
         if n == 0 {
             continue;
@@ -1439,6 +1622,8 @@ pub fn correzioni_trovate(tipi: &[&str], sistemabili: usize) -> String {
             ("docker", true) => format!("{n} in the Docker images"),
             ("falle", false) => format!("{n} per librerie con falle note da aggiornare"),
             ("falle", true) => format!("{n} for libraries with known flaws to upgrade"),
+            ("semplifica", false) => format!("{n} per accorciare il codice (non {}: decidi tu)", if n == 1 { "scelta" } else { "scelte" }),
+            ("semplifica", true) => format!("{n} to make the code shorter (not chosen: you decide)"),
             (_, false) => if n == 1 { "1 piccola correzione nel codice".to_string() } else { format!("{n} piccole correzioni nel codice") },
             (_, true) => if n == 1 { "1 small fix in the code".to_string() } else { format!("{n} small fixes in the code") },
         });
@@ -1449,7 +1634,8 @@ pub fn correzioni_trovate(tipi: &[&str], sistemabili: usize) -> String {
         (false, _) => format!("Trovate {tutte}: {}.", parti.join(", ")),
         (true, _) => format!("Found {tutte}: {}.", parti.join(", ")),
     };
-    if tutte > sistemabili {
+    // le semplificazioni non rendono piu' sicuro niente: la frase e' sulle altre
+    if tipi.iter().filter(|x| **x != "semplifica").count() > sistemabili {
         t.push(' ');
         t.push_str(&match (en, sistemabili) {
             (false, 0) => "Nessuna sistema un problema contato nei numeri: rendono più sicuro il progetto dove i numeri non contano (collaudi, esempi, codice mai usato, risultati informativi).".to_string(),
@@ -1807,6 +1993,10 @@ pub fn collega(ui: &Principale) {
     let d = ui.as_weak();
     r.on_togli(move || if let Some(ui) = d.upgrade() { togli_verdetto(&ui) });
     let d = ui.as_weak();
+    r.on_non_mi_serve(move || if let Some(ui) = d.upgrade() { non_mi_serve(&ui) });
+    let d = ui.as_weak();
+    r.on_rimetti(move || if let Some(ui) = d.upgrade() { rimetti(&ui) });
+    let d = ui.as_weak();
     r.on_chiedi(move |q| if let Some(ui) = d.upgrade() { chiedi_a_claude(&ui, &q) });
 
     prompt::collega(ui);
@@ -1921,6 +2111,49 @@ mod prove {
         assert_eq!(Value::Object(filtri_risultati(1, true, 0, 0, false, false)), json!({"status": "active", "counted": true, "severity": "high"}));
         assert_eq!(Value::Object(filtri_risultati(2, true, 0, 0, false, false)), json!({"status": "active", "counted": true, "bucket": "security"}));
         assert_eq!(Value::Object(filtri_risultati(0, true, 0, 0, false, false)), json!({"status": "active"}));
+        // si puo' semplificare: non sono errori, quindi ne' `counted` ne' gravita', nella vista semplice e in quella esperta
+        assert_eq!(Value::Object(filtri_risultati(6, false, 0, 0, false, false)), json!({"bucket": "simplify", "status": "all"}));
+        assert_eq!(Value::Object(filtri_risultati(6, true, 1, 3, true, true)), json!({"bucket": "simplify", "status": "all", "new": true}));
+    }
+
+    #[test]
+    fn la_riga_di_quanto_si_semplifica() {
+        assert_eq!(riga_semplifica(12, 85, false), "12 punti si possono semplificare: 85 righe in meno");
+        assert_eq!(riga_semplifica(1, 1, false), "1 punto si può semplificare: 1 riga in meno");
+        assert_eq!(riga_semplifica(12, 85, true), "12 spots can be simplified: 85 fewer lines");
+        assert_eq!(riga_semplifica(1, 1, true), "1 spot can be simplified: 1 fewer line");
+        assert_eq!(riga_semplifica(0, 0, false), "");
+        assert_eq!((quanti_nella_lista(1, true, false).as_str(), quanti_nella_lista(3, true, true).as_str()), ("1 punto", "3 spots"));
+        assert_eq!((quanti_nella_lista(1, false, false).as_str(), quanti_nella_lista(0, false, true).as_str()), ("1 problema", "0 problems"));
+    }
+
+    #[test]
+    fn i_punti_da_semplificare_si_dividono_fra_da_fare_e_messi_da_parte() {
+        let f = |id: &str, saved: i64, stato: &str| json!({"id": id, "saved": saved, "status": stato});
+        let lista = [f("a", 2, "active"), f("b", 9, "active"), f("c", 4, "active"), f("d", 5, "suppressed"), f("e", 6, "suppressed"), f("g", 7, "suppressed")];
+        let verdetti: HashMap<String, Value> = [("c", "false_positive"), ("d", "false_positive"), ("a", "confirmed")].into_iter()
+            .map(|(k, v)| (k.to_string(), json!({"verdict": v}))).collect();
+        let ids = |v: &[Value]| v.iter().map(|x| testo_di(x, "id")).collect::<Vec<_>>();
+        // e: soppresso per un altro motivo; g: gli si e' appena tolto il verdetto, torna senza aspettare il controllo
+        let (da_fare, messi) = da_semplificare(&lista, &verdetti, &HashSet::from(["g".to_string()]));
+        assert_eq!(ids(&da_fare), ["b", "g", "a"]);
+        assert_eq!(ids(&messi), ["d", "c"]);
+    }
+
+    #[test]
+    fn un_tcv_che_non_conosce_il_gruppo_non_e_un_guasto() {
+        let rifiuto = |t: &str| tcv::errore(&json!({"ok": false, "error": t}).to_string(), Some(1));
+        assert!(gruppo_sconosciuto(&rifiuto("line 1: findings.list: bucket: given \"simplify\", accepted: security, bugs, deps, complexity")));
+        assert!(!gruppo_sconosciuto(&rifiuto("line 1: findings.list: il report non si legge")));
+        assert!(!gruppo_sconosciuto(&tcv::errore("Traceback\nValueError: bucket simplify", Some(1))));
+    }
+
+    #[test]
+    fn il_codice_di_una_proposta_riga_per_riga() {
+        let righe: Vec<(String, String)> = righe_di_codice("a\n\tb\r\n\nc\n", 9).iter().map(|x| (x.n.to_string(), x.testo.to_string())).collect();
+        assert_eq!(righe, [("9", "a"), ("10", "    b"), ("11", ""), ("12", "c")].map(|(n, t)| (n.to_string(), t.to_string())));
+        // un «dopo» vuoto: quelle righe spariscono, il riquadro resta con una riga vuota
+        assert_eq!(righe_di_codice("", 3).len(), 1);
     }
 
     #[test]
@@ -1958,8 +2191,32 @@ mod prove {
         assert_eq!(correzioni_trovate(&["github", "codice", "github"], 3), "Trovate 3: 2 nelle impostazioni di GitHub, 1 piccola correzione nel codice.");
         assert!(correzioni_trovate(&["falle", "librerie", "docker"], 1).starts_with("Trovate 3: 1 nelle versioni delle librerie, 1 nelle immagini Docker, 1 per librerie con falle note da aggiornare. 1 sistema un problema"));
         assert_eq!(correzioni_trovate(&[], 0), "");
+        // chi accorcia il codice non rende piu' sicuro niente, e non e' scelto da solo
+        assert_eq!(tipo_di_correzione("src/app.py", "semplifica/any-all"), "semplifica");
+        assert_eq!(correzioni_trovate(&["semplifica", "semplifica"], 0), "Trovate 2: 2 per accorciare il codice (non scelte: decidi tu).");
+        assert_eq!(correzioni_trovate(&["codice", "semplifica"], 1), "Trovate 2: 1 piccola correzione nel codice, 1 per accorciare il codice (non scelta: decidi tu).");
         assert_eq!(parametri_correzioni(&json!({"untrusted": true}), json!({})), json!({"untrusted": true}));
         assert_eq!(parametri_correzioni(&json!({"untrusted": false}), json!({"fixes": "a,b"})), json!({"fixes": "a,b"}));
+    }
+
+    /// TUTTE sceglie le correzioni ma non le semplificazioni, che si scelgono solo una per una; e le puo' togliere.
+    #[test]
+    fn tutte_non_sceglie_le_semplificazioni() {
+        crate::collaudi_ui::motore_di_prova();
+        let ui = Principale::new().unwrap();
+        let c = ui.global::<StatoCorrezioni>();
+        c.set_correzioni(modello(vec![Correzione::default(), Correzione::default()]));
+        con(|i| {
+            i.correzioni = vec![("vera".into(), false), ("corta".into(), false)];
+            i.semplificazioni = HashSet::from(["corta".to_string()]);
+        });
+        tutte_le_correzioni(&ui, true);
+        assert_eq!((c.get_scelte(), c.get_tutte_scelte()), (1, true));
+        scegli_correzione(&ui, 1, true);
+        assert_eq!((c.get_scelte(), c.get_tutte_scelte()), (2, true));
+        tutte_le_correzioni(&ui, false);
+        assert_eq!((c.get_scelte(), c.get_tutte_scelte()), (0, false));
+        con(|i| { i.correzioni.clear(); i.semplificazioni.clear(); });
     }
 
     #[test]

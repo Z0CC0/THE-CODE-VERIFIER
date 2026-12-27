@@ -313,8 +313,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
  <label><input type="checkbox" id="onlyNew"> {tr("solo nuovi")}</label>
  <label>{tr("gravita' minima")} <select id="minSev"><option value="">{tr("tutte")}</option>{sev_opts}</select></label>
 </div>
-<table id="f">{tr("<tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>")}{rows}</table>
-{_semplifica_html(result)}
+<table id="f">{tr("<tr><th>Gravita'</th><th>Categoria</th><th>Posizione</th><th>Descrizione</th><th>Fonte</th></tr>")}{rows}</table>{_semplifica_html(result)}
 {regole_html}
 <h2>{tr("Limiti")}</h2><ul>{limits}</ul>
 </main>
@@ -444,7 +443,7 @@ def _semplifica_html(result: ScanResult) -> str:
     altri = len(punti) - len(voci)
     titolo = escape(tr("Si puo' semplificare"))
     resto = escape(tr("... e altri {n}: «tcv findings.list bucket=simplify» li elenca tutti.", n=altri))
-    return (f"<h2 id='semplifica'>{titolo}</h2><p>{escape(esporta.frase_semplificazioni(punti))}</p>{''.join(voci)}"
+    return (f"\n<h2 id='semplifica'>{titolo}</h2><p>{escape(esporta.frase_semplificazioni(punti))}</p>{''.join(voci)}"
             + (f"<p class='muted'>{resto}</p>" if altri else ""))
 
 

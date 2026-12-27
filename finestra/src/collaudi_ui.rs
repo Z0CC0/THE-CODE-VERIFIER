@@ -17,7 +17,7 @@ use slint::{ComponentHandle, LogicalPosition, LogicalSize, ModelRc, SharedString
 
 use crate::{Principale, Progetto, Stato, StatoControlla, StatoRisultati, StatoVerifica};
 
-type Fatti = Rc<RefCell<Vec<String>>>;
+pub(crate) type Fatti = Rc<RefCell<Vec<String>>>;
 
 /// Il motore di prova di Slint su questo filo (senza ciclo degli eventi, tempo finto). Gia' acceso (i collaudi
 /// sullo stesso filo, con --test-threads=1): resta quello.
@@ -28,7 +28,7 @@ pub fn motore_di_prova() {
 
 /// La finestra, mostrata al motore di prova (non sullo schermo), con un progetto scelto e la vista chiesta; i
 /// callback che contano scrivono in `fatti`.
-fn finestra(vista: &str) -> (Principale, Fatti) {
+pub(crate) fn finestra(vista: &str) -> (Principale, Fatti) {
     motore_di_prova();
     let ui = Principale::new().unwrap();
     ui.window().set_size(LogicalSize::new(1400.0, 900.0));
@@ -55,24 +55,24 @@ fn finestra(vista: &str) -> (Principale, Fatti) {
 }
 
 /// Fa girare cio' che Slint fa tra un evento e l'altro (i `changed`, le animazioni).
-fn avanti(_ui: &Principale) {
+pub(crate) fn avanti(_ui: &Principale) {
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
     slint::platform::update_timers_and_animations();
 }
 
 /// Gli elementi con quel ruolo che si vedono (larghi piu' di `largo`), dal primo all'ultimo nell'albero.
-fn col_ruolo(ui: &Principale, ruolo: AccessibleRole, largo: f32) -> Vec<ElementHandle> {
+pub(crate) fn col_ruolo(ui: &Principale, ruolo: AccessibleRole, largo: f32) -> Vec<ElementHandle> {
     ElementQuery::from_root(ui).match_descendants().match_accessible_role(ruolo).find_all().into_iter()
         .filter(|e| e.size().width > largo && e.size().height > 1.0)
         .collect()
 }
 
-fn centro_di(e: &ElementHandle) -> LogicalPosition {
+pub(crate) fn centro_di(e: &ElementHandle) -> LogicalPosition {
     let (p, d) = (e.absolute_position(), e.size());
     LogicalPosition::new(p.x + d.width / 2.0, p.y + d.height / 2.0)
 }
 
-fn clic_in(ui: &Principale, p: LogicalPosition) {
+pub(crate) fn clic_in(ui: &Principale, p: LogicalPosition) {
     let w = ui.window();
     w.dispatch_event(WindowEvent::PointerMoved { position: p });
     w.dispatch_event(WindowEvent::PointerPressed { position: p, button: PointerEventButton::Left });
@@ -82,7 +82,9 @@ fn clic_in(ui: &Principale, p: LogicalPosition) {
 }
 
 /// Il centro di un elemento che si vede, col suo nome accessibile (un bottone, un testo) e, se detto, il ruolo.
-fn centro(ui: &Principale, nome: &str, ruolo: Option<AccessibleRole>) -> LogicalPosition {
+/// Dalla 1.1.8 anche la scatola di una domanda si chiama come il suo titolo (per il Narratore): chi vuole il titolo
+/// chiede il ruolo Text.
+pub(crate) fn centro(ui: &Principale, nome: &str, ruolo: Option<AccessibleRole>) -> LogicalPosition {
     let visti: Vec<ElementHandle> = ElementHandle::find_by_accessible_label(ui, nome)
         .filter(|e| e.is_valid() && e.size().width > 1.0 && e.size().height > 1.0)
         .filter(|e| ruolo.is_none() || e.accessible_role() == ruolo)
@@ -95,24 +97,24 @@ fn centro(ui: &Principale, nome: &str, ruolo: Option<AccessibleRole>) -> Logical
     centro_di(e)
 }
 
-fn clic(ui: &Principale, nome: &str) {
+pub(crate) fn clic(ui: &Principale, nome: &str) {
     clic_in(ui, centro(ui, nome, Some(AccessibleRole::Button)));
 }
 
-fn tasto(ui: &Principale, t: impl Into<SharedString>) {
+pub(crate) fn tasto(ui: &Principale, t: impl Into<SharedString>) {
     let t: SharedString = t.into();
     ui.window().dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
     ui.window().dispatch_event(WindowEvent::KeyReleased { text: t });
     avanti(ui);
 }
 
-fn scrivi(ui: &Principale, testo: &str) {
+pub(crate) fn scrivi(ui: &Principale, testo: &str) {
     for c in testo.chars() {
         tasto(ui, SharedString::from(c.to_string().as_str()));
     }
 }
 
-fn quanti(fatti: &Fatti, cosa: &str) -> usize {
+pub(crate) fn quanti(fatti: &Fatti, cosa: &str) -> usize {
     fatti.borrow().iter().filter(|f| f.as_str() == cosa).count()
 }
 
@@ -136,7 +138,7 @@ fn f5_funziona_dopo_aver_scritto_in_un_campo() {
     ui.global::<StatoControlla>().set_chiede_cartella(true);
     avanti(&ui);
     // prima un clic sul fondo, poi un clic nel campo (il dialogo e' l'ultimo nell'albero) e si scrive
-    clic_in(&ui, centro(&ui, "Aggiungi una cartella", None));
+    clic_in(&ui, centro(&ui, "Aggiungi una cartella", Some(AccessibleRole::Text)));
     let campo = col_ruolo(&ui, AccessibleRole::TextInput, 100.0).pop().expect("il campo del dialogo");
     clic_in(&ui, centro_di(&campo));
     scrivi(&ui, "C:/progetti/x");
@@ -153,7 +155,7 @@ fn la_domanda_tiene_esc_e_invio_anche_dopo_un_clic() {
     // Esc dopo un clic dentro la domanda (sul titolo): la domanda si chiude, niente si toglie
     r.set_chiede_togli(true);
     avanti(&ui);
-    clic_in(&ui, centro(&ui, "Togliere il verdetto?", None));
+    clic_in(&ui, centro(&ui, "Togliere il verdetto?", Some(AccessibleRole::Text)));
     assert!(r.get_chiede_togli(), "un clic dentro la domanda non la chiude");
     tasto(&ui, Key::Escape);
     assert!(!r.get_chiede_togli(), "Esc dopo un clic dentro la domanda la deve chiudere");
@@ -161,7 +163,7 @@ fn la_domanda_tiene_esc_e_invio_anche_dopo_un_clic() {
     // Invio dopo un clic: fa
     r.set_chiede_togli(true);
     avanti(&ui);
-    clic_in(&ui, centro(&ui, "Togliere il verdetto?", None));
+    clic_in(&ui, centro(&ui, "Togliere il verdetto?", Some(AccessibleRole::Text)));
     tasto(&ui, Key::Return);
     assert_eq!(quanti(&fatti, "togli"), 1, "Invio dopo un clic dentro la domanda deve fare");
     assert!(!r.get_chiede_togli());
@@ -199,7 +201,7 @@ fn l_errore_della_cartella_si_legge_dentro_il_dialogo() {
     c.set_errore_cartella("projects.add: source: cartella che non c'e'".into());
     avanti(&ui);
     let errore = centro(&ui, "projects.add: source: cartella che non c'e'", None);
-    let scatola = centro(&ui, "Aggiungi una cartella", None);
+    let scatola = centro(&ui, "Aggiungi una cartella", Some(AccessibleRole::Text));
     let annulla = centro(&ui, "ANNULLA", Some(AccessibleRole::Button));
     // dentro la scatola del dialogo: fra il titolo e i bottoni, non dietro il velo
     assert!(errore.y > scatola.y && errore.y < annulla.y, "errore a {errore:?}, titolo a {scatola:?}, ANNULLA a {annulla:?}");
@@ -382,6 +384,22 @@ fn e_un_falso_allarme_resta_nel_pannello_anche_stretto() {
     }
     // e non serve scorrere di lato per vederlo
     assert!(barra(&ui, "Corpo::orizzontale").is_none(), "il dettaglio non deve scorrere di lato a 1280 punti");
+}
+
+#[test]
+fn report_resta_nel_pannello_col_testo_grande() {
+    // «Dimensione testo» di Windows al 200% su un portatile: REPORT usciva dal pannello dei Problemi
+    let (ui, _) = finestra("problemi");
+    for (largo, scala) in [(1400.0, 1.0), (1366.0, 2.0), (1180.0, 2.25)] {
+        ui.window().set_size(LogicalSize::new(largo, 768.0));
+        ui.global::<crate::Tema>().set_scala(scala);
+        avanti(&ui);
+        let b = ElementHandle::find_by_accessible_label(&ui, "REPORT")
+            .find(|e| e.size().width > 10.0 && e.size().height > 10.0).expect("REPORT");
+        let destra = b.absolute_position().x + b.size().width;
+        // 16 punti di margine della finestra e 24 del pannello
+        assert!(destra <= largo - 40.0 + 0.5, "a {largo} punti col testo {scala}: REPORT finisce a {destra}");
+    }
 }
 
 #[test]

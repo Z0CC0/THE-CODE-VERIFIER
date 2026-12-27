@@ -24,7 +24,7 @@ export component VistaImpostazioni inherits Rectangle {
                 alignment: start;
 
                 HorizontalLayout { alignment: start; Scheda {
-                    width: min(894px, root.width - 48px);
+                    width: min(894px * max(1, Tema.scala), root.width - 48px);
                     etichetta: @tr("LA FINESTRA");
                     Riga {
                         prima: true;
@@ -34,6 +34,7 @@ export component VistaImpostazioni inherits Rectangle {
                             : @tr("Per la finestra, i comandi di tcv e i report scritti da ora in poi. Automatica = la lingua di Windows ({}).", StatoLingua.sistema == "en" ? @tr("inglese") : @tr("italiano"));
                         colore-spiega: StatoLingua.forzata != "" ? Tema.giallo : Tema.testo-fioco;
                         Segmenti {
+                            nome: @tr("Lingua di TCV");
                             voci: [@tr("AUTOMATICA"), "ITALIANO", "ENGLISH"];
                             scelta: StatoLingua.scelta;
                             spento: StatoLingua.scelta < 0;
@@ -43,18 +44,19 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         titolo: @tr("Vista esperta");
                         spiega: @tr("Per chi programma: regole e strumenti, filtri e verdetti nei Problemi, la tabella di tutti i progetti, le scelte del controllo. Spenta non si perde niente: è solo nascosto.");
-                        Leva { accesa: Stato.esperta; spenta: StatoImpostazioni.lavora; cambiata(v) => { Stato.cambia-esperta(v); } }
+                        Leva { nome: @tr("Vista esperta"); accesa: Stato.esperta; spenta: StatoImpostazioni.lavora; cambiata(v) => { Stato.cambia-esperta(v); } }
                     }
                 } }
 
                 if Stato.esperta && root.con-progetto && StatoImpostazioni.letto: HorizontalLayout { alignment: start; Scheda {
-                    width: min(894px, root.width - 48px);
+                    width: min(894px * max(1, Tema.scala), root.width - 48px);
                     etichetta: @tr("IL CONTROLLO DEL PROGETTO");
                     Riga {
                         prima: true;
                         titolo: @tr("Soglia");
                         spiega: @tr("La gravità che fa fallire tcv scan (e la CI), da quella scelta in su; nel file è fail_on = critical, high, medium, low, info o none.");
                         Segmenti {
+                            nome: @tr("Soglia");
                             voci: [Parole.gravita("critical"), Parole.gravita("high"), Parole.gravita("medium"), Parole.gravita("low"), Parole.gravita("info"), @tr("MAI")];
                             scelta: StatoImpostazioni.soglia;
                             spento: StatoImpostazioni.lavora;
@@ -66,23 +68,23 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         titolo: @tr("Solo i problemi nuovi");
                         spiega: @tr("Con un confronto, la soglia guarda solo ciò che è nuovo rispetto alla volta prima.");
-                        Leva { accesa: StatoImpostazioni.solo-nuovi; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("only_new", v ? "true" : "false"); } }
+                        Leva { nome: @tr("Solo i problemi nuovi"); accesa: StatoImpostazioni.solo-nuovi; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("only_new", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Riusa i risultati");
                         spiega: @tr("Se nessun file è cambiato, il controllo riusa i risultati della volta prima (cache).");
-                        Leva { accesa: StatoImpostazioni.cache; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("cache", v ? "true" : "false"); } }
+                        Leva { nome: @tr("Riusa i risultati"); accesa: StatoImpostazioni.cache; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("cache", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Chiedi a PyPI e npm");
                         spiega: @tr("Controlla le dipendenze anche in rete: pacchetti nuovi, deprecati, abbandonati.");
-                        Leva { accesa: StatoImpostazioni.online; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("online_dependencies", v ? "true" : "false"); } }
+                        Leva { nome: @tr("Chiedi a PyPI e npm"); accesa: StatoImpostazioni.online; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("online_dependencies", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Esegui i test del progetto");
                         spiega: @tr("I test eseguono il codice del progetto: accenderlo solo per i progetti di cui ti fidi.");
                         colore-spiega: StatoImpostazioni.test ? Tema.giallo : Tema.testo-fioco;
-                        Leva { accesa: StatoImpostazioni.test; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("tests", v ? "true" : "false"); } }
+                        Leva { nome: @tr("Esegui i test del progetto"); accesa: StatoImpostazioni.test; spenta: StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.cambia("tests", v ? "true" : "false"); } }
                     }
                     Riga {
                         titolo: @tr("Tempo massimo per strumento");
@@ -90,6 +92,7 @@ export component VistaImpostazioni inherits Rectangle {
                         CampoScritto {
                             width: 120px;
                             numero: true;
+                            nome: @tr("Tempo massimo per strumento");
                             testo <=> StatoImpostazioni.timeout;
                             inviato(t) => { StatoImpostazioni.cambia("timeout", t); }
                         }
@@ -99,6 +102,7 @@ export component VistaImpostazioni inherits Rectangle {
                         spiega: @tr("Separate da virgola; una cartella finisce con /, es. vendor/, build/. Invio per salvare.");
                         CampoScritto {
                             width: 300px;
+                            nome: @tr("Cartelle escluse");
                             testo <=> StatoImpostazioni.escludi;
                             segnaposto: "vendor/, build/";
                             inviato(t) => { StatoImpostazioni.cambia("exclude", t); }
@@ -107,7 +111,7 @@ export component VistaImpostazioni inherits Rectangle {
                     Riga {
                         titolo: @tr("Hook Git");
                         spiega: StatoImpostazioni.git ? @tr("Blocca i commit con nuovi problemi di sicurezza gravi (high o più). Saltarlo una volta: git commit --no-verify.") : @tr("Il progetto non è un repository Git.");
-                        Leva { accesa: StatoImpostazioni.hook; spenta: !StatoImpostazioni.git || StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.hook-cambia(v); } }
+                        Leva { nome: @tr("Hook Git"); accesa: StatoImpostazioni.hook; spenta: !StatoImpostazioni.git || StatoImpostazioni.lavora; cambiata(v) => { StatoImpostazioni.hook-cambia(v); } }
                     }
                     if StatoImpostazioni.avvisi != "": Riga { spiega: StatoImpostazioni.avvisi; colore-spiega: Tema.giallo; }
                     Riga { spiega: StatoImpostazioni.file; colore-spiega: Tema.testo-spento; }
@@ -118,7 +122,7 @@ export component VistaImpostazioni inherits Rectangle {
                 } }
 
                 if Stato.esperta: HorizontalLayout { alignment: start; Scheda {
-                    width: min(894px, root.width - 48px);
+                    width: min(894px * max(1, Tema.scala), root.width - 48px);
                     etichetta: @tr("I PROGETTI SEGUITI");
                     Riga {
                         prima: true;
@@ -128,6 +132,7 @@ export component VistaImpostazioni inherits Rectangle {
                             spacing: 10px;
                             CampoScritto {
                                 width: 320px;
+                                nome: @tr("Aggiungi un progetto");
                                 testo <=> StatoImpostazioni.sorgente;
                                 segnaposto: @tr("github:proprietario/nome");
                                 inviato(t) => { StatoImpostazioni.aggiungi(); }
@@ -140,6 +145,7 @@ export component VistaImpostazioni inherits Rectangle {
                         spiega: p.sorgente;
                         Bottone {
                             testo: @tr("TOGLI");
+                            nome: @tr("Togli {}", p.nome);
                             secondario: true;
                             spento: StatoImpostazioni.lavora;
                             detto: @tr("Lo toglie dall'elenco: i suoi file e i report restano");

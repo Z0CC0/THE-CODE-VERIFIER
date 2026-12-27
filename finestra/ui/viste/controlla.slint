@@ -4,7 +4,7 @@
 // Nella vista esperta, sotto: controlla tutti, cosa fare adesso e la tabella dei progetti con punteggi e andamento.
 import { Tema } from "../tema.slint";
 import { Stato, StatoVerifica, StatoControlla } from "../stato.slint";
-import { Testata, Corpo, ScorreDiLato, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Tendina, MenuBottone, CampoScritto, Parole, Detto, Appunti, Leva, Guasto } from "../comuni.slint";
+import { Testata, Corpo, ScorreDiLato, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Tendina, MenuBottone, CampoScritto, Parole, Detto, Appunti, Leva, Guasto, Fuoco, Tastiera } from "../comuni.slint";
 import { MenuRiepilogo } from "../report.slint";
 
 component Colonna inherits Etichetta {
@@ -14,42 +14,77 @@ component Colonna inherits Etichetta {
 
 component Numero inherits Text {
     font-family: Tema.mono;
-    font-size: 13px;
+    font-size: 13px * Tema.scala;
     font-weight: 700;
     vertical-alignment: center;
     color: Tema.testo-fioco;
 }
 
-/// Uno dei quattro numeri: il nome, il numero grande, quanti sono gravi. Un clic apre quei problemi.
+/// Uno dei quattro numeri: il nome, il numero grande, quanti sono gravi. Un clic (o Invio) apre quei problemi.
 component Quadro inherits Rectangle {
     in property <string> nome;
     in property <string> aiuto;
     in property <int> numero;
     in property <int> gravi;
     callback premuto();
+    property <string> gravi-a-parole: root.gravi > 0 ? (root.gravi == 1 ? @tr("1 grave") : @tr("{} gravi", root.gravi)) : @tr("nessuno grave");
+    accessible-role: button;
+    accessible-label: self.nome;
+    accessible-value: "\{self.numero}, " + self.gravi-a-parole;
+    accessible-description: self.aiuto;
+    accessible-action-default => { root.premuto(); }
     horizontal-stretch: 1;
-    height: 112px;
+    height: max(112px, quadro.preferred-height);
     border-width: 1px;
     border-color: tocco.has-hover ? Tema.filo-scatola : Tema.filo-fioco;
     border-radius: Tema.raggio-m;
     background: tocco.has-hover ? Tema.velo-04 : transparent;
-    VerticalLayout {
+    quadro := VerticalLayout {
         padding: 16px;
         spacing: 4px;
-        Text { text: root.nome; color: Tema.grigio-c7; font-size: 12.5px; font-weight: 700; overflow: elide; }
-        Text { text: "\{root.numero}"; color: root.numero == 0 ? Tema.testo-spento : Tema.bianco; font-size: 32px; font-weight: 800; }
+        Text { text: root.nome; color: Tema.grigio-c7; font-size: 12.5px * Tema.scala; font-weight: 700; overflow: elide; accessible-role: none; }
+        Text { text: "\{root.numero}"; color: root.numero == 0 ? Tema.testo-spento : Tema.bianco; font-size: 32px * Tema.scala; font-weight: 800; accessible-role: none; }
         Text {
-            text: root.gravi > 0 ? (root.gravi == 1 ? @tr("1 grave") : @tr("{} gravi", root.gravi)) : @tr("nessuno grave");
+            text: root.gravi-a-parole;
             color: root.gravi > 0 ? Tema.rosso-errore : Tema.testo-spento;
-            font-size: 12px;
+            font-size: 12px * Tema.scala;
             font-weight: 600;
+            accessible-role: none;
         }
     }
     tocco := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.premuto(); }
     }
+    tasto := Tastiera { premuto => { root.premuto(); } }
+    Fuoco { acceso: tasto.has-focus; raggio: Tema.raggio-m; }
     Detto { testo: root.aiuto; }
+}
+
+/// UNA RIGA CHE SI PREME (un problema peggiore, un progetto della tabella): Tab ci si ferma, Invio la apre, e il
+/// Narratore dice `nome`. Il disegno della riga e' dentro (`@children`).
+component RigaAttiva inherits Rectangle {
+    in property <string> nome;
+    in property <string> descrizione;
+    in property <bool> scelta;          // la riga scelta (la tabella dei progetti)
+    in property <int> indice: -1;
+    callback premuta();
+    out property <bool> sopra: tocco.has-hover;
+    // le righe della tabella dei progetti sono voci di un elenco: scrivono `accessible-role: list-item`
+    accessible-role: button;
+    accessible-label: self.nome;
+    accessible-description: self.descrizione;
+    accessible-item-index: self.indice;
+    accessible-item-selectable: self.indice >= 0;
+    accessible-item-selected: self.scelta;
+    accessible-action-default => { root.premuta(); }
+    tocco := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuta(); }
+    }
+    @children
+    tasto := Tastiera { premuto => { root.premuta(); } }
+    Fuoco { acceso: tasto.has-focus; dentro: true; raggio: Tema.raggio-p; }
 }
 
 export component VistaControlla inherits Rectangle {
@@ -73,17 +108,20 @@ export component VistaControlla inherits Rectangle {
                 spacing: 18px;
                 alignment: start;
 
-                // IL PROGETTO E IL BOTTONE (in una finestra stretta i bottoni vanno a capo)
+                // IL PROGETTO E IL BOTTONE: vanno a capo quando non ci stanno (finestra stretta o testo grande)
                 FlexboxLayout {
                     spacing: 14px;
+                    alignment: start;
+                    cross-axis-alignment: center;
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
                             width: 380px;
-                            height: 44px;
-                            Tendina {
+                            height: tendina.height;
+                            tendina := Tendina {
                                 width: parent.width;
                                 alta: 44px;
+                                nome: @tr("Progetto");
                                 opzioni: StatoControlla.voci;
                                 scelta: Stato.scelto;
                                 spenta: StatoVerifica.in-corso;
@@ -104,10 +142,11 @@ export component VistaControlla inherits Rectangle {
                                 height: parent.height;
                                 text: root.c-e ? @tr("Scegli un progetto…") : @tr("Aggiungi un progetto: apri qui");
                                 color: Tema.testo-fioco;
-                                font-size: 14px;
+                                font-size: 14px * Tema.scala;
                                 font-weight: 600;
                                 vertical-alignment: center;
                                 overflow: elide;
+                                accessible-role: none;
                             }
                         }
                     }
@@ -147,6 +186,8 @@ export component VistaControlla inherits Rectangle {
                         alignment: center;
                         Chip {
                             testo: @tr("RIFAI ANCHE GLI INVARIATI");
+                            accessible-role: checkbox;
+                            accendibile: true;
                             attivo: StatoVerifica.tutto;
                             detto: @tr("Senza questa scelta salta i progetti che non sono cambiati (stesso commit, controllati da meno di 20 ore). Con questa li rifà tutti (tutto=true).");
                             premuto => { StatoVerifica.tutto = !StatoVerifica.tutto; }
@@ -163,13 +204,13 @@ export component VistaControlla inherits Rectangle {
                 if !root.c-e && !Stato.caricando && Stato.guasto == "": Text {
                     text: @tr("Nessun progetto ancora: CONTROLLA si accende quando ne aggiungi uno. Apri la tendina qui sopra e scegli «Aggiungi una cartella…».");
                     color: Tema.testo-fioco;
-                    font-size: 13px;
+                    font-size: 13px * Tema.scala;
                     wrap: word-wrap;
                 }
                 if root.c-e && !root.con-progetto && !Stato.caricando: Text {
                     text: @tr("Scegli un progetto nella tendina: CONTROLLA si accende quando ce n'è uno scelto.");
                     color: Tema.testo-fioco;
-                    font-size: 13px;
+                    font-size: 13px * Tema.scala;
                     wrap: word-wrap;
                 }
 
@@ -184,14 +225,14 @@ export component VistaControlla inherits Rectangle {
                         spacing: 6px;
                         Text {
                             text: @tr("Il controllo di {} non è riuscito", Stato.progetti[Stato.scelto].nome);
-                            color: Tema.rosso-errore; font-size: 16px; font-weight: 800; wrap: word-wrap;
+                            color: Tema.rosso-errore; font-size: 16px * Tema.scala; font-weight: 800; wrap: word-wrap;
                         }
-                        Text { text: StatoControlla.errore; color: Tema.testo; font-size: 13px; wrap: word-wrap; }
+                        Text { text: StatoControlla.errore; color: Tema.testo; font-size: 13px * Tema.scala; wrap: word-wrap; }
                         Text {
                             text: root.mai
                                 ? @tr("Sistema la causa (per esempio la cartella spostata o cancellata) e premi di nuovo CONTROLLA.")
                                 : @tr("I numeri qui sotto sono quelli dell'ultimo controllo riuscito. Sistema la causa e premi di nuovo CONTROLLA.");
-                            color: Tema.testo-fioco; font-size: 12.5px; wrap: word-wrap;
+                            color: Tema.testo-fioco; font-size: 12.5px * Tema.scala; wrap: word-wrap;
                         }
                     }
                 }
@@ -209,15 +250,15 @@ export component VistaControlla inherits Rectangle {
                             spacing: 14px;
                             Text {
                                 text: @tr("Sto controllando sicurezza, librerie, errori…");
-                                color: Tema.bianco; font-size: 18px; font-weight: 800;
+                                color: Tema.bianco; font-size: 18px * Tema.scala; font-weight: 800;
                                 horizontal-stretch: 1; overflow: elide;
                             }
-                            Text { text: StatoVerifica.tempo; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: StatoVerifica.tempo; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 16px * Tema.scala; font-weight: 700; vertical-alignment: center; }
                         }
                         Avanzamento { quota: -1; colore: Tema.rosso; }
                         Text {
                             text: StatoVerifica.totali > 1 ? @tr("{} · {} di {}", StatoVerifica.corrente, StatoVerifica.fatti + 1, StatoVerifica.totali) : StatoVerifica.corrente;
-                            color: Tema.testo-fioco; font-size: 12.5px; overflow: elide;
+                            color: Tema.testo-fioco; font-size: 12.5px * Tema.scala; overflow: elide;
                         }
                     }
                 }
@@ -236,24 +277,24 @@ export component VistaControlla inherits Rectangle {
                             Text {
                                 text: StatoControlla.frase;
                                 color: StatoControlla.stato == "fix" ? Tema.rosso-errore : StatoControlla.stato == "ok" ? Tema.verde : StatoControlla.stato == "unreadable" ? Tema.giallo : Tema.bianco;
-                                font-size: 24px;
+                                font-size: 24px * Tema.scala;
                                 font-weight: 800;
                                 wrap: word-wrap;
                             }
-                            Text { text: StatoControlla.dettaglio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                            Text { text: StatoControlla.dettaglio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 12px * Tema.scala; font-weight: 600; wrap: word-wrap; }
                             // cio' che i numeri non dicono: chi non conta, controllo vecchio o incompleto (summary.read notes)
                             for n in StatoControlla.note: HorizontalLayout {
                                 spacing: 8px;
-                                Text { text: "•"; color: Tema.giallo; font-size: 12.5px; }
-                                Text { text: n; color: Tema.grigio-c7; font-size: 12.5px; wrap: word-wrap; horizontal-stretch: 1; }
+                                Text { text: "•"; color: Tema.giallo; font-size: 12.5px * Tema.scala; accessible-role: none; }
+                                Text { text: n; color: Tema.grigio-c7; font-size: 12.5px * Tema.scala; wrap: word-wrap; horizontal-stretch: 1; }
                             }
                             // dove vederli: solo nella vista semplice (nella vista esperta sono gia' nella lista)
                             if StatoControlla.non-contati > 0 && !Stato.esperta: HorizontalLayout {
                                 spacing: 8px;
-                                Text { text: "•"; color: Tema.giallo; font-size: 12.5px; }
+                                Text { text: "•"; color: Tema.giallo; font-size: 12.5px * Tema.scala; accessible-role: none; }
                                 Text {
                                     text: StatoControlla.non-contati > 1 ? @tr("Li vedi accendendo la vista esperta nelle impostazioni.") : @tr("Lo vedi accendendo la vista esperta nelle impostazioni.");
-                                    color: Tema.grigio-c7; font-size: 12.5px; wrap: word-wrap; horizontal-stretch: 1;
+                                    color: Tema.grigio-c7; font-size: 12.5px * Tema.scala; wrap: word-wrap; horizontal-stretch: 1;
                                 }
                             }
                         }
@@ -271,28 +312,29 @@ export component VistaControlla inherits Rectangle {
                             spacing: 2px;
                             Sezione { text: @tr("I PROBLEMI PEGGIORI"); }
                             Rectangle { height: 6px; }
-                            for p[i] in StatoControlla.peggiori: Rectangle {
-                                height: 40px;
+                            for p[i] in StatoControlla.peggiori: RigaAttiva {
+                                height: max(40px, riga.preferred-height + 12px);
                                 border-radius: Tema.raggio-p;
-                                background: sopra.has-hover ? Tema.velo-04 : transparent;
-                                sopra := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { StatoControlla.apri-peggiore(i); }
-                                }
-                                HorizontalLayout {
+                                background: self.sopra ? Tema.velo-04 : transparent;
+                                nome: "\{i + 1}. " + Parole.gravita(p.gravita) + ": " + p.titolo;
+                                descrizione: p.dove;
+                                premuta => { StatoControlla.apri-peggiore(i); }
+                                riga := HorizontalLayout {
                                     padding-left: 6px;
                                     padding-right: 6px;
                                     spacing: 12px;
-                                    Text { text: "\{i + 1}"; width: 16px; color: Tema.rosso; font-size: 15px; font-weight: 800; vertical-alignment: center; }
-                                    VerticalLayout { alignment: center; Pastiglia { testo: Parole.gravita(p.gravita); colore: Tema.gravita(p.gravita); } }
-                                    Text { text: p.titolo; color: Tema.bianco; font-size: 13.5px; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                    Text { text: p.dove; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; vertical-alignment: center; width: min(self.preferred-width, 300px); overflow: elide; }
+                                    Text { text: "\{i + 1}"; width: 16px * Tema.scala; color: Tema.rosso; font-size: 15px * Tema.scala; font-weight: 800; vertical-alignment: center; accessible-role: none; }
+                                    VerticalLayout { alignment: center; Pastiglia { testo: Parole.gravita(p.gravita); colore: Tema.gravita(p.gravita); accessible-role: none; } }
+                                    Text { text: p.titolo; color: Tema.bianco; font-size: 13.5px * Tema.scala; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
+                                    Text { text: p.dove; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px * Tema.scala; vertical-alignment: center; width: min(self.preferred-width, 300px); overflow: elide; accessible-role: none; }
                                 }
                             }
                         }
-                        // cosa fare: in una finestra stretta i bottoni vanno a capo invece di uscire dalla scheda
+                        // cosa fare: i bottoni vanno a capo quando non ci stanno (finestra stretta o testo grande)
                         if !root.mai: FlexboxLayout {
                             spacing: 10px;
+                            alignment: start;
+                            cross-axis-alignment: center;
                             if StatoControlla.attivi > 0: Bottone {
                                 testo: @tr("SISTEMALI CON CLAUDE");
                                 detto: @tr("Prepara il messaggio per Claude Code: correggere i problemi, dal più grave");
@@ -336,22 +378,22 @@ export component VistaControlla inherits Rectangle {
                         HorizontalLayout {
                             spacing: 10px;
                             Sezione { text: StatoVerifica.fermata ? @tr("CONTROLLO FERMATO") : @tr("CONTROLLATI TUTTI"); vertical-alignment: center; horizontal-stretch: 1; }
-                            Text { text: StatoVerifica.fine-testo; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: StatoVerifica.fine-testo; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px * Tema.scala; font-weight: 600; vertical-alignment: center; }
                             MenuRiepilogo { a-destra: true; }
                         }
                         for e in StatoVerifica.esiti: Rectangle {
-                            height: 34px;
+                            height: max(34px, 13px * Tema.scala * 1.25 + 14px);
                             Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
                             HorizontalLayout {
                                 spacing: 14px;
-                                Text { text: e.nome; color: Tema.testo; font-size: 13px; font-weight: 700; width: 220px; vertical-alignment: center; overflow: elide; }
+                                Text { text: e.nome; color: Tema.testo; font-size: 13px * Tema.scala; font-weight: 700; width: 220px; vertical-alignment: center; overflow: elide; }
                                 Text {
                                     text: e.testo;
                                     color: e.tipo == 2 ? Tema.rosso-errore : e.tipo == 1 ? Tema.testo-spento : Tema.grigio-c7;
-                                    font-family: Tema.mono; font-size: 12px; font-weight: 600;
+                                    font-family: Tema.mono; font-size: 12px * Tema.scala; font-weight: 600;
                                     vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
                                 }
-                                Text { text: e.tempo; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px; vertical-alignment: center; }
+                                Text { text: e.tempo; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px * Tema.scala; vertical-alignment: center; }
                                 if e.tipo != 2: VerticalLayout {
                                     alignment: center;
                                     Chip { piccolo: true; testo: "PDF"; detto: @tr("Apre il report completo in PDF"); premuto => { Stato.apri-documento(e.id, "pdf"); } }
@@ -375,24 +417,24 @@ export component VistaControlla inherits Rectangle {
                         Sezione { text: @tr("COSA FARE ADESSO"); }
                         Rectangle { height: 6px; }
                         if Stato.consigli.length == 0: Text {
-                            height: 40px;
+                            height: max(40px, self.preferred-height + 12px);
                             text: @tr("Niente di urgente: nessun problema grave, niente da correggere, controlli recenti.");
                             color: Tema.verde;
-                            font-size: 13px;
+                            font-size: 13px * Tema.scala;
                             vertical-alignment: center;
                         }
                         for c[i] in Stato.consigli: Rectangle {
-                            height: 58px;
+                            height: max(58px, (13.5px + 12px) * Tema.scala * 1.25 + 22px);
                             if i > 0: Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
                             HorizontalLayout {
                                 spacing: 14px;
-                                Text { text: "\{i + 1}"; width: 20px; color: Tema.rosso; font-size: 18px; font-weight: 800; vertical-alignment: center; }
+                                Text { text: "\{i + 1}"; width: 20px * Tema.scala; color: Tema.rosso; font-size: 18px * Tema.scala; font-weight: 800; vertical-alignment: center; }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     alignment: center;
                                     spacing: 3px;
-                                    Text { text: c.titolo; color: Tema.bianco; font-size: 13.5px; font-weight: 700; overflow: elide; }
-                                    Text { text: c.dettaglio; color: Tema.testo-fioco; font-size: 12px; overflow: elide; }
+                                    Text { text: c.titolo; color: Tema.bianco; font-size: 13.5px * Tema.scala; font-weight: 700; overflow: elide; }
+                                    Text { text: c.dettaglio; color: Tema.testo-fioco; font-size: 12px * Tema.scala; overflow: elide; }
                                 }
                                 VerticalLayout {
                                     alignment: center;
@@ -422,11 +464,14 @@ export component VistaControlla inherits Rectangle {
                     border-width: 1px;
                     border-color: Tema.filo-fioco;
                     border-radius: Tema.raggio-m;
+                    accessible-role: list;
+                    accessible-label: @tr("Progetti");
+                    accessible-item-count: Stato.progetti.length;
                     tabella := VerticalLayout {
                         padding-top: 4px;
                         padding-bottom: 4px;
                         HorizontalLayout {
-                            height: 34px;
+                            height: max(34px, 11px * Tema.scala * 1.25 + 18px);
                             padding-left: 16px;
                             padding-right: 16px;
                             spacing: 10px;
@@ -440,16 +485,20 @@ export component VistaControlla inherits Rectangle {
                             Colonna { text: @tr("ULTIMO CONTROLLO"); width: 124px; }
                             Colonna { text: @tr("ANDAMENTO"); width: 96px; }
                         }
-                        for p[i] in Stato.progetti: Rectangle {
-                            height: 50px;
-                            property <bool> scelto: i == Stato.scelto;
-                            background: tocco.has-hover ? Tema.velo-04 : self.scelto ? Tema.velo-07 : transparent;
+                        // per il Narratore ogni riga e' una voce dell'elenco dei progetti: il nome, poi i voti e i numeri
+                        for p[i] in Stato.progetti: RigaAttiva {
+                            accessible-role: list-item;
+                            height: max(50px, (13.5px + 11px) * Tema.scala * 1.25 + 16px);
+                            indice: i;
+                            scelta: i == Stato.scelto;
+                            nome: p.nome;
+                            descrizione: (p.sicurezza < 0 ? @tr("mai controllato") : @tr("voto sicurezza {}/100", p.sicurezza))
+                                + (p.difetti < 0 ? "" : ", " + @tr("voto codice {}/100", p.difetti))
+                                + ", " + @tr("gravi {}", p.gravi) + ", " + @tr("problemi {}", p.attivi) + ", " + p.verificato;
+                            background: self.sopra ? Tema.velo-04 : self.scelta ? Tema.velo-07 : transparent;
+                            premuta => { Stato.scegli(i); }
                             Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
                             if i == Stato.scelto: Rectangle { x: 0px; width: 3px; background: Tema.rosso; }
-                            tocco := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { Stato.scegli(i); }
-                            }
                             HorizontalLayout {
                                 padding-left: 16px;
                                 padding-right: 16px;
@@ -458,21 +507,21 @@ export component VistaControlla inherits Rectangle {
                                     horizontal-stretch: 1;
                                     alignment: center;
                                     spacing: 3px;
-                                    Text { text: p.nome; color: Tema.testo; font-size: 13.5px; font-weight: 700; overflow: elide; }
-                                    Text { text: p.copertura != "" && p.copertura != "-" ? p.sorgente + " · " + p.copertura : p.sorgente; color: Tema.testo-spento; font-size: 11px; overflow: elide; }
+                                    Text { text: p.nome; color: Tema.testo; font-size: 13.5px * Tema.scala; font-weight: 700; overflow: elide; }
+                                    Text { text: p.copertura != "" && p.copertura != "-" ? p.sorgente + " · " + p.copertura : p.sorgente; color: Tema.testo-spento; font-size: 11px * Tema.scala; overflow: elide; }
                                 }
                                 HorizontalLayout {
                                     width: 112px;
                                     spacing: 6px;
-                                    Numero { text: p.sicurezza < 0 ? "—" : "\{p.sicurezza}/100"; color: Tema.punteggio(p.sicurezza); font-size: 15px; }
-                                    if p.cambio != "": Numero { text: p.cambio; font-size: 11px; color: p.peggiora ? Tema.rosso-errore : Tema.verde; }
+                                    Numero { text: p.sicurezza < 0 ? "—" : "\{p.sicurezza}/100"; color: Tema.punteggio(p.sicurezza); font-size: 15px * Tema.scala; }
+                                    if p.cambio != "": Numero { text: p.cambio; font-size: 11px * Tema.scala; color: p.peggiora ? Tema.rosso-errore : Tema.verde; }
                                 }
                                 Numero { width: 86px; text: p.difetti < 0 ? "—" : "\{p.difetti}/100"; color: Tema.punteggio(p.difetti); }
                                 Numero { width: 52px; text: p.gravi; color: p.gravi != "0" && p.gravi != "—" ? Tema.rosso-errore : Tema.testo-fioco; }
                                 Numero { width: 72px; text: p.attivi; }
                                 Numero { width: 58px; text: p.nuovi; }
                                 Numero { width: 86px; text: p.da-rivedere; }
-                                Numero { width: 124px; text: p.verificato; font-size: 11.5px; font-weight: 600; color: p.illeggibile ? Tema.giallo : Tema.testo-fioco; }
+                                Numero { width: 124px; text: p.verificato; font-size: 11.5px * Tema.scala; font-weight: 600; color: p.illeggibile ? Tema.giallo : Tema.testo-fioco; }
                                 Rectangle {
                                     width: 96px;
                                     if p.andamento != "": Path {
@@ -500,11 +549,28 @@ export component VistaControlla inherits Rectangle {
 
 /// SOPRA LA VISTA: la cartella da aggiungere (l'ultima voce della tendina). Il campo ha la tastiera appena il
 /// dialogo si apre; Invio aggiunge, Esc chiude; un percorso sbagliato si legge dentro il dialogo, sopra il velo.
+/// Tab gira fra il campo, la leva, ANNULLA e AGGIUNGI (saltando quelli spenti) e non esce sui pezzi dietro il velo.
 export component SopraControlla inherits Rectangle {
     if StatoControlla.chiede-cartella: Rectangle {
         background: #00000099;
         init => { campo.prendi-tastiera(); }
         tasti := FocusScope {
+            // 0 il campo, 1 la leva, 2 ANNULLA, 3 AGGIUNGI: chi ha la tastiera adesso, e a chi passa
+            function chi() -> int {
+                leva.ha-fuoco ? 1 : no.ha-fuoco ? 2 : si.ha-fuoco ? 3 : 0
+            }
+            function passa(indietro: bool) {
+                let leva-ok = !StatoControlla.aggiungendo;
+                let si-ok = StatoControlla.cartella != "" && !StatoControlla.aggiungendo;
+                let ora = self.chi();
+                let dopo = indietro
+                    ? (ora == 0 ? (si-ok ? 3 : 2) : ora == 3 ? 2 : ora == 2 ? (leva-ok ? 1 : 0) : 0)
+                    : (ora == 0 ? (leva-ok ? 1 : 2) : ora == 1 ? 2 : ora == 2 ? (si-ok ? 3 : 0) : 0);
+                if dopo == 1 { leva.prendi-fuoco(); }
+                else if dopo == 2 { no.prendi-fuoco(); }
+                else if dopo == 3 { si.prendi-fuoco(); }
+                else { campo.prendi-tastiera(); }
+            }
             key-pressed(tasto) => {
                 if tasto.text == Key.Escape {
                     StatoControlla.chiede-cartella = false;
@@ -512,6 +578,10 @@ export component SopraControlla inherits Rectangle {
                 }
                 if tasto.text == Key.Return {
                     if StatoControlla.cartella != "" && !StatoControlla.aggiungendo { StatoControlla.aggiungi(); }
+                    return accept;
+                }
+                if tasto.text == Key.Tab || tasto.text == Key.Backtab {
+                    self.passa(tasto.text == Key.Backtab);
                     return accept;
                 }
                 return reject;
@@ -524,6 +594,8 @@ export component SopraControlla inherits Rectangle {
                 border-width: 1px;
                 border-color: Tema.filo-scatola;
                 border-radius: Tema.raggio-g;
+                accessible-role: groupbox;
+                accessible-label: @tr("Aggiungi una cartella");
                 // un clic sul fondo del dialogo rida' la tastiera al dialogo (Esc e Invio), non la lascia ai campi dietro
                 TouchArea { clicked => { tasti.focus(); } }
                 dentro := VerticalLayout {
@@ -532,13 +604,14 @@ export component SopraControlla inherits Rectangle {
                     padding-left: 22px;
                     padding-right: 22px;
                     spacing: 10px;
-                    Text { text: @tr("Aggiungi una cartella"); color: Tema.bianco; font-size: 15px; font-weight: 800; }
+                    Text { text: @tr("Aggiungi una cartella"); color: Tema.bianco; font-size: 15px * Tema.scala; font-weight: 800; }
                     Text {
                         text: @tr("Il percorso di una cartella del computer, per esempio C:\\Progetti\\sito. Va bene anche github:proprietario/nome: TCV lo scarica al primo controllo.");
-                        color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap;
+                        color: Tema.grigio-c7; font-size: 13px * Tema.scala; wrap: word-wrap;
                     }
                     campo := CampoScritto {
                         testo <=> StatoControlla.cartella;
+                        nome: @tr("Cartella da aggiungere");
                         segnaposto: "C:\\Progetti\\sito";
                         inviato(t) => { if !StatoControlla.aggiungendo { StatoControlla.aggiungi(); } }
                         cambiato(t) => { StatoControlla.errore-cartella = ""; }
@@ -547,25 +620,25 @@ export component SopraControlla inherits Rectangle {
                         text: StatoControlla.errore-cartella;
                         color: Tema.rosso-errore;
                         font-family: Tema.mono;
-                        font-size: 12px;
+                        font-size: 12px * Tema.scala;
                         font-weight: 600;
                         wrap: word-wrap;
                     }
                     // un progetto di altri: si controlla senza eseguire il suo codice (anche le correzioni)
                     HorizontalLayout {
                         spacing: 10px;
-                        VerticalLayout { alignment: start; Leva { accesa: StatoControlla.non-fidato; spenta: StatoControlla.aggiungendo; cambiata(v) => { StatoControlla.non-fidato = v; } } }
+                        VerticalLayout { alignment: start; leva := Leva { nome: @tr("Non fidato"); accesa: StatoControlla.non-fidato; spenta: StatoControlla.aggiungendo; cambiata(v) => { StatoControlla.non-fidato = v; } } }
                         Text {
                             text: @tr("Non fidato: TCV lo controlla senza eseguire niente del progetto. Accendilo per il codice scaricato o scritto da altri.");
-                            color: Tema.grigio-c7; font-size: 12.5px; wrap: word-wrap; horizontal-stretch: 1;
+                            color: Tema.grigio-c7; font-size: 12.5px * Tema.scala; wrap: word-wrap; horizontal-stretch: 1;
                         }
                     }
                     Rectangle { height: 6px; }
                     HorizontalLayout {
                         alignment: end;
                         spacing: 10px;
-                        Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { StatoControlla.chiede-cartella = false; } }
-                        Bottone {
+                        no := Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { StatoControlla.chiede-cartella = false; } }
+                        si := Bottone {
                             testo: StatoControlla.aggiungendo ? @tr("AGGIUNGO…") : @tr("AGGIUNGI");
                             spento: StatoControlla.cartella == "" || StatoControlla.aggiungendo;
                             premuto => { StatoControlla.aggiungi(); }

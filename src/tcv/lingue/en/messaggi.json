@@ -788,7 +788,6 @@
   "il ciclo raggruppa a mano: `setdefault` crea il gruppo la prima volta e ci aggiunge l'elemento": "the loop groups by hand: `setdefault` creates the group the first time and adds the item to it",
   "il ciclo fa solo una somma: `sum(...)` la scrive in un'espressione": "the loop only adds up: `sum(...)` writes it in one expression",
   "il ciclo conta quante volte compare ogni valore: e' `Counter`": "the loop counts how many times each value appears: that is `Counter`",
-  "vale se si sommano numeri; con quelli con la virgola, da Python 3.12, `sum` arrotonda meglio del ciclo e l'ultima cifra puo' cambiare": "holds if numbers are being added; with decimal numbers, from Python 3.12, `sum` rounds better than the loop and the last digit may change",
   "prende il valore o esce: `let ... else` lo dice senza il `match`": "takes the value or leaves: `let ... else` says it without the `match`",
   "se manca il valore esce con lo stesso errore: e' cio' che fa `?`": "if the value is missing it leaves with the same error: that is what `?` does",
   "il ciclo restituisce il primo che va bene: e' `find`": "the loop returns the first one that fits: that is `find`",
@@ -805,5 +804,6 @@
   "il `loop` esce quando il valore manca: e' `while let`": "the `loop` ends when the value is missing: that is `while let`",
   "cerca la chiave e poi la inserisce: e' `entry`": "looks up the key and then inserts it: that is `entry`",
   "clippy non garantisce che il cambio vada bene cosi' com'e': rileggerlo e compilare": "clippy does not guarantee that the change is right as it stands: read it again and compile",
-  "{spiegazione} (clippy {lint})": "{spiegazione} (clippy {lint})"
+  "{spiegazione} (clippy {lint})": "{spiegazione} (clippy {lint})",
+  "se si sommano numeri con la virgola, da Python 3.12 `sum` arrotonda meglio del ciclo e l'ultima cifra puo' cambiare": "when adding decimal numbers, from Python 3.12 `sum` rounds better than the loop and the last digit may change"
 }

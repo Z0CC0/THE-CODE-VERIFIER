@@ -353,6 +353,8 @@ def _aggiunge(p: Punto, giro: Giro, messo: _Messo, scelta: Scelta) -> Cambio | N
     if not sicuro and messo.modo != "append":
         return None  # .add e x[...] = ... ce li hanno anche oggetti che non sono insiemi o dizionari
     rischio = None if sicuro else M_("vale se `{nome}` e' una lista (o un altro oggetto che ha `extend`)", nome=v)
+    if messo.modo == "setitem" and p.mod.visto_a_meta(v, p.ambito, p.ciclo):
+        rischio = _a_meta(v)
     testo = impagina("", scelta, Involucro(apri, chiudi), p.rientro, p.mod.limite)
     return Cambio("comprehension", [p.ciclo], testo,
                   M_("il ciclo aggiunge a `{nome}` un elemento alla volta: `{metodo}` li aggiunge tutti insieme",
@@ -408,8 +410,8 @@ def con_somma(p: Punto, giro: Giro) -> Cambio | None:
         involucro = Involucro("sum(", ")", [] if isinstance(prima.value, int) else ["0.0"])
         messaggio = M_("il ciclo fa solo una somma: `sum(...)` la scrive in un'espressione")
         if not intero:
-            rischio = M_("vale se si sommano numeri; con quelli con la virgola, da Python 3.12, `sum` arrotonda meglio "
-                         "del ciclo e l'ultima cifra puo' cambiare")
+            rischio = M_("se si sommano numeri con la virgola, da Python 3.12 `sum` arrotonda meglio del ciclo e "
+                         "l'ultima cifra puo' cambiare")
     else:
         return None
     return Cambio("sum-count", tolti, impagina(testa, scelta, involucro, p.rientro, p.mod.limite), messaggio,
@@ -559,6 +561,29 @@ def _senza_doppioni(p: Punto, giro: Giro, lista: str, segno: str, elemento: E) -
 
 
 # ---------------------------------------------------------------- contare e raggruppare in un dizionario
+_FUNZIONI_ELENCO = {"list", "tuple", "set", "frozenset", "sorted", "reversed", "map", "filter", "zip", "enumerate",
+                    "range", "str"}
+_METODI_ELENCO = {"split", "rsplit", "splitlines", "strip", "lower", "upper", "keys", "values", "items", "findall",
+                  "finditer", "readlines", "read_text"}
+_ANNOTAZIONI_ELENCO = {"list", "tuple", "set", "frozenset", "str", "List", "Tuple", "Set", "FrozenSet", "Sequence"}
+
+
+def _solo_elenco(p: Punto, sorgente: ast.expr) -> bool:
+    """La sorgente e' di sicuro un elenco. `Counter(x)` con un dizionario ne prende i numeri invece di contare le
+    chiavi, e con None non si lamenta: se non si sa, si conta un elemento alla volta."""
+    if isinstance(sorgente, ast.Name):
+        nota = p.mod.annotazione(sorgente.id, p.ambito)
+        if nota:
+            return nota.split("[")[0].split(".")[-1] in _ANNOTAZIONI_ELENCO and "|" not in nota.split("]")[-1]
+        valori = p.mod.valori_di(sorgente.id, p.ambito)
+        return valori is not None and all(not isinstance(v, ast.Name) and _solo_elenco(p, v) for v in valori)
+    if isinstance(sorgente, ast.Call):
+        f = sorgente.func
+        return isinstance(f, ast.Name) and f.id in _FUNZIONI_ELENCO or \
+            isinstance(f, ast.Attribute) and f.attr in _METODI_ELENCO
+    return isinstance(sorgente, (ast.List, ast.Tuple, ast.Set, ast.ListComp, ast.SetComp, ast.GeneratorExp))
+
+
 def con_gruppi(p: Punto, giro: Giro) -> Cambio | None:
     """`if k not in d: d[k] = []` e poi `d[k].append(v)`; o `d[k] = 0` e poi `d[k] += 1`."""
     if giro.cond is not None or not 1 <= len(giro.finale) <= 2 or not isinstance(giro.finale[0], ast.If):
@@ -579,7 +604,7 @@ def con_gruppi(p: Punto, giro: Giro) -> Cambio | None:
     if conta:
         counter = p.mod.importato("collections", "Counter")
         testo = f"{p.rientro}{testa}dict({counter or 'Counter'}({giro.scrittore.di(giro.ciclo.iter).testo}))"
-        if k.testo != giro.bersaglio.testo or len(testo) > p.mod.limite:
+        if k.testo != giro.bersaglio.testo or len(testo) > p.mod.limite or not _solo_elenco(p, giro.ciclo.iter):
             testo = impagina(testa, Scelta(k, giro.bersaglio, giro.sorgente, None),
                              Involucro(f"dict({counter or 'Counter'}(", "))"), p.rientro, p.mod.limite)
         return Cambio("group-by", tolti, testo, M_("il ciclo conta quante volte compare ogni valore: e' `Counter`"),

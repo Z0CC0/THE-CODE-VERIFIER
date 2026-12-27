@@ -76,6 +76,18 @@ def test_ogni_risultato_attivo_ha_il_suo_posto(dati):
             "mai usato, 1 falso allarme).") in d["notes"]
 
 
+def test_quelli_da_semplificare_non_sono_detti_due_volte(tmp_path):
+    """Hanno gia' la loro riga (`simplify`): la frase dei risultati fuori dai numeri conta solo gli altri."""
+    semplifica = [_f(f"c{i}" * 10, "semplifica", "comprehension", "src/a.py", i, sev="info", cat="quality") for i in (1, 2)]
+    _report(tmp_path, [FINDINGS[0], *semplifica])
+    r = esegui(carica(tmp_path), "summary.read", {})["data"]
+    assert r["not_counted"]["simplify"] == r["not_counted"]["total"] == 2
+    assert not [n for n in r["notes"] if "nei numeri" in n]
+    _report(tmp_path, [FINDINGS[0], FINDINGS[3], *semplifica])
+    r = esegui(carica(tmp_path), "summary.read", {})["data"]
+    assert "Un altro risultato non entra nei numeri (1 informativo)." in r["notes"]
+
+
 def test_un_solo_risultato_fuori_e_l_inglese(tmp_path):
     d = tmp_path / "uno"
     _report(d, [FINDINGS[0], FINDINGS[3], FINDINGS[3] | {"fingerprint": "b4" * 10}])

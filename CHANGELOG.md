@@ -1,14 +1,32 @@
 # Changelog
 
-Numerazione: `0.1.1 ... 0.1.9 -> 0.2.1 ... 0.2.9 -> ... -> 0.9.9 -> 1.1.0`
-(l'ultima cifra va da 1 a 9; dopo il 9 sale quella centrale e l'ultima riparte da 1;
-dopo X.9.9 sale la prima e si riparte da X+1.1.0). Calcolo automatico:
+Numerazione: `1.1.8 -> 1.1.9 -> 1.2.0 -> 1.2.1 ... 1.9.9 -> 2.1.0`
+(l'ultima cifra sale di uno alla volta; dopo il 9 sale quella centrale e l'ultima riparte da 0,
+fino alla 1.1.9 ripartiva da 1; dopo X.9.9 sale la prima e si riparte da X+1.1.0). Calcolo automatico:
 `python scripts/bump_version.py`.
 
 Ogni voce comincia con `### In breve`: una frase e pochi punti, ognuno con la sua area.
 Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su `main`
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
+
+## [1.2.0] - 2026-12-27
+
+### In breve
+
+TCV ora dice anche cosa si puo' riscrivere piu' corto, con il prima, il dopo e le righe risparmiate, e vede 15 difetti di sicurezza in piu' in Python e JavaScript/TypeScript.
+
+- **Si puo' semplificare**: lo strumento interno `semplifica` trova il codice che si accorcia davvero in Python, JavaScript/TypeScript, PowerShell e Rust, e le funzioni copiate in piu' file. Propone solo cio' che toglie almeno 3 righe (`[semplifica] min_saved`). Sta in un gruppo a parte: non abbassa il voto e non entra nei quattro numeri.
+- **Quanto fidarsi**: ogni proposta dice se fa la stessa cosa, se c'e' una condizione da controllare (e quale) o se e' solo un'idea. Le riscritture si applicano solo scegliendole, per id o per regola, mai con «tutte», e sono provate prima di essere scritte.
+- **Con Claude**: la richiesta `simplify` parte dai punti che risparmiano di piu' e chiede collaudi verdi prima e dopo; vale anche per un punto solo.
+- **Finestra**: Controlla dice in una riga quanti punti si accorciano; nei Problemi il gruppo «SI PUÒ SEMPLIFICARE» mostra il codice com'e' e come diventa. SEMPLIFICALO prepara il messaggio per Claude, NON MI SERVE mette da parte il punto e «MESSI DA PARTE» lo riporta.
+- **Sicurezza, 15 regole nuove**: segreti con un valore di riserva nel codice, codici di recupero che si indovinano, permessi che in caso di errore dicono si', elenchi di ammessi che da vuoti fanno passare tutti, rotte che mostrano l'ambiente o restano in debug, GraphQL aperto, accessi senza limite di tentativi o che rivelano chi e' iscritto, sessioni non rinnovate, elenchi senza un massimo, server su 127.0.0.1 che obbediscono a qualunque pagina web, aggiornamenti Electron che tornano indietro o non controllano la firma, canali IPC che non guardano chi chiama.
+- **Controllo di sicurezza con Claude piu' a fondo**: elenco degli ingressi, difetti di logica, una seconda lettura che prova a smentire ogni problema, un collaudo per ogni correzione.
+- **Frecce**: nella finestra passano da un pezzo all'altro come Tab; nella lista e nei testi lunghi scorrono ed escono ai due capi; tendina e menu si aprono con Alt+freccia giu'.
+- **Voto dei progetti Rust**: gli avvisi di clippy che accorciano di almeno 3 righe stanno ora in «Si puo' semplificare» e non pesano piu', quindi il voto puo' salire un po'.
+- **Misure**: su dieci progetti veri 43 punti da semplificare, 248 righe in meno, aperti a mano uno per uno. Le regole di sicurezza nuove li' danno 8 risultati, tutti giusti e tutti della stessa regola (canali IPC); le altre 14 sono provate solo su esempi e su 44.000 file di librerie.
+- **Numerazione**: dopo x.y.9 viene x.(y+1).0.
+- **Versione**: pubblicata dopo i collaudi completi sul PC (SUITE verdi, 113 della finestra).
 
 ## [1.1.9] - 2026-12-27
 

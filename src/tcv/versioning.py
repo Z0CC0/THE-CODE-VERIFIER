@@ -1,8 +1,8 @@
 """Project version numbering.
 
-Scheme: 0.1.1 ... 0.1.9 -> 0.2.1 ... 0.2.9 -> ... -> 0.9.9 -> 1.1.0
-- the last number goes from 1 to 9;
-- after .9 the middle number goes up and the last restarts from 1;
+Scheme: 1.1.8 -> 1.1.9 -> 1.2.0 -> 1.2.1 ... 1.9.9 -> 2.1.0
+- the last number goes up by one, up to 9;
+- after .9 the middle number goes up and the last restarts from 0 (until 1.1.9 it restarted from 1: 0.7.9 -> 0.8.1);
 - after x.9.9 the first number goes up and the release is (x+1).1.0.
 """
 
@@ -27,16 +27,13 @@ def next_version(version: str) -> str:
     if patch < 9:
         return f"{major}.{minor}.{patch + 1}"
     if minor < 9:
-        return f"{major}.{minor + 1}.1"
+        return f"{major}.{minor + 1}.0"
     return f"{major + 1}.1.0"
 
 
 def is_valid(version: str) -> bool:
     try:
-        major, minor, patch = parse(version)
+        _major, minor, _patch = parse(version)
     except ValueError:
         return False
-    if minor == 0:
-        return False
-    # x.y.0 exists only as the first release of a major (0.1.0, 1.1.0, ...).
-    return patch != 0 or minor == 1
+    return minor != 0

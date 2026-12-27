@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.parametrize("cur,nxt", [
-    ("0.1.0", "0.1.1"), ("0.1.1", "0.1.2"), ("0.1.9", "0.2.1"), ("0.2.9", "0.3.1"),
+    ("0.1.0", "0.1.1"), ("0.1.1", "0.1.2"), ("0.1.9", "0.2.0"), ("1.1.9", "1.2.0"), ("1.2.0", "1.2.1"),
     ("0.9.9", "1.1.0"), ("1.1.0", "1.1.1"), ("1.9.9", "2.1.0"),
 ])
 def test_next_version(cur, nxt):
@@ -19,8 +19,8 @@ def test_next_version(cur, nxt):
 
 
 def test_is_valid():
-    assert is_valid("0.1.0") and is_valid("0.1.1") and is_valid("1.1.0") and is_valid("0.9.9")
-    assert not is_valid("0.2.0") and not is_valid("1.0.0") and not is_valid("0.10.1") and not is_valid("x")
+    assert is_valid("0.1.0") and is_valid("0.1.1") and is_valid("1.1.0") and is_valid("0.9.9") and is_valid("1.2.0")
+    assert not is_valid("1.0.0") and not is_valid("0.10.1") and not is_valid("x")
 
 
 def test_project_version_consistent():

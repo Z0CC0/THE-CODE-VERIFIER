@@ -270,11 +270,13 @@ def _avvisi(r: dict, nc: dict, copertura: dict, eta: int | None) -> list[str]:
         parti.append(tr("altre {n} cose non controllate (sono nel report)", n=copertura["gaps"]))
     if parti:
         out.append(tr("Controllo incompleto: {parti}.", parti="; ".join(parti)))
-    if nc["total"]:
+    # quelli da semplificare hanno gia' la loro riga (`simplify`): qui sarebbero detti due volte
+    altri = {**nc, "total": nc["total"] - nc.get(SEMPLIFICABILE, 0), SEMPLIFICABILE: 0}
+    if altri["total"]:
         out.append(tr("Altri {n} risultati non entrano nei numeri ({perche}).",
-                      n=nc["total"], perche=frase_non_contati(nc)) if nc["total"] > 1 else
+                      n=altri["total"], perche=frase_non_contati(altri)) if altri["total"] > 1 else
                    tr("Un altro risultato non entra nei numeri ({perche}).",
-                      perche=frase_non_contati(nc)))
+                      perche=frase_non_contati(altri)))
     return out
 
 

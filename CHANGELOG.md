@@ -26,7 +26,7 @@ TCV ora dice anche cosa si puo' riscrivere piu' corto, con il prima, il dopo e l
 - **Voto dei progetti Rust**: gli avvisi di clippy che accorciano di almeno 3 righe stanno ora in «Si puo' semplificare» e non pesano piu', quindi il voto puo' salire un po'.
 - **Misure**: su dieci progetti veri 43 punti da semplificare, 248 righe in meno, aperti a mano uno per uno. Le regole di sicurezza nuove li' danno 8 risultati, tutti giusti e tutti della stessa regola (canali IPC); le altre 14 sono provate solo su esempi e su 44.000 file di librerie.
 - **Numerazione**: dopo x.y.9 viene x.(y+1).0.
-- **Versione**: pubblicata dopo i collaudi completi sul PC (SUITE verdi, 113 della finestra).
+- **Versione**: pubblicata dopo i collaudi completi sul PC (1993 verdi, 113 della finestra).
 
 ## [1.1.9] - 2026-12-27
 

@@ -303,6 +303,21 @@ function f(testo) {
   return presi;
 }
 """, ['[""]'], '["a b c d"]'),
+    ("lista riempita a meta' in un try", "comprehension", CHECK, """
+function f(voci) {
+  const presi = [0];
+  try {
+    for (const v of [...voci]) {
+      if (v) {
+        presi.push(v.nome.length);
+      }
+    }
+  } catch {
+    presi.push(-1);
+  }
+  return presi;
+}
+""", ["[[]]", '[[{"nome": "a"}]]'], '[[{"nome": "a"}, {"altro": 1}]]'),
     ("funzione che la legge solo dopo", "any-all", SAFE, """
 function f(testo) {
   let trovato = false;

@@ -584,7 +584,7 @@ function conRaccolta(p) {
   if (!nuova) {
     const testoNuovo = catena(sp, `${m.nome}.push(...`, pezzi, `)${fineRiga(f[0])}`, p.unita);
     return cambio("comprehension", [ciclo], [], testoNuovo, st.unite, ["aggiunge", { nome: m.nome }],
-      [...rischi, ...riletto(p, m.nome, false), ["molti", {}]]);
+      [...rischi, ...(inTry(ambito, ciclo, m.nome) ? [["meta", { nome: m.nome }]] : []), ...riletto(p, m.nome, false), ["molti", {}]]);
   }
   primo_.fine = ciclo.end;
   let tolti = [primo_.s, ciclo], testa = testaDi(primo_, ambito), coda = fineRiga(primo_.s);

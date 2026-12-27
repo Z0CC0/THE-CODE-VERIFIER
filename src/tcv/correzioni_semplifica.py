@@ -161,12 +161,12 @@ class _Lettore:
             if rel.endswith(_PY):
                 out[rel] = self._python(radice, rel)
             elif rel.lower().endswith(powershell.ESTENSIONI):
-                out[rel] = powershell.proposte(leggi_testo(radice / rel) or "", minimo=self.minimo)
+                out[rel] = powershell.proposte(_testo(radice, rel), minimo=self.minimo)
         script = [rel for rel in file if rel.endswith(js.ESTENSIONI)]
         return {**out, **(self._javascript(radice, script) if script else {})}
 
     def _python(self, radice: Path, rel: str) -> list[Proposta] | None:
-        testo = leggi_testo(radice / rel) or ""
+        testo = _testo(radice, rel)
         albero, _riga = albero_python(testo)
         return None if albero is None else python.proposte(rel, testo, albero, limite_righe(self.ctx), self.minimo)
 
@@ -225,6 +225,7 @@ def _non_va(root: Path, lettore: _Lettore, tenute: list, c) -> str | None:
 
 
 def _testo(root: Path, rel: str) -> str:
+    """Il testo di un file che sta davvero sotto `root`; vuoto per un percorso con ../ scritto a mano nel report."""
     base = root.resolve()
     path = (base / rel).resolve()
     return (leggi_testo(path) or "") if path.is_relative_to(base) else ""

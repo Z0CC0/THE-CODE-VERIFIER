@@ -229,8 +229,7 @@ def _non_cambia(v: ast.expr, nome: str) -> bool:
 def _parti_fisse(v: ast.expr, anche_liste: bool) -> list[ast.expr] | None:
     """Le parti che devono essere fisse perche' lo sia anche `v`; None se `v` non lo e' comunque."""
     if anche_liste and isinstance(v, (ast.List, ast.Set, ast.Dict)):
-        parti = [*v.keys, *v.values] if isinstance(v, ast.Dict) else v.elts
-        return [p for p in parti if p is not None] if parti and None not in parti else None  # {**altro}: non si sa
+        return _elementi(v)
     if isinstance(v, ast.Call) and ast.unparse(v.func) in ("re.compile", "frozenset", "tuple"):
         return [a for a in v.args if not ast.unparse(a).startswith("re.")]
     if isinstance(v, ast.BinOp):
@@ -238,6 +237,14 @@ def _parti_fisse(v: ast.expr, anche_liste: bool) -> list[ast.expr] | None:
     if isinstance(v, (ast.Tuple, ast.UnaryOp)):
         return v.elts if isinstance(v, ast.Tuple) else [v.operand]
     return [] if isinstance(v, ast.Constant) else None
+
+
+def _elementi(v: ast.List | ast.Set | ast.Dict) -> list[ast.expr] | None:
+    """Gli elementi di un elenco scritto per esteso; None se e' vuoto (si riempie dopo) o se ne apre un altro."""
+    if not isinstance(v, ast.Dict):
+        return v.elts or None
+    chiavi = [k for k in v.keys if k is not None]  # {**altro}: non si sa che cosa c'e' dentro
+    return [*chiavi, *v.values] or None if len(chiavi) == len(v.keys) else None
 
 
 @dataclass

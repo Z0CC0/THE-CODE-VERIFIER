@@ -562,7 +562,7 @@ function conRaccolta(p) {
   }
   const passi = [st.passaggio ? [st.passaggio.valore.n] : [], condizioniDi(ciclo), m.valori]; // map, filter, map
   if (passi.filter((nodi) => !senzaEffetti(...nodi)).length > 1) rischi.push(["ordine", {}]);
-  if (st.cond && /\.[mc]?tsx?$/i.test(ambito.rel) && guardaIlTipo(st.cond.n)) rischi.push(["tipi", {}]);
+  if (/\.[mc]?tsx?$/i.test(ambito.rel) && condizioniDi(ciclo).some(guardaIlTipo)) rischi.push(["tipi", {}]);
   const generici = nuova && primo_.valore.typeParameters ? testo.slice(primo_.valore.typeParameters.start, primo_.valore.typeParameters.end) : "";
   const involucro = { push: ["", ""], add: [`new Set${generici}(`, ")"], set: [`new Map${generici}(`, ")"], "[]": ["Object.fromEntries(", ")"] }[m.metodo];
   if (!nuova) {

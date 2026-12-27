@@ -350,6 +350,26 @@ def test_typescript_e_file_che_non_si_legge(leggi):
     assert p.livello == SAFE  # la lunghezza non dice di che tipo e' il valore: il compilatore non ha di che lamentarsi
 
 
+@pytest.mark.parametrize("salta, dopo, tipi", [
+    ("usati.has(v)", "return voci.filter((v) => !usati.has(v)).map((v) => v.trim());", False),
+    ("!v || usati.has(v)", "return voci.filter((v) => v && !usati.has(v)).map((v) => v.trim());", True),
+    ("v === null", "return voci.filter((v) => v !== null).map((v) => v.trim());", True),
+])
+def test_typescript_con_la_condizione_che_salta(leggi, salta, dopo, tipi):
+    letto = leggi({"a.ts": f"""export function f(voci: string[], usati: Set<string>) {{
+  const out = [];
+  for (const v of voci) {{
+    if ({salta}) continue;
+    out.push(v.trim());
+  }}
+  return out;
+}}
+"""})
+    assert not letto.non_letti
+    p, = letto.proposte["a.ts"]
+    assert p.dopo.strip() == dopo and ("TypeScript" in (p.rischio or "")) == tipi
+
+
 def test_il_rischio_dice_tutto_cio_che_va_controllato(leggi):
     """Tre cose possono cambiare: si dicono tutte e tre, in italiano e in inglese, non solo la prima."""
     letto = leggi({"a.ts": """export function f(voci: Elenco, out: string[]) {

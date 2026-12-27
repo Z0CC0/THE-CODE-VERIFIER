@@ -65,6 +65,16 @@ class Punto:
         return None
 
 
+def _ridato(p: Punto, variabile: str, tolti: list[ast.stmt], in_mezzo: list[ast.stmt], testa: str) -> tuple:
+    """(istruzioni tolte, testa, rischio): se subito dopo c'e' `return variabile` e nessun altro la usa, il valore si
+    restituisce direttamente; se no un `try` intorno puo' vedere la variabile riempita a meta'."""
+    dopo = p.dopo
+    if isinstance(dopo, ast.Return) and isinstance(dopo.value, ast.Name) and dopo.value.id == variabile \
+            and not in_mezzo and not p.mod.serve_fuori(variabile, p.ambito, p.blocco, [*tolti, dopo]):
+        return [*tolti, dopo], "return ", None
+    return tolti, testa, _a_meta(variabile) if p.mod.visto_a_meta(variabile, p.ambito, p.ciclo) else None
+
+
 def _assegnamento(s: ast.stmt, variabile: str) -> ast.expr | None:
     """Il valore di `variabile = valore` (anche con l'annotazione)."""
     if isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name):
@@ -147,7 +157,7 @@ def _in_lista(p: Punto, giro: Giro, cond: E) -> str | None:
 
 
 def _vero_falso(p: Punto, giro: Giro, testa: str, vero: bool, tolti: list[ast.stmt], ferma: bool,
-                in_mezzo: list[ast.stmt], variabile: str = "") -> Cambio:
+                in_mezzo: list[ast.stmt], rischio: Testo | None = None) -> Cambio:
     """`testa` + any/all: con `vero` il ciclo da' True appena trova, altrimenti da' False appena trova."""
     if giro.cond is None:
         raise NonSiPuo
@@ -167,11 +177,8 @@ def _vero_falso(p: Punto, giro: Giro, testa: str, vero: bool, tolti: list[ast.st
     else:
         scelta = Scelta(cond, giro.bersaglio, giro.sorgente, None)
         dopo = impagina(testa, scelta, Involucro(f"{funzione}(", ")"), p.rientro, p.mod.limite)
-    rischio = None
     if not ferma and not (senza_effetti(cond.nodo) and _riletto_uguale(p, giro.ciclo.iter)):
         rischio = _si_ferma(funzione, giro.sorgente)
-    elif variabile and p.mod.visto_a_meta(variabile, p.ambito, p.ciclo):
-        rischio = _a_meta(variabile)
     return Cambio("any-all", tolti, dopo,
                   M_("il ciclo chiede solo se un elemento va bene: `{funzione}` lo dice in un'espressione",
                      funzione=funzione), rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
@@ -209,14 +216,13 @@ def _niente_yield(funzione: ast.AST) -> None:
 
 
 def _primo(giro: Giro, p: Punto, testa: str, valore: ast.expr, riserva: ast.expr | None, tolti: list[ast.stmt],
-           in_mezzo: list[ast.stmt], variabile: str = "") -> Cambio:
+           in_mezzo: list[ast.stmt], rischio: Testo | None = None) -> Cambio:
     elemento = giro.espr(valore)
     if giro.cond is None or not leggibile(elemento.nodo, giro.cond.nodo):
         raise NonSiPuo
     altro = giro.scrittore.di(riserva).testo if riserva is not None else "None"
     scelta = Scelta(elemento, giro.bersaglio, giro.sorgente, giro.cond)
     dopo = impagina(testa, scelta, Involucro("next(", ")", [altro]), p.rientro, p.mod.limite)
-    rischio = _a_meta(variabile) if variabile and p.mod.visto_a_meta(variabile, p.ambito, p.ciclo) else None
     return Cambio("first-match", tolti, dopo,
                   M_("il ciclo cerca il primo elemento che va bene: `next(..., {riserva})` lo prende in un'espressione",
                      riserva=altro), rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
@@ -235,11 +241,12 @@ def con_segnale(p: Punto, giro: Giro) -> Cambio | None:
     if trovato is None or _letta_nel_ciclo(giro, variabile, 1):
         return None
     j, prima, testa = trovato
-    tolti, in_mezzo = [p.blocco[j], p.ciclo], p.blocco[j + 1:p.i]
+    in_mezzo = p.blocco[j + 1:p.i]
+    tolti, testa, rischio = _ridato(p, variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
     if _costante(valore, True, False) and _costante(prima, True, False) and valore.value is not prima.value:
-        return _vero_falso(p, giro, testa, valore.value, tolti, ferma, in_mezzo, variabile)
+        return _vero_falso(p, giro, testa, valore.value, tolti, ferma, in_mezzo, rischio)
     if ferma and giro.dipende(valore) and _di_riserva(prima):
-        return _primo(giro, p, testa, valore, prima, tolti, in_mezzo, variabile)
+        return _primo(giro, p, testa, valore, prima, tolti, in_mezzo, rischio)
     return None
 
 
@@ -300,14 +307,8 @@ def con_raccolta(p: Punto, giro: Giro) -> Cambio | None:
     if trovato is None or _vuoto(trovato[1]) != _VUOTI[messo.modo]:
         return _aggiunge(p, giro, messo, scelta)
     j, _prima, testa = trovato
-    tolti, in_mezzo, rischio = [p.blocco[j], p.ciclo], p.blocco[j + 1:p.i], None
-    dopo = p.dopo
-    if isinstance(dopo, ast.Return) and isinstance(dopo.value, ast.Name) and dopo.value.id == messo.variabile \
-            and not in_mezzo and not p.mod.serve_fuori(messo.variabile, p.ambito, p.blocco,
-                                                       [p.blocco[j], p.ciclo, dopo]):
-        tolti, testa = [p.blocco[j], p.ciclo, dopo], "return "
-    elif p.mod.visto_a_meta(messo.variabile, p.ambito, p.ciclo):
-        rischio = _a_meta(messo.variabile)
+    in_mezzo = p.blocco[j + 1:p.i]
+    tolti, testa, rischio = _ridato(p, messo.variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
     apri, chiudi = ("[", "]") if messo.modo == "append" else ("{", "}")
     if messo.modo == "append" and giro.cond is None and _identico(elemento, giro):
         apri, chiudi, scelta = "list(", ")", None
@@ -394,12 +395,8 @@ def con_somma(p: Punto, giro: Giro) -> Cambio | None:
     if not leggibile(elemento.nodo, *([giro.cond.nodo] if giro.cond else [])):
         raise NonSiPuo
     scelta = Scelta(elemento, giro.bersaglio, giro.sorgente, giro.cond)
-    tolti, in_mezzo = [p.blocco[j], p.ciclo], p.blocco[j + 1:p.i]
-    rischio = _a_meta(variabile) if p.mod.visto_a_meta(variabile, p.ambito, p.ciclo) else None
-    dopo = p.dopo
-    if isinstance(dopo, ast.Return) and isinstance(dopo.value, ast.Name) and dopo.value.id == variabile \
-            and not in_mezzo and not p.mod.serve_fuori(variabile, p.ambito, p.blocco, [p.blocco[j], p.ciclo, dopo]):
-        tolti, testa, rischio = [p.blocco[j], p.ciclo, dopo], "return ", None
+    in_mezzo = p.blocco[j + 1:p.i]
+    tolti, testa, rischio = _ridato(p, variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
     if _costante(prima, ""):
         if not _e_testo(elemento.nodo):
             return None
@@ -461,6 +458,8 @@ def con_massimo(p: Punto, giro: Giro) -> Cambio | None:
     if chiave is None or not leggibile(chiave) or not senza_effetti(chiave):
         return None
     j, _prima, testa = trovato
+    in_mezzo = p.blocco[j + 1:p.i]
+    tolti, testa, meta = _ridato(p, variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
     funzione = "max" if isinstance(confronto.ops[0], ast.Gt) else "min"
     e = giro.scrittore.di(chiave)
     nuda = isinstance(chiave, ast.Name)
@@ -470,11 +469,9 @@ def con_massimo(p: Punto, giro: Giro) -> Cambio | None:
         raise NonSiPuo
     rischio = M_("vale se nessun elemento e' None: `{funzione}` li confronta tutti, il ciclo ricomincia da capo dopo un "
                  "None", funzione=funzione) if nuda else None
-    if p.mod.visto_a_meta(variabile, p.ambito, p.ciclo):
-        rischio = _a_meta(variabile)
-    return Cambio("sum-count", [p.blocco[j], p.ciclo], dopo,
+    return Cambio("sum-count", tolti, dopo,
                   M_("il ciclo cerca l'elemento piu' alto o piu' basso: `{funzione}(...)` lo trova in un'espressione",
-                     funzione=funzione), rischio=rischio, unite=giro.scrittore.unite, in_mezzo=p.blocco[j + 1:p.i])
+                     funzione=funzione), rischio=rischio or meta, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
 
 
 def _senza_primo(test: ast.expr, variabile: str) -> ast.Compare | None:
@@ -539,12 +536,7 @@ def _senza_doppioni(p: Punto, giro: Giro, lista: str, segno: str, elemento: E) -
     tolti, testa = [*p.blocco[primo:p.i], p.ciclo], trovato[2]
     if segno != lista and p.mod.serve_fuori(segno, p.ambito, p.blocco, tolti):
         return None
-    dopo, rischio = p.dopo, None
-    if isinstance(dopo, ast.Return) and isinstance(dopo.value, ast.Name) and dopo.value.id == lista \
-            and not p.mod.serve_fuori(lista, p.ambito, p.blocco, [*tolti, dopo]):
-        tolti, testa = [*tolti, dopo], "return "
-    elif p.mod.visto_a_meta(lista, p.ambito, p.ciclo):
-        rischio = _a_meta(lista)
+    tolti, testa, rischio = _ridato(p, lista, tolti, [], testa)
     if segno == lista:
         rischio = M_("vale se gli elementi si possono mettere in un insieme (testi, numeri, tuple): con liste o "
                      "dizionari `dict.fromkeys` solleva TypeError")
@@ -602,6 +594,7 @@ def con_gruppi(p: Punto, giro: Giro) -> Cambio | None:
     tolti, in_mezzo = [p.blocco[j], p.ciclo], p.blocco[j + 1:p.i]
     k = giro.espr(chiave)
     if conta:
+        tolti, testa, rischio = _ridato(p, diz.id, tolti, in_mezzo, testa)
         counter = p.mod.importato("collections", "Counter")
         testo = f"{p.rientro}{testa}dict({counter or 'Counter'}({giro.scrittore.di(giro.ciclo.iter).testo}))"
         if k.testo != giro.bersaglio.testo or len(testo) > p.mod.limite or not _solo_elenco(p, giro.ciclo.iter):

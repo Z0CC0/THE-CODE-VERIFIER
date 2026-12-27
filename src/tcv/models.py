@@ -83,6 +83,10 @@ class Status(str, Enum):
     SUPPRESSED = "suppressed"
 
 
+# Lo strumento che propone codice piu' corto: i suoi risultati non sono problemi (vedi Finding.da_semplificare).
+SEMPLIFICA = "semplifica"
+
+
 @dataclass
 class Finding:
     tool: str
@@ -144,6 +148,12 @@ class Finding:
             self.rewrite = {**self.rewrite, "risk": str(rischio)}
             if rischio.en != str(rischio):
                 self.rewrite["risk_en"] = rischio.en
+
+    @property
+    def da_semplificare(self) -> bool:
+        """Codice che si puo' riscrivere piu' corto: un gruppo a parte, fuori dal voto, dai conti e dagli elenchi dei
+        problemi."""
+        return self.tool == SEMPLIFICA
 
     def imposta_messaggio(self, testo) -> None:
         """Cambia il messaggio: un Testo (M_) porta con se' la resa inglese, una stringa semplice la toglie."""

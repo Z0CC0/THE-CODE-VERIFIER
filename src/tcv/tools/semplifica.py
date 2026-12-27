@@ -18,7 +18,7 @@ from tcv.context import ProjectContext
 from tcv.filters import motivo_generato
 from tcv.letture import albero_python, leggi_testo, righe
 from tcv.lingua import N_, tr
-from tcv.models import Category, Finding, Severity
+from tcv.models import SEMPLIFICA, Category, Finding, Severity
 from tcv.runner import which
 from tcv.semplificazioni import js, powershell, python
 from tcv.semplificazioni.base import Proposta, limite_righe
@@ -27,7 +27,6 @@ from tcv.semplificazioni.importazioni import Importazioni
 from tcv.tools.base import Tool
 from tcv.tools.flow_js import parser_dir, parser_version, select_files
 
-NOME = "semplifica"
 _PY = (".py", ".pyw")
 MAX_FILE_JS = 4000
 
@@ -39,12 +38,12 @@ def risultato(rel: str, p: Proposta) -> Finding:
                    "places": [list(x) for x in p.posti] or [[rel, p.inizio, p.fine]]}
     if p.importa:
         riscrittura["imports"] = p.importa
-    return Finding(tool=NOME, rule_id=p.regola, message=p.messaggio, severity=Severity.INFO, category=Category.QUALITY,
+    return Finding(tool=SEMPLIFICA, rule_id=p.regola, message=p.messaggio, severity=Severity.INFO, category=Category.QUALITY,
                    path=rel, line=p.inizio, rewrite=riscrittura)
 
 
 class Semplifica(Tool):
-    name = NOME
+    name = SEMPLIFICA
     description = N_("Interno: codice che si puo' riscrivere molto piu' corto (cicli, tabelle, funzioni gemelle), con "
                      "prima, dopo e righe risparmiate")
     builtin = True
@@ -96,7 +95,7 @@ class _Lettura:
         """Il testo di un file scritto a mano, o None (illeggibile, generato, copia di una libreria)."""
         testo = leggi_testo(self.ctx.root / rel)
         if testo is None:
-            self.ctx.segna_non_testo(NOME, rel)
+            self.ctx.segna_non_testo(SEMPLIFICA, rel)
             return None
         if motivo_generato(rel, testo):
             return None
@@ -112,7 +111,7 @@ class _Lettura:
                 continue
             albero, riga = albero_python(testo)
             if albero is None:
-                self.ctx.segna_sintassi(NOME, rel, riga)
+                self.ctx.segna_sintassi(SEMPLIFICA, rel, riga)
                 continue
             self.alberi[rel] = albero
             out += [risultato(rel, p) for p in python.proposte(rel, testo, albero, limite, self.minimo)]

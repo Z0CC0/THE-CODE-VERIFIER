@@ -234,8 +234,10 @@ def _file_condivisi() -> Path:
 
 def _chiave(f: Finding, riga: str) -> str | None:
     testo = " ".join(riga.split())
-    if len(testo) < 12 or f.category in (Category.SECRET, Category.DEPENDENCY):
-        return None  # righe troppo corte per dire che e' lo stesso codice; i segreti non si salvano mai
+    if len(testo) < 12 or f.category in (Category.SECRET, Category.DEPENDENCY) or f.da_semplificare:
+        # righe troppo corte per dire che e' lo stesso codice; i segreti non si salvano mai; «non mi serve» su un punto
+        # da semplificare vale per quel punto
+        return None
     return hashlib.sha256(f"{f.tool}|{f.rule_id}|{testo}".encode("utf-8")).hexdigest()[:24]
 
 

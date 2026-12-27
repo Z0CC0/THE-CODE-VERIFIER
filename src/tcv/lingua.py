@@ -389,6 +389,19 @@ def percorso_di(r, in_lingua: str | None = None) -> list:
             else p for p, e in zip(trace, en, strict=True)]
 
 
+def riscrittura_di(r, in_lingua: str | None = None) -> dict | None:
+    """La riscrittura piu' corta di un risultato (`rewrite`) con il rischio nella lingua in uso o in `in_lingua`, senza
+    la traduzione messa da parte (`risk_en`). None se il risultato non ne ha."""
+    riscrittura = _campo(r, "rewrite")
+    if not isinstance(riscrittura, dict):
+        return None
+    en = riscrittura.get("risk_en")
+    out = {k: v for k, v in riscrittura.items() if k != "risk_en"}
+    if (in_lingua or lingua()) == "en" and en:
+        out["risk"] = en
+    return out
+
+
 def note_di(r, in_lingua: str | None = None) -> list[str]:
     """Le note di un risultato nella lingua in uso (o in `in_lingua`). Le note si scrivono nella lingua della
     scansione; quelle nate da un Testo hanno l'altra lingua in `notes_en` (scansione in italiano) o `notes_it`

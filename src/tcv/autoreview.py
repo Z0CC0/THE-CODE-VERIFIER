@@ -38,6 +38,7 @@ from types import SimpleNamespace
 
 from tcv.lingua import inglese, messaggio_di, note_di, percorso_di, tr
 from tcv.letture import righe as righe_di
+from tcv.models import SEMPLIFICA
 
 MODELLO = "claude-opus-5-6"
 SFORZO = "high"
@@ -282,7 +283,7 @@ def da_rivedere(risultati: list[dict], verdetti: list[dict], gravita: str = GRAV
     scelti = [f for f in risultati
               if f.get("status") == "active" and f["id"] not in giudicati and not f.get("review")
               and f.get("category") != "secret" and _RANGO.get(str(f.get("severity")), 0) >= _RANGO[gravita]
-              and (not strumento or f.get("tool") == strumento)
+              and (f.get("tool") == strumento if strumento else f.get("tool") != SEMPLIFICA)
               and (not percorso or str(f.get("path") or "").startswith(percorso.replace("\\", "/")))
               and (not nuovi or not con_confronto or f.get("baseline") in ("new", "tornato"))]
     return scelti[:limite] if limite else scelti  # l'ordine del report e' gia' per urgenza

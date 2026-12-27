@@ -93,6 +93,8 @@ def to_sarif(result: ScanResult) -> dict:
     rules: dict[str, dict] = {}
     results = []
     for f in result.findings:
+        if f.da_semplificare:
+            continue  # non e' un problema: GitHub lo mostrerebbe fra gli avvisi
         rid = f"{f.tool}/{f.rule_id}"
         if rid not in rules:
             rules[rid] = _regola(f)

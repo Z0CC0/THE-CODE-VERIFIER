@@ -28,6 +28,11 @@ from tcv.tools import Tool, all_tools
 REPORT_SCHEMA = 1
 
 
+def righe_in_meno(f: Finding) -> int:
+    """Le righe che toglie una riscrittura piu' corta (0 per gli altri risultati)."""
+    return int((f.rewrite or {}).get("saved") or 0)
+
+
 @dataclass
 class ScanResult:
     root: Path
@@ -55,7 +60,14 @@ class ScanResult:
 
     @property
     def active(self) -> list[Finding]:
-        return [f for f in self.findings if f.status is Status.ACTIVE]
+        """I problemi attivi; il codice che si puo' accorciare non e' un problema e sta in `semplificazioni`."""
+        return [f for f in self.findings if f.status is Status.ACTIVE and not f.da_semplificare]
+
+    @property
+    def semplificazioni(self) -> list[Finding]:
+        """Il codice che si puo' riscrivere piu' corto, dal risparmio piu' grande."""
+        punti = [f for f in self.findings if f.status is Status.ACTIVE and f.da_semplificare]
+        return sorted(punti, key=lambda f: (-righe_in_meno(f), f.path or "", f.line or 0))
 
     @property
     def suppressed(self) -> list[Finding]:
@@ -162,6 +174,8 @@ class ScanResult:
                 "reviews_applied": self.reviews_applied,
                 "pending_review": sum(1 for f in self.active if not f.review),
                 "cache_hits": self.cache_hits,
+                "simplify": {"count": len(self.semplificazioni),
+                             "lines": sum(righe_in_meno(f) for f in self.semplificazioni)},
             },
             "findings": findings,
             "sla": self.sla,

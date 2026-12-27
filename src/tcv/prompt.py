@@ -248,7 +248,8 @@ class Fonte:
 
     @property
     def findings(self) -> list[dict]:
-        return [f for f in (self.report or {}).get("findings", []) if isinstance(f, dict)]
+        from tcv.sintesi import in_vigore
+        return in_vigore([f for f in (self.report or {}).get("findings", []) if isinstance(f, dict)], self.verdetti)
 
     def verdetto(self, f: dict) -> dict:
         return self.verdetti.get(str(f.get("fingerprint"))) or f.get("review") or {}

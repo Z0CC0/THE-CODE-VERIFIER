@@ -294,6 +294,9 @@ class Contesto:
 
     def lista(self, area: str) -> list[dict]:
         area = _AREA_INTERNA.get(area, area)
+        if area == "risultati":
+            from tcv.sintesi import in_vigore
+            return in_vigore(self.stato[area], {v["id"]: v for v in self.stato.get("verdetti") or []})
         if area == "regole":  # le pagine delle regole: dati di TCV, uguali per ogni progetto (sola lettura)
             from tcv import pagine
             return list(pagine.tutte().values())
@@ -360,17 +363,20 @@ def _etichetta(f: dict) -> str:
     return f"{f.get('tool')}/{f.get('rule_id')} {loc}"
 
 
-_TRADUZIONI = ("message_en", "trace_en", "notes_en", "notes_it")
+_TRADUZIONI = ("message_en", "trace_en", "notes_en", "notes_it", "rewrite")
 
 
 def voce_risultato(f: dict) -> dict:
-    """Un risultato del report come voce del registro: messaggio, note e percorso dei dati nella lingua in uso
-    (lingua.messaggio_di, note_di, percorso_di); le traduzioni salvate a parte non restano nella voce."""
+    """Un risultato del report come voce del registro: messaggio, note, percorso dei dati e riscrittura piu' corta nella
+    lingua in uso (lingua.messaggio_di, note_di, percorso_di, riscrittura_di); le traduzioni salvate a parte non restano
+    nella voce."""
     voce = {"id": f["fingerprint"], "nome": _etichetta(f),
             **{k: v for k, v in f.items() if k != "fingerprint" and k not in _TRADUZIONI}}
     if any(f.get(k) for k in _TRADUZIONI):
-        from tcv.lingua import messaggio_di, note_di, percorso_di
+        from tcv.lingua import messaggio_di, note_di, percorso_di, riscrittura_di
         voce.update(message=messaggio_di(f), notes=note_di(f), trace=percorso_di(f))
+        if f.get("rewrite"):
+            voce["rewrite"] = riscrittura_di(f)
     return voce
 
 
@@ -1008,25 +1014,34 @@ def _risultati_elenco(ctx, p):
     for chiave, tiene in _FILTRI_RISULTATI:
         if p.get(chiave):
             cose = [f for f in cose if tiene(f, p[chiave])]
+    if p.get("da_rivedere") and p.get("bucket") != "simplify":  # il codice da accorciare non aspetta un verdetto
+        cose = [f for f in cose if f.get("tool") != SEMPLIFICA]
     if p.get("counted") or p.get("bucket"):
-        from tcv import sintesi
-        verdetti = {v["id"]: v for v in ctx.stato["verdetti"]}
-        if p.get("counted"):
-            cose = [f for f in cose if sintesi.conta(f, verdetti.get(f["id"]))]
-        if p.get("bucket"):
-            cose = [f for f in cose if sintesi.secchio(f) == p["bucket"]]
+        cose = _del_gruppo(ctx, cose, p.get("bucket"), bool(p.get("counted")))
     if p.get("raggruppa"):
         cose = _per_pacchetto(cose)
     return _lista_risultati(cose)
 
 
+def _del_gruppo(ctx, cose: list[dict], gruppo: str | None, contati: bool) -> list[dict]:
+    """I risultati di un gruppo di summary.read, con `contati` solo quelli che entrano nel suo numero. Quelli da
+    semplificare (simplify) vanno dal risparmio piu' grande."""
+    from tcv import sintesi
+    verdetti = {v["id"]: v for v in ctx.stato["verdetti"]}
+    if gruppo == sintesi.SEMPLIFICABILE:
+        cose = sorted((f for f in cose if sintesi.secchio(f) == gruppo), key=lambda f: -sintesi.righe_in_meno(f))
+        return [f for f in cose if not contati or sintesi.perche_non_conta(f, verdetti.get(f["id"])) == gruppo]
+    return [f for f in cose if (not contati or sintesi.conta(f, verdetti.get(f["id"])))
+            and (not gruppo or sintesi.secchio(f) == gruppo)]
+
+
 def _lista_risultati(cose: list[dict]) -> dict:
     """La lista dei risultati: il testo con i campi di sempre, nei dati anche title (il problema in parole semplici,
-    dalla pagina della regola), bucket (security, bugs, deps, complexity: i gruppi di summary.read) e where
-    (file:riga)."""
+    dalla pagina della regola), bucket (security, bugs, deps, complexity: i gruppi di summary.read; simplify: il codice
+    che si puo' accorciare), where (file:riga) e saved (le righe in meno, 0 per i problemi)."""
     from tcv import sintesi
     dati = [{**proietta(v, CAMPI_RISULTATI), "title": sintesi.titolo(v), "bucket": sintesi.secchio(v),
-             "where": sintesi.dove(v)} for v in cose]
+             "where": sintesi.dove(v), "saved": sintesi.righe_in_meno(v)} for v in cose]
     return {"text": testo_lista(dati, CAMPI_RISULTATI), "data": dati}
 
 
@@ -2372,16 +2387,17 @@ definisci("findings.list", summary=N_("i risultati dell'ultima scansione, dal pi
               "da_rivedere": {"type": "boolean", "help": N_("solo gli attivi senza verdetto")},
               "raggruppa": {"type": "boolean", "help": N_("un risultato per versione di un pacchetto: gli avvisi della "
                                                           "stessa dipendenza insieme, con la versione che li chiude")},
-              "bucket": {"type": "string", "values": ["security", "bugs", "deps", "complexity"],
+              "bucket": {"type": "string", "values": ["security", "bugs", "deps", "complexity", "simplify"],
                          "help": N_("solo un gruppo di summary.read: sicurezza, errori nel codice, librerie, codice "
-                                    "difficile")},
+                                    "difficile, codice che si puo' accorciare (dal risparmio piu' grande)")},
               "counted": {"type": "boolean",
                           "help": N_("solo quelli che contano nel punteggio, non di livello info e senza un "
                                      "verdetto falso positivo (i numeri di summary.read)")},
           },
           example={"gravita": "medium"}, run=_risultati_elenco, read=True, fields=CAMPI_RISULTATI,
           notes=N_("name = strumento/regola percorso:riga. Con --json ogni voce ha anche title (il problema in parole "
-                   "semplici), bucket e where (file:riga). Per tutti i campi: findings.read; per le domande: tcv py"))
+                   "semplici), bucket, where (file:riga) e saved (righe in meno, 0 per i problemi). Per tutti i campi, "
+                   "compresi prima e dopo di un punto da semplificare: findings.read; per le domande: tcv py"))
 definisci("findings.read", summary=N_("un risultato con codice attorno, note e percorso dei dati"),
           params={"risultato": _ref("risultato", N_("id, nome (strumento/regola percorso:riga) o inizio dell'id"))},
           example={"risultato": "9e6e6d85"}, run=_risultati_leggi, read=True)

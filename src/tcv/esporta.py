@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tcv import __version__
-from tcv.lingua import N_, inglese, messaggio_di, note_di, percorso_di, tr
+from tcv.lingua import N_, inglese, messaggio_di, note_di, percorso_di, tr, tr_n
+from tcv.models import SEMPLIFICA
 
 GRAVITA = ("critical", "high", "medium", "low", "info")
 DOCUMENTI = ("txt", "pdf")
@@ -124,7 +125,7 @@ def documento(result) -> list[tuple]:
     """I blocchi del report di una scansione (ScanResult), nella lingua in uso."""
     d = result.to_dict()
     findings = d.get("findings") or []
-    attivi = [f for f in findings if f.get("status") == "active"]
+    attivi = [f for f in findings if f.get("status") == "active" and f.get("tool") != SEMPLIFICA]
     soppressi = [f for f in findings if f.get("status") != "active"]
     nome = Path(str(d.get("root") or result.root)).name or str(result.root)
     blocchi: list[tuple] = [("titolo", tr("THE CODE VERIFIER - report di {progetto}", progetto=nome))]
@@ -134,6 +135,7 @@ def documento(result) -> list[tuple]:
     blocchi += _primi(result, attivi)
     blocchi += _strumenti(d)
     blocchi += _attivi(attivi)
+    blocchi += _da_semplificare(result)
     blocchi += _soppressi(soppressi)
     blocchi += _risolti(d)
     limiti = [tr(str(x)) for x in d.get("limits") or []]  # frasi fisse: nella lingua in uso
@@ -373,6 +375,44 @@ def _attivi(attivi: list[dict]) -> list[tuple]:
     return blocchi
 
 
+PRIMI_DA_SEMPLIFICARE = 10
+
+
+def semplificazione(f: dict) -> str:
+    """Un punto da semplificare su una riga: dove, da quante a quante righe, che cosa, e se c'e' da controllare."""
+    r = f.get("rewrite") or {}
+    saved = int(r.get("saved") or 0)
+    if len(r.get("places") or []) > 1:
+        misura = tr("{n} righe in meno in {posti} posti", n=saved, posti=len(r["places"]))
+    else:
+        prima = int(r.get("end") or 0) - int(r.get("start") or 0) + 1
+        misura = tr("da {prima} a {dopo} righe", prima=prima, dopo=max(0, prima - saved))
+    livello = {"safe": tr("stesso risultato"), "check": tr("da controllare"),
+               "idea": tr("da valutare")}.get(str(r.get("level")), "")
+    return f"{dove(f)} ({misura}; {livello}) {pulito(messaggio_di(f), 200)}"
+
+
+def frase_semplificazioni(punti: list) -> str:
+    """Quanti punti e quante righe in meno, con l'avviso che non sono errori."""
+    from tcv.engine import righe_in_meno
+    return tr("{punti} dove il codice si puo' scrivere piu' corto: in tutto {righe}. Non sono errori e non cambiano il "
+              "voto.", punti=tr_n(N_("{n} punto"), N_("{n} punti"), n=len(punti)),
+              righe=tr_n(N_("{n} riga in meno"), N_("{n} righe in meno"), n=sum(righe_in_meno(f) for f in punti)))
+
+
+def _da_semplificare(result) -> list[tuple]:
+    punti = result.semplificazioni
+    if not punti:
+        return []
+    blocchi: list[tuple] = [("sezione", tr("Si puo' semplificare ({n})", n=len(punti))),
+                            ("testo", frase_semplificazioni(punti))]
+    blocchi += [("voce", semplificazione(f.to_dict())) for f in punti[:PRIMI_DA_SEMPLIFICARE]]
+    if len(punti) > PRIMI_DA_SEMPLIFICARE:
+        blocchi.append(("nota", tr("... e altri {n}: «tcv findings.list bucket=simplify» li elenca tutti.",
+                                   n=len(punti) - PRIMI_DA_SEMPLIFICARE)))
+    return blocchi
+
+
 def _motivo_soppressione(f: dict) -> str:
     for n in note_di(f):  # nella lingua in uso quando la nota porta tutte e due le lingue
         for prima in ("Soppresso: ", "Suppressed: "):
@@ -561,7 +601,8 @@ def documento_riepilogo(elenco: list[dict], errori: dict[str, str] | None = None
     righe = []
     for p in elenco:
         r = _report_di(p)
-        attivi = [f for f in (r or {}).get("findings", []) if f.get("status") == "active"]
+        attivi = [f for f in (r or {}).get("findings", [])
+                  if f.get("status") == "active" and f.get("tool") != SEMPLIFICA]
         righe.append((p, r, attivi, (r or {}).get("scores") or {}))
     righe.sort(key=lambda x: ((x[3].get("security") if isinstance(x[3].get("security"), (int, float)) else -1),
                               -sum(1 for f in x[2] if f.get("severity") in ("critical", "high")),

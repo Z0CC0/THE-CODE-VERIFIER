@@ -48,6 +48,8 @@ _ALWAYS = {Category.SECRET, Category.DEPENDENCY, Category.SUPPLY_CHAIN}
 
 def counts(f: Finding) -> bool:
     """Does this finding count in the scores?"""
+    if f.da_semplificare:  # non e' un difetto, neanche se la persona ne alza la gravita'
+        return False
     return f.status is Status.ACTIVE and not ((f.in_test or f.codice_morto) and f.category not in _ALWAYS)
 
 
@@ -149,7 +151,7 @@ def compute(findings: list[Finding]) -> Scores:
     per_rule: dict[tuple[str, str], list[float]] = {}
     per_pacchetto: dict[tuple, list[float]] = {}
     for f in findings:
-        if f.status is not Status.ACTIVE:
+        if f.status is not Status.ACTIVE or f.da_semplificare:
             continue
         if not counts(f):
             in_tests += 1

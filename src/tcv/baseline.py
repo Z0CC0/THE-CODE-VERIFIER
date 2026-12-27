@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tcv.lingua import tr
-from tcv.models import Finding, Status
+from tcv.models import SEMPLIFICA, Finding, Status
 
 
 @dataclass
@@ -82,6 +82,8 @@ def metti_da_parte(path: Path) -> Path | None:
 
 
 def compare(findings: list[Finding], baseline: dict, source: str) -> BaselineDiff:
+    """Segna ogni risultato attivo come nuovo o gia' presente e conta nuovi, presenti e risolti. Il codice che si puo'
+    accorciare si segna ma non si conta: non e' un problema."""
     old_active = {
         f["fingerprint"]: f for f in baseline.get("findings", [])
         if f.get("fingerprint") and f.get("status") == "active"
@@ -94,12 +96,12 @@ def compare(findings: list[Finding], baseline: dict, source: str) -> BaselineDif
         current.add(f.fingerprint)
         if f.fingerprint in old_active:
             f.baseline = "existing"
-            diff.existing += 1
+            diff.existing += not f.da_semplificare
         else:
             f.baseline = "new"
-            diff.new += 1
+            diff.new += not f.da_semplificare
     for fp, f in old_active.items():
-        if fp not in current:
+        if fp not in current and f.get("tool") != SEMPLIFICA:
             diff.resolved.append({
                 k: f.get(k) for k in ("tool", "rule_id", "severity", "path", "line", "message")
             })

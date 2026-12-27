@@ -506,8 +506,8 @@ def unisci(root: Path, report: dict | None, run_: ToolRun, findings: list[Findin
     tutti = by_priority(altri + findings)
     scores = compute(tutti)
     tools = [t for t in report.get("tools", []) if t.get("name") != run_.name] + [run_.to_dict()]
-    attivi = [f for f in tutti if f.status.value == "active"]
+    attivi = [f for f in tutti if f.status.value == "active" and not f.da_semplificare]
     summary = {**(report.get("summary") or {}), "active": len(attivi),
-               "suppressed": len(tutti) - len(attivi), "pending_review": sum(1 for f in attivi if not f.review)}
+               "suppressed": sum(1 for f in tutti if f.status.value != "active"), "pending_review": sum(1 for f in attivi if not f.review)}
     return {**report, "scores": scores.to_dict(), "tools": tools, "summary": summary,
             "findings": [f.to_dict() for f in tutti]}

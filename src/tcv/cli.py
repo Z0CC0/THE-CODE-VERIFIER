@@ -302,6 +302,14 @@ def _riga_strumento(r) -> str:
     return line
 
 
+def _stampa_da_semplificare(result) -> None:
+    from tcv.engine import righe_in_meno
+    from tcv.sintesi import frase_da_semplificare
+    punti = result.semplificazioni
+    if punti:
+        print(frase_da_semplificare(len(punti), sum(righe_in_meno(f) for f in punti)))
+
+
 def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
     s = result.scores
     print()
@@ -316,6 +324,7 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
     print(tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
              soppressi=len(result.suppressed))
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
+    _stampa_da_semplificare(result)
     if result.reviews_applied or "review" in formats:
         pending = sum(1 for f in result.active if not f.review)
         print(tr("Revisione: {applicati} verdetti applicati, {da_rivedere} risultati da rivedere",
@@ -564,6 +573,7 @@ def _stampa_verifica(args, esito, result) -> None:
           + tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
                soppressi=len(result.suppressed))
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
+    _stampa_da_semplificare(result)
     if result.baseline:
         b = result.baseline
         print(tr_n(N_("Rispetto alla verifica precedente: {n} nuovo, "),

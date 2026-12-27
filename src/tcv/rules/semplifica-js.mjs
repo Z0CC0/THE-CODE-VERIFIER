@@ -7,7 +7,7 @@
 //
 // Una riga JSON per file: {p, c: [cambi], f: [funzioni], i: [percorsi importati], t: "esm" | "cjs" | "script"}.
 // Un cambio: {r regola, a prima riga, b ultima riga, d il «dopo», u righe solo unite, m [messaggio, dati],
-// k [rischio, dati] o null}. I testi per chi legge stanno in Python (semplificazioni/js.py), nelle due lingue.
+// k [[rischio, dati]]}. I testi per chi legge stanno in Python (semplificazioni/js.py), nelle due lingue.
 
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -310,7 +310,7 @@ function lista(st, ambito) {
   const che = eArray(st.sorgente.n, ambito) || (st.bersaglio.n.type === "ArrayPattern" ? "giro" : "");
   const nuda = che === "giro" ? `[...${st.sorgente.t}]` : atomo(st.sorgente);
   const base = st.passaggio ? [nuda, `.map(${freccia({ bersaglio: st.passaggio.bersaglio }, st.passaggio.valore)})`] : [nuda];
-  return { base, rischio: che ? null : ["array", { nome: st.sorgente.t }] };
+  return { base, rischi: che ? [] : [["array", { nome: st.sorgente.t }]] };
 }
 
 const PURI = new Set(["includes", "startsWith", "endsWith", "indexOf", "trim", "toLowerCase", "toUpperCase", "slice", "split", "join", "replace",
@@ -339,7 +339,7 @@ function catena(sp, testa, pezzi, coda, unita) {
   return out.some((r) => r.length > LIMITE) ? no() : out.join("\n");
 }
 
-function cambio(regola, tolti, inMezzo, dopo, unite_, messaggio, rischio) {
+function cambio(regola, tolti, inMezzo, dopo, unite_, messaggio, rischi) {
   const primo = tolti[0], ultimo = tolti[tolti.length - 1];
   const a = primo.loc.start.line, b = ultimo.loc.end.line;
   const sp = rientro(primo);
@@ -358,7 +358,7 @@ function cambio(regola, tolti, inMezzo, dopo, unite_, messaggio, rischio) {
   } else {
     sopra = fuori(a, b);
   }
-  return { r: regola, a, b, d: [...sopra, dopo].join("\n"), u: unite_, m: messaggio, k: rischio || null };
+  return { r: regola, a, b, d: [...sopra, dopo].join("\n"), u: unite_, m: messaggio, k: rischi };
 }
 
 // `;` se le istruzioni tolte finivano cosi'
@@ -411,10 +411,10 @@ const bool = (n, v) => !!n && n.type === "BooleanLiteral" && (v === undefined ||
 function veroFalso(p, testa, vero, tolti, inMezzo, coda, ferma, variabile) {
   const { st, ambito } = p;
   if (!st.cond || st.passaggio) no();
-  let { base, rischio } = lista(st, ambito);
+  const { base, rischi } = lista(st, ambito);
   const n = st.cond.n;
   let metodo = vero ? "some" : "every", corpo = vero ? st.cond : negata(st.cond), chiamata = null;
-  if (vero && !rischio && n.type === "BinaryExpression" && n.operator === "===" && n.left && eNome(st.bersaglio.n)) {
+  if (vero && !rischi.length && n.type === "BinaryExpression" && n.operator === "===" && n.left && eNome(st.bersaglio.n)) {
     const [s, d] = eNome(n.left, st.bersaglio.n.name) ? [n.left, n.right] : [n.right, n.left];
     if (eNome(s, st.bersaglio.n.name) && d.type === "StringLiteral") {
       metodo = "includes";
@@ -427,9 +427,9 @@ function veroFalso(p, testa, vero, tolti, inMezzo, coda, ferma, variabile) {
     testa += "!";
   }
   chiamata = chiamata || `.${metodo}(${freccia(st, corpo)})`;
-  if (!rischio && !ferma && !senzaEffetti(...condizioniDi(p.ciclo))) rischio = ["ferma", { funzione: metodo, sorgente: st.sorgente.t }];
-  if (!rischio && variabile && inTry(ambito, p.ciclo, variabile)) rischio = ["meta", { nome: variabile }];
-  return cambio("any-all", tolti, inMezzo, catena(p.sp, testa, [...base, chiamata], coda, p.unita), st.unite, ["vero-falso", { funzione: metodo }], rischio);
+  if (!ferma && !senzaEffetti(...condizioniDi(p.ciclo))) rischi.push(["ferma", { funzione: metodo, sorgente: st.sorgente.t }]);
+  if (variabile && inTry(ambito, p.ciclo, variabile)) rischi.push(["meta", { nome: variabile }]);
+  return cambio("any-all", tolti, inMezzo, catena(p.sp, testa, [...base, chiamata], coda, p.unita), st.unite, ["vero-falso", { funzione: metodo }], rischi);
 }
 
 const condizioniDi = (ciclo) => [...tutti(ciclo.body)].filter((x) => x.type === "IfStatement").map((x) => x.test);
@@ -480,14 +480,14 @@ function primo(p, testa, valore, riserva, tolti, inMezzo, coda, variabile) {
   const { st, ambito } = p;
   if (!st.cond || st.passaggio || !eNome(valore) || !eNome(st.bersaglio.n, valore.name)) return null;
   if (!nullo(riserva) && !valoreFisso(riserva)) return null;
-  const { base, rischio: r } = lista(st, ambito);
+  const { base, rischi } = lista(st, ambito);
   const pieno = maiNullo(p.ciclo, valore.name);
   const vuoto = !riserva || eNome(riserva, "undefined");
   const altro = vuoto ? "" : ` ?? ${testo.slice(riserva.start, riserva.end)}`;
-  const rischio = r || (!vuoto && !pieno ? ["nullo", { nome: valore.name }] : null)
-    || (variabile && inTry(ambito, p.ciclo, variabile) ? ["meta", { nome: variabile }] : null);
+  if (!vuoto && !pieno) rischi.push(["nullo", { nome: valore.name }]);
+  if (variabile && inTry(ambito, p.ciclo, variabile)) rischi.push(["meta", { nome: variabile }]);
   return cambio("first-match", tolti, inMezzo, catena(p.sp, testa, [...base, `.find(${freccia(st, st.cond)})`], altro + coda, p.unita), st.unite,
-    ["primo", {}], rischio);
+    ["primo", {}], rischi);
 }
 
 function conSegnale(p) {
@@ -503,6 +503,18 @@ function conSegnale(p) {
     return veroFalso(p, testa, e.right.value, tolti, inMezzo, coda, ferma, nome);
   }
   return ferma ? primo(p, testa, e.right, primo_.valore, tolti, inMezzo, coda, nome) : null;
+}
+
+// La condizione dice anche di che tipo e' il valore (non e' null, e' un testo...): TypeScript lo sa solo dentro l'`if`.
+function guardaIlTipo(n) {
+  if (n.type === "LogicalExpression") return guardaIlTipo(n.left) || guardaIlTipo(n.right);
+  if (n.type === "UnaryExpression" && n.operator === "!") return guardaIlTipo(n.argument);
+  if (n.type === "BinaryExpression") {
+    return ["instanceof", "in"].includes(n.operator) || /^[!=]==?$/.test(n.operator)
+      && [n.left, n.right].some((x) => nullo(x) || x.type === "UnaryExpression" && x.operator === "typeof");
+  }
+  if (n.type === "CallExpression") return /^is[A-Z]/.test(eNome(n.callee) ? n.callee.name : (n.callee.property || {}).name || "");
+  return ["Identifier", "MemberExpression", "OptionalMemberExpression"].includes(n.type);
 }
 
 // {nome, metodo, valori}: out.push(x), s.add(x), m.set(k, v), o[k] = v
@@ -537,8 +549,7 @@ function conRaccolta(p) {
   const primo_ = iniziale(blocco, i, m.nome);
   const nuova = primo_ && vuoto(primo_.valore) === m.metodo;
   if (!nuova && m.metodo !== "push") return null;
-  const { base, rischio: r } = lista(st, ambito);
-  let rischio = r;
+  const { base, rischi } = lista(st, ambito);
   const pezzi = [...base];
   if (st.cond) pezzi.push(`.filter(${freccia(st, { ...st.cond, condizione: 1 })})`);
   const stesso = valori.length === 1 && valori[0].t === st.bersaglio.t && eNome(st.bersaglio.n);
@@ -549,15 +560,14 @@ function conRaccolta(p) {
     if (st.sorgente.t !== pezzi[0]) pezzi[0] = st.sorgente.t; // una copia: [...x]
     pezzi[0] = m.metodo === "push" ? `[...${pezzi[0]}]` : pezzi[0];
   }
-  if (!rischio && st.cond && !stesso) {
-    if (!senzaEffetti(...condizioniDi(ciclo)) && !senzaEffetti(...m.valori)) rischio = ["ordine", {}];
-  }
-  if (!rischio && st.cond && /\.[mc]?tsx?$/i.test(ambito.rel)) rischio = ["tipi", {}];
+  const passi = [st.passaggio ? [st.passaggio.valore.n] : [], condizioniDi(ciclo), m.valori]; // map, filter, map
+  if (passi.filter((nodi) => !senzaEffetti(...nodi)).length > 1) rischi.push(["ordine", {}]);
+  if (st.cond && /\.[mc]?tsx?$/i.test(ambito.rel) && guardaIlTipo(st.cond.n)) rischi.push(["tipi", {}]);
   const generici = nuova && primo_.valore.typeParameters ? testo.slice(primo_.valore.typeParameters.start, primo_.valore.typeParameters.end) : "";
   const involucro = { push: ["", ""], add: [`new Set${generici}(`, ")"], set: [`new Map${generici}(`, ")"], "[]": ["Object.fromEntries(", ")"] }[m.metodo];
   if (!nuova) {
     const testoNuovo = catena(sp, `${m.nome}.push(...`, pezzi, `)${fineRiga(f[0])}`, p.unita);
-    return cambio("comprehension", [ciclo], [], testoNuovo, st.unite, ["aggiunge", { nome: m.nome }], rischio || ["molti", {}]);
+    return cambio("comprehension", [ciclo], [], testoNuovo, st.unite, ["aggiunge", { nome: m.nome }], [...rischi, ["molti", {}]]);
   }
   primo_.fine = ciclo.end;
   let tolti = [primo_.s, ciclo], testa = testaDi(primo_, ambito), coda = fineRiga(primo_.s);
@@ -568,11 +578,11 @@ function conRaccolta(p) {
     tolti = [primo_.s, ciclo, dopo];
     testa = "return ";
     coda = fineRiga(dopo);
-  } else if (!rischio && inTry(ambito, ciclo, m.nome)) {
-    rischio = ["meta", { nome: m.nome }];
+  } else if (inTry(ambito, ciclo, m.nome)) {
+    rischi.push(["meta", { nome: m.nome }]);
   }
   return cambio("comprehension", tolti, inMezzo, catena(sp, testa + involucro[0], pezzi, involucro[1] + coda, p.unita), st.unite,
-    ["raccolta", { cosa: m.metodo }], rischio);
+    ["raccolta", { cosa: m.metodo }], rischi);
 }
 
 // `if (!visti.has(x)) { visti.add(x); out.push(x); }` -> `[...new Set(y)]`
@@ -597,7 +607,7 @@ function conDoppioni(p) {
     tolti = [...tolti, dopo];
     testa = "return ";
   }
-  return cambio("stdlib", tolti, [], catena(sp, testa, [`[...new Set(${st.sorgente.t})]`], coda, p.unita), st.unite, ["doppioni", {}], null);
+  return cambio("stdlib", tolti, [], catena(sp, testa, [`[...new Set(${st.sorgente.t})]`], coda, p.unita), st.unite, ["doppioni", {}], []);
 }
 
 // `let n = 0; ... n++` -> `.filter(...).length`; `s += testo` -> `.map(...).join("")`
@@ -612,7 +622,7 @@ function conConto(p) {
   const primo_ = iniziale(blocco, i, x.name);
   if (!primo_ || !primo_.valore || quante(ciclo, x.name) !== 1) return null;
   primo_.fine = ciclo.end;
-  const { base, rischio: r } = lista(st, ambito);
+  const { base, rischi } = lista(st, ambito);
   const pezzi = st.cond ? [...base, `.filter(${freccia(st, st.cond)})`] : [...base];
   const v = primo_.valore;
   let che;
@@ -627,9 +637,9 @@ function conConto(p) {
   } else {
     return null;
   }
-  const rischio = r || (inTry(ambito, ciclo, x.name) ? ["meta", { nome: x.name }] : null);
+  if (inTry(ambito, ciclo, x.name)) rischi.push(["meta", { nome: x.name }]);
   return cambio("sum-count", [primo_.s, ciclo], blocco.slice(primo_.j + 1, i),
-    catena(sp, testaDi(primo_, ambito), pezzi, fineRiga(primo_.s), p.unita), st.unite, ["conto", { cosa: che }], rischio);
+    catena(sp, testaDi(primo_, ambito), pezzi, fineRiga(primo_.s), p.unita), st.unite, ["conto", { cosa: che }], rischi);
 }
 
 // ---------------------------------------------------------------- catena di confronti o switch -> tabella
@@ -725,7 +735,7 @@ function guardaTabella(ambito, blocco, i) {
   const una = `${sp}${testa}{ ${voci.join(", ")} ${coda}`;
   const d = una.length <= Math.min(LIMITE, 100) ? una : [`${sp}${testa}{`, ...voci.map((v) => `${sp}${unitaDi()}${v},`), sp + coda].join("\n");
   if (d.split("\n").some((r) => r.length > LIMITE)) return null;
-  return cambio("lookup-table", tolti, [], d, st.unite, ["tabella", { n: c.casi.length }], ["chiavi", { nome: chi }]);
+  return cambio("lookup-table", tolti, [], d, st.unite, ["tabella", { n: c.casi.length }], [["chiavi", { nome: chi }]]);
 }
 
 // ---------------------------------------------------------------- istruzioni ripetute -> ciclo
@@ -774,7 +784,7 @@ function guardaRipetute(ambito, blocco, i) {
   const su = sp + unitaDi();
   const d = una.length <= LIMITE ? [una, su + corpo, `${sp}}`] : [testa, ...tab.map((r) => `${su}${riga(r)},`), `${sp}]) {`, su + corpo, `${sp}}`];
   if (d.some((r) => r.length > LIMITE)) return null;
-  return cambio("repeated-lines", fila, [], d.join("\n"), 0, ["ripetute", { n: fila.length }], null);
+  return cambio("repeated-lines", fila, [], d.join("\n"), 0, ["ripetute", { n: fila.length }], []);
 }
 
 // ---------------------------------------------------------------- new Promise attorno a una promessa che c'e' gia'
@@ -808,7 +818,7 @@ function guardaPromessa(ambito, blocco, i) {
   const st = { cambi: new Map(), unite: 0 };
   const dopo = rientro(s) + testo.slice(s.start, nuova.start) + espr(p, st).t + testo.slice(nuova.end, s.end);
   if (dopo.includes("\n") || dopo.length > LIMITE) return null;
-  return cambio("promise-wrapper", [s], [], dopo, st.unite, ["promessa", {}], ["promessa", {}]);
+  return cambio("promise-wrapper", [s], [], dopo, st.unite, ["promessa", {}], [["promessa", {}]]);
 }
 
 // ---------------------------------------------------------------- guardare tutto un file

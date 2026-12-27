@@ -43,6 +43,15 @@ class Proposta:
     posti: list[tuple[str, int, int]] = field(default_factory=list)  # solo per le gemelle: tutte le copie
 
 
+def tutti_insieme(rischi: list[Testo | None]) -> Testo | None:
+    """I rischi di una riscrittura in un testo solo: chi legge deve controllarli tutti, non il primo."""
+    veri = [r for r in rischi if r is not None]
+    tutto = veri[0] if veri else None
+    for r in veri[1:]:
+        tutto = tutto + "; " + r
+    return tutto
+
+
 def numero_righe(testo: str) -> int:
     return testo.count("\n") + 1
 

@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 
 from tcv.lingua import M_, Testo, tr
 from tcv.runner import first_line, run
-from tcv.semplificazioni.base import CHECK, SAFE, Proposta, numero_righe, senza_sovrapposte
+from tcv.semplificazioni.base import CHECK, SAFE, Proposta, numero_righe, senza_sovrapposte, tutti_insieme
 from tcv.semplificazioni.gemelle import Funzione
 
 SCRIPT = Path(__file__).resolve().parents[1] / "rules" / "semplifica-js.mjs"
@@ -86,7 +86,7 @@ def _proposta(c: dict, righe: list[str], minimo: int) -> Proposta | None:
     risparmio = c["b"] - c["a"] + 1 - numero_righe(c["d"])
     if risparmio - c["u"] < minimo:
         return None
-    rischio = _rischio(*c["k"]) if c["k"] else None
+    rischio = tutti_insieme([_rischio(chiave, dati) for chiave, dati in c["k"]])
     return Proposta(c["r"], c["a"], c["b"], "\n".join(righe[c["a"] - 1:c["b"]]), c["d"], risparmio, _messaggio(*c["m"]),
                     CHECK if rischio else SAFE, rischio)
 
@@ -130,10 +130,10 @@ def _rischio(chiave: str, dati: dict) -> Testo:
                            "c'era gia'; dopo ci trova il valore di prima del ciclo", nome=dati["nome"]),
         "nullo": lambda: M_("vale se nessun elemento e' `null` o `undefined`: `find` non li distingue dal non aver "
                             "trovato niente (`{nome}`)", nome=dati["nome"]),
-        "tipi": lambda: M_("il risultato e' lo stesso, ma in TypeScript cio' che `filter` ha controllato non vale per "
-                           "il passo dopo: se il compilatore si lamenta del tipo, va detto a mano"),
-        "ordine": lambda: M_("`filter` guarda prima tutti gli elementi e poi `map` li trasforma, il ciclo di oggi li fa "
-                             "uno per uno: e' uguale se le due chiamate non si influenzano"),
+        "tipi": lambda: M_("in TypeScript cio' che `filter` ha controllato non vale per il passo dopo: se il "
+                           "compilatore si lamenta del tipo, va detto a mano"),
+        "ordine": lambda: M_("ogni passaggio (`map`, `filter`) guarda tutti gli elementi prima del successivo, il ciclo di "
+                             "oggi li fa uno per uno: e' uguale se le chiamate non si influenzano"),
         "molti": lambda: M_("con piu' di qualche decina di migliaia di elementi `push(...)` supera il numero massimo di "
                             "argomenti: allora serve `concat`"),
         "chiavi": lambda: M_("vale se `{nome}` non puo' essere un nome che ogni oggetto ha gia' (`constructor`, "

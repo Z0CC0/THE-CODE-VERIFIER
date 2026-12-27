@@ -11,7 +11,7 @@ import ast
 from dataclasses import dataclass
 
 from tcv.lingua import M_, Testo
-from tcv.semplificazioni.base import CHECK, SAFE
+from tcv.semplificazioni.base import CHECK, SAFE, tutti_insieme
 from tcv.semplificazioni.py_forma import Cambio, Involucro, Scelta, impagina
 from tcv.semplificazioni.py_giro import Giro, leggi_giro
 from tcv.semplificazioni.py_modulo import FUNZIONI, Modulo, confronto, nomina
@@ -183,7 +183,7 @@ def _vero_falso(p: Punto, giro: Giro, testa: str, vero: bool, tolti: list[ast.st
         scelta = Scelta(cond, giro.bersaglio, giro.sorgente, None)
         dopo = impagina(testa, scelta, Involucro(f"{funzione}(", ")"), p.rientro, p.mod.limite)
     if not ferma and not (senza_effetti(cond.nodo) and _riletto_uguale(p, giro.ciclo.iter)):
-        rischio = _si_ferma(funzione, giro.sorgente)
+        rischio = tutti_insieme([_si_ferma(funzione, giro.sorgente), rischio])
     return Cambio("any-all", tolti, dopo,
                   M_("il ciclo chiede solo se un elemento va bene: `{funzione}` lo dice in un'espressione",
                      funzione=funzione), rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
@@ -313,7 +313,8 @@ def con_raccolta(p: Punto, giro: Giro) -> Cambio | None:
     in_mezzo = p.blocco[j + 1:p.i]
     tolti, testa, rischio = _ridato(p, messo.variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
     return Cambio("comprehension", tolti, _raccolta(p, giro, messo.modo, scelta, testa), _messaggio_raccolta(messo.modo),
-                  rischio=rischio or _ordine_chiave(messo, valori), unite=giro.scrittore.unite, in_mezzo=in_mezzo)
+                  rischio=tutti_insieme([rischio, _ordine_chiave(messo, valori)]), unite=giro.scrittore.unite,
+                  in_mezzo=in_mezzo)
 
 
 def _raccolta(p: Punto, giro: Giro, modo: str, scelta: Scelta, testa: str) -> str:
@@ -353,16 +354,15 @@ def _aggiunge(p: Punto, giro: Giro, messo: _Messo, scelta: Scelta) -> Cambio | N
     sicuro = valori is not None and all(_tipo(x) == tipo for x in valori)
     if not sicuro and messo.modo != "append":
         return None  # .add e x[...] = ... ce li hanno anche oggetti che non sono insiemi o dizionari
-    rischio = None if sicuro else M_("vale se `{nome}` e' una lista (o un altro oggetto che ha `extend`)", nome=v)
-    if messo.modo == "setitem" and p.mod.visto_a_meta(v, p.ambito, p.ciclo):
-        rischio = _a_meta(v)
+    coppia = [E("", x) for x in messo.valori] if len(messo.valori) == 2 else [scelta.elemento]
+    rischi = [None if sicuro else M_("vale se `{nome}` e' una lista (o un altro oggetto che ha `extend`)", nome=v),
+              _a_meta(v) if messo.modo == "setitem" and p.mod.visto_a_meta(v, p.ambito, p.ciclo) else None,
+              _ordine_chiave(messo, coppia)]
     testo = impagina("", scelta, Involucro(apri, chiudi), p.rientro, p.mod.limite)
     return Cambio("comprehension", [p.ciclo], testo,
                   M_("il ciclo aggiunge a `{nome}` un elemento alla volta: `{metodo}` li aggiunge tutti insieme",
                      nome=v, metodo="extend" if messo.modo == "append" else "update"),
-                  rischio=rischio or _ordine_chiave(messo, [scelta.elemento] if len(messo.valori) == 1 else
-                                                    [E("", x) for x in messo.valori]),
-                  unite=giro.scrittore.unite)
+                  rischio=tutti_insieme(rischi), unite=giro.scrittore.unite)
 
 
 def _tipo(nodo: ast.expr) -> str:
@@ -407,8 +407,8 @@ def con_somma(p: Punto, giro: Giro) -> Cambio | None:
         involucro = Involucro("sum(", ")", [] if isinstance(prima.value, int) else ["0.0"])
         messaggio = M_("il ciclo fa solo una somma: `sum(...)` la scrive in un'espressione")
         if not intero:
-            rischio = M_("se si sommano numeri con la virgola, da Python 3.12 `sum` arrotonda meglio del ciclo e "
-                         "l'ultima cifra puo' cambiare")
+            rischio = tutti_insieme([M_("se si sommano numeri con la virgola, da Python 3.12 `sum` arrotonda meglio "
+                                        "del ciclo e l'ultima cifra puo' cambiare"), rischio])
     else:
         return None
     return Cambio("sum-count", tolti, impagina(testa, scelta, involucro, p.rientro, p.mod.limite), messaggio,
@@ -453,11 +453,12 @@ def con_massimo(p: Punto, giro: Giro) -> Cambio | None:
     nuda = isinstance(chiave, ast.Name)
     come = "" if nuda else f"key=lambda {giro.ciclo.target.id}: {giro.scrittore.di(chiave).testo}, "
     dopo = _nel_limite(p, f"{testa}{funzione}({giro.scrittore.di(giro.ciclo.iter).testo}, {come}default=None)")
-    rischio = M_("vale se nessun elemento e' None: `{funzione}` li confronta tutti, il ciclo ricomincia da capo dopo un "
-                 "None", funzione=funzione) if nuda else meta
+    vuoti = M_("vale se nessun elemento e' None: `{funzione}` li confronta tutti, il ciclo ricomincia da capo dopo un "
+               "None", funzione=funzione) if nuda else None
     return Cambio("sum-count", tolti, dopo,
                   M_("il ciclo cerca l'elemento piu' alto o piu' basso: `{funzione}(...)` lo trova in un'espressione",
-                     funzione=funzione), rischio=rischio, unite=giro.scrittore.unite, in_mezzo=in_mezzo)
+                     funzione=funzione), rischio=tutti_insieme([vuoti, meta]), unite=giro.scrittore.unite,
+                  in_mezzo=in_mezzo)
 
 
 def _piu_grande(giro: Giro) -> tuple[str, str, ast.expr] | None:
@@ -532,8 +533,8 @@ def _senza_doppioni(p: Punto, giro: Giro, lista: str, segno: str, elemento: E) -
         return None
     tolti, testa, rischio = _ridato(p, lista, tolti, [], testa)
     if segno == lista:
-        rischio = M_("vale se gli elementi si possono mettere in un insieme (testi, numeri, tuple): con liste o "
-                     "dizionari `dict.fromkeys` solleva TypeError")
+        rischio = tutti_insieme([M_("vale se gli elementi si possono mettere in un insieme (testi, numeri, tuple): con "
+                                    "liste o dizionari `dict.fromkeys` solleva TypeError"), rischio])
     if _identico(elemento, giro):
         testo = _nel_limite(p, f"{testa}list(dict.fromkeys({giro.scrittore.di(giro.ciclo.iter).testo}))")
     else:

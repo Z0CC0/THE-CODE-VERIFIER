@@ -347,3 +347,23 @@ def test_typescript_e_file_che_non_si_legge(leggi):
     p, = letto.proposte["a.ts"]
     assert p.regola == "comprehension" and p.dopo.strip() == "return voci.filter((v) => v.length > 1).map((v) => v.trim());"
     assert letto.non_letti == ["rotto.js"]
+    assert p.livello == SAFE  # la lunghezza non dice di che tipo e' il valore: il compilatore non ha di che lamentarsi
+
+
+def test_il_rischio_dice_tutto_cio_che_va_controllato(leggi):
+    """Tre cose possono cambiare: si dicono tutte e tre, in italiano e in inglese, non solo la prima."""
+    letto = leggi({"a.ts": """export function f(voci: Elenco, out: string[]) {
+  for (const v of voci) {
+    const nome = leggi(v);
+    if (valido(nome) && nome !== null) {
+      out.push(nome);
+    }
+  }
+}
+"""})
+    p, = letto.proposte["a.ts"]
+    assert p.livello == CHECK and p.dopo.strip().startswith("out.push(...voci.map((v) => leggi(v)).filter(")
+    for pezzo in ("`voci` e' un array", "uno per uno", "TypeScript", "numero massimo di argomenti"):
+        assert pezzo in p.rischio
+    for pezzo in ("`voci` is an array", "one by one", "TypeScript"):
+        assert pezzo in p.rischio.en

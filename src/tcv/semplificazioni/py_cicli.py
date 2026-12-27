@@ -67,10 +67,31 @@ def _ridato(p: Punto, variabile: str, tolti: list[ast.stmt], in_mezzo: list[ast.
     """(istruzioni tolte, testa, rischio): se subito dopo c'e' `return variabile` e nessun altro la usa, il valore si
     restituisce direttamente; se no un `try` intorno puo' vedere la variabile riempita a meta'."""
     dopo = p.dopo
+    altri = _riletta(p, variabile)
     if isinstance(dopo, ast.Return) and isinstance(dopo.value, ast.Name) and dopo.value.id == variabile \
-            and not in_mezzo and not p.mod.serve_fuori(variabile, p.ambito, p.blocco, [*tolti, dopo]):
+            and not in_mezzo and altri is None \
+            and not p.mod.serve_fuori(variabile, p.ambito, p.blocco, [*tolti, dopo]):
         return [*tolti, dopo], "return ", None
-    return tolti, testa, _a_meta(variabile) if p.mod.visto_a_meta(variabile, p.ambito, p.ciclo) else None
+    meta = _a_meta(variabile) if p.mod.visto_a_meta(variabile, p.ambito, p.ciclo) else None
+    return tolti, testa, tutti_insieme([meta, altri])
+
+
+def _riletta(p: Punto, variabile: str) -> Testo | None:
+    """Il rischio che un'altra funzione legga `variabile` mentre il ciclo la riempie: il ciclo chiama qualcosa che puo'
+    arrivare a quella funzione, o la variabile e' global o nonlocal e resta a meta' se il ciclo si ferma."""
+    if not p.mod.letta_da_altre(variabile, p.ambito):
+        return None
+    if not p.mod.dichiarata_fuori(variabile, p.ambito) and not _chiama_altro(p.ciclo, variabile):
+        return None
+    return M_("vale se nessun'altra funzione legge `{nome}` mentre il ciclo gira: oggi la trova riempita fino a li', dopo "
+              "trova il valore di prima del ciclo", nome=variabile)
+
+
+def _chiama_altro(ciclo: ast.stmt, variabile: str) -> bool:
+    """Il ciclo chiama una funzione che puo' fare qualsiasi cosa (`variabile.append(...)` non conta)."""
+    return any(isinstance(n, ast.Call) and not senza_effetti(ast.Call(n.func, [], [])) and not (
+        isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == variabile)
+        for n in ast.walk(ciclo))
 
 
 def _nel_limite(p: Punto, riga: str) -> str:
@@ -356,6 +377,7 @@ def _aggiunge(p: Punto, giro: Giro, messo: _Messo, scelta: Scelta) -> Cambio | N
     coppia = [E("", x) for x in messo.valori] if len(messo.valori) == 2 else [scelta.elemento]
     rischi = [None if sicuro else M_("vale se `{nome}` e' una lista (o un altro oggetto che ha `extend`)", nome=v),
               _a_meta(v) if messo.modo == "setitem" and p.mod.visto_a_meta(v, p.ambito, p.ciclo) else None,
+              _riletta(p, v) if messo.modo == "setitem" else None,
               _ordine_chiave(messo, coppia)]
     testo = impagina("", scelta, Involucro(apri, chiudi), p.rientro, p.mod.limite)
     return Cambio("comprehension", [p.ciclo], testo,

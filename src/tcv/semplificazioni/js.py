@@ -128,6 +128,11 @@ def _rischio(chiave: str, dati: dict) -> Testo:
                             sorgente=dati["sorgente"]),
         "meta": lambda: M_("se il ciclo si interrompe per un errore, il `try` intorno oggi trova in `{nome}` cio' che "
                            "c'era gia'; dopo ci trova il valore di prima del ciclo", nome=dati["nome"]),
+        "altri": lambda: M_("vale se nessun'altra funzione legge `{nome}` mentre il ciclo gira: oggi la trova riempita "
+                            "fino a li', dopo trova il valore di prima del ciclo", nome=dati["nome"]),
+        "altri-nuovo": lambda: M_("vale se nessun'altra funzione legge `{nome}` mentre il ciclo gira: oggi la trova "
+                                  "riempita fino a li', dopo in quel momento non esiste ancora ed e' un errore",
+                                  nome=dati["nome"]),
         "nullo": lambda: M_("vale se nessun elemento e' `null` o `undefined`: `find` non li distingue dal non aver "
                             "trovato niente (`{nome}`)", nome=dati["nome"]),
         "tipi": lambda: M_("in TypeScript cio' che `filter` ha controllato non vale per il passo dopo: se il "

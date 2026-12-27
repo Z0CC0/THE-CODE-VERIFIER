@@ -388,6 +388,20 @@ function testaDi(primo, ambito) {
 const inTry = (ambito, s, nome) => ambito.prove.some((t) => t.block.start <= s.start && s.end <= t.block.end
   && [...(ambito.usi.get(nome) || [])].some((n) => n.start < t.block.start || n.start > t.block.end));
 
+// Il rischio che un'altra funzione legga `nome` mentre il ciclo lo riempie: il ciclo chiama qualcosa che puo' arrivare a
+// lei. Se il «dopo» dichiara il nome, in quel momento non esiste ancora e leggerlo e' un errore.
+function riletto(p, nome, dichiarato) {
+  const { ambito, ciclo } = p;
+  const altra = (x) => ["CallExpression", "OptionalCallExpression", "NewExpression", "TaggedTemplateExpression", "AwaitExpression"].includes(x.type)
+    && !(x.callee && x.callee.object && eNome(x.callee.object, nome)) && !senzaEffetti(x);
+  if (!trova(ciclo, altra)) return [];
+  let dove = ambito;
+  while (!dichiarato && dove.sopra) dove = dove.sopra; // la variabile puo' essere di una funzione piu' in alto, o del file
+  const sua = (f, n) => f.start <= n.start && n.end <= f.end && !(f.start <= ciclo.start && ciclo.end <= f.end);
+  const letto = (dove.usi.get(nome) || []).some((n) => dove.funzioni.some((f) => sua(f, n) && !legati(f).has(nome)));
+  return letto ? [[dichiarato ? "altri-nuovo" : "altri", { nome }]] : [];
+}
+
 // ---------------------------------------------------------------- le forme dei cicli
 function guardaCiclo(ambito, blocco, i) {
   const ciclo = blocco[i], st = giro(ciclo), f = st.finale;
@@ -429,6 +443,7 @@ function veroFalso(p, testa, vero, tolti, inMezzo, coda, ferma, variabile) {
   chiamata = chiamata || `.${metodo}(${freccia(st, corpo)})`;
   if (!ferma && !senzaEffetti(...condizioniDi(p.ciclo))) rischi.push(["ferma", { funzione: metodo, sorgente: st.sorgente.t }]);
   if (variabile && inTry(ambito, p.ciclo, variabile)) rischi.push(["meta", { nome: variabile }]);
+  if (variabile) rischi.push(...riletto(p, variabile, true));
   return cambio("any-all", tolti, inMezzo, catena(p.sp, testa, [...base, chiamata], coda, p.unita), st.unite, ["vero-falso", { funzione: metodo }], rischi);
 }
 
@@ -486,6 +501,7 @@ function primo(p, testa, valore, riserva, tolti, inMezzo, coda, variabile) {
   const altro = vuoto ? "" : ` ?? ${testo.slice(riserva.start, riserva.end)}`;
   if (!vuoto && !pieno) rischi.push(["nullo", { nome: valore.name }]);
   if (variabile && inTry(ambito, p.ciclo, variabile)) rischi.push(["meta", { nome: variabile }]);
+  if (variabile) rischi.push(...riletto(p, variabile, true));
   return cambio("first-match", tolti, inMezzo, catena(p.sp, testa, [...base, `.find(${freccia(st, st.cond)})`], altro + coda, p.unita), st.unite,
     ["primo", {}], rischi);
 }
@@ -567,7 +583,8 @@ function conRaccolta(p) {
   const involucro = { push: ["", ""], add: [`new Set${generici}(`, ")"], set: [`new Map${generici}(`, ")"], "[]": ["Object.fromEntries(", ")"] }[m.metodo];
   if (!nuova) {
     const testoNuovo = catena(sp, `${m.nome}.push(...`, pezzi, `)${fineRiga(f[0])}`, p.unita);
-    return cambio("comprehension", [ciclo], [], testoNuovo, st.unite, ["aggiunge", { nome: m.nome }], [...rischi, ["molti", {}]]);
+    return cambio("comprehension", [ciclo], [], testoNuovo, st.unite, ["aggiunge", { nome: m.nome }],
+      [...rischi, ...(inTry(ambito, ciclo, m.nome) ? [["meta", { nome: m.nome }]] : []), ...riletto(p, m.nome, false), ["molti", {}]]);
   }
   primo_.fine = ciclo.end;
   let tolti = [primo_.s, ciclo], testa = testaDi(primo_, ambito), coda = fineRiga(primo_.s);
@@ -581,6 +598,7 @@ function conRaccolta(p) {
   } else if (inTry(ambito, ciclo, m.nome)) {
     rischi.push(["meta", { nome: m.nome }]);
   }
+  if (!ultimo) rischi.push(...riletto(p, m.nome, true));
   return cambio("comprehension", tolti, inMezzo, catena(sp, testa + involucro[0], pezzi, involucro[1] + coda, p.unita), st.unite,
     ["raccolta", { cosa: m.metodo }], rischi);
 }
@@ -638,6 +656,7 @@ function conConto(p) {
     return null;
   }
   if (inTry(ambito, ciclo, x.name)) rischi.push(["meta", { nome: x.name }]);
+  rischi.push(...riletto(p, x.name, true));
   return cambio("sum-count", [primo_.s, ciclo], blocco.slice(primo_.j + 1, i),
     catena(sp, testaDi(primo_, ambito), pezzi, fineRiga(primo_.s), p.unita), st.unite, ["conto", { cosa: che }], rischi);
 }
@@ -827,11 +846,12 @@ const GUARDA = { ForOfStatement: [guardaCiclo], ForStatement: [guardaCiclo], Swi
 
 // una funzione (o il file) con cio' che serve sapere dei suoi nomi, funzioni annidate comprese
 function ambitoDi(rel, f, corpo, sopra = null) {
-  const a = { rel, corpo, sopra, generatore: !!f.generator, usi: new Map(), scritti: new Map(), dichiarati: new Map(), prove: [] };
+  const a = { rel, corpo, sopra, generatore: !!f.generator, usi: new Map(), scritti: new Map(), dichiarati: new Map(), prove: [], funzioni: [] };
   const aggiungi = (mappa, k, v) => (mappa.get(k) || mappa.set(k, []).get(k)).push(v);
   const tipo = (id) => (id.typeAnnotation ? testo.slice(id.typeAnnotation.typeAnnotation.start, id.typeAnnotation.typeAnnotation.end).replace(/^readonly\s+/, "") : "");
   for (const p of f.params || []) if (eNome(p)) aggiungi(a.dichiarati, p.name, { tipo: tipo(p), valore: null });
   for (const n of tutti(f)) {
+    if (n !== f && eFunzione(n)) a.funzioni.push(n);
     if (n.type === "Identifier") aggiungi(a.usi, n.name, n);
     else if (n.type === "AssignmentExpression" && eNome(n.left)) aggiungi(a.scritti, n.left.name, n);
     else if (n.type === "UpdateExpression" && eNome(n.argument)) aggiungi(a.scritti, n.argument.name, n);

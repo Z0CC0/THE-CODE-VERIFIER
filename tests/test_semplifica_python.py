@@ -122,6 +122,50 @@ def _proposta(caso: Caso) -> tuple[str, Proposta]:
 
 
 CASI = [
+    # ------------------------------------------------------------ un'altra funzione legge la variabile a meta' del ciclo
+    Caso("lista global letta dalla condizione", "comprehension", CHECK, """
+        def f(voci):
+            global presi
+            presi = []
+            for v in voci:
+                if posto(v):
+                    presi.append(v * 2)
+            return presi
+
+        def posto(v):
+            return len(presi) < 2
+
+        presi = []
+        """, _fissi([([],), ([1],), ([1, 2],)]), diverso=lambda: ([1, 2, 3, 4],)),
+    Caso("lista letta da una funzione annidata", "comprehension", CHECK, """
+        def f(voci):
+            def posto():
+                return len(presi) < 2
+            presi = []
+            for v in voci:
+                if posto():
+                    presi.append(v * 2)
+            return presi
+        """, _fissi([([],)]), diverso=lambda: ([1, 2, 3, 4],)),
+    Caso("lista letta da una lambda", "comprehension", CHECK, """
+        def f(voci):
+            posto = lambda: len(presi) < 2
+            presi = []
+            for v in voci:
+                if posto():
+                    presi.append(v * 2)
+            return presi
+        """, _fissi([([],)]), diverso=lambda: ([1, 2, 3, 4],)),
+    Caso("funzione annidata che la legge solo dopo", "comprehension", SAFE, """
+        def f(voci):
+            presi = []
+            for v in voci:
+                if v:
+                    presi.append([v])
+            def quanti():
+                return len(presi)
+            return presi, quanti()
+        """, _forme(NUMERI)),
     # ------------------------------------------------------------ any-all
     Caso("any con return", "any-all", SAFE, """
         def f(voci):

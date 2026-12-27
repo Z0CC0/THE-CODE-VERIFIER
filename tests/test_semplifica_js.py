@@ -260,6 +260,77 @@ function f(k) {
   return "altro";
 }
 """, ['["a"]', '["e"]', '[""]', "[null]"], '["toString"]'),
+    ("lista letta da una funzione piu' in basso", "comprehension", CHECK, """
+function f(testo) {
+  const presi = [];
+  for (const p of testo.split(" ")) {
+    if (posto(p)) {
+      presi.push(p);
+    }
+  }
+  function posto(p) {
+    return p && presi.length < 2;
+  }
+  return presi;
+}
+""", ['[""]'], '["a b c d"]'),
+    ("segnale letto da una funzione piu' in basso", "any-all", CHECK, """
+function f(testo) {
+  let trovato = false;
+  for (const p of testo.split(" ")) {
+    if (guarda(p)) {
+      trovato = true;
+      break;
+    }
+  }
+  function guarda(p) {
+    return p !== "" && !trovato;
+  }
+  return trovato;
+}
+""", ['[""]'], '["a b"]'),
+    ("lista del file letta da un'altra funzione", "comprehension", CHECK, """
+const presi = [];
+function posto(p) {
+  return p && presi.length < 2;
+}
+function f(testo) {
+  for (const p of testo.split(" ")) {
+    if (posto(p)) {
+      presi.push(p);
+    }
+  }
+  return presi;
+}
+""", ['[""]'], '["a b c d"]'),
+    ("lista riempita a meta' in un try", "comprehension", CHECK, """
+function f(voci) {
+  const presi = [0];
+  try {
+    for (const v of [...voci]) {
+      if (v) {
+        presi.push(v.nome.length);
+      }
+    }
+  } catch {
+    presi.push(-1);
+  }
+  return presi;
+}
+""", ["[[]]", '[[{"nome": "a"}]]'], '[[{"nome": "a"}, {"altro": 1}]]'),
+    ("funzione che la legge solo dopo", "any-all", SAFE, """
+function f(testo) {
+  let trovato = false;
+  for (const p of testo.split(" ")) {
+    if (p.startsWith("a")) {
+      trovato = true;
+      break;
+    }
+  }
+  const dice = () => (trovato ? "si" : "no");
+  return dice();
+}
+""", ['[""]', '["b a"]', '["b"]', "[null]"], None),
     ("istruzioni ripetute", "repeated-lines", SAFE, """
 function f(m) {
   m.set("a", 1);

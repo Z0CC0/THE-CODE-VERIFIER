@@ -173,27 +173,23 @@ class _Origini:
     def __init__(self, albero: ast.Module, rel: str):
         self.rel = rel
         self.importi: dict[str, str] = {}
-        self.definiti: dict[str, ast.stmt] = {}
         self.gia: dict[str, str] = {}
-        cartella = PurePosixPath(rel).parent
         for s in ast.walk(albero):
             if isinstance(s, ast.Import):
                 for a in s.names:
-                    self.importi[a.asname or a.name.split(".")[0]] = f"import {a.name if a.asname else a.name.split('.')[0]}"
+                    intero = a.name if a.asname else a.name.split(".")[0]
+                    self.importi[a.asname or intero] = f"import {intero}"
             elif isinstance(s, ast.ImportFrom):
-                base = s.module or ""
-                if s.level:
-                    su = [cartella, *cartella.parents]
-                    base = f"{su[min(s.level - 1, len(su) - 1)].as_posix()}/{base.replace('.', '/')}"
-                for a in s.names:
-                    self.importi[a.asname or a.name] = f"from {base} import {a.name}"
-        for s in albero.body:
-            if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                self.definiti[s.name] = s
-            elif isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value is not None:
-                for t in s.targets if isinstance(s, ast.Assign) else [s.target]:
-                    if isinstance(t, ast.Name):
-                        self.definiti[t.id] = s
+                self.importi.update({a.asname or a.name: f"from {self._modulo(s)} import {a.name}" for a in s.names})
+        self.definiti = {nome: s for s in albero.body for nome in _definisce(s)}
+
+    def _modulo(self, s: ast.ImportFrom) -> str:
+        """Il modulo di `from x import y`; con i punti davanti, la cartella vera: `.x` in due cartelle non e' lo stesso."""
+        if not s.level:
+            return s.module or ""
+        cartella = PurePosixPath(self.rel).parent
+        su = [cartella, *cartella.parents]
+        return f"{su[min(s.level - 1, len(su) - 1)].as_posix()}/{(s.module or '').replace('.', '/')}"
 
     def di(self, nome: str) -> str:
         if nome not in self.gia:
@@ -213,27 +209,37 @@ class _Origini:
         return "" if nome in _BUILTIN else f"? {self.rel} {nome}"
 
 
+def _definisce(s: ast.stmt) -> list[str]:
+    """I nomi che un'istruzione del modulo definisce: una funzione, o le variabili di un assegnamento."""
+    if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return [s.name]
+    if not isinstance(s, (ast.Assign, ast.AnnAssign)) or s.value is None:
+        return []
+    return [t.id for t in (s.targets if isinstance(s, ast.Assign) else [s.target]) if isinstance(t, ast.Name)]
+
+
 def _non_cambia(v: ast.expr, nome: str) -> bool:
     """Un valore fisso: testi, numeri, tuple, espressioni regolari; liste e dizionari solo se il nome e' tutto
     maiuscolo e dentro ci sono solo valori fissi."""
+    parti = _parti_fisse(v, nome.isupper())
+    return parti is not None and all(p is not None and _non_cambia(p, nome) for p in parti)
+
+
+def _parti_fisse(v: ast.expr, anche_liste: bool) -> list[ast.expr | None] | None:
+    """Le parti che devono essere fisse perche' lo sia anche `v`; None se `v` non lo e' comunque."""
     if isinstance(v, ast.Constant):
-        return True
+        return []
     if isinstance(v, ast.UnaryOp):
-        return _non_cambia(v.operand, nome)
+        return [v.operand]
     if isinstance(v, ast.BinOp):
-        return _non_cambia(v.left, nome) and _non_cambia(v.right, nome)
-    if isinstance(v, ast.Call):
-        chi = ast.unparse(v.func)
-        return chi in ("re.compile", "frozenset", "tuple") and all(_non_cambia(a, nome) or ast.unparse(a).startswith("re.")
-                                                                  for a in v.args)
+        return [v.left, v.right]
     if isinstance(v, ast.Tuple):
-        return all(_non_cambia(e, nome) for e in v.elts)
-    if not nome.isupper():
-        return False
-    if isinstance(v, (ast.List, ast.Set)):
-        return bool(v.elts) and all(_non_cambia(e, nome) for e in v.elts)
-    return isinstance(v, ast.Dict) and bool(v.keys) and all(k is not None and _non_cambia(k, nome) for k in v.keys) \
-        and all(_non_cambia(x, nome) for x in v.values)
+        return v.elts
+    if isinstance(v, ast.Call) and ast.unparse(v.func) in ("re.compile", "frozenset", "tuple"):
+        return [a for a in v.args if not ast.unparse(a).startswith("re.")]
+    if anche_liste and isinstance(v, (ast.List, ast.Set)):
+        return v.elts or None
+    return [*v.keys, *v.values] or None if anche_liste and isinstance(v, ast.Dict) else None
 
 
 @dataclass

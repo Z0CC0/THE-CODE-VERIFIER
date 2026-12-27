@@ -106,8 +106,7 @@ def _di_comodo(s: ast.stmt) -> bool:
 def _sciogli(giro: Giro, s: ast.Assign, resto: list[ast.stmt]) -> None:
     """Toglie `x = valore` mettendo il valore dove si usa."""
     nome = s.targets[0].id
-    nel_ciclo = [n for n in ast.walk(giro.ciclo) if isinstance(n, ast.Name) and n.id == nome]
-    letture = [n for r in resto for n in ast.walk(r) if isinstance(n, ast.Name) and n.id == nome]
+    nel_ciclo, letture = _con_nome([giro.ciclo], nome), _con_nome(resto, nome)
     # legato una volta sola, letto solo dopo
     if not letture or len(nel_ciclo) != len(letture) + 1 or any(isinstance(n.ctx, ast.Store) for n in letture):
         raise NonSiPuo
@@ -118,17 +117,16 @@ def _sciogli(giro: Giro, s: ast.Assign, resto: list[ast.stmt]) -> None:
         giro.cambi[id(letture[0])] = valore
         giro.tolti.append(nome)
         return
-    prossima = resto[0].test if isinstance(resto[0], ast.If) else None
-    if prossima is None or any(isinstance(v.nodo, ast.NamedExpr) for v in giro.cambi.values()):
-        raise NonSiPuo
-    primo = primo_letto(prossima)
-    if not any(primo is n for n in letture):
-        raise NonSiPuo
-    testo = f"({nome} := {valore.testo})"
-    nodo = ast.NamedExpr(ast.Name(nome, ast.Store()), valore.nodo)
-    if not rilegge(testo, nodo):
+    primo = primo_letto(resto[0].test) if isinstance(resto[0], ast.If) else None
+    un_altro = any(isinstance(v.nodo, ast.NamedExpr) for v in giro.cambi.values())
+    testo, nodo = f"({nome} := {valore.testo})", ast.NamedExpr(ast.Name(nome, ast.Store()), valore.nodo)
+    if un_altro or not any(primo is n for n in letture) or not rilegge(testo, nodo):
         raise NonSiPuo
     giro.cambi[id(primo)] = E(testo, nodo)
+
+
+def _con_nome(nodi: list[ast.stmt], nome: str) -> list[ast.Name]:
+    return [n for s in nodi for n in ast.walk(s) if isinstance(n, ast.Name) and n.id == nome]
 
 
 def _subito(s: ast.stmt, lettura: ast.Name) -> bool:

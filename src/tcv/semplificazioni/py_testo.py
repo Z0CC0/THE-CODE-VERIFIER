@@ -88,6 +88,11 @@ def _unisci(testo: str) -> str:
     return out
 
 
+def _testo_lungo(nodo: ast.AST) -> bool:
+    """Dentro c'e' un testo su piu' righe."""
+    return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "\n" in n.value for n in ast.walk(nodo))
+
+
 class Scrittore:
     """Prende le espressioni dal file e ne fa di nuove, sempre in coppia testo + albero."""
 
@@ -110,9 +115,8 @@ class Scrittore:
         self.unite += nodo.end_lineno - nodo.lineno
         testo = self._con_cambi(nodo, cambi)
         if testo is None or not rilegge(testo, nuovo):
-            if any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "\n" in n.value
-                   for n in ast.walk(nodo)):
-                raise NonSiPuo  # un testo su piu' righe: riscriverlo con \n si legge peggio
+            if _testo_lungo(nodo):
+                raise NonSiPuo  # riscriverlo con \n si legge peggio
             testo = ast.unparse(nuovo)
         if "\n" in testo:
             raise NonSiPuo

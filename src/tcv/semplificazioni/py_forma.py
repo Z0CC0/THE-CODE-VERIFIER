@@ -79,30 +79,33 @@ def proposta(mod: Modulo, c: Cambio, minimo: int = RISPARMIO) -> Proposta | None
     if rientro is None or not mod.finisce_la_riga(ultimo) or not rilegge_istruzioni(c.dopo, rientro):
         return None
     inizio, fine = primo.lineno, ultimo.end_lineno
+    restano = _restano(mod, c, rientro)
+    if restano is None:
+        return None
+    dopo = "\n".join([*restano, c.dopo])
+    risparmio = fine - inizio + 1 - numero_righe(dopo) - len(c.importa)
+    if risparmio - max(c.unite, 0) < minimo:
+        return None
+    livello = CHECK if c.rischio is not None and c.livello == SAFE else c.livello
+    return Proposta(c.regola, inizio, fine, mod.testo_righe(inizio, fine), dopo if livello != IDEA else c.dopo,
+                    risparmio, c.messaggio, livello, c.rischio, c.importa)
+
+
+def _restano(mod: Modulo, c: Cambio, rientro: str) -> list[str] | None:
+    """Le righe da tenere sopra il «dopo»: i commenti e le istruzioni in mezzo. None se un commento non si puo'
+    spostare."""
+    primo, fine, tenute = c.tolti[0], c.tolti[-1].end_lineno, []
+    prima_di, dopo_di = mod.commenti_fra(primo.lineno, fine), []
     if c.in_mezzo:
         a, b = c.in_mezzo[0], c.in_mezzo[-1]
         if mod.rientro(a) is None or not mod.finisce_la_riga(b):
             return None
-        prima_di = mod.commenti_fra(inizio, primo.end_lineno)
+        prima_di = mod.commenti_fra(primo.lineno, primo.end_lineno)
         dopo_di = mod.commenti_fra(b.end_lineno + 1, fine)
-        if prima_di is None or dopo_di is None:
-            return None
         tenute = mod.testo_righe(primo.end_lineno + 1, b.end_lineno).split("\n")
-        righe = [*(rientro + x for x in prima_di), *tenute, *(rientro + x for x in dopo_di), c.dopo]
-    else:
-        commenti = mod.commenti_fra(inizio, fine)
-        if commenti is None:
-            return None
-        righe = [*(rientro + x for x in commenti), c.dopo]
-    dopo = "\n".join(righe)
-    risparmio = fine - inizio + 1 - numero_righe(dopo) - len(c.importa)
-    if risparmio - max(c.unite, 0) < minimo:
+    if prima_di is None or dopo_di is None:
         return None
-    livello = c.livello
-    if c.rischio is not None and livello == SAFE:
-        livello = CHECK
-    return Proposta(c.regola, inizio, fine, mod.testo_righe(inizio, fine), dopo if livello != IDEA else c.dopo,
-                    risparmio, c.messaggio, livello, c.rischio, c.importa)
+    return [*(rientro + x for x in prima_di), *tenute, *(rientro + x for x in dopo_di)]
 
 
 def rilegge_istruzioni(testo: str, rientro: str) -> bool:

@@ -304,9 +304,7 @@ def con_raccolta(p: Punto, giro: Giro) -> Cambio | None:
     valori = [giro.espr(v) for v in messo.valori]
     if not leggibile(*(v.nodo for v in valori), *([giro.cond.nodo] if giro.cond else [])):
         raise NonSiPuo
-    elemento = valori[0]
-    if messo.modo == "setitem":
-        elemento = E(f"{valori[0].testo}: {valori[1].testo}", valori[1].nodo)
+    elemento = E(": ".join(v.testo for v in valori), valori[-1].nodo)  # `valore`, o `chiave: valore`
     scelta = Scelta(elemento, giro.bersaglio, giro.sorgente, giro.cond)
     trovato = p.iniziale(messo.variabile)
     if trovato is None or _vuoto(trovato[1]) != _VUOTI[messo.modo]:
@@ -314,12 +312,14 @@ def con_raccolta(p: Punto, giro: Giro) -> Cambio | None:
     j, _prima, testa = trovato
     in_mezzo = p.blocco[j + 1:p.i]
     tolti, testa, rischio = _ridato(p, messo.variabile, [p.blocco[j], p.ciclo], in_mezzo, testa)
-    if messo.modo == "append" and giro.cond is None and _identico(elemento, giro):
-        testo = _nel_limite(p, f"{testa}list({giro.sorgente.testo})")
-    else:
-        testo = impagina(testa, scelta, Involucro(*("[]" if messo.modo == "append" else "{}")), p.rientro, p.mod.limite)
-    return Cambio("comprehension", tolti, testo, _messaggio_raccolta(messo.modo),
+    return Cambio("comprehension", tolti, _raccolta(p, giro, messo.modo, scelta, testa), _messaggio_raccolta(messo.modo),
                   rischio=rischio or _ordine_chiave(messo, valori), unite=giro.scrittore.unite, in_mezzo=in_mezzo)
+
+
+def _raccolta(p: Punto, giro: Giro, modo: str, scelta: Scelta, testa: str) -> str:
+    if modo == "append" and giro.cond is None and _identico(scelta.elemento, giro):
+        return _nel_limite(p, f"{testa}list({giro.sorgente.testo})")
+    return impagina(testa, scelta, Involucro(*("[]" if modo == "append" else "{}")), p.rientro, p.mod.limite)
 
 
 def _identico(elemento: E, giro: Giro) -> bool:

@@ -39,8 +39,5 @@ def proposte(rel: str, testo: str, albero: ast.Module, limite: int = LIMITE,
             continue
         for blocco in blocchi(ambito):
             for i in range(len(blocco)):
-                for c in _guarda(mod, ambito, blocco, i):
-                    p = proposta(mod, c, minimo)
-                    if p:
-                        out.append(p)
+                out.extend(p for c in _guarda(mod, ambito, blocco, i) if (p := proposta(mod, c, minimo)))
     return senza_sovrapposte(out)

@@ -53,11 +53,7 @@ def _ciclo(righe: list[str], i: int, rientro: str, nome: str, limite: int, minim
     testa = _CICLO.match(righe[i + 1]) if i + 1 < len(righe) else None
     if testa is None or testa.group(1) != rientro or _nomina(testa.group(2), nome):
         return None
-    fine = next((j for j in range(i + 2, min(i + 14, len(righe))) if righe[j].rstrip() == rientro + "}"), None)
-    if fine is None:
-        return None
-    commenti = [r.strip() for r in righe[i + 2:fine] if r.strip().startswith("#")]
-    corpo = [r.strip() for r in righe[i + 2:fine] if r.strip() and not r.strip().startswith("#")]
+    fine, commenti, corpo = _fino_alla_graffa(righe, i + 2, rientro)
     dentro = _corpo(corpo, nome)
     if dentro is None:
         return None
@@ -73,6 +69,13 @@ def _ciclo(righe: list[str], i: int, rientro: str, nome: str, limite: int, minim
                        "si interrompe per un errore, oggi `${nome}` tiene cio' che c'era gia'", nome=nome))
 
 
+def _fino_alla_graffa(righe: list[str], da: int, rientro: str) -> tuple[int, list[str], list[str]]:
+    """(riga della graffa che chiude il ciclo, commenti, istruzioni): niente istruzioni se la graffa non e' vicina."""
+    fine = next((j for j in range(da, min(da + 12, len(righe))) if righe[j].rstrip() == rientro + "}"), da)
+    piene = [r.strip() for r in righe[da:fine] if r.strip()]
+    return fine, [r for r in piene if r.startswith("#")], [r for r in piene if not r.startswith("#")]
+
+
 def _corpo(corpo: list[str], nome: str) -> str | None:
     """Le istruzioni del ciclo su una riga, con il valore al posto di `$nome += valore`; None se fa altro."""
     passi = []
@@ -80,15 +83,21 @@ def _corpo(corpo: list[str], nome: str) -> str | None:
         if _CONTINUA.search(corpo[0]) or _nomina(corpo[0], nome) or len(passi) == MAX_PASSI:
             return None
         passi.append(corpo.pop(0))
+    condizione, messa = _con_se(corpo)
+    valore = _aggiunta(messa, nome)
+    if valore is None or _nomina(f"{condizione} {valore}", nome):
+        return None
+    return "; ".join([*passi, f"if ({condizione}) {{ {valore} }}" if condizione else valore])
+
+
+def _con_se(corpo: list[str]) -> tuple[str, str]:
+    """(condizione o «», istruzione) di cio' che resta nel ciclo: un'istruzione sola, o un `if` che ne ha una."""
     if len(corpo) == 3 and corpo[2] == "}" and (m := _SE.match(corpo[0])):
-        corpo = [f"if ({m.group(1)}) {{ {corpo[1]} }}"]
+        return m.group(1), corpo[1]
     if len(corpo) != 1:
-        return None
+        return "", ""
     se = _SE_CORTO.match(corpo[0])
-    valore = _aggiunta(se.group(2) if se else corpo[0], nome)
-    if valore is None or _nomina(valore, nome) or se and _nomina(se.group(1), nome):
-        return None
-    return "; ".join([*passi, f"if ({se.group(1)}) {{ {valore} }}" if se else valore])
+    return (se.group(1), se.group(2)) if se else ("", corpo[0])
 
 
 def _aggiunta(istruzione: str, nome: str) -> str | None:

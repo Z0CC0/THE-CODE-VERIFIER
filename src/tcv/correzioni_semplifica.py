@@ -14,6 +14,7 @@ import sys
 import tempfile
 import tomllib
 from collections import defaultdict
+from itertools import takewhile
 from pathlib import Path
 
 from tcv.letture import albero_python, leggi_testo, righe
@@ -29,27 +30,34 @@ _PY = (".py", ".pyw")
 
 def proponi(root: Path, ctx, risultati: list[dict], Correzione, note: list[str], vuole) -> list:
     """Le riscritture pronte (`after`) dei punti di `risultati`, controllate sul codice di adesso."""
+    attesi = _applicabili(risultati, vuole)
+    if not attesi:
+        return []
+    lettore = _Lettore(ctx)
+    lette = lettore.proposte(ctx.root, [rel for rel in attesi if not rel.endswith(".rs")])
+    out = [_correzione(ctx.root, rel, p, Correzione) for rel, trovate in lette.items() for p in trovate or ()
+           if p.dopo and (p.regola, p.prima) in attesi[rel]]
+    for rel, voci in attesi.items():
+        if rel.endswith(".rs"):
+            out += _da_clippy(ctx.root, rel, list(voci.values()), Correzione)
+    if lettore.senza_node and any(rel.endswith(js.ESTENSIONI) for rel in attesi):
+        note.append(tr("riscritture JavaScript non proposte: serve Node.js e tcv setup --only flow-js"))
+    return sorted(out, key=lambda c: (c.file, c.riga))
+
+
+def senza_non_chieste(correzioni: list, regole: set[str]) -> list:
+    """Il codice da accorciare non e' un problema da risolvere: resta solo se la sua regola e' chiesta per nome."""
+    return [c for c in correzioni if not c.regola.startswith(PREFISSO) or c.regola in regole]
+
+
+def _applicabili(risultati: list[dict], vuole) -> dict[str, dict[tuple[str, str], dict]]:
+    """Per ogni file i punti della scansione con un «dopo» da applicare, per regola e codice di prima."""
     attesi: dict[str, dict[tuple[str, str], dict]] = defaultdict(dict)
     for f in risultati:
         r = f.get("rewrite") or {}
         if r.get("after") and r.get("level") in (SAFE, CHECK) and vuole(PREFISSO + str(f.get("rule_id"))):
             attesi[str(f["path"])][str(f["rule_id"]), str(r["before"])] = f
-    if not attesi:
-        return []
-    out = []
-    rust = {rel: voci for rel, voci in attesi.items() if rel.endswith(".rs")}
-    lettore = _Lettore(ctx)
-    lette = lettore.proposte(ctx.root, [rel for rel in attesi if rel not in rust])
-    for rel, trovate in lette.items():
-        for p in trovate or ():
-            f = attesi[rel].get((p.regola, p.prima))
-            if f is not None and p.dopo:
-                out.append(_correzione(ctx.root, rel, p, Correzione))
-    for rel, voci in rust.items():
-        out += _da_clippy(ctx.root, rel, list(voci.values()), Correzione)
-    if lettore.senza_node and any(rel.endswith(js.ESTENSIONI) for rel in attesi):
-        note.append(tr("riscritture JavaScript non proposte: serve Node.js e tcv setup --only flow-js"))
-    return sorted(out, key=lambda c: (c.file, c.riga))
+    return attesi
 
 
 def _nella_lingua(testo: str | None) -> str:
@@ -87,32 +95,39 @@ def _import_python(root: Path, rel: str, riga: str, Correzione, di):
     se no fra gli import in cima."""
     testo = leggi_testo(root / rel) or ""
     linee, (albero, _errore) = righe(testo), albero_python(testo)
-    nodo = ast.parse(riga).body[0]
-    corpo = albero.body if albero else []
-    if corpo and isinstance(corpo[0], ast.Expr) and isinstance(corpo[0].value, ast.Constant):
-        corpo = corpo[1:]
-    in_cima = []
-    for n in corpo:
-        if not isinstance(n, (ast.Import, ast.ImportFrom)):
-            break
-        in_cima.append(n)
+    nodo, corpo = ast.parse(riga).body[0], _senza_docstring(albero)
+    in_cima = list(takewhile(lambda n: isinstance(n, (ast.Import, ast.ImportFrom)), corpo))
     motivo = tr("l'import che serve alla riscrittura della riga {riga}", riga=di.riga)
-    stesso = next((n for n in in_cima if isinstance(n, ast.ImportFrom) and n.module == nodo.module and not n.level
-                   and n.lineno == n.end_lineno and "#" not in linee[n.lineno - 1]
-                   and all(a.asname is None and a.name != "*" for a in n.names)), None)
+    stesso = next((n for n in in_cima if _ci_si_aggiunge(n, nodo.module, linee)), None)
     if stesso is not None:
         nomi = sorted({a.name for a in (*stesso.names, *nodo.names)}, key=str.lower)
         return Correzione(rel, stesso.lineno, linee[stesso.lineno - 1], f"from {nodo.module} import {', '.join(nomi)}",
                           di.regola, motivo, sicura=di.sicura)
-    prima = [n for n in in_cima if isinstance(n, ast.Import) or n.module == "__future__"
-             or (_della_libreria(n.module) and str(n.module) < str(nodo.module))]
-    prima = [n for n in prima if not isinstance(n, ast.Import) or _della_libreria(n.names[0].name)]
-    if prima or in_cima:
-        dove = (prima or in_cima)[-1].end_lineno or 1
+    if in_cima:
+        dove = ([n for n in in_cima if _viene_prima(n, nodo.module)] or in_cima)[-1].end_lineno or 1
         return Correzione(rel, dove, linee[dove - 1], riga, di.regola, motivo, sicura=di.sicura, dopo_la_riga=True)
-    dove = (corpo[0].lineno if corpo else 1)
-    dove = min([dove, *(d.lineno for d in getattr(corpo[0], "decorator_list", []))]) if corpo else dove
+    dove = min(n.lineno for n in (corpo[0], *getattr(corpo[0], "decorator_list", []))) if corpo else 1
     return Correzione(rel, dove, linee[dove - 1], f"{riga}\n\n{linee[dove - 1]}", di.regola, motivo, sicura=di.sicura)
+
+
+def _senza_docstring(albero: ast.Module | None) -> list[ast.stmt]:
+    corpo = albero.body if albero else []
+    c_e = corpo and isinstance(corpo[0], ast.Expr) and isinstance(corpo[0].value, ast.Constant)
+    return corpo[1:] if c_e else corpo
+
+
+def _ci_si_aggiunge(n: ast.stmt, modulo: str | None, linee: list[str]) -> bool:
+    """`from modulo import a, b` su una riga, senza commenti ne' nomi cambiati: ci si mette un altro nome."""
+    return (isinstance(n, ast.ImportFrom) and n.module == modulo and not n.level and n.lineno == n.end_lineno
+            and "#" not in linee[n.lineno - 1] and all(a.asname is None and a.name != "*" for a in n.names))
+
+
+def _viene_prima(n: ast.Import | ast.ImportFrom, modulo: str | None) -> bool:
+    """L'import nuovo, che e' della libreria di Python, va dopo questo: gli `import x` della libreria e i
+    `from x import` che vengono prima in ordine alfabetico."""
+    if isinstance(n, ast.Import):
+        return _della_libreria(n.names[0].name)
+    return n.module == "__future__" or _della_libreria(n.module) and str(n.module) < str(modulo)
 
 
 def _della_libreria(modulo: str | None) -> bool:

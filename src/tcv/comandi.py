@@ -1943,8 +1943,7 @@ def _correzioni_scelte(proposte: list, scelte: str, regole: set[str]) -> tuple[l
     sicure, le altre si applicano solo per id. Il codice da accorciare non e' un problema: con «tutte» si tocca solo se
     la sua regola e' chiesta per nome."""
     if scelte in ("all", "tutte"):  # quelle che cambiano cio' che il codice fa in qualche caso solo scelte una per una
-        chieste = [c for c in proposte
-                   if not c.regola.startswith(_correzioni_semplifica.PREFISSO) or c.regola in regole]
+        chieste = _correzioni_semplifica.senza_non_chieste(proposte, regole)
         return ([c for c in chieste if c.sicura], [c for c in chieste if not c.sicura], len(proposte) - len(chieste))
     ids = [x.strip() for x in scelte.split(",") if x.strip()]
     trovate = {c.id: c for c in proposte}

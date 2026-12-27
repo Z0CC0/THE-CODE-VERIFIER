@@ -316,15 +316,16 @@ def ripulisci(findings: list[Finding]) -> int:
                 if testo != passo[2]:
                     passo[2], cambiati = testo, cambiati + 1
         _ripulisci_traduzioni(f, maschera)
-        if f.rewrite:
-            cambiati += _ripulisci_riscrittura(f, segrete.get(f.path or "", set()), maschera)
+        cambiati += _ripulisci_riscrittura(f, segrete.get(f.path or "", set()), maschera)
     return cambiati
 
 
 def _ripulisci_riscrittura(f: Finding, segrete: set[int], maschera) -> int:
     """I segreti dentro il prima e il dopo di una riscrittura piu' corta: il «prima» si copre, il «dopo» si toglie
     (applicarlo scriverebbe *** al posto della chiave)."""
-    r = f.rewrite or {}
+    if not f.rewrite:
+        return 0
+    r = f.rewrite
     prima = str(r["before"]).split("\n")
     coperte = [copri_riga(riga) if n in segrete else maschera(riga) for n, riga in enumerate(prima, r["start"])]
     if coperte == prima and (not r["after"] or maschera(r["after"]) == r["after"]):

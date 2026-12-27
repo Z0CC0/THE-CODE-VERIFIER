@@ -278,6 +278,7 @@ function subito(s, nodo) {
 
 // ---------------------------------------------------------------- che cosa e' la sorgente
 const DA_ARRAY = new Set(["map", "filter", "slice", "concat", "sort", "flat", "flatMap", "split", "reverse", "toSorted", "readdirSync"]);
+const ANCHE_TESTO = new Set(["slice", "concat"]);  // li hanno anche i testi: conta su che cosa si chiamano
 const NON_ARRAY = new Set(["entries", "values", "keys", "matchAll"]);
 
 // "si'" se e' di sicuro un array, "giro" se e' di sicuro un iteratore, un Set o una Map, "" se non si sa
@@ -288,7 +289,9 @@ function eArray(n, ambito) {
     const { object, property } = n.callee;
     if (eNome(object, "Object") && ["keys", "values", "entries"].includes(property.name)) return "si'";
     if (eNome(object, "Array")) return "si'";
-    return DA_ARRAY.has(property.name) ? "si'" : NON_ARRAY.has(property.name) ? "giro" : "";
+    if (!DA_ARRAY.has(property.name)) return NON_ARRAY.has(property.name) ? "giro" : "";
+    const suo = eArray(object, ambito);
+    return suo === "giro" || ANCHE_TESTO.has(property.name) ? suo : "si'";
   }
   if (n.type === "CallExpression" && eNome(n.callee, "readdirSync")) return "si'";
   if (n.type === "NewExpression" && eNome(n.callee) && ["Set", "Map"].includes(n.callee.name)) return "giro";
@@ -431,6 +434,30 @@ function veroFalso(p, testa, vero, tolti, inMezzo, coda, ferma, variabile) {
 
 const condizioniDi = (ciclo) => [...tutti(ciclo.body)].filter((x) => x.type === "IfStatement").map((x) => x.test);
 
+// Un campo di `nome` si legge di sicuro quando la condizione si calcola, o quando risulta vera (o falsa): allora `nome`
+// non e' ne' null ne' undefined. `v === null || v.x` non basta: e' vera anche senza leggere v.x.
+function legge(n, nome) {
+  if (!n || /Function/.test(n.type) || n.type.startsWith("Optional")) return false;
+  if (n.type === "MemberExpression" && eNome(n.object, nome)) return true;
+  if (n.type === "LogicalExpression") return legge(n.left, nome);
+  if (n.type === "ConditionalExpression") return legge(n.test, nome);
+  return figli(n).some((x) => legge(x, nome));
+}
+
+function leggeSe(n, nome, vera) {
+  if (n.type === "UnaryExpression" && n.operator === "!") return leggeSe(n.argument, nome, !vera);
+  if (n.type === "LogicalExpression" && n.operator === (vera ? "&&" : "||")) return leggeSe(n.left, nome, vera) || leggeSe(n.right, nome, vera);
+  return legge(n, nome);
+}
+
+function maiNullo(ciclo, nome) {
+  return [...tutti(ciclo.body)].some((s) => {
+    if (s.type !== "IfStatement") return false;
+    const salta = s.consequent.type === "ContinueStatement" || (s.consequent.type === "BlockStatement" && s.consequent.body[0]?.type === "ContinueStatement");
+    return leggeSe(s.test, nome, !salta);
+  });
+}
+
 function conReturn(p) {
   const { st, f, dopo, ambito, blocco, ciclo } = p;
   const valore = f[0].argument;
@@ -454,8 +481,7 @@ function primo(p, testa, valore, riserva, tolti, inMezzo, coda, variabile) {
   if (!st.cond || st.passaggio || !eNome(valore) || !eNome(st.bersaglio.n, valore.name)) return null;
   if (!nullo(riserva) && !valoreFisso(riserva)) return null;
   const { base, rischio: r } = lista(st, ambito);
-  // se la condizione legge un campo dell'elemento, l'elemento non e' ne' null ne' undefined
-  const pieno = !!trova({ type: "x", c: condizioniDi(p.ciclo) }, (x) => x.type === "MemberExpression" && eNome(x.object, valore.name));
+  const pieno = maiNullo(p.ciclo, valore.name);
   const vuoto = !riserva || eNome(riserva, "undefined");
   const altro = vuoto ? "" : ` ?? ${testo.slice(riserva.start, riserva.end)}`;
   const rischio = r || (!vuoto && !pieno ? ["nullo", { nome: valore.name }] : null)

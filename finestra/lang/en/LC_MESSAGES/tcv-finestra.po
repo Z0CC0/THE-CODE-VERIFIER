@@ -625,3 +625,94 @@ msgstr "You can see them by turning on the expert view in the settings."
 
 msgid "Lo vedi accendendo la vista esperta nelle impostazioni."
 msgstr "You can see it by turning on the expert view in the settings."
+
+# 1.1.8, la tastiera e il Narratore: i nomi che il Narratore legge (accessible-label) e cio' che dice in piu'
+msgid "Impostazioni"
+msgstr "Settings"
+
+msgid "Sezioni"
+msgstr "Sections"
+
+msgid "Progetto"
+msgstr "Project"
+
+msgid "Progetto {}"
+msgstr "Project {}"
+
+msgid "Progetti"
+msgstr "Projects"
+
+msgid "Problemi"
+msgstr "Problems"
+
+msgid "1 problema"
+msgstr "1 problem"
+
+msgid "{} problemi"
+msgstr "{} problems"
+
+msgid "controllo in corso da {}"
+msgstr "check running for {}"
+
+msgid "messaggio pronto"
+msgstr "message ready"
+
+msgid "gravi {}"
+msgstr "serious {}"
+
+msgid "problemi {}"
+msgstr "problems {}"
+
+msgid "Gruppo"
+msgstr "Group"
+
+msgid "Stato"
+msgstr "Status"
+
+msgid "Gravità"
+msgstr "Severity"
+
+msgid "nuovo"
+msgstr "new"
+
+msgid "soppresso"
+msgstr "suppressed"
+
+msgid "Motivo del verdetto"
+msgstr "Reason for the verdict"
+
+msgid "Cartella da aggiungere"
+msgstr "Folder to add"
+
+msgid "Non fidato"
+msgstr "Untrusted"
+
+msgid "Cosa vuoi fare"
+msgstr "What do you want to do"
+
+msgid "La richiesta"
+msgstr "The request"
+
+msgid "Il messaggio per Claude"
+msgstr "The message for Claude"
+
+msgid "Togli il problema scelto"
+msgstr "Remove the chosen problem"
+
+msgid "Togli {}"
+msgstr "Remove {}"
+
+msgid "Scegli tutte"
+msgstr "Choose all"
+
+msgid "prima: {}"
+msgstr "before: {}"
+
+msgid "dopo: {}"
+msgstr "after: {}"
+
+msgid "Lavoro in corso"
+msgstr "Work in progress"
+
+msgid "Invio toglie il messaggio"
+msgstr "Enter removes the message"

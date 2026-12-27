@@ -9,22 +9,26 @@ import { Testata, Corpo, Bottone, Chip, Tessera, Pillola, CampoGuidato, TestoLun
 
 component Titoletto inherits Text {
     color: Tema.grigio-a1;
-    font-size: 10.5px;
+    font-size: 11px * Tema.scala;
     font-weight: 700;
     letter-spacing: 0.84px;
     vertical-alignment: center;
 }
 
-/// UN CAMPO: l'etichetta, due parole d'aiuto, e sotto le voci (o il campo da scrivere).
+/// UN CAMPO: l'etichetta, due parole d'aiuto, e sotto le voci (o il campo da scrivere). Per il Narratore le voci
+/// sono un gruppo di alternative col nome del campo, e il campo da scrivere si chiama come lui.
 component CampoVista inherits VerticalLayout {
     in property <Campo> c;
     spacing: 8px;
     VerticalLayout {
         spacing: 3px;
         Titoletto { text: root.c.etichetta; }
-        Text { text: root.c.aiuto; color: Tema.testo-spento; font-size: 11.5px; wrap: word-wrap; }
+        Text { text: root.c.aiuto; color: Tema.testo-spento; font-size: 11.5px * Tema.scala; wrap: word-wrap; }
     }
     if root.c.genere == 0: FlexboxLayout {
+        accessible-role: radio-group;
+        accessible-label: root.c.etichetta;
+        accessible-description: root.c.aiuto;
         spacing: 6px;
         for v in root.c.voci: Pillola {
             testo: v.testo;
@@ -43,6 +47,7 @@ component CampoVista inherits VerticalLayout {
     }
     if root.c.genere == 1 || root.c.genere == 2: CampoGuidato {
         valore: root.c.valore;
+        nome: root.c.etichetta;
         segnaposto: root.c.segnaposto;
         lungo: root.c.genere == 2;
         scritto(t) => { StatoPrompt.scritto(root.c.nome, t); }
@@ -51,8 +56,11 @@ component CampoVista inherits VerticalLayout {
         spacing: 10px;
         alignment: start;
         Rectangle {
-            height: 32px;
+            height: max(32px, scelti.preferred-height + 14px);
             width: scelti.preferred-width + 28px;
+            accessible-role: text;
+            accessible-label: root.c.etichetta;
+            accessible-value: scelti.text;
             border-radius: 16px;
             border-width: 1px;
             border-color: Tema.filo-pillola;
@@ -61,10 +69,11 @@ component CampoVista inherits VerticalLayout {
                 text: root.c.valore == "" ? (root.c.obbligatorio ? @tr("nessuno: scegline uno in Problemi") : @tr("nessuno: li sceglie TCV, dal più grave")) : root.c.valore;
                 color: root.c.valore == "" ? Tema.testo-spento : Tema.bianco;
                 font-family: Tema.mono;
-                font-size: 12px;
+                font-size: 12px * Tema.scala;
                 font-weight: 600;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                accessible-role: none;
             }
         }
         if root.c.valore != "": VerticalLayout {
@@ -72,6 +81,7 @@ component CampoVista inherits VerticalLayout {
             Chip {
                 piccolo: true;
                 testo: @tr("TOGLI");
+                nome: @tr("Togli il problema scelto");
                 detto: @tr("Senza un problema scelto: li sceglie TCV, dal più grave");
                 premuto => { StatoPrompt.togli-problemi(); }
             }
@@ -114,6 +124,8 @@ export component VistaPrompt inherits Rectangle {
                             spacing: 8px;
                             Titoletto { text: @tr("COSA VUOI FARE"); }
                             FlexboxLayout {
+                                accessible-role: radio-group;
+                                accessible-label: @tr("Cosa vuoi fare");
                                 spacing: 8px;
                                 for g[i] in StatoPrompt.gruppi: Tessera {
                                     testo: g;
@@ -126,6 +138,8 @@ export component VistaPrompt inherits Rectangle {
                             spacing: 8px;
                             Titoletto { text: @tr("LA RICHIESTA"); }
                             FlexboxLayout {
+                                accessible-role: radio-group;
+                                accessible-label: @tr("La richiesta");
                                 spacing: 6px;
                                 for r in StatoPrompt.richieste: Pillola {
                                     testo: r.titolo;
@@ -137,7 +151,7 @@ export component VistaPrompt inherits Rectangle {
                             if StatoPrompt.descrizione != "": Text {
                                 text: StatoPrompt.descrizione;
                                 color: Tema.grigio-c7;
-                                font-size: 12.5px;
+                                font-size: 12.5px * Tema.scala;
                                 wrap: word-wrap;
                             }
                         }
@@ -154,7 +168,7 @@ export component VistaPrompt inherits Rectangle {
                 padding-top: 18px;
                 spacing: 10px;
                 HorizontalLayout {
-                    height: 38px;
+                    height: max(38px, (11px + 11.5px) * Tema.scala * 1.25 + 8px);
                     spacing: 14px;
                     VerticalLayout {
                         alignment: center;
@@ -165,7 +179,7 @@ export component VistaPrompt inherits Rectangle {
                             text: StatoPrompt.costruendo && StatoPrompt.testo == "" ? @tr("lo scrivo…") : StatoPrompt.conteggio;
                             color: Tema.testo-fioco;
                             font-family: Tema.mono;
-                            font-size: 11.5px;
+                            font-size: 11.5px * Tema.scala;
                             font-weight: 600;
                             overflow: elide;
                         }
@@ -184,6 +198,7 @@ export component VistaPrompt inherits Rectangle {
                 area := TestoLungo {
                     vertical-stretch: 1;
                     min-height: 160px;
+                    nome: @tr("Il messaggio per Claude");
                     testo: StatoPrompt.testo;
                     mostra: StatoPrompt.testo == "" ? "" : StatoPrompt.anteprima;
                     vuoto: !root.con-progetto ? @tr("Prima scegli un progetto in Controlla.")

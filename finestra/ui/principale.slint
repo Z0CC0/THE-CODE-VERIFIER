@@ -7,7 +7,7 @@ import { Tema } from "tema.slint";
 import { Stato, StatoControlla, StatoVerifica, StatoRisultati, StatoCorrezioni, StatoImpostazioni, StatoPrompt, StatoLingua } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { SegnoFinestra } from "icone.slint";
-import { Bottone } from "comuni.slint";
+import { Bottone, Fuoco, Tastiera } from "comuni.slint";
 import { VistaControlla, SopraControlla } from "viste/controlla.slint";
 import { VistaProblemi, SopraProblemi } from "viste/problemi.slint";
 import { VistaCorrezioni, SopraCorrezioni } from "viste/correzioni.slint";
@@ -35,7 +35,8 @@ component TastoFinestra inherits Rectangle {
 }
 
 /// L'ESITO dell'ultimo comando, in basso: alto al massimo `massimo`, e se il testo e' piu' lungo scorre con la
-/// rotella (tutto il testo resta leggibile). Un clic lo toglie.
+/// rotella (tutto il testo resta leggibile). Un clic lo toglie; con la tastiera ci si arriva con Tab e Invio, Spazio
+/// o Canc lo tolgono. Il Narratore lo legge appena compare o cambia (regione viva).
 component Messaggio inherits Rectangle {
     in property <length> massimo;
     property <length> alto-testo: frase.preferred-height + 22px;
@@ -45,6 +46,11 @@ component Messaggio inherits Rectangle {
     border-color: Stato.messaggio-errore ? Tema.rosso : Tema.filo-scatola;
     border-radius: Tema.raggio;
     clip: true;
+    accessible-role: text;
+    accessible-label: Stato.messaggio;
+    accessible-description: @tr("Invio toglie il messaggio");
+    accessible-live-region: Stato.messaggio-errore ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
+    accessible-action-default => { Stato.togli-messaggio(); }
     scorre := Flickable {
         x: 14px;
         width: parent.width - 28px;
@@ -57,24 +63,37 @@ component Messaggio inherits Rectangle {
             text: Stato.messaggio;
             color: Stato.messaggio-errore ? Tema.rosso-errore : Tema.grigio-c7;
             font-family: Tema.mono;
-            font-size: 12px;
+            font-size: 12px * Tema.scala;
             font-weight: 600;
             wrap: word-wrap;
+            accessible-role: none;
         }
     }
     // la rotella passa allo scorrimento qui sotto; un clic toglie il messaggio
     TouchArea { clicked => { Stato.togli-messaggio(); } }
+    tasto := FocusScope {
+        x: 0px;
+        width: 0px;
+        key-pressed(t) => {
+            if !t.repeat && (t.text == Key.Return || t.text == Key.Space || t.text == Key.Delete) {
+                Stato.togli-messaggio();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Fuoco { acceso: tasto.has-focus; dentro: true; raggio: Tema.raggio - 1px; }
 }
 
 /// LA FINESTRA ASPETTA TCV da qualche secondo: lo dice, e si puo' smettere di aspettare (il comando si ferma e lo
 /// stato resta com'era).
 component Attesa inherits Rectangle {
-    height: 46px;
+    height: max(46px, riga.preferred-height + 12px);
     background: #000000;
     border-width: 1px;
     border-color: Tema.filo-scatola;
     border-radius: Tema.raggio;
-    HorizontalLayout {
+    riga := HorizontalLayout {
         padding-left: 14px;
         padding-right: 6px;
         spacing: 12px;
@@ -82,7 +101,7 @@ component Attesa inherits Rectangle {
             text: @tr("TCV non ha ancora risposto ({} s): aspetto ancora, o smetti e riprova.", Stato.attesa);
             color: Tema.grigio-c7;
             font-family: Tema.mono;
-            font-size: 12px;
+            font-size: 12px * Tema.scala;
             font-weight: 600;
             vertical-alignment: center;
             overflow: elide;
@@ -124,18 +143,28 @@ export component Principale inherits Window {
     preferred-width: 1600px;
     preferred-height: 1000px;
     default-font-family: Tema.carattere;
-    default-font-size: 14px;
+    default-font-size: 14px * Tema.scala;
     default-font-weight: 500;
 
     // LA TASTIERA. `tasti` contiene tutta la finestra: F5 la rilegge da qualsiasi punto, anche mentre si scrive in
     // un campo (capture-key-pressed passa prima dei figli), e non prende mai un clic che un elemento vuole (prima i
     // figli; tasti solo i clic sul vuoto). Ha la tastiera all'avvio, e la riprende quando si chiude una domanda o
     // cambia la vista (l'elemento che l'aveva non c'e' piu'); `rimetti-tastiera` la ridà se e' andata persa
-    // altrove (la chiama il Rust una volta al secondo, src/viste.rs).
+    // altrove (la chiama il Rust una volta al secondo, src/viste.rs). Tab non si ferma su di lei (e' invisibile):
+    // passa dal menu ai pezzi della vista aperta, nell'ordine in cui si leggono.
+    // LE SCORCIATOIE: Ctrl+1, Ctrl+2, Ctrl+3 aprono CONTROLLA, PROBLEMI e PROMPT (anche scrivendo in un campo; non
+    // con una domanda aperta); Esc torna indietro dalle correzioni (a Controlla) e dalle impostazioni (alla vista di
+    // prima). Esc chiude prima una domanda o un menu aperto: loro lo prendono prima di qui.
     property <bool> domanda-aperta: StatoControlla.chiede-cartella || StatoRisultati.chiede-togli || StatoCorrezioni.chiede-applica || StatoImpostazioni.da-togliere >= 0;
     property <string> vista: Stato.vista;
+    property <string> vista-di-prima: "controlla";
     changed domanda-aperta => { if !self.domanda-aperta { tasti.focus(); } }
-    changed vista => { if !self.domanda-aperta { tasti.focus(); } }
+    changed vista => {
+        if self.vista == "controlla" || self.vista == "problemi" || self.vista == "prompt" {
+            self.vista-di-prima = self.vista;
+        }
+        if !self.domanda-aperta { tasti.focus(); }
+    }
     init => { tasti.focus(); }
     public function rimetti-tastiera() {
         if !self.domanda-aperta {
@@ -144,10 +173,29 @@ export component Principale inherits Window {
     }
 
     tasti := FocusScope {
+        focus-on-tab-navigation: false;
         capture-key-pressed(tasto) => {
             if tasto.text == Key.F5 {
                 Stato.rileggi();
                 return accept;
+            }
+            if tasto.modifiers.control && !tasto.modifiers.alt && !root.domanda-aperta
+                && (tasto.text == "1" || tasto.text == "2" || tasto.text == "3") {
+                Stato.vai(tasto.text == "1" ? "controlla" : tasto.text == "2" ? "problemi" : "prompt");
+                return accept;
+            }
+            return reject;
+        }
+        key-pressed(tasto) => {
+            if tasto.text == Key.Escape && !root.domanda-aperta {
+                if Stato.vista == "correzioni" {
+                    Stato.vai("controlla");
+                    return accept;
+                }
+                if Stato.vista == "impostazioni" {
+                    Stato.vai(root.vista-di-prima);
+                    return accept;
+                }
             }
             return reject;
         }

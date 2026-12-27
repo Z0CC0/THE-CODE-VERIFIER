@@ -6,7 +6,7 @@
 import { ListView } from "std-widgets.slint";
 import { Tema } from "../tema.slint";
 import { Stato, StatoRisultati, StatoControlla, Risultato } from "../stato.slint";
-import { Testata, Corpo, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto } from "../comuni.slint";
+import { Testata, Corpo, Bottone, Chip, Segmenti, Etichetta, Sezione, Pastiglia, Pallino, SegnoNuovo, CampoScritto, Avanzamento, Conferma, Parole, Detto, Fuoco } from "../comuni.slint";
 import { MenuReport } from "../report.slint";
 
 /// Una parte della spiegazione: il titolo piccolo e il testo (gli esempi in carattere fisso).
@@ -20,16 +20,27 @@ component Parte inherits VerticalLayout {
         text: root.testo;
         color: root.codice ? Tema.grigio-c7 : Tema.testo;
         font-family: root.codice ? Tema.mono : Tema.carattere;
-        font-size: root.codice ? 12px : 13px;
+        font-size: (root.codice ? 12px : 13px) * Tema.scala;
         wrap: word-wrap;
     }
 }
 
+/// UNA RIGA DELLA LISTA: la gravita' detta anche a parole (la pastiglia accanto al pallino colorato), il titolo,
+/// dove. Per il Narratore e' una voce dell'elenco: «GRAVE: titolo, dove». `evidenziata`: ci stanno le frecce.
 component RigaRisultato inherits Rectangle {
     in property <bool> scelto;
+    in property <bool> evidenziata;
+    in property <int> indice;
     in property <Risultato> r;
     callback premuto();
-    height: Stato.esperta ? 70px : 58px;
+    accessible-role: list-item;
+    accessible-label: Parole.gravita(self.r.gravita) + ": " + self.r.titolo;
+    accessible-description: self.r.dove + (self.r.nuovo ? ", " + @tr("nuovo") : "") + (self.r.soppresso ? ", " + @tr("soppresso") : "");
+    accessible-item-index: self.indice;
+    accessible-item-selectable: true;
+    accessible-item-selected: self.scelto;
+    accessible-action-default => { root.premuto(); }
+    height: max(Stato.esperta ? 70px : 58px, colonna.preferred-height + 16px);
     background: tocco.has-hover ? Tema.velo-04 : self.scelto ? Tema.velo-07 : transparent;
     Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo-fioco; }
     if root.scelto: Rectangle { x: 0px; width: 3px; background: Tema.rosso; }
@@ -42,13 +53,15 @@ component RigaRisultato inherits Rectangle {
         padding-right: 14px;
         spacing: 12px;
         VerticalLayout { alignment: center; Pallino { colore: root.r.soppresso ? Tema.testo-spento : Tema.gravita(root.r.gravita); } }
-        VerticalLayout {
+        colonna := VerticalLayout {
             alignment: center;
             spacing: 4px;
-            Text { text: root.r.titolo; color: root.r.soppresso ? Tema.testo-spento : Tema.testo; font-size: 13px; font-weight: 600; overflow: elide; }
+            Text { text: root.r.titolo; color: root.r.soppresso ? Tema.testo-spento : Tema.testo; font-size: 13px * Tema.scala; font-weight: 600; overflow: elide; accessible-role: none; }
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: root.r.dove; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                // la gravita' a parole, non solo il colore del pallino
+                VerticalLayout { alignment: center; Pastiglia { testo: Parole.gravita(root.r.gravita); colore: root.r.soppresso ? Tema.testo-spento : Tema.gravita(root.r.gravita); accessible-role: none; } }
+                Text { accessible-role: none; text: root.r.dove; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px * Tema.scala; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                 if root.r.nuovo: VerticalLayout { alignment: center; SegnoNuovo { } }
                 if Stato.esperta && root.r.verdetto != "": VerticalLayout {
                     alignment: center;
@@ -58,13 +71,18 @@ component RigaRisultato inherits Rectangle {
                     }
                 }
             }
-            if Stato.esperta: Text { text: root.r.regola; color: Tema.testo-spento; font-family: Tema.mono; font-size: 10.5px; overflow: elide; }
+            if Stato.esperta: Text { text: root.r.regola; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px * Tema.scala; overflow: elide; accessible-role: none; }
         }
     }
+    Fuoco { acceso: root.evidenziata; dentro: true; raggio: 2px; }
 }
 
 export component VistaProblemi inherits Rectangle {
     property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
+    // la riga su cui stanno le frecce quando la lista ha la tastiera (Invio la apre); `riga-tastiera` resta dentro la
+    // lista anche quando la lista si rilegge piu' corta
+    property <int> evidenziata;
+    property <int> riga-tastiera: max(0, min(self.evidenziata, StatoRisultati.risultati.length - 1));
     VerticalLayout {
         Testata {
             titolo: @tr("PROBLEMI");
@@ -73,34 +91,37 @@ export component VistaProblemi inherits Rectangle {
         }
         // I GRUPPI: ogni scelta rilancia findings.list con i suoi parametri
         HorizontalLayout {
-            height: 54px;
+            height: max(54px, 11.5px * Tema.scala * 1.25 + 24px);
             padding-left: 24px;
             padding-right: 24px;
             spacing: 12px;
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
+                nome: @tr("Gruppo");
                 voci: [@tr("TUTTI"), @tr("GRAVI"), @tr("SICUREZZA"), @tr("ERRORI"), @tr("LIBRERIE"), @tr("CODICE DIFFICILE")];
                 scelta: StatoRisultati.filtro;
                 scelta-cambiata(i) => { StatoRisultati.filtro = i; StatoRisultati.filtri-cambiati(); }
             } }
-            Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
+            Text { text: StatoRisultati.conteggio; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; }
             if root.con-progetto: VerticalLayout { alignment: center; MenuReport { progetto: Stato.progetti[Stato.scelto]; a-destra: true; } }
         }
         // VISTA ESPERTA: i filtri di findings.list
         if Stato.esperta: HorizontalLayout {
-            height: 46px;
+            height: max(46px, 11.5px * Tema.scala * 1.25 + 20px);
             padding-left: 24px;
             padding-right: 24px;
             spacing: 12px;
             alignment: start;
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
+                nome: @tr("Stato");
                 voci: [@tr("ATTIVI"), @tr("SOPPRESSI"), @tr("TUTTI")];
                 scelta: StatoRisultati.stato;
                 scelta-cambiata(i) => { StatoRisultati.stato = i; StatoRisultati.filtri-cambiati(); }
             } }
             VerticalLayout { alignment: center; Segmenti {
                 stile: 2;
+                nome: @tr("Gravità");
                 voci: [@tr("TUTTE"), Parole.gravita("critical"), Parole.gravita("high"), Parole.gravita("medium"), Parole.gravita("low")];
                 scelta: StatoRisultati.gravita;
                 scelta-cambiata(i) => { StatoRisultati.gravita = i; StatoRisultati.filtri-cambiati(); }
@@ -108,6 +129,8 @@ export component VistaProblemi inherits Rectangle {
             VerticalLayout { alignment: center; Chip {
                 piccolo: true;
                 testo: @tr("DA RIVEDERE");
+                accessible-role: checkbox;
+                accendibile: true;
                 attivo: StatoRisultati.da-rivedere;
                 detto: @tr("Solo i risultati attivi senza verdetto");
                 premuto => { StatoRisultati.da-rivedere = !StatoRisultati.da-rivedere; StatoRisultati.filtri-cambiati(); }
@@ -115,6 +138,8 @@ export component VistaProblemi inherits Rectangle {
             VerticalLayout { alignment: center; Chip {
                 piccolo: true;
                 testo: @tr("NUOVI");
+                accessible-role: checkbox;
+                accendibile: true;
                 attivo: StatoRisultati.nuovi;
                 detto: @tr("Solo i nuovi rispetto al controllo di prima");
                 premuto => { StatoRisultati.nuovi = !StatoRisultati.nuovi; StatoRisultati.filtri-cambiati(); }
@@ -122,14 +147,14 @@ export component VistaProblemi inherits Rectangle {
         }
         // la lista esperta di TUTTI ha anche chi non conta nei numeri: quanti e perche' (gli stessi della scheda)
         if Stato.esperta && root.con-progetto && StatoRisultati.filtro == 0 && StatoRisultati.stato == 0 && StatoControlla.scomposizione != "": HorizontalLayout {
-            height: 26px;
+            height: max(26px, 11.5px * Tema.scala * 1.25 + 8px);
             padding-left: 24px;
             padding-right: 24px;
             Text {
                 text: StatoControlla.scomposizione;
                 color: Tema.testo-fioco;
                 font-family: Tema.mono;
-                font-size: 11.5px;
+                font-size: 11.5px * Tema.scala;
                 font-weight: 600;
                 vertical-alignment: top;
                 overflow: elide;
@@ -142,18 +167,64 @@ export component VistaProblemi inherits Rectangle {
         }
         HorizontalLayout {
             vertical-stretch: 1;
-            // LA LISTA
+            // LA LISTA. Con la tastiera: Tab ci arriva, le frecce (e Pag su/giu', Home, Fine) scorrono le righe,
+            // Invio o Spazio apre quella evidenziata; le frecce da sole non rileggono niente. Per il Narratore e' un
+            // elenco, e la riga evidenziata e' quella che legge.
             Rectangle {
                 width: max(360px, parent.width * 0.42);
+                accessible-role: list;
+                accessible-label: @tr("Problemi");
+                accessible-item-count: StatoRisultati.risultati.length;
+                accessible-delegate-focus: root.riga-tastiera;
                 lista := ListView {
+                    accessible-role: none;
                     vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     for r[i] in StatoRisultati.risultati: RigaRisultato {
                         scelto: i == StatoRisultati.scelto;
+                        evidenziata: frecce.has-focus && i == root.riga-tastiera;
+                        indice: i;
                         r: r;
-                        premuto => { StatoRisultati.scegli(i); }
+                        premuto => {
+                            root.evidenziata = i;
+                            StatoRisultati.scegli(i);
+                        }
                     }
                 }
+                // sempre accesa, anche con la lista vuota o mentre si rilegge: se si spegnesse mentre ha la tastiera, la
+                // tastiera andrebbe persa (vuota, il bordo e' attorno alla lista e il Narratore dice «0 elementi»)
+                frecce := FocusScope {
+                    x: 0px;
+                    width: 0px;
+                    focus-gained(perche) => {
+                        if StatoRisultati.scelto >= 0 && StatoRisultati.scelto < StatoRisultati.risultati.length {
+                            root.evidenziata = StatoRisultati.scelto;
+                        }
+                        root.evidenziata = root.riga-tastiera;
+                        if StatoRisultati.risultati.length > 0 {
+                            lista.ensure-row-visible(root.evidenziata, ScrollBehavior.instant);
+                        }
+                    }
+                    key-pressed(t) => {
+                        let n = StatoRisultati.risultati.length;
+                        if n == 0 { return reject; }
+                        let ora = root.riga-tastiera;
+                        if t.text == Key.DownArrow || t.text == Key.UpArrow || t.text == Key.PageDown || t.text == Key.PageUp || t.text == Key.Home || t.text == Key.End {
+                            root.evidenziata = t.text == Key.Home ? 0 : t.text == Key.End ? n - 1
+                                : t.text == Key.DownArrow ? min(n - 1, ora + 1)
+                                : t.text == Key.UpArrow ? max(0, ora - 1)
+                                : t.text == Key.PageDown ? min(n - 1, ora + 8) : max(0, ora - 8);
+                            lista.ensure-row-visible(root.evidenziata, ScrollBehavior.instant);
+                            return accept;
+                        }
+                        if !t.repeat && (t.text == Key.Return || t.text == Key.Space) {
+                            StatoRisultati.scegli(ora);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+                Fuoco { acceso: frecce.has-focus && StatoRisultati.risultati.length == 0; dentro: true; raggio: 0px; }
                 if StatoRisultati.risultati.length == 0 && !StatoRisultati.caricando: Text {
                     x: 24px;
                     y: 20px;
@@ -166,7 +237,7 @@ export component VistaProblemi inherits Rectangle {
                         : StatoRisultati.filtro > 0 ? @tr("Nessun problema in questo gruppo.")
                         : @tr("Nessun problema da sistemare: TCV non ha trovato niente che conti.");
                     color: Tema.testo-fioco;
-                    font-size: 13px;
+                    font-size: 13px * Tema.scala;
                     wrap: word-wrap;
                 }
             }
@@ -179,7 +250,7 @@ export component VistaProblemi inherits Rectangle {
                     y: 20px;
                     text: @tr("Scegli un problema a sinistra.");
                     color: Tema.testo-spento;
-                    font-size: 13px;
+                    font-size: 13px * Tema.scala;
                 }
                 if StatoRisultati.dettaglio: Corpo {
                     alto: dettaglio.preferred-height;
@@ -194,18 +265,18 @@ export component VistaProblemi inherits Rectangle {
                             Pastiglia { testo: Parole.gravita(StatoRisultati.d-gravita); colore: Tema.gravita(StatoRisultati.d-gravita); }
                             if StatoRisultati.d-gruppo != "": Pastiglia { testo: StatoRisultati.d-gruppo; colore: Tema.testo-fioco; }
                             if Stato.esperta: Pastiglia { testo: StatoRisultati.d-categoria; colore: Tema.testo-fioco; }
-                            if Stato.esperta: Text { text: StatoRisultati.d-strumento; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+                            if Stato.esperta: Text { text: StatoRisultati.d-strumento; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 600; vertical-alignment: center; }
                         }
                         Text {
                             text: StatoRisultati.d-titolo != "" ? StatoRisultati.d-titolo : StatoRisultati.s-c-e && StatoRisultati.s-titolo != "" ? StatoRisultati.s-titolo : StatoRisultati.d-messaggio;
-                            color: Tema.bianco; font-size: 15px; font-weight: 700; wrap: word-wrap;
+                            color: Tema.bianco; font-size: 15px * Tema.scala; font-weight: 700; wrap: word-wrap;
                         }
-                        Text { text: StatoRisultati.d-dove; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; font-weight: 600; wrap: word-wrap; }
-                        if Stato.esperta && StatoRisultati.d-altro != "": Text { text: StatoRisultati.d-altro; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                        Text { text: StatoRisultati.d-dove; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px * Tema.scala; font-weight: 600; wrap: word-wrap; }
+                        if Stato.esperta && StatoRisultati.d-altro != "": Text { text: StatoRisultati.d-altro; color: Tema.testo-fioco; font-size: 12px * Tema.scala; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 10px;
                             alignment: start;
-                            Text { text: @tr("CHIEDI A CLAUDE:"); color: Tema.grigio-a1; font-size: 10.5px; font-weight: 700; letter-spacing: 0.84px; vertical-alignment: center; }
+                            Text { text: @tr("CHIEDI A CLAUDE:"); color: Tema.grigio-a1; font-size: 11px * Tema.scala; font-weight: 700; letter-spacing: 0.84px; vertical-alignment: center; }
                             Bottone {
                                 testo: @tr("SPIEGAMELO");
                                 secondario: true;
@@ -260,15 +331,15 @@ export component VistaProblemi inherits Rectangle {
                                 padding-top: 6px;
                                 padding-bottom: 6px;
                                 for c in StatoRisultati.codice: Rectangle {
-                                    height: 20px;
+                                    height: max(20px, 12px * Tema.scala * 1.25 + 4px);
                                     background: c.segnata ? Tema.velo-10 : transparent;
                                     if c.segnata: Rectangle { x: 0px; width: 3px; background: Tema.rosso; }
                                     HorizontalLayout {
                                         padding-left: 12px;
                                         padding-right: 12px;
                                         spacing: 14px;
-                                        Text { text: c.n; width: 44px; color: c.segnata ? Tema.bianco : Tema.testo-spento; font-family: Tema.mono; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
-                                        Text { text: c.testo; color: c.segnata ? Tema.bianco : Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: c.n; width: 44px * max(1, Tema.scala); color: c.segnata ? Tema.bianco : Tema.testo-spento; font-family: Tema.mono; font-size: 12px * Tema.scala; horizontal-alignment: right; vertical-alignment: center; }
+                                        Text { text: c.testo; color: c.segnata ? Tema.bianco : Tema.grigio-c7; font-family: Tema.mono; font-size: 12px * Tema.scala; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                     }
                                 }
                             }
@@ -280,15 +351,15 @@ export component VistaProblemi inherits Rectangle {
                             Sezione { text: @tr("PERCORSO DEI DATI"); }
                             for p[i] in StatoRisultati.passi: HorizontalLayout {
                                 spacing: 10px;
-                                Text { text: "\{i + 1}"; width: 18px; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px; }
-                                Text { text: p.dove; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 11.5px; width: min(self.preferred-width, 280px); overflow: elide; }
-                                Text { text: p.testo; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px; overflow: elide; horizontal-stretch: 1; }
+                                Text { text: "\{i + 1}"; width: 18px * Tema.scala; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11.5px * Tema.scala; }
+                                Text { text: p.dove; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 11.5px * Tema.scala; width: min(self.preferred-width, 280px); overflow: elide; }
+                                Text { text: p.testo; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11.5px * Tema.scala; overflow: elide; horizontal-stretch: 1; }
                             }
                         }
                         if Stato.esperta && StatoRisultati.d-note != "": VerticalLayout {
                             spacing: 6px;
                             Sezione { text: @tr("NOTE"); }
-                            Text { text: StatoRisultati.d-note; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                            Text { text: StatoRisultati.d-note; color: Tema.testo-fioco; font-size: 12px * Tema.scala; wrap: word-wrap; }
                         }
 
                         // IL VERDETTO (vista esperta)
@@ -308,15 +379,16 @@ export component VistaProblemi inherits Rectangle {
                                         testo: StatoRisultati.verdetto == "confirmed" ? @tr("CONFERMATO") : StatoRisultati.verdetto == "false_positive" ? @tr("FALSO POSITIVO") : @tr("INCERTO");
                                         colore: Tema.verdetto(StatoRisultati.verdetto);
                                     } }
-                                    Text { text: StatoRisultati.verdetto-motivo; color: Tema.testo; font-size: 12.5px; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                                    Text { text: StatoRisultati.verdetto-motivo; color: Tema.testo; font-size: 12.5px * Tema.scala; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
                                 }
                                 if StatoRisultati.verdetto-chi != "": Etichetta { text: StatoRisultati.verdetto-chi; }
                                 if StatoRisultati.verdetto == "": Text {
                                     text: @tr("Ancora da rivedere. Scrivi perché e scegli: il verdetto vale finché il codice segnalato non cambia.");
-                                    color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap;
+                                    color: Tema.testo-fioco; font-size: 12px * Tema.scala; wrap: word-wrap;
                                 }
                                 CampoScritto {
                                     testo <=> StatoRisultati.motivo;
+                                    nome: @tr("Motivo del verdetto");
                                     mono: false;
                                     segnaposto: @tr("perché (obbligatorio)");
                                 }

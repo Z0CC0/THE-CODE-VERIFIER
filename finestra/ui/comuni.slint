@@ -1,12 +1,58 @@
 // I PEZZI COMUNI a tutte le viste, ricopiati dalla finestra di THE QUANT (`desktop/ui/comuni.slint`,
 // `laterale.slint`, `viste/impostazioni.slint`) con le stesse misure. Una vista non si disegna un bottone
 // suo: lo prende da qui, e se qui manca lo aggiunge qui.
+//
+// LA TASTIERA E IL NARRATORE (1.1.8). Ogni pezzo che si preme ha:
+//   - una `Tastiera` (un FocusScope largo 0: Tab ci si ferma, Invio e Spazio lo premono; i clic restano al
+//     TouchArea, quindi un clic non gli da' la tastiera e il primo clic non si perde);
+//   - il `Fuoco`, il bordo azzurro che si vede solo quando ha la tastiera (cioe' solo arrivandoci con Tab);
+//   - un ruolo e un nome per il Narratore (`accessible-role`, `accessible-label`), e dove serve lo stato
+//     (`accessible-checked`) e l'azione (`accessible-action-default`, la stessa del clic).
+// Le scritte dentro un pezzo che ha gia' il suo nome hanno `accessible-role: none`: il Narratore non le legge due volte.
+// Ogni grandezza di carattere e' moltiplicata per `Tema.scala` (la «Dimensione testo» di Windows), e nessuna e'
+// sotto 11px; le altezze fisse crescono con il testo (`max(...)`), cosi' a 100% la finestra resta com'era.
 import { Tema } from "tema.slint";
 
 /// LE PAROLE DELLE GRAVITA' per chi non programma: GRAVISSIMO, GRAVE, MEDIO, LIEVE, INFO.
 export global Parole {
     pure public function gravita(g: string) -> string {
         g == "critical" ? @tr("GRAVISSIMO") : g == "high" ? @tr("GRAVE") : g == "medium" ? @tr("MEDIO") : g == "low" ? @tr("LIEVE") : @tr("INFO")
+    }
+}
+
+/// IL SEGNO DELLA TASTIERA: il bordo azzurro (un colore che il tema ha gia') attorno all'elemento che ha la
+/// tastiera. `dentro`: disegnato appena dentro il bordo dell'elemento, dove fuori verrebbe tagliato. `colore`: su un
+/// fondo bianco l'azzurro si vede poco (1,7:1), li' si usa il nero (21:1).
+// La radice copre l'elemento (un figlio senza misura prende quella del padre) e non prende i clic; l'anello e' suo figlio.
+export component Fuoco inherits Rectangle {
+    in property <bool> acceso;
+    in property <length> raggio;
+    in property <bool> dentro;
+    in property <color> colore: Tema.azzurro;
+    property <length> fuori: self.dentro ? -1px : 3px;
+    if root.acceso: anello := Rectangle {
+        x: -root.fuori;
+        y: -root.fuori;
+        width: root.width + 2 * root.fuori;
+        height: root.height + 2 * root.fuori;
+        border-width: 2px;
+        border-color: root.colore;
+        border-radius: max(0px, root.raggio + root.fuori);
+    }
+}
+
+/// LA TASTIERA DI UN PEZZO: Tab ci si ferma, Invio e Spazio lo premono (un tasto tenuto giu' non lo ripreme).
+/// Larga 0, come quella dei bottoni di Slint: i clic arrivano al TouchArea, non qui.
+export component Tastiera inherits FocusScope {
+    callback premuto();
+    x: 0px;
+    width: 0px;
+    key-pressed(tasto) => {
+        if !tasto.repeat && (tasto.text == Key.Return || tasto.text == Key.Space) {
+            root.premuto();
+            return accept;
+        }
+        return reject;
     }
 }
 
@@ -25,7 +71,7 @@ export component Detto {
                     Text {
                         text: root.testo;
                         color: Tema.testo;
-                        font-size: 12px;
+                        font-size: 12px * Tema.scala;
                         font-weight: 500;
                         wrap: word-wrap;
                         max-width: 340px;
@@ -41,8 +87,8 @@ export component Testata inherits Rectangle {
     in property <string> titolo;
     in property <string> destra;
     in property <string> nota;
-    height: self.nota != "" ? 80px : 54px;
-    VerticalLayout {
+    height: max(self.nota != "" ? 80px : 54px, dentro.preferred-height + 16px);
+    dentro := VerticalLayout {
         padding-top: 22px;
         padding-left: 24px;
         padding-right: 24px;
@@ -50,16 +96,16 @@ export component Testata inherits Rectangle {
         alignment: start;
         HorizontalLayout {
             spacing: 16px;
-            Text { text: root.titolo; color: Tema.rosso; font-size: 13px; font-weight: 700; letter-spacing: 0.78px; horizontal-stretch: 0; vertical-alignment: bottom; }
-            Text { text: root.destra; color: #ffffffb3; font-family: Tema.mono; font-size: 11.5px; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; vertical-alignment: bottom; overflow: elide; }
+            Text { text: root.titolo; color: Tema.rosso; font-size: 13px * Tema.scala; font-weight: 700; letter-spacing: 0.78px; horizontal-stretch: 0; vertical-alignment: bottom; }
+            Text { text: root.destra; color: #ffffffb3; font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; vertical-alignment: bottom; overflow: elide; }
         }
-        if root.nota != "": Text { text: root.nota; color: Tema.testo-fioco; font-size: 12.5px; wrap: word-wrap; overflow: elide; }
+        if root.nota != "": Text { text: root.nota; color: Tema.testo-fioco; font-size: 12.5px * Tema.scala; wrap: word-wrap; overflow: elide; }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo-fioco; }
 }
 
 /// IL CORPO di una vista: scorre in su e in giu', senza barra. Dentro va UNA disposizione verticale;
-/// `alto` e' la sua altezza.
+/// `alto` e' la sua altezza. Un pezzo che prende la tastiera fuori vista ci viene portato da Slint.
 export component Corpo inherits Flickable {
     in property <length> alto;
     content-width: self.width;
@@ -68,19 +114,27 @@ export component Corpo inherits Flickable {
 }
 
 /// IL BOTTONE. Pieno rosso se e' l'azione (o `acceso`), col solo filo se `secondario`; `grande` per l'azione
-/// principale di una vista (CONTROLLA).
+/// principale di una vista (CONTROLLA). `nome`: cio' che dice il Narratore, se la scritta da sola non basta
+/// (TOGLI di quale progetto).
 export component Bottone inherits Rectangle {
     in property <string> testo;
+    in property <string> nome;
     in property <bool> secondario;
     in property <bool> acceso;
     in property <bool> spento;
     in property <bool> grande;
     in property <string> detto;
     callback premuto();
+    out property <bool> ha-fuoco: tasto.has-focus;
+    public function prendi-fuoco() { tasto.focus(); }
     property <bool> pieno: !self.secondario || self.acceso;
+    forward-focus: tasto;
     accessible-role: button;
-    accessible-label: self.testo;
-    height: self.grande ? 44px : 34px;
+    accessible-label: self.nome != "" ? self.nome : self.testo;
+    accessible-description: self.detto;
+    accessible-enabled: !self.spento;
+    accessible-action-default => { if !root.spento { root.premuto(); } }
+    height: max(self.grande ? 44px : 34px, scritta.preferred-height + 16px);
     width: scritta.preferred-width + (self.grande ? 56px : 36px);
     border-radius: Tema.raggio-p;
     border-width: 1px;
@@ -90,30 +144,49 @@ export component Bottone inherits Rectangle {
     scritta := Text {
         text: root.testo;
         color: root.pieno ? #ffffff : Tema.testo-fioco;
-        font-size: root.grande ? 13px : 11px;
+        font-size: (root.grande ? 13px : 11px) * Tema.scala;
         font-weight: root.grande ? 800 : 700;
         letter-spacing: root.grande ? 1.04px : 0.66px;
         horizontal-alignment: center;
         vertical-alignment: center;
+        accessible-role: none;
     }
     tocco := TouchArea {
         enabled: !root.spento;
         mouse-cursor: root.spento ? not-allowed : pointer;
         clicked => { root.premuto(); }
     }
+    tasto := Tastiera {
+        enabled: !root.spento;
+        premuto => { root.premuto(); }
+    }
+    Fuoco { acceso: tasto.has-focus; raggio: Tema.raggio-p; }
     Detto { testo: root.detto; }
 }
 
-/// LA PILLOLA che si accende: attiva = filo bianco, fondo chiaro, «✓» davanti.
+/// LA PILLOLA che si accende: attiva = filo bianco, fondo chiaro, «✓» davanti. `accendibile`: si accende e si
+/// spegne (un filtro, una scelta), e per il Narratore e' una casella; se no e' un bottone (PDF, una voce pronta).
 export component Chip inherits Rectangle {
     in property <string> testo;
+    in property <string> nome;
     in property <bool> attivo;
+    in property <bool> accendibile;
     in property <bool> spento;
     in property <bool> piccolo;
     in property <bool> mono;
     in property <string> detto;
     callback premuto();
-    height: self.piccolo ? 23px : 29px;
+    forward-focus: tasto;
+    // un filtro che si accende e si spegne, per il Narratore, e' una casella: chi lo usa cosi' scrive anche
+    // `accessible-role: checkbox` (il ruolo deve essere fisso)
+    accessible-role: button;
+    accessible-label: self.nome != "" ? self.nome : self.testo;
+    accessible-description: self.detto;
+    accessible-checkable: self.accendibile;
+    accessible-checked: self.accendibile && self.attivo;
+    accessible-enabled: !self.spento;
+    accessible-action-default => { if !root.spento { root.premuto(); } }
+    height: max(self.piccolo ? 23px : 29px, scritta.preferred-height + 8px);
     width: scritta.preferred-width + (self.piccolo ? 18px : 26px) + 2px;
     border-radius: self.height / 2;
     border-width: 1px;
@@ -124,26 +197,40 @@ export component Chip inherits Rectangle {
         text: (root.attivo ? "✓ " : "") + root.testo;
         color: root.attivo ? Tema.bianco : Tema.testo-fioco;
         font-family: root.mono ? Tema.mono : Tema.carattere;
-        font-size: 11px;
+        font-size: 11px * Tema.scala;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
+        accessible-role: none;
     }
     tocco := TouchArea {
         enabled: !root.spento;
         mouse-cursor: pointer;
         clicked => { root.premuto(); }
     }
+    tasto := Tastiera {
+        enabled: !root.spento;
+        premuto => { root.premuto(); }
+    }
+    Fuoco { acceso: tasto.has-focus; raggio: root.height / 2; }
     Detto { testo: root.detto; }
 }
 
-/// LA TESSERA: una richiesta da scegliere (le tessere del prompt di THE QUANT), alta 36, angoli di 10.
+/// LA TESSERA: una richiesta da scegliere (le tessere del prompt di THE QUANT), alta 36, angoli di 10. Se ne
+/// sceglie una sola: per il Narratore e' una scelta fra alternative (radio).
 export component Tessera inherits Rectangle {
     in property <string> testo;
     in property <bool> accesa;
     in property <string> detto;
     callback premuta();
-    height: 36px;
+    forward-focus: tasto;
+    accessible-role: radio-button;
+    accessible-label: self.testo;
+    accessible-description: self.detto;
+    accessible-checkable: true;
+    accessible-checked: self.accesa;
+    accessible-action-default => { root.premuta(); }
+    height: max(36px, scritta.preferred-height + 16px);
     width: scritta.preferred-width + 34px;
     border-radius: 10px;
     border-width: 1px;
@@ -153,27 +240,38 @@ export component Tessera inherits Rectangle {
     scritta := Text {
         text: root.testo;
         color: #ffffff;
-        font-size: 13px;
+        font-size: 13px * Tema.scala;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
+        accessible-role: none;
     }
     tocco := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.premuta(); }
     }
+    tasto := Tastiera { premuto => { root.premuta(); } }
+    Fuoco { acceso: tasto.has-focus; raggio: 10px; }
     Detto { testo: root.detto; }
 }
 
-/// LA PILLOLA di una scelta (le voci dei campi del prompt di THE QUANT): alta 32, piena bianca se accesa.
+/// LA PILLOLA di una scelta (le voci dei campi del prompt di THE QUANT): alta 32, piena bianca se accesa. Una
+/// sola accesa per campo: per il Narratore e' una scelta fra alternative (radio).
 export component Pillola inherits Rectangle {
     in property <string> testo;
     in property <bool> accesa;
     in property <string> detto;
     callback premuta();
-    height: 32px;
+    forward-focus: tasto;
+    accessible-role: radio-button;
+    accessible-label: self.testo;
+    accessible-description: self.detto;
+    accessible-checkable: true;
+    accessible-checked: self.accesa;
+    accessible-action-default => { root.premuta(); }
+    height: max(32px, scritta.preferred-height + 14px);
     width: scritta.preferred-width + 28px;
-    border-radius: 16px;
+    border-radius: self.height / 2;
     border-width: 1px;
     border-color: self.accesa ? #ffffff : tocco.has-hover ? #ffffff8c : Tema.filo-pillola;
     background: self.accesa ? #ffffff : transparent;
@@ -181,20 +279,23 @@ export component Pillola inherits Rectangle {
     scritta := Text {
         text: root.testo;
         color: root.accesa ? #000000 : #ffffff;
-        font-size: 12.5px;
+        font-size: 12.5px * Tema.scala;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
         animate color { duration: 150ms; }
+        accessible-role: none;
     }
     tocco := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.premuta(); }
     }
+    tasto := Tastiera { premuto => { root.premuta(); } }
+    Fuoco { acceso: tasto.has-focus; raggio: root.height / 2; }
     Detto { testo: root.detto; }
 }
 
-/// IL PALLINO della gravita' accanto a un problema: 8 punti, del colore della gravita'.
+/// IL PALLINO della gravita' accanto a un problema: 8 punti, del colore della gravita' (la parola e' accanto).
 export component Pallino inherits Rectangle {
     in property <color> colore;
     width: 8px;
@@ -204,13 +305,14 @@ export component Pallino inherits Rectangle {
 }
 
 /// UN CAMPO DA SCRIVERE il cui valore lo tiene il Rust: cio' che si scrive gli va detto (`scritto`), e cio' che
-/// cambia lui (una voce pronta) torna qui. `lungo`: su piu' righe.
+/// cambia lui (una voce pronta) torna qui. `lungo`: su piu' righe. `nome`: come si chiama per il Narratore.
 export component CampoGuidato inherits Rectangle {
     in property <string> valore;
     in property <string> segnaposto;
+    in property <string> nome;
     in property <bool> lungo;
     callback scritto(string);
-    height: self.lungo ? 84px : 36px;
+    height: self.lungo ? 84px * max(1, Tema.scala) : max(36px, campo.preferred-height + 16px);
     border-width: 1px;
     border-color: campo.has-focus ? #ffffff : Tema.filo-pillola;
     border-radius: 12px;
@@ -226,13 +328,15 @@ export component CampoGuidato inherits Rectangle {
         width: parent.width - 26px;
         height: root.lungo ? parent.height - 20px : parent.height;
         color: #ffffff;
-        font-size: 13px;
+        font-size: 13px * Tema.scala;
         font-weight: 600;
         single-line: !root.lungo;
         wrap: root.lungo ? word-wrap : no-wrap;
         vertical-alignment: root.lungo ? top : center;
         selection-background-color: #ffffff40;
         selection-foreground-color: #ffffff;
+        accessible-label: root.nome;
+        accessible-placeholder-text: root.segnaposto;
         edited => { root.scritto(self.text); }
     }
     if campo.text == "" && root.segnaposto != "": Text {
@@ -242,16 +346,28 @@ export component CampoGuidato inherits Rectangle {
         height: root.lungo ? self.preferred-height : parent.height;
         text: root.segnaposto;
         color: Tema.testo-spento;
-        font-size: 13px;
+        font-size: 13px * Tema.scala;
         vertical-alignment: root.lungo ? top : center;
+        accessible-role: none;
     }
 }
 
-/// LA LEVA: 40 per 22, la traccia rossa e il pomello bianco quando e' accesa.
+/// LA LEVA: 40 per 22, la traccia rossa e il pomello bianco quando e' accesa. `nome`: cio' che accende (il titolo
+/// della riga accanto), per il Narratore.
 export component Leva inherits Rectangle {
     in property <bool> accesa;
     in property <bool> spenta;      // non si puo' toccare
+    in property <string> nome;
     callback cambiata(bool);
+    out property <bool> ha-fuoco: tasto.has-focus;
+    public function prendi-fuoco() { tasto.focus(); }
+    forward-focus: tasto;
+    accessible-role: switch;
+    accessible-label: self.nome;
+    accessible-checkable: true;
+    accessible-checked: self.accesa;
+    accessible-enabled: !self.spenta;
+    accessible-action-default => { if !root.spenta { root.cambiata(!root.accesa); } }
     width: 40px;
     height: 22px;
     border-radius: 11px;
@@ -274,16 +390,25 @@ export component Leva inherits Rectangle {
         mouse-cursor: root.spenta ? default : pointer;
         clicked => { root.cambiata(!root.accesa); }
     }
+    tasto := Tastiera {
+        enabled: !root.spenta;
+        premuto => { root.cambiata(!root.accesa); }
+    }
+    Fuoco { acceso: tasto.has-focus; raggio: 11px; }
 }
 
-/// LA SCELTA A SEGMENTI: quella scelta e' bianca con la scritta nera. `stile` 2 = piccola (alta 24).
+/// LA SCELTA A SEGMENTI: quella scelta e' bianca con la scritta nera. `stile` 2 = piccola (alta 24). Per il
+/// Narratore e' un gruppo di alternative (`nome`), e ogni segmento una scelta; Tab passa da un segmento all'altro.
 export component Segmenti inherits Rectangle {
     in property <[string]> voci;
     in property <int> scelta;
     in property <int> stile;
     in property <bool> spento;
+    in property <string> nome;
     callback scelta-cambiata(int);
-    height: (self.stile == 2 ? 24px : 28px) + 2px;
+    accessible-role: radio-group;
+    accessible-label: self.nome;
+    height: max(self.stile == 2 ? 24px : 28px, 11.5px * Tema.scala * 1.25 + 8px) + 2px;
     width: riga.preferred-width + 2px;
     border-width: 1px;
     border-color: self.stile == 0 ? Tema.filo : Tema.filo-pillola;
@@ -296,37 +421,68 @@ export component Segmenti inherits Rectangle {
             property <bool> questa: i == root.scelta;
             width: scritta.preferred-width + (root.stile == 2 ? 24px : 26px);
             background: self.questa ? Tema.bianco : transparent;
+            accessible-role: radio-button;
+            accessible-label: voce;
+            accessible-checkable: true;
+            accessible-checked: self.questa;
+            accessible-enabled: !root.spento;
+            accessible-item-index: i;
+            accessible-action-default => { if !root.spento && !self.questa { root.scelta-cambiata(i); } }
             scritta := Text {
                 text: voce;
                 color: parent.questa ? #000000 : Tema.testo-fioco;
-                font-size: 11.5px;
+                font-size: 11.5px * Tema.scala;
                 font-weight: 700;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                accessible-role: none;
             }
             TouchArea {
                 enabled: !root.spento;
                 mouse-cursor: parent.questa ? default : pointer;
                 clicked => { if !parent.questa { root.scelta-cambiata(i); } }
             }
+            tasto := Tastiera {
+                enabled: !root.spento;
+                premuto => { if !parent.questa { root.scelta-cambiata(i); } }
+            }
+            Fuoco { acceso: tasto.has-focus; dentro: true; raggio: 4px; colore: parent.questa ? Tema.nero : Tema.azzurro; }
         }
     }
 }
 
-/// LA TENDINA: il bottone alto 38 e, sotto, il menu con la scelta in grassetto e il «✓».
+/// LA TENDINA: il bottone alto 38 e, sotto, il menu con la scelta in grassetto e il «✓». Con la tastiera: Invio,
+/// Spazio o le frecce la aprono; nel menu le frecce scelgono la voce, Invio la prende, Esc chiude senza cambiare.
 export component Tendina inherits Rectangle {
     in property <[string]> opzioni;
     in property <int> scelta;
     in property <bool> spenta;
     in property <length> alta: 38px;
+    in property <string> nome;
     callback scelta-cambiata(int);
     // aperta finche' il menu e' aperto davvero: si chiude anche con un clic fuori o con Esc, non solo con una voce
     property <bool> aperta: menu.is-open;
-    property <length> riga-alta: 34px;
+    property <length> riga-alta: max(34px, 14.5px * Tema.scala * 1.25 + 12px);
+    // la voce su cui stanno le frecce nel menu aperto (si prende con Invio); `da-tastiera`: si vede il bordo azzurro
+    property <int> evidenziata;
+    property <bool> da-tastiera;
+    function apri(tastiera: bool) {
+        if !root.spenta {
+            root.evidenziata = max(0, root.scelta);
+            root.da-tastiera = tastiera;
+            menu.show();
+        }
+    }
+    forward-focus: tasto;
     accessible-role: combobox;
+    accessible-label: self.nome;
+    accessible-value: self.scelta >= 0 && self.scelta < self.opzioni.length ? self.opzioni[self.scelta] : "";
+    accessible-enabled: !self.spenta;
     accessible-expandable: true;
     accessible-expanded: self.aperta;
-    height: self.alta;
+    accessible-action-default => { root.apri(true); }
+    accessible-action-expand => { root.apri(true); }
+    height: max(self.alta, 14px * Tema.scala * 1.25 + 14px);
     min-width: 60px;
     border-width: 1px;
     border-color: tocco.has-hover || self.aperta ? #ffffff66 : Tema.filo-pillola;
@@ -341,11 +497,12 @@ export component Tendina inherits Rectangle {
         Text {
             text: root.scelta >= 0 && root.scelta < root.opzioni.length ? root.opzioni[root.scelta] : "";
             color: #ffffff;
-            font-size: 14px;
+            font-size: 14px * Tema.scala;
             font-weight: 600;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
+            accessible-role: none;
         }
         VerticalLayout {
             alignment: center;
@@ -365,54 +522,113 @@ export component Tendina inherits Rectangle {
     }
     tocco := TouchArea {
         enabled: !root.spenta;
-        clicked => { menu.show(); }
+        clicked => { root.apri(false); }
     }
+    tasto := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled: !root.spenta;
+        key-pressed(t) => {
+            if t.text == Key.Return || t.text == Key.Space || t.text == Key.DownArrow || t.text == Key.UpArrow || t.text == Key.F4 {
+                root.apri(true);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Fuoco { acceso: tasto.has-focus; dentro: true; raggio: 11px; }
     menu := PopupWindow {
-        property <length> alto: min(360px, root.opzioni.length * root.riga-alta + 18px);
+        property <length> alto: min(360px * max(1, Tema.scala), root.opzioni.length * root.riga-alta + 18px);
         x: 0px;
         y: root.height + 4px;
         width: max(root.width, 200px);
         height: self.alto;
         close-policy: close-on-click-outside;
-        Rectangle {
-            background: #1e1e20;
-            border-width: 1px;
-            border-color: #ffffff24;
-            border-radius: 14px;
-            drop-shadow-blur: 50px;
-            drop-shadow-offset-y: 18px;
-            drop-shadow-color: #000000b3;
-            clip: true;
-            Flickable {
-                x: 9px;
-                y: 9px;
-                width: parent.width - 18px;
-                height: parent.height - 18px;
-                content-height: root.opzioni.length * root.riga-alta;
-                VerticalLayout {
-                    for opzione[i] in root.opzioni: Rectangle {
-                        height: root.riga-alta;
-                        border-radius: 8px;
-                        background: voce.has-hover ? Tema.velo-08 : transparent;
-                        HorizontalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            spacing: 14px;
-                            Text {
-                                text: opzione;
-                                color: #ffffff;
-                                font-size: 14.5px;
-                                font-weight: i == root.scelta ? 700 : 500;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
-                            }
-                            if i == root.scelta: Text { text: "✓"; color: #ffffffcc; font-size: 14.5px; font-weight: 700; vertical-alignment: center; }
-                        }
-                        voce := TouchArea {
-                            clicked => {
+        forward-focus: voci-tasti;
+        voci-tasti := FocusScope {
+            accessible-role: list;
+            accessible-label: root.nome;
+            accessible-item-count: root.opzioni.length;
+            accessible-delegate-focus: root.evidenziata;
+            // la voce evidenziata resta in vista quando le frecce la portano fuori
+            function mostra() {
+                if root.evidenziata * root.riga-alta + scorre.content-y < 0 {
+                    scorre.content-y = -root.evidenziata * root.riga-alta;
+                }
+                if (root.evidenziata + 1) * root.riga-alta + scorre.content-y > scorre.height {
+                    scorre.content-y = scorre.height - (root.evidenziata + 1) * root.riga-alta;
+                }
+            }
+            key-pressed(t) => {
+                if t.text == Key.DownArrow || t.text == Key.UpArrow || t.text == Key.Home || t.text == Key.End {
+                    root.da-tastiera = true;
+                    root.evidenziata = t.text == Key.Home ? 0 : t.text == Key.End ? root.opzioni.length - 1
+                        : t.text == Key.DownArrow ? min(root.opzioni.length - 1, root.evidenziata + 1) : max(0, root.evidenziata - 1);
+                    self.mostra();
+                    return accept;
+                }
+                if t.text == Key.Return || t.text == Key.Space {
+                    menu.close();
+                    if root.evidenziata >= 0 && root.evidenziata != root.scelta { root.scelta-cambiata(root.evidenziata); }
+                    return accept;
+                }
+                if t.text == Key.Escape || t.text == Key.Tab || t.text == Key.Backtab {
+                    menu.close();
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                background: #1e1e20;
+                border-width: 1px;
+                border-color: #ffffff24;
+                border-radius: 14px;
+                drop-shadow-blur: 50px;
+                drop-shadow-offset-y: 18px;
+                drop-shadow-color: #000000b3;
+                clip: true;
+                scorre := Flickable {
+                    x: 9px;
+                    y: 9px;
+                    width: parent.width - 18px;
+                    height: parent.height - 18px;
+                    content-height: root.opzioni.length * root.riga-alta;
+                    VerticalLayout {
+                        for opzione[i] in root.opzioni: Rectangle {
+                            height: root.riga-alta;
+                            border-radius: 8px;
+                            background: voce.has-hover ? Tema.velo-08 : transparent;
+                            accessible-role: list-item;
+                            accessible-label: opzione;
+                            accessible-item-index: i;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: i == root.scelta;
+                            accessible-action-default => {
                                 menu.close();
                                 if i != root.scelta { root.scelta-cambiata(i); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 14px;
+                                Text {
+                                    text: opzione;
+                                    color: #ffffff;
+                                    font-size: 14.5px * Tema.scala;
+                                    font-weight: i == root.scelta ? 700 : 500;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                    accessible-role: none;
+                                }
+                                if i == root.scelta: Text { text: "✓"; color: #ffffffcc; font-size: 14.5px * Tema.scala; font-weight: 700; vertical-alignment: center; accessible-role: none; }
+                            }
+                            Fuoco { acceso: root.da-tastiera && i == root.evidenziata; dentro: true; raggio: 8px; }
+                            voce := TouchArea {
+                                clicked => {
+                                    menu.close();
+                                    if i != root.scelta { root.scelta-cambiata(i); }
+                                }
                             }
                         }
                     }
@@ -425,7 +641,7 @@ export component Tendina inherits Rectangle {
 /// L'ETICHETTA sopra un campo o in testa a una colonna: piccola, maiuscola, spenta.
 export component Etichetta inherits Text {
     color: Tema.testo-spento;
-    font-size: 10px;
+    font-size: 11px * Tema.scala;
     font-weight: 600;
     letter-spacing: 0.6px;
 }
@@ -433,22 +649,25 @@ export component Etichetta inherits Text {
 /// L'ETICHETTA DI SEZIONE: rossa, maiuscola (`.uk-section` dei tokens).
 export component Sezione inherits Text {
     color: Tema.rosso;
-    font-size: 10.5px;
+    font-size: 11px * Tema.scala;
     font-weight: 700;
     letter-spacing: 0.84px;
 }
 
-/// UN CAMPO DA SCRIVERE: alto 34, filo bianco, carattere fisso. `inviato` con Invio.
+/// UN CAMPO DA SCRIVERE: alto 34, filo bianco, carattere fisso. `inviato` con Invio. `nome`: come si chiama per il
+/// Narratore (il titolo della riga o del dialogo).
 export component CampoScritto inherits Rectangle {
     in-out property <string> testo;
     in property <string> segnaposto;
+    in property <string> nome;
     in property <bool> numero;
     in property <length> alto: 34px;
     in property <bool> mono: true;
     callback inviato(string);
     callback cambiato(string);
+    out property <bool> ha-fuoco: campo.has-focus;
     public function prendi-tastiera() { campo.focus(); }
-    height: self.alto;
+    height: max(self.alto, campo.preferred-height + 14px);
     border-width: 1px;
     border-color: campo.has-focus ? Tema.filo : #ffffffa6;
     border-radius: Tema.raggio-p;
@@ -460,13 +679,15 @@ export component CampoScritto inherits Rectangle {
             text <=> root.testo;
             color: #ffffff;
             font-family: root.mono ? Tema.mono : Tema.carattere;
-            font-size: 12.5px;
+            font-size: 12.5px * Tema.scala;
             font-weight: 600;
             vertical-alignment: center;
             single-line: true;
             input-type: root.numero ? decimal : text;
             selection-background-color: #ffffff40;
             selection-foreground-color: #ffffff;
+            accessible-label: root.nome;
+            accessible-placeholder-text: root.segnaposto;
             accepted => { root.inviato(self.text); }
             edited => { root.cambiato(self.text); }
         }
@@ -476,21 +697,22 @@ export component CampoScritto inherits Rectangle {
         text: root.segnaposto;
         color: Tema.testo-spento;
         font-family: root.mono ? Tema.mono : Tema.carattere;
-        font-size: 12.5px;
+        font-size: 12.5px * Tema.scala;
         vertical-alignment: center;
+        accessible-role: none;
     }
 }
 
 /// IL SEGNO «NUOVO»: verde, scritta nera (il risultato e' nuovo rispetto al controllo di prima).
 export component SegnoNuovo inherits Rectangle {
     width: scritta.preferred-width + 10px;
-    height: 14px;
+    height: max(14px, scritta.preferred-height + 2px);
     border-radius: 4px;
     background: #32d74b;
     scritta := Text {
         text: @tr("NUOVO");
         color: #000000;
-        font-size: 8.5px;
+        font-size: 11px * Tema.scala;
         font-weight: 800;
         letter-spacing: 0.68px;
         vertical-alignment: center;
@@ -503,14 +725,18 @@ export component Pastiglia inherits Rectangle {
     in property <string> testo;
     in property <color> colore;
     width: scritta.preferred-width + 12px;
-    height: 18px;
+    height: max(18px, scritta.preferred-height + 4px);
     border-radius: 4px;
     border-width: 1px;
     border-color: self.colore;
+    // per il Narratore e' una scritta sola; dentro una riga che la dice gia' nel suo nome si spegne con `accessible-role: none`
+    accessible-role: text;
+    accessible-label: root.testo;
     scritta := Text {
         text: root.testo;
+        accessible-role: none;
         color: root.colore;
-        font-size: 9px;
+        font-size: 11px * Tema.scala;
         font-weight: 800;
         letter-spacing: 0.6px;
         vertical-alignment: center;
@@ -561,8 +787,8 @@ export component Anello inherits Rectangle {
     VerticalLayout {
         alignment: center;
         spacing: 1px;
-        Text { text: root.valore; color: Tema.bianco; font-size: root.misura >= 100px ? 26px : 21px; font-weight: 800; horizontal-alignment: center; }
-        if root.unita != "": Text { text: root.unita; color: Tema.grigio-a1; font-size: 10px; font-weight: 700; letter-spacing: 0.66px; horizontal-alignment: center; }
+        Text { text: root.valore; color: Tema.bianco; font-size: (root.misura >= 100px ? 26px : 21px) * Tema.scala; font-weight: 800; horizontal-alignment: center; }
+        if root.unita != "": Text { text: root.unita; color: Tema.grigio-a1; font-size: 11px * Tema.scala; font-weight: 700; letter-spacing: 0.66px; horizontal-alignment: center; }
     }
 }
 
@@ -571,6 +797,8 @@ export component Avanzamento inherits Rectangle {
     in property <float> quota;
     in property <color> colore: Tema.azzurro;
     property <int> passo;
+    accessible-role: progress-indicator;
+    accessible-label: @tr("Lavoro in corso");
     height: 4px;
     border-radius: self.height / 2;
     background: #ffffff14;
@@ -590,8 +818,8 @@ export component Avanzamento inherits Rectangle {
 
 /// LA DOMANDA prima di un comando: titolo, spiegazione, ANNULLA e il bottone rosso che fa.
 /// `tasti` contiene il velo e la scatola: ha la tastiera appena la domanda compare e la tiene qualunque clic si
-/// faccia (i clic vanno prima al velo e ai bottoni), quindi Esc annulla e Invio fa sempre; Tab non la porta
-/// fuori, sui campi dietro il velo.
+/// faccia (i clic vanno prima al velo e ai bottoni), quindi Esc annulla e Invio fa sempre; Tab passa da ANNULLA al
+/// bottone che fa e torna, senza uscire sui campi dietro il velo (con un bottone che ha la tastiera, Invio preme lui).
 export component Conferma inherits Rectangle {
     in property <string> titolo;
     in property <string> testo;
@@ -611,6 +839,7 @@ export component Conferma inherits Rectangle {
                 return accept;
             }
             if tasto.text == Key.Tab || tasto.text == Key.Backtab {
+                if no.ha-fuoco { bottone-si.prendi-fuoco(); } else { no.prendi-fuoco(); }
                 return accept;
             }
             return reject;
@@ -623,6 +852,10 @@ export component Conferma inherits Rectangle {
             border-width: 1px;
             border-color: Tema.filo-scatola;
             border-radius: Tema.raggio-g;
+            // per il Narratore: la domanda, letta appena compare (ha la tastiera chi sta qui dentro)
+            accessible-role: groupbox;
+            accessible-label: root.titolo;
+            accessible-description: root.testo;
             TouchArea { }
             dentro := VerticalLayout {
                 padding-top: 20px;
@@ -630,14 +863,14 @@ export component Conferma inherits Rectangle {
                 padding-left: 22px;
                 padding-right: 22px;
                 spacing: 10px;
-                Text { text: root.titolo; color: Tema.bianco; font-size: 15px; font-weight: 800; wrap: word-wrap; }
-                Text { text: root.testo; color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap; }
+                Text { text: root.titolo; color: Tema.bianco; font-size: 15px * Tema.scala; font-weight: 800; wrap: word-wrap; }
+                Text { text: root.testo; color: Tema.grigio-c7; font-size: 13px * Tema.scala; wrap: word-wrap; }
                 Rectangle { height: 6px; }
                 HorizontalLayout {
                     alignment: end;
                     spacing: 10px;
-                    Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { root.annullato(); } }
-                    Bottone { testo: root.si; premuto => { root.fatto(); } }
+                    no := Bottone { testo: @tr("ANNULLA"); secondario: true; premuto => { root.annullato(); } }
+                    bottone-si := Bottone { testo: root.si; premuto => { root.fatto(); } }
                 }
             }
         }
@@ -656,13 +889,13 @@ export component Guasto inherits Rectangle {
     dentro := VerticalLayout {
         padding: 18px;
         spacing: 8px;
-        Text { text: root.frase; color: Tema.bianco; font-size: 15px; font-weight: 800; wrap: word-wrap; }
-        if root.fare != "": Text { text: root.fare; color: Tema.grigio-c7; font-size: 13px; wrap: word-wrap; }
+        Text { text: root.frase; color: Tema.bianco; font-size: 15px * Tema.scala; font-weight: 800; wrap: word-wrap; }
+        if root.fare != "": Text { text: root.fare; color: Tema.grigio-c7; font-size: 13px * Tema.scala; wrap: word-wrap; }
         if root.dettaglio != "": Text {
             text: @tr("Dettaglio: {}", root.dettaglio);
             color: Tema.testo-fioco;
             font-family: Tema.mono;
-            font-size: 11.5px;
+            font-size: 11.5px * Tema.scala;
             wrap: word-wrap;
         }
     }
@@ -680,8 +913,8 @@ export component Scheda inherits Rectangle {
         padding-left: 17px;
         padding-right: 17px;
         Rectangle {
-            height: 29px;
-            Sezione { y: 12px; x: 0px; text: root.etichetta; }
+            height: max(29px, sezione.preferred-height + 16px);
+            sezione := Sezione { y: 12px; x: 0px; text: root.etichetta; }
         }
         @children
     }
@@ -703,14 +936,14 @@ export component Riga inherits Rectangle {
             horizontal-stretch: root.valore != "" ? 0 : 1;
             alignment: center;
             spacing: 2px;
-            if root.titolo != "": Text { text: root.titolo; color: Tema.testo; font-size: 13.5px; font-weight: 700; wrap: word-wrap; }
-            if root.spiega != "": Text { text: root.spiega; color: root.colore-spiega; font-size: 12px; font-weight: 500; wrap: word-wrap; }
+            if root.titolo != "": Text { text: root.titolo; color: Tema.testo; font-size: 13.5px * Tema.scala; font-weight: 700; wrap: word-wrap; }
+            if root.spiega != "": Text { text: root.spiega; color: root.colore-spiega; font-size: 12px * Tema.scala; font-weight: 500; wrap: word-wrap; }
         }
         if root.valore != "": Text {
             text: root.valore;
             color: Tema.testo-fioco;
             font-family: Tema.mono;
-            font-size: 12px;
+            font-size: 12px * Tema.scala;
             font-weight: 600;
             horizontal-alignment: right;
             vertical-alignment: center;
@@ -728,8 +961,9 @@ export component Riga inherits Rectangle {
 export component CampoTesto inherits Rectangle {
     in-out property <string> testo;
     in property <string> segnaposto;
+    in property <string> nome;
     in property <length> alto: 64px;
-    height: self.alto;
+    height: self.alto * max(1, Tema.scala);
     border-width: 1px;
     border-color: campo.has-focus ? Tema.filo : #ffffffa6;
     border-radius: Tema.raggio-p;
@@ -742,12 +976,14 @@ export component CampoTesto inherits Rectangle {
         height: parent.height - 16px;
         text <=> root.testo;
         color: #ffffff;
-        font-size: 12.5px;
+        font-size: 12.5px * Tema.scala;
         font-weight: 600;
         single-line: false;
         wrap: word-wrap;
         selection-background-color: #ffffff40;
         selection-foreground-color: #ffffff;
+        accessible-label: root.nome;
+        accessible-placeholder-text: root.segnaposto;
     }
     if campo.text == "" && root.segnaposto != "": Text {
         x: 10px;
@@ -755,19 +991,22 @@ export component CampoTesto inherits Rectangle {
         width: parent.width - 20px;
         text: root.segnaposto;
         color: Tema.testo-spento;
-        font-size: 12.5px;
+        font-size: 12.5px * Tema.scala;
         wrap: word-wrap;
+        accessible-role: none;
     }
 }
 
 /// IL TESTO LUNGO da leggere e copiare (il prompt per Claude): scorre in su e in giu', si seleziona col
-/// mouse (Ctrl+C copia la selezione), non si scrive. `copia()` mette tutto il testo negli appunti.
+/// mouse (Ctrl+C copia la selezione), non si scrive. `copia()` mette tutto il testo negli appunti. Con Tab ci si
+/// ferma (il filo diventa bianco) e il Narratore lo legge; `nome` e' come si chiama.
 export component TestoLungo inherits Rectangle {
     in property <string> testo;
     in property <string> vuoto;                 // cosa dire finche' il testo non c'e'
     in property <string> mostra;                // se c'e': come si vede il testo (copia() copia sempre `testo`)
+    in property <string> nome;
     border-width: 1px;
-    border-color: Tema.filo-scatola;
+    border-color: campo.has-focus ? Tema.filo : Tema.filo-scatola;
     border-radius: Tema.raggio;
     background: Tema.velo-04;
     clip: true;
@@ -779,12 +1018,15 @@ export component TestoLungo inherits Rectangle {
         vero.text = "";
     }
     // il testo vero, da copiare (quello che si vede puo' avere dei segni al posto di quelli che il carattere non
-    // ha): ci sta solo mentre copia, se no la sua riga lunghissima allargherebbe il riquadro
+    // ha): ci sta solo mentre copia, se no la sua riga lunghissima allargherebbe il riquadro. Spento: Tab non ci
+    // si ferma (e' largo 0) e il Narratore non lo vede; copiare funziona lo stesso.
     vero := TextInput {
         width: 0px;
         height: 0px;
         read-only: true;
+        enabled: false;
         opacity: 0;
+        accessible-role: none;
     }
     scorre := Flickable {
         x: 1px;
@@ -804,9 +1046,11 @@ export component TestoLungo inherits Rectangle {
             wrap: word-wrap;
             color: Tema.grigio-c7;
             font-family: Tema.mono;
-            font-size: 12px;
+            font-size: 12px * Tema.scala;
             selection-background-color: #ffffff40;
             selection-foreground-color: #ffffff;
+            accessible-label: root.nome;
+            accessible-placeholder-text: root.testo == "" ? root.vuoto : "";
         }
     }
     if root.testo == "": Text {
@@ -815,13 +1059,13 @@ export component TestoLungo inherits Rectangle {
         width: parent.width - 32px;
         text: root.vuoto;
         color: Tema.testo-spento;
-        font-size: 12.5px;
+        font-size: 12.5px * Tema.scala;
         wrap: word-wrap;
     }
 }
 
 /// GLI APPUNTI: `copia(testo)` mette un testo negli appunti (lo fa un campo invisibile, con le funzioni di
-/// Slint: niente librerie in piu').
+/// Slint: niente librerie in piu'). Il campo e' spento: Tab non ci si ferma e il Narratore non lo vede.
 export component Appunti inherits Rectangle {
     width: 0px;
     height: 0px;
@@ -835,12 +1079,15 @@ export component Appunti inherits Rectangle {
         width: 0px;
         height: 0px;
         read-only: true;
+        enabled: false;
         opacity: 0;
+        accessible-role: none;
     }
 }
 
 /// IL BOTTONE CON UN MENU (i report: PDF, TXT, HTML, la cartella): col solo filo, «▾»; un clic apre le
-/// voci sotto. `a-destra` allinea il menu al bordo destro del bottone.
+/// voci sotto. `a-destra` allinea il menu al bordo destro del bottone. Con la tastiera: Invio, Spazio o la freccia
+/// giu' lo aprono; nel menu le frecce scelgono, Invio apre la voce, Esc chiude.
 export component MenuBottone inherits Rectangle {
     in property <string> testo;
     in property <[string]> voci;
@@ -848,8 +1095,26 @@ export component MenuBottone inherits Rectangle {
     in property <bool> a-destra;
     in property <string> detto;
     callback scelta(int);
-    property <length> riga-alta: 34px;
-    height: 34px;
+    property <length> riga-alta: max(34px, 13.5px * Tema.scala * 1.25 + 12px);
+    property <int> evidenziata;
+    property <bool> da-tastiera;
+    function apri(tastiera: bool) {
+        if !root.spento {
+            root.evidenziata = 0;
+            root.da-tastiera = tastiera;
+            menu.show();
+        }
+    }
+    forward-focus: tasto;
+    accessible-role: button;
+    accessible-label: self.testo;
+    accessible-description: self.detto;
+    accessible-enabled: !self.spento;
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
+    accessible-action-default => { root.apri(true); }
+    accessible-action-expand => { root.apri(true); }
+    height: max(34px, 11px * Tema.scala * 1.25 + 16px);
     width: riga.preferred-width + 32px;
     border-radius: Tema.raggio-p;
     border-width: 1px;
@@ -862,10 +1127,11 @@ export component MenuBottone inherits Rectangle {
         Text {
             text: root.testo;
             color: Tema.testo-fioco;
-            font-size: 11px;
+            font-size: 11px * Tema.scala;
             font-weight: 700;
             letter-spacing: 0.66px;
             vertical-alignment: center;
+            accessible-role: none;
         }
         VerticalLayout {
             alignment: center;
@@ -886,46 +1152,93 @@ export component MenuBottone inherits Rectangle {
     tocco := TouchArea {
         enabled: !root.spento;
         mouse-cursor: root.spento ? not-allowed : pointer;
-        clicked => { menu.show(); }
+        clicked => { root.apri(false); }
     }
+    tasto := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled: !root.spento;
+        key-pressed(t) => {
+            if !t.repeat && (t.text == Key.Return || t.text == Key.Space || t.text == Key.DownArrow) {
+                root.apri(true);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Fuoco { acceso: tasto.has-focus; raggio: Tema.raggio-p; }
     Detto { testo: root.detto; }
     menu := PopupWindow {
-        property <length> largo: max(root.width, 230px);
+        property <length> largo: max(root.width, 230px * max(1, Tema.scala));
         x: root.a-destra ? root.width - self.largo : 0px;
         y: root.height + 4px;
         width: self.largo;
         height: root.voci.length * root.riga-alta + 18px;
         close-policy: close-on-click-outside;
-        Rectangle {
-            background: #1e1e20;
-            border-width: 1px;
-            border-color: #ffffff24;
-            border-radius: 14px;
-            drop-shadow-blur: 50px;
-            drop-shadow-offset-y: 18px;
-            drop-shadow-color: #000000b3;
-            clip: true;
-            VerticalLayout {
-                padding: 9px;
-                for voce[i] in root.voci: Rectangle {
-                    height: root.riga-alta;
-                    border-radius: 8px;
-                    background: sopra.has-hover ? Tema.velo-08 : transparent;
-                    Text {
-                        x: 14px;
-                        width: parent.width - 28px;
-                        text: voce;
-                        color: #ffffff;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    sopra := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
+        forward-focus: voci-tasti;
+        voci-tasti := FocusScope {
+            accessible-role: list;
+            accessible-label: root.testo;
+            accessible-item-count: root.voci.length;
+            accessible-delegate-focus: root.evidenziata;
+            key-pressed(t) => {
+                if t.text == Key.DownArrow || t.text == Key.UpArrow || t.text == Key.Home || t.text == Key.End {
+                    root.da-tastiera = true;
+                    root.evidenziata = t.text == Key.Home ? 0 : t.text == Key.End ? root.voci.length - 1
+                        : t.text == Key.DownArrow ? min(root.voci.length - 1, root.evidenziata + 1) : max(0, root.evidenziata - 1);
+                    return accept;
+                }
+                if !t.repeat && (t.text == Key.Return || t.text == Key.Space) {
+                    menu.close();
+                    root.scelta(root.evidenziata);
+                    return accept;
+                }
+                if t.text == Key.Escape || t.text == Key.Tab || t.text == Key.Backtab {
+                    menu.close();
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                background: #1e1e20;
+                border-width: 1px;
+                border-color: #ffffff24;
+                border-radius: 14px;
+                drop-shadow-blur: 50px;
+                drop-shadow-offset-y: 18px;
+                drop-shadow-color: #000000b3;
+                clip: true;
+                VerticalLayout {
+                    padding: 9px;
+                    for voce[i] in root.voci: Rectangle {
+                        height: root.riga-alta;
+                        border-radius: 8px;
+                        background: sopra.has-hover ? Tema.velo-08 : transparent;
+                        accessible-role: list-item;
+                        accessible-label: voce;
+                        accessible-item-index: i;
+                        accessible-action-default => {
                             menu.close();
                             root.scelta(i);
+                        }
+                        Text {
+                            x: 14px;
+                            width: parent.width - 28px;
+                            text: voce;
+                            color: #ffffff;
+                            font-size: 13.5px * Tema.scala;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                        Fuoco { acceso: root.da-tastiera && i == root.evidenziata; dentro: true; raggio: 8px; }
+                        sopra := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                menu.close();
+                                root.scelta(i);
+                            }
                         }
                     }
                 }

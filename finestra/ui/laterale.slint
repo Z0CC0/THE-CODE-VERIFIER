@@ -3,15 +3,20 @@
 // colori della barra di THE QUANT (`desktop/ui/laterale.slint`).
 import { Tema } from "tema.slint";
 import { Stato, StatoVerifica, StatoControlla, StatoPrompt } from "stato.slint";
-import { Detto } from "comuni.slint";
+import { Detto, Fuoco, Tastiera } from "comuni.slint";
 import { IconaVerifica, IconaRisultati, IconaPrompt, IconaImpostazioni } from "icone.slint";
 
 component TastoTesta inherits Rectangle {
     in property <bool> attivo;
+    in property <string> nome;
     in property <string> detto;
     callback premuto();
     Detto { testo: root.detto; }
     out property <color> colore: tocco.has-hover || self.attivo ? Tema.bianco : Tema.testo-spento;
+    accessible-role: button;
+    accessible-label: self.nome;
+    accessible-description: self.detto;
+    accessible-action-default => { root.premuto(); }
     width: 28px;
     height: 24px;
     border-radius: Tema.raggio-p;
@@ -20,19 +25,33 @@ component TastoTesta inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.premuto(); }
     }
+    tasto := Tastiera { premuto => { root.premuto(); } }
+    Fuoco { acceso: tasto.has-focus; raggio: Tema.raggio-p; }
     @children
 }
 
+/// UNA VOCE DEL MENU: per il Narratore e' una scheda (la sezione aperta e' quella selezionata), con il numero o il
+/// segno che ha a destra.
 component VoceMenu inherits Rectangle {
     in property <string> id;
     in property <string> anche;           // un'altra vista che sta dentro questa (le correzioni in Controlla)
     in property <string> nome;
     in property <string> detto;
     in property <string> segno;           // a destra, in carattere fisso
+    in property <string> segno-detto;     // il segno a parole, per il Narratore («230 problemi», «pronto»)
+    in property <int> indice;
     in property <color> colore-segno: Tema.testo-fioco;
     out property <bool> attiva: Stato.vista == self.id || (self.anche != "" && Stato.vista == self.anche);
     out property <color> colore-glifo: self.attiva || tocco.has-hover ? Tema.bianco : Tema.testo-fioco;
-    height: 44px;
+    accessible-role: tab;
+    accessible-label: self.nome;
+    accessible-value: self.segno-detto;
+    accessible-description: self.detto;
+    accessible-item-index: self.indice;
+    accessible-item-selectable: true;
+    accessible-item-selected: self.attiva;
+    accessible-action-default => { Stato.vai(root.id); }
+    height: max(44px, 13px * Tema.scala * 1.25 + 26px);
     border-width: 1px;
     border-radius: Tema.raggio-m;
     border-color: self.attiva || tocco.has-hover ? Tema.filo : Tema.filo-fioco;
@@ -47,15 +66,19 @@ component VoceMenu inherits Rectangle {
         padding-right: 12px;
         spacing: 11px;
         Rectangle { width: 22px; @children }
-        Text { horizontal-stretch: 1; text: root.nome; color: Tema.testo; font-size: 13px; font-weight: 700; letter-spacing: 0.39px; vertical-alignment: center; overflow: elide; }
-        if root.segno != "": Text { text: root.segno; color: root.colore-segno; font-family: Tema.mono; font-weight: 700; font-size: 11px; vertical-alignment: center; }
+        Text { horizontal-stretch: 1; text: root.nome; color: Tema.testo; font-size: 13px * Tema.scala; font-weight: 700; letter-spacing: 0.39px; vertical-alignment: center; overflow: elide; accessible-role: none; }
+        if root.segno != "": Text { text: root.segno; color: root.colore-segno; font-family: Tema.mono; font-weight: 700; font-size: 11px * Tema.scala; vertical-alignment: center; accessible-role: none; }
     }
+    tasto := Tastiera { premuto => { Stato.vai(root.id); } }
+    Fuoco { acceso: tasto.has-focus; raggio: Tema.raggio-m; }
     Detto { testo: root.detto; }
 }
 
 export component Laterale inherits Rectangle {
     property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
-    width: 266px;      // 240 di contenuto, piu' margine interno e filo
+    // 240 di contenuto, piu' margine interno e filo; col testo di Windows piu' grande cresce fino a una volta e mezza
+    // (a 225% le voci stanno ancora intere, e alla vista resta posto)
+    width: 266px * max(1, min(Tema.scala, 1.5));
     border-width: 1px;
     border-color: Tema.filo;
     border-radius: Tema.raggio-g;
@@ -66,6 +89,7 @@ export component Laterale inherits Rectangle {
         spacing: 0px;
 
         // IN TESTA: il nome e l'ingranaggio
+        // il nome resta della sua misura anche con il testo di Windows piu' grande: e' il marchio
         HorizontalLayout {
             height: 30px;
             padding-left: 2px;
@@ -83,6 +107,7 @@ export component Laterale inherits Rectangle {
                 alignment: center;
                 ingranaggio := TastoTesta {
                     attivo: Stato.vista == "impostazioni";
+                    nome: @tr("Impostazioni");
                     detto: @tr("Impostazioni: la lingua, la vista esperta e i progetti seguiti");
                     premuto => { Stato.vai("impostazioni"); }
                     IconaImpostazioni { colore: ingranaggio.colore; }
@@ -91,70 +116,91 @@ export component Laterale inherits Rectangle {
         }
         Rectangle { height: 10px; }
 
-        // LE TRE VOCI: si controlla, si guardano i problemi, si chiede a Claude
-        VerticalLayout {
-            alignment: start;
-            spacing: 8px;
-            controlla := VoceMenu {
-                id: "controlla";
-                anche: "correzioni";
-                nome: @tr("CONTROLLA");
-                detto: @tr("Controlla un progetto e guarda com'è andata");
-                segno: StatoVerifica.in-corso ? StatoVerifica.tempo : "";
-                colore-segno: Tema.giallo;
-                IconaVerifica { colore: controlla.colore-glifo; lavora: StatoVerifica.in-corso; }
-            }
-            problemi := VoceMenu {
-                id: "problemi";
-                nome: @tr("PROBLEMI");
-                detto: @tr("Tutti i problemi del progetto scelto, spiegati in parole semplici");
-                // i problemi che contano: lo stesso numero della scheda di Controlla, in tutte e due le viste
-                segno: StatoControlla.letto && StatoControlla.stato != "never" && StatoControlla.stato != "unreadable" ? "\{StatoControlla.attivi}" : "";
-                IconaRisultati { colore: problemi.colore-glifo; }
-            }
-            prompt := VoceMenu {
-                id: "prompt";
-                nome: @tr("PROMPT");
-                detto: @tr("Il messaggio da incollare in Claude Code: scegli cosa vuoi e si scrive da solo");
-                segno: StatoPrompt.testo != "" ? "✓" : "";
-                colore-segno: Tema.verde;
-                IconaPrompt { colore: prompt.colore-glifo; }
+        // LE TRE VOCI: si controlla, si guardano i problemi, si chiede a Claude (per il Narratore, tre schede)
+        Rectangle {
+            accessible-role: tab-list;
+            accessible-label: @tr("Sezioni");
+            accessible-item-count: 3;
+            VerticalLayout {
+                alignment: start;
+                spacing: 8px;
+                controlla := VoceMenu {
+                    id: "controlla";
+                    anche: "correzioni";
+                    indice: 0;
+                    nome: @tr("CONTROLLA");
+                    detto: @tr("Controlla un progetto e guarda com'è andata");
+                    segno: StatoVerifica.in-corso ? StatoVerifica.tempo : "";
+                    segno-detto: StatoVerifica.in-corso ? @tr("controllo in corso da {}", StatoVerifica.tempo) : "";
+                    colore-segno: Tema.giallo;
+                    IconaVerifica { colore: controlla.colore-glifo; lavora: StatoVerifica.in-corso; }
+                }
+                problemi := VoceMenu {
+                    id: "problemi";
+                    indice: 1;
+                    nome: @tr("PROBLEMI");
+                    detto: @tr("Tutti i problemi del progetto scelto, spiegati in parole semplici");
+                    // i problemi che contano: lo stesso numero della scheda di Controlla, in tutte e due le viste
+                    segno: StatoControlla.letto && StatoControlla.stato != "never" && StatoControlla.stato != "unreadable" ? "\{StatoControlla.attivi}" : "";
+                    segno-detto: self.segno == "" ? "" : StatoControlla.attivi == 1 ? @tr("1 problema") : @tr("{} problemi", StatoControlla.attivi);
+                    IconaRisultati { colore: problemi.colore-glifo; }
+                }
+                prompt := VoceMenu {
+                    id: "prompt";
+                    indice: 2;
+                    nome: @tr("PROMPT");
+                    detto: @tr("Il messaggio da incollare in Claude Code: scegli cosa vuoi e si scrive da solo");
+                    segno: StatoPrompt.testo != "" ? "✓" : "";
+                    segno-detto: StatoPrompt.testo != "" ? @tr("messaggio pronto") : "";
+                    colore-segno: Tema.verde;
+                    IconaPrompt { colore: prompt.colore-glifo; }
+                }
             }
         }
 
-        // IL PROGETTO SCELTO: le viste di un progetto parlano di lui
+        // IL PROGETTO SCELTO: le viste di un progetto parlano di lui (un clic, o Invio, porta a Controlla)
         Rectangle { height: 18px; }
         if root.con-progetto: Rectangle {
             height: scelto.preferred-height;
             border-width: 1px;
             border-color: Tema.filo-fioco;
             border-radius: Tema.raggio-m;
+            accessible-role: button;
+            accessible-label: @tr("Progetto {}", Stato.progetti[Stato.scelto].nome);
+            accessible-value: voto.text + (Stato.progetti[Stato.scelto].sicurezza >= 0 && !Stato.progetti[Stato.scelto].illeggibile
+                ? ", " + @tr("voto codice {}/100", Stato.progetti[Stato.scelto].difetti) : "");
+            accessible-description: @tr("Un altro progetto: sceglilo in Controlla");
+            accessible-action-default => { Stato.vai("controlla"); }
             scelto := VerticalLayout {
                 padding: 12px;
                 spacing: 6px;
-                Text { text: @tr("PROGETTO"); color: Tema.rosso; font-size: 10.5px; font-weight: 700; letter-spacing: 0.84px; }
-                Text { text: Stato.progetti[Stato.scelto].nome; color: Tema.bianco; font-size: 14px; font-weight: 700; overflow: elide; }
+                Text { text: @tr("PROGETTO"); color: Tema.rosso; font-size: 11px * Tema.scala; font-weight: 700; letter-spacing: 0.84px; accessible-role: none; }
+                Text { text: Stato.progetti[Stato.scelto].nome; color: Tema.bianco; font-size: 14px * Tema.scala; font-weight: 700; overflow: elide; accessible-role: none; }
                 // i due voti su 100, con le parole della scheda e della tabella
-                Text {
+                voto := Text {
                     text: Stato.progetti[Stato.scelto].illeggibile ? @tr("report illeggibile")
                         : Stato.progetti[Stato.scelto].sicurezza < 0 ? @tr("mai controllato")
                         : @tr("voto sicurezza {}/100", Stato.progetti[Stato.scelto].sicurezza);
                     color: Stato.progetti[Stato.scelto].illeggibile ? Tema.giallo : Tema.punteggio(Stato.progetti[Stato.scelto].sicurezza);
-                    font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
+                    font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 700;
                     overflow: elide;
+                    accessible-role: none;
                 }
                 if Stato.progetti[Stato.scelto].sicurezza >= 0 && !Stato.progetti[Stato.scelto].illeggibile: Text {
                     text: @tr("voto codice {}/100", Stato.progetti[Stato.scelto].difetti);
                     color: Tema.punteggio(Stato.progetti[Stato.scelto].difetti);
-                    font-family: Tema.mono; font-size: 11.5px; font-weight: 700;
+                    font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 700;
                     overflow: elide;
+                    accessible-role: none;
                 }
-                Text { text: Stato.progetti[Stato.scelto].verificato; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px; overflow: elide; }
+                Text { text: Stato.progetti[Stato.scelto].verificato; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px * Tema.scala; overflow: elide; accessible-role: none; }
             }
             TouchArea {
                 mouse-cursor: pointer;
                 clicked => { Stato.vai("controlla"); }
             }
+            tasto := Tastiera { premuto => { Stato.vai("controlla"); } }
+            Fuoco { acceso: tasto.has-focus; raggio: Tema.raggio-m; }
             Detto { testo: @tr("Un altro progetto: sceglilo in Controlla"); }
         }
         Rectangle { vertical-stretch: 1; }
@@ -165,13 +211,13 @@ export component Laterale inherits Rectangle {
         if Stato.guasto != "": Text {
             text: Stato.guasto;
             color: Tema.rosso;
-            font-family: Tema.mono; font-size: 11px; font-weight: 600;
+            font-family: Tema.mono; font-size: 11px * Tema.scala; font-weight: 600;
             wrap: word-wrap;
         }
         if Stato.guasto == "": Text {
             text: Stato.versione == "" ? "tcv …" : "tcv " + Stato.versione;
             color: Tema.testo-spento;
-            font-family: Tema.mono; font-size: 11px; font-weight: 600;
+            font-family: Tema.mono; font-size: 11px * Tema.scala; font-weight: 600;
             overflow: elide;
         }
     }

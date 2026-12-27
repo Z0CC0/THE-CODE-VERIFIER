@@ -38,6 +38,9 @@ export global Tema {
     // i caratteri
     out property <string> carattere: "Inter";
     out property <string> mono: "Consolas";
+    // LA GRANDEZZA DEL TESTO: la «Dimensione testo» di Windows (Impostazioni > Accessibilita'), da 1 a 2,25. La
+    // scrive il Rust (src/testo.rs); ogni grandezza di carattere e' moltiplicata per lei, e nessuna e' sotto 11px.
+    in property <float> scala: 1;
     // i tempi: 220 ms con la curva «a foglio», 140 ms i veloci
     out property <duration> durata: 220ms;
     out property <duration> durata-veloce: 140ms;

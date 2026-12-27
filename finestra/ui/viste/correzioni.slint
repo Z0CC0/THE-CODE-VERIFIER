@@ -3,7 +3,7 @@
 // domanda che dice cosa cambia. INDIETRO torna a Controlla.
 import { Tema } from "../tema.slint";
 import { Stato, StatoCorrezioni } from "../stato.slint";
-import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Conferma } from "../comuni.slint";
+import { Testata, Corpo, Bottone, Chip, Etichetta, Sezione, Pastiglia, Avanzamento, Conferma, Fuoco, Tastiera } from "../comuni.slint";
 
 export component VistaCorrezioni inherits Rectangle {
     property <bool> con-progetto: Stato.scelto >= 0 && Stato.scelto < Stato.progetti.length;
@@ -37,7 +37,7 @@ export component VistaCorrezioni inherits Rectangle {
                         ? @tr("Sono: azioni GitHub bloccate allo SHA, versioni fissate, immagini Docker col digest, dipendenze vulnerabili nella stessa versione principale. Cercarle interroga la rete: GitHub, Docker Hub e le banche delle vulnerabilità (osv-scanner, trivy, pip-audit).")
                         : @tr("Sono modifiche piccole e sicure: fissano le versioni esatte delle librerie, delle immagini Docker e delle azioni di GitHub, aggiornano le librerie con falle note senza cambiare versione principale e sistemano alcune righe di codice. Per cercarle TCV chiede a GitHub, a Docker Hub e agli elenchi delle falle note.");
                     color: Tema.testo-spento;
-                    font-size: 12px;
+                    font-size: 12px * Tema.scala;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
@@ -57,6 +57,9 @@ export component VistaCorrezioni inherits Rectangle {
                     }
                     if StatoCorrezioni.correzioni.length > 0: Chip {
                         testo: @tr("TUTTE");
+                        nome: @tr("Scegli tutte");
+                        accessible-role: checkbox;
+                        accendibile: true;
                         attivo: StatoCorrezioni.scelte == StatoCorrezioni.correzioni.length;
                         premuto => { StatoCorrezioni.tutte(StatoCorrezioni.scelte != StatoCorrezioni.correzioni.length); }
                     }
@@ -65,12 +68,12 @@ export component VistaCorrezioni inherits Rectangle {
                 if StatoCorrezioni.cercate && StatoCorrezioni.correzioni.length > 0 && StatoCorrezioni.trovate != "": Text {
                     text: StatoCorrezioni.trovate;
                     color: Tema.grigio-c7;
-                    font-size: 12.5px;
+                    font-size: 12.5px * Tema.scala;
                     wrap: word-wrap;
                 }
                 if root.clone && StatoCorrezioni.correzioni.length > 0: Text {
                     text: @tr("Questo progetto è un clone di GitHub nella cartella di TCV, che lo riallinea al repository a ogni controllo: una correzione fatta qui si perderebbe. Applicale nella tua copia del progetto (tcv fix <cartella> --dry-run, poi --yes).");
-                    color: Tema.giallo; font-size: 12.5px; wrap: word-wrap;
+                    color: Tema.giallo; font-size: 12.5px * Tema.scala; wrap: word-wrap;
                 }
                 if StatoCorrezioni.esito != "": Rectangle {
                     border-width: 1px;
@@ -81,12 +84,12 @@ export component VistaCorrezioni inherits Rectangle {
                         padding: 14px;
                         spacing: 6px;
                         Sezione { text: @tr("FATTO"); }
-                        Text { text: StatoCorrezioni.esito; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px; wrap: word-wrap; }
+                        Text { text: StatoCorrezioni.esito; color: Tema.grigio-c7; font-family: Tema.mono; font-size: 12px * Tema.scala; wrap: word-wrap; }
                     }
                 }
                 if StatoCorrezioni.cercate && StatoCorrezioni.correzioni.length == 0 && !StatoCorrezioni.caricando: Text {
                     text: @tr("Nessuna correzione automatica per questo progetto.");
-                    color: Tema.testo-fioco; font-size: 13px;
+                    color: Tema.testo-fioco; font-size: 13px * Tema.scala;
                 }
                 if StatoCorrezioni.correzioni.length > 0: Rectangle {
                     border-width: 1px;
@@ -96,14 +99,23 @@ export component VistaCorrezioni inherits Rectangle {
                     elenco := VerticalLayout {
                         padding-top: 4px;
                         padding-bottom: 4px;
+                        // per il Narratore ogni correzione e' una casella (scelta o no): dove, il tipo, e cosa cambia
                         for c[i] in StatoCorrezioni.correzioni: Rectangle {
                             height: riga.preferred-height;
                             background: tocco.has-hover ? Tema.velo-04 : transparent;
+                            accessible-role: checkbox;
+                            accessible-label: c.dove + ", " + (Stato.esperta ? c.regola : c.tipo);
+                            accessible-description: (c.prima != "" ? @tr("prima: {}", c.prima) + ", " : "") + @tr("dopo: {}", c.dopo);
+                            accessible-checkable: true;
+                            accessible-checked: c.scelta;
+                            accessible-action-default => { StatoCorrezioni.scegli(i, !c.scelta); }
                             if i > 0: Rectangle { y: 0px; height: 1px; background: Tema.filo-fioco; }
                             tocco := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { StatoCorrezioni.scegli(i, !c.scelta); }
                             }
+                            tasto := Tastiera { premuto => { StatoCorrezioni.scegli(i, !c.scelta); } }
+                            Fuoco { acceso: tasto.has-focus; dentro: true; raggio: 2px; }
                             riga := HorizontalLayout {
                                 padding: 12px;
                                 padding-left: 16px;
@@ -111,13 +123,13 @@ export component VistaCorrezioni inherits Rectangle {
                                 VerticalLayout {
                                     alignment: start;
                                     Rectangle {
-                                        width: 18px;
-                                        height: 18px;
+                                        width: 18px * max(1, Tema.scala);
+                                        height: self.width;
                                         border-radius: 4px;
                                         border-width: 1px;
                                         border-color: c.scelta ? Tema.filo : Tema.filo-pillola;
                                         background: c.scelta ? Tema.velo-14 : transparent;
-                                        if c.scelta: Text { text: "✓"; color: Tema.bianco; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                        if c.scelta: Text { text: "✓"; color: Tema.bianco; font-size: 12px * Tema.scala; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                 }
                                 VerticalLayout {
@@ -125,11 +137,11 @@ export component VistaCorrezioni inherits Rectangle {
                                     spacing: 5px;
                                     HorizontalLayout {
                                         spacing: 10px;
-                                        Text { text: c.dove; color: Tema.testo; font-family: Tema.mono; font-size: 12px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
-                                        VerticalLayout { alignment: center; Pastiglia { testo: Stato.esperta ? c.regola : c.tipo; colore: Tema.testo-fioco; } }
+                                        Text { text: c.dove; color: Tema.testo; font-family: Tema.mono; font-size: 12px * Tema.scala; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+                                        VerticalLayout { alignment: center; Pastiglia { testo: Stato.esperta ? c.regola : c.tipo; colore: Tema.testo-fioco; accessible-role: none; } }
                                     }
-                                    if c.prima != "": Text { text: "− " + c.prima; color: Tema.rosso-errore; font-family: Tema.mono; font-size: 11.5px; overflow: elide; }
-                                    Text { text: "+ " + c.dopo; color: Tema.verde; font-family: Tema.mono; font-size: 11.5px; overflow: elide; }
+                                    if c.prima != "": Text { text: "− " + c.prima; color: Tema.rosso-errore; font-family: Tema.mono; font-size: 11.5px * Tema.scala; overflow: elide; }
+                                    Text { text: "+ " + c.dopo; color: Tema.verde; font-family: Tema.mono; font-size: 11.5px * Tema.scala; overflow: elide; }
                                 }
                             }
                         }
@@ -138,7 +150,7 @@ export component VistaCorrezioni inherits Rectangle {
                 if StatoCorrezioni.note.length > 0: VerticalLayout {
                     spacing: 6px;
                     Sezione { text: @tr("DA SISTEMARE A MANO"); }
-                    for n in StatoCorrezioni.note: Text { text: n; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                    for n in StatoCorrezioni.note: Text { text: n; color: Tema.testo-fioco; font-size: 12px * Tema.scala; wrap: word-wrap; }
                 }
             }
         }

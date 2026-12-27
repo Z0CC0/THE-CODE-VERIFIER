@@ -22,6 +22,8 @@ mod bottoni;
 #[cfg(test)]
 mod collaudi_chiavi;
 #[cfg(test)]
+mod collaudi_tastiera;
+#[cfg(test)]
 mod collaudi_ui;
 mod consigli;
 mod documenti;
@@ -30,6 +32,7 @@ mod guarda;
 mod lingua;
 mod prompt;
 mod tcv;
+mod testo;
 mod viste;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -53,6 +56,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => lingua::di_partenza().map(str::to_string),
     };
     lingua::imposta(iniziale.as_deref().unwrap_or("it"));
+    // la «Dimensione testo» di Windows (o `--testo <percentuale>` per le prove), prima di disegnare
+    testo::imposta(&ui, &argomenti);
     viste::collega(&ui);
     let stato = ui.global::<Stato>();
     stato.on_chiudi(|| { let _ = slint::quit_event_loop(); });
@@ -159,7 +164,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // una volta al secondo: i file di stato (THE COMMAND 2.14), il tempo della verifica e da quanto si aspetta tcv
+    // PROVE: `--tab <n>` preme Tab n volte quando la finestra ha finito di leggere (progetti letti, nessun comando
+    // in corso da un secondo): la foto mostra chi ha la tastiera, col suo bordo azzurro
+    let tab = slint::Timer::default();
+    if let Some(volte) = dopo("--tab").and_then(|n| n.parse::<usize>().ok()) {
+        let debole = ui.as_weak();
+        let giri = std::cell::Cell::new(0);
+        tab.start(slint::TimerMode::Repeated, Duration::from_millis(200), move || {
+            let Some(ui) = debole.upgrade() else { return };
+            let st = ui.global::<Stato>();
+            if giri.get() > 5 {
+                return;
+            }
+            if st.get_caricando() || st.get_nomi().row_count() == 0 || viste::occupati() > 0 {
+                giri.set(0);
+                return;
+            }
+            giri.set(giri.get() + 1);
+            if giri.get() == 5 {
+                for _ in 0..volte {
+                    let t: slint::SharedString = slint::platform::Key::Tab.into();
+                    ui.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: t.clone() });
+                    ui.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: t });
+                }
+                giri.set(100);   // una volta sola
+            }
+        });
+    }
+
+    // una volta al secondo: i file di stato (THE COMMAND 2.14), il tempo della verifica e da quanto si aspetta tcv,
+    // la tastiera e la «Dimensione testo» di Windows (cambia anche a finestra aperta)
     let debole = ui.as_weak();
     let battito = slint::Timer::default();
     battito.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
@@ -167,6 +201,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             viste::guarda(&ui);
             viste::tempo(&ui);
             viste::tastiera(&ui);
+            testo::aggiorna(&ui);
         }
     });
 
@@ -176,6 +211,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     //   --misura 1600x1000  la misura della finestra
     //   --attesa 1500       millisecondi minimi prima della foto (poi si aspetta che i comandi finiscano)
     //   --aggiungi <percorso>  il dialogo «Aggiungi una cartella» con quel percorso, AGGIUNGI gia' premuto
+    //   --testo 150         la «Dimensione testo» di Windows da usare (100-225), senza cambiare Windows
+    //   --tab 3             Tab premuto 3 volte prima della foto (si vede chi ha la tastiera)
     if let Some(file) = dopo("--foto") {
         let misura = dopo("--misura").and_then(|m| { let (w, h) = m.split_once('x')?; Some((w.parse().ok()?, h.parse().ok()?)) }).unwrap_or((1600, 1000));
         let attesa = dopo("--attesa").and_then(|a| a.parse().ok()).unwrap_or(1500);

@@ -1092,7 +1092,8 @@ def _per_pacchetto(cose: list[dict]) -> list[dict]:
 def _risultati_leggi(ctx, p):
     from tcv.enrich import copri_voce, righe_segrete
     # le righe dei segreti trovati da qualunque strumento, coperte nell'estratto e nei passi
-    return _cosa(copri_voce(p["risultato"], righe_segrete(ctx.lista("risultati"))))
+    voce = copri_voce(p["risultato"], righe_segrete(ctx.lista("risultati")))
+    return _cosa({**voce, "rewrite": voce.get("rewrite")})  # sempre presente: null se non e' da semplificare
 
 
 def _risultati_attestato(ctx, p):

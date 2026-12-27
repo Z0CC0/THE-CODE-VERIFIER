@@ -19,18 +19,34 @@ _SE = re.compile(r"^if\s*\((.+)\)\s*\{$", re.I)
 _SE_CORTO = re.compile(r"^if\s*\((.+)\)\s*\{\s*(\S.*?)\s*\}$", re.I)
 _ASSEGNA = re.compile(r"^\$(\w+)\s*=\s*(?!=)\S.*$")
 _CONTINUA = re.compile(r"[({\[,|+`]$|-\w+$|=$")   # la riga dopo ne fa parte: non e' un'istruzione intera
+_DA_SOLO = re.compile(r"^(?:\+\+|--)|(?:\+\+|--)$|^\$[\w.:]+\s*[-+*/]?=(?!=)")  # `$x++` da solo non scrive niente
 MAX_PASSI = 2       # assegnamenti prima del `+=`: di piu', su una riga, si leggono male
 
 
 def proposte(testo: str, limite: int = LIMITE, minimo: int = RISPARMIO) -> list[Proposta]:
-    righe = in_righe(testo)
+    righe, testi = in_righe(testo), _testi(testo)
     out = []
     for i, riga in enumerate(righe):
-        m = _VUOTA.match(riga)
+        m = None if i in testi else _VUOTA.match(riga)
         p = _ciclo(righe, i, m.group(1), m.group(2), limite, minimo) if m else None
         if p:
             out.append(p)
     return out
+
+
+def _testi(testo: str) -> set[int]:
+    """Le righe dentro un testo di piu' righe (@" ... "@) o un commento <# ... #>: non sono codice."""
+    dentro, chiude = set(), ""
+    for i, riga in enumerate(in_righe(testo)):
+        if chiude:
+            dentro.add(i)
+            if (riga.startswith(chiude) if chiude.endswith("@") else chiude in riga):
+                chiude = ""
+        elif m := re.search(r"@([\"'])\s*$", riga):
+            chiude = m.group(1) + "@"
+        elif "<#" in riga and "#>" not in riga.split("<#", 1)[1]:
+            chiude = "#>"
+    return dentro
 
 
 def _ciclo(righe: list[str], i: int, rientro: str, nome: str, limite: int, minimo: int) -> Proposta | None:
@@ -78,9 +94,9 @@ def _corpo(corpo: list[str], nome: str) -> str | None:
 def _aggiunta(istruzione: str, nome: str) -> str | None:
     """Il valore di `$nome += valore`, se l'istruzione e' solo quella."""
     m = re.match(rf"^\${re.escape(nome)}\s*\+=\s*(\S.*)$", istruzione, re.I)
-    if m is None or _CONTINUA.search(m.group(1)) or ";" in m.group(1) or "#" in m.group(1):
+    if m is None or _CONTINUA.search(m.group(1)) or _DA_SOLO.search(m.group(1)) or ";" in m.group(1) or "#" in m.group(1):
         return None
-    return m.group(1)
+    return m.group(1).rstrip()
 
 
 def _nomina(testo: str, nome: str) -> bool:

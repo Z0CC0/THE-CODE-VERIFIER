@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from tcv.lingua import Testo
 from tcv.semplificazioni.base import CHECK, IDEA, RISPARMIO, SAFE, Proposta, numero_righe
 from tcv.semplificazioni.py_modulo import Modulo
-from tcv.semplificazioni.py_testo import E, NonSiPuo, Scrittore, con_forza
+from tcv.semplificazioni.py_testo import E, NonSiPuo, con_forza
 
 UNITA = "    "
 
@@ -22,13 +22,8 @@ class Scelta:
     sorgente: E
     cond: E | None
 
-    def generatore(self) -> ast.comprehension:
-        bersaglio = self.bersaglio.nodo
-        return ast.comprehension(bersaglio, self.sorgente.nodo, [self.cond.nodo] if self.cond else [], 0)
-
     def righe(self) -> list[str]:
-        out = [self.elemento.testo if not isinstance(self.elemento.nodo, ast.IfExp)
-               else self.elemento.testo, f"for {self.bersaglio.testo} in {self.sorgente.testo}"]
+        out = [self.elemento.testo, f"for {self.bersaglio.testo} in {self.sorgente.testo}"]
         # una condizione dentro `if` vuole almeno un `or`: un ternario va fra parentesi
         return [*out, f"if {con_forza(self.cond, 3)}"] if self.cond else out
 
@@ -121,7 +116,3 @@ def rilegge_istruzioni(testo: str, rientro: str) -> bool:
     except (SyntaxError, ValueError):
         return False
     return True
-
-
-def testo_di(scrittore: Scrittore, nodo: ast.expr) -> str:
-    return scrittore.di(nodo).testo

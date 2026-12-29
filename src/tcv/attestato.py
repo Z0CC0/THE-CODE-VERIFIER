@@ -16,6 +16,7 @@ from pathlib import Path
 
 from tcv import __version__
 from tcv.lingua import N_, messaggio_di, tr
+from tcv.voto import avviso, in_cento, non_valutabile, parziale
 
 SICUREZZA = {"security", "secret", "dependency", "supply-chain"}
 ORDINE = ["critical", "high", "medium", "low", "info"]
@@ -85,17 +86,25 @@ def _problemi_di_sicurezza(findings: list[dict]) -> tuple[dict[str, int], list[d
 
 
 def _intestazione(dati: dict) -> dict[str, str]:
-    """Quando e con quale versione e' stata fatta la verifica, il commit e i due punteggi."""
+    """Quando e con quale versione e' stata fatta la verifica, il commit e i due punteggi. Se il voto di sicurezza
+    non vale per tutto il codice lo dice il titolo, non una nota in fondo."""
     s = dati.get("scores") or {}
+    testata = tr("Attestato di verifica del codice")
+    if parziale(s):
+        testata = tr("Attestato di verifica parziale del codice")
+    elif non_valutabile(s):
+        testata = tr("Attestato di verifica del codice, sicurezza non valutabile")
+    perche = avviso(s)
     return {"quando": escape(str(dati.get("started") or "-")), "versione": escape(str(dati.get("version") or "-")),
-            "commit": _commit(dati.get("project") or {}), "sicurezza": escape(str(s.get("security", "-"))),
-            "qualita": escape(str(s.get("quality", "-")))}
+            "commit": _commit(dati.get("project") or {}), "sicurezza": escape(in_cento(s)),
+            "qualita": escape(str(s.get("quality", "-"))), "testata": escape(testata),
+            "avviso": f"<p><b>{escape(perche)}</b></p>\n" if perche else ""}
 
 
 _PAGINA = N_("""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Attestato di verifica - {titolo}</title>
+<title>{testata} - {titolo}</title>
 <style>
 body{{font-family:Segoe UI,system-ui,sans-serif;max-width:900px;margin:30px auto;color:#111827;line-height:1.45}}
 h1{{font-size:24px;margin-bottom:4px}}.sotto{{color:#6b7280;margin-top:0}}
@@ -105,15 +114,15 @@ td,th{{border:1px solid #e5e7eb;padding:5px 8px;text-align:left;font-size:13px;v
 th{{background:#f9fafb}}code{{font-size:12px}}.impronte code{{word-break:break-all}}
 @media print{{body{{margin:10mm}}}}
 </style></head><body>
-<h1>Attestato di verifica del codice</h1>
+<h1>{testata}</h1>
 <p class="sotto">{titolo} &middot; verificato il {quando} con THE CODE VERIFIER
 {versione}{commit}</p>
 <div class="punti">
-<div class="punto">Sicurezza<b>{sicurezza}/100</b></div>
+<div class="punto">Sicurezza<b>{sicurezza}</b></div>
 <div class="punto">Probabili difetti<b>{qualita}/100</b></div>
 <div class="punto">Strumenti usati<b>{n_strumenti}</b></div>
 </div>
-<h2>Problemi di sicurezza aperti</h2>
+{avviso}<h2>Problemi di sicurezza aperti</h2>
 <table><tr>{intestazioni}</tr>
 <tr>{conteggi}</tr></table>
 {gravi}

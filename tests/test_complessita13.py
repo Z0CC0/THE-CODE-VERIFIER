@@ -4577,8 +4577,8 @@ _G5_ATTESI: dict = {
     "dettaglio2_loc": "2b922cd71755c495",
     "dettaglio3_Pro<g>": "1a9a7e5a0cb4ba96",
     "dettaglio3_loc": "4038d6ef6a998e0d",
-    "dettaglio4_Pro<g>": "0ba88c963ae914b1",
-    "dettaglio4_loc": "114c088e13a1903c",
+    "dettaglio4_Pro<g>": "0e22e07993eec27b",
+    "dettaglio4_loc": "bd1a2cab05c07a96",
     "dettaglio5_Pro<g>": "c135e614280d1d70",
     "dettaglio5_loc": "7462bf31869f3833",
     "from_dict0": "fb1dec4b69affff3",
@@ -4638,10 +4638,10 @@ _G5_ATTESI: dict = {
     "proponi_ai_stima_un_tentativo": "00b009187239b7f1",
     "proponi_ai_tentativi": "a2201294b630aed2",
     "proponi_ai_tentativi_alti": "ad41efc8ed32a5bf",
-    "riassunto_minimo": "a6d32520f916c076",  # report_pdf e report_txt; contati (1.1.7)
-    "riassunto_pieno": "56449c4d1f00fbb2",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_minimo": "7cc743aab08e279d",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_pieno": "ae9b948d11c29e8e",  # report_pdf e report_txt; contati (1.1.7)
     "riassunto_rotto": "898fb5975dc9867d",  # report_illeggibile (1.1.7): il report rovinato non e' «mai controllato»
-    "riassunto_storia_rotta": "028a510f505e8d25",  # report_pdf e report_txt; contati (1.1.7)
+    "riassunto_storia_rotta": "c10c286b19f1cad3",  # report_pdf e report_txt; contati (1.1.7)
     "riassunto_vuoto": "628b20fd8dcc4322",
     "risultati_elenco0": "df8bc91d7842d448",
     "risultati_elenco1": "31773b79b41ae9a3",
@@ -4657,11 +4657,11 @@ _G5_ATTESI: dict = {
     "risultati_elenco7": "bc6ab64886f7961e",
     "risultati_elenco8": "bc6ab64886f7961e",
     "risultati_elenco9": "70b2f5508ca197a9",
-    "scan_ambiente": "fbf7fd57e8eda4c9",
-    "scan_base": "7a05e5f87ba636ed",  # 1.1.4: complessita' al massimo medium (e il punteggio di qualita')
-    "scan_cache_rotta": "b5ec48a2b5aabb07",  # 1.1.4: complessita' al massimo medium
-    "scan_cfg_non_fidato": "7e19cdb96f8774a1",  # 1.1.4: complessita' al massimo medium
-    "scan_non_fidato": "3e1ee2644c148e6b",  # 1.1.4: complessita' al massimo medium
+    "scan_ambiente": "2deb0db0946cfaed",
+    "scan_base": "c2c8a8ed2b543d6e",  # 1.1.4: complessita' al massimo medium (e il punteggio di qualita')
+    "scan_cache_rotta": "35110ded8d7c23d4",  # 1.1.4: complessita' al massimo medium
+    "scan_cfg_non_fidato": "7788611dfc4eb5bc",  # 1.1.4: complessita' al massimo medium
+    "scan_non_fidato": "36bee0b3bf463ce8",  # 1.1.4: complessita' al massimo medium
     "verdetti_automatici_attendi": "f12fd5b74f6deb05",
     "verdetti_automatici_batch": "d6a0233afa17f218",
     "verdetti_automatici_batch_pendente_attesa": "3b5c552ba6dfed94",
@@ -5167,8 +5167,8 @@ def _g6_uscite_automazione(tmp_path, monkeypatch):
 
 
 G6_AUTOMAZIONE = {
-    "cambi": "4b85596494394c4b",
-    "breve": "f9a71e23dfdaa9b4",
+    "cambi": "55f430763c29cd91",
+    "breve": "ff57c614735a5098",
     "sla": "b6bb320cf80cb8cf",
 }
 

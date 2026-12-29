@@ -22,6 +22,7 @@ from pathlib import Path
 
 from tcv.lingua import N_, inglese, messaggio_di, percorso_di, riscrittura_di, tr
 from tcv.models import SEMPLIFICA
+from tcv.voto import avviso, in_cento, numero
 
 GRAVITA = ("critical", "high", "medium", "low", "info")
 RANGO = {g: 4 - i for i, g in enumerate(GRAVITA)}
@@ -554,9 +555,11 @@ def sezione_progetto(fonte: Fonte, c: Comandi) -> list[str]:
                      else tr("- Nessuna verifica ancora: comincia con `{comando}`.", comando=c.verifica()))
         return righe + [""]
     s = r.get("scores") or {}
-    righe.append(tr("- Ultima verifica: {quando}, THE CODE VERIFIER {versione}: sicurezza {s}/100, probabili difetti "
+    righe.append(tr("- Ultima verifica: {quando}, THE CODE VERIFIER {versione}: sicurezza {s}, probabili difetti "
                     "{q}/100.", quando=_quando(r.get("started")), versione=r.get("version") or "-",
-                    s=s.get("security", "-"), q=s.get("quality", "-")))
+                    s=in_cento(s), q=s.get("quality", "-")))
+    if avviso(s):
+        righe.append(f"- {avviso(s)}")
     righe += _righe_conteggi(fonte)
     base = fonte.dati / "tcv-report"
     righe.append(tr("- I report sono in {cartella}: report.json (tutti i dati), report.html (da aprire nel browser), "
@@ -710,8 +713,7 @@ def _ambito_frase(r: Richiesta) -> list[str]:
 
 
 def _punteggio(fonte: Fonte) -> str:
-    s = ((fonte.report or {}).get("scores") or {}).get("security")
-    return f"{s}/100" if s is not None else "-"
+    return in_cento((fonte.report or {}).get("scores") or {})
 
 
 def intestazione(r: Richiesta) -> list[str]:
@@ -1606,10 +1608,10 @@ def _handover(r: Richiesta, c: Comandi) -> Prompt:
 def _andamento(f: Fonte) -> str:
     try:
         righe = (f.dati / ".tcv-history.jsonl").read_text(encoding="utf-8").splitlines()
-        valori = [json.loads(x).get("security") for x in righe[-6:] if x.strip()]
+        valori = [numero(json.loads(x), "") for x in righe[-6:] if x.strip()]
     except (OSError, ValueError):
         return ""
-    return " → ".join(str(v) for v in valori if v is not None)
+    return " → ".join(v for v in valori if v)
 
 
 COSTRUTTORI = {"results": _results, "review": _review, "start": _start, "explain": _explain, "question": _question,

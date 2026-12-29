@@ -147,7 +147,7 @@ CHIAVI = {
     "mancanti": "missing", "mantenuto": "maintained", "membri": "members", "messaggio_strumento": "tool_message",
     "motivi": "reasons",
     "non_corretti": "not_fixed", "note": "notes", "notifica": "notification", "peggiore": "worst",
-    "peggiore_nome": "worst_name", "per_gravita": "by_severity", "perche": "why", "prima_vista": "first_seen",
+    "peggiore_nome": "worst_name", "peggiore_stato": "worst_state", "per_gravita": "by_severity", "perche": "why", "prima_vista": "first_seen",
     "problemi": "problems",
     "progetti": "projects", "pubblicata": "published", "rapporti": "reports", "registro": "log",
     "report_illeggibile": "report_unreadable",

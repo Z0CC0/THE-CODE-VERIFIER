@@ -15,6 +15,7 @@ from tcv.pagine import ancora, trova
 from tcv.pagine import html as pagina_html
 from tcv.scoring import by_priority, priority
 from tcv.letture import righe as letture_righe
+from tcv.voto import avviso, in_cento
 
 _SEV_COLOR = {
     "critical": "#7f1d1d", "high": "#b91c1c", "medium": "#b45309",
@@ -104,7 +105,9 @@ def _percorso_html(root, trace, segrete: dict[str, set[int]] | None = None) -> s
             f"<ol>{''.join(passi)}</ol></div></details>")
 
 
-def _score_color(score: int) -> str:
+def _score_color(score: int | None) -> str:
+    if score is None:  # non valutabile
+        return "#6b7280"
     return "#15803d" if score >= 80 else "#b45309" if score >= 50 else "#b91c1c"
 
 
@@ -244,6 +247,7 @@ def render_html(result: ScanResult) -> str:
     base_html = _confronto_html(result)
     limits = "".join(f"<li>{escape(x)}</li>" for x in d["limits"])
     regole_html = _regole_html(pagine_usate)
+    voto_html = f'<p class="note">{escape(avviso(s))}</p>' if avviso(s) else ""
     langs = ", ".join(f"{k} ({v})" for k, v in sorted(d["project"]["languages"].items(),
                                                       key=lambda kv: -kv[1])) or "-"
     sev_opts = "".join(f"<option value='{v.value}'>{v.value}</option>" for v in Severity)
@@ -295,13 +299,13 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 <div class="muted">{escape(d['started'])} &middot; {escape(d['platform'])} &middot; v{escape(d['version'])}
  &middot; {d['project']['files']} {tr("file &middot; linguaggi:")} {escape(langs)} &middot; {tr("infrastruttura:")} {escape(infra)}</div>
 <div class="cards">
- <div class="card"><span class="muted">{tr("Sicurezza")}</span><b style="color:{_score_color(s.security)}">{s.security}/100</b></div>
+ <div class="card"><span class="muted">{tr("Sicurezza")}</span><b style="color:{_score_color(s.security)}">{in_cento(s)}</b></div>
  <div class="card"><span class="muted">{tr("Probabili difetti")}</span><b style="color:{_score_color(s.quality)}">{s.quality}/100</b></div>
  <div class="card"><span class="muted">{tr("Risultati attivi")}</span><b>{d['summary']['active']}</b></div>
  <div class="card"><span class="muted">{tr("Soppressi con motivo")}</span><b>{d['summary']['suppressed']}</b></div>
  <div class="card"><span class="muted">{tr("Collaudi, esempi, codice morto (non contano)")}</span><b>{s.in_tests}</b></div>
 </div>
-<div class="muted" style="margin-top:6px">{tr("Punteggio:")} {escape(d['scores']['formula'])}</div>
+{voto_html}<div class="muted" style="margin-top:6px">{tr("Punteggio:")} {escape(d['scores']['formula'])}</div>
 {gaps_html}
 {base_html}
 <h2>{tr("Strumenti")}</h2>
@@ -470,9 +474,11 @@ def _intestazione_markdown(result: ScanResult) -> list[str]:
         "",
         tr("| Sicurezza | Probabili difetti | Attivi | Soppressi | Collaudi, esempi, codice morto (non contano) |"),
         "|---|---|---|---|---|",
-        f"| **{s.security}/100** | **{s.quality}/100** | {len(result.active)} | {len(result.suppressed)} | {s.in_tests} |",
+        f"| **{in_cento(s)}** | **{s.quality}/100** | {len(result.active)} | {len(result.suppressed)} | {s.in_tests} |",
         "",
     ]
+    if avviso(s):
+        lines += [testo_md(avviso(s)), ""]
     if result.baseline:
         b = result.baseline
         lines += [tr("Rispetto alla scansione precedente: **{n} nuovi**, ", n=b.new)

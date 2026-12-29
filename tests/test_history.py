@@ -5,9 +5,9 @@ from tcv.history import HISTORY_FILENAME, load, render_dashboard
 def test_scans_are_recorded_and_dashboard_built(project, tmp_path):
     out = tmp_path / "r"
     for _ in range(2):
-        main(["scan", str(project), "--only", "supplychain", "--out", str(out), "--quiet", "--format", "json"])
+        main(["scan", str(project), "--only", "supplychain,flow", "--out", str(out), "--quiet", "--format", "json"])
     (project / "requirements.txt").write_text("pandas==2.2.0\nnumpy==1.26.4\n", encoding="utf-8")
-    main(["scan", str(project), "--only", "supplychain", "--out", str(out), "--quiet",
+    main(["scan", str(project), "--only", "supplychain,flow", "--out", str(out), "--quiet",
           "--format", "json,dashboard"])
     entries = load(project)
     assert len(entries) == 3

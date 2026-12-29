@@ -103,7 +103,8 @@ def test_i_risultati_e_il_voto(progetto):
     trovati = dati["findings"]
     assert sorted(f["rule_id"] for f in trovati) == ["any-all", "group-by", "lookup-table", "twin-functions"]
     assert {(f["tool"], f["category"], f["severity"]) for f in trovati} == {("semplifica", "quality", "info")}
-    assert dati["scores"]["quality"] == dati["scores"]["security"] == 100
+    assert dati["scores"]["quality"] == 100
+    assert dati["scores"]["security"] is None  # solo semplifica: nessuno ha guardato la sicurezza (tcv.voto)
     uno = next(f for f in trovati if f["rule_id"] == "any-all")["rewrite"]
     assert set(uno) == {"start", "end", "before", "after", "saved", "level", "risk", "places"}
     assert (uno["start"], uno["end"], uno["saved"], uno["level"], uno["risk"]) == (8, 13, 5, SAFE, None)

@@ -70,6 +70,7 @@ def _strumenti(cid: str, valore) -> list[str] | None:
 
 def _scansioni_confronta(ctx, p):
     from tcv import confronto
+    from tcv.voto import numero
     strumenti = _strumenti("scans.compare", p.get("strumenti"))
     valori = {"prima": p["prima"], "dopo": p.get("dopo") or "HEAD"}
     for chi, valore in valori.items():
@@ -104,7 +105,7 @@ def _scansioni_confronta(ctx, p):
     pr, do = r["prima"], r["dopo"]
     testo = tr("confrontate {prima} -> {dopo}: {esito}; sicurezza {s1} -> {s2}, difetti {d1} -> {d2}; new={nuovi} "
                "resolved={risolti} unchanged={uguali}", prima=pr['versione'], dopo=do['versione'],
-               esito=confronto._esito(r['esito']), s1=pr['sicurezza'], s2=do['sicurezza'], d1=pr['difetti'],
+               esito=confronto._esito(r['esito']), s1=numero(pr), s2=numero(do), d1=pr['difetti'],
                d2=do['difetti'], nuovi=r['nuovi'], risolti=r['risolti'], uguali=r['uguali'])
     righe = [testo] + [tr("  peggiorato: {riga}", riga=confronto._riga(f)) for f in c.nuovi[:10]]
     if len(c.nuovi) > 10:
@@ -165,7 +166,8 @@ def _progetti_famiglie(ctx, p):
     for nome, membri in sorted(gruppi.items(), key=lambda kv: kv[0].lower()):
         i = progetti.insieme(membri)
         voci.append({"id": nome, "nome": nome, **i, "membri": sorted(m["nome"] for m in membri)})
-    return _lista(voci, ["id", "sicurezza", "peggiore", "peggiore_nome", "gravi", "progetti", "membri"])
+    return _lista(voci, ["id", "sicurezza", "security_state", "peggiore", "peggiore_nome", "peggiore_stato", "gravi", "progetti",
+                          "membri"])
 
 
 def _progetti_notte(ctx, p):
@@ -422,7 +424,8 @@ definisci("projects.change", summary=N_("cambia famiglia, chat dei rapporti o no
                "(shop-web e shop-app -> shop), mai solo un articolo (THE-SHOP e THE-BLOG no)."))
 definisci("projects.families", summary=N_("le famiglie di progetti con il punteggio d'insieme"),
           params={}, example={}, run=_progetti_famiglie, read=True,
-          fields=["id", "sicurezza", "peggiore", "peggiore_nome", "gravi", "progetti", "membri"],
+          fields=["id", "sicurezza", "security_state", "peggiore", "peggiore_nome", "peggiore_stato", "gravi", "progetti",
+                          "membri"],
           notes=N_("security = media dei progetti verificati della famiglia; worst = il piu' debole."))
 definisci("projects.nightly", summary=N_("il giro di ogni notte: verifica tutti i progetti, riprende quello rimasto a meta'"),
           params={"tutto": {"type": "boolean", "help": N_("rifa' anche un giro finito da poco e i progetti invariati")}},

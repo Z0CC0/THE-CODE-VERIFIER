@@ -22,6 +22,7 @@ import pytest
 from tcv import automazione, evidenzia, pagine, progetti
 from tcv.cli import build_parser, main
 from tcv.runner import which
+from tcv.scoring import Scores
 
 def _pagina(strumento: str, regola: str) -> dict:
     p = pagine.trova(strumento, regola)
@@ -340,6 +341,7 @@ def test_famiglie_dedotte_e_impostate():
                           {"nome": "b", "sicurezza": 40, "difetti": 60, "gravi": 2, "attivi": 5, "nuovi": None},
                           {"nome": "c"}])
     assert i == {"progetti": 3, "verificati": 2, "sicurezza": 65, "difetti": 70, "peggiore": 40,
+                 "security_state": None, "peggiore_stato": None,  # numeri di prima: nessuno sa quanto valgono
                  "peggiore_nome": "b", "gravi": 3, "attivi": 8, "nuovi": 1}
 
 
@@ -428,7 +430,7 @@ def test_istantanee_e_problemi(tmp_path):
 # ---------------------------------------------------------------- 87. giro di ogni notte, riprendibile
 class _Finto:
     def __init__(self, s):
-        self.scores = type("S", (), {"security": s, "quality": 90})()
+        self.scores = Scores(s, 90, 0.0, 0.0)
         self.baseline = None
 
 
@@ -652,7 +654,7 @@ def test_rapporti_per_le_chat(tmp_path, capsys):
     assert [s["nome"] for s in scritti] == ["THE-QUANT"] and scritti[0]["nuovi"] == 1
     testo = Path(scritti[0]["file"]).read_text(encoding="utf-8")
     assert testo.startswith("# Rapporto di THE CODE VERIFIER per «THE QUANT WINDOWS»")
-    assert "engine/nuovo.py" in testo and "Sicurezza 55 (era 70)/100" in testo and "(tcv spiega bbbbbbbb)" in testo
+    assert "engine/nuovo.py" in testo and "Sicurezza 55/100 (era 70/100)" in testo and "(tcv spiega bbbbbbbb)" in testo
     assert "THE-PC" not in testo and "segreto/altro.py" not in testo        # solo cio' che riguarda il progetto
     assert automazione.prepara_rapporti(elenco, automazione.righe_cruscotto(elenco)) == []  # niente di nuovo
     assert main(["progetti", "rapporti"]) == 0

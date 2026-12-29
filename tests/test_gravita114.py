@@ -281,8 +281,10 @@ def test_53_b608_segnaposto_da_una_tupla_o_da_un_elenco(tmp_path):
     ctx = build_context(root)
     tupla, lista, libera, nomi = (F(rule_id="B608", path="db.py", line=n) for n in (7, 19, 25, 32))
     triage([tupla, lista, libera, nomi], ctx, Config())
-    assert tupla.severity is Severity.LOW and "parametri" in tupla.notes[-1]
-    assert lista.severity is Severity.LOW
+    # i segnaposto valgono un gradino; poi le prove vedono che il testo della query e' scritto tutto nel codice
+    for f in (tupla, lista):
+        assert any("parametri" in n for n in f.notes)
+        assert f.severity is Severity.INFO and "scritto tutto nel codice" in f.notes[-1]
     # niente segnaposto: i nomi presi da fuori e un elenco senza ? restano come sono
     assert libera.severity is Severity.MEDIUM and nomi.severity is Severity.MEDIUM
 

@@ -60,6 +60,7 @@ class Rotte:
         self.p = p
         self._genitori: dict[str, dict[int, ast.AST]] = {}
         self._indice: dict[str, list[tuple[Module, ast.expr]]] | None = None
+        self._scritti: dict[str, list[tuple[Module, ast.expr]]] = {}   # il nome com'e' scritto -> i punti
         self._noti: dict[str, tuple[Stato, dict[int, Oggetto]]] = {}
         self._passati: dict[tuple, Stato] = {}
 
@@ -83,7 +84,10 @@ class Rotte:
                 if ProjectContext.is_test_path(mod.path) or ProjectContext.is_example_path(mod.path):
                     continue
                 for n in ast.walk(mod.tree):
-                    if isinstance(n, (ast.Name, ast.Attribute)) and isinstance(n.ctx, ast.Load) and (pieno := self._pieno(mod, n)):
+                    if not isinstance(n, (ast.Name, ast.Attribute)):
+                        continue
+                    self._scritti.setdefault(n.id if isinstance(n, ast.Name) else n.attr, []).append((mod, n))
+                    if isinstance(n.ctx, ast.Load) and (pieno := self._pieno(mod, n)):
                         self._indice.setdefault(pieno, []).append((mod, n))
         return self._indice
 
@@ -112,13 +116,13 @@ class Rotte:
             nomi = nomi | {fn.node.name}
         trovate = [x for v in voci for x in self.indice().get(v, [])]
         note = {id(n) for _, n in trovate}
-        for mod in self.p.an.modules.values():
-            if ProjectContext.is_test_path(mod.path) or ProjectContext.is_example_path(mod.path):
-                continue
-            for n in ast.walk(mod.tree):
-                if isinstance(n, ast.Attribute) and n.attr in nomi and id(n) not in note:
+        for nome in {*nomi, fn.node.name}:
+            for mod, n in self._scritti.get(nome, []):
+                if id(n) in note:
+                    continue
+                if isinstance(n, ast.Attribute) and nome in nomi:
                     return None
-                if isinstance(n, ast.Name) and mod is fn.module and n.id == fn.node.name and isinstance(n.ctx, ast.Load) and id(n) not in note:
+                if isinstance(n, ast.Name) and mod is fn.module and nome == fn.node.name and isinstance(n.ctx, ast.Load):
                     return None
         return trovate
 

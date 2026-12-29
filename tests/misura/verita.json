@@ -1413,5 +1413,20 @@
   "pericolo": true,
   "tipo": "codice",
   "cosa": "node-serialize ricostruisce funzioni dal cookie del client."
+ },
+ "altri/A.java": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il parametro entra nella query e in un comando."
+ },
+ "altri/b.php": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il parametro entra nel comando, nella pagina e nella query."
+ },
+ "altri/c.go": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il parametro entra in un comando dato alla shell."
  }
 }

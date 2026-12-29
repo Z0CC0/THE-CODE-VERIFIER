@@ -5,6 +5,7 @@
     python tests/misura/misura.py --con tutti          tutti gli strumenti installati
     python tests/misura/misura.py --confronta          finisce con codice 1 se un caso va peggio di attesi.json
     python tests/misura/misura.py --scrivi             i numeri di oggi diventano quelli attesi
+    python tests/misura/misura.py --tabelle it         le tabelle di PRECISIONE.md, da attesi.json (en: PRECISIONE.en.md)
 
 `verita.json` dice per ogni caso (un file, o una cartella con piu' file) se c'e' davvero un pericolo e di che tipo.
 Un caso risulta segnalato se ha almeno un risultato di sicurezza attivo di gravita' media o piu'. I casi si copiano
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -23,10 +25,13 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
+from tcv import luoghi
+
 QUI = Path(__file__).resolve().parent
 ATTESI = QUI / "attesi.json"
 CONTANO = {"critical", "high", "medium"}
-GRUPPI = {"primi": "i primi 40 casi", "aggiunti": "i casi aggiunti", "ciechi": "i casi alla cieca"}
+GRUPPI = {"primi": "i primi 40 casi", "aggiunti": "i casi aggiunti", "ciechi": "i casi alla cieca",
+          "altri": "altri linguaggi"}
 PARLANO_D_ALTRO = {"server-aperti": "accessi"}   # app.listen() senza indirizzo non c'entra con la query di quel caso
 INTERNI = ("flow", "secrets", "logic", "redos", "server-aperti", "web", "crittografia")
 ESTERNI = ("opengrep", "bandit", "flow-js")
@@ -37,6 +42,20 @@ def leggi(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def ambiente(cartella: Path, strumenti: Iterable[str]) -> dict[str, str]:
+    """Niente preferenze ne' verdetti di chi lancia la misura; coi soli controlli interni nemmeno i suoi strumenti,
+    cosi' i numeri sono gli stessi su ogni computer."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TCV_")}
+    env["TCV_HOME"] = str(cartella / "tcv")
+    if tuple(strumenti) == INTERNI:
+        env["TCV_TOOLS_DIR"] = str(cartella / "strumenti")
+    else:
+        env["TCV_TOOLS_DIR"] = str(luoghi.strumenti())
+        if altra := luoghi.strumenti_in_lettura():
+            env["TCV_TOOLS_READONLY_DIR"] = str(altra)
+    return env
+
+
 def analizza(casi: Path, strumenti: Iterable[str], cartella: Path) -> dict:
     """Il report di TCV su una copia dei casi: nella cartella dei collaudi varrebbero come codice di prova."""
     copia = cartella / "casi"
@@ -45,7 +64,8 @@ def analizza(casi: Path, strumenti: Iterable[str], cartella: Path) -> dict:
                "--format", "json", "--out", str(cartella / "esito")]
     if strumenti:
         comando += ["--only", ",".join(strumenti)]
-    r = subprocess.run(comando, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    r = subprocess.run(comando, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                       env=ambiente(cartella, strumenti))
     report = cartella / "esito" / "report.json"
     if not report.is_file():
         sys.exit("TCV non ha scritto il report:\n" + r.stderr[-2000:])
@@ -88,6 +108,16 @@ def punteggio(n: dict[str, int]) -> int:
     return round(100 * n["trovati"] / max(n["pericoli"], 1) - 100 * n["falsi"] / max(n["sicuri"], 1))
 
 
+def per_strumento(verita: dict, trovati: dict[str, set[str]]) -> dict[str, dict[str, int]]:
+    """strumento -> pericoli trovati, quelli che trova solo lui, falsi allarmi (un caso puo' avere piu' strumenti)."""
+    out = {}
+    for s in sorted({s for quali in trovati.values() for s in quali}):
+        suoi = {c for c, quali in trovati.items() if s in quali}
+        n = conta(verita, {c: {s} for c in suoi}, verita)
+        out[s] = {"trovati": n["trovati"], "da_solo": sum(verita[c]["pericolo"] and trovati[c] == {s} for c in suoi), "falsi": n["falsi"]}
+    return out
+
+
 def tabelle(verita: dict, trovati: dict[str, set[str]]) -> str:
     righe = []
 
@@ -103,11 +133,38 @@ def tabelle(verita: dict, trovati: dict[str, set[str]]) -> str:
     for tipo in sorted({v["tipo"] for v in verita.values()}):
         riga(tipo, conta(verita, trovati, [c for c, v in verita.items() if v["tipo"] == tipo]))
     righe.append("\nPer strumento (un caso puo' averne piu' di uno)")
-    for s in sorted({s for quali in trovati.values() for s in quali}):
-        suoi = {c for c, quali in trovati.items() if s in quali}
-        n = conta(verita, dict.fromkeys(suoi, {s}), verita)
-        soli = sum(verita[c]["pericolo"] and trovati[c] == {s} for c in suoi)
-        righe.append(f"  {s:<20} trovati {n['trovati']:>3} (da solo {soli:>2})  falsi allarmi {n['falsi']:>3}")
+    for s, n in per_strumento(verita, trovati).items():
+        righe.append(f"  {s:<20} trovati {n['trovati']:>3} (da solo {n['da_solo']:>2})  falsi allarmi {n['falsi']:>3}")
+    return "\n".join(righe)
+
+
+PAROLE = {
+    "it": {"casi": "Casi", "tipo": "Tipo di pericolo", "trovati": "Pericoli trovati", "falsi": "Falsi allarmi", "punti": "Punteggio",
+           "strumento": "Strumento", "solo": "Trovati solo da lui", "su": "su", "tutto": "**in tutto**"},
+    "en": {"casi": "Cases", "tipo": "Kind of danger", "trovati": "Dangers found", "falsi": "False alarms", "punti": "Score",
+           "strumento": "Tool", "solo": "Found only by it", "su": "of", "tutto": "**all together**",
+           "i primi 40 casi": "the first 40 cases", "i casi aggiunti": "the added cases", "i casi alla cieca": "the blind cases",
+           "altri linguaggi": "other languages", "accessi": "access", "cifratura": "encryption", "codice": "code", "comandi": "commands",
+           "indirizzi": "addresses", "oggetti": "objects", "pagine": "pages", "percorsi": "paths", "reindirizzamenti": "redirects", "sql": "sql"},
+}
+
+
+def tabelle_md(verita: dict, attesi: dict, lingua: str) -> str:
+    """Le tabelle di PRECISIONE.md: dai numeri attesi, cosi' il documento non puo' dire altro."""
+    p = PAROLE[lingua]
+    trovati = {c: {"?"} for c, v in verita.items() if (c not in attesi["mancati"] if v["pericolo"] else c in attesi["falsi"])}
+
+    def riga(nome: str, casi: list[str], punti: bool) -> str:
+        n = conta(verita, trovati, casi)
+        voci = [f"{n['trovati']} {p['su']} {n['pericoli']}", f"{n['falsi']} {p['su']} {n['sicuri']}" if n["sicuri"] else "-"]
+        return "| " + " | ".join([nome, *voci, *([str(punteggio(n)) if n["sicuri"] else "-"] if punti else [])]) + " |"
+
+    righe = [f"| {p['casi']} | {p['trovati']} | {p['falsi']} | {p['punti']} |", "|---|---|---|---|"]
+    righe += [riga(p.get(nome, nome), [c for c in verita if c.startswith(g + "/")], True) for g, nome in GRUPPI.items()]
+    righe += [riga(p["tutto"], list(verita), True), "", f"| {p['tipo']} | {p['trovati']} | {p['falsi']} |", "|---|---|---|"]
+    righe += [riga(p.get(t, t), [c for c, v in verita.items() if v["tipo"] == t], False) for t in sorted({v["tipo"] for v in verita.values()})]
+    righe += ["", f"| {p['strumento']} | {p['trovati']} | {p['solo']} | {p['falsi']} |", "|---|---|---|---|"]
+    righe += [f"| `{s}` | {n['trovati']} | {n['da_solo']} | {n['falsi']} |" for s, n in attesi["strumenti"].items()]
     return "\n".join(righe)
 
 
@@ -127,11 +184,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--con", choices=sorted(MODI), default="interni", help="quali strumenti usare (predefinito: interni)")
     p.add_argument("--confronta", action="store_true", help="codice 1 se un caso va peggio di attesi.json")
     p.add_argument("--scrivi", action="store_true", help="scrive in attesi.json i numeri di oggi")
+    p.add_argument("--tabelle", choices=sorted(PAROLE), help="stampa le tabelle per PRECISIONE.md dai numeri attesi")
     p.add_argument("--report", type=Path, help="usa un report.json gia' fatto sulla cartella casi/, senza analizzare")
     a = p.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     verita = leggi(QUI / "verita.json")
+    if a.tabelle:
+        print(tabelle_md(verita, leggi(ATTESI)[a.con], a.tabelle))
+        return 0
     if a.report:
         report = leggi(a.report)
     else:
@@ -151,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     attesi = leggi(ATTESI) if ATTESI.is_file() else {}
     if a.scrivi:
-        attesi[a.con] = oggi
+        attesi[a.con] = {"versione": report["version"], **oggi, "strumenti": per_strumento(verita, trovati)}
         ATTESI.write_text(json.dumps(attesi, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     elif a.confronta:
         peggio = peggiorati(oggi, attesi[a.con])

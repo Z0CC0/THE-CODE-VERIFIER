@@ -1,0 +1,169 @@
+{
+ "interni": {
+  "falsi": [
+   "aggiunti/redirect_pagine.js",
+   "ciechi/due/py/anteprima_link.py"
+  ],
+  "mancati": [
+   "aggiunti/accessi_tls.py",
+   "aggiunti/codice_funzione.js",
+   "aggiunti/comando_quote_virgolette.py",
+   "aggiunti/comando_regex_corta.js",
+   "aggiunti/comando_shell.js",
+   "aggiunti/oggetti_prototipo.js",
+   "aggiunti/percorso_prefisso.js",
+   "aggiunti/percorso_prefisso.py",
+   "aggiunti/percorso_punti.js",
+   "aggiunti/sql_filtro_annota.js",
+   "aggiunti/sql_knex.js",
+   "aggiunti/sql_regex_corta.py",
+   "aggiunti/sql_schema_libero.ts",
+   "aggiunti/sql_sequelize.js",
+   "aggiunti/sql_servizio_senza_js",
+   "aggiunti/ssrf_computer.js",
+   "aggiunti/ssrf_contiene.js",
+   "aggiunti/ssrf_contiene.py",
+   "aggiunti/xss_collegamento.py",
+   "aggiunti/xss_pagina.js",
+   "aggiunti/xss_primo_solo.js",
+   "altri/A.java",
+   "altri/b.php",
+   "altri/c.go",
+   "ciechi/due/js/archivio.js",
+   "ciechi/due/js/attachments.js",
+   "ciechi/due/js/avatar-files.ts",
+   "ciechi/due/js/banner.js",
+   "ciechi/due/js/callback.ts",
+   "ciechi/due/js/image-proxy.js",
+   "ciechi/due/js/inventory.js",
+   "ciechi/due/js/leaderboard.js",
+   "ciechi/due/js/link-check.js",
+   "ciechi/due/js/media.js",
+   "ciechi/due/js/modelli-mail.ts",
+   "ciechi/due/js/pdf-export.js",
+   "ciechi/due/js/presenze.ts",
+   "ciechi/due/js/report-route.ts",
+   "ciechi/due/js/ricerca-pagina.ts",
+   "ciechi/due/js/rules-engine.js",
+   "ciechi/due/js/sessione-bozza.js",
+   "ciechi/due/js/unsubscribe.js",
+   "ciechi/due/js/uscita.ts",
+   "ciechi/due/py/allegati.py",
+   "ciechi/due/py/audit_log.py",
+   "ciechi/due/py/conferma_iscrizione.py",
+   "ciechi/due/py/converti_video.py",
+   "ciechi/due/py/formula_prezzo.py",
+   "ciechi/due/py/logout_redirect.py",
+   "ciechi/due/py/partner_status.py",
+   "ciechi/due/py/scarica_avatar.py",
+   "ciechi/due/py/webhook_test.py",
+   "ciechi/uno/js/benvenuto.js",
+   "ciechi/uno/js/click.js",
+   "ciechi/uno/js/esporta.js",
+   "ciechi/uno/js/fatture.js",
+   "ciechi/uno/js/filtro.js",
+   "ciechi/uno/js/lettore.js",
+   "ciechi/uno/js/logs.js",
+   "ciechi/uno/js/members.js",
+   "ciechi/uno/js/notifiche.js",
+   "ciechi/uno/js/ordini_stato.js",
+   "ciechi/uno/js/prefs.js",
+   "ciechi/uno/js/proxy.js",
+   "ciechi/uno/js/ricerca.js",
+   "ciechi/uno/js/ricevute.js",
+   "ciechi/uno/js/temi.js",
+   "ciechi/uno/js/template_mail.ts",
+   "ciechi/uno/js/traceroute.js",
+   "ciechi/uno/py/esporta_log.py",
+   "ciechi/uno/py/formula_prezzi.py",
+   "ciechi/uno/py/profilo_pagina.py",
+   "ciechi/uno/py/sso_callback.py",
+   "ciechi/uno/py/webhook_test.py",
+   "primi/comando_callback.py",
+   "primi/exec.js",
+   "primi/exec_middleware.js",
+   "primi/exec_promise.js",
+   "primi/file.js",
+   "primi/idor.py",
+   "primi/nosql.js",
+   "primi/sql.js",
+   "primi/sql_servizio.js",
+   "primi/ssrf.js",
+   "primi/tar_estratto.py",
+   "primi/unione_profonda.js",
+   "primi/xss.js"
+  ],
+  "strumenti": {
+   "crittografia": {
+    "da_solo": 3,
+    "falsi": 0,
+    "trovati": 3
+   },
+   "flow": {
+    "da_solo": 51,
+    "falsi": 1,
+    "trovati": 51
+   },
+   "web": {
+    "da_solo": 6,
+    "falsi": 1,
+    "trovati": 6
+   }
+  },
+  "versione": "1.2.0"
+ },
+ "opengrep": {
+  "falsi": [
+   "ciechi/due/py/anteprima_link.py"
+  ],
+  "mancati": [
+   "ciechi/due/js/archivio.js",
+   "ciechi/due/js/banner.js",
+   "ciechi/due/js/leaderboard.js",
+   "ciechi/due/js/modelli-mail.ts",
+   "ciechi/due/py/allegati.py",
+   "ciechi/due/py/conferma_iscrizione.py",
+   "ciechi/due/py/logout_redirect.py",
+   "ciechi/due/py/partner_status.py",
+   "ciechi/due/py/scarica_avatar.py",
+   "ciechi/uno/py/esporta_log.py",
+   "ciechi/uno/py/sso_callback.py",
+   "primi/idor.py",
+   "primi/nosql.js",
+   "primi/unione_profonda.js"
+  ],
+  "strumenti": {
+   "bandit": {
+    "da_solo": 1,
+    "falsi": 0,
+    "trovati": 39
+   },
+   "crittografia": {
+    "da_solo": 1,
+    "falsi": 0,
+    "trovati": 3
+   },
+   "flow": {
+    "da_solo": 13,
+    "falsi": 1,
+    "trovati": 51
+   },
+   "flow-js": {
+    "da_solo": 9,
+    "falsi": 0,
+    "trovati": 47
+   },
+   "opengrep": {
+    "da_solo": 20,
+    "falsi": 1,
+    "trovati": 104
+   },
+   "web": {
+    "da_solo": 0,
+    "falsi": 0,
+    "trovati": 6
+   }
+  },
+  "versione": "1.2.0"
+ }
+}

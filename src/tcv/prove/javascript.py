@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import re
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import PurePosixPath
 
@@ -152,6 +153,7 @@ class ProveJavascript(ProvePython):
         self._cambiati_dopo: set[int] = set()
         self._istanze: dict[str, list[str]] | None = None
         self._righe_del_file: dict[str, list[str]] = {}
+        self._scritture: dict[str, Counter] = {}
         self.query_riletta = self._express() is None or self._express() >= 5   # type: ignore[operator]
 
     IMPORTA_A_SORPRESA = re.compile(r"\b(?:require|import)\(\s*(?![\s\"'])")
@@ -300,11 +302,19 @@ class ProveJavascript(ProvePython):
 
     def _volte_scritto(self, mod: Module, nome: str) -> int:
         """Quante volte, nei file che vedono il modulo, si scrive in un campo con quel nome (o lo si cambia)."""
-        return sum(1 for m in self.an.modules.values() if m.path in self.vicini(mod) for n in ast.walk(m.tree)
-                   if (isinstance(n, ast.Attribute) and n.attr == nome and isinstance(n.ctx, ast.Store))
-                   or (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in self.lib.MUTANO
-                       and isinstance(n.func.value, ast.Attribute) and n.func.value.attr == nome)
-                   or (isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Attribute) and n.value.attr == nome))
+        return sum(self._scritture_di(m)[nome] for m in self.an.modules.values() if m.path in self.vicini(mod))
+
+    def _scritture_di(self, m: Module) -> Counter:
+        if m.path not in self._scritture:
+            campi: list[ast.Attribute] = []
+            for n in ast.walk(m.tree):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in self.lib.MUTANO:
+                    campi += [n.func.value] if isinstance(n.func.value, ast.Attribute) else []
+                elif isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, ast.Store):
+                    dove = n if isinstance(n, ast.Attribute) else n.value
+                    campi += [dove] if isinstance(dove, ast.Attribute) else []
+            self._scritture[m.path] = Counter(x.attr for x in campi)
+        return self._scritture[m.path]
 
     def costruisci(self, c: Cammino, cls: str, e: ast.Call, args: list[Valore], kw: dict, stato: Stato) -> Valore:
         init = self.an.method(cls, "__init__")

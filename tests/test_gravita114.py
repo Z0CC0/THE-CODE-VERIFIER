@@ -15,7 +15,7 @@ from tcv.comandi import carica, esegui
 from tcv.config import Config
 from tcv.context import build_context
 from tcv.filters import triage
-from tcv.models import Category, Finding, Severity, Status
+from tcv.models import Category, Finding, Severity
 
 
 def F(**kw):

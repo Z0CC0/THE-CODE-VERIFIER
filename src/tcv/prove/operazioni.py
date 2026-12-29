@@ -147,7 +147,8 @@ def _composte(radice: ast.AST, zona: _Zona, tipo: str, genitori: dict[int, ast.A
     trovati: dict[int, ast.expr] = {}
     for n in ast.walk(radice):
         if not isinstance(n, ast.expr):
-            if isinstance(n, ast.Return) and zona.precisa and _posto(n) == (zona.da, zona.a) and n.value is not None:
+            if isinstance(n, ast.Return) and n.value is not None and (
+                    _posto(n) == (zona.da, zona.a) if zona.precisa else tipo == "html" and zona.comincia_qui(n)):
                 trovati[id(n.value)] = n.value
             continue
         esatta = zona.precisa and _posto(n) == (zona.da, zona.a)
@@ -261,14 +262,11 @@ def _html(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
 
 
 def _code(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
-    return Operazione(e, _primo(e), "code") if nome in CODE or metodo == "from_string" else None
-
-
-def _deserialization(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
+    if nome in CODE or metodo == "from_string":
+        return Operazione(e, _primo(e), "code")
     if nome in DESERIALIZE or (nome == "yaml.load" and not _safe_loader(e)):
         return Operazione(e, _primo(e), "deserialization")
     return None
 
 
-_TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code,
-         "deserialization": _deserialization}
+_TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code}

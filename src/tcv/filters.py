@@ -999,6 +999,8 @@ def triage(findings: list[Finding], ctx: ProjectContext, cfg: Config) -> list[Fi
     explain_child_process_without_shell(findings, ctx)
     explain_generated(findings, ctx)
     explain_python_patterns(findings, ctx)
+    from tcv.prove.risultati import explain_guarded
+    explain_guarded(findings, ctx)
     explain_dependency_scope(findings, ctx)
     explain_exposure(findings, cfg)
     explain_dependency_chain(findings, ctx)

@@ -183,6 +183,12 @@ def trace_of(extra: dict, ctx: ProjectContext) -> list:
     return out[:12]
 
 
+def _regione(r: dict) -> tuple[int, int, int, int] | None:
+    da, a = r.get("start") or {}, r.get("end") or {}
+    punti = (da.get("line"), da.get("col"), a.get("line"), a.get("col"))
+    return punti if all(isinstance(p, int) and p > 0 for p in punti) else None
+
+
 def parse(text: str, ctx: ProjectContext) -> tuple[list[Finding], int]:
     try:
         data = json.loads(text)
@@ -213,5 +219,6 @@ def parse(text: str, ctx: ProjectContext) -> tuple[list[Finding], int]:
             cwe=cwe,
             confidence=(str(meta.get("confidence", "")).lower() or None),
             trace=trace_of(extra, ctx),
+            regione=_regione(r),
         ))
     return out, len(data.get("errors", []))

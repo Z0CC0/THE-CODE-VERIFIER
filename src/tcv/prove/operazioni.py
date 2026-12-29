@@ -12,7 +12,8 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_
-from tcv.prove.dominio import DAL_MODELLO, Motivo, Oggetto, Stato, motivi_sicuri
+from tcv.prove.dominio import DAL_MODELLO, Motivo, Oggetto, Stato, motivi_sicuri, testi
+from tcv.prove.firme import AMBIENTI
 from tcv.tools.flow import (
     CODE,
     DESERIALIZE,
@@ -86,7 +87,7 @@ def motivi(p: ProvePython, mod: Module, radice: ast.AST, tipo: str, regione: Reg
 
 
 def _motivi_di(p: ProvePython, o: Operazione) -> tuple[Motivo, ...] | None:
-    if o.tipo == "modello" and any(isinstance(a, Oggetto) and a.tipo == "pronto" for e in o.coperti
+    if o.tipo in ("modello", "ambiente") and any(isinstance(a, Oggetto) and a.tipo == "pronto" for e in o.coperti
                                    for v in p.registro.get(id(e), ()) for a in v):
         return None   # un Markup(...) passa nel modello senza protezione
     out: list[Motivo] = [o.motivo] if o.motivo else []
@@ -95,11 +96,18 @@ def _motivi_di(p: ProvePython, o: Operazione) -> tuple[Motivo, ...] | None:
         if not valori:
             return None  # mai raggiunta dal cammino
         for v in valori:
-            qui = motivi_sicuri(o.tipo, v)
+            if o.tipo == "ambiente":   # firme.py li riconosce solo con la protezione accesa
+                qui = () if all(isinstance(a, Oggetto) and _modello_del_programma(a) for a in v) else None
+            else:
+                qui = motivi_sicuri(o.tipo, v)
             if qui is None:
                 return None
             out += qui
     return tuple(dict.fromkeys(out))
+
+
+def _modello_del_programma(a: Oggetto) -> bool:
+    return a.tipo == "ambiente" or (a.tipo == "modello" and (a.dati is None or (isinstance(a.dati, frozenset) and testi(a.dati) is not None)))
 
 
 def _dopo_la_nascita(p: ProvePython, composte: list[Operazione], tipo: str, dove: ast.AST,
@@ -361,5 +369,12 @@ def _code(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     return None
 
 
+def _ambiente(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
+    """`Environment(autoescape=True)` e le pagine che ne escono: la regola dice «jinja2 usato senza un framework»."""
+    chi = [e] if nome in AMBIENTI or nome == "jinja2.Template" else [e.func.value] if metodo == "render" and isinstance(e.func, ast.Attribute) else []
+    motivo = Motivo(M_("i modelli hanno autoescape acceso: i caratteri speciali vengono protetti"), "", 0)
+    return Operazione(e, chi, "ambiente", motivo, [*e.args, *(k.value for k in e.keywords)]) if chi else None
+
+
 TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code,
-        "modello": _modello}
+        "modello": _modello, "ambiente": _ambiente}

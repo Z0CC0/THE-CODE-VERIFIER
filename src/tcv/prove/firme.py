@@ -34,7 +34,7 @@ _DI_DJANGO = {"django.core.signing.Signer", "django.core.signing.TimestampSigner
 _LA_FIRMA_STESSA = {"hexdigest", "digest", "encode", "decode", "hex", "copy"}
 _DECODIFICANO = {"base64.b64decode", "base64.urlsafe_b64decode", "base64.standard_b64decode", "base64.b32decode", "base64.a85decode",
                  "base64.b85decode", "binascii.unhexlify", "binascii.a2b_base64", "bytes.fromhex", "zlib.decompress", "gzip.decompress"}
-_AMBIENTI = {"jinja2.Environment", "jinja2.sandbox.SandboxedEnvironment"}
+AMBIENTI = {"jinja2.Environment", "jinja2.sandbox.SandboxedEnvironment"}
 
 
 def chiama(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
@@ -73,6 +73,8 @@ def _metodi(c: Cammino, e: ast.Call, args: list[Valore], kw: dict, stato: Stato)
         return dato(None, Prova("firmato", (m,)))
     if o.tipo == "ambiente" and e.func.attr == "from_string" and args:
         return frozenset({Oggetto("modello", args[0])})
+    if o.tipo == "ambiente" and e.func.attr in ("get_template", "select_template"):
+        return frozenset({Oggetto("modello")})   # il testo sta in un file: qui si sa solo che protegge
     if o.tipo in ("modello", "modello-django") and e.func.attr == "render":
         passati = [*args, *kw.values()]
         if o.tipo == "modello-django" and not (passati and all(isinstance(a, Elenco) for a in passati[0])):
@@ -99,7 +101,7 @@ def _modelli(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, s
     if nome in ("django.template.Context", "django.template.RequestContext"):
         dati = args[1:] if nome.endswith("RequestContext") else args
         return dati[0] if len(dati) == 1 and not kw else frozenset({Oggetto("pronto")})   # autoescape=False
-    if nome in _AMBIENTI or nome == "jinja2.Template":
+    if nome in AMBIENTI or nome == "jinja2.Template":
         protegge = next((k.value for k in e.keywords if k.arg == "autoescape"), None)
         if protegge is None or not _acceso(c, protegge, stato) or _si_spegne(c):
             return None

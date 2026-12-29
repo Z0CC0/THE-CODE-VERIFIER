@@ -43,6 +43,260 @@ def motivo(tipo: str, codice: str, **altri: str):
 
 
 NON_BASTA = {
+    "sito vuoto ammesso": ("redirect", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.netloc not in ('', 'a.example.com'):
+                abort(400)
+            x = request.args['u']
+            return redirect(x)  # QUI
+        """),
+    "sito None ammesso": ("redirect", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in (None, 'a.example.com'):
+                abort(400)
+            x = request.args['u']
+            return redirect(x)  # QUI
+        """),
+    "percorso di un altro indirizzo": ("url", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            z = urlsplit(request.args['z'])
+            x = 'https://a.example.com' + z.path
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "percorso senza controllo del sito": ("url", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            x = 'https://a.example.com' + p.path
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "percorso e sito di due indirizzi": ("url", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            z = urlsplit(request.args['z'])
+            x = f'https://{p.hostname}{z.path}'
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "query attaccata al sito": ("url", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            x = f'https://{p.hostname}{p.query}'
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "porta attaccata senza due punti": ("url", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            x = f'https://{p.hostname}{p.netloc}'
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "ricomposto con il sito non controllato": ("url", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.scheme != 'https':
+                abort(400)
+            x = urlunsplit(('https', p.hostname, p.path, p.query, ''))
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "ricomposto con netloc invece di hostname": ("url", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            x = urlunsplit(('https', p.netloc, p.path, p.query, ''))
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "ricomposto senza sito": ("redirect", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            x = urlunsplit(('', '', p.path, p.query, ''))
+            return redirect(x)  # QUI
+        """),
+    "ricomposto con lo schema della richiesta": ("redirect", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            x = urlunsplit((p.scheme, '', p.path, p.query, ''))
+            return redirect(x)  # QUI
+        """),
+    "classe con i siti dalla richiesta": ("redirect", """
+        from urllib.parse import urlsplit
+        class Meta:
+            def __init__(self, siti):
+                self.siti = frozenset(siti)
+            def scegli(self, x):
+                if urlsplit(x).hostname not in self.siti:
+                    return '/'
+                return x
+        @app.get('/x')
+        def x():
+            m = Meta(request.args.getlist('s'))
+            return redirect(m.scegli(request.args['u']))  # QUI
+        """),
+    "classe con l'insieme cambiato": ("redirect", """
+        from urllib.parse import urlsplit
+        class Meta:
+            def __init__(self, siti):
+                self.siti = set(siti)
+            def aggiungi(self, x):
+                self.siti.add(x)
+            def scegli(self, x):
+                if urlsplit(x).hostname not in self.siti:
+                    return '/'
+                return x
+        meta = Meta(['a.example.com'])
+        @app.get('/agg')
+        def agg():
+            meta.aggiungi(request.args['s'])
+            return ''
+        @app.get('/x')
+        def x():
+            return redirect(meta.scegli(request.args['u']))  # QUI
+        """),
+    "cartella e riserva, si usa altro": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args.get('n') or 'indice'
+            p = os.path.realpath(os.path.join('/srv/dati', n))
+            if not p.startswith('/srv/dati' + os.sep):
+                abort(400)
+            return open('/srv/altro/' + n).read()  # QUI
+        """),
+    "cartella e riserva, senza separatore": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args.get('n') or 'indice'
+            p = os.path.realpath(os.path.join('/srv/dati', n))
+            if not p.startswith('/srv/dati'):
+                abort(400)
+            return open(p).read()  # QUI
+        """),
+    "cartella e riserva, non risolto": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args.get('n') or 'indice'
+            p = os.path.join('/srv/dati', n)
+            if not p.startswith('/srv/dati' + os.sep):
+                abort(400)
+            return open(p).read()  # QUI
+        """),
+    "ambiente senza autoescape": ("ambiente", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'))  # QUI
+        """),
+    "ambiente con autoescape falso": ("ambiente", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'), autoescape=False)  # QUI
+        """),
+    "ambiente con autoescape da fuori": ("ambiente", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'), autoescape=os.environ.get('E'))  # QUI
+        """),
+    "ambiente spento dopo": ("ambiente", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'), autoescape=True)  # QUI
+        env.autoescape = False
+        """),
+    "modello della richiesta con autoescape": ("ambiente", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+
+        @app.get('/x')
+        def x():
+            return Template(request.args['t'], autoescape=True).render()  # QUI
+        """),
+    "pagina con un testo dichiarato pronto": ("ambiente", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'), autoescape=True)
+
+        @app.get('/x')
+        def x():
+            return env.get_template('a.html').render(n=Markup(request.args['n']))  # QUI
+        """),
+    "pagina di un ambiente aperto": ("ambiente", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'))
+
+        @app.get('/x')
+        def x():
+            return env.get_template('a.html').render(n=request.args['n'])  # QUI
+        """),
+    "pagina di un file per una risposta": ("html", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        from flask import Response
+        env = Environment(loader=FileSystemLoader('t'), autoescape=True)
+
+        @app.get('/x')
+        def x():
+            return Response(env.get_template('a.html').render(n=request.args['n']))  # QUI
+        """),
     "risposta html dichiarata": ("html", """
         from django.http import HttpResponse, HttpResponseBadRequest
         def vista(request):
@@ -1613,6 +1867,144 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "sito controllato e indirizzo della richiesta": ("redirect", "controllato", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.scheme != 'https' or p.hostname not in SITI:
+                abort(400)
+            x = request.args['u']
+            return redirect(x)  # QUI
+        """),
+    "percorso dopo il sito controllato": ("url", "indirizzo", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            x = f'https://{p.hostname}{p.path}'
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "percorso dopo il sito in una variabile": ("url", "indirizzo", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            sito = p.hostname
+            if sito not in SITI:
+                abort(400)
+            x = f'https://{sito}{p.path}'
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "ricomposto con il sito controllato": ("url", "indirizzo", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            x = urlunsplit(('https', p.hostname, p.path, p.query, ''))
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "ricomposto con un sito del codice": ("url", "indirizzo", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            x = urlunsplit(('https', 'a.example.com', p.path, p.query, ''))
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "ricomposto per un redirect": ("redirect", "destinazione", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            if p.hostname not in SITI:
+                abort(400)
+            x = urlunsplit(('https', p.hostname, p.path, p.query, ''))
+            return redirect(x)  # QUI
+        """),
+    "barra e percorso dopo il sito": ("url", "indirizzo", """
+        import requests
+        from urllib.parse import urlsplit, urlparse, urlunsplit, urljoin
+        SITI = {'a.example.com', 'b.example.com'}
+        @app.get('/x')
+        def x():
+            p = urlsplit(request.args['u'])
+            x = 'https://a.example.com/' + p.path
+            return requests.get(x, timeout=5).text  # QUI
+        """),
+    "classe con i siti": ("redirect", "destinazione", """
+        from urllib.parse import urlsplit, urlunsplit
+        class Meta:
+            def __init__(self, siti, riserva):
+                self.siti = frozenset(siti)
+                self.riserva = riserva
+            def scegli(self, x):
+                p = urlsplit(x)
+                if p.scheme != 'https' or p.hostname not in self.siti:
+                    return self.riserva
+                return urlunsplit(('https', p.hostname, p.path, p.query, ''))
+        meta = Meta(siti=['a.example.com', 'b.example.com'], riserva='https://a.example.com/')
+        @app.get('/x')
+        def x():
+            return redirect(meta.scegli(request.args.get('u', '')))  # QUI
+        """),
+    "cartella con riserva": ("path", "controllato", """
+        @app.get('/x')
+        def x():
+            n = request.args.get('n') or 'indice'
+            p = os.path.realpath(os.path.join('/srv/dati', n))
+            if not p.startswith('/srv/dati' + os.sep):
+                abort(400)
+            return open(p).read()  # QUI
+        """),
+    "cartella con riserva e pathlib": ("path", "controllato", """
+        @app.get('/x')
+        def x():
+            from pathlib import Path
+            BASE = Path('/srv/dati')
+            p = (BASE / request.args.get('n', 'indice')).resolve()
+            if not p.is_relative_to(BASE):
+                abort(400)
+            return p.read_text()  # QUI
+        """),
+    "ambiente con autoescape": ("ambiente", "autoescape", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'), autoescape=True)  # QUI
+        """),
+    "ambiente con select_autoescape": ("ambiente", "autoescape", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'), autoescape=select_autoescape(['html']))  # QUI
+        """),
+    "pagina di un ambiente protetto": ("ambiente", "autoescape", """
+        import jinja2
+        from jinja2 import DictLoader, Environment, FileSystemLoader, Template, select_autoescape
+        from markupsafe import Markup
+        env = Environment(loader=FileSystemLoader('t'), autoescape=True)
+
+        @app.get('/x')
+        def x():
+            return env.get_template('a.html').render(n=request.args['n'])  # QUI
+        """),
     "risposta di solo testo": ("html", "risposta", """
         from django.http import HttpResponse, HttpResponseBadRequest
         def vista(request):

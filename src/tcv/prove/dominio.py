@@ -24,6 +24,7 @@ from tcv.tools.flow import EXTRA_CHARS, SQL_TEXT, anchored_chars
 # "external-sito": una pagina caricata nella finestra del programma, dove conta anche il sito.
 TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html", "external", "external-sito", "argomento")
 MAX_VARIANTI = 12
+SITO = {"hostname", "host", "netloc", "origin"}
 RICHIESTA = "richiesta"
 GIUNTO = "\x02"   # la giunzione di os.path.join e di Path / x: un pezzo assoluto dopo di lei butta via cio' che precede
 OSCURO = "\x00"   # testo del codice che qui non si conosce: dopo di lui non si sa se si e' fra virgolette
@@ -275,8 +276,8 @@ def applica(a, fatti: dict[Hashable, tuple[Prova, ...]]):
         elementi = frozenset(applica(x, fatti) for x in a.elementi)
         campi = tuple((k, frozenset(applica(x, fatti) for x in v)) for k, v in a.campi)
         return a if elementi == a.elementi and campi == a.campi else replace(a, elementi=elementi, campi=campi)
-    if isinstance(a, Oggetto) and a.tipo == "indirizzo" and isinstance(a.dati, frozenset):
-        return replace(a, dati=frozenset(applica(x, fatti) for x in a.dati))
+    if isinstance(a, Oggetto):
+        return _applica_a_oggetto(a, fatti)
     if not isinstance(a, tuple) or all(isinstance(p, str) or p.chi is None for p in a):
         return a
     if len(a) > 1 and (k := chiave_di(a)) in fatti and k is not None:
@@ -285,11 +286,36 @@ def applica(a, fatti: dict[Hashable, tuple[Prova, ...]]):
                  for p in a)
 
 
+def _applica_a_oggetto(a: Oggetto, fatti: dict[Hashable, tuple[Prova, ...]]) -> Oggetto:
+    dati = a.dati
+    if a.tipo == "indirizzo" and isinstance(dati, frozenset):
+        dati = frozenset(applica(x, fatti) for x in dati)
+    elif a.tipo == "campi" and isinstance(dati, tuple):
+        dati = tuple((k, frozenset(applica(x, fatti) for x in v)) for k, v in dati)
+    elif a.tipo == "tupla" and isinstance(dati, tuple):
+        dati = tuple(frozenset(applica(x, fatti) for x in v) for v in dati)
+    return a if dati == a.dati else replace(a, dati=dati)
+
+
 def _nuove(d: Dato, fatti: dict[Hashable, tuple[Prova, ...]]) -> tuple[Prova, ...]:
     if d.chi is None:
         return ()
     da_testo = d.chi != _di_chi(d.chi)
     return tuple(p for p in fatti.get((("dato", _di_chi(d.chi)),), ()) if p not in d.prove and not (da_testo and p.come == "senza-testo"))
+
+
+def chiave_indirizzo(dati) -> Hashable:
+    """Il nome dell'indirizzo scomposto da urlsplit() o new URL(), se si riconosce."""
+    a = next(iter(dati)) if isinstance(dati, frozenset) and len(dati) == 1 else None
+    return a if isinstance(a, tuple) and testo_scritto(a) is not None else chiave_di(a)
+
+
+def pezzo_di_indirizzo(quale: str, tipo: str, dati) -> Valore | None:
+    """Il testo del sito (`tipo`: hostname, netloc...) o del percorso di un indirizzo: lo stesso ogni volta che si legge."""
+    k = chiave_indirizzo(dati)
+    if k is None:
+        return None
+    return dato((quale, tipo, k) if quale == "sito-di" else (quale, k), testo=True)
 
 
 def _di_chi(chi: Hashable) -> Hashable:
@@ -576,14 +602,21 @@ _PERCORSO_INTERNO = re.compile(r"^(?:/(?![/\\\x01])[^\x00]|[?#])")
 def _indirizzo_con_segni(a: Pezzi) -> str:
     """L'indirizzo con \\x01 dove c'e' un dato che puo' cambiare il sito."""
     out = []
-    for p in a:
+    for i, p in enumerate(a):
         if isinstance(p, str):
             out.append(p.replace(GIUNTO, "/"))
         elif inerte(p) is not None:
             out.append("x")
+        elif i and _dello_stesso_indirizzo(a[i - 1], p):   # il percorso di un indirizzo con un sito comincia con una barra
+            out.append("/" + IGNOTO_QUI)
         else:
             out.append(IGNOTO_QUI)
     return "".join(out)
+
+
+def _dello_stesso_indirizzo(sito, percorso: Dato) -> bool:
+    chi, suo = _di_chi(percorso.chi), _di_chi(sito.chi) if isinstance(sito, Dato) and inerte(sito) is not None else None
+    return isinstance(chi, tuple) and isinstance(suo, tuple) and chi[0] == "percorso-di" and suo[0] == "sito-di" and chi[1] == suo[2]
 
 
 def _primo_fisso(a: Pezzi) -> tuple[Motivo, ...] | None:

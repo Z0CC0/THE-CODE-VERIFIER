@@ -284,7 +284,7 @@ class CamminoJs(Cammino):
         nome = self.testo_di(elenco)
         testo = M_("controllato sull'elenco fisso {nome}", nome=nome) if isinstance(elenco, (ast.Name, ast.Attribute)) else \
             M_("controllato su un elenco fisso di valori")
-        self.prova_su(soggetto, Prova("elenco", (self.perche(dove, testo),)), stato)
+        self.prova_su(soggetto, Prova("elenco", (self.perche(dove, testo),), "vuoto" if "" in voci else ""), stato)
 
     def _nome_della_cartella(self, soggetto: ast.expr, valori: Valore | None, stato: Stato) -> None:
         """`fs.readdirSync(BASE).includes(nome)`: e' uno di quei nomi."""
@@ -321,10 +321,11 @@ class CamminoJs(Cammino):
 
     # --- percorsi relativi
     def percorso_relativo(self, e: ast.Call, base: Valore, percorso: Valore) -> Valore:
-        if not self.affidabile(base) or len(percorso) != 1:
+        dove = e.args[1].id if isinstance(e.args[1], ast.Name) and self.ferma(e.args[1].id) else None
+        if not self.affidabile(base) or (len(percorso) != 1 and dove is None):
             return self.nuovo()
         n = self.tutto.numero_nuovo()
-        self.tutto.relativi[n] = (next(iter(percorso)), self.testo_di(e.args[0]))
+        self.tutto.relativi[n] = (percorso, dove, self.testo_di(e.args[0]))
         return dato(("relativo", n), testo=True)
 
     def pezzo_di_relativo(self, e: ast.expr, quale: str, stato: Stato) -> None:
@@ -333,12 +334,15 @@ class CamminoJs(Cammino):
         if not (isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and isinstance(a[0].chi, tuple)
                 and a[0].chi[0] == "relativo"):
             return
-        percorso, cartella = self.tutto.relativi[a[0].chi[1]]
+        percorso, dove, cartella = self.tutto.relativi[a[0].chi[1]]
         m = self.perche(e, M_("controllato che resti dentro la cartella {cartella}", cartella=cartella))
         stato.prova(a, Prova("relativo", (m,), quale))
         fatti = stato.fatti.get(chiave_di(a), ())
         if {"inizio", "assoluto"} <= {p.simboli for p in fatti if p.come == "relativo"}:
-            self.dentro_di(percorso, Prova("dentro", (m,)), stato)
+            if len(percorso) == 1:
+                self.dentro_di(next(iter(percorso)), Prova("dentro", (m,)), stato)
+            elif stato.nomi.get(dove) == percorso:
+                self.tutti_dentro(dove, Prova("dentro", (m,)), stato)
 
     # -------------------------------------------------------------- funzioni passate ad altre funzioni
     def _segui_funzione(self, f: ast.expr, valori: list[Valore], stato: Stato) -> tuple[CamminoJs | None, Function | None]:

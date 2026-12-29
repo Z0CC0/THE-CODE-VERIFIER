@@ -10,6 +10,7 @@ import ast
 import re
 from collections import Counter
 from collections.abc import Iterable
+from itertools import product
 
 from tcv.context import ProjectContext
 from tcv.lingua import M_, Testo
@@ -49,6 +50,8 @@ Regione = tuple[int, int | None, int, int | None]   # riga, colonna, riga finale
 MAX_PASSI = 60_000       # espressioni guardate per un risultato
 MAX_IN_TUTTO = 1_200_000  # e per tutti i risultati di un progetto: poi i risultati restano come sono
 MAX_CHIAMANTI = 12
+MAX_SCELTE = 3
+MAX_VOLTE = 6
 MAX_CATENA = 3
 METODI_ROTTA = {"route", "get", "post", "put", "patch", "delete", "websocket", "api_route", "head", "options"}
 DECORATORI_NOTI = {"staticmethod", "classmethod", "functools.lru_cache", "functools.cache", "functools.wraps",
@@ -107,6 +110,8 @@ class ProvePython:
         self.sorgenti = sorgenti
         self._importa: dict[str, set[str]] | None = None
         self._vicini: dict[str, set[str]] = {}
+        self._a_sorpresa: set[str] | None = None
+        self._con_setattr: set[str] | None = None
         self.an = analisi or Analysis(sorgenti if scelti is None else da_leggere(sorgenti, scelti, self.importa()))
         self.chi_chiama = False  # si seguono anche le funzioni che chiamano quella dell'operazione?
         self._registri: dict[bool, dict[int, set[Valore]]] = {False: {}, True: {}}
@@ -126,6 +131,7 @@ class ProvePython:
         self._viste: dict[tuple[str, int], dict[str, list]] = {}
         self._chiamate: dict[tuple, Cammino] = {}
         self._cambiati: dict[tuple[str, str], bool] = {}
+        self._nascosti: dict[str, bool] = {}
         self._righe: dict[tuple[str, str], list[str]] = {}
         self._citate: dict[str, list[tuple[Module, ast.Call]]] = {}
         self._ripetute = self._funzioni_ripetute()
@@ -146,7 +152,9 @@ class ProvePython:
         """I file che possono toccare le cose di quel modulo: chi lo importa, anche passando da altri, e cio' che questi
         importano. In un progetto con tante parti separate lo stesso nome altrove e' un'altra cosa."""
         if mod.path not in self._vicini:
-            presi = {mod.path, *(rel for rel, t in self.sorgenti.items() if self.IMPORTA_A_SORPRESA.search(t))}
+            if self._a_sorpresa is None:
+                self._a_sorpresa = {rel for rel, t in self.sorgenti.items() if self.IMPORTA_A_SORPRESA.search(t)}
+            presi = {mod.path, *self._a_sorpresa}
             while nuovi := {rel for rel, quali in self.importa().items() if rel not in presi and quali & presi}:
                 presi |= nuovi
             da_fare = list(presi)
@@ -362,11 +370,18 @@ class ProvePython:
 
     def _cambiato_di_nascosto(self, mod: Module) -> bool:
         """Un ciclo che riempie il modulo da un file o dalla richiesta: `globals()[k] = v`, `setattr(config, k, v)`."""
+        if mod.path not in self._nascosti:
+            self._nascosti[mod.path] = self._riempito_da_fuori(mod)
+        return self._nascosti[mod.path]
+
+    def _riempito_da_fuori(self, mod: Module) -> bool:
         if _GLOBALI.search(self.sorgenti.get(mod.path, "")):
             return True
         breve = re.escape(mod.name.rsplit(".", 1)[-1])
         rx = re.compile(rf"(?:setattr\(\s*|vars\(\s*)(?:\w+\.)*(?:{breve}|modules\b[^,\n]*)\s*(?:,\s*(?![\s\"'])|\))|\b{breve}\.__dict__")
-        return any(rx.search(self.sorgenti.get(rel, "")) for rel in self.vicini(mod))
+        if self._con_setattr is None:
+            self._con_setattr = {rel for rel, t in self.sorgenti.items() if any(x in t for x in ("setattr(", "vars(", ".__dict__"))}
+        return any(rx.search(self.sorgenti[rel]) for rel in self.vicini(mod) & self._con_setattr)
 
     def _righe_con(self, mod: Module, nome: str) -> list[str]:
         """Le righe che contengono quel nome, nei file che vedono il modulo."""
@@ -452,12 +467,11 @@ class ProvePython:
     def _segui(self, da: Cammino, fn: Function, legati: dict[str, Valore], stato: Stato) -> Cammino:
         c = self.Cammino(self, fn.module, fn, registra=False, livello=da.livello + 1, cattura=da.cattura)
         c.di_una_chiamata = True
-        inizio = self.definite_di(da, fn)
-        inizio.fatti = dict(stato.fatti)
-        inizio.nomi.update({**self.in_piu(stato), **legati})
+        fuori, in_piu = self.definite_di(da, fn), self.in_piu(stato)
         self._in_corso.append(fn.qual)
         try:
-            c.finita = c.blocco(fn.node.body, inizio)
+            c.finita = unisci_stati([c.blocco(fn.node.body, Stato({**fuori.nomi, **in_piu, **scelta}, dict(stato.fatti)))
+                                     for scelta in uno_per_volta(legati)])
         finally:
             self._in_corso.pop()
         return c
@@ -994,16 +1008,30 @@ def _riesportato(albero: ast.Module, nome: str) -> bool:
     return any(isinstance(n, ast.ImportFrom) and any(a.name == nome for a in n.names) for n in ast.walk(albero))
 
 
+def uno_per_volta(legati: dict[str, Valore]) -> list[dict[str, Valore]]:
+    """`leggi(request.args.get("n", "indice"))`: la funzione si percorre una volta con il valore arrivato e una con quello di
+    riserva, cosi' un controllo su cio' che ne deriva si sa di quale parla."""
+    tanti = {n: v for n, v in legati.items() if 1 < len(v) <= MAX_SCELTE and any(isinstance(a, tuple) and any(isinstance(p, Dato) for p in a) for a in v)}
+    volte = 1
+    for v in tanti.values():
+        volte *= len(v)
+    if not tanti or volte > MAX_VOLTE:
+        return [legati]
+    modi = [dict(zip(tanti, scelta, strict=True)) for scelta in product(*(sorted(v, key=repr) for v in tanti.values()))]
+    return [{**legati, **{n: frozenset({a}) for n, a in modo.items()}} for modo in modi]
+
+
 def _usi(albero: ast.Module, nome: str) -> list[ast.Call] | None:
     """Dove `nome` viene chiamato; None se compare anche in un altro modo."""
     chiamati = {id(n.func): n for n in ast.walk(albero) if isinstance(n, ast.Call)}
+    campi = {id(k) for n in ast.walk(albero) if isinstance(n, ast.Dict) for k in n.keys}   # {"righe": righe()}
     out = []
     for n in ast.walk(albero):
         if (isinstance(n, ast.Name) and n.id == nome) or (isinstance(n, ast.Attribute) and n.attr == nome):
             if id(n) not in chiamati:
                 return None
             out.append(chiamati[id(n)])
-        elif isinstance(n, ast.Constant) and n.value == nome:
+        elif isinstance(n, ast.Constant) and n.value == nome and id(n) not in campi:
             return None  # __all__, getattr(modulo, "nome")
     return out
 

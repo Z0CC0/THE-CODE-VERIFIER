@@ -18,6 +18,7 @@ from tcv.prove.dominio import (
     IGNOTO,
     INERTI,
     RICHIESTA,
+    SITO,
     Dato,
     Elenco,
     Motivo,
@@ -31,6 +32,7 @@ from tcv.prove.dominio import (
     dato,
     elementi_di,
     parla_di,
+    pezzo_di_indirizzo,
     provato,
     scritto,
     testi,
@@ -475,7 +477,8 @@ class Cammino:
             nome = _dotted(destro if not isinstance(destro, ast.Call) else destro.func) or ""
             testo = M_("controllato sull'elenco fisso {nome}", nome=nome) if nome else \
                 M_("controllato su un elenco fisso di valori")
-            self.prova_su(test.left, Prova("elenco", (self.perche(test, testo),)), stato)
+            ammessi = unione(a.chiavi if a.chiavi is not None else a.elementi for a in destra if isinstance(a, Elenco))
+            self.prova_su(test.left, Prova("elenco", (self.perche(test, testo),), con_il_vuoto(ammessi)), stato)
         elif len(destra) == 1 and isinstance(a := next(iter(destra)), Elenco) and a.chiavi is None:
             for x in a.elementi if len(a.elementi) == 1 else ():   # `nome in os.listdir(BASE)`: e' uno di quei nomi
                 for p in x[0].prove if isinstance(x, tuple) and len(x) == 1 and isinstance(x[0], Dato) else ():
@@ -492,7 +495,8 @@ class Cammino:
     def _uguali(self, test: ast.Compare, sinistra: Valore, destra: Valore, stato: Stato) -> None:
         for e, altro in ((test.left, destra), (test.comparators[0], sinistra)):
             if testi(altro) is not None:
-                self.prova_su(e, Prova("elenco", (self.perche(test, M_("confrontato con un valore scritto nel codice")),)), stato)
+                motivo = self.perche(test, M_("confrontato con un valore scritto nel codice"))
+                self.prova_su(e, Prova("elenco", (motivo,), con_il_vuoto(altro)), stato)
                 continue
             for a in altro if len(altro) == 1 else ():
                 if isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato):
@@ -516,9 +520,26 @@ class Cammino:
         prova = Prova("dentro", (self.perche(dove, M_("controllato che resti dentro la cartella {cartella}",
                                                       cartella=self.testo_di(base))),))
         v = self.val(e, stato)
-        if len(v) != 1:
-            return
-        self.dentro_di(next(iter(v)), prova, stato)
+        if len(v) == 1:
+            self.dentro_di(next(iter(v)), prova, stato)
+        elif isinstance(e, ast.Name) and e.id in stato.nomi:   # con un valore di riserva: vale per questa variabile
+            self.tutti_dentro(e.id, prova, stato)
+
+    def tutti_dentro(self, nome: str, prova: Prova, stato: Stato) -> None:
+        stato.nomi[nome] = frozenset(_con_prova(a, prova) if isinstance(a, tuple) and isinstance(a[0], Dato) and a[0].risolto else a
+                                     for a in stato.nomi[nome])
+
+    def ferma(self, nome: str) -> bool:
+        """La variabile ha un valore solo per tutta la funzione."""
+        return self.legami.get(nome) == 1 and nome not in self.cambiate_dentro and not self.cicli
+
+    def _da_cui_viene(self, nome: str, stato: Stato) -> str | None:
+        """`u = new URL(q, BASE)`: la variabile q, se da li' in poi non e' cambiata."""
+        espressione, nomi = stato.condizioni.get(nome, (None, ()))
+        x = espressione.args[0] if isinstance(espressione, ast.Call) and espressione.args else None
+        if isinstance(x, ast.Name) and self.ferma(x.id) and self.ferma(nome) and dict(nomi).get(x.id, IGNOTO) == stato.nomi.get(x.id):
+            return x.id
+        return None
 
     def dentro_di(self, a, prova: Prova, stato: Stato) -> None:
         """Il controllo della cartella vale per il percorso risolto `a` e per quello da cui e' stato risolto."""
@@ -548,7 +569,8 @@ class Cammino:
             e = e.target
         v = self.val(e, stato)
         if isinstance(e, (ast.Attribute, ast.Name)) and self.lib.parte_di_indirizzo(v) and p.come == "elenco":
-            self._sito_controllato(e, v, p, stato)
+            if p.simboli != "vuoto":   # un indirizzo senza sito puo' essere `javascript:...`
+                self._sito_controllato(e, v, p, stato)
             return
         if len(v) == 1:
             stato.prova(next(iter(v)), p)
@@ -562,12 +584,19 @@ class Cammino:
         """urlparse(u).hostname in SITI: u va su un sito dell'elenco. `e`: l'espressione controllata."""
         e = e.value if isinstance(e, ast.Attribute) else e
         for a in v:
-            if isinstance(a, Oggetto) and a.tipo in ("hostname", "netloc") and len(v) == 1:
+            if isinstance(a, Oggetto) and a.tipo in SITO and len(v) == 1:
+                for tipo in {a.tipo, "hostname"} if a.tipo != "origin" else {a.tipo}:
+                    for pezzo in pezzo_di_indirizzo("sito-di", tipo, a.dati) or ():
+                        stato.prova(pezzo, p)
                 for m in p.motivi:
                     nuova = Prova("host", (Motivo(M_("sito dell'indirizzo {cosa}", cosa=m.testo), m.file, m.riga),))
                     for x in a.dati if isinstance(a.dati, frozenset) and len(a.dati) == 1 else ():
                         stato.prova(x, nuova)
-                    if isinstance(e, ast.Name) and isinstance(a.dati, frozenset) and len(stato.nomi.get(e.id, ())) == 1:
+                    if isinstance(e, ast.Name) and isinstance(a.dati, frozenset) and len(a.dati) > 1 \
+                            and (q := self._da_cui_viene(e.id, stato)) is not None:
+                        stato.nomi[q] = frozenset(_con_prova(x, nuova) for x in stato.nomi[q])
+                    if isinstance(e, ast.Name) and isinstance(a.dati, frozenset) \
+                            and [x.tipo for x in stato.nomi.get(e.id, ()) if isinstance(x, Oggetto)] == ["indirizzo"]:
                         stato.nomi[e.id] = frozenset({Oggetto("indirizzo", frozenset(_con_prova(x, nuova) for x in a.dati))})
 
     def _raffina_chiamata(self, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
@@ -883,6 +912,11 @@ def _con_prova(a, p: Prova):
     if isinstance(a, Elenco) and p.come == "elementi":
         return replace(a, elementi=frozenset(_con_prova(x, q) for x in a.elementi for q in p.interne[:1]), campi=())
     return a
+
+
+def con_il_vuoto(ammessi: Valore) -> str:
+    """Il segno delle prove di un elenco che ammette anche il testo vuoto o None."""
+    return "vuoto" if {"", "None"} & set(testi(ammessi) or ()) else ""
 
 
 def _mutabile(v: Valore) -> bool:

@@ -16,6 +16,231 @@ const BASE = path.resolve('dati');
 """
 
 NON_BASTA = {
+    "relativo a meta' con riserva": ("path", """
+        const fs = require('fs');
+        const path = require('path');
+        const ROOT = path.resolve('/srv/pagine');
+        app.get('/x', async (req, res) => {
+          const n = String(req.query.n || 'indice.md');
+          const t = path.resolve(ROOT, n);
+          const r = path.relative(ROOT, t);
+          if (r.startsWith('..')) return res.sendStatus(400);
+          res.send(fs.readFileSync(t, 'utf8')); // QUI
+        });
+        """),
+    "relativo con riserva e uso del nome": ("path", """
+        const fs = require('fs');
+        const path = require('path');
+        const ROOT = path.resolve('/srv/pagine');
+        app.get('/x', async (req, res) => {
+          const n = String(req.query.n || 'indice.md');
+          const t = path.resolve(ROOT, n);
+          const r = path.relative(ROOT, t);
+          if (r.startsWith('..') || path.isAbsolute(r)) return res.sendStatus(400);
+          res.send(fs.readFileSync('/srv/altro/' + n, 'utf8')); // QUI
+        });
+        """),
+    "relativo di un altro percorso": ("path", """
+        const fs = require('fs');
+        const path = require('path');
+        const ROOT = path.resolve('/srv/pagine');
+        app.get('/x', async (req, res) => {
+          const n = String(req.query.n || 'indice.md');
+          const t = path.resolve(ROOT, n);
+          const r = path.relative(ROOT, t);
+          const z = path.resolve(ROOT, String(req.query.z || 'a.md'));
+          if (r.startsWith('..') || path.isAbsolute(r)) return res.sendStatus(400);
+          res.send(fs.readFileSync(z, 'utf8')); // QUI
+        });
+        """),
+    "relativo prima di cambiare il percorso": ("path", """
+        const fs = require('fs');
+        const path = require('path');
+        const ROOT = path.resolve('/srv/pagine');
+        app.get('/x', async (req, res) => {
+          let t = path.resolve(ROOT, String(req.query.n || 'a.md'));
+          const r = path.relative(ROOT, t);
+          if (r.startsWith('..') || path.isAbsolute(r)) return res.sendStatus(400);
+          if (req.query.z) t = path.resolve(ROOT, String(req.query.z || 'a.md'));
+          res.send(fs.readFileSync(t, 'utf8')); // QUI
+        });
+        """),
+    "sito di file": ("redirect", """
+        const SITO = new URL('file:///srv/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (t.hostname !== SITO.hostname) return res.sendStatus(400);
+          res.redirect(t.href); // QUI
+        });
+        """),
+    "sito vuoto nell'elenco": ("redirect", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (!['', 'portale.example.com'].includes(t.hostname)) return res.sendStatus(400);
+          res.redirect(t.href); // QUI
+        });
+        """),
+    "sito controllato e usato un altro dato": ("redirect", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (t.host !== SITO.host) return res.sendStatus(400);
+          res.redirect(req.query.v || '/'); // QUI
+        });
+        """),
+    "sito controllato e poi cambiato": ("redirect", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          let u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (t.host !== SITO.host) return res.sendStatus(400);
+          if (req.query.v) u = req.query.v;
+          res.redirect(u); // QUI
+        });
+        """),
+    "sito di un'altra variabile uguale": ("redirect", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          const w = req.query.v ? (req.query.u || '/') : '/';
+          const z = new URL(req.query.z || '/', SITO);
+          if (z.host !== SITO.host) return res.sendStatus(400);
+          res.redirect(t.href); // QUI
+        });
+        """),
+    "sito dalla richiesta": ("redirect", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (t.host !== new URL(req.query.b).host) return res.sendStatus(400);
+          res.redirect(t.href); // QUI
+        });
+        """),
+    "joi e il corpo di prima": ("url", """
+        const Joi = require('joi');
+        const S = Joi.object({ sito: Joi.string().valid('a.example.com').required() });
+        const valida = (s) => (req, res, next) => { const { value, error } = s.validate(req.body); req.body = value; next(); };
+        app.post('/x', valida(S), async (req, res) => {
+          const { sito } = req.body;
+          const r = await fetch(`https://${sito}/api`); // QUI
+          res.json(await r.json());
+        });
+        """),
+    "funzione con lo stesso nome di un campo dato altrove": ("sql", """
+        async function righe(x) {
+          return db.query('SELECT a FROM t ORDER BY ' + x); // QUI
+        }
+        registra('righe', righe);
+        app.get('/x', async (req, res) => {
+          res.json({ righe: await righe('a') });
+        });
+        """),
+    "nunjucks spento": ("html", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: false });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString('<p>{{ n }}</p>', { n: req.query.n })); // QUI
+        });
+        """),
+    "nunjucks con safe": ("html", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: true });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString('<p>{{ n | safe }}</p>', { n: req.query.n })); // QUI
+        });
+        """),
+    "nunjucks in un href": ("html", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: true });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString('<a href="{{ n }}">x</a>', { n: req.query.n })); // QUI
+        });
+        """),
+    "nunjucks in uno script": ("html", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: true });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString('<script>var n = "{{ n }}"</script>', { n: req.query.n })); // QUI
+        });
+        """),
+    "nunjucks con il modello della richiesta": ("html", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: true });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString(req.query.t, { n: 1 })); // QUI
+        });
+        """),
+    "nunjucks con SafeString": ("html", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: true });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString('<p>{{ n }}</p>', { n: new nunjucks.runtime.SafeString(req.query.n) })); // QUI
+        });
+        """),
+    "nunjucks e altro testo": ("html", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: true });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString('<p>{{ n }}</p>', { n: 1 }) + req.query.n); // QUI
+        });
+        """),
+    "handlebars con tre graffe": ("html", """
+        const Handlebars = require('handlebars');
+        const pagina = Handlebars.compile('<h1>{{{nome}}}</h1>');
+        app.get('/x', async (req, res) => {
+          res.send(pagina({ nome: req.query.n })); // QUI
+        });
+        """),
+    "handlebars con la e commerciale": ("html", """
+        const Handlebars = require('handlebars');
+        const pagina = Handlebars.compile('<h1>{{& nome}}</h1>');
+        app.get('/x', async (req, res) => {
+          res.send(pagina({ nome: req.query.n })); // QUI
+        });
+        """),
+    "handlebars senza protezione": ("html", """
+        const Handlebars = require('handlebars');
+        const pagina = Handlebars.compile('<h1>{{nome}}</h1>', { noEscape: true });
+        app.get('/x', async (req, res) => {
+          res.send(pagina({ nome: req.query.n })); // QUI
+        });
+        """),
+    "mustache che cambia i segni": ("html", """
+        const Mustache = require('mustache');
+        app.get('/x', async (req, res) => {
+          res.send(Mustache.render('{{=<% %>=}}<p><%& n %></p>', { n: req.query.n })); // QUI
+        });
+        """),
+    "ejs con il trattino": ("html", """
+        const ejs = require('ejs');
+        app.get('/x', async (req, res) => {
+          res.send(ejs.render('<p><%- n %></p>', { n: req.query.n })); // QUI
+        });
+        """),
+    "ejs con escape cambiato": ("html", """
+        const ejs = require('ejs');
+        app.get('/x', async (req, res) => {
+          res.send(ejs.render('<p><%= n %></p>', { n: req.query.n }, { escape: (x) => x })); // QUI
+        });
+        """),
+    "ejs in un attributo senza virgolette": ("html", """
+        const ejs = require('ejs');
+        app.get('/x', async (req, res) => {
+          res.send(ejs.render('<p title=<%= n %>>x</p>', { n: req.query.n })); // QUI
+        });
+        """),
+    "mustache concatenato": ("html", """
+        const Mustache = require('mustache');
+        app.get('/x', async (req, res) => {
+          res.send(Mustache.render('<p>' + req.query.n + '{{ n }}</p>', { n: 1 })); // QUI
+        });
+        """),
     "giro su valori liberi": ("sql", """
         app.get('/x', async (req, res) => {
           const o = [];
@@ -1768,6 +1993,105 @@ ALTRI_FILE_NON_BASTA = {
 }
 
 BASTA = {
+    "relativo con riserva": ("path", "controllato", """
+        const fs = require('fs');
+        const path = require('path');
+        const ROOT = path.resolve('/srv/pagine');
+        app.get('/x', async (req, res) => {
+          const n = String(req.query.n || 'indice.md');
+          const t = path.resolve(ROOT, n);
+          const r = path.relative(ROOT, t);
+          if (r.startsWith('..') || path.isAbsolute(r)) return res.sendStatus(400);
+          res.send(fs.readFileSync(t, 'utf8')); // QUI
+        });
+        """),
+    "relativo in una funzione che da' null": ("path", "controllato", """
+        const fs = require('fs');
+        const path = require('path');
+        const ROOT = path.resolve('/srv/pagine');
+        function trova(n) {
+          const t = path.resolve(ROOT, n);
+          const r = path.relative(ROOT, t);
+          if (!r || r.startsWith('..') || path.isAbsolute(r)) return null;
+          return t;
+        }
+        app.get('/x', async (req, res) => {
+          const t = trova(String(req.query.n || 'indice.md'));
+          if (!t) return res.sendStatus(400);
+          res.send(fs.readFileSync(t, 'utf8')); // QUI
+        });
+        """),
+    "sito uguale a quello del programma": ("redirect", "confrontato", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (t.host !== SITO.host || t.protocol !== SITO.protocol) return res.sendStatus(400);
+          res.redirect(t.href); // QUI
+        });
+        """),
+    "sito controllato, si usa il dato": ("redirect", "confrontato", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (t.host !== SITO.host || t.protocol !== SITO.protocol) return res.sendStatus(400);
+          res.redirect(u); // QUI
+        });
+        """),
+    "sito con origin": ("redirect", "confrontato", """
+        const SITO = new URL('https://portale.example.com/');
+        app.get('/x', async (req, res) => {
+          const u = req.query.u || '/';
+          const t = new URL(u, SITO);
+          if (t.origin !== SITO.origin) return res.sendStatus(400);
+          res.redirect(t.href); // QUI
+        });
+        """),
+    "joi in un modo e nell'altro": ("url", "accetta", """
+        const Joi = require('joi');
+        const S = Joi.object({ sito: Joi.string().valid('a.example.com', 'b.example.com').required() });
+        const valida = (s) => (req, res, next) => { const { value, error } = s.validate(req.body); if (error) { res.sendStatus(400); return; } req.body = value; next(); };
+        app.post('/x', valida(S), async (req, res) => {
+          const { sito } = req.body;
+          const r = await fetch(`https://${sito}/api`); // QUI
+          res.json(await r.json());
+        });
+        """),
+    "campo con il nome della funzione": ("sql", "passare", """
+        async function righe(x) {
+          return db.query('SELECT a FROM t LIMIT ' + x); // QUI
+        }
+        app.get('/x', async (req, res) => {
+          res.json({ righe: await righe(Number(req.query.n) || 10) });
+        });
+        """),
+    "nunjucks protetto": ("html", "variabile", """
+        const nunjucks = require('nunjucks');
+        const env = new nunjucks.Environment(null, { autoescape: true });
+        app.get('/x', async (req, res) => {
+          res.send(env.renderString('<p>{{ n }}</p>', { n: req.query.n })); // QUI
+        });
+        """),
+    "handlebars protetto": ("html", "variabile", """
+        const Handlebars = require('handlebars');
+        const pagina = Handlebars.compile('<h1>{{nome}}</h1>');
+        app.get('/x', async (req, res) => {
+          res.send(pagina({ nome: req.query.n })); // QUI
+        });
+        """),
+    "mustache protetto": ("html", "variabile", """
+        const Mustache = require('mustache');
+        app.get('/x', async (req, res) => {
+          res.send(Mustache.render('<ul>{{#voci}}<li>{{nome}}</li>{{/voci}}</ul>', { voci: [{ nome: req.query.n }] })); // QUI
+        });
+        """),
+    "ejs protetto": ("html", "variabile", """
+        const ejs = require('ejs');
+        app.get('/x', async (req, res) => {
+          res.send(ejs.render('<p title="<%= n %>"><%= n %></p>', { n: req.query.n })); // QUI
+        });
+        """),
     "giro che scarta": ("sql", "controllato", """
         app.get('/x', async (req, res) => {
           const parti = [];

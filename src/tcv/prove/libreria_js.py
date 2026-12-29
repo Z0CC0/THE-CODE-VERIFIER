@@ -15,11 +15,12 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
-from tcv.prove import espressioni, schemi_js
+from tcv.prove import espressioni, modelli_js, schemi_js
 from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
     RICHIESTA,
+    SITO,
     Dato,
     Elenco,
     Oggetto,
@@ -32,6 +33,7 @@ from tcv.prove.dominio import (
     e_testo,
     elementi_di,
     inerte,
+    pezzo_di_indirizzo,
     provato,
     prove_da_vietati,
     reso_testo,
@@ -155,7 +157,17 @@ def _attributo_di(c: CamminoJs, e: ast.Attribute, a, base: Valore, stato: Stato)
     return c.campo(frozenset({a}), nome)
 
 
-_DELL_INDIRIZZO = {"hostname": "hostname", "host": "hostname", "origin": "hostname"}
+def _parte_nota(quale: str, t: str) -> str | None:
+    """Un pezzo di un indirizzo scritto nel codice, com'e' in new URL(t)."""
+    m = re.match(r"(?i)(https?)://(?:[^/?#@]*@)?([\w.-]+)(?::(\d+))?(?=[/?#]|$)", t)
+    if m is None:
+        return None
+    schema, sito = m[1].lower(), m[2].lower()
+    porta = "" if m[3] in (None, {"http": "80", "https": "443"}[schema]) else f":{m[3]}"
+    return {"protocol": f"{schema}:", "hostname": sito, "host": sito + porta, "origin": f"{schema}://{sito}{porta}"}[quale]
+
+
+_PARTI_NOTE = {"protocol", "hostname", "host", "origin"}
 
 
 def _attributo_di_oggetto(c: CamminoJs, e: ast.Attribute, o: Oggetto, stato: Stato) -> Valore:
@@ -171,8 +183,13 @@ def _attributo_di_oggetto(c: CamminoJs, e: ast.Attribute, o: Oggetto, stato: Sta
     if o.tipo == "risposta" and nome in ("locals", "req", "request"):
         return frozenset({Oggetto(RICHIESTA, "locals" if nome == "locals" else "")})
     if o.tipo == "indirizzo" and isinstance(o.dati, frozenset):
-        if nome in _DELL_INDIRIZZO:
-            return frozenset({Oggetto("hostname", o.dati)})
+        note = {_parte_nota(nome, t) for t in testi(o.dati) or [""]} if nome in _PARTI_NOTE else {None}
+        if None not in note:
+            return unione([scritto(str(x)) for x in note])
+        if nome in SITO:
+            return frozenset({Oggetto(nome, o.dati)})
+        if nome == "pathname":
+            return pezzo_di_indirizzo("percorso-di", "", o.dati) or dato(None, testo=True)
         if nome == "protocol":
             return frozenset({Oggetto("protocollo", o.dati)})
         if nome == "searchParams":
@@ -222,6 +239,8 @@ def testo_di(c: CamminoJs, v: Valore) -> Valore:
             out.append(frozenset({tuple(reso_testo(p) if isinstance(p, Dato) else p for p in a)}))
         elif isinstance(a, Oggetto) and a.tipo == "indirizzo" and isinstance(a.dati, frozenset):
             out.append(a.dati)
+        elif isinstance(a, Oggetto) and a.tipo in SITO:
+            out.append(pezzo_di_indirizzo("sito-di", a.tipo, a.dati) or dato(None, testo=True))
         elif isinstance(a, Oggetto) and a.tipo in ("data", "regex") or isinstance(a, Elenco) and testi(a.elementi) is not None and (a.chiavi is None or testi(a.chiavi) is not None):
             out.append(provato("scritto"))
         else:
@@ -247,7 +266,7 @@ def chiama(c: CamminoJs, e: ast.Call, nome: str, stato: Stato) -> Valore:
     if nome in c.an.classes:
         return c.tutto.costruisci(c, nome, e, args, {}, stato)
     sparsi = any(isinstance(a, ast.Starred) for a in e.args)
-    for fa in (_numeri, _del_linguaggio, _escape, _percorsi, _indirizzi, _oggetti, schemi_js.chiama):
+    for fa in (_numeri, _del_linguaggio, _escape, _percorsi, _indirizzi, _oggetti, modelli_js.chiama, schemi_js.chiama):
         trovato = fa(c, e, nome, args, stato) if not sparsi or fa in (_oggetti, schemi_js.chiama) else None
         if trovato is not None:
             return trovato

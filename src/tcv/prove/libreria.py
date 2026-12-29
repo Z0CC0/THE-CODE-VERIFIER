@@ -17,6 +17,7 @@ from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
     RICHIESTA,
+    SITO,
     Dato,
     Elenco,
     Oggetto,
@@ -28,6 +29,7 @@ from tcv.prove.dominio import (
     dato,
     elementi_di,
     inerte,
+    pezzo_di_indirizzo,
     provato,
     prove_da_vietati,
     raccogli,
@@ -160,7 +162,9 @@ def _attributo_di_oggetto(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | 
     if o.tipo == RICHIESTA and not o.dati:
         return frozenset({Oggetto(RICHIESTA, e.attr)}) if e.attr in _PARTI else None
     if o.tipo == "indirizzo" and e.attr in ("hostname", "netloc", "host"):
-        return frozenset({Oggetto("netloc" if e.attr == "netloc" else "hostname", o.dati)})
+        return frozenset({Oggetto(e.attr, o.dati)})
+    if o.tipo == "indirizzo" and e.attr == "path":
+        return pezzo_di_indirizzo("percorso-di", "", o.dati)
     if o.tipo == "valore-di-elenco" and e.attr in ("value", "name"):
         return o.dati if isinstance(o.dati, frozenset) else None
     if o.tipo == "campi" and isinstance(o.dati, tuple):
@@ -179,7 +183,7 @@ def _attributo_di_oggetto(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | 
 
 
 def parte_di_indirizzo(v: Valore) -> bool:
-    return all(isinstance(a, Oggetto) and a.tipo in ("hostname", "netloc") for a in v)
+    return all(isinstance(a, Oggetto) and a.tipo in SITO for a in v)
 
 
 def della_richiesta(parte: str, chiave: str) -> Valore:
@@ -251,6 +255,8 @@ def _testo_di_oggetto(c: Cammino, a) -> Valore:
         return a.dati
     if isinstance(a, Elenco) and testi(a.elementi) is not None and (a.chiavi is None or testi(a.chiavi) is not None):
         return provato("scritto")
+    if isinstance(a, Oggetto) and a.tipo in SITO:
+        return pezzo_di_indirizzo("sito-di", a.tipo, a.dati) or c.nuovo()
     return c.nuovo()
 
 
@@ -518,9 +524,21 @@ def _percorsi(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, 
     return None
 
 
+def _ricomposto(c: Cammino, pezzi: list[ast.expr], stato: Stato) -> Valore:
+    """`urlunsplit(("https", p.hostname, p.path, p.query, ""))`: dopo il sito viene sempre una barra."""
+    if len(pezzi) < 3 or any(isinstance(x, ast.Starred) for x in pezzi):
+        return c.nuovo()
+    schema, sito = c.val(pezzi[0], stato), unione([_testo_di_oggetto(c, a) for a in c.val(pezzi[1], stato)])
+    if not all(testi(schema) or [""]) or any(testo_scritto(a) in ("", "None") for a in sito):
+        return c.nuovo()
+    return concatena(schema, scritto("://"), sito, scritto("/"), c.nuovo())
+
+
 def _funzioni(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
     if nome in SCOMPONGONO and args:
         return frozenset({Oggetto("indirizzo", args[0])})
+    if nome in ("urllib.parse.urlunsplit", "urllib.parse.urlunparse") and e.args and isinstance(e.args[0], (ast.Tuple, ast.List)):
+        return _ricomposto(c, e.args[0].elts, stato)
     if (corrisponde := _corrispondenze(c, e, nome, stato)) is not None:
         return corrisponde
     if nome == "os.listdir" and args:

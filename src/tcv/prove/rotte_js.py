@@ -55,6 +55,13 @@ class Registrata:
     avvolta_da: list[tuple[Module, ast.Call, ast.expr]] = field(default_factory=list)   # dalla piu' interna
 
 
+def _sotto(davanti: str, percorso: str) -> bool:
+    """`app.use("/api", f)` vale per la rotta `percorso`; un modello (`/:x`, `/a*`) non si prova a leggere."""
+    if davanti in ("/", "*"):
+        return True
+    return not re.search(r"[:*(]", davanti) and (percorso == davanti or percorso.startswith(davanti.rstrip("/") + "/"))
+
+
 class Rotte:
     def __init__(self, p: ProveJavascript):
         self.p = p
@@ -294,16 +301,13 @@ class Rotte:
         da, args = self._da(mod, ch), list(ch.args)
         primo = args[0].value if args and isinstance(args[0], ast.Constant) and isinstance(args[0].value, str) else None
         if ch.func.attr == "param":
-            nome = primo or ""
-            if len(args) == 2 and re.search(rf":{re.escape(nome)}\b", percorso or ""):
-                return self._passa(da, args[1], stato, parametro=nome)
-            return stato
+            riguarda = len(args) == 2 and re.search(rf":{re.escape(primo or '')}\b", percorso or "")
+            return self._passa(da, args[1], stato, parametro=primo or "") if riguarda else stato
         if ch.func.attr == "addHook":
             return self._passa(da, args[1], stato) if len(args) == 2 and primo in _PRIMA_FASTIFY else stato
         if primo is not None:
             args.pop(0)
-            if percorso is None or not (primo in ("/", "*") or percorso == primo or percorso.startswith(primo.rstrip("/") + "/")) \
-                    or re.search(r"[:*(]", primo.replace("*", "") if primo == "*" else primo):
+            if percorso is None or not _sotto(primo, percorso):
                 return stato
         elif args and isinstance(args[0], ast.List) and any(isinstance(x, ast.Constant) for x in args[0].elts):
             return stato

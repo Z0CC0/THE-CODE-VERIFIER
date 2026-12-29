@@ -133,6 +133,11 @@ def _libreria(nome: str) -> str:
     return nome
 
 
+def _di_una_richiesta(pezzo) -> bool:
+    """Il pezzo di un fatto che parla di un dato della richiesta: `("dato", ("richiesta", "query", "id"))`."""
+    return isinstance(pezzo, tuple) and isinstance(pezzo[1], tuple) and pezzo[1][:1] == (RICHIESTA,)
+
+
 class ProveJavascript(ProvePython):
     Cammino = CamminoJs
     lib = libreria_js
@@ -366,8 +371,7 @@ class ProveJavascript(ProvePython):
         noti = {n: r for i, n in enumerate(params) if (r := ruoli.get(i) or ruolo_dal_nome(n)) is not None}
         if any(r.tipo == RICHIESTA for r in noti.values()):   # un'altra richiesta: cio' che si sapeva di quella di fuori non vale
             stato.nomi = {n: v for n, v in stato.nomi.items() if n not in self.in_piu(stato)}
-            stato.fatti = {k: v for k, v in stato.fatti.items() if not any(isinstance(p, tuple) and p[1][:1] == (RICHIESTA,) for p in k
-                                                                         if isinstance(p, tuple) and isinstance(p[1], tuple))}
+            stato.fatti = {k: v for k, v in stato.fatti.items() if not any(_di_una_richiesta(p) for p in k)}
         valori, fatti = self._dai_chiamanti(c, fn)
         for n in params:
             v = frozenset({noti[n]}) if n in noti else valori.get(n, IGNOTO)
@@ -384,8 +388,8 @@ class ProveJavascript(ProvePython):
         scritte = [n[1:] for n in self.in_piu(s) if n != "@validati"]
         if not scritte:
             return s.fatti
-        return {k: v for k, v in s.fatti.items() if not any(isinstance(p, tuple) and isinstance(p[1], tuple) and p[1][:1] == (RICHIESTA,)
-                                                            and any(f"{p[1][1]}.{p[1][2]}.".startswith(f"{x}.") for x in scritte) for p in k)}
+        return {k: v for k, v in s.fatti.items() if not any(_di_una_richiesta(p) and any(
+            f"{p[1][1]}.{p[1][2]}.".startswith(f"{x}.") for x in scritte) for p in k)}
 
     # ------------------------------------------------------------- chi chiama la funzione
     def nomi_fuori(self, fn: Function) -> set[str]:

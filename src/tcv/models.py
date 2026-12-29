@@ -228,6 +228,7 @@ class Finding:
         data["status"] = Status(d.get("status", Status.ACTIVE.value))
         orig = d.get("original_severity")
         data["original_severity"] = Severity.parse(orig) if orig else None
+        data["regione"] = tuple(d["regione"]) if d.get("regione") else None
         return cls(**data)
 
 

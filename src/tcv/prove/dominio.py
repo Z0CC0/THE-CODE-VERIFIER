@@ -161,6 +161,20 @@ def _senza_doppioni(v: Valore) -> Valore:
     return frozenset(resto | uniti)
 
 
+def _innocua(prove: tuple[Prova, ...]) -> Prova | None:
+    return next((q for q in prove if q.come in INERTI), None)
+
+
+def _simile(p: Prova, prove: tuple[Prova, ...]) -> Prova | None:
+    """Lo stesso controllo di `p` fatto su un'altra strada, o un dato innocuo di suo."""
+    return next((q for q in prove if q.come == p.come and q.interne == p.interne
+                 and (q.simboli == p.simboli or p.come == "caratteri")), None) or _innocua(prove)
+
+
+def _motivi_di_tutte(prove: Iterable[Prova]) -> tuple[Motivo, ...]:
+    return tuple(dict.fromkeys(m for q in prove for m in q.motivi))[:4]
+
+
 def prove_comuni(tutte: list[tuple[Prova, ...]]) -> tuple[Prova, ...]:
     """Cio' che e' provato su tutte le strade. Lo stesso tipo di controllo fatto in punti diversi (due rami, due
     `case`) vale come uno solo, con i motivi di tutti; per i caratteri, l'insieme piu' largo. Un testo scritto nel codice
@@ -170,17 +184,14 @@ def prove_comuni(tutte: list[tuple[Prova, ...]]) -> tuple[Prova, ...]:
     for p in dict.fromkeys(p for x in tutte for p in x if p.come not in INERTI):
         if any(q.come == p.come for q in out):
             continue
-        simili = [next((q for q in x if q.come == p.come and q.interne == p.interne
-                        and (q.simboli == p.simboli or p.come == "caratteri")), None)
-                  or next((q for q in x if q.come in INERTI), None) for x in tutte]
-        if all(q is not None for q in simili):
-            motivi = tuple(dict.fromkeys(m for q in simili if q for m in q.motivi))[:4]
-            simboli = "".join(sorted({c for q in simili if q and q.come == p.come for c in q.simboli})) if p.come == "caratteri" else p.simboli
-            out.append(Prova(p.come, motivi, simboli, p.interne))
-    if not any(p.come in INERTI for p in out):  # un numero di qua, un elenco di la'
-        fermi = [next((q for q in x if q.come in INERTI), None) for x in tutte]
-        if all(q is not None for q in fermi):
-            out.append(Prova("elenco", tuple(dict.fromkeys(m for q in fermi if q for m in q.motivi))[:4]))
+        simili = [q for x in tutte if (q := _simile(p, x)) is not None]
+        if len(simili) == len(tutte):
+            simboli = "".join(sorted({c for q in simili if q.come == p.come for c in q.simboli})) if p.come == "caratteri" else p.simboli
+            out.append(Prova(p.come, _motivi_di_tutte(simili), simboli, p.interne))
+    if _innocua(tuple(out)) is None:  # un numero di qua, un elenco di la'
+        fermi = [q for x in tutte if (q := _innocua(x)) is not None]
+        if len(fermi) == len(tutte):
+            out.append(Prova("elenco", _motivi_di_tutte(fermi), "vuoto" if any(q.simboli == "vuoto" for q in fermi) else ""))
     return tuple(out)
 
 
@@ -771,6 +782,9 @@ _TUTTO_SCRITTO = {
 }
 
 
+_SEGNI_INTERNI = re.compile(r"(?<=\w)·\d+")   # x·3: la terza variabile con quel nome (traduci_js.py)
+
+
 def spiega(tipo: str, motivi: tuple[Motivo, ...], file: str, riga: int) -> Testo | None:
     """Quale controllo e a quale riga, in parole semplici. None: nessun motivo preciso da dire."""
     if not motivi:
@@ -780,8 +794,9 @@ def spiega(tipo: str, motivi: tuple[Motivo, ...], file: str, riga: int) -> Testo
         return None
     parti = []
     for m in list(dict.fromkeys(motivi))[:4]:
-        parti.append(M_("{cosa} (riga {riga})", cosa=m.testo, riga=m.riga) if m.file == file else
-                     M_("{cosa} ({file}, riga {riga})", cosa=m.testo, file=m.file, riga=m.riga))
+        cosa = Testo(_SEGNI_INTERNI.sub("", m.testo), _SEGNI_INTERNI.sub("", m.testo.en)) if isinstance(m.testo, Testo) else m.testo
+        parti.append(M_("{cosa} (riga {riga})", cosa=cosa, riga=m.riga) if m.file == file else
+                     M_("{cosa} ({file}, riga {riga})", cosa=cosa, file=m.file, riga=m.riga))
     return unisci("; ", parti)
 
 

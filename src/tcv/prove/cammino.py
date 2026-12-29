@@ -560,13 +560,7 @@ class Cammino:
 
     def prova_su(self, e: ast.expr, p: Prova, stato: Stato) -> None:
         """Il controllo superato dice `p` di questa espressione."""
-        while isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and not e.args \
-                and e.func.attr in self.lib.MAIUSCOLE_E_SPAZI and p.come not in ("senza",):
-            e = e.func.value
-        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == self.lib.TESTO and len(e.args) == 1:
-            e = e.args[0]
-        if isinstance(e, ast.NamedExpr):
-            e = e.target
+        e = self._cosa_si_controlla(e, p)
         v = self.val(e, stato)
         if isinstance(e, (ast.Attribute, ast.Name)) and self.lib.parte_di_indirizzo(v) and p.come == "elenco":
             if p.simboli != "vuoto":   # un indirizzo senza sito puo' essere `javascript:...`
@@ -580,24 +574,37 @@ class Cammino:
                 and len(liberi := [a for a in v if testo_scritto(a) is None]) == 1:
             stato.prova(liberi[0], p)  # request.args.get("o", "nome"): il valore arrivato, se e' arrivato
 
+    def _cosa_si_controlla(self, e: ast.expr, p: Prova) -> ast.expr:
+        """`str(x.strip().lower())`, `(x := ...)`: il controllo parla di x."""
+        while isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and not e.args \
+                and e.func.attr in self.lib.MAIUSCOLE_E_SPAZI and p.come != "senza":
+            e = e.func.value
+        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == self.lib.TESTO and len(e.args) == 1:
+            e = e.args[0]
+        return e.target if isinstance(e, ast.NamedExpr) else e
+
     def _sito_controllato(self, e: ast.expr, v: Valore, p: Prova, stato: Stato) -> None:
         """urlparse(u).hostname in SITI: u va su un sito dell'elenco. `e`: l'espressione controllata."""
         e = e.value if isinstance(e, ast.Attribute) else e
-        for a in v:
-            if isinstance(a, Oggetto) and a.tipo in SITO and len(v) == 1:
-                for tipo in {a.tipo, "hostname"} if a.tipo != "origin" else {a.tipo}:
-                    for pezzo in pezzo_di_indirizzo("sito-di", tipo, a.dati) or ():
-                        stato.prova(pezzo, p)
-                for m in p.motivi:
-                    nuova = Prova("host", (Motivo(M_("sito dell'indirizzo {cosa}", cosa=m.testo), m.file, m.riga),))
-                    for x in a.dati if isinstance(a.dati, frozenset) and len(a.dati) == 1 else ():
-                        stato.prova(x, nuova)
-                    if isinstance(e, ast.Name) and isinstance(a.dati, frozenset) and len(a.dati) > 1 \
-                            and (q := self._da_cui_viene(e.id, stato)) is not None:
-                        stato.nomi[q] = frozenset(_con_prova(x, nuova) for x in stato.nomi[q])
-                    if isinstance(e, ast.Name) and isinstance(a.dati, frozenset) \
-                            and [x.tipo for x in stato.nomi.get(e.id, ()) if isinstance(x, Oggetto)] == ["indirizzo"]:
-                        stato.nomi[e.id] = frozenset({Oggetto("indirizzo", frozenset(_con_prova(x, nuova) for x in a.dati))})
+        a = next(iter(v)) if len(v) == 1 else None
+        if not isinstance(a, Oggetto) or a.tipo not in SITO:
+            return
+        for tipo in {a.tipo, "hostname"} if a.tipo != "origin" else {a.tipo}:
+            for pezzo in pezzo_di_indirizzo("sito-di", tipo, a.dati) or ():
+                stato.prova(pezzo, p)
+        for m in p.motivi if isinstance(a.dati, frozenset) else ():
+            nuova = Prova("host", (Motivo(M_("sito dell'indirizzo {cosa}", cosa=m.testo), m.file, m.riga),))
+            if len(a.dati) == 1:
+                stato.prova(next(iter(a.dati)), nuova)
+            if isinstance(e, ast.Name):
+                self._indirizzo_controllato(e.id, a.dati, nuova, stato)
+
+    def _indirizzo_controllato(self, nome: str, dati: Valore, nuova: Prova, stato: Stato) -> None:
+        """La variabile che tiene l'indirizzo scomposto, e quella da cui viene."""
+        if len(dati) > 1 and (q := self._da_cui_viene(nome, stato)) is not None:
+            stato.nomi[q] = frozenset(_con_prova(x, nuova) for x in stato.nomi[q])
+        if [x.tipo for x in stato.nomi.get(nome, ()) if isinstance(x, Oggetto)] == ["indirizzo"]:
+            stato.nomi[nome] = frozenset({Oggetto("indirizzo", frozenset(_con_prova(x, nuova) for x in dati))})
 
     def _raffina_chiamata(self, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
         nome = self.nome_pieno(e.func, stato)

@@ -70,6 +70,11 @@ def project_fingerprint(ctx: ProjectContext, extra: dict | None = None, contenut
     return digest.hexdigest()
 
 
+def _da_tenere(f: Finding) -> dict:
+    """Come nel report, piu' la regione: senza, il triage di una scansione ripresa dalla cache deciderebbe altro."""
+    return {**f.to_dict(), "regione": f.regione} if f.regione else f.to_dict()
+
+
 class ResultCache:
     def __init__(self, directory: Path, ttl_hours: float, project_hash: str):
         self.directory = directory
@@ -136,7 +141,7 @@ class ResultCache:
                     self._pulita = True
                     self._prune()
             text = json.dumps({"schema": SCHEMA, "key": key, "saved_at": time.time(),
-                               "detail": detail, "findings": [f.to_dict() for f in findings]},
+                               "detail": detail, "findings": [_da_tenere(f) for f in findings]},
                               ensure_ascii=False)
             if len(text.encode("utf-8")) > MAX_ENTRY_BYTES:
                 return

@@ -157,18 +157,25 @@ def _percorso_composto(a: tuple) -> bool:
 
 
 def _attributo_di_oggetto(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | None:
-    if o.tipo == RICHIESTA and not o.dati and e.attr == "body":
-        return della_richiesta("body", "")   # Django: tutti i byte della richiesta
-    if o.tipo == RICHIESTA and not o.dati:
+    if o.tipo == RICHIESTA:
+        if o.dati:
+            return None
+        if e.attr == "body":
+            return della_richiesta("body", "")   # Django: tutti i byte della richiesta
         return frozenset({Oggetto(RICHIESTA, e.attr)}) if e.attr in _PARTI else None
-    if o.tipo == "indirizzo" and e.attr in ("hostname", "netloc", "host"):
-        return frozenset({Oggetto(e.attr, o.dati)})
-    if o.tipo == "indirizzo" and e.attr == "path":
-        return pezzo_di_indirizzo("percorso-di", "", o.dati)
+    if o.tipo == "indirizzo":
+        if e.attr in ("hostname", "netloc", "host"):
+            return frozenset({Oggetto(e.attr, o.dati)})
+        return pezzo_di_indirizzo("percorso-di", "", o.dati) if e.attr == "path" else None
     if o.tipo == "valore-di-elenco" and e.attr in ("value", "name"):
         return o.dati if isinstance(o.dati, frozenset) else None
     if o.tipo == "campi" and isinstance(o.dati, tuple):
         return dict(o.dati).get(e.attr)
+    return _attributo_del_programma(c, e, o)
+
+
+def _attributo_del_programma(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | None:
+    """L'attributo di un oggetto del progetto, di `g` o di un modulo da riempire."""
     if o.tipo == "istanza":
         return c.tutto.attributo_di(str(o.dati), e.attr)
     if o.tipo == "g":
@@ -196,16 +203,8 @@ def elemento(c: Cammino, e: ast.Subscript, base: Valore, chiave: Valore, stato: 
     nota = testi(chiave)
     out = []
     for a in base:
-        if isinstance(a, Oggetto) and a.tipo == RICHIESTA and a.dati:
-            out.append(della_richiesta(str(a.dati), nota[0]) if nota and len(nota) == 1 else c.nuovo())
-        elif isinstance(a, Oggetto) and a.tipo == "campi" and nota and isinstance(a.dati, tuple):
-            out += [dict(a.dati).get(n, IGNOTO) for n in nota]
-        elif isinstance(a, Oggetto) and a.tipo == "tupla" and nota and isinstance(a.dati, tuple):
-            out += [a.dati[int(n)] if re.fullmatch(r"-?\d+", n) and -len(a.dati) <= int(n) < len(a.dati) else IGNOTO for n in nota]
-        elif isinstance(a, Oggetto) and a.tipo == "corrispondenza":
-            out.append(espressioni.gruppo_scelto(c, e, a, chiave))
-        elif isinstance(a, Oggetto) and a.tipo == "classe-elenco":
-            out.append(_da_enum(c, e, a))
+        if isinstance(a, Oggetto):
+            out.append(_elemento_di_oggetto(c, e, a, chiave, nota))
         elif isinstance(a, Elenco):
             out.append(_da_elenco(c, e, a, nota))
         elif c.affidabile(frozenset({a})) and testo_scritto(a) is None and any(x.come == "programma" for p in a if isinstance(p, Dato) for x in p.prove):
@@ -215,6 +214,18 @@ def elemento(c: Cammino, e: ast.Subscript, base: Valore, chiave: Valore, stato: 
         else:
             out.append(c.nuovo())
     return unione(out)
+
+
+def _elemento_di_oggetto(c: Cammino, e: ast.Subscript, a: Oggetto, chiave: Valore, nota: list[str] | None) -> Valore:
+    if a.tipo == RICHIESTA and a.dati:
+        return della_richiesta(str(a.dati), nota[0]) if nota and len(nota) == 1 else c.nuovo()
+    if a.tipo == "campi" and nota and isinstance(a.dati, tuple):
+        return unione([dict(a.dati).get(n, IGNOTO) for n in nota])
+    if a.tipo == "tupla" and nota and isinstance(a.dati, tuple):
+        return unione([a.dati[int(n)] if re.fullmatch(r"-?\d+", n) and -len(a.dati) <= int(n) < len(a.dati) else IGNOTO for n in nota])
+    if a.tipo == "corrispondenza":
+        return espressioni.gruppo_scelto(c, e, a, chiave)
+    return _da_enum(c, e, a) if a.tipo == "classe-elenco" else c.nuovo()
 
 
 def _da_elenco(c: Cammino, e: ast.expr, a: Elenco, chiavi: list[str] | None) -> Valore:
@@ -425,6 +436,10 @@ def _escape(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, st
         return None
     if all(_inerte(a) for a in args[0]) and come != "interno":
         return args[0]
+    return _protetto(c, e, nome, come, args, kw)
+
+
+def _protetto(c: Cammino, e: ast.Call, nome: str, come: str, args: list[Valore], kw: dict) -> Valore:
     if nome == "html.escape" and (len(args) > 1 or "quote" in kw) and testi(kw.get("quote", args[1] if len(args) > 1 else IGNOTO)) != ["True"]:
         come = "html-testo"
     if nome in ("bleach.clean", "nh3.clean") and (len(args) > 1 or kw):
@@ -432,9 +447,7 @@ def _escape(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, st
     if come.startswith("html") and any(isinstance(a, Oggetto) and a.tipo == "pronto" for a in args[0]):
         return c.nuovo()   # escape(Markup(x)): un testo gia' pronto resta com'e'
     if come == "slug":
-        v = _sul_solo(c, e, "caratteri", M_("{funzione} lascia solo lettere, cifre e trattini", funzione=nome))
-        d = next(iter(v))[0]
-        return frozenset({(replace(d, prove=(replace(d.prove[0], simboli="-_"),)),)})
+        return _coi_simboli(_sul_solo(c, e, "caratteri", M_("{funzione} lascia solo lettere, cifre e trattini", funzione=nome)), "-_")
     return _sul_solo(c, e, come, {
         "nome": M_("{funzione} tiene solo il nome del file, senza cartelle", funzione=nome),
         "nome-pulito": M_("{funzione} tiene solo un nome di file innocuo", funzione=nome),
@@ -443,6 +456,12 @@ def _escape(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, st
         "sql": M_("{funzione} protegge il nome per la query", funzione=nome),
         "html-pulito": M_("{funzione} toglie dalla pagina cio' che si puo' eseguire", funzione=nome),
     }.get(come) or M_("{funzione} protegge i caratteri speciali dell'HTML", funzione=nome))
+
+
+def _coi_simboli(v: Valore, simboli: str) -> Valore:
+    """Lo stesso dato, che oltre a lettere e cifre puo' avere solo quei simboli."""
+    d = next(iter(v))[0]
+    return frozenset({(replace(d, prove=(replace(d.prove[0], simboli=simboli),)),)})
 
 
 def _con_spazi(c: Cammino, e: ast.Call, pezzi: list[Valore]) -> Valore:
@@ -545,6 +564,12 @@ def _funzioni(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, 
         return frozenset({Elenco(_sul_solo(c, e, "nome", M_("e' uno dei nomi dei file che ci sono nella cartella")))})
     if nome == "urllib.request.Request" and args:
         return args[0]
+    if nome == "re.sub" and len(e.args) == 3 and not kw:
+        return _ripulito(c, e)
+    return _su_elenchi(c, e, nome, args, kw)
+
+
+def _su_elenchi(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict) -> Valore | None:
     if nome in SPOSTANO:
         return _sposta(args, kw)
     if nome in ("filter", "itertools.islice", "random.sample") and args:
@@ -557,15 +582,17 @@ def _funzioni(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, 
         return frozenset({Elenco(frozenset({Oggetto("tupla", tuple(elementi_di(a) for a in args))}))})
     if nome == "map" and len(args) == 2 and isinstance(e.args[0], ast.Name) and e.args[0].id in NUMERI:
         return frozenset({Elenco(provato("numero", c.perche(e, M_("{funzione}() lascia passare solo numeri", funzione=e.args[0].id))))})
-    if nome == "re.sub" and len(e.args) == 3 and not kw:
-        restano = _left_by_sub(e.args[0], e.args[1])
-        if restano is not None:
-            speciali = "".join(sorted({x for x in restano if not x.isalnum()}))
-            v = _sul_solo(c, e, "caratteri", M_("re.sub toglie tutto tranne lettere, cifre e «{simboli}»", simboli=speciali)
-                          if speciali else M_("re.sub toglie tutto tranne lettere e cifre"))
-            d = next(iter(v))[0]
-            return frozenset({(replace(d, prove=(replace(d.prove[0], simboli=speciali),)),)})
     return None
+
+
+def _ripulito(c: Cammino, e: ast.Call) -> Valore | None:
+    """`re.sub(r"[^a-z0-9_]", "", x)`."""
+    restano = _left_by_sub(e.args[0], e.args[1])
+    if restano is None:
+        return None
+    speciali = "".join(sorted({x for x in restano if not x.isalnum()}))
+    return _coi_simboli(_sul_solo(c, e, "caratteri", M_("re.sub toglie tutto tranne lettere, cifre e «{simboli}»", simboli=speciali)
+                                  if speciali else M_("re.sub toglie tutto tranne lettere e cifre")), speciali)
 
 
 def _sposta(args: list[Valore], kw: dict) -> Valore:
@@ -583,6 +610,8 @@ def _metodi(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], k
         trovato = _metodo_di_oggetto(c, e, m, o, args, kw)
         if trovato is not None:
             return trovato
+        if o.tipo == "corrispondenza":
+            return espressioni.metodo(c, e, m, o, args) or c.nuovo()
     for fa in (_metodi_di_testo, _metodi_di_percorso, _metodi_di_elenco):
         trovato = fa(c, e, m, base, args, kw, stato)
         if trovato is not None:
@@ -619,8 +648,6 @@ def _get_richiesta(c: Cammino, o: Oggetto, args: list[Valore], kw: dict) -> Valo
 
 
 def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
-    if len(base) == 1 and isinstance(o := next(iter(base)), Oggetto) and o.tipo == "corrispondenza":
-        return espressioni.metodo(c, e, m, o, args)
     if m == "format":
         return _format(c, e, base, args, kw)
     if m == "join" and len(args) == 1:
@@ -633,20 +660,26 @@ def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[V
     if m == "strftime" and all(_inerte(a) for a in base) and all(testi(x) is not None for x in args):
         return provato("scritto")
     if m in ("split", "rsplit", "splitlines", "partition", "rpartition"):
-        return frozenset({Elenco(conserva(base, ("caratteri", "nome")) if all(isinstance(a, tuple) and len(a) == 1 for a in base)
-                                 and all(isinstance(p, Dato) and p.prove for a in base for p in a) else IGNOTO)}) \
-            if testi(base) is None else frozenset({Elenco(provato("scritto"))})
+        return frozenset({Elenco(_a_pezzi(base))})
     if m in ("zfill", "ljust", "rjust", "center") and all(testi(x) is not None for x in args):
         return base
     if m in STESSE and not (m == "copy" and any(isinstance(a, Elenco) for a in base)):
-        if m in ("encode", "decode") and (len(args) > 1 or e.keywords):
-            return c.nuovo()   # errors="ignore" toglie byte: ".\xff." diventa ".."
-        return _stesso_testo(c, base, m, args)
+        return _stesso_testo(c, e, base, m, args)
     return None
 
 
-def _stesso_testo(c: Cammino, base: Valore, m: str, args: list[Valore]) -> Valore:
+def _a_pezzi(base: Valore) -> Valore:
+    """Ogni pezzo di un testo diviso."""
+    if testi(base) is not None:
+        return provato("scritto")
+    provati = all(isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].prove for a in base)
+    return conserva(base, ("caratteri", "nome")) if provati else IGNOTO
+
+
+def _stesso_testo(c: Cammino, e: ast.Call, base: Valore, m: str, args: list[Valore]) -> Valore:
     """lower(), strip(), encode(): le prove restano; di un dato libero nasce un dato nuovo."""
+    if m in ("encode", "decode") and (len(args) > 1 or e.keywords):
+        return c.nuovo()   # errors="ignore" toglie byte: ".\xff." diventa ".."
     if m not in ("encode", "decode") and len(base) == 1 and isinstance(a := next(iter(base)), tuple) and len(a) == 1 \
             and isinstance(a[0], Dato) and not a[0].prove:
         return c.nuovo()
@@ -672,10 +705,8 @@ def _tenuti(c: Cammino, g: ast.expr, stato: Stato) -> Valore | None:
     if not noti:
         return None
     speciali = "".join(sorted({x for x in min(noti, key=len) if not x.isalnum()}))
-    v = _sul_solo(c, g, "caratteri", M_("restano solo lettere, cifre e «{simboli}»", simboli=speciali) if speciali else
-                  M_("restano solo lettere e cifre"))
-    d = next(iter(v))[0]
-    return frozenset({(replace(d, prove=(replace(d.prove[0], simboli=speciali),)),)})
+    return _coi_simboli(_sul_solo(c, g, "caratteri", M_("restano solo lettere, cifre e «{simboli}»", simboli=speciali) if speciali else
+                                  M_("restano solo lettere e cifre")), speciali)
 
 
 def caratteri_ammessi(c: Cammino, test: ast.expr, lettera: str, stato: Stato, vero: bool) -> str | None:
@@ -690,13 +721,16 @@ def caratteri_ammessi(c: Cammino, test: ast.expr, lettera: str, stato: Stato, ve
         return min(noti, key=len) if noti else None
     if isinstance(test, ast.Call) and vero and isinstance(test.func, ast.Attribute) and _dotted(test.func.value) == lettera:
         return "" if test.func.attr in ("isalnum", "isalpha", "isdigit", "isdecimal", "isnumeric") else None
-    if isinstance(test, ast.Compare) and len(test.ops) == 1 and _dotted(test.left) == lettera:
-        op = test.ops[0]
-        if isinstance(op, (ast.In, ast.Eq) if vero else (ast.NotIn, ast.NotEq)):
-            v = c.val(test.comparators[0], stato)
-            tutti = [t for a in v for t in (testi(a.elementi) if isinstance(a, Elenco) else testi(frozenset({a}))) or [None]]
-            return None if any(t is None for t in tutti) else "".join(t for t in tutti if t)
+    if isinstance(test, ast.Compare) and len(test.ops) == 1 and _dotted(test.left) == lettera \
+            and isinstance(test.ops[0], (ast.In, ast.Eq) if vero else (ast.NotIn, ast.NotEq)):
+        return _tutte_le_lettere(c.val(test.comparators[0], stato))
     return None
+
+
+def _tutte_le_lettere(v: Valore) -> str | None:
+    """`"-_"`, `("-", "_")`: i caratteri dell'elenco; None se qualcuno non si legge."""
+    tutti = [t for a in v for t in (testi(a.elementi) if isinstance(a, Elenco) else testi(frozenset({a}))) or [None]]
+    return None if any(t is None for t in tutti) else "".join(t for t in tutti if t)
 
 
 def _metodi_di_percorso(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
@@ -719,26 +753,26 @@ def _metodi_di_percorso(c: Cammino, e: ast.Call, m: str, base: Valore, args: lis
 def _metodi_di_elenco(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
     if m == "get" and c.affidabile(base) and all(testo_scritto(a) is None for a in base):
         return provato("programma")
-    if not all(isinstance(a, Elenco) for a in base):
+    elenchi = [a for a in base if isinstance(a, Elenco)]
+    if len(elenchi) != len(base):
         return None
     if m in ("append", "add", "insert", "extend", "update", "setdefault", "appendleft", "put") and isinstance(e.func, ast.Attribute):
-        nuovi = elementi_di(args[0]) if m in ("extend", "update") and args else (args[-1] if args else unione(kw.values()) if kw else IGNOTO)
-        c.aggiungi(e.func.value, nuovi, stato)
+        ultimo = args[-1] if args else unione(kw.values()) if kw else IGNOTO
+        c.aggiungi(e.func.value, elementi_di(args[0]) if m in ("extend", "update") and args else ultimo, stato)
         return scritto("None")
     if m in ("get", "pop") and args:
-        presi = [_da_elenco(c, e, a, testi(args[0])) for a in base if isinstance(a, Elenco)]
+        presi = [_da_elenco(c, e, a, testi(args[0])) for a in elenchi]
         return unione([*presi, *(args[1:] or ([scritto("None")] if m == "get" else []))])
-    if m == "pop":
-        return unione([a.elementi for a in base if isinstance(a, Elenco)])
-    if m == "keys":
-        return frozenset({Elenco(a.chiavi if a.chiavi is not None else IGNOTO) for a in base if isinstance(a, Elenco)})
-    if m == "values":
-        return frozenset({Elenco(a.elementi) for a in base if isinstance(a, Elenco)})
+    if m in ("pop", "intersection", "copy", "difference"):
+        elementi = unione([a.elementi for a in elenchi])
+        return elementi if m == "pop" else frozenset({Elenco(elementi)})
+    return frozenset({_vista(m, a) for a in elenchi}) if m in ("keys", "values", "items") else None
+
+
+def _vista(m: str, a: Elenco) -> Elenco:
     if m == "items":
-        return frozenset({Elenco(frozenset({Oggetto("tupla", (a.chiavi or IGNOTO, a.elementi or IGNOTO))})) for a in base if isinstance(a, Elenco)})
-    if m in ("intersection", "copy", "union", "difference"):
-        return frozenset({Elenco(unione([x.elementi for x in base if isinstance(x, Elenco)]))}) if m != "union" else None
-    return None
+        return Elenco(frozenset({Oggetto("tupla", (a.chiavi or IGNOTO, a.elementi or IGNOTO))}))
+    return Elenco(a.elementi if m == "values" else a.chiavi if a.chiavi is not None else IGNOTO)
 
 
 # ------------------------------------------------------------------ schemi di validazione

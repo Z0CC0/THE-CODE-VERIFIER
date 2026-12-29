@@ -65,36 +65,48 @@ def _shell(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
         return Operazione(e, _primo(e), "external-sito" if metodo in ("openPath", "loadURL") else "external")
     if nome in SHELL_ALWAYS:
         return Operazione(e, _primo(e), "shell")
-    if nome not in SHELL_MAYBE:
-        return None
+    return _processo(e) if nome in SHELL_MAYBE else None
+
+
+def _processo(e: ast.Call) -> Operazione:
+    """`spawn(comando, [argomenti], {opzioni})`: conta se passa da una shell, da bash -c o da un interprete."""
     comando, resto = _primo(e)[0], e.args[1:]
-    opzioni = next((a for a in resto if isinstance(a, ast.Dict)), None)
     if any(not _si_richiama(a) for a in resto[1:] if not isinstance(a, ast.Dict)) or any(isinstance(a, ast.Starred) for a in e.args):
         return Operazione(e, [e], "shell")
-    chiavi = {k.value if isinstance(k, ast.Constant) else None for k in opzioni.keys} if opzioni is not None else set()
-    con_shell = _campo(opzioni, "shell") if opzioni is not None else None
-    senza = None not in chiavi and (con_shell is None or (isinstance(con_shell, ast.Constant) and not con_shell.value))
-    if senza and isinstance(comando, ast.Constant) and SHELL.match(str(comando.value)):   # bash -c "..."
-        lista = resto[0] if resto and isinstance(resto[0], ast.List) else None
-        return Operazione(e, [e] if lista is None or not lista.elts else list(lista.elts), "argomento")
-    if senza and isinstance(comando, ast.Constant) and not INTERPRETI.match(str(comando.value)) and not _script_windows(comando):
-        return Operazione(e, [], "shell", Motivo(M_("gli argomenti passano in una lista, senza shell"), "", 0),
-                          [a for a in resto[:1] if isinstance(a, (ast.List, ast.Name))])
-    if senza and not (isinstance(comando, ast.Constant) and INTERPRETI.match(str(comando.value))):
-        return Operazione(e, [comando], "shell")
+    senza = _senza_shell(next((a for a in resto if isinstance(a, ast.Dict)), None))
+    fisso = str(comando.value) if isinstance(comando, ast.Constant) else None
+    if senza and (fisso is None or not INTERPRETI.match(fisso) or SHELL.match(fisso)):
+        return _programma(e, comando, fisso, resto)
     lista = next((a for a in resto if isinstance(a, ast.List)), None)
     if lista is None and resto and not isinstance(resto[0], ast.Dict):
         return Operazione(e, [e], "shell")
     return Operazione(e, [comando, *(lista.elts if lista is not None else [])], "code" if senza else "argomento")
 
 
+def _programma(e: ast.Call, comando: ast.expr, fisso: str | None, resto: list[ast.expr]) -> Operazione:
+    """Un programma avviato senza shell: gli argomenti in una lista non diventano comandi."""
+    if SHELL.match(fisso or ""):   # bash -c "..."
+        argomenti = resto[0].elts if resto and isinstance(resto[0], ast.List) else []
+        return Operazione(e, list(argomenti) or [e], "argomento")
+    if fisso is None or fisso.lower().endswith((".bat", ".cmd")):   # Windows li passa comunque a cmd.exe
+        return Operazione(e, [comando], "shell")
+    return Operazione(e, [], "shell", Motivo(M_("gli argomenti passano in una lista, senza shell"), "", 0),
+                      [a for a in resto[:1] if isinstance(a, (ast.List, ast.Name))])
+
+
+def _senza_shell(opzioni: ast.Dict | None) -> bool:
+    """Nessuna opzione, o `shell` spenta; con `...altro` dentro non si sa."""
+    if opzioni is None:
+        return True
+    if any(not isinstance(k, ast.Constant) or k.value is None for k in opzioni.keys):
+        return False
+    shell = _campo(opzioni, "shell")
+    return shell is None or (isinstance(shell, ast.Constant) and not shell.value)
+
+
 def _si_richiama(a: ast.expr) -> bool:
     """La funzione da chiamare alla fine. Un altro nome al suo posto possono essere opzioni, con dentro `shell: true`."""
     return isinstance(a, ast.Name) and bool(re.match(rf"{ANONIMA}|(?:(?i:cb|callback|done|next|resolve|reject|fine)|on[A-Z]\w*)$", a.id))
-
-
-def _script_windows(comando: ast.Constant) -> bool:
-    return str(comando.value).lower().endswith((".bat", ".cmd"))   # Windows li passa comunque a cmd.exe
 
 
 def _sql(e: ast.AST, nome: str, metodo: str) -> Operazione | None:

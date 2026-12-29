@@ -183,18 +183,7 @@ def _attributo_di_oggetto(c: CamminoJs, e: ast.Attribute, o: Oggetto, stato: Sta
     if o.tipo == "risposta" and nome in ("locals", "req", "request"):
         return frozenset({Oggetto(RICHIESTA, "locals" if nome == "locals" else "")})
     if o.tipo == "indirizzo" and isinstance(o.dati, frozenset):
-        note = {_parte_nota(nome, t) for t in testi(o.dati) or [""]} if nome in _PARTI_NOTE else {None}
-        if None not in note:
-            return unione([scritto(str(x)) for x in note])
-        if nome in SITO:
-            return frozenset({Oggetto(nome, o.dati)})
-        if nome == "pathname":
-            return pezzo_di_indirizzo("percorso-di", "", o.dati) or dato(None, testo=True)
-        if nome == "protocol":
-            return frozenset({Oggetto("protocollo", o.dati)})
-        if nome == "searchParams":
-            return frozenset({Oggetto("parametri", c.tutto.numero_di(o))})
-        return o.dati if nome == "href" else dato(None, testo=True)
+        return _parte_di_un_indirizzo(c, o, o.dati, nome)
     if o.tipo == "percorso-scomposto" and nome in ("base", "name", "ext"):
         return _sul_solo(c, e, "nome", M_("path.parse().{attributo} tiene solo il nome del file, senza cartelle", attributo=nome))
     if o.tipo in schemi_js.TIPI:
@@ -206,19 +195,29 @@ def _attributo_di_oggetto(c: CamminoJs, e: ast.Attribute, o: Oggetto, stato: Sta
     return c.nuovo()
 
 
+def _parte_di_un_indirizzo(c: CamminoJs, o: Oggetto, dati: Valore, nome: str) -> Valore:
+    """`u.hostname`, `u.pathname`, `u.searchParams` di `u = new URL(...)`."""
+    note = {_parte_nota(nome, t) for t in testi(dati) or [""]} if nome in _PARTI_NOTE else {None}
+    if None not in note:
+        return unione([scritto(str(x)) for x in note])
+    if nome in SITO:
+        return frozenset({Oggetto(nome, dati)})
+    if nome == "pathname":
+        return pezzo_di_indirizzo("percorso-di", "", dati) or dato(None, testo=True)
+    if nome == "protocol":
+        return frozenset({Oggetto("protocollo", dati)})
+    if nome == "searchParams":
+        return frozenset({Oggetto("parametri", c.tutto.numero_di(o))})
+    return dati if nome == "href" else dato(None, testo=True)
+
+
 def elemento(c: CamminoJs, e: ast.Subscript, base: Valore, chiave: Valore, stato: Stato) -> Valore:
     """`base[chiave]`, con la chiave calcolata."""
     nota = testi(chiave)
     out = []
     for a in base:
-        if isinstance(a, Oggetto) and a.tipo == RICHIESTA:
-            out.append(c.legge_richiesta(str(a.dati), nota[0], stato) if nota and len(nota) == 1 else c.nuovo())
-        elif isinstance(a, Oggetto) and a.tipo == "campi" and nota and isinstance(a.dati, tuple):
-            out += [dict(a.dati).get(n, IGNOTO) for n in nota]
-        elif isinstance(a, Oggetto) and a.tipo == "tupla" and nota and isinstance(a.dati, tuple):
-            out += [a.dati[int(n)] if re.fullmatch(r"\d+", n) and int(n) < len(a.dati) else IGNOTO for n in nota]
-        elif isinstance(a, Oggetto) and a.tipo in ("corrispondenza", "gruppi"):
-            out.append(espressioni.gruppo_scelto(c, e, a, chiave))
+        if isinstance(a, Oggetto):
+            out.append(_elemento_di_oggetto(c, e, a, chiave, nota, stato))
         elif isinstance(a, Elenco):
             out.append(_da_elenco(c, e, a, nota))
         elif isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and any(p.come == "programma" for p in a[0].prove):
@@ -228,6 +227,16 @@ def elemento(c: CamminoJs, e: ast.Subscript, base: Valore, chiave: Valore, stato
         else:
             out.append(c.nuovo())
     return unione(out)
+
+
+def _elemento_di_oggetto(c: CamminoJs, e: ast.Subscript, a: Oggetto, chiave: Valore, nota: list[str] | None, stato: Stato) -> Valore:
+    if a.tipo == RICHIESTA:
+        return c.legge_richiesta(str(a.dati), nota[0], stato) if nota and len(nota) == 1 else c.nuovo()
+    if a.tipo == "campi" and nota and isinstance(a.dati, tuple):
+        return unione([dict(a.dati).get(n, IGNOTO) for n in nota])
+    if a.tipo == "tupla" and nota and isinstance(a.dati, tuple):
+        return unione([a.dati[int(n)] if re.fullmatch(r"\d+", n) and int(n) < len(a.dati) else IGNOTO for n in nota])
+    return espressioni.gruppo_scelto(c, e, a, chiave) if a.tipo in ("corrispondenza", "gruppi") else c.nuovo()
 
 
 # ------------------------------------------------------------------ testo che ne compone altro
@@ -436,16 +445,20 @@ def _indirizzi(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: 
 
 
 # --- liste e oggetti
+def _elenco_da(nome: str, a: Elenco) -> Elenco | None:
+    """`Object.keys(a)`, `new Set(a)`; None se `nome` non e' una di queste."""
+    if nome in ("Object.keys", "Reflect.ownKeys", "lodash.keys"):
+        return Elenco(a.chiavi if a.chiavi is not None else IGNOTO)
+    if nome in ("Object.values", "lodash.values"):
+        return Elenco(a.elementi)
+    if nome == "Object.entries":
+        return Elenco(frozenset({Oggetto("tupla", (a.chiavi or IGNOTO, a.elementi or IGNOTO))}))
+    return Elenco(a.elementi if a.chiavi is None else a.chiavi) if nome in ("Set", "Array.from", "lodash.uniq") else None
+
+
 def _oggetti(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: Stato) -> Valore | None:
-    if nome in ("Object.keys", "Reflect.ownKeys", "lodash.keys") and args:
-        return frozenset({Elenco(a.chiavi) if isinstance(a, Elenco) and a.chiavi is not None else Elenco(IGNOTO) for a in args[0]})
-    if nome in ("Object.values", "lodash.values") and args:
-        return frozenset({Elenco(a.elementi) if isinstance(a, Elenco) else Elenco(IGNOTO) for a in args[0]})
-    if nome == "Object.entries" and args:
-        return frozenset({Elenco(frozenset({Oggetto("tupla", (a.chiavi or IGNOTO, a.elementi or IGNOTO))}))
-                          if isinstance(a, Elenco) else Elenco(IGNOTO) for a in args[0]})
-    if nome in ("Set", "Array.from", "lodash.uniq") and args and len(e.args) == 1:
-        return frozenset({Elenco(a.elementi if a.chiavi is None else a.chiavi) if isinstance(a, Elenco) else Elenco(IGNOTO) for a in args[0]})
+    if args and (nome.startswith(("Object.", "Reflect.", "lodash.")) or len(e.args) == 1) and _elenco_da(nome, Elenco(IGNOTO)) is not None:
+        return frozenset({(_elenco_da(nome, a) if isinstance(a, Elenco) else None) or Elenco(IGNOTO) for a in args[0]})
     if nome == "Map" and args:
         return frozenset({_mappa(a) for a in args[0]})
     if nome == "Array.from" and len(args) == 2:
@@ -498,21 +511,26 @@ def _metodi(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore],
     return c.nuovo()
 
 
+_LEGGONO_LA_RICHIESTA = {"get": "headers", "query": "query", "param": "params", "header": "headers"}
+
+
+def _sui_parametri(c: CamminoJs, m: str, o: Oggetto, nome: str | None) -> Valore | None:
+    """`u.searchParams.get("n")`: lo stesso testo ogni volta, finche' nessuno lo cambia."""
+    if m in ("set", "append", "delete"):
+        c.tutto.parametri_cambiati(o.dati)
+        return provato("scritto")
+    return dato(("parametro", o.dati, nome) if nome is not None else None, testo=True) if m == "get" else None
+
+
 def _metodi_di_oggetto(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore], stato: Stato) -> Valore | None:
     if len(base) != 1 or not isinstance(o := next(iter(base)), Oggetto):
         return None
-    if o.tipo == RICHIESTA and m == "get" and args:
-        nomi = testi(args[0])
-        return c.legge_richiesta("headers", nomi[0].lower(), stato) if nomi and len(nomi) == 1 else c.nuovo()
-    if o.tipo == "parametri" and m in ("set", "append", "delete"):
-        c.tutto.parametri_cambiati(o.dati)
-        return provato("scritto")
-    if o.tipo == "parametri" and m == "get" and args:   # u.searchParams.get("n"): lo stesso testo ogni volta
-        nomi = testi(args[0])
-        return dato(("parametro", o.dati, nomi[0]), testo=True) if nomi and len(nomi) == 1 else dato(None, testo=True)
-    if o.tipo == RICHIESTA and m in ("query", "param", "header") and args:   # Hono: c.req.query("n")
-        nomi = testi(args[0])
-        return c.legge_richiesta({"param": "params", "header": "headers"}.get(m, m), nomi[0], stato) if nomi and len(nomi) == 1 else c.nuovo()
+    nomi = testi(args[0]) if args else None
+    nome = nomi[0] if nomi and len(nomi) == 1 else None
+    if o.tipo == RICHIESTA and m in _LEGGONO_LA_RICHIESTA and args:   # Hono: c.req.query("n")
+        return c.legge_richiesta(_LEGGONO_LA_RICHIESTA[m], nome.lower() if m == "get" else nome, stato) if nome is not None else c.nuovo()
+    if o.tipo == "parametri":
+        return _sui_parametri(c, m, o, nome) if args else None
     if o.tipo == "indirizzo" and m in ("toString", "toJSON") and isinstance(o.dati, frozenset):
         return o.dati
     if o.tipo == "data":
@@ -541,15 +559,12 @@ def _metodi_di_testo(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list
         return provato("numero")
     if m in ("hasOwnProperty", "includes", "startsWith", "endsWith", "test"):
         return provato("scritto")
-    if m == "split":
-        return frozenset({Elenco(provato("scritto") if testi(base) is not None else conserva(base, ("caratteri", "nome"))
-                                 if all(len(a) == 1 and (isinstance(a[0], str) or a[0].prove) for a in base) else dato(None, testo=True))})
     if m in _STESSE:
         if m == "toString" and args and not all(numerico(a) for a in base):
             return c.nuovo()
         return testo_di(c, base) if m in ("toString", "valueOf") else _stesso_testo(c, base)
-    if m in _PEZZI:
-        return base if all(_inerte(a) for a in base) and len(base) == 1 else _con_testo(conserva(base, ("caratteri", "nome")))
+    if m == "split" or m in _PEZZI:
+        return _a_pezzi(m, base)
     if m in ("padStart", "padEnd") and (len(args) < 2 or testi(args[1]) is not None):
         return base if all(_inerte(a) for a in base) else c.nuovo()
     if m == "concat":
@@ -557,6 +572,15 @@ def _metodi_di_testo(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list
     if m == "repeat" and testi(base) is not None:
         return provato("scritto")
     return None
+
+
+def _a_pezzi(m: str, base: Valore) -> Valore:
+    if m in _PEZZI:
+        return base if all(_inerte(a) for a in base) and len(base) == 1 else _con_testo(conserva(base, ("caratteri", "nome")))
+    if testi(base) is not None:
+        return frozenset({Elenco(provato("scritto"))})
+    provati = all(len(a) == 1 and (isinstance(a[0], str) or a[0].prove) for a in base)
+    return frozenset({Elenco(conserva(base, ("caratteri", "nome")) if provati else dato(None, testo=True))})
 
 
 def _stesso_testo(c: CamminoJs, base: Valore) -> Valore:
@@ -568,25 +592,15 @@ def _stesso_testo(c: CamminoJs, base: Valore) -> Valore:
 
 def _replace(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore], stato: Stato) -> Valore:
     """`x.replace(/</g, "&lt;")`, `x.replace(/[^a-z]/gi, "")`. Senza la g cambia solo la prima volta: non prova niente."""
-    cerca = next(iter(args[0])) if len(args[0]) == 1 else None
-    if isinstance(cerca, Oggetto) and cerca.tipo == "regex" and isinstance(cerca.dati, tuple):
-        modello, opzioni = cerca.dati[0], cerca.dati[1] if len(cerca.dati) > 1 else ""
-        if "g" not in opzioni:
-            return dato(None, testo=True)
-    elif isinstance(cerca, tuple) and (t := testo_scritto(cerca)) is not None and m == "replaceAll" and len(t) == 1:
-        modello = re.escape(t)
-    else:
-        return dato(None, testo=True)
-    nuovi = _messi_al_posto(c, e.args[1], args[1], modello, stato)
-    if nuovi is None:
+    modello = _tolto_ovunque(m, next(iter(args[0]))) if len(args[0]) == 1 else None
+    nuovi = _messi_al_posto(c, e.args[1], args[1], modello, stato) if modello is not None else None
+    if modello is None or nuovi is None:
         return dato(None, testo=True)
     motivo = c.perche(e, M_("i caratteri {modello} vengono tolti o sostituiti con replace", modello=modello[:40]))
-    prove: list[Prova] = []
-    for p in prove_da_vietati(modello, motivo):
-        if p.come == "senza" and len(p.simboli) == 1 and not any(p.simboli in x for x in nuovi):
-            prove.append(p)
-        elif p.come in ("caratteri", "numero") and all(x.isalnum() or x in "_-" for t in nuovi for x in t):
-            prove.append(replace(p, come="caratteri", simboli="".join(sorted({*p.simboli, *(x for t in nuovi for x in t if not x.isalnum())}))))
+    messi = {x for t in nuovi for x in t}
+    speciali = {x for x in messi if not x.isalnum()}
+    prove = [p if p.come == "senza" else replace(p, come="caratteri", simboli="".join(sorted({*p.simboli, *speciali})))
+             for p in prove_da_vietati(modello, motivo) if _resta(p, messi, ("caratteri", "numero"))]
     out = []
     for a in base:
         solo = frozenset({a})
@@ -594,10 +608,24 @@ def _replace(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore]
             out.append(solo if testo_scritto(a) is None else provato("scritto"))
             continue
         vecchie = [p for x in a if isinstance(x, Dato) for p in x.prove] if len(a) == 1 else []
-        tiene = [p for p in vecchie if (p.come == "senza" and len(p.simboli) == 1 and not any(p.simboli in x for x in nuovi))
-                 or (p.come in ("caratteri", "nome") and all(x.isalnum() or x in "_-" for t in nuovi for x in t))]
+        tiene = [p for p in vecchie if _resta(p, messi, ("caratteri", "nome"))]
         out.append(dato(next(iter(c.nuovo()))[0].chi, *dict.fromkeys([*tiene, *prove]), testo=True))
     return unione(out)
+
+
+def _resta(p: Prova, messi: set[str], forme: tuple[str, ...]) -> bool:
+    """La prova vale ancora con quei caratteri messi al posto di altri."""
+    if p.come == "senza":
+        return len(p.simboli) == 1 and p.simboli not in messi
+    return p.come in forme and all(x.isalnum() or x in "_-" for x in messi)
+
+
+def _tolto_ovunque(m: str, cerca) -> str | None:
+    """Il modello di cio' che replace toglie, se lo toglie tutte le volte."""
+    if isinstance(cerca, Oggetto) and cerca.tipo == "regex" and isinstance(cerca.dati, tuple):
+        return cerca.dati[0] if len(cerca.dati) > 1 and "g" in cerca.dati[1] else None
+    t = testo_scritto(cerca) if isinstance(cerca, tuple) else None
+    return re.escape(t) if t is not None and m == "replaceAll" and len(t) == 1 else None
 
 
 def _messi_al_posto(c: CamminoJs, e: ast.expr, v: Valore, modello: str, stato: Stato) -> list[str] | None:
@@ -622,17 +650,14 @@ _CON_FUNZIONE = {"map", "flatMap", "filter", "find", "findLast", "forEach", "som
 
 def _metodi_di_lista(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore], stato: Stato) -> Valore | None:
     if m in _CON_FUNZIONE and e.args:
-        regole = c.regole_in_fila(base)
-        if regole and m in ("map", "forEach"):   # regole.map(r => r.run(req)): si eseguono tutte
-            return frozenset({Elenco(unione([c.applica(e.args[0], [r, provato("numero")], stato, e) for r in regole]))})
-        return _con_funzione(c, e, m, base, stato) if not regole else c.nuovo()
-    if not all(isinstance(a, Elenco) for a in base):
+        return _con_funzione(c, e, m, base, stato)
+    elenchi = [a for a in base if isinstance(a, Elenco)]
+    if len(elenchi) != len(base):
         return None
-    elementi = unione([a.elementi for a in base if isinstance(a, Elenco)]) if any(isinstance(a, Elenco) and a.elementi for a in base) \
-        else frozenset()
-    if m in ("push", "unshift", "add", "set", "splice", "fill") and isinstance(e.func, ast.Attribute):
-        if m == "fill":
-            return frozenset({Elenco(args[0] if args else IGNOTO)})
+    elementi = unione([a.elementi for a in elenchi]) if any(a.elementi for a in elenchi) else frozenset()
+    if m == "fill":
+        return frozenset({Elenco(args[0] if args else IGNOTO)})
+    if m in ("push", "unshift", "add", "set", "splice") and isinstance(e.func, ast.Attribute):
         nuovi = [elementi_di(v) if isinstance(x, ast.Starred) else v for x, v in zip(e.args, args, strict=True)]
         c.aggiungi(e.func.value, unione(nuovi) if nuovi else IGNOTO, stato)
         return provato("scritto")
@@ -640,20 +665,27 @@ def _metodi_di_lista(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list
         separatore = args[0] if args else scritto(",")
         return _join(c, separatore, frozenset({Elenco(elementi)}))
     if m in ("get", "at", "pop", "shift", "find"):
-        presi = [_da_elenco(c, e, a, testi(args[0]) if args and m == "get" else None) for a in base if isinstance(a, Elenco)]
+        presi = [_da_elenco(c, e, a, testi(args[0]) if args and m == "get" else None) for a in elenchi]
         return unione([*presi, scritto("None")])
     if m in ("slice", "concat", "reverse", "toReversed", "flat", "values", "keys", "with"):
-        altri = [a.elementi if isinstance(a, Elenco) else frozenset({a}) for v in args for a in v] if m == "concat" else []
-        if m == "keys" and any(isinstance(a, Elenco) and a.chiavi is not None for a in base):
-            return frozenset({Elenco(unione([a.chiavi or IGNOTO for a in base if isinstance(a, Elenco)]))})
-        return frozenset({Elenco(unione([elementi, *altri]) if altri or elementi else frozenset())})
+        return frozenset({Elenco(_rimessi_in_fila(m, elenchi, elementi, args))})
     if m in ("indexOf", "findIndex", "includes", "has", "hasOwnProperty", "delete"):
         return provato("scritto")
     return None
 
 
+def _rimessi_in_fila(m: str, elenchi: list[Elenco], elementi: Valore, args: list[Valore]) -> Valore:
+    if m == "keys" and any(a.chiavi is not None for a in elenchi):
+        return unione([a.chiavi or IGNOTO for a in elenchi])
+    altri = [a.elementi if isinstance(a, Elenco) else frozenset({a}) for v in args for a in v] if m == "concat" else []
+    return unione([elementi, *altri]) if altri or elementi else frozenset()
+
+
 def _con_funzione(c: CamminoJs, e: ast.Call, m: str, base: Valore, stato: Stato) -> Valore:
     """`lista.map(f)`, `lista.filter(f)`: f riceve un elemento alla volta."""
+    if regole := c.regole_in_fila(base):   # regole.map(r => r.run(req)): si eseguono tutte
+        return frozenset({Elenco(unione([c.applica(e.args[0], [r, provato("numero")], stato, e) for r in regole]))}) \
+            if m in ("map", "forEach") else c.nuovo()
     ogni = c._fresco(elementi_di(frozenset(replace(a, chiavi=None) if isinstance(a, Elenco) else a for a in base)))
     if m in ("map", "flatMap"):
         v = c.applica(e.args[0], [ogni, provato("numero")], stato, e)
@@ -822,7 +854,7 @@ def protocolli_del_modello(modello: str) -> list[str]:
     m = _INIZIO_CON_PROTOCOLLO.match(modello)
     if m is None or "|" in modello:
         return []
-    return ["https:"] if m.group(1).strip("(?:)") == "https" else ["http:", "https:"]
+    return ["http:", "https:"] if "s?" in m.group(1) else ["https:"] if "s" in m.group(1) else ["http:"]
 
 
 def tutti_in(*_) -> None:

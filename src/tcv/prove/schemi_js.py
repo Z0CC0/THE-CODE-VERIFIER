@@ -191,15 +191,9 @@ def _cambia_oggetto(m: str, o: Oggetto, args: list[Valore]) -> Valore:
 
 def _cambia_campo(c: CamminoJs, e: ast.Call, m: str, o: Oggetto, args: list[Valore], stato: Stato) -> Valore:
     prove, aperto = o.dati if isinstance(o.dati, tuple) else ((), True)
-    if m in ("enum", "valid", "oneOf", "literal", "equal"):
-        piatti = args if m != "oneOf" else args[:1]
-        nuovo = _dentro_schema(_fra_questi(c, e, piatti))
-        return _schema((*prove, *(nuovo[0] if nuovo else ())), aperto=aperto)
-    if m in ("regex", "pattern", "matches") and args:
-        p = _da_regex(c, e, args[0])
-        return _schema((*prove, p) if p is not None else prove, aperto=aperto)
-    if m in _CON_FORMA:
-        return _schema((*prove, _formato(c, e, m)), aperto=aperto)
+    nuove = _stringono(c, e, m, args)
+    if nuove is not None:
+        return _schema((*prove, *nuove), aperto=aperto)
     if m == "refine" and e.args and not prove:
         libero = c.nuovo()
         passato = c.passa_il_filtro(e.args[0], libero, stato, e)
@@ -211,6 +205,17 @@ def _cambia_campo(c: CamminoJs, e: ast.Call, m: str, o: Oggetto, args: list[Valo
     if m == "allow":
         return frozenset({o}) if all(testi(a) is not None for a in args) else _schema(aperto=True)
     return frozenset({o}) if m in _INNOCUI or m == "refine" else _schema(aperto=True)
+
+
+def _stringono(c: CamminoJs, e: ast.Call, m: str, args: list[Valore]) -> tuple[Prova, ...] | None:
+    """Le prove che aggiunge `.valid("a", "b")`, `.regex(/.../)`, `.uuid()`; None se il metodo fa altro."""
+    if m in ("enum", "valid", "oneOf", "literal", "equal"):
+        nuovo = _dentro_schema(_fra_questi(c, e, args if m != "oneOf" else args[:1]))
+        return nuovo[0] if nuovo else ()
+    if m in ("regex", "pattern", "matches") and args:
+        p = _da_regex(c, e, args[0])
+        return (p,) if p is not None else ()
+    return (_formato(c, e, m),) if m in _CON_FORMA else None
 
 
 def _da_regex(c: CamminoJs, e: ast.AST, v: Valore) -> Prova | None:
@@ -269,12 +274,8 @@ def _fatti_sul_grezzo(v: Valore, schema: Valore) -> list[tuple[tuple, Prova]]:
     s = next(iter(schema)) if len(schema) == 1 else None
     if not isinstance(s, Oggetto):
         return []
-    if isinstance(o, tuple) and len(o) == 1 and isinstance(o[0], Dato) and o[0].chi is not None:
-        if s.tipo == "schema":
-            campo = _dentro_schema(schema)
-            return [((("dato", o[0].chi),), p) for p in campo[0]] if campo and not campo[1] else []
-        if s.tipo == "schema-oggetto" and isinstance(o[0].chi, tuple) and o[0].chi[0] == RICHIESTA:
-            return fatti_di_parte(o[0].chi[1], f"{o[0].chi[2]}.", s)
+    if isinstance(o, tuple):
+        return _fatti_sul_dato(o[0].chi, schema, s) if len(o) == 1 and isinstance(o[0], Dato) and o[0].chi is not None else []
     if isinstance(o, Elenco) and s.tipo == "schema-oggetto" and isinstance(s.dati, tuple):   # S.parse({ query: req.query })
         campi = dict(o.campi)
         return [f for nome, x in s.dati if nome in campi for f in _fatti_sul_grezzo(campi[nome], x)]
@@ -282,6 +283,15 @@ def _fatti_sul_grezzo(v: Valore, schema: Valore) -> list[tuple[tuple, Prova]]:
         if o.dati:
             return fatti_di_parte(str(o.dati), "", s)
         return [f for parte, x in s.dati or () for f in fatti_di_parte(parte, "", next(iter(x)) if len(x) == 1 else None)]
+    return []
+
+
+def _fatti_sul_dato(chi, schema: Valore, s: Oggetto) -> list[tuple[tuple, Prova]]:
+    if s.tipo == "schema":
+        campo = _dentro_schema(schema)
+        return [((("dato", chi),), p) for p in campo[0]] if campo and not campo[1] else []
+    if s.tipo == "schema-oggetto" and isinstance(chi, tuple) and chi[0] == RICHIESTA:
+        return fatti_di_parte(chi[1], f"{chi[2]}.", s)
     return []
 
 
@@ -406,15 +416,19 @@ def fatti_di_fastify(c: CamminoJs, e: ast.AST, opzioni: Valore) -> list[tuple[tu
 
 
 # ------------------------------------------------------------------ controlli
+def _fatti_dell_esito(a: Oggetto, stato: Stato):
+    if a.tipo == "esito-richiesta":
+        return _in_attesa(stato)
+    return fatti_della_catena(Oggetto("catena", a.dati)) if a.tipo == "esito-catena" else ()
+
+
 def controlla(c: CamminoJs, e: ast.Call, stato: Stato) -> bool:
     """`validationResult(req).isEmpty()` e `valida(req.body)` con valida = ajv.compile(...): il controllo e' passato."""
-    if isinstance(e.func, ast.Attribute) and e.func.attr == "isEmpty":
-        for a in v if len(v := c.val(e.func.value, stato)) == 1 else ():
-            fatti = _in_attesa(stato) if isinstance(a, Oggetto) and a.tipo == "esito-richiesta" else \
-                fatti_della_catena(Oggetto("catena", a.dati)) if isinstance(a, Oggetto) and a.tipo == "esito-catena" else ()
-            for k, p in fatti:
-                c.tutto.aggiungi_fatto(stato, k, p)
-            return True
+    if isinstance(e.func, ast.Attribute) and e.func.attr == "isEmpty" and len(v := c.val(e.func.value, stato)) == 1:
+        a = next(iter(v))
+        for k, p in _fatti_dell_esito(a, stato) if isinstance(a, Oggetto) else ():
+            c.tutto.aggiungi_fatto(stato, k, p)
+        return True
     if isinstance(e.func, ast.Attribute) and e.func.attr in ("isValid", "isValidSync") and e.args:
         if e.func.attr == "isValidSync" or id(e) in c.attese:
             for k, p in _fatti_sul_grezzo(c.val(e.args[0], stato), c.val(e.func.value, stato)):

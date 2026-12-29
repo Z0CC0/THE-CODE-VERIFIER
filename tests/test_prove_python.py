@@ -7,6 +7,8 @@ import textwrap
 
 import pytest
 
+from tcv.lingua import M_
+from tcv.prove.dominio import Motivo, Prova, prove_comuni, spiega
 from tcv.prove.python import ProvePython
 
 FLASK = """
@@ -3062,3 +3064,16 @@ def test_un_campo_controllato_resta_tale_finche_nessuno_tocca_l_oggetto(prima_de
             return db.execute('select * from t order by ' + opzioni.ordine).fetchall()  # QUI
         """)
     assert (trovato is not None) is sicuro
+
+
+def test_un_elenco_che_ammette_il_vuoto_resta_segnato_su_due_strade():
+    """Di qua un elenco con dentro "", di la' uno senza: il sito vuoto (`javascript:...`) puo' ancora passare."""
+    di_qua, di_la = Prova("elenco", simboli="vuoto"), Prova("elenco")
+    assert [p.simboli for p in prove_comuni([(di_qua,), (di_la,)])] == ["vuoto"]
+    assert [p.simboli for p in prove_comuni([(di_la,), (Prova("numero"),)])] == [""]
+
+
+def test_la_nota_dice_i_nomi_come_sono_scritti_nel_file():
+    """`pagina·57` e' il nome che il traduttore da' alla variabile di un blocco: chi legge conosce solo `pagina`."""
+    nota = spiega("path", (Motivo(M_("preso dall'elenco fisso {elenco}", elenco="pagina·57"), "a.js", 4),), "a.js", 9)
+    assert "pagina (riga 4)" in nota and "·" not in nota.en

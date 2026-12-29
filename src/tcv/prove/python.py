@@ -767,16 +767,18 @@ class ProvePython:
             if volte == 0 and (v := self._costante_di_classe(c.qual, nome)) is not None:
                 return unione([v, *(self._costante_di_classe(x.qual, nome) or IGNOTO for x in figlie)])
         init = self.an.method(cls, "__init__")
-        if volte != 1 or init is None:
-            return IGNOTO
-        for s in init.node.body:
+        return self._dal_costruttore(cls, init, nome) if volte == 1 and init is not None and init.params else IGNOTO
+
+    def _dal_costruttore(self, cls: str, init: Function, nome: str) -> Valore:
+        """`self.nome = ...` in `__init__`, con cio' che passano tutti quelli che costruiscono la classe."""
+        for i, s in enumerate(init.node.body):
             dove = s.targets[0] if isinstance(s, ast.Assign) else s.target if isinstance(s, ast.AnnAssign) else None
-            if isinstance(dove, ast.Attribute) and dove.attr == nome and init.params and _dotted(dove.value) == init.params[0]:
+            if isinstance(dove, ast.Attribute) and dove.attr == nome and _dotted(dove.value) == init.params[0]:
                 dentro = self.Cammino(self, init.module, init, registra=False, livello=1)
                 valori, fatti = self._dai_chiamanti(dentro, init)
                 stato = Stato({n: valori.get(n, IGNOTO) for n in init.params}, dict(fatti))
                 stato.nomi[init.params[0]] = frozenset({Oggetto("istanza", cls)})
-                fine = dentro.blocco(init.node.body[:init.node.body.index(s)], stato)
+                fine = dentro.blocco(init.node.body[:i], stato)
                 return fine.visto(dentro.val(s.value, fine)) if fine is not None and s.value is not None else IGNOTO
         return IGNOTO
 

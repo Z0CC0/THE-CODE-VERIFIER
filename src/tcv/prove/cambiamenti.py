@@ -198,14 +198,30 @@ class Cambiamenti:
 
     def _fondo_chiamata(self, mod: Module, e: ast.Call, giro: int) -> int:
         ultimo = _ultimo(e.func)
-        if self._del_progetto(mod, e.func):
-            return _IGNOTO
+        fn = self._del_progetto(mod, e.func)
+        if fn is not None:
+            return self._fondo_risposta(fn, giro)
         dati = [*(self.fondo(mod, x, giro) for x in e.args), *(1 + self.fondo(mod, k.value, giro) for k in e.keywords)]
         if isinstance(e.func, ast.Attribute) and ultimo in _COPIANO:
             dati.append(self.fondo(mod, e.func.value, giro))
         if ultimo in _FERMI:
             return dati[0] if dati and dati[0] > 0 else -1
         return max([0, *dati]) if ultimo in _CONTENITORI else -1
+
+    def _fondo_risposta(self, fn: Function, giro: int) -> int:
+        """Cio' che la funzione restituisce: un testo, o un contenitore che qualcuno potrebbe poi cambiare."""
+        if giro > MAX_GIRI or self.p.produce(fn):
+            return _IGNOTO
+        out = -1
+        for r in (n for n in ast.walk(fn.node) if isinstance(n, ast.Return) and n.value is not None):
+            valori: list[ast.expr] = [r.value]  # type: ignore[list-item]
+            if isinstance(r.value, ast.Name) and self.p.legami_di(fn.node).get(r.value.id):
+                valori = [s.value for s in ast.walk(fn.node) if isinstance(s, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == r.value.id for t in s.targets)]  # type: ignore[union-attr]
+                if len(valori) < self.p.legami_di(fn.node)[r.value.id]:   # un parametro, una variabile di un ciclo
+                    return _IGNOTO
+            out = max(out, *(self.fondo(fn.module, x, giro + 1) for x in valori))
+        return out
 
     def _fondo_nome(self, mod: Module, e: ast.expr, giro: int) -> int:
         """Un altro nome del codice: come e' fatto cio' che indica."""
@@ -241,9 +257,18 @@ class Cambiamenti:
         su = i.sopra.get(id(s))
         if not (isinstance(su, ast.Call) and su.func is s):   # `MAPPA.voce` in JavaScript, `MAPPA.get` data a qualcuno
             return self._legge(i, s, fondo - 1, giro)
-        if fondo > 0 and s.attr in _CON_FUNZIONE:
+        if fondo > 0 and s.attr in _CON_FUNZIONE and not self._funzione_del_giro(i, su, s.attr, fondo, giro):
             return False
         return self._di_un_nuovo(i, su, fondo, giro) if s.attr in _COPIANO else self._legge(i, su, fondo - 1, giro)
+
+    def _funzione_del_giro(self, i: _Indice, chiamata: ast.Call, metodo: str, fondo: int, giro: int) -> bool:
+        """`LIBRI.filter((b) => ...)`: cosa fa la funzione di ogni elemento, e dell'elenco intero (l'ultimo parametro)."""
+        if not chiamata.args:
+            return metodo in ("sort", "toSorted")
+        funzioni = self._quali(i.modulo, chiamata.args[0], i, chiamata)
+        if not funzioni or giro >= MAX_GIRI:
+            return False
+        return all(self._variabile(self._indice(fn.module), fn.node, x, fondo, giro + 1) for fn in funzioni for x in fn.params)
 
     def _u_elemento(self, i: _Indice, n: ast.AST, s: ast.Subscript, fondo: int, giro: int) -> bool:
         if s.value is not n:
@@ -262,7 +287,11 @@ class Cambiamenti:
 
     def _u_dentro(self, i: _Indice, n: ast.AST, s: ast.AST, fondo: int, giro: int) -> bool:
         """`(COLONNE, 1)`, `{"c": COLONNE}`, `[COLONNE for ...]`: sta dentro un altro contenitore."""
-        return any(k is n for k in getattr(s, "keys", ())) or self._legge(i, s, fondo + 1, giro)
+        if isinstance(s, ast.Dict):
+            chiave = next((k for k, v in zip(s.keys, s.values, strict=True) if v is n), n)
+            if chiave is n or chiave is None:   # fa da chiave; `{**MAPPA}` ne copia le voci
+                return chiave is n or self._di_un_nuovo(i, s, fondo, giro)
+        return self._legge(i, s, fondo + 1, giro)
 
     def _u_sparso(self, i: _Indice, n: ast.AST, s: ast.AST, fondo: int, giro: int) -> bool:
         return fondo == 0
@@ -351,9 +380,9 @@ class Cambiamenti:
             return vera in _AGGIUNGONO | _CAMBIANO | {"Reflect"} or bool(self._chiamate_cosi(vera))
         return ultimo in _TENGONO or (ultimo in _AGGIUNGONO and _tipo_di_base(chiamata.func))
 
-    def _del_progetto(self, mod: Module, f: ast.expr) -> bool:
+    def _del_progetto(self, mod: Module, f: ast.expr) -> Function | None:
         testa, _, resto = (_dotted(f) or "").partition(".")
-        return self.p.nome_di_modulo(mod, testa, resto) in self.p.an.functions
+        return self.p.an.functions.get(self.p.nome_di_modulo(mod, testa, resto) or "")
 
     def _quali(self, mod: Module, f: ast.expr, i: _Indice, chiamata: ast.Call) -> list[Function] | None:
         """Le funzioni del progetto che quella chiamata puo' eseguire; [] se e' di una libreria, None se non si sa."""

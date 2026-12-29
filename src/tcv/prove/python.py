@@ -49,7 +49,7 @@ from tcv.tools.flow import (
 Regione = tuple[int, int | None, int, int | None]   # riga, colonna, riga finale, colonna finale (da 1; None: tutta)
 
 MAX_PASSI = 60_000       # espressioni guardate per un risultato
-MAX_IN_TUTTO = 1_200_000  # e per tutti i risultati di un progetto: poi i risultati restano come sono
+MAX_IN_TUTTO = 2_000_000  # e per tutti i risultati di un progetto: poi i risultati restano come sono
 MAX_CHIAMANTI = 12
 MAX_SCELTE = 3
 MAX_VOLTE = 6

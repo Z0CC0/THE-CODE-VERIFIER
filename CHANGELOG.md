@@ -10,7 +10,7 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
-## [1.2.0] - 2026-12-27
+## [1.2.0] - 2026-12-29
 
 ### In breve
 

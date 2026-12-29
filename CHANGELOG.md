@@ -25,7 +25,7 @@ Il voto di sicurezza ora dice quanto vale, i falsi allarmi sono molti meno, e la
 - **Da sapere**: per Swift, Dart e Lua TCV non ha un motore di sicurezza e ora lo dice; i progetti che ne hanno almeno il 10% risultano parziali.
 - **File JavaScript scritti su Windows**: con gli a capo di Windows una regola di Opengrep (le pagine costruite incollando testo) non scattava mai. Ora quei file vengono letti come gli altri.
 - **Corretto**: `os.path.commonpath` vale come controllo del percorso; un file del progetto chiamato come un modulo di Python non nasconde piu' i pericoli.
-- **Versione**: pubblicata dopo i collaudi completi sul PC (SUITE verdi, 115 della finestra).
+- **Versione**: pubblicata dopo i collaudi completi sul PC (3147 verdi, 115 della finestra).
 
 ## [1.2.0] - 2026-12-29
 

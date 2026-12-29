@@ -57,6 +57,31 @@
    "ciechi/due/py/partner_status.py",
    "ciechi/due/py/scarica_avatar.py",
    "ciechi/due/py/webhook_test.py",
+   "ciechi/tre/js/avatarStore.js",
+   "ciechi/tre/js/cookieConsent.ts",
+   "ciechi/tre/js/formulaRunner.js",
+   "ciechi/tre/js/forumPost.js",
+   "ciechi/tre/js/greetings.js",
+   "ciechi/tre/js/imageInline.ts",
+   "ciechi/tre/js/importNotes.ts",
+   "ciechi/tre/js/listaClienti.js",
+   "ciechi/tre/js/newsletterPreview.ts",
+   "ciechi/tre/js/orders.controller.ts",
+   "ciechi/tre/js/pdfMerge.ts",
+   "ciechi/tre/js/pingHost.js",
+   "ciechi/tre/js/repoStats.js",
+   "ciechi/tre/js/ruleEngine.ts",
+   "ciechi/tre/js/searchProducts.js",
+   "ciechi/tre/js/unfurl.ts",
+   "ciechi/tre/js/webhookRelay.js",
+   "ciechi/tre/py/calcolatrice.py",
+   "ciechi/tre/py/guestbook.py",
+   "ciechi/tre/py/inventory_api.py",
+   "ciechi/tre/py/link_preview.py",
+   "ciechi/tre/py/network_tools.py",
+   "ciechi/tre/py/profile_card.py",
+   "ciechi/tre/py/static_docs.py",
+   "ciechi/tre/py/webhook_tester.py",
    "ciechi/uno/js/benvenuto.js",
    "ciechi/uno/js/click.js",
    "ciechi/uno/js/esporta.js",
@@ -100,21 +125,22 @@
     "trovati": 3
    },
    "flow": {
-    "da_solo": 51,
+    "da_solo": 63,
     "falsi": 1,
-    "trovati": 51
+    "trovati": 63
    },
    "web": {
-    "da_solo": 6,
+    "da_solo": 9,
     "falsi": 1,
-    "trovati": 6
+    "trovati": 9
    }
   },
   "versione": "1.2.0"
  },
  "opengrep": {
   "falsi": [
-   "ciechi/due/py/anteprima_link.py"
+   "ciechi/due/py/anteprima_link.py",
+   "ciechi/tre/js/templatePreview.js"
   ],
   "mancati": [
    "ciechi/due/js/archivio.js",
@@ -126,6 +152,13 @@
    "ciechi/due/py/logout_redirect.py",
    "ciechi/due/py/partner_status.py",
    "ciechi/due/py/scarica_avatar.py",
+   "ciechi/tre/js/orders.controller.ts",
+   "ciechi/tre/js/repoStats.js",
+   "ciechi/tre/py/guestbook.py",
+   "ciechi/tre/py/link_preview.py",
+   "ciechi/tre/py/profile_card.py",
+   "ciechi/tre/py/static_docs.py",
+   "ciechi/tre/py/webhook_tester.py",
    "ciechi/uno/py/esporta_log.py",
    "ciechi/uno/py/sso_callback.py",
    "primi/idor.py",
@@ -134,9 +167,9 @@
   ],
   "strumenti": {
    "bandit": {
-    "da_solo": 1,
+    "da_solo": 2,
     "falsi": 0,
-    "trovati": 39
+    "trovati": 46
    },
    "crittografia": {
     "da_solo": 1,
@@ -144,24 +177,24 @@
     "trovati": 3
    },
    "flow": {
-    "da_solo": 13,
+    "da_solo": 20,
     "falsi": 1,
-    "trovati": 51
+    "trovati": 63
    },
    "flow-js": {
-    "da_solo": 9,
-    "falsi": 0,
-    "trovati": 47
+    "da_solo": 20,
+    "falsi": 1,
+    "trovati": 65
    },
    "opengrep": {
     "da_solo": 20,
     "falsi": 1,
-    "trovati": 104
+    "trovati": 114
    },
    "web": {
     "da_solo": 0,
     "falsi": 0,
-    "trovati": 6
+    "trovati": 9
    }
   },
   "versione": "1.2.0"

@@ -6,6 +6,8 @@ import pytest
 
 from tcv.context import build_context
 
+collect_ignore = ["misura"]   # i casi della misura sono codice da analizzare, non collaudi
+
 
 def _cartella_vera_degli_strumenti() -> Path:
     """La cartella degli strumenti della persona (o della CI), letta all'avvio, prima che i collaudi cambino

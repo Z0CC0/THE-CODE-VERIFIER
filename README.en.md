@@ -121,7 +121,7 @@ The severity depends on who controls the data:
 
 A web request to a server that listens **only on this computer** weighs one level less, with a note saying where it is started: every start that serves that file must listen on `127.0.0.1`, `localhost` or `::1`. TCV reads `uvicorn.run` and `uvicorn.Config` (without `host` it is 127.0.0.1), `app.run` of Flask, Quart and Sanic, the command lines `uvicorn module:app`, `gunicorn` and `hypercorn` (in scripts, `Dockerfile`, `Procfile`, `launch.json`, argument lists in Python), and `[contesto] esposto = "locale"` in `.tcv.toml`. If a start listens on `0.0.0.0`, if the host cannot be read (a variable) or if no start is found, the severity stays as in the table; `esposto = "internet"` always leaves it. Starts in tests do not count.
 
-It recognizes the checks already in place: conversions to numbers, `shlex.quote`, `os.path.basename`, `?` parameters, comparison with a list of allowed values, `isalnum`, `fullmatch`, `is_relative_to`; for redirects `startswith("/")` together with rejecting `//` (on its own it is not enough: `//other-site` starts with `/`), a prefix that pins the page (`startswith("/orders/")`), `url_for`, `reverse` and functions like `url_has_allowed_host_and_scheme` or `is_safe_url`.
+It recognizes the checks already in place: conversions to numbers, `shlex.quote`, `os.path.basename`, `?` parameters, comparison with a list of allowed values, `isalnum`, `fullmatch`, `is_relative_to`, `os.path.commonpath([base, p]) == base`; for redirects `startswith("/")` together with rejecting `//` (on its own it is not enough: `//other-site` starts with `/`), a prefix that pins the page (`startswith("/orders/")`), `url_for`, `reverse` and functions like `url_has_allowed_host_and_scheme` or `is_safe_url`.
 
 It also recognizes character-by-character cleaning (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", name)`) and looks at which symbols remain: a name with `-` is harmless as a file, not inside an SQL query, where `--` opens a comment. If `/`, `\` or `:` remain, the path is still reported.
 
@@ -1102,6 +1102,8 @@ Warnings in test code (`tests`, `test`, `collaudi`… folders and those whose na
 
 ### False positives recognized automatically
 
+How many real dangers TCV finds and how many false alarms it gives, with the numbers and the command to redo them: [PRECISIONE.en.md](PRECISIONE.en.md).
+
 Each case leaves a note on the finding, which stays in the report:
 
 | Warning | What TCV does | Why |
@@ -1127,6 +1129,7 @@ Each case leaves a note on the finding, which stays in the report:
 | Python: `ElementTree`, `minidom`, `sax` (B313-B319, use-defused-xml) | low | since Python 3.7.1 they do not resolve external entities; with expat 2.4.1+ they resist billion laughs |
 | Python: `importlib.import_module(f"package.{name}")` with a fixed prefix | info | only modules of the package itself are imported |
 | Python: a path from `sys.argv` or the environment in a file with no network inputs | info | it is chosen by whoever runs the program |
+| Python and JavaScript/TypeScript: commands, queries, paths, addresses, redirects, pages and code built with data that a check has already made safe (Opengrep, bandit, ruff, `flow`, `flow-js`, `web`) | info | TCV follows the data up to that point and finds the check, even in a separate function, a decorator, a middleware or a schema: a number, a fixed list, a path checked to be inside a folder, escaped text, query parameters. The note says which check and on which line. It only counts for the right kind of danger (`html.escape` does not protect a query) and only if it covers every way there; a check that is not enough (`startswith` without the separator, `replace("../", "")`) changes nothing |
 | a well-known public key (for now: the Google Translate one used by Vencord) | suppressed | it is in the public code of all clients of that service; TCV recognizes it by its SHA-256 digest, so the key is not written in TCV |
 | a Google key in `apiKey` of the Firebase web configuration | severity low | it is public by nature (the browser uses it): what counts are the Firebase rules and the key's restrictions |
 
@@ -1155,7 +1158,7 @@ python -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-CI runs the tests on Linux and Windows on every push, on macOS once a week and by hand. The "Strumenti reali" workflow installs the scanners on GitHub's machines and checks that each one finds a known defect (`tests/test_real_tools.py`, one case per tool; a test checks that none is missing): on Linux it starts when an adapter changes, on Windows also once a week, on macOS only by hand (*Actions > Strumenti reali > Run workflow*). Without a known defect: capa (reads a real program of the system), trufflehog (a secret that really works cannot sit in a test: it is checked that it runs and that a fake one is not reported), Pysa and trivy's Docker images.
+CI runs the tests on Linux and Windows on every push, on macOS once a week and by hand. The "Strumenti reali" workflow installs the scanners on GitHub's machines and checks that each one finds a known defect (`tests/test_real_tools.py`, one case per tool; a test checks that none is missing), then redoes the measure of [PRECISIONE.en.md](PRECISIONE.en.md) with Opengrep and bandit: on Linux it starts when an adapter or the measure changes, on Windows also once a week, on macOS only by hand (*Actions > Strumenti reali > Run workflow*). Without a known defect: capa (reads a real program of the system), trufflehog (a secret that really works cannot sit in a test: it is checked that it runs and that a fake one is not reported), Pysa and trivy's Docker images.
 
 ## Planned next steps
 

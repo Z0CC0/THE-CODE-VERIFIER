@@ -36,6 +36,9 @@ jobs:
         run: python -m pip install -e ".[dev,scanners]"
       - name: Unit tests
         run: python -m pytest -q
+      - name: Pericoli trovati e falsi allarmi (solo controlli interni)
+        if: runner.os == 'Linux'
+        run: python tests/misura/misura.py --confronta   # fallisce se un caso va peggio di tests/misura/attesi.json
       - name: Tool discovery
         run: tcv tools
       - name: Self-scan (pip-installable scanners only)

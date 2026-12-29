@@ -1,5 +1,8 @@
 # Configurazione di THE CODE VERIFIER per il suo stesso repository.
 
+[scan]
+exclude = ["tests/misura/casi/"]   # codice fatto apposta per misurare TCV: pericoli veri e casi sicuri
+
 [[suppress]]
 rule = "CKV_GHA_7"
 path = ".github/workflows/real-tools.yml"

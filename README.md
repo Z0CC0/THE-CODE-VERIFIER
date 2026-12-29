@@ -121,7 +121,7 @@ La gravita' dipende da chi controlla il dato:
 
 Una richiesta web verso un server che ascolta **solo su questo computer** pesa un livello in meno, con una nota che dice dove si avvia: tutti gli avvii che servono quel file devono ascoltare su `127.0.0.1`, `localhost` o `::1`. TCV legge `uvicorn.run` e `uvicorn.Config` (senza `host` e' 127.0.0.1), `app.run` di Flask, Quart e Sanic, le righe di comando `uvicorn modulo:app`, `gunicorn` e `hypercorn` (in script, `Dockerfile`, `Procfile`, `launch.json`, liste di argomenti in Python), e `[contesto] esposto = "locale"` di `.tcv.toml`. Se un avvio ascolta su `0.0.0.0`, se l'host non si legge (una variabile) o se l'avvio non si trova, la gravita' resta quella della tabella; `esposto = "internet"` la lascia sempre. Gli avvii nei collaudi non contano.
 
-Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`; per i redirect `startswith("/")` insieme al rifiuto di `//` (da solo non basta: `//altro-sito` comincia con `/`), un prefisso che fissa la pagina (`startswith("/ordini/")`), `url_for`, `reverse` e le funzioni come `url_has_allowed_host_and_scheme` o `is_safe_url`.
+Riconosce i controlli gia' presenti: conversioni a numero, `shlex.quote`, `os.path.basename`, parametri `?`, confronto con un elenco di valori ammessi, `isalnum`, `fullmatch`, `is_relative_to`, `os.path.commonpath([base, p]) == base`; per i redirect `startswith("/")` insieme al rifiuto di `//` (da solo non basta: `//altro-sito` comincia con `/`), un prefisso che fissa la pagina (`startswith("/ordini/")`), `url_for`, `reverse` e le funzioni come `url_has_allowed_host_and_scheme` o `is_safe_url`.
 
 Riconosce anche la pulizia carattere per carattere (`c if c.isalnum() or c in "_-" else "_"`, `re.sub(r"[^\w-]", "_", nome)`) e guarda quali simboli restano: un nome con `-` e' innocuo come file, non dentro una query SQL, dove `--` apre un commento. Se restano `/`, `\` o `:` il percorso continua a essere segnalato.
 
@@ -1101,6 +1101,8 @@ Gli avvisi nel codice dei collaudi (cartelle `tests`, `test`, `collaudi`… e qu
 
 ### Falsi positivi riconosciuti da soli
 
+Quanti pericoli veri trova TCV e quanti falsi allarmi da', con i numeri e il comando per rifarli: [PRECISIONE.md](PRECISIONE.md).
+
 Ogni caso lascia una nota nel risultato, che resta nel report:
 
 | Avviso | Cosa fa TCV | Perche' |
@@ -1126,6 +1128,7 @@ Ogni caso lascia una nota nel risultato, che resta nel report:
 | Python: `ElementTree`, `minidom`, `sax` (B313-B319, use-defused-xml) | low | dal Python 3.7.1 non risolvono le entita' esterne; con expat 2.4.1+ resistono al billion laughs |
 | Python: `importlib.import_module(f"pacchetto.{nome}")` con un prefisso fisso | info | si importano solo moduli del pacchetto stesso |
 | Python: un percorso da `sys.argv` o dall'ambiente in un file senza ingressi dalla rete | info | lo sceglie chi lancia il programma |
+| Python e JavaScript/TypeScript: comandi, query, percorsi, indirizzi, redirect, pagine e codice composti con un dato che un controllo ha gia' reso sicuro (Opengrep, bandit, ruff, `flow`, `flow-js`, `web`) | info | TCV segue il dato fino a quel punto e trova il controllo, anche in una funzione a parte, un decoratore, un middleware o uno schema: un numero, un elenco fisso, un percorso controllato dentro una cartella, un testo protetto, i parametri della query. La nota dice quale controllo e a quale riga. Vale solo per il tipo di pericolo giusto (`html.escape` non protegge una query) e solo se copre ogni strada; un controllo che non basta (`startswith` senza separatore, `replace("../", "")`) non cambia niente |
 | una chiave pubblica nota (per ora: quella di Google Traduttore usata da Vencord) | soppresso | sta nel codice pubblico di tutti i client di quel servizio; TCV la riconosce dall'impronta SHA-256, cosi' la chiave non e' scritta in TCV |
 | una chiave di Google in `apiKey` della configurazione web di Firebase | gravita' low | e' pubblica per natura (la usa il browser): contano le regole di Firebase e le limitazioni della chiave |
 
@@ -1154,7 +1157,7 @@ python -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-La CI esegue i test su Linux e Windows a ogni push, su macOS una volta a settimana e a mano. Il workflow "Strumenti reali" installa gli scanner sulle macchine di GitHub e verifica che ognuno trovi un difetto noto (`tests/test_real_tools.py`, un caso per strumento; un collaudo controlla che non ne manchi nessuno): su Linux parte quando cambia un adattatore, su Windows anche una volta a settimana, su macOS solo a mano (*Actions > Strumenti reali > Run workflow*). Senza un difetto noto: capa (legge un programma vero del sistema), trufflehog (un segreto che funziona davvero non puo' stare in un collaudo: si prova che gira e che uno finto non viene riportato), Pysa e le immagini Docker di trivy.
+La CI esegue i test su Linux e Windows a ogni push, su macOS una volta a settimana e a mano. Il workflow "Strumenti reali" installa gli scanner sulle macchine di GitHub e verifica che ognuno trovi un difetto noto (`tests/test_real_tools.py`, un caso per strumento; un collaudo controlla che non ne manchi nessuno), poi rifa' la misura di [PRECISIONE.md](PRECISIONE.md) con Opengrep e bandit: su Linux parte quando cambia un adattatore o la misura, su Windows anche una volta a settimana, su macOS solo a mano (*Actions > Strumenti reali > Run workflow*). Senza un difetto noto: capa (legge un programma vero del sistema), trufflehog (un segreto che funziona davvero non puo' stare in un collaudo: si prova che gira e che uno finto non viene riportato), Pysa e le immagini Docker di trivy.
 
 ## Prossimi passi previsti
 

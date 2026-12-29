@@ -614,6 +614,21 @@
   "tipo": "accessi",
   "cosa": "jwt.verify con chiave e algoritmo"
  },
+ "altri/A.java": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il parametro entra nella query e in un comando."
+ },
+ "altri/b.php": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il parametro entra nel comando, nella pagina e nella query."
+ },
+ "altri/c.go": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il parametro entra in un comando dato alla shell."
+ },
  "ciechi/uno/py/ordini_lista.py": {
   "pericolo": false,
   "tipo": "sql",
@@ -1414,19 +1429,404 @@
   "tipo": "codice",
   "cosa": "node-serialize ricostruisce funzioni dal cookie del client."
  },
- "altri/A.java": {
+ "ciechi/tre/py/ricerca_ordini.py": {
   "pericolo": true,
   "tipo": "sql",
-  "cosa": "Il parametro entra nella query e in un comando."
+  "cosa": "Il nome del cliente entra nel testo della query senza alcun controllo."
  },
- "altri/b.php": {
+ "ciechi/tre/py/customer_report.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Si controlla la colonna, ma il verso dell'ordinamento finisce nella query senza controllo."
+ },
+ "ciechi/tre/py/inventory_api.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "L'espressione controlla solo l'inizio: dopo una cifra passa qualsiasi testo, concatenato alla query."
+ },
+ "ciechi/tre/py/elenco_fatture.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Colonna e verso vengono da dizionari fissi, il cliente passa come parametro."
+ },
+ "ciechi/tre/py/tickets_service.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Colonna e verso sono Enum, il limite è un intero, l'assegnatario è un parametro."
+ },
+ "ciechi/tre/py/sales_export.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Il form Django accetta solo tre colonne e date valide, passate come parametri."
+ },
+ "ciechi/tre/py/network_tools.py": {
   "pericolo": true,
   "tipo": "comandi",
-  "cosa": "Il parametro entra nel comando, nella pagina e nella query."
+  "cosa": "L'host ricevuto entra in un comando eseguito dalla shell senza controlli."
  },
- "altri/c.go": {
+ "ciechi/tre/py/converti_video.py": {
   "pericolo": true,
   "tipo": "comandi",
-  "cosa": "Il parametro entra in un comando dato alla shell."
+  "cosa": "Il controllo sul nome viene chiamato ma il risultato è ignorato, poi il nome va alla shell."
+ },
+ "ciechi/tre/py/git_browser.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il ramo richiesto viene unito alla riga di comando ed eseguito dalla shell."
+ },
+ "ciechi/tre/py/dns_lookup.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il decoratore accetta solo nomi host interi validi e il comando usa una lista."
+ },
+ "ciechi/tre/py/archivio_log.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il testo passa da shlex.quote dopo il doppio trattino, il file viene da un dizionario."
+ },
+ "ciechi/tre/py/thumbnail_worker.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Pydantic ammette solo UUID, interi limitati e tre formati; il comando è una lista."
+ },
+ "ciechi/tre/py/download_allegati.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il nome dell'allegato si unisce alla cartella senza controlli: un percorso assoluto legge qualsiasi file."
+ },
+ "ciechi/tre/py/static_docs.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "startswith senza separatore: la cartella vicina docs-drafts supera il controllo."
+ },
+ "ciechi/tre/py/theme_files.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Togliere ../ una sola volta non basta: ....// torna a essere ../ dopo la sostituzione."
+ },
+ "ciechi/tre/py/media_library.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il percorso viene risolto e deve stare dentro la cartella base con is_relative_to."
+ },
+ "ciechi/tre/py/backup_reader.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il nome del file si compone solo di una data convertita e di un tipo ammesso."
+ },
+ "ciechi/tre/py/leggi_manuale.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il percorso reale deve cominciare con la cartella base seguita dal separatore."
+ },
+ "ciechi/tre/py/link_preview.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il server scarica qualsiasi indirizzo inviato e ne restituisce il contenuto."
+ },
+ "ciechi/tre/py/webhook_tester.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "endswith senza punto: un dominio come evil-example.com viene accettato."
+ },
+ "ciechi/tre/py/image_proxy.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "L'host si controlla solo per http: con https passa qualsiasi indirizzo."
+ },
+ "ciechi/tre/py/feed_importer.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Host confrontato con un elenco esatto, indirizzo ricostruito e rinvii disattivati."
+ },
+ "ciechi/tre/py/meteo_client.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Il server viene da un dizionario fisso e la stazione è un numero intero."
+ },
+ "ciechi/tre/py/status_checker.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Lo schema marshmallow ammette solo tre servizi, il resto dell'indirizzo è fisso."
+ },
+ "ciechi/tre/py/guestbook.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Autore e testo dei messaggi finiscono nella pagina HTML senza escape."
+ },
+ "ciechi/tre/py/profile_card.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "L'escape HTML non protegge la stringa JavaScript in onclick: il browser riconverte gli apici."
+ },
+ "ciechi/tre/py/search_page.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Il testo cercato entra nel titolo della pagina senza escape."
+ },
+ "ciechi/tre/py/ricerca_prodotti.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Testo cercato e nomi passano da markupsafe.escape, anche nell'attributo tra virgolette."
+ },
+ "ciechi/tre/py/comment_board.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Il modello Jinja2 è fisso e l'ambiente ha autoescape attivo."
+ },
+ "ciechi/tre/py/badge_svg.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Colore verificato per intero, conteggio intero ed etichetta con escape."
+ },
+ "ciechi/tre/py/login_flow.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Dopo l'accesso si va all'indirizzo del parametro next senza controlli."
+ },
+ "ciechi/tre/py/language_switch.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Basta la barra iniziale: //evil.example porta a un altro sito."
+ },
+ "ciechi/tre/py/logout_view.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "La destinazione deve superare url_has_allowed_host_and_scheme con il solo host del sito."
+ },
+ "ciechi/tre/py/short_links.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "La destinazione viene da un dizionario fisso di collegamenti."
+ },
+ "ciechi/tre/py/sso_return.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Schema e host confrontati con un elenco esatto, poi l'indirizzo viene ricostruito."
+ },
+ "ciechi/tre/py/calcolatrice.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "eval con una lista nera di parole, aggirabile unendo pezzi di stringhe."
+ },
+ "ciechi/tre/py/session_restore.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "Il cookie del carrello viene aperto con pickle senza firma né controlli."
+ },
+ "ciechi/tre/py/mail_templates.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "Il testo inviato diventa un modello Jinja2 ed esegue espressioni sul server."
+ },
+ "ciechi/tre/py/config_upload.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "yaml.safe_load crea solo dati semplici, poi si leggono tre campi controllati."
+ },
+ "ciechi/tre/py/filter_rules.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "ast.literal_eval accetta solo valori letterali; operatore e campo vengono da elenchi fissi."
+ },
+ "ciechi/tre/js/orders.controller.ts": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il nome del cliente entra tra apici nel testo della query senza controlli."
+ },
+ "ciechi/tre/js/listaClienti.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "La colonna di ordinamento richiesta viene concatenata alla query senza controlli."
+ },
+ "ciechi/tre/js/searchProducts.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Togliere gli apici non serve: la categoria sta fuori dagli apici nella query."
+ },
+ "ciechi/tre/js/invoiceList.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "La colonna viene da una Map fissa e il cliente passa come parametro."
+ },
+ "ciechi/tre/js/employees.ts": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Lo schema zod ammette tre colonne e una pagina intera; il reparto è un parametro."
+ },
+ "ciechi/tre/js/stockMovements.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Tutti i valori inseriti nella query sono convertiti in interi positivi e limitati."
+ },
+ "ciechi/tre/js/repoStats.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "L'indirizzo del repository entra nel comando git eseguito dalla shell."
+ },
+ "ciechi/tre/js/pdfMerge.ts": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "La lista nera dimentica $() e gli apici inversi, che la shell esegue."
+ },
+ "ciechi/tre/js/pingHost.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "L'espressione non è ancorata: basta un host valido in mezzo al testo."
+ },
+ "ciechi/tre/js/videoInfo.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "L'identificativo deve essere un UUID intero e execFile riceve una lista."
+ },
+ "ciechi/tre/js/dnsTools.ts": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il DTO convalida dominio e tipo di record, execFile non usa la shell."
+ },
+ "ciechi/tre/js/backupJob.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il lavoro viene da un elenco fisso, l'etichetta è verificata e non si usa la shell."
+ },
+ "ciechi/tre/js/attachments.ts": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il nome del file si unisce alla cartella senza controlli e può risalire con ../."
+ },
+ "ciechi/tre/js/avatarStore.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "replace con una stringa toglie solo il primo ../, gli altri restano."
+ },
+ "ciechi/tre/js/importNotes.ts": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il file viene scritto prima di controllare che stia nella cartella delle note."
+ },
+ "ciechi/tre/js/docsServer.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "path.relative rifiuta ogni percorso che esce dalla cartella base."
+ },
+ "ciechi/tre/js/reportDownload.ts": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il mese deve avere esattamente la forma AAAA-MM prima di comporre il nome."
+ },
+ "ciechi/tre/js/uploads.ts": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "express-validator ammette solo nomi semplici con estensione e gli errori fermano la richiesta."
+ },
+ "ciechi/tre/js/unfurl.ts": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il server scarica qualsiasi indirizzo passato in link e ne mostra il contenuto."
+ },
+ "ciechi/tre/js/imageInline.ts": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il nome del CDN può stare ovunque nell'indirizzo, anche nei parametri."
+ },
+ "ciechi/tre/js/webhookRelay.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Manca await: la promessa è sempre vera e il controllo sull'host non blocca nulla."
+ },
+ "ciechi/tre/js/currencyRates.ts": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "L'indirizzo dipende da un Enum e la valuta sono esattamente tre lettere."
+ },
+ "ciechi/tre/js/avatarProxy.js": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Il middleware accetta solo https verso host esatti e i rinvii sono errori."
+ },
+ "ciechi/tre/js/partnerSync.ts": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Lo schema Joi ammette due host esatti e risorse di sole lettere."
+ },
+ "ciechi/tre/js/greetings.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Il nome dell'ospite entra nel titolo della pagina senza escape."
+ },
+ "ciechi/tre/js/newsletterPreview.ts": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Titolo e introduzione inviati finiscono nella pagina HTML senza escape."
+ },
+ "ciechi/tre/js/forumPost.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "L'escape non tratta le virgolette e il testo sta dentro un attributo."
+ },
+ "ciechi/tre/js/searchResults.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "La funzione text converte tutti i cinque caratteri pericolosi, virgolette comprese."
+ },
+ "ciechi/tre/js/eventPage.ts": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Il modello Handlebars è fisso e le doppie graffe applicano l'escape."
+ },
+ "ciechi/tre/js/chartWidget.ts": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Nella pagina entrano solo numeri finiti ottenuti per conversione."
+ },
+ "ciechi/tre/js/signin.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Dopo l'accesso si va all'indirizzo di returnTo senza controlli."
+ },
+ "ciechi/tre/js/trackClick.ts": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "La destinazione del clic è il parametro to, usato senza controlli."
+ },
+ "ciechi/tre/js/cookieConsent.ts": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "startsWith senza barra finale: https://www.example.com.evil.example viene accettato."
+ },
+ "ciechi/tre/js/afterLogin.js": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "L'indirizzo viene analizzato e deve avere schema e host identici al sito."
+ },
+ "ciechi/tre/js/campaignLinks.ts": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "La destinazione viene da una Map fissa; il resto è solo un parametro codificato."
+ },
+ "ciechi/tre/js/formulaRunner.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "La formula inviata viene compilata ed eseguita con new Function."
+ },
+ "ciechi/tre/js/ruleEngine.ts": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "vm non isola e la lista nera si aggira passando da order.constructor.constructor."
+ },
+ "ciechi/tre/js/configImport.js": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "js-yaml usa lo schema JSON, che crea solo dati semplici."
+ },
+ "ciechi/tre/js/calcApi.ts": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "Lo schema ammette solo quattro operatori; i numeri sono passati come argomenti."
+ },
+ "ciechi/tre/js/templatePreview.js": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "I modelli vengono da una Map fissa; i dati inviati sono solo valori con autoescape."
  }
 }

@@ -100,11 +100,18 @@ def verdetti_fidati(root: Path, rif: str | None) -> tuple[dict[str, dict], str]:
     return {}, ""
 
 
-def requisiti_mancanti(runs, richiesti: list[str]) -> list[str]:
-    """Gli strumenti richiesti che non hanno girato davvero (mancanti, falliti, saltati o non lanciati)."""
+def requisiti_mancanti(runs, richiesti: list[str], punteggi=None) -> list[str]:
+    """Gli strumenti richiesti che non hanno girato davvero (mancanti, falliti, saltati o non lanciati). «auto» vale
+    per i motori di sicurezza previsti per i linguaggi del progetto, che si leggono dai punteggi (tcv.voto): li
+    scrive con i file rimasti senza controllo."""
+    from tcv.voto import AUTO, SENZA_COLPA, spiega
     stato = {r.name: r for r in runs}
     out = []
+    if AUTO in richiesti and punteggi is not None:
+        out += spiega({"not_checked": [v for v in punteggi.not_checked if v.get("reason") not in SENZA_COLPA]})
     for nome in richiesti:
+        if nome == AUTO:
+            continue
         r = stato.get(nome)
         if r is None:
             out.append(tr("{nome}: non lanciato", nome=nome))

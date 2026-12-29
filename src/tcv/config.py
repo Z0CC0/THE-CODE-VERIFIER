@@ -137,7 +137,9 @@ only_new = false
 fail_on_tool_error = false
 # Esce con codice 1 se un problema di sicurezza e' oltre la sua scadenza ([sla]).
 # fail_on_sla = true
-# Strumenti che devono girare per forza: se uno manca o fallisce, codice 3.
+# Strumenti che devono girare per forza: se uno manca o fallisce, codice 3. Con "auto" li sceglie TCV: i motori di
+# sicurezza previsti per i linguaggi del progetto (quelli che, se mancano, rendono il voto parziale).
+# require = "auto"
 # require = ["gitleaks", "zizmor"]
 
 [sla]
@@ -281,7 +283,9 @@ only_new = false
 fail_on_tool_error = false
 # Exit with code 1 if a security problem is past its deadline ([sla]).
 # fail_on_sla = true
-# Tools that must run: if one is missing or fails, exit code 3.
+# Tools that must run: if one is missing or fails, exit code 3. With "auto" TCV picks them: the security engines
+# expected for the languages of the project (those that make the score partial when they are missing).
+# require = "auto"
 # require = ["gitleaks", "zizmor"]
 
 [sla]

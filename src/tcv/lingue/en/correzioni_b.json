@@ -119,7 +119,7 @@
   "Rapporto di THE CODE VERIFIER per «{chat}»": "THE CODE VERIFIER report for \"{chat}\"",
   "Progetto {nome} ({sorgente}), verificato il {verificato} UTC": "Project {nome} ({sorgente}), checked on {verificato} UTC",
   "; novita' dal {da} UTC.": "; changes since {da} UTC.",
-  "Sicurezza {sicurezza}/100, probabili difetti {difetti}/100, {attivi} risultati attivi, {gravi} gravi.": "Security {sicurezza}/100, probable defects {difetti}/100, {attivi} active findings, {gravi} serious.",
+  "Sicurezza {sicurezza}, probabili difetti {difetti}/100, {attivi} risultati attivi, {gravi} gravi.": "Security {sicurezza}, probable defects {difetti}/100, {attivi} active findings, {gravi} serious.",
   "Problemi tornati ({n})": "Problems back ({n})",
   "Problemi di sicurezza nuovi ({n})": "New security problems ({n})",
   "Risolti ({n})": "Resolved ({n})",

@@ -15,6 +15,7 @@ from pathlib import Path
 from tcv.lingua import N_, inglese, tr
 from tcv.models import SECURITY_CATEGORIES, Severity
 from tcv.runner import run
+from tcv.voto import in_cento, numero, valore
 
 HISTORY_FILENAME = ".tcv-history.jsonl"
 SEVERITIES = [s.value for s in Severity]
@@ -40,6 +41,8 @@ def entry_for(result, version: str) -> dict:
         "tcv_version": version,
         "commit": _git_commit(result.root),
         "security": result.scores.security,
+        "security_state": result.scores.security_state,
+        "not_checked": result.scores.not_checked,
         "quality": result.scores.quality,
         "active": len(active),
         "suppressed": len(result.suppressed),
@@ -103,13 +106,26 @@ def _axes(vmax: float, labels: list[str]) -> str:
     return "".join(parts)
 
 
-def line_chart(series: dict[str, tuple[list[float], str]], labels: list[str], vmax: float) -> str:
+def _tratti(valori: list) -> list[list[tuple[int, float]]]:
+    """I punti (posto, valore) in tratti continui: dove il valore non c'e' la linea si interrompe."""
+    tratti: list[list[tuple[int, float]]] = [[]]
+    for i, v in enumerate(valori):
+        if v is None:
+            tratti.append([])
+        else:
+            tratti[-1].append((i, v))
+    return [t for t in tratti if t]
+
+
+def line_chart(series: dict[str, tuple[list, str]], labels: list[str], vmax: float) -> str:
     n = len(labels)
     body = [_axes(vmax, labels)]
     for name, (values, color) in series.items():
-        pts = " ".join(f"{_x(i, n):.1f},{_y(v, vmax):.1f}" for i, v in enumerate(values))
-        body.append(f"<polyline points='{pts}' fill='none' stroke='{color}' stroke-width='2.5'/>")
-        for i, v in enumerate(values):
+        tratti = _tratti(values)
+        for tratto in tratti:
+            pts = " ".join(f"{_x(i, n):.1f},{_y(v, vmax):.1f}" for i, v in tratto)
+            body.append(f"<polyline points='{pts}' fill='none' stroke='{color}' stroke-width='2.5'/>")
+        for i, v in (punto for tratto in tratti for punto in tratto):
             body.append(f"<circle cx='{_x(i, n):.1f}' cy='{_y(v, vmax):.1f}' r='3.5' fill='{color}'>"
                         f"<title>{escape(name)} {labels[i]}: {v:g}</title></circle>")
     legend = "".join(f"<span class='lg'><i style='background:{c}'></i>{escape(k)}</span>"
@@ -156,18 +172,18 @@ def render_dashboard(project: str, entries: list[dict]) -> str:
         body = tr("<p>Nessuna scansione registrata: eseguire prima <code>tcv scan</code>.</p>")
     else:
         labels = [e["date"][5:10] for e in entries]
-        scores = line_chart({tr("Sicurezza"): ([e["security"] for e in entries], "#2563eb"),
+        scores = line_chart({tr("Sicurezza"): ([valore(e) for e in entries], "#2563eb"),
                              tr("Probabili difetti"): ([e["quality"] for e in entries], "#16a34a")},
                             labels, 100)
         bars = stacked_bars([e.get("by_severity", {}) for e in entries], labels)
         last, prev = entries[-1], (entries[-2] if len(entries) > 1 else None)
         cards = "".join(
-            f"<div class='card'><span>{tr(lab)}</span><b>{last[k]}{suffix}</b>"
+            f"<div class='card'><span>{tr(lab)}</span><b>{testo}</b>"
             f"{_delta(last[k], prev.get(k) if prev else None, better)}</div>"
-            for lab, k, suffix, better in ((N_("Sicurezza"), "security", "/100", True),
-                                           (N_("Probabili difetti"), "quality", "/100", True),
-                                           (N_("Attivi"), "active", "", False),
-                                           (N_("Da rivedere"), "pending_review", "", False)))
+            for lab, k, testo, better in ((N_("Sicurezza"), "security", in_cento(last), True),
+                                          (N_("Probabili difetti"), "quality", f"{last['quality']}/100", True),
+                                          (N_("Attivi"), "active", last["active"], False),
+                                          (N_("Da rivedere"), "pending_review", last["pending_review"], False)))
         rows = []
         for i, e in enumerate(reversed(entries)):
             p = entries[-i - 2] if len(entries) - i - 2 >= 0 else None
@@ -175,7 +191,7 @@ def render_dashboard(project: str, entries: list[dict]) -> str:
             rows.append(
                 f"<tr><td>{escape(e['date'][:16].replace('T', ' '))}</td>"
                 f"<td class='mono'>{escape(e.get('commit') or '-')}</td>"
-                f"<td>{e['security']}{_delta(e['security'], p['security'] if p else None, True)}</td>"
+                f"<td>{numero(e)}{_delta(e['security'], p['security'] if p else None, True)}</td>"
                 f"<td>{e['quality']}{_delta(e['quality'], p['quality'] if p else None, True)}</td>"
                 f"<td>{e['active']}{_delta(e['active'], p['active'] if p else None)}</td>"
                 f"<td>{sev.get('critical', 0)}/{sev.get('high', 0)}/{sev.get('medium', 0)}</td>"

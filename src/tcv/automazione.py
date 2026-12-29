@@ -31,6 +31,7 @@ from pathlib import Path
 
 from tcv.lingua import N_, inglese, tr, tr_n
 from tcv import progetti
+from tcv.voto import avviso, in_cento, non_valutabile, numero, parziale, valore
 
 SCHEMA = 1
 SICUREZZA = ("security", "secret", "dependency", "supply-chain")
@@ -131,7 +132,7 @@ def istantanea(elenco: list[dict], righe: dict[str, dict], quando: datetime | No
         if r.get("verificato") is None:
             continue
         voci[p["id"]] = {"nome": p["nome"], "famiglia": fam.get(p["id"]), "sicurezza": r.get("sicurezza"),
-                         "difetti": r.get("difetti"), "attivi": r.get("attivi"), "gravi": r.get("gravi"),
+                         "security_state": r.get("security_state"), "difetti": r.get("difetti"), "attivi": r.get("attivi"), "gravi": r.get("gravi"),
                          "verificato": r.get("verificato"), "problemi": problemi(progetti.dati(p)),
                          "avvisa_sla": r.get("avvisa_sla", True) is not False}
     return {"schema": SCHEMA, "data": quando.isoformat(timespec="seconds"),
@@ -205,6 +206,7 @@ def cambi_progetto(prima: dict | None, dopo: dict) -> dict:
     comparsi = [_problema(fp, v) for fp, v in dp.items() if fp not in pp]
     return {"nome": dopo.get("nome"), "famiglia": dopo.get("famiglia"),
             "sicurezza": _prima_e_dopo(prima, dopo, "sicurezza"),
+            "security_state": _prima_e_dopo(prima, dopo, "security_state"),
             "difetti": _prima_e_dopo(prima, dopo, "difetti"),
             "gravi": _prima_e_dopo(prima, dopo, "gravi"),
             "nuovi": _ordina([x for x in comparsi if x["novita"] != "tornato"]),
@@ -215,7 +217,13 @@ def cambi_progetto(prima: dict | None, dopo: dict) -> dict:
 
 def ha_novita(c: dict) -> bool:
     return bool(c["nuovi"] or c.get("tornati") or c["risolti"] or c["sicurezza"][0] != c["sicurezza"][1]
-                or c["difetti"][0] != c["difetti"][1])
+                or c["difetti"][0] != c["difetti"][1] or _stato_cambiato(c))
+
+
+def _stato_cambiato(c: dict) -> bool:
+    """Il voto e' diventato parziale o non valutabile, o e' tornato intero (con uno stato di prima che lo sapeva)."""
+    a, b = c.get("security_state") or (None, None)
+    return a is not None and b is not None and a != b
 
 
 def cambi(prima: dict | None, dopo: dict) -> dict:
@@ -255,6 +263,16 @@ def _freccia(coppia: list) -> str:
     if a is None or a == b:
         return f"{b}"
     return tr("{b} (era {a})", a=a, b=b)
+
+
+def freccia_voto(c: dict, scritto=numero) -> str:
+    """Il voto di sicurezza adesso e, se e' cambiato, com'era: «85 (parziale), era 90», «non valutabile, era 100»."""
+    a, b = (scritto({"sicurezza": v, "security_state": s})
+            for v, s in zip(c["sicurezza"], c.get("security_state") or (None, None), strict=True))
+    if a in ("-", b):
+        return b
+    return tr("{b}, era {a}", a=a, b=b) if "security_state" in c and c["security_state"][1] not in (None, "full") else \
+        tr("{b} (era {a})", a=a, b=b)
 
 
 # ---------------------------------------------------------------- Telegram
@@ -344,7 +362,7 @@ def testo_notifica(nuovi: dict[str, list[dict]], snap: dict) -> str:
                  f"nuov{'o' if totale == 1 else 'i'}"]
     for pid, lista in nuovi.items():
         voce = snap["progetti"][pid]
-        righe += ["", tr("{nome} (sicurezza {sicurezza})", nome=voce['nome'], sicurezza=voce.get('sicurezza'))]
+        righe += ["", tr("{nome} (sicurezza {sicurezza})", nome=voce['nome'], sicurezza=numero(voce))]
         righe += [f"- {riga_problema(x)}" for x in _ordina(lista)[:5]]
         if len(lista) > 5:
             righe.append(tr("... e altri {n} (nel cruscotto)", n=len(lista) - 5))
@@ -515,7 +533,7 @@ def settimanale_dovuto(quando: datetime | None = None) -> bool:
 
 
 def _media(voci) -> int | None:
-    vals = [v["sicurezza"] for v in voci if isinstance(v.get("sicurezza"), (int, float))]
+    vals = [v["sicurezza"] for v in voci if valore(v) is not None]
     return round(sum(vals) / len(vals)) if vals else None
 
 
@@ -547,7 +565,7 @@ def frase_tempi(tempi: dict[str, list[int]]) -> str:
 def _righe_della_settimana(prima: dict | None, media: int | None, gravi: int, c: dict) -> list[str]:
     """Sicurezza media, problemi gravi e (col confronto) nuovi, risolti e tornati in settimana."""
     if c["senza_confronto"]:
-        return [tr("sicurezza media {media}", media=media), tr("problemi gravi attivi {n}", n=gravi)]
+        return [tr("sicurezza media {media}", media="-" if media is None else media), tr("problemi gravi attivi {n}", n=gravi)]
     nuovi = sum(len(x["nuovi"]) for x in c["progetti"])
     risolti = sum(len(x["risolti"]) for x in c["progetti"])
     tornati = sum(len(x.get("tornati") or []) for x in c["progetti"])
@@ -555,6 +573,14 @@ def _righe_della_settimana(prima: dict | None, media: int | None, gravi: int, c:
             tr("problemi gravi attivi {n}", n=gravi),
             tr("problemi di sicurezza nuovi in settimana: {nuovi}, risolti: {risolti}", nuovi=nuovi, risolti=risolti)
             + (tr(", tornati dopo essere stati corretti: {n}", n=tornati) if tornati else "")]
+
+
+def _voti_a_meta(voci: list[dict]) -> list[str]:
+    """I progetti che nella media non entrano, o ci entrano con un voto che non vale per tutto il codice."""
+    a_meta = sorted(str(v.get("nome")) for v in voci if parziale(v))
+    senza = sorted(str(v.get("nome")) for v in voci if non_valutabile(v))
+    out = [tr("voto di sicurezza parziale: {elenco}", elenco=", ".join(a_meta))] if a_meta else []
+    return out + ([tr("sicurezza non valutabile, fuori dalla media: {elenco}", elenco=", ".join(senza))] if senza else [])
 
 
 def _quanti_fuori_sla(voci: dict) -> int:
@@ -570,6 +596,7 @@ def _in_breve(doc: Documento, elenco: list[dict], prima: dict | None, dopo: dict
     media = _media(voci.values())
     gravi = sum(int(v.get("gravi") or 0) for v in voci.values())
     righe += _righe_della_settimana(prima, media, gravi, c)
+    righe += _voti_a_meta(list(voci.values()))
     if tempi and frase_tempi(tempi):
         righe.append(tr("tempo medio di correzione (problemi di sicurezza spariti in settimana, tra parentesi quanti): ")
                      + frase_tempi(tempi))
@@ -593,8 +620,8 @@ def _famiglie_doc(doc: Documento, elenco: list[dict], righe: dict[str, dict]) ->
     for nome, membri in sorted(gruppi.items()):
         i = progetti.insieme(membri)
         voci.append(tr("{nome}: sicurezza d'insieme {sicurezza} (peggiore {peggiore}, {peggiore_nome}), "
-                       "{gravi} gravi, {progetti} progetti", nome=nome, sicurezza=i['sicurezza'],
-                       peggiore=i['peggiore'], peggiore_nome=i['peggiore_nome'], gravi=i['gravi'],
+                       "{gravi} gravi, {progetti} progetti", nome=nome, sicurezza=numero(i),
+                       peggiore=progetti.voto_peggiore(i), peggiore_nome=i['peggiore_nome'] or "-", gravi=i['gravi'],
                        progetti=i['progetti']))
     doc.h2(tr("Famiglie"))
     doc.elenco(voci)
@@ -604,7 +631,7 @@ def _progetto_doc(doc: Documento, x: dict, p: dict, quando: datetime) -> None:
     from tcv.history import load
     da = (quando - timedelta(days=7)).isoformat()
     verifiche = [e for e in load(progetti.dati(p)) if str(e.get("date", "")) >= da] if p else []
-    doc.p(tr("{nome}: sicurezza {sicurezza}, difetti {difetti}", nome=x['nome'], sicurezza=_freccia(x['sicurezza']),
+    doc.p(tr("{nome}: sicurezza {sicurezza}, difetti {difetti}", nome=x['nome'], sicurezza=freccia_voto(x),
              difetti=_freccia(x['difetti']))
           + (tr(", progetto nuovo in elenco") if x["nuovo_progetto"] else "")
           + tr("; {verifiche} verifiche in settimana; {nuovi} nuovi, {risolti} risolti", verifiche=len(verifiche),
@@ -689,9 +716,11 @@ def rapporto_progetto(p: dict, r: dict, c: dict, da: str | None, quando: datetim
     doc.p(tr("Progetto {nome} ({sorgente}), verificato il {verificato} UTC", nome=p['nome'], sorgente=p['sorgente'],
              verificato=verificato)
           + (tr("; novita' dal {da} UTC.", da=str(da)[:16].replace('T', ' ')) if da else "."))
-    doc.p(tr("Sicurezza {sicurezza}/100, probabili difetti {difetti}/100, {attivi} risultati attivi, {gravi} gravi.",
-             sicurezza=_freccia(c['sicurezza']), difetti=_freccia(c['difetti']), attivi=r.get('attivi', 0),
+    doc.p(tr("Sicurezza {sicurezza}, probabili difetti {difetti}/100, {attivi} risultati attivi, {gravi} gravi.",
+             sicurezza=freccia_voto(c, in_cento), difetti=_freccia(c['difetti']), attivi=r.get('attivi', 0),
              gravi=r.get('gravi', 0)))
+    if avviso(r):
+        doc.p(avviso(r))
     _sezione(doc, tr("Problemi tornati ({n})", n=len(c.get('tornati') or [])),
              [riga_problema(x) for x in c.get("tornati") or []], 20)
     _sezione(doc, tr("Problemi di sicurezza nuovi ({n})", n=len(c['nuovi'])), [riga_problema(x) for x in c["nuovi"]], 20)
@@ -719,7 +748,8 @@ def prepara_rapporti(elenco: list[dict], righe: dict[str, dict], quando: datetim
         if voce is None:
             continue
         prima = indice.get(p["id"]) or ((ieri or {}).get("progetti") or {}).get(p["id"])
-        base = {"data": snap["data"], **{k: voce[k] for k in ("sicurezza", "difetti", "gravi", "problemi")}}
+        base = {"data": snap["data"], **{k: voce[k] for k in ("sicurezza", "security_state", "difetti", "gravi",
+                                                                    "problemi")}}
         if prima is None:
             indice[p["id"]] = {**base, "file": None}
             continue
@@ -804,9 +834,9 @@ def esegui_giro(elenco: list[dict], piano: dict, stampa=lambda s: None) -> dict:
         if result is not None:
             progetti.scrivi_risultato(pr, result)
             esito = {"nome": pr["nome"], "esito": "verificato", "sicurezza": result.scores.security,
-                     "difetti": result.scores.quality,
+                     "security_state": result.scores.security_state, "difetti": result.scores.quality,
                      "nuovi": result.baseline.new if result.baseline else None}
-            stampa(tr("      sicurezza {sicurezza}, difetti {difetti}", sicurezza=result.scores.security,
+            stampa(tr("      sicurezza {sicurezza}, difetti {difetti}", sicurezza=numero(result.scores),
                       difetti=result.scores.quality)
                    + (tr_n(N_(", {n} nuovo"), N_(", {n} nuovi"), n=result.baseline.new) if result.baseline else ""))
         elif errore:

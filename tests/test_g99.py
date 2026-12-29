@@ -481,7 +481,7 @@ def test_attestato_pagina_intera(tmp_path, monkeypatch):
     pagine = {"pieno": attestato.crea(pieno), "nome": attestato.crea(pieno, "THE <QUANT>"),
               "vuoto": attestato.crea(vuoto), "molti": attestato.crea(molti)}
     pagine = {k: v.replace(str(tmp_path), "TMP").replace(tmp_path.as_posix(), "TMP") for k, v in pagine.items()}
-    assert "<title>Attestato di verifica - progetto</title>" in pagine["vuoto"]
+    assert "<title>Attestato di verifica del codice - progetto</title>" in pagine["vuoto"]
     assert "Progetto &lt;y&gt;" in pagine["molti"] and pagine["molti"].count("<tr><td>high</td>") == 25
     impronte = {k: v for k, v in pagine.items() if k != "pieno"}
     assert {k: _impronta(v.replace(hashlib.sha256((pieno / "report.json").read_bytes()).hexdigest(), "H"))
@@ -590,8 +590,8 @@ def test_logica_tutti_i_rami():
 
 
 # valori calcolati sul codice della v0.8.9, prima di dividere le funzioni
-ATTESI: dict = {'attestato': {'molti': 'a342d17f67f62a89', 'nome': 'abb9090520e19042', 'vuoto': 'ec5109d2be9a236e'},
- 'attestato_pieno': '39434324d22d3f91',
+ATTESI: dict = {'attestato': {'molti': '7f3b72510f0278fc', 'nome': '17e00984629fcc92', 'vuoto': '8e021ffefd8841ff'},
+ 'attestato_pieno': '92054ef65f2ab1d7',
  'codice_impronta': '4293e0298d761dba',
  'codice_regola': {'shell-fisso': '2e6757df450eae38',
                    'timeout-mancante': 'ad7567bf8bdcbe51',

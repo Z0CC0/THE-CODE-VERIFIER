@@ -55,7 +55,7 @@ def test_esempi_come_collaudi(tmp_path):
     f, g = _f(path="examples/demo.py"), _f(path="src/app.py")
     mark_tests([f, g], ctx)
     assert f.esempio and f.in_test and not g.in_test
-    assert compute([f]).security == 100 and compute([g]).security < 100
+    assert compute([f]).security == 100 and (compute([g]).security or 0) < 100
 
 
 def test_codice_morto(tmp_path):

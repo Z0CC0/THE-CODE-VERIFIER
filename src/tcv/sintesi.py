@@ -13,6 +13,10 @@ codice morto, salvo segreti e librerie), di gravita' almeno low e senza un verde
 di livello info (indizi, usi da guardare, stile) restano nel report e in findings.list, ma non nei quattro numeri.
 Il codice che si puo' riscrivere piu' corto (lo strumento semplifica) non e' un errore: ha un gruppo suo, `simplify`,
 accanto ai quattro e fuori dai loro numeri, con quanti punti sono e quante righe si tolgono.
+Lo stato (`state`) e la frase grande (`verdict`) dipendono dai problemi gravi e da quanto vale il voto di sicurezza
+(tcv.voto): fix (ci sono problemi gravi), ok (nessuno, il voto di sicurezza vale per tutto il codice ed e' verde, quello
+del codice non e' rosso), look (nessun problema grave, ma qualcosa da guardare: un voto basso, parziale o non valutabile),
+never (mai controllato), unreadable (report rovinato).
 Gravi = critical o high. Lo stesso conto lo fa `findings.list counted=true bucket=...`, cosi' i numeri della finestra
 tornano. Gli altri risultati attivi sono in `not_counted`, ognuno con un motivo solo (perche_non_conta): la somma dei
 quattro numeri e di not_counted.total fa all_active.
@@ -23,6 +27,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
+from tcv import voto
 from tcv.lingua import N_, inglese, messaggio_di, tr, tr_n
 from tcv.models import SEMPLIFICA
 
@@ -259,17 +264,7 @@ def _avvisi(r: dict, nc: dict, copertura: dict, eta: int | None) -> list[str]:
     if versione_vecchia(r.get("version")):
         out.append(tr("Fatto con TCV {versione}, una versione vecchia: rifallo con CONTROLLA, i numeri di oggi "
                       "possono essere diversi.", versione=r.get("version")))
-    parti = []
-    if copertura["missing"]:
-        parti.append(tr("mancano {elenco}", elenco=_elenco(copertura["missing"])))
-    if copertura["failed"]:
-        parti.append(tr("non sono riusciti {elenco}", elenco=_elenco(copertura["failed"])))
-    if copertura["disabled"]:
-        parti.append(tr("sono spenti nelle impostazioni del progetto {elenco}", elenco=_elenco(copertura["disabled"])))
-    if copertura["gaps"]:
-        parti.append(tr("altre {n} cose non controllate (sono nel report)", n=copertura["gaps"]))
-    if parti:
-        out.append(tr("Controllo incompleto: {parti}.", parti="; ".join(parti)))
+    out += _avvisi_copertura(r.get("scores") or {}, copertura)
     # quelli da semplificare hanno gia' la loro riga (`simplify`): qui sarebbero detti due volte
     altri = {**nc, "total": nc["total"] - nc.get(SEMPLIFICABILE, 0), SEMPLIFICABILE: 0}
     if altri["total"]:
@@ -278,6 +273,24 @@ def _avvisi(r: dict, nc: dict, copertura: dict, eta: int | None) -> list[str]:
                    tr("Un altro risultato non entra nei numeri ({perche}).",
                       perche=frase_non_contati(altri)))
     return out
+
+
+def _avvisi_copertura(punteggi: dict, copertura: dict) -> list[str]:
+    """Cosa il controllo non ha guardato. Prima i motori di sicurezza, con i linguaggi rimasti senza (e' il perche'
+    della parola «parziale» accanto al voto), poi gli altri strumenti; a parte i linguaggi che TCV non sa guardare."""
+    motori = voto.motori_mancanti(punteggi, copertura)
+    nominati = {nome for _, nomi, _ in motori for nome in nomi}
+    parti = [voto.frase_motore(*m) for m in motori]
+    gia = any(come == "not_installed" for come, _, _ in motori)
+    for chiave, frase in (("missing", N_("mancano anche {elenco}") if gia else N_("mancano {elenco}")),
+                          ("failed", N_("non sono riusciti {elenco}")),
+                          ("disabled", N_("sono spenti nelle impostazioni del progetto {elenco}"))):
+        if altri := [n for n in copertura[chiave] if n not in nominati]:
+            parti.append(tr(frase, elenco=_elenco(altri)))
+    if copertura["gaps"]:
+        parti.append(tr("altre {n} cose non controllate (sono nel report)", n=copertura["gaps"]))
+    out = [tr("Controllo incompleto: {parti}.", parti="; ".join(parti))] if parti else []
+    return out + voto.senza_motore(punteggi)
 
 
 def _elenco(nomi: list[str], massimo: int = 4) -> str:
@@ -294,7 +307,7 @@ def riassunto(fonte) -> dict:
     r = fonte.report
     if r is None:
         illeggibile = bool(getattr(fonte, "illeggibile", False))
-        vuoto = {"checked": None, "score": None, "quality": None, "all_active": 0, "active": 0, "serious": 0,
+        vuoto = {"checked": None, "score": None, "security_state": None, "not_checked": [], "quality": None, "all_active": 0, "active": 0, "serious": 0,
                  "buckets": [_secchio_vuoto(k) for k in SECCHI], "top": [], "fixable": 0,
                  "not_counted": {"total": 0, **{k: 0 for k in NON_CONTATI}}, "coverage": None, "age_days": None,
                  "tcv_version": None, "notes": []}
@@ -312,21 +325,38 @@ def riassunto(fonte) -> dict:
         c[0] += 1
         c[1] += f.get("severity") in GRAVI
     gravi = sum(c[1] for c in conti.values())
-    if gravi:
-        frase = (tr("Da sistemare: 1 problema grave") if gravi == 1
-                 else tr("Da sistemare: {n} problemi gravi", n=gravi))
-    else:
-        frase = tr("Tutto a posto: nessun problema grave")
     s = r.get("scores") or {}
+    stato, frase = _verdetto(gravi, len(contati), s)
     copertura, eta = _copertura(r), _eta(r)
-    return {**base, "checked": r.get("started"), "score": s.get("security"), "quality": s.get("quality"),
-            "state": "fix" if gravi else "ok", "verdict": frase, "detail": _dettaglio(r, s, file),
+    return {**base, "checked": r.get("started"), "score": voto.valore(s), "security_state": voto.stato(s),
+            "not_checked": voto.campi(s)[2], "quality": s.get("quality"),
+            "state": stato, "verdict": frase, "detail": _dettaglio(r, s, file, gravi),
             "active": len(contati), "serious": gravi,
             "buckets": [{**_secchio_vuoto(k), "count": conti[k][0], "serious": conti[k][1]} for k in SECCHI],
             "top": _peggiori(contati), "all_active": sum(1 for f in fonte.findings if f.get("status") == "active"),
             "fixable": sum(1 for f in contati if progetti._correggibile(f)), "not_counted": nc,
             "coverage": copertura, "age_days": eta, "tcv_version": r.get("version"),
             "notes": _avvisi(r, nc, copertura, eta)}
+
+
+def _verdetto(gravi: int, da_guardare: int, s: dict) -> tuple[str, str]:
+    """Lo stato e la frase grande. «Tutto a posto» solo se il voto di sicurezza vale per tutto il codice ed e' verde e
+    quello del codice non e' rosso: altrimenti la frase contraddirebbe il numero scritto accanto. Nei report di prima
+    lo stato del voto non c'e': contano solo i numeri."""
+    if gravi:
+        return "fix", (tr("Da sistemare: 1 problema grave") if gravi == 1
+                       else tr("Da sistemare: {n} problemi gravi", n=gravi))
+    if voto.non_valutabile(s):
+        return "look", tr("Non valutabile: {perche}", perche=voto.motivo(s))
+    sicurezza, codice = voto.valore(s), s.get("quality")
+    buono = (sicurezza is None or sicurezza >= voto.VERDE) and (codice is None or codice >= voto.ROSSO)
+    if buono and not voto.parziale(s):
+        return "ok", tr("Tutto a posto: nessun problema grave")
+    if da_guardare:
+        return "look", tr("Nessun problema grave, ma {n} da guardare", n=da_guardare)
+    if voto.parziale(s):
+        return "look", tr("Nessun problema trovato, ma non tutto il codice è stato controllato")
+    return "look", tr("Niente più da guardare: premi CONTROLLA per aggiornare i voti")  # messi tutti da parte dopo
 
 
 def _peggiori(contati: list[dict]) -> list[dict]:
@@ -347,10 +377,10 @@ def _secchio_vuoto(k: str) -> dict:
     return {"key": k, "label": tr(ETICHETTE[k]), "hint": tr(AIUTI[k]), "count": 0, "serious": 0}
 
 
-def _dettaglio(r: dict, s: dict, file: dict) -> str:
+def _dettaglio(r: dict, s: dict, file: dict, gravi: int) -> str:
     parti = []
-    if s.get("security") is not None:
-        parti.append(tr("voto sicurezza {n}/100", n=s["security"]))
+    if voto.valore(s) is not None or (voto.non_valutabile(s) and gravi):  # senza gravi lo dice gia' la frase grande
+        parti.append(tr("voto sicurezza {voto}", voto=voto.in_cento(s)))
     if s.get("quality") is not None:
         parti.append(tr("voto codice {n}/100", n=s["quality"]))
     parti.append(tr("controllato il {quando}", quando=ora_locale(r.get("started"))))

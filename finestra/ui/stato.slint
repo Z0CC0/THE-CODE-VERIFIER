@@ -7,7 +7,9 @@ export struct Progetto {
     id: string,
     nome: string,
     sorgente: string,
-    sicurezza: int,         // -1 = mai verificato
+    sicurezza: int,         // -1 = mai verificato, o non valutabile
+    parziale: bool,         // il voto di sicurezza vale solo per una parte del codice (security_state partial)
+    non-valutabile: bool,   // nessun motore ha guardato il codice: niente numero (security_state none)
     difetti: int,
     gravi: string,
     attivi: string,
@@ -31,6 +33,15 @@ export struct Progetto {
 export struct Consiglio { titolo: string, dettaglio: string, bottone: string, azione: string, comando: string }
 
 export global Stato {
+    /// Il voto di sicurezza di un progetto con le stesse parole dappertutto: il numero, «parziale» accanto se vale solo
+    /// per una parte del codice, nessun numero se nessuno l'ha guardato.
+    public pure function voto-sicurezza(p: Progetto) -> string {
+        return p.illeggibile ? @tr("report illeggibile")
+            : p.non-valutabile ? @tr("sicurezza non valutabile")
+            : p.sicurezza < 0 ? @tr("mai controllato")
+            : p.parziale ? @tr("voto sicurezza {}/100 (parziale)", p.sicurezza)
+            : @tr("voto sicurezza {}/100", p.sicurezza);
+    }
     // dove siamo: controlla | problemi | prompt | correzioni (dentro Controlla) | impostazioni
     in-out property <string> vista: "controlla";
     // la vista esperta (preferences.read, expert): colonne, filtri, verdetti, tabella dei progetti in piu'
@@ -81,7 +92,7 @@ export global StatoControlla {
     in property <[string]> voci;              // i progetti seguiti e, in fondo, «Aggiungi una cartella…»
     in property <bool> letto;                 // il riassunto del progetto scelto e' arrivato
     in property <bool> caricando;
-    in property <string> stato;               // never | unreadable | fix | ok
+    in property <string> stato;               // never | unreadable | fix | look | ok
     in property <string> frase;               // «Da sistemare: 3 problemi gravi»
     in property <string> dettaglio;           // «sicurezza 40/100 · controllato il 24/12 11:28 · report…»
     in property <[Gruppo]> gruppi;

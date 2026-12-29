@@ -33,7 +33,7 @@ inputs:
     description: "Progetto non fidato (es. pull request da fork): non esegue strumenti che lanciano codice del progetto; .tcv.toml, verdetti e commenti tcv: ignore valgono solo come sono nel ramo di destinazione (changed), non come li cambia la pull request"
     default: "false"
   require:
-    description: "Strumenti che devono girare per forza, separati da virgola (es. gitleaks,zizmor): se uno manca o fallisce la scansione esce con 3 e il job fallisce"
+    description: "Strumenti che devono girare per forza, separati da virgola (es. gitleaks,zizmor): se uno manca o fallisce la scansione esce con 3 e il job fallisce. auto = i motori di sicurezza previsti per i linguaggi del progetto. Vuoto = nessuno"
     default: ""
   comment-on-pr:
     description: Pubblica o aggiorna un commento con il riepilogo nelle pull request (richiede pull-requests write)
@@ -53,8 +53,11 @@ inputs:
 
 outputs:
   security:
-    description: Punteggio di sicurezza (0-100)
+    description: "Punteggio di sicurezza (0-100); vuoto se non e' valutabile (nessun motore ha guardato il codice)"
     value: ${{ steps.scan.outputs.security }}
+  security-state:
+    description: "Quanto vale il punteggio di sicurezza: full, partial (una parte del codice non e' stata guardata) o none (non valutabile)"
+    value: ${{ steps.scan.outputs.security-state }}
   quality:
     description: Punteggio dei probabili difetti (0-100)
     value: ${{ steps.scan.outputs.quality }}
@@ -167,7 +170,9 @@ runs:
         python - "$out/report.json" >> "$GITHUB_OUTPUT" <<'EOF'
         import json, sys
         d = json.load(open(sys.argv[1], encoding="utf-8"))
-        print(f"security={d['scores']['security']}")
+        voto = d["scores"]["security"]  # null quando nessun motore ha guardato il codice
+        print(f"security={'' if voto is None else voto}")
+        print(f"security-state={d['scores'].get('security_state') or 'full'}")
         print(f"quality={d['scores']['quality']}")
         print(f"active={d['summary']['active']}")
         EOF

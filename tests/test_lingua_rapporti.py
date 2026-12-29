@@ -119,9 +119,10 @@ def test_confronto_in_inglese():
     from types import SimpleNamespace as NS
 
     from tcv import confronto
+    from tcv.scoring import Scores
 
     def ris(s):
-        return NS(scores=NS(security=s, quality=90), active=[], runs=[], config=NS(untrusted=True))
+        return NS(scores=Scores(s, 90, 0.0, 0.0), active=[], runs=[], config=NS(untrusted=True))
     c = confronto.Confronto(confronto.Versione("v1", "git", commit="a" * 40), confronto.Versione("v2", "git"),
                             ris(80), ris(70))
     it_md, it_html = confronto.markdown(c), confronto.html(c)

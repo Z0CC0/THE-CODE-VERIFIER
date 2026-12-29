@@ -24,12 +24,13 @@ double (updating the package fixes them all).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from tcv.dedup import CONTROLLI_TIPI, famiglia_tipo
 from tcv.lingua import N_, lingua, tr_in
 
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status
+from tcv.voto import NONE, Copertura
 
 WEIGHTS = {
     Severity.CRITICAL: 25.0,
@@ -55,16 +56,20 @@ def counts(f: Finding) -> bool:
 
 @dataclass
 class Scores:
-    security: int
+    security: int | None  # None: non valutabile, nessuno ha guardato il codice (vedi tcv.voto)
     quality: int
     security_weight: float
     quality_weight: float
     in_tests: int = 0   # active findings in test code, not counted
+    security_state: str | None = None  # full, partial, none; None in un report scritto prima che ci fosse
+    not_checked: list[dict] = field(default_factory=list)  # i linguaggi non guardati, o solo in parte
 
     def to_dict(self) -> dict:
+        stato = {"security_state": self.security_state, "not_checked": self.not_checked} if self.security_state else {}
         return {
             "security": self.security,
             "quality": self.quality,
+            **stato,
             "security_weight": round(self.security_weight, 1),
             "quality_weight": round(self.quality_weight, 1),
             "in_collaudi": self.in_tests,
@@ -145,7 +150,9 @@ def by_priority(findings: list[Finding]) -> list[Finding]:
     return sorted(findings, key=lambda f: (-priority(f), -f.severity.rank, f.path or "", f.line or 0, f.rule_id))
 
 
-def compute(findings: list[Finding]) -> Scores:
+def compute(findings: list[Finding], copertura=None) -> Scores:
+    """I punteggi. `copertura`: cosa hanno guardato i motori di sicurezza (tcv.voto.Copertura), o i punteggi di prima
+    quando si rifa' il conto con altri verdetti; se nessuno ha guardato il codice il voto di sicurezza non c'e'."""
     sec = 0.0
     in_tests = 0
     per_rule: dict[tuple[str, str], list[float]] = {}
@@ -171,4 +178,6 @@ def compute(findings: list[Finding]) -> Scores:
     for ws in per_pacchetto.values():
         ws = sorted(ws, reverse=True)
         sec += ws[0] + min(sum(ws[1:]) * 0.1, ws[0])
-    return Scores(_score(sec), _score(qual), sec, qual, in_tests)
+    copertura = copertura or Copertura()
+    return Scores(None if copertura.security_state == NONE else _score(sec), _score(qual), sec, qual, in_tests,
+                  copertura.security_state, list(copertura.not_checked))

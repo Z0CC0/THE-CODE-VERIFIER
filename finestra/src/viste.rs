@@ -292,11 +292,14 @@ fn progetto(p: &Value) -> Progetto {
     let cambio = numero(p, "security_change");
     let verificato = testo_di(p, "checked");
     let illeggibile = p.get("report_unreadable") == Some(&Value::Bool(true));
+    let quanto_vale = testo_di(p, "security_state");
     Progetto {
         id: s(&testo_di(p, "id")),
         nome: s(&testo_di(p, "name")),
         sorgente: s(&lingua::percorso(&testo_di(p, "source"))),
         sicurezza: numero(p, "security").unwrap_or(-1) as i32,
+        parziale: quanto_vale == "partial",
+        non_valutabile: quanto_vale == "none",
         difetti: numero(p, "defects").unwrap_or(-1) as i32,
         gravi: s(&conto(p, "serious")),
         // i problemi che contano, come nella scheda di Controlla (summary.read active); tutti gli attivi sono «active»
@@ -881,9 +884,13 @@ fn esito_verifica(r: &Value) -> (String, i32) {
         if !errore.is_empty() {
             return (format!("{}{errore}", it_en("errore: ", "error: ")), 2);
         }
-        // le stesse parole della barra e della tabella: i due voti su 100
-        return (format!("{} {}/100 · {} {}/100", it_en("voto sicurezza", "security score"), conto(p, "security"),
-                        it_en("voto codice", "code score"), conto(p, "defects")), 0);
+        // le stesse parole della barra e della tabella: i due voti su 100, e quanto vale quello di sicurezza
+        let sicurezza = match testo_di(p, "security_state").as_str() {
+            "none" => it_en("sicurezza non valutabile", "security cannot be rated").to_string(),
+            "partial" => format!("{} {}/100 {}", it_en("voto sicurezza", "security score"), conto(p, "security"), it_en("(parziale)", "(partial)")),
+            _ => format!("{} {}/100", it_en("voto sicurezza", "security score"), conto(p, "security")),
+        };
+        return (format!("{sicurezza} · {} {}/100", it_en("voto codice", "code score"), conto(p, "defects")), 0);
     }
     if dati.get("unchanged").and_then(Value::as_array).is_some_and(|v| !v.is_empty()) {
         return (it_en("invariato: nessun cambiamento dall'ultimo controllo", "unchanged: nothing changed since the last check").into(), 1);
@@ -2070,6 +2077,20 @@ mod prove {
         assert!(p.clone);
     }
 
+    /// Quanto vale il voto di sicurezza (`security_state`): parziale tiene il numero, non valutabile non ne ha; un report
+    /// di una versione prima non lo dice e si mostra come prima.
+    #[test]
+    fn il_voto_dice_quanto_vale() {
+        let meta = progetto(&json!({"id": "a", "security": 85, "security_state": "partial", "defects": 70}));
+        assert_eq!((meta.sicurezza, meta.parziale, meta.non_valutabile), (85, true, false));
+        let nessuno = progetto(&json!({"id": "a", "security": null, "security_state": "none", "defects": 70}));
+        assert_eq!((nessuno.sicurezza, nessuno.parziale, nessuno.non_valutabile, nessuno.difetti), (-1, false, true, 70));
+        for p in [json!({"id": "a", "security": 85, "security_state": "full"}), json!({"id": "a", "security": 85})] {
+            let p = progetto(&p);
+            assert_eq!((p.sicurezza, p.parziale, p.non_valutabile), (85, false, false));
+        }
+    }
+
     /// Punto 2 (1.1.7): la variazione della sicurezza si legge da `security_change`, il nome che projects.read
     /// usa dalla 1.1.6 (prima la finestra leggeva `cambio_sicurezza` e la variazione non compariva mai).
     #[test]
@@ -2223,6 +2244,10 @@ mod prove {
     fn l_esito_di_una_verifica() {
         let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": 90, "defects": 70, "error": null}], "unchanged": []}});
         assert_eq!(esito_verifica(&r), ("voto sicurezza 90/100 · voto codice 70/100".to_string(), 0));
+        let r = json!({"data": {"projects": [{"id": "a", "security": 85, "security_state": "partial", "defects": 70, "error": null}]}});
+        assert_eq!(esito_verifica(&r), ("voto sicurezza 85/100 (parziale) · voto codice 70/100".to_string(), 0));
+        let r = json!({"data": {"projects": [{"id": "a", "security": null, "security_state": "none", "defects": 70, "error": null}]}});
+        assert_eq!(esito_verifica(&r), ("sicurezza non valutabile · voto codice 70/100".to_string(), 0));
         let r = json!({"text": "x", "data": {"projects": [], "unchanged": ["A"]}});
         assert_eq!(esito_verifica(&r).1, 1);
         let r = json!({"text": "x", "data": {"projects": [{"id": "a", "name": "A", "security": null, "defects": null, "error": "git clone: no"}]}});

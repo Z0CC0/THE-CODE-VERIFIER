@@ -16,6 +16,7 @@ from pathlib import Path
 
 from tcv import __version__, progetti
 from tcv.lingua import N_, inglese, tr
+from tcv.voto import ROSSO, VERDE, non_valutabile, numero, valore
 
 # colori: prima e seconda serie della tavolozza validata (blu, arancio), grigio per i progetti non scelti
 BLU, BLU_SCURO = "#257de0", "#338ced"
@@ -24,14 +25,21 @@ STATO = {"buono": "#0aac23", "attenzione": "#fbb315", "grave": "#dc3c3d"}
 W, H, SX, DX, SU, GIU = 760, 230, 34, 70, 10, 26
 
 
-def _stato(v) -> tuple[str, str]:
-    if not isinstance(v, (int, float)):
-        return "", tr("non verificato")
-    if v >= 80:
+def _stato(r: dict) -> tuple[str, str]:
+    """Colore e parola del voto di sicurezza di un progetto o di una famiglia."""
+    v = valore(r)
+    if v is None:
+        return "", "" if non_valutabile(r) else tr("non verificato")  # «non valutabile» sta gia' al posto del numero
+    if v >= VERDE:
         return STATO["buono"], tr("buono")
-    if v >= 50:
+    if v >= ROSSO:
         return STATO["attenzione"], tr("da guardare")
     return STATO["grave"], tr("a rischio")
+
+
+def _scritto(v) -> str:
+    """Il voto di una verifica passata: «non valutabile» dove non c'era."""
+    return tr("non valutabile") if v is None else str(v)
 
 
 def _num(v) -> int | float:
@@ -56,14 +64,18 @@ def _giorno(d: datetime) -> str:
     return d.astimezone().strftime("%d/%m")
 
 
-def storia(p: dict, limite: int = 120) -> list[tuple[datetime, int | float, int | float | None]]:
-    """(quando, sicurezza, difetti) delle verifiche di un progetto, dalla piu' vecchia."""
+Storia = list[tuple[datetime, int | float | None, int | float | None]]
+
+
+def storia(p: dict, limite: int = 120) -> Storia:
+    """(quando, sicurezza, difetti) delle verifiche di un progetto, dalla piu' vecchia; la sicurezza e' None dove non
+    era valutabile (nel grafico non c'e' il punto)."""
     from tcv.history import load
     out = []
     for e in load(progetti.dati(p))[-limite:]:
         d = _quando(e.get("date"))
-        if d and isinstance(e.get("security"), (int, float)):
-            out.append((d, e["security"], e.get("quality") if isinstance(e.get("quality"), (int, float)) else None))
+        if d and (valore(e) is not None or non_valutabile(e)):
+            out.append((d, valore(e), e.get("quality") if isinstance(e.get("quality"), (int, float)) else None))
     return out
 
 
@@ -127,23 +139,49 @@ def _polilinea(punti: list[tuple[float, float]], classe: str, extra: str = "") -
     return f"<polyline class='{classe}' points='{pts}' {extra}/>"
 
 
-def grafico_progetto(s: list[tuple[datetime, float, float | None]]) -> str:
+def _tratti(scala: _Scala, tempi: list[float], valori: list) -> list[list[tuple[float, float]]]:
+    """I punti del grafico in tratti continui: dove il valore non c'e' la linea si interrompe."""
+    tratti: list[list[tuple[float, float]]] = [[]]
+    for t, v in zip(tempi, valori, strict=True):
+        if v is None:
+            tratti.append([])
+        else:
+            tratti[-1].append((scala.x(t), scala.y(v)))
+    return [x for x in tratti if x]
+
+
+def _linea(tratti: list[list[tuple[float, float]]], classe: str) -> str:
+    """Una linea per tratto; un punto solo tra due vuoti e' un pallino, se no non si vedrebbe."""
+    return "".join(_polilinea(x, f"serie {classe}") if len(x) > 1 else
+                   f"<circle class='punto {classe}' cx='{x[0][0]:.1f}' cy='{x[0][1]:.1f}' r='3'/>" for x in tratti)
+
+
+def _righe_punto(v, q) -> list[list[str]]:
+    """Cosa dice una verifica al passaggio del mouse: i suoi due voti."""
+    return [[tr("non valutabile") if v is None else str(v), tr("sicurezza"), "s1"],
+            *([[str(q), tr("probabili difetti"), "s2"]] if q is not None else [])]
+
+
+def grafico_progetto(s: Storia) -> str:
     """Sicurezza e probabili difetti di un progetto nel tempo."""
     if len(s) < 2:
         return ""
     tempi = [d.timestamp() for d, _, _ in s]
     scala = _Scala(tempi[0], tempi[-1])
-    sic = [(scala.x(t), scala.y(v)) for t, (_, v, _) in zip(tempi, s, strict=True)]
+    sic = _tratti(scala, tempi, [v for _, v, _ in s])
     dif_vals = [(t, q) for t, (_, _, q) in zip(tempi, s, strict=True) if q is not None]
     dif = [(scala.x(t), scala.y(q)) for t, q in dif_vals]
-    corpo = _assi(scala, tempi) + _polilinea(sic, "serie s1") + (_polilinea(dif, "serie s2") if len(dif) > 1 else "")
-    corpo += (f"<text x='{sic[-1][0] + 6:.1f}' y='{sic[-1][1] + 4:.1f}' class='etichetta'>{tr('sicurezza')} {s[-1][1]}</text>")
+    corpo = _assi(scala, tempi) + _linea(sic, "s1") + (_polilinea(dif, "serie s2") if len(dif) > 1 else "")
+    ultimo = sic[-1][-1] if s[-1][1] is not None else None  # l'etichetta solo se l'ultima verifica ha un voto
+    if ultimo:
+        corpo += (f"<text x='{ultimo[0] + 6:.1f}' y='{ultimo[1] + 4:.1f}' class='etichetta'>{tr('sicurezza')} "
+                  f"{s[-1][1]}</text>")
     if dif and s[-1][2] is not None:
-        dy = 12 if abs(dif[-1][1] - sic[-1][1]) < 12 else 0
+        dy = 12 if ultimo and abs(dif[-1][1] - ultimo[1]) < 12 else 0
         corpo += (f"<text x='{dif[-1][0] + 6:.1f}' y='{dif[-1][1] + 4 + dy:.1f}' class='etichetta'>{tr('difetti')} "
                   f"{s[-1][2]}</text>")
     punti = [{"x": round(scala.x(t), 1), "t": d.astimezone().strftime("%d/%m %H:%M"),
-              "r": [[str(v), tr("sicurezza"), "s1"]] + ([[str(q), tr("probabili difetti"), "s2"]] if q is not None else [])}
+              "r": _righe_punto(v, q)}
              for t, (d, v, q) in zip(tempi, s, strict=True)]
     legenda = tr("<div class='legenda'><span><i class='k s1'></i>sicurezza</span>"
                  "<span><i class='k s2'></i>probabili difetti</span></div>")
@@ -154,7 +192,7 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
     """L'andamento della sicurezza di tutti i progetti: una linea grigia per progetto, la media in blu (giorno per
     giorno, con l'ultimo valore noto di ogni progetto). Restituisce (grafico, tabella)."""
     nomi = {p["id"]: p["nome"] for p in elenco}
-    giorni: dict[str, dict[str, float]] = {}
+    giorni: dict[str, dict[str, float | None]] = {}
     for pid, s in storie.items():
         for d, v, _ in s:
             giorni.setdefault(d.astimezone().date().isoformat(), {})[pid] = v  # l'ultima del giorno vince
@@ -167,7 +205,11 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
     medie: list[tuple[float, float]] = []
     punti: list[dict[str, Any]] = []
     for g, t in zip(ordinati, tempi, strict=True):
-        ultimo.update(giorni[g])
+        ultimo.update({pid: v for pid, v in giorni[g].items() if v is not None})
+        for pid in (pid for pid, v in giorni[g].items() if v is None):  # non valutabile: fuori dalla media
+            ultimo.pop(pid, None)
+        if not ultimo:
+            continue
         media = round(sum(ultimo.values()) / len(ultimo))
         medie.append((scala.x(t), scala.y(media)))
         righe = [[str(media), tr("media di {n} progetti", n=len(ultimo)), "s1"]]
@@ -176,9 +218,7 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
     corpo = _assi(scala, tempi)
     for pid, s in storie.items():
         pts = []
-        visti: dict[str, float] = {}
-        for d, v, _ in s:
-            visti[d.astimezone().date().isoformat()] = v
+        visti = {d.astimezone().date().isoformat(): v for d, v, _ in s if v is not None}
         for g, v in sorted(visti.items()):
             t = datetime.fromisoformat(g).replace(hour=12, tzinfo=timezone.utc).timestamp()
             pts.append((scala.x(t), scala.y(v)))
@@ -187,6 +227,8 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
         elif pts:
             corpo += (f"<circle class='punto s0 linea' data-pid='{escape(pid, quote=True)}' cx='{pts[0][0]:.1f}' "
                       f"cy='{pts[0][1]:.1f}' r='3'/>")
+    if not medie:
+        return "", ""
     corpo += _polilinea(medie, "serie s1 media")
     corpo += (f"<text x='{medie[-1][0] + 6:.1f}' y='{medie[-1][1] + 4:.1f}' class='etichetta'>{'average' if inglese() else 'media'} "
               f"{punti[-1]['r'][0][0]}</text>")
@@ -194,7 +236,7 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
                  "<span><i class='k s0'></i>un progetto</span><span><i class='k s2'></i>i progetti scelti con i filtri"
                  "</span></div>")
     righe_tab = "".join(
-        f"<tr><td>{escape(nomi.get(pid, pid))}</td><td>{s[0][1]}</td><td>{s[-1][1]}</td><td>{len(s)}</td>"
+        f"<tr><td>{escape(nomi.get(pid, pid))}</td><td>{_scritto(s[0][1])}</td><td>{_scritto(s[-1][1])}</td><td>{len(s)}</td>"
         f"<td>{_giorno(s[0][0])} &ndash; {_giorno(s[-1][0])}</td></tr>"
         for pid, s in sorted(storie.items(), key=lambda kv: nomi.get(kv[0], kv[0]).lower()) if s)
     tabella = (tr("<details><summary>tabella dei valori</summary><table><tr><th>Progetto</th><th>Prima verifica</th>"
@@ -209,10 +251,17 @@ def _differenza(nome: str, coppia: list, forte: bool = False) -> list[str]:
     return [f"{nome} {a} &rarr; " + (f"<b>{b}</b>" if forte else f"{b}")]
 
 
+def _differenza_voto(x: dict) -> list[str]:
+    """Il voto di sicurezza prima e dopo, anche quando e' diventato (o non e' piu') parziale o non valutabile."""
+    prima, dopo = (numero({"sicurezza": v, "security_state": s})
+                   for v, s in zip(x["sicurezza"], x.get("security_state") or (None, None), strict=True))
+    return [] if "-" in (prima, dopo) or prima == dopo else [f"{tr('sicurezza')} {prima} &rarr; <b>{dopo}</b>"]
+
+
 def _voce_cambio(x: dict) -> str:
     """Un progetto in «cosa e' cambiato da ieri»: punteggi, nuovi (i primi cinque con dove sono) e risolti."""
     parti = [tr("aggiunto all'elenco")] if x["nuovo_progetto"] else []
-    parti += _differenza(tr("sicurezza"), x["sicurezza"], True) + _differenza(tr("difetti"), x["difetti"])
+    parti += _differenza_voto(x) + _differenza(tr("difetti"), x["difetti"])
     tornati = x.get("tornati") or []
     gravi = [y for y in x["nuovi"] + tornati if y["gravita"] in ("critical", "high")]
     if tornati:
@@ -256,13 +305,13 @@ def _famiglie(elenco: list[dict], righe: dict[str, dict], fam: dict[str, str | N
     corpo = []
     for nome, membri in sorted(gruppi.items(), key=lambda kv: kv[0].lower()):
         i = progetti.insieme(membri)
-        colore, parola = _stato(i["sicurezza"])
+        colore, parola = _stato(i)
         pallino = f"<i class='pallino' style='background:{colore}'></i>" if colore else ""
         corpo.append(
             f"<tr data-fam='{escape(nome.lower(), quote=True)}'><td><b>{escape(nome)}</b><br><small>"
             f"{escape(', '.join(sorted(m['nome'] for m in membri)))}</small></td>"
-            f"<td>{pallino}<b>{'-' if i['sicurezza'] is None else i['sicurezza']}</b> <small>{parola}</small></td>"
-            f"<td>{'-' if i['peggiore'] is None else i['peggiore']} <small>{escape(str(i['peggiore_nome'] or ''))}"
+            f"<td>{pallino}<b>{numero(i)}</b> <small>{parola}</small></td>"
+            f"<td>{progetti.voto_peggiore(i)} <small>{escape(str(i['peggiore_nome'] or ''))}"
             f"</small></td><td>{'-' if i['difetti'] is None else i['difetti']}</td><td>{i['gravi']}</td>"
             f"<td>{i['nuovi']}</td><td>{i['verificati']}/{i['progetti']}</td></tr>")
     return (tr("<h2>Famiglie</h2><p class='muted'>Progetti dello stesso gruppo (dal nome, o impostata con "
@@ -291,7 +340,7 @@ def _report_e_guida(r: dict) -> tuple[str, str]:
 def _riga_progetto(p: dict, r: dict, famiglia: str, n: dict | None) -> str:
     """Una riga della tabella dei progetti; data-v e' il valore con cui si ordina la colonna."""
     link, guida = _report_e_guida(r)
-    colore, parola = _stato(r.get("sicurezza"))
+    colore, parola = _stato(r)
     pallino = f"<i class='pallino' style='background:{colore}' title='{parola}'></i>" if colore else ""
     nuovi_ieri = len(n["nuovi"]) if n else 0
     verificato = r.get("verificato") or ""
@@ -301,7 +350,7 @@ def _riga_progetto(p: dict, r: dict, famiglia: str, n: dict | None) -> str:
             f"<td data-v='{escape(p['nome'].lower(), quote=True)}'><b>{escape(p['nome'])}</b><br>"
             f"<small>{escape(p['sorgente'])}</small>{fam}</td>"
             f"<td data-v='{escape(verificato, quote=True)}'>{escape((verificato or tr('mai'))[:16].replace('T', ' '))}</td>"
-            f"<td data-v='{_num(r.get('sicurezza'))}'>{pallino}<b>{r.get('sicurezza', '-')}</b></td>"
+            f"<td data-v='{_num(valore(r))}'>{pallino}<b>{numero(r)}</b></td>"
             f"<td data-v='{_num(r.get('difetti'))}'>{r.get('difetti', '-')}</td>"
             f"<td data-v='{r.get('gravi') or 0}'>{r.get('gravi', '-')}</td>"
             f"<td data-v='{r.get('attivi') or 0}'>{r.get('attivi', '-')}</td>"
@@ -319,7 +368,7 @@ def _scheda(p: dict, r: dict, famiglia: str, novita: bool, aperta: bool, grafico
 def _carte(righe: dict[str, dict], cambi: dict) -> str:
     """I numeri in cima: sicurezza media, gravi attivi, nuovi da ieri, progetti con novita' e, se ce ne sono, i
     problemi di sicurezza fuori SLA."""
-    verificati = [r["sicurezza"] for r in righe.values() if isinstance(r.get("sicurezza"), (int, float))]
+    verificati = [v for r in righe.values() if (v := valore(r)) is not None]
     media = round(sum(verificati) / len(verificati)) if verificati else "-"
     gravi = sum(int(r.get("gravi") or 0) for r in righe.values())
     nuovi_ieri = "-" if cambi["senza_confronto"] else sum(len(x["nuovi"]) for x in cambi["progetti"])
@@ -434,7 +483,7 @@ li{{margin:4px 0}} .carte{{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}}
 .grafico svg{{width:100%;height:auto;display:block}} .griglia{{stroke:var(--riga);stroke-width:1}}
 .asse{{font-size:11px;fill:var(--testo2)}} .etichetta{{font-size:11px;fill:var(--testo)}}
 .serie{{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}} .s0{{stroke:var(--s0);stroke-width:1.5}}
-.s1{{stroke:var(--s1)}} .s2{{stroke:var(--s2)}} .media{{stroke-width:2.5}} circle.s0{{fill:var(--s0);stroke:none}}
+.s1{{stroke:var(--s1)}} .s2{{stroke:var(--s2)}} .media{{stroke-width:2.5}} circle.s0{{fill:var(--s0);stroke:none}} circle.s1{{fill:var(--s1)}}
 .linea.scelta{{stroke:var(--s2);stroke-width:2.5}} circle.linea.scelta{{fill:var(--s2)}} .linea.spenta{{opacity:.25}}
 .mirino{{stroke:var(--asse);stroke-width:1;visibility:hidden}} .presa{{fill:transparent}}
 .suggerimento{{position:absolute;top:8px;pointer-events:none;background:var(--superficie);border:1px solid var(--riga);

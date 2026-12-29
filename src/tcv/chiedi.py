@@ -85,7 +85,9 @@ STRUMENTI = [
          "id": {"type": "string", "description": "id del risultato o il suo inizio (almeno 4 caratteri)"}},
          "required": ["id"], "additionalProperties": False}},
     {"name": "riassunto",
-     "description": "Il riassunto dell'ultima scansione: data, punteggi di sicurezza e dei difetti (0-100), "
+     "description": "Il riassunto dell'ultima scansione: data, punteggi di sicurezza e dei difetti (0-100; security "
+                    "null con security_state none = non valutabile, nessuno ha guardato il codice; partial = vale solo "
+                    "per una parte, vedi not_checked), "
                     "quanti risultati attivi per gravita' e per categoria, nuovi e risolti rispetto alla volta prima, "
                     "strumenti non installati o falliti.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},

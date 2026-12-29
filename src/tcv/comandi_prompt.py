@@ -325,8 +325,12 @@ def _registra() -> None:
               params={"project": {"type": "progetto",
                                   "help": N_("un progetto di projects.list (predefinito: la cartella di --data)")}},
               example={}, run=_riassunto_leggi, read=True,
-              notes=N_("Dati: project, id, path, data, checked (UTC), score, quality, state (never, unreadable = "
-                       "report.json rovinato, fix, ok), verdict (una frase), detail, active, serious, buckets (key "
+              notes=N_("Dati: project, id, path, data, checked (UTC), score (voto di sicurezza; null se nessun "
+                       "motore ha guardato il codice), security_state (full; partial = una parte del codice non e' "
+                       "stata guardata; none = non valutabile), not_checked (i linguaggi non guardati: language, "
+                       "files, state, missing, reason), quality, state (never; unreadable = report.json rovinato; "
+                       "fix = problemi gravi; look = nessun problema grave, ma un voto basso, parziale o non "
+                       "valutabile; ok), verdict (una frase), detail, active, serious, buckets (key "
                        "security, bugs, deps, complexity con label, hint, count, serious), top (i 3 peggiori, uno per "
                        "titolo: id, title, where, severity, bucket, places = in quanti posti), all_active (tutti gli "
                        "attivi, anche quelli che non contano), not_counted (quelli che non contano, per motivo: info, "

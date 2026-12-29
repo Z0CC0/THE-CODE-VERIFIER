@@ -24,6 +24,7 @@ from tcv.models import NUOVI, SECURITY_CATEGORIES, SEMPLIFICA, Category, Finding
 from tcv.review import apply_reviews, load_reviews
 from tcv.scoring import Scores, by_priority, compute, formula, priority
 from tcv.tools import Tool, all_tools
+from tcv.voto import campi, valuta
 
 REPORT_SCHEMA = 1
 
@@ -196,9 +197,6 @@ class ScanResult:
         proj = data.get("project") or {}
         ctx = ProjectContext(root=root, languages=dict(proj.get("languages") or {}),
                              is_git_repo=bool(proj.get("git_repo")))
-        s = data["scores"]
-        scores = Scores(int(s["security"]), int(s["quality"]), float(s.get("security_weight", 0)),
-                        float(s.get("quality_weight", 0)), int(s.get("in_collaudi", 0)))
         runs = [ToolRun(r["name"], ToolState(r["state"]), _dettaglio_salvato(data, r), [], float(r.get("duration_s", 0)),
                         r.get("version"), count=int(r.get("findings", 0))) for r in data.get("tools", [])]
         b = data.get("baseline")
@@ -206,11 +204,18 @@ class ScanResult:
                             list(b.get("resolved_findings", [])), int(b.get("returned") or 0)) if b else None
         summary = data.get("summary") or {}
         return cls(root, data.get("started", ""), ctx, Config(), runs,
-                   [Finding.from_dict(f) for f in data["findings"]], scores, diff,
+                   [Finding.from_dict(f) for f in data["findings"]], _punteggi_salvati(data["scores"]), diff,
                    reviews_applied=int(summary.get("reviews_applied", 0)), source=SourceCache(ctx),
                    platform=data.get("platform", ""), warnings=_avvisi_salvati(data, "warnings"), saved=data,
                    changed=data.get("changed"), impronte=dict(data.get("impronte") or {}), sla=data.get("sla"),
                    in_scadenza=list(data.get("in_scadenza") or []))
+
+
+def _punteggi_salvati(s: dict) -> Scores:
+    """I punteggi scritti in un report; quelli di una versione prima non dicono quanto vale il voto (stato None)."""
+    voto, stato, non_guardati = campi(s)
+    return Scores(int(voto) if voto is not None else None, int(s["quality"]), float(s.get("security_weight", 0)),
+                  float(s.get("quality_weight", 0)), int(s.get("in_collaudi", 0)), stato, non_guardati)
 
 
 def nella_lingua(testo, in_lingua: str | None = None) -> str:
@@ -342,8 +347,9 @@ def scan(root: Path, only: list[str] | None = None, skip: list[str] | None = Non
     diff, impronte, oggi = _eta_e_confronto(findings, root, runs, ctx, started, baseline_data, baseline_path)
     giorni_sla = cfg.sla_giorni if cfg.sla_attivo else None
     eta.assegna_sla(findings, giorni_sla)
+    punteggi = compute(findings, valuta(ctx, esterni, cfg, runs))
     info = {"base": ctx.changed_base, "files": len(ctx.scan_files)} if ctx.changed is not None else None
-    return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), compute(findings), diff,
+    return ScanResult(root, started, ctx, cfg, runs, by_priority(findings), punteggi, diff,
                       reviews_applied=applied, source=src, warnings=warnings,
                       cache_hits=result_cache.hits if result_cache else 0, changed=info, impronte=impronte,
                       sla=eta.riassunto_sla(findings, giorni_sla, oggi, cfg.sla_avvisa),

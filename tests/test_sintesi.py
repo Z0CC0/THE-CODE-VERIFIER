@@ -98,9 +98,13 @@ def test_mai_controllato_e_tutto_a_posto(tmp_path, dati):
     assert [b["count"] for b in d["buckets"]] == [0, 0, 0, 0] and d["score"] is None
     report = json.loads((dati / "tcv-report" / "report.json").read_text(encoding="utf-8"))
     report["findings"] = [f for f in FINDINGS if f["severity"] not in ("high", "critical")]
-    (dati / "tcv-report" / "report.json").write_text(json.dumps(report), encoding="utf-8")
-    d = esegui(carica(dati), "summary.read", {})["data"]
-    assert d["state"] == "ok" and d["verdict"] == "Tutto a posto: nessun problema grave" and d["active"] == 4
+    # il voto di sicurezza e' ancora quello di quando c'erano i gravi: «Tutto a posto» lo smentirebbe
+    for sicurezza, stato, frase in ((report["scores"]["security"], "look", "Nessun problema grave, ma 4 da guardare"),
+                                    (96, "ok", "Tutto a posto: nessun problema grave")):
+        report["scores"]["security"] = sicurezza
+        (dati / "tcv-report" / "report.json").write_text(json.dumps(report), encoding="utf-8")
+        d = esegui(carica(dati), "summary.read", {})["data"]
+        assert (d["state"], d["verdict"], d["active"]) == (stato, frase, 4)
 
 
 def test_progetto_dell_elenco_e_inglese(dati, tmp_path):

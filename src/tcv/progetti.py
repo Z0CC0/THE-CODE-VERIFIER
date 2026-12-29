@@ -28,6 +28,7 @@ from tcv import __version__, luoghi
 from tcv.context import ANALYZED_LANGUAGES
 from tcv.models import SEMPLIFICA
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
+from tcv.voto import FULL, NONE, PARTIAL, non_valutabile, numero, parziale, spiega, stato, valore
 
 SCHEMA = 1
 GITHUB = re.compile(r"^github:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$")
@@ -323,15 +324,32 @@ def famiglie(progetti: list[dict]) -> dict[str, str | None]:
 def insieme(membri: list[dict]) -> dict:
     """Il punteggio d'insieme di una famiglia dalle righe dei suoi progetti: media e peggiore della sicurezza,
     problemi gravi, attivi e nuovi sommati."""
-    verificati = [r for r in membri if isinstance(r.get("sicurezza"), (int, float))]
-    peggiore = min(verificati, key=lambda r: r["sicurezza"], default=None)
+    con_voto = [r for r in membri if valore(r) is not None]
+    verificati = [r for r in membri if valore(r) is not None or non_valutabile(r)]
+    peggiore = min(con_voto, key=lambda r: r["sicurezza"], default=None)
     somma = lambda k: sum(int(r.get(k) or 0) for r in membri)
     return {"progetti": len(membri), "verificati": len(verificati),
-            "sicurezza": round(sum(r["sicurezza"] for r in verificati) / len(verificati)) if verificati else None,
+            "sicurezza": round(sum(r["sicurezza"] for r in con_voto) / len(con_voto)) if con_voto else None,
+            "security_state": _stato_insieme(verificati, bool(con_voto)),
             "difetti": round(sum(r.get("difetti") or 0 for r in verificati) / len(verificati)) if verificati else None,
             "peggiore": peggiore["sicurezza"] if peggiore else None,
             "peggiore_nome": peggiore.get("nome") if peggiore else None,
+            "peggiore_stato": stato(peggiore) if peggiore else None,
             "gravi": somma("gravi"), "attivi": somma("attivi"), "nuovi": somma("nuovi")}
+
+
+def voto_peggiore(i: dict) -> str:
+    """Il voto del progetto peggiore di una famiglia, come lo mostrano gli altri voti."""
+    return numero({"sicurezza": i.get("peggiore"), "security_state": i.get("peggiore_stato")})
+
+
+def _stato_insieme(verificati: list[dict], con_voto: bool) -> str | None:
+    """Lo stato del voto di una famiglia: vale tutto solo se vale tutto quello di ogni progetto."""
+    if verificati and not con_voto:
+        return NONE
+    if any(parziale(r) or non_valutabile(r) for r in verificati):
+        return PARTIAL
+    return FULL if any(stato(r) for r in verificati) else None
 
 
 ORE_DI_VALIDITA = 20  # le basi delle vulnerabilita' cambiano ogni giorno: oltre, si riverifica comunque
@@ -432,8 +450,10 @@ def _numeri_report(data: dict, attivi: list[dict], percorso: Path, contati: list
         "verificato": data.get("started"), "versione_tcv": data.get("version"),
         "strumenti": len(eseguiti), "linguaggi": sorted(linguaggi),
         "senza_strumenti": sorted(set(linguaggi) - ANALYZED_LANGUAGES),
-        "sicurezza": punteggi.get("security"), "difetti": punteggi.get("quality"),
-        "attivi": len(attivi), "contati": len(contati), "gravi": gravi, "nuovi": (data.get("baseline") or {}).get("new"),
+        "sicurezza": punteggi.get("security"), "security_state": punteggi.get("security_state"),
+        "not_checked": punteggi.get("not_checked") or [], "difetti": punteggi.get("quality"),
+        "attivi": len(attivi), "contati": len(contati), "gravi": gravi,
+        "nuovi": (data.get("baseline") or {}).get("new"),
         "da_rivedere": sum(1 for f in attivi if not f.get("review")),
         "guida": _guida(strumenti, attivi),
         "mancanti": _nomi_per_stato(strumenti, "missing"),
@@ -468,7 +488,10 @@ def _andamento(percorso: Path) -> list:
 
 
 def _cambio(andamento: list):
-    """Di quanto e' cambiato il punteggio di sicurezza dalla verifica prima (None con meno di due numeri)."""
+    """Di quanto e' cambiato il punteggio di sicurezza dalla verifica prima (None con meno di due numeri, o se
+    l'ultima non ne ha uno)."""
+    if not andamento or andamento[-1] is None:
+        return None
     vals = [v for v in andamento if isinstance(v, (int, float))]
     return vals[-1] - vals[-2] if len(vals) >= 2 else None
 
@@ -589,29 +612,32 @@ def _colore(v) -> str:
     return "#16a34a" if v >= 80 else "#f59e0b" if v >= 50 else "#dc2626"
 
 
+def _con_titolo(titolo: str, nomi, detti: set, massimo: int = 99) -> list[str]:
+    """«mancano: a, b, c, d …» senza quelli gia' detti; niente se non ne resta nessuno."""
+    resto = [x for x in nomi or [] if x not in detti]
+    return [titolo + ", ".join(resto[:massimo]) + (" …" if len(resto) > massimo else "")] if resto else []
+
+
 def copertura(r: dict) -> str:
     """Quanto vale il punteggio: 100 senza strumenti adatti non vuol dire «sicuro»."""
     if r.get("verificato") is None:
         return "-"
     if not r.get("linguaggi"):
         return tr("nessun codice riconosciuto")
-    parti = []
-    if r.get("senza_strumenti"):
-        parti.append(tr("non analizzati: ") + ", ".join(r["senza_strumenti"]))
-    if r.get("installabili"):
-        n = r["installabili"]
-        parti.append(tr("mancano: ") + ", ".join(n[:4]) + (" …" if len(n) > 4 else ""))
-    if r.get("a_mano"):
-        parti.append(tr("qui non si installano: ") + ", ".join(r["a_mano"]))
-    if r.get("falliti"):
-        parti.append(tr("non riusciti: ") + ", ".join(r["falliti"]))
+    voci = r.get("not_checked") or []  # spiega() li ha gia' detti: non si ripetono
+    linguaggi = {v.get("language") for v in voci}
+    motori = {m for v in voci for m in v.get("missing") or []}
+    parti = [*spiega(r), *_con_titolo(tr("non analizzati: "), r.get("senza_strumenti"), linguaggi),
+             *_con_titolo(tr("mancano: "), r.get("installabili"), motori, 4),
+             *_con_titolo(tr("qui non si installano: "), r.get("a_mano"), set()),
+             *_con_titolo(tr("non riusciti: "), r.get("falliti"), motori)]
     return "; ".join(parti) or tr("{n} strumenti", n=r.get('strumenti', 0))
 
 
 def ordine(r: dict) -> tuple:
     """Prima i piu' a rischio: punteggio di sicurezza basso, poi molti problemi gravi."""
-    s = r.get("sicurezza")
-    return (s if isinstance(s, (int, float)) else -1, -(r.get("gravi") or 0))
+    s = valore(r)
+    return (-1 if s is None else s, -(r.get("gravi") or 0))
 
 
 def cruscotto(progetti: list[dict], righe: dict[str, dict]) -> str:
@@ -638,8 +664,8 @@ def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
     cambio = r.get("cambio_sicurezza")
     freccia = "" if cambio in (None, 0) else (f" ({'+' if cambio > 0 else ''}{cambio})")
     novita = _novita(r)
-    testa = (f"<b>{escape(p['nome'])}</b> &middot; {tr('sicurezza')} <b style='color:{_colore(r.get('sicurezza'))}'>"
-             f"{r.get('sicurezza', '-')}</b>{freccia} &middot; {tr('difetti')} {r.get('difetti', '-')}"
+    testa = (f"<b>{escape(p['nome'])}</b> &middot; {tr('sicurezza')} <b style='color:{_colore(valore(r))}'>"
+             f"{numero(r)}</b>{freccia} &middot; {tr('difetti')} {r.get('difetti', '-')}"
              + (tr(" &middot; {novita} dall'ultima verifica", novita=', '.join(novita)) if novita else ""))
     primi = "".join(_primo_html(x) for x in r.get("primi") or [])
     comandi = "".join(f"<li><code>{escape(c)}</code></li>" for c in r.get("comandi") or [])

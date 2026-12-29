@@ -19,6 +19,7 @@ from tcv.letture import cifre
 from tcv.lingua import LINGUE, N_, tr, tr_n
 from tcv.models import Severity, ToolState
 from tcv.tools.base import current_os
+from tcv.voto import AUTO, avviso, in_cento
 
 # Exit codes of `tcv scan`.
 EXIT_OK, EXIT_GATE, EXIT_USAGE, EXIT_TOOL_ERROR = 0, 1, 2, 3
@@ -251,7 +252,7 @@ def _richiesti_scan(args) -> list[str] | None:
     richiesti = _split(getattr(args, "require", None)) or []
     try:
         from tcv.engine import select_tools
-        select_tools(richiesti, None)  # nomi sconosciuti: errore prima di cominciare
+        select_tools([n for n in richiesti if n != AUTO], None)  # nomi sconosciuti: errore prima di cominciare
     except ValueError as exc:
         print(tr("errore: --require: {errore}", errore=exc), file=sys.stderr)
         return None
@@ -310,6 +311,13 @@ def _stampa_da_semplificare(result) -> None:
         print(frase_da_semplificare(len(punti), sum(righe_in_meno(f) for f in punti)))
 
 
+def _stampa_voti(s) -> None:
+    """I due voti e, sotto, cosa non ha guardato nessuno."""
+    print(tr("\nSicurezza: {sicurezza}   Probabili difetti: {difetti}/100", sicurezza=in_cento(s), difetti=s.quality))
+    if avviso(s):
+        print(avviso(s))
+
+
 def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
     s = result.scores
     print()
@@ -319,8 +327,7 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
         print(_riga_strumento(r))
     for w in result.warnings:
         print(tr("Avviso: {avviso}", avviso=w))
-    print(tr("\nSicurezza: {sicurezza}/100   Probabili difetti: {difetti}/100", sicurezza=s.security,
-             difetti=s.quality))
+    _stampa_voti(s)
     print(tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
              soppressi=len(result.suppressed))
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
@@ -383,7 +390,7 @@ def _fuori_sla_scan(args, result) -> bool:
 def _strumenti_scan(args, result, richiesti: list[str]) -> int:
     from tcv.non_fidati import requisiti_mancanti
     cfg = result.config
-    mancanti = requisiti_mancanti(result.runs, richiesti or cfg.gate_require)
+    mancanti = requisiti_mancanti(result.runs, richiesti or cfg.gate_require, result.scores)
     if mancanti:
         print(tr("\nStrumenti richiesti che non hanno girato: {elenco}: esito NEGATIVO", elenco="; ".join(mancanti)))
         return EXIT_TOOL_ERROR
@@ -568,11 +575,13 @@ def _stampa_mancanti(mancanti: list[str]) -> None:
 
 def _stampa_verifica(args, esito, result) -> None:
     s = result.scores
-    print(tr("\nSicurezza: {sicurezza}/100   Probabili difetti: {difetti}/100   ", sicurezza=s.security,
+    print(tr("\nSicurezza: {sicurezza}   Probabili difetti: {difetti}/100   ", sicurezza=in_cento(s),
              difetti=s.quality)
           + tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
                soppressi=len(result.suppressed))
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))
+    if avviso(s):
+        print(avviso(s))
     _stampa_da_semplificare(result)
     if result.baseline:
         b = result.baseline
@@ -1181,7 +1190,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help=tr("esci con codice 1 se un problema di sicurezza e' oltre la sua scadenza ([sla] in .tcv.toml)"))
     s.add_argument("--require", metavar="STRUMENTI",
                    help=tr("esci con codice 3 se uno di questi strumenti (separati da virgola) non gira davvero: "
-                        "mancante, fallito o saltato"))
+                        "mancante, fallito o saltato; auto = i motori di sicurezza previsti per i linguaggi del "
+                        "progetto"))
     s.add_argument("--config-base", metavar="RIF_O_FILE",
                    help=tr("con --untrusted: la configurazione, i commenti tcv: ignore e i verdetti validi vengono da "
                         "questo riferimento git (es. il ramo di destinazione) o da questo file .tcv.toml"))

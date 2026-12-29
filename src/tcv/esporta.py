@@ -21,6 +21,7 @@ from pathlib import Path
 from tcv import __version__
 from tcv.lingua import N_, inglese, messaggio_di, note_di, percorso_di, tr, tr_n
 from tcv.models import SEMPLIFICA
+from tcv.voto import avviso, in_cento, valore
 
 GRAVITA = ("critical", "high", "medium", "low", "info")
 DOCUMENTI = ("txt", "pdf")
@@ -172,8 +173,8 @@ def _punteggio(result, d: dict, attivi: list[dict], soppressi: list[dict]) -> li
     da_rivedere = sum(1 for f in attivi if not (f.get("review") or {}).get("verdict"))
     blocchi: list[tuple] = [
         ("sezione", tr("Punteggio e conteggi")),
-        ("forte", tr("Sicurezza: {s}/100    Probabili difetti: {q}/100", s=s.get("security", "-"),
-                     q=s.get("quality", "-"))),
+        ("forte", tr("Sicurezza: {s}    Probabili difetti: {q}/100", s=in_cento(s), q=s.get("quality", "-"))),
+        *([("testo", avviso(s))] if avviso(s) else []),
         ("coppie", [(tr("Risultati attivi"), str(len(attivi))),
                     (tr("Per gravita'"), riga_conteggi(conta(attivi))),
                     (tr("Per categoria"), " · ".join(f"{k} {v}" for k, v in
@@ -604,7 +605,7 @@ def documento_riepilogo(elenco: list[dict], errori: dict[str, str] | None = None
         attivi = [f for f in (r or {}).get("findings", [])
                   if f.get("status") == "active" and f.get("tool") != SEMPLIFICA]
         righe.append((p, r, attivi, (r or {}).get("scores") or {}))
-    righe.sort(key=lambda x: ((x[3].get("security") if isinstance(x[3].get("security"), (int, float)) else -1),
+    righe.sort(key=lambda x: (-1 if valore(x[3]) is None else valore(x[3]),
                               -sum(1 for f in x[2] if f.get("severity") in ("critical", "high")),
                               str(x[0].get("nome", "")).lower()))
     blocchi: list[tuple] = [("titolo", tr("THE CODE VERIFIER - riepilogo dei progetti")),
@@ -616,8 +617,8 @@ def documento_riepilogo(elenco: list[dict], errori: dict[str, str] | None = None
                             ("sezione", tr("In breve, dal piu' a rischio"))]
     for p, r, attivi, s in righe:
         blocchi.append(("voce", tr("{nome}: mai verificato", nome=p.get("nome")) if r is None else
-                        tr("{nome}: sicurezza {s}/100, difetti {q}/100, attivi {n} ({conti})",
-                           nome=p.get("nome"), s=s.get("security", "-"), q=s.get("quality", "-"),
+                        tr("{nome}: sicurezza {s}, difetti {q}/100, attivi {n} ({conti})",
+                           nome=p.get("nome"), s=in_cento(s), q=s.get("quality", "-"),
                            n=len(attivi), conti=riga_conteggi(conta(attivi)))))
     for p, r, attivi, s in righe:
         blocchi += _progetto_riepilogo(p, r, attivi, s, errori.get(p.get("id")), primi)
@@ -638,8 +639,8 @@ def _progetto_riepilogo(p: dict, r: dict | None, attivi: list[dict], s: dict, er
     if r is None:
         return testa + [("coppie", coppie), ("testo", tr("Mai verificato: nessun report."))]
     coppie += [(tr("Ultima verifica"), quando(r.get("started"))),
-               (tr("Punteggio"), tr("sicurezza {s}/100, probabili difetti {q}/100", s=s.get("security", "-"),
-                                    q=s.get("quality", "-"))),
+               (tr("Punteggio"), tr("sicurezza {s}, probabili difetti {q}/100", s=in_cento(s), q=s.get("quality", "-"))),
+               *([(tr("Copertura del voto"), avviso(s))] if avviso(s) else []),
                (tr("Risultati attivi"), f"{len(attivi)} ({riga_conteggi(conta(attivi))})"),
                (tr("Da rivedere (senza verdetto)"),
                 str(sum(1 for f in attivi if not (f.get("review") or {}).get("verdict"))))]

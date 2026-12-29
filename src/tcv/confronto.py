@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from tcv.lingua import N_, inglese, messaggio_di, tr
 from tcv.runner import first_line, run, which
+from tcv.voto import avviso, in_cento, numero
 
 if TYPE_CHECKING:
     from tcv.engine import ScanResult
@@ -149,14 +150,17 @@ def riassunto(c: Confronto) -> dict:
     """I numeri del confronto (per il comando e per i report)."""
     def lato(v: Versione, r) -> dict:
         return {"versione": v.etichetta, "tipo": v.tipo, "commit": (v.commit or "")[:12] or None,
-                "sicurezza": r.scores.security, "difetti": r.scores.quality, "attivi": len(r.active),
-                "per_gravita": _conta(r), "strumenti": sorted(x.name for x in r.runs if x.state.value == "ok")}
+                "sicurezza": r.scores.security, "security_state": r.scores.security_state,
+                "not_checked": r.scores.not_checked, "difetti": r.scores.quality, "attivi": len(r.active), "per_gravita": _conta(r),
+                "strumenti": sorted(x.name for x in r.runs if x.state.value == "ok")}
     p, d = lato(c.prima, c.risultato_prima), lato(c.dopo, c.risultato_dopo)
-    return {"prima": p, "dopo": d, "cambio_sicurezza": d["sicurezza"] - p["sicurezza"],
+    # senza un voto da una delle due parti il cambio non c'e', e l'esito lo dicono i problemi
+    cambio = None if p["sicurezza"] is None or d["sicurezza"] is None else d["sicurezza"] - p["sicurezza"]
+    return {"prima": p, "dopo": d, "cambio_sicurezza": cambio,
             "cambio_difetti": d["difetti"] - p["difetti"], "nuovi": len(c.nuovi), "risolti": len(c.risolti),
             "uguali": c.uguali,
-            "esito": ("peggiorato" if d["sicurezza"] < p["sicurezza"] or (c.nuovi and not c.risolti) else
-                      "migliorato" if d["sicurezza"] > p["sicurezza"] or (c.risolti and not c.nuovi) else
+            "esito": ("peggiorato" if (cambio or 0) < 0 or (c.nuovi and not c.risolti) else
+                      "migliorato" if (cambio or 0) > 0 or (c.risolti and not c.nuovi) else
                       "invariato" if not c.nuovi and not c.risolti else "misto")}
 
 
@@ -168,6 +172,12 @@ def _riga(f: dict) -> str:
     return f"{testo_md(f.get('severity'))} {codice_md(dove)} {testo_md(msg)} ({testo_md(f.get('tool'))} {testo_md(f.get('rule_id'))})"
 
 
+def _avvisi_voto(p: dict, d: dict, modello: str) -> list[str]:
+    """Cosa non e' stato guardato nelle due versioni, una riga per versione (dopo una riga vuota)."""
+    righe = [modello.format(versione=x["versione"], avviso=avviso(x)) for x in (p, d) if avviso(x)]
+    return ["", *righe] if righe else []
+
+
 def markdown(c: Confronto) -> str:
     r = riassunto(c)
     p, d = r["prima"], r["dopo"]
@@ -177,10 +187,11 @@ def markdown(c: Confronto) -> str:
                 uguali=r['uguali']), "",
              "| | " + p["versione"].replace("|", "\\|") + " | " + d["versione"].replace("|", "\\|") + " |",
              "|---|---|---|",
-             f"| {tr('Sicurezza')} | {p['sicurezza']}/100 | {d['sicurezza']}/100 |",
+             f"| {tr('Sicurezza')} | {in_cento(p)} | {in_cento(d)} |",
              f"| {tr('Probabili difetti')} | {p['difetti']}/100 | {d['difetti']}/100 |",
              f"| {tr('Attivi')} | {p['attivi']} | {d['attivi']} |"]
     righe += [f"| {g} | {p['per_gravita'][g]} | {d['per_gravita'][g]} |" for g in GRAVITA]
+    righe += _avvisi_voto(p, d, "- {versione}: {avviso}")
     if c.nuovi:
         righe += ["", tr("### Peggiorato: {n} nuovi", n=len(c.nuovi)), ""] + [f"- {_riga(f)}" for f in c.nuovi[:100]]
         if len(c.nuovi) > 100:
@@ -225,7 +236,9 @@ def html(c: Confronto) -> str:
         meglio = (b > a) == alto_meglio
         return f"<td class='{'meglio' if meglio else 'peggio'}'>{b} <small>({b - a:+d})</small></td>"
 
-    righe = (f"<tr><th>{tr('Sicurezza')}</th><td>{p['sicurezza']}</td>{cella(p['sicurezza'], d['sicurezza'])}</tr>"
+    voto = (cella(p["sicurezza"], d["sicurezza"]) if r["cambio_sicurezza"] is not None and numero(d) == str(d["sicurezza"])
+            else f"<td>{numero(d)}</td>")
+    righe = (f"<tr><th>{tr('Sicurezza')}</th><td>{numero(p)}</td>{voto}</tr>"
              f"<tr><th>{tr('Probabili difetti')}</th><td>{p['difetti']}</td>{cella(p['difetti'], d['difetti'])}</tr>"
              f"<tr><th>{tr('Attivi')}</th><td>{p['attivi']}</td>{cella(p['attivi'], d['attivi'], False)}</tr>"
              + "".join(f"<tr><th>{g}</th><td>{p['per_gravita'][g]}</td>"
@@ -255,6 +268,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}} {CSS}
 {esito}
 <table><tr><th></th><th>{escape(p['versione'])}{' <small>' + escape(str(p['commit'])) + '</small>' if p['commit'] else ''}</th>
 <th>{escape(d['versione'])}{' <small>' + escape(str(d['commit'])) + '</small>' if d['commit'] else ''}</th></tr>{righe}</table>
+{"".join(f"<p>{escape(x)}</p>" for x in _avvisi_voto(p, d, "{versione}: {avviso}") if x)}
 <h2>{h_peggio}</h2>{elenco(c.nuovi, True) if c.nuovi else niente}
 <h2>{h_meglio}</h2>{elenco(c.risolti, False) if c.risolti else niente}
 </main></body></html>

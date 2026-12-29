@@ -32,12 +32,13 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from tcv import __version__
 from tcv import models
 from tcv import nomi as _nomi
 from tcv.lingua import N_, tr, tr_n
+from tcv.voto import NONE, PARTIAL, numero
 from tcv import correzioni_semplifica as _correzioni_semplifica
 from tcv import correzioni_sicurezza as _correzioni_sicurezza
 from tcv import correzioni_strumenti as _correzioni_strumenti
@@ -843,9 +844,9 @@ _SEV = ["critical", "high", "medium", "low", "info"]
 _RANK = {s: 4 - i for i, s in enumerate(_SEV)}
 CAMPI_RISULTATI = ["id", "nome", "severity", "category", "status", "baseline", "message"]
 CAMPI_VERDETTI = ["id", "nome", "verdict", "reviewer", "reason"]
-CAMPI_SCANSIONI = ["id", "nome", "security", "quality", "active", "suppressed", "new", "resolved"]
+CAMPI_SCANSIONI = ["id", "nome", "security", "security_state", "quality", "active", "suppressed", "new", "resolved"]
 CAMPI_STRUMENTI = ["id", "nome", "state", "description"]
-CAMPI_PROGETTI = ["id", "nome", "sicurezza", "gravi", "copertura", "verificato"]
+CAMPI_PROGETTI = ["id", "nome", "sicurezza", "security_state", "gravi", "copertura", "verificato"]
 
 
 def _con_riassunto(pr: dict) -> dict:
@@ -920,7 +921,7 @@ def _progetti_verifica(ctx, p):
     from tcv import automazione, esporta, progetti
 
     scelti = [p["progetto"]] if p.get("progetto") else list(ctx.lista("progetti"))
-    fatti: list[tuple[dict, object, str | None]] = []
+    fatti: list[tuple[dict, Any, str | None]] = []  # Any: uno ScanResult, None se non e' riuscita
     saltati: list[str] = []
     for pr in scelti:  # analisi ora (i cloni GitHub si aggiornano qui), report scritti da commit
         result, errore, motivo = progetti.analizza(pr, bool(p.get("tutto")))
@@ -942,7 +943,7 @@ def _progetti_verifica(ctx, p):
         return out + [Path(x) for x in dopo["settimanale"]] + [Path(x) for x in dopo["riepilogo"].values()]
 
     ctx.file_nuovi.append(scrivi)
-    parti = [f"{pr['nome']}=" + (f"{r.scores.security}" if r is not None else tr("errore")) for pr, r, _ in fatti]
+    parti = [f"{pr['nome']}=" + (numero(r.scores) if r is not None else tr("errore")) for pr, r, _ in fatti]
     errori = [f"{pr['nome']}: {e}" for pr, _, e in fatti if e]
     installabili = _installabili_verificati([r for _, r, _ in fatti if r is not None])
     testo = tr("verificati {v} progetti ",
@@ -954,6 +955,8 @@ def _progetti_verifica(ctx, p):
     return {"text": testo + (f" errors={len(errori)}" if errori else ""), "ids": [pr["id"] for pr, _, _ in fatti],
             "data": {"progetti": [{"id": pr["id"], "nome": pr["nome"],
                                    "sicurezza": r.scores.security if r is not None else None,
+                                   "security_state": r.scores.security_state if r is not None else None,
+                                   "not_checked": r.scores.not_checked if r is not None else [],
                                    "difetti": r.scores.quality if r is not None else None, "errore": e}
                                   for pr, r, e in fatti],
                      "invariati": saltati,
@@ -1251,7 +1254,9 @@ def _scansioni_esegui(ctx, p):
 def _punteggi(result) -> str:
     s = result.scores
     # le chiavi come in data (security, quality, active, suppressed), nelle due lingue
-    testo = f"security={s.security} quality={s.quality} active={len(result.active)} suppressed={len(result.suppressed)}"
+    testo = (f"security={'null' if s.security is None else s.security}"
+             + (f" security_state={s.security_state}" if s.security_state in (PARTIAL, NONE) else "")
+             + f" quality={s.quality} active={len(result.active)} suppressed={len(result.suppressed)}")
     if result.baseline:
         testo += tr(" new={new} resolved={resolved}", new=result.baseline.new, resolved=len(result.baseline.resolved))
     if result.coverage_gaps():
@@ -1282,7 +1287,7 @@ def _applica_verdetti_da(result, verdetti: dict) -> None:
     if nuovi:
         result.reviews_applied += nuovi
         result.findings = by_priority(result.findings)
-        result.scores = compute(result.findings)
+        result.scores = compute(result.findings, result.scores)
 
 
 def _scansioni_verifica(ctx, p):
@@ -2528,7 +2533,8 @@ definisci("scans.api", summary=N_("prova un'API in funzione dal suo schema OpenA
                   "strumento api, al posto di quelli della volta prima. Non entra nello storico."))
 definisci("scans.list", summary=N_("le scansioni registrate, dalla piu' vecchia"),
           params={}, example={}, run=_scansioni_elenco, read=True, fields=CAMPI_SCANSIONI,
-          notes=N_("name = data della scansione (UTC)"))
+          notes=N_("name = data della scansione (UTC); security_state = quanto vale il voto di sicurezza: full, "
+                   "partial o none (security = null, nessun motore ha guardato il codice)"))
 definisci("scans.read", summary=N_("una scansione registrata: punteggi e conteggi"),
           params={"scansione": _ref("scansione", N_("id, data (nome) o inizio dell'id"))},
           example={"scansione": "2026-12-21T09:00:00+00:00"}, run=_scansioni_leggi, read=True)
@@ -2713,6 +2719,8 @@ definisci("projects.list", summary=N_("i progetti seguiti da TCV, dal piu' a ris
           params={}, example={}, run=_progetti_elenco, read=True, fields=CAMPI_PROGETTI,
           notes=N_("L'elenco e' di TCV, non del progetto in --data: e' lo stesso da qualunque cartella. "
                   "serious = problemi critical o high che contano nei numeri (come summary.read). "
+                  "security_state = quanto vale security: full, partial (una parte del codice non e' stata "
+                  "guardata) o none (security = null). "
                   "installable = gli strumenti che mancano al progetto e che tcv setup installa da solo; "
                   "install = il comando (tcv setup "
                   "--progetti: quelli di tutti i progetti, con i MB e una domanda sola; chiedere prima alla "

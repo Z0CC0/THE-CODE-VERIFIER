@@ -12,11 +12,10 @@ from itertools import count
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
-from tcv.prove import libreria
 from tcv.prove.dominio import (GIUNTO, IGNOTO, INERTI, Dato, Elenco, Motivo, Oggetto, Prova, Stato, Valore, anonimo,
                                concatena, conserva, dato, elementi_di, parla_di, prova_da_modello, provato, scritto, testi,
                                testo_scritto, unione, unisci_stati)
-from tcv.tools.flow import EXITS, NON_TORNANO, Function, Module, _dotted
+from tcv.tools.flow import Function, Module, _dotted
 
 if TYPE_CHECKING:
     from tcv.prove.python import ProvePython
@@ -25,7 +24,6 @@ MAX_GIRI = 6
 MAX_CHIAMATE = 5         # funzioni del progetto una dentro l'altra
 _numeri = count(1)       # ogni dato che nasce ha un numero suo: due letture diverse non si confondono mai
 RICHIESTA = "richiesta"
-FERMANO = {*EXITS, *NON_TORNANO, "pytest.skip", "pytest.fail"}
 
 
 class TroppoLungo(Exception):
@@ -36,6 +34,7 @@ class Cammino:
     def __init__(self, tutto: ProvePython, modulo: Module, funzione: Function | None, *, registra: bool,
                  livello: int = 0, cattura: dict[str, list] | None = None):
         self.tutto, self.an, self.modulo, self.funzione = tutto, tutto.an, modulo, funzione
+        self.lib = tutto.lib  # cosa provano le funzioni di quel linguaggio
         self.registra, self.livello, self.cattura = registra, livello, cattura if cattura is not None else {}
         self.ambito = funzione.qual if funzione else modulo.name
         self.legami = tutto.legami_di(funzione.node if funzione else modulo.tree)
@@ -243,8 +242,9 @@ class Cammino:
         chiamata = s.value.value if isinstance(s.value, ast.Await) else s.value
         if isinstance(chiamata, ast.Call):
             nome = self.nome_pieno(chiamata.func, stato)
-            if nome in FERMANO or self.tutto.non_torna(nome):
+            if self.tutto.non_torna(nome):
                 return None
+            return self.lib.dopo(self, chiamata, nome or "", stato)
         return stato
 
     def _i_verifica(self, s: ast.Assert, stato: Stato) -> Stato:
@@ -368,6 +368,11 @@ class Cammino:
             espressione, nomi = stato.condizioni[test.id]
             if all(stato.nomi.get(n) == v for n, v in nomi):
                 return self.raffina(espressione, stato, vero)
+        if isinstance(test, ast.Name) and vero:
+            v = stato.nomi.get(test.id, frozenset())
+            pieni = v - {("None",), (), ("False",)}
+            if pieni and pieni != v:  # `if not p: return` dopo una funzione che da' None se non va bene
+                stato.nomi[test.id] = pieni
         if isinstance(test, ast.Compare):
             return self._raffina_confronto(test, stato, vero)
         self.val(test, stato)
@@ -418,9 +423,9 @@ class Cammino:
             if v is not None and ("None",) in v and len(v) > 1:
                 stato.nomi[e.id] = frozenset({("None",)}) if e_none else v - {("None",)}
             espressione = stato.condizioni.get(e.id, (None, ()))[0]
-            if isinstance(espressione, ast.Call) and libreria.da_confronto(self.nome_pieno(espressione.func, stato), espressione):
+            if isinstance(espressione, ast.Call) and self.lib.da_confronto(self.nome_pieno(espressione.func, stato), espressione):
                 return self.raffina(e, stato, not e_none)
-        elif isinstance(e, ast.Call) and libreria.da_confronto(self.nome_pieno(e.func, stato), e):
+        elif isinstance(e, ast.Call) and self.lib.da_confronto(self.nome_pieno(e.func, stato), e):
             return self._raffina_chiamata(e, stato, not e_none)
         return stato
 
@@ -456,7 +461,7 @@ class Cammino:
     def _stessa_radice(self, test: ast.Compare, stato: Stato) -> None:
         """`os.path.commonpath([base, p]) == base`: p, gia' risolto, sta dentro base."""
         for e, base in ((test.left, test.comparators[0]), (test.comparators[0], test.left)):
-            if not (isinstance(e, ast.Call) and self.nome_pieno(e.func, stato) in libreria.STESSA_RADICE and len(e.args) == 1):
+            if not (isinstance(e, ast.Call) and self.nome_pieno(e.func, stato) in self.lib.STESSA_RADICE and len(e.args) == 1):
                 continue
             parti = e.args[0].elts if isinstance(e.args[0], (ast.List, ast.Tuple)) else []
             uguali = [x for x in parti if ast.unparse(x) == ast.unparse(base)]
@@ -467,7 +472,7 @@ class Cammino:
     def dentro(self, e: ast.expr, base: ast.expr, dove: ast.AST, stato: Stato) -> None:
         """Il percorso, gia' risolto, e' stato controllato dentro la cartella `base` (che non arriva da fuori)."""
         prova = Prova("dentro", (self.perche(dove, M_("controllato che resti dentro la cartella {cartella}",
-                                                      cartella=ast.unparse(base)[:60])),))
+                                                      cartella=self.testo_di(base))),))
         v = self.val(e, stato)
         if len(v) != 1:
             return
@@ -478,6 +483,10 @@ class Cammino:
         if a[0].da is not None and prova not in stato.fatti.get(a[0].da, ()):
             stato.fatti[a[0].da] = (*stato.fatti.get(a[0].da, ()), prova)
 
+    def testo_di(self, e: ast.AST) -> str:
+        """Come l'espressione e' scritta nel codice (per le note)."""
+        return ast.unparse(e)[:60]
+
     def affidabile(self, v: Valore) -> bool:
         """Una cartella o un sito che chi sta fuori non sceglie."""
         return all(isinstance(a, tuple) and all(isinstance(p, str) or any(x.come in (*INERTI, "programma") for x in p.prove)
@@ -486,21 +495,22 @@ class Cammino:
     def prova_su(self, e: ast.expr, p: Prova, stato: Stato) -> None:
         """Il controllo superato dice `p` di questa espressione."""
         while isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and not e.args \
-                and e.func.attr in ("lower", "upper", "strip", "casefold") and p.come not in ("senza",):
+                and e.func.attr in self.lib.MAIUSCOLE_E_SPAZI and p.come not in ("senza",):
             e = e.func.value
-        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "str" and len(e.args) == 1:
+        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == self.lib.TESTO and len(e.args) == 1:
             e = e.args[0]
         if isinstance(e, ast.NamedExpr):
             e = e.target
         v = self.val(e, stato)
-        if isinstance(e, ast.Attribute) and libreria.parte_di_indirizzo(v) and p.come == "elenco":
+        if isinstance(e, ast.Attribute) and self.lib.parte_di_indirizzo(v) and p.come == "elenco":
             self._sito_controllato(v, p, stato)
             return
         if len(v) == 1:
             stato.prova(next(iter(v)), p)
         if isinstance(e, ast.Name) and e.id in stato.nomi:
             stato.nomi[e.id] = frozenset(_con_prova(a, p) for a in v)
-        elif isinstance(e, ast.Call) and len(liberi := [a for a in v if testo_scritto(a) is None]) == 1:
+        elif isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "get" \
+                and len(liberi := [a for a in v if testo_scritto(a) is None]) == 1:
             stato.prova(liberi[0], p)  # request.args.get("o", "nome"): il valore arrivato, se e' arrivato
 
     def _sito_controllato(self, v: Valore, p: Prova, stato: Stato) -> None:
@@ -514,17 +524,12 @@ class Cammino:
 
     def _raffina_chiamata(self, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
         nome = self.nome_pieno(e.func, stato)
-        if nome in ("bool",) and len(e.args) == 1:
+        if nome == self.lib.VERO_O_FALSO and len(e.args) == 1:
             return self.raffina(e.args[0], stato, vero)
         fn = self.tutto.funzione(nome) or self._metodo(e, stato)
         if fn is not None:
             return self._raffina_del_progetto(fn, e, stato, vero)
-        if vero:
-            libreria.controlla(self, e, nome or "", stato)
-        elif nome == "any" and len(e.args) == 1:
-            self._ogni_elemento(e.args[0], stato, False)
-        if vero and nome == "all" and len(e.args) == 1:
-            self._ogni_elemento(e.args[0], stato, True)
+        (self.lib.controlla if vero else self.lib.smentita)(self, e, nome or "", stato)
         return stato
 
     def _raffina_del_progetto(self, fn: Function, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
@@ -546,13 +551,13 @@ class Cammino:
             stato.fatti[k] = (*stato.fatti.get(k, ()), *(p for p in prove if p not in stato.fatti.get(k, ())))
         return stato
 
-    def _ogni_elemento(self, g: ast.expr, stato: Stato, vero: bool) -> None:
+    def ogni_elemento(self, g: ast.expr, stato: Stato, vero: bool) -> None:
         """`all(c in AMMESSI for c in x)`, `not any(c not in AMMESSI for c in x)`: cosa si prova di ogni elemento."""
         if not isinstance(g, (ast.GeneratorExp, ast.ListComp)) or len(g.generators) != 1 or g.generators[0].ifs \
                 or not isinstance(g.generators[0].target, ast.Name):
             return
         giro = g.generators[0]
-        simboli = libreria.caratteri_ammessi(self, g.elt, giro.target.id, stato, vero)
+        simboli = self.lib.caratteri_ammessi(self, g.elt, giro.target.id, stato, vero)
         if simboli is not None:
             speciali = "".join(sorted({c for c in simboli if not c.isalnum()}))
             m = self.perche(g, M_("controllato lettera per lettera: passano solo lettere, cifre e «{simboli}»", simboli=speciali)
@@ -603,16 +608,16 @@ class Cammino:
         pieno = self.nome_pieno(e, stato)
         if self.tutto.funzione(pieno) is not None:
             return frozenset({Oggetto("funzione", pieno)})
-        return libreria.oggetto(self, pieno or "", e) or self.tutto.valore_di_modulo(self.modulo, e.id)
+        return self.lib.oggetto(self, pieno or "", e) or self.tutto.valore_di_modulo(self.modulo, e.id)
 
     def _e_attributo(self, e: ast.Attribute, stato: Stato) -> Valore:
         pieno = self.nome_pieno(e, stato)
         if pieno is not None:
-            noto = libreria.oggetto(self, pieno, e) or self.tutto.valore_pieno(pieno)
+            noto = self.lib.oggetto(self, pieno, e) or self.tutto.valore_pieno(pieno)
             if noto is not None:
                 return noto
         base = self.val(e.value, stato)
-        return libreria.attributo(self, e, base, stato)
+        return self.lib.attributo(self, e, base, stato)
 
     def _e_unito(self, e: ast.JoinedStr, stato: Stato) -> Valore:
         return concatena(*(self.val(x, stato) for x in e.values)) if e.values else scritto("")
@@ -623,21 +628,21 @@ class Cammino:
             return conserva(v, ()) if all(isinstance(a, tuple) for a in v) else self.nuovo()
         formato = "".join(str(x.value) for x in e.format_spec.values if isinstance(x, ast.Constant)) \
             if isinstance(e.format_spec, ast.JoinedStr) else ""
-        return libreria.con_formato(self, v, formato, e)
+        return self.lib.con_formato(self, v, formato, e)
 
     def _e_operazione(self, e: ast.BinOp, stato: Stato) -> Valore:
         if isinstance(e.op, ast.Mod) and testi(self.val(e.left, stato)) is not None:
-            return libreria.percento(self, e, stato)
+            return self.lib.percento(self, e, stato)
         a, b = self.val(e.left, stato), self.val(e.right, stato)
         if isinstance(e.op, ast.Add):
             if all(isinstance(x, Elenco) for x in (*a, *b)):
                 return frozenset({Elenco(unione([x.elementi for x in (*a, *b)]))})
             return concatena(a, b)
-        if isinstance(e.op, ast.Div) and not all(libreria.numerico(x) for x in (*a, *b)):
+        if isinstance(e.op, ast.Div) and not all(self.lib.numerico(x) for x in (*a, *b)):
             return concatena(a, scritto(GIUNTO), b)
         if isinstance(e.op, ast.Mult) and (testi(a) is not None or testi(b) is not None or _liste_scritte(a)):
             return a if _liste_scritte(a) else provato("scritto") if testi(a) is not None else self.nuovo()
-        if all(libreria.numerico(x) for x in (*a, *b)):
+        if all(self.lib.numerico(x) for x in (*a, *b)):
             return provato("numero", *(m for x in (*a, *b) for p in x if isinstance(p, Dato) for q in p.prove[:1] for m in q.motivi))
         return self.nuovo()
 
@@ -663,7 +668,7 @@ class Cammino:
                 self.val(x, stato)
         if isinstance(e, ast.UnaryOp) and not isinstance(e.op, ast.Not):
             v = self.val(e.operand, stato)
-            return v if all(libreria.numerico(a) for a in v) else self.nuovo()
+            return v if all(self.lib.numerico(a) for a in v) else self.nuovo()
         return scritto("True")
 
     def _e_assegnata(self, e: ast.NamedExpr, stato: Stato) -> Valore:
@@ -678,7 +683,7 @@ class Cammino:
                 if x is not None:
                     self.val(x, stato)
             return conserva(base, ("caratteri", "nome", "html")) if all(isinstance(a, tuple) for a in base) else base
-        return libreria.elemento(self, e, base, self.val(e.slice, stato), stato)
+        return self.lib.elemento(self, e, base, self.val(e.slice, stato), stato)
 
     def _e_lista(self, e, stato: Stato) -> Valore:
         valori = []
@@ -747,7 +752,7 @@ class Cammino:
                     if a.dati in self.cattura:  # la funzione avvolta da un decoratore: qui viene chiamata davvero
                         self.cattura[str(a.dati)].append((e, {}, stato.copia()))
                     fn = self.tutto.funzione(str(a.dati))
-        v = self._del_progetto(fn, e, stato) if fn is not None else libreria.chiama(self, e, nome or "", stato)
+        v = self._del_progetto(fn, e, stato) if fn is not None else self.lib.chiama(self, e, nome or "", stato)
         for x in (*e.args, *(k.value for k in e.keywords), *([e.func.value] if isinstance(e.func, ast.Attribute) else [])):
             self._lascia(x, stato)
         return v

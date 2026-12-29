@@ -426,6 +426,52 @@ NON_BASTA = {
                     prima = c
             return str(db.execute('select * from t order by ' + prima).fetchall())  # QUI
         """),
+    "controllata la prima parte, usata la seconda": ("sql", """
+        @app.get('/x')
+        def x():
+            parti = request.args['o'].split('=')
+            if parti[0] not in ('nome', 'data'):
+                abort(400)
+            return str(db.execute('select * from t order by ' + parti[1]).fetchall())  # QUI
+        """),
+    "chiavi controllate, valori no": ("sql", """
+        @app.get('/x')
+        def x():
+            scelte = {}
+            for voce in request.args.getlist('v'):
+                parti = voce.split('=')
+                if parti[0] in ('tabella', 'ordine'):
+                    scelte[parti[0]] = parti[1]
+            scelte.setdefault('tabella', 't')
+            return str(db.execute('select * from ' + scelte['tabella']).fetchall())  # QUI
+        """),
+    "controllato cio' che la funzione restituisce, usato l'originale": ("sql", """
+        def ripulisci(n):
+            return n if n.isalnum() else 'nome'
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if ripulisci(o) not in ('nome', 'data'):
+                abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "costante di classe che una sottoclasse cambia": ("sql", """
+        class Vista:
+            tabella = 'clienti'
+            def leggi(self):
+                return db.execute('select * from ' + self.tabella).fetchall()  # QUI
+        class Altra(Vista):
+            tabella = os.environ['TABELLA']
+        """),
+    "campi messi con setattr": ("sql", """
+        class Vista:
+            tabella = 'clienti'
+            def __init__(self, **altro):
+                for k, v in altro.items():
+                    setattr(self, k, v)
+            def leggi(self):
+                return db.execute('select * from ' + self.tabella).fetchall()  # QUI
+        """),
     "lettera per lettera, ma con any": ("sql", """
         @app.get('/x')
         def x():

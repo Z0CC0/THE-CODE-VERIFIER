@@ -152,8 +152,29 @@ def _senza_doppioni(v: Valore) -> Valore:
     if not ripetuti:
         return v
     resto = {a for a in v if not (isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].chi in ripetuti)}
-    uniti = {(replace(d[0], prove=tuple(p for p in d[0].prove if all(p in x.prove for x in d[1:]))),) for d in ripetuti.values()}
+    uniti = {(replace(d[0], prove=prove_comuni([x.prove for x in d])),) for d in ripetuti.values()}
     return frozenset(resto | uniti)
+
+
+def prove_comuni(tutte: list[tuple[Prova, ...]]) -> tuple[Prova, ...]:
+    """Cio' che e' provato su tutte le strade. Lo stesso tipo di controllo fatto in punti diversi (due rami, due
+    `case`) vale come uno solo, con i motivi di tutti; per i caratteri, l'insieme piu' largo."""
+    uguali = tuple(p for p in tutte[0] if all(p in x for x in tutte[1:]))
+    out = list(uguali)
+    for p in tutte[0]:
+        if any(q.come == p.come for q in out):
+            continue
+        simili = [next((q for q in x if q.come == p.come and q.interne == p.interne
+                        and (q.simboli == p.simboli or p.come == "caratteri")), None) for x in tutte]
+        if all(q is not None for q in simili):
+            motivi = tuple(dict.fromkeys(m for q in simili if q for m in q.motivi))[:4]
+            simboli = "".join(sorted({c for q in simili if q for c in q.simboli})) if p.come == "caratteri" else p.simboli
+            out.append(Prova(p.come, motivi, simboli, p.interne))
+    if not any(p.come in INERTI for p in out):  # un numero di qua, un elenco di la'
+        fermi = [next((q for q in x if q.come in INERTI), None) for x in tutte]
+        if all(q is not None for q in fermi):
+            out.append(Prova("elenco", tuple(dict.fromkeys(m for q in fermi if q for m in q.motivi))[:4]))
+    return tuple(out)
 
 
 def raccogli(v: Valore) -> Valore:
@@ -277,7 +298,7 @@ def unisci_stati(stati: list[Stato | None]) -> Stato | None:
         return None
     if len(vivi) == 1:
         return vivi[0].copia()
-    comuni = {k: tuple(p for p in v if all(p in s.fatti.get(k, ()) for s in vivi)) for k, v in vivi[0].fatti.items()}
+    comuni = {k: prove_comuni([s.fatti.get(k, ()) for s in vivi]) for k in vivi[0].fatti}
     comuni = {k: v for k, v in comuni.items() if v}
     nomi: dict[str, Valore] = {}
     visti = [{n: s.visto(v) for n, v in s.nomi.items()} if s.fatti != comuni else s.nomi for s in vivi]

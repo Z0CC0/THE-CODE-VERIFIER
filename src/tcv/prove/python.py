@@ -70,6 +70,9 @@ class Tutte(dict):
 
 
 class ProvePython:
+    Cammino = Cammino
+    lib = libreria
+
     def __init__(self, sorgenti: dict[str, str], scelti: Iterable[str] | None = None):
         self.sorgenti = sorgenti
         self.an = Analysis(sorgenti if scelti is None else da_leggere(sorgenti, scelti))
@@ -133,7 +136,7 @@ class ProvePython:
         if nome not in self._percorse:
             self._percorse[nome] = False
             if radice is None:
-                c = Cammino(self, modulo, None, registra=True)
+                c = self.Cammino(self, modulo, None, registra=True)
                 c.blocco(modulo.tree.body, Stato())
             elif radice.qual not in self._ripetute:
                 self.cammina(radice, Stato(), registra=True)
@@ -145,7 +148,7 @@ class ProvePython:
     def cammina(self, fn: Function, fuori: Stato, *, registra: bool = False, cattura: dict | None = None,
                 livello: int = 0) -> Cammino:
         """Percorre una funzione come parte davvero: chiamata dalla rotta, da altre funzioni o da nessuno che si veda."""
-        c = Cammino(self, fn.module, fn, registra=registra, cattura=cattura, livello=livello)
+        c = self.Cammino(self, fn.module, fn, registra=registra, cattura=cattura, livello=livello)
         if fn.qual in self._in_corso:
             raise TroppoLungo
         self._in_corso.append(fn.qual)
@@ -241,7 +244,7 @@ class ProvePython:
         e = self._assegnato(mod.tree.body, nome) if self.legami_di(mod.tree).get(nome) == 1 else None
         if e is None or self._cambiato(nome):
             return IGNOTO
-        v = Cammino(self, mod, None, registra=False).val(e, Stato())
+        v = self.Cammino(self, mod, None, registra=False).val(e, Stato())
         v = frozenset(a if not isinstance(a, tuple) else tuple(p if isinstance(p, str) else Dato(None, p.prove) for p in a) for a in v)
         self._valori[chiave] = v
         return v
@@ -299,7 +302,7 @@ class ProvePython:
         e = self._assegnato(c.node.body, nome) if self.legami_di(c.node).get(nome) == 1 else None
         if e is None or self._cambiato(nome):
             return None
-        return Cammino(self, c.module, None, registra=False).val(e, Stato())
+        return self.Cammino(self, c.module, None, registra=False).val(e, Stato())
 
     def espressione_di(self, c: Cammino, e: ast.expr) -> ast.expr | None:
         """L'espressione assegnata a un nome che non cambia (un modello compilato, uno schema)."""
@@ -334,7 +337,7 @@ class ProvePython:
         return self._chiamate[chiave]
 
     def _segui(self, da: Cammino, fn: Function, legati: dict[str, Valore], stato: Stato) -> Cammino:
-        c = Cammino(self, fn.module, fn, registra=False, livello=da.livello + 1, cattura=da.cattura)
+        c = self.Cammino(self, fn.module, fn, registra=False, livello=da.livello + 1, cattura=da.cattura)
         inizio = self.definite_di(da, fn)
         inizio.fatti = dict(stato.fatti)
         inizio.nomi.update(legati)
@@ -368,7 +371,7 @@ class ProvePython:
             legati[str(k.arg)] = da.val(k.value, stato)
         for nome, predefinito in _predefiniti(fn.node).items():
             if nome not in legati:
-                legati[nome] = Cammino(self, fn.module, None, registra=False).val(predefinito, Stato())
+                legati[nome] = self.Cammino(self, fn.module, None, registra=False).val(predefinito, Stato())
         for x in (a.vararg, a.kwarg):
             if x is not None:
                 legati[x.arg] = IGNOTO
@@ -417,7 +420,7 @@ class ProvePython:
             elif fastapi:
                 stato.nomi[x.arg] = self._parametro_fastapi(c, x, predefiniti.get(x.arg), stato)
             else:
-                stato.nomi[x.arg] = libreria.della_richiesta("view_args", x.arg)
+                stato.nomi[x.arg] = self.lib.della_richiesta("view_args", x.arg)
 
     def _parametro_fastapi(self, c: Cammino, x: ast.arg, predefinito: ast.expr | None, stato: Stato) -> Valore:
         dipende = _dipendenza(x, predefinito)
@@ -491,7 +494,7 @@ class ProvePython:
         if ultimo in ("conint", "confloat", "condecimal", "condate"):
             return (Prova("numero", (Motivo(M_("{nome} deve essere un numero", nome=nome), mod.path, e.lineno),)),)
         modello = next((k.value for k in e.keywords if k.arg in ("pattern", "regex")), None)
-        scritti = testi(Cammino(self, mod, None, registra=False).val(modello, Stato())) if modello is not None else None
+        scritti = testi(self.Cammino(self, mod, None, registra=False).val(modello, Stato())) if modello is not None else None
         if not scritti or len(scritti) != 1:
             return ()
         m = Motivo(M_("{nome} deve rispettare il modello {modello}", nome=nome, modello=scritti[0][:60]), mod.path, e.lineno)
@@ -524,7 +527,7 @@ class ProvePython:
             fn = self.an.functions.get(qual)
             if fn is None or len(fn.params) < 2 or _prima_del_tipo(fn.node):
                 continue
-            dentro = Cammino(self, fn.module, fn, registra=False, livello=2)
+            dentro = self.Cammino(self, fn.module, fn, registra=False, livello=2)
             inizio = Stato({fn.params[1]: v or dato(("campo", c.qual, nome))})
             dentro.blocco(fn.node.body, inizio)
             if dentro.ritorni:
@@ -579,7 +582,7 @@ class ProvePython:
             if not isinstance(r, ast.Call) or not r.args:
                 continue
             quale = (_dotted(r.func) or "").split(".")[-1]
-            v = Cammino(self, c.module, None, registra=False).val(r.args[0], Stato())
+            v = self.Cammino(self, c.module, None, registra=False).val(r.args[0], Stato())
             if quale == "OneOf" and all(isinstance(a, Elenco) and testi(a.elementi) is not None for a in v):
                 return provato("elenco", m)
             if quale == "Regexp" and len(r.args) == 1 and (t := testi(v)) and len(t) == 1 and (p := prova_da_modello(t[0], True, False, m)):
@@ -589,7 +592,7 @@ class ProvePython:
     # ------------------------------------------------------------- classi
     def costruisci(self, c: Cammino, cls: str, e: ast.Call, args: list[Valore], kw: dict, stato: Stato) -> Valore:
         if self.an._is_enum(cls):
-            return libreria._da_enum(c, e, Oggetto("classe-elenco", cls))
+            return self.lib._da_enum(c, e, Oggetto("classe-elenco", cls))
         campi = self.campi_del_modello(cls)
         if campi is not None:
             return frozenset({Oggetto("campi", campi)})
@@ -610,22 +613,31 @@ class ProvePython:
     def _attributo_di(self, cls: str, nome: str) -> Valore:
         scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))")
         volte = sum(len(scrive.findall(r)) for r in self._righe_con(nome))
+        if any("setattr(" in r or "__dict__" in r for c in self._stirpe(cls) for r in self._sorgente_di(c)):
+            return IGNOTO
+        figlie = [x for x in self.an.classes.values() if x.node is not None and x.qual != cls
+                  and self.legami_di(x.node).get(nome) and cls in (s.qual for s in self._stirpe(x.qual))]
         for c in self._stirpe(cls):
             if volte == 0 and (v := self._costante_di_classe(c.qual, nome)) is not None:
-                return v
+                return unione([v, *(self._costante_di_classe(x.qual, nome) or IGNOTO for x in figlie)])
         init = self.an.method(cls, "__init__")
         if volte != 1 or init is None:
             return IGNOTO
         for s in init.node.body:
             dove = s.targets[0] if isinstance(s, ast.Assign) else s.target if isinstance(s, ast.AnnAssign) else None
             if isinstance(dove, ast.Attribute) and dove.attr == nome and init.params and _dotted(dove.value) == init.params[0]:
-                dentro = Cammino(self, init.module, init, registra=False, livello=1)
+                dentro = self.Cammino(self, init.module, init, registra=False, livello=1)
                 valori, fatti = self._dai_chiamanti(dentro, init)
                 stato = Stato({n: valori.get(n, IGNOTO) for n in init.params}, dict(fatti))
                 stato.nomi[init.params[0]] = frozenset({Oggetto("istanza", cls)})
                 fine = dentro.blocco(init.node.body[:init.node.body.index(s)], stato)
                 return fine.visto(dentro.val(s.value, fine)) if fine is not None and s.value is not None else IGNOTO
         return IGNOTO
+
+    def _sorgente_di(self, c: Class) -> list[str]:
+        if c.node is None:
+            return []
+        return self.sorgenti.get(c.module.path, "").splitlines()[_inizio(c.node) - 1:c.node.end_lineno]
 
     # ------------------------------------------------------------- chi chiama la funzione
     def _dai_chiamanti(self, c: Cammino, fn: Function) -> tuple[dict[str, Valore], dict]:
@@ -655,7 +667,7 @@ class ProvePython:
             self._catena += 1
             try:
                 if radice is None:
-                    Cammino(self, mod, None, registra=False, cattura=cattura, livello=1).blocco(mod.tree.body, Stato())
+                    self.Cammino(self, mod, None, registra=False, cattura=cattura, livello=1).blocco(mod.tree.body, Stato())
                 else:
                     self.cammina(radice, Stato(), cattura=cattura, livello=1)
             except TroppoLungo:
@@ -717,7 +729,7 @@ class ProvePython:
         prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
         cattura = {fn.qual: prese}
         avvolta = frozenset({Oggetto("funzione", fn.qual)})
-        da = Cammino(self, fn.module, None, registra=False, cattura=cattura, livello=c.livello + 1)
+        da = self.Cammino(self, fn.module, None, registra=False, cattura=cattura, livello=c.livello + 1)
         if isinstance(d, ast.Call):
             fuori = self.chiama(da, deco, d, Stato())
             deco = self._restituita(fuori)
@@ -726,16 +738,16 @@ class ProvePython:
             stato = self.definite_di(fuori, deco)
         else:
             fuori, stato = da, Stato()
-        interno = Cammino(self, deco.module, deco, registra=False, cattura=cattura, livello=c.livello + 2)
+        interno = self.Cammino(self, deco.module, deco, registra=False, cattura=cattura, livello=c.livello + 2)
         stato.nomi[deco.params[0]] = avvolta
         interno.finita = interno.blocco(deco.node.body, stato)
         dentro = self._restituita(interno)
         if dentro is None:
             return {}
         inizio = self.definite_di(interno, dentro)
-        ultimo = Cammino(self, dentro.module, dentro, registra=False, cattura=cattura, livello=c.livello + 3)
+        ultimo = self.Cammino(self, dentro.module, dentro, registra=False, cattura=cattura, livello=c.livello + 3)
         a = dentro.node.args
-        inizio.nomi.update({x.arg: libreria.della_richiesta("view_args", x.arg) for x in (*a.posonlyargs, *a.args, *a.kwonlyargs)})
+        inizio.nomi.update({x.arg: self.lib.della_richiesta("view_args", x.arg) for x in (*a.posonlyargs, *a.args, *a.kwonlyargs)})
         if a.vararg:
             inizio.nomi[a.vararg.arg] = IGNOTO
         if a.kwarg:

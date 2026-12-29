@@ -1,19 +1,22 @@
 // THE CODE VERIFIER, strumento flow-js: legge file JavaScript e TypeScript con @babel/parser e scrive per
 // ognuno un albero semplificato (una riga JSON per file). Il codice letto non viene mai eseguito.
 //
-// Uso: node flow-js.mjs <cartella con node_modules/@babel/parser> <elenco.json> <uscita.jsonl>
+// Uso: node flow-js.mjs <cartella con node_modules/@babel/parser> <elenco.json> <uscita.jsonl> [intero]
 // elenco.json: [[percorso relativo, percorso assoluto], ...]
 //
 // Funzioni: [nome, flag (1 async, 2 freccia, 4 generatore, 8 gestore IPC), genitore, classe, tipo, statico,
 // parametri, corpo, riga]. Classi: [nome, base, membri, funzione che la contiene, riga].
 // Ogni nodo e' una lista [tipo, riga, ...]. Funzioni e classi stanno in due tabelle a parte ("f" e "c") e
 // nell'albero compaiono come ["fn", riga, id] e ["class", riga, id]: chi analizza non deve cercarle.
+//
+// Con «intero» (lo usano le prove, src/tcv/prove) scrive invece l'albero di @babel/parser com'e', senza i tipi: ogni
+// nodo e' [tipo, riga, colonna, riga finale, colonna finale, {campi}], colonne da 0.
 
 import { createRequire } from "node:module";
 import { closeSync, openSync, readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
-const [, , cartella, elenco, uscita] = process.argv;
+const [, , cartella, elenco, uscita, modo] = process.argv;
 const { parse } = createRequire(join(cartella, "package.json"))("@babel/parser");
 
 const MAX_TESTO = 2000;
@@ -337,6 +340,23 @@ function s(n) {
   }
 }
 
+const SALTATI = new Set(["type", "start", "end", "loc", "range", "extra", "leadingComments", "trailingComments",
+  "innerComments", "comments", "tokens", "errors", "typeAnnotation", "returnType", "typeParameters", "typeArguments",
+  "superTypeParameters", "implements", "decorators", "interpreter", "definite", "predicate", "accessibility"]);
+
+function intero(n) {
+  if (Array.isArray(n)) return n.map(intero);
+  if (n === null || typeof n !== "object") return typeof n === "bigint" ? String(n) : n;
+  if (typeof n.type !== "string") return n.cooked !== undefined ? n.cooked : null; // il testo di un TemplateElement
+  const campi = {};
+  for (const [k, v] of Object.entries(n)) {
+    if (SALTATI.has(k) || v === undefined || v === null || v === false) continue;
+    campi[k] = intero(v);
+  }
+  const { start, end } = n.loc;
+  return [n.type, start.line, start.column, end.line, end.column, campi];
+}
+
 function opzioni(percorso, tipo) {
   const p = percorso.toLowerCase();
   const ts = /\.(ts|mts|cts)$/.test(p);
@@ -364,7 +384,8 @@ for (const [rel, assoluto] of JSON.parse(readFileSync(elenco, "utf8"))) {
     } catch (e) {
       albero = parse(testo, opzioni(rel, "script"));
     }
-    out = { p: rel, b: albero.program.body.map(s).filter(Boolean), f: funzioni, c: classi };
+    out = modo === "intero" ? { p: rel, a: intero(albero.program.body) }
+      : { p: rel, b: albero.program.body.map(s).filter(Boolean), f: funzioni, c: classi };
   } catch (e) {
     out = { p: rel, e: String((e && e.message) || e).slice(0, 200) };
   }

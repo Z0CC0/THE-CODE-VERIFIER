@@ -14,12 +14,15 @@ from tcv.lingua import M_, Testo
 from tcv.prove.dominio import (GIUNTO, IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, concatena, conserva, dato,
                                elementi_di, inerte, normale, prova_da_modello, provato, raccogli, scritto, testi,
                                testo_scritto, unione)
-from tcv.tools.flow import _dotted, _left_by_sub
+from tcv.tools.flow import EXITS, NON_TORNANO, _dotted, _left_by_sub
 
 if TYPE_CHECKING:
     from tcv.prove.cammino import Cammino
 
 RICHIESTA = "richiesta"
+MAIUSCOLE_E_SPAZI = ("lower", "upper", "strip", "casefold")  # cambiano la forma, non cio' che il testo puo' fare
+TESTO, VERO_O_FALSO = "str", "bool"
+FERMANO = {*EXITS, *NON_TORNANO, "pytest.skip", "pytest.fail"}
 _BASE_RICHIESTA = {"flask.request", "quart.request", "bottle.request", "django.request"}
 _PARTI = {"args", "form", "values", "json", "cookies", "headers", "view_args", "GET", "POST", "COOKIES", "query",
           "query_params", "path_params", "match_info", "query_string", "data", "files", "body", "url", "path"}
@@ -515,7 +518,7 @@ def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[V
         return provato("scritto")
     if m in ("split", "rsplit", "splitlines", "partition", "rpartition"):
         return frozenset({Elenco(conserva(base, ("caratteri", "nome")) if all(isinstance(a, tuple) and len(a) == 1 for a in base)
-                                 and all(isinstance(p, Dato) and p.prove for a in base for p in a) else c.nuovo())}) \
+                                 and all(isinstance(p, Dato) and p.prove for a in base for p in a) else IGNOTO)}) \
             if testi(base) is None else frozenset({Elenco(provato("scritto"))})
     if m in ("zfill", "ljust", "rjust", "center") and all(testi(x) is not None for x in args):
         return base
@@ -643,9 +646,22 @@ _NOMI_CONTROLLI: dict[str, tuple[str, Testo]] = {
 }
 
 
+def dopo(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> Stato | None:
+    """Lo stato dopo una chiamata fatta per conto suo; None se da li' non si torna (abort, sys.exit)."""
+    return None if nome in FERMANO else stato
+
+
+def smentita(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
+    """Il controllo ha detto di no: cosa si sa adesso."""
+    if nome == "any" and len(e.args) == 1:
+        c.ogni_elemento(e.args[0], stato, False)
+
+
 def controlla(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
     """Il controllo ha detto di si': cosa si sa adesso."""
-    if da_confronto(nome, e):
+    if nome == "all" and len(e.args) == 1:
+        c.ogni_elemento(e.args[0], stato, True)
+    elif da_confronto(nome, e):
         _espressione_regolare(c, e, nome, stato)
     elif nome == "isinstance" and len(e.args) == 2:
         tipi = e.args[1].elts if isinstance(e.args[1], ast.Tuple) else [e.args[1]]

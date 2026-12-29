@@ -185,8 +185,7 @@ def _parla_di(n: ast.expr, tipo: str) -> bool:
 # ------------------------------------------------------------------ le operazioni di una funzione
 def _operazioni(p: ProvePython, mod: Module, radice: ast.AST, tipo: str) -> list[Operazione]:
     out = []
-    from tcv.prove.cammino import Cammino
-    c = Cammino(p, mod, None, registra=False)
+    c = p.Cammino(p, mod, None, registra=False)
     for n in ast.walk(radice):
         if isinstance(n, ast.Call):
             nome = c.nome_pieno(n.func, Stato()) or ""

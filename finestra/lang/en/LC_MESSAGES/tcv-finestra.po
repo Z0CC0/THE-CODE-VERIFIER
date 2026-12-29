@@ -616,6 +616,12 @@ msgstr "writing it…"
 msgid "mai controllato"
 msgstr "never checked"
 
+msgid "sicurezza non valutabile"
+msgstr "security cannot be rated"
+
+msgid "non valutabile"
+msgstr "cannot be rated"
+
 msgid "nessun progetto scelto"
 msgstr "no project selected"
 
@@ -639,6 +645,12 @@ msgstr "code score {}/100"
 
 msgid "voto sicurezza {}/100"
 msgstr "security score {}/100"
+
+msgid "voto sicurezza {}/100 (parziale)"
+msgstr "security score {}/100 (partial)"
+
+msgid "parziale"
+msgstr "partial"
 
 msgid "{} di {}"
 msgstr "{} of {}"

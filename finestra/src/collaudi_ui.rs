@@ -337,6 +337,31 @@ fn la_tabella_lunga_dei_progetti_scorre_e_la_barra_lo_dice() {
 }
 
 #[test]
+fn il_voto_non_valutabile_o_parziale_si_legge_dappertutto() {
+    // la barra laterale e la tabella della vista esperta: le stesse parole, per chi guarda e per il Narratore
+    let (ui, _) = finestra("controlla");
+    let st = ui.global::<Stato>();
+    st.set_esperta(true);
+    let base = Progetto { id: "abc".into(), nome: "alfa".into(), difetti: 90, ..Default::default() };
+    for (p, voto, nella_tabella) in [
+        (Progetto { sicurezza: -1, non_valutabile: true, ..base.clone() }, "sicurezza non valutabile", "non valutabile"),
+        (Progetto { sicurezza: 100, parziale: true, ..base.clone() }, "voto sicurezza 100/100 (parziale)", "parziale"),
+        (Progetto { sicurezza: 100, ..base.clone() }, "voto sicurezza 100/100", "100/100"),
+        (Progetto { sicurezza: -1, difetti: -1, ..base.clone() }, "mai controllato", "—"),
+    ] {
+        let codice = if p.difetti >= 0 { ", voto codice 90/100" } else { "" };
+        st.set_progetti(ModelRc::from(Rc::new(VecModel::from(vec![p]))));
+        avanti(&ui);
+        let barra_laterale = ElementHandle::find_by_accessible_label(&ui, "Progetto alfa").next().expect("la scheda del progetto");
+        assert_eq!(barra_laterale.accessible_value().unwrap().as_str(), format!("{voto}{codice}"));
+        let riga = ElementHandle::find_by_accessible_label(&ui, "alfa")
+            .find(|e| e.accessible_role() == Some(AccessibleRole::ListItem)).expect("la riga della tabella");
+        assert!(riga.accessible_description().unwrap().starts_with(&format!("{voto}{codice}, gravi")), "{:?}", riga.accessible_description());
+        assert!(ElementHandle::find_by_accessible_label(&ui, nella_tabella).next().is_some(), "«{nella_tabella}» nella tabella");
+    }
+}
+
+#[test]
 fn al_200_per_cento_scorre_di_lato_solo_la_tabella() {
     // punto 28: uno schermo 1080p al 200% e' largo 960 punti; la tabella dei progetti non ci sta e scorre di lato
     // da sola, il resto della vista resta largo quanto il pannello (niente barra orizzontale del corpo)

@@ -276,7 +276,8 @@ export component VistaControlla inherits Rectangle {
                             spacing: 6px;
                             Text {
                                 text: StatoControlla.frase;
-                                color: StatoControlla.stato == "fix" ? Tema.rosso-errore : StatoControlla.stato == "ok" ? Tema.verde : StatoControlla.stato == "unreadable" ? Tema.giallo : Tema.bianco;
+                                color: StatoControlla.stato == "fix" ? Tema.rosso-errore : StatoControlla.stato == "ok" ? Tema.verde
+                                    : StatoControlla.stato == "look" || StatoControlla.stato == "unreadable" ? Tema.giallo : Tema.bianco;
                                 font-size: 24px * Tema.scala;
                                 font-weight: 800;
                                 wrap: word-wrap;
@@ -509,7 +510,7 @@ export component VistaControlla inherits Rectangle {
                             indice: i;
                             scelta: i == Stato.scelto;
                             nome: p.nome;
-                            descrizione: (p.sicurezza < 0 ? @tr("mai controllato") : @tr("voto sicurezza {}/100", p.sicurezza))
+                            descrizione: Stato.voto-sicurezza(p)
                                 + (p.difetti < 0 ? "" : ", " + @tr("voto codice {}/100", p.difetti))
                                 + ", " + @tr("gravi {}", p.gravi) + ", " + @tr("problemi {}", p.attivi) + ", " + p.verificato;
                             background: self.sopra ? Tema.velo-04 : self.scelta ? Tema.velo-07 : transparent;
@@ -527,11 +528,17 @@ export component VistaControlla inherits Rectangle {
                                     Text { text: p.nome; color: Tema.testo; font-size: 13.5px * Tema.scala; font-weight: 700; overflow: elide; }
                                     Text { text: p.copertura != "" && p.copertura != "-" ? p.sorgente + " · " + p.copertura : p.sorgente; color: Tema.testo-spento; font-size: 11px * Tema.scala; overflow: elide; }
                                 }
-                                HorizontalLayout {
+                                VerticalLayout {
                                     width: 112px;
-                                    spacing: 6px;
-                                    Numero { text: p.sicurezza < 0 ? "—" : "\{p.sicurezza}/100"; color: Tema.punteggio(p.sicurezza); font-size: 15px * Tema.scala; }
-                                    if p.cambio != "": Numero { text: p.cambio; font-size: 11px * Tema.scala; color: p.peggiora ? Tema.rosso-errore : Tema.verde; }
+                                    alignment: center;
+                                    if !p.non-valutabile: HorizontalLayout {
+                                        spacing: 6px;
+                                        Numero { text: p.sicurezza < 0 ? "—" : "\{p.sicurezza}/100"; color: Tema.punteggio(p.sicurezza); font-size: (p.parziale ? 13.5px : 15px) * Tema.scala; }
+                                        if p.cambio != "": Numero { text: p.cambio; font-size: 11px * Tema.scala; color: p.peggiora ? Tema.rosso-errore : Tema.verde; horizontal-stretch: 1; }
+                                    }
+                                    // quanto vale il voto, grande e dello stesso colore del numero
+                                    if p.parziale && !p.non-valutabile: Numero { text: @tr("parziale"); color: Tema.punteggio(p.sicurezza); font-size: 13.5px * Tema.scala; }
+                                    if p.non-valutabile: Numero { text: @tr("non valutabile"); color: Tema.punteggio(-1); wrap: word-wrap; }
                                 }
                                 Numero { width: 86px; text: p.difetti < 0 ? "—" : "\{p.difetti}/100"; color: Tema.punteggio(p.difetti); }
                                 Numero { width: 52px; text: p.gravi; color: p.gravi != "0" && p.gravi != "—" ? Tema.rosso-errore : Tema.testo-fioco; }

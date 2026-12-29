@@ -167,7 +167,7 @@ export component Laterale inherits Rectangle {
             border-radius: Tema.raggio-m;
             accessible-role: button;
             accessible-label: @tr("Progetto {}", Stato.progetti[Stato.scelto].nome);
-            accessible-value: voto.text + (Stato.progetti[Stato.scelto].sicurezza >= 0 && !Stato.progetti[Stato.scelto].illeggibile
+            accessible-value: voto.text + (Stato.progetti[Stato.scelto].difetti >= 0 && !Stato.progetti[Stato.scelto].illeggibile
                 ? ", " + @tr("voto codice {}/100", Stato.progetti[Stato.scelto].difetti) : "");
             accessible-description: @tr("Un altro progetto: sceglilo in Controlla");
             accessible-action-default => { Stato.vai("controlla"); }
@@ -176,17 +176,15 @@ export component Laterale inherits Rectangle {
                 spacing: 6px;
                 Text { text: @tr("PROGETTO"); color: Tema.rosso; font-size: 11px * Tema.scala; font-weight: 700; letter-spacing: 0.84px; accessible-role: none; }
                 Text { text: Stato.progetti[Stato.scelto].nome; color: Tema.bianco; font-size: 14px * Tema.scala; font-weight: 700; overflow: elide; accessible-role: none; }
-                // i due voti su 100, con le parole della scheda e della tabella
+                // i due voti su 100, con le parole della scheda e della tabella; a capo se «(parziale)» non ci sta
                 voto := Text {
-                    text: Stato.progetti[Stato.scelto].illeggibile ? @tr("report illeggibile")
-                        : Stato.progetti[Stato.scelto].sicurezza < 0 ? @tr("mai controllato")
-                        : @tr("voto sicurezza {}/100", Stato.progetti[Stato.scelto].sicurezza);
+                    text: Stato.voto-sicurezza(Stato.progetti[Stato.scelto]);
                     color: Stato.progetti[Stato.scelto].illeggibile ? Tema.giallo : Tema.punteggio(Stato.progetti[Stato.scelto].sicurezza);
                     font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 700;
-                    overflow: elide;
+                    wrap: word-wrap;
                     accessible-role: none;
                 }
-                if Stato.progetti[Stato.scelto].sicurezza >= 0 && !Stato.progetti[Stato.scelto].illeggibile: Text {
+                if Stato.progetti[Stato.scelto].difetti >= 0 && !Stato.progetti[Stato.scelto].illeggibile: Text {
                     text: @tr("voto codice {}/100", Stato.progetti[Stato.scelto].difetti);
                     color: Tema.punteggio(Stato.progetti[Stato.scelto].difetti);
                     font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 700;

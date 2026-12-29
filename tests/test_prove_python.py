@@ -1,0 +1,988 @@
+"""Le prove in Python (tcv.prove): quando un controllo rende davvero sicura un'operazione, e quando sembra soltanto.
+
+Prima i controlli che NON bastano: su questi un risultato non deve mai scendere. La riga dell'operazione e' quella con
+il commento «# QUI»."""
+
+import textwrap
+
+import pytest
+
+from tcv.prove.python import ProvePython
+
+FLASK = """
+import html, os, re, shlex, sqlite3, subprocess
+from pathlib import Path
+from urllib.parse import quote, urlparse
+import requests
+from flask import Flask, abort, redirect, request
+app = Flask(__name__)
+db = sqlite3.connect('x.db')
+BASE = '/srv/dati'
+"""
+
+
+def motivo(tipo: str, codice: str, **altri: str):
+    testo = FLASK + textwrap.dedent(codice)
+    righe = testo.splitlines()
+    riga = next(i for i, r in enumerate(righe, 1) if "# QUI" in r)
+    sorgenti = {"app.py": testo, **{k.replace("__", "/") + ".py": textwrap.dedent(v) for k, v in altri.items()}}
+    trovato = ProvePython(sorgenti).motivo("app.py", tipo, (riga, None, riga, None))
+    return None if trovato is None else str(trovato)
+
+
+NON_BASTA = {
+    "nessun controllo": ("sql", """
+        @app.get('/x')
+        def x():
+            return str(db.execute("select * from t where n='%s'" % request.args['n']).fetchall())  # QUI
+        """),
+    "prefisso senza separatore": ("path", """
+        @app.get('/x')
+        def x():
+            p = os.path.realpath(os.path.join(BASE, request.args['n']))
+            if not p.startswith(BASE):
+                abort(403)
+            return open(p).read()  # QUI
+        """),
+    "prefisso controllato sul percorso non risolto": ("path", """
+        @app.get('/x')
+        def x():
+            p = os.path.join(BASE, request.args['n'])
+            if not p.startswith(BASE + os.sep):
+                abort(403)
+            return open(p).read()  # QUI
+        """),
+    "commonprefix confronta le lettere, non le cartelle": ("path", """
+        @app.get('/x')
+        def x():
+            p = os.path.realpath(os.path.join(BASE, request.args['n']))
+            if os.path.commonprefix([BASE, p]) != BASE:
+                abort(403)
+            return open(p).read()  # QUI
+        """),
+    "../ tolto una volta sola": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n'].replace('../', '')
+            return open('dati/' + n).read()  # QUI
+        """),
+    "niente .. ma un percorso assoluto passa da join": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if '..' in n:
+                abort(400)
+            return open(os.path.join(BASE, n)).read()  # QUI
+        """),
+    "controllo dopo l'uso": ("path", """
+        @app.get('/x')
+        def x():
+            p = (Path(BASE) / request.args['n']).resolve()
+            testo = p.read_text()  # QUI
+            if not p.is_relative_to(BASE):
+                abort(403)
+            return testo
+        """),
+    "elenco controllato dopo l'uso": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            righe = db.execute('select * from t order by ' + o).fetchall()  # QUI
+            if o not in ('nome', 'data'):
+                abort(400)
+            return str(righe)
+        """),
+    "controllo in un ramo che non copre l'uso": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if request.args.get('ordinato'):
+                if o not in ('nome', 'data'):
+                    abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "il controllo scrive e basta": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in ('nome', 'data'):
+                print('valore strano')
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "variabile cambiata dopo il controllo": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in ('nome', 'data'):
+                abort(400)
+            o = request.args['verso']
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "int() su un altro pezzo": ("sql", """
+        @app.get('/x')
+        def x():
+            n = int(request.args['n'])
+            t = request.args['t']
+            return str(db.execute(f"select * from {t} where id={n}").fetchall())  # QUI
+        """),
+    "int() su un pezzo del comando, l'altro no": ("shell", """
+        @app.get('/x')
+        def x():
+            n = int(request.args['n'])
+            return subprocess.check_output('ping -c %d %s' % (n, request.args['h']), shell=True)  # QUI
+        """),
+    "int() che fallisce e lascia il testo": ("sql", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            try:
+                n = int(n)
+            except ValueError:
+                pass
+            return str(db.execute('select * from t where id=%s' % n).fetchall())  # QUI
+        """),
+    "html.escape in una query": ("sql", """
+        @app.get('/x')
+        def x():
+            n = html.escape(request.args['n'])
+            return str(db.execute("select * from t where n='%s'" % n).fetchall())  # QUI
+        """),
+    "basename in un comando": ("shell", """
+        @app.get('/x')
+        def x():
+            n = os.path.basename(request.args['n'])
+            return subprocess.check_output('cat dati/' + n, shell=True)  # QUI
+        """),
+    "basename non ferma .. per una cartella": ("path", """
+        import shutil
+        @app.get('/x')
+        def x():
+            shutil.rmtree(os.path.join(BASE, os.path.basename(request.args['n'])))  # QUI
+            return 'ok'
+        """),
+    "basename seguito da un altro pezzo": ("path", """
+        @app.get('/x')
+        def x():
+            return open(os.path.join(BASE, os.path.basename(request.args['n']), 'note.txt')).read()  # QUI
+        """),
+    "shlex.quote dentro altre virgolette": ("shell", """
+        @app.get('/x')
+        def x():
+            os.system(f"echo '{shlex.quote(request.args['n'])}'")  # QUI
+            return 'ok'
+        """),
+    "shlex.quote dopo bash -c": ("shell", """
+        @app.get('/x')
+        def x():
+            os.system('bash -c ' + shlex.quote(request.args['n']))  # QUI
+            return 'ok'
+        """),
+    "shlex.quote sul nome del programma": ("shell", """
+        @app.get('/x')
+        def x():
+            os.system(shlex.quote(request.args['n']) + ' --version')  # QUI
+            return 'ok'
+        """),
+    "html.escape dentro uno script": ("html", """
+        @app.get('/x')
+        def x():
+            return '<script>var n = ' + html.escape(request.args['n']) + ';</script>'  # QUI
+        """),
+    "html.escape in un attributo senza virgolette": ("html", """
+        @app.get('/x')
+        def x():
+            return '<img alt=' + html.escape(request.args['n']) + '>'  # QUI
+        """),
+    "html.escape in un href": ("html", """
+        @app.get('/x')
+        def x():
+            return '<a href="' + html.escape(request.args['u']) + '">vai</a>'  # QUI
+        """),
+    "html.escape senza virgolette in un attributo": ("html", """
+        @app.get('/x')
+        def x():
+            return '<p title="' + html.escape(request.args['n'], quote=False) + '">x</p>'  # QUI
+        """),
+    "escape di un solo pezzo della pagina": ("html", """
+        @app.get('/x')
+        def x():
+            return '<h1>' + html.escape(request.args['a']) + '</h1>' + request.args['b'] + '<hr>'  # QUI
+        """),
+    "script tolto con replace": ("html", """
+        @app.get('/x')
+        def x():
+            return '<h1>' + request.args['n'].replace('<script>', '') + '</h1>'  # QUI
+        """),
+    "espressione regolare non ancorata": ("sql", """
+        @app.get('/x')
+        def x():
+            t = request.args['t']
+            if not re.match(r'[a-z]+', t):
+                abort(400)
+            return str(db.execute('select * from ' + t).fetchall())  # QUI
+        """),
+    "espressione regolare su piu' righe": ("shell", """
+        @app.get('/x')
+        def x():
+            h = request.args['h']
+            if not re.match(r'^[a-z.]+$', h, re.MULTILINE):
+                abort(400)
+            return subprocess.check_output('ping ' + h, shell=True)  # QUI
+        """),
+    "espressione regolare che accetta tutto": ("shell", """
+        @app.get('/x')
+        def x():
+            h = request.args['h']
+            if not re.fullmatch(r'.+', h):
+                abort(400)
+            return subprocess.check_output('ping ' + h, shell=True)  # QUI
+        """),
+    "elenco che si puo' allungare": ("sql", """
+        COLONNE = ['nome', 'data']
+        @app.post('/colonne')
+        def aggiungi():
+            COLONNE.append(request.form['c'])
+            return 'ok'
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in COLONNE:
+                abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "elenco che arriva dalla richiesta": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in request.args.getlist('ammessi'):
+                abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "cartella di base scelta dalla richiesta": ("path", """
+        @app.get('/x')
+        def x():
+            base = request.args['base']
+            p = os.path.realpath(os.path.join(base, request.args['n']))
+            if not p.startswith(base + os.sep):
+                abort(403)
+            return open(p).read()  # QUI
+        """),
+    "indirizzo che comincia col nome del sito": ("url", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not u.startswith('https://api.example.com'):
+                abort(400)
+            return requests.get(u, timeout=5).text  # QUI
+        """),
+    "sito cercato dentro l'indirizzo": ("url", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if 'example.com' not in u:
+                abort(400)
+            return requests.get(u, timeout=5).text  # QUI
+        """),
+    "sito controllato con endswith senza punto": ("url", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not urlparse(u).hostname.endswith('example.com'):
+                abort(400)
+            return requests.get(u, timeout=5).text  # QUI
+        """),
+    "nome del sito allungabile": ("url", """
+        @app.get('/x')
+        def x():
+            return requests.get('https://api.example.com' + request.args['p'], timeout=5).text  # QUI
+        """),
+    "redirect con una sola barra": ("redirect", """
+        @app.get('/x')
+        def x():
+            v = request.args['v']
+            if not v.startswith('/'):
+                abort(400)
+            return redirect(v)  # QUI
+        """),
+    "funzione di controllo che non ferma niente": ("sql", """
+        def controlla(o):
+            return o in ('nome', 'data')
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            controlla(o)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "funzione di controllo che dice sempre di si'": ("sql", """
+        def valido(o):
+            if o not in ('nome', 'data'):
+                print('strano')
+            return True
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if not valido(o):
+                abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "funzione di pulizia che per un caso non pulisce": ("sql", """
+        def pulisci(o, libero=False):
+            if libero:
+                return o
+            return o if o in ('nome', 'data') else 'nome'
+        @app.get('/x')
+        def x():
+            o = pulisci(request.args['o'], 'libero' in request.args)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "aiutante chiamato anche con un dato libero": ("sql", """
+        def leggi(o):
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in ('nome', 'data'):
+                abort(400)
+            return str(leggi(o))
+        @app.get('/y')
+        def y():
+            return str(leggi(request.args['o']))
+        """),
+    "decoratore che controlla un altro parametro": ("sql", """
+        from functools import wraps
+        def ammesso(f):
+            @wraps(f)
+            def dentro(*a, **k):
+                if request.args['verso'] not in ('asc', 'desc'):
+                    abort(400)
+                return f(*a, **k)
+            return dentro
+        @app.get('/x')
+        @ammesso
+        def x():
+            return str(db.execute('select * from t order by ' + request.args['o']).fetchall())  # QUI
+        """),
+    "decoratore che controlla ma prosegue": ("sql", """
+        from functools import wraps
+        def ammesso(f):
+            @wraps(f)
+            def dentro(*a, **k):
+                if request.args['o'] not in ('nome', 'data'):
+                    print('strano')
+                return f(*a, **k)
+            return dentro
+        @app.get('/x')
+        @ammesso
+        def x():
+            return str(db.execute('select * from t order by ' + request.args['o']).fetchall())  # QUI
+        """),
+    "assert, che con python -O sparisce": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            assert o in ('nome', 'data')
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "annotazione di tipo senza nessun controllo": ("sql", """
+        def leggi(n: int):
+            return db.execute(f'select * from t where id={n}').fetchall()  # QUI
+        @app.get('/x')
+        def x():
+            return str(leggi(request.args['n']))
+        """),
+    "errore ignorato attorno al controllo": ("sql", """
+        def controlla(o):
+            if o not in ('nome', 'data'):
+                raise ValueError(o)
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            try:
+                controlla(o)
+            except ValueError:
+                pass
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "due operazioni sulla riga, una sola a posto": ("sql", """
+        @app.get('/x')
+        def x():
+            n = int(request.args['n'])
+            t = request.args['t']
+            a = db.execute(f'select * from t where id={n}'); b = db.execute(f'select * from {t} where id=1')  # QUI
+            return str((a, b))
+        """),
+    "apostrofi raddoppiati a mano": ("sql", """
+        @app.get('/x')
+        def x():
+            n = request.args['n'].replace("'", "''")
+            return str(db.execute("select * from t where n='%s'" % n).fetchall())  # QUI
+        """),
+    "controllo su un ciclo, uso di un altro elemento": ("sql", """
+        @app.get('/x')
+        def x():
+            prima = 'nome'
+            for c in request.args.getlist('c'):
+                if c not in ('nome', 'data'):
+                    prima = c
+            return str(db.execute('select * from t order by ' + prima).fetchall())  # QUI
+        """),
+    "lettera per lettera, ma con any": ("sql", """
+        @app.get('/x')
+        def x():
+            t = request.args['t']
+            if not any(c.isalnum() for c in t):
+                abort(400)
+            return str(db.execute('select * from ' + t).fetchall())  # QUI
+        """),
+}
+
+
+@pytest.mark.parametrize("nome", NON_BASTA)
+def test_un_controllo_che_non_basta_non_prova_niente(nome):
+    tipo, codice = NON_BASTA[nome]
+    assert motivo(tipo, codice) is None
+
+
+# ------------------------------------------------------------------ i controlli che bastano
+BASTA = {
+    "int": ("sql", "int()", """
+        @app.get('/x')
+        def x():
+            n = int(request.args['n'])
+            return str(db.execute('select * from t where id=%d' % n).fetchall())  # QUI
+        """),
+    "int con except che si ferma": ("sql", "int()", """
+        @app.get('/x')
+        def x():
+            try:
+                n = int(request.args['n'])
+            except ValueError:
+                abort(400)
+            return str(db.execute(f'select * from t where id={n}').fetchall())  # QUI
+        """),
+    "formato numerico": ("sql", "«d»", """
+        @app.get('/x')
+        def x():
+            return str(db.execute('select * from t where id={:d}'.format(request.args['n'])).fetchall())  # QUI
+        """),
+    "elenco scritto nel codice": ("sql", "COLONNE", """
+        COLONNE = ('nome', 'data')
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            if o not in COLONNE:
+                abort(400)
+            return str(db.execute(f'select * from t order by {o}').fetchall())  # QUI
+        """),
+    "elenco e valore di riserva": ("sql", "elenco fisso", """
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            if o not in ('nome', 'data'):
+                o = 'nome'
+            return str(db.execute('select * from t order by {}'.format(o)).fetchall())  # QUI
+        """),
+    "due pezzi, tutti e due controllati": ("sql", "elenco fisso", """
+        @app.get('/x')
+        def x():
+            o = request.args['o'] if request.args['o'] in ('nome', 'data') else 'nome'
+            verso = 'desc' if request.args.get('giu') else 'asc'
+            return str(db.execute('select * from t order by ' + o + ' ' + verso).fetchall())  # QUI
+        """),
+    "dizionario fisso": ("sql", "ORDINI", """
+        ORDINI = {'n': 'nome', 'd': 'data desc'}
+        @app.get('/x')
+        def x():
+            o = ORDINI.get(request.args.get('o'), 'nome')
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "segnaposto, i valori a parte": ("sql", "scritto tutto nel codice", """
+        @app.get('/x')
+        def x():
+            ids = request.args.getlist('id')
+            segni = ','.join('?' * len(ids))
+            return str(db.execute(f'select * from t where id in ({segni})', ids).fetchall())  # QUI
+        """),
+    "condizioni composte da testo del codice": ("sql", "scritto tutto nel codice", """
+        @app.get('/x')
+        def x():
+            dove, valori = ['1=1'], []
+            if request.args.get('nome'):
+                dove.append('nome = ?')
+                valori.append(request.args['nome'])
+            if request.args.get('eta'):
+                dove.append('eta > ?')
+                valori.append(request.args['eta'])
+            return str(db.execute('select * from t where ' + ' and '.join(dove), valori).fetchall())  # QUI
+        """),
+    "colonne filtrate sull'elenco": ("sql", "elenco fisso", """
+        CAMPI = {'nome', 'eta', 'data'}
+        @app.get('/x')
+        def x():
+            campi = [c for c in request.args.getlist('c') if c in CAMPI]
+            return str(db.execute('select ' + ', '.join(campi) + ' from t').fetchall())  # QUI
+        """),
+    "all() sull'elenco": ("sql", "elenco fisso", """
+        CAMPI = {'nome', 'eta', 'data'}
+        @app.get('/x')
+        def x():
+            campi = request.args.getlist('c')
+            if not all(c in CAMPI for c in campi):
+                abort(400)
+            return str(db.execute('select ' + ', '.join(campi) + ' from t').fetchall())  # QUI
+        """),
+    "espressione regolare intera": ("sql", "espressione regolare", """
+        NOME = re.compile(r'[a-z_][a-z0-9_]*')
+        @app.get('/x')
+        def x():
+            t = request.args['t']
+            if not NOME.fullmatch(t):
+                abort(400)
+            return str(db.execute(f'select * from {t}').fetchall())  # QUI
+        """),
+    "risultato del confronto messo in una variabile": ("shell", "espressione regolare", """
+        @app.get('/x')
+        def x():
+            h = request.args['h']
+            m = re.match(r'^[a-z0-9.-]+$', h)
+            if m is None:
+                abort(400)
+            return subprocess.check_output('ping -c 1 ' + h, shell=True)  # QUI
+        """),
+    "match su valori scritti": ("sql", "valori scritti nel codice", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            match o:
+                case 'nome' | 'data':
+                    pass
+                case _:
+                    abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "Enum": ("sql", "Ordine", """
+        from enum import Enum
+        class Ordine(Enum):
+            NOME = 'nome'
+            DATA = 'data'
+        @app.get('/x')
+        def x():
+            o = Ordine(request.args['o'])
+            return str(db.execute('select * from t order by ' + o.value).fetchall())  # QUI
+        """),
+    "shlex.quote": ("shell", "shlex.quote", """
+        @app.get('/x')
+        def x():
+            return subprocess.check_output('ping -c 1 ' + shlex.quote(request.args['h']), shell=True)  # QUI
+        """),
+    "lista senza shell": ("shell", "lista, senza shell", """
+        @app.get('/x')
+        def x():
+            return subprocess.check_output(['ping', '-c', '1', request.args['h']])  # QUI
+        """),
+    "lettera per lettera": ("shell", "lettera per lettera", """
+        @app.get('/x')
+        def x():
+            h = request.args['h']
+            if not all(c.isalnum() or c in '.-' for c in h):
+                abort(400)
+            return subprocess.check_output('ping ' + h, shell=True)  # QUI
+        """),
+    "lettere tenute con join": ("shell", "restano solo", """
+        @app.get('/x')
+        def x():
+            h = ''.join(c for c in request.args['h'] if c.isalnum() or c in '.-')
+            return subprocess.check_output('ping ' + h, shell=True)  # QUI
+        """),
+    "re.sub che toglie il resto": ("shell", "re.sub", """
+        @app.get('/x')
+        def x():
+            h = re.sub(r'[^A-Za-z0-9.]', '', request.args['h'])
+            os.system(f'ping {h}')  # QUI
+            return 'ok'
+        """),
+    "html.escape": ("html", "html.escape", """
+        @app.get('/x')
+        def x():
+            return '<h1>Ciao ' + html.escape(request.args['n']) + '</h1>'  # QUI
+        """),
+    "html.escape in un attributo tra virgolette": ("html", "html.escape", """
+        @app.get('/x')
+        def x():
+            return f'<input name="n" value="{html.escape(request.args["n"])}">'  # QUI
+        """),
+    "righe di una tabella con escape": ("html", "html.escape", """
+        @app.get('/x')
+        def x():
+            righe = ''.join(f'<li>{html.escape(v)}</li>' for v in request.args.getlist('v'))
+            return '<ul>' + righe + '</ul>'  # QUI
+        """),
+    "resolve e is_relative_to": ("path", "BASE", """
+        RADICE = Path(__file__).parent / 'dati'
+        @app.get('/x')
+        def x():
+            p = (RADICE / request.args['n']).resolve()
+            if not p.is_relative_to(RADICE):
+                abort(403)
+            return p.read_text()  # QUI
+        """.replace("RADICE", "BASE_DATI")),
+    "startswith col separatore": ("path", "cartella BASE + os.sep", """
+        @app.get('/x')
+        def x():
+            p = os.path.realpath(os.path.join(BASE, request.args['n']))
+            if not p.startswith(BASE + os.sep):
+                abort(403)
+            return open(p).read()  # QUI
+        """),
+    "commonpath": ("path", "cartella BASE", """
+        @app.get('/x')
+        def x():
+            p = os.path.realpath(os.path.join(BASE, request.args['n']))
+            if os.path.commonpath([BASE, p]) != BASE:
+                abort(403)
+            return open(p).read()  # QUI
+        """),
+    "relative_to che solleva": ("path", "BASE", """
+        @app.get('/x')
+        def x():
+            p = Path(BASE, request.args['n']).resolve()
+            try:
+                p.relative_to(BASE)
+            except ValueError:
+                abort(403)
+            return p.read_bytes()  # QUI
+        """),
+    "basename": ("path", "basename", """
+        @app.get('/x')
+        def x():
+            return open(os.path.join(BASE, os.path.basename(request.args['n']))).read()  # QUI
+        """),
+    "secure_filename": ("path", "secure_filename", """
+        from werkzeug.utils import secure_filename
+        @app.post('/x')
+        def x():
+            f = request.files['f']
+            nome = secure_filename(f.filename)
+            open(os.path.join(BASE, nome), 'wb').write(f.read())  # QUI
+            return 'ok'
+        """),
+    "uguale al suo secure_filename": ("path", "secure_filename", """
+        from werkzeug.utils import secure_filename
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if n != secure_filename(n):
+                abort(400)
+            return open(os.path.join(BASE, n)).read()  # QUI
+        """),
+    "ne' barre ne' due punti": ("path", "rifiutato se contiene", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if '/' in n or '\\\\' in n or '..' in n:
+                abort(400)
+            return open(os.path.join(BASE, n)).read()  # QUI
+        """),
+    "sito da un dizionario": ("url", "SITI", """
+        SITI = {'meteo': 'https://meteo.example.com/oggi', 'orari': 'https://orari.example.com/'}
+        @app.get('/x')
+        def x():
+            return requests.get(SITI[request.args['s']], timeout=5).text  # QUI
+        """),
+    "hostname controllato": ("url", "sito dell'indirizzo", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if urlparse(u).hostname not in {'api.example.com', 'www.example.com'}:
+                abort(400)
+            return requests.get(u, timeout=5).text  # QUI
+        """),
+    "hostname controllato passando da una variabile": ("url", "sito dell'indirizzo", """
+        SITI = frozenset({'api.example.com'})
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            pezzi = urlparse(u)
+            if pezzi.scheme != 'https' or pezzi.hostname not in SITI:
+                abort(400)
+            return requests.get(u, timeout=5).text  # QUI
+        """),
+    "sito scritto nel codice": ("url", "sito scritto nel codice", """
+        @app.get('/x')
+        def x():
+            return requests.get('https://api.example.com/cerca?q=' + quote(request.args['q']), timeout=5).text  # QUI
+        """),
+    "redirect a una pagina del sito": ("redirect", "url_for", """
+        from flask import url_for
+        @app.get('/x')
+        def x():
+            return redirect(url_for('pagina', n=request.args['n']))  # QUI
+        """),
+    "redirect da un elenco": ("redirect", "elenco fisso", """
+        @app.get('/x')
+        def x():
+            v = request.args['v']
+            if v not in ('/ordini', '/profilo'):
+                v = '/'
+            return redirect(v)  # QUI
+        """),
+    "funzione che solleva": ("sql", "elenco fisso", """
+        def controlla(o):
+            if o not in ('nome', 'data'):
+                raise ValueError(o)
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            controlla(o)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "funzione che risponde si' o no": ("sql", "elenco fisso", """
+        def valido(o):
+            return o in ('nome', 'data')
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if not valido(o):
+                abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "funzione che restituisce il percorso controllato": ("path", "BASE", """
+        def percorso(nome):
+            p = os.path.realpath(os.path.join(BASE, nome))
+            if not p.startswith(BASE + os.sep):
+                raise PermissionError(nome)
+            return p
+        @app.get('/x')
+        def x():
+            return open(percorso(request.args['n'])).read()  # QUI
+        """),
+    "funzione che restituisce None se non va bene": ("path", "BASE", """
+        def percorso(nome):
+            p = os.path.realpath(os.path.join(BASE, nome))
+            return p if p.startswith(BASE + os.sep) else None
+        @app.get('/x')
+        def x():
+            p = percorso(request.args['n'])
+            if p is None:
+                abort(404)
+            return open(p).read()  # QUI
+        """),
+    "aiutante, tutti quelli che lo chiamano controllano": ("sql", "int()", """
+        def leggi(n):
+            return db.execute(f'select * from t where id={n}').fetchall()  # QUI
+        @app.get('/x')
+        def x():
+            return str(leggi(int(request.args['n'])))
+        @app.get('/y')
+        def y():
+            return str(leggi(7))
+        """),
+    "decoratore": ("sql", "elenco fisso", """
+        from functools import wraps
+        def ammesso(f):
+            @wraps(f)
+            def dentro(*a, **k):
+                if request.args.get('o') not in ('nome', 'data'):
+                    abort(400)
+                return f(*a, **k)
+            return dentro
+        @app.get('/x')
+        @ammesso
+        def x():
+            return str(db.execute('select * from t order by ' + request.args['o']).fetchall())  # QUI
+        """),
+    "decoratore con argomenti": ("sql", "elenco fisso", """
+        from functools import wraps
+        def uno_di(campo, valori):
+            def deco(f):
+                @wraps(f)
+                def dentro(*a, **k):
+                    if request.args.get(campo) not in valori:
+                        abort(400)
+                    return f(*a, **k)
+                return dentro
+            return deco
+        @app.get('/x')
+        @uno_di('o', ('nome', 'data'))
+        def x():
+            return str(db.execute('select * from t order by ' + request.args['o']).fetchall())  # QUI
+        """),
+    "before_request": ("sql", "elenco fisso", """
+        @app.before_request
+        def prima():
+            if request.args.get('o', 'nome') not in ('nome', 'data'):
+                abort(400)
+        @app.get('/x')
+        def x():
+            return str(db.execute('select * from t order by ' + request.args.get('o', 'nome')).fetchall())  # QUI
+        """),
+    "convertitore della rotta": ("sql", "la rotta accetta", """
+        @app.get('/x/<int:n>')
+        def x(n):
+            return str(db.execute(f'select * from t where id={n}').fetchall())  # QUI
+        """),
+    "radice messa da __init__": ("path", "self.radice", """
+        class Archivio:
+            def __init__(self, radice):
+                self.radice = Path(radice).resolve()
+            def leggi(self, nome):
+                p = (self.radice / nome).resolve()
+                if not p.is_relative_to(self.radice):
+                    raise PermissionError(nome)
+                return p.read_text()  # QUI
+        archivio = Archivio('/srv/dati')
+        @app.get('/x')
+        def x():
+            return archivio.leggi(request.args['n'])
+        """),
+}
+
+
+@pytest.mark.parametrize("nome", BASTA)
+def test_un_controllo_che_basta_si_dice_quale(nome):
+    tipo, atteso, codice = BASTA[nome]
+    trovato = motivo(tipo, codice)
+    assert trovato is not None and atteso in trovato
+
+
+def test_controlli_in_un_altro_file():
+    codice = """
+        from sicurezza.controlli import colonna_valida, COLONNE
+        @app.get('/x')
+        def x():
+            o = colonna_valida(request.args['o'])
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """
+    controlli = """
+        COLONNE = ['nome', 'data']
+        def colonna_valida(o):
+            if o in COLONNE:
+                return o
+            return COLONNE[0]
+        """
+    trovato = motivo("sql", codice, sicurezza__controlli=controlli)
+    assert trovato is not None and "sicurezza/controlli.py, riga 4" in trovato
+    # un altro file del progetto allunga l'elenco: non e' piu' fisso
+    assert motivo("sql", codice, sicurezza__controlli=controlli,
+                  altro="from sicurezza import controlli\ndef f(x):\n    controlli.COLONNE.append(x)\n") is None
+
+
+FASTAPI = """
+import sqlite3
+from enum import Enum
+from typing import Annotated, Literal
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+app = FastAPI()
+db = sqlite3.connect('x.db')
+"""
+
+
+def fastapi(codice: str):
+    testo = FASTAPI + textwrap.dedent(codice)
+    riga = next(i for i, r in enumerate(testo.splitlines(), 1) if "# QUI" in r)
+    trovato = ProvePython({"app.py": testo}).motivo("app.py", "sql", (riga, None, riga, None))
+    return None if trovato is None else str(trovato)
+
+
+@pytest.mark.parametrize("parametro,sicuro", [
+    ("o: Literal['nome', 'data']", True),
+    ("o: int", True),
+    ("o: Annotated[str, Query(pattern='^[a-z]+$')]", True),
+    ("o: str = Query(pattern='^[a-z]+$')", True),
+    ("o: str = Depends(ordine)", True),
+    ("o: Ordine", True),
+    ("o: str", False),
+    ("o: str = Query(pattern='[a-z]+')", False),
+    ("o: str = Query(max_length=9)", False),
+    ("o: str = Depends(passa)", False),
+])
+def test_parametri_controllati_da_fastapi(parametro, sicuro):
+    trovato = fastapi(f"""
+        class Ordine(str, Enum):
+            nome = 'nome'
+            data = 'data'
+        def ordine(o: str = 'nome'):
+            if o not in ('nome', 'data'):
+                raise HTTPException(400)
+            return o
+        def passa(o: str = 'nome'):
+            return o
+        @app.get('/x')
+        def x({parametro}):
+            return db.execute(f'select * from t order by {{o}}').fetchall()  # QUI
+        """)
+    assert (trovato is not None) is sicuro
+
+
+@pytest.mark.parametrize("campo,sicuro", [
+    ("o: Literal['nome', 'data']", True),
+    ("o: str = Field(pattern=r'^\\w+$')", True),
+    ("o: int", True),
+    ("o: str", False),
+    ("o: str = Field(max_length=20)", False),
+])
+def test_campi_di_un_modello_pydantic(campo, sicuro):
+    trovato = fastapi(f"""
+        class Filtro(BaseModel):
+            {campo}
+        @app.post('/x')
+        def x(f: Filtro):
+            return db.execute('select * from t order by ' + f.o).fetchall()  # QUI
+        """)
+    assert (trovato is not None) is sicuro
+
+
+@pytest.mark.parametrize("controllo,sicuro", [
+    ("if v not in ('nome', 'data'):\n            raise ValueError(v)\n        return v", True),
+    ("if not v:\n            raise ValueError(v)\n        return v", False),
+])
+def test_validatore_di_un_modello_pydantic(controllo, sicuro):
+    trovato = fastapi(f"""
+class Filtro(BaseModel):
+    o: str
+    @field_validator('o')
+    @classmethod
+    def controlla(cls, v):
+        {controllo}
+@app.post('/x')
+def x(f: Filtro):
+    return db.execute('select * from t order by ' + f.o).fetchall()  # QUI
+""")
+    assert (trovato is not None) is sicuro
+
+
+@pytest.mark.parametrize("campo,sicuro", [
+    ("fields.Str(validate=validate.OneOf(['nome', 'data']))", True),
+    ("fields.Int()", True),
+    ("fields.Str(validate=validate.Regexp(r'^[a-z]+$'))", True),
+    ("fields.Str(validate=validate.Regexp(r'[a-z]+'))", False),
+    ("fields.Str(validate=validate.Length(max=20))", False),
+    ("fields.Str()", False),
+])
+def test_schema_di_marshmallow(campo, sicuro):
+    trovato = motivo("sql", f"""
+        from marshmallow import Schema, fields, validate
+        class Filtro(Schema):
+            o = {campo}
+        @app.post('/x')
+        def x():
+            dati = Filtro().load(request.get_json())
+            return str(db.execute(f"select * from t order by {{dati['o']}}").fetchall())  # QUI
+        """)
+    assert (trovato is not None) is sicuro
+
+
+def test_la_zona_precisa_non_copre_l_operazione_accanto():
+    testo = FLASK + textwrap.dedent("""
+        @app.get('/x')
+        def x():
+            n, t = int(request.args['n']), request.args['t']
+            return str((db.execute(f'select * from t where id={n}'), db.execute(f'select * from {t}')))
+        """)
+    riga = len(testo.splitlines())
+    ultima = testo.splitlines()[-1]
+    prove = ProvePython({"app.py": testo})
+    for pezzo, sicuro in (("db.execute(f'select * from t where id={n}')", True), ("db.execute(f'select * from {t}')", False)):
+        c = ultima.index(pezzo) + 1
+        assert (prove.motivo("app.py", "sql", (riga, c, riga, c + len(pezzo))) is not None) is sicuro

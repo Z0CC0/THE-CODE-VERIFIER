@@ -1,0 +1,816 @@
+"""Il cammino delle prove dentro una funzione Python: istruzione per istruzione, che cosa e' provato di ogni valore.
+
+Diverso da `flow` (che cerca i pericoli e nel dubbio segnala): qui nel dubbio non si prova niente. Un controllo conta
+solo per le istruzioni che si raggiungono dopo averlo superato; un ramo, un ciclo, un except, una variabile cambiata
+dopo lo fanno perdere."""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import replace
+from itertools import count
+from typing import TYPE_CHECKING
+
+from tcv.lingua import M_, Testo
+from tcv.prove import libreria
+from tcv.prove.dominio import (GIUNTO, IGNOTO, INERTI, Dato, Elenco, Motivo, Oggetto, Prova, Stato, Valore, anonimo,
+                               concatena, conserva, dato, elementi_di, prova_da_modello, provato, scritto, testi,
+                               testo_scritto, unione, unisci_stati)
+from tcv.tools.flow import EXITS, NON_TORNANO, Function, Module, _dotted
+
+if TYPE_CHECKING:
+    from tcv.prove.python import ProvePython
+
+MAX_GIRI = 6
+MAX_CHIAMATE = 6         # funzioni del progetto una dentro l'altra
+_numeri = count(1)       # ogni dato che nasce ha un numero suo: due letture diverse non si confondono mai
+RICHIESTA = "richiesta"
+FERMANO = {*EXITS, *NON_TORNANO, "pytest.skip", "pytest.fail"}
+
+
+class TroppoLungo(Exception):
+    """L'analisi si ferma: nessuna prova."""
+
+
+class Cammino:
+    def __init__(self, tutto: ProvePython, modulo: Module, funzione: Function | None, *, registra: bool,
+                 livello: int = 0, cattura: dict[str, list] | None = None):
+        self.tutto, self.an, self.modulo, self.funzione = tutto, tutto.an, modulo, funzione
+        self.registra, self.livello, self.cattura = registra, livello, cattura if cattura is not None else {}
+        self.ambito = funzione.qual if funzione else modulo.name
+        self.legami = tutto.legami_di(funzione.node if funzione else modulo.tree)
+        self.cicli: list[tuple[list[Stato], list[Stato]]] = []   # (break, continue)
+        self.tentativi: list[list[Stato]] = []                   # stati da cui un'eccezione puo' partire
+        self.ritorni: list[tuple[ast.expr | None, Valore, Stato]] = []
+        self.definite: dict[str, Stato] = {}
+        self.genera = False
+
+    # -------------------------------------------------------------- strumenti
+    def nuovo(self) -> Valore:
+        """Un dato di cui non si sa niente, riconoscibile da qui in poi."""
+        return dato(("nato", next(_numeri)))
+
+    def perche(self, nodo: ast.AST, testo: Testo) -> Motivo:
+        return Motivo(testo, self.modulo.path, getattr(nodo, "lineno", 0))
+
+    def nome_pieno(self, e: ast.AST, stato: Stato) -> str | None:
+        """Il nome completo di una funzione o di un oggetto di modulo, seguiti gli import; None se e' una variabile."""
+        nome = _dotted(e) if not isinstance(e, ast.Call) else None
+        if nome is None:
+            return None
+        testa, _, resto = nome.partition(".")
+        if testa in stato.nomi:
+            return None
+        if self.funzione is not None and self.legami.get(testa) and f"{self.ambito}.{testa}" not in self.an.functions \
+                and not self.tutto.solo_importato(self.funzione.node, testa):
+            return None
+        if self.tutto.legato_fuori(self.funzione, testa) and not self._annidata(testa):
+            return None
+        ambito = self.ambito
+        while ambito and ambito != self.modulo.name:
+            if f"{ambito}.{nome}" in self.an.functions:
+                return f"{ambito}.{nome}"
+            ambito = ambito.rpartition(".")[0]
+        return self.tutto.nome_di_modulo(self.modulo, testa, resto)
+
+    def _annidata(self, nome: str) -> bool:
+        """Il nome e' una funzione definita in una delle funzioni che contengono questa."""
+        ambito = self.ambito
+        while ambito and ambito != self.modulo.name:
+            if f"{ambito}.{nome}" in self.an.functions:
+                return True
+            ambito = ambito.rpartition(".")[0]
+        return False
+
+    # -------------------------------------------------------------- istruzioni
+    def blocco(self, corpo: list[ast.stmt], stato: Stato | None) -> Stato | None:
+        for s in corpo:
+            if stato is None:
+                return None
+            self.tutto.un_passo()
+            stato = self.istruzione(s, stato)
+            if stato is not None:
+                for t in self.tentativi:
+                    t.append(stato.copia())
+        return stato
+
+    def istruzione(self, s: ast.stmt, stato: Stato) -> Stato | None:
+        fa = _ISTRUZIONI.get(type(s))
+        return fa(self, s, stato) if fa else stato
+
+    def _i_funzione(self, s, stato: Stato) -> Stato:
+        """Una funzione dentro un'altra: vede le variabili di fuori che nessuno cambia, come stanno adesso."""
+        qual = f"{self.ambito}.{s.name}"
+        if self.an.functions.get(qual) is not None and self.legami.get(s.name) == 1:
+            self.definite[qual] = self.catturato(stato)
+            if self.registra:
+                self.tutto.cammina(self.an.functions[qual], self.definite[qual], registra=True, cattura=self.cattura)
+        return stato
+
+    def catturato(self, stato: Stato) -> Stato:
+        fuori = {n: v for n, v in stato.nomi.items() if self.legami.get(n, 0) <= 1}
+        return Stato(fuori, dict(stato.fatti))
+
+    def _i_classe(self, s: ast.ClassDef, stato: Stato) -> Stato:
+        return stato
+
+    def _i_assegna(self, s: ast.Assign, stato: Stato) -> Stato:
+        v = self.val(s.value, stato)
+        for t in s.targets:
+            self.assegna(t, v, stato, s.value)
+        return stato
+
+    def _i_assegna_tipo(self, s: ast.AnnAssign, stato: Stato) -> Stato:
+        if s.value is not None:
+            self.assegna(s.target, self.val(s.value, stato), stato, s.value)
+        return stato
+
+    def _i_aumenta(self, s: ast.AugAssign, stato: Stato) -> Stato:
+        somma = ast.copy_location(ast.BinOp(s.target, s.op, s.value), s)
+        self.assegna(s.target, self.val(somma, stato), stato)
+        return stato
+
+    def _i_ritorna(self, s: ast.Return, stato: Stato) -> None:
+        v = stato.visto(self.val(s.value, stato)) if s.value is not None else scritto("None")
+        self.annota(s, v)
+        self.ritorni.append((s.value, v, stato))
+
+    def _i_solleva(self, s: ast.Raise, stato: Stato) -> None:
+        for x in (s.exc, s.cause):
+            if x is not None:
+                self.val(x, stato)
+
+    def _i_esci(self, s: ast.Break, stato: Stato) -> None:
+        if self.cicli:
+            self.cicli[-1][0].append(stato)
+
+    def _i_prosegui(self, s: ast.Continue, stato: Stato) -> None:
+        if self.cicli:
+            self.cicli[-1][1].append(stato)
+
+    def _i_se(self, s: ast.If, stato: Stato) -> Stato | None:
+        si, no = self.raffina(s.test, stato.copia(), True), self.raffina(s.test, stato.copia(), False)
+        return unisci_stati([self.blocco(s.body, si), self.blocco(s.orelse, no)])
+
+    def _i_con(self, s, stato: Stato) -> Stato | None:
+        inghiotte = False
+        for x in s.items:
+            v = self.val(x.context_expr, stato)
+            nome = (_dotted(x.context_expr) or "").rsplit(".", 1)[-1].lower()
+            inghiotte |= any(p in nome for p in ("suppress", "ignor", "raises", "try", "catch"))
+            if x.optional_vars is not None:
+                self.assegna(x.optional_vars, v, stato)
+        if not inghiotte:
+            return self.blocco(s.body, stato)
+        visti = [stato.copia()]
+        self.tentativi.append(visti)
+        fine = self.blocco(s.body, stato)
+        self.tentativi.pop()
+        return unisci_stati([fine, *visti])
+
+    def _i_prova(self, s, stato: Stato) -> Stato | None:
+        visti = [stato.copia()]
+        self.tentativi.append(visti)
+        fine = self.blocco(s.body, stato)
+        self.tentativi.pop()
+        inizio = unisci_stati([*visti, fine])
+        fini = [self.blocco(s.orelse, fine) if fine is not None else None]
+        for h in s.handlers:
+            dentro = inizio.copia() if inizio is not None else None
+            if dentro is not None and h.name:
+                dentro.nomi[h.name] = IGNOTO
+            fini.append(self.blocco(h.body, dentro))
+        dopo = unisci_stati(fini)
+        if not s.finalbody:
+            return dopo
+        if dopo is None:
+            self.blocco(s.finalbody, inizio)
+            return None
+        return self.blocco(s.finalbody, unisci_stati([dopo]))
+
+    def _i_scegli(self, s: ast.Match, stato: Stato) -> Stato | None:
+        self.val(s.subject, stato)
+        resto: Stato | None = stato
+        fini: list[Stato | None] = []
+        for caso in s.cases:
+            if resto is None:
+                break
+            dentro, resto = self._caso(s.subject, caso, resto)
+            fini.append(self.blocco(caso.body, dentro))
+        return unisci_stati([*fini, resto])
+
+    def _caso(self, soggetto: ast.expr, caso: ast.match_case, stato: Stato) -> tuple[Stato | None, Stato | None]:
+        """(lo stato dentro il caso, quello dei casi dopo)."""
+        valori = _testi_del_caso(caso.pattern)
+        dentro = stato.copia()
+        for p in ast.walk(caso.pattern):
+            nome = getattr(p, "name", None) or getattr(p, "rest", None)
+            if isinstance(nome, str):
+                dentro.nomi[nome] = IGNOTO
+        if valori is not None:
+            m = self.perche(caso.pattern, M_("confrontato con i valori scritti nel codice"))
+            self.prova_su(soggetto, Prova("elenco", (m,)), dentro)
+        if caso.guard is not None:
+            return self.raffina(caso.guard, dentro, True), stato
+        sempre = isinstance(caso.pattern, ast.MatchAs) and caso.pattern.pattern is None
+        return dentro, None if sempre else stato
+
+    def _i_togli(self, s: ast.Delete, stato: Stato) -> Stato:
+        for t in s.targets:
+            if isinstance(t, ast.Name):
+                stato.nomi.pop(t.id, None)
+                stato.nomi[t.id] = IGNOTO
+        return stato
+
+    def _i_espressione(self, s: ast.Expr, stato: Stato) -> Stato | None:
+        self.val(s.value, stato)
+        chiamata = s.value.value if isinstance(s.value, ast.Await) else s.value
+        if isinstance(chiamata, ast.Call):
+            nome = self.nome_pieno(chiamata.func, stato)
+            if nome in FERMANO or self.tutto.non_torna(nome):
+                return None
+        return stato
+
+    def _i_verifica(self, s: ast.Assert, stato: Stato) -> Stato:
+        self.val(s.test, stato)  # un assert sparisce con python -O: non prova niente
+        return stato
+
+    def _i_ciclo(self, s, stato: Stato) -> Stato | None:
+        testa: Stato | None = stato.copia()
+        usciti: list[Stato] = []
+        for giro in range(MAX_GIRI + 1):
+            assert testa is not None
+            self.cicli.append(([], []))
+            dentro = self._entra(s, testa.copia())
+            fine = self.blocco(s.body, dentro)
+            usciti, seguiti = self.cicli.pop()
+            nuova = unisci_stati([stato, *(_dimentica(x) for x in (fine, *seguiti) if x is not None)])
+            if nuova == testa:
+                break
+            testa = nuova if giro < MAX_GIRI - 1 else self._ignora_i_cambiati(s, stato)
+        finito = self._finisce(s, testa)
+        dopo = self.blocco(s.orelse, finito) if s.orelse else finito
+        return unisci_stati([dopo, *(_dimentica(x) for x in usciti)])
+
+    def _entra(self, s, stato: Stato) -> Stato | None:
+        if isinstance(s, ast.While):
+            return self.raffina(s.test, stato, True)
+        v = self.val(s.iter, stato)
+        self.assegna(s.target, self._fresco(elementi_di(v)), stato)
+        return stato
+
+    def _finisce(self, s, testa: Stato | None) -> Stato | None:
+        if testa is None or not isinstance(s, ast.While):
+            return testa
+        return self.raffina(s.test, testa.copia(), False)
+
+    def _ignora_i_cambiati(self, s, stato: Stato) -> Stato:
+        """Il ciclo non si stabilizza: di cio' che cambia dentro non si sa niente."""
+        out = stato.copia()
+        for n in self.tutto.legami_di(s):
+            out.nomi[n] = IGNOTO
+        return out
+
+    def _fresco(self, v: Valore) -> Valore:
+        """L'elemento di un giro: un dato nuovo, riconoscibile fino al giro dopo."""
+        return frozenset((replace(a[0], chi=("nato", next(_numeri))),)
+                         if isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].chi is None else a
+                         for a in v)
+
+    # -------------------------------------------------------------- assegnare
+    def assegna(self, dove: ast.expr, v: Valore, stato: Stato, da: ast.expr | None = None) -> None:
+        if isinstance(dove, ast.Name):
+            stato.condizioni.pop(dove.id, None)
+            if da is not None and isinstance(da, (ast.Compare, ast.BoolOp, ast.UnaryOp, ast.Call)):
+                nomi = {n.id: stato.nomi.get(n.id) for n in ast.walk(da) if isinstance(n, ast.Name)}
+                stato.condizioni[dove.id] = (da, tuple(sorted((n, x) for n, x in nomi.items() if x is not None)))
+            if _mutabile(v) and isinstance(da, ast.Name):  # due nomi per la stessa lista
+                stato.nomi[da.id] = v = IGNOTO
+            stato.nomi[dove.id] = v
+        elif isinstance(dove, (ast.Tuple, ast.List)):
+            self._assegna_tanti(dove, v, stato, da)
+        elif isinstance(dove, ast.Starred):
+            self.assegna(dove.value, IGNOTO, stato)
+        elif isinstance(dove, ast.Subscript):
+            self.aggiungi(dove.value, v, stato, dove.slice)
+        elif isinstance(dove, ast.Attribute):
+            self.val(dove.value, stato)
+            if isinstance(dove.value, ast.Name) and any(isinstance(a, Oggetto) and a.tipo == "campi"
+                                                        for a in stato.nomi.get(dove.value.id, ())):
+                stato.nomi[dove.value.id] = IGNOTO
+
+    def _assegna_tanti(self, dove, v: Valore, stato: Stato, da: ast.expr | None) -> None:
+        semplici = not any(isinstance(x, ast.Starred) for x in dove.elts)
+        parti: list[Valore] | None = None
+        if semplici and isinstance(da, (ast.Tuple, ast.List)) and len(da.elts) == len(dove.elts):
+            parti = [self.val(x, stato) for x in da.elts]
+        elif semplici and len(v) == 1 and isinstance(a := next(iter(v)), Oggetto) and a.tipo == "tupla" \
+                and isinstance(a.dati, tuple) and len(a.dati) == len(dove.elts):
+            parti = list(a.dati)
+        elif semplici:
+            parti = [self._fresco(elementi_di(v)) for _ in dove.elts]
+        for t, x in zip(dove.elts, parti or [IGNOTO] * len(dove.elts), strict=True):
+            self.assegna(t, x, stato)
+
+    def aggiungi(self, contenitore: ast.expr, v: Valore, stato: Stato, chiave: ast.expr | None = None) -> None:
+        """Il contenitore adesso tiene anche `v`."""
+        if isinstance(contenitore, ast.Attribute):
+            return
+        if not isinstance(contenitore, ast.Name):
+            nome = next((n.id for n in ast.walk(contenitore) if isinstance(n, ast.Name)), None)
+            if nome in stato.nomi:
+                stato.nomi[nome] = IGNOTO
+            return
+        vecchio = self.val(contenitore, stato)
+        k = testo_scritto(next(iter(self.val(chiave, stato)))) if chiave is not None else None
+        nuovi = set()
+        for a in vecchio:
+            if isinstance(a, Oggetto) and a.tipo == RICHIESTA:  # dati['x'] = ...: non e' piu' cio' che e' arrivato
+                nuovi.add((Dato(),))
+            elif not isinstance(a, Elenco):
+                nuovi.add((Dato(),))
+            else:
+                chiavi = unione([a.chiavi, self.val(chiave, stato) if chiave is not None else IGNOTO]) \
+                    if a.chiavi is not None else None
+                campi = tuple((c, x) for c, x in a.campi if c != k) + (((k, v),) if k is not None and a.chiavi is not None else ())
+                nuovi.add(Elenco(unione([a.elementi, v]) if a.elementi else v, chiavi, campi if k is not None else ()))
+        stato.nomi[contenitore.id] = frozenset(nuovi)
+
+    # -------------------------------------------------------------- controlli
+    def raffina(self, test: ast.expr, stato: Stato, vero: bool) -> Stato | None:
+        """Lo stato quando il controllo da' quel risultato; None se non puo' darlo."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self.raffina(test.operand, stato, not vero)
+        if isinstance(test, ast.BoolOp):
+            return self._raffina_bool(test, stato, vero)
+        if isinstance(test, ast.Constant):
+            return stato if bool(test.value) is vero else None
+        if isinstance(test, ast.NamedExpr):
+            self.assegna(test.target, self.val(test.value, stato), stato, test.value)
+            return self.raffina(test.value, stato, vero)
+        if isinstance(test, ast.Name) and test.id in stato.condizioni:
+            espressione, nomi = stato.condizioni[test.id]
+            if all(stato.nomi.get(n) == v for n, v in nomi):
+                return self.raffina(espressione, stato, vero)
+        if isinstance(test, ast.Compare):
+            return self._raffina_confronto(test, stato, vero)
+        self.val(test, stato)
+        if isinstance(test, ast.Await):
+            test = test.value
+        if isinstance(test, ast.Call):
+            return self._raffina_chiamata(test, stato, vero)
+        return stato
+
+    def _raffina_bool(self, test: ast.BoolOp, stato: Stato, vero: bool) -> Stato | None:
+        tutti = isinstance(test.op, ast.And) is vero  # ogni parte ha quel risultato
+        if tutti:
+            avanti: Stato | None = stato
+            for x in test.values:
+                avanti = self.raffina(x, avanti, vero) if avanti is not None else None
+            return avanti
+        fini, resto = [], stato  # la prima parte che decide, con quelle prima al contrario
+        for x in test.values:
+            if resto is None:
+                break
+            fini.append(self.raffina(x, resto.copia(), vero))
+            resto = self.raffina(x, resto.copia(), not vero)
+        return unisci_stati(fini)
+
+    def _raffina_confronto(self, test: ast.Compare, stato: Stato, vero: bool) -> Stato | None:
+        sinistra = self.val(test.left, stato)
+        destre = [self.val(x, stato) for x in test.comparators]
+        if len(test.ops) != 1:
+            return stato
+        op, destro, destra = test.ops[0], test.comparators[0], destre[0]
+        if isinstance(op, (ast.In, ast.NotIn)):
+            if isinstance(op, ast.In) is vero:
+                self._appartiene(test, destro, destra, stato)
+            else:
+                self._non_contiene(test, destro, stato)
+        elif isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)):
+            uguale = isinstance(op, (ast.Eq, ast.Is)) is vero
+            if _e_none(destro):
+                return self._raffina_none(test.left, stato, uguale)
+            if uguale:
+                self._uguali(test, sinistra, destra, stato)
+        return stato
+
+    def _raffina_none(self, e: ast.expr, stato: Stato, e_none: bool) -> Stato | None:
+        """`m is None` dopo `m = re.fullmatch(...)`; `p is not None` dopo una funzione che da' None se non va bene."""
+        if isinstance(e, ast.Name):
+            v = stato.nomi.get(e.id)
+            if v is not None and ("None",) in v and len(v) > 1:
+                stato.nomi[e.id] = frozenset({("None",)}) if e_none else v - {("None",)}
+            espressione = stato.condizioni.get(e.id, (None, ()))[0]
+            if isinstance(espressione, ast.Call) and libreria.da_confronto(self.nome_pieno(espressione.func, stato), espressione):
+                return self.raffina(e, stato, not e_none)
+        elif isinstance(e, ast.Call) and libreria.da_confronto(self.nome_pieno(e.func, stato), e):
+            return self._raffina_chiamata(e, stato, not e_none)
+        return stato
+
+    def _appartiene(self, test: ast.Compare, destro: ast.expr, destra: Valore, stato: Stato) -> None:
+        """`x in ELENCO` con un elenco scritto nel codice; `base in p.parents` con p risolto."""
+        if isinstance(destro, ast.Attribute) and destro.attr == "parents" and self.affidabile(self.val(test.left, stato)):
+            self.dentro(destro.value, test.left, test, stato)
+            return
+        if all(isinstance(a, Elenco) and testi(a.chiavi if a.chiavi is not None else a.elementi) is not None for a in destra):
+            nome = _dotted(destro if not isinstance(destro, ast.Call) else destro.func) or ""
+            testo = M_("controllato sull'elenco fisso {nome}", nome=nome) if nome else \
+                M_("controllato su un elenco fisso di valori")
+            self.prova_su(test.left, Prova("elenco", (self.perche(test, testo),)), stato)
+
+    def _non_contiene(self, test: ast.Compare, destro: ast.expr, stato: Stato) -> None:
+        """`".." not in nome`, `"/" not in nome`."""
+        for t in testi(self.val(test.left, stato)) or []:
+            if t in ("..", "/", "\\", "."):
+                m = self.perche(test, M_("rifiutato se contiene «{testo}»", testo=t))
+                self.prova_su(destro, Prova("senza", (m,), t), stato)
+
+    def _uguali(self, test: ast.Compare, sinistra: Valore, destra: Valore, stato: Stato) -> None:
+        for e, altro in ((test.left, destra), (test.comparators[0], sinistra)):
+            if testi(altro) is not None:
+                self.prova_su(e, Prova("elenco", (self.perche(test, M_("confrontato con un valore scritto nel codice")),)), stato)
+                continue
+            for a in altro if len(altro) == 1 else ():
+                if isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato):
+                    for p in a[0].prove:
+                        self.prova_su(e, p, stato)
+        self._stessa_radice(test, stato)
+
+    def _stessa_radice(self, test: ast.Compare, stato: Stato) -> None:
+        """`os.path.commonpath([base, p]) == base`: p, gia' risolto, sta dentro base."""
+        for e, base in ((test.left, test.comparators[0]), (test.comparators[0], test.left)):
+            if not (isinstance(e, ast.Call) and self.nome_pieno(e.func, stato) in libreria.STESSA_RADICE and len(e.args) == 1):
+                continue
+            parti = e.args[0].elts if isinstance(e.args[0], (ast.List, ast.Tuple)) else []
+            uguali = [x for x in parti if ast.unparse(x) == ast.unparse(base)]
+            altri = [x for x in parti if ast.unparse(x) != ast.unparse(base)]
+            if uguali and len(altri) == 1 and self.affidabile(self.val(base, stato)):
+                self.dentro(altri[0], base, test, stato)
+
+    def dentro(self, e: ast.expr, base: ast.expr, dove: ast.AST, stato: Stato) -> None:
+        """Il percorso, gia' risolto, e' stato controllato dentro la cartella `base` (che non arriva da fuori)."""
+        prova = Prova("dentro", (self.perche(dove, M_("controllato che resti dentro la cartella {cartella}",
+                                                      cartella=ast.unparse(base)[:60])),))
+        v = self.val(e, stato)
+        if len(v) != 1:
+            return
+        a = next(iter(v))
+        if not (isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].risolto):
+            return
+        stato.prova(a, prova)
+        if a[0].da is not None and prova not in stato.fatti.get(a[0].da, ()):
+            stato.fatti[a[0].da] = (*stato.fatti.get(a[0].da, ()), prova)
+
+    def affidabile(self, v: Valore) -> bool:
+        """Una cartella o un sito che chi sta fuori non sceglie."""
+        return all(isinstance(a, tuple) and all(isinstance(p, str) or any(x.come in (*INERTI, "programma") for x in p.prove)
+                                                for p in a) for a in v)
+
+    def prova_su(self, e: ast.expr, p: Prova, stato: Stato) -> None:
+        """Il controllo superato dice `p` di questa espressione."""
+        while isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and not e.args \
+                and e.func.attr in ("lower", "upper", "strip", "casefold") and p.come not in ("senza",):
+            e = e.func.value
+        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "str" and len(e.args) == 1:
+            e = e.args[0]
+        if isinstance(e, ast.NamedExpr):
+            e = e.target
+        v = self.val(e, stato)
+        if isinstance(e, ast.Attribute) and libreria.parte_di_indirizzo(v) and p.come == "elenco":
+            self._sito_controllato(v, p, stato)
+            return
+        if len(v) == 1:
+            stato.prova(next(iter(v)), p)
+        if isinstance(e, ast.Name) and e.id in stato.nomi:
+            stato.nomi[e.id] = frozenset(_con_prova(a, p) for a in v)
+        elif isinstance(e, ast.Call) and len(liberi := [a for a in v if testo_scritto(a) is None]) == 1:
+            stato.prova(liberi[0], p)  # request.args.get("o", "nome"): il valore arrivato, se e' arrivato
+
+    def _sito_controllato(self, v: Valore, p: Prova, stato: Stato) -> None:
+        """urlparse(u).hostname in SITI: u va su un sito dell'elenco."""
+        for a in v:
+            if isinstance(a, Oggetto) and a.tipo in ("hostname", "netloc") and len(v) == 1:
+                for m in p.motivi:
+                    nuova = Prova("host", (Motivo(M_("sito dell'indirizzo {cosa}", cosa=m.testo), m.file, m.riga),))
+                    for x in a.dati if isinstance(a.dati, frozenset) and len(a.dati) == 1 else ():
+                        stato.prova(x, nuova)
+
+    def _raffina_chiamata(self, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
+        nome = self.nome_pieno(e.func, stato)
+        if nome in ("bool",) and len(e.args) == 1:
+            return self.raffina(e.args[0], stato, vero)
+        fn = self.tutto.funzione(nome) or self._metodo(e, stato)
+        if fn is not None:
+            return self._raffina_del_progetto(fn, e, stato, vero)
+        if vero:
+            libreria.controlla(self, e, nome or "", stato)
+        elif nome == "any" and len(e.args) == 1:
+            self._ogni_elemento(e.args[0], stato, False)
+        if vero and nome == "all" and len(e.args) == 1:
+            self._ogni_elemento(e.args[0], stato, True)
+        return stato
+
+    def _raffina_del_progetto(self, fn: Function, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
+        """Una funzione del progetto che risponde si' o no: cosa prova la risposta."""
+        c = self.tutto.chiama(self, fn, e, stato)
+        if c is None:
+            return stato
+        fini = [c.raffina(espr, st.copia(), vero) if espr is not None else (None if vero else st)
+                for espr, _, st in c.ritorni]
+        if c.finita is not None and not vero:
+            fini.append(c.finita)
+        insieme = unisci_stati(fini)
+        if insieme is None:
+            return stato
+        return self._porta_i_fatti(insieme, stato)
+
+    def _porta_i_fatti(self, da: Stato, stato: Stato) -> Stato:
+        for k, prove in da.fatti.items():
+            stato.fatti[k] = (*stato.fatti.get(k, ()), *(p for p in prove if p not in stato.fatti.get(k, ())))
+        return stato
+
+    def _ogni_elemento(self, g: ast.expr, stato: Stato, vero: bool) -> None:
+        """`all(c in AMMESSI for c in x)`, `not any(c not in AMMESSI for c in x)`: cosa si prova di ogni elemento."""
+        if not isinstance(g, (ast.GeneratorExp, ast.ListComp)) or len(g.generators) != 1 or g.generators[0].ifs \
+                or not isinstance(g.generators[0].target, ast.Name):
+            return
+        giro = g.generators[0]
+        simboli = libreria.caratteri_ammessi(self, g.elt, giro.target.id, stato, vero)
+        if simboli is not None:
+            speciali = "".join(sorted({c for c in simboli if not c.isalnum()}))
+            m = self.perche(g, M_("controllato lettera per lettera: passano solo lettere, cifre e «{simboli}»", simboli=speciali)
+                            if speciali else M_("controllato lettera per lettera: passano solo lettere e cifre"))
+            self.prova_su(giro.iter, Prova("caratteri", (m,), speciali), stato)
+        dentro = stato.copia()
+        chi = ("nato", next(_numeri))
+        dentro.nomi[giro.target.id] = dato(chi)
+        dopo = self.raffina(g.elt, dentro, vero)
+        prove = [] if dopo is None else [p for a in dopo.visto(dopo.nomi[giro.target.id]) for p in a[0].prove
+                                         if isinstance(a, tuple) and len(a) == 1]
+        for p in prove:
+            if p.come != "senza":
+                self.prova_su(giro.iter, Prova("elementi", p.motivi, interne=(p,)), stato)
+
+    # -------------------------------------------------------------- espressioni
+    def annota(self, e: ast.AST, v: Valore) -> None:
+        if self.registra:
+            self.tutto.registro.setdefault(id(e), set()).add(v)
+
+    def val(self, e: ast.expr | None, stato: Stato) -> Valore:
+        """Il valore di un'espressione, con le prove che si hanno in quel punto."""
+        if e is None:
+            return IGNOTO
+        fa = _ESPRESSIONI.get(type(e))
+        v = stato.visto(fa(self, e, stato)) if fa else self._e_ignota(e, stato)
+        self.annota(e, v)
+        return v
+
+    def _e_ignota(self, e: ast.expr, stato: Stato) -> Valore:
+        for x in ast.iter_child_nodes(e):
+            if isinstance(x, ast.expr):
+                self.val(x, stato)
+        return self.nuovo()
+
+    def _e_costante(self, e: ast.Constant, stato: Stato) -> Valore:
+        if isinstance(e.value, bytes):
+            return scritto(e.value.decode("latin-1"))
+        return scritto(str(e.value))
+
+    def _e_nome(self, e: ast.Name, stato: Stato) -> Valore:
+        if e.id in stato.nomi:
+            return stato.nomi[e.id]
+        locale = self.funzione is not None and self.legami.get(e.id) and f"{self.ambito}.{e.id}" not in self.definite \
+            and not self.tutto.solo_importato(self.funzione.node, e.id)
+        if locale or (self.tutto.legato_fuori(self.funzione, e.id) and not self._annidata(e.id)):
+            return IGNOTO  # di una funzione, non ancora assegnata su questa strada (o cambiata da altri)
+        pieno = self.nome_pieno(e, stato)
+        if self.tutto.funzione(pieno) is not None:
+            return frozenset({Oggetto("funzione", pieno)})
+        return libreria.oggetto(self, pieno or "", e) or self.tutto.valore_di_modulo(self.modulo, e.id)
+
+    def _e_attributo(self, e: ast.Attribute, stato: Stato) -> Valore:
+        pieno = self.nome_pieno(e, stato)
+        if pieno is not None:
+            noto = libreria.oggetto(self, pieno, e) or self.tutto.valore_pieno(pieno)
+            if noto is not None:
+                return noto
+        base = self.val(e.value, stato)
+        return libreria.attributo(self, e, base, stato)
+
+    def _e_unito(self, e: ast.JoinedStr, stato: Stato) -> Valore:
+        return concatena(*(self.val(x, stato) for x in e.values)) if e.values else scritto("")
+
+    def _e_formattato(self, e: ast.FormattedValue, stato: Stato) -> Valore:
+        v = self.val(e.value, stato)
+        if e.conversion == 114:  # !r
+            return conserva(v, ()) if all(isinstance(a, tuple) for a in v) else self.nuovo()
+        formato = "".join(str(x.value) for x in e.format_spec.values if isinstance(x, ast.Constant)) \
+            if isinstance(e.format_spec, ast.JoinedStr) else ""
+        return libreria.con_formato(self, v, formato, e)
+
+    def _e_operazione(self, e: ast.BinOp, stato: Stato) -> Valore:
+        if isinstance(e.op, ast.Mod) and testi(self.val(e.left, stato)) is not None:
+            return libreria.percento(self, e, stato)
+        a, b = self.val(e.left, stato), self.val(e.right, stato)
+        if isinstance(e.op, ast.Add):
+            if all(isinstance(x, Elenco) for x in (*a, *b)):
+                return frozenset({Elenco(unione([x.elementi for x in (*a, *b)]))})
+            return concatena(a, b)
+        if isinstance(e.op, ast.Div) and not all(libreria.numerico(x) for x in (*a, *b)):
+            return concatena(a, scritto(GIUNTO), b)
+        if isinstance(e.op, ast.Mult) and (testi(a) is not None or testi(b) is not None or _liste_scritte(a)):
+            return a if _liste_scritte(a) else provato("scritto") if testi(a) is not None else self.nuovo()
+        if all(libreria.numerico(x) for x in (*a, *b)):
+            return provato("numero", *(m for x in (*a, *b) for p in x if isinstance(p, Dato) for q in p.prove[:1] for m in q.motivi))
+        return self.nuovo()
+
+    def _e_oppure(self, e: ast.BoolOp, stato: Stato) -> Valore:
+        """`x or "nome"`: uno qualunque dei pezzi; gli ultimi si leggono solo se i primi erano falsi (o veri)."""
+        valori, resto = [], stato.copia()
+        for x in e.values:
+            v = self.val(x, resto)
+            valori.append(v)
+            avanti = self.raffina(x, resto, isinstance(e.op, ast.And))
+            if avanti is None:
+                break
+            resto = avanti
+        return unione(valori)
+
+    def _e_se(self, e: ast.IfExp, stato: Stato) -> Valore:
+        si, no = self.raffina(e.test, stato.copia(), True), self.raffina(e.test, stato.copia(), False)
+        return unione([s.visto(self.val(x, s)) for x, s in ((e.body, si), (e.orelse, no)) if s is not None])
+
+    def _e_risposta(self, e, stato: Stato) -> Valore:  # confronti e `not x`: vero o falso
+        for x in ast.iter_child_nodes(e):
+            if isinstance(x, ast.expr):
+                self.val(x, stato)
+        if isinstance(e, ast.UnaryOp) and not isinstance(e.op, ast.Not):
+            v = self.val(e.operand, stato)
+            return v if all(libreria.numerico(a) for a in v) else self.nuovo()
+        return scritto("True")
+
+    def _e_assegnata(self, e: ast.NamedExpr, stato: Stato) -> Valore:
+        v = self.val(e.value, stato)
+        self.assegna(e.target, v, stato, e.value)
+        return v
+
+    def _e_elemento(self, e: ast.Subscript, stato: Stato) -> Valore:
+        base = self.val(e.value, stato)
+        if isinstance(e.slice, ast.Slice):
+            for x in (e.slice.lower, e.slice.upper, e.slice.step):
+                if x is not None:
+                    self.val(x, stato)
+            return conserva(base, ("caratteri", "nome", "html")) if all(isinstance(a, tuple) for a in base) else base
+        return libreria.elemento(self, e, base, self.val(e.slice, stato), stato)
+
+    def _e_lista(self, e, stato: Stato) -> Valore:
+        valori = []
+        for x in e.elts:
+            v = self.val(x.value if isinstance(x, ast.Starred) else x, stato)
+            valori.append(elementi_di(v) if isinstance(x, ast.Starred) else v)
+        if isinstance(e, ast.Tuple) and valori and not any(isinstance(x, ast.Starred) for x in e.elts) \
+                and any(testi(v) is None for v in valori):
+            return frozenset({Oggetto("tupla", tuple(valori))})
+        return frozenset({Elenco(unione(valori) if valori else frozenset())})
+
+    def _e_dizionario(self, e: ast.Dict, stato: Stato) -> Valore:
+        valori = [self.val(x, stato) for x in e.values]
+        if any(k is None for k in e.keys):
+            for k in e.keys:
+                self.val(k, stato)
+            return frozenset({Elenco(IGNOTO, IGNOTO)})
+        chiavi = [self.val(k, stato) for k in e.keys]
+        nomi = [testi(k) for k in chiavi]
+        campi = tuple((n[0], v) for n, v in zip(nomi, valori, strict=True) if n) if all(n and len(n) == 1 for n in nomi) else ()
+        return frozenset({Elenco(unione(valori) if valori else frozenset(), unione(chiavi) if chiavi else frozenset(), campi)})
+
+    def _e_comprensione(self, e, stato: Stato) -> Valore:
+        dentro: Stato | None = stato.copia()
+        for g in e.generators:
+            if dentro is None:
+                return frozenset({Elenco(frozenset())})
+            self.assegna(g.target, self._fresco(elementi_di(self.val(g.iter, dentro))), dentro)
+            for test in g.ifs:
+                dentro = self.raffina(test, dentro, True) if dentro is not None else None
+        if dentro is None:
+            return frozenset({Elenco(frozenset())})
+        if isinstance(e, ast.DictComp):
+            k, v = self.val(e.key, dentro), self.val(e.value, dentro)
+            return frozenset({Elenco(anonimo(dentro.visto(v)), anonimo(dentro.visto(k)))})
+        return frozenset({Elenco(anonimo(dentro.visto(self.val(e.elt, dentro))))})
+
+    def _e_produce(self, e, stato: Stato) -> Valore:
+        self.genera = True
+        self.val(e.value, stato)
+        return IGNOTO
+
+    def _e_dentro(self, e, stato: Stato) -> Valore:  # await x, *x
+        return self.val(e.value, stato)
+
+    def _e_funzione(self, e: ast.Lambda, stato: Stato) -> Valore:
+        return IGNOTO
+
+    # -------------------------------------------------------------- chiamate
+    def _metodo(self, e: ast.Call, stato: Stato) -> Function | None:
+        """Il metodo di un oggetto di una classe del progetto."""
+        if not isinstance(e.func, ast.Attribute):
+            return None
+        base = self.val(e.func.value, stato)
+        if len(base) != 1 or not isinstance(o := next(iter(base)), Oggetto) or o.tipo != "istanza":
+            return None
+        fn = self.an.method(str(o.dati), e.func.attr)
+        return self.tutto.funzione(fn.qual) if fn is not None else None
+
+    def _e_chiamata(self, e: ast.Call, stato: Stato) -> Valore:
+        nome = self.nome_pieno(e.func, stato)
+        fn = self.tutto.funzione(nome) or self._metodo(e, stato)
+        if fn is None and isinstance(e.func, ast.Name) and e.func.id in stato.nomi:
+            for a in stato.nomi[e.func.id]:
+                if isinstance(a, Oggetto) and a.tipo == "funzione" and len(stato.nomi[e.func.id]) == 1:
+                    if a.dati in self.cattura:  # la funzione avvolta da un decoratore: qui viene chiamata davvero
+                        self.cattura[str(a.dati)].append(({}, stato.copia()))
+                    fn = self.tutto.funzione(str(a.dati))
+        if fn is not None:
+            return self._del_progetto(fn, e, stato)
+        return libreria.chiama(self, e, nome or "", stato)
+
+    def _del_progetto(self, fn: Function, e: ast.Call, stato: Stato) -> Valore:
+        c = self.tutto.chiama(self, fn, e, stato)
+        for x in (*e.args, *(k.value for k in e.keywords)):  # una lista passata a una funzione puo' cambiare
+            if isinstance(x, ast.Name) and _mutabile(stato.nomi.get(x.id, IGNOTO)):
+                stato.nomi[x.id] = IGNOTO
+        if c is None:
+            return self.nuovo()
+        fini = [st for _, _, st in c.ritorni] + ([c.finita] if c.finita is not None else [])
+        insieme = unisci_stati(fini)
+        if insieme is None:
+            return self.nuovo()  # non torna mai: il resto non si raggiunge
+        self._porta_i_fatti(insieme, stato)
+        valori = [v for _, v, _ in c.ritorni] + ([scritto("None")] if c.finita is not None else [])
+        return IGNOTO if c.genera else unione(valori)
+
+
+def _dimentica(s: Stato) -> Stato:
+    """Alla fine di un giro: i valori tengono le prove, ma non si riconoscono piu' nel giro dopo."""
+    return Stato({n: anonimo(s.visto(v)) for n, v in s.nomi.items()},
+                 {k: v for k, v in s.fatti.items()}, {})
+
+
+def _con_prova(a, p: Prova):
+    """Una variante di una variabile controllata: la prova vale per tutto il testo che contiene."""
+    if isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato):
+        return a if p in a[0].prove else (replace(a[0], prove=(*a[0].prove, p)),)
+    if isinstance(a, tuple) and testo_scritto(a) is None and p.come in (*INERTI, "caratteri"):
+        return (Dato(None, (p,)),)
+    if isinstance(a, Elenco) and p.come == "elementi":
+        return replace(a, elementi=frozenset(_con_prova(x, q) for x in a.elementi for q in p.interne[:1]), campi=())
+    return a
+
+
+def _mutabile(v: Valore) -> bool:
+    return any(isinstance(a, Elenco) for a in v)
+
+
+def _liste_scritte(v: Valore) -> bool:
+    return all(isinstance(a, Elenco) and testi(a.elementi) is not None for a in v)
+
+
+def _e_none(e: ast.expr) -> bool:
+    return isinstance(e, ast.Constant) and e.value is None
+
+
+def _testi_del_caso(p: ast.pattern) -> list | None:
+    """I valori di `case "a" | "b"`, se sono tutti scritti nel codice."""
+    if isinstance(p, ast.MatchValue) and isinstance(p.value, ast.Constant):
+        return [p.value.value]
+    if isinstance(p, ast.MatchOr):
+        parti = [_testi_del_caso(x) for x in p.patterns]
+        return None if any(x is None for x in parti) else [y for x in parti for y in x or ()]
+    if isinstance(p, ast.MatchAs) and p.pattern is not None:
+        return _testi_del_caso(p.pattern)
+    return None
+
+
+_ISTRUZIONI = {
+    ast.FunctionDef: Cammino._i_funzione, ast.AsyncFunctionDef: Cammino._i_funzione, ast.ClassDef: Cammino._i_classe,
+    ast.Assign: Cammino._i_assegna, ast.AnnAssign: Cammino._i_assegna_tipo, ast.AugAssign: Cammino._i_aumenta,
+    ast.Return: Cammino._i_ritorna, ast.Raise: Cammino._i_solleva, ast.Break: Cammino._i_esci,
+    ast.Continue: Cammino._i_prosegui, ast.If: Cammino._i_se, ast.For: Cammino._i_ciclo, ast.AsyncFor: Cammino._i_ciclo,
+    ast.While: Cammino._i_ciclo, ast.With: Cammino._i_con, ast.AsyncWith: Cammino._i_con, ast.Try: Cammino._i_prova,
+    ast.TryStar: Cammino._i_prova, ast.Match: Cammino._i_scegli, ast.Delete: Cammino._i_togli,
+    ast.Expr: Cammino._i_espressione, ast.Assert: Cammino._i_verifica,
+}
+_ESPRESSIONI = {
+    ast.Constant: Cammino._e_costante, ast.Name: Cammino._e_nome, ast.Attribute: Cammino._e_attributo,
+    ast.JoinedStr: Cammino._e_unito, ast.FormattedValue: Cammino._e_formattato, ast.BinOp: Cammino._e_operazione,
+    ast.BoolOp: Cammino._e_oppure, ast.IfExp: Cammino._e_se, ast.Compare: Cammino._e_risposta,
+    ast.UnaryOp: Cammino._e_risposta, ast.NamedExpr: Cammino._e_assegnata, ast.Subscript: Cammino._e_elemento,
+    ast.List: Cammino._e_lista, ast.Tuple: Cammino._e_lista, ast.Set: Cammino._e_lista, ast.Dict: Cammino._e_dizionario,
+    ast.ListComp: Cammino._e_comprensione, ast.SetComp: Cammino._e_comprensione,
+    ast.GeneratorExp: Cammino._e_comprensione, ast.DictComp: Cammino._e_comprensione, ast.Yield: Cammino._e_produce,
+    ast.YieldFrom: Cammino._e_produce, ast.Await: Cammino._e_dentro, ast.Starred: Cammino._e_dentro,
+    ast.Lambda: Cammino._e_funzione, ast.Call: Cammino._e_chiamata,
+}
+
+__all__ = ["Cammino", "TroppoLungo", "MAX_CHIAMATE", "RICHIESTA", "prova_da_modello"]

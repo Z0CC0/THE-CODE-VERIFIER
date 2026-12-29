@@ -106,10 +106,7 @@ class Traduttore:
         ambito.nomi.setdefault(nome, self._nuovo(nome + SEGNO) if di_blocco else nome)
 
     def _trova(self, nome: str) -> tuple[str, _Funzione | None]:
-        for a in reversed(self.ambiti):
-            if nome in a.nomi:
-                return a.nomi[nome], a.funzione
-        return nome, None
+        return next(((a.nomi[nome], a.funzione) for a in reversed(self.ambiti) if nome in a.nomi), (nome, None))
 
     def _bersaglio(self, nome: str, n: Nodo) -> ast.Name:
         """Il nome da assegnare; se e' di una funzione piu' esterna lo si segna."""

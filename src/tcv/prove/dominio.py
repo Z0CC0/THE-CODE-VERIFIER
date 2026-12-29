@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from itertools import product
 
 from tcv.lingua import M_, Testo, unisci
-from tcv.tools.flow import EXTRA_CHARS, SQL_TEXT, anchored_chars
+from tcv.tools.flow import EXTRA_CHARS, anchored_chars
 
 # "cartella": svuotare, elencare o creare cartelle, dove anche un nome come ".." fa danno.
 # "argomento": un pezzo di comando che la shell legge dopo altri. "external": un indirizzo aperto con il programma di sistema, dove conta il protocollo;
@@ -798,7 +798,3 @@ def spiega(tipo: str, motivi: tuple[Motivo, ...], file: str, riga: int) -> Testo
         parti.append(M_("{cosa} (riga {riga})", cosa=cosa, riga=m.riga) if m.file == file else
                      M_("{cosa} ({file}, riga {riga})", cosa=cosa, file=m.file, riga=m.riga))
     return unisci("; ", parti)
-
-
-def sembra_sql(a) -> bool:
-    return isinstance(a, tuple) and bool(SQL_TEXT.search(" x ".join(p for p in a if isinstance(p, str))))

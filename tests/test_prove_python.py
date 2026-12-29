@@ -2915,6 +2915,9 @@ db = sqlite3.connect('x.db')
 """
 
 
+IN_ORDINE = "select * from t order by "   # a parte: nei testi con {} sembrerebbe una query scritta qui
+
+
 def fastapi(codice: str):
     testo = FASTAPI + textwrap.dedent(codice)
     riga = next(i for i, r in enumerate(testo.splitlines(), 1) if "# QUI" in r)
@@ -2947,7 +2950,7 @@ def test_parametri_controllati_da_fastapi(parametro, sicuro):
             return o
         @app.get('/x')
         def x({parametro}):
-            return db.execute(f'select * from t order by {{o}}').fetchall()  # QUI
+            return db.execute(f'{IN_ORDINE}{{o}}').fetchall()  # QUI
         """)
     assert (trovato is not None) is sicuro
 
@@ -2965,7 +2968,7 @@ def test_campi_di_un_modello_pydantic(campo, sicuro):
             {campo}
         @app.post('/x')
         def x(f: Filtro):
-            return db.execute('select * from t order by ' + f.o).fetchall()  # QUI
+            return db.execute('{IN_ORDINE}' + f.o).fetchall()  # QUI
         """)
     assert (trovato is not None) is sicuro
 
@@ -2984,7 +2987,7 @@ class Filtro(BaseModel):
         {controllo}
 @app.post('/x')
 def x(f: Filtro):
-    return db.execute('select * from t order by ' + f.o).fetchall()  # QUI
+    return db.execute('{IN_ORDINE}' + f.o).fetchall()  # QUI
 """)
     assert (trovato is not None) is sicuro
 
@@ -3005,7 +3008,7 @@ def test_schema_di_marshmallow(campo, sicuro):
         @app.post('/x')
         def x():
             dati = Filtro().load(request.get_json())
-            return str(db.execute(f"select * from t order by {{dati['o']}}").fetchall())  # QUI
+            return str(db.execute(f"{IN_ORDINE}{{dati['o']}}").fetchall())  # QUI
         """)
     assert (trovato is not None) is sicuro
 
@@ -3061,7 +3064,7 @@ def test_un_campo_controllato_resta_tale_finche_nessuno_tocca_l_oggetto(prima_de
             if opzioni.ordine not in ('nome', 'data'):
                 raise ValueError(opzioni.ordine)
             {prima_dell_uso}
-            return db.execute('select * from t order by ' + opzioni.ordine).fetchall()  # QUI
+            return db.execute('{IN_ORDINE}' + opzioni.ordine).fetchall()  # QUI
         """)
     assert (trovato is not None) is sicuro
 

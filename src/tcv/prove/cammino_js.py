@@ -235,7 +235,8 @@ class CamminoJs(Cammino):
 
     def _trovato(self, x: ast.Call, op: ast.cmpop, y: ast.expr, stato: Stato, vero: bool) -> None:
         """`LISTA.indexOf(x) !== -1`, `nome.indexOf("..") === -1`, `p.indexOf(base) === 0`."""
-        assert isinstance(x.func, ast.Attribute)
+        if not isinstance(x.func, ast.Attribute):
+            return
         n = _numero_scritto(y)
         presente = {(ast.Eq, -1): False, (ast.NotEq, -1): True, (ast.Gt, -1): True, (ast.GtE, 0): True, (ast.Lt, 0): False,
                     (ast.LtE, -1): False}.get((type(op), n))

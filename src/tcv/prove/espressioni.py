@@ -125,8 +125,7 @@ def _gruppi(modello: str) -> list[tuple[str | None, str]]:
             continue
         if c == "(":
             m = re.match(r"\((?:\?P?<(\w+)>|(\?))?", modello[i:])
-            assert m is not None
-            if m.group(2):
+            if m is None or m.group(2):
                 aperti.append((-1, i))
             else:
                 out.append((m.group(1), ""))

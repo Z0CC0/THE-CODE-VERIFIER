@@ -135,7 +135,6 @@ class ProvePython:
         self._righe: dict[tuple[str, str], list[str]] = {}
         self._citate: dict[str, list[tuple[Module, ast.Call]]] = {}
         self._ripetute = self._funzioni_ripetute()
-        self._moduli_dei_nodi: dict[int, Module] = {}
 
     # ------------------------------------------------------------- chi vede chi
     IMPORTA_A_SORPRESA = re.compile(r"\bimportlib\b|__import__")

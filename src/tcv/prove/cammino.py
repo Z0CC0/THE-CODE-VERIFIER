@@ -287,16 +287,15 @@ class Cammino:
         return stato
 
     def _i_ciclo(self, s, stato: Stato) -> Stato | None:
-        testa: Stato | None = stato.copia()
+        testa = stato.copia()
         usciti: list[Stato] = []
         for giro in range(MAX_GIRI + 1):
-            assert testa is not None
             self.cicli.append(([], []))
             dentro = self._entra(s, testa.copia())
             fine = self.blocco(s.body, dentro)
             usciti, seguiti = self.cicli.pop()
             nuova = unisci_stati([stato, *(_dimentica(x) for x in (fine, *seguiti) if x is not None)])
-            if nuova == testa:
+            if nuova is None or nuova == testa:
                 break
             testa = nuova if giro < MAX_GIRI - 1 else self._ignora_i_cambiati(s, stato)
         finito = self._finisce(s, testa)

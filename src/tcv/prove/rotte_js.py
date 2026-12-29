@@ -297,7 +297,8 @@ class Rotte:
 
     def _uso(self, mod: Module, ch: ast.Call, percorso: str | None, stato: Stato) -> Stato:
         """`app.use(controlla)`, `app.use("/api", controlla)`, `router.param("id", controlla)`, `addHook("preHandler", f)`."""
-        assert isinstance(ch.func, ast.Attribute)
+        if not isinstance(ch.func, ast.Attribute):
+            return stato
         da, args = self._da(mod, ch), list(ch.args)
         primo = args[0].value if args and isinstance(args[0], ast.Constant) and isinstance(args[0].value, str) else None
         if ch.func.attr == "param":
@@ -513,7 +514,8 @@ def _e_rotta(ch: ast.Call) -> bool:
 
 def _scomponi(ch: ast.Call, nodo: ast.AST | None) -> tuple[str | None, str | None, list[ast.expr]]:
     """(il router, il percorso, cio' che viene prima della funzione)."""
-    assert isinstance(ch.func, ast.Attribute)
+    if not isinstance(ch.func, ast.Attribute):
+        return None, None, []
     args = []
     for a in ch.args:
         if a is nodo:

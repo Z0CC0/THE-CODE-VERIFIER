@@ -33,8 +33,9 @@ if TYPE_CHECKING:
 # "schema": un campo; "schema-oggetto": i campi; "catena": una regola di express-validator; "controllore": la funzione di ajv.
 TIPI = {"schema", "schema-oggetto", "schema-lista", "esito-schema", "esito-joi", "catena", "esito-catena", "esito-richiesta", "controllore", "ajv"}
 _NUMERICI = {"number", "bigint", "boolean", "date", "bool", "int", "int32", "uint32", "int64", "uint64", "float32", "float64", "nan"}
-_CON_FORMA = {"uuid": "-", "uuidv4": "-", "uuidv7": "-", "guid": "-", "cuid": "", "cuid2": "", "ulid": "", "nanoid": "-_", "hex": "", "alphanum": "",
-              "token": "_", "datetime": "-:.+", "iso": "-:.+", "base64url": "-_"}
+_CON_FORMA = {forma: segni for segni, forme in {
+    "": ("cuid", "cuid2", "ulid", "hex", "alphanum"), "-": ("uuid", "uuidv4", "uuidv7", "guid"), "_": ("token",),
+    "-_": ("nanoid", "base64url"), "-:.+": ("datetime", "iso")}.items() for forma in forme}
 _INNOCUI = {"min", "max", "length", "nonempty", "optional", "nullable", "nullish", "required", "describe", "brand", "readonly",
             "openapi", "meta", "label", "note", "description", "message", "messages", "error", "strict", "integer", "int", "positive",
             "nonnegative", "negative", "finite", "safe", "gt", "gte", "lt", "lte", "greater", "less", "multipleOf", "multiple",

@@ -37,7 +37,7 @@ _PER_CWE = {"CWE-89": "sql", "CWE-564": "sql", "CWE-78": "shell", "CWE-77": "she
 _PER_REGOLA = {"B608": "sql", "B602": "shell", "B604": "shell", "B605": "shell", "B609": "shell", "B310": "url",
                "B102": "code", "B307": "code", "B301": "code", "B506": "code", "B308": "html", "B703": "html"}
 # Regole che parlano d'altro anche se il CWE e' lo stesso: un filtro scritto male, la libreria usata, un archivio.
-_ALTRO = ("sanitization", "extractall", "direct-use-of-jinja2", "autoescape", "avoid-pickle", "message-origin")
+_ALTRO = ("sanitization", "extractall", "direct-use-of-jinja2", "autoescape", "message-origin")
 
 
 def tipo_di(f: Finding) -> str | None:

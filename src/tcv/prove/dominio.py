@@ -45,7 +45,7 @@ class Prova:
     puo' essere ".."), nome-pulito (mai ".."), dentro (percorso controllato dentro una cartella), senza (non contiene
     `simboli`), senza-testo (lo stesso, ma solo se e' un testo e non una lista), testo (non e' una lista), html, html-testo (escape senza virgolette), html-pulito (ripulito da una libreria), shell, sql
     (escape della libreria del database), percento (codifica degli indirizzi; percento-js lascia l'apice), host (sito controllato), protocollo (http, https o mailto), interno
-    (indirizzo del programma stesso), elementi (ogni elemento ha le prove `interne`)."""
+    (indirizzo del programma stesso), firmato (scritto dal programma: la firma e' controllata), elementi (ogni elemento ha le prove `interne`)."""
     come: str
     motivi: tuple[Motivo, ...] = ()
     simboli: str = ""
@@ -367,7 +367,8 @@ def prova_da_modello(modello: str, opzioni_sicure: bool, intero: bool, motivo: M
     speciali = "".join(sorted({c for c in simboli if not c.isalnum()}))
     if set(simboli) and set(simboli) <= set("0123456789"):
         return Prova("numero", (motivo,))
-    return Prova("caratteri", (motivo,), speciali)
+    senza_lettere = (Prova("senza-lettere"),) if speciali and all(c.isdigit() or not c.isalnum() for c in simboli) else ()
+    return Prova("caratteri", (motivo,), speciali, senza_lettere)
 
 
 # ------------------------------------------------------------------ e' sicuro per questo pericolo?
@@ -511,6 +512,18 @@ def _solo_inerti(a: Pezzi) -> tuple[Motivo, ...] | None:
     return _pezzo_per_pezzo(a, lambda d, i: None)
 
 
+def _ricostruito(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """pickle.loads(dati): va bene anche cio' che il programma ha scritto e firmato."""
+    return _pezzo_per_pezzo(a, lambda d, i: next((p.motivi for p in _con(d, "firmato")), None) if len(a) == 1 else None)
+
+
+def _calcolo(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """eval() di soli numeri e segni: senza lettere, quadre e virgolette JavaScript puo' solo fare un conto."""
+    if any(isinstance(p, str) and not re.fullmatch(r"[\s();]*(?:return\b)?[\s();]*", p) for p in a):
+        return _solo_inerti(a)
+    return _pezzo_per_pezzo(a, lambda d, i: next((p.motivi for p in _con(d, "caratteri") if p.interne and set(p.simboli) <= set("+-*/%(). \t\n\r\f\v")), None))
+
+
 # --- percorsi
 def _percorso(a: Pezzi) -> tuple[Motivo, ...] | None:
     return _pezzo_per_pezzo(a, lambda d, i: _pezzo_di_percorso(a, d, i, cartella=False))
@@ -521,8 +534,8 @@ def _cartella(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 
 def _pezzo_di_percorso(a: Pezzi, d: Dato, i: int, cartella: bool) -> tuple[Motivo, ...] | None:
-    if any(True for _ in _con(d, "programma")):
-        return ()
+    if (p := next(iter(_con(d, "programma")), None)) is not None:
+        return p.motivi
     if i == 0:
         ultimo = i + 1 == len(a) and not cartella   # basename("..") e' "..": per un file va bene, per una cartella no
         dentro = next((p.motivi for p in _con(d, "dentro") if ultimo or p.simboli != "file"), None)
@@ -600,8 +613,9 @@ def _url(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 def _redirect(a: Pezzi) -> tuple[Motivo, ...] | None:
     primo = a[0] if a else ""
-    if isinstance(primo, Dato) and (p := next(iter(_con(primo, "interno")), None)):
-        return p.motivi
+    if isinstance(primo, Dato) and (p := next(iter(_con(primo, "interno")), None)):   # "/" + "/altro.sito" no
+        dopo = a[1] if len(a) > 1 else "?"
+        return p.motivi if isinstance(dopo, str) and dopo[:1] in ("?", "#", "&") else None
     if isinstance(primo, str) and _PERCORSO_INTERNO.match(_indirizzo_con_segni(a)):
         return ()
     if isinstance(primo, Dato) and any(True for _ in _con(primo, "programma")) and len(a) == 1:
@@ -694,7 +708,7 @@ def _modello(a: Pezzi) -> tuple[Motivo, ...] | None:
     if not all(isinstance(p, str) for p in a):
         return None
     testo = "".join(str(p) for p in a)
-    if any(re.search(r"\bsafe\b|autoescape|\bMarkup\b|\bimport\b|\binclude\b|\bextends\b|\bcall\b", x) for x in _JINJA.findall(testo)):
+    if any(re.search(r"\bsafe(?:seq)?\b|autoescape|\bMarkup\b|\bimport\b|\binclude\b|\bextends\b|\bcall\b", x) for x in _JINJA.findall(testo)):
         return None
     pezzi: list[str | Dato] = []
     fine = 0
@@ -707,13 +721,14 @@ def _modello(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 
 _CONTROLLI: dict[str, Callable[[Pezzi], tuple[Motivo, ...] | None]] = {
-    "shell": _shell, "code": _solo_inerti, "deserialization": _solo_inerti, "sql": _sql, "path": _percorso,
+    "shell": _shell, "code": _solo_inerti, "deserialization": _ricostruito, "sql": _sql, "path": _percorso,
     "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html, "external": _external, "external-sito": _external_sito,
-    "argomento": _argomento, "modello": _modello,
+    "argomento": _argomento, "modello": _modello, "calcolo": _calcolo,
 }
 
 
 # ------------------------------------------------------------------ quello che si scrive nella nota
+DAL_MODELLO = M_("il modello e' scritto nel codice e il dato ci passa come variabile: i caratteri speciali vengono protetti")
 _TUTTO_SCRITTO = {
     "sql": M_("il testo della query e' scritto tutto nel codice: nessun pezzo arriva da fuori"),
     "shell": M_("il comando e' scritto tutto nel codice: nessun pezzo arriva da fuori"),

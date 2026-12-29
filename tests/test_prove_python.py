@@ -43,6 +43,471 @@ def motivo(tipo: str, codice: str, **altri: str):
 
 
 NON_BASTA = {
+    "django Template con safe": ("html", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        PAGINA = Template('<p>{{ q|safe }}</p>')
+        def vista(request):
+            return HttpResponse(PAGINA.render(Context({'q': request.GET['q']})))  # QUI
+        """),
+    "django Template senza escape": ("html", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        PAGINA = Template('<p>{{ q }}</p>')
+        def vista(request):
+            return HttpResponse(PAGINA.render(Context({'q': request.GET['q']}, autoescape=False)))  # QUI
+        """),
+    "django Template in uno script": ("html", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        PAGINA = Template("<script>var q = '{{ q }}';</script>")
+        def vista(request):
+            return HttpResponse(PAGINA.render(Context({'q': request.GET['q']})))  # QUI
+        """),
+    "django Template in un href": ("html", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        PAGINA = Template('<a href="{{ q }}">vai</a>')
+        def vista(request):
+            return HttpResponse(PAGINA.render(Context({'q': request.GET['q']})))  # QUI
+        """),
+    "django Template con mark_safe": ("html", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        PAGINA = Template('<p>{{ q }}</p>')
+        def vista(request):
+            return HttpResponse(PAGINA.render(Context({'q': mark_safe(request.GET['q'])})))  # QUI
+        """),
+    "django Template con altro testo": ("html", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        PAGINA = Template('<p>{{ q }}</p>')
+        def vista(request):
+            return HttpResponse(PAGINA.render(Context({'q': 1})) + request.GET['q'])  # QUI
+        """),
+    "django Template composto": ("html", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        def vista(request):
+            return HttpResponse(Template('<p>' + request.GET['q'] + '</p>').render(Context({})))  # QUI
+        """),
+    "jinja2 Template": ("html", """
+        from jinja2 import Environment, Template, select_autoescape
+        from markupsafe import Markup
+        T = Template('<p>{{ q }}</p>')
+        @app.get('/x')
+        def x():
+            return make_response(T.render(q=request.args['q']))  # QUI
+        """),
+    "jinja2 Environment senza escape": ("html", """
+        from jinja2 import Environment, Template, select_autoescape
+        from markupsafe import Markup
+        T = Environment().from_string('<p>{{ q }}</p>')
+        @app.get('/x')
+        def x():
+            return make_response(T.render(q=request.args['q']))  # QUI
+        """),
+    "jinja2 con Markup": ("html", """
+        from jinja2 import Environment, Template, select_autoescape
+        from markupsafe import Markup
+        T = Environment(autoescape=True).from_string('<p>{{ q }}</p>')
+        @app.get('/x')
+        def x():
+            return make_response(T.render(q=Markup(request.args['q'])))  # QUI
+        """),
+    "firma non guardata": ("code", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            corpo, firma = request.cookies['c'].split('.', 1)
+            dati = base64.b64decode(corpo)
+            hmac.compare_digest(hmac.new(CHIAVE, dati, hashlib.sha256).hexdigest(), firma)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "firma di altri dati": ("code", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            dati = base64.b64decode(request.cookies['c'])
+            altri = base64.b64decode(request.cookies['d'])
+            if not hmac.compare_digest(hmac.new(CHIAVE, altri, hashlib.sha256).hexdigest(), request.cookies['f']):
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "firma con chiave scritta": ("code", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            dati = base64.b64decode(request.cookies['c'])
+            if not hmac.compare_digest(hmac.new(b'segreto', dati, hashlib.sha256).hexdigest(), request.cookies['f']):
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "firma con chiave dalla richiesta": ("code", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            dati = base64.b64decode(request.cookies['c'])
+            if not hmac.compare_digest(hmac.new(request.cookies['k'].encode(), dati, hashlib.sha256).hexdigest(), request.cookies['f']):
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "firma dopo": ("code", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            dati = base64.b64decode(request.cookies['c'])
+            x = pickle.loads(dati)  # QUI
+            if not hmac.compare_digest(hmac.new(CHIAVE, dati, hashlib.sha256).hexdigest(), request.cookies['f']):
+                abort(403)
+            return str(x)
+        """),
+    "solo un'impronta": ("code", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            dati = base64.b64decode(request.cookies['c'])
+            if not hmac.compare_digest(hashlib.sha256(dati).hexdigest(), request.cookies['f']):
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "firma e poi comando": ("shell", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+        def leggi(valore):
+            corpo, firma = valore.split('.', 1)
+            dati = base64.urlsafe_b64decode(corpo)
+            attesa = hmac.new(CHIAVE, dati, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(attesa, firma):
+                return None
+            return dati
+
+        @app.get('/x')
+        def x():
+            dati = leggi(request.cookies['c'])
+            if dati is None:
+                abort(403)
+            os.system('echo ' + dati.decode())  # QUI
+            return ''
+        """),
+    "firma con riserva": ("code", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+        def leggi(valore):
+            corpo, firma = valore.split('.', 1)
+            dati = base64.urlsafe_b64decode(corpo)
+            attesa = hmac.new(CHIAVE, dati, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(attesa, firma):
+                return None
+            return dati
+
+        @app.get('/x')
+        def x():
+            dati = leggi(request.cookies['c']) or base64.b64decode(request.cookies['c'])
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "testo del programma con dato, tagliato": ("path", """
+        @app.get('/x')
+        def x():
+            p = (os.environ['CARTELLA'] + request.args['n'])[3:]
+            return open(p).read()  # QUI
+        """),
+    "cartella che sale di un piano": ("path", """
+        @app.get('/x')
+        def x():
+            d = os.path.realpath(os.path.join(os.environ['CARTELLA'], os.path.basename(request.args['n'])))
+            return open(os.path.join(d, 'config.txt')).read()  # QUI
+        """),
+    "aiutante che cambia il parametro": ("sql", """
+        def valida(v):
+            v = v.split(',')[0]
+            return v in ('nome', 'data')
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            if not valida(o):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "aiutante con i parametri scambiati": ("sql", """
+        def valida(a, b):
+            return a in ('nome', 'data')
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            p = request.args.get('p', 'nome')
+            if not valida(b=o, a=p):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "aiutante che dice sempre di si'": ("sql", """
+        def valida(v):
+            if v not in ('nome', 'data'):
+                print('strano')
+            return True
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            if not valida(o):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "aiutante e poi un altro valore": ("sql", """
+        def valida(v):
+            return v in ('nome', 'data')
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            if not valida(o):
+                abort(400)
+            o = request.args.get('p', 'nome')
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "coppia con il valore non controllato": ("sql", """
+        def scegli(v):
+            if v not in ('nome', 'data'):
+                return False, v
+            return True, v
+        @app.get('/x')
+        def x():
+            ok, o = scegli(request.args['o'])
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "coppia scambiata": ("sql", """
+        def scegli(v, w):
+            if v not in ('nome', 'data'):
+                return None, 'no'
+            return w, v
+        @app.get('/x')
+        def x():
+            o, ok = scegli(request.args['o'], request.args['p'])
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "redirect con doppia barra ammessa": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/[a-z0-9/-]*', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect con barra rovescia": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/[^/].*', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect con tabulazione": ("redirect", r"""
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/\s*[a-z]+', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect con prefisso che manca": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/?[a-z.]+', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect con search": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.search(r'/[a-z]+', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect aperto in fondo e vuoto": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.match(r'/', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect con alternativa": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/[a-z]+|.+', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect interno e altro attaccato": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/[a-z]*', u):
+                abort(400)
+            return redirect(u + request.args['v'])  # QUI
+        """),
+    "redirect interno tagliato": ("redirect", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/[a-z][a-z/]*', u):
+                abort(400)
+            return redirect(u[2:])  # QUI
+        """),
+    "django siti dalla richiesta": ("redirect", """
+        from django.shortcuts import redirect as vai
+        from django.utils.http import url_has_allowed_host_and_scheme
+        def vista(request):
+            u = request.GET['n']
+            if not url_has_allowed_host_and_scheme(u, {request.GET['h']}):
+                u = '/'
+            return vai(u)  # QUI
+        """),
+    "django controllo non guardato": ("redirect", """
+        from django.shortcuts import redirect as vai
+        from django.utils.http import url_has_allowed_host_and_scheme
+        def vista(request):
+            u = request.GET['n']
+            url_has_allowed_host_and_scheme(u, {request.get_host()})
+            return vai(u)  # QUI
+        """),
+    "django controllo su un altro": ("redirect", """
+        from django.shortcuts import redirect as vai
+        from django.utils.http import url_has_allowed_host_and_scheme
+        def vista(request):
+            u = request.GET['n']
+            if not url_has_allowed_host_and_scheme(request.GET['m'], {request.get_host()}):
+                u = '/'
+            return vai(u)  # QUI
+        """),
+    "gruppo che accetta tutto": ("sql", r"""
+        @app.get('/x')
+        def x():
+            m = re.fullmatch(r'(\w+):(.*)', request.args['p'])
+            return db.execute('select * from ' + m.group(2)).fetchall()  # QUI
+        """),
+    "gruppo e poi il testo intero": ("sql", r"""
+        @app.get('/x')
+        def x():
+            m = re.match(r'(\w+)', request.args['p'])
+            if not m:
+                abort(400)
+            return db.execute('select * from ' + request.args['p']).fetchall()  # QUI
+        """),
+    "gruppo sbagliato di uno": ("sql", """
+        @app.get('/x')
+        def x():
+            m = re.search(r'([a-z]+)=((?:.|x)+)', request.args['p'])
+            return db.execute('select * from ' + m[2]).fetchall()  # QUI
+        """),
+    "gruppo con DOTALL e punto": ("sql", """
+        @app.get('/x')
+        def x():
+            m = re.search(r'a(.)b', request.args['p'], re.S)
+            return db.execute("select * from t where a = '" + m[1] + "'").fetchall()  # QUI
+        """),
+    "gruppo con VERBOSE": ("sql", """
+        @app.get('/x')
+        def x():
+            m = re.search(r'([a-z #]+)', request.args['p'], re.X)
+            return db.execute('select * from ' + m[1]).fetchall()  # QUI
+        """),
+    "next con riserva dalla richiesta": ("sql", """
+        @app.get('/x')
+        def x():
+            o = next((c for c in ('nome', 'data') if c == request.args['o']), request.args['o'])
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "next senza elenco": ("sql", """
+        @app.get('/x')
+        def x():
+            o = next(c for c in request.args.getlist('o') if c != 'x')
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "g senza conversione": ("sql", """
+        from functools import wraps
+        from flask import g
+        def anno(vista):
+            @wraps(vista)
+            def dentro(*a, **k):
+                g.anno = request.args['anno']
+                return vista(*a, **k)
+            return dentro
+        @app.get('/x')
+        @anno
+        def f():
+            return db.execute(f'select * from t where anno = {g.anno}').fetchall()  # QUI
+        """),
+    "g scritto due volte": ("sql", """
+        from functools import wraps
+        from flask import g
+        def anno(vista):
+            @wraps(vista)
+            def dentro(*a, **k):
+                g.anno = int(request.args['anno'])
+                return vista(*a, **k)
+            return dentro
+        @app.get('/x')
+        @anno
+        def f():
+            return db.execute(f'select * from t where anno = {g.anno}').fetchall()  # QUI
+        @app.before_request
+        def prima():
+            g.anno = request.args.get('anno')
+        """),
+    "g scritto con setattr": ("sql", """
+        from functools import wraps
+        from flask import g
+        def anno(vista):
+            @wraps(vista)
+            def dentro(*a, **k):
+                g.anno = int(request.args['anno'])
+                return vista(*a, **k)
+            return dentro
+        @app.get('/x')
+        @anno
+        def f():
+            return db.execute(f'select * from t where anno = {g.anno}').fetchall()  # QUI
+        @app.before_request
+        def prima():
+            setattr(g, 'anno', request.args.get('anno'))
+        """),
+    "g in un ramo": ("sql", """
+        from functools import wraps
+        from flask import g
+        def anno(vista):
+            @wraps(vista)
+            def dentro(*a, **k):
+                g.anno = int(request.args['anno']) if 'n' in request.args else request.args['anno']
+                return vista(*a, **k)
+            return dentro
+        @app.get('/x')
+        @anno
+        def f():
+            return db.execute(f'select * from t where anno = {g.anno}').fetchall()  # QUI
+        """),
+    "testo a pezzi con un dato libero": ("html", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            pagina = ('<p>ciao</p>'
+                      f'<p>{markupsafe.escape(n)}</p>'
+                      f'<p>{n}</p>')  # QUI
+            return make_response(pagina)
+        """),
     "escape di un Markup": ("html", """
         @app.get('/x')
         def x():
@@ -1118,6 +1583,223 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "django Template": ("html", "variabile", """
+        from django.http import HttpResponse
+        from django.template import Context, Template
+        PAGINA = Template('<title>Cerca</title><input name="q" value="{{ q }}"><p>{{ q }}</p>{% for v in voci %}<li>{{ v }}</li>{% endfor %}')
+        def vista(request):
+            q = request.GET.get('q', '')
+            return HttpResponse(PAGINA.render(Context({'q': q, 'voci': [q]})))  # QUI
+        """),
+    "jinja2 con autoescape": ("html", "variabile", """
+        from jinja2 import Environment, Template, select_autoescape
+        from markupsafe import Markup
+        T = Environment(autoescape=True).from_string('<p>{{ q }}</p>')
+        @app.get('/x')
+        def x():
+            return make_response(T.render(q=request.args['q']))  # QUI
+        """),
+    "jinja2 con select_autoescape": ("html", "variabile", """
+        from jinja2 import Environment, Template, select_autoescape
+        from markupsafe import Markup
+        AMB = Environment(autoescape=select_autoescape(default_for_string=True))
+        T = AMB.from_string('<p>{{ q }}</p>')
+        @app.get('/x')
+        def x():
+            return make_response(T.render(q=request.args['q']))  # QUI
+        """),
+    "pickle firmato": ("code", "hmac.compare_digest", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            corpo, firma = request.cookies['c'].split('.', 1)
+            dati = base64.b64decode(corpo)
+            if not hmac.compare_digest(hmac.new(CHIAVE, dati, hashlib.sha256).hexdigest(), firma):
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "pickle firmato in una funzione": ("code", "hmac.compare_digest", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+        def leggi(valore):
+            corpo, firma = valore.split('.', 1)
+            dati = base64.urlsafe_b64decode(corpo)
+            attesa = hmac.new(CHIAVE, dati, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(attesa, firma):
+                return None
+            return dati
+
+        @app.get('/x')
+        def x():
+            dati = leggi(request.cookies['c'])
+            if dati is None:
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "pickle firmato sul testo": ("code", "hmac.compare_digest", """
+        import base64, hashlib, hmac, pickle
+        CHIAVE = os.environ['CHIAVE'].encode()
+
+        @app.get('/x')
+        def x():
+            corpo = request.cookies['c']
+            if not hmac.compare_digest(hmac.new(CHIAVE, corpo.encode(), 'sha256').hexdigest(), request.cookies['f']):
+                abort(403)
+            return str(pickle.loads(base64.b64decode(corpo)))  # QUI
+        """),
+    "itsdangerous": ("code", "controllata", """
+        import pickle
+        from itsdangerous import BadSignature, Signer
+        F = Signer(os.environ['CHIAVE'])
+        @app.get('/x')
+        def x():
+            try:
+                dati = F.unsign(request.cookies['c'])
+            except BadSignature:
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
+    "aiutante si' o no con riserva": ("sql", "controllato", """
+        def valida(v):
+            return v in ('nome', 'data')
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            if not valida(o):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "aiutante che si ferma con riserva": ("sql", "controllato", """
+        def valida(v):
+            if v not in ('nome', 'data'):
+                abort(400)
+        @app.get('/x')
+        def x():
+            o = request.args.get('o', 'nome')
+            valida(o)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "aiutante che solleva, con due scelte": ("path", "controllato", """
+        def controlla(v, tipi=('a',)):
+            if not re.fullmatch(r'[a-z0-9_]+', v):
+                raise ValueError(v)
+        @app.get('/x')
+        def x():
+            n = request.args.get('n') or 'indice'
+            controlla(v=n)
+            return open('/srv/' + n + '.txt').read()  # QUI
+        """),
+    "redirect con modello interno": ("redirect", "controllato", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)?', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "redirect con modello compilato e riserva": ("redirect", "controllato", """
+        INTERNO = re.compile(r'^/[a-z][a-z0-9/_-]*$')
+        @app.get('/x')
+        def x():
+            u = request.args.get('u', '/')
+            if INTERNO.match(u) is None:
+                u = '/'
+            return redirect(u)  # QUI
+        """),
+    "redirect con match che comincia": ("redirect", "controllato", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not re.match(r'/[a-z]', u):
+                abort(400)
+            return redirect(u)  # QUI
+        """),
+    "django url_has_allowed_host_and_scheme": ("redirect", "url_has_allowed_host_and_scheme", """
+        from django.shortcuts import redirect as vai
+        from django.utils.http import url_has_allowed_host_and_scheme
+        def vista(request):
+            u = request.GET.get('n', '')
+            if not url_has_allowed_host_and_scheme(u, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+                u = '/'
+            return vai(u)  # QUI
+        """),
+    "django in un aiutante": ("redirect", "url_has_allowed_host_and_scheme", """
+        from django.shortcuts import redirect as vai
+        from django.utils.http import url_has_allowed_host_and_scheme
+        def locale(request, valore):
+            return url_has_allowed_host_and_scheme(url=valore, allowed_hosts={request.get_host()})
+        def vista(request):
+            u = request.GET.get('n', '')
+            if not locale(request, u):
+                u = '/'
+            return vai(u)  # QUI
+        """),
+    "gruppi di un modello": ("sql", "espressione", r"""
+        @app.get('/x')
+        def x():
+            m = re.fullmatch(r'(20\d\d)_(\d\d)', request.args['p'])
+            if m is None:
+                abort(400)
+            return db.execute('select * from t_' + m.group(1) + '_' + m[2]).fetchall()  # QUI
+        """),
+    "gruppo in un aiutante con esito": ("sql", "espressione", """
+        P = re.compile(r'(20[0-9]{2})_(0[1-9]|1[0-2])')
+        def tabella(v):
+            m = P.fullmatch(v)
+            if m is None:
+                return False, 'periodo non valido'
+            return True, 'letture_' + m.group(1) + '_' + m.group(2)
+        @app.get('/x')
+        def x():
+            ok, t = tabella(request.args['p'])
+            if not ok:
+                abort(400)
+            return db.execute('select * from ' + t).fetchall()  # QUI
+        """),
+    "groups e groupdict": ("sql", "espressione", r"""
+        @app.get('/x')
+        def x():
+            m = re.search(r'(?P<a>\d+)-(?P<b>[a-z]+)', request.args['p'])
+            a, b = m.groups()
+            return db.execute('select * from ' + b + ' where id = ' + a + ' and x = ' + m.groupdict()['a']).fetchall()  # QUI
+        """),
+    "finditer": ("sql", "espressione", r"""
+        @app.get('/x')
+        def x():
+            ids = [m.group(1) for m in re.finditer(r'id=(\d+)', request.args['p'])]
+            return db.execute('select * from t where id in (' + ','.join(ids) + ')').fetchall()  # QUI
+        """),
+    "next da un elenco": ("sql", "scritto", """
+        @app.get('/x')
+        def x():
+            o = next((c for c in ('nome', 'data') if c == request.args['o']), 'nome')
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "g messo da un decoratore": ("sql", "passare", """
+        from functools import wraps
+        from flask import g
+        def anno(vista):
+            @wraps(vista)
+            def dentro(*a, **k):
+                g.anno = int(request.args['anno'])
+                return vista(*a, **k)
+            return dentro
+        @app.get('/x')
+        @anno
+        def f():
+            return db.execute(f'select * from t where anno = {g.anno}').fetchall()  # QUI
+        """),
+    "testo a pezzi": ("html", "markupsafe.escape", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            pagina = ('<p>ciao</p>'
+                      f'<p>{markupsafe.escape(n)}</p>'
+                      '<p>fine</p>')  # QUI
+            return make_response(pagina)
+        """),
     "decoratore sotto la rotta": ("sql", "controllato", """
         def solo(f):
             @functools.wraps(f)

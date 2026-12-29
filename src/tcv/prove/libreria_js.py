@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
-from tcv.prove import schemi_js
+from tcv.prove import espressioni, schemi_js
 from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
@@ -32,7 +32,6 @@ from tcv.prove.dominio import (
     e_testo,
     elementi_di,
     inerte,
-    prova_da_modello,
     provato,
     prove_da_vietati,
     reso_testo,
@@ -165,6 +164,10 @@ def _attributo_di_oggetto(c: CamminoJs, e: ast.Attribute, o: Oggetto, stato: Sta
         return c.legge_richiesta(str(o.dati), nome, stato)
     if o.tipo == "campi" and isinstance(o.dati, tuple):
         return dict(o.dati).get(nome, IGNOTO)
+    if o.tipo == "corrispondenza" and nome == "groups":
+        return frozenset({Oggetto("gruppi", o.dati)})
+    if o.tipo == "gruppi":
+        return espressioni.gruppo(c, e, o, nome)
     if o.tipo == "risposta" and nome in ("locals", "req", "request"):
         return frozenset({Oggetto(RICHIESTA, "locals" if nome == "locals" else "")})
     if o.tipo == "indirizzo" and isinstance(o.dati, frozenset):
@@ -197,6 +200,8 @@ def elemento(c: CamminoJs, e: ast.Subscript, base: Valore, chiave: Valore, stato
             out += [dict(a.dati).get(n, IGNOTO) for n in nota]
         elif isinstance(a, Oggetto) and a.tipo == "tupla" and nota and isinstance(a.dati, tuple):
             out += [a.dati[int(n)] if re.fullmatch(r"\d+", n) and int(n) < len(a.dati) else IGNOTO for n in nota]
+        elif isinstance(a, Oggetto) and a.tipo in ("corrispondenza", "gruppi"):
+            out.append(espressioni.gruppo_scelto(c, e, a, chiave))
         elif isinstance(a, Elenco):
             out.append(_da_elenco(c, e, a, nota))
         elif isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and any(p.come == "programma" for p in a[0].prove):
@@ -447,7 +452,22 @@ def _mappa(a) -> Elenco:
 
 
 # ------------------------------------------------------------------ metodi
+def _corrispondenze(m: str, base: Valore, args: list[Valore]) -> Valore | None:
+    """/(\\d+)/.exec(x), x.match(/.../), x.matchAll(/.../g): da qui si prendono i gruppi."""
+    regex = base if m == "exec" else args[0]
+    o = next(iter(regex)) if len(regex) == 1 else None
+    if not (isinstance(o, Oggetto) and o.tipo == "regex" and isinstance(o.dati, tuple)):
+        return None
+    opzioni = o.dati[1] if len(o.dati) > 1 else ""
+    if m == "match" and "g" in opzioni:   # con la g restituisce solo i testi trovati, senza i gruppi
+        return None
+    v = espressioni.corrispondenza(o.dati[0], not set(opzioni) - set("giuysd"))
+    return espressioni.tutte(v) if m == "matchAll" else v
+
+
 def _metodi(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore], stato: Stato) -> Valore:
+    if m in ("exec", "match", "matchAll") and args and (trovata := _corrispondenze(m, base, args)) is not None:
+        return trovata
     for fa in (_metodi_di_oggetto, _metodi_di_testo, _metodi_di_lista):
         trovato = fa(c, e, m, base, args, stato)
         if trovato is not None:
@@ -701,7 +721,7 @@ def _metodo_che_controlla(c: CamminoJs, e: ast.Call, f: ast.Attribute, stato: St
         finali = testi(c.val(e.args[0], stato))
         if finali and all(re.match(r"\.[\w-]+(?:\.[\w-]+)+$", x) for x in finali):
             m = c.perche(e, M_("controllato che finisca con {finale}", finale=", ".join(finali)))
-            c._sito_controllato(base, Prova("elenco", (m,)), stato)
+            c._sito_controllato(f.value, base, Prova("elenco", (m,)), stato)
     elif f.attr in ("every", "some"):
         c.ogni_o_qualcuno(e, f, stato, vero=True)
 
@@ -771,8 +791,7 @@ def _modello(c: CamminoJs, e: ast.Call, regex: Valore, soggetto: ast.expr, stato
         return
     modello, opzioni = o.dati[0], o.dati[1] if len(o.dati) > 1 else ""
     m = c.perche(e, M_("controllato con l'espressione regolare {modello}", modello=modello[:60]))
-    p = prova_da_modello(modello, not set(opzioni) - set("giuysd"), False, m)
-    if p is not None:
+    for p in espressioni.prove_da_modello(modello, not set(opzioni) - set("giuysd"), False, m):
         c.prova_su(soggetto, p, stato)
 
 

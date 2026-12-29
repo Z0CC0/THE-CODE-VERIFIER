@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_
-from tcv.prove.dominio import Motivo, Oggetto, Stato, motivi_sicuri
+from tcv.prove.dominio import DAL_MODELLO, Motivo, Oggetto, Stato, motivi_sicuri
 from tcv.tools.flow import (
     CODE,
     DESERIALIZE,
@@ -225,6 +225,11 @@ def _composte(p: ProvePython, radice: ast.AST, zona: _Zona, tipo: str, genitori:
             if sulla_riga and not _parla_di(intero, tipo):
                 continue
             trovati[id(intero)] = intero
+    if zona.precisa and not trovati:   # un pezzo di `"<p>" f"{x}" "</p>"`: si guarda il testo intero
+        attorno = [n for n in ast.walk(radice) if isinstance(n, ast.expr) and _compone(p, n) and zona.dentro(n)]
+        if attorno:
+            intero = _tutto_intero(p, min(attorno, key=lambda n: _ampiezza(Operazione(n, [], tipo))), genitori)
+            trovati[id(intero)] = intero
     return [Operazione(n, [n], tipo) for n in trovati.values()]
 
 
@@ -328,8 +333,7 @@ def _modello(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     """Un modello Jinja scritto nel codice: i dati passano come variabili, e Flask li protegge."""
     if nome != "flask.render_template_string":
         return None
-    return Operazione(e, _primo(e, "source"), "modello", Motivo(
-        M_("il modello e' scritto nel codice e il dato ci passa come variabile: i caratteri speciali vengono protetti"), "", 0),
+    return Operazione(e, _primo(e, "source"), "modello", Motivo(DAL_MODELLO, "", 0),
         [*e.args[1:], *(k.value for k in e.keywords)])
 
 

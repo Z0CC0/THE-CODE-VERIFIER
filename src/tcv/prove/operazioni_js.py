@@ -192,7 +192,7 @@ def _code(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
     if not isinstance(e, ast.Call) or not e.args:
         return None
     if nome in CODE_CALLS:
-        return Operazione(e, list(e.args) if nome == "Function" else _primo(e), "code")
+        return Operazione(e, list(e.args) if nome == "Function" else _primo(e), "calcolo")
     if nome in ("require", "@importa", "require.resolve") or nome in TIMERS:
         return Operazione(e, _primo(e), "code")
     return None

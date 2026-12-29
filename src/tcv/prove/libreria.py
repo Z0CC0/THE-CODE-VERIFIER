@@ -12,7 +12,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
-from tcv.prove import moduli
+from tcv.prove import espressioni, firme, moduli
 from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
@@ -28,7 +28,6 @@ from tcv.prove.dominio import (
     dato,
     elementi_di,
     inerte,
-    prova_da_modello,
     provato,
     prove_da_vietati,
     raccogli,
@@ -107,6 +106,8 @@ def oggetto(c: Cammino, pieno: str, e: ast.AST) -> Valore | None:
     """Gli oggetti conosciuti per nome: la richiesta web, le costanti di os e string, la cartella del programma."""
     if pieno in _BASE_RICHIESTA:
         return frozenset({Oggetto(RICHIESTA, "")})
+    if pieno in ("flask.g", "quart.g"):
+        return frozenset({Oggetto("g", pieno)})
     if pieno in ("os.sep", "os.path.sep", "os.altsep"):
         return scritto("/")
     if pieno in ("os.curdir", "os.linesep", "os.pathsep"):
@@ -164,6 +165,10 @@ def _attributo_di_oggetto(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | 
         return dict(o.dati).get(e.attr)
     if o.tipo == "istanza":
         return c.tutto.attributo_di(str(o.dati), e.attr)
+    if o.tipo == "g":
+        v = c.tutto.campo_comune(c, str(o.dati), e.attr)
+        scritto_qui = e.attr in c.tutto.campi_scritti(c.funzione.node if c.funzione else c.modulo.tree)
+        return dato(("campo", o.dati, e.attr)) if v == IGNOTO and not scritto_qui else v
     if o.tipo == "modulo":
         return moduli.attributo(c, o, e.attr)
     if o.tipo == "campo-di-modulo" and e.attr == "data":
@@ -191,11 +196,13 @@ def elemento(c: Cammino, e: ast.Subscript, base: Valore, chiave: Valore, stato: 
             out += [dict(a.dati).get(n, IGNOTO) for n in nota]
         elif isinstance(a, Oggetto) and a.tipo == "tupla" and nota and isinstance(a.dati, tuple):
             out += [a.dati[int(n)] if re.fullmatch(r"-?\d+", n) and -len(a.dati) <= int(n) < len(a.dati) else IGNOTO for n in nota]
+        elif isinstance(a, Oggetto) and a.tipo == "corrispondenza":
+            out.append(espressioni.gruppo_scelto(c, e, a, chiave))
         elif isinstance(a, Oggetto) and a.tipo == "classe-elenco":
             out.append(_da_enum(c, e, a))
         elif isinstance(a, Elenco):
             out.append(_da_elenco(c, e, a, nota))
-        elif isinstance(a, tuple) and any(isinstance(p, Dato) and any(x.come == "programma" for x in p.prove) for p in a):
+        elif c.affidabile(frozenset({a})) and testo_scritto(a) is None and any(x.come == "programma" for p in a if isinstance(p, Dato) for x in p.prove):
             out.append(provato("programma"))
         elif isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato):
             out.append(conserva(elementi_di(frozenset({a})), _TIENE) if a[0].prove else c.nuovo())
@@ -365,7 +372,7 @@ def chiama(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> Valore:
     base = c.val(e.func.value, stato) if isinstance(e.func, ast.Attribute) else None
     args = [c.val(a, stato) for a in e.args]
     kw = {k.arg: c.val(k.value, stato) for k in e.keywords}
-    for fa in (_costruttori, _escape, _pagine, _percorsi, _funzioni, _schemi):
+    for fa in (_costruttori, _escape, _pagine, firme.chiama, _percorsi, _funzioni, _schemi):
         trovato = fa(c, e, nome, args, kw, stato)
         if trovato is not None:
             return trovato
@@ -480,10 +487,11 @@ def _risolvi(c: Cammino, v: Valore) -> Valore:
         solo = frozenset({a})
         if motivi_sicuri("path", solo) is not None and isinstance(a, tuple):
             motivi = motivi_sicuri("path", solo) or ()
-            prove = tuple(p for x in a if isinstance(x, Dato) for p in x.prove if p.come == "programma")[:1]
+            come_cartella = motivi_sicuri("cartella", solo) is not None   # BASE / basename("..") esce di un piano
+            del_programma = come_cartella and any(p.come == "programma" for x in a if isinstance(x, Dato) for p in x.prove)
             out.append(solo if testo_scritto(a) is not None else
                        dato(("risolto", chiave_di(a)) if chiave_di(a) else None,
-                            *(prove or (Prova("dentro", motivi, "" if motivi_sicuri("cartella", solo) is not None else "file"),)),
+                            Prova("programma", motivi) if del_programma else Prova("dentro", motivi, "" if come_cartella else "file"),
                             risolto=True))
         else:
             k = chiave_di(a) if isinstance(a, tuple) else None
@@ -511,6 +519,8 @@ def _percorsi(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, 
 def _funzioni(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
     if nome in SCOMPONGONO and args:
         return frozenset({Oggetto("indirizzo", args[0])})
+    if (corrisponde := _corrispondenze(c, e, nome, stato)) is not None:
+        return corrisponde
     if nome == "os.listdir" and args:
         return frozenset({Elenco(_sul_solo(c, e, "nome", M_("e' uno dei nomi dei file che ci sono nella cartella")))})
     if nome == "urllib.request.Request" and args:
@@ -520,7 +530,7 @@ def _funzioni(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, 
     if nome in ("filter", "itertools.islice", "random.sample") and args:
         return args[-1] if nome == "filter" else args[0]
     if nome in ("random.choice", "secrets.choice", "next") and args:
-        return elementi_di(args[0])
+        return unione([elementi_di(args[0]), *args[1:]])   # next(scelte, riserva)
     if nome == "enumerate" and args:
         return frozenset({Elenco(frozenset({Oggetto("tupla", (provato("scritto"), elementi_di(args[0])))}))})
     if nome == "zip" and args:
@@ -587,6 +597,8 @@ def _get_richiesta(c: Cammino, o: Oggetto, args: list[Valore], kw: dict) -> Valo
 
 
 def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
+    if len(base) == 1 and isinstance(o := next(iter(base)), Oggetto) and o.tipo == "corrispondenza":
+        return espressioni.metodo(c, e, m, o, args)
     if m == "format":
         return _format(c, e, base, args, kw)
     if m == "join" and len(args) == 1:
@@ -605,13 +617,16 @@ def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[V
     if m in ("zfill", "ljust", "rjust", "center") and all(testi(x) is not None for x in args):
         return base
     if m in STESSE and not (m == "copy" and any(isinstance(a, Elenco) for a in base)):
+        if m in ("encode", "decode") and (len(args) > 1 or e.keywords):
+            return c.nuovo()   # errors="ignore" toglie byte: ".\xff." diventa ".."
         return _stesso_testo(c, base, m, args)
     return None
 
 
 def _stesso_testo(c: Cammino, base: Valore, m: str, args: list[Valore]) -> Valore:
     """lower(), strip(), encode(): le prove restano; di un dato libero nasce un dato nuovo."""
-    if len(base) == 1 and isinstance(a := next(iter(base)), tuple) and len(a) == 1 and isinstance(a[0], Dato) and not a[0].prove:
+    if m not in ("encode", "decode") and len(base) == 1 and isinstance(a := next(iter(base)), tuple) and len(a) == 1 \
+            and isinstance(a[0], Dato) and not a[0].prove:
         return c.nuovo()
     if not all(isinstance(a, tuple) for a in base):
         return unione([_testo_di_oggetto(c, a) for a in base])
@@ -619,7 +634,7 @@ def _stesso_testo(c: Cammino, base: Valore, m: str, args: list[Valore]) -> Valor
         return c.nuovo()   # decode("unicode_escape") fa nascere caratteri che prima non c'erano
     if m in ("encode", "decode", "as_posix", "__str__"):
         return base
-    return conserva(base, _TIENE)
+    return conserva(base, _TIENE if not args else [x for x in _TIENE if x != "interno"])   # "/a/b".lstrip("/a")
 
 
 def _tenuti(c: Cammino, g: ast.expr, stato: Stato) -> Valore | None:
@@ -680,8 +695,7 @@ def _metodi_di_percorso(c: Cammino, e: ast.Call, m: str, base: Valore, args: lis
 
 
 def _metodi_di_elenco(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
-    programma = all(isinstance(a, tuple) and any(isinstance(p, Dato) and any(x.come == "programma" for x in p.prove) for p in a) for a in base)
-    if m == "get" and programma:
+    if m == "get" and c.affidabile(base) and all(testo_scritto(a) is None for a in base):
         return provato("programma")
     if not all(isinstance(a, Elenco) for a in base):
         return None
@@ -715,9 +729,12 @@ def _schemi(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, st
 
 
 # ------------------------------------------------------------------ controlli superati
+_CONFRONTA = ("fullmatch", "match", "search")
+
+
 def da_confronto(nome: str | None, e: ast.Call) -> bool:
     """Una funzione che da' None quando il controllo non passa (re.fullmatch, un modello compilato)."""
-    return nome in ("re.fullmatch", "re.match") or (isinstance(e.func, ast.Attribute) and e.func.attr in ("fullmatch", "match"))
+    return nome in ("re.fullmatch", "re.match", "re.search") or (isinstance(e.func, ast.Attribute) and e.func.attr in _CONFRONTA)
 
 
 _NOMI_CONTROLLI: dict[str, tuple[str, Testo]] = {
@@ -760,31 +777,63 @@ def controlla(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
         tipi = e.args[1].elts if isinstance(e.args[1], ast.Tuple) else [e.args[1]]
         if tipi and all(_dotted(t) in ("int", "float", "bool", "uuid.UUID", "datetime.date", "datetime.datetime") for t in tipi):
             c.prova_su(e.args[0], Prova("numero", (c.perche(e, M_("controllato con isinstance: e' un numero")),)), stato)
+    elif nome in ("django.utils.http.url_has_allowed_host_and_scheme", "django.utils.http.is_safe_url"):
+        campi = {k.arg: k.value for k in e.keywords}
+        dove, siti = campi.get("url", e.args[0] if e.args else None), campi.get("allowed_hosts", e.args[1] if len(e.args) > 1 else None)
+        if dove is not None and siti is not None and _siti_del_programma(c, siti, stato):
+            c.prova_su(dove, Prova("interno", (c.perche(e, M_("controllato con {funzione}: resta sui siti ammessi", funzione=nome.rsplit(".", 1)[-1])),)), stato)
+    elif nome in firme.CONFRONTI:
+        firme.controllata(c, e, nome, stato)
     elif isinstance(e.func, ast.Attribute) and not moduli.convalida(c, e, stato):
         _metodo_che_controlla(c, e, e.func, stato)
 
 
-def _espressione_regolare(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
-    if nome in ("re.fullmatch", "re.match"):
-        if len(e.args) < 2:
-            return
+def _confronto(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> tuple[str, ast.expr, bool, str] | None:
+    """(modello, testo confrontato, opzioni che non cambiano il senso, come) di re.match(...) o COMPILATO.match(...)."""
+    if nome.startswith("re.") and len(e.args) >= 2:
         modello, soggetto, opzioni = e.args[0], e.args[1], [*e.args[2:], *(k.value for k in e.keywords)]
-        intero = nome == "re.fullmatch"
     elif isinstance(e.func, ast.Attribute) and len(e.args) == 1:
         compilato = c.tutto.espressione_di(c, e.func.value)
         if not (isinstance(compilato, ast.Call) and c.nome_pieno(compilato.func, Stato()) == "re.compile" and compilato.args):
-            return
-        modello, soggetto, intero = compilato.args[0], e.args[0], e.func.attr == "fullmatch"
+            return None
+        modello, soggetto = compilato.args[0], e.args[0]
         opzioni = [*compilato.args[1:], *(k.value for k in compilato.keywords)]
     else:
-        return
+        return None
     ammesse = all((_dotted(o) or "") in ("re.I", "re.IGNORECASE", "re.A", "re.ASCII", "re.U", "re.UNICODE") for o in opzioni)
     scritti = testi(c.val(modello, stato))
     if scritti is None or len(scritti) != 1:
+        return None
+    return scritti[0], soggetto, ammesse, (_dotted(e.func) or "").rsplit(".", 1)[-1]
+
+
+def _siti_del_programma(c: Cammino, e: ast.expr, stato: Stato) -> bool:
+    """`{request.get_host()}`, `settings.ALLOWED_HOSTS`, un elenco scritto nel codice: non li sceglie chi sta fuori."""
+    if isinstance(e, (ast.Set, ast.List, ast.Tuple)):
+        return all(_siti_del_programma(c, x, stato) for x in e.elts)
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "get_host" and not e.args:
+        return True   # Django lo ha gia' confrontato con ALLOWED_HOSTS
+    return all(c.affidabile(a.elementi if isinstance(a, Elenco) else frozenset({a})) for a in c.val(e, stato))
+
+
+def _corrispondenze(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> Valore | None:
+    """m = re.fullmatch(...): serve per m.group(1)."""
+    if not da_confronto(nome, e) and nome != "re.finditer" and not (isinstance(e.func, ast.Attribute) and e.func.attr == "finditer"):
+        return None
+    trovato = _confronto(c, e, nome, stato)
+    if trovato is None:
+        return None
+    v = espressioni.corrispondenza(trovato[0], trovato[2])
+    return espressioni.tutte(v) if trovato[3] == "finditer" else v
+
+
+def _espressione_regolare(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
+    trovato = _confronto(c, e, nome, stato)
+    if trovato is None:
         return
-    m = c.perche(e, M_("controllato con l'espressione regolare {modello}", modello=scritti[0][:60]))
-    p = prova_da_modello(scritti[0], ammesse, intero, m)
-    if p is not None:
+    modello, soggetto, ammesse, come = trovato
+    m = c.perche(e, M_("controllato con l'espressione regolare {modello}", modello=modello[:60]))
+    for p in espressioni.prove_da_modello(modello, ammesse, come == "fullmatch", m, dall_inizio=come == "match"):
         c.prova_su(soggetto, p, stato)
 
 
@@ -800,7 +849,7 @@ def _metodo_che_controlla(c: Cammino, e: ast.Call, f: ast.Attribute, stato: Stat
         finali = testi(c.val(e.args[0], stato))
         if finali and all(re.match(r"\.[\w-]+(?:\.[\w-]+)+$", x) for x in finali):
             m = c.perche(e, M_("controllato che finisca con {finale}", finale=", ".join(finali)))
-            c._sito_controllato(v, Prova("elenco", (m,)), stato)
+            c._sito_controllato(f.value, v, Prova("elenco", (m,)), stato)
     elif f.attr in ("issuperset", "issubset") and e.args:
         tutti_in(c, *((e.args[0], f.value) if f.attr == "issuperset" else (f.value, e.args[0])), e, stato)
 

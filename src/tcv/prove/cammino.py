@@ -354,9 +354,9 @@ class Cammino:
         parti: list[Valore] | None = None
         if semplici and isinstance(da, (ast.Tuple, ast.List)) and len(da.elts) == len(dove.elts):
             parti = [self.val(x, stato) for x in da.elts]
-        elif semplici and len(v) == 1 and isinstance(a := next(iter(v)), Oggetto) and a.tipo == "tupla" \
-                and isinstance(a.dati, tuple) and len(a.dati) == len(dove.elts):
-            parti = list(a.dati)
+        elif semplici and v and all(isinstance(a, Oggetto) and a.tipo == "tupla" and isinstance(a.dati, tuple)
+                                    and len(a.dati) == len(dove.elts) for a in v):
+            parti = [unione(x) for x in zip(*(a.dati for a in v), strict=True)]
         elif semplici:
             parti = [self._fresco(elementi_di(v)) for _ in dove.elts]
         for t, x in zip(dove.elts, parti or [IGNOTO] * len(dove.elts), strict=True):
@@ -548,8 +548,8 @@ class Cammino:
         if isinstance(e, ast.NamedExpr):
             e = e.target
         v = self.val(e, stato)
-        if isinstance(e, ast.Attribute) and self.lib.parte_di_indirizzo(v) and p.come == "elenco":
-            self._sito_controllato(v, p, stato)
+        if isinstance(e, (ast.Attribute, ast.Name)) and self.lib.parte_di_indirizzo(v) and p.come == "elenco":
+            self._sito_controllato(e, v, p, stato)
             return
         if len(v) == 1:
             stato.prova(next(iter(v)), p)
@@ -559,14 +559,17 @@ class Cammino:
                 and len(liberi := [a for a in v if testo_scritto(a) is None]) == 1:
             stato.prova(liberi[0], p)  # request.args.get("o", "nome"): il valore arrivato, se e' arrivato
 
-    def _sito_controllato(self, v: Valore, p: Prova, stato: Stato) -> None:
-        """urlparse(u).hostname in SITI: u va su un sito dell'elenco."""
+    def _sito_controllato(self, e: ast.expr, v: Valore, p: Prova, stato: Stato) -> None:
+        """urlparse(u).hostname in SITI: u va su un sito dell'elenco. `e`: l'espressione controllata."""
+        e = e.value if isinstance(e, ast.Attribute) else e
         for a in v:
             if isinstance(a, Oggetto) and a.tipo in ("hostname", "netloc") and len(v) == 1:
                 for m in p.motivi:
                     nuova = Prova("host", (Motivo(M_("sito dell'indirizzo {cosa}", cosa=m.testo), m.file, m.riga),))
                     for x in a.dati if isinstance(a.dati, frozenset) and len(a.dati) == 1 else ():
                         stato.prova(x, nuova)
+                    if isinstance(e, ast.Name) and isinstance(a.dati, frozenset) and len(stato.nomi.get(e.id, ())) == 1:
+                        stato.nomi[e.id] = frozenset({Oggetto("indirizzo", frozenset(_con_prova(x, nuova) for x in a.dati))})
 
     def _raffina_chiamata(self, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
         nome = self.nome_pieno(e.func, stato)
@@ -583,9 +586,9 @@ class Cammino:
         if not self._eseguita(fn, e):
             return stato
         c = self.tutto.chiama(self, fn, e, stato)
-        return self.secondo_la_risposta(c, stato, vero) if c is not None else stato
+        return self.secondo_la_risposta(c, stato, vero, e) if c is not None else stato
 
-    def secondo_la_risposta(self, c: Cammino, stato: Stato, vero: bool) -> Stato:
+    def secondo_la_risposta(self, c: Cammino, stato: Stato, vero: bool, e: ast.Call | None = None) -> Stato:
         """Cio' che si sa quando la funzione percorsa da `c` ha risposto cosi'."""
         fini = [c.raffina(espr, st.copia(), vero) if espr is not None else (None if vero else st)
                 for espr, _, st in c.ritorni]
@@ -594,7 +597,25 @@ class Cammino:
         insieme = unisci_stati(fini)
         if insieme is None:
             return stato
+        self._riporta(c, e, insieme, stato)
         return self._porta_i_fatti(insieme, stato)
+
+    def _riporta(self, c: Cammino, e: ast.Call | None, fine: Stato, stato: Stato) -> None:
+        """`o = request.args.get("o", "nome")` e `if not valida(o)`: cio' che la funzione ha provato del suo parametro vale
+        per la variabile che le e' stata data, anche quando il valore poteva essere piu' d'uno."""
+        if e is None or c.funzione is None or any(isinstance(x, ast.Starred) for x in e.args):
+            return
+        a = c.funzione.node.args
+        nomi = [x.arg for x in (*a.posonlyargs, *a.args)]
+        if c.funzione.cls and nomi and not any(_dotted(d) == "staticmethod" for d in c.funzione.node.decorator_list):
+            nomi.pop(0)
+        for nome, x in (*zip(nomi, e.args, strict=False), *((k.arg, k.value) for k in e.keywords)):
+            vecchio = stato.nomi.get(x.id) if isinstance(x, ast.Name) else None
+            if vecchio is None or len(vecchio) < 2 or c.legami.get(nome) != 1 or nome in c.cambiate_dentro:
+                continue
+            nuovo = fine.visto(fine.nomi.get(nome, IGNOTO))
+            if all(isinstance(v, tuple) for v in (*vecchio, *nuovo)) and nuovo != IGNOTO:
+                stato.nomi[x.id] = nuovo
 
     def _porta_i_fatti(self, da: Stato, stato: Stato) -> Stato:
         for k, prove in da.fatti.items():
@@ -833,9 +854,18 @@ class Cammino:
         insieme = unisci_stati(fini)
         if insieme is None:
             return self.nuovo()  # non torna mai: il resto non si raggiunge
+        self._riporta(c, e, insieme, stato)
         self._porta_i_fatti(insieme, stato)
         valori = [v for _, v, _ in c.ritorni] + ([scritto("None")] if c.finita is not None else [])
+        if len(valori) > 1 and any(isinstance(a, Oggetto) and a.tipo == "tupla" for v in valori for a in v):
+            valori = [c.in_tupla(espr, v, st) for espr, v, st in c.ritorni]   # `return False, "errore"` e `return True, nome`
         return IGNOTO if c.genera else unione(valori)
+
+
+    def in_tupla(self, e: ast.expr | None, v: Valore, stato: Stato) -> Valore:
+        if not isinstance(e, ast.Tuple) or any(isinstance(x, ast.Starred) for x in e.elts):
+            return v
+        return frozenset({Oggetto("tupla", tuple(stato.visto(self.val(x, stato)) for x in e.elts))})
 
 
 def _dimentica(s: Stato) -> Stato:

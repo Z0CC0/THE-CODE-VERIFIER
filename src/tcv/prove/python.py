@@ -24,6 +24,7 @@ from tcv.prove.dominio import (
     Prova,
     Stato,
     Valore,
+    anonimo,
     dato,
     prova_da_modello,
     provato,
@@ -762,6 +763,42 @@ class ProvePython:
                 fine = dentro.blocco(init.node.body[:init.node.body.index(s)], stato)
                 return fine.visto(dentro.val(s.value, fine)) if fine is not None and s.value is not None else IGNOTO
         return IGNOTO
+
+    def campo_comune(self, c: Cammino, oggetto: str, nome: str) -> Valore:
+        """`g.anno` di Flask: cio' che ci mettono tutti quelli che ci scrivono (un decoratore, before_request)."""
+        chiave = (oggetto, nome, self.chi_chiama)
+        if chiave not in self._attributi:
+            self._attributi[chiave] = IGNOTO
+            self._attributi[chiave] = self._campo_comune(c, oggetto, nome)
+        return self._attributi[chiave]
+
+    def _campo_comune(self, c: Cammino, oggetto: str, nome: str) -> Valore:
+        testa = re.escape(oggetto.rsplit(".", 1)[-1])
+        valori: list[Valore] = []
+        for rel in sorted(self.vicini(c.modulo)):
+            mod = self.per_file.get(rel)
+            if mod is None or re.search(rf"\b{testa}\.(?:__dict__|setdefault\()|setattr\(\s*(?:\w+\.)*{testa}\b", self.sorgenti[rel]):
+                return IGNOTO
+            scritti = {id(n): n for n in ast.walk(mod.tree) if isinstance(n, ast.Attribute) and n.attr == nome and isinstance(n.ctx, ast.Store)}
+            for s in ast.walk(mod.tree):
+                if isinstance(s, ast.Assign) and any(id(t) in scritti for t in s.targets):
+                    for t in s.targets:
+                        scritti.pop(id(t), None)
+                    valori.append(self._valore_scritto(mod, s))
+            if scritti:   # in una coppia, in un ciclo, con +=
+                return IGNOTO
+        return unione(valori) if valori else IGNOTO
+
+    def _valore_scritto(self, mod: Module, s: ast.Assign) -> Valore:
+        """Il valore che l'istruzione assegna, percorsa la funzione che la contiene; solo prove che non dipendono da lei."""
+        radice = self._radice(mod, s.lineno)
+        if radice is not None and radice.qual in self._in_corso:
+            return IGNOTO
+        try:
+            visti = self.registro.get(id(s.value)) if self._percorri(radice, mod) else None
+        except TroppoLungo:
+            return IGNOTO
+        return anonimo(unione(visti)) if visti else IGNOTO
 
     def _volte_scritto(self, mod: Module, nome: str) -> int:
         """Quante volte, nei file che vedono il modulo, si scrive in un campo con quel nome."""

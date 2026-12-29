@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import PurePosixPath
 
+from tcv.context import ProjectContext
 from tcv.lingua import M_, Testo
 from tcv.prove import libreria, operazioni
 from tcv.prove.cammino import MAX_CHIAMATE, RICHIESTA, Cammino, TroppoLungo
@@ -22,8 +23,9 @@ from tcv.tools.flow import Analysis, Class, Function, Module, _decorated, _dotte
 
 Regione = tuple[int, int | None, int, int | None]   # riga, colonna, riga finale, colonna finale (da 1; None: tutta)
 
-MAX_PASSI = 40_000
+MAX_PASSI = 12_000
 MAX_CHIAMANTI = 12
+MAX_CATENA = 3
 METODI_ROTTA = {"route", "get", "post", "put", "patch", "delete", "websocket", "api_route", "head", "options"}
 DECORATORI_NOTI = {"staticmethod", "classmethod", "functools.lru_cache", "functools.cache", "functools.wraps",
                    "typing.override", "typing.no_type_check", "abc.abstractmethod", "contextlib.contextmanager"}
@@ -55,20 +57,41 @@ def da_leggere(sorgenti: dict[str, str], scelti: Iterable[str]) -> dict[str, str
     return {f: sorgenti[f] for f in sorted(presi)}
 
 
+class Tutte(dict):
+    """Le chiamate viste, per funzione: di ogni funzione, anche se nessuno l'ha chiesta prima."""
+    tutte = True
+
+    def __contains__(self, _: object) -> bool:
+        return True
+
+    def __missing__(self, nome: str) -> list:
+        self[nome] = nuova = []
+        return nuova
+
+
 class ProvePython:
     def __init__(self, sorgenti: dict[str, str], scelti: Iterable[str] | None = None):
         self.sorgenti = sorgenti
         self.an = Analysis(sorgenti if scelti is None else da_leggere(sorgenti, scelti))
-        self.registro: dict[int, set[Valore]] = {}
+        self.chi_chiama = False  # si seguono anche le funzioni che chiamano quella dell'operazione?
+        self._registri: dict[bool, dict[int, set[Valore]]] = {False: {}, True: {}}
+        self.registro = self._registri[False]
         self.per_file = {m.path: m for m in self.an.modules.values()}
         self._passi = 0
         self._legami: dict[int, Counter] = {}
         self._importati_li: dict[int, set[str]] = {}
+        self._campi_scritti: dict[int, set[str]] = {}
         self._valori: dict[tuple[str, str], Valore | None] = {}
-        self._attributi: dict[tuple[str, str], Valore] = {}
-        self._percorse: dict[str, bool] = {}
+        self._attributi: dict[tuple[str, str, bool], Valore] = {}
+        self._percorse: dict[tuple[str, bool], bool] = {}
         self._definite: dict[str, Stato] = {}
         self._in_corso: list[str] = []
+        self._catena = 0  # quanti "chi chiama chi" si stanno seguendo
+        self._viste: dict[tuple[str, int], dict[str, list]] = {}
+        self._chiamate: dict[tuple, Cammino] = {}
+        self._cambiati: dict[str, bool] = {}
+        self._righe: dict[str, list[str]] = {}
+        self._citate: dict[str, list[tuple[Module, ast.Call]]] = {}
         self._ripetute = self._funzioni_ripetute()
         self._moduli_dei_nodi: dict[int, Module] = {}
 
@@ -78,15 +101,20 @@ class ProvePython:
         modulo = self.per_file.get(file)
         if modulo is None:
             return None
-        self._passi = 0
-        try:
-            radice = self._radice(modulo, regione[0])
-            if not self._percorri(radice, modulo):
-                return None
-            trovati = operazioni.motivi(self, modulo, radice.node if radice else modulo.tree, tipo, regione)
-        except (TroppoLungo, RecursionError):
-            return None
-        return spiega(tipo, trovati, file, regione[0]) if trovati is not None else None
+        radice = self._radice(modulo, regione[0])
+        for chi_chiama in (False, True):  # quasi sempre basta la funzione; seguire chi la chiama costa di piu'
+            self._passi, self.chi_chiama = 0, chi_chiama
+            self.registro = self._registri[chi_chiama]
+            try:
+                trovati = self.motivi_di(modulo, radice, tipo, regione) if self._percorri(radice, modulo) else None
+            except (TroppoLungo, RecursionError):
+                continue
+            if trovati is not None:
+                return spiega(tipo, trovati, file, regione[0])
+        return None
+
+    def motivi_di(self, modulo: Module, radice: Function | None, tipo: str, regione: Regione) -> tuple[Motivo, ...] | None:
+        return operazioni.motivi(self, modulo, radice.node if radice else modulo.tree, tipo, regione)
 
     def un_passo(self) -> None:
         self._passi += 1
@@ -101,7 +129,7 @@ class ProvePython:
         return None
 
     def _percorri(self, radice: Function | None, modulo: Module) -> bool:
-        nome = radice.qual if radice else f"<modulo> {modulo.name}"
+        nome = (radice.qual if radice else f"<modulo> {modulo.name}", self.chi_chiama)
         if nome not in self._percorse:
             self._percorse[nome] = False
             if radice is None:
@@ -134,6 +162,13 @@ class ProvePython:
         if id(nodo) not in self._legami:
             self._legami[id(nodo)], self._importati_li[id(nodo)] = _conta_legami(nodo)
         return self._legami[id(nodo)]
+
+    def campi_scritti(self, nodo: ast.AST) -> set[str]:
+        """I nomi dei campi che la funzione (o una funzione dentro) assegna a qualche oggetto."""
+        if id(nodo) not in self._campi_scritti:
+            self._campi_scritti[id(nodo)] = {n.attr for n in ast.walk(nodo) if isinstance(n, ast.Attribute)
+                                             and isinstance(n.ctx, (ast.Store, ast.Del))}
+        return self._campi_scritti[id(nodo)]
 
     def solo_importato(self, nodo: ast.AST, nome: str) -> bool:
         """In quell'ambito il nome viene da un import e da nient'altro."""
@@ -220,11 +255,29 @@ class ProvePython:
         return None
 
     def _cambiato(self, nome: str) -> bool:
+        if nome not in self._cambiati:
+            self._cambiati[nome] = self._qualcuno_cambia(nome)
+        return self._cambiati[nome]
+
+    def _qualcuno_cambia(self, nome: str) -> bool:
         """Qualcuno, in tutto il progetto, aggiunge valori a quel nome o lo riassegna da fuori."""
         n = re.escape(nome)
         rx = re.compile(rf"\b{n}{_CRESCE}|\.{n}\s*=(?!=)|\bglobal\s[^\n]*\b{n}\b|^\s*[\w.]+\s*=\s*(?:\w+\.)*{n}\s*(?:#.*)?$|"
                         rf"setattr\([^\n]*[\"']{n}[\"']", re.M)
-        return any(rx.search(t) for t in self.sorgenti.values() if nome in t)
+        return any(rx.search(r) for r in self._righe_con(nome))
+
+    def _righe_con(self, nome: str) -> list[str]:
+        """Le righe di tutto il progetto che contengono quel nome."""
+        if nome not in self._righe:
+            self._righe[nome] = trovate = []
+            for t in self.sorgenti.values():
+                i = t.find(nome)
+                while i >= 0:
+                    fine = t.find("\n", i)
+                    fine = len(t) if fine < 0 else fine
+                    trovate.append(t[t.rfind("\n", 0, i) + 1:fine])
+                    i = t.find(nome, fine)
+        return self._righe[nome]
 
     def valore_pieno(self, pieno: str) -> Valore | None:
         """Una costante di un altro modulo (`config.COLONNE`) o di una classe (`Vista.COLONNE`, `Colore.ROSSO`)."""
@@ -271,9 +324,16 @@ class ProvePython:
         """Percorre la funzione chiamata con i valori passati qui. None se non si puo' seguire."""
         legati = self._passati(da, fn, e, stato)
         if fn.qual in da.cattura:
-            da.cattura[fn.qual].append((legati, stato.copia()))
+            da.cattura[fn.qual].append((e, legati, stato.copia()))
         if da.livello >= MAX_CHIAMATE or fn.qual in self._in_corso:
             return None
+        # la stessa chiamata con gli stessi valori e gli stessi fatti (val e raffina la guardano piu' volte)
+        chiave = (self.chi_chiama, id(e), fn.qual, da.livello, id(da.cattura), frozenset(legati.items()), frozenset(stato.fatti.items()))
+        if chiave not in self._chiamate:
+            self._chiamate[chiave] = self._segui(da, fn, legati, stato)
+        return self._chiamate[chiave]
+
+    def _segui(self, da: Cammino, fn: Function, legati: dict[str, Valore], stato: Stato) -> Cammino:
         c = Cammino(self, fn.module, fn, registra=False, livello=da.livello + 1, cattura=da.cattura)
         inizio = self.definite_di(da, fn)
         inizio.fatti = dict(stato.fatti)
@@ -333,15 +393,15 @@ class ProvePython:
         for x in (a.vararg, a.kwarg):
             if x is not None:
                 stato.nomi[x.arg] = frozenset({Oggetto(RICHIESTA, "view_args")}) if x is a.kwarg else IGNOTO
+        stato.nomi.update({n: c.nuovo() for n in fn.params if stato.nomi.get(n) == IGNOTO})  # da riconoscere
         for s in self._prima_della_rotta(c, fn, rotta):
             stato.fatti.update({k: (*stato.fatti.get(k, ()), *v) for k, v in s.items()})
         return stato
 
     def _e_dipendenza(self, fn: Function) -> bool:
         """Usata con Depends(...): i suoi parametri li riempie FastAPI dalla richiesta."""
-        nome = re.escape(fn.node.name)
-        return fn.cls is None and any(re.search(rf"\bDepends\(\s*(?:\w+\.)*{nome}\b", self.sorgenti.get(m.path, ""))
-                                      for m in self.an.modules.values())
+        dipende = re.compile(rf"\bDepends\(\s*(?:\w+\.)*{re.escape(fn.node.name)}\b")
+        return fn.cls is None and any(dipende.search(r) for r in self._righe_con(fn.node.name))
 
     def _parametri_di_rotta(self, c: Cammino, fn: Function, rotta: tuple[str, str] | None, stato: Stato, proprio: str | None) -> None:
         fastapi = any(v.split(".")[0] in ("fastapi", "starlette", "litestar") for v in fn.module.imports.values())
@@ -443,7 +503,7 @@ class ProvePython:
         noti = self.an.model(cls)
         if noti is None:
             return None
-        chiave = (cls, "<campi>")
+        chiave = (cls, "<campi>", False)
         if chiave in self._attributi:
             return ()
         self._attributi[chiave] = IGNOTO
@@ -535,12 +595,12 @@ class ProvePython:
             return frozenset({Oggetto("campi", campi)})
         init = self.an.method(cls, "__init__")
         if init is not None and init.qual in c.cattura:
-            c.cattura[init.qual].append((self._passati(c, init, e, stato), stato.copia()))
+            c.cattura[init.qual].append((e, self._passati(c, init, e, stato), stato.copia()))
         return frozenset({Oggetto("istanza", cls)})
 
     def attributo_di(self, cls: str, nome: str) -> Valore:
         """`self.radice`: una costante della classe, o cio' che __init__ ci mette se nessun altro lo cambia."""
-        chiave = (cls, nome)
+        chiave = (cls, nome, self.chi_chiama)
         if chiave in self._attributi:
             return self._attributi[chiave]
         self._attributi[chiave] = IGNOTO
@@ -549,7 +609,7 @@ class ProvePython:
 
     def _attributo_di(self, cls: str, nome: str) -> Valore:
         scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))")
-        volte = sum(len(scrive.findall(t)) for t in self.sorgenti.values() if nome in t)
+        volte = sum(len(scrive.findall(r)) for r in self._righe_con(nome))
         for c in self._stirpe(cls):
             if volte == 0 and (v := self._costante_di_classe(c.qual, nome)) is not None:
                 return v
@@ -571,43 +631,61 @@ class ProvePython:
     def _dai_chiamanti(self, c: Cammino, fn: Function) -> tuple[dict[str, Valore], dict]:
         """Cosa passano TUTTI quelli che chiamano la funzione, e cosa hanno gia' controllato. Vuoto se la funzione si
         puo' chiamare da un punto che non si vede."""
-        if c.livello >= 3 or not fn.params:
+        if not self.chi_chiama or self._catena >= MAX_CATENA or not fn.params:
             return {}, {}
         chiamate = self._citazioni(fn)
         if not chiamate or len(chiamate) > MAX_CHIAMANTI:
             return {}, {}
-        prese: list[tuple[dict[str, Valore], Stato]] = []
-        radici = {(self._radice(mod, riga).qual if self._radice(mod, riga) else mod.name): (self._radice(mod, riga), mod)
-                  for mod, riga in chiamate}
+        radici = {(r.qual if r else mod.name): (r, mod) for mod, e in chiamate for r in (self._radice(mod, e.lineno),)}
+        prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
         for radice, mod in radici.values():
             if radice is not None and (radice.qual in self._in_corso or radice.qual in self._ripetute):
                 return {}, {}
-            cattura: dict[str, list] = {fn.qual: prese}
-            if radice is None:
-                Cammino(self, mod, None, registra=False, cattura=cattura, livello=c.livello + 1).blocco(mod.tree.body, Stato())
-            else:
-                self.cammina(radice, Stato(), cattura=cattura, livello=c.livello + 1)
-        if len(prese) < len(chiamate):
+            prese += self._chiamate_da(radice, mod).get(fn.qual, [])
+        if not {id(e) for _, e in chiamate} <= {id(e) for e, _, _ in prese}:
             return {}, {}  # qualche chiamata non e' stata raggiunta
-        insieme = unisci_stati([Stato({n: s.visto(v) for n, v in legati.items()}, s.fatti) for legati, s in prese])
+        insieme = unisci_stati([Stato({n: s.visto(v) for n, v in legati.items()}, s.fatti) for _, legati, s in prese])
         return (insieme.nomi, {k: v for k, v in insieme.fatti.items() if _della_richiesta(k)}) if insieme else ({}, {})
 
-    def _citazioni(self, fn: Function) -> list[tuple[Module, int]]:
+    def _chiamate_da(self, radice: Function | None, mod: Module) -> dict[str, list]:
+        """Tutte le chiamate a funzioni del progetto fatte percorrendo quella funzione (o il modulo), con i valori."""
+        chiave = (radice.qual if radice else f"<modulo> {mod.name}", self._catena)
+        if chiave not in self._viste:
+            cattura = Tutte()
+            self._catena += 1
+            try:
+                if radice is None:
+                    Cammino(self, mod, None, registra=False, cattura=cattura, livello=1).blocco(mod.tree.body, Stato())
+                else:
+                    self.cammina(radice, Stato(), cattura=cattura, livello=1)
+            except TroppoLungo:
+                cattura = Tutte()  # troppo da seguire: come se le chiamate non si vedessero
+            finally:
+                self._catena -= 1
+            self._viste[chiave] = cattura
+        return self._viste[chiave]
+
+    def _citazioni(self, fn: Function) -> list[tuple[Module, ast.Call]]:
+        if fn.qual not in self._citate:
+            self._citate[fn.qual] = self._cerca_citazioni(fn)
+        return self._citate[fn.qual]
+
+    def _cerca_citazioni(self, fn: Function) -> list[tuple[Module, ast.Call]]:
         """Dove la funzione viene chiamata; [] se il suo nome compare anche in un altro modo (passata a qualcuno,
         esportata, in un file che non si e' letto)."""
         nome = fn.node.name if fn.node.name != "__init__" else (fn.cls or "").rsplit(".", 1)[-1]
-        out: list[tuple[Module, int]] = []
+        out: list[tuple[Module, ast.Call]] = []
         parola = re.compile(rf"\b{re.escape(nome)}\b")
         for rel, testo in self.sorgenti.items():
-            if not parola.search(testo):
-                continue
+            if nome not in testo or not parola.search(testo) or ProjectContext.is_test_path(rel) or ProjectContext.is_example_path(rel):
+                continue  # cio' che passano i collaudi non dice cosa arriva davvero
             mod = self.per_file.get(rel)
             if mod is None:
                 return []
-            trovate = _usi(mod.tree, nome)
+            trovate = None if mod.package and _riesportato(mod.tree, nome) else _usi(mod.tree, nome)
             if trovate is None:
                 return []
-            out += [(mod, r) for r in trovate]
+            out += [(mod, e) for e in trovate]
         return out
 
     # ------------------------------------------------------------- controlli fatti prima della rotta
@@ -636,7 +714,7 @@ class ProvePython:
         deco = self.funzione(self.nome_di_modulo(fn.module, testa, resto))
         if deco is None or c.livello >= 3 or not deco.params:
             return {}
-        prese: list[tuple[dict[str, Valore], Stato]] = []
+        prese: list[tuple[ast.Call, dict[str, Valore], Stato]] = []
         cattura = {fn.qual: prese}
         avvolta = frozenset({Oggetto("funzione", fn.qual)})
         da = Cammino(self, fn.module, None, registra=False, cattura=cattura, livello=c.livello + 1)
@@ -663,7 +741,7 @@ class ProvePython:
         if a.kwarg:
             inizio.nomi[a.kwarg.arg] = frozenset({Oggetto(RICHIESTA, "view_args")})
         ultimo.blocco(dentro.node.body, inizio)
-        insieme = unisci_stati([s for _, s in prese])
+        insieme = unisci_stati([s for _, _, s in prese])
         return {k: v for k, v in insieme.fatti.items() if _della_richiesta(k)} if insieme else {}
 
     def _restituita(self, c: Cammino | None) -> Function | None:
@@ -723,15 +801,20 @@ def _prima_del_tipo(nodo) -> bool:
                                                for k in d.keywords) for d in nodo.decorator_list)
 
 
-def _usi(albero: ast.Module, nome: str) -> list[int] | None:
-    """Le righe dove `nome` viene chiamato; None se compare anche in un altro modo."""
-    chiamati = {id(n.func) for n in ast.walk(albero) if isinstance(n, ast.Call)}
+def _riesportato(albero: ast.Module, nome: str) -> bool:
+    """`from .modulo import nome` in un __init__.py: la funzione e' offerta a chi usa il pacchetto."""
+    return any(isinstance(n, ast.ImportFrom) and any(a.name == nome for a in n.names) for n in ast.walk(albero))
+
+
+def _usi(albero: ast.Module, nome: str) -> list[ast.Call] | None:
+    """Dove `nome` viene chiamato; None se compare anche in un altro modo."""
+    chiamati = {id(n.func): n for n in ast.walk(albero) if isinstance(n, ast.Call)}
     out = []
     for n in ast.walk(albero):
         if (isinstance(n, ast.Name) and n.id == nome) or (isinstance(n, ast.Attribute) and n.attr == nome):
             if id(n) not in chiamati:
                 return None
-            out.append(n.lineno)
+            out.append(chiamati[id(n)])
         elif isinstance(n, ast.Constant) and n.value == nome:
             return None  # __all__, getattr(modulo, "nome")
     return out

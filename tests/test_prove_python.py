@@ -986,3 +986,44 @@ def test_la_zona_precisa_non_copre_l_operazione_accanto():
     for pezzo, sicuro in (("db.execute(f'select * from t where id={n}')", True), ("db.execute(f'select * from {t}')", False)):
         c = ultima.index(pezzo) + 1
         assert (prove.motivo("app.py", "sql", (riga, c, riga, c + len(pezzo))) is not None) is sicuro
+
+
+AIUTANTE = """
+import subprocess
+def esegui(comando):
+    return subprocess.check_output(comando, shell=True)
+"""
+
+
+@pytest.mark.parametrize("altri,sicuro", [
+    ({"app.py": "from aiuto import esegui\nesegui('git status')\n"}, True),
+    # la chiamano solo i collaudi: chi la chiama davvero non si vede
+    ({"tests/test_aiuto.py": "from aiuto import esegui\nesegui('git status')\n"}, False),
+    # il pacchetto la offre a chi lo usa
+    ({"app.py": "from aiuto import esegui\nesegui('git status')\n", "__init__.py": "from .aiuto import esegui\n"}, False),
+    # una chiamata su due porta un dato da fuori
+    ({"app.py": "import sys\nfrom aiuto import esegui\nesegui('git status')\nesegui(sys.argv[1])\n"}, False),
+    # passata a qualcuno che la chiamera' con cio' che vuole
+    ({"app.py": "from aiuto import esegui\nesegui('git status')\nregistra(esegui)\n"}, False),
+    ({}, False),
+])
+def test_un_aiutante_e_a_posto_solo_se_si_vedono_tutti_quelli_che_lo_chiamano(altri, sicuro):
+    trovato = ProvePython({"aiuto.py": AIUTANTE, **altri}).motivo("aiuto.py", "shell", (4, None, 4, None))
+    assert (trovato is not None) is sicuro
+
+
+@pytest.mark.parametrize("prima_dell_uso,sicuro", [
+    ("pass", True),
+    ("opzioni.ordine = request.args['o']", False),
+    ("sistema(opzioni)", False),
+    ("opzioni = altre()", False),
+])
+def test_un_campo_controllato_resta_tale_finche_nessuno_tocca_l_oggetto(prima_dell_uso, sicuro):
+    trovato = motivo("sql", f"""
+        def elenco(opzioni):
+            if opzioni.ordine not in ('nome', 'data'):
+                raise ValueError(opzioni.ordine)
+            {prima_dell_uso}
+            return db.execute('select * from t order by ' + opzioni.ordine).fetchall()  # QUI
+        """)
+    assert (trovato is not None) is sicuro

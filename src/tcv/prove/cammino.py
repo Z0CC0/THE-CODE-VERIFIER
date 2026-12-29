@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from tcv.lingua import M_, Testo
 from tcv.prove import libreria
 from tcv.prove.dominio import (GIUNTO, IGNOTO, INERTI, Dato, Elenco, Motivo, Oggetto, Prova, Stato, Valore, anonimo,
-                               concatena, conserva, dato, elementi_di, prova_da_modello, provato, scritto, testi,
+                               concatena, conserva, dato, elementi_di, parla_di, prova_da_modello, provato, scritto, testi,
                                testo_scritto, unione, unisci_stati)
 from tcv.tools.flow import EXITS, NON_TORNANO, Function, Module, _dotted
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from tcv.prove.python import ProvePython
 
 MAX_GIRI = 6
-MAX_CHIAMATE = 6         # funzioni del progetto una dentro l'altra
+MAX_CHIAMATE = 5         # funzioni del progetto una dentro l'altra
 _numeri = count(1)       # ogni dato che nasce ha un numero suo: due letture diverse non si confondono mai
 RICHIESTA = "richiesta"
 FERMANO = {*EXITS, *NON_TORNANO, "pytest.skip", "pytest.fail"}
@@ -49,6 +49,21 @@ class Cammino:
     def nuovo(self) -> Valore:
         """Un dato di cui non si sa niente, riconoscibile da qui in poi."""
         return dato(("nato", next(_numeri)))
+
+    def campo(self, base: Valore, nome: str) -> Valore:
+        """`opzioni.ordine`: lo stesso dato ogni volta che si legge, se la funzione non scrive quel campo."""
+        a = next(iter(base)) if len(base) == 1 else None
+        if isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].chi is not None \
+                and nome not in self.tutto.campi_scritti(self.funzione.node if self.funzione else self.modulo.tree):
+            return dato(("campo", a[0].chi, nome))
+        return self.nuovo()
+
+    def _lascia(self, e: ast.expr, stato: Stato) -> None:
+        """L'oggetto e' passato a una funzione che puo' cambiarlo: dei suoi campi non si sa piu' niente."""
+        v = stato.nomi.get(e.id, frozenset()) if isinstance(e, ast.Name) else frozenset()
+        for a in v:
+            if isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].chi is not None:
+                stato.fatti = {k: p for k, p in stato.fatti.items() if not parla_di(k, a[0].chi)}
 
     def perche(self, nodo: ast.AST, testo: Testo) -> Motivo:
         return Motivo(testo, self.modulo.path, getattr(nodo, "lineno", 0))
@@ -103,8 +118,9 @@ class Cammino:
         qual = f"{self.ambito}.{s.name}"
         if self.an.functions.get(qual) is not None and self.legami.get(s.name) == 1:
             self.definite[qual] = self.catturato(stato)
-            if self.registra:
-                self.tutto.cammina(self.an.functions[qual], self.definite[qual], registra=True, cattura=self.cattura)
+            if self.registra or getattr(self.cattura, "tutte", False):
+                self.tutto.cammina(self.an.functions[qual], self.definite[qual], registra=self.registra, cattura=self.cattura,
+                                   livello=self.livello)
         return stato
 
     def catturato(self, stato: Stato) -> Stato:
@@ -729,11 +745,12 @@ class Cammino:
             for a in stato.nomi[e.func.id]:
                 if isinstance(a, Oggetto) and a.tipo == "funzione" and len(stato.nomi[e.func.id]) == 1:
                     if a.dati in self.cattura:  # la funzione avvolta da un decoratore: qui viene chiamata davvero
-                        self.cattura[str(a.dati)].append(({}, stato.copia()))
+                        self.cattura[str(a.dati)].append((e, {}, stato.copia()))
                     fn = self.tutto.funzione(str(a.dati))
-        if fn is not None:
-            return self._del_progetto(fn, e, stato)
-        return libreria.chiama(self, e, nome or "", stato)
+        v = self._del_progetto(fn, e, stato) if fn is not None else libreria.chiama(self, e, nome or "", stato)
+        for x in (*e.args, *(k.value for k in e.keywords), *([e.func.value] if isinstance(e.func, ast.Attribute) else [])):
+            self._lascia(x, stato)
+        return v
 
     def _del_progetto(self, fn: Function, e: ast.Call, stato: Stato) -> Valore:
         c = self.tutto.chiama(self, fn, e, stato)

@@ -114,7 +114,7 @@ def attributo(c: Cammino, e: ast.Attribute, base: Valore, stato: Stato) -> Valor
         return provato("programma")
     if all(numerico(a) or _inerte(a) for a in base):
         return base
-    return c.nuovo()
+    return c.campo(base, e.attr)
 
 
 def _inerte(a) -> bool:

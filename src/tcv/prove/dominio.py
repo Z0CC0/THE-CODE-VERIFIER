@@ -262,6 +262,13 @@ def _nuove(d: Dato, fatti: dict[Hashable, tuple[Prova, ...]]) -> tuple[Prova, ..
     return tuple(p for p in fatti.get((("dato", d.chi),), ()) if p not in d.prove)
 
 
+def parla_di(k: Hashable, chi: Hashable) -> bool:
+    """La chiave (o un suo pezzo) e' un campo di quell'oggetto."""
+    if not isinstance(k, tuple):
+        return False
+    return (len(k) == 3 and k[0] == "campo" and k[1] == chi) or any(parla_di(x, chi) for x in k)
+
+
 def unisci_stati(stati: list[Stato | None]) -> Stato | None:
     """Lo stato dove i rami si ritrovano: un fatto vale dopo solo se vale in tutti i rami; cio' che un ramo solo ha
     provato resta scritto nei valori di quel ramo."""

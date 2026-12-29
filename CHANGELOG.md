@@ -10,6 +10,23 @@ Quel testo diventa la Release su GitHub dopo che la CI ha passato i collaudi su 
 (`release.yml`); il resto della voce e' il dettaglio. Il tag `vX.Y.Z` va pubblicato con Git
 insieme al commit.
 
+## [1.2.1] - 2026-12-30
+
+### In breve
+
+Il voto di sicurezza ora dice quanto vale, i falsi allarmi sono molti meno, e la precisione di TCV si misura: i numeri sono pubblici, anche quelli brutti.
+
+- **Il voto dice quanto vale**: un codice che nessuno ha guardato non prende piu' 100. Se manca un motore di sicurezza il numero ha accanto «parziale» e non e' mai verde; se non ha guardato nessuno il voto e' «non valutabile», col motivo («3 file Go, Java e PHP non controllati»). Vale nella finestra e in ogni report.
+- **«Tutto a posto» solo quando e' vero**: niente problemi gravi, tutto il codice guardato, voto di sicurezza verde e voto del codice non rosso. Altrimenti, in giallo, «Nessun problema grave, ma 7 da guardare».
+- **Meno falsi allarmi** in Python e JavaScript/TypeScript: quando uno strumento segnala un'operazione, TCV guarda se il dato e' gia' stato reso sicuro (un numero, un elenco fisso, un percorso controllato, un testo protetto, uno schema), anche in un'altra funzione, in un decoratore o in un middleware. Se e' cosi' il risultato resta nel report come informativo e dice quale controllo e a quale riga. Un controllo che non basta non cambia niente.
+- **La precisione si misura**: su 80 casi mai visti da chi ha fatto le correzioni i falsi allarmi scendono da 18 a 9 su 40, coi pericoli trovati invariati (25 su 40). Sui 374 casi del progetto scendono da 83 a 2 su 187, coi pericoli invariati (166 su 187). La prova gira a ogni modifica e si ferma se un caso peggiora: tutto in `PRECISIONE.md`.
+- **Per la CI**: `--require auto` (anche `[gate] require = "auto"` e nell'azione GitHub) ferma il controllo se manca un motore previsto per i linguaggi del progetto.
+- **Nei dati**: `scores.security` puo' essere `null`; nuovi `scores.security_state` e `scores.not_checked`. I report di prima si leggono come prima.
+- **Da sapere**: per Swift, Dart e Lua TCV non ha un motore di sicurezza e ora lo dice; i progetti che ne hanno almeno il 10% risultano parziali.
+- **File JavaScript scritti su Windows**: con gli a capo di Windows una regola di Opengrep (le pagine costruite incollando testo) non scattava mai. Ora quei file vengono letti come gli altri.
+- **Corretto**: `os.path.commonpath` vale come controllo del percorso; un file del progetto chiamato come un modulo di Python non nasconde piu' i pericoli.
+- **Versione**: pubblicata dopo i collaudi completi sul PC (SUITE verdi, 115 della finestra).
+
 ## [1.2.0] - 2026-12-29
 
 ### In breve

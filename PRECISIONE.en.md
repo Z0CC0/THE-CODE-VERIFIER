@@ -96,9 +96,12 @@ The numbers above are better than what you see on code never seen before, becaus
 | first, 70 cases | 33 of 35 | 19 of 35 | 7 of 35 |
 | second, 90 cases | 31 of 40 | 17 of 50 | 6 of 50 |
 | third, 80 cases | 33 of 40 | 18 of 40 | 8 of 40 |
-| **together** | 97 of 115 | 54 of 125 | 21 of 125 |
+| fourth, 80 cases kept closed | 25 of 40 | 18 of 40 | 9 of 40 |
+| **together** | 122 of 155 | 72 of 165 | 30 of 165 |
 
-On new code, then, expect about one false alarm every six safe spots, not one every hundred.
+The fourth group is the hardest: whoever fixed TCV never saw it, 28 of its 40 dangers have a check that looks enough and is not, and its cases are not in the repository, so they can be used again.
+
+On new code, then, expect about one false alarm every five or six safe spots, not one every hundred, and more than one in three of the dangers written to deceive is missed.
 
 ## What this measure does not say
 

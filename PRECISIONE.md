@@ -96,9 +96,12 @@ I numeri qui sopra sono migliori di quelli che si vedono su codice mai visto, pe
 | primo, 70 casi | 33 su 35 | 19 su 35 | 7 su 35 |
 | secondo, 90 casi | 31 su 40 | 17 su 50 | 6 su 50 |
 | terzo, 80 casi | 33 su 40 | 18 su 40 | 8 su 40 |
-| **insieme** | 97 su 115 | 54 su 125 | 21 su 125 |
+| quarto, 80 casi tenuti chiusi | 25 su 40 | 18 su 40 | 9 su 40 |
+| **insieme** | 122 su 155 | 72 su 165 | 30 su 165 |
 
-Su codice nuovo, quindi, ci si puo' aspettare circa un falso allarme ogni sei punti sicuri, non uno ogni cento.
+Il quarto gruppo e' il piu' severo: chi ha corretto TCV non l'ha mai visto, 28 dei suoi 40 pericoli hanno un controllo che sembra bastare e non basta, e i suoi casi non stanno nel repository, cosi' si possono usare ancora.
+
+Su codice nuovo, quindi, ci si puo' aspettare circa un falso allarme ogni cinque o sei punti sicuri, non uno ogni cento, e fra i pericoli scritti per ingannare ne sfugge piu' di uno su tre.
 
 ## Cosa questa misura non dice
 

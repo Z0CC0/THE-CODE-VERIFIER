@@ -23,6 +23,7 @@ from tcv.lingua import N_, Testo, tr, tr_n
 # NOTE: registry rulesets need network access on first run.
 DEFAULT_CONFIG = ["p/default"]
 BUNDLED_RULES = Path(__file__).resolve().parent.parent / "rules"
+JAVASCRIPT = (".js", ".jsx", ".cjs", ".mjs", ".ts", ".tsx", ".cts", ".mts")
 
 
 class Opengrep(Tool):
@@ -46,7 +47,7 @@ class Opengrep(Tool):
         from tcv import download
         return download.available("opengrep")
 
-    def _run(self, exe, ctx, cfg, workdir, configs):
+    def _run(self, exe, ctx, cfg, workdir, configs, copia: Path | None = None):
         out_file = workdir / "opengrep.json"
         if out_file.exists():
             out_file.unlink()
@@ -62,9 +63,9 @@ class Opengrep(Tool):
             cmd += ["--config", safe_arg(c, "[semgrep].config")]
         for e in sorted(DEFAULT_EXCLUDED_DIRS) + cfg.exclude:
             cmd += ["--exclude", e.rstrip("/")]
-        cmd += bersagli(ctx)
+        cmd += ["."] if copia else bersagli(ctx)
         # On Windows semgrep writes the report in the system code page, not UTF-8.
-        res = run(cmd, cwd=ctx.root, timeout=cfg.timeout, env={"PYTHONUTF8": "1"})
+        res = run(cmd, cwd=copia or ctx.root, timeout=cfg.timeout, env={"PYTHONUTF8": "1"})
         if res.timed_out:
             raise ToolFailure("timeout")
         # 0 = no findings, 1 = findings; >1 = error.
@@ -72,23 +73,40 @@ class Opengrep(Tool):
             raise ToolFailure(first_line(res.stderr) or f"exit code {res.returncode}")
         return parse(out_file.read_text(encoding="utf-8", errors="replace"), ctx)
 
+    def _con_a_capo_semplici(self, exe, ctx, cfg, workdir, configs, findings: list[Finding]) -> list[Finding]:
+        """I risultati in piu' che escono rileggendo con a capo semplici i file JavaScript scritti alla maniera di
+        Windows: li' una parte delle regole (le pagine costruite incollando testo) altrimenti non scatta mai."""
+        copia = copia_senza_crlf(letti_da(workdir / "opengrep.json"), ctx, workdir / "a-capo-semplici")
+        if copia is None:
+            return []
+        gia = {(f.rule_id, f.path, f.line) for f in findings}
+        altri, _ = self._run(exe, ctx, cfg, workdir, configs, copia)
+        return [f for f in altri if (f.rule_id, f.path, f.line) not in gia]
+
     def scan(self, exe, ctx: ProjectContext, cfg: Config, workdir: Path):
         if elenco_parziale(ctx) == []:
             return [], ""
         registry = cfg.semgrep_config or DEFAULT_CONFIG
         bundled = [str(BUNDLED_RULES)] if cfg.bundled_rules and BUNDLED_RULES.is_dir() else []
         notes = []
+        configs = registry + bundled
         try:
-            findings, errors = self._run(exe, ctx, cfg, workdir, registry + bundled)
+            findings, errors = self._run(exe, ctx, cfg, workdir, configs)
             used = registry + ([tr("regole incluse")] if bundled else [])
         except ToolFailure as exc:
             if not bundled:
                 raise
             # Registry rules need network: fall back to the bundled ones.
-            findings, errors = self._run(exe, ctx, cfg, workdir, bundled)
+            configs = bundled
+            findings, errors = self._run(exe, ctx, cfg, workdir, configs)
             used = [tr("regole incluse")]
             notes.append(tr("regole {elenco} non disponibili ({errore}); usate solo quelle incluse",
                             elenco=", ".join(registry), errore=exc))
+        try:
+            findings += self._con_a_capo_semplici(exe, ctx, cfg, workdir, configs, findings)
+        except ToolFailure as exc:
+            notes.append(tr("i file JavaScript con gli a capo di Windows sono stati letti solo in parte ({errore})",
+                            errore=exc))
         engine = ("opengrep + taint-intrafile" if self.is_opengrep(exe)
                   else tr("semgrep CE (senza taint tra funzioni)"))
         detail = tr("{motore}; regole: {elenco}", motore=engine, elenco=", ".join(used))
@@ -100,6 +118,40 @@ class Opengrep(Tool):
             detail += tr_n(N_("; {n} errore di parsing in un file"), N_("; {n} errori di parsing su singoli file"),
                            n=errors)
         return findings, "; ".join([detail, *notes])
+
+
+def letti_da(rapporto: Path) -> list[str]:
+    """I file che lo strumento ha davvero letto, dal suo rapporto: cosi' valgono le sue esclusioni."""
+    try:
+        letti = json.loads(rapporto.read_text(encoding="utf-8", errors="replace"))["paths"]["scanned"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [p for p in letti if isinstance(p, str)] if isinstance(letti, list) else []
+
+
+def copia_senza_crlf(letti: list[str], ctx: ProjectContext, dove: Path) -> Path | None:
+    """Una cartella coi soli file JavaScript e TypeScript che hanno a capo di Windows, con a capo semplici e allo
+    stesso posto; None se non ce n'e'. Le righe restano le stesse, quindi anche i numeri di riga."""
+    del_progetto = set(ctx.files)
+    copiati = 0
+    for rel in sorted({ctx.rel(p) for p in letti if p.lower().endswith(JAVASCRIPT)} & del_progetto):
+        try:
+            dati = (ctx.root / rel).read_bytes()
+            if b"\r\n" not in dati:
+                continue
+            (dove / rel).parent.mkdir(parents=True, exist_ok=True)
+            (dove / rel).write_bytes(dati.replace(b"\r\n", b"\n"))
+        except OSError:
+            continue
+        copiati += 1
+    if not copiati:
+        return None
+    if ".semgrepignore" in del_progetto:  # le stesse esclusioni della lettura di prima
+        try:
+            (dove / ".semgrepignore").write_bytes((ctx.root / ".semgrepignore").read_bytes())
+        except OSError:
+            pass
+    return dove
 
 
 # un nome di file con i caratteri speciali dei modelli di --include (gitignore) non si puo' scrivere come modello

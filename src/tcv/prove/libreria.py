@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
 from tcv.prove.dominio import (GIUNTO, IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, concatena, conserva, dato,
-                               elementi_di, inerte, normale, prova_da_modello, provato, raccogli, scritto, testi,
+                               elementi_di, inerte, normale, prova_da_modello, provato, prove_da_vietati, raccogli, scritto, testi,
                                testo_scritto, unione)
 from tcv.tools.flow import EXITS, NON_TORNANO, _dotted, _left_by_sub
 
@@ -297,7 +297,17 @@ def _join(c: Cammino, base: Valore, v: Valore) -> Valore:
     return unione([elementi, concatena(elementi, base, elementi)])
 
 
-def _replace(c: Cammino, base: Valore, vecchio: Valore, nuovo: Valore) -> Valore:
+def _senza_piu(c: Cammino, e: ast.AST, via: str, con: list[str], v: Valore) -> Valore:
+    """Il dato dopo aver tolto (o sostituito) un simbolo: quel simbolo non c'e' piu', se non torna con il testo nuovo.
+    Un testo piu' lungo (`"../"`) puo' riformarsi da cio' che resta: non prova niente."""
+    d = next(iter(v))[0]
+    restano = [p for p in d.prove if p.come != "senza" or (len(p.simboli) == 1 and not any(p.simboli in x for x in con))]
+    if len(via) == 1 and not via.isalnum() and not any(via in x for x in con):
+        restano.append(Prova("senza", (c.perche(e, M_("«{testo}» tolto o sostituito con replace", testo=via)),), via))
+    return frozenset({(replace(next(iter(c.nuovo()))[0], prove=tuple(restano)),)})
+
+
+def _replace(c: Cammino, e: ast.AST, base: Valore, vecchio: Valore, nuovo: Valore) -> Valore:
     """`testo.replace(a, b)` con a scritto nel codice."""
     da = testi(vecchio)
     if da is None or len(da) != 1 or not da[0] or not all(isinstance(a, tuple) for a in base):
@@ -313,7 +323,9 @@ def _replace(c: Cammino, base: Valore, vecchio: Valore, nuovo: Valore) -> Valore
             elif inerte(p) is not None and testi(nuovo) is not None:
                 pezzi.append(frozenset({(p,)}))
             elif (con := testi(nuovo)) is not None and all(not x or x.isalnum() or x in "_-" for x in con):
-                pezzi.append(conserva(frozenset({(p,)}), ("caratteri", "nome")))
+                pezzi.append(_senza_piu(c, e, da[0], con, conserva(frozenset({(p,)}), ("caratteri", "nome", "senza"))))
+            elif con is not None:
+                pezzi.append(_senza_piu(c, e, da[0], con, conserva(frozenset({(p,)}), ("senza",))))
             else:
                 pezzi.append(c.nuovo())
         out.append(concatena(*pezzi) if pezzi else scritto(""))
@@ -511,7 +523,7 @@ def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[V
         filtrato = _tenuti(c, e.args[0], stato)
         return _join(c, base, args[0]) if filtrato is None else filtrato
     if m == "replace" and len(args) >= 2:
-        return _replace(c, base, args[0], args[1])
+        return _replace(c, e, base, args[0], args[1])
     if m in ("hexdigest", "digest", "count", "find", "index", "isoformat", "timestamp", "bit_length", "total_seconds"):
         return provato("scritto")
     if m == "strftime" and all(_inerte(a) for a in base):
@@ -655,6 +667,12 @@ def smentita(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
     """Il controllo ha detto di no: cosa si sa adesso."""
     if nome == "any" and len(e.args) == 1:
         c.ogni_elemento(e.args[0], stato, False)
+    elif nome == "re.search" and len(e.args) == 2 and not e.keywords:
+        scritti = testi(c.val(e.args[0], stato)) or []
+        if len(scritti) == 1:
+            m = c.perche(e, M_("rifiutato se l'espressione regolare {modello} trova qualcosa", modello=scritti[0][:60]))
+            for p in prove_da_vietati(scritti[0], m):
+                c.prova_su(e.args[1], p, stato)
 
 
 def controlla(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:

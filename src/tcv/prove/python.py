@@ -73,9 +73,9 @@ class ProvePython:
     Cammino = Cammino
     lib = libreria
 
-    def __init__(self, sorgenti: dict[str, str], scelti: Iterable[str] | None = None):
+    def __init__(self, sorgenti: dict[str, str], scelti: Iterable[str] | None = None, analisi: Analysis | None = None):
         self.sorgenti = sorgenti
-        self.an = Analysis(sorgenti if scelti is None else da_leggere(sorgenti, scelti))
+        self.an = analisi or Analysis(sorgenti if scelti is None else da_leggere(sorgenti, scelti))
         self.chi_chiama = False  # si seguono anche le funzioni che chiamano quella dell'operazione?
         self._registri: dict[bool, dict[int, set[Valore]]] = {False: {}, True: {}}
         self.registro = self._registri[False]
@@ -84,6 +84,7 @@ class ProvePython:
         self._legami: dict[int, Counter] = {}
         self._importati_li: dict[int, set[str]] = {}
         self._campi_scritti: dict[int, set[str]] = {}
+        self._cambiate_dentro: dict[int, set[str]] = {}
         self._valori: dict[tuple[str, str], Valore | None] = {}
         self._attributi: dict[tuple[str, str, bool], Valore] = {}
         self._percorse: dict[tuple[str, bool], bool] = {}
@@ -165,6 +166,13 @@ class ProvePython:
         if id(nodo) not in self._legami:
             self._legami[id(nodo)], self._importati_li[id(nodo)] = _conta_legami(nodo)
         return self._legami[id(nodo)]
+
+    def cambiate_dentro(self, nodo: ast.AST) -> set[str]:
+        """Le variabili di quell'ambito che una funzione scritta li' dentro assegna (nonlocal)."""
+        if id(nodo) not in self._cambiate_dentro:
+            self._cambiate_dentro[id(nodo)] = {x for n in ast.walk(nodo) if isinstance(n, ast.Nonlocal) for x in n.names} \
+                if not isinstance(nodo, ast.Module) else set()
+        return self._cambiate_dentro[id(nodo)]
 
     def campi_scritti(self, nodo: ast.AST) -> set[str]:
         """I nomi dei campi che la funzione (o una funzione dentro) assegna a qualche oggetto."""

@@ -40,8 +40,8 @@ class Prova:
     numero, elenco (uno dei valori scritti nel codice), scritto (testo del codice), programma (cartella o indirizzo
     scelti da chi avvia il programma), caratteri (solo lettere, cifre e `simboli`), nome (un nome senza cartelle, ma
     puo' essere ".."), nome-pulito (mai ".."), dentro (percorso controllato dentro una cartella), senza (non contiene
-    `simboli`), html, html-testo (escape senza virgolette), html-pulito (ripulito da una libreria), shell, sql
-    (escape della libreria del database), percento (codifica degli indirizzi), host (sito controllato), interno
+    `simboli`), senza-testo (lo stesso, ma solo se e' un testo e non una lista), html, html-testo (escape senza virgolette), html-pulito (ripulito da una libreria), shell, sql
+    (escape della libreria del database), percento (codifica degli indirizzi; percento-js lascia l'apice), host (sito controllato), interno
     (indirizzo del programma stesso), elementi (ogni elemento ha le prove `interne`)."""
     come: str
     motivi: tuple[Motivo, ...] = ()
@@ -55,6 +55,7 @@ class Dato:
     prove: tuple[Prova, ...] = ()
     risolto: bool = False       # percorso passato da resolve(), realpath, abspath: senza ".." e assoluto
     da: Hashable = None         # il percorso da cui e' stato risolto (chiave_di)
+    testo: bool = False         # e' di certo un testo (in JavaScript un parametro della richiesta puo' essere una lista)
 
 
 Pezzi = tuple  # di str e Dato
@@ -152,7 +153,7 @@ def _senza_doppioni(v: Valore) -> Valore:
     if not ripetuti:
         return v
     resto = {a for a in v if not (isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].chi in ripetuti)}
-    uniti = {(replace(d[0], prove=prove_comuni([x.prove for x in d])),) for d in ripetuti.values()}
+    uniti = {(replace(d[0], prove=prove_comuni([x.prove for x in d]), testo=all(x.testo for x in d)),) for d in ripetuti.values()}
     return frozenset(resto | uniti)
 
 
@@ -268,6 +269,8 @@ def applica(a, fatti: dict[Hashable, tuple[Prova, ...]]):
     if isinstance(a, Elenco):
         return replace(a, elementi=frozenset(applica(x, fatti) for x in a.elementi),
                        campi=tuple((k, frozenset(applica(x, fatti) for x in v)) for k, v in a.campi))
+    if isinstance(a, Oggetto) and a.tipo == "indirizzo" and isinstance(a.dati, frozenset):
+        return replace(a, dati=frozenset(applica(x, fatti) for x in a.dati))
     if not isinstance(a, tuple) or not a:
         return a
     k = chiave_di(a)
@@ -344,6 +347,28 @@ def prova_da_modello(modello: str, opzioni_sicure: bool, intero: bool, motivo: M
 
 
 # ------------------------------------------------------------------ e' sicuro per questo pericolo?
+def _quello_che_manca(d: Dato) -> dict[str, tuple[Motivo, ...]]:
+    """I simboli che di certo non ci sono piu' (tolti o sostituiti), con il motivo."""
+    return {p.simboli: p.motivi for p in _con(d, "senza")}
+
+
+def prove_da_vietati(modello: str, motivo: Motivo) -> list[Prova]:
+    """Cosa si sa di un testo in cui l'espressione regolare NON trova niente: `[^a-z0-9]` -> solo lettere e cifre;
+    `[/\\\\]|\\.\\.` -> niente barre e niente "..". """
+    if m := re.fullmatch(r"\[\^((?:\\.|[^\]\\])+)\]\+?", modello):
+        p = prova_da_modello(f"^[{m.group(1)}]*$", True, False, motivo)
+        return [p] if p is not None else []
+    out = []
+    for parte in re.split(r"(?<!\\)\|(?![^\[]*\])", modello):
+        if m := re.fullmatch(r"\[((?:\\.|[^\]\\^-])+)\]\+?", parte):
+            out += [Prova("senza", (motivo,), c) for c in re.findall(r"\\?([^\w\s])", m.group(1))]
+        elif parte in (r"\.\.", r"[.][.]", r"\.{2}", r"\.{2,}", r"\.\.+"):
+            out.append(Prova("senza", (motivo,), ".."))
+        elif m := re.fullmatch(r"\\?([^\w\s.*+?()\[\]{}^$|])|\\([^\w\s])", parte):
+            out.append(Prova("senza", (motivo,), m.group(1) or m.group(2)))
+    return out
+
+
 def motivi_sicuri(tipo: str, v: Valore) -> tuple[Motivo, ...] | None:
     """I motivi per cui il valore non e' pericoloso per quel tipo di operazione; () se e' tutto testo del codice;
     None se un pezzo non e' provato."""
@@ -595,14 +620,16 @@ def _html(a: Pezzi) -> tuple[Motivo, ...] | None:
             return None
         ammessi = EXTRA_CHARS["html"] - ({":"} if dove == "attributo" else set())
         motivi = _con_simboli(d, ammessi)
+        manca = _quello_che_manca(d)
         if dove == "testo":
-            protetto = next((p.motivi for p in _con(d, "html", "html-testo", "html-pulito", "percento")), None)
-            return protetto if motivi is None else motivi
+            protetto = next((p.motivi for p in _con(d, "html", "html-testo", "html-pulito", "percento", "percento-js")), None)
+            return (protetto or manca.get("<")) if motivi is None else motivi
         if _ATTR_PERICOLOSI.match(attributo):
             if not re.match(r"(?i)^(?:href|src|action|poster)$", attributo) or not re.match(r"[/?#]|https?://|mailto:", valore):
                 return None
-        protetto = next((p.motivi for p in _con(d, "html", "percento")), None)
-        return protetto if motivi is None else motivi
+        virgoletta = prima[len(prima) - len(valore) - 1]
+        protetto = next((p.motivi for p in _con(d, "html", "percento", *(["percento-js"] if virgoletta == '"' else []))), None)
+        return (protetto or manca.get(virgoletta)) if motivi is None else motivi
     return _pezzo_per_pezzo(a, va_bene)
 
 

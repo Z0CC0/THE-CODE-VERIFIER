@@ -7,9 +7,10 @@ dopo lo fanno perdere."""
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 from dataclasses import replace
 from itertools import count
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from tcv.lingua import M_, Testo
 from tcv.prove.dominio import (GIUNTO, IGNOTO, INERTI, Dato, Elenco, Motivo, Oggetto, Prova, Stato, Valore, anonimo,
@@ -31,6 +32,9 @@ class TroppoLungo(Exception):
 
 
 class Cammino:
+    istruzioni: ClassVar[dict[type, Callable]]    # in fondo al file; javascript.py ne cambia alcune
+    espressioni: ClassVar[dict[type, Callable]]
+
     def __init__(self, tutto: ProvePython, modulo: Module, funzione: Function | None, *, registra: bool,
                  livello: int = 0, cattura: dict[str, list] | None = None):
         self.tutto, self.an, self.modulo, self.funzione = tutto, tutto.an, modulo, funzione
@@ -43,6 +47,7 @@ class Cammino:
         self.ritorni: list[tuple[ast.expr | None, Valore, Stato]] = []
         self.definite: dict[str, Stato] = {}
         self.genera = False
+        self.cambiate_dentro = tutto.cambiate_dentro(funzione.node if funzione else modulo.tree)
 
     # -------------------------------------------------------------- strumenti
     def nuovo(self) -> Valore:
@@ -73,7 +78,7 @@ class Cammino:
         if nome is None:
             return None
         testa, _, resto = nome.partition(".")
-        if testa in stato.nomi:
+        if testa in stato.nomi or (self.funzione is not None and self.legami.get(testa, 0) > 1):
             return None
         if self.funzione is not None and self.legami.get(testa) and f"{self.ambito}.{testa}" not in self.an.functions \
                 and not self.tutto.solo_importato(self.funzione.node, testa):
@@ -91,7 +96,8 @@ class Cammino:
         """Il nome e' una funzione definita in una delle funzioni che contengono questa."""
         ambito = self.ambito
         while ambito and ambito != self.modulo.name:
-            if f"{ambito}.{nome}" in self.an.functions:
+            fuori = self.an.functions.get(ambito)
+            if f"{ambito}.{nome}" in self.an.functions and fuori is not None and self.tutto.legami_di(fuori.node).get(nome) == 1:
                 return True
             ambito = ambito.rpartition(".")[0]
         return False
@@ -109,7 +115,7 @@ class Cammino:
         return stato
 
     def istruzione(self, s: ast.stmt, stato: Stato) -> Stato | None:
-        fa = _ISTRUZIONI.get(type(s))
+        fa = self.istruzioni.get(type(s))
         return fa(self, s, stato) if fa else stato
 
     def _i_funzione(self, s, stato: Stato) -> Stato:
@@ -476,7 +482,10 @@ class Cammino:
         v = self.val(e, stato)
         if len(v) != 1:
             return
-        a = next(iter(v))
+        self.dentro_di(next(iter(v)), prova, stato)
+
+    def dentro_di(self, a, prova: Prova, stato: Stato) -> None:
+        """Il controllo della cartella vale per il percorso risolto `a` e per quello da cui e' stato risolto."""
         if not (isinstance(a, tuple) and len(a) == 1 and isinstance(a[0], Dato) and a[0].risolto):
             return
         stato.prova(a, prova)
@@ -526,7 +535,7 @@ class Cammino:
         nome = self.nome_pieno(e.func, stato)
         if nome == self.lib.VERO_O_FALSO and len(e.args) == 1:
             return self.raffina(e.args[0], stato, vero)
-        fn = self.tutto.funzione(nome) or self._metodo(e, stato)
+        fn = self._funzione_chiamata(e, nome, stato)
         if fn is not None:
             return self._raffina_del_progetto(fn, e, stato, vero)
         (self.lib.controlla if vero else self.lib.smentita)(self, e, nome or "", stato)
@@ -535,8 +544,10 @@ class Cammino:
     def _raffina_del_progetto(self, fn: Function, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
         """Una funzione del progetto che risponde si' o no: cosa prova la risposta."""
         c = self.tutto.chiama(self, fn, e, stato)
-        if c is None:
-            return stato
+        return self.secondo_la_risposta(c, stato, vero) if c is not None else stato
+
+    def secondo_la_risposta(self, c: Cammino, stato: Stato, vero: bool) -> Stato:
+        """Cio' che si sa quando la funzione percorsa da `c` ha risposto cosi'."""
         fini = [c.raffina(espr, st.copia(), vero) if espr is not None else (None if vero else st)
                 for espr, _, st in c.ritorni]
         if c.finita is not None and not vero:
@@ -582,7 +593,7 @@ class Cammino:
         """Il valore di un'espressione, con le prove che si hanno in quel punto."""
         if e is None:
             return IGNOTO
-        fa = _ESPRESSIONI.get(type(e))
+        fa = self.espressioni.get(type(e))
         v = stato.visto(fa(self, e, stato)) if fa else self._e_ignota(e, stato)
         self.annota(e, v)
         return v
@@ -599,6 +610,8 @@ class Cammino:
         return scritto(str(e.value))
 
     def _e_nome(self, e: ast.Name, stato: Stato) -> Valore:
+        if e.id in self.cambiate_dentro:
+            return IGNOTO  # una funzione qui dentro la puo' cambiare in qualunque momento
         if e.id in stato.nomi:
             return stato.nomi[e.id]
         locale = self.funzione is not None and self.legami.get(e.id) and f"{self.ambito}.{e.id}" not in self.definite \
@@ -745,6 +758,14 @@ class Cammino:
 
     def _e_chiamata(self, e: ast.Call, stato: Stato) -> Valore:
         nome = self.nome_pieno(e.func, stato)
+        fn = self._funzione_chiamata(e, nome, stato)
+        v = self._del_progetto(fn, e, stato) if fn is not None else self.lib.chiama(self, e, nome or "", stato)
+        for x in (*e.args, *(k.value for k in e.keywords), *([e.func.value] if isinstance(e.func, ast.Attribute) else [])):
+            self._lascia(x, stato)
+        return v
+
+    def _funzione_chiamata(self, e: ast.Call, nome: str | None, stato: Stato) -> Function | None:
+        """La funzione del progetto che la chiamata esegue, se si sa quale."""
         fn = self.tutto.funzione(nome) or self._metodo(e, stato)
         if fn is None and isinstance(e.func, ast.Name) and e.func.id in stato.nomi:
             for a in stato.nomi[e.func.id]:
@@ -752,10 +773,7 @@ class Cammino:
                     if a.dati in self.cattura:  # la funzione avvolta da un decoratore: qui viene chiamata davvero
                         self.cattura[str(a.dati)].append((e, {}, stato.copia()))
                     fn = self.tutto.funzione(str(a.dati))
-        v = self._del_progetto(fn, e, stato) if fn is not None else self.lib.chiama(self, e, nome or "", stato)
-        for x in (*e.args, *(k.value for k in e.keywords), *([e.func.value] if isinstance(e.func, ast.Attribute) else [])):
-            self._lascia(x, stato)
-        return v
+        return fn
 
     def _del_progetto(self, fn: Function, e: ast.Call, stato: Stato) -> Valore:
         c = self.tutto.chiama(self, fn, e, stato)
@@ -836,3 +854,6 @@ _ESPRESSIONI = {
 }
 
 __all__ = ["Cammino", "TroppoLungo", "MAX_CHIAMATE", "RICHIESTA", "prova_da_modello"]
+
+Cammino.istruzioni = _ISTRUZIONI
+Cammino.espressioni = _ESPRESSIONI

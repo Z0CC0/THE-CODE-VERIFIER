@@ -472,6 +472,51 @@ NON_BASTA = {
             def leggi(self):
                 return db.execute('select * from ' + self.tabella).fetchall()  # QUI
         """),
+    "una funzione interna cambia la variabile dopo il controllo": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            def ricarica():
+                nonlocal o
+                o = request.args['altro']
+            if o not in ('nome', 'data'):
+                abort(400)
+            ricarica()
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "tolto solo ../": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n'].replace('../', '').replace('\\\\', '')
+            return open(BASE + '/' + n).read()  # QUI
+        """),
+    "controllato .. e poi tolto un carattere in mezzo": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if '..' in n or '/' in n or '\\\\' in n:
+                abort(400)
+            n = n.replace('~', '')
+            return open(BASE + '/' + n + '/profilo').read()  # QUI
+        """),
+    "tolta solo la parentesi che chiude": ("html", """
+        @app.get('/x')
+        def x():
+            return '<p>' + request.args['n'].replace('>', '&gt;') + '</p>'  # QUI
+        """),
+    "senza < ma dentro un attributo": ("html", """
+        @app.get('/x')
+        def x():
+            return '<p title="' + request.args['n'].replace('<', '&lt;') + '">x</p>'  # QUI
+        """),
+    "vietato solo l'inizio": ("sql", """
+        @app.get('/x')
+        def x():
+            t = request.args['t']
+            if re.match(r'[^a-z_]', t):
+                abort(400)
+            return str(db.execute('select * from ' + t).fetchall())  # QUI
+        """),
     "lettera per lettera, ma con any": ("sql", """
         @app.get('/x')
         def x():
@@ -491,6 +536,35 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "vietati i caratteri strani": ("sql", "[^a-z_]", """
+        @app.get('/x')
+        def x():
+            t = request.args['t']
+            if re.search(r'[^a-z_]', t):
+                abort(400)
+            return str(db.execute('select * from ' + t).fetchall())  # QUI
+        """),
+    "vietati barre e due punti": ("path", r"\.\.|/", r"""
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if re.search(r'\.\.|/|\\', n):
+                abort(400)
+            return open(BASE + '/' + n).read()  # QUI
+        """),
+    "escape scritto a mano": ("html", "replace", """
+        def pulito(t):
+            return t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+        @app.get('/x')
+        def x():
+            return '<p>' + pulito(request.args['n']) + '</p>'  # QUI
+        """),
+    "barre sostituite": ("path", "replace", """
+        @app.get('/x')
+        def x():
+            n = request.args['n'].replace('/', '_').replace('\\\\', '_')
+            return open(BASE + '/' + n).read()  # QUI
+        """),
     "int": ("sql", "int()", """
         @app.get('/x')
         def x():

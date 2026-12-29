@@ -12,9 +12,25 @@ from typing import TYPE_CHECKING
 
 from tcv.lingua import M_
 from tcv.prove.dominio import Motivo, Stato, motivi_sicuri
-from tcv.tools.flow import (CODE, DESERIALIZE, HTML_ALWAYS, HTML_DEFAULT, NET_CALLS, PATH_METHODS, REDIRECTS, SHELL_ALWAYS,
-                            SHELL_MAYBE, SQL_CALLS, SQL_TEXT, SQLA_TEXT, Module, _dotted, _html_type, _runs_shell,
-                            _safe_loader)
+from tcv.tools.flow import (
+    CODE,
+    DESERIALIZE,
+    HTML_ALWAYS,
+    HTML_DEFAULT,
+    NET_CALLS,
+    PATH_METHODS,
+    REDIRECTS,
+    SHELL_ALWAYS,
+    SHELL_MAYBE,
+    SQL_CALLS,
+    SQL_TEXT,
+    SQLA_TEXT,
+    Module,
+    _dotted,
+    _html_type,
+    _runs_shell,
+    _safe_loader,
+)
 
 if TYPE_CHECKING:
     from tcv.prove.python import ProvePython, Regione
@@ -27,7 +43,7 @@ FILE_APERTI = {"open", "io.open", "os.open", "os.remove", "os.unlink", "flask.se
 CARTELLE = {"shutil.rmtree", "os.rmdir", "os.makedirs", "os.mkdir", "os.listdir", "os.scandir", "os.walk", "os.removedirs"}
 DUE_FILE = {"shutil.copy", "shutil.copyfile", "shutil.move", "os.rename", "os.replace"}
 METODI_CARTELLA = {"rmdir", "mkdir", "iterdir"}
-CLIENTI = re.compile(r"(?:^|\.)(?:session|client|http|https|sess|s|aclient|cliente|sessione|http_client)$", re.I)
+CLIENTI = re.compile(r"(?:^|\.)(?:session|client|http|https|sess|s|aclient|cliente|sessione|http_client)$", re.IGNORECASE)
 INTERPRETI = re.compile(r"(?i)^(?:.*[\\/])?(?:python[\d.]*|perl|ruby|node|php|ssh|env|sudo|xargs|find|awk|sed|eval|wsl)(?:\.exe)?$")
 
 

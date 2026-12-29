@@ -13,9 +13,31 @@ from itertools import count
 from typing import TYPE_CHECKING, ClassVar
 
 from tcv.lingua import M_, Testo
-from tcv.prove.dominio import (GIUNTO, IGNOTO, INERTI, Dato, Elenco, Motivo, Oggetto, Prova, Stato, Valore, anonimo,
-                               concatena, conserva, dato, elementi_di, parla_di, prova_da_modello, provato, scritto, testi,
-                               testo_scritto, unione, unisci_stati)
+from tcv.prove.dominio import (
+    GIUNTO,
+    IGNOTO,
+    INERTI,
+    Dato,
+    Elenco,
+    Motivo,
+    Oggetto,
+    Prova,
+    Stato,
+    Valore,
+    anonimo,
+    concatena,
+    conserva,
+    dato,
+    elementi_di,
+    parla_di,
+    prova_da_modello,
+    provato,
+    scritto,
+    testi,
+    testo_scritto,
+    unione,
+    unisci_stati,
+)
 from tcv.tools.flow import Function, Module, _dotted
 
 if TYPE_CHECKING:
@@ -350,9 +372,7 @@ class Cammino:
         k = testo_scritto(next(iter(self.val(chiave, stato)))) if chiave is not None else None
         nuovi = set()
         for a in vecchio:
-            if isinstance(a, Oggetto) and a.tipo == RICHIESTA:  # dati['x'] = ...: non e' piu' cio' che e' arrivato
-                nuovi.add((Dato(),))
-            elif not isinstance(a, Elenco):
+            if isinstance(a, Oggetto) and a.tipo == RICHIESTA or not isinstance(a, Elenco):  # dati['x'] = ...: non e' piu' cio' che e' arrivato
                 nuovi.add((Dato(),))
             else:
                 chiavi = unione([a.chiavi, self.val(chiave, stato) if chiave is not None else IGNOTO]) \
@@ -867,7 +887,7 @@ _ESPRESSIONI = {
     ast.Lambda: Cammino._e_funzione, ast.Call: Cammino._e_chiamata,
 }
 
-__all__ = ["Cammino", "TroppoLungo", "MAX_CHIAMATE", "RICHIESTA", "prova_da_modello"]
+__all__ = ["MAX_CHIAMATE", "RICHIESTA", "Cammino", "TroppoLungo", "prova_da_modello"]
 
 Cammino.istruzioni = _ISTRUZIONI
 Cammino.espressioni = _ESPRESSIONI

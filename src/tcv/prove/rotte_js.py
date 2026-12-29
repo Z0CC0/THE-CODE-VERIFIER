@@ -17,7 +17,16 @@ from tcv.context import ProjectContext
 from tcv.lingua import M_
 from tcv.prove import schemi_js
 from tcv.prove.cammino import TroppoLungo
-from tcv.prove.dominio import Elenco, Motivo, Oggetto, Prova, Stato, prova_da_modello, scritto, testi, unisci_stati
+from tcv.prove.dominio import (
+    Elenco,
+    Motivo,
+    Oggetto,
+    Stato,
+    prova_da_modello,
+    scritto,
+    testi,
+    unisci_stati,
+)
 from tcv.prove.libreria_js import PARTI, RICHIESTA
 from tcv.tools.flow import Function, Module, _dotted
 from tcv.tools.flow_js import ROUTE_METHODS, SERVER_CALLS
@@ -543,6 +552,3 @@ def _da_risposta(e: ast.expr | None) -> bool:
     while isinstance(e, (ast.Call, ast.Attribute, ast.Await)):
         e = e.func if isinstance(e, ast.Call) else e.value
     return isinstance(e, ast.Name) and e.id in _NOMI_RISPOSTA
-
-
-NESSUNA_PROVA: tuple[Prova, ...] = ()

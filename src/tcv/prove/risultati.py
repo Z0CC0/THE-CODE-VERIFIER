@@ -16,7 +16,15 @@ from tcv.models import Category, Finding, Severity, Status
 from tcv.prove.javascript import ProveJavascript, da_leggere
 from tcv.prove.python import ProvePython
 from tcv.runner import run, which
-from tcv.tools.flow_js import JS_EXT, SCRIPT, Resolver, parser_dir, parser_version, select_files, tsconfigs
+from tcv.tools.flow_js import (
+    JS_EXT,
+    SCRIPT,
+    Resolver,
+    parser_dir,
+    parser_version,
+    select_files,
+    tsconfigs,
+)
 
 SECONDI_DI_LETTURA = 120
 

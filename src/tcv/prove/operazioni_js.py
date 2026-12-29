@@ -9,8 +9,21 @@ from tcv.lingua import M_
 from tcv.prove.dominio import Motivo
 from tcv.prove.operazioni import INTERPRETI, Operazione
 from tcv.tools.flow import _dotted
-from tcv.tools.flow_js import (CODE_CALLS, FS_METHODS, FS_TWO, HTTP_METHODS, NET_CALLS, SHELL_ALWAYS, SHELL_MAYBE, SHELLS, SQL_ALWAYS,
-                               SQL_GENERIC, SQL_NAMES, SQL_QUERY, TIMERS)
+from tcv.tools.flow_js import (
+    CODE_CALLS,
+    FS_METHODS,
+    FS_TWO,
+    HTTP_METHODS,
+    NET_CALLS,
+    SHELL_ALWAYS,
+    SHELL_MAYBE,
+    SHELLS,
+    SQL_ALWAYS,
+    SQL_GENERIC,
+    SQL_NAMES,
+    SQL_QUERY,
+    TIMERS,
+)
 
 _ALTRI_FS = {"stat", "statSync", "lstat", "lstatSync", "access", "accessSync", "exists", "existsSync", "watch", "watchFile", "utimes",
              "utimesSync", "readlink", "readlinkSync", "openAsBlob"}

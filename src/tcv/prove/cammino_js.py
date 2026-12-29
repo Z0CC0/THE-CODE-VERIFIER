@@ -14,8 +14,23 @@ from typing import TYPE_CHECKING
 from tcv.lingua import M_
 from tcv.prove import libreria_js, schemi_js
 from tcv.prove.cammino import MAX_CHIAMATE, Cammino
-from tcv.prove.dominio import (IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, chiave_di, concatena, dato, provato,
-                               scritto, testi, unione, unisci_stati)
+from tcv.prove.dominio import (
+    IGNOTO,
+    Dato,
+    Elenco,
+    Oggetto,
+    Prova,
+    Stato,
+    Valore,
+    chiave_di,
+    concatena,
+    dato,
+    provato,
+    scritto,
+    testi,
+    unione,
+    unisci_stati,
+)
 from tcv.prove.libreria_js import PARTI, RICHIESTA
 from tcv.prove.traduci_js import ANONIMA
 from tcv.tools.flow import Function

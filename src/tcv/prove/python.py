@@ -7,19 +7,41 @@ passano TUTTI quelli che la chiamano. L'operazione e' a posto solo se ogni pezzo
 from __future__ import annotations
 
 import ast
-import builtins
 import re
 from collections import Counter
 from collections.abc import Iterable
-from pathlib import PurePosixPath
 
 from tcv.context import ProjectContext
 from tcv.lingua import M_, Testo
 from tcv.prove import libreria, operazioni
 from tcv.prove.cammino import MAX_CHIAMATE, RICHIESTA, Cammino, TroppoLungo
-from tcv.prove.dominio import (IGNOTO, Dato, Elenco, Motivo, Oggetto, Prova, Stato, Valore, dato, elementi_di,
-                               prova_da_modello, provato, spiega, testi, unione, unisci_stati)
-from tcv.tools.flow import Analysis, Class, Function, Module, _decorated, _dotted, _importati, _modulo
+from tcv.prove.dominio import (
+    IGNOTO,
+    Dato,
+    Elenco,
+    Motivo,
+    Oggetto,
+    Prova,
+    Stato,
+    Valore,
+    dato,
+    prova_da_modello,
+    provato,
+    spiega,
+    testi,
+    unione,
+    unisci_stati,
+)
+from tcv.tools.flow import (
+    Analysis,
+    Class,
+    Function,
+    Module,
+    _decorated,
+    _dotted,
+    _importati,
+    _modulo,
+)
 
 Regione = tuple[int, int | None, int, int | None]   # riga, colonna, riga finale, colonna finale (da 1; None: tutta)
 
@@ -298,7 +320,7 @@ class ProvePython:
         """Qualcuno, in tutto il progetto, aggiunge valori a quel nome o lo riassegna da fuori."""
         n = re.escape(nome)
         rx = re.compile(rf"\b{n}{_CRESCE}|\.{n}\s*=(?!=)|\bglobal\s[^\n]*\b{n}\b|^\s*[\w.]+\s*=\s*(?:\w+\.)*{n}\s*(?:#.*)?$|"
-                        rf"setattr\([^\n]*[\"']{n}[\"']", re.M)
+                        rf"setattr\([^\n]*[\"']{n}[\"']", re.MULTILINE)
         return any(rx.search(r) for r in self._righe_con(nome))
 
     def _righe_con(self, nome: str) -> list[str]:
@@ -921,9 +943,7 @@ def _conta_legami(nodo: ast.AST) -> tuple[Counter, set[str]]:
         elif isinstance(n, (ast.Import, ast.ImportFrom)):
             importati.update((x.asname or x.name.split(".")[0], f"{getattr(n, 'module', '')}.{x.name if x.asname or isinstance(n, ast.ImportFrom) else x.name.split('.')[0]}")
                              for x in n.names)
-        elif isinstance(n, ast.ExceptHandler) and n.name:
-            conta[n.name] += 1
-        elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:
+        elif isinstance(n, ast.ExceptHandler) and n.name or isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:
             conta[n.name] += 1
         for x in ast.iter_child_nodes(n):
             visita(x)
@@ -933,7 +953,3 @@ def _conta_legami(nodo: ast.AST) -> tuple[Counter, set[str]]:
         visita(x)
     conta.update(x for x, _ in importati)
     return conta, {x for x, _ in importati}
-
-
-NOMI_DEL_LINGUAGGIO = frozenset(dir(builtins))
-__all__ = ["ProvePython", "Regione", "da_leggere", "elementi_di", "PurePosixPath"]

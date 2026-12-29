@@ -13,7 +13,18 @@ import ast
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_
-from tcv.prove.dominio import IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, dato, prova_da_modello, testi
+from tcv.prove.dominio import (
+    IGNOTO,
+    Dato,
+    Elenco,
+    Oggetto,
+    Prova,
+    Stato,
+    Valore,
+    dato,
+    prova_da_modello,
+    testi,
+)
 
 if TYPE_CHECKING:
     from tcv.prove.javascript import CamminoJs
@@ -29,7 +40,7 @@ _INNOCUI = {"min", "max", "length", "nonempty", "optional", "nullable", "nullish
             "nonnegative", "negative", "finite", "safe", "gt", "gte", "lt", "lte", "greater", "less", "multipleOf", "multiple",
             "defined", "nonNullable", "notRequired", "typeError", "insensitive", "lowercase", "uppercase", "toLowerCase",
             "toUpperCase", "trim", "example", "unknown", "passthrough", "strip", "catchall", "noUnknown", "options", "prefs",
-            "preferences", "ensure", "bail", "withMessage", "optional", "exists", "notEmpty", "isString", "isLength", "toInt",
+            "preferences", "ensure", "bail", "withMessage", "exists", "notEmpty", "isString", "isLength", "toInt",
             "toFloat", "toBoolean", "toDate", "escape_", "ltrim", "rtrim", "stripLow", "single", "default", "empty", "allow", "refine_"}
 _APRONO = {"transform", "preprocess", "catch", "custom", "failover", "external", "alter", "when", "customSanitizer", "not",
            "if", "blacklist", "whitelist", "unescape", "replace", "truncate", "convert", "cast", "or", "lazy"}

@@ -11,9 +11,30 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
-from tcv.prove.dominio import (GIUNTO, IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, concatena, conserva, dato,
-                               elementi_di, inerte, normale, prova_da_modello, provato, prove_da_vietati, raccogli, scritto, testi,
-                               testo_scritto, unione)
+from tcv.prove.dominio import (
+    GIUNTO,
+    IGNOTO,
+    Dato,
+    Elenco,
+    Oggetto,
+    Prova,
+    Stato,
+    Valore,
+    concatena,
+    conserva,
+    dato,
+    elementi_di,
+    inerte,
+    normale,
+    prova_da_modello,
+    provato,
+    prove_da_vietati,
+    raccogli,
+    scritto,
+    testi,
+    testo_scritto,
+    unione,
+)
 from tcv.tools.flow import EXITS, NON_TORNANO, _dotted, _left_by_sub
 
 if TYPE_CHECKING:
@@ -752,7 +773,7 @@ def _comincia_con(c: Cammino, e: ast.Call, f: ast.Attribute, stato: Stato) -> No
 
 
 Fa = Callable[..., Valore | None]
-__all__ = ["chiama", "controlla", "elemento", "attributo", "oggetto", "normale"]
+__all__ = ["attributo", "chiama", "controlla", "elemento", "normale", "oggetto"]
 
 
 def cambia_argomento(e: ast.Call) -> ast.expr | None:

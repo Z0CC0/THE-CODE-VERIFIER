@@ -18,7 +18,13 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from casi_prove_js import ALTRI_FILE_BASTA, ALTRI_FILE_NON_BASTA, BASTA, NON_BASTA, PREMESSA
+from casi_prove_js import (
+    ALTRI_FILE_BASTA,
+    ALTRI_FILE_NON_BASTA,
+    BASTA,
+    NON_BASTA,
+    PREMESSA,
+)
 
 from tcv.prove.javascript import ProveJavascript
 from tcv.prove.risultati import leggi_alberi

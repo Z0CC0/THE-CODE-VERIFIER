@@ -452,7 +452,7 @@ def _con_simboli(d: Dato, ammessi: Iterable[str]) -> tuple[Motivo, ...] | None:
 _INTERPRETE = re.compile(
     r"(?<![\w-])(?:(?:ba|z|da|k|a)?sh(?:\.exe)?\s+(?:-\w+\s+)*-\w*c\b"
     r"|(?:python[\d.]*|perl|ruby|node|php)\s+(?:-\w+\s+)*-[cer]\b"
-    r"|(?:eval|ssh|xargs|su|watch|parallel|powershell|pwsh|cmd|awk|sed)(?:\.exe)?(?![\w-]))|\s-exec\b", re.I)
+    r"|(?:eval|ssh|xargs|su|watch|parallel|powershell|pwsh|cmd|awk|sed)(?:\.exe)?(?![\w-]))|\s-exec\b", re.IGNORECASE)
 
 
 def _shell(a: Pezzi) -> tuple[Motivo, ...] | None:
@@ -629,16 +629,16 @@ def _external_sito(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 
 # --- pagine
-_BLOCCHI = re.compile(r"<!--.*?-->|<(script|style|textarea|title|template|iframe)\b.*?</\1\s*>", re.I | re.S)
+_BLOCCHI = re.compile(r"<!--.*?-->|<(script|style|textarea|title|template|iframe)\b.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
 _ATTR_PERICOLOSI = re.compile(r"^(?:on.*|href|src|srcset|srcdoc|action|formaction|style|data|xlink:href|background|"
-                              r"poster|content|ping|manifest)$", re.I)
+                              r"poster|content|ping|manifest)$", re.IGNORECASE)
 
 
 def contesto_html(prima: str) -> tuple[str, str, str]:
     """Dove finisce un pezzo messo dopo `prima`: ("testo", "", ""), ("attributo", nome, valore fin li') solo se tra
     virgolette, ("altro", "", "") dentro <script>, un commento, un tag o un attributo senza virgolette."""
     resto = _BLOCCHI.sub("", prima)
-    if re.search(r"<(?:script|style|textarea|title|template|iframe)\b|<!--", resto, re.I):
+    if re.search(r"<(?:script|style|textarea|title|template|iframe)\b|<!--", resto, re.IGNORECASE):
         return "altro", "", ""
     i = resto.rfind("<")
     while i >= 0 and not re.match(r"</?[A-Za-z!]", resto[i:]) and i + 1 < len(resto):
@@ -675,9 +675,9 @@ def _html(a: Pezzi) -> tuple[Motivo, ...] | None:
         if dove == "testo":
             protetto = next((p.motivi for p in _con(d, "html", "html-testo", "html-pulito", "percento", "percento-js")), None)
             return (protetto or manca.get("<")) if motivi is None else motivi
-        if _ATTR_PERICOLOSI.match(attributo):
-            if not re.match(r"(?i)^(?:href|src|action|poster)$", attributo) or not re.match(r"[/?#]|https?://|mailto:", valore):
-                return None
+        if _ATTR_PERICOLOSI.match(attributo) and not (
+                re.match(r"(?i)^(?:href|src|action|poster)$", attributo) and re.match(r"[/?#]|https?://|mailto:", valore)):
+            return None
         virgoletta = prima[len(prima) - len(valore) - 1]
         protetto = next((p.motivi for p in _con(d, "html", "percento", *(["percento-js"] if virgoletta == '"' else []))), None)
         return (protetto or manca.get(virgoletta)) if motivi is None else motivi

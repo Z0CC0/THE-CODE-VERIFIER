@@ -10,17 +10,46 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
 from tcv.prove import schemi_js
-from tcv.prove.dominio import (GIUNTO, IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, concatena, conserva, dato,
-                               e_testo, elementi_di, inerte, prova_da_modello, provato, prove_da_vietati, reso_testo,
-                               scritto, testi, testo_scritto, unione)
-from tcv.prove.libreria import (_da_elenco, _inerte, _join, _risolvi, _sul_solo, _unisci_percorsi, numerico,
-                                parte_di_indirizzo)
-from tcv.tools.flow import _dotted
+from tcv.prove.dominio import (
+    GIUNTO,
+    IGNOTO,
+    Dato,
+    Elenco,
+    Oggetto,
+    Prova,
+    Stato,
+    Valore,
+    concatena,
+    conserva,
+    dato,
+    e_testo,
+    elementi_di,
+    inerte,
+    prova_da_modello,
+    provato,
+    prove_da_vietati,
+    reso_testo,
+    scritto,
+    testi,
+    testo_scritto,
+    unione,
+)
+from tcv.prove.libreria import (
+    _da_elenco,
+    _inerte,
+    _join,
+    _risolvi,
+    _sul_solo,
+    _unisci_percorsi,
+    numerico,
+    parte_di_indirizzo,
+)
 
 if TYPE_CHECKING:
     from tcv.prove.javascript import CamminoJs
@@ -57,15 +86,15 @@ ESCAPE = {"escape-html": "html", "lodash.escape": "html", "he.encode": "html", "
           "pg-format.literal": "sql", "shell-quote.quote": "shell", "shell-escape": "shell", "shescape.quote": "shell",
           "path.basename": "nome", "path.posix.basename": "nome", "path.win32.basename": "nome", "path.extname": "estensione",
           "sanitize-filename": "nome-pulito", "@sindresorhus/slugify": "slug"}
-_DICE: dict[str, Testo] = {
-    "html": M_("{funzione} protegge i caratteri speciali dell'HTML"),
-    "html-pulito": M_("{funzione} toglie dalla pagina cio' che si puo' eseguire"),
-    "sql": M_("{funzione} protegge il nome per la query"),
-    "shell": M_("{funzione} mette il dato fra virgolette: resta un solo argomento"),
-    "nome": M_("{funzione} tiene solo il nome del file, senza cartelle"),
-    "estensione": M_("{funzione} tiene solo l'estensione del file"),
-    "nome-pulito": M_("{funzione} tiene solo un nome di file innocuo"),
-    "slug": M_("{funzione} lascia solo lettere, cifre e trattini"),
+_DICE: dict[str, Callable[[str], Testo]] = {
+    "html": lambda f: M_("{funzione} protegge i caratteri speciali dell'HTML", funzione=f),
+    "html-pulito": lambda f: M_("{funzione} toglie dalla pagina cio' che si puo' eseguire", funzione=f),
+    "sql": lambda f: M_("{funzione} protegge il nome per la query", funzione=f),
+    "shell": lambda f: M_("{funzione} mette il dato fra virgolette: resta un solo argomento", funzione=f),
+    "nome": lambda f: M_("{funzione} tiene solo il nome del file, senza cartelle", funzione=f),
+    "estensione": lambda f: M_("{funzione} tiene solo l'estensione del file", funzione=f),
+    "nome-pulito": lambda f: M_("{funzione} tiene solo un nome di file innocuo", funzione=f),
+    "slug": lambda f: M_("{funzione} lascia solo lettere, cifre e trattini", funzione=f),
 }
 # isX(testo) della libreria validator e di express-validator: cosa e' provato quando rispondono si'.
 CONTROLLI: dict[str, tuple[str, str]] = {
@@ -188,9 +217,7 @@ def testo_di(c: CamminoJs, v: Valore) -> Valore:
             out.append(frozenset({tuple(reso_testo(p) if isinstance(p, Dato) else p for p in a)}))
         elif isinstance(a, Oggetto) and a.tipo == "indirizzo" and isinstance(a.dati, frozenset):
             out.append(a.dati)
-        elif isinstance(a, Oggetto) and a.tipo in ("data", "regex"):
-            out.append(provato("scritto"))
-        elif isinstance(a, Elenco) and testi(a.elementi) is not None and (a.chiavi is None or testi(a.chiavi) is not None):
+        elif isinstance(a, Oggetto) and a.tipo in ("data", "regex") or isinstance(a, Elenco) and testi(a.elementi) is not None and (a.chiavi is None or testi(a.chiavi) is not None):
             out.append(provato("scritto"))
         else:
             out.append(dato(None, testo=True))
@@ -306,7 +333,7 @@ def _escape(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: Sta
         return c.nuovo()  # etichette e attributi ammessi scelti a mano: non si giudica
     if come in ("nome", "estensione") and len(args) > 1 and testi(args[1]) is None:
         return c.nuovo()
-    m = c.perche(e, M_(_DICE[come], funzione=nome))
+    m = c.perche(e, _DICE[come](nome))
     d = next(iter(c.nuovo()))[0]
     prova = Prova("caratteri", (m,), "-") if come == "slug" else Prova("nome" if come == "estensione" else come, (m,))
     return frozenset({(replace(d, prove=(prova,), testo=True),)})

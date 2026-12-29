@@ -108,7 +108,7 @@ def _dopo_il_metodo(p: ProvePython, cls: str, nome: str, v: Valore) -> Valore:
         fn = p.an.method(cls, metodo)
         if fn is None or famiglia(p, cls) != "django":
             continue
-        dentro = p.Cammino(p, fn.module, fn, registra=False, livello=2)
+        dentro = p.PERCORSO(p, fn.module, fn, registra=False, livello=2)
         inizio = Stato({n: IGNOTO for n in fn.params})
         if fn.params:
             inizio.nomi[fn.params[0]] = frozenset({Oggetto("modulo", (cls, 0, True))})
@@ -162,7 +162,7 @@ def _modello(p: ProvePython, c: Class, e: ast.expr | None, m: Motivo) -> list[Pr
 
 
 def _vale(p: ProvePython, c: Class, e: ast.expr) -> Valore:
-    return p.Cammino(p, c.module, None, registra=False).val(e, Stato())
+    return p.PERCORSO(p, c.module, None, registra=False).val(e, Stato())
 
 
 def _scelte(p: ProvePython, c: Class, e: ast.Call, opzioni: dict) -> bool:

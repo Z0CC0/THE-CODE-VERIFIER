@@ -71,6 +71,7 @@ class Cammino:
         self.definite: dict[str, Stato] = {}
         self.di_una_chiamata = False   # si percorre la funzione con i valori di una chiamata sola, non di tutte
         self.genera = False
+        self.finita: Stato | None = None   # lo stato alla fine del corpo, se ci si arriva
         self.cambiate_dentro = tutto.cambiate_dentro(funzione.node if funzione else modulo.tree)
         self.attese: set[int] = set()   # chiamate con `await` davanti
 

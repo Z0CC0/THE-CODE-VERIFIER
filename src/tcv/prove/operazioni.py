@@ -274,7 +274,7 @@ def _parla_di(n: ast.expr, tipo: str) -> bool:
 # ------------------------------------------------------------------ le operazioni di una funzione
 def _operazioni(p: ProvePython, mod: Module, radice: ast.AST, tipo: str) -> list[Operazione]:
     out = []
-    c = p.Cammino(p, mod, None, registra=False)
+    c = p.PERCORSO(p, mod, None, registra=False)
     for n in ast.walk(radice):
         if isinstance(n, (ast.Call, ast.Assign)):
             nome = (c.nome_pieno(n.func, Stato()) or "") if isinstance(n, ast.Call) else ""

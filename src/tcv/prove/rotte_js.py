@@ -244,7 +244,7 @@ class Rotte:
     def _da(self, mod: Module, n: ast.AST) -> CamminoJs:
         fuori = self.funzione_attorno(mod, n)
         fn = self.p.an.functions.get(self._qual(mod, fuori) or "") if fuori is not None else None
-        return self.p.Cammino(self.p, mod, fn, registra=False, livello=1)
+        return self.p.PERCORSO(self.p, mod, fn, registra=False, livello=1)
 
     def _fino_a(self, mod: Module, ch: ast.Call, nodo: ast.AST | None, stato: Stato, giro: int) -> Stato:
         """La richiesta attraverso tutto cio' che viene prima di `nodo` in quella registrazione."""
@@ -325,7 +325,7 @@ class Rotte:
             return stato
         lontano = self._assegnato_a(da, m)
         if lontano is not None:
-            return self._passa(self.p.Cammino(self.p, lontano[0], None, registra=False, livello=1), lontano[1], stato, parametro)
+            return self._passa(self.p.PERCORSO(self.p, lontano[0], None, registra=False, livello=1), lontano[1], stato, parametro)
         trovata = self.p.funzione_da(da, m)
         if trovata is not None:
             return self._percorri_middleware(*trovata, stato, parametro)
@@ -409,7 +409,7 @@ class Rotte:
         avanti: list[Stato | None] = []
         self.p.raccolte.append(avanti)
         try:
-            c = self.p.percorri_con(self.p.Cammino(self.p, fn.module, None, registra=False, livello=1), fn, qui, registra=False)
+            c = self.p.percorri_con(self.p.PERCORSO(self.p, fn.module, None, registra=False, livello=1), fn, qui, registra=False)
         finally:
             self.p.raccolte.pop()
         self._passati[chiave] = fatto = self._quando_prosegue(c, avanti, stato, any(r.tipo == "prossimo" for i, r in ruoli.items() if i < len(params)))
@@ -426,7 +426,7 @@ class Rotte:
         out = stato.copia()   # non si sa quando prosegue: valgono solo i controlli di prima
         for n in {n for st in (*fini, *(x for x in avanti if x is not None)) for n, v in st.nomi.items()
                   if n.startswith("@") and stato.nomi.get(n) != v and n[1:].split(".")[0] in {"", *PARTI}}:
-            out.nomi[n] = frozenset({next(iter(self.p.Cammino(self.p, c.modulo, None, registra=False).nuovo()))})
+            out.nomi[n] = frozenset({next(iter(self.p.PERCORSO(self.p, c.modulo, None, registra=False).nuovo()))})
         return out
 
     # -------------------------------------------------------------- una funzione che ne avvolge un'altra

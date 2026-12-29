@@ -139,7 +139,7 @@ def _di_una_richiesta(pezzo) -> bool:
 
 
 class ProveJavascript(ProvePython):
-    Cammino = CamminoJs
+    PERCORSO = CamminoJs
     lib = libreria_js
     TIPI = operazioni_js.TIPI
 
@@ -209,7 +209,7 @@ class ProveJavascript(ProvePython):
         nome = (f"<modulo> {modulo.name} {self.fuoco[:2]}", self.chi_chiama)
         if nome not in self._percorse:
             self._percorse[nome] = False
-            self.Cammino(self, modulo, None, registra=True).blocco(modulo.tree.body, Stato())
+            self.PERCORSO(self, modulo, None, registra=True).blocco(modulo.tree.body, Stato())
             self._percorse[nome] = True
         return self._percorse[nome]
 
@@ -244,7 +244,7 @@ class ProveJavascript(ProvePython):
             self.raccolte[-1].append(None if stato is None else stato.copia())
 
     def percorri_con(self, da: Cammino, fn: Function, inizio: Stato, *, registra: bool) -> CamminoJs:
-        c = self.Cammino(self, fn.module, fn, registra=registra, cattura=da.cattura, livello=da.livello + 1)
+        c = self.PERCORSO(self, fn.module, fn, registra=registra, cattura=da.cattura, livello=da.livello + 1)
         c.di_una_chiamata = not registra or da.di_una_chiamata
         self._in_corso.append(fn.qual)
         try:

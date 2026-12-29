@@ -16,6 +16,567 @@ const BASE = path.resolve('dati');
 """
 
 NON_BASTA = {
+    "middleware di errore": ("sql", """
+        app.use((err, req, res, next) => { if (!['a','b'].includes(req.query.o)) return res.sendStatus(400); next(); });
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "catch vuoto": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          try { if (!['a','b'].includes(o)) throw new Error('no'); } catch (e) { console.log(e); }
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "finally": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          try { if (!['a','b'].includes(o)) return res.sendStatus(400); }
+          finally { res.json(await db.query('select * from t order by ' + o)); // QUI
+          }
+        });
+        """),
+    "tabella con riserva dalla richiesta": ("sql", """
+        const T = { a: 'nome' };
+        app.get('/x', async (req, res) => {
+          const o = T[req.query.o] || req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "tabella con ??": ("sql", """
+        const T = { a: 'nome' };
+        app.get('/x', async (req, res) => {
+          const o = T[req.query.o] ?? req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "tabella e campo del prototipo eval": ("code", """
+        const T = { a: 'nome' };
+        app.get('/x', async (req, res) => {
+          res.json(eval(req.query.f)); // QUI
+        });
+        """),
+    "tabella[o] vero": ("sql", """
+        const T = { a: 1 };
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          if (!T[o]) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "controllata query, usati params": ("sql", """
+        app.get('/x', async (req, res) => {
+          if (!['a','b'].includes(req.query.o)) return res.sendStatus(400);
+          const o = req.params.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "includes al contrario": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = String(req.query.o);
+          if (!o.includes('nome')) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "elenco in una stringa": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = String(req.query.o);
+          if (!'nome,data'.includes(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "regex con m": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = String(req.query.o);
+          if (!/^[a-z]+$/m.test(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "regex negata": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = String(req.query.o);
+          if (/^[a-z]+$/.test(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "regex con alternativa": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = String(req.query.o);
+          if (!/^nome|data$/.test(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "regex g riusata": ("sql", """
+        const RX = /^[a-z]+$/g;
+        app.get('/x', async (req, res) => {
+          const o = String(req.query.o);
+          if (!RX.test(o)) console.log('no');
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "new RegExp dalla richiesta": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = String(req.query.o);
+          if (!new RegExp('^' + req.query.r + '$').test(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "join poi replace": ("path", """
+        app.get('/x', async (req, res) => {
+          const p = path.join('dati', String(req.query.n)).replace('..', '');
+          return res.end(fs.readFileSync(p)); // QUI
+        });
+        """),
+    "startsWith su join senza resolve": ("path", """
+        const B = path.resolve('dati');
+        app.get('/x', async (req, res) => {
+          const p = B + '/' + req.query.n;
+          if (!p.startsWith(B + path.sep)) return res.sendStatus(403);
+          return res.end(fs.readFileSync(p)); // QUI
+        });
+        """),
+    "decodeURIComponent dopo": ("path", """
+        const B = path.resolve('dati');
+        app.get('/x', async (req, res) => {
+          const p = path.resolve(B, String(req.query.n));
+          if (!p.startsWith(B + path.sep)) return res.sendStatus(403);
+          res.end(fs.readFileSync(decodeURIComponent(p))); // QUI
+        });
+        """),
+    "basename con windows": ("shell", """
+        app.get('/x', async (req, res) => {
+          cp.exec('cat ' + path.basename(String(req.query.n))); // QUI
+          res.end();
+        });
+        """),
+    "protocollo http ma sito libero": ("url", """
+        app.get('/x', async (req, res) => {
+          const u = new URL(req.query.u);
+          if (u.protocol !== 'https:') return res.sendStatus(400);
+          const r = await fetch(u); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "href cambiato dopo": ("url", """
+        app.get('/x', async (req, res) => {
+          const u = new URL(req.query.u);
+          if (u.hostname !== 'example.com') return res.sendStatus(400);
+          u.host = req.query.h;
+          const r = await fetch(u); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "host e non hostname di un altro": ("url", """
+        app.get('/x', async (req, res) => {
+          const u = new URL(req.query.u);
+          const w = new URL(req.query.w);
+          if (u.hostname !== 'example.com') return res.sendStatus(400);
+          const r = await fetch(w); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "URL con base fissa": ("url", """
+        app.get('/x', async (req, res) => {
+          const r = await fetch(new URL(req.query.u, 'https://example.com/')); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "sottodominio dalla richiesta": ("url", """
+        app.get('/x', async (req, res) => {
+          const r = await fetch(`https://${req.query.s}.example.com/`); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "subito dopo il sito": ("url", """
+        app.get('/x', async (req, res) => {
+          const r = await fetch(`https://example.com${req.query.s}`); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "redirect //": ("redirect", """
+        app.get('/x', async (req, res) => {
+          const u = String(req.query.u);
+          if (!u.startsWith('/')) return res.sendStatus(400);
+          res.redirect(u); // QUI
+        });
+        """),
+    "redirect new URL origin di se stesso": ("redirect", """
+        app.get('/x', async (req, res) => {
+          const u = new URL(req.query.u);
+          if (u.origin !== new URL(req.query.u).origin) return res.sendStatus(400);
+          res.redirect(req.query.u); // QUI
+        });
+        """),
+    "escape senza virgolette": ("html", """
+        app.get('/x', async (req, res) => {
+          const e = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          res.send('<img alt="' + e(req.query.n) + '">'); // QUI
+        });
+        """),
+    "replace di funzione che non cambia": ("html", """
+        app.get('/x', async (req, res) => {
+          const e = (s) => String(s).replace(/[&<>"']/g, (c) => c);
+          res.send('<p>' + e(req.query.n) + '</p>'); // QUI
+        });
+        """),
+    "replace con tabella incompleta": ("html", """
+        const T = { '&': '&amp;', '<': '<', '>': '&gt;' };
+        app.get('/x', async (req, res) => {
+          const e = (s) => String(s).replace(/[&<>]/g, (c) => T[c]);
+          res.send('<p>' + e(req.query.n) + '</p>'); // QUI
+        });
+        """),
+    "replace con riserva": ("html", """
+        const T = { '&': '&amp;' };
+        app.get('/x', async (req, res) => {
+          const e = (s) => String(s).replace(/[&<>]/g, (c) => T[c] || c);
+          res.send('<p>' + e(req.query.n) + '</p>'); // QUI
+        });
+        """),
+    "encodeURI": ("html", """
+        app.get('/x', async (req, res) => {
+          res.send("<a href='" + encodeURI(req.query.n) + "'>x</a>"); // QUI
+        });
+        """),
+    "JSON.stringify in pagina": ("html", """
+        app.get('/x', async (req, res) => {
+          res.send('<p>' + JSON.stringify(req.query.n) + '</p>'); // QUI
+        });
+        """),
+    "parseInt e poi concatenato col testo": ("sql", """
+        app.get('/x', async (req, res) => {
+          const n = parseInt(req.query.n, 10);
+          const o = n + req.query.n;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "numero oppure testo": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = Number(req.query.o) || req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "typeof number sul contrario": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = req.body.o;
+          if (typeof o === 'number') return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "Array.isArray": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          if (Array.isArray(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "switch con default che passa": ("sql", """
+        app.get('/x', async (req, res) => {
+          let o = req.query.o;
+          switch (o) { case 'a': case 'b': break; default: console.log('strano'); }
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "switch default riassegna dalla richiesta": ("sql", """
+        app.get('/x', async (req, res) => {
+          let o;
+          switch (req.query.o) { case 'a': o = 'nome'; break; default: o = req.query.o; }
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "setTimeout per il controllo": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          setTimeout(() => { if (!['a'].includes(o)) res.sendStatus(400); }, 0);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "next chiamato prima": ("sql", """
+        const c = (req, res, next) => { next(); if (!['a','b'].includes(req.query.o)) res.sendStatus(400); };
+        app.get('/x', c, async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "next in due rami": ("sql", """
+        const c = (req, res, next) => { if (req.query.admin) next(); else if (['a','b'].includes(req.query.o)) next(); else res.sendStatus(400); };
+        app.get('/x', c, async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "middleware dato come risultato di una chiamata sconosciuta": ("sql", """
+        const c = require('./x')(['a','b']);
+        app.get('/x', c, async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "app.use su percorso parziale": ("sql", """
+        app.use('/api', (req, res, next) => { if (!['a','b'].includes(req.query.o)) return res.sendStatus(400); next(); });
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "app.post protetta, app.get no": ("sql", """
+        app.post('/x', (req, res, next) => { if (!['a','b'].includes(req.query.o)) return res.sendStatus(400); next(); });
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "next('route')": ("sql", """
+        app.get('/x', (req, res, next) => { if (!['a','b'].includes(req.query.o)) return next('route'); next(); }, (req, res) => res.end());
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "Object.assign sulla richiesta": ("sql", """
+        app.get('/x', async (req, res) => {
+          if (!['a','b'].includes(req.body.o)) return res.sendStatus(400);
+          Object.assign(req.body, JSON.parse(req.body.extra));
+          const o = req.body.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "spread che sovrascrive": ("sql", """
+        app.get('/x', async (req, res) => {
+          if (!['a','b'].includes(req.body.o)) return res.sendStatus(400);
+          const { o } = { ...req.body, ...req.query };
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "spread di richiesta su valori": ("sql", """
+        app.get('/x', async (req, res) => {
+          const { o } = { o: 'nome', ...req.query };
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "valori predefiniti": ("sql", """
+        app.get('/x', async (req, res) => {
+          const { o = 'nome' } = req.query;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "lodash get": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = require('lodash').get({ a: 'nome' }, req.query.o, req.query.o);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "variabile di modulo scritta da una rotta": ("sql", """
+        let ordine = 'nome';
+        app.post('/y', (req, res) => { ordine = req.body.o; res.end(); });
+        app.get('/x', async (req, res) => {
+          const o = ordine;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "campo di un oggetto scritto da una rotta": ("sql", """
+        const stato = { ordine: 'nome' };
+        app.post('/y', (req, res) => { stato.ordine = req.body.o; res.end(); });
+        app.get('/x', async (req, res) => {
+          const o = stato.ordine;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "campo scritto con chiave della richiesta": ("sql", """
+        const stato = { ordine: 'nome' };
+        app.post('/y', (req, res) => { stato[req.body.k] = req.body.o; res.end(); });
+        app.get('/x', async (req, res) => {
+          const o = stato.ordine;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "elenco scritto con chiave della richiesta": ("sql", """
+        const OK = ['a'];
+        app.post('/y', (req, res) => { OK[req.body.k] = req.body.o; res.end(); });
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          if (!OK.includes(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "elenco riempito con push(...)": ("sql", """
+        const OK = ['a'];
+        OK.push(...JSON.parse(fs.readFileSync('x.json')));
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          if (!OK.includes(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "elenco dal file": ("sql", """
+        const OK = JSON.parse(fs.readFileSync('x.json'));
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          if (!OK.includes(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "cookie": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = req.cookies.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "sessione": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = req.session.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "dal database": ("sql", """
+        app.get('/x', async (req, res) => {
+          const r = await db.query('select o from u');
+          const o = r.rows[0].o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "spawn con shell variabile": ("shell", """
+        app.get('/x', async (req, res) => {
+          cp.spawn('ls', [String(req.query.n)], { shell: process.platform === 'win32' }); // QUI
+          res.end();
+        });
+        """),
+    "execFile di node -e": ("shell", """
+        app.get('/x', async (req, res) => {
+          cp.execFile('node', ['-e', String(req.query.n)]); // QUI
+          res.end();
+        });
+        """),
+    "execFile cmd /c": ("shell", """
+        app.get('/x', async (req, res) => {
+          cp.execFile('cmd', ['/c', 'dir ' + req.query.n]); // QUI
+          res.end();
+        });
+        """),
+    "spawn opzioni dalla richiesta": ("shell", """
+        app.get('/x', async (req, res) => {
+          cp.spawn('ls', ['x'], req.body); // QUI
+          res.end();
+        });
+        """),
+    "setAttribute": ("html", """
+        document.querySelector('a').innerHTML = location.hash; // QUI
+        """),
+    "DOMPurify e poi decodifica": ("html", """
+        document.querySelector('a').innerHTML = decodeURIComponent(DOMPurify.sanitize(location.hash)); // QUI
+        """),
+    "openExternal con http nel mezzo": ("external", """
+        require('electron').ipcMain.on('apri', (e, u) => { if (!u.includes('https://')) return; require('electron').shell.openExternal(u); // QUI
+        });
+        """),
+    "openExternal vietato file:": ("external", """
+        require('electron').ipcMain.on('apri', (e, u) => { if (u.startsWith('file:')) return; require('electron').shell.openExternal(u); // QUI
+        });
+        """),
+    "openPath con https": ("external", """
+        require('electron').ipcMain.on('apri', (e, u) => { if (!u.startsWith('https://')) return; require('electron').shell.openPath(u); // QUI
+        });
+        """),
+    "loadURL con https": ("external", """
+        require('electron').ipcMain.on('apri', (e, u) => { if (!u.startsWith('https://')) return; win.loadURL(u); // QUI
+        });
+        """),
+    "validator.isURL e fetch": ("url", """
+        const validator = require('validator');
+        app.get('/x', async (req, res) => {
+          if (!validator.isURL(String(req.query.u))) return res.sendStatus(400);
+          const r = await fetch(req.query.u); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "validator escape in sql": ("sql", """
+        const validator = require('validator');
+        app.get('/x', async (req, res) => {
+          const o = validator.escape(String(req.query.o));
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "zod passthrough altro campo": ("sql", """
+        const { z } = require('zod');
+        const S = z.object({ a: z.enum(['x']) }).passthrough();
+        app.get('/x', async (req, res) => {
+          const d = S.parse(req.query);
+          const o = d.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "zod regex senza ancore": ("sql", """
+        const { z } = require('zod');
+        const S = z.object({ o: z.string().regex(/[a-z]+/) });
+        app.get('/x', async (req, res) => {
+          const { o } = S.parse(req.query);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "zod union con string": ("sql", """
+        const { z } = require('zod');
+        const S = z.object({ o: z.union([z.enum(['x']), z.string()]) });
+        app.get('/x', async (req, res) => {
+          const { o } = S.parse(req.query);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "zod preprocess": ("sql", """
+        const { z } = require('zod');
+        const S = z.object({ o: z.any() });
+        app.get('/x', async (req, res) => {
+          const { o } = S.parse(req.query);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "zod safeParse senza guardare success": ("sql", """
+        const { z } = require('zod');
+        const S = z.object({ o: z.enum(['x']) });
+        app.get('/x', async (req, res) => {
+          const r = S.safeParse(req.query);
+          const o = r.success ? r.data.o : req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "joi allow": ("sql", """
+        const Joi = require('joi');
+        const S = Joi.object({ o: Joi.string().valid('a').allow(null, '').optional() });
+        app.get('/x', async (req, res) => {
+          const { value } = S.validate(req.query);
+          const o = value.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "joi string con max": ("sql", """
+        const Joi = require('joi');
+        const S = Joi.object({ o: Joi.string().max(10) });
+        app.get('/x', async (req, res) => {
+          const { error, value } = S.validate(req.query);
+          if (error) return res.sendStatus(400);
+          const o = value.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "ajv senza guardare": ("sql", """
+        const Ajv = require('ajv');
+        const v = new Ajv().compile({ type: 'object', properties: { o: { enum: ['a'] } }, required: ['o'] });
+        app.get('/x', async (req, res) => {
+          v(req.query);
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "ajv campo di tipo stringa": ("sql", """
+        const Ajv = require('ajv');
+        const v = new Ajv().compile({ type: 'object', properties: { o: { type: 'string' } }, required: ['o'] });
+        app.get('/x', async (req, res) => {
+          if (!v(req.query)) return res.sendStatus(400);
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
     # ------------------------------------------------------------------ percorsi
     "nessun controllo sul percorso": ("path", """
         app.get('/f', (req, res) => { res.sendFile(path.join(BASE, req.query.n)); });  // QUI
@@ -987,6 +1548,189 @@ ALTRI_FILE_NON_BASTA = {
 }
 
 BASTA = {
+    "middleware errore e buono": ("sql", "controllato", """
+        app.use((req, res, next) => { if (!['a','b'].includes(req.query.o)) return res.sendStatus(400); next(); });
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "tabella con riserva fissa": ("sql", "elenco", """
+        const T = { a: 'nome' };
+        app.get('/x', async (req, res) => {
+          const o = Object.hasOwn(T, req.query.o) ? T[req.query.o] : 'nome';
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "tabella ??": ("sql", "elenco", """
+        const T = new Map([['a', 'nome'], ['b', 'data']]);
+        app.get('/x', async (req, res) => {
+          const o = T.get(req.query.o) ?? 'nome';
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "hasOwnProperty e chiave": ("sql", "controllato", """
+        const T = { a: 1, b: 2 };
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          if (!Object.prototype.hasOwnProperty.call(T, o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "Object.keys includes": ("sql", "controllato", """
+        const T = { a: 1, b: 2 };
+        app.get('/x', async (req, res) => {
+          const o = req.query.o;
+          if (!Object.keys(T).includes(o)) return res.sendStatus(400);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "find su elenco": ("sql", "scritto", """
+        const C = ['nome', 'data'];
+        app.get('/x', async (req, res) => {
+          const o = C.find((c) => c === req.query.o) || 'nome';
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "direzione": ("sql", "scritto", """
+        app.get('/x', async (req, res) => {
+          const giu = req.query.giu === '1' ? 'DESC' : 'ASC';
+          return res.json(await db.query(`select * from t order by nome ${giu}`)); // QUI
+        });
+        """),
+    "Math.min": ("sql", "passare", """
+        app.get('/x', async (req, res) => {
+          const n = Math.min(Number(req.query.n) || 10, 100);
+          return res.json(await db.query(`select * from t limit ${n}`)); // QUI
+        });
+        """),
+    "~~": ("sql", "risultato", """
+        app.get('/x', async (req, res) => {
+          const n = req.query.n | 0;
+          return res.json(await db.query(`select * from t limit ${n}`)); // QUI
+        });
+        """),
+    "throw in una classe di errore": ("sql", "controllato", """
+        class NonValido extends Error {}
+        function colonna(v) { if (!['a','b'].includes(v)) throw new NonValido(v); return v; }
+        app.get('/x', async (req, res) => {
+          const o = colonna(req.query.o);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "path.normalize e startsWith": ("path", "controllato", """
+        const B = path.join(__dirname, 'dati') + path.sep;
+        app.get('/x', async (req, res) => {
+          const p = path.normalize(B + String(req.query.n));
+          if (!p.startsWith(B)) return res.sendStatus(403);
+          return res.end(fs.readFileSync(p)); // QUI
+        });
+        """),
+    "replace barre": ("path", "sostituiti", """
+        app.get('/x', async (req, res) => {
+          const n = String(req.query.n).replace(/[^a-z0-9_-]/gi, '');
+          const p = path.join('dati', n + '.txt');
+          return res.end(fs.readFileSync(p)); // QUI
+        });
+        """),
+    "uuid validate": ("path", "uuid.validate", """
+        const { validate } = require('uuid');
+        app.get('/x', async (req, res) => {
+          if (!validate(req.query.n)) return res.sendStatus(400);
+          const p = path.join('dati', req.query.n + '.txt');
+          return res.end(fs.readFileSync(p)); // QUI
+        });
+        """),
+    "readdir": ("path", "cartella", """
+        app.get('/x', async (req, res) => {
+          const tutti = fs.readdirSync('dati');
+          const n = req.query.n;
+          if (!tutti.includes(n)) return res.sendStatus(404);
+          const p = path.join('dati', n);
+          return res.end(fs.readFileSync(p)); // QUI
+        });
+        """),
+    "openExternal https": ("external", "controllato", """
+        require('electron').ipcMain.on('apri', (e, u) => { if (!u.startsWith('https://')) return; require('electron').shell.openExternal(u); // QUI
+        });
+        """),
+    "openExternal protocollo": ("external", "controllato", """
+        require('electron').ipcMain.on('apri', (e, u) => { const x = new URL(u); if (!['https:', 'mailto:'].includes(x.protocol)) return; require('electron').shell.openExternal(x.href); // QUI
+        });
+        """),
+    "origin": ("url", "confrontato", """
+        app.get('/x', async (req, res) => {
+          const u = new URL(req.query.u);
+          if (u.origin !== 'https://example.com') return res.sendStatus(400);
+          const r = await fetch(u.href); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "new URL e pathname": ("url", "indirizzo", """
+        app.get('/x', async (req, res) => {
+          const u = new URL('https://example.com/cerca');
+          u.searchParams.set('q', String(req.query.q));
+          const r = await fetch(u); // QUI
+          res.end(await r.text());
+        });
+        """),
+    "axios params": ("url", "indirizzo", """
+        const axios = require('axios');
+        app.get('/x', async (req, res) => {
+          const r = await axios.get('https://example.com/cerca', { params: { q: req.query.q } }); // QUI
+          res.json(r.data);
+        });
+        """),
+    "he.encode": ("html", "he.encode", """
+        const he = require('he');
+        app.get('/x', async (req, res) => {
+          res.send('<p>' + he.encode(String(req.query.n)) + '</p>'); // QUI
+        });
+        """),
+    "lodash escape": ("html", "lodash.escape", """
+        const _ = require('lodash');
+        app.get('/x', async (req, res) => {
+          res.send('<p>' + _.escape(req.query.n) + '</p>'); // QUI
+        });
+        """),
+    "validator escape": ("html", "validator.escape", """
+        const validator = require('validator');
+        app.get('/x', async (req, res) => {
+          res.send('<p>' + validator.escape(String(req.query.n)) + '</p>'); // QUI
+        });
+        """),
+    "xss": ("html", "eseguire", """
+        const xss = require('xss');
+        app.get('/x', async (req, res) => {
+          res.send('<p>' + xss(String(req.query.n)) + '</p>'); // QUI
+        });
+        """),
+    "sanitize-html": ("html", "sanitize", """
+        const sanitizeHtml = require('sanitize-html');
+        app.get('/x', async (req, res) => {
+          res.send('<p>' + sanitizeHtml(String(req.query.n)) + '</p>'); // QUI
+        });
+        """),
+    "pg-format %I": ("sql", "protegge", """
+        const format = require('pg-format');
+        app.get('/x', async (req, res) => {
+          return res.json(await db.query(format('select * from t order by %I', req.query.o))); // QUI
+        });
+        """),
+    "mysql.escapeId": ("sql", "mysql2.escapeId", """
+        const mysql = require('mysql2');
+        app.get('/x', async (req, res) => {
+          return res.json(await db.query('select * from t order by ' + mysql.escapeId(String(req.query.o)))); // QUI
+        });
+        """),
+    "zod transform e enum nativo": ("sql", "accetta", """
+        const { z } = require('zod');
+        const O = z.enum(['a', 'b']);
+        app.get('/x', async (req, res) => {
+          const o = O.parse(req.query.o);
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
     # ------------------------------------------------------------------ percorsi
     "startsWith con il separatore": ("path", "resti dentro la cartella", """
         app.get('/f', (req, res) => {

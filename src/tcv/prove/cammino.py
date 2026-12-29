@@ -17,6 +17,7 @@ from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
     INERTI,
+    RICHIESTA,
     Dato,
     Elenco,
     Motivo,
@@ -30,7 +31,6 @@ from tcv.prove.dominio import (
     dato,
     elementi_di,
     parla_di,
-    prova_da_modello,
     provato,
     scritto,
     testi,
@@ -46,7 +46,6 @@ if TYPE_CHECKING:
 MAX_GIRI = 6
 MAX_CHIAMATE = 5         # funzioni del progetto una dentro l'altra
 _numeri = count(1)       # ogni dato che nasce ha un numero suo: due letture diverse non si confondono mai
-RICHIESTA = "richiesta"
 
 
 class TroppoLungo(Exception):
@@ -215,6 +214,16 @@ class Cammino:
         return unisci_stati([fine, *visti])
 
     def _i_prova(self, s, stato: Stato) -> Stato | None:
+        ovunque = [stato.copia()]   # da qualunque punto (anche da un return) si passa da `finally`
+        self.tentativi.append(ovunque)
+        dopo = self._senza_finally(s, stato)
+        self.tentativi.pop()
+        if not s.finalbody:
+            return dopo
+        self.blocco(s.finalbody, unisci_stati([x.copia() for x in ovunque]))
+        return self.blocco(s.finalbody, dopo) if dopo is not None else None
+
+    def _senza_finally(self, s, stato: Stato) -> Stato | None:
         visti = [stato.copia()]
         self.tentativi.append(visti)
         fine = self.blocco(s.body, stato)
@@ -226,13 +235,7 @@ class Cammino:
             if dentro is not None and h.name:
                 dentro.nomi[h.name] = IGNOTO
             fini.append(self.blocco(h.body, dentro))
-        dopo = unisci_stati(fini)
-        if not s.finalbody:
-            return dopo
-        if dopo is None:
-            self.blocco(s.finalbody, inizio)
-            return None
-        return self.blocco(s.finalbody, unisci_stati([dopo]))
+        return unisci_stati(fini)
 
     def _i_scegli(self, s: ast.Match, stato: Stato) -> Stato | None:
         self.val(s.subject, stato)
@@ -405,6 +408,8 @@ class Cammino:
         if isinstance(test, ast.Compare):
             return self._raffina_confronto(test, stato, vero)
         self.val(test, stato)
+        if isinstance(test, ast.BinOp) and isinstance(test.op, ast.Sub) and not vero:   # `if set(scelte) - COLONNE: rifiuta`
+            self.lib.tutti_in(self, test.left, test.right, test, stato)
         if isinstance(test, ast.Await):
             test = test.value
             self.attese.add(id(test))
@@ -444,6 +449,9 @@ class Cammino:
                 return self._raffina_none(test.left, stato, uguale)
             if uguale:
                 self._uguali(test, sinistra, destra, stato)
+        elif isinstance(op, (ast.LtE, ast.Lt, ast.GtE, ast.Gt)) and vero:   # `set(scelte) <= COLONNE`
+            minore = isinstance(op, (ast.LtE, ast.Lt))
+            self.lib.tutti_in(self, test.left if minore else destro, destro if minore else test.left, test, stato)
         return stato
 
     def _raffina_none(self, e: ast.expr, stato: Stato, e_none: bool) -> Stato | None:
@@ -469,6 +477,11 @@ class Cammino:
             testo = M_("controllato sull'elenco fisso {nome}", nome=nome) if nome else \
                 M_("controllato su un elenco fisso di valori")
             self.prova_su(test.left, Prova("elenco", (self.perche(test, testo),)), stato)
+        elif len(destra) == 1 and isinstance(a := next(iter(destra)), Elenco) and a.chiavi is None:
+            for x in a.elementi if len(a.elementi) == 1 else ():   # `nome in os.listdir(BASE)`: e' uno di quei nomi
+                for p in x[0].prove if isinstance(x, tuple) and len(x) == 1 and isinstance(x[0], Dato) else ():
+                    if p.come == "nome":
+                        self.prova_su(test.left, p, stato)
 
     def _non_contiene(self, test: ast.Compare, destro: ast.expr, stato: Stato) -> None:
         """`".." not in nome`, `"/" not in nome`."""
@@ -886,8 +899,6 @@ _ESPRESSIONI = {
     ast.YieldFrom: Cammino._e_produce, ast.Await: Cammino._e_dentro, ast.Starred: Cammino._e_dentro,
     ast.Lambda: Cammino._e_funzione, ast.Call: Cammino._e_chiamata,
 }
-
-__all__ = ["MAX_CHIAMATE", "RICHIESTA", "Cammino", "TroppoLungo", "prova_da_modello"]
 
 Cammino.istruzioni = _ISTRUZIONI
 Cammino.espressioni = _ESPRESSIONI

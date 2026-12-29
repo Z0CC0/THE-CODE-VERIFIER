@@ -8,6 +8,7 @@ import re
 from tcv.lingua import M_
 from tcv.prove.dominio import Motivo
 from tcv.prove.operazioni import INTERPRETI, Operazione
+from tcv.prove.traduci_js import ANONIMA
 from tcv.tools.flow import _dotted
 from tcv.tools.flow_js import (
     CODE_CALLS,
@@ -68,23 +69,28 @@ def _shell(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
         return None
     comando, resto = _primo(e)[0], e.args[1:]
     opzioni = next((a for a in resto if isinstance(a, ast.Dict)), None)
-    altri = [a for a in resto if not isinstance(a, (ast.List, ast.Dict))]
-    if any(not isinstance(a, ast.Name) for a in altri[1:]) or any(isinstance(a, ast.Starred) for a in e.args):
+    if any(not _si_richiama(a) for a in resto[1:] if not isinstance(a, ast.Dict)) or any(isinstance(a, ast.Starred) for a in e.args):
         return Operazione(e, [e], "shell")
     chiavi = {k.value if isinstance(k, ast.Constant) else None for k in opzioni.keys} if opzioni is not None else set()
     con_shell = _campo(opzioni, "shell") if opzioni is not None else None
-    senza = None not in chiavi and (con_shell is None or (isinstance(con_shell, ast.Constant) and not con_shell.value)) and len(altri) <= 1
+    senza = None not in chiavi and (con_shell is None or (isinstance(con_shell, ast.Constant) and not con_shell.value))
     if senza and isinstance(comando, ast.Constant) and SHELL.match(str(comando.value)):   # bash -c "..."
         lista = resto[0] if resto and isinstance(resto[0], ast.List) else None
         return Operazione(e, [e] if lista is None or not lista.elts else list(lista.elts), "argomento")
     if senza and isinstance(comando, ast.Constant) and not INTERPRETI.match(str(comando.value)) and not _script_windows(comando):
-        return Operazione(e, [], "shell", Motivo(M_("gli argomenti passano in una lista, senza shell"), "", 0))
+        return Operazione(e, [], "shell", Motivo(M_("gli argomenti passano in una lista, senza shell"), "", 0),
+                          [a for a in resto[:1] if isinstance(a, (ast.List, ast.Name))])
     if senza and not (isinstance(comando, ast.Constant) and INTERPRETI.match(str(comando.value))):
         return Operazione(e, [comando], "shell")
     lista = next((a for a in resto if isinstance(a, ast.List)), None)
     if lista is None and resto and not isinstance(resto[0], ast.Dict):
         return Operazione(e, [e], "shell")
     return Operazione(e, [comando, *(lista.elts if lista is not None else [])], "code" if senza else "argomento")
+
+
+def _si_richiama(a: ast.expr) -> bool:
+    """La funzione da chiamare alla fine. Un altro nome al suo posto possono essere opzioni, con dentro `shell: true`."""
+    return isinstance(a, ast.Name) and bool(re.match(rf"{ANONIMA}|(?:(?i:cb|callback|done|next|resolve|reject|fine)|on[A-Z]\w*)$", a.id))
 
 
 def _script_windows(comando: ast.Constant) -> bool:
@@ -116,7 +122,7 @@ def _path(e: ast.AST, nome: str, metodo: str) -> Operazione | None:
         opzioni = next((a for a in e.args[1:] if isinstance(a, ast.Dict)), None)
         radice = _campo(opzioni, "root") if opzioni is not None else None
         if radice is not None:
-            return Operazione(e, [radice], "path", Motivo(M_("{funzione} con root non esce dalla cartella indicata", funzione=metodo), "", 0))
+            return Operazione(e, [radice], "path", Motivo(M_("{funzione} con root non esce dalla cartella indicata", funzione=metodo), "", 0), e.args[:1])
         return Operazione(e, _primo(e), "path")
     return None
 

@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import ast
 import re
+import shlex
 import string
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_, Testo
+from tcv.prove import moduli
 from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
+    RICHIESTA,
     Dato,
     Elenco,
     Oggetto,
@@ -25,7 +28,6 @@ from tcv.prove.dominio import (
     dato,
     elementi_di,
     inerte,
-    normale,
     prova_da_modello,
     provato,
     prove_da_vietati,
@@ -40,7 +42,6 @@ from tcv.tools.flow import EXITS, NON_TORNANO, _dotted, _left_by_sub
 if TYPE_CHECKING:
     from tcv.prove.cammino import Cammino
 
-RICHIESTA = "richiesta"
 CAMPI_NASCOSTI = ("setattr(", "__dict__")   # con questi una classe si scrive i campi senza nominarli
 COMPONGONO = ("format", "join", "replace")
 # Metodi che cambiano la lista, l'insieme o il dizionario su cui si chiamano.
@@ -64,7 +65,7 @@ DEL_PROGRAMMA = {"os.getcwd", "pathlib.Path.home", "pathlib.Path.cwd", "tempfile
                  "platformdirs.user_config_dir"}
 CASUALI = {"uuid.uuid4", "uuid.uuid1", "time.time", "time.time_ns", "datetime.datetime.now", "datetime.date.today",
            "datetime.datetime.utcnow", "secrets.token_hex", "secrets.token_urlsafe", "os.getpid", "random.randint",
-           "random.random", "time.strftime"}
+           "random.random"}
 PERCORSI = {"pathlib.Path", "pathlib.PurePath", "pathlib.PurePosixPath", "pathlib.PosixPath", "pathlib.WindowsPath"}
 RISOLVONO = {"os.path.realpath", "os.path.abspath", "os.path.normpath"}
 STESSA_RADICE = {"os.path.commonpath", "posixpath.commonpath", "ntpath.commonpath"}
@@ -80,6 +81,8 @@ ESCAPE = {"markupsafe.escape": "html", "flask.escape": "html", "jinja2.escape": 
           "django.utils.text.slugify": "slug", "slugify.slugify": "slug"}
 STESSE = {"lower", "upper", "casefold", "strip", "lstrip", "rstrip", "title", "capitalize", "swapcase", "encode",
           "decode", "expandtabs", "removesuffix", "removeprefix", "as_posix", "__str__", "copy", "get_secret_value"}
+COME_SCRITTO = {"utf-8", "utf8", "ascii", "latin-1", "latin1", "iso-8859-1", "cp1252"}
+PRONTI = {"markupsafe.Markup", "flask.Markup", "jinja2.Markup", "django.utils.safestring.mark_safe", "django.utils.safestring.SafeString"}
 _TIENE = ("caratteri", "nome", "html", "percento", "interno")
 RISOLTO = ("dentro", "programma")
 SPOSTANO = {"sorted", "list", "set", "tuple", "frozenset", "reversed", "iter", "dict", "collections.OrderedDict",
@@ -161,6 +164,8 @@ def _attributo_di_oggetto(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | 
         return dict(o.dati).get(e.attr)
     if o.tipo == "istanza":
         return c.tutto.attributo_di(str(o.dati), e.attr)
+    if o.tipo == "modulo":
+        return moduli.attributo(c, o, e.attr)
     if o.tipo == "campo-di-modulo" and e.attr == "data":
         return o.dati if isinstance(o.dati, frozenset) else None
     return None
@@ -360,7 +365,7 @@ def chiama(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> Valore:
     base = c.val(e.func.value, stato) if isinstance(e.func, ast.Attribute) else None
     args = [c.val(a, stato) for a in e.args]
     kw = {k.arg: c.val(k.value, stato) for k in e.keywords}
-    for fa in (_costruttori, _escape, _percorsi, _funzioni, _schemi):
+    for fa in (_costruttori, _escape, _pagine, _percorsi, _funzioni, _schemi):
         trovato = fa(c, e, nome, args, kw, stato)
         if trovato is not None:
             return trovato
@@ -377,7 +382,7 @@ def _costruttori(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dic
         return _sul_solo(c, e, "numero", M_("{funzione}() lascia passare solo numeri, date o codici ben formati",
                                              funzione=nome.rsplit(".", 1)[-1]) if "." in nome else
                          M_("{funzione}() lascia passare solo numeri", funzione=nome))
-    if nome in CASUALI:
+    if nome in CASUALI or (nome == "time.strftime" and args and testi(args[0]) is not None):
         return provato("scritto")
     if nome in DEL_PROGRAMMA:
         return provato("programma")
@@ -397,6 +402,9 @@ def _escape(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, st
         if "safe" in kw or len(args) > 1:
             return c.nuovo()
         return _sul_solo(c, e, "percento", M_("{funzione} codifica i caratteri speciali degli indirizzi", funzione=nome))
+    if nome == "shlex.join" and e.args and isinstance(e.args[0], (ast.List, ast.Tuple)) \
+            and not any(isinstance(x, ast.Starred) for x in e.args[0].elts):   # ogni pezzo fra virgolette, per conto suo
+        return _con_spazi(c, e, [c.val(x, stato) for x in e.args[0].elts])
     come = ESCAPE.get(nome)
     if not come or not args:
         return None
@@ -406,6 +414,8 @@ def _escape(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, st
         come = "html-testo"
     if nome in ("bleach.clean", "nh3.clean") and (len(args) > 1 or kw):
         return c.nuovo()  # etichette e attributi ammessi scelti a mano: non si giudica
+    if come.startswith("html") and any(isinstance(a, Oggetto) and a.tipo == "pronto" for a in args[0]):
+        return c.nuovo()   # escape(Markup(x)): un testo gia' pronto resta com'e'
     if come == "slug":
         v = _sul_solo(c, e, "caratteri", M_("{funzione} lascia solo lettere, cifre e trattini", funzione=nome))
         d = next(iter(v))[0]
@@ -418,6 +428,41 @@ def _escape(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, st
         "sql": M_("{funzione} protegge il nome per la query", funzione=nome),
         "html-pulito": M_("{funzione} toglie dalla pagina cio' che si puo' eseguire", funzione=nome),
     }.get(come) or M_("{funzione} protegge i caratteri speciali dell'HTML", funzione=nome))
+
+
+def _con_spazi(c: Cammino, e: ast.Call, pezzi: list[Valore]) -> Valore:
+    out: list[Valore] = []
+    for v in pezzi:
+        scritti = testi(v)
+        protetto = scritto(shlex.quote(scritti[0])) if scritti and len(scritti) == 1 else _sul_solo(
+            c, e, "shell", M_("{funzione} mette il dato fra virgolette: resta un solo argomento", funzione="shlex.join"))
+        out += [scritto(" "), protetto] if out else [protetto]
+    return concatena(*out) if out else scritto("")
+
+
+def _pagine(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
+    """Testo segnato come gia' pronto per la pagina: chi lo protegge dopo non lo tocca piu'."""
+    if nome in PRONTI and len(args) == 1:
+        from tcv.prove.dominio import motivi_sicuri
+        return args[0] if motivi_sicuri("html", args[0]) is not None else frozenset({Oggetto("pronto", None)})
+    if nome == "django.utils.html.format_html" and args:
+        return _formato_protetto(c, e, nome, args[0], args[1:], kw)
+    if isinstance(e.func, ast.Attribute) and e.func.attr == "format" and isinstance(e.func.value, ast.Call) \
+            and c.nome_pieno(e.func.value.func, stato) in PRONTI:   # Markup("<p>{}</p>").format(x)
+        return _formato_protetto(c, e, "Markup.format", c.val(e.func.value, stato), args, kw)
+    return None
+
+
+def _formato_protetto(c: Cammino, e: ast.Call, nome: str, modello: Valore, args: list[Valore], kw: dict) -> Valore:
+    if testi(modello) is None:
+        return c.nuovo()
+    motivo = M_("{funzione} protegge i caratteri speciali dell'HTML", funzione=nome)
+
+    def proteggi(v: Valore) -> Valore:
+        if any(isinstance(a, Oggetto) and a.tipo == "pronto" for a in v):
+            return c.nuovo()
+        return v if all(_inerte(a) for a in v) else _sul_solo(c, e, "html", motivo)
+    return _format(c, e, modello, [proteggi(v) for v in args], {k: proteggi(v) for k, v in kw.items()})
 
 
 def _unisci_percorsi(pezzi: list[Valore]) -> Valore:
@@ -466,6 +511,8 @@ def _percorsi(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, 
 def _funzioni(c: Cammino, e: ast.Call, nome: str, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
     if nome in SCOMPONGONO and args:
         return frozenset({Oggetto("indirizzo", args[0])})
+    if nome == "os.listdir" and args:
+        return frozenset({Elenco(_sul_solo(c, e, "nome", M_("e' uno dei nomi dei file che ci sono nella cartella")))})
     if nome == "urllib.request.Request" and args:
         return args[0]
     if nome in SPOSTANO:
@@ -549,7 +596,7 @@ def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[V
         return _replace(c, e, base, args[0], args[1])
     if m in ("hexdigest", "digest", "count", "find", "index", "isoformat", "timestamp", "bit_length", "total_seconds"):
         return provato("scritto")
-    if m == "strftime" and all(_inerte(a) for a in base):
+    if m == "strftime" and all(_inerte(a) for a in base) and all(testi(x) is not None for x in args):
         return provato("scritto")
     if m in ("split", "rsplit", "splitlines", "partition", "rpartition"):
         return frozenset({Elenco(conserva(base, ("caratteri", "nome")) if all(isinstance(a, tuple) and len(a) == 1 for a in base)
@@ -558,16 +605,18 @@ def _metodi_di_testo(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[V
     if m in ("zfill", "ljust", "rjust", "center") and all(testi(x) is not None for x in args):
         return base
     if m in STESSE and not (m == "copy" and any(isinstance(a, Elenco) for a in base)):
-        return _stesso_testo(c, base, m)
+        return _stesso_testo(c, base, m, args)
     return None
 
 
-def _stesso_testo(c: Cammino, base: Valore, m: str) -> Valore:
+def _stesso_testo(c: Cammino, base: Valore, m: str, args: list[Valore]) -> Valore:
     """lower(), strip(), encode(): le prove restano; di un dato libero nasce un dato nuovo."""
     if len(base) == 1 and isinstance(a := next(iter(base)), tuple) and len(a) == 1 and isinstance(a[0], Dato) and not a[0].prove:
         return c.nuovo()
     if not all(isinstance(a, tuple) for a in base):
         return unione([_testo_di_oggetto(c, a) for a in base])
+    if m in ("encode", "decode") and args and not {str(t).lower().replace("_", "-") for t in testi(args[0]) or ["?"]} <= COME_SCRITTO:
+        return c.nuovo()   # decode("unicode_escape") fa nascere caratteri che prima non c'erano
     if m in ("encode", "decode", "as_posix", "__str__"):
         return base
     return conserva(base, _TIENE)
@@ -683,7 +732,10 @@ _NOMI_CONTROLLI: dict[str, tuple[str, Testo]] = {
 
 def dopo(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> Stato | None:
     """Lo stato dopo una chiamata fatta per conto suo; None se da li' non si torna (abort, sys.exit)."""
-    return None if nome in FERMANO else stato
+    if nome in FERMANO:
+        return None
+    moduli.json_schema(c, e, nome, stato)
+    return stato
 
 
 def smentita(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
@@ -708,7 +760,7 @@ def controlla(c: Cammino, e: ast.Call, nome: str, stato: Stato) -> None:
         tipi = e.args[1].elts if isinstance(e.args[1], ast.Tuple) else [e.args[1]]
         if tipi and all(_dotted(t) in ("int", "float", "bool", "uuid.UUID", "datetime.date", "datetime.datetime") for t in tipi):
             c.prova_su(e.args[0], Prova("numero", (c.perche(e, M_("controllato con isinstance: e' un numero")),)), stato)
-    elif isinstance(e.func, ast.Attribute):
+    elif isinstance(e.func, ast.Attribute) and not moduli.convalida(c, e, stato):
         _metodo_che_controlla(c, e, e.func, stato)
 
 
@@ -750,12 +802,16 @@ def _metodo_che_controlla(c: Cammino, e: ast.Call, f: ast.Attribute, stato: Stat
             m = c.perche(e, M_("controllato che finisca con {finale}", finale=", ".join(finali)))
             c._sito_controllato(v, Prova("elenco", (m,)), stato)
     elif f.attr in ("issuperset", "issubset") and e.args:
-        grande, piccolo = (f.value, e.args[0]) if f.attr == "issuperset" else (e.args[0], f.value)
-        if all(isinstance(a, Elenco) and testi(a.elementi) is not None for a in c.val(grande, stato)):
-            m = c.perche(e, M_("controllati uno per uno sull'elenco fisso {nome}", nome=_dotted(grande) or "{...}"))
-            interna = Prova("elenco", (m,))
-            dentro = piccolo.args[0] if isinstance(piccolo, ast.Call) and _dotted(piccolo.func) == "set" and piccolo.args else piccolo
-            c.prova_su(dentro, Prova("elementi", (m,), interne=(interna,)), stato)
+        tutti_in(c, *((e.args[0], f.value) if f.attr == "issuperset" else (f.value, e.args[0])), e, stato)
+
+
+def tutti_in(c: Cammino, piccolo: ast.expr, grande: ast.expr, dove: ast.AST, stato: Stato) -> None:
+    """Ogni elemento di `piccolo` sta in `grande`, un elenco scritto nel codice."""
+    v = c.val(grande, stato)
+    if v and all(isinstance(a, Elenco) and testi(a.elementi) is not None for a in v):
+        m = c.perche(dove, M_("controllati uno per uno sull'elenco fisso {nome}", nome=_dotted(grande) or "{...}"))
+        dentro = piccolo.args[0] if isinstance(piccolo, ast.Call) and _dotted(piccolo.func) in ("set", "frozenset") and piccolo.args else piccolo
+        c.prova_su(dentro, Prova("elementi", (m,), interne=(Prova("elenco", (m,)),)), stato)
 
 
 def _comincia_con(c: Cammino, e: ast.Call, f: ast.Attribute, stato: Stato) -> None:
@@ -773,7 +829,6 @@ def _comincia_con(c: Cammino, e: ast.Call, f: ast.Attribute, stato: Stato) -> No
 
 
 Fa = Callable[..., Valore | None]
-__all__ = ["attributo", "chiama", "controlla", "elemento", "normale", "oggetto"]
 
 
 def cambia_argomento(e: ast.Call) -> ast.expr | None:

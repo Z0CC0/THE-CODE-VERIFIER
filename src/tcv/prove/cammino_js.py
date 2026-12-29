@@ -279,11 +279,19 @@ class CamminoJs(Cammino):
         for a in self.val(elenco, stato):
             valori = None if not isinstance(a, Elenco) else a.elementi if a.chiavi is None else a.chiavi if chiavi else None
             if valori is None or not valori or testi(valori) is None:
+                self._nome_della_cartella(soggetto, valori, stato)
                 return
         nome = self.testo_di(elenco)
         testo = M_("controllato sull'elenco fisso {nome}", nome=nome) if isinstance(elenco, (ast.Name, ast.Attribute)) else \
             M_("controllato su un elenco fisso di valori")
         self.prova_su(soggetto, Prova("elenco", (self.perche(dove, testo),)), stato)
+
+    def _nome_della_cartella(self, soggetto: ast.expr, valori: Valore | None, stato: Stato) -> None:
+        """`fs.readdirSync(BASE).includes(nome)`: e' uno di quei nomi."""
+        for x in valori if valori is not None and len(valori) == 1 else ():
+            for p in x[0].prove if isinstance(x, tuple) and len(x) == 1 and isinstance(x[0], Dato) else ():
+                if p.come == "nome":
+                    self.prova_su(soggetto, p, stato)
 
     def _appartiene(self, test: ast.Compare, destro: ast.expr, destra: Valore, stato: Stato) -> None:
         if all(isinstance(a, Elenco) and a.chiavi is not None for a in destra):   # `x in [..]` guarda le posizioni

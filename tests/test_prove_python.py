@@ -13,7 +13,19 @@ FLASK = """
 import html, os, re, shlex, sqlite3, subprocess
 from pathlib import Path
 from urllib.parse import quote, urlparse
+import contextlib
+import datetime
+import functools
+import markupsafe
 import requests
+import shlex
+import shutil
+from django.http import HttpResponse
+from django.utils.html import format_html
+from django.utils.safestring import mark_safe
+from flask import jsonify, make_response, render_template_string, session
+from urllib.parse import unquote
+from werkzeug.utils import safe_join, secure_filename
 from flask import Flask, abort, redirect, request
 app = Flask(__name__)
 db = sqlite3.connect('x.db')
@@ -31,6 +43,531 @@ def motivo(tipo: str, codice: str, **altri: str):
 
 
 NON_BASTA = {
+    "escape di un Markup": ("html", """
+        @app.get('/x')
+        def x():
+            n = markupsafe.escape(markupsafe.Markup(request.args['n']))
+            return '<p>' + n + '</p>'  # QUI
+        """),
+    "format_html di un mark_safe": ("html", """
+        @app.get('/x')
+        def x():
+            return HttpResponse(format_html('<p>{}</p>', mark_safe(request.args['n'])))  # QUI
+        """),
+    "format_html in un href": ("html", """
+        @app.get('/x')
+        def x():
+            return HttpResponse(format_html('<a href="{}">x</a>', request.args['n']))  # QUI
+        """),
+    "format_html col modello dalla richiesta": ("html", """
+        @app.get('/x')
+        def x():
+            return HttpResponse(format_html(request.args['m'], 1))  # QUI
+        """),
+    "modello con safe": ("html", """
+        @app.get('/x')
+        def x():
+            return render_template_string('<p>{{ n|safe }}</p>', n=request.args['n'])  # QUI
+        """),
+    "modello con safe, tipo modello": ("modello", """
+        @app.get('/x')
+        def x():
+            return render_template_string('<p>{{ n|safe }}</p>', n=request.args['n'])  # QUI
+        """),
+    "modello con href": ("modello", """
+        @app.get('/x')
+        def x():
+            return render_template_string('<a href="{{ n }}">x</a>', n=request.args['n'])  # QUI
+        """),
+    "modello composto con escape": ("modello", """
+        @app.get('/x')
+        def x():
+            return render_template_string('<p>' + html.escape(request.args['n']) + '</p>')  # QUI
+        """),
+    "modello composto con escape, tipo html": ("html", """
+        @app.get('/x')
+        def x():
+            return render_template_string('<p>' + html.escape(request.args['n']) + '</p>')  # QUI
+        """),
+    "modello con Markup passato": ("modello", """
+        @app.get('/x')
+        def x():
+            return render_template_string('<p>{{ n }}</p>', n=markupsafe.Markup(request.args['n']))  # QUI
+        """),
+    "unicode_escape dopo l'escape": ("html", """
+        @app.get('/x')
+        def x():
+            n = html.escape(request.args['n']).encode().decode('unicode_escape')
+            return '<p>' + n + '</p>'  # QUI
+        """),
+    "unescape dopo l'escape": ("html", """
+        @app.get('/x')
+        def x():
+            n = html.unescape(html.escape(request.args['n']))
+            return '<p>' + n + '</p>'  # QUI
+        """),
+    "unquote dopo quote": ("url", """
+        @app.get('/x')
+        def x():
+            n = unquote(quote(request.args['n'], safe=''))
+            return requests.get('https://example.com' + n).text  # QUI
+        """),
+    "formato della data dalla richiesta": ("sql", """
+        @app.get('/x')
+        def x():
+            o = datetime.datetime.now().strftime(request.args['f'])
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "cartella da cancellare col nome": ("path", """
+        @app.get('/x')
+        def x():
+            shutil.rmtree(os.path.realpath(os.path.join(BASE, os.path.basename(request.args['n']))))  # QUI
+            return ''
+        """),
+    "bash -c in una lista": ("shell", """
+        @app.get('/x')
+        def x():
+            return subprocess.check_output(['bash', '-c', 'ls ' + request.args['n']])  # QUI
+        """),
+    "sh -c in una variabile": ("shell", """
+        @app.get('/x')
+        def x():
+            a = ['sh', '-c', 'ls ' + request.args['n']]
+            return subprocess.check_output(a)  # QUI
+        """),
+    "altra chiave": ("sql", """
+        @app.get('/x')
+        def x():
+            if request.args['a'] not in ('n', 'd'):
+                abort(400)
+            o = request.args['b']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "controllata args, usata values": ("sql", """
+        @app.get('/x')
+        def x():
+            if request.args.get('o') not in ('n', 'd'):
+                abort(400)
+            o = request.values['o']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "controllata args, usata form": ("sql", """
+        @app.get('/x')
+        def x():
+            if request.args.get('o') not in ('n', 'd'):
+                abort(400)
+            o = request.form['o']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "get e poi getlist": ("sql", """
+        @app.get('/x')
+        def x():
+            if request.args.get('o') not in ('n', 'd'):
+                abort(400)
+            o = request.args.getlist('o')[-1]
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "decoratore sopra la rotta": ("sql", """
+        def solo(f):
+            @functools.wraps(f)
+            def dentro(*a, **k):
+                if request.args['o'] not in ('n', 'd'):
+                    abort(400)
+                return f(*a, **k)
+            return dentro
+        @solo
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "solo in debug": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if app.debug:
+                if o not in ('n', 'd'):
+                    abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "errore ignorato": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            try:
+                if o not in ('n', 'd'):
+                    raise ValueError
+            except ValueError:
+                pass
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "errore scritto nel registro": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            try:
+                if o not in ('n', 'd'):
+                    raise ValueError
+            except ValueError as e:
+                app.logger.warning(e)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "manca il return": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in ('n', 'd'):
+                jsonify(errore='no')
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "suppress": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            with contextlib.suppress(ValueError):
+                if o not in ('n', 'd'):
+                    raise ValueError
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "get con se stesso": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            o = {'n': 'nome'}.get(o, o)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "mappa di modulo con se stesso": ("sql", """
+        MAPPA = {'n': 'nome'}
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            o = MAPPA.get(o, o)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "mappa e or": ("sql", """
+        MAPPA = {'n': 'nome'}
+        @app.get('/x')
+        def x():
+            o = MAPPA.get(request.args['o']) or request.args['o']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "setdefault": ("sql", """
+        MAPPA = {'n': 'nome'}
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            o = MAPPA.setdefault(o, o)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "riserva dalla richiesta": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            o = o if o in ('n', 'd') else request.args['p']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "oppure forza": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o in ('n', 'd') or request.args.get('forza'):
+                return db.execute('select * from t order by ' + o).fetchall()  # QUI
+            abort(400)
+        """),
+    "due nomi con and": ("sql", """
+        @app.get('/x')
+        def x():
+            o, p = request.args['o'], request.args['p']
+            if o not in ('n', 'd') and p not in ('n', 'd'):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "ciclo con i valori": ("sql", """
+        @app.get('/x')
+        def x():
+            parti = []
+            for k, v in request.args.items():
+                if k not in ('n', 'd'):
+                    continue
+                parti.append(k + '=' + v)
+            return db.execute('select * from t where ' + ' and '.join(parti)).fetchall()  # QUI
+        """),
+    "niente .. ma assoluto, Path": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if '..' in n:
+                abort(400)
+            return (Path(BASE) / n).read_text()  # QUI
+        """),
+    "non assoluto ma ..": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if n.startswith('/'):
+                abort(400)
+            return open(os.path.join(BASE, n)).read()  # QUI
+        """),
+    "netloc spezzato": ("url", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if urlparse(u).netloc.split(':')[0] != 'example.com':
+                abort(400)
+            return requests.get(u).text  # QUI
+        """),
+    "inizio del sito senza barra": ("url", """
+        @app.get('/x')
+        def x():
+            u = request.args['u']
+            if not u.startswith('https://example.com'):
+                abort(400)
+            return requests.get(u).text  # QUI
+        """),
+    "pezzo davanti al sito": ("url", """
+        @app.get('/x')
+        def x():
+            return requests.get(f"https://{request.args['s']}.example.com/").text  # QUI
+        """),
+    "pezzo subito dopo il sito": ("url", """
+        @app.get('/x')
+        def x():
+            return requests.get(f"https://example.com{request.args['s']}").text  # QUI
+        """),
+    "re.sub col conto": ("shell", """
+        @app.get('/x')
+        def x():
+            n = re.sub(r'[^a-z]', '', request.args['n'], 1)
+            return os.popen('ls ' + n).read()  # QUI
+        """),
+    "re.sub coi flag al posto del conto": ("shell", """
+        @app.get('/x')
+        def x():
+            n = re.sub(r'[^a-z]', '', request.args['n'], re.I)
+            return os.popen('ls ' + n).read()  # QUI
+        """),
+    "re.search": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if not re.search(r'[a-z]+$', o):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "re con alternativa": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if not re.match(r'^nome|data$', o):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "confronto con in al contrario": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if 'nome' not in o:
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "in dentro un testo": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in 'nome, data':
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "controllo sul testo minuscolo": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if os.path.basename(n) != n.lower():
+                pass
+            return open(BASE + '/' + n).read()  # QUI
+        """),
+    "basename vuoto diverso": ("path", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if os.path.basename(n) == '':
+                abort(400)
+            return open(BASE + '/' + n).read()  # QUI
+        """),
+    "islink": ("path", """
+        @app.get('/x')
+        def x():
+            p = os.path.join(BASE, request.args['n'])
+            if os.path.islink(p) or not os.path.exists(p):
+                abort(400)
+            return open(p).read()  # QUI
+        """),
+    "is_relative_to senza resolve": ("path", """
+        @app.get('/x')
+        def x():
+            p = Path(BASE) / request.args['n']
+            if not p.is_relative_to(BASE):
+                abort(400)
+            return p.read_text()  # QUI
+        """),
+    "relative_to dentro un altro try": ("path", """
+        @app.get('/x')
+        def x():
+            p = (Path(BASE) / request.args['n']).resolve()
+            try:
+                p.relative_to(BASE)
+            except ValueError:
+                app.logger.info('fuori')
+            return p.read_text()  # QUI
+        """),
+    "commonpath contro il primo pezzo": ("path", """
+        @app.get('/x')
+        def x():
+            p = os.path.realpath(os.path.join(BASE, request.args['n']))
+            if os.path.commonpath([BASE, p]) != '/':
+                pass
+            return open(p).read()  # QUI
+        """),
+    "variabile globale": ("sql", """
+        ORDINE = 'nome'
+        @app.post('/y')
+        def y():
+            global ORDINE
+            ORDINE = request.form['o']
+            return ''
+        @app.get('/x')
+        def x():
+            return db.execute('select * from t order by ' + ORDINE).fetchall()  # QUI
+        """),
+    "campo di classe messo da un'altra rotta": ("sql", """
+        class Stato:
+            ordine = 'nome'
+        @app.post('/y')
+        def y():
+            Stato.ordine = request.form['o']
+            return ''
+        @app.get('/x')
+        def x():
+            return db.execute('select * from t order by ' + Stato.ordine).fetchall()  # QUI
+        """),
+    "globals()": ("sql", """
+        ORDINE = 'nome'
+        @app.post('/y')
+        def y():
+            globals()['ORDINE'] = request.form['o']
+            return ''
+        @app.get('/x')
+        def x():
+            return db.execute('select * from t order by ' + ORDINE).fetchall()  # QUI
+        """),
+    "file scritto dalla richiesta": ("sql", """
+        @app.get('/x')
+        def x():
+            o = open('ordine.txt').read()
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "sessione": ("sql", """
+        @app.get('/x')
+        def x():
+            o = session['o']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "dato dal database": ("sql", """
+        @app.get('/x')
+        def x():
+            o = db.execute('select o from u').fetchone()[0]
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "intestazione": ("shell", """
+        @app.get('/x')
+        def x():
+            return os.popen('ping ' + request.headers['Host']).read()  # QUI
+        """),
+    "variabile d'ambiente": ("shell", """
+        @app.get('/x')
+        def x():
+            return os.popen('ls ' + os.environ['QUERY_STRING']).read()  # QUI
+        """),
+    "any con generatore": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if not any(c in o for c in ('nome', 'data')):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "len": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if len(o) > 10:
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "isinstance": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.get_json()['o']
+            if not isinstance(o, str):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "match con caso libero": ("sql", """
+        @app.get('/x')
+        def x():
+            match request.args['o']:
+                case 'nome' | 'data' as o:
+                    pass
+                case o:
+                    pass
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "finally": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            try:
+                if o not in ('n', 'd'):
+                    abort(400)
+            finally:
+                return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "while": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            while o not in ('n', 'd'):
+                o = o[1:]
+                if len(o) < 3:
+                    break
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "elenco copiato e allungato": ("sql", """
+        @app.get('/x')
+        def x():
+            ok = ['n', 'd']
+            ok += request.args.getlist('ok')
+            o = request.args['o']
+            if o not in ok:
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "elenco con la richiesta dentro": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in ('n', 'd', request.args['p']):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "tupla scordata": ("sql", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if o not in ('nome data'):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
     "due funzioni dalla stessa fabbrica": ("sql", """
         def in_elenco(elenco):
             def ok(x):
@@ -581,6 +1118,181 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "decoratore sotto la rotta": ("sql", "controllato", """
+        def solo(f):
+            @functools.wraps(f)
+            def dentro(*a, **k):
+                if request.args['o'] not in ('n', 'd'):
+                    abort(400)
+                return f(*a, **k)
+            return dentro
+        @app.get('/x')
+        @solo
+        def x():
+            o = request.args['o']
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "ciclo con le chiavi": ("sql", "controllato", """
+        @app.get('/x')
+        def x():
+            parti = []
+            for k in request.args:
+                if k not in ('n', 'd'):
+                    continue
+                parti.append(k + ' = ?')
+            return db.execute('select * from t where ' + ' and '.join(parti), list(request.args.values())).fetchall()  # QUI
+        """),
+    "format_html": ("html", "django.utils.html.format_html", """
+        @app.get('/x')
+        def x():
+            return HttpResponse(format_html('<p>{}</p>', request.args['n']))  # QUI
+        """),
+    "Markup.format": ("html", "Markup.format", """
+        @app.get('/x')
+        def x():
+            return make_response(markupsafe.Markup('<p>{}</p>').format(request.args['n']))  # QUI
+        """),
+    "modello fisso": ("modello", "variabile", """
+        @app.get('/x')
+        def x():
+            return render_template_string('<p>{{ n }}</p>', n=request.args['n'])  # QUI
+        """),
+    "walrus": ("sql", "controllato", """
+        @app.get('/x')
+        def x():
+            if (o := request.args['o']) not in ('n', 'd'):
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "errore proprio con errorhandler": ("sql", "controllato", """
+        class NonValido(Exception):
+            pass
+        def colonna(v):
+            if v not in ('n', 'd'):
+                raise NonValido(v)
+            return v
+        @app.get('/x')
+        def x():
+            o = colonna(request.args['o'])
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "in and in": ("sql", "controllato", """
+        @app.get('/x')
+        def x():
+            o, p = request.args['o'], request.args['p']
+            if not (o in ('n', 'd') and p in ('asc', 'desc')):
+                abort(400)
+            return db.execute(f'select * from t order by {o} {p}').fetchall()  # QUI
+        """),
+    "oppure rifiuta": ("sql", "controllato", """
+        @app.get('/x')
+        def x():
+            o, p = request.args['o'], request.args['p']
+            if o not in ('n', 'd') or p not in ('asc', 'desc'):
+                return 'no', 400
+            return db.execute(f'select * from t order by {o} {p}').fetchall()  # QUI
+        """),
+    "direzione scelta": ("sql", "scritto", """
+        @app.get('/x')
+        def x():
+            o = 'desc' if request.args.get('giu') else 'asc'
+            return db.execute('select * from t order by nome ' + o).fetchall()  # QUI
+        """),
+    "isdigit": ("sql", "controllato", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if not o.isdigit():
+                abort(400)
+            return db.execute('select * from t where id = ' + o).fetchall()  # QUI
+        """),
+    "isidentifier": ("sql", "isidentifier", """
+        @app.get('/x')
+        def x():
+            o = request.args['o']
+            if not o.isidentifier():
+                abort(400)
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "next su elenco": ("sql", "scritto", """
+        @app.get('/x')
+        def x():
+            o = next((c for c in ('nome', 'data') if c == request.args['o']), 'nome')
+            return db.execute('select * from t order by ' + o).fetchall()  # QUI
+        """),
+    "split e controllo di tutti": ("sql", "controllati", """
+        @app.get('/x')
+        def x():
+            scelte = request.args['o'].split(',')
+            if not set(scelte) <= {'nome', 'data'}:
+                abort(400)
+            return db.execute('select * from t order by ' + ', '.join(scelte)).fetchall()  # QUI
+        """),
+    "set.issubset": ("sql", "controllati", """
+        @app.get('/x')
+        def x():
+            scelte = request.args.getlist('o')
+            if not {'nome', 'data'}.issuperset(scelte):
+                abort(400)
+            return db.execute('select * from t order by ' + ', '.join(scelte)).fetchall()  # QUI
+        """),
+    "any fuori elenco": ("sql", "controllato", """
+        @app.get('/x')
+        def x():
+            scelte = request.args.getlist('o')
+            if any(c not in ('nome', 'data') for c in scelte):
+                abort(400)
+            return db.execute('select * from t order by ' + ', '.join(scelte)).fetchall()  # QUI
+        """),
+    "indice in una lista": ("sql", "colonne", """
+        @app.get('/x')
+        def x():
+            colonne = ['nome', 'data']
+            return db.execute('select * from t order by ' + colonne[int(request.args['o'])]).fetchall()  # QUI
+        """),
+    "estensione e secure_filename": ("path", "werkzeug.utils.secure_filename", """
+        @app.get('/x')
+        def x():
+            f = request.files['f']
+            n = secure_filename(f.filename)
+            if not n:
+                abort(400)
+            f.save(os.path.join(BASE, n))  # QUI
+            return ''
+        """),
+    "safe_join": ("path", "werkzeug.utils.safe_join", """
+        @app.get('/x')
+        def x():
+            return open(safe_join(BASE, request.args['n'])).read()  # QUI
+        """),
+    "glob dei file": ("path", "cartella", """
+        @app.get('/x')
+        def x():
+            n = request.args['n']
+            if n not in os.listdir(BASE):
+                abort(404)
+            return open(os.path.join(BASE, n)).read()  # QUI
+        """),
+    "id composto": ("path", "passare", """
+        @app.get('/x')
+        def x():
+            return open(os.path.join(BASE, '%d.json' % int(request.args['n']))).read()  # QUI
+        """),
+    "quote nel percorso dell'indirizzo": ("url", "indirizzo", """
+        @app.get('/x')
+        def x():
+            return requests.get('https://example.com/u/' + quote(request.args['n'], safe='')).text  # QUI
+        """),
+    "parametri a parte": ("url", "indirizzo", """
+        @app.get('/x')
+        def x():
+            return requests.get('https://example.com/u', params={'n': request.args['n']}).text  # QUI
+        """),
+    "shlex.join": ("shell", "shlex.join", """
+        @app.get('/x')
+        def x():
+            return os.popen(shlex.join(['ls', request.args['n']])).read()  # QUI
+        """),
     "fabbrica di controlli": ("sql", "elenco", """
         def in_elenco(elenco):
             def ok(x):

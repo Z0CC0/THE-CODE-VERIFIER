@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from tcv.lingua import M_
 from tcv.prove.dominio import (
     IGNOTO,
+    RICHIESTA,
     Dato,
     Elenco,
     Oggetto,
@@ -29,7 +30,6 @@ from tcv.prove.dominio import (
 if TYPE_CHECKING:
     from tcv.prove.javascript import CamminoJs
 
-RICHIESTA = "richiesta"
 # "schema": un campo; "schema-oggetto": i campi; "catena": una regola di express-validator; "controllore": la funzione di ajv.
 TIPI = {"schema", "schema-oggetto", "schema-lista", "esito-schema", "esito-joi", "catena", "esito-catena", "esito-richiesta", "controllore", "ajv"}
 _NUMERICI = {"number", "bigint", "boolean", "date", "bool", "int", "int32", "uint32", "int64", "uint64", "float32", "float64", "nan"}

@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_
-from tcv.prove.dominio import Motivo, Stato, motivi_sicuri
+from tcv.prove.dominio import Motivo, Oggetto, Stato, motivi_sicuri
 from tcv.tools.flow import (
     CODE,
     DESERIALIZE,
@@ -48,10 +49,12 @@ INTERPRETI = re.compile(r"(?i)^(?:.*[\\/])?(?:python[\d.]*|perl|ruby|node|php|ss
 
 
 class Operazione:
-    """Una chiamata pericolosa: le espressioni da provare, il tipo di prova, un motivo che basta da solo."""
+    """Una chiamata pericolosa: le espressioni da provare, il tipo di prova, un motivo che basta da solo (e gli
+    argomenti di cui parla)."""
 
-    def __init__(self, nodo: ast.AST, da_provare: list[ast.expr], tipo: str, motivo: Motivo | None = None):
-        self.nodo, self.da_provare, self.tipo, self.motivo = nodo, da_provare, tipo, motivo
+    def __init__(self, nodo: ast.AST, da_provare: list[ast.expr], tipo: str, motivo: Motivo | None = None,
+                 coperti: Iterable[ast.expr] = ()):
+        self.nodo, self.da_provare, self.tipo, self.motivo, self.coperti = nodo, da_provare, tipo, motivo, tuple(coperti)
 
 
 def motivi(p: ProvePython, mod: Module, radice: ast.AST, tipo: str, regione: Regione) -> tuple[Motivo, ...] | None:
@@ -62,7 +65,8 @@ def motivi(p: ProvePython, mod: Module, radice: ast.AST, tipo: str, regione: Reg
     scelte = _nella_zona(tutte, zona)
     if scelte is None:
         return None
-    composte = [] if scelte and zona.precisa else _composte(p, radice, zona, tipo, genitori)
+    gia = {id(o.nodo) for o in scelte}
+    composte = [] if scelte and zona.precisa else [o for o in _composte(p, radice, zona, tipo, genitori) if id(o.nodo) not in gia]
     if not scelte and not composte:
         return None
     trovati: dict[Motivo, None] = {}
@@ -82,6 +86,9 @@ def motivi(p: ProvePython, mod: Module, radice: ast.AST, tipo: str, regione: Reg
 
 
 def _motivi_di(p: ProvePython, o: Operazione) -> tuple[Motivo, ...] | None:
+    if o.tipo == "modello" and any(isinstance(a, Oggetto) and a.tipo == "pronto" for e in o.coperti
+                                   for v in p.registro.get(id(e), ()) for a in v):
+        return None   # un Markup(...) passa nel modello senza protezione
     out: list[Motivo] = [o.motivo] if o.motivo else []
     for e in o.da_provare:
         valori = p.registro.get(id(e))
@@ -175,7 +182,7 @@ def _nella_zona(tutte: list[Operazione], zona: _Zona) -> list[Operazione] | None
         return dentro
     attorno = sorted((o for o in tutte if zona.dentro(o.nodo)), key=_ampiezza)[:1]
     for o in attorno:
-        parti = [*o.da_provare, *(k.value for k in getattr(o.nodo, "keywords", []) if k.arg == "shell"), getattr(o.nodo, "func", None)]
+        parti = [*o.da_provare, *o.coperti, *(k.value for k in getattr(o.nodo, "keywords", []) if k.arg == "shell"), getattr(o.nodo, "func", None)]
         if not any(x is not None and zona.dentro(x) for x in parti):
             return []
     return attorno
@@ -277,7 +284,7 @@ def _shell(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     if senza and isinstance(primo, (ast.List, ast.Tuple)) and primo.elts and not _runs_shell(e):
         programma = primo.elts[0]
         if isinstance(programma, ast.Constant) and not INTERPRETI.match(str(programma.value)):
-            return Operazione(e, [], "shell", Motivo(M_("gli argomenti passano in una lista, senza shell"), "", 0))
+            return Operazione(e, [], "shell", Motivo(M_("gli argomenti passano in una lista, senza shell"), "", 0), [primo])
     return Operazione(e, [primo], "shell")
 
 
@@ -295,7 +302,10 @@ def _path(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     if nome in FILE_APERTI:
         return Operazione(e, _primo(e, "file", "path", "filename", "path_or_file", "name"), "path")
     if nome.endswith(".send_from_directory") and len(e.args) >= 1:
-        return Operazione(e, [e.args[0]], "path", Motivo(M_("send_from_directory non esce dalla cartella indicata"), "", 0))
+        return Operazione(e, [e.args[0]], "path", Motivo(M_("send_from_directory non esce dalla cartella indicata"), "", 0),
+                          [*e.args[1:2], *(k.value for k in e.keywords if k.arg in ("path", "filename"))])
+    if metodo == "save" and e.args:   # request.files["f"].save(percorso)
+        return Operazione(e, [e.args[0]], "path")
     if metodo in PATH_METHODS and isinstance(e.func, ast.Attribute) and not nome.startswith(("webbrowser.", "tarfile.", "zipfile.")):
         return Operazione(e, [e.func.value], "cartella" if metodo in METODI_CARTELLA else "path")
     return None
@@ -314,8 +324,19 @@ def _redirect(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     return Operazione(e, _primo(e, "url", "to", "location"), "redirect") if nome in REDIRECTS else None
 
 
+def _modello(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
+    """Un modello Jinja scritto nel codice: i dati passano come variabili, e Flask li protegge."""
+    if nome != "flask.render_template_string":
+        return None
+    return Operazione(e, _primo(e, "source"), "modello", Motivo(
+        M_("il modello e' scritto nel codice e il dato ci passa come variabile: i caratteri speciali vengono protetti"), "", 0),
+        [*e.args[1:], *(k.value for k in e.keywords)])
+
+
 def _html(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
-    if nome in HTML_ALWAYS or (nome in HTML_DEFAULT and _html_type(e, nome)) or nome == "flask.render_template_string":
+    if nome == "flask.render_template_string":
+        return _modello(e, nome, metodo)
+    if nome in HTML_ALWAYS or (nome in HTML_DEFAULT and _html_type(e, nome)):
         return Operazione(e, _primo(e, "content", "response", "source"), "html")
     return None
 
@@ -328,4 +349,5 @@ def _code(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     return None
 
 
-TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code}
+TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code,
+        "modello": _modello}

@@ -915,5 +915,10 @@
   "{funzione} codifica i caratteri speciali degli indirizzi, barre comprese": "{funzione} encodes the special characters of addresses, slashes included",
   "{funzione} con root non esce dalla cartella indicata": "{funzione} with root does not leave the given folder",
   "{funzione} tiene solo l'estensione del file": "{funzione} keeps only the file extension",
-  "«{testo}» tolto o sostituito con replace": "\"{testo}\" removed or replaced with replace"
+  "«{testo}» tolto o sostituito con replace": "\"{testo}\" removed or replaced with replace",
+  "i caratteri speciali vengono protetti": "special characters are protected",
+  "e' uno dei nomi dei file che ci sono nella cartella": "it is one of the names of the files that are in the folder",
+  "il modulo {modulo} controlla il campo {nome}": "the form {modulo} checks the field {nome}",
+  "lo schema controlla il campo {nome}": "the schema checks the field {nome}",
+  "il modello e' scritto nel codice e il dato ci passa come variabile: i caratteri speciali vengono protetti": "the template is written in the code and the value goes in as a variable: special characters are protected"
 }

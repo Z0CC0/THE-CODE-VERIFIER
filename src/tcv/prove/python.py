@@ -13,7 +13,7 @@ from collections.abc import Iterable
 
 from tcv.context import ProjectContext
 from tcv.lingua import M_, Testo
-from tcv.prove import libreria, operazioni
+from tcv.prove import libreria, moduli, operazioni
 from tcv.prove.cammino import MAX_CHIAMATE, RICHIESTA, Cammino, TroppoLungo
 from tcv.prove.dominio import (
     IGNOTO,
@@ -52,6 +52,7 @@ METODI_ROTTA = {"route", "get", "post", "put", "patch", "delete", "websocket", "
 DECORATORI_NOTI = {"staticmethod", "classmethod", "functools.lru_cache", "functools.cache", "functools.wraps",
                    "typing.override", "typing.no_type_check", "abc.abstractmethod", "contextlib.contextmanager"}
 _CRESCE = r"\s*(?:\.(?:append|add|update|extend|insert|setdefault|appendleft)\s*\(|\[[^\]\n]*\]\s*[+|]?=(?!=)|[|+]=)"
+_GLOBALI = re.compile(r"\bglobals\(\)\s*(?:\.update|\[\s*(?![\s\"']))|setattr\(\s*sys\.modules")
 _TIPI_NUMERO = {"int", "float", "bool", "Decimal", "UUID", "UUID4", "UUID1", "date", "datetime", "time", "timedelta",
                 "PositiveInt", "NonNegativeInt", "NegativeInt", "NonPositiveInt", "PositiveFloat", "NonNegativeFloat",
                 "StrictInt", "StrictFloat", "StrictBool", "conint", "confloat", "condecimal", "PastDate", "FutureDate",
@@ -353,8 +354,16 @@ class ProvePython:
         """Qualcuno che vede quel nome gli aggiunge valori o lo riassegna da fuori."""
         n = re.escape(nome)
         rx = re.compile(rf"\b{n}{_CRESCE}|\.{n}\s*=(?!=)|\bglobal\s[^\n]*\b{n}\b|^\s*[\w.]+\s*=\s*(?:\w+\.)*{n}\s*(?:#.*)?$|"
-                        rf"setattr\([^\n]*[\"']{n}[\"']", re.MULTILINE)
-        return any(rx.search(r) for r in self._righe_con(mod, nome))
+                        rf"(?:setattr\(|globals\(\)|vars\()[^\n]*[\"']{n}[\"']", re.MULTILINE)
+        return self._cambiato_di_nascosto(mod) or any(rx.search(r) for r in self._righe_con(mod, nome))
+
+    def _cambiato_di_nascosto(self, mod: Module) -> bool:
+        """Un ciclo che riempie il modulo da un file o dalla richiesta: `globals()[k] = v`, `setattr(config, k, v)`."""
+        if _GLOBALI.search(self.sorgenti.get(mod.path, "")):
+            return True
+        breve = re.escape(mod.name.rsplit(".", 1)[-1])
+        rx = re.compile(rf"(?:setattr\(\s*|vars\(\s*)(?:\w+\.)*(?:{breve}|modules\b[^,\n]*)\s*(?:,\s*(?![\s\"'])|\))|\b{breve}\.__dict__")
+        return any(rx.search(self.sorgenti.get(rel, "")) for rel in self.vicini(mod))
 
     def _righe_con(self, mod: Module, nome: str) -> list[str]:
         """Le righe che contengono quel nome, nei file che vedono il modulo."""
@@ -715,6 +724,8 @@ class ProvePython:
         campi = self.campi_del_modello(cls)
         if campi is not None:
             return frozenset({Oggetto("campi", campi)})
+        if moduli.famiglia(self, cls) is not None:
+            return frozenset({Oggetto("modulo", (cls, id(e), False))})
         init = self.an.method(cls, "__init__")
         if init is not None and init.qual in c.cattura:
             c.cattura[init.qual].append((e, self._passati(c, init, e, stato), stato.copia()))
@@ -827,7 +838,10 @@ class ProvePython:
     def _prima_della_rotta(self, c: Cammino, fn: Function, rotta: tuple[str, str] | None) -> list[dict]:
         """I fatti provati dai decoratori del progetto e dalle funzioni before_request della stessa applicazione."""
         out = []
-        for d in fn.node.decorator_list:
+        rotte = [i for i, d in enumerate(fn.node.decorator_list) if isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
+                 and d.func.attr in METODI_ROTTA]
+        # sopra @app.get la rotta e' gia' registrata senza quel decoratore
+        for d in fn.node.decorator_list[rotte[-1] + 1 if rotte else 0:]:
             fatti = self._da_decoratore(c, fn, d)
             if fatti:
                 out.append(fatti)

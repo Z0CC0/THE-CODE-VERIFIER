@@ -24,6 +24,7 @@ from tcv.tools.flow import EXTRA_CHARS, SQL_TEXT, anchored_chars
 # "external-sito": una pagina caricata nella finestra del programma, dove conta anche il sito.
 TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html", "external", "external-sito", "argomento")
 MAX_VARIANTI = 12
+RICHIESTA = "richiesta"
 GIUNTO = "\x02"   # la giunzione di os.path.join e di Path / x: un pezzo assoluto dopo di lei butta via cio' che precede
 OSCURO = "\x00"   # testo del codice che qui non si conosce: dopo di lui non si sa se si e' fra virgolette
 IGNOTO_QUI = "\x01"
@@ -684,10 +685,31 @@ def _html(a: Pezzi) -> tuple[Motivo, ...] | None:
     return _pezzo_per_pezzo(a, va_bene)
 
 
+_JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.DOTALL)
+
+
+def _modello(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """Il testo di un modello Jinja: tutto scritto nel codice, senza `|safe`, e ogni variabile in un punto dove i
+    caratteri protetti bastano (non in un href, non in uno script)."""
+    if not all(isinstance(p, str) for p in a):
+        return None
+    testo = "".join(str(p) for p in a)
+    if any(re.search(r"\bsafe\b|autoescape|\bMarkup\b|\bimport\b|\binclude\b|\bextends\b|\bcall\b", x) for x in _JINJA.findall(testo)):
+        return None
+    pezzi: list[str | Dato] = []
+    fine = 0
+    for x in _JINJA.finditer(testo):
+        pezzi.append(testo[fine:x.start()])
+        if x.group().startswith("{{"):
+            pezzi.append(Dato(prove=(Prova("html", (Motivo(M_("i caratteri speciali vengono protetti"), "", 0),)),)))
+        fine = x.end()
+    return () if _html((*pezzi, testo[fine:])) is not None else None
+
+
 _CONTROLLI: dict[str, Callable[[Pezzi], tuple[Motivo, ...] | None]] = {
     "shell": _shell, "code": _solo_inerti, "deserialization": _solo_inerti, "sql": _sql, "path": _percorso,
     "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html, "external": _external, "external-sito": _external_sito,
-    "argomento": _argomento,
+    "argomento": _argomento, "modello": _modello,
 }
 
 

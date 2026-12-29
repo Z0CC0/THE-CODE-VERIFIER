@@ -1,0 +1,2 @@
+import java.sql.*; import javax.servlet.http.*;
+public class A extends HttpServlet { protected void doGet(HttpServletRequest q, HttpServletResponse r) throws java.io.IOException { try { Connection c = DriverManager.getConnection("x"); String n = q.getParameter("n"); c.createStatement().executeQuery("select * from t where n='" + n + "'"); Runtime.getRuntime().exec("ping " + n); } catch (SQLException e) { } } }

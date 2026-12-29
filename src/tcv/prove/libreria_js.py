@@ -19,6 +19,7 @@ from tcv.prove import schemi_js
 from tcv.prove.dominio import (
     GIUNTO,
     IGNOTO,
+    RICHIESTA,
     Dato,
     Elenco,
     Oggetto,
@@ -54,7 +55,6 @@ from tcv.prove.libreria import (
 if TYPE_CHECKING:
     from tcv.prove.javascript import CamminoJs
 
-RICHIESTA = "richiesta"
 MAIUSCOLE_E_SPAZI = ("toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd", "toString", "toLocaleLowerCase")
 TESTO, VERO_O_FALSO = "String", "Boolean"
 STESSA_RADICE: set[str] = set()
@@ -288,6 +288,9 @@ def _numeri(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: Sta
         return _sul_solo(c, e, "numero", M_("{funzione}() lascia passare solo numeri", funzione=nome))
     if nome in DEL_CODICE:
         return provato("scritto")
+    if re.fullmatch(r"fs\.(?:promises\.)?readdir(?:Sync)?", nome) and len(args) == 1:
+        m = c.perche(e, M_("e' uno dei nomi dei file che ci sono nella cartella"))
+        return frozenset({Elenco(dato(next(iter(c.nuovo()))[0].chi, Prova("nome", (m,)), testo=True))})
     if nome in DEL_PROGRAMMA or (nome in _LEGGE_FILE_URL and args and c.affidabile(args[0])):
         return provato("programma")
     return None
@@ -324,6 +327,8 @@ def _escape(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: Sta
             return args[0]
         m = c.perche(e, M_("{funzione} codifica i caratteri speciali degli indirizzi, barre comprese", funzione=nome))
         return dato(next(iter(c.nuovo()))[0].chi, Prova("percento-js", (m,)), Prova("nome", (m,)), testo=True)
+    if nome == "pg-format" and len(args) > 1:
+        return _pg_format(c, e, args)
     come = ESCAPE.get(nome)
     if come is None:
         return None
@@ -337,6 +342,23 @@ def _escape(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: Sta
     d = next(iter(c.nuovo()))[0]
     prova = Prova("caratteri", (m,), "-") if come == "slug" else Prova("nome" if come == "estensione" else come, (m,))
     return frozenset({(replace(d, prove=(prova,), testo=True),)})
+
+
+def _pg_format(c: CamminoJs, e: ast.Call, args: list[Valore]) -> Valore:
+    """`format("... ORDER BY %I", colonna)`: %I e %L proteggono, %s no."""
+    modello = testi(args[0])
+    if modello is None or len(modello) != 1 or re.search(r"%\d", modello[0]):
+        return c.nuovo()
+    pezzi, usati = [], 1
+    for x in re.split(r"(%[ILs%])", modello[0]):
+        if not re.fullmatch(r"%[ILs]", x):
+            pezzi.append(scritto("%" if x == "%%" else x))
+            continue
+        v = args[usati] if usati < len(args) else c.nuovo()
+        usati += 1
+        pezzi.append(_con_testo(v) if x == "%s" or all(_inerte(a) for a in v) else
+                     dato(next(iter(c.nuovo()))[0].chi, Prova("sql", (c.perche(e, _DICE["sql"]("pg-format")),)), testo=True))
+    return concatena(*pezzi)
 
 
 # --- percorsi
@@ -763,6 +785,10 @@ def protocolli_del_modello(modello: str) -> list[str]:
     if m is None or "|" in modello:
         return []
     return ["https:"] if m.group(1).strip("(?:)") == "https" else ["http:", "https:"]
+
+
+def tutti_in(*_) -> None:
+    """In JavaScript due insiemi non si confrontano con <= o con -."""
 
 
 def comincia_con(c: CamminoJs, e: ast.Call, f: ast.Attribute, stato: Stato) -> None:

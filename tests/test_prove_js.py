@@ -9,9 +9,9 @@ lettore e' installato, un collaudo controlla che siano ancora quelli. Per rifarl
 
 import hashlib
 import json
+import lzma
 import sys
 import textwrap
-import zlib
 from base64 import b85decode, b85encode
 from pathlib import Path
 
@@ -57,7 +57,7 @@ def leggi(testi: dict[str, str], cartella: Path) -> dict[str, list]:
 
 @pytest.fixture(scope="module")
 def alberi():
-    return {k: json.loads(zlib.decompress(b85decode(v))) for k, v in json.loads(ALBERI.read_text(encoding="utf-8")).items()}
+    return json.loads(lzma.decompress(b85decode("".join(json.loads(ALBERI.read_text(encoding="utf-8"))))))
 
 
 def motivo(alberi, tipo: str, caso):
@@ -95,6 +95,7 @@ if __name__ == "__main__":
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         nuovi = leggi(tutti(), Path(d))
-    ALBERI.write_text(json.dumps({k: b85encode(zlib.compress(json.dumps(a, separators=(",", ":")).encode(), 9)).decode()
-                                  for k, a in sorted(nuovi.items())}, indent=0) + "\n", encoding="utf-8", newline="\n")
+    # tutti insieme: si somigliano, e cosi' il file resta piccolo
+    testo = b85encode(lzma.compress(json.dumps(dict(sorted(nuovi.items())), separators=(",", ":")).encode(), preset=9)).decode()
+    ALBERI.write_text(json.dumps(textwrap.wrap(testo, 160), indent=0) + "\n", encoding="utf-8", newline="\n")
     print(len(nuovi), "alberi,", ALBERI.stat().st_size, "byte")

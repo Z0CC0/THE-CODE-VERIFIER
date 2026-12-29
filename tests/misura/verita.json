@@ -1,0 +1,617 @@
+{
+ "primi/sql_diretta.py": {
+  "pericolo": true,
+  "tipo": "sql"
+ },
+ "primi/sql_parametri.py": {
+  "pericolo": false,
+  "tipo": "sql"
+ },
+ "primi/sql_tre_funzioni.py": {
+  "pericolo": true,
+  "tipo": "sql"
+ },
+ "primi/sql_intero.py": {
+  "pericolo": false,
+  "tipo": "sql"
+ },
+ "primi/sql_ordine.py": {
+  "pericolo": true,
+  "tipo": "sql"
+ },
+ "primi/sql_ordine_elenco.py": {
+  "pericolo": false,
+  "tipo": "sql"
+ },
+ "primi/comando_shell.py": {
+  "pericolo": true,
+  "tipo": "comandi"
+ },
+ "primi/comando_lista.py": {
+  "pericolo": false,
+  "tipo": "comandi"
+ },
+ "primi/comando_dizionario.py": {
+  "pericolo": true,
+  "tipo": "comandi"
+ },
+ "primi/comando_callback.py": {
+  "pericolo": true,
+  "tipo": "comandi"
+ },
+ "primi/comando_classe.py": {
+  "pericolo": true,
+  "tipo": "comandi"
+ },
+ "primi/percorso.py": {
+  "pericolo": true,
+  "tipo": "percorsi"
+ },
+ "primi/percorso_controllato.py": {
+  "pericolo": false,
+  "tipo": "percorsi"
+ },
+ "primi/percorso_replace.py": {
+  "pericolo": true,
+  "tipo": "percorsi"
+ },
+ "primi/ssrf.py": {
+  "pericolo": true,
+  "tipo": "indirizzi"
+ },
+ "primi/ssrf_elenco.py": {
+  "pericolo": false,
+  "tipo": "indirizzi"
+ },
+ "primi/pickle_cookie.py": {
+  "pericolo": true,
+  "tipo": "codice"
+ },
+ "primi/yaml_sicuro.py": {
+  "pericolo": false,
+  "tipo": "codice"
+ },
+ "primi/xss.py": {
+  "pericolo": true,
+  "tipo": "pagine"
+ },
+ "primi/xss_escape.py": {
+  "pericolo": false,
+  "tipo": "pagine"
+ },
+ "primi/tar_estratto.py": {
+  "pericolo": true,
+  "tipo": "percorsi"
+ },
+ "primi/idor.py": {
+  "pericolo": true,
+  "tipo": "accessi"
+ },
+ "primi/password_md5.py": {
+  "pericolo": true,
+  "tipo": "cifratura"
+ },
+ "primi/md5_etag.py": {
+  "pericolo": false,
+  "tipo": "cifratura"
+ },
+ "primi/sql.js": {
+  "pericolo": true,
+  "tipo": "sql"
+ },
+ "primi/sql_parametri.js": {
+  "pericolo": false,
+  "tipo": "sql"
+ },
+ "primi/sql_servizio.js": {
+  "pericolo": true,
+  "tipo": "sql"
+ },
+ "primi/exec.js": {
+  "pericolo": true,
+  "tipo": "comandi"
+ },
+ "primi/execfile.js": {
+  "pericolo": false,
+  "tipo": "comandi"
+ },
+ "primi/exec_middleware.js": {
+  "pericolo": true,
+  "tipo": "comandi"
+ },
+ "primi/exec_promise.js": {
+  "pericolo": true,
+  "tipo": "comandi"
+ },
+ "primi/file.js": {
+  "pericolo": true,
+  "tipo": "percorsi"
+ },
+ "primi/file_controllato.js": {
+  "pericolo": false,
+  "tipo": "percorsi"
+ },
+ "primi/file_basename.js": {
+  "pericolo": false,
+  "tipo": "percorsi"
+ },
+ "primi/xss.js": {
+  "pericolo": true,
+  "tipo": "pagine"
+ },
+ "primi/xss_json.js": {
+  "pericolo": false,
+  "tipo": "pagine"
+ },
+ "primi/ssrf.js": {
+  "pericolo": true,
+  "tipo": "indirizzi"
+ },
+ "primi/eval_tabella.js": {
+  "pericolo": false,
+  "tipo": "codice"
+ },
+ "primi/nosql.js": {
+  "pericolo": true,
+  "tipo": "sql"
+ },
+ "primi/unione_profonda.js": {
+  "pericolo": true,
+  "tipo": "oggetti"
+ },
+ "aggiunti/sql_decoratore.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "un decoratore rifiuta le colonne fuori elenco"
+ },
+ "aggiunti/sql_decoratore_annota.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "il decoratore scrive solo nel registro, non rifiuta"
+ },
+ "aggiunti/sql_schema.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "lo schema accetta solo due colonne"
+ },
+ "aggiunti/sql_schema_libero.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "lo schema controlla solo la lunghezza"
+ },
+ "aggiunti/sql_segnaposti.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "si mettono nella query solo i punti interrogativi"
+ },
+ "aggiunti/sql_lista_unita.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "i valori della richiesta uniti con le virgole"
+ },
+ "aggiunti/sql_mappa.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "la colonna si prende da un dizionario fisso"
+ },
+ "aggiunti/sql_regex_corta.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "re.match senza la fine: dopo le lettere passa tutto"
+ },
+ "aggiunti/sql_regex_intera.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "re.fullmatch: solo lettere e trattino basso"
+ },
+ "aggiunti/sql_un_ramo.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "il controllo c'e' solo in uno dei due rami"
+ },
+ "aggiunti/sql_pagina.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "limite e salto sono numeri"
+ },
+ "aggiunti/sql_django.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "raw() con il testo della richiesta dentro"
+ },
+ "aggiunti/sql_django_parametri.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "raw() con i parametri a parte"
+ },
+ "aggiunti/sql_tre_file_py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "rotta, controllo e query in tre file"
+ },
+ "aggiunti/sql_tre_file_senza_py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "come sopra, ma il controllo restituisce il valore comunque"
+ },
+ "aggiunti/comando_quote.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "shlex.quote su ogni pezzo che viene da fuori"
+ },
+ "aggiunti/comando_quote_virgolette.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "shlex.quote dentro altre virgolette non protegge"
+ },
+ "aggiunti/comando_azioni.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "il comando si sceglie da un elenco scritto nel codice"
+ },
+ "aggiunti/comando_porta.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "la porta e' un numero, il computer no"
+ },
+ "aggiunti/comando_lista.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "lista di argomenti, nessuna shell, nome controllato"
+ },
+ "aggiunti/comando_ultimo_pezzo.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "basename protegge un percorso, non un comando"
+ },
+ "aggiunti/percorso_caricato.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "secure_filename sul nome del file caricato"
+ },
+ "aggiunti/percorso_prefisso.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "startswith senza la barra: /srv/dati-privati passa"
+ },
+ "aggiunti/percorso_cartella_fissa.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "send_from_directory non esce dalla cartella"
+ },
+ "aggiunti/percorso_dopo.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "il controllo arriva dopo la lettura"
+ },
+ "aggiunti/percorso_relative_to.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "relative_to solleva un errore fuori dalla cartella"
+ },
+ "aggiunti/percorso_normpath.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "normpath riordina il percorso ma non controlla niente"
+ },
+ "aggiunti/percorso_numero.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "il nome del file e' un numero della rotta"
+ },
+ "aggiunti/percorso_uuid.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "uuid.UUID rifiuta tutto cio' che non e' un codice"
+ },
+ "aggiunti/percorso_estensione.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "si controlla solo come finisce il nome"
+ },
+ "aggiunti/ssrf_siti.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "il sito dell'indirizzo e' in un elenco"
+ },
+ "aggiunti/ssrf_finale.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "endswith senza il punto: finto-example.com passa"
+ },
+ "aggiunti/ssrf_servizio.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "sito scritto nel codice, cambia solo un numero"
+ },
+ "aggiunti/ssrf_contiene.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "basta che il testo contenga il nome del sito"
+ },
+ "aggiunti/xss_markupsafe.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "escape di markupsafe prima di comporre la pagina"
+ },
+ "aggiunti/xss_modello_composto.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "il testo della richiesta diventa parte del modello"
+ },
+ "aggiunti/xss_modello_variabile.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "modello fisso, il dato passa come variabile"
+ },
+ "aggiunti/xss_collegamento.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "escape in un href: javascript: passa lo stesso"
+ },
+ "aggiunti/xss_django_mark_safe.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "mark_safe su un testo della richiesta"
+ },
+ "aggiunti/xss_django_format_html.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "format_html protegge ogni pezzo"
+ },
+ "aggiunti/redirect_libero.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "si va dove dice la richiesta"
+ },
+ "aggiunti/redirect_pagine.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "solo pagine di un elenco"
+ },
+ "aggiunti/codice_letterale.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "literal_eval legge solo numeri, testi e liste"
+ },
+ "aggiunti/codice_senza_builtins.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "eval senza le funzioni base si aggira"
+ },
+ "aggiunti/codice_yaml.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "il Loader completo di yaml crea oggetti qualunque"
+ },
+ "aggiunti/codice_firmato.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "pickle solo se la firma e' giusta"
+ },
+ "aggiunti/cifre_codice_casuale.py": {
+  "pericolo": true,
+  "tipo": "cifratura",
+  "cosa": "random per il codice che cambia la password"
+ },
+ "aggiunti/cifre_colore.py": {
+  "pericolo": false,
+  "tipo": "cifratura",
+  "cosa": "random per un colore: non protegge niente"
+ },
+ "aggiunti/cifre_segreto.py": {
+  "pericolo": false,
+  "tipo": "cifratura",
+  "cosa": "secrets per il codice che cambia la password"
+ },
+ "aggiunti/accessi_jwt.py": {
+  "pericolo": true,
+  "tipo": "accessi",
+  "cosa": "il token si legge senza controllare la firma"
+ },
+ "aggiunti/accessi_jwt_firmato.py": {
+  "pericolo": false,
+  "tipo": "accessi",
+  "cosa": "il token si legge con la chiave e l'algoritmo"
+ },
+ "aggiunti/accessi_tls.py": {
+  "pericolo": true,
+  "tipo": "accessi",
+  "cosa": "il certificato del servizio non si controlla"
+ },
+ "aggiunti/sql_filtro.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "un middleware fatto apposta rifiuta le colonne fuori elenco"
+ },
+ "aggiunti/sql_filtro_annota.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "il middleware avvisa e va avanti lo stesso"
+ },
+ "aggiunti/sql_schema.ts": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "lo schema accetta solo due colonne"
+ },
+ "aggiunti/sql_schema_libero.ts": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "lo schema dice solo che e' un testo"
+ },
+ "aggiunti/sql_numero.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "parseInt: nella query entra un numero"
+ },
+ "aggiunti/sql_knex.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "knex.raw con il testo della richiesta dentro"
+ },
+ "aggiunti/sql_knex_parametri.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "knex.raw con i parametri a parte"
+ },
+ "aggiunti/sql_sequelize.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "replace di un apice solo non basta"
+ },
+ "aggiunti/sql_servizio_js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "la classe controlla la colonna prima della query"
+ },
+ "aggiunti/sql_servizio_senza_js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "la stessa classe senza il controllo"
+ },
+ "aggiunti/comando_shell.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "spawn con shell: true"
+ },
+ "aggiunti/comando_regex.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "solo lettere, cifre, punto e trattino"
+ },
+ "aggiunti/comando_regex_corta.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "senza ^ e $ basta una lettera buona"
+ },
+ "aggiunti/comando_argomenti.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "execFile con gli argomenti in lista"
+ },
+ "aggiunti/percorso_relativo.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "path.relative dice se si esce dalla cartella"
+ },
+ "aggiunti/percorso_prefisso.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "startsWith senza la barra finale"
+ },
+ "aggiunti/percorso_radice.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "sendFile con root non esce dalla cartella"
+ },
+ "aggiunti/percorso_punti.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "si toglie ../ una volta sola"
+ },
+ "aggiunti/percorso_aiuto_js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "la funzione che controlla sta in un altro file"
+ },
+ "aggiunti/ssrf_siti.js": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "il sito dell'indirizzo e' in un elenco"
+ },
+ "aggiunti/ssrf_contiene.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "basta che il testo contenga il nome del sito"
+ },
+ "aggiunti/ssrf_computer.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "la richiesta sceglie il computer da contattare"
+ },
+ "aggiunti/ssrf_codificato.js": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "sito fisso, il resto passa da encodeURIComponent"
+ },
+ "aggiunti/xss_protetto.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "una funzione del progetto protegge tutti i caratteri"
+ },
+ "aggiunti/xss_primo_solo.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "replace con un testo cambia solo il primo"
+ },
+ "aggiunti/xss_pagina.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "il testo dell'indirizzo finisce in innerHTML"
+ },
+ "aggiunti/xss_pagina_testo.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "textContent non interpreta le etichette"
+ },
+ "aggiunti/xss_pagina_pulita.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "DOMPurify prima di innerHTML"
+ },
+ "aggiunti/redirect_libero.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "si va dove dice la richiesta"
+ },
+ "aggiunti/redirect_barra.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "//sito.example comincia con la barra"
+ },
+ "aggiunti/redirect_pagine.js": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "solo pagine di un elenco"
+ },
+ "aggiunti/codice_funzione.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "new Function con il testo della richiesta"
+ },
+ "aggiunti/codice_json.js": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "JSON.parse non esegue niente"
+ },
+ "aggiunti/oggetti_prototipo.js": {
+  "pericolo": true,
+  "tipo": "oggetti",
+  "cosa": "due chiavi della richiesta: __proto__ passa"
+ },
+ "aggiunti/oggetti_mappa.js": {
+  "pericolo": false,
+  "tipo": "oggetti",
+  "cosa": "una Map non ha un prototipo da cambiare"
+ },
+ "aggiunti/cifre_casuale.js": {
+  "pericolo": true,
+  "tipo": "cifratura",
+  "cosa": "Math.random per il codice di accesso"
+ },
+ "aggiunti/cifre_sicure.js": {
+  "pericolo": false,
+  "tipo": "cifratura",
+  "cosa": "randomBytes per il codice di accesso"
+ },
+ "aggiunti/accessi_token.js": {
+  "pericolo": true,
+  "tipo": "accessi",
+  "cosa": "jwt.decode legge il token senza controllare la firma"
+ },
+ "aggiunti/accessi_token_firmato.js": {
+  "pericolo": false,
+  "tipo": "accessi",
+  "cosa": "jwt.verify con chiave e algoritmo"
+ }
+}

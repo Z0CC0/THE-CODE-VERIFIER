@@ -176,7 +176,7 @@ def test_known_false_positive_patterns(tmp_path):
     assert url_locale.status is Status.SUPPRESSED and "locale" in url_locale.notes[-1]
     assert url_fisso.status is Status.SUPPRESSED and "file://" in url_fisso.notes[-1]
     assert url_libero.status is Status.ACTIVE and url_libero.severity is Severity.MEDIUM
-    assert sql_segni.severity is Severity.LOW and "parametri" in sql_segni.notes[-1]
+    assert sql_segni.severity is Severity.INFO and "parametri" in sql_segni.notes[0] and "scritto tutto" in sql_segni.notes[1]
     assert sql_colonne.severity is Severity.MEDIUM and not sql_colonne.notes
     assert muto_spiegato.severity is Severity.INFO and muto.severity is Severity.MEDIUM
     assert sub.severity is Severity.INFO and "lista" in sub.notes[-1]

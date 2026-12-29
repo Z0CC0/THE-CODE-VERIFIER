@@ -130,6 +130,9 @@ class Finding:
     trace_en: list | None = field(default=None, repr=False)   # i testi dei passi della trace in inglese, uno per passo
     notes_en: dict | None = field(default=None, repr=False)   # nota (scansione in italiano) -> la stessa in inglese
     notes_it: dict | None = field(default=None, repr=False)   # nota (scansione in inglese) -> la stessa in italiano
+    # Il pezzo di codice indicato dallo strumento: riga e colonna d'inizio, riga e colonna di fine (da 1). Serve al
+    # triage (tcv.prove) e non si scrive nei report.
+    regione: tuple[int, int, int, int] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         # I Testo (M_) diventano stringhe semplici: la resa inglese va nei campi *_en.
@@ -212,6 +215,7 @@ class Finding:
         for k in ("message_en", "trace_en", "notes_en", "notes_it"):
             if not d[k]:
                 del d[k]
+        del d["regione"]
         return d
 
     @classmethod
@@ -224,6 +228,7 @@ class Finding:
         data["status"] = Status(d.get("status", Status.ACTIVE.value))
         orig = d.get("original_severity")
         data["original_severity"] = Severity.parse(orig) if orig else None
+        data["regione"] = tuple(d["regione"]) if d.get("regione") else None
         return cls(**data)
 
 

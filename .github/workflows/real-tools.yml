@@ -9,7 +9,7 @@ on:
   push:
     branches: [main, "ci/**"]
     paths: ["src/tcv/tools/**", "src/tcv/setup.py", "src/tcv/runner.py", "src/tcv/download.py", "src/tcv/luoghi.py",
-            "src/tcv/rules/**", "tests/test_real_tools.py", "tests/conftest.py", ".github/workflows/real-tools.yml"]
+            "src/tcv/rules/**", "src/tcv/prove/**", "src/tcv/filters.py", "tests/misura/**", "tests/test_real_tools.py", "tests/conftest.py", ".github/workflows/real-tools.yml"]
   schedule:
     - cron: "37 4 * * 2"
   workflow_dispatch:
@@ -75,11 +75,17 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest -q -rsf --tb=short tests/test_real_tools.py 2>&1 | tee result.txt
+      - name: Pericoli trovati e falsi allarmi (con Opengrep, bandit e flow-js)
+        if: always()   # anche se uno scanner qui sopra ha cambiato qualcosa: sono due domande diverse
+        shell: bash
+        run: |
+          set -o pipefail
+          python tests/misura/misura.py --con opengrep --confronta 2>&1 | tee misura.txt
       - name: Summary
         if: always()
         shell: bash
         run: |
-          { echo '```'; tcv tools | grep -E ' (OK|MISSING|SKIPPED) ' || true; tail -c 60000 result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; tcv tools | grep -E ' (OK|MISSING|SKIPPED) ' || true; tail -c 60000 result.txt; cat misura.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   scaricati:
     # The tools that THE CODE VERIFIER downloads by itself (tcv setup -> tcv.download), on a clean machine.

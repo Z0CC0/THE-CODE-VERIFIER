@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import re
 import string
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -341,6 +342,9 @@ class Analysis:
         if name in self.modules:
             return name
         found = self._suffix.get(name, [])
+        if name.split(".")[0] in sys.stdlib_module_names:   # pkg/utils/subprocess.py is not `import subprocess`
+            found = [m for m in found if m.rpartition(".")[0] == near.name.rpartition(".")[0]
+                     and m.rpartition(".")[0] not in self.modules]
         if len(found) < 2:
             return found[0] if found else None
         folder = near.name if near.package else near.name.rpartition(".")[0]
@@ -961,6 +965,9 @@ class Walker:
         return (both, either) if conj else (either, both)
 
     def _guards_compare(self, test: ast.Compare, mixed: bool):
+        radice = self._guards_stessa_radice(test)
+        if radice is not None:
+            return radice
         name = _checked(test.left)
         if not name:
             return None
@@ -976,6 +983,32 @@ class Walker:
             found = {name: _safe_with(one) if mixed and isinstance(one, str) and len(one) == 1 else ALL}
             return (found, {}) if isinstance(op, ast.Eq) else ({}, found)
         return None
+
+    def _guards_stessa_radice(self, test: ast.Compare):
+        """`os.path.commonpath([base, p]) == base`: p sta dentro base, se prima e' stato risolto (con un ".." dentro
+        il confronto passerebbe lo stesso)."""
+        op, chiamata, base = test.ops[0], test.left, test.comparators[0]
+        if isinstance(base, ast.Call) and not isinstance(chiamata, ast.Call):
+            chiamata, base = base, chiamata
+        if not (isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(chiamata, ast.Call) and len(chiamata.args) == 1
+                and self.resolve(chiamata.func, {}) == "os.path.commonpath"
+                and isinstance(chiamata.args[0], (ast.List, ast.Tuple))):
+            return None
+        altri = [x for x in chiamata.args[0].elts if ast.unparse(x) != ast.unparse(base)]
+        if len(altri) != 1 or len(chiamata.args[0].elts) < 2:
+            return None
+        nomi = [n.id for n in ast.walk(altri[0]) if isinstance(n, ast.Name) and self._risolto(altri[0], n.id)]
+        found = {n: frozenset({"path"}) for n in nomi}
+        return (found, {}) if isinstance(op, ast.Eq) else ({}, found)
+
+    def _risolto(self, e: ast.expr, nome: str) -> bool:
+        """Il percorso e' senza "..": risolto li' (`realpath(p)`) o in ogni assegnazione di quella variabile."""
+        if isinstance(e, ast.Call):
+            return _risolve(e)
+        corpo = self.fn.node if self.fn else self.mod.tree
+        valori = [s.value for s in ast.walk(corpo) if isinstance(s, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+                  and any(isinstance(t, ast.Name) and t.id == nome for t in getattr(s, "targets", None) or [s.target])]
+        return isinstance(e, ast.Name) and bool(valori) and all(isinstance(v, ast.Call) and _risolve(v) for v in valori)
 
     def _guards_call(self, test: ast.Call, func: ast.Attribute):
         attr = func.attr
@@ -1583,6 +1616,13 @@ def _sql_object(e: ast.Call) -> bool:
     return bool(SQL_NAMES.search((_dotted(getattr(e.func, "value", None)) or "").split(".")[-1]))
 
 
+def _risolve(e: ast.Call) -> bool:
+    """realpath(p), abspath(p), normpath(p), p.resolve(), str(p.resolve())."""
+    while isinstance(e.func, ast.Name) and e.func.id == "str" and e.args and isinstance(e.args[0], ast.Call):
+        e = e.args[0]
+    return (_dotted(e.func) or "").split(".")[-1] in ("realpath", "abspath", "normpath", "resolve")
+
+
 def _is_constant(e: ast.expr) -> bool:
     """A literal, a tuple of literals or an UPPER_CASE name."""
     return isinstance(e, ast.Constant) or _constant_list(e) or (_dotted(e) or "x").split(".")[-1].isupper()
@@ -1863,8 +1903,8 @@ def _importati(rel: str, testo: str) -> set[str]:
     for m in _FROM.finditer(testo):
         punti, base = len(m.group(1)), m.group(2)
         if punti:
-            parti = nome.split(".")
-            parti = parti[:len(parti) - punti + (1 if package else 0)]
+            parti = [] if nome == "__init__" else nome.split(".")   # l'__init__.py nella radice non ha nome
+            parti = parti[:max(0, len(parti) - punti + (1 if package else 0))]
             base = ".".join([*parti, *([base] if base else [])])
         elenco = re.sub(r"#[^\n]*", "", m.group(3)).strip("() \t\\")
         nomi = [n.split()[0] for n in elenco.split(",") if n.split()]

@@ -1,5 +1,8 @@
 # Configurazione di THE CODE VERIFIER per il suo stesso repository.
 
+[scan]
+exclude = ["tests/misura/casi/"]   # codice fatto apposta per misurare TCV: pericoli veri e casi sicuri
+
 [[suppress]]
 rule = "CKV_GHA_7"
 path = ".github/workflows/real-tools.yml"
@@ -14,3 +17,8 @@ reason = "l'immagine e' uno strumento da terminale che parte e finisce, non un s
 rule = "CKV_DOCKER_3"
 path = "Dockerfile"
 reason = "l'immagine scrive il report nella cartella montata (/progetto): con un utente fisso fallirebbe sui permessi; chi vuole un utente non root usa docker run --user"
+
+[[suppress]]
+rule = "unused-method"
+path = "src/tcv/prove/traduci_js.py"
+reason = "i metodi _s_* e _x_* si chiamano dal nome del pezzo di codice da tradurre (getattr in Traduttore): sono tutti usati"

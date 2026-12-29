@@ -961,6 +961,9 @@ class Walker:
         return (both, either) if conj else (either, both)
 
     def _guards_compare(self, test: ast.Compare, mixed: bool):
+        radice = self._guards_stessa_radice(test)
+        if radice is not None:
+            return radice
         name = _checked(test.left)
         if not name:
             return None
@@ -976,6 +979,32 @@ class Walker:
             found = {name: _safe_with(one) if mixed and isinstance(one, str) and len(one) == 1 else ALL}
             return (found, {}) if isinstance(op, ast.Eq) else ({}, found)
         return None
+
+    def _guards_stessa_radice(self, test: ast.Compare):
+        """`os.path.commonpath([base, p]) == base`: p sta dentro base, se prima e' stato risolto (con un ".." dentro
+        il confronto passerebbe lo stesso)."""
+        op, chiamata, base = test.ops[0], test.left, test.comparators[0]
+        if isinstance(base, ast.Call) and not isinstance(chiamata, ast.Call):
+            chiamata, base = base, chiamata
+        if not (isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(chiamata, ast.Call) and len(chiamata.args) == 1
+                and self.resolve(chiamata.func, {}) == "os.path.commonpath"
+                and isinstance(chiamata.args[0], (ast.List, ast.Tuple))):
+            return None
+        altri = [x for x in chiamata.args[0].elts if ast.unparse(x) != ast.unparse(base)]
+        if len(altri) != 1 or len(chiamata.args[0].elts) < 2:
+            return None
+        nomi = [n.id for n in ast.walk(altri[0]) if isinstance(n, ast.Name) and self._risolto(altri[0], n.id)]
+        found = {n: frozenset({"path"}) for n in nomi}
+        return (found, {}) if isinstance(op, ast.Eq) else ({}, found)
+
+    def _risolto(self, e: ast.expr, nome: str) -> bool:
+        """Il percorso e' senza "..": risolto li' (`realpath(p)`) o in ogni assegnazione di quella variabile."""
+        if isinstance(e, ast.Call):
+            return _risolve(e)
+        corpo = self.fn.node if self.fn else self.mod.tree
+        valori = [s.value for s in ast.walk(corpo) if isinstance(s, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+                  and any(isinstance(t, ast.Name) and t.id == nome for t in getattr(s, "targets", None) or [s.target])]
+        return isinstance(e, ast.Name) and bool(valori) and all(isinstance(v, ast.Call) and _risolve(v) for v in valori)
 
     def _guards_call(self, test: ast.Call, func: ast.Attribute):
         attr = func.attr
@@ -1581,6 +1610,13 @@ def _shell_call(e: ast.Call) -> bool:
 
 def _sql_object(e: ast.Call) -> bool:
     return bool(SQL_NAMES.search((_dotted(getattr(e.func, "value", None)) or "").split(".")[-1]))
+
+
+def _risolve(e: ast.Call) -> bool:
+    """realpath(p), abspath(p), normpath(p), p.resolve(), str(p.resolve())."""
+    while isinstance(e.func, ast.Name) and e.func.id == "str" and e.args and isinstance(e.args[0], ast.Call):
+        e = e.args[0]
+    return (_dotted(e.func) or "").split(".")[-1] in ("realpath", "abspath", "normpath", "resolve")
 
 
 def _is_constant(e: ast.expr) -> bool:

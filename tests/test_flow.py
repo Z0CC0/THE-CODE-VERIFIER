@@ -227,3 +227,34 @@ def test_cleaning_depends_on_the_operation():
     # a dash is harmless in a file name, but "--" starts a comment in SQL
     code = WEB + "n = re.sub(r'[^\\w-]', '', x)\nopen(n)\nos.system('ls ' + n)\ncur.execute('select a from t where b=' + n)\n"
     assert [k for k, *_ in run(a=code)] == ["sql"]
+
+
+COMMONPATH = """
+import os
+from flask import Flask, abort, request
+app = Flask(__name__)
+BASE = '/srv/dati'
+
+@app.get('/f')
+def f():
+    p = {calcolo}
+    if {controllo}:
+        abort(403)
+    return open(p).read()
+"""
+
+
+@pytest.mark.parametrize("calcolo,controllo,trovati", [
+    ("os.path.realpath(os.path.join(BASE, request.args['n']))", "os.path.commonpath([BASE, p]) != BASE", 0),
+    ("os.path.abspath(os.path.join(BASE, request.args['n']))", "BASE != os.path.commonpath((p, BASE))", 0),
+    ("os.path.join(BASE, request.args['n'])", "os.path.commonpath([BASE, os.path.realpath(p)]) != BASE", 0),
+    # con un ".." ancora dentro il confronto passa: non basta
+    ("os.path.join(BASE, request.args['n'])", "os.path.commonpath([BASE, p]) != BASE", 1),
+    # il ramo sbagliato, un confronto lettera per lettera, un'altra cartella
+    ("os.path.realpath(os.path.join(BASE, request.args['n']))", "os.path.commonpath([BASE, p]) == BASE", 1),
+    ("os.path.realpath(os.path.join(BASE, request.args['n']))", "os.path.commonprefix([BASE, p]) != BASE", 1),
+    ("os.path.realpath(os.path.join(BASE, request.args['n']))", "os.path.commonpath([BASE, p]) != '/'", 1),
+])
+def test_commonpath_checks_a_path_only_when_resolved(calcolo, controllo, trovati):
+    codice = COMMONPATH.replace("{calcolo}", calcolo).replace("{controllo}", controllo)
+    assert len(run(app=codice)) == trovati

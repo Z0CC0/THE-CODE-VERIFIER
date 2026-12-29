@@ -142,6 +142,10 @@ jobs:
         continue-on-error: true
       - name: Gli strumenti che il progetto di TCV non chiede
         run: tcv setup --yes --only actionlint,lychee,squawk,trufflehog,psscriptanalyzer,tsc,jscpd,pyright,flow-js
+      - name: Gli altri strumenti provati qui (codice C, C++ e Go, pacchetti Python)
+        run: tcv setup --yes --only cppcheck,golangci-lint,pip-audit
+        # come sopra: se non si installa lo dice la prova, con TCV_REAL_TOOLS
+        continue-on-error: true
       - name: Tool discovery in a new shell
         shell: pwsh
         run: |

@@ -60,10 +60,7 @@ _INNOCUI = re.compile(
 
 def platform_constraints(manifest_text: str) -> set[str]:
     """Platforms named in [target.'cfg(...)'] sections of Cargo.toml."""
-    out = set()
-    for m in _TARGET_CFG_RE.finditer(manifest_text):
-        out.add(m.group(2) or m.group(1))
-    return out
+    return {m.group(2) or m.group(1) for m in _TARGET_CFG_RE.finditer(manifest_text)}
 
 
 def top_level_manifests(manifests: list[str], read) -> list[str]:

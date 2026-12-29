@@ -36,7 +36,8 @@ timeout piu' lungo (fino a 600000 ms). Per ricontrollare solo cio' che hai cambi
 `tcv scan <progetto> --changed` (le modifiche non ancora committate) o `tcv scan <progetto> --files a.py,b.py`,
 molto piu' veloci.
 
-Riferisci in poche righe: i due punteggi, quanti nuovi e risolti rispetto alla volta prima, i 3-5 problemi da
+Riferisci in poche righe: i due punteggi (quello di sicurezza con la sua parola, se c'e': «parziale» = vale solo per
+una parte del codice, «non valutabile» = nessuno l'ha guardato, non e' «a posto»; e il motivo), quanti nuovi e risolti rispetto alla volta prima, i 3-5 problemi da
 guardare per primi (file:riga e cosa), gli strumenti utili che mancano, e il percorso di `tcv-report/report.html`.
 Se mancano strumenti utili, chiedi se installarli (`tcv setup --dry-run` mostra cosa farebbe; poi
 `tcv setup --yes --only <nomi>`): scarica programmi, quindi solo con il si' dell'utente.

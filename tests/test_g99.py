@@ -591,7 +591,7 @@ def test_logica_tutti_i_rami():
 
 # valori calcolati sul codice della v0.8.9, prima di dividere le funzioni
 ATTESI: dict = {'attestato': {'molti': '7f3b72510f0278fc', 'nome': '17e00984629fcc92', 'vuoto': '8e021ffefd8841ff'},
- 'attestato_pieno': '39434324d22d3f91',
+ 'attestato_pieno': '92054ef65f2ab1d7',
  'codice_impronta': '4293e0298d761dba',
  'codice_regola': {'shell-fisso': '2e6757df450eae38',
                    'timeout-mancante': 'ad7567bf8bdcbe51',

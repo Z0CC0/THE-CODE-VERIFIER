@@ -28,7 +28,7 @@ from tcv import __version__, luoghi
 from tcv.context import ANALYZED_LANGUAGES
 from tcv.models import SEMPLIFICA
 from tcv.runner import SEGRETI_GITHUB, first_line, run, which
-from tcv.voto import FULL, NONE, PARTIAL, non_valutabile, numero, parziale, spiega, stato, valore
+from tcv.voto import FULL, NONE, PARTIAL, non_valutabile, numero, parziale, per_colore, spiega, stato, valore
 
 SCHEMA = 1
 GITHUB = re.compile(r"^github:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$")
@@ -664,7 +664,7 @@ def _dettaglio(p: dict, r: dict, aperto: bool, grafico: str = "") -> str:
     cambio = r.get("cambio_sicurezza")
     freccia = "" if cambio in (None, 0) else (f" ({'+' if cambio > 0 else ''}{cambio})")
     novita = _novita(r)
-    testa = (f"<b>{escape(p['nome'])}</b> &middot; {tr('sicurezza')} <b style='color:{_colore(valore(r))}'>"
+    testa = (f"<b>{escape(p['nome'])}</b> &middot; {tr('sicurezza')} <b style='color:{_colore(per_colore(r))}'>"
              f"{numero(r)}</b>{freccia} &middot; {tr('difetti')} {r.get('difetti', '-')}"
              + (tr(" &middot; {novita} dall'ultima verifica", novita=', '.join(novita)) if novita else ""))
     primi = "".join(_primo_html(x) for x in r.get("primi") or [])

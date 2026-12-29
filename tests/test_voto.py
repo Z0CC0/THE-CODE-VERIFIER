@@ -289,3 +289,12 @@ def test_require_auto_sceglie_i_motori_del_progetto():
     assert requisiti_mancanti(runs, ["auto", "gitleaks"], s)[1] == "gitleaks: non lanciato"
     assert requisiti_mancanti(runs, ["auto", "flow"], Scores(90, 90, 0, 0, 0, "full", [])) == []
     assert requisiti_mancanti(runs, ["flow"], s) == []  # senza auto conta solo cio' che e' chiesto per nome
+
+
+def test_un_voto_parziale_non_e_mai_verde():
+    from tcv import cruscotto, voto
+    pieno, meta = {"security": 100, "security_state": "full"}, {"security": 100, "security_state": "partial"}
+    assert (voto.per_colore(pieno), voto.per_colore(meta)) == (100, voto.VERDE - 1)
+    assert voto.per_colore({"security": 20, "security_state": "partial"}) == 20
+    assert voto.per_colore({"security": None, "security_state": "none"}) is None
+    assert cruscotto._stato(pieno)[1] == "buono" and cruscotto._stato(meta)[1] == "da guardare"

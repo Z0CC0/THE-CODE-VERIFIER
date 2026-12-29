@@ -15,7 +15,7 @@ from tcv.pagine import ancora, trova
 from tcv.pagine import html as pagina_html
 from tcv.scoring import by_priority, priority
 from tcv.letture import righe as letture_righe
-from tcv.voto import avviso, in_cento
+from tcv.voto import avviso, in_cento, per_colore
 
 _SEV_COLOR = {
     "critical": "#7f1d1d", "high": "#b91c1c", "medium": "#b45309",
@@ -299,7 +299,7 @@ pre .hl{{background:#7c2d12;display:inline-block;width:100%}}
 <div class="muted">{escape(d['started'])} &middot; {escape(d['platform'])} &middot; v{escape(d['version'])}
  &middot; {d['project']['files']} {tr("file &middot; linguaggi:")} {escape(langs)} &middot; {tr("infrastruttura:")} {escape(infra)}</div>
 <div class="cards">
- <div class="card"><span class="muted">{tr("Sicurezza")}</span><b style="color:{_score_color(s.security)}">{in_cento(s)}</b></div>
+ <div class="card"><span class="muted">{tr("Sicurezza")}</span><b style="color:{_score_color(per_colore(s))}">{in_cento(s)}</b></div>
  <div class="card"><span class="muted">{tr("Probabili difetti")}</span><b style="color:{_score_color(s.quality)}">{s.quality}/100</b></div>
  <div class="card"><span class="muted">{tr("Risultati attivi")}</span><b>{d['summary']['active']}</b></div>
  <div class="card"><span class="muted">{tr("Soppressi con motivo")}</span><b>{d['summary']['suppressed']}</b></div>

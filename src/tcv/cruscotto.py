@@ -16,7 +16,7 @@ from pathlib import Path
 
 from tcv import __version__, progetti
 from tcv.lingua import N_, inglese, tr
-from tcv.voto import ROSSO, VERDE, non_valutabile, numero, valore
+from tcv.voto import ROSSO, VERDE, non_valutabile, numero, per_colore, valore
 
 # colori: prima e seconda serie della tavolozza validata (blu, arancio), grigio per i progetti non scelti
 BLU, BLU_SCURO = "#257de0", "#338ced"
@@ -27,7 +27,7 @@ W, H, SX, DX, SU, GIU = 760, 230, 34, 70, 10, 26
 
 def _stato(r: dict) -> tuple[str, str]:
     """Colore e parola del voto di sicurezza di un progetto o di una famiglia."""
-    v = valore(r)
+    v = per_colore(r)
     if v is None:
         return "", "" if non_valutabile(r) else tr("non verificato")  # «non valutabile» sta gia' al posto del numero
     if v >= VERDE:

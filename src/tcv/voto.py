@@ -248,6 +248,13 @@ def parziale(s) -> bool:
     return campi(s)[1] == PARTIAL
 
 
+def per_colore(s) -> int | float | None:
+    """Il numero da cui si sceglie il colore: un voto parziale non e' mai verde, qualunque numero abbia, perche' una
+    parte del codice non l'ha guardata nessuno."""
+    v, come, _ = campi(s)
+    return min(v, VERDE - 1) if v is not None and come == PARTIAL else v
+
+
 def _scritto(s, numero_: str, vuoto: str) -> str:
     v, come, _ = campi(s)
     if come == NONE:

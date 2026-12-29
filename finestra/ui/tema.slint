@@ -51,6 +51,11 @@ export global Tema {
         v < 0 ? #8e8e93 : v >= 80 ? #32d74b : v >= 50 ? #ffd60a : #ff453a
     }
 
+    /// Lo stesso per il voto di sicurezza: parziale non e' mai verde, una parte del codice non l'ha guardata nessuno.
+    pure public function punteggio-sicurezza(v: int, parziale: bool) -> color {
+        punteggio(parziale ? min(v, 79) : v)
+    }
+
     /// Il colore di una gravita' (critical, high, medium, low, info).
     pure public function gravita(g: string) -> color {
         g == "critical" ? #ff453a : g == "high" ? #ff9f0a : g == "medium" ? #ffd60a : g == "low" ? #64d2ff : #8e8e93

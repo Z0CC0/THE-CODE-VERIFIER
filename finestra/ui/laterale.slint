@@ -179,7 +179,7 @@ export component Laterale inherits Rectangle {
                 // i due voti su 100, con le parole della scheda e della tabella; a capo se «(parziale)» non ci sta
                 voto := Text {
                     text: Stato.voto-sicurezza(Stato.progetti[Stato.scelto]);
-                    color: Stato.progetti[Stato.scelto].illeggibile ? Tema.giallo : Tema.punteggio(Stato.progetti[Stato.scelto].sicurezza);
+                    color: Stato.progetti[Stato.scelto].illeggibile ? Tema.giallo : Tema.punteggio-sicurezza(Stato.progetti[Stato.scelto].sicurezza, Stato.progetti[Stato.scelto].parziale);
                     font-family: Tema.mono; font-size: 11.5px * Tema.scala; font-weight: 700;
                     wrap: word-wrap;
                     accessible-role: none;

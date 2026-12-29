@@ -1899,8 +1899,8 @@ def _importati(rel: str, testo: str) -> set[str]:
     for m in _FROM.finditer(testo):
         punti, base = len(m.group(1)), m.group(2)
         if punti:
-            parti = nome.split(".")
-            parti = parti[:len(parti) - punti + (1 if package else 0)]
+            parti = [] if nome == "__init__" else nome.split(".")   # l'__init__.py nella radice non ha nome
+            parti = parti[:max(0, len(parti) - punti + (1 if package else 0))]
             base = ".".join([*parti, *([base] if base else [])])
         elenco = re.sub(r"#[^\n]*", "", m.group(3)).strip("() \t\\")
         nomi = [n.split()[0] for n in elenco.split(",") if n.split()]

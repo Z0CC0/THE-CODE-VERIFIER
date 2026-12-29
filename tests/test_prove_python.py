@@ -1061,6 +1061,9 @@ def test_controlli_in_un_altro_file():
     # un altro file del progetto allunga l'elenco: non e' piu' fisso
     assert motivo("sql", codice, sicurezza__controlli=controlli,
                   altro="from sicurezza import controlli\ndef f(x):\n    controlli.COLONNE.append(x)\n") is None
+    # un file che non ha niente a che fare usa gli stessi nomi per altre cose
+    assert motivo("sql", codice, sicurezza__controlli=controlli,
+                  altro="COLONNE = []\ndef colonna_valida(x):\n    COLONNE.append(x)\ncolonna_valida(input())\n") is not None
 
 
 FASTAPI = """

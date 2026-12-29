@@ -34,9 +34,14 @@ def nome_modulo(path: str) -> str:
     return "/" + path.replace(".", "·")
 
 
+def chi_importa(sorgenti: dict[str, str], risolvi: Resolver) -> dict[str, set[str]]:
+    """file -> i file del progetto che importa."""
+    return {rel: {f for m in _IMPORTA.finditer(t) if (f := risolvi.resolve(m.group(1), rel))} - {rel} for rel, t in sorgenti.items()}
+
+
 def da_leggere(sorgenti: dict[str, str], scelti: Iterable[str], risolvi: Resolver) -> list[str]:
     """I file segnalati, chi li importa (e chi importa questi) e tutto cio' che importano."""
-    importa = {rel: {f for m in _IMPORTA.finditer(t) if (f := risolvi.resolve(m.group(1), rel))} - {rel} for rel, t in sorgenti.items()}
+    importa = chi_importa(sorgenti, risolvi)
     presi = {f for f in scelti if f in sorgenti}
     for _ in range(2):
         presi |= {rel for rel, quali in importa.items() if quali & presi}
@@ -148,6 +153,11 @@ class ProveJavascript(ProvePython):
         self._istanze: dict[str, list[str]] | None = None
         self._righe_del_file: dict[str, list[str]] = {}
         self.query_riletta = self._express() is None or self._express() >= 5   # type: ignore[operator]
+
+    IMPORTA_A_SORPRESA = re.compile(r"\b(?:require|import)\(\s*(?![\s\"'])")
+
+    def _chi_importa(self) -> dict[str, set[str]]:
+        return chi_importa(self.sorgenti, self.an.risolvi)   # type: ignore[attr-defined]
 
     def _express(self) -> int | None:
         """La versione di Express: dalla 5 req.query si rilegge ogni volta e cio' che ci si scrive va perso."""
@@ -267,36 +277,30 @@ class ProveJavascript(ProvePython):
 
     def parametro_libero(self, nome: str) -> bool:
         """Express 5: `/file/*percorso` da' una lista di pezzi."""
-        return any(f"*{nome}" in r for r in self._righe_con(nome)) or nome == "0"
+        return any(f"*{nome}" in t for t in self.sorgenti.values()) or nome == "0"
 
     def valore_pieno(self, pieno: str) -> Valore | None:
         if self.funzione(pieno) is not None:
             return frozenset({Oggetto("funzione", pieno)})
         return super().valore_pieno(pieno)
 
-    def _qualcuno_cambia(self, nome: str) -> bool:
-        """Qualcuno, in tutto il progetto, cambia l'oggetto con quel nome o gli da' un altro nome."""
+    def _qualcuno_cambia(self, mod: Module, nome: str) -> bool:
+        """Qualcuno che vede quel nome cambia l'oggetto o gli da' un altro nome."""
         vero = scritto_come(nome)
         n = re.escape(vero)
         rx = re.compile(rf"\b{n}\s*\.\s*(?:push|unshift|splice|set|add|delete|clear|pop|shift|fill|copyWithin)\s*\(|"
                         rf"\b{n}(?:\??\.\w+|\[[^\]\n]*\])+\s*(?:[-+*/|&?]*=)(?![=>])|\bdelete\s+{n}\b|"
                         rf"\b(?:assign|merge|extend|defaults|defineProperty|set)\(\s*{n}\b|"
                         rf"(?<!exports)(?<!exports\.{n})(?<!exports\.default)\s=\s*(?:\w+\.)*{n}\s*;?\s*(?://.*)?$|\b{n}\s*(?:\+|-)?=(?![=>])[^\n]*\b{n}\b")
-        righe = self._righe_con(vero)
+        righe = self._righe_con(mod, vero)
         if any(rx.search(r) for r in righe):
             return True
         altri = {m.group(1) for r in righe for m in re.finditer(rf"\b{n}\s*(?:\bas\b|:)\s*([A-Za-z_$][\w$]*)", r)} - {vero}
-        return any(self._cambiato(x) for x in altri if x not in ("string", "Record", "Set", "Map", "readonly", "Array"))
+        return any(self._cambiato(mod, x) for x in altri if x not in ("string", "Record", "Set", "Map", "readonly", "Array"))
 
-    def _cambiato(self, nome: str) -> bool:
-        if nome not in self._cambiati:
-            self._cambiati[nome] = True   # due nomi che si danno a vicenda
-            self._cambiati[nome] = self._qualcuno_cambia(nome)
-        return self._cambiati[nome]
-
-    def _volte_scritto(self, nome: str) -> int:
-        """Quante volte, nei file letti, si scrive in un campo con quel nome (o lo si cambia)."""
-        return sum(1 for mod in self.an.modules.values() for n in ast.walk(mod.tree)
+    def _volte_scritto(self, mod: Module, nome: str) -> int:
+        """Quante volte, nei file che vedono il modulo, si scrive in un campo con quel nome (o lo si cambia)."""
+        return sum(1 for m in self.an.modules.values() if m.path in self.vicini(mod) for n in ast.walk(m.tree)
                    if (isinstance(n, ast.Attribute) and n.attr == nome and isinstance(n.ctx, ast.Store))
                    or (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in self.lib.MUTANO
                        and isinstance(n.func.value, ast.Attribute) and n.func.value.attr == nome)
@@ -389,7 +393,7 @@ class ProveJavascript(ProvePython):
         qual = fn.qual if fn.node.name != "__init__" else str(fn.cls)
         out: dict[int, tuple[Module, ast.Call]] = {}
         for rel, testo in self.sorgenti.items():
-            if ProjectContext.is_test_path(rel) or ProjectContext.is_example_path(rel):
+            if rel not in self.vicini(fn.module) or ProjectContext.is_test_path(rel) or ProjectContext.is_example_path(rel):
                 continue
             mod = self.per_file.get(rel)
             cerca = (fuori - {"default"}) | ({nome} if mod is fn.module else set())

@@ -60,14 +60,18 @@ _CAMPI_NUMERO = {"Int", "Integer", "Float", "Decimal", "Boolean", "Bool", "UUID"
                  "AwareDateTime", "NaiveDateTime", "IPv4"}
 
 
-def da_leggere(sorgenti: dict[str, str], scelti: Iterable[str]) -> dict[str, str]:
-    """I file segnalati, quelli che importano (e cosi' via) e quelli che importano loro."""
+def chi_importa(sorgenti: dict[str, str]) -> dict[str, set[str]]:
+    """file -> i file del progetto che importa."""
     per_nome: dict[str, set[str]] = {}
     for rel in sorgenti:
         parti = _modulo(rel)[0].split(".")
         for i in range(len(parti)):
             per_nome.setdefault(".".join(parti[i:]), set()).add(rel)
-    importa = {rel: {f for n in _importati(rel, t) for f in per_nome.get(n, ())} - {rel} for rel, t in sorgenti.items()}
+    return {rel: {f for n in _importati(rel, t) for f in per_nome.get(n, ())} - {rel} for rel, t in sorgenti.items()}
+
+
+def da_leggere(sorgenti: dict[str, str], scelti: Iterable[str], importa: dict[str, set[str]]) -> dict[str, str]:
+    """I file segnalati, quelli che importano (e cosi' via) e quelli che importano loro."""
     presi = {f for f in scelti if f in sorgenti}
     for _ in range(2):  # chi li chiama, e chi chiama loro
         presi |= {rel for rel, quali in importa.items() if quali & presi}
@@ -98,7 +102,9 @@ class ProvePython:
 
     def __init__(self, sorgenti: dict[str, str], scelti: Iterable[str] | None = None, analisi: Analysis | None = None):
         self.sorgenti = sorgenti
-        self.an = analisi or Analysis(sorgenti if scelti is None else da_leggere(sorgenti, scelti))
+        self._importa: dict[str, set[str]] | None = None
+        self._vicini: dict[str, set[str]] = {}
+        self.an = analisi or Analysis(sorgenti if scelti is None else da_leggere(sorgenti, scelti, self.importa()))
         self.chi_chiama = False  # si seguono anche le funzioni che chiamano quella dell'operazione?
         self._registri: dict[bool, dict[int, set[Valore]]] = {False: {}, True: {}}
         self.registro = self._registri[False]
@@ -116,11 +122,37 @@ class ProvePython:
         self._catena = 0  # quanti "chi chiama chi" si stanno seguendo
         self._viste: dict[tuple[str, int], dict[str, list]] = {}
         self._chiamate: dict[tuple, Cammino] = {}
-        self._cambiati: dict[str, bool] = {}
-        self._righe: dict[str, list[str]] = {}
+        self._cambiati: dict[tuple[str, str], bool] = {}
+        self._righe: dict[tuple[str, str], list[str]] = {}
         self._citate: dict[str, list[tuple[Module, ast.Call]]] = {}
         self._ripetute = self._funzioni_ripetute()
         self._moduli_dei_nodi: dict[int, Module] = {}
+
+    # ------------------------------------------------------------- chi vede chi
+    IMPORTA_A_SORPRESA = re.compile(r"\bimportlib\b|__import__")
+
+    def _chi_importa(self) -> dict[str, set[str]]:
+        return chi_importa(self.sorgenti)
+
+    def importa(self) -> dict[str, set[str]]:
+        if self._importa is None:
+            self._importa = self._chi_importa()
+        return self._importa
+
+    def vicini(self, mod: Module) -> set[str]:
+        """I file che possono toccare le cose di quel modulo: chi lo importa, anche passando da altri, e cio' che questi
+        importano. In un progetto con tante parti separate lo stesso nome altrove e' un'altra cosa."""
+        if mod.path not in self._vicini:
+            presi = {mod.path, *(rel for rel, t in self.sorgenti.items() if self.IMPORTA_A_SORPRESA.search(t))}
+            while nuovi := {rel for rel, quali in self.importa().items() if rel not in presi and quali & presi}:
+                presi |= nuovi
+            da_fare = list(presi)
+            while da_fare:
+                nuovi = self.importa().get(da_fare.pop(), set()) - presi
+                presi |= nuovi
+                da_fare += nuovi
+            self._vicini[mod.path] = presi
+        return self._vicini[mod.path]
 
     # ------------------------------------------------------------- la domanda
     def motivo(self, file: str, tipo: str, regione: Regione) -> Testo | None:
@@ -296,7 +328,7 @@ class ProvePython:
             return self._valori[chiave] or IGNOTO
         self._valori[chiave] = None  # una costante che dipende da se stessa
         e = self._assegnato(mod.tree.body, nome) if self.legami_di(mod.tree).get(nome) == 1 else None
-        if e is None or self._cambiato(nome):
+        if e is None or self._cambiato(mod, nome):
             return IGNOTO
         v = self.Cammino(self, mod, None, registra=False).val(e, Stato())
         v = frozenset(a if not isinstance(a, tuple) else tuple(p if isinstance(p, str) else Dato(None, p.prove) for p in a) for a in v)
@@ -311,30 +343,31 @@ class ProvePython:
                 return s.value
         return None
 
-    def _cambiato(self, nome: str) -> bool:
-        if nome not in self._cambiati:
-            self._cambiati[nome] = self._qualcuno_cambia(nome)
-        return self._cambiati[nome]
+    def _cambiato(self, mod: Module, nome: str) -> bool:
+        if (mod.path, nome) not in self._cambiati:
+            self._cambiati[mod.path, nome] = True   # due nomi che si danno a vicenda
+            self._cambiati[mod.path, nome] = self._qualcuno_cambia(mod, nome)
+        return self._cambiati[mod.path, nome]
 
-    def _qualcuno_cambia(self, nome: str) -> bool:
-        """Qualcuno, in tutto il progetto, aggiunge valori a quel nome o lo riassegna da fuori."""
+    def _qualcuno_cambia(self, mod: Module, nome: str) -> bool:
+        """Qualcuno che vede quel nome gli aggiunge valori o lo riassegna da fuori."""
         n = re.escape(nome)
         rx = re.compile(rf"\b{n}{_CRESCE}|\.{n}\s*=(?!=)|\bglobal\s[^\n]*\b{n}\b|^\s*[\w.]+\s*=\s*(?:\w+\.)*{n}\s*(?:#.*)?$|"
                         rf"setattr\([^\n]*[\"']{n}[\"']", re.MULTILINE)
-        return any(rx.search(r) for r in self._righe_con(nome))
+        return any(rx.search(r) for r in self._righe_con(mod, nome))
 
-    def _righe_con(self, nome: str) -> list[str]:
-        """Le righe di tutto il progetto che contengono quel nome."""
-        if nome not in self._righe:
-            self._righe[nome] = trovate = []
-            for t in self.sorgenti.values():
+    def _righe_con(self, mod: Module, nome: str) -> list[str]:
+        """Le righe che contengono quel nome, nei file che vedono il modulo."""
+        if (mod.path, nome) not in self._righe:
+            self._righe[mod.path, nome] = trovate = []
+            for t in (self.sorgenti[rel] for rel in sorted(self.vicini(mod)) if rel in self.sorgenti):
                 i = t.find(nome)
                 while i >= 0:
                     fine = t.find("\n", i)
                     fine = len(t) if fine < 0 else fine
                     trovate.append(t[t.rfind("\n", 0, i) + 1:fine])
                     i = t.find(nome, fine)
-        return self._righe[nome]
+        return self._righe[mod.path, nome]
 
     def valore_pieno(self, pieno: str) -> Valore | None:
         """Una costante di un altro modulo (`config.COLONNE`) o di una classe (`Vista.COLONNE`, `Colore.ROSSO`)."""
@@ -354,7 +387,7 @@ class ProvePython:
         if c.node is None:
             return None
         e = self._assegnato(c.node.body, nome) if self.legami_di(c.node).get(nome) == 1 else None
-        if e is None or self._cambiato(nome):
+        if e is None or self._cambiato(c.module, nome):
             return None
         return self.Cammino(self, c.module, None, registra=False).val(e, Stato())
 
@@ -490,7 +523,7 @@ class ProvePython:
     def _e_dipendenza(self, fn: Function) -> bool:
         """Usata con Depends(...): i suoi parametri li riempie FastAPI dalla richiesta."""
         dipende = re.compile(rf"\bDepends\(\s*(?:\w+\.)*{re.escape(fn.node.name)}\b")
-        return fn.cls is None and any(dipende.search(r) for r in self._righe_con(fn.node.name))
+        return fn.cls is None and any(dipende.search(r) for r in self._righe_con(fn.module, fn.node.name))
 
     def _parametri_di_rotta(self, c: Cammino, fn: Function, rotta: tuple[str, str] | None, stato: Stato, proprio: str | None) -> None:
         fastapi = any(v.split(".")[0] in ("fastapi", "starlette", "litestar") for v in fn.module.imports.values())
@@ -697,7 +730,7 @@ class ProvePython:
         return v
 
     def _attributo_di(self, cls: str, nome: str) -> Valore:
-        volte = self._volte_scritto(nome)
+        volte = self._volte_scritto(self.an.classes[cls].module, nome)
         if any(x in r for c in self._stirpe(cls) for r in self._sorgente_di(c) for x in self.lib.CAMPI_NASCOSTI):
             return IGNOTO
         figlie = [x for x in self.an.classes.values() if x.node is not None and x.qual != cls
@@ -719,10 +752,10 @@ class ProvePython:
                 return fine.visto(dentro.val(s.value, fine)) if fine is not None and s.value is not None else IGNOTO
         return IGNOTO
 
-    def _volte_scritto(self, nome: str) -> int:
-        """Quante volte, in tutto il progetto, si scrive in un campo con quel nome."""
+    def _volte_scritto(self, mod: Module, nome: str) -> int:
+        """Quante volte, nei file che vedono il modulo, si scrive in un campo con quel nome."""
         scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))")
-        return sum(len(scrive.findall(r)) for r in self._righe_con(nome))
+        return sum(len(scrive.findall(r)) for r in self._righe_con(mod, nome))
 
     def _sorgente_di(self, c: Class) -> list[str]:
         if c.node is None:
@@ -779,7 +812,7 @@ class ProvePython:
         out: list[tuple[Module, ast.Call]] = []
         parola = re.compile(rf"\b{re.escape(nome)}\b")
         for rel, testo in self.sorgenti.items():
-            if nome not in testo or not parola.search(testo) or ProjectContext.is_test_path(rel) or ProjectContext.is_example_path(rel):
+            if rel not in self.vicini(fn.module) or nome not in testo or not parola.search(testo) or ProjectContext.is_test_path(rel) or ProjectContext.is_example_path(rel):
                 continue  # cio' che passano i collaudi non dice cosa arriva davvero
             mod = self.per_file.get(rel)
             if mod is None:

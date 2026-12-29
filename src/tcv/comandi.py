@@ -32,7 +32,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from tcv import __version__
 from tcv import models
@@ -921,7 +921,7 @@ def _progetti_verifica(ctx, p):
     from tcv import automazione, esporta, progetti
 
     scelti = [p["progetto"]] if p.get("progetto") else list(ctx.lista("progetti"))
-    fatti: list[tuple[dict, object, str | None]] = []
+    fatti: list[tuple[dict, Any, str | None]] = []  # Any: uno ScanResult, None se non e' riuscita
     saltati: list[str] = []
     for pr in scelti:  # analisi ora (i cloni GitHub si aggiornano qui), report scritti da commit
         result, errore, motivo = progetti.analizza(pr, bool(p.get("tutto")))

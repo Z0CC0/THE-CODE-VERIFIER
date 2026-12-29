@@ -336,6 +336,9 @@ class Cammino:
                 stato.condizioni[dove.id] = (da, tuple(sorted((n, x) for n, x in nomi.items() if x is not None)))
             if _mutabile(v) and isinstance(da, ast.Name):  # due nomi per la stessa lista
                 stato.nomi[da.id] = v = IGNOTO
+            elif da is not None and _mutabile(v) and self.tutto.cambiamenti.locale(
+                    self.modulo, self.funzione.node if self.funzione else self.modulo.tree, dove.id, da):
+                v = IGNOTO
             stato.nomi[dove.id] = v
         elif isinstance(dove, (ast.Tuple, ast.List)):
             self._assegna_tanti(dove, v, stato, da)
@@ -840,9 +843,9 @@ class Cammino:
         return self.val(e.value, stato)
 
     def _eseguita(self, fn: Function | None, e: ast.Call) -> bool:
-        """Una funzione asincrona chiamata senza `await` non ha ancora controllato niente, e la sua risposta (una
-        promessa) vale sempre vero."""
-        return not isinstance(getattr(fn, "node", None), ast.AsyncFunctionDef) or id(e) in self.attese
+        """Una funzione asincrona chiamata senza `await`, o una con `yield`, non ha ancora controllato niente, e la sua
+        risposta (una promessa, un generatore) vale sempre vero."""
+        return not self.tutto.produce(fn) and (not isinstance(getattr(fn, "node", None), ast.AsyncFunctionDef) or id(e) in self.attese)
 
     def _e_funzione(self, e: ast.Lambda, stato: Stato) -> Valore:
         return IGNOTO

@@ -15,6 +15,7 @@ from itertools import product
 from tcv.context import ProjectContext
 from tcv.lingua import M_, Testo
 from tcv.prove import libreria, moduli, operazioni
+from tcv.prove.cambiamenti import Cambiamenti
 from tcv.prove.cammino import MAX_CHIAMATE, RICHIESTA, Cammino, TroppoLungo
 from tcv.prove.dominio import (
     IGNOTO,
@@ -130,8 +131,10 @@ class ProvePython:
         self._catena = 0  # quanti "chi chiama chi" si stanno seguendo
         self._viste: dict[tuple[str, int], dict[str, list]] = {}
         self._chiamate: dict[tuple, Cammino] = {}
-        self._cambiati: dict[tuple[str, str], bool] = {}
+        self._cambiati: dict[tuple[str, str, int], bool] = {}
+        self.cambiamenti = Cambiamenti(self)
         self._nascosti: dict[str, bool] = {}
+        self._producono: dict[str, bool] = {}
         self._righe: dict[tuple[str, str], list[str]] = {}
         self._citate: dict[str, list[tuple[Module, ast.Call]]] = {}
         self._ripetute = self._funzioni_ripetute()
@@ -321,6 +324,20 @@ class ProvePython:
             (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in METODI_ROTTA) or \
             nome.endswith(".before_request")
 
+    def produce(self, fn: Function | None) -> bool:
+        """C'e' un `yield`: chiamarla non esegue ancora niente."""
+        if fn is None:
+            return False
+        if fn.qual not in self._producono:
+            da_fare, trovato = list(ast.iter_child_nodes(fn.node)), False
+            while da_fare and not trovato:
+                n = da_fare.pop()
+                trovato = isinstance(n, (ast.Yield, ast.YieldFrom))
+                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+                    da_fare += ast.iter_child_nodes(n)
+            self._producono[fn.qual] = trovato
+        return self._producono[fn.qual]
+
     def non_torna(self, nome: str | None) -> bool:
         """Una funzione del progetto che finisce sempre con un errore."""
         fn = self.funzione(nome)
@@ -339,7 +356,7 @@ class ProvePython:
             return self._valori[chiave] or IGNOTO
         self._valori[chiave] = None  # una costante che dipende da se stessa
         e = self._assegnato(mod.tree.body, nome) if self.legami_di(mod.tree).get(nome) == 1 else None
-        if e is None or self._cambiato(mod, nome):
+        if e is None or self._cambiato(mod, nome, e):
             return IGNOTO
         v = self.Cammino(self, mod, None, registra=False).val(e, Stato())
         v = frozenset(a if not isinstance(a, tuple) else tuple(p if isinstance(p, str) else Dato(None, p.prove) for p in a) for a in v)
@@ -354,11 +371,13 @@ class ProvePython:
                 return s.value
         return None
 
-    def _cambiato(self, mod: Module, nome: str) -> bool:
-        if (mod.path, nome) not in self._cambiati:
-            self._cambiati[mod.path, nome] = True   # due nomi che si danno a vicenda
-            self._cambiati[mod.path, nome] = self._qualcuno_cambia(mod, nome)
-        return self._cambiati[mod.path, nome]
+    def _cambiato(self, mod: Module, nome: str, e: ast.expr | None = None) -> bool:
+        """Qualcuno cambia `nome = e`? Prima le righe che si riconoscono dal testo, poi ogni uso del nome."""
+        chiave = (mod.path, nome, id(e))
+        if chiave not in self._cambiati:
+            self._cambiati[chiave] = True   # due nomi che si danno a vicenda
+            self._cambiati[chiave] = self._qualcuno_cambia(mod, nome) or (e is not None and self.cambiamenti.costante(mod, nome, e))
+        return self._cambiati[chiave]
 
     def _qualcuno_cambia(self, mod: Module, nome: str) -> bool:
         """Qualcuno che vede quel nome gli aggiunge valori o lo riassegna da fuori."""
@@ -413,7 +432,7 @@ class ProvePython:
         if c.node is None:
             return None
         e = self._assegnato(c.node.body, nome) if self.legami_di(c.node).get(nome) == 1 else None
-        if e is None or self._cambiato(c.module, nome):
+        if e is None or self._cambiato(c.module, nome, e):
             return None
         return self.Cammino(self, c.module, None, registra=False).val(e, Stato())
 
@@ -576,7 +595,7 @@ class ProvePython:
                 return IGNOTO
             dentro = self.cammina(fn, Stato(), livello=c.livello + 1)
             fini = unisci_stati([s for _, _, s in dentro.ritorni] + ([dentro.finita] if dentro.finita else []))
-            if fini is not None:
+            if fini is not None and not dentro.genera:
                 stato.fatti.update({k: v for k, v in fini.fatti.items() if _della_richiesta(k)})
             return unione([v for _, v, _ in dentro.ritorni]) if dentro.ritorni and not dentro.genera else IGNOTO
         v = self.valore_del_tipo(c.modulo, x.annotation, M_("FastAPI"), x.arg)
@@ -778,7 +797,10 @@ class ProvePython:
                 stato = Stato({n: valori.get(n, IGNOTO) for n in init.params}, dict(fatti))
                 stato.nomi[init.params[0]] = frozenset({Oggetto("istanza", cls)})
                 fine = dentro.blocco(init.node.body[:i], stato)
-                return fine.visto(dentro.val(s.value, fine)) if fine is not None and s.value is not None else IGNOTO
+                if fine is None or s.value is None:
+                    return IGNOTO
+                v = fine.visto(dentro.val(s.value, fine))
+                return IGNOTO if any(isinstance(a, Elenco) for a in v) and self.cambiamenti.campo(init.module, nome, s.value) else v
         return IGNOTO
 
     def campo_comune(self, c: Cammino, oggetto: str, nome: str) -> Valore:
@@ -906,7 +928,7 @@ class ProvePython:
                     dentro = self.cammina(f, Stato(), livello=c.livello + 1)
                     fini = [s for e, v, s in dentro.ritorni if testi(v) == ["None"]] + ([dentro.finita] if dentro.finita else [])
                     insieme = unisci_stati(fini)
-                    if insieme is not None:
+                    if insieme is not None and not dentro.genera:
                         out.append({k: v for k, v in insieme.fatti.items() if _della_richiesta(k)})
         return out
 

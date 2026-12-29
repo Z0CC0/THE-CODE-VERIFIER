@@ -386,7 +386,7 @@ class CamminoJs(Cammino):
         """Lo stato quando `f(valore)` risponde si' (o no); None se non puo' rispondere cosi'."""
         c, fn = self._segui_funzione(f, [valore, provato("numero")], stato)
         if c is not None:
-            if isinstance(fn.node, ast.AsyncFunctionDef):   # type: ignore[union-attr]
+            if c.genera or isinstance(fn.node, ast.AsyncFunctionDef):   # type: ignore[union-attr]
                 return stato
             fini = [c.raffina(espr, st.copia(), vero) if espr is not None else (None if vero else st) for espr, _, st in c.ritorni]
             return unisci_stati([*fini, *([c.finita] if c.finita is not None and not vero else [])])

@@ -448,6 +448,8 @@ class Traduttore:
         else:
             valore = self.e(corpo)
             dentro = [*self.prima, *inizio, self._qui(ast.Return(valore), corpo)]
+        if c.get("generator"):   # `function*`: chiamarla non esegue ancora niente
+            dentro.append(self._qui(ast.Expr(self._qui(ast.Yield(None), n)), n))
         for tipo, nomi in ((ast.Nonlocal, f.fuori), (ast.Global, f.globali)):
             if nomi:
                 dentro.insert(0, self._qui(tipo(sorted(nomi)), n))

@@ -298,7 +298,7 @@ class ProveJavascript(ProvePython):
         rx = re.compile(rf"\b{n}\s*\.\s*(?:push|unshift|splice|set|add|delete|clear|pop|shift|fill|copyWithin)\s*\(|"
                         rf"\b{n}(?:\??\.\w+|\[[^\]\n]*\])+\s*(?:[-+*/|&?]*=)(?![=>])|\bdelete\s+{n}\b|"
                         rf"\b(?:assign|merge|extend|defaults|defineProperty|set)\(\s*{n}\b|"
-                        rf"(?<!exports)(?<!exports\.{n})(?<!exports\.default)\s=\s*(?:\w+\.)*{n}\s*;?\s*(?://.*)?$|\b{n}\s*(?:\+|-)?=(?![=>])[^\n]*\b{n}\b")
+                        rf"(?<!exports)(?<!exports\.{n})(?<!exports\.default)\s=\s*(?:\w+\.)*{n}\s*;?\s*(?://.*)?$|(?<!exports\.)\b{n}\s*(?:\+|-)?=(?![=>])[^\n]*\b{n}\b")
         righe = self._righe_con(mod, vero)
         if any(rx.search(r) for r in righe):
             return True

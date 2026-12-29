@@ -272,14 +272,14 @@ class Stato:
 def applica(a, fatti: dict[Hashable, tuple[Prova, ...]]):
     """Una variante con i fatti che la riguardano, tutta intera (percorso dentro una cartella) o pezzo per pezzo."""
     if isinstance(a, Elenco):
-        return replace(a, elementi=frozenset(applica(x, fatti) for x in a.elementi),
-                       campi=tuple((k, frozenset(applica(x, fatti) for x in v)) for k, v in a.campi))
+        elementi = frozenset(applica(x, fatti) for x in a.elementi)
+        campi = tuple((k, frozenset(applica(x, fatti) for x in v)) for k, v in a.campi)
+        return a if elementi == a.elementi and campi == a.campi else replace(a, elementi=elementi, campi=campi)
     if isinstance(a, Oggetto) and a.tipo == "indirizzo" and isinstance(a.dati, frozenset):
         return replace(a, dati=frozenset(applica(x, fatti) for x in a.dati))
-    if not isinstance(a, tuple) or not a:
+    if not isinstance(a, tuple) or all(isinstance(p, str) or p.chi is None for p in a):
         return a
-    k = chiave_di(a)
-    if k in fatti and k is not None and len(a) > 1:
+    if len(a) > 1 and (k := chiave_di(a)) in fatti and k is not None:
         return (Dato(k, fatti[k]),)
     return tuple(p if isinstance(p, str) or not (nuovi := _nuove(p, fatti)) else replace(p, prove=(*p.prove, *nuovi))
                  for p in a)

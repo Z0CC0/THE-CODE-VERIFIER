@@ -502,7 +502,7 @@ class CamminoJs(Cammino):
         """`for (const r of regole) await r.run(req)`: un giro per ogni regola."""
         regole = self.regole_in_fila(self.val(s.iter, stato)) if not s.orelse else []
         if not regole or any(isinstance(x, (ast.Break, ast.Continue)) for x in ast.walk(s)):
-            return super()._i_per(s, stato)
+            return self._i_ciclo(s, stato)
         dopo: Stato | None = stato
         for r in regole:
             if dopo is not None:

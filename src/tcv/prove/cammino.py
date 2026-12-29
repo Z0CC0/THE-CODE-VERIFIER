@@ -130,7 +130,6 @@ class Cammino:
         for s in corpo:
             if stato is None:
                 return None
-            self.tutto.un_passo()
             stato = self.istruzione(s, stato)
             if stato is not None:
                 for t in self.tentativi:
@@ -653,6 +652,7 @@ class Cammino:
         """Il valore di un'espressione, con le prove che si hanno in quel punto."""
         if e is None:
             return IGNOTO
+        self.tutto.un_passo()
         fa = self.espressioni.get(type(e))
         v = stato.visto(fa(self, e, stato)) if fa else self._e_ignota(e, stato)
         self.annota(e, v)

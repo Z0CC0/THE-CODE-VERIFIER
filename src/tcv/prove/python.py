@@ -46,7 +46,8 @@ from tcv.tools.flow import (
 
 Regione = tuple[int, int | None, int, int | None]   # riga, colonna, riga finale, colonna finale (da 1; None: tutta)
 
-MAX_PASSI = 12_000
+MAX_PASSI = 60_000       # espressioni guardate per un risultato
+MAX_IN_TUTTO = 1_200_000  # e per tutti i risultati di un progetto: poi i risultati restano come sono
 MAX_CHIAMANTI = 12
 MAX_CATENA = 3
 METODI_ROTTA = {"route", "get", "post", "put", "patch", "delete", "websocket", "api_route", "head", "options"}
@@ -111,7 +112,7 @@ class ProvePython:
         self._registri: dict[bool, dict[int, set[Valore]]] = {False: {}, True: {}}
         self.registro = self._registri[False]
         self.per_file = {m.path: m for m in self.an.modules.values()}
-        self._passi = 0
+        self._passi = self._in_tutto = 0
         self._legami: dict[int, Counter] = {}
         self._importati_li: dict[int, set[str]] = {}
         self._campi_scritti: dict[int, set[str]] = {}
@@ -179,7 +180,8 @@ class ProvePython:
 
     def un_passo(self) -> None:
         self._passi += 1
-        if self._passi > MAX_PASSI:
+        self._in_tutto += 1
+        if self._passi > MAX_PASSI or self._in_tutto > MAX_IN_TUTTO:
             raise TroppoLungo
 
     def _radice(self, modulo: Module, riga: int) -> Function | None:

@@ -43,6 +43,36 @@ def motivo(tipo: str, codice: str, **altri: str):
 
 
 NON_BASTA = {
+    "risposta html dichiarata": ("html", """
+        from django.http import HttpResponse, HttpResponseBadRequest
+        def vista(request):
+            return HttpResponse(request.GET['q'], content_type='text/html')  # QUI
+        """),
+    "risposta svg": ("html", """
+        from django.http import HttpResponse, HttpResponseBadRequest
+        def vista(request):
+            return HttpResponse(request.GET['q'], content_type='image/svg+xml')  # QUI
+        """),
+    "risposta col tipo dalla richiesta": ("html", """
+        from django.http import HttpResponse, HttpResponseBadRequest
+        def vista(request):
+            return HttpResponse(request.GET['q'], content_type=request.GET['t'])  # QUI
+        """),
+    "risposta di errore col testo": ("html", """
+        from django.http import HttpResponse, HttpResponseBadRequest
+        def vista(request):
+            return HttpResponseBadRequest('no: ' + request.GET['q'])  # QUI
+        """),
+    "firma di una parte del corpo": ("code", """
+        import hmac, pickle
+        K = os.environ['K'].encode()
+        @app.get('/x')
+        def x():
+            dati = request.get_data()
+            if not hmac.compare_digest(hmac.new(K, dati[:10], 'sha256').hexdigest(), request.headers['X']):
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
     "django Template con safe": ("html", """
         from django.http import HttpResponse
         from django.template import Context, Template
@@ -1583,6 +1613,26 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "risposta di solo testo": ("html", "risposta", """
+        from django.http import HttpResponse, HttpResponseBadRequest
+        def vista(request):
+            return HttpResponse('ciao ' + request.GET['q'], content_type='text/plain; charset=utf-8')  # QUI
+        """),
+    "risposta di errore con l'escape": ("html", "html.escape", """
+        from django.http import HttpResponse, HttpResponseBadRequest
+        def vista(request):
+            return HttpResponseBadRequest('no: ' + html.escape(request.GET['q']))  # QUI
+        """),
+    "firma di tutto il corpo": ("code", "hmac.compare_digest", """
+        import hmac, pickle
+        K = os.environ['K'].encode()
+        @app.get('/x')
+        def x():
+            dati = request.get_data()
+            if not hmac.compare_digest(hmac.new(K, dati, 'sha256').hexdigest(), request.headers['X']):
+                abort(403)
+            return str(pickle.loads(dati))  # QUI
+        """),
     "django Template": ("html", "variabile", """
         from django.http import HttpResponse
         from django.template import Context, Template

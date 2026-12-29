@@ -8,7 +8,8 @@
 
 `verita.json` dice per ogni caso (un file, o una cartella con piu' file) se c'e' davvero un pericolo e di che tipo.
 Un caso risulta segnalato se ha almeno un risultato di sicurezza attivo di gravita' media o piu'. I casi si copiano
-in una cartella provvisoria e si analizzano tutti insieme, come un progetto non fidato.
+in una cartella provvisoria e si analizzano tutti insieme, come un progetto non fidato. I casi in `ciechi/` li ha
+scritti qualcuno che non conosceva i controlli di TCV.
 """
 
 from __future__ import annotations
@@ -25,7 +26,8 @@ from pathlib import Path
 QUI = Path(__file__).resolve().parent
 ATTESI = QUI / "attesi.json"
 CONTANO = {"critical", "high", "medium"}
-GRUPPI = {"primi": "i primi 40 casi", "aggiunti": "i casi aggiunti"}
+GRUPPI = {"primi": "i primi 40 casi", "aggiunti": "i casi aggiunti", "ciechi": "i casi alla cieca"}
+PARLANO_D_ALTRO = {"server-aperti": "accessi"}   # app.listen() senza indirizzo non c'entra con la query di quel caso
 INTERNI = ("flow", "secrets", "logic", "redos", "server-aperti", "web", "crittografia")
 ESTERNI = ("opengrep", "bandit", "flow-js")
 MODI = {"interni": INTERNI, "opengrep": (*INTERNI, *ESTERNI), "tutti": ()}
@@ -62,7 +64,7 @@ def segnalati(report: dict, verita: dict) -> dict[str, set[str]]:
     for f in report["findings"]:
         if f["status"] == "active" and f["category"] == "security" and f["severity"] in CONTANO and f["path"]:
             caso = caso_di(f["path"], verita)
-            if caso is not None:
+            if caso is not None and verita[caso]["tipo"] == PARLANO_D_ALTRO.get(f["tool"], verita[caso]["tipo"]):
                 out.setdefault(caso, set()).update([f["tool"], *f.get("also_reported_by", [])])
     return out
 

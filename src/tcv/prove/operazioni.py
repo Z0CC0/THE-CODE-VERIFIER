@@ -337,11 +337,19 @@ def _modello(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
         [*e.args[1:], *(k.value for k in e.keywords)])
 
 
+_RISPOSTE_DJANGO = re.compile(r"django\.http\.(?:response\.)?HttpResponse(?:BadRequest|NotFound|Forbidden|ServerError|Gone)?")
+_NON_PAGINE = {"text/plain", "application/json", "text/csv", "application/octet-stream", "application/pdf"}
+
+
 def _html(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     if nome == "flask.render_template_string":
         return _modello(e, nome, metodo)
-    if nome in HTML_ALWAYS or (nome in HTML_DEFAULT and _html_type(e, nome)):
+    di_serie = nome in HTML_DEFAULT or bool(_RISPOSTE_DJANGO.fullmatch(nome))
+    if nome in HTML_ALWAYS or (di_serie and _html_type(e, nome)):
         return Operazione(e, _primo(e, "content", "response", "source"), "html")
+    tipo = next((k.value for k in e.keywords if k.arg in ("content_type", "mimetype", "media_type")), None)
+    if di_serie and isinstance(tipo, ast.Constant) and str(tipo.value).split(";")[0].strip().lower() in _NON_PAGINE:
+        return Operazione(e, [], "html", Motivo(M_("la risposta e' testo semplice, non una pagina"), "", 0), [*e.args[:1], *(k.value for k in e.keywords)])
     return None
 
 

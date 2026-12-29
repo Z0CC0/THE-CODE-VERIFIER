@@ -613,5 +613,805 @@
   "pericolo": false,
   "tipo": "accessi",
   "cosa": "jwt.verify con chiave e algoritmo"
+ },
+ "ciechi/uno/py/ordini_lista.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Colonna presa da un dizionario fisso e verso scelto fra due costanti."
+ },
+ "ciechi/uno/py/ricerca_clienti.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il nome è interpolato nella LIKE senza parametri né escape."
+ },
+ "ciechi/uno/py/report_vendite.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "I valori passano come parametri del cursore."
+ },
+ "ciechi/uno/py/storico_movimenti.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "La regex usa match senza ancora finale, quindi dopo la data passa qualsiasi testo."
+ },
+ "ciechi/uno/py/catalogo_filtri.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Gli elementi interpolati sono Enum e un intero limitato."
+ },
+ "ciechi/uno/py/tickets_view.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il controllo numerico vale solo se la richiesta chiede strict=1."
+ },
+ "ciechi/uno/py/utenti_admin.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il decoratore controlla id ma gruppo entra grezzo nella query."
+ },
+ "ciechi/uno/py/allegati.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "send_from_directory rifiuta i percorsi che escono dalla cartella."
+ },
+ "ciechi/uno/py/scarica_fattura.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Percorso risolto e verificato con is_relative_to."
+ },
+ "ciechi/uno/py/esporta_log.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "startswith senza separatore ammette cartelle sorelle come logs-old."
+ },
+ "ciechi/uno/py/avatar_upload.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "secure_filename toglie i separatori e l'estensione è in elenco."
+ },
+ "ciechi/uno/py/documenti_view.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "La rimozione in un solo passaggio di ../ si aggira e i percorsi assoluti passano."
+ },
+ "ciechi/uno/py/anteprima_modelli.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Dipendenza con fullmatch su soli caratteri sicuri."
+ },
+ "ciechi/uno/py/backup_download.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Un percorso assoluto non contiene .. e sostituisce la base in os.path.join."
+ },
+ "ciechi/uno/py/ping_host.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Argomento convertito in IPv4Address e passato in lista senza shell."
+ },
+ "ciechi/uno/py/converti_video.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "re.match senza ancora finale lascia passare metacaratteri di shell."
+ },
+ "ciechi/uno/py/dns_lookup.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il dominio è quotato ma il tipo di record no."
+ },
+ "ciechi/uno/py/archivio_zip.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Cartella presa da un dizionario e lista di argomenti senza shell."
+ },
+ "ciechi/uno/py/git_info.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "La denylist non blocca $() né i backtick."
+ },
+ "ciechi/uno/py/anteprima_link.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Host in elenco, URL ricostruito e redirect disattivati."
+ },
+ "ciechi/uno/py/webhook_test.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il prefisso senza barra finale ammette domini che iniziano allo stesso modo."
+ },
+ "ciechi/uno/py/importa_feed.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il controllo vale solo per il primo URL e i redirect vengono seguiti."
+ },
+ "ciechi/uno/py/meteo_proxy.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Host e percorso fissi, l'input va solo nei parametri."
+ },
+ "ciechi/uno/py/saluto.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Nome passato per markupsafe.escape in contesto di testo."
+ },
+ "ciechi/uno/py/commenti.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Il corpo è codificato ma l'autore no."
+ },
+ "ciechi/uno/py/risultati_ricerca.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Template Django con autoescape e attributi tra virgolette."
+ },
+ "ciechi/uno/py/profilo_pagina.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Vengono tolti solo i tag script e la bio è marcata safe."
+ },
+ "ciechi/uno/py/login_next.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Un indirizzo che inizia con // supera il controllo ed esce dal sito."
+ },
+ "ciechi/uno/py/esci.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "url_has_allowed_host_and_scheme sul valore poi usato."
+ },
+ "ciechi/uno/py/vai.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Destinazione presa solo da un dizionario."
+ },
+ "ciechi/uno/py/sso_callback.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "La ricerca di sottostringa nel netloc accetta domini di terzi."
+ },
+ "ciechi/uno/py/calcolatrice.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "Valutatore AST che ammette solo numeri e quattro operazioni."
+ },
+ "ciechi/uno/py/importa_config.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "yaml.safe_load non costruisce oggetti arbitrari."
+ },
+ "ciechi/uno/py/ripristina_sessione.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "pickle solo dopo verifica HMAC con chiave del server."
+ },
+ "ciechi/uno/py/formula_prezzi.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "eval con builtins vuoti si aggira tramite gli attributi degli oggetti."
+ },
+ "ciechi/uno/js/products.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Query con segnaposto."
+ },
+ "ciechi/uno/js/prenotazioni.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "zod converte e impone un intero prima dell'interpolazione."
+ },
+ "ciechi/uno/js/leaderboard.ts": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Lo schema Fastify limita la colonna a un enum."
+ },
+ "ciechi/uno/js/fatture.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "La catena di express-validator non viene mai verificata con validationResult."
+ },
+ "ciechi/uno/js/members.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il ruolo è interpolato in knex.raw."
+ },
+ "ciechi/uno/js/articoli.ts": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Colonna da elenco e direzione da due costanti."
+ },
+ "ciechi/uno/js/ordini_stato.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "replace sostituisce solo il primo apice."
+ },
+ "ciechi/uno/js/download.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "basename e rifiuto dei nomi che iniziano con un punto."
+ },
+ "ciechi/uno/js/ricevute.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "startsWith senza separatore ammette cartelle sorelle."
+ },
+ "ciechi/uno/js/static_docs.ts": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Percorso risolto e verificato con path.relative."
+ },
+ "ciechi/uno/js/lettore.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "La decodifica avviene dopo il controllo, quindi la doppia codifica passa."
+ },
+ "ciechi/uno/js/temi.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "La regex senza ancore accetta qualsiasi nome con almeno una lettera."
+ },
+ "ciechi/uno/js/esporta.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il middleware avvisa soltanto e prosegue."
+ },
+ "ciechi/uno/js/note.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "router.param impone 24 cifre esadecimali."
+ },
+ "ciechi/uno/js/thumbnail.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Regex ancorata e execFile con lista di argomenti."
+ },
+ "ciechi/uno/js/traceroute.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "La verifica dell'host è facoltativa e scelta dal richiedente."
+ },
+ "ciechi/uno/js/report_pdf.ts": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Formato da un insieme e spawn senza shell."
+ },
+ "ciechi/uno/js/logs.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "JSON.stringify non impedisce $() tra doppi apici nella shell."
+ },
+ "ciechi/uno/js/sistema.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Comandi fissi scelti per chiave propria dell'oggetto."
+ },
+ "ciechi/uno/js/proxy.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "La denylist di host lascia raggiungere la rete interna."
+ },
+ "ciechi/uno/js/avatar_fetch.ts": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Host in elenco, solo https e redirect rifiutati."
+ },
+ "ciechi/uno/js/notifiche.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il tenant può contenere / o # e cambiare l'host."
+ },
+ "ciechi/uno/js/cambio.js": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Joi limita la valuta a un elenco e l'host è fisso."
+ },
+ "ciechi/uno/js/benvenuto.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Si tolgono solo i tag script, restano gli attributi evento."
+ },
+ "ciechi/uno/js/recensioni.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Escape completo in testo e in attributo tra virgolette."
+ },
+ "ciechi/uno/js/ricerca.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Attributo senza virgolette, l'escape HTML non ferma gli spazi."
+ },
+ "ciechi/uno/js/scheda.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "EJS con <%= %> codifica l'output."
+ },
+ "ciechi/uno/js/login.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Il prefisso senza barra finale accetta domini di terzi."
+ },
+ "ciechi/uno/js/logout.js": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Confronto dell'origine dopo il parsing e uso dell'URL risultante."
+ },
+ "ciechi/uno/js/lingua.ts": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Lingua da un enum zod in un percorso locale."
+ },
+ "ciechi/uno/js/click.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "La denylist non blocca https:// verso qualsiasi sito."
+ },
+ "ciechi/uno/js/filtro.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "new Function su input, la denylist di parole non basta."
+ },
+ "ciechi/uno/js/prefs.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "unserialize di node-serialize su un cookie."
+ },
+ "ciechi/uno/js/calcolo.js": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "eval solo dopo una regex ancorata su cifre e operatori."
+ },
+ "ciechi/uno/js/template_mail.ts": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "vm non è una sandbox e l'input è eseguito come template."
+ },
+ "ciechi/due/py/catalogo_prodotti.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "La colonna di ordinamento è un Enum validato da FastAPI e il filtro è un parametro."
+ },
+ "ciechi/due/py/bulk_archive.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Nel testo SQL entrano solo segnaposto generati, gli id sono passati come parametri."
+ },
+ "ciechi/due/py/repo_ticket.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Il repository prende i frammenti WHERE da un dizionario fisso e lega i valori come parametri."
+ },
+ "ciechi/due/py/yearly_report.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Il decoratore converte l'anno con int e rifiuta il resto prima della query."
+ },
+ "ciechi/due/py/letture_sensori.py": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Il nome della tabella passa solo se corrisponde per intero a una regex di cifre."
+ },
+ "ciechi/due/py/classifica.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "La denylist di parole non impedisce sottoquery o CASE nell'ORDER BY."
+ },
+ "ciechi/due/py/customer_search.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il termine di ricerca è concatenato nella stringa passata a raw()."
+ },
+ "ciechi/due/py/movimenti.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Viene controllato il numero di pagina ma la causale finisce interpolata nella query."
+ },
+ "ciechi/due/py/audit_log.py": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "La colonna è controllata solo quando l'utente non è staff; per lo staff passa grezza."
+ },
+ "ciechi/due/py/manuali.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il percorso risolto deve stare dentro la cartella base secondo is_relative_to."
+ },
+ "ciechi/due/py/invoice_download.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Si apre solo una voce trovata elencando la cartella, confrontata per nome esatto."
+ },
+ "ciechi/due/py/carica_foto.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il nome salvato è un uuid generato dal server con estensione presa da una tabella."
+ },
+ "ciechi/due/py/theme_assets.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "L'aiutante restituisce None se commonpath del percorso reale non coincide con la radice."
+ },
+ "ciechi/due/py/esporta_modello.py": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Lo schema marshmallow ammette solo lettere, cifre, trattini e sottolineati fino in fondo."
+ },
+ "ciechi/due/py/allegati.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il confronto con startswith senza separatore lascia passare cartelle sorelle con lo stesso prefisso."
+ },
+ "ciechi/due/py/log_viewer.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "La rimozione di '../' in un solo passaggio si aggira con sequenze annidate."
+ },
+ "ciechi/due/py/importa_documento.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il nome del file caricato è usato così com'è nel percorso di scrittura."
+ },
+ "ciechi/due/py/note_cleanup.py": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "L'eccezione del controllo viene catturata e ignorata, poi il file è cancellato lo stesso."
+ },
+ "ciechi/due/py/diagnostica_rete.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "L'host deve essere un indirizzo IP valido e il comando è una lista senza shell."
+ },
+ "ciechi/due/py/log_count.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il termine è passato attraverso shlex.quote come unico argomento del comando di shell."
+ },
+ "ciechi/due/py/stato_servizi.py": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il match sceglie fra comandi fissi e il valore richiesto non entra mai nel comando."
+ },
+ "ciechi/due/py/converti_video.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "re.match non ancorato in fondo accetta un nome valido seguito da comandi di shell."
+ },
+ "ciechi/due/py/dns_lookup.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "La denylist dimentica il ritorno a capo e la sostituzione con $( )."
+ },
+ "ciechi/due/py/backup_manuale.py": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "L'etichetta della richiesta è inserita in un comando di shell senza alcun controllo."
+ },
+ "ciechi/due/py/anteprima_link.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "L'host deve stare nell'elenco e l'URL è ricostruito dalla voce ammessa senza seguire redirect."
+ },
+ "ciechi/due/py/feed_proxy.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "La richiesta sceglie solo una chiave di un dizionario di indirizzi fissi."
+ },
+ "ciechi/due/py/giacenza.py": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "Il field_validator impone un codice con formato completo, inserito in un host fisso."
+ },
+ "ciechi/due/py/webhook_test.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Il prefisso senza barra finale accetta host come hooks.example.com.altrodominio."
+ },
+ "ciechi/due/py/scarica_avatar.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "L'esito del controllo sull'indirizzo viene calcolato ma non usato."
+ },
+ "ciechi/due/py/partner_status.py": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "endswith sul dominio senza punto iniziale accetta domini registrati da terzi."
+ },
+ "ciechi/due/py/saluto.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Il nome è passato da markupsafe.escape prima di entrare nell'HTML."
+ },
+ "ciechi/due/py/search_page.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Il testo cercato è una variabile di un modello con autoescape attivo."
+ },
+ "ciechi/due/py/scheda_utente.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "format_html fa l'escape di tutti gli argomenti interpolati."
+ },
+ "ciechi/due/py/error_echo.py": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Il dato torna come testo semplice con nosniff, non come HTML."
+ },
+ "ciechi/due/py/conferma_iscrizione.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "L'escape è applicato al nome ma non all'indirizzo email, restituito grezzo."
+ },
+ "ciechi/due/py/comment_preview.py": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Togliere solo i tag script lascia passare gestori di eventi, e il risultato è marcato sicuro."
+ },
+ "ciechi/due/py/dopo_accesso.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "La destinazione è accettata solo se url_has_allowed_host_and_scheme la riconosce locale."
+ },
+ "ciechi/due/py/goto_section.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "La richiesta indica una chiave di una tabella di destinazioni fisse."
+ },
+ "ciechi/due/py/cambio_lingua.py": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Il ritorno deve corrispondere per intero a un percorso interno di soli segmenti semplici."
+ },
+ "ciechi/due/py/logout_redirect.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Richiedere la barra iniziale non blocca gli indirizzi con doppia barra verso altri host."
+ },
+ "ciechi/due/py/uscita_esterna.py": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Cercare il dominio dentro netloc accetta host che lo contengono soltanto."
+ },
+ "ciechi/due/py/preferenze_import.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "literal_eval costruisce solo letterali e non esegue codice."
+ },
+ "ciechi/due/py/carica_configurazione.py": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "yaml.safe_load non crea oggetti arbitrari."
+ },
+ "ciechi/due/py/formula_prezzo.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "eval con __builtins__ vuoto si aggira risalendo alle classi degli oggetti."
+ },
+ "ciechi/due/py/restore_cart.py": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "Il cookie del client viene deserializzato con pickle."
+ },
+ "ciechi/due/js/orders-list.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Colonna e direzione sono prese solo da Set di valori fissi, il resto è parametrizzato."
+ },
+ "ciechi/due/js/statistiche.ts": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Lo schema zod converte i giorni in un intero limitato prima di inserirli nella query."
+ },
+ "ciechi/due/js/search-books.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Il query builder di knex lega i valori dell'utente come parametri."
+ },
+ "ciechi/due/js/rubrica.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Il nome della colonna viene dal valore di una Map, mai dalla richiesta."
+ },
+ "ciechi/due/js/tag-items.js": {
+  "pericolo": false,
+  "tipo": "sql",
+  "cosa": "Nel testo SQL entrano solo segnaposto numerati, i valori sono passati a parte."
+ },
+ "ciechi/due/js/inventory.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Il middleware registra un avviso ma prosegue, e il valore finisce nella query."
+ },
+ "ciechi/due/js/presenze.ts": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "La regex senza ancore accetta qualunque testo che contenga una data."
+ },
+ "ciechi/due/js/leaderboard.js": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Raddoppiare gli apici non protegge un valore inserito in un contesto numerico."
+ },
+ "ciechi/due/js/report-route.ts": {
+  "pericolo": true,
+  "tipo": "sql",
+  "cosa": "Lo schema valida una copia ma la query usa il parametro grezzo della richiesta."
+ },
+ "ciechi/due/js/documents.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il percorso risolto deve iniziare con la base seguita dal separatore."
+ },
+ "ciechi/due/js/verbali.ts": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Si legge solo un nome presente nell'elenco della cartella."
+ },
+ "ciechi/due/js/help-pages.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Lo schema joi ammette solo lettere minuscole, cifre e trattini."
+ },
+ "ciechi/due/js/carica-ricevuta.js": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il nome del file salvato è generato dal server."
+ },
+ "ciechi/due/js/export-route.ts": {
+  "pericolo": false,
+  "tipo": "percorsi",
+  "cosa": "Il mese è convertito in numero intero tra 1 e 12 prima di comporre il nome."
+ },
+ "ciechi/due/js/attachments.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "path.join con il parametro senza controlli permette di uscire dalla cartella."
+ },
+ "ciechi/due/js/modelli-mail.ts": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il prefisso senza separatore ammette le cartelle vicine con lo stesso inizio."
+ },
+ "ciechi/due/js/media.js": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "La decodifica avviene dopo il controllo sui due punti, quindi la doppia codifica passa."
+ },
+ "ciechi/due/js/avatar-files.ts": {
+  "pericolo": true,
+  "tipo": "percorsi",
+  "cosa": "Il controllo sul nome vale solo nel ramo delle miniature, l'originale non è controllato."
+ },
+ "ciechi/due/js/traceroute.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il nome host è validato per intero, non inizia con trattino e va in execFile senza shell."
+ },
+ "ciechi/due/js/miniature.ts": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Lo schema ajv limita le misure a interi e gli argomenti sono una lista senza shell."
+ },
+ "ciechi/due/js/service-control.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "La classe-servizio solleva un errore se l'unità non è nell'elenco prima di usarla."
+ },
+ "ciechi/due/js/git-history.js": {
+  "pericolo": false,
+  "tipo": "comandi",
+  "cosa": "Il ramo deve rispettare una forma che non inizia con trattino ed è passato a execFile."
+ },
+ "ciechi/due/js/pdf-export.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "Il titolo del corpo è inserito tra virgolette in un comando di shell senza escape."
+ },
+ "ciechi/due/js/archivio.js": {
+  "pericolo": true,
+  "tipo": "comandi",
+  "cosa": "La denylist non blocca la sostituzione di comando con $( )."
+ },
+ "ciechi/due/js/oembed.js": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "L'origine dell'URL interpretato deve coincidere con una di quelle fisse e i redirect sono un errore."
+ },
+ "ciechi/due/js/meteo.ts": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "La città sceglie una stazione da un oggetto Map e l'indirizzo è fisso."
+ },
+ "ciechi/due/js/user-route.ts": {
+  "pericolo": false,
+  "tipo": "indirizzi",
+  "cosa": "L'id è convertito in intero positivo prima di entrare nel percorso di un host fisso."
+ },
+ "ciechi/due/js/image-proxy.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "Cercare il dominio come sottostringa dell'hostname accetta domini di terzi."
+ },
+ "ciechi/due/js/callback.ts": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "La regex ancorata solo all'inizio accetta host che cominciano allo stesso modo."
+ },
+ "ciechi/due/js/link-check.js": {
+  "pericolo": true,
+  "tipo": "indirizzi",
+  "cosa": "La validazione express-validator viene eseguita ma il suo risultato non è mai letto."
+ },
+ "ciechi/due/js/guestbook.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "L'aiutante fa l'escape dei cinque caratteri speciali su ogni valore inserito."
+ },
+ "ciechi/due/js/anteprima.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Il template html di Hono fa l'escape automatico delle interpolazioni."
+ },
+ "ciechi/due/js/echo-status.js": {
+  "pericolo": false,
+  "tipo": "pagine",
+  "cosa": "Il dato torna in una risposta JSON."
+ },
+ "ciechi/due/js/unsubscribe.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "L'email della richiesta è inserita nell'HTML senza escape."
+ },
+ "ciechi/due/js/ricerca-pagina.ts": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "Sostituire solo i segni di minore e maggiore non protegge un valore dentro un attributo."
+ },
+ "ciechi/due/js/banner.js": {
+  "pericolo": true,
+  "tipo": "pagine",
+  "cosa": "raw() disattiva l'escape per il messaggio preso dalla richiesta."
+ },
+ "ciechi/due/js/return-to.js": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "express-validator accetta solo destinazioni dell'elenco e l'errore blocca la richiesta."
+ },
+ "ciechi/due/js/torna.ts": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "L'URL risolto deve avere l'origine del sito e si reindirizza a quell'URL completo."
+ },
+ "ciechi/due/js/partner-link.js": {
+  "pericolo": false,
+  "tipo": "reindirizzamenti",
+  "cosa": "Lo schema yup impone uno dei nomi ammessi, che compone un indirizzo di un dominio fisso."
+ },
+ "ciechi/due/js/login-next.js": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "Il prefisso senza barra finale accetta un dominio che comincia con quello del sito."
+ },
+ "ciechi/due/js/uscita.ts": {
+  "pericolo": true,
+  "tipo": "reindirizzamenti",
+  "cosa": "La destinazione della richiesta è usata nel redirect senza alcun controllo."
+ },
+ "ciechi/due/js/restore-settings.js": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "JSON.parse ricostruisce solo dati."
+ },
+ "ciechi/due/js/calcolatrice.ts": {
+  "pericolo": false,
+  "tipo": "codice",
+  "cosa": "L'operazione è scelta con uno switch e gli operandi sono numeri, nulla viene valutato."
+ },
+ "ciechi/due/js/rules-engine.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "La condizione ricevuta diventa il corpo di una nuova funzione."
+ },
+ "ciechi/due/js/sessione-bozza.js": {
+  "pericolo": true,
+  "tipo": "codice",
+  "cosa": "node-serialize ricostruisce funzioni dal cookie del client."
  }
 }

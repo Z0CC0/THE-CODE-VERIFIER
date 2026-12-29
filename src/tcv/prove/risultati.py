@@ -111,7 +111,10 @@ def leggi_alberi(node: str, file: dict[str, Path]) -> dict[str, list]:
 def _nota(scelti: list[tuple[Finding, str]], prove) -> None:
     for f, tipo in scelti:
         regione = f.regione or (f.line, None, f.line, None)
-        motivo = prove.motivo(f.path, tipo, regione)
+        try:
+            motivo = prove.motivo(f.path, tipo, regione)
+        except Exception:  # noqa: BLE001  un codice che le prove non sanno leggere: il risultato resta com'e'
+            motivo = None
         if motivo is not None:
             f.downgrade(M_("TCV ha guardato questa operazione e il dato e' gia' reso sicuro: {motivo}", motivo=motivo),
                         steps=f.severity.rank)

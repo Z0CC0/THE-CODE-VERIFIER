@@ -155,6 +155,8 @@ def _percorso_composto(a: tuple) -> bool:
 
 
 def _attributo_di_oggetto(c: Cammino, e: ast.Attribute, o: Oggetto) -> Valore | None:
+    if o.tipo == RICHIESTA and not o.dati and e.attr == "body":
+        return della_richiesta("body", "")   # Django: tutti i byte della richiesta
     if o.tipo == RICHIESTA and not o.dati:
         return frozenset({Oggetto(RICHIESTA, e.attr)}) if e.attr in _PARTI else None
     if o.tipo == "indirizzo" and e.attr in ("hostname", "netloc", "host"):
@@ -572,6 +574,8 @@ def _metodi(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], k
 
 def _metodo_di_oggetto(c: Cammino, e: ast.Call, m: str, o: Oggetto, args: list[Valore], kw: dict) -> Valore | None:
     if o.tipo == RICHIESTA:
+        if m == "get_data" and not o.dati:
+            return della_richiesta("data", "")
         if m in _TUTTA and not o.dati:
             return frozenset({Oggetto(RICHIESTA, _TUTTA[m])})
         if m == "get" and args and o.dati:

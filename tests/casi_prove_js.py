@@ -16,6 +16,41 @@ const BASE = path.resolve('dati');
 """
 
 NON_BASTA = {
+    "giro su valori liberi": ("sql", """
+        app.get('/x', async (req, res) => {
+          const o = [];
+          for (const x of [].concat(req.query.o)) { if (x) o.push(x); }
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "giro con un controllo che salta e basta": ("sql", """
+        app.get('/x', async (req, res) => {
+          let o = 'a';
+          for (const x of String(req.query.o).split(',')) {
+            if (!['a', 'b'].includes(x)) console.log('no');
+            o = o + ',' + x;
+          }
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "giro che esce prima del controllo": ("sql", """
+        app.get('/x', async (req, res) => {
+          let o = 'a';
+          for (const x of String(req.query.o).split(',')) {
+            o = x;
+            if (x.length > 3) break;
+            if (!['a', 'b'].includes(x)) return res.sendStatus(400);
+          }
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "while con un dato libero": ("sql", """
+        app.get('/x', async (req, res) => {
+          let o = String(req.query.o);
+          while (o.includes('--')) o = o.replace('--', '');
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
     "cartella che sale di un piano": ("path", """
         const CART = path.join(__dirname, 'dati');
         app.get('/x', async (req, res) => {
@@ -1733,6 +1768,28 @@ ALTRI_FILE_NON_BASTA = {
 }
 
 BASTA = {
+    "giro che scarta": ("sql", "controllato", """
+        app.get('/x', async (req, res) => {
+          const parti = [];
+          for (const x of String(req.query.o).split(',')) {
+            if (!['a', 'b'].includes(x)) continue;
+            parti.push(x);
+          }
+          const o = parti.join(', ');
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
+    "giro che rifiuta": ("sql", "controllato", """
+        app.get('/x', async (req, res) => {
+          const parti = [];
+          for (const x of String(req.query.o).split(',')) {
+            if (!/^[a-z]+$/.test(x)) return res.sendStatus(400);
+            parti.push(x);
+          }
+          const o = parti.join(', ');
+          return res.json(await db.query('select * from t order by ' + o)); // QUI
+        });
+        """),
     "origin con riserva": ("redirect", "confrontato", """
         app.get('/x', async (req, res) => {
           const u = new URL(String(req.query.u || '/'), 'https://app.example.com');

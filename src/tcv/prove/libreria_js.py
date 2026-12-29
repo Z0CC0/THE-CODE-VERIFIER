@@ -524,7 +524,7 @@ def _metodi_di_testo(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list
         return provato("scritto")
     if m == "split":
         return frozenset({Elenco(provato("scritto") if testi(base) is not None else conserva(base, ("caratteri", "nome"))
-                                 if all(len(a) == 1 and a[0].prove for a in base) else dato(None, testo=True))})
+                                 if all(len(a) == 1 and (isinstance(a[0], str) or a[0].prove) for a in base) else dato(None, testo=True))})
     if m in _STESSE:
         if m == "toString" and args and not all(numerico(a) for a in base):
             return c.nuovo()

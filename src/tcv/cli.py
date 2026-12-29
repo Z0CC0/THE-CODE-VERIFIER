@@ -311,6 +311,13 @@ def _stampa_da_semplificare(result) -> None:
         print(frase_da_semplificare(len(punti), sum(righe_in_meno(f) for f in punti)))
 
 
+def _stampa_voti(s) -> None:
+    """I due voti e, sotto, cosa non ha guardato nessuno."""
+    print(tr("\nSicurezza: {sicurezza}   Probabili difetti: {difetti}/100", sicurezza=in_cento(s), difetti=s.quality))
+    if avviso(s):
+        print(avviso(s))
+
+
 def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
     s = result.scores
     print()
@@ -320,9 +327,7 @@ def _stampa_scan(args, result, formats: list[str], written: list[Path]) -> None:
         print(_riga_strumento(r))
     for w in result.warnings:
         print(tr("Avviso: {avviso}", avviso=w))
-    print(tr("\nSicurezza: {sicurezza}   Probabili difetti: {difetti}/100", sicurezza=in_cento(s), difetti=s.quality))
-    if avviso(s):
-        print(avviso(s))
+    _stampa_voti(s)
     print(tr("Attivi: {attivi}   Soppressi con motivo: {soppressi}", attivi=len(result.active),
              soppressi=len(result.suppressed))
           + (tr("   Collaudi, esempi, codice morto (non contano): {n}", n=s.in_tests) if s.in_tests else ""))

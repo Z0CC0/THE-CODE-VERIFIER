@@ -156,6 +156,12 @@ def _linea(tratti: list[list[tuple[float, float]]], classe: str) -> str:
                    f"<circle class='punto {classe}' cx='{x[0][0]:.1f}' cy='{x[0][1]:.1f}' r='3'/>" for x in tratti)
 
 
+def _righe_punto(v, q) -> list[list[str]]:
+    """Cosa dice una verifica al passaggio del mouse: i suoi due voti."""
+    return [[tr("non valutabile") if v is None else str(v), tr("sicurezza"), "s1"],
+            *([[str(q), tr("probabili difetti"), "s2"]] if q is not None else [])]
+
+
 def grafico_progetto(s: Storia) -> str:
     """Sicurezza e probabili difetti di un progetto nel tempo."""
     if len(s) < 2:
@@ -175,7 +181,7 @@ def grafico_progetto(s: Storia) -> str:
         corpo += (f"<text x='{dif[-1][0] + 6:.1f}' y='{dif[-1][1] + 4 + dy:.1f}' class='etichetta'>{tr('difetti')} "
                   f"{s[-1][2]}</text>")
     punti = [{"x": round(scala.x(t), 1), "t": d.astimezone().strftime("%d/%m %H:%M"),
-              "r": [[tr("non valutabile") if v is None else str(v), tr("sicurezza"), "s1"]] + ([[str(q), tr("probabili difetti"), "s2"]] if q is not None else [])}
+              "r": _righe_punto(v, q)}
              for t, (d, v, q) in zip(tempi, s, strict=True)]
     legenda = tr("<div class='legenda'><span><i class='k s1'></i>sicurezza</span>"
                  "<span><i class='k s2'></i>probabili difetti</span></div>")
@@ -212,10 +218,7 @@ def grafico_tutti(elenco: list[dict], storie: dict[str, list]) -> tuple[str, str
     corpo = _assi(scala, tempi)
     for pid, s in storie.items():
         pts = []
-        visti: dict[str, float] = {}
-        for d, v, _ in s:
-            if v is not None:
-                visti[d.astimezone().date().isoformat()] = v
+        visti = {d.astimezone().date().isoformat(): v for d, v, _ in s if v is not None}
         for g, v in sorted(visti.items()):
             t = datetime.fromisoformat(g).replace(hour=12, tzinfo=timezone.utc).timestamp()
             pts.append((scala.x(t), scala.y(v)))

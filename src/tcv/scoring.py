@@ -30,7 +30,7 @@ from tcv.dedup import CONTROLLI_TIPI, famiglia_tipo
 from tcv.lingua import N_, lingua, tr_in
 
 from tcv.models import NUOVI, SECURITY_CATEGORIES, Category, Finding, Severity, Status
-from tcv.voto import NONE
+from tcv.voto import NONE, Copertura
 
 WEIGHTS = {
     Severity.CRITICAL: 25.0,
@@ -178,6 +178,6 @@ def compute(findings: list[Finding], copertura=None) -> Scores:
     for ws in per_pacchetto.values():
         ws = sorted(ws, reverse=True)
         sec += ws[0] + min(sum(ws[1:]) * 0.1, ws[0])
-    stato = copertura.security_state if copertura else None
-    return Scores(None if stato == NONE else _score(sec), _score(qual), sec, qual, in_tests, stato,
-                  list(copertura.not_checked) if copertura else [])
+    copertura = copertura or Copertura()
+    return Scores(None if copertura.security_state == NONE else _score(sec), _score(qual), sec, qual, in_tests,
+                  copertura.security_state, list(copertura.not_checked))

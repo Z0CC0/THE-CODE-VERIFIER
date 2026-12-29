@@ -226,6 +226,11 @@ def campi(s) -> tuple[int | float | None, str | None, list[dict]]:
     return (None if stato == NONE else v), stato, [x for x in non_guardati or [] if isinstance(x, dict)]
 
 
+def copertura_di(s) -> Copertura:
+    """Quanto valeva il voto di un report gia' scritto, per rifare il conto senza perderlo."""
+    return Copertura(*campi(s)[1:])
+
+
 def valore(s) -> int | float | None:
     """Il numero, None dove non c'e' (mai controllato o non valutabile)."""
     return campi(s)[0]

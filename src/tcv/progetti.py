@@ -612,23 +612,25 @@ def _colore(v) -> str:
     return "#16a34a" if v >= 80 else "#f59e0b" if v >= 50 else "#dc2626"
 
 
+def _con_titolo(titolo: str, nomi, detti: set, massimo: int = 99) -> list[str]:
+    """«mancano: a, b, c, d …» senza quelli gia' detti; niente se non ne resta nessuno."""
+    resto = [x for x in nomi or [] if x not in detti]
+    return [titolo + ", ".join(resto[:massimo]) + (" …" if len(resto) > massimo else "")] if resto else []
+
+
 def copertura(r: dict) -> str:
     """Quanto vale il punteggio: 100 senza strumenti adatti non vuol dire «sicuro»."""
     if r.get("verificato") is None:
         return "-"
     if not r.get("linguaggi"):
         return tr("nessun codice riconosciuto")
-    parti = spiega(r)
-    detti = {v.get("language") for v in r.get("not_checked") or []}
-    nominati = {m for v in r.get("not_checked") or [] for m in v.get("missing") or []}
-    if senza := [x for x in r.get("senza_strumenti") or [] if x not in detti]:
-        parti.append(tr("non analizzati: ") + ", ".join(senza))
-    if n := [x for x in r.get("installabili") or [] if x not in nominati]:
-        parti.append(tr("mancano: ") + ", ".join(n[:4]) + (" …" if len(n) > 4 else ""))
-    if r.get("a_mano"):
-        parti.append(tr("qui non si installano: ") + ", ".join(r["a_mano"]))
-    if falliti := [x for x in r.get("falliti") or [] if x not in nominati]:
-        parti.append(tr("non riusciti: ") + ", ".join(falliti))
+    voci = r.get("not_checked") or []  # spiega() li ha gia' detti: non si ripetono
+    linguaggi = {v.get("language") for v in voci}
+    motori = {m for v in voci for m in v.get("missing") or []}
+    parti = [*spiega(r), *_con_titolo(tr("non analizzati: "), r.get("senza_strumenti"), linguaggi),
+             *_con_titolo(tr("mancano: "), r.get("installabili"), motori, 4),
+             *_con_titolo(tr("qui non si installano: "), r.get("a_mano"), set()),
+             *_con_titolo(tr("non riusciti: "), r.get("falliti"), motori)]
     return "; ".join(parti) or tr("{n} strumenti", n=r.get('strumenti', 0))
 
 

@@ -491,7 +491,7 @@ def unisci(root: Path, report: dict | None, run_: ToolRun, findings: list[Findin
     from tcv.enrich import SourceCache, assign_fingerprints, attach_snippets
     from tcv.review import apply_reviews, load_reviews
     from tcv.scoring import by_priority, compute
-    from tcv.voto import Copertura, campi, valuta
+    from tcv.voto import copertura_di, valuta
 
     ctx = build_context(root)
     src = SourceCache(ctx)
@@ -506,7 +506,7 @@ def unisci(root: Path, report: dict | None, run_: ToolRun, findings: list[Findin
         return nuovo.to_dict()
     altri = [Finding.from_dict(f) for f in report.get("findings", []) if f.get("tool") != run_.name]
     tutti = by_priority(altri + findings)
-    scores = compute(tutti, Copertura(*campi(report.get("scores") or {})[1:]))
+    scores = compute(tutti, copertura_di(report.get("scores", {})))
     tools = [t for t in report.get("tools", []) if t.get("name") != run_.name] + [run_.to_dict()]
     attivi = [f for f in tutti if f.status.value == "active" and not f.da_semplificare]
     summary = {**(report.get("summary") or {}), "active": len(attivi),

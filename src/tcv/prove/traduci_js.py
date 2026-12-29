@@ -824,6 +824,8 @@ class Traduttore:
             return self._speciale("scrivi", n, base, self._costante(None, n))
         if op == "!":
             return ast.UnaryOp(ast.Not(), self.e(x))
+        if op == "-" and _sotto(x)[0] == "NumericLiteral":
+            return ast.Constant(-_c(_sotto(x)).get("value", 0))
         return self._speciale("tipo" if op == "typeof" else "numero" if op == "+" else "conto", n, self.e(x))
 
     def _x_BinaryExpression(self, n: Nodo) -> ast.expr:

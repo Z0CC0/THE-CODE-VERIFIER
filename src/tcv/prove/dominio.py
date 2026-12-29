@@ -20,8 +20,9 @@ from tcv.lingua import M_, Testo, unisci
 from tcv.tools.flow import EXTRA_CHARS, SQL_TEXT, anchored_chars
 
 # "cartella": svuotare, elencare o creare cartelle, dove anche un nome come ".." fa danno.
-# "external": un indirizzo aperto con il programma di sistema, dove conta anche il protocollo.
-TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html", "external")
+# "argomento": un pezzo di comando che la shell legge dopo altri. "external": un indirizzo aperto con il programma di sistema, dove conta il protocollo;
+# "external-sito": una pagina caricata nella finestra del programma, dove conta anche il sito.
+TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html", "external", "external-sito", "argomento")
 MAX_VARIANTI = 12
 GIUNTO = "\x02"   # la giunzione di os.path.join e di Path / x: un pezzo assoluto dopo di lei butta via cio' che precede
 OSCURO = "\x00"   # testo del codice che qui non si conosce: dopo di lui non si sa se si e' fra virgolette
@@ -42,7 +43,7 @@ class Prova:
     scelti da chi avvia il programma), caratteri (solo lettere, cifre e `simboli`), nome (un nome senza cartelle, ma
     puo' essere ".."), nome-pulito (mai ".."), dentro (percorso controllato dentro una cartella), senza (non contiene
     `simboli`), senza-testo (lo stesso, ma solo se e' un testo e non una lista), testo (non e' una lista), html, html-testo (escape senza virgolette), html-pulito (ripulito da una libreria), shell, sql
-    (escape della libreria del database), percento (codifica degli indirizzi; percento-js lascia l'apice), host (sito controllato), interno
+    (escape della libreria del database), percento (codifica degli indirizzi; percento-js lascia l'apice), host (sito controllato), protocollo (http, https o mailto), interno
     (indirizzo del programma stesso), elementi (ogni elemento ha le prove `interne`)."""
     come: str
     motivi: tuple[Motivo, ...] = ()
@@ -160,17 +161,19 @@ def _senza_doppioni(v: Valore) -> Valore:
 
 def prove_comuni(tutte: list[tuple[Prova, ...]]) -> tuple[Prova, ...]:
     """Cio' che e' provato su tutte le strade. Lo stesso tipo di controllo fatto in punti diversi (due rami, due
-    `case`) vale come uno solo, con i motivi di tutti; per i caratteri, l'insieme piu' largo."""
+    `case`) vale come uno solo, con i motivi di tutti; per i caratteri, l'insieme piu' largo. Un testo scritto nel codice
+    e' innocuo quanto uno controllato: `if p != BASE and not p.startswith(BASE + os.sep): abort(403)`."""
     uguali = tuple(p for p in tutte[0] if all(p in x for x in tutte[1:]))
     out = list(uguali)
-    for p in tutte[0]:
+    for p in dict.fromkeys(p for x in tutte for p in x if p.come not in INERTI):
         if any(q.come == p.come for q in out):
             continue
         simili = [next((q for q in x if q.come == p.come and q.interne == p.interne
-                        and (q.simboli == p.simboli or p.come == "caratteri")), None) for x in tutte]
+                        and (q.simboli == p.simboli or p.come == "caratteri")), None)
+                  or next((q for q in x if q.come in INERTI), None) for x in tutte]
         if all(q is not None for q in simili):
             motivi = tuple(dict.fromkeys(m for q in simili if q for m in q.motivi))[:4]
-            simboli = "".join(sorted({c for q in simili if q for c in q.simboli})) if p.come == "caratteri" else p.simboli
+            simboli = "".join(sorted({c for q in simili if q and q.come == p.come for c in q.simboli})) if p.come == "caratteri" else p.simboli
             out.append(Prova(p.come, motivi, simboli, p.interne))
     if not any(p.come in INERTI for p in out):  # un numero di qua, un elenco di la'
         fermi = [next((q for q in x if q.come in INERTI), None) for x in tutte]
@@ -468,6 +471,11 @@ def _shell(a: Pezzi) -> tuple[Motivo, ...] | None:
     return _pezzo_per_pezzo(a, va_bene)
 
 
+def _argomento(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """Ogni elemento di spawn("git", ["clone", x], { shell: true }) finisce nel comando com'e'."""
+    return _shell(("programma ", *a)) if not any(isinstance(p, str) and _INTERPRETE.search(p) for p in a) else None
+
+
 def _tra_virgolette(prima: str) -> bool:
     """Il punto dopo `prima` sta dentro virgolette aperte (regole della shell)."""
     aperta, salta = "", False
@@ -515,7 +523,8 @@ def _pezzo_di_percorso(a: Pezzi, d: Dato, i: int, cartella: bool) -> tuple[Motiv
     if any(True for _ in _con(d, "programma")):
         return ()
     if i == 0:
-        dentro = next((p.motivi for p in _con(d, "dentro")), None)
+        ultimo = i + 1 == len(a) and not cartella   # basename("..") e' "..": per un file va bene, per una cartella no
+        dentro = next((p.motivi for p in _con(d, "dentro") if ultimo or p.simboli != "file"), None)
         if dentro is not None:
             return dentro
     dopo = a[i + 1] if i + 1 < len(a) else ""
@@ -600,6 +609,15 @@ def _redirect(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 
 def _external(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """shell.openExternal: con https: si apre il browser, con altri protocolli un programma del computer."""
+    if len(a) == 1 and isinstance(a[0], Dato) and (p := next(_con(a[0], "protocollo"), None)):
+        return p.motivi
+    if a and isinstance(a[0], str) and re.match(r"(?i)https?://", a[0]):
+        return ()
+    return _external_sito(a)
+
+
+def _external_sito(a: Pezzi) -> tuple[Motivo, ...] | None:
     """shell.openExternal: solo un sito scritto nel codice con il suo https://, o controllato insieme al protocollo."""
     primo = a[0] if a else ""
     if isinstance(primo, Dato) and (p := next((x for x in _con(primo, "host") if x.simboli == "https"), None)) and len(a) == 1:
@@ -668,7 +686,8 @@ def _html(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 _CONTROLLI: dict[str, Callable[[Pezzi], tuple[Motivo, ...] | None]] = {
     "shell": _shell, "code": _solo_inerti, "deserialization": _solo_inerti, "sql": _sql, "path": _percorso,
-    "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html, "external": _external,
+    "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html, "external": _external, "external-sito": _external_sito,
+    "argomento": _argomento,
 }
 
 

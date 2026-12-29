@@ -46,6 +46,7 @@ class Cammino:
         self.tentativi: list[list[Stato]] = []                   # stati da cui un'eccezione puo' partire
         self.ritorni: list[tuple[ast.expr | None, Valore, Stato]] = []
         self.definite: dict[str, Stato] = {}
+        self.di_una_chiamata = False   # si percorre la funzione con i valori di una chiamata sola, non di tutte
         self.genera = False
         self.cambiate_dentro = tutto.cambiate_dentro(funzione.node if funzione else modulo.tree)
         self.attese: set[int] = set()   # chiamate con `await` davanti
@@ -124,9 +125,10 @@ class Cammino:
         qual = f"{self.ambito}.{s.name}"
         if self.an.functions.get(qual) is not None and self.legami.get(s.name) == 1:
             self.definite[qual] = self.catturato(stato)
-            if self.registra or getattr(self.cattura, "tutte", False):
+            if self.funzione is not None and (self.registra or getattr(self.cattura, "tutte", False)) and not self.tutto.in_corso(
+                    self.an.functions[qual]):   # quelle del modulo si percorrono per conto loro
                 self.tutto.cammina(self.an.functions[qual], self.definite[qual], registra=self.registra, cattura=self.cattura,
-                                   livello=self.livello)
+                                   livello=self.livello, di_una_chiamata=self.di_una_chiamata)
         return stato
 
     def catturato(self, stato: Stato) -> Stato:
@@ -778,9 +780,10 @@ class Cammino:
     def _funzione_chiamata(self, e: ast.Call, nome: str | None, stato: Stato) -> Function | None:
         """La funzione del progetto che la chiamata esegue, se si sa quale."""
         fn = self.tutto.funzione(nome) or self._metodo(e, stato)
-        if fn is None and isinstance(e.func, ast.Name) and e.func.id in stato.nomi:
-            for a in stato.nomi[e.func.id]:
-                if isinstance(a, Oggetto) and a.tipo == "funzione" and len(stato.nomi[e.func.id]) == 1:
+        if fn is None and isinstance(e.func, ast.Name) and (nome is None or e.func.id not in self.modulo.imports):
+            valori = self.val(e.func, stato)   # anche `colonna = in_elenco(COLONNE)`: la funzione restituita da un'altra
+            for a in valori:
+                if isinstance(a, Oggetto) and a.tipo == "funzione" and len(valori) == 1:
                     if a.dati in self.cattura:  # la funzione avvolta da un decoratore: qui viene chiamata davvero
                         self.cattura[str(a.dati)].append((e, {}, stato.copia()))
                     fn = self.tutto.funzione(str(a.dati))

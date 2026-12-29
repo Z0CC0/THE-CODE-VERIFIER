@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from tcv.prove.cammino import Cammino
 
 RICHIESTA = "richiesta"
+CAMPI_NASCOSTI = ("setattr(", "__dict__")   # con questi una classe si scrive i campi senza nominarli
+COMPONGONO = ("format", "join", "replace")
 # Metodi che cambiano la lista, l'insieme o il dizionario su cui si chiamano.
 MUTANO = {"append", "add", "update", "extend", "insert", "setdefault", "appendleft", "remove", "discard", "pop", "clear", "__setitem__"}
 MAIUSCOLE_E_SPAZI = ("lower", "upper", "strip", "casefold")  # cambiano la forma, non cio' che il testo puo' fare
@@ -55,9 +57,6 @@ ESCAPE = {"markupsafe.escape": "html", "flask.escape": "html", "jinja2.escape": 
           "posixpath.basename": "nome", "flask.url_for": "interno", "django.urls.reverse": "interno",
           "quart.url_for": "interno", "django.shortcuts.resolve_url": "", "psycopg2.extensions.quote_ident": "sql",
           "django.utils.text.slugify": "slug", "slugify.slugify": "slug"}
-_DICE = {
-    "html": M_("{funzione} protegge i caratteri speciali dell'HTML"),
-}
 STESSE = {"lower", "upper", "casefold", "strip", "lstrip", "rstrip", "title", "capitalize", "swapcase", "encode",
           "decode", "expandtabs", "removesuffix", "removeprefix", "as_posix", "__str__", "copy", "get_secret_value"}
 _TIENE = ("caratteri", "nome", "html", "percento", "interno")
@@ -418,7 +417,8 @@ def _risolvi(c: Cammino, v: Valore) -> Valore:
             prove = tuple(p for x in a if isinstance(x, Dato) for p in x.prove if p.come == "programma")[:1]
             out.append(solo if testo_scritto(a) is not None else
                        dato(("risolto", chiave_di(a)) if chiave_di(a) else None,
-                            *(prove or (Prova("dentro", motivi),)), risolto=True))
+                            *(prove or (Prova("dentro", motivi, "" if motivi_sicuri("cartella", solo) is not None else "file"),)),
+                            risolto=True))
         else:
             k = chiave_di(a) if isinstance(a, tuple) else None
             nuovo = next(iter(c.nuovo()))[0]

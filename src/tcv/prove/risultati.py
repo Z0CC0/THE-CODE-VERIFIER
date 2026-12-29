@@ -5,11 +5,20 @@ d'accordo. Senza un motivo preciso non cambia niente."""
 
 from __future__ import annotations
 
+import json
+import tempfile
+from pathlib import Path
+
 from tcv.context import ProjectContext
 from tcv.letture import leggi_testo
 from tcv.lingua import M_
 from tcv.models import Category, Finding, Severity, Status
+from tcv.prove.javascript import ProveJavascript, da_leggere
 from tcv.prove.python import ProvePython
+from tcv.runner import run, which
+from tcv.tools.flow_js import JS_EXT, SCRIPT, Resolver, parser_dir, parser_version, select_files, tsconfigs
+
+SECONDI_DI_LETTURA = 120
 
 STRUMENTI = {"opengrep", "bandit", "ruff", "flow", "flow-js"}
 _PER_CWE = {"CWE-89": "sql", "CWE-564": "sql", "CWE-78": "shell", "CWE-77": "shell", "CWE-88": "shell",
@@ -44,6 +53,51 @@ def explain_guarded(findings: list[Finding], ctx: ProjectContext) -> None:
     python = [(f, tipo) for f, tipo in da_guardare if str(f.path).endswith((".py", ".pyw"))]
     if python:
         _nota(python, ProvePython(_sorgenti(ctx, (".py", ".pyw")), {str(f.path) for f, _ in python}))
+    javascript = [(f, tipo) for f, tipo in da_guardare if str(f.path).endswith(JS_EXT)]
+    if javascript:
+        prove = _prove_js(ctx, {str(f.path) for f, _ in javascript})
+        if prove is not None:
+            _nota(javascript, prove)
+
+
+def _prove_js(ctx: ProjectContext, scelti: set[str]) -> ProveJavascript | None:
+    """None senza Node.js o senza il lettore di JavaScript, o se la lettura non riesce."""
+    node = which("node")
+    if node is None or parser_version() is None:
+        return None
+    sorgenti = {rel: t for rel in select_files(ctx)[0] if (t := leggi_testo(ctx.root / rel)) is not None}
+    risolvi = Resolver(sorgenti, tsconfigs(ctx))
+    alberi = leggi_alberi(node, {rel: ctx.root / rel for rel in da_leggere(sorgenti, scelti, risolvi)})
+    pacchetti = {}
+    for rel in ctx.files:
+        if rel.rsplit("/", 1)[-1] == "package.json":
+            try:
+                dati = json.loads(leggi_testo(ctx.root / rel) or "")
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(dati, dict):
+                pacchetti[rel] = dati
+    return ProveJavascript(sorgenti, alberi, risolvi, pacchetti) if alberi else None
+
+
+def leggi_alberi(node: str, file: dict[str, Path]) -> dict[str, list]:
+    """Gli alberi di @babel/parser; un file che non si legge manca."""
+    with tempfile.TemporaryDirectory(prefix="tcv-prove-") as d:
+        elenco, uscita = Path(d) / "elenco.json", Path(d) / "alberi.jsonl"
+        elenco.write_text(json.dumps([[rel, str(p)] for rel, p in sorted(file.items())]), encoding="utf-8")
+        res = run([node, str(SCRIPT), str(parser_dir()), str(elenco), str(uscita), "intero"], timeout=SECONDI_DI_LETTURA)
+        if res.timed_out or res.returncode != 0 or not uscita.is_file():
+            return {}
+        alberi = {}
+        with uscita.open(encoding="utf-8") as fh:
+            for riga in fh:
+                try:
+                    dati = json.loads(riga)
+                except (ValueError, RecursionError):
+                    continue
+                if "a" in dati:
+                    alberi[dati["p"]] = dati["a"]
+        return alberi
 
 
 def _nota(scelti: list[tuple[Finding, str]], prove) -> None:

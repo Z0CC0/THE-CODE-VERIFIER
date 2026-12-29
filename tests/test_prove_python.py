@@ -31,6 +31,19 @@ def motivo(tipo: str, codice: str, **altri: str):
 
 
 NON_BASTA = {
+    "due funzioni dalla stessa fabbrica": ("sql", """
+        def in_elenco(elenco):
+            def ok(x):
+                return x in elenco
+            return ok
+        buona = in_elenco(('nome', 'data'))
+        @app.get('/x')
+        def x():
+            cattiva = in_elenco(request.args.getlist('colonne'))
+            if not cattiva(request.args['o']):
+                abort(400)
+            return db.execute('select * from t order by ' + request.args['o']).fetchall()  # QUI
+        """),
     "nessun controllo": ("sql", """
         @app.get('/x')
         def x():
@@ -568,6 +581,26 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "fabbrica di controlli": ("sql", "elenco", """
+        def in_elenco(elenco):
+            def ok(x):
+                return x in elenco
+            return ok
+        colonna = in_elenco(('nome', 'data'))
+        @app.get('/x')
+        def x():
+            if not colonna(request.args['o']):
+                abort(400)
+            return db.execute('select * from t order by ' + request.args['o']).fetchall()  # QUI
+        """),
+    "uguale alla cartella o dentro la cartella": ("path", "BASE", """
+        @app.get('/x')
+        def x():
+            p = os.path.realpath(os.path.join(BASE, request.args['n']))
+            if p != BASE and not p.startswith(BASE + os.sep):
+                abort(403)
+            return open(p).read()  # QUI
+        """),
     "controllo asincrono con await": ("sql", "elenco fisso", """
         COLONNE = ('nome', 'data')
         async def controlla(o):

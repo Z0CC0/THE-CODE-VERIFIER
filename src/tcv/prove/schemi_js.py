@@ -10,20 +10,17 @@ Un campo di cui lo schema dice solo «testo» resta un dato qualunque: z.string(
 from __future__ import annotations
 
 import ast
-import re
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tcv.lingua import M_
-from tcv.prove.dominio import (IGNOTO, Dato, Elenco, Motivo, Oggetto, Prova, Stato, Valore, dato, prova_da_modello,
-                               testi, unione)
+from tcv.prove.dominio import IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, dato, prova_da_modello, testi
 
 if TYPE_CHECKING:
     from tcv.prove.javascript import CamminoJs
 
 RICHIESTA = "richiesta"
 # "schema": un campo; "schema-oggetto": i campi; "catena": una regola di express-validator; "controllore": la funzione di ajv.
-TIPI = {"schema", "schema-oggetto", "schema-lista", "esito-schema", "esito-joi", "catena", "esito-richiesta", "controllore", "ajv"}
+TIPI = {"schema", "schema-oggetto", "schema-lista", "esito-schema", "esito-joi", "catena", "esito-catena", "esito-richiesta", "controllore", "ajv"}
 _NUMERICI = {"number", "bigint", "boolean", "date", "bool", "int", "int32", "uint32", "int64", "uint64", "float32", "float64", "nan"}
 _CON_FORMA = {"uuid": "-", "uuidv4": "-", "uuidv7": "-", "guid": "-", "cuid": "", "cuid2": "", "ulid": "", "nanoid": "-_", "hex": "", "alphanum": "",
               "token": "_", "datetime": "-:.+", "iso": "-:.+", "base64url": "-_"}
@@ -136,8 +133,10 @@ def _uno_di(v: Valore) -> Valore:
 def attributo(c: CamminoJs, e: ast.Attribute, o: Oggetto) -> Valore:
     if o.tipo in ("schema", "schema-oggetto", "schema-lista"):
         return frozenset({o}) if e.attr in ("shape", "element") else IGNOTO
-    if o.tipo == "esito-schema":     # S.safeParse(x).data: se non va bene, data non c'e'
-        return o.dati if e.attr in ("data", "output") and isinstance(o.dati, frozenset) else IGNOTO
+    if o.tipo == "esito-schema" and isinstance(o.dati, tuple):     # S.safeParse(x).data: se non va bene, data non c'e'
+        if e.attr in ("data", "output"):
+            return o.dati[1]
+        return dato(("se-vero", o.dati[0])) if e.attr == "success" else dato(("se-falso", o.dati[0])) if e.attr == "error" else IGNOTO
     if o.tipo == "esito-joi" and isinstance(o.dati, tuple):
         if e.attr == "value":
             return o.dati[1]
@@ -150,7 +149,7 @@ def metodo(c: CamminoJs, e: ast.Call, m: str, o: Oggetto, args: list[Valore], st
     if o.tipo == "ajv":
         return frozenset({Oggetto("controllore", _json_schema(c, e, args[0]))}) if m == "compile" and args else IGNOTO
     if o.tipo == "catena" and isinstance(o.dati, tuple):
-        return _continua_catena(c, e, m, o, args)
+        return _continua_catena(c, e, m, o, args, stato)
     if o.tipo not in ("schema", "schema-oggetto", "schema-lista"):
         return IGNOTO
     solo = frozenset({o})
@@ -214,8 +213,10 @@ def _da_regex(c: CamminoJs, e: ast.AST, v: Valore) -> Prova | None:
 # ------------------------------------------------------------------ i dati superano lo schema
 def _applica(c: CamminoJs, e: ast.Call, m: str, schema: Valore, args: list[Valore], stato: Stato) -> Valore:
     validato = _campo(schema)
-    nome_libreria = "joi" if m == "validate" and c.e_joi(e) else ""
-    if nome_libreria:   # Joi restituisce il valore anche quando non va bene: vale solo se non c'e' errore
+    joi = c.e_joi() if m == "validate" else False
+    if joi is None or (not joi and m.endswith(("Async", "validate")) and id(e) not in c.attese):
+        return IGNOTO   # una promessa che nessuno aspetta non ha controllato niente
+    if joi:   # Joi restituisce il valore anche quando non va bene: vale solo se non c'e' errore
         n = c.tutto.numero_nuovo()
         libero, fatti = _da_confermare(validato, n)
         c.tutto.sospesi[n] = [*fatti, *_fatti_sul_grezzo(args[0], schema)]
@@ -224,7 +225,7 @@ def _applica(c: CamminoJs, e: ast.Call, m: str, schema: Valore, args: list[Valor
     if m.startswith("safeParse"):
         n = c.tutto.numero_nuovo()
         c.tutto.sospesi[n] = grezzi
-        return frozenset({Oggetto("esito-schema", validato), })
+        return frozenset({Oggetto("esito-schema", (n, validato))})
     for k, p in grezzi:
         c.tutto.aggiungi_fatto(stato, k, p)
     return validato
@@ -262,15 +263,18 @@ def _fatti_sul_grezzo(v: Valore, schema: Valore) -> list[tuple[tuple, Prova]]:
             campo = _dentro_schema(schema)
             return [((("dato", o[0].chi),), p) for p in campo[0]] if campo and not campo[1] else []
         if s.tipo == "schema-oggetto" and isinstance(o[0].chi, tuple) and o[0].chi[0] == RICHIESTA:
-            return _di_parte(o[0].chi[1], f"{o[0].chi[2]}.", s)
+            return fatti_di_parte(o[0].chi[1], f"{o[0].chi[2]}.", s)
+    if isinstance(o, Elenco) and s.tipo == "schema-oggetto" and isinstance(s.dati, tuple):   # S.parse({ query: req.query })
+        campi = dict(o.campi)
+        return [f for nome, x in s.dati if nome in campi for f in _fatti_sul_grezzo(campi[nome], x)]
     if isinstance(o, Oggetto) and o.tipo == RICHIESTA and s.tipo == "schema-oggetto":
         if o.dati:
-            return _di_parte(str(o.dati), "", s)
-        return [f for parte, x in s.dati or () for f in _di_parte(parte, "", next(iter(x)) if len(x) == 1 else None)]
+            return fatti_di_parte(str(o.dati), "", s)
+        return [f for parte, x in s.dati or () for f in fatti_di_parte(parte, "", next(iter(x)) if len(x) == 1 else None)]
     return []
 
 
-def _di_parte(parte: str, davanti: str, s) -> list[tuple[tuple, Prova]]:
+def fatti_di_parte(parte: str, davanti: str, s) -> list[tuple[tuple, Prova]]:
     if not (isinstance(s, Oggetto) and s.tipo == "schema-oggetto" and isinstance(s.dati, tuple)):
         return []
     out = []
@@ -279,7 +283,7 @@ def _di_parte(parte: str, davanti: str, s) -> list[tuple[tuple, Prova]]:
         if campo and not campo[1]:
             out += [((("dato", (RICHIESTA, parte, davanti + nome)),), p) for p in campo[0]]
         elif campo is None and len(x) == 1:
-            out += _di_parte(parte, f"{davanti}{nome}.", next(iter(x)))
+            out += fatti_di_parte(parte, f"{davanti}{nome}.", next(iter(x)))
     return out
 
 
@@ -289,8 +293,11 @@ def _catena(c: CamminoJs, e: ast.Call, parti: tuple[str, ...], v: Valore) -> Val
     return frozenset({Oggetto("catena", (parti, tuple(nomi), (), False))})
 
 
-def _continua_catena(c: CamminoJs, e: ast.Call, m: str, o: Oggetto, args: list[Valore]) -> Valore:
+def _continua_catena(c: CamminoJs, e: ast.Call, m: str, o: Oggetto, args: list[Valore], stato: Stato) -> Valore:
     from tcv.prove.libreria_js import CONTROLLI
+    if m == "run":
+        in_attesa(stato, fatti_della_catena(o))
+        return frozenset({Oggetto("esito-catena", o.dati)}) if id(e) in c.attese else IGNOTO
     parti, nomi, prove, aperta = o.dati  # type: ignore[misc]
     if m in CONTROLLI:
         come, simboli = CONTROLLI[m]
@@ -325,13 +332,19 @@ def _dati_validati(stato: Stato) -> Valore:
 
 def _in_attesa(stato: Stato) -> tuple:
     v = stato.nomi.get("@validati", frozenset())
-    return tuple(f for a in v if isinstance(a, Oggetto) and isinstance(a.dati, tuple) for f in a.dati)
+    return tuple(f for a in (v if len(v) == 1 else ()) if isinstance(a, Oggetto) and isinstance(a.dati, tuple) for f in a.dati)
 
 
 def in_attesa(stato: Stato, fatti: list[tuple[tuple, Prova]]) -> None:
     """Una regola di express-validator messa prima della rotta: varra' se qualcuno guarda validationResult."""
     if fatti:
         stato.nomi["@validati"] = frozenset({Oggetto("validati", (*_in_attesa(stato), *fatti))})
+
+
+def riporta_attese(fini: list[Stato], stato: Stato) -> None:
+    """Le regole eseguite dentro una funzione passata a map: valgono anche per chi l'ha chiamata."""
+    comuni = [f for f in (_in_attesa(fini[0]) if fini else ()) if all(f in _in_attesa(x) for x in fini)]
+    in_attesa(stato, [f for f in comuni if f not in _in_attesa(stato)])
 
 
 # ------------------------------------------------------------------ JSON Schema: ajv, Fastify
@@ -375,8 +388,9 @@ def fatti_di_fastify(c: CamminoJs, e: ast.AST, opzioni: Valore) -> list[tuple[tu
     out = []
     for nome, v in s.campi:
         if nome in PARTI_FASTIFY:
-            fatto = _json_schema(c, e, v)
-            out += _di_parte(PARTI_FASTIFY[nome], "", next(iter(fatto)))
+            gia_schema = len(v) == 1 and isinstance(a := next(iter(v)), Oggetto) and a.tipo == "schema-oggetto"
+            fatto = v if gia_schema else _json_schema(c, e, v)
+            out += fatti_di_parte(PARTI_FASTIFY[nome], "", next(iter(fatto)))
     return out
 
 
@@ -384,10 +398,17 @@ def fatti_di_fastify(c: CamminoJs, e: ast.AST, opzioni: Valore) -> list[tuple[tu
 def controlla(c: CamminoJs, e: ast.Call, stato: Stato) -> bool:
     """`validationResult(req).isEmpty()` e `valida(req.body)` con valida = ajv.compile(...): il controllo e' passato."""
     if isinstance(e.func, ast.Attribute) and e.func.attr == "isEmpty":
-        if any(isinstance(a, Oggetto) and a.tipo == "esito-richiesta" for a in c.val(e.func.value, stato)):
-            for k, p in _in_attesa(stato):
+        for a in v if len(v := c.val(e.func.value, stato)) == 1 else ():
+            fatti = _in_attesa(stato) if isinstance(a, Oggetto) and a.tipo == "esito-richiesta" else \
+                fatti_della_catena(Oggetto("catena", a.dati)) if isinstance(a, Oggetto) and a.tipo == "esito-catena" else ()
+            for k, p in fatti:
                 c.tutto.aggiungi_fatto(stato, k, p)
             return True
+    if isinstance(e.func, ast.Attribute) and e.func.attr in ("isValid", "isValidSync") and e.args:
+        if e.func.attr == "isValidSync" or id(e) in c.attese:
+            for k, p in _fatti_sul_grezzo(c.val(e.args[0], stato), c.val(e.func.value, stato)):
+                c.tutto.aggiungi_fatto(stato, k, p)
+        return True
     if isinstance(e.func, ast.Attribute) and e.func.attr != "validate":
         return False
     v = c.val(e.func, stato) if not isinstance(e.func, ast.Attribute) else frozenset()
@@ -397,14 +418,3 @@ def controlla(c: CamminoJs, e: ast.Call, stato: Stato) -> bool:
             c.tutto.aggiungi_fatto(stato, k, p)
         return True
     return False
-
-
-def senza_prove(p: Prova) -> Prova:
-    return replace(p, motivi=())
-
-
-def nome_valido(testo: str) -> bool:
-    return bool(re.fullmatch(r"\w+", testo))
-
-
-__all__ = ["TIPI", "attributo", "chiama", "controlla", "fatti_della_catena", "fatti_di_fastify", "in_attesa", "metodo", "Motivo", "unione"]

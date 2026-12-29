@@ -28,7 +28,7 @@ CARTELLE = {"shutil.rmtree", "os.rmdir", "os.makedirs", "os.mkdir", "os.listdir"
 DUE_FILE = {"shutil.copy", "shutil.copyfile", "shutil.move", "os.rename", "os.replace"}
 METODI_CARTELLA = {"rmdir", "mkdir", "iterdir"}
 CLIENTI = re.compile(r"(?:^|\.)(?:session|client|http|https|sess|s|aclient|cliente|sessione|http_client)$", re.I)
-_INTERPRETI = re.compile(r"(?i)^(?:.*[\\/])?(?:python[\d.]*|perl|ruby|node|php|ssh|env|sudo|xargs|find|awk|sed|eval|wsl)(?:\.exe)?$")
+INTERPRETI = re.compile(r"(?i)^(?:.*[\\/])?(?:python[\d.]*|perl|ruby|node|php|ssh|env|sudo|xargs|find|awk|sed|eval|wsl)(?:\.exe)?$")
 
 
 class Operazione:
@@ -46,12 +46,17 @@ def motivi(p: ProvePython, mod: Module, radice: ast.AST, tipo: str, regione: Reg
     scelte = _nella_zona(tutte, zona)
     if scelte is None:
         return None
-    composte = [] if scelte and zona.precisa else _composte(radice, zona, tipo, genitori)
+    composte = [] if scelte and zona.precisa else _composte(p, radice, zona, tipo, genitori)
     if not scelte and not composte:
         return None
-    if not scelte:  # solo il testo che nasce li': contano anche gli usi nella stessa funzione
-        scelte = [o for o in tutte if _funzione_di(o.nodo, genitori) is _funzione_di(composte[0].nodo, genitori)]
     trovati: dict[Motivo, None] = {}
+    if not scelte:  # solo il testo che nasce li': contano anche gli usi nella stessa funzione
+        dove = _funzione_di(composte[0].nodo, genitori)
+        scelte = [o for o in tutte if _funzione_di(o.nodo, genitori) is dove]
+        nata = _dopo_la_nascita(p, composte, tipo, dove or radice, genitori)
+        if nata is not None:   # il controllo arriva dopo: contano i punti in cui la variabile viene usata
+            trovati.update(dict.fromkeys(nata))
+            composte = []
     for o in (*scelte, *composte):
         motivi_qui = _motivi_di(p, o)
         if motivi_qui is None:
@@ -72,6 +77,46 @@ def _motivi_di(p: ProvePython, o: Operazione) -> tuple[Motivo, ...] | None:
                 return None
             out += qui
     return tuple(dict.fromkeys(out))
+
+
+def _dopo_la_nascita(p: ProvePython, composte: list[Operazione], tipo: str, dove: ast.AST,
+                     genitori: dict[int, ast.AST]) -> tuple[Motivo, ...] | None:
+    """`p = path.resolve(BASE, nome)` e il controllo su p subito dopo: i motivi per cui ogni uso di p e' a posto. None se
+    il testo non finisce in una variabile, se un uso non e' provato o se non ce ne sono."""
+    if tipo != "path" or len(composte) != 1 or _motivi_di(p, composte[0]) is not None:
+        return None
+    n, s = composte[0].nodo, genitori.get(id(composte[0].nodo))
+    while isinstance(s, (ast.Call, ast.Attribute, ast.Await)):   # Path(BASE / nome).resolve(), await realpath(join(...))
+        n, s = s, genitori.get(id(s))
+    if not (isinstance(s, ast.Assign) and s.value is n and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name)):
+        return None
+    nome = s.targets[0].id
+    if p.legami_di(dove).get(nome) != 1:
+        return None
+    trovati: list[Motivo] = []
+    for x in ast.walk(dove):
+        if isinstance(x, ast.Name) and x.id == nome and isinstance(x.ctx, ast.Load) and not _solo_guardata(x, genitori):
+            qui = _motivi_di(p, Operazione(x, [x], tipo))
+            if not qui:
+                return None
+            trovati += qui
+    return tuple(trovati) or None
+
+
+_GUARDANO = {"startsWith", "startswith", "endsWith", "endswith", "includes", "indexOf", "relative", "isAbsolute", "is_relative_to",
+             "relative_to", "commonpath", "commonprefix", "isabs", "basename", "extname", "log", "warn", "info", "debug", "error"}
+
+
+def _solo_guardata(x: ast.AST, genitori: dict[int, ast.AST]) -> bool:
+    """La variabile qui viene solo confrontata, controllata o scritta nel registro."""
+    su = genitori.get(id(x))
+    if isinstance(su, (ast.List, ast.Tuple)):
+        su = genitori.get(id(su))
+    if isinstance(su, ast.Attribute):
+        return su.attr in _GUARDANO and isinstance(genitori.get(id(su)), ast.Call)
+    if isinstance(su, ast.Call):
+        return isinstance(su.func, ast.Attribute) and su.func.attr in _GUARDANO
+    return isinstance(su, (ast.Compare, ast.BoolOp, ast.UnaryOp)) or (isinstance(su, ast.If) and su.test is x)
 
 
 class _Zona:
@@ -134,15 +179,14 @@ def _funzione_di(n: ast.AST, genitori: dict[int, ast.AST]) -> ast.AST | None:
 
 
 # ------------------------------------------------------------------ testi composti nella zona
-_FUNZIONI_DI_TESTO = ("format", "join", "replace")
-
-
-def _compone(n: ast.AST) -> bool:
+def _compone(p: ProvePython, n: ast.AST) -> bool:
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+        return n.func.id == p.lib.TESTO == "String"
     return isinstance(n, ast.JoinedStr) or (isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Mod, ast.Div))) or (
-        isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _FUNZIONI_DI_TESTO)
+        isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in p.lib.COMPONGONO)
 
 
-def _composte(radice: ast.AST, zona: _Zona, tipo: str, genitori: dict[int, ast.AST]) -> list[Operazione]:
+def _composte(p: ProvePython, radice: ast.AST, zona: _Zona, tipo: str, genitori: dict[int, ast.AST]) -> list[Operazione]:
     """I testi composti nella zona, ognuno preso tutto intero; per una zona precisa anche l'espressione indicata."""
     trovati: dict[int, ast.expr] = {}
     for n in ast.walk(radice):
@@ -152,22 +196,22 @@ def _composte(radice: ast.AST, zona: _Zona, tipo: str, genitori: dict[int, ast.A
                 trovati[id(n.value)] = n.value
             continue
         esatta = zona.precisa and _posto(n) == (zona.da, zona.a)
-        sulla_riga = not zona.precisa and _compone(n) and getattr(n, "lineno", 0) <= zona.da[0] <= (getattr(n, "end_lineno", 0) or 0)
+        sulla_riga = not zona.precisa and _compone(p, n) and getattr(n, "lineno", 0) <= zona.da[0] <= (getattr(n, "end_lineno", 0) or 0)
         if esatta or sulla_riga:
-            intero = _tutto_intero(n, genitori)
+            intero = _tutto_intero(p, n, genitori)
             if sulla_riga and not _parla_di(intero, tipo):
                 continue
             trovati[id(intero)] = intero
     return [Operazione(n, [n], tipo) for n in trovati.values()]
 
 
-def _tutto_intero(n: ast.expr, genitori: dict[int, ast.AST]) -> ast.expr:
+def _tutto_intero(p: ProvePython, n: ast.expr, genitori: dict[int, ast.AST]) -> ast.expr:
     """Il testo piu' grande di cui l'espressione e' un pezzo."""
     while True:
         su = genitori.get(id(n))
-        if isinstance(su, ast.FormattedValue) or (isinstance(su, ast.Attribute) and su.attr in _FUNZIONI_DI_TESTO):
+        if isinstance(su, ast.FormattedValue) or (isinstance(su, ast.Attribute) and su.attr in p.lib.COMPONGONO):
             su = genitori.get(id(su))
-        if not isinstance(su, ast.expr) or not _compone(su):
+        if not isinstance(su, ast.expr) or not _compone(p, su):
             return n
         n = su
 
@@ -187,10 +231,10 @@ def _operazioni(p: ProvePython, mod: Module, radice: ast.AST, tipo: str) -> list
     out = []
     c = p.Cammino(p, mod, None, registra=False)
     for n in ast.walk(radice):
-        if isinstance(n, ast.Call):
-            nome = c.nome_pieno(n.func, Stato()) or ""
-            metodo = n.func.attr if isinstance(n.func, ast.Attribute) else ""
-            o = _TIPI[tipo](n, nome, metodo) if tipo in _TIPI else None
+        if isinstance(n, (ast.Call, ast.Assign)):
+            nome = (c.nome_pieno(n.func, Stato()) or "") if isinstance(n, ast.Call) else ""
+            metodo = n.func.attr if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) else ""
+            o = p.TIPI[tipo](n, nome, metodo) if tipo in p.TIPI and (isinstance(n, ast.Call) or p.lib.TESTO == "String") else None
             if o is not None:
                 if o.motivo:
                     o.motivo = Motivo(o.motivo.testo, mod.path, n.lineno)
@@ -216,7 +260,7 @@ def _shell(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     senza = shell is None or (isinstance(shell, ast.Constant) and not shell.value)
     if senza and isinstance(primo, (ast.List, ast.Tuple)) and primo.elts and not _runs_shell(e):
         programma = primo.elts[0]
-        if isinstance(programma, ast.Constant) and not _INTERPRETI.match(str(programma.value)):
+        if isinstance(programma, ast.Constant) and not INTERPRETI.match(str(programma.value)):
             return Operazione(e, [], "shell", Motivo(M_("gli argomenti passano in una lista, senza shell"), "", 0))
     return Operazione(e, [primo], "shell")
 
@@ -268,4 +312,4 @@ def _code(e: ast.Call, nome: str, metodo: str) -> Operazione | None:
     return None
 
 
-_TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code}
+TIPI = {"shell": _shell, "sql": _sql, "path": _path, "url": _url, "redirect": _redirect, "html": _html, "code": _code}

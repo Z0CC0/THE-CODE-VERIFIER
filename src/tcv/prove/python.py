@@ -72,6 +72,7 @@ class Tutte(dict):
 class ProvePython:
     Cammino = Cammino
     lib = libreria
+    TIPI = operazioni.TIPI
 
     def __init__(self, sorgenti: dict[str, str], scelti: Iterable[str] | None = None, analisi: Analysis | None = None):
         self.sorgenti = sorgenti
@@ -147,9 +148,10 @@ class ProvePython:
         return self._percorse[nome]
 
     def cammina(self, fn: Function, fuori: Stato, *, registra: bool = False, cattura: dict | None = None,
-                livello: int = 0) -> Cammino:
+                livello: int = 0, di_una_chiamata: bool = False) -> Cammino:
         """Percorre una funzione come parte davvero: chiamata dalla rotta, da altre funzioni o da nessuno che si veda."""
         c = self.Cammino(self, fn.module, fn, registra=registra, cattura=cattura, livello=livello)
+        c.di_una_chiamata = di_una_chiamata
         if fn.qual in self._in_corso:
             raise TroppoLungo
         self._in_corso.append(fn.qual)
@@ -361,16 +363,31 @@ class ProvePython:
         if da.livello >= MAX_CHIAMATE or fn.qual in self._in_corso:
             return None
         # la stessa chiamata con gli stessi valori e gli stessi fatti (val e raffina la guardano piu' volte)
-        chiave = (self.chi_chiama, id(e), fn.qual, da.livello, id(da.cattura), frozenset(legati.items()), frozenset(stato.fatti.items()))
+        if not self.da_ricordare(legati):
+            return self._segui(da, fn, legati, stato)
+        chiave = (self.chi_chiama, id(e), fn.qual, da.livello, id(da.cattura), frozenset(legati.items()), frozenset(stato.fatti.items()),
+                  frozenset(self.in_piu(stato).items()))
         if chiave not in self._chiamate:
             self._chiamate[chiave] = self._segui(da, fn, legati, stato)
         return self._chiamate[chiave]
 
+    def in_piu(self, stato: Stato) -> dict[str, Valore]:
+        """Cio' che la funzione chiamata vede oltre ai suoi parametri."""
+        return {}
+
+    def da_ricordare(self, legati: dict[str, Valore]) -> bool:
+        """La stessa chiamata con gli stessi valori da' sempre lo stesso risultato."""
+        return True
+
+    def fatti_di(self, s: Stato) -> dict:
+        return s.fatti
+
     def _segui(self, da: Cammino, fn: Function, legati: dict[str, Valore], stato: Stato) -> Cammino:
         c = self.Cammino(self, fn.module, fn, registra=False, livello=da.livello + 1, cattura=da.cattura)
+        c.di_una_chiamata = True
         inizio = self.definite_di(da, fn)
         inizio.fatti = dict(stato.fatti)
-        inizio.nomi.update(legati)
+        inizio.nomi.update({**self.in_piu(stato), **legati})
         self._in_corso.append(fn.qual)
         try:
             c.finita = c.blocco(fn.node.body, inizio)
@@ -379,9 +396,26 @@ class ProvePython:
         return c
 
     def definite_di(self, da: Cammino, fn: Function) -> Stato:
-        """Le variabili di fuori che una funzione annidata vede."""
-        trovato = da.definite.get(fn.qual) or self._definite.get(fn.qual)
-        return Stato(dict(trovato.nomi), dict(trovato.fatti)) if trovato and fn.outer else Stato()
+        """Le variabili di fuori che una funzione annidata vede. Se la funzione arriva da un'altra (`ok = in_elenco(LISTA)`)
+        valgono solo quelle uguali per tutti quelli che chiamano la seconda."""
+        if not fn.outer:
+            return Stato()
+        trovato = da.definite.get(fn.qual)
+        if trovato is None:
+            fuori = self.an.functions.get(fn.qual)
+            while fuori is not None and fuori.outer:
+                fuori = self.an.functions.get(fuori.outer)
+            if fuori is not None and fuori.qual not in self._in_corso:
+                self._percorri(fuori, fuori.module)
+            trovato = self._definite.get(fn.qual)
+        return Stato(dict(trovato.nomi), dict(trovato.fatti)) if trovato else Stato()
+
+    def in_corso(self, fn: Function) -> bool:
+        return fn.qual in self._in_corso
+
+    def ricorda_fuori(self, c: Cammino, fn: Function, fuori: Stato) -> None:
+        if not c.di_una_chiamata:
+            self._definite[fn.qual] = fuori
 
     def _passati(self, da: Cammino, fn: Function, e: ast.Call, stato: Stato) -> dict[str, Valore]:
         a = fn.node.args
@@ -409,7 +443,7 @@ class ProvePython:
 
     # ------------------------------------------------------------- come comincia una funzione
     def _ingresso(self, c: Cammino, fn: Function, fuori: Stato) -> Stato:
-        self._definite[fn.qual] = fuori
+        self.ricorda_fuori(c, fn, fuori)
         stato = Stato(dict(fuori.nomi), dict(fuori.fatti))
         rotta = _rotta(fn.node)
         a = fn.node.args
@@ -641,9 +675,8 @@ class ProvePython:
         return v
 
     def _attributo_di(self, cls: str, nome: str) -> Valore:
-        scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))")
-        volte = sum(len(scrive.findall(r)) for r in self._righe_con(nome))
-        if any("setattr(" in r or "__dict__" in r for c in self._stirpe(cls) for r in self._sorgente_di(c)):
+        volte = self._volte_scritto(nome)
+        if any(x in r for c in self._stirpe(cls) for r in self._sorgente_di(c) for x in self.lib.CAMPI_NASCOSTI):
             return IGNOTO
         figlie = [x for x in self.an.classes.values() if x.node is not None and x.qual != cls
                   and self.legami_di(x.node).get(nome) and cls in (s.qual for s in self._stirpe(x.qual))]
@@ -663,6 +696,11 @@ class ProvePython:
                 fine = dentro.blocco(init.node.body[:init.node.body.index(s)], stato)
                 return fine.visto(dentro.val(s.value, fine)) if fine is not None and s.value is not None else IGNOTO
         return IGNOTO
+
+    def _volte_scritto(self, nome: str) -> int:
+        """Quante volte, in tutto il progetto, si scrive in un campo con quel nome."""
+        scrive = re.compile(rf"\.{re.escape(nome)}(?:{_CRESCE}|\s*(?::[^=\n]+)?=(?!=))")
+        return sum(len(scrive.findall(r)) for r in self._righe_con(nome))
 
     def _sorgente_di(self, c: Class) -> list[str]:
         if c.node is None:
@@ -686,7 +724,7 @@ class ProvePython:
             prese += self._chiamate_da(radice, mod).get(fn.qual, [])
         if not {id(e) for _, e in chiamate} <= {id(e) for e, _, _ in prese}:
             return {}, {}  # qualche chiamata non e' stata raggiunta
-        insieme = unisci_stati([Stato({n: s.visto(v) for n, v in legati.items()}, s.fatti) for _, legati, s in prese])
+        insieme = unisci_stati([Stato({n: s.visto(v) for n, v in legati.items()}, self.fatti_di(s)) for _, legati, s in prese])
         return (insieme.nomi, {k: v for k, v in insieme.fatti.items() if _della_richiesta(k)}) if insieme else ({}, {})
 
     def _chiamate_da(self, radice: Function | None, mod: Module) -> dict[str, list]:

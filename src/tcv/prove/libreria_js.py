@@ -16,11 +16,10 @@ from typing import TYPE_CHECKING
 from tcv.lingua import M_, Testo
 from tcv.prove import schemi_js
 from tcv.prove.dominio import (GIUNTO, IGNOTO, Dato, Elenco, Oggetto, Prova, Stato, Valore, concatena, conserva, dato,
-                               elementi_di, inerte, prova_da_modello, provato, prove_da_vietati, scritto, testi,
-                               testo_scritto, unione)
+                               e_testo, elementi_di, inerte, prova_da_modello, provato, prove_da_vietati, reso_testo,
+                               scritto, testi, testo_scritto, unione)
 from tcv.prove.libreria import (_da_elenco, _inerte, _join, _risolvi, _sul_solo, _unisci_percorsi, numerico,
                                 parte_di_indirizzo)
-from tcv.prove.traduci_js import scritto_come
 from tcv.tools.flow import _dotted
 
 if TYPE_CHECKING:
@@ -31,8 +30,13 @@ MAIUSCOLE_E_SPAZI = ("toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd
 TESTO, VERO_O_FALSO = "String", "Boolean"
 STESSA_RADICE: set[str] = set()
 FERMANO = {"process.exit", "process.abort", "process.kill", "next/navigation.notFound", "next/navigation.redirect"}
-PARTI = {"query", "params", "body", "headers", "cookies", "signedCookies", "files", "file", "querystring"}
-SEMPRE_TESTO = {"params", "headers", "cookies"}   # Express: solo query e body possono portare liste e oggetti
+PARTI = {"query", "params", "body", "headers", "cookies", "signedCookies", "files", "file", "locals", "state"}
+SEMPRE_TESTO = {"params", "headers"}   # Express: gli altri possono portare liste e oggetti
+MUTANO = {"push", "unshift", "splice", "sort", "reverse", "fill", "set", "add", "delete", "clear", "pop", "shift", "copyWithin"}
+CAMPI_NASCOSTI = ("Object.assign(this", "defineProperty(this")
+COMPONGONO = ("join", "resolve", "normalize", "concat", "replace", "replaceAll")
+_CAMBIANO = {"Object.assign", "Object.defineProperty", "Object.defineProperties", "Object.setPrototypeOf", "Reflect.set",
+             "lodash.assign", "lodash.merge", "lodash.set", "lodash.defaults", "lodash.extend", "lodash.pull", "lodash.remove"}
 _TESTI_DELLA_RICHIESTA = {"url", "originalUrl", "path", "ip", "method", "hostname", "protocol", "baseUrl"}
 
 NUMERI = {"Number", "parseInt", "parseFloat", "Number.parseInt", "Number.parseFloat", "BigInt", "Date.parse", "Date.UTC",
@@ -116,10 +120,10 @@ def _attributo_di(c: CamminoJs, e: ast.Attribute, a, base: Valore, stato: Stato)
         return provato("numero") if nome == "length" else c.nuovo()
     if any(p.come == "programma" for p in d.prove):
         return provato("programma")
-    if nome == "length" and (d.testo or inerte(d) is not None):
+    if nome == "length" and (e_testo(d) or inerte(d) is not None):
         return provato("numero")
     if isinstance(d.chi, tuple) and d.chi[:1] == (RICHIESTA,):
-        return dato((RICHIESTA, d.chi[1], f"{d.chi[2]}.{nome}"))
+        return c.legge_richiesta(d.chi[1], f"{d.chi[2]}.{nome}", stato)
     return c.campo(frozenset({a}), nome)
 
 
@@ -132,9 +136,15 @@ def _attributo_di_oggetto(c: CamminoJs, e: ast.Attribute, o: Oggetto, stato: Sta
         return c.legge_richiesta(str(o.dati), nome, stato)
     if o.tipo == "campi" and isinstance(o.dati, tuple):
         return dict(o.dati).get(nome, IGNOTO)
+    if o.tipo == "risposta" and nome in ("locals", "req", "request"):
+        return frozenset({Oggetto(RICHIESTA, "locals" if nome == "locals" else "")})
     if o.tipo == "indirizzo" and isinstance(o.dati, frozenset):
         if nome in _DELL_INDIRIZZO:
             return frozenset({Oggetto("hostname", o.dati)})
+        if nome == "protocol":
+            return frozenset({Oggetto("protocollo", o.dati)})
+        if nome == "searchParams":
+            return frozenset({Oggetto("parametri", c.tutto.numero_di(o))})
         return o.dati if nome == "href" else dato(None, testo=True)
     if o.tipo == "percorso-scomposto" and nome in ("base", "name", "ext"):
         return _sul_solo(c, e, "nome", M_("path.parse().{attributo} tiene solo il nome del file, senza cartelle", attributo=nome))
@@ -175,7 +185,7 @@ def testo_di(c: CamminoJs, v: Valore) -> Valore:
     out = []
     for a in v:
         if isinstance(a, tuple):
-            out.append(frozenset({tuple(replace(p, testo=True) if isinstance(p, Dato) else p for p in a)}))
+            out.append(frozenset({tuple(reso_testo(p) if isinstance(p, Dato) else p for p in a)}))
         elif isinstance(a, Oggetto) and a.tipo == "indirizzo" and isinstance(a.dati, frozenset):
             out.append(a.dati)
         elif isinstance(a, Oggetto) and a.tipo in ("data", "regex"):
@@ -200,8 +210,10 @@ def chiama(c: CamminoJs, e: ast.Call, nome: str, stato: Stato) -> Valore:
     """Il risultato di una chiamata a una libreria, a una funzione del linguaggio o a un metodo."""
     base = c.val(e.func.value, stato) if isinstance(e.func, ast.Attribute) else None
     args = [c.val(a, stato) for a in e.args]
-    if nome.startswith("@"):
+    if nome.startswith("@") and "/" not in nome:
         return _speciali(c, e, nome[1:], args, stato)
+    if nome in c.an.classes:
+        return c.tutto.costruisci(c, nome, e, args, {}, stato)
     sparsi = any(isinstance(a, ast.Starred) for a in e.args)
     for fa in (_numeri, _del_linguaggio, _escape, _percorsi, _indirizzi, _oggetti, schemi_js.chiama):
         trovato = fa(c, e, nome, args, stato) if not sparsi or fa in (_oggetti, schemi_js.chiama) else None
@@ -294,7 +306,7 @@ def _escape(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: Sta
         return c.nuovo()  # etichette e attributi ammessi scelti a mano: non si giudica
     if come in ("nome", "estensione") and len(args) > 1 and testi(args[1]) is None:
         return c.nuovo()
-    m = c.perche(e, _DICE[come].con(funzione=nome))
+    m = c.perche(e, M_(_DICE[come], funzione=nome))
     d = next(iter(c.nuovo()))[0]
     prova = Prova("caratteri", (m,), "-") if come == "slug" else Prova("nome" if come == "estensione" else come, (m,))
     return frozenset({(replace(d, prove=(prova,), testo=True),)})
@@ -304,8 +316,7 @@ def _escape(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: Sta
 def _solo_testi(v: Valore) -> Valore:
     """path.join e path.resolve si fermano con un errore se un pezzo non e' un testo: i controlli fatti con includes
     valgono come se lo fosse."""
-    return frozenset(tuple(replace(p, testo=True, prove=tuple(replace(q, come="senza") if q.come == "senza-testo" else q for q in p.prove))
-                           if isinstance(p, Dato) else p for p in a) if isinstance(a, tuple) else (Dato(None, testo=True),) for a in v)
+    return _con_testo(frozenset(a if isinstance(a, tuple) else (Dato(),) for a in v))
 
 
 def _con_testo(v: Valore) -> Valore:
@@ -347,7 +358,7 @@ def _indirizzi(c: CamminoJs, e: ast.Call, nome: str, args: list[Valore], stato: 
                 return concatena(provato("programma"), args[0])
         return frozenset({Oggetto("indirizzo", testo_di(c, args[0]))})
     if nome in ("URLSearchParams", "url.URLSearchParams"):
-        return dato(next(iter(c.nuovo()))[0].chi)
+        return frozenset({Oggetto("parametri", c.tutto.numero_di(Oggetto("ricerca", args[0] if args else None)))})
     return None
 
 
@@ -402,9 +413,18 @@ def _metodi(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore],
 def _metodi_di_oggetto(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore], stato: Stato) -> Valore | None:
     if len(base) != 1 or not isinstance(o := next(iter(base)), Oggetto):
         return None
-    if o.tipo == RICHIESTA and m in ("get", "header") and args:
+    if o.tipo == RICHIESTA and m == "get" and args:
         nomi = testi(args[0])
         return c.legge_richiesta("headers", nomi[0].lower(), stato) if nomi and len(nomi) == 1 else c.nuovo()
+    if o.tipo == "parametri" and m in ("set", "append", "delete"):
+        c.tutto.parametri_cambiati(o.dati)
+        return provato("scritto")
+    if o.tipo == "parametri" and m == "get" and args:   # u.searchParams.get("n"): lo stesso testo ogni volta
+        nomi = testi(args[0])
+        return dato(("parametro", o.dati, nomi[0]), testo=True) if nomi and len(nomi) == 1 else dato(None, testo=True)
+    if o.tipo == RICHIESTA and m in ("query", "param", "header") and args:   # Hono: c.req.query("n")
+        nomi = testi(args[0])
+        return c.legge_richiesta({"param": "params", "header": "headers"}.get(m, m), nomi[0], stato) if nomi and len(nomi) == 1 else c.nuovo()
     if o.tipo == "indirizzo" and m in ("toString", "toJSON") and isinstance(o.dati, frozenset):
         return o.dati
     if o.tipo == "data":
@@ -514,7 +534,10 @@ _CON_FUNZIONE = {"map", "flatMap", "filter", "find", "findLast", "forEach", "som
 
 def _metodi_di_lista(c: CamminoJs, e: ast.Call, m: str, base: Valore, args: list[Valore], stato: Stato) -> Valore | None:
     if m in _CON_FUNZIONE and e.args:
-        return _con_funzione(c, e, m, base, stato)
+        regole = c.regole_in_fila(base)
+        if regole and m in ("map", "forEach"):   # regole.map(r => r.run(req)): si eseguono tutte
+            return frozenset({Elenco(unione([c.applica(e.args[0], [r, provato("numero")], stato, e) for r in regole]))})
+        return _con_funzione(c, e, m, base, stato) if not regole else c.nuovo()
     if not all(isinstance(a, Elenco) for a in base):
         return None
     elementi = unione([a.elementi for a in base if isinstance(a, Elenco)]) if any(isinstance(a, Elenco) and a.elementi for a in base) \
@@ -614,14 +637,17 @@ def _metodo_che_controlla(c: CamminoJs, e: ast.Call, f: ast.Attribute, stato: St
     if not e.args:
         return
     base = c.val(f.value, stato)
-    if f.attr in ("test", "exec"):
-        _modello(c, e, base, e.args[0], stato)
-    elif f.attr == "match":
-        _modello(c, e, c.val(e.args[0], stato), f.value, stato)
+    if f.attr in ("test", "exec", "match"):
+        modello, soggetto = (c.val(e.args[0], stato), f.value) if f.attr == "match" else (base, e.args[0])
+        _modello(c, e, modello, soggetto, stato)
+        for a in modello if len(modello) == 1 else ():
+            if isinstance(a, Oggetto) and a.tipo == "regex" and isinstance(a.dati, tuple) and "m" not in a.dati[1] \
+                    and (ammessi := protocolli_del_modello(a.dati[0])):
+                c.solo_protocolli(soggetto, ammessi, e, stato)
     elif f.attr in ("includes", "has", "hasOwnProperty") and all(isinstance(a, Elenco) for a in base):
         c.nell_elenco(e.args[0], f.value, e, stato, chiavi=f.attr != "includes")
     elif f.attr == "startsWith":
-        _comincia_con(c, e, f, stato)
+        comincia_con(c, e, f, stato)
     elif f.attr == "endsWith" and parte_di_indirizzo(base):
         finali = testi(c.val(e.args[0], stato))
         if finali and all(re.match(r"\.[\w-]+(?:\.[\w-]+)+$", x) for x in finali):
@@ -629,6 +655,31 @@ def _metodo_che_controlla(c: CamminoJs, e: ast.Call, f: ast.Attribute, stato: St
             c._sito_controllato(base, Prova("elenco", (m,)), stato)
     elif f.attr in ("every", "some"):
         c.ogni_o_qualcuno(e, f, stato, vero=True)
+
+
+def solo_legge(nome: str, metodo: str) -> bool:
+    """La funzione di libreria non cambia le liste che riceve."""
+    return nome not in _CAMBIANO and (nome.partition(".")[0] in _SOLO_LETTURA or metodo in _METODI_CHE_LEGGONO)
+
+
+_SOLO_LETTURA = {"Object", "Array", "JSON", "console", "path", "Set", "Map", "Number", "String", "Boolean", "zod", "joi", "yup", "fs", "child_process",
+                 "express-validator", "ajv", "axios", "fetch", "crypto", "util", "pg-format", "mysql2", "validator"}
+_METODI_CHE_LEGGONO = {"query", "execute", "run", "all", "get", "prepare", "raw", "json", "send", "render", "includes", "has", "concat", "status",
+                       "compile", "validate", "log", "info", "warn", "error", "debug", "isIn", "map", "filter", "every", "some", "find", "forEach"}
+
+
+def cambia_argomento(nome: str) -> bool:
+    """Object.assign(x, ...) e simili modificano il primo argomento."""
+    return nome in _CAMBIANO
+
+
+def senza_il_modello(c: CamminoJs, e: ast.AST, regex: Valore, soggetto: ast.expr, stato: Stato) -> None:
+    """L'espressione regolare non trova niente nel testo."""
+    for a in regex if len(regex) == 1 else ():
+        if isinstance(a, Oggetto) and a.tipo == "regex" and isinstance(a.dati, tuple) and not set(a.dati[1]) - set("iu"):
+            m = c.perche(e, M_("rifiutato se l'espressione regolare {modello} trova qualcosa", modello=a.dati[0][:60]))
+            for p in prove_da_vietati(a.dati[0], m):
+                c.prova_su(soggetto, p, stato)
 
 
 def smentita(c: CamminoJs, e: ast.Call, nome: str, stato: Stato) -> None:
@@ -643,11 +694,10 @@ def smentita(c: CamminoJs, e: ast.Call, nome: str, stato: Stato) -> None:
             c.ogni_o_qualcuno(e, f, stato, vero=False)
             return
         if f.attr == "test":
-            for a in c.val(f.value, stato):
-                if isinstance(a, Oggetto) and a.tipo == "regex" and isinstance(a.dati, tuple) and not set(a.dati[1]) - set("iu"):
-                    m = c.perche(e, M_("rifiutato se l'espressione regolare {modello} trova qualcosa", modello=a.dati[0][:60]))
-                    for p in prove_da_vietati(a.dati[0], m):
-                        c.prova_su(e.args[0], p, stato)
+            senza_il_modello(c, e, c.val(f.value, stato), e.args[0], stato)
+            return
+        if f.attr == "match":
+            senza_il_modello(c, e, c.val(e.args[0], stato), f.value, stato)
             return
         cercati = testi(c.val(e.args[0], stato)) or []
         if f.attr == "startsWith" and cercati == [".."]:
@@ -661,7 +711,7 @@ def senza_il_testo(c: CamminoJs, dove: ast.AST, soggetto: ast.expr, cercato: str
     if cercato not in ("..", "/", "\\", "."):
         return
     v = c.val(soggetto, stato)
-    di_testo = all(isinstance(a, tuple) and all(isinstance(p, str) or p.testo for p in a) for a in v)
+    di_testo = all(isinstance(a, tuple) and all(isinstance(p, str) or e_testo(p) for p in a) for a in v)
     m = c.perche(dove, M_("rifiutato se contiene «{testo}»", testo=cercato))
     c.prova_su(soggetto, Prova("senza" if di_testo else "senza-testo", (m,), cercato), stato)
 
@@ -677,13 +727,27 @@ def _modello(c: CamminoJs, e: ast.Call, regex: Valore, soggetto: ast.expr, stato
         c.prova_su(soggetto, p, stato)
 
 
-def _comincia_con(c: CamminoJs, e: ast.Call, f: ast.Attribute, stato: Stato) -> None:
+_INIZIO_CON_PROTOCOLLO = re.compile(r"\^(?:\(\?:)?(https?\??|\(\?:https?\??\)):\)?(?:\\?/)*")
+
+
+def protocolli_del_modello(modello: str) -> list[str]:
+    """`^https?:\\/\\/`: i protocolli che lascia passare."""
+    m = _INIZIO_CON_PROTOCOLLO.match(modello)
+    if m is None or "|" in modello:
+        return []
+    return ["https:"] if m.group(1).strip("(?:)") == "https" else ["http:", "https:"]
+
+
+def comincia_con(c: CamminoJs, e: ast.Call, f: ast.Attribute, stato: Stato) -> None:
     """`p.startsWith(BASE + path.sep)` con p passato da path.join o path.resolve; `u.startsWith("https://sito.it/")`."""
     inizio = c.val(e.args[0], stato)
     scritti = testi(inizio) if all(isinstance(a, tuple) for a in inizio) else None
     if scritti and all(re.match(r"(?i)https?://[^/\s?#@\\]+/", x) for x in scritti):
         m = c.perche(e, M_("controllato che cominci con {inizio}", inizio=", ".join(scritti)[:80]))
-        c.prova_su(f.value, Prova("host", (m,)), stato)
+        c.prova_su(f.value, Prova("host", (m,), "https" if all(x.lower().startswith("https:") for x in scritti) else ""), stato)
+        return
+    if scritti and all(re.match(r"(?i)https?:", x) for x in scritti):
+        c.solo_protocolli(f.value, sorted({x.split(":")[0].lower() + ":" for x in scritti}), e, stato)
         return
     chiuso = all(isinstance(a, tuple) and a and isinstance(a[-1], str) and a[-1][-1:] in ("/", "\\", GIUNTO) for a in inizio)
     if chiuso and c.affidabile(inizio):
@@ -692,7 +756,3 @@ def _comincia_con(c: CamminoJs, e: ast.Call, f: ast.Attribute, stato: Stato) -> 
 
 def caratteri_ammessi(c: CamminoJs, test: ast.expr, lettera: str, stato: Stato, vero: bool) -> str | None:
     return None
-
-
-def nome_mostrato(e: ast.expr) -> str:
-    return scritto_come(_dotted(e) or "")

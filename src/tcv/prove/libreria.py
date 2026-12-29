@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from tcv.prove.cammino import Cammino
 
 RICHIESTA = "richiesta"
+# Metodi che cambiano la lista, l'insieme o il dizionario su cui si chiamano.
+MUTANO = {"append", "add", "update", "extend", "insert", "setdefault", "appendleft", "remove", "discard", "pop", "clear", "__setitem__"}
 MAIUSCOLE_E_SPAZI = ("lower", "upper", "strip", "casefold")  # cambiano la forma, non cio' che il testo puo' fare
 TESTO, VERO_O_FALSO = "str", "bool"
 FERMANO = {*EXITS, *NON_TORNANO, "pytest.skip", "pytest.fail"}
@@ -751,3 +753,8 @@ def _comincia_con(c: Cammino, e: ast.Call, f: ast.Attribute, stato: Stato) -> No
 
 Fa = Callable[..., Valore | None]
 __all__ = ["chiama", "controlla", "elemento", "attributo", "oggetto", "normale"]
+
+
+def cambia_argomento(e: ast.Call) -> ast.expr | None:
+    """L'argomento che la chiamata modifica, se e' una di quelle che lo fanno."""
+    return e.args[0] if isinstance(e.func, ast.Name) and e.func.id in ("setattr", "delattr") and e.args else None

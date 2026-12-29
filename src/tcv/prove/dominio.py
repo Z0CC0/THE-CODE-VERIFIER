@@ -20,7 +20,8 @@ from tcv.lingua import M_, Testo, unisci
 from tcv.tools.flow import EXTRA_CHARS, SQL_TEXT, anchored_chars
 
 # "cartella": svuotare, elencare o creare cartelle, dove anche un nome come ".." fa danno.
-TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html")
+# "external": un indirizzo aperto con il programma di sistema, dove conta anche il protocollo.
+TIPI = ("shell", "code", "deserialization", "sql", "path", "cartella", "url", "redirect", "html", "external")
 MAX_VARIANTI = 12
 GIUNTO = "\x02"   # la giunzione di os.path.join e di Path / x: un pezzo assoluto dopo di lei butta via cio' che precede
 OSCURO = "\x00"   # testo del codice che qui non si conosce: dopo di lui non si sa se si e' fra virgolette
@@ -40,7 +41,7 @@ class Prova:
     numero, elenco (uno dei valori scritti nel codice), scritto (testo del codice), programma (cartella o indirizzo
     scelti da chi avvia il programma), caratteri (solo lettere, cifre e `simboli`), nome (un nome senza cartelle, ma
     puo' essere ".."), nome-pulito (mai ".."), dentro (percorso controllato dentro una cartella), senza (non contiene
-    `simboli`), senza-testo (lo stesso, ma solo se e' un testo e non una lista), html, html-testo (escape senza virgolette), html-pulito (ripulito da una libreria), shell, sql
+    `simboli`), senza-testo (lo stesso, ma solo se e' un testo e non una lista), testo (non e' una lista), html, html-testo (escape senza virgolette), html-pulito (ripulito da una libreria), shell, sql
     (escape della libreria del database), percento (codifica degli indirizzi; percento-js lascia l'apice), host (sito controllato), interno
     (indirizzo del programma stesso), elementi (ogni elemento ha le prove `interne`)."""
     come: str
@@ -237,7 +238,7 @@ def chiave_di(a) -> Hashable:
         return None
     if not any(isinstance(p, Dato) for p in a):
         return None
-    return tuple(p if isinstance(p, str) else ("dato", p.chi) for p in a)
+    return tuple(p if isinstance(p, str) else ("dato", _di_chi(p.chi)) for p in a)
 
 
 @dataclass
@@ -283,7 +284,26 @@ def applica(a, fatti: dict[Hashable, tuple[Prova, ...]]):
 def _nuove(d: Dato, fatti: dict[Hashable, tuple[Prova, ...]]) -> tuple[Prova, ...]:
     if d.chi is None:
         return ()
-    return tuple(p for p in fatti.get((("dato", d.chi),), ()) if p not in d.prove)
+    da_testo = d.chi != _di_chi(d.chi)
+    return tuple(p for p in fatti.get((("dato", _di_chi(d.chi)),), ()) if p not in d.prove and not (da_testo and p.come == "senza-testo"))
+
+
+def _di_chi(chi: Hashable) -> Hashable:
+    """String(x) e x sono lo stesso testo: cio' che si prova dell'uno vale per l'altro."""
+    return chi[1] if isinstance(chi, tuple) and len(chi) == 2 and chi[0] == "testo" else chi
+
+
+def reso_testo(d: Dato) -> Dato:
+    """Il dato dopo String(x) o dentro un testo piu' grande. Se poteva essere una lista, un controllo che valeva solo
+    per i testi (`x.includes("..")`) non vale piu'."""
+    if e_testo(d):
+        return replace(d, testo=True)
+    return replace(d, testo=True, chi=None if d.chi is None else ("testo", d.chi),
+                   prove=tuple(p for p in d.prove if p.come != "senza-testo"))
+
+
+def e_testo(d: Dato) -> bool:
+    return d.testo or any(p.come == "testo" for p in d.prove)
 
 
 def parla_di(k: Hashable, chi: Hashable) -> bool:
@@ -349,7 +369,7 @@ def prova_da_modello(modello: str, opzioni_sicure: bool, intero: bool, motivo: M
 # ------------------------------------------------------------------ e' sicuro per questo pericolo?
 def _quello_che_manca(d: Dato) -> dict[str, tuple[Motivo, ...]]:
     """I simboli che di certo non ci sono piu' (tolti o sostituiti), con il motivo."""
-    return {p.simboli: p.motivi for p in _con(d, "senza")}
+    return {p.simboli: p.motivi for p in _con(d, "senza", *(["senza-testo"] if e_testo(d) else []))}
 
 
 def prove_da_vietati(modello: str, motivo: Motivo) -> list[Prova]:
@@ -377,6 +397,8 @@ def motivi_sicuri(tipo: str, v: Valore) -> tuple[Motivo, ...] | None:
     for a in v:
         if isinstance(a, Elenco):
             trovati = motivi_sicuri(tipo, a.elementi)
+        elif isinstance(a, Oggetto) and a.tipo == "indirizzo" and isinstance(a.dati, frozenset) and tipo in ("url", "redirect"):
+            trovati = motivi_sicuri(tipo, a.dati)
         elif isinstance(a, tuple):
             trovati = controllo(a)
         else:
@@ -508,9 +530,9 @@ def _pezzo_di_percorso(a: Pezzi, d: Dato, i: int, cartella: bool) -> tuple[Motiv
 
 def _senza_uscite(a: Pezzi, d: Dato, i: int, stretto: bool) -> tuple[Motivo, ...] | None:
     """Un testo che non contiene "..", oppure ne' separatori ne' "..": controlli `if "/" in nome: abort(400)`."""
-    prove = [p for p in _con(d, "senza")]
-    manca = {p.simboli for p in prove}
-    motivi = tuple(m for p in prove for m in p.motivi)
+    trovati = _quello_che_manca(d)
+    manca = set(trovati)
+    motivi = tuple(m for x in trovati.values() for m in x)
     senza_separatori = {"/", "\\"} <= manca and i > 0
     if ".." in manca or "." in manca:
         attaccato = i > 0 and not _prima_e_giunto(a, i)
@@ -577,6 +599,17 @@ def _redirect(a: Pezzi) -> tuple[Motivo, ...] | None:
     return _url(a)
 
 
+def _external(a: Pezzi) -> tuple[Motivo, ...] | None:
+    """shell.openExternal: solo un sito scritto nel codice con il suo https://, o controllato insieme al protocollo."""
+    primo = a[0] if a else ""
+    if isinstance(primo, Dato) and (p := next((x for x in _con(primo, "host") if x.simboli == "https"), None)) and len(a) == 1:
+        return p.motivi
+    motivi = _pezzo_per_pezzo(a, lambda d, i: None)
+    if motivi is not None:
+        return motivi
+    return () if _SITO_FISSO.match(_indirizzo_con_segni(a)) else None
+
+
 # --- pagine
 _BLOCCHI = re.compile(r"<!--.*?-->|<(script|style|textarea|title|template|iframe)\b.*?</\1\s*>", re.I | re.S)
 _ATTR_PERICOLOSI = re.compile(r"^(?:on.*|href|src|srcset|srcdoc|action|formaction|style|data|xlink:href|background|"
@@ -635,7 +668,7 @@ def _html(a: Pezzi) -> tuple[Motivo, ...] | None:
 
 _CONTROLLI: dict[str, Callable[[Pezzi], tuple[Motivo, ...] | None]] = {
     "shell": _shell, "code": _solo_inerti, "deserialization": _solo_inerti, "sql": _sql, "path": _percorso,
-    "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html,
+    "cartella": _cartella, "url": _url, "redirect": _redirect, "html": _html, "external": _external,
 }
 
 

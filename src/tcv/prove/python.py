@@ -168,11 +168,33 @@ class ProvePython:
         return self._legami[id(nodo)]
 
     def cambiate_dentro(self, nodo: ast.AST) -> set[str]:
-        """Le variabili di quell'ambito che una funzione scritta li' dentro assegna (nonlocal)."""
+        """Le variabili di quell'ambito che una funzione scritta li' dentro assegna (nonlocal) o cambia (lista.append)."""
         if id(nodo) not in self._cambiate_dentro:
-            self._cambiate_dentro[id(nodo)] = {x for n in ast.walk(nodo) if isinstance(n, ast.Nonlocal) for x in n.names} \
-                if not isinstance(nodo, ast.Module) else set()
+            trovate: set[str] = set()
+            for n in ast.walk(nodo) if not isinstance(nodo, ast.Module) else ():
+                if isinstance(n, ast.Nonlocal):
+                    trovate.update(n.names)
+                elif n is not nodo and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    trovate |= {x for x in self.mutati(n) if not self.legami_di(n).get(x)}
+            self._cambiate_dentro[id(nodo)] = trovate
         return self._cambiate_dentro[id(nodo)]
+
+    def mutati(self, nodo: ast.AST) -> set[str]:
+        """I nomi degli oggetti a cui quel codice aggiunge, toglie o cambia qualcosa."""
+        out: set[str] = set()
+        for n in ast.walk(nodo):
+            base = None
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in self.lib.MUTANO:
+                base = n.func.value
+            elif isinstance(n, (ast.Subscript, ast.Attribute)) and isinstance(n.ctx, (ast.Store, ast.Del)):
+                base = n.value
+            elif isinstance(n, ast.Call):
+                base = self.lib.cambia_argomento(n)
+            while isinstance(base, (ast.Subscript, ast.Attribute)):
+                base = base.value
+            if isinstance(base, ast.Name):
+                out.add(base.id)
+        return out
 
     def campi_scritti(self, nodo: ast.AST) -> set[str]:
         """I nomi dei campi che la funzione (o una funzione dentro) assegna a qualche oggetto."""

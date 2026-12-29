@@ -484,6 +484,38 @@ NON_BASTA = {
             ricarica()
             return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
         """),
+    "elenco allungato da una funzione interna": ("sql", """
+        @app.get('/x')
+        def x():
+            ok = ['nome', 'data']
+            def aggiungi():
+                ok.append(request.args['altro'])
+            aggiungi()
+            o = request.args['o']
+            if o not in ok:
+                abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "controllo asincrono senza await": ("sql", """
+        async def controlla(o):
+            if o not in ('nome', 'data'):
+                raise ValueError(o)
+        @app.get('/x')
+        async def x():
+            o = request.args['o']
+            controlla(o)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
+    "risposta asincrona senza await": ("sql", """
+        async def ammesso(o):
+            return o in ('nome', 'data')
+        @app.get('/x')
+        async def x():
+            o = request.args['o']
+            if not ammesso(o):
+                abort(400)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
     "tolto solo ../": ("path", """
         @app.get('/x')
         def x():
@@ -536,6 +568,17 @@ def test_un_controllo_che_non_basta_non_prova_niente(nome):
 
 # ------------------------------------------------------------------ i controlli che bastano
 BASTA = {
+    "controllo asincrono con await": ("sql", "elenco fisso", """
+        COLONNE = ('nome', 'data')
+        async def controlla(o):
+            if o not in COLONNE:
+                raise ValueError(o)
+        @app.get('/x')
+        async def x():
+            o = request.args['o']
+            await controlla(o)
+            return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+        """),
     "vietati i caratteri strani": ("sql", "[^a-z_]", """
         @app.get('/x')
         def x():

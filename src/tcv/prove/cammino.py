@@ -48,6 +48,7 @@ class Cammino:
         self.definite: dict[str, Stato] = {}
         self.genera = False
         self.cambiate_dentro = tutto.cambiate_dentro(funzione.node if funzione else modulo.tree)
+        self.attese: set[int] = set()   # chiamate con `await` davanti
 
     # -------------------------------------------------------------- strumenti
     def nuovo(self) -> Valore:
@@ -129,7 +130,7 @@ class Cammino:
         return stato
 
     def catturato(self, stato: Stato) -> Stato:
-        fuori = {n: v for n, v in stato.nomi.items() if self.legami.get(n, 0) <= 1}
+        fuori = {n: v for n, v in stato.nomi.items() if self.legami.get(n, 0) <= 1 and n not in self.cambiate_dentro}
         return Stato(fuori, dict(stato.fatti))
 
     def _i_classe(self, s: ast.ClassDef, stato: Stato) -> Stato:
@@ -248,7 +249,7 @@ class Cammino:
         chiamata = s.value.value if isinstance(s.value, ast.Await) else s.value
         if isinstance(chiamata, ast.Call):
             nome = self.nome_pieno(chiamata.func, stato)
-            if self.tutto.non_torna(nome):
+            if self.tutto.non_torna(nome) and self._eseguita(self.tutto.funzione(nome), chiamata):
                 return None
             return self.lib.dopo(self, chiamata, nome or "", stato)
         return stato
@@ -384,6 +385,7 @@ class Cammino:
         self.val(test, stato)
         if isinstance(test, ast.Await):
             test = test.value
+            self.attese.add(id(test))
         if isinstance(test, ast.Call):
             return self._raffina_chiamata(test, stato, vero)
         return stato
@@ -543,6 +545,8 @@ class Cammino:
 
     def _raffina_del_progetto(self, fn: Function, e: ast.Call, stato: Stato, vero: bool) -> Stato | None:
         """Una funzione del progetto che risponde si' o no: cosa prova la risposta."""
+        if not self._eseguita(fn, e):
+            return stato
         c = self.tutto.chiama(self, fn, e, stato)
         return self.secondo_la_risposta(c, stato, vero) if c is not None else stato
 
@@ -740,7 +744,14 @@ class Cammino:
         return IGNOTO
 
     def _e_dentro(self, e, stato: Stato) -> Valore:  # await x, *x
+        if isinstance(e, ast.Await):
+            self.attese.add(id(e.value))
         return self.val(e.value, stato)
+
+    def _eseguita(self, fn: Function | None, e: ast.Call) -> bool:
+        """Una funzione asincrona chiamata senza `await` non ha ancora controllato niente, e la sua risposta (una
+        promessa) vale sempre vero."""
+        return not isinstance(getattr(fn, "node", None), ast.AsyncFunctionDef) or id(e) in self.attese
 
     def _e_funzione(self, e: ast.Lambda, stato: Stato) -> Valore:
         return IGNOTO
@@ -780,7 +791,7 @@ class Cammino:
         for x in (*e.args, *(k.value for k in e.keywords)):  # una lista passata a una funzione puo' cambiare
             if isinstance(x, ast.Name) and _mutabile(stato.nomi.get(x.id, IGNOTO)):
                 stato.nomi[x.id] = IGNOTO
-        if c is None:
+        if c is None or not self._eseguita(fn, e):
             return self.nuovo()
         fini = [st for _, _, st in c.ritorni] + ([c.finita] if c.finita is not None else [])
         insieme = unisci_stati(fini)

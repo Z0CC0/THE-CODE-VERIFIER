@@ -737,9 +737,10 @@ class Cammino:
         v = self.val(e.value, stato)
         if e.conversion == 114:  # !r
             return conserva(v, ()) if all(isinstance(a, tuple) for a in v) else self.nuovo()
-        formato = "".join(str(x.value) for x in e.format_spec.values if isinstance(x, ast.Constant)) \
-            if isinstance(e.format_spec, ast.JoinedStr) else ""
-        return self.lib.con_formato(self, v, formato, e)
+        pezzi = e.format_spec.values if isinstance(e.format_spec, ast.JoinedStr) else []
+        if any(not self.lib.numerico(a) for x in pezzi if not isinstance(x, ast.Constant) for a in self.val(x, stato)):
+            return self.nuovo()   # `f"{n:{w}}"`: chi sceglie w sceglie anche con cosa riempire
+        return self.lib.con_formato(self, v, "".join(str(x.value) for x in pezzi if isinstance(x, ast.Constant)), e)
 
     def _e_operazione(self, e: ast.BinOp, stato: Stato) -> Valore:
         if isinstance(e.op, ast.Mod) and testi(self.val(e.left, stato)) is not None:
@@ -858,13 +859,15 @@ class Cammino:
         base = self.val(e.func.value, stato)
         if len(base) != 1 or not isinstance(o := next(iter(base)), Oggetto) or o.tipo != "istanza":
             return None
-        fn = self.an.method(str(o.dati), e.func.attr)
-        return self.tutto.funzione(fn.qual) if fn is not None else None
+        return self.tutto.metodo(str(o.dati), e.func.attr)
 
     def _e_chiamata(self, e: ast.Call, stato: Stato) -> Valore:
         nome = self.nome_pieno(e.func, stato)
         fn = self._funzione_chiamata(e, nome, stato)
         v = self._del_progetto(fn, e, stato) if fn is not None else self.lib.chiama(self, e, nome or "", stato)
+        if isinstance(e.func, ast.Attribute) and isinstance(e.func.value, ast.Name) and e.func.attr in ("update", "setdefault", "setlist", "appendlist") \
+                and any(isinstance(a, Oggetto) and a.tipo in (RICHIESTA, "campi") for a in stato.nomi.get(e.func.value.id, ())):
+            stato.nomi[e.func.value.id] = IGNOTO   # `dati.update(altro)`: non sono piu' quelli arrivati
         for x in (*e.args, *(k.value for k in e.keywords), *([e.func.value] if isinstance(e.func, ast.Attribute) else [])):
             self._lascia(x, stato)
         return v

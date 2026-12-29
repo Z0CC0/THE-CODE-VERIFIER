@@ -5,10 +5,12 @@ il commento «// QUI». Un caso e' (pericolo, codice) oppure (pericolo, {file: c
 riga si cerca in app.js, che comincia sempre con PREMESSA."""
 
 from casi_prove_cambiamenti import (
+    JS_ALTRO_CONTROLLO,
     JS_CAMBIANO,
     JS_CAMBIANO_ALTROVE,
     JS_LEGGONO,
     JS_LEGGONO_ALTROVE,
+    JS_STESSO_CONTROLLO,
 )
 
 PREMESSA = """const express = require('express');
@@ -3164,7 +3166,8 @@ ALTRI_FILE_BASTA = {
 
 # Gli elenchi che qualcuno cambia, e quelli solo letti.
 NON_BASTA |= {f"elenco cambiato: {n}": ("sql", c) for n, c in JS_CAMBIANO.items()}
-BASTA |= {f"elenco letto: {n}": ("sql", "elenco fisso", c) for n, c in JS_LEGGONO.items()}
+NON_BASTA |= {f"controllo cambiato: {n}": ("sql", c) for n, c in JS_ALTRO_CONTROLLO.items()}
+BASTA |= {f"elenco letto: {n}": ("sql", "elenco fisso", c) for n, c in (JS_LEGGONO | JS_STESSO_CONTROLLO).items()}
 ALTRI_FILE_NON_BASTA |= {f"elenco cambiato altrove: {n}": ("sql", {"app.js": a, "config.js": c, "altro.js": x})
                          for n, (a, c, x) in JS_CAMBIANO_ALTROVE.items()}
 ALTRI_FILE_BASTA |= {f"elenco letto altrove: {n}": ("sql", "elenco fisso", {"app.js": a, "config.js": c, "altro.js": x})

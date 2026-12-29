@@ -122,3 +122,28 @@ def test_ogni_pericolo_guardato_ha_la_sua_regola():
                                      category=Category.SECURITY, cwe=["CWE-915"])) == "sql"
     assert risultati.tipo_di(Finding(tool="web", rule_id="cors", message="", severity=Severity.HIGH,
                                      category=Category.SECURITY, cwe=["CWE-79"])) is None
+
+
+SHELL = {
+    "la chiamata": "import subprocess\n\n\ndef apri(nome):\n    subprocess.check_call('cat ' + nome, shell=True)\n",
+    "un nome che non si riconosce": "try:\n    import subprocess\nexcept ImportError:\n    subprocess = None\n\n\n"
+                                    "def apri(nome):\n    subprocess.check_call('cat ' + nome, shell=True)\n",
+    "shell in una variabile": "import avvio\n\n\ndef apri(nome):\n    usa = True\n    avvio.lancia('cat ' + nome, shell=usa)\n",
+}
+
+
+@pytest.mark.parametrize("nome", SHELL)
+def test_la_zona_che_indica_solo_shell_true_non_e_il_dato(tmp_path, nome):
+    """Opengrep per shell=True indica solo la parola True: e' scritta nel codice, ma il comando no."""
+    (tmp_path / "pacco" / "utili").mkdir(parents=True)
+    for vuoto in ("pacco/__init__.py", "pacco/utili/__init__.py"):
+        (tmp_path / vuoto).write_text("", encoding="utf-8")
+    (tmp_path / "pacco/utili/subprocess.py").write_text("def check_call(*a, **k):\n    return 0\n", encoding="utf-8")
+    (tmp_path / "pacco/apri.py").write_text(SHELL[nome], encoding="utf-8")
+    righe = SHELL[nome].splitlines()
+    riga = next(i for i, r in enumerate(righe, 1) if "shell=" in r)
+    da = righe[riga - 1].index("shell=") + len("shell=") + 1
+    a = righe[riga - 1].index(")", da) + 1
+    f = Finding(tool="opengrep", rule_id="subprocess-shell-true", message="m", severity=Severity.HIGH, path="pacco/apri.py",
+                category=Category.SECURITY, line=riga, cwe=["CWE-78"], regione=(riga, da, riga, a))
+    assert _dopo(build_context(tmp_path), f).severity is Severity.HIGH

@@ -67,7 +67,8 @@ def motivi(p: ProvePython, mod: Module, radice: ast.AST, tipo: str, regione: Reg
     if scelte is None:
         return None
     gia = {id(o.nodo) for o in scelte}
-    composte = [] if scelte and zona.precisa else [o for o in _composte(p, radice, zona, tipo, genitori) if id(o.nodo) not in gia]
+    composte = [] if scelte and zona.precisa else [o for o in _composte(p, radice, zona, tipo, genitori)
+                                                   if id(o.nodo) not in gia and not _solo_un_segno(o.nodo, genitori)]
     if not scelte and not composte:
         return None
     trovati: dict[Motivo, None] = {}
@@ -239,6 +240,14 @@ def _composte(p: ProvePython, radice: ast.AST, zona: _Zona, tipo: str, genitori:
             intero = _tutto_intero(p, min(attorno, key=lambda n: _ampiezza(Operazione(n, [], tipo))), genitori)
             trovati[id(intero)] = intero
     return [Operazione(n, [n], tipo) for n in trovati.values()]
+
+
+def _solo_un_segno(n: ast.AST, genitori: dict[int, ast.AST]) -> bool:
+    """La zona e' il `True` di `shell=True`: dice come si chiama la funzione, non quale dato le arriva."""
+    su = genitori.get(id(n))
+    if isinstance(su, ast.Dict):
+        return any(v is n and isinstance(k, ast.Constant) and k.value == "shell" for k, v in zip(su.keys, su.values, strict=True))
+    return isinstance(n, ast.Constant) or (isinstance(su, ast.keyword) and su.arg == "shell")
 
 
 def _tutto_intero(p: ProvePython, n: ast.expr, genitori: dict[int, ast.AST]) -> ast.expr:

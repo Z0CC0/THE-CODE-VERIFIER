@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import re
 import string
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -341,6 +342,9 @@ class Analysis:
         if name in self.modules:
             return name
         found = self._suffix.get(name, [])
+        if name.split(".")[0] in sys.stdlib_module_names:   # pkg/utils/subprocess.py is not `import subprocess`
+            found = [m for m in found if m.rpartition(".")[0] == near.name.rpartition(".")[0]
+                     and m.rpartition(".")[0] not in self.modules]
         if len(found) < 2:
             return found[0] if found else None
         folder = near.name if near.package else near.name.rpartition(".")[0]

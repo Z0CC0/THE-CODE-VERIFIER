@@ -135,6 +135,7 @@ class ProvePython:
         self.cambiamenti = Cambiamenti(self)
         self._nascosti: dict[str, bool] = {}
         self._producono: dict[str, bool] = {}
+        self._metodi: dict[tuple[str, str], Function | None] = {}
         self._righe: dict[tuple[str, str], list[str]] = {}
         self._citate: dict[str, list[tuple[Module, ast.Call]]] = {}
         self._ripetute = self._funzioni_ripetute()
@@ -316,6 +317,18 @@ class ProvePython:
         if fn is None or fn.qual in self._ripetute or not all(self._decoratore_noto(d, fn.module) for d in fn.node.decorator_list):
             return None
         return fn
+
+    def metodo(self, cls: str, nome: str) -> Function | None:
+        """Il metodo che un oggetto di quella classe esegue, se una classe figlia o un'assegnazione non lo sostituisce."""
+        if (cls, nome) not in self._metodi:
+            fn = self.an.method(cls, nome)
+            if fn is not None and (self._volte_scritto(fn.module, nome) or any(
+                    x.qual != cls and (altro := self.an.method(x.qual, nome)) is not None and altro.qual != fn.qual
+                    and cls in (s.qual for s in self._stirpe(x.qual)) for x in self.an.classes.values())):
+                fn = None
+            self._metodi[cls, nome] = fn
+        fn = self._metodi[cls, nome]
+        return self.funzione(fn.qual) if fn is not None else None
 
     def _decoratore_noto(self, d: ast.expr, mod: Module) -> bool:
         nome = _dotted(d.func if isinstance(d, ast.Call) else d) or ""

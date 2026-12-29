@@ -9,10 +9,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from casi_prove_cambiamenti import (
+    ALTRO_CONTROLLO,
     CAMBIANO,
     CAMBIANO_ALTROVE,
     LEGGONO,
     LEGGONO_ALTROVE,
+    STESSO_CONTROLLO,
     insieme,
     mappa,
 )
@@ -44,3 +46,13 @@ def test_un_elenco_letto_da_un_altro_file_vale(nome):
 def test_i_casi_di_partenza_sono_riconosciuti():
     """Senza nessuno che cambia l'elenco lo stesso codice e' a posto: nei casi sopra conta solo il pezzo aggiunto."""
     assert "AMMESSI" in motivo("sql", insieme("")) and "MAPPA" in motivo("sql", mappa(""))
+
+
+@pytest.mark.parametrize("nome", ALTRO_CONTROLLO)
+def test_un_controllo_che_qualcuno_sostituisce_non_prova_niente(nome):
+    assert motivo("sql", ALTRO_CONTROLLO[nome]) is None
+
+
+@pytest.mark.parametrize("nome", STESSO_CONTROLLO)
+def test_lo_stesso_controllo_senza_sostituzioni_vale(nome):
+    assert motivo("sql", STESSO_CONTROLLO[nome]) is not None

@@ -258,3 +258,28 @@ def f():
 def test_commonpath_checks_a_path_only_when_resolved(calcolo, controllo, trovati):
     codice = COMMONPATH.replace("{calcolo}", calcolo).replace("{controllo}", controllo)
     assert len(run(app=codice)) == trovati
+
+
+COMANDO = """
+import subprocess
+from flask import Flask, request
+app = Flask(__name__)
+
+@app.get('/x')
+def x():
+    subprocess.run(request.args['c'], shell=True)
+    return ''
+"""
+SUO = "def run(*a, **k):\n    return 0\n"
+
+
+@pytest.mark.parametrize("files,trovati", [
+    # pkg/utils/subprocess.py is `pkg.utils.subprocess`: `import subprocess` still means Python's own
+    ({"pkg/__init__.py": "", "pkg/utils/__init__.py": "", "pkg/utils/subprocess.py": SUO, "pkg/web.py": COMANDO}, 1),
+    ({"pkg/__init__.py": "", "pkg/subprocess.py": SUO, "pkg/web.py": COMANDO}, 1),
+    # next to a script, or in the root of the project, the local file wins
+    ({"script/subprocess.py": SUO, "script/web.py": COMANDO}, 0),
+    ({"subprocess.py": SUO, "web.py": COMANDO}, 0),
+])
+def test_a_project_file_named_like_a_standard_module(files, trovati):
+    assert len(analyze(files)[0]) == trovati

@@ -456,3 +456,69 @@ JS_LEGGONO_ALTROVE = {
     "letta es": (ES_PRENDE + USA, ES_CONFIG, "import { AMMESSI as a } from './config.js';\nexport const f = () => a.map((x) => x.length);\n"),
     "mappa letta": (ES_PRENDE + USA_MAPPA, ES_CONFIG, "import * as c from './config.js';\nexport const f = (k) => c.MAPPA[k];\n"),
 }
+
+# ------------------------------------------------------------------------------------------------ chi cambia il controllo
+# Non l'elenco ma la funzione che controlla, o il dato gia' controllato.
+_VISTA = """class Vista:
+    def valida(self, o):
+        return o in AMMESSI
+
+    def elenca(self):
+        o = request.args['o']
+        if not self.valida(o):
+            abort(400)
+        return str(db.execute('select * from t order by ' + o).fetchall())  # QUI
+"""
+_SEMPRE = "    def valida(self, o):\n        return True\n"
+_CONTROLLA = "if o not in AMMESSI:\n    abort(400)\n"
+
+ALTRO_CONTROLLO = {
+    "una classe figlia cambia il metodo": AMMESSI + _VISTA + "class B(Vista):\n" + _SEMPRE + rotta("", "return B().elenca()"),
+    "una classe accanto cambia il metodo": AMMESSI + "class M:\n" + _SEMPRE + _VISTA + "class B(M, Vista):\n    pass\n" + rotta("", "return B().elenca()"),
+    "il metodo e' sostituito": AMMESSI + _VISTA + "Vista.valida = lambda self, o: True\n" + rotta("", "return Vista().elenca()"),
+    "il metodo e' sostituito sull'oggetto": AMMESSI + _VISTA + rotta("", "v = Vista()\nv.valida = lambda o: True\nreturn v.elenca()"),
+    "la funzione e' sostituita": rotta(
+        AMMESSI + "def valida(o):\n    return o in AMMESSI\ndef prova():\n    global valida\n    valida = lambda o: True\n",
+        "o = request.args['o']\nif not valida(o):\n    abort(400)\n" + QUERY),
+    "dati aggiornati dopo il controllo": rotta(
+        AMMESSI, "d = request.get_json()\nif d.get('o') not in AMMESSI:\n    abort(400)\nd.update(request.args)\no = d['o']\n" + QUERY),
+    "setdefault su una mappa della funzione": rotta("", "m = {'n': 'nome'}\no = m.setdefault(request.args['o'], request.args['o'])\n" + QUERY),
+    "larghezza scelta da fuori": rotta(
+        "", "n = int(request.args['n'])\no = f\"{n:{request.args['w']}}\"\n" + QUERY),
+    "getlist dopo get": rotta(AMMESSI, "if request.args.get('o') not in AMMESSI:\n    abort(400)\no = request.args.getlist('o')[-1]\n" + QUERY),
+    "values dopo args": rotta(AMMESSI, "if request.args.get('o') not in AMMESSI:\n    abort(400)\no = request.values['o']\n" + QUERY),
+    "l'ultimo del giro": rotta(AMMESSI, "for o in request.args.getlist('o'):\n    if o in AMMESSI:\n        buono = o\n" + QUERY),
+    "un ciclo che esce lo stesso": rotta(
+        AMMESSI, "o = request.args['o']\nn = 0\nwhile o not in AMMESSI:\n    n += 1\n    if n > 3:\n        break\n" + QUERY),
+}
+STESSO_CONTROLLO = {
+    "nessuna classe lo cambia": AMMESSI + _VISTA + rotta("", "return Vista().elenca()"),
+    "larghezza che e' un numero": rotta("", "n, w = int(request.args['n']), int(request.args['w'])\no = f\"{n:{w}}\"\n" + QUERY),
+    "un ciclo che aspetta il valore giusto": rotta(AMMESSI, "o = request.args['o']\nwhile o not in AMMESSI:\n    o = input()\n" + QUERY),
+}
+
+_JS_VISTA = """class Vista {
+  valida(o) { return AMMESSI.includes(o); }
+  async elenca(req, res) {
+    const o = String(req.query.o);
+    if (!this.valida(o)) return res.sendStatus(400);
+    return res.json(await db.query('select * from t order by ' + o)); // QUI
+  }
+}
+"""
+
+
+def _js_usa(come):
+    return f"app.get('/x', (req, res) => {{ {come} }});\n"
+
+
+JS_ALTRO_CONTROLLO = {
+    "una classe figlia cambia il metodo": JS_AMMESSI + _JS_VISTA + "class B extends Vista { valida(o) { return true; } }\n" + _js_usa("new B().elenca(req, res);"),
+    "il metodo e' sostituito": JS_AMMESSI + _JS_VISTA + "Vista.prototype.valida = () => true;\n" + _js_usa("new Vista().elenca(req, res);"),
+    "il metodo e' sostituito sull'oggetto": JS_AMMESSI + _JS_VISTA + "const v = new Vista();\nv.valida = () => true;\n" + _js_usa("v.elenca(req, res);"),
+    "due oggetti uniti": JS_AMMESSI + js_rotta(
+        "if (!AMMESSI.includes(req.query.o)) return res.sendStatus(400);\nconst d = { ...req.query, ...req.body };\nconst o = d.o;\n" + CERCA),
+    "return dentro un forEach": JS_AMMESSI + js_rotta(
+        "const o = String(req.query.o);\n[o].forEach((x) => { if (!AMMESSI.includes(x)) return res.sendStatus(400); });\n" + CERCA),
+}
+JS_STESSO_CONTROLLO = {"nessuna classe lo cambia": JS_AMMESSI + _JS_VISTA + _js_usa("new Vista().elenca(req, res);")}

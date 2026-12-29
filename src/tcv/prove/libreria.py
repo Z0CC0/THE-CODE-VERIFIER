@@ -750,6 +750,12 @@ def _metodi_di_percorso(c: Cammino, e: ast.Call, m: str, base: Valore, args: lis
     return None
 
 
+def _metti(c: Cammino, dove: ast.expr, m: str, args: list[Valore], kw: dict, stato: Stato) -> Valore:
+    ultimo = args[-1] if args else unione(kw.values()) if kw else IGNOTO
+    c.aggiungi(dove, elementi_di(args[0]) if m in ("extend", "update") and args else ultimo, stato)
+    return c.nuovo() if m == "setdefault" else scritto("None")   # setdefault restituisce anche cio' che ha messo
+
+
 def _metodi_di_elenco(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[Valore], kw: dict, stato: Stato) -> Valore | None:
     if m == "get" and c.affidabile(base) and all(testo_scritto(a) is None for a in base):
         return provato("programma")
@@ -757,9 +763,7 @@ def _metodi_di_elenco(c: Cammino, e: ast.Call, m: str, base: Valore, args: list[
     if len(elenchi) != len(base):
         return None
     if m in ("append", "add", "insert", "extend", "update", "setdefault", "appendleft", "put") and isinstance(e.func, ast.Attribute):
-        ultimo = args[-1] if args else unione(kw.values()) if kw else IGNOTO
-        c.aggiungi(e.func.value, elementi_di(args[0]) if m in ("extend", "update") and args else ultimo, stato)
-        return scritto("None")
+        return _metti(c, e.func.value, m, args, kw, stato)
     if m in ("get", "pop") and args:
         presi = [_da_elenco(c, e, a, testi(args[0])) for a in elenchi]
         return unione([*presi, *(args[1:] or ([scritto("None")] if m == "get" else []))])

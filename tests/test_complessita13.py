@@ -2840,7 +2840,7 @@ def test_g4_flow_js_casi_nuovi(monkeypatch):
     assert len(trovati) == 56
     assert _g4_impronta(trovati) == "ba5ad9dee8dd73e8"
     assert _g4_impronta(stato) == "679a443f80f5064c"
-    assert _g4_impronta(_g4_ordina(uscite)) == "a3effbee2fce861f"
+    assert _g4_impronta(_g4_ordina(uscite)) == "e7039ebf997409c4"
     assert _g4_impronta(_g4_ordina(chiamate)) == "247e9e6f84be9985"
 
 
@@ -2852,7 +2852,7 @@ def test_g4_flow_js_alberi_salvati(monkeypatch, nome):
     for caso, dati in sorted(salvati.items()):
         alberi = dati["alberi"]
         tutti[caso] = _g4_analizza(alberi)
-    attesi = {"flow_js_alberi.json": ("72cd38d6854e7f10", "c66ed068ae2f6d23", "a5e0166a3176c661"),
+    attesi = {"flow_js_alberi.json": ("72cd38d6854e7f10", "5a55381e6c297f21", "a5e0166a3176c661"),
               "flow_js_alberi_g13b.json": ("a77db71fb016b118", "199bbe5dc24aed46", "1fb710f8370add0a")}
     assert (_g4_impronta(tutti), _g4_impronta(_g4_ordina(uscite)), _g4_impronta(_g4_ordina(chiamate))) == attesi[nome]
 

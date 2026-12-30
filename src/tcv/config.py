@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tcv.lingua import N_, inglese, tr
+from tcv.models import nomi_regola
 
 CONFIG_FILENAME = ".tcv.toml"
 SEVERITIES = ("critical", "high", "medium", "low", "info")
